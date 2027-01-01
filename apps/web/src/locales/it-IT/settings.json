@@ -2633,6 +2633,7 @@
     "invitePending": "Invito in sospeso ({{count}})",
     "inviteUser": "Invita utente",
     "empty": "Ancora nessun utente del portale.",
+    "refreshFailed": "Impossibile aggiornare gli utenti del portale: questo elenco potrebbe non essere aggiornato. Non è possibile modificarvi nulla finché non viene aggiornato.",
     "columns": {
       "email": "email",
       "lastLogin": "Ultimo accesso"
@@ -2998,7 +2999,9 @@
     "selectOrgForSessions": "Le sessioni sono elencate per una sola organizzazione alla volta. I dati qui sopra le comprendono tutte.",
     "noFlaggedSessions": "Nessuna sessione IA segnalata",
     "sessionsTruncated": "Sono elencate solo le {{count}} conversazioni più recenti.",
+    "sessionsTruncatedSorted": "Sono elencate le prime {{count}} conversazioni in questo ordine.",
     "loadOlder": "Carica le precedenti",
+    "loadMore": "Carica altre",
     "olderLoadFailed": "Impossibile caricare le conversazioni precedenti.",
     "sessionStatus": {
       "active": "Attiva",
@@ -5989,7 +5992,6 @@
     "itemRestored": "Elemento ripristinato",
     "theProductCatalogIsAvailableToPartnerAccountsOnly": "Il catalogo prodotti è disponibile solo per account partner.",
     "searchNameOrSKU": "Cerca nome o SKU",
-    "searchCatalog": "Cerca nel catalogo",
     "filterByType": "Filtra per tipo",
     "activeOrArchived": "Attivo o archiviato",
     "importFromTDSYNNEX": "Importa da TD SYNNEX",
@@ -9865,6 +9867,8 @@
     },
     "selectAll": "Seleziona tutte le richieste",
     "selectOne": "Seleziona la richiesta di {{email}}",
+    "selectedElsewhere": "Selezionate in altre pagine: {{count}}",
+    "failedElsewhere": "Non decise, in altre pagine: {{people}}",
     "accountExists": "Ha già un account — Rifiuta per chiudere la richiesta",
     "domainUnverified": "Dominio non più verificato",
     "domainUnverifiedReason": "Impossibile approvare: invita direttamente questa persona se deve avere accesso.",

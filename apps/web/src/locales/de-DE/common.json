@@ -151,8 +151,12 @@
     "bulletList": "Aufzählungsliste",
     "orderedList": "Nummerierte Liste",
     "link": "Link",
-    "linkPrompt": "Geben Sie eine URL ein (http:// oder https://)",
+    "linkAdd": "Link hinzufügen",
+    "linkChange": "Link ändern",
+    "linkAddress": "Adresse",
+    "linkRemove": "Link entfernen",
     "linkInvalid": "Nur http://- und https://-Links sind zulässig",
+    "linkTooLong": "Mit dieser Adresse ist der Text zu lang. Verwenden Sie eine kürzere.",
     "insertTable": "Tabelle",
     "addRow": "Zeile hinzufügen",
     "deleteRow": "Zeile löschen",
@@ -3174,8 +3178,7 @@
           "upstreamInvalidResponse": "Der Support-Service hat eine unerwartete Antwort zurückgegeben. Bitte versuchen Sie es erneut.",
           "rateLimited": "Zu viele Anfragen. Bitte warten Sie ein paar Minuten und versuchen Sie es erneut.",
           "invalidBody": "Bitte geben Sie Betreff und Nachricht ein.",
-          "sendFailed": "Supportanfrage konnte nicht gesendet werden. Bitte versuchen Sie es erneut.",
-          "requestFailed": "Supportanfrage fehlgeschlagen"
+          "sendFailed": "Supportanfrage konnte nicht gesendet werden. Bitte versuchen Sie es erneut."
         },
         "title": "Kontaktieren Sie den Support",
         "sendingAs": "Senden als",

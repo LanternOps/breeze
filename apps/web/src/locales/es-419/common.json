@@ -151,8 +151,12 @@
     "bulletList": "Lista con viñetas",
     "orderedList": "Lista numerada",
     "link": "Enlace",
-    "linkPrompt": "Introduce una URL (http:// o https://)",
+    "linkAdd": "Agregar un enlace",
+    "linkChange": "Cambiar el enlace",
+    "linkAddress": "Dirección",
+    "linkRemove": "Quitar enlace",
     "linkInvalid": "Solo se permiten enlaces http:// y https://",
+    "linkTooLong": "Con esta dirección el texto es demasiado largo. Usa una más corta.",
     "insertTable": "Tabla",
     "addRow": "Agregar fila",
     "deleteRow": "Eliminar fila",
@@ -3174,8 +3178,7 @@
           "upstreamInvalidResponse": "El servicio de soporte arrojó una respuesta inesperada. Inténtelo de nuevo.",
           "rateLimited": "Demasiadas solicitudes. Espere unos minutos e inténtelo de nuevo.",
           "invalidBody": "Por favor complete el asunto y el mensaje.",
-          "sendFailed": "No se pudo enviar la solicitud de soporte. Inténtelo de nuevo.",
-          "requestFailed": "La solicitud de soporte falló"
+          "sendFailed": "No se pudo enviar la solicitud de soporte. Inténtelo de nuevo."
         },
         "title": "Contactar con soporte",
         "sendingAs": "Enviando como",

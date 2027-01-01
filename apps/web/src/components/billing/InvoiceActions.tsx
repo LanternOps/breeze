@@ -448,7 +448,8 @@ export default function InvoiceActions({ detail, onChanged, variant, savePending
   const header = variant === 'header';
   // Rail buttons stretch full-width and stack; header buttons size to content and
   // sit in a row. The class fragments below are the only thing the variant changes.
-  const layout = header ? 'flex flex-wrap items-center justify-end gap-2' : 'space-y-2';
+  // `contents`: the record header lays these out in one wrapping row with what stands beside them.
+  const layout = header ? 'contents' : 'space-y-2';
   const btnBase = header
     ? 'inline-flex items-center justify-center rounded-md px-3 py-2 text-sm font-medium'
     : 'inline-flex w-full items-center justify-center rounded-md px-4 py-2 text-sm font-medium';
@@ -624,11 +625,11 @@ export default function InvoiceActions({ detail, onChanged, variant, savePending
           // Visible in BOTH variants — a sighted keyboard user needs to see WHY the
           // highest-stakes buttons are disabled. Rendered LAST so in the header row
           // it wraps onto its own line BELOW the whole action cluster (never inline
-          // between buttons), right-aligned under the right-aligned buttons.
+          // between buttons).
           <p
             id={`invoice-no-visible-hint-${variant}`}
             data-testid="invoice-no-visible-hint"
-            className={header ? 'basis-full text-xs text-muted-foreground text-right' : 'text-center text-xs text-muted-foreground'}
+            className={header ? 'basis-full text-xs text-muted-foreground' : 'text-center text-xs text-muted-foreground'}
           >
             {t('invoiceActions.noVisibleLineHint')}
           </p>
@@ -642,7 +643,7 @@ export default function InvoiceActions({ detail, onChanged, variant, savePending
           <p
             id={heldHintId}
             data-testid={heldReason === 'stale' ? 'invoice-actions-stale-hint' : heldReason === 'saving' ? 'invoice-issue-saving-hint' : 'invoice-issue-unsaved-hint'}
-            className={header ? 'basis-full text-xs text-muted-foreground text-right' : 'text-center text-xs text-muted-foreground'}
+            className={header ? 'basis-full text-xs text-muted-foreground' : 'text-center text-xs text-muted-foreground'}
           >
             {heldReason === 'stale' ? t('invoiceActions.staleHint')
               : heldReason === 'saving' ? t('invoiceActions.savingHint')

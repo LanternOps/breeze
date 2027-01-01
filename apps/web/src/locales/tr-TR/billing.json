@@ -331,9 +331,9 @@
       "errors": {
         "missingContractId": "Sözleşme kimliği eksik",
         "notFound": "Sözleşme bulunamadı.",
-        "loadContract": "Sözleşme yüklenemedi",
-        "unavailable": "Sözleşme mevcut değil."
+        "loadContract": "Sözleşme yüklenemedi"
       },
+      "object": "sözleşme",
       "backToContracts": "← Sözleşmeler",
       "backToContractsText": "Sözleşmelere geri dön",
       "newContract": "Yeni sözleşme",
@@ -1557,6 +1557,8 @@
       "currencyUnknown": "Stripe hesabınızın ödeme para birimi henüz önbelleğe alınmadığından bu {{documentCurrency}} teklifle karşılaştırılamadı. Uyuşmazlık kontrolünü etkinleştirmek için Ayarlar → Entegrasyonlar altından Stripe hesap bilgilerinizi yenileyin.",
       "acceptOnBehalf": {
         "button": "Müşteri adına kabul et",
+        "savingHint": "Değişiklikler kaydediliyor… Her şey kaydedildiğinde “Müşteri adına kabul et” kullanılabilir olur.",
+        "unsavedHint": "“{{field}}” kaydedilmemiş bir değişiklik içeriyor — Kaydedildiğinde “Müşteri adına kabul et” kullanılabilir olur.",
         "emptyDraftTitle": "Kabul etmeden önce en az bir öğe ekleyin.",
         "emptySentTitle": "Bu teklifte öğe yok. Öğeler içeren bir sürüm düzenlemek için Teklifi revize et seçeneğini kullanın.",
         "errorQuoteEmpty": "Bu teklifte öğe yok. Bu iletişim kutusunu kapatıp bir öğe ekleyin veya teklif zaten gönderildiyse Teklifi revize et seçeneğini kullanın.",
@@ -1968,16 +1970,14 @@
       "draftTitle": "Taslak alıntı",
       "errors": {
         "loadFailed": "Teklif yüklenemedi",
-        "missingId": "Eksik teklif kimliği",
-        "notFound": "Alıntı bulunamadı.",
-        "unavailable": "Teklif kullanılamıyor."
+        "missingId": "Eksik teklif kimliği"
       },
+      "object": "teklif",
       "tabs": {
         "editor": "Editör",
         "preview": "Önizleme",
         "detail": "Ayrıntılar"
       },
-      "loading": "Teklif yükleniyor…",
       "revisionBanner": "Bu, {{number}} teklifinin bir revizyonudur. Gönderildiğinde orijinalin yerini alır ve müşterinin mevcut bağlantısını devre dışı bırakır.",
       "stale": {
         "done": "Değişikliğiniz yapıldı, ancak bu teklif yeniden okunamadı. Burada gördükleriniz eski olabilir.",
@@ -2496,10 +2496,9 @@
     "draftTitle": "Taslak fatura",
     "errors": {
       "loadFailed": "Fatura yüklenemedi",
-      "missingId": "Eksik fatura kimliği",
-      "notFound": "Fatura bulunamadı.",
-      "unavailable": "Fatura mevcut değil."
+      "missingId": "Eksik fatura kimliği"
     },
+    "object": "fatura",
     "tabs": {
       "editor": "Editör",
       "preview": "Önizleme",
@@ -2780,9 +2779,6 @@
     "readOnlyNoPartnerWideNotice": "Faturalandırma ayarları tüm kuruluşlar için geçerlidir; değiştirmek için iş ortağı kuruluşlarına tam erişim gerekir. Yalnızca görüntüleme erişiminiz var."
   },
   "shared": {
-    "documentWorkspace": {
-      "backAria": "{{label}}'e geri dön"
-    },
     "sortableTh": {
       "ascending": "Artan",
       "descending": "Azalan",

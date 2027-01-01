@@ -1,4 +1,5 @@
 import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 const fetchWithAuth = vi.fn();
@@ -11,6 +12,10 @@ const showToast = vi.fn();
 vi.mock('../shared/Toast', () => ({
   showToast: (...args: unknown[]) => showToast(...args),
 }));
+
+// jsdom has no layout: what it is asked to show is all that can be seen here.
+const scrollWithinNearest = vi.fn();
+vi.mock('../../lib/scrollWithin', () => ({ scrollWithinNearest: (...args: unknown[]) => scrollWithinNearest(...args) }));
 
 // Exercise the real runAction wrapper so these endpoint tests also verify
 // operator-visible success feedback.
@@ -81,7 +86,21 @@ beforeEach(() => {
   fetchWithAuth.mockReset();
   showToast.mockReset();
   vi.restoreAllMocks();
+  vi.spyOn(window, 'prompt').mockImplementation(() => { throw new Error('A browser window asked'); });
 });
+
+const posts = () => fetchWithAuth.mock.calls.filter(([, options]) => options);
+const confirmButton = () => screen.getByTestId('trust-queue-action-confirm');
+/** Opens the window of a row's action and fills it in. */
+function fillIn(action: 'Approve' | 'Restrict' | 'Suspend', reason: string, email?: string) {
+  fireEvent.click(screen.getByRole('button', { name: action }));
+  fireEvent.change(screen.getByTestId('trust-queue-action-reason'), { target: { value: reason } });
+  if (email !== undefined) fireEvent.change(screen.getByTestId('trust-queue-action-email'), { target: { value: email } });
+}
+function send(action: 'Approve' | 'Restrict' | 'Suspend', reason: string, email?: string) {
+  fillIn(action, reason, email);
+  fireEvent.click(confirmButton());
+}
 
 describe('TrustQueue', () => {
   it('renders queue rows with the operator summary fields', async () => {
@@ -120,34 +139,31 @@ describe('TrustQueue', () => {
       if (url === endpoint && options.method === 'POST') return Promise.resolve(jsonResponse({ success: true }));
       throw new Error(`Unexpected request: ${options.method} ${url}`);
     });
-    vi.spyOn(window, 'prompt').mockReturnValue(expectedBody.reason);
     render(<TrustQueue />);
     await screen.findByText('Acme MSP');
 
-    fireEvent.click(screen.getByRole('button', { name: label }));
+    send(label, expectedBody.reason);
 
     await waitFor(() => {
       const mutation = fetchWithAuth.mock.calls.find(([url]) => url === endpoint);
       expect(mutation).toBeTruthy();
       expect(JSON.parse((mutation![1] as RequestInit).body as string)).toEqual(expectedBody);
     });
-    expect(showToast).toHaveBeenCalledWith({ message: toast, type: 'success' });
+    await waitFor(() => expect(showToast).toHaveBeenCalledWith({ message: toast, type: 'success' }));
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
   });
 
-  it('prompts for reason and confirmEmail before suspending', async () => {
+  it('asks for the reason and the email in one window before suspending', async () => {
     const endpoint = '/admin/partners/partner-1/suspend-for-abuse';
     fetchWithAuth.mockImplementation((url: string, options?: RequestInit) => {
       if (!options) return Promise.resolve(queueResponse());
       if (url === endpoint && options.method === 'POST') return Promise.resolve(jsonResponse({ success: true, status: 'suspended' }));
       throw new Error(`Unexpected request: ${options.method} ${url}`);
     });
-    vi.spyOn(window, 'prompt')
-      .mockReturnValueOnce('Confirmed abusive activity')
-      .mockReturnValueOnce('operator@example.com');
     render(<TrustQueue />);
     await screen.findByText('Acme MSP');
 
-    fireEvent.click(screen.getByRole('button', { name: 'Suspend' }));
+    send('Suspend', 'Confirmed abusive activity', 'operator@example.com');
 
     await waitFor(() => {
       const mutation = fetchWithAuth.mock.calls.find(([url]) => url === endpoint);
@@ -157,7 +173,7 @@ describe('TrustQueue', () => {
         confirmEmail: 'operator@example.com',
       });
     });
-    expect(showToast).toHaveBeenCalledWith({ message: 'Partner suspended', type: 'success' });
+    await waitFor(() => expect(showToast).toHaveBeenCalledWith({ message: 'Partner suspended', type: 'success' }));
   });
 
   it('loads the next cursor and appends rows', async () => {
@@ -199,10 +215,9 @@ describe('TrustQueue', () => {
     }
 
     async function approveOnlyRow() {
-      vi.spyOn(window, 'prompt').mockReturnValue('known partner');
       render(<TrustQueue />);
       await screen.findByText('Acme MSP');
-      fireEvent.click(screen.getByRole('button', { name: 'Approve' }));
+      send('Approve', 'known partner');
     }
 
     it('reads on when the last loaded partner leaves the queue', async () => {
@@ -255,11 +270,10 @@ describe('TrustQueue', () => {
         if (url === FIRST) return Promise.resolve(queueResponse([row], 'c2'));
         return new Promise<Response>((resolve) => { answer = resolve; });
       });
-      vi.spyOn(window, 'prompt').mockReturnValue('known partner');
       render(<TrustQueue />);
       await screen.findByText('Acme MSP');
       fireEvent.click(screen.getByRole('button', { name: 'Load more' }));
-      fireEvent.click(screen.getByRole('button', { name: 'Approve' }));
+      send('Approve', 'known partner');
       await waitFor(() => expect(screen.queryByText('Acme MSP')).toBeNull());
       answer(queueResponse([second]));
       expect(await screen.findByText('Beta IT')).toBeInTheDocument();
@@ -290,131 +304,136 @@ describe('TrustQueue', () => {
     expect(await screen.findByText('Sign in as a platform admin')).toBeTruthy();
   });
 
-  it('does not call promote when reason is too short (< 8 chars)', async () => {
+  it.each([
+    ['Approve', 8, 'trust/promote'],
+    ['Restrict', 8, 'trust/restrict'],
+    ['Suspend', 10, 'suspend-for-abuse'],
+  ] as const)('%s says the least length of the reason (%i) first, and goes only with it', async (action, least, path) => {
+    fetchWithAuth.mockImplementation((_url: string, options?: RequestInit) => Promise.resolve(options ? jsonResponse({ success: true }) : queueResponse()));
+    render(<TrustQueue />);
+    await screen.findByText('Acme MSP');
+
+    // Spaces around it do not count, as on the server.
+    fillIn(action, `  ${'x'.repeat(least - 1)}  `, action === 'Suspend' ? 'operator@example.com' : undefined);
+    expect(screen.getByLabelText('Reason')).toHaveAccessibleDescription(`At least ${least} characters.`);
+    expect(confirmButton()).toHaveAttribute('aria-disabled', 'true');
+    fireEvent.click(confirmButton());
+    expect(posts()).toEqual([]);
+    expect(showToast).not.toHaveBeenCalled();
+    expect(screen.getByLabelText('Reason')).toHaveValue(`  ${'x'.repeat(least - 1)}  `);
+
+    fireEvent.change(screen.getByLabelText('Reason'), { target: { value: 'x'.repeat(least) } });
+    expect(confirmButton()).toHaveAttribute('aria-disabled', 'false');
+    fireEvent.click(confirmButton());
+    await waitFor(() => expect(posts().map(([url]) => url)).toEqual([`/admin/partners/partner-1/${path}`]));
+  });
+
+  it('Suspend waits for the email too; the other actions do not ask for it', async () => {
     fetchWithAuth.mockResolvedValue(queueResponse());
-    vi.spyOn(window, 'prompt').mockReturnValue('Short');
     render(<TrustQueue />);
     await screen.findByText('Acme MSP');
-
-    fireEvent.click(screen.getByRole('button', { name: 'Approve' }));
-
-    await waitFor(() => {
-      const mutations = fetchWithAuth.mock.calls.filter(
-        ([url]) => url === '/admin/partners/partner-1/trust/promote'
-      );
-      expect(mutations).toHaveLength(0);
-    });
-    expect(showToast).toHaveBeenCalledWith({
-      message: 'Reason must be at least 8 characters',
-      type: 'error',
-    });
+    fillIn('Suspend', 'Confirmed abusive activity', '  ');
+    expect(confirmButton()).toHaveAttribute('aria-disabled', 'true');
+    fireEvent.change(screen.getByTestId('trust-queue-action-email'), { target: { value: 'operator@example.com' } });
+    expect(confirmButton()).toHaveAttribute('aria-disabled', 'false');
+    fireEvent.keyDown(screen.getByRole('dialog'), { key: 'Escape' });
+    fireEvent.click(await screen.findByTestId('settings-discard-confirm'));
+    for (const action of ['Approve', 'Restrict'] as const) {
+      fireEvent.click(screen.getByRole('button', { name: action }));
+      expect(screen.queryByTestId('trust-queue-action-email')).toBeNull();
+      fireEvent.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'Cancel' }));
+    }
   });
 
-  it('does not call restrict when reason is too short (< 8 chars)', async () => {
+  it('an email that the server refuses is told in the window, and nothing typed is lost', async () => {
+    fetchWithAuth.mockImplementation((_url: string, options?: RequestInit) =>
+      Promise.resolve(options ? jsonResponse({ error: 'confirmEmail must match your account email' }, 400) : queueResponse()));
+    render(<TrustQueue />);
+    await screen.findByText('Acme MSP');
+    send('Suspend', 'Confirmed abusive activity', 'someone@example.com');
+    expect(await within(screen.getByRole('dialog')).findByRole('alert')).toHaveTextContent('confirmEmail must match your account email');
+    expect(showToast).not.toHaveBeenCalled();
+    expect(screen.getByTestId('trust-queue-action-reason')).toHaveValue('Confirmed abusive activity');
+    expect(screen.getByTestId('trust-queue-action-email')).toHaveValue('someone@example.com');
+    fireEvent.change(screen.getByTestId('trust-queue-action-email'), { target: { value: 'operator@example.com' } });
+    fireEvent.click(confirmButton());
+    await waitFor(() => expect(posts()).toHaveLength(2));
+    expect(JSON.parse((posts()[1]![1] as RequestInit).body as string)).toEqual({ reason: 'Confirmed abusive activity', confirmEmail: 'operator@example.com' });
+  });
+
+  it('on a low screen, where the text of the window scrolls, a refusal is brought into view', async () => {
+    fetchWithAuth.mockImplementation((_url: string, options?: RequestInit) =>
+      Promise.resolve(options ? jsonResponse({ error: 'confirmEmail must match your account email' }, 400) : queueResponse()));
+    render(<TrustQueue />);
+    await screen.findByText('Acme MSP');
+    send('Suspend', 'Confirmed abusive activity', 'someone@example.com');
+    const refusal = await within(screen.getByRole('dialog')).findByRole('alert');
+    await waitFor(() => expect(scrollWithinNearest).toHaveBeenCalledWith(refusal, { block: 'center' }));
+    // The same refusal a second time is shown again.
+    fireEvent.click(confirmButton());
+    await waitFor(() => expect(scrollWithinNearest).toHaveBeenCalledTimes(2));
+  });
+
+  it('a suspension that was not finished everywhere says that the partner is suspended, and the row shows it', async () => {
+    fetchWithAuth.mockImplementation((_url: string, options?: RequestInit) =>
+      Promise.resolve(options ? jsonResponse({ error: 'partial_suspend', status: 'suspended' }, 500) : queueResponse()));
+    render(<TrustQueue />);
+    await screen.findByText('Acme MSP');
+    send('Suspend', 'Confirmed abusive activity', 'operator@example.com');
+    expect(await within(screen.getByRole('dialog')).findByRole('alert')).toHaveTextContent(/is suspended, but/);
+    expect(within(screen.getByTestId('trust-queue-row-partner-1')).getByText('Confirmed abusive activity')).toBeInTheDocument();
+  });
+
+  it.each([
+    ['its subscription', { billingCancelFailed: true }, /could not be canceled.*Cancel it in Stripe/],
+    ['its open checkouts', { billingCheckoutsCloseFailed: true }, /checkouts could not be closed/],
+    ['remote sessions', { remoteSessionTeardownFailures: 2 }, /remote sessions of 2 users could not be ended/],
+  ])('a suspension that could not end %s says so, and the message stays', async (_what, left, text) => {
+    fetchWithAuth.mockImplementation((_url: string, options?: RequestInit) =>
+      Promise.resolve(options ? jsonResponse({ status: 'suspended', remoteSessionTeardownFailures: 0, ...left }) : queueResponse()));
+    render(<TrustQueue />);
+    await screen.findByText('Acme MSP');
+    send('Suspend', 'Confirmed abusive activity', 'operator@example.com');
+    await waitFor(() => expect(showToast).toHaveBeenCalledWith({ type: 'warning', duration: 0, message: expect.stringMatching(text) }));
+    expect(screen.queryByRole('dialog')).toBeNull();
+  });
+
+  it.each(['Approve', 'Restrict', 'Suspend'] as const)('Enter in a field of %s sends nothing', async (action) => {
+    const user = userEvent.setup();
     fetchWithAuth.mockResolvedValue(queueResponse());
-    vi.spyOn(window, 'prompt').mockReturnValue('Short');
     render(<TrustQueue />);
     await screen.findByText('Acme MSP');
-
-    fireEvent.click(screen.getByRole('button', { name: 'Restrict' }));
-
-    await waitFor(() => {
-      const mutations = fetchWithAuth.mock.calls.filter(
-        ([url]) => url === '/admin/partners/partner-1/trust/restrict'
-      );
-      expect(mutations).toHaveLength(0);
-    });
-    expect(showToast).toHaveBeenCalledWith({
-      message: 'Reason must be at least 8 characters',
-      type: 'error',
-    });
+    fillIn(action, 'A reason that is long enough', action === 'Suspend' ? 'operator@example.com' : undefined);
+    for (const field of within(screen.getByRole('dialog')).getAllByRole('textbox')) {
+      await user.click(field);
+      await user.keyboard('{Enter}');
+    }
+    expect(posts()).toEqual([]);
+    expect(screen.getByRole('dialog')).toBeInTheDocument();
   });
 
-  it('does not call suspend when reason is too short (< 10 chars)', async () => {
-    fetchWithAuth.mockResolvedValue(queueResponse());
-    vi.spyOn(window, 'prompt')
-      .mockReturnValueOnce('Short')
-      .mockReturnValueOnce('operator@example.com');
+  it('a second press while it is on its way sends nothing more', async () => {
+    fetchWithAuth.mockImplementation((_url: string, options?: RequestInit) => (options ? new Promise(() => {}) : Promise.resolve(queueResponse())));
     render(<TrustQueue />);
     await screen.findByText('Acme MSP');
-
-    fireEvent.click(screen.getByRole('button', { name: 'Suspend' }));
-
-    await waitFor(() => {
-      const mutations = fetchWithAuth.mock.calls.filter(
-        ([url]) => url === '/admin/partners/partner-1/suspend-for-abuse'
-      );
-      expect(mutations).toHaveLength(0);
-    });
-    expect(showToast).toHaveBeenCalledWith({
-      message: 'Reason must be at least 10 characters',
-      type: 'error',
-    });
+    send('Suspend', 'Confirmed abusive activity', 'operator@example.com');
+    fireEvent.click(confirmButton());
+    await waitFor(() => expect(confirmButton()).toHaveAttribute('aria-busy', 'true'));
+    fireEvent.click(confirmButton());
+    expect(posts()).toHaveLength(1);
   });
 
-  it('calls promote when reason is exactly 8 characters', async () => {
-    fetchWithAuth.mockImplementation((url: string, options?: RequestInit) => {
-      if (!options) return Promise.resolve(queueResponse());
-      if (
-        url === '/admin/partners/partner-1/trust/promote' &&
-        options.method === 'POST'
-      )
-        return Promise.resolve(jsonResponse({ success: true }));
-      throw new Error(`Unexpected request: ${options.method} ${url}`);
-    });
-    vi.spyOn(window, 'prompt').mockReturnValue('12345678');
+  it.each([
+    ['Approve', 401], ['Approve', 403], ['Restrict', 401], ['Restrict', 403], ['Suspend', 401], ['Suspend', 403],
+  ] as const)('%s answered with %i ends the page, and a 403 says why', async (action, status) => {
+    fetchWithAuth.mockImplementation((_url: string, options?: RequestInit) =>
+      Promise.resolve(options ? jsonResponse({ error: 'Second sign-in needed' }, status) : queueResponse()));
     render(<TrustQueue />);
     await screen.findByText('Acme MSP');
-
-    fireEvent.click(screen.getByRole('button', { name: 'Approve' }));
-
-    await waitFor(() => {
-      const mutation = fetchWithAuth.mock.calls.find(
-        ([url]) => url === '/admin/partners/partner-1/trust/promote'
-      );
-      expect(mutation).toBeTruthy();
-    });
-  });
-
-  it('calls suspend when reason is exactly 10 characters', async () => {
-    const endpoint = '/admin/partners/partner-1/suspend-for-abuse';
-    fetchWithAuth.mockImplementation((url: string, options?: RequestInit) => {
-      if (!options) return Promise.resolve(queueResponse());
-      if (url === endpoint && options.method === 'POST')
-        return Promise.resolve(jsonResponse({ success: true }));
-      throw new Error(`Unexpected request: ${options.method} ${url}`);
-    });
-    vi.spyOn(window, 'prompt')
-      .mockReturnValueOnce('1234567890')
-      .mockReturnValueOnce('operator@example.com');
-    render(<TrustQueue />);
-    await screen.findByText('Acme MSP');
-
-    fireEvent.click(screen.getByRole('button', { name: 'Suspend' }));
-
-    await waitFor(() => {
-      const mutation = fetchWithAuth.mock.calls.find(([url]) => url === endpoint);
-      expect(mutation).toBeTruthy();
-    });
-  });
-
-  it('shows platform admin message when action returns 401', async () => {
-    fetchWithAuth.mockImplementation((url: string, options?: RequestInit) => {
-      if (!options) return Promise.resolve(queueResponse());
-      if (
-        url === '/admin/partners/partner-1/trust/promote' &&
-        options.method === 'POST'
-      )
-        return Promise.resolve(jsonResponse({ error: 'Unauthorized' }, 401));
-      throw new Error(`Unexpected request: ${options.method} ${url}`);
-    });
-    vi.spyOn(window, 'prompt').mockReturnValue('Valid reason of sufficient length');
-    render(<TrustQueue />);
-    await screen.findByText('Acme MSP');
-
-    fireEvent.click(screen.getByRole('button', { name: 'Approve' }));
-
+    send(action, 'Valid reason of sufficient length', action === 'Suspend' ? 'operator@example.com' : undefined);
     expect(await screen.findByText('Sign in as a platform admin')).toBeTruthy();
+    expect(screen.queryByRole('dialog')).toBeNull();
+    expect(showToast.mock.calls).toEqual(status === 403 ? [[{ message: 'Second sign-in needed', type: 'error' }]] : []);
   });
 });
 
@@ -547,7 +566,6 @@ describe('billing fraud flag restore (billing#51)', () => {
       }
       throw new Error(`Unexpected request: ${options.method} ${url}`);
     });
-    const prompt = vi.spyOn(window, 'prompt');
     render(<TrustQueue />);
     await screen.findByText('Acme MSP');
     expect(screen.getByTestId('trust-queue-fraud-restore-partner-1').textContent).toContain('trusted');
@@ -560,7 +578,6 @@ describe('billing fraud flag restore (billing#51)', () => {
       expect(mutation).toBeTruthy();
       expect(JSON.parse((mutation![1] as RequestInit).body as string)).toEqual({ flagIds: ['flag-row-1', 'flag-row-2'] });
     });
-    expect(prompt).not.toHaveBeenCalled();
     expect(showToast).toHaveBeenCalledWith({ message: 'Partner restored', type: 'success' });
     await waitFor(() => expect(screen.queryByText('Acme MSP')).toBeNull());
   });

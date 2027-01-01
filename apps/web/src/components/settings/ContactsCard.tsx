@@ -19,6 +19,8 @@ import { isRequesterTrustedContact } from '@breeze/shared';
 import BulkContactImport from '../organizations/BulkContactImport';
 import { useHashState } from '@/lib/useHashState';
 import { pageFromHash, pageToHash, useHashParam } from '@/lib/useHashParam';
+import { addSortParams, formatTableSort, nextTableSort, parseTableSort, sortColumns } from '@/lib/tableSort';
+import { SortableTh } from '../shared/SortableTh';
 import { isOrgIdForHash } from '@/components/devices/orgIdShape';
 import { useCallerVerificationEnabled } from '@/lib/useCallerVerificationEnabled';
 import { ContactVerificationDrawer } from '../callerVerification/ContactVerificationDrawer';
@@ -44,6 +46,8 @@ import { CONTACT_ROLES, CONTACT_ROLE_LABEL_KEYS as ROLE_LABEL_KEYS, isKnownConta
  */
 
 const PAGE_SIZE = 25;
+/** The columns that the route sorts by. */
+const SORT_KEYS = ['name', 'email', 'title'] as const;
 /** The route has no search, so a search reads every contact first: above this many it says so instead. */
 const SEARCH_MAX = 500;
 
@@ -197,11 +201,15 @@ export default function ContactsCard({ orgId, onContactsChanged }: ContactsCardP
   const [sites, setSites] = useState<SiteOption[]>([]);
   /** False until the sites answered once: no name is missing before that. */
   const [sitesSettled, setSitesSettled] = useState(false);
-  const canOpenSites = usePermissions().can('sites', 'read');
+  const { can } = usePermissions();
+  const canOpenSites = can('sites', 'read');
+  // Every change to a contact and to its portal access asks for this grant.
+  const canWrite = can('organizations', 'write');
   // In the address, so a reload and a copied link show the same contacts.
   const [pageParam, setPageParam] = useHashParam('contacts.page');
   const [siteParam, setSiteFilter] = useHashParam('contacts.site');
   const [roleParam, setRoleFilter] = useHashParam('contacts.role');
+  const [sortParam, setSortParam] = useHashParam('contacts.sort');
   const [searchParam, setSearch] = useHashParam('contacts.q');
   const search = searchParam.trim();
   const searching = search !== '';
@@ -211,6 +219,9 @@ export default function ContactsCard({ orgId, onContactsChanged }: ContactsCardP
   const setPage = useCallback((next: number) => setPageParam(pageToHash(next)), [setPageParam]);
   const siteFilter = siteParam === 'none' || isOrgIdForHash(siteParam) ? siteParam : '';
   const roleFilter = isKnownRole(roleParam) ? roleParam : '';
+  const sort = parseTableSort(sortParam, SORT_KEYS);
+  /** What is asked for: '' also for an order the address names that cannot be. */
+  const order = formatTableSort(sort);
   const [loading, setLoading] = useState(true);
   const [loadError, setLoadError] = useState(false);
   const [sitesError, setSitesError] = useState(false);
@@ -272,6 +283,7 @@ export default function ContactsCard({ orgId, onContactsChanged }: ContactsCardP
       const params = new URLSearchParams({ page: String(page), limit: String(limit) });
       if (siteFilter) params.set('siteId', siteFilter);
       if (roleFilter) params.set('role', roleFilter);
+      addSortParams(params, parseTableSort(order, SORT_KEYS));
       return fetchWithAuth(`/orgs/organizations/${orgId}/contacts?${params.toString()}`);
     };
     /** False: the answer is no longer wanted, or the person has to sign in again. */
@@ -328,12 +340,12 @@ export default function ContactsCard({ orgId, onContactsChanged }: ContactsCardP
     } finally {
       if (!clamping && !superseded()) setLoading(false);
     }
-  }, [orgId, readPage, setPage, siteFilter, roleFilter, unauthorized]);
+  }, [orgId, readPage, setPage, siteFilter, roleFilter, order, unauthorized]);
 
   useEffect(() => { void loadContacts(); }, [loadContacts]);
 
-  // A selection belongs to the page/filter/search/org it was made on.
-  useEffect(() => { setSelected(new Set()); }, [orgId, askedPage, search, siteFilter, roleFilter]);
+  // A selection belongs to the page/filter/search/order/org it was made on.
+  useEffect(() => { setSelected(new Set()); }, [orgId, askedPage, search, siteFilter, roleFilter, order]);
 
   const found = useMemo(
     () => (list.kind === 'all' && search ? list.rows.filter((c) => contactMatches(c, search)) : list.rows),
@@ -385,6 +397,8 @@ export default function ContactsCard({ orgId, onContactsChanged }: ContactsCardP
     setPage(1);
     next();
   }
+
+  const column = sortColumns(sort, (key) => changeFilter(() => setSortParam(formatTableSort(nextTableSort(sort, key)))), 'org-contacts');
 
   function openCreate() {
     setEditing(null);
@@ -588,22 +602,22 @@ export default function ContactsCard({ orgId, onContactsChanged }: ContactsCardP
               source="org"
               className="inline-flex items-center gap-1 rounded-md border px-3 py-1.5 text-sm font-medium hover:bg-muted"
             />
-            <button
+            {canWrite && <button
               type="button"
               data-testid="org-contacts-import-button"
               onClick={() => setShowImport((v) => !v)}
               className="rounded-md border px-3 py-1.5 text-sm font-medium hover:bg-muted"
             >
               {t('contactsCard.actions.import')}
-            </button>
-            <button
+            </button>}
+            {canWrite && <button
               type="button"
               data-testid="org-contacts-add-button"
               onClick={openCreate}
               className="rounded-md bg-primary px-3 py-1.5 text-sm font-medium text-primary-foreground hover:opacity-90"
             >
               {t('contactsCard.actions.add')}
-            </button>
+            </button>}
           </div>
         </div>
 
@@ -902,7 +916,7 @@ export default function ContactsCard({ orgId, onContactsChanged }: ContactsCardP
           <table className="w-full text-sm" data-testid="org-contacts-table">
             <thead>
               <tr className="border-b bg-muted/50 text-left text-xs text-muted-foreground">
-                {portal.available && (
+                {portal.available && canWrite && (
                   <th className="w-8 px-3 py-2">
                     <input
                       type="checkbox"
@@ -913,9 +927,10 @@ export default function ContactsCard({ orgId, onContactsChanged }: ContactsCardP
                     />
                   </th>
                 )}
-                <th className="px-3 py-2">{t('contactsCard.columns.name')}</th>
-                <th className="px-3 py-2">{t('contactsCard.columns.reach')}</th>
-                <th className="px-3 py-2">{t('contactsCard.columns.jobTitle')}</th>
+                <SortableTh {...column('name', t('contactsCard.columns.name'))} className="py-2" />
+                {/* By e-mail, which the cell shows first. */}
+                <SortableTh {...column('email', t('contactsCard.columns.reach'))} className="py-2" />
+                <SortableTh {...column('title', t('contactsCard.columns.jobTitle'))} className="py-2" />
                 <th className="px-3 py-2">{t('contactsCard.columns.roles')}</th>
                 {portal.available && <th className="px-3 py-2">{t('contactsCard.portal.column')}</th>}
                 <th className="px-3 py-2">{t('contactsCard.columns.site')}</th>
@@ -926,7 +941,6 @@ export default function ContactsCard({ orgId, onContactsChanged }: ContactsCardP
               {contacts.map((c) => {
                 const pinned = siteName(c.siteId);
                 const missingSite = sitesSettled ? t('contactsCard.unknownSite') : '…';
-                const phone = c.phone ?? c.mobile;
                 const portalState = portal.available ? portal.statusFor(c) : null;
                 return (
                   <tr
@@ -934,7 +948,7 @@ export default function ContactsCard({ orgId, onContactsChanged }: ContactsCardP
                     data-testid={`org-contacts-row-${c.id}`}
                     className="border-b border-border/50 last:border-0"
                   >
-                    {portal.available && (
+                    {portal.available && canWrite && (
                       <td className="px-3 py-2">
                         <input
                           type="checkbox"
@@ -967,10 +981,17 @@ export default function ContactsCard({ orgId, onContactsChanged }: ContactsCardP
                               })}
                         </span>
                       )}
+                      {c.notes && (
+                        <details data-testid={`org-contacts-notes-${c.id}`} className="mt-1 max-w-xs text-xs text-muted-foreground">
+                          <summary className="cursor-pointer">{t('contactsCard.form.fields.notes')}</summary>
+                          <p className="mt-1 whitespace-pre-wrap break-words">{c.notes}</p>
+                        </details>
+                      )}
                     </td>
                     <td className="px-3 py-2 text-muted-foreground">
                       <div>{c.email ? <a href={`mailto:${c.email}`} className={CONTACT_LINK}>{c.email}</a> : '—'}</div>
-                      <div>{phone ? <a href={`tel:${phone}`} className={CONTACT_LINK}>{phone}</a> : '—'}</div>
+                      {(c.phone || !c.mobile) && <div>{c.phone ? <a href={`tel:${c.phone}`} className={CONTACT_LINK}>{c.phone}</a> : '—'}</div>}
+                      {c.mobile && <div>{t('contactsCard.form.fields.mobile')}: <a href={`tel:${c.mobile}`} className={CONTACT_LINK}>{c.mobile}</a></div>}
                     </td>
                     <td className="px-3 py-2 text-muted-foreground">{c.title ?? '—'}</td>
                     <td className="px-3 py-2" data-testid={`org-contacts-roles-${c.id}`}>
@@ -1003,7 +1024,7 @@ export default function ContactsCard({ orgId, onContactsChanged }: ContactsCardP
                           : missingSite}
                     </td>
                     <td className="px-3 py-2 text-right">
-                      {portalState && c.email && (portalState.status === 'none' || portalState.status === 'invited') && (
+                      {canWrite && portalState && c.email && (portalState.status === 'none' || portalState.status === 'invited') && (
                         <button
                           type="button"
                           data-testid={`org-contacts-portal-${portalState.status === 'none' ? 'give' : 'resend'}-${c.id}`}
@@ -1016,7 +1037,7 @@ export default function ContactsCard({ orgId, onContactsChanged }: ContactsCardP
                             : t('contactsCard.portal.actions.resend')}
                         </button>
                       )}
-                      {requesterUnconfirmed(c) && (
+                      {canWrite && requesterUnconfirmed(c) && (
                         <button
                           type="button"
                           data-testid="contact-requester-confirm"
@@ -1040,15 +1061,15 @@ export default function ContactsCard({ orgId, onContactsChanged }: ContactsCardP
                       )}
                       {/* An action, not a setting; renders nothing unless the Operator flag is on and the org can run offboarding. */}
                       <OffboardPersonLauncher orgId={orgId} source="contact" contactId={c.id} label={c.name ?? c.email ?? c.id} testId={`offboard-launcher-contact-${c.id}`} />
-                      <button
+                      {canWrite && <button
                         type="button"
                         data-testid={`org-contacts-edit-${c.id}`}
                         onClick={() => openEdit(c)}
                         className="rounded-md px-2 py-1 text-xs underline hover:bg-muted"
                       >
                         {t('contactsCard.actions.edit')}
-                      </button>
-                      <button
+                      </button>}
+                      {canWrite && <button
                         type="button"
                         data-testid={`org-contacts-delete-${c.id}`}
                         onClick={() => setDeleting({ id: c.id, label: c.name ?? c.email ?? c.phone ?? c.mobile ?? '' })}
@@ -1056,7 +1077,7 @@ export default function ContactsCard({ orgId, onContactsChanged }: ContactsCardP
                         className="ml-1 rounded-md px-2 py-1 text-xs text-destructive underline hover:bg-muted disabled:opacity-50"
                       >
                         {t('contactsCard.actions.delete')}
-                      </button>
+                      </button>}
                     </td>
                   </tr>
                 );

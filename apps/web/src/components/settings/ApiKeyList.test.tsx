@@ -1,7 +1,24 @@
 import { i18n, loadLocale } from '@/lib/i18n';
 import { render, screen } from '@testing-library/react';
-import { afterEach, describe, expect, it } from 'vitest';
-import ApiKeyList from './ApiKeyList';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import ApiKeyList, { ApiKeyOrganization } from './ApiKeyList';
+
+const opens = vi.hoisted(() => ({ org: true, site: true }));
+vi.mock('@/hooks/useOpensRecords', () => ({ useOpensRecords: () => opens }));
+
+describe('ApiKeyOrganization', () => {
+  const apiKey = { orgId: 'org-1', orgName: 'Acme' } as Parameters<typeof ApiKeyOrganization>[0]['apiKey'];
+
+  it('opens the record, and is text for a viewer who may not open it', () => {
+    const { rerender } = render(<ApiKeyOrganization apiKey={apiKey} />);
+    expect(screen.getByRole('link', { name: 'Acme' })).toHaveAttribute('href', '/organizations/org-1');
+    opens.org = false;
+    rerender(<ApiKeyOrganization apiKey={{ ...apiKey }} />);
+    expect(screen.getByText('Acme')).toBeInTheDocument();
+    expect(screen.queryByRole('link')).toBeNull();
+    opens.org = true;
+  });
+});
 
 describe('ApiKeyList status filter select accessible name (#7156)', () => {
   it('gives the status filter select a real accessible name', () => {

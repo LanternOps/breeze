@@ -1485,6 +1485,7 @@
     "importCustomers": "Import customers",
     "noCustomersFoundInProvider": "No customers found in {{provider}}.",
     "selectAll": "Select all",
+    "selectedElsewhere": "Selected on other pages: {{count}}",
     "email": "Email",
     "alreadyImported": "Already imported ",
     "customer": "customer",

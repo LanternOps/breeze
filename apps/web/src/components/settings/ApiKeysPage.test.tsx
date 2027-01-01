@@ -392,6 +392,50 @@ describe('ApiKeysPage search over every page', () => {
     await waitFor(() => expect(listUrls().at(-1)).toBe('/api-keys?page=1&status=revoked'));
   });
 
+  it('sorts every key on the server by a press on a header, starting again at page 1, and keeps it over a page and a search', async () => {
+    await renderPage();
+    fireEvent.click(screen.getByRole('button', { name: 'Next' }));
+    await waitFor(() => expect(listUrls().at(-1)).toBe('/api-keys?page=2'));
+    fireEvent.click(screen.getByRole('button', { name: 'Sort by Name' }));
+    await waitFor(() => expect(listUrls().at(-1)).toBe('/api-keys?page=1&sort=name&order=asc'));
+    expect(screen.getByRole('columnheader', { name: /Name/ })).toHaveAttribute('aria-sort', 'ascending');
+    fireEvent.click(screen.getByRole('button', { name: 'Next' }));
+    await waitFor(() => expect(listUrls().at(-1)).toBe('/api-keys?page=2&sort=name&order=asc'));
+    fireEvent.change(screen.getByRole('searchbox'), { target: { value: 'far' } });
+    await waitFor(() => expect(listUrls().at(-1)).toBe('/api-keys?page=1&search=far&sort=name&order=asc'));
+    fireEvent.click(screen.getByTestId('api-keys-sort-name'));
+    await waitFor(() => expect(listUrls().at(-1)).toBe('/api-keys?page=1&search=far&sort=name&order=desc'));
+    // The third press gives the list its own order back.
+    fireEvent.click(screen.getByTestId('api-keys-sort-name'));
+    await waitFor(() => expect(listUrls().at(-1)).toBe('/api-keys?page=1&search=far'));
+  });
+
+  it('offers a sort for every column that the server sorts, and none for the scopes', async () => {
+    orgState.currentOrgId = null;
+    await renderPage();
+    for (const key of ['name', 'organization', 'keyPrefix', 'createdAt', 'lastUsedAt', 'expiresAt', 'status']) {
+      fireEvent.click(screen.getByTestId(`api-keys-sort-${key}`));
+      await waitFor(() => expect(listUrls().at(-1)).toBe(`/api-keys?page=1&sort=${key}&order=asc`));
+    }
+    expect(screen.queryByRole('button', { name: 'Sort by Scopes' })).toBeNull();
+  });
+
+  it('an answer in the former order does not replace the one in the new order', async () => {
+    await renderPage();
+    const answers: Array<(name: string) => void> = [];
+    fetchMock.mockImplementation(() => new Promise((resolve) => {
+      answers.push((name) => resolve(jsonResponse({ data: [{ ...KEY, name }], pagination: { page: 1, limit: 50, total: 73 } })));
+    }));
+    fireEvent.click(screen.getByTestId('api-keys-sort-name'));
+    fireEvent.click(screen.getByTestId('api-keys-sort-status'));
+    await waitFor(() => expect(answers).toHaveLength(2));
+    answers[1]!('newer');
+    expect(await screen.findByText('newer')).toBeInTheDocument();
+    answers[0]!('older');
+    await new Promise((r) => setTimeout(r, 20));
+    expect(screen.queryByText('older')).toBeNull();
+  });
+
   it('no match says so and clears the filters; it does not say that there are no keys', async () => {
     await renderPage();
     fireEvent.change(screen.getByRole('searchbox'), { target: { value: 'nothing' } });

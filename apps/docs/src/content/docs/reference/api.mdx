@@ -1536,7 +1536,7 @@ Customer approval of ticket work is off by default (`enabled: false`). From v0.1
 | `POST` | `/ai/sessions/:id/continue` | Start a linked continuation chat (on another model) that opens from a summary of this one (v0.121.0+) |
 | `GET` | `/ai/usage` | AI usage stats |
 | `GET` | `/ai/budget` | AI budget info |
-| `GET` | `/ai/admin/sessions` | Admin: list all sessions |
+| `GET` | `/ai/admin/sessions` | Admin: list all sessions, newest first. `sort` (`title`, `model`, `turns`, `cost`, `status`, `flaggedAt`, or `createdAt`) and `order` (`asc`, the default, or `desc`) choose another order |
 | `GET` | `/ai/admin/security-events` | Admin: security events |
 
 ### AI model registry

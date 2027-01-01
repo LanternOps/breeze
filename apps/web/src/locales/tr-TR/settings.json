@@ -2633,6 +2633,7 @@
     "invitePending": "Davet bekleniyor ({{count}})",
     "inviteUser": "Kullanıcıyı davet et",
     "empty": "Henüz portal kullanıcısı yok.",
+    "refreshFailed": "Portal kullanıcıları yenilenemedi; bu liste güncel olmayabilir. Yenilenene kadar listede hiçbir şey değiştirilemez.",
     "columns": {
       "email": "E-posta",
       "lastLogin": "Son giriş"
@@ -2998,7 +2999,9 @@
     "selectOrgForSessions": "Oturumlar her seferinde tek bir kuruluş için listelenir. Yukarıdaki rakamlar tüm kuruluşları kapsar.",
     "noFlaggedSessions": "İşaretlenmiş yapay zekâ oturumu yok",
     "sessionsTruncated": "Yalnızca en yeni {{count}} konuşma listelenir.",
+    "sessionsTruncatedSorted": "Bu sıralamadaki ilk {{count}} konuşma listelenir.",
     "loadOlder": "Daha eskileri yükle",
+    "loadMore": "Daha fazla yükle",
     "olderLoadFailed": "Daha eski konuşmalar yüklenemedi.",
     "sessionStatus": {
       "active": "Etkin",
@@ -5999,7 +6002,6 @@
     "itemRestored": "Öğe geri yüklendi",
     "theProductCatalogIsAvailableToPartnerAccountsOnly": "Ürün kataloğu yalnızca iş ortağı hesaplarına açıktır.",
     "searchNameOrSKU": "Adı veya SKU'yu arayın",
-    "searchCatalog": "Katalogda ara",
     "filterByType": "Türe göre filtrele",
     "activeOrArchived": "Aktif veya arşivlenmiş",
     "importFromTDSYNNEX": "TD SYNNEX'ten içe aktar",
@@ -9865,6 +9867,8 @@
     },
     "selectAll": "Tüm talepleri seç",
     "selectOne": "{{email}} kişisinin talebini seç",
+    "selectedElsewhere": "Diğer sayfalarda seçili: {{count}}",
+    "failedElsewhere": "Karar verilemeyenler, diğer sayfalarda: {{people}}",
     "accountExists": "Zaten bir hesabı var — Kapatmak için reddedin",
     "domainUnverified": "Alan adı artık doğrulanmış değil",
     "domainUnverifiedReason": "Onaylanamaz: Bu kişinin erişimi olması gerekiyorsa onu doğrudan davet edin.",

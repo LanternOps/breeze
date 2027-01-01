@@ -373,9 +373,12 @@ export default function QuoteEditor({ detail, onChanged, onPendingEditsChange, o
   // "Saving changes…" up over a save that had already given up.
   const hasPendingEdits = pending.size > 0
     || pendingDeletedLineIds.size > 0 || pendingDeletedBlockIds.size > 0;
+  // A read that `refresh` has put off: the edit is saved, and the totals on the
+  // page do not have it yet. Only Send waits for it; no field is held by it.
+  const [readDue, setReadDue] = useState(false);
   // Unsaved input blocks the g/c chords and queue keys (see useRegisterDirtyForm).
   useRegisterDirtyForm(hasPendingEdits || termsDirty || footerDirty || expiryDirty || introDirty);
-  useEffect(() => { onPendingEditsChange?.(hasPendingEdits); }, [hasPendingEdits, onPendingEditsChange]);
+  useEffect(() => { onPendingEditsChange?.(hasPendingEdits || readDue); }, [hasPendingEdits, readDue, onPendingEditsChange]);
   // Clear on unmount so a stale `true` can't lock Send after the editor is gone
   // (e.g. the quote was just issued and the tab switched).
   useEffect(() => () => onPendingEditsChange?.(false), [onPendingEditsChange]);
@@ -518,6 +521,7 @@ export default function QuoteEditor({ detail, onChanged, onPendingEditsChange, o
     if (refreshTimer.current) {
       // Inside the cooldown window — remember to fire once more when it closes.
       refreshTrailing.current = true;
+      setReadDue(true);
       return;
     }
     void resync(); // leading edge: refetch now
@@ -526,7 +530,8 @@ export default function QuoteEditor({ detail, onChanged, onPendingEditsChange, o
         refreshTimer.current = null;
         if (refreshTrailing.current) {
           refreshTrailing.current = false;
-          void resync();
+          void resync(); // the parent counts it from here on
+          setReadDue(false);
           openWindow(); // reopen so a fresh burst keeps coalescing
         }
       }, 300);

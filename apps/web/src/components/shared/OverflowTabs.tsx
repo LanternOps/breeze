@@ -241,11 +241,38 @@ export function OverflowTabs({ tabs, activeTab, onTabChange, testIdPrefix, mobil
     };
   }, [measured, computeVisible]);
 
-  // Scroll strip: keep the active tab in view (e.g. a deep link to #alerts).
+  // Scroll strip: the whole of the open tab stands in it. The strip snaps to the
+  // start of a tab, so it is moved to such a start: a position in between would
+  // snap back and cut the open tab off. It moves the strip only, never the page.
+  const showOpenTab = useCallback(() => {
+    const nav = navRef.current;
+    const open = tabButtonRefs.current[activeTab];
+    if (!nav || !open) return;
+    const origin = nav.getBoundingClientRect().left - nav.scrollLeft;
+    const startOf = (el: Element) => el.getBoundingClientRect().left - origin;
+    const start = startOf(open);
+    const needed = open.getBoundingClientRect().right - origin - nav.clientWidth;
+    if (start >= nav.scrollLeft && needed <= nav.scrollLeft) return;
+    const snaps = [...nav.querySelectorAll('[role="tab"]')].map(startOf).filter((at) => at >= needed && at <= start);
+    nav.scrollLeft = start < nav.scrollLeft ? start : Math.min(start, ...snaps);
+  }, [activeTab]);
+
+  // A deep link to #alerts, or a tab that a page opens.
   useEffect(() => {
     if (!scrollMode) return;
     tabButtonRefs.current[activeTab]?.scrollIntoView?.({ block: 'nearest', inline: 'nearest' });
-  }, [scrollMode, activeTab]);
+    showOpenTab();
+  }, [scrollMode, activeTab, showOpenTab]);
+
+  // The strip gets narrower (the "More" button comes, the phone is turned), or the tabs before the open one get wider.
+  useEffect(() => { if (scrollMode) showOpenTab(); }, [scrollMode, primaryKey, showOpenTab]);
+  useEffect(() => {
+    const nav = navRef.current;
+    if (!scrollMode || !nav || typeof ResizeObserver === 'undefined') return;
+    const ro = new ResizeObserver(showOpenTab);
+    ro.observe(nav);
+    return () => ro.disconnect();
+  }, [scrollMode, showOpenTab]);
 
   const closeMenu = useCallback((returnFocus: boolean) => {
     setMoreOpen(false);

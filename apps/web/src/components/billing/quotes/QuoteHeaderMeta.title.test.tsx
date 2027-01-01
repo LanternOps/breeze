@@ -199,11 +199,11 @@ describe('QuoteHeaderMeta — title save reporting', () => {
     expect(input.value).toBe('Original title — draft in progress');
   });
 
-  // #4937 — the slot is a flex child of DocumentWorkspace's title cluster, and
+  // #4937 — the slot is a flex child of the record header's title row, and
   // `min-w-0` let the header row shrink it below its own content: at a 1280px
   // viewport the input measured 102px against 208px of text. jsdom has no
   // layout engine, so this pins the flex contract (a real min-width floor, not
-  // `min-w-0`) that makes the cluster wrap the status pill instead of starving
+  // `min-w-0`) that makes the row wrap the status pill instead of starving
   // the title.
   it('keeps a width floor on the title slot so the header row cannot collapse it (#4937)', () => {
     render(<QuoteHeaderMeta detail={detail()} onChanged={vi.fn()} />);

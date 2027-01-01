@@ -331,9 +331,9 @@
       "errors": {
         "missingContractId": "ID do contrato ausente",
         "notFound": "Contrato não encontrado.",
-        "loadContract": "Falha ao carregar contrato",
-        "unavailable": "Contrato indisponível."
+        "loadContract": "Falha ao carregar contrato"
       },
+      "object": "contrato",
       "backToContracts": "← Contratos",
       "backToContractsText": "Voltar para contratos",
       "newContract": "Novo contrato",
@@ -1557,6 +1557,8 @@
       "currencyUnknown": "A moeda de liquidação da sua conta Stripe ainda não foi armazenada em cache, então não foi possível compará-la com este orçamento em {{documentCurrency}}. Atualize os dados da conta Stripe em Configurações → Integrações para habilitar a verificação.",
       "acceptOnBehalf": {
         "button": "Aceitar em nome do cliente",
+        "savingHint": "Salvando alterações… “Aceitar em nome do cliente” será liberado quando tudo estiver salvo.",
+        "unsavedHint": "“{{field}}” tem uma alteração não salva — “Aceitar em nome do cliente” será liberado quando ela for salva.",
         "emptyDraftTitle": "Adicione pelo menos um item antes de aceitar.",
         "emptySentTitle": "Este orçamento não tem itens. Use Revisar orçamento para emitir uma versão com itens.",
         "errorQuoteEmpty": "Este orçamento não tem itens. Feche esta caixa de diálogo e adicione um item, ou use Revisar orçamento se ele já foi enviado.",
@@ -1958,16 +1960,14 @@
       "draftTitle": "Cotação em rascunho",
       "errors": {
         "loadFailed": "Falha ao carregar cotação",
-        "missingId": "ID da cotação ausente",
-        "notFound": "Cotação não encontrada.",
-        "unavailable": "Cotação indisponível."
+        "missingId": "ID da cotação ausente"
       },
+      "object": "cotação",
       "tabs": {
         "editor": "Editor",
         "preview": "Visualização",
         "detail": "Detalhes"
       },
-      "loading": "Carregando orçamento…",
       "revisionBanner": "Esta é uma revisão de {{number}}. Enviá-la substituirá o original e desativará o link que o cliente já possui.",
       "stale": {
         "done": "A alteração foi feita, mas não foi possível ler esta cotação novamente. O que você vê aqui pode estar desatualizado.",
@@ -2496,10 +2496,9 @@
     "draftTitle": "Fatura em rascunho",
     "errors": {
       "loadFailed": "Falha ao carregar fatura",
-      "missingId": "ID da fatura ausente",
-      "notFound": "Fatura não encontrada.",
-      "unavailable": "Fatura indisponível."
+      "missingId": "ID da fatura ausente"
     },
+    "object": "fatura",
     "tabs": {
       "editor": "Editor",
       "preview": "Visualização",
@@ -2780,9 +2779,6 @@
     "readOnlyNoPartnerWideNotice": "As configurações de faturamento valem para todas as organizações, então alterá-las exige acesso total às organizações do parceiro. Você tem acesso somente leitura."
   },
   "shared": {
-    "documentWorkspace": {
-      "backAria": "Voltar para {{label}}"
-    },
     "sortableTh": {
       "ascending": "crescente",
       "descending": "decrescente",
