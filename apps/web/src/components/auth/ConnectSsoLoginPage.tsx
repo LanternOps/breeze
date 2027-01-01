@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import MFAVerifyForm from './MFAVerifyForm';
 import {
@@ -31,6 +31,18 @@ export default function ConnectSsoLoginPage() {
 
   const [pending, setPending] = useState<{ email: string; providerName: string | null } | null>(null);
   const [expired, setExpired] = useState(false);
+  // Found out from an answer: the form is gone, and the focus with it. A page
+  // that opens like this leaves the focus alone.
+  const expiredByAnswer = useRef(false);
+  const expiredHeadingRef = useRef<HTMLHeadingElement>(null);
+  const expire = () => {
+    expiredByAnswer.current = true;
+    setExpired(true);
+  };
+  useEffect(() => {
+    const active = document.activeElement;
+    if (expired && expiredByAnswer.current && (!active || active === document.body)) expiredHeadingRef.current?.focus();
+  }, [expired]);
   // Transient failure reading the ceremony (network blip, 503, 429) — NOT
   // expiry. Rendering these as "expired" would send the user on a needless
   // full IdP round-trip when a retry would have worked.
@@ -104,7 +116,7 @@ export default function ConnectSsoLoginPage() {
     switch (result.state) {
       case 'failed':
         if (result.reason === 'expired') {
-          setExpired(true);
+          expire();
         } else if (result.reason === 'identity_in_use') {
           setError(identityInUseCopy());
         } else if (result.reason === 'completion_failed') {
@@ -138,7 +150,7 @@ export default function ConnectSsoLoginPage() {
       if (result.error === 'sso_link_expired') {
         // The factor was fine — the ceremony died underneath it. Retrying the
         // code can never work; route to the expired view's restart CTA.
-        setExpired(true);
+        expire();
       } else if (result.error === 'identity_in_use') {
         setError(identityInUseCopy());
       } else if (result.error === 'completion_failed') {
@@ -161,7 +173,7 @@ export default function ConnectSsoLoginPage() {
     const result = await apiVerifyPasskeyMFA(mfaChallenge.tempToken);
     if (!result.success) {
       if (result.error === 'sso_link_expired') {
-        setExpired(true);
+        expire();
       } else if (result.error === 'identity_in_use') {
         setError(identityInUseCopy());
       } else if (result.error === 'completion_failed') {
@@ -229,7 +241,7 @@ export default function ConnectSsoLoginPage() {
     return (
       <div data-testid="connect-sso-expired">
         <div className="mb-8">
-          <h1 className="mt-1 text-2xl font-bold tracking-tight">
+          <h1 ref={expiredHeadingRef} tabIndex={-1} className="mt-1 text-2xl font-bold tracking-tight focus:outline-hidden">
             {t('connectSso.expiredTitle', { defaultValue: 'This sign-in link has expired' })}
           </h1>
         </div>
