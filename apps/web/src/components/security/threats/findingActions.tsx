@@ -6,6 +6,7 @@ import type { FindingActionName, FindingKey, FindingRow } from '@breeze/shared';
 import '@/lib/i18n';
 import { formatNumber } from '@/lib/i18n/format';
 import { deviceDisplayLabel } from '@/lib/deviceDisplayLabel';
+import { orgScopeKey, useOrgScope } from '@/hooks/useOrgScope';
 import type { ObjectAction } from '../../shared/list/types';
 import { Dialog } from '../../shared/Dialog';
 import { focusLost } from '../../shared/overlayFocus';
@@ -195,6 +196,7 @@ function requestOf({ action, rows, selected }: Question): ThreatActionRequest {
       deviceName: row.device?.hostname ?? null,
       deviceDisplayName: row.device?.displayName,
       orgId: row.orgId,
+      filePath: row.filePath,
     })),
   };
 }
@@ -208,6 +210,14 @@ export function useFindingActions(options: FindingActionsOptions): FindingAction
   const inFlight = useThreatRequests();
   const entries = useSyncExternalStore(subscribe, () => sentEntries, () => NONE_SENT);
   const [question, setQuestion] = useState<Question | null>(null);
+  // It does not outlive the organization it was asked in. One that only becomes known is no switch.
+  const scope = useOrgScope();
+  const organization = scope.ready ? orgScopeKey(scope) : null;
+  const [askedIn, setAskedIn] = useState(organization);
+  if (askedIn !== organization) {
+    setAskedIn(organization);
+    if (askedIn !== null) setQuestion(null);
+  }
 
   const latest = useRef(options);
   latest.current = options;
