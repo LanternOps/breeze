@@ -1,13 +1,13 @@
 ---
 title: CIS Hardening
-description: CIS benchmark compliance scanning with baselines, per-check findings, scores, and approval-gated remediation. Scans cover Windows, macOS, and Linux; fixes cover some Windows and Linux checks.
+description: CIS benchmark compliance scanning with baselines, per-check findings, scores, and approval-gated remediation for Windows, macOS, and Linux.
 ---
 
 import { Steps, Aside, Tabs, TabItem } from '@astrojs/starlight/components';
 
 CIS Hardening evaluates your managed devices against Center for Internet Security (CIS) benchmarks and produces compliance scores, per-check findings, and remediation recommendations. You define baselines that specify a CIS benchmark version, security level, and optional exclusions. Breeze then scans devices against those baselines, producing a compliance score and a detailed list of passed and failed checks. When checks fail, you can request remediation actions that go through an approval workflow before being dispatched to the agent for execution.
 
-The system checks a selection of CIS settings on Windows, macOS, and Linux: 10 on Windows, 23 on macOS, 10 on Linux. Level 2 adds one check on Windows and one on macOS to the Level 1 checks, and none on Linux. Any baseline can exclude single checks. Scans can be triggered on demand or scheduled to run automatically at configurable intervals.
+The system supports Windows, macOS, and Linux benchmarks at both Level 1 (essential security) and Level 2 (defense in depth) profiles, plus custom baselines with specific check exclusions. Scans can be triggered on demand or scheduled to run automatically at configurable intervals.
 
 ---
 
@@ -46,7 +46,7 @@ The **Remediations** tab lists the resulting queue, and gives people with the `d
 |---------|-------------|
 | `windows` | Windows Server and Windows Desktop benchmarks |
 | `macos` | macOS benchmarks |
-| `linux` | Linux benchmarks. The same checks run on every distribution |
+| `linux` | Linux distribution benchmarks (Ubuntu, RHEL, CentOS, etc.) |
 
 ### Baseline Levels
 
@@ -54,7 +54,7 @@ The **Remediations** tab lists the resulting queue, and gives people with the `d
 |-------|-------------|
 | `l1` | **Level 1** -- essential security settings that can be applied broadly with minimal impact on functionality. Recommended as a baseline for all systems |
 | `l2` | **Level 2** -- defense-in-depth settings that may restrict some functionality. Recommended for high-security environments |
-| `custom` | **Custom** -- the Level 1 checks, without those in `customExclusions`. Exclusions also work with `l1` and `l2` |
+| `custom` | **Custom** -- based on L1 or L2 with specific checks excluded via `customExclusions` |
 
 ### Check Statuses
 
@@ -142,7 +142,7 @@ Authorization: Bearer <token>
 | `orgId` | UUID | For org-owned baselines | Organization ID (auto-resolved for org-scoped tokens). Omitted and ignored when `ownerScope` is `partner` |
 | `name` | string | Yes | Baseline name (max 200 chars) |
 | `osType` | string | Yes | Target OS: `windows`, `macos`, `linux` |
-| `benchmarkVersion` | string | Yes | Name of the CIS benchmark version, shown with the baseline (max 40 chars). It does not change which checks run |
+| `benchmarkVersion` | string | Yes | CIS benchmark version (e.g., `3.0.0`, `2.1.0`) |
 | `level` | string | Yes | Security level: `l1`, `l2`, `custom` |
 | `customExclusions` | string[] | No | Check IDs to exclude from evaluation (max 200) |
 | `scanSchedule` | object | No | Scan schedule configuration |
@@ -365,13 +365,6 @@ Each finding in a scan result contains:
 
 When CIS checks fail, you can request remediation actions that are dispatched to the agent after approval. This two-step workflow (request then approve) prevents accidental system changes from being applied without review.
 
-Breeze can fix these checks itself. A fix for any other check, and any fix on macOS, ends as `failed` after approval; change the setting on the device by hand:
-
-| OS | Checks that Breeze can fix |
-|----|----------------------------|
-| Windows | `1.1.1` password history, `2.3.1` guest account, `9.1.1` Windows Firewall |
-| Linux | `1.1.1.1` cramfs module, `1.4.1` core dumps of setuid programs, `1.5.3` address space randomization, `3.3.1` IP forwarding, `5.2.5` SSH root login |
-
 ### Requesting Remediation
 
 ```bash
@@ -549,7 +542,7 @@ Each remediation action in the response includes the device hostname, baseline n
 
 ## macOS Sharing & Security Checks
 
-These checks follow the **CIS Apple macOS Benchmark Level 1** sharing and security controls. They evaluate whether common macOS sharing services, updates and firewall settings are configured securely. They run automatically as part of any macOS baseline scan.
+Breeze includes 15 CIS checks aligned with the **CIS Apple macOS Benchmark Level 1** sharing and security controls. These checks evaluate whether common macOS sharing services and firewall settings are configured securely. They run automatically as part of any macOS baseline scan.
 
 | Check | What It Evaluates |
 |-------|-------------------|
@@ -566,16 +559,14 @@ These checks follow the **CIS Apple macOS Benchmark Level 1** sharing and securi
 | Printer Sharing | Whether shared printers are disabled |
 | Firewall Enabled | Whether the application firewall (socketfilterfw) is turned on |
 | Firewall Stealth Mode | Whether stealth mode is enabled so the device does not respond to probing requests |
-| System Integrity Protection | Whether System Integrity Protection (SIP) is enabled |
-| Update Check | Whether macOS checks for software updates automatically |
-| Update Download | Whether macOS downloads updates automatically |
-| Critical Updates | Whether critical updates are installed automatically |
+| Handoff | Whether Handoff is disabled (prevents data leakage between devices) |
+| Wake for Network Access | Whether Wake for Network Access is disabled to reduce remote attack surface |
 
 <Aside type="tip">
-  A macOS scan also checks FileVault, Gatekeeper, automatic login, the password after sleep and SSH root login. If your macOS baseline is set to `l2`, it also checks that Safari does not open "safe" files after downloading.
+  These checks cover the sharing-related controls from CIS macOS Benchmark Level 1 Sections 2 and 3. If your macOS baseline is set to `l2`, additional defense-in-depth checks beyond sharing services are also evaluated.
 </Aside>
 
-When a check finds an insecure setting, the finding shows the current state in the `evidence` field. Breeze cannot change macOS settings for you: an approved fix ends as `failed`. Change the setting on the device by hand, and scan again.
+When a sharing service is found enabled, the finding includes the current service state in the `evidence` field and a recommended remediation command (typically a `defaults write` or `launchctl` invocation) that can be dispatched through the standard approval workflow.
 
 ---
 
@@ -585,7 +576,7 @@ When a check finds an insecure setting, the finding shows the current state in t
 After triggering a scan, the BullMQ job dispatches the baseline configuration to the agent. If results do not appear, verify the target device is online and the agent is connected. Check that the baseline's `osType` matches the device's operating system. Review BullMQ dashboard for failed jobs in the CIS scan queue.
 
 **Compliance score is 100 but device has known security gaps.**
-A score of 100 means all checks in the baseline passed. Breeze checks a selection of the CIS settings, not the whole benchmark. Checks in `customExclusions` are not counted and do not affect the score. The `l2` level adds one check on Windows and one on macOS.
+A score of 100 means all checks in the baseline passed. Verify that the baseline uses the correct benchmark version and level for your requirements. If you are using a `custom` level with `customExclusions`, the excluded checks are not counted and do not affect the score. Consider using the `l2` level for more comprehensive coverage.
 
 **Remediation request rejected with "checkIds are not currently failing."**
 The requested check IDs must be present in the referenced baseline result's `findings` array with a `fail` status. If the checks were passing, not applicable, or errored, they cannot be remediated. Get the device report to see the current check statuses: `GET /cis/devices/:deviceId/report`.

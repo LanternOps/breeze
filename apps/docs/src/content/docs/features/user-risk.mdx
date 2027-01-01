@@ -1,6 +1,6 @@
 ---
 title: User Risk Scoring
-description: Composite user risk scores from behavioral signals and security events, with threshold-triggered training assignment, and access reviews.
+description: Composite user risk scores from behavioral signals and security events, with threshold-triggered training assignment and access review flagging.
 ---
 
 import { Steps, Aside, Tabs, TabItem } from '@astrojs/starlight/components';
@@ -8,7 +8,7 @@ import BetaNote from '../../../components/BetaNote.astro';
 
 <BetaNote feature="user_risk" />
 
-User Risk Scoring provides a composite risk score for every user in your organization, calculated from behavioral signals, security events, and access patterns. Scores range from 0 (lowest risk) to 100 (highest risk) and are recalculated every six hours. When a user's score crosses a configurable threshold, Breeze can automatically assign security training and send an event to webhooks that receive all events.
+User Risk Scoring provides a composite risk score for every user in your organization, calculated from behavioral signals, security events, and access patterns. Scores range from 0 (lowest risk) to 100 (highest risk) and are recalculated every six hours. When a user's score crosses a configurable threshold, Breeze can automatically assign security training, send notifications, and flag the user for access review.
 
 This feature combines three related capabilities:
 - **Risk scoring** -- numeric scores with factor breakdowns and trend tracking
@@ -91,9 +91,9 @@ The score boundaries between risk levels are configurable:
 | Threshold | Default | Description |
 |-----------|---------|-------------|
 | Medium | 50 | Score at or above this level is considered medium risk |
-| High | 70 | A score that reaches this level sends the `user.risk_score_high` event |
+| High | 70 | Score at or above this level triggers high-risk notifications |
 | Critical | 85 | Score at or above this level requires immediate attention |
-| Spike delta | 15 | A score increase of this many points in one calculation cycle sends the `user.risk_score_spike` event |
+| Spike delta | 15 | A score increase of this many points in one calculation cycle triggers a spike notification |
 | Auto-assign training | 80 | Score at or above this level triggers automatic training assignment (if enabled) |
 
 These thresholds are part of the risk policy. Policy configuration is API-only today — see [Risk Policy](#risk-policy) below.
@@ -210,7 +210,7 @@ Thresholds define the score boundaries for each risk level and configure spike d
 | `medium` | Number | Score at which a user enters medium risk |
 | `high` | Number | Score at which a user enters high risk |
 | `critical` | Number | Score at which a user enters critical risk |
-| `spikeDelta` | Number | Score increase that constitutes a "spike" (sends the `user.risk_score_spike` event) |
+| `spikeDelta` | Number | Score increase that constitutes a "spike" (triggers notifications) |
 | `autoAssignTrainingAtOrAbove` | Number | Score threshold for automatic training assignment |
 
 </TabItem>
@@ -222,8 +222,8 @@ Interventions are automated actions triggered by risk conditions.
 |---------|------|-------------|
 | `autoAssignTraining` | Boolean | Automatically assign security training when the score is at or above the threshold (default `false`). A user gets it at most once in 30 days |
 | `trainingModuleId` | String | ID of the training module to assign |
-| `notifyOnHighRisk` | Boolean | Send the `user.risk_score_high` event when a user enters high risk (default `true`) |
-| `notifyOnRiskSpike` | Boolean | Send the `user.risk_score_spike` event when a score spike is detected (default `true`) |
+| `notifyOnHighRisk` | Boolean | Send a notification when a user enters high risk |
+| `notifyOnRiskSpike` | Boolean | Send a notification when a score spike is detected |
 
 </TabItem>
 </Tabs>

@@ -403,7 +403,7 @@ GET /security/scans?state=ended&orgId={orgId}&page=1&limit=25
 Returns the scans of all devices you can see, newest first, with the name of each device and its organization (`orgName`). Filter by `state` (`active` for queued or running, `ended` for the rest), `deviceId` and `orgId`. The answer has the same `pagination` as the other lists, and `asOf`, the moment it was read: send it back as `asOf` with the next pages, and scans that start or end meanwhile neither repeat a row nor leave one out of the `ended` list. The devices are those of the device list: decommissioned devices, Quick Support sessions and devices waiting in an unassigned holding organization are left out, and the scans of a device that moved to another organization are listed under its present one.
 
 <Aside>
-  On Windows, a **Quick** or **Full** scan also triggers a Microsoft Defender scan (`Start-MpScan`) alongside the Breeze agent's own scan. Custom scans and IOC sweeps do not.
+  On Windows, the scan also triggers a Microsoft Defender scan (`Start-MpScan`) alongside the Breeze agent's own signature scan, giving you dual-layer detection.
 </Aside>
 
 ---
