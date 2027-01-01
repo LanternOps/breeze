@@ -1,4 +1,3 @@
-components/aiAgents/WispTrustSection.tsx
 components/alerts/AlertList.tsx
 components/backup/RestoreWizard.tsx
 components/backup/SnapshotBrowser.tsx
