@@ -1,5 +1,6 @@
 import { useTranslation } from 'react-i18next';
 import type { HardwareComponentView } from './types';
+import { formatDateTime } from '@/lib/dateTimeFormat';
 
 const text = (value: unknown): string => typeof value === 'string' && value.trim() ? value : '—';
 const object = (value: unknown): Record<string, unknown> =>
@@ -32,7 +33,7 @@ export default function ManagementControllerCard({ component }: { component: Har
       {t('hardwareHealth.bmcOtherSite', { defaultValue: 'Management controller found in site {{site}}', site: link.siteName })}
     </p>}
     <p className="text-xs text-muted-foreground">
-      {t('hardwareHealth.bmcObserved', { defaultValue: 'Last reported {{time}}; collected daily.', time: new Date(component.lastSeenAt).toLocaleString() })}
+      {t('hardwareHealth.bmcObserved', { defaultValue: 'Last reported {{time}}; collected daily.', time: formatDateTime(component.lastSeenAt) })}
     </p>
   </section>;
 }

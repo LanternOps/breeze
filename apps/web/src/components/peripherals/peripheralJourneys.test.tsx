@@ -12,6 +12,7 @@ vi.mock('../shared/Toast', () => ({ showToast }));
 import { useAuthStore } from '../../stores/auth';
 import { useOrgStore } from '../../stores/orgStore';
 import { formatDate } from '@/lib/dateTimeFormat';
+import { encodeListFilter } from '../shared/list';
 import PeripheralPage from './PeripheralPage';
 import PeripheralPolicyForm from './PeripheralPolicyForm';
 
@@ -39,6 +40,11 @@ const activityReads = () => sent('GET').filter(({ url }) => url.startsWith('/per
 
 const signIn = (permissions: Array<[string, string]>, canManagePartnerWide = false) =>
   useAuthStore.setState({ user: { id: 'u1', canManagePartnerWide, permissions: permissions.map(([resource, action]) => ({ resource, action })) } } as never);
+/** A row's link or button stands in the table and in the card of a phone. */
+const first = async (role: 'link' | 'button', name: string) => (await screen.findAllByRole(role, { name }))[0]!;
+const STORAGE_ONLY = `#policies&policies.filters=${encodeListFilter({ operator: 'AND', conditions: [{ field: 'deviceClass', operator: 'equals', value: 'storage' }] })}`;
+/** The address without the page size and order that the list writes into it. */
+const address = () => window.location.hash.replace(/&(policies\.)?(size|sort)=[^&]*/g, '');
 const openAt = (hash: string) => {
   window.location.hash = hash;
   return render(<PeripheralPage />);
@@ -71,22 +77,22 @@ describe('Peripheral policies', () => {
 
   it('opens a policy through a link, and writes the creation date like every other date', async () => {
     openAt('#policies');
-    const link = await screen.findByRole('link', { name: 'Block sticks' });
-    expect(link).toHaveAttribute('href', `#policies&policy=${POLICY}`);
-    expect(screen.getByText(formatDate(policy.createdAt))).toBeInTheDocument();
-    expect(screen.getByRole('link', { name: 'Northwind' })).toBeInTheDocument();
+    const link = await first('link', 'Block sticks');
+    expect(link).toHaveAttribute('href', expect.stringMatching(new RegExp(`^#policies&.*policy=${POLICY}$`)));
+    expect(screen.getAllByText(formatDate(policy.createdAt)).length).toBeGreaterThan(0);
+    expect(await first('link', 'Northwind')).toBeInTheDocument();
     window.location.hash = `#policies&policy=${POLICY}`;
     fireEvent(window, new HashChangeEvent('hashchange'));
     const form = await screen.findByRole('dialog', { name: 'Edit Peripheral Policy' });
     expect(within(form).getByLabelText('Name')).toHaveValue('Block sticks');
     fireEvent.click(within(form).getByRole('button', { name: 'Close' }));
-    await waitFor(() => expect(window.location.hash).toBe('#policies'));
+    await waitFor(() => expect(address()).toBe('#policies'));
   });
 
   it('asks before it switches a policy off, and says that it is off', async () => {
     routes[`${POLICY_URL}/disable`] = () => reply({ data: { ...policy, isActive: false } });
     openAt('#policies');
-    fireEvent.click(await screen.findByRole('button', { name: 'Switch off Block sticks' }));
+    fireEvent.click(await first('button', 'Switch off Block sticks'));
     const question = await screen.findByRole('dialog');
     expect(question).toHaveTextContent('Block sticks');
     expect(question).toHaveTextContent(/no longer/);
@@ -100,7 +106,7 @@ describe('Peripheral policies', () => {
     routes['/peripherals/policies'] = (_url, init) => reply({ data: init?.method === 'POST' ? policy : [{ ...policy, isActive: false }], pagination: { total: 1 } });
     routes[POLICY_URL] = () => reply({ data: { ...policy, isActive: false } });
     openAt('#policies');
-    fireEvent.click(await screen.findByRole('button', { name: 'Switch on Block sticks' }));
+    fireEvent.click(await first('button', 'Switch on Block sticks'));
     fireEvent.click(await screen.findByTestId('peripheral-policy-switch-confirm'));
     await waitFor(() => expect(sent('POST')).toEqual([{
       url: '/peripherals/policies',
@@ -112,7 +118,7 @@ describe('Peripheral policies', () => {
     routes['/peripherals/policies'] = () => reply({ data: [{ ...policy, orgId: null }], pagination: { total: 1 } });
     routes[POLICY_URL] = () => reply({ data: { ...policy, orgId: null } });
     openAt(`#policies&policy=${POLICY}`);
-    await waitFor(() => expect(document.querySelector('tr[aria-current="true"]')).toHaveTextContent('Block sticks'));
+    await waitFor(() => expect(document.querySelector('a[aria-current="true"]')).toHaveTextContent('Block sticks'));
     await waitFor(() => expect(sent('GET').map(({ url }) => url)).toContain(POLICY_URL));
     expect(await screen.findByText(/“Block sticks” applies to all organizations\. Only someone who manages/)).toBeInTheDocument();
     expect(screen.queryByRole('button', { name: /Switch off/ })).toBeNull();
@@ -130,22 +136,22 @@ describe('Peripheral policies', () => {
     expect(view).toHaveTextContent('View only.');
     expect(view.querySelector('input, select, textarea, [role="switch"]')).toBeNull();
     fireEvent.click(within(view).getByRole('button', { name: 'Close' }));
-    await waitFor(() => expect(window.location.hash).toBe('#policies'));
+    await waitFor(() => expect(address()).toBe('#policies'));
     // From the list, the name opens it too.
-    expect(await screen.findByRole('link', { name: 'Block sticks' })).toHaveAttribute('href', `#policies&policy=${POLICY}`);
+    expect(await first('link', 'Block sticks')).toHaveAttribute('href', expect.stringContaining(`policy=${POLICY}`));
   });
 
   it('asks for as many policies as one answer holds', async () => {
     openAt('#policies');
-    await screen.findByRole('link', { name: 'Block sticks' });
+    await first('link', 'Block sticks');
     expect(sent('GET').map(({ url }) => url)).toContain('/peripherals/policies?limit=500');
   });
 
   it('drops what the server would refuse: unknown filters, and an id that is none', async () => {
     openAt('#policies&class=floppy&action=explode&active=maybe&policy=pol-1');
-    await screen.findByRole('link', { name: 'Block sticks' });
+    await first('link', 'Block sticks');
     expect(sent('GET').map(({ url }) => url)).toEqual(['/peripherals/policies?limit=500']);
-    expect(screen.getByRole('combobox', { name: 'Action' })).toHaveValue('');
+    expect(window.location.hash).not.toContain('filters');
     expect(screen.queryByTestId('peripheral-policy-open-error')).toBeNull();
   });
 
@@ -153,30 +159,33 @@ describe('Peripheral policies', () => {
     window.history.pushState(null, '', '#activity');
     window.history.pushState(null, '', '#policies&class=storage');
     render(<PeripheralPage />);
-    fireEvent.click(await screen.findByRole('link', { name: 'Block sticks' }));
+    fireEvent.click(await first('link', 'Block sticks'));
     fireEvent.click(within(await screen.findByTestId('peripheral-policy-form')).getByRole('button', { name: 'Close' }));
     await waitFor(() => expect(screen.queryByTestId('peripheral-policy-form')).toBeNull());
     await new Promise((done) => setTimeout(done, 50));
-    expect(window.location.hash).toBe('#policies&class=storage');
+    expect(address()).toBe(STORAGE_ONLY);
     window.history.back();
-    await waitFor(() => expect(window.location.hash).toBe('#activity'));
+    await waitFor(() => expect(address()).toBe('#activity'));
   });
 
   it('closing a policy that was opened from an event does not step back', async () => {
     window.history.pushState(null, '', '#activity');
     render(<PeripheralPage />);
-    fireEvent.click(await screen.findByRole('link', { name: 'Block sticks' }));
+    fireEvent.click(await first('link', 'Block sticks'));
     fireEvent.click(within(await screen.findByTestId('peripheral-policy-form')).getByRole('button', { name: 'Close' }));
     await waitFor(() => expect(screen.queryByTestId('peripheral-policy-form')).toBeNull());
     await new Promise((done) => setTimeout(done, 50));
-    expect(window.location.hash).toBe('#policies');
+    expect(address()).toBe('#policies');
   });
 
-  it('keeps the filters in the address', async () => {
+  it('an older address keeps its filters, and another one is added to them', async () => {
     openAt('#policies&action=block');
-    expect(await screen.findByRole('combobox', { name: 'Action' })).toHaveValue('block');
-    fireEvent.change(screen.getByRole('combobox', { name: 'Device class' }), { target: { value: 'storage' } });
-    expect(window.location.hash).toBe('#policies&action=block&class=storage');
+    await first('link', 'Block sticks');
+    const bar = within(screen.getByTestId('peripheral-policies-filter'));
+    expect(bar.getByRole('button', { name: /^Remove .*Block/ })).toBeInTheDocument();
+    fireEvent.click(screen.getByTestId('peripheral-policies-filter-add'));
+    fireEvent.click(within(await screen.findByTestId('peripheral-policies-filter-fields')).getByRole('button', { name: 'Device class' }));
+    await waitFor(() => expect(sent('GET').map(({ url }) => url)).toContain('/peripherals/policies?deviceClass=storage&action=block&limit=500'));
   });
 });
 
@@ -189,7 +198,7 @@ describe('Peripheral policies, as they are now', () => {
     expect(await screen.findByLabelText('Vendor')).toHaveValue('Acme');
     page.unmount();
     openAt('#policies');
-    fireEvent.click(await screen.findByRole('button', { name: 'Switch on Block sticks' }));
+    fireEvent.click(await first('button', 'Switch on Block sticks'));
     // The question names the rule that is sent, not the one of the older row.
     expect(await screen.findByText(/Read Only” applies again/)).toBeInTheDocument();
     fireEvent.click(screen.getByTestId('peripheral-policy-switch-confirm'));
@@ -200,10 +209,10 @@ describe('Peripheral policies, as they are now', () => {
     let active = false;
     routes['/peripherals/policies'] = () => reply({ data: [{ ...policy, isActive: active }], pagination: { total: 1 } });
     openAt('#policies');
-    const on = await screen.findByRole('button', { name: 'Switch on Block sticks' });
+    const on = await first('button', 'Switch on Block sticks');
     active = true;
     fireEvent.click(on);
-    expect(await screen.findByRole('button', { name: 'Switch off Block sticks' })).toBeInTheDocument();
+    expect(await first('button', 'Switch off Block sticks')).toBeInTheDocument();
     expect(screen.queryByTestId('peripheral-policy-switch-confirm')).toBeNull();
   });
 
@@ -211,7 +220,7 @@ describe('Peripheral policies, as they are now', () => {
     routes['/peripherals/policies'] = () => reply({ data: [{ ...policy, isActive: false }], pagination: { total: 1 } });
     routes[POLICY_URL] = () => reply({ error: 'No' }, 500);
     openAt('#policies');
-    fireEvent.click(await screen.findByRole('button', { name: 'Switch on Block sticks' }));
+    fireEvent.click(await first('button', 'Switch on Block sticks'));
     await waitFor(() => expect(showToast).toHaveBeenCalledWith(expect.objectContaining({ type: 'error' })));
     expect(screen.queryByTestId('peripheral-policy-switch-confirm')).toBeNull();
   });
@@ -224,18 +233,18 @@ describe('Peripheral policies, as they are now', () => {
     };
     routes[POLICY_URL] = () => reply({ data: stored });
     openAt('#policies&class=storage');
-    fireEvent.click(await screen.findByRole('link', { name: 'Block sticks' }));
+    fireEvent.click(await first('link', 'Block sticks'));
     fireEvent.change(await screen.findByTestId('peripheral-policy-action'), { target: { value: 'read_only' } });
     fireEvent.click(screen.getByRole('button', { name: /Update Policy/ }));
     await waitFor(() => expect(screen.queryByTestId('peripheral-policy-form')).toBeNull());
-    expect(window.location.hash).toBe('#policies&class=storage');
-    fireEvent.click(await screen.findByRole('link', { name: 'Block sticks' }));
+    expect(address()).toBe(STORAGE_ONLY);
+    fireEvent.click(await first('link', 'Block sticks'));
     expect(await screen.findByTestId('peripheral-policy-action')).toHaveValue('read_only');
   });
 
   it('asks before Back drops what was typed into an open policy', async () => {
     openAt('#policies');
-    fireEvent.click(await screen.findByRole('link', { name: 'Block sticks' }));
+    fireEvent.click(await first('link', 'Block sticks'));
     fireEvent.change(await screen.findByLabelText('Name'), { target: { value: 'Block all sticks' } });
     // Back, as the browser does it: the address changes first, then the event names the one that was left.
     const oldURL = window.location.href;
@@ -305,14 +314,13 @@ describe('Peripheral policy form', () => {
 });
 
 describe('Peripheral activity', () => {
-  it('labels every filter, offers the types that events have, and reads the filters from the address', async () => {
+  it('an older address keeps its filters, and the bar names each', async () => {
     openAt('#activity&type=usb&vendor=Acme&from=2026-03-01&to=2026-03-02');
-    expect(await screen.findByLabelText('From')).toHaveValue('2026-03-01');
-    expect(screen.getByLabelText('To')).toHaveValue('2026-03-02');
-    expect(screen.getByRole('textbox', { name: /Vendor/ })).toHaveValue('Acme');
-    const type = screen.getByRole('combobox', { name: 'Peripheral type' });
-    expect(type).toHaveValue('usb');
-    expect(within(type).getAllByRole('option').map((o) => o.textContent)).toEqual(['All types', 'USB', 'Bluetooth']);
+    const bar = within(await screen.findByTestId('peripheral-activity-filter'));
+    expect(bar.getByPlaceholderText('Vendor (whole name)')).toHaveValue('Acme');
+    await first('link', 'Block sticks');
+    const chips = bar.getAllByRole('button', { name: /^Remove / }).map((chip) => chip.getAttribute('aria-label'));
+    expect(chips).toEqual([expect.stringMatching(/Peripheral type.*USB/), expect.stringMatching(/Occurred at/), expect.stringMatching(/Occurred at/)]);
     const [asked] = activityReads();
     expect(asked!.get('start')).toBe(new Date('2026-03-01T00:00:00').toISOString());
     expect(asked!.get('end')).toBe(new Date('2026-03-02T23:59:59.999').toISOString());
@@ -320,7 +328,7 @@ describe('Peripheral activity', () => {
 
   it('drops what the server would refuse from the address', async () => {
     openAt(`#activity&event=exploded&type=${'x'.repeat(41)}&vendor=${'v'.repeat(256)}&from=yesterday&to=2026-99-01&page=99999999999999999999`);
-    await screen.findByRole('link', { name: 'Block sticks' });
+    await first('link', 'Block sticks');
     expect(activityReads().map(String)).toEqual(['limit=50&offset=0']);
     expect(screen.getByText(/last 24 hours/)).toBeInTheDocument();
   });
@@ -338,22 +346,21 @@ describe('Peripheral activity', () => {
 
   it('leads from an event to its policy and its device, with the state and the menu of the device', async () => {
     openAt('#activity');
-    expect(await screen.findByRole('link', { name: 'Block sticks' })).toHaveAttribute('href', `#policies&policy=${POLICY}`);
-    expect(screen.getByRole('link', { name: 'WS-1' })).toHaveAttribute('href', `/devices/${DEVICE}`);
-    expect(await screen.findByText('Offline')).toBeInTheDocument();
+    expect(await first('link', 'Block sticks')).toHaveAttribute('href', `#policies&policy=${POLICY}`);
+    expect(await first('link', 'WS-1')).toHaveAttribute('href', `/devices/${DEVICE}`);
+    expect((await screen.findAllByText('Offline')).length).toBeGreaterThan(0);
   });
 
   it('offers no link to a policy that this person cannot read', async () => {
     routes['/peripherals/activity'] = () => reply({ data: [{ ...event, policyName: null }], pagination: { total: 1 } });
     openAt('#activity');
-    expect((await screen.findByText(`${POLICY.slice(0, 8)}...`)).closest('a')).toBeNull();
+    for (const id of await screen.findAllByText(`${POLICY.slice(0, 8)}...`)) expect(id.closest('a')).toBeNull();
   });
 
   it('reads an end without a start as that one day, says so, and does not fill in the start', async () => {
-    openAt('#activity');
-    fireEvent.change(await screen.findByLabelText('To'), { target: { value: '2026-03-05' } });
+    openAt('#activity&to=2026-03-05');
     expect(await screen.findByText(/only that day/)).toBeInTheDocument();
-    expect(screen.getByLabelText('From')).toHaveValue('');
+    expect(within(screen.getByTestId('peripheral-activity-filter')).getAllByRole('button', { name: /^Remove / })).toHaveLength(1);
     await waitFor(() => expect(activityReads().at(-1)!.get('start')).toBe(new Date('2026-03-05T00:00:00').toISOString()));
   });
 
@@ -368,7 +375,7 @@ describe('Peripheral activity', () => {
 });
 
 describe('Allowing a blocked peripheral from its event', () => {
-  const allow = () => screen.findByRole('button', { name: 'Allow Stick' });
+  const allow = () => first('button', 'Allow Stick');
 
   it('opens the stored policy with the numbers filled in, and saves only when the person does', async () => {
     const stored = { ...policy, exceptions: [{ vendor: 'Other', allow: true }] };
@@ -389,7 +396,7 @@ describe('Allowing a blocked peripheral from its event', () => {
     expect(sent('POST')[0]!.body).not.toHaveProperty('targetIds');
     await waitFor(() => expect(screen.queryByTestId('peripheral-policy-form')).toBeNull());
     // Still on the events, with their filter.
-    expect(window.location.hash).toBe('#activity&event=blocked');
+    expect(address()).toBe(`#activity&filters=${encodeListFilter({ operator: 'AND', conditions: [{ field: 'eventType', operator: 'equals', value: 'blocked' }] })}`);
   });
 
   it('asks before what was filled in is lost', async () => {
@@ -554,7 +561,7 @@ describe('Allowing a blocked peripheral from its event', () => {
     signIn([['devices', 'read']]);
     routes['/peripherals/activity'] = () => reply({ data: [event], pagination: { total: 1 } });
     openAt('#activity');
-    await screen.findByRole('link', { name: 'WS-1' });
+    await screen.findAllByRole('link', { name: 'WS-1' });
     expect(screen.queryByRole('button', { name: /^Allow/ })).toBeNull();
     expect(screen.getByText(/do not have permission to change peripheral policies/)).toBeInTheDocument();
   });

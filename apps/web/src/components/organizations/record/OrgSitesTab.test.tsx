@@ -115,7 +115,7 @@ describe('OrgSitesTab', () => {
     await user.click(screen.getAllByTestId('sites-list-menu-site-1')[0]!);
     await user.click(screen.getByRole('menuitem', { name: 'Edit' }));
 
-    expect(navigateTo).toHaveBeenCalledWith('/settings/sites/site-1#details');
+    expect(navigateTo).toHaveBeenCalledWith('/sites/site-1#details');
     expect(screen.queryByLabelText(/site name/i)).toBeNull();
   });
 
@@ -152,7 +152,7 @@ describe('OrgSitesTab', () => {
     vi.mocked(navigateTo).mockClear();
     await user.click(screen.getAllByTestId('sites-list-inline-open-site-1')[0]!);
     expect(navigateTo).toHaveBeenCalledTimes(1);
-    expect(navigateTo).toHaveBeenCalledWith('/settings/sites/site-1');
+    expect(navigateTo).toHaveBeenCalledWith('/sites/site-1');
   });
 
   it('shows a real error state on a failed load, not "no sites" (#5075 W02 review)', async () => {

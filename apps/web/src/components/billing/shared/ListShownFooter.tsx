@@ -1,11 +1,28 @@
 import { useTranslation } from 'react-i18next';
 import '../../../lib/i18n';
 import { formatNumber } from '@/lib/i18n/format';
-import type { PagedBillingList } from './usePagedBillingList';
+
+/** A list that grows by "Load more". */
+interface PagedList<T> {
+  rows: T[];
+  /** Records the filters match on the server; null when the server did not say. */
+  total: number | null;
+  /** The list is being read from the top. `rows` still holds the previous answer. */
+  loading: boolean;
+  /** Reading from the top failed. */
+  error: string | undefined;
+  forbidden: boolean;
+  hasMore: boolean;
+  loadingMore: boolean;
+  /** Reading a further page failed; the rows already shown stay. */
+  moreError: boolean;
+  reload: () => void;
+  loadMore: () => void;
+}
 
 /** Below every billing list: how many records are shown, out of how many, and the way to the rest. */
 export function ListShownFooter({ list, testIdPrefix }: {
-  list: Pick<PagedBillingList<{ id: string }>, 'rows' | 'total' | 'hasMore' | 'loading' | 'loadingMore' | 'moreError' | 'loadMore'>;
+  list: Pick<PagedList<{ id: string }>, 'rows' | 'total' | 'hasMore' | 'loading' | 'loadingMore' | 'moreError' | 'loadMore'>;
   testIdPrefix: string;
 }) {
   const { t } = useTranslation('billing');

@@ -161,7 +161,7 @@ function DRDashboardInner() {
                 sizes={planSizes}
                 toolbar={(
                   <>
-                    <SearchBox value={search} onChange={(q) => setFilter({ q })} scope={t('dRDashboard.searchPlans')} maxLength={200} testId="dr-plans-search" />
+                    <SearchBox framed value={search} onChange={(q) => setFilter({ q })} scope={t('dRDashboard.searchPlans')} maxLength={200} testId="dr-plans-search" />
                     {statusFilter(PLAN_STATUSES)}
                     {onePlan && planFilter}
                   </>

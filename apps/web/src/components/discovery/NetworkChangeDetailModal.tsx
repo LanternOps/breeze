@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { eventTypeConfig, formatDateTime, type NetworkChangeEvent } from './networkTypes';
+import { CHIP_TONE } from '../shared/chipTones';
 import { Dialog } from '../shared/Dialog';
 import { EntityLink } from '../shared/EntityLink';
 import { MissingValue } from '../shared/states';
@@ -49,17 +50,18 @@ export default function NetworkChangeDetailModal({
     enabled: open && canLinkDevice,
   });
 
+  // By id: the list reads the same event again after an action, and a note being typed stays.
+  const eventId = event?.id;
+  const linkedDeviceId = event?.linkedDeviceId ?? '';
   useEffect(() => {
-    if (!event) return;
     setAckNotes('');
-    setSelectedDeviceId(event.linkedDeviceId ?? '');
     setWorking(null);
     setError(null);
-  }, [event]);
+  }, [eventId]);
+  useEffect(() => setSelectedDeviceId(linkedDeviceId), [eventId, linkedDeviceId]);
 
   const linkPart = useRef<HTMLDivElement>(null);
   const closeButton = useRef<HTMLButtonElement>(null);
-  const eventId = event?.id;
   useEffect(() => {
     if (!open || !eventId) return;
     // Not the asset link of the title, which comes first: Enter right after opening would leave the page.
@@ -124,8 +126,8 @@ export default function NetworkChangeDetailModal({
               <span
                 className={`inline-flex items-center rounded-full border px-2 py-0.5 text-xs font-medium ${
                   event.acknowledged
-                    ? 'bg-success/15 text-success border-success/30'
-                    : 'bg-warning/15 text-warning border-warning/30'
+                    ? CHIP_TONE.success
+                    : CHIP_TONE.warning
                 }`}
               >
                 {event.acknowledged ? t('networkChangeDetailModal.status.acknowledged') : t('networkChangeDetailModal.status.unacknowledged')}

@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
 import { AlertTriangle, Clock } from 'lucide-react';
 import { useReauthTier } from '../../lib/reauthTier';
@@ -8,6 +8,7 @@ import { submitOnEnter } from '../../lib/submitOnEnter';
 import { fetchWithAuth } from '../../stores/auth';
 import { runAction, ActionError } from '../../lib/runAction';
 import { showToast } from '../shared/Toast';
+import { MissingValue } from '../shared/states/MissingValue';
 import { formatDateTime } from '@/lib/dateTimeFormat';
 import {
   canonicalDeviceReattachResource,
@@ -298,20 +299,23 @@ export default function ReattachDeviceForm({
   // a change to a bound field (the restore) drops the held grant by its key.
   const locked = submitting;
 
-  const dash = '—';
-  const dateOr = (value: string | null) => (value ? formatDateTime(value) : dash);
+  // The device did not report the fact, or the answer does not hold it (the place of a source that is not parked).
+  const notReported = <MissingValue reason="notReported" />;
+  const dateOr = (value: string | null) => (value
+    ? formatDateTime(value, { fallback: '' }) || <MissingValue reason="unknown" />
+    : notReported);
   const modelOf = (side: { manufacturer: string | null; model: string | null }) =>
-    [side.manufacturer, side.model].filter(Boolean).join(' ') || dash;
-  const placeOf = () => [candidate.orgName, candidate.siteName].filter(Boolean).join(' / ') || dash;
-  const sourcePlace = source.parked ? t('reattachDialog.holdingArea') : dash;
+    [side.manufacturer, side.model].filter(Boolean).join(' ') || notReported;
+  const placeOf = () => [candidate.orgName, candidate.siteName].filter(Boolean).join(' / ') || notReported;
+  const sourcePlace = source.parked ? t('reattachDialog.holdingArea') : notReported;
 
-  const rows: Array<{ key: string; label: string; source: string; target: string }> = [
-    { key: 'hostname', label: t('reattachDialog.fields.hostname'), source: source.hostname || dash, target: candidate.hostname || dash },
-    { key: 'os', label: t('reattachDialog.fields.os'), source: `${source.osType} ${source.osVersion}`.trim() || dash, target: `${candidate.osType} ${candidate.osVersion}`.trim() || dash },
+  const rows: Array<{ key: string; label: string; source: ReactNode; target: ReactNode }> = [
+    { key: 'hostname', label: t('reattachDialog.fields.hostname'), source: source.hostname || notReported, target: candidate.hostname || notReported },
+    { key: 'os', label: t('reattachDialog.fields.os'), source: `${source.osType} ${source.osVersion}`.trim() || notReported, target: `${candidate.osType} ${candidate.osVersion}`.trim() || notReported },
     { key: 'model', label: t('reattachDialog.fields.model'), source: modelOf(source), target: modelOf(candidate) },
-    { key: 'serial', label: t('reattachDialog.fields.serial'), source: source.serialNumber ?? dash, target: candidate.serialNumber ?? dash },
-    { key: 'uuid', label: t('reattachDialog.fields.systemUuid'), source: source.systemUuid ?? dash, target: candidate.systemUuid ?? dash },
-    { key: 'agent', label: t('reattachDialog.fields.agentVersion'), source: source.agentVersion ?? dash, target: candidate.agentVersion ?? dash },
+    { key: 'serial', label: t('reattachDialog.fields.serial'), source: source.serialNumber ?? notReported, target: candidate.serialNumber ?? notReported },
+    { key: 'uuid', label: t('reattachDialog.fields.systemUuid'), source: source.systemUuid ?? notReported, target: candidate.systemUuid ?? notReported },
+    { key: 'agent', label: t('reattachDialog.fields.agentVersion'), source: source.agentVersion ?? notReported, target: candidate.agentVersion ?? notReported },
     { key: 'place', label: t('reattachDialog.fields.place'), source: sourcePlace, target: placeOf() },
     { key: 'enrolled', label: t('reattachDialog.fields.enrolledAt'), source: dateOr(source.enrolledAt), target: dateOr(candidate.enrolledAt) },
     { key: 'lastSeen', label: t('reattachDialog.fields.lastSeenAt'), source: dateOr(source.lastSeenAt), target: dateOr(candidate.lastSeenAt) },

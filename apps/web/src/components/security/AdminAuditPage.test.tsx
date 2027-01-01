@@ -81,7 +81,7 @@ describe('Admin audit on the shared device list', () => {
     render(<AdminAuditPage />);
     const list = await table();
     expect(server.queries[0]).toMatchObject({ class: 'agent', sort: { key: 'securityStatus.adminAccounts', dir: 'desc' }, include: [{ name: 'securityStatus', args: {} }] });
-    fireEvent.click(within(within(list).getByRole('columnheader', { name: /^Administrators/ })).getByRole('button'));
+    fireEvent.click(within(within(list).getByRole('columnheader', { name: /^Admin accounts/ })).getByRole('button'));
     await waitFor(() => expect(lastQuery(server)!.sort).toEqual({ key: 'securityStatus.adminAccounts', dir: 'asc' }));
   });
 
@@ -89,7 +89,7 @@ describe('Admin audit on the shared device list', () => {
     serve();
     render(<AdminAuditPage />);
     const list = await table();
-    const cells = [1, 2, 3, 4].map((n) => within(list).getByTestId(`admin-audit-admins-${uuid(n)}`).textContent);
+    const cells = [1, 2, 3, 4].map((n) => within(list).getByTestId(`password-admin-${uuid(n)}`).textContent);
     expect(cells).toEqual(['7', '0', 'Unknown', 'Not reported']);
   });
 
