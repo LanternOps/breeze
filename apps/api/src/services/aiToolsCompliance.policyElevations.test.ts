@@ -23,7 +23,7 @@ vi.mock('./softwarePolicyService', async (orig) => {
       allowUnknown: r?.allowUnknown === true,
     })),
     recordSoftwarePolicyAudit: vi.fn(async () => {}),
-    cleanupSoftwarePolicyElevations: vi.fn(async () => 0),
+    cleanupSoftwarePolicyElevations: vi.fn(async () => 0), markPolicyOutOfForce: vi.fn(async () => undefined),
   };
 });
 vi.mock('./auditEvents', () => ({
@@ -83,6 +83,7 @@ beforeEach(() => {
   txWrites = [];
   const tx = {
     update: vi.fn(() => { txWrites.push('update'); return chain([policyRow()]); }),
+    execute: vi.fn(async () => []), // the status rows' lock
     delete: vi.fn(() => { txWrites.push('delete'); return chain([]); }),
   };
   mockDb.transaction.mockImplementation(async (fn: any) => fn(tx));

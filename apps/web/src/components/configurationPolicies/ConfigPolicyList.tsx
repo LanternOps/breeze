@@ -276,14 +276,13 @@ export default function ConfigPolicyList({
           )}
         </div>
         <div className="flex flex-col gap-2 sm:flex-row sm:items-center flex-wrap">
-          <div className="flex h-10 items-center rounded-md border bg-background px-3 focus-within:ring-2 focus-within:ring-ring">
-            <SearchBox
-              value={filters.search}
-              onChange={(search) => onFiltersChange?.({ search })}
-              scope={i18n.t("policies:configurationPolicies.configPolicyList.searchPolicies")}
-              testId="config-policy-search"
-            />
-          </div>
+          <SearchBox
+            value={filters.search}
+            onChange={(search) => onFiltersChange?.({ search })}
+            scope={i18n.t("policies:configurationPolicies.configPolicyList.searchPolicies")}
+            testId="config-policy-search"
+            framed
+          />
           <FilterSelect
             label={i18n.t(
               "policies:configurationPolicies.configPolicyList.statusFilterLabel",

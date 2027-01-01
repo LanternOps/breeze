@@ -627,7 +627,7 @@ When a session ends (`disconnected` or `failed`), the platform records `duration
 
 Every remote session that ends records a reason, shown under its status in **Fleet → Remote Access → Session History** and in the session's details panel (which also shows the recorded error text, when there is one). The reason is part of the CSV export (`End Reason`) and of `GET /remote/sessions/history` (`endReason`, `errorMessage`).
 
-When the Breeze Viewer switches a desktop session to VNC, the history keeps one entry: its duration, end and reason include the time on VNC, and the details show **Time on VNC** (`vncSeconds`). A switch back to WebRTC starts a new entry. Sessions from before this was recorded show only their WebRTC part.
+When the Breeze Viewer switches a desktop session to VNC, the history keeps one entry: its duration, end and reason include the time on VNC, and the details show **Time on VNC** (`vncSeconds`). While the VNC part is open, the entry is **Active** and has no duration yet. When Breeze never learned how the VNC part ended, the entry counts as ended 24 hours after it began, without an end time or a duration. A switch back to WebRTC starts a new entry. Sessions from before this was recorded show only their WebRTC part.
 
 | Reason | What happened |
 |--------|---------------|

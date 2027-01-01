@@ -156,7 +156,7 @@ describe('SessionHistoryPage', () => {
     const dialog = await screen.findByRole('dialog', { name: 'Session details' });
     expect(dialog.textContent).toContain('linked-1');
     expect(dialog.textContent).toContain('Contoso');
-    expect(fetchWithAuthMock).toHaveBeenLastCalledWith('/remote/sessions/history?sessionId=linked-1');
+    expect(fetchWithAuthMock).toHaveBeenLastCalledWith('/remote/sessions/history?sessionId=linked-1', { skipOrgIdInjection: true });
   });
 
   it('says so when the linked session is not in the history, and drops it from the address', async () => {

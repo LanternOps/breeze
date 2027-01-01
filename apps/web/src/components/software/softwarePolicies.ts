@@ -29,6 +29,9 @@ export type SoftwarePolicy = {
     // Programs whose administrator requests the policy answers. The editor shows
     // their number; a save does not send them.
     executable?: unknown[];
+    // The opposite answers beside `software`; the same holds for them.
+    approved?: unknown[];
+    denied?: unknown[];
   };
   isActive: boolean;
   enforceMode: boolean;

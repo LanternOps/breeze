@@ -8,20 +8,21 @@ import { Hono } from 'hono';
 import { describe, expect, it } from 'vitest';
 import { devices, remoteSessions, tunnelSessions } from '../../db/schema';
 import { remoteRoutes } from '../../routes/remote';
+import { tunnelRoutes } from '../../routes/tunnels';
 import { terminateDeviceRemoteSessions } from '../../services/remoteSessionTeardown';
 import { createIntegrationTestClient } from './db-utils';
 import { getTestDb } from './setup';
 
-const app = new Hono().route('/remote', remoteRoutes);
+const app = new Hono().route('/remote', remoteRoutes).route('/tunnels', tunnelRoutes);
 const at = (minute: number) => new Date(Date.UTC(2026, 11, 22, 10, minute));
 type Row = {
   id: string; status: string; endReason: string | null; startedAt: string | null; endedAt: string | null;
-  durationSeconds: number | null; vncSeconds: number | null;
+  durationSeconds: number | null; vncSeconds: number | null; errorMessage: string | null;
 };
 
 async function seed() {
   const client = await createIntegrationTestClient(app, {
-    scope: 'organization', sessionWithSecondFactor: true, rolePermissions: [{ resource: 'devices', action: 'read' }, { resource: 'remote', action: 'access' }],
+    scope: 'organization', sessionWithSecondFactor: true, rolePermissions: [{ resource: 'devices', action: 'read' }, { resource: 'devices', action: 'execute' }, { resource: 'remote', action: 'access' }],
   });
   const { organization, site, user } = client.env;
   const [device] = await getTestDb().insert(devices).values({
@@ -36,16 +37,19 @@ async function seed() {
     }).returning({ id: remoteSessions.id });
     return row!.id;
   };
-  const vnc = (remoteSessionId: string | null, values: Partial<typeof tunnelSessions.$inferInsert>) =>
-    getTestDb().insert(tunnelSessions).values({
+  const vnc = async (remoteSessionId: string | null, values: Partial<typeof tunnelSessions.$inferInsert>) => {
+    const [row] = await getTestDb().insert(tunnelSessions).values({
       ...owner, type: 'vnc', status: 'disconnected', targetHost: '127.0.0.1', targetPort: 5900, remoteSessionId, ...values,
-    });
+    }).returning({ id: tunnelSessions.id });
+    return row!.id;
+  };
+  const close = async (tunnelId: string) => expect((await client.delete(`/tunnels/${tunnelId}`)).status).toBe(200);
   const history = async (query = '') => {
     const response = await client.get(`/remote/sessions/history${query}`);
     expect(response.status).toBe(200);
     return await response.json() as { data: Row[]; stats: Record<string, number> };
   };
-  return { deviceId: device!.id, organization, desktop, vnc, history };
+  return { deviceId: device!.id, organization, desktop, vnc, close, history };
 }
 
 describe('the session history of a session that went on over VNC (#15024)', () => {
@@ -64,8 +68,31 @@ describe('the session history of a session that went on over VNC (#15024)', () =
 
   it('stays active while the VNC part is open', async () => {
     const t = await seed();
-    await t.vnc(await t.desktop(), { status: 'active', startedAt: at(6) });
-    expect((await t.history()).data[0]).toMatchObject({ status: 'active', endReason: null, endedAt: null, durationSeconds: null });
+    await t.vnc(await t.desktop({ durationSeconds: 300, errorMessage: 'peer gone' }), { status: 'active', startedAt: at(6) });
+    expect((await t.history()).data[0]).toMatchObject({
+      status: 'active', endReason: null, endedAt: null, durationSeconds: null, vncSeconds: null, errorMessage: null,
+    });
+  });
+
+  it('counts as ended at an unknown time when nothing ended the VNC part for a day', async () => {
+    const t = await seed();
+    const hoursAgo = (hours: number) => new Date(Date.now() - hours * 3_600_000);
+    await t.vnc(await t.desktop({ durationSeconds: 300 }), { status: 'active', startedAt: hoursAgo(25), createdAt: hoursAgo(25) });
+    const { data, stats } = await t.history();
+    expect(data[0]).toMatchObject({ status: 'disconnected', endReason: null, endedAt: null, durationSeconds: null, vncSeconds: null });
+    expect(stats).toMatchObject({ totalSessions: 1, totalDurationSeconds: 0 });
+  });
+
+  it('keeps the end of a tunnel that is closed again from a stale list, and ends an open one', async () => {
+    const t = await seed();
+    const ended = await t.vnc(await t.desktop(), { startedAt: at(6), endedAt: at(8), endReason: 'connection_lost', errorMessage: 'Relay send failed' });
+    await t.close(ended);
+    expect((await t.history()).data[0]).toMatchObject({
+      endReason: 'connection_lost', endedAt: at(8).toISOString(), durationSeconds: 480, errorMessage: 'Relay send failed',
+    });
+    const open = await t.vnc(await t.desktop({ createdAt: new Date(Date.now() + 1000) }), { status: 'active', startedAt: at(6) });
+    await t.close(open);
+    expect((await t.history()).data[0]).toMatchObject({ status: 'disconnected', endReason: 'operator_ended' });
   });
 
   it('leaves a session alone that never was on VNC, or whose VNC never started', async () => {
@@ -98,6 +125,17 @@ describe('the session history of a session that went on over VNC (#15024)', () =
     expect(one).toMatchObject({
       data: [{ id: short, device: { orgId: t.organization.id, orgName: t.organization.name } }], stats: { totalSessions: 1 },
     });
+  });
+
+  it('leaves a session that goes on over VNC out of the list of the disconnected ones', async () => {
+    const t = await seed();
+    const ended = await t.desktop();
+    await t.vnc(ended, { startedAt: at(6), endedAt: at(8) });
+    await t.vnc(await t.desktop(), { status: 'active', startedAt: at(6) });
+    const { data, stats } = await t.history('?status=disconnected');
+    expect(data.map((row) => row.id)).toEqual([ended]);
+    expect(stats).toMatchObject({ totalSessions: 1 });
+    expect((await t.history()).data).toHaveLength(2);
   });
 
   it('says that the device was removed when that ended the VNC part', async () => {

@@ -23,8 +23,10 @@ vi.mock("../../lib/permissions", () => ({
         : true,
   }),
 }));
-vi.mock("../../stores/auth", () => ({
+vi.mock("../../stores/auth", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../../stores/auth")>()),
   fetchWithAuth: (...args: unknown[]) => fetchWithAuth(...args),
+  registerOrgIdProvider: vi.fn(),
 }));
 vi.mock("../shared/Toast", () => ({ showToast: vi.fn() }));
 vi.mock("@/lib/navigation", () => ({ navigateTo: vi.fn() }));

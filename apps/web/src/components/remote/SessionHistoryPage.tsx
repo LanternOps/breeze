@@ -111,7 +111,8 @@ export default function SessionHistoryPage() {
     if (!missing) return;
     let current = true;
     const load = async () => {
-      const response = await fetchWithAuth(`/remote/sessions/history?${new URLSearchParams({ sessionId: openId! })}`);
+      // The session may belong to another organization than the one selected in the header.
+      const response = await fetchWithAuth(`/remote/sessions/history?${new URLSearchParams({ sessionId: openId! })}`, { skipOrgIdInjection: true });
       const body = await readBody<{ data?: RemoteSessionApi[] }>(response);
       if (!current) return;
       if (!body.data?.[0]) throw new Error('the session is not in the history');

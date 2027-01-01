@@ -29,7 +29,7 @@ import { answer, FAULTS, refuse, serve, type Handler } from './readStatesTestKit
 
 beforeEach(() => {
   cleanup();
-  useAuthStore.setState({ user: { id: 'u1', permissions: [{ resource: 'devices', action: 'execute' }, { resource: 'alerts', action: 'write' }] } } as never);
+  useAuthStore.setState({ user: { id: 'u1', permissions: [{ resource: 'devices', action: 'execute' }, { resource: 'devices', action: 'write' }, { resource: 'alerts', action: 'write' }] } } as never);
   window.history.replaceState(null, '', '/');
   vi.spyOn(console, 'error').mockImplementation(() => {});
 });
@@ -102,7 +102,7 @@ const PAGES: Page[] = [
   },
   {
     name: 'Sensitive data policies', el: <PoliciesTab />, url: '/sensitive-data/policies', id: 'sensitive-policies',
-    again: () => { fireEvent.click(screen.getByText('row-kept').closest('tr')!.querySelectorAll('button')[0]!); },
+    again: () => { fireEvent.click(screen.getAllByRole('switch', { name: /row-kept/ })[0]!); },
     full: { data: [{ id: 'p1', name: 'row-kept', orgId: 'o', detectionClasses: ['pci'], isActive: true, schedule: null, scope: {} }] },
   },
   {

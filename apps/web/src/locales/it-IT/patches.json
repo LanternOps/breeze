@@ -794,15 +794,12 @@
   },
   "updateRingList": {
     "title": "Anelli di aggiornamento",
-    "summary": "{{shown}} di {{total}} anelli",
     "searchPlaceholder": "Cerca anelli...",
     "empty": "Nessun anello di aggiornamento trovato.",
-    "emptyValue": "—",
     "none": "Nessuno",
     "days": "{{count}} giorni",
     "editRing": "Modifica {{name}}",
     "deleteRing": "Elimina {{name}}",
-    "pageStatus": "Pagina {{current}} di {{total}}",
     "table": {
       "order": "Ordine",
       "ring": "Anello",
@@ -810,7 +807,6 @@
       "deadline": "Scadenza",
       "devices": "Dispositivi",
       "updated": "Aggiornato",
-      "actions": "Azioni",
       "autoApprove": "Approvazione automatica",
       "heldIndefinitely": "Trattenute a tempo indeterminato"
     },

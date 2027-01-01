@@ -181,7 +181,7 @@ describe('Network page: the site stays in the hash', () => {
     await screen.findAllByText('HQ switch');
     tab('Results');
     expect(withoutListKeys()).toBe(`#results&site=${SITE}`);
-    expect(await screen.findByText('HQ ping')).toBeInTheDocument();
+    expect(await screen.findAllByText('HQ ping')).not.toHaveLength(0);
     tab('SNMP Templates');
     expect(withoutListKeys()).toBe(`#templates&site=${SITE}`);
     expect(screen.getByTestId('templates-tab')).toBeInTheDocument();
@@ -205,7 +205,7 @@ describe('Network page: the site stays in the hash', () => {
 
   it('across an organization switch in the header, as on Printers', async () => {
     open(`#results&site=${SITE}`);
-    await screen.findByText('HQ ping');
+    await screen.findAllByText('HQ ping');
     expect(orgSwitchKeptHash()).toBe(`results&site=${SITE}`);
   });
 
