@@ -27,6 +27,8 @@ const stops = vi.hoisted(() => ({
   /** The command of one device is queued, inside the part that its own error undoes. */
   commandQueued: undefined as ((deviceId: string) => Promise<void>) | undefined,
   starts: [] as string[],
+  /** What each start answered. */
+  reports: [] as unknown[],
   /** What was pushed, and whether the code that pushes had a database context open. */
   pushed: [] as Array<{ commandId: string; visible: boolean; inContext: boolean }>,
 }));
@@ -48,7 +50,9 @@ vi.mock('../../services/policyWindowStart', async (importOriginal) => {
     startDueDevices: async (...args: Parameters<typeof actual.startDueDevices>) => {
       stops.starts.push(args[0]);
       await stops.beforeStart?.(args[0], args[1].map(({ deviceId }) => deviceId));
-      return actual.startDueDevices(...args);
+      const report = await actual.startDueDevices(...args);
+      stops.reports.push(report);
+      return report;
     },
   };
 });
@@ -134,6 +138,7 @@ beforeEach(async () => {
   actorId = (await createUser({ partnerId, email: 'window-start@example.com' })).id;
   resetDueCursorForTests();
   stops.starts = [];
+  stops.reports = [];
   stops.pushed = [];
 });
 afterEach(async () => {
@@ -813,6 +818,30 @@ describe('when the package changed and somebody holds a waiting device', () => {
       expect((await result(row.resultId)).status).toBe('failed');
       await expectNoCommand(row);
     }
+  });
+});
+
+describe('when the package changed and an earlier install succeeded', () => {
+  runDb('that device does not end as failed: it waits for the sweep, which completes it', async () => {
+    const { id, rows } = await deploy('handed_over', 'waiting');
+    const [installed, other] = [rows[0]!, rows[1]!];
+    // Marked as failed by a person, retried, and then the first attempt answers after all.
+    await setCommand(installed.commandId!, { status: 'failed', completedAt: new Date(), result: { status: 'timeout', timedOutBy: 'operator', reason: 'operator_marked_failed' } });
+    await setRow(installed.resultId, { status: 'failed', completedAt: new Date() });
+    await inOrg(() => retryHere(id));
+    await setCommand(installed.commandId!, { status: 'completed', result: { status: 'completed', exitCode: 0 } });
+    await setRow(installed.resultId, { windowNextCheckAt: ahead(DAY) });
+    await getTestDb().update(softwareVersions).set({ downloadUrl: 'https://example.invalid/other.exe' }).where(eq(softwareVersions.id, first.versionId));
+
+    expect(await runPolicyWindowStep()).toEqual({ read: 1, started: 0, ended: 1 });
+    expect(stops.reports).toEqual([{ started: 0, ended: 1, waiting: 1 }]);
+    expect(await result(other.resultId)).toMatchObject({ status: 'failed', errorMessage: expect.stringMatching(/changed/i) });
+    const left = await result(installed.resultId);
+    expect(left).toMatchObject({ status: 'pending', retryCount: 1, errorMessage: null, completedAt: null });
+    expectMinutes(left.windowNextCheckAt, 5);
+    await sweepPolicyWindowRows();
+    expect(await result(installed.resultId)).toMatchObject({ status: 'completed', windowNextCheckAt: null });
+    expect(await commandsOf(installed.deviceId)).toHaveLength(1);
   });
 });
 
