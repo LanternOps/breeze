@@ -3786,6 +3786,17 @@ describe('Xero env (W02)', () => {
   });
 });
 
+describe('CLIENT_AI_ADDIN_URLS (AI for Office add-in addresses)', () => {
+  it.each(['', 'excel=https://excel.example.com,outlook=https://outlook.example.com'])('boots with %j', (value) => {
+    withEnv({ ...validEnv, CLIENT_AI_ADDIN_URLS: value }, () => { expect(() => validateConfig()).not.toThrow(); });
+  });
+  it.each(['excel=http://excel.example.com', 'teams=https://teams.example.com'])('refuses to start with %s', (value) => {
+    withEnv({ ...validEnv, CLIENT_AI_ADDIN_URLS: value }, () => {
+      expect(() => validateConfig()).toThrow(/CLIENT_AI_ADDIN_URLS/);
+    });
+  });
+});
+
 // ---------------------------------------------------------------------------
 // Issue #3374 — the CONVERSE of #2896: a key READ inside validateConfig() /
 // collectWarnings() but never DECLARED in envSchema.
