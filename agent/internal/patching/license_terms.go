@@ -21,11 +21,17 @@ var errLicenseTermsNotAccepted = errors.New(
 // ensureLicenseTerms decides whether an update may be downloaded and installed.
 // nil means go on. accepted reads whether the update's terms are accepted
 // already (true for an update without any), and accept accepts them. When the
-// state cannot be read, the update goes on and Windows decides.
+// state cannot be read, the update goes on and Windows decides; with autoAccept
+// it tries to accept them first.
 func ensureLicenseTerms(accepted func() (bool, error), autoAccept bool, accept func() error) error {
 	done, err := accepted()
 	if err != nil {
 		log.Warn("could not read whether the license terms are accepted", "error", err.Error())
+		if autoAccept {
+			if err := accept(); err != nil {
+				log.Warn("accepting the license terms failed", "error", err.Error())
+			}
+		}
 		return nil
 	}
 	if done {

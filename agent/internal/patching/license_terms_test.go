@@ -22,7 +22,8 @@ func TestEnsureLicenseTerms(t *testing.T) {
 		{name: "not accepted, switch on: accepts", autoAccept: true, wantCalled: true},
 		{name: "accepting fails: stops with that error", autoAccept: true, acceptErr: acceptErr, wantCalled: true, want: acceptErr},
 		{name: "unreadable, switch off: goes on", readErr: readErr},
-		{name: "unreadable, switch on: goes on without accepting", readErr: readErr, autoAccept: true},
+		{name: "unreadable, switch on: accepts", readErr: readErr, autoAccept: true, wantCalled: true},
+		{name: "unreadable and accepting fails: goes on", readErr: readErr, autoAccept: true, acceptErr: acceptErr, wantCalled: true},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
