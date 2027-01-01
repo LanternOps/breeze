@@ -2144,9 +2144,8 @@ orgRoutes.get('/organizations', requireScope('organization', 'partner', 'system'
   // ONE grouped query over the page's ids rather than a count per row. The
   // page can hold 100 orgs and `fetchAllOrganizations.ts` walks this endpoint
   // page by page, so a per-row count would repeat that scan 100x per page. It
-  // is index-backed: `org_id` leads both `devices_org_id_status_idx` and
-  // `devices_org_id_last_seen_at_idx`, and EXPLAIN on a populated deployment
-  // takes the index, not a seq scan.
+  // is index-backed: `org_id` leads `devices_org_id_status_idx`, and EXPLAIN
+  // on a populated deployment takes the index, not a seq scan.
   //
   // Removed devices are excluded (#5315). `devices` has no soft-delete column,
   // but `status = 'decommissioned'` is the removal marker, and every device

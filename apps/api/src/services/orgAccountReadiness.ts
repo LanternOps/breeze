@@ -225,8 +225,8 @@ export async function loadAccountReadiness(input: LoadAccountReadinessInput): Pr
 
 // ---------------------------------------------------------------------------
 // One grouped statement per domain. Each is index-backed on org_id where an
-// index exists (devices_org_id_status_idx / devices_org_id_last_seen_at_idx,
-// contacts_org_idx, tickets_org_status_idx, invoices_org_status_idx,
+// index exists (devices_org_id_status_idx, contacts_org_idx,
+// tickets_org_status_idx, invoices_org_status_idx,
 // config_assignments_level_target_idx); the measured plans live in the W01
 // PR ("Query plan evidence").
 // ---------------------------------------------------------------------------
