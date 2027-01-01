@@ -250,7 +250,10 @@
         "qty": "Menge",
         "tax": "Steuer",
         "empty": "Noch keine Positionen. Fügen Sie unten eine wiederkehrende Position hinzu.",
-        "edit": "Bearbeiten"
+        "edit": "Bearbeiten",
+        "editNamed": "Bearbeiten: {{item}}",
+        "removeNamed": "Entfernen: {{item}}",
+        "listName": "Vertragspositionen"
       },
       "addLine": {
         "integrationHint": "Aus einer Integration hinzufügen – eine Position wird vorab ausgefüllt.",

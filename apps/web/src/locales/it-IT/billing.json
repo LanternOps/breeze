@@ -250,7 +250,10 @@
         "qty": "Qtà",
         "tax": "Imposta",
         "empty": "Nessuna riga. Aggiungi una riga ricorrente qui sotto.",
-        "edit": "Modifica"
+        "edit": "Modifica",
+        "editNamed": "Modifica: {{item}}",
+        "removeNamed": "Rimuovi: {{item}}",
+        "listName": "Righe del contratto"
       },
       "addLine": {
         "integrationHint": "Aggiungi da un'integrazione: precompila una riga.",

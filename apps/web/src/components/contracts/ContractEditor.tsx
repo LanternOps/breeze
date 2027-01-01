@@ -55,6 +55,8 @@ import DeleteDraftContract from './DeleteDraftContract';
 import { LineGroup, LineSite } from './contractLinks';
 import AllowanceCell, { OverageNotice } from './AllowanceCell';
 import { useStableT } from '@/lib/i18n/useStableT';
+import { focusLost } from '../shared/overlayFocus';
+import { useListFocus } from '../shared/list/useListFocus';
 import { EntityLink } from '@/components/shared/EntityLink';
 import { localDateInputValue } from '@/lib/localDate';
 
@@ -390,14 +392,40 @@ export default function ContractEditor({ detail, presetOrgId, onChanged, onDone,
     }
     const lineId = returnFocusLineId.current;
     if (lineId !== null) {
-      editButtonRefs.current.get(lineId)?.focus();
+      // Not when the person went on elsewhere while the line was saved.
+      if (focusLost()) editButtonRefs.current.get(lineId)?.focus();
       returnFocusLineId.current = null;
     }
   }, [editingLineId]);
+  // After Remove: the next line.
+  const linesRef = useRef<HTMLDivElement>(null);
+  useListFocus(linesRef, t('contracts.contractEditor.lines.listName'));
+
+  // Where the add-line form goes on: the control that was pressed is gone or switched off.
+  const [addFocus, setAddFocus] = useState<{ on: 'quantity' | 'search' } | null>(null);
+  const addButtonRef = useRef<HTMLButtonElement>(null);
+  const lineSearchRef = useRef<HTMLDivElement>(null);
+  const lineDescRef = useRef<HTMLInputElement>(null);
+  const linePriceRef = useRef<HTMLInputElement>(null);
+  const lineQtyRef = useRef<HTMLInputElement>(null);
+  useEffect(() => {
+    // Not when the person went on elsewhere while the line was sent.
+    if (!addFocus || !(focusLost() || document.activeElement === addButtonRef.current)) return;
+    if (addFocus.on === 'search') {
+      (lineSearchRef.current?.querySelector('input') ?? lineDescRef.current)?.focus();
+      return;
+    }
+    // Only a manual line has a quantity of its own; the others go on with the price that the product brought.
+    const field = lineQtyRef.current ?? linePriceRef.current;
+    field?.focus();
+    field?.select();
+  }, [addFocus]);
 
   // Line removal is irreversible, so it goes through a confirm step (mirrors the
   // quote/invoice editors) instead of deleting outright.
   const [pendingRemove, setPendingRemove] = useState<ContractLine | null>(null);
+  // Lines that are gone on the server and still on screen until the contract is read again.
+  const removedLines = useRef(new WeakSet<ContractLine>());
 
   // Per-field scoped pending + a keyed "Saved" flash, so one in-flight field save
   // never freezes its siblings and each field can pulse green on its own. Keys:
@@ -1018,10 +1046,12 @@ export default function ContractEditor({ detail, presetOrgId, onChanged, onDone,
       setLineBlockHours(''); setLineBlockRollover('none'); setLineBlockCap(''); setLineBlockAlert('');
       setLineGroupId('');
       setLineTaxable(false); setLineSiteId(''); setLineCatalogItem(null);
+      setAddFocus({ on: 'search' });
       refresh();
     } catch (err) {
       if (err instanceof ActionError && err.status === 400 && validationFieldErrors(err.body)?.manualQuantity) {
         setLineQtyServerError(true);
+        setAddFocus({ on: 'quantity' });
       }
       handleActionError(err, t('contracts.contractEditor.errors.addLine'));
     } finally {
@@ -1065,6 +1095,7 @@ export default function ContractEditor({ detail, presetOrgId, onChanged, onDone,
         successMessage: t('contracts.contractEditor.toast.lineUpdated'),
         onUnauthorized: UNAUTHORIZED,
       });
+      returnFocusLineId.current = l.id;
       setEditingLineId(null);
       setEditDraft(null);
       setEditBase(null);
@@ -1434,7 +1465,7 @@ export default function ContractEditor({ detail, presetOrgId, onChanged, onDone,
           {!isCreate && (
             <div className="space-y-4">
               {/* The table scrolls in this box, not the page; `@container` gives the edit form the width of the box. */}
-              <div className="@container overflow-x-auto rounded-lg border bg-card shadow-xs" data-testid="contract-editor-lines-scroll">
+              <div ref={linesRef} className="@container overflow-x-auto rounded-lg border bg-card shadow-xs" data-testid="contract-editor-lines-scroll">
                 <table className="w-full text-sm" data-testid="contract-editor-lines">
                   <thead>
                     <tr className="border-b text-left text-xs uppercase tracking-wide text-muted-foreground">
@@ -1460,18 +1491,20 @@ export default function ContractEditor({ detail, presetOrgId, onChanged, onDone,
                         const base = editing ? editBase : null;
                         const patch = editing && d && base ? buildLinePatch(base, d) : null;
                         const saveDisabled = !d || !patch || Object.keys(patch).length === 0
-                          || !base || editDraftIncomplete(base, d) || isPending(`edit-${l.id}`);
+                          || !base || editDraftIncomplete(base, d);
+                        const savingLine = isPending(`edit-${l.id}`);
                         const editPriceInvalid = d !== null && d.catalogItemId === null && contractQuantityIssue(d.unitPrice) !== null;
                         const editQtyIssue = d && l.lineType === 'manual' ? contractQuantityIssue(d.manualQuantity) : null;
                         return (
-                          <tr key={l.id} className="border-t" data-testid={`line-row-${idx}`}>
+                          <tr key={l.id} data-focus-row={l.id} className="border-t" data-testid={`line-row-${idx}`}>
                             {editing && d ? (
                               <td className="px-3 py-3" colSpan={6}>
-                                <div className="sticky left-3 flex w-[calc(100cqw-1.5rem)] flex-col gap-3" data-testid={`line-edit-form-${idx}`} inert={isPending(`edit-${l.id}`)}>
+                                <div className="sticky left-3 flex w-[calc(100cqw-1.5rem)] flex-col gap-3" data-testid={`line-edit-form-${idx}`}>
                                   <span className="text-xs text-muted-foreground" data-testid={`line-edit-type-locked-${idx}`}>
                                     {t(/* i18n-dynamic */ LINE_TYPE_LABELS[l.lineType])} — <span data-testid="line-edit-type-locked">{t('contracts.contractEditor.editLine.typeLocked')}</span>
                                   </span>
-                                  <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+                                  {/* Not the buttons: an inert one would lose the focus. */}
+                                  <div className="grid grid-cols-1 gap-3 sm:grid-cols-2" inert={savingLine}>
                                     <label className="flex flex-col gap-1 text-xs text-muted-foreground">
                                       {t('common:labels.description')}
                                       <input
@@ -1717,7 +1750,7 @@ export default function ContractEditor({ detail, presetOrgId, onChanged, onDone,
                                     </label>
                                   </div>
                                   {l.lineType === 'per_device_role' && (
-                                    <fieldset className="flex flex-col gap-1 text-xs text-muted-foreground" data-testid={`line-edit-roles-${idx}`}>
+                                    <fieldset className="flex flex-col gap-1 text-xs text-muted-foreground" data-testid={`line-edit-roles-${idx}`} inert={savingLine}>
                                       <legend className="mb-1">{t('contracts.contractEditor.addLine.deviceRoles')}</legend>
                                       <div className="flex flex-wrap gap-2">
                                         {BILLABLE_DEVICE_ROLES.map((role) => {
@@ -1744,15 +1777,15 @@ export default function ContractEditor({ detail, presetOrgId, onChanged, onDone,
                                   )}
                                   <div className="flex flex-wrap items-center gap-2">
                                     <button
-                                      type="button" disabled={saveDisabled}
-                                      onClick={() => { if (patch) void saveLine(l, patch); }}
+                                      type="button" disabled={saveDisabled} aria-disabled={savingLine || undefined}
+                                      onClick={() => { if (patch && !savingLine) void saveLine(l, patch); }}
                                       data-testid={`line-edit-save-${idx}`}
-                                      className="inline-flex h-8 items-center rounded-md bg-primary px-3 text-xs font-medium text-primary-foreground disabled:opacity-50"
+                                      className="inline-flex h-8 items-center rounded-md bg-primary px-3 text-xs font-medium text-primary-foreground disabled:opacity-50 aria-disabled:cursor-not-allowed aria-disabled:opacity-50"
                                     >
                                       {t('contracts.contractEditor.editLine.save')}
                                     </button>
                                     <button
-                                      type="button" onClick={() => {
+                                      type="button" inert={savingLine} onClick={() => {
                                         returnFocusLineId.current = l.id;
                                         setEditingLineId(null);
                                         setEditDraft(null);
@@ -1766,15 +1799,15 @@ export default function ContractEditor({ detail, presetOrgId, onChanged, onDone,
                                     {l.catalogItemId !== null && d.catalogItemId !== null && (
                                       <>
                                         <button
-                                          type="button" disabled={isPending(`edit-${l.id}`)}
-                                          onClick={() => void saveLine(l, { ...(patch ?? {}), refreshCatalogPrice: true })}
+                                          type="button" aria-disabled={savingLine || undefined}
+                                          onClick={() => { if (!savingLine) void saveLine(l, { ...(patch ?? {}), refreshCatalogPrice: true }); }}
                                           data-testid={`line-edit-refresh-${idx}`}
-                                          className="inline-flex h-8 items-center rounded-md border px-3 text-xs font-medium hover:bg-muted disabled:opacity-50"
+                                          className="inline-flex h-8 items-center rounded-md border px-3 text-xs font-medium hover:bg-muted aria-disabled:cursor-not-allowed aria-disabled:opacity-50"
                                         >
                                           {t('contracts.contractEditor.editLine.refreshPrice')}
                                         </button>
                                         <button
-                                          type="button" onClick={() => setEditDraft({ ...d, catalogItemId: null })}
+                                          type="button" inert={savingLine} onClick={() => setEditDraft({ ...d, catalogItemId: null })}
                                           data-testid={`line-edit-unlink-${idx}`}
                                           className="inline-flex h-8 items-center rounded-md border px-3 text-xs font-medium hover:bg-muted"
                                         >
@@ -1784,7 +1817,7 @@ export default function ContractEditor({ detail, presetOrgId, onChanged, onDone,
                                     )}
                                     {l.catalogItemId !== null && d.catalogItemId === null && (
                                       <button
-                                        type="button"
+                                        type="button" inert={savingLine}
                                         onClick={() => setEditDraft({ ...d, catalogItemId: l.catalogItemId })}
                                         data-testid={`line-edit-restore-catalog-${idx}`}
                                         className="inline-flex h-8 items-center rounded-md border px-3 text-xs font-medium hover:bg-muted"
@@ -1815,7 +1848,11 @@ export default function ContractEditor({ detail, presetOrgId, onChanged, onDone,
                                       </span>
                                     : null}
                                 </td>
-                                <td className="px-3 py-2">{l.description}</td>
+                                {/* A retired block has no buttons: after Remove the focus goes to its name. */}
+                                <td className="px-3 py-2">
+                                  {l.lineType === 'hour_block' && l.hourBlockRetiredAt
+                                    ? <span tabIndex={-1} data-focus-first="">{l.description}</span> : l.description}
+                                </td>
                                 <td className="px-3 py-2 text-right">{formatMoney(l.unitPrice, contract?.currencyCode)}</td>
                                 <td className="px-3 py-2 text-right tabular-nums" data-testid={`line-qty-${idx}`}>
                                   <AllowanceCell line={l} estimate={estByLine.get(l.id)} />
@@ -1843,15 +1880,19 @@ export default function ContractEditor({ detail, presetOrgId, onChanged, onDone,
                                           setEditingLineId(l.id);
                                         }}
                                         disabled={editingLineId !== null || isPending(`edit-${l.id}`)}
+                                        aria-label={t('contracts.contractEditor.lines.editNamed', { item: l.description })}
+                                        data-focus-first=""
                                         data-testid={`line-edit-${idx}`}
                                         className="rounded-md border px-2 py-1 text-xs font-medium hover:bg-muted disabled:opacity-50"
                                       >
                                         {t('contracts.contractEditor.lines.edit')}
                                       </button>
                                       <button
-                                        type="button" onClick={() => setPendingRemove(l)} disabled={isPending(`remove-${l.id}`) || editingLineId !== null}
+                                        type="button" onClick={() => { if (!removedLines.current.has(l)) setPendingRemove(l); }} disabled={isPending(`remove-${l.id}`) || editingLineId !== null}
+                                        aria-disabled={removedLines.current.has(l) || undefined}
+                                        aria-label={t('contracts.contractEditor.lines.removeNamed', { item: l.description })}
                                         data-testid={`line-remove-${idx}`}
-                                        className="rounded-md border border-destructive/40 px-2 py-1 text-xs font-medium text-destructive hover:bg-destructive/10 disabled:opacity-50"
+                                        className="rounded-md border border-destructive/40 px-2 py-1 text-xs font-medium text-destructive hover:bg-destructive/10 disabled:opacity-50 aria-disabled:cursor-not-allowed aria-disabled:opacity-50"
                                       >
                                         {t('common:actions.remove')}
                                       </button>
@@ -1869,7 +1910,9 @@ export default function ContractEditor({ detail, presetOrgId, onChanged, onDone,
               </div>
 
               {/* Add line */}
-              <div className="rounded-lg border bg-card p-4 shadow-xs" data-testid="contract-add-line" inert={busy}>
+              <div className="rounded-lg border bg-card p-4 shadow-xs">
+                {/* Not the button: an inert one would lose the focus. */}
+                <div data-testid="contract-add-line" inert={busy}>
                 {can('contracts', 'write') && (ecActive || pax8Active || (pax8IntegrationId && orgId)) && (
                   <div className="mb-3 flex flex-wrap items-center justify-between gap-2 border-b pb-3">
                     <span className="text-xs text-muted-foreground">{t('contracts.contractEditor.addLine.integrationHint')}</span>
@@ -1929,34 +1972,37 @@ export default function ContractEditor({ detail, presetOrgId, onChanged, onDone,
                   <label className="flex flex-col gap-1 text-xs text-muted-foreground">
                     {t('common:labels.description')}
                     <input
-                      type="text" value={lineDesc} onChange={(e) => setLineDesc(e.target.value)}
+                      ref={lineDescRef} type="text" value={lineDesc} onChange={(e) => setLineDesc(e.target.value)}
                       placeholder={t('contracts.contractEditor.addLine.descriptionPlaceholder')}
                       data-testid="contract-line-desc"
                       className="h-9 rounded-md border bg-background px-3 text-sm text-foreground focus:outline-hidden focus:ring-2 focus:ring-ring"
                     />
                   </label>
-                  <label className="flex flex-col gap-1 text-xs text-muted-foreground">
+                  <div className="flex flex-col gap-1 text-xs text-muted-foreground">
+                    <label className="flex flex-col gap-1">
                     {lineCatalogItem
                       ? t('contracts.contractEditor.addLine.priceFromCatalog', { currency: contractCurrency })
                       : t('contracts.contractEditor.addLine.unitPrice')}
                     {/* A catalog line's price comes from the price book in the contract
                         currency — read-only here; clear the link for a custom price. */}
                     <input
-                      type="number" min="0" step="0.01"
+                      ref={linePriceRef} type="number" min="0" step="0.01"
                       value={lineCatalogItem ? (catalogPrice?.unitPrice ?? '') : linePrice}
                       readOnly={lineCatalogItem != null}
                       aria-readonly={lineCatalogItem != null}
                       onChange={(e) => { if (!lineCatalogItem) setLinePrice(e.target.value); }}
                       aria-invalid={linePriceInvalid ? true : undefined}
-                      aria-describedby={linePriceInvalid ? 'contract-line-price-error' : undefined}
+                      aria-describedby={linePriceInvalid ? 'contract-line-price-error' : 'contract-line-price-note'}
                       data-testid="contract-line-price"
                       className="h-9 rounded-md border bg-background px-3 text-sm text-foreground focus:outline-hidden focus:ring-2 focus:ring-ring read-only:bg-muted/40 read-only:text-muted-foreground"
                     />
+                    </label>
                     {linePriceInvalid && (
                       <span id="contract-line-price-error" className="text-xs text-destructive" data-testid="contract-line-price-error">
                         {t('contracts.contractEditor.addLine.priceInvalid')}
                       </span>
                     )}
+                    <span id="contract-line-price-note" className="contents">
                     {catalogPriceGap && (
                       <span className="text-xs text-destructive" data-testid="contract-line-price-missing">
                         {t('contracts.contractEditor.addLine.noPriceInCurrency', { currency: contractCurrency })}
@@ -1984,24 +2030,27 @@ export default function ContractEditor({ detail, presetOrgId, onChanged, onDone,
                         {t('contracts.contractEditor.addLine.priceSourceOrgOverride', { org: orgName })}
                       </span>
                     )}
-                  </label>
+                    </span>
+                  </div>
                   {lineType === 'manual' && (
-                    <label className="flex flex-col gap-1 text-xs text-muted-foreground">
+                    <div className="flex flex-col gap-1 text-xs text-muted-foreground">
+                      <label className="flex flex-col gap-1">
                       {t('contracts.contractEditor.addLine.quantity')}
                       <input
-                        type="number" min="0" step="0.01" value={lineQty}
+                        ref={lineQtyRef} type="number" min="0" step="0.01" value={lineQty}
                         onChange={(e) => { setLineQty(e.target.value); setLineQtyServerError(false); }}
                         aria-invalid={manualQtyError ? true : undefined}
                         aria-describedby={manualQtyError ? 'contract-line-qty-error' : undefined}
                         data-testid="contract-line-qty"
                         className="h-9 rounded-md border bg-background px-3 text-sm text-foreground focus:outline-hidden focus:ring-2 focus:ring-ring"
                       />
+                      </label>
                       {manualQtyError && (
                         <span id="contract-line-qty-error" className="text-xs text-destructive" data-testid="contract-line-qty-error">
                           {quantityErrorText(manualQtyError)}
                         </span>
                       )}
-                    </label>
+                    </div>
                   )}
                   {lineType === 'per_device_role' && (
                     <fieldset className="flex flex-col gap-1 text-xs text-muted-foreground sm:col-span-2" data-testid="contract-line-roles">
@@ -2195,12 +2244,12 @@ export default function ContractEditor({ detail, presetOrgId, onChanged, onDone,
                     </fieldset>
                   )}
                   {catalogItems.length > 0 && (
-                    <div className="flex flex-col gap-1 text-xs text-muted-foreground">
+                    <div ref={lineSearchRef} className="flex flex-col gap-1 text-xs text-muted-foreground">
                       {t('contracts.contractEditor.addLine.linkCatalogItemOptional')}
                       {lineCatalogItem ? (
                         <span className="inline-flex h-9 items-center gap-1.5 self-start rounded-md border bg-muted/40 px-2.5 text-sm text-foreground" data-testid="contract-line-catalog-picked">
                           <span className="font-medium">{lineCatalogItem.name}</span>
-                          <button type="button" onClick={() => setLineCatalogItem(null)} aria-label={t('contracts.contractEditor.addLine.clearCatalogLink')} className="ml-1 text-muted-foreground hover:text-foreground">×</button>
+                          <button type="button" onClick={() => { setLineCatalogItem(null); setAddFocus({ on: 'search' }); }} aria-label={t('contracts.contractEditor.addLine.clearCatalogLink')} className="ml-1 text-muted-foreground hover:text-foreground">×</button>
                         </span>
                       ) : (
                         <CatalogItemPicker
@@ -2212,6 +2261,7 @@ export default function ContractEditor({ detail, presetOrgId, onChanged, onDone,
                             // contract-currency price (and taxable) from the catalog.
                             setLineCatalogItem(it);
                             if (!lineDesc.trim()) { setLineDesc(it.name); filledDesc.current = it.name; }
+                            setAddFocus({ on: 'quantity' });
                           }}
                           testId="contract-line-catalog-picker"
                           placeholder={t('contracts.contractEditor.addLine.searchCatalog')}
@@ -2236,6 +2286,7 @@ export default function ContractEditor({ detail, presetOrgId, onChanged, onDone,
                     {t('contracts.contractEditor.addLine.taxable')}
                   </label>
                 </div>
+                </div>
                 <div className="mt-3 flex items-center justify-between">
                   <span className="text-xs text-muted-foreground">
                     {newLineEstimate === null
@@ -2244,9 +2295,9 @@ export default function ContractEditor({ detail, presetOrgId, onChanged, onDone,
                   </span>
                   {can('contracts', 'write') && (
                     <button
-                      type="button" onClick={() => void addLine()} disabled={busy || !linesEditable || !lineDesc.trim() || catalogPriceUnresolved || roleLineMissingRoles || groupLineMissingGroup || siteLineUnread || allowanceIncomplete || blockBlocked || manualQtyError !== null || linePriceInvalid}
+                      type="button" ref={addButtonRef} onClick={() => void addLine()} aria-disabled={busy || undefined} disabled={!linesEditable || !lineDesc.trim() || catalogPriceUnresolved || roleLineMissingRoles || groupLineMissingGroup || siteLineUnread || allowanceIncomplete || blockBlocked || manualQtyError !== null || linePriceInvalid}
                       data-testid="add-line-btn"
-                      className="inline-flex h-9 items-center justify-center rounded-md bg-primary px-4 text-sm font-medium text-primary-foreground hover:opacity-90 disabled:opacity-50"
+                      className="inline-flex h-9 items-center justify-center rounded-md bg-primary px-4 text-sm font-medium text-primary-foreground hover:opacity-90 disabled:opacity-50 aria-disabled:cursor-not-allowed aria-disabled:opacity-50"
                     >
                       {t('contracts.contractEditor.addLine.addLine')}
                     </button>
@@ -2399,6 +2450,7 @@ export default function ContractEditor({ detail, presetOrgId, onChanged, onDone,
           // retry; only close once the line is actually gone.
           void (async () => {
             if (!(await removeLine(line.id))) return;
+            removedLines.current.add(line);
             setPendingRemove(null);
           })();
         }}

@@ -250,7 +250,10 @@
         "qty": "Adet",
         "tax": "Vergi",
         "empty": "Henüz hat yok. Aşağıya yinelenen bir satır ekleyin.",
-        "edit": "Düzenle"
+        "edit": "Düzenle",
+        "editNamed": "Düzenle: {{item}}",
+        "removeNamed": "Kaldır: {{item}}",
+        "listName": "Sözleşme satırları"
       },
       "addLine": {
         "integrationHint": "Entegrasyondan ekleme — bir satırı önceden doldurur.",

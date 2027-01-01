@@ -250,7 +250,10 @@
         "qty": "Qty",
         "tax": "Tax",
         "empty": "No lines yet. Add a recurring line below.",
-        "edit": "Edit"
+        "edit": "Edit",
+        "editNamed": "Edit: {{item}}",
+        "removeNamed": "Remove: {{item}}",
+        "listName": "Contract lines"
       },
       "addLine": {
         "integrationHint": "Add from an integration — it pre-fills a line.",

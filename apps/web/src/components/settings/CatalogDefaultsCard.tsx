@@ -1,7 +1,9 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { fetchWithAuth } from '../../stores/auth';
 import PermissionFieldset, { useMayChange } from './PermissionFieldset';
+import ReadFailed from '../shared/ReadFailed';
+import { StateRegion } from '../shared/states/StateRegion';
 import { runAction, handleActionError } from '../../lib/runAction';
 import { useUnsavedForm } from './unsavedForms';
 
@@ -32,29 +34,37 @@ export default function CatalogDefaultsCard() {
   useUnsavedForm(base !== null
     && (markupPercent.trim() !== saved.markup || autoTaxHardware !== saved.autoTax || aiStyle.trim() !== saved.aiStyle));
 
-  const load = useCallback(async () => {
-    setLoading(true);
-    setLoadError(false);
+  // Counts the reads and the saves, so that a late answer is dropped.
+  const readSeq = useRef(0);
+
+  /** With `sent`, the form stays as it is: what was saved is read again, and a field typed in since then keeps its text. */
+  const load = useCallback(async (sent?: { markup: string; autoTax: boolean; aiStyle: string }) => {
+    const seq = ++readSeq.current;
+    if (!sent) setLoading(true);
     try {
       const res = await fetchWithAuth('/orgs/partners/me');
+      if (seq !== readSeq.current) return;
       if (res.status === 403) {
         setDenied(true);
         return;
       }
       if (!res.ok) throw new Error('load failed');
       const p = (await res.json()) as PartnerCatalogDefaults;
+      if (seq !== readSeq.current) return;
+      setLoadError(false);
       setBase({ currencyCode: p.currencyCode, invoiceNumberPrefix: p.invoiceNumberPrefix, invoiceTermsDays: p.invoiceTermsDays });
       const markup = p.defaultMarkupPercent != null ? String(Number(p.defaultMarkupPercent)) : '';
       const autoTax = p.autoTaxHardware ?? true;
       const style = p.catalogAiStyle ?? '';
-      setMarkupPercent(markup);
-      setAutoTaxHardware(autoTax);
-      setAiStyle(style);
+      setMarkupPercent((shown) => (!sent || shown === sent.markup ? markup : shown));
+      setAutoTaxHardware((shown) => (!sent || shown === sent.autoTax ? autoTax : shown));
+      setAiStyle((shown) => (!sent || shown === sent.aiStyle ? style : shown));
       setSaved({ markup, autoTax, aiStyle: style.trim() });
     } catch {
-      setLoadError(true);
+      // What was sent is on screen and saved: no error takes its place.
+      if (!sent && seq === readSeq.current) setLoadError(true);
     } finally {
-      setLoading(false);
+      if (!sent) setLoading(false);
     }
   }, []);
 
@@ -62,7 +72,9 @@ export default function CatalogDefaultsCard() {
 
   const save = useCallback(async () => {
     if (saving || !base) return;
+    readSeq.current += 1;
     setSaving(true);
+    const sent = { markup: markupPercent, autoTax: autoTaxHardware, aiStyle };
     try {
       const trimmed = markupPercent.trim();
       await runAction({
@@ -80,7 +92,8 @@ export default function CatalogDefaultsCard() {
         errorFallback: t('catalogDefaultsCard.saveError'),
         successMessage: t('catalogDefaultsCard.saveSuccess'),
       });
-      void load();
+      setSaved({ markup: trimmed, autoTax: autoTaxHardware, aiStyle: aiStyle.trim() });
+      void load(sent);
     } catch (err) {
       handleActionError(err, t('catalogDefaultsCard.saveError'));
     } finally {
@@ -89,17 +102,16 @@ export default function CatalogDefaultsCard() {
   }, [saving, base, markupPercent, autoTaxHardware, aiStyle, load, t]);
 
   if (denied) return null;
-  if (loading) return <p className="text-sm text-muted-foreground">{t('catalogDefaultsCard.loading')}</p>;
-  if (loadError) {
-    return (
-      <div className="rounded-lg border bg-card p-6 text-sm text-muted-foreground" data-testid="catalog-defaults-load-error">
-        {t('catalogDefaultsCard.loadError')}{' '}
-        <button type="button" onClick={() => void load()} className="underline hover:text-foreground">{t('common:actions.retry')}</button>
-      </div>
-    );
-  }
+  // The first read failed and is tried again: Retry keeps its place meanwhile.
+  const retryable = loadError && base === null;
 
   return (
+    <StateRegion label={t('catalogDefaultsCard.title')}>
+    {retryable ? (
+      <div className="rounded-lg border bg-card p-6 text-sm text-muted-foreground" data-testid="catalog-defaults-load-error">
+        <ReadFailed message={t('catalogDefaultsCard.loadError')} onRetry={() => load()} />
+      </div>
+    ) : loading ? <p className="text-sm text-muted-foreground" data-state-loading="">{t('catalogDefaultsCard.loading')}</p> : (
     <section className="rounded-lg border bg-card p-6 shadow-xs" data-testid="catalog-defaults-card">
       <h2 className="text-lg font-semibold">{t('catalogDefaultsCard.title')}</h2>
       <p className="mt-1 text-sm text-muted-foreground">{t('catalogDefaultsCard.description')}</p>
@@ -137,14 +149,16 @@ export default function CatalogDefaultsCard() {
       </div>
       <div className="mt-4 flex justify-end">
         <button
-          type="button" onClick={() => void save()} disabled={saving}
+          type="button" onClick={() => void save()} aria-disabled={saving || undefined}
           data-testid="catalog-defaults-save"
-          className="rounded-md bg-primary px-4 py-2 text-sm font-medium text-primary-foreground hover:opacity-90 disabled:opacity-50"
+          className="rounded-md bg-primary px-4 py-2 text-sm font-medium text-primary-foreground hover:opacity-90 disabled:opacity-50 aria-disabled:cursor-not-allowed aria-disabled:opacity-50"
         >
           {saving ? t('common:states.saving') : t('catalogDefaultsCard.saveButton')}
         </button>
       </div>
       </PermissionFieldset>
     </section>
+    )}
+    </StateRegion>
   );
 }
