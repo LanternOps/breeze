@@ -227,7 +227,6 @@
       },
       "errors": {
         "load": "No se pudo cargar el catálogo",
-        "queueTestStatus": "No se pudo poner en cola la prueba ({{status}})",
         "queueTest": "No se pudo hacer la prueba de cola",
         "deleteEntry": "No se pudo eliminar la entrada"
       },
@@ -236,8 +235,10 @@
         "testQueued": "Prueba en cola para {{name}}. Encuesta para obtener resultados...",
         "deleted": "{{name}} se eliminó del catálogo."
       },
-      "prompt": {
-        "runSmokeTest": "¿En qué versión desea ejecutar la prueba de verificación de {{name}}?"
+      "testDialog": {
+        "title": "¿Ejecutar la prueba de verificación de {{name}}?",
+        "message": "Breeze instala esta versión de {{packageId}} en el equipo de prueba y muestra el resultado en la columna de la última prueba.",
+        "version": "Versión que se va a probar"
       },
       "platformAdmin": {
         "title": "Se requiere acceso de administrador a la plataforma",

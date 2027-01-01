@@ -1,6 +1,6 @@
 import { useState, useEffect, useCallback, useMemo, useRef } from 'react';
 import { useTranslation } from 'react-i18next';
-import { Package, ShieldCheck, AlertTriangle, RefreshCw, Plus, Pencil, Trash2, Play, Lock } from 'lucide-react';
+import { Package, ShieldCheck, RefreshCw, Plus, Pencil, Trash2, Play, Lock } from 'lucide-react';
 import { ErrorState, MissingValue, StateRegion, loadErrorFromStatus, loadErrorFromThrown, type LoadError } from '../shared/states';
 import type { FilterConditionGroup } from '@breeze/shared';
 import { ConfirmDialog } from '../shared/ConfirmDialog';
@@ -14,6 +14,7 @@ import { runAction } from '@/lib/runAction';
 import { getSafeExternalHref } from '@/lib/safeHref';
 import { usePageHistory } from '@/lib/usePageHistory';
 import ThirdPartyCatalogEditor, { type CatalogEditorInitial } from './ThirdPartyCatalogEditor';
+import ThirdPartyCatalogTestDialog from './ThirdPartyCatalogTestDialog';
 import { TESTED, packageCatalogFilterFields, testedOf } from './packageCatalogFilter';
 import { DialogError, useDialogAction } from './useDialogAction';
 // Initializes the shared i18next singleton. Islands hydrate independently, so
@@ -79,14 +80,14 @@ export default function ThirdPartyCatalog() {
   /** Counts up for each `readAgain`. */
   const [changes, setChanges] = useState(0);
   const [loading, setLoading] = useState(true);
-  const [error, setError] = useState<string>();
   const [requiresPlatformAdmin, setRequiresPlatformAdmin] = useState(false);
   const [notice, setNotice] = useState<string>();
   const [editor, setEditor] = useState<EditorState>({ kind: 'closed' });
   /** The entry the open question is about. */
   const [deleting, setDeleting] = useState<CatalogEntry | null>(null);
   const { busy: deleteBusy, error: deleteError, run: runDelete, clearError: clearDeleteError } = useDialogAction();
-  const [retestingId, setRetestingId] = useState<string | null>(null);
+  /** The entry whose version is being asked for. */
+  const [testing, setTesting] = useState<CatalogEntry | null>(null);
   const [pendingTests, setPendingTests] = useState<PendingTest[]>([]);
 
   const rootRef = useRef<HTMLDivElement>(null);
@@ -213,39 +214,18 @@ export default function ThirdPartyCatalog() {
     }
   }, [items, pendingTests, t]);
 
-  const handleRetest = async (entry: CatalogEntry) => {
-    const version = window.prompt(
-      t('admin.thirdPartyCatalog.prompt.runSmokeTest', { name: entry.friendlyName }),
-      entry.lastTestedVersion ?? ''
-    );
-    if (!version || !version.trim()) return;
-    setRetestingId(entry.id);
-    setError(undefined);
-    setNotice(undefined);
-    try {
-      const response = await fetchWithAuth(`/third-party-catalog/${entry.id}/test`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ version: version.trim() }),
-      });
-      if (!response.ok) {
-        const err = await response.json().catch(() => ({}));
-        throw new Error(err?.error ?? t('admin.thirdPartyCatalog.errors.queueTestStatus', { status: response.status }));
-      }
-      setPendingTests((prev) => [
-        ...prev.filter((p) => p.entryId !== entry.id),
-        {
-          entryId: entry.id,
-          startedAt: Date.now(),
-          initialLastTestedAt: entry.lastTestedAt,
-        },
-      ]);
-      setNotice(t('admin.thirdPartyCatalog.notice.testQueued', { name: entry.friendlyName }));
-    } catch (err) {
-      setError(err instanceof Error ? err.message : t('admin.thirdPartyCatalog.errors.queueTest'));
-    } finally {
-      setRetestingId(null);
-    }
+  const testQueued = (entry: CatalogEntry) => {
+    setTesting(null);
+    setPendingTests((prev) => [
+      ...prev.filter((p) => p.entryId !== entry.id),
+      {
+        entryId: entry.id,
+        startedAt: Date.now(),
+        // As it is now: the list may have been read again while the window was open.
+        initialLastTestedAt: (items.find((item) => item.id === entry.id) ?? entry).lastTestedAt,
+      },
+    ]);
+    setNotice(t('admin.thirdPartyCatalog.notice.testQueued', { name: entry.friendlyName }));
   };
 
   const handleDelete = async (entry: CatalogEntry) => {
@@ -331,10 +311,7 @@ export default function ThirdPartyCatalog() {
         <div className="flex gap-2">
           <button
             data-testid="catalog-refresh"
-            onClick={() => {
-              setError(undefined);
-              void fetchCatalog();
-            }}
+            onClick={() => void fetchCatalog()}
             disabled={held}
             className="px-3 py-2 text-sm border rounded hover:bg-muted/50 disabled:opacity-50 flex items-center gap-1"
           >
@@ -362,12 +339,6 @@ export default function ThirdPartyCatalog() {
           testIds={(part) => TEST_IDS[part]}
         />
       </div>
-
-      {error && (
-        <div className="bg-red-50 text-red-800 px-4 py-3 rounded mb-4 flex items-center gap-2">
-          <AlertTriangle className="w-4 h-4" /> {error}
-        </div>
-      )}
 
       {notice && (
         <div
@@ -503,9 +474,11 @@ export default function ThirdPartyCatalog() {
                       {entry.breezeTested && (
                         <button
                           data-testid={`catalog-row-${entry.id}-retest`}
-                          onClick={() => handleRetest(entry)}
-                          disabled={retestingId === entry.id}
-                          className="p-1 rounded hover:bg-muted disabled:opacity-50"
+                          onClick={() => {
+                            keepFocus();
+                            setTesting(entry);
+                          }}
+                          className="p-1 rounded hover:bg-muted"
                           aria-label={t('admin.thirdPartyCatalog.actions.retest')}
                           title={t('admin.thirdPartyCatalog.actions.runSmokeTest')}
                         >
@@ -564,13 +537,16 @@ export default function ThirdPartyCatalog() {
         </ConfirmDialog>
       )}
 
+      {testing && (
+        <ThirdPartyCatalogTestDialog entry={testing} onClose={() => setTesting(null)} onQueued={() => testQueued(testing)} />
+      )}
+
       {editor.kind !== 'closed' && (
         <ThirdPartyCatalogEditor
           initial={editorInitial}
           onClose={() => setEditor({ kind: 'closed' })}
           onSaved={() => {
             setEditor({ kind: 'closed' });
-            setError(undefined);
             readAgain();
           }}
         />

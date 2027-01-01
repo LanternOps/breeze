@@ -227,7 +227,6 @@
       },
       "errors": {
         "load": "Failed to load catalog",
-        "queueTestStatus": "Failed to queue test ({{status}})",
         "queueTest": "Failed to queue test",
         "deleteEntry": "Failed to delete entry"
       },
@@ -236,8 +235,10 @@
         "testQueued": "Test queued for {{name}}. Polling for result…",
         "deleted": "{{name}} deleted from the catalog."
       },
-      "prompt": {
-        "runSmokeTest": "Run smoke test for {{name}} at which version?"
+      "testDialog": {
+        "title": "Run smoke test for {{name}}?",
+        "message": "Breeze installs {{packageId}} in this version on the test machine and shows the result under Last test.",
+        "version": "Version to test"
       },
       "platformAdmin": {
         "title": "Platform-admin access required",

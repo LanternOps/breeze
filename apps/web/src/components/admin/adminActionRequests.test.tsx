@@ -61,6 +61,7 @@ beforeEach(() => {
   showToast.mockReset();
   window.location.hash = '';
   vi.spyOn(window, 'confirm').mockImplementation(() => { throw new Error('A browser window asked'); });
+  vi.spyOn(window, 'prompt').mockImplementation(() => { throw new Error('A browser window asked'); });
 });
 afterEach(() => vi.restoreAllMocks());
 
@@ -231,9 +232,11 @@ describe('third-party catalog', () => {
   });
 
   it('a test of the version that was typed', async () => {
-    vi.spyOn(window, 'prompt').mockReturnValue(' 2.0 ');
     await open();
     clickId('catalog-row-app-1-retest');
+    type(screen.getByTestId('catalog-test-version'), ' 2.0 ');
+    expect(writes()).toEqual([]);
+    clickId('catalog-test-submit');
     await sent('/third-party-catalog/app-1/test', { method: 'POST', headers: JSON_HEADERS, body: { version: '2.0' } });
   });
 
@@ -271,40 +274,38 @@ describe('partner trust queue', () => {
     render(<TrustQueue />);
     await screen.findByText('Example MSP');
   };
-  const prompts = (...answers: Array<string | null>) => {
-    const spy = vi.spyOn(window, 'prompt');
-    answers.forEach((text) => spy.mockReturnValueOnce(text));
-    return spy;
+  /** Opens the window of the action and fills it in. */
+  const answerWith = (action: string, reason: string, email?: string) => {
+    click(action);
+    type(screen.getByTestId('trust-queue-action-reason'), reason);
+    if (email !== undefined) type(screen.getByTestId('trust-queue-action-email'), email);
+    expect(writes()).toEqual([]);
+    clickId('trust-queue-action-confirm');
   };
 
   it('approve of a restricted partner sends the reason as typed, and the override', async () => {
-    prompts(' looked at it ');
     await open();
-    click('Approve');
+    answerWith('Approve', ' looked at it ');
     await sayYes('trust-queue-override-confirm');
     await sent('/admin/partners/partner%2F1/trust/promote', { method: 'POST', headers: JSON_HEADERS, body: { reason: ' looked at it ', override: true } });
   });
 
   it('approve of another partner sends no override', async () => {
-    prompts('looked at it');
     await open({ trustState: 'probation' });
-    click('Approve');
+    answerWith('Approve', 'looked at it');
     await sent('/admin/partners/partner%2F1/trust/promote', { method: 'POST', headers: JSON_HEADERS, body: { reason: 'looked at it' } });
   });
 
   it('restrict', async () => {
-    prompts('needs a look');
     await open();
-    click('Restrict');
+    answerWith('Restrict', 'needs a look');
     await sent('/admin/partners/partner%2F1/trust/restrict', { method: 'POST', headers: JSON_HEADERS, body: { reason: 'needs a look' } });
   });
 
-  it('suspend asks for the reason, then for the email of the admin', async () => {
-    const spy = prompts('confirmed by hand', 'admin@example.com');
+  it('suspend sends the reason and the email of the admin, both as typed', async () => {
     await open();
-    click('Suspend');
-    await sent('/admin/partners/partner%2F1/suspend-for-abuse', { method: 'POST', headers: JSON_HEADERS, body: { reason: 'confirmed by hand', confirmEmail: 'admin@example.com' } });
-    expect(spy.mock.calls.map(([question]) => question)).toEqual(['Reason for suspending Example MSP:', 'Confirm your platform-admin account email:']);
+    answerWith('Suspend', ' confirmed by hand ', ' Admin@example.com ');
+    await sent('/admin/partners/partner%2F1/suspend-for-abuse', { method: 'POST', headers: JSON_HEADERS, body: { reason: ' confirmed by hand ', confirmEmail: ' Admin@example.com ' } });
   });
 
   it('restore names every flag of the restriction', async () => {

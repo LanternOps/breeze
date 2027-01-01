@@ -224,7 +224,7 @@ that belongs to this object missing from its record?
   A docked part of a record links to its record and yields to it when that
   record is open. The dock never owns a work queue, a second editor for
   something already on screen, or an action available only there.
-- Never `window.confirm`, never a hand-written `fixed inset-0` panel.
+- Never `window.confirm`, `window.prompt` or `window.alert`, never a hand-written `fixed inset-0` panel.
 
 *Test:* is every overlay one of the shared three, used for its purpose?
 Can the user finish the work on the record, leave and return without losing a
@@ -469,6 +469,7 @@ Settled on 2026-12-04. The owner delegated these to the recommendations.
    `apps/web/src/lib/__tests__/`, sharing `uiCoherenceGuard.ts`, each with a
    shrink-only baseline in `baselines/<name>.txt` (one path per line, sorted;
    a new offender or a stale entry fails): `no-window-confirm`,
+   `no-window-prompt` (also `window.alert`),
    `no-fixed-inset-overlay`, `no-locale-date-time`, `no-handwritten-tablist`, `no-handwritten-list-search`,
    and `no-orphan-pages` (rule 11, against the `Sidebar.tsx` nav; record pages
    with a `[param]` segment are exempt). Not built: the table-of-devices guard
