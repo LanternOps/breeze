@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { afterEach, beforeEach, describe, it, expect } from 'vitest';
+import { afterEach, beforeEach, describe, it, expect, vi } from 'vitest';
 import {
   forgetPlace,
   readDestination,
@@ -184,9 +184,55 @@ describe('the place on a sign-in page', () => {
 
   it('checks a remembered place again when it is read', () => {
     for (const stored of ['//evil.example.com/invoices', 'https://evil.example.com', '/admin#req-1', '%', 'x']) {
-      sessionStorage.setItem('portal-sign-in-place', stored);
-      expect(readDestination({ remembered: true }), stored).toBeNull();
+      sessionStorage.setItem('portal-sign-in-place', JSON.stringify({ place: stored, at: Date.now() }));
       expect(readPlaceSuffix({ remembered: true }), stored).toBe('');
+      expect(readDestination({ remembered: true }), stored).toBeNull();
+      expect(sessionStorage.getItem('portal-sign-in-place'), stored).toBeNull();
     }
+  });
+
+  describe('a remembered place ends after one hour', () => {
+    const HOUR = 60 * 60 * 1000;
+    beforeEach(() => {
+      vi.useFakeTimers({ toFake: ['Date'], now: new Date('2026-12-30T10:00:00Z') });
+      at('/forgot-password?next=%2Fapprovals#req-1');
+      rememberPlace();
+      at('/accept-invite?token=t');
+    });
+    afterEach(() => vi.useRealTimers());
+
+    it('serves it up to the hour', () => {
+      vi.setSystemTime(Date.now() + HOUR);
+      expect(readDestination({ remembered: true })).toBe('/approvals#req-1');
+    });
+
+    it('ignores and removes it after the hour', () => {
+      vi.setSystemTime(Date.now() + HOUR + 1);
+      expect(readDestination({ remembered: true })).toBeNull();
+      expect(sessionStorage.getItem('portal-sign-in-place')).toBeNull();
+    });
+
+    it('a new request starts a new hour', () => {
+      vi.setSystemTime(Date.now() + HOUR - 1);
+      at('/forgot-password?next=%2Finvoices');
+      rememberPlace();
+      at('/accept-invite?token=t');
+      vi.setSystemTime(Date.now() + HOUR - 1);
+      expect(readDestination({ remembered: true })).toBe('/invoices');
+    });
+
+    it.each([
+      ['no time', '{"place":"/invoices"}'],
+      ['a time that is no number', '{"place":"/invoices","at":"2026-12-30T10:00:00Z"}'],
+      ['a time in the future', `{"place":"/invoices","at":${Date.parse('2026-12-30T10:00:01Z')}}`],
+      ['the bare address', '/invoices'],
+      ['an address that is no text', `{"place":7,"at":${Date.parse('2026-12-30T10:00:00Z')}}`],
+      ['null', 'null'],
+      ['broken JSON', '{"place":"/invoi']
+    ])('ignores and removes a value with %s', (_name, stored) => {
+      sessionStorage.setItem('portal-sign-in-place', stored);
+      expect(readDestination({ remembered: true })).toBeNull();
+      expect(sessionStorage.getItem('portal-sign-in-place')).toBeNull();
+    });
   });
 });

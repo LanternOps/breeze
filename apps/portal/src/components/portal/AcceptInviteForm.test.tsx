@@ -178,7 +178,7 @@ describe('AcceptInviteForm: an invite that no longer works', () => {
 
 describe('AcceptInviteForm: back to where the person was going', () => {
   it('uses the place kept from "Request access" in this window, once', async () => {
-    sessionStorage.setItem('portal-sign-in-place', '/approvals#req-1');
+    sessionStorage.setItem('portal-sign-in-place', JSON.stringify({ place: '/approvals#req-1', at: Date.now() }));
     window.history.replaceState({}, '', '/accept-invite?token=invite-token-abc');
     globalThis.fetch = vi.fn().mockResolvedValue({
       ok: true,

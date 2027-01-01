@@ -66,6 +66,8 @@ export function safeNextPath(raw: string | null | undefined): string | null {
 
 /** Where a place waits while the person is in their mail program. One browser tab only. */
 const PLACE_KEY = 'portal-sign-in-place';
+/** A tab can stay open for days, and the next person in it is going somewhere else. */
+const PLACE_MAX_AGE_MS = 60 * 60 * 1000;
 
 interface PlaceOptions {
   /** Fall back to the place kept by `rememberPlace` when the address has none. */
@@ -120,10 +122,22 @@ export function readPlace({ remembered = false }: PlaceOptions = {}): Place | nu
   if (typeof window === 'undefined') return null;
   const place = parsePlace(new URLSearchParams(window.location.search).get('next'), window.location.hash);
   if (place || !remembered) return place;
+  const kept = readKeptPlace();
+  if (!kept) forgetPlace();
+  return kept;
+}
+
+/** The place kept in this tab, or null when it is too old, has no time, or cannot be read. */
+function readKeptPlace(): Place | null {
   try {
-    return parsePlace(sessionStorage.getItem(PLACE_KEY));
+    const stored: unknown = JSON.parse(sessionStorage.getItem(PLACE_KEY) ?? 'null');
+    if (!stored || typeof stored !== 'object') return null;
+    const { place, at } = stored as { place?: unknown; at?: unknown };
+    if (typeof place !== 'string' || typeof at !== 'number') return null;
+    const age = Date.now() - at;
+    return age >= 0 && age <= PLACE_MAX_AGE_MS ? parsePlace(place) : null;
   } catch {
-    return null; // Storage blocked: the default page.
+    return null; // Storage blocked or not our value: the default page.
   }
 }
 
@@ -137,11 +151,11 @@ export function readPlaceSuffix(options: PlaceOptions = {}): string {
   return readPlace(options)?.suffix ?? '';
 }
 
-/** Keep this page's place (or none) for the page an emailed link opens in this tab. */
+/** Keep this page's place (or none) for an hour, for the page an emailed link opens in this tab. */
 export function rememberPlace(): void {
   try {
     const place = readPlace();
-    if (place) sessionStorage.setItem(PLACE_KEY, place.kept);
+    if (place) sessionStorage.setItem(PLACE_KEY, JSON.stringify({ place: place.kept, at: Date.now() }));
     else sessionStorage.removeItem(PLACE_KEY);
   } catch {
     // Storage blocked: the customer lands on the default page instead.
