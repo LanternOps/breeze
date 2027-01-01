@@ -546,6 +546,8 @@ describe('ComplianceTab — Run Script', () => {
 
     const problem = await screen.findByText(PROBLEM, { selector: '[data-field-error]' });
     expect(saveMock).not.toHaveBeenCalled();
+    // Such a rule can still pass on a device, so the message does not say that it fails.
+    expect(screen.getByText('A rule in “Baseline” lacks what it needs. Complete the marked fields.')).toBeVisible();
     // The set was folded: Save opened it, and the picker names the reason.
     expect(screen.getByRole('button', { name: 'Select a remediation script...' })).toHaveAccessibleDescription(PROBLEM);
     await waitFor(() => expect(screen.getByRole('radio', { name: 'Run Script' })).toHaveFocus());

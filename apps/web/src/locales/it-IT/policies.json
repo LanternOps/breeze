@@ -715,7 +715,7 @@
         "ruleScriptRequired": "Scegli uno script o scegli «Nessuno».",
         "ruleVersionRequired": "Inserisci una versione o scegli «Qualsiasi versione».",
         "ruleNumberRequired": "Inserisci un numero. Senza, questa regola fallisce su ogni dispositivo.",
-        "rulesIncomplete": "A una regola di «{{name}}» manca un dato necessario e potrebbe solo fallire. Compila i campi contrassegnati.",
+        "rulesIncomplete": "A una regola di «{{name}}» manca un dato necessario. Compila i campi contrassegnati.",
         "ruleSetIncomplete": "Incompleto",
         "ruleCount_one": "{{count}} regola",
         "ruleCount_other": "{{count}} regole"

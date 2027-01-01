@@ -422,4 +422,10 @@ describe('SecurityTab — the clock of the scheduled scans', () => {
       "These times are in UTC, because this policy is for all organizations. The time zones of the partner and of a device's site do not count.",
     );
   });
+
+  it('names no clock while it is not known whose policy it is', async () => {
+    render(<SecurityTab {...baseProps} orgId={undefined} />);
+    await settle();
+    expect(screen.queryByTestId('security-scan-clock')).toBeNull();
+  });
 });

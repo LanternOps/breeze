@@ -715,7 +715,7 @@
         "ruleScriptRequired": "Choose a script, or choose “None”.",
         "ruleVersionRequired": "Enter a version, or choose “Any version”.",
         "ruleNumberRequired": "Enter a number. Without it, this rule fails on every device.",
-        "rulesIncomplete": "A rule in “{{name}}” lacks what it needs and could only fail. Complete the marked fields.",
+        "rulesIncomplete": "A rule in “{{name}}” lacks what it needs. Complete the marked fields.",
         "ruleSetIncomplete": "Incomplete",
         "ruleCount_one": "{{count}} rule",
         "ruleCount_other": "{{count}} rules"

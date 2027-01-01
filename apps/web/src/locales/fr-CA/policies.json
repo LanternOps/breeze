@@ -715,7 +715,7 @@
         "ruleScriptRequired": "Choisissez un script ou choisissez « Aucun ».",
         "ruleVersionRequired": "Entrez une version ou choisissez « N’importe quelle version ».",
         "ruleNumberRequired": "Entrez un nombre. Sans lui, cette règle échoue sur tous les appareils.",
-        "rulesIncomplete": "Il manque une donnée nécessaire à une règle de « {{name}} », qui ne pourrait qu’échouer. Remplissez les champs marqués.",
+        "rulesIncomplete": "Il manque une donnée nécessaire à une règle de « {{name}} ». Remplissez les champs marqués.",
         "ruleSetIncomplete": "Incomplet",
         "ruleCount_one": "{{count}} règle",
         "ruleCount_other": "{{count}} règles"

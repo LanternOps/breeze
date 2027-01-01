@@ -715,7 +715,7 @@
         "ruleScriptRequired": "Bir komut dosyası seçin veya “Hiçbiri” seçeneğini belirleyin.",
         "ruleVersionRequired": "Bir sürüm girin veya “Herhangi bir sürüm” seçeneğini belirleyin.",
         "ruleNumberRequired": "Bir sayı girin. Sayı olmadan bu kural her cihazda başarısız olur.",
-        "rulesIncomplete": "“{{name}}” içindeki bir kuralda gerekli bir bilgi eksik ve kural yalnızca başarısız olabilir. İşaretli alanları doldurun.",
+        "rulesIncomplete": "“{{name}}” içindeki bir kuralda gerekli bir bilgi eksik. İşaretli alanları doldurun.",
         "ruleSetIncomplete": "Eksik",
         "ruleCount_one": "{{count}} kural",
         "ruleCount_other": "{{count}} kural"

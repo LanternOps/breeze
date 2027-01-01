@@ -320,6 +320,7 @@ export default function SecurityTab({
         {/* The clock the scan worker reads; unknown until the page says whose policy it is. */}
         {orgId !== undefined && (
           <p
+            id="security-scan-clock"
             data-testid="security-scan-clock"
             className="mt-1 text-xs text-muted-foreground"
           >
@@ -343,6 +344,7 @@ export default function SecurityTab({
             </label>
             <select
               value={settings.scanMinute}
+              aria-describedby={orgId === undefined ? undefined : "security-scan-clock"}
               onChange={(e) => update("scanMinute", e.target.value)}
               className="mt-1 h-10 w-full rounded-md border bg-background px-3 text-sm"
             >
@@ -361,6 +363,7 @@ export default function SecurityTab({
             </label>
             <select
               value={settings.scanHour}
+              aria-describedby={orgId === undefined ? undefined : "security-scan-clock"}
               onChange={(e) => update("scanHour", e.target.value)}
               className="mt-1 h-10 w-full rounded-md border bg-background px-3 text-sm"
             >

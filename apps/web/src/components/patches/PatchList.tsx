@@ -537,9 +537,9 @@ export default function PatchList({
               type="button"
               onClick={() => onDeploy([patch])}
               data-testid={`patch-row-${patch.id}-deploy`}
-              className="inline-flex h-8 items-center gap-1 rounded-md bg-primary px-3 text-xs font-medium text-primary-foreground hover:opacity-90"
+              className="inline-flex min-h-8 items-center gap-1 rounded-md bg-primary px-3 py-1 text-xs font-medium text-primary-foreground hover:opacity-90"
             >
-              <Download className="h-3.5 w-3.5" />
+              <Download className="h-3.5 w-3.5 shrink-0" />
               {t('patchList.actions.chooseDevices')}
             </button>
           )}
@@ -685,9 +685,9 @@ export default function PatchList({
               disabled={busy || bulkLoading || readingFor !== null}
               aria-busy={readingFor === 'deploy' || undefined}
               data-testid="patch-bulk-deploy"
-              className="inline-flex h-8 items-center gap-1.5 rounded-md border px-3 text-xs font-medium hover:bg-muted disabled:opacity-50"
+              className="inline-flex min-h-8 items-center gap-1.5 rounded-md border px-3 py-1 text-xs font-medium hover:bg-muted disabled:opacity-50"
             >
-              {readingFor === 'deploy' ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Download className="h-3.5 w-3.5" />}
+              {readingFor === 'deploy' ? <Loader2 className="h-3.5 w-3.5 shrink-0 animate-spin" /> : <Download className="h-3.5 w-3.5 shrink-0" />}
               {t('patchList.actions.chooseDevices')}
             </button>
           )}

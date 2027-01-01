@@ -357,8 +357,8 @@ export default function ComplianceTab({
           },
         )
       : undefined;
-  // A rule without what it is checked against fails on every device, so it is
-  // not saved. The marks go as soon as the fields are filled in.
+  // A rule without what it is checked against fails on every device, and a
+  // remedy without a script never runs, so neither is saved. The marks go as soon as the fields are filled in.
   const [showRuleProblems, setShowRuleProblems] = useState(false);
   const firstIncompleteItem = items.findIndex((item) =>
     item.rules.some(isIncomplete),
