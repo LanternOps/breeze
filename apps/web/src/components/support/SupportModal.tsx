@@ -98,6 +98,8 @@ export default function SupportModal({ open, onClose }: Props) {
               value={subject}
               onChange={(e) => setSubject(e.target.value)}
               maxLength={300}
+              // Success empties both fields: nothing may be added meanwhile. Not disabled, so the focus stays.
+              readOnly={submitting}
               className="w-full rounded-md border bg-background px-3 py-2 text-sm"
               placeholder={t('longTail.support.SupportModal.subjectPlaceholder')}
             />
@@ -111,6 +113,7 @@ export default function SupportModal({ open, onClose }: Props) {
               value={message}
               onChange={(e) => setMessage(e.target.value)}
               maxLength={10_000}
+              readOnly={submitting}
               rows={8}
               className="w-full rounded-md border bg-background px-3 py-2 text-sm"
               placeholder={t('longTail.support.SupportModal.messagePlaceholder')}

@@ -1,5 +1,6 @@
 import '@/lib/i18n';
 import { fireEvent, render, screen, waitFor } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import SupportModal from './SupportModal';
 
@@ -84,6 +85,30 @@ describe('SupportModal', () => {
     expect(JSON.parse(fetchWithAuth.mock.calls[0]![1].body)).toEqual({ subject: 'Printer', message: 'It is on fire' });
     expect(showToast).toHaveBeenCalledWith(expect.objectContaining({ type: 'success', message: 'Support request sent' }));
     expect(screen.getByLabelText('Message')).toHaveValue('');
+  });
+
+  it('takes no more text while it sends, keeps the focus in the field, and takes text again after a refusal', async () => {
+    let answer!: (r: Response) => void;
+    fetchWithAuth.mockReturnValue(new Promise<Response>((resolve) => { answer = resolve; }));
+    const user = userEvent.setup();
+    render(<SupportModal open onClose={onClose} />);
+    fill();
+    fireEvent.click(screen.getByRole('button', { name: 'Send' }));
+    for (const name of ['Subject', 'Message']) {
+      const field = screen.getByLabelText<HTMLInputElement>(name);
+      const before = field.value;
+      await user.click(field);
+      await user.keyboard(' and more');
+      expect(field).toHaveValue(before);
+      expect(field).toHaveFocus();
+      expect(field).toBeEnabled();
+    }
+
+    answer(json({ error: 'rate_limited' }, 429));
+    await screen.findByRole('button', { name: 'Send' });
+    expect(screen.getByLabelText('Message')).toHaveFocus();
+    await user.keyboard(' and more');
+    expect(screen.getByLabelText('Message')).toHaveValue('It is on fire and more');
   });
 
   it.each([
