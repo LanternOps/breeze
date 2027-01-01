@@ -1444,6 +1444,8 @@ function RunRecord({ runId }: RunDetailPageProps) {
   // started most recently wins, so a poll response that resolves after a newer
   // read can't regress the page, and out-of-order poll responses can't either.
   const requestIdRef = useRef(0);
+  // The newest read has no answer yet.
+  const readingRef = useRef(false);
   // Guards every setState here against firing after unmount.
   const mountedRef = useRef(true);
   useEffect(() => {
@@ -1462,6 +1464,7 @@ function RunRecord({ runId }: RunDetailPageProps) {
   const load = useCallback(async (silent = false) => {
     requestIdRef.current += 1;
     const requestId = requestIdRef.current;
+    readingRef.current = true;
     const isCurrent = () => mountedRef.current && requestId === requestIdRef.current;
     const fail = (failure: LoadError | null) => {
       if (!failure) return; // an ended session: the auth redirect is on its way
@@ -1496,6 +1499,8 @@ function RunRecord({ runId }: RunDetailPageProps) {
       if (!isCurrent()) return;
       console.error('[run-detail] load failed', runId, err);
       fail(loadErrorFromThrown(err));
+    } finally {
+      if (requestId === requestIdRef.current) readingRef.current = false;
     }
   }, [runId]);
 
@@ -1506,7 +1511,8 @@ function RunRecord({ runId }: RunDetailPageProps) {
   useEffect(() => {
     if (!run || !isLiveRunStatus(run.status)) return undefined;
     const interval = setInterval(() => {
-      if (document.visibilityState === 'visible') void load(true);
+      // One at a time: a tick would make a read that takes longer than the interval obsolete, and so each after it.
+      if (document.visibilityState === 'visible' && !readingRef.current) void load(true);
     }, DETAIL_POLL_INTERVAL_MS);
     return () => clearInterval(interval);
   }, [run?.status, load]);
@@ -1516,7 +1522,7 @@ function RunRecord({ runId }: RunDetailPageProps) {
   const handleStopSettled = useCallback(() => {
     void load(true);
   }, [load]);
-  const stopRun = useStopRun({ onSettled: handleStopSettled });
+  const stopRun = useStopRun({ onSettled: handleStopSettled, current: run });
   const mayRunAgain = useCanRunAgain();
 
   /**
@@ -2124,8 +2130,7 @@ function RunRecord({ runId }: RunDetailPageProps) {
         header={header}
         body={sections}
       />
-      {/* Not for a run that went from the screen while the question was open. */}
-      {run && stopRun.dialog}
+      {stopRun.dialog}
     </div>
   );
 }
@@ -2162,8 +2167,6 @@ function runHeaderFacts(t: TFunction<'settings'>, run: AiAgentRunDetailDto): Rea
       <span className="sr-only">{t('aiAgentsRuns.detail.header.startedLabel')}</span>
       {run.startedAt ? formatTime(run.startedAt) : '—'}
     </span>,
-    // A status that changes while the page is open is read out.
-    <span aria-live="polite" className="sr-only">{statusLabel(t, run.status)}</span>,
     runIsLive && <LiveIndicator label={t('aiAgentsRuns.live.label')} />,
     // Review finding #7: `run-detail-verdict-badge` is a stable wrapper present
     // in BOTH branches, so "the verdict badge" never vanishes because the

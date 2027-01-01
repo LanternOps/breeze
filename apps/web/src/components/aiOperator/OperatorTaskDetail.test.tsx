@@ -487,6 +487,16 @@ describe('OperatorTaskDetail live updates', () => {
   const settle = () => act(async () => { for (let i = 0; i < 20; i += 1) await Promise.resolve(); });
   const tick = async () => { await act(async () => { vi.advanceTimersByTime(10_000); }); await settle(); };
 
+  it('reads a change of the state out, and says nothing when the task is first shown', async () => {
+    fetchMock.mockResolvedValue(json({ data: buildTask({ state: 'running' }) }));
+    render(<OperatorTaskDetail taskId="task-1" />);
+    await settle();
+    expect(document.querySelector('[data-status-change]')).toBeEmptyDOMElement();
+    fetchMock.mockResolvedValue(json({ data: buildTask({ state: 'completed' }) }));
+    await tick();
+    expect(document.querySelector('[data-status-change]')).toHaveTextContent(/^Completed$/);
+  });
+
   it('reads the task again until it is finished, without blanking the page', async () => {
     fetchMock.mockResolvedValueOnce(json({ data: buildTask({ state: 'running' }) }));
     render(<OperatorTaskDetail taskId="task-1" />);
