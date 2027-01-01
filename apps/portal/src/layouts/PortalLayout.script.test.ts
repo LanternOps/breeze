@@ -130,8 +130,8 @@ describe('the "not switched on" line', () => {
   });
 
   it('renders the shared sentence, from the mark on the address, ahead of the page content', () => {
-    expect(SOURCE).toContain('const pageOff = arrivedFromDisabledPage(Astro.url);');
-    expect(SOURCE).toMatch(/\{pageOff && \(\s*<Notice[^>]*data-testid="portal-page-off"[^>]*>\{DISABLED_PAGE_NOTICE\}<\/Notice>/);
+    expect(SOURCE).toContain('const arrival = arrivalNotice(Astro.url);');
+    expect(SOURCE).toMatch(/\{arrival && \(\s*<Notice[^>]*data-testid="portal-page-off"[^>]*>\{arrival\}<\/Notice>/);
     expect(SOURCE.indexOf('data-testid="portal-page-off"')).toBeLessThan(SOURCE.indexOf('<slot />'));
   });
 });

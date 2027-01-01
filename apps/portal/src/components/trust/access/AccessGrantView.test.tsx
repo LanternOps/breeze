@@ -34,7 +34,7 @@ describe('AccessGrantView', () => {
     spy.mockRestore();
   });
 
-  it('invalid grant and missing token show invalid', async () => {
+  it('a refused link says to ask again; an address without the token says to open the email again', async () => {
     fetchGrant.mockResolvedValue(null);
     const { unmount } = render(<AccessGrantView />);
     await waitFor(() => expect(screen.getByTestId('trust-access-invalid')).toBeInTheDocument());
@@ -43,9 +43,38 @@ describe('AccessGrantView', () => {
     fetchGrant.mockClear();
     window.history.replaceState(null, '', '/trust/access/download');
     render(<AccessGrantView />);
-    await waitFor(() => expect(screen.getByTestId('trust-access-invalid')).toBeInTheDocument());
-    expect(screen.getByRole('alert')).toHaveTextContent('This link is invalid or has expired. Ask for the documents again on the trust page.');
+    // After a reload the token is gone from the address, but the link in the email still works.
+    await waitFor(() => expect(screen.getByRole('alert')).toHaveTextContent(/^Open the link in your email again\.$/));
+    expect(screen.queryByTestId('trust-access-invalid')).toBeNull();
     expect(fetchGrant).not.toHaveBeenCalled();
+  });
+
+  it('opening the email link again in the same tab loads the documents, though the browser does not reload the page', async () => {
+    window.history.replaceState(null, '', '/trust/access/download');
+    fetchGrant.mockResolvedValue(grant);
+    render(<AccessGrantView />);
+    await screen.findByTestId('trust-access-open-again');
+    window.history.replaceState(null, '', '/trust/access/download#tok999');
+    fireEvent(window, new HashChangeEvent('hashchange'));
+    await screen.findByTestId('trust-access-doc-d1');
+    expect(fetchGrant).toHaveBeenCalledWith('tok999');
+    expect(window.location.hash).toBe('');
+  });
+
+  it('each opened link starts fresh: no old download error, and the same link is asked again after an outage', async () => {
+    fetchGrant.mockResolvedValueOnce(grant).mockResolvedValueOnce('retry').mockResolvedValueOnce(grant);
+    downloadGrantDocument.mockResolvedValue(null);
+    render(<AccessGrantView />);
+    fireEvent.click(await screen.findByTestId('trust-access-download-d1'));
+    await screen.findByTestId('trust-access-download-error');
+    window.history.replaceState(null, '', '/trust/access/download#tok777');
+    fireEvent(window, new HashChangeEvent('hashchange'));
+    await screen.findByTestId('trust-access-retry');
+    window.history.replaceState(null, '', '/trust/access/download#tok777');
+    fireEvent(window, new HashChangeEvent('hashchange'));
+    await screen.findByTestId('trust-access-doc-d1');
+    expect(screen.queryByTestId('trust-access-download-error')).toBeNull();
+    expect(fetchGrant.mock.calls).toEqual([['tok999'], ['tok777'], ['tok777']]);
   });
 
   it('download saves via an object URL with the server filename, then revokes', async () => {

@@ -9,7 +9,7 @@ import { buildDocAccentCss } from '../lib/docAccent';
 import { isPortalChromeAccent, PORTAL_CHROME_ACCENT_DEFAULT } from '@breeze/shared';
 import { buildPortalCustomCss } from '../lib/customCss';
 import { landingWelcomeMessage } from '../lib/welcomeMessage';
-import { arrivedFromDisabledPage, DISABLED_PAGE_NOTICE } from '../lib/visibilityGate';
+import { arrivalNotice } from '../lib/visibilityGate';
 import { Notice } from '../components/portal/ui';
 
 interface Props {
@@ -59,8 +59,8 @@ const navItems = buildPortalNavItems(branding, paymentMethods.statusCode === 200
 // Customer portal, greeted with on the landing page only (null elsewhere).
 const welcomeMessage = landingWelcomeMessage(branding, pathname);
 
-// A switched-off page sends the customer here (lib/visibilityGate.ts); one line says so.
-const pageOff = arrivedFromDisabledPage(Astro.url);
+// A page the customer may not open sends them here (lib/visibilityGate.ts); one line says so.
+const arrival = arrivalNotice(Astro.url);
 
 const accentCss = buildDocAccentCss(docAccent ?? branding.primaryColor);
 // Org-authored portal styling (#5940) — saved via the branding editor and
@@ -296,8 +296,8 @@ const isActive = (href: string) => {
               sheet && 'rounded-lg border border-border/70 bg-card px-4 py-6 sm:px-9 sm:py-8',
             ]}
           >
-            {pageOff && (
-              <Notice tone="neutral" className="mb-6" data-testid="portal-page-off" data-portal-page-off>{DISABLED_PAGE_NOTICE}</Notice>
+            {arrival && (
+              <Notice tone="neutral" className="mb-6" data-testid="portal-page-off" data-portal-page-off>{arrival}</Notice>
             )}
             {/* Plain text the MSP typed: an escaped text node, line breaks kept
                 by pre-line. Never set:html (lib/welcomeMessage.ts). */}

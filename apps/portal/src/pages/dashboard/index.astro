@@ -39,12 +39,10 @@ if (isPortalPageDisabled(response)) {
   return redirectToPortalHomeAfterDisabled(Astro);
 }
 
-// The concierge line is the whole point of the failure state, so the support
-// address is fetched only when there is a failure to explain — the happy path
-// must not pay for a second branding round trip (the layout already made one).
-const supportEmail = response.data
-  ? null
-  : (await loadPortalBranding(Astro.request)).supportEmail;
+// Memoised per request (lib/server.ts): the layout reads the same answer, so
+// this costs no second round trip. The switches decide which rows are links.
+const branding = await loadPortalBranding(Astro.request);
+const supportEmail = response.data ? null : branding.supportEmail;
 const trustPath = response.data ? await trustPathPromise : null;
 const agreements = response.data ? await agreementsPromise : [];
 ---
@@ -53,7 +51,7 @@ const agreements = response.data ? await agreementsPromise : [];
   {
     response.data
       ? <>
-          <DashboardTiles dashboard={response.data} agreements={agreements} />
+          <DashboardTiles dashboard={response.data} agreements={agreements} branding={branding} />
           <TrustPageLink publicPath={trustPath} />
         </>
       : <DashboardUnavailable supportEmail={supportEmail} />
