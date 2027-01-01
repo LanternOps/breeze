@@ -20,6 +20,8 @@ const body = (file: string, fn: string) => {
 describe('retired legacy rows are filtered by every reader', () => {
   it.each([
     ['services/featureConfigResolver.ts', 'export async function resolveAutomationsForDeviceWithPolicy', 'automation.retiredAt'],
+    ['services/featureConfigResolver.ts', 'async function resolveAutomationWinnerChunk', 'configPolicyAutomations.retiredAt'],
+    ['services/featureConfigResolver.ts', 'async function resolveAutomationWinnerChunk', 'automationLinkIsCandidate('],
     ['services/featureConfigResolver.ts', 'export async function resolveAutomationAssignmentForDevice', 'automationRowInEffect()'],
     ['services/configPolicyAutomationRows.ts', 'export function automationRowInEffect', 'configPolicyAutomations.retiredAt'],
     ['services/configPolicyAutomationRows.ts', 'export function automationRowInEffect', 'monitorConversions.sourceState'],
