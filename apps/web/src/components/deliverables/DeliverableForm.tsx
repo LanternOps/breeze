@@ -23,6 +23,7 @@ import { runClientAction } from '../../lib/runClientAction';
 import { fetchAllPages, ListFetchError } from '../../lib/fetchAllPages';
 import { formatNumber } from '../../lib/i18n/format';
 import { localDateInputValue } from '../../lib/localDate';
+import { OwnerField, TicketCategoryField } from './RoutingFields';
 
 const CADENCES: readonly DeliverableCadence[] = ['monthly', 'quarterly', 'semiannual', 'annual', 'one_time'];
 const COMPLETION_MODES: readonly DeliverableCompletionMode[] = ['explicit', 'on_ticket_resolve'];
@@ -89,6 +90,9 @@ interface FormState {
   /** #5808 W03 — a pointer to a checklist template seeded onto occurrences'
    *  tickets. '' means none. */
   checklistTemplateId: string;
+  /** Who gets the ticket of each occurrence, and its category. '' means none. */
+  ownerUserId: string;
+  ticketCategoryId: string;
 }
 
 function laterOf(a: string, b: string): string {
@@ -118,6 +122,8 @@ function initialState(initial: Deliverable | undefined, fixedContractId: string 
       sortOrder: String(initial.sortOrder),
       instructions: initial.instructions ?? '',
       checklistTemplateId: initial.checklistTemplateId ?? '',
+      ownerUserId: initial.ownerUserId ?? '',
+      ticketCategoryId: initial.ticketCategoryId ?? '',
     };
   }
   const today = todayISO();
@@ -138,6 +144,8 @@ function initialState(initial: Deliverable | undefined, fixedContractId: string 
     sortOrder: '0',
     instructions: '',
     checklistTemplateId: '',
+    ownerUserId: '',
+    ticketCategoryId: '',
   };
 }
 
@@ -302,6 +310,10 @@ export default function DeliverableForm({
         sortOrder: intOr(form.sortOrder, 0),
         instructions: form.instructions.trim() || null,
         checklistTemplateId: form.checklistTemplateId || null,
+        // Only when changed: the server checks what it is sent, and a person who
+        // left in the meantime must not stop the rest from being saved.
+        ...(form.ownerUserId !== (initial?.ownerUserId ?? '') ? { ownerUserId: form.ownerUserId || null } : {}),
+        ...(form.ticketCategoryId !== (initial?.ticketCategoryId ?? '') ? { ticketCategoryId: form.ticketCategoryId || null } : {}),
       };
       const contractId = resolvedContractId();
       let saved: Deliverable;
@@ -496,6 +508,26 @@ export default function DeliverableForm({
             onChange={(e) => set('sortOrder', e.target.value)}
           />
         </div>
+      </div>
+      <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+        <OwnerField
+          fetcher={fetcher}
+          orgId={orgId}
+          value={form.ownerUserId}
+          saved={initial?.ownerUserId ?? ''}
+          onChange={(value) => set('ownerUserId', value)}
+          className={inputClass}
+          labelClassName={labelClass}
+        />
+        <TicketCategoryField
+          fetcher={fetcher}
+          orgId={orgId}
+          value={form.ticketCategoryId}
+          saved={initial?.ticketCategoryId ?? ''}
+          onChange={(value) => set('ticketCategoryId', value)}
+          className={inputClass}
+          labelClassName={labelClass}
+        />
       </div>
       <div>
         <label htmlFor={id('autoEvidenceReport')} className={labelClass}>{t('form.autoEvidenceReport')}</label>
