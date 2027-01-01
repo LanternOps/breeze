@@ -1,3 +1,5 @@
+import { currentSiteAddress } from './siteAddress';
+
 /**
  * Pinned menu pages: the user's own short list between the daily pages and the
  * areas of the sidebar. Saved on the account (`users.preferences.navPins`), so
@@ -25,10 +27,13 @@ export interface NavPinEdit {
   pinned: boolean;
 }
 
-/** The whole saved list. None saved = the defaults; a saved empty list stays empty. */
+/**
+ * The whole saved list. None saved = the defaults; a saved empty list stays empty.
+ * A pin saved under a former address is read as today's.
+ */
 export function savedNavPins(saved: unknown): string[] {
   const list: readonly unknown[] = Array.isArray(saved) ? saved : DEFAULT_NAV_PINS;
-  return [...new Set(list.filter((href): href is string => typeof href === 'string'))];
+  return [...new Set(list.filter((href): href is string => typeof href === 'string').map(currentSiteAddress))];
 }
 
 /** Adds at the end, removes in place. An edit the list already has changes nothing. */

@@ -381,6 +381,26 @@ describe('PrintersPage — usage', () => {
     expect(fetchMock).toHaveBeenCalledWith('/monitoring/printers/usage?from=2026-11-01&to=2026-11-30');
   });
 
+  it('a cut report does not say that nothing was replaced, and gives no sum of replacements', async () => {
+    window.location.hash = '#usage';
+    renderPage({ fleet: FLEET, usage: { ...USAGE, truncated: true } });
+    await screen.findByTestId('printers-usage-truncated');
+    const replacedOf = (serial: string) =>
+      desktop().getByTestId(`printer-usage-row-${TWO_SERIALS_ID}-${serial}`).querySelectorAll('td')[7]!.textContent;
+    expect(replacedOf('AAA111')).toBe('Unknown');
+    expect(replacedOf('BBB222')).toMatch(/^Cyan \(/);
+    expect(desktop().getByText(/2 printers/).textContent).toBe('4,682 pages, 2 printers');
+    expect(within(screen.getByTestId('printers-usage-org-org-1')).queryByText(/supply replaced|supplies replaced/)).toBeNull();
+  });
+
+  it('a whole report keeps None, also when the supply history of the other tab was cut', async () => {
+    window.location.hash = '#usage';
+    renderPage({ fleet: { ...FLEET, supplyHistoryTruncated: true }, usage: USAGE });
+    const line = await desktop().findByTestId(`printer-usage-row-${TWO_SERIALS_ID}-AAA111`);
+    expect(line.querySelectorAll('td')[7]!.textContent).toBe('None');
+    expect(desktop().getByText(/2 printers/)).toHaveTextContent('1 supply replaced');
+  });
+
   it('uses singular forms in the org total when a count is one', async () => {
     window.location.hash = '#usage';
     const org = { ...USAGE.orgs[0]!, totalPages: 1, printerCount: 1, replacements: 1 };
@@ -553,7 +573,7 @@ describe('PrintersPage — records it names', () => {
     const r = await screen.findByTestId('network-assets-table-row-p-crit');
     // The cell of the site names the organization too, for a card.
     expect(within(within(r).getAllByRole('cell')[1]!).getByRole('link', { name: 'Birch' })).toHaveAttribute('href', '/organizations/org-1');
-    expect(within(within(r).getAllByRole('cell')[2]!).getByRole('link', { name: 'Warehouse' })).toHaveAttribute('href', `/settings/sites/${SITE_WH}`);
+    expect(within(within(r).getAllByRole('cell')[2]!).getByRole('link', { name: 'Warehouse' })).toHaveAttribute('href', `/sites/${SITE_WH}`);
   });
 
   it('links the organization and the site in the usage report', async () => {
@@ -561,7 +581,7 @@ describe('PrintersPage — records it names', () => {
     renderPage({ scope: 'all', usage: { ...USAGE, orgs: [{ ...USAGE.orgs[0]!, printers: [usageRow({ assetId: 'p-ok' })] }] } });
     const org = await desktop().findByTestId('printers-usage-org-org-1');
     expect(within(org).getByRole('link', { name: 'Acme' })).toHaveAttribute('href', '/organizations/org-1');
-    expect(within(org).getByRole('link', { name: 'HQ' })).toHaveAttribute('href', `/settings/sites/${SITE_HQ}`);
+    expect(within(org).getByRole('link', { name: 'HQ' })).toHaveAttribute('href', `/sites/${SITE_HQ}`);
   });
 });
 

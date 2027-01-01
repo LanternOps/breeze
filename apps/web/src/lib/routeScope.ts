@@ -174,9 +174,9 @@ export const ROUTE_SCOPES: Array<{ pattern: RegExp; kind: RouteScopeKind }> = [
   { pattern: /^\/workspace$/, kind: 'org-or-all' },
 
   // The Sites list and a site's detail (#9794) list/show sites fleet-wide or
-  // in the selected org — not MSP-level settings — so they sit above the
-  // /settings catch-all, which would hide the fleet scope line.
-  { pattern: /^\/settings\/sites(\/[^/]+)?$/, kind: 'org-or-all' },
+  // in the selected org — not MSP-level settings. Their former addresses
+  // under /settings only redirect here.
+  { pattern: /^\/sites(\/[^/]+)?$/, kind: 'org-or-all' },
 
   // --- partner-settings ---
   // Wisp thread page (W06 #9918): its subject is one grant (partner-wide or one

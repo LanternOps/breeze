@@ -5,11 +5,11 @@ description: What the Stop button does, what an unconfirmed stop means, and what
 
 import { Aside } from '@astrojs/starlight/components';
 
-Every execution row on a script's execution history — and the execution detail panel — offers a **Stop** action while the script is `Pending`, `Queued`, or `Running`. This page explains what it does, what "Stopping…" means while you wait, and what it does not promise.
+Every execution row on a script's execution history and on the **Scripts** tab of a device — and the execution details — offers a **Stop** action while the script is `Pending`, `Queued`, or `Running`. This page explains what it does, what "Stopping…" means while you wait, and what it does not promise.
 
 ## Where to find it
 
-Open a script's execution history (or click into a single execution's details) and look for the **Stop** button next to any row that is still pending, queued, or running. It only appears if your role has the `scripts:execute` permission — without it the button is hidden, not shown disabled.
+Open a script's execution history or the **Scripts** tab of a device, open the menu of a row that is still pending, queued, or running, and choose **Stop**. The execution details have a **Stop** button too. To stop several runs at once, tick them and click **Stop runs**. Stop only appears if your role has the `scripts:execute` permission — without it, it is hidden, not shown disabled.
 
 ## What happens when you click Stop
 

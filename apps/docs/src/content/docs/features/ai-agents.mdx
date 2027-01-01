@@ -65,7 +65,7 @@ Admission checks happen before Breeze creates a run. If an agent policy filters 
 
 ### Stopping a run
 
-From v0.132.0, you can stop a run that is queued, running or waiting for approval. Select **Stop** on the run's detail page or in the runs list, and confirm.
+From v0.132.0, you can stop a run that is queued, running or waiting for approval. On the run's detail page, open **More actions** and select **Stop**, or select **Stop** in the runs list, and confirm.
 
 - **Who can stop a run:** a signed-in person with the same permission (`ai_agents:write`), MFA, and organization and site access as starting a run by hand. API keys, MCP connections and AI agents cannot stop runs.
 - **What happens:** the run ends as `cancelled`, with the reason `stopped_by_user`. A running run stops within a few seconds and calls no tool after the stop; a tool call already running when the stop arrives finishes and is recorded, but the agent never sees its result. A run waiting for approval is marked cancelled, and its pending approval steps stay for an approver to decide or let expire. A run that has already ended cannot be stopped.

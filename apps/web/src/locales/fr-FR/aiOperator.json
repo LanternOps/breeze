@@ -13,7 +13,8 @@
     "expired": "Expirée"
   },
   "operatorTaskDetail": {
-    "loading": "Chargement de la tâche...",
+    "object": "tâche IA",
+    "back": "Retour aux tâches IA",
     "agent": "Prise en charge par {{name}}",
     "requestedBy": "Demandé par",
     "wispFor": "Wisp pour {{name}}",
@@ -35,6 +36,7 @@
       "label": "État"
     },
     "phase": {
+      "label": "Phase",
       "investigate": "Investiguer",
       "plan": "Planifier",
       "execute": "Exécuter",
@@ -107,7 +109,6 @@
       "numbered": "Exécution {{number}}"
     },
     "notFound": {
-      "title": "Tâche introuvable",
       "description": "Cette tâche n'existe pas, ou vous n'y avez pas accès."
     },
     "errors": {
@@ -410,7 +411,6 @@
     }
   },
   "taskPanels": {
-    "tabsLabel": "Vues de la tâche",
     "tabs": {
       "steps": "Étapes",
       "plan": "Plan d'exécution",

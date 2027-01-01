@@ -9,7 +9,7 @@ import {
   isDeviceListSortKey,
 } from './deviceListColumns';
 import { DEVICE_LIST_SECURITY_STATUS_SORT_KEYS } from './deviceListSecurityStatus';
-import { DEVICE_FACT_KEYS, deviceFactField } from '../deviceFacts';
+import { DEVICE_FACT_FAMILIES, DEVICE_FACTS } from '../deviceFacts';
 
 describe('DEVICE_LIST_SORT', () => {
   it('every DEVICE_LIST_COLUMN_IDS entry has a DEVICE_LIST_SORT entry', () => {
@@ -104,9 +104,9 @@ describe('deviceListSortKeyAllowed', () => {
     }
   });
 
-  it("class all takes a fact's sort key only when asked", () => {
-    const factSortKeys = DEVICE_FACT_KEYS.flatMap((key) => deviceFactField(key)?.sortKey ?? []);
-    expect(factSortKeys.length).toBeGreaterThan(0);
+  it("class all takes a fact family's sort keys only when asked", () => {
+    const factSortKeys = DEVICE_FACT_FAMILIES.flatMap((family) => [...DEVICE_FACTS[family].sortKeys]);
+    expect(factSortKeys).toEqual(expect.arrayContaining(['onedrive.signedIn', 'onedrive.kfmShare', 'securityStatus.riskLevel']));
     for (const key of factSortKeys) {
       expect(deviceListSortKeyAllowed('all', key), key).toBe(false);
       expect(deviceListSortKeyAllowed('all', key, {}), key).toBe(false);
@@ -118,8 +118,8 @@ describe('deviceListSortKeyAllowed', () => {
       expect(deviceListSortKeyAllowed('agent', key), key).toBe(true);
       expect(deviceListSortKeyAllowed('agent', key, { factSorts: true }), key).toBe(true);
     }
-    // It opens facts only: a page's own sort keys, custom fields and facts without a sort key stay refused.
-    for (const key of ['securityStatus.status', 'securityStatus.riskLevel', 'patch.pending', 'custom.cost_center', 'os', 'onedrive.reported', 'bogus']) {
+    // It opens the fact families only: other projections' sort keys, custom fields and facts without a sort key stay refused.
+    for (const key of ['patch.pending', 'managementPosture.status', 'custom.cost_center', 'os', 'onedrive.reported', 'bogus']) {
       expect(deviceListSortKeyAllowed('all', key, { factSorts: true }), key).toBe(false);
     }
     expect(deviceListSortKeyAllowed('all', 'hostname', { factSorts: true })).toBe(true);
