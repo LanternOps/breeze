@@ -60,6 +60,9 @@ vi.mock('../middleware/auth', () => ({
   },
 }));
 
+const listMailboxConnections = vi.hoisted(() => vi.fn());
+vi.mock('../services/ticketMailbox/connectionService', () => ({ listMailboxConnections }));
+
 vi.mock('../services/auditEvents', () => ({
   writeRouteAudit: writeRouteAuditMock,
 }));
@@ -74,6 +77,7 @@ const STATUS_ID = '3f2f1d8e-1111-4222-8333-444455556666';
 beforeEach(() => {
   Object.values(serviceMocks).forEach((m) => m.mockReset());
   writeRouteAuditMock.mockReset();
+  listMailboxConnections.mockReset().mockResolvedValue([]);
   authRef.current.scope = 'partner';
   authRef.current.partnerId = 'p-1';
   authRef.current.partnerOrgAccess = 'all';
@@ -145,11 +149,27 @@ describe('auth', () => {
 
 describe('GET /', () => {
   it('returns the partner config', async () => {
-    serviceMocks.getTicketConfig.mockResolvedValue({ statuses: [{ id: 's-1' }], priorities: {} });
+    serviceMocks.getTicketConfig.mockResolvedValue({ statuses: [{ id: 's-1' }], priorities: {}, inbound: { enabled: true, connectedMailboxCount: 0 } });
     const res = await ticketConfigRoutes.request('/');
     expect(res.status).toBe(200);
-    expect(await res.json()).toEqual({ data: { statuses: [{ id: 's-1' }], priorities: {} } });
+    expect(await res.json()).toEqual({ data: {
+      statuses: [{ id: 's-1' }], priorities: {}, inbound: { enabled: true, connectedMailboxCount: 0, connectedM365MailboxCount: 0 },
+    } });
     expect(serviceMocks.getTicketConfig).toHaveBeenCalledWith('p-1');
+  });
+
+  it('says how many of the connected mailboxes are Microsoft 365 mailboxes', async () => {
+    serviceMocks.getTicketConfig.mockResolvedValue({ inbound: { connectedMailboxCount: 3 } });
+    listMailboxConnections.mockResolvedValue([
+      { provider: 'm365', status: 'connected' },
+      { provider: 'm365', status: 'connected' },
+      { provider: 'm365', status: 'pending_consent' },
+      { provider: 'gmail', status: 'connected' },
+      { provider: 'imap', status: 'connected' },
+    ]);
+    const res = await ticketConfigRoutes.request('/');
+    expect(await res.json()).toEqual({ data: { inbound: { connectedMailboxCount: 3, connectedM365MailboxCount: 2 } } });
+    expect(listMailboxConnections).toHaveBeenCalledWith('p-1');
   });
 
   it('403 when partner context is missing', async () => {
