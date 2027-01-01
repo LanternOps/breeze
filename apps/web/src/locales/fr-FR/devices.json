@@ -6213,7 +6213,7 @@
       "whoDecides": "Une personne autorisée à modifier des appareils peut l’approuver ou le refuser ici.",
       "approved": "Approuvé. Rechargez la page si l’appareil y figure encore en quarantaine.",
       "denied": "Refusé. Rechargez la page si l’appareil y figure encore en quarantaine.",
-      "gone": "Cet appareil n’est plus en quarantaine. Rechargez la page pour voir son état."
+      "gone": "Cet appareil a changé entre-temps, rien n’a donc été fait. Rechargez la page pour voir son état."
     },
     "toasts": {
       "commandSent": "{{action}} : commande envoyée à {{hostname}}",

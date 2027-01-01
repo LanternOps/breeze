@@ -190,6 +190,8 @@ function QuarantinedDeviceList({ refreshKey, onChanged }: { refreshKey: number; 
   return (
     <>
       <DeviceListView
+        // The organizations can be read after the list is drawn, which keeps the defaults it began with.
+        key={severalOrgs ? 'several' : 'one'}
         listId={QUARANTINED_DEVICES_LIST_ID}
         label={t('admin.quarantinedDevices.title')}
         context={{ scope: 'all' }}

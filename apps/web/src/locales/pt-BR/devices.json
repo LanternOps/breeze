@@ -6213,7 +6213,7 @@
       "whoDecides": "Uma pessoa com permissão para editar dispositivos pode aprová-lo ou negá-lo aqui.",
       "approved": "Aprovado. Recarregue a página se o dispositivo ainda aparecer em quarentena.",
       "denied": "Negado. Recarregue a página se o dispositivo ainda aparecer em quarentena.",
-      "gone": "Este dispositivo não está mais em quarentena. Recarregue a página para ver o estado dele."
+      "gone": "Este dispositivo mudou nesse meio-tempo, então nada foi feito. Recarregue a página para ver o estado dele."
     },
     "toasts": {
       "commandSent": "{{action}}: comando enviado para {{hostname}}",

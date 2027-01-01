@@ -6213,7 +6213,7 @@
       "whoDecides": "Cihazları düzenleme izni olan biri burada onaylayabilir veya reddedebilir.",
       "approved": "Onaylandı. Sayfa cihazı hâlâ karantinada gösteriyorsa sayfayı yeniden yükleyin.",
       "denied": "Reddedildi. Sayfa cihazı hâlâ karantinada gösteriyorsa sayfayı yeniden yükleyin.",
-      "gone": "Bu cihaz artık karantinada değil. Durumunu görmek için sayfayı yeniden yükleyin."
+      "gone": "Bu cihaz bu arada değişti, bu yüzden hiçbir şey yapılmadı. Durumunu görmek için sayfayı yeniden yükleyin."
     },
     "toasts": {
       "commandSent": "{{action}}: komut {{hostname}} cihazına gönderildi",

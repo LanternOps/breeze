@@ -1,6 +1,6 @@
 import '@/lib/i18n';
 
-import { fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import QuarantinedDevices, { QUARANTINED_DEVICES_LIST_ID } from './QuarantinedDevices';
@@ -106,6 +106,15 @@ describe('QuarantinedDevices on the shared device list', () => {
     await screen.findAllByText('ROGUE-LAPTOP');
     const headers = screen.getAllByRole('columnheader').map((th) => th.textContent ?? '');
     expect(headers.some((text) => text.includes('Organization'))).toBe(shown);
+  });
+
+  it('shows the Organization column by default when the organizations are read after the list is drawn', async () => {
+    serve();
+    render(<QuarantinedDevices />);
+    await screen.findAllByText('ROGUE-LAPTOP');
+    expect(screen.queryByRole('columnheader', { name: /Organization/ })).toBeNull();
+    act(() => useOrgStore.setState({ organizations: [{ id: 'a', name: 'A' }, { id: 'b', name: 'B' }] as never }));
+    expect(await screen.findByRole('columnheader', { name: /Organization/ })).toBeInTheDocument();
   });
 
   it('keeps the columns a person chose, with several organizations too', async () => {

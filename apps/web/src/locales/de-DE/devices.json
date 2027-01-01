@@ -6213,7 +6213,7 @@
       "whoDecides": "Wer Geräte bearbeiten darf, kann es hier genehmigen oder ablehnen.",
       "approved": "Genehmigt. Laden Sie die Seite neu, falls das Gerät noch als unter Quarantäne gestellt angezeigt wird.",
       "denied": "Abgelehnt. Laden Sie die Seite neu, falls das Gerät noch als unter Quarantäne gestellt angezeigt wird.",
-      "gone": "Dieses Gerät ist nicht mehr in Quarantäne. Laden Sie die Seite neu, um seinen Status zu sehen."
+      "gone": "Dieses Gerät hat sich inzwischen geändert, daher wurde nichts ausgeführt. Laden Sie die Seite neu, um seinen Status zu sehen."
     },
     "toasts": {
       "commandSent": "{{action}}: Befehl an {{hostname}} gesendet",

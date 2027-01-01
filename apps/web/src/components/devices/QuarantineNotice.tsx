@@ -1,4 +1,4 @@
-import { useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { ShieldAlert } from "lucide-react";
 import { useTranslation } from "react-i18next";
 import { formatDateTime } from "@/lib/dateTimeFormat";
@@ -31,8 +31,6 @@ const BUTTON =
 export default function QuarantineNotice({ device, onDecided }: QuarantineNoticeProps) {
   const recordRef = useRef<HTMLElement | null>(null);
   const keepFocus = useFocusAfterAction(recordRef);
-  if (device.status !== "quarantined") return null;
-
   const startAction = (control: HTMLElement) => {
     // The nearest box around this notice that holds the record's title.
     let box = control.parentElement;
@@ -55,10 +53,16 @@ function WaitingDevice({ device, onDecided, startAction }: QuarantineNoticeProps
   latest.current = device;
   const [decided, setDecided] = useState<{ device: Device; outcome: QuarantineOutcome } | null>(null);
   const outcome = decided?.device === device ? decided.outcome : null;
-  const { approve, requestDeny, denyDialog, busy } = useQuarantineActions((result) => {
+  const { approve, requestDeny, withdrawDeny, asking, denyDialog, busy } = useQuarantineActions((result) => {
     setDecided({ device: latest.current, outcome: result });
     onDecided?.();
   });
+  const waits = device.status === "quarantined";
+  useEffect(() => {
+    // An answer that is being sent says itself what came of it.
+    if (!waits && asking && !busy) withdrawDeny();
+  }, [waits, asking, busy]);
+  if (!waits) return <>{denyDialog}</>;
   const target = { id: device.id, hostname: device.displayName || device.hostname };
 
   return (
@@ -67,7 +71,7 @@ function WaitingDevice({ device, onDecided, startAction }: QuarantineNoticeProps
       aria-labelledby="device-quarantine-title"
       className="flex items-start gap-3 rounded-lg border border-warning/40 bg-warning/10 px-4 py-3"
     >
-      <ShieldAlert aria-hidden="true" className="mt-0.5 h-5 w-5 shrink-0 text-warning" />
+      <ShieldAlert aria-hidden="true" className="mt-0.5 h-5 w-5 shrink-0 text-warning-strong" />
       <div className="min-w-0 space-y-1 text-sm text-muted-foreground">
         <h2 id="device-quarantine-title" className="font-medium text-foreground">
           {t("deviceRecord.quarantine.title")}

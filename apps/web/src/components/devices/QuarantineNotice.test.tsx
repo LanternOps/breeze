@@ -132,6 +132,7 @@ describe('a quarantined device on its own record', () => {
     expect(screen.queryByText('Deny Device')).toBeNull();
     expect(screen.queryByTestId('device-quarantine-notice')).toBeNull();
     expect(toast).toHaveBeenCalledWith(expect.objectContaining({ type: 'success', message: 'Denied edge-01.' }));
+    expect(toast).not.toHaveBeenCalledWith(expect.objectContaining({ type: 'warning' }));
   });
 
   it.each([
@@ -149,6 +150,29 @@ describe('a quarantined device on its own record', () => {
     await waitFor(() => expect(screen.getByTestId('device-status-pill')).toHaveTextContent('Online'));
     expect(toast).toHaveBeenCalledWith(expect.objectContaining({ type: 'error', message: expect.stringContaining('no longer in quarantine') }));
     expect(posts(action)).toHaveLength(1);
+    expect(screen.queryByTestId('quarantined-deny-confirm')).toBeNull();
+  });
+
+  it('reads the device again when the server no longer finds it', async () => {
+    decide = () => Response.json({ error: 'Device not found' }, { status: 404 });
+    render(<DeviceDetailPage deviceId={ID} />);
+    fireEvent.click(await screen.findByTestId('device-quarantine-approve'));
+    await waitFor(() => expect(reads()).toBe(2));
+    expect(toast).toHaveBeenCalledWith(expect.objectContaining({ type: 'error' }));
+  });
+
+  it('closes an open Deny question with a word when the device leaves quarantine meanwhile', async () => {
+    const device = toRecordDevice(answer());
+    const { rerender } = render(<DeviceDetails device={device} />);
+    fireEvent.click(await screen.findByTestId('device-quarantine-deny'));
+    await screen.findByTestId('quarantined-deny-confirm');
+    rerender(<DeviceDetails device={{ ...device, status: 'online' }} />);
+    await waitFor(() => expect(screen.queryByTestId('quarantined-deny-confirm')).toBeNull());
+    expect(toast).toHaveBeenCalledWith(expect.objectContaining({ type: 'warning', message: expect.stringContaining('no longer in quarantine') }));
+    expect(posts('deny')).toHaveLength(0);
+    // Back in quarantine, the old question does not open by itself.
+    rerender(<DeviceDetails device={{ ...device }} />);
+    await notice();
     expect(screen.queryByTestId('quarantined-deny-confirm')).toBeNull();
   });
 

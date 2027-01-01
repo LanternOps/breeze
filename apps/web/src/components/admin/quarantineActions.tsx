@@ -7,14 +7,15 @@ import { useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { fetchWithAuth, handleSessionExpired } from '@/stores/auth';
 import { ActionError, runAction, handleActionError } from '@/lib/runAction';
+import { showToast } from '../shared/Toast';
 import { ConfirmDialog } from '../shared/ConfirmDialog';
 
 /** What Approve and Deny need to know about a device. */
 export type QuarantineTarget = { id: string; hostname: string };
 
 /**
- * What came of a decision. `gone`: the device was no longer quarantined, so the
- * server refused; what is on screen about it is out of date.
+ * What came of a decision. `gone`: the device was no longer quarantined, or is
+ * not found any more, so the server refused; what is on screen is out of date.
  */
 export type QuarantineOutcome = 'approved' | 'denied' | 'gone';
 
@@ -22,7 +23,8 @@ export type QuarantineOutcome = 'approved' | 'denied' | 'gone';
 const NO_LONGER_QUARANTINED = new Set(['Device is not quarantined', 'Device quarantine state changed']);
 
 const refusedAsGone = (err: unknown): boolean =>
-  err instanceof ActionError && NO_LONGER_QUARANTINED.has((err.body as { error?: string } | null | undefined)?.error ?? '');
+  err instanceof ActionError &&
+  (err.status === 404 || NO_LONGER_QUARANTINED.has((err.body as { error?: string } | null | undefined)?.error ?? ''));
 
 /** The stored reason in words; one without words as it is stored. */
 export function useQuarantineReason(): (reason: string) => string {
@@ -134,5 +136,11 @@ export function useQuarantineActions(onChanged: (outcome: QuarantineOutcome) => 
     />
   );
 
-  return { approve, requestDeny: setDenyTarget, denyDialog, busy: busyId !== null };
+  /** The device left quarantine while its question was open: closes it, and says why. */
+  const withdrawDeny = () => {
+    setDenyTarget(null);
+    showToast({ type: 'warning', message: t('admin.quarantinedDevices.errors.noLongerQuarantined') });
+  };
+
+  return { approve, requestDeny: setDenyTarget, withdrawDeny, asking: denyTarget !== null, denyDialog, busy: busyId !== null };
 }

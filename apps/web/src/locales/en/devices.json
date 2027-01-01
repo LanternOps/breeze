@@ -6213,7 +6213,7 @@
       "whoDecides": "Someone with permission to edit devices can approve or deny it here.",
       "approved": "Approved. Reload the page if it still shows the device as quarantined.",
       "denied": "Denied. Reload the page if it still shows the device as quarantined.",
-      "gone": "This device is no longer in quarantine. Reload the page to see its state."
+      "gone": "This device changed meanwhile, so nothing was done. Reload the page to see its state."
     },
     "toasts": {
       "commandSent": "{{action}}: command sent to {{hostname}}",
