@@ -69,6 +69,7 @@ import {
 } from '../../services/commandDispatch';
 import { decommissionDeviceInTransaction } from '../../services/deviceDecommission';
 import { moveDeviceOrgInTransaction } from '../../services/deviceOrgMove/moveDeviceOrgInTransaction';
+import { windowReasonOf } from '../../services/policyWindowStart';
 import { fingerprintSoftwareVersionDependency } from '../../services/softwareDependencyIdentity';
 import { cancelSoftwareDeployment, retrySoftwareDeployment } from '../../services/softwareDeploymentLifecycle';
 import type { UserPermissions } from '../../services/permissions';
@@ -522,6 +523,23 @@ describe('retry of a policy window deployment', () => {
     expect(commands.map((cmd) => cmd.id)).toEqual([install.commandId]);
     expect(audits).toMatchObject([{ action: 'software.deployment.retry', details: { retriedCount: 1, skippedCount: 0 } }]);
   });
+
+  const LAST_CHECK = [
+    ['no window', { windowOpensAt: null, windowClosesAt: new Date(Date.now() - MINUTE) }],
+    ['opens too late', { windowOpensAt: new Date(Date.now() + DAY), windowClosesAt: null }],
+  ] as const;
+  for (const [found, columns] of LAST_CHECK) {
+    runDb(`a retry forgets what the last check found (${found}): the device was not looked up yet`, async () => {
+      const { id, rows } = await deploy('waiting');
+      const row = rows[0]!;
+      const ended = { windowWaitUntil: new Date(Date.now() - MINUTE), ...columns };
+      await setRow(row.resultId, { ...ended, status: 'failed', windowNextCheckAt: null, completedAt: new Date() });
+      expect((await retry(id)).body).toMatchObject({ retriedDeviceIds: [row.deviceId] });
+      const after = await result(row.resultId);
+      expect(after).toMatchObject({ status: 'pending', windowNextCheckAt: expect.any(Date), windowOpensAt: null, windowClosesAt: null });
+      expect(windowReasonOf(after, null, new Date())).toBeNull();
+    });
+  }
 
   runDb('a device that waits or is on its way is skipped, and cancelled devices stay cancelled', async () => {
     const { id, rows } = await deploy('waiting', 'queued', 'handed_over', 'sent_once', 'completed', 'cancelled', 'failed');

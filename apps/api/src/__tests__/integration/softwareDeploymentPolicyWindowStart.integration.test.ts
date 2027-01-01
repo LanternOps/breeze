@@ -26,7 +26,11 @@ const stops = vi.hoisted(() => ({
   queued: undefined as (() => Promise<void>) | undefined,
   /** The command of one device is queued, inside the part that its own error undoes. */
   commandQueued: undefined as ((deviceId: string) => Promise<void>) | undefined,
+  /** A push finds no connection. */
+  agentIsGone: false,
   starts: [] as string[],
+  /** What each start answered. */
+  reports: [] as unknown[],
   /** What was pushed, and whether the code that pushes had a database context open. */
   pushed: [] as Array<{ commandId: string; visible: boolean; inContext: boolean }>,
 }));
@@ -48,7 +52,9 @@ vi.mock('../../services/policyWindowStart', async (importOriginal) => {
     startDueDevices: async (...args: Parameters<typeof actual.startDueDevices>) => {
       stops.starts.push(args[0]);
       await stops.beforeStart?.(args[0], args[1].map(({ deviceId }) => deviceId));
-      return actual.startDueDevices(...args);
+      const report = await actual.startDueDevices(...args);
+      stops.reports.push(report);
+      return report;
     },
   };
 });
@@ -81,7 +87,7 @@ vi.mock('../../services/agentCommandRelay', async (importOriginal) => ({
     const { getCurrentDbAccessContext } = await import('../../db');
     const inContext = getCurrentDbAccessContext() !== undefined;
     stops.pushed.push({ commandId: frame.id, visible: (await command(frame.id)) !== undefined, inContext });
-    return { status: 'sent' };
+    return { status: stops.agentIsGone ? 'offline' : 'sent' };
   },
 }));
 
@@ -100,17 +106,19 @@ import '../../services/deviceActionCommandRevalidation';
 import {
   claimPendingCommandForDelivery, claimPendingCommandsForDevice, releaseClaimedCommandDelivery,
 } from '../../services/commandDispatch';
+import { cancelledMessage } from '../../services/commandCancelPropagation';
 import { decommissionDeviceInTransaction } from '../../services/deviceDecommission';
 import { purgeEphemeralDevice } from '../../services/deviceLifecycle';
 import { moveDeviceOrgInTransaction } from '../../services/deviceOrgMove/moveDeviceOrgInTransaction';
 import { metricsRegistry } from '../../services/metricsRegistry';
 import { executeOrgMerge } from '../../services/orgMerge';
+import { clearPermissionCache } from '../../services/permissions';
 import { windowReasonOf } from '../../services/policyWindowStart';
 import { fingerprintSoftwareInstallMethodDependency, fingerprintSoftwareVersionDependency } from '../../services/softwareDependencyIdentity';
 import { ENDED_BECAUSE } from '../../services/softwareDeploymentDeviceExit';
 import { cancelSoftwareDeployment, retrySoftwareDeployment } from '../../services/softwareDeploymentLifecycle';
 import { NOT_STARTED_IN_ITS_WINDOWS } from '../../services/softwareDeploymentWaiting';
-import { createUser, deviceAgentId } from './db-utils';
+import { createRole, createUser, deviceAgentId, grantRolePermissions } from './db-utils';
 import { endOpenPaths, endsWithoutWaiting, holdOpen, started, startUntilItWaits } from './helpers/heldLocks';
 import {
   createPolicyWindowDeployment, createWindowPolicy, openWindowSettings, seedWindowOrganizations, type PolicyWindowRow,
@@ -134,6 +142,8 @@ beforeEach(async () => {
   actorId = (await createUser({ partnerId, email: 'window-start@example.com' })).id;
   resetDueCursorForTests();
   stops.starts = [];
+  stops.reports = [];
+  stops.agentIsGone = false;
   stops.pushed = [];
 });
 afterEach(async () => {
@@ -580,6 +590,21 @@ describe('a start', () => {
     expect((await expectStarted(rows[1]!)).command.status).toBe('pending');
   });
 
+  runDb('a push that fails after the commit gives the install back, and the next heartbeat gets it once', async () => {
+    const row = await waiting();
+    await getTestDb().update(devices).set({ status: 'online' }).where(eq(devices.id, row.deviceId));
+    stops.agentIsGone = true;
+    expect(await runPolicyWindowStep()).toEqual({ read: 1, started: 1, ended: 0 });
+    const { command: queued } = await expectStarted(row);
+    expect(stops.pushed).toEqual([{ commandId: queued.id, visible: true, inContext: false }]);
+    expect(queued).toMatchObject({ status: 'pending', executedAt: null });
+    expect((await heartbeat(row.deviceId)).map((claimed) => claimed.id)).toEqual([queued.id]);
+    expect(await command(queued.id)).toMatchObject({ status: 'sent', executedAt: expect.any(Date) });
+    expect(await heartbeat(row.deviceId)).toEqual([]);
+    await runPolicyWindowStep();
+    await expectStarted(row);
+  });
+
   runDb('a package manager deployment installs the version that was asked for, and ends when its method changed or is gone', async () => {
     const [found] = await getTestDb().select({ catalog: softwareCatalog }).from(softwareCatalog)
       .innerJoin(softwareVersions, eq(softwareVersions.catalogId, softwareCatalog.id)).where(eq(softwareVersions.id, first.versionId));
@@ -680,6 +705,24 @@ describe('a start', () => {
     await expectStarted(row);
   });
 
+  runDb('while another path holds the person who made the deployment, nothing waits for it and the devices are checked again in 5 minutes', async () => {
+    const { id, rows } = await deploy('waiting', 'waiting');
+    await getTestDb().update(softwareDeployments).set({ createdBy: actorId }).where(eq(softwareDeployments.id, id));
+    await getTestDb().transaction(async (tx) => {
+      // As a sign-out or a new token does.
+      await tx.execute(sql`SELECT id FROM users WHERE id = ${actorId}::uuid FOR UPDATE`);
+      expect(await endsWithoutWaiting(() => runPolicyWindowStep())).toEqual({ read: 2, started: 0, ended: 0 });
+    });
+    expect(stops.reports).toEqual([{ started: 0, ended: 0, waiting: 2 }]);
+    for (const row of rows) {
+      await expectNoCommand(row);
+      expectMinutes((await result(row.resultId)).windowNextCheckAt, 5);
+      await due(row);
+    }
+    await runPolicyWindowStep();
+    for (const row of rows) expect((await expectStarted(row)).command.createdBy).toBe(actorId);
+  });
+
   runDb('only the devices of its own organization and with an open window start; each site has its own', async () => {
     const { rows } = await deploy({ state: 'waiting', site: 0 }, { state: 'waiting', site: 1 });
     await createWindowPolicy({ owner: { orgId: first.orgId }, target: { level: 'site', id: first.siteIds[1] }, settings: daily(ahead(5 * HOUR), 1) });
@@ -711,6 +754,41 @@ describe('an earlier install', () => {
     await due(row);
     await runPolicyWindowStep();
     await expectStarted(row, 1);
+  });
+
+  runDb('when its window ends before the install may start, the check at the end finds the next opening and starts nothing', async () => {
+    const { rows } = await deploy('handed_over');
+    const row = rows[0]!;
+    await setCommand(row.commandId!, { status: 'failed', completedAt: new Date(), result: { status: 'timeout', timedOutBy: 'operator', reason: 'operator_marked_failed' }, executedAt: ago(MINUTE) });
+    await setRow(row.resultId, again);
+    const { earliestSafeStart } = await import('../../services/softwareDeploymentLifecycle');
+    const safe = earliestSafeStart(await result(row.resultId), await command(row.commandId!))!;
+    // Open for 30 minutes more, every day; the earlier install may run for longer. A window begins at a whole minute.
+    await setWindow(daily(ago(30 * MINUTE), 1));
+    await runPolicyWindowStep();
+    const held = await result(row.resultId);
+    expectMinutes(held.windowClosesAt, 29, 30);
+    expect(held.windowClosesAt! < safe).toBe(true);
+    expect(held.windowNextCheckAt).toEqual(held.windowClosesAt);
+    expect(await reasonOf(row)).toBe('earlier_install_may_run');
+
+    // That check, with the window over since a minute.
+    await setWindow(daily(ago(HOUR + MINUTE), 1));
+    await due(row);
+    expect(await runPolicyWindowStep()).toEqual({ read: 1, started: 0, ended: 0 });
+    expect(await commandsOf(row.deviceId)).toHaveLength(1);
+    const next = await result(row.resultId);
+    expect(next).toMatchObject({ status: 'pending', retryCount: 1 });
+    expectMinutes(next.windowOpensAt, 23 * 60 - 2, 23 * 60 - 1);
+    expectMinutes(next.windowNextCheckAt, 10, 15);
+    expect(await reasonOf(row)).toBeNull();
+
+    // A window that opens before the safe start still starts nothing.
+    await setWindow(daily(ago(MINUTE), 3));
+    await due(row);
+    expect(await runPolicyWindowStep()).toEqual({ read: 1, started: 0, ended: 0 });
+    expect(await commandsOf(row.deviceId)).toHaveLength(1);
+    expect((await result(row.resultId)).windowNextCheckAt).toEqual(safe);
   });
 
   runDb('a success of it is never followed by a second install: the sweep completes the row', async () => {
@@ -813,6 +891,30 @@ describe('when the package changed and somebody holds a waiting device', () => {
       expect((await result(row.resultId)).status).toBe('failed');
       await expectNoCommand(row);
     }
+  });
+});
+
+describe('when the package changed and an earlier install succeeded', () => {
+  runDb('that device does not end as failed: it waits for the sweep, which completes it', async () => {
+    const { id, rows } = await deploy('handed_over', 'waiting');
+    const [installed, other] = [rows[0]!, rows[1]!];
+    // Marked as failed by a person, retried, and then the first attempt answers after all.
+    await setCommand(installed.commandId!, { status: 'failed', completedAt: new Date(), result: { status: 'timeout', timedOutBy: 'operator', reason: 'operator_marked_failed' } });
+    await setRow(installed.resultId, { status: 'failed', completedAt: new Date() });
+    await inOrg(() => retryHere(id));
+    await setCommand(installed.commandId!, { status: 'completed', result: { status: 'completed', exitCode: 0 } });
+    await setRow(installed.resultId, { windowNextCheckAt: ahead(DAY) });
+    await getTestDb().update(softwareVersions).set({ downloadUrl: 'https://example.invalid/other.exe' }).where(eq(softwareVersions.id, first.versionId));
+
+    expect(await runPolicyWindowStep()).toEqual({ read: 1, started: 0, ended: 1 });
+    expect(stops.reports).toEqual([{ started: 0, ended: 1, waiting: 1 }]);
+    expect(await result(other.resultId)).toMatchObject({ status: 'failed', errorMessage: expect.stringMatching(/changed/i) });
+    const left = await result(installed.resultId);
+    expect(left).toMatchObject({ status: 'pending', retryCount: 1, errorMessage: null, completedAt: null });
+    expectMinutes(left.windowNextCheckAt, 5);
+    await sweepPolicyWindowRows();
+    expect(await result(installed.resultId)).toMatchObject({ status: 'completed', windowNextCheckAt: null });
+    expect(await commandsOf(installed.deviceId)).toHaveLength(1);
   });
 });
 
@@ -1110,6 +1212,30 @@ describe('the connections of a start', () => {
 // ── The person who started it ───────────────────────────────────────────────
 
 describe('the person who started the deployment', () => {
+  runDb('loses only the permission, and stays an active member: the later device ends as cancelled, and says why', async () => {
+    const person = await createUser({
+      partnerId, email: 'member@example.com', withMembership: true, membershipPermissions: [{ resource: 'devices', action: 'execute' }],
+    });
+    const { id, rows } = await deploy('waiting', 'waiting');
+    await getTestDb().update(softwareDeployments).set({ createdBy: person.id }).where(eq(softwareDeployments.id, id));
+    await setRow(rows[1]!.resultId, { windowNextCheckAt: ahead(HOUR) });
+    await runPolicyWindowStep();
+    expect(await heartbeat(rows[0]!.deviceId)).toHaveLength(1);
+
+    const reader = await createRole({ scope: 'partner', partnerId });
+    await grantRolePermissions(reader.id, [{ resource: 'devices', action: 'read' }]);
+    await getTestDb().update(partnerUsers).set({ roleId: reader.id }).where(eq(partnerUsers.userId, person.id));
+    await clearPermissionCache(person.id);
+    await due(rows[1]!);
+    await runPolicyWindowStep();
+    await expectStarted(rows[1]!);
+    expect(await heartbeat(rows[1]!.deviceId)).toEqual([]);
+    expect(await result(rows[1]!.resultId)).toMatchObject({
+      status: 'cancelled', errorMessage: cancelledMessage('scope_changed'), windowNextCheckAt: null,
+    });
+    expect((await getTestDb().select().from(users).where(eq(users.id, person.id)))[0]!.status).toBe('active');
+  });
+
   runDb('lost the permission: each later device ends as cancelled, and says why; no install runs', async () => {
     const person = await createUser({
       partnerId, email: 'installer@example.com', withMembership: true, membershipPermissions: [{ resource: 'devices', action: 'execute' }],

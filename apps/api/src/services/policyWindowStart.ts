@@ -6,7 +6,8 @@
  *
  * Locks, in the order of every path: deployment, devices, result rows by id,
  * commands. The start waits for the deployment alone, and holds nothing then.
- * The organization, the devices and the rows are taken with skip: what somebody
+ * The organization, the person who made the deployment, the devices and the rows
+ * are taken with skip, before the insert of a command needs them: what somebody
  * else holds is left for a later check. So no circle of waits can go through it.
  *
  * The fan-out asks some things on a second connection while the start holds its
@@ -21,7 +22,7 @@ import { and, asc, eq, isNotNull, isNull, ne, sql, type SQL } from 'drizzle-orm'
 import { db, getCurrentDbAccessContext, withSystemDbAccessContext } from '../db';
 import { tightenLockTimeout } from '../db/lockTimeout';
 import {
-  deploymentResults, deviceCommands, devices, organizations, softwareCatalog, softwareDeployments, softwareInstallMethods, softwareVersions,
+  deploymentResults, deviceCommands, devices, organizations, softwareCatalog, softwareDeployments, softwareInstallMethods, softwareVersions, users,
 } from '../db/schema';
 import { readDeviceWindows, type DeviceWindow } from './deviceWindows';
 import {
@@ -40,7 +41,7 @@ const MINUTE = 60_000;
 export const MIN_TIME_LEFT_MS = 15 * MINUTE;
 /** An install is handed over at the latest this long before the open part ends. */
 const DEADLINE_BEFORE_END_MS = 5 * MINUTE;
-/** After an error, and while the organization is being merged. */
+/** After an error, while the organization is being merged, and while somebody holds the person who made the deployment. */
 const CHECK_AFTER_ERROR_MINUTES = 5;
 const DEPLOYMENT_LOCK_WAIT_MS = 3000;
 /** The last limit of the sweep (`LAST_LIMIT_MS` in jobs/policyWindowRowSweep.ts): what it ends has no known outcome. */
@@ -86,8 +87,8 @@ export type WindowReason = 'none' | 'opens_too_late' | 'earlier_install_may_run'
  *   time of the check, and never a date to show;
  * - opens too late: `window_opens_at` is after `window_wait_until`. Without a
  *   `window_closes_at` it is a mark, and never a date to show.
- * A retry keeps both, so until the next check, within a minute, they say what
- * the last one found.
+ * A retry empties both, so the device counts as not looked up until its next
+ * check, within a minute.
  *
  * The end of a row keeps both too, so they also answer for a row that failed
  * because no window came ({@link endedWithoutWindow}). `dispatchedAt` and
@@ -112,7 +113,8 @@ export function windowReasonOf(
   if (row.windowOpensAt === null) return row.windowClosesAt === null ? null : 'none';
   if (row.windowOpensAt > row.windowWaitUntil) return 'opens_too_late';
   const safe = earliestSafeStart(row, command);
-  return row.windowOpensAt <= now && safe !== null && safe > now ? 'earlier_install_may_run' : null;
+  const isOpen = row.windowOpensAt <= now && row.windowClosesAt !== null && row.windowClosesAt > now;
+  return isOpen && safe !== null && safe > now ? 'earlier_install_may_run' : null;
 }
 
 /**
@@ -146,15 +148,19 @@ export function lockDueRows(rows: readonly DueRow[]): Promise<LockedRow[]> {
 export interface NextCheck {
   id: string;
   finding: WindowFinding;
-  /** Nothing may start before. The one next check that can be more than 15 minutes away. */
+  /**
+   * Only with an open window: nothing may start before. The next check is then, or at the end of that
+   * window when that is earlier, to find the next opening. Both can be more than 15 minutes away.
+   */
   notBefore?: Date;
 }
 
 /**
  * Writes the window and the next check of these locked rows. The next check is
- * the earliest of the next opening, 10 to 15 minutes from now, and the end of the
- * wait, and never in the past. Only this function writes the two window columns
- * of a waiting row; {@link windowReasonOf} reads them.
+ * the earliest of the next opening, 10 to 15 minutes from now (for a row with
+ * `notBefore` see there), and the end of the wait, and never in the past. Only
+ * this function says in the two window columns of a waiting row what a check
+ * found; a retry empties them, and {@link windowReasonOf} reads them.
  */
 export async function setNextChecks(checks: readonly NextCheck[]): Promise<void> {
   if (checks.length === 0) return;
@@ -171,7 +177,8 @@ export async function setNextChecks(checks: readonly NextCheck[]): Promise<void>
            window_closes_at = CASE c.found WHEN 'none' THEN clock_timestamp() ELSE c.closes_at END,
            window_next_check_at = GREATEST(clock_timestamp(), LEAST(
              r.window_wait_until,
-             COALESCE(c.not_before, clock_timestamp() + make_interval(secs => 600 + random() * 300)),
+             CASE WHEN c.not_before IS NULL THEN clock_timestamp() + make_interval(secs => 600 + random() * 300)
+                  ELSE LEAST(c.not_before, c.closes_at) END,
              CASE WHEN c.found = 'later' THEN c.opens_at END))
       FROM jsonb_to_recordset(${written}::jsonb)
         AS c(id uuid, found text, opens_at timestamptz, closes_at timestamptz, not_before timestamptz)
@@ -236,12 +243,34 @@ async function packageOf(deployment: Deployment): Promise<{ toInstall: PackageOf
   return changed ? { changed } : { toInstall: { versionRecord, catalogItem } };
 }
 
+// ── The last command of a row ───────────────────────────────────────────────
+
+/** The commands that these locked rows name, by id. */
+async function commandsOf(rows: readonly LockedRow[]) {
+  const commands = await db
+    .select({
+      id: deviceCommands.id, status: deviceCommands.status, executedAt: deviceCommands.executedAt,
+      deliverBy: deviceCommands.deliverBy, result: deviceCommands.result, payload: deviceCommands.payload,
+    })
+    .from(deviceCommands)
+    .where(isOneOf(deviceCommands.id, rows.flatMap(({ deviceCommandId }) => deviceCommandId ?? [])));
+  return new Map(commands.map((command) => [command.id, command]));
+}
+
+/** An earlier install of this row succeeded. The same test as that of the sweep, which completes the row and looks every two minutes. */
+function succeededBefore(command: { status: string; result: unknown; payload: unknown } | undefined, row: LockedRow): boolean {
+  const answer = command?.result as { status?: unknown; exitCode?: unknown } | null | undefined;
+  return command?.status === 'completed' && answer?.status === 'completed' && (answer.exitCode ?? 0) === 0
+    && attemptOf(command.payload) < row.retryCount;
+}
+
 /**
- * Ends every device of the deployment that waits. An install on its way goes on.
+ * Ends every device of the deployment that waits. An install on its way goes on,
+ * and a device that has the software from an earlier one is left to the sweep.
  * When somebody holds one of them, `due`, which the caller has locked, is left as
  * it is: the next minute finds it due and ends the rest.
  */
-async function endWaitingDevices(deploymentId: string, due: string, errorMessage: string): Promise<number> {
+async function endWaitingDevices(deploymentId: string, due: string, errorMessage: string): Promise<Pick<StartReport, 'ended' | 'waiting'>> {
   const waits = and(
     eq(deploymentResults.deploymentId, deploymentId),
     eq(deploymentResults.status, 'pending'),
@@ -249,11 +278,14 @@ async function endWaitingDevices(deploymentId: string, due: string, errorMessage
   );
   const locked = await lockInstallRowsWhere(db, waits, { skipLocked: true });
   const isComplete = locked.length === await db.$count(deploymentResults, waits);
-  const waiting = isComplete ? locked : locked.filter(({ id }) => id !== due);
+  const commands = await commandsOf(locked);
+  const installed = new Set(locked.filter((row) => succeededBefore(commands.get(row.deviceCommandId ?? ''), row)).map(({ id }) => id));
+  const ending = locked.filter(({ id }) => !installed.has(id) && (isComplete || id !== due));
   await db.update(deploymentResults)
     .set({ status: 'failed', errorMessage, windowNextCheckAt: null, completedAt: sql`clock_timestamp() AT TIME ZONE 'UTC'` })
-    .where(isOneOf(deploymentResults.id, waiting.map(({ id }) => id)));
-  return waiting.length;
+    .where(isOneOf(deploymentResults.id, ending.map(({ id }) => id)));
+  await checkInFiveMinutes([...installed]);
+  return { ended: ending.length, waiting: installed.size };
 }
 
 // ── One start ───────────────────────────────────────────────────────────────
@@ -278,24 +310,17 @@ async function chooseStartable(rows: readonly LockedRow[]): Promise<Startable[]>
   // Read once more, at this moment: the batch of the scheduler is older, and the deadline comes from this answer.
   const now = await databaseNow();
   const windows = await readDeviceWindows(rows.map(({ deviceId }) => deviceId), now);
-  const commands = new Map((await db
-    .select({
-      id: deviceCommands.id, status: deviceCommands.status, executedAt: deviceCommands.executedAt,
-      deliverBy: deviceCommands.deliverBy, result: deviceCommands.result, payload: deviceCommands.payload,
-    })
-    .from(deviceCommands)
-    .where(isOneOf(deviceCommands.id, rows.flatMap(({ deviceCommandId }) => deviceCommandId ?? []))))
-    .map((command) => [command.id, command]));
+  const commands = await commandsOf(rows);
 
   const startable: Startable[] = [];
   const checks: NextCheck[] = [];
   const later: string[] = [];
   for (const row of rows) {
     const window = windows.get(row.deviceId);
-    const command = (row.deviceCommandId && commands.get(row.deviceCommandId)) || null;
+    const command = commands.get(row.deviceCommandId ?? '');
     // A device that the read leaves out was not answered for. An earlier install that succeeded
     // is taken by the sweep of the reaper, which completes the row.
-    if (window === undefined || (command && succeededBefore(command, row))) {
+    if (window === undefined || succeededBefore(command, row)) {
       later.push(row.id);
       continue;
     }
@@ -306,20 +331,13 @@ async function chooseStartable(rows: readonly LockedRow[]): Promise<Startable[]>
     }
     // "At once" also when the last command was sent once and given back. In rare cases the device has
     // that install all the same and gets this one too; its detection rule decides then (§2.5).
-    const safe = earliestSafeStart(row, command);
+    const safe = earliestSafeStart(row, command ?? null);
     if (safe !== null && safe > now) checks.push({ id: row.id, finding, notBefore: safe });
     else startable.push({ row, opensAt: finding.opensAt, closesAt: finding.closesAt });
   }
   await setNextChecks(checks);
   await checkInFiveMinutes(later);
   return startable;
-}
-
-/** The same test as the sweep's, which looks every two minutes. */
-function succeededBefore(command: { status: string; result: unknown; payload: unknown }, row: LockedRow): boolean {
-  const answer = command.result as { status?: unknown; exitCode?: unknown } | null;
-  return command.status === 'completed' && answer?.status === 'completed' && (answer.exitCode ?? 0) === 0
-    && attemptOf(command.payload) < row.retryCount;
 }
 
 async function queueInstalls(deployment: Deployment, toInstall: PackageOfFanout, startable: readonly Startable[]): Promise<SoftwareInstallFanoutResult> {
@@ -373,7 +391,11 @@ async function admit(deploymentId: string, due: readonly DueRow[]): Promise<Admi
   // One that is held elsewhere counts as being merged.
   const [organization] = await db.select({ status: organizations.status }).from(organizations)
     .where(eq(organizations.id, deployment.orgId)).for('share', { skipLocked: true });
-  if (!organization || organization.status === 'merging') {
+  // Each command names that person, so its insert takes a key share on them. A sign-out or a new
+  // token holds the row, and the insert would wait for it with all the locks of the start.
+  const isPersonHeld = deployment.createdBy !== null && (await db.select({ id: users.id }).from(users)
+    .where(eq(users.id, deployment.createdBy)).for('key share', { skipLocked: true })).length === 0;
+  if (!organization || organization.status === 'merging' || isPersonHeld) {
     const waiting = await lockDueRows(due);
     await checkInFiveMinutes(waiting.map(({ id }) => id));
     return { started: 0, ended: 0, waiting: waiting.length };
@@ -397,7 +419,7 @@ async function admit(deploymentId: string, due: readonly DueRow[]): Promise<Admi
   if (startable.length === 0) return { started: 0, ended: 0, waiting };
 
   const chosen = await packageOf(deployment);
-  if ('changed' in chosen) return { started: 0, ended: await endWaitingDevices(deploymentId, startable[0]!.row.id, chosen.changed), waiting: 0 };
+  if ('changed' in chosen) return { started: 0, ...await endWaitingDevices(deploymentId, startable[0]!.row.id, chosen.changed) };
 
   const queued = await queueInstalls(deployment, chosen.toInstall, startable);
   const failures = queued.deviceFailures ?? [];
