@@ -87,6 +87,13 @@ describe('portal dashboard read model', () => {
     ]);
   });
 
+  it('counts for one person only what was sent to their address, and hands that address on', async () => {
+    await dashboardForOrg('org-1', { timezone: 'UTC', now: new Date('2026-09-02T12:00:00Z') }, ticketOwnership, ' Buyer@Example.com');
+    const [proposals, invoices] = dbState.wheres.map((where) => new PgDialect().sqlToQuery(where as SQL));
+    expect(proposals!.params).toContain('buyer@example.com');
+    expect(invoices!.params).not.toContain('buyer@example.com');
+  });
+
   it('runs all dashboard tiles and preserves independent statuses', async () => {
     const now = new Date('2026-09-02T12:00:00Z');
     tiles.securityScoreTile.mockResolvedValue({

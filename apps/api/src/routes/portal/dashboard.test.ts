@@ -109,6 +109,8 @@ describe('GET /dashboard', () => {
       '11111111-1111-4111-8111-111111111111',
       expect.objectContaining({ timezone: 'America/Denver' }),
       expect.any(Object),
+      // Whose open proposals are counted.
+      'customer@example.com',
     );
   });
 

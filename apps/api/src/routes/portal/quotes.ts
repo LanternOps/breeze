@@ -19,7 +19,8 @@ import { renderCustomerQuotePdf, customerQuotePdfFilename } from '../../services
 import { InvoiceServiceError } from '../../services/invoiceTypes';
 import { CUSTOMER_SAFE_CURRENCY_UNSUPPORTED_MESSAGE } from '../../services/stripeCheckoutErrors';
 import { getTrustedClientIpOrUndefined } from '../../services/clientIp';
-import { getPagination, normalizeEmail, portalFinancialMutationGuard } from './helpers';
+import { sentTo } from '../../services/portal/quoteRecipient';
+import { getPagination, portalFinancialMutationGuard } from './helpers';
 import { listSchema } from './schemas';
 
 export const quoteRoutes = new Hono();
@@ -29,17 +30,9 @@ const imageParam = z.object({ id: z.string().guid(), imageId: z.string().guid() 
 const lineImageParam = z.object({ id: z.string().guid(), lineId: z.string().guid() });
 const blockFileParam = z.object({ id: z.string().guid(), blockId: z.string().guid() });
 
-/**
- * May this portal user accept or decline this quote? Only an address the quote
- * was sent to may. The one rule: the page's `canAccept`, accept and decline all
- * ask it here. Status and expiry are separate questions, answered by the quote.
- */
+/** May this portal user accept or decline this quote? The page's `canAccept`, accept and decline all ask it here. */
 async function isQuoteRecipient(quoteId: string, user: { orgId: string; email: string }): Promise<boolean> {
-  const [recipient] = await db.select({ id: quoteRecipients.id }).from(quoteRecipients).where(and(
-    eq(quoteRecipients.quoteId, quoteId),
-    eq(quoteRecipients.orgId, user.orgId),
-    eq(quoteRecipients.email, normalizeEmail(user.email)),
-  )).limit(1);
+  const [recipient] = await db.select({ id: quoteRecipients.id }).from(quoteRecipients).where(sentTo(quoteId, user)).limit(1);
   return recipient !== undefined;
 }
 

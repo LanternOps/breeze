@@ -9,6 +9,7 @@ import { createPartner, createOrganization } from './db-utils';
 import { createQuote, addManualLine } from '../../services/quoteService';
 import { sendQuote } from '../../services/quoteLifecycle';
 import { acceptQuote } from '../../services/quoteAcceptService';
+import { awaitingYouTile } from '../../services/portal/dashboard';
 import { quoteRoutes as portalQuoteRoutes } from '../../routes/portal/quotes';
 
 // These exercise the SERVICE layer the portal routes call. The portal middleware
@@ -161,5 +162,41 @@ describe('portal quotes (org-scoped)', () => {
     const others = await list(fx.otherId, 'buyer@example.com', '?page=1&limit=100');
     expect(others.data.map((q: { title: string }) => q.title)).toEqual(['of another customer']);
     expect(others.pagination.total).toBe(1);
+  });
+
+  runDb('the dashboard counts the proposals whose page lets this person accept', async () => {
+    const fx = await withSystemDbAccessContext(async () => {
+      const partner = await createPartner();
+      const org = await createOrganization({ partnerId: partner.id });
+      const other = await createOrganization({ partnerId: partner.id });
+      const seed = async (orgId: string, status: typeof quotes.$inferInsert['status'], to: string[]) => {
+        const [q] = await db.insert(quotes).values({ partnerId: partner.id, orgId, currencyCode: 'USD', status }).returning({ id: quotes.id });
+        if (to.length > 0) await db.insert(quoteRecipients).values(to.map((email) => ({ quoteId: q!.id, orgId, email })));
+        return q!.id;
+      };
+      const ids = [
+        await seed(org.id, 'sent', ['buyer@example.com', 'second@example.com']),
+        await seed(org.id, 'viewed', ['buyer@example.com']),
+        await seed(org.id, 'sent', ['second@example.com']),
+        await seed(org.id, 'sent', []),
+        await seed(org.id, 'converted', ['buyer@example.com']),
+        await seed(org.id, 'expired', ['buyer@example.com']),
+      ];
+      await seed(other.id, 'sent', ['buyer@example.com']);
+      return { orgId: org.id, ids };
+    });
+    const ctx: DbAccessContext = { scope: 'organization', orgId: fx.orgId, accessibleOrgIds: [fx.orgId], accessiblePartnerIds: [], userId: null };
+
+    for (const [email, expected] of [['Buyer@Example.com', 2], ['second@example.com', 2], ['colleague@example.com', 0]] as const) {
+      const tile = await withDbAccessContext(ctx, () => awaitingYouTile(fx.orgId, new Date(), email));
+      expect(tile.proposals, email).toBe(expected);
+      const app = portalApp(fx.orgId, email);
+      const pages = await Promise.all(fx.ids.map(async (id) => (await (await app.request(`/portal/quotes/${id}`)).json()).data));
+      const open = pages.filter((d) => d.canAccept && ['sent', 'viewed'].includes(d.quote.status));
+      expect(open, email).toHaveLength(expected);
+    }
+    // The list stays the customer's whole list, for each of them.
+    const listed = await (await portalApp(fx.orgId, 'colleague@example.com').request('/portal/quotes')).json();
+    expect(listed.pagination.total).toBe(6);
   });
 });

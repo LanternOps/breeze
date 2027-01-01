@@ -1,7 +1,7 @@
 import type { AwaitingYouTileDto, DashboardDto } from '@breeze/shared';
-import { and, eq, gt, inArray, sql, type SQL } from 'drizzle-orm';
+import { and, eq, exists, gt, inArray, sql, type SQL } from 'drizzle-orm';
 import { db } from '../../db';
-import { invoices, quotes } from '../../db/schema';
+import { invoices, quoteRecipients, quotes } from '../../db/schema';
 import { actionItemsTile } from './actionItemsReadModel';
 import { dashboardBackupTile } from './backupReadModel';
 import { patchesAppliedTile } from './patchReadModel';
@@ -9,12 +9,18 @@ import {
   devicesProtectedTile,
   securityScoreTile,
 } from './securityReadModel';
+import { sentTo } from './quoteRecipient';
 import { serviceTile } from './serviceReadModel';
 import { supportTile } from './ticketReadModel';
 
+/**
+ * `email` is the person looking: a proposal waits only for somebody it was sent
+ * to, as on its own page. Without one (the staff preview) all open ones count.
+ */
 export async function awaitingYouTile(
   orgId: string,
   now: Date,
+  email?: string,
 ): Promise<AwaitingYouTileDto> {
   const [proposalRows, invoiceRows] = await Promise.all([
     db
@@ -23,6 +29,9 @@ export async function awaitingYouTile(
       .where(and(
         eq(quotes.orgId, orgId),
         inArray(quotes.status, ['sent', 'viewed']),
+        email === undefined ? undefined : exists(
+          db.select({ one: sql`1` }).from(quoteRecipients).where(sentTo(quotes.id, { orgId, email })),
+        ),
       )),
     db
       .select({ count: sql<number>`count(*)::int` })
@@ -46,6 +55,8 @@ export async function dashboardForOrg(
   orgId: string,
   args: { timezone: string; now: Date },
   ticketOwnership: SQL,
+  /** The person looking; see awaitingYouTile. */
+  email?: string,
 ): Promise<DashboardDto> {
   const [
     securityScore,
@@ -63,7 +74,7 @@ export async function dashboardForOrg(
     dashboardBackupTile(orgId, args.now),
     supportTile(orgId, args, ticketOwnership),
     actionItemsTile(orgId, args.now),
-    awaitingYouTile(orgId, args.now),
+    awaitingYouTile(orgId, args.now, email),
     serviceTile(orgId, args),
   ]);
 

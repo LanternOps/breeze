@@ -35,7 +35,7 @@ portalDashboardRoutes.get('/dashboard', async (c) => {
     now: new Date(),
     // #8972 D1(b): the same set the ticket list shows — own tickets and the
     // survivors of merged ones, never a tombstone.
-  }, portalDashboardTicketScope(auth.user));
+  }, portalDashboardTicketScope(auth.user), auth.user.email);
 
   applyPortalCacheHeaders(c, {
     scope: 'private',
