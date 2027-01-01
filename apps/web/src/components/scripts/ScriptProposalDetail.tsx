@@ -3,11 +3,10 @@ import type { ScriptProposalDetailDto } from '@breeze/shared';
 import '@/lib/i18n';
 import { fetchWithAuth } from '../../stores/auth';
 import { EntityLink } from '../shared/EntityLink';
-import { LoadErrorState, loadErrorFromStatus, LoadingState, readBody, StateRegion, useRead } from '../shared/states';
-import { usePageItemName } from '../layout/usePageItemName';
+import { RecordFacts, RecordPage, type RecordFact, type RecordHeaderSpec, type RecordLoadError } from '../shared/record';
+import { readBody } from '../shared/states';
+import type { StatusPillRole } from '../billing/shared/statusPillRoles';
 import { formatDateTime } from '@/lib/dateTimeFormat';
-import Breadcrumbs from '../layout/Breadcrumbs';
-import { PageHeader } from '../shared/PageHeader';
 import { REVIEW_VERDICT_KEY } from '../ai/scriptProposalWords';
 import { formatDuration } from './ExecutionHistory';
 import { ScriptProposalEvidence } from './ScriptProposalEvidence';
@@ -37,6 +36,22 @@ const STATUS_KEYS: Record<string, string> = {
   promoted: 'scriptProposalDetail.status.promoted',
 };
 
+const STATUS_ROLE: Record<string, StatusPillRole> = {
+  proposed: 'info',
+  reviewed: 'info',
+  approved: 'success',
+  executed: 'info',
+  verified: 'success',
+  promoted: 'success',
+  changes_requested: 'warning',
+  review_failed: 'danger',
+  scan_rejected: 'danger',
+  rejected: 'danger',
+  verification_failed: 'danger',
+  expired: 'neutral',
+  superseded: 'neutral',
+};
+
 // States the approvals page can act on: approve/request changes (proposed,
 // reviewed, approved), the failed-review override (review_failed) and save to
 // library (verified). See ScriptProposalApprovalCard.
@@ -55,128 +70,129 @@ function isRiskTier(value: string | null): value is RiskTier {
  * (`error: 'feature_disabled'`), or a 403 for a proposal the caller can't
  * read, must not tell the operator audit evidence was destroyed when it wasn't.
  */
-async function loadProposal(url: string): Promise<ScriptProposalDetailDto | 'erased'> {
-  const res = await fetchWithAuth(url);
+async function loadProposal(proposalId: string): Promise<ScriptProposalDetailDto> {
+  const res = await fetchWithAuth(`/ai/script-proposals/${proposalId}`);
   if (res.status === 404) {
     const body: unknown = await res.json().catch(() => null);
-    if ((body as { error?: unknown } | null)?.error === 'not_found') return 'erased';
-    throw loadErrorFromStatus(404); // without the body: its text is a code (`feature_disabled`)
+    const erased = (body as { error?: unknown } | null)?.error === 'not_found';
+    // Without the message of the body: its text is a code (`feature_disabled`).
+    throw (erased ? { kind: 'notFound' } : { kind: 'error', retryable: false }) satisfies RecordLoadError;
   }
   const detail = await readBody<ScriptProposalDetailDto>(res);
   if (!detail?.proposal) throw new Error('The answer came without the proposal');
   return detail;
 }
 
-export default function ScriptProposalDetail({ proposalId }: { proposalId: string }) {
-  const { t } = useTranslation(['scripts', 'ai']);
-  const read = useRead(`/ai/script-proposals/${proposalId}`, loadProposal);
-  const proposal = read.data === 'erased' ? null : read.data;
-
-  usePageItemName(proposal?.proposal.goal);
-
-  return (
-    <StateRegion label={t('scriptProposalDetail.object')}>
-      <div className="space-y-6">
-        <Breadcrumbs items={[
-          { label: t('scriptEditPage.breadcrumb.scripts'), href: '/scripts' },
-          { label: t('scriptProposalDetail.pageName') },
-        ]} />
-        {read.data === 'erased' ? (
-          <div data-testid="script-proposal-evidence-erased" className="rounded-lg border bg-card p-6 text-sm text-muted-foreground">
-            {t('scriptProposalDetail.evidenceErased')}
-          </div>
-        ) : proposal ? (
-          <ProposalContent proposalId={proposalId} proposal={proposal} />
-        ) : read.error ? (
-          <LoadErrorState error={read.error} onRetry={read.reload} title={t('scriptProposalDetail.loadError')} testId="script-proposal-failed" />
-        ) : (
-          <LoadingState layout="record" label={t('scriptProposalDetail.loading')} testId="script-proposal-loading" />
-        )}
-      </div>
-    </StateRegion>
-  );
+/** A review that failed has no risk and no summary to go by. */
+function readReview(detail: ScriptProposalDetailDto) {
+  const failure =
+    detail.reviewFailure ?? (detail.proposal.status === 'review_failed' && !detail.review ? { reason: null, humanApproved: false } : null);
+  const review = failure ? null : detail.review;
+  const riskTier = failure ? null : (review?.riskTier ?? detail.proposal.riskTier);
+  return { failure, review, riskTier: isRiskTier(riskTier) ? riskTier : null };
 }
 
-function ProposalContent({ proposalId, proposal }: { proposalId: string; proposal: ScriptProposalDetailDto }) {
+/** What an AI proposed to run, on the shared record layout. Read only: Approvals decides. */
+export default function ScriptProposalDetail({ proposalId }: { proposalId: string }) {
   const { t } = useTranslation(['scripts', 'ai']);
-  const rawStatus = proposal.proposal.status;
-  // The words of the approval card. A review that failed has no risk and no summary to go by.
-  const reviewFailure = proposal.reviewFailure ?? (rawStatus === 'review_failed' && !proposal.review ? { reason: null, humanApproved: false } : null);
-  const review = reviewFailure ? null : proposal.review;
-  const verdict = review?.recommendedAction ? REVIEW_VERDICT_KEY[review.recommendedAction] : undefined;
-  const riskTier = reviewFailure ? null : (review?.riskTier ?? proposal.proposal.riskTier);
-  const { expiresAt, promotedScriptId } = proposal.proposal;
-  const secondsLeft = (new Date(expiresAt).getTime() - Date.now()) / 1000;
   // An unknown future status falls back to the raw value rather than a blank.
   const statusLabel = (status: string) => (STATUS_KEYS[status] ? t(/* i18n-dynamic */ STATUS_KEYS[status]) : status);
 
+  const header = ({ proposal }: ScriptProposalDetailDto): RecordHeaderSpec<ScriptProposalDetailDto> => {
+    const secondsLeft = (new Date(proposal.expiresAt).getTime() - Date.now()) / 1000;
+    return {
+      // Written by a model, and as long as it likes: not clamped, because all of it has to be read.
+      title: proposal.goal,
+      status: { label: statusLabel(proposal.status), role: STATUS_ROLE[proposal.status] ?? 'neutral' },
+      // The answer does not say whose proposal it is.
+      scope: { orgId: null },
+      facts: UNDECIDED_STATUSES.has(proposal.status)
+        ? [
+            <span className="text-sm text-muted-foreground" data-testid="script-proposal-expiry">
+              {secondsLeft > 0 ? t('ai:scriptProposal.expiresIn', { duration: formatDuration(secondsLeft) }) : statusLabel('expired')}
+              {` · ${formatDateTime(proposal.expiresAt)}`}
+            </span>,
+          ]
+        : [],
+      actions: [
+        {
+          id: 'review',
+          label: t('scriptProposalDetail.reviewInApprovals'),
+          testId: 'script-proposal-review-link',
+          primary: true,
+          surfaces: ['record'],
+          appliesTo: () => true,
+          visibleFor: (d) => ACTIONABLE_STATUSES.has(d.proposal.status),
+          href: `/approvals#proposal-${proposalId}`,
+        },
+      ],
+    };
+  };
+
   return (
-    <div className="space-y-6">
-      {/* The goal is written by a model: a long word in it must not widen the page. */}
-      <div className="[overflow-wrap:anywhere]">
-        <PageHeader title={proposal.proposal.goal} />
-      </div>
-      <div className="rounded-lg border bg-card p-6 shadow-xs">
-        <dl className="space-y-2 text-sm">
-          <div>
-            <dt className="text-muted-foreground">{t('scriptProposalDetail.statusLabel')}</dt>
-            <dd>{statusLabel(proposal.proposal.status)}</dd>
-          </div>
-          {riskTier && isRiskTier(riskTier) && (
-            <div>
-              <dt className="text-muted-foreground">{t('scriptProposalDetail.riskTierLabel')}</dt>
-              <dd>{t(/* i18n-dynamic */ RISK_KEYS[riskTier])}</dd>
-            </div>
+    <RecordPage<ScriptProposalDetailDto>
+      // There is no link kind for a proposal; the header reads the kind only for an organization's own record.
+      kind="script"
+      id={proposalId}
+      object={t('scriptProposalDetail.object')}
+      home={{ href: '/scripts', label: t('scriptEditPage.actions.backToScripts') }}
+      copy={{ errorTitle: t('scriptProposalDetail.loadError') }}
+      notFoundDetail={async () => <p data-testid="script-proposal-evidence-erased">{t('scriptProposalDetail.evidenceErased')}</p>}
+      testId="script-proposal"
+      load={loadProposal}
+      breadcrumbs={() => [
+        { label: t('scriptEditPage.breadcrumb.scripts'), href: '/scripts' },
+        { label: t('scriptProposalDetail.pageName') },
+      ]}
+      header={header}
+      body={(detail) => (
+        <>
+          <ProposalReview detail={detail} />
+          <ScriptProposalEvidence detail={detail} />
+        </>
+      )}
+    />
+  );
+}
+
+/** What the reviewer found, or that there is no review to go by. */
+function ProposalReview({ detail }: { detail: ScriptProposalDetailDto }) {
+  const { t } = useTranslation(['scripts', 'ai']);
+  const { failure, review, riskTier } = readReview(detail);
+  // The words of the approval card.
+  const verdict = review?.recommendedAction ? REVIEW_VERDICT_KEY[review.recommendedAction] : undefined;
+  const { promotedScriptId } = detail.proposal;
+  const facts: RecordFact[] = [
+    ...(riskTier ? [{ id: 'risk', label: t('scriptProposalDetail.riskTierLabel'), value: t(/* i18n-dynamic */ RISK_KEYS[riskTier]) }] : []),
+    ...(review?.summary ? [{ id: 'summary', label: t('scriptProposalDetail.reviewSummaryLabel'), value: review.summary }] : []),
+    ...(promotedScriptId
+      ? [{
+          id: 'script',
+          label: t('scriptProposalDetail.savedScript'),
+          value: <EntityLink kind="script" id={promotedScriptId} name={t('scriptProposalDetail.openSavedScript')} />,
+        }]
+      : []),
+  ];
+  if (facts.length === 0 && !verdict && review) return null;
+  return (
+    <div className="space-y-4 rounded-lg border bg-card p-6 shadow-xs max-md:p-4">
+      {facts.length > 0 && <RecordFacts facts={facts} layout="side" />}
+      {verdict && <p className="text-sm font-medium" data-testid="script-proposal-review-verdict">{t(/* i18n-dynamic */ verdict)}</p>}
+      {/* Without it the missing findings would read as "nothing was found". */}
+      {!review && (
+        <div className="text-sm" data-testid="script-proposal-review-state">
+          {failure ? (
+            <>
+              <p className="font-medium text-destructive">
+                {failure.humanApproved ? t('ai:scriptProposal.overrideApproved') : t('ai:scriptProposal.reviewFailedTitle')}
+              </p>
+              <p>{failure.reason ?? t('ai:scriptProposal.reviewFailureUnknown')}</p>
+            </>
+          ) : (
+            <p className="font-medium">{t('scriptProposalDetail.noReview')}</p>
           )}
-          {review?.summary && (
-            <div>
-              <dt className="text-muted-foreground">{t('scriptProposalDetail.reviewSummaryLabel')}</dt>
-              <dd>{review.summary}</dd>
-            </div>
-          )}
-          {promotedScriptId && (
-            <div>
-              <dt className="text-muted-foreground">{t('scriptProposalDetail.savedScript')}</dt>
-              <dd><EntityLink kind="script" id={promotedScriptId} name={t('scriptProposalDetail.openSavedScript')} /></dd>
-            </div>
-          )}
-        </dl>
-        {verdict && <p className="mt-4 text-sm font-medium" data-testid="script-proposal-review-verdict">{t(/* i18n-dynamic */ verdict)}</p>}
-        {/* Without it the missing findings would read as "nothing was found". */}
-        {!review && (
-          <div className="mt-4 text-sm" data-testid="script-proposal-review-state">
-            {reviewFailure ? (
-              <>
-                <p className="font-medium text-destructive">
-                  {reviewFailure.humanApproved ? t('ai:scriptProposal.overrideApproved') : t('ai:scriptProposal.reviewFailedTitle')}
-                </p>
-                <p>{reviewFailure.reason ?? t('ai:scriptProposal.reviewFailureUnknown')}</p>
-              </>
-            ) : (
-              <p className="font-medium">{t('scriptProposalDetail.noReview')}</p>
-            )}
-          </div>
-        )}
-        {UNDECIDED_STATUSES.has(rawStatus) && (
-          <p className="mt-4 text-sm text-muted-foreground" data-testid="script-proposal-expiry">
-            {secondsLeft > 0
-              ? t('ai:scriptProposal.expiresIn', { duration: formatDuration(secondsLeft) })
-              : statusLabel('expired')}
-            {` · ${formatDateTime(expiresAt)}`}
-          </p>
-        )}
-        {ACTIONABLE_STATUSES.has(rawStatus) && (
-          // bare-hash-anchor-exempt: rendered on /scripts pages only, a real cross-page link
-          <a
-            href={`/approvals#proposal-${proposalId}`}
-            className="mt-4 inline-block text-sm font-medium text-primary hover:underline"
-            data-testid="script-proposal-review-link"
-          >
-            {t('scriptProposalDetail.reviewInApprovals')}
-          </a>
-        )}
-      </div>
-      <ScriptProposalEvidence detail={proposal} />
+        </div>
+      )}
     </div>
   );
 }

@@ -1469,12 +1469,10 @@
     "evidenceErased": "Prove della revisione eliminate"
   },
   "scriptProposalDetail": {
-    "loading": "Caricamento…",
     "loadError": "Impossibile caricare questa proposta.",
     "object": "proposta di script",
     "pageName": "Proposta di script",
     "evidenceErased": "Le prove di revisione di questa proposta sono state cancellate (l'organizzazione di origine è stata unita o il periodo di conservazione è scaduto). L'esecuzione dello script risultante è ancora visibile nella cronologia del dispositivo.",
-    "statusLabel": "Stato",
     "riskTierLabel": "Livello di rischio",
     "reviewSummaryLabel": "Riepilogo del revisore",
     "savedScript": "Salvato nella libreria",

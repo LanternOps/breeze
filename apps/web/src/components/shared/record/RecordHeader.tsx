@@ -253,6 +253,7 @@ export function RecordHeader<T>({ kind, id, record, spec, breadcrumbs, can, clas
           </div>
         )}
       </header>
+      <StatusChange id={id} label={spec.status?.label} />
       {spec.banners && spec.banners.length > 0 && (
         // A banner may draw nothing: its box then goes, and with the last box the whole block, gap included.
         <div data-testid={slot('banners', 'banners')} className="flex flex-col gap-3 [&:not(:has(>:not(:empty)))]:hidden">
@@ -278,6 +279,22 @@ export function RecordHeader<T>({ kind, id, record, spec, breadcrumbs, can, clas
         />
       )}
     </div>
+  );
+}
+
+/**
+ * Reads out a status that changes while the record is open. Empty at first: the
+ * first status is no change, and neither is the same one in another language.
+ */
+function StatusChange({ id, label }: { id: string; label: string | undefined }): JSX.Element {
+  const { i18n } = useTranslation('common');
+  const about = `${i18n?.language} ${id}`;
+  const [seen, setSeen] = useState({ about, label, said: '' });
+  if (seen.about !== about || seen.label !== label) setSeen({ about, label, said: seen.about === about ? (label ?? '') : '' });
+  return (
+    <span aria-live="polite" className="sr-only" data-status-change="">
+      {seen.said}
+    </span>
   );
 }
 

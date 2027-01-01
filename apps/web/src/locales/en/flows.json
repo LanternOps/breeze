@@ -314,7 +314,6 @@
   "runDetail": {
     "title": "Flow run",
     "object": "flow run",
-    "back": "Back to runs",
     "awaitingApproval": "This run is paused until someone approves a step.",
     "openApprovals": "Open approvals",
     "openRequest": "Open the request",
@@ -422,9 +421,7 @@
     "notFound": "Run not found.",
     "alreadyTerminal": "This run has already finished.",
     "loadFailed": "Could not load this run.",
-    "retry": "Retry",
     "version": "Revision {{version}} (publication {{seq}})",
-    "org": "Organization: {{org}}",
     "waitingUntil": "Waiting until {{time}}",
     "queuedNote": "Queued. Waiting for a free run slot.",
     "paused": "Live updates paused.",
