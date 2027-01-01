@@ -49,7 +49,7 @@ export const RECORD_ROOTS: readonly RecordRoot[] = [
   },
   { object: 'AI agent run', route: 'ai-agents/runs/[id]', root: 'components/aiAgents/RunDetailPage.tsx' },
   { object: 'operator task', route: 'operator/tasks/[taskId]', root: 'components/aiOperator/OperatorTaskDetail.tsx' },
-  { object: 'tool source', route: 'settings/tool-sources/[id]', root: 'components/toolSources/ToolSourceDetail.tsx' },
+  { object: 'tool source', route: 'settings/tool-sources/[id]', root: 'components/toolSources/ToolSourceDetail.tsx', variant: 'its tools are the whole page, with no tabs' },
 ];
 
 export type NotARecordReason = 'editor' | 'list' | 'tool' | 'redirect' | 'signed out';
