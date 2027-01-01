@@ -1120,11 +1120,12 @@ describe('DevicePatchStatusTab', () => {
     // Only the patch nothing will approve counts as awaiting approval.
     expect(screen.getByText('(1 pending approval)')).toBeInTheDocument();
     expect(screen.getByText(/Workstations Ring/, { selector: '[data-testid="device-patch-approval-ring"]' })).toBeInTheDocument();
-    // The per-row Install action is still gated on a manual approval; its
-    // title says the ring installs it on schedule.
-    const installAuto = screen.getByRole('button', { name: /Auto Update \(KB1\)/ });
-    expect(installAuto).toBeDisabled();
-    expect(installAuto.getAttribute('aria-label')).toContain('next scheduled patch run');
+    // Install takes what the ring approves now, and nothing else (#15180).
+    expect(screen.getByRole('button', { name: /Auto Update \(KB1\)/ })).toBeEnabled();
+    const installHeld = screen.getByRole('button', { name: /Held Update \(KB2\)/ });
+    expect(installHeld).toBeDisabled();
+    expect(installHeld.getAttribute('aria-label')).toContain('next scheduled patch run');
+    for (const name of [/Manual Update \(KB3\)/, /Excluded Update \(KB4\)/]) expect(screen.getByRole('button', { name })).toBeDisabled();
   });
 
   it('a patch somebody deferred says so, not that the ring approves it on that date', async () => {
