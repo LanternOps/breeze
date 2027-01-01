@@ -131,8 +131,10 @@ describe('TrustCenterTab', () => {
       .mockResolvedValue(new Response(JSON.stringify({ data: { documents: [], publicationRevision: 9 } }), { status: 200 }));
     render(<TrustCenterTab orgId="o1" orgFetch={orgFetch} />);
     fireEvent.click(await screen.findByTestId('trust-docs-save'));
-    await waitFor(() => expect(api.getTrustPage).toHaveBeenCalledTimes(2));
+    // Nothing of the list was changed here: the fresh list is shown and there is nothing left to send.
+    await waitFor(() => expect(api.getTrustPage).toHaveBeenCalledTimes(3));
     await waitFor(() => expect(screen.getByTestId('trust-docs-save')).toBeEnabled());
+    expect(api.updateTrustDocuments).toHaveBeenCalledTimes(1);
     fireEvent.click(screen.getByTestId('trust-docs-save'));
     await waitFor(() => expect(api.updateTrustDocuments).toHaveBeenLastCalledWith(orgFetch, 'o1', expect.any(Array), 8));
   });
@@ -152,5 +154,42 @@ describe('TrustCenterTab', () => {
     expect(screen.queryByTestId('trust-publish-dialog')).toBeNull();
     expect(screen.queryByTestId('trust-unpublish-confirm')).toBeNull();
     for (const k of ['publishTrustPage', 'unpublishTrustPage', 'createPreviewToken', 'setPartnerHome']) expect(api[k as 'publishTrustPage']).not.toHaveBeenCalled();
+  });
+});
+
+describe('TrustCenterTab: text typed in a section', () => {
+  const ok = (page: unknown) => new Response(JSON.stringify({ data: { page } }), { status: 200 });
+  const type = (value: string) => fireEvent.change(screen.getByTestId('trust-content-contact'), { target: { value } });
+  beforeEach(() => { vi.clearAllMocks(); perms.canWrite = true; api.getTrustControls.mockResolvedValue(controls); });
+
+  it('stays when the page cannot be read again after another section saved; the person is told and can try again', async () => {
+    const err = vi.spyOn(console, 'error').mockImplementation(() => {});
+    api.getTrustPage.mockResolvedValueOnce(state()).mockRejectedValueOnce(new Error('offline')).mockResolvedValue(state({ showPercentages: true, publicationRevision: 4 }));
+    api.updateTrustPage.mockResolvedValue(ok({ ...state().page, showPercentages: true, publicationRevision: 4 }));
+    render(<TrustCenterTab orgId="o1" orgFetch={orgFetch} />);
+    await screen.findByTestId('trust-content-contact');
+    type('mine@example.com');
+    fireEvent.click(screen.getByTestId('trust-toggle-showPercentages'));
+    expect(await screen.findByTestId('trust-reread-error')).toBeInTheDocument();
+    expect(screen.getByTestId('trust-content-contact')).toHaveValue('mine@example.com');
+    fireEvent.click(screen.getByTestId('trust-reread-retry'));
+    await waitFor(() => expect(screen.queryByTestId('trust-reread-error')).toBeNull());
+    expect(screen.getByTestId('trust-content-contact')).toHaveValue('mine@example.com');
+    err.mockRestore();
+  });
+
+  it('is saved with the new revision after a publish, and the page is read again before the sections get it', async () => {
+    api.getTrustPage.mockResolvedValueOnce(state({ isPartnerHome: true }))
+      .mockResolvedValue(state({ isPartnerHome: true, publishedAt: '2026-10-01T00:00:00Z', websiteUrl: 'https://theirs.example.com', publicationRevision: 5 }));
+    api.publishTrustPage.mockResolvedValue(new Response(JSON.stringify({ data: { page: state({ isPartnerHome: true, publishedAt: '2026-10-01T00:00:00Z', publicationRevision: 5 }).page, snapshotId: 's' } }), { status: 200 }));
+    api.updateTrustPage.mockResolvedValue(ok({ ...state({ isPartnerHome: true, securityContactEmail: 'mine@example.com' }).page, publicationRevision: 6 }));
+    render(<TrustCenterTab orgId="o1" orgFetch={orgFetch} />);
+    await screen.findByTestId('trust-content-contact');
+    type('mine@example.com');
+    fireEvent.click(screen.getByTestId('trust-publish'));
+    fireEvent.click(screen.getByTestId('trust-publish-confirm'));
+    await waitFor(() => expect(screen.getByTestId('trust-content-website')).toHaveValue('https://theirs.example.com'));
+    fireEvent.click(screen.getByTestId('trust-content-save'));
+    await waitFor(() => expect(api.updateTrustPage).toHaveBeenCalledWith(orgFetch, 'o1', { securityContactEmail: 'mine@example.com', expectedRevision: 5 }));
   });
 });

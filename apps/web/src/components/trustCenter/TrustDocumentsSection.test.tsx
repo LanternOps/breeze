@@ -4,7 +4,9 @@ import { render, screen, fireEvent, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { installAstroClientRouterStandIn } from '../../__tests__/astroClientRouterStandIn';
 import '@/lib/i18n';
-const api = vi.hoisted(() => ({ updateTrustDocuments: vi.fn() }));
+const api = vi.hoisted(() => ({ updateTrustDocuments: vi.fn(), getTrustPage: vi.fn() }));
+const toast = vi.hoisted(() => ({ showToast: vi.fn() }));
+vi.mock('@/components/shared/Toast', () => toast);
 vi.mock('@/lib/api/trustPage', () => api);
 const lib = vi.hoisted(() => ({ listOrgDocuments: vi.fn() }));
 vi.mock('@/lib/api/orgDocuments', () => lib);
@@ -136,46 +138,68 @@ describe('TrustDocumentsSection', () => {
     fireEvent.click(screen.getByTestId('trust-doc-disclosure-confirm'));
     expect(await screen.findByTestId('trust-doc-visibility-d-pol')).toHaveValue('gated');
   });
-  it('a stale revision maps to the reload message', async () => {
-    api.updateTrustDocuments.mockResolvedValue(new Response(JSON.stringify({ error: 'x', code: 'REVISION_MISMATCH' }), { status: 409 }));
-    mount({ documents: [sd('d-pol', 'Security policy', 0)], expectedRevision: 2 });
-    fireEvent.click(await screen.findByTestId('trust-docs-save'));
-    await waitFor(() => expect(api.updateTrustDocuments).toHaveBeenCalled());
-    expect(await screen.findByTestId('trust-docs-error')).toHaveTextContent(/changed since you loaded it/);
-  });
-  it('a 409 shows the inline error and reloads the page state, so the retry carries the fresh revision (#9087)', async () => {
-    api.updateTrustDocuments.mockResolvedValue(new Response(JSON.stringify({ error: 'x', code: 'REVISION_MISMATCH' }), { status: 409 }));
-    const onReload = mount({ documents: [sd('d-pol', 'Security policy', 0)], expectedRevision: 2 });
-    fireEvent.click(await screen.findByTestId('trust-docs-save'));
-    expect(await screen.findByTestId('trust-docs-error')).toHaveTextContent(/changed since you loaded it/);
-    await waitFor(() => expect(onReload).toHaveBeenCalledTimes(1));
-  });
-  it('a reload after 409 keeps unsaved links when the saved list did not change (#9087)', async () => {
-    api.updateTrustDocuments
-      .mockResolvedValueOnce(new Response(JSON.stringify({ error: 'x', code: 'REVISION_MISMATCH' }), { status: 409 }))
-      .mockResolvedValue(ok());
-    // The reload hands back a NEW array with the same saved content and a bumped revision (what the tab does).
-    const props = { orgId: 'o1', orgFetch, canWrite: true };
-    let rerenderSection: ReturnType<typeof render>['rerender'] | undefined;
-    const onReload = vi.fn(async () => {
-      rerenderSection?.(<TrustDocumentsSection {...props} documents={[sd('d-pol', 'Security policy', 0)]} onReload={onReload} expectedRevision={3} />);
+  describe('a list changed elsewhere is not written over', () => {
+    const stale = () => new Response(JSON.stringify({ error: 'x', code: 'REVISION_MISMATCH' }), { status: 409 });
+    const pol = sd('d-pol', 'Security policy', 0);
+    const fresh = (documents: unknown[], publicationRevision = 3) => ({ page: { publicationRevision }, documents });
+    const addEvidence = async () => {
+      fireEvent.click(await screen.findByTestId('trust-doc-add-d-ev'));
+      fireEvent.click(screen.getByTestId('trust-doc-disclosure-checkbox'));
+      fireEvent.click(screen.getByTestId('trust-doc-disclosure-confirm'));
+      await screen.findByTestId('trust-doc-linked-d-ev');
+    };
+    const save = () => fireEvent.click(screen.getByTestId('trust-docs-save'));
+
+    it('a 409 for a change to something else sends the own list again with the fresh revision (#9087)', async () => {
+      api.updateTrustDocuments.mockResolvedValueOnce(stale()).mockResolvedValue(ok());
+      api.getTrustPage.mockResolvedValue(fresh([pol]));
+      const onReload = mount({ documents: [pol], expectedRevision: 2 });
+      await addEvidence();
+      save();
+      await waitFor(() => expect(api.updateTrustDocuments).toHaveBeenLastCalledWith(orgFetch, 'o1', [
+        { documentId: 'd-pol', visibility: 'public', disclosureConfirmed: true },
+        { documentId: 'd-ev', visibility: 'public', disclosureConfirmed: true },
+      ], 3));
+      await waitFor(() => expect(onReload).toHaveBeenCalledTimes(1));
     });
-    ({ rerender: rerenderSection } = render(<TrustDocumentsSection {...props} documents={[sd('d-pol', 'Security policy', 0)]} onReload={onReload} expectedRevision={2} />));
-    fireEvent.click(await screen.findByTestId('trust-doc-add-d-ev'));
-    fireEvent.click(screen.getByTestId('trust-doc-disclosure-checkbox'));
-    fireEvent.click(screen.getByTestId('trust-doc-disclosure-confirm'));
-    await screen.findByTestId('trust-doc-linked-d-ev');
-    fireEvent.click(screen.getByTestId('trust-docs-save'));
-    await waitFor(() => expect(onReload).toHaveBeenCalledTimes(1));
-    // The unsaved addition survived the re-render, and the retry carries the fresh revision.
-    expect(screen.getByTestId('trust-doc-linked-d-ev')).toBeInTheDocument();
-    expect(screen.getByTestId('trust-doc-linked-d-pol')).toBeInTheDocument();
-    await waitFor(() => expect(screen.getByTestId('trust-docs-save')).toBeEnabled());
-    fireEvent.click(screen.getByTestId('trust-docs-save'));
-    await waitFor(() => expect(api.updateTrustDocuments).toHaveBeenLastCalledWith(orgFetch, 'o1', [
-      { documentId: 'd-pol', visibility: 'public', disclosureConfirmed: true },
-      { documentId: 'd-ev', visibility: 'public', disclosureConfirmed: true },
-    ], 3));
+
+    it('a reload that brings a changed list keeps the unsaved link and asks, instead of dropping it', async () => {
+      const el = (documents: unknown[], rev: number) => <TrustDocumentsSection orgId="o1" orgFetch={orgFetch} canWrite documents={documents as never} onReload={async () => {}} expectedRevision={rev} />;
+      const { rerender } = render(el([pol], 2));
+      await addEvidence();
+      rerender(el([pol, sd('d-run', 'Runbook', 1)], 3));
+      expect(screen.getByTestId('trust-doc-linked-d-ev')).toBeInTheDocument();
+      expect(screen.getByTestId('trust-docs-conflict-saved')).toHaveTextContent('Runbook');
+      expect(screen.getByTestId('trust-docs-conflict-own')).toHaveTextContent('Evidence pack');
+      expect(screen.getByTestId('trust-docs-save')).toBeDisabled();
+    });
+
+    it('"keep mine" asks for a new disclosure confirmation where the saved visibility is another one now', async () => {
+      api.updateTrustDocuments.mockResolvedValueOnce(stale()).mockResolvedValue(ok());
+      api.getTrustPage.mockResolvedValue(fresh([sd('d-pol', 'Security policy', 0, null, false, 'gated')]));
+      mount({ documents: [pol], expectedRevision: 2 });
+      await addEvidence();
+      save();
+      await waitFor(() => expect(screen.getByTestId('trust-docs-conflict-keep')).toBeEnabled());
+      fireEvent.click(screen.getByTestId('trust-docs-conflict-keep'));
+      // Public again is a new decision; the link added here was confirmed here.
+      expect(screen.getByTestId('trust-doc-reconfirm-d-pol')).toBeInTheDocument();
+      expect(screen.queryByTestId('trust-doc-reconfirm-d-ev')).toBeNull();
+      expect(screen.getByTestId('trust-docs-save')).toBeDisabled();
+      expect(api.updateTrustDocuments).toHaveBeenCalledTimes(1);
+    });
+
+    it('says so when the page cannot be read again, and keeps the list', async () => {
+      const err = vi.spyOn(console, 'error').mockImplementation(() => {});
+      api.updateTrustDocuments.mockResolvedValue(stale());
+      api.getTrustPage.mockRejectedValue(new Error('offline'));
+      mount({ documents: [pol], expectedRevision: 2 });
+      await addEvidence();
+      save();
+      await waitFor(() => expect(toast.showToast).toHaveBeenCalledWith(expect.objectContaining({ type: 'error', message: expect.stringContaining('could not be read again') })));
+      expect(screen.getByTestId('trust-doc-linked-d-ev')).toBeInTheDocument();
+      err.mockRestore();
+    });
   });
   it('a DOCUMENT_UNAVAILABLE 422 does not reload (only a stale revision does)', async () => {
     api.updateTrustDocuments.mockResolvedValue(new Response(JSON.stringify({ error: 'x', code: 'DOCUMENT_UNAVAILABLE', details: { documentIds: ['d-pol'] } }), { status: 422 }));

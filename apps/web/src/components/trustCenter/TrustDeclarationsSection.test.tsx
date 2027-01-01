@@ -5,6 +5,8 @@ import '@/lib/i18n';
 import { DECLARED_CONTROL_CATALOG } from '@breeze/shared';
 const api = vi.hoisted(() => ({ getTrustDeclarations: vi.fn(), declareTrustControl: vi.fn(), withdrawTrustDeclaration: vi.fn() }));
 vi.mock('@/lib/api/trustPageDeclarations', () => api);
+const toast = vi.hoisted(() => ({ showToast: vi.fn() }));
+vi.mock('@/components/shared/Toast', () => toast);
 const lib = vi.hoisted(() => ({ listOrgDocuments: vi.fn() }));
 vi.mock('@/lib/api/orgDocuments', () => lib);
 import TrustDeclarationsSection from './TrustDeclarationsSection';
@@ -141,15 +143,53 @@ describe('TrustDeclarationsSection', () => {
     expect(screen.queryByTestId('trust-declarations-republish')).toBeNull();
   });
 
-  it('a 409 REVISION_MISMATCH calls onReload', async () => {
-    api.declareTrustControl.mockResolvedValueOnce(json(409, { error: 'stale', code: 'REVISION_MISMATCH' }));
-    const onReload = mount();
-    fireEvent.click(await screen.findByTestId('trust-declare-incident_response_plan'));
-    fireEvent.change(await screen.findByTestId('trust-declare-statement'), { target: { value: 'We test our IR plan every year.' } });
-    fireEvent.click(screen.getByTestId('trust-declare-confirm'));
-    fireEvent.click(screen.getByTestId('trust-declare-submit'));
-    await waitFor(() => expect(onReload).toHaveBeenCalled());
-    await waitFor(() => expect(screen.queryByTestId('trust-declare-dialog')).toBeNull());
+  describe('a change made elsewhere', () => {
+    const stale = () => json(409, { error: 'stale', code: 'REVISION_MISMATCH' });
+    const openAndType = async (text: string) => {
+      fireEvent.click(await screen.findByTestId('trust-declare-incident_response_plan'));
+      fireEvent.change(await screen.findByTestId('trust-declare-statement'), { target: { value: text } });
+      fireEvent.click(screen.getByTestId('trust-declare-confirm'));
+      fireEvent.click(screen.getByTestId('trust-declare-submit'));
+    };
+
+    it('to something else: the statement is sent again with the fresh revision and the dialog closes', async () => {
+      api.getTrustDeclarations.mockResolvedValueOnce(declState()).mockResolvedValue(declState({ publicationRevision: 9 }));
+      api.declareTrustControl.mockResolvedValueOnce(stale());
+      const onReload = mount();
+      await openAndType('We test our IR plan every year.');
+      await waitFor(() => expect(api.declareTrustControl).toHaveBeenLastCalledWith(orgFetch, 'o1', expect.objectContaining({ statement: 'We test our IR plan every year.', expectedRevision: 9 })));
+      await waitFor(() => expect(screen.queryByTestId('trust-declare-dialog')).toBeNull());
+      expect(onReload).toHaveBeenCalled();
+    });
+
+    it('to the same control: the dialog stays with the typed text, shows both, and saves only after the choice and a new confirmation', async () => {
+      api.getTrustDeclarations.mockResolvedValueOnce(declState({ active: [decl()] }))
+        .mockResolvedValue(declState({ active: [decl({ id: 'd2', statement: 'Their newer statement.' })], publicationRevision: 9 }));
+      api.declareTrustControl.mockResolvedValueOnce(stale());
+      mount();
+      await openAndType('We test our IR plan every year.');
+      expect(await screen.findByTestId('trust-declare-conflict-saved')).toHaveTextContent('Their newer statement.');
+      expect(screen.getByTestId('trust-declare-statement')).toHaveValue('We test our IR plan every year.');
+      expect(api.declareTrustControl).toHaveBeenCalledTimes(1);
+      await waitFor(() => expect(screen.getByTestId('trust-declare-conflict-keep')).toBeEnabled());
+      fireEvent.click(screen.getByTestId('trust-declare-conflict-keep'));
+      expect(screen.getByTestId('trust-declare-statement')).toHaveFocus();
+      expect(screen.getByTestId('trust-declare-submit')).toBeDisabled();
+      fireEvent.click(screen.getByTestId('trust-declare-confirm'));
+      fireEvent.click(screen.getByTestId('trust-declare-submit'));
+      await waitFor(() => expect(api.declareTrustControl).toHaveBeenLastCalledWith(orgFetch, 'o1', expect.objectContaining({ statement: 'We test our IR plan every year.', expectedRevision: 9 })));
+    });
+
+    it('a declaration replaced elsewhere is not withdrawn: the person is told to look at the current one', async () => {
+      api.getTrustDeclarations.mockResolvedValueOnce(declState({ active: [decl()] }))
+        .mockResolvedValue(declState({ active: [decl({ id: 'd2', statement: 'Their newer statement.' })], publicationRevision: 9 }));
+      api.withdrawTrustDeclaration.mockResolvedValueOnce(stale());
+      mount();
+      fireEvent.click(await screen.findByTestId('trust-withdraw-incident_response_plan'));
+      fireEvent.click(await screen.findByTestId('trust-withdraw-confirm'));
+      await waitFor(() => expect(toast.showToast).toHaveBeenCalledWith(expect.objectContaining({ type: 'error', message: expect.stringContaining('was not withdrawn') })));
+      expect(api.withdrawTrustDeclaration).toHaveBeenCalledTimes(1);
+    });
   });
 
   it('a failed load shows an error, not an empty list', async () => {

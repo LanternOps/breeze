@@ -6,5 +6,19 @@
     "unpublishedNote": "Publica tu página para habilitar la exportación.",
     "failed": "No se pudo descargar la exportación. Inténtalo de nuevo.",
     "publishedOnlyNote": "Exporta lo que muestra tu página pública."
-  }
+  },
+  "conflict": {
+    "title": "“{{field}}” se cambió en otro lugar mientras tanto. Elija qué valor conservar.",
+    "saved": "Guardado ahora",
+    "own": "Su valor",
+    "useSaved": "Usar el valor guardado",
+    "keepMine": "Conservar el mío",
+    "takenOver": "Cambiado en otro lugar mientras tanto y actualizado aquí: {{fields}}.",
+    "empty": "Vacío",
+    "unread": "La página se cambió mientras tanto y no se pudo volver a leer. No se guardó nada y su texto se conserva. Guarde de nuevo en un momento.",
+    "changedAgain": "La página cambió otra vez mientras guardaba. No se guardó nada y su texto se conserva. Guarde de nuevo.",
+    "switchSetBack": "Esta configuración se cambió en otro lugar mientras tanto, por lo que su interruptor volvió a su posición anterior. Revise el estado actual y vuelva a cambiarlo.",
+    "declarationChanged": "Esta declaración se cambió en otro lugar mientras tanto y no se retiró. Revise primero la actual."
+  },
+  "rereadFailed": "No se pudo volver a leer la página. Lo que ve puede estar desactualizado; su texto sin guardar se conserva."
 }
