@@ -23,7 +23,7 @@ const make = (over: Partial<PortalApproval> = {}): PortalApproval => ({
   status: 'pending',
   revision: 4,
   requestedAt: '2026-10-10T10:00:00.000Z',
-  expiresAt: '2026-10-20T10:00:00.000Z',
+  expiresAt: '2099-10-20T10:00:00.000Z',
   decidedAt: null,
   decisionOrigin: null,
   message: 'We need more time to finish the cutover.',
@@ -46,6 +46,7 @@ beforeEach(() => {
 });
 afterEach(cleanup);
 
+const press = (name: string) => fireEvent.click(screen.getByRole('button', { name }));
 const typeName = (value = 'Pat Doe') =>
   fireEvent.change(screen.getByLabelText('Type your full name'), { target: { value } });
 
@@ -59,17 +60,17 @@ describe('ApprovalDecisionPanel — content', () => {
 });
 
 describe('ApprovalDecisionPanel — deciding', () => {
-  it('disables Approve and Deny until a name is typed', () => {
+  it('disables Approve and Decline until a name is typed', () => {
     render(<ApprovalDecisionPanel approval={make()} onChanged={vi.fn()} />);
     const approve = screen.getByRole('button', { name: 'Approve' }) as HTMLButtonElement;
-    const deny = screen.getByRole('button', { name: 'Deny' }) as HTMLButtonElement;
+    const decline = screen.getByRole('button', { name: 'Decline' }) as HTMLButtonElement;
     expect(approve.disabled).toBe(true);
-    expect(deny.disabled).toBe(true);
+    expect(decline.disabled).toBe(true);
     typeName('   ');
     expect(approve.disabled).toBe(true);
     typeName();
     expect(approve.disabled).toBe(false);
-    expect(deny.disabled).toBe(false);
+    expect(decline.disabled).toBe(false);
   });
 
   it('approves with the rendered revision, trimmed name and optional note', async () => {
@@ -78,7 +79,8 @@ describe('ApprovalDecisionPanel — deciding', () => {
     render(<ApprovalDecisionPanel approval={make()} onChanged={onChanged} />);
     typeName('  Pat Doe ');
     fireEvent.change(screen.getByLabelText(/Note/), { target: { value: 'Go ahead' } });
-    fireEvent.click(screen.getByRole('button', { name: 'Approve' }));
+    press('Approve');
+    press('Yes, approve');
     await waitFor(() => expect(approveApproval).toHaveBeenCalledTimes(1));
     expect(approveApproval).toHaveBeenCalledWith('r1', { revision: 4, signerName: 'Pat Doe', note: 'Go ahead' });
     await waitFor(() => expect(onChanged).toHaveBeenCalled());
@@ -89,7 +91,8 @@ describe('ApprovalDecisionPanel — deciding', () => {
     approveApproval.mockResolvedValue(ok('approved'));
     render(<ApprovalDecisionPanel approval={make()} onChanged={vi.fn()} />);
     typeName();
-    fireEvent.click(screen.getByRole('button', { name: 'Approve' }));
+    press('Approve');
+    press('Yes, approve');
     await waitFor(() => expect(approveApproval).toHaveBeenCalled());
     expect(approveApproval.mock.calls[0][1]).toEqual({ revision: 4, signerName: 'Pat Doe' });
   });
@@ -98,9 +101,143 @@ describe('ApprovalDecisionPanel — deciding', () => {
     denyApproval.mockResolvedValue(ok('denied'));
     render(<ApprovalDecisionPanel approval={make()} onChanged={vi.fn()} />);
     typeName();
-    fireEvent.click(screen.getByRole('button', { name: 'Deny' }));
+    press('Decline');
+    press('Yes, decline');
     await waitFor(() => expect(denyApproval).toHaveBeenCalledWith('r1', { revision: 4, signerName: 'Pat Doe' }));
     expect(approveApproval).not.toHaveBeenCalled();
+  });
+});
+
+describe('ApprovalDecisionPanel — the second look', () => {
+  const money = { minutes: 150, amount: '250.00', currencyCode: 'USD', coverageStartsAt: null, coverageEndsAt: null };
+  const noMoney = { ...money, amount: null, currencyCode: null };
+
+  it('sends nothing on the first press and repeats the work and the amount', () => {
+    render(<ApprovalDecisionPanel approval={make({ ask: money })} onChanged={vi.fn()} />);
+    typeName();
+    press('Approve');
+    expect(approveApproval).not.toHaveBeenCalled();
+    const text = screen.getByTestId('approval-confirm').textContent ?? '';
+    expect(text).toContain('Approve this work?');
+    expect(text).toContain('up to 2 h 30 m ($250.00) more on ticket #T-1042');
+    expect(text).toContain('Pat Doe');
+    expect(screen.queryByRole('button', { name: 'Approve' })).toBeNull();
+  });
+
+  it('starts on the way back, and going back keeps what was typed', () => {
+    render(<ApprovalDecisionPanel approval={make()} onChanged={vi.fn()} />);
+    typeName();
+    press('Decline');
+    expect(screen.getByTestId('approval-confirm').textContent).toContain('Decline this request?The request was: Approve up to');
+    expect(document.activeElement).toBe(screen.getByRole('button', { name: 'Go back' }));
+    press('Go back');
+    expect(screen.queryByTestId('approval-confirm')).toBeNull();
+    expect((screen.getByLabelText('Type your full name') as HTMLInputElement).value).toBe('Pat Doe');
+    expect(document.activeElement).toBe(screen.getByRole('button', { name: 'Decline' }));
+    expect(denyApproval).not.toHaveBeenCalled();
+  });
+
+  it('sends one decision for two presses', async () => {
+    let arrive!: (v: unknown) => void;
+    approveApproval.mockReturnValue(new Promise((r) => { arrive = r; }));
+    render(<ApprovalDecisionPanel approval={make()} onChanged={vi.fn()} />);
+    typeName();
+    press('Approve');
+    const yes = screen.getByRole('button', { name: 'Yes, approve' });
+    fireEvent.click(yes);
+    fireEvent.click(yes);
+    arrive(ok('approved'));
+    await screen.findByTestId('approval-outcome');
+    expect(approveApproval).toHaveBeenCalledTimes(1);
+  });
+
+  it.each([
+    ['with an amount', money, 'Thank you. The work is approved and your IT team carries on. What it costs appears on an invoice.'],
+    ['without an amount', noMoney, 'Thank you. The work is approved and your IT team carries on.'],
+  ])('says what happens now, %s', async (_name, ask, sentence) => {
+    approveApproval.mockResolvedValue(ok('approved'));
+    render(<ApprovalDecisionPanel approval={make({ ask })} onChanged={vi.fn()} />);
+    typeName();
+    press('Approve');
+    press('Yes, approve');
+    const outcome = await screen.findByTestId('approval-outcome');
+    expect(outcome.textContent).toBe(sentence);
+    // Also when the list could not reload and still holds the pending request.
+    expect(screen.queryByTestId('approval-deadline')).toBeNull();
+    // The pressed button is gone; the focus goes to the answer, not to the page top.
+    await waitFor(() => expect(document.activeElement?.contains(outcome)).toBe(true));
+    expect(document.activeElement).not.toBe(document.body);
+  });
+
+  it('asks again from the start when the request changed meanwhile', async () => {
+    approveApproval.mockResolvedValue(fail(409, 'REQUEST_CHANGED'));
+    const { rerender } = render(<ApprovalDecisionPanel approval={make()} onChanged={vi.fn()} />);
+    typeName();
+    press('Approve');
+    rerender(<ApprovalDecisionPanel approval={make({ revision: 5 })} onChanged={vi.fn()} />);
+    expect(screen.queryByTestId('approval-confirm')).toBeNull();
+    press('Approve');
+    press('Yes, approve');
+    await screen.findByText('This request was updated, please review again');
+    expect(screen.queryByTestId('approval-confirm')).toBeNull();
+  });
+
+  it('keeps the question open for another try after a plain failure', async () => {
+    approveApproval.mockResolvedValueOnce({ error: 'Network error' }).mockResolvedValueOnce(ok('approved'));
+    render(<ApprovalDecisionPanel approval={make()} onChanged={vi.fn()} />);
+    typeName();
+    press('Approve');
+    press('Yes, approve');
+    expect((await screen.findByRole('alert')).textContent).toBe('Network error');
+    expect(document.activeElement).not.toBe(document.body);
+    press('Yes, approve');
+    expect(await screen.findByText(/The work is approved/)).toBeTruthy();
+  });
+});
+
+describe('ApprovalDecisionPanel — until when', () => {
+  const TUESDAY = '2026-10-20T10:00:00.000Z';
+  const deadline = () => screen.queryByTestId('approval-deadline')?.textContent ?? null;
+  beforeEach(() => { vi.useFakeTimers({ toFake: ['Date'] }); });
+  afterEach(() => { vi.useRealTimers(); });
+
+  it.each([
+    [new Date(2026, 9, 17, 23, 0), 'in 3 days'],
+    [new Date(2026, 9, 19, 23, 0), 'tomorrow'],
+    [new Date(2026, 9, 20, 1, 0), 'today'],
+  ])('names the date and says it in words (%s)', (now, words) => {
+    vi.setSystemTime(now);
+    render(<ApprovalDecisionPanel approval={make({ expiresAt: new Date(2026, 9, 20, 10, 0).toISOString() })} onChanged={vi.fn()} />);
+    expect(deadline()).toMatch(/^Please decide by Oct 20, 2026, 10:00 AM/);
+    expect(deadline()).toContain(`(${words})`);
+  });
+
+  it('tells a reader who cannot decide without asking them to', () => {
+    vi.setSystemTime(new Date('2026-10-18T10:00:00Z'));
+    render(<ApprovalDecisionPanel approval={make({ expiresAt: TUESDAY, role: 'notify', canDecide: false })} onChanged={vi.fn()} />);
+    expect(deadline()).toMatch(/^A decision is needed by Oct 20, 2026/);
+  });
+
+  it('says the time ran out instead of "no action needed"', () => {
+    vi.setSystemTime(new Date('2026-10-21T10:00:00Z'));
+    render(<ApprovalDecisionPanel approval={make({ expiresAt: TUESDAY, canDecide: false })} onChanged={vi.fn()} />);
+    expect(deadline()).toBeNull();
+    expect(screen.getByTestId('approval-status-text').textContent).toMatch(/has expired/);
+  });
+
+  it('leaves the last word to the server while the form is on screen', () => {
+    vi.setSystemTime(new Date('2026-10-21T10:00:00Z'));
+    render(<ApprovalDecisionPanel approval={make({ expiresAt: TUESDAY })} onChanged={vi.fn()} />);
+    expect(deadline()).toMatch(/^The time to decide ran out on Oct 20, 2026/);
+    expect(screen.getByTestId('approval-form')).toBeTruthy();
+  });
+
+  it('shows no deadline once decided, or when there is no usable date', () => {
+    vi.setSystemTime(new Date('2026-10-18T10:00:00Z'));
+    const { rerender } = render(<ApprovalDecisionPanel approval={make({ expiresAt: TUESDAY, status: 'approved', canDecide: false })} onChanged={vi.fn()} />);
+    expect(deadline()).toBeNull();
+    rerender(<ApprovalDecisionPanel approval={make({ expiresAt: '' })} onChanged={vi.fn()} />);
+    expect(deadline()).toBeNull();
   });
 });
 
@@ -110,7 +247,8 @@ describe('ApprovalDecisionPanel — errors', () => {
     const onChanged = vi.fn();
     render(<ApprovalDecisionPanel approval={make()} onChanged={onChanged} />);
     typeName();
-    fireEvent.click(screen.getByRole('button', { name: 'Approve' }));
+    press('Approve');
+    press('Yes, approve');
     expect(await screen.findByText('This request was updated, please review again')).toBeTruthy();
     expect(onChanged).toHaveBeenCalled();
   });
@@ -119,11 +257,13 @@ describe('ApprovalDecisionPanel — errors', () => {
     approveApproval.mockResolvedValueOnce(fail(409, 'REQUEST_NOT_PENDING'));
     render(<ApprovalDecisionPanel approval={make()} onChanged={vi.fn()} />);
     typeName();
-    fireEvent.click(screen.getByRole('button', { name: 'Approve' }));
+    press('Approve');
+    press('Yes, approve');
     expect(await screen.findByText('This request has already been decided, possibly by your earlier attempt. Check its status below.')).toBeTruthy();
 
     approveApproval.mockResolvedValueOnce(fail(409, 'REQUEST_EXPIRED'));
-    fireEvent.click(screen.getByRole('button', { name: 'Approve' }));
+    press('Approve');
+    press('Yes, approve');
     expect(await screen.findByText('This request has expired. Contact your service provider.')).toBeTruthy();
   });
 
@@ -131,7 +271,8 @@ describe('ApprovalDecisionPanel — errors', () => {
     approveApproval.mockResolvedValue(fail(403, 'NOT_AN_APPROVER', 'You cannot decide this'));
     render(<ApprovalDecisionPanel approval={make()} onChanged={vi.fn()} />);
     typeName();
-    fireEvent.click(screen.getByRole('button', { name: 'Approve' }));
+    press('Approve');
+    press('Yes, approve');
     expect(await screen.findByText('You cannot decide this')).toBeTruthy();
   });
 });

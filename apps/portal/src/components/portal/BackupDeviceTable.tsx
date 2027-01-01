@@ -91,7 +91,7 @@ export function BackupDeviceTable({
             <th scope="col" className={cn(TH, 'text-left')}>Last backup</th>
             <th scope="col" className={cn(TH, 'text-left')}>Last restore test</th>
             <th scope="col" className={cn(TH, 'text-left')}>Needs attention</th>
-            <th scope="col" className={cn(TH, 'text-left')}>Recovery readiness</th>
+            <th scope="col" className={cn(TH, 'text-left')}>Recovery score</th>
           </tr>
         </thead>
         <tbody className="block divide-y divide-border/70 sm:table-row-group">
@@ -167,8 +167,8 @@ export function BackupDeviceTable({
                       {external ? '—' : device.openBreaches.map(breachLabel).join(', ') || 'None'}
                     </td>
                     <td className={cn(CELL, 'order-7 text-sm text-foreground')}>
-                      <span className={PHONE_LABEL}>Recovery readiness</span>
-                      {external ? '—' : (device.readinessScore ?? 'Not available')}
+                      <span className={PHONE_LABEL}>Recovery score</span>
+                      {external ? '—' : device.readinessScore == null ? 'Not available' : `${device.readinessScore} of 100`}
                     </td>
                   </>
                 )}

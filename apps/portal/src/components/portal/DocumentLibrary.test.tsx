@@ -23,9 +23,18 @@ const dto = {
 describe('DocumentLibrary', () => {
   it('groups by a human category name and links the download', () => {
     render(<DocumentLibrary documents={dto} />);
-    expect(screen.getByTestId('portal-documents-group-runbook')).toHaveTextContent('Runbooks');
+    expect(screen.getByTestId('portal-documents-group-runbook')).toHaveTextContent('Guides');
     expect(screen.getByTestId('portal-document-download-doc1'))
       .toHaveAttribute('href', '/api/v1/portal/documents/doc1/content');
+  });
+
+  it.each([
+    ['baseline', 'Standard setups'],
+    ['runbook', 'Guides'],
+    ['evidence', 'Proof of delivery'],
+  ] as const)('names the %s group in office words', (category, label) => {
+    render(<DocumentLibrary documents={{ ...dto, groups: [{ ...dto.groups[0]!, category }] }} />);
+    expect(screen.getByRole('heading', { level: 2 }).textContent).toBe(label);
   });
 
   it('shows a readable size rather than a byte count', () => {

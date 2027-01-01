@@ -223,9 +223,8 @@ describe('TicketDetails — pending approval banner (#8200)', () => {
 
 describe('TicketDetails — SLA status', () => {
   it.each([
-    ['breached', 'SLA breached'],
-    ['on_track', 'SLA on track'],
-    ['not_configured', 'No SLA configured'],
+    ['breached', 'Reply time missed'],
+    ['on_track', 'On time'],
   ] as const)('renders %s with honest copy', (status, copy) => {
     render(<TicketDetails ticket={ticket({
       sla: {
@@ -238,6 +237,95 @@ describe('TicketDetails — SLA status', () => {
     })} />);
 
     expect(screen.getByTestId('portal-ticket-sla-badge').textContent).toContain(copy);
+  });
+});
+
+describe('TicketDetails — no target', () => {
+  it('shows nothing when the request has no target', () => {
+    render(<TicketDetails ticket={ticket()} />);
+    expect(screen.queryByTestId('portal-ticket-sla-badge')).toBeNull();
+    expect(document.body.textContent).not.toMatch(/SLA/);
+  });
+});
+
+describe('TicketDetails — after the customer answered', () => {
+  const WAITING = /need something from you/i;
+  const GOT_IT = 'We have your reply. Your IT team will look at it.';
+  const at = (day: number) => `2026-08-0${day}T00:00:00Z`;
+  const question = { id: 'q', authorName: 'Tech', authorType: 'user', authorRole: 'technician' as const, content: 'Which printer?', createdAt: at(2) };
+  const answer = { id: 'a', authorName: 'Maya', authorType: 'portal', authorRole: 'requester' as const, content: 'The big one', createdAt: at(3) };
+  const activity = () => screen.getByTestId('ticket-activity-status').textContent ?? '';
+
+  it('still asks for a reply while the IT team wrote last', () => {
+    render(<TicketDetails ticket={ticket({ status: 'pending', comments: [question] })} />);
+    expect(activity()).toMatch(WAITING);
+    expect(screen.getByText('Awaiting your reply')).toBeTruthy();
+  });
+
+  it('says the reply arrived, also after a reload', () => {
+    render(<TicketDetails ticket={ticket({ status: 'pending', comments: [answer, question] })} />);
+    expect(activity()).toBe(GOT_IT);
+    expect(screen.queryByText('Awaiting your reply')).toBeNull();
+    expect(screen.getByText('Reply received')).toBeTruthy();
+  });
+
+  it.each([
+    ['an emailed reply', { authorType: 'email', senderPortalUserId: 'p1' }],
+    ["a colleague's reply", { authorRole: 'participant' as const }],
+  ])('counts %s', (_name, over) => {
+    render(<TicketDetails ticket={ticket({ status: 'pending', comments: [{ ...answer, authorRole: null, ...over }, question] })} />);
+    expect(activity()).toBe(GOT_IT);
+  });
+
+  it('asks again when the IT team or its assistant wrote after the customer', () => {
+    for (const isAiReply of [false, true]) {
+      const { unmount } = render(<TicketDetails ticket={ticket({ status: 'pending', comments: [{ ...question, id: 'q2', createdAt: at(4), isAiReply }, answer, question] })} />);
+      expect(activity()).toMatch(WAITING);
+      unmount();
+    }
+  });
+
+  it('does not take an automatic line for a reply from either side', () => {
+    // An approval decision is stored as a public line under the customer's name.
+    const line = { ...answer, id: 's', authorRole: 'system' as const, content: 'Customer approval granted', createdAt: at(5) };
+    const { unmount } = render(<TicketDetails ticket={ticket({ status: 'pending', comments: [line, question] })} />);
+    expect(activity()).toMatch(WAITING);
+    unmount();
+    render(<TicketDetails ticket={ticket({ status: 'pending', comments: [{ ...line, authorType: 'system' }, answer, question] })} />);
+    expect(activity()).toBe(GOT_IT);
+  });
+
+  it('leaves the words of every other status alone', () => {
+    render(<TicketDetails ticket={ticket({ status: 'on_hold', comments: [answer] })} />);
+    expect(activity()).toMatch(/on hold/);
+  });
+
+  const send = (text: string) => {
+    fireEvent.change(screen.getByTestId('ticket-reply-input'), { target: { value: text } });
+    fireEvent.click(screen.getByTestId('ticket-reply-submit'));
+  };
+
+  it('confirms a sent reply where everyone can see it, and drops the old texts', async () => {
+    addTicketComment.mockResolvedValue({ data: answer });
+    render(<TicketDetails ticket={ticket({ status: 'pending', comments: [question] })} />);
+    const confirmation = screen.getByTestId('ticket-reply-confirmation');
+    expect(confirmation.getAttribute('role')).toBe('status');
+    expect(confirmation.textContent).toBe('');
+    send('The big one');
+    await waitFor(() => expect(confirmation.textContent).toContain('Your reply was sent.'));
+    expect(confirmation.className).not.toContain('sr-only');
+    expect(activity()).toBe(GOT_IT);
+    expect(screen.queryByText('Awaiting your reply')).toBeNull();
+  });
+
+  it('takes the confirmation back when a second reply fails', async () => {
+    addTicketComment.mockResolvedValueOnce({ data: answer }).mockResolvedValueOnce({ error: 'Not sent' });
+    render(<TicketDetails ticket={ticket({ status: 'pending', comments: [question] })} />);
+    send('one');
+    await waitFor(() => expect(screen.getByTestId('ticket-reply-confirmation').textContent).toContain('sent'));
+    send('two');
+    await screen.findByText('Not sent');
+    expect(screen.getByTestId('ticket-reply-confirmation').textContent).toBe('');
   });
 });
 
@@ -502,7 +590,7 @@ describe('TicketDetails — column sits against the sheet edge', () => {
 describe('TicketDetails — ticket type (#8596)', () => {
   it('shows the type label in the header', () => {
     render(<TicketDetails ticket={ticket({ ticketType: 'service_request' })} />);
-    expect(screen.getByTestId('portal-ticket-type').textContent).toBe('Service request');
+    expect(screen.getByTestId('portal-ticket-type').textContent).toBe('A question or request');
   });
 
   it('renders no type label when the API omits ticketType', () => {

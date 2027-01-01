@@ -17,14 +17,14 @@ import { isPortalMergedTicket } from '@/lib/mergedTicket';
 import { cn } from '@/lib/utils';
 import { approvalAskSentence } from '@/lib/approvalText';
 import { BTN_PRIMARY, INPUT, StatusMark } from './ui';
-import { ticketStatusLabel, ticketStatusTone, ticketTypeLabel } from './ticketMarks';
+import { ticketSlaLabel, ticketStatusLabel, ticketStatusTone, ticketTypeLabel } from './ticketMarks';
 import { TicketSlaBadge } from './TicketList';
 
 /** Activity copy derived from the ticket's own status. This component only ever
  *  sees the ticket record plus its public replies, so it must never assert that
  *  nothing has happened: the old hardcoded "No activity yet" told a customer with
  *  a resolved, long-since-answered ticket that their MSP had ignored them. */
-function activityStatusText(status: TicketStatus, updatedAt: string | null): string {
+function activityStatusText(status: TicketStatus, updatedAt: string | null, answered: boolean): string {
   const when = updatedAt ? ` Last updated ${formatDate(updatedAt)}.` : '';
   switch (status) {
     case 'new':
@@ -32,6 +32,7 @@ function activityStatusText(status: TicketStatus, updatedAt: string | null): str
     case 'open':
       return 'A technician is on this. Updates appear here.';
     case 'pending':
+      if (answered) return 'We have your reply. Your IT team will look at it.';
       return 'We need something from you to keep going — see the latest reply below.';
     case 'on_hold':
       return `This request is on hold.${when}`;
@@ -42,6 +43,39 @@ function activityStatusText(status: TicketStatus, updatedAt: string | null): str
     default:
       return when.trim() || 'Updates appear here.';
   }
+}
+
+/** Who wrote a public comment, from the customer's side of the desk. */
+function commentAuthor(c: TicketComment) {
+  // An email-authored comment is the CUSTOMER's only when the
+  // inbound sender resolved to a portal login or to the requester. A technician's own
+  // reply linked through the Outlook add-in is stored with the same
+  // author_type 'email' and no sender, so keying this badge on
+  // author_type alone showed the customer their IT team's reply
+  // labelled "Customer email". The API's requester role says the
+  // same for a requester who has no login (#14084).
+  const isCustomerEmail = c.authorType === 'email'
+    && (c.senderPortalUserId != null || c.authorRole === 'requester');
+  // A reply the customer wrote in the helpdesk this one was
+  // imported from (#8313): theirs, though it has no portal login.
+  const isImportedCustomerReply = c.originalAuthorKind === 'requester';
+  const isParticipant = c.authorRole === 'participant';
+  const isStaff = c.authorRole === 'technician' || (
+    !isParticipant && c.authorType !== 'portal' && c.authorType !== 'assist' &&
+    !isCustomerEmail && !isImportedCustomerReply
+  );
+  return { isCustomerEmail, isImportedCustomerReply, isParticipant, isStaff };
+}
+
+/**
+ * Whether the newest reply came from the customer's side. A reply does not move
+ * the ticket's status, so a 'pending' ticket would go on asking for an answer
+ * it already has. Automatic lines are nobody's reply: an approval decision is
+ * stored under the customer's name, but it answers no question.
+ */
+function customerRepliedLast(oldestFirst: TicketComment[]): boolean {
+  const newest = oldestFirst.filter((c) => c.authorRole !== 'system').at(-1);
+  return newest !== undefined && !newest.isAiReply && !commentAuthor(newest).isStaff;
 }
 
 interface TicketDetailsProps {
@@ -114,9 +148,11 @@ function CommentAttachments({
  *  the new reply is appended locally so the conversation updates in place. */
 function ReplyComposer({
   ticketId,
+  onSending,
   onPosted,
 }: {
   ticketId: string;
+  onSending: () => void;
   onPosted: (comment: TicketComment) => void;
 }) {
   const [content, setContent] = useState('');
@@ -151,6 +187,7 @@ function ReplyComposer({
     if (!trimmed || isSending) return;
     setIsSending(true);
     setSendError(null);
+    onSending();
     const result = await portalApi.addTicketComment(ticketId, trimmed);
     if (result.data) {
       onPosted(result.data);
@@ -265,8 +302,8 @@ export function TicketDetails({ ticket: ticketOrMerged, error, statusCode, pendi
       (a, b) => new Date(a.createdAt).getTime() - new Date(b.createdAt).getTime()
     )
   );
-  // Announced to screen readers when a reply lands; visually the thread itself
-  // is the confirmation.
+  // The last reply sent from this page arrived. Taken back while another one is
+  // on its way, so a failed second reply never stands beside "was sent".
   const [posted, setPosted] = useState(false);
   // Timestamps are the viewer's local zone, which the server cannot know, and
   // React 19 does NOT patch text whose hydration mismatch is merely suppressed —
@@ -304,7 +341,7 @@ export function TicketDetails({ ticket: ticketOrMerged, error, statusCode, pendi
     );
   }
 
-  const tone = ticketStatusTone(ticket.status);
+  const answered = ticket.status === 'pending' && customerRepliedLast(replies);
   const typeLabel = ticketTypeLabel(ticket.ticketType);
 
   return (
@@ -355,10 +392,12 @@ export function TicketDetails({ ticket: ticketOrMerged, error, statusCode, pendi
           </p>
         </div>
         <div className="flex items-center gap-4 pt-1.5">
-          <StatusMark tone={tone}>
-            {ticketStatusLabel(ticket.status)}
+          <StatusMark tone={answered ? 'primary' : ticketStatusTone(ticket.status)}>
+            {answered ? 'Reply received' : ticketStatusLabel(ticket.status)}
           </StatusMark>
-          <TicketSlaBadge sla={ticket.sla} testId="portal-ticket-sla-badge" />
+          {ticketSlaLabel(ticket.sla.status) && (
+            <TicketSlaBadge sla={ticket.sla} testId="portal-ticket-sla-badge" />
+          )}
           {/* Priority is context, not state: one mark per row. Urgent and high
               keep their tinted text; routine priorities stay muted. */}
           <span
@@ -421,29 +460,13 @@ export function TicketDetails({ ticket: ticketOrMerged, error, statusCode, pendi
           className="mt-2 text-sm text-muted-foreground"
           data-testid="ticket-activity-status"
         >
-          {activityStatusText(ticket.status, mounted ? ticket.updatedAt : null)}
+          {activityStatusText(ticket.status, mounted ? ticket.updatedAt : null, answered)}
         </p>
 
         {replies.length > 0 && (
           <ol className="mt-4 divide-y divide-border/70 border-y border-border/70">
             {replies.map((c) => {
-              // An email-authored comment is the CUSTOMER's only when the
-              // inbound sender resolved to a portal login or to the requester. A technician's own
-              // reply linked through the Outlook add-in is stored with the same
-              // author_type 'email' and no sender, so keying this badge on
-              // author_type alone showed the customer their IT team's reply
-              // labelled "Customer email". The API's requester role says the
-              // same for a requester who has no login (#14084).
-              const isCustomerEmail = c.authorType === 'email'
-                && (c.senderPortalUserId != null || c.authorRole === 'requester');
-              // A reply the customer wrote in the helpdesk this one was
-              // imported from (#8313): theirs, though it has no portal login.
-              const isImportedCustomerReply = c.originalAuthorKind === 'requester';
-              const isParticipant = c.authorRole === 'participant';
-              const isStaff = c.authorRole === 'technician' || (
-                !isParticipant && c.authorType !== 'portal' && c.authorType !== 'assist' &&
-                !isCustomerEmail && !isImportedCustomerReply
-              );
+              const { isCustomerEmail, isImportedCustomerReply, isParticipant, isStaff } = commentAuthor(c);
               const authorName = c.authorName || (isParticipant ? 'Someone at your organization' : 'Support');
               return (
               <li key={c.id} className="py-4" data-testid="ticket-comment">
@@ -475,15 +498,19 @@ export function TicketDetails({ ticket: ticketOrMerged, error, statusCode, pendi
           </ol>
         )}
 
-        {/* Live confirmation for screen readers; sighted readers see the reply
-            land in the thread above. */}
-        <p role="status" className="sr-only">
+        {/* Always in the page, so a screen reader announces it when it fills. */}
+        <p
+          role="status"
+          data-testid="ticket-reply-confirmation"
+          className={cn(posted && 'mt-4 rounded-lg bg-success/10 p-4 text-sm font-medium text-success-on-tint')}
+        >
           {posted ? 'Your reply was sent.' : ''}
         </p>
 
         {ticket.status !== 'closed' ? (
           <ReplyComposer
             ticketId={ticket.id}
+            onSending={() => setPosted(false)}
             onPosted={(comment) => {
               setReplies((prev) => [...prev, comment]);
               setPosted(true);

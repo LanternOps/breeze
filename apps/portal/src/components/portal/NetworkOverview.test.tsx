@@ -34,6 +34,13 @@ describe('NetworkOverview', () => {
     expect(screen.getByTestId('portal-network-overview-monitors-down').textContent).toContain('2');
   });
 
+  it('names the figures without technician words', () => {
+    render(<NetworkOverview overview={okOverview} />);
+    expect(screen.getByTestId('portal-network-overview-snmp-polling').textContent).toBe('Devices sending readings8');
+    expect(screen.getByTestId('portal-network-overview-monitors-down').textContent).toBe('Checks failing now2');
+    expect(screen.getByTestId('portal-network-overview').textContent).not.toMatch(/SNMP|polling|monitor|reachability/i);
+  });
+
   it('does not imply online + offline sums to the total (unverified assets excluded from both)', () => {
     render(<NetworkOverview overview={okOverview} />);
     // 30 + 5 = 35, not 42 — the copy must not read as though those two rows add up.

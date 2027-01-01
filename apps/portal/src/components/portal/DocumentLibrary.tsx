@@ -13,10 +13,10 @@ import {
 } from './ui';
 
 const CATEGORY_LABEL: Record<PortalDocumentCategory, string> = {
-  baseline: 'Baselines',
-  runbook: 'Runbooks',
+  baseline: 'Standard setups',
+  runbook: 'Guides',
   policy: 'Policies',
-  evidence: 'Delivery evidence',
+  evidence: 'Proof of delivery',
   report: 'Reports',
   export: 'Exports',
   other: 'Other',

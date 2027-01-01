@@ -110,6 +110,7 @@ describe('ApprovalsList', () => {
     });
     fireEvent.change(screen.getByLabelText('Type your full name'), { target: { value: 'Pat' } });
     fireEvent.click(screen.getByRole('button', { name: 'Approve' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Yes, approve' }));
     await waitFor(() => expect(getApprovals).toHaveBeenCalledTimes(1));
     expect(getApprovals.mock.calls[0][1]).toBeUndefined();
     await waitFor(() => expect(screen.getByTestId('approval-status-r1').textContent).toMatch(/approved/i));

@@ -41,7 +41,7 @@ describe('BackupDeviceTable', () => {
       'Last backup',
       'Last restore test',
       'Needs attention',
-      'Recovery readiness',
+      'Recovery score',
     ]);
 
     const row = screen.getByTestId('portal-backup-device-d-1');
@@ -49,7 +49,18 @@ describe('BackupDeviceTable', () => {
     expect(row.textContent).toContain('Sep 2, 2026');
     expect(row.textContent).not.toContain('2026-09-02T10:00:00Z');
     expect(row.textContent).toContain('None');
-    expect(row.textContent).toContain('92');
+    expect(row.textContent).toContain('92 of 100');
+  });
+
+  it('keeps a score of zero and says when there is none', () => {
+    render(<BackupDeviceTable devices={[
+      { ...configuredDevice, readinessScore: 0 },
+      { ...configuredDevice, id: 'd-2', readinessScore: null },
+    ]} />);
+    expect(screen.getByTestId('portal-backup-device-d-1').textContent).toContain('0 of 100');
+    const none = screen.getByTestId('portal-backup-device-d-2').textContent;
+    expect(none).toContain('Not available');
+    expect(none).not.toContain('of 100');
   });
 
   it('totals the ledger at its foot, in the register’s small caps', () => {
@@ -82,7 +93,7 @@ describe('BackupDeviceTable', () => {
       'Last backup',
       'Last restore test',
       'Needs attention',
-      'Recovery readiness',
+      'Recovery score',
     ]);
     for (const label of labels) {
       // The Label style: 12px semibold small-caps in quiet ink, on its own line
