@@ -380,7 +380,6 @@ const BUILT_HREF_ALLOWLIST: Record<string, string> = {
   'components/sites/record/SitePoliciesTab.tsx': 'a site record links to the policies list',
   'components/software/BuiltinPackageDetail.tsx': 'the software library links to Integrations',
   'components/software/BuiltinPackagesPanel.tsx': 'the software library links to Integrations',
-  'components/tickets/TicketInvoiceAction.tsx': 'a ticket links to the timesheet',
   'components/wisp/WispActivityPanel.tsx': 'the Wisp page links to runs, approvals and records',
   'components/wisp/WispLinkPill.tsx': 'the Wisp page links to records and websites',
   'components/wisp/WispWorkersPanel.tsx': 'the Wisp page links to runs and approvals',
