@@ -16,9 +16,13 @@ vi.mock('../../stores/auth', () => ({
   useAuthStore: (select: (s: { user: { id: string; permissions: unknown } }) => unknown) => select({ user: { id: 'u1', permissions: viewer.permissions } }),
 }));
 
+const navigateTo = vi.hoisted(() => vi.fn());
+vi.mock('@/lib/navigation', async (original) => ({ ...(await original<typeof import('@/lib/navigation')>()), navigateTo }));
+
 import { fetchWithAuth } from '../../stores/auth';
 import { useOrgStore } from '../../stores/orgStore';
 import { orgSwitchKeptHash } from '@/lib/orgSwitch';
+import { asksBeforeLeaving } from '../settings/unsavedFormsFixture';
 import OperatorWorkspace from './OperatorWorkspace';
 
 const fetchMock = vi.mocked(fetchWithAuth);
@@ -162,5 +166,141 @@ describe('OperatorWorkspace (MOUNT)', () => {
     fireEvent.keyDown(screen.getByTestId('operator-tab-tasks'), { key: 'ArrowRight' });
     await waitFor(() => expect(window.location.hash).toBe('#tab=library'));
     expect(screen.getByTestId('operator-tab-library')).toHaveAttribute('aria-controls', screen.getByRole('tabpanel').id);
+  });
+});
+
+describe('OperatorWorkspace: a start form in the Library that holds text', () => {
+  const ONBOARDING = { ...WORKFLOW, recipeKey: 'identity_onboarding', name: 'Onboard a person' };
+  const person = () => screen.getByTestId('start-recipe-person-hint');
+  const openForm = async () => {
+    fetchMock.mockImplementation(async (url) => {
+      const u = String(url);
+      if (u.startsWith('/ai/operator/workflows')) return json({ data: [WORKFLOW, ONBOARDING] });
+      if (u === '/ai/operator/task-drafts') {
+        return json({ data: {
+          recipeKey: 'identity_offboarding', recipeVersion: 3, input: {}, workflow: WORKFLOW,
+          person: { resolved: { id: '33333333-3333-4333-8333-333333333333', name: 'Dana', email: null }, candidates: [] },
+          plannedEffectTools: [], degradedEffectTools: [], manualWork: [],
+        } });
+      }
+      if (u === '/ai/operator/tasks') return json({ taskId: 'task-new', replayed: false }, 202);
+      return json({ data: [], nextCursor: null, pagination: { total: 0 } });
+    });
+    window.location.hash = 'tab=library';
+    // Its hashchange comes later; the page must not get it.
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    const view = render(<OperatorWorkspace />);
+    fireEvent.click(await screen.findByTestId('recipe-start-identity_offboarding'));
+    await waitFor(() => expect(window.location.hash).toBe('#tab=library&recipe=identity_offboarding'));
+    await screen.findByTestId('start-recipe-form');
+    await act(async () => { await new Promise((resolve) => setTimeout(resolve, 0)); });
+    return view;
+  };
+  const type = () => fireEvent.change(person(), { target: { value: 'Dana' } });
+  const question = () => screen.queryByTestId('settings-discard-dialog');
+
+  it('asks before the page is left, by a link or for another organization; untouched it asks nothing', async () => {
+    await openForm();
+    expect(asksBeforeLeaving()).toBe(false);
+    type();
+    expect(asksBeforeLeaving()).toBe(true);
+    fireEvent.change(person(), { target: { value: '' } });
+    expect(asksBeforeLeaving()).toBe(false);
+  });
+
+  it('a step back in the browser asks first; refused, the text stays', async () => {
+    await openForm();
+    type();
+    act(() => { window.location.hash = '#tab=library'; });
+    expect(await screen.findByTestId('settings-discard-dialog')).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Cancel' }));
+    await waitFor(() => expect(question()).toBeNull());
+    expect(person()).toHaveValue('Dana');
+    expect(window.location.hash).toBe('#tab=library&recipe=identity_offboarding');
+  });
+
+  it('a step back after "Discard" closes the form, and nothing is asked any more', async () => {
+    await openForm();
+    type();
+    act(() => { window.location.hash = '#tab=library'; });
+    fireEvent.click(await screen.findByTestId('settings-discard-confirm'));
+    await waitFor(() => expect(screen.queryByTestId('start-recipe-form')).toBeNull());
+    expect(window.location.hash).toBe('#tab=library');
+    expect(asksBeforeLeaving()).toBe(false);
+  });
+
+  it('a step back from an untouched form asks nothing', async () => {
+    await openForm();
+    act(() => { window.location.hash = '#tab=library'; });
+    await waitFor(() => expect(screen.queryByTestId('start-recipe-form')).toBeNull());
+    expect(question()).toBeNull();
+  });
+
+  it('another recipe asks before it replaces the form, once', async () => {
+    await openForm();
+    type();
+    fireEvent.click(screen.getByTestId('recipe-start-identity_onboarding'));
+    const yes = await screen.findByTestId('settings-discard-confirm');
+    expect(person()).toHaveValue('Dana');
+    expect(window.location.hash).toBe('#tab=library&recipe=identity_offboarding');
+    fireEvent.click(yes);
+    await waitFor(() => expect(screen.getByTestId('start-recipe-form')).toHaveAttribute('data-recipe-key', 'identity_onboarding'));
+    await waitFor(() => expect(window.location.hash).toBe('#tab=library&recipe=identity_onboarding'));
+    await act(async () => { await new Promise((resolve) => setTimeout(resolve, 0)); });
+    expect(question()).toBeNull();
+    expect(asksBeforeLeaving()).toBe(false);
+  });
+
+  it('another recipe replaces an untouched form at once', async () => {
+    await openForm();
+    fireEvent.click(screen.getByTestId('recipe-start-identity_onboarding'));
+    await waitFor(() => expect(screen.getByTestId('start-recipe-form')).toHaveAttribute('data-recipe-key', 'identity_onboarding'));
+    expect(question()).toBeNull();
+  });
+
+  it('Start of the recipe that is open asks nothing and keeps the text', async () => {
+    await openForm();
+    type();
+    fireEvent.click(screen.getByTestId('recipe-start-identity_offboarding'));
+    expect(question()).toBeNull();
+    expect(person()).toHaveValue('Dana');
+  });
+
+  it('Close asks one question', async () => {
+    await openForm();
+    type();
+    fireEvent.click(screen.getByTestId('start-recipe-close'));
+    fireEvent.click(await screen.findByTestId('settings-discard-confirm'));
+    await waitFor(() => expect(screen.queryByTestId('start-recipe-form')).toBeNull());
+    await waitFor(() => expect(window.location.hash).toBe('#tab=library'));
+    await act(async () => { await new Promise((resolve) => setTimeout(resolve, 0)); });
+    expect(question()).toBeNull();
+  });
+
+  it('the other tab and back asks nothing: the form stays as it is', async () => {
+    await openForm();
+    type();
+    fireEvent.click(screen.getByTestId('operator-tab-tasks'));
+    await waitFor(() => expect(window.location.hash).toContain('tab=tasks'));
+    fireEvent.click(screen.getByTestId('operator-tab-library'));
+    await act(async () => { await new Promise((resolve) => setTimeout(resolve, 0)); });
+    expect(question()).toBeNull();
+    expect(person()).toHaveValue('Dana');
+  });
+
+  it('a recipe that was started opens its task without a question', async () => {
+    await openForm();
+    type();
+    fireEvent.click(screen.getByTestId('start-recipe-preview-button'));
+    await waitFor(() => expect(screen.getByTestId('start-recipe-submit')).toBeEnabled());
+    // What the guard says at the moment of the navigation.
+    const asked: boolean[] = [];
+    navigateTo.mockImplementation(async () => { asked.push(asksBeforeLeaving()); return 'soft'; });
+    fireEvent.click(screen.getByTestId('start-recipe-submit'));
+    await waitFor(() => expect(navigateTo).toHaveBeenCalledWith('/operator/tasks/task-new'));
+    await act(async () => { await new Promise((resolve) => setTimeout(resolve, 0)); });
+    expect(asked).toEqual([false]);
+    // A full page load starts a moment later, and asks the browser.
+    expect(asksBeforeLeaving()).toBe(false);
   });
 });

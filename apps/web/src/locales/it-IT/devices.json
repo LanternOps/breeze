@@ -5151,6 +5151,7 @@
       "detailLoadFailed": "Impossibile caricare questo messaggio.",
       "notFound": "Messaggio non trovato.",
       "noAccess": "Non hai il permesso di visualizzare i messaggi agli endpoint.",
+      "notPermitted": "L'invio a questo dispositivo non era consentito.",
       "purgedTitle": "Contenuto rimosso",
       "purgedBody": "Il testo del messaggio è stato rimosso dopo 90 giorni. La cronologia di consegna viene conservata.",
       "purgedListTitle": "(contenuto rimosso)",

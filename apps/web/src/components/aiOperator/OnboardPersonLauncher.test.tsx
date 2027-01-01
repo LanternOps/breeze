@@ -62,6 +62,19 @@ async function settle() {
 }
 
 describe('OnboardPersonLauncher', () => {
+  it.each([
+    ['org', <OnboardPersonLauncher orgId={ORG} source="org" />],
+    ['ticket', <OnboardPersonLauncher orgId={ORG} source="ticket" requesterContactId={REQUESTER} requesterLabel="Morgan Manager" />],
+  ] as const)('from a %s it is hidden, and reads no Library, for a role that may not start it', async (_source, launcher) => {
+    viewer.permissions = [{ resource: 'organizations', action: 'write' }, { resource: 'ai_agents', action: 'read' }];
+    routes({ flag: true, workflows: [workflow('identity_onboarding', 'ready')] });
+    const { container } = render(launcher);
+    await waitFor(() => expect(useFeaturesStore.getState().loaded).toBe(true));
+    await act(async () => { await new Promise((r) => setTimeout(r, 0)); await new Promise((r) => setTimeout(r, 0)); });
+    expect(container).toBeEmptyDOMElement();
+    expect(workflowFetches()).toBe(0);
+  });
+
   it('is hidden, and reads no Library, when the server flag is off', async () => {
     routes({ flag: false, workflows: [workflow('identity_onboarding', 'ready')] });
     const { container } = render(<OnboardPersonLauncher orgId={ORG} source="org" />);

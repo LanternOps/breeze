@@ -82,6 +82,31 @@ describe('OffboardPersonLauncher', () => {
     expect(screen.getByTestId('offboard-launcher-contact')).toBeInTheDocument();
   });
 
+  it.each([
+    ['ai_agents:write is missing', [{ resource: 'organizations', action: '*' }, { resource: 'ai_agents', action: 'read' }]],
+    ['organizations:write is missing', [{ resource: 'organizations', action: 'read' }, { resource: 'ai_agents', action: 'write' }]],
+  ])('is hidden, and reads no Library, for a role that may not start it: %s', async (_what, permissions) => {
+    viewer.permissions = permissions;
+    routes({ flag: true, workflows: [workflow('ready')] });
+    const { container } = render(<OffboardPersonLauncher orgId={ORG} source="contact" contactId={CONTACT} label="Dana" />);
+    await waitFor(() => expect(useFeaturesStore.getState().loaded).toBe(true));
+    await act(async () => { await new Promise((r) => setTimeout(r, 0)); await new Promise((r) => setTimeout(r, 0)); });
+    expect(container).toBeEmptyDOMElement();
+    expect(workflowFetches()).toBe(0);
+  });
+
+  it('a form that is open stays, with what was typed, when the role is read again and may not start it', async () => {
+    routes({ flag: true, workflows: [workflow('ready')] });
+    const view = () => <OffboardPersonLauncher orgId={ORG} source="ticket" contactId={null} label={null} />;
+    const { rerender } = render(view());
+    fireEvent.click(await screen.findByTestId('offboard-launcher-ticket'));
+    fireEvent.change(await screen.findByTestId('start-recipe-person-hint'), { target: { value: 'Dana' } });
+    viewer.permissions = [{ resource: 'ai_agents', action: 'read' }];
+    rerender(view());
+    await act(async () => { await new Promise((r) => setTimeout(r, 0)); });
+    expect(screen.getByTestId('start-recipe-person-hint')).toHaveValue('Dana');
+  });
+
   it('is hidden when the recipe is unavailable (what the identity flag being off produces)', async () => {
     routes({ flag: true, workflows: [workflow('unavailable')] });
     const { container } = render(<OffboardPersonLauncher orgId={ORG} source="contact" contactId={CONTACT} label="Dana" />);

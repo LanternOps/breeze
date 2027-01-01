@@ -5151,6 +5151,7 @@
       "detailLoadFailed": "Could not load this message.",
       "notFound": "This message was not found.",
       "noAccess": "You do not have permission to view endpoint messages.",
+      "notPermitted": "Sending to this device was not permitted.",
       "purgedTitle": "Content removed",
       "purgedBody": "The message text was removed after 90 days. Delivery history is kept.",
       "purgedListTitle": "(content removed)",

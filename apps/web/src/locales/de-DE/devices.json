@@ -5151,6 +5151,7 @@
       "detailLoadFailed": "Diese Nachricht konnte nicht geladen werden.",
       "notFound": "Diese Nachricht wurde nicht gefunden.",
       "noAccess": "Sie haben keine Berechtigung, Endpunkt-Nachrichten anzuzeigen.",
+      "notPermitted": "Das Senden an dieses Gerät war nicht erlaubt.",
       "purgedTitle": "Inhalt entfernt",
       "purgedBody": "Der Nachrichtentext wurde nach 90 Tagen entfernt. Der Zustellverlauf bleibt erhalten.",
       "purgedListTitle": "(Inhalt entfernt)",

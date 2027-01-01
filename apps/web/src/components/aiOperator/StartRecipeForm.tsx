@@ -33,6 +33,7 @@
  *    the task opens its own checklist ticket.
  */
 import { useEffect, useMemo, useRef, useState, type JSX } from 'react';
+import { flushSync } from 'react-dom';
 import { useTranslation } from 'react-i18next';
 import '@/lib/i18n';
 import {
@@ -93,13 +94,19 @@ export function useMayStartIdentityRecipe(): boolean {
   return can('ai_agents', 'write') && can('organizations', 'write');
 }
 
-/** The close button of the form: see `onUnsaved`. */
-function useFormClose({ onClose, onUnsaved }: StartRecipeFormProps, dirty: boolean, busy: boolean) {
+/** The close button of the form: see `onUnsaved`. `started` comes before the way to the task: nothing is lost by it. */
+function useFormClose({ onClose, onUnsaved }: StartRecipeFormProps, edited: boolean, busy: boolean) {
+  const [isStarted, setIsStarted] = useState(false);
+  const dirty = edited && !isStarted;
   const report = useRef(onUnsaved);
   report.current = onUnsaved;
   useEffect(() => { report.current?.({ dirty, busy }); }, [dirty, busy]);
   useEffect(() => () => report.current?.(NOTHING_UNSAVED), []);
-  return useDiscardGuard({ dirty: dirty && !onUnsaved, busy: busy && !onUnsaved, onClose: () => onClose?.() });
+  const started = () => flushSync(() => {
+    setIsStarted(true);
+    report.current?.({ dirty: false, busy: true });
+  });
+  return { ...useDiscardGuard({ dirty: dirty && !onUnsaved, busy: busy && !onUnsaved, onClose: () => onClose?.() }), started };
 }
 
 export interface StartRecipeFormProps {
@@ -108,7 +115,7 @@ export interface StartRecipeFormProps {
   launch: StartRecipeLaunch;
   onClose?: () => void;
   /**
-   * For a window around the form: what closing it would lose. With it `onClose`
+   * For a window or a page around the form: what closing it would lose. With it `onClose`
    * asks by itself; without it the form asks before it calls `onClose`.
    */
   onUnsaved?: (state: Unsaved) => void;
@@ -338,7 +345,7 @@ function OffboardingStartRecipeForm(props: StartRecipeFormProps) {
   const choices = JSON.stringify({ ...inputs, autoReplyMessage: null });
   const [initialChoices] = useState(choices);
   const dirty = choices !== initialChoices || (autoReply !== null && autoReply !== generatedReply);
-  const { requestClose, discardDialog } = useFormClose(props, dirty, busy === 'submit');
+  const { requestClose, discardDialog, started } = useFormClose(props, dirty, busy === 'submit');
   const personKey = JSON.stringify([inputs.contactId, inputs.personHint]);
   // What the form knows about the person leaving: the chosen contact, the
   // contact the last draft resolved them to, and the typed hint (which may be
@@ -419,6 +426,7 @@ function OffboardingStartRecipeForm(props: StartRecipeFormProps) {
           return typeof id === 'string' ? t('startRecipe.duplicate') : message;
         },
       });
+      started();
       await navigateTo(`/operator/tasks/${taskId}`);
     } catch (err) {
       if (err instanceof ActionError && err.status === 409 && err.code === 'OPERATOR_DUPLICATE_LIVE_TASK') {
@@ -838,7 +846,7 @@ function OnboardingStartRecipeForm(props: StartRecipeFormProps) {
 
   // The manager that came from the ticket is not the technician's own input.
   const [initial] = useState(() => JSON.stringify(value));
-  const { requestClose, discardDialog } = useFormClose(props, JSON.stringify(value) !== initial, busy === 'submit');
+  const { requestClose, discardDialog, started } = useFormClose(props, JSON.stringify(value) !== initial, busy === 'submit');
 
   const parsed = useMemo(() => identityOnboardingInputSchema.safeParse(toOnboardingInput(value)), [value]);
   const inputsKey = parsed.success ? JSON.stringify(parsed.data) : null;
@@ -931,6 +939,7 @@ function OnboardingStartRecipeForm(props: StartRecipeFormProps) {
           return undefined;
         },
       });
+      started();
       await navigateTo(`/operator/tasks/${taskId}`);
     } catch (err) {
       if (err instanceof ActionError && err.code === 'OPERATOR_DUPLICATE_LIVE_TASK') {
