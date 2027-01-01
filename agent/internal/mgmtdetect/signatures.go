@@ -4,6 +4,7 @@ package mgmtdetect
 // tool detection. Each signature leads with an active-state check
 // (service_running or process_running) for fast short-circuit evaluation,
 // followed by installed-state fallbacks (file_exists, registry_value, launch_daemon).
+// Linux probes are processes and files only: svcquery has no Linux backend.
 func AllSignatures() []Signature {
 	return []Signature{
 		// =====================================================================
@@ -118,39 +119,45 @@ func AllSignatures() []Signature {
 		// Pulseway
 		{
 			Name: "Pulseway", Category: CategoryRMM,
-			OS: []string{"windows", "darwin"},
+			OS: []string{"windows", "darwin", "linux"},
 			Checks: []Check{
 				{Type: CheckServiceRunning, Value: "PulsewayService", OS: "windows"},
 				{Type: CheckProcessRunning, Value: "PulsewayService.exe", OS: "windows"},
 				{Type: CheckProcessRunning, Value: "pulseway", OS: "darwin"},
 				{Type: CheckFileExists, Value: `C:\Program Files (x86)\Pulseway\PulsewayService.exe`, OS: "windows"},
 				{Type: CheckLaunchDaemon, Value: "com.pulseway.agent", OS: "darwin"},
+				{Type: CheckProcessRunning, Value: "pulsewayd", OS: "linux"},
+				{Type: CheckFileExists, Value: "/usr/sbin/pulsewayd", OS: "linux"},
 			},
 		},
 
 		// Level
 		{
 			Name: "Level", Category: CategoryRMM,
-			OS: []string{"windows", "darwin"},
+			OS: []string{"windows", "darwin", "linux"},
 			Checks: []Check{
 				{Type: CheckServiceRunning, Value: "level-agent", OS: "windows"},
 				{Type: CheckProcessRunning, Value: "level-agent.exe", OS: "windows"},
 				{Type: CheckProcessRunning, Value: "level-agent", OS: "darwin"},
 				{Type: CheckFileExists, Value: `C:\ProgramData\Level\level-agent.exe`, OS: "windows"},
 				{Type: CheckLaunchDaemon, Value: "com.level.agent", OS: "darwin"},
+				{Type: CheckFileExists, Value: "/opt/level/bin/level", OS: "linux"},
+				{Type: CheckFileExists, Value: "/etc/systemd/system/Level.service", OS: "linux"},
 			},
 		},
 
 		// Tactical RMM
 		{
 			Name: "Tactical RMM", Category: CategoryRMM,
-			OS: []string{"windows", "darwin"},
+			OS: []string{"windows", "darwin", "linux"},
 			Checks: []Check{
 				{Type: CheckServiceRunning, Value: "tacticalrmm", OS: "windows"},
 				{Type: CheckProcessRunning, Value: "tacticalrmm.exe", OS: "windows"},
 				{Type: CheckProcessRunning, Value: "tacticalagent", OS: "darwin"},
 				{Type: CheckFileExists, Value: `C:\Program Files\TacticalAgent\tacticalrmm.exe`, OS: "windows"},
 				{Type: CheckFileExists, Value: "/usr/local/bin/tacticalagent", OS: "darwin"},
+				{Type: CheckProcessRunning, Value: "tacticalagent", OS: "linux"},
+				{Type: CheckFileExists, Value: "/usr/local/bin/tacticalagent", OS: "linux"},
 			},
 		},
 
@@ -166,39 +173,44 @@ func AllSignatures() []Signature {
 		},
 
 		// =====================================================================
-		// Remote Access (18 tools)
+		// Remote Access (19 tools)
 		// =====================================================================
 
 		// TeamViewer
 		{
 			Name: "TeamViewer", Category: CategoryRemoteAccess,
-			OS: []string{"windows", "darwin"},
+			OS: []string{"windows", "darwin", "linux"},
 			Checks: []Check{
 				{Type: CheckServiceRunning, Value: "TeamViewer", OS: "windows"},
 				{Type: CheckProcessRunning, Value: "TeamViewer.exe", OS: "windows"},
 				{Type: CheckProcessRunning, Value: "TeamViewer", OS: "darwin"},
 				{Type: CheckFileExists, Value: `C:\Program Files\TeamViewer\TeamViewer.exe`, OS: "windows"},
 				{Type: CheckFileExists, Value: "/Applications/TeamViewer.app", OS: "darwin"},
+				{Type: CheckProcessRunning, Value: "teamviewerd", OS: "linux"},
+				{Type: CheckProcessRunning, Value: "TeamViewer", OS: "linux"},
+				{Type: CheckFileExists, Value: "/opt/teamviewer/tv_bin/teamviewerd", OS: "linux"},
 			},
 		},
 
 		// AnyDesk
 		{
 			Name: "AnyDesk", Category: CategoryRemoteAccess,
-			OS: []string{"windows", "darwin"},
+			OS: []string{"windows", "darwin", "linux"},
 			Checks: []Check{
 				{Type: CheckServiceRunning, Value: "AnyDesk", OS: "windows"},
 				{Type: CheckProcessRunning, Value: "AnyDesk.exe", OS: "windows"},
 				{Type: CheckProcessRunning, Value: "AnyDesk", OS: "darwin"},
 				{Type: CheckFileExists, Value: `C:\Program Files (x86)\AnyDesk\AnyDesk.exe`, OS: "windows"},
 				{Type: CheckFileExists, Value: "/Applications/AnyDesk.app", OS: "darwin"},
+				{Type: CheckProcessRunning, Value: "anydesk", OS: "linux"},
+				{Type: CheckFileExists, Value: "/usr/bin/anydesk", OS: "linux"},
 			},
 		},
 
 		// Splashtop
 		{
 			Name: "Splashtop", Category: CategoryRemoteAccess,
-			OS: []string{"windows", "darwin"},
+			OS: []string{"windows", "darwin", "linux"},
 			Checks: []Check{
 				{Type: CheckServiceRunning, Value: "SplashtopRemoteService", OS: "windows"},
 				{Type: CheckProcessRunning, Value: "SRService.exe", OS: "windows"},
@@ -207,6 +219,9 @@ func AllSignatures() []Signature {
 				{Type: CheckFileExists, Value: `C:\Program Files (x86)\Splashtop\Splashtop Remote\Server\SRService.exe`, OS: "windows"},
 				{Type: CheckFileExists, Value: `C:\Program Files\Splashtop\Splashtop Remote\Server\SRService.exe`, OS: "windows"},
 				{Type: CheckFileExists, Value: "/Applications/Splashtop Streamer.app", OS: "darwin"},
+				{Type: CheckProcessRunning, Value: "SRFeature", OS: "linux"},
+				{Type: CheckProcessRunning, Value: "SRStreamer", OS: "linux"},
+				{Type: CheckFileExists, Value: "/opt/splashtop-streamer/SRStreamer", OS: "linux"},
 			},
 		},
 
@@ -252,13 +267,15 @@ func AllSignatures() []Signature {
 		// RustDesk
 		{
 			Name: "RustDesk", Category: CategoryRemoteAccess,
-			OS: []string{"windows", "darwin"},
+			OS: []string{"windows", "darwin", "linux"},
 			Checks: []Check{
 				{Type: CheckServiceRunning, Value: "RustDesk", OS: "windows"},
 				{Type: CheckProcessRunning, Value: "rustdesk.exe", OS: "windows"},
 				{Type: CheckProcessRunning, Value: "RustDesk", OS: "darwin"},
 				{Type: CheckFileExists, Value: `C:\Program Files\RustDesk\rustdesk.exe`, OS: "windows"},
 				{Type: CheckFileExists, Value: "/Applications/RustDesk.app", OS: "darwin"},
+				{Type: CheckProcessRunning, Value: "rustdesk", OS: "linux"},
+				{Type: CheckFileExists, Value: "/usr/share/rustdesk/rustdesk", OS: "linux"},
 			},
 		},
 
@@ -278,13 +295,15 @@ func AllSignatures() []Signature {
 		// so Tactical hosts report both rows; that is accurate, not a dupe.
 		{
 			Name: "MeshCentral", Category: CategoryRemoteAccess,
-			OS: []string{"windows", "darwin"},
+			OS: []string{"windows", "darwin", "linux"},
 			Checks: []Check{
 				{Type: CheckServiceRunning, Value: "Mesh Agent", OS: "windows"},
 				{Type: CheckProcessRunning, Value: "MeshAgent.exe", OS: "windows"},
 				{Type: CheckProcessRunning, Value: "meshagent", OS: "darwin"},
 				{Type: CheckFileExists, Value: `C:\Program Files\Mesh Agent\MeshAgent.exe`, OS: "windows"},
 				{Type: CheckFileExists, Value: "/usr/local/mesh_services/meshagent/meshagent", OS: "darwin"},
+				{Type: CheckProcessRunning, Value: "meshagent", OS: "linux"},
+				{Type: CheckFileExists, Value: "/usr/local/mesh_services/meshagent/meshagent", OS: "linux"},
 			},
 		},
 
@@ -303,13 +322,16 @@ func AllSignatures() []Signature {
 		// RealVNC (VNC Server)
 		{
 			Name: "RealVNC", Category: CategoryRemoteAccess,
-			OS: []string{"windows", "darwin"},
+			OS: []string{"windows", "darwin", "linux"},
 			Checks: []Check{
 				{Type: CheckServiceRunning, Value: "vncserver", OS: "windows"},
 				{Type: CheckProcessRunning, Value: "vncserver.exe", OS: "windows"},
 				{Type: CheckProcessRunning, Value: "vncserver", OS: "darwin"},
 				{Type: CheckFileExists, Value: `C:\Program Files\RealVNC\VNC Server\vncserver.exe`, OS: "windows"},
 				{Type: CheckFileExists, Value: "/Library/vnc/vncserver", OS: "darwin"},
+				{Type: CheckProcessRunning, Value: "vncserver-x11-core", OS: "linux"},
+				{Type: CheckProcessRunning, Value: "vncserver-x11-serviced", OS: "linux"},
+				{Type: CheckFileExists, Value: "/usr/bin/vncserver-x11-serviced", OS: "linux"},
 			},
 		},
 
@@ -363,11 +385,12 @@ func AllSignatures() []Signature {
 		// DWService (DWAgent), at its default service name and install path.
 		{
 			Name: "DWService", Category: CategoryRemoteAccess,
-			OS: []string{"windows"},
+			OS: []string{"windows", "linux"},
 			Checks: []Check{
 				{Type: CheckServiceRunning, Value: "DWAgent", OS: "windows"},
 				{Type: CheckProcessRunning, Value: "dwagent.exe", OS: "windows"},
 				{Type: CheckFileExists, Value: `C:\Program Files\DWAgent`, OS: "windows"},
+				{Type: CheckFileExists, Value: "/usr/share/dwagent/native/dwagsvc", OS: "linux"},
 			},
 		},
 
@@ -395,11 +418,25 @@ func AllSignatures() []Signature {
 			},
 		},
 
+		// NetSupport Manager: often dropped as a portable copy outside its install
+		// path ("NetSupport RAT"), which only the process probe finds.
+		{
+			Name: "NetSupport Manager", Category: CategoryRemoteAccess,
+			OS: []string{"windows", "linux"},
+			Checks: []Check{
+				{Type: CheckServiceRunning, Value: "Client32", OS: "windows"},
+				{Type: CheckProcessRunning, Value: "client32.exe", OS: "windows"},
+				{Type: CheckFileExists, Value: `C:\Program Files (x86)\NetSupport\NetSupport Manager\client32.exe`, OS: "windows"},
+				{Type: CheckFileExists, Value: `C:\Program Files\NetSupport\NetSupport Manager\client32.exe`, OS: "windows"},
+				{Type: CheckFileExists, Value: "/usr/nsm", OS: "linux"},
+			},
+		},
+
 		// Chrome Remote Desktop host (not the browser extension alone). The
 		// Windows host installs into a versioned folder, so the folder is probed.
 		{
 			Name: "Chrome Remote Desktop", Category: CategoryRemoteAccess,
-			OS: []string{"windows", "darwin"},
+			OS: []string{"windows", "darwin", "linux"},
 			Checks: []Check{
 				{Type: CheckServiceRunning, Value: "chromoting", OS: "windows"},
 				{Type: CheckProcessRunning, Value: "remoting_host.exe", OS: "windows"},
@@ -407,6 +444,8 @@ func AllSignatures() []Signature {
 				{Type: CheckFileExists, Value: `C:\Program Files (x86)\Google\Chrome Remote Desktop`, OS: "windows"},
 				{Type: CheckFileExists, Value: "/Library/PrivilegedHelperTools/ChromeRemoteDesktopHost.app", OS: "darwin"},
 				{Type: CheckLaunchDaemon, Value: "org.chromium.chromoting", OS: "darwin"},
+				{Type: CheckProcessRunning, Value: "chrome-remote-desktop-host", OS: "linux"},
+				{Type: CheckFileExists, Value: "/opt/google/chrome-remote-desktop/chrome-remote-desktop-host", OS: "linux"},
 			},
 		},
 

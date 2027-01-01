@@ -22,7 +22,7 @@ Breeze detects tools across 11 categories:
 | **MDM** | Microsoft Intune, JAMF Pro, Mosyle, Kandji |
 | **RMM** | ConnectWise Automate, NinjaOne, Datto RMM, ScreenConnect, OpenFrame |
 | **Endpoint Security** | CrowdStrike Falcon, SentinelOne, Sophos Endpoint, Bitdefender |
-| **Remote Access** | TeamViewer, AnyDesk, Splashtop, LogMeIn, BeyondTrust, GoTo Resolve, RustDesk, SimpleHelp, MeshCentral, TightVNC, RealVNC, UltraVNC, UltraViewer, Zoho Assist, DWService, Supremo, Ammyy Admin, Chrome Remote Desktop |
+| **Remote Access** | TeamViewer, AnyDesk, Splashtop, LogMeIn, BeyondTrust, GoTo Resolve, RustDesk, SimpleHelp, MeshCentral, TightVNC, RealVNC, UltraVNC, UltraViewer, Zoho Assist, DWService, Supremo, Ammyy Admin, NetSupport Manager, Chrome Remote Desktop |
 | **Policy Engine** | SCCM/MECM, Group Policy, Chef, Puppet, Salt |
 | **Backup** | Veeam Agent, Acronis Cyber Protect, Datto BCDR |
 | **Identity/MFA** | Okta Verify, Duo Desktop, JumpCloud |
@@ -72,9 +72,11 @@ On platforms with no join-detection implementation (Linux and other Unix variant
 |---|---|
 | **Windows** | Service queries (SCM), registry keys, file existence, `dsregcmd` (Azure AD / Entra ID and on-premises AD join status), GPO enumeration |
 | **macOS** | Process checks, launch daemon plist file detection, `profiles status -type enrollment` (MDM enrollment state), `dsconfigad` (Active Directory binding) |
-| **Linux** | Process and file existence checks are supported, but no tool signatures currently target Linux. Linux detection coverage is planned for a future release. |
+| **Linux** | Process checks and file existence, for the remote access and RMM tools listed below |
 
-Detection on Windows and macOS is signature-based: the agent evaluates each known tool's service name, process name, installation paths, and registry keys in order.
+Detection is signature-based: the agent evaluates each known tool's service name, process name, installation paths, and registry keys in order.
+
+On Linux the agent recognizes TeamViewer, AnyDesk, Splashtop, RustDesk, MeshCentral, RealVNC, DWService, NetSupport Manager, Chrome Remote Desktop, Pulseway, Level and Tactical RMM. Level, DWService and NetSupport Manager are found by their files only, so their status there is always `installed`.
 
 ---
 
@@ -187,4 +189,4 @@ Check that the device is online and that the agent service is running. Posture u
 
 **Linux shows no results**
 
-No tool signatures currently target Linux. While the agent supports process and file checks on Linux, no detection signatures have been defined for the platform yet. Linux detection coverage is planned for a future release.
+The agent recognizes only the remote access and RMM tools listed under [Platform support](#platform-support) on Linux; other categories have no Linux signatures yet. Older agents have none at all, so update the agent first.
