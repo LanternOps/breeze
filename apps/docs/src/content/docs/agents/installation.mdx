@@ -185,7 +185,7 @@ Instead of running manual enrollment commands, you can download a ready-to-run i
 
 <Steps>
 1. Open the **Add Device** dialog from the Devices page.
-2. Stay on the **Download Installer** tab, choose the platform (**Windows (.msi)** or **macOS (.zip)**) and the **Site**.
+2. Stay on the **Download Installer** tab. With **All organizations** selected in the header, choose the **Organization** first. Then choose the platform (**Windows (.msi)** or **macOS (.zip)**) and the **Site**.
 3. Set a **device count** to control how many devices can enroll with this installer.
 4. Click **Download Installer** (or **Generate Link** to get a shareable download link), then run the installer on the target machine. The agent enrolls automatically with the correct organization and site -- no enrollment commands needed.
 </Steps>
@@ -238,9 +238,10 @@ There is no downloadable pre-configured installer for Linux, so the **Add Device
 
 <Steps>
 1. Open **Add Device** from the Devices page and switch to the **CLI Commands** tab (the dialog opens on it by default when Linux is the detected platform).
-2. Pick the **Site** the new devices should join. Under **Step 1 — Copy your installation token**, set **Number of devices** and **Link expires in**, then click **Generate token**. Opening the tab does not create a key — nothing is minted until you click. Use **Generate new token** if you change any of the three afterwards; the line under the token names the site it enrolls into.
+2. With **All organizations** selected in the header, choose the **Organization** first. Pick the **Site** the new devices should join. Under **Step 1 — Copy your installation token**, set **Number of devices** and **Link expires in**, then click **Generate token**. Opening the tab does not create a key — nothing is minted until you click. Use **Generate new token** if you change any of the three afterwards; the line under the token names the site it enrolls into.
 3. Under **Step 2 — Run the install command**, copy the one-liner shown for the Linux/macOS tab. The command and its copy button appear only after a token exists; until then the box reads **Generate a token first**.
 4. Paste and run it on the target machine.
+5. Keep the dialog open. It names each device of that organization and site as it enrolls, with a link to it. If nothing arrives within five minutes, it links to [Verifying Installation](#verifying-installation).
 </Steps>
 
 The generated command downloads and runs the same `install.sh` used by [Quick Install](#quick-install) above, with `--token` and `--server` filled in for you. Generating a token requires MFA on your account. Behind the scenes, the token is a short-lived **enrollment key** minted specifically for this dialog (`POST /devices/onboarding-token`) — not the same bootstrap-token mechanism the macOS GUI installer uses above — scoped to the site, device count and expiry you chose, up to 1000 devices and 365 days. API callers that omit `siteId` get the organization's oldest site they can access (by creation time).

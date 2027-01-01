@@ -682,6 +682,18 @@ describe('BackupTab', () => {
     expect(saveMock).not.toHaveBeenCalled();
   });
 
+  it('names the fields that add to its lists and the bin of each entry (#14905)', async () => {
+    render(<BackupTab policyId="policy-1" existingLink={baseLink} linkedPolicyId={null} onLinkChanged={vi.fn()} />);
+    await screen.findByText(/Primary S3/i);
+    expect(screen.getByRole('textbox', { name: 'Backup Paths' })).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Remove: C:/Data' }));
+    expect(screen.queryByRole('button', { name: 'Remove: C:/Data' })).toBeNull();
+    const patterns = screen.getByRole('textbox', { name: 'Exclusion Patterns' });
+    fireEvent.change(patterns, { target: { value: '*.iso' } });
+    fireEvent.keyDown(patterns, { key: 'Enter' });
+    expect(screen.getByRole('button', { name: 'Remove: *.iso' })).toBeInTheDocument();
+  });
+
   it('moves focus to the path field and explains next to Save when paths are missing (#11554)', async () => {
     render(
       <BackupTab

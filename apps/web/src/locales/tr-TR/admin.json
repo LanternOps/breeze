@@ -201,7 +201,7 @@
       },
       "denyDialog": {
         "title": "Cihazı Reddet",
-        "descriptionPrefix": "Reddetmek istediğinizden emin misiniz?",
+        "descriptionPrefix": "Bu cihazı reddetmek istediğinizden emin misiniz:",
         "descriptionSuffix": "Bu, cihazın kullanımdan kalıcı olarak çıkarılmasına ve sertifikasının iptal edilmesine neden olacaktır. Temsilci raporlamayı durduracak ve cihaz artık yönetilmeyecek.",
         "cancel": "İptal",
         "confirm": "Reddet ve Hizmetten Çıkarma"

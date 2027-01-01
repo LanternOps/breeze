@@ -1095,7 +1095,7 @@
         "script": "Nuevo script"
       },
       "charKeysOn": "Los atajos de una sola tecla están activados.",
-      "charKeysOff": "Los atajos de una sola tecla están desactivados. Solo funcionan los atajos con Ctrl/Cmd.",
+      "charKeysOff": "Los atajos de una sola tecla están desactivados. Los atajos con Ctrl/Cmd, las flechas, Inicio, Fin y Entrar siguen funcionando.",
       "charKeysManage": "Cambiar en la configuración del perfil",
       "queueTitle": "Cola de tickets",
       "queueHint": "En la página de tickets, fuera de un campo de texto.",

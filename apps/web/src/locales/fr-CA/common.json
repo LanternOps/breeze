@@ -1095,7 +1095,7 @@
         "script": "Nouveau script"
       },
       "charKeysOn": "Les raccourcis à touche unique sont activés.",
-      "charKeysOff": "Les raccourcis à touche unique sont désactivés. Seuls les raccourcis Ctrl/Cmd fonctionnent.",
+      "charKeysOff": "Les raccourcis à touche unique sont désactivés. Les raccourcis Ctrl/Cmd, les flèches, Début, Fin et Entrée fonctionnent toujours.",
       "charKeysManage": "Modifier dans les paramètres du profil",
       "queueTitle": "File d’attente des billets",
       "queueHint": "Sur la page des billets, hors d’un champ de texte.",

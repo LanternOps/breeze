@@ -1095,7 +1095,7 @@
         "script": "Neues Skript"
       },
       "charKeysOn": "Einzeltasten-Kürzel sind aktiviert.",
-      "charKeysOff": "Einzeltasten-Kürzel sind deaktiviert. Nur Strg/Cmd-Kürzel funktionieren.",
+      "charKeysOff": "Einzeltasten-Kürzel sind deaktiviert. Strg/Cmd-Kürzel, die Pfeiltasten, Pos1, Ende und die Eingabetaste funktionieren weiterhin.",
       "charKeysManage": "In den Profileinstellungen ändern",
       "queueTitle": "Ticketwarteschlange",
       "queueHint": "Auf der Ticketseite, außerhalb eines Textfelds.",

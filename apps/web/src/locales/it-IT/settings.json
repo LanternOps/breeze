@@ -9335,7 +9335,7 @@
   },
   "characterKeyShortcuts": {
     "title": "Scorciatoie a tasto singolo",
-    "description": "Scorciatoie a tasto singolo come g poi d, c poi c, /, ? e i tasti della coda ticket. Disattivale se entrano in conflitto con uno screen reader o con l'input vocale. Ctrl/Cmd+K non è interessato.",
+    "description": "Scorciatoie a tasto singolo come g poi d, c poi c, /, ? e i tasti della coda ticket. Disattivale se entrano in conflitto con uno screen reader o con l'input vocale. Ctrl/Cmd+K, le frecce, Home, Fine e Invio non sono interessati.",
     "label": "Attiva le scorciatoie a tasto singolo",
     "enabledToast": "Scorciatoie a tasto singolo attivate",
     "disabledToast": "Scorciatoie a tasto singolo disattivate",

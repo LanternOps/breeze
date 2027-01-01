@@ -9335,7 +9335,7 @@
   },
   "characterKeyShortcuts": {
     "title": "Raccourcis à touche unique",
-    "description": "Raccourcis à une seule touche comme g puis d, c puis c, /, ? et les touches de la file de tickets. Désactivez-les s'ils entrent en conflit avec un lecteur d'écran ou la saisie vocale. Ctrl/Cmd+K n'est pas concerné.",
+    "description": "Raccourcis à une seule touche comme g puis d, c puis c, /, ? et les touches de la file de tickets. Désactivez-les s'ils entrent en conflit avec un lecteur d'écran ou la saisie vocale. Ctrl/Cmd+K, les flèches, Début, Fin et Entrée ne sont pas concernés.",
     "label": "Activer les raccourcis à touche unique",
     "enabledToast": "Raccourcis à touche unique activés",
     "disabledToast": "Raccourcis à touche unique désactivés",

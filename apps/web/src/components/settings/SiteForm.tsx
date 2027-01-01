@@ -1,4 +1,4 @@
-import { useMemo } from 'react';
+import { useMemo, useRef, type FormEvent } from 'react';
 import { useTranslation } from 'react-i18next';
 import '@/lib/i18n';
 import { Controller, useForm } from 'react-hook-form';
@@ -76,11 +76,24 @@ export default function SiteForm({
   const isLoading = useMemo(() => loading ?? isSubmitting, [loading, isSubmitting]);
   const resolvedSubmitLabel = submitLabel ?? t('siteForm.actions.save');
 
+  // `loading` comes back with the next drawing; a second press can come before it.
+  const sending = useRef(false);
+  const submit = async (event: FormEvent<HTMLFormElement>) => {
+    event.preventDefault();
+    if (isLoading || sending.current) return;
+    sending.current = true;
+    try {
+      await handleSubmit(async values => {
+        await onSubmit?.(values);
+      })(event);
+    } finally {
+      sending.current = false;
+    }
+  };
+
   return (
     <form
-      onSubmit={handleSubmit(async values => {
-        await onSubmit?.(values);
-      })}
+      onSubmit={submit}
       className={className}
     >
       <p className="text-sm text-muted-foreground">
@@ -97,8 +110,10 @@ export default function SiteForm({
             placeholder={t('siteForm.placeholders.name')}
             className="h-10 w-full rounded-md border bg-background px-3 text-sm focus:outline-hidden focus:ring-2 focus:ring-ring"
             {...register('name')}
+            aria-invalid={errors.name ? true : undefined}
+            aria-describedby={errors.name ? 'site-name-error' : undefined}
           />
-          {errors.name && <p className="text-sm text-destructive">{errors.name.message}</p>}
+          {errors.name && <p id="site-name-error" className="text-sm text-destructive">{errors.name.message}</p>}
         </div>
 
         <div className="space-y-2">
@@ -235,9 +250,11 @@ export default function SiteForm({
               placeholder={t('siteForm.placeholders.contactEmail')}
               className="h-10 w-full rounded-md border bg-background px-3 text-sm focus:outline-hidden focus:ring-2 focus:ring-ring"
               {...register('contactEmail')}
+              aria-invalid={errors.contactEmail ? true : undefined}
+              aria-describedby={errors.contactEmail ? 'contact-email-error' : undefined}
             />
             {errors.contactEmail && (
-              <p className="text-sm text-destructive">{errors.contactEmail.message}</p>
+              <p id="contact-email-error" className="text-sm text-destructive">{errors.contactEmail.message}</p>
             )}
           </div>
 
@@ -261,16 +278,18 @@ export default function SiteForm({
       <div className="flex flex-col gap-3 sm:flex-row sm:justify-end">
         <button
           type="button"
-          onClick={onCancel}
-          className="h-11 w-full rounded-md border bg-background text-sm font-medium text-foreground transition hover:bg-muted sm:w-auto sm:px-6"
+          onClick={() => { if (!isLoading) onCancel?.(); }}
+          aria-disabled={isLoading}
+          className="h-11 w-full rounded-md border bg-background text-sm font-medium text-foreground transition hover:bg-muted aria-disabled:cursor-not-allowed aria-disabled:opacity-60 sm:w-auto sm:px-6"
         >
           {t('common:actions.cancel')}
         </button>
         <button
           type="submit"
           data-testid="site-form-submit"
-          disabled={isLoading}
-          className="flex h-11 w-full items-center justify-center rounded-md bg-primary text-sm font-medium text-primary-foreground transition hover:opacity-90 disabled:cursor-not-allowed disabled:opacity-60 sm:w-auto sm:px-6"
+          // Not `disabled`: that would drop the focus while it saves.
+          aria-disabled={isLoading}
+          className="flex h-11 w-full items-center justify-center rounded-md bg-primary text-sm font-medium text-primary-foreground transition hover:opacity-90 aria-disabled:cursor-not-allowed aria-disabled:opacity-60 sm:w-auto sm:px-6"
         >
           {isLoading ? t('common:states.saving') : resolvedSubmitLabel}
         </button>
