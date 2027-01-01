@@ -33,7 +33,16 @@ export type MailboxItem = {
   body: {
     getAsync: (coercionType: string, cb: (r: AsyncResult<string>) => void) => void;
     setAsync?: (data: string, options: unknown, cb?: (r: AsyncResult<void>) => void) => void;
+    /** Compose mode: writes at the cursor, in place of the selected text if there is any. */
+    setSelectedDataAsync?: (data: string, options: unknown, cb?: (r: AsyncResult<void>) => void) => void;
+    /** Compose mode: 'html' or 'text'. */
+    getTypeAsync?: (cb: (r: AsyncResult<string>) => void) => void;
   };
+  /** Compose mode, Mailbox 1.2+: the selected text and whether it is in the body or the subject. */
+  getSelectedDataAsync?: (
+    coercionType: string,
+    cb: (r: AsyncResult<{ data: string; sourceProperty: string }>) => void,
+  ) => void;
   displayReplyForm?: (formData: string | { htmlBody?: string }) => void;
   displayReplyAllForm?: (formData: string | { htmlBody?: string }) => void;
   /** Mailbox 1.8+, read mode only: raw internet headers block. */
@@ -87,6 +96,57 @@ export function readBodyText(item: MailboxItem): Promise<string> {
       } else {
         reject(new Error(result.error?.message ?? 'Failed to read the message body (getAsync failed).'));
       }
+    });
+  });
+}
+
+/** True when the person is writing this item (its body can be changed). */
+export function isDraft(item: MailboxItem): boolean {
+  return typeof item.body?.setAsync === 'function';
+}
+
+/**
+ * The text selected in the body of the draft; '' when there is only a cursor
+ * (or the selection is in the subject), null when the host cannot tell.
+ */
+export function readSelectedDraftText(item: MailboxItem): Promise<string | null> {
+  return new Promise((resolve) => {
+    if (typeof item.getSelectedDataAsync !== 'function') return resolve(null);
+    item.getSelectedDataAsync(textCoercionType(), (result) => {
+      if (result.status !== 'succeeded') return resolve(null);
+      resolve(result.value?.sourceProperty === 'subject' ? '' : (result.value?.data ?? ''));
+    });
+  });
+}
+
+/** Whether the draft is plain text; such a draft refuses HTML. */
+function isPlainTextDraft(item: MailboxItem): Promise<boolean> {
+  return new Promise((resolve) => {
+    if (typeof item.body.getTypeAsync !== 'function') return resolve(false);
+    item.body.getTypeAsync((result) => resolve(result.status === 'succeeded' && result.value === 'text'));
+  });
+}
+
+/**
+ * Write into the draft: at the cursor (`insert`, in place of the selected text
+ * if there is any) or over the whole body (`replace`). Resolves only when the
+ * host reports success, so a write that failed is never reported as done.
+ */
+export async function writeDraft(
+  item: MailboxItem,
+  how: 'insert' | 'replace',
+  content: { text: string; html: string },
+): Promise<void> {
+  const write = how === 'insert' ? item.body.setSelectedDataAsync : item.body.setAsync;
+  if (typeof write !== 'function')
+    throw new Error(
+      how === 'insert' ? 'This version of Outlook cannot insert text into the draft.' : 'The draft cannot be written.',
+    );
+  const plain = await isPlainTextDraft(item);
+  await new Promise<void>((resolve, reject) => {
+    write.call(item.body, plain ? content.text : content.html, { coercionType: plain ? 'text' : 'html' }, (result) => {
+      if (result.status === 'succeeded') resolve();
+      else reject(new Error(result.error?.message ?? 'Failed to write the draft.'));
     });
   });
 }

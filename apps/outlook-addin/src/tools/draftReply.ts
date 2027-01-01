@@ -7,21 +7,46 @@
  * mode-conditional, so the executor self-guards which path the live item exposes:
  *   - read mode    → the open message is immutable; draft via the reply forms
  *                    (`displayReplyAllForm` when replyAll, else `displayReplyForm`).
- *   - compose mode → the user is already drafting; write the open body directly
- *                    via `body.setAsync` (no reply form exists).
+ *   - compose mode → the person is writing already: the text is inserted at the
+ *                    cursor. The draft is replaced only when the input says so
+ *                    (`replaceDraft: true`, sent when a rewrite was asked for).
  * If neither path is present, it returns a clear `{ error }` rather than throwing
  * (e.g. a read item with the reply forms stripped).
+ *
+ * The answer is TEXT. It is escaped and its line breaks become paragraphs on the
+ * way to Outlook, so the email reads like the card, and no tag in it is obeyed.
  *
  * It re-reads `mailbox.item` at call time (via getMailboxItem). The approval
  * card binds the item open when the reply was proposed (buildOutlookPreview's
  * targetCheck), so after a pinned-pane item switch Apply is refused before this
  * executor runs rather than drafting on the newly opened message.
  */
-import { getMailboxItem } from './mailbox';
+import { getMailboxItem, isDraft, writeDraft } from './mailbox';
 import { requireString } from './helpers';
 
 /** Body length cap mirrors the server registry inputSchema (1..100000). */
 const MAX_BODY = 100_000;
+
+/**
+ * Text → HTML that reads the same: a blank line starts a paragraph, a single
+ * line break stays one, spaces that HTML would swallow are kept. Not
+ * renderMarkdown: that one reads tags and Markdown in the text.
+ */
+export function textToHtml(text: string): string {
+  return text
+    .replace(/\r\n?/g, '\n')
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;')
+    .replace(/[ \t]+$/gm, '')
+    .replace(/\t/g, '    ')
+    .replace(/^ +| {2,}/gm, (spaces) => '&nbsp;'.repeat(spaces.length))
+    .split(/\n{2,}/)
+    .filter((paragraph) => paragraph.trim() !== '')
+    .map((paragraph) => `<p>${paragraph.trim().replace(/\n/g, '<br>')}</p>`)
+    .join('');
+}
 
 export async function draftReply(input: Record<string, unknown>): Promise<unknown> {
   const body = requireString(input, 'body');
@@ -31,31 +56,21 @@ export async function draftReply(input: Record<string, unknown>): Promise<unknow
   const replyAll = input.replyAll === true;
   const item = getMailboxItem();
 
-  // Compose mode: write the open draft body directly. Honour the AsyncResult
-  // status — resolve only on 'succeeded'; on failure reject with the host error
-  // so chatController collapses it to { status:'error' } rather than reporting a
-  // false success (the body was never written).
-  if (typeof item.body.setAsync === 'function') {
-    const setAsync = item.body.setAsync;
-    await new Promise<void>((resolve, reject) => {
-      setAsync(body, { coercionType: 'html' }, (result) => {
-        if (result.status === 'succeeded') {
-          resolve();
-        } else {
-          reject(new Error(result.error?.message ?? 'Failed to write the draft body (setAsync failed).'));
-        }
-      });
-    });
-    return { mode: 'compose', replyAll: false };
+  const html = textToHtml(body);
+
+  if (isDraft(item)) {
+    const replaceDraft = input.replaceDraft === true;
+    await writeDraft(item, replaceDraft ? 'replace' : 'insert', { text: body, html });
+    return { mode: 'compose', replyAll: false, replacedDraft: replaceDraft };
   }
 
   // Read mode: stage a reply form (all-vs-single per replyAll).
   if (replyAll && typeof item.displayReplyAllForm === 'function') {
-    item.displayReplyAllForm({ htmlBody: body });
+    item.displayReplyAllForm({ htmlBody: html });
     return { mode: 'read', replyAll: true };
   }
   if (typeof item.displayReplyForm === 'function') {
-    item.displayReplyForm({ htmlBody: body });
+    item.displayReplyForm({ htmlBody: html });
     return { mode: 'read', replyAll: false };
   }
 

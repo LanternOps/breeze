@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { getOfficeMock } from '../__tests__/officeMock';
+import { getOfficeMock, selectInDraft } from '../__tests__/officeMock';
 import { buildOutlookPreview } from './buildPreview';
 
 describe('buildOutlookPreview', () => {
@@ -85,6 +85,52 @@ describe('buildOutlookPreview', () => {
     await expect(preview.targetCheck!()).resolves.toBeNull();
     mock.switchItem({ subject: 'Other draft' }, 'compose');
     await expect(preview.targetCheck!()).resolves.toMatch(/open email changed/i);
+  });
+
+  it('in a draft, says that the text is inserted at the cursor', async () => {
+    getOfficeMock().setItem({ body: 'my own two paragraphs' }, 'compose');
+    const preview = await buildOutlookPreview('draft_reply', { body: 'An ending.', replyAll: true });
+    expect(preview).toMatchObject({ kind: 'text', target: 'Inserted in your draft at the cursor', after: 'An ending.' });
+    expect((preview as { before?: string }).before).toBeUndefined();
+  });
+
+  it('in a draft with selected text, shows the text that goes, and refuses when other text is selected by then', async () => {
+    const item = getOfficeMock().setItem({ body: 'keep this, lose that' }, 'compose');
+    selectInDraft(item, 11, 20);
+    const preview = await buildOutlookPreview('draft_reply', { body: 'new' });
+    expect(preview).toMatchObject({ target: 'Replaces the text selected in your draft', before: 'lose that' });
+    await expect(preview.targetCheck!()).resolves.toBeNull();
+    selectInDraft(item, 0, 20);
+    await expect(preview.targetCheck!()).resolves.toMatch(/selected in your draft changed/i);
+  });
+
+  it('a selection in the subject line is not text of the draft', async () => {
+    const item = getOfficeMock().setItem({ body: 'mine' }, 'compose');
+    item.selectionSource = 'subject';
+    const preview = await buildOutlookPreview('draft_reply', { body: 'new' });
+    expect((preview as { before?: string }).before).toBeUndefined();
+  });
+
+  it('says so when the selection cannot be read', async () => {
+    const mock = getOfficeMock();
+    mock.setItem({ body: 'mine' }, 'compose');
+    mock.failSelectionGet = true;
+    const preview = await buildOutlookPreview('draft_reply', { body: 'new' });
+    expect((preview as { target: string }).target).toMatch(/in place of any selected text/);
+  });
+
+  it('a rewrite shows the draft before and after, and is refused when the draft changed since', async () => {
+    const item = getOfficeMock().setItem({ body: 'my own two paragraphs' }, 'compose');
+    const preview = await buildOutlookPreview('draft_reply', { body: 'Better.', replaceDraft: true });
+    expect(preview).toMatchObject({
+      kind: 'text',
+      target: 'Replaces your draft',
+      before: 'my own two paragraphs',
+      after: 'Better.',
+    });
+    await expect(preview.targetCheck!()).resolves.toBeNull();
+    item.bodyText = 'my own two paragraphs, and more';
+    await expect(preview.targetCheck!()).resolves.toMatch(/draft changed/i);
   });
 
   it('falls back to a summary variant for unknown tools', async () => {
