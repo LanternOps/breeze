@@ -218,7 +218,9 @@ function ScriptEditor({ scriptId: openedId }: ScriptEditPageProps) {
         const canRescope =
           jwtScope === 'partner' && !scriptScope?.isSystem && _availability !== undefined;
         if (canRescope) {
-          const targetOrgId = _availability === 'org' ? (_orgId || undefined) : null;
+          // A new script made without choosing an organization went to the one of the header;
+          // the form does not know that one, and it is no wish to change the owner.
+          const targetOrgId = _availability === 'org' ? (_orgId || scriptScope?.orgId || undefined) : null;
           const scopeUnchanged = (scriptScope?.orgId ?? null) === (targetOrgId ?? null);
           if (!scopeUnchanged) {
             payload = { ...baseValues, availability: _availability, orgId: targetOrgId };

@@ -5,6 +5,7 @@ import type { ScriptAdmissionResult } from '@breeze/shared';
 import ScriptEditPage from './ScriptEditPage';
 import { useAuthStore } from '../../stores/auth';
 import { useOrgStore } from '../../stores/orgStore';
+import { runSignOutPressedHooks } from '../../stores/logoutHooks';
 import { navigateTo } from '@/lib/navigation';
 
 const { fetchWithAuthMock, showToastMock, formProps } = vi.hoisted(() => ({
@@ -122,6 +123,50 @@ describe('Delete on the script page', () => {
     expect(navigateTo).not.toHaveBeenCalled();
   });
 
+  describe('of a script that is already on its way out, confirmed before this page was opened', () => {
+    it('follows that one: Undo gives this page back', async () => {
+      const first = render(<ScriptEditPage scriptId="s1" />);
+      await screen.findByTestId('form');
+      confirm();
+      first.unmount();
+      render(<ScriptEditPage scriptId="s1" />);
+      await wait(0);
+      fireEvent.click(screen.getByTestId('script-page-delete'));
+      fireEvent.click(screen.getByTestId('script-page-delete-confirm'));
+      expect(form().held).toBe(true);
+      act(() => undoToast().onUndo());
+      expect(form().held).toBe(false);
+      await wait(6000);
+      expect(calls('DELETE /scripts/s1')).toHaveLength(0);
+    });
+
+    it('and once it is deleted this page goes to the list', async () => {
+      answers['DELETE /scripts/s1'] = () => json({ success: true });
+      const first = render(<ScriptEditPage scriptId="s1" />);
+      await screen.findByTestId('form');
+      confirm();
+      first.unmount();
+      render(<ScriptEditPage scriptId="s1" />);
+      await wait(0);
+      fireEvent.click(screen.getByTestId('script-page-delete'));
+      fireEvent.click(screen.getByTestId('script-page-delete-confirm'));
+      await wait(5000);
+      expect(calls('DELETE /scripts/s1')).toHaveLength(1);
+      expect(navigateTo).toHaveBeenCalledWith('/scripts');
+    });
+  });
+
+  it('is sent before the session ends when the person signs out during the wait, and only once', async () => {
+    answers['DELETE /scripts/s1'] = () => json({ success: true });
+    await show();
+    confirm();
+    act(() => runSignOutPressedHooks());
+    expect(calls('DELETE /scripts/s1')).toHaveLength(1);
+    act(() => runSignOutPressedHooks());
+    await wait(6000);
+    expect(calls('DELETE /scripts/s1')).toHaveLength(1);
+  });
+
   it('asks and answers with the name that was saved on this page', async () => {
     answers['PUT /scripts/s1'] = () => json({ ...stored, name: 'Cleanup 2' });
     answers['DELETE /scripts/s1'] = () => json({ success: true });
@@ -181,13 +226,16 @@ describe('a new script that was saved', () => {
     window.history.replaceState(null, '', '/scripts/new');
     render(<ScriptEditPage />);
     await screen.findByTestId('form');
-    await act(() => form().onSubmit({ name: 'Cleanup', availability: 'org', orgId: 'o1' }));
+    // The form was left without an organization: the one in the header became the owner.
+    await act(() => form().onSubmit({ name: 'Cleanup', availability: 'org' }));
     act(() => form().onSaved());
     expect(navigateTo).not.toHaveBeenCalled();
     expect(window.location.pathname).toBe('/scripts/s7');
     expect(form().isNew).toBe(false);
-    await act(() => form().onSubmit({ name: 'Cleanup 2' }));
+    await act(() => form().onSubmit({ name: 'Cleanup 2', availability: 'org' }));
     expect(calls('PUT /scripts/s7')).toHaveLength(1);
+    // It stays with its organization, which the server would otherwise miss and refuse.
+    expect(JSON.parse(calls('PUT /scripts/s7')[0]![1].body)).toEqual({ name: 'Cleanup 2' });
     expect(calls('POST /scripts')).toHaveLength(1);
   });
 });

@@ -398,7 +398,7 @@
         "script": "Script:",
         "result": {
           "label": "Result:",
-          "withScript": "This step only says that the script was sent. How it ended stands with the script.",
+          "withScript": "This step only shows that the script was sent. The result is in the runs of the script.",
           "open": "See all runs of this script"
         },
         "devices": {

@@ -30,8 +30,15 @@ export const scriptBulkLabels = (t: TFunction<['scripts', 'common']>): Record<Sc
 });
 
 const toLogin = () => void navigateTo('/login', { replace: true });
-/** Confirmed and still to be answered: a script that is asked for twice is deleted once. */
-const underway = new Set<string>();
+/** Who to tell how it ended for a script. */
+type Ending = Pick<DeleteOptions, 'onKept' | 'onDeleted'>;
+/** Confirmed and still to be answered: a script that is asked for twice is deleted once, and both hear of it. */
+const underway = new Map<string, Ending[]>();
+function ended(id: string, how: keyof Ending): void {
+  const waiting = underway.get(id) ?? [];
+  underway.delete(id);
+  for (const ending of waiting) ending[how]?.();
+}
 
 interface DeleteOptions {
   t: TFunction<['scripts', 'common']>;
@@ -42,15 +49,24 @@ interface DeleteOptions {
   onDeleted?: () => void;
 }
 
-/** After the question was answered with yes. False when each of them is already on its way out. */
-export function deleteScriptsAfterUndo(scripts: readonly ScriptToDelete[], { t, bulk = false, onKept, onDeleted }: DeleteOptions): boolean {
-  const mine = scripts.filter(({ id }) => !underway.has(id));
-  if (mine.length === 0) return false;
-  for (const { id } of mine) underway.add(id);
-  const done = () => { for (const { id } of mine) underway.delete(id); };
+/** After the question was answered with yes. */
+export function deleteScriptsAfterUndo(scripts: readonly ScriptToDelete[], { t, bulk = false, onKept, onDeleted }: DeleteOptions): void {
+  const mine: ScriptToDelete[] = [];
+  for (const script of scripts) {
+    const waiting = underway.get(script.id);
+    if (waiting) {
+      waiting.push({ onKept, onDeleted });
+    } else {
+      underway.set(script.id, [{ onKept, onDeleted }]);
+      mine.push(script);
+    }
+  }
+  if (mine.length === 0) return;
+  const kept = () => { for (const { id } of mine) ended(id, 'onKept'); };
   const words = { name: mine[0]!.name, count: mine.length, formatted: formatNumber(mine.length) };
 
   const undo = sendAfterUndo(async (leaving) => {
+    let gone = new Set(mine.map(({ id }) => id));
     try {
       if (bulk) {
         const result = await runAction<BulkItemsResult<string, ScriptBulkCode>>({
@@ -60,6 +76,7 @@ export function deleteScriptsAfterUndo(scripts: readonly ScriptToDelete[], { t, 
           errorFallback: t('scripts:scriptList.bulk.failed'),
           onUnauthorized: toLogin,
         });
+        gone = new Set(result.results.filter(({ outcome }) => outcome === 'succeeded').map(({ id }) => id));
         showBulkResult(result, scriptBulkLabels(t), { action: 'deleted', nameOf: (id) => mine.find((script) => script.id === id)?.name });
       } else {
         await runAction({
@@ -70,14 +87,12 @@ export function deleteScriptsAfterUndo(scripts: readonly ScriptToDelete[], { t, 
         });
       }
     } catch (err) {
-      done();
-      onKept?.();
+      kept();
       handleActionError(err, t('scripts:scriptsPage.errors.deleteTryAgain'));
       return;
     }
-    done();
     window.dispatchEvent(new Event(SCRIPTS_DELETED_EVENT));
-    onDeleted?.();
+    for (const { id } of mine) ended(id, gone.has(id) ? 'onDeleted' : 'onKept');
   });
   showToast({
     type: 'undo',
@@ -88,12 +103,10 @@ export function deleteScriptsAfterUndo(scripts: readonly ScriptToDelete[], { t, 
         showToast({ type: 'warning', message: t('scripts:scriptsPage.deletion.tooLate', words) });
         return;
       }
-      done();
-      onKept?.();
+      kept();
       showToast({ type: 'success', message: t('scripts:scriptsPage.deletion.undone', words), duration: 2000 });
     },
   });
-  return true;
 }
 
 /** As many as are named in the question; of more, their number says the rest. */

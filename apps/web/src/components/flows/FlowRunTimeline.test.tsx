@@ -328,7 +328,7 @@ describe('FlowRunTimeline', () => {
       names();
       const shown = await open({ scriptId: SCRIPT, deviceIds: [dev(1)] }, { dispatchedDeviceIds: [dev(1)], succeededDeviceIds: [dev(1)], failedDeviceIds: [], skippedOfflineDeviceIds: [] });
       const result = within(shown).getByTestId('flow-run-step-script-result');
-      expect(result).toHaveTextContent('This step only says that the script was sent. How it ended stands with the script.');
+      expect(result).toHaveTextContent('This step only shows that the script was sent. The result is in the runs of the script.');
       expect(await within(result).findByRole('link', { name: 'See all runs of this script' })).toHaveAttribute('href', `/scripts/${SCRIPT}/executions`);
     });
 
