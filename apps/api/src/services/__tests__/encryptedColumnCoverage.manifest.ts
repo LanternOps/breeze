@@ -29,7 +29,7 @@ export const SEAL_FUNCTIONS: Record<string, { calls: number; holds: Hold[] }> = 
   'apps/api/src/routes/google.ts#<top-level>': { calls: 1, holds: ['google_workspace_connections.service_account_key'] },
   'apps/api/src/routes/huntress.ts#<top-level>': { calls: 3, holds: ['huntress_integrations.api_key_encrypted', 'huntress_integrations.webhook_secret_encrypted', 'huntress_integrations.account_key_encrypted'] },
   'apps/api/src/routes/m365.ts#<top-level>': { calls: 1, holds: ['m365_connections.client_secret'] },
-  'apps/api/src/routes/pax8.ts#<top-level>': { calls: 3, holds: ['pax8_integrations.client_id_encrypted', 'pax8_integrations.client_secret_encrypted', 'pax8_integrations.webhook_secret_encrypted'] },
+  'apps/api/src/routes/pax8.ts#storeConnection': { calls: 3, holds: ['pax8_integrations.client_id_encrypted', 'pax8_integrations.client_secret_encrypted', 'pax8_integrations.webhook_secret_encrypted'] },
   'apps/api/src/routes/sentinelOne.ts#<top-level>': { calls: 1, holds: ['s1_integrations.api_token_encrypted'] },
   'apps/api/src/routes/sso.ts#<top-level>': { calls: 2, holds: ['sso_providers.client_secret'] },
   'apps/api/src/routes/sso.ts#handleSsoCallback': { calls: 8, holds: ['user_sso_identities.access_token', 'user_sso_identities.refresh_token', 'transient:redis:sso:pendinglink'] },

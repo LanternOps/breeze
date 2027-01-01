@@ -1602,9 +1602,7 @@ export default function ReportTemplates() {
       )}
 
       <div className="flex flex-wrap items-center gap-3">
-        <div className="flex min-h-10 min-w-0 items-center rounded-md border bg-background px-3 max-sm:w-full">
-          <SearchBox value={search} onChange={setSearch} scope={t('reports.reportTemplates.search')} wait={false} testId="report-templates-search" />
-        </div>
+        <SearchBox framed value={search} onChange={setSearch} scope={t('reports.reportTemplates.search')} wait={false} testId="report-templates-search" />
         <FilterSelect
           label={t('reports.reportsList.table.type')}
           value={typeFilter}

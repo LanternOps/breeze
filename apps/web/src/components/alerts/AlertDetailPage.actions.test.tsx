@@ -177,7 +177,7 @@ describe('AlertDetailPage: whose alert, and its tickets', () => {
     stored = { ...ALERT, orgName: 'Acme', siteId: 'site-1', siteName: 'Main office' };
     await open();
     expect(screen.getByRole('link', { name: 'Acme' })).toHaveAttribute('href', '/organizations/org-1');
-    expect(screen.getByRole('link', { name: 'Main office' })).toHaveAttribute('href', '/settings/sites/site-1');
+    expect(screen.getByRole('link', { name: 'Main office' })).toHaveAttribute('href', '/sites/site-1');
   });
 
   it('shows neither line nor empty link when the server sent no names', async () => {

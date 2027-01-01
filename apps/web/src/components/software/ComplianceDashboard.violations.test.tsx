@@ -266,7 +266,7 @@ describe('Recent violations: opening a policy', () => {
     expect(screen.queryByText('Edit Software Policy')).toBeNull();
   });
 
-  it('leaves an open form alone when the answer to a closed question comes late', async () => {
+  it('keeps the question open until the policy is switched off, and a form opened after it keeps what is typed', async () => {
     let deactivated!: (response: Response) => void;
     const serve = fetchMock.getMockImplementation()!;
     fetchMock.mockImplementation((url: string, init?: RequestInit) =>
@@ -277,11 +277,12 @@ describe('Recent violations: opening a policy', () => {
     const confirm = await screen.findByTestId('confirm-deactivate-policy');
     fireEvent.click(confirm);
     fireEvent.keyDown(confirm, { key: 'Escape' });
+    expect(screen.getByTestId('confirm-deactivate-policy')).toBeInTheDocument();
+    deactivated(json({ success: true }));
     await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
     fireEvent.click(button('violation-row-pol-2-d2', 'No Torrents'));
     await answer('pol-2', 'No Torrents');
     fireEvent.change(nameField(), { target: { value: 'No Torrents at all' } });
-    deactivated(json({ success: true }));
     await settle();
     expect(nameField()).toHaveValue('No Torrents at all');
   });

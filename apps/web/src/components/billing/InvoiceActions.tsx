@@ -30,6 +30,9 @@ type QueuedIssue = { kind: 'issue' | 'issueSend'; atFailureNonce: number };
 interface Props {
   detail: InvoiceDetailData;
   onChanged?: InvoiceReload;
+  /** The document was issued or deleted: what is still typed on the page cannot be saved
+   *  any more. Called before the page is read again or left. */
+  onDocumentDone?: () => void;
   /**
    * 'rail' — the stacked, full-width treatment inside the Detail summary column.
    * 'header' — the compact, inline treatment in the workspace header so the
@@ -49,6 +52,8 @@ interface Props {
    *  Issue refuses and names the field rather than queueing behind a save that
    *  is never coming. Null when everything is clean or genuinely saving. */
   unsavedFieldLabel?: string | null;
+  /** Brings that field into view. */
+  onShowUnsaved?: () => void;
   /** Bumped by the workspace on every editor save FAILURE. A failure can still
    *  produce "quiescence" (restored rows / cleared in-flight keys), so a
    *  queued Issue must cancel on this signal rather than fire. */
@@ -71,7 +76,7 @@ interface Props {
  * the detail view's busy state with the payment mutations and belongs with the
  * issued-lifecycle rail, not the header.
  */
-export default function InvoiceActions({ detail, onChanged, variant, savePending = false, unsavedFieldLabel = null, saveFailureNonce = 0, onIssueWhilePending, stale = false }: Props) {
+export default function InvoiceActions({ detail, onChanged, onDocumentDone, variant, savePending = false, unsavedFieldLabel = null, onShowUnsaved, saveFailureNonce = 0, onIssueWhilePending, stale = false }: Props) {
   const { t } = useTranslation('billing');
   const stableT = useStableT(t); // #3632: effect-safe translator; JSX keeps `t`
   const { can } = usePermissions();
@@ -201,11 +206,12 @@ export default function InvoiceActions({ detail, onChanged, variant, savePending
       // Always refresh: if issue succeeded but send threw, we still need to leave
       // the draft editor so a second click doesn't re-issue and hit 409 NOT_A_DRAFT.
       setIssueSendOpen(false);
+      if (done) onDocumentDone?.();
       // Issue stays off until the page has its answer.
       await refresh(done ? 'done' : undefined);
       setIssuing(false);
     }
-  }, [issuing, invoice.id, refresh, stableT]);
+  }, [issuing, invoice.id, refresh, onDocumentDone, stableT]);
 
   // Refuse a click (or a queued click reaching quiescence) that can only ever
   // wait on a save that isn't coming — name the field instead. Hoisted above
@@ -213,7 +219,8 @@ export default function InvoiceActions({ detail, onChanged, variant, savePending
   // re-check share one toast/message.
   const refuseForUnsaved = useCallback(() => {
     showToast({ type: 'warning', message: t('invoiceActions.issueBlockedUnsaved', { field: unsavedFieldLabel }) });
-  }, [unsavedFieldLabel, t]);
+    onShowUnsaved?.();
+  }, [unsavedFieldLabel, onShowUnsaved, t]);
 
   const refuseForStale = useCallback(() => {
     showToast({ type: 'warning', message: stableT('invoiceActions.staleHint') });
@@ -437,18 +444,20 @@ export default function InvoiceActions({ detail, onChanged, variant, savePending
         onUnauthorized: UNAUTHORIZED,
       });
       setDelOpen(false);
+      onDocumentDone?.();
       void navigateTo('/billing/invoices');
     } catch (err) {
       handleActionError(err, t('invoiceActions.deleteError'));
     } finally {
       setDeleting(false);
     }
-  }, [deleting, invoice.id, t]);
+  }, [deleting, invoice.id, onDocumentDone, t]);
 
   const header = variant === 'header';
   // Rail buttons stretch full-width and stack; header buttons size to content and
   // sit in a row. The class fragments below are the only thing the variant changes.
-  const layout = header ? 'flex flex-wrap items-center justify-end gap-2' : 'space-y-2';
+  // `contents`: the record header lays these out in one wrapping row with what stands beside them.
+  const layout = header ? 'contents' : 'space-y-2';
   const btnBase = header
     ? 'inline-flex items-center justify-center rounded-md px-3 py-2 text-sm font-medium'
     : 'inline-flex w-full items-center justify-center rounded-md px-4 py-2 text-sm font-medium';
@@ -624,11 +633,11 @@ export default function InvoiceActions({ detail, onChanged, variant, savePending
           // Visible in BOTH variants — a sighted keyboard user needs to see WHY the
           // highest-stakes buttons are disabled. Rendered LAST so in the header row
           // it wraps onto its own line BELOW the whole action cluster (never inline
-          // between buttons), right-aligned under the right-aligned buttons.
+          // between buttons).
           <p
             id={`invoice-no-visible-hint-${variant}`}
             data-testid="invoice-no-visible-hint"
-            className={header ? 'basis-full text-xs text-muted-foreground text-right' : 'text-center text-xs text-muted-foreground'}
+            className={header ? 'basis-full text-xs text-muted-foreground' : 'text-center text-xs text-muted-foreground'}
           >
             {t('invoiceActions.noVisibleLineHint')}
           </p>
@@ -642,7 +651,7 @@ export default function InvoiceActions({ detail, onChanged, variant, savePending
           <p
             id={heldHintId}
             data-testid={heldReason === 'stale' ? 'invoice-actions-stale-hint' : heldReason === 'saving' ? 'invoice-issue-saving-hint' : 'invoice-issue-unsaved-hint'}
-            className={header ? 'basis-full text-xs text-muted-foreground text-right' : 'text-center text-xs text-muted-foreground'}
+            className={header ? 'basis-full text-xs text-muted-foreground' : 'text-center text-xs text-muted-foreground'}
           >
             {heldReason === 'stale' ? t('invoiceActions.staleHint')
               : heldReason === 'saving' ? t('invoiceActions.savingHint')

@@ -116,7 +116,7 @@ describe('delivery deadline passed (#14316)', () => {
   });
 
   it('the description follows the effective status', () => {
-    expect(resolveExecutionStatusDescription('queued', 'offline', null, past, NOW)).toBe('statusDescription.failed');
+    expect(resolveExecutionStatusDescription('queued', 'offline', null, past, NOW)).toBe('statusDescription.notPickedUp');
     expect(resolveExecutionStatusDescription('queued', 'offline', null, future, NOW)).toBe('statusDescription.deviceOffline');
   });
 });
