@@ -7,6 +7,7 @@ import ScriptProvenancePanel from './ScriptProvenancePanel';
 import { ScriptScope } from './ScriptScope';
 import ScriptExecutionModal from './ScriptExecutionModal';
 import { useRunSites } from './useRunSites';
+import { useAskedLinks } from './useAskedLinks';
 import { followRun } from './followRun';
 import type { ScriptParameter } from './ScriptFormSchema';
 import type { Script } from './ScriptList';
@@ -248,6 +249,11 @@ function ScriptEditor({ scriptId: openedId }: ScriptEditPageProps) {
   };
 
   const cancel = useDiscardGuard({ dirty, busy: submitting || duplicating, onClose: () => setLeaving({ to: '/scripts' }) });
+  const links = useAskedLinks(dirty, (to) => setLeaving({ to }));
+
+  // The copy takes a moment: the question is the one of the page as it is then.
+  const askedLinks = useRef(links);
+  askedLinks.current = links;
 
   const duplicatingRef = useRef(false);
   // #4887: duplicate the script being edited and land on the new copy — the
@@ -270,10 +276,10 @@ function ScriptEditor({ scriptId: openedId }: ScriptEditPageProps) {
       // reset `duplicating`, with no toast and no navigation. Surface it
       // rather than assume the contract always holds.
       if (cloned?.id) {
-        // Typed while the copy was made: nobody gave that up, so the form's own guard asks, and the person can stay.
+        // Typed while the copy was made: nobody gave that up, so it is asked about, and the person can stay.
         const typedSince = dirtyRef.current && (!gaveUp || edits.current !== editsGivenUp);
         showToast({ message: typedSince ? t('scriptEditPage.toast.copyMade') : t('scriptEditPage.toast.duplicated'), type: 'success' });
-        if (typedSince) void navigateTo(`/scripts/${cloned.id}`);
+        if (typedSince) askedLinks.current.ask(`/scripts/${cloned.id}`);
         else setLeaving({ to: `/scripts/${cloned.id}` });
       } else showToast({ message: t('scriptEditPage.errors.duplicate'), type: 'error' });
     } catch (err) {
@@ -383,7 +389,7 @@ function ScriptEditor({ scriptId: openedId }: ScriptEditPageProps) {
     && (scriptScope.orgId !== null || mayWritePartnerWide);
 
   return (
-    <div className="space-y-6" data-testid="script-edit-page">
+    <div className="space-y-6" data-testid="script-edit-page" ref={links.root}>
       <Breadcrumbs items={[
         { label: t('scriptEditPage.breadcrumb.scripts'), href: '/scripts' },
         { label: isNew ? t('scriptEditPage.breadcrumb.new') : (storedName || t('scriptEditPage.breadcrumb.edit')) }
@@ -488,6 +494,7 @@ function ScriptEditor({ scriptId: openedId }: ScriptEditPageProps) {
       />
       {cancel.discardDialog}
       {duplicate.discardDialog}
+      {links.dialog}
     </div>
   );
 }

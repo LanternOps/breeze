@@ -346,7 +346,8 @@ describe('ScriptExecutionModal admission truth', () => {
 
     await execute();
 
-    await vi.waitFor(() => expect(screen.getByText('network unavailable')).toBeInTheDocument());
+    await vi.waitFor(() => expect(screen.getByTestId('script-execute-error')).toHaveTextContent('Execution failed'));
+    expect(screen.queryByText('network unavailable')).toBeNull();
     expect(screen.queryByText('No devices were admitted. Review the reasons below.')).toBeNull();
   });
 
