@@ -1,4 +1,4 @@
-import { fireEvent, render, renderHook, screen, waitFor } from '@testing-library/react';
+import { act, fireEvent, render, renderHook, screen, waitFor } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import '../../lib/i18n';
 
@@ -21,6 +21,7 @@ vi.mock('../../stores/orgStore', () => {
   return { useOrgStore: Object.assign((selector: (s: typeof state) => unknown) => selector(state), { getState: () => state, subscribe: () => () => {} }) };
 });
 
+import { encodeAlertsHash } from '../alerts/alertsHash';
 import AlertsPage from '../alerts/AlertsPage';
 import { listClassFromHash } from '../devices/list/DeviceListView';
 import { tabQuery, type LiveTab } from '../tickets/ticketsPageHash';
@@ -44,7 +45,7 @@ function opened(dest: OrgSwitcherDestination, over: Partial<React.ComponentProps
   );
   fireEvent.click(screen.getByTestId(`org-switcher-dest-${dest}`));
   unmount();
-  expect(onDestination).toHaveBeenCalledWith('org-b', expect.any(String));
+  expect(onDestination).toHaveBeenCalledWith(over.org?.id ?? 'org-b', expect.any(String));
   return onDestination.mock.calls[0]![1] as string;
 }
 
@@ -69,11 +70,27 @@ describe('a line with a number opens the rows that it counts', () => {
     expect(window.location.search).toBe('');
   });
 
-  // From /alerts itself a change of only the hash swaps no page: the list of the former organization would stay.
-  it('"3 critical" is another address than any the Alerts page rests on, so that page is loaded anew', () => {
-    const target = new URL(opened('alerts'), 'http://localhost');
-    expect(target.pathname).toBe('/alerts');
-    expect(target.search).toBe('?orgId=org-b');
+  // From Alerts under another organization a change of only the hash swaps no page: the former list would stay.
+  it('"3 critical" from Alerts under another organization is another address, not only another hash', () => {
+    window.history.replaceState(null, '', '/alerts');
+    const target = new URL(opened('alerts', { org: { ...ORG, id: 'org-c' } }), 'http://localhost');
+    expect(target.pathname + target.search).toBe('/alerts?orgId=org-c');
+  });
+
+  // The router still holds the `?orgId=` that the page took off the first time, and would swap nothing.
+  it('"3 critical" again, after the filter was changed on Alerts: the open list shows the critical ones again', async () => {
+    window.history.replaceState(null, '', `/alerts${encodeAlertsHash({ severity: ['low'] })}`);
+    render(<AlertsPage />);
+    const listed = () => fetchMock.mock.calls.map(([url]) => String(url)).filter((url) => url.startsWith('/alerts?'));
+    await waitFor(() => expect(listed().length).toBeGreaterThan(0));
+    const before = listed().length;
+    const [path, hash] = opened('alerts').split('#');
+    expect(path).toBe('/alerts');
+    act(() => { window.location.hash = hash!; });
+    await waitFor(() => expect(listed().length).toBeGreaterThan(before));
+    const asked = new URLSearchParams(listed().at(-1)!.split('?')[1]);
+    expect(asked.get('status')).toBe('active,acknowledged');
+    expect(asked.get('severity')).toBe('critical');
   });
 
   it('"2 open": the Open queue without a filter', () => {

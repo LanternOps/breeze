@@ -1,7 +1,7 @@
 import type { ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Bell, CreditCard, LayoutDashboard, MapPin, Monitor, Ticket, type LucideIcon } from 'lucide-react';
-import type { Organization } from '@/stores/orgStore';
+import { useOrgStore, type Organization } from '@/stores/orgStore';
 import { formatAddress } from '@/lib/formatAddress';
 import type { OrgSummary } from '@/components/organizations/record/orgRecordFetch';
 import { OrgStatusBadge } from './OrgStatusGlyphs';
@@ -135,7 +135,10 @@ export default function OrgSwitcherPane({
               type="button"
               data-testid={`org-switcher-dest-${dest}`}
               aria-label={[label, org.name, count?.text].filter(Boolean).join(', ')}
-              onClick={() => onDestination(org.id, destinationTarget(dest, org.id, { criticalAlerts }))}
+              onClick={() => onDestination(org.id, destinationTarget(dest, org.id, {
+                criticalAlerts,
+                alertsAreOpen: window.location.pathname === '/alerts' && useOrgStore.getState().currentOrgId === org.id,
+              }))}
               className="flex w-full items-center gap-2 rounded-md px-2 py-1.5 text-left text-sm hover:bg-muted focus-visible:bg-muted"
             >
               <Icon className="h-4 w-4 shrink-0 text-muted-foreground" />

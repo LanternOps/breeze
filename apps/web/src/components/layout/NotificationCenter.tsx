@@ -303,6 +303,7 @@ export default function NotificationCenter() {
   const lastAsked = useRef(0);
   const lastAnswered = useRef(0);
   const changing = useRef(0);
+  const mustReadAgain = useRef(false);
   const [notifications, setNotifications] = useState<NotificationItem[]>([]);
   // Unread and stored rows that the loaded page does not hold; null when the
   // server did not count them.
@@ -521,6 +522,7 @@ export default function NotificationCenter() {
   /** Sends a change whose result is already on screen, and takes it back if it fails. */
   const change = async (method: 'PATCH' | 'DELETE', body: unknown, undo: () => void) => {
     changing.current += 1;
+    let failed = false;
     try {
       await runAction({
         request: () => method === 'DELETE'
@@ -531,10 +533,14 @@ export default function NotificationCenter() {
     } catch {
       // `runAction` said what went wrong, or the sign-in redirect is under way.
       undo();
+      failed = true;
     } finally {
       changing.current -= 1;
-      // Reads from before or during the change do not count: make up for them.
-      if (changing.current === 0 && lastAsked.current > lastAnswered.current) {
+      if (failed) mustReadAgain.current = true;
+      // Reads from before or during the change do not count: make up for them. After
+      // a failure only the server knows how the rows stand.
+      if (changing.current === 0 && (mustReadAgain.current || lastAsked.current > lastAnswered.current)) {
+        mustReadAgain.current = false;
         lastAnswered.current = lastAsked.current;
         void fetchNotifications();
       }
@@ -552,7 +558,10 @@ export default function NotificationCenter() {
       )
     );
 
-    await change('PATCH', { ids: [id], read }, () => setNotifications(previous));
+    await change('PATCH', { ids: [id], read }, () => {
+      // Only this row: another change may have gone through meanwhile.
+      setNotifications((now) => now.map((row) => (row.id === id ? { ...row, read: !read } : row)));
+    });
   };
 
   const markAllRead = async () => {

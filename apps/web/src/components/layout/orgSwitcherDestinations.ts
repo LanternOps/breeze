@@ -20,13 +20,14 @@ export type OrgSwitcherDestination = (typeof ORG_SWITCHER_DESTINATIONS)[number];
 /**
  * The address of a destination. `criticalAlerts` is the number the line shows,
  * if it shows one: it then opens those rows (`services/orgSummary.ts` counts the
- * active and the acknowledged ones). The other numbers are what their page lists
+ * active and the acknowledged ones). `alertsAreOpen`: the page shown is Alerts of
+ * this organization. The other numbers are what their page lists
  * by itself: the devices with an agent, the Open queue, the sites.
  */
 export function destinationTarget(
   dest: OrgSwitcherDestination,
   orgId: string,
-  { criticalAlerts = 0 }: { criticalAlerts?: number } = {},
+  { criticalAlerts = 0, alertsAreOpen = false }: { criticalAlerts?: number; alertsAreOpen?: boolean } = {},
 ): string {
   // The id can come from a form field.
   const id = encodeURIComponent(orgId);
@@ -40,9 +41,11 @@ export function destinationTarget(
       return '/tickets';
     case 'alerts':
       if (criticalAlerts === 0) return '/alerts';
-      // With the organization in it the address differs from the page's own by more
-      // than the hash, so Alerts is loaded anew also from Alerts; it then drops `orgId`.
-      return `/alerts?orgId=${id}${encodeAlertsHash({ status: ['active', 'acknowledged'], severity: ['critical'] })}`;
+      // From Alerts of another organization only an address that differs by more than
+      // the hash loads the page anew; it drops `orgId` itself. On Alerts of this one
+      // the open list follows the hash, and the router, which still holds the
+      // dropped `orgId`, would take a second such address for a move within the page.
+      return `/alerts${alertsAreOpen ? '' : `?orgId=${id}`}${encodeAlertsHash({ status: ['active', 'acknowledged'], severity: ['critical'] })}`;
     case 'sites':
       return `${organization}#sites`;
     case 'billing':

@@ -128,7 +128,7 @@ it.each([
   ['Clear all', 'The notifications could not be cleared'],
 ])('keeps the rows when "%s" fails, and says so', async (action, message) => {
   await openWith(list(row('a')));
-  fetchMock.mockResolvedValueOnce(answer(500));
+  fetchMock.mockResolvedValueOnce(answer(500)).mockResolvedValueOnce(list(row('a')));
   await userEvent.click(screen.getByRole('button', { name: action }));
   if (action === 'Clear all') await userEvent.click(screen.getByRole('button', { name: /confirm|clear/i }));
   await vi.waitFor(() => expect(showToast).toHaveBeenCalledWith(expect.objectContaining({ type: 'error', message })));
@@ -147,4 +147,26 @@ it('does not show a row as unread again because an answer from before the click 
   expect(bell()).toHaveAccessibleName('Notifications');
   // The read that was dropped is made up for.
   expect(screen.getByText('Title b')).toBeInTheDocument();
+});
+
+it('takes back only the change that failed when two are under way', async () => {
+  await openWith(list(row('a'), row('b')));
+  const first = pending();
+  fetchMock.mockReturnValueOnce(first.promise).mockResolvedValueOnce(answer(200));
+  await userEvent.click(screen.getAllByRole('button', { name: 'Mark read' })[0]!);
+  await userEvent.click(screen.getByRole('button', { name: 'Mark read' }));
+  expect(bell()).toHaveAccessibleName('Notifications');
+  // The read after the failure is still on its way.
+  fetchMock.mockReturnValueOnce(pending().promise);
+  await act(async () => { first.settle(answer(500)); });
+  expect(bell()).toHaveAccessibleName('Notifications, 1 unread');
+});
+
+it('asks the server how the rows stand after a change that failed', async () => {
+  await openWith(list(row('a')));
+  // The server may have saved it all the same.
+  fetchMock.mockRejectedValueOnce(new TypeError('Failed to fetch')).mockResolvedValueOnce(list(row('a', true)));
+  await userEvent.click(screen.getByRole('button', { name: 'Mark read' }));
+  await vi.waitFor(() => expect(bell()).toHaveAccessibleName('Notifications'));
+  expect(fetchMock).toHaveBeenCalledTimes(3);
 });
