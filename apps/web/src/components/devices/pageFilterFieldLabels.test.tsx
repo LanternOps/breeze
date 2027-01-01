@@ -37,6 +37,7 @@ import { edrFilterFields } from '../security/edr/edrFilter';
 import { threatFilterFields } from '../security/threatFilterCatalog';
 import { findingFilterFields } from '../security/threats/findingFilters';
 import { NOT_REPORTED_CONDITION } from '../security/securityDeviceList';
+import { discoveryJobFilterFields, discoveryProfileFilterFields, networkChangeFilterFields } from '../discovery/discoveryFilterFields';
 import { networkAssetFilterFields } from '../networkAssets/networkAssetFilters';
 import { printerFilterFields } from '../networkAssets/printerFilters';
 import { invoiceFilterFields } from '../billing/invoiceListFilter';
@@ -118,6 +119,22 @@ const FACTORIES: Record<string, { factory: Factory; ns: string }> = {
       networks: [{ cidr: '192.0.2.0/24', orgName: 'Acme' }],
     }, null),
     ns: 'networkAssets',
+  },
+  discoveryProfileFilterFields: {
+    factory: (t) => discoveryProfileFilterFields(t, { profileNames: { p1: 'Weekly scan' }, profileNamesState: 'known', askedProfile: 'gone' }),
+    ns: 'discovery',
+  },
+  discoveryJobFilterFields: {
+    factory: (t) => discoveryJobFilterFields(t, {
+      profileNames: { p1: 'Weekly scan' }, profileNamesState: 'known', askedProfile: 'gone', subnets: ['192.0.2.0/24'],
+    }),
+    ns: 'discovery',
+  },
+  networkChangeFilterFields: {
+    factory: (t) => networkChangeFilterFields(t, {
+      profileNames: { p1: 'Weekly scan' }, profileNamesState: 'known', askedProfile: 'gone', baseline: { id: 'b1', subnet: null },
+    }),
+    ns: 'discovery',
   },
   printerFilterFields: {
     factory: (t) => printerFilterFields(t, {

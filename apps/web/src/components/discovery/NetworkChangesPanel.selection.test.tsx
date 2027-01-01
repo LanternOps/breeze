@@ -1,8 +1,10 @@
 import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import '@/lib/i18n';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import NetworkChangesPanel from './NetworkChangesPanel';
 import { fetchWithAuth } from '../../stores/auth';
+import { rowAction } from './rowActionsTestKit';
 
 vi.mock('../../lib/permissions', () => ({ usePermissions: () => ({ permissions: [], can: () => true }) }));
 vi.mock('../../stores/auth', async (importOriginal) => ({
@@ -29,8 +31,11 @@ const all = () => table().getAllByRole('checkbox')[0] as HTMLInputElement;
 const sent = () => fetchMock.mock.calls
   .filter(([url]) => String(url).endsWith('/bulk-acknowledge'))
   .map(([, init]) => (JSON.parse(String(init?.body)) as { eventIds: string[] }).eventIds);
-const press = async () => { await act(async () => { fireEvent.click(screen.getByText('Acknowledge Selected')); }); };
-const settled = () => act(async () => { await new Promise((done) => setTimeout(done, 0)); });
+const ticked = () => screen.queryByTestId('network-changes-bulk');
+/** Opens the question of the bulk bar and says yes to it. */
+const ask = () => fireEvent.click(screen.getByTestId('network-changes-bulk-action-acknowledge'));
+const confirm = async () => { await act(async () => { fireEvent.click(await screen.findByTestId('changes-acknowledge-confirm')); }); };
+const press = async () => { ask(); await confirm(); };
 
 beforeEach(async () => {
   window.location.hash = '#changes&changes.ack=all';
@@ -62,7 +67,7 @@ describe('changes that are acknowledged together', () => {
   it('sends all that are not acknowledged yet', async () => {
     fireEvent.click(all());
     expect(box(3)).not.toBeChecked();
-    expect(screen.getByText('4 unacknowledged event(s) selected')).toBeInTheDocument();
+    expect(ticked()).toHaveTextContent('4 selected');
     await press();
     expect(sent()).toEqual([['evt-1', 'evt-2', 'evt-4', 'evt-5']]);
   });
@@ -101,9 +106,9 @@ describe('one tick for all changes', () => {
     expect(sent()).toEqual([['evt-2', 'evt-4', 'evt-5']]);
   });
 
-  it('is offered above the cards of a phone too', () => {
+  it('follows the ticks that are set on the cards of a phone', () => {
     const cards = within(screen.getByTestId('responsive-table-cards'));
-    fireEvent.click(cards.getByRole('checkbox', { name: 'Select all' }));
+    for (const n of [1, 2, 4, 5]) fireEvent.click(cards.getByRole('checkbox', { name: `Select host-${n}` }));
     expect(all()).toBeChecked();
   });
 
@@ -112,7 +117,7 @@ describe('one tick for all changes', () => {
     rows = rows.map((row) => (row.id === 'evt-1' ? { ...row, acknowledged: true } : row));
     fireEvent.click(screen.getByRole('button', { name: 'Refresh' }));
     await waitFor(() => expect(box(1)).toBeDisabled());
-    expect(box(1)).not.toBeChecked();
+    await waitFor(() => expect(box(1)).not.toBeChecked());
   });
 
   it('keeps no tick under another filter', async () => {
@@ -122,15 +127,14 @@ describe('one tick for all changes', () => {
     await waitFor(() => expect(box(1)).not.toBeChecked());
   });
 
-  it('keeps a tick that was made while others were being acknowledged', async () => {
-    releaseAck = () => {};
+  it('takes the ticks off what was acknowledged, and the bar with them', async () => {
+    expect(ticked()).toBeNull();
     fireEvent.click(box(1));
+    expect(ticked()).not.toBeNull();
     await press();
-    fireEvent.click(box(5));
-    releaseAck!();
-    await settled();
     await waitFor(() => expect(box(1)).toBeDisabled());
-    expect(box(5)).toBeChecked();
+    expect(box(1)).not.toBeChecked();
+    expect(ticked()).toBeNull();
   });
 
   it('names the event of each tick', () => {
@@ -150,17 +154,63 @@ it('until the answer for the present filter is there, nothing of the former one 
   window.location.hash = '#changes&changes.ack=all&changes.type=new_device';
   await waitFor(() => expect(String(fetchMock.mock.calls.at(-1)![0])).toContain('eventType=new_device'));
   expect(box(1)).toBeDisabled();
-  expect(all()).toBeDisabled();
   fireEvent.click(box(1));
-  expect(screen.getByText('0 unacknowledged event(s) selected')).toBeInTheDocument();
-  expect(screen.getByRole('button', { name: 'Acknowledge Selected' })).toBeDisabled();
-  for (const name of ['Ack', 'Link']) {
-    for (const button of within(tableRow(1)!).getAllByRole('button', { name })) expect(button).toBeDisabled();
-  }
+  fireEvent.click(all());
+  expect(ticked()).toBeNull();
+  for (const name of ['Ack', 'Link']) expect(rowAction(name)).toHaveAttribute('aria-disabled', 'true');
+  fireEvent.keyDown(screen.getByRole('menu'), { key: 'Escape' });
   await act(async () => { answer(); await held; });
   await waitFor(() => expect(box(1)).toBeEnabled());
-  expect(within(tableRow(1)!).getByRole('button', { name: 'Ack' })).toBeEnabled();
+  expect(rowAction('Ack')).not.toHaveAttribute('aria-disabled', 'true');
+  fireEvent.keyDown(screen.getByRole('menu'), { key: 'Escape' });
   fireEvent.click(box(1));
   await press();
   expect(sent()).toEqual([['evt-1']]);
+});
+
+describe('the question before several changes are acknowledged', () => {
+  const question = () => within(screen.getByRole('dialog'));
+
+  it('names them, and sends nothing until it is answered', async () => {
+    fireEvent.click(box(1));
+    fireEvent.click(box(4));
+    ask();
+    expect(await screen.findByRole('dialog')).toHaveAccessibleName('Acknowledge the ticked events (2)');
+    expect(question().getByText('host-1')).toBeInTheDocument();
+    expect(question().getByText('host-4')).toBeInTheDocument();
+    expect(question().queryByText('host-2')).toBeNull();
+    expect(sent()).toEqual([]);
+    fireEvent.click(question().getByRole('button', { name: 'Cancel' }));
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+    expect(box(1)).toBeChecked();
+    expect(sent()).toEqual([]);
+  });
+
+  it('sends the note that was written in it, which outlives a closed question', async () => {
+    fireEvent.click(box(1));
+    ask();
+    fireEvent.change(await screen.findByLabelText('Note for all of them (optional)'), { target: { value: ' planned move ' } });
+    fireEvent.click(question().getByRole('button', { name: 'Cancel' }));
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+    await press();
+    const [, init] = fetchMock.mock.calls.find(([url]) => String(url).endsWith('/bulk-acknowledge'))!;
+    expect(JSON.parse(String(init?.body))).toEqual({ eventIds: ['evt-1'], notes: 'planned move' });
+    await waitFor(() => expect(box(1)).toBeDisabled());
+    fireEvent.click(box(2));
+    ask();
+    expect(await screen.findByLabelText('Note for all of them (optional)')).toHaveValue('');
+  });
+
+  it('cannot be closed or answered twice while it is being sent', async () => {
+    releaseAck = () => {};
+    fireEvent.click(box(1));
+    await press();
+    expect(question().getByRole('button', { name: 'Cancel' })).toBeDisabled();
+    await confirm();
+    fireEvent.keyDown(screen.getByRole('dialog'), { key: 'Escape' });
+    expect(screen.getByRole('dialog')).toBeInTheDocument();
+    expect(sent()).toHaveLength(1);
+    await act(async () => { releaseAck!(); });
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+  });
 });
