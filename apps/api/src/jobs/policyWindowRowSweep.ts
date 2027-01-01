@@ -411,7 +411,7 @@ function reportFailures(failures: ReadonlyArray<{ id: string; cause: string }>):
 /**
  * One run. Opens its own transactions, so the caller holds none: one for the
  * list, then one for each row. Returns how many rows it ended or gave back to
- * waiting.
+ * waiting. Throws when it could not read a row, after it reported the rest.
  */
 export async function sweepPolicyWindowRows(options: { limit?: number } = {}): Promise<number> {
   const limit = options.limit ?? POLICY_WINDOW_SWEEP_BATCH;
@@ -422,20 +422,20 @@ export async function sweepPolicyWindowRows(options: { limit?: number } = {}): P
   const pastLimit = new Map<OpenState, number>();
   const failures: Array<{ id: string; cause: string }> = [];
   let ended = 0;
-  let stopped = false;
+  let stoppedBy: string | null = null;
   for (const id of ids) {
     resumeAfter = id;
     const { done, errors, readable } = await endOne(id);
+    if (!readable) {
+      // The database, not this row: the others would each wait for the same error.
+      stoppedBy = causeOf(errors[0]);
+      break;
+    }
     for (const err of errors) failures.push({ id, cause: causeOf(err) });
     if (done !== null) ended++;
     if (done !== null && done !== 'by_its_rule') pastLimit.set(done, (pastLimit.get(done) ?? 0) + 1);
-    if (!readable) {
-      // The database, not this row: the others would each wait for the same error.
-      stopped = true;
-      break;
-    }
   }
-  if (ids.length < limit && !stopped) resumeAfter = null;
+  if (ids.length < limit && stoppedBy === null) resumeAfter = null;
 
   if (failures.length > 0) reportFailures(failures);
   if (pastLimit.size > 0) {
@@ -445,5 +445,6 @@ export async function sweepPolicyWindowRows(options: { limit?: number } = {}): P
       + [...pastLimit].map(([state, count]) => `${state}=${count}`).join(', '),
     );
   }
+  if (stoppedBy !== null) throw new Error(`The sweep stopped at a row that it could not read (${stoppedBy}), after ${ended} that it ended`);
   return ended;
 }

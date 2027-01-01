@@ -579,6 +579,15 @@ describe('a row whose command has ended or is gone', () => {
     expect((await command(open.commandId)).status).toBe('cancelled');
   });
 
+  runDb('a success of an earlier attempt without an exit code, and one whose command names no attempt', async () => {
+    const rows = await installs(['handed_over', 'handed_over']) as [Install, Install];
+    await close(rows[0], 'completed', { status: 'completed' });
+    await close(rows[1], 'completed', { status: 'completed', exitCode: null }, { payload: { deploymentId: rows[1].deploymentId } });
+    for (const install of rows) await setRow(install.resultId, { retryCount: 1 });
+    await reapRows();
+    for (const install of rows) expect(await result(install.resultId)).toMatchObject({ status: 'completed', retryCount: 1 });
+  });
+
   for (const transport of TRANSPORTS) {
     runDb(`the row names the command of an earlier attempt that succeeded: the software is there, so the row is completed (${transport})`, async () => {
       const [started, waiting, later] = await installs(['handed_over', 'handed_over', 'handed_over']) as [Install, Install, Install];
@@ -834,9 +843,14 @@ describe('both arrivals', () => {
     await pass(TIMEOUT);
     const logged = vi.spyOn(console, 'error').mockImplementation(() => undefined);
     stops.beforeRowIsTaken = async () => { throw new TypeError('no connection'); };
-    expect(await sweep()).toBe(0);
-    expect(logged.mock.calls).toEqual([[`[PolicyWindowRowSweep] Could not end 1 deployment results (TypeError): ${rows[0]!.resultId}`]]);
+    // The reaper counts the domain as failed.
+    expect((await runStaleCommandReaperCycle())[SWEEP]).toBe(-1);
+    expect(logged.mock.calls).toEqual([[
+      '[StaleCommandReaper] Error reaping policyWindowRows:',
+      expect.objectContaining({ message: 'The sweep stopped at a row that it could not read (TypeError), after 0 that it ended' }),
+    ], [expect.stringMatching(/^\[StaleCommandReaper\] 1\/\d+ domains failed:$/), SWEEP]]);
     logged.mockRestore();
+    for (const { resultId } of rows) expect((await result(resultId)).status).toBe('pending');
     expect(await sweep()).toBe(2);
     expect(await sweep()).toBe(1);
   });
