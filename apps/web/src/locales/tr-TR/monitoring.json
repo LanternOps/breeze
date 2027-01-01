@@ -238,6 +238,7 @@
       "site": "Konum",
       "noSite": "Site yok",
       "sitesFailed": "Siteler yüklenemedi.",
+      "noSiteToTest": "Bu kuruluşta siteniz yok, bu nedenle test edilecek bir uyarı da yok.",
       "manage": "Teslimatı yönet",
       "draft": "Önizleme düzenleyicideki güncel değerleri kullanır.",
       "skipped": "Atlandı {{name}}: {{reason}}",

@@ -292,7 +292,7 @@ export default function NotificationChannelList({
             {hasNoChannelsAtAll ? (
               <>
                 <p className="text-sm text-muted-foreground">
-                  {t('notificationChannelList.noChannelsYet')}
+                  {onCreate ? t('notificationChannelList.noChannelsYet') : t('notificationChannelsPage.noChannelsConfiguredYet')}
                 </p>
                 {onCreate && (
                   <button

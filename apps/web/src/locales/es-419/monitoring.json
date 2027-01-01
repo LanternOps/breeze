@@ -238,6 +238,7 @@
       "site": "Sitio",
       "noSite": "Sin sitio",
       "sitesFailed": "No se pudieron cargar los sitios.",
+      "noSiteToTest": "No tiene ningún sitio en esta organización, por lo que no hay ninguna alerta que probar.",
       "manage": "Administrar la entrega",
       "draft": "La vista previa usa los valores actuales del editor.",
       "skipped": "Omitido {{name}}: {{reason}}",

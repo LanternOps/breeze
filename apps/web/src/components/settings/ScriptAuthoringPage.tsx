@@ -33,6 +33,8 @@ import { useStableT } from '@/lib/i18n/useStableT';
 import ModelDefaultsLink from './aiModels/ModelDefaultsLink';
 import McpProposalCeilingCard from './McpProposalCeilingCard';
 import { UnsavedFormsContext, useUnsavedForms } from './unsavedForms';
+import { useCloseWhenSiteLimited, useSiteLimit } from '@/lib/siteLimit';
+import SiteLimitNotice from '../shared/SiteLimitNotice';
 import PermissionFieldset, { useMayChange } from './PermissionFieldset';
 import { OrgName } from './OrgName';
 
@@ -210,6 +212,7 @@ async function discoverReauthTierOrNull(): Promise<ReauthTier | null> {
 export default function ScriptAuthoringPage() {
   const { t } = useTranslation('settings');
   const mayChange = useMayChange('ai_agents', 'write');
+  const siteLimited = useSiteLimit() === 'limited';
   const mayDecide = useMayChange('approvals', 'decide');
   const stableT = useStableT(t); // #3632: effect-safe translator; JSX keeps `t`
   const orgScope = useOrgScope();
@@ -599,9 +602,18 @@ export default function ScriptAuthoringPage() {
     }
   }, [orgId, reauthTier, mintLaneGrant, ensureReauthTier, resetCode, t]);
 
+  const orgDirty = !!orgDraft && !!effective && savedForm(orgDraft) !== savedForm(orgDraftFromPolicy(orgPolicy, effective));
+  // These settings hold for the whole organization. What was typed before the limit was known goes back to what is saved.
+  useCloseWhenSiteLimited(siteLimited, orgDirty || orgWideningStepUpOpen || reauthCode !== '' || orgError !== null, () => {
+    if (effective) setOrgDraft(orgDraftFromPolicy(orgPolicy, effective));
+    setOrgWideningStepUpOpen(false);
+    setReauthCode('');
+    setOrgError(null);
+  });
+
   const { register } = useUnsavedForms({
     dirty:
-      (!!orgDraft && !!effective && savedForm(orgDraft) !== savedForm(orgDraftFromPolicy(orgPolicy, effective)))
+      orgDirty
       || (partnerCanManage && !!partnerDraft && savedForm(partnerDraft) !== savedForm(partnerDraftFromPolicy(partnerPolicy))),
   });
 
@@ -767,10 +779,12 @@ export default function ScriptAuthoringPage() {
           <p className="text-xs text-amber-600 dark:text-amber-400 italic">{t('scriptAuthoringPage.partnerCard.missing')}</p>
         )}
 
+        {siteLimited && mayChange && orgId && <SiteLimitNotice about="scriptAuthoring" />}
+
         {!orgId ? (
           <p className="text-sm text-muted-foreground">{t('scriptAuthoringPage.orgCard.noOrgSelected')}</p>
         ) : !orgDraft || !effective ? null : (
-          <PermissionFieldset allowed={mayChange} className="space-y-4">
+          <PermissionFieldset allowed={mayChange && !siteLimited} note={!mayChange} className="space-y-4">
             <label className="flex items-center gap-2 text-sm">
               <input
                 type="checkbox"
@@ -908,7 +922,7 @@ export default function ScriptAuthoringPage() {
             {orgError && (
               <div className="rounded-md border border-destructive/40 bg-destructive/10 p-3 text-sm text-destructive" role="alert" data-testid="script-org-error">{orgError}</div>
             )}
-            <div className="flex items-center gap-3">
+            {!siteLimited && <div className="flex items-center gap-3">
               <button
                 type="button"
                 data-testid="script-authoring-save"
@@ -919,7 +933,7 @@ export default function ScriptAuthoringPage() {
                 {orgSaving ? <Loader2 className="h-4 w-4 animate-spin" /> : <Save className="h-4 w-4" />}
                 {t('scriptAuthoringPage.save')}
               </button>
-            </div>
+            </div>}
           </PermissionFieldset>
         )}
       </div>

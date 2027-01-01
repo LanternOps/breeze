@@ -16,14 +16,21 @@ vi.mock('@/lib/listPreferences', () => ({ saveListPreferences: vi.fn((_id: strin
 vi.mock('@/components/shared/Toast', () => ({ showToast: vi.fn() }));
 vi.mock('@/components/alerts/AlertsTabStrip', () => ({ default: () => null }));
 
+import AiAgentsPage from '@/components/settings/AiAgentsPage';
 import AiForOfficePage from '@/components/clientAi/AiForOfficePage';
+import ConfigurationPoliciesPage from '@/components/configurationPolicies/ConfigurationPoliciesPage';
 import CustomFieldsPage from '@/components/settings/CustomFieldsPage';
 import DeliveryPage from '@/components/alerts/DeliveryPage';
 import DetectionRulesPage from '@/components/security/detectionRules/DetectionRulesPage';
 import DnsSecurityPage from '@/components/dnsSecurity/DnsSecurityPage';
+import GoogleWorkspaceIntegration from '@/components/integrations/GoogleWorkspaceIntegration';
+import M365TenantSection from '@/components/integrations/M365TenantSection';
+import OrgAiDataPolicyCard from '@/components/settings/OrgAiDataPolicyCard';
 import PamRulesTab from '@/components/pam/PamRulesTab';
 import PamSignerGroupsTab from '@/components/pam/PamSignerGroupsTab';
 import PeripheralPage from '@/components/peripherals/PeripheralPage';
+import PermissionFieldset, { useMayChange } from '@/components/settings/PermissionFieldset';
+import ScriptAuthoringPage from '@/components/settings/ScriptAuthoringPage';
 import { useAuthStore } from '@/stores/auth';
 import { runLogoutHooks } from '@/stores/logoutHooks';
 import { useOrgStore } from '@/stores/orgStore';
@@ -37,6 +44,59 @@ const ruleSet = {
   currentVersion: 1, publishedVersion: 1, publishedSha256: null, publishedAt: AT, publishedEngine: null, stale: false, ruleCount: 1, createdAt: AT, updatedAt: AT,
 };
 const yaraRule = { id: 'rule-1', name: 'Dropper', source: 'rule Dropper {}', severity: 'high', tags: [], enabled: true, compileError: null, createdAt: AT, updatedAt: AT };
+
+const agent = {
+  id: 'a1', kind: 'patch', name: 'Night patcher', enabled: true, mode: 'shadow', orgId: ORG, partnerId: null, ownerScope: 'organization', allOrgs: false,
+  supportedModes: ['off', 'shadow'], disabledAt: null, triggers: { respectMaintenanceWindows: true }, recipients: { userIds: [], roleIds: [] },
+  openCircuits: [{ orgId: ORG, orgName: 'Northwind', openedAt: AT, openedReason: 'Three failures' }],
+};
+const graduation = (opKey: string, state: string) => ({
+  opKey, namespace: 'policy_key', state, blockedReason: null, promotedAt: state === 'promoted' ? AT : null, demotedAt: null, demoteReason: null,
+  window: { executed: 41, verified: 22, sweepVerified: 11, sweepExecuted: 14, failed: 3, recurred: 7, firstVerifiedAt: AT },
+});
+const scriptPolicy = {
+  proposingEnabled: true, unattendedEnabled: true, maxUnattendedRiskTier: 'low', unattendedAllowedClasses: ['temp_files'], maxUnattendedPerHour: 5,
+  protectedResources: { services: ['spooler'], paths: [], registryKeys: [], deviceTags: [] }, unattendedEnabledAt: AT,
+};
+const aiData = {
+  deviceFileReadLevel: 'no_user_profiles', toolOutputRetentionDays: 90, transcriptRetentionDays: 365,
+  source: { deviceFileReadLevel: 'partner', toolOutputRetentionDays: 'default', transcriptRetentionDays: 'partner' },
+};
+const grants = (list: [string, string][]) => list.map(([appRoleId, value]) => ({ resourceApplicationId: '00000003-0000-0000-c000-000000000000', appRoleId, value }));
+const READ_GRANTS = grants([
+  ['9a5d68dd-52b0-4cc2-bd40-abcf44ac3a30', 'Application.Read.All'], ['b0afded3-3588-46d8-8b3d-9842eff778da', 'AuditLog.Read.All'],
+  ['5e1e9171-754d-478c-812c-f1755a9a4c2d', 'AuditLogsQuery.Read.All'], ['7438b122-aefc-4978-80ed-43db9fcc7715', 'Device.Read.All'],
+  ['dc377aa6-52d8-4e23-b271-2a7ae04cedf3', 'DeviceManagementConfiguration.Read.All'], ['2f51be20-0bb4-4fed-bf7b-db946066c75e', 'DeviceManagementManagedDevices.Read.All'],
+  ['5b567255-7703-4780-807c-7be8301ae99b', 'Group.Read.All'], ['498476ce-e0fe-48b0-b801-37ba7e2685c6', 'Organization.Read.All'],
+  ['246dd0d5-5bd0-4def-940b-0421030a5b68', 'Policy.Read.All'], ['483bed4a-2ad3-4361-a73b-c83ccdbdc53c', 'RoleManagement.Read.Directory'],
+  ['bf394140-e372-4bf9-a898-299cfc7564e5', 'SecurityEvents.Read.All'], ['332a536c-c7ef-4017-ab91-336970924f0d', 'Sites.Read.All'],
+  ['df021288-bdef-4463-88db-98f22de89214', 'User.Read.All'],
+]);
+const ACTIONS_GRANTS = grants([
+  ['741f803b-c850-494e-b5df-cde7c675a1ca', 'User.ReadWrite.All'], ['cc117bb9-00cf-4eb8-b580-ea2a878fe8f7', 'User-PasswordProfile.ReadWrite.All'],
+  ['77f3a031-c388-4f99-b373-dc68676a979e', 'User.RevokeSessions.All'], ['dbaae8cf-10b5-4b86-a4a1-f871c94c6695', 'GroupMember.ReadWrite.All'],
+  ['5b07b0dd-2377-4e44-a38d-703f09a0dc3c', 'DeviceManagementManagedDevices.PrivilegedOperations.All'], ['6931bccd-447a-43d1-b442-00a195474933', 'MailboxSettings.ReadWrite'],
+  ['498476ce-e0fe-48b0-b801-37ba7e2685c6', 'Organization.Read.All'],
+]);
+/** A Microsoft 365 profile as the server sends it, connected to a tenant or not yet. */
+const consent = (id: string, displayName: string, requiredGrants: object[], connected: boolean, onboardingEnabled = true) => ({
+  profile: { id, displayName, manifestVersion: 3, requiredGrants }, onboardingEnabled,
+  connection: connected ? {
+    id: '33333333-3333-4333-8333-333333333333', tenantId: '44444444-4444-4444-8444-444444444444', clientId: '55555555-5555-4555-8555-555555555555',
+    displayName: 'Northwind Traders', status: 'active', grantHealth: 'active', manifestVersion: 3, currentManifestVersion: 3, observedGrants: requiredGrants,
+    missingGrants: [], unexpectedGrants: [], grantsVerifiedAt: AT, lastVerifiedAt: AT, lastErrorCode: null,
+  } : null,
+});
+const readProfile = (connected: boolean, onboarding = true) => ({
+  ...consent('customer-graph-read', 'Customer Graph Read', READ_GRANTS, connected, onboarding), syncEnabled: connected,
+  sync: connected ? { lastSuccessAt: AT, users: 128, devices: 96, domains: [] } : null,
+});
+const actionsProfile = (connected: boolean, onboarding = true) => consent('customer-graph-actions', 'Customer Graph Actions', ACTIONS_GRANTS, connected, onboarding);
+
+/** The card as the settings of an organization show it: locked there without the permission. */
+function AiDataPolicy() {
+  return <PermissionFieldset allowed={useMayChange('ai_agents', 'write')}><OrgAiDataPolicyCard orgId={ORG} /></PermissionFieldset>;
+}
 
 /** What the server answers to a read, by the start of its address; the longest one counts. */
 const ANSWERS: Record<string, unknown> = {
@@ -83,6 +143,24 @@ const ANSWERS: Record<string, unknown> = {
   '/pam/signer-groups': { signerGroups: [{ id: 'g1', orgId: ORG, name: 'Vendors', description: null, signers: ['Acme'], createdAt: AT, updatedAt: AT }] },
   '/pam/rules': { rules: [] },
   '/pam/config': { config: { defaultUnmatchedVerdict: 'require_approval' } },
+  '/ai/agents': { data: [agent, { ...agent, id: 'a2', kind: 'helpdesk', name: 'Old helper', enabled: false, disabledAt: AT, openCircuits: [] }], partnerBaselineKinds: [] },
+  '/ai/agents/policy-decidable-keys': { data: [] },
+  '/ai/agents/schedules': { data: [] },
+  '/ai/agents/graduation': {
+    version: 1, agentId: 'a1', ownerScope: 'organization', rows: [graduation('devices:restart', 'eligible'), graduation('services:restart', 'promoted')],
+    actOpReliability: [], promoteThreshold: 20, policyDecideEnabled: true,
+  },
+  '/ai/script-policy': {
+    policy: scriptPolicy, effective: { ...scriptPolicy, unattendedAllowedClasses: ['temp_files', 'printing'], maxUnattendedPerHour: 10 }, partnerCeilingPresent: true,
+    laneState: { state: 'open', consecutiveFailedVerifications: 3, openedAt: AT, openedReason: 'Three failures', resetAt: null },
+  },
+  '/partner/ai/script-policy': { policy: null, canManage: false },
+  '/ai/data-policy': { policy: { deviceFileReadLevel: null, toolOutputRetentionDays: 30, transcriptRetentionDays: null }, effective: aiData, ceiling: aiData },
+  '/google/connection': { connected: true, customerDomain: 'northwind.example', adminEmail: 'admin@northwind.example', serviceAccountEmail: 'sa@northwind.example', status: 'active', lastVerifiedAt: AT },
+  '/m365/connection': { connected: true, tenantId: '44444444-4444-4444-8444-444444444444', clientId: 'app-1', displayName: 'Northwind Direct', status: 'active', lastVerifiedAt: AT },
+  '/m365/connections': readProfile(true),
+  '/m365/customer-graph-actions/connections': actionsProfile(true),
+  '/configuration-policies': { data: [{ id: 'cp-1', name: 'Standard desktops', status: 'active', orgId: ORG, orgName: 'Northwind', featureLinks: [] }], pagination: { page: 1, limit: 25, total: 1 } },
 };
 
 /** Whether the page offers it: a control that is there and not disabled, or an entry of a row's menu. */
@@ -106,6 +184,8 @@ interface PageCase {
   kept: Offer[];
   /** What takes the place of a refused form: the same one, to read. */
   limitedOnly?: Offer[];
+  /** What the server answers on this page in place of the usual. */
+  answers?: Record<string, unknown>;
 }
 
 const PAGES: PageCase[] = [
@@ -148,6 +228,7 @@ const PAGES: PageCase[] = [
       control('delivery-new-channel'), button('Test'), button('Edit channel'), button('Delete channel'), control('routing-default-edit'), control('routing-default-use-partner'),
       control('escalation-new'), control('escalation-row-edit'), control('escalation-row-delete'),
       ['a link to the form of the channel', () => screen.queryAllByRole('link', { name: 'Ops mail' }).length > 0],
+      ['a test without a site', () => within(screen.getByTestId('delivery-preview-site')).queryByRole('option', { name: 'No site' }) !== null],
     ],
     kept: [
       ...['routing-add-rule', 'routing-row-edit', 'routing-row-delete'].map(control),
@@ -197,10 +278,73 @@ const PAGES: PageCase[] = [
     page: 'PAM: the default verdict', draw: <PamRulesTab />, hash: '', ready: 'Default verdict', notice: 'The default verdict holds',
     refused: [control('pam-default-unmatched-verdict')], kept: [control('pam-add-rule-btn')],
   },
+  {
+    page: 'AI agents', draw: <AiAgentsPage />, hash: '', ready: 'Night patcher', notice: 'AI agents hold',
+    refused: [control('ai-agent-create-button'), button('Edit'), control('ai-agent-reenable-a2'), control(`ai-agent-circuit-reset-a1-${ORG}`)],
+    kept: [control('ai-agent-edit-a1'), control('ai-agent-runs-link-a1'), control('ai-agent-run-now-a1')],
+    limitedOnly: [button('View')],
+  },
+  {
+    page: 'AI agents: an agent opened by a link', draw: <AiAgentsPage />, hash: '#agent=a1', ready: 'devices:restart', notice: 'AI agents hold',
+    refused: ['ai-agent-name', 'ai-agent-enabled', 'ai-agent-instructions', 'ai-agent-save', 'ai-agent-disable', 'ai-agent-graduation-promote-devices:restart'].map(control),
+    kept: [shown('the agent', 'ai-agent-editor'), control('ai-agent-editor-drawer-close')],
+  },
+  {
+    page: 'AI agents: none yet', draw: <AiAgentsPage />, hash: '', ready: 'No agents yet', notice: 'AI agents hold', answers: { '/ai/agents': { data: [], partnerBaselineKinds: [] } },
+    refused: [control('ai-agents-empty-create')], kept: [],
+  },
+  {
+    page: 'AI agents: all disabled', draw: <AiAgentsPage />, hash: '', ready: 'All agents are disabled', notice: 'AI agents hold',
+    answers: { '/ai/agents': { data: [{ ...agent, disabledAt: AT, openCircuits: [] }], partnerBaselineKinds: [] } },
+    refused: ['ai-agents-all-disabled-reenable', 'ai-agents-all-disabled-create', 'ai-agent-reenable-a1'].map(control), kept: [],
+  },
+  {
+    page: 'script authoring', draw: <ScriptAuthoringPage />, hash: '', ready: 'This organization', notice: 'The script authoring settings hold',
+    refused: ['script-authoring-save', 'script-unattended-enabled', 'script-max-risk-tier', 'script-class-temp_files', 'script-max-per-hour', 'script-protected-services'].map(control),
+    kept: [control('script-lane-reset')],
+  },
+  {
+    page: 'AI data and privacy', draw: <AiDataPolicy />, hash: '', ready: 'AI data & privacy', notice: 'The settings for AI data and privacy hold',
+    refused: ['level-off', 'level-no_user_profiles', 'retention', 'transcript-retention'].map((id) => control(`org-ai-data-policy-${id}`)),
+    kept: [control('org-ai-data-policy-transcript-client-link')],
+  },
+  {
+    page: 'Google Workspace', draw: <GoogleWorkspaceIntegration />, hash: '', ready: 'sa@northwind.example', notice: 'The Google Workspace connection holds',
+    refused: [button('Update connection'), button('Disconnect')], kept: [['the domain', () => screen.queryAllByText('northwind.example').length > 0]],
+  },
+  {
+    page: 'Google Workspace: not connected', draw: <GoogleWorkspaceIntegration />, hash: '', ready: 'Inactive', notice: 'The Google Workspace connection holds',
+    answers: { '/google/connection': { connected: false } },
+    refused: [['the form', () => usable(screen.queryAllByRole('textbox'))]], kept: [],
+  },
+  {
+    page: 'Microsoft 365', draw: <M365TenantSection />, hash: '', ready: '128', notice: 'The Microsoft 365 connection holds',
+    refused: [button('Re-consent'), button('Retest'), button('Sync now'), button('Disconnect from Breeze'), button('Update connection'), button('Disconnect')],
+    kept: [control('m365-copy-tenant-id'), shown('the state of the sync', 'm365-sync-summary'), ['the older connection', () => screen.queryAllByText('Northwind Direct').length > 0]],
+  },
+  {
+    page: 'Microsoft 365: not connected', draw: <M365TenantSection />, hash: '', ready: 'Read-only access granted by a customer administrator', notice: 'The Microsoft 365 connection holds',
+    answers: { '/m365/connection': { connected: false }, '/m365/connections': readProfile(false), '/m365/customer-graph-actions/connections': actionsProfile(false) },
+    refused: [button('Connect tenant'), button('Grant admin actions…')], kept: [control('m365-legacy-disclosure')],
+  },
+  {
+    page: 'Microsoft 365: only the older connection', draw: <M365TenantSection />, hash: '', ready: 'Northwind Direct', notice: 'The Microsoft 365 connection holds',
+    answers: { '/m365/connections': readProfile(false, false), '/m365/customer-graph-actions/connections': actionsProfile(false, false) },
+    refused: [button('Update connection'), button('Disconnect')], kept: [shown('that there is no consent here', 'm365-consent-unavailable')],
+  },
+  {
+    page: 'configuration policies', draw: <ConfigurationPoliciesPage />, hash: '', ready: 'Standard desktops', notice: 'Configuration policies reach beyond them',
+    refused: [
+      control('config-policy-edit-button'), control('config-policy-copy-button'), control('config-policy-delete-button'), control('config-policy-row-more'),
+      ['a new policy', () => screen.queryAllByRole('link', { name: 'New Policy' }).length > 0],
+    ],
+    kept: [control('config-policy-search')],
+  },
 ];
 
 const reply = (body: unknown, status = 200) => new Response(JSON.stringify(body), { status });
 let me: () => Promise<Response>;
+let ofThisPage: Record<string, unknown> = {};
 const EVERYTHING = [{ resource: '*', action: '*' }];
 const signIn = (permissions: unknown[] = EVERYTHING) => useAuthStore.setState({
   user: { id: 'u1', permissions, canManagePartnerWide: false } as never,
@@ -208,7 +352,8 @@ const signIn = (permissions: unknown[] = EVERYTHING) => useAuthStore.setState({
   preferencesUnread: false,
 });
 
-async function open({ draw, hash, ready }: PageCase) {
+async function open({ draw, hash, ready, answers = {} }: PageCase) {
+  ofThisPage = answers;
   window.history.replaceState(null, '', `/page${hash}`);
   render(draw);
   await waitFor(() => expect(document.body).toHaveTextContent(ready), { timeout: 5000 });
@@ -222,7 +367,8 @@ async function offeredOf(offers: Offer[]) {
   return names;
 }
 const names = (offers: Offer[]) => offers.map(([what]) => what);
-const notices = () => screen.queryAllByTestId('site-limit-notice');
+/** The notices in sight: a part of the page that is folded away says nothing. */
+const notices = () => screen.queryAllByTestId(/^(site-limit-notice|config-policies-site-limited)$/).filter((el) => el.closest('[hidden]') === null);
 
 let limited = false;
 const limitedPerson = async () => { limited = true; return reply({ siteRestricted: true }); };
@@ -237,8 +383,9 @@ beforeEach(() => {
     if (url === '/users/me') return me();
     // The server keeps the rule for everything else from a person limited to some sites.
     if (url.startsWith('/alerts/delivery/rails?rail=routing') && limited) return reply({ ...ANSWERS['/alerts/delivery/rails?rail=routing'] as object, data: (ANSWERS['/alerts/delivery/rails?rail=routing'] as { data: { isDefault: boolean }[] }).data.filter((rule) => !rule.isDefault) });
-    const key = Object.keys(ANSWERS).filter((start) => url.startsWith(start)).sort((a, b) => b.length - a.length)[0];
-    return reply(key ? ANSWERS[key] : { data: [] });
+    const answers = { ...ANSWERS, ...ofThisPage };
+    const key = Object.keys(answers).filter((start) => url.startsWith(start)).sort((a, b) => b.length - a.length)[0];
+    return reply(key ? answers[key] : { data: [] });
   });
   vi.spyOn(console, 'error').mockImplementation(() => {});
   // A row of tabs that has room for all of them.
@@ -328,6 +475,16 @@ describe('the limit becomes known after something was opened', () => {
     ['the question before a mapping is removed', /organizations$/, choose('Northwind', 'Unmap')],
     ['a new template', /templates$/, press('ai-office-template-create')],
     ['the question before a template is deleted', /templates$/, choose('Month end', 'Delete')],
+    ['a new AI agent', /^AI agents$/, press('ai-agent-create-button'), 'agent-create-flow'],
+    ['the question before a stopped agent is reset', /^AI agents$/, press(`ai-agent-circuit-reset-a1-${ORG}`), 'ai-agent-circuit-reset-dialog'],
+    ['the question before an operation of an agent is promoted', /^AI agents: an agent/, press('ai-agent-graduation-promote-devices:restart'), 'ai-agent-graduation-promote-confirm'],
+    ['the question before Google Workspace is disconnected', /^Google Workspace$/, click('Disconnect')],
+    ['the question before the tenant is disconnected', /^Microsoft 365$/, () => { fireEvent.click(screen.getAllByRole('button', { name: 'Disconnect from Breeze' })[0]!); }],
+    ['the question before the admin actions are disconnected', /^Microsoft 365$/, () => { fireEvent.click(screen.getAllByRole('button', { name: 'Disconnect from Breeze' })[1]!); }],
+    ['the question before the older connection is disconnected', /^Microsoft 365$/, click('Disconnect')],
+    ['the text before admin actions are granted', /^Microsoft 365: not connected/, click('Grant admin actions…'), 'm365-actions-preflight'],
+    ['the question before a configuration policy is deleted', /^configuration policies/, press('config-policy-delete-button'), 'config-policy-delete-modal'],
+    ['the copy of a configuration policy', /^configuration policies/, press('config-policy-copy-button')],
     ['a new signer group', /signer groups$/, press('pam-add-signer-group-btn')],
     ['the form of a signer group', /signer groups$/, press('pam-signer-group-edit-g1')],
     ['the question before a signer group is deleted', /signer groups$/, press('pam-signer-group-delete-g1')],
@@ -420,6 +577,58 @@ describe('the limit becomes known after something was opened', () => {
     expect(budget).toBeDisabled();
   });
 
+  it('a typed agent turns into the saved one, to read', async () => {
+    const tell = late();
+    await open(page(/^AI agents: an agent/));
+    fireEvent.change(screen.getByTestId('ai-agent-name'), { target: { value: 'Typed' } });
+    expect(unsavedGuardAsks()).toBe(true);
+    await tell();
+    expect(screen.getByTestId('ai-agent-name')).toHaveValue('Night patcher');
+    expect(unsavedGuardAsks()).toBe(false);
+    press('ai-agent-editor-drawer-close')();
+    await waitFor(() => expect(screen.queryByTestId('ai-agent-editor')).toBeNull());
+  });
+
+  it('typed script authoring settings go back to the saved ones', async () => {
+    const tell = late();
+    await open(page(/^script authoring/));
+    fireEvent.change(screen.getByTestId('script-max-per-hour'), { target: { value: '3' } });
+    expect(unsavedGuardAsks()).toBe(true);
+    await tell();
+    expect(screen.getByTestId('script-max-per-hour')).toHaveValue(5);
+    expect(unsavedGuardAsks()).toBe(false);
+  });
+
+  it('typed days of the AI data policy go back to the saved ones', async () => {
+    const tell = late();
+    await open(page(/^AI data and privacy/));
+    fireEvent.change(screen.getByTestId('org-ai-data-policy-retention'), { target: { value: '7' } });
+    await tell();
+    expect(screen.getByTestId('org-ai-data-policy-retention')).toHaveValue(30);
+  });
+
+  it('a typed key of Google Workspace is gone when the form comes back', async () => {
+    const tell = late();
+    await open(page(/^Google Workspace$/));
+    fireEvent.change(screen.getAllByRole('textbox')[2]!, { target: { value: 'typed-key' } });
+    fireEvent.change(screen.getAllByRole('textbox')[0]!, { target: { value: 'typed.example' } });
+    await tell();
+    expect(screen.queryAllByRole('textbox')).toEqual([]);
+    act(() => runLogoutHooks());
+    await waitFor(() => expect(screen.getAllByRole('textbox')[2]).toHaveValue(''));
+    expect(screen.getAllByRole('textbox')[0]).toHaveValue('northwind.example');
+  });
+
+  it('a typed secret of the older Microsoft 365 connection is gone when the form comes back', async () => {
+    const tell = late();
+    await open(page(/only the older connection$/));
+    fireEvent.change(screen.getByLabelText(/^Client secret/i), { target: { value: 'typed-secret' } });
+    await tell();
+    expect(screen.queryByLabelText(/^Client secret/i)).toBeNull();
+    act(() => runLogoutHooks());
+    await waitFor(() => expect(screen.getByLabelText(/^Client secret/i)).toHaveValue(''));
+  });
+
   it('the form for a DNS integration closes: the server would refuse it', async () => {
     const tell = late();
     await open(page(/^DNS security: integrations/));
@@ -461,6 +670,26 @@ it('alert delivery says "Inbox only" to a person without the limit when there is
 });
 
 describe('a person limited to some sites reads what they may not change', () => {
+  it('an AI agent, from its row and with a way to close it', async () => {
+    me = limitedPerson; limited = true;
+    await open(PAGES.find((one) => one.page === 'AI agents')!);
+    fireEvent.click(await screen.findByRole('button', { name: 'View' }));
+    const form = await screen.findByRole('dialog', { name: 'View agent' });
+    expect(within(form).getByTestId('ai-agent-name')).toHaveValue('Night patcher');
+    fireEvent.click(within(form).getByTestId('ai-agent-editor-drawer-close'));
+    await waitFor(() => expect(screen.queryByTestId('ai-agent-editor')).toBeNull());
+  });
+
+  it('the saved script authoring settings and AI data policy', async () => {
+    me = limitedPerson; limited = true;
+    await open(PAGES.find((one) => one.page === 'script authoring')!);
+    expect(screen.getByTestId('script-protected-services')).toHaveValue('spooler');
+    expect(screen.queryByTestId('script-authoring-save')).toBeNull();
+    cleanup();
+    await open(PAGES.find((one) => one.page === 'AI data and privacy')!);
+    expect(screen.getByTestId('org-ai-data-policy-retention')).toHaveValue(30);
+  });
+
   it('the steps and recipients of an escalation policy, from its row and with a way to close it', async () => {
     me = limitedPerson; limited = true;
     await open(PAGES.find((one) => /^alert delivery$/.test(one.page))!);

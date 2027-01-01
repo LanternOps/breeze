@@ -3240,6 +3240,7 @@
     "editor": {
       "newTitle": "Yeni aracı",
       "editTitle": "Aracıyı düzenle",
+      "viewTitle": "Aracıyı görüntüle",
       "scopeLegend": "Şunun için geçerli",
       "allOrgs": "Tüm kuruluşlar",
       "allOrgsHint": "(iş ortağı genelinde temel çizgi)",

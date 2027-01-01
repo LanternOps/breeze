@@ -3240,6 +3240,7 @@
     "editor": {
       "newTitle": "New agent",
       "editTitle": "Edit agent",
+      "viewTitle": "View agent",
       "scopeLegend": "Applies to",
       "allOrgs": "All organizations",
       "allOrgsHint": "(partner-wide baseline)",

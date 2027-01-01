@@ -3240,6 +3240,7 @@
     "editor": {
       "newTitle": "Nuovo agente",
       "editTitle": "Modifica agente",
+      "viewTitle": "Visualizza agente",
       "scopeLegend": "Si applica a",
       "allOrgs": "Tutte le organizzazioni",
       "allOrgsHint": "(linea di base a livello di partner)",

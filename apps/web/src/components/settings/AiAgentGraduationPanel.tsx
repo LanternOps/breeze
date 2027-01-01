@@ -46,6 +46,7 @@ import { loginPathWithNext } from '@/lib/authScope';
 import { navigateTo } from '@/lib/navigation';
 import { formatDateTime } from '@/lib/dateTimeFormat';
 import { useStableT } from '@/lib/i18n/useStableT';
+import { useCloseWhenSiteLimited, useSiteLimit } from '@/lib/siteLimit';
 import { useMayChange } from './PermissionFieldset';
 import { OrgName } from './OrgName';
 import { SortedPages } from './useSortedPages';
@@ -173,6 +174,9 @@ function normalize(payload: unknown): Loaded {
 export default function AiAgentGraduationPanel({ orgId, kind, isPartnerScope }: Props) {
   const { t } = useTranslation('settings');
   const mayChange = useMayChange('ai_agents', 'write');
+  // The server refuses a promotion to a person limited to some sites; it lets them revoke one.
+  const siteLimited = useSiteLimit() === 'limited';
+  const mayPromote = mayChange && !siteLimited;
   const stableT = useStableT(t); // #3632: effect-safe translator; JSX keeps `t`
   const [loaded, setLoaded] = useState<Loaded | null>(null);
   const [loading, setLoading] = useState(false);
@@ -185,6 +189,7 @@ export default function AiAgentGraduationPanel({ orgId, kind, isPartnerScope }: 
   const [noBaseline, setNoBaseline] = useState(false);
   const [reloadToken, setReloadToken] = useState(0);
   const [pending, setPending] = useState<{ orgId: string; opKey: string } | null>(null);
+  useCloseWhenSiteLimited(siteLimited, pending !== null, () => setPending(null));
   const [promoting, setPromoting] = useState(false);
   const [requested, setRequested] = useState(false);
   // Revoke is the operator-facing mirror of promote and carries the same
@@ -550,7 +555,7 @@ export default function AiAgentGraduationPanel({ orgId, kind, isPartnerScope }: 
                           <td className={cell}>
                             <span className="flex flex-wrap items-center gap-2">
                               <span>{blockedLabel(row)}</span>
-                              {mayChange && row.state === 'eligible' && loaded.policyDecideEnabled && promoteOrgId !== null && (
+                              {mayPromote && row.state === 'eligible' && loaded.policyDecideEnabled && promoteOrgId !== null && (
                                 <button
                                   type="button"
                                   className="rounded-md border px-2 py-1 text-xs font-medium"

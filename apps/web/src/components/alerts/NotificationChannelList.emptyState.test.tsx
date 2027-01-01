@@ -34,11 +34,13 @@ describe('NotificationChannelList — zero-data vs no-search-results', () => {
     expect(onCreate).toHaveBeenCalledTimes(1);
   });
 
-  it('omits the create button when no handler is supplied', () => {
+  it('says only that there are no channels to a person who cannot create one', () => {
     render(<NotificationChannelList channels={[]} />);
 
     expect(screen.queryByRole('button', { name: /new channel/i })).not.toBeInTheDocument();
     expect(screen.queryByText(/adjusting your search/i)).not.toBeInTheDocument();
+    expect(screen.getByText('No channels configured yet.')).toBeInTheDocument();
+    expect(screen.queryByText(/create one/i)).not.toBeInTheDocument();
   });
 
   it('still says "adjust your search" when a search matched nothing', async () => {

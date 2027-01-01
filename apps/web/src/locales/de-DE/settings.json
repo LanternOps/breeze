@@ -3240,6 +3240,7 @@
     "editor": {
       "newTitle": "Neuer Agent",
       "editTitle": "Agent bearbeiten",
+      "viewTitle": "Agent ansehen",
       "scopeLegend": "Gilt für",
       "allOrgs": "Alle Organisationen",
       "allOrgsHint": "(partnerweite Grundlinie)",

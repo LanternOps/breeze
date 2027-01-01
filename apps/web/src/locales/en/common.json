@@ -314,6 +314,11 @@
       "customFields": "Your access is limited to some sites. Custom fields hold for the whole organization, so you can view them but not change them. Somebody whose access is not limited to sites can change them.",
       "aiForOffice": "Your access is limited to some sites. The AI for Office settings hold for the whole organization, so you can view them but not change them. Somebody whose access is not limited to sites can change them.",
       "promptTemplates": "Your access is limited to some sites. Prompt templates hold for the whole organization, so you can view them but not change them. Somebody whose access is not limited to sites can change them.",
+      "aiAgents": "Your access is limited to some sites. AI agents hold for the whole organization, so you can view them but not change them. Somebody whose access is not limited to sites can change them.",
+      "scriptAuthoring": "Your access is limited to some sites. The script authoring settings hold for the whole organization, so you can view them but not change them. Somebody whose access is not limited to sites can change them.",
+      "aiDataPolicy": "Your access is limited to some sites. The settings for AI data and privacy hold for the whole organization, so you can view them but not change them. Somebody whose access is not limited to sites can change them.",
+      "googleWorkspace": "Your access is limited to some sites. The Google Workspace connection holds for the whole organization, so you can view it but not change it. Somebody whose access is not limited to sites can change it.",
+      "microsoft365": "Your access is limited to some sites. The Microsoft 365 connection holds for the whole organization, so you can view it but not change it. Somebody whose access is not limited to sites can change it.",
       "signerGroups": "Your access is limited to some sites. Signer groups hold for the whole organization, so you can view them but not change them. Somebody whose access is not limited to sites can change them.",
       "defaultVerdict": "Your access is limited to some sites. The default verdict holds for the whole organization, so you can view it but not change it. Somebody whose access is not limited to sites can change it."
     },

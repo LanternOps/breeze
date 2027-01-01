@@ -10,6 +10,11 @@ const TEXT = {
   customFields: 'shared.siteLimitNotice.customFields',
   aiForOffice: 'shared.siteLimitNotice.aiForOffice',
   promptTemplates: 'shared.siteLimitNotice.promptTemplates',
+  aiAgents: 'shared.siteLimitNotice.aiAgents',
+  scriptAuthoring: 'shared.siteLimitNotice.scriptAuthoring',
+  aiDataPolicy: 'shared.siteLimitNotice.aiDataPolicy',
+  googleWorkspace: 'shared.siteLimitNotice.googleWorkspace',
+  microsoft365: 'shared.siteLimitNotice.microsoft365',
   signerGroups: 'shared.siteLimitNotice.signerGroups',
   defaultVerdict: 'shared.siteLimitNotice.defaultVerdict',
 } as const;

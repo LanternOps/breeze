@@ -238,6 +238,7 @@
       "site": "Sede",
       "noSite": "Nessuna sede",
       "sitesFailed": "Impossibile caricare le sedi.",
+      "noSiteToTest": "Non hai alcuna sede in questa organizzazione, quindi non c’è alcun avviso da provare.",
       "manage": "Gestisci la consegna",
       "draft": "L’anteprima usa i valori attuali dell’editor.",
       "skipped": "Ignorato {{name}}: {{reason}}",

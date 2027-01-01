@@ -238,6 +238,7 @@
       "site": "Site concerné",
       "noSite": "Aucun site",
       "sitesFailed": "Impossible de charger les sites.",
+      "noSiteToTest": "Vous n’avez aucun site dans cette organisation : il n’y a donc aucune alerte à tester.",
       "manage": "Gérer la livraison",
       "draft": "L’aperçu utilise les valeurs actuelles de l’éditeur.",
       "skipped": "Ignoré {{name}} : {{reason}}",
