@@ -176,6 +176,30 @@ describe('the severity filter of the Alerts tab', () => {
     expect(screen.queryByText(/There are more/)).toBeNull();
   });
 
+  it('shows the suppressed alerts, which only the list of all alerts can be asked for', async () => {
+    signIn({ resource: 'alerts', action: 'read' });
+    render(<DeviceAlertHistory deviceId="d1" />);
+    await screen.findByText('Alert 1');
+    fetchMock.mockImplementation(async (url) => String(url).startsWith('/alerts?')
+      ? Response.json({ data: [{ id: 's1', title: 'Muted disk', severity: 'low', status: 'suppressed' }], pagination: { total: 1 } })
+      : Response.json({ error: 'refused' }, { status: 400 }));
+    fireEvent.change(screen.getByLabelText('Status'), { target: { value: 'suppressed' } });
+    expect(await screen.findByText('Muted disk')).toBeInTheDocument();
+    expect(window.location.hash).toBe('#alerts&alertStatus=suppressed');
+    expect(Object.fromEntries(lastQuery())).toEqual({ deviceId: 'd1', status: 'suppressed', page: '1', limit: '50' });
+  });
+
+  it('does not offer the suppressed alerts without the permission to read alerts, and says that the link asks for them', async () => {
+    signIn({ resource: 'devices', action: 'read' });
+    window.location.hash = '#alerts&alertStatus=suppressed';
+    render(<DeviceAlertHistory deviceId="d1" />);
+    await screen.findByText('Alert 1');
+    expect(screen.queryByRole('option', { name: 'Suppressed' })).toBeNull();
+    expect(screen.getByLabelText('Status')).toHaveValue('');
+    expect(fetchMock.mock.calls.every(([url]) => String(url).startsWith('/devices/d1/alerts') && !String(url).includes('status='))).toBe(true);
+    expect(screen.getByText('The link asks for suppressed alerts. Your role cannot filter by this status, so every status except dismissed is shown.')).toBeInTheDocument();
+  });
+
   it('is not offered without the permission to read alerts, and says that the link names one', async () => {
     signIn({ resource: 'devices', action: 'read' });
     window.location.hash = '#alerts&alertSeverity=critical';

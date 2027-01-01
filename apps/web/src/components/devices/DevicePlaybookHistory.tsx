@@ -209,9 +209,12 @@ function ExecutionRow({
   );
 }
 
+/** How many runs are shown; one more is asked for, which tells whether there are older ones. */
+const SHOWN_RUNS = 50;
+
 async function readExecutionsOf(deviceId: string, orgId?: string): Promise<PlaybookExecution[]> {
   const body = await readBody<{ executions?: PlaybookExecution[] }>(
-    await fetchForOrg(orgId, `/api/playbooks/executions?deviceId=${deviceId}&limit=50`),
+    await fetchForOrg(orgId, `/api/playbooks/executions?deviceId=${deviceId}&limit=${SHOWN_RUNS + 1}`),
   );
   if (!Array.isArray(body.executions)) throw new Error('The answer has no list of playbook runs');
   return body.executions;
@@ -262,9 +265,12 @@ export default function DevicePlaybookHistory({ deviceId, timezone }: DevicePlay
             </div>
           ) : (
             <div className="space-y-2">
-              {executions.map((exec) => (
+              {executions.slice(0, SHOWN_RUNS).map((exec) => (
                 <ExecutionRow key={exec.execution.id} exec={exec} timezone={timezone} />
               ))}
+              {executions.length > SHOWN_RUNS && (
+                <p className="text-sm text-muted-foreground">{t('devicePlaybookHistory.newestShown', { count: SHOWN_RUNS })}</p>
+              )}
             </div>
           )
         }

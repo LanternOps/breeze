@@ -578,8 +578,6 @@
   },
   "deviceActivityFeed": {
     "activity": "Actividad",
-    "activeAlert": "alerta activa",
-    "s": "s",
     "view": "Ver →",
     "couldnTLoadActivity": "No se pudo cargar la actividad.",
     "retry": "Reintentar",
@@ -615,6 +613,7 @@
     "anyStatus": "Todos los estados excepto descartadas",
     "anySeverity": "Todas las gravedades",
     "severityNotAllowed": "El enlace pide una sola gravedad. Tu rol no puede filtrar por gravedad, por lo que se muestran todas.",
+    "suppressedNotAllowed": "El enlace pide las alertas suprimidas. Tu rol no puede filtrar por este estado, por lo que se muestran todos los estados excepto las descartadas.",
     "failedToFetchAlertHistory": "No se pudo recuperar el historial de alertas",
     "from": "Desde",
     "loadingAlertHistory": "Cargando historial de alertas...",
@@ -662,6 +661,9 @@
     "openAlert": "Alerta abierta",
     "linkedAnomalyNotFound": "Anomalía vinculada no encontrada",
     "noOpenAnomalies": "Sin anomalías abiertas",
+    "noRecentlyClosedAnomalies": "No se cerró ninguna anomalía en los últimos 7 días",
+    "noAnomaliesRecorded": "No hay anomalías registradas para este dispositivo",
+    "newestShown": "Se muestran las {{count}} anomalías más recientes. Hay más.",
     "recentMetricRollupsAreWithinBaseline": "Los resúmenes de métricas recientes están dentro de la línea de base.",
     "linkedFromAlert": "Vinculado desde alerta",
     "observed": "Observado",
@@ -1011,6 +1013,7 @@
     "networkAssets": "Activos de red",
     "operatorTasks": "Tareas de IA",
     "operatorTasksForThisDevice": "Tareas de IA para este dispositivo",
+    "operatorTasksNewestShown": "Se muestran las {{count}} tareas de IA más recientes. Hay más.",
     "tabGroups": {
       "monitoring": "Monitoreo",
       "inventory": "Inventario",
@@ -2617,6 +2620,7 @@
   "devicePlaybookHistory": {
     "duration": "Duración: {{duration}}",
     "empty": "No se encontraron ejecuciones del libro de jugadas para este dispositivo.",
+    "newestShown": "Se muestran las {{count}} ejecuciones de libros de jugadas más recientes. Hay más.",
     "emptyHelp": "Los playbooks se pueden activar mediante Breeze AI para automatizar tareas de remediación.",
     "loadFailed": "No se pudo cargar el historial de playbooks",
     "noStepResults": "No se registraron resultados de pasos.",

@@ -14,6 +14,7 @@ const minutesAgo = (m: number) => new Date(Date.now() - m * 60_000).toISOString(
 describe('DeviceOverviewState (#9029)', () => {
   beforeEach(() => {
     vi.mocked(fetchWithAuth).mockReset();
+    window.location.hash = '';
   });
 
   it('leaves the offline line to the header pill and lists the open alerts with severity', async () => {
@@ -53,7 +54,11 @@ describe('DeviceOverviewState (#9029)', () => {
 
     const ticketsLink = screen.getByTestId('device-overview-open-tickets');
     expect(ticketsLink).toHaveTextContent('1 open ticket');
-    expect(ticketsLink).toHaveAttribute('href', '#tickets');
+    expect(ticketsLink).toHaveAttribute('href', '#tickets&ticketStatus=group-open');
+    fireEvent.click(ticketsLink);
+    // The tickets that were counted, not the whole history.
+    expect(window.location.hash).toBe('#tickets&ticketStatus=group-open');
+    expect(onOpenTab).toHaveBeenCalledTimes(1);
   });
 
   it('never claims "No open alerts" when the read failed and no count is known', async () => {

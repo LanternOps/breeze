@@ -578,8 +578,6 @@
   },
   "deviceActivityFeed": {
     "activity": "Atividade",
-    "activeAlert": "alerta ativo",
-    "s": "s",
     "view": "Ver →",
     "couldnTLoadActivity": "Não foi possível carregar a atividade.",
     "retry": "Tentar novamente",
@@ -615,6 +613,7 @@
     "anyStatus": "Todos os status, exceto dispensados",
     "anySeverity": "Todas as gravidades",
     "severityNotAllowed": "O link pede uma única gravidade. Sua função não pode filtrar por gravidade, por isso todas são exibidas.",
+    "suppressedNotAllowed": "O link pede os alertas suprimidos. Sua função não pode filtrar por esse status, por isso são exibidos todos, exceto os dispensados.",
     "failedToFetchAlertHistory": "Falha ao buscar o histórico de alertas",
     "from": "De",
     "loadingAlertHistory": "Carregando histórico de alertas...",
@@ -662,6 +661,9 @@
     "openAlert": "Abrir alerta",
     "linkedAnomalyNotFound": "Anomalia vinculada não encontrada",
     "noOpenAnomalies": "Nenhuma anomalia aberta",
+    "noRecentlyClosedAnomalies": "Nenhuma anomalia foi fechada nos últimos 7 dias",
+    "noAnomaliesRecorded": "Nenhuma anomalia registrada para este dispositivo",
+    "newestShown": "São exibidas as {{count}} anomalias mais recentes. Há mais.",
     "recentMetricRollupsAreWithinBaseline": "As agregações recentes de métricas estão dentro da linha de base.",
     "linkedFromAlert": "Vinculada a partir do alerta",
     "observed": "Observado",
@@ -1011,6 +1013,7 @@
     "networkAssets": "Ativos de rede",
     "operatorTasks": "Tarefas de IA",
     "operatorTasksForThisDevice": "Tarefas de IA para este dispositivo",
+    "operatorTasksNewestShown": "São exibidas as {{count}} tarefas de IA mais recentes. Há mais.",
     "tabGroups": {
       "monitoring": "Monitoramento",
       "inventory": "Inventário",
@@ -2617,6 +2620,7 @@
   "devicePlaybookHistory": {
     "duration": "Duração: {{duration}}",
     "empty": "Nenhuma execução de playbook encontrada para este dispositivo.",
+    "newestShown": "São exibidas as {{count}} execuções de playbooks mais recentes. Há mais.",
     "emptyHelp": "Os playbooks podem ser acionados pelo Breeze AI para automatizar tarefas de correção.",
     "loadFailed": "Não foi possível carregar o histórico de playbooks",
     "noStepResults": "Nenhum resultado de etapa registrado.",

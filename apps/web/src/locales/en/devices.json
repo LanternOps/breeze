@@ -578,8 +578,6 @@
   },
   "deviceActivityFeed": {
     "activity": "Activity",
-    "activeAlert": "active alert",
-    "s": "s",
     "view": "View →",
     "couldnTLoadActivity": "Couldn't load activity.",
     "retry": "Retry",
@@ -615,6 +613,7 @@
     "anyStatus": "Every status except dismissed",
     "anySeverity": "Every severity",
     "severityNotAllowed": "The link asks for one severity. Your role cannot filter by severity, so all of them are shown.",
+    "suppressedNotAllowed": "The link asks for suppressed alerts. Your role cannot filter by this status, so every status except dismissed is shown.",
     "failedToFetchAlertHistory": "Failed to fetch alert history",
     "from": "From",
     "loadingAlertHistory": "Loading alert history...",
@@ -662,6 +661,9 @@
     "openAlert": "Open alert",
     "linkedAnomalyNotFound": "Linked anomaly not found",
     "noOpenAnomalies": "No open anomalies",
+    "noRecentlyClosedAnomalies": "No anomalies were closed in the last 7 days",
+    "noAnomaliesRecorded": "No anomalies recorded for this device",
+    "newestShown": "The newest {{count}} anomalies are shown. There are more.",
     "recentMetricRollupsAreWithinBaseline": "Recent metric rollups are within baseline.",
     "linkedFromAlert": "Linked from alert",
     "observed": "Observed",
@@ -1011,6 +1013,7 @@
     "networkAssets": "Network assets",
     "operatorTasks": "AI Tasks",
     "operatorTasksForThisDevice": "AI tasks for this device",
+    "operatorTasksNewestShown": "The newest {{count}} AI tasks are shown. There are more.",
     "tabGroups": {
       "monitoring": "Monitoring",
       "inventory": "Inventory",
@@ -2617,6 +2620,7 @@
   "devicePlaybookHistory": {
     "duration": "Duration: {{duration}}",
     "empty": "No playbook executions found for this device.",
+    "newestShown": "The newest {{count}} playbook runs are shown. There are more.",
     "emptyHelp": "Playbooks can be triggered via Breeze AI to automate remediation tasks.",
     "loadFailed": "The playbook history could not be loaded",
     "noStepResults": "No step results recorded.",
