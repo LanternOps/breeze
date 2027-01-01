@@ -4,7 +4,7 @@ import { Plus, ShieldCheck, Trash2 } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 import { fetchWithAuth } from '../../stores/auth';
 import { usePermissions } from '../../lib/permissions';
-import { useSiteLimit } from '../../lib/siteLimit';
+import { useCloseWhenSiteLimited, useSiteLimit } from '../../lib/siteLimit';
 import { runAction, ActionError } from '../../lib/runAction';
 import { navigateTo } from '@/lib/navigation';
 import { showToast } from '../shared/Toast';
@@ -52,6 +52,11 @@ export default function PamSignerGroupsTab({ liveTick = 0, onRead }: { liveTick?
   const [editing, setEditing] = useState<PamSignerGroup | null>(null);
   const [creating, setCreating] = useState(false);
   const [deleteTarget, setDeleteTarget] = useState<PamSignerGroup | null>(null);
+  useCloseWhenSiteLimited(siteLimited, creating || editing !== null || deleteTarget !== null, () => {
+    setCreating(false);
+    setEditing(null);
+    setDeleteTarget(null);
+  });
 
   const read = useLiveRead(
     '/pam/signer-groups',
@@ -193,7 +198,7 @@ export default function PamSignerGroupsTab({ liveTick = 0, onRead }: { liveTick?
         )}
       </ReadRegion>
 
-      {deleteTarget && (
+      {canManage && deleteTarget && (
         <DeleteSignerGroupDialog
           key={deleteTarget.id}
           group={deleteTarget}

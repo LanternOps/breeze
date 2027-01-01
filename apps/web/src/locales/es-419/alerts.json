@@ -630,6 +630,7 @@
       "occurrenceLimit": "Una política puede enviar como máximo 50 notificaciones.",
       "new": "Nueva política de escalamiento",
       "edit": "Editar política de escalamiento",
+      "view": "Ver política de escalamiento",
       "emptyTitle": "Aún no hay políticas de escalamiento",
       "emptyDescription": "Una política envía notificaciones de seguimiento mientras una alerta siga sin confirmarse.",
       "steps": "Pasos",

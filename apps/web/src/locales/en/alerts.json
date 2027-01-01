@@ -630,6 +630,7 @@
       "occurrenceLimit": "A policy can send at most 50 notifications.",
       "new": "New escalation policy",
       "edit": "Edit escalation policy",
+      "view": "View escalation policy",
       "emptyTitle": "No escalation policies yet",
       "emptyDescription": "A policy sends follow-up notifications while an alert stays unacknowledged.",
       "steps": "Steps",

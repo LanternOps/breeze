@@ -630,6 +630,7 @@
       "occurrenceLimit": "Bir politika en fazla 50 bildirim gönderebilir.",
       "new": "Yeni yükseltme ilkesi",
       "edit": "Yükseltme ilkesini düzenle",
+      "view": "Yükseltme ilkesini görüntüle",
       "emptyTitle": "Henüz yükseltme ilkesi yok",
       "emptyDescription": "Bir ilke, uyarı onaylanmadığı sürece takip bildirimleri gönderir.",
       "steps": "Adımlar",

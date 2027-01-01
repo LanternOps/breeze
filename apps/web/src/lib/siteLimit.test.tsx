@@ -66,6 +66,19 @@ describe('useSiteLimit', () => {
     await waitFor(() => expect(shown()).toBe('limited'));
   });
 
+  it('asks again when the same person signs in again in the same tab without a sign-out', async () => {
+    signIn('u1');
+    render(<Limit />);
+    await waitFor(() => expect(shown()).toBe('limited'));
+    let answer = (_: Response) => {};
+    fetchWithAuth.mockImplementation(() => new Promise((resolve) => { answer = resolve; }));
+    act(() => useAuthStore.setState((state) => ({ sessionGeneration: state.sessionGeneration + 1 })));
+    expect(shown()).toBe('unknown');
+    await act(async () => answer(json({ siteRestricted: false })));
+    expect(shown()).toBe('none');
+    expect(fetchWithAuth).toHaveBeenCalledTimes(2);
+  });
+
   it('asks once for all components, and for the next page and a renewed token', async () => {
     signIn('u1');
     const first = render(<><Limit id="a" /><Limit id="b" /></>);

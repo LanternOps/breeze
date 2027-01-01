@@ -56,11 +56,13 @@ export default function AiForOfficePage() {
   // The policy editor's unsaved edits. Its own guard covers links and leaving
   // the page; the tabs and the browser's Back swap it out here.
   const policyDirtyRef = useRef(false);
-  const onPolicyDirtyChange = useCallback((dirty: boolean) => {
-    policyDirtyRef.current = dirty;
-  }, []);
   // Where the user was going when the edits stopped them.
   const [pendingLeave, setPendingLeave] = useState<TabState | null>(null);
+  const onPolicyDirtyChange = useCallback((dirty: boolean) => {
+    policyDirtyRef.current = dirty;
+    // The question goes with the edits that it was about.
+    if (!dirty) setPendingLeave(null);
+  }, []);
   const stateRef = useRef<TabState>({ tab: "orgs" });
   const [state, setState] = useHashState<TabState>(
     { tab: "orgs" },

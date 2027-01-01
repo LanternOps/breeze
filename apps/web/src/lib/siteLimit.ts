@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useSyncExternalStore } from 'react';
+import { useCallback, useEffect, useRef, useSyncExternalStore } from 'react';
 import { fetchWithAuth, useAuthStore } from '../stores/auth';
 import { registerLogoutHook } from '../stores/logoutHooks';
 import { useJwtClaims } from './authScope';
@@ -11,7 +11,7 @@ import { useJwtClaims } from './authScope';
 export type SiteLimit = 'unknown' | 'none' | 'limited';
 
 interface Read {
-  /** The person and organization it is about: an answer never serves anybody else. */
+  /** The person, organization and sign-in it is about: an answer never serves another one. */
   who: string;
   limit: SiteLimit;
   failed: boolean;
@@ -54,8 +54,10 @@ registerLogoutHook(() => {
 export function useSiteLimit(): SiteLimit {
   const auth = useJwtClaims();
   const userId = useAuthStore((state) => state.user?.id ?? null);
+  // The same person can sign in again without a sign-out, and can have another limit then.
+  const signIn = useAuthStore((state) => state.sessionGeneration);
   const scope = auth.status === 'resolved' ? auth.claims.scope : null;
-  const who = auth.status === 'resolved' && scope === 'organization' ? `${userId}:${auth.claims.orgId}` : null;
+  const who = auth.status === 'resolved' && scope === 'organization' ? `${userId}:${auth.claims.orgId}:${signIn}` : null;
 
   const subscribe = useCallback((listener: () => void) => {
     listeners.add(listener);
@@ -72,4 +74,18 @@ export function useSiteLimit(): SiteLimit {
   }, [who]);
 
   return scope === 'partner' || scope === 'system' ? 'none' : known;
+}
+
+/**
+ * Closes a form or question whose request the server refuses for the limit, also
+ * when the limit became known after it was opened. `close` forgets what it was
+ * opened for, what was typed and a question about that, so that nothing opens
+ * again by itself and nothing closed stays in the way.
+ */
+export function useCloseWhenSiteLimited(siteLimited: boolean, open: boolean, close: () => void): void {
+  const latest = useRef(close);
+  latest.current = close;
+  useEffect(() => {
+    if (siteLimited && open) latest.current();
+  }, [siteLimited, open]);
 }

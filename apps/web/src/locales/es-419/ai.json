@@ -519,6 +519,8 @@
       "message": "¿Eliminar \"{{name}}\"? Desaparece inmediatamente del selector de plantillas del complemento."
     },
     "editTemplate": "Editar plantilla",
+    "viewTemplate": "Ver plantilla",
+    "linkFailed": "No se pudo abrir la plantilla de este enlace. Es posible que ya no exista o que no tenga acceso a ella.",
     "categoryPlaceholder": "p.ej. finanzas",
     "promptBody": "cuerpo rápido",
     "partnerWide": "Todas las organizaciones (en todo el socio)",

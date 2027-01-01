@@ -630,6 +630,7 @@
       "occurrenceLimit": "Una policy può inviare al massimo 50 notifiche.",
       "new": "Nuovo criterio di escalation",
       "edit": "Modifica criterio di escalation",
+      "view": "Visualizza criterio di escalation",
       "emptyTitle": "Nessun criterio di escalation",
       "emptyDescription": "Un criterio invia notifiche di follow-up finché un avviso resta non riconosciuto.",
       "steps": "Passaggi",
