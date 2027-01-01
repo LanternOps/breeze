@@ -446,7 +446,7 @@ async function release(orgId: string, claim: Claim, error: string | null, backTo
   const failures = error === null ? 0 : claim.failures + 1;
   const wait = RETRY_WAIT_SECONDS[Math.min(failures, RETRY_WAIT_SECONDS.length) - 1] ?? 0;
   if (error !== null) {
-    console.warn(`[logForwarding] org=${orgId} not forwarded (failure ${failures}), next try in ${wait} s: ${error.slice(0, 300)}`);
+    console.warn(`[logForwarding] org=${orgId} not forwarded (failure ${failures}), next try in ${wait} s: ${JSON.stringify(error.slice(0, 300))}`);
   }
   await inSystem('logForwarding.release', () => db.update(logForwardingCursors).set({
     claimToken: null, claimedUntil: null, failures, lastError: error?.slice(0, 300) ?? null,

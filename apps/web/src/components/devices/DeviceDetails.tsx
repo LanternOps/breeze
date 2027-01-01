@@ -518,7 +518,7 @@ export default function DeviceDetails({
     },
     {
       id: "tickets",
-      hashKeys: ["chat"],
+      hashKeys: ["chat", ...TAB_FILTER_KEYS.tickets],
       primary: promoted(tabCounts?.tickets),
       group: groups.monitoring,
       count: tabCounts?.tickets,
@@ -997,7 +997,7 @@ export default function DeviceDetails({
         />
       )}
 
-      {tab === "tickets" && <DeviceTicketsTab deviceId={device.id} orgId={device.orgId || undefined} />}
+      {tab === "tickets" && <DeviceTicketsTab deviceId={device.id} orgId={device.orgId || undefined} onChanged={refreshTabCounts} />}
 
       {tab === "operator-tasks" && (
         <OperatorTaskActivityFeed deviceId={device.id} />

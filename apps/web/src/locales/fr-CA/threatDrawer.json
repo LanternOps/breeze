@@ -1,3 +1,30 @@
 {
-  "details": "Détails"
+  "finding": "Menace",
+  "loadFailed": "La menace n’a pas pu être chargée",
+  "goneTitle": "Cette menace n’est pas ici",
+  "goneDescription": "Elle n’existe plus, ou vous n’avez pas le droit de la voir.",
+  "path": "Chemin du fichier",
+  "process": "Processus",
+  "closed": "Fermée",
+  "incident": "Incident",
+  "openIncident": "Ouvrir l’incident",
+  "hasIncident": "A un incident",
+  "techniques": "Techniques (MITRE ATT&CK)",
+  "description": "Description",
+  "recommendation": "Recommandation",
+  "lastActionFailed": "La dernière action a échoué",
+  "openVendor": "Ouvrir dans {{source}}",
+  "cannotAct": "Breeze ne peut pas agir sur les détections de {{source}}. Traitez cette détection dans {{source}}.",
+  "actionsOff": "Les actions EDR de Breeze sont désactivées. Traitez cette détection dans {{source}}.",
+  "moreDetails": "Règle, chronologie et menaces associées",
+  "moreDetailsFailed": "La règle, la chronologie et les menaces associées n’ont pas pu être chargées",
+  "goneInOrganization": "Elle n’existe plus, vous n’avez pas le droit de la voir, ou elle appartient à une autre organisation que celle choisie en haut de la page.",
+  "detectedOn": "{{threat}} a été détecté sur {{device}}.",
+  "sent": {
+    "quarantine": "Mise en quarantaine envoyée",
+    "remove": "Suppression envoyée",
+    "restore": "Restauration envoyée",
+    "kill": "Arrêt envoyé",
+    "rollback": "Restauration de l’état précédent envoyée"
+  }
 }

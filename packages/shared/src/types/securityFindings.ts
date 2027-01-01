@@ -100,6 +100,12 @@ export interface FindingAction {
   blocked?: (typeof FINDING_ACTION_BLOCKS)[number];
 }
 
+/** The last try of an action on a finding, when that one failed. `at` is the server's time, ISO 8601. */
+export interface FindingActionFailure {
+  action: Exclude<FindingActionName, 'create_incident'>;
+  at: string;
+}
+
 /** 'breeze' | 'sentinelone' | 'huntress' | an EDR_PROVIDER_KEYS value. */
 export type FindingSource = string;
 
@@ -136,6 +142,11 @@ export interface FindingRow {
   vendorLink: string | null;
   disconnected: boolean;
   actions: FindingAction[];
+  /**
+   * Null: no try yet, the last one did not fail, or a newer one was accepted and
+   * its result is not known. Missing: the server does not say.
+   */
+  lastActionFailure?: FindingActionFailure | null;
 }
 
 export interface FindingSourceNote {
@@ -178,4 +189,6 @@ export interface FindingDetailAnswer {
 export interface IncidentFindingLink {
   key: FindingKey;
   title: string;
+  /** The product that found it. Missing: the server does not say. */
+  source?: FindingSource;
 }

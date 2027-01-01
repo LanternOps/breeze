@@ -16,7 +16,9 @@ import { captureException } from './sentry';
 export const AGENT_SOCKET_RECHECK_INTERVAL_MS = 30_000;
 
 let timer: ReturnType<typeof setInterval> | null = null;
-let running = false;
+let current: { ended: Promise<void>; stopped: boolean } | null = null;
+/** A tick came while a pass was running. */
+let due = false;
 
 /** Idempotent. Does nothing on the worker role, which holds no sockets. */
 export function startAgentSocketRecheck(): void {
@@ -25,27 +27,49 @@ export function startAgentSocketRecheck(): void {
   timer.unref?.();
 }
 
-export function stopAgentSocketRecheck(): void {
+/**
+ * No further pass, and none left running when this resolves: the pool closes
+ * after it. A running pass ends after the batches it has started, which are
+ * bounded. Never rejects.
+ */
+export async function stopAgentSocketRecheck(): Promise<void> {
   if (timer) clearInterval(timer);
   timer = null;
+  due = false;
+  if (!current) return;
+  current.stopped = true;
+  await current.ended;
 }
 
 /**
- * One pass. Never rejects. Each batch of a pass is bounded, so a pass always
- * ends; a tick that finds one still running is skipped.
+ * One pass, one at a time. Never rejects. Each batch of a pass is bounded, so a
+ * pass always ends. A tick that finds one still running starts the next pass as
+ * soon as that one ends: passes start every 30 s, or one after the other when a
+ * pass takes longer (#14299).
  */
 export async function recheckAgentSockets(): Promise<void> {
-  if (running) return;
-  running = true;
+  if (current) {
+    due = timer !== null;
+    return;
+  }
+  const pass = { stopped: false, ended: Promise.resolve() };
+  pass.ended = runPass(() => pass.stopped);
+  current = pass;
+  await pass.ended;
+  current = null;
+  if (!due) return;
+  due = false;
+  void recheckAgentSockets();
+}
+
+async function runPass(stopped: () => boolean): Promise<void> {
   try {
-    const outcome = await localAgentSockets()?.revalidateLocalAgentSockets();
+    const outcome = await localAgentSockets()?.revalidateLocalAgentSockets(stopped);
     if (!outcome) return;
     recordAgentSocketRecheck(outcome.batches, outcome.closed);
     if (outcome.closed > 0) console.warn(`[agentSocketRecheck] closed ${outcome.closed} socket(s)`);
   } catch (err) {
     console.error('[agentSocketRecheck] pass failed; the next one runs on time:', err);
     captureException(err instanceof Error ? err : new Error(String(err)));
-  } finally {
-    running = false;
   }
 }

@@ -2,13 +2,17 @@ import { Fragment, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import '@/lib/i18n';
 import { Check, ChevronDown, ChevronRight, Loader2, X } from 'lucide-react';
-import { cn, formatRelativeTime } from '@/lib/utils';
+import { formatDateTime, formatRelativeTime } from '@/lib/dateTimeFormat';
+import { cn } from '@/lib/utils';
+import { useOrgStore } from '../../stores/orgStore';
 import { FilterSelect } from '../shared/FilterSelect';
 import { DeviceCell } from '../shared/list';
-import { fetchWithAuth, useAuthStore } from '@/stores/auth';
+import { MissingValue } from '../shared/states';
+import { fetchWithAuth } from '@/stores/auth';
 import { usePermissions } from '@/lib/permissions';
 import { runAction, ActionError } from '@/lib/runAction';
-import { CisListSearch, CisListView } from './CisListView';
+import { CisBaselineLink } from './CisBaselineLink';
+import { CIS_ACTIONS_TD, CIS_ACTIONS_TH, CisListSearch, CisListView } from './CisListView';
 import { CIS_FILTERS, REMEDIATION_STATUSES, useCisList } from './useCisList';
 import HelpTooltip from '../shared/HelpTooltip';
 import { ConfirmDialog } from '../shared/ConfirmDialog';
@@ -16,6 +20,7 @@ import { showToast } from '../shared/Toast';
 
 type Remediation = {
   id: string;
+  orgId: string;
   checkId: string;
   deviceId: string;
   baselineId: string | null;
@@ -58,8 +63,14 @@ const endText = (rem: Remediation) => {
 
 const deviceLabel = (rem: Remediation) => rem.deviceDisplayName || rem.deviceHostname;
 
+/** What the person who asked for the change wrote. */
+const requestReason = (rem: Remediation | undefined) => {
+  const reason = rem?.details?.reason;
+  return typeof reason === 'string' && reason.trim() ? reason : null;
+};
+
 const hasEvidence = (rem: Remediation) =>
-  Boolean(rem.approvedBy || rem.approvedAt || rem.approvalNote || rem.beforeState || rem.afterState || rem.rollbackHint);
+  Boolean(requestReason(rem) || rem.approvedBy || rem.approvedAt || rem.approvalNote || rem.beforeState || rem.afterState || rem.rollbackHint);
 
 const statusBadge: Record<string, string> = {
   pending_approval: 'bg-amber-500/20 text-amber-800 border-amber-500/40',
@@ -103,15 +114,15 @@ const isDecidable = (rem: Remediation) =>
 
 export default function CisRemediationsTab({ refreshKey, onMutate }: CisRemediationsTabProps) {
   const { t } = useTranslation('security');
-  const currentUserId = useAuthStore((s) => s.user?.id);
   // Mirrors the route's `requireCisExecute` (devices:execute). UX only — the
-  // API re-checks it, plus MFA, site scope and maker/checker.
+  // API re-checks it, plus MFA and site scope.
   const { can } = usePermissions();
   const canDecide = can('devices', 'execute');
   const [decision, setDecision] = useState<Decision | null>(null);
   const [decisionNote, setDecisionNote] = useState('');
   const [deciding, setDeciding] = useState(false);
   const list = useCisList<Remediation, typeof CIS_FILTERS.remediations>({ path: '/cis/remediations', filters: CIS_FILTERS.remediations, refreshKey });
+  const organizations = useOrgStore((s) => s.organizations);
   const [expandedId, setExpandedId] = useState<string | null>(null);
 
   const openDecision = (remediation: Remediation, approved: boolean) => {
@@ -166,8 +177,8 @@ export default function CisRemediationsTab({ refreshKey, onMutate }: CisRemediat
       if (!(err instanceof ActionError)) showToast({ type: 'error', message: errorFallback });
       // Keep the dialog (and its note) open only when a retry can succeed:
       // network failure, a server error, or MFA (after signing in again).
-      // Any other 4xx (already decided by someone else, gone, out of scope,
-      // own request) would fail the same way again, so close it.
+      // Any other 4xx (already decided by someone else, gone, out of scope)
+      // would fail the same way again, so close it.
       if (!isRetryableDecisionError(err)) setDecision(null);
       // The row may have been decided by someone else meanwhile: refetch either way.
     } finally {
@@ -226,7 +237,7 @@ export default function CisRemediationsTab({ refreshKey, onMutate }: CisRemediat
             <th className="px-4 py-3">{t('cisHardeningCisRemediationsTab.table.requested')}</th>
             <th className="px-4 py-3">{t('cisHardeningCisRemediationsTab.table.completed')}</th>
             {canDecide && (
-              <th className="px-4 py-3 text-right">{t('cisHardeningCisRemediationsTab.table.decision')}</th>
+              <th className={CIS_ACTIONS_TH}>{t('cisHardeningCisRemediationsTab.table.decision')}</th>
             )}
           </>
         }
@@ -254,9 +265,20 @@ export default function CisRemediationsTab({ refreshKey, onMutate }: CisRemediat
               <code className="font-mono text-xs">{rem.checkId}</code>
             </td>
             <td className="px-4 py-3 font-medium" title={rem.deviceHostname}>
-              <DeviceCell device={{ id: rem.deviceId, name: deviceLabel(rem), hostname: rem.deviceHostname }} showOrg={false} />
+              {/* With all organizations in view the cell names the device's own. */}
+              <DeviceCell
+                device={{
+                  id: rem.deviceId,
+                  name: deviceLabel(rem),
+                  hostname: rem.deviceHostname,
+                  orgId: rem.orgId,
+                  orgName: organizations.find((org) => org.id === rem.orgId)?.name,
+                }}
+              />
             </td>
-            <td className="px-4 py-3 text-muted-foreground">{rem.baselineName ?? '-'}</td>
+            <td className="px-4 py-3">
+              {rem.baselineId && rem.baselineName ? <CisBaselineLink id={rem.baselineId} name={rem.baselineName} /> : <MissingValue reason="none" />}
+            </td>
             <td className="px-4 py-3 capitalize text-muted-foreground">
               {t(/* i18n-dynamic */ `cisHardeningCisRemediationsTab.actions.${rem.action}`, { defaultValue: rem.action })}
             </td>
@@ -299,51 +321,39 @@ export default function CisRemediationsTab({ refreshKey, onMutate }: CisRemediat
                 </p>
               )}
             </td>
-            <td className="px-4 py-3 text-xs text-muted-foreground">
-              {formatRelativeTime(new Date(rem.createdAt))}
+            <td className="px-4 py-3 text-xs text-muted-foreground" title={formatDateTime(rem.createdAt)}>
+              {formatRelativeTime(rem.createdAt)}
             </td>
-            <td className="px-4 py-3 text-xs text-muted-foreground">
-              {rem.executedAt ? formatRelativeTime(new Date(rem.executedAt)) : '-'}
+            <td className="px-4 py-3 text-xs text-muted-foreground" title={rem.executedAt ? formatDateTime(rem.executedAt) : undefined}>
+              {rem.executedAt ? formatRelativeTime(rem.executedAt) : '-'}
             </td>
             {canDecide && (
-              <td className="px-4 py-3 text-right">
+              <td className={cn(CIS_ACTIONS_TD, 'text-right')}>
                 {/* No decision from a row that is being read again: it may be decided already. */}
-              {isDecidable(rem) && (() => {
-                  // Maker/checker: the route refuses to let the requester
-                  // approve their own action (rejecting it is allowed).
-                  const ownRequest = !!currentUserId && rem.requestedBy === currentUserId;
-                  return (
-                    <div className="inline-flex gap-2">
-                      {/* The hint sits on a wrapper (the disabled button passes pointer events
-                          through to it): a disabled button fires none, so its own `title` is unreliable. */}
-                      <span title={ownRequest ? t('cisHardeningCisRemediationsTab.decision.ownRequest') : undefined}>
-                        <button
-                          type="button"
-                          onClick={() => openDecision(rem, true)}
-                          disabled={ownRequest || list.read.loading}
-                          aria-label={ownRequest
-                            ? `${t('cisHardeningCisRemediationsTab.decision.approve')}: ${t('cisHardeningCisRemediationsTab.decision.ownRequest')}`
-                            : undefined}
-                          data-testid={`cis-remediation-approve-${rem.id}`}
-                          className="inline-flex h-8 items-center gap-1 rounded-md border px-2.5 text-xs font-medium hover:bg-muted disabled:pointer-events-none disabled:opacity-50"
-                        >
-                          <Check className="h-3.5 w-3.5" aria-hidden="true" />
-                          {t('cisHardeningCisRemediationsTab.decision.approve')}
-                        </button>
-                      </span>
-                      <button
-                        type="button"
-                        onClick={() => openDecision(rem, false)}
-                        disabled={list.read.loading}
-                        data-testid={`cis-remediation-reject-${rem.id}`}
-                        className="inline-flex h-8 items-center gap-1 rounded-md border px-2.5 text-xs font-medium text-destructive hover:bg-destructive/10 disabled:pointer-events-none disabled:opacity-50"
-                      >
-                        <X className="h-3.5 w-3.5" aria-hidden="true" />
-                        {t('cisHardeningCisRemediationsTab.decision.reject')}
-                      </button>
-                    </div>
-                  );
-                })()}
+                {isDecidable(rem) && (
+                  <div className="inline-flex gap-2">
+                    <button
+                      type="button"
+                      onClick={() => openDecision(rem, true)}
+                      disabled={list.read.loading}
+                      data-testid={`cis-remediation-approve-${rem.id}`}
+                      className="inline-flex h-8 items-center gap-1 rounded-md border px-2.5 text-xs font-medium hover:bg-muted disabled:pointer-events-none disabled:opacity-50"
+                    >
+                      <Check className="h-3.5 w-3.5" aria-hidden="true" />
+                      {t('cisHardeningCisRemediationsTab.decision.approve')}
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => openDecision(rem, false)}
+                      disabled={list.read.loading}
+                      data-testid={`cis-remediation-reject-${rem.id}`}
+                      className="inline-flex h-8 items-center gap-1 rounded-md border px-2.5 text-xs font-medium text-destructive hover:bg-destructive/10 disabled:pointer-events-none disabled:opacity-50"
+                    >
+                      <X className="h-3.5 w-3.5" aria-hidden="true" />
+                      {t('cisHardeningCisRemediationsTab.decision.reject')}
+                    </button>
+                  </div>
+                )}
               </td>
             )}
           </tr>
@@ -352,6 +362,14 @@ export default function CisRemediationsTab({ refreshKey, onMutate }: CisRemediat
               <td colSpan={columnCount} className="bg-muted/20 px-4 py-3">
                 {hasEvidence(rem) ? (
                   <dl className="grid gap-3 text-sm sm:grid-cols-2">
+                    {requestReason(rem) && (
+                      <div className="sm:col-span-2">
+                        <dt className="text-xs font-semibold uppercase text-muted-foreground">
+                          {t('cisHardeningCisRemediationsTab.detail.reason')}
+                        </dt>
+                        <dd className="wrap-break-word">{requestReason(rem)}</dd>
+                      </div>
+                    )}
                     <div>
                       <dt className="text-xs font-semibold uppercase text-muted-foreground">
                         {t('cisHardeningCisRemediationsTab.detail.approvedBy')}
@@ -362,7 +380,7 @@ export default function CisRemediationsTab({ refreshKey, onMutate }: CisRemediat
                       <dt className="text-xs font-semibold uppercase text-muted-foreground">
                         {t('cisHardeningCisRemediationsTab.detail.approvedAt')}
                       </dt>
-                      <dd>{rem.approvedAt ? new Date(rem.approvedAt).toLocaleString() : '-'}</dd>
+                      <dd>{rem.approvedAt ? formatDateTime(rem.approvedAt) : '-'}</dd>
                     </div>
                     {rem.approvalNote && (
                       <div className="sm:col-span-2">
@@ -432,6 +450,12 @@ export default function CisRemediationsTab({ refreshKey, onMutate }: CisRemediat
           ? t('cisHardeningCisRemediationsTab.decision.approve')
           : t('cisHardeningCisRemediationsTab.decision.reject')}
       >
+        {requestReason(decision?.remediation) && (
+          <p className="mb-3 max-h-32 overflow-y-auto wrap-break-word text-sm" data-testid="cis-remediation-decision-reason">
+            <span className="font-medium">{t('cisHardeningCisRemediationsTab.detail.reason')}:</span>{' '}
+            {requestReason(decision?.remediation)}
+          </p>
+        )}
         <label className="block text-sm font-medium" htmlFor="cis-remediation-decision-note">
           {t('cisHardeningCisRemediationsTab.decision.noteLabel')}
         </label>

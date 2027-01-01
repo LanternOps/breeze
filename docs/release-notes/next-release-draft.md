@@ -122,6 +122,8 @@ Lab checks owed before the next tag:
 - **The first Microsoft vulnerability sync after the upgrade reads every month again, once** (#2291). It stores which Windows builds fix each CVE, as the base for vulnerability findings about Windows itself. The findings come with the next item. If it is interrupted, the next daily sync goes on where it stopped.
 - **Windows devices get findings about Windows itself** (#2291), in one row per update ("Windows update KB…"). **Expect a jump in the number of open findings:** a device that is one month behind can get several hundred at once, and one update clears them. This also raises the numbers in the vulnerability reports and in the customer portal. `vulnerability.critical_detected` and `vulnerability.remediated` go out for Windows findings with a CVSS score of 9 or more only, and not for what a device already had at its first check.
 
+- **The person who requested an audit baseline apply or a CIS fix can now approve it** (#15922). Until now a different user had to. The permission (`devices:write` for audit baselines, `devices:execute` for CIS fixes) is still needed, and so is MFA when your MFA policy requires it. The audit log marks an approval of an own request. If your process needs two people for these changes, that is now a rule for your team: Breeze no longer enforces it.
+
 ### AI assistant and MCP permissions
 
 - **Some AI and MCP actions now need the same permission as the page or API that does the same thing** (#15523). People whose role lacks the permission can no longer do these through the AI assistant or MCP. With the built-in roles:

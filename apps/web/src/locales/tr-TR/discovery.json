@@ -55,62 +55,8 @@
   },
   "discoveredAssetList": {
     "actions": {
-      "approveSelected": "Seçileni onayla ({{count}})",
-      "approving": "Onaylanıyor...",
-      "clearAll": "Tümünü temizle",
-      "clearSelection": "Seçimi temizle",
-      "deselectAllVisible": "Tüm görünürlerin seçimini kaldır",
-      "dismissSelected": "Seçileni reddet ({{count}})",
-      "dismissing": "Kapatılıyor...",
-      "selectAllVisible": "Görünenlerin tümünü seç",
-      "selectAllVisibleAssets": "Tüm görünür varlıkları seç",
-      "selectAsset": "Varlık seçin {{asset}}",
       "viewDetails": "Ayrıntıları görüntüle"
-    },
-    "columns": {
-      "approval": "Onay",
-      "host": "Sunucu",
-      "lastSeen": "Son Görülme"
-    },
-    "description": "Ortamınızda tespit edilen varlıkları inceleyin.",
-    "search": "Ad, IP veya MAC adresi ara",
-    "empty": "Henüz hiçbir öğe keşfedilmedi.",
-    "emptyFiltered": "Mevcut filtrelerle eşleşen öğe yok.",
-    "errors": {
-      "approve": "Varlık onaylanamadı",
-      "bulkApprove": "Seçilen varlıklar onaylanamadı",
-      "bulkApproveUnknown": "Breeze net bir yanıt alamadı; bu nedenle seçilen varlıkların onaylanıp onaylanmadığı bilinmiyor. Liste yeniden okunuyor: Tekrar denemeden önce listeyi kontrol edin.",
-      "bulkDismiss": "Seçilen öğeler kapatılamadı",
-      "bulkDismissUnknown": "Breeze net bir yanıt alamadı; bu nedenle seçilen varlıkların yok sayılıp sayılmadığı bilinmiyor. Liste yeniden okunuyor: Tekrar denemeden önce listeyi kontrol edin.",
-      "dismiss": "Öğe kapatılamadı",
-      "fetch": "Keşfedilen öğeler getirilemedi",
-      "generic": "Bir hata oluştu"
-    },
-    "filters": {
-      "profile": "Profil",
-      "subnet": "Alt ağ",
-      "noAddress": "Adres yok",
-      "otherSubnets": "Diğer alt ağlar"
-    },
-    "loading": "Keşfedilen varlıklar yükleniyor...",
-    "monitored": "İzlendi",
-    "neverSeen": "Kayıtlı görülme yok",
-    "tooManySelected": "Tek seferde en fazla {{limit}} varlık değiştirilebilir. {{count}} varlık seçili.",
-    "toasts": {
-      "approved": "{{count}} varlık onaylandı",
-      "approved_one": "{{count}} varlık onaylandı",
-      "approved_other": "{{count}} varlık onaylandı",
-      "approvedSome": "{{total}} varlıktan {{changed}} tanesi onaylandı. Diğerleri değiştirilmedi.",
-      "approvedUncounted": "Seçilen varlıklar onaylandı",
-      "dismissed": "{{count}} varlık yok sayıldı",
-      "dismissed_one": "{{count}} varlık yok sayıldı",
-      "dismissed_other": "{{count}} varlık yok sayıldı",
-      "dismissedSome": "{{total}} varlıktan {{changed}} tanesi yok sayıldı. Diğerleri değiştirilmedi.",
-      "dismissedUncounted": "Seçilen varlıklar yok sayıldı"
-    },
-    "title": "Keşfedilen Varlıklar",
-    "tryAgain": "Tekrar deneyin",
-    "agentInstalled": "Ajan"
+    }
   },
   "discoveryJobList": {
     "actions": {

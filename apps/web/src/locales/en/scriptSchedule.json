@@ -4,9 +4,12 @@
   "block": {
     "no_permission": "Scheduling needs the permission to change automations.",
     "several_owners": "A schedule belongs to one organization. Choose devices of one organization, or a partner-wide device group.",
+    "devices_unavailable": "Some devices belong to another organization or are no longer available. Choose the devices again.",
     "partner_forbidden": "Only people who manage partner-wide items can schedule on this group.",
     "partner_script": "A partner-wide schedule takes only partner-wide and built-in scripts.",
-    "elevated": "A schedule cannot run a script elevated. Choose another identity."
+    "script_other_owner": "This script belongs to another organization than the chosen devices or groups.",
+    "elevated": "A schedule cannot run a script elevated. Choose another identity.",
+    "identity": "You can no longer choose the identity. Take the script's own."
   },
   "limitPerOrganization": "The limit of 500 counts for each organization when it runs.",
   "checking": "Reading the organization of the devices…",

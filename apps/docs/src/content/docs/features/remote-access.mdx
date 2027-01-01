@@ -317,6 +317,10 @@ Scaling and audio are remembered per device, along with keyboard mode. These pre
 
 **macOS viewer.** Cmd+H, Cmd+M and Cmd+W go to the remote; Hide, Minimize and Close Window are still in the menu bar. Cmd+Q asks before quitting while sessions are open.
 
+### Wallpaper
+
+Breeze blacks out the device's desktop wallpaper during a remote desktop session and restores it when the session ends, which saves bandwidth. To leave the wallpaper as it is, turn off **Black out wallpaper** on the **Remote Access** feature of a configuration policy. It is on by default. The setting applies to sessions started after the change, and needs an agent that supports it; older agents always black out the wallpaper.
+
 ### Clipboard
 
 On a WebRTC session the clipboard syncs in both directions: text up to 1 MiB and PNG or JPEG images up to 8 MiB. Each direction is a separate setting on the **Remote Access** feature of a configuration policy: **Clipboard: remote → viewer (copy from remote)** and **Clipboard: viewer → remote (paste to remote)**. Copying from the remote is the data-egress direction (whatever the end user copies reaches the technician) and is off by default on hosted Breeze.

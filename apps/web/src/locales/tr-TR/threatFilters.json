@@ -4,5 +4,47 @@
     "in_progress": "Devam ediyor",
     "contained": "Kontrol altına alındı",
     "closed": "Kapalı"
+  },
+  "statuses": {
+    "detected": "Algılandı",
+    "failed": "Başarısız",
+    "closed": "Kapalı"
+  },
+  "fields": {
+    "threat": "Tehdit",
+    "state": "Durum",
+    "status": "Kaynaktaki durum",
+    "severity": "Önem derecesi",
+    "source": "Kaynak",
+    "category": "Kategori",
+    "device": "Cihaz",
+    "organization": "Kuruluş",
+    "found": "Bulunma",
+    "hasIncident": "Olayı var",
+    "disconnected": "Bağlantısı kesik kaynakları dahil et"
+  },
+  "lastFailure": "Son deneme başarısız oldu: {{action}}, {{when}}",
+  "blocks": {
+    "disconnected": "{{source}} bağlantısı kesik",
+    "already_contained": "Zaten karantinada",
+    "closed": "Bu tehdit kapalı",
+    "no_device": "Bu tehdit bir cihaza bağlı değil",
+    "agent_too_old": "Geri yükleme için bu cihazda daha yeni bir ajan gerekir",
+    "file_location_unknown": "Breeze dosyanın nerede olduğunu bilmiyor",
+    "has_incident": "Bu tehdidin zaten bir olayı var",
+    "wrong_state": "Bu tehdidin şu anki durumunda mümkün değil"
+  },
+  "refused": {
+    "nested": "Tehdit koşulları yalnızca bir grubun dışında VE ile birleştirilebilir",
+    "twice": "Liste bu alan için tek bir koşul kabul eder",
+    "notHere": "Tehditler buna göre filtrelenemez",
+    "days": "İlk gün son günden sonra",
+    "category": "Bu kategoriler yalnızca Breeze’de var. Tek kaynak olarak Breeze’i seçin.",
+    "pinned": "Bu liste başka bir değere sabitlenmiş"
+  },
+  "read": {
+    "noRoute": "Bu sunucuda birleşik tehdit listesi henüz yok. Güncellemeden sonra yeniden deneyin.",
+    "failed": "Tehditler yüklenemedi",
+    "search": "2 ila 200 karakterle arayın"
   }
 }

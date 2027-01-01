@@ -5,6 +5,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { Clock, Square } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 import { fetchRunningTimer, stopTimerAction, onTimerChanged, type RunningTimer } from '../../lib/timerActions';
+import { pollWhileVisible } from '../../lib/pollWhileVisible';
 import { ActionError } from '../../lib/runAction';
 import { formatElapsedSeconds } from '../../lib/timeFormat';
 import { showToast } from '../shared/Toast';
@@ -42,9 +43,9 @@ export default function TimerWidget() {
   useEffect(() => {
     if (!timersAvailable) return;
     refresh();
-    const poll = setInterval(refresh, POLL_MS);
+    const stopPolling = pollWhileVisible(refresh, POLL_MS);
     const unsubscribe = onTimerChanged(refresh);
-    return () => { clearInterval(poll); unsubscribe(); };
+    return () => { stopPolling(); unsubscribe(); };
   }, [refresh, timersAvailable]);
 
   useEffect(() => {

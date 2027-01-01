@@ -52,6 +52,7 @@ const STABLE_ERROR_CODES = [
   "conditional_access_blocked",
   "consent_provider_error",
   "user_consent_blocked",
+  "admin_roles_claim_missing",
   "admin_role_required",
   "tenant_mismatch",
   "tenant_already_bound",

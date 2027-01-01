@@ -1,6 +1,6 @@
 import { db, hasDbAccessContext, withSystemDbAccessContext } from '../db';
 import { deviceWarranty, deviceHardware, devices, manualAssets } from '../db/schema';
-import { eq, and, lt, lte, isNull, or, sql, notInArray } from 'drizzle-orm';
+import { eq, and, ilike, lt, lte, isNull, notIlike, or, sql, notInArray } from 'drizzle-orm';
 import { getProviderForManufacturer, normalizeManufacturer } from './warrantyProviders';
 import type { WarrantyEntitlement, WarrantyLookupResult } from './warrantyProviders';
 import {
@@ -770,8 +770,16 @@ export async function syncWarrantyBatch(
  * A NULL `nextSyncAt` means "no warranty row yet", which is the most overdue
  * state there is, so it sorts first.
  */
-export async function getDevicesNeedingWarrantySync(limit = 50): Promise<WarrantySubject[]> {
+export async function getDevicesNeedingWarrantySync(
+  limit = 50,
+  vendors: { only?: string; except?: readonly string[] } = {},
+): Promise<WarrantySubject[]> {
   const now = new Date();
+  // Vendors by provider name, matched as the providers' supports() does.
+  const vendorCondition = (manufacturer: typeof deviceHardware.manufacturer | typeof manualAssets.manufacturer) => and(
+    vendors.only ? ilike(manufacturer, `%${vendors.only}%`) : undefined,
+    ...(vendors.except ?? []).map((vendor) => notIlike(manufacturer, `%${vendor}%`)),
+  );
 
   const deviceRows = await db
     .select({ deviceId: devices.id, nextSyncAt: deviceWarranty.nextSyncAt })
@@ -788,6 +796,7 @@ export async function getDevicesNeedingWarrantySync(limit = 50): Promise<Warrant
         // Has hardware with serial number
         sql`${deviceHardware.serialNumber} IS NOT NULL`,
         sql`${deviceHardware.manufacturer} IS NOT NULL`,
+        vendorCondition(deviceHardware.manufacturer),
         // Either no warranty row at all, or one that is due AND not agent-owned.
         //
         // An agent-owned row must never be re-selected (#5511 W01, D9): no
@@ -827,6 +836,7 @@ export async function getDevicesNeedingWarrantySync(limit = 50): Promise<Warrant
       and(
         // A vendor lookup needs both, and a retired asset is not worth quota.
         sql`${manualAssets.manufacturer} IS NOT NULL`,
+        vendorCondition(manualAssets.manufacturer),
         sql`${manualAssets.serialNumber} IS NOT NULL`,
         isNull(manualAssets.retiredAt),
         or(
