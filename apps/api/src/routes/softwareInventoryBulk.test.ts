@@ -84,7 +84,7 @@ function inventoryHolds(titles: Array<{ name: string; vendor: string | null }>) 
   });
 }
 
-function wrote(results: Array<{ title: { name: string; vendor: string | null }; outcome: 'succeeded' | 'unchanged'; code?: string }>) {
+function wrote(results: Array<{ title: { name: string; vendor: string | null }; outcome: 'succeeded' | 'unchanged' | 'skipped'; code?: string }>) {
   vi.mocked(writeInventoryDefaultLists).mockResolvedValue({
     action: 'approve', target: { id: 'allow-1', name: 'Default Allowlist' }, created: false, overrides: [],
     results: results as any, gainedDeviceIds: [], uninstallsCancelled: 0,
