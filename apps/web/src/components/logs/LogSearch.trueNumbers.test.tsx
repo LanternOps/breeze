@@ -184,7 +184,7 @@ describe('LogSearch shows what was found, and nothing that was not', () => {
   it('leads from the site of a line to its record, and only for who may open it', async () => {
     serve(response({ results: [row('a')], total: 1, totalMode: 'exact', limit: 100 }));
     const { unmount } = render(<LogSearch />);
-    expect(await screen.findByRole('link', { name: 'Site One' })).toHaveAttribute('href', '/settings/sites/site-1');
+    expect(await screen.findByRole('link', { name: 'Site One' })).toHaveAttribute('href', '/sites/site-1');
     unmount();
     session.denied = ['sites'];
     render(<LogSearch />);

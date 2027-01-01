@@ -43,7 +43,7 @@ const table = () => within(screen.getByTestId('responsive-table-desktop'));
 
 it('links the site of a baseline', async () => {
   await show();
-  expect(table().getByRole('link', { name: 'HQ' })).toHaveAttribute('href', '/settings/sites/site-1');
+  expect(table().getByRole('link', { name: 'HQ' })).toHaveAttribute('href', '/sites/site-1');
 });
 
 describe('NetworkBaselinesPanel: more than one page', () => {

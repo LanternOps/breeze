@@ -33,6 +33,7 @@ import { useJwtClaims } from '../../lib/authScope';
 import { getPartnersMe } from '../../lib/api/partnersMe';
 import { useFullPartnerAccess } from '../../lib/fullPartnerAccess';
 import { hasPermission } from '../../lib/permissions';
+import { currentSiteAddress } from '../../lib/siteAddress';
 import { isNavEntryVisible, searchPalette, type PaletteIndexHit } from '../../lib/paletteIndex';
 import { identifierLookup } from '../../lib/paletteIdentifiers';
 import { useHoldingAreaTriage } from '../../lib/holdingAreaAccess';
@@ -123,8 +124,8 @@ const CATEGORY_CONFIG: Record<
   sites: {
     label: 'Sites',
     icon: MapPin,
-    baseHref: '/settings/sites',
-    detailHref: (id) => `/settings/sites/${id}`
+    baseHref: '/sites',
+    detailHref: (id) => `/sites/${id}`
   },
   scripts: {
     label: 'Scripts',
@@ -300,7 +301,8 @@ const normalizeResults = (payload: unknown): SearchResult[] => {
       type,
       title,
       description: pickDescription(record),
-      href: pickString(record.href) || pickString(record.url),
+      // An older server still answers with the former address of a site.
+      href: currentSiteAddress(pickString(record.href) || pickString(record.url)),
       // Only an explicit null means partner-wide; an absent key (an older API)
       // means "unknown" and gets no label.
       orgId: record.orgId === null ? null : pickString(record.orgId),

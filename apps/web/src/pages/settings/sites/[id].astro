@@ -1,11 +1,3 @@
 ---
-import DashboardLayout from '../../../layouts/DashboardLayout.astro';
-import SiteDetailPage from '../../../components/settings/SiteDetailPage';
-
-const { id } = Astro.params;
-if (!id) return Astro.redirect('/settings/sites');
+return Astro.redirect(`/sites/${encodeURIComponent(Astro.params.id ?? '')}${Astro.url.search}`, 301);
 ---
-
-<DashboardLayout titleKey="titles.settingsSitesDetail">
-  <SiteDetailPage siteId={id} client:load />
-</DashboardLayout>

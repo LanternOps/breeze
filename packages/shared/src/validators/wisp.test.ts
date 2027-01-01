@@ -66,7 +66,7 @@ describe('entity kinds', () => {
     expect(wispEntityHref('contract', id, org)).toBe(`/contracts/${id}`);
     expect(wispEntityHref('device', id, org)).toBe(`/devices/${id}`);
     expect(wispEntityHref('organization', id, id)).toBe(`/organizations/${id}`);
-    expect(wispEntityHref('site', id, org)).toBe(`/settings/sites/${id}`);
+    expect(wispEntityHref('site', id, org)).toBe(`/sites/${id}`);
     expect(wispEntityHref('alert', id, org)).toBe(`/alerts/${id}`);
     expect(wispEntityHref('run', id, org)).toBe(`/ai-agents/runs/${id}`);
     expect(wispEntityHref('task', id, org)).toBe(`/operator/tasks/${id}`);
