@@ -1,4 +1,5 @@
 import { create } from 'zustand';
+import { isDeviceRecordPath } from '../lib/deviceStaticPages';
 import { currentSiteAddress } from '../lib/siteAddress';
 
 /**
@@ -67,13 +68,10 @@ export function recentsStorageKey(userId: string): string {
 // Paths whose visit is not worth remembering: auth surfaces, and device detail
 // pages (those are tracked as recent DEVICES, with the device's own name).
 const EXCLUDED_PREFIXES = ['/login', '/logout', '/auth/', '/register', '/reset-password', '/verify'];
-const DEVICE_DETAIL = /^\/devices\/[^/]+$/;
-const DEVICE_STATIC_SUBPAGES = new Set(['/devices/groups', '/devices/compare', '/devices/posture', '/devices/unassigned']);
 
 export function isRecordablePagePath(path: string): boolean {
   if (EXCLUDED_PREFIXES.some((p) => path === p.replace(/\/$/, '') || path.startsWith(p))) return false;
-  if (DEVICE_DETAIL.test(path) && !DEVICE_STATIC_SUBPAGES.has(path)) return false;
-  return true;
+  return !isDeviceRecordPath(path);
 }
 
 type Persisted = { devices: RecentDevice[]; pages: RecentPage[] };

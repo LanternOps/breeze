@@ -1,4 +1,6 @@
+import { encodeAlertsHash } from '@/components/alerts/alertsHash';
 import { visibleTabs } from '@/components/organizations/record/orgRecordTabs';
+import { DEVICE_STATIC_PAGES } from '@/lib/deviceStaticPages';
 import { hasPermission } from '@/lib/permissions';
 import type { Permission } from '@/stores/auth';
 import type { ServiceManagementMode } from '@/stores/orgStore';
@@ -15,9 +17,21 @@ export const ORG_SWITCHER_DESTINATIONS = [
 
 export type OrgSwitcherDestination = (typeof ORG_SWITCHER_DESTINATIONS)[number];
 
-export function destinationTarget(dest: OrgSwitcherDestination, orgId: string): string {
+/**
+ * The address of a destination. `criticalAlerts` is the number the line shows,
+ * if it shows one: it then opens those rows (`services/orgSummary.ts` counts the
+ * active and the acknowledged ones). `alertsAreOpen`: the page shown is Alerts of
+ * this organization. The other numbers are what their page lists
+ * by itself: the devices with an agent, the Open queue, the sites.
+ */
+export function destinationTarget(
+  dest: OrgSwitcherDestination,
+  orgId: string,
+  { criticalAlerts = 0, alertsAreOpen = false }: { criticalAlerts?: number; alertsAreOpen?: boolean } = {},
+): string {
   // The id can come from a form field.
-  const organization = `/organizations/${encodeURIComponent(orgId)}`;
+  const id = encodeURIComponent(orgId);
+  const organization = `/organizations/${id}`;
   switch (dest) {
     case 'overview':
       return organization;
@@ -26,7 +40,12 @@ export function destinationTarget(dest: OrgSwitcherDestination, orgId: string): 
     case 'tickets':
       return '/tickets';
     case 'alerts':
-      return '/alerts';
+      if (criticalAlerts === 0) return '/alerts';
+      // From Alerts of another organization only an address that differs by more than
+      // the hash loads the page anew; it drops `orgId` itself. On Alerts of this one
+      // the open list follows the hash, and the router, which still holds the
+      // dropped `orgId`, would take a second such address for a move within the page.
+      return `/alerts${alertsAreOpen ? '' : `?orgId=${id}`}${encodeAlertsHash({ status: ['active', 'acknowledged'], severity: ['critical'] })}`;
     case 'sites':
       return `${organization}#sites`;
     case 'billing':
@@ -36,7 +55,7 @@ export function destinationTarget(dest: OrgSwitcherDestination, orgId: string): 
 
 // Static pages that share a record route's prefix (`/devices/compare`, …).
 const RECORD_STATIC_SIBLINGS: Record<string, ReadonlySet<string>> = {
-  devices: new Set(['compare', 'groups', 'network', 'posture', 'time', 'unassigned']),
+  devices: DEVICE_STATIC_PAGES,
   organizations: new Set(),
   tickets: new Set(['new']),
 };

@@ -465,3 +465,31 @@ describe('Header account menu: Billing item by scope', () => {
     expect(screen.getByText('layout.header.billing')).toBeInTheDocument();
   });
 });
+
+describe('Header account menu: the audit trail', () => {
+  beforeEach(() => {
+    Object.defineProperty(window, 'matchMedia', {
+      configurable: true,
+      value: () => ({ matches: false, addEventListener: vi.fn(), removeEventListener: vi.fn() }),
+    });
+  });
+  afterEach(() => { authState.permissions = undefined; });
+
+  const openMenu = () => {
+    render(<Header />);
+    fireEvent.click(screen.getByLabelText('layout.header.accountMenu'));
+  };
+
+  it('is called what its page is called', () => {
+    authState.permissions = [{ resource: 'audit', action: 'read' }];
+    openMenu();
+    expect(screen.getByText('nav.auditTrail').closest('a')).toHaveAttribute('href', '/audit');
+  });
+
+  it('is not offered to someone the server refuses it to', () => {
+    authState.permissions = [{ resource: 'devices', action: 'read' }];
+    openMenu();
+    expect(screen.getByTestId('account-menu-sign-out')).toBeInTheDocument();
+    expect(screen.queryByText('nav.auditTrail')).toBeNull();
+  });
+});

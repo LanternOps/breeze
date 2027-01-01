@@ -921,7 +921,6 @@
       "opening": "Açılış…",
       "billing": "Faturalandırma",
       "contactSupport": "Destek ekibiyle iletişime geçin",
-      "activityLog": "Etkinlik Günlüğü",
       "signingOut": "Oturum kapatılıyor…",
       "signOut": "Oturumu kapat",
       "billingErrors": {
@@ -1009,6 +1008,10 @@
       "clearAll": "Tümünü temizle",
       "loading": "Bildirimler yükleniyor…",
       "empty": "Henüz bildirim yok.",
+      "loadFailed": "Bildirimler yüklenemedi",
+      "unknown": "Bildirimler kontrol edilemedi",
+      "changeFailed": "Bildirimler değiştirilemedi",
+      "clearFailed": "Bildirimler temizlenemedi",
       "recently": "Son zamanlarda",
       "markUnread": "Okunmadı olarak işaretle",
       "markRead": "Okundu olarak işaretle",

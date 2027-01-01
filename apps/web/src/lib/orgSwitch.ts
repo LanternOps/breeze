@@ -1,5 +1,6 @@
 import { useOrgStore } from '../stores/orgStore';
 import { waitForPendingRefresh } from '../stores/auth';
+import { isDeviceRecordPath } from './deviceStaticPages';
 import { navigateTo } from './navigation';
 import { confirmLeave } from './unsavedWork';
 import { showToast } from '../components/shared/Toast';
@@ -41,17 +42,9 @@ export function consumeSwitchToast(): string | null {
  * Returns the destination URL when redirection is needed, otherwise null
  * (meaning the caller should keep the current path and just re-navigate).
  */
-// Static pages under src/pages/devices that share the /devices/:id shape but
-// are fleet views, not a device record — they stay in place on an org switch.
-// Kept in sync with the pages directory by the drift guard in orgSwitch.test.ts.
-const DEVICE_STATIC_SIBLINGS: ReadonlySet<string> = new Set(['compare', 'groups', 'posture', 'time', 'unassigned']);
-
 export function getOrgSwitchRedirect(pathname: string): string | null {
-  // /devices/:id -> /devices (but not /devices or a static sibling page)
-  const deviceDetail = pathname.match(/^\/devices\/([^/]+)\/?$/);
-  if (deviceDetail && !DEVICE_STATIC_SIBLINGS.has(deviceDetail[1])) {
-    return '/devices';
-  }
+  // /devices/:id -> /devices (but not /devices or a fixed page beside the record)
+  if (isDeviceRecordPath(pathname)) return '/devices';
   // /organizations/:id (the org RECORD) -> the organizations board. The record's
   // subject is the org in the URL, so re-navigating to it after a switch would leave
   // the user on the customer they just switched away from (#5075).

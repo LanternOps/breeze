@@ -921,7 +921,6 @@
       "opening": "Opening…",
       "billing": "Billing",
       "contactSupport": "Contact support",
-      "activityLog": "Activity Log",
       "signingOut": "Signing out…",
       "signOut": "Sign out",
       "billingErrors": {
@@ -1009,6 +1008,10 @@
       "clearAll": "Clear all",
       "loading": "Loading notifications…",
       "empty": "No notifications yet.",
+      "loadFailed": "The notifications could not be loaded",
+      "unknown": "Could not check for notifications",
+      "changeFailed": "The notifications could not be changed",
+      "clearFailed": "The notifications could not be cleared",
       "recently": "Recently",
       "markUnread": "Mark unread",
       "markRead": "Mark read",

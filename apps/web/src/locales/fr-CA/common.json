@@ -921,7 +921,6 @@
       "opening": "Ouverture...",
       "billing": "Facturation",
       "contactSupport": "Communiquer avec le soutien",
-      "activityLog": "Journal d’activité",
       "signingOut": "Déconnexion...",
       "signOut": "Déconnectez-vous",
       "billingErrors": {
@@ -1009,6 +1008,10 @@
       "clearAll": "Tout effacer",
       "loading": "Notifications de chargement...",
       "empty": "Aucune notification pour l’instant.",
+      "loadFailed": "Impossible de charger les notifications",
+      "unknown": "Impossible de vérifier les notifications",
+      "changeFailed": "Impossible de modifier les notifications",
+      "clearFailed": "Impossible d’effacer les notifications",
       "recently": "Récemment",
       "markUnread": "Marquer comme non lue",
       "markRead": "Marquer comme lu",

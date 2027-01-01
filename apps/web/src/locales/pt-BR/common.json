@@ -921,7 +921,6 @@
       "opening": "Abrindo…",
       "billing": "Faturamento",
       "contactSupport": "Contatar suporte",
-      "activityLog": "Log de atividades",
       "signingOut": "Saindo…",
       "signOut": "Sair",
       "billingErrors": {
@@ -1009,6 +1008,10 @@
       "clearAll": "Limpar tudo",
       "loading": "Carregando notificações…",
       "empty": "Nenhuma notificação ainda.",
+      "loadFailed": "Não foi possível carregar as notificações",
+      "unknown": "Não foi possível verificar as notificações",
+      "changeFailed": "Não foi possível alterar as notificações",
+      "clearFailed": "Não foi possível limpar as notificações",
       "recently": "Recentemente",
       "markUnread": "Marcar como não lida",
       "markRead": "Marcar como lida",

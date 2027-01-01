@@ -33,6 +33,7 @@ import { useJwtClaims } from '../../lib/authScope';
 import { getPartnersMe } from '../../lib/api/partnersMe';
 import { useFullPartnerAccess } from '../../lib/fullPartnerAccess';
 import { hasPermission } from '../../lib/permissions';
+import { dialogInHash, setDevicesDialogHash } from '../devices/devicesDialogHash';
 import { currentSiteAddress } from '../../lib/siteAddress';
 import { isNavEntryVisible, searchPalette, type PaletteIndexHit } from '../../lib/paletteIndex';
 import { identifierLookup } from '../../lib/paletteIdentifiers';
@@ -41,7 +42,7 @@ import { useMlFeatureFlags } from '../../hooks/useMlFeatureFlags';
 import { useUiStore } from '../../stores/uiStore';
 import { useRecentsStore } from '../../stores/recentsStore';
 import { visibleTabs as visibleOrgRecordTabs } from '../organizations/record/orgRecordTabs';
-import { ticketStatusSchema, type FeatureKey } from '@breeze/shared';
+import { ticketStatusSchema, type FeatureKey, type PermissionAction, type PermissionResource } from '@breeze/shared';
 import type { NavGateContext } from '../../lib/navGates';
 import { isFeatureHiddenForViewer, isHrefHidden, usePreviewFeatures } from '../../lib/featureMaturity';
 
@@ -190,10 +191,12 @@ export type QuickAction = {
   icon: LucideIcon;
   /** Feature maturity registry key: a hidden key drops the action unless previewed. */
   feature?: FeatureKey;
+  /** Without this grant the page opens no such dialog. */
+  permission?: { resource: PermissionResource; action: PermissionAction };
 };
 
 export const QUICK_ACTIONS: readonly QuickAction[] = [
-  { key: 'action:new-device', id: 'newDevice', href: '/devices', icon: Plus },
+  { key: 'action:new-device', id: 'newDevice', href: '/devices#add-device', icon: Plus, permission: { resource: 'organizations', action: 'write' } },
   { key: 'action:run-script', id: 'runScript', href: '/scripts', icon: Terminal },
   { key: 'action:manage-config-policies', id: 'alertRules', href: '/configuration-policies', icon: Bell },
   { key: 'action:keyboard-shortcuts', id: 'keyboardShortcuts', icon: Keyboard }
@@ -525,7 +528,10 @@ export default function CommandPalette() {
           target.pathname === window.location.pathname &&
           target.search === window.location.search
         ) {
-          window.location.hash = target.hash;
+          // A dialog of the Devices page opens over the list as it is filtered.
+          const dialog = target.pathname === '/devices' ? dialogInHash(target.hash) : null;
+          if (dialog) setDevicesDialogHash(dialog);
+          else window.location.hash = target.hash;
           seedRouterHistoryState();
           return;
         }
@@ -536,7 +542,9 @@ export default function CommandPalette() {
   );
 
   const quickActionItems = useMemo<CommandItem[]>(() => {
-    const items: CommandItem[] = visibleQuickActions(QUICK_ACTIONS, previewFeatures).map((action) => ({
+    const items: CommandItem[] = visibleQuickActions(QUICK_ACTIONS, previewFeatures)
+      .filter(({ permission }) => !permission || hasPermission(permissions, permission.resource, permission.action))
+      .map((action) => ({
       key: action.key,
       title: t(/* i18n-dynamic */ `layout.search.actions.${action.id}`),
       description: t(/* i18n-dynamic */ `layout.search.actions.${action.id}Description`),
@@ -569,7 +577,7 @@ export default function CommandPalette() {
       }
     }
     return items;
-  }, [canUseAi, openAiPanel, openShortcutsHelp, t, wispEnabled, previewFeatures]);
+  }, [canUseAi, openAiPanel, openShortcutsHelp, permissions, t, wispEnabled, previewFeatures]);
 
   // Recents come from the shared store (sidebar shows the same devices). Pages
   // carry their path as the description so two pages with one title (e.g. two

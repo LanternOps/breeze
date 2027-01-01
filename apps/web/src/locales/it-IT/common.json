@@ -921,7 +921,6 @@
       "opening": "Apertura…",
       "billing": "Fatturazione",
       "contactSupport": "Contatta l'assistenza",
-      "activityLog": "Registro delle attività",
       "signingOut": "Uscita…",
       "signOut": "Esci",
       "billingErrors": {
@@ -1009,6 +1008,10 @@
       "clearAll": "Cancella tutto",
       "loading": "Caricamento notifiche...",
       "empty": "Nessuna notifica ancora.",
+      "loadFailed": "Impossibile caricare le notifiche",
+      "unknown": "Impossibile verificare le notifiche",
+      "changeFailed": "Impossibile modificare le notifiche",
+      "clearFailed": "Impossibile cancellare le notifiche",
       "recently": "Recentemente",
       "markUnread": "Segna come non letto",
       "markRead": "Segna come letto",

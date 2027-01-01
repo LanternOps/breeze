@@ -814,7 +814,6 @@
   "common.filters.selectField",
   "common.filters.value.enterValue",
   "common.layout.header.accountMenu",
-  "common.layout.header.activityLog",
   "common.layout.header.contactSupport",
   "common.layout.header.notSignedIn",
   "common.layout.header.signOut",
