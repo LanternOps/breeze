@@ -107,19 +107,24 @@ Both actions publish events (`alert.acknowledged`, `alert.resolved`) through the
 
 ### Tickets
 
-The **Tickets** tab puts the service desk queue in a technician's pocket. The list filters by **Open / Closed** and **Mine / All**, so you can jump straight to what is assigned to you.
+The **Tickets** tab puts the service desk queue in a technician's pocket. The list filters by **Open / Closed** and **Mine / All**, so you can jump straight to what is assigned to you. **Closed** shows the newest tickets first.
 
-Tap **Unread replies** to find tickets with reply notifications you haven't read, or **Waiting for technician** for open tickets where the requester or another participant wrote the latest public message. Under **Open**, **Unread replies** also lists a resolved or closed ticket with a reply you haven't read. Tap the selected filter again to clear it. A dot marks tickets with unread replies. Opening a ticket marks its reply notifications as read.
+Changing a filter clears the list and shows that it is loading. If the list can't be loaded, the app says so in its place and offers **Try again**. More tickets load as you scroll, and the end of the list says how many you have, for example *50 of 213 tickets*.
+
+Tap **Unread replies** to find tickets with reply notifications you haven't read, or **Waiting for technician** for open tickets where the requester or another participant wrote the latest public message. Under **Open**, **Unread replies** also lists a resolved or closed ticket with a reply you haven't read. Tap the selected filter again to clear it. A dot marks tickets with unread replies. Opening a ticket, or coming back to it, loads the newest replies first and marks the reply notifications as read once those replies are on the page. If they can't be loaded, they stay unread and the ticket says that it may be out of date. Pull down on a ticket to refresh it.
 
 Tapping a ticket opens the detail view, which shows the full activity stream -- comments alongside status changes, assignment changes, and logged time. From there a technician can:
 
-- Post a **public** comment that the requester sees.
-- Change status to **Open**, **Pending**, or **Resolved**. Only transitions the service desk allows from the ticket's current status are offered, and resolving prompts for a resolution note first.
-
+- Write an **Internal note** or a **Reply** that the requester sees. The composer starts on **Internal note**.
+- Change status to **Open**, **Pending**, or **Resolved**. Only transitions the service desk allows from the ticket's current status are offered, and one tap on **Resolved** opens the **Resolution note (visible to requester)**. **Resolve ticket** below it resolves the ticket.
 - Attach files to a comment -- up to 5 per comment, 10 MB each, in JPEG, PNG, WebP or PDF. Files already on a ticket open in a full-screen viewer.
-- Start and stop a timer against the ticket, or log time manually.
+- Start and stop a timer against the ticket, or log time manually. While a timer runs on another ticket, the button says **Start timer here**: it stops that timer and starts one on this ticket.
 
-Time tracking keeps working without a signal: a timer started offline is held on the phone and submitted with its real start and end times once you reconnect, rather than being stamped with the time the phone came back. If the server refuses such an entry -- for example, a timer that was only on the phone and ran for more than [24 hours](/features/ticketing/#limits-on-time-entries) -- the phone does not send it again. The timesheet lists it under **Not saved** with its times and the reason, so you can log it in the web app and then remove it from the phone.
+Text you have not sent stays on the phone: one draft for each ticket, with its resolution note and its **Reply** or **Internal note** setting, and one for a new ticket. Drafts belong to your account. They are removed when the text is sent and when you sign out. Attachments are not part of a draft. The phone keeps drafts for the last 50 tickets.
+
+If the server doesn't answer in time while you create a ticket, the app says *"It may already be saved. Check the list before you try again."* and **Open ticket list** takes you there. If the server refuses the ticket, the app shows its reason.
+
+Time tracking keeps working without a signal: a timer started offline is held on the phone and submitted with its real start and end times once you reconnect, rather than being stamped with the time the phone came back. The phone sends waiting entries as soon as it is connected and tries again by itself, with longer pauses each time, up to five minutes. **Send now** next to *time entries waiting to sync* tries at once. If the server refuses such an entry -- for example, a timer that was only on the phone and ran for more than [24 hours](/features/ticketing/#limits-on-time-entries) -- the phone does not send it again. The timesheet lists it under **Not saved** with its times and the reason, so you can log it in the web app and then remove it from the phone.
 
 The app can also suggest time entries from remote sessions you have just finished -- a partner setting that is off by default, and the one place that feature appears. See [Suggested time entries](/features/ticketing/#suggested-time-entries).
 
