@@ -18,10 +18,14 @@
  *     The create of each organization asks again.
  *  3. Per organization, sorted by id, in sequence, each in its own
  *     transaction (`commitThenDeliverWithAuth`, pushes sent after commit): the
- *     first statement is an advisory lock on (request id, org), then that
- *     org's rows of the request are read (found → `existing`), else the
- *     shared create path runs with that org's devices. A thrown create rolls
- *     back that org only and is `not_created` with a fixed message, audited as
+ *     first statement is an advisory lock on the request id, then the reuse
+ *     check runs again. It holds also when the Redis lock was lost: rows of
+ *     another request → 409 as in 2 when this call made nothing, else this
+ *     and the remaining organizations are `not_created` with that text. Then
+ *     an advisory lock on (request id, org), the one lock an earlier version
+ *     takes too, and that org's rows of the request are read (found →
+ *     `existing`), else the shared create path runs with that org's devices.
+ *     A thrown create rolls back that org only and is `not_created` with a fixed message, audited as
  *     `software.deployment_request.org_failed`; a retry with the same request
  *     id creates only the organizations without rows.
  *  4. 201 when some organization has a deployment; 200 `success: false` with
@@ -111,8 +115,9 @@ type LockOutcome<T> = { kind: 'held'; value: T } | { kind: 'busy' } | { kind: 'u
 
 /**
  * Run `fn` holding the request's lock. It serialises calls with one request
- * id; it does not fence (the per-org advisory lock and the per-org read of
- * existing rows are what keep each organization's rows single).
+ * id; it does not fence. The advisory locks and the reads after them in each
+ * organization's transaction do: one request per id, one set of rows per
+ * organization.
  */
 async function withFleetRequestLock<T>(partnerId: string, requestId: string, fn: () => Promise<T>): Promise<LockOutcome<T>> {
   const redis = getRedis();
@@ -136,8 +141,8 @@ async function withFleetRequestLock<T>(partnerId: string, requestId: string, fn:
   const renew = setInterval(() => {
     redis.eval(RENEW, 1, key, token, LOCK_TTL_MS).then(
       (renewed) => {
-        // The per-org advisory lock still keeps each organization's rows single;
-        // a second call with this id may now run beside this one.
+        // A second call with this id may now run beside this one; the advisory
+        // locks still keep the id to one request and each organization's rows single.
         if (renewed !== 1) console.warn(`[fleetDeploymentRequests] request ${requestId}: request lock lost before the request finished`);
       },
       (err) => console.warn(`[fleetDeploymentRequests] request ${requestId}: request lock not renewed: ${errorSummary(err)}`),
@@ -162,8 +167,6 @@ async function withFleetRequestLock<T>(partnerId: string, requestId: string, fn:
 // ---------------------------------------------------------------------------
 
 type EarlierRow = {
-  id: string;
-  orgId: string;
   softwareVersionId: string | null;
   methodCatalogId: string | null;
   deploymentType: string;
@@ -178,6 +181,35 @@ function sameRequest(row: EarlierRow, payload: FleetDeploymentPayload, createdBy
     : row.softwareVersionId === null && row.methodCatalogId === payload.catalogId;
   return samePackage && row.deploymentType === payload.deploymentType && row.createdBy === createdBy;
 }
+
+/**
+ * Why this request id cannot be used for `payload`, or null. Looks at the rows
+ * of every organization: the remaining ones must not get another schedule.
+ * Distinct, because a request has the same values in each organization.
+ */
+async function requestIdReuse(payload: FleetDeploymentPayload, createdBy: string | null): Promise<string | null> {
+  const earlier: EarlierRow[] = await db
+    .selectDistinct({
+      softwareVersionId: softwareDeployments.softwareVersionId,
+      methodCatalogId: softwareInstallMethods.catalogId,
+      deploymentType: softwareDeployments.deploymentType,
+      scheduleType: softwareDeployments.scheduleType,
+      createdBy: softwareDeployments.createdBy,
+    })
+    .from(softwareDeployments)
+    .leftJoin(softwareInstallMethods, eq(softwareInstallMethods.id, softwareDeployments.installMethodId))
+    .where(eq(softwareDeployments.requestId, payload.requestId));
+  if (earlier.some((row) => !sameRequest(row, payload, createdBy))) {
+    return 'This request id was already used for another package, deployment type or user. Start a new request.';
+  }
+  if (earlier.some((row) => row.scheduleType !== payload.scheduleType)) {
+    return 'This request id was already used with another schedule type. Start a new request.';
+  }
+  return null;
+}
+
+const reusedRefusal = (error: string, requestId: string): FleetServiceResult =>
+  ({ status: 409, body: { error, code: 'DEPLOYMENT_REQUEST_ID_REUSED', requestId } });
 
 function byOrgName(a: FleetOrgOutcome, b: FleetOrgOutcome): number {
   return a.orgName.localeCompare(b.orgName) || a.orgId.localeCompare(b.orgId);
@@ -254,36 +286,8 @@ async function createUnderLock(input: {
     const pkg = await checkFleetPackage(payload, partnerId);
     if (!pkg.ok) return { refusal: { status: pkg.status, body: { error: pkg.error, code: pkg.code } } as FleetServiceResult };
 
-    const earlier: EarlierRow[] = await db
-      .select({
-        id: softwareDeployments.id,
-        orgId: softwareDeployments.orgId,
-        softwareVersionId: softwareDeployments.softwareVersionId,
-        methodCatalogId: softwareInstallMethods.catalogId,
-        deploymentType: softwareDeployments.deploymentType,
-        scheduleType: softwareDeployments.scheduleType,
-        createdBy: softwareDeployments.createdBy,
-      })
-      .from(softwareDeployments)
-      .leftJoin(softwareInstallMethods, eq(softwareInstallMethods.id, softwareDeployments.installMethodId))
-      .where(eq(softwareDeployments.requestId, requestId));
-    const otherRequest = earlier.some((row) => !sameRequest(row, payload, createdBy));
-    // Whatever organizations it reached: the rest must not get another schedule.
-    const otherSchedule = earlier.some((row) => row.scheduleType !== payload.scheduleType);
-    if (otherRequest || otherSchedule) {
-      return {
-        refusal: {
-          status: 409,
-          body: {
-            error: otherRequest
-              ? 'This request id was already used for another package, deployment type or user. Start a new request.'
-              : 'This request id was already used with another schedule type. Start a new request.',
-            code: 'DEPLOYMENT_REQUEST_ID_REUSED',
-            requestId,
-          },
-        } as FleetServiceResult,
-      };
-    }
+    const reuse = await requestIdReuse(payload, createdBy);
+    if (reuse) return { refusal: reusedRefusal(reuse, requestId) };
 
     const targets = await resolveFleetDeploymentTargets({ auth, partnerId, partnerGroupIds: payload.partnerGroupIds });
     if (!targets.ok) {
@@ -306,13 +310,25 @@ async function createUnderLock(input: {
     audit({ ...event, details: { ...(event.details ?? {}), ...fleetDetails } });
 
   const outcomes: FleetOrgOutcome[] = [];
+  /** Set once an organization's transaction finds rows of another request under this id. */
+  let reused = null as string | null;
   for (const orgId of [...targets.byOrg.keys()].sort()) {
     const deviceIds = targets.byOrg.get(orgId)!;
     const orgName = targets.orgNames.get(orgId) ?? orgId;
     const base = { orgId, orgName, deviceCount: deviceIds.length };
-    try {
+    const notCreated = (message: string): FleetOrgOutcome => ({ ...base, outcome: 'not_created', deploymentIds: [], message });
+    if (reused) outcomes.push(notCreated(reused));
+    else try {
       const outcome = await commitThenDeliverWithAuth(auth, async (deliveries) => {
-        // First statement: one transaction per (request, org) at a time.
+        // First statement: one transaction per request id at a time, in any
+        // organization. What the one before committed is visible to the read.
+        await db.execute(sql`SELECT pg_advisory_xact_lock(hashtextextended(${`fleet-deployment-request:${requestId}`}, 0))`);
+        const reuse = await requestIdReuse(payload, createdBy);
+        if (reuse) {
+          reused = reuse;
+          return notCreated(reuse);
+        }
+        // Kept beside the wider one: a server of an earlier version takes only this.
         await db.execute(sql`SELECT pg_advisory_xact_lock(hashtextextended(${`${requestId}:${orgId}`}, 0))`);
         const existing = await db
           .select({ id: softwareDeployments.id })
@@ -397,13 +413,16 @@ async function createUnderLock(input: {
         // A refusal returned before any row was written: the shared path's own
         // fixed wording, never a driver message.
         const refusal = typeof body.error === 'string' ? body.error : FLEET_ORG_NOT_CREATED_MESSAGE;
-        return { ...base, outcome: 'not_created', deploymentIds: [], message: refusal } satisfies FleetOrgOutcome;
+        return notCreated(refusal);
       });
       outcomes.push(outcome);
     } catch (err) {
       console.error(`[fleetDeploymentRequests] request ${requestId}: organization ${orgId} not created: ${errorSummary(err)}`);
-      outcomes.push({ ...base, outcome: 'not_created', deploymentIds: [], message: FLEET_ORG_NOT_CREATED_MESSAGE });
+      outcomes.push(notCreated(FLEET_ORG_NOT_CREATED_MESSAGE));
     }
+
+    // Nothing was made by this call: the answer of the check before the first organization.
+    if (reused && !outcomes.some(({ outcome }) => outcome === 'created' || outcome === 'failed')) return reusedRefusal(reused, requestId);
 
     const last = outcomes.at(-1)!;
     if (last.outcome === 'not_created') {

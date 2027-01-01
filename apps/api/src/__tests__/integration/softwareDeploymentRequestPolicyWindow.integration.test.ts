@@ -47,11 +47,12 @@ vi.mock('../../services/deviceWindows', async (importOriginal) => {
   };
 });
 /** What the check of the running servers says, one answer per question; then it is ready. */
-const servers = vi.hoisted(() => ({ next: [] as object[], asked: 0 }));
+const servers = vi.hoisted(() => ({ next: [] as object[], asked: 0, onAsk: undefined as ((asked: number) => Promise<void>) | undefined }));
 vi.mock('../../services/serverFeatures', async (importOriginal) => ({
   ...(await importOriginal<typeof import('../../services/serverFeatures')>()),
   serverFeatureReady: async () => {
     servers.asked += 1;
+    await servers.onAsk?.(servers.asked);
     return servers.next.shift() ?? { ok: true };
   },
 }));
@@ -155,6 +156,7 @@ beforeEach(async () => {
   f = await seed();
   servers.next = [];
   servers.asked = 0;
+  servers.onAsk = undefined;
   windowReads.of = [];
 });
 
@@ -529,6 +531,103 @@ describe('the same request id with another schedule type', () => {
     expect(await create(body)).toMatchObject({ status: 200, body: { success: false, code: 'FLEET_DEPLOYMENT_NOT_CREATED' } });
     await clearStatementFaults();
     expect((await create({ ...body, scheduleType: 'immediate' })).status).toBe(201);
+  });
+});
+
+describe('when the request lock in Redis is lost before the request ends', () => {
+  const OTHER_SCHEDULE = 'This request id was already used with another schedule type. Start a new request.';
+
+  /** Until a statement of the API waits for such a lock. */
+  const waitsFor = (what: 'advisory' | 'relation') => vi.waitFor(async () => {
+    const waiting = await getTestDb().execute(sql`SELECT 1 FROM pg_locks WHERE NOT granted AND locktype = ${what}`);
+    expect(waiting.length, `a statement waits for a lock of the kind ${what}`).toBeGreaterThan(0);
+  }, { timeout: 10_000, interval: 25 });
+
+  /** `first` has written the deployment of its first organization and not committed it when its key goes away and `second` arrives. */
+  async function sideBySide(first: Json, second: Json): Promise<[Answer, Answer]> {
+    let release!: () => void;
+    const released = new Promise<void>((resolve) => { release = resolve; });
+    let locked!: () => void;
+    const isLocked = new Promise<void>((resolve) => { locked = resolve; });
+    // Reads go on; the first device row waits.
+    const blocker = getTestDb().transaction(async (tx) => {
+      await tx.execute(sql`LOCK TABLE deployment_results IN SHARE MODE`);
+      locked();
+      await released;
+    });
+    const answers: Array<Promise<Answer>> = [];
+    try {
+      await isLocked;
+      answers.push(create(first));
+      await waitsFor('relation');
+      expect(await getRedis()!.del(fleetRequestLockKey(f.partnerId, first.requestId))).toBe(1);
+      answers.push(create(second));
+      await waitsFor('advisory');
+    } finally {
+      release();
+      await blocker;
+      await Promise.allSettled(answers);
+    }
+    return Promise.all(answers) as Promise<[Answer, Answer]>;
+  }
+
+  for (const [from, to] of [['policy_window', 'immediate'], ['immediate', 'policy_window']] as const) {
+    runDb(`a second call with the same id, ${to} after ${from}, is refused and one schedule type exists`, async () => {
+      const body = request({ scheduleType: from });
+      const [first, second] = await sideBySide(body, { ...body, scheduleType: to });
+      expect(second).toEqual({ status: 409, body: { code: 'DEPLOYMENT_REQUEST_ID_REUSED', error: OTHER_SCHEDULE, requestId: body.requestId } });
+      expect(first.status).toBe(201);
+      expect(outcomes(first)).toEqual([[f.open.orgId, 'created'], [f.later.orgId, 'created'], [f.none.orgId, 'created']]);
+      expect((await deploymentsOf(body.requestId)).map((row) => row.scheduleType)).toEqual([from, from, from]);
+      expect(await rowsOf(body.requestId)).toHaveLength(3);
+      expect(await commands()).toHaveLength(from === 'immediate' ? 3 : 0);
+    });
+  }
+
+  runDb('two calls with the same body make each organization once, and both name the same deployments', async () => {
+    const body = request();
+    const [first, second] = await sideBySide(body, body);
+    expect([first.status, second.status]).toEqual([201, 201]);
+    const rows = await deploymentsOf(body.requestId);
+    expect(rows.map((row) => row.orgId).sort()).toEqual([f.open.orgId, f.later.orgId, f.none.orgId].sort());
+    expect(await rowsOf(body.requestId)).toHaveLength(3);
+    for (const [i, org] of first.body.organizations.entries()) {
+      const other = second.body.organizations[i];
+      expect([org.outcome, other.outcome].sort()).toEqual(['created', 'existing']);
+      expect(org.deploymentIds).toEqual(other.deploymentIds);
+    }
+  });
+
+  const elsewhere = async () => (await createOrganization({ partnerId: f.partnerId, name: '4 Elsewhere' })).id;
+  /** A deployment of this request id that another call made, in an organization this request does not reach. */
+  async function madeByAnotherCall(orgId: string, requestId: string) {
+    await getTestDb().insert(softwareDeployments).values({
+      orgId, requestId, name: 'Reader for everyone', softwareVersionId: f.versionId, deploymentType: 'install', targetType: 'devices', scheduleType: 'immediate', createdBy: f.userId,
+    });
+  }
+
+  runDb('another schedule type that appears after the check and before the first organization refuses the whole request', async () => {
+    const body = request();
+    const orgId = await elsewhere();
+    servers.onAsk = async (asked) => { if (asked === 1) await madeByAnotherCall(orgId, body.requestId); };
+    expect(await create(body)).toEqual({ status: 409, body: { code: 'DEPLOYMENT_REQUEST_ID_REUSED', error: OTHER_SCHEDULE, requestId: body.requestId } });
+    expect((await deploymentsOf(body.requestId)).map((row) => row.scheduleType)).toEqual(['immediate']);
+  });
+
+  runDb('one that appears after an organization was made leaves the remaining ones not created, with the same text', async () => {
+    const body = request();
+    const orgId = await elsewhere();
+    // 1: for the request. 2: in the create of the first organization.
+    servers.onAsk = async (asked) => { if (asked === 2) await madeByAnotherCall(orgId, body.requestId); };
+    const answer = await create(body);
+    expect(answer.status).toBe(201);
+    const [made, ...missing] = [...answer.body.organizations].sort((a: Json, b: Json) => (a.orgId < b.orgId ? -1 : 1));
+    expect(made).toMatchObject({ outcome: 'created' });
+    expect(missing).toHaveLength(2);
+    for (const org of missing) expect(org).toEqual({ orgId: org.orgId, orgName: org.orgName, deviceCount: 1, outcome: 'not_created', deploymentIds: [], message: OTHER_SCHEDULE });
+    expect((await deploymentsOf(body.requestId)).filter((row) => row.scheduleType === 'policy_window').map((row) => row.orgId)).toEqual([made.orgId]);
+    const audits = await auditOf('software.deployment_request.org_failed', body.requestId, 2);
+    for (const { details } of audits.values()) expect(details.message).toBe(OTHER_SCHEDULE);
   });
 });
 

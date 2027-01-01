@@ -9,6 +9,8 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 const h = vi.hoisted(() => ({
   selectQueue: [] as unknown[][],
+  /** What each organization's transaction finds of this request id after its first lock. */
+  rechecks: [] as unknown[][],
   executed: [] as string[],
   /** One entry per commitThenDeliverWithAuth call: the statements run inside it. */
   transactions: [] as string[][],
@@ -44,6 +46,11 @@ vi.mock('../db', () => ({
     select: vi.fn(() => {
       h.transactions.at(-1)?.push('select');
       return chain(h.selectQueue.shift() ?? []);
+    }),
+    selectDistinct: vi.fn(() => {
+      const transaction = h.transactions.at(-1);
+      transaction?.push('read_request');
+      return chain((transaction ? h.rechecks : h.selectQueue).shift() ?? []);
     }),
     execute: vi.fn(async (query: unknown) => {
       const text = sqlText(query);
@@ -149,6 +156,7 @@ const created = (id: string) => ({ status: 201, body: { data: { id }, deployment
 
 beforeEach(() => {
   h.selectQueue.length = 0;
+  h.rechecks.length = 0;
   h.executed.length = 0;
   h.transactions.length = 0;
   h.redisStore.clear();
@@ -288,13 +296,12 @@ describe('createFleetDeploymentRequest', () => {
 
     expect(h.createMock.mock.calls.map(([input]) => input.orgId)).toEqual([OA, OB]);
     expect(commitThenDeliverWithAuth).toHaveBeenCalledTimes(2);
-    for (const statements of h.transactions) expect(statements[0]).toBe('advisory_lock');
-    const lockKeys = h.executed.filter((text) => text.includes('pg_advisory_xact_lock'));
-    expect(lockKeys).toHaveLength(2);
-    // Keyed on the request and the organization (the key is a bound parameter).
+    // The lock of the request, its rows, the lock of the organization, its rows.
+    for (const statements of h.transactions) expect(statements).toEqual(['advisory_lock', 'read_request', 'advisory_lock', 'select']);
+    // Keyed on the request, then on the request and the organization (the key is a bound parameter).
     const boundKeys = vi.mocked(db.execute).mock.calls.flatMap(([query]) =>
-      ((query as any).queryChunks as any[]).filter((chunk) => typeof chunk === 'string' && chunk.startsWith(REQ)));
-    expect(boundKeys).toEqual([`${REQ}:${OA}`, `${REQ}:${OB}`]);
+      ((query as any).queryChunks as any[]).filter((chunk) => typeof chunk === 'string' && chunk.includes(REQ)));
+    expect(boundKeys).toEqual([`fleet-deployment-request:${REQ}`, `${REQ}:${OA}`, `fleet-deployment-request:${REQ}`, `${REQ}:${OB}`]);
     expect((result.body as any).organizations.map((o: any) => o.orgName)).toEqual(['Alpha', 'Zeta']);
   });
 
@@ -340,6 +347,56 @@ describe('createFleetDeploymentRequest', () => {
     expect(h.resolveMock).not.toHaveBeenCalled();
     expect(commitThenDeliverWithAuth).not.toHaveBeenCalled();
     expect(h.createMock).not.toHaveBeenCalled();
+  });
+
+  describe('the rows of the request id are read again under its lock in the database', () => {
+    const same = { softwareVersionId: null, methodCatalogId: C1, deploymentType: 'install', scheduleType: 'immediate', createdBy: USER };
+    const OTHER_REQUEST = 'This request id was already used for another package, deployment type or user. Start a new request.';
+    const cases = [
+      ['a different package', { methodCatalogId: C2 }, OTHER_REQUEST],
+      ['another deployment type', { deploymentType: 'uninstall' }, OTHER_REQUEST],
+      ['another sender', { createdBy: 'someone-else' }, OTHER_REQUEST],
+      ['another schedule type', { scheduleType: 'policy_window' }, 'This request id was already used with another schedule type. Start a new request.'],
+    ] as const;
+
+    it.each(cases)('%s before anything was made → 409 for the request', async (_label, differ, error) => {
+      resolvesTo({ [OA]: ['d1'], [OB]: ['d2'] }, { [OA]: 'Org A', [OB]: 'Org B' });
+      noEarlierRows(2);
+      h.rechecks.push([same, { ...same, ...differ }]);
+
+      expect(await call()).toEqual({ status: 409, body: { code: 'DEPLOYMENT_REQUEST_ID_REUSED', error, requestId: REQ } });
+      expect(h.createMock).not.toHaveBeenCalled();
+      expect(commitThenDeliverWithAuth).toHaveBeenCalledTimes(1);
+      expect(audit).not.toHaveBeenCalled();
+      expect(h.redisStore.has(fleetRequestLockKey(P1, REQ))).toBe(false);
+    });
+
+    it.each(cases)('%s after an organization was made → the remaining ones are not_created with the text', async (_label, differ, error) => {
+      const OC = 'cccccccc-cccc-4ccc-8ccc-cccccccccccc';
+      resolvesTo({ [OA]: ['d1'], [OB]: ['d2'], [OC]: ['d3'] }, { [OA]: 'Org A', [OB]: 'Org B', [OC]: 'Org C' });
+      noEarlierRows(3);
+      h.rechecks.push([], [same, { ...same, ...differ }]);
+      h.createMock.mockResolvedValue(created('dep-a'));
+
+      const result = await call();
+      expect(result.status).toBe(201);
+      expect((result.body as any).organizations).toEqual([
+        expect.objectContaining({ orgId: OA, outcome: 'created' }),
+        { orgId: OB, orgName: 'Org B', deviceCount: 1, outcome: 'not_created', deploymentIds: [], message: error },
+        { orgId: OC, orgName: 'Org C', deviceCount: 1, outcome: 'not_created', deploymentIds: [], message: error },
+      ]);
+      expect(h.createMock).toHaveBeenCalledTimes(1);
+      const failed = audit.mock.calls.map(([event]) => event).filter((event) => event.action === 'software.deployment_request.org_failed');
+      expect(failed.map((event) => [event.orgId, event.details.message])).toEqual([[OB, error], [OC, error]]);
+    });
+
+    it('an organization that only existed before was not made by this call → 409', async () => {
+      resolvesTo({ [OA]: ['d1'], [OB]: ['d2'] }, { [OA]: 'Org A', [OB]: 'Org B' });
+      h.selectQueue.push([same], [{ id: 'dep-a' }], [{ count: 1 }]);
+      h.rechecks.push([same], [same, { ...same, scheduleType: 'policy_window' }]);
+      expect(await call()).toMatchObject({ status: 409, body: { code: 'DEPLOYMENT_REQUEST_ID_REUSED' } });
+      expect(h.createMock).not.toHaveBeenCalled();
+    });
   });
 
   it('a held request lock → 409 DEPLOYMENT_REQUEST_IN_PROGRESS, nothing created', async () => {

@@ -86,9 +86,9 @@ const deploymentRequestOutcomesSchema = {
       outcome: {
         type: 'string',
         enum: ['created', 'existing', 'failed', 'not_created'],
-        description: '`existing`: an earlier send of this request made the deployment. `failed`: there is a deployment, and no device can install. `not_created`: nothing was made; send the same request again to make only what is missing.'
+        description: '`existing`: an earlier send of this request made the deployment. `failed`: there is a deployment, and no device can install. `not_created`: nothing was made; send the same request again to make only what is missing, or a new request when `message` says so.'
       },
-      deploymentIds: { type: 'array', items: { type: 'string', format: 'uuid' } },
+      deploymentIds: { type: 'array', items: { type: 'string', format: 'uuid' }, description: 'One id. With `catalogId`, an organization that has both Windows and macOS devices gets two deployments, and two ids. Empty when the outcome is `not_created`.' },
       deviceCount: { type: 'integer' },
       message: { type: 'string', description: 'Why an organization is `failed` or `not_created`.' },
       windows: { ...policyWindowCountsSchema, description: 'For `policy_window` only, and only when the outcome is `created`: the devices by the window they have now.' }
@@ -3860,7 +3860,7 @@ API requests are rate-limited to ensure fair usage. Rate limit headers are inclu
         operationId: 'createSoftwareDeployment',
         tags: ['Software'],
         summary: 'Create a software deployment',
-        description: 'Needs the devices:execute permission and MFA. With `scheduleType: "policy_window"` each device installs in the maintenance window of its own Configuration Policy: every device gets a waiting row, nothing is queued, and a device that no window reaches in 35 days ends as failed.',
+        description: 'Needs the devices:execute permission and MFA. With `scheduleType: "policy_window"` each device waits for the maintenance window of its own Configuration Policy: every device gets a waiting row, nothing is queued, and a device that no window reaches in 35 days ends as failed. An install is handed over while the window of the device is open. Once handed over, it runs to its end, also after the window has closed.',
         parameters: [softwareDeploymentOrgIdParam],
         requestBody: {
           required: true,
@@ -4191,7 +4191,7 @@ API requests are rate-limited to ensure fair usage. Rate limit headers are inclu
         operationId: 'createSoftwareDeploymentRequest',
         tags: ['Software'],
         summary: 'Deploy a package to several organizations',
-        description: 'Makes one deployment per organization with devices in the named partner-wide groups, at most 500 devices. Needs the devices:execute permission, MFA, and a partner user with access to every organization. Sending the same request again, with the same `requestId`, makes only what is missing. With `scheduleType: "policy_window"` each device installs in the maintenance window of its own Configuration Policy.',
+        description: 'Makes one deployment per organization with devices in the named partner-wide groups, at most 500 devices. Needs the devices:execute permission, MFA, and a partner user with access to every organization. Sending the same request again, with the same `requestId`, makes only what is missing. With `scheduleType: "policy_window"` each device waits for the maintenance window of its own Configuration Policy. An install is handed over while the window of the device is open. Once handed over, it runs to its end, also after the window has closed.',
         requestBody: {
           required: true,
           content: {

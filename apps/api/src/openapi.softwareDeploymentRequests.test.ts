@@ -38,6 +38,21 @@ describe('deployment requests for several organizations, in the OpenAPI document
     expect(json(create.responses['200']).properties.code.enum).toEqual(['FLEET_DEPLOYMENT_NOT_CREATED']);
   });
 
+  it('policy_window says when an install is handed over, and that it then runs to its end', () => {
+    for (const path of ['/software/deployments', BASE]) {
+      const { description, requestBody } = paths[path].post;
+      const text = `${description} ${json(requestBody).properties.scheduleType.description}`;
+      expect(text, path).toContain('handed over while');
+      expect(text, path).toContain('runs to its end, also after the window has closed');
+      expect(text, path).not.toMatch(/installs in the maintenance window/);
+    }
+  });
+
+  it('the ids of an organization say that a catalog item can give two deployments', () => {
+    const ids = json(paths[BASE].post.responses['201']).properties.organizations.items.properties.deploymentIds;
+    expect(ids.description).toMatch(/`catalogId`.*Windows and macOS.*two/);
+  });
+
   it('the list names the page size of the route', () => {
     const limit = paths[BASE].get.parameters.find((param: any) => param.name === 'limit');
     expect(limit.schema).toMatchObject({ default: listQuerySchema.parse({}).limit, maximum: 100 });
