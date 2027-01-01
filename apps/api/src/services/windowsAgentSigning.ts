@@ -1,8 +1,9 @@
 import { closeSync, openSync, readSync, statSync } from 'node:fs';
 import { join, resolve } from 'node:path';
-import { getBinarySource, getGithubAgentUrl } from './binarySource';
+import { getBinarySource } from './binarySource';
 import { getPresignedUrl, isS3Configured, isS3NotFound } from './s3Storage';
 import { binaryS3Key } from './binaryStores';
+import { SUPPORT_CLIENT_ASSETS, type SupportClientAsset } from './supportClientAsset';
 
 /**
  * Whether the public Windows agent binary Quick Support serves is actually
@@ -19,14 +20,18 @@ import { binaryS3Key } from './binaryStores';
  *
  * Same source resolution as `GET /support/download/windows`
  * (routes/supportPublic.ts): GitHub release asset in `github` mode, else the
- * S3 object with the on-disk file as fallback. Only the PE header is fetched
- * (a small byte range) — never the full ~60 MB binary.
+ * S3 object with the on-disk file as fallback. Same binary too: the Quick
+ * Support build when it is published, else the full agent, moving on only when
+ * the first is absent (services/supportClientAsset.ts, #14466). Only the PE
+ * header is fetched (a small byte range) — never the full ~60 MB binary.
  */
 
-const SUPPORT_AGENT_OS = 'windows';
-const SUPPORT_AGENT_ARCH = 'amd64';
-/** Mirrors SUPPORT_AGENT_FILENAME in routes/supportPublic.ts. */
-const SUPPORT_AGENT_FILENAME = `breeze-agent-${SUPPORT_AGENT_OS}-${SUPPORT_AGENT_ARCH}.exe`;
+/**
+ * A header read's outcome: the bytes, 'absent' (this binary is not published,
+ * so the next candidate is the one served), or null (it could not be read;
+ * treated as unsigned, and never as a reason to read a different binary).
+ */
+type HeaderRead = Buffer | 'absent' | null;
 
 /**
  * Bytes needed to reach the Optional Header's data directory table. The
@@ -103,10 +108,14 @@ function isPartialContentResponse(res: Response): boolean {
   return res.status === 206;
 }
 
-async function fetchGithubHeaderBytes(): Promise<Buffer | null> {
+async function fetchGithubHeaderBytes(asset: SupportClientAsset): Promise<HeaderRead> {
   try {
-    const url = getGithubAgentUrl(SUPPORT_AGENT_OS, SUPPORT_AGENT_ARCH);
+    const url = asset.githubUrl();
     const res = await fetch(url, { headers: { Range: `bytes=0-${HEADER_BYTES - 1}` } });
+    if (res.status === 404) {
+      void res.body?.cancel().catch(() => undefined);
+      return 'absent';
+    }
     if (!isPartialContentResponse(res) || !res.body) {
       console.error(`[windows-agent-signing] GitHub header fetch returned non-partial status ${res.status}`);
       return null;
@@ -118,26 +127,29 @@ async function fetchGithubHeaderBytes(): Promise<Buffer | null> {
   }
 }
 
-async function fetchS3HeaderBytes(): Promise<Buffer | null> {
+async function fetchS3HeaderBytes(filename: string): Promise<HeaderRead> {
   try {
-    const url = await getPresignedUrl(binaryS3Key('agent', SUPPORT_AGENT_FILENAME));
+    const url = await getPresignedUrl(binaryS3Key('agent', filename));
     const res = await fetch(url, { headers: { Range: `bytes=0-${HEADER_BYTES - 1}` } });
+    if (res.status === 404) {
+      void res.body?.cancel().catch(() => undefined);
+      return 'absent';
+    }
     if (!isPartialContentResponse(res) || !res.body) {
       console.error(`[windows-agent-signing] S3 header fetch returned non-partial status ${res.status}`);
       return null;
     }
     return Buffer.from(await res.arrayBuffer());
   } catch (err) {
-    if (!isS3NotFound(err)) {
-      console.error('[windows-agent-signing] S3 header fetch failed:', err);
-    }
+    if (isS3NotFound(err)) return 'absent';
+    console.error('[windows-agent-signing] S3 header fetch failed:', err);
     return null;
   }
 }
 
-function fetchLocalHeaderBytes(): Buffer | null {
+function fetchLocalHeaderBytes(filename: string): HeaderRead {
   const binaryDir = resolve(process.env.AGENT_BINARY_DIR || './agent/bin');
-  const filePath = join(binaryDir, SUPPORT_AGENT_FILENAME);
+  const filePath = join(binaryDir, filename);
   let fd: number;
   try {
     fd = openSync(filePath, 'r');
@@ -146,9 +158,8 @@ function fetchLocalHeaderBytes(): Buffer | null {
     // a fresh self-host checkout — anything else (EACCES, EMFILE/ENFILE) is a
     // real host problem worth a log line rather than a silent "unsigned".
     const code = (err as NodeJS.ErrnoException).code;
-    if (code !== 'ENOENT') {
-      console.error(`[windows-agent-signing] local header open failed at ${filePath}:`, err);
-    }
+    if (code === 'ENOENT') return 'absent';
+    console.error(`[windows-agent-signing] local header open failed at ${filePath}:`, err);
     return null;
   }
   try {
@@ -180,17 +191,33 @@ export async function isWindowsAgentSigned(): Promise<boolean> {
   const now = Date.now();
   if (cache && cache.expiresAt > now) return cache.signed;
 
-  let bytes: Buffer | null;
-  if (getBinarySource() === 'github') {
-    bytes = await fetchGithubHeaderBytes();
-  } else {
-    bytes = isS3Configured() ? await fetchS3HeaderBytes() : null;
-    if (!bytes) bytes = fetchLocalHeaderBytes();
-  }
-
+  const bytes = await servedHeaderBytes();
   const signed = bytes !== null && parseHasAuthenticodeSignature(bytes) === true;
   cache = { signed, expiresAt: now + CACHE_TTL_MS };
   return signed;
+}
+
+/**
+ * Header bytes of the binary the download route would serve: the first
+ * candidate that is not absent. A candidate that fails to read for any other
+ * reason ends the search with null (unsigned) rather than describing a
+ * different binary.
+ */
+async function servedHeaderBytes(): Promise<Buffer | null> {
+  for (const asset of SUPPORT_CLIENT_ASSETS) {
+    let read: HeaderRead;
+    if (getBinarySource() === 'github') {
+      read = await fetchGithubHeaderBytes(asset);
+    } else {
+      // Local mode: the S3 object, with the on-disk file as fallback for an
+      // S3 miss or failure, exactly as before #14466.
+      read = isS3Configured() ? await fetchS3HeaderBytes(asset.filename) : 'absent';
+      if (!(read instanceof Buffer)) read = fetchLocalHeaderBytes(asset.filename);
+    }
+    if (read === 'absent') continue;
+    return read;
+  }
+  return null;
 }
 
 /** Test-only: clear the module-level cache between test cases. */

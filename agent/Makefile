@@ -1,4 +1,4 @@
-.PHONY: build-isolation-recovery build-isolation-recovery-linux build-isolation-recovery-windows build-isolation-recovery-darwin build build-agent build-yarac build-desktop-helper build-backup build-all build-all-agent build-all-desktop-helper build-all-backup build-windows-user-helper build-winres build-windows-msi clean test install install-service uninstall-service dev-push dev-push-helper build-watchdog build-watchdog-linux build-watchdog-darwin build-watchdog-windows dev-push-watchdog dev-push-both
+.PHONY: build-isolation-recovery build-isolation-recovery-linux build-isolation-recovery-windows build-isolation-recovery-darwin build build-agent build-yarac build-desktop-helper build-backup build-all build-all-agent build-all-desktop-helper build-all-backup build-windows-user-helper build-quick-support-windows test-quick-support-build build-winres build-windows-msi clean test install install-service uninstall-service dev-push dev-push-helper build-watchdog build-watchdog-linux build-watchdog-darwin build-watchdog-windows dev-push-watchdog dev-push-both
 
 VERSION ?= 0.5.0
 # Local-dev targets intentionally keep plain LDFLAGS (self-host by
@@ -66,6 +66,21 @@ build-darwin:
 
 build-windows: build-windows-user-helper
 	GOOS=windows GOARCH=amd64 go build $(LDFLAGS) -o bin/breeze-agent-windows-amd64.exe ./cmd/breeze-agent
+
+# build-quick-support-windows builds the Windows Quick Support client (#14466):
+# cmd/breeze-agent with the `quicksupport` build tag. It runs only `support`
+# and leaves out network isolation (the Windows Filtering Platform backend) and
+# management posture detection with its signature list. Same program and same
+# embedded manifest as build-windows otherwise. Release builds use
+# `scripts/build-edition.sh --component quick-support`.
+build-quick-support-windows:
+	GOOS=windows GOARCH=amd64 go build -tags quicksupport $(LDFLAGS) -o bin/breeze-quick-support-windows-amd64.exe ./cmd/breeze-agent
+
+# test-quick-support-build proves the exclusion on real binaries: the Quick
+# Support build must not contain the isolation and signature markers, and the
+# normal agent build must still contain them.
+test-quick-support-build:
+	scripts/quick-support-build_test.sh
 
 # build-windows-user-helper builds ./cmd/breeze-user-helper as a GUI-subsystem
 # PE binary so the scheduled task that launches the user-helper at user logon

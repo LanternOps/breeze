@@ -1,3 +1,5 @@
+//go:build !quicksupport
+
 package isolation
 
 import (

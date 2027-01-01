@@ -272,6 +272,19 @@ else
   fail "real self-host build must be built with -trimpath"
 fi
 
+# --- Quick Support component (#14466) --------------------------------------
+
+assert_refuses "quick-support refuses a non-Windows --goos" \
+  --edition self-host --component quick-support --goos linux --goarch amd64 \
+  --version 0.0.0-test --print-ldflags
+
+# Builds the normal and Quick Support Windows agents and byte-searches both.
+if "${SCRIPT_DIR}/quick-support-build_test.sh"; then
+  pass "quick-support-build_test.sh"
+else
+  fail "quick-support-build_test.sh"
+fi
+
 # --- Summary ----------------------------------------------------------------
 
 if [ "$failures" -ne 0 ]; then
