@@ -508,8 +508,9 @@ describe('manage_software_deployments', () => {
       expect(h.readWindows).toHaveBeenCalledWith(deviceIds, h.previewWindows.mock.calls[0]![0].now);
       expect(limits).toEqual([20]);
       expect(out.devicesWithoutWindow).toHaveLength(20);
-      expect(out.devicesWithoutWindow[0]).toEqual({ deviceId: deviceIds[0], hostname: 'pc-0', reason: 'opens_too_late' });
-      expect(out.devicesWithoutWindow[1]).toEqual({ deviceId: deviceIds[1], hostname: 'pc-1', reason: 'none' });
+      expect((out.devicesWithoutWindow as unknown[]).slice(0, 2)).toEqual([
+        { deviceId: deviceIds[0], hostname: 'pc-0', reason: 'opens_too_late' }, { deviceId: deviceIds[1], hostname: 'pc-1', reason: 'none' },
+      ]);
       expect(out.moreDevicesWithoutWindow).toBe(3);
     });
 

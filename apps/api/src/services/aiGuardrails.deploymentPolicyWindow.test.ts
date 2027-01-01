@@ -20,7 +20,7 @@ describe('preview_windows', () => {
     expect(isReadOnlyResolution(TOOL, check)).toBe(true);
     expect(requiredPermissionsForTool(TOOL, preview)).toEqual(EXECUTE);
     expect(isMfaGatedToolAction(TOOL, 'preview_windows')).toBe(true);
-    expect(STANDING_INSTRUCTION_VERB_MAP[TOOL]?.byAction?.preview_windows).toBe('none');
+    expect(STANDING_INSTRUCTION_VERB_MAP[TOOL]).toMatchObject({ byAction: { preview_windows: 'none' } });
   });
 
   it('host names in its answer are data from devices', () => {
