@@ -508,7 +508,7 @@ export default function RuleSetEditor({
       )}
 
       <ConfirmDialog
-        open={confirm !== null}
+        open={!siteLimited && confirm !== null}
         onClose={() => setConfirm(null)}
         onConfirm={() => void confirmDelete()}
         isLoading={busy}

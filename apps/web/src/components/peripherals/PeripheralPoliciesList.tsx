@@ -299,7 +299,7 @@ export default function PeripheralPoliciesList() {
       />
 
       {leaveViewDialog}
-      {switching && (
+      {switching && canWrite && (
         <ConfirmDialog
           open
           variant="warning"

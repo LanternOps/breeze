@@ -270,6 +270,8 @@ export default function OrgsTab({ onOpenPolicy }: OrgsTabProps) {
 
       {wizardRow && (
         <OnboardingWizard
+          // Its steps start again when the limit to sites becomes known.
+          key={canWrite ? "change" : "view"}
           row={wizardRow}
           canWrite={canWrite}
           onClose={() => setWizardOrgId(null)}
@@ -279,7 +281,7 @@ export default function OrgsTab({ onOpenPolicy }: OrgsTabProps) {
       )}
 
       <ConfirmDialog
-        open={unmapOrg !== null}
+        open={canWrite && unmapOrg !== null}
         onClose={() => setUnmapOrg(null)}
         onConfirm={() => { if (unmapOrg) void list.once(unmapOrg.orgId, () => unmap(unmapOrg)); }}
         title={t("orgsTab.removeMapping.title")}

@@ -601,7 +601,7 @@ export default function CustomFieldsPage() {
       </StateRegion>
 
       {/* Create/Edit Modal */}
-      {(modalMode === 'create' || modalMode === 'edit') && (
+      {!siteLimited && (modalMode === 'create' || modalMode === 'edit') && (
         <Dialog open onClose={requestClose} title={t('customFieldsPage.title')} labelledBy={`${uid}-heading`} maxWidth="2xl" alignTop className="p-6">
             <h2 id={`${uid}-heading`} className="text-lg font-semibold">
               {modalMode === 'create' ? t('customFieldsPage.modal.addTitle') : t('customFieldsPage.modal.editTitle')}
@@ -954,7 +954,7 @@ export default function CustomFieldsPage() {
       {discardDialog}
 
       <ConfirmDialog
-        open={asksDelete}
+        open={!siteLimited && asksDelete}
         onClose={() => { if (!submitting) handleCloseModal(); }}
         onConfirm={() => void handleDelete()}
         isLoading={submitting}
@@ -967,7 +967,7 @@ export default function CustomFieldsPage() {
         {formError && <p role="alert" className="text-sm text-destructive">{formError}</p>}
       </ConfirmDialog>
 
-      {showRmmImport && (
+      {!siteLimited && showRmmImport && (
         <RmmCustomFieldImport
           organizationId={currentOrgId}
           onClose={() => {

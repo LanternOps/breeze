@@ -198,6 +198,21 @@ export default function PolicyEditor({
     if (!loading && !loadError && savedForm === null) setSavedForm(form);
   }, [loading, loadError, savedForm, form]);
 
+  // The limit can become known after something was typed: what nobody can save
+  // any more must not stand there as if it were the policy.
+  useEffect(() => {
+    if (!readOnly || savedForm === null || savedForm === form) return;
+    const saved = JSON.parse(savedForm) as [
+      boolean, "all" | "selected", string[], "readwrite" | "readonly", "ask" | "allow_auto",
+      Record<DlpBuiltinKey, DlpAction>, CustomRule[], string, string, string, string, string, string, string,
+    ];
+    setEnabled(saved[0]); setUserAccess(saved[1]); setSelectedUserIds(saved[2]); setWriteMode(saved[3]); setWriteApproval(saved[4]);
+    setBuiltins(saved[5]); setCustomRules(saved[6]);
+    setDailyBudgetDollars(saved[7]); setMonthlyBudgetDollars(saved[8]); setPerUserPerMinute(saved[9]); setOrgPerHour(saved[10]);
+    setRetentionDays(saved[11]); setBrandDisplayName(saved[12]); setBrandLogoUrl(saved[13]);
+    setLimitErrors(new Set());
+  }, [readOnly, savedForm, form]);
+
   // Read apart from the policy: a failed read is an error in the user list,
   // and its Retry leaves the edits alone.
   const loadUsers = useCallback(async () => {

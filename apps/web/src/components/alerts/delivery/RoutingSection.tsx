@@ -178,14 +178,15 @@ export default function RoutingSection({ rules, channels, policies, siteLimited 
             </div>
             <div className="mt-0.5 flex flex-wrap gap-x-3 gap-y-1 text-xs text-muted-foreground">
               <span>{t('deliveryPage.routing.matchAll')}</span>
-              <span>
+              {/* The server does not send this rule to a person limited to some sites: no row is not "inbox only". */}
+              {siteLimited && !effectiveDefault ? <span data-testid="routing-default-not-shown">{t('deliveryPage.routing.defaultNotShown')}</span> : <span>
                 {t('deliveryPage.routing.sendTo')}: {effectiveDefault && effectiveDefault.channelIds.length > 0
                   ? channelList(effectiveDefault.channelIds)
                   : <span>{t('deliveryPage.routing.inboxOnly')}</span>}
-              </span>
+              </span>}
               {effectiveDefault?.escalationPolicyId && <span>{t('deliveryPage.routing.escalateVia')}: {policyLink(effectiveDefault.escalationPolicyId)}</span>}
             </div>
-            <p className="mt-1 text-xs text-muted-foreground">{t('deliveryPage.routing.everythingElseHint')}</p>
+            {!siteLimited && <p className="mt-1 text-xs text-muted-foreground">{t('deliveryPage.routing.everythingElseHint')}</p>}
             {defaultIsPartnerRowInOrgView && !siteLimited && <p data-testid="routing-default-customize-hint" className="mt-1 text-xs text-muted-foreground">{t('deliveryPage.routing.customizeForOrgHint')}</p>}
           </div>
           {!siteLimited && <div className="flex items-center gap-1">

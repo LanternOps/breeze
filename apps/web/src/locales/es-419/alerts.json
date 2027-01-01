@@ -590,6 +590,7 @@
     "routing": {
       "everythingElse": "Todo lo demás",
       "everythingElseHint": "Captura toda alerta con la que ninguna fila superior coincida. Vacía sus canales para «solo bandeja de entrada».",
+      "defaultNotShown": "Solo las personas cuyo acceso no está limitado a algunos sitios ven adónde van estas alertas.",
       "inboxOnly": "Solo bandeja de entrada",
       "deletedChannel": "Canal eliminado",
       "noLiveChannels": "Sin canales existentes",

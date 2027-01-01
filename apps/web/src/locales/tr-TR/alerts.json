@@ -590,6 +590,7 @@
     "routing": {
       "everythingElse": "Diğer her şey",
       "everythingElseHint": "Yukarıdaki hiçbir satırla eşleşmeyen her uyarıyı yakalar. Yalnızca gelen kutusu için kanalları boşaltın.",
+      "defaultNotShown": "Bu uyarıların nereye gittiğini yalnızca erişimi bazı sitelerle sınırlı olmayan kişiler görür.",
       "inboxOnly": "Yalnızca gelen kutusu",
       "deletedChannel": "Silinmiş kanal",
       "noLiveChannels": "Mevcut kanal yok",

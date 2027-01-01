@@ -590,6 +590,7 @@
     "routing": {
       "everythingElse": "Tutto il resto",
       "everythingElseHint": "Cattura ogni avviso che nessuna riga sopra intercetta. Svuota i canali per «solo posta in arrivo».",
+      "defaultNotShown": "Solo chi non ha un accesso limitato ad alcune sedi vede dove vanno questi avvisi.",
       "inboxOnly": "Solo posta in arrivo",
       "deletedChannel": "Canale eliminato",
       "noLiveChannels": "Nessun canale esistente",

@@ -3,7 +3,7 @@
 // A page that gets such a setting belongs in this table.
 import '@/lib/i18n';
 import type { ReactElement } from 'react';
-import { act, cleanup, render, screen, waitFor } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { rowOffers, tableRow } from '@/__tests__/listRowKit';
 
@@ -139,7 +139,7 @@ const PAGES: PageCase[] = [
     refused: [control('dns-event-rule-evt-1')], kept: [button('Refresh')],
   },
   {
-    page: 'alert delivery', draw: <DeliveryPage />, hash: '', ready: 'Night shift', notice: 'Channels, escalation policies and the rule for everything else hold',
+    page: 'alert delivery', draw: <DeliveryPage />, hash: '', ready: 'Night shift', notice: 'Channels and escalation policies hold',
     refused: [
       control('delivery-new-channel'), button('Test'), button('Edit channel'), button('Delete channel'), control('routing-default-edit'), control('routing-default-use-partner'),
       control('escalation-new'), control('escalation-row-edit'), control('escalation-row-delete'),
@@ -149,11 +149,11 @@ const PAGES: PageCase[] = [
     kept: ['routing-add-rule', 'routing-row-edit', 'routing-row-delete'].map(control),
   },
   {
-    page: 'alert delivery: a channel opened by a link', draw: <DeliveryPage />, hash: '#channel=ch-1', ready: 'Night shift', notice: 'Channels, escalation policies and the rule for everything else hold',
+    page: 'alert delivery: a channel opened by a link', draw: <DeliveryPage />, hash: '#channel=ch-1', ready: 'Night shift', notice: 'Channels and escalation policies hold',
     refused: [shown('the form', 'channel-drawer')], kept: [],
   },
   {
-    page: 'alert delivery: an escalation policy opened by a link', draw: <DeliveryPage />, hash: '#escalation=ep-1', ready: 'Night shift', notice: 'Channels, escalation policies and the rule for everything else hold',
+    page: 'alert delivery: an escalation policy opened by a link', draw: <DeliveryPage />, hash: '#escalation=ep-1', ready: 'Night shift', notice: 'Channels and escalation policies hold',
     refused: [shown('the form', 'escalation-policy-drawer')], kept: [],
   },
   {
@@ -211,13 +211,19 @@ async function offeredOf(offers: Offer[]) {
 const names = (offers: Offer[]) => offers.map(([what]) => what);
 const notices = () => screen.queryAllByTestId('site-limit-notice');
 
+let limited = false;
+const limitedPerson = async () => { limited = true; return reply({ siteRestricted: true }); };
+
 beforeEach(() => {
+  limited = false;
   window.localStorage.clear();
   runLogoutHooks();
   signIn();
   useOrgStore.setState({ currentOrgId: ORG, allOrgs: false, organizationsLoaded: true, error: null, organizations: [{ id: ORG, name: 'Northwind' }] } as never);
   fetchWithAuth.mockReset().mockImplementation(async (url: string) => {
     if (url === '/users/me') return me();
+    // The server keeps the rule for everything else from a person limited to some sites.
+    if (url.startsWith('/alerts/delivery/rails?rail=routing') && limited) return reply({ ...ANSWERS['/alerts/delivery/rails?rail=routing'] as object, data: (ANSWERS['/alerts/delivery/rails?rail=routing'] as { data: { isDefault: boolean }[] }).data.filter((rule) => !rule.isDefault) });
     const key = Object.keys(ANSWERS).filter((start) => url.startsWith(start)).sort((a, b) => b.length - a.length)[0];
     return reply(key ? ANSWERS[key] : { data: [] });
   });
@@ -233,7 +239,7 @@ afterEach(() => {
 
 describe.each(PAGES)('$page', (page) => {
   it('a person limited to some sites is told so once, and is offered what the server allows and nothing that it refuses', async () => {
-    me = async () => reply({ siteRestricted: true });
+    me = limitedPerson; limited = true;
     await open(page);
     await waitFor(() => expect(notices()).toHaveLength(1));
     expect(notices()[0]).toHaveTextContent(page.notice);
@@ -255,11 +261,58 @@ describe.each(PAGES)('$page', (page) => {
 
 describe('a person limited to some sites who has no permission to change anything', () => {
   // For them the limit is not the reason: somebody without the limit could not change it with these permissions either.
-  it.each(PAGES.filter(({ page }) => !/^alert delivery|the policy$/.test(page)))('$page does not name the limit as the reason', async (page) => {
-    me = async () => reply({ siteRestricted: true });
+  it.each(PAGES.filter(({ page }) => !/the policy$/.test(page)))('$page does not name the limit as the reason', async (page) => {
+    me = limitedPerson; limited = true;
     signIn([{ resource: 'client_ai_templates', action: 'read' }]);
     await open(page);
     expect(await offeredOf(page.refused)).toEqual([]);
     expect(notices()).toHaveLength(0);
   });
+});
+
+describe('the limit becomes known after something was opened', () => {
+  const late = () => {
+    let tell = () => {};
+    me = () => new Promise<Response>((resolve) => { tell = () => resolve(reply({ siteRestricted: true })); });
+    return async () => { await act(async () => { tell(); }); await waitFor(() => expect(notices()).toHaveLength(1)); };
+  };
+  const page = (name: RegExp) => PAGES.find((one) => name.test(one.page))!;
+
+  it('a typed value of the AI for Office policy goes back to the one that is saved', async () => {
+    const tell = late();
+    await open(page(/the policy$/));
+    const budget = screen.getByTestId('ai-office-policy-daily-budget') as HTMLInputElement;
+    const saved = budget.value;
+    fireEvent.change(budget, { target: { value: '77.00' } });
+    expect(budget.value).toBe('77.00');
+    await tell();
+    expect(budget.value).toBe(saved);
+    expect(budget).toBeDisabled();
+  });
+
+  it('the form for a DNS integration closes: the server would refuse it', async () => {
+    const tell = late();
+    await open(page(/^DNS security: integrations/));
+    fireEvent.click(screen.getByRole('button', { name: 'Add integration' }));
+    expect(await screen.findByRole('dialog')).toBeInTheDocument();
+    await tell();
+    expect(screen.queryByRole('dialog')).toBeNull();
+  });
+
+  it('domains typed for a DNS policy ask no question about text that is gone', async () => {
+    const tell = late();
+    await open(page(/^DNS security: policies/));
+    fireEvent.change(screen.getAllByLabelText(/^Add domains/)[0]!, { target: { value: 'worse.example' } });
+    await tell();
+    fireEvent.click(screen.getByRole('tab', { name: 'Integrations' }));
+    expect(screen.queryByTestId('settings-discard-confirm')).toBeNull();
+    expect(screen.getByRole('tab', { name: 'Integrations' })).toHaveAttribute('aria-selected', 'true');
+  });
+});
+
+it('alert delivery does not call the rule for everything else "inbox only" when it was not sent', async () => {
+  me = limitedPerson; limited = true;
+  await open(PAGES.find((one) => /^alert delivery/.test(one.page))!);
+  expect(await screen.findByTestId('routing-default-not-shown')).toHaveTextContent('Where these alerts go is shown only to people whose access is not limited to some sites.');
+  expect(screen.getByTestId('routing-row-default')).not.toHaveTextContent('Inbox only');
 });

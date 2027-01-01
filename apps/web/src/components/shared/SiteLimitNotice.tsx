@@ -24,7 +24,7 @@ export default function SiteLimitNotice({ about }: { about: keyof typeof TEXT })
   const { t } = useTranslation('common');
   return (
     <p role="status" className="text-sm text-muted-foreground" data-testid="site-limit-notice">
-      {t(TEXT[about])}
+      {t(/* i18n-dynamic */ TEXT[about])}
     </p>
   );
 }

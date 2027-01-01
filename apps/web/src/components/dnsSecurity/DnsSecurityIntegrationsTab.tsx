@@ -457,7 +457,7 @@ export default function DnsSecurityIntegrationsTab() {
       )}
       </StateRegion>
 
-      {retentionTarget && (
+      {mayChange && retentionTarget && (
         <EditDnsRetentionModal
           integration={{
             id: retentionTarget.id,
@@ -482,7 +482,7 @@ export default function DnsSecurityIntegrationsTab() {
       )}
 
       <ConfirmDialog
-        open={deleteTarget !== null}
+        open={mayChange && deleteTarget !== null}
         onClose={() => setDeleteTarget(null)}
         onConfirm={() => { if (deleteTarget) void handleDelete(deleteTarget); }}
         title={t('dnsSecurityDnsSecurityIntegrationsTab.actions.deleteIntegration')}
@@ -491,7 +491,7 @@ export default function DnsSecurityIntegrationsTab() {
         confirmTestId="dns-integration-delete-confirm"
       />
 
-      {showAddModal && (
+      {mayChange && showAddModal && (
         <AddDnsIntegrationModal
           onClose={() => setShowAddModal(false)}
           onCreated={() => void fetchIntegrations()}

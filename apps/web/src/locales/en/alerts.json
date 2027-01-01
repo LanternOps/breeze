@@ -590,6 +590,7 @@
     "routing": {
       "everythingElse": "Everything else",
       "everythingElseHint": "Catches every alert no row above matches. Empty its channels for inbox only.",
+      "defaultNotShown": "Where these alerts go is shown only to people whose access is not limited to some sites.",
       "inboxOnly": "Inbox only",
       "deletedChannel": "Deleted channel",
       "noLiveChannels": "No live channels",

@@ -107,7 +107,7 @@ export default function DnsSecurityPoliciesTab() {
   const expandedId = params?.policy?.[0] ?? null;
   // What was typed stays with its policy, also while another one is open.
   const [drafts, setDrafts] = useState<Record<string, string>>({});
-  useUnsavedForm(Object.values(drafts).some((text) => text.trim() !== ''));
+  useUnsavedForm(mayChange && Object.values(drafts).some((text) => text.trim() !== ''));
   const setDraft = (policyId: string, text: string) => setDrafts((prev) => ({ ...prev, [policyId]: text }));
   const [problem, setProblem] = useState<{ policyId: string; text: string } | null>(null);
   const [removing, setRemoving] = useState<{ policy: Policy; domain: string } | null>(null);
@@ -313,7 +313,7 @@ export default function DnsSecurityPoliciesTab() {
       </ReadRegion>
 
       <ConfirmDialog
-        open={removing !== null}
+        open={mayChange && removing !== null}
         onClose={() => setRemoving(null)}
         onConfirm={() => void removeDomain()}
         isLoading={busy}
@@ -330,7 +330,7 @@ export default function DnsSecurityPoliciesTab() {
         confirmTestId="dns-policy-remove-domain-confirm"
       />
 
-      {showAddModal && (
+      {mayChange && showAddModal && (
         <AddDnsPolicyModal
           onClose={() => setShowAddModal(false)}
           onCreated={read.reload}

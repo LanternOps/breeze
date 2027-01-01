@@ -590,6 +590,7 @@
     "routing": {
       "everythingElse": "Todo o resto",
       "everythingElseHint": "Captura todo alerta que nenhuma linha acima cobre. Esvazie os canais para “somente caixa de entrada”.",
+      "defaultNotShown": "Somente pessoas cujo acesso não é limitado a alguns locais veem para onde vão estes alertas.",
       "inboxOnly": "Somente caixa de entrada",
       "deletedChannel": "Canal excluído",
       "noLiveChannels": "Nenhum canal existente",
