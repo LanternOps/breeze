@@ -3001,18 +3001,24 @@ func createStreamingSnapshot(ctx context.Context, workspace *fileSpool, pass str
 	defer stopLeaseRefresh()
 
 	// Recheck with the actual walk count before opening the join sorts.
+	// Only entries of an earlier attempt are replayed. A new journal, and one
+	// whose attempt ended before its first upload, hold just a header.
 	var baseCount, journalBytes uint64
+	var replay *journalSpool
 	if base != nil {
 		baseCount = base.count
 	}
-	if journal != nil && journal.file != nil {
+	if journal != nil && journal.replay.hasEntries() {
+		replay = journal.replay
+	}
+	if replay != nil && journal.file != nil {
 		info, err := journal.file.Stat()
 		if err != nil {
 			return nil, err
 		}
 		journalBytes = uint64(info.Size())
 	}
-	if err := workspace.checkProjection(walk.seq, baseCount, journalBytes); err != nil {
+	if err := workspace.checkProjection(walk.seq, baseCount, journalBytes, writtenSpool(walk, base, replay, journalBytes)); err != nil {
 		return nil, err
 	}
 	pass.id, pass.markVerified, pass.sourceLiveness = snapshot.ID, markVerified, sourceLiveness
