@@ -9869,6 +9869,8 @@
     },
     "selectAll": "Tüm talepleri seç",
     "selectOne": "{{email}} kişisinin talebini seç",
+    "selectedElsewhere": "Diğer sayfalarda seçili: {{count}}",
+    "failedElsewhere": "Karar verilemeyenler, diğer sayfalarda: {{people}}",
     "accountExists": "Zaten bir hesabı var — Kapatmak için reddedin",
     "domainUnverified": "Alan adı artık doğrulanmış değil",
     "domainUnverifiedReason": "Onaylanamaz: Bu kişinin erişimi olması gerekiyorsa onu doğrudan davet edin.",

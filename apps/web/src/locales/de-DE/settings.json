@@ -9869,6 +9869,8 @@
     },
     "selectAll": "Alle Anfragen auswählen",
     "selectOne": "Anfrage von {{email}} auswählen",
+    "selectedElsewhere": "Auf anderen Seiten ausgewählt: {{count}}",
+    "failedElsewhere": "Nicht entschieden, auf anderen Seiten: {{people}}",
     "accountExists": "Hat bereits ein Konto — Zum Verwerfen ablehnen",
     "domainUnverified": "Domäne nicht mehr verifiziert",
     "domainUnverifiedReason": "Genehmigen ist nicht möglich: Laden Sie diese Person direkt ein, wenn sie Zugriff erhalten soll.",

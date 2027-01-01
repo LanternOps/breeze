@@ -9869,6 +9869,8 @@
     },
     "selectAll": "Select all requests",
     "selectOne": "Select the request from {{email}}",
+    "selectedElsewhere": "Selected on other pages: {{count}}",
+    "failedElsewhere": "Not decided, on other pages: {{people}}",
     "accountExists": "Already has an account — Deny to dismiss",
     "domainUnverified": "Domain no longer verified",
     "domainUnverifiedReason": "Approve is unavailable: invite this person directly if they should have access.",

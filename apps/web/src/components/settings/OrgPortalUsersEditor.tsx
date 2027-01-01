@@ -1,13 +1,18 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import '@/lib/i18n';
 import { fetchWithAuth } from '../../stores/auth';
 import { navigateTo } from '@/lib/navigation';
 import { InviteMailChip, type InviteMail } from './InviteMailChip';
 import { runAction, ActionError } from '@/lib/runAction';
+import { formatDate } from '@/lib/dateTimeFormat';
+import { usePermissions } from '@/lib/permissions';
 import { showToast } from '../shared/Toast';
 import { isValidEmail } from '@/lib/email';
 import { ConfirmDialog } from '../shared/ConfirmDialog';
+import { ListPager } from '../shared/list/ListPager';
+import { SortableTh } from '../shared/SortableTh';
+import { useSortedPages } from './useSortedPages';
 import { PortalAccessRequestsList } from './portalAccess/PortalAccessRequestsList';
 import {
   AccountDisabledBy,
@@ -58,8 +63,15 @@ const STATUS_LABEL_KEYS: Record<PortalUser['effectiveStatus'], string> = {
 
 const base = (orgId: string) => `/orgs/organizations/${orgId}/portal-users`;
 
+/** Nothing of one organization, not even an open question, stays for the next. */
 export default function OrgPortalUsersEditor({ orgId }: { orgId: string }) {
+  return <PortalUsersOfOrg key={orgId} orgId={orgId} />;
+}
+
+function PortalUsersOfOrg({ orgId }: { orgId: string }) {
   const { t } = useTranslation('settings');
+  // What every change here asks for; the list itself asks for read only.
+  const canWrite = usePermissions().can('organizations', 'write');
   const [users, setUsers] = useState<PortalUser[]>([]);
   const [loading, setLoading] = useState(true);
   const [loadError, setLoadError] = useState(false);
@@ -80,30 +92,41 @@ export default function OrgPortalUsersEditor({ orgId }: { orgId: string }) {
   const emailValid = isValidEmail(email);
   const showEmailError = email.trim() !== '' && !emailValid;
 
-  // `silent` reloads (after an access-request approval) keep the section mounted
-  // so the request list does not unmount mid-action. A failed silent reload
+  // `silent` reloads (after a change) keep the section mounted, so that the
+  // request list with its ticks and the page on screen stay. A failed silent reload
   // keeps the users already shown and says so in a toast, instead of swapping
   // the section (and the request queue with its selection) for the error panel.
+  const seq = useRef(0);
   const load = useCallback(async (silent = false) => {
+    const mine = (seq.current += 1);
     if (!silent) {
       setLoading(true);
       setLoadError(false);
     }
     try {
       const res = await fetchWithAuth(base(orgId));
+      if (mine !== seq.current) return;
       if (res.status === 401) { void navigateTo('/login', { replace: true }); return; }
       if (!res.ok) throw new Error(`portal users load failed: ${res.status}`);
-      setUsers((await res.json()).data ?? []);
+      const body = await res.json();
+      // An older answer never replaces a newer one.
+      if (mine !== seq.current) return;
+      setUsers(body.data ?? []);
+      setLoadError(false);
     } catch (err) {
+      if (mine !== seq.current) return;
       console.warn('[OrgPortalUsersEditor] load failed', err);
       if (silent) showToast({ type: 'error', message: t('orgPortalUsersEditor.errors.load') });
       else setLoadError(true);
     } finally {
-      if (!silent) setLoading(false);
+      if (mine === seq.current) setLoading(false);
     }
   }, [orgId, t]);
 
-  useEffect(() => { void load(); }, [load]);
+  useEffect(() => {
+    void load();
+    return () => { seq.current += 1; };
+  }, [load]);
 
   const invite = async () => {
     if (!emailValid) return;
@@ -136,7 +159,7 @@ export default function OrgPortalUsersEditor({ orgId }: { orgId: string }) {
         showToast({ message: t('orgPortalUsersEditor.toasts.inviteSent'), type: 'success' });
       }
       setInviteOpen(false); setEmail(''); setName(''); setMessage('');
-      await load();
+      await load(true);
     } catch (err) {
       if (!(err instanceof ActionError)) throw err;
     }
@@ -158,7 +181,7 @@ export default function OrgPortalUsersEditor({ orgId }: { orgId: string }) {
         successMessage,
         onUnauthorized: () => void navigateTo('/login', { replace: true })
       });
-      await load();
+      await load(true);
     } catch (err) {
       if (!(err instanceof ActionError)) throw err;
     } finally {
@@ -187,7 +210,7 @@ export default function OrgPortalUsersEditor({ orgId }: { orgId: string }) {
         onUnauthorized: () => void navigateTo('/login', { replace: true })
       });
       close();
-      await load();
+      await load(true);
     } catch (err) {
       if (!(err instanceof ActionError)) throw err;
       if (err.status !== 401) setQuestionError(err.message);
@@ -224,7 +247,7 @@ export default function OrgPortalUsersEditor({ orgId }: { orgId: string }) {
       });
       if (result?.emailSent === true) showToast({ message: t('orgPortalUsersEditor.toasts.inviteResent'), type: 'success' });
       else showToast({ message: t('orgPortalUsersEditor.toasts.resendEmailFailed'), type: 'warning' });
-      await load();
+      await load(true);
     } catch (err) {
       if (!(err instanceof ActionError)) throw err;
     } finally {
@@ -253,13 +276,26 @@ export default function OrgPortalUsersEditor({ orgId }: { orgId: string }) {
       } else {
         showToast({ message: t('orgPortalUsersEditor.toasts.pendingInvitedPartly', { sent, failed, skipped }), type: 'warning' });
       }
-      await load();
+      await load(true);
     } catch (err) {
       if (!(err instanceof ActionError)) throw err;
     } finally {
       setInvitingPending(false);
     }
   };
+
+  const list = useSortedPages({
+    rows: users,
+    testId: 'portal-users',
+    // The address of Organization settings names the open tab and nothing else.
+    inAddress: false,
+    valueOf: {
+      email: (u) => u.email,
+      name: (u) => u.name,
+      status: (u) => t(/* i18n-dynamic */ STATUS_LABEL_KEYS[u.effectiveStatus]),
+      lastLogin: (u) => (u.lastLoginAt ? Date.parse(u.lastLoginAt) : null),
+    },
+  });
 
   const pendingCount = users.filter((u) => u.effectiveStatus === 'pending_setup').length;
 
@@ -295,12 +331,12 @@ export default function OrgPortalUsersEditor({ orgId }: { orgId: string }) {
 
   return (
     <section className="rounded-lg border bg-card p-6 shadow-xs space-y-4" data-testid="portal-users-editor">
-      <div className="flex items-center justify-between">
+      <div className="flex flex-wrap items-center justify-between gap-3">
         <div>
           <h2 className="text-lg font-semibold">{t('orgPortalUsersEditor.title')}</h2>
           <p className="mt-1 text-sm text-muted-foreground">{t('orgPortalUsersEditor.description')}</p>
         </div>
-        <div className="flex gap-2">
+        {canWrite && <div className="flex flex-wrap gap-2">
           {pendingCount > 0 && (
             <button
               type="button"
@@ -320,7 +356,7 @@ export default function OrgPortalUsersEditor({ orgId }: { orgId: string }) {
           >
             {t('orgPortalUsersEditor.inviteUser')}
           </button>
-        </div>
+        </div>}
       </div>
 
       <PortalAccessRequestsList orgId={orgId} onChanged={() => void load(true)} />
@@ -329,19 +365,19 @@ export default function OrgPortalUsersEditor({ orgId }: { orgId: string }) {
         <table className="w-full text-sm">
           <thead>
             <tr className="border-b text-left text-xs text-muted-foreground">
-              <th className="py-2 font-medium">{t('orgPortalUsersEditor.columns.email')}</th>
-              <th className="py-2 font-medium">{t('common:labels.name')}</th>
-              <th className="py-2 font-medium">{t('common:labels.status')}</th>
-              <th className="py-2 font-medium">{t('orgPortalUsersEditor.columns.lastLogin')}</th>
-              <th className="py-2 font-medium"></th>
+              <SortableTh {...list.column('email', t('orgPortalUsersEditor.columns.email'))} className="py-2 pr-4" />
+              <SortableTh {...list.column('name', t('common:labels.name'))} className="py-2 pr-4" />
+              <SortableTh {...list.column('status', t('common:labels.status'))} className="py-2 pr-4" />
+              <SortableTh {...list.column('lastLogin', t('orgPortalUsersEditor.columns.lastLogin'))} className="py-2 pr-4" />
+              {canWrite && <th className="sticky right-0 bg-card py-2 font-medium"><span className="sr-only">{t('common:labels.actions')}</span></th>}
             </tr>
           </thead>
           <tbody>
-            {users.map((u) => (
+            {list.pageRows.map((u) => (
               <tr key={u.id} data-testid={`portal-user-row-${u.id}`} className="border-b last:border-0">
-                <td className="py-2">{u.email}</td>
-                <td className="py-2">{u.name ?? '—'}</td>
-                <td className="py-2">
+                <td className="py-2 pr-4">{u.email}</td>
+                <td className="py-2 pr-4">{u.name ?? '—'}</td>
+                <td className="py-2 pr-4">
                   <span
                     data-testid={`portal-user-status-${u.id}`}
                     className={`inline-flex rounded-full px-2 py-0.5 text-xs font-medium ${STATUS_BADGE_CLASS[u.effectiveStatus]}`}
@@ -366,8 +402,8 @@ export default function OrgPortalUsersEditor({ orgId }: { orgId: string }) {
                       key={identity.id}
                       identity={identity}
                       busy={busyId === u.id}
-                      onRestore={() => ask(setRestoreTarget, { user: u, identity })}
-                      onRemove={() => ask(setRemoveIdentityTarget, { user: u, identity })}
+                      onRestore={canWrite ? () => ask(setRestoreTarget, { user: u, identity }) : undefined}
+                      onRemove={canWrite ? () => ask(setRemoveIdentityTarget, { user: u, identity }) : undefined}
                     />
                   ))}
                   {u.browserAccess === 'none' && (
@@ -379,9 +415,9 @@ export default function OrgPortalUsersEditor({ orgId }: { orgId: string }) {
                     </span>
                   )}
                 </td>
-                <td className="py-2">{u.lastLoginAt ? new Date(u.lastLoginAt).toLocaleDateString() : '—'}</td>
-                <td className="py-2">
-                  <div className="flex justify-end gap-2">
+                <td className="whitespace-nowrap py-2 pr-4">{u.lastLoginAt ? formatDate(u.lastLoginAt) : '—'}</td>
+                {canWrite && <td className="sticky right-0 bg-card py-2 pl-2">
+                  <div className="flex flex-col items-end justify-end gap-2 sm:flex-row">
                     {/* W4 (#11381): an add-in account gets browser access without
                         losing its add-in session (the API does not bump its epoch). */}
                     {u.browserAccess === 'none' && u.effectiveStatus === 'active' && (
@@ -437,12 +473,12 @@ export default function OrgPortalUsersEditor({ orgId }: { orgId: string }) {
                       {t('common:actions.remove')}
                     </button>
                   </div>
-                </td>
+                </td>}
               </tr>
             ))}
             {users.length === 0 && (
               <tr>
-                <td colSpan={5} className="py-4 text-center text-muted-foreground">
+                <td colSpan={canWrite ? 5 : 4} className="py-4 text-center text-muted-foreground">
                   {t('orgPortalUsersEditor.empty')}
                 </td>
               </tr>
@@ -450,6 +486,7 @@ export default function OrgPortalUsersEditor({ orgId }: { orgId: string }) {
           </tbody>
         </table>
       </div>
+      {list.pager && <ListPager {...list.pager} />}
 
       {inviteOpen && (
         <div data-testid="portal-users-invite-modal" className="space-y-3 rounded-md border bg-muted/30 p-4">

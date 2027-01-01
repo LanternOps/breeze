@@ -9869,6 +9869,8 @@
     },
     "selectAll": "Seleccionar todas las solicitudes",
     "selectOne": "Seleccionar la solicitud de {{email}}",
+    "selectedElsewhere": "Seleccionadas en otras páginas: {{count}}",
+    "failedElsewhere": "Sin resolver, en otras páginas: {{people}}",
     "accountExists": "Ya tiene una cuenta — Deniegue para descartar",
     "domainUnverified": "Dominio ya no verificado",
     "domainUnverifiedReason": "No se puede aprobar: invite a esta persona directamente si debe tener acceso.",
