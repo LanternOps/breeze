@@ -1321,6 +1321,7 @@
     "size2": "Größe",
     "modified": "Geändert",
     "noSnapshotsYetFilesAppearHere": "Noch keine Snapshots vorhanden. Dateien erscheinen hier, sobald die erste Sicherung abgeschlossen ist.",
+    "chooseTheDeviceToBrowse": "Wählen Sie das Gerät, dessen Snapshots Sie durchsuchen möchten.",
     "applyImmutabilityTitle": "Diesen Snapshot unveränderlich machen?",
     "applyImmutabilityMessage": "{{snapshot}} kann vor dem {{date}} nicht gelöscht werden.",
     "applyImmutabilityConfirm": "Unveränderlich machen",

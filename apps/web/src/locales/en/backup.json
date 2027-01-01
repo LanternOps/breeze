@@ -1321,6 +1321,7 @@
     "size2": "Size",
     "modified": "Modified",
     "noSnapshotsYetFilesAppearHere": "No snapshots yet. Files appear here after the first backup completes.",
+    "chooseTheDeviceToBrowse": "Choose the device whose snapshots you want to browse.",
     "applyImmutabilityTitle": "Make this snapshot immutable?",
     "applyImmutabilityMessage": "{{snapshot}} cannot be deleted before {{date}}.",
     "applyImmutabilityConfirm": "Make immutable",

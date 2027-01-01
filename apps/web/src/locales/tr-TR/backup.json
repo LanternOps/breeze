@@ -1321,6 +1321,7 @@
     "size2": "Boyut",
     "modified": "Değiştirildi",
     "noSnapshotsYetFilesAppearHere": "Henüz anlık görüntü yok. Dosyalar, ilk yedekleme tamamlandıktan sonra burada görünür.",
+    "chooseTheDeviceToBrowse": "Anlık görüntülerine göz atmak istediğiniz cihazı seçin.",
     "applyImmutabilityTitle": "Bu anlık görüntü değiştirilemez yapılsın mı?",
     "applyImmutabilityMessage": "{{snapshot}}, {{date}} tarihinden önce silinemez.",
     "applyImmutabilityConfirm": "Değiştirilemez yap",

@@ -1321,6 +1321,7 @@
     "size2": "Tamaño",
     "modified": "Modificado",
     "noSnapshotsYetFilesAppearHere": "Aún no hay instantáneas. Los archivos aparecerán aquí cuando se complete la primera copia de seguridad.",
+    "chooseTheDeviceToBrowse": "Elija el dispositivo cuyas instantáneas desea explorar.",
     "applyImmutabilityTitle": "¿Hacer inmutable esta instantánea?",
     "applyImmutabilityMessage": "{{snapshot}} no se puede eliminar antes del {{date}}.",
     "applyImmutabilityConfirm": "Hacer inmutable",

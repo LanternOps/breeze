@@ -1321,6 +1321,7 @@
     "size2": "Tamanho",
     "modified": "Modificado",
     "noSnapshotsYetFilesAppearHere": "Ainda não há snapshots. Os arquivos aparecem aqui depois que o primeiro backup for concluído.",
+    "chooseTheDeviceToBrowse": "Escolha o dispositivo cujos snapshots você deseja explorar.",
     "applyImmutabilityTitle": "Tornar este snapshot imutável?",
     "applyImmutabilityMessage": "{{snapshot}} não pode ser excluído antes de {{date}}.",
     "applyImmutabilityConfirm": "Tornar imutável",
