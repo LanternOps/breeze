@@ -77,6 +77,30 @@ describe('persistSignals', () => {
     expect(toNotify[0]!.rowId).toBe('row1');
   });
 
+  it('notifies a notifyOnce signal below alert severity when it first opens', async () => {
+    mockOpenRows([]);
+    const { toNotify } = await persistSignals(
+      [signal({ signalKey: 'trust.probation_paid', score: 0, severity: 'info', notifyOnce: true })], now, new Set());
+    expect(toNotify.map((s) => s.signalKey)).toEqual(['trust.probation_paid']);
+  });
+
+  it.each([
+    ['retries an undelivered', { deliveredAt: null, acknowledgedAt: null }, 1],
+    ['stays silent on a delivered', { deliveredAt: now, acknowledgedAt: null }, 0],
+    ['stays silent on an acknowledged', { deliveredAt: null, acknowledgedAt: now }, 0],
+  ])('%s notifyOnce row', async (_label, state, expected) => {
+    mockOpenRows([{ id: 'r1', partnerId: 'p1', signalKey: 'trust.probation_paid', severity: 'info', ...state }]);
+    const { toNotify } = await persistSignals(
+      [signal({ signalKey: 'trust.probation_paid', score: 0, severity: 'info', notifyOnce: true })], now, new Set());
+    expect(toNotify).toHaveLength(expected);
+  });
+
+  it('resolves an open trust.* row that did not fire even when its partner was not evaluated', async () => {
+    mockOpenRows([{ id: 'r1', partnerId: 'p9', signalKey: 'trust.probation_paid', severity: 'info', deliveredAt: now, acknowledgedAt: null }]);
+    await persistSignals([], now, new Set());
+    expect(updates.some((u) => u.set.resolvedAt === now)).toBe(true);
+  });
+
   it('never notifies acknowledged rows', async () => {
     mockOpenRows([{ id: 'row1', partnerId: 'p1', signalKey: 'rmm.consumer_devices', severity: 'alert', acknowledgedAt: new Date(), deliveredAt: null }]);
     const { toNotify } = await persistSignals([signal({})], now, new Set(['p1']));

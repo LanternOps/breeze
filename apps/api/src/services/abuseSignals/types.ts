@@ -7,4 +7,6 @@ export interface ComputedSignal {
   score: number;
   severity: AbuseSeverity;
   evidence: Record<string, unknown>;
+  /** Deliver once when the row opens, whatever the severity (`alert` always is). */
+  notifyOnce?: boolean;
 }

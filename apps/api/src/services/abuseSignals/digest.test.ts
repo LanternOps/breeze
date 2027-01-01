@@ -73,4 +73,26 @@ describe('runAbuseDigest', () => {
     expect(body).not.toContain('`x`');
     expect(body).not.toContain('\n@everyone');
   });
+
+  it('lists only watch signals first fired this week and says how many it left out', async () => {
+    isOpsAlertingConfigured.mockReturnValue(true);
+    sendOpsAlert.mockResolvedValue(true);
+    dbExecute
+      .mockResolvedValueOnce([{ severity: 'watch', count: '134' }])
+      .mockResolvedValueOnce([{ signal_key: 'k', score: 55, name: 'New Co', total: '23' }])
+      .mockResolvedValueOnce([{ count: '12' }]);
+    await runAbuseDigest();
+    const { body } = sendOpsAlert.mock.calls[0]![0] as { body: string };
+    expect(body).toContain('watch: 134');
+    expect(body).toContain('New watch signals this week:\n- New Co: k (score 55)\n(+22 more not listed)');
+    expect(body).toContain('Older watch signals still open: 111');
+  });
+
+  it('says so when no watch signal is new this week', async () => {
+    isOpsAlertingConfigured.mockReturnValue(true);
+    sendOpsAlert.mockResolvedValue(true);
+    await runAbuseDigest();
+    const { body } = sendOpsAlert.mock.calls[0]![0] as { body: string };
+    expect(body).toContain('New watch signals this week: none');
+  });
 });

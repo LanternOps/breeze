@@ -234,6 +234,23 @@ describe('loadPartnerAggregates (real DB)', () => {
     expect(row!.lastSeenIps).toEqual([]);
   });
 
+  it('does not pull an old partner into scope for an open trust.* notice, which is not a flag', async () => {
+    const partner = await createPartner({ status: 'active' });
+    await getTestDb()
+      .update(partners)
+      .set({ createdAt: new Date(Date.now() - 200 * DAY_MS) })
+      .where(eq(partners.id, partner.id));
+    await withSystemDbAccessContext(() =>
+      db.insert(partnerAbuseSignals).values({
+        partnerId: partner.id, signalKey: 'trust.probation_paid', severity: 'info', score: 0, evidence: {},
+      }),
+    );
+
+    const aggregates = await withSystemDbAccessContext(() => loadPartnerAggregates());
+
+    expect(aggregates.some((a) => a.partnerId === partner.id)).toBe(false);
+  });
+
   it('excludes a PENDING partner — RMM heuristics are device/session-shaped and structurally meaningless pre-activation', async () => {
     const partner = await createPartner({ status: 'pending' });
 

@@ -158,6 +158,9 @@ export async function loadPartnerAggregates(): Promise<PartnerAggregates[]> {
           OR EXISTS (
             SELECT 1 FROM partner_abuse_signals pas
             WHERE pas.partner_id = p.id AND pas.resolved_at IS NULL
+              -- trust.* rows are operator notices, not flags: a partner that
+              -- merely paid must not be scored because of it.
+              AND pas.signal_key NOT LIKE 'trust.%'
           )
         )
     ),

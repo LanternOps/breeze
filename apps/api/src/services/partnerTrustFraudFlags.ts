@@ -40,6 +40,7 @@ import {
 import { isOpsAlertingConfigured, opsText, sendOpsAlert } from './opsAlerts';
 import { setTrustState } from './partnerTrust';
 import { closeOpenCheckoutsAfterRestrict } from './partnerTrustPromotion';
+import { trustQueueUrl } from './trustQueueUrl';
 import { captureException } from './sentry';
 
 export const FRAUD_FLAG_PAGE_LIMIT = 100;
@@ -92,11 +93,6 @@ async function alertStuckOnce(key: string, title: string, lines: string[]): Prom
 
 function systemDb<T>(fn: () => Promise<T>, label: string): Promise<T> {
   return runOutsideDbContext(() => withSystemDbAccessContext(fn, label));
-}
-
-function trustQueueUrl(): string | null {
-  const base = (process.env.PUBLIC_APP_URL || process.env.DASHBOARD_URL)?.trim();
-  return base ? `${base.replace(/\/+$/, '')}/admin/trust-queue` : null;
 }
 
 async function alertOperator(title: string, lines: string[]): Promise<void> {

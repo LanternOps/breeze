@@ -14,6 +14,7 @@ import { syncEndpointFingerprints, loadRecidivistMatches, computeRecidivistSigna
 import { loadOriginIpAggregates, computeOriginIpSignals } from './originIp';
 import { loadSendingDomainAggregates, computeSendingDomainSignals } from './sendingDomains';
 import { computeCorroborationSignals } from './corroboration';
+import { computeProbationNotices, formatProbationNotice } from './probationNotices';
 import { persistSignals, markDelivered } from './persistence';
 import type { ComputedSignal } from './types';
 
@@ -84,13 +85,14 @@ export async function runAbuseSweep(): Promise<{ fired: number; notified: number
   const cfg = loadSignalConfig();
   const now = new Date();
 
-  const { invariants, aggregates, scriptFindings, billingIdentity, recidivist, originIp, sendingDomains } = await runSystemDbCompute(
+  const { invariants, probationNotices, aggregates, scriptFindings, billingIdentity, recidivist, originIp, sendingDomains } = await runSystemDbCompute(
     async () => {
       // syncEndpointFingerprints refreshes the corpus before the correlation
       // read below runs, same ordering scriptContent uses for its own scan.
       await syncEndpointFingerprints(now);
       return {
         invariants: await computeInvariantSignals(),
+        probationNotices: await computeProbationNotices(),
         aggregates: await loadPartnerAggregates(),
         scriptFindings: await loadScriptFindings(now),
         billingIdentity: await loadBillingIdentityAggregates(),
@@ -103,6 +105,7 @@ export async function runAbuseSweep(): Promise<{ fired: number; notified: number
 
   const computed = [
     ...invariants,
+    ...probationNotices,
     ...computeHeuristicSignals(aggregates, cfg, now, loadHostnameIndicators()),
     // Content-based signals are never age-decayed (computeScriptSignals takes
     // no partner age at all) — a malicious installer is malicious regardless
@@ -159,7 +162,7 @@ export async function runAbuseSweep(): Promise<{ fired: number; notified: number
 
   const deliveredIds: string[] = [];
   for (const n of toNotify) {
-    if (await sendOpsAlert(formatSignalAlert(n))) deliveredIds.push(n.rowId);
+    if (await sendOpsAlert(n.notifyOnce ? formatProbationNotice(n) : formatSignalAlert(n))) deliveredIds.push(n.rowId);
   }
   if (deliveredIds.length > 0) {
     await runSystemDbCompute(() => markDelivered(deliveredIds, new Date()));
@@ -181,11 +184,12 @@ export async function runAbuseDigest(): Promise<void> {
       GROUP BY severity
     `)) as unknown as Array<{ severity: string; count: string }>;
     const watchRows = (await db.execute(sql`
-      SELECT s.signal_key, s.score, p.name
+      SELECT s.signal_key, s.score, p.name, COUNT(*) OVER () AS total
       FROM partner_abuse_signals s JOIN partners p ON p.id = s.partner_id
       WHERE s.resolved_at IS NULL AND s.acknowledged_at IS NULL AND s.severity = 'watch'
+        AND s.first_fired_at > now() - interval '7 days'
       ORDER BY s.score DESC LIMIT 20
-    `)) as unknown as Array<{ signal_key: string; score: number; name: string }>;
+    `)) as unknown as Array<{ signal_key: string; score: number; name: string; total: string }>;
     const newPartners = (await db.execute(sql`
       SELECT COUNT(*) AS count FROM partners WHERE created_at > now() - interval '7 days' AND deleted_at IS NULL
     `)) as unknown as Array<{ count: string }>;
@@ -194,12 +198,17 @@ export async function runAbuseDigest(): Promise<void> {
 
   const severityLine = stats.openBySeverity.map((r) => `${r.severity}: ${r.count}`).join(', ') || 'none open';
   const watchLines = stats.watchRows.map((r) => `- ${opsText(r.name)}: ${opsText(r.signal_key)} (score ${r.score})`).join('\n');
+  const newWatch = Number(stats.watchRows[0]?.total ?? 0);
+  const unlisted = newWatch - stats.watchRows.length;
+  const openWatch = Number(stats.openBySeverity.find((r) => r.severity === 'watch')?.count ?? 0);
   const delivered = await sendOpsAlert({
     title: 'Weekly abuse-signals digest',
     body: [
       `New partners this week: ${stats.newPartnerCount}`,
       `Open unacknowledged signals — ${severityLine}`,
-      watchLines ? `Watch tier:\n${watchLines}` : 'Watch tier: empty',
+      watchLines ? `New watch signals this week:\n${watchLines}` : 'New watch signals this week: none',
+      ...(unlisted > 0 ? [`(+${unlisted} more not listed)`] : []),
+      `Older watch signals still open: ${openWatch - newWatch}`,
       'Invariants checked hourly all week (any breach would have alerted immediately).',
     ].join('\n'),
   });
