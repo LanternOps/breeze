@@ -232,6 +232,8 @@ export interface ObjectListProps<Row, Q = unknown> {
    * in place (a status event), so a row changes without the page moving.
    */
   liveRow?(row: Row): Row;
+  /** The row whose record is open on the page (beside the list, or in a dialog over it): it is marked in the table and on its card. */
+  isCurrentRow?(row: Row): boolean;
   /**
    * Lays out the page's rows for drawing (#14460): their order, the rows left
    * out (a collapsed group), and each drawn row's lead, group edge and line
@@ -357,6 +359,7 @@ export function ObjectList<Row, Q = unknown>(props: ObjectListProps<Row, Q>) {
     renderBody,
     openRowOnEnter,
     liveRow,
+    isCurrentRow,
     arrangeRows,
     hiddenMatchingNote,
     onSortedRows,
@@ -1021,6 +1024,7 @@ export function ObjectList<Row, Q = unknown>(props: ObjectListProps<Row, Q>) {
             busy={dimmed}
             selectPageDisabled={pageOnItsWay}
             rowLayout={rowLayout}
+            isCurrentRow={isCurrentRow}
             tbodyRef={roving.tbodyRef}
             onBodyKeyDown={roving.onBodyKeyDown}
             onBodyFocus={roving.onBodyFocus}
@@ -1034,6 +1038,7 @@ export function ObjectList<Row, Q = unknown>(props: ObjectListProps<Row, Q>) {
                 selection={drawnSelection}
                 renderRowActions={renderRowActions}
                 rowLayout={rowLayout}
+                isCurrentRow={isCurrentRow}
                 busy={pageOnItsWay}
                 testId={`${testId}-cards`}
               />

@@ -231,26 +231,22 @@ export default function SNMPTemplateList({
     return [
       {
         id: 'name', label: t('common:labels.name'), locked: true, card: 'title', sortKey: 'name', exportValue: (row) => row.name,
-        cell: (row) => {
-          const open = row.id === selectedTemplateId;
-          return (
-            <span className="flex flex-wrap items-center gap-2">
-              <button
-                type="button"
-                onClick={() => handleSelectTemplate(row.id)}
-                aria-current={open ? 'true' : undefined}
-                className={`break-words text-left font-medium text-primary-ink hover:underline ${open ? 'rounded-sm bg-primary/15 px-1.5' : ''}`}
-              >
-                {row.name}
-              </button>
-              {row.source === 'builtin' && (
-                <span className={`inline-flex items-center whitespace-nowrap rounded-full border px-2 py-0.5 text-xs ${CHIP_TONE.neutral}`}>
-                  {t('longTail.snmp.SNMPTemplateList.builtIn')}
-                </span>
-              )}
-            </span>
-          );
-        },
+        cell: (row) => (
+          <span className="flex flex-wrap items-center gap-2">
+            <button
+              type="button"
+              onClick={() => handleSelectTemplate(row.id)}
+              className="break-words text-left font-medium text-primary-ink hover:underline"
+            >
+              {row.name}
+            </button>
+            {row.source === 'builtin' && (
+              <span className={`inline-flex items-center whitespace-nowrap rounded-full border px-2 py-0.5 text-xs ${CHIP_TONE.neutral}`}>
+                {t('longTail.snmp.SNMPTemplateList.builtIn')}
+              </span>
+            )}
+          </span>
+        ),
       },
       {
         // A built-in template is of no organization.
@@ -274,7 +270,7 @@ export default function SNMPTemplateList({
           : <span className="text-muted-foreground">{formatNumber(row.usageCount)}</span>),
       },
     ];
-  }, [t, organizations, selectedTemplateId, handleSelectTemplate, usageHint]);
+  }, [t, organizations, handleSelectTemplate, usageHint]);
 
   const rows = templates ?? NO_TEMPLATES;
   const rowOf = (ids: string[]) => rows.find(({ id }) => id === ids[0]);
@@ -379,6 +375,7 @@ export default function SNMPTemplateList({
           source={source}
           getRowId={(row) => row.id}
           getRowLabel={(row) => row.name}
+          isCurrentRow={(row) => row.id === selectedTemplateId}
           rowSelection={false}
           actions={actions}
           toolbar={(list) => (

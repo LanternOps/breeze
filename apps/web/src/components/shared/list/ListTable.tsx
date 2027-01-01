@@ -6,7 +6,7 @@ import HelpTooltip from '../HelpTooltip';
 import { ResponsiveTable } from '../ResponsiveTable';
 import { SortableTh } from '../SortableTh';
 import type { ColumnChooserItem } from './ColumnChooser';
-import type { ListRowSelection, ListSort } from './parts';
+import { CURRENT_ROW, type ListRowSelection, type ListSort } from './parts';
 import type { ListColumn, ListContext, RowLayout } from './types';
 
 /** Splits the registry into what the table draws and what the chooser lists. */
@@ -84,6 +84,8 @@ export interface ListTableProps<Row> {
    * for a row, draws the row as a plain one.
    */
   rowLayout?(row: Row): RowLayout | undefined;
+  /** The row whose record is open: marked with `aria-current` and a tint. */
+  isCurrentRow?(row: Row): boolean;
   testId: string;
 }
 
@@ -117,6 +119,7 @@ export function ListTable<Row>({
   onBodyFocus,
   variant,
   rowLayout,
+  isCurrentRow,
   testId,
 }: ListTableProps<Row>): JSX.Element {
   const { t } = useTranslation('common');
@@ -219,6 +222,7 @@ export function ListTable<Row>({
           const id = getRowId(row);
           const reason = selection?.selectableReason(row) ?? null;
           const selected = selection?.isSelected(id) ?? false;
+          const current = isCurrentRow?.(row) ?? false;
           const layout = rowLayout?.(row);
           const lead = layout?.lead ?? null;
           const after = layout?.after ?? null;
@@ -231,7 +235,8 @@ export function ListTable<Row>({
               data-row-index={i}
               data-focus-row={id}
               data-testid={`${testId}-row-${id}`}
-              className={cn('hover:bg-muted/40', selected && 'bg-primary/5', layout?.grouped && GROUP_EDGE_ROW)}
+              aria-current={current ? 'true' : undefined}
+              className={cn('hover:bg-muted/40', selected && 'bg-primary/5', current && [CURRENT_ROW.tint, CURRENT_ROW.ink], layout?.grouped && GROUP_EDGE_ROW)}
             >
               {selection && (
                 <td className="w-10 px-3 py-2 text-sm align-middle">
@@ -269,7 +274,7 @@ export function ListTable<Row>({
                 </td>
               ))}
               {renderRowActions && (
-                <td className={cn('px-3 py-2 text-sm tabular-nums align-middle', STICKY_END, 'bg-card')}>
+                <td className={cn('px-3 py-2 text-sm tabular-nums align-middle', STICKY_END, 'bg-card', current && CURRENT_ROW.opaque)}>
                   {renderRowActions(row, i)}
                 </td>
               )}

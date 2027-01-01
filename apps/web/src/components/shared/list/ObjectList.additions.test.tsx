@@ -191,6 +191,24 @@ describe('ObjectList: a static source that is whole on purpose', () => {
   });
 });
 
+describe('ObjectList: the row whose record is open', () => {
+  it('is marked in the table and on its card, over the tint of a ticked row, and no other one is', () => {
+    const { rerender, props } = renderList({ source: staticSource(fruits(3)), actions: [action({ id: 'Peel' })], isCurrentRow: (row) => row.id === 'f1' });
+    const current = [screen.getByTestId('fruit-list-table-row-f1'), screen.getByTestId('fruit-list-cards-card-f1')];
+    for (const row of current) expect(row).toHaveAttribute('aria-current', 'true');
+    expect(document.querySelectorAll('[aria-current="true"]')).toHaveLength(2);
+    fireEvent.click(screen.getByTestId('fruit-list-table-select-f1'));
+    expect(current[0]).toHaveClass('bg-primary/10', 'hover:bg-primary/15');
+    expect(current[0]).not.toHaveClass('bg-primary/5');
+    // The cell of the row menu stands over the scrolled cells: it stays opaque.
+    expect(current[0]!.lastElementChild).toHaveClass('bg-card', 'from-primary/10');
+    expect(current[1]!.firstElementChild).toHaveClass('bg-card', 'from-primary/10');
+
+    rerender(<ObjectList {...props} isCurrentRow={() => false} />);
+    expect(document.querySelectorAll('[aria-current="true"]')).toHaveLength(0);
+  });
+});
+
 describe('ObjectList: renderRowActions', () => {
   const own = (row: Fruit) => <button type="button" data-testid={`own-${row.id}`}>{row.name} menu</button>;
 
