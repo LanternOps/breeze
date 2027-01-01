@@ -20,12 +20,16 @@ vi.mock('../../stores/auth', () => ({
 vi.mock('../shared/Toast', () => ({ showToast: vi.fn() }));
 vi.mock('@/lib/navigation', () => ({ navigateTo: vi.fn() }));
 vi.mock('@/lib/scrollWithin', () => ({ scrollWithinNearest: () => true }));
-vi.mock('@/hooks/useEventStream', () => ({
-  useEventStream: ({ onEvent }: { onEvent: (event: { type: string }) => void }) => {
-    mocks.onEvent = onEvent;
-    return { connected: true, subscribe: vi.fn(), unsubscribe: vi.fn() };
-  },
-}));
+// The same functions at every render, as the real hook gives them: new ones would cancel a reload that is due.
+vi.mock('@/hooks/useEventStream', () => {
+  const stream = { connected: true, subscribe: () => {}, unsubscribe: () => {} };
+  return {
+    useEventStream: ({ onEvent }: { onEvent: (event: { type: string }) => void }) => {
+      mocks.onEvent = onEvent;
+      return stream;
+    },
+  };
+});
 vi.mock('../../stores/featuresStore', () => ({
   useAiAgentsPolicyDecideGate: () => ({ enabled: true, loaded: true }),
 }));
@@ -82,6 +86,7 @@ const GROUP = 'org-1--manage_patches--install';
 
 /** What the server has waiting. */
 let waiting: ReturnType<typeof card>[];
+let pageSize: number;
 const settle = (...ids: string[]) => { waiting = waiting.filter((row) => !ids.includes(row.id)); };
 const nudge = () => act(() => mocks.onEvent!({ type: 'notification.created' }));
 const pause = () => act(() => new Promise((resolve) => { setTimeout(resolve, 150); }));
@@ -108,6 +113,7 @@ async function press(target: () => HTMLElement) {
 beforeEach(() => {
   window.history.replaceState(null, '', '/');
   user = userEvent.setup();
+  pageSize = 25;
   mocks.decide.mockImplementation(async (id: string) => { settle(id); return 'decided'; });
   mocks.decideBatch.mockImplementation(async (ids: string[]) => {
     settle(...ids);
@@ -119,7 +125,11 @@ beforeEach(() => {
       return json({ policyDecideEnabled: true, rows: [{ opKey: 'manage_patches:install', state: 'eligible' }] });
     }
     if (url.includes('/pending/count')) return json({ count: waiting.length });
-    if (url.startsWith('/approvals/pending')) return json({ approvals: waiting, nextCursor: null });
+    if (url.startsWith('/approvals/pending')) {
+      const one = new URL(url, 'http://local').searchParams.get('approvalId');
+      if (one) return json({ approvals: waiting.filter((row) => row.id === one), nextCursor: null });
+      return json({ approvals: waiting.slice(0, pageSize), nextCursor: waiting.length > pageSize ? 'next' : null });
+    }
     return json({});
   }) as unknown as typeof fetchWithAuth);
 });
@@ -271,6 +281,43 @@ describe('ApprovalsInbox: a request that somebody else settled', () => {
     expect(mocks.decide).not.toHaveBeenCalled();
   });
 
+  it('says it again for the next one', async () => {
+    await show(card('a'), card('b'), card('c'));
+    button('a').focus();
+    settle('a');
+    await nudge();
+    await waitFor(() => expect(heading('b')).toHaveFocus());
+    const said = screen.getByTestId('approvals-announcement').firstElementChild;
+    settle('b');
+    await nudge();
+    await waitFor(() => expect(heading('c')).toHaveFocus());
+    expect(screen.getByTestId('approvals-announcement').firstElementChild).not.toBe(said);
+    expect(screen.getByTestId('approvals-announcement')).toHaveTextContent('no longer waiting');
+  });
+
+  it('does not say so of a request that only moved to a later page', async () => {
+    pageSize = 2;
+    await show(card('a'), card('b'));
+    button('b').focus();
+    fetchMock.mockClear();
+    waiting = [card('urgent'), ...waiting];
+    await nudge();
+    await waitFor(() => expect(screen.queryByTestId('approval-row-b')).toBeNull());
+    await pause();
+    expect(fetchMock.mock.calls.some(([url]) => String(url) === '/approvals/pending?approvalId=b')).toBe(true);
+    expect(screen.getByTestId('approvals-announcement')).toBeEmptyDOMElement();
+  });
+
+  it('says so with more pages waiting too', async () => {
+    pageSize = 2;
+    await show(card('a'), card('b'), card('c'));
+    button('b').focus();
+    settle('b');
+    waiting = [...waiting, card('d')];
+    await nudge();
+    await waitFor(() => expect(screen.getByTestId('approvals-announcement')).toHaveTextContent('no longer waiting'));
+  });
+
   it('says nothing and moves nothing when the focus is in another request', async () => {
     await show(card('a'), card('b'), card('c'));
     button('a').focus();
@@ -329,6 +376,45 @@ describe('ApprovalsInbox: groups', () => {
     await waitFor(() => expect(heading('x')).toHaveFocus());
     await user.keyboard('{Enter}');
     expect(mocks.decideBatch).toHaveBeenCalledTimes(1);
+  });
+
+  it('does not stay on it either when one of the batch was refused', async () => {
+    let answer!: () => void;
+    mocks.decideBatch.mockImplementation((ids: string[]) => new Promise((resolve) => {
+      answer = () => {
+        settle('b');
+        resolve({ outcome: 'decided', results: ids.map((id) => ({ id, httpStatus: id === 'b' ? 200 : 403, body: { error: 'self_approval_forbidden' } })) });
+      };
+    }));
+    await show(patch('a'), patch('b'));
+    await press(approveAll);
+    waiting = [...waiting, patch('x')];
+    await nudge();
+    await screen.findByTestId('approval-row-x');
+    await pause();
+    await act(async () => answer());
+    await waitFor(() => expect(heading('a')).toHaveFocus());
+    await user.keyboard('{Enter}');
+    expect(mocks.decideBatch).toHaveBeenCalledTimes(1);
+  });
+
+  it('leaves the reading of a refused denial to the toast', async () => {
+    mocks.decideBatch.mockResolvedValue({ outcome: 'batch_step_up' });
+    await show(patch('a'), patch('b'));
+    await press(() => screen.getByTestId(`approval-group-decline-${GROUP}`));
+    await press(() => screen.getByTestId(`approval-group-deny-confirm-${GROUP}`));
+    await screen.findByTestId(`approval-group-error-${GROUP}`);
+    expect(screen.getByTestId(`approval-group-deny-confirm-${GROUP}`)).toHaveFocus();
+    expect(screen.getByTestId('approvals-announcement')).toBeEmptyDOMElement();
+  });
+
+  it('reads the reason when the panel across organizations goes with its refusal', async () => {
+    mocks.decideBatch.mockResolvedValue({ outcome: 'batch_not_homogeneous', offending: ['a'] });
+    await show(patch('a'), patch('b', { orgId: 'org-2', orgName: 'Second Org' }));
+    await press(() => screen.getByTestId(/^cross-org-batch-review-/));
+    await press(() => screen.getByTestId(/^cross-org-batch-approve-/));
+    await waitFor(() => expect(heading('a')).toHaveFocus());
+    expect(screen.getByTestId('approvals-announcement')).toHaveTextContent('can no longer be decided together');
   });
 
   it('leaves the focus on the button of a refused batch and reads the reason', async () => {

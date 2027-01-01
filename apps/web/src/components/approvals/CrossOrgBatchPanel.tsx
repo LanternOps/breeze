@@ -83,7 +83,7 @@ export default function CrossOrgBatchPanel({
   };
 
   const submit = (decision: 'approve' | 'deny', reason?: string) => {
-    // Re-checked here, not only through `disabled`: the snapshot is the
+    // Re-checked here, not only through the button: the snapshot is the
     // authority, and a stale one must never reach the server.
     if (!snapshot || busy || !sameIdSet(snapshot, group.members)) return;
     const frozen = { identity: group.identity, members: snapshot };
@@ -320,6 +320,7 @@ export default function CrossOrgBatchPanel({
                   onClick={() => submit('deny', denyReason)}
                   aria-disabled={actionsDisabled}
                   aria-busy={deciding}
+                  aria-label={t('confirmDenyNamed', { title: group.tool })}
                   aria-describedby={errorId}
                   className="inline-flex h-9 items-center gap-2 rounded-lg bg-destructive px-3 text-sm font-medium text-destructive-foreground transition-colors hover:bg-destructive/90 aria-disabled:cursor-not-allowed aria-disabled:opacity-50"
                   data-testid={`cross-org-batch-deny-confirm-${key}`}

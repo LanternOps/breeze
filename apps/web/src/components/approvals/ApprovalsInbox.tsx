@@ -74,6 +74,7 @@ import {
   buildSections,
   clusterByOrg,
   groupHostnameSummary,
+  groupIdentity,
   isExpired,
   isGroupable,
   matchesSearch,
@@ -519,9 +520,12 @@ export default function ApprovalsInbox() {
   const [reauthModes, setReauthModes] = useState<Record<string, ApprovalReauthMode>>({});
   // What a screen reader is to hear of a decision, in a region that stays in the
   // page. Only what no toast has said: those read themselves.
-  const [announced, setAnnounced] = useState<readonly (DecisionErrorKind | GroupErrorKind)[]>([]);
-  // Counts the batches of a group that were decided in full. Others can have
-  // come into the group meanwhile: its header is then drawn anew, so that the
+  // `turn` draws the text anew, so that the same words are read a second time.
+  const [announced, setAnnounced] = useState<{ turn: number; kinds: readonly (DecisionErrorKind | GroupErrorKind)[] }>({ turn: 0, kinds: [] });
+  const announce = (...kinds: (DecisionErrorKind | GroupErrorKind)[]) =>
+    setAnnounced(({ turn }) => ({ turn: turn + 1, kinds }));
+  // Counts the decided batches of a group. Others can have come into the group
+  // meanwhile: its header is then drawn anew, so that the
   // focus does not stay on an "Approve all" for requests nobody has read.
   const [groupRounds, setGroupRounds] = useState<Record<string, number>>({});
   const listRef = useRef<HTMLDivElement>(null);
@@ -656,12 +660,14 @@ export default function ApprovalsInbox() {
     }
   }, []);
 
-  /** Says so when a read takes away the request that the focus is in. */
-  const tellWhenTaken = (rows: readonly PendingApproval[]) => {
+  /** Says so when a read takes away the request that the focus is in. With
+   *  `moreWaiting` it can also have moved to a later page: then it is asked for. */
+  const tellWhenTaken = (rows: readonly PendingApproval[], moreWaiting: boolean) => {
     const id = document.activeElement?.closest<HTMLElement>('article[data-focus-row]')?.dataset.focusRow;
     // The person's own decision is told by its own answer.
     if (!id || decidingRef.current.has(id) || rows.some((row) => row.id === id)) return;
-    setAnnounced(['notWaiting']);
+    if (!moreWaiting) announce('notWaiting');
+    else readLinkedRequest({ approvalId: id }).then((row) => { if (!row) announce('notWaiting'); }, () => {});
   };
 
   const loadApprovals = useCallback(async (options?: { silent?: boolean; withCount?: boolean }) => {
@@ -745,11 +751,10 @@ export default function ApprovalsInbox() {
         // this fetch's cursor only describes what comes after `rows`, and
         // the preserved tail already covers that range.
         const merged = [...rows, ...loaded.filter((a) => !rows.some((r) => r.id === a.id))];
-        tellWhenTaken(merged);
         approvalsRef.current = merged;
         setApprovals(merged);
       } else {
-        tellWhenTaken(rows);
+        tellWhenTaken(rows, cursor !== null);
         approvalsRef.current = rows;
         setApprovals(rows);
         setNextCursor(cursor);
@@ -1128,7 +1133,7 @@ export default function ApprovalsInbox() {
   /** `toasted`: a toast has read the reason out already. */
   const setDecisionError = (id: string, kind: DecisionErrorKind, toasted = false) => {
     setRowErrors((current) => ({ ...current, [id]: kind }));
-    if (!toasted) setAnnounced([kind]);
+    if (!toasted) announce(kind);
   };
 
   /**
@@ -1268,18 +1273,18 @@ export default function ApprovalsInbox() {
     void fetchAndApplyPreferences().then(() => {
       if (authenticatorCodeUsable(useAuthStore.getState().user) !== true) return;
       setCodeEntryIds((current) => withId(current, id));
-      if (rowErrorsRef.current[id] === 'mfaNoAuthenticator') setAnnounced(['mfaRequired']);
+      if (rowErrorsRef.current[id] === 'mfaNoAuthenticator') announce('mfaRequired');
       setRowErrors((current) => (current[id] === 'mfaNoAuthenticator' ? { ...current, [id]: 'mfaRequired' } : current));
     });
   };
 
   const setGroupError = (identity: string, kind: GroupErrorKind, toasted = false) => {
     setGroupErrors((current) => ({ ...current, [identity]: kind }));
-    if (!toasted) setAnnounced([kind]);
+    if (!toasted) announce(kind);
   };
 
   const clearRowErrors = (ids: string[]) => {
-    setAnnounced([]);
+    announce();
     setRowErrors((current) => {
       const next = { ...current };
       for (const id of ids) delete next[id];
@@ -1353,7 +1358,7 @@ export default function ApprovalsInbox() {
     opts?: { acknowledgedPatterns?: string[] },
   ) => {
     if (busy) return;
-    // The button's own `disabled` attribute is driven by the ticking `now`
+    // The button's own `aria-disabled` state is driven by the ticking `now`
     // state, which can lag reality by up to EXPIRY_TICK_MS (10s) — a card
     // can still read enabled, or even "Expires in 1 min", for a few seconds
     // after it has actually expired. Re-checking against a FRESH
@@ -1614,12 +1619,16 @@ export default function ApprovalsInbox() {
         scope === 'cross_org'
           ? await decideIntentApprovalBatch(ids, decision, trimmedReason, 'cross_org')
           : await decideIntentApprovalBatch(ids, decision, trimmedReason);
+      // A denial has no ceremony: its refusal came from the server, in a toast. For
+      // an approval the answer does not tell which of the two refused; better
+      // twice than never.
+      const toasted = decision === 'deny';
       if (outcome.outcome === 'needs_device') {
-        setGroupError(group.identity, 'noApproverDevice');
+        setGroupError(group.identity, 'noApproverDevice', toasted);
         return;
       }
       if (outcome.outcome === 'batch_step_up') {
-        setGroupError(group.identity, 'batchStepUp');
+        setGroupError(group.identity, 'batchStepUp', toasted);
         return;
       }
       if (outcome.outcome === 'batch_not_homogeneous') {
@@ -1640,20 +1649,21 @@ export default function ApprovalsInbox() {
             for (const id of outcome.offending) next.add(id);
             return next;
           });
+          if (!toasted) announce('batchNotHomogeneous');
         } else if (outcome.offending.length > 0) {
           setRowErrors((current) => {
             const next = { ...current };
             for (const id of outcome.offending) next[id] = 'driftedFromBatch';
             return next;
           });
-          setAnnounced(['driftedFromBatch']);
+          if (!toasted) announce('driftedFromBatch');
           setDriftedIds((current) => {
             const next = new Set(current);
             for (const id of outcome.offending) next.add(id);
             return next;
           });
         } else {
-          setGroupError(group.identity, 'batchNotHomogeneous');
+          setGroupError(group.identity, 'batchNotHomogeneous', toasted);
         }
         return;
       }
@@ -1662,15 +1672,15 @@ export default function ApprovalsInbox() {
       // server only answers `batch_too_large` on a stale bundle or a group
       // that grew between render and submit.
       if (outcome.outcome === 'batch_too_large') {
-        setGroupError(group.identity, 'batchTooLarge');
+        setGroupError(group.identity, 'batchTooLarge', toasted);
         return;
       }
       if (outcome.outcome === 'batch_scope_not_permitted') {
-        setGroupError(group.identity, 'batchScopeNotPermitted');
+        setGroupError(group.identity, 'batchScopeNotPermitted', toasted);
         return;
       }
       if (outcome.outcome === 'batch_mfa_required') {
-        setGroupError(group.identity, 'batchMfaRequired');
+        setGroupError(group.identity, 'batchMfaRequired', toasted);
         return;
       }
 
@@ -1700,10 +1710,11 @@ export default function ApprovalsInbox() {
           for (const id of needCode) failures[id] = 'mfaNoAuthenticator';
         }
         setRowErrors((current) => ({ ...current, ...failures }));
-        setAnnounced([...new Set(Object.values(failures))]);
+        announce(...new Set(Object.values(failures)));
       }
       if (decided.size > 0) {
-        if (Object.keys(failures).length === 0) {
+        const unread = approvalsRef.current.some((row) => !ids.includes(row.id) && groupIdentity(row) === group.identity);
+        if (unread || Object.keys(failures).length === 0) {
           setGroupRounds((current) => ({ ...current, [group.identity]: (current[group.identity] ?? 0) + 1 }));
         }
         removeApprovals(decided);
@@ -2202,7 +2213,11 @@ export default function ApprovalsInbox() {
       />
 
       <p role="alert" className="sr-only" data-testid="approvals-announcement">
-        {announced.map((kind) => t(/* i18n-dynamic */ `errors.${kind}`)).join(' ')}
+        {announced.kinds.length > 0 && (
+          <span key={announced.turn}>
+            {announced.kinds.map((kind) => t(/* i18n-dynamic */ `errors.${kind}`)).join(' ')}
+          </span>
+        )}
       </p>
 
       <ApproverAssuranceNotice />
@@ -2486,7 +2501,7 @@ export default function ApprovalsInbox() {
               <div className="space-y-3" data-testid="cross-org-batches">
                 {crossOrgGroups.map((group) => (
                   <CrossOrgBatchPanel
-                    key={group.identity}
+                    key={`${group.identity}-${groupRounds[group.identity] ?? 0}`}
                     group={group}
                     busy={busy}
                     deciding={groupIsDeciding(group)}
@@ -2506,7 +2521,7 @@ export default function ApprovalsInbox() {
                 ) : (
                   <section
                     key={`group-${section.group.identity}-${groupRounds[section.group.identity] ?? 0}`}
-                    // Its header belongs to its first request: see `data-focus-row` below.
+                    // Its header belongs to its first request: see `data-focus-row` above.
                     data-focus-row={section.group.members[0]?.id}
                     className="border-b last:border-b-0"
                     data-testid={`approval-group-${section.group.testKey}`}
@@ -2656,6 +2671,7 @@ export default function ApprovalsInbox() {
                             onClick={() => void decideGroup(section.group, 'deny', groupDenyReason)}
                             aria-disabled={busy}
                             aria-busy={groupIsDeciding(section.group)}
+                            aria-label={t('confirmDenyNamed', { title: groupTitle(section.group) })}
                             aria-describedby={groupErrorId(section.group)}
                             className="inline-flex h-9 items-center gap-2 rounded-lg bg-destructive px-3 text-sm font-medium text-destructive-foreground transition-colors hover:bg-destructive/90 aria-disabled:cursor-not-allowed aria-disabled:opacity-50"
                             data-testid={`approval-group-deny-confirm-${section.group.testKey}`}
