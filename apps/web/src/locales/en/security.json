@@ -1115,7 +1115,20 @@
     "searchUsers": "Search users",
     "scoringQuality_one": "How well the scoring did, last {{count}} day",
     "scoringQuality_other": "How well the scoring did, last {{count}} days",
-    "scoresEvidenceAndLabelsWillAppearHere": "Scores, evidence, and labels will appear here when the user-risk v0 producer is enabled.",
+    "switchedOff": {
+      "onServer": "User risk is switched off on this Breeze server, for every organization. The person who runs the server can switch it on.",
+      "inSettings": "User risk is switched off in the settings that apply to this organization. No settings page has this switch: ask the person who runs your Breeze server to switch it on."
+    },
+    "judgement": {
+      "last": "Last judgement",
+      "older": "Older judgement",
+      "forScore": "for score {{score}}",
+      "noScore": "score not recorded",
+      "by": "by {{name}}",
+      "byUnknown": "by a person whose name cannot be shown here",
+      "change": "Change to: {{outcome}}",
+      "judgeAgain": "The risk has had another level since. Judge the score of now."
+    },
     "selectAUserToInspectRiskEvidence": "Select a user to inspect risk evidence.",
     "topDrivers": "Top drivers",
     "trainingCompletion": "Training completion",

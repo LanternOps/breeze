@@ -1115,7 +1115,20 @@
     "searchUsers": "Cerca utenti",
     "scoringQuality_one": "Qualità del punteggio, ultimo {{count}} giorno",
     "scoringQuality_other": "Qualità del punteggio, ultimi {{count}} giorni",
-    "scoresEvidenceAndLabelsWillAppearHere": "Punteggi, evidenze ed etichette appariranno qui quando il producer user-risk v0 sarà abilitato.",
+    "switchedOff": {
+      "onServer": "Il rischio utente è disattivato su questo server Breeze, per tutte le organizzazioni. Può attivarlo la persona che gestisce il server.",
+      "inSettings": "Il rischio utente è disattivato nelle impostazioni che si applicano a questa organizzazione. Nessuna pagina delle impostazioni ha questo interruttore: chiedi alla persona che gestisce il tuo server Breeze di attivarlo."
+    },
+    "judgement": {
+      "last": "Ultima valutazione",
+      "older": "Valutazione precedente",
+      "forScore": "per il punteggio {{score}}",
+      "noScore": "punteggio non registrato",
+      "by": "di {{name}}",
+      "byUnknown": "di una persona il cui nome non può essere mostrato qui",
+      "change": "Cambia in: {{outcome}}",
+      "judgeAgain": "Da allora il rischio è passato a un altro livello. Valuta il punteggio attuale."
+    },
     "selectAUserToInspectRiskEvidence": "Seleziona un utente per esaminare le evidenze di rischio.",
     "topDrivers": "Driver principali",
     "trainingCompletion": "Completamento formazione",

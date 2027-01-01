@@ -2,7 +2,7 @@ import { useTranslation } from "react-i18next";
 import MaturityBadge from '../shared/MaturityBadge';
 import "@/lib/i18n";
 import { usePageHistory } from "@/lib/usePageHistory";
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import type { TFunction } from "i18next";
 import {
   AlertTriangle,
@@ -23,6 +23,7 @@ import {
 import { encodeAuditHash } from "../audit/auditFilterParams";
 import AccessDenied from "../shared/AccessDenied";
 import { ConfirmDialog } from "../shared/ConfirmDialog";
+import { ErrorState, LoadingState, StateRegion } from "../shared/states";
 import { MissingValue } from "../shared/states/MissingValue";
 import { showToast } from "../shared/Toast";
 import { fetchWithAuth } from "../../stores/auth";
@@ -41,6 +42,7 @@ import { ListPager } from "../shared/list/ListPager";
 import { claimSamePageHashClick } from "../../lib/samePageHashClick";
 import SecurityStatCard from "./SecurityStatCard";
 import { severityLabel } from "./securityLabels";
+import { JudgementLine, JudgementNote, outcomeLabel, outcomesToOffer, type FeedbackOutcome, type Judgement } from "./UserRiskJudgement";
 import { addressWithKeys, isRecordId, pageFrom, useAddressKeys } from "./useAddressKeys";
 type UserRiskScore = {
   orgId: string;
@@ -51,6 +53,8 @@ type UserRiskScore = {
   trendDirection: "up" | "down" | "stable" | null;
   calculatedAt: string;
   factors: Record<string, number>;
+  /** Null: nobody judged. An older server sends none. */
+  judgement?: Judgement | null;
 };
 type UserRiskEvent = {
   id: string;
@@ -73,8 +77,8 @@ type UserRiskDetail = {
     calculatedAt: string;
   };
   recentEvents: UserRiskEvent[];
+  judgement?: Judgement | null;
 };
-type FeedbackOutcome = "true_positive" | "false_positive";
 /** The settled detail answer, with the person it is for. */
 type LoadedDetail = {
   person: string;
@@ -262,6 +266,16 @@ export default function UserRiskPage() {
   const detailLoading = selected !== null && current === null;
   const labeling = (selectedKey && labelingBy[selectedKey]) || null;
   const userRiskDisabled = mlFlags.isDisabled("ml.user_risk_v0.enabled");
+  const judgement = detail?.judgement ?? null;
+  const judgementNote = useRef<HTMLDivElement>(null);
+  /** Who was judged here last: the pressed button goes with the answer, and the keyboard then goes to the judgement. */
+  const justJudged = useRef<string | null>(null);
+  useEffect(() => {
+    if (!judgement || justJudged.current === null) return;
+    const here = justJudged.current === selectedKey;
+    justJudged.current = null;
+    if (here && (!document.activeElement || document.activeElement === document.body)) judgementNote.current?.focus();
+  }, [judgement]);
   const [refreshing, setRefreshing] = useState(false);
   // `background` refreshes (after a label save) keep the current data on screen
   // and show an inline spinner instead of swapping in the full-page one (#9684).
@@ -491,6 +505,7 @@ export default function UserRiskPage() {
                 name,
               }),
       });
+      justJudged.current = person;
       await refreshNow.current();
     } catch (err) {
       handleActionError(
@@ -542,94 +557,45 @@ export default function UserRiskPage() {
   const selectedName = detail?.user.name ?? (selected?.userName || "—");
   const eventTotal = detail?.recentEvents.length ?? 0;
   const eventCounts = { shown: allEvents === selectedKey ? eventTotal : Math.min(eventTotal, EVENTS_SHOWN), total: eventTotal };
-  if (loading) {
-    return (
-      <div
-        className="flex u-min-h-px-420 items-center justify-center"
-        data-testid="user-risk-loading"
-      >
-        <Loader2 className="h-6 w-6 animate-spin text-muted-foreground" />
-      </div>
-    );
-  }
+  /** The title and the description stand in every state; only what is below them changes. */
+  const framed = (body: ReactNode, actions?: ReactNode) => (
+    <div className="space-y-5">
+      <PageHeader
+        title={t("securityUserRiskPage.userRisk")}
+        badge={<MaturityBadge feature="user_risk" />}
+        description={t("securityUserRiskPage.reviewUserRiskScoresEvidenceAnd")}
+        actions={actions}
+      />
+      <StateRegion label={t("securityUserRiskPage.userRisk")}>{body}</StateRegion>
+    </div>
+  );
+  if (loading) return framed(<LoadingState layout="cards" testId="user-risk-loading" />);
   if (userRiskDisabled) {
-    return (
-      <div className="space-y-5" data-testid="user-risk-page">
-        <PageHeader
-          title={t("securityUserRiskPage.userRisk")}
-          badge={<MaturityBadge feature="user_risk" />}
-          description={t("securityUserRiskPage.reviewUserRiskScoresEvidenceAnd")}
-        />
-        <section
-          className="rounded-lg border bg-card p-6"
-          data-testid="user-risk-disabled"
-        >
-          <div className="flex items-start gap-3">
-            <ShieldAlert className="mt-0.5 h-5 w-5 text-muted-foreground" />
-            <div>
-              <h2 className="text-sm font-semibold">
-                {t("securityUserRiskPage.userRiskScoringIsDisabledForThis")}
-              </h2>
-              <p className="mt-1 text-sm text-muted-foreground">
-                {t(
-                  "securityUserRiskPage.scoresEvidenceAndLabelsWillAppearHere",
-                )}
-              </p>
-            </div>
+    return framed(
+      <section className="rounded-lg border bg-card p-6" data-testid="user-risk-disabled">
+        <div className="flex items-start gap-3">
+          <ShieldAlert className="mt-0.5 h-5 w-5 shrink-0 text-muted-foreground" />
+          <div>
+            <h2 className="text-sm font-semibold">
+              {t("securityUserRiskPage.userRiskScoringIsDisabledForThis")}
+            </h2>
+            <p className="mt-1 text-sm text-muted-foreground">
+              {mlFlags.flags["ml.user_risk_v0.enabled"]?.source === "global_kill_switch"
+                ? t("securityUserRiskPage.switchedOff.onServer")
+                : t("securityUserRiskPage.switchedOff.inSettings")}
+            </p>
           </div>
-        </section>
-      </div>
+        </div>
+      </section>,
     );
   }
   // A 403 is terminal for this user — the permission gate will deny a retry too,
   // so show the access-denied panel (no Retry button) instead of the transient
   // failure banner below (#2429).
-  if (errorKind === "denied") {
-    return <AccessDenied testId="user-risk-denied" />;
-  }
-  if (error) {
-    return (
-      <div className="rounded-lg border border-destructive/30 bg-destructive/10 p-5 text-sm text-destructive-ink">
-        <div className="flex items-center gap-2">
-          <AlertTriangle className="h-4 w-4" />
-          <span>{error}</span>
-        </div>
-        <button
-          type="button"
-          onClick={() => void loadScores()}
-          className="mt-4 inline-flex items-center gap-2 rounded-md border px-3 py-2 text-xs font-medium"
-        >
-          <RefreshCw className="h-4 w-4" />
-          {t("securityUserRiskPage.retry")}
-        </button>
-      </div>
-    );
-  }
-  return (
+  if (errorKind === "denied") return framed(<AccessDenied testId="user-risk-denied" />);
+  if (error) return framed(<ErrorState title={error} onRetry={() => void loadScores()} testId="user-risk-error" />);
+  return framed(
     <div className="space-y-5" data-testid="user-risk-page">
-      <PageHeader
-        title={t("securityUserRiskPage.userRisk")}
-        badge={<MaturityBadge feature="user_risk" />}
-        description={t("securityUserRiskPage.reviewUserRiskScoresEvidenceAnd")}
-        actions={<>
-          {refreshing && (
-            <Loader2
-              className="h-4 w-4 animate-spin text-muted-foreground"
-              data-testid="user-risk-refreshing"
-              aria-label={t("securityUserRiskPage.refreshing")}
-            />
-          )}
-          <button
-            type="button"
-            onClick={() => void refresh()}
-            className="inline-flex items-center gap-2 rounded-md border px-3 py-2 text-sm font-medium hover:bg-muted"
-          >
-            <RefreshCw className="h-4 w-4" />
-            {t("securityUserRiskPage.refresh")}
-          </button>
-        </>}
-      />
-
       <section className="grid gap-3 sm:grid-cols-3">
         {BANDS.map(({ id, max, variant }) => (
           <SecurityStatCard
@@ -725,6 +691,7 @@ export default function UserRiskPage() {
                       style={{ width: `${score.score}%` }}
                     />
                   </div>
+                  {score.judgement && <JudgementLine judgement={score.judgement} testId={`user-risk-judgement-${score.userId}`} />}
                 </button>
               ))
             )}
@@ -809,36 +776,31 @@ export default function UserRiskPage() {
                 </div>
               ) : null}
 
+              {judgement && <JudgementNote ref={judgementNote} judgement={judgement} canJudge={can("users", "write")} />}
+
               {/* users:write is what the feedback and the training routes ask for, audit:read what the audit log does. */}
               {(can("users", "write") || can("audit", "read")) && (
               <div className="flex flex-wrap items-center gap-2">
                 {can("users", "write") && (<>
-                <button
-                  type="button"
-                  onClick={() => void submitLabel("true_positive")}
-                  disabled={!detail || labeling !== null}
-                  className="inline-flex items-center gap-2 rounded-md border border-success/40 px-3 py-2 text-sm font-medium text-success-ink hover:bg-success/10 disabled:opacity-60"
-                >
-                  {labeling === "true_positive" ? (
-                    <Loader2 className="h-4 w-4 animate-spin" />
-                  ) : (
-                    <CheckCircle2 className="h-4 w-4" />
-                  )}
-                  {t("securityUserRiskPage.truePositive")}
-                </button>
-                <button
-                  type="button"
-                  onClick={() => void submitLabel("false_positive")}
-                  disabled={!detail || labeling !== null}
-                  className="inline-flex items-center gap-2 rounded-md border border-slate-400/50 px-3 py-2 text-sm font-medium hover:bg-muted disabled:opacity-60"
-                >
-                  {labeling === "false_positive" ? (
-                    <Loader2 className="h-4 w-4 animate-spin" />
-                  ) : (
-                    <XCircle className="h-4 w-4" />
-                  )}
-                  {t("securityUserRiskPage.falsePositive")}
-                </button>
+                {outcomesToOffer(judgement).map((outcome) => {
+                  const Icon = outcome === "true_positive" ? CheckCircle2 : XCircle;
+                  const label = outcomeLabel(outcome, t);
+                  return (
+                    <button
+                      key={outcome}
+                      type="button"
+                      onClick={() => void submitLabel(outcome)}
+                      disabled={!detail || labeling !== null}
+                      data-testid={`user-risk-judge-${outcome}`}
+                      className={`inline-flex items-center gap-2 rounded-md border px-3 py-2 text-sm font-medium disabled:opacity-60 ${
+                        outcome === "true_positive" ? "border-success/40 text-success-ink hover:bg-success/10" : "border-slate-400/50 hover:bg-muted"
+                      }`}
+                    >
+                      {labeling === outcome ? <Loader2 className="h-4 w-4 animate-spin" /> : <Icon className="h-4 w-4" />}
+                      {outcomesToOffer(judgement).length === 1 ? t("securityUserRiskPage.judgement.change", { outcome: label }) : label}
+                    </button>
+                  );
+                })}
                 {!refusedTraining[personKey(selected)] && <button
                   type="button"
                   onClick={() => detail && setTrainingFor({ orgId: selected.orgId, userId: selected.userId, name: detail.user.name })}
@@ -1011,7 +973,24 @@ export default function UserRiskPage() {
           />
         </section>
       </div>
-    </div>
+    </div>,
+    <>
+      {refreshing && (
+        <Loader2
+          className="h-4 w-4 animate-spin text-muted-foreground"
+          data-testid="user-risk-refreshing"
+          aria-label={t("securityUserRiskPage.refreshing")}
+        />
+      )}
+      <button
+        type="button"
+        onClick={() => void refresh()}
+        className="inline-flex items-center gap-2 rounded-md border px-3 py-2 text-sm font-medium hover:bg-muted"
+      >
+        <RefreshCw className="h-4 w-4" />
+        {t("securityUserRiskPage.refresh")}
+      </button>
+    </>,
   );
 }
 function MetricCard({ label, value }: { label: string; value: string }) {
