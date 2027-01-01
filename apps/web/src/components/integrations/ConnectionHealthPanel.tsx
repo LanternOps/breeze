@@ -29,6 +29,7 @@ export const KNOWN_CONDITIONS = [
   "verification_failed",
   "destination_access_denied",
   "destination_not_found",
+  "destination_refusing",
   "destination_failing",
 ] as const;
 

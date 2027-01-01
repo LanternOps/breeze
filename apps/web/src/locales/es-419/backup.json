@@ -2102,6 +2102,7 @@
     },
     "destination": {
       "title": "{{name}}: la última copia de seguridad falló en {{failing}} de {{total}} dispositivos",
+      "refusing": "El destino de copia de seguridad rechaza las solicitudes o indica que faltan el bucket o sus objetos. Compruebe que la clave de acceso sea válida y pueda escribir, que el bucket aún exista, y su política y reglas de ciclo de vida. Luego pruebe la conexión.",
       "link": "Abrir perfiles de copia de seguridad para probar la conexión"
     }
   },

@@ -2102,6 +2102,7 @@
     },
     "destination": {
       "title": "{{name}}: son yedekleme {{total}} cihazın {{failing}} tanesinde başarısız oldu",
+      "refusing": "Yedekleme hedefi istekleri reddediyor ya da bucket'ın veya nesnelerinin eksik olduğunu bildiriyor. Erişim anahtarının geçerli olduğunu ve yazabildiğini, bucket'ın hâlâ var olduğunu, ilkesini ve yaşam döngüsü kurallarını denetleyin. Ardından bağlantıyı test edin.",
       "link": "Bağlantıyı test etmek için yedekleme profillerini açın"
     }
   },

@@ -2102,6 +2102,7 @@
     },
     "destination": {
       "title": "{{name}}: the latest backup failed on {{failing}} of {{total}} devices",
+      "refusing": "The backup destination refuses requests, or says that the bucket or its objects are missing. Check that the access key is valid and can write, that the bucket still exists, and its policy and lifecycle rules. Then run Test connection.",
       "link": "Open backup profiles to test the connection"
     }
   },
