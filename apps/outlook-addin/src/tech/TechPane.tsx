@@ -211,9 +211,33 @@ export function TechPane({ session: _session }: TechPaneProps) {
     // eslint-disable-next-line react-hooks/exhaustive-deps -- store is stable for the pane's lifetime
   }, []);
 
+  // A button that did its work often goes with what it stood in. The browser
+  // then puts the keyboard at the top of an empty document; keep it in the pane.
+  useEffect(() => {
+    const pane = paneRef.current;
+    if (!pane) return;
+    let lastFocused: Node | null = null;
+    const remember = (event: FocusEvent): void => {
+      lastFocused = event.target as Node;
+    };
+    const observer = new MutationObserver(() => {
+      if (!lastFocused || lastFocused.isConnected) return;
+      lastFocused = null;
+      if (document.activeElement === document.body) pane.focus({ preventScroll: true });
+    });
+    pane.addEventListener('focusin', remember);
+    observer.observe(pane, { childList: true, subtree: true });
+    return () => {
+      pane.removeEventListener('focusin', remember);
+      observer.disconnect();
+    };
+  }, []);
+
   /** Reads the lists again for the same email; forms and choices stay. */
-  async function refreshContext(identity: EmailIdentity, generation: number): Promise<void> {
-    if (!identity.from || generation !== store.current()) return;
+  async function refreshContext(identity: EmailIdentity, key: string): Promise<void> {
+    // By email, not by visit: the technician may have left and come back.
+    if (!identity.from || key !== currentKeyRef.current) return;
+    const generation = store.current();
     const { signal } = controllerRef.current;
     const seq = ++refreshSeqRef.current;
     const superseded = () =>
@@ -230,8 +254,6 @@ export function TechPane({ session: _session }: TechPaneProps) {
   }
 
   function retryLoad(): void {
-    // "Try again" goes with the error state; keep the keyboard in the pane.
-    paneRef.current?.focus();
     startLoad(store.current());
   }
 
@@ -264,7 +286,6 @@ export function TechPane({ session: _session }: TechPaneProps) {
       <PaneNoticeBar
         notice={ui.notice}
         onDismiss={() => {
-          paneRef.current?.focus(); // the button goes with the message
           if (emailKey) updateUi(emailKey, (current) => ({ ...current, notice: null }));
         }}
       />
@@ -338,7 +359,7 @@ export function TechPane({ session: _session }: TechPaneProps) {
     const setError = (message: string | null): void =>
       update((current) => ({ ...current, notice: message ? { tone: 'error', text: message } : null }));
     const setBusy = (busy: boolean): void => update((current) => ({ ...current, busy }));
-    const refresh = (): void => void refreshContext(identity, context.itemGeneration);
+    const refresh = (): void => void refreshContext(identity, key);
 
     /** The email is on `ticket` now. It becomes the chosen one unless the
      *  technician chose another while the answer was on its way. */
@@ -529,17 +550,27 @@ export function TechPane({ session: _session }: TechPaneProps) {
               update((current) => ({ ...current, ticketDraft: change(current.ticketDraft) }))
             }
             restored={ui.ticketRestored}
+            onStartOver={() => update((current) => ({ ...current, ticketRestored: false }))}
             busy={ui.busy}
             onBusyChange={setBusy}
             onOutcomeUnknown={refresh}
             onDone={(result) => {
               const name = ticketName(result.ticket);
-              update((current) => ({ ...current, formOpen: false, ticketDraft: null, ticketRestored: false }));
+              // The server returned the older ticket and took nothing of this
+              // form, so what was typed here must not go with it.
+              const typed = ui.ticketDraft?.subjectDirty || ui.ticketDraft?.descriptionDirty;
+              const textNotTaken = result.alreadyExisted && typed;
+              if (!textNotTaken) {
+                update((current) => ({ ...current, formOpen: false, ticketDraft: null, ticketRestored: false }));
+              }
+              const existed = `This email already has a ticket: ${name}.`;
               markLinked(
                 result.ticket,
-                result.alreadyExisted
-                  ? `This email already has a ticket: ${name}.`
-                  : `Ticket ${name} created.`,
+                textNotTaken
+                  ? `${existed} Your text was not added to it. It is kept in the form.`
+                  : result.alreadyExisted
+                    ? existed
+                    : `Ticket ${name} created.`,
                 null,
               );
             }}

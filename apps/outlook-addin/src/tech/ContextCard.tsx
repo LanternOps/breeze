@@ -216,7 +216,7 @@ export function ContextCard({
 
       {contacts.length === 1 && selectedContact && (
         <div data-testid="contact-only-match" className="text-xs text-gray-600">
-          Contact: {selectedContact.name ?? selectedContact.email} (the only match for this address)
+          Contact: {selectedContact.name ?? selectedContact.email} (the only match in this organization)
         </div>
       )}
       {contacts.length > 1 && (

@@ -90,7 +90,7 @@ describe('TimeWidget states', () => {
     vi.spyOn(api, 'fetchRunningTimer').mockResolvedValue({
       running: { id: 'e-1', ticketId: 't-5', ticketInternalNumber: 'T-5', startedAt: '2026-08-15T10:00:00.000Z', description: null },
     });
-    vi.spyOn(api, 'stopTimer').mockResolvedValue({ entry: entry({ durationMinutes: 12, isBillable: true }) });
+    vi.spyOn(api, 'stopTimer').mockResolvedValue({ entry: entry({ id: 'e-1', durationMinutes: 12, isBillable: true }) });
     const onResult = vi.fn();
     render(<TimeWidget {...props({ onResult })} />);
     fireEvent.click(await screen.findByTestId('time-stop-button'));

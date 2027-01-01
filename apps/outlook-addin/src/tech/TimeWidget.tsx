@@ -136,6 +136,10 @@ export function TimeWidget({
     setApprovalBlocked(false);
     setHeldNotice(false);
   }, [linkedTicketId]);
+  // The question "stop the other timer?" has no point without another timer.
+  useEffect(() => {
+    if (!running) setPendingStart(false);
+  }, [running]);
 
   useEffect(() => {
     let cancelled = false;
@@ -271,7 +275,10 @@ export function TimeWidget({
       timerChanges.current += 1;
       setRunning(null);
       if (res.entry?.approvalHold) setHeldNotice(true);
-      onResult?.(loggedText(res.entry, stopped?.ticketInternalNumber ?? null, null));
+      // Another timer may have been started elsewhere since the last read; then
+      // the number shown here is not the one of the timer that was stopped.
+      const shown = res.entry?.id === stopped?.id ? stopped : null;
+      onResult?.(loggedText(res.entry, shown?.ticketInternalNumber ?? null, null));
     } catch (err) {
       onBanner(
         describeError(err, {
@@ -469,98 +476,101 @@ export function TimeWidget({
           </span>
         )}
 
-        <div role="radiogroup" aria-label="How to enter the time" className="flex gap-3 text-xs">
-          <label className="flex items-center gap-1">
-            <input
-              type="radio"
-              name="time-log-mode"
-              data-testid="time-log-mode-duration"
-              checked={draft.mode === 'duration'}
-              onChange={() => edit({ mode: 'duration' })}
-            />
-            Duration
-          </label>
-          <label className="flex items-center gap-1">
-            <input
-              type="radio"
-              name="time-log-mode"
-              data-testid="time-log-mode-range"
-              checked={draft.mode === 'range'}
-              onChange={() => edit({ mode: 'range' })}
-            />
-            Start/end
-          </label>
-        </div>
+        {/* Words typed while the entry is on its way would be in no entry. */}
+        <fieldset disabled={draft.submitting} className="flex min-w-0 flex-col gap-2">
+          <div role="radiogroup" aria-label="How to enter the time" className="flex gap-3 text-xs">
+            <label className="flex items-center gap-1">
+              <input
+                type="radio"
+                name="time-log-mode"
+                data-testid="time-log-mode-duration"
+                checked={draft.mode === 'duration'}
+                onChange={() => edit({ mode: 'duration' })}
+              />
+              Duration
+            </label>
+            <label className="flex items-center gap-1">
+              <input
+                type="radio"
+                name="time-log-mode"
+                data-testid="time-log-mode-range"
+                checked={draft.mode === 'range'}
+                onChange={() => edit({ mode: 'range' })}
+              />
+              Start/end
+            </label>
+          </div>
 
-        {draft.mode === 'duration' ? (
+          {draft.mode === 'duration' ? (
+            <label className={FIELD_LABEL}>
+              Minutes
+              <input
+                data-testid="time-log-duration"
+                type="number"
+                min={1}
+                value={draft.duration}
+                onChange={(e) => edit({ duration: e.target.value, durationTouched: true })}
+                className={FIELD}
+              />
+            </label>
+          ) : (
+            // Below each other: two date fields do not fit beside each other in a
+            // pane of 320 px.
+            <div className="flex flex-col gap-2">
+              <label className={FIELD_LABEL}>
+                Start
+                <input
+                  data-testid="time-log-start"
+                  type="datetime-local"
+                  value={draft.rangeStart}
+                  onChange={(e) => edit({ rangeStart: e.target.value })}
+                  className={FIELD}
+                />
+              </label>
+              <label className={FIELD_LABEL}>
+                End
+                <input
+                  data-testid="time-log-end"
+                  type="datetime-local"
+                  value={draft.rangeEnd}
+                  onChange={(e) => edit({ rangeEnd: e.target.value })}
+                  className={FIELD}
+                />
+              </label>
+            </div>
+          )}
+          {logProblem && (
+            <span role="status" data-testid="time-log-problem" className="text-xs text-amber-800">
+              {logProblem}
+            </span>
+          )}
+
           <label className={FIELD_LABEL}>
-            Minutes
-            <input
-              data-testid="time-log-duration"
-              type="number"
-              min={1}
-              value={draft.duration}
-              onChange={(e) => edit({ duration: e.target.value, durationTouched: true })}
+            What did you work on?
+            <textarea
+              data-testid="time-log-description"
+              value={draft.description}
+              maxLength={10_000}
+              onChange={(e) => edit({ description: e.target.value })}
+              rows={2}
               className={FIELD}
             />
           </label>
-        ) : (
-          // Below each other: two date fields do not fit beside each other in a
-          // pane of 320 px.
-          <div className="flex flex-col gap-2">
-            <label className={FIELD_LABEL}>
-              Start
-              <input
-                data-testid="time-log-start"
-                type="datetime-local"
-                value={draft.rangeStart}
-                onChange={(e) => edit({ rangeStart: e.target.value })}
-                className={FIELD}
-              />
-            </label>
-            <label className={FIELD_LABEL}>
-              End
-              <input
-                data-testid="time-log-end"
-                type="datetime-local"
-                value={draft.rangeEnd}
-                onChange={(e) => edit({ rangeEnd: e.target.value })}
-                className={FIELD}
-              />
-            </label>
-          </div>
-        )}
-        {logProblem && (
-          <span role="status" data-testid="time-log-problem" className="text-xs text-amber-800">
-            {logProblem}
-          </span>
-        )}
 
-        <label className={FIELD_LABEL}>
-          What did you work on?
-          <textarea
-            data-testid="time-log-description"
-            value={draft.description}
-            maxLength={10_000}
-            onChange={(e) => edit({ description: e.target.value })}
-            rows={2}
-            className={FIELD}
-          />
-        </label>
-
-        <label className={FIELD_LABEL}>
-          Billing
-          <select
-            data-testid="time-log-billable"
-            value={draft.billing}
-            onChange={(e) => edit({ billing: e.target.value as TimeDraft['billing'] })}
-            className={FIELD}
-          >
-            <option value="default">Default (Breeze decides)</option>
-            <option value="billable">Billable</option>
-            <option value="non_billable">Not billable</option>
-          </select>
-        </label>
+          <label className={FIELD_LABEL}>
+            Billing
+            <select
+              data-testid="time-log-billable"
+              value={draft.billing}
+              onChange={(e) => edit({ billing: e.target.value as TimeDraft['billing'] })}
+              className={FIELD}
+            >
+              <option value="default">Default (Breeze decides)</option>
+              <option value="billable">Billable</option>
+              <option value="non_billable">Not billable</option>
+            </select>
+          </label>
+        </fieldset>
 
         {!linkedTicket && (
           <span data-testid="time-log-no-ticket" className="text-xs text-gray-600">

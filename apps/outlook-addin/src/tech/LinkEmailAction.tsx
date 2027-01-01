@@ -12,7 +12,7 @@
  * as the rest of the pane. Success reports through `onDone`; the pane keeps the
  * result on the screen, because this form goes once the email is linked.
  */
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import {
   createTicketFromEmail,
   linkEmail,
@@ -23,7 +23,7 @@ import {
   type LinkEmailResponse,
 } from './api';
 import type { EmailIdentity } from './emailIdentity';
-import { describeError, isOutcomeUnknown } from './messages';
+import { describeError, isOutcomeUnknown, linkedElsewhereText, ticketName } from './messages';
 import { cutNote, firstCharacters, fitEmail, LINK_BODY_MAX, SUBJECT_MAX, ticketDescription } from './ticketText';
 
 /** The subset of ticket fields this action needs — satisfied by both
@@ -110,6 +110,16 @@ export function LinkEmailAction({
   const [conflict, setConflict] = useState<Conflict | null>(null);
   const submitting = sending || busy;
 
+  // A conflict shows inside this form. When the form is gone, the pane has to
+  // say it, or the technician would take the email for linked.
+  const mountedRef = useRef(true);
+  useEffect(() => {
+    mountedRef.current = true;
+    return () => {
+      mountedRef.current = false;
+    };
+  }, []);
+
   const from = identity.from;
   const email = useMemo(() => fitEmail(bodyText, LINK_BODY_MAX), [bodyText]);
 
@@ -136,10 +146,20 @@ export function LinkEmailAction({
       if (err instanceof TechApiError && err.status === 409) {
         const body = err.body as { error: string; ticket: unknown } | null;
         if (err.code === 'ticket_closed' && body) {
+          if (!mountedRef.current) {
+            onBanner(
+              `${ticketName(ticket)} is closed, so the email was not linked. Choose the ticket and link the email again to create a follow-up.`,
+            );
+            return;
+          }
           setConflict({ kind: 'ticket_closed', ticket: body.ticket as ClosedConflict['ticket'] });
           return;
         }
         if (err.code === 'message_linked_elsewhere') {
+          if (!mountedRef.current) {
+            onBanner(linkedElsewhereText(body, 'The email was not linked.'));
+            return;
+          }
           setConflict({
             kind: 'message_linked_elsewhere',
             ticket: (body?.ticket ?? null) as AddinTicketSummary | null,
@@ -172,8 +192,9 @@ export function LinkEmailAction({
     try {
       const result = await createTicketFromEmail({
         orgId,
-        subject: firstCharacters(identity.subject, SUBJECT_MAX),
-        description: ticketDescription(bodyText, null).text,
+        // There is no form to fill in here, and the server takes neither empty.
+        subject: firstCharacters(identity.subject.trim(), SUBJECT_MAX) || '(no subject)',
+        description: ticketDescription(bodyText, null).text || '(The email had no text.)',
         from,
         internetMessageId: identity.internetMessageId,
         requester,
@@ -184,6 +205,10 @@ export function LinkEmailAction({
     } catch (err) {
       if (err instanceof TechApiError && err.status === 409 && err.code === 'message_linked_elsewhere') {
         const body = err.body as { ticket?: unknown } | null;
+        if (!mountedRef.current) {
+          onBanner(linkedElsewhereText(body, 'No follow-up ticket was created.'));
+          return;
+        }
         setConflict({
           kind: 'message_linked_elsewhere',
           ticket: (body?.ticket ?? null) as AddinTicketSummary | null,

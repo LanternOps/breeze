@@ -117,3 +117,12 @@ export function ticketStatusLabel(status: string): string {
 export function ticketName(ticket: { id: string; internalNumber: string | null }): string {
   return ticket.internalNumber ?? ticket.id;
 }
+
+/** A `message_linked_elsewhere` answer, for when the form that would show the
+ *  ticket with its "Open" button is gone. */
+export function linkedElsewhereText(body: unknown, outcome: string): string {
+  const ticket = (body as { ticket?: { id: string; internalNumber: string | null } | null } | null)?.ticket;
+  return ticket
+    ? `${outcome} This email is already linked to ${ticketName(ticket)}.`
+    : `${outcome} This email is already linked to a ticket you don't have access to.`;
+}

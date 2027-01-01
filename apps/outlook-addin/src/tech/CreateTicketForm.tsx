@@ -30,7 +30,7 @@ import {
 import { peopleOf } from './contactChoice';
 import type { EmailIdentity } from './emailIdentity';
 import { MessageLinkedElsewhereNotice } from './LinkEmailAction';
-import { describeError, isOutcomeUnknown } from './messages';
+import { describeError, isOutcomeUnknown, linkedElsewhereText } from './messages';
 import { newTicketDraft, type RequesterMode, type TicketDraft } from './ticketDraft';
 import {
   cutNote,
@@ -65,6 +65,8 @@ export interface CreateTicketFormProps {
   onDraftChange?: (change: (draft: TicketDraft | null) => TicketDraft) => void;
   /** The text comes from an earlier visit to this email. */
   restored?: boolean;
+  /** The kept text was thrown away, so it is no longer a restored one. */
+  onStartOver?: () => void;
   /** An earlier create or link of this email still waits for its answer. */
   busy?: boolean;
   onBusyChange?: (busy: boolean) => void;
@@ -86,6 +88,7 @@ export function CreateTicketForm({
   draft: keptDraft,
   onDraftChange,
   restored = false,
+  onStartOver,
   busy = false,
   onBusyChange,
   onOutcomeUnknown,
@@ -222,8 +225,11 @@ export function CreateTicketForm({
       if (err instanceof TechApiError && err.status === 409 && err.code === 'message_linked_elsewhere') {
         // Same recovery affordance LinkEmailAction gives this 409: show the
         // winner ticket instead of a generic banner.
-        if (!mountedRef.current) return;
         const body = err.body as { ticket?: unknown } | null;
+        if (!mountedRef.current) {
+          onBanner(linkedElsewhereText(body, 'No ticket was created.'));
+          return;
+        }
         setLinkedElsewhere((body?.ticket ?? null) as AddinTicketSummary | null);
         return;
       }
@@ -253,173 +259,182 @@ export function CreateTicketForm({
           <button
             type="button"
             data-testid="create-ticket-start-over"
-            onClick={() => change((current) => ({ ...newTicketDraft(identity, bodyText, current.ai), aiFailed: current.aiFailed }))}
+            onClick={() => {
+              change((current) => ({
+                ...newTicketDraft(identity, bodyText, current.ai),
+                aiFailed: current.aiFailed,
+              }));
+              onStartOver?.();
+            }}
             className="rounded-md border border-blue-300 px-2 py-0.5 hover:bg-blue-100"
           >
             Start over
           </button>
         </div>
       )}
-      <div className="flex flex-col gap-1">
-        <span className="text-xs font-medium text-gray-600">Organization</span>
-        {org ? (
-          <span data-testid="create-ticket-org" className="text-sm text-gray-900">
-            {org.name}
-          </span>
-        ) : (
-          <span data-testid="create-ticket-no-org" className="text-xs text-red-600">
-            Select an organization above before creating a ticket.
-          </span>
-        )}
-      </div>
-
-      <div className="flex flex-col gap-1">
-        <div className="flex items-center gap-2">
-          <label htmlFor="create-ticket-subject" className="text-xs font-medium text-gray-600">
-            Subject
-          </label>
-          {draft.ai && !draft.subjectDirty && (
-            <span data-testid="ai-draft-badge-subject" className="text-[10px] font-semibold text-blue-600">
-              AI draft
+      {/* Words typed while the ticket is on its way would be in no ticket. */}
+      <fieldset disabled={submitting} className="flex min-w-0 flex-col gap-3">
+        <div className="flex flex-col gap-1">
+          <span className="text-xs font-medium text-gray-600">Organization</span>
+          {org ? (
+            <span data-testid="create-ticket-org" className="text-sm text-gray-900">
+              {org.name}
+            </span>
+          ) : (
+            <span data-testid="create-ticket-no-org" className="text-xs text-red-600">
+              Select an organization above before creating a ticket.
             </span>
           )}
         </div>
-        <input
-          id="create-ticket-subject"
-          data-testid="create-ticket-subject"
-          type="text"
-          value={draft.subject}
-          maxLength={SUBJECT_MAX}
-          onChange={(e) => edit({ subject: e.target.value, subjectDirty: true })}
-          className="rounded-md border border-gray-300 px-2 py-1 text-sm"
-        />
-        {subjectCut && (
-          <span data-testid="create-ticket-subject-cut" className="text-xs text-amber-800">
-            The email&apos;s subject is longer. A ticket takes the first {SUBJECT_MAX} characters.
-          </span>
-        )}
-      </div>
 
-      <div className="flex flex-col gap-1">
-        <div className="flex items-center gap-2">
-          <label htmlFor="create-ticket-description" className="text-xs font-medium text-gray-600">
-            Description
-          </label>
-          {draft.ai?.summary.trim() && !draft.descriptionDirty && (
-            <span data-testid="ai-draft-badge-description" className="text-[10px] font-semibold text-blue-600">
-              AI summary on top
-            </span>
-          )}
-        </div>
-        <textarea
-          id="create-ticket-description"
-          data-testid="create-ticket-description"
-          value={draft.description}
-          maxLength={DESCRIPTION_MAX}
-          onChange={(e) => edit({ description: e.target.value, descriptionDirty: true })}
-          rows={8}
-          className="rounded-md border border-gray-300 px-2 py-1 text-sm"
-        />
-        {draft.cut && (
-          <span data-testid="create-ticket-cut" className="text-xs text-amber-800">
-            {cutNote(draft.cut)}
-          </span>
-        )}
-        {offeredText !== null && (
-          <button
-            type="button"
-            data-testid="use-ai-summary"
-            onClick={() => edit({ description: offeredText })}
-            className="w-fit rounded-md border border-blue-300 bg-blue-50 px-2 py-1 text-xs hover:bg-blue-100"
-          >
-            Put the AI summary on top
-          </button>
-        )}
-      </div>
-
-      <div role="radiogroup" aria-labelledby="create-ticket-requester" className="flex flex-col gap-1">
-        <span id="create-ticket-requester" className="text-xs font-medium text-gray-600">
-          Requester
-        </span>
-        <label className="flex items-center gap-1 text-xs">
+        <div className="flex flex-col gap-1">
+          <div className="flex items-center gap-2">
+            <label htmlFor="create-ticket-subject" className="text-xs font-medium text-gray-600">
+              Subject
+            </label>
+            {draft.ai && !draft.subjectDirty && (
+              <span data-testid="ai-draft-badge-subject" className="text-[10px] font-semibold text-blue-600">
+                AI draft
+              </span>
+            )}
+          </div>
           <input
-            type="radio"
-            name="requester-mode"
-            data-testid="requester-mode-raw"
-            checked={requesterMode === 'raw'}
-            onChange={() => edit({ requesterMode: 'raw' })}
+            id="create-ticket-subject"
+            data-testid="create-ticket-subject"
+            type="text"
+            value={draft.subject}
+            maxLength={SUBJECT_MAX}
+            onChange={(e) => edit({ subject: e.target.value, subjectDirty: true })}
+            className="rounded-md border border-gray-300 px-2 py-1 text-sm"
           />
-          Only the address ({identity.from?.email ?? 'unknown sender'})
-        </label>
-        {people.map((c) => (
-          <label
-            key={`${c.kind}-${c.id}`}
-            className={`flex items-center gap-1 text-xs ${c.kind === 'contact' ? 'text-gray-600' : ''}`}
-          >
+          {subjectCut && (
+            <span data-testid="create-ticket-subject-cut" className="text-xs text-amber-800">
+              The email&apos;s subject is longer. A ticket takes the first {SUBJECT_MAX} characters.
+            </span>
+          )}
+        </div>
+
+        <div className="flex flex-col gap-1">
+          <div className="flex items-center gap-2">
+            <label htmlFor="create-ticket-description" className="text-xs font-medium text-gray-600">
+              Description
+            </label>
+            {draft.ai?.summary.trim() && !draft.descriptionDirty && (
+              <span data-testid="ai-draft-badge-description" className="text-[10px] font-semibold text-blue-600">
+                AI summary on top
+              </span>
+            )}
+          </div>
+          <textarea
+            id="create-ticket-description"
+            data-testid="create-ticket-description"
+            value={draft.description}
+            maxLength={DESCRIPTION_MAX}
+            onChange={(e) => edit({ description: e.target.value, descriptionDirty: true })}
+            rows={8}
+            className="rounded-md border border-gray-300 px-2 py-1 text-sm"
+          />
+          {draft.cut && (
+            <span data-testid="create-ticket-cut" className="text-xs text-amber-800">
+              {cutNote(draft.cut)}
+            </span>
+          )}
+          {offeredText !== null && (
+            <button
+              type="button"
+              data-testid="use-ai-summary"
+              onClick={() => edit({ description: offeredText })}
+              className="w-fit rounded-md border border-blue-300 bg-blue-50 px-2 py-1 text-xs hover:bg-blue-100"
+            >
+              Put the AI summary on top
+            </button>
+          )}
+        </div>
+
+        <div role="radiogroup" aria-labelledby="create-ticket-requester" className="flex flex-col gap-1">
+          <span id="create-ticket-requester" className="text-xs font-medium text-gray-600">
+            Requester
+          </span>
+          <label className="flex items-center gap-1 text-xs">
             <input
               type="radio"
               name="requester-mode"
-              data-testid={`requester-candidate-${c.id}`}
-              checked={requesterMode === `candidate:${c.id}`}
-              disabled={c.kind === 'contact'}
-              onChange={() => edit({ requesterMode: `candidate:${c.id}` })}
+              data-testid="requester-mode-raw"
+              checked={requesterMode === 'raw'}
+              onChange={() => edit({ requesterMode: 'raw' })}
             />
-            {c.name ?? c.email} ({c.email}
-            {c.kind === 'contact' && ', no portal login'})
+            Only the address ({identity.from?.email ?? 'unknown sender'})
           </label>
-        ))}
-        {contactWithoutLogin && (
-          <span data-testid="requester-no-login" className="text-xs text-amber-800">
-            {contactWithoutLogin.name ?? contactWithoutLogin.email} has no portal login, so the ticket
-            carries only the address.
-            {people.length === 1 &&
-              ' To tie it to this person, choose “Create a new contact”: Breeze uses the record that exists.'}
-          </span>
-        )}
-        <label className="flex items-center gap-1 text-xs">
-          <input
-            type="radio"
-            name="requester-mode"
-            data-testid="requester-mode-create-contact"
-            checked={requesterMode === 'create_contact'}
-            onChange={() => edit({ requesterMode: 'create_contact' })}
-          />
-          Create a new contact
-        </label>
-        {requesterMode === 'create_contact' && (
-          <div className="ml-4 flex flex-col gap-1">
-            <input
-              data-testid="create-contact-email"
-              type="email"
-              aria-label="Email of the new contact"
-              value={draft.contactEmail}
-              maxLength={320}
-              onChange={(e) => edit({ contactEmail: e.target.value })}
-              placeholder="Email"
-              className="rounded-md border border-gray-300 px-2 py-1 text-xs"
-            />
-            <input
-              data-testid="create-contact-name"
-              type="text"
-              aria-label="Name of the new contact (optional)"
-              value={draft.contactName}
-              maxLength={255}
-              onChange={(e) => edit({ contactName: e.target.value })}
-              placeholder="Name (optional)"
-              className="rounded-md border border-gray-300 px-2 py-1 text-xs"
-            />
-            <label className="flex items-center gap-1 text-xs text-amber-800">
+          {people.map((c) => (
+            <label
+              key={`${c.kind}-${c.id}`}
+              className={`flex items-center gap-1 text-xs ${c.kind === 'contact' ? 'text-gray-600' : ''}`}
+            >
               <input
-                type="checkbox"
-                data-testid="create-contact-confirm"
-                checked={draft.contactConfirmed}
-                onChange={(e) => edit({ contactConfirmed: e.target.checked })}
+                type="radio"
+                name="requester-mode"
+                data-testid={`requester-candidate-${c.id}`}
+                checked={requesterMode === `candidate:${c.id}`}
+                disabled={c.kind === 'contact'}
+                onChange={() => edit({ requesterMode: `candidate:${c.id}` })}
               />
-              I confirm this creates a new contact record for {draft.contactEmail || 'this address'}.
+              {c.name ?? c.email} ({c.email}
+              {c.kind === 'contact' && ', no portal login'})
             </label>
-          </div>
-        )}
-      </div>
+          ))}
+          {contactWithoutLogin && (
+            <span data-testid="requester-no-login" className="text-xs text-amber-800">
+              {contactWithoutLogin.name ?? contactWithoutLogin.email} has no portal login, so the ticket
+              carries only the address.
+              {people.length === 1 &&
+                ' To tie it to this person, choose “Create a new contact”: Breeze uses the record that exists.'}
+            </span>
+          )}
+          <label className="flex items-center gap-1 text-xs">
+            <input
+              type="radio"
+              name="requester-mode"
+              data-testid="requester-mode-create-contact"
+              checked={requesterMode === 'create_contact'}
+              onChange={() => edit({ requesterMode: 'create_contact' })}
+            />
+            Create a new contact
+          </label>
+          {requesterMode === 'create_contact' && (
+            <div className="ml-4 flex flex-col gap-1">
+              <input
+                data-testid="create-contact-email"
+                type="email"
+                aria-label="Email of the new contact"
+                value={draft.contactEmail}
+                maxLength={320}
+                onChange={(e) => edit({ contactEmail: e.target.value })}
+                placeholder="Email"
+                className="rounded-md border border-gray-300 px-2 py-1 text-xs"
+              />
+              <input
+                data-testid="create-contact-name"
+                type="text"
+                aria-label="Name of the new contact (optional)"
+                value={draft.contactName}
+                maxLength={255}
+                onChange={(e) => edit({ contactName: e.target.value })}
+                placeholder="Name (optional)"
+                className="rounded-md border border-gray-300 px-2 py-1 text-xs"
+              />
+              <label className="flex items-center gap-1 text-xs text-amber-800">
+                <input
+                  type="checkbox"
+                  data-testid="create-contact-confirm"
+                  checked={draft.contactConfirmed}
+                  onChange={(e) => edit({ contactConfirmed: e.target.checked })}
+                />
+                I confirm this creates a new contact record for {draft.contactEmail || 'this address'}.
+              </label>
+            </div>
+          )}
+        </div>
+      </fieldset>
 
       {draft.aiFailed && (
         <div data-testid="ai-draft-unavailable" className="text-[10px] text-gray-400">
