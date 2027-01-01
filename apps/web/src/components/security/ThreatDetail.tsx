@@ -70,6 +70,16 @@ type TimelineEvent = {
     className?: string;
   }>;
 };
+/** Defender found it and holds the file (#3695): no Breeze rule fired. */
+const isDefenderThreat = (threat: ThreatDetailData) => threat.providerId === "windows_defender";
+/**
+ * Breeze can restore only a file that it moved itself. Defender does not say
+ * where it keeps a file, so the server refuses that restore.
+ */
+const offeredFor = (threat: ThreatDetailData, rule: YaraThreatRuleView | null) =>
+  offeredThreatActions(threat.status).filter(
+    (action) => action !== "restore" || !isDefenderThreat(threat) || Boolean(rule?.quarantinedTo),
+  );
 const ACTION_ICON = { quarantine: Shield, restore: CheckCircle2, remove: Trash2 };
 const severityBadge: Record<ThreatSeverity, string> = {
   low: SEVERITY_CHIP.low,
@@ -537,7 +547,7 @@ export default function ThreatDetail({
               </div>
             </div>
             <div className="mt-6 flex flex-wrap gap-3">
-              {offeredThreatActions(threat.status).map((action) => {
+              {offeredFor(threat, rule).map((action) => {
                 const Icon = ACTION_ICON[action];
                 return (
                   <button
@@ -560,7 +570,7 @@ export default function ThreatDetail({
               })}
             </div>
             {/* Only while the action can be tried again: after that it is history. */}
-            {failure && offeredThreatActions(threat.status).includes(failure.action) && (
+            {failure && offeredFor(threat, rule).includes(failure.action) && (
               <div
                 data-testid="security-threat-action-failure"
                 className="mt-4 rounded-md border border-destructive/40 bg-destructive/10 px-3 py-2 text-sm"
@@ -609,7 +619,7 @@ export default function ThreatDetail({
             </div>
           </div>
 
-          {rule && <ThreatRulePanel rule={rule} />}
+          {rule && !isDefenderThreat(threat) && <ThreatRulePanel rule={rule} />}
 
           <RelatedThreatsPanel related={relatedThreats} timezone={timezone} />
         </div>

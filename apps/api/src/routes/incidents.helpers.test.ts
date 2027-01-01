@@ -252,11 +252,11 @@ describe('buildIncidentFeedQueries — EDR provider framework leg (#8166)', () =
 });
 
 // #8166 A2: the per-combination ternary became a leg list. Every one of the
-// 2^4 include combinations must keep the included legs, in order, and drop
+// 2^5 include combinations must keep the included legs, in order, and drop
 // none; zero legs is an empty feed (null).
 describe('foldLegs', () => {
-  const KEYS = ['tracked', 'huntress', 's1', 'edr'] as const;
-  it.each(Array.from({ length: 16 }, (_, m) => m))('include mask %i', (mask) => {
+  const KEYS = ['tracked', 'huntress', 's1', 'edr', 'defender'] as const;
+  it.each(Array.from({ length: 32 }, (_, m) => m))('include mask %i', (mask) => {
     const legs = KEYS.map((key, i) => ({ key, include: !!(mask & (1 << i)), query: { __leg: key } }));
     const included = legs.filter((l) => l.include).map((l) => l.query);
     const out = foldLegs(legs, (queries: unknown[]) => ({ union: queries }));

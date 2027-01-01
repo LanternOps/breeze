@@ -858,6 +858,7 @@ describe('agentAuthMiddleware - tenant-status gate', () => {
   const SHORT_TRANSACTION_REPORT_ACTIONS = [
     'process-sample',
     'security/status',
+    'security/detections',
     'sessions',
     'software',
     'disks',

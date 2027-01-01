@@ -2642,6 +2642,7 @@
         "disconnectedIntegration": "Bağlantısı kesilmiş entegrasyon",
         "disconnectedIntegrationTooltip": "Artık bağlı olmayan bir entegrasyondan eşitlendi",
         "promoteFromEdr": "EDR görünümünden yükseltme",
+        "viewThreat": "Tehdidi görüntüle",
         "pagination": "Sayfa {{page}} / {{totalPages}} ({{total}} toplam)",
         "previous": "Önceki",
         "genericEdrProvider": "EDR sağlayıcısı",

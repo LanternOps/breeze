@@ -45,6 +45,15 @@ describe('IncidentsPage feed', () => {
     expect(within(heading).getByTestId('maturity-badge-security_incidents')).toBeInTheDocument();
   });
 
+  it('labels a Defender detection and links to its threat, not to the EDR page', async () => {
+    const sourceId = '11111111-1111-4111-8111-111111111111';
+    fetchWithAuth.mockResolvedValueOnce(feed([{ ...findingRow, source: 'windows_defender', sourceId, title: 'Trojan:Win32/Test' }]));
+    render(<IncidentsPage />);
+    expect(await screen.findByText('Microsoft Defender')).toBeInTheDocument();
+    expect(screen.getByRole('link', { name: 'View threat' })).toHaveAttribute('href', `/security/scans#threats&threat=${sourceId}`);
+    expect(screen.queryByText('Promote from the EDR view')).not.toBeInTheDocument();
+  });
+
   it('hits /incidents/feed', async () => {
     fetchWithAuth.mockResolvedValueOnce(feed([]));
     render(<IncidentsPage />);

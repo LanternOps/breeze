@@ -18,6 +18,13 @@ func GetDefenderStatus() (DefenderStatus, error) {
 	return collectDefenderStatus()
 }
 
+// GetDefenderDetections reads Microsoft Defender's own detection list, newest
+// status change first. It returns an error wrapping ErrNotSupported when
+// Defender is absent or disabled on this host.
+func GetDefenderDetections() ([]DefenderDetection, error) {
+	return collectDefenderDetections()
+}
+
 // TriggerDefenderScan invokes a Defender scan via PowerShell.
 func TriggerDefenderScan(scanType string) error {
 	mode := "QuickScan"

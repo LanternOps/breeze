@@ -136,6 +136,13 @@ describe('The menu of a threat', () => {
     expect(screen.queryByTestId('security-threat-sent-2')).toBeNull();
   });
 
+  // #3695: the server refuses it, because Defender does not say where it keeps the file.
+  it('offers no restore for a file that Defender holds', async () => {
+    rows = [{ ...threat('2', 'quarantined'), providerId: 'windows_defender' } as ReturnType<typeof threat>];
+    await show();
+    expect(within(openMenu('2')).getAllByRole('menuitem')).toHaveLength(1);
+  });
+
   it.each(['removed', 'restored'])('offers no action for a %s threat', async (status) => {
     rows = [threat('3', status)];
     await show();

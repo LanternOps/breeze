@@ -32,6 +32,7 @@ type BreezeThreatAction = 'quarantine' | 'remove' | 'restore';
 
 type ThreatRecord = {
   id: string;
+  providerId?: string;
   deviceName?: string | null;
   deviceDisplayName?: string | null;
   name: string;
@@ -364,7 +365,9 @@ export default function DeviceSecurityTab({ deviceId, orgId, timezone }: DeviceS
                       </>
                     )}
 
-                    {threat.status === 'quarantined' && (
+                    {/* Defender holds its own files, and this list does not say when Breeze moved one:
+                        the threat's page offers the restore then (#3695). */}
+                    {threat.status === 'quarantined' && threat.providerId !== 'windows_defender' && (
                       <button
                         type="button"
                         data-testid={`device-threat-restore-${threat.id}`}

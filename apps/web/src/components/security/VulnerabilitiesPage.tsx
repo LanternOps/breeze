@@ -62,6 +62,7 @@ type Threat = {
   status: string;
   detectedAt: string;
   filePath: string;
+  providerId?: string;
 };
 type Pagination = {
   page: number;
@@ -377,6 +378,11 @@ export default function VulnerabilitiesPage() {
     );
   };
   const renderMenu = (threat: Threat) => {
+    // The server refuses to restore a file that Defender holds (#3695). Whether
+    // Breeze moved the file itself is only known on the threat's own page.
+    const offered = offeredThreatActions(threat.status).filter(
+      (action) => action !== "restore" || threat.providerId !== "windows_defender",
+    );
     const reason = sending || inFlight.has(threatRequestKey(threat.id)) ? t("threatActionDialog.threatInFlight") : null;
     const item = (action: BreezeThreatAction): ActionMenuItem => ({
       id: action,
@@ -393,7 +399,7 @@ export default function VulnerabilitiesPage() {
         triggerClassName={MENU_TRIGGER}
         items={[
           { id: "open", label: t("securityVulnerabilitiesPage.openThreat"), href: threatHref(threat.id, window.location.hash) },
-          ...(canAct ? offeredThreatActions(threat.status).map(item) : []),
+          ...(canAct ? offered.map(item) : []),
         ]}
       />
     );

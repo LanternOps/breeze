@@ -11,6 +11,7 @@ import { raiseRemoteToolAppearedAlerts } from '../../services/remoteToolAlerts/a
 import { recordAgentIngestSubmission } from '../metrics';
 import { securityStatusIngestSchema, managementPostureIngestSchema } from './schemas';
 import { upsertSecurityStatusForDevice } from './helpers';
+import { defenderDetectionsIngestSchema, upsertDefenderDetections } from '../../services/defenderDetections';
 import { requireAgentRole } from '../../middleware/requireAgentRole';
 import { agentOrgDbContext } from '../../middleware/agentOrgDbContext';
 
@@ -140,6 +141,42 @@ agentSecurityRoutes.put('/:id/security/status', zValidator('json', securityStatu
         threatCount: written.threatCount,
         changes,
       },
+    });
+  }
+  return c.json({ success: true });
+});
+
+// #3695 — Defender's own detection list, sent whole when it changed.
+agentSecurityRoutes.put('/:id/security/detections', zValidator('json', defenderDetectionsIngestSchema), async (c) => {
+  const agentId = c.req.param('id');
+  const { detections } = c.req.valid('json');
+  const agent = c.get('agent');
+
+  // Self-managed like security/status: one short org-scoped context, the audit
+  // row after it has committed.
+  const result = await withDbAccessContext(agentOrgDbContext(agent), async () => {
+    const [device] = await db
+      .select({ id: devices.id, orgId: devices.orgId })
+      .from(devices)
+      .where(eq(devices.agentId, agentId))
+      .limit(1);
+    if (!device) return null;
+    return { device, changed: await upsertDefenderDetections(device, detections) };
+  });
+
+  if (!result) {
+    return c.json({ error: 'Device not found' }, 404);
+  }
+  const { device, changed } = result;
+  if (changed > 0) {
+    writeAuditEvent(c, {
+      orgId: agent?.orgId ?? device.orgId,
+      actorType: 'agent',
+      actorId: agent?.agentId ?? agentId,
+      action: 'agent.security_detections.submit',
+      resourceType: 'device',
+      resourceId: device.id,
+      details: { provider: 'windows_defender', reported: detections.length, changed },
     });
   }
   return c.json({ success: true });
