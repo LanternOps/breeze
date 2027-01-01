@@ -16,15 +16,14 @@ export async function besideRowsLockedById(policyId: string, write: () => Promis
   const ids = (await getTestDb().select({ id: softwareComplianceStatus.id }).from(softwareComplianceStatus)
     .where(ofPolicy).orderBy(asc(softwareComplianceStatus.id))).map(({ id }) => id);
   expect(ids.length).toBeGreaterThan(1);
-  // An update writes a new version of the row behind the others, or in space that an older version left: again then.
+  // Written again into an emptied table: an update can leave each row on the page it is on, however often it runs.
   const against = [...ids].reverse();
-  let found: string[] = [];
-  for (let n = 0; n < 20 && found.join() !== against.join(); n += 1) {
-    for (const id of against) {
-      await getTestDb().update(softwareComplianceStatus).set({ lastChecked: new Date() }).where(eq(softwareComplianceStatus.id, id));
-    }
-    found = (await getTestDb().select({ id: softwareComplianceStatus.id }).from(softwareComplianceStatus).where(ofPolicy).orderBy(sql`ctid`)).map(({ id }) => id);
-  }
+  await getTestDb().transaction(async (tx) => {
+    await tx.execute(sql`CREATE TEMP TABLE compliance_rows ON COMMIT DROP AS TABLE software_compliance_status`);
+    await tx.execute(sql`TRUNCATE software_compliance_status`);
+    await tx.execute(sql`INSERT INTO software_compliance_status SELECT * FROM compliance_rows ORDER BY id DESC`);
+  });
+  const found = (await getTestDb().select({ id: softwareComplianceStatus.id }).from(softwareComplianceStatus).where(ofPolicy).orderBy(sql`ctid`)).map(({ id }) => id);
   expect(found, 'the fixture: against the id order').toEqual(against);
 
   let writing: Promise<unknown> | undefined;
