@@ -3,7 +3,7 @@ import { planAutopayForInvoice } from './autopay/scheduler';
 import { assertCollectionAmountAvailable, assertNoActiveCollection } from './autopay/reservation';
 import { randomUUID } from 'node:crypto';
 import { and, eq, desc, lt, inArray, notInArray, or, sql, count, getTableColumns, isNull } from 'drizzle-orm';
-import { assertInTransaction, db, getCurrentDbAccessContext, runOutsideDbContext, withSystemDbAccessContext } from '../db';
+import { assertInTransaction, db, getCurrentDbAccessContext, runOutsideDbContext, withDbTransactionIfHeld, withSystemDbAccessContext } from '../db';
 import type { AccountingPushQuestion } from '@breeze/shared';
 import { requestLikeFromSnapshot, writeAuditEvent } from './auditEvents';
 import {
@@ -1050,10 +1050,11 @@ export async function getInvoice(invoiceId: string, actor: InvoiceActor) {
   }));
   // Whether this invoice's partner can collect online (gates the "Send payment
   // link" UI). Partner-axis read under a partner/system request scope, so the
-  // actor's own connection row is RLS-visible. Best-effort: a lookup failure
-  // (e.g. Stripe unconfigured) just means "not connected".
-  const conn = await getConnection(inv.partnerId).catch(() => null);
-  const connected = conn?.status === 'connected';
+  // actor's own connection row is RLS-visible. Best-effort: a failed lookup is
+  // `null` (unknown), as in GET /quotes/:id, never "not connected". In a
+  // savepoint, or the failure would take the whole request with it.
+  const conn = await withDbTransactionIfHeld(() => getConnection(inv.partnerId)).catch(() => undefined);
+  const stripeConnected: boolean | null = conn === undefined ? null : conn?.status === 'connected';
   // Best-effort, same fail-closed rationale as the Stripe lookup above: a
   // lookup failure (e.g. no accounting connection row) must never fail the
   // whole invoice detail load.
@@ -1125,10 +1126,10 @@ export async function getInvoice(invoiceId: string, actor: InvoiceActor) {
   return {
     unappliedCount: attention?.count ?? 0,
     autopay: await getInvoiceAutopayView(db, inv),
-    invoice: displayInvoice, lines: linesWithDeviceCount, stripeConnected: connected, // accounting view (all lines)
+    invoice: displayInvoice, lines: linesWithDeviceCount, stripeConnected, // accounting view (all lines)
     effectiveTaxRate,
-    stripeAccountCurrency: connected ? conn.defaultCurrency ?? null : null,
-    currencyWarning: connected ? buildStripeCurrencyWarning(inv.currencyCode, conn.defaultCurrency) : null,
+    stripeAccountCurrency: stripeConnected ? conn?.defaultCurrency ?? null : null,
+    currencyWarning: stripeConnected ? buildStripeCurrencyWarning(inv.currencyCode, conn?.defaultCurrency) : null,
     accountingSync,
     billToEmail,
     // #8604: the line itemization this document renders with — a draft

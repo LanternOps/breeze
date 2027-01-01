@@ -80,7 +80,8 @@ vi.mock('../db', () => {
     // The ambient DB scope the partner-axis accounting reads fail closed on.
     getCurrentDbAccessContext: () => ({ scope: ambientScope }),
     runOutsideDbContext: (fn: () => unknown) => fn(),
-    withSystemDbAccessContext: (fn: () => unknown) => fn()
+    withSystemDbAccessContext: (fn: () => unknown) => fn(),
+    withDbTransactionIfHeld: (fn: () => unknown) => fn()
   };
 });
 let ambientScope: 'system' | 'partner' | 'organization' = 'partner';
