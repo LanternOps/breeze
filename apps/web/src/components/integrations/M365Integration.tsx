@@ -385,6 +385,8 @@ function M365ConnectionCard({
       <>
       {/* Where consent is available, its first step says it for the whole section. */}
       {siteLimited && !consentAvailable && <SiteLimitNotice about="microsoft365" />}
+      {/* The answer to what was sent just before the limit was known. */}
+      {siteLimited && saveState.status === "error" && <p role="alert" className="mt-2 text-sm text-destructive">{saveState.message}</p>}
       {/* Connection card */}
       {!siteLimited && <div className="rounded-xl border bg-card p-6 shadow-xs">
         <h3 className="text-base font-semibold">

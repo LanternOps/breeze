@@ -28,6 +28,7 @@ export default function DeliveryRuleSetPreview({ orgId, siteLimited = false, ref
   const kind = kindValue === 'all' ? undefined : kindValue as MonitorKind;
   const [sites, setSites] = useState<Array<{ id: string; name: string }>>([]);
   const [sitesError, setSitesError] = useState(false);
+  const [sitesAttempt, readSitesAgain] = useState(0);
   /** The organization whose sites were read: an empty list before that says nothing. */
   const [sitesReadFor, setSitesReadFor] = useState<string | null>(null);
   useEffect(() => {
@@ -36,7 +37,7 @@ export default function DeliveryRuleSetPreview({ orgId, siteLimited = false, ref
       .then(rows => { if (active) { setSites(rows); setSitesReadFor(orgId); } })
       .catch(() => { if (active) setSitesError(true); });
     return () => { active = false; };
-  }, [orgId]);
+  }, [orgId, sitesAttempt]);
   const chosen = sites.some(s => s.id === siteValue) ? siteValue : undefined;
   const site = chosen ?? (siteLimited ? sites[0]?.id : undefined);
   const noSiteToTest = siteLimited && orgId !== null && sitesReadFor === orgId && sites.length === 0;
@@ -67,7 +68,7 @@ export default function DeliveryRuleSetPreview({ orgId, siteLimited = false, ref
         {sites.map(s => <option key={s.id} value={s.id}>{s.name}</option>)}
       </select></label>
     </div>
-    {sitesError && <p role="alert">{t('editor.deliveryPreview.sitesFailed')}</p>}
+    {sitesError && <p role="alert">{t('editor.deliveryPreview.sitesFailed')} <button type="button" className="underline" data-testid="delivery-preview-sites-retry" onClick={() => readSitesAgain(n => n + 1)}>{t('common:actions.retry')}</button></p>}
     {noSiteToTest && <p role="status" className="text-sm text-muted-foreground" data-testid="delivery-preview-no-site">{t('editor.deliveryPreview.noSiteToTest')}</p>}
     {waits && !noSiteToTest && !sitesError && <p role="status" className="text-sm text-muted-foreground">{t('editor.deliveryPreview.loading')}</p>}
     {!waits && <DeliveryPreview orgId={orgId} severity={severity} kind={kind} siteId={site} refreshToken={refreshToken} channels={channels} />}

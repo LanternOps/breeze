@@ -122,6 +122,10 @@ describe('DeliveryRuleSetPreview for a person who is limited to some sites', () 
     expect(screen.queryByTestId('delivery-preview-no-site')).toBeNull();
     expect(screen.queryByRole('status')).toBeNull();
     expect(resolves()).toEqual([]);
+    withSites(async () => json({ data: [{ id: 's-1', name: 'Head office' }] }));
+    fireEvent.click(screen.getByTestId('delivery-preview-sites-retry'));
+    expect(await screen.findByTestId('delivery-preview-result')).toBeInTheDocument();
+    expect(screen.queryByRole('alert')).toBeNull();
   });
   it('a person without the limit still starts without a site', async () => {
     withSites(async () => json({ data: [{ id: 's-1', name: 'Head office' }] }));

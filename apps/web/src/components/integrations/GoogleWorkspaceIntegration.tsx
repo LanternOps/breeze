@@ -321,6 +321,8 @@ function GoogleWorkspaceCard({ orgId }: { orgId: string | null }) {
           {t("googleWorkspaceIntegration.connection")}
           <MaturityBadge feature="google_workspace" className="ml-2 align-middle" />
         </h2>
+        {/* The answer to what was sent just before the limit was known. */}
+        {siteLimited && saveState.status === "error" && <p role="alert" className="mt-2 text-sm text-destructive">{saveState.message}</p>}
         {siteLimited ? <div className="mt-2"><SiteLimitNotice about="googleWorkspace" /></div> : <>
         <p className="mb-4 text-sm text-muted-foreground">
           {t("googleWorkspaceIntegration.pasteTheServiceAccountJSONKeyAndThe")}

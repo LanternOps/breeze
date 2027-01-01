@@ -221,7 +221,9 @@ export default function ConfigurationPoliciesPage() {
       if (!parsed) throw new Error("configuration policies: malformed response");
       setPolicies(parsed.data);
       const ofOrganization = parsed.data.find((policy) => policy.orgId !== null && policy.access !== undefined);
-      if (ofOrganization) setLimitOfRows(parsePolicyAccess(ofOrganization.access)?.reason === "site_restricted" ? "limited" : "none");
+      const access = ofOrganization && parsePolicyAccess(ofOrganization.access);
+      if (access?.reason === "site_restricted") setLimitOfRows("limited");
+      else if (access?.canEdit) setLimitOfRows("none");
       setAnsweredQuery(listQuery);
       setTotal(parsed.total);
       setTotalUnknown(false);

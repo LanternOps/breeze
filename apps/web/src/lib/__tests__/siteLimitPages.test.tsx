@@ -292,7 +292,10 @@ const PAGES: PageCase[] = [
   {
     page: 'AI agents: an agent opened by a link', draw: <AiAgentsPage />, hash: '#agent=a1', ready: 'devices:restart', notice: 'AI agents hold',
     refused: ['ai-agent-name', 'ai-agent-enabled', 'ai-agent-instructions', 'ai-agent-save', 'ai-agent-disable', 'ai-agent-graduation-promote-devices:restart'].map(control),
-    kept: [shown('the agent', 'ai-agent-editor'), control('ai-agent-editor-drawer-close')],
+    kept: [
+      shown('the agent', 'ai-agent-editor'), control('ai-agent-editor-drawer-close'), control('ai-agent-graduation-revoke-services:restart'),
+      ['the reason, where the agent is read', () => notices().every((notice) => screen.queryByTestId('ai-agent-editor-drawer')?.contains(notice))],
+    ],
   },
   {
     page: 'AI agents: none yet', draw: <AiAgentsPage />, hash: '', ready: 'No agents yet', notice: 'AI agents hold', answers: { '/ai/agents': { data: [], partnerBaselineKinds: [] } },
@@ -639,6 +642,24 @@ describe('the limit becomes known after something was opened', () => {
     act(() => runLogoutHooks());
     await waitFor(() => expect(screen.getAllByRole('textbox')[2]).toHaveValue(''));
     expect(screen.getAllByRole('textbox')[0]).toHaveValue('northwind.example');
+  });
+
+  it.each([
+    ['Google Workspace', /^Google Workspace$/, 'Update connection', '/google/connection'],
+    ['the older Microsoft 365 connection', /only the older connection$/, 'Update connection', '/m365/connection'],
+  ])('%s: what was sent before still says that it was refused', async (_what, which, save, url) => {
+    const tell = late();
+    await open(page(which));
+    let refuse: () => void = () => {};
+    const before = fetchWithAuth.getMockImplementation()!;
+    fetchWithAuth.mockImplementation((asked: string, init?: RequestInit) => (asked.startsWith(url) && init?.method === 'POST'
+      ? new Promise((resolve) => { refuse = () => resolve(reply({ error: 'Refused for your sites' }, 403)); })
+      : before(asked, init)));
+    fireEvent.click(screen.getByRole('button', { name: save }));
+    await tell();
+    expect(screen.queryByRole('alert')).toBeNull();
+    await act(async () => refuse());
+    expect(await screen.findByRole('alert')).toHaveTextContent('Refused for your sites');
   });
 
   it('a typed secret of the older Microsoft 365 connection is gone when the form comes back', async () => {

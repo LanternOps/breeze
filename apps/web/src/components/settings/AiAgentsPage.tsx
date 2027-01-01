@@ -28,6 +28,7 @@ import WispPartnerSettingsCard from './WispPartnerSettingsCard';
 import { replaceUrl } from '../../lib/replaceUrl';
 import { useCloseWhenSiteLimited, useSiteLimit } from '@/lib/siteLimit';
 import SiteLimitNotice from '../shared/SiteLimitNotice';
+import { GraduationPlace } from './AiAgentGraduationPanel';
 import { ReadOnlyNote, useMayChange } from './PermissionFieldset';
 import { OwnerOrgName } from './OrgName';
 import { useSortedPages } from './useSortedPages';
@@ -108,6 +109,7 @@ export default function AiAgentsPage() {
    *  in place of the list, rather than the drawer. Mutually exclusive with
    *  `editing` (Edit still opens the drawer) — nothing opens both. */
   const [creating, setCreating] = useState(false);
+  const [graduationPlace, setGraduationPlace] = useState<HTMLElement | null>(null);
   useCloseWhenSiteLimited(siteLimited, creating, () => setCreating(false));
   /** The agent `AgentCreateFlow` just created, so its row can be called out
    *  once the list reloads and the flow closes — same "cleared by any
@@ -633,7 +635,7 @@ export default function AiAgentsPage() {
       </StateRegion>
 
       <ReadOnlyNote allowed={mayWrite} className="" />
-      {siteLimited && mayWrite && <SiteLimitNotice about="aiAgents" />}
+      {siteLimited && mayWrite && !editing && <SiteLimitNotice about="aiAgents" />}
 
       {(linkedDisabled || linkedGone) && (
         <p role="status" className="rounded-md border border-warning/40 bg-warning/10 px-4 py-3 text-sm" data-testid="ai-agents-linked-agent">
@@ -694,6 +696,8 @@ export default function AiAgentsPage() {
       >
         {editing && (
           // Locked from outside: the form knows only the missing permission.
+          <GraduationPlace.Provider value={siteLimited && mayWrite ? graduationPlace : undefined}>
+          {siteLimited && mayWrite && <div className="mb-4"><SiteLimitNotice about="aiAgents" /></div>}
           <fieldset disabled={siteLimited && mayWrite} className="contents">
           <AiAgentForm
             // The draft lives in the form's own state, seeded once at mount. With
@@ -711,6 +715,8 @@ export default function AiAgentsPage() {
             }}
           />
           </fieldset>
+          <div ref={setGraduationPlace} className="mt-4 empty:hidden" />
+          </GraduationPlace.Provider>
         )}
       </Drawer>
 

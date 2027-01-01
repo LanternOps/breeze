@@ -1129,6 +1129,19 @@ describe('ConfigurationPoliciesPage reads from the list who may change a policy'
     expect(screen.queryByTestId('config-policies-site-limited')).toBeNull();
   });
 
+  it('a row that cannot be understood does not take the known limit away', async () => {
+    runLogoutHooks();
+    const rows = () => page([{ ...own, access: 'later' }], 1);
+    routeFetch(rows);
+    const lists = fetchWithAuthMock.getMockImplementation()!;
+    fetchWithAuthMock.mockImplementation((url: string, init?: object) => (url === '/users/me' ? Promise.resolve(respond({ body: { siteRestricted: true } })) : lists(url, init)));
+    render(<ConfigurationPoliciesPage />);
+    expect(await screen.findByTestId('config-policies-site-limited')).toBeInTheDocument();
+    await inTable.findAllByTestId(ROW);
+    expect(screen.getByTestId('config-policies-site-limited')).toBeInTheDocument();
+    expect(document.querySelectorAll('a[href="/configuration-policies/new"]')).toHaveLength(0);
+  });
+
   it('asks for no policy either when the list says that there is no such limit', async () => {
     routeFetch(() => page([msp, own], 2));
     render(<ConfigurationPoliciesPage />);
