@@ -8,7 +8,6 @@ components/deliverables/DeliverableTable.tsx
 components/devices/DeviceGroupsPage.tsx
 components/devices/UnassignedDevicesPage.tsx
 components/discovery/NetworkChangesPanel.tsx
-components/fleet/FixPickerModal.tsx
 components/remote/TrashView.tsx
 components/scripts/ScriptBundleImport.tsx
 components/scripts/ScriptTagManager.tsx

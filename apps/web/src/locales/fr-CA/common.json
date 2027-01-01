@@ -2554,8 +2554,6 @@
         "serviceNamePlaceholder": "p. ex. Spooler",
         "rebootWarning": "Les appareils sélectionnés redémarrent immédiatement dès que cette exécution est transmise. Les sessions actives prennent fin et le travail non enregistré est perdu.",
         "targetsHeading": "Appareils à corriger",
-        "selectAll": "Tout sélectionner",
-        "selectNone": "Vider la sélection",
         "selectedCount": "{{selected}} appareils sélectionnés sur {{total}}",
         "noTargets": "Sélectionnez au moins un appareil pour poursuivre.",
         "osIncompatibleNotice": "{{count}} appareils ne peuvent pas exécuter ce script et ont été exclus. Il ne prend en charge que {{os}}.",

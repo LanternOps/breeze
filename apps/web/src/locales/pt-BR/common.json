@@ -2554,8 +2554,6 @@
         "serviceNamePlaceholder": "ex.: Spooler",
         "rebootWarning": "Os dispositivos selecionados reiniciam imediatamente assim que esta execução for despachada. As sessões ativas terminam e o trabalho não salvo é perdido.",
         "targetsHeading": "Dispositivos a remediar",
-        "selectAll": "Selecionar todos",
-        "selectNone": "Limpar seleção",
         "selectedCount": "{{selected}} de {{total}} dispositivos selecionados",
         "noTargets": "Selecione pelo menos um dispositivo para continuar.",
         "osIncompatibleNotice": "{{count}} dispositivos não podem executar este script e foram excluídos. Ele só é compatível com {{os}}.",

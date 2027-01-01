@@ -2554,8 +2554,6 @@
         "serviceNamePlaceholder": "e.g. Spooler",
         "rebootWarning": "The selected devices restart immediately once this run dispatches. Active sessions end and unsaved work is lost.",
         "targetsHeading": "Devices to remediate",
-        "selectAll": "Select all",
-        "selectNone": "Clear selection",
         "selectedCount": "{{selected}} of {{total}} devices selected",
         "noTargets": "Select at least one device to continue.",
         "osIncompatibleNotice": "{{count}} devices can't run this script and were excluded. It only supports {{os}}.",

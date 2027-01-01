@@ -2554,8 +2554,6 @@
         "serviceNamePlaceholder": "ör. Biriktirici",
         "rebootWarning": "Seçilen cihazlar, bu çalıştırma gönderildiğinde hemen yeniden başlatılır. Etkin oturumlar sona erer ve kaydedilmeyen çalışmalar kaybolur.",
         "targetsHeading": "Düzeltilecek cihazlar",
-        "selectAll": "Tümünü seç",
-        "selectNone": "Seçimi temizle",
         "selectedCount": "{{selected}} / {{total}} cihaz seçildi",
         "noTargets": "Devam etmek için en az bir cihaz seçin.",
         "osIncompatibleNotice": "{{count}} cihazlar bu komut dosyasını çalıştıramaz ve hariç tutuldu. Yalnızca {{os}}'yi destekler.",

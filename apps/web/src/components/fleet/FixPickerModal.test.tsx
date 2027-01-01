@@ -202,6 +202,85 @@ describe('FixPickerModal — step 2 target review', () => {
   });
 });
 
+describe('FixPickerModal — the devices a fix is sent to', () => {
+  const MEMBERS = [member(DEVICE_A, 'WS-ACME-01'), member(DEVICE_B, 'WS-ACME-02'), member(DEVICE_C, 'WS-ACME-03')];
+  const box = (id: string) => screen.getByTestId(`fix-picker-target-${id}`) as HTMLInputElement;
+  const all = () => screen.getByTestId('fix-picker-select-all') as HTMLInputElement;
+  const props = { onClose: vi.fn(), onRunStarted: vi.fn() };
+
+  function openTargets(members = MEMBERS) {
+    const view = render(<FixPickerModal finding={detail({ members })} {...props} />);
+    fireEvent.click(screen.getByTestId('fix-picker-action-reboot'));
+    goToTargets();
+    return view;
+  }
+
+  /** The ticks, the number in the question and the request must be about the same devices. */
+  async function restartTicked(members = MEMBERS) {
+    const ticked = members.map((m) => m.deviceId).filter((id) => box(id).checked);
+    expect(screen.getByTestId('fix-picker-target-count')).toHaveTextContent(`${ticked.length} of ${members.length}`);
+    fireEvent.click(screen.getByTestId('fix-picker-next'));
+    expect(screen.getByTestId('fix-picker-confirm-reboot')).toHaveTextContent(String(ticked.length));
+    fireEvent.click(screen.getByTestId('fix-picker-confirm'));
+    await waitFor(() => expect(remediateFindingMock).toHaveBeenCalledTimes(1));
+    const { deviceIds } = remediateFindingMock.mock.calls[0]![1] as { deviceIds: string[] };
+    expect(deviceIds).toEqual(ticked);
+    return deviceIds;
+  }
+
+  it('restarts the one device that is still ticked', async () => {
+    openTargets();
+    fireEvent.click(box(DEVICE_A));
+    fireEvent.click(box(DEVICE_B));
+    expect(await restartTicked()).toEqual([DEVICE_C]);
+  });
+
+  it('restarts a device that was unticked and ticked again', async () => {
+    openTargets();
+    fireEvent.click(box(DEVICE_B));
+    fireEvent.click(box(DEVICE_B));
+    expect(await restartTicked()).toEqual([DEVICE_A, DEVICE_B, DEVICE_C]);
+  });
+
+  it('neither restarts nor counts a device that left the finding meanwhile', async () => {
+    const view = openTargets();
+    const members = MEMBERS.slice(0, 2);
+    view.rerender(<FixPickerModal finding={detail({ members })} {...props} />);
+    expect(await restartTicked(members)).toEqual([DEVICE_A, DEVICE_B]);
+  });
+
+  it('does not tick a device that joined the finding meanwhile', async () => {
+    const view = openTargets(MEMBERS.slice(0, 2));
+    view.rerender(<FixPickerModal finding={detail({ members: MEMBERS })} {...props} />);
+    expect(await restartTicked()).toEqual([DEVICE_A, DEVICE_B]);
+  });
+
+  it('one tick for all shows the mixed state, ticks all and clears', () => {
+    openTargets();
+    expect(all()).toBeChecked();
+    fireEvent.click(box(DEVICE_A));
+    expect(all().indeterminate).toBe(true);
+    fireEvent.click(all());
+    expect(all()).toBeChecked();
+    fireEvent.click(all());
+    expect(screen.getByTestId('fix-picker-next')).toBeDisabled();
+  });
+
+  it('a click on the name of a device unticks it too', async () => {
+    openTargets();
+    fireEvent.click(screen.getByText('WS-ACME-02'));
+    expect(await restartTicked()).toEqual([DEVICE_A, DEVICE_C]);
+  });
+
+  it('unticks a range with Shift', async () => {
+    const members = [...MEMBERS, member('dddddddd-dddd-4ddd-8ddd-ddddddddddd4', 'WS-ACME-04')];
+    openTargets(members);
+    fireEvent.click(box(DEVICE_A));
+    fireEvent.click(box(DEVICE_C), { shiftKey: true });
+    expect(await restartTicked(members)).toEqual([members[3]!.deviceId]);
+  });
+});
+
 describe('FixPickerModal — OS compatibility (scripts)', () => {
   // A macOS device in a finding whose "Clear temp files" script (from
   // scriptsResponse()) declares osTypes: ['windows'] — the exact repro from
