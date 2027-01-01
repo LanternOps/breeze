@@ -844,7 +844,7 @@
         "noneOnline": "hiçbiri çevrimiçi değil",
         "openCount": "{{count}} açık",
         "criticalCount": "{{count}} kritik",
-        "noCritical": "yok",
+        "noCritical": "kritik yok",
         "hint": "Geçiş yapmak için bir ada tıklayın · geçiş yapıp gitmek için bir sayfaya tıklayın"
       }
     },
@@ -2372,126 +2372,13 @@
     },
     "monitoring": {
       "MonitoringAssetsDashboard": {
-        "status": {
-          "online": "Çevrimiçi",
-          "warning": "Uyarı",
-          "offline": "Çevrimdışı",
-          "maintenance": "Bakım",
-          "unknown": "Bilinmiyor"
-        },
-        "errors": {
-          "fetchAssets": "İzleme varlıkları getirilemedi",
-          "loadDetails": "İzleme ayrıntıları yüklenemedi",
-          "update": "Güncellenemedi",
-          "disableMonitoring": "İzleme devre dışı bırakılamadı",
-          "communityRequired": "SNMP v1/v2c için topluluk dizesi gereklidir",
-          "usernameRequired": "SNMP v3 için kullanıcı adı gereklidir",
-          "saveSettings": "İzleme ayarları kaydedilemedi"
-        },
-        "configuredPaused": "Yapılandırıldı (Duraklatıldı)",
-        "notConfigured": "Yapılandırılmadı",
-        "paused": "Duraklatıldı",
-        "everyInterval": "her {{interval}}",
-        "lastPolled": "Son anket yapılan {{time}}",
-        "configureMonitoring": "İzlemeyi Yapılandırma",
         "needsOrgSelection": "Ağ izleme varlıkları tek bir kuruluş kapsamına alınmıştır.",
         "loadingAssets": "İzleme varlıkları yükleniyor...",
-        "showingAllDiscoveredAssets": "Keşfedilen tüm varlıklar gösteriliyor",
-        "showingMonitoredAssets": "İzlenen varlıklar gösteriliyor",
         "manageNetworkChecks": "Ağ kontrollerini yönet",
-        "summary": {
-          "configured": "Yapılandırıldı",
-          "snmpWarnings": "SNMP Uyarılar",
-          "shown": "Filtresiz"
-        },
-        "assets": "Varlıklar",
-        "assetsDescription": "SNMP yoklamasının ve keşfedilen varlık başına ağ kontrollerinin birleşik görünümü.",
-        "search": "Ad veya IP adresi ara",
-        "allTypes": "Tüm türler",
-        "allStates": "Tüm durumlar",
-        "table": {
-          "asset": "Varlık",
-          "overall": "Genel",
-          "reachability": "Erişilebilirlik",
-          "collection": "Veri toplama"
-        },
-        "ip": "IP",
-        "snmp": "SNMP",
-        "networkChecks": "Ağ Kontrolleri",
-        "emptyAssets": "Hiçbir öğe bulunamadı.",
         "emptySite": {
           "allTitle": "Bu sitede ağ varlığı yok",
           "monitoredHint": "Bu sitede bulunan ancak izlenmeyen varlıklar dahil değildir. Görmek için keşfedilen tüm varlıkları gösterin.",
           "monitoredTitle": "Bu sitede izlenen varlık yok"
-        },
-        "lastSeen": "Son görülme {{time}}",
-        "activeRatio": "{{active}}/{{total}} aktif",
-        "loadingDetails": "İzleme ayrıntıları yükleniyor...",
-        "statusLine": "Durum: {{status}}",
-        "createManageChecks": "Varlık başına çekler oluşturun ve yönetin.",
-        "addNetworkCheck": "Ağ kontrolü ekle",
-        "openChecks": "Çekleri aç",
-        "snmpPolling": "SNMP Oylama",
-        "snmpPollingDescription": "Varlık başına SNMP yoklamayı yapılandırın. Sırlar gösterilmiyor; Mevcut değerleri korumak için boş bırakın.",
-        "snmpVersion": "SNMP Sürüm",
-        "snmpVersions": {
-          "v1": "v1",
-          "v2c": "v2c",
-          "v3": "v3"
-        },
-        "pollingIntervalSeconds": "Yoklama Aralığı (saniye)",
-        "communityString": "Topluluk Dizini",
-        "leaveBlankToKeepCurrent": "(güncelliği korumak için boş bırakın)",
-        "communityPlaceholder": "herkese açık",
-        "username": "Kullanıcı adı",
-        "authProtocol": "Kimlik Doğrulama Protokolü",
-        "authProtocols": {
-          "md5": "MD5",
-          "sha": "SHA",
-          "sha256": "SHA-256"
-        },
-        "authPassword": "Kimlik Doğrulama Şifresi",
-        "leaveBlankToKeep": "Saklamak için boş bırakın",
-        "privacyProtocol": "Gizlilik Protokolü",
-        "privacyProtocols": {
-          "des": "DES",
-          "aes": "AES",
-          "aes256": "AES-256"
-        },
-        "privacyPassword": "Gizlilik Şifresi",
-        "template": "Şablon",
-        "noTemplate": "Şablon yok",
-        "recentSnmpMetrics": "Son SNMP Metrikler",
-        "oid": "OID",
-        "value": "Değer",
-        "time": "Zaman",
-        "disableActiveMonitoring": "Etkin izlemeyi devre dışı bırak",
-        "areYouSure": "Emin misin?",
-        "disabling": "Devre dışı bırakılıyor...",
-        "yesDisable": "Evet, devre dışı bırak",
-        "monitoringNotActive": "Bu varlık için izleme etkin değil.",
-        "saving": "Kaydediliyor...",
-        "reachability": {
-          "responding": "Yanıt veriyor",
-          "notResponding": "Yanıt vermiyor",
-          "unverified": "Doğrulanmamış",
-          "sources": {
-            "networkCheck": "ağ denetimi",
-            "probe": "şimdi denetle",
-            "scan": "tarama",
-            "unifi": "UniFi denetleyicisi",
-            "snmp": "SNMP yoklaması"
-          }
-        },
-        "collectionState": {
-          "collecting": "Veri toplanıyor",
-          "partial": "Kısmi",
-          "no_template": "Şablon yok",
-          "no_agent": "Konumda aracı yok",
-          "failing": "Başarısız",
-          "paused": "Duraklatıldı",
-          "never_polled": "Hiç sorgulanmadı",
-          "not_configured": "Yapılandırılmamış"
         }
       },
       "MonitoringPage": {
@@ -3003,7 +2890,8 @@
           "timestamp": "Zaman Damgası",
           "level": "Seviye",
           "category": "Kategori",
-          "message": "Mesaj"
+          "message": "Mesaj",
+          "eventId": "Olay kimliği"
         },
         "unknownSite": "Bilinmeyen site",
         "empty": "Mevcut filtrelerle eşleşen günlük yok.",
@@ -3618,7 +3506,8 @@
       "locked": "Bu filtre listenin bir parçasıdır ve kaldırılamaz."
     },
     "preferences": {
-      "saveFailed": "Liste ayarlarınız kaydedilemedi. Bu tarayıcıda saklanıyor."
+      "saveFailed": "Liste ayarlarınız kaydedilemedi. Bu tarayıcıda saklanıyor.",
+      "accountUnread": "Kayıtlı liste ayarlarınız okunamadı. Bu değişiklik yalnızca sayfadan ayrılana kadar geçerlidir."
     },
     "actionFailed": "İşlem tamamlanamadı.",
     "bulkResult": {
@@ -3746,6 +3635,7 @@
     "notApplied": "{{field}}: henüz değer yok",
     "unknownField": "Bilinmeyen alan: {{field}}",
     "noValue": "Bu koşulun değeri yok",
+    "implied": "Liste bu filtreyle başlar.",
     "refused": "Burada kullanılamaz:",
     "announce": {
       "added": "Filtre eklendi: {{filter}}",

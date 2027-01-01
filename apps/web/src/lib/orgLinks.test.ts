@@ -1,6 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import { parseListHash } from '@/components/configurationPolicies/policyListQuery';
 import { parseDiscoveryHash } from '@/components/discovery/discoveryHash';
+import { parsePrintersHash } from '@/components/monitoring/printers/printersHash';
+import { parseListHash as parseSharedListHash } from '@/components/shared/list/useListHashState';
 import { parseTopologyHash } from '@/components/topology/topologyHash';
 import { orgBackups, orgConfigPolicies, orgCustomFields, orgNetworkAssets, orgNetworkMap, orgPrinters, orgSoftwareInventory } from './orgLinks';
 
@@ -19,6 +21,13 @@ describe('orgLinks', () => {
     const href = orgNetworkAssets(ORG);
     expect(href).toBe('/discovery#assets');
     expect(parseDiscoveryHash(hashOf(href))).toEqual({ tab: 'assets', siteId: null });
+    expect(parseSharedListHash(hashOf(href), { hashPrefix: 'assets' })).toMatchObject({ filter: null, search: '', sort: null });
+  });
+
+  it('printers open on the supplies with no site and no filter', () => {
+    const hash = hashOf(orgPrinters(ORG));
+    expect(parsePrintersHash(hash)).toMatchObject({ tab: 'supplies', filters: { siteId: null } });
+    expect(parseSharedListHash(hash)).toMatchObject({ filter: null, search: '', sort: null });
   });
 
   it('the map opens the topology overview with no site', () => {

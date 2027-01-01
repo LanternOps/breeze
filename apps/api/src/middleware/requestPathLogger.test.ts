@@ -36,7 +36,7 @@ describe('requestPathLogger', () => {
     }
   });
 
-  it('uses one request ID across both lines and the response header', async () => {
+  it('logs one line, after the handler, with the request ID of the response header', async () => {
     const events: string[] = [];
     const app = new Hono();
     app.use('*', requestPathLogger((message) => events.push(message)));
@@ -52,10 +52,9 @@ describe('requestPathLogger', () => {
 
     expect(response.status).toBe(201);
     expect(response.headers.get('X-Request-Id')).toBe(inbound);
-    expect(events).toHaveLength(3);
-    expect(events[0]).toBe(`<-- GET request_id=${inbound}`);
-    expect(events[1]).toBe('handler');
-    expect(events[2]).toMatch(
+    expect(events).toHaveLength(2);
+    expect(events[0]).toBe('handler');
+    expect(events[1]).toMatch(
       new RegExp(
         `^--> GET route=/ordered status=201 duration_ms=\\d+ request_id=${inbound}$`,
       ),
@@ -102,9 +101,70 @@ describe('requestPathLogger', () => {
 
     expect((await app.request('/throws/thrown-capability-secret')).status).toBe(500);
 
+    expect(print).toHaveBeenCalledTimes(1);
     const logs = print.mock.calls.flat().join('\n');
     expect(logs).toContain('route=/throws/:token status=500');
     expect(logs).not.toContain('thrown-capability-secret');
+  });
+
+  // Mounted as index.ts mounts them: the scrape route is a sub-app, once at the root and once under /api/v1.
+  function probeApp(print: (message: string) => void, status: 200 | 401 | 503) {
+    const app = new Hono();
+    app.use('*', requestPathLogger(print));
+    for (const path of ['/health', '/health/live', '/health/ready', '/health/serving', '/ready']) {
+      app.get(path, (c) => c.json({}, status));
+    }
+    const metrics = new Hono();
+    metrics.get('/scrape', (c) => c.text('', status));
+    metrics.get('/trends', (c) => c.json({}, status));
+    app.route('/metrics', metrics);
+    const api = new Hono();
+    api.route('/metrics', metrics);
+    app.route('/api/v1', api);
+    return app;
+  }
+
+  it.each([
+    '/health',
+    '/health/live',
+    '/health/ready',
+    '/health/serving',
+    '/ready',
+    '/metrics/scrape',
+    '/api/v1/metrics/scrape',
+  ])('is silent when %s answers 200 and logs any other status', async (path) => {
+    const print = vi.fn();
+    await probeApp(print, 200).request(path);
+    await probeApp(print, 200).request(path, { method: 'HEAD' });
+    expect(print).not.toHaveBeenCalled();
+
+    await probeApp(print, 503).request(path);
+    await probeApp(print, 401).request(path);
+    expect(print.mock.calls.flat()).toEqual([
+      expect.stringContaining(`--> GET route=${path} status=503 `),
+      expect.stringContaining(`--> GET route=${path} status=401 `),
+    ]);
+  });
+
+  it('still logs a 200 from the other metrics routes and a 404 below a probe path', async () => {
+    const print = vi.fn();
+    const app = probeApp(print, 200);
+    await app.request('/api/v1/metrics/trends');
+    await app.request('/health/unknown');
+    expect(print.mock.calls.flat()).toEqual([
+      expect.stringContaining('route=/api/v1/metrics/trends status=200 '),
+      expect.stringContaining('route=unmatched status=404 '),
+    ]);
+  });
+
+  it('still logs a probe path refused before routing', async () => {
+    const print = vi.fn();
+    const app = new Hono();
+    app.use('*', requestPathLogger(print));
+    app.use('*', async (c) => c.text('Too many requests', 429));
+    app.get('/health', (c) => c.text('ok'));
+    await app.request('/health');
+    expect(print.mock.calls.flat()).toEqual([expect.stringContaining('route=unmatched status=429 ')]);
   });
 
   it('names the reject reason on the completion line when a middleware set one (#7875)', async () => {

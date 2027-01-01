@@ -136,7 +136,7 @@ describe('fetchRegularMsi', () => {
     );
   });
 
-  // #7976: verifyGithubReleaseArtifactBuffer soft-passes (returns null) when
+  // #7976: verifyGithubReleaseArtifactFile soft-passes (returns null) when
   // no manifest key is configured outside production, so the GitHub MSI used
   // to be served unverified in that configuration. It must fail closed.
   it('refuses the GitHub MSI when no manifest public key is configured, outside production too', async () => {

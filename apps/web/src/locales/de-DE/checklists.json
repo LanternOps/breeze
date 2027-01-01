@@ -6,7 +6,9 @@
     "addPlaceholder": "Schritt hinzufügen",
     "add": "Hinzufügen",
     "internalOnly": "Intern — wird dem Kunden nie angezeigt",
-    "detailPlaceholder": "Optionale Notiz zu diesem Schritt"
+    "detailPlaceholder": "Optionale Notiz zu diesem Schritt",
+    "start": "Checkliste hinzufügen",
+    "createTemplate": "Checklisten-Vorlage erstellen, um Schritte wiederzuverwenden"
   },
   "actions": {
     "moveUp": "Nach oben",

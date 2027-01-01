@@ -142,6 +142,16 @@ export async function deviceTenantAcceptsCommand(input: {
   return isTenantStateActive(read.state);
 }
 
+/** The devices among these for which {@link deviceTenantAcceptsCommand} is false, in one read. */
+export async function devicesOfTenantsRefusingCommand(input: {
+  deviceIds: readonly string[];
+  commandType: string;
+}): Promise<Set<string>> {
+  if (isRemovalOrTeardownCommandType(input.commandType)) return new Set();
+  const states = await readAgentTenantStatesForDevices(input.deviceIds);
+  return new Set([...states].filter(([, state]) => !isTenantStateActive(state)).map(([deviceId]) => deviceId));
+}
+
 /** Throws `TenantInactiveCommandRefusedError` when `deviceTenantAcceptsCommand` is false. */
 export async function assertDeviceTenantAcceptsCommand(input: {
   deviceId: string;

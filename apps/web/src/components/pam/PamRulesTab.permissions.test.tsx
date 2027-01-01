@@ -77,6 +77,7 @@ describe('PamRulesTab — permission gating (pam:manage_policy)', () => {
     // The suspended badge itself is informational, not a write control — stays visible.
     expect(screen.getByTestId('pam-rule-suspended-badge-rule-suspended')).toBeInTheDocument();
     expect(screen.getByTestId('pam-default-unmatched-verdict')).toBeDisabled();
+    expect(screen.getByRole('switch', { name: 'Enabled: Auto-elevate installer' })).toBeDisabled();
   });
 
   it('with pam:manage_policy: shows Add rule, per-row Edit/Delete/Re-approve, and enables the Default verdict control', async () => {
@@ -90,5 +91,6 @@ describe('PamRulesTab — permission gating (pam:manage_policy)', () => {
     expect(screen.getByTestId('pam-rule-delete-rule-suspended')).toBeInTheDocument();
     expect(screen.getByTestId('pam-rule-reapprove-rule-suspended')).toBeInTheDocument();
     expect(screen.getByTestId('pam-default-unmatched-verdict')).not.toBeDisabled();
+    expect(screen.getByRole('switch', { name: 'Enabled: Auto-elevate installer' })).not.toBeDisabled();
   });
 });

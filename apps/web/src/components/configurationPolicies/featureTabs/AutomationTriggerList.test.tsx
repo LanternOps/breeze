@@ -4,6 +4,8 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { i18n } from '@/lib/i18n';
 import AutomationTriggerList, { type TriggerDraft } from './AutomationTriggerList';
 
+vi.mock('@/hooks/useDefaultTimezone', () => ({ useDefaultTimezone: () => 'America/Denver' }));
+
 const ID_A = '11111111-1111-4111-8111-111111111111';
 const ID_B = '22222222-2222-4222-8222-222222222222';
 const ID_C = '33333333-3333-4333-8333-333333333333';
@@ -70,7 +72,7 @@ describe('AutomationTriggerList', () => {
     expect(triggers).toHaveLength(1);
     expect(triggers[0].kind).toBe('schedule');
     expect(triggers[0].id).toBeUndefined();
-    expect(triggers[0].timezone).toBe('UTC');
+    expect(triggers[0].timezone).toBe('America/Denver');
     expect(quiet).toBe(30);
     expect(screen.getByTestId('t-trigger-0-cron')).toBeInTheDocument();
   });

@@ -288,6 +288,19 @@ export function classifyCommandFailure(
     };
   }
 
+  // The wait ended before any sender had taken the command, and closed it: it
+  // did not run and never will (#15350).
+  if (result.neverSent) {
+    return {
+      kind: ERROR_CODES.DEVICE_UNREACHABLE,
+      message: opts.mutating
+        ? 'The device could not be reached. The operation was never sent to it, so it did not run.'
+        : DEVICE_UNREACHABLE_ERROR,
+      status: 503,
+      code: ERROR_CODES.DEVICE_UNREACHABLE,
+    };
+  }
+
   const mayStillHappen = opts.mutating === true && result.provenance === 'server_outcome';
   const interrupted = agentWasInterrupted(result);
 

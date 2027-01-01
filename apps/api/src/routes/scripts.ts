@@ -209,8 +209,14 @@ const listScriptsSchema = z.object({
   osType: z.enum(['windows', 'macos', 'linux']).optional(),
   language: z.enum(['powershell', 'bash', 'python', 'cmd']).optional(),
   search: z.string().optional(),
-  includeSystem: z.string().optional() // 'true' to include system scripts
+  includeSystem: z.string().optional(), // 'true' to include system scripts
+  includeContent: z.string().optional() // 'false' to leave the script bodies out
 });
+
+function columnsWithoutContent() {
+  const { content: _content, ...columns } = getTableColumns(scripts);
+  return columns;
+}
 
 // Feature #3 (severity-by-exit-code): the wire-format schema for the
 // exit-code → AlertSeverity map. Defined in @breeze/shared so the UI form,
@@ -418,7 +424,7 @@ scriptRoutes.get(
     // "Edited since review" without an N+1 read of script_versions.
     const scriptList = await db
       .select({
-        ...getTableColumns(scripts),
+        ...(query.includeContent === 'false' ? columnsWithoutContent() : getTableColumns(scripts)),
         // The outer columns are spelled with the table name on purpose:
         // inside a raw fragment Drizzle renders `${scripts.id}` as a bare
         // "id", which the correlated subquery resolves against `sv` (its own

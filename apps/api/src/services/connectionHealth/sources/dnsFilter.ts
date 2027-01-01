@@ -60,21 +60,32 @@ export const dnsFilterSource = defineRowSource<DnsFilterRow>({
   intervalMinutes: 15,
   tables: ['dns_filter_integrations'],
   fixHrefs: [FIX_HREF],
-  select: (where, now) => db
-    .select({
-      id: t.id,
-      orgId: t.orgId,
-      partnerId: organizations.partnerId,
-      name: t.name,
-      isActive: t.isActive,
-      lastSyncStatus: t.lastSyncStatus,
-      lastSyncError: t.lastSyncError,
-      createdAt: t.createdAt,
-      stale: sql<boolean>`${stale(now)}`,
-    })
-    .from(t)
-    .innerJoin(organizations, eq(organizations.id, t.orgId))
-    .where(where),
+  select: (where, now) => {
+    // Read only for its partner, one index lookup per row that `where` keeps.
+    // As a plain join the planner hashes the whole of organizations for a few
+    // broken rows (#14077); the LIMIT keeps it from turning this into one.
+    const owner = db
+      .select({ partnerId: organizations.partnerId })
+      .from(organizations)
+      .where(eq(organizations.id, t.orgId))
+      .limit(1)
+      .as('owner');
+    return db
+      .select({
+        id: t.id,
+        orgId: t.orgId,
+        partnerId: owner.partnerId,
+        name: t.name,
+        isActive: t.isActive,
+        lastSyncStatus: t.lastSyncStatus,
+        lastSyncError: t.lastSyncError,
+        createdAt: t.createdAt,
+        stale: sql<boolean>`${stale(now)}`,
+      })
+      .from(t)
+      .innerJoinLateral(owner, sql`true`)
+      .where(where);
+  },
   // Each arm must imply its partial index's predicate.
   brokenWhere: (now) => {
     const cutoff = staleCutoff(now, DNS_STALE_FLOOR_MINUTES);

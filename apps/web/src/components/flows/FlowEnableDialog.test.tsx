@@ -469,3 +469,11 @@ describe('FlowEnableDialog — a document with several triggers (#13824)', () =>
     expect(screen.getByTestId('flow-enable-webhook-no-preapproval')).toBeInTheDocument();
   });
 });
+
+describe('FlowEnableDialog height', () => {
+  it('scrolls inside the window, so a long step list cannot push the buttons out of reach', () => {
+    setup();
+    const panel = screen.getByRole('dialog');
+    expect(panel).toHaveClass('max-h-[calc(100vh-4rem)]', 'overflow-y-auto');
+  });
+});

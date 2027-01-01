@@ -11,13 +11,16 @@ import { enrichFromCatalog } from '../../services/thirdPartyEnrichment';
 import { submitInstalledPatchesSchema, submitPatchesSchema, submitPendingPatchesSchema } from './schemas';
 import { inferPatchOsType, parseDate, sanitizeDate } from './helpers';
 import { admitPatchBatch, mergeRejectionReasons, type AdmittedPatch, type PatchAdmission } from './patchIngestIdentity';
-import { catalogRowKey, loadExistingCatalogRows, sortByCatalogKey, writeCatalogRow, type CatalogKey, type CatalogRowRef } from './patchCatalogWrites';
+import { catalogRowKey, catalogRowMayChange, loadExistingCatalogRows, sortByCatalogKey, writeCatalogRow, type CatalogKey, type CatalogRowRef } from './patchCatalogWrites';
+import { upsertInstalledDeviceRows, upsertPendingDeviceRows, type InstalledDeviceRow, type PendingDeviceRow } from './patchDeviceWrites';
 import { NewCatalogRowAllowance } from './patchCatalogAllowance';
 import { requireAgentRole } from '../../middleware/requireAgentRole';
 import { agentOrgDbContext } from '../../middleware/agentOrgDbContext';
 import type { AgentAuthContext } from '../../middleware/agentAuth';
 import { updateOwnDeviceRow } from '../../services/agentOwnDeviceRow';
-import { compareBuilds } from '../../services/versionCompare';
+import { isThirdPartyPatchSource } from '../../services/patchApprovalEvaluator';
+import { OS_PATCH_SOURCE_BY_OS_TYPE, type ScannedPatchGroups } from '../../services/patchCompliance/scannedGroups';
+import { recordPatchReport } from '../../services/patchCompliance/store';
 
 type PendingPatchData = z.infer<typeof submitPendingPatchesSchema>['patches'][number];
 type InstalledPatchData = z.infer<typeof submitInstalledPatchesSchema>['installed'][number];
@@ -36,9 +39,6 @@ type PatchSource = (typeof patches.$inferInsert)['source'];
 function sweepIsSafe(admission: PatchAdmission<unknown>): boolean {
   return admission.rejected === 0;
 }
-
-/** The source of the operating system's own updates, by `devices.os_type`. */
-const OS_PATCH_SOURCE: Readonly<Record<string, PatchSource>> = { windows: 'microsoft', macos: 'apple', linux: 'linux' };
 
 /**
  * Whether a stored pending report proves a patch scan of the device, for
@@ -69,10 +69,39 @@ function provesFullScan(
   osType: string | null,
   storedRows: number,
 ): boolean {
-  const osSource = OS_PATCH_SOURCE[osType ?? ''];
+  const osSource = OS_PATCH_SOURCE_BY_OS_TYPE[osType ?? ''];
   return data.full && data.source === undefined
     && osSource !== undefined && (data.coveredSources ?? []).includes(osSource)
     && sweepIsSafe(admission) && storedRows === admission.admitted.length;
+}
+
+/**
+ * Which groups of updates a stored pending report proves a scan of, for the scan dates
+ * of patch compliance (#15191). The system's own group follows `provesFullScan`. The
+ * third-party one needs its source among the covered ones: a report whose winget did
+ * not run says nothing about apps.
+ *
+ * An agent that sends no coverage (before #2217) sweeps every source with a full
+ * report, so its report counts for both groups; for the system's own alone on Linux,
+ * where no agent looks for third-party apps. One with no update in it counts for
+ * neither: it looks the same when the scan failed.
+ */
+function scannedGroups(
+  data: { source?: string; full: boolean; coveredSources?: PatchSource[] },
+  admission: PatchAdmission<unknown>,
+  osType: string | null,
+  storedRows: number,
+): ScannedPatchGroups {
+  const complete = data.full && data.source === undefined
+    && sweepIsSafe(admission) && storedRows === admission.admitted.length;
+  if (complete && data.coveredSources === undefined) {
+    const found = storedRows > 0;
+    return { os: found, thirdParty: found && osType !== 'linux' };
+  }
+  return {
+    os: provesFullScan(data, admission, osType, storedRows),
+    thirdParty: complete && (data.coveredSources ?? []).some(isThirdPartyPatchSource),
+  };
 }
 
 /**
@@ -183,11 +212,6 @@ function fillIfNull(column: unknown, value: string | null) {
   return value === null ? sql`${column}` : sql`COALESCE(${column}, ${value})`;
 }
 
-/** Refresh when this scan reported a value; keep the stored one when it didn't. */
-function updateIfReported<T>(column: unknown, value: T | null | undefined) {
-  return value === null || value === undefined ? sql`${column}` : value;
-}
-
 /**
  * Agent-reported severity may only FILL an unset shared row once; it can
  * never raise OR lower an already-classified value. `patches` is global and
@@ -270,12 +294,17 @@ function deriveVendor(packageId: string | null | undefined, fallback: string | n
   return fallback ?? null;
 }
 
+/**
+ * The row lock keeps the device's agent id and org as read until the report
+ * commits: a re-enrollment or an org move waits for it.
+ */
 async function getDeviceForPatchIngest(agentId: string): Promise<PatchIngestDevice | null> {
   const [device] = await db
     .select()
     .from(devices)
     .where(eq(devices.agentId, agentId))
-    .limit(1);
+    .limit(1)
+    .for('key share');
 
   if (!device) {
     return null;
@@ -476,6 +505,13 @@ async function storePatchReport<T>(
 ): Promise<T | null> {
   const attempt = (granted: ReadonlySet<string> | null) =>
     withDbAccessContext(agentOrgDbContext(agent), async () => {
+      // One report of a device at a time, from here to commit: the sweeps and
+      // writes lock rows in different orders, and an installed report judges
+      // versions it reads before it writes. Taken before any row lock, so a
+      // report that waits here blocks no other device, and before the device is
+      // read, so a report whose device moved org while it waited stores nothing.
+      await db.execute(sql`SELECT pg_advisory_xact_lock(hashtextextended(${`patch-report:${agentId}`}, 0))`);
+
       const device = await getDeviceForPatchIngest(agentId);
       if (!device) return { step: 'device_missing' as const };
 
@@ -509,7 +545,7 @@ async function upsertPendingPatches(
   ordered: readonly AdmittedPatch<PendingPatchData>[],
   plan: CatalogPlan,
 ): Promise<UpsertCounts> {
-  let processed = 0;
+  const rows: PendingDeviceRow[] = [];
   const existingCatalogRows = plan.existing;
   const deferred = deferredKeys(ordered, plan);
   for (const { data: patchData, identity } of ordered) {
@@ -556,7 +592,7 @@ async function upsertPendingPatches(
     const reportedSeverity = narrowReportedSeverity(patchData.severity ?? null);
     // Whether that severity is the vendor's rating or one the agent derived
     // from the update's classification (#9387). Travels with the severity:
-    // see the conflict-update below.
+    // see upsertPendingDeviceRows.
     const reportedSeveritySource = narrowReportedSeveritySource(reportedSeverity, patchData.severitySource);
     const reportedCategory = category ?? null;
     const reportedUpdateType = narrowReportedUpdateType(patchData.reportedUpdateType);
@@ -566,9 +602,11 @@ async function upsertPendingPatches(
     const reportedDescription = description ?? null;
     const reportedReleaseDate = sanitizeDate(patchData.releaseDate);
 
-    const patch = await writeCatalogRow(
+    const existing = existingCatalogRows.get(catalogKey);
+    const unchanged = existing && !catalogRowMayChange(existing, inferredOsType, curated ? { ...enriched, severity: trustedSeverity } : null);
+    const patch = unchanged ? existing : await writeCatalogRow(
       executor,
-      existingCatalogRows.get(catalogKey),
+      existing,
       {
         source: patchData.source,
         externalId: externalId,
@@ -613,13 +651,12 @@ async function upsertPendingPatches(
       console.warn(`[PATCHES] Device ${device.id}: catalog row ${patchData.source}:${externalId} not found after write; pending row skipped`);
       continue;
     }
-    // A repeat of this key later in the batch updates the known row (no
-    // upsert lock) and reads this write's version.
+    // A repeat of this key later in the batch finds the known row (no upsert
+    // lock) and reads this write's version.
     existingCatalogRows.set(catalogKey, patch);
 
-    await executor
-      .insert(devicePatches)
-      .values({
+    rows.push({
+      row: {
         deviceId: device.id,
         orgId: device.orgId,
         patchId: patch.id,
@@ -640,58 +677,12 @@ async function upsertPendingPatches(
         // The database's clock, as `created_at`: the two are equal on a new row.
         pendingSince: sql`now()`,
         lastCheckedAt: new Date()
-      })
-      .onConflictDoUpdate({
-        target: [devicePatches.deviceId, devicePatches.patchId],
-        set: {
-          status: 'pending',
-          availableVersion: updateIfReported(devicePatches.availableVersion, version),
-          // A scope-less report must not erase a scope an earlier scan
-          // established: the same device keeps reporting machine-scope rows
-          // from providers with no scope concept, and blanking the column
-          // would re-expose user-scope rows to the sweep.
-          scope: patchData.scope ?? sql`${devicePatches.scope}`,
-          // Refresh on every scan that reports a value; keep the stored one
-          // when this scan didn't carry it. Unlike the shared `patches` row,
-          // this is per-device/per-org so it can be freely refreshed, raised
-          // or lowered by this device's own later scans.
-          reportedSeverity: updateIfReported(devicePatches.reportedSeverity, reportedSeverity),
-          // The provenance moves with the severity as a pair: when this scan
-          // reported a severity, its provenance (possibly NULL, from an agent
-          // that sends none) replaces the stored one, so a real rating never
-          // sits beside a stale 'derived' flag; when it reported none, both
-          // keep their stored values.
-          reportedSeveritySource: reportedSeverity === null
-            ? sql`${devicePatches.reportedSeveritySource}`
-            : reportedSeveritySource,
-          reportedCategory: updateIfReported(devicePatches.reportedCategory, reportedCategory),
-          // A pair from one report. A scan that says nothing keeps them. One that
-          // says something replaces them both, so a value this API does not know
-          // clears a stale `driver` rather than leaving the patch with a lane.
-          reportedUpdateType: patchData.reportedUpdateType === undefined
-            ? sql`${devicePatches.reportedUpdateType}`
-            : reportedUpdateType,
-          reportedUpdateOwner: patchData.reportedUpdateType === undefined
-            ? sql`${devicePatches.reportedUpdateOwner}`
-            : reportedUpdateOwner,
-          // Refresh when this scan carried a value; keep the stored one when
-          // it did not.
-          reportedRequiresReboot: updateIfReported(devicePatches.reportedRequiresReboot, reportedRequiresReboot),
-          reportedDescription: updateIfReported(devicePatches.reportedDescription, reportedDescription),
-          reportedTitle: title,
-          reportedVendor: updateIfReported(devicePatches.reportedVendor, derivedVendor),
-          reportedPackageId: updateIfReported(devicePatches.reportedPackageId, packageId),
-          reportedReleaseDate: updateIfReported(devicePatches.reportedReleaseDate, reportedReleaseDate),
-          // Only an install clears it, so the sweep that marks this row
-          // 'missing' before each scan does not restart the clock (#15191).
-          pendingSince: sql`COALESCE(${devicePatches.pendingSince}, now())`,
-          lastCheckedAt: new Date(),
-          updatedAt: new Date()
-        }
-      });
-    processed++;
+      },
+      clearsUpdateType: patchData.reportedUpdateType !== undefined && reportedUpdateType === null,
+    });
   }
-  return { processed, deferred: deferred.size };
+  await upsertPendingDeviceRows(executor, rows);
+  return { processed: rows.length, deferred: deferred.size };
 }
 
 /**
@@ -711,7 +702,7 @@ async function upsertInstalledPatches(
   ordered: readonly AdmittedPatch<InstalledPatchData>[],
   plan: CatalogPlan,
 ): Promise<InstalledUpsertCounts> {
-  let processed = 0;
+  const rows: InstalledDeviceRow[] = [];
   // Every catalog row this report wrote a device row for: the completeness
   // sweep (#14480) leaves exactly these alone.
   const reportedPatchIds = new Set<string>();
@@ -746,9 +737,11 @@ async function upsertInstalledPatches(
     // signal, so reportedSeverity is left untouched by this path.
     const reportedCategory = category ?? null;
 
-    const patch = await writeCatalogRow(
+    const existing = existingCatalogRows.get(catalogKey);
+    const unchanged = existing && !catalogRowMayChange(existing, inferredOsType, curated ? { ...enriched, severity: null } : null);
+    const patch = unchanged ? existing : await writeCatalogRow(
       executor,
-      existingCatalogRows.get(catalogKey),
+      existing,
       {
         source: patchData.source,
         externalId: externalId,
@@ -796,113 +789,26 @@ async function upsertInstalledPatches(
     }
     existingCatalogRows.set(catalogKey, patch);
 
-    const installedAt = parseDate(patchData.installedAt);
-    // A Date bound inside a raw sql`` fragment bypasses drizzle's column
-    // mapper and postgres.js cannot serialize it (TypeError at query time) —
-    // bind the ISO string with an explicit cast instead.
-    //
-    // A report that omits installedAt keeps the date already stored (#9723):
-    // providers send it only when the OS has one, and a provider can miss it
-    // on one scan (a failed history or registry read), so writing NULL would
-    // wipe a known date. The date is kept only while the installed version is
-    // unchanged: a stored date belongs to the version installed then, so a
-    // new version without a date reads unknown rather than wrong. Outside a
-    // preserved pending row (below), a reported date replaces the stored one,
-    // so a reinstall moves it. (SET expressions read the row's pre-update
-    // values, so installed_version here is the stored one.)
-    const keepStoredInstalledAt = sql`CASE WHEN ${devicePatches.installedVersion} IS NOT DISTINCT FROM ${version}::varchar THEN ${devicePatches.installedAt} ELSE NULL::timestamp END`;
-    const installedAtParam = installedAt
-      ? sql`${installedAt.toISOString()}::timestamp`
-      : keepStoredInstalledAt;
-    // Installed inventory must not downgrade an actionable 'pending' row on the
-    // normal paired-submit flow. Package managers report a pending upgrade and
-    // the installed package under the SAME (source, externalId) — `winget list`
-    // covers every package the paired `winget upgrade` scan reports — so an
-    // unconditional flip would clobber every pending third-party row in the
-    // same scan cycle. installedVersion still updates: it's the
-    // currently-installed version either way. A row whose upgrade completed
-    // self-heals within one scan cycle: the pending sweep flips it to
-    // 'missing', then the paired installed submit lands in the ELSE branch
-    // below as 'installed'.
-    //
-    // That sweep, though, only runs for sources whose pending Scan() actually
-    // ran this cycle (#2217) — a source whose pending scan chronically errors
-    // (e.g. winget upgrade flaking) never gets swept, so a row can stay
-    // 'pending' forever even after the upgrade genuinely lands, with the
-    // installed inventory (winget list) succeeding the whole time (#2736).
-    // Bound that: if the reported installed version already meets or exceeds
-    // the patch's known target version, flip out of 'pending' regardless of
-    // sweep coverage — the installed inventory itself proves the upgrade
-    // completed, so there is nothing left to preserve.
-    //
-    // The target must be THIS device's own observed available version
-    // (`device_patches.available_version`), not the global `patches.version` —
-    // `patches` is deduped on (source, externalId) with no tenant column, so
-    // an unrelated device (any org) that reported this same package first
-    // freezes `patches.version` via fillIfNull, and it can be arbitrarily
-    // stale relative to what THIS device is actually waiting on. Comparing
-    // against it directly would let a stale low `patches.version` prematurely
-    // flip a genuinely-still-pending row (reintroducing the #2725 downgrade
-    // bug), or a stale high one strand the row forever (failing to fix
-    // #2736). `patches.version` is only the fallback for a device_patches row
-    // that doesn't exist yet — same COALESCE precedence patchApprovalEvaluator
-    // already uses for pin targets.
-    const [existingDevicePatch] = await executor
-      .select({ availableVersion: devicePatches.availableVersion, installedVersion: devicePatches.installedVersion })
-      .from(devicePatches)
-      .where(and(eq(devicePatches.deviceId, device.id), eq(devicePatches.patchId, patch.id)))
-      .limit(1);
-    const targetVersion = existingDevicePatch?.availableVersion ?? patch.version ?? null;
-    const installedMeetsTarget =
-      version !== null && targetVersion !== null && compareBuilds(version, targetVersion) >= 0;
-    // An app keeps one row across versions. When it was updated and a newer
-    // version is already out, the row never leaves 'pending', but what is
-    // outstanding now is another update: its clock starts again (#15191).
-    const storedVersion = existingDevicePatch?.installedVersion ?? null;
-    const wasUpdated = version !== null && storedVersion !== null && compareBuilds(version, storedVersion) > 0;
-
-    await executor
-      .insert(devicePatches)
-      .values({
+    rows.push({
+      row: {
         deviceId: device.id,
         orgId: device.orgId,
         patchId: patch.id,
         status: 'installed',
-        installedAt: installedAt,
+        installedAt: parseDate(patchData.installedAt),
         installedVersion: version,
         reportedCategory: reportedCategory,
         reportedTitle: title,
         reportedVendor: derivedVendor,
         reportedPackageId: packageId,
         lastCheckedAt: new Date()
-      })
-      .onConflictDoUpdate({
-        target: [devicePatches.deviceId, devicePatches.patchId],
-        set: {
-          status: installedMeetsTarget
-            ? 'installed'
-            : sql`CASE WHEN ${devicePatches.status} = 'pending' THEN ${devicePatches.status} ELSE 'installed' END`,
-          installedAt: installedMeetsTarget
-            ? installedAtParam
-            : sql`CASE WHEN ${devicePatches.status} = 'pending' THEN ${keepStoredInstalledAt} ELSE ${installedAtParam} END`,
-          installedVersion: version,
-          pendingSince: installedMeetsTarget
-            ? null
-            : sql`CASE WHEN ${devicePatches.status} = 'pending' THEN ${wasUpdated ? sql`now()` : devicePatches.pendingSince} ELSE NULL::timestamp END`,
-          reportedCategory: updateIfReported(devicePatches.reportedCategory, reportedCategory),
-          // A pending row keeps the identity its pending scan reported; an
-          // installed one takes this report's.
-          reportedTitle: sql`CASE WHEN ${devicePatches.status} = 'pending' THEN ${devicePatches.reportedTitle} ELSE ${title}::varchar END`,
-          reportedVendor: updateIfReported(devicePatches.reportedVendor, derivedVendor),
-          reportedPackageId: updateIfReported(devicePatches.reportedPackageId, packageId),
-          lastCheckedAt: new Date(),
-          updatedAt: new Date()
-        }
-      });
+      },
+      catalogVersion: patch.version,
+    });
     reportedPatchIds.add(patch.id);
-    processed++;
   }
-  return { processed, deferred: deferred.size, reportedPatchIds: [...reportedPatchIds], unwritten };
+  await upsertInstalledDeviceRows(executor, device.id, rows);
+  return { processed: rows.length, deferred: deferred.size, reportedPatchIds: [...reportedPatchIds], unwritten };
 }
 
 /**
@@ -996,6 +902,7 @@ patchesRoutes.put('/:id/patches/pending', zValidator('json', submitPendingPatche
       return upsertPendingPatches(tx, device, ordered, await loadPlan(tx));
     });
     await pruneStaleTombstones(db, device.id, device.orgId);
+    await recordPatchReport(db, device.id, scannedGroups(data, pending, device.osType, counts.processed));
     return { deviceId: device.id, osType: device.osType, ...counts };
   });
   if (!stored) {
@@ -1056,6 +963,7 @@ patchesRoutes.put('/:id/patches/installed', zValidator('json', submitInstalledPa
         : 0;
       return { ...upserted, sweep, swept };
     });
+    await recordPatchReport(db, device.id, { os: false, thirdParty: false });
     return { deviceId: device.id, ...counts };
   });
   if (!stored) {
@@ -1139,6 +1047,8 @@ patchesRoutes.put('/:id/patches', zValidator('json', submitPatchesSchema), async
     // Prune stale tombstones after the scan's savepoint, in the same context,
     // so it sees the rows the scan just wrote.
     await pruneStaleTombstones(db, device.id, device.orgId);
+    // This report restates the whole device and has no coverage, like a full one of an old agent.
+    await recordPatchReport(db, device.id, scannedGroups({ full: true }, pending, device.osType, counts.pending.processed));
     return { deviceId: device.id, ...counts };
   });
   if (!stored) {

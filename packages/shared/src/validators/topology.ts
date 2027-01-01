@@ -287,6 +287,33 @@ export const presentationNeighborEvidenceSchema = z.object({
   expiresAt: utcTimestampSchema,
 }).strict();
 
+/** Cache-only devices listed per card, and addresses listed per device; the counts stay exact beyond them. */
+export const TOPOLOGY_CACHE_ONLY_ROW_CAP = 50;
+export const TOPOLOGY_CACHE_ONLY_ADDRESS_CAP = 8;
+/**
+ * Devices that only the ARP/NDP caches of a card's observers know (#7842): neither the address nor
+ * the MAC is in the site's inventory. One row per MAC. Display only: a row has no node id, is no
+ * member and counts in no other number.
+ */
+export const presentationCacheOnlySchema = z.object({
+  deviceCount: boundedCountSchema,
+  /** `limited`: a cache was cut or not read in full, so `deviceCount` is a lower bound. */
+  coverage: z.enum(['complete', 'limited']),
+  rows: z.array(z.object({
+    mac: z.string().max(64),
+    addresses: z.array(z.string().max(64)).min(1).max(TOPOLOGY_CACHE_ONLY_ADDRESS_CAP),
+    addressCount: boundedCountSchema,
+    /** Observers whose cache holds this MAC; the fields below come from the latest one. */
+    observerCount: boundedCountSchema,
+    observerNodeId: canonicalIdSchema,
+    observerLabel: z.string().max(255),
+    interfaceName: z.string().max(255).nullable(),
+    state: z.enum(TOPOLOGY_NEIGHBOR_MAPPING_STATES),
+    confirmedAt: utcTimestampSchema,
+    expiresAt: utcTimestampSchema,
+  }).strict()).max(TOPOLOGY_CACHE_ONLY_ROW_CAP),
+}).strict();
+
 export const presentationIdSchema = z.string().regex(
   /^presentation:(overview|physical|logical):[A-Za-z0-9_-]{1,128}:[A-Za-z0-9][A-Za-z0-9_-]{0,63}$/,
 );
@@ -334,6 +361,8 @@ export const presentationNodeSchema = z.object({
     conflictBasis: z.array(z.enum(['gateway_address', 'gateway_mac'])).max(2).optional(),
     /** `limited` when neighbour evidence was truncated or bounded: a missing cache row never means absence. */
     neighborCoverage: z.enum(['complete', 'limited']).optional(),
+    /** LAN cards only: devices seen only in the observers' neighbour caches (#7842). Absent = nothing to say. */
+    cacheOnly: presentationCacheOnlySchema.optional(),
     /** Gateway MACs corroborated by observers' published neighbour caches (gateway groups only, #7817). */
     gatewayMacs: z.array(z.object({
       address: z.string().max(64),

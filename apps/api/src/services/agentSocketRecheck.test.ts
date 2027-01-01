@@ -28,7 +28,7 @@ import {
 
 type Outcome = { closed: number; batches: { checked: number; timeout: number; failed: number } };
 const nothing: Outcome = { closed: 0, batches: { checked: 0, timeout: 0, failed: 0 } };
-const pass = vi.fn<() => Promise<Outcome>>();
+const pass = vi.fn<(stopped: () => boolean) => Promise<Outcome>>();
 
 async function count(name: string, labels: Record<string, string> = {}): Promise<number> {
   const { values } = await metricsRegistry.getSingleMetric(name)!.get();
@@ -50,11 +50,11 @@ beforeEach(() => {
     disconnectAgent: () => 'not-connected',
     disconnectAgentCredentialGeneration: () => 'not-connected',
     getAgentPresenceEpoch: () => null,
-    revalidateLocalAgentSockets: pass,
+    revalidateLocalAgentSockets: (stopped = () => false) => pass(stopped),
   });
 });
-afterEach(() => {
-  stopAgentSocketRecheck();
+afterEach(async () => {
+  await stopAgentSocketRecheck();
   vi.useRealTimers();
   vi.restoreAllMocks();
 });
@@ -79,15 +79,40 @@ describe('the periodic agent socket re-check', () => {
     expect(pass).toHaveBeenCalledTimes(2);
   });
 
-  it('one pass at a time: a tick during a pass is skipped, the one after it runs', async () => {
+  it('one pass at a time: ticks during a pass start one more as soon as it ends (#14299)', async () => {
     let finish!: () => void;
     pass.mockImplementationOnce(() => new Promise((done) => { finish = () => done(nothing); }));
     startAgentSocketRecheck();
-    await vi.advanceTimersByTimeAsync(2 * AGENT_SOCKET_RECHECK_INTERVAL_MS);
+    await vi.advanceTimersByTimeAsync(3 * AGENT_SOCKET_RECHECK_INTERVAL_MS + 1_000);
     expect(pass).toHaveBeenCalledTimes(1);
     finish();
-    await vi.advanceTimersByTimeAsync(AGENT_SOCKET_RECHECK_INTERVAL_MS);
+    await vi.advanceTimersByTimeAsync(0);
     expect(pass).toHaveBeenCalledTimes(2);
+    // Back to the clock.
+    await vi.advanceTimersByTimeAsync(AGENT_SOCKET_RECHECK_INTERVAL_MS - 1_001);
+    expect(pass).toHaveBeenCalledTimes(2);
+    await vi.advanceTimersByTimeAsync(1);
+    expect(pass).toHaveBeenCalledTimes(3);
+  });
+
+  it('a stop tells the running pass to end, waits for it, and no pass follows (#14299)', async () => {
+    let finish!: () => void;
+    let stopped!: () => boolean;
+    pass.mockImplementationOnce((isStopped) => new Promise((done) => { stopped = isStopped; finish = () => done(nothing); }));
+    startAgentSocketRecheck();
+    // A second tick is due when the stop comes.
+    await vi.advanceTimersByTimeAsync(2 * AGENT_SOCKET_RECHECK_INTERVAL_MS);
+    expect(stopped()).toBe(false);
+
+    let ended = false;
+    const stop = stopAgentSocketRecheck().then(() => { ended = true; });
+    await vi.advanceTimersByTimeAsync(0);
+    expect(stopped()).toBe(true);
+    expect(ended).toBe(false);
+    finish();
+    await stop;
+    await vi.advanceTimersByTimeAsync(2 * AGENT_SOCKET_RECHECK_INTERVAL_MS);
+    expect(pass).toHaveBeenCalledTimes(1);
   });
 
   it('counts each batch by result, and the sockets it closed', async () => {
@@ -111,7 +136,7 @@ describe('the periodic agent socket re-check', () => {
     await vi.advanceTimersByTimeAsync(AGENT_SOCKET_RECHECK_INTERVAL_MS);
     vi.mocked(breezeRole).mockReturnValue('api');
     startAgentSocketRecheck();
-    stopAgentSocketRecheck();
+    await stopAgentSocketRecheck();
     await vi.advanceTimersByTimeAsync(AGENT_SOCKET_RECHECK_INTERVAL_MS);
     expect(pass).not.toHaveBeenCalled();
   });
