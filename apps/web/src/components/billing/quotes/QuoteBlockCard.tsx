@@ -48,7 +48,7 @@ type DeviceSetForm = {
 
 // ── A single block, with an inline line builder when it is a pricing table ──
 export function BlockCard({
-  block, quoteId, orgId, lines, currency, taxRate, catalog, catalogStatus, onRetryCatalog, isPending, canWrite, showInternal, mixedCadence, depositSelectMode, ecActive, pax8Active, defaultMarkupPct, markupFailed, onAddCatalog, onImportAddDistributor, onImportAddPax8, onAddManual, onEditLine, onEditBlock, onMoveLine, onRemoveLine, onLineDraft,
+  block, quoteId, orgId, lines, currency, taxRate, catalog, catalogStatus, onRetryCatalog, isPending, canWrite, canCatalogWrite, showInternal, mixedCadence, depositSelectMode, ecActive, pax8Active, defaultMarkupPct, markupFailed, onAddCatalog, onImportAddDistributor, onImportAddPax8, onAddManual, onEditLine, onEditBlock, onMoveLine, onRemoveLine, onLineDraft,
   moveTargets, onMoveLineToBlock, revealRequest, hasDirtyLines, onDropLine,
   selectionActive, isLineSelected, onToggleLineSelected, onSetBlockSelection, contractAutoValues,
 }: {
@@ -64,6 +64,8 @@ export function BlockCard({
   onRetryCatalog: () => void;
   isPending: (key: string) => boolean;
   canWrite: boolean;
+  /** `catalog:write`: the AI lookup and "Save to catalog" ask for it, not for the quote's permission. */
+  canCatalogWrite: boolean;
   showInternal: boolean;
   /** Set (with a bumped nonce) when the rail's "missing cost" notice targets a
    *  line in this block — forwarded to whichever row matches `lineId`. See
@@ -696,15 +698,17 @@ export function BlockCard({
                 >
                   <Package className="h-3.5 w-3.5" aria-hidden="true" /> {t('quotes.editor.addLine.addFromCatalog')}
                 </button>
-                <button
-                  type="button"
-                  onClick={() => { setMode('manual'); setPickerOpen(true); }}
-                  aria-expanded={pickerOpen && mode === 'manual'}
-                  data-testid={`quote-block-add-ai-lookup-${block.id}`}
-                  className="inline-flex items-center gap-1.5 rounded-md border border-transparent px-2 py-1 text-xs font-medium text-muted-foreground hover:border-border hover:text-foreground"
-                >
-                  <Sparkles className="h-3.5 w-3.5" aria-hidden="true" /> {t('quotes.editor.addLine.aiLookupAction')}
-                </button>
+                {canCatalogWrite && (
+                  <button
+                    type="button"
+                    onClick={() => { setMode('manual'); setPickerOpen(true); }}
+                    aria-expanded={pickerOpen && mode === 'manual'}
+                    data-testid={`quote-block-add-ai-lookup-${block.id}`}
+                    className="inline-flex items-center gap-1.5 rounded-md border border-transparent px-2 py-1 text-xs font-medium text-muted-foreground hover:border-border hover:text-foreground"
+                  >
+                    <Sparkles className="h-3.5 w-3.5" aria-hidden="true" /> {t('quotes.editor.addLine.aiLookupAction')}
+                  </button>
+                )}
                 <button
                   type="button"
                   onClick={() => {
@@ -789,42 +793,44 @@ export function BlockCard({
               ) : (
                 <div className="space-y-3">
                   <div className="flex flex-wrap items-center gap-2">
-                    <CatalogEnrichButton
-                      idSuffix={`quote-${block.id}`}
-                      helpText={
-                        defaultMarkupPct != null
-                          ? t('quotes.editor.autoFill.helpWithDefaultMarkup', { markup: String(Number(defaultMarkupPct)) })
-                          : t('quotes.editor.autoFill.help')
-                      }
-                      guidanceSuffix={null}
-                      onApply={(result) => {
-                        const d = result.draft;
-                        setName(d.name);
-                        setDesc(d.description ?? '');
-                        setTaxable(d.taxable);
-                        const filled = [
-                          t('quotes.editor.autoFill.filledName'),
-                          t('quotes.editor.autoFill.filledDescription'),
-                          d.taxable ? t('quotes.editor.autoFill.filledTaxableOn') : t('quotes.editor.autoFill.filledTaxableOff'),
-                        ];
-                        // Pre-fill cost/price only into untouched fields — auto-fill
-                        // must never overwrite a number the user already typed (read
-                        // the refs: the lookup takes seconds and state may have moved).
-                        if (result.estimatedCost != null && costRef.current.trim() === '') {
-                          const c = result.estimatedCost.toFixed(2);
-                          setCost(c);
-                          filled.push(t('quotes.editor.autoFill.filledEstimatedCost', { amount: formatMoney(Number(c), currency) }));
-                          if (markupApplies(c, defaultMarkupPct) && (priceRef.current.trim() === '' || Number(priceRef.current) === 0)) {
-                            const p = priceFromMarkup(c, defaultMarkupPct, currency);
-                            setPrice(p);
-                            setMarkup(String(Number(defaultMarkupPct)));
-                            priceAuthority.current = 'markup';
-                            filled.push(t('quotes.editor.autoFill.filledPriceWithDefaultMarkup', { amount: formatMoney(Number(p), currency), markup: String(Number(defaultMarkupPct)) }));
-                          }
+                    {canCatalogWrite && (
+                      <CatalogEnrichButton
+                        idSuffix={`quote-${block.id}`}
+                        helpText={
+                          defaultMarkupPct != null
+                            ? t('quotes.editor.autoFill.helpWithDefaultMarkup', { markup: String(Number(defaultMarkupPct)) })
+                            : t('quotes.editor.autoFill.help')
                         }
-                        setAutoFilled(filled);
-                      }}
-                    />
+                        guidanceSuffix={null}
+                        onApply={(result) => {
+                          const d = result.draft;
+                          setName(d.name);
+                          setDesc(d.description ?? '');
+                          setTaxable(d.taxable);
+                          const filled = [
+                            t('quotes.editor.autoFill.filledName'),
+                            t('quotes.editor.autoFill.filledDescription'),
+                            d.taxable ? t('quotes.editor.autoFill.filledTaxableOn') : t('quotes.editor.autoFill.filledTaxableOff'),
+                          ];
+                          // Pre-fill cost/price only into untouched fields — auto-fill
+                          // must never overwrite a number the user already typed (read
+                          // the refs: the lookup takes seconds and state may have moved).
+                          if (result.estimatedCost != null && costRef.current.trim() === '') {
+                            const c = result.estimatedCost.toFixed(2);
+                            setCost(c);
+                            filled.push(t('quotes.editor.autoFill.filledEstimatedCost', { amount: formatMoney(Number(c), currency) }));
+                            if (markupApplies(c, defaultMarkupPct) && (priceRef.current.trim() === '' || Number(priceRef.current) === 0)) {
+                              const p = priceFromMarkup(c, defaultMarkupPct, currency);
+                              setPrice(p);
+                              setMarkup(String(Number(defaultMarkupPct)));
+                              priceAuthority.current = 'markup';
+                              filled.push(t('quotes.editor.autoFill.filledPriceWithDefaultMarkup', { amount: formatMoney(Number(p), currency), markup: String(Number(defaultMarkupPct)) }));
+                            }
+                          }
+                          setAutoFilled(filled);
+                        }}
+                      />
+                    )}
                     {(name.trim() || desc.trim()) && (
                       <PolishButton
                         idSuffix={`quote-manual-${block.id}`}
@@ -1051,10 +1057,12 @@ export function BlockCard({
                         <input type="checkbox" checked={taxable} onChange={(e) => setTaxable(e.target.checked)} data-testid={`quote-manual-taxable-${block.id}`} />
                         {t('quotes.editor.table.taxable')}
                       </label>
-                      <label className="flex items-center gap-1">
-                        <input type="checkbox" checked={saveToCatalog} onChange={(e) => setSaveToCatalog(e.target.checked)} data-testid={`quote-manual-save-catalog-${block.id}`} />
-                        {t('quotes.editor.line.saveToCatalog')}
-                      </label>
+                      {canCatalogWrite && (
+                        <label className="flex items-center gap-1">
+                          <input type="checkbox" checked={saveToCatalog} onChange={(e) => setSaveToCatalog(e.target.checked)} data-testid={`quote-manual-save-catalog-${block.id}`} />
+                          {t('quotes.editor.line.saveToCatalog')}
+                        </label>
+                      )}
                     </div>
                     <button
                       type="button"

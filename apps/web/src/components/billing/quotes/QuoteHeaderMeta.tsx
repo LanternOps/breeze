@@ -1,4 +1,5 @@
-// The workspace header's identity chrome for a DRAFT quote, in two pieces:
+// The workspace header's identity chrome for a DRAFT quote that the person may
+// change (`quotes:write`), in two pieces:
 //
 //   QuoteHeaderMeta       — the page title IS the editable quote title
 //                           (seamless h1-styled input, blur-save, same
@@ -8,7 +9,7 @@
 //                           the record header: under the title and the actions,
 //                           where it takes no width from the title.
 //
-// Non-draft quotes keep the plain read-only h1 and no switcher. Each piece
+// Every other quote keeps the plain read-only h1, and its customer as text. Each piece
 // reports its own pending state; QuoteWorkspace ORs them into the Send gate.
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { useTranslation } from 'react-i18next';

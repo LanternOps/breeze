@@ -17,6 +17,7 @@ import { useShowInternalMargin } from './quoteEditorShared';
 import { useOrgStore } from '../../../stores/orgStore';
 import { STATUS_ROLES, type QuoteDetail as QuoteDetailData, resolveQuoteOrgName } from './quoteTypes';
 import { useStableT } from '@/lib/i18n/useStableT';
+import { usePermissions } from '@/lib/permissions';
 import { useStaleRead } from '../shared/useStaleRead';
 import { useHashState } from '@/lib/useHashState';
 import WispTalkButton from '@/components/wisp/WispTalkButton';
@@ -46,6 +47,7 @@ function QuoteRecord({ id }: Props) {
   const { t } = useTranslation('billing');
   const stableT = useStableT(t); // #3632: effect-safe translator; JSX keeps `t`
   const organizations = useOrgStore((s) => s.organizations);
+  const { can } = usePermissions();
   const [detail, setDetail] = useState<QuoteDetailData | null>(null);
   useRecordPageContext(detail ? { kind: 'quote', id: detail.quote.id, orgId: detail.quote.orgId, label: detail.quote.quoteNumber ?? (detail.quote.title?.trim() || t('quotes.workspace.draftTitle')) } : null);
   const [status, setStatus] = useState<RecordStatus>('loading');
@@ -148,6 +150,8 @@ function QuoteRecord({ id }: Props) {
   useEffect(() => { void load(); }, [load]);
 
   const isDraft = detail?.quote.status === 'draft';
+  // The header's title field and customer switcher; PATCH /quotes/:id asks for the same.
+  const canEditHeader = isDraft && can('quotes', 'write');
   const selectTab = useCallback((next: string) => {
     setHashTab(next as Tab);
     window.location.hash = `#${next}`;
@@ -213,14 +217,14 @@ function QuoteRecord({ id }: Props) {
             heading: {
               compact: true,
               // A draft's title is edited where it stands.
-              field: isDraft && (
+              field: canEditHeader && (
                 <QuoteHeaderMeta detail={d} onChanged={reloadAfterChange} onPendingChange={setTitleSavePending} onUnsavedChange={setTitleUnsavedField} onSaveFailure={reportSaveFailure} />
               ),
             },
             status: { ...STATUS_ROLES[quote.status], label: t(/* i18n-dynamic */ `quotes.status.${quote.status}`) },
-            // A draft names its customer once, in the switcher that can change it.
-            scope: { orgId: isDraft ? null : quote.orgId, orgName: quote.billToName?.trim() || undefined },
-            facts: isDraft ? [<QuoteCustomerSwitcher detail={d} onChanged={reload} onPendingChange={setCustomerSavePending} />] : [],
+            // Named once: in the switcher that can change it, or else as text.
+            scope: { orgId: canEditHeader ? null : quote.orgId, orgName: quote.billToName?.trim() || d.billTo?.name?.trim() || undefined },
+            facts: canEditHeader ? [<QuoteCustomerSwitcher detail={d} onChanged={reload} onPendingChange={setCustomerSavePending} />] : [],
             // `QuoteActions` stays one piece: it holds a Send back until every save has
             // landed, and draws why under its buttons. It is here on every tab; the
             // Details tab leaves its copy out (actionsInHeader).

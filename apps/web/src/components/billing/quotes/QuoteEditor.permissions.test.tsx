@@ -117,6 +117,20 @@ describe('QuoteEditor — permission gating', () => {
     expect(screen.getByTestId('quote-line-remove-line-1')).toBeInTheDocument();
   });
 
+  it.each([
+    [false, [{ resource: 'quotes', action: 'write' }]],
+    [true, [{ resource: 'quotes', action: 'write' }, { resource: 'catalog', action: 'write' }]],
+  ])('offers the AI lookup and "Save to catalog" only to a person who may change the catalog: %s', async (offered, permissions) => {
+    state.permissions = permissions;
+    render(<QuoteEditor detail={detail} onChanged={vi.fn()} />);
+    fireEvent.click(await screen.findByTestId('quote-block-add-line-toggle-blk-1'));
+    // The line itself is added with quotes:write alone.
+    expect(screen.getByTestId('quote-manual-name-blk-1')).toBeEnabled();
+    for (const id of ['quote-block-add-ai-lookup-blk-1', 'catalog-enrich-btn-quote-blk-1', 'quote-manual-save-catalog-blk-1']) {
+      expect(screen.queryAllByTestId(id), id).toHaveLength(offered ? 1 : 0);
+    }
+  });
+
   // Cost/margin is a read affordance: read-only users get the collapse toggle, the
   // per-line internal band, and the rail Margin panel — the same cost surfaces a
   // writer sees. Regression guard for the toggle accidentally being re-gated on

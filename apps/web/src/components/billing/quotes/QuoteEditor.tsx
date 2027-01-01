@@ -2902,6 +2902,7 @@ export default function QuoteEditor({ detail, onChanged, onPendingEditsChange, o
                 onRetryCatalog={() => void loadCatalog()}
                 isPending={isPending}
                 canWrite={canWrite}
+                canCatalogWrite={canCatalogWrite}
                 showInternal={showInternal}
                 mixedCadence={mixedCadence}
                 depositSelectMode={depositSelectMode}
