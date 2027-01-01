@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import type { TFunction } from 'i18next';
 import { useTranslation } from 'react-i18next';
 import '@/lib/i18n';
 import { useOrgStore } from '../../stores/orgStore';
@@ -58,6 +59,16 @@ const sortAllowed = (key: string) => key in LEGACY_SORT_KEYS;
 const COLUMNS = ['key', 'value', 'scope', 'description'];
 const variableId = (variable: TenantVariable) => variable.id;
 const variableKey = (variable: TenantVariable) => variable.key;
+
+const scopeLabelsOf = (t: TFunction) => ({ partner: t('tenantVariablesPage.editor.allOrgs'), organization: t('tenantVariablesPage.editor.thisOrg') });
+
+/** With one scope in view there is nothing to choose. */
+export function tenantVariableFilterFields(t: TFunction, oneScope = false): FilterFieldDefinition[] {
+  return oneScope ? [] : [{
+    key: 'scope', label: t('tenantVariablesPage.fields.scope'), category: 'variable', categoryLabel: t('tenantVariablesPage.title'),
+    type: 'enum', operators: ['equals'], enumValues: [...SCOPES], enumLabels: scopeLabelsOf(t),
+  }];
+}
 
 /** The value is not searched, so the list never tells whether a secret holds a text. */
 function matchesVariable(variable: TenantVariable, { filter, search }: ListQueryState): boolean {
@@ -373,11 +384,8 @@ export default function TenantVariablesPage() {
     () => ({ kind: 'static', whole: true, rows: variables, matches: matchesVariable, supports }),
     [variables, supports],
   );
-  const scopeLabels = { partner: t('tenantVariablesPage.editor.allOrgs'), organization: t('tenantVariablesPage.editor.thisOrg') };
-  const scopeField: FilterFieldDefinition = {
-    key: 'scope', label: t('tenantVariablesPage.fields.scope'), category: 'variable', categoryLabel: t('tenantVariablesPage.title'),
-    type: 'enum', operators: ['equals'], enumValues: [...SCOPES], enumLabels: scopeLabels,
-  };
+  const scopeLabels = scopeLabelsOf(t);
+  const fields = useMemo(() => tenantVariableFilterFields(t, partnerOnly), [t, partnerOnly]);
   const scopeChips = SCOPES.map<QuickFilter>((scope) => ({
     id: scope, label: scopeLabels[scope], condition: { field: 'scope', operator: 'equals', value: scope },
   }));
@@ -524,7 +532,7 @@ export default function TenantVariablesPage() {
           toolbar={(api) => (
             <FilterBar
               state={api}
-              fields={partnerOnly ? [] : [scopeField]}
+              fields={fields}
               quickFilters={partnerOnly ? undefined : scopeChips}
               supports={supports}
               advanced={false}

@@ -120,6 +120,13 @@ const statusLabels = (t: TFunction) => Object.fromEntries(
   STATUSES.map((status) => [status, t(/* i18n-dynamic */ apiKeyStatusLabelKeys[status])]),
 ) as Record<ApiKeyStatus, string>;
 
+export function apiKeyFilterFields(t: TFunction): FilterFieldDefinition[] {
+  return [{
+    key: 'status', label: t('apiKeyList.statusFilterLabel'), category: 'apiKey', categoryLabel: t('apiKeyList.aPIKeys'),
+    type: 'enum', operators: ['equals'], enumValues: [...STATUSES], enumLabels: statusLabels(t),
+  }];
+}
+
 function formatScopes(t: TFunction, scopes: string[]): string {
   if (scopes.length === 0) return t('common:labels.none');
   if (scopes.length <= 2) return scopes.join(', ');
@@ -141,10 +148,7 @@ export default function ApiKeyList({
   const supports = useMemo(() => oneValuePerField(STATUS_VALUES, tc('longTail.psa.PsaConnectionList.filterNotHere')), [tc]);
   // The search also finds a key by its first characters, so it stays out of the address.
   const filterState = useUnlinkedSearch(useListFilterHash({ supports }));
-  const statusField = useMemo<FilterFieldDefinition>(() => ({
-    key: 'status', label: t('apiKeyList.statusFilterLabel'), category: 'apiKey', categoryLabel: t('apiKeyList.aPIKeys'),
-    type: 'enum', operators: ['equals'], enumValues: [...STATUSES], enumLabels: statusLabels(t),
-  }), [t]);
+  const fields = useMemo(() => apiKeyFilterFields(t), [t]);
   const quickFilters = useMemo<QuickFilter[]>(() => {
     const labels = statusLabels(t);
     return STATUSES.map((status) => ({
@@ -316,7 +320,7 @@ export default function ApiKeyList({
         toolbar={(list) => (
           <FilterBar
             state={list}
-            fields={[statusField]}
+            fields={fields}
             quickFilters={quickFilters}
             supports={supports}
             advanced={false}
