@@ -26,10 +26,10 @@ const checkStatus = (status: string | undefined): CheckStatus =>
 const statusOrder: Record<CheckStatus, number> = { fail: 0, error: 1, notApplicable: 2, pass: 3 };
 
 const statusBadge: Record<CheckStatus, string> = {
-  fail: 'bg-red-500/20 text-red-700 border-red-500/40',
-  error: 'bg-amber-500/20 text-amber-800 border-amber-500/40',
+  fail: 'bg-red-500/20 text-red-700 dark:text-red-400 border-red-500/40',
+  error: 'bg-amber-500/20 text-amber-800 dark:text-amber-400 border-amber-500/40',
   notApplicable: 'bg-muted text-muted-foreground border-border',
-  pass: 'bg-emerald-500/20 text-emerald-700 border-emerald-500/40',
+  pass: 'bg-emerald-500/20 text-emerald-700 dark:text-emerald-400 border-emerald-500/40',
 };
 
 interface CisComplianceRowProps {
