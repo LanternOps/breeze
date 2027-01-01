@@ -206,7 +206,7 @@ vi.mock('../../extensions/tenancyRegistry', () => ({
 }));
 
 import { db } from '../../db';
-import { auditLogs, ticketComments, ticketOutbox, tickets } from '../../db/schema';
+import { auditLogs, deviceCommands, ticketComments, ticketOutbox, tickets } from '../../db/schema';
 import { getDeviceWithOrgAndSiteCheck } from './helpers';
 import { writeRouteAudit } from '../../services/auditEvents';
 import { disconnect as disconnectAgent } from '../../services/agentRouting';
@@ -319,6 +319,8 @@ let deviceBarrierOrgId: string = SOURCE_ORG;
  * lock-order/audit tests are unaffected; the propagation tests set it.
  */
 let pendingCommandRows: Array<{ id: string; type: string; payload: unknown }> = [];
+/** What the cancel UPDATE changed; null: every row that was read. */
+let changedCommandIds: Array<{ id: string }> | null = null;
 
 /** #5573 W02 — rows the deliverable-pin precondition finds. Empty (unpinned)
  *  for every test but the one that asserts the 409. */
@@ -419,7 +421,9 @@ function rigTransactionSuccess(
             where: vi.fn().mockImplementation((cond: any) => {
               updateWheres.push(cond);
               return {
-                returning: vi.fn().mockImplementation(() => deviceUpdateError
+                returning: vi.fn().mockImplementation(() => table === deviceCommands
+                  ? Promise.resolve(changedCommandIds ?? pendingCommandRows.map(({ id }) => ({ id })))
+                  : deviceUpdateError
                   ? Promise.reject(deviceUpdateError)
                   : Promise.resolve([updatedRow])),
               };
@@ -537,6 +541,7 @@ describe('POST /devices/:id/move-org', () => {
     executeResultFor = null;
     deviceBarrierOrgId = SOURCE_ORG;
     pendingCommandRows = [];
+    changedCommandIds = null;
     pinnedOccurrenceRows = [];
     guardMock.mockReset();
     guardMock.mockResolvedValue(null);
@@ -647,6 +652,19 @@ describe('POST /devices/:id/move-org', () => {
         expect(text).toMatch(/"type"\s*<>/);
         expect(params).toContain('pending');
       }
+    });
+
+    it('leaves the owning record of a command that the UPDATE did not change', async () => {
+      pendingCommandRows = [
+        { id: 'cmd-claimed', type: 'software_install', payload: { deploymentId: 'dep-1' } },
+        { id: 'cmd-queued', type: 'software_install', payload: { deploymentId: 'dep-2' } },
+      ];
+      changedCommandIds = [{ id: 'cmd-queued' }];
+      rigMove();
+      expect((await move()).status).toBe(200);
+      expect(propagateCancelledMock.mock.calls[0]![0]).toEqual([
+        { id: 'cmd-queued', type: 'software_install', payload: { deploymentId: 'dep-2' } },
+      ]);
     });
 
     it('propagates the SELECTED rows to the owning records on the SAME transaction', async () => {

@@ -1,7 +1,7 @@
 import { describe, expect, it, vi } from 'vitest';
 import { PgDialect } from 'drizzle-orm/pg-core';
 import type { SQL } from 'drizzle-orm';
-import { endWaitingRowsOfDevice, lockPendingRowsOfDevice, lockRowsOfDevice } from './softwareDeploymentDeviceExit';
+import { endWaitingRowsOfDevice, lockPendingRowsOfDevice, lockPendingRowsOfDevices, lockRowsOfDevice } from './softwareDeploymentDeviceExit';
 
 // The locks, and what they hold off, are proven on real Postgres, in
 // `__tests__/integration/softwareDeploymentDeviceExit.integration.test.ts`.
@@ -49,6 +49,8 @@ describe('the locks alone', () => {
     const { tx, locked } = transaction([]);
     await lockPendingRowsOfDevice(tx, DEVICE);
     await lockRowsOfDevice(tx, DEVICE);
-    expect(locked.map(params)).toEqual([[DEVICE, 'pending'], [DEVICE]]);
+    await lockPendingRowsOfDevices(tx, [DEVICE, 'other']);
+    // Two devices: one statement over both.
+    expect(locked.map(params)).toEqual([[DEVICE, 'pending'], [DEVICE], [DEVICE, 'other', 'pending']]);
   });
 });

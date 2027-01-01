@@ -82,7 +82,7 @@ export async function decommissionDeviceInTransaction(
     );
 
   const decommissionCancelledAt = new Date();
-  await tx
+  const cancelledIds = new Set((await tx
     .update(deviceCommands)
     .set({
       status: 'cancelled',
@@ -101,14 +101,17 @@ export async function decommissionDeviceInTransaction(
         ne(deviceCommands.type, 'self_uninstall'),
         ne(deviceCommands.type, 'release_containment'),
       ),
-    );
+    )
+    .returning({ id: deviceCommands.id })).map((row) => row.id));
 
   // Terminalise the OWNING records in the same transaction — otherwise a
   // cancelled command strands its script_executions / deployment_results
   // row `pending` forever (the command reaper only scans pending/sent
   // COMMANDS, and this one is already terminal).
+  // Only what the UPDATE changed: a command that a claim took after the read is
+  // with the agent, and its owning record waits for the answer.
   await propagateCancelledDeviceCommands(
-    cancelledOnDecommission.map((row) => ({
+    cancelledOnDecommission.filter((row) => cancelledIds.has(row.id)).map((row) => ({
       id: row.id,
       type: row.type,
       payload: row.payload as Record<string, unknown> | null,

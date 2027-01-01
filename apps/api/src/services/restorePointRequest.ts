@@ -7,6 +7,7 @@ import {
   type RestorePointTrigger,
 } from '@breeze/shared';
 import { db, runOutsideDbContext, withDbTransactionIfHeld, withSystemDbAccessContext } from '../db';
+import { tightenLockTimeout } from '../db/lockTimeout';
 import { deviceCommands, devices } from '../db/schema';
 import { deviceRestorePointAttempts } from '../db/schema/deviceRestorePointAttempts';
 import type { DeliveryRefreshContext } from './commandDeliveryRefusal';
@@ -99,14 +100,22 @@ export async function buildRestorePointRequest(
   // Windows-only, decided server-side. The agent's own !windows no-op is
   // defence in depth, not the gate.
   if (!isWindowsOsType(input.osType)) return null;
+  return buildAndRecord(input, inFreshTransaction);
+}
 
-  return runOutsideDbContext(() =>
-    withSystemDbAccessContext(async () => {
-      const block = await decideRestorePointBlock(input);
-      if (block) await insertRequestedRow(block, input);
-      return block;
-    }),
-  );
+type RunInTransaction = <T>(work: () => Promise<T>) => Promise<T>;
+
+const inFreshTransaction: RunInTransaction = (work) => runOutsideDbContext(() => withSystemDbAccessContext(work));
+
+function buildAndRecord(
+  input: BuildRestorePointRequestInput,
+  run: RunInTransaction,
+): Promise<RestorePointRequestBlock | null> {
+  return run(async () => {
+    const block = await decideRestorePointBlock(input);
+    if (block) await insertRequestedRow(block, input);
+    return block;
+  });
 }
 
 /**
@@ -237,7 +246,7 @@ export async function discardRestorePointRequest(
   block: RestorePointRequestBlock | null,
 ): Promise<void> {
   if (!block?.enabled) return;
-  await discardRequestedRow(block, (work) => runOutsideDbContext(() => withSystemDbAccessContext(work)));
+  await discardRequestedRow(block, inFreshTransaction);
 }
 
 /**
@@ -329,20 +338,33 @@ export function isStaleRestorePointPayload(payload: unknown, now: Date): boolean
   return block !== null && isRestorePointBlockStale(block, now);
 }
 
+/** How long the refresh at delivery waits for a lock. */
+export const RESTORE_POINT_REFRESH_LOCK_TIMEOUT_MS = 2000;
+
+/**
+ * A fresh transaction beside a delivery pass, which can still hold the claimed
+ * commands. A path of the device (a decommission, a move) that holds the device
+ * and waits for such a command would make this one wait for the device, and
+ * Postgres cannot see that the pass waits for this one. So the wait has an end:
+ * the refresh fails, the command is released, and the path goes on.
+ */
+const besideDelivery: RunInTransaction = (work) => inFreshTransaction(async () => {
+  await tightenLockTimeout(db, RESTORE_POINT_REFRESH_LOCK_TIMEOUT_MS);
+  return work();
+});
+
 /** Terminalise a still-`requested` row whose snapshot expired before delivery. */
 export async function supersedeStaleRestorePoint(requestId: string): Promise<void> {
-  await runOutsideDbContext(() =>
-    withSystemDbAccessContext(async () => {
-      await db
-        .update(deviceRestorePointAttempts)
-        .set({ status: 'failed', message: RESTORE_POINT_SUPERSEDED_MESSAGE })
-        .where(and(
-          eq(deviceRestorePointAttempts.requestId, requestId),
-          eq(deviceRestorePointAttempts.status, 'requested'),
-        ))
-        .returning({ id: deviceRestorePointAttempts.id });
-    }),
-  );
+  await besideDelivery(async () => {
+    await db
+      .update(deviceRestorePointAttempts)
+      .set({ status: 'failed', message: RESTORE_POINT_SUPERSEDED_MESSAGE })
+      .where(and(
+        eq(deviceRestorePointAttempts.requestId, requestId),
+        eq(deviceRestorePointAttempts.status, 'requested'),
+      ))
+      .returning({ id: deviceRestorePointAttempts.id });
+  });
 }
 
 function stringOrNull(value: unknown): string | null {
@@ -385,7 +407,7 @@ export async function refreshRestorePointForDelivery(
   );
   if (!device) throw new Error(`restore-point refresh: device ${ctx.deviceId} not found`);
 
-  const fresh = await buildRestorePointRequest({
+  const fresh = isWindowsOsType(device.osType) ? await buildAndRecord({
     deviceId: ctx.deviceId,
     orgId: device.orgId,
     osType: device.osType,
@@ -400,12 +422,12 @@ export async function refreshRestorePointForDelivery(
     scriptExecutionId: stringOrNull(payload.executionId),
     softwareDeploymentId: stringOrNull(payload.deploymentId),
     patchJobId: stringOrNull(payload.patchJobId),
-  });
+  }, besideDelivery) : null;
 
   try {
     await persistRestorePointKey(ctx.commandId, ctx.claimedAt, fresh);
   } catch (err) {
-    await discardRestorePointRequest(fresh);
+    if (fresh?.enabled) await discardRequestedRow(fresh, besideDelivery);
     throw err;
   }
 

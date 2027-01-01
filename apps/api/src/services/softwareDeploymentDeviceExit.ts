@@ -39,6 +39,11 @@ export function lockPendingRowsOfDevice(tx: RowLocker, deviceId: string): Promis
   return lockInstallRowsWhere(tx, and(eq(deploymentResults.deviceId, deviceId), eq(deploymentResults.status, 'pending')));
 }
 
+/** The same for several devices, for a transaction that goes on with one after the other: one statement, by id over all of them. */
+export function lockPendingRowsOfDevices(tx: RowLocker, deviceIds: string[]): Promise<InstallRow[]> {
+  return lockInstallRowsWhere(tx, and(inArray(deploymentResults.deviceId, deviceIds), eq(deploymentResults.status, 'pending')));
+}
+
 /**
  * Every row of the device, also the ended ones: for the deletion, which removes
  * them all. A late answer to an ended install locks its row before its command

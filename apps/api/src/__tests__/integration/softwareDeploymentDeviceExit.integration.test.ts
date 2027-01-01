@@ -17,27 +17,36 @@
  *     src/__tests__/integration/softwareDeploymentDeviceExit.integration.test.ts
  */
 import './setup';
+import { randomUUID } from 'node:crypto';
 import { and, eq, ne, sql } from 'drizzle-orm';
 import { Hono } from 'hono';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { db, withDbAccessContext, withSystemDbAccessContext, type DbAccessContext } from '../../db';
-import { deploymentResults, deviceCommands, devices, softwareDeployments } from '../../db/schema';
+import {
+  configPolicyAssignments, configPolicyFeatureLinks, configurationPolicies, deploymentResults, deviceCommands, devices, softwareDeployments,
+} from '../../db/schema';
+import { deviceRestorePointAttempts } from '../../db/schema/deviceRestorePointAttempts';
 import type { AuthContext } from '../../middleware/auth';
 import { createAgentWsHandlers } from '../../routes/agentWs';
 import { commandsRoutes } from '../../routes/agents/commands';
 import { claimPendingCommandForDelivery } from '../../services/commandDispatch';
+import { deliveryRefreshers } from '../../services/commandDelivery';
 import { decommissionDeviceInTransaction } from '../../services/deviceDecommission';
 import { deleteDeviceCascade } from '../../services/deviceDeletion';
 import { runInstallIncarnationBoundary } from '../../services/deviceInstallBoundary';
 import { moveDeviceOrgInTransaction } from '../../services/deviceOrgMove/moveDeviceOrgInTransaction';
+import { confirmRebindIntent } from '../../services/deviceReattach/confirm';
+import { requestDeviceReattach } from '../../services/deviceReattach/requestIntent';
+import { stageRebindIntent } from '../../services/deviceReattach/stage';
 import { cancelSoftwareDeployment } from '../../services/softwareDeploymentLifecycle';
 import { softwareDeploymentStatusSql } from '../../services/softwareDeploymentQueries';
 import { createUser, deviceAgentId } from './db-utils';
+import { seedAgentDevice, seedReattachTenant, silentTarget, stagedSet, targetVersionOf } from './deviceReattachFixtures';
 import {
   backendPid, commandOf, endOpenPaths, endsWithoutWaiting, holdOpen, isHeld, onlyWaiterFor, rowOf, started, startUntilItWaits,
 } from './helpers/heldLocks';
 import {
-  createPolicyWindowDeployment, expectRowLockedBeforeCommand, seedWindowOrganizations, type PolicyWindowRow,
+  createPolicyWindowDeployment, createWindowOrganization, expectRowLockedBeforeCommand, seedWindowOrganizations, type PolicyWindowRow,
   type PolicyWindowRowState, type WindowOrganization,
 } from './policyWindowDeployment.fixtures';
 import { getTestDb } from './setup';
@@ -128,6 +137,17 @@ const orgContext = (orgId: string): DbAccessContext => ({
   scope: 'organization', orgId, accessibleOrgIds: [orgId], accessiblePartnerIds: [], currentPartnerId: null,
 });
 const noSocket = { send: () => {} } as never;
+/** The routes of the agent, called as the device in the organization it is in now. */
+async function agentRoutes(deviceId: string): Promise<{ app: Hono; agentId: string }> {
+  const { agentId, orgId, siteId } = (await device(deviceId))!;
+  const app = new Hono();
+  app.use('*', async (c, next) => {
+    c.set('agent' as never, { installIncarnation: 1, deviceId, agentId, orgId, partnerId, siteId, role: 'agent' } as never);
+    await withDbAccessContext(orgContext(orgId), next);
+  });
+  app.route('/agents', commandsRoutes);
+  return { app, agentId };
+}
 type Answer = (install: Install) => Promise<() => Promise<unknown>>;
 /** Each transport, made ready: what it returns is the answer alone. */
 const ANSWERS: Record<'websocket' | 'rest', Answer> = {
@@ -147,15 +167,7 @@ const ANSWERS: Record<'websocket' | 'rest', Answer> = {
     };
   },
   rest: async (install) => {
-    const agentId = await deviceAgentId(install.deviceId);
-    const app = new Hono();
-    app.use('*', async (c, next) => {
-      c.set('agent' as never, {
-        installIncarnation: 1, deviceId: install.deviceId, agentId, orgId: first.orgId, partnerId, siteId: first.siteIds[0], role: 'agent',
-      } as never);
-      await withDbAccessContext(orgContext(first.orgId), next);
-    });
-    app.route('/agents', commandsRoutes);
+    const { app, agentId } = await agentRoutes(install.deviceId);
     return async () => (await app.request(`/agents/${agentId}/commands/${install.commandId}/result`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
@@ -383,8 +395,9 @@ describe('a path of the device beside another path on the same install', () => {
       await claimed.release();
       await exit;
       if (path === 'deletion' || path === 'new agent') return expectEndedBy(path, install);
-      // The agent has the command: neither path takes it back.
+      // The agent has the command: neither path takes it back, and its row waits for the answer.
       expect((await command(install.commandId))!.status).toBe('sent');
+      expect(await result(install.resultId)).toMatchObject({ status: 'pending', errorMessage: null, completedAt: null });
     });
 
     runDb(`${path} and a claim that refuses the install, the claim first`, async () => {
@@ -414,4 +427,204 @@ describe('a path of the device beside another path on the same install', () => {
       await expectEndedBy('deletion', install);
     }
   });
+});
+
+// ── An install that the agent has just taken ────────────────────────────────
+
+describe('a claim in the middle', () => {
+  for (const path of ['move', 'decommission'] as const) {
+    runDb(`${path}: the claimed install takes its later answer, the queued one ends`, async () => {
+      const [claimed, queued] = (await deviceWith('queued', 'queued')) as [Install, Install];
+      const open = await holdOpen(claim(claimed));
+      expect(open.value).toMatchObject({ status: 'claimed' });
+      const [exit] = await startUntilItWaits(() => PATHS[path](claimed.deviceId));
+      await open.release();
+      await exit;
+      expect((await command(claimed.commandId))!.status).toBe('sent');
+      expect(await result(claimed.resultId)).toMatchObject({ status: 'pending', errorMessage: null, completedAt: null });
+      await expectEndedBy(path, queued);
+
+      expect(await (await ANSWERS.rest(claimed))()).toBe(200);
+      expect((await command(claimed.commandId))!.status).toBe('completed');
+      expect(await result(claimed.resultId)).toMatchObject({ status: 'completed', output: 'done' });
+    });
+  }
+});
+
+// ── A poll that renews a restore point ──────────────────────────────────────
+
+/** The organization asks for a restore point before every software install. */
+async function askForRestorePoints(orgId: string): Promise<void> {
+  const pg = getTestDb();
+  const [policy] = await pg.insert(configurationPolicies).values({ orgId, name: 'restore points', status: 'active' })
+    .returning({ id: configurationPolicies.id });
+  await pg.insert(configPolicyFeatureLinks).values({
+    configPolicyId: policy!.id, featureType: 'system_protection', inlineSettings: { beforeSoftwareInstall: true },
+  });
+  await pg.insert(configPolicyAssignments).values({ configPolicyId: policy!.id, level: 'organization', targetId: orgId, priority: 0 });
+}
+
+/** Gives the install a restore point request that has expired in the queue, with its row in the ledger. */
+async function withExpiredRestorePoint(install: Install): Promise<void> {
+  const requestId = randomUUID();
+  await getTestDb().insert(deviceRestorePointAttempts).values({
+    requestId, orgId: first.orgId, deviceId: install.deviceId, deviceCommandId: install.commandId, trigger: 'software_install', status: 'requested',
+  });
+  const block = {
+    v: 1, requestId, enabled: true, label: 'expired', policyRevision: '', resolvedAt: '2020-01-01T00:00:00.000Z', validUntil: '2020-01-02T00:00:00.000Z',
+  };
+  await getTestDb().update(deviceCommands)
+    .set({ payload: sql`jsonb_set(${deviceCommands.payload}, '{restorePoint}', ${JSON.stringify(block)}::jsonb)` })
+    .where(eq(deviceCommands.id, install.commandId));
+}
+
+/** A wait that Postgres does not see lasts for ever. So it is ended here, and the test fails. */
+async function endsInTime<T>(running: Promise<T>): Promise<T> {
+  let timer: NodeJS.Timeout | undefined;
+  const tooLate = new Promise<never>((_, reject) => {
+    timer = setTimeout(() => {
+      reject(new Error('the paths wait for each other'));
+      void getTestDb().execute(sql`
+        SELECT pg_terminate_backend(pid) FROM pg_catalog.pg_stat_activity WHERE cardinality(pg_blocking_pids(pid)) > 0`);
+    }, 10_000);
+  });
+  try {
+    return await Promise.race([running, tooLate]);
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+describe('a poll that renews an expired restore point', () => {
+  const shipped = deliveryRefreshers.software_install!;
+  afterEach(() => { deliveryRefreshers.software_install = shipped; });
+
+  /** A real poll that stops after its claim, before it renews the restore point of `install`. */
+  async function pollThatStopsBeforeRenewing(install: Install) {
+    let goOn!: () => void;
+    const gate = new Promise<void>((resolve) => { goOn = resolve; });
+    let stopped!: () => void;
+    const claimed = new Promise<void>((resolve) => { stopped = resolve; });
+    deliveryRefreshers.software_install = async (payload, ctx) => {
+      if (ctx.commandId === install.commandId) {
+        stopped();
+        await gate;
+      }
+      return shipped(payload, ctx);
+    };
+    const { app, agentId } = await agentRoutes(install.deviceId);
+    const answer = (async () => {
+      const response = await app.request(`/agents/${agentId}/commands`);
+      if (!response.ok) return [];
+      return ((await response.json()) as { commands: Array<{ id: string; payload: Record<string, unknown> }> }).commands;
+    })();
+    started.push(answer);
+    answer.catch(() => undefined);
+    await Promise.race([claimed, answer.then(() => { throw new Error('the poll did not renew the restore point'); })]);
+    return { answer, goOn };
+  }
+
+  runDb('alone, it delivers the install with a new restore point', async () => {
+    await askForRestorePoints(first.orgId);
+    const install = await oneInstall();
+    await withExpiredRestorePoint(install);
+    const poll = await pollThatStopsBeforeRenewing(install);
+    poll.goOn();
+    const [delivered] = await poll.answer;
+    expect(delivered).toMatchObject({ id: install.commandId, payload: { restorePoint: { enabled: true } } });
+    const attempts = await getTestDb().select().from(deviceRestorePointAttempts);
+    expect(attempts.map(({ status }) => status).sort()).toEqual(['failed', 'requested']);
+  });
+
+  for (const path of NAMES) {
+    runDb(`${path}: neither waits for ever, and no command is sent with a cancelled row`, async () => {
+      await askForRestorePoints(first.orgId);
+      const [expired, sibling] = (await deviceWith('queued', 'queued')) as [Install, Install];
+      await withExpiredRestorePoint(expired);
+      const poll = await pollThatStopsBeforeRenewing(expired);
+      let commands: Awaited<typeof poll.answer>;
+      try {
+        const [exit] = await startUntilItWaits(() => PATHS[path](expired.deviceId));
+        expect(await isHeld(deviceOf(expired.deviceId))).toBe(true);
+        poll.goOn();
+        [commands] = await endsInTime(Promise.all([poll.answer, exit!]));
+      } finally {
+        poll.goOn();
+      }
+      // An expired request is never delivered: the install was given back, and the path ended it.
+      const delivered = commands.map(({ id }) => id);
+      expect(delivered).not.toContain(expired.commandId);
+      await expectEndedBy(path, expired);
+      // The sibling is with the agent and waits for its answer, or the whole claim
+      // was undone (Postgres can end the poll, which needs the device to give a
+      // command back) and the path ended it too.
+      if (path === 'deletion' || path === 'new agent' || !delivered.includes(sibling.commandId)) return expectEndedBy(path, sibling);
+      expect((await command(sibling.commandId))!.status).toBe('sent');
+      expect(await result(sibling.resultId)).toMatchObject({ status: 'pending', errorMessage: null });
+    });
+  }
+});
+
+// ── Two devices in one transaction ──────────────────────────────────────────
+
+describe('a re-attach beside a cancel of a deployment that holds both devices', () => {
+  /** A staged re-attach, and one deployment with a row of the source and a queued install of the target. */
+  async function reattachInDeployment(sourceState: 'queued' | 'waiting') {
+    const tenant = await seedReattachTenant();
+    const org = await createWindowOrganization(tenant.partnerId);
+    const place = { orgId: org.orgId, siteId: org.siteIds[0] };
+    const source = await seedAgentDevice(place, { rebindProtocolVersion: 1 });
+    const target = await silentTarget(place);
+    const { deploymentId, rows } = await createPolicyWindowDeployment({ org, rows: [sourceState, 'queued'] });
+    // The source's row is the first one by id and in the table: a cancel takes it first.
+    const moved = [[source.id, `00000000${randomUUID().slice(8)}`], [target.id, `ffffffff${randomUUID().slice(8)}`]] as const;
+    const installs: Install[] = [];
+    for (const [index, [deviceId, resultId]] of moved.entries()) {
+      const row = rows[index]!;
+      await getTestDb().update(deploymentResults).set({ id: resultId, deviceId }).where(eq(deploymentResults.id, row.resultId));
+      if (row.commandId) await getTestDb().update(deviceCommands).set({ deviceId }).where(eq(deviceCommands.id, row.commandId));
+      installs.push({ ...row, resultId, deviceId, deploymentId } as Install);
+    }
+
+    const requested = await requestDeviceReattach({
+      actor: { userId: tenant.admin.id }, sourceDeviceId: source.id, targetDeviceId: target.id,
+      expectedEvidenceLevel: 'hint', restoreDecommissioned: false, confirmTargetName: target.hostname,
+      targetVersion: await targetVersionOf(target.id), stepUp: { kind: 'not_required' },
+    });
+    if (!requested.ok) throw new Error(`request refused: ${requested.code}`);
+    const set = stagedSet();
+    const stage = await stageRebindIntent({ caller: { deviceId: source.id, agentId: source.agentId }, intentId: requested.intent.id, ...set.hashes });
+    if (!stage.ok) throw new Error(`stage refused: ${stage.code}`);
+    const confirm = () => confirmRebindIntent({
+      sourceAgentId: source.agentId, token: set.tokens.confirmationToken,
+      assertion: { assertionTrusted: false, assertedVerified: false, assertedSerial: null },
+    });
+    const cancel = () => withDbAccessContext(orgContext(org.orgId), () => cancelSoftwareDeployment({
+      auth: { user: { id: tenant.admin.id }, scope: 'organization', orgId: org.orgId } as unknown as AuthContext,
+      permissions: undefined, orgId: org.orgId, deploymentId, payload: {}, audit: () => undefined,
+    }));
+    return { sourceRow: installs[0]!, targetRow: installs[1]!, confirm, cancel };
+  }
+
+  for (const sourceState of ['queued', 'waiting'] as const) {
+    runDb(`the re-attach first, the source ${sourceState}`, async () => {
+      const { sourceRow, targetRow, confirm, cancel } = await reattachInDeployment(sourceState);
+      const [confirmed, cancelled] = await oneBeforeTheOther(targetRow, confirm, cancel);
+      expect(confirmed).toMatchObject({ ok: true, replay: false });
+      expect(cancelled.status).toBe(200);
+      await expectEndedBy('new agent', targetRow);
+      if (sourceState === 'queued') return expectEndedBy('decommission', sourceRow);
+      expect(await result(sourceRow.resultId)).toMatchObject({ status: 'cancelled', errorMessage: DECOMMISSIONED });
+    });
+
+    runDb(`the cancel first, the source ${sourceState}`, async () => {
+      const { sourceRow, targetRow, confirm, cancel } = await reattachInDeployment(sourceState);
+      const [cancelled, confirmed] = await oneBeforeTheOther(targetRow, cancel, confirm);
+      expect(cancelled.status).toBe(200);
+      expect(confirmed).toMatchObject({ ok: true, replay: false });
+      for (const row of [sourceRow, targetRow]) {
+        expect(await result(row.resultId)).toMatchObject({ status: 'cancelled', errorMessage: null });
+      }
+    });
+  }
 });
