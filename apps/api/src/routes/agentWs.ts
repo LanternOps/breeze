@@ -11,6 +11,7 @@ import { dbWriteExpectingRows } from '../db/dbWriteExpectingRows';
 import { isStatementTimeoutError } from '../db/requestStatementTimeout';
 import { commandCasPriorStatusTags } from '../services/commandCasDiagnostics';
 import { devices, deviceCommands, discoveryJobs, scriptExecutions, scriptExecutionBatches, remoteSessions, backupJobs, restoreJobs, tunnelSessions, supportSessions, organizations, partners } from '../db/schema';
+import { noteUnrecordedAgentMessage } from '../services/agentSignalRefusals';
 import {
   handleTerminalOutput,
   getActiveTerminalSession,
@@ -5214,6 +5215,7 @@ function buildAgentWsHandlers(
         }
       } catch (error) {
         console.error(`Error processing message from agent ${agentId}:`, error);
+        noteUnrecordedAgentMessage(error); // not the agent's silence (#15963)
         ws.send(JSON.stringify({
           type: 'error',
           code: 'PROCESSING_ERROR',

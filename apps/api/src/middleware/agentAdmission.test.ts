@@ -13,6 +13,7 @@ import { metricsMiddleware } from '../routes/metrics';
 import { metricsRegistry } from '../services/metricsRegistry';
 import type { AdmissionDecision, AdmissionGate } from '../services/admission/admissionRuntime';
 import type { ClassifiedRequest } from '../services/admission/agentRouteClasses';
+import { readLastAgentSignalRefusal, resetAgentSignalRefusalsForTests } from '../services/agentSignalRefusals';
 import { agentAdmission } from './agentAdmission';
 import { requestPathLogger } from './requestPathLogger';
 
@@ -150,6 +151,7 @@ describe('agentAdmission', () => {
   });
 
   it('a refused WS upgrade never reaches the upgrade handler (Review Focus 1)', async () => {
+    resetAgentSignalRefusalsForTests();
     const upgrade = vi.fn((c: { text: (b: string) => Response }) => c.text('upgraded'));
     const app = new Hono();
     app.use('*', agentAdmission(() => ({
@@ -163,6 +165,8 @@ describe('agentAdmission', () => {
     expect(res.headers.get('retry-after')).toBe('11');
     expect(await res.json()).toMatchObject({ code: 'WS_UPGRADE_REFUSED', retryAfterSeconds: 11 });
     expect(upgrade).not.toHaveBeenCalled();
+    // The agent did try: that time is not its silence (#15963).
+    expect(await readLastAgentSignalRefusal()).not.toBeNull();
   });
 
   it('labels refused requests by route template in http_requests_total and the request log (Review Focus 4)', async () => {

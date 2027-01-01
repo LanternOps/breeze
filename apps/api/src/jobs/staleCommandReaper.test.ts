@@ -3,7 +3,8 @@ import { nudgeConnectionHealth } from '../services/connectionHealth/nudge';
 import { PgDialect } from 'drizzle-orm/pg-core';
 import { UNINSTALL_REASON_DEVICE_REMOVE } from '../services/deviceUninstallDrain';
 
-const { selectMock, updateMock, executeMock, deviceCommandsTable, restoreJobsTable, backupJobsTable, devicesTable, softwareDeploymentsTable, deploymentResultsTable, scriptExecutionsTable, scriptExecutionBatchesTable, queueBackupStopCommandMock, applyAutomationActionTerminalMock } = vi.hoisted(() => ({
+const { selectMock, updateMock, executeMock, deviceCommandsTable, restoreJobsTable, backupJobsTable, devicesTable, softwareDeploymentsTable, deploymentResultsTable, scriptExecutionsTable, scriptExecutionBatchesTable, queueBackupStopCommandMock, applyAutomationActionTerminalMock, readRefusalMock } = vi.hoisted(() => ({
+  readRefusalMock: vi.fn(),
   selectMock: vi.fn(),
   updateMock: vi.fn(),
   executeMock: vi.fn(),
@@ -131,6 +132,8 @@ vi.mock('../db/schema', async (importOriginal) => {
 vi.mock('../services/patchSettledInstalls', () => ({
   closeSettledPatchInstalls: () => withSystemMock(async () => 0),
 }));
+
+vi.mock('../services/agentSignalRefusals', () => ({ readLastAgentSignalRefusal: async () => (await readRefusalMock()) ?? null }));
 
 vi.mock('../services/redis', () => ({
   getRedisConnection: vi.fn(() => ({})),
@@ -1995,6 +1998,42 @@ describe('runStaleCommandReaperCycle — database unreachable before the backup 
     expect(after.backupJobs).toBe(0);
     expect(signalRecordingWindowStart()).toBe(RECOVERY);
     expect(setMock).not.toHaveBeenCalled();
+  });
+
+  it('agent signals that the API refused while this process could read the database are not silence, for both rules (#15963)', async () => {
+    const setMock = vi.fn((_values: Record<string, unknown>) => ({
+      where: vi.fn(() => ({ returning: vi.fn().mockResolvedValue([{ id: 'job-u' }]) })),
+    }));
+    updateMock.mockImplementation(() => ({ set: setMock }));
+    healthy();
+    resetSignalRecordingWindowForTests(0);
+    const lastRefusal = OUTAGE_START + 20 * MIN;
+    readRefusalMock.mockResolvedValue(lastRefusal);
+    const offline = { deviceStatus: 'offline', deviceLastSeenAt: new Date(OUTAGE_START) };
+    const cycle = async (ms: number, extra: Record<string, unknown> = {}) => {
+      vi.setSystemTime(ms);
+      selectMock.mockReturnValueOnce(selectChain([{ ...runningJob(OUTAGE_START, ms), ...extra }])).mockReturnValueOnce(selectChain([]));
+      return (await runStaleCommandReaperCycle()).backupJobs;
+    };
+    // 21 minutes without a signal, but the server turned the last one away a minute ago.
+    expect(await cycle(lastRefusal + MIN)).toBe(0);
+    expect(await cycle(lastRefusal + MIN, offline)).toBe(0);
+    expect(signalRecordingWindowStart()).toBe(lastRefusal);
+    // The same refusal is counted once, and each rule still gets its full limit after it.
+    expect(await cycle(lastRefusal + 9 * MIN, offline)).toBe(0);
+    expect(await cycle(lastRefusal + 14 * MIN)).toBe(0);
+    expect(await cycle(lastRefusal + 11 * MIN, offline)).toBe(1);
+    expect(await cycle(lastRefusal + 16 * MIN)).toBe(1);
+  });
+
+  it('a refusal before this process started does not widen its first window', async () => {
+    healthy();
+    resetSignalRecordingWindowForTests(null);
+    readRefusalMock.mockResolvedValue(OUTAGE_START);
+    vi.setSystemTime(RECOVERY);
+    selectMock.mockReturnValue(selectChain([]));
+    await runStaleCommandReaperCycle();
+    expect(signalRecordingWindowStart()).toBe(RECOVERY);
   });
 
   it('a non-database error from the wrapper leaves the window open (a bug must not hold every reap)', async () => {

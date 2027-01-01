@@ -25,6 +25,7 @@ import { getTunnelOriginConfig, type TunnelOriginConfig } from '../config/tunnel
 import { getAdmissionRuntime, type AdmissionGate } from '../services/admission/admissionRuntime';
 import { classifyAgentRequest } from '../services/admission/agentRouteClasses';
 import { releaseSetupSlotOnClose, type UpgradeSocket, type WsSetupSlot } from '../services/admission/wsUpgradeGate';
+import { noteAgentSignalRefused } from '../services/agentSignalRefusals';
 import { TUNNEL_SITE_ASSERTION_HEADER, decideTunnelHost } from './tunnelHostDispatch';
 
 declare module 'hono' {
@@ -85,6 +86,8 @@ export function agentAdmission(
 
     const decision = gate.decide(req);
     if (decision.action === 'shed') {
+      // Backup progress travels on this connection (#15963).
+      if (req.cls === 'ws_upgrade') noteAgentSignalRefused();
       c.set('admissionRouteLabel', req.label);
       c.set('rejectReason', req.cls === 'ws_upgrade' ? 'admission_ws_upgrade' : `admission_shed_${req.cls}`);
       c.header('Retry-After', String(decision.retryAfterSec));

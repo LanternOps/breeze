@@ -440,6 +440,7 @@ import {
 } from './services/readiness';
 import { createReadinessHandler } from './routes/readiness';
 import { dbSaturationResponse } from './middleware/dbSaturationResponse';
+import { noteRefusedAgentRequest } from './services/agentSignalRefusals';
 import { dbStatementTimeoutResponse } from './middleware/dbStatementTimeoutResponse';
 import { filterValueErrorResponse } from './middleware/filterValueErrorResponse';
 import { httpExceptionResponse } from './middleware/httpExceptionResponse';
@@ -1415,7 +1416,10 @@ app.onError((err, c) => {
   // agents make one attempt per cycle instead of four, and keep saturation out
   // of Sentry (see middleware/dbSaturationResponse.ts).
   const saturated = dbSaturationResponse(err, c);
-  if (saturated) return saturated;
+  if (saturated) {
+    noteRefusedAgentRequest(c.req.method, c.req.path); // not the agent's silence (#15963)
+    return saturated;
+  }
 
   // A statement in a request transaction ran past DB_REQUEST_STATEMENT_TIMEOUT_MS
   // and Postgres cancelled it: answer 503 DB_STATEMENT_TIMEOUT instead of a
