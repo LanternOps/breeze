@@ -1,11 +1,16 @@
-import { fireEvent, render, screen, within } from '@testing-library/react';
+import { cleanup, fireEvent, render, screen, within } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import '@/lib/i18n';
 
 const fetchWithAuth = vi.fn();
+const viewer = vi.hoisted(() => {
+  const claims = btoa(JSON.stringify({ scope: 'partner' }));
+  return { user: { permissions: [{ resource: '*', action: '*' }] }, tokens: { accessToken: `x.${claims}.x` } };
+});
 vi.mock('../../stores/auth', () => ({
   registerOrgIdProvider: vi.fn(),
+  useAuthStore: (select: (state: unknown) => unknown) => select(viewer),
   fetchWithAuth: (...args: unknown[]) => fetchWithAuth(...args),
 }));
 
@@ -31,6 +36,9 @@ async function open(rows: unknown[]) {
   await screen.findByTestId('approvals-recent-row-appr-0');
 }
 
+// The filter, the order and the open part of the page stand in the address.
+beforeEach(() => window.history.replaceState(null, '', '/'));
+
 describe('Recent approvals', () => {
   beforeEach(() => fetchWithAuth.mockReset());
 
@@ -42,6 +50,28 @@ describe('Recent approvals', () => {
       expect(line.getByRole('link', { name: /T-2026-0042/ })).toHaveAttribute('href', '/tickets/tick-1');
       expect(line.getByRole('link', { name: 'Acme Dental' })).toHaveAttribute('href', '/organizations/org-1');
     }
+  });
+
+  it('names them as text for a person who may open none of them', async () => {
+    const all = viewer.user.permissions;
+    viewer.user.permissions = [{ resource: 'approvals', action: 'decide' }];
+    try {
+      await open([row(0)]);
+      const line = screen.getByTestId('approvals-recent-row-appr-0');
+      expect(line).toHaveTextContent(/Acme Dental.*KIOSK-01.*T-2026-0042/);
+      expect(within(line).queryByRole('link')).toBeNull();
+    } finally {
+      viewer.user.permissions = all;
+    }
+  });
+
+  it('is open again when the person comes back from a record', async () => {
+    await open([row(0)]);
+    cleanup();
+    render(<RecentApprovals />);
+    expect(await screen.findByTestId('approvals-recent-row-appr-0')).toBeInTheDocument();
+    fireEvent.click(screen.getByTestId('approvals-recent-toggle'));
+    expect(window.location.hash).toBe('');
   });
 
   it('a request about neither has no link to one', async () => {

@@ -11,7 +11,7 @@
   },
   "requestedBy": "Demandé par {{client}}",
   "proposedByAgent": "Proposé par {{agent}} (agent d’IA)",
-  "targetDevice": "Appareil ciblé : {{hostname}}",
+  "targetDevice": "Appareil ciblé : <device/>",
   "removalDevices": {
     "heading_one": "{{count}} appareil dans {{org}} :",
     "heading_other": "{{count}} appareils dans {{org}} :",
@@ -114,7 +114,7 @@
     "codeUnavailable": "Les codes ne peuvent pas être vérifiés pour le moment. Réessayez dans un instant.",
     "codeNotPermitted": "Votre organisation n'autorise pas les codes d'application d'authentification pour cette action. Fermez la session, rouvrez-la avec votre deuxième facteur, puis approuvez.",
     "reauthRequired": "Il s'agit d'une demande critique. Confirmez qu'il s'agit bien de vous avec votre mot de passe ou un code de votre application d'authentification, puis approuvez de nouveau.",
-    "reauthElsewhere": "Il s'agit d'une demande critique. Approuvez-la depuis la page Approbations, où vous pouvez confirmer votre mot de passe ou un code de votre application d'authentification.",
+    "reauthElsewhere": "Il s'agit d'une demande critique. Approuvez-la depuis la page Approbations d'actions, où vous pouvez confirmer votre mot de passe ou un code de votre application d'authentification.",
     "passwordRejected": "Ce mot de passe n'a pas été accepté. Vérifiez-le et réessayez.",
     "passwordThrottled": "Trop de tentatives de mot de passe. Attendez quelques minutes et réessayez.",
     "passwordUnavailable": "Votre mot de passe ne peut pas être vérifié pour le moment. Réessayez dans un instant.",

@@ -470,7 +470,7 @@
     "feedbackFailed": "No se pudo registrar el comentario",
     "feedbackBy": "Comentario de {{name}}",
     "hideNoise": "Ocultar ruido marcado por IA",
-    "suggestionPending": "La IA sugirió una acción — revisar en Aprobaciones",
+    "suggestionPending": "La IA sugirió una acción — revisar en Aprobaciones de acciones",
     "none": "Aún no hay veredicto de IA"
   },
   "alertsPage": {

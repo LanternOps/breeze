@@ -670,8 +670,8 @@
       "title": "Genehmigung erforderlich",
       "approve": "Genehmigen",
       "reject": "Ablehnen",
-      "policyRefused": "Die Genehmigungsrichtlinie Ihrer Organisation verlangt für diese Aktion eine stärkere Verifizierung. Sie wartet weiterhin: Genehmigen Sie sie auf der Seite „Genehmigungen“.",
-      "openInApprovals": "In Genehmigungen öffnen"
+      "policyRefused": "Die Genehmigungsrichtlinie Ihrer Organisation verlangt für diese Aktion eine stärkere Verifizierung. Sie wartet weiterhin: Genehmigen Sie sie auf der Seite „Aktionsfreigaben“.",
+      "openInApprovals": "In Aktionsfreigaben öffnen"
     },
     "empty": {
       "title": "Breeze AI",
@@ -1500,7 +1500,7 @@
     "noDevices": "Kein für Sie sichtbares Zielgerät.",
     "visibleDevicesOnly": "Hier und unter „Läufe“ sind nur für Sie sichtbare Zielgeräte aufgeführt. Es kann weitere geben.",
     "deviceUnnamed": "Gerät ohne Namen",
-    "reviewInApprovals": "In Genehmigungen prüfen",
+    "reviewInApprovals": "In Aktionsfreigaben prüfen",
     "status": {
       "proposed": "Wartet auf Prüfung",
       "scan_rejected": "Vom Sicherheitsscan abgelehnt",

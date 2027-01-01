@@ -68,7 +68,7 @@ A flow that is enabled cannot be edited. Edit it while it is a draft, paused, or
 
 ## Pre-approving a step
 
-By default, any step that Breeze classifies as sensitive (Tier 3) stops the run and waits in the Approvals inbox. At enable time you can pre-approve certain steps so scheduled and event-driven runs do not wait for a person.
+By default, any step that Breeze classifies as sensitive (Tier 3) stops the run and waits in the Action approvals inbox. At enable time you can pre-approve certain steps so scheduled and event-driven runs do not wait for a person.
 
 A step can be pre-approved only when it is a **Run script** step and all of these hold:
 
@@ -102,7 +102,7 @@ The **Runs** tab lists the runs of the flow, newest first, with the number of al
 
 ## Approvals
 
-Sensitive steps that are not pre-approved park the run in **awaiting approval** and appear in the Approvals inbox. The card shows the flow name and the step, for example "Flow Disk cleanup" and "Step cleanup: run_script".
+Sensitive steps that are not pre-approved park the run in **awaiting approval** and appear in the Action approvals inbox. The card shows the flow name and the step, for example "Flow Disk cleanup" and "Step cleanup: run_script".
 
 - Supervised steps can be approved by an eligible approver, including the flow's delegator.
 - Four-eyes steps exclude the delegator and, for manual runs, the person who started the run. If the only eligible approver is one of those people, the run fails with `no_eligible_approvers` instead of approving itself.

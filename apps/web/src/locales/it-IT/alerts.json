@@ -470,7 +470,7 @@
     "feedbackFailed": "Impossibile registrare il feedback",
     "feedbackBy": "Feedback di {{name}}",
     "hideNoise": "Nascondi rumore segnalato dall'IA",
-    "suggestionPending": "L'IA ha suggerito un'azione — verifica in Approvazioni",
+    "suggestionPending": "L'IA ha suggerito un'azione — verifica in Approvazioni di azioni",
     "none": "Nessun verdetto IA per ora"
   },
   "alertsPage": {

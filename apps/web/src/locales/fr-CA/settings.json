@@ -3127,7 +3127,7 @@
       "actUnavailable": "Pas encore disponible pour cet agent.",
       "designerAct": "Activé",
       "designerActConsequence": "S'exécute selon un planning ou à la demande et rédige un Fleet Design. Ne modifie jamais un appareil.",
-      "shadowApprovalNotice": "Les propositions arrivent dans Approbations; approuver l'une d'elles l'exécute pour de vrai, ce n'est pas un essai."
+      "shadowApprovalNotice": "Les propositions arrivent dans Approbations d'actions; approuver l'une d'elles l'exécute pour de vrai, ce n'est pas un essai."
     },
     "allOrgs": "Toutes les organisations",
     "allOrgsHint": "À l’échelle du partenaire : s’applique à chaque organisation, sauf si une organisation la restreint.",
@@ -3653,7 +3653,7 @@
             "inconclusive": "Vérification non concluante",
             "skipped": "Vérification ignorée"
           },
-          "viewApproval": "Consulter dans Approbations"
+          "viewApproval": "Consulter dans Approbations d'actions"
         },
         "artifacts": {
           "title": "Fichiers produits par cette exécution",
@@ -3712,7 +3712,7 @@
         "intents": {
           "title": "Approbations liées",
           "empty": "Aucune approbation liée.",
-          "viewAll": "Consulter dans Approbations"
+          "viewAll": "Consulter dans Approbations d'actions"
         },
         "anomalyLink": "Anomalies d’appareils ouverts",
         "budget": {
@@ -4190,7 +4190,7 @@
       "readOnlyNote": "L’exécution préautorisée est désactivée dans ce déploiement; ces chiffres sont donnés à titre indicatif.",
       "byOrgTruncated": "Les {{limit}} premières organisations par nom sont affichées. Choisissez une seule organisation dans le sélecteur d’organisations pour voir les autres.",
       "thresholdPerOrgNote": "Chaque organisation résout son propre seuil d’habilitation : les exécutions vérifiées sont donc affichées ici sans cible. Choisissez une seule organisation dans le sélecteur d’organisations pour voir sa cible.",
-      "approvalsLink": "Suivre cette demande dans Approbations",
+      "approvalsLink": "Suivre cette demande dans Approbations d'actions",
       "ceilingHint": "Les clés au niveau du partenaire constituent un plafond, non une autorisation. L’agent de chaque organisation doit obtenir la clé séparément — par l’habilitation ou en modifiant l’agent de cette organisation.",
       "grantOnlyHint": "Les clés préautorisées d’un agent d’organisation ne sont accordées que par le panneau d’habilitation graduelle par un second approbateur, et elles y sont également révoquées.",
       "promote": "Promouvoir",
@@ -5520,10 +5520,10 @@
       "runsPerHourCount_other": "{{count}} exécutions par heure",
       "minuteCount_one": "{{count}} minute",
       "minuteCount_other": "{{count}} minutes",
-      "approvers_one": "{{roles}} est sollicité, par Approbations, messagerie et notification push mobile. La première décision l'emporte.",
-      "approvers_other": "{{roles}} sont sollicités, par Approbations, messagerie et notification push mobile. La première décision l'emporte.",
-      "approversCount_one": "{{count}} rôle est sollicité, par Approbations, messagerie et notification push mobile. La première décision l'emporte.",
-      "approversCount_other": "{{count}} rôles sont sollicités, par Approbations, messagerie et notification push mobile. La première décision l'emporte.",
+      "approvers_one": "{{roles}} est sollicité, par Approbations d'actions, messagerie et notification push mobile. La première décision l'emporte.",
+      "approvers_other": "{{roles}} sont sollicités, par Approbations d'actions, messagerie et notification push mobile. La première décision l'emporte.",
+      "approversCount_one": "{{count}} rôle est sollicité, par Approbations d'actions, messagerie et notification push mobile. La première décision l'emporte.",
+      "approversCount_other": "{{count}} rôles sont sollicités, par Approbations d'actions, messagerie et notification push mobile. La première décision l'emporte.",
       "scriptGateNote": "{{list}} ne s'exécutera sans intervention qu'une fois un script autorisé pour cet agent; d'ici là, une demande d'approbation est déclenchée.",
       "scriptsAuthorized_one": "{{count}} script est autorisé à s'exécuter sans intervention.",
       "scriptsAuthorized_other": "{{count}} scripts sont autorisés à s'exécuter sans intervention."
@@ -9165,7 +9165,7 @@
     "productDefault": "Valeur par défaut du produit ({{minutes}} minutes)",
     "range": "Choisissez {{min}}-{{max}} minutes.",
     "description": "Durée pendant laquelle un tour Breeze AI en cours attend qu'une personne approuve une action contrôlée (Tier 2/3) avant d'abandonner.",
-    "notForUnattendedNote": "Ceci n'est pas destiné au travail de nuit ou sans surveillance — le travail de longue durée passe par la file d'approbations, qui a son propre délai d'expiration.",
+    "notForUnattendedNote": "Ceci n'est pas destiné au travail de nuit ou sans surveillance — le travail de longue durée passe par Approbations d'actions, qui a son propre délai d'expiration.",
     "modeDescription": "Comment le clavardage Breeze AI demande une confirmation avant d'exécuter des actions protégées. S'applique qu'un plafond de dépenses soit défini ou non."
   },
   "orgAiApprovalTimeout": {

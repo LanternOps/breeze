@@ -2,7 +2,11 @@ import { render, screen, waitFor, fireEvent } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 const fetchWithAuth = vi.fn();
-vi.mock('../../stores/auth', () => ({ fetchWithAuth: (...args: unknown[]) => fetchWithAuth(...args) }));
+vi.mock('../../stores/auth', () => ({
+  registerOrgIdProvider: vi.fn(),
+  useAuthStore: (select: (state: unknown) => unknown) => select({ user: null }),
+  fetchWithAuth: (...args: unknown[]) => fetchWithAuth(...args),
+}));
 vi.mock('@/lib/utils', async (importOriginal) => ({
   ...(await importOriginal<typeof import('@/lib/utils')>()),
   formatRelativeTime: () => '2 minutes ago',
@@ -34,6 +38,9 @@ const mount = async (r: unknown) => {
   fireEvent.click(screen.getByTestId('approvals-recent-toggle'));
   return screen.findByTestId('approvals-recent-wisp-appr-1');
 };
+
+// The filter, the order and the open part of the page stand in the address.
+beforeEach(() => window.history.replaceState(null, '', '/'));
 
 describe('RecentApprovals: rows Wisp handled under policy (W03b)', () => {
   beforeEach(() => fetchWithAuth.mockReset());

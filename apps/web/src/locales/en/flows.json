@@ -322,7 +322,7 @@
     "title": "Flow run",
     "object": "flow run",
     "awaitingApproval": "This run is paused until someone approves a step.",
-    "openApprovals": "Open approvals",
+    "openApprovals": "Open Action approvals",
     "openRequest": "Open the request",
     "openRequestOfItem": "Open the request of {{step}}, item {{index}}",
     "cancel": {

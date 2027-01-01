@@ -322,7 +322,7 @@
     "title": "Akış çalıştırması",
     "object": "akış çalıştırması",
     "awaitingApproval": "Bu çalıştırma, biri bir adımı onaylayana kadar duraklatıldı.",
-    "openApprovals": "Onayları aç",
+    "openApprovals": "Eylem Onayları'nı aç",
     "openRequest": "İsteği aç",
     "openRequestOfItem": "{{step}} adımının {{index}}. öğesi için isteği aç",
     "cancel": {

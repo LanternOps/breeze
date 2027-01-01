@@ -3127,7 +3127,7 @@
       "actUnavailable": "Bu aracı için henüz kullanılamıyor.",
       "designerAct": "Açık",
       "designerActConsequence": "Zamanlamaya göre veya isteğe bağlı çalışır ve bir Fleet Design yazar. Hiçbir cihazı değiştirmez.",
-      "shadowApprovalNotice": "Öneriler Onaylar'a düşer; birini onaylamak onu gerçekten çalıştırır — deneme çalıştırması değildir."
+      "shadowApprovalNotice": "Öneriler Eylem Onayları'na düşer; birini onaylamak onu gerçekten çalıştırır — deneme çalıştırması değildir."
     },
     "allOrgs": "Tüm kuruluşlar",
     "allOrgsHint": "İş ortağı genelinde: bir kuruluş daraltmadığı sürece her kuruluş için geçerlidir.",
@@ -3653,7 +3653,7 @@
             "inconclusive": "Doğrulama belirsiz",
             "skipped": "Doğrulama atlandı"
           },
-          "viewApproval": "Onaylar'da incele"
+          "viewApproval": "Eylem Onayları'nda incele"
         },
         "artifacts": {
           "title": "Bu çalıştırmanın oluşturduğu dosyalar",
@@ -3712,7 +3712,7 @@
         "intents": {
           "title": "Bağlantılı onaylar",
           "empty": "Bağlantılı onay yok.",
-          "viewAll": "Onaylar'da incele"
+          "viewAll": "Eylem Onayları'nda incele"
         },
         "anomalyLink": "Açık cihaz anormallikleri",
         "budget": {
@@ -4190,7 +4190,7 @@
       "readOnlyNote": "Önceden yetkili çalıştırma bu kurulumda kapalı; bu sayılar yalnızca bilgi amaçlıdır.",
       "byOrgTruncated": "Ada göre ilk {{limit}} kuruluş gösteriliyor. Geri kalanını görmek için kuruluş seçiciden tek bir kuruluş seçin.",
       "thresholdPerOrgNote": "Her kuruluş kendi terfi eşiğini çözümler; bu nedenle doğrulanan çalışmalar burada hedefsiz gösterilir. Bir kuruluşun hedefini görmek için kuruluş seçiciden tek bir kuruluş seçin.",
-      "approvalsLink": "Bu isteği Onaylar bölümünde izleyin",
+      "approvalsLink": "Bu isteği Eylem Onayları bölümünde izleyin",
       "ceilingHint": "İş ortağı düzeyindeki anahtarlar bir tavandır, bir izin değildir. Her kuruluşun aracına anahtar ayrıca verilmelidir — kademeli yetkilendirmeyle ya da o kuruluşun aracını düzenleyerek.",
       "grantOnlyHint": "Bir kuruluş aracısındaki önceden yetkilendirilmiş anahtarlar yalnızca Kademeli Yetkilendirme panelinden ikinci bir onaylayan tarafından verilir ve iptalleri de orada yapılır.",
       "promote": "Yükselt",
@@ -5520,10 +5520,10 @@
       "runsPerHourCount_other": "saatte {{count}} çalıştırma",
       "minuteCount_one": "{{count}} dakika",
       "minuteCount_other": "{{count}} dakika",
-      "approvers_one": "Onaylar, sohbet ve mobil push aracılığıyla {{roles}} sorulur. İlk karar geçerli olur.",
-      "approvers_other": "Onaylar, sohbet ve mobil push aracılığıyla {{roles}} sorulur. İlk karar geçerli olur.",
-      "approversCount_one": "Onaylar, sohbet ve mobil push aracılığıyla {{count}} rol sorulur. İlk karar geçerli olur.",
-      "approversCount_other": "Onaylar, sohbet ve mobil push aracılığıyla {{count}} rol sorulur. İlk karar geçerli olur.",
+      "approvers_one": "Eylem Onayları, sohbet ve mobil push aracılığıyla {{roles}} sorulur. İlk karar geçerli olur.",
+      "approvers_other": "Eylem Onayları, sohbet ve mobil push aracılığıyla {{roles}} sorulur. İlk karar geçerli olur.",
+      "approversCount_one": "Eylem Onayları, sohbet ve mobil push aracılığıyla {{count}} rol sorulur. İlk karar geçerli olur.",
+      "approversCount_other": "Eylem Onayları, sohbet ve mobil push aracılığıyla {{count}} rol sorulur. İlk karar geçerli olur.",
       "scriptGateNote": "{{list}}, bu aracı için bir betik yetkilendirilene kadar gözetimsiz çalışmaz; o zamana kadar bir onay isteği oluşturur.",
       "scriptsAuthorized_one": "{{count}} betik gözetimsiz çalışmak üzere yetkilendirildi.",
       "scriptsAuthorized_other": "{{count}} betik gözetimsiz çalışmak üzere yetkilendirildi."
@@ -9165,7 +9165,7 @@
     "productDefault": "Ürün varsayılanı ({{minutes}} dakika)",
     "range": "{{min}}-{{max}} dakika arasında seçin.",
     "description": "Canlı bir Breeze AI turunun, kısıtlı (Katman 2/3) bir eylemi birinin onaylamasını vazgeçmeden önce ne kadar bekleyeceği.",
-    "notForUnattendedNote": "Bu, gece boyu veya gözetimsiz çalışmalar için değildir — uzun süreli çalışmalar kendi son kullanma tarihine sahip Onaylar kuyruğundan geçer.",
+    "notForUnattendedNote": "Bu, gece boyu veya gözetimsiz çalışmalar için değildir — uzun süreli çalışmalar kendi son kullanma tarihine sahip Eylem Onayları'ndan geçer.",
     "modeDescription": "Breeze AI sohbetinin korumalı eylemleri çalıştırmadan önce nasıl onay istediği. Harcama sınırı ayarlanmış olsun ya da olmasın uygulanır."
   },
   "orgAiApprovalTimeout": {

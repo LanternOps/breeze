@@ -470,7 +470,7 @@
     "feedbackFailed": "Failed to record feedback",
     "feedbackBy": "Feedback by {{name}}",
     "hideNoise": "Hide AI-flagged noise",
-    "suggestionPending": "AI suggested an action — review in Approvals",
+    "suggestionPending": "AI suggested an action — review in Action approvals",
     "none": "No AI verdict yet"
   },
   "alertsPage": {

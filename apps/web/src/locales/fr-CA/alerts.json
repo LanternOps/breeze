@@ -470,7 +470,7 @@
     "feedbackFailed": "Impossible d'enregistrer le commentaire",
     "feedbackBy": "Commentaire de {{name}}",
     "hideNoise": "Masquer le bruit signalé par l'IA",
-    "suggestionPending": "L'IA a suggéré une action — à vérifier dans Approbations",
+    "suggestionPending": "L'IA a suggéré une action — à vérifier dans Approbations d'actions",
     "none": "Aucun verdict de l'IA pour l'instant"
   },
   "alertsPage": {

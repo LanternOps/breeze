@@ -470,7 +470,7 @@
     "feedbackFailed": "Geri bildirim kaydedilemedi",
     "feedbackBy": "Geri bildiren: {{name}}",
     "hideNoise": "Yapay zeka tarafından işaretlenen gürültüyü gizle",
-    "suggestionPending": "Yapay zeka bir eylem önerdi — Onaylar'da inceleyin",
+    "suggestionPending": "Yapay zeka bir eylem önerdi — Eylem Onayları'nda inceleyin",
     "none": "Henüz yapay zeka değerlendirmesi yok"
   },
   "alertsPage": {

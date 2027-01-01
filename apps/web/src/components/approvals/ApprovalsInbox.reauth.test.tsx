@@ -138,6 +138,9 @@ beforeEach(() => {
   fetchMock.mockResolvedValue(response({ approvals: [criticalCard], nextCursor: null }));
 });
 
+// The filter, the order and the open part of the page stand in the address.
+beforeEach(() => window.history.replaceState(null, '', '/'));
+
 describe('ApprovalsInbox — critical re-auth (#13133)', () => {
   it('a critical four-eyes card asks for the password up front and sends it with the approve', async () => {
     render(<ApprovalsInbox />);

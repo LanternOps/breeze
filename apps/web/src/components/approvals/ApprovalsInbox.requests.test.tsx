@@ -99,6 +99,9 @@ beforeEach(() => {
 /** Lets every queued microtask/effect settle so a fetch that WOULD fire has. */
 const settle = () => new Promise((resolve) => setTimeout(resolve, 20));
 
+// The filter, the order and the open part of the page stand in the address.
+beforeEach(() => window.history.replaceState(null, '', '/'));
+
 describe('ApprovalsInbox — request count on load (#9939)', () => {
   it('fires no graduation GETs while policy-decide is dark', async () => {
     render(<ApprovalsInbox />);
