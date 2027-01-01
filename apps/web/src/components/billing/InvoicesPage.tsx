@@ -732,7 +732,7 @@ export function InvoicesPage({ lockedOrgId }: InvoicesPageProps = {}) {
         title={t('invoicesPage.dialog.title')}
         labelledBy="invoices-assemble-title"
         maxWidth="lg"
-        className="p-6"
+        className="max-h-[90vh] overflow-y-auto p-6"
       >
         <div className="space-y-4" data-testid="invoices-assemble-dialog">
           <div>

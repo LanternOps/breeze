@@ -2529,8 +2529,8 @@
     "listLabel": "Saisies de temps sans taux horaire",
     "hours": "Heures : {{hours}}",
     "setRate": "Définir le taux",
-    "setRateFor": "Définir le taux pour {{description}}",
-    "whoCan": "Vous ne pouvez pas définir certains de ces taux. Un administrateur peut tous les définir. Un technicien dont le rôle permet de gérer la facturation des saisies de temps peut définir ceux de ses propres saisies."
+    "setRateFor": "Définir le taux pour {{description}} (s’ouvre dans un nouvel onglet)",
+    "whoCan": "Un administrateur peut définir tous ces taux. Un technicien dont le rôle permet de gérer la facturation des saisies de temps peut définir ceux de ses propres saisies tant qu'elles ne sont pas approuvées."
   },
   "invoicesPage": {
     "leftOut": {

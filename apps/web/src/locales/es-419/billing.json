@@ -2529,8 +2529,8 @@
     "listLabel": "Registros de tiempo sin tarifa por hora",
     "hours": "Horas: {{hours}}",
     "setRate": "Definir tarifa",
-    "setRateFor": "Definir tarifa para {{description}}",
-    "whoCan": "No puedes definir algunas de estas tarifas. Un administrador puede definirlas todas. Un técnico cuyo rol permita administrar la facturación de los registros de tiempo puede definir las de sus propios registros."
+    "setRateFor": "Definir tarifa para {{description}} (se abre en una pestaña nueva)",
+    "whoCan": "Un administrador puede definir todas estas tarifas. Un técnico cuyo rol permita administrar la facturación de los registros de tiempo puede definir las de sus propios registros hasta que se aprueben."
   },
   "invoicesPage": {
     "leftOut": {

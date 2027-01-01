@@ -705,8 +705,8 @@ export default function InvoiceActions({ detail, onChanged, onDocumentDone, vari
         sendingLabel={isDraft ? t('invoiceActions.issuing') : t('invoiceActions.resending')}
         defaultDeviceAppendix={invoice.deviceAppendix ?? partnerDeviceAppendix}
         onRetryDeviceAppendix={() => void loadPartnerDeviceAppendix()}
-        // Null = nothing is said of paying: the answer did not say, or nothing is owed any more.
-        onlinePayment={isDraft || Number(invoice.balance) > 0 ? detail.stripeConnected : null}
+        // Null = nothing is said of paying: the answer did not say, or nothing is owed.
+        onlinePayment={Number(isDraft ? issueTotals.total : invoice.balance) > 0 ? detail.stripeConnected : null}
         canConnectPayments={can('billing', 'manage')}
         stale={stale}
         onRetryStale={() => refresh()}

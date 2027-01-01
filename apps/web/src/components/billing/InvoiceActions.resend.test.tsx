@@ -409,6 +409,18 @@ describe('InvoiceActions — what the message says about paying online', () => {
     expect(note()).not.toHaveTextContent(PAY);
   });
 
+  it('a draft promises payment for its own total, and not when it comes to nothing', async () => {
+    const draft = { status: 'draft', invoiceNumber: null, sentAt: null } as const;
+    const { unmount } = render(<InvoiceActions detail={detail(draft, { stripeConnected: true })} variant="rail" />);
+    fireEvent.click(screen.getByTestId('invoice-issue-send'));
+    expect(await screen.findByTestId('invoice-send-paylink-note')).toHaveTextContent(PAY);
+    unmount();
+    const free = { ...line, unitPrice: '0.00', lineTotal: '0.00' };
+    render(<InvoiceActions detail={detail(draft, { stripeConnected: true, lines: [free] })} variant="rail" />);
+    fireEvent.click(screen.getByTestId('invoice-issue-send'));
+    expect(await screen.findByTestId('invoice-send-paylink-note')).not.toHaveTextContent(PAY);
+  });
+
   it('a draft says it too, and someone without the billing right sees who can connect a provider', async () => {
     state.permissions = [{ resource: 'invoices', action: 'send' }];
     render(<InvoiceActions detail={detail({ status: 'draft', invoiceNumber: null, sentAt: null }, { stripeConnected: false })} variant="rail" />);

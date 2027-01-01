@@ -4,6 +4,7 @@ import { useJwtClaims } from '../../../lib/authScope';
 import { formatDate } from '../../../lib/dateTimeFormat';
 import { formatNumber } from '../../../lib/i18n/format';
 import { usePermissions } from '../../../lib/permissions';
+import { claimSamePageHashClick } from '../../../lib/samePageHashClick';
 import { useAuthStore } from '../../../stores/auth';
 import type { MissingRateEntry } from '../../tickets/ticketWorkbenchTypes';
 import { timesheetWeekOf } from '../../time/timeEntryDay';
@@ -17,7 +18,8 @@ function timesheetHref({ day, technicianId, timeEntryId }: MissingRateEntry): st
 /**
  * Whose rate this person may set, by the rules of `PATCH /time-entries/:id`: it
  * is not open to an organization's own users, billing terms need their own
- * right, and the entry of a colleague needs an administrator.
+ * right, and the entry of a colleague needs an administrator. So does an approved
+ * entry, but the answer does not say whether an entry is approved.
  */
 function useMaySetRate(): (entry: MissingRateEntry) => boolean {
   const { can } = usePermissions();
@@ -62,6 +64,10 @@ export function MissingRateList({ entries, testIdPrefix }: {
             {maySetRate(entry) && (
               <a
                 href={timesheetHref(entry)}
+                // A tab of its own: several entries need a rate, and this list exists only here.
+                target="_blank"
+                rel="noopener noreferrer"
+                onClick={(event) => claimSamePageHashClick(event)}
                 aria-label={t('missingRate.setRateFor', { description: entry.description })}
                 className="shrink-0 font-medium text-primary-ink underline"
                 data-testid={`${testIdPrefix}-set-rate-${entry.timeEntryId}`}

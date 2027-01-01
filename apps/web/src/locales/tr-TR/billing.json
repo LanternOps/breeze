@@ -2529,8 +2529,8 @@
     "listLabel": "Saatlik ücreti olmayan zaman kayıtları",
     "hours": "Saat: {{hours}}",
     "setRate": "Ücret belirle",
-    "setRateFor": "{{description}} için ücret belirle",
-    "whoCan": "Bu ücretlerin bazılarını siz belirleyemezsiniz. Bir yönetici hepsini belirleyebilir. Rolü zaman kayıtlarının faturalamasını yönetmeye izin veren bir teknisyen kendi kayıtlarının ücretini belirleyebilir."
+    "setRateFor": "{{description}} için ücret belirle (yeni sekmede açılır)",
+    "whoCan": "Bu ücretlerin hepsini bir yönetici belirleyebilir. Rolü zaman kayıtlarının faturalamasını yönetmeye izin veren bir teknisyen, onaylanana kadar kendi kayıtlarının ücretini belirleyebilir."
   },
   "invoicesPage": {
     "leftOut": {

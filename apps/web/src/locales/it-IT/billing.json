@@ -2529,8 +2529,8 @@
     "listLabel": "Registrazioni di tempo senza tariffa oraria",
     "hours": "Ore: {{hours}}",
     "setRate": "Imposta tariffa",
-    "setRateFor": "Imposta tariffa per {{description}}",
-    "whoCan": "Non puoi impostare alcune di queste tariffe. Un amministratore può impostarle tutte. Un tecnico il cui ruolo consente di gestire la fatturazione delle registrazioni di tempo può impostare quelle delle proprie."
+    "setRateFor": "Imposta tariffa per {{description}} (si apre in una nuova scheda)",
+    "whoCan": "Un amministratore può impostare tutte queste tariffe. Un tecnico il cui ruolo consente di gestire la fatturazione delle registrazioni di tempo può impostare quelle delle proprie registrazioni finché non vengono approvate."
   },
   "invoicesPage": {
     "leftOut": {

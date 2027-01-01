@@ -2529,8 +2529,8 @@
     "listLabel": "Zeiteinträge ohne Stundensatz",
     "hours": "Stunden: {{hours}}",
     "setRate": "Satz festlegen",
-    "setRateFor": "Satz für {{description}} festlegen",
-    "whoCan": "Einige dieser Sätze können Sie nicht festlegen. Ein Administrator kann alle festlegen. Techniker, deren Rolle die Abrechnung von Zeiteinträgen verwalten darf, können die Sätze ihrer eigenen Einträge festlegen."
+    "setRateFor": "Satz für {{description}} festlegen (öffnet in einem neuen Tab)",
+    "whoCan": "Ein Administrator kann alle diese Sätze festlegen. Techniker, deren Rolle die Abrechnung von Zeiteinträgen verwalten darf, können die Sätze ihrer eigenen Einträge festlegen, solange diese nicht genehmigt sind."
   },
   "invoicesPage": {
     "leftOut": {

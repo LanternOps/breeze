@@ -2529,8 +2529,8 @@
     "listLabel": "Lançamentos de tempo sem valor por hora",
     "hours": "Horas: {{hours}}",
     "setRate": "Definir valor",
-    "setRateFor": "Definir valor para {{description}}",
-    "whoCan": "Você não pode definir alguns destes valores. Um administrador pode definir todos. Um técnico cuja função permita gerenciar o faturamento dos lançamentos de tempo pode definir os dos próprios lançamentos."
+    "setRateFor": "Definir valor para {{description}} (abre em uma nova aba)",
+    "whoCan": "Um administrador pode definir todos estes valores. Um técnico cuja função permita gerenciar o faturamento dos lançamentos de tempo pode definir os dos próprios lançamentos até que sejam aprovados."
   },
   "invoicesPage": {
     "leftOut": {

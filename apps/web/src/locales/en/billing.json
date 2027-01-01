@@ -2529,8 +2529,8 @@
     "listLabel": "Time entries with no hourly rate",
     "hours": "Hours: {{hours}}",
     "setRate": "Set rate",
-    "setRateFor": "Set rate for {{description}}",
-    "whoCan": "Some of these rates are not yours to set. An administrator can set them all. A technician whose role may manage billing for time entries can set the rates of their own."
+    "setRateFor": "Set rate for {{description}} (opens in a new tab)",
+    "whoCan": "An administrator can set all of these rates. A technician whose role may manage billing for time entries can set the rates of their own entries until those are approved."
   },
   "invoicesPage": {
     "leftOut": {

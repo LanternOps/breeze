@@ -74,16 +74,38 @@ describe('InvoicesPage — work that the draft left out', () => {
     await openAndAssemble();
     const link = await screen.findByTestId('invoices-left-out-set-rate-te-2');
     expect(link).toHaveAttribute('href', '/timesheet#week=2026-06-01&tech=tech-other&entry=te-2');
-    expect(link).toHaveAccessibleName(/Server move/);
+    expect(link).toHaveAccessibleName('Set rate for Server move (opens in a new tab)');
+    // The list exists only here: the next entry must still be there after the first rate.
+    expect(link).toHaveAttribute('target', '_blank');
   });
 
   it('reads the list again, so that the new draft is in it, and closes', async () => {
+    let answer!: (r: Response) => void;
+    assembleAnswer = () => new Promise((resolve) => { answer = resolve; });
     await openAndAssemble();
+    await waitFor(() => expect(assembleCalls()).toHaveLength(1));
+    const before = listCalls().length;
+    await act(async () => { answer(json({ data: DRAFT })); });
     await screen.findByTestId('invoices-left-out');
-    await waitFor(() => expect(listCalls().length).toBeGreaterThan(1));
+    await waitFor(() => expect(listCalls().length).toBeGreaterThan(before));
     fireEvent.click(screen.getByTestId('invoices-left-out-close'));
     expect(screen.queryByTestId('invoices-left-out')).toBeNull();
     expect(screen.getByTestId('invoices-page')).toBeInTheDocument();
+  });
+
+  it('moves the keyboard into the list, and back to "New invoice" when it closes', async () => {
+    render(<InvoicesPage />);
+    const opener = await screen.findByTestId('invoices-assemble-open');
+    opener.focus();
+    fireEvent.click(opener);
+    await waitFor(() => expect(within(screen.getByTestId('invoices-assemble-org')).getByText('Acme Corp')).toBeInTheDocument());
+    fireEvent.change(screen.getByTestId('invoices-assemble-org'), { target: { value: 'org-1' } });
+    await waitFor(() => expect(screen.getByRole('dialog')).toContainElement(document.activeElement as HTMLElement));
+    fireEvent.click(screen.getByTestId('invoices-assemble-submit'));
+    const list = await screen.findByTestId('invoices-left-out-missing-rate');
+    await waitFor(() => expect(list).toHaveFocus());
+    fireEvent.keyDown(list, { key: 'Escape' });
+    await waitFor(() => expect(opener).toHaveFocus());
   });
 
   it('names work in another currency and held hours in the same place', async () => {
