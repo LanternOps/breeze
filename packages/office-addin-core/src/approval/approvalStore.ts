@@ -101,6 +101,25 @@ function movedResult(toolUseId: string, reason: string): ToolResultBody {
   };
 }
 
+function expiredResult(toolUseId: string): ToolResultBody {
+  return {
+    toolUseId,
+    status: 'error',
+    output: {
+      error:
+        'Not applied: the user did not answer in time. Nothing was changed. If the change is still wanted, propose it again so the user can review it.',
+    },
+  };
+}
+
+/**
+ * How long Breeze waits for an answer to a proposed change, mirrored from
+ * CLIENT_MUTATING_TOOL_TIMEOUT_MS (apps/api/src/services/clientAiToolBridge.ts).
+ * Breeze says when it stops waiting; this covers a pane that could not hear it
+ * (the computer slept, the connection was gone).
+ */
+export const APPROVAL_WINDOW_MS = 300_000;
+
 let changeSeq = 0;
 function nextChangeId(): string {
   changeSeq += 1;
@@ -126,15 +145,21 @@ export type ApprovalDeps = {
    * swallowed (back-compat). The composition root (ChatController) binds this to
    * classify benign-vs-surfaced and route to the pane banner + a log. Without
    * it a rejected post would vanish: no banner, no log, and the parked SDK turn
-   * hangs until the 300s bridge timeout.
+   * hangs until the 300s bridge timeout. Gets the result too, so that it can be
+   * sent again; `status: 'success'` means that the document was changed.
    */
-  reportPostError?: (err: unknown) => void;
+  reportPostError?: (err: unknown, result: ToolResultBody) => void;
   /**
    * Told when a change is refused because its target moved since it was
    * proposed (see WritePreview.targetCheck), with the host's reason, so the
    * pane can tell the user and not only the model. OPTIONAL.
    */
   onTargetMoved?: (reason: string) => void;
+  /**
+   * Told when a change is not made because its time is over and Breeze has not
+   * said so: the connection or the turn may be gone. OPTIONAL.
+   */
+  onExpired?: () => void;
 };
 
 export class ApprovalStore {
@@ -162,6 +187,14 @@ export class ApprovalStore {
    * captured value against this and stops instead of landing in the new one.
    */
   private conversation = 0;
+  /** Requests that Breeze has closed: their change must not be made any more. */
+  private closed = new Set<string>();
+  /**
+   * Requests that were neither made nor refused yet: preview being built, card
+   * open, or target being checked. Each has a clock, for the case that Breeze
+   * never says that it stopped waiting.
+   */
+  private open = new Map<string, ReturnType<typeof setTimeout>>();
 
   constructor(private deps: ApprovalDeps) {}
 
@@ -182,10 +215,13 @@ export class ApprovalStore {
    * Office.js write has already happened, so we don't unwind it.
    */
   private async postResult(result: ToolResultBody): Promise<void> {
+    const conversation = this.conversation;
     try {
       await this.deps.postToolResult(result);
     } catch (err) {
-      this.deps.reportPostError?.(err);
+      // The pane moved to another conversation meanwhile: this result is not its own.
+      if (conversation !== this.conversation) return;
+      this.deps.reportPostError?.(err, result);
     }
   }
 
@@ -221,6 +257,11 @@ export class ApprovalStore {
     this.notify();
   }
 
+  /** Whether the change of this request was made in the document. */
+  wasApplied(toolUseId: string): boolean {
+    return this.applied.some((c) => c.toolUseId === toolUseId);
+  }
+
   isAutoApply(): boolean {
     return this.autoApply;
   }
@@ -240,12 +281,64 @@ export class ApprovalStore {
    */
   discardPending(): void {
     this.conversation += 1;
+    this.closed.clear();
+    for (const id of [...this.open.keys()]) this.finish(id);
     if (this.queue.length === 0) return;
     this.queue = [];
     this.notify();
   }
 
+  /**
+   * Breeze closed a request (it was answered, or Breeze stopped waiting): take
+   * its card away. Returns true when nobody had answered the card yet.
+   */
+  withdraw(toolUseId: string): boolean {
+    this.closed.add(toolUseId);
+    const wasOpen = this.finish(toolUseId);
+    this.take(toolUseId);
+    return wasOpen;
+  }
+
+  /** The answer is over: nothing waits for its changes any more. Returns true when one was still open. */
+  withdrawAll(): boolean {
+    const ids = [...this.open.keys()];
+    for (const id of ids) this.withdraw(id);
+    return ids.length > 0;
+  }
+
+  /** The request is made, refused or closed: stops its clock. Returns false when it was not open. */
+  private finish(toolUseId: string): boolean {
+    clearTimeout(this.open.get(toolUseId));
+    return this.open.delete(toolUseId);
+  }
+
+  /** Whether Breeze has closed this request. */
+  isClosed(toolUseId: string): boolean {
+    return this.closed.has(toolUseId);
+  }
+
+  /** Whether the change of a request that arrived at `requestedAt` may no longer be made. */
+  private isTooLate(toolUseId: string, requestedAt: number): boolean {
+    return this.closed.has(toolUseId) || Date.now() - requestedAt >= APPROVAL_WINDOW_MS;
+  }
+
+  private async refuseExpired(toolUseId: string): Promise<void> {
+    this.finish(toolUseId);
+    // Breeze closed the request itself: it knows, and the person was told then.
+    if (this.closed.has(toolUseId)) return;
+    this.deps.onExpired?.();
+    await this.postResult(expiredResult(toolUseId));
+  }
+
   async enqueue(request: ToolRequest): Promise<void> {
+    const requestedAt = Date.now();
+    this.open.set(
+      request.toolUseId,
+      setTimeout(() => {
+        // Breeze stopped waiting at the same moment, so there is nothing to report.
+        if (this.withdraw(request.toolUseId)) this.deps.onExpired?.();
+      }, APPROVAL_WINDOW_MS),
+    );
     let preview: WritePreview;
     const buildPreview = this.deps.buildPreview;
     const conversation = this.conversation;
@@ -257,7 +350,8 @@ export class ApprovalStore {
     try {
       preview = await buildPreview(request.toolName, request.input);
     } catch (err) {
-      if (conversation !== this.conversation) return;
+      // Another conversation, or Breeze closed the request meanwhile.
+      if (conversation !== this.conversation || !this.finish(request.toolUseId)) return;
       // Malformed input (bad address etc.): tell the model now instead of
       // rendering a broken card the user can't reason about. (Same in Auto
       // mode — a write we can't preview is one we won't silently execute.)
@@ -270,6 +364,8 @@ export class ApprovalStore {
     }
     // The pane moved to another conversation while the preview was built.
     if (conversation !== this.conversation) return;
+    // Breeze closed the request meanwhile; the pane has told the user.
+    if (this.closed.has(request.toolUseId)) return;
     // Auto mode: apply straight through, skipping the queue/card. The write is
     // still executed via Office.js AND reported to the server (recorded/audited
     // exactly like a user-approved Apply) — it's just not gated on a click.
@@ -279,10 +375,15 @@ export class ApprovalStore {
       if (conversation !== this.conversation) return;
       // Auto-apply was switched off (for example the organization changed
       // the policy to Ask) before this write ran: do not run it.
-      if (autoEpoch !== this.autoEpoch) {
+      if (autoEpoch !== this.autoEpoch && this.finish(request.toolUseId)) {
         await this.postResult(autoSwitchedOffResult(request.toolUseId));
         return;
       }
+      if (this.isTooLate(request.toolUseId, requestedAt)) {
+        await this.refuseExpired(request.toolUseId);
+        return;
+      }
+      this.finish(request.toolUseId);
       if (moved) {
         this.deps.onTargetMoved?.(moved);
         await this.postResult(movedResult(request.toolUseId, moved));
@@ -303,7 +404,7 @@ export class ApprovalStore {
         toolName: request.toolName,
         input: request.input,
         preview,
-        requestedAt: Date.now(),
+        requestedAt,
       },
     ];
     this.notify();
@@ -328,6 +429,11 @@ export class ApprovalStore {
     // propose the change again for the current target.
     const moved = await checkTarget(pending.preview);
     if (conversation !== this.conversation) return;
+    if (this.isTooLate(toolUseId, pending.requestedAt)) {
+      await this.refuseExpired(toolUseId);
+      return;
+    }
+    this.finish(toolUseId);
     if (moved) {
       this.deps.onTargetMoved?.(moved);
       await this.postResult(movedResult(toolUseId, moved));
@@ -346,6 +452,7 @@ export class ApprovalStore {
   async reject(toolUseId: string, reason = 'User rejected the change'): Promise<void> {
     const pending = this.take(toolUseId);
     if (!pending) return;
+    this.finish(toolUseId);
     await this.postResult({ toolUseId, status: 'rejected', output: { reason } });
   }
 

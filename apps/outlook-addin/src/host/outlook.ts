@@ -3,11 +3,11 @@
  * `Office.context.mailbox` surface. It wires up the Outlook modules — it does not
  * reimplement the core:
  *   - tools/dispatcher      → OUTLOOK_TOOL_EXECUTORS / OUTLOOK_MUTATING_TOOLS
- *   - chat/captureContext   → captureOutlookContext / captureOutlookSubject
+ *   - chat/captureContext   → captureOutlookContext (plus which email it is) / captureOutlookSubject
  *   - approval/buildPreview → buildOutlookPreview
  *   - host/outlookSelection → captureOutlookSelectionLabel / subscribeOutlookItemChanged
  *
- * Sibling of host/excel.ts and host/word.ts (same 7-member shape). Outlook is the
+ * Sibling of host/excel.ts and host/word.ts (same shape). Outlook is the
  * mail-model outlier, so it ALSO supplies the optional composer vocabulary
  * (contextOptions + composerPlaceholder) — the workbook-flavored defaults
  * ("Selection / Whole sheet / No workbook data", "Ask about this workbook…") are
@@ -19,10 +19,26 @@ import { captureOutlookContext, captureOutlookSubject } from '../chat/captureCon
 import { OUTLOOK_MUTATING_TOOLS, OUTLOOK_TOOL_EXECUTORS } from '../tools/dispatcher';
 import { captureOutlookSelectionLabel, subscribeOutlookItemChanged } from './outlookSelection';
 import { outlookQuickActions } from './outlookQuickActions';
-import type { HostAdapter } from '@breeze/office-addin-core';
+import { getMailboxItemOrNull } from '../tools/mailbox';
+import type { HostAdapter, WorkbookContext, WorkbookContextKind } from '@breeze/office-addin-core';
+
+/**
+ * The email, with a note of which one it is: a pinned pane stays open while the
+ * person moves to another email. Both are read in the same step, before the
+ * body is fetched. The note stays in the pane.
+ */
+async function captureOpenEmail(kind: WorkbookContextKind): Promise<WorkbookContext | undefined> {
+  const item = getMailboxItemOrNull();
+  const title = item?.subject?.trim();
+  const itemId = item && (item.internetMessageId ?? [item.conversationId, item.dateTimeCreated?.toISOString(), title].join(' '));
+  const context = await captureOutlookContext(kind);
+  if (!context || context.kind === 'none') return context;
+  return { ...context, ...(title ? { title } : {}), ...(itemId ? { itemId } : {}) };
+}
 
 export const outlookHostAdapter: HostAdapter = {
-  captureContext: captureOutlookContext,
+  documentNoun: 'email',
+  captureContext: captureOpenEmail,
   captureName: captureOutlookSubject,
   toolExecutors: OUTLOOK_TOOL_EXECUTORS,
   mutatingTools: OUTLOOK_MUTATING_TOOLS,
@@ -30,11 +46,11 @@ export const outlookHostAdapter: HostAdapter = {
   captureSelectionAddress: captureOutlookSelectionLabel,
   subscribeSelectionChanged: subscribeOutlookItemChanged,
   composerPlaceholder: 'Ask anything about this email…',
-  // Mail has exactly one meaningful context (the open message), so the
-  // context-source dropdown is just noise — hide it. The pane stays on the
-  // default 'selection' kind, so every turn carries the email. No `contextOptions`
-  // is needed (the picker that would render them is gone).
-  hideContextPicker: true,
+  // Mail has one context (the open message), so the choice is that or nothing.
+  contextOptions: [
+    { value: 'selection', label: 'This email' },
+    { value: 'none', label: '(none)' },
+  ],
   // Outlook's selection label is the message SUBJECT, not an Excel range — show
   // it verbatim (the address parser would mangle a subject containing `!`) and
   // use mail vocabulary for the no-data chip.

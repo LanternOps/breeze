@@ -1,9 +1,10 @@
 import { describe, expect, it } from 'vitest';
 import { outlookHostAdapter } from './outlook';
 import { buildOutlookPreview } from '../approval/buildPreview';
-import { captureOutlookContext, captureOutlookSubject } from '../chat/captureContext';
+import { captureOutlookSubject } from '../chat/captureContext';
 import { OUTLOOK_MUTATING_TOOLS, OUTLOOK_TOOL_EXECUTORS } from '../tools/dispatcher';
 import { captureOutlookSelectionLabel, subscribeOutlookItemChanged } from './outlookSelection';
+import { getOfficeMock } from '../__tests__/officeMock';
 import type { HostAdapter } from '@breeze/office-addin-core';
 
 describe('outlookHostAdapter', () => {
@@ -19,7 +20,6 @@ describe('outlookHostAdapter', () => {
   });
 
   it('wires the EXISTING Outlook modules (no rewrite)', () => {
-    expect(outlookHostAdapter.captureContext).toBe(captureOutlookContext);
     expect(outlookHostAdapter.captureName).toBe(captureOutlookSubject);
     expect(outlookHostAdapter.buildPreview).toBe(buildOutlookPreview);
     expect(outlookHostAdapter.toolExecutors).toBe(OUTLOOK_TOOL_EXECUTORS);
@@ -37,11 +37,25 @@ describe('outlookHostAdapter', () => {
     expect(outlookHostAdapter.mutatingTools.has('draft_reply')).toBe(true);
   });
 
-  it('hides the context picker (mail has one context) and uses mail vocabulary', () => {
-    expect(outlookHostAdapter.hideContextPicker).toBe(true);
-    // No dropdown ⇒ no options to render.
-    expect(outlookHostAdapter.contextOptions).toBeUndefined();
+  it('offers the choice to send the email or nothing, in mail vocabulary', () => {
+    expect(outlookHostAdapter.contextOptions).toEqual([
+      { value: 'selection', label: 'This email' },
+      { value: 'none', label: '(none)' },
+    ]);
+    expect(outlookHostAdapter.documentNoun).toBe('email');
     expect(outlookHostAdapter.composerPlaceholder).toBe('Ask anything about this email…');
+  });
+
+  it('notes which email goes with a question, and nothing for "(none)"', async () => {
+    const mock = getOfficeMock();
+    mock.setItem({ subject: 'Invoice', body: 'Please pay.', internetMessageId: '<1@example.com>' });
+    await expect(outlookHostAdapter.captureContext('selection')).resolves.toEqual({
+      kind: 'selection',
+      text: 'Invoice\n\nPlease pay.',
+      title: 'Invoice',
+      itemId: '<1@example.com>',
+    });
+    await expect(outlookHostAdapter.captureContext('none')).resolves.toEqual({ kind: 'none' });
   });
 
   it('formatContextChip shows the subject verbatim and mail vocabulary', () => {

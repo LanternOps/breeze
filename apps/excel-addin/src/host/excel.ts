@@ -16,6 +16,7 @@ import { captureExcelSelectionAddress, subscribeExcelSelectionChanged } from './
 import type { HostAdapter } from '@breeze/office-addin-core';
 
 export const excelHostAdapter: HostAdapter = {
+  documentNoun: 'workbook',
   captureContext: captureWorkbookContext,
   captureName: captureWorkbookName,
   toolExecutors: TOOL_EXECUTORS,

@@ -18,6 +18,7 @@ import { powerpointQuickActions } from './powerpointQuickActions';
 import type { HostAdapter } from '@breeze/office-addin-core';
 
 export const powerpointHostAdapter: HostAdapter = {
+  documentNoun: 'presentation',
   captureContext: capturePptContext,
   captureName: capturePptName,
   toolExecutors: POWERPOINT_TOOL_EXECUTORS,

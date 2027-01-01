@@ -18,6 +18,7 @@ import { wordQuickActions } from './wordQuickActions';
 import type { HostAdapter } from '@breeze/office-addin-core';
 
 export const wordHostAdapter: HostAdapter = {
+  documentNoun: 'document',
   captureContext: captureWordContext,
   captureName: captureWordDocumentName,
   toolExecutors: WORD_TOOL_EXECUTORS,

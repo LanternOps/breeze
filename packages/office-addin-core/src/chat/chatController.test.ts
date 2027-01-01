@@ -134,7 +134,8 @@ describe('ChatController — streaming', () => {
       blockReason: 'dlp_blocked:creditCard',
     });
     expect(controller.getState().banner?.kind).toBe('blocked');
-    expect(controller.getState().banner?.text).toContain('dlp_blocked:creditCard');
+    expect(controller.getState().banner?.text).toContain('(creditCard)');
+    expect(controller.getState().banner?.text).not.toContain('dlp_blocked');
   });
 });
 
@@ -1033,18 +1034,20 @@ describe('ChatController — nobody is signed in any more', () => {
   it.each([
     ['401', new ApiError(401, 'no_session')],
     ['access switched off', new AuthBlockedError('disabled', 'disabled')],
-  ])('%s: the question is back in the field, not in the thread, and no banner lies under the screen', async (_n, err) => {
+  ])('%s: the question stays in the thread as "Not sent", and no banner lies under the screen', async (_n, err) => {
     const { draft, thread, busy, banner } = (await sendFails(err)).getState();
-    expect({ draft, thread, busy, banner }).toEqual({ draft: 'my question', thread: [], busy: false, banner: null });
+    expect({ draft, busy, banner }).toEqual({ draft: '', busy: false, banner: null });
+    expect(thread).toMatchObject([{ kind: 'user', text: 'my question', delivery: 'failed' }]);
   });
 
   it('without a connection no screen comes, so it says that the question was not sent', async () => {
-    const { draft, banner } = (await sendFails(new ApiError(401, 'reconnecting', 'No connection. Try again.'))).getState();
-    expect(draft).toBe('my question');
+    const { draft, thread, banner } = (await sendFails(new ApiError(401, 'reconnecting', 'No connection. Try again.'))).getState();
+    expect(draft).toBe('');
+    expect(thread).toMatchObject([{ kind: 'user', text: 'my question', delivery: 'failed' }]);
     expect(banner).toEqual({ kind: 'notice', text: 'No connection. Try again.' });
   });
 
-  it('keeps what was typed meanwhile below the question', async () => {
+  it('leaves what was typed meanwhile as it is', async () => {
     let fail!: (e: unknown) => void;
     const sendMessage = vi.fn(() => new Promise<undefined>((_, reject) => (fail = reject)));
     const controller = new ChatController(deps(stubApi({ sendMessage }), async () => undefined));
@@ -1053,7 +1056,8 @@ describe('ChatController — nobody is signed in any more', () => {
     controller.setDraft('second');
     fail(new ApiError(401, 'unauthorized'));
     await sending;
-    expect(controller.getState().draft).toBe('first\n\nsecond');
+    expect(controller.getState().draft).toBe('second');
+    expect(controller.getState().thread).toMatchObject([{ text: 'first', delivery: 'failed' }]);
   });
 
   it('a question that fails after "New chat" does not come into the new one', async () => {

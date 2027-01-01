@@ -7,6 +7,10 @@ import { capturePptSelectionLabel, subscribePptSelectionChanged } from './powerp
 import type { HostAdapter } from '@breeze/office-addin-core';
 
 describe('powerpointHostAdapter', () => {
+  it('says what is open, for the texts of the chat', () => {
+    expect(powerpointHostAdapter.documentNoun).toBe('presentation');
+  });
+
   it('satisfies the HostAdapter shape (all 7 members)', () => {
     const adapter: HostAdapter = powerpointHostAdapter;
     expect(typeof adapter.captureContext).toBe('function');

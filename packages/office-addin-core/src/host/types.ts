@@ -71,9 +71,9 @@ export type HostAdapter = {
   /**
    * OPTIONAL host-specific composer context-picker options. When present, the
    * Composer renders these instead of the Excel defaults
-   * (Selection / Whole sheet / No workbook data) — e.g. Outlook supplies
-   * "This email" / "No email data". Excel/Word/PowerPoint leave this unset and
-   * inherit the workbook-flavored defaults.
+   * (Selection / Whole sheet / (none)) — e.g. Outlook supplies "This email" /
+   * "(none)". Excel leaves this unset and inherits the workbook-flavored
+   * defaults. The labels also name what went with a question, in the thread.
    */
   contextOptions?: Array<{ value: WorkbookContextKind; label: string }>;
   /**
@@ -84,13 +84,11 @@ export type HostAdapter = {
    */
   composerPlaceholder?: string;
   /**
-   * OPTIONAL: hide the composer's context-source dropdown entirely. Some hosts
-   * have exactly one meaningful context (Outlook: the open message) so the
-   * picker is noise — set this and the pane always uses the default context kind
-   * ('selection'), with no opt-out control. The live context chip is still
-   * shown. Unset hosts (Excel/Word/PowerPoint) render the normal picker.
+   * OPTIONAL: what this host calls the thing that is open, for the pane's own
+   * sentences ("When the assistant edits this workbook…"): "workbook",
+   * "document", "presentation", "email". Unset reads "document".
    */
-  hideContextPicker?: boolean;
+  documentNoun?: string;
   /**
    * OPTIONAL host-specific formatter for the composer's context chip (the little
    * pill that echoes what data the next message will share). When present, the

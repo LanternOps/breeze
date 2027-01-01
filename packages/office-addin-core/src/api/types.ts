@@ -111,6 +111,17 @@ export type WorkbookContext = {
    * never sets it — its context chip is grid-shaped (`cells`/`address`).
    */
   text?: string;
+  /**
+   * The range was too large to send: only its address goes. For the line under
+   * the question in the pane; the controller takes it off before sending.
+   */
+  tooLarge?: boolean;
+  /**
+   * Which one of several it is, where the document can change under an open pane
+   * (Outlook: subject and id of the email). Notes for the pane, like `tooLarge`.
+   */
+  title?: string;
+  itemId?: string;
 };
 
 /**
@@ -195,6 +206,11 @@ export type SessionMessage = {
   toolInput: unknown;
   toolOutput: unknown;
   toolUseId: string | null;
+  /**
+   * How the action ended, on its result row; null: Breeze does not know. Absent
+   * from an older Breeze: the pane then only knows whether the result was an error.
+   */
+  toolStatus?: 'completed' | 'failed' | 'rejected' | 'timed_out' | null;
   createdAt: string;
 };
 
@@ -207,4 +223,9 @@ export type SessionHistory = {
   session: SessionSummary;
   messages: SessionMessage[];
   writeApproval?: WriteApproval;
+  /**
+   * Whether Breeze is working on an answer right now. null (this server does not
+   * know) or absent (an older Breeze): the pane judges by the last rows.
+   */
+  running?: boolean | null;
 };

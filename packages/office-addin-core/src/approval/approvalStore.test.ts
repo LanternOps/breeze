@@ -246,7 +246,7 @@ describe('ApprovalStore', () => {
       await store.enqueue(writeRequest('tu-fail1'));
       // The Apply must resolve (no unhandled rejection) even though the post failed.
       await expect(store.apply('tu-fail1')).resolves.toBeUndefined();
-      expect(reportPostError).toHaveBeenCalledWith(boom);
+      expect(reportPostError).toHaveBeenCalledWith(boom, expect.objectContaining({ toolUseId: expect.any(String) }));
       // The local write still happened and was recorded — only the post failed.
       expect(store.getAppliedChanges()).toHaveLength(1);
     });
@@ -260,7 +260,7 @@ describe('ApprovalStore', () => {
       const { store } = makeStore({ postToolResult, reportPostError });
       await store.enqueue(writeRequest('tu-fail2'));
       await expect(store.reject('tu-fail2')).resolves.toBeUndefined();
-      expect(reportPostError).toHaveBeenCalledWith(boom);
+      expect(reportPostError).toHaveBeenCalledWith(boom, expect.objectContaining({ toolUseId: expect.any(String) }));
     });
 
     it('auto-apply routes a rejected post to reportPostError', async () => {
@@ -272,7 +272,7 @@ describe('ApprovalStore', () => {
       const { store } = makeStore({ postToolResult, reportPostError });
       store.setAutoApply(true);
       await expect(store.enqueue(writeRequest('tu-fail3'))).resolves.toBeUndefined();
-      expect(reportPostError).toHaveBeenCalledWith(boom);
+      expect(reportPostError).toHaveBeenCalledWith(boom, expect.objectContaining({ toolUseId: expect.any(String) }));
     });
 
     it('a successful post never calls reportPostError', async () => {
