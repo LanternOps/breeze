@@ -435,6 +435,7 @@
       "loading": "Caricamento…",
       "loadError": "Impossibile caricare il report delle discrepanze di valuta.",
       "loadMore": "Carica altro",
+      "shownSoFar": "Contratti mostrati finora: {{shown}}. Ce ne sono altri.",
       "emptyTitle": "Nessuna discrepanza di valuta",
       "emptyBody": "Ogni contratto è registrato nella valuta di fatturazione della sua organizzazione.",
       "eligible": "Pronto per la ri-registrazione",
@@ -498,12 +499,13 @@
       "description": "Il tuo contratto quadro e le tue condizioni standard. Aggiungine uno a un preventivo e il cliente lo firma insieme alla proposta; la copia firmata viene archiviata nel contratto che quel preventivo crea.",
       "newTemplate": "Nuovo modello di accordo",
       "includeArchived": "Mostra archiviati",
+      "object": "modelli di accordo",
+      "search": "Cerca modelli per nome, descrizione o proprietario",
       "allOrgs": "Tutte le org",
       "ownerOrg": "Organizzazione",
       "noVersions": "Nessuna versione",
       "versionLabel": "v{{number}} · {{status}}",
       "archive": "Archivia",
-      "loadError": "Impossibile caricare i modelli di accordo",
       "createError": "Impossibile creare il modello",
       "created": "Modello creato",
       "archiveError": "Impossibile archiviare il modello",
@@ -547,13 +549,6 @@
       }
     },
     "documentsTab": {
-      "title": "Accordi firmati",
-      "description": "Accordi firmati non ancora collegati a un contratto. Collega ciascuno perché compaia sul contratto che regola.",
-      "empty": {
-        "title": "Nessun accordo firmato non collegato",
-        "description": "Gli accordi firmati vengono mostrati qui finché non sono collegati a un contratto."
-      },
-      "loadError": "Impossibile caricare gli accordi firmati.",
       "columns": {
         "template": "Modello",
         "signer": "Firmatario",
@@ -732,6 +727,8 @@
       "title": "Accordi firmati",
       "description": "Tutti gli accordi firmati dai tuoi clienti. Collegane uno a un contratto perché compaia sul contratto che regola.",
       "unlinkedOnly": "Solo non collegati",
+      "object": "accordi firmati",
+      "search": "Cerca per modello, organizzazione, preventivo o contratto",
       "empty": {
         "title": "Nessun accordo firmato per ora",
         "description": "Un accordo è firmato quando un cliente accetta un preventivo che lo contiene."
@@ -855,6 +852,8 @@
         "expires": "Scade",
         "status": "Stato"
       },
+      "object": "richieste di accordo",
+      "search": "Cerca richieste per modello, etichetta o organizzazione",
       "status": {
         "draft": "Bozza",
         "sent": "In attesa di firma",
@@ -874,7 +873,6 @@
           "description": "Le richieste rifiutate, annullate o scadute compaiono qui."
         }
       },
-      "loadError": "Impossibile caricare le richieste di accordo.",
       "recipientsMore": "+{{count}} altri",
       "notSent": "Non inviato",
       "declinedReason": "Rifiutato: {{reason}}",
@@ -1426,6 +1424,7 @@
         "title": "Righe non assegnate"
       },
       "unsavedField": {
+        "line": "Riga {{line}}: {{field}}",
         "lines": "Righe"
       },
       "callout": {
@@ -1968,6 +1967,7 @@
       "backLabel": "Preventivi",
       "backToQuotes": "Torna ai preventivi",
       "draftTitle": "Preventivo in bozza",
+      "unsavedConfirm": "Questo preventivo contiene una modifica non salvata. Lasciare questa pagina e scartarla?",
       "errors": {
         "loadFailed": "Impossibile caricare il preventivo",
         "missingId": "ID preventivo mancante"
@@ -2145,6 +2145,7 @@
     },
     "linesScrollAria": "Righe della fattura — scorri lateralmente per altre colonne",
     "unsavedField": {
+      "line": "Riga {{line}}: {{field}}",
       "lines": "Righe"
     },
     "lineDetail": {
@@ -2494,6 +2495,7 @@
     "backLabel": "Fatture",
     "backToInvoices": "Torna alle fatture",
     "draftTitle": "Fattura in bozza",
+    "unsavedConfirm": "Questa fattura contiene una modifica non salvata. Lasciare questa pagina e scartarla?",
     "errors": {
       "loadFailed": "Impossibile caricare la fattura",
       "missingId": "ID fattura mancante"

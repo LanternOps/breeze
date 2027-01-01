@@ -763,7 +763,6 @@
     "impact": "Impact",
     "enabled": "Enabled",
     "disabled": "Disabled",
-    "text": "—",
     "bootHistory": "Boot History",
     "timestamp": "Timestamp",
     "totalTime": "Total Time",
@@ -2290,11 +2289,10 @@
     "assignPolicy": "Assign a configuration policy"
   },
   "deviceNetworkConnections": {
-    "allProtocols": "All Protocols",
-    "allStates": "All States",
     "empty": "No active network connections reported.",
-    "emptyFiltered": "No connections match your filters.",
-    "loading": "Loading network connections...",
+    "object": "connections",
+    "oneValue": "This list can only be filtered by one protocol and one state at a time.",
+    "reported": "Reported {{time}}",
     "searchPlaceholder": "Search by process, address, port...",
     "table": {
       "local": "Local",

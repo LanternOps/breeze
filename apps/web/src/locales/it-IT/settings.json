@@ -2627,9 +2627,10 @@
     }
   },
   "orgPortalUsersEditor": {
-    "loading": "Caricamento utenti del portale…",
     "title": "Utenti del portale",
     "description": "Contatti cliente con accesso al portale di questa organizzazione.",
+    "object": "utenti del portale",
+    "searchPlaceholder": "Cerca per email o nome",
     "invitePending": "Invito in sospeso ({{count}})",
     "inviteUser": "Invita utente",
     "empty": "Ancora nessun utente del portale.",
@@ -5716,8 +5717,7 @@
   },
   "apiKeyList": {
     "aPIKeys": "Chiavi API",
-    "countSummary": "{{shown}} di {{total}} chiavi",
-    "pageSummary": "Pagina {{current}} di {{total}}",
+    "object": "chiavi API",
     "searchByName": "Cerca per nome",
     "name": "Nome",
     "keyPrefix": "Prefisso chiave",
@@ -5725,16 +5725,12 @@
     "created": "Creata",
     "lastUsed": "Ultimo utilizzo",
     "status": "Stato",
-    "actions": "Azioni",
     "noAPIKeysFound": "Nessuna chiave API trovata",
     "mintedByTheMCPAgentBootstrapFlow": "Emessa dal flusso di bootstrap dell'agent MCP",
     "mCPProvisioning": "Provisioning MCP",
     "view": "Visualizza",
     "rotate": "Ruota",
     "revoke": "Revoca",
-    "previous": "Precedente",
-    "next": "Successivo",
-    "allStatuses": "Tutti gli stati",
     "createYourFirstAPIKeyToGetStarted": "Crea la tua prima chiave API per iniziare.",
     "active": "Attiva",
     "revoked": "Revocata",
@@ -5745,8 +5741,6 @@
     "organizationUnknown": "Nome dell'organizzazione non disponibile"
   },
   "apiKeysPage": {
-    "loadingAPIKeys": "Caricamento chiavi API...",
-    "tryAgain": "Riprova",
     "aPIKeys": "Chiavi API",
     "manageAPIKeysForProgrammaticAccessToYourAccount": "Gestisci le chiavi API per l'accesso programmatico al tuo account.",
     "createKey": "Crea chiave",
@@ -5776,7 +5770,6 @@
     "noOrganizationSelected": "Nessuna organizzazione selezionata",
     "failedToRotateAPIKey": "Impossibile ruotare la chiave API",
     "failedToRevokeAPIKey": "Impossibile revocare la chiave API",
-    "anErrorOccurred": "Si è verificato un errore",
     "failedToCreateAPIKey": "Impossibile creare la chiave API",
     "createANewAPIKeyWithSpecificPermissions": "Crea una nuova chiave API con autorizzazioni specifiche.",
     "never": "Mai",
@@ -5981,7 +5974,6 @@
     "choicesNotRead": "Non è stato possibile leggere gli articoli che si possono aggiungere"
   },
   "catalogItemsTab": {
-    "viewActive": "Attivi",
     "viewArchived": "Archiviati",
     "typeLabel": {
       "hardware": "Hardware",
@@ -5992,13 +5984,9 @@
     "itemRestored": "Elemento ripristinato",
     "theProductCatalogIsAvailableToPartnerAccountsOnly": "Il catalogo prodotti è disponibile solo per account partner.",
     "searchNameOrSKU": "Cerca nome o SKU",
-    "filterByType": "Filtra per tipo",
-    "activeOrArchived": "Attivo o archiviato",
     "importFromTDSYNNEX": "Importa da TD SYNNEX",
     "importFromPax8": "Importa da Pax8",
     "addItem": "Aggiungi elemento",
-    "catalogFailedToLoad": "Caricamento catalogo non riuscito.",
-    "noArchivedItems": "Nessun elemento archiviato.",
     "buildYourCatalog": "Crea il tuo catalogo",
     "addTheHardwareSoftwareAndServiceItemsYouSellCatalogItems": "Aggiungi gli elementi hardware, software e servizi che vendi. Gli elementi del catalogo alimentano preventivi, contratti e fatture.",
     "addYourFirstItem": "Aggiungi il primo elemento",
@@ -6015,14 +6003,12 @@
     "componentCost": "Costo componente",
     "bundleMargin": "Margine bundle",
     "archiveItem": "Archivia elemento",
-    "rowActions": "Azioni riga",
     "edit": "Modifica",
     "archive": "Archivia",
     "restore": "Ripristina",
     "archiveConfirm": "Archiviare \"{{name}}\"? Verra nascosto dai selettori attivi (preventivi, fatture, bundle). Puoi ripristinarlo dalla vista Archiviati.",
     "archiveFailedRetry": "Archiviazione non riuscita. Riprova.",
     "restoreFailedRetry": "Ripristino non riuscito. Riprova.",
-    "all": "Tutti",
     "name": "Nome",
     "unitPrice": "Prezzo unitario",
     "margin": "Margine",
@@ -6036,7 +6022,8 @@
     "marginUnavailableCostIn": "Costo in {{currency}} — margine non disponibile",
     "marginUnknownMissingCost_one": "Margine sconosciuto — {{count}} componente non ha un costo",
     "marginUnknownMissingCost_other": "Margine sconosciuto — {{count}} componenti non hanno un costo",
-    "listLabel": "Articoli del catalogo"
+    "listLabel": "Articoli del catalogo",
+    "oneValue": "Questo elenco accetta un solo tipo alla volta, e articoli attivi o archiviati."
   },
   "catalogSettingsPage": {
     "productCatalog": "Catalogo prodotti",
@@ -6090,9 +6077,11 @@
     "idpVerifyFailed": "Breeze non è riuscito a verificare l'accesso restituito dal provider di identità. Riprova."
   },
   "connectedAppsList": {
-    "loadingConnectedApps": "Caricamento app connesse…",
     "redirectingToSignIn": "Reindirizzamento all'accesso…",
     "noConnectedAppsYet": "Nessuna app connessa finora",
+    "listLabel": "App connesse",
+    "object": "app connesse",
+    "searchPlaceholder": "Cerca per app o persona",
     "emptyHint": "Quando qualcuno autorizza un client MCP (Claude.ai, ChatGPT, Cursor, …) ad accedere ai dati del tuo partner, apparirà qui così potrai revocare l’accesso in qualsiasi momento.",
     "app": "App",
     "registered": "Registrata",
@@ -6105,7 +6094,6 @@
     "peopleNotNamed_other": "e altre {{count}} persone",
     "lastUsed": "Ultimo utilizzo",
     "never": "Mai",
-    "actions": "Azioni",
     "requestFailed": "Richiesta non riuscita ({{status}})",
     "notEnabledTitle": "Le app connesse non sono abilitate su questo server",
     "notEnabledBody": "MCP OAuth è disabilitato su questo server. Imposta MCP_OAUTH_ENABLED=true e riavvia l'API per consentire le app connesse.",
@@ -7414,7 +7402,6 @@
     "description": "Rivedi le quantità fatturabili, prepara modifiche e invia ordini Pax8.",
     "actions": {
       "newOrder": "Nuovo ordine",
-      "showMore": "Mostra altri",
       "retry": "Riprova"
     },
     "states": {
@@ -7472,13 +7459,13 @@
       "title": "Registro abbonamenti",
       "description": "Le quantità Breeze sono autoritative per la fatturazione. I valori Pax8 sono le ultime osservazioni note.",
       "empty": "Nessun abbonamento Pax8 è stato osservato per questa organizzazione.",
-      "shown": "{{shown}} abbonamenti mostrati su {{total}}",
+      "object": "sottoscrizioni",
+      "search": "Cerca per prodotto, fornitore o azienda",
       "product": "Prodotto",
       "breeze": "Quantita Breeze",
       "pax8": "Riportato da Pax8",
       "status": "Stato",
       "observed": "Ultima osservazione",
-      "actions": "Azioni",
       "unknownProduct": "Prodotto sconosciuto",
       "unknownStatus": "Sconosciuto",
       "neverObserved": "Mai",
@@ -7486,6 +7473,8 @@
       "notReported": "Non riportato",
       "drift": "Scostamento",
       "targetQuantity": "Quantita target per {{product}}",
+      "target": "Quantità desiderata",
+      "typeQuantity": "Inserisci prima un'altra quantità.",
       "stageChange": "Prepara modifica",
       "cancel": "Annulla",
       "actionUnavailable": "Collega questo abbonamento a una riga contratto manuale prima di modificarlo.",
@@ -8385,6 +8374,8 @@
       "label": "Etichetta",
       "notes": "Note"
     },
+    "object": "ospiti noti",
+    "search": "Cerca per indirizzo MAC, etichetta o note",
     "empty": "Ancora nessun ospite noto.",
     "removeConfirm": {
       "title": "Rimuovere l'ospite noto?",
@@ -8447,6 +8438,7 @@
   },
   "userList": {
     "title": "Utenti",
+    "object": "utenti",
     "description": "Gestisci accessi e ruoli.",
     "actions": {
       "invite": "Invita utente",
@@ -8455,9 +8447,7 @@
       "mobileDevices": "Dispositivi mobili",
       "resetMfa": "Reimposta MFA"
     },
-    "searchLabel": "Cerca utenti",
     "searchPlaceholder": "Cerca per nome, email o ruolo",
-    "count": "{{filtered}} di {{total}} utenti",
     "siteAccess": {
       "all": "Tutti i siti",
       "count_one": "{{count}} sito",
@@ -8488,7 +8478,6 @@
       "invited": "Invitato",
       "disabled": "Disabilitato"
     },
-    "empty": "Nessun utente corrisponde alla ricerca.",
     "partnerTitle": "Personale del partner",
     "partnerDescription": "Le persone del tuo team, qualunque sia il cliente selezionato. Gli utenti di un cliente non sono elencati qui.",
     "organizationTitle": "Utenti dell'organizzazione",
@@ -8625,6 +8614,7 @@
   "tenantVariablesPage": {
     "orgOwnedNote": "Le variabili appartenenti a un’organizzazione sono elencate nella rispettiva organizzazione.",
     "title": "Variabili",
+    "object": "variabili",
     "description": "Definisci un valore una sola volta — un token di sito di un fornitore, l'URL di un repository interno — e richiamalo dagli script invece di scriverlo per ogni cliente.",
     "loading": "Caricamento delle variabili…",
     "valueUnreadable": "Il valore salvato non è leggibile. Inseriscilo di nuovo.",
@@ -8632,9 +8622,7 @@
     "actions": {
       "add": "Nuova variabile",
       "save": "Salva",
-      "cancel": "Annulla",
-      "edit": "Modifica variabile",
-      "delete": "Elimina variabile"
+      "cancel": "Annulla"
     },
     "fields": {
       "key": "Chiave",
@@ -8667,14 +8655,7 @@
       "description": "Creane una per smettere di incollare lo stesso token negli script di ogni cliente."
     },
     "filters": {
-      "searchLabel": "Cerca variabili",
-      "searchPlaceholder": "Cerca per chiave o descrizione",
-      "scopeGroupLabel": "Filtra per ambito",
-      "scopeAll": "Tutti gli ambiti"
-    },
-    "noMatches": {
-      "title": "Nessuna variabile corrisponde ai filtri",
-      "description": "Prova un altro termine di ricerca o rimuovi il filtro per ambito."
+      "searchPlaceholder": "Cerca per chiave o descrizione"
     },
     "errors": {
       "load": "Impossibile caricare le variabili."

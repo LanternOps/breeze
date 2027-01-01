@@ -63,8 +63,6 @@
       "assets": "Assets",
       "cancelJob": "Auftrag abbrechen",
       "cancelScanOf": "Scan von {{name}} abbrechen",
-      "clearAll": "Alle zurücksetzen",
-      "clearFilter": "Filter zurücksetzen",
       "viewDiscoveredAssets": "Entdecken Sie entdeckte Assets"
     },
     "columns": {
@@ -84,20 +82,20 @@
       "keep": "Weiter scannen"
     },
     "description": "Verfolgen Sie laufende und geplante Scans.",
+    "object": "Discovery-Jobs",
+    "search": "Nach Profilname suchen",
     "empty": "Noch keine Discovery-Jobs.",
     "emptyForProfile": "Für dieses Profil gibt es noch keine Jobs.",
-    "emptyFiltered": "Keine Jobs entsprechen den aktuellen Filtern.",
     "subnetUnknown": "Die Profile konnten nicht geladen werden, daher sind die Jobs dieses Subnetzes nicht bekannt.",
+    "filterNotHere": "Die Discovery-Jobs können hiernach nicht gefiltert werden",
     "errors": {
       "cancelNamed": "Der Scan von „{{name}}“ konnte nicht abgebrochen werden",
       "fetch": "Ermittlungsjobs konnten nicht abgerufen werden",
       "generic": "Es ist ein Fehler aufgetreten"
     },
-    "filteredByProfile": "Gefiltert nach Profil:",
     "filters": {
       "subnet": "Subnetz"
     },
-    "loading": "Erkennungsjobs werden geladen...",
     "toasts": {
       "cancelled": "Scan von „{{name}}“ abgebrochen"
     },
@@ -110,7 +108,6 @@
       "pending": "Ausstehend"
     },
     "title": "Discovery-Jobs",
-    "tryAgain": "Versuchen Sie es erneut",
     "unknownProfile": "Unbekanntes Profil",
     "profileNameUnavailable": "Profilname nicht verfügbar"
   },
@@ -355,7 +352,6 @@
       "runProfile": "Führen Sie {{name}} aus",
       "running": "Wird ausgeführt...",
       "runningProfile": "{{name}} wird ausgeführt",
-      "showAll": "Alle Profile anzeigen",
       "viewJobs": "Jobs ansehen"
     },
     "columns": {
@@ -369,12 +365,13 @@
     "configuredCount_other": "{{count}} Profile konfiguriert",
     "empty": "Noch keine Discovery-Profile. Erstellen Sie Ihr erstes Profil, um mit dem Scannen zu beginnen.",
     "emptySite": "Dieser Standort hat kein Discovery-Profil. Entfernen Sie den Standortfilter, um die Profile der anderen Standorte zu sehen.",
+    "filterNotHere": "Die Discovery-Profile können hiernach nicht gefiltert werden",
     "lastRun": "Letzter Lauf {{time}}",
-    "loading": "Erkennungsprofile werden geladen...",
     "nextRun": "Weiter: {{time}}",
     "notRunYet": "Noch nicht ausgeführt",
-    "onlyProfile": "Nur das Profil {{name}} wird angezeigt.",
+    "object": "Discovery-Profile",
     "profileNotListed": "Das geöffnete Profil ist nicht in dieser Liste. Es wurde möglicherweise gelöscht oder gehört zu einem anderen Standort.",
+    "search": "Nach Name oder Subnetz suchen",
     "scheduleHint": "Zeitpläne werden automatisch oder nach Bedarf ausgeführt",
     "status": {
       "active": "Aktiv",
@@ -382,8 +379,7 @@
       "draft": "Entwurf",
       "error": "Fehler"
     },
-    "title": "Entdeckungsprofile",
-    "tryAgain": "Versuchen Sie es erneut"
+    "title": "Entdeckungsprofile"
   },
   "networkBaselinesPanel": {
     "actions": {
@@ -429,6 +425,7 @@
       "update": "Die Baseline konnte nicht aktualisiert werden"
     },
     "everyHoursShort": "Alle {{count}}h",
+    "filterNotHere": "Die Netzwerk-Baselines können hiernach nicht gefiltert werden",
     "fields": {
       "alertSettings": "Alarmeinstellungen",
       "enableScheduledScans": "Aktivieren Sie geplante Scans",
@@ -442,7 +439,6 @@
       "editTitle": "Baseline bearbeiten",
       "immutableHint": "Standort und Subnetz sind nach der Erstellung unveränderlich."
     },
-    "loading": "Netzwerk-Baselines werden geladen...",
     "messages": {
       "created": "Baseline erstellt.",
       "deleted": "Baseline {{subnet}} gelöscht.",
@@ -451,14 +447,21 @@
       "updated": "Grundeinstellungen aktualisiert."
     },
     "next": "Weiter: {{time}}",
+    "object": "Netzwerk-Baselines",
     "shownOf": "{{shown}} von {{total}} Baselines angezeigt",
     "shownMore": "{{shown}} Baselines angezeigt, es gibt weitere",
+    "sortNeedsAll": "Laden Sie alle Baselines, um sie zu sortieren.",
+    "listIsCut": "Diese Liste ist nicht vollständig. Die Suche erfasst nur die bisher geladenen Baselines.",
+    "noLoadedMatch": "Keine der geladenen Baselines passt zur Suche",
+    "pagerCountsLoaded": "Seitenzahlen und Summen zählen nur die geladenen Baselines.",
     "options": {
       "selectSite": "Standort auswählen"
     },
     "paused": "Angehalten",
     "scheduleBlocked": "Wiederkehrender Scan pausiert: erneute Genehmigung erforderlich",
+    "search": "Nach Subnetz oder Standort suchen",
     "permissionManage": "Der Server hat die letzte Änderung abgelehnt. Das Erstellen, Bearbeiten, Ausführen und Löschen von Baselines ist hier deshalb ausgeschaltet. Ihre Rolle darf möglicherweise keine Geräte ändern.",
+    "switchedOff": "Ausgeschaltet: Der Server hat die letzte Änderung abgelehnt",
     "placeholders": {
       "subnet": "192.168.1.0/24"
     },
@@ -534,17 +537,19 @@
   "networkChangesPanel": {
     "actions": {
       "ack": "Bestätigen",
-      "allBaselines": "Alle Änderungen anzeigen",
-      "acknowledgeSelected": "Ausgewählte bestätigen",
       "acknowledging": "Anerkennung...",
       "details": "Details",
       "goToProfiles": "Gehen Sie zu Profile",
       "link": "Link",
-      "resetFilters": "Filter zurücksetzen",
       "clearFilters": "Filter löschen",
       "loadMore": "Mehr laden",
       "loadingMore": "Weitere werden geladen...",
       "showAcknowledged": "Auch bestätigte anzeigen"
+    },
+    "acknowledgeQuestion": {
+      "title": "Ausgewählte Ereignisse bestätigen ({{count}})",
+      "message": "Sie werden als bestätigt markiert und verschwinden aus der Liste der unbestätigten Ereignisse. Das lässt sich hier nicht rückgängig machen.",
+      "note": "Notiz für alle (optional)"
     },
     "columns": {
       "detected": "Erkannt",
@@ -552,6 +557,8 @@
       "linkedDevice": "Verknüpftes Gerät"
     },
     "description": "Überprüfen und selektieren Sie Netzwerkänderungsereignisse über alle Erkennungsprofile hinweg.",
+    "object": "Netzwerkänderungen",
+    "filterNotHere": "Die Netzwerkänderungen können hiernach nicht gefiltert werden",
     "empty": {
       "alertingDisabled": "Erkennungsscans zeichnen Änderungen erst auf, wenn die Benachrichtigung für ein Erkennungsprofil aktiviert ist.",
       "enableAlerting": "Aktivieren Sie die Benachrichtigung",
@@ -568,19 +575,20 @@
       "acknowledgeSelected": "Ausgewählte Ereignisse konnten nicht bestätigt werden",
       "linkDevice": "Gerät konnte nicht verknüpft werden",
       "loadChanges": "Netzwerkänderungen konnten nicht geladen werden",
-      "loadDevices": "Geräte konnten nicht geladen werden",
-      "loadMetadata": "Netzwerkmetadaten konnten nicht geladen werden",
       "loadProfileFilters": "Profilfilter konnten nicht geladen werden",
       "loadMore": "Die nächsten Ereignisse konnten nicht geladen werden"
     },
     "eventsLoaded": "{{count}} Ereignisse geladen",
+    "pagerCountsLoaded": "Seitenzahlen und Summen zählen nur die geladenen Ereignisse.",
     "fields": {
-      "acknowledged": "Anerkannt",
+      "baseline": "Netzwerk-Baseline",
       "eventType": "Ereignistyp",
       "profile": "Profil",
-      "since": "Seitdem"
+      "since": "Seit"
     },
-    "loading": "Netzwerkänderungen werden geladen...",
+    "sinceTime": "Seit {{time}}",
+    "oneBaseline": "Änderungen einer einzelnen Baseline",
+    "beingRead": "Die Ereignisse zu diesem Filter werden noch geladen",
     "messages": {
       "acknowledgedCount": "Bestätigte {{count}} Ereignisse.",
       "deviceLinked": "Gerät verknüpft.",
@@ -588,19 +596,11 @@
     },
     "noMac": "Keine MAC",
     "notLinked": "Nicht verlinkt",
-    "onlyBaseline": "Nur Änderungen der Baseline {{subnet}} werden angezeigt.",
-    "onlyOneBaseline": "Nur Änderungen einer einzelnen Baseline werden angezeigt.",
     "options": {
-      "allProfiles": "Alle Profile",
-      "allSites": "Alle Seiten",
-      "allTypes": "Alle Arten"
+      "allSites": "Alle Seiten"
     },
     "permissionAcknowledge": "Der Server hat die letzte Bestätigung abgelehnt. Das Bestätigen ist hier deshalb ausgeschaltet. Ihre Rolle darf möglicherweise keine Alarme bestätigen.",
     "permissionLink": "Der Server hat die Verknüpfung des Geräts abgelehnt. Das Verknüpfen ist hier deshalb ausgeschaltet. Ihre Rolle darf möglicherweise keine Geräte ändern.",
-    "placeholders": {
-      "bulkNotes": "Optionale Massenbestätigungsnotizen"
-    },
-    "selectedUnacknowledged": "{{count}} unbestätigte Ereignisse ausgewählt",
     "status": {
       "acknowledged": "Anerkannt",
       "unacknowledged": "Unbestätigt"

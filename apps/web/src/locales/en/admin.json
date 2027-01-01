@@ -219,8 +219,9 @@
       "breezeTested": "Breeze-tested",
       "filterUnsupported": "This list can only be filtered by Breeze-tested.",
       "dismiss": "Dismiss",
-      "loading": "Loading catalog…",
-      "empty": "No catalog entries match the current filters.",
+      "object": "catalog entries",
+      "empty": "The catalog has no entries yet.",
+      "sortNotHere": "The catalog is always ordered by vendor, then by package.",
       "deleteDialog": {
         "title": "Delete {{name}} from the catalog?",
         "message": "{{name}} ({{packageId}}) is removed for every customer on this server. Patches for it lose the name and severity this entry gave them."
@@ -252,8 +253,7 @@
         "wingetId": "Winget ID",
         "severity": "Severity",
         "status": "Status",
-        "lastTest": "Last test",
-        "actions": "Actions"
+        "lastTest": "Last test"
       },
       "severity": {
         "critical": "critical",
@@ -274,6 +274,7 @@
         "retest": "Re-test",
         "runSmokeTest": "Run smoke test",
         "edit": "Edit",
+        "editRow": "Edit {{name}}",
         "delete": "Delete"
       }
     },
@@ -1485,6 +1486,7 @@
         "ipAddress": "IP",
         "result": "Result"
       },
+      "newestFirst": "Newest first",
       "expanded": {
         "fullDetails": "Full Details",
         "session": "Session",
@@ -1608,13 +1610,45 @@
       }
     }
   },
+  "monitorConversion": {
+    "title": "Legacy alert conversion",
+    "description": "Preview each partner and record conversion results in the release checklist.",
+    "object": "partners",
+    "search": "Search partners by name",
+    "preview": "Preview",
+    "previewRow": "Preview {{name}}",
+    "busy": "Wait until the running request is done.",
+    "empty": "No partners yet.",
+    "unauthorized": "Platform administrator required",
+    "columns": {
+      "partner": "Partner",
+      "pendingRows": "Pending rows",
+      "pendingPolicies": "Pending policies",
+      "lastResult": "Last result"
+    },
+    "result": "Converted {{converted}} · {{unconvertible}} unconvertible",
+    "question": "Convert the legacy alerts of {{name}}?",
+    "scope": "{{rows}} rows across {{policies}} policies; {{convertible}} convertible.",
+    "standalone": "Standalone",
+    "leftovers": "Unconvertible sources remain for review or manual retirement now. A future release processes leftovers.",
+    "convert": "Convert reviewed scope",
+    "converted": "Conversion complete",
+    "errors": {
+      "preview": "Preview failed",
+      "convert": "Conversion failed",
+      "request": "Conversion request failed"
+    }
+  },
   "patchAdvisories": {
     "title": "Patch advisories",
     "description": "Versions that fail on devices across several partners. Candidates appear here for review.",
     "note": "Candidates are computed for review and are not enforced until activated. An active advisory shows to every partner that has the package in its fleet until it expires or is withdrawn.",
-    "loading": "Loading patch advisories",
+    "object": "advisories",
+    "search": "Search advisories by package or version",
     "loadFailed": "Patch advisories could not be loaded.",
-    "refreshFailed": "The list could not be refreshed. Showing the last result.",
+    "sortNotHere": "The counts are worked out for the rows of this page, so the list cannot be sorted by them.",
+    "filterNotHere": "This list can be narrowed to one state at a time.",
+    "busy": "Wait until the running change is done.",
     "unauthorized": "Patch advisories are available to platform admins only.",
     "empty": "No advisories yet.",
     "columns": {
@@ -1624,8 +1658,7 @@
       "state": "State",
       "partners": "Partners",
       "devices": "Devices",
-      "expires": "Expires",
-      "actions": "Actions"
+      "expires": "Expires"
     },
     "severity": {
       "removes_app": "Removes the app",

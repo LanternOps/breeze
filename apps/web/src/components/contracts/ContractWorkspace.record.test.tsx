@@ -139,6 +139,12 @@ describe('the addresses of a contract', () => {
     });
     await waitFor(() => expect(window.location.hash).toBe('#signed-agreements'));
     expect(screen.getByTestId('stub-editor')).toHaveValue('Typed');
+    // Forward goes to the anchor as a list of the page has completed it.
+    await act(async () => {
+      window.location.hash = '#signed-agreements&deliverables.size=50';
+      await new Promise((r) => setTimeout(r, 0));
+    });
+    expect(screen.getByTestId('stub-editor')).toHaveValue('Typed');
   });
 });
 

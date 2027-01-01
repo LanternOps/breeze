@@ -3,6 +3,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { navigateTo } from '@/lib/navigation';
 import { useHashState } from '@/lib/useHashState';
+import { setHashParams } from '@/lib/useHashParam';
 import { parseHashGrammar } from '@/lib/hashParams';
 import { writeHashFlag } from '@/lib/hashFlag';
 import '@/lib/i18n';
@@ -10,6 +11,7 @@ import ContractEditor from './ContractEditor';
 import ContractDetail from './ContractDetail';
 import { usePermissions } from '../../lib/permissions';
 import type { StatusView } from '../agreements/SignedAgreementsPage';
+import { isSignedAgreementsAnchor } from '../agreements/signedAgreementsAnchor';
 import RecordSignedAgreementDialog from '../agreements/RecordSignedAgreementDialog';
 import SendAgreementDialog from '../agreements/SendAgreementDialog';
 import {
@@ -74,10 +76,10 @@ function ContractRecord({ contractId }: Props) {
   const [refreshFailed, setRefreshFailed] = useState(false);
   // Active contracts are read-mostly; an explicit toggle reveals the editor.
   // `#edit=1`, so a reload and a link keep it. An anchor of this page
-  // (`#signed-agreements`) is no change of state: the editor stays as it is.
+  // (`#signed-agreements`, with or without the keys of a list) is no change of state: the editor stays as it is.
   const editingRef = useRef(false);
   const [editing, setEditing] = useHashState(false, (hash) => (
-    hash === 'signed-agreements' ? editingRef.current : parseHashGrammar(hash, []).params.edit?.[0] === '1'
+    isSignedAgreementsAnchor(hash) ? editingRef.current : parseHashGrammar(hash, []).params.edit?.[0] === '1'
   ));
   editingRef.current = editing;
   const toggleEditing = () => {
@@ -194,6 +196,8 @@ function ContractRecord({ contractId }: Props) {
     setAgreementsView(view);
     setRecordOpen(false);
     setSendOpen(false);
+    // The list opens anew; what the one before was narrowed to would hide the new row.
+    setHashParams({ 'agreements.q': '', 'agreements.page': '', 'agreements.sort': '' });
     setRecordedTick((n) => n + 1);
     void load();
   };

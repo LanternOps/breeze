@@ -219,8 +219,9 @@
       "breezeTested": "Breeze-testé",
       "filterUnsupported": "Cette liste ne peut être filtrée que par « Breeze-testé ».",
       "dismiss": "Fermer",
-      "loading": "Catalog de chargement...",
-      "empty": "Aucune entrée de catalogue ne correspond aux filtres actuels.",
+      "object": "entrées du catalogue",
+      "empty": "Le catalogue ne contient encore aucune entrée.",
+      "sortNotHere": "Le catalogue est toujours trié par fournisseur, puis par paquet.",
       "deleteDialog": {
         "title": "Supprimer {{name}} du catalogue ?",
         "message": "{{name}} ({{packageId}}) est supprimé pour tous les clients de ce serveur. Ses correctifs perdent le nom et la gravité que cette entrée leur donnait."
@@ -252,8 +253,7 @@
         "wingetId": "ID Winget",
         "severity": "Gravité",
         "status": "Statut",
-        "lastTest": "Dernier test",
-        "actions": "Actions"
+        "lastTest": "Dernier test"
       },
       "severity": {
         "critical": "Critique",
@@ -274,6 +274,7 @@
         "retest": "Retester",
         "runSmokeTest": "Exécuter un test de vérification",
         "edit": "Modifier",
+        "editRow": "Modifier {{name}}",
         "delete": "Supprimer"
       }
     },
@@ -1485,6 +1486,7 @@
         "ipAddress": "IP",
         "result": "Résultat"
       },
+      "newestFirst": "Plus récents en premier",
       "expanded": {
         "fullDetails": "Détails complets",
         "session": "Session",
@@ -1608,13 +1610,45 @@
       }
     }
   },
+  "monitorConversion": {
+    "title": "Conversion des alertes héritées",
+    "description": "Affichez l’aperçu de chaque partenaire et consignez les résultats dans la liste de contrôle de la version.",
+    "object": "partenaires",
+    "search": "Rechercher des partenaires par nom",
+    "preview": "Aperçu",
+    "previewRow": "Aperçu de {{name}}",
+    "busy": "Attendez la fin de la demande en cours.",
+    "empty": "Aucun partenaire pour le moment.",
+    "unauthorized": "Administrateur de la plateforme requis",
+    "columns": {
+      "partner": "Partenaire",
+      "pendingRows": "Lignes en attente",
+      "pendingPolicies": "Politiques en attente",
+      "lastResult": "Dernier résultat"
+    },
+    "result": "{{converted}} converties · {{unconvertible}} non convertibles",
+    "question": "Convertir les alertes héritées de {{name}}?",
+    "scope": "Lignes : {{rows}}, politiques : {{policies}}; convertibles : {{convertible}}.",
+    "standalone": "Autonome",
+    "leftovers": "Les sources non convertibles restent maintenant à examiner ou à retirer manuellement. Une future version traite les restantes.",
+    "convert": "Convertir la portée examinée",
+    "converted": "Conversion terminée",
+    "errors": {
+      "preview": "Échec de l’aperçu",
+      "convert": "Échec de la conversion",
+      "request": "Échec de la demande de conversion"
+    }
+  },
   "patchAdvisories": {
     "title": "Avis de correctifs",
     "description": "Versions qui échouent sur les appareils de plusieurs partenaires. Les candidats apparaissent ici pour examen.",
     "note": "Les candidats sont calculés pour examen et ne sont pas appliqués tant qu'ils ne sont pas activés. Un avis actif s'affiche chez tout partenaire ayant ce paquet dans son parc, jusqu'à son expiration ou son retrait.",
-    "loading": "Chargement des avis de correctifs",
+    "object": "avis",
+    "search": "Rechercher des avis par paquet ou version",
     "loadFailed": "Impossible de charger les avis de correctifs.",
-    "refreshFailed": "La liste n'a pas pu être actualisée. Dernier résultat affiché.",
+    "sortNotHere": "Les nombres sont calculés pour les lignes de cette page; la liste ne peut donc pas être triée selon eux.",
+    "filterNotHere": "Cette liste ne peut être limitée qu’à un état à la fois.",
+    "busy": "Attendez la fin de la modification en cours.",
     "unauthorized": "Les avis de correctifs sont réservés aux administrateurs de la plateforme.",
     "empty": "Aucun avis pour le moment.",
     "columns": {
@@ -1624,8 +1658,7 @@
       "state": "État",
       "partners": "Partenaires",
       "devices": "Appareils",
-      "expires": "Expire",
-      "actions": "Actions"
+      "expires": "Expire"
     },
     "severity": {
       "removes_app": "Supprime l'application",

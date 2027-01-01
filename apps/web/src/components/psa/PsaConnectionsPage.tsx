@@ -9,6 +9,7 @@ import PsaCompanyImport from './PsaCompanyImport';
 import PsaAlertTicketingCard from './PsaAlertTicketingCard';
 import { fetchWithAuth, useAuthStore } from '../../stores/auth';
 import { useDefaultOwnerScope } from '@/hooks/useDefaultOwnerScope';
+import { useDialogReturnFocus } from '@/hooks/useDialogReturnFocus';
 import { useOrgStore } from '../../stores/orgStore';
 import { runAction, ActionError } from '../../lib/runAction';
 import { useJwtClaims } from '@/lib/authScope';
@@ -486,9 +487,12 @@ export default function PsaConnectionsPage({ embedded = false }: PsaConnectionsP
         successMessage: t('longTail.psa.PsaConnectionsPage.success.deleted', { name: selectedConnection.name })
       });
 
-      await fetchConnections({ quiet: true });
-      setRevision(n => n + 1);
+      // The question and the row go at once; the list is read behind them.
       if (seq === openSeq.current) handleCloseModal();
+      setConnections(shown => shown.filter(connection => connection.id !== selectedConnection.id));
+      setConnectionTotal(total => (total === undefined ? total : Math.max(0, total - 1)));
+      setRevision(n => n + 1);
+      void fetchConnections({ quiet: true });
     } catch (err) {
       if (err instanceof ActionError && err.status === 401) return;
       if (!(err instanceof ActionError)) {
@@ -498,6 +502,9 @@ export default function PsaConnectionsPage({ embedded = false }: PsaConnectionsP
       if (seq === openSeq.current) setSubmitting(false);
     }
   };
+
+  const asksDelete = modalMode === 'delete' && selectedConnection !== null;
+  const notePressed = useDialogReturnFocus(asksDelete, asksDelete);
 
   if (loading) {
     return (
@@ -537,7 +544,7 @@ export default function PsaConnectionsPage({ embedded = false }: PsaConnectionsP
   ) : null;
 
   return (
-    <div className="space-y-6">
+    <div className="space-y-6" onClickCapture={notePressed}>
       {embedded ? (
         <IntegrationPanelHeader
           icon={<Plug className="h-4 w-4" />}

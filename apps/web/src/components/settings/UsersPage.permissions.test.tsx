@@ -1,15 +1,20 @@
 import '@/lib/i18n';
 import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
+import type { ReactNode } from 'react';
 
 const session = vi.hoisted(() => ({ granted: ['*:*'] as string[] }));
+// Each row is drawn twice, in the table and as a card; these tests read the table.
+vi.mock('../shared/ResponsiveTable', async (orig) => ({
+  ...(await orig<typeof import('../shared/ResponsiveTable')>()),
+  ResponsiveTable: ({ table }: { table: ReactNode }) => table,
+}));
 vi.mock('../shared/Toast', () => ({ showToast: vi.fn() }));
 vi.mock('../../stores/auth', () => ({
   fetchWithAuth: vi.fn(),
   handleSessionExpired: vi.fn(),
   registerOrgIdProvider: vi.fn(),
-  useAuthStore: (sel: (s: unknown) => unknown) =>
-    sel({
+  useAuthStore: Object.assign((sel: (s: unknown) => unknown) => sel({
       user: {
         id: 'me',
         permissions: session.granted.map((grant) => {
@@ -18,7 +23,7 @@ vi.mock('../../stores/auth', () => ({
         }),
       },
       tokens: { accessToken: `h.${btoa(JSON.stringify({ scope: 'partner' }))}.s` },
-    }),
+    }), { getState: () => ({ user: { id: 'me' } }) }),
 }));
 const ORGS = [{ id: 'o-1', name: 'Acme Dental' }, { id: 'o-2', name: 'Brightside Law' }, { id: 'o-3', name: 'Corner Cafe' }];
 vi.mock('../../stores/orgStore', () => ({
@@ -27,6 +32,7 @@ vi.mock('../../stores/orgStore', () => ({
 vi.mock('@/lib/navigation', () => ({ navigateTo: vi.fn() }));
 
 import UsersPage from './UsersPage';
+import { openMenu } from './settingsListTestKit';
 import { fetchWithAuth } from '../../stores/auth';
 
 const fetchMock = vi.mocked(fetchWithAuth);
@@ -65,6 +71,7 @@ describe('UsersPage — offers only what the server allows', () => {
   it.each(OFFERS)('%j', async (granted, offered) => {
     session.granted = granted;
     await openPage();
+    openMenu('user-menu-u-1');
     expect(ALL.filter(id => screen.queryByTestId(id)).sort()).toEqual([...offered].sort());
   });
 
@@ -118,6 +125,7 @@ describe('UsersPage — what a row says', () => {
 
   it('calls the phones of a person mobile devices', async () => {
     await openPage();
+    openMenu('user-menu-u-1');
     const link = screen.getByTestId('user-mobile-devices-u-1');
     expect(link).toHaveTextContent('Mobile devices');
     expect(link).toHaveAttribute('href', '/admin/users/u-1/devices');
@@ -153,6 +161,7 @@ describe('UsersPage — nothing is lost', () => {
   it('the search stays when the list is read again after an action', async () => {
     await openPage();
     fireEvent.change(screen.getByTestId('user-search'), { target: { value: 'tess' } });
+    openMenu('user-menu-u-1');
     fireEvent.click(screen.getByTestId('user-reset-mfa-u-1'));
     fireEvent.click(screen.getByTestId('user-reset-mfa-confirm'));
     await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
@@ -162,6 +171,7 @@ describe('UsersPage — nothing is lost', () => {
 
   it('the questions name the person and the address', async () => {
     await openPage();
+    openMenu('user-menu-u-1');
     fireEvent.click(screen.getByTestId('user-remove-u-1'));
     expect(screen.getByRole('dialog')).toHaveTextContent('Remove Tessa (u-1@example.com)? They lose access immediately.');
   });

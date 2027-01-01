@@ -186,6 +186,17 @@ describe('a page that is left before it answers', () => {
     await screen.findByTestId('sensitive-findings-state-error');
     expect(screen.getByRole('button', { name: 'First page' })).toBeInTheDocument();
   });
+
+  it('offers the first page when the page of a link cannot be read', async () => {
+    routes['/sensitive-data/report'] = (url) =>
+      url.includes('page=1&') ? answer({ data: ALL, pagination: { total: 300 } }) : answer({}, 500);
+    window.location.hash = '#findings&page=2&size=50';
+    render(<FindingsTab />);
+    await screen.findByTestId('sensitive-findings-state-error');
+    fireEvent.click(screen.getByRole('button', { name: 'First page' }));
+    await screen.findByRole('table');
+    expect(screen.queryByTestId('sensitive-findings-state-error')).toBeNull();
+  });
 });
 
 describe('"select all" of the findings', () => {

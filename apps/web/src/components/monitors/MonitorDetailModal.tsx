@@ -73,11 +73,13 @@ const typeLabelKeys: Record<string, string> = {
 
 type MonitorDetailModalProps = {
   monitorId: string;
+  /** Whether the person may run this check now. */
+  mayCheck: boolean;
   onClose: () => void;
   onUpdated: () => void;
 };
 
-export default function MonitorDetailModal({ monitorId, onClose, onUpdated }: MonitorDetailModalProps) {
+export default function MonitorDetailModal({ monitorId, mayCheck, onClose, onUpdated }: MonitorDetailModalProps) {
   const { t } = useTranslation('common');
   const stableT = useStableT(t); // #3632: effect-safe translator; JSX keeps `t`
   const [monitor, setMonitor] = useState<MonitorDetail | null>(null);
@@ -207,7 +209,7 @@ export default function MonitorDetailModal({ monitorId, onClose, onUpdated }: Mo
         )}
 
         {/* Actions */}
-        <div className="mt-4 flex items-center gap-2">
+        {mayCheck && <div className="mt-4 flex items-center gap-2">
           <button
             type="button"
             onClick={handleCheck}
@@ -217,7 +219,7 @@ export default function MonitorDetailModal({ monitorId, onClose, onUpdated }: Mo
             {actionLoading ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Play className="h-3.5 w-3.5" />}
             {t('longTail.monitors.MonitorDetailModal.actions.checkNow')}
           </button>
-        </div>
+        </div>}
 
         {/* Recent Results */}
         {monitor.recentResults.length > 0 && (

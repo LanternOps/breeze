@@ -1184,10 +1184,13 @@
       "NetworkMonitorList": {
         "actions": {
           "runCheckNow": "Ejecutar comprobar ahora",
+          "runCheckNowNamed": "Ejecutar comprobar ahora: {{name}}",
           "viewDetails": "Ver detalles",
           "newCheck": "Nueva verificación"
         },
         "assetFilter": "Filtrado de monitores para el activo seleccionado.",
+        "searchPlaceholder": "Buscar por nombre, objetivo o activo",
+        "filterNotHere": "Esta lista solo se puede filtrar por un tipo y un estado a la vez.",
         "empty": {
           "action": "Crear un monitor.",
           "prefix": "Aún no hay verificaciones de red."
@@ -1200,10 +1203,6 @@
         "errors": {
           "fetchMonitors": "No se pudieron recuperar los monitores",
           "triggerCheck": "No se pudo activar la verificación"
-        },
-        "filters": {
-          "allStatus": "Todo el estado",
-          "allTypes": "Todos los tipos"
         },
         "headers": {
           "interval": "Intervalo",
@@ -2330,7 +2329,12 @@
           "templateDeleted": "Plantilla \"{{name}}\" eliminada"
         },
         "builtIn": "Incorporado",
-        "loading": "Cargando plantillas SNMP...",
+        "custom": "Personalizada",
+        "source": "Origen",
+        "builtInNote": "Las plantillas integradas no se pueden modificar ni eliminar. Abra una para ver qué lee.",
+        "object": "plantillas SNMP",
+        "searchPlaceholder": "Buscar por nombre, proveedor o tipo de dispositivo",
+        "filterNotHere": "Esta lista solo se puede filtrar por un origen a la vez.",
         "title": "Plantillas SNMP",
         "templatesAvailable": "Plantillas {{count}} disponibles",
         "addTemplate": "Agregar plantilla",

@@ -2627,9 +2627,10 @@
     }
   },
   "orgPortalUsersEditor": {
-    "loading": "Portal kullanıcıları yükleniyor…",
     "title": "Portal kullanıcıları",
     "description": "Bu kuruluşun portalına erişimi olan müşteri kişileri.",
+    "object": "portal kullanıcıları",
+    "searchPlaceholder": "E-postaya veya ada göre arayın",
     "invitePending": "Davet bekleniyor ({{count}})",
     "inviteUser": "Kullanıcıyı davet et",
     "empty": "Henüz portal kullanıcısı yok.",
@@ -5716,8 +5717,7 @@
   },
   "apiKeyList": {
     "aPIKeys": "API Anahtarlar",
-    "countSummary": "{{total}} anahtardan {{shown}} tanesi",
-    "pageSummary": "Sayfa {{current}} / {{total}}",
+    "object": "API anahtarları",
     "searchByName": "Ada göre ara",
     "name": "Ad",
     "keyPrefix": "Tuş Öneki",
@@ -5725,16 +5725,12 @@
     "created": "Oluşturuldu",
     "lastUsed": "Son Kullanılan",
     "status": "Durum",
-    "actions": "Eylemler",
     "noAPIKeysFound": "API anahtar bulunamadı",
     "mintedByTheMCPAgentBootstrapFlow": "MCP aracısı-önyükleme akışı tarafından basıldı",
     "mCPProvisioning": "MCP Sağlama",
     "view": "Görüntüle",
     "rotate": "Döndür",
     "revoke": "İptal Et",
-    "previous": "Önceki",
-    "next": "Sonraki",
-    "allStatuses": "Tüm durumlar",
     "createYourFirstAPIKeyToGetStarted": "Başlamak için ilk API anahtarınızı oluşturun.",
     "active": "Aktif",
     "revoked": "İptal edildi",
@@ -5745,8 +5741,6 @@
     "organizationUnknown": "Kuruluş adı bilinmiyor"
   },
   "apiKeysPage": {
-    "loadingAPIKeys": "API anahtarlar yükleniyor...",
-    "tryAgain": "Tekrar deneyin",
     "aPIKeys": "API Anahtarlar",
     "manageAPIKeysForProgrammaticAccessToYourAccount": "Hesabınıza programlı erişim için API anahtarlarını yönetin.",
     "createKey": "Anahtar Oluştur",
@@ -5776,7 +5770,6 @@
     "noOrganizationSelected": "Hiçbir kuruluş seçilmedi",
     "failedToRotateAPIKey": "API anahtarı döndürülemedi",
     "failedToRevokeAPIKey": "API anahtarı iptal edilemedi",
-    "anErrorOccurred": "Bir hata oluştu",
     "failedToCreateAPIKey": "API anahtarı oluşturulamadı",
     "createANewAPIKeyWithSpecificPermissions": "Belirli izinlere sahip yeni bir API anahtarı oluşturun.",
     "never": "Hiçbir zaman",
@@ -5991,7 +5984,6 @@
     "choicesNotRead": "Ekleyebileceğiniz öğeler okunamadı"
   },
   "catalogItemsTab": {
-    "viewActive": "Etkin",
     "viewArchived": "Arşivlenmiş",
     "typeLabel": {
       "hardware": "Donanım",
@@ -6002,13 +5994,9 @@
     "itemRestored": "Öğe geri yüklendi",
     "theProductCatalogIsAvailableToPartnerAccountsOnly": "Ürün kataloğu yalnızca iş ortağı hesaplarına açıktır.",
     "searchNameOrSKU": "Adı veya SKU'yu arayın",
-    "filterByType": "Türe göre filtrele",
-    "activeOrArchived": "Aktif veya arşivlenmiş",
     "importFromTDSYNNEX": "TD SYNNEX'ten içe aktar",
     "importFromPax8": "Pax8'den içe aktar",
     "addItem": "Öğe ekle",
-    "catalogFailedToLoad": "Katalog yüklenemedi.",
-    "noArchivedItems": "Arşivlenmiş öğe yok.",
     "buildYourCatalog": "Kataloğunuzu oluşturun",
     "addTheHardwareSoftwareAndServiceItemsYouSellCatalogItems": "Sattığınız donanım, yazılım ve hizmet öğelerini ekleyin. Katalog öğeleri fiyat tekliflerini, sözleşmeleri ve faturaları destekler.",
     "addYourFirstItem": "İlk öğenizi ekleyin",
@@ -6025,14 +6013,12 @@
     "componentCost": "Bileşen maliyeti",
     "bundleMargin": "Paket marjı",
     "archiveItem": "Öğeyi arşivle",
-    "rowActions": "Satır işlemleri",
     "edit": "Düzenle",
     "archive": "Arşiv",
     "restore": "Geri Yükle",
     "archiveConfirm": "Arşiv \"{{name}}\"? Aktif toplayıcılardan (teklifler, faturalar, paketler) gizlenecektir. Arşivlenmiş görünümden geri yükleyebilirsiniz.",
     "archiveFailedRetry": "Arşivleme başarısız oldu. Tekrar dene.",
     "restoreFailedRetry": "Geri yükleme başarısız oldu. Tekrar dene.",
-    "all": "Hepsi",
     "name": "İsim",
     "unitPrice": "Birim fiyatı",
     "margin": "Marj",
@@ -6046,7 +6032,8 @@
     "marginUnavailableCostIn": "Maliyet {{currency}} cinsinden — marj kullanılamıyor",
     "marginUnknownMissingCost_one": "Marj bilinmiyor — {{count}} bileşenin maliyeti yok",
     "marginUnknownMissingCost_other": "Marj bilinmiyor — {{count}} bileşenin maliyeti yok",
-    "listLabel": "Katalog öğeleri"
+    "listLabel": "Katalog öğeleri",
+    "oneValue": "Bu liste aynı anda tek bir tür ve etkin ya da arşivlenmiş öğeleri alır."
   },
   "catalogSettingsPage": {
     "productCatalog": "Ürün Kataloğu",
@@ -6100,9 +6087,11 @@
     "idpVerifyFailed": "Breeze, kimlik sağlayıcınızın döndürdüğü oturum açmayı doğrulayamadı. Lütfen tekrar deneyin."
   },
   "connectedAppsList": {
-    "loadingConnectedApps": "Bağlı uygulamalar yükleniyor…",
     "redirectingToSignIn": "Oturum açmaya yönlendiriliyorsunuz…",
     "noConnectedAppsYet": "Henüz bağlı uygulama yok",
+    "listLabel": "Bağlı uygulamalar",
+    "object": "bağlı uygulamalar",
+    "searchPlaceholder": "Uygulamaya veya kişiye göre arayın",
     "emptyHint": "Birisi bir MCP istemcisine (Claude.ai, ChatGPT, Cursor, …) iş ortağınızın verilerine erişim yetkisi verdiğinde burada görünür; erişimi istediğiniz zaman iptal edebilirsiniz.",
     "app": "Uygulama",
     "registered": "Kayıtlı",
@@ -6115,7 +6104,6 @@
     "peopleNotNamed_other": "ve {{count}} kişi daha",
     "lastUsed": "Son kullanılan",
     "never": "Hiçbir zaman",
-    "actions": "Eylemler",
     "requestFailed": "İstek başarısız oldu ({{status}})",
     "notEnabledTitle": "Bağlı uygulamalar bu sunucuda etkin değil",
     "notEnabledBody": "MCP OAuth bu sunucuda devre dışı. Bağlı uygulamalara izin vermek için MCP_OAUTH_ENABLED=true ayarlayın ve API'yi yeniden başlatın.",
@@ -7424,7 +7412,6 @@
     "description": "Faturalandırılabilir miktarları, aşama değişikliklerini inceleyin ve Pax8 siparişlerini gönderin.",
     "actions": {
       "newOrder": "Yeni sipariş",
-      "showMore": "Daha fazla göster",
       "retry": "Tekrar deneyin"
     },
     "states": {
@@ -7482,13 +7469,13 @@
       "title": "Abonelik defteri",
       "description": "Breeze miktarları faturalandırma için geçerlidir. Pax8 değerleri bilinen son gözlemlerdir.",
       "empty": "Bu kuruluş için hiçbir Pax8 aboneliği gözlemlenmedi.",
-      "shown": "{{total}} abonelikten {{shown}} tanesi gösteriliyor",
+      "object": "abonelik",
+      "search": "Ürün, satıcı veya şirkete göre ara",
       "product": "Ürün",
       "breeze": "Breeze miktar",
       "pax8": "Pax8 bildirildi",
       "status": "Durum",
       "observed": "Son gözlemlenme",
-      "actions": "Eylemler",
       "unknownProduct": "Bilinmeyen ürün",
       "unknownStatus": "Bilinmiyor",
       "neverObserved": "Hiçbir zaman",
@@ -7496,6 +7483,8 @@
       "notReported": "Bildirilmedi",
       "drift": "Sürüklenme",
       "targetQuantity": "{{product}} için hedef miktar",
+      "target": "Hedef miktar",
+      "typeQuantity": "Önce farklı bir miktar yazın.",
       "stageChange": "Sahne değişikliği",
       "cancel": "İptal",
       "actionUnavailable": "Bu aboneliği değiştirmeden önce manuel bir sözleşme hattına bağlayın.",
@@ -8395,6 +8384,8 @@
       "label": "Etiket",
       "notes": "Notlar"
     },
+    "object": "bilinen konuk",
+    "search": "MAC adresi, etiket veya notlarda ara",
     "empty": "Henüz bilinen misafir yok.",
     "removeConfirm": {
       "title": "Bilinen misafir kaldırılsın mı?",
@@ -8457,6 +8448,7 @@
   },
   "userList": {
     "title": "Kullanıcılar",
+    "object": "kullanıcılar",
     "description": "Erişimi ve rolleri yönetin.",
     "actions": {
       "invite": "Kullanıcıyı davet et",
@@ -8465,9 +8457,7 @@
       "mobileDevices": "Mobil cihazlar",
       "resetMfa": "MFA'yı sıfırla"
     },
-    "searchLabel": "Kullanıcıları arayın",
     "searchPlaceholder": "Ada, e-postaya veya role göre arayın",
-    "count": "{{filtered}} / {{total}} kullanıcı",
     "siteAccess": {
       "all": "Tüm siteler",
       "count_one": "{{count}} site",
@@ -8498,7 +8488,6 @@
       "invited": "Davet edildi",
       "disabled": "Devre dışı"
     },
-    "empty": "Aramanızla eşleşen kullanıcı yok.",
     "partnerTitle": "İş ortağı personeli",
     "partnerDescription": "Hangi müşteri seçili olursa olsun kendi ekibinizdeki kişiler. Bir müşterinin kullanıcıları burada listelenmez.",
     "organizationTitle": "Kuruluş kullanıcıları",
@@ -8625,6 +8614,7 @@
   "tenantVariablesPage": {
     "orgOwnedNote": "Kuruluşa ait değişkenler ilgili kuruluşun altında listelenir.",
     "title": "Değişkenler",
+    "object": "değişkenler",
     "description": "Bir satıcı site belirteci, dahili bir depo URL'si gibi bir değeri bir kez tanımlayın ve bunu müşteri başına sabit kodlamak yerine komut dosyalarından referans alın.",
     "loading": "Değişkenler yükleniyor…",
     "valueUnreadable": "Kayıtlı değer okunamıyor. Yeniden girin.",
@@ -8632,9 +8622,7 @@
     "actions": {
       "add": "Yeni değişken",
       "save": "Kaydet",
-      "cancel": "İptal",
-      "edit": "Değişkeni düzenle",
-      "delete": "Değişkeni sil"
+      "cancel": "İptal"
     },
     "fields": {
       "key": "Anahtar",
@@ -8667,14 +8655,7 @@
       "description": "Aynı jetonu her müşterinin komut dosyalarına yapıştırmayı durdurmak için bir tane oluşturun."
     },
     "filters": {
-      "searchLabel": "Değişkenleri ara",
-      "searchPlaceholder": "Anahtar veya açıklamaya göre ara",
-      "scopeGroupLabel": "Kapsama göre filtrele",
-      "scopeAll": "Tüm kapsamlar"
-    },
-    "noMatches": {
-      "title": "Filtrelerinize uyan değişken yok",
-      "description": "Farklı bir arama terimi deneyin veya kapsam filtresini temizleyin."
+      "searchPlaceholder": "Anahtar veya açıklamaya göre ara"
     },
     "errors": {
       "load": "Değişkenler yüklenemedi."

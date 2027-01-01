@@ -435,6 +435,7 @@
       "loading": "Wird geladen…",
       "loadError": "Der Bericht zu Währungsabweichungen konnte nicht geladen werden.",
       "loadMore": "Mehr laden",
+      "shownSoFar": "Bisher angezeigte Verträge: {{shown}}. Es gibt weitere.",
       "emptyTitle": "Keine Währungsabweichungen",
       "emptyBody": "Jeder Vertrag ist in der Abrechnungswährung seiner Organisation erfasst.",
       "eligible": "Bereit zur Neuerfassung",
@@ -498,12 +499,13 @@
       "description": "Ihr Rahmenvertrag und Ihre Standardbedingungen. Fügen Sie eine Vorlage einem Angebot hinzu, und der Kunde unterzeichnet sie zusammen mit dem Angebot; die unterzeichnete Kopie wird beim Vertrag abgelegt, den dieses Angebot erzeugt.",
       "newTemplate": "Neue Vereinbarungsvorlage",
       "includeArchived": "Archivierte anzeigen",
+      "object": "Vereinbarungsvorlagen",
+      "search": "Vorlagen nach Name, Beschreibung oder Eigentümer suchen",
       "allOrgs": "Alle Orgs",
       "ownerOrg": "Organisation",
       "noVersions": "Noch keine Versionen",
       "versionLabel": "v{{number}} · {{status}}",
       "archive": "Archivieren",
-      "loadError": "Vereinbarungsvorlagen konnten nicht geladen werden",
       "createError": "Vorlage konnte nicht erstellt werden",
       "created": "Vorlage erstellt",
       "archiveError": "Vorlage konnte nicht archiviert werden",
@@ -547,13 +549,6 @@
       }
     },
     "documentsTab": {
-      "title": "Unterzeichnete Vereinbarungen",
-      "description": "Unterzeichnete Vereinbarungen, die noch keinem Vertrag zugeordnet sind. Ordnen Sie jede zu, damit sie beim zugehörigen Vertrag erscheint.",
-      "empty": {
-        "title": "Keine nicht zugeordneten unterzeichneten Vereinbarungen",
-        "description": "Unterzeichnete Vereinbarungen erscheinen hier, bis sie einem Vertrag zugeordnet werden."
-      },
-      "loadError": "Unterzeichnete Vereinbarungen konnten nicht geladen werden.",
       "columns": {
         "template": "Vorlage",
         "signer": "Unterzeichner",
@@ -732,6 +727,8 @@
       "title": "Unterzeichnete Vereinbarungen",
       "description": "Alle Vereinbarungen, die Ihre Kunden unterzeichnet haben. Ordnen Sie eine einem Vertrag zu, damit sie bei dem Vertrag erscheint, den sie regelt.",
       "unlinkedOnly": "Nur nicht zugeordnete",
+      "object": "unterzeichnete Vereinbarungen",
+      "search": "Nach Vorlage, Organisation, Angebot oder Vertrag suchen",
       "empty": {
         "title": "Noch keine unterzeichneten Vereinbarungen",
         "description": "Eine Vereinbarung gilt als unterzeichnet, sobald ein Kunde ein Angebot annimmt, das sie enthält."
@@ -855,6 +852,8 @@
         "expires": "Läuft ab",
         "status": "Bearbeitungsstand"
       },
+      "object": "Vereinbarungsanfragen",
+      "search": "Anfragen nach Vorlage, Bezeichnung oder Organisation suchen",
       "status": {
         "draft": "Entwurf",
         "sent": "Wartet auf Unterschrift",
@@ -874,7 +873,6 @@
           "description": "Anfragen, die abgelehnt oder annulliert wurden oder abgelaufen sind, erscheinen hier."
         }
       },
-      "loadError": "Vereinbarungsanfragen konnten nicht geladen werden.",
       "recipientsMore": "+{{count}} weitere",
       "notSent": "Nicht gesendet",
       "declinedReason": "Abgelehnt: {{reason}}",
@@ -1426,6 +1424,7 @@
         "title": "Nicht zugeordnete Positionen"
       },
       "unsavedField": {
+        "line": "Position {{line}}: {{field}}",
         "lines": "Positionen"
       },
       "callout": {
@@ -1968,6 +1967,7 @@
       "backLabel": "Angebote",
       "backToQuotes": "Zurück zu Angeboten",
       "draftTitle": "Angebotsentwurf",
+      "unsavedConfirm": "Dieses Angebot enthält eine nicht gespeicherte Änderung. Diese Seite verlassen und die Änderung verwerfen?",
       "errors": {
         "loadFailed": "Das Angebot konnte nicht geladen werden",
         "missingId": "Fehlende Angebots-ID"
@@ -2145,6 +2145,7 @@
     },
     "linesScrollAria": "Rechnungspositionen – scrollen Sie seitwärts für weitere Spalten",
     "unsavedField": {
+      "line": "Position {{line}}: {{field}}",
       "lines": "Positionen"
     },
     "lineDetail": {
@@ -2494,6 +2495,7 @@
     "backLabel": "Rechnungen",
     "backToInvoices": "Zurück zu Rechnungen",
     "draftTitle": "Rechnungsentwurf",
+    "unsavedConfirm": "Diese Rechnung enthält eine nicht gespeicherte Änderung. Diese Seite verlassen und die Änderung verwerfen?",
     "errors": {
       "loadFailed": "Rechnung konnte nicht geladen werden",
       "missingId": "Fehlende Rechnungs-ID"

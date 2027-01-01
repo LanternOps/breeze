@@ -763,7 +763,6 @@
     "impact": "Impatto",
     "enabled": "Abilitato",
     "disabled": "Disabilitato",
-    "text": "—",
     "bootHistory": "Cronologia degli avvii",
     "timestamp": "Timestamp",
     "totalTime": "Tempo totale",
@@ -2290,11 +2289,10 @@
     "assignPolicy": "Assegna un criterio di configurazione"
   },
   "deviceNetworkConnections": {
-    "allProtocols": "Tutti i protocolli",
-    "allStates": "Tutti gli stati",
     "empty": "Nessuna connessione di rete attiva segnalata.",
-    "emptyFiltered": "Nessuna connessione corrisponde ai tuoi filtri.",
-    "loading": "Caricamento delle connessioni di rete...",
+    "object": "connessioni",
+    "oneValue": "Questo elenco può essere filtrato solo per un protocollo e uno stato alla volta.",
+    "reported": "Segnalato il {{time}}",
     "searchPlaceholder": "Cerca per processo, indirizzo, porta...",
     "table": {
       "local": "Locale",

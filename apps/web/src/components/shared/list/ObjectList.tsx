@@ -197,6 +197,8 @@ export interface ObjectListProps<Row, Q = unknown> {
   /**
    * A change reads the rows on screen again in place, without a loading state:
    * page, ticks and scroll stay, and a failed read leaves the rows as they are.
+   * A refused one takes rows and ticks away, as a first load that is refused;
+   * a later change reads again.
    */
   refreshToken?: number;
   /**
@@ -421,17 +423,19 @@ export function ObjectList<Row, Q = unknown>(props: ObjectListProps<Row, Q>) {
   const standIn = useRef<ListSort | null>(null);
   // A copied link carries the effective page size and sort even where they equal this user's defaults (spec §3.12),
   // also after something took them out of the address (a reset, a link opened on the page).
-  const hashNamesAll = hash.pageSize !== null && hash.sort !== null;
+  // All that this list can name: one without a sort, or with one page size, has less.
+  const namesSize = pageSizes?.length !== 1;
+  const hashNamesAll = (hash.pageSize !== null || !namesSize) && (hash.sort !== null || ownSort === null);
   // Not before the person's own are known: the address wins over them from then on.
   useEffect(() => {
     if (typeof window === 'undefined' || prefs.owner === null) return;
     const inUrl = parseListHash(window.location.hash, hashOptions);
     const patch: { pageSize?: ListPageSize; sort?: ListSort } = {};
-    if (inUrl.pageSize === null && pageSizes?.length !== 1) patch.pageSize = pageSize;
+    if (inUrl.pageSize === null && namesSize) patch.pageSize = pageSize;
     if (inUrl.sort === null && ownSort) patch.sort = ownSort;
     if (patch.sort && keptSort && !keptSortUsable) standIn.current = patch.sort;
     if (patch.pageSize !== undefined || patch.sort !== undefined) update(patch);
-  }, [hashOptions, prefs.owner, pageSize, pageSizes?.length, ownSort?.key, ownSort?.dir, hashNamesAll, update]);
+  }, [hashOptions, prefs.owner, pageSize, namesSize, ownSort?.key, ownSort?.dir, hashNamesAll, update]);
 
   // A sort in the URL the host cannot use leaves it (or gives way to the own
   // sort, so a copied link still carries the order shown). The query already
@@ -696,7 +700,9 @@ export function ObjectList<Row, Q = unknown>(props: ObjectListProps<Row, Q>) {
   };
 
   const roving = useRovingRows({ rowKeys: drawnRows.map(getRowId), openOnEnter: openRowOnEnter });
-  const dimmed = useDelayedFlag(data.loaded && data.loading, 300);
+  // While another page is read the rows drawn are those before it: "this page" would name the wrong ones.
+  const pageOnItsWay = data.loaded && data.loading;
+  const dimmed = useDelayedFlag(pageOnItsWay, 300);
 
   // A chosen sort is saved to the preferences only once a page has loaded with
   // it, so a sort the server refuses never becomes this user's default.
@@ -799,6 +805,14 @@ export function ObjectList<Row, Q = unknown>(props: ObjectListProps<Row, Q>) {
     view = userFiltered && !nothingAtAll ? { kind: 'noMatch' } : { kind: 'empty' };
   }
 
+  // The way back from a page that could not be read. Only among the rows asked for now: of another set the
+  // total is not known. A static source fails as a whole, on every page.
+  const pagerAfterError =
+    source.kind === 'server' &&
+    (view?.kind === 'error' || view?.kind === 'timeout') &&
+    rowsCurrent &&
+    (data.total ?? pageRows.length) > 0;
+
   // A permission denial is drawn alone (as the pages draw AccessDenied): no
   // filters, Columns or bulk actions for a list the user cannot read.
   const forbidden = view?.kind === 'forbidden';
@@ -810,6 +824,12 @@ export function ObjectList<Row, Q = unknown>(props: ObjectListProps<Row, Q>) {
     reportedForbidden.current = forbidden;
     onForbiddenChangeRef.current?.(forbidden);
   }, [forbidden]);
+  // Ticks do not outlive a refusal of their rows, also when the rows come back: no access, or a read that left no rows.
+  const ticksRefused = (forbidden || (data.error?.kind === 'invalid' && !data.loaded)) && selection.selectedCount > 0;
+  const { clear: clearTicks } = selection;
+  useEffect(() => {
+    if (ticksRefused) clearTicks();
+  }, [ticksRefused, clearTicks]);
 
   const listSelection = {
     isSelected: selection.isSelected,
@@ -938,7 +958,7 @@ export function ObjectList<Row, Q = unknown>(props: ObjectListProps<Row, Q>) {
       )}
 
       <StateRegion label={label}>
-        {data.stale && !view && (
+        {data.stale && (!view || view.kind === 'empty' || view.kind === 'noMatch') && (
           <div className="mb-3">
             <ReadFailed
               variant="warning"
@@ -970,7 +990,7 @@ export function ObjectList<Row, Q = unknown>(props: ObjectListProps<Row, Q>) {
           )
         ) : renderBody ? (
           <div className="space-y-3">
-            {drawnSelection && <SelectPageBox selection={drawnSelection} testId={`${testId}-body-select-page`} />}
+            {drawnSelection && <SelectPageBox selection={drawnSelection} disabled={pageOnItsWay} testId={`${testId}-body-select-page`} />}
             {renderBody(
               drawnRows,
               drawnSelection && {
@@ -995,6 +1015,7 @@ export function ObjectList<Row, Q = unknown>(props: ObjectListProps<Row, Q>) {
             selection={drawnSelection}
             renderRowActions={renderRowActions}
             busy={dimmed}
+            selectPageDisabled={pageOnItsWay}
             rowLayout={rowLayout}
             tbodyRef={roving.tbodyRef}
             onBodyKeyDown={roving.onBodyKeyDown}
@@ -1009,6 +1030,7 @@ export function ObjectList<Row, Q = unknown>(props: ObjectListProps<Row, Q>) {
                 selection={drawnSelection}
                 renderRowActions={renderRowActions}
                 rowLayout={rowLayout}
+                busy={pageOnItsWay}
                 testId={`${testId}-cards`}
               />
             }
@@ -1017,12 +1039,14 @@ export function ObjectList<Row, Q = unknown>(props: ObjectListProps<Row, Q>) {
         )}
       </StateRegion>
 
-      {data.loaded && !view && (
+      {((data.loaded && !view) || pagerAfterError) && (
         <ListPager
           page={hash.page}
           pageSize={pageSize}
           total={data.total}
-          pageRowCount={pageRows.length}
+          // The rows read before are of another page.
+          pageRowCount={pagerAfterError ? 0 : pageRows.length}
+          rowsShown={!pagerAfterError}
           pageSizes={pageSizes}
           onPageChange={(page) => update({ page })}
           onPageSizeChange={setPageSize}

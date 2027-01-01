@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
-import { render, screen, waitFor, fireEvent, within } from '@testing-library/react';
+import { act, render, screen, waitFor, fireEvent, within } from '@testing-library/react';
 
 const fetchWithAuth = vi.fn();
 // The embedded access-request list fetches on mount; answer it separately so the
@@ -11,7 +11,15 @@ vi.mock('../../stores/auth', () => ({
   fetchWithAuth: (...a: any[]) =>
     String(a[0]).includes('/portal-access-requests') ? requestsHandler(a[0], a[1]) : fetchWithAuth(...a),
   registerOrgIdProvider: vi.fn(),
+  // Nobody, so the list saves no preferences among the requests counted here.
+  useAuthStore: Object.assign((sel: (s: unknown) => unknown) => sel({ user: null }), { getState: () => ({ user: null }) }),
 }));
+// Each row is drawn twice, in the table and as a card; these tests read the table.
+const one = vi.hoisted(() => ({ table: true }));
+vi.mock('../shared/ResponsiveTable', async (orig) => {
+  const real = await orig<typeof import('../shared/ResponsiveTable')>();
+  return { ...real, ResponsiveTable: (props: Parameters<typeof real.ResponsiveTable>[0]) => (one.table ? props.table : real.ResponsiveTable(props)) };
+});
 const session = vi.hoisted(() => ({ grants: ['organizations:read', 'organizations:write'] }));
 vi.mock('@/lib/permissions', () => ({
   usePermissions: () => ({ can: (resource: string, action: string) => session.grants.includes(`${resource}:${action}`) }),
@@ -25,11 +33,32 @@ vi.mock('../shared/Toast', () => ({
 }));
 
 import OrgPortalUsersEditor from './OrgPortalUsersEditor';
+import { openMenu, shownIds } from './settingsListTestKit';
 
 const ORG_ID = '7c0a1f7e-1111-4222-8333-444455556666';
 const ok = (data: unknown) => ({ ok: true, status: 200, json: async () => (data) });
 
+/** An action of a row: its button, or the item of its menu, which this opens. */
+const rowAction = (id: string, user: string): HTMLElement | null => {
+  const button = screen.queryByTestId(`portal-users-inline-${id}-${user}`);
+  if (button) return button;
+  openMenu(`portal-users-menu-${user}`);
+  return screen.queryByTestId(`portal-users-action-${id}-${user}`);
+};
+const findAction = (id: string, user: string) => waitFor(() => {
+  const found = rowAction(id, user);
+  if (!found) throw new Error(`the row of ${user} does not offer ${id}`);
+  return found;
+});
+const press = async (id: string, user: string) => {
+  fireEvent.click(await findAction(id, user));
+  await act(async () => {});
+};
+
 beforeEach(() => {
+  window.localStorage.clear();
+  window.history.replaceState(null, '', '/settings/organization#portal');
+  one.table = true;
   vi.clearAllMocks();
   requestsHandler = async () => ({ ok: true, status: 200, json: async () => ({ data: [], hasMore: false }) });
 });
@@ -68,15 +97,15 @@ describe('OrgPortalUsersEditor', () => {
       .mockResolvedValueOnce(ok({ data: { browserAccess: 'granted' } }))
       .mockResolvedValueOnce(ok({ data: [{ ...addin, browserAccess: 'granted' }, browser] }));
     render(<OrgPortalUsersEditor orgId={ORG_ID} />);
-    const grant = await screen.findByTestId('portal-user-grant-browser-pu-1');
+    const grant = await findAction('grant-browser', 'pu-1');
     expect(grant).toHaveTextContent('Give browser access');
-    expect(screen.queryByTestId('portal-user-grant-browser-pu-2')).toBeNull();
+    expect(rowAction('grant-browser', 'pu-2')).toBeNull();
     fireEvent.click(grant);
     await waitFor(() => expect(fetchWithAuth).toHaveBeenCalledTimes(3));
     expect(fetchWithAuth.mock.calls[1][0]).toBe(`/orgs/organizations/${ORG_ID}/portal-users/pu-1/browser-access`);
     expect(fetchWithAuth.mock.calls[1][1]).toMatchObject({ method: 'POST' });
     expect(showToastMock).toHaveBeenCalledWith(expect.objectContaining({ type: 'success', message: 'Browser access granted' }));
-    await waitFor(() => expect(screen.queryByTestId('portal-user-grant-browser-pu-1')).toBeNull());
+    await waitFor(() => expect(rowAction('grant-browser', 'pu-1')).toBeNull());
   });
 
   it('a failed browser-access grant toasts an error, skips the reload and leaves the action available', async () => {
@@ -85,10 +114,10 @@ describe('OrgPortalUsersEditor', () => {
       .mockResolvedValueOnce(ok({ data: [addin] }))
       .mockResolvedValueOnce({ ok: false, status: 409, json: async () => ({ error: 'Portal account is disabled', code: 'PORTAL_ACCOUNT_TRANSITION_REFUSED' }) });
     render(<OrgPortalUsersEditor orgId={ORG_ID} />);
-    fireEvent.click(await screen.findByTestId('portal-user-grant-browser-pu-1'));
+    await press('grant-browser', 'pu-1');
     await waitFor(() => expect(showToastMock).toHaveBeenCalledWith(expect.objectContaining({ type: 'error' })));
     expect(fetchWithAuth).toHaveBeenCalledTimes(2); // no reload after the failure
-    await waitFor(() => expect(screen.getByTestId('portal-user-grant-browser-pu-1')).not.toBeDisabled());
+    await waitFor(() => expect(rowAction('grant-browser', 'pu-1')!).not.toHaveAttribute('aria-disabled'));
   });
 
   it('an approval reloads the users table without unmounting the request list', async () => {
@@ -105,7 +134,7 @@ describe('OrgPortalUsersEditor', () => {
     fetchWithAuth.mockImplementation(async () => ok({ data: users }));
     render(<OrgPortalUsersEditor orgId={ORG_ID} />);
     fireEvent.click(await screen.findByTestId('portal-access-request-approve-r1'));
-    await waitFor(() => expect(screen.getByTestId('portal-user-row-pu-9')).toBeInTheDocument());
+    await waitFor(() => expect(screen.getByTestId('portal-users-table-row-pu-9')).toBeInTheDocument());
     expect(screen.queryByText(/loading/i)).toBeNull();
   });
 
@@ -123,12 +152,12 @@ describe('OrgPortalUsersEditor', () => {
       return usersCalls === 1 ? ok({ data: [existing] }) : { ok: false, status: 500, json: async () => ({}) };
     });
     render(<OrgPortalUsersEditor orgId={ORG_ID} />);
-    await screen.findByTestId('portal-user-row-pu-1');
+    await screen.findByTestId('portal-users-table-row-pu-1');
     fireEvent.click(await screen.findByTestId('portal-access-request-approve-r1'));
     expect(await screen.findByTestId('portal-users-refresh-error')).toHaveTextContent("Couldn't refresh the portal users");
     expect(usersCalls).toBe(2);
     expect(screen.queryByTestId('portal-users-load-error')).toBeNull();
-    expect(screen.getByTestId('portal-user-row-pu-1')).toBeInTheDocument();
+    expect(screen.getByTestId('portal-users-table-row-pu-1')).toBeInTheDocument();
     expect(screen.getByTestId('portal-access-request-approve-r1')).toBeInTheDocument();
     warn.mockRestore();
   });
@@ -136,7 +165,7 @@ describe('OrgPortalUsersEditor', () => {
   const person = (id: string, over: Record<string, unknown> = {}) => ({
     id, email: `${id}@acme.example`, name: null, status: 'active', effectiveStatus: 'active', lastLoginAt: null, invitedAt: null, ...over,
   });
-  const shownUsers = () => screen.getAllByTestId(/^portal-user-row-/).map((row) => row.getAttribute('data-testid')!.replace('portal-user-row-', ''));
+  const shownUsers = () => shownIds('portal-users');
 
   it('a removal whose refresh fails says that the list is old, and offers nothing on its rows until Retry worked', async () => {
     const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
@@ -154,12 +183,12 @@ describe('OrgPortalUsersEditor', () => {
     });
     render(<OrgPortalUsersEditor orgId={ORG_ID} />);
     fireEvent.click(await screen.findByLabelText('Select the request from r1@acme.example'));
-    fireEvent.click(screen.getByTestId('portal-user-delete-a'));
+    await press('delete', 'a');
     fireEvent.click(screen.getByTestId('portal-user-delete-confirm'));
 
     const notice = await screen.findByTestId('portal-users-refresh-error');
     expect(notice).toHaveAttribute('role', 'alert');
-    expect(screen.getByTestId('portal-user-row-a')).toBeInTheDocument();
+    expect(screen.getByTestId('portal-users-table-row-a')).toBeInTheDocument();
     expect(screen.getByLabelText('Select the request from r1@acme.example')).toBeChecked();
     for (const id of ['portal-users-bulk-invite', 'portal-user-disable-a', 'portal-user-delete-a', 'portal-user-delete-b',
       'portal-user-resend-b', 'portal-user-enable-c', 'portal-user-identity-restore-i1', 'portal-user-identity-remove-i1']) {
@@ -169,13 +198,13 @@ describe('OrgPortalUsersEditor', () => {
     fireEvent.click(within(notice).getByRole('button', { name: 'Retry' }));
     await waitFor(() => expect(warn).toHaveBeenCalledTimes(2));
     expect(screen.getByTestId('portal-users-refresh-error')).toBeInTheDocument();
-    expect(screen.queryByTestId('portal-user-delete-b')).toBeNull();
+    expect(rowAction('delete', 'b')).toBeNull();
 
     refuse = false;
     fireEvent.click(within(screen.getByTestId('portal-users-refresh-error')).getByRole('button', { name: 'Retry' }));
-    await waitFor(() => expect(screen.queryByTestId('portal-user-row-a')).toBeNull());
+    await waitFor(() => expect(screen.queryByTestId('portal-users-table-row-a')).toBeNull());
     expect(screen.queryByTestId('portal-users-refresh-error')).toBeNull();
-    expect(screen.getByTestId('portal-user-delete-b')).toBeInTheDocument();
+    expect(rowAction('delete', 'b')!).toBeInTheDocument();
     expect(screen.getByLabelText('Select the request from r1@acme.example')).toBeChecked();
     warn.mockRestore();
   });
@@ -192,8 +221,8 @@ describe('OrgPortalUsersEditor', () => {
         : { ok: false, status: 500, json: async () => ({}) };
     });
     render(<OrgPortalUsersEditor orgId={ORG_ID} />);
-    fireEvent.click(await screen.findByTestId('portal-user-enable-a'));
-    fireEvent.click(screen.getByTestId('portal-user-disable-b'));
+    await press('enable', 'a');
+    await press('disable', 'b');
     expect(screen.getByTestId('portal-user-disable-dialog')).toBeInTheDocument();
     finish();
     await screen.findByTestId('portal-users-refresh-error');
@@ -238,11 +267,11 @@ describe('OrgPortalUsersEditor', () => {
     render(<OrgPortalUsersEditor orgId={ORG_ID} />);
     fireEvent.click(await screen.findByRole('button', { name: 'Sort by Email' }));
     expect(shownUsers()).toEqual(['a', 'b', 'c']);
-    fireEvent.click(screen.getByTestId('portal-users-sort-name'));
+    fireEvent.click(screen.getByTestId('portal-users-table-sort-name'));
     expect(shownUsers()).toEqual(['b', 'c', 'a']);
-    fireEvent.click(screen.getByTestId('portal-users-sort-lastLogin'));
+    fireEvent.click(screen.getByTestId('portal-users-table-sort-lastLogin'));
     expect(shownUsers()).toEqual(['c', 'b', 'a']);
-    fireEvent.click(screen.getByTestId('portal-users-sort-status'));
+    fireEvent.click(screen.getByTestId('portal-users-table-sort-status'));
     expect(shownUsers().at(-1)).toBe('a');
   });
 
@@ -255,10 +284,10 @@ describe('OrgPortalUsersEditor', () => {
     fireEvent.click(await screen.findByLabelText('Select the request from r1@acme.example'));
     fireEvent.click(screen.getByTestId('portal-users-pager-next'));
     expect(shownUsers()).toHaveLength(10);
-    fireEvent.click(screen.getByTestId('portal-user-enable-p55'));
+    await press('enable', 'p55');
     await waitFor(() => expect(showToastMock).toHaveBeenCalledWith(expect.objectContaining({ message: 'User reactivated' })));
     await waitFor(() => expect(fetchWithAuth).toHaveBeenCalledTimes(3));
-    expect(screen.getByTestId('portal-user-row-p55')).toBeInTheDocument();
+    expect(screen.getByTestId('portal-users-table-row-p55')).toBeInTheDocument();
     expect(screen.getByLabelText('Select the request from r1@acme.example')).toBeChecked();
   });
 
@@ -272,8 +301,8 @@ describe('OrgPortalUsersEditor', () => {
     render(<OrgPortalUsersEditor orgId={ORG_ID} />);
     expect(await screen.findByText('a@acme.example')).toBeInTheDocument();
     expect(screen.getByTestId('identity-directory-disabled-i1')).toBeInTheDocument();
-    for (const id of ['portal-users-invite-open', 'portal-users-bulk-invite', 'portal-user-grant-browser-a', 'portal-user-disable-a', 'portal-user-delete-a',
-      'portal-user-resend-b', 'portal-user-enable-c', 'portal-user-identity-restore-i1', 'portal-user-identity-remove-i1']) {
+    for (const id of ['portal-users-invite-open', 'portal-users-bulk-invite', 'portal-users-menu-a', 'portal-users-inline-grant-browser-a',
+      'portal-users-menu-b', 'portal-users-inline-resend-b', 'portal-users-menu-c', 'portal-users-inline-enable-c', 'portal-user-identity-restore-i1', 'portal-user-identity-remove-i1']) {
       expect(screen.queryByTestId(id), id).toBeNull();
     }
     session.grants = ['organizations:read', 'organizations:write'];
@@ -308,7 +337,7 @@ describe('OrgPortalUsersEditor', () => {
     const openDialog = async (user: Record<string, unknown> = pat) => {
       fetchWithAuth.mockResolvedValueOnce(ok({ data: [user] }));
       render(<OrgPortalUsersEditor orgId={ORG_ID} />);
-      fireEvent.click(await screen.findByTestId('portal-user-disable-pu-1'));
+      await press('disable', 'pu-1');
       return screen.findByTestId('portal-user-disable-dialog');
     };
 
@@ -323,7 +352,7 @@ describe('OrgPortalUsersEditor', () => {
       fetchWithAuth.mockResolvedValueOnce(ok({ data: { id: 'pu-1', status: 'disabled' } }));
       fetchWithAuth.mockResolvedValueOnce(ok({ data: [{ ...pat, status: 'disabled', effectiveStatus: 'disabled' }] }));
       fireEvent.click(screen.getByTestId('portal-user-disable-confirm'));
-      await screen.findByTestId('portal-user-enable-pu-1');
+      await findAction('enable', 'pu-1');
       expect(patches()).toEqual([[`/orgs/organizations/${ORG_ID}/portal-users/pu-1`, expect.objectContaining({ body: JSON.stringify({ status: 'disabled' }) })]]);
       expect(screen.queryByTestId('portal-user-disable-dialog')).toBeNull();
       expect(showToastMock).toHaveBeenCalledWith(expect.objectContaining({ type: 'success', message: 'User disabled' }));
@@ -347,7 +376,7 @@ describe('OrgPortalUsersEditor', () => {
       fireEvent.click(confirm);
       fireEvent.keyDown(document, { key: 'Escape' });
       expect(screen.getByTestId('portal-user-disable-dialog')).toBeInTheDocument();
-      expect(screen.getByTestId('portal-user-disable-pu-1')).toBeDisabled();
+      expect(rowAction('disable', 'pu-1')!).toHaveAttribute('aria-disabled', 'true');
       expect(patches()).toHaveLength(1);
     });
 
@@ -362,7 +391,7 @@ describe('OrgPortalUsersEditor', () => {
       fetchWithAuth.mockResolvedValueOnce(ok({ data: { id: 'pu-1', status: 'disabled' } }));
       fetchWithAuth.mockResolvedValueOnce(ok({ data: [{ ...pat, status: 'disabled', effectiveStatus: 'disabled' }] }));
       fireEvent.click(screen.getByTestId('portal-user-disable-confirm'));
-      await screen.findByTestId('portal-user-enable-pu-1');
+      await findAction('enable', 'pu-1');
       expect(patches()).toHaveLength(2);
     });
 
@@ -372,7 +401,7 @@ describe('OrgPortalUsersEditor', () => {
       fireEvent.click(screen.getByTestId('portal-user-disable-confirm'));
       await within(dialog).findByRole('alert');
       fireEvent.click(screen.getByRole('button', { name: 'Cancel' }));
-      fireEvent.click(await screen.findByTestId('portal-user-disable-pu-1'));
+      await press('disable', 'pu-1');
       expect(within(await screen.findByTestId('portal-user-disable-dialog')).queryByRole('alert')).toBeNull();
     });
 
@@ -382,12 +411,12 @@ describe('OrgPortalUsersEditor', () => {
       render(<OrgPortalUsersEditor orgId={ORG_ID} />);
       let failOther: (response: unknown) => void = () => {};
       fetchWithAuth.mockReturnValueOnce(new Promise((resolve) => { failOther = resolve; }));
-      fireEvent.click(await screen.findByTestId('portal-user-enable-pu-2'));
-      fireEvent.click(screen.getByTestId('portal-user-disable-pu-1'));
+      await press('enable', 'pu-2');
+      await press('disable', 'pu-1');
       fireEvent.click(screen.getByRole('button', { name: 'Cancel' }));
       await waitFor(() => expect(screen.queryByTestId('portal-user-disable-dialog')).toBeNull());
 
-      fireEvent.click(screen.getByTestId('portal-user-disable-pu-1'));
+      await press('disable', 'pu-1');
       fetchWithAuth.mockReturnValueOnce(new Promise(() => {}));
       fireEvent.click(await screen.findByTestId('portal-user-disable-confirm'));
       failOther({ ok: false, status: 409, json: async () => ({ error: 'no' }) });
@@ -398,11 +427,11 @@ describe('OrgPortalUsersEditor', () => {
     it('enabling needs no question', async () => {
       fetchWithAuth.mockResolvedValueOnce(ok({ data: [{ ...pat, status: 'disabled', effectiveStatus: 'disabled' }] }));
       render(<OrgPortalUsersEditor orgId={ORG_ID} />);
-      const enable = await screen.findByTestId('portal-user-enable-pu-1');
+      const enable = await findAction('enable', 'pu-1');
       fetchWithAuth.mockResolvedValueOnce(ok({ data: { id: 'pu-1', status: 'active' } }));
       fetchWithAuth.mockResolvedValueOnce(ok({ data: [pat] }));
       fireEvent.click(enable);
-      await screen.findByTestId('portal-user-disable-pu-1');
+      await findAction('disable', 'pu-1');
       expect(patches()).toHaveLength(1);
       expect(screen.queryByRole('dialog')).toBeNull();
     });
@@ -416,9 +445,9 @@ describe('OrgPortalUsersEditor', () => {
     render(<OrgPortalUsersEditor orgId={ORG_ID} />);
     await waitFor(() => expect(screen.getByText('disabled@acme.example')).toBeInTheDocument());
 
-    expect(screen.getByTestId('portal-user-enable-pu-1')).toBeInTheDocument();
-    expect(screen.queryByTestId('portal-user-resend-pu-1')).not.toBeInTheDocument();
-    expect(screen.getByTestId('portal-user-resend-pu-2')).toBeInTheDocument();
+    expect(rowAction('enable', 'pu-1')!).toBeInTheDocument();
+    expect(rowAction('resend', 'pu-1')).not.toBeInTheDocument();
+    expect(rowAction('resend', 'pu-2')!).toBeInTheDocument();
   });
 
   it('invites a user through the API', async () => {
@@ -522,7 +551,7 @@ describe('OrgPortalUsersEditor', () => {
     await waitFor(() => expect(screen.getByText('gone@acme.example')).toBeInTheDocument());
 
     // Clicking Remove opens a confirm dialog — it does NOT delete yet.
-    fireEvent.click(screen.getByTestId('portal-user-delete-pu-1'));
+    await press('delete', 'pu-1');
     const dialog = screen.getByRole('dialog');
     expect(within(dialog).getByText(/gone@acme.example/)).toBeInTheDocument();
     expect(fetchWithAuth).toHaveBeenCalledTimes(1); // still just the initial list load
@@ -663,15 +692,19 @@ describe('OrgPortalUsersEditor — directory deprovisioning', () => {
   });
 
   describe.each([
-    { what: 'removing a portal user', open: 'portal-user-delete-pu-1', confirm: 'portal-user-delete-confirm' },
+    { what: 'removing a portal user', open: '', confirm: 'portal-user-delete-confirm' },
     { what: 'restoring a sign-in method', open: 'portal-user-identity-restore-ident-1', confirm: 'portal-user-restore-confirm' },
     { what: 'removing a sign-in method', open: 'portal-user-identity-remove-ident-1', confirm: 'portal-user-identity-remove-confirm' },
   ])('the question for $what', ({ open, confirm }) => {
     const refused = { ok: false, status: 409, json: async () => ({ error: 'Not possible right now.' }) };
+    const openQuestion = async () => {
+      if (open) fireEvent.click(await screen.findByTestId(open));
+      else await press('delete', 'pu-1');
+    };
     const ask = async () => {
       fetchWithAuth.mockResolvedValueOnce(ok({ data: [user()] }));
       render(<OrgPortalUsersEditor orgId={ORG_ID} />);
-      fireEvent.click(await screen.findByTestId(open));
+      await openQuestion();
       return screen.findByTestId(confirm);
     };
 
@@ -681,13 +714,13 @@ describe('OrgPortalUsersEditor — directory deprovisioning', () => {
       fireEvent.click(screen.getByTestId(confirm));
       expect(await within(screen.getByRole('dialog')).findByRole('alert')).toHaveTextContent('Not possible right now.');
       expect(showToastMock).not.toHaveBeenCalled();
-      expect(screen.getByTestId('portal-user-row-pu-1')).toBeInTheDocument();
+      expect(screen.getByTestId('portal-users-table-row-pu-1')).toBeInTheDocument();
 
       fetchWithAuth.mockResolvedValueOnce(ok({ data: {} })).mockResolvedValueOnce(ok({ data: [] }));
       fireEvent.click(screen.getByTestId(confirm));
       await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
       expect(showToastMock).toHaveBeenCalledWith(expect.objectContaining({ type: 'success' }));
-      await waitFor(() => expect(screen.queryByTestId('portal-user-row-pu-1')).toBeNull());
+      await waitFor(() => expect(screen.queryByTestId('portal-users-table-row-pu-1')).toBeNull());
     });
 
     it('cannot be closed or sent again while the request runs', async () => {
@@ -708,7 +741,7 @@ describe('OrgPortalUsersEditor — directory deprovisioning', () => {
       await screen.findByRole('alert');
       fireEvent.click(screen.getByRole('button', { name: 'Cancel' }));
       await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
-      fireEvent.click(screen.getByTestId(open));
+      await openQuestion();
       await screen.findByTestId(confirm);
       expect(screen.queryByRole('alert')).toBeNull();
     });
@@ -726,7 +759,7 @@ describe('OrgPortalUsersEditor: invitations say what was sent', () => {
   ])('Resend with emailSent %s answers with a %s', async (emailSent, type, message) => {
     serve({ data: { id: 'pu-a' }, emailSent });
     render(<OrgPortalUsersEditor orgId={ORG_ID} />);
-    fireEvent.click(await screen.findByTestId('portal-user-resend-pu-a'));
+    await press('resend', 'pu-a');
     await waitFor(() => expect(showToastMock).toHaveBeenCalledWith({ type, message }));
     expect(showToastMock).toHaveBeenCalledTimes(1);
   });
@@ -750,5 +783,59 @@ describe('OrgPortalUsersEditor: invitations say what was sent', () => {
     render(<OrgPortalUsersEditor orgId={ORG_ID} />);
     fireEvent.click(await screen.findByTestId('portal-users-bulk-invite'));
     await waitFor(() => expect(showToastMock).toHaveBeenCalledWith({ type: 'success', message: 'Invited 2 pending user(s)' }));
+  });
+});
+
+describe('OrgPortalUsersEditor: the shared list', () => {
+  const person = (id: string, more: object = {}) => ({ id, email: `${id}@acme.example`, name: null, status: 'active', effectiveStatus: 'active', lastLoginAt: null, browserAccess: 'granted', ...more });
+
+  it('finds people by email or name, and a copied link opens the same people on the same tab', async () => {
+    fetchWithAuth.mockResolvedValue(ok({ data: [person('a', { name: 'Ann Lee' }), person('b')] }));
+    const first = render(<OrgPortalUsersEditor orgId={ORG_ID} />);
+    fireEvent.change(await screen.findByTestId('portal-users-search'), { target: { value: 'lee' } });
+    expect(shownIds('portal-users')).toEqual(['a']);
+    expect(window.location.hash).toBe('#portal&portal-users.q=lee');
+    fireEvent.change(screen.getByTestId('portal-users-search'), { target: { value: 'B@ACME' } });
+    expect(shownIds('portal-users')).toEqual(['b']);
+    first.unmount();
+    render(<OrgPortalUsersEditor orgId={ORG_ID} />);
+    await waitFor(() => expect(shownIds('portal-users')).toEqual(['b']));
+  });
+
+  it('says that there is nobody yet', async () => {
+    fetchWithAuth.mockResolvedValue(ok({ data: [] }));
+    render(<OrgPortalUsersEditor orgId={ORG_ID} />);
+    expect(await screen.findByTestId('portal-users-empty')).toHaveTextContent('No portal users yet.');
+  });
+
+  it('says that the list could not be read, and Retry reads it', async () => {
+    fetchWithAuth.mockResolvedValueOnce({ ok: false, status: 500, json: async () => ({}) }).mockResolvedValue(ok({ data: [person('a')] }));
+    render(<OrgPortalUsersEditor orgId={ORG_ID} />);
+    expect(await screen.findByTestId('portal-users-load-error')).toHaveTextContent('Portal users failed to load.');
+    fireEvent.click(screen.getByTestId('portal-users-load-error-retry'));
+    await waitFor(() => expect(shownIds('portal-users')).toEqual(['a']));
+  });
+
+  it.each([
+    ['active', {}, null, ['disable', 'delete']],
+    ['an add-in account', { browserAccess: 'none' }, 'grant-browser', ['disable', 'delete']],
+    ['pending setup', { effectiveStatus: 'pending_setup' }, 'resend', ['disable', 'delete']],
+    ['disabled', { effectiveStatus: 'disabled' }, 'enable', ['delete']],
+  ] as const)('%s: one button at most, the rest in the menu', async (_what, more, button, menu) => {
+    fetchWithAuth.mockResolvedValue(ok({ data: [person('a', more)] }));
+    render(<OrgPortalUsersEditor orgId={ORG_ID} />);
+    await screen.findByTestId('portal-users-menu-a');
+    expect(screen.queryAllByTestId(/^portal-users-inline-/).map((el) => el.getAttribute('data-testid'))).toEqual(button ? [`portal-users-inline-${button}-a`] : []);
+    openMenu('portal-users-menu-a');
+    expect(screen.getAllByRole('menuitem').map((el) => el.getAttribute('data-testid'))).toEqual(menu.map((id) => `portal-users-action-${id}-a`));
+  });
+
+  it('shows on a phone the person, the state and the last sign-in', async () => {
+    one.table = false;
+    fetchWithAuth.mockResolvedValue(ok({ data: [person('a', { name: 'Ann Lee', lastLoginAt: '2026-11-03T12:00:00Z' })] }));
+    render(<OrgPortalUsersEditor orgId={ORG_ID} />);
+    const card = await screen.findByTestId('portal-users-cards-card-a');
+    for (const text of ['a@acme.example', 'Ann Lee', 'Active', new Date('2026-11-03T12:00:00Z').toLocaleDateString()]) expect(card).toHaveTextContent(text);
+    expect(within(card).getByRole('button', { name: 'Actions for a@acme.example' })).toBeInTheDocument();
   });
 });

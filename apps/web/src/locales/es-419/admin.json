@@ -219,8 +219,9 @@
       "breezeTested": "Probado por Breeze",
       "filterUnsupported": "Esta lista solo se puede filtrar por Probado por Breeze.",
       "dismiss": "Descartar",
-      "loading": "Cargando catálogo…",
-      "empty": "Ninguna entrada del catálogo coincide con los filtros actuales.",
+      "object": "entradas del catálogo",
+      "empty": "El catálogo aún no tiene entradas.",
+      "sortNotHere": "El catálogo siempre se ordena por proveedor y luego por paquete.",
       "deleteDialog": {
         "title": "¿Eliminar {{name}} del catálogo?",
         "message": "{{name}} ({{packageId}}) se elimina para todos los clientes de este servidor. Sus parches pierden el nombre y la gravedad que les daba esta entrada."
@@ -252,8 +253,7 @@
         "wingetId": "Winget ID",
         "severity": "Gravedad",
         "status": "Estado",
-        "lastTest": "última prueba",
-        "actions": "Acciones"
+        "lastTest": "última prueba"
       },
       "severity": {
         "critical": "crítico",
@@ -274,6 +274,7 @@
         "retest": "Volver a probar",
         "runSmokeTest": "Ejecutar prueba de verificación",
         "edit": "Editar",
+        "editRow": "Editar {{name}}",
         "delete": "Eliminar"
       }
     },
@@ -1485,6 +1486,7 @@
         "ipAddress": "IP",
         "result": "Resultado"
       },
+      "newestFirst": "Más recientes primero",
       "expanded": {
         "fullDetails": "Detalles completos",
         "session": "Sesión",
@@ -1608,13 +1610,45 @@
       }
     }
   },
+  "monitorConversion": {
+    "title": "Conversión de alertas heredadas",
+    "description": "Revisa la vista previa de cada partner y registra los resultados en la lista de verificación de la versión.",
+    "object": "partners",
+    "search": "Buscar partners por nombre",
+    "preview": "Vista previa",
+    "previewRow": "Vista previa de {{name}}",
+    "busy": "Espera a que termine la solicitud en curso.",
+    "empty": "Aún no hay partners.",
+    "unauthorized": "Se requiere un administrador de la plataforma",
+    "columns": {
+      "partner": "Partner",
+      "pendingRows": "Filas pendientes",
+      "pendingPolicies": "Políticas pendientes",
+      "lastResult": "Último resultado"
+    },
+    "result": "{{converted}} convertidas · {{unconvertible}} no convertibles",
+    "question": "¿Convertir las alertas heredadas de {{name}}?",
+    "scope": "Filas: {{rows}}, políticas: {{policies}}; convertibles: {{convertible}}.",
+    "standalone": "Independiente",
+    "leftovers": "Las fuentes que no se pueden convertir quedan ahora para revisión o retiro manual. Una versión futura procesa las restantes.",
+    "convert": "Convertir lo revisado",
+    "converted": "Conversión completada",
+    "errors": {
+      "preview": "Falló la vista previa",
+      "convert": "Falló la conversión",
+      "request": "Falló la solicitud de conversión"
+    }
+  },
   "patchAdvisories": {
     "title": "Avisos de parches",
     "description": "Versiones que fallan en dispositivos de varios socios. Los candidatos aparecen aquí para revisión.",
     "note": "Los candidatos se calculan para revisión y no se aplican hasta que se activan. Un aviso activo se muestra a todo socio que tenga el paquete en su flota hasta que venza o se retire.",
-    "loading": "Cargando avisos de parches",
+    "object": "avisos",
+    "search": "Buscar avisos por paquete o versión",
     "loadFailed": "No se pudieron cargar los avisos de parches.",
-    "refreshFailed": "No se pudo actualizar la lista. Se muestra el último resultado.",
+    "sortNotHere": "Los recuentos se calculan para las filas de esta página, así que la lista no se puede ordenar por ellos.",
+    "filterNotHere": "Esta lista solo se puede limitar a un estado a la vez.",
+    "busy": "Espera a que termine el cambio en curso.",
     "unauthorized": "Los avisos de parches solo están disponibles para administradores de la plataforma.",
     "empty": "Aún no hay avisos.",
     "columns": {
@@ -1624,8 +1658,7 @@
       "state": "Estado",
       "partners": "Socios",
       "devices": "Dispositivos",
-      "expires": "Vence",
-      "actions": "Acciones"
+      "expires": "Vence"
     },
     "severity": {
       "removes_app": "Elimina la aplicación",

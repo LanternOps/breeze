@@ -1,5 +1,5 @@
 import { fireEvent, render, screen } from '@testing-library/react';
-import { useState } from 'react';
+import { useRef, useState } from 'react';
 import { expect, it, vi } from 'vitest';
 import { Dialog } from '../components/shared/Dialog';
 import { useDialogReturnFocus } from './useDialogReturnFocus';
@@ -38,4 +38,28 @@ it('goes to the heading of its table when the row is gone', () => {
   view.rerender(<Table rows={['A']} />);
   escape();
   expect(screen.getByRole('heading', { name: 'Updates' })).toHaveFocus();
+});
+
+function Panel({ linked, home }: { linked: boolean; home: boolean }) {
+  const [asked, setAsked] = useState(false);
+  const after = useRef<HTMLParagraphElement>(null);
+  const noteButton = useDialogReturnFocus(asked, asked, home ? after : undefined);
+  return (
+    <div data-testid="panel" onClickCapture={noteButton}>
+      {linked
+        ? <section><h3>Group</h3><button type="button" onClick={() => setAsked(true)}>Remove</button></section>
+        : <p ref={after}>In no group</p>}
+      <Dialog open={asked} onClose={() => setAsked(false)} title="Remove?">
+        <button type="button">Inside</button>
+      </Dialog>
+    </div>
+  );
+}
+
+it.each([[true, 'In no group'], [false, null]])('goes to what stands there when the heading is gone too (home given: %s)', (home, text) => {
+  const view = render(<Panel linked home={home} />);
+  fireEvent.click(screen.getByText('Remove'));
+  view.rerender(<Panel linked={false} home={home} />);
+  escape();
+  expect(text ? screen.getByText(text) : screen.getByTestId('panel')).toHaveFocus();
 });

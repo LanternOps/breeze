@@ -33,7 +33,7 @@ import OrgConnectedAppsPage from './OrgConnectedAppsPage';
 import ThirdPartyCatalog from './ThirdPartyCatalog';
 import TrustQueue from './TrustQueue';
 import UserDevicesPage from './UserDevicesPage';
-import { answer, blockedApp, catalogEntry, connectedApp, deletionRequest, hold, killState, partner, phone, serve, writesOf } from './adminPagesTestServer';
+import { answer, blockedApp, catalogEntry, connectedApp, deletionRequest, hold, killState, partner, phone, rowAction, serve, writesOf } from './adminPagesTestServer';
 
 const type = (el: HTMLElement, value: string) => fireEvent.change(el, { target: { value } });
 const button = (name: string) => screen.findByRole('button', { name });
@@ -129,15 +129,15 @@ const WINDOWS: AdminWindow[] = [
     name: 'Block device', says: [/Example Phone/, /Example Person/], fill: reason, confirm: 'Block device',
   },
   {
-    title: 'delete a catalog entry', page: () => <ThirdPartyCatalog />, opener: () => screen.findByTestId('catalog-row-app-1-delete'),
+    title: 'delete a catalog entry', page: () => <ThirdPartyCatalog />, opener: () => rowAction('catalog', 'app-1', 'delete'),
     name: 'Delete Example App from the catalog?', says: [/Example\.App/, /every customer/], confirm: 'Delete',
   },
   {
-    title: 'test a catalog entry', page: () => <ThirdPartyCatalog />, opener: () => screen.findByTestId('catalog-row-app-1-retest'),
+    title: 'test a catalog entry', page: () => <ThirdPartyCatalog />, opener: () => rowAction('catalog', 'app-1', 'retest'),
     name: 'Run smoke test for Example App?', says: [/Example\.App/, /test machine/], fill: () => type(screen.getByTestId('catalog-test-version'), '2.0'), confirm: 'Run smoke test',
   },
   {
-    title: 'change a catalog entry', page: () => <ThirdPartyCatalog />, opener: () => screen.findByTestId('catalog-row-app-1-edit'),
+    title: 'change a catalog entry', page: () => <ThirdPartyCatalog />, opener: () => rowAction('catalog', 'app-1', 'edit'),
     name: 'Edit catalog entry', says: [/Package ID cannot be changed/], fill: () => type(screen.getByTestId('catalog-editor-vendor'), 'Changed'), confirm: 'Save changes',
   },
   {
@@ -204,7 +204,7 @@ describe.each(WINDOWS)('$title', (w) => {
     await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
     expect(writesOf(fetchWithAuth)).toEqual([]);
     // A menu item is gone by then: focus goes to the menu's button.
-    await waitFor(() => expect(opener.isConnected ? opener : screen.getByRole('button', { name: 'More actions' })).toHaveFocus());
+    await waitFor(() => expect(opener.isConnected ? [opener] : screen.getAllByRole('button', { name: /^(More actions|Actions for )/ })).toContain(document.activeElement));
   });
 
   it('a refused request leaves it open and says why', async () => {
@@ -256,7 +256,7 @@ describe('after the action', () => {
     confirmIn(box, 'Delete');
     await waitFor(() => expect(showToast).toHaveBeenCalledWith({ type: 'success', message: 'Example App deleted from the catalog.' }));
     await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
-    expect(fetchWithAuth.mock.calls.filter(([url]) => url === '/third-party-catalog?limit=500')).toHaveLength(2);
+    expect(fetchWithAuth.mock.calls.filter(([url]) => url === '/third-party-catalog?limit=50&offset=0')).toHaveLength(2);
   });
 
   it('a saved catalog entry is said to be saved', async () => {
@@ -346,7 +346,7 @@ it('the question keeps the entry it was opened for when the list is read again',
   const { box } = await open(WINDOWS.find((w) => w.title === 'delete a catalog entry')!);
   serve(fetchWithAuth, { '/third-party-catalog': { items: [{ ...catalogEntry, id: 'app-2', friendlyName: 'Another App' }], total: 1 } });
   fireEvent.click(screen.getByTestId('catalog-refresh'));
-  await screen.findByText('Another App');
+  await screen.findAllByText('Another App');
   confirmIn(box, 'Delete');
   await waitFor(() => expect(writesOf(fetchWithAuth).map(([url]) => url)).toEqual(['/third-party-catalog/app-1']));
 });

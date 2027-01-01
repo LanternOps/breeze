@@ -7,6 +7,7 @@ import { runAction, handleActionError } from '@/lib/runAction';
 import { isUnknownOutcome } from '@/lib/unknownOutcome';
 import { fetchAllSites, ListFetchError } from '@/lib/fetchAllSites';
 import { usePermissions } from '@/lib/permissions';
+import { useDialogReturnFocus } from '@/hooks/useDialogReturnFocus';
 import { useScopeChange } from '@/hooks/useScopeChange';
 import { ConfirmDialog } from '../shared/ConfirmDialog';
 import { EntityLink } from '../shared/EntityLink';
@@ -344,6 +345,10 @@ export default function ContactsCard({ orgId, onContactsChanged }: ContactsCardP
 
   useEffect(() => { void loadContacts(); }, [loadContacts]);
 
+  /** What a request that ends later finds on screen: the organization, and the read for its filters. */
+  const shownNow = useRef({ orgId, loadContacts });
+  shownNow.current = { orgId, loadContacts };
+
   // A selection belongs to the page/filter/search/order/org it was made on.
   useEffect(() => { setSelected(new Set()); }, [orgId, askedPage, search, siteFilter, roleFilter, order]);
 
@@ -471,10 +476,20 @@ export default function ContactsCard({ orgId, onContactsChanged }: ContactsCardP
     }
   }
 
+  const notePressed = useDialogReturnFocus(deleting !== null, deleting !== null);
+
   /** Deletes the contact the open question names, whatever the list shows by now. */
   async function confirmDelete() {
     if (!deleting || deletingRef.current) return;
     const asked = deleting;
+    // The organization may be another one by the time the server answers.
+    const orgLeft = () => shownNow.current.orgId !== orgId;
+    const close = () => setDeleting((open) => (open === asked ? null : open));
+    const readAgain = () => {
+      notifyContactsChanged();
+      // Not waited for: the list says itself when it cannot be read.
+      void shownNow.current.loadContacts();
+    };
     deletingRef.current = true;
     setDeletingId(asked.id);
     let unknown = false;
@@ -486,13 +501,18 @@ export default function ContactsCard({ orgId, onContactsChanged }: ContactsCardP
         onUnauthorized: unauthorized,
         suppressErrorToast: (status, code, body) => (unknown = isUnknownOutcome(status, code, body)),
       });
-      notifyContactsChanged();
-      await loadContacts();
+      close();
+      if (orgLeft()) return;
+      setList((shown) => {
+        const rows = shown.rows.filter((c) => c.id !== asked.id);
+        return { ...shown, rows, total: shown.total - (shown.rows.length - rows.length) };
+      });
+      readAgain();
     } catch (err) {
       if (unknown) {
         showToast({ type: 'warning', message: t('contactsCard.deleteNotKnown', { name: asked.label }) });
-        notifyContactsChanged();
-        await loadContacts();
+        close();
+        if (!orgLeft()) readAgain();
       } else {
         // Same contract as `save`: called through `void`, so a rethrow would
         // surface as an unhandled rejection instead of a toast.
@@ -501,7 +521,6 @@ export default function ContactsCard({ orgId, onContactsChanged }: ContactsCardP
     } finally {
       deletingRef.current = false;
       setDeletingId(null);
-      setDeleting((open) => (open === asked ? null : open));
     }
   }
 
@@ -588,7 +607,7 @@ export default function ContactsCard({ orgId, onContactsChanged }: ContactsCardP
   }
 
   return (
-    <div data-testid="org-contacts-card" className="space-y-4">
+    <div data-testid="org-contacts-card" className="space-y-4" onClickCapture={notePressed}>
       <div className="rounded-lg border bg-card p-6 shadow-xs">
         <div className="flex flex-wrap items-start justify-between gap-3">
           <div>
@@ -622,14 +641,14 @@ export default function ContactsCard({ orgId, onContactsChanged }: ContactsCardP
         </div>
 
         <div className="mt-4 flex flex-wrap items-end gap-3">
-          <div className="flex h-8 items-center rounded-md border bg-background px-2 max-sm:h-10 max-sm:w-full">
-            <SearchBox
-              value={searchParam}
-              onChange={(next) => changeFilter(() => setSearch(next))}
-              scope={t('contactsCard.filters.search')}
-              testId="org-contacts-search"
-            />
-          </div>
+          <SearchBox
+            value={searchParam}
+            onChange={(next) => changeFilter(() => setSearch(next))}
+            scope={t('contactsCard.filters.search')}
+            testId="org-contacts-search"
+            framed
+            className="px-2 sm:h-8"
+          />
           <label className="block text-xs">
             <span className="text-muted-foreground">{t('contactsCard.filters.site')}</span>
             <select

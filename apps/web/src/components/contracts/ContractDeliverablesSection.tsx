@@ -75,13 +75,15 @@ export default function ContractDeliverablesSection({ contractId, orgId, contrac
         </p>
       )}
 
-      <DeliverableTable
-        fetcher={fetchWithAuth}
-        orgId={orgId}
-        contractId={contractId}
-        onSelect={setSelected}
-        refreshKey={refreshKey}
-      />
+      <div className="p-3">
+        <DeliverableTable
+          fetcher={fetchWithAuth}
+          orgId={orgId}
+          contractId={contractId}
+          onSelect={setSelected}
+          refreshKey={refreshKey}
+        />
+      </div>
 
       <Dialog open={adding} onClose={() => setAdding(false)} title={t('actions.add')} maxWidth="xl" className="p-5">
         <h3 className="mb-3 text-base font-semibold">{t('actions.add')}</h3>

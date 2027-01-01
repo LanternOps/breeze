@@ -53,8 +53,8 @@ describe('CustomerDomainsCard (read-only summary)', () => {
     const card = screen.getByTestId('customer-domains-card');
     expect(within(card).queryByRole('textbox')).toBeNull();
     expect(within(card).queryByRole('checkbox')).toBeNull();
-    expect(within(card).queryByRole('combobox')).toBeNull();
-    // The headers sort; nothing else here is a button.
+    // The one choice is the order of the cards on a phone; the headers sort the table.
+    expect(within(card).getAllByRole('combobox')).toEqual([screen.getByTestId('customer-domains-sort')]);
     expect(within(card).getAllByRole('button').map((b) => b.getAttribute('aria-label') ?? ''))
       .toEqual(['Sort by Domain', 'Sort by Organization', 'Sort by Status']);
     // Only the list read; never the org picker or a write.
@@ -73,7 +73,7 @@ describe('CustomerDomainsCard (read-only summary)', () => {
     fetchWithAuth.mockResolvedValueOnce(jsonRes({ error: 'boom' }, false, 500));
     fetchWithAuth.mockResolvedValueOnce(jsonRes({ data: ROWS }));
     render(<CustomerDomainsCard />);
-    fireEvent.click(await screen.findByTestId('customer-domains-retry'));
+    fireEvent.click(await screen.findByTestId('customer-domains-error-retry'));
     await waitFor(() => expect(screen.getByTestId('customer-domain-row-1')).toBeInTheDocument());
   });
 
@@ -116,12 +116,38 @@ describe('CustomerDomainsCard (read-only summary)', () => {
   it('the organization opens its record, and is text for a reader who may not open it', async () => {
     fetchWithAuth.mockResolvedValue(jsonRes({ data: ROWS.slice(2) }));
     const { unmount } = render(<CustomerDomainsCard />);
-    expect(await screen.findByRole('link', { name: 'Globex' })).toHaveAttribute('href', '/organizations/o-2');
+    const links = await screen.findAllByRole('link', { name: 'Globex' });
+    expect(links.map((link) => link.getAttribute('href'))).toEqual(['/organizations/o-2', '/organizations/o-2']);
     unmount();
     opens.org = false;
     render(<CustomerDomainsCard />);
-    expect(await screen.findByText('Globex')).toBeInTheDocument();
+    expect(within(await screen.findByTestId('customer-domain-row-3')).getByText('Globex')).toBeInTheDocument();
     expect(screen.queryByRole('link', { name: 'Globex' })).toBeNull();
     opens.org = true;
+  });
+
+  it('on a phone each domain is a card with its organization, its state and the way to manage it', async () => {
+    fetchWithAuth.mockResolvedValue(jsonRes({ data: ROWS }));
+    render(<CustomerDomainsCard />);
+    const card = within(await screen.findByTestId('customer-domain-card-1'));
+    expect(card.getByText('acme.com')).toBeInTheDocument();
+    expect(card.getByRole('link', { name: 'ACME' })).toHaveAttribute('href', '/organizations/o-1');
+    expect(card.getByText(/verified · DNS/i)).toBeInTheDocument();
+    expect(card.getByRole('link', { name: 'Manage' })).toHaveAttribute('href', '/settings/organizations/o-1#domains');
+  });
+
+  it('the choice above the cards orders them as a header orders the table', async () => {
+    fetchWithAuth.mockResolvedValue(jsonRes({ data: ROWS }));
+    render(<CustomerDomainsCard />);
+    fireEvent.change(await screen.findByTestId('customer-domains-sort'), { target: { value: 'domain:desc' } });
+    expect(screen.getAllByTestId(/^customer-domain-card-\d/).map((card) => card.querySelector('p')?.textContent))
+      .toEqual(['globex.com', 'acme.com', 'acme.co.uk']);
+    expect(domains()[0]).toBe('globex.com');
+  });
+
+  it('says so when no domain is mapped', async () => {
+    fetchWithAuth.mockResolvedValue(jsonRes({ data: [] }));
+    render(<CustomerDomainsCard />);
+    expect(await screen.findByTestId('customer-domains-empty')).toBeInTheDocument();
   });
 });

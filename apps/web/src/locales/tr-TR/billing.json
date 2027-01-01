@@ -435,6 +435,7 @@
       "loading": "Yükleniyor…",
       "loadError": "Para birimi uyuşmazlığı raporu yüklenemedi.",
       "loadMore": "Daha fazla yükle",
+      "shownSoFar": "Şimdiye kadar gösterilen sözleşmeler: {{shown}}. Daha fazlası var.",
       "emptyTitle": "Para birimi uyuşmazlığı yok",
       "emptyBody": "Her sözleşme, kuruluşunun faturalama para biriminde kayıtlı.",
       "eligible": "Yeniden kaydedilmeye hazır",
@@ -498,12 +499,13 @@
       "description": "Çerçeve sözleşmeniz ve standart koşullarınız. Bir fiyat teklifine ekleyin; müşteri teklifle birlikte imzalasın. İmzalı kopya, o teklifin oluşturduğu sözleşmenin altında saklanır.",
       "newTemplate": "Yeni anlaşma şablonu",
       "includeArchived": "Arşivlenenleri göster",
+      "object": "anlaşma şablonu",
+      "search": "Şablonları ad, açıklama veya sahibe göre arayın",
       "allOrgs": "Tüm kuruluşlar",
       "ownerOrg": "Organizasyon",
       "noVersions": "Henüz sürüm yok",
       "versionLabel": "v{{number}} · {{status}}",
       "archive": "Arşiv",
-      "loadError": "Anlaşma şablonları yüklenemedi",
       "createError": "Şablon oluşturulamadı",
       "created": "Şablon oluşturuldu",
       "archiveError": "Şablon arşivlenemedi",
@@ -547,13 +549,6 @@
       }
     },
     "documentsTab": {
-      "title": "İmzalı anlaşmalar",
-      "description": "Henüz bir sözleşmeye bağlanmamış imzalı anlaşmalar. Her birini, ilgili olduğu sözleşmede görünmesi için bağlayın.",
-      "empty": {
-        "title": "Bağlanmamış imzalı anlaşma yok",
-        "description": "İmzalı anlaşmalar bir sözleşmeye bağlanana kadar burada görünür."
-      },
-      "loadError": "İmzalı anlaşmalar yüklenemedi.",
       "columns": {
         "template": "Şablon",
         "signer": "İmzalayan",
@@ -732,6 +727,8 @@
       "title": "İmzalı anlaşmalar",
       "description": "Müşterilerinizin imzaladığı tüm anlaşmalar. Bir anlaşmayı, ilgili olduğu sözleşmede görünmesi için o sözleşmeye bağlayın.",
       "unlinkedOnly": "Yalnızca bağlanmamışlar",
+      "object": "imzalı anlaşma",
+      "search": "Şablon, kuruluş, teklif veya sözleşmeye göre arayın",
       "empty": {
         "title": "Henüz imzalı anlaşma yok",
         "description": "Bir müşteri, anlaşma içeren bir fiyat teklifini kabul ettiğinde anlaşma imzalanmış olur."
@@ -855,6 +852,8 @@
         "expires": "Bitiş",
         "status": "Durum"
       },
+      "object": "anlaşma isteği",
+      "search": "İstekleri şablon, etiket veya kuruluşa göre arayın",
       "status": {
         "draft": "Taslak",
         "sent": "İmza bekliyor",
@@ -874,7 +873,6 @@
           "description": "Reddedilen, iptal edilen veya süresi dolan istekler burada görünür."
         }
       },
-      "loadError": "Anlaşma istekleri yüklenemedi.",
       "recipientsMore": "+{{count}} daha",
       "notSent": "Gönderilmedi",
       "declinedReason": "Reddedildi: {{reason}}",
@@ -1434,6 +1432,7 @@
         "title": "Atanmamış satırlar"
       },
       "unsavedField": {
+        "line": "{{line}} satırı: {{field}}",
         "lines": "Satır öğeleri"
       },
       "warnings": {
@@ -1968,6 +1967,7 @@
       "backLabel": "Alıntılar",
       "backToQuotes": "Alıntılara geri dön",
       "draftTitle": "Taslak alıntı",
+      "unsavedConfirm": "Bu teklifte kaydedilmemiş bir değişiklik var. Bu sayfadan çıkıp değişikliği silmek istiyor musunuz?",
       "errors": {
         "loadFailed": "Teklif yüklenemedi",
         "missingId": "Eksik teklif kimliği"
@@ -2145,6 +2145,7 @@
     },
     "linesScrollAria": "Fatura satırları — daha fazla sütun için yana doğru kaydırın",
     "unsavedField": {
+      "line": "{{line}} satırı: {{field}}",
       "lines": "Satır öğeleri"
     },
     "lineDetail": {
@@ -2494,6 +2495,7 @@
     "backLabel": "Faturalar",
     "backToInvoices": "Faturalara geri dön",
     "draftTitle": "Taslak fatura",
+    "unsavedConfirm": "Bu faturada kaydedilmemiş bir değişiklik var. Bu sayfadan çıkıp değişikliği silmek istiyor musunuz?",
     "errors": {
       "loadFailed": "Fatura yüklenemedi",
       "missingId": "Eksik fatura kimliği"

@@ -220,15 +220,14 @@ export default function PartnerDashboard() {
             </div>
             <div className="flex flex-wrap items-center gap-2">
               {/* The organizations are all here: the cards follow each key. */}
-              <div className="w-full rounded-md border bg-background px-3 focus-within:ring-2 focus-within:ring-ring sm:w-auto sm:py-2.5">
-                <SearchBox
-                  value={view.search}
-                  onChange={(search) => changeView({ search })}
-                  scope={t('longTail.partner.PartnerDashboard.searchOrganizations')}
-                  wait={false}
-                  testId="partner-search-organizations"
-                />
-              </div>
+              <SearchBox
+                value={view.search}
+                onChange={(search) => changeView({ search })}
+                scope={t('longTail.partner.PartnerDashboard.searchOrganizations')}
+                wait={false}
+                testId="partner-search-organizations"
+                framed
+              />
               <FilterSelect
                 label={t('longTail.partner.PartnerDashboard.sortFilterLabel')}
                 value={view.sort}

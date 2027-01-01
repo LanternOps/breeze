@@ -58,8 +58,8 @@ describe('bulk move from the table (#9302)', () => {
   it('multi-selects rows, picks a non-cancelled target and POSTs one batch', async () => {
     const fetcher = makeFetcher();
     render(<DeliverableTable fetcher={fetcher} orgId="org-1" groupByContract selectable />);
-    fireEvent.click(await screen.findByTestId('deliverable-select-d-1'));
-    fireEvent.click(screen.getByTestId('deliverable-select-d-2'));
+    fireEvent.click(await screen.findByTestId('deliverables-table-select-d-1'));
+    fireEvent.click(screen.getByTestId('deliverables-table-select-d-2'));
     fireEvent.click(screen.getByTestId('deliverables-bulk-action-move'));
     const target = (await screen.findByTestId('move-to-target')) as HTMLSelectElement;
     await waitFor(() => expect(target).not.toBeDisabled());
@@ -77,11 +77,11 @@ describe('bulk move from the table (#9302)', () => {
       data: path.startsWith('/contracts') ? CONTRACTS : [row({ id: 'd-1', contractId }), row({ id: 'd-2', name: 'Patching' })],
     }));
     const { rerender } = render(<DeliverableTable fetcher={fetcher} orgId="org-1" selectable />);
-    fireEvent.click(await screen.findByTestId('deliverable-select-d-1'));
+    fireEvent.click(await screen.findByTestId('deliverables-table-select-d-1'));
     contractId = 'ct-2';
     // The list is read again, as after an edit.
     const reads = fetcher.mock.calls.length;
-    rerender(<DeliverableTable fetcher={((...args: Parameters<typeof fetcher>) => fetcher(...args)) as never} orgId="org-1" selectable />);
+    rerender(<DeliverableTable fetcher={fetcher} orgId="org-1" selectable refreshKey={1} />);
     await waitFor(() => expect(fetcher.mock.calls.length).toBeGreaterThan(reads));
     fireEvent.click(await screen.findByTestId('deliverables-bulk-action-move'));
     const target = (await screen.findByTestId('move-to-target')) as HTMLSelectElement;
@@ -93,7 +93,7 @@ describe('bulk move from the table (#9302)', () => {
     let answer: ((response: Response) => void) | undefined;
     const fetcher = makeFetcher(() => new Promise<Response>((resolve) => { answer = resolve; }) as never);
     render(<DeliverableTable fetcher={fetcher} orgId="org-1" selectable />);
-    fireEvent.click(await screen.findByTestId('deliverable-select-d-1'));
+    fireEvent.click(await screen.findByTestId('deliverables-table-select-d-1'));
     fireEvent.click(screen.getByTestId('deliverables-bulk-action-move'));
     await waitFor(() => expect(screen.getByTestId('move-to-target')).not.toBeDisabled());
     fireEvent.click(screen.getByTestId('move-to-confirm'));
@@ -103,7 +103,7 @@ describe('bulk move from the table (#9302)', () => {
     await act(async () => { answer!(jsonResp(200, { data: { moved: 1 } })); });
     await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
 
-    fireEvent.click(await screen.findByTestId('deliverable-select-d-2'));
+    fireEvent.click(await screen.findByTestId('deliverables-table-select-d-2'));
     fireEvent.click(screen.getByTestId('deliverables-bulk-action-move'));
     await waitFor(() => expect(screen.getByTestId('move-to-target')).not.toBeDisabled());
     fireEvent.click(screen.getByTestId('move-to-confirm'));
@@ -114,7 +114,7 @@ describe('bulk move from the table (#9302)', () => {
   it('can be left again after the server refused it', async () => {
     const fetcher = makeFetcher(() => jsonResp(409, { error: 'dup', code: 'DUPLICATE_NAME', details: { names: ['Backups'] } }));
     render(<DeliverableTable fetcher={fetcher} orgId="org-1" selectable />);
-    fireEvent.click(await screen.findByTestId('deliverable-select-d-1'));
+    fireEvent.click(await screen.findByTestId('deliverables-table-select-d-1'));
     fireEvent.click(screen.getByTestId('deliverables-bulk-action-move'));
     await waitFor(() => expect(screen.getByTestId('move-to-target')).not.toBeDisabled());
     fireEvent.click(screen.getByTestId('move-to-confirm'));
@@ -131,8 +131,8 @@ describe('bulk move from the table (#9302)', () => {
       return jsonResp(200, { data: mixed });
     });
     render(<DeliverableTable fetcher={fetcher} orgId="org-1" groupByContract selectable />);
-    fireEvent.click(await screen.findByTestId('deliverable-select-d-1'));
-    fireEvent.click(screen.getByTestId('deliverable-select-d-3'));
+    fireEvent.click(await screen.findByTestId('deliverables-table-select-d-1'));
+    fireEvent.click(screen.getByTestId('deliverables-table-select-d-3'));
     fireEvent.click(screen.getByTestId('deliverables-bulk-action-move'));
     const target = (await screen.findByTestId('move-to-target')) as HTMLSelectElement;
     await waitFor(() => expect(target).not.toBeDisabled());
@@ -143,7 +143,7 @@ describe('bulk move from the table (#9302)', () => {
     const fetcher = makeFetcher(() =>
       jsonResp(409, { error: 'dup', code: 'DUPLICATE_NAME', details: { names: ['Patching'] } }));
     render(<DeliverableTable fetcher={fetcher} orgId="org-1" selectable />);
-    fireEvent.click(await screen.findByTestId('deliverable-select-d-1'));
+    fireEvent.click(await screen.findByTestId('deliverables-table-select-d-1'));
     fireEvent.click(screen.getByTestId('deliverables-bulk-action-move'));
     await waitFor(() => expect(screen.getByTestId('move-to-target')).not.toBeDisabled());
     fireEvent.click(screen.getByTestId('move-to-confirm'));
@@ -152,8 +152,8 @@ describe('bulk move from the table (#9302)', () => {
 
   it('does not render checkboxes unless selectable', async () => {
     render(<DeliverableTable fetcher={makeFetcher()} orgId="org-1" />);
-    await screen.findByTestId('deliverable-row-d-1');
-    expect(screen.queryByTestId('deliverable-select-d-1')).toBeNull();
+    await screen.findByTestId('deliverables-table-row-d-1');
+    expect(screen.queryByTestId('deliverables-table-select-d-1')).toBeNull();
   });
 });
 

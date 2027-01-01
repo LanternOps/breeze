@@ -435,6 +435,7 @@
       "loading": "Carregando…",
       "loadError": "Não foi possível carregar o relatório de divergências de moeda.",
       "loadMore": "Carregar mais",
+      "shownSoFar": "Contratos mostrados até agora: {{shown}}. Há mais.",
       "emptyTitle": "Nenhuma divergência de moeda",
       "emptyBody": "Todos os contratos estão registrados na moeda de faturamento da sua organização.",
       "eligible": "Pronto para reregistrar",
@@ -498,12 +499,13 @@
       "description": "Seu contrato mestre e seus termos padrão. Adicione um a um orçamento e o cliente o assina junto com a proposta; a cópia assinada fica arquivada no contrato que esse orçamento cria.",
       "newTemplate": "Novo modelo de acordo",
       "includeArchived": "Mostrar arquivados",
+      "object": "modelos de acordo",
+      "search": "Pesquisar modelos por nome, descrição ou proprietário",
       "allOrgs": "Todas as orgs",
       "ownerOrg": "Organização",
       "noVersions": "Ainda sem versões",
       "versionLabel": "v{{number}} · {{status}}",
       "archive": "Arquivar",
-      "loadError": "Falha ao carregar os modelos de acordo",
       "createError": "Falha ao criar o modelo",
       "created": "Modelo criado",
       "archiveError": "Falha ao arquivar o modelo",
@@ -547,13 +549,6 @@
       }
     },
     "documentsTab": {
-      "title": "Acordos assinados",
-      "description": "Acordos assinados ainda não vinculados a um contrato. Vincule cada um para que apareça no contrato que ele rege.",
-      "empty": {
-        "title": "Nenhum acordo assinado sem vínculo",
-        "description": "Os acordos assinados aparecem aqui até serem vinculados a um contrato."
-      },
-      "loadError": "Não foi possível carregar os acordos assinados.",
       "columns": {
         "template": "Modelo",
         "signer": "Signatário",
@@ -732,6 +727,8 @@
       "title": "Acordos assinados",
       "description": "Todos os acordos que seus clientes assinaram. Vincule um a um contrato para que apareça no contrato que ele rege.",
       "unlinkedOnly": "Somente sem vínculo",
+      "object": "acordos assinados",
+      "search": "Pesquisar por modelo, organização, orçamento ou contrato",
       "empty": {
         "title": "Nenhum acordo assinado ainda",
         "description": "Um acordo é assinado quando o cliente aceita um orçamento que o contém."
@@ -855,6 +852,8 @@
         "expires": "Expira",
         "status": "Status"
       },
+      "object": "solicitações de acordo",
+      "search": "Pesquisar solicitações por modelo, rótulo ou organização",
       "status": {
         "draft": "Rascunho",
         "sent": "Aguardando assinatura",
@@ -874,7 +873,6 @@
           "description": "As solicitações recusadas, anuladas ou expiradas aparecem aqui."
         }
       },
-      "loadError": "Não foi possível carregar as solicitações de acordo.",
       "recipientsMore": "+{{count}} outros",
       "notSent": "Não enviado",
       "declinedReason": "Recusado: {{reason}}",
@@ -1426,6 +1424,7 @@
         "title": "Linhas não atribuídas"
       },
       "unsavedField": {
+        "line": "Item {{line}}: {{field}}",
         "lines": "Itens"
       },
       "callout": {
@@ -1958,6 +1957,7 @@
       "backLabel": "Cotações",
       "backToQuotes": "Voltar para cotações",
       "draftTitle": "Cotação em rascunho",
+      "unsavedConfirm": "Esta cotação tem uma alteração não salva. Sair desta página e descartá-la?",
       "errors": {
         "loadFailed": "Falha ao carregar cotação",
         "missingId": "ID da cotação ausente"
@@ -2145,6 +2145,7 @@
     },
     "linesScrollAria": "Linhas da fatura — role para os lados para ver mais colunas",
     "unsavedField": {
+      "line": "Item {{line}}: {{field}}",
       "lines": "Itens"
     },
     "lineDetail": {
@@ -2494,6 +2495,7 @@
     "backLabel": "Faturas",
     "backToInvoices": "Voltar para faturas",
     "draftTitle": "Fatura em rascunho",
+    "unsavedConfirm": "Esta fatura tem uma alteração não salva. Sair desta página e descartá-la?",
     "errors": {
       "loadFailed": "Falha ao carregar fatura",
       "missingId": "ID da fatura ausente"
