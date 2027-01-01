@@ -104,6 +104,9 @@ describe('HeldVersionsTab', () => {
       render(<HeldVersionsTab />);
       expect((await screen.findByTestId('held-version-why-h1')).textContent).toContain('Removed the app on 3 of your devices');
       expect(screen.getByTestId(`held-version-why-${key}`).textContent).toBe('Breeze advisory: removes the app');
+      // #14627: each row says who holds the version.
+      expect(screen.getByTestId(`held-version-type-${key}`).textContent).toBe('Breeze advisory');
+      expect(screen.getByTestId('held-version-type-h1').textContent).toBe('Automatic');
     });
 
     it('Release posts released for the advisory by provider, package and version', async () => {

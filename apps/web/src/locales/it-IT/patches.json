@@ -1004,7 +1004,8 @@
       "version": "Versione",
       "why": "Motivo",
       "until": "Fino a",
-      "actions": "Azioni"
+      "actions": "Azioni",
+      "type": "Tipo"
     },
     "why": {
       "removesApp_one": "Ha rimosso l'app su {{count}} dei tuoi dispositivi",
@@ -1020,7 +1021,7 @@
     },
     "releaseConfirm": {
       "title": "Sbloccare questa versione?",
-      "message": "{{packageId}} {{version}} potrà essere installata di nuovo su tutti i dispositivi del tuo account partner."
+      "message": "{{packageId}} {{version}} potrà essere installata di nuovo su tutti i tuoi dispositivi, in ogni organizzazione."
     },
     "toasts": {
       "heldForAll": "{{packageId}} {{version}} è ora bloccata per tutte le organizzazioni finché non la sblocchi.",
@@ -1045,7 +1046,12 @@
       "notePlaceholder": "Perché questa versione è bloccata",
       "submit": "Blocca versione"
     },
-    "releaseRow": "Sblocca {{packageId}} {{version}}"
+    "releaseRow": "Sblocca {{packageId}} {{version}}",
+    "type": {
+      "auto": "Automatico",
+      "manual": "Manuale",
+      "advisory": "Avviso Breeze"
+    }
   },
   "missingPatch": {
     "heading": "Dispositivi a cui manca {{patch}}",
