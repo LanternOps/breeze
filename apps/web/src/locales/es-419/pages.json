@@ -365,6 +365,10 @@
       "label": "Buscar configuraciones",
       "placeholder": "Buscar configuraciones…"
     },
+    "tabs": {
+      "heading": "Dentro de estas páginas",
+      "onPage": "En la página {{page}}"
+    },
     "noResults": "Ninguna configuración coincide con tu búsqueda.",
     "noResultsAi": "Ninguna configuración de IA coincide con la búsqueda.",
     "openAll": "Abrir toda la configuración"

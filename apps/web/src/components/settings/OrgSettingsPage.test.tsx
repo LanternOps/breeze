@@ -681,6 +681,24 @@ describe('OrgSettingsPage sidebar nav & save-state honesty', () => {
     expect(modelDefaultsProps.at(-1)).toMatchObject({ orgId: 'org-1' });
   });
 
+  it('tells the Event Logs tab which partner destination is in force', async () => {
+    window.location.hash = '#event-logs';
+    const eventLogs = { enabled: true, elasticsearchUrl: 'https://partner.test:9200' };
+    fetchWithAuthMock.mockImplementation((url: string) => Promise.resolve(makeJsonResponse(
+      url.endsWith('/effective-settings') ? { locked: ['eventLogs.enabled'], effective: { eventLogs } } : orgDetails,
+    )));
+    render(<OrgSettingsPage orgId="org-1" />);
+    await screen.findByTestId('event-logs');
+    await waitFor(() => expect(eventLogProps.at(-1)).toMatchObject({ effective: eventLogs, locked: ['eventLogs.enabled'] }));
+  });
+
+  it('the old address #approval-security still opens the rule in force', async () => {
+    window.location.hash = '#approval-security';
+    render(<OrgSettingsPage orgId="org-1" />);
+    expect(await screen.findByTestId('approval-security-tab')).toHaveTextContent('can be changed only in Partner settings');
+    expect(screen.queryByTestId('save-approval-security')).toBeNull();
+  });
+
   it.each([
     ['#event-logs', 'event-logs', eventLogProps],
     ['#security', 'security', securityProps],
@@ -846,14 +864,15 @@ describe('OrgSettingsPage sidebar nav & save-state honesty', () => {
 
   it('the phone picker asks once before Contacts drops an edit; Cancel keeps it, Discard leaves', async () => {
     const browserQuestion = vi.spyOn(window, 'confirm');
-    window.location.hash = '#approval-security';
+    window.location.hash = '#security';
     render(<OrgSettingsPage orgId="org-1" />);
-    fireEvent.change(await screen.findByTestId('level-low'), { target: { value: '2' } });
+    await screen.findByTestId('security');
+    act(() => (securityProps.at(-1)!.onDirty as (dirty: boolean) => void)(true));
     const picker = screen.getByLabelText('Settings section');
     fireEvent.change(picker, { target: { value: 'contacts' } });
     await screen.findByTestId('org-settings-leave-tab-dialog');
     await userEvent.click(screen.getByRole('button', { name: 'Cancel' }));
-    expect(screen.getByTestId('level-low')).toHaveValue('2');
+    expect(screen.getByTestId('security')).toBeInTheDocument();
     expect(navigateToMock).not.toHaveBeenCalled();
 
     // The site's own guard must be satisfied when the page leaves: no second question.
@@ -1090,16 +1109,12 @@ describe('OrgSettingsPage — archived organization (2026-08-28 pre-release swee
     expect(brandingProps.at(-1)!.saveBlockedMessage).toMatch(/archived/i);
   });
 
-  it('asks before unsaved Approval Security edits are lost: that rule counts for the whole partner', async () => {
+  it('shows the approval security rule here too, to read only', async () => {
     window.location.hash = '#approval-security';
     render(<OrgSettingsPage orgId="org-1" />);
     await screen.findByTestId('org-archived-banner');
-    fireEvent.change(await screen.findByTestId('level-low'), { target: { value: '2' } });
-    expect(asksBeforeLeaving()).toBe(true);
-    await userEvent.click(screen.getByTestId('org-settings-tab-general'));
-    await screen.findByTestId('org-settings-leave-tab-dialog');
-    await userEvent.click(screen.getByRole('button', { name: 'Cancel' }));
-    expect(screen.getByTestId('level-low')).toHaveValue('2');
+    expect(await screen.findByTestId('approval-security-device')).toHaveTextContent(/^Not required/);
+    expect(screen.queryByTestId('save-approval-security')).toBeNull();
   });
 
   it('disables the name and type Save controls so the page cannot 404 on save', async () => {
@@ -1542,17 +1557,6 @@ describe('OrgSettingsPage: saving one card keeps the drafts of the others', () =
       expect(window.location.hash).toBe('#ai');
       expect(unsaved()).toBe(false);
       expect(screen.queryByTestId('org-settings-leave-tab-dialog')).not.toBeInTheDocument();
-    });
-
-    it('asks before edits on Approval Security are lost to another tab', async () => {
-      const user = userEvent.setup();
-      window.location.hash = '#approval-security';
-      render(<OrgSettingsPage orgId="org-1" />);
-      await user.selectOptions(await screen.findByTestId('level-low'), '2');
-      expect(unsaved()).toBe(true);
-      await openTab('ai');
-      expect(screen.getByTestId('org-settings-leave-tab-dialog')).toBeInTheDocument();
-      expect(screen.getByTestId('level-low')).toHaveValue('2');
     });
   });
 });

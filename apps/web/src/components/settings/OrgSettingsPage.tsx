@@ -43,7 +43,7 @@ import OrgAiProcessingToggle from './OrgAiProcessingToggle';
 import OrgMlFeaturesCard from './OrgMlFeaturesCard';
 import OrgAiDataPolicyCard from './OrgAiDataPolicyCard';
 import { OrgApprovalSecurityTab } from './OrgApprovalSecurityTab';
-import OrgEventLogSettings from './OrgEventLogSettings';
+import OrgEventLogSettings, { type LogForwardingData } from './OrgEventLogSettings';
 import OrgModelDefaultsCard from './aiModels/OrgModelDefaultsCard';
 import OrgAiBudgetSettings from './OrgAiBudgetSettings';
 import OrgAiApprovalTimeoutCard from './OrgAiApprovalTimeoutCard';
@@ -271,7 +271,6 @@ export default function OrgSettingsPage({ orgId: propOrgId }: OrgSettingsPagePro
   const opens = useOpensRecords();
   const mayChangeOrg = useMayChangeOrganization();
   const mayWriteOrg = useMayChange('organizations', 'write');
-  const mayChangeApprovalRule = useMayChange('users', 'write', { partnerWide: true });
   const mayChangeAiPolicy = useMayChange('ai_agents', 'write');
   const mayChangeAgentRules = useMayChangeAgentRules();
   const { t } = useTranslation('settings');
@@ -315,6 +314,7 @@ export default function OrgSettingsPage({ orgId: propOrgId }: OrgSettingsPagePro
   const [effectiveNotifications, setEffectiveNotifications] = useState<NonNullable<OrgDetails['settings']>['notifications']>(undefined);
   const [effectiveDefaults, setEffectiveDefaults] = useState<Record<string, unknown> | undefined>(undefined);
   const [effectiveSecurity, setEffectiveSecurity] = useState<Record<string, unknown> | undefined>(undefined);
+  const [effectiveEventLogs, setEffectiveEventLogs] = useState<Partial<LogForwardingData> | undefined>(undefined);
   // #6475: the resolved interactive AI-approval timeout (org override, else
   // partner default, else product default), for OrgAiApprovalTimeoutCard's
   // "Inherit (…)" label. Null while unresolved (not yet fetched, or an older
@@ -468,6 +468,7 @@ export default function OrgSettingsPage({ orgId: propOrgId }: OrgSettingsPagePro
         setEffectiveDefaults(effData.effective?.defaults);
         setEffectiveNotifications(effData.effective?.notifications);
         setEffectiveSecurity(effData.effective?.security);
+        setEffectiveEventLogs(effData.effective?.eventLogs);
         setAiApprovalTimeout(effData.aiApprovalTimeout ?? null);
         // Issue #2124: pins are inherit-with-override, NOT enforced-locked (see the
         // assertNotLocked exemption in the org PATCH), so since #9762 they are
@@ -691,8 +692,7 @@ export default function OrgSettingsPage({ orgId: propOrgId }: OrgSettingsPagePro
     }
     // Nothing can actually be saved on an archived org (see isArchived above),
     // so never let a child editor's edits show a false "unsaved changes" pill.
-    // Approval Security is the partner's rule, not this org's: it does save here.
-    if (isArchived && card !== 'approval-security') return;
+    if (isArchived) return;
     if (dirty === true) reportedCards.current.add(card);
     else editCounts.current.set(card, editCount(card) + 1);
     setDirtyCards(prev => (prev.has(card) ? prev : new Set(prev).add(card)));
@@ -842,14 +842,7 @@ export default function OrgSettingsPage({ orgId: propOrgId }: OrgSettingsPagePro
           </>
         );
       case 'approval-security':
-        return (
-          <PermissionFieldset allowed={mayChangeApprovalRule}>
-            <OrgApprovalSecurityTab
-              onDirty={handleDirty('approval-security')}
-              canOpenPartnerSettings={domainsAccess === 'allowed'}
-            />
-          </PermissionFieldset>
-        );
+        return <OrgApprovalSecurityTab canOpenPartnerSettings={domainsAccess === 'allowed'} />;
       case 'ai':
         // Most of these cards save themselves. Their onDirty also says when a
         // card is clean again, so none can strand the page as unsaved (#3432).
@@ -904,6 +897,8 @@ export default function OrgSettingsPage({ orgId: propOrgId }: OrgSettingsPagePro
               void fetchOrgDetails({ silent: true });
             }}
             locked={locked}
+            effective={effectiveEventLogs}
+            canOpenPartnerSettings={domainsAccess === 'allowed'}
           />
         );
       case 'audit-retention':

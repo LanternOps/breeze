@@ -211,6 +211,7 @@
     "retentionAboveCeiling": "Seu parceiro mantém as saídas por no máximo {{days}} dias.",
     "saved": "Política de dados de IA salva",
     "failedToSave": "Falha ao salvar a política de dados de IA",
+    "failedToLoad": "Não foi possível carregar a política de dados de IA",
     "partnerInheritDefault": "Padrão do Breeze: {{value}}",
     "readOnly": "Você não tem permissão para alterar estes padrões.",
     "retentionKeepDays": "Manter por (dias)",
@@ -1012,7 +1013,7 @@
     }
   },
   "partnerEventLogs": {
-    "enable": "Ativar envio centralizado de logs de eventos",
+    "enable": "Encaminhar os logs de eventos de todas as organizações",
     "endpoint": "URL do endpoint de logs",
     "indexPrefix": "Prefixo do índice",
     "apiKey": "Chave de API",
@@ -1021,7 +1022,7 @@
     "notSet": "Não definido — as organizações configuram individualmente",
     "endpointPlaceholder": "https://logs.example.com:9200",
     "indexPlaceholder": "breeze-logs",
-    "description": "Quando ativado, todas as organizações filhas enviarão logs de eventos ao endpoint configurado. Funciona com qualquer armazenamento compatível com Elasticsearch/OpenSearch <bulk>_bulk</bulk> (Elasticsearch, OpenSearch, indexador Wazuh, AWS OpenSearch Service). Deixe desativado para cada organização configurar individualmente."
+    "description": "Quando ativado, os logs de eventos de todas as organizações são encaminhados a este endpoint. Funciona com qualquer armazenamento compatível com Elasticsearch/OpenSearch <bulk>_bulk</bulk> (Elasticsearch, OpenSearch, indexador Wazuh, AWS OpenSearch Service). Deixe desativado para que cada organização defina o seu."
   },
   "savedSecret": {
     "savedPlaceholder": "Salvo — deixe em branco para manter",
@@ -1065,7 +1066,7 @@
   },
   "partnerSettingsCard": {
     "title": "Configurações do parceiro",
-    "description": "Configure padrões do MSP, horário comercial e informações de contato."
+    "description": "Configure padrões do MSP e informações de contato."
   },
   "partnerCompany": {
     "company": "Empresa",
@@ -1309,7 +1310,7 @@
       },
       "regional": {
         "label": "Regional",
-        "description": "Fuso horário, idioma, formatos, horários"
+        "description": "Fuso horário, idioma e formatos"
       },
       "defaults": {
         "label": "Padrões",
@@ -1317,7 +1318,7 @@
       },
       "security": {
         "label": "Segurança",
-        "description": "Senhas, sessões, MFA e lista de IPs"
+        "description": "Senhas, sessões, MFA, lista de IPs e segurança de aprovação"
       },
       "remoteAccess": {
         "label": "Acesso remoto",
@@ -1799,8 +1800,11 @@
     "createASite": "Criar um local",
     "maxUsage": "Uso máximo (opcional)",
     "defaultDeviceLimit": "{{count}} (padrão da organização)",
+    "defaultDeviceLimitBreeze": "{{count}} (padrão do Breeze)",
     "defaultDeviceLimitUnread": "Padrão da organização, ou 1 dispositivo",
     "expiresAtHelp": "Deixe em branco para {{duration}} (padrão da organização).",
+    "expiresAtHelpBreeze": "Deixe em branco para {{duration}} (padrão do Breeze).",
+    "expiresAtHelpCapped": "Deixe em branco para {{duration}} (limitado pelo parceiro).",
     "expiresAtHelpUnread": "Deixe em branco para usar o padrão da organização ou, se não houver, o deste servidor.",
     "usageFromDefault": "padrão",
     "usageFromDefaultTitle": "O limite de dispositivos veio do padrão da organização.",
@@ -2142,6 +2146,12 @@
   "orgApprovalSecurityTab": {
     "title": "Segurança de aprovação",
     "description": "Exija que os técnicos façam a verificação com um dispositivo registrado ao aprovar. Você só pode aumentar o nível de garantia acima do padrão do Breeze — nunca reduzi-lo.",
+    "inForce": {
+      "device": "Dispositivo de aprovador",
+      "required": "Obrigatório para todos os níveis de risco.",
+      "requiredFrom": "Obrigatório para todos os níveis de risco a partir de {{date}}.",
+      "levels": "Nível exigido para uma aprovação"
+    },
     "riskTiers": {
       "low": "Risco baixo",
       "medium": "Risco médio",
@@ -2175,8 +2185,8 @@
       "save": "Não foi possível salvar a política de segurança de aprovação.",
       "unavailable": "Nenhuma política disponível."
     },
-    "scopeNote": "Estas configurações se aplicam a todas as organizações da sua conta de parceiro, não só a esta.",
-    "partnerSettingsLink": "Abrir a seção de segurança das configurações do parceiro"
+    "scopeNote": "Sua conta de parceiro define esta regra para todas as organizações. Ela só pode ser alterada nas configurações do parceiro.",
+    "partnerSettingsLink": "Abrir a segurança de aprovação nas configurações do parceiro"
   },
   "orgAuditRetentionSettings": {
     "title": "Retenção de Logs de Auditoria",
@@ -2315,13 +2325,15 @@
     }
   },
   "orgEventLogSettings": {
-    "title": "Encaminhamento de logs",
+    "title": "Logs de eventos",
     "description": "Encaminhe os logs de eventos coletados para um armazenamento externo compatível com Elasticsearch ou OpenSearch (Elasticsearch, OpenSearch, indexador Wazuh, AWS OpenSearch Service) para armazenamento e análise de longo prazo.",
     "save": "Salvar configurações",
     "managedByPartner": "Gerenciado pelo parceiro",
-    "disabledDescription": "Ative o encaminhamento de logs acima para configurar a conexão.",
+    "partnerInForce": "Os logs de eventos desta organização vão para o destino definido nas configurações do parceiro. Ele é mostrado aqui e só pode ser alterado lá.",
+    "openPartnerSettings": "Abrir Logs de eventos nas configurações do parceiro",
+    "disabledDescription": "Ative o encaminhamento acima para configurar a conexão.",
     "enable": {
-      "title": "Ativar encaminhamento de logs",
+      "title": "Encaminhar logs de eventos",
       "description": "Quando ativados, os logs de eventos são encaminhados ao seu armazenamento de logs à medida que cada dispositivo os informa."
     },
     "connection": {
@@ -2343,6 +2355,8 @@
       "password": "Senha",
       "passwordPlaceholder": "Informe a senha",
       "savedSecretPlaceholder": "Salvo — deixe em branco para manter",
+      "partnerSecretPlaceholder": "Salvo nas configurações do parceiro",
+      "notSet": "Não definido",
       "credentialsDescription": "As credenciais são armazenadas criptografadas. As credenciais existentes são mascaradas ao carregar."
     },
     "collection": {
@@ -2351,12 +2365,12 @@
       "link": "Ir para Políticas de configuração"
     },
     "toasts": {
-      "saved": "Configurações de encaminhamento de logs salvas"
+      "saved": "Configurações de logs de eventos salvas"
     },
     "errors": {
-      "loadForwarding": "Falha ao carregar as configurações de encaminhamento de logs",
+      "loadForwarding": "Falha ao carregar as configurações de logs de eventos",
       "load": "Falha ao carregar as configurações",
-      "saveForwarding": "Falha ao salvar as configurações de encaminhamento de logs",
+      "saveForwarding": "Falha ao salvar as configurações de logs de eventos",
       "save": "Falha ao salvar as configurações"
     }
   },
@@ -5711,6 +5725,15 @@
     "organization": "Organização",
     "selectOrganization": "Selecione uma organização…",
     "organizationRequired": "Escolha a organização à qual esta chave pertence",
+    "errors": {
+      "nameRequired": "Informe um nome",
+      "nameTooLong": "O nome pode ter no máximo 100 caracteres",
+      "expirationRequired": "Escolha uma data de expiração ou “Nunca expira”",
+      "expirationInvalid": "Informe uma data de expiração válida",
+      "expirationPast": "A data de expiração deve ser hoje ou posterior",
+      "rateLimitInvalid": "O limite de requisições deve ser 1 ou mais",
+      "scopesRequired": "Selecione pelo menos um escopo"
+    },
     "readCustomFieldValues": "Ler os valores dos campos personalizados dos dispositivos",
     "writeCustomFieldValues": "Alterar os valores dos campos personalizados dos dispositivos",
     "closeWithoutCopying": "Fechar sem copiar a chave?"
@@ -7315,11 +7338,11 @@
       "security": "Segurança",
       "securityDescription": "Políticas de acesso e MFA",
       "approvalSecurity": "Segurança de aprovação",
-      "approvalSecurityDescription": "Verificação passo a passo",
+      "approvalSecurityDescription": "A regra de toda a conta de parceiro",
       "remoteAccess": "Acesso remoto",
       "remoteAccessDescription": "VNC, proxy, túneis",
-      "eventLogs": "Registros de eventos",
-      "eventLogsDescription": "Encaminhamento e retenção",
+      "eventLogs": "Logs de eventos",
+      "eventLogsDescription": "Encaminhamento ao seu armazenamento de logs",
       "auditRetention": "Retenção de Auditoria",
       "auditRetentionDescription": "Por quanto tempo os logs de auditoria são mantidos",
       "communications": "Comunicações",

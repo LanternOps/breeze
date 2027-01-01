@@ -89,17 +89,17 @@ Configure forwarding for one organization in **Organizations → (organization) 
 
 ## Partner-Wide Configuration
 
-At the partner level, a dedicated **Event Logs** tab lets the MSP configure forwarding once and apply it across all child organizations. The toggle is labeled **Enable centralized event log shipping**. When the partner enables it and fills in the endpoint URL, index prefix, and credentials, every child organization ships its event logs to that single configured destination.
+At the partner level, a dedicated **Event Logs** tab lets the MSP configure forwarding once and apply it across all child organizations. The toggle is labeled **Forward the event logs of every organization**. When the partner enables it and fills in the endpoint URL, index prefix, and credentials, every child organization ships its event logs to that single configured destination.
 
 How the two levels interact:
 
 | Partner setting | Effect on organizations |
 |---|---|
 | **Disabled** | Each organization configures its own destination individually. Partner fields show a "Not set -- orgs configure individually" placeholder |
-| **Enabled and set** | Becomes a managed, locked setting. The matching fields in the org-level screen are read-only with a **"Managed by partner"** label, and the system rejects org-level attempts to change locked fields |
+| **Enabled and set** | Becomes a managed, locked setting. The organization's **Event Logs** tab shows forwarding as on, with the partner's endpoint and index prefix, read-only with a **"Managed by partner"** label. Nothing can be saved there, and the tab links to the partner setting |
 
 <Aside>
-  Partner configuration is a true override, not just a default. When the partner locks a field, organizations cannot edit it. When the partner leaves forwarding disabled, organizations are free to self-serve their own destinations.
+  Partner configuration is a true override, not just a default. While the partner's destination is in force, organizations cannot edit their own. When the partner leaves forwarding disabled, organizations are free to self-serve their own destinations.
 </Aside>
 
 ---

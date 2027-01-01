@@ -10,6 +10,7 @@ import { PartnerCallerVerificationPolicy } from '../callerVerification/CallerVer
 import { useJwtClaims } from '../../lib/authScope';
 import { useOrgStore } from '../../stores/orgStore';
 import PartnerSecurityTab from './PartnerSecurityTab';
+import PartnerApprovalSecurityCard from './PartnerApprovalSecurityCard';
 import PartnerNotificationsTab from './PartnerNotificationsTab';
 import PartnerEventLogsTab from './PartnerEventLogsTab';
 import PartnerDefaultsTab from './PartnerDefaultsTab';
@@ -432,6 +433,8 @@ export default function PartnerSettingsPage() {
             {activeTab === 'security' && card(
               <PartnerSecurityTab data={state.security} onChange={v => update('security', v)} status={me.ipStatus} statusUnavailable={me.ipStatusUnavailable} serverErrors={me.securityServerErrors} />
             )}
+            {/* Approval security: its own route, permission and Save, so beside the form card. */}
+            {activeTab === 'security' && <PartnerApprovalSecurityCard />}
             {/* Caller verification (#6354): partner baseline; the rail hides the
                 tab (and the form renders nothing) unless the server flag is on. */}
             {activeTab === 'callerVerification' && bare(<PartnerCallerVerificationPolicy />)}

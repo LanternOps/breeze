@@ -58,6 +58,9 @@ describe('the first result for a word', () => {
   it.each([
     // Devices
     ['unassigned devices', '/devices/unassigned'],
+    // The partner's rule, edited in one place.
+    ['approval security', '/settings/partner#approval-security'],
+    ['step-up', '/settings/partner#approval-security'],
     ['unassigned', '/devices/unassigned'],
     ['deploy keys', '/devices/unassigned#deploy-keys'],
     ['device comparison', '/devices/compare'],
@@ -184,7 +187,6 @@ describe('a tab of a record', () => {
     ['wake on lan', '/configuration-policies', 'Open a policy, then Wake on LAN'],
     ['wol', '/configuration-policies', 'Open a policy, then Wake on LAN'],
     ['apply baseline', '/audit-baselines', 'Open a baseline, then Apply'],
-    ['approval security', '/organizations', 'Open the settings of an organization, then Approval Security'],
     ['customer portal', undefined, undefined],
   ])('%s leads to the list a person chooses the record from', (query, href, description) => {
     const hit = first(query);

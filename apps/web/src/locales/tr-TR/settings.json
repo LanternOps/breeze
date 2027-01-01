@@ -211,6 +211,7 @@
     "retentionAboveCeiling": "İş ortağınız çıktıları en fazla {{days}} gün saklar.",
     "saved": "Yapay zeka veri ilkesi kaydedildi",
     "failedToSave": "Yapay zeka veri ilkesi kaydedilemedi",
+    "failedToLoad": "Yapay zeka veri politikası yüklenemedi",
     "partnerInheritDefault": "Breeze varsayılanı: {{value}}",
     "readOnly": "Bu varsayılanları değiştirme izniniz yok.",
     "retentionKeepDays": "Şu kadar sakla (gün)",
@@ -1012,7 +1013,7 @@
     }
   },
   "partnerEventLogs": {
-    "enable": "Merkezi olay günlüğü gönderimini etkinleştirin",
+    "enable": "Tüm kuruluşların olay günlüklerini ilet",
     "endpoint": "Günlük uç noktası URL'si",
     "indexPrefix": "Dizin Öneki",
     "apiKey": "API Anahtar",
@@ -1021,7 +1022,7 @@
     "notSet": "Ayarlanmadı — kuruluşlar ayrı ayrı yapılandırılır",
     "endpointPlaceholder": "https://logs.example.com:9200",
     "indexPlaceholder": "esinti günlükleri",
-    "description": "Etkinleştirildiğinde, tüm alt kuruluşlar olay günlüklerini yapılandırılmış uç noktaya gönderecektir. Herhangi bir Elasticsearch/OpenSearch uyumlu <bulk>_bulk</bulk> deposuyla çalışır (Elasticsearch, OpenSearch, Wazuh indeksleyici, AWS OpenSearch Service). Her kuruluşun ayrı ayrı yapılandırmasına izin vermek için devre dışı bırakın."
+    "description": "Açıkken tüm kuruluşların olay günlükleri bu uç noktaya iletilir. Elasticsearch/OpenSearch uyumlu her <bulk>_bulk</bulk> deposuyla çalışır (Elasticsearch, OpenSearch, Wazuh indeksleyici, AWS OpenSearch Service). Her kuruluşun kendi hedefini belirlemesi için kapalı bırakın."
   },
   "savedSecret": {
     "savedPlaceholder": "Kaydedildi — korumak için boş bırakın",
@@ -1065,7 +1066,7 @@
   },
   "partnerSettingsCard": {
     "title": "İş Ortağı Ayarları",
-    "description": "MSP varsayılanlarını, çalışma saatlerini ve iletişim bilgilerini yapılandırın."
+    "description": "MSP varsayılanlarını ve iletişim bilgilerini yapılandırın."
   },
   "partnerCompany": {
     "company": "Şirket",
@@ -1309,7 +1310,7 @@
       },
       "regional": {
         "label": "Bölgesel",
-        "description": "Saat dilimi, dil, formatlar, saatler"
+        "description": "Saat dilimi, dil ve formatlar"
       },
       "defaults": {
         "label": "Varsayılanlar",
@@ -1317,7 +1318,7 @@
       },
       "security": {
         "label": "Güvenlik",
-        "description": "Parolalar, oturumlar, MFA ve IP izin listesi"
+        "description": "Parolalar, oturumlar, MFA, IP izin listesi ve onay güvenliği"
       },
       "remoteAccess": {
         "label": "Uzaktan Erişim",
@@ -1799,8 +1800,11 @@
     "createASite": "Bir site oluşturun",
     "maxUsage": "Maksimum Kullanım (isteğe bağlı)",
     "defaultDeviceLimit": "{{count}} (kuruluş varsayılanı)",
+    "defaultDeviceLimitBreeze": "{{count}} (Breeze varsayılanı)",
     "defaultDeviceLimitUnread": "Kuruluşun varsayılanı veya 1 cihaz",
     "expiresAtHelp": "{{duration}} için boş bırakın (kuruluş varsayılanı).",
+    "expiresAtHelpBreeze": "{{duration}} için boş bırakın (Breeze varsayılanı).",
+    "expiresAtHelpCapped": "{{duration}} için boş bırakın (iş ortağının sınırı).",
     "expiresAtHelpUnread": "Kuruluşun varsayılanı, yoksa bu sunucunun varsayılanı için boş bırakın.",
     "usageFromDefault": "varsayılan",
     "usageFromDefaultTitle": "Cihaz sınırı kuruluş varsayılanından geldi.",
@@ -2142,6 +2146,12 @@
   "orgApprovalSecurityTab": {
     "title": "Onay Güvenliği",
     "description": "Teknisyenlerin onaylama sırasında kayıtlı bir cihazla doğrulama yapmasını zorunlu kılın. Güvence düzeyini yalnızca Breeze varsayılanının üzerine yükseltebilirsiniz; asla düşürmeyin.",
+    "inForce": {
+      "device": "Onay cihazı",
+      "required": "Her risk düzeyi için zorunlu.",
+      "requiredFrom": "{{date}} tarihinden itibaren her risk düzeyi için zorunlu.",
+      "levels": "Bir onayın gerektirdiği düzey"
+    },
     "riskTiers": {
       "low": "Düşük risk",
       "medium": "Orta risk",
@@ -2175,8 +2185,8 @@
       "save": "Onay güvenliği politikası kaydedilemedi.",
       "unavailable": "Politika mevcut değil."
     },
-    "scopeNote": "Bu ayarlar yalnızca bu kuruluş için değil, iş ortağı hesabınızdaki tüm kuruluşlar için geçerlidir.",
-    "partnerSettingsLink": "İş ortağı ayarlarının güvenlik bölümünü aç"
+    "scopeNote": "Bu kuralı tüm kuruluşlar için iş ortağı hesabınız belirler. Yalnızca iş ortağı ayarlarında değiştirilebilir.",
+    "partnerSettingsLink": "İş ortağı ayarlarında onay güvenliğini aç"
   },
   "orgAuditRetentionSettings": {
     "title": "Denetim Günlüğü Saklama",
@@ -2315,13 +2325,15 @@
     }
   },
   "orgEventLogSettings": {
-    "title": "Günlük İletme",
+    "title": "Olay Günlükleri",
     "description": "Uzun süreli depolama ve analiz için toplanan olay günlüklerini harici bir Elasticsearch- veya OpenSearch uyumlu depoya (Elasticsearch, OpenSearch, Wazuh indeksleyici, AWS OpenSearch Service) iletin.",
     "save": "Ayarları kaydet",
     "managedByPartner": "İş ortağı tarafından yönetiliyor",
-    "disabledDescription": "Bağlantı ayarlarını yapılandırmak için yukarıda günlük iletmeyi etkinleştirin.",
+    "partnerInForce": "Bu kuruluşun olay günlükleri iş ortağı ayarlarında belirlenen hedefe gider. Burada gösterilir, yalnızca orada değiştirilebilir.",
+    "openPartnerSettings": "İş ortağı ayarlarında Olay Günlükleri’ni aç",
+    "disabledDescription": "Bağlantıyı ayarlamak için yukarıda iletmeyi açın.",
     "enable": {
-      "title": "Günlük iletmeyi etkinleştir",
+      "title": "Olay günlüklerini ilet",
       "description": "Etkinleştirildiğinde, olay günlükleri her cihaz bunları bildirdikçe günlük deponuza iletilir."
     },
     "connection": {
@@ -2343,6 +2355,8 @@
       "password": "Şifre",
       "passwordPlaceholder": "Şifreyi girin",
       "savedSecretPlaceholder": "Kaydedildi — korumak için boş bırakın",
+      "partnerSecretPlaceholder": "İş ortağı ayarlarında kayıtlı",
+      "notSet": "Ayarlanmadı",
       "credentialsDescription": "Kimlik bilgileri şifrelenmiş olarak saklanır. Mevcut kimlik bilgileri yüklendiğinde maskelenir."
     },
     "collection": {
@@ -2351,12 +2365,12 @@
       "link": "Yapılandırma Politikalarına gidin"
     },
     "toasts": {
-      "saved": "Günlük yönlendirme ayarları kaydedildi"
+      "saved": "Olay günlüğü ayarları kaydedildi"
     },
     "errors": {
-      "loadForwarding": "Günlük yönlendirme ayarları yüklenemedi",
+      "loadForwarding": "Olay günlüğü ayarları yüklenemedi",
       "load": "Ayarlar yüklenemedi",
-      "saveForwarding": "Günlük yönlendirme ayarları kaydedilemedi",
+      "saveForwarding": "Olay günlüğü ayarları kaydedilemedi",
       "save": "Ayarlar kaydedilemedi"
     }
   },
@@ -5711,6 +5725,15 @@
     "organization": "Organizasyon",
     "selectOrganization": "Bir kuruluş seçin…",
     "organizationRequired": "Bu anahtarın ait olduğu kuruluşu seçin",
+    "errors": {
+      "nameRequired": "Bir ad girin",
+      "nameTooLong": "Ad en fazla 100 karakter olabilir",
+      "expirationRequired": "Bir son kullanma tarihi veya “Süresi asla dolmaz” seçin",
+      "expirationInvalid": "Geçerli bir son kullanma tarihi girin",
+      "expirationPast": "Son kullanma tarihi bugün veya daha sonra olmalıdır",
+      "rateLimitInvalid": "İstek sınırı en az 1 olmalıdır",
+      "scopesRequired": "En az bir kapsam seçin"
+    },
     "readCustomFieldValues": "Cihazların özel alan değerlerini okuma",
     "writeCustomFieldValues": "Cihazların özel alan değerlerini değiştirme",
     "closeWithoutCopying": "Anahtar kopyalanmadan kapatılsın mı?"
@@ -7315,11 +7338,11 @@
       "security": "Güvenlik",
       "securityDescription": "Erişim politikaları ve MFA",
       "approvalSecurity": "Onay Güvenliği",
-      "approvalSecurityDescription": "Gelişmiş doğrulama",
+      "approvalSecurityDescription": "Tüm iş ortağı hesabının kuralı",
       "remoteAccess": "Uzaktan Erişim",
       "remoteAccessDescription": "VNC, proxy, tüneller",
       "eventLogs": "Olay Günlükleri",
-      "eventLogsDescription": "İletme ve saklama",
+      "eventLogsDescription": "Günlük deponuza iletme",
       "auditRetention": "Denetim Saklama",
       "auditRetentionDescription": "Denetim günlüklerinin ne kadar süreyle saklanacağı",
       "communications": "İletişim",
