@@ -435,7 +435,7 @@ PATCH /discovery/assets/:id/approve
 PATCH /discovery/assets/:id/dismiss
 ```
 
-Both record who made the change and when. To approve or dismiss one asset, use the menu on its row; the menu also opens the asset's page, its details and its monitoring settings. Ticking rows in the discovered assets list shows **Approve** and **Dismiss** for all of them; the ticks stay when you go to another page. Assets of several organizations can be approved together, after a question that names each organization and its number of assets; they are dismissed one organization at a time. Both take up to 200 assets and are backed by:
+Both record who made the change and when. To approve or dismiss one asset, use the menu on its row; the menu also opens the asset's page, its details and its monitoring settings. Ticking rows in the discovered assets list shows **Approve** and **Dismiss** for all of them; the ticks stay when you go to another page. Both take the assets of one organization at a time, up to 200, and are backed by:
 
 ```bash
 POST /discovery/assets/bulk-approve

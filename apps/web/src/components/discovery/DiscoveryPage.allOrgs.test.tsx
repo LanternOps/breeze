@@ -312,20 +312,14 @@ describe('approve and dismiss', () => {
   };
   const action = (id: string) => screen.getByTestId(`network-assets-bulk-action-${id}`);
 
-  it('approves the assets of two customers after a question, in one request without an organization', async () => {
-    more = ({ url }) => (url.startsWith('/discovery/assets/bulk-approve') ? { body: { approvedCount: 3 } } : undefined);
+  it('approve is disabled for two customers and says why: the server takes one in a request', async () => {
     open();
     await tick('a1', 'a2', 'b1');
-    expect(action('approve')).not.toHaveAttribute('aria-disabled');
+    expect(action('approve')).toHaveAttribute('aria-disabled', 'true');
+    expect(action('approve')).toHaveAccessibleDescription(/organization/);
     fireEvent.click(action('approve'));
-    const question = await screen.findByTestId('network-assets-approve-several');
-    expect(question).toHaveTextContent('Contoso: 2');
-    expect(question).toHaveTextContent('Fabrikam: 1');
+    expect(screen.queryByTestId('network-assets-approve-several')).toBeNull();
     expect(writes()).toEqual([]);
-    press('network-assets-approve-several-confirm');
-    await waitFor(() => expect(writes()).toEqual([
-      { method: 'POST', url: '/discovery/assets/bulk-approve', body: { assetIds: ['a1', 'a2', 'b1'] } },
-    ]));
   });
 
   it('dismiss is disabled for two customers and says why; for the second one alone it names that one', async () => {

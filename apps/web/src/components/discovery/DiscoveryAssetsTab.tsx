@@ -128,8 +128,7 @@ function ReadyTab({
       // Without a clear answer the ticks stay, to try again with.
       if (outcome === 'done') setDecided((n) => n + 1);
     },
-    // Approving takes the assets of several customers, after the question that names each.
-  }).map((action) => (action.id === 'approve' ? { ...action, sameOrg: false } : action));
+  });
   // Retry is the list's own: once it has an answer again, numbers that had failed are read again too.
   const readNumbersAgain = useRef<(() => void) | null>(null);
   readNumbersAgain.current = summary.error ? summary.reload : null;
