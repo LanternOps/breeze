@@ -1,7 +1,3 @@
-## State
-
-Working: code and review are done; `pnpm pre-pr` and a last test run are under way.
-
 | Point | Result |
 |---|---|
 | T18, site: no rows while it reads again, focus on the page after a delete | fixed now |
@@ -33,7 +29,20 @@ Only `settings/SitesPage.tsx`. It reads `sitesLoading` and `sitesFailed`, which 
 
 ## Checks
 
-Still running.
+In all 579 of the 3527 web test files ran. The rest was not run.
+
+| Check | Result |
+|---|---|
+| Web tests that read the source from disk (213 files), `components/organizations/` and `questionsCloseAfterTheChange`, on the final code | 262 of 263 files pass; 5958 tests pass, 1 fails, 1 is a todo. The failure is on the base too, see "Seen red" |
+| `components/settings/`, on the final code | 301 of 301 files, 5259 tests |
+| `components/sites/`, before the two fixes from the review | all pass; those fixes touch no file of it |
+| `src/lib/i18n`, before the two fixes from the review | all pass; no text changed after it |
+| `npx astro check` | 0 errors, 0 warnings in 6989 files |
+| `pnpm pre-pr`, on the final code | 69 passed, 0 failed, 0 skipped |
+| API tests | not run: nothing under `apps/api` changed |
+| Browser | not looked at |
+
+One reviewer read the difference: 7 findings. Two were caused or widened by this change and are fixed. The others are under "Decisions" and "Lines for files of others", except the note on the test that was green before, which is under "Seen red".
 
 ## Seen red
 
