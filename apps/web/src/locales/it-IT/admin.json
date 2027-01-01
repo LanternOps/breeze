@@ -2,25 +2,14 @@
   "admin": {
     "accountDeletionRequestDetail": {
       "back": "Torna alle richieste di eliminazione",
-      "retry": "Riprova",
-      "errors": {
-        "network": "Errore di rete",
-        "requestFailed": "Richiesta non riuscita ({{status}})"
-      },
+      "object": "richiesta di eliminazione account",
       "toast": {
-        "emailMismatch": "L'email inserita non corrisponde.",
-        "rejectNoteRequired": "Per rifiutare è richiesta una nota.",
-        "actionFailed": "Azione non riuscita ({{status}})",
+        "actionFailed": "Azione non riuscita",
         "approved": "Richiesta approvata e accodata per l'elaborazione.",
         "rejected": "Richiesta rifiutata. L'utente è stato avvisato."
       },
       "unauthorized": {
-        "title": "Non consentito",
         "description": "Non hai l'autorizzazione per esaminare questa richiesta."
-      },
-      "notFound": {
-        "title": "Richiesta non trovata",
-        "description": "Potrebbe essere stata rimossa o non esistere nel tuo tenant."
       },
       "header": {
         "title": "Richiesta di eliminazione account",
@@ -35,7 +24,6 @@
       },
       "request": {
         "title": "Dettagli richiesta",
-        "status": "Stato",
         "requested": "Richiesta",
         "processBy": "Da elaborare entro",
         "processed": "Elaborata",
@@ -51,7 +39,8 @@
       },
       "actions": {
         "reject": "Rifiuta",
-        "approveAndQueue": "Approva e accoda per l'elaborazione"
+        "approveAndQueue": "Approva e accoda per l'elaborazione",
+        "noUser": "L'utente di questa richiesta non esiste più."
       },
       "processedNotice": {
         "processing": "Approvata e accodata per l'elaborazione.",
@@ -62,7 +51,6 @@
       "confirm": {
         "approveTitle": "Approvare l'eliminazione?",
         "rejectTitle": "Rifiutare l'eliminazione?",
-        "close": "Chiudi",
         "approveDescription": "L'approvazione accoda questo account per l'eliminazione. L'eliminazione effettiva avviene fuori banda; non potrai annullarla dall'interfaccia una volta che la richiesta viene presa in carico.",
         "rejectDescription": "Il rifiuto annulla la richiesta. L'utente riceverà via email la tua nota con il motivo del rifiuto.",
         "emailLabel": "Digita l'email dell'utente per confermare",
@@ -70,9 +58,6 @@
         "optionalSuffix": "(facoltativa)",
         "approvePlaceholder": "Contesto interno facoltativo per il registro di controllo…",
         "rejectPlaceholder": "Perché stai rifiutando? Questo testo verrà inviato via email all'utente.",
-        "cancel": "Annulla",
-        "approving": "Approvazione…",
-        "rejecting": "Rifiuto…",
         "approve": "Approva",
         "reject": "Rifiuta"
       }
@@ -134,10 +119,9 @@
         "requestFailed": "Richiesta non riuscita ({{status}})"
       },
       "toast": {
-        "reasonRequired": "Il motivo è obbligatorio.",
-        "blockFailed": "Blocco non riuscito ({{status}})",
+        "blockFailed": "Blocco non riuscito",
         "blocked": "{{name}} bloccata per l'organizzazione. Gli utenti verranno disconnessi entro il TTL dei loro token (≤15 min).",
-        "unblockFailed": "Sblocco non riuscito ({{status}})",
+        "unblockFailed": "Sblocco non riuscito",
         "unblocked": "{{name}} sbloccata. Gli utenti devono autorizzare di nuovo prima che vengano emessi altri token."
       },
       "unauthorized": {
@@ -169,7 +153,6 @@
       },
       "blockDialog": {
         "title": "Bloccare {{name}}?",
-        "close": "Chiudi",
         "descriptionPrefix": "Questa azione blocca",
         "descriptionMiddle": "per ogni utente in",
         "descriptionSuffix": "Tutte le concessioni attive e i refresh token vengono revocati immediatamente. Gli utenti vedranno una disconnessione entro il TTL dell'access-token (~15 min). Non potranno autorizzare di nuovo finché non la sblocchi.",
@@ -178,17 +161,12 @@
         "authorizedUsers_other": "utenti attualmente autorizzati: perderanno l'accesso in questa app.",
         "reason": "Motivo",
         "reasonPlaceholder": "Revisione rischio fornitore, sospetta compromissione, modifica delle policy…",
-        "cancel": "Annulla",
-        "blocking": "Blocco…",
         "blockOrgWide": "Blocca a livello organizzazione"
       },
       "unblockDialog": {
         "title": "Sbloccare {{name}}?",
-        "close": "Chiudi",
         "descriptionPrefix": "Gli utenti di questa organizzazione potranno autorizzare",
         "descriptionSuffix": "di nuovo. Le concessioni esistenti restano revocate: ogni utente deve accedere nuovamente tramite il flusso OAuth.",
-        "cancel": "Annulla",
-        "unblocking": "Sblocco…",
         "unblock": "Sblocca"
       }
     },
@@ -247,20 +225,24 @@
       "searchPlaceholder": "Cerca per nome, fornitore o winget ID…",
       "breezeTestedOnly": "Solo testati da Breeze",
       "breezeTested": "Testato da Breeze",
+      "filterUnsupported": "Questo elenco può essere filtrato solo per Testato da Breeze.",
       "dismiss": "Ignora",
       "loading": "Caricamento catalogo…",
       "empty": "Nessuna voce del catalogo corrisponde ai filtri correnti.",
-      "confirmDelete": "Eliminare \"{{name}}\" dal catalogo?",
+      "deleteDialog": {
+        "title": "Eliminare {{name}} dal catalogo?",
+        "message": "{{name}} ({{packageId}}) viene rimosso per tutti i clienti di questo server. Le sue patch perdono il nome e la gravità forniti da questa voce."
+      },
       "errors": {
         "load": "Impossibile caricare il catalogo",
         "queueTestStatus": "Impossibile accodare il test ({{status}})",
         "queueTest": "Impossibile accodare il test",
-        "deleteEntry": "Impossibile eliminare la voce",
-        "delete": "Eliminazione non riuscita"
+        "deleteEntry": "Impossibile eliminare la voce"
       },
       "notice": {
         "testComplete": "Test completato: {{summary}}",
-        "testQueued": "Test accodato per {{name}}. Polling del risultato…"
+        "testQueued": "Test accodato per {{name}}. Polling del risultato…",
+        "deleted": "{{name}} eliminato dal catalogo."
       },
       "prompt": {
         "runSmokeTest": "Per quale versione vuoi eseguire lo smoke test di {{name}}?"
@@ -308,9 +290,9 @@
         "add": "Aggiungi voce catalogo"
       },
       "errors": {
-        "saveStatus": "Salvataggio non riuscito ({{status}})",
         "save": "Impossibile salvare"
       },
+      "saved": "{{name}} salvato.",
       "fields": {
         "packageId": "Winget package ID",
         "vendor": "Fornitore",
@@ -354,8 +336,7 @@
         "network": "Errore di rete"
       },
       "toast": {
-        "reasonRequired": "Il motivo è obbligatorio.",
-        "blockFailed": "Blocco non riuscito ({{status}})",
+        "blockFailed": "Blocco non riuscito",
         "blocked": "Dispositivo bloccato. {{name}} non può più approvare da questo dispositivo finché non lo associa di nuovo."
       },
       "unauthorized": {
@@ -386,15 +367,12 @@
       },
       "blockDialog": {
         "title": "Blocca dispositivo",
-        "close": "Chiudi",
         "descriptionPrefix": "Questa azione bloccherà",
         "descriptionMiddle": "per",
         "descriptionSuffix": "I push token vengono cancellati immediatamente e l'utente dovrà associare di nuovo il dispositivo prima di approvare qualsiasi cosa dal telefono.",
         "reason": "Motivo",
         "reasonPlaceholder": "Telefono smarrito, dipendente uscito, sospetta compromissione…",
         "reasonRequired": "Per il registro di controllo è richiesto un motivo.",
-        "cancel": "Annulla",
-        "blocking": "Blocco…",
         "blockDevice": "Blocca dispositivo"
       }
     },
@@ -451,7 +429,10 @@
         "delist": "Rimuovi",
         "verify": "Esegui verifica"
       },
-      "confirmDelist": "Rimuovere \"{{name}}\" dall'elenco? I partner che lo usano già continuano a funzionare, ma scompare dalla selezione per le nuove configurazioni.",
+      "delistDialog": {
+        "title": "Rimuovere {{name}} dall'elenco?",
+        "message": "{{name}} scompare dalla selezione per tutti i partner. Per i partner che lo usano già, l'IA si ferma finché non scelgono un altro endpoint."
+      },
       "revision": {
         "baseUrl": "URL di base",
         "authMode": "Modalità di autenticazione",
@@ -553,7 +534,6 @@
         "restoreDescription": "Questo riattiva l'attività non supervisionata degli agenti IA per tutti i partner su Breeze.",
         "reasonLabel": "Motivo (obbligatorio, per il registro di controllo)",
         "reasonPlaceholder": "Descrivi l'incidente o il motivo di questa modifica…",
-        "cancel": "Annulla",
         "killSubmit": "Interrompi azioni IA",
         "restoreSubmit": "Ripristina azioni IA"
       },

@@ -33,25 +33,12 @@ import OrgConnectedAppsPage from './OrgConnectedAppsPage';
 import ThirdPartyCatalog from './ThirdPartyCatalog';
 import TrustQueue from './TrustQueue';
 import UserDevicesPage from './UserDevicesPage';
+import { answer, blockedApp, deletionRequest, deletionUrl, killState, noContent, partner, price, serve, writesOf } from './adminPagesTestServer';
 
 const JSON_HEADERS = { 'Content-Type': 'application/json' };
 
-const answer = (body: unknown, status = 200): Response =>
-  ({ ok: status >= 200 && status < 300, status, json: async () => body }) as unknown as Response;
-/** As the browser answers it: reading the body of a 204 throws. */
-const noContent = (): Response =>
-  ({ ok: true, status: 204, json: async () => { throw new SyntaxError('Unexpected end of JSON input'); } }) as unknown as Response;
-
-/** `reads` by address; every write gets `written`. */
-function server(reads: Record<string, unknown>, written: () => Response = () => answer({ success: true })) {
-  fetchWithAuth.mockImplementation(async (url: string, init?: RequestInit) => {
-    if (init?.method && init.method !== 'GET') return written();
-    const path = Object.keys(reads).sort((a, b) => b.length - a.length).find((key) => url.startsWith(key));
-    if (!path) throw new Error(`Unexpected read: ${url}`);
-    return answer(reads[path]);
-  });
-}
-const writes = () => fetchWithAuth.mock.calls.filter(([, init]) => (init as RequestInit | undefined)?.method);
+const server = (over: Record<string, unknown> = {}, written?: () => Response) => serve(fetchWithAuth, over, written);
+const writes = () => writesOf(fetchWithAuth);
 /** The one write, and nothing else in its options. */
 async function sent(url: string, init: { method: string; headers?: Record<string, string>; body?: unknown }) {
   await waitFor(() => expect(writes()).toHaveLength(1));
@@ -62,37 +49,25 @@ async function sent(url: string, init: { method: string; headers?: Record<string
 const click = (name: string | RegExp) => fireEvent.click(screen.getByRole('button', { name }));
 const clickId = (id: string) => fireEvent.click(screen.getByTestId(id));
 const type = (el: HTMLElement, value: string) => fireEvent.change(el, { target: { value } });
-/** Says yes in the page's own question; in a browser window the stub below already did. */
+/** Says yes in the page's question; nothing was sent before. */
 async function sayYes(testId: string) {
-  await Promise.resolve();
-  const button = screen.queryByTestId(testId);
-  if (button) fireEvent.click(button);
+  const yes = await screen.findByTestId(testId);
+  expect(writes()).toEqual([]);
+  fireEvent.click(yes);
 }
 
 beforeEach(() => {
   fetchWithAuth.mockReset();
   showToast.mockReset();
   window.location.hash = '';
-  vi.spyOn(window, 'confirm').mockReturnValue(true);
+  vi.spyOn(window, 'confirm').mockImplementation(() => { throw new Error('A browser window asked'); });
 });
 afterEach(() => vi.restoreAllMocks());
 
 describe('account deletion request', () => {
-  const request = {
-    requestId: 'req/1',
-    status: 'pending',
-    requestedAt: '2026-12-01T10:00:00Z',
-    processBy: '2026-12-31T10:00:00Z',
-    processedAt: null,
-    processedBy: null,
-    reason: 'Leaving',
-    adminNote: null,
-    orgId: null,
-    user: { id: 'user-1', email: 'person@example.com', name: 'Example Person', joinedAt: null },
-  };
-  const url = '/admin/account-deletion-requests/req%2F1';
+  const url = deletionUrl;
   const open = async () => {
-    server({ [url]: request }, () => answer({ ...request, status: 'processing' }));
+    server({}, () => answer({ ...deletionRequest, status: 'processing' }));
     render(<AccountDeletionRequestDetail requestId="req/1" />);
     await screen.findByText('Leaving');
     expect(fetchWithAuth.mock.calls[0]![0]).toBe(url);
@@ -117,14 +92,13 @@ describe('account deletion request', () => {
 
   it('reject sends the note, and nothing before there is one', async () => {
     await open();
-    click('Reject');
+    click('More actions');
+    fireEvent.click(await screen.findByRole('menuitem', { name: 'Reject' }));
     type(screen.getByLabelText("Type the user's email to confirm"), 'person@example.com');
-    // The button of the window, drawn after the one of the page.
-    const reject = () => fireEvent.click(screen.getAllByRole('button', { name: 'Reject' }).at(-1)!);
-    reject();
+    click('Reject');
     expect(writes()).toEqual([]);
     type(screen.getByLabelText(/^Note/), ' still needed ');
-    reject();
+    click('Reject');
     await sent(`${url}/process`, { method: 'POST', body: { action: 'reject', adminNote: 'still needed' } });
   });
 
@@ -138,10 +112,8 @@ describe('account deletion request', () => {
 });
 
 describe('AI kill switch', () => {
-  const row = { killed: false, epoch: 4, reason: null, updatedBy: null, updatedByName: null, updatedByEmail: null, updatedAt: '2026-12-01T10:00:00Z' };
-
   it.each([[false, true], [true, false]])('from killed %s it asks for killed %s with the trimmed reason', async (killed, next) => {
-    server({ '/admin/ai-kill-state': { data: { ...row, killed } } }, () => answer({ data: { killed: next, epoch: 5 } }));
+    server({ '/admin/ai-kill-state': { data: { ...killState, killed } } }, () => answer({ data: { killed: next, epoch: 5 } }));
     render(<AiKillSwitch />);
     fireEvent.click(await screen.findByTestId('ai-kill-switch-toggle'));
     type(await screen.findByTestId('ai-kill-switch-confirm-reason'), '  incident 12  ');
@@ -151,13 +123,8 @@ describe('AI kill switch', () => {
 });
 
 describe('LLM provider catalog', () => {
-  const price = { providerModel: 'vendor/model', inputCentsPerM: 1, outputCentsPerM: 2, cacheReadCentsPerM: 3, cacheWriteCentsPerM: 4 };
-  const entry = {
-    entryId: 'entry-1', slug: 'example', name: 'Example AI', status: 'listed', activeRevisionId: 'rev-1', notes: null, createdAt: '2026-08-01T00:00:00Z',
-    revisions: [{ revisionId: 'rev-1', revision: 1, baseUrl: 'https://ai.example.com', authMode: 'x-api-key', modelMap: { 'model-a': price }, dataNote: null, createdAt: '2026-08-01T00:00:00Z', verifiedModels: [], verifications: [] }],
-  };
   const open = async (written?: () => Response) => {
-    server({ '/admin/llm-provider-catalog': [entry], '/admin/ai-models': { models: [{ modelId: 'model-a', lifecycle: 'available' }] } }, written);
+    server({}, written);
     render(<LlmProviderCatalog />);
     await screen.findByText('Example AI');
   };
@@ -199,17 +166,16 @@ describe('LLM provider catalog', () => {
 });
 
 describe('connected apps of an organization', () => {
-  const app = { clientId: 'client/1', displayName: 'Example App', activeUserCount: 2, totalUserCount: 3, clientCreatedAt: '2026-08-01T00:00:00Z', lastUsedAt: null, block: null };
   const url = '/admin/orgs/org%201/oauth-clients';
-  const open = async (client: unknown) => {
-    server({ [url]: { clients: [client] } }, noContent);
+  const open = async (over: Record<string, unknown> = {}) => {
+    server(over, noContent);
     render(<OrgConnectedAppsPage />);
     await screen.findByText('Example App');
     expect(fetchWithAuth.mock.calls[0]).toEqual([url]);
   };
 
   it('block sends the trimmed reason', async () => {
-    await open(app);
+    await open();
     click('Block org-wide');
     type(screen.getByLabelText(/^Reason/), '  vendor review  ');
     // The button of the window, drawn after the one of the row.
@@ -219,7 +185,7 @@ describe('connected apps of an organization', () => {
   });
 
   it('unblock sends no body', async () => {
-    await open({ ...app, block: { blockedAt: '2026-12-01T10:00:00Z', blockedUntil: null, blockedReason: null } });
+    await open({ [url]: { clients: [blockedApp] } });
     click('Unblock');
     fireEvent.click(screen.getAllByRole('button', { name: 'Unblock' }).at(-1)!);
     await sent(`${url}/client%2F1/unblock-globally`, { method: 'POST' });
@@ -229,8 +195,7 @@ describe('connected apps of an organization', () => {
 
 describe('devices of a user', () => {
   it('block sends the trimmed reason', async () => {
-    const device = { id: 'device/1', deviceId: 'install-1', platform: 'ios', model: 'Example Phone', osVersion: null, appVersion: null, lastActiveAt: null, status: 'active', blockedAt: null, blockedReason: null, createdAt: '2026-08-01T00:00:00Z' };
-    server({ '/admin/users/user%2F1/mobile-devices': { devices: [device] }, '/users/user%2F1': { id: 'user/1', name: 'Example Person', email: 'person@example.com' } }, noContent);
+    server({}, noContent);
     render(<UserDevicesPage userId="user/1" />);
     await screen.findByText('Example Phone');
     expect(fetchWithAuth.mock.calls).toEqual([['/admin/users/user%2F1/mobile-devices'], ['/users/user%2F1']]);
@@ -243,12 +208,8 @@ describe('devices of a user', () => {
 });
 
 describe('third-party catalog', () => {
-  const entry = {
-    id: 'app-1', source: 'third_party', packageId: 'Example.App', vendor: 'Example', friendlyName: 'Example App', category: 'application',
-    defaultSeverity: 'low', breezeTested: true, lastTestedAt: null, lastTestedVersion: '1.0', lastTestedResult: null, notes: 'Note', homepageUrl: 'https://example.com',
-  };
   const open = async () => {
-    server({ '/third-party-catalog': { items: [entry], total: 1 } });
+    server();
     render(<ThirdPartyCatalog />);
     await screen.findByText('Example App');
   };
@@ -305,13 +266,8 @@ describe('third-party catalog', () => {
 });
 
 describe('partner trust queue', () => {
-  const row = {
-    id: 'partner/1', name: 'Example MSP', slug: 'example', plan: 'starter', status: 'active', trustState: 'restricted', trustReason: null,
-    trustChangedAt: null, trustReviewRequestedAt: null, createdAt: '2026-08-01T00:00:00Z', signupIp: null, signupIpClass: 'unknown', signupIpAsn: null, deviceCount: 0,
-    fraudFlagRestore: { previousTrustState: 'trusted', restrictedAt: '2026-12-01T10:00:00Z', flags: [{ id: 'f1', kind: 'k', stripeObjectId: 'o1', outcome: 'restricted' }, { id: 'f2', kind: 'k', stripeObjectId: 'o2', outcome: 'restricted' }] },
-  };
-  const open = async (over: Partial<typeof row> = {}) => {
-    server({ '/admin/trust/queue': { partners: [{ ...row, ...over }], nextCursor: null } }, () => answer({ success: true, trustState: 'trusted' }));
+  const open = async (over: Partial<typeof partner> = {}) => {
+    server({ '/admin/trust/queue': { partners: [{ ...partner, ...over }], nextCursor: null } }, () => answer({ success: true, trustState: 'trusted' }));
     render(<TrustQueue />);
     await screen.findByText('Example MSP');
   };

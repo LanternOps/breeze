@@ -1,4 +1,3 @@
-components/admin/AccountDeletionRequestDetail.tsx
 components/aiAgents/RunDetailPage.tsx
 components/aiOperator/OperatorTaskDetail.tsx
 components/billing/InvoiceWorkspace.tsx

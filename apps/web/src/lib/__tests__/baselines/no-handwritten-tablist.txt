@@ -1,4 +1,3 @@
-components/admin/system/SystemPage.tsx
 components/auth/AuthPage.tsx
 components/devices/networkIsolation/BreakGlassCodePopover.tsx
 components/integrations/AccountingMappingWorkbench.tsx

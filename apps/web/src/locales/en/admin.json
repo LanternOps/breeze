@@ -2,25 +2,14 @@
   "admin": {
     "accountDeletionRequestDetail": {
       "back": "Back to deletion requests",
-      "retry": "Try again",
-      "errors": {
-        "network": "Network error",
-        "requestFailed": "Request failed ({{status}})"
-      },
+      "object": "account deletion request",
       "toast": {
-        "emailMismatch": "The email you typed does not match.",
-        "rejectNoteRequired": "A note is required when rejecting.",
-        "actionFailed": "Action failed ({{status}})",
+        "actionFailed": "Action failed",
         "approved": "Request approved and queued for processing.",
         "rejected": "Request rejected. The user has been notified."
       },
       "unauthorized": {
-        "title": "Not allowed",
         "description": "You don't have permission to review this request."
-      },
-      "notFound": {
-        "title": "Request not found",
-        "description": "It may have been removed or it doesn't exist in your tenant."
       },
       "header": {
         "title": "Account deletion request",
@@ -35,7 +24,6 @@
       },
       "request": {
         "title": "Request details",
-        "status": "Status",
         "requested": "Requested",
         "processBy": "Process by",
         "processed": "Processed",
@@ -51,7 +39,8 @@
       },
       "actions": {
         "reject": "Reject",
-        "approveAndQueue": "Approve and queue for processing"
+        "approveAndQueue": "Approve and queue for processing",
+        "noUser": "The user of this request no longer exists."
       },
       "processedNotice": {
         "processing": "Approved and queued for processing.",
@@ -62,7 +51,6 @@
       "confirm": {
         "approveTitle": "Approve deletion?",
         "rejectTitle": "Reject deletion?",
-        "close": "Close",
         "approveDescription": "Approving queues this account for deletion. The actual deletion runs out-of-band; you can't undo this from the UI once it picks the request up.",
         "rejectDescription": "Rejecting cancels the request. The user will be emailed your note explaining why their request was declined.",
         "emailLabel": "Type the user's email to confirm",
@@ -70,9 +58,6 @@
         "optionalSuffix": "(optional)",
         "approvePlaceholder": "Optional internal context for the audit log…",
         "rejectPlaceholder": "Why are you declining? This is emailed to the user.",
-        "cancel": "Cancel",
-        "approving": "Approving…",
-        "rejecting": "Rejecting…",
         "approve": "Approve",
         "reject": "Reject"
       }
@@ -134,10 +119,9 @@
         "requestFailed": "Request failed ({{status}})"
       },
       "toast": {
-        "reasonRequired": "Reason is required.",
-        "blockFailed": "Block failed ({{status}})",
+        "blockFailed": "Block failed",
         "blocked": "{{name}} blocked for the organization. Users will sign out within their token TTL (≤15 min).",
-        "unblockFailed": "Unblock failed ({{status}})",
+        "unblockFailed": "Unblock failed",
         "unblocked": "{{name}} unblocked. Users must re-authorize before tokens are issued again."
       },
       "unauthorized": {
@@ -169,7 +153,6 @@
       },
       "blockDialog": {
         "title": "Block {{name}}?",
-        "close": "Close",
         "descriptionPrefix": "This blocks",
         "descriptionMiddle": "for every user in",
         "descriptionSuffix": "All active grants and refresh tokens are revoked immediately. Users will see a sign-out within their access-token TTL (~15 min). They cannot re-authorize until you unblock.",
@@ -178,17 +161,12 @@
         "authorizedUsers_other": "users currently authorized — they'll lose access in this app.",
         "reason": "Reason",
         "reasonPlaceholder": "Vendor risk review, suspected compromise, policy change…",
-        "cancel": "Cancel",
-        "blocking": "Blocking…",
         "blockOrgWide": "Block org-wide"
       },
       "unblockDialog": {
         "title": "Unblock {{name}}?",
-        "close": "Close",
         "descriptionPrefix": "Users in this organization will be able to authorize",
         "descriptionSuffix": "again. Existing grants stay revoked — every user must sign in fresh through the OAuth flow.",
-        "cancel": "Cancel",
-        "unblocking": "Unblocking…",
         "unblock": "Unblock"
       }
     },
@@ -247,20 +225,24 @@
       "searchPlaceholder": "Search by name, vendor, or winget ID…",
       "breezeTestedOnly": "Breeze-tested only",
       "breezeTested": "Breeze-tested",
+      "filterUnsupported": "This list can only be filtered by Breeze-tested.",
       "dismiss": "Dismiss",
       "loading": "Loading catalog…",
       "empty": "No catalog entries match the current filters.",
-      "confirmDelete": "Delete \"{{name}}\" from the catalog?",
+      "deleteDialog": {
+        "title": "Delete {{name}} from the catalog?",
+        "message": "{{name}} ({{packageId}}) is removed for every customer on this server. Patches for it lose the name and severity this entry gave them."
+      },
       "errors": {
         "load": "Failed to load catalog",
         "queueTestStatus": "Failed to queue test ({{status}})",
         "queueTest": "Failed to queue test",
-        "deleteEntry": "Failed to delete entry",
-        "delete": "Failed to delete"
+        "deleteEntry": "Failed to delete entry"
       },
       "notice": {
         "testComplete": "Test complete — {{summary}}",
-        "testQueued": "Test queued for {{name}}. Polling for result…"
+        "testQueued": "Test queued for {{name}}. Polling for result…",
+        "deleted": "{{name}} deleted from the catalog."
       },
       "prompt": {
         "runSmokeTest": "Run smoke test for {{name}} at which version?"
@@ -308,9 +290,9 @@
         "add": "Add catalog entry"
       },
       "errors": {
-        "saveStatus": "Save failed ({{status}})",
         "save": "Failed to save"
       },
+      "saved": "{{name}} saved.",
       "fields": {
         "packageId": "Winget package ID",
         "vendor": "Vendor",
@@ -354,8 +336,7 @@
         "network": "Network error"
       },
       "toast": {
-        "reasonRequired": "Reason is required.",
-        "blockFailed": "Block failed ({{status}})",
+        "blockFailed": "Block failed",
         "blocked": "Device blocked. {{name}} can no longer approve from this device until they re-pair."
       },
       "unauthorized": {
@@ -386,15 +367,12 @@
       },
       "blockDialog": {
         "title": "Block device",
-        "close": "Close",
         "descriptionPrefix": "This will block",
         "descriptionMiddle": "for",
         "descriptionSuffix": "Push tokens are wiped immediately and the user will need to re-pair before approving anything from their phone.",
         "reason": "Reason",
         "reasonPlaceholder": "Lost phone, employee offboarded, suspected compromise…",
         "reasonRequired": "A reason is required for the audit log.",
-        "cancel": "Cancel",
-        "blocking": "Blocking…",
         "blockDevice": "Block device"
       }
     },
@@ -451,7 +429,10 @@
         "delist": "Delist",
         "verify": "Run verification"
       },
-      "confirmDelist": "Delist \"{{name}}\"? Partners already using it keep working, but it disappears from selection for new setups.",
+      "delistDialog": {
+        "title": "Delist {{name}}?",
+        "message": "{{name}} disappears from the selection for every partner. For partners who already use it, AI stops until they choose another endpoint."
+      },
       "revision": {
         "baseUrl": "Base URL",
         "authMode": "Auth mode",
@@ -553,7 +534,6 @@
         "restoreDescription": "This re-enables unattended AI agent activity for every partner on Breeze.",
         "reasonLabel": "Reason (required, for the audit log)",
         "reasonPlaceholder": "Describe the incident or reason for this change…",
-        "cancel": "Cancel",
         "killSubmit": "Kill AI actions",
         "restoreSubmit": "Restore AI actions"
       },

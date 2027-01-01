@@ -1,10 +1,20 @@
-import { useState, useEffect, useCallback, useRef } from 'react';
+import { useState, useEffect, useCallback, useMemo, useRef } from 'react';
 import { useTranslation } from 'react-i18next';
-import { Package, Search, ShieldCheck, AlertTriangle, RefreshCw, Plus, Pencil, Trash2, Play, Lock } from 'lucide-react';
+import { Package, ShieldCheck, AlertTriangle, RefreshCw, Plus, Pencil, Trash2, Play, Lock } from 'lucide-react';
 import { ErrorState, MissingValue, StateRegion, loadErrorFromStatus, loadErrorFromThrown, type LoadError } from '../shared/states';
+import type { FilterConditionGroup, FilterFieldDefinition } from '@breeze/shared';
+import { ConfirmDialog } from '../shared/ConfirmDialog';
+import { FilterBar } from '../shared/filter/FilterBar';
+import type { FilterSupport, QuickFilter } from '../shared/filter/types';
+import { UnreadableFilterState } from '../shared/filter/UnreadableFilterState';
+import { useListFilterHash } from '../shared/filter/useListFilterHash';
+import { useFocusAfterAction } from '../shared/record/useFocusAfterAction';
 import { fetchWithAuth } from '@/stores/auth';
+import { runAction } from '@/lib/runAction';
 import { getSafeExternalHref } from '@/lib/safeHref';
+import { usePageHistory } from '@/lib/usePageHistory';
 import ThirdPartyCatalogEditor, { type CatalogEditorInitial } from './ThirdPartyCatalogEditor';
+import { DialogError, useDialogAction } from './useDialogAction';
 // Initializes the shared i18next singleton. Islands hydrate independently, so
 // an island that hydrates before whichever other island happens to pull i18n in
 // would otherwise render raw keys (and mismatch the SSR markup).
@@ -52,7 +62,24 @@ type PendingTest = {
   initialLastTestedAt: string | null;
 };
 
+/** `listCatalogQuerySchema` refuses a longer search. */
+const SEARCH_MAX = 255;
+const TESTED_FIELD = 'breezeTested';
+const TESTED = { field: TESTED_FIELD, operator: 'equals', value: true } as const;
+
+/** What the filter asks for, or null when the list cannot be asked for it. */
+function testedOf(filter: FilterConditionGroup | null): boolean | undefined | null {
+  if (filter === null || filter.conditions.length === 0) return undefined;
+  const [condition] = filter.conditions;
+  if (filter.conditions.length > 1 || !condition || 'conditions' in condition) return null;
+  const { field, operator, value } = condition;
+  return field === TESTED_FIELD && operator === 'equals' && typeof value === 'boolean' ? value : null;
+}
+
+const TEST_IDS: Record<string, string> = { search: 'catalog-search', 'quick-tested': 'catalog-filter-tested' };
+
 export default function ThirdPartyCatalog() {
+  usePageHistory();
   const { t } = useTranslation('admin');
   const [items, setItems] = useState<CatalogEntry[]>([]);
   const [total, setTotal] = useState(0);
@@ -65,17 +92,41 @@ export default function ThirdPartyCatalog() {
   const [error, setError] = useState<string>();
   const [requiresPlatformAdmin, setRequiresPlatformAdmin] = useState(false);
   const [notice, setNotice] = useState<string>();
-  const [search, setSearch] = useState('');
-  const [showOnlyTested, setShowOnlyTested] = useState(false);
   const [editor, setEditor] = useState<EditorState>({ kind: 'closed' });
-  const [deletingId, setDeletingId] = useState<string | null>(null);
+  /** The entry the open question is about. */
+  const [deleting, setDeleting] = useState<CatalogEntry | null>(null);
+  const { busy: deleteBusy, error: deleteError, run: runDelete, clearError: clearDeleteError } = useDialogAction();
   const [retestingId, setRetestingId] = useState<string | null>(null);
   const [pendingTests, setPendingTests] = useState<PendingTest[]>([]);
 
+  const rootRef = useRef<HTMLDivElement>(null);
+  // The list is taken away while it is read again, and the button with it.
+  const keepFocus = useFocusAfterAction(rootRef);
+
+  const supports = useCallback(
+    (filter: FilterConditionGroup): FilterSupport =>
+      testedOf(filter) === null ? { ok: false, unsupported: [{ path: [], reason: t('admin.thirdPartyCatalog.filterUnsupported') }] } : { ok: true },
+    [t],
+  );
+  // In the address, so a reload, Back and a copied link show the same entries.
+  const hash = useListFilterHash({ supports });
+  const { ready, held } = hash;
+  const fields = useMemo<FilterFieldDefinition[]>(() => [{
+    key: TESTED_FIELD,
+    label: t('admin.thirdPartyCatalog.breezeTested'),
+    category: 'catalogEntry',
+    categoryLabel: t('admin.thirdPartyCatalog.title'),
+    type: 'boolean',
+    operators: ['equals'],
+  }], [t]);
+  const quickFilters = useMemo<QuickFilter[]>(() => [{ id: 'tested', label: t('admin.thirdPartyCatalog.breezeTestedOnly'), condition: TESTED }], [t]);
+  const search = hash.search.trim().slice(0, SEARCH_MAX);
+  const tested = testedOf(hash.filter);
+
   const params = new URLSearchParams();
   params.set('limit', '500');
-  if (search.trim()) params.set('search', search.trim());
-  if (showOnlyTested) params.set('breezeTested', 'true');
+  if (search) params.set('search', search);
+  if (typeof tested === 'boolean') params.set('breezeTested', String(tested));
   const query = params.toString();
   const itemsAreCurrent = readQuery === query;
 
@@ -125,19 +176,19 @@ export default function ThirdPartyCatalog() {
   }, [query]);
 
   useEffect(() => {
-    const timer = setTimeout(fetchCatalog, search ? 250 : 0);
-    return () => clearTimeout(timer);
-  }, [fetchCatalog, search]);
+    // Nothing is read for a filter that cannot be asked for: its entries would be others.
+    if (ready && !held) void fetchCatalog();
+  }, [fetchCatalog, ready, held]);
 
   // Poll after re-test trigger so admin sees result without a manual refresh.
   useEffect(() => {
     if (pendingTests.length === 0) return;
     const interval = setInterval(() => {
       // A new read would drop the answer of the one under way.
-      if (!reading.current) void fetchCatalog();
+      if (!reading.current && !held) void fetchCatalog();
     }, 5000);
     return () => clearInterval(interval);
-  }, [pendingTests.length, fetchCatalog]);
+  }, [pendingTests.length, fetchCatalog, held]);
 
   // Detect completion: when a polled entry's lastTestedAt advances past
   // the value captured at trigger time, remove from pending + show a toast.
@@ -207,20 +258,22 @@ export default function ThirdPartyCatalog() {
   };
 
   const handleDelete = async (entry: CatalogEntry) => {
-    if (!window.confirm(t('admin.thirdPartyCatalog.confirmDelete', { name: entry.friendlyName }))) return;
-    setDeletingId(entry.id);
-    setError(undefined);
-    try {
-      const response = await fetchWithAuth(`/third-party-catalog/${entry.id}`, {
-        method: 'DELETE',
-      });
-      if (!response.ok) throw new Error(t('admin.thirdPartyCatalog.errors.deleteEntry'));
-      await fetchCatalog();
-    } catch (err) {
-      setError(err instanceof Error ? err.message : t('admin.thirdPartyCatalog.errors.delete'));
-    } finally {
-      setDeletingId(null);
-    }
+    const result = await runDelete(t('admin.thirdPartyCatalog.errors.deleteEntry'), (options) => runAction({
+      ...options,
+      request: () => fetchWithAuth(`/third-party-catalog/${entry.id}`, { method: 'DELETE' }),
+      errorFallback: t('admin.thirdPartyCatalog.errors.deleteEntry'),
+      successMessage: t('admin.thirdPartyCatalog.notice.deleted', { name: entry.friendlyName }),
+    }));
+    if (!result.ok) return;
+    setDeleting(null);
+    // Its test has no entry left to report to.
+    setPendingTests((prev) => prev.filter((p) => p.entryId !== entry.id));
+    await fetchCatalog();
+  };
+
+  const openEditor = (next: EditorState) => {
+    keepFocus();
+    setEditor(next);
   };
 
   const editorInitial: CatalogEditorInitial | undefined =
@@ -262,7 +315,7 @@ export default function ThirdPartyCatalog() {
   }
 
   return (
-    <div className="p-6">
+    <div ref={rootRef} className="p-6">
       <div className="flex items-start justify-between mb-6">
         <div>
           <h1 className="text-2xl font-semibold flex items-center gap-2">
@@ -286,13 +339,14 @@ export default function ThirdPartyCatalog() {
               setError(undefined);
               void fetchCatalog();
             }}
-            className="px-3 py-2 text-sm border rounded hover:bg-muted/50 flex items-center gap-1"
+            disabled={held}
+            className="px-3 py-2 text-sm border rounded hover:bg-muted/50 disabled:opacity-50 flex items-center gap-1"
           >
             <RefreshCw className="w-4 h-4" /> {t('admin.thirdPartyCatalog.refresh')}
           </button>
           <button
             data-testid="catalog-add-button"
-            onClick={() => setEditor({ kind: 'add' })}
+            onClick={() => openEditor({ kind: 'add' })}
             className="px-3 py-2 text-sm bg-blue-600 text-white rounded hover:bg-blue-700 flex items-center gap-1"
           >
             <Plus className="w-4 h-4" /> {t('admin.thirdPartyCatalog.addPackage')}
@@ -300,27 +354,17 @@ export default function ThirdPartyCatalog() {
         </div>
       </div>
 
-      <div className="flex items-center gap-3 mb-4">
-        <div className="relative flex-1">
-          <Search className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-muted-foreground" />
-          <input
-            data-testid="catalog-search"
-            type="text"
-            value={search}
-            onChange={(e) => setSearch(e.target.value)}
-            placeholder={t('admin.thirdPartyCatalog.searchPlaceholder')}
-            className="w-full pl-9 pr-3 py-2 border rounded text-sm bg-background text-foreground dark:[color-scheme:dark]"
-          />
-        </div>
-        <label className="flex items-center gap-2 text-sm">
-          <input
-            type="checkbox"
-            data-testid="catalog-filter-tested"
-            checked={showOnlyTested}
-            onChange={(e) => setShowOnlyTested(e.target.checked)}
-          />
-          {t('admin.thirdPartyCatalog.breezeTestedOnly')}
-        </label>
+      <div className="mb-4">
+        <FilterBar
+          state={hash}
+          fields={fields}
+          quickFilters={quickFilters}
+          supports={supports}
+          advanced={false}
+          search={{ scope: t('admin.thirdPartyCatalog.searchPlaceholder'), maxLength: SEARCH_MAX }}
+          testId="catalog-filter"
+          testIds={(part) => TEST_IDS[part]}
+        />
       </div>
 
       {error && (
@@ -345,6 +389,10 @@ export default function ThirdPartyCatalog() {
       )}
 
       <StateRegion label={t('admin.thirdPartyCatalog.title')} className="space-y-4">
+      {held ? (
+        <UnreadableFilterState onClear={hash.clearFilters} testId="catalog-held" />
+      ) : (
+      <>
       {!loading && loadError && (
         <ErrorState
           testId="catalog-load-error"
@@ -470,7 +518,7 @@ export default function ThirdPartyCatalog() {
                       )}
                       <button
                         data-testid={`catalog-row-${entry.id}-edit`}
-                        onClick={() => setEditor({ kind: 'edit', entry })}
+                        onClick={() => openEditor({ kind: 'edit', entry })}
                         className="p-1 rounded hover:bg-muted"
                         aria-label={t('admin.thirdPartyCatalog.actions.edit')}
                       >
@@ -478,9 +526,12 @@ export default function ThirdPartyCatalog() {
                       </button>
                       <button
                         data-testid={`catalog-row-${entry.id}-delete`}
-                        onClick={() => handleDelete(entry)}
-                        disabled={deletingId === entry.id}
-                        className="p-1 rounded hover:bg-muted disabled:opacity-50"
+                        onClick={() => {
+                          keepFocus();
+                          clearDeleteError();
+                          setDeleting(entry);
+                        }}
+                        className="p-1 rounded hover:bg-muted"
                         aria-label={t('admin.thirdPartyCatalog.actions.delete')}
                       >
                         <Trash2 className="w-4 h-4 text-red-600" />
@@ -493,7 +544,28 @@ export default function ThirdPartyCatalog() {
           </table>
         </div>
       )}
+      </>
+      )}
       </StateRegion>
+
+      {deleting && (
+        <ConfirmDialog
+          open
+          startOnCancel
+          onClose={() => {
+            if (!deleteBusy) setDeleting(null);
+          }}
+          onConfirm={() => void handleDelete(deleting)}
+          title={t('admin.thirdPartyCatalog.deleteDialog.title', { name: deleting.friendlyName })}
+          message={t('admin.thirdPartyCatalog.deleteDialog.message', { name: deleting.friendlyName, packageId: deleting.packageId })}
+          confirmLabel={t('admin.thirdPartyCatalog.actions.delete')}
+          isLoading={deleteBusy}
+          dialogTestId="catalog-delete-dialog"
+          confirmTestId="catalog-delete-confirm"
+        >
+          {deleteError && <DialogError message={deleteError} />}
+        </ConfirmDialog>
+      )}
 
       {editor.kind !== 'closed' && (
         <ThirdPartyCatalogEditor

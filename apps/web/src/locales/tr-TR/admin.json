@@ -2,25 +2,14 @@
   "admin": {
     "accountDeletionRequestDetail": {
       "back": "Silme isteklerine geri dön",
-      "retry": "Tekrar deneyin",
-      "errors": {
-        "network": "Ağ hatası",
-        "requestFailed": "İstek başarısız oldu ({{status}})"
-      },
+      "object": "hesap silme talebi",
       "toast": {
-        "emailMismatch": "Yazdığınız e-posta eşleşmiyor.",
-        "rejectNoteRequired": "Reddederken bir not gereklidir.",
-        "actionFailed": "İşlem başarısız oldu ({{status}})",
+        "actionFailed": "İşlem başarısız oldu",
         "approved": "İstek onaylandı ve işlenmek üzere sıraya alındı.",
         "rejected": "İstek reddedildi. Kullanıcıya bilgi verildi."
       },
       "unauthorized": {
-        "title": "İzin verilmiyor",
         "description": "Bu isteği inceleme izniniz yok."
-      },
-      "notFound": {
-        "title": "İstek bulunamadı",
-        "description": "Kaldırılmış olabilir veya kiracınızda mevcut değil."
       },
       "header": {
         "title": "Hesap silme talebi",
@@ -35,7 +24,6 @@
       },
       "request": {
         "title": "Ayrıntıları isteyin",
-        "status": "Durum",
         "requested": "İstendi",
         "processBy": "İşlemi yapan:",
         "processed": "İşlendi",
@@ -51,7 +39,8 @@
       },
       "actions": {
         "reject": "Reddet",
-        "approveAndQueue": "Onaylayın ve işlenmek üzere sıraya alın"
+        "approveAndQueue": "Onaylayın ve işlenmek üzere sıraya alın",
+        "noUser": "Bu talebin kullanıcısı artık mevcut değil."
       },
       "processedNotice": {
         "processing": "Onaylandı ve işlenmek üzere sıraya alındı.",
@@ -62,7 +51,6 @@
       "confirm": {
         "approveTitle": "Silme işlemi onaylansın mı?",
         "rejectTitle": "Silinmesi reddedilsin mi?",
-        "close": "Kapat",
         "approveDescription": "Onaylandığında bu hesap silinmek üzere sıraya alınır. Gerçek silme işlemi bant dışında gerçekleştirilir; isteği aldıktan sonra kullanıcı arayüzünden bunu geri alamazsınız.",
         "rejectDescription": "Reddetmek isteği iptal eder. Kullanıcıya, isteğinin neden reddedildiğini açıklayan notunuz e-postayla gönderilecektir.",
         "emailLabel": "Onaylamak için kullanıcının e-posta adresini yazın",
@@ -70,9 +58,6 @@
         "optionalSuffix": "(isteğe bağlı)",
         "approvePlaceholder": "Denetim günlüğü için isteğe bağlı dahili içerik…",
         "rejectPlaceholder": "Neden reddediyorsunuz? Bu kullanıcıya e-postayla gönderilir.",
-        "cancel": "İptal",
-        "approving": "Onaylanıyor…",
-        "rejecting": "Reddediliyor…",
         "approve": "Onayla",
         "reject": "Reddet"
       }
@@ -134,10 +119,9 @@
         "requestFailed": "İstek başarısız oldu ({{status}})"
       },
       "toast": {
-        "reasonRequired": "Neden gereklidir.",
-        "blockFailed": "Blok başarısız oldu ({{status}})",
+        "blockFailed": "Blok başarısız oldu",
         "blocked": "{{name}} kuruluş için engellendi. Kullanıcılar kendi belirteçlerinin TTL'si (≤15 dakika) dahilinde oturumu kapatacaktır.",
-        "unblockFailed": "Engellemeyi kaldırma başarısız oldu ({{status}})",
+        "unblockFailed": "Engellemeyi kaldırma başarısız oldu",
         "unblocked": "{{name}} engellemesi kaldırıldı. Belirteçlerin yeniden verilmesinden önce kullanıcıların yeniden yetkilendirme yapması gerekir."
       },
       "unauthorized": {
@@ -169,7 +153,6 @@
       },
       "blockDialog": {
         "title": "{{name}} engellensin mi?",
-        "close": "Kapat",
         "descriptionPrefix": "Bu engeller",
         "descriptionMiddle": "her kullanıcı için",
         "descriptionSuffix": "Tüm aktif hibeler ve yenileme jetonları derhal iptal edilir. Kullanıcılar, erişim belirteci TTL'sinde (~15 dakika) bir oturum kapatma göreceklerdir. Engellemeyi kaldırana kadar yeniden yetkilendiremezler.\nŞu anda yetkili ",
@@ -178,17 +161,12 @@
         "authorizedUsers_other": "kullanıcılar — bu uygulamaya erişimlerini kaybedecekler.",
         "reason": "Sebep",
         "reasonPlaceholder": "Satıcı risk incelemesi, şüpheli uzlaşma, politika değişikliği…",
-        "cancel": "İptal",
-        "blocking": "Engelleniyor…",
         "blockOrgWide": "Kuruluş çapında engelle"
       },
       "unblockDialog": {
         "title": "{{name}} engellemesi kaldırılsın mı?",
-        "close": "Kapat",
         "descriptionPrefix": "Bu kuruluştaki kullanıcılar yetki verebilecek\nTekrar ",
         "descriptionSuffix": ". Mevcut izinler iptal edilmiş durumda; her kullanıcının OAuth akışı üzerinden yeniden oturum açması gerekiyor.",
-        "cancel": "İptal",
-        "unblocking": "Engelleme kaldırılıyor…",
         "unblock": "Engellemeyi kaldır"
       }
     },
@@ -247,20 +225,24 @@
       "searchPlaceholder": "Ada, satıcıya veya winget kimliğine göre arayın…",
       "breezeTestedOnly": "Breeze-yalnızca test edildi",
       "breezeTested": "Breeze-test edildi",
+      "filterUnsupported": "Bu liste yalnızca Breeze tarafından test edilme durumuna göre filtrelenebilir.",
       "dismiss": "Kapat",
       "loading": "Katalog yükleniyor…",
       "empty": "Mevcut filtrelerle eşleşen katalog girişi yok.",
-      "confirmDelete": "\"{{name}}\" katalogdan silinsin mi?",
+      "deleteDialog": {
+        "title": "{{name}} katalogdan silinsin mi?",
+        "message": "{{name}} ({{packageId}}) bu sunucudaki tüm müşteriler için kaldırılır. Yamaları, bu kaydın verdiği adı ve önem derecesini kaybeder."
+      },
       "errors": {
         "load": "Katalog yüklenemedi",
         "queueTestStatus": "Test sıraya alınamadı ({{status}})",
         "queueTest": "Test sıraya alınamadı",
-        "deleteEntry": "Giriş silinemedi",
-        "delete": "Silinemedi"
+        "deleteEntry": "Giriş silinemedi"
       },
       "notice": {
         "testComplete": "Test tamamlandı — {{summary}}",
-        "testQueued": "Test {{name}} için sıraya alındı. Sonuç için oylama…"
+        "testQueued": "Test {{name}} için sıraya alındı. Sonuç için oylama…",
+        "deleted": "{{name}} katalogdan silindi."
       },
       "prompt": {
         "runSmokeTest": "{{name}} için duman testini hangi sürümde çalıştırın?"
@@ -308,9 +290,9 @@
         "add": "Katalog girişi ekle"
       },
       "errors": {
-        "saveStatus": "Kaydetme başarısız oldu ({{status}})",
         "save": "Kaydedilemedi"
       },
+      "saved": "{{name}} kaydedildi.",
       "fields": {
         "packageId": "Winget paket kimliği",
         "vendor": "Satıcı",
@@ -354,8 +336,7 @@
         "network": "Ağ hatası"
       },
       "toast": {
-        "reasonRequired": "Neden gereklidir.",
-        "blockFailed": "Bloklama başarısız oldu ({{status}})",
+        "blockFailed": "Bloklama başarısız oldu",
         "blocked": "Cihaz engellendi. {{name}}, yeniden eşleştirilene kadar artık bu cihazdan onay veremez."
       },
       "unauthorized": {
@@ -386,15 +367,12 @@
       },
       "blockDialog": {
         "title": "Cihazı engelle",
-        "close": "Kapat",
         "descriptionPrefix": "Bu engelleyecektir",
         "descriptionMiddle": "için",
         "descriptionSuffix": "Push jetonları hemen silinir ve kullanıcının telefonundan herhangi bir şeyi onaylamadan önce yeniden eşleştirme yapması gerekir.",
         "reason": "Sebep",
         "reasonPlaceholder": "Telefon kayboldu, çalışan gemiden çıkarıldı, şüpheli güvenlik ihlali…",
         "reasonRequired": "Denetim günlüğü için bir neden gereklidir.",
-        "cancel": "İptal",
-        "blocking": "Engelleniyor…",
         "blockDevice": "Cihazı engelle"
       }
     },
@@ -451,7 +429,10 @@
         "delist": "Listeden kaldır",
         "verify": "Doğrulamayı çalıştır"
       },
-      "confirmDelist": "\"{{name}}\" listeden kaldırılsın mı? Bunu zaten kullanan ortaklar çalışmaya devam eder, ancak yeni kurulumlar için seçim listesinden kalkar.",
+      "delistDialog": {
+        "title": "{{name}} listeden kaldırılsın mı?",
+        "message": "{{name}} tüm ortaklar için seçim listesinden kalkar. Bunu zaten kullanan ortaklarda yapay zekâ, başka bir uç nokta seçene kadar durur."
+      },
       "revision": {
         "baseUrl": "Temel URL",
         "authMode": "Kimlik doğrulama modu",
@@ -553,7 +534,6 @@
         "restoreDescription": "Bu, Breeze'deki tüm iş ortakları için denetimsiz yapay zeka aracı etkinliğini yeniden etkinleştirir.",
         "reasonLabel": "Neden (denetim günlüğü için zorunlu)",
         "reasonPlaceholder": "Olayı veya bu değişikliğin nedenini açıklayın…",
-        "cancel": "İptal",
         "killSubmit": "Yapay zeka eylemlerini durdur",
         "restoreSubmit": "Yapay zeka eylemlerini geri yükle"
       },
