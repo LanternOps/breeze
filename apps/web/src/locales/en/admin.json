@@ -1609,6 +1609,35 @@
       }
     }
   },
+  "monitorConversion": {
+    "title": "Legacy alert conversion",
+    "description": "Preview each partner and record conversion results in the release checklist.",
+    "object": "partners",
+    "search": "Search partners by name",
+    "preview": "Preview",
+    "previewRow": "Preview {{name}}",
+    "busy": "Wait until the running request is done.",
+    "empty": "No partners yet.",
+    "unauthorized": "Platform administrator required",
+    "columns": {
+      "partner": "Partner",
+      "pendingRows": "Pending rows",
+      "pendingPolicies": "Pending policies",
+      "lastResult": "Last result"
+    },
+    "result": "Converted {{converted}} · {{unconvertible}} unconvertible",
+    "question": "Convert the legacy alerts of {{name}}?",
+    "scope": "{{rows}} rows across {{policies}} policies; {{convertible}} convertible.",
+    "standalone": "Standalone",
+    "leftovers": "Unconvertible sources remain for review or manual retirement now. A future release processes leftovers.",
+    "convert": "Convert reviewed scope",
+    "converted": "Conversion complete",
+    "errors": {
+      "preview": "Preview failed",
+      "convert": "Conversion failed",
+      "request": "Conversion request failed"
+    }
+  },
   "patchAdvisories": {
     "title": "Patch advisories",
     "description": "Versions that fail on devices across several partners. Candidates appear here for review.",

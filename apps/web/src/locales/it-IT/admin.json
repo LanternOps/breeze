@@ -1609,6 +1609,35 @@
       }
     }
   },
+  "monitorConversion": {
+    "title": "Conversione avvisi legacy",
+    "description": "Visualizza l’anteprima di ogni partner e annota i risultati nella checklist della versione.",
+    "object": "partner",
+    "search": "Cerca partner per nome",
+    "preview": "Anteprima",
+    "previewRow": "Anteprima di {{name}}",
+    "busy": "Attendi il termine della richiesta in corso.",
+    "empty": "Nessun partner per ora.",
+    "unauthorized": "È richiesto un amministratore della piattaforma",
+    "columns": {
+      "partner": "Partner",
+      "pendingRows": "Righe in sospeso",
+      "pendingPolicies": "Criteri in sospeso",
+      "lastResult": "Ultimo risultato"
+    },
+    "result": "{{converted}} convertite · {{unconvertible}} non convertibili",
+    "question": "Convertire gli avvisi legacy di {{name}}?",
+    "scope": "Righe: {{rows}}, criteri: {{policies}}; convertibili: {{convertible}}.",
+    "standalone": "Autonomo",
+    "leftovers": "Le origini non convertibili restano ora da esaminare o ritirare manualmente. Una versione futura elabora quelle rimanenti.",
+    "convert": "Converti l’ambito esaminato",
+    "converted": "Conversione completata",
+    "errors": {
+      "preview": "Anteprima non riuscita",
+      "convert": "Conversione non riuscita",
+      "request": "Richiesta di conversione non riuscita"
+    }
+  },
   "patchAdvisories": {
     "title": "Avvisi sulle patch",
     "description": "Versioni che falliscono sui dispositivi di più partner. I candidati compaiono qui per la revisione.",

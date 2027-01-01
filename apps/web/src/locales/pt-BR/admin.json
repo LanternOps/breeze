@@ -1609,6 +1609,35 @@
       }
     }
   },
+  "monitorConversion": {
+    "title": "Conversão de alertas legados",
+    "description": "Veja a prévia de cada parceiro e registre os resultados na lista de verificação da versão.",
+    "object": "parceiros",
+    "search": "Buscar parceiros por nome",
+    "preview": "Prévia",
+    "previewRow": "Prévia de {{name}}",
+    "busy": "Aguarde o término da solicitação em andamento.",
+    "empty": "Ainda não há parceiros.",
+    "unauthorized": "É necessário um administrador da plataforma",
+    "columns": {
+      "partner": "Parceiro",
+      "pendingRows": "Linhas pendentes",
+      "pendingPolicies": "Políticas pendentes",
+      "lastResult": "Último resultado"
+    },
+    "result": "{{converted}} convertidas · {{unconvertible}} não convertíveis",
+    "question": "Converter os alertas legados de {{name}}?",
+    "scope": "Linhas: {{rows}}, políticas: {{policies}}; convertíveis: {{convertible}}.",
+    "standalone": "Independente",
+    "leftovers": "As fontes que não podem ser convertidas ficam agora para revisão ou aposentadoria manual. Uma versão futura processa as restantes.",
+    "convert": "Converter o escopo revisado",
+    "converted": "Conversão concluída",
+    "errors": {
+      "preview": "Falha na prévia",
+      "convert": "Falha na conversão",
+      "request": "Falha na solicitação de conversão"
+    }
+  },
   "patchAdvisories": {
     "title": "Avisos de patches",
     "description": "Versões que falham em dispositivos de vários parceiros. Os candidatos aparecem aqui para revisão.",

@@ -1609,6 +1609,35 @@
       }
     }
   },
+  "monitorConversion": {
+    "title": "Conversión de alertas heredadas",
+    "description": "Revisa la vista previa de cada partner y registra los resultados en la lista de verificación de la versión.",
+    "object": "partners",
+    "search": "Buscar partners por nombre",
+    "preview": "Vista previa",
+    "previewRow": "Vista previa de {{name}}",
+    "busy": "Espera a que termine la solicitud en curso.",
+    "empty": "Aún no hay partners.",
+    "unauthorized": "Se requiere un administrador de la plataforma",
+    "columns": {
+      "partner": "Partner",
+      "pendingRows": "Filas pendientes",
+      "pendingPolicies": "Políticas pendientes",
+      "lastResult": "Último resultado"
+    },
+    "result": "{{converted}} convertidas · {{unconvertible}} no convertibles",
+    "question": "¿Convertir las alertas heredadas de {{name}}?",
+    "scope": "Filas: {{rows}}, políticas: {{policies}}; convertibles: {{convertible}}.",
+    "standalone": "Independiente",
+    "leftovers": "Las fuentes que no se pueden convertir quedan ahora para revisión o retiro manual. Una versión futura procesa las restantes.",
+    "convert": "Convertir lo revisado",
+    "converted": "Conversión completada",
+    "errors": {
+      "preview": "Falló la vista previa",
+      "convert": "Falló la conversión",
+      "request": "Falló la solicitud de conversión"
+    }
+  },
   "patchAdvisories": {
     "title": "Avisos de parches",
     "description": "Versiones que fallan en dispositivos de varios socios. Los candidatos aparecen aquí para revisión.",

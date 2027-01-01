@@ -1609,6 +1609,35 @@
       }
     }
   },
+  "monitorConversion": {
+    "title": "Eski uyarı dönüştürme",
+    "description": "Her iş ortağının önizlemesine bakın ve sonuçları sürüm kontrol listesine kaydedin.",
+    "object": "iş ortakları",
+    "search": "İş ortaklarını ada göre ara",
+    "preview": "Önizleme",
+    "previewRow": "Önizleme: {{name}}",
+    "busy": "Süren isteğin bitmesini bekleyin.",
+    "empty": "Henüz iş ortağı yok.",
+    "unauthorized": "Platform yöneticisi gerekli",
+    "columns": {
+      "partner": "İş ortağı",
+      "pendingRows": "Bekleyen satırlar",
+      "pendingPolicies": "Bekleyen politikalar",
+      "lastResult": "Son sonuç"
+    },
+    "result": "{{converted}} dönüştürüldü · {{unconvertible}} dönüştürülemez",
+    "question": "{{name}} için eski uyarılar dönüştürülsün mü?",
+    "scope": "Satır: {{rows}}, politika: {{policies}}; dönüştürülebilir: {{convertible}}.",
+    "standalone": "Bağımsız",
+    "leftovers": "Dönüştürülemeyen kaynaklar şimdi inceleme veya elle emekliye ayırma için kalır. Gelecekteki bir sürüm kalanları işler.",
+    "convert": "İncelenen kapsamı dönüştür",
+    "converted": "Dönüştürme tamamlandı",
+    "errors": {
+      "preview": "Önizleme başarısız oldu",
+      "convert": "Dönüştürme başarısız oldu",
+      "request": "Dönüştürme isteği başarısız oldu"
+    }
+  },
   "patchAdvisories": {
     "title": "Yama bildirimleri",
     "description": "Birden çok iş ortağının cihazlarında başarısız olan sürümler. Adaylar incelenmek üzere burada görünür.",

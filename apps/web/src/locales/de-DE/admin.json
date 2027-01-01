@@ -1609,6 +1609,35 @@
       }
     }
   },
+  "monitorConversion": {
+    "title": "Konvertierung alter Alarmregeln",
+    "description": "Prüfen Sie jeden Partner in der Vorschau und halten Sie die Ergebnisse in der Release-Checkliste fest.",
+    "object": "Partner",
+    "search": "Partner nach Namen suchen",
+    "preview": "Vorschau",
+    "previewRow": "Vorschau für {{name}}",
+    "busy": "Warten Sie, bis die laufende Anfrage abgeschlossen ist.",
+    "empty": "Noch keine Partner.",
+    "unauthorized": "Plattformadministrator erforderlich",
+    "columns": {
+      "partner": "Partner",
+      "pendingRows": "Ausstehende Zeilen",
+      "pendingPolicies": "Ausstehende Richtlinien",
+      "lastResult": "Letztes Ergebnis"
+    },
+    "result": "{{converted}} konvertiert · {{unconvertible}} nicht konvertierbar",
+    "question": "Alte Alarmregeln von {{name}} konvertieren?",
+    "scope": "Zeilen: {{rows}}, Richtlinien: {{policies}}; davon konvertierbar: {{convertible}}.",
+    "standalone": "Eigenständig",
+    "leftovers": "Nicht konvertierbare Quellen bleiben jetzt zur Prüfung oder manuellen Stilllegung. Eine künftige Version verarbeitet die Reste.",
+    "convert": "Geprüften Umfang konvertieren",
+    "converted": "Konvertierung abgeschlossen",
+    "errors": {
+      "preview": "Vorschau fehlgeschlagen",
+      "convert": "Konvertierung fehlgeschlagen",
+      "request": "Konvertierungsanfrage fehlgeschlagen"
+    }
+  },
   "patchAdvisories": {
     "title": "Patch-Hinweise",
     "description": "Versionen, die auf Geräten mehrerer Partner fehlschlagen. Kandidaten erscheinen hier zur Prüfung.",

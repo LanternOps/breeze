@@ -4,6 +4,7 @@ import { useTranslation } from 'react-i18next';
 import { ShieldAlert } from 'lucide-react';
 import { runAction, ActionError } from '@/lib/runAction';
 import { formatDate } from '@/lib/dateTimeFormat';
+import { usePageHistory } from '@/lib/usePageHistory';
 import {
   activatePatchAdvisory,
   AdvisoryListRefused,
@@ -54,6 +55,7 @@ const toServerQuery = ({ page, pageSize, search, filter, sort }: ListQueryState)
  * answers 403 `MFA_REQUIRED` otherwise, which is explained, not treated as "not a platform admin".
  */
 export default function PatchAdvisoriesAdmin() {
+  usePageHistory();
   const { t } = useTranslation('admin');
   const [unauthorized, setUnauthorized] = useState(false);
   const [busy, setBusy] = useState(false);

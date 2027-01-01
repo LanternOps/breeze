@@ -1609,6 +1609,35 @@
       }
     }
   },
+  "monitorConversion": {
+    "title": "Conversion des alertes héritées",
+    "description": "Affichez l’aperçu de chaque partenaire et consignez les résultats dans la liste de contrôle de la version.",
+    "object": "partenaires",
+    "search": "Rechercher des partenaires par nom",
+    "preview": "Aperçu",
+    "previewRow": "Aperçu de {{name}}",
+    "busy": "Attendez la fin de la requête en cours.",
+    "empty": "Aucun partenaire pour le moment.",
+    "unauthorized": "Administrateur de la plateforme requis",
+    "columns": {
+      "partner": "Partenaire",
+      "pendingRows": "Lignes en attente",
+      "pendingPolicies": "Politiques en attente",
+      "lastResult": "Dernier résultat"
+    },
+    "result": "{{converted}} converties · {{unconvertible}} non convertibles",
+    "question": "Convertir les alertes héritées de {{name}} ?",
+    "scope": "Lignes : {{rows}}, politiques : {{policies}} ; convertibles : {{convertible}}.",
+    "standalone": "Autonome",
+    "leftovers": "Les sources non convertibles restent maintenant à examiner ou à retirer manuellement. Une future version traite les restantes.",
+    "convert": "Convertir le périmètre examiné",
+    "converted": "Conversion terminée",
+    "errors": {
+      "preview": "Échec de l’aperçu",
+      "convert": "Échec de la conversion",
+      "request": "Échec de la requête de conversion"
+    }
+  },
   "patchAdvisories": {
     "title": "Avis de correctifs",
     "description": "Versions qui échouent sur les appareils de plusieurs partenaires. Les candidats apparaissent ici pour examen.",
