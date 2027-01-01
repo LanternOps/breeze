@@ -451,6 +451,8 @@
       "currencyPair": "{{contractCurrency}} → {{orgCurrency}}",
       "blockingDrafts": "{{count}} taslak fatura",
       "blockingDrafts_one": "{{count}} taslak fatura",
+      "blockingDraftsMore_one": "ve {{count}} tane daha",
+      "blockingDraftsMore_other": "ve {{count}} tane daha",
       "columns": {
         "contract": "Sözleşme",
         "organization": "Kuruluş",

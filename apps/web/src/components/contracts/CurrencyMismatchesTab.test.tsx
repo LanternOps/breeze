@@ -5,11 +5,6 @@ vi.mock('@/lib/navigation', () => ({ navigateTo: vi.fn() }));
 const api = vi.hoisted(() => ({ listContractCurrencyMismatches: vi.fn() }));
 vi.mock('../../lib/api/contracts', async (orig) => ({ ...(await orig<typeof import('../../lib/api/contracts')>()), ...api }));
 
-const mayReadInvoices = vi.hoisted(() => ({ current: true }));
-vi.mock('../../lib/permissions', () => ({
-  usePermissions: () => ({ can: (resource: string, action: string) => resource === 'invoices' && action === 'read' && mayReadInvoices.current }),
-}));
-
 import CurrencyMismatchesTab from './CurrencyMismatchesTab';
 
 const resp = (payload: unknown, status = 200) =>
@@ -22,7 +17,7 @@ const row = (id: string) => ({
 });
 const page = (ids: string[], nextCursor: string | null = null) => resp({ data: { items: ids.map(row), nextCursor } });
 
-beforeEach(() => { vi.clearAllMocks(); mayReadInvoices.current = true; });
+beforeEach(() => { vi.clearAllMocks(); });
 
 describe('CurrencyMismatchesTab when the report could not be read', () => {
   it.each([
@@ -79,27 +74,45 @@ it('links the contract and the organization of a row, and heads the page', async
 });
 
 describe('the draft invoices that block a change of currency', () => {
-  const blocked = (invoiceIds: string[]) => api.listContractCurrencyMismatches.mockResolvedValue(resp({ data: {
-    items: [{ ...row('ct-1'), draftMonetaryInvoiceCount: invoiceIds.length, blockingDraftInvoiceIds: invoiceIds, activeChangeEligible: false, ineligibleReason: 'UNBILLED_MONETARY_ROWS' }],
+  const draft = (n: number, extra: object = {}) => ({
+    id: `inv-${n}`, invoiceNumber: null, issueDate: null, createdAt: '2026-08-01T12:00:00Z', total: '1250.00', currencyCode: 'USD', ...extra,
+  });
+  const blocked = (count: number, drafts?: object[]) => api.listContractCurrencyMismatches.mockResolvedValue(resp({ data: {
+    items: [{
+      ...row('ct-1'), draftMonetaryInvoiceCount: count, blockingDraftInvoiceIds: Array.from({ length: count }, (_, i) => `inv-${i + 1}`),
+      ...(drafts ? { blockingDraftInvoices: drafts } : {}), activeChangeEligible: false, ineligibleReason: 'UNBILLED_MONETARY_ROWS',
+    }],
     nextCursor: null,
   } }));
+  const cell = () => screen.findByTestId('currency-mismatch-eligibility-ct-1');
 
-  it('opens each of them', async () => {
-    blocked(['inv-1', 'inv-2']);
+  it('says number, date and amount of each, and links it', async () => {
+    blocked(2, [draft(1, { invoiceNumber: 'INV-0042', issueDate: '2026-07-15' }), draft(2)]);
     render(<CurrencyMismatchesTab />);
-    const cell = await screen.findByTestId('currency-mismatch-eligibility-ct-1');
-    expect(within(cell).getAllByRole('link').map((a) => [a.textContent, a.getAttribute('href')])).toEqual([
-      ['Draft invoice (1)', '/billing/invoices/inv-1'],
-      ['Draft invoice (2)', '/billing/invoices/inv-2'],
+    const list = within(await cell());
+    expect(list.getAllByRole('link').map((a) => [a.textContent, a.getAttribute('href')])).toEqual([
+      ['INV-0042', '/billing/invoices/inv-1'],
+      ['Draft invoice', '/billing/invoices/inv-2'],
     ]);
+    const lines = list.getAllByRole('listitem').map((line) => line.textContent);
+    expect(lines[0]).toMatch(/INV-0042.*7\/15\/2026.*\$1,250\.00/);
+    expect(lines[1]).toMatch(/Draft invoice.*Created 8\/1\/2026.*\$1,250\.00/);
+    expect(await cell()).not.toHaveTextContent('more');
+  });
+
+  it('says how many it does not show', async () => {
+    blocked(13, Array.from({ length: 10 }, (_, i) => draft(i + 1)));
+    render(<CurrencyMismatchesTab />);
+    expect(within(await cell()).getAllByRole('link')).toHaveLength(10);
+    expect(await cell()).toHaveTextContent('13 draft invoices');
+    expect(await cell()).toHaveTextContent('and 3 more');
   });
 
   it('gives a person who may not read invoices the number only', async () => {
-    mayReadInvoices.current = false;
-    blocked(['inv-1']);
+    blocked(1);
     render(<CurrencyMismatchesTab />);
-    const cell = await screen.findByTestId('currency-mismatch-eligibility-ct-1');
-    expect(cell).toHaveTextContent('1 draft invoice');
-    expect(within(cell).queryByRole('link')).toBeNull();
+    expect(await cell()).toHaveTextContent('1 draft invoice');
+    expect(within(await cell()).queryByRole('link')).toBeNull();
+    expect(await cell()).not.toHaveTextContent('more');
   });
 });
