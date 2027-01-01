@@ -8,7 +8,7 @@ import { Steps, Aside, Tabs, TabItem } from '@astrojs/starlight/components';
 Filesystem Analysis & Disk Cleanup shows what is consuming disk space on a device and gives you safe, auditable ways to reclaim it. Three things work together: a **scan** that builds a per-volume snapshot, a **file cleanup** that previews candidates and then deletes exactly the paths you approved, and a set of **OS-native cleaners** that reclaim the space a file scanner structurally cannot see -- the Windows component store, `Windows.old`, APFS local snapshots, the systemd journal.
 
 <Aside>
-  Viewing snapshots, volumes and run history requires `devices.read`. Starting a scan, previewing or executing a file cleanup, and listing or running the OS-native cleaners require `devices.execute` **and** an MFA-verified session. Every mutation is audit-logged with the volume, the paths or action ids, per-item status and byte counts.
+  Viewing snapshots, volumes and run history requires `devices.read`. Starting a scan, previewing or executing a file cleanup, and listing or running the OS-native cleaners require `devices.execute` **and** an MFA-verified session. Every mutation is audit-logged with the volume, the paths or action ids, per-item status and byte counts. If a configuration policy turns off **Remote tools** for the device, scans, file cleanups and the OS-native cleaners are refused with `403 REMOTE_TOOLS_DISABLED_BY_POLICY`, and automatic scans do not start.
 </Aside>
 
 ---
@@ -21,7 +21,7 @@ Disk exhaustion is one of the most common and disruptive problems in a managed f
 2. **File cleanup** -- a preview turns the snapshot's candidates into a pinned plan; execute deletes only paths from that plan, permanently, and reports what actually happened to each one.
 3. **OS-native cleaners** -- a closed catalog of vetted maintenance tools (Windows Disk Cleanup handlers, DISM, `tmutil`, `brew`, `apt-get`/`dnf`, `journalctl`) that is listed with estimates, then run with explicit confirmation.
 
-**One concept, one home.** All three live in the device's **Disk Cleanup** tab (`/devices/:id#filesystem`). The File Manager no longer carries its own inline cleanup section; its **Disk Cleanup** button navigates to this tab. Everything is also available through the REST API and the AI assistant.
+**One concept, one home.** All three live in the device's **Disk Cleanup** tab (`/devices/:id#filesystem`): open the device and choose **More**, then **Disk Cleanup** under **History & Network**. In the File Manager, **Open Disk Cleanup** leads to the same tab. Everything is also available through the REST API and the AI assistant.
 
 This tab answers what is filling a drive. How the drive filled over time, how fast it is growing and when it will be full are on the device's Storage card; see [Disk Space Over Time](/features/disk-space-over-time/).
 
@@ -33,7 +33,6 @@ A scan targets one **volume** at a time. `GET /devices/:id/filesystem/volumes` l
 
 ```json
 {
-  "success": true,
   "data": [
     {
       "mountPoint": "C:\\",
@@ -73,7 +72,7 @@ Only **fixed local volumes** are offered. The following filesystem types are nev
 
 The device's OS volume is always listed, even on a device that has not yet reported a disk inventory, so a fresh endpoint can still be scanned.
 
-In the tab, the volumes appear as **chips** at the top (used/free bar, last-scan age, an **OS** badge). Selecting a chip re-keys every panel below it -- scan controls, snapshot panels and the file-cleanup panel all show that volume's state. The chip selection is component state, not part of the URL. The **Storage history** link beside the **Volumes** label opens the device's Storage card on the Performance tab.
+In the tab, the volumes appear as chips under **Volumes** (space used, date of the last scan or **Never scanned**, an **OS** badge). Selecting a chip re-keys every panel below it -- scan controls, snapshot panels and the file-cleanup panel all show that volume's state. The chip selection is not part of the URL. **Analyze Now** scans the selected volume, **Cleanup Preview** builds the list of files to delete from its latest snapshot, and **Refresh** reads the stored data again. Scans and previews in the tab need the device to be online; **Analyze Now** and the OS cleaners are shown only with `devices.execute`. The **Storage history** link beside the **Volumes** label opens the device's Storage card on the Performance tab.
 
 <Aside type="caution">
   **Every volume keeps its own state.** Scan checkpoints, the incremental baseline, the hot-directory list and the "latest snapshot" a cleanup preview reads are all keyed on `(device, scan path)`. A scan of `D:\` neither resets nor is read by anything belonging to `C:\`.
@@ -99,7 +98,7 @@ A scan is started with a `POST` to the scan endpoint naming a volume (or a direc
 | Strategy | Behavior | When to use |
 |----------|----------|-------------|
 | `baseline` | Full recursive scan from the path, up to `maxDepth`. | First scan of a volume, or after a large change in usage. |
-| `incremental` | Scans only the "hot directories" that changed significantly since the last baseline. | Routine follow-ups to detect new accumulation. |
+| `incremental` | Scans only the "hot directories", the largest directories that earlier scans found. Without any, a `baseline` scan runs. | Routine follow-ups to detect new accumulation. |
 | `auto` | The API picks `baseline` or `incremental` from the volume's scan state. | Default. |
 
 With `auto`, the API decides in this order:
@@ -112,13 +111,13 @@ With `auto`, the API decides in this order:
 
 3. If no baseline has ever completed for this volume, a `baseline` scan is started.
 
-4. If the volume's disk usage has changed by more than 3 percentage points since its last complete baseline, a `baseline` scan is triggered. Incremental scans in between do not reset the comparison.
+4. If the volume's disk usage has changed by more than 3 percentage points since its last complete baseline, or either figure is missing, a `baseline` scan is triggered. Incremental scans in between do not reset the comparison.
 
-5. Otherwise, if hot directories exist from the previous scan, an `incremental` scan targets only those.
+5. Otherwise, if hot directories exist from earlier scans, an `incremental` scan targets up to 12 of them. Without any, a `baseline` scan runs.
 
 </Steps>
 
-Scan state is keyed by **(device, scan path)**. Scanning `D:\` no longer resets the `C:\` baseline, pollutes its hot-directory list, or becomes the snapshot a `C:\` preview would delete from.
+Scan state is keyed by **(device, scan path)**. Scanning `D:\` does not change the `C:\` baseline, its hot-directory list, or the snapshot a `C:\` preview reads.
 
 ### Automatic scans
 
@@ -161,7 +160,7 @@ Long baseline scans checkpoint into `device_filesystem_scan_state`: which direct
 | `lastDiskUsedPercent` | real | Usage at the last complete baseline, used for the 3-point rescan rule. |
 | `checkpoint` | JSONB | Pending directories and depth information for resume. |
 | `aggregate` | JSONB | Accumulated results from completed subtrees. |
-| `hotDirectories` | JSONB | High-churn directories for incremental scans (up to 24). |
+| `hotDirectories` | JSONB | Largest directories from earlier scans, for incremental scans (up to 24). |
 
 ### Scan configuration
 
@@ -184,17 +183,19 @@ Content-Type: application/json
 
 | Field | Type | Default | Description |
 |-------|------|---------|-------------|
-| `path` | string | OS volume | Volume or directory to scan, as an absolute path; the agent refuses UNC paths, device-namespace paths and relative paths. Normalised server-side. Max 2048 characters. |
+| `path` | string | -- | Required. Volume or directory to scan, as an absolute path; the agent refuses UNC paths, device-namespace paths and relative paths. Normalised server-side. Max 2048 characters. |
 | `strategy` | enum | `auto` | `auto`, `baseline`, or `incremental`. |
-| `maxDepth` | number | -- | Maximum directory depth (1-64). |
-| `topFiles` | number | -- | Largest files to keep (1-500). |
-| `topDirs` | number | -- | Largest directories to keep (1-200). |
-| `maxEntries` | number | -- | Hard traversal cap (1,000 to 25,000,000). |
-| `workers` | number | -- | Parallel scan workers (1-32). |
+| `maxDepth` | number | 32 (baseline) / 12 (incremental) | Maximum directory depth (1-64). |
+| `topFiles` | number | 50 | Largest files to keep (1-500). |
+| `topDirs` | number | 30 | Largest directories to keep (1-200). |
+| `maxEntries` | number | 10,000,000 | Hard traversal cap (1,000 to 25,000,000). |
+| `workers` | number | Number of CPUs, 2 to 8 (at most 4 for incremental) | Parallel scan workers (1-32). |
 | `timeoutSeconds` | number | 300 (baseline) / 120 (incremental) | Scan timeout (5-900). |
-| `followSymlinks` | boolean | -- | Follow symbolic links during traversal. |
+| `followSymlinks` | boolean | `false` | Follow symbolic links during traversal. |
 
 "Root-scoped" means *the normalised path equals one of the device's volume scan paths* -- not a string compare against `C:\`. A scan of `D:\` on a two-drive machine is root-scoped for `D:\`.
+
+A device runs one scan at a time. If a scan of any volume is already waiting or running, the API starts no second one and returns that scan's `commandId` with `inFlight: true`.
 
 The response is `202 Accepted` with the command id and the chosen mode:
 
@@ -203,7 +204,7 @@ The response is `202 Accepted` with the command id and the chosen mode:
   "success": true,
   "data": {
     "commandId": "a1b2c3d4-e5f6-7890-abcd-ef1234567890",
-    "status": "queued",
+    "status": "pending",
     "createdAt": "2026-02-20T14:30:00.000Z",
     "scanMode": "baseline",
     "strategy": "auto",
@@ -271,17 +272,19 @@ GET /api/v1/devices/:deviceId/filesystem?path=D:\
 
 ### Snapshot merging
 
-An incremental scan is merged into the volume's existing snapshot: summary counts accumulate, max depth takes the maximum, largest files and directories deduplicate by path keeping the larger size, temp accumulation sums per category, cleanup candidates, old downloads, unrotated logs and trash entries deduplicate by path, and error lists concatenate up to 200.
+The steps of one `baseline` scan are merged into one result: summary counts accumulate, max depth takes the maximum, largest files and directories deduplicate by path keeping the larger size, temp accumulation sums per category, cleanup candidates, old downloads, unrotated logs and trash entries deduplicate by path, and error lists concatenate up to 200.
+
+An `incremental` scan is not merged. Its snapshot covers only the directories it scanned and becomes the volume's latest snapshot, so the tab and the cleanup preview then show only those. **Run Mode** in the tab says which kind the last scan was.
 
 ---
 
 ## Disk Cleanup
 
-File cleanup is **select → confirm → execute → result**, inside the tab:
+File cleanup is **preview → select → confirm → result**, inside the tab:
 
-1. The **Cleanup panel** shows category cards with byte totals and a candidate table sorted by size, with per-row checkboxes, one checkbox for all files, and "select all in category". Hold **Shift** to tick a range. One run takes at most 200 files. The panel reads the selected volume's latest snapshot.
-2. **Execute** opens a destructive confirmation naming the volume, the count and bytes, and the first paths. Recycle-bin and trash rows carry a note that their *contents* are deleted, not the folder.
-3. The request is pinned to the preview's `cleanupRunId`. The result panel reports reclaimed bytes and the `completed / skipped_locked / rejected / skipped_budget` counts; failures are listed in an amber list, never a green box.
+1. Select a volume and choose **Cleanup Preview**. **Select what to clean** then shows category cards with byte totals and a candidate table sorted by size. Tick single rows, all files at once, or use **Select all** on a category card. Hold **Shift** to tick a range. One run takes at most 200 files. The preview reads the selected volume's latest snapshot; without one, choose **Analyze Now** first.
+2. **Delete selected (n)** opens the dialog **Permanently delete cleanup targets**. It names the volume, the count and bytes, and the first 10 paths, and says that trash and recycle-bin targets delete whatever they contain at that moment. Confirm with **Delete permanently**.
+3. The request is pinned to the preview's `cleanupRunId`. **Cleanup result** reports the reclaimed bytes and the counts **Deleted**, **Partially completed**, **Locked (skipped)**, **Rejected** and **Not reached (time limit)**; failures are listed under **Failures**.
 
 <Aside type="note">
   Starting a scan, previewing and executing all require an MFA-verified session. If your account has MFA enrolled you may be prompted to step up.
@@ -399,29 +402,33 @@ Per-path `status` is one of `completed`, `partial` (something was removed but th
 }
 ```
 
-`bytesFreed` on an action is the agent's sum of `Lstat` sizes actually removed -- *logical* bytes. If every dispatched path fails the run is `failed` (HTTP 500 with the same body); if at least one completes it is `executed`.
+`bytesFreed` on an action is the agent's sum of `Lstat` sizes actually removed -- *logical* bytes. If at least one path is `completed` or `partial` the run is `executed`. If none is, for example because every file was locked, the run is `failed` (HTTP 500 with the same body).
 
 ### Run history
 
 - `GET /devices/:id/filesystem/cleanup-runs?limit=&cursor=` -- paginated (default 20, max 100), newest first, **both kinds** (`files` and `system`). An invalid cursor is `400 invalid_cursor` rather than silently page 1.
 - `GET /devices/:id/filesystem/cleanup-runs/:runId` -- one run with its plan, executed actions and error.
 
-The tab's **Run history** panel reads these. Retention is a background job: `previewed` runs are deleted after **7 days** (an abandoned preview has no value), and the pinned `plan.candidates` list is trimmed from finished runs after **90 days** while the summary, status, byte count and executed actions stay. Both windows are configurable (`FILESYSTEM_CLEANUP_PREVIEW_RETENTION_DAYS`, `FILESYSTEM_CLEANUP_PLAN_RETENTION_DAYS`).
+The tab lists the runs under **Cleanup history**. Retention is a background job: `previewed` runs are deleted after **7 days** (an abandoned preview has no value), and the pinned `plan.preview.candidates` list is trimmed from finished runs after **90 days** while the summary, status, byte count and executed actions stay. Both windows are configurable (`FILESYSTEM_CLEANUP_PREVIEW_RETENTION_DAYS`, `FILESYSTEM_CLEANUP_PLAN_RETENTION_DAYS`).
 
 ---
 
 ## OS-Native Cleaners
 
-The file scanner can only reclaim what it can enumerate. A component store, `Windows.old`, an APFS local snapshot and a systemd journal are invisible to it -- the operating system manages them through its own tools. Breeze runs those tools as a **second cleanup engine** on the same tab, in the **System cleanup** panel below the file cleanup.
+The file scanner can only reclaim what it can enumerate. A component store, `Windows.old`, an APFS local snapshot and a systemd journal are invisible to it -- the operating system manages them through its own tools. Breeze runs those tools as a **second cleanup engine** on the same tab, in the **OS cleanup actions** panel below the file cleanup.
 
 The native engine has no itemised preview to check a selection against, so instead it is constrained by a **closed catalog**: a fixed list of vetted actions, every command line built from constants inside the agent, binaries by absolute path, no shell, timeouts and output caps on every process. The only client input is a list of action ids and one bounded integer.
 
-The flow is two steps:
+In the panel, choose **Check available actions**, tick the actions you want and choose **Run selected**. The dialog **Run OS cleanup actions?** asks you to confirm. If you leave the tab, the run goes on; its result appears under **Cleanup history**.
+
+In the API, the flow is two steps:
 
 1. **List** -- `POST /devices/:id/filesystem/system-cleanup/list` queues a `system_cleanup_list` command (`202` with a `commandId`); poll `GET .../system-cleanup/list/:commandId` until `status: "completed"` returns the device's `catalog`: each action with its label, description, availability (and `unavailableReason`), an **"up to"** estimate or *size unknown*, its risk flags and the volumes it affects, plus `volumesBefore` free-space readings. Estimation runs with a 3-minute cap; an estimate that times out reports `estimateKnown: false`.
 2. **Run** -- `POST /devices/:id/filesystem/system-cleanup/run` with `{ actionIds, params? }` records a `kind: "system"` cleanup run and queues `system_cleanup_run` (`202` with `cleanupRunId` and `commandId`); poll `GET .../system-cleanup/run/:cleanupRunId`. Actions run **sequentially** in catalog order (cleanmgr and DISM must not overlap); one failing does not stop the next. Each action reports `completed | failed | timed_out | unavailable | busy | not_started`, its exit code, duration and output tail.
 
-On an agent older than the minimum version both POSTs answer `409 agent_update_required` with `minAgentVersion`; the panel shows an update banner and disables **Run**. A device runs **one** OS cleanup at a time -- a second run while one is in flight is `409 run_in_progress` with the running `cleanupRunId`, because Windows Disk Cleanup is driven by a shared on-disk selection profile and two overlapping runs would each execute whatever the other wrote last. Each run's deadline is the sum of its selected actions' timeouts plus 10 minutes of slack, capped at 3 hours; a run past its deadline is failed as `run_expired` and its command cancelled.
+On an agent older than the minimum version both POSTs answer `409 agent_update_required` with `minAgentVersion`; the panel shows an update banner and disables **Check available actions** and **Run selected**. A device runs **one** OS cleanup at a time -- a second run while one is in flight is `409 run_in_progress` with the running `cleanupRunId`, because Windows Disk Cleanup is driven by a shared on-disk selection profile and two overlapping runs would each execute whatever the other wrote last. Each run's deadline is the sum of its selected actions' timeouts plus 10 minutes of slack, capped at 3 hours; a run past its deadline is set to `failed`, with the error `timed out` or, when a new run replaces it, `run_expired`, and its command is cancelled if the device has not claimed it.
+
+`POST .../system-cleanup/run/:cleanupRunId/cancel` ends a running run early: it is marked `failed` (`cancelled_by_operator`). A cleaner the device already started can still finish. A run that is no longer running answers `409 not_running`. The panel has no cancel button.
 
 `freedBytes` on the result is **measured**: the agent samples free space per volume before and after the whole run and reports the delta (`volumes[].freeBefore` / `freeAfter`). That figure, not the estimate, is what the run achieved. Note that component-store cleanup (`win_dism_component_cleanup`) releases some of its space only after the next reboot, so those bytes are not in `freedBytes`.
 
@@ -429,9 +436,9 @@ On an agent older than the minimum version both POSTs answer `409 agent_update_r
 
 | Action id | Platform | What it runs | Timeout |
 |---|---|---|---|
-| `win_cleanmgr` (or `win_cleanmgr:<handler>`) | Windows | Sets `StateFlags5555` on the selected built-in Disk Cleanup handlers and runs `cleanmgr.exe /sagerun:5555`. The bare id means "every allowlisted handler present on this device"; a `:<slug>` sub-id selects one. Allowlisted handlers: `delivery_optimization_files`, `device_driver_packages`, `previous_installations`, `upgrade_discarded_files`, `windows_upgrade_log_files`, `setup_log_files`, `temporary_setup_files`, `service_pack_cleanup`, `system_error_memory_dump_files`, `system_error_minidump_files`, `windows_error_reporting_files`, `windows_error_reporting_system_archive_files`, `windows_error_reporting_system_queue_files`, `temporary_files`, `windows_defender`, `old_chkdsk_files`, `diagnostic_data_viewer_database_files`, `branchcache`, `content_indexer_cleaner`. Handlers absent on the device's Windows build are simply not offered. `update_cleanup` is **no longer offered**: cleanmgr's Windows Update cleanup handler deadlocks under the SYSTEM service before it frees anything -- use `win_dism_component_cleanup`, which performs the same component-store cleanup. Disk Cleanup itself never exits in session 0 (it waits on a progress window that cannot be shown), so the agent ends the run once the process tree has used no CPU for 5 minutes and reports it as `completed`; the 60-minute cap remains as a backstop. | 60 min |
+| `win_cleanmgr` (or `win_cleanmgr:<handler>`) | Windows | Sets `StateFlags5555` on the selected built-in Disk Cleanup handlers and runs `cleanmgr.exe /sagerun:5555`. The bare id means "every allowlisted handler present on this device"; a `:<slug>` sub-id selects one. Allowlisted handlers: `delivery_optimization_files`, `device_driver_packages`, `previous_installations`, `upgrade_discarded_files`, `windows_upgrade_log_files`, `setup_log_files`, `temporary_setup_files`, `service_pack_cleanup`, `system_error_memory_dump_files`, `system_error_minidump_files`, `windows_error_reporting_files`, `windows_error_reporting_system_archive_files`, `windows_error_reporting_system_queue_files`, `temporary_files`, `windows_defender`, `old_chkdsk_files`, `diagnostic_data_viewer_database_files`, `branchcache`, `content_indexer_cleaner`. Handlers absent on the device's Windows build are simply not offered. `update_cleanup` is **not offered**: cleanmgr's Windows Update cleanup handler deadlocks under the SYSTEM service before it frees anything -- use `win_dism_component_cleanup`, which performs the same component-store cleanup. Disk Cleanup itself never exits in session 0 (it waits on a progress window that cannot be shown), so the agent ends the run once the process tree has used no CPU for 5 minutes and reports it as `completed`; the 60-minute cap remains as a backstop. | 60 min |
 | `win_dism_component_cleanup` | Windows | `dism.exe /Online /Cleanup-Image /StartComponentCleanup` -- removes superseded components from WinSxS. Never `/ResetBase`, so installed updates stay removable. | 90 min |
-| `mac_tm_local_snapshots` | macOS | `tmutil listlocalsnapshots /`, then `tmutil deletelocalsnapshots <date>` for each listed snapshot. Backups on the Time Machine destination are untouched. | 10 min |
+| `mac_tm_local_snapshots` | macOS | `tmutil listlocalsnapshots /`, then `tmutil deletelocalsnapshots /`, which deletes the local snapshots of the startup volume only. Backups on the Time Machine destination are untouched. | 10 min |
 | `mac_brew_cleanup` | macOS | `brew cleanup --prune=all`. Installed software stays at its current version. | 10 min |
 | `linux_pkg_cache_clean` | Linux | `apt-get clean` / `dnf clean all` / `yum clean all` (first present). Removed archives are re-downloadable. | 5 min |
 | `linux_pkg_autoremove` | Linux | `apt-get -y autoremove` / `dnf -y autoremove`. **Uninstalls packages.** | 15 min |
@@ -450,7 +457,7 @@ Every action declares zero or more risk flags. The panel renders them as badges,
 | `removes_os_rollback` | `win_cleanmgr:previous_installations`, `win_cleanmgr:upgrade_discarded_files` | Deletes `Windows.old` / `$WINDOWS.~BT` / `$WINDOWS.~WS` -- the path back to the previous Windows build. **Irreversible.** |
 | `removes_recovery_points` | `mac_tm_local_snapshots` | Deletes the only on-disk restore points a Mac has when its Time Machine destination is not attached. No in-place rollback remains. |
 
-Selecting any action that carries `removes_packages`, `removes_driver_rollback`, `removes_os_rollback` or `removes_recovery_points` arms the destructive dialog's **second checkbox**; the run button stays disabled until it is ticked.
+Selecting any action that carries `removes_packages`, `removes_driver_rollback`, `removes_os_rollback` or `removes_recovery_points` adds the checkbox **I understand these changes cannot be undone.** to the dialog; **Run selected** stays disabled there until it is ticked.
 
 ### What is deliberately excluded
 
@@ -469,15 +476,15 @@ These are excluded **in code, not configuration** -- the catalog is an `as const
 
 The AI assistant has three tools. Tiers and rate limits are the ones enforced by the guardrails (see [AI in Breeze](/features/ai/)).
 
-| Tool | Tier | What changed |
+| Tool | Tier | Behavior |
 |---|---|---|
-| `analyze_disk_usage` | 1 / 2 with `refresh: true` | Gains `path` (normalised server-side; default OS root). Without `refresh` it reads the latest stored snapshot **for that path** (`devices.read`) and never scans; with no stored snapshot it says so. `refresh: true` scans that path on the device, which needs `devices.execute`, like `POST /devices/:id/filesystem/scan`. |
-| `disk_cleanup` | 1 for `preview` / 3 for `execute` | Needs `devices:execute` for both. Gains `path`. `preview` returns a `cleanupRunId`, which the tool remembers; `execute` runs against that run, or against an explicit `cleanupRunId` -- without either it answers `cleanup_run_required`. Same pinning, expiry, `rejectedPaths` and permanent-delete semantics as the route. |
+| `analyze_disk_usage` | 1 / 2 with `refresh: true` | Takes `path` (normalised server-side; default OS root). Without `refresh` it reads the latest stored snapshot **for that path** (`devices.read`) and never scans; with no stored snapshot it says so. `refresh: true` scans that path on the device, which needs `devices.execute`, like `POST /devices/:id/filesystem/scan`. |
+| `disk_cleanup` | 1 for `preview` / 3 for `execute` | Needs `devices.execute` for both. Takes `path`. `preview` returns a `cleanupRunId`, which the tool remembers; `execute` runs against that run, or against an explicit `cleanupRunId` -- without either it answers `cleanup_run_required`. Same pinning, expiry, `rejectedPaths` and permanent-delete semantics as the route. |
 | `system_cleanup` | 2 for `list` / 1 for `status` / 3 for `run` and `cancel` | Four actions; the first three are used in order. `list` asks the device for its catalog, so it needs `devices.execute` like the route, and is a read-only Tier 2 action (no prompt, audit-logged). It queues a catalog request and waits up to 60 seconds for the device; if the device has not answered by then it returns `status: "pending"` with a `commandId`, and calling `list` again with that `commandId` re-checks the same request instead of starting a new one. `run` requires `actionIds` from the shared allowlist (plus optional `params.journalVacuumBytes`), starts the run and returns **immediately** with a `cleanupRunId`, the `commandId` and the run's stored `deadlineAt` -- it never waits, because a run can take hours (DISM alone is capped at 90 minutes). `status` takes that `cleanupRunId` and returns the persisted state of the run -- `running`, `executed` or `failed` -- with `freedBytes`, per-action status and volume deltas once the agent has reported; it is the same code path as the web panel's poll, including the lazy deadline timeout that finalises a run the device never answered. A run whose every action failed reports `failed`. `cancel` takes a `cleanupRunId` and ends a `running` run through the same code path as `POST .../system-cleanup/run/:cleanupRunId/cancel`: the run is marked `failed` (`cancelled_by_operator`) and its command is cancelled if the device has not claimed it yet; a cleaner the device already started can still finish, and its late result is recorded without changing the status. A run that is no longer running is refused with its actual status. `run` and `cancel` are supervised Tier 3: they always take human approval. The per-tool rate limit is **30 calls per hour** across all four actions; the single-run-per-device claim, not the rate limit, is what stops a second run starting while one is in flight. |
 
-All three refuse an agent below the minimum version with `agent_update_required` and the required version.
+`disk_cleanup` `execute` and `system_cleanup` `list` and `run` refuse an agent below the minimum version with `agent_update_required` and the required version.
 
-**Over MCP**, a Tier 3 action is refused outright -- there is no interactive approval surface on that transport -- so an MCP client can diagnose with `analyze_disk_usage`, `disk_cleanup preview`, `system_cleanup list` and `system_cleanup status`, and a technician executes in the Breeze web app. A key with only `ai:read` reads stored results; a fresh scan (`refresh: true`) and `system_cleanup list` reach the device and need `ai:write`. See [MCP Server](/features/mcp-server/).
+**Over MCP**, a Tier 3 action is refused unless the server operator has exempted the caller (`MCP_UNATTENDED_TIER3_PRINCIPALS`) -- there is no interactive approval surface on that transport -- so an MCP client can diagnose with `analyze_disk_usage`, `disk_cleanup preview`, `system_cleanup list` and `system_cleanup status`, and a technician executes in the Breeze web app. A key with only `ai:read` reads stored results; a fresh scan (`refresh: true`) and `system_cleanup list` reach the device and need `ai:write`. See [MCP Server](/features/mcp-server/).
 
 ---
 
@@ -537,17 +544,17 @@ Table: `device_filesystem_scan_state`
 | `last_applied_command_id` | UUID | The last command whose results were applied. |
 | `last_run_mode` | text | `baseline` or `incremental`. |
 | `last_baseline_completed_at` | timestamp | When the last full baseline finished. |
-| `last_disk_used_percent` | real | Usage at the last baseline. |
+| `last_disk_used_percent` | real | Usage at the last complete baseline. |
 | `checkpoint` | JSONB | Pending directories for resume. |
 | `aggregate` | JSONB | Accumulated partial results. |
-| `hot_directories` | JSONB | High-churn directories for incremental scans. |
+| `hot_directories` | JSONB | Largest directories from earlier scans, for incremental scans. |
 
 ### Preview expiry and the pinned run
 
 Two properties of a pinned run a technician has to know before approving:
 
 - **A preview expires after 24 hours.** An execute against an older run is refused with `409 preview_expired` (the body carries `requestedAt` and `ttlHours`), and the technician previews again. A day-old plan is a guess about a machine nobody has looked at since.
-- **A bin is live.** Pinning a recycle-bin or trash path pins the *path*, not its contents: execute deletes whatever is in the bin **at the moment it runs**, not the files the preview enumerated. The same is true of a temp file replaced between preview and execute. The confirmation dialog says so on those rows.
+- **A bin is live.** Pinning a recycle-bin or trash path pins the *path*, not its contents: execute deletes whatever is in the bin **at the moment it runs**, not the files the preview enumerated. The same is true of a temp file replaced between preview and execute. The confirmation dialog says so.
 
 A run is single-use: once it has left `previewed` it cannot be executed again (`409 run_not_previewed`).
 
@@ -563,7 +570,7 @@ Both gates fail **closed**: an empty or unparseable `agent_version` is treated a
 Every reclaim figure shown before a run is **heuristic and an upper bound**:
 
 - The file engine's candidate totals are the snapshot's sizes at scan time; a locked file, a link, a changed bin or the 4-minute budget can all leave part of it in place.
-- Native-cleaner estimates are labelled **"up to X"**, **heuristic**, or **size unknown**. "Up to" is a genuine ceiling such as a cache directory's current size. Heuristic figures are reliable only to an order of magnitude: DISM's `/AnalyzeComponentStore` fields are component-store *overhead*, and `StartComponentCleanup` frees an amount related to but not equal to them; `journalctl --vacuum-size` only removes *archived* journals, so the estimate is usage minus target, floored at zero; `autoremove`'s figure is the packages' installed size, which over-counts shared files. Time Machine local snapshots report a **count** only -- their byte size is unknown. *Unknown* is never rendered as *0*, because a confident zero reads as "nothing to reclaim", which is a different and possibly wrong claim.
+- Native-cleaner estimates are shown as **up to X**, as a plain size with a line that starts with **heuristic**, or as **size unknown**. "Up to" is a genuine ceiling such as a cache directory's current size. Heuristic figures are reliable only to an order of magnitude: DISM's `/AnalyzeComponentStore` fields are component-store *overhead*, and `StartComponentCleanup` frees an amount related to but not equal to them; `journalctl --vacuum-size` only removes *archived* journals, so the estimate is usage minus target, floored at zero; `autoremove`'s figure is the packages' installed size, which over-counts shared files. Time Machine local snapshots report a **count** only -- their byte size is unknown. *Unknown* is never rendered as *0*, because a confident zero reads as "nothing to reclaim", which is a different and possibly wrong claim.
 
 Contrast `freedBytes`, which is **measured** from the free-space delta either side of the run. When the two disagree, the measured figure is the truth.
 
@@ -571,7 +578,7 @@ Contrast `freedBytes`, which is **measured** from the free-space delta either si
 
 ## API Reference
 
-All endpoints are prefixed with `/api/v1/devices/:deviceId`.
+All endpoints are prefixed with `/api/v1`.
 
 | Method | Path | Description | Permission |
 |--------|------|-------------|------------|
@@ -586,8 +593,9 @@ All endpoints are prefixed with `/api/v1/devices/:deviceId`.
 | `GET` | `/devices/:id/filesystem/system-cleanup/list/:commandId` | Poll the catalog request | `devices.read` |
 | `POST` | `/devices/:id/filesystem/system-cleanup/run` | Run selected actions; returns a `cleanupRunId`, or `409 run_in_progress` | `devices.execute` + MFA |
 | `GET` | `/devices/:id/filesystem/system-cleanup/run/:cleanupRunId` | Poll the run | `devices.read` |
+| `POST` | `/devices/:id/filesystem/system-cleanup/run/:cleanupRunId/cancel` | End a running run | `devices.execute` + MFA |
 
-Audit actions: `device.filesystem.cleanup.preview`, `device.filesystem.cleanup.execute`, `device.filesystem.system_cleanup.list`, `device.filesystem.system_cleanup.queue`, `device.filesystem.system_cleanup.run`, `device.filesystem.system_cleanup.cancel`.
+Audit actions: `device.filesystem.scan`, `device.filesystem.cleanup.preview`, `device.filesystem.cleanup.execute`, `device.filesystem.system_cleanup.list`, `device.filesystem.system_cleanup.queue`, `device.filesystem.system_cleanup.run`, `device.filesystem.system_cleanup.late_result`, `device.filesystem.system_cleanup.cancel`.
 
 ---
 
@@ -595,15 +603,15 @@ Audit actions: `device.filesystem.cleanup.preview`, `device.filesystem.cleanup.e
 
 ### `GET /devices/:id/filesystem` returns `data: null`
 
-No snapshot exists for **this volume**. The route answers `200` with `{ "success": true, "data": null, "scanPath": "..." }`. Earlier versions answered `404` with "No filesystem analysis available yet"; `404` now means only that the device was not found. Run `POST /devices/:id/filesystem/scan` with the volume's `path` and wait for it to complete. Scanning another volume does not help -- snapshots are per scan path.
+No snapshot exists for **this volume**. The route answers `200` with `{ "success": true, "data": null, "scanPath": "..." }`. A `404` means that the device was not found. In the tab, select the volume and choose **Analyze Now**, or call `POST /devices/:id/filesystem/scan` with the volume's `path`, and wait for the scan to complete. Scanning another volume does not help -- snapshots are per scan path.
 
 ### "No filesystem snapshot available. Run a scan first." (404 on cleanup-preview)
 
 The preview needs a snapshot of the requested volume to build candidates from. Scan that volume first.
 
-### Scan command returns 502 or times out
+### Scan command returns 500 or times out
 
-Large scans can exceed the command timeout. Increase `timeoutSeconds` (up to 900), reduce `maxEntries` or `maxDepth`, or scan a subdirectory. A timed-out baseline resumes from its checkpoint on the next attempt of the same volume.
+A `500` with the code `AGENT_EXECUTION_FAILED` means the scan could not be queued; `error` says why. Large scans can exceed the command timeout. Increase `timeoutSeconds` (up to 900), reduce `maxEntries` or `maxDepth`, or scan a subdirectory. A timed-out baseline resumes from its checkpoint on the next attempt of the same volume.
 
 ### Cleanup preview returns zero candidates
 
@@ -623,7 +631,7 @@ The device's agent is older than `0.115.0` and lacks `cleanupGuard`; cleanup is 
 
 ### Cleanup reported success but no space was freed
 
-Check the run's per-path results: `skipped_locked` and `partial` entries kept their bytes, and `bytesReclaimed` counts only what was removed. On a device whose agent predates the `cleanupGuard` gate, earlier releases moved files to the agent's own trash directory instead of deleting them; current releases refuse such agents with `409 agent_update_required`, so a "success" that freed nothing on a current API means the bytes are still held by locked or skipped paths. For OS-native cleaners, `Windows Update cleanup` and DISM release their space after a reboot, and `freedBytes` is measured at the moment the run ends.
+Check the run's per-path results: `skipped_locked` and `partial` entries kept their bytes, and `bytesReclaimed` counts only what was removed. For OS-native cleaners, DISM releases some of its space only after a reboot, and `freedBytes` is measured at the moment the run ends.
 
 ### A native cleaner reports `unavailable`
 
@@ -631,19 +639,19 @@ The catalog row's `unavailableReason` says why: the binary is absent (`cleanmgr.
 
 ### System cleanup returns `run_in_progress` (409)
 
-One OS cleanup runs per device at a time. Wait for the running `cleanupRunId` to finish (poll it), or for it to pass its deadline, then retry.
+One OS cleanup runs per device at a time. Wait for the running `cleanupRunId` to finish (poll it), cancel it through the API, or let it pass its deadline, then retry.
 
 ### Cleanup actions partially failed
 
-Per-path status explains it: the file was already gone, it is locked by a running process (`skipped_locked`), it is a link (`rejected`), or the 4-minute budget ran out (`skipped_budget`). The run is `executed` if at least one path completed and `failed` if every dispatched path failed; `bytesReclaimed` reflects only removed paths.
+Per-path status explains it: the file was already gone, it is locked by a running process (`skipped_locked`), it is a link (`rejected`), or the 4-minute budget ran out (`skipped_budget`). The run is `executed` if at least one path completed in full or in part, otherwise `failed`; `bytesReclaimed` reflects only removed paths.
 
 ### Incremental scan returns minimal results
 
-Incremental scans traverse only the hot directories the previous baseline identified for that volume. If the disk is stable there is little to scan. Run a `baseline` scan for a full view.
+Incremental scans traverse only the volume's hot directories, and their snapshot holds nothing else. For a full view, start a scan through the API with `"strategy": "baseline"`. **Analyze Now** lets Breeze choose the strategy.
 
 ### Scan shows "partial: true" in the snapshot
 
-The scan was interrupted (agent restart, disconnect, timeout). The partial snapshot is valid for what was scanned; the next scan of the same volume resumes from the checkpoint and merges.
+The scan reached its time limit, `maxEntries` or `maxDepth`, or was refused a directory; the snapshot's `reason` says which. The partial snapshot is valid for what was scanned. If a checkpoint is left, the next scan of the same volume resumes from it and merges.
 
 ### Permission denied errors in scan results
 
