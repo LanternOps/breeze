@@ -219,6 +219,18 @@ describe("disconnecting Pax8 on its page", () => {
     expect(screen.getByTestId("pax8-status-connected")).toBeTruthy();
   });
 
+  it("stays open on Escape while the disconnect is on its way", async () => {
+    let answer: (res: Response) => void = () => {};
+    server.disconnect = () => new Promise<Response>((resolve) => { answer = resolve; });
+    await openQuestion();
+    confirm();
+    await waitFor(() => expect(requests("/pax8/integration/disconnect", "POST")).toHaveLength(1));
+    fireEvent.keyDown(screen.getByRole("dialog"), { key: "Escape" });
+    expect(screen.getByRole("dialog")).toBeTruthy();
+    answer(json({ success: true, changed: true }));
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+  });
+
   it("a missing second factor reads as a hint", async () => {
     server.disconnect = async () => json({ error: "MFA required" }, 403);
     await openQuestion();

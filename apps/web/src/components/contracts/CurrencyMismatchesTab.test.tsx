@@ -73,6 +73,17 @@ it('links the contract and the organization of a row, and heads the page', async
   expect(screen.getByRole('heading', { level: 1 })).toHaveTextContent('Currency mismatches');
 });
 
+it('shows the day of the next billing as it is set, also west of Greenwich', async () => {
+  vi.stubEnv('TZ', 'America/Denver');
+  try {
+    api.listContractCurrencyMismatches.mockResolvedValue(page(['ct-1']));
+    render(<CurrencyMismatchesTab />);
+    expect(await screen.findByTestId('currency-mismatch-row-ct-1')).toHaveTextContent('9/1/2026');
+  } finally {
+    vi.unstubAllEnvs();
+  }
+});
+
 describe('the draft invoices that block a change of currency', () => {
   const draft = (n: number, extra: object = {}) => ({
     id: `inv-${n}`, invoiceNumber: null, issueDate: null, createdAt: '2026-08-01T12:00:00Z', total: '1250.00', currencyCode: 'USD', ...extra,

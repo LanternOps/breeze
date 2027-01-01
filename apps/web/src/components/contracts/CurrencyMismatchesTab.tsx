@@ -142,7 +142,7 @@ export default function CurrencyMismatchesTab() {
             </thead>
             <tbody>
               {items.map((row) => (
-                <tr key={row.contractId} className="border-t" data-testid={`currency-mismatch-row-${row.contractId}`}>
+                <tr key={row.contractId} className="border-t align-top" data-testid={`currency-mismatch-row-${row.contractId}`}>
                   <td className="px-3 py-3 font-medium">
                     <EntityLink kind="contract" id={row.contractId} name={row.contractName} testId={`currency-mismatch-link-${row.contractId}`} />
                   </td>
@@ -161,7 +161,8 @@ export default function CurrencyMismatchesTab() {
                       orgCurrency: row.orgCurrencyCode,
                     })}
                   </td>
-                  <td className="px-3 py-3">{formatDate(row.nextBillingAt)}</td>
+                  {/* A calendar day, sent as midnight UTC: read as a moment it would be the day before in America. */}
+                  <td className="px-3 py-3">{formatDate(row.nextBillingAt?.slice(0, 10) ?? null)}</td>
                   <td className="px-3 py-3" data-testid={`currency-mismatch-eligibility-${row.contractId}`}>
                     <span className={row.activeChangeEligible ? 'text-success' : 'text-muted-foreground'}>
                       {eligibilityLabel(row)}

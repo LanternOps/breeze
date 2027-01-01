@@ -139,7 +139,9 @@ export function Pax8DisconnectButton({
       )}
       <ConfirmDialog
         open={question !== null}
-        onClose={() => setQuestion(null)}
+        onClose={() => {
+          if (!sending) setQuestion(null);
+        }}
         onConfirm={() => void disconnect()}
         title={t("pax8Integration.disconnect.title")}
         message={t("pax8Integration.disconnect.stops")}
