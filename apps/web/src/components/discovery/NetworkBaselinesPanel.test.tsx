@@ -3,7 +3,11 @@ import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { render, screen, fireEvent, waitFor } from '@testing-library/react';
 
 vi.mock('../../lib/permissions', () => ({ usePermissions: () => ({ permissions: [], can: () => true }) }));
-vi.mock('../../stores/auth', () => ({ fetchWithAuth: vi.fn(), handleSessionExpired: vi.fn(), registerOrgIdProvider: vi.fn() }));
+vi.mock('../../stores/auth', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('../../stores/auth')>()),
+  fetchWithAuth: vi.fn(),
+  handleSessionExpired: vi.fn(),
+}));
 vi.mock('../shared/Toast', () => ({ showToast: vi.fn() }));
 
 import NetworkBaselinesPanel from './NetworkBaselinesPanel';

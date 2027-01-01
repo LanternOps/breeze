@@ -7,6 +7,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import DiscoveryPage from './DiscoveryPage';
 import { assetSummary } from './discoveryAssetFixtures';
+import { actionIn, offered } from './rowActionsTestKit';
 import { fetchWithAuth } from '../../stores/auth';
 import { PALETTE_VIEWS } from '../../lib/palettePages';
 
@@ -93,25 +94,6 @@ const open = async (address: string, text: string): Promise<HTMLElement> => {
   return rowOf(text);
 };
 const rowOf = (text: string): HTMLElement => desktop().getAllByText(starting(text))[0].closest('tr')!;
-
-/** An action of a row, as a button or link in it or as an item of its menu; null when it is not offered. */
-function actionIn(row: HTMLElement, name: string): HTMLElement | null {
-  const says = (el: HTMLElement) => [el.title, el.getAttribute('aria-label'), el.textContent?.trim()].includes(name);
-  const inline = [...row.querySelectorAll<HTMLElement>('button, a')].find(says);
-  if (inline) return inline;
-  if (!screen.queryByRole('menu')) {
-    const trigger = within(row).queryByRole('button', { name: /^Actions for / });
-    if (!trigger) return null;
-    fireEvent.click(trigger);
-  }
-  return screen.queryAllByRole('menuitem').find(says) ?? null;
-}
-const offered = (row: HTMLElement, names: string[]): string[] => {
-  const found = names.filter((name) => actionIn(row, name));
-  const menu = screen.queryByRole('menu');
-  if (menu) fireEvent.keyDown(menu, { key: 'Escape' });
-  return found;
-};
 
 describe('Discovery profiles', () => {
   const ACTIONS = ['View jobs', 'Run now', 'Edit profile', 'Delete profile'];

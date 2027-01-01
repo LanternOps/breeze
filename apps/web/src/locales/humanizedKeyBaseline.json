@@ -1527,7 +1527,6 @@
   "discovery.discoveryProfileList.actions.runNow",
   "discovery.discoveryProfileList.actions.viewJobs",
   "discovery.discoveryProfileList.notRunYet",
-  "discovery.discoveryProfileList.tryAgain",
   "discovery.networkBaselinesPanel.actions.runNow",
   "discovery.networkBaselinesPanel.actions.viewChanges",
   "discovery.networkBaselinesPanel.columns.lastScan",

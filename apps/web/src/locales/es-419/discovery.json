@@ -355,7 +355,6 @@
       "runProfile": "Ejecute {{name}}",
       "running": "En ejecución...",
       "runningProfile": "Ejecutando {{name}}",
-      "showAll": "Mostrar todos los perfiles",
       "viewJobs": "Ver trabajos"
     },
     "columns": {
@@ -369,12 +368,13 @@
     "configuredCount_other": "{{count}} perfiles configurados",
     "empty": "Aún no hay perfiles de descubrimiento. Cree su primer perfil para comenzar a escanear.",
     "emptySite": "Este sitio no tiene ningún perfil de descubrimiento. Quite el filtro de sitio para ver los perfiles de los demás sitios.",
+    "filterNotHere": "Los perfiles de descubrimiento no se pueden filtrar por esto",
     "lastRun": "Última ejecución {{time}}",
-    "loading": "Cargando perfiles de descubrimiento...",
     "nextRun": "Siguiente: {{time}}",
     "notRunYet": "Aún no se ha ejecutado",
-    "onlyProfile": "Solo se muestra el perfil {{name}}.",
+    "object": "perfiles de descubrimiento",
     "profileNotListed": "El perfil que abriste no está en esta lista. Puede que se haya eliminado o que pertenezca a otro sitio.",
+    "search": "Buscar por nombre o subred",
     "scheduleHint": "Los horarios se ejecutan automáticamente o bajo demanda",
     "status": {
       "active": "Activo",
@@ -382,8 +382,7 @@
       "draft": "Borrador",
       "error": "Error"
     },
-    "title": "Perfiles de descubrimiento",
-    "tryAgain": "Intentar otra vez"
+    "title": "Perfiles de descubrimiento"
   },
   "networkBaselinesPanel": {
     "actions": {

@@ -94,15 +94,15 @@ describe('DiscoveryPage: what the profile list says', () => {
     profiles = [profile('p-1'), profile('p-2')];
     await open('profiles&profiles.profile=p-2', 'Sweep p-2');
     expect(table().queryByText('Sweep p-1')).not.toBeInTheDocument();
-    expect(screen.getByTestId('discovery-profiles-filter')).toHaveTextContent('Only the profile Sweep p-2 is shown.');
-    fireEvent.click(screen.getByRole('button', { name: 'Show all profiles' }));
+    expect(screen.getByTestId('discovery-profiles-filter-active')).toHaveTextContent('Profile is Sweep p-2');
+    fireEvent.click(screen.getByRole('button', { name: 'Remove filter: Profile is Sweep p-2' }));
     expect(table().getByText('Sweep p-1')).toBeInTheDocument();
     expect(window.location.hash).toBe('#profiles');
   });
 
   it('a profile that is not in the list is not called an empty list', async () => {
     await open('profiles&profiles.profile=gone', '1 profile configured');
-    expect(table().getByText(/The profile you opened is not in this list/)).toBeInTheDocument();
+    expect(screen.getByText(/The profile you opened is not in this list/)).toBeInTheDocument();
     expect(screen.queryByText(/No discovery profiles yet/)).not.toBeInTheDocument();
   });
 

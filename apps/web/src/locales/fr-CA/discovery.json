@@ -355,7 +355,6 @@
       "runProfile": "Exécuter {{name}}",
       "running": "En cours…",
       "runningProfile": "Exécution de {{name}} en cours",
-      "showAll": "Afficher tous les profils",
       "viewJobs": "Afficher les tâches"
     },
     "columns": {
@@ -369,12 +368,13 @@
     "configuredCount_other": "{{count}} profils configurés",
     "empty": "Aucun profil de découverte pour l’instant. Créez votre premier profil pour commencer à scanner.",
     "emptySite": "Ce site n’a aucun profil de découverte. Retirez le filtre de site pour voir les profils des autres sites.",
+    "filterNotHere": "Les profils de découverte ne peuvent pas être filtrés par ceci",
     "lastRun": "Dernière exécution : {{time}}",
-    "loading": "Chargement des profils de découverte...",
     "nextRun": "À suivre : {{time}}",
     "notRunYet": "Pas encore exécuté",
-    "onlyProfile": "Seul le profil {{name}} est affiché.",
+    "object": "profils de découverte",
     "profileNotListed": "Le profil ouvert ne figure pas dans cette liste. Il a peut-être été supprimé ou appartient à un autre site.",
+    "search": "Rechercher par nom ou sous-réseau",
     "scheduleHint": "Les planifications s’exécutent automatiquement ou à la demande",
     "status": {
       "active": "Actif",
@@ -382,8 +382,7 @@
       "draft": "Brouillon",
       "error": "Erreur"
     },
-    "title": "Profils de découverte",
-    "tryAgain": "Réessayer"
+    "title": "Profils de découverte"
   },
   "networkBaselinesPanel": {
     "actions": {

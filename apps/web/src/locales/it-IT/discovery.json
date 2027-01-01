@@ -355,7 +355,6 @@
       "runProfile": "Esegui {{name}}",
       "running": "Esecuzione in corso...",
       "runningProfile": "Esecuzione di {{name}}",
-      "showAll": "Mostra tutti i profili",
       "viewJobs": "Visualizza processi"
     },
     "columns": {
@@ -369,12 +368,13 @@
     "configuredCount_other": "{{count}} profili configurati",
     "empty": "Nessun profilo di rilevamento. Crea il primo profilo per iniziare la scansione.",
     "emptySite": "Questo sito non ha alcun profilo di rilevamento. Rimuovi il filtro del sito per vedere i profili degli altri siti.",
+    "filterNotHere": "I profili di rilevamento non possono essere filtrati in base a questo",
     "lastRun": "Ultima esecuzione {{time}}",
-    "loading": "Caricamento dei profili di rilevamento...",
     "nextRun": "Prossima: {{time}}",
     "notRunYet": "Mai eseguito",
-    "onlyProfile": "Viene mostrato solo il profilo {{name}}.",
+    "object": "profili di rilevamento",
     "profileNotListed": "Il profilo aperto non è in questo elenco. Potrebbe essere stato eliminato o appartenere a un altro sito.",
+    "search": "Cerca per nome o subnet",
     "scheduleHint": "Le pianificazioni vengono eseguite automaticamente o su richiesta",
     "status": {
       "active": "Attivo",
@@ -382,8 +382,7 @@
       "draft": "Bozza",
       "error": "Errore"
     },
-    "title": "Profili di rilevamento",
-    "tryAgain": "Riprova"
+    "title": "Profili di rilevamento"
   },
   "networkBaselinesPanel": {
     "actions": {

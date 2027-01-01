@@ -355,7 +355,6 @@
       "runProfile": "Run {{name}}",
       "running": "Running...",
       "runningProfile": "Running {{name}}",
-      "showAll": "Show all profiles",
       "viewJobs": "View jobs"
     },
     "columns": {
@@ -369,12 +368,13 @@
     "configuredCount_other": "{{count}} profiles configured",
     "empty": "No discovery profiles yet. Create your first profile to start scanning.",
     "emptySite": "This site has no discovery profile. Remove the site filter to see the profiles of the other sites.",
+    "filterNotHere": "The discovery profiles cannot be filtered by this",
     "lastRun": "Last run {{time}}",
-    "loading": "Loading discovery profiles...",
     "nextRun": "Next: {{time}}",
     "notRunYet": "Not run yet",
-    "onlyProfile": "Only the profile {{name}} is shown.",
+    "object": "discovery profiles",
     "profileNotListed": "The profile you opened is not in this list. It may have been deleted, or it belongs to another site.",
+    "search": "Search by name or subnet",
     "scheduleHint": "Schedules run automatically or on demand",
     "status": {
       "active": "Active",
@@ -382,8 +382,7 @@
       "draft": "Draft",
       "error": "Error"
     },
-    "title": "Discovery Profiles",
-    "tryAgain": "Try again"
+    "title": "Discovery Profiles"
   },
   "networkBaselinesPanel": {
     "actions": {

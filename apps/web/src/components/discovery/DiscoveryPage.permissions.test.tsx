@@ -11,6 +11,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import DiscoveryPage from './DiscoveryPage';
 import { assetRow, assetSummary } from './discoveryAssetFixtures';
 import { useAuthStore } from '@/stores/auth';
+import { actionIn, tableRows } from './rowActionsTestKit';
 
 const fetchMock = vi.hoisted(() => vi.fn());
 vi.mock('@/stores/auth', async (importOriginal) => ({
@@ -69,20 +70,22 @@ const open = async (tab: string) => {
   if (box) fireEvent.click(box);
 };
 
+const inRow = (name: string) => actionIn(tableRows()[0]!, name);
+
 /** What stands in the row for everyone, and each action with its permission. */
 const TABS: Array<{ tab: string; row: string; actions: Array<[name: string, permission: string, find: () => HTMLElement | null]> }> = [
   {
     tab: 'profiles', row: 'HQ sweep',
     actions: [
       ['New profile', 'devices:write', () => screen.queryByRole('button', { name: 'New Profile' })],
-      ['Edit', 'devices:write', () => table().queryByTitle('Edit profile')],
-      ['Delete', 'devices:write', () => table().queryByTitle('Delete profile')],
+      ['Edit', 'devices:write', () => inRow('Edit profile')],
+      ['Delete', 'devices:write', () => inRow('Delete profile')],
       ['Run', 'devices:execute', () => table().queryByRole('button', { name: 'Run HQ sweep' })],
     ],
   },
   {
     tab: 'jobs', row: 'HQ sweep',
-    actions: [['Cancel scan', 'devices:execute', () => table().queryByRole('button', { name: 'Cancel the scan of HQ sweep' })]],
+    actions: [['Cancel scan', 'devices:execute', () => inRow('Cancel job')]],
   },
   {
     tab: 'assets', row: 'printer-9',
@@ -97,18 +100,18 @@ const TABS: Array<{ tab: string; row: string; actions: Array<[name: string, perm
     tab: 'baselines', row: '10.9.0.0/24',
     actions: [
       ['Create baseline', 'devices:write', () => screen.queryByRole('button', { name: 'Create Baseline' })],
-      ['Run', 'devices:write', () => table().queryByTitle('Run now')],
-      ['Edit', 'devices:write', () => table().queryByTitle('Edit')],
-      ['Delete', 'devices:write', () => table().queryByTitle('Delete')],
+      ['Run', 'devices:write', () => inRow('Run now')],
+      ['Edit', 'devices:write', () => inRow('Edit')],
+      ['Delete', 'devices:write', () => inRow('Delete')],
     ],
   },
   {
     tab: 'changes', row: '10.9.0.7',
     actions: [
-      ['Acknowledge', 'alerts:acknowledge', () => table().queryByRole('button', { name: 'Ack' })],
+      ['Acknowledge', 'alerts:acknowledge', () => inRow('Ack')],
       ['Acknowledge selected', 'alerts:acknowledge', () => screen.queryByRole('button', { name: 'Acknowledge Selected' })],
       ['the tick boxes', 'alerts:acknowledge', () => table().queryAllByRole('checkbox')[0] ?? null],
-      ['Link', 'devices:write', () => table().queryByRole('button', { name: 'Link' })],
+      ['Link', 'devices:write', () => inRow('Link')],
     ],
   },
 ];

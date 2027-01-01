@@ -355,7 +355,6 @@
       "runProfile": "Führen Sie {{name}} aus",
       "running": "Wird ausgeführt...",
       "runningProfile": "{{name}} wird ausgeführt",
-      "showAll": "Alle Profile anzeigen",
       "viewJobs": "Jobs ansehen"
     },
     "columns": {
@@ -369,12 +368,13 @@
     "configuredCount_other": "{{count}} Profile konfiguriert",
     "empty": "Noch keine Discovery-Profile. Erstellen Sie Ihr erstes Profil, um mit dem Scannen zu beginnen.",
     "emptySite": "Dieser Standort hat kein Discovery-Profil. Entfernen Sie den Standortfilter, um die Profile der anderen Standorte zu sehen.",
+    "filterNotHere": "Die Discovery-Profile können hiernach nicht gefiltert werden",
     "lastRun": "Letzter Lauf {{time}}",
-    "loading": "Erkennungsprofile werden geladen...",
     "nextRun": "Weiter: {{time}}",
     "notRunYet": "Noch nicht ausgeführt",
-    "onlyProfile": "Nur das Profil {{name}} wird angezeigt.",
+    "object": "Discovery-Profile",
     "profileNotListed": "Das geöffnete Profil ist nicht in dieser Liste. Es wurde möglicherweise gelöscht oder gehört zu einem anderen Standort.",
+    "search": "Nach Name oder Subnetz suchen",
     "scheduleHint": "Zeitpläne werden automatisch oder nach Bedarf ausgeführt",
     "status": {
       "active": "Aktiv",
@@ -382,8 +382,7 @@
       "draft": "Entwurf",
       "error": "Fehler"
     },
-    "title": "Entdeckungsprofile",
-    "tryAgain": "Versuchen Sie es erneut"
+    "title": "Entdeckungsprofile"
   },
   "networkBaselinesPanel": {
     "actions": {

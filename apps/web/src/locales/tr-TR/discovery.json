@@ -355,7 +355,6 @@
       "runProfile": "Çalıştır {{name}}",
       "running": "Çalışıyor...",
       "runningProfile": "Çalışıyor {{name}}",
-      "showAll": "Tüm profilleri göster",
       "viewJobs": "İşleri görüntüle"
     },
     "columns": {
@@ -369,12 +368,13 @@
     "configuredCount_other": "{{count}} profil yapılandırıldı",
     "empty": "Henüz keşif profili yok. Taramaya başlamak için ilk profilinizi oluşturun.",
     "emptySite": "Bu sitenin keşif profili yok. Diğer sitelerin profillerini görmek için site filtresini kaldırın.",
+    "filterNotHere": "Keşif profilleri buna göre filtrelenemez",
     "lastRun": "Son çalıştırma {{time}}",
-    "loading": "Keşif profilleri yükleniyor...",
     "nextRun": "Sonraki: {{time}}",
     "notRunYet": "Henüz çalıştırılmadı",
-    "onlyProfile": "Yalnızca {{name}} profili gösteriliyor.",
+    "object": "keşif profilleri",
     "profileNotListed": "Açtığınız profil bu listede yok. Silinmiş veya başka bir siteye ait olabilir.",
+    "search": "Ada veya alt ağa göre ara",
     "scheduleHint": "Programlar otomatik olarak veya isteğe bağlı olarak çalıştırılır",
     "status": {
       "active": "Aktif",
@@ -382,8 +382,7 @@
       "draft": "Taslak",
       "error": "Hata"
     },
-    "title": "Keşif Profilleri",
-    "tryAgain": "Tekrar deneyin"
+    "title": "Keşif Profilleri"
   },
   "networkBaselinesPanel": {
     "actions": {

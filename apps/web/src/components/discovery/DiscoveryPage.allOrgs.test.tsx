@@ -10,6 +10,7 @@ import { encodeListFilter } from '../shared/list';
 import { asset, DEPOT, ofB, ORG, ORG_B, signIn, startServer, type SentRequest } from '../monitoring/allOrgsTestServer';
 import { DISCOVERY_TABS } from './discoveryHash';
 import DiscoveryPage from './DiscoveryPage';
+import { rowAction } from './rowActionsTestKit';
 
 vi.mock('@/lib/listPreferences', () => ({ saveListPreferences: vi.fn((_id: string, prefs: unknown) => Promise.resolve(prefs)) }));
 giveTabsRoom();
@@ -177,13 +178,25 @@ describe('a switch in the header, and Back and Forward', () => {
     expect(screen.queryByText('Contoso sweep')).toBeNull();
   });
 
+  it('the profiles of the former organization are gone while those of the next one are read', async () => {
+    signIn(ORG);
+    more = ({ method, url }) => (method === 'GET' && url.startsWith('/discovery/profiles') ? { body: { data: [PROFILE('Contoso sweep')] } } : undefined);
+    open('/discovery#profiles');
+    await screen.findAllByText('Contoso sweep');
+    const { held } = hold(/GET .*\/discovery\/profiles/);
+    await choose(ORG_B);
+    await waitFor(() => expect(held).toHaveLength(1));
+    expect(screen.queryByText('Contoso sweep')).toBeNull();
+    expect(screen.queryByText(/No discovery profiles yet/)).toBeNull();
+  });
+
   it.each(['the page stays', 'the page is drawn anew'])('a profile deleted before the switch to all reads nothing after it: %s', async (how) => {
     signIn(ORG);
     more = ({ url, method }) => (method === 'GET' && url.startsWith('/discovery/profiles') ? { body: { data: [PROFILE('Contoso sweep')] } } : undefined);
     const view = open('/discovery#profiles');
     await screen.findAllByText('Contoso sweep');
     const { held, release } = hold(/DELETE/);
-    fireEvent.click(screen.getAllByRole('button', { name: /^Delete/ })[0]!);
+    fireEvent.click(rowAction('Delete profile'));
     const dialog = await screen.findByRole('dialog');
     fireEvent.click(within(dialog).getByRole('button', { name: /Delete/ }));
     await waitFor(() => expect(held).toHaveLength(1));
@@ -219,7 +232,7 @@ describe('a switch in the header, and Back and Forward', () => {
     open('/discovery#profiles');
     await screen.findAllByText('Contoso sweep');
     const { held, release } = hold(/\/discovery\/profiles\/p1/);
-    fireEvent.click(screen.getAllByRole('button', { name: /^Edit/ })[0]!);
+    fireEvent.click(rowAction('Edit profile'));
     await waitFor(() => expect(held).toHaveLength(1));
     await choose(null);
     await release(0);
