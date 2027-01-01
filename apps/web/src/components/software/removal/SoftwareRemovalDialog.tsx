@@ -48,16 +48,10 @@ import { TypedCountConfirm, typedCountMatches } from '../../shared/TypedCountCon
 import { removalProgressHash, SOFTWARE_APP_DEVICES_HASH_PREFIX } from '../softwareDeviceList';
 import { useListQuestion } from '../titles/ListTakeoverDialog';
 import { confirmField, isListQuestion, listRefusalMessage } from '../titles/listQuestions';
-import { keepRemovingState, showKeepRemovingOn } from './keepRemovingResult';
+import { namedDefaultLists, softwarePolicyDisplayName } from '../softwarePolicyName';
+import { autoUninstallNote, keepRemovingState, showKeepRemovingOn } from './keepRemovingResult';
 import { ScrollCueList } from './ScrollCueList';
 import { useSoftwareRemovalPreview } from './useSoftwareRemovalPreview';
-
-/** The refusal with the titles it is about, as the server listed them. */
-function withTitles(message: string, body: unknown): string {
-  const titles = (body as { titles?: unknown } | null | undefined)?.titles;
-  const names = Array.isArray(titles) ? titles.flatMap((title) => (typeof title?.name === 'string' ? [title.name] : [])) : [];
-  return names.length > 0 ? `${message} (${names.join(', ')})` : message;
-}
 
 /** What the dialog needs of a selected device row. */
 export interface RemovalRowFacts {
@@ -202,10 +196,11 @@ export default function SoftwareRemovalDialog({ open, title, orgId, selection, s
 
   const count = plan?.deviceIds.length ?? 0;
   const removable = !!plan && !plan.protectedTitle && count > 0;
-  // Keep removing arms the Default Blocklist rule for one pinned organization, so it needs exactly
+  // Keep removing arms the rule on a default list for one pinned organization, so it needs exactly
   // that, and no site: it is an organization setting (the server sends no coverage under a site).
   const keepOrg = orgId && !siteId && plan?.orgs.length === 1 ? preview?.orgs.find((o) => o.orgId === plan.orgs[0]!.orgId) : undefined;
   const keepCoverage = keepOrg?.keepRemovingCoverage;
+  const { lists: keepLists } = namedDefaultLists(keepCoverage?.lists);
   const keepOffered =
     removable && !!keepOrg && !!keepCoverage && keepCoverage.governedByDefaultBlocklist > 0 &&
     !summary?.refusal &&
@@ -240,7 +235,6 @@ export default function SoftwareRemovalDialog({ open, title, orgId, selection, s
         friendly: (code, _message, data) => {
           switch (code) {
             case 'ARM_REMOVE_EXECUTE_DENIED': return t('errors:ARM_REMOVE_EXECUTE_DENIED');
-            case 'KEEP_REMOVING_WOULD_ARM_LIST': return withTitles(t('errors:KEEP_REMOVING_WOULD_ARM_LIST'), data);
             case 'KEEP_REMOVING_APPROVED': return t('errors:KEEP_REMOVING_APPROVED');
             case 'SOFTWARE_POLICY_CHANGED': return t('policies:software.removal.keepRemovingListChanged');
             default: return keepPosted ? listRefusalMessage(code, data, orgId) : undefined;
@@ -389,7 +383,7 @@ export default function SoftwareRemovalDialog({ open, title, orgId, selection, s
                 total: formatNumber(preview.totalDevices),
                 max: formatNumber(count),
               })}
-              {keepOffered && ` ${t('policies:software.removal.cappedKeepRemoving')}`}
+              {keepOffered && ` ${t('policies:software.removal.cappedKeepRemoving', { lists: keepLists })}`}
             </p>
           )}
 
@@ -469,13 +463,14 @@ export default function SoftwareRemovalDialog({ open, title, orgId, selection, s
                   />
                   <span>
                     <span className="font-medium">{t('policies:software.removal.keepRemoving')}</span>
-                    <span className="block text-xs text-muted-foreground">{t('policies:software.removal.keepRemovingHelp')}</span>
+                    <span className="block text-xs text-muted-foreground">{t('policies:software.removal.keepRemovingHelp', { lists: keepLists })}</span>
                   </span>
                 </label>
               )}
               {keepCoverage.governedByDefaultBlocklist < keepOrg.totalDevices && (
                 <p data-testid="software-removal-keep-partial" className="text-xs text-muted-foreground">
                   {t('policies:software.removal.keepRemovingPartial', {
+                    lists: keepLists,
                     count: keepOrg.totalDevices,
                     governed: formatNumber(keepCoverage.governedByDefaultBlocklist),
                   })}
@@ -483,7 +478,7 @@ export default function SoftwareRemovalDialog({ open, title, orgId, selection, s
                     <span data-testid="software-removal-keep-other">
                       {' '}
                       {t('policies:software.removal.keepRemovingOtherPolicies', {
-                        policies: keepCoverage.otherPolicies.map((p) => p.name).join(', '),
+                        policies: keepCoverage.otherPolicies.map((p) => softwarePolicyDisplayName(p.name)).join(', '),
                       })}
                     </span>
                   )}
@@ -491,7 +486,7 @@ export default function SoftwareRemovalDialog({ open, title, orgId, selection, s
               )}
               {keepCoverage.autoUninstallAlreadyOn && (
                 <p data-testid="software-removal-keep-already-on" className="text-xs text-muted-foreground">
-                  {t('policies:software.removal.keepRemovingAlreadyOn')}
+                  {autoUninstallNote(keepCoverage.lists)}
                 </p>
               )}
               {keepRefused && (

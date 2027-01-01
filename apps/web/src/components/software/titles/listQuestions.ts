@@ -7,7 +7,7 @@ import type { SoftwareListConfirm, SoftwareListTakeover, SoftwareTitleKey } from
 import { i18n } from '../../../lib/i18n';
 import { ActionError } from '../../../lib/runAction';
 import { SOFTWARE_POLICY_WOULD_NOT_APPLY, wouldNotApplyMessage } from '../softwarePolicyCompetitors';
-import { softwarePolicyDisplayName } from '../softwarePolicyName';
+import { DEFAULT_ALLOWLIST, DEFAULT_BLOCKLIST, namedDefaultLists, softwarePolicyDisplayName } from '../softwarePolicyName';
 import { movedOrganizationLine } from './defaultListNotes';
 
 const TAKEOVER_UNCONFIRMED = 'SOFTWARE_POLICY_TAKEOVER_UNCONFIRMED';
@@ -20,8 +20,12 @@ export type ListQuestion =
     /** How many of the chosen titles are denied; the others are skipped. Absent from an older server. */
     titleCount?: number;
   }
-  /** The same name from other vendors, which the denial also covers. `titles` names the first of `titleCount`. */
-  | { kind: 'otherVendors'; confirmCode: string; titles: SoftwareTitleKey[]; titleCount: number };
+  | {
+    /** The same name from other vendors, which the denial also covers. `titles` names the first of `titleCount`. */
+    kind: 'otherVendors'; confirmCode: string; titles: SoftwareTitleKey[]; titleCount: number;
+    /** The default list that the denial goes on. Absent from a server that denies on the Default Blocklist alone. */
+    policyName?: string;
+  };
 
 type Fields = Record<string, unknown>;
 const numbers = (fields: Fields, ...keys: string[]) => keys.every((key) => typeof fields[key] === 'number');
@@ -57,7 +61,10 @@ export function readListQuestion(status: number, code: string | undefined, body:
     const titles = Array.isArray(answer.titles)
       ? (answer.titles as SoftwareTitleKey[]).filter((title) => typeof title?.name === 'string')
       : [];
-    return titles.length > 0 ? { kind: 'otherVendors', confirmCode, titles, titleCount: counted ?? titles.length } : null;
+    const policyName = typeof answer.policyName === 'string' && answer.policyName !== '' ? answer.policyName : undefined;
+    return titles.length > 0
+      ? { kind: 'otherVendors', confirmCode, titles, titleCount: counted ?? titles.length, ...(policyName ? { policyName } : {}) }
+      : null;
   }
   return null;
 }
@@ -103,11 +110,35 @@ function requiredMessage(body: unknown): string {
   return serverText(body) ?? i18n.t('policies:software.softwareInventory.listQuestion.required');
 }
 
+/** A refusal with the titles it is about, as far as the server names them. */
+function withTitles(message: string, body: unknown): string {
+  const titles = fieldsOf(body)?.titles;
+  const names = Array.isArray(titles) ? titles.flatMap((title) => { const name = fieldsOf(title)?.name; return typeof name === 'string' ? [name] : []; }) : [];
+  return names.length > 0 ? `${message} (${names.join(', ')})` : message;
+}
+
+/**
+ * "Keep removing" would start more than the chosen titles. Only the words of
+ * the server say on which list, and for the Default Allowlist why: those are
+ * shown as they are. A text that names neither list gets words without a list.
+ */
+function wouldArmMessage(body: unknown): string {
+  const said = serverText(body);
+  if (said?.includes(DEFAULT_ALLOWLIST)) return withTitles(said, body);
+  return withTitles(
+    said?.includes(DEFAULT_BLOCKLIST)
+      ? i18n.t('policies:software.titleRemoval.wouldArmBlocklist', { lists: namedDefaultLists().lists })
+      : i18n.t('errors:KEEP_REMOVING_WOULD_ARM_LIST'),
+    body,
+  );
+}
+
 function refusalText(code: string, body: unknown): string | undefined {
   switch (code) {
     case 'SOFTWARE_DEFAULT_LIST_OFF': return listOffMessage(body);
     case 'SOFTWARE_MANAGED_BY_POLICY': return managedMessage(body);
     case 'SOFTWARE_TITLE_REQUIRED': return requiredMessage(body);
+    case 'KEEP_REMOVING_WOULD_ARM_LIST': return wouldArmMessage(body);
     case 'SOFTWARE_LIST_ANSWERS_NOT_READY': return i18n.t('policies:software.softwareInventory.listQuestion.notReady');
     // A question that could not be read: see `readListQuestion`.
     case TAKEOVER_UNCONFIRMED:

@@ -175,7 +175,7 @@ describe('software title row actions', () => {
       orgIdOverride: 'org-1',
       body: JSON.stringify({ softwareName: 'Zoom', vendor: 'Zoom Video' }),
     });
-    expect(showToastMock).toHaveBeenLastCalledWith({ type: 'success', message: '"Zoom" added to blocklist' });
+    expect(showToastMock).toHaveBeenLastCalledWith({ type: 'success', message: '"Zoom" denied.' });
     expect(c.refresh).toHaveBeenCalledTimes(2);
   });
 
@@ -193,7 +193,7 @@ describe('software title row actions', () => {
     expect(showToastMock).toHaveBeenCalledWith({
       type: 'success',
       message:
-        '"Zoom" taken off the blocklist. This organization has no active Default Allowlist that could take it.',
+        '"Zoom" is no longer denied on "Default Blocklist". The approval itself was not recorded, because this organization has no active "Default Allowlist".',
       detail: 'Automatic uninstalls cancelled before delivery: 3.',
     });
     expect(c.refresh).toHaveBeenCalledTimes(2);
@@ -209,7 +209,7 @@ describe('software title row actions', () => {
     // One answer, one toast: what still denies the title stands in the message, the removing rule first.
     expect(showToastMock.mock.calls).toEqual([[{
       type: 'warning',
-      message: '"Zoom" taken off the blocklist. This organization has no active Default Allowlist that could take it. '
+      message: '"Zoom" is no longer denied on "Default Blocklist". The approval itself was not recorded, because this organization has no active "Default Allowlist". '
         + 'Another rule that can uninstall it still denies "Zoom": Zoom*. Another rule still denies "Zoom": Zoom (Zoom Inc).',
       duration: 0,
     }]]);
@@ -463,7 +463,7 @@ describe('software title bulk actions', () => {
   // F14: "all matching" asked before; ticked titles were written at once.
   it.each([
     ['approve', 'Approve 2 applications?', 'Approved titles are permitted where they are installed'],
-    ['deny', 'Deny 2 applications?', 'Denied titles go on the default blocklist of the organization'],
+    ['deny', 'Deny 2 applications?', 'Denied titles are blocked on the organization\'s default lists ("Default Blocklist", "Default Allowlist"), whichever of them decides a device.'],
   ])('%s of ticked titles asks first, with their names, the organization and what it means', async (id, question, meaning) => {
     useOrgStore.setState({ organizations: [{ id: ORG_A, name: 'First Org' }] as never });
     const c = ctx({ orgId: ORG_A });
@@ -508,7 +508,9 @@ describe('software title bulk actions', () => {
     expect(dialog).toHaveTextContent('Slack: every publisher, all versions');
     expect(dialog).toHaveTextContent('Zoom: Zoom Video, all versions');
     expect(dialog).toHaveTextContent('This holds for the whole organization First Org');
-    expect(dialog).toHaveTextContent('Denied titles go on the default blocklist');
+    expect(dialog).toHaveTextContent(
+      'Denied titles are blocked on the organization\'s default lists ("Default Blocklist", "Default Allowlist"), whichever of them decides a device. A denial wins over an approval.',
+    );
   });
 
   it('approve of one title without a publisher asks first: it takes every title of that name', async () => {
@@ -737,10 +739,10 @@ describe('software title bulk actions', () => {
     const ids = [titleRowId(row()), titleRowId(row({ name: 'Slack', vendor: null }))];
     fetchMock.mockResolvedValueOnce(json(moved));
     await runTicked(ctx({ orgId: ORG_A }), 'approve', ids);
-    expect((showToastMock.mock.calls[0]![0] as { detail: string }).detail).toContain('1 taken off "Default Blocklist"');
+    expect((showToastMock.mock.calls[0]![0] as { detail: string }).detail).toContain('1 no longer denied on "Default Blocklist"');
     fetchMock.mockResolvedValueOnce(json(moved));
     await runTicked(ctx({ orgId: ORG_A }), 'deny', ids);
-    expect((showToastMock.mock.calls[1]![0] as { detail: string }).detail).toContain('1 taken off "Default Allowlist"');
+    expect((showToastMock.mock.calls[1]![0] as { detail: string }).detail).toContain('1 no longer allowed on "Default Allowlist"');
   });
 
   // #14797
@@ -756,7 +758,7 @@ describe('software title bulk actions', () => {
     })));
     await runTicked(ctx({ orgId: ORG_A }), 'approve', ids);
     expect(detail()).toBe(
-      '1 skipped: the Default Allowlist would apply to no devices · 1 taken off the Default Blocklist, not added to the Default Allowlist',
+      '1 skipped: the Default Allowlist would apply to no devices · 1 no longer denied on "Default Blocklist", approval not recorded',
     );
   });
 
@@ -1127,7 +1129,7 @@ describe('what an Approve did', () => {
 
     it('one title that was only taken off the blocklist still says so', async () => {
       const { message } = await approveOne({ approval: 'taken_off_blocklist', stillCoveredBy: rules });
-      expect(message).toMatch(/^"Zoom" taken off the blocklist\. .*Another rule still denies "Zoom": Zoom\*\.$/);
+      expect(message).toMatch(/^"Zoom" is no longer denied on "Default Blocklist"\. .*Another rule still denies "Zoom": Zoom\*\.$/);
     });
 
     it('many titles: neither the sentence nor the count says so', async () => {
@@ -1135,7 +1137,7 @@ describe('what an Approve did', () => {
         approval: { allowed: 1, takenOffBlocklist: 1 }, stillCovered: [{ title: { name: 'Zoom', vendor: null }, rules }],
       });
       expect(message).toBe('2 changed. 1 title is still denied by another rule: Zoom*.');
-      expect(detail).toBe('Organization: First Org · 1 approved · 1 taken off the Default Blocklist, not added to the Default Allowlist');
+      expect(detail).toBe('Organization: First Org · 1 approved · 1 no longer denied on "Default Blocklist", approval not recorded');
     });
   });
 
@@ -1570,7 +1572,7 @@ describe('the questions of a Deny', () => {
     expect(writes()[1]![1].orgIdOverride).toBe(ORG_A);
     expect(sent(0)).toEqual({ softwareName: 'Zoom' });
     expect(sent(1)).toEqual({ softwareName: 'Zoom', confirm: { takeover: CODE_A } });
-    expect(showToastMock.mock.calls).toEqual([[{ type: 'success', message: '"Zoom" added to blocklist' }]]);
+    expect(showToastMock.mock.calls).toEqual([[{ type: 'success', message: '"Zoom" denied.' }]]);
     expect(c.refresh).toHaveBeenCalledTimes(1);
   });
 
@@ -1764,7 +1766,7 @@ describe('the questions of a Deny', () => {
   });
 
   it.each([
-    ['it is saved', { success: true }, 200, { type: 'success', message: '"Zoom" added to blocklist' }],
+    ['it is saved', { success: true }, 200, { type: 'success', message: '"Zoom" denied.' }],
     ['another question comes', takeoverQuestion(CODE_B), 409, expect.objectContaining({ type: 'warning', message: expect.stringContaining('Nothing was saved for "Zoom" in First Org') })],
   ])('the page moves on while the yes is on its way: %s', async (_what, body, status, toast) => {
     const h = mountHarness(ctx({ orgId: ORG_A }));
@@ -1906,7 +1908,7 @@ describe('the questions of a Deny', () => {
     await deny(h, ZOOM);
     expect(sent(0)).not.toHaveProperty('confirm');
     expect(question()).toBeNull();
-    expect(showToastMock.mock.calls).toEqual([[{ type: 'success', message: '"Zoom" added to blocklist' }]]);
+    expect(showToastMock.mock.calls).toEqual([[{ type: 'success', message: '"Zoom" denied.' }]]);
     expect(c.refresh).toHaveBeenCalledTimes(1);
   });
 

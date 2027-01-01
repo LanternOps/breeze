@@ -36,7 +36,7 @@ export const softwareRemovalRunSchema = z
     ...siteField,
     deviceIds: z.array(z.string().uuid()).min(1).max(SOFTWARE_REMOVAL_MAX_DEVICES),
     // Also keep removing the title (#8959 W4a): sets autoRemove on its
-    // Default Blocklist rule first. One organization only.
+    // denial on a default list first. One organization only.
     keepRemoving: z.boolean().optional(),
     // Read with keepRemoving only.
     confirm: softwareListConfirmSchema.optional(),
@@ -52,8 +52,8 @@ export const softwareRemovalStopSchema = z
   .refine((v) => unique(v.runIds), { message: 'runIds must be unique', path: ['runIds'] });
 
 /**
- * Keep removing / stop removing (#8959 W4a): titles of one organization's
- * Default Blocklist. `orgId` is required for a caller who can reach more than
+ * Keep removing / stop removing (#8959 W4a): titles that one
+ * organization's default lists deny. `orgId` is required for a caller who can reach more than
  * one organization (the route answers 400 without it).
  */
 export const keepRemovingSchema = z

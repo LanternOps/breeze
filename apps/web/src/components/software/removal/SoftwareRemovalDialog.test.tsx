@@ -19,7 +19,7 @@ import { decodeListFilter, parseListHash, writeListHash } from '../../shared/lis
 import { readDrawerHash, SOFTWARE_APP_DEVICES_HASH_PREFIX } from '../softwareDeviceList';
 import SoftwareRemovalDialog, { type SoftwareRemovalDialogProps } from './SoftwareRemovalDialog';
 
-import { CODE_A, CODE_B, listOffRefusal, managedRefusal, requiredRefusal, takeoverQuestion, vendorsQuestion } from '../titles/listAnswers.fixture';
+import { CODE_A, CODE_B, listOffRefusal, managedRefusal, requiredRefusal, takeoverQuestion, vendorsQuestion, wouldArmAllowlist, wouldArmBlocklist } from '../titles/listAnswers.fixture';
 
 const fetchMock = vi.mocked(fetchWithAuth);
 const json = (payload: unknown, status = 200): Response =>
@@ -483,8 +483,43 @@ describe('keep removing (#14640 W4b)', () => {
     ])));
     renderDialog();
     const partial = await screen.findByTestId('software-removal-keep-partial');
-    expect(partial.textContent).toContain('3 of the 5 devices');
+    expect(partial.textContent).toContain('"Default Blocklist" governs 3 of the 5 devices');
     expect(dialogText()).toContain('Kiosk rules');
+  });
+
+  // #15430 W5
+  it.each([
+    ['the Default Allowlist', { lists: ['Default Allowlist'] }, '"Default Allowlist"', '"Default Blocklist"', ' On "Default Allowlist" it also covers every application that the list does not name, unless the list allows unknown software.'],
+    ['the Default Blocklist for an answer without a name', {}, '"Default Blocklist"', '"Default Allowlist"', ''],
+  ])('every text about keep removing names %s', async (_what, named, list, other, more) => {
+    fetchMock.mockResolvedValueOnce(json(preview(
+      [org(ORG_A, 'Acme', range(1, 500), {
+        totalDevices: 640, capped: true,
+        keepRemovingCoverage: coverage({ governedByDefaultBlocklist: 600, autoUninstallAlreadyOn: true, ...named }),
+      })],
+      { totalDevices: 640, capped: true },
+    )));
+    renderDialog();
+    expect(dialogText()).not.toMatch(/Default (Allow|Block)list/);
+    const partial = await screen.findByTestId('software-removal-keep-partial');
+    expect(partial).toHaveTextContent(`${list} governs 600 of the 640 devices with this application.`);
+    expect(screen.getByTestId('software-removal-capped')).toHaveTextContent(`With Keep removing on, ${list} also removes it from the rest of the devices it governs.`);
+    expect(screen.getByTestId('software-removal-keep-already-on')).toHaveTextContent(new RegExp(`^Automatic uninstall is already on for ${list}\\. It covers every application that is denied there\\.${more.replaceAll('.', '\\.')}$`));
+    expect(dialogText()).toContain(`Turns on Uninstall when found for this application on ${list}, so every device that list governs`);
+    expect(dialogText()).not.toContain(other);
+  });
+
+  it.each([
+    ['with the names', wouldArmAllowlist, `${wouldArmAllowlist.error} (Example Miner)`],
+    ['without names, when only unnamed applications are the reason', { ...wouldArmAllowlist, titles: undefined }, wouldArmAllowlist.error],
+  ])('a refusal about the Default Allowlist shows the words of the server, %s', async (_what, body, message) => {
+    fetchMock.mockResolvedValueOnce(json(preview([org(ORG_A, 'Acme', range(1, 2), { keepRemovingCoverage: coverage({ lists: ['Default Allowlist'] }) })])));
+    renderDialog();
+    fireEvent.click(await screen.findByTestId('software-removal-keep-removing'));
+    fetchMock.mockResolvedValueOnce(json(body, 409));
+    fireEvent.click(confirm());
+    await screen.findByTestId('software-removal-keep-refused');
+    expect(showToast.mock.calls).toEqual([[{ type: 'error', message }]]);
   });
 
   it('does not say partial coverage when the list governs every device', async () => {
@@ -570,7 +605,7 @@ describe('keep removing (#14640 W4b)', () => {
     await waitFor(() => expect(showToast).toHaveBeenCalledWith({
       type: 'warning',
       message: 'Keep removing is on for "Zoom".',
-      detail: 'Automatic uninstall had given up on 1 device and starts again there. The Default Blocklist is not active: nothing is removed until it is active again.',
+      detail: 'List: "Default Blocklist". Automatic uninstall had given up on 1 device and starts again there. "Default Blocklist" is not active: nothing is removed until it is active again.',
     }));
   });
 
@@ -598,7 +633,7 @@ describe('keep removing (#14640 W4b)', () => {
     fetchMock.mockResolvedValueOnce(json(preview([org(ORG_A, 'Acme', range(1, 2), { keepRemovingCoverage: coverage() })])));
     const { onClose, onQueued } = renderDialog();
     fireEvent.click(await screen.findByTestId('software-removal-keep-removing'));
-    fetchMock.mockResolvedValueOnce(json({ error: 'x', code: 'KEEP_REMOVING_WOULD_ARM_LIST', titles: [{ name: 'Paused App' }, { name: 'Other App' }] }, 409));
+    fetchMock.mockResolvedValueOnce(json({ ...wouldArmBlocklist, titles: [{ name: 'Paused App' }, { name: 'Other App' }] }, 409));
     fireEvent.click(confirm());
     await screen.findByTestId('software-removal-keep-refused');
     expect(showToast).toHaveBeenCalledWith(expect.objectContaining({
@@ -676,7 +711,7 @@ describe('keep removing (#14640 W4b)', () => {
     fireEvent.click(confirm());
     await waitFor(() => expect(showToast).toHaveBeenCalled());
     const message = String((showToast.mock.calls.at(-1)?.[0] as { message?: string })?.message);
-    expect(message).toContain('The Default Blocklist changed while this removal was being saved');
+    expect(message).toContain('The organization\'s default software lists, or the devices they decide, changed while this removal was being saved');
     expect(message).not.toContain('SOFTWARE_POLICY_CHANGED');
   });
 

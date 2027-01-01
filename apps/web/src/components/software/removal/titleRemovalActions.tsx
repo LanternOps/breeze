@@ -6,8 +6,8 @@
  * - Remove from devices opens the removal dialog for one title. It is not
  *   blocked with all organizations selected: the removal spans them, one line
  *   per organization in the dialog. The bulk bar takes one ticked title.
- * - Keep removing and Stop removing write the selected organization's Default
- *   Blocklist (up to KEEP_REMOVING_MAX_TITLES titles per request), so they are
+ * - Keep removing and Stop removing write the selected organization's default
+ *   lists (up to KEEP_REMOVING_MAX_TITLES titles per request), so they are
  *   blocked with all organizations selected. Under a site they still act on
  *   the organization, and Keep removing's confirm names it.
  * - Under a site (the inventory's site scope chip, #14786) Remove from devices
@@ -41,7 +41,8 @@ import { confirmField, isListQuestion, listRefusalMessage } from '../titles/list
 import type { SoftwareTitleActionContext } from '../titles/registry';
 import { useTitlesChange } from '../titles/useTitlesChange';
 import { titleKeyFromRowId, type SoftwareTitleKey, type SoftwareTitleQuery, type SoftwareTitleRow } from '../titles/types';
-import { showKeepRemovingOn } from './keepRemovingResult';
+import { DEFAULT_ALLOWLIST, DEFAULT_BLOCKLIST, namedDefaultLists, softwarePolicyDisplayName } from '../softwarePolicyName';
+import { autoUninstallNote, showKeepRemovingOn } from './keepRemovingResult';
 import SoftwareRemovalDialog from './SoftwareRemovalDialog';
 import { knownKeepRemovingAllowed, knownTitleRemovalSummary, useTitleRemovalSummaryVersion } from './TitleRemovalStatus';
 
@@ -76,13 +77,18 @@ async function writeKeepRemoving(write: KeepWrite, titles: SoftwareTitleKey[], o
       ? t('software.titleRemoval.keepOffOne', { name: titles[0]!.name })
       : t('software.titleRemoval.keepOffMany', { formatted: formatNumber(titles.length) });
   const details: string[] = [];
+  // Without a policy no list holds the titles, so there is none to name.
+  if (result?.policyId) details.push(t('software.titleRemoval.onLists', namedDefaultLists(result.lists)));
   if ((result?.cancelled ?? 0) > 0) {
     details.push(t('software.titleRemoval.cancelled', { formatted: formatNumber(result!.cancelled!) }));
   }
+  // A list that uninstalls everything it denies goes on with the titles too.
+  const stillOn = result?.autoUninstallAlreadyOn === true;
+  if (stillOn) details.push(autoUninstallNote(result?.autoUninstallLists, true));
   if (result?.warning) details.push(result.warning);
   showToast(
     details.length > 0
-      ? { type: result?.warning ? 'warning' : 'success', message, detail: details.join(' ') }
+      ? { type: stillOn || result?.warning ? 'warning' : 'success', message, detail: details.join(' ') }
       : { type: 'success', message },
   );
 }
@@ -177,7 +183,7 @@ export function useTitleRemovalActions(ctx: SoftwareTitleActionContext): {
       },
     ];
     if (!canKeep || knownKeepRemovingAllowed(orgId, siteId) === false) return list;
-    // The Default Blocklist belongs to one organization; the API refuses a write with none chosen.
+    // The default lists belong to one organization; the API refuses a write with none chosen.
     const blockedReason = scope === 'all' ? t('software.softwareInventory.chooseOrganizationToChange') : undefined;
     list.push(
       {
@@ -271,7 +277,10 @@ export function useTitleRemovalActions(ctx: SoftwareTitleActionContext): {
               ? t('software.titleRemoval.keepConfirmTitleOne', { name: pendingKeep.titles[0]!.name })
               : t('software.titleRemoval.keepConfirmTitleMany', { formatted: formatNumber(pendingKeep.titles.length) })
           }
-          message={t('software.titleRemoval.keepConfirmMessage')}
+          message={t('software.titleRemoval.keepConfirmMessage', {
+            blocklist: softwarePolicyDisplayName(DEFAULT_BLOCKLIST),
+            allowlist: softwarePolicyDisplayName(DEFAULT_ALLOWLIST),
+          })}
           variant="destructive"
           confirmLabel={t('software.titleRemoval.keepRemoving')}
           isLoading={submitting}

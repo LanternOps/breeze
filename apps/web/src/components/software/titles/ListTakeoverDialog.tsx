@@ -36,8 +36,8 @@ export interface ListTakeoverDialogProps extends AskedAbout {
   onConfirm: () => void;
 }
 
-/** Deny writes the organization's Default Blocklist. */
-const listName = () => softwarePolicyDisplayName(DEFAULT_BLOCKLIST);
+/** Only the Default Blocklist takes devices over from other policies. */
+const takeoverList = () => softwarePolicyDisplayName(DEFAULT_BLOCKLIST);
 /** How many entries a list names; the server names at most as many rules. */
 const NAMED_MAX = 50;
 
@@ -75,7 +75,7 @@ function TakeoverFacts({ facts }: { facts: SoftwareListTakeover }) {
   const { removing, displaced, gainedDeviceCount, storedRuleCount, futureDevices } = facts;
   const policyLabel = ({ name, partnerWide }: SoftwareListTakeover['displaced'][number]) => {
     if (!name) return t('software.softwareInventory.approved.anotherPolicy');
-    return partnerWide ? t('software.policyCoverage.partnerWide', { name: `"${name}"` }) : `"${name}"`;
+    return partnerWide ? t('software.policyCoverage.partnerWide', { name: `"${softwarePolicyDisplayName(name)}"` }) : `"${softwarePolicyDisplayName(name)}"`;
   };
   return (
     <>
@@ -103,7 +103,7 @@ function TakeoverFacts({ facts }: { facts: SoftwareListTakeover }) {
           total={displaced.length}
         />
       )}
-      {gainedDeviceCount > 0 && <p>{t('software.softwareInventory.listQuestion.gained', { policy: listName(), count: gainedDeviceCount, formatted: formatNumber(gainedDeviceCount) })}</p>}
+      {gainedDeviceCount > 0 && <p>{t('software.softwareInventory.listQuestion.gained', { policy: takeoverList(), count: gainedDeviceCount, formatted: formatNumber(gainedDeviceCount) })}</p>}
       {futureDevices && <p>{t('software.softwareInventory.listQuestion.future')}</p>}
       {storedRuleCount > 0 && <p>{t('software.softwareInventory.listQuestion.stored', { count: storedRuleCount, formatted: formatNumber(storedRuleCount) })}</p>}
     </>
@@ -122,10 +122,14 @@ export function ListTakeoverDialog({ question, action, titles, orgId, confirmLab
   const leftOut = takesOver && question.titleCount !== undefined ? chosen - count : 0;
   const takeoverMessage = () =>
     titles.length === 1
-      ? t('software.softwareInventory.listQuestion.takeoverOne', { name: titles[0]!.name, policy: listName() })
-      : t('software.softwareInventory.listQuestion.takeoverMany', { count, formatted: formatNumber(count), policy: listName() });
-  const vendorsMessage = () =>
-    action === 'keep' ? t('software.softwareInventory.listQuestion.vendorsKeep') : t('software.softwareInventory.listQuestion.vendorsDeny');
+      ? t('software.softwareInventory.listQuestion.takeoverOne', { name: titles[0]!.name, policy: takeoverList() })
+      : t('software.softwareInventory.listQuestion.takeoverMany', { count, formatted: formatNumber(count), policy: takeoverList() });
+  const vendorsMessage = (stored: string = DEFAULT_BLOCKLIST) => {
+    const policy = softwarePolicyDisplayName(stored);
+    return action === 'keep'
+      ? t('software.softwareInventory.listQuestion.vendorsKeep', { policy })
+      : t('software.softwareInventory.listQuestion.vendorsDeny', { policy });
+  };
   const removes = action === 'keep' || (takesOver && question.facts.removing.count > 0);
   return (
     <ConfirmDialog
@@ -134,7 +138,7 @@ export function ListTakeoverDialog({ question, action, titles, orgId, confirmLab
       onClose={isLoading ? () => {} : onCancel}
       onConfirm={onConfirm}
       title={takesOver ? t('software.softwareInventory.listQuestion.takeoverTitle') : t('software.softwareInventory.listQuestion.vendorsTitle')}
-      message={takesOver ? takeoverMessage() : vendorsMessage()}
+      message={question.kind === 'otherVendors' ? vendorsMessage(question.policyName) : takeoverMessage()}
       variant={removes ? 'destructive' : 'warning'}
       confirmLabel={confirmLabel}
       isLoading={isLoading}

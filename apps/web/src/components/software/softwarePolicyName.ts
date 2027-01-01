@@ -10,3 +10,13 @@ export function softwarePolicyDisplayName(name: string): string {
   if (name === DEFAULT_BLOCKLIST) return i18n.t('policies:software.policyCoverage.defaultBlocklist');
   return name;
 }
+
+/**
+ * The default lists that an answer about "keep removing" names, quoted and as
+ * the page shows them. A server that names none has only the Default Blocklist.
+ */
+export function namedDefaultLists(lists?: readonly string[]): { count: number; lists: string } {
+  const named = Array.isArray(lists) ? lists.filter((name) => typeof name === 'string' && name !== '') : [];
+  const names = named.length > 0 ? named : [DEFAULT_BLOCKLIST];
+  return { count: names.length, lists: names.map((name) => `"${softwarePolicyDisplayName(name)}"`).join(', ') };
+}
