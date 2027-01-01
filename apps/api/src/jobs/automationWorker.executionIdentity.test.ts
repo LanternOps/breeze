@@ -81,6 +81,7 @@ vi.mock('../services/featureConfigResolver', () => ({
   resolveMaintenanceConfigForDevice: vi.fn(async () => null),
   isInMaintenanceWindow: vi.fn(() => ({ active: false, suppressAutomations: false })),
 }));
+vi.mock('../services/sentry', () => ({ captureException: vi.fn() }));
 vi.mock('../services/maintenanceWindowBatch', () => ({
   checkDeviceMaintenanceWindows: vi.fn(),
   resolveMaintenanceSettingsForDevices: vi.fn(async () => new Map()),
@@ -112,6 +113,7 @@ import {
   scanScheduledAutomations,
 } from '../services/featureConfigResolver';
 import { resolveMaintenanceSettingsForDevices } from '../services/maintenanceWindowBatch';
+import { captureException } from '../services/sentry';
 
 // Schedule triggers accept a scan time only near the current time; pin the
 // clock to this file's fixture slot.
@@ -438,11 +440,13 @@ describe('processTriggerConfigPolicySchedule — ownership clamp keys on the ASS
       .mockReturnValueOnce(chain([{ id: 'fl-parent' }]))
       .mockReturnValueOnce(chain([{ level: 'organization', targetId: 'org-a' }])) // policy assignments
       .mockReturnValueOnce(deviceChain);
-    vi.mocked(resolveMaintenanceSettingsForDevices).mockRejectedValueOnce(new Error('lookup down'));
+    const bulkError = new Error('bulk lookup down');
+    vi.mocked(resolveMaintenanceSettingsForDevices).mockRejectedValueOnce(bulkError);
     vi.mocked(resolveMaintenanceConfigForDevice).mockRejectedValueOnce(new Error('lookup down'))
       .mockRejectedValueOnce(new Error('lookup down'));
 
     expect(await processTriggerConfigPolicySchedule(jobData)).toEqual({ skipped: 'all_devices_in_maintenance' });
+    expect(captureException).toHaveBeenCalledWith(bulkError);
     expect(queueAdd).not.toHaveBeenCalled();
     expect(recordConfigPolicyAutomationRunNotStarted).toHaveBeenCalledWith(expect.objectContaining({
       status: 'failed',

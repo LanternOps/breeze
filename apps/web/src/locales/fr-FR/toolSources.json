@@ -64,10 +64,10 @@
   },
   "detail": {
     "back": "Retour aux sources d’outils",
+    "object": "source d’outils",
     "rediscover": "Redécouvrir les outils",
     "edit": "Modifier",
     "delete": "Supprimer",
-    "deleteTitle": "Supprimer cette source d’outils ?",
     "deleteConfirm": "Ses outils découverts cessent immédiatement d’être proposés à Breeze AI, et ses identifiants enregistrés sont détruits. Cette action est irréversible.",
     "endpoint": "Point de terminaison",
     "specUrl": "Document OpenAPI",
@@ -94,7 +94,6 @@
       "error": "Erreur",
       "disabled": "Désactivée"
     },
-    "refreshFailed": "Cette source d’outils n’a pas pu être relue. Les informations affichées sont peut-être périmées.",
     "stillDiscovering": "La découverte prend plus d’une minute et se poursuit en arrière-plan.",
     "checkAgain": "Vérifier à nouveau"
   },

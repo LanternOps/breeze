@@ -110,12 +110,23 @@ describe('ImpactHelpdeskBand', () => {
     expect(await screen.findByTestId('ai-impact-helpdesk-draft-row')).toHaveTextContent('Helpdesk agent');
   });
 
-  it('shows a dash, not 0%, when no draft was decided', async () => {
+  it('says a rate does not apply, not 0%, when no draft was decided', async () => {
     mockHelpdesk(dto({ draftOutcomes: [draftRow({ acceptanceRate: null, sentUnedited: 0, sentEdited: 0, discarded: 0 })] }));
     render(<ImpactHelpdeskBand window={30} />);
     const row = await screen.findByTestId('ai-impact-helpdesk-draft-row');
     expect(row.textContent).not.toContain('0%');
-    expect(row.textContent).toContain('—');
+    expect(row.textContent).toContain('—Not applicable');
+  });
+
+  it('says cards per ticket and time to decide do not apply without a ticket or a decision, and keeps a zero', async () => {
+    mockHelpdesk(dto({ approvals: [
+      approvalRow({ cardsPerTicket: null, medianMinutesToDecision: null, expiredUndecided: 7 }),
+      approvalRow({ agentId: 'agent-2', cardsPerTicket: 0, medianMinutesToDecision: 0, expiredUndecided: 7 }),
+    ] }));
+    render(<ImpactHelpdeskBand window={30} />);
+    const cells = (await screen.findAllByTestId('ai-impact-helpdesk-approval-row'))
+      .map((r) => [...r.querySelectorAll('td')].slice(2).map((cell) => cell.textContent));
+    expect(cells).toEqual([['—Not applicable', '—Not applicable', '7'], ['0', '0', '7']]);
   });
 
   it('shows an error, not an empty band, when the read fails', async () => {

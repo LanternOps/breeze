@@ -10,7 +10,6 @@
     "errors": {
       "fetch": "Failed to fetch activity"
     },
-    "allEvents": "All Events",
     "events": {
       "connected": "Connected",
       "disconnected": "Disconnected",
@@ -19,15 +18,12 @@
       "policy_override": "Policy Override"
     },
     "peripheralType": "Peripheral type",
-    "allTypes": "All types",
     "types": {
       "usb": "USB",
       "bluetooth": "Bluetooth"
     },
     "vendor": "Vendor",
     "vendorExact": "Vendor (whole name)",
-    "from": "From",
-    "to": "To",
     "period": {
       "lastDay": "Showing the last 24 hours. Choose dates to see other days.",
       "oneDay": "Showing only that day. Choose a first day to see more.",
@@ -35,11 +31,12 @@
       "tooLong": "At most {{days}} days can be shown at once. Choose a shorter period."
     },
     "empty": "No peripheral activity found.",
+    "sortNotHere": "The newest events come first. This list cannot be put in another order yet.",
+    "filterNotHere": "This list can only be filtered by one event type, one peripheral type and one period at a time.",
     "columns": {
-      "occurredAt": "Occurred At",
-      "eventType": "Event Type",
+      "occurredAt": "Occurred at",
       "product": "Product",
-      "serialNumber": "Serial Number",
+      "serialNumber": "Serial number",
       "device": "Device",
       "policy": "Policy"
     },
@@ -55,22 +52,18 @@
       "none": "No policy blocks it there today, so there is nothing to allow. If it is still blocked, the device may not have the current policies yet.",
       "allowIn": "Allow in “{{policy}}”"
     },
-    "pagination": "Showing {{from}}–{{to}} of {{total}}",
-    "prev": "Prev",
     "eventFilterLabel": "Event type"
   },
   "peripheralPoliciesList": {
     "errors": {
       "fetch": "Failed to fetch policies"
     },
-    "allClasses": "All Classes",
     "classes": {
       "storage": "Storage",
       "all_usb": "All USB",
       "bluetooth": "Bluetooth",
       "thunderbolt": "Thunderbolt"
     },
-    "allActions": "All Actions",
     "actions": {
       "allow": "Allow",
       "block": "Block",
@@ -90,16 +83,17 @@
       "offDone": "“{{name}}” is switched off",
       "onDone": "“{{name}}” is switched on"
     },
-    "allStatus": "All Status",
     "createPolicy": "Create Policy",
-    "more": "Showing the first {{shown}} of {{total}} policies. Use the filters to find the others.",
+    "more": "Showing the first {{shown}} of {{total}} policies. The filters look at all of them, the search only at these.",
+    "sortCut": "The list does not hold all policies, so it cannot be sorted.",
+    "search": "Search policies by name",
+    "searchCut": "Search the policies shown here",
+    "filterNotHere": "This list can only be filtered by one device class, one action and one status at a time.",
     "viewOnly": "View only. Your role can view this policy but not change it.",
     "partnerWideOnly": "“{{policy}}” applies to all organizations. Only someone who manages policies for all organizations can change it.",
     "openFailed": "The policy could not be opened",
     "empty": "No peripheral policies found. Create one to get started.",
     "columns": {
-      "deviceClass": "Device Class",
-      "action": "Action",
       "exceptions": "Exceptions",
       "created": "Created"
     },

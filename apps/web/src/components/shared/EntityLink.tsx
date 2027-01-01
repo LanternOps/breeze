@@ -7,7 +7,7 @@ export type EntityKind = 'org' | 'site' | 'device' | 'networkDevice' | 'ticket' 
 
 const ENTITY_PATHS: Record<EntityKind, string> = {
   org: '/organizations',
-  site: '/settings/sites',
+  site: '/sites',
   device: '/devices',
   // A network-discovered asset's read-only page (#14531).
   networkDevice: '/devices/network',

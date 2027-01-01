@@ -21,7 +21,7 @@ vi.mock('../jobs/softwareComplianceWorker', () => ({ scheduleSoftwareComplianceC
 vi.mock('../jobs/softwareRemediationWorker', () => ({ scheduleSoftwareRemediation: vi.fn(async () => 1) }));
 vi.mock('./softwarePolicyService', async (orig) => {
   const actual = await orig<typeof import('./softwarePolicyService')>();
-  return { ...actual, recordSoftwarePolicyAudit: vi.fn(async () => {}) };
+  return { ...actual, recordSoftwarePolicyAudit: vi.fn(async () => {}), markPolicyOutOfForce: vi.fn(async () => {}) };
 });
 vi.mock('./aiToolsSoftwarePolicyAudit', () => ({
   auditSoftwarePolicyToolEvent: vi.fn(),
@@ -417,6 +417,9 @@ describe('the denied titles of an allowlist, through manage_software_policy', ()
     ['stops allowing unknown software, although it removed something before', {}, { allowUnknown: false }],
     ['takes an allow rule away on a strict one', { rules: rules([DENIAL], { allowUnknown: false, software: [{ name: 'Example Notes' }, { name: 'Example Reader' }] }) }, { software: [{ name: 'Example Notes' }] }],
     ['shortens the grace period', {}, { remediationOptions: { ...AUTO, gracePeriod: 1 } }],
+    ['takes a newer denial away beside an older one that removes the title sooner',
+      { rules: rules([{ name: 'Example*', since: '2026-01-01T00:00:00.000Z' }, { name: 'Example Toolbar', since: new Date().toISOString() }]) },
+      { denied: [{ name: 'Example*' }] }],
   ];
   const FREE: Array<[string, Record<string, unknown>]> = [
     ['renames it', { name: 'Renamed' }],

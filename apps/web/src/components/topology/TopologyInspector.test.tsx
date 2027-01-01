@@ -303,3 +303,13 @@ describe('neighbour-cache corroboration in the inspector (#7816, #7817)', () => 
     expect(macs.textContent).not.toMatch(/verified/i);
   });
 });
+
+it('writes the time of the evidence the German way when the console is German', () => {
+  localStorage.setItem('breeze.locale', 'de-DE');
+  try {
+    render(<TopologyInspector graph={topologyGraphFixture()} selection={{ kind: 'node', id: NODE }} canDiagnose onDiagnose={vi.fn()} onClose={vi.fn()} onExpand={vi.fn()} />);
+    expect(screen.getByText(/· 16\.9\.2026, \d{2}:\d{2}:\d{2}$/)).toBeInTheDocument();
+  } finally {
+    localStorage.clear();
+  }
+});

@@ -771,6 +771,38 @@ export async function resolveDeviceTimezone(
     ? opts.partnerTz
     : await resolvePartnerTimezoneForDeviceRow(row?.partnerId ?? null);
 
+  return deviceTimezoneFrom(row, partnerTz);
+}
+
+/**
+ * `resolveDeviceTimezone` for many devices of ONE partner: one read, in the
+ * CALLER'S context like the single-device read. Every requested id gets an
+ * entry; an id the caller cannot see resolves to the partner timezone.
+ */
+export async function resolveDeviceTimezones(
+  deviceIds: string[],
+  partnerTz: string | null,
+): Promise<Map<string, string>> {
+  if (deviceIds.length === 0) return new Map();
+  const rows = await db
+    .select({
+      deviceId: devices.id,
+      siteTimezone: sites.timezone,
+      orgSettings: organizations.settings,
+    })
+    .from(devices)
+    .innerJoin(organizations, eq(devices.orgId, organizations.id))
+    .leftJoin(sites, eq(devices.siteId, sites.id))
+    .where(sql`${devices.id} = ANY(${sql.param(deviceIds)}::uuid[])`);
+  const rowById = new Map(rows.map((row) => [row.deviceId, row]));
+  return new Map(deviceIds.map((id) => [id, deviceTimezoneFrom(rowById.get(id), partnerTz)]));
+}
+
+/** The row-to-timezone step, shared so the single and bulk reads cannot drift. */
+function deviceTimezoneFrom(
+  row: { siteTimezone: string | null; orgSettings: unknown } | undefined,
+  partnerTz: string | null,
+): string {
   const orgTimezone =
     row?.orgSettings && typeof row.orgSettings === 'object'
       ? (row.orgSettings as Record<string, unknown>).timezone
@@ -2706,6 +2738,7 @@ export interface BackupAssignedDevice {
    *  backup_jobs.config_id is NOT NULL. */
   configId: string | null;
   settings: typeof configPolicyBackupSettings.$inferSelect | null;
+  inlineSettings: Record<string, unknown> | null;
   /** One spec per enabled profile selection; null for legacy custom links
    *  (dispatch falls back to the settings row's backupMode/targets). */
   selectionSpecs: BackupSelectionSpec[] | null;
@@ -2971,6 +3004,7 @@ export async function resolveAllBackupAssignedDevices(
       backupSettings: configPolicyBackupSettings,
       featureLinkId: configPolicyEffectiveFeatureLinks.id,
       featurePolicyId: configPolicyEffectiveFeatureLinks.featurePolicyId,
+      inlineSettings: configPolicyEffectiveFeatureLinks.inlineSettings,
       profileSelections: backupProfiles.selections,
       assignmentLevel: configPolicyAssignments.level,
       assignmentTargetId: configPolicyAssignments.targetId,
@@ -3164,6 +3198,7 @@ export async function resolveAllBackupAssignedDevices(
           featureLinkId: row.featureLinkId,
           configId,
           settings: row.backupSettings,
+          inlineSettings: row.inlineSettings as Record<string, unknown> | null,
           selectionSpecs,
           selectionError,
           resolvedTimezone: 'UTC',
@@ -3190,16 +3225,14 @@ export async function resolveAllBackupAssignedDevices(
   // serialized inside a held transaction (which would trip the
   // DB_CONTEXT_HELD_WARN_MS tripwire on large orgs). Device expansion above
   // already happened in the caller's context, so RLS still decided which devices
-  // are in `seen`, and the per-device site/org reads stay caller-scoped.
+  // are in `seen`, and the one bulk site/org read stays caller-scoped.
   const entries = Array.from(seen.values());
   if (entries.length === 0) return [];
 
   const partnerTz = await resolvePartnerTimezoneForOrg(orgId);
-  const timezones = await Promise.all(
-    entries.map((entry) => resolveDeviceTimezone(entry.deviceId, { partnerTz })),
-  );
+  const timezones = await resolveDeviceTimezones(entries.map((entry) => entry.deviceId), partnerTz);
 
-  return entries.map((entry, i) => ({ ...entry, resolvedTimezone: timezones[i]! }));
+  return entries.map((entry) => ({ ...entry, resolvedTimezone: timezones.get(entry.deviceId)! }));
 }
 
 export async function resolveBackupProtectionForDevice(

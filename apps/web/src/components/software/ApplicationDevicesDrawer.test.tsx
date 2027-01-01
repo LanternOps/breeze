@@ -219,6 +219,61 @@ describe('ApplicationDevicesDrawer', () => {
     expect(decodeListFilter(encoded)?.conditions).toContainEqual({ field: 'siteId', operator: 'equals', value: site });
   });
 
+  it('names the application and its publisher in the title, and links each device to its page', async () => {
+    serveDeviceList(listFetch, () => ({ rows: [withSoftware(1, ['15.0'])], total: 1 }));
+    render(<ApplicationDevicesDrawer softwareName="TeamViewer" vendor="TeamViewer Germany GmbH" onClose={() => {}} />);
+    await screen.findAllByText('host-1');
+    const title = screen.getByRole('heading', { name: /Devices with TeamViewer/ });
+    expect(within(title).getByText('Devices with TeamViewer')).toBeInTheDocument();
+    expect(within(title).getByText('by TeamViewer Germany GmbH')).toBeInTheDocument();
+    expect(screen.getAllByRole('link', { name: 'host-1' })[0]).toHaveAttribute('href', `/devices/${uuid(1)}`);
+  });
+
+  it('says so when no device has the application', async () => {
+    serveDeviceList(listFetch, () => ({ rows: [], total: 0 }));
+    render(<ApplicationDevicesDrawer softwareName="Chrome" onClose={() => {}} />);
+    expect(await screen.findByText('No devices found with this software.')).toBeInTheDocument();
+  });
+
+  it.each([
+    [403, 'software-app-devices-list-state-forbidden'],
+    [404, 'software-app-devices-list-state-error'],
+  ])('a list answered with %i shows a refusal, not "no devices", and is never asked again without the site', async (status, state) => {
+    const site = uuid(55);
+    const server = serveDeviceList(listFetch, () => json({ error: 'refused' }, status));
+    render(<ApplicationDevicesDrawer softwareName="Chrome" siteId={site} onClose={() => {}} />);
+    expect(await screen.findByTestId(state)).toBeInTheDocument();
+    expect(screen.queryByText(/no devices found/i)).toBeNull();
+    expect(server.queries.length).toBeGreaterThan(0);
+    for (const query of server.queries) {
+      expect(query.filter?.conditions).toContainEqual({ field: 'siteId', operator: 'equals', value: site });
+    }
+  });
+
+  it('drops a late answer for the site that was shown before', async () => {
+    const answers = new Map<string, (r: Response) => void>();
+    const page = (n: number) => json({
+      data: [withSoftware(n, ['1.0'])],
+      pagination: { page: 1, pageSize: 50, total: 1 },
+      appliedSort: null,
+      evaluatedAt: new Date(0).toISOString(),
+    });
+    listFetch.mockImplementation((url: string, init?: RequestInit) => {
+      if (url !== '/devices/query') return Promise.resolve(json({ error: 'not found' }, 404));
+      return new Promise<Response>((resolve) => {
+        answers.set([uuid(55), uuid(56)].find((id) => String(init?.body).includes(id))!, resolve);
+      });
+    });
+    const { rerender } = render(<ApplicationDevicesDrawer softwareName="Chrome" siteId={uuid(55)} onClose={() => {}} />);
+    await waitFor(() => expect(answers.has(uuid(55))).toBe(true));
+    rerender(<ApplicationDevicesDrawer softwareName="Chrome" siteId={uuid(56)} onClose={() => {}} />);
+    await waitFor(() => expect(answers.has(uuid(56))).toBe(true));
+    await act(async () => answers.get(uuid(56))!(page(2)));
+    await act(async () => answers.get(uuid(55))!(page(1)));
+    expect((await screen.findAllByText('host-2')).length).toBeGreaterThan(0);
+    expect(screen.queryByText('host-1')).toBeNull();
+  });
+
   describe('removal (#14640 W5)', () => {
     const LIST = 'software-app-devices-list';
     const withRemoval = (n: number, status: string | null, reason: string | null = null, deviceStatus = 'online') =>

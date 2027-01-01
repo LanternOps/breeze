@@ -1911,10 +1911,12 @@ async function processTriggerConfigPolicySchedule(
   let maintenanceCheckErrors = 0;
   for (let i = 0; i < allDeviceIds.length; i += MAINTENANCE_READ_CHUNK) {
     const chunk = allDeviceIds.slice(i, i + MAINTENANCE_READ_CHUNK);
-    // A chunk that cannot be read in bulk is read device by device below, so
-    // one unreadable device does not decide for the others.
+    // A chunk that cannot be read in bulk is read device by device below. A
+    // device whose settings cannot be resolved is then left out on its own; an
+    // SQL error in a single read still ends the job.
     const settingsByDevice = await runInSavepoint(() => resolveMaintenanceSettingsForDevices(chunk)).catch((err: unknown) => {
       console.warn(`[AutomationWorker] Bulk maintenance read failed for ${chunk.length} devices, reading them one by one:`, err);
+      captureException(err);
       return null;
     });
     for (const deviceId of chunk) {

@@ -896,9 +896,7 @@ export default function ReportsList({ timezone }: ReportsListProps) {
             )}
             {(entries.length > 0 || narrowed) && (
               <div className="flex flex-wrap items-center gap-3">
-                <div className="flex min-h-10 min-w-0 items-center rounded-md border bg-background px-3 max-sm:w-full">
-                  <SearchBox value={view.q ?? ''} onChange={(q) => narrow({ q: q || undefined })} scope={t('reports.reportsList.search')} testId="reports-search" />
-                </div>
+                <SearchBox framed value={view.q ?? ''} onChange={(q) => narrow({ q: q || undefined })} scope={t('reports.reportsList.search')} testId="reports-search" />
                 <FilterSelect
                   label={t('reports.reportsList.table.type')}
                   value={view.type ?? ''}

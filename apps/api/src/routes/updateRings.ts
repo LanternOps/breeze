@@ -1012,15 +1012,15 @@ updateRingRoutes.get(
         .orderBy(...terms.orderBy);
       return { visible: visible as VisibleCatalogRow[], sources: terms.sources, ringDecisions, approvedByRing };
     };
-    const readView = async () => {
-      const { visible, sources, ringDecisions, approvedByRing } = await overWholeRing(() => readVisible(false));
+    const readView = () => overWholeRing(async () => {
+      const { visible, sources, ringDecisions, approvedByRing } = await readVisible(false);
       const { pageIds, ...totals } = pageOfCatalogView(visible, sources, { limit, offset });
       const rows = pageIds.length === 0 ? [] : await db
         .select({ ...selection, vendor: identity.vendor, inferredOs: catalogLatestOsSql(callerDeviceScope) })
         .from(patches)
         .where(inArray(patches.id, pageIds));
       return { patchList: inOrderOf(pageIds, rows), ...totals, ringDecisions, approvedByRing };
-    };
+    });
 
     if (query.rows) {
       const { visible, sources, ringDecisions, approvedByRing } = await neverAutoPrepare(() => overWholeRing(() => readVisible(true)));

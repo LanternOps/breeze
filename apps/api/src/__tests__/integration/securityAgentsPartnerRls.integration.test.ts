@@ -25,7 +25,7 @@
 import './setup';
 import { describe, expect, it } from 'vitest';
 import { and, eq, inArray } from 'drizzle-orm';
-import { db, withDbAccessContext, withSystemDbAccessContext, type DbAccessContext } from '../../db';
+import { db, runOutsideDbContext, withDbAccessContext, withSystemDbAccessContext, type DbAccessContext } from '../../db';
 import {
   configPolicyAssignments,
   configPolicyFeatureLinks,
@@ -37,6 +37,7 @@ import {
   softwareComplianceStatus,
   softwareDeployments,
   softwarePolicies,
+  softwarePolicyAudit,
 } from '../../db/schema';
 import { encryptSecret } from '../../services/secretCrypto';
 import { ensureBuiltinPackage } from '../../services/builtinDeploymentPackages';
@@ -50,6 +51,8 @@ import {
 import { processCheckPolicy } from '../../jobs/softwareComplianceWorker';
 import { processRemediateDeviceInstall } from '../../jobs/softwareRemediationWorker';
 import { createDevice, createOrganization, createPartner, createSite } from './db-utils';
+import { besideRowsLockedById } from './helpers/complianceRowOrder';
+import { waitForLockWaiter } from './helpers/lockWaiters';
 
 // Every producer (the slot sweep, scheduleSoftwareComplianceCheck) stamps the
 // policy's current approval generation on the job, and the check requires it.
@@ -307,6 +310,28 @@ describe('partner-wide Huntress fan-out — live Postgres (#6960 W02)', () => {
         .from(softwarePolicies).where(eq(softwarePolicies.id, f.policyId)),
     );
     expect(policy).toEqual({ isActive: false, approvalGeneration: f.generation + 1 });
+  });
+
+  it('disabling the vendor beside a pass (#15435): one that writes its audit, and one that locks the rows in its order', async () => {
+    const f = await seed();
+    await withSystemDbAccessContext(() => checkPolicyAtCurrentGeneration(f.policyId));
+    const enable = (enabled: boolean) => withSystemDbAccessContext(() =>
+      updateFeatureLink(f.linkId, { inlineSettings: { version: 1, agents: [{ vendor: 'huntress', enabled }] } }, undefined, undefined, undefined, { securityAgentsArmAuthorized: true }));
+
+    let disabling: Promise<unknown> | undefined;
+    await withSystemDbAccessContext(async () => {
+      await db.update(softwareComplianceStatus).set({ lastChecked: new Date() }).where(eq(softwareComplianceStatus.policyId, f.policyId));
+      disabling = runOutsideDbContext(() => enable(false));
+      disabling.catch(() => {});
+      await waitForLockWaiter('the generator');
+      await db.insert(softwarePolicyAudit).values({ partnerId: f.p.id, policyId: f.policyId, deviceId: f.dev.a, action: 'test', actor: 'system' });
+    });
+    await disabling;
+
+    await enable(true);
+    await besideRowsLockedById(f.policyId, () => enable(false));
+    const [policy] = await withSystemDbAccessContext(() => db.select({ isActive: softwarePolicies.isActive }).from(softwarePolicies).where(eq(softwarePolicies.id, f.policyId)));
+    expect(policy).toEqual({ isActive: false });
   });
 
   it('the sweep deactivates (fail closed) when the catalog package is archived or the link blob is unreadable', async () => {
