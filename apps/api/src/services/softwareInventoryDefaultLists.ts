@@ -26,8 +26,10 @@
  *
  * `approved` and `denied` are filled only when every running server knows them
  * (softwareListAnswersReady.ts). Until then an Approve that would fill one is
- * refused whole, and so is a Deny that only `denied` could hold. A Deny that the
- * Blocklist holds is stored there alone.
+ * refused whole, and so is a Deny that needs `denied` of an allowlist that
+ * decides a device: without the entry the title would stay allowed there. A Deny
+ * on the Blocklist beside an allowlist that decides no device is stored on the
+ * Blocklist alone.
  *
  * A title is the key the inventory list shows: name and vendor, compared
  * case-insensitively, a missing vendor equal to an empty one. Product rules:
@@ -186,7 +188,7 @@ function defaultLists(rows: DefaultListRow[]): Array<{ row: DefaultListRow; mode
  * them, and says whether each uninstalls the title now (`removes`): the
  * workers' own arming of the rule, and never for a protected title.
  */
-export function blocklistRulesStillCovering(rows: DefaultListRow[], plan: DefaultListPlan, title: SoftwareTitleKey): SoftwareTitleCoveringRule[] {
+export function blocklistRulesStillCovering(rows: DefaultListRow[], plan: Pick<DefaultListPlan, 'changed'>, title: SoftwareTitleKey): SoftwareTitleCoveringRule[] {
   const removable = !isProtectedSoftwareTitle(title.name);
   const found = new Map<string, SoftwareTitleCoveringRule>();
   for (const { row, mode } of defaultLists(rows)) {
@@ -312,10 +314,13 @@ function requiredBy(allowlists: DefaultListRow[], title: SoftwareTitleKey, catal
   return null;
 }
 
+/** The existing lists to whose `approved` or `denied` the plan adds an entry. */
+const listsFilled = (rows: DefaultListRow[], plan: DefaultListPlan) =>
+  rows.filter((row) => plan.changed.has(row.id) && addsListEntries(row.rules, plan.changed.get(row.id)!));
+
 /** True when the plan adds an entry to `approved` or `denied`, which an older server would drop. */
 export function fillsListAnswers(rows: DefaultListRow[], plan: DefaultListPlan): boolean {
-  if ((plan.create?.approved ?? []).length > 0) return true;
-  return rows.some((row) => plan.changed.has(row.id) && addsListEntries(row.rules, plan.changed.get(row.id)!));
+  return (plan.create?.approved ?? []).length > 0 || listsFilled(rows, plan).length > 0;
 }
 
 /** Deny. Only active default lists are written; the caller refuses a target that is switched off. */
@@ -798,8 +803,7 @@ export type DefaultListChangeResult =
  * ends the write the same way. A list the write creates is not enforced, so it
  * is not among them.
  *
- * `beforeWrite` (Deny) is the last step before the first write, after every
- * permission: it gets the locked target, the titles that will be denied and the
+ * `beforeWrite` (Deny) is the last of the three, after every permission: it gets the locked target, the titles that will be denied and the
  * existing lists that will hold them, and throws to end the write.
  *
  * A Deny whose titles are all left out (bulk) writes nothing and calls none of
@@ -808,11 +812,17 @@ export type DefaultListChangeResult =
  * An Approve asks neither, and no placement: it links nothing, and it adds no
  * uninstall and no install.
  *
- * Before the first write the running servers are asked a second time, if the
- * change fills `approved` or `denied` (softwareListAnswersReady.ts). `notReady`
- * is the refusal of the first time, when there was one: it stands. When the
- * lists needed no array then and need one now, this answer alone decides: it is
- * the later one. It comes before the permissions, as the first one does.
+ * `notReady` is what the first check of the running servers refused, before any
+ * lock (softwareListAnswersReady.ts). It is read right after the plan, before the
+ * permissions, and it stands: a change that fills `approved` or `denied` is
+ * refused, except a Deny on the Blocklist for which no allowlist that decides a
+ * device needs the entry. That one is stored without the arrays.
+ *
+ * The second check is the last step before the first write, after all three
+ * callbacks, because `onLocked` can wait long for the configuration rows. It is
+ * asked only when the write still fills an array, so a request asks at most
+ * twice, and not ready refuses the request whatever list it goes to. When the
+ * lists needed no array at the first check and need one now, it alone decides.
  */
 export async function applyDefaultListChange(
   tx: DefaultListTx,
@@ -849,11 +859,13 @@ export async function applyDefaultListChange(
     action, rows, titles: params.titles, facts, ...(placement ? { denial: denialPlan(placement, fill) } : {}),
   });
   let plan = planWith(true);
-  if (fillsListAnswers(rows, plan)) {
-    const notReady = params.notReady ?? await listAnswersNotReadyUnderLock();
-    // The Blocklist alone can hold a Deny. Nothing else is stored by halves.
-    if (notReady && placement?.list !== 'blocklist') return { refused: notReady };
-    if (notReady) plan = planWith(false);
+  if (params.notReady && fillsListAnswers(rows, plan)) {
+    // The Blocklist alone can hold a Deny, where no device follows an allowlist that would stay without it.
+    if (placement?.list !== 'blocklist') return { refused: params.notReady };
+    for (const row of listsFilled(rows, plan)) {
+      if ((await devicesDecidedBy(orgId, row.id)).size > 0) return { refused: params.notReady };
+    }
+    plan = planWith(false);
   }
   if (action === 'approve') {
     const refusal = approveRefusal(rows, plan.results);
@@ -878,6 +890,12 @@ export async function applyDefaultListChange(
     if (refusal) return { refused: refusal };
   }
   if (action === 'deny') await params.beforeWrite?.(plan.target, denied, plan.deniedOn ?? []);
+
+  // Nothing that can wait may stand between this answer and the first write.
+  if (fillsListAnswers(rows, plan)) {
+    const notReady = await listAnswersNotReadyUnderLock();
+    if (notReady) return { refused: notReady };
+  }
 
   for (const [rowId, rules] of plan.changed) {
     await tx

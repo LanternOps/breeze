@@ -95,7 +95,7 @@ describe('the approval card names the policies, the devices and the rules that w
 
   it('approve says where the answer is recorded and that nothing else changes', () => {
     const text = card({ ...deny, action: 'approve' })!;
-    expect(text).toMatch(/^Approves "Zoom" in "Acme Dental": it is allowed on the Default Allowlist if the organization uses one, and recorded as approved on the Default Blocklist, beside the denied applications\./);
+    expect(text).toMatch(/^Approves "Zoom" in "Acme Dental": it is allowed on the Default Allowlist if the organization uses one, and recorded as approved on the Default Blocklist if there is one, beside the denied applications\./);
     expect(text).toMatch(/Nothing is installed or uninstalled\.$/);
   });
 

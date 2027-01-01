@@ -87,7 +87,7 @@ export function describeDenyImpact(input: Record<string, unknown>, orgName: stri
 /** What an Approve does. It changes no device and no other title, so there is nothing to read for it (#15443). */
 export function describeApproveImpact(input: Record<string, unknown>, orgName: string | null | undefined): string {
   return `Approves ${titleInWords(input)} in ${quoted(orgName) ?? 'this organization'}: it is allowed on the Default Allowlist if the organization uses one,`
-    + ' and recorded as approved on the Default Blocklist, beside the denied applications. Without either list a Default Blocklist is created for the record,'
+    + ' and recorded as approved on the Default Blocklist if there is one, beside the denied applications. Without either list a Default Blocklist is created for the record,'
     + ' which applies to no device. Every denial of its own leaves the default lists, and its queued automatic uninstalls are cancelled. Nothing is installed or uninstalled.';
 }
 

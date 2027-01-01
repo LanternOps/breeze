@@ -547,16 +547,31 @@ describe('applyDefaultListChange', () => {
       expect(updates).toEqual([]);
     });
 
-    it('a Deny on the blocklist is stored without the array; one that needs the array is refused', async () => {
-      vi.mocked(listAnswersNotReadyUnderLock).mockResolvedValue(notReady);
+    it('of a Deny it comes after every step that can wait, right before the first write, and refuses it', async () => {
+      const { tx, order, updates } = fakeTx({ locked: [allowlist([{ name: 'Zoom' }]), blocklist([])] });
+      const step = <T>(name: string, answer: T) => async () => { order.push(name); return answer; };
+      const hooks = { onLocked: step('onLocked', null), onChange: step('onChange', null), beforeWrite: step('beforeWrite', undefined) };
+      const locked = ['advisoryLock', 'lockRows:no key update', 'onLocked', 'onChange', 'beforeWrite', 'ready?'];
+      vi.mocked(listAnswersNotReadyUnderLock).mockImplementationOnce(step('ready?', notReady));
+      expect(await run(tx, 'deny', hooks)).toEqual({ refused: notReady });
+      expect(order).toEqual(locked);
+      expect(updates).toEqual([]);
+      // Ready: the very next statement writes.
+      order.length = 0;
+      vi.mocked(listAnswersNotReadyUnderLock).mockImplementationOnce(step('ready?', null));
+      expect(await run(tx, 'deny', hooks)).toMatchObject({ applied: { target: { id: 'block-1' } } });
+      expect(order).toEqual([...locked, 'update', 'update']);
+    });
+
+    it('refused the first time: a Deny on the blocklist is stored without the array, one that needs the array is refused', async () => {
       const first = fakeTx({ locked: [allowlist([{ name: 'Zoom' }]), blocklist([])] });
-      expect(await run(first.tx, 'deny')).toMatchObject({ applied: { target: { id: 'block-1' } } });
+      expect(await run(first.tx, 'deny', { notReady })).toMatchObject({ applied: { target: { id: 'block-1' } } });
       expect(first.updates.map((update) => Object.keys(update.set.rules as object))).toEqual([['software', 'allowUnknown'], ['software']]);
       vi.mocked(checkDefaultListPlacement).mockResolvedValue({ ok: false, body: { winners: [{ policyId: 'allow-1' }] } });
       const second = fakeTx({ locked: [allowlist([])] });
-      expect(await run(second.tx, 'deny')).toEqual({ refused: notReady });
+      expect(await run(second.tx, 'deny', { notReady })).toEqual({ refused: notReady });
       expect(second.updates).toEqual([]);
-      vi.mocked(listAnswersNotReadyUnderLock).mockResolvedValue(null);
+      expect(listAnswersNotReadyUnderLock).not.toHaveBeenCalled();
     });
 
     it('the answer of the first check stands: it is not asked again', async () => {

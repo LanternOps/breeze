@@ -4,7 +4,7 @@
  * production routes and the real compliance pass:
  *  - both answers stay stored whatever list the organization uses, in either order;
  *  - nothing is added to `approved` or `denied` while an older server may run,
- *    and no answer is made weaker by that;
+ *    and no answer is made weaker by that, also on the devices of a second list;
  *  - a Deny on the Default Allowlist asks for the same rights as one on the blocklist;
  *  - "all matching" and the write agree, and "keep removing" stays off the allowlist.
  */
@@ -223,12 +223,23 @@ describe('while an older server may run', () => {
     await list('Allowlist', allow);
     await list('Blocklist', block, atOrg());
   };
+  /** The allowlist at `site` with a device of its own there, the blocklist at the organization. */
+  const twoSites = (allow: Partial<SoftwarePolicyRulesDefinition>, ownDevice = true) => async () => {
+    if (ownDevice) await device([APP], w.siteA2.id);
+    await list('Allowlist', { allowUnknown: true, ...allow }, { level: 'site', targetId: w.siteA2.id });
+    await list('Blocklist', {}, atOrg());
+  };
+  const PERMITS = { software: [{ ...APP, permittedOnly: true }] };
   type Lists = [blocklist: unknown, allowlist: unknown];
   const [T, ON] = [APP.name, { software: [APP] }];
   const refused = 'refused' as const;
 
-  /** answer, list state, the lists after it with every server ready, and with an older one ('refused' = nothing stored). */
-  const TABLE: Array<['approve' | 'deny' | 'clear', string, () => Promise<unknown>, Lists, Lists | typeof refused]> = [
+  /**
+   * answer, list state, the lists after it with every server ready, with an older
+   * one, and with an older one that only the check before the write sees, if that
+   * is not the same ('refused' = nothing stored).
+   */
+  const TABLE: Array<['approve' | 'deny' | 'clear', string, () => Promise<unknown>, Lists, Lists | typeof refused, (typeof refused)?]> = [
     ['approve', 'no list', async () => undefined, [{ software: [], approved: [T] }, null], refused],
     ['approve', 'a blocklist', blocklist(), [{ software: [], approved: [T] }, null], refused],
     ['approve', 'a blocklist that denies it', blocklist(ON), [{ software: [], approved: [T] }, null], refused],
@@ -240,13 +251,16 @@ describe('while an older server may run', () => {
     ['deny', 'a blocklist that approves it', blocklist({ approved: [APP] }), [{ software: [T] }, null], [{ software: [T] }, null]],
     ['deny', 'an allowlist that decides', allowlist(), [null, { software: [], denied: [T] }], refused],
     ['deny', 'an allowlist that decides and permits it', allowlist({ software: [{ ...APP, permittedOnly: true }] }), [null, { software: [], denied: [T] }], refused],
-    ['deny', 'both, the blocklist decides', both({}, { software: [{ ...APP, permittedOnly: true }] }), [{ software: [T] }, { software: [], denied: [T] }], [{ software: [T] }, { software: [] }]],
+    ['deny', 'both, the blocklist decides', both({}, PERMITS), [{ software: [T] }, { software: [], denied: [T] }], [{ software: [T] }, { software: [] }], refused],
+    ['deny', 'both, each decides a site, and the allowlist permits it', twoSites(PERMITS), [{ software: [T] }, { software: [], denied: [T] }], refused],
+    ['deny', 'both, each decides a site, and the allowlist denies it already', twoSites({ denied: [APP] }), [{ software: [T] }, { software: [], denied: [T] }], [{ software: [T] }, { software: [], denied: [T] }]],
+    ['deny', 'both, the allowlist is assigned to a site without a device', twoSites(PERMITS, false), [{ software: [T] }, { software: [], denied: [T] }], [{ software: [T] }, { software: [] }], refused],
     ['clear', 'both, in both arrays', both({ approved: [APP] }, { denied: [APP] }), [{ software: [] }, { software: [] }], [{ software: [] }, { software: [] }]],
   ];
-  const cases = TABLE.flatMap(([answer, state, make, ready, old]) => [
+  const cases = TABLE.flatMap(([answer, state, make, ready, old, late]) => [
     [answer, state, 'ready', make, ready, [READY]] as const,
     [answer, state, 'not ready', make, old, [OLD]] as const,
-    [answer, state, 'not ready at the second check', make, old, [READY, OLD]] as const,
+    [answer, state, 'not ready at the second check', make, late ?? old, [READY, OLD]] as const,
   ]);
 
   it.each(cases)('%s with %s, %s', async (answer, _state, _when, make, expected, answers) => {
@@ -261,6 +275,44 @@ describe('while an older server may run', () => {
     const { status, body } = await act();
     expect(status, JSON.stringify(body)).toBeLessThan(300);
     expect([await names('Blocklist'), await names('Allowlist')]).toEqual(expected);
+  });
+
+  // "Keep removing" refuses a permitted title by another code, so its title is one that the allowlist does not name.
+  const [, ALREADY, NAMED_NOWHERE] = DENIED as [Title, Title, Title];
+  it.each([
+    ['a bulk Deny of which one title is denied there already', () => bulk('deny', [ALREADY, APP])],
+    ['"keep removing"', () => post('/keep-removing', { titles: [NAMED_NOWHERE] })],
+    ['a removal with "keep removing"', (id: string) => post('/remove', { ...NAMED_NOWHERE, deviceIds: [id], keepRemoving: true })],
+  ] as Array<[string, (id: string) => ReturnType<typeof post>]>)('each list decides a site: %s is refused whole', async (_name, act) => {
+    const id = await device([APP, ALREADY, NAMED_NOWHERE]);
+    await twoSites({ ...PERMITS, denied: [ALREADY] } as never)();
+    say(OLD);
+    const { status, body } = await storesNothing(() => act(id));
+    expect({ status, body }).toMatchObject({ status: 409, body: { code: NOT_READY.code } });
+  });
+
+  it.each([
+    ['the blocklist', () => both({}, PERMITS)(), 'Blocklist'],
+    ['the allowlist', () => list('Allowlist', {}, atSite()), 'Allowlist'],
+  ] as const)('an older server that starts while a Deny on %s waits for a configuration policy is seen: refused, nothing stored', async (_name, make, kind) => {
+    await device();
+    await make();
+    let older = false;
+    say(async () => (older ? OLD : READY));
+    const before = await everything();
+    let answer!: ReturnType<typeof single>;
+    await getTestDb().transaction(async (tx) => {
+      await tx.execute(sql`SELECT id FROM configuration_policies WHERE name = ${`Default ${kind} Config`} FOR UPDATE`);
+      answer = single('deny');
+      await vi.waitFor(async () => {
+        const waiting = await getTestDb().execute(sql`SELECT 1 FROM pg_stat_activity WHERE datname = current_database() AND cardinality(pg_blocking_pids(pid)) > 0`);
+        expect(waiting.length).toBeGreaterThan(0);
+      }, { timeout: 15_000, interval: 20 });
+      older = true;
+    });
+    expect(await answer).toEqual({ status: 409, body: NOT_READY });
+    expect(servers.asked).toBe(2);
+    expect(await everything()).toEqual(before);
   });
 
   it.each(['old_process', 'no_process', 'no_worker', 'unreadable', 'too_soon'] as const)('every reason is the same refusal, and names no server: %s', async (reason) => {
