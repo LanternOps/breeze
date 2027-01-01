@@ -436,7 +436,6 @@
     "errors": {
       "flag": "Failed to flag session",
       "unflag": "Failed to unflag session",
-      "load": "Failed to load sessions.",
       "organizations": "The organizations could not be loaded, so not all of them can be chosen here.",
       "users": "The users could not be loaded, so no user can be chosen here.",
       "loadTranscript": "Failed to load the session transcript."
@@ -450,6 +449,8 @@
     "from": "From",
     "to": "To",
     "flaggedOnly": "Flagged only",
+    "label": "End-user sessions",
+    "object": "sessions",
     "columns": {
       "started": "Started",
       "title": "Title",
@@ -460,8 +461,6 @@
     "untitled": "Untitled",
     "flagged": "Flagged",
     "empty": "No client AI sessions match the filters",
-    "pagination": "{{from}}–{{to}} of {{total}}",
-    "prev": "Prev",
     "transcriptTitle": "Session transcript",
     "untitledSession": "Untitled session",
     "flagReason": "Flag reason: {{reason}}",

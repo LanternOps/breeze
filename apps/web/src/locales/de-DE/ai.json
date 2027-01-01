@@ -436,7 +436,6 @@
     "errors": {
       "flag": "Sitzung konnte nicht markiert werden",
       "unflag": "Sitzungsmarkierung konnte nicht aufgehoben werden",
-      "load": "Sitzungen konnten nicht geladen werden.",
       "organizations": "Die Organisationen konnten nicht geladen werden, daher stehen hier nicht alle zur Auswahl.",
       "users": "Die Benutzer konnten nicht geladen werden, daher kann hier kein Benutzer gewählt werden.",
       "loadTranscript": "Sitzungstranskript konnte nicht geladen werden."
@@ -450,6 +449,8 @@
     "from": "Von",
     "to": "Bis",
     "flaggedOnly": "Nur markierte",
+    "label": "Sitzungen der Endbenutzer",
+    "object": "Sitzungen",
     "columns": {
       "started": "Gestartet",
       "title": "Titel",
@@ -460,8 +461,6 @@
     "untitled": "Unbenannt",
     "flagged": "Markiert",
     "empty": "Keine Kunden-KI-Sitzungen entsprechen den Filtern",
-    "pagination": "{{from}}–{{to}} von {{total}}",
-    "prev": "Zurück",
     "transcriptTitle": "Sitzungstranskript",
     "untitledSession": "Unbenannte Sitzung",
     "flagReason": "Grund für Markierung: {{reason}}",

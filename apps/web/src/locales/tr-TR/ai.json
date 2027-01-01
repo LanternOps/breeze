@@ -436,7 +436,6 @@
     "errors": {
       "flag": "Oturum işaretlenemedi",
       "unflag": "Oturumun işareti kaldırılamadı",
-      "load": "Oturumlar yüklenemedi.",
       "organizations": "Kuruluşlar yüklenemedi; bu nedenle burada hepsi seçilemiyor.",
       "users": "Kullanıcılar yüklenemedi; bu nedenle burada kullanıcı seçilemiyor.",
       "loadTranscript": "Oturum dökümü yüklenemedi."
@@ -450,6 +449,8 @@
     "from": "Gönderen",
     "to": "Kime",
     "flaggedOnly": "Yalnızca işaretlendi",
+    "label": "Son kullanıcı oturumları",
+    "object": "oturum",
     "columns": {
       "started": "Başlatıldı",
       "title": "Başlık",
@@ -460,8 +461,6 @@
     "untitled": "Başlıksız",
     "flagged": "İşaretlendi",
     "empty": "Filtrelerle eşleşen istemci AI oturumu yok",
-    "pagination": "{{from}}–{{to}} / {{total}}",
-    "prev": "Önceki",
     "transcriptTitle": "Oturum transkripti",
     "untitledSession": "Başlıksız oturum",
     "flagReason": "İşaretleme nedeni: {{reason}}",

@@ -436,7 +436,6 @@
     "errors": {
       "flag": "No se pudo marcar la sesión",
       "unflag": "No se pudo desmarcar la sesión",
-      "load": "No se pudieron cargar las sesiones.",
       "organizations": "No se pudieron cargar las organizaciones, por lo que aquí no se pueden elegir todas.",
       "users": "No se pudieron cargar los usuarios, por lo que aquí no se puede elegir ninguno.",
       "loadTranscript": "No se pudo cargar la transcripción de la sesión."
@@ -450,6 +449,8 @@
     "from": "De",
     "to": "A",
     "flaggedOnly": "Sólo marcado",
+    "label": "Sesiones de usuarios finales",
+    "object": "sesiones",
     "columns": {
       "started": "Iniciado",
       "title": "Título",
@@ -460,8 +461,6 @@
     "untitled": "Sin título",
     "flagged": "Marcado",
     "empty": "Ninguna sesión de cliente AI coincide con los filtros",
-    "pagination": "{{from}}–{{to}} de {{total}}",
-    "prev": "Anterior",
     "transcriptTitle": "Transcripción de la sesión",
     "untitledSession": "Sesión sin título",
     "flagReason": "Motivo de la bandera: {{reason}}",

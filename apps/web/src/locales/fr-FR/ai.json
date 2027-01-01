@@ -436,7 +436,6 @@
     "errors": {
       "flag": "Impossible de signaler la session",
       "unflag": "Impossible de retirer le signalement de la session",
-      "load": "Impossible de charger les sessions.",
       "organizations": "Impossible de charger les organisations : elles ne peuvent donc pas toutes être choisies ici.",
       "users": "Impossible de charger les utilisateurs : aucun ne peut donc être choisi ici.",
       "loadTranscript": "Impossible de charger la transcription de la session."
@@ -450,6 +449,8 @@
     "from": "De",
     "to": "À",
     "flaggedOnly": "Uniquement les sessions signalées",
+    "label": "Sessions des utilisateurs finaux",
+    "object": "sessions",
     "columns": {
       "started": "Démarré",
       "title": "Titre",
@@ -460,8 +461,6 @@
     "untitled": "Sans titre",
     "flagged": "Signalée",
     "empty": "Aucune session d’IA client ne correspond aux filtres",
-    "pagination": "{{from}}–{{to}} de {{total}}",
-    "prev": "Précédent",
     "transcriptTitle": "Transcription de la session",
     "untitledSession": "Session sans titre",
     "flagReason": "Motif du signalement : {{reason}}",

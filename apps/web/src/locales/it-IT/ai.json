@@ -436,7 +436,6 @@
     "errors": {
       "flag": "Impossibile segnalare la sessione",
       "unflag": "Impossibile rimuovere la segnalazione dalla sessione",
-      "load": "Impossibile caricare le sessioni.",
       "organizations": "Impossibile caricare le organizzazioni: qui non è quindi possibile sceglierle tutte.",
       "users": "Impossibile caricare gli utenti: qui non è quindi possibile sceglierne uno.",
       "loadTranscript": "Impossibile caricare la trascrizione della sessione."
@@ -450,6 +449,8 @@
     "from": "Da",
     "to": "A",
     "flaggedOnly": "Solo segnalate",
+    "label": "Sessioni degli utenti finali",
+    "object": "sessioni",
     "columns": {
       "started": "Inizio",
       "title": "Titolo",
@@ -460,8 +461,6 @@
     "untitled": "Senza titolo",
     "flagged": "Segnalata",
     "empty": "Nessuna sessione AI cliente corrisponde ai filtri",
-    "pagination": "{{from}}–{{to}} di {{total}}",
-    "prev": "Prec",
     "transcriptTitle": "Trascrizione sessione",
     "untitledSession": "Sessione senza titolo",
     "flagReason": "Motivo segnalazione: {{reason}}",

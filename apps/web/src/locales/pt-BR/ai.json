@@ -436,7 +436,6 @@
     "errors": {
       "flag": "Falha ao sinalizar a sessão",
       "unflag": "Falha ao remover a sinalização da sessão",
-      "load": "Falha ao carregar as sessões.",
       "organizations": "Não foi possível carregar as organizações, por isso nem todas podem ser escolhidas aqui.",
       "users": "Não foi possível carregar os usuários, por isso nenhum pode ser escolhido aqui.",
       "loadTranscript": "Falha ao carregar a transcrição da sessão."
@@ -450,6 +449,8 @@
     "from": "De",
     "to": "Até",
     "flaggedOnly": "Somente sinalizadas",
+    "label": "Sessões de usuários finais",
+    "object": "sessões",
     "columns": {
       "started": "Iniciada",
       "title": "Título",
@@ -460,8 +461,6 @@
     "untitled": "Sem título",
     "flagged": "Sinalizada",
     "empty": "Nenhuma sessão de IA do cliente corresponde aos filtros",
-    "pagination": "{{from}}–{{to}} de {{total}}",
-    "prev": "Anterior",
     "transcriptTitle": "Transcrição da sessão",
     "untitledSession": "Sessão sem título",
     "flagReason": "Motivo da sinalização: {{reason}}",
