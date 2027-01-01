@@ -1445,6 +1445,7 @@
       "requestMetadata": "Solicitar metadatos",
       "fields": {
         "timestamp": "Marca de tiempo:",
+        "organization": "Organización:",
         "action": "Acción:",
         "resource": "Recurso:",
         "details": "Detalles:",

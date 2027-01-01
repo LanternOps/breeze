@@ -31,3 +31,16 @@ export function usePageItemName(name: string | null | undefined): void {
     };
   }, [trimmed, namePage]);
 }
+
+/**
+ * For the page of a ticket, an alert or a site: whose the item is, once the page
+ * has read it, so that "Recently viewed" can say so. Call it beside the name;
+ * it asks for nothing. Pass `undefined` while the item is loading.
+ */
+export function usePageItemOrg(orgId: string | null | undefined): void {
+  const setPageOrg = useRecentsStore((s) => s.setPageOrg);
+
+  useEffect(() => {
+    if (orgId) setPageOrg(`${window.location.pathname}${window.location.search}`, orgId);
+  }, [orgId, setPageOrg]);
+}
