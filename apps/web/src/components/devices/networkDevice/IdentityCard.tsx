@@ -191,10 +191,12 @@ export function IdentityCard({
               {firstSeen ?? (extras.firstSeenAt ? unknown : notReported)}
             </dd>
           </div>
+          {/* The worker stores an empty list also for a scan that did not say how it found the asset. */}
           <Field
             label={t('networkDeviceDetailPage.fields.discoveryMethods')}
-            value={discoveryMethods.length > 0 ? discoveryMethods.join(', ') : none}
+            value={discoveryMethods.length > 0 ? discoveryMethods.join(', ') : notReported}
           />
+          {/* The answer holds no profile for an asset no scan found and for one whose profile it leaves out alike. */}
           <Field
             label={t('networkDeviceDetailPage.fields.discoveryProfile')}
             value={asset.profileName && asset.profileId && can('devices', 'read') ? (
@@ -205,7 +207,7 @@ export function IdentityCard({
               >
                 {asset.profileName}
               </a>
-            ) : (asset.profileName || (asset.profileId ? unknown : none))}
+            ) : (asset.profileName || unknown)}
           />
           <div className="col-span-2" data-testid="network-detail-sys-object-id">
             <dt className="text-xs text-muted-foreground">{t('networkDeviceDetailPage.fields.sysObjectId')}</dt>

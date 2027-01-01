@@ -198,10 +198,10 @@ describe('IdentityCard — a fact that is missing', () => {
     expect(screen.queryByTestId('network-detail-copy-ip')).toBeNull();
   });
 
-  it('says None for an asset that no scan found and no profile holds', () => {
+  it('does not claim that no method or no profile found the asset when the answer holds none', () => {
     renderIdentity({ discoveryMethods: [], profileId: null, profileName: null }, { siteId: null, siteName: null });
-    expect(fact('Discovery methods')).toBe('None');
-    expect(fact('Discovery profile')).toBe('None');
+    expect(fact('Discovery methods')).toBe('—Not reported');
+    expect(fact('Discovery profile')).toBe('Unknown');
     expect(fact('Site')).toBe('None');
   });
 

@@ -34,11 +34,16 @@ function LoadingLine() {
  * printer that reported two serial numbers is two rows: each is a different
  * physical device whose counter must not be differenced against the other.
  */
-export function PrinterUsageTable({ orgs, siteIds, days, loading = false }: {
+export function PrinterUsageTable({ orgs, siteIds, days, truncated = false, loading = false }: {
   orgs: readonly PrinterUsageOrg[];
   /** The site of a printer by asset id: the report names the site only. */
   siteIds?: ReadonlyMap<string, string>;
   days: number;
+  /**
+   * The report was cut (`truncated` of the usage answer, which does not say
+   * which part): replacements may be missing, so nothing claims all of them.
+   */
+  truncated?: boolean;
   loading?: boolean;
 }) {
   const { t } = useTranslation('monitoring');
@@ -47,7 +52,7 @@ export function PrinterUsageTable({ orgs, siteIds, days, loading = false }: {
   const orgTotal = (org: PrinterUsageOrg) => [
     t('printers.usage.orgTotal.pages', { count: org.totalPages, formatted: formatNumber(org.totalPages) }),
     t('printers.usage.orgTotal.printers', { count: org.printerCount, formatted: formatNumber(org.printerCount) }),
-    t('printers.usage.orgTotal.replaced', { count: org.replacements, formatted: formatNumber(org.replacements) }),
+    ...(truncated ? [] : [t('printers.usage.orgTotal.replaced', { count: org.replacements, formatted: formatNumber(org.replacements) })]),
   ].join(', ');
 
   const renderName = (row: PrinterUsageRow) => (
@@ -67,7 +72,7 @@ export function PrinterUsageTable({ orgs, siteIds, days, loading = false }: {
     : <MissingValue reason="unknown" />);
 
   const renderReplaced = (row: PrinterUsageRow) => (row.replaced.length === 0
-    ? <MissingValue reason="none" />
+    ? <MissingValue reason={truncated ? 'unknown' : 'none'} />
     : (
       <div className="space-y-0.5">
         {row.replaced.map((r) => (

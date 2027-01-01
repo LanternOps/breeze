@@ -129,9 +129,22 @@ describe('a patch cell without a value says why', () => {
     for (const id of COUNTS) {
       expect(text(id, row(base)), id).toBe('—Not reported');
       expect(text(id, row({ ...base, compliant: true, lastScannedAt: '2026-12-01T10:00:00Z' })), id).toBe('0');
-      // A stale container image alone is no patch scan.
-      expect(text(id, row({ ...base, compliant: false, staleImages: 1 })), id).toBe('—Not reported');
     }
+  });
+
+  it('a device open for an old container image alone may or may not have been scanned: its zeros are unknown', () => {
+    const imageOnly = { ...base, compliant: false, staleImages: 1 };
+    for (const id of COUNTS) {
+      expect(text(id, row(imageOnly)), id).toBe('Unknown');
+      expect(text(id, row({ ...imageOnly, lastScannedAt: '2026-12-01T10:00:00Z' })), id).toBe('0');
+      // A clean scan can leave no scan time.
+      expect(text(id, row({ ...base, compliant: true })), id).toBe('0');
+    }
+  });
+
+  it('with a patch outstanding, a zero in another column is a count, also without a scan time', () => {
+    const open = row({ ...base, compliant: false, pending: 1, os: 1 });
+    expect([text('patchOs', open), text('patchThirdParty', open)]).toEqual(['1', '0']);
   });
 
   it('tells a device that needs no reboot from one that did not say', () => {

@@ -27,6 +27,7 @@ const row = (id: string, over: Record<string, unknown> = {}) => ({
   status: 'disconnected',
   startedAt: '2026-02-08T10:00:00.000Z',
   durationSeconds: 60,
+  bytesTransferred: null,
   createdAt: '2026-02-08T10:00:00.000Z',
   device: { hostname: `host-${id}`, osType: 'linux' },
   user: { name: 'Alex', email: 'alex@example.com' },
@@ -278,6 +279,9 @@ describe('SessionHistory dates are those of the viewer', () => {
   });
 });
 
+// Rows and sums as `GET /remote/sessions/history` sends them: a row's bytes are
+// null for 0 bytes and for no count alike, and the sum and the average of the
+// durations are 0, not null, when no session has one.
 describe('SessionHistory says why a value is missing', () => {
   const cells = async (over: Record<string, unknown>, stats: Record<string, unknown> = {}) => {
     fetchMock.mockImplementation(async () => answer([row('a', { bytesTransferred: 2048, ...over })], 1, { totalBytesTransferred: 2048, ...stats }));
@@ -287,14 +291,14 @@ describe('SessionHistory says why a value is missing', () => {
   };
 
   it('no duration was reported, and the bytes of a row without them are unknown', async () => {
-    const line = await cells({ durationSeconds: null, bytesTransferred: null }, { totalBytesTransferred: null });
+    const line = await cells({ durationSeconds: null, bytesTransferred: null }, { totalDurationSeconds: 0, avgDurationSeconds: 0, totalBytesTransferred: null });
     expect(line.slice(4, 6)).toEqual(['—Not reported', 'Unknown']);
-    expect(screen.getByTestId('session-stats')).toHaveTextContent('Data Transferred—Not reported');
+    expect(screen.getByTestId('session-stats')).toHaveTextContent('Total Duration<1sAverage Duration<1sData Transferred—Not reported');
   });
 
-  it('a zero is a value', async () => {
-    const line = await cells({ durationSeconds: 0, bytesTransferred: 0 }, { totalBytesTransferred: 0 });
-    expect(line.slice(4, 6)).toEqual(['<1s', '0 B']);
+  it('a session of 0 bytes: the row cannot tell, and the total is 0 B', async () => {
+    const line = await cells({ durationSeconds: 0, bytesTransferred: null }, { totalDurationSeconds: 0, avgDurationSeconds: 0, totalBytesTransferred: 0 });
+    expect(line.slice(4, 6)).toEqual(['<1s', 'Unknown']);
     expect(screen.getByTestId('session-stats')).toHaveTextContent('Data Transferred0 B');
   });
 

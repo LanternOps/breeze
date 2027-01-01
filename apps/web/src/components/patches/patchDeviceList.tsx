@@ -297,8 +297,9 @@ export function patchComplianceColumns(t: T): ListColumn<DeviceRow>[] {
       const patch = patchProjection(row);
       if (!patch) return NOT_APPLICABLE;
       const value = patch[key] ?? 0;
-      // No patch scan counted anything; after a scan, 0 is a count.
-      if (value === 0 && (patch.compliant === null || hasNoPatchData(patch))) return NOT_REPORTED;
+      if (value === 0 && patch.compliant === null) return NOT_REPORTED;
+      // Open for an old container image alone: the answer does not say whether a patch scan measured this 0.
+      if (value === 0 && hasNoPatchData(patch)) return UNKNOWN;
       const testId = `compliance-${row.id}-${key}`;
       if (value === 0) return <span className="tabular-nums text-muted-foreground" data-testid={testId}>{value}</span>;
       return tone
