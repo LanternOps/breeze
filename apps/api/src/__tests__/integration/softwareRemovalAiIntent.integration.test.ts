@@ -524,11 +524,11 @@ describe('AI deny: the facts, the code and the approval (#15430, real Postgres, 
     const read = (input: Record<string, unknown>, who: Parameters<typeof resolveInventoryDenialFacts>[3] = reach) => resolveInventoryDenialFacts(TOOL, input, f.orgId, who);
     for (const input of [denyInput(), removeInput(f, [f.d1], { keepRemoving: true })]) {
       expect(await read(input)).toMatchObject({ takeover: { gainedDeviceCount: 3 } });
-      expect(await read(input, { canAccessOrg: () => false })).toBeNull();
-      expect(await read(input, { canAccessOrg: () => true, allowedSiteIds: [randomUUID()] })).toBeNull();
-      expect(await read(input, { canAccessOrg: () => true, allowedDeviceIds: [f.d1] })).toBeNull();
+      expect(await read(input, { ...reach, canAccessOrg: () => false })).toBeNull();
+      expect(await read(input, { ...reach, allowedSiteIds: [randomUUID()] })).toBeNull();
+      expect(await read(input, { ...reach, allowedDeviceIds: [f.d1] })).toBeNull();
     }
     for (const input of [removeInput(f, [f.d1]), { ...denyInput(), action: 'approve' }]) expect(await read(input)).toBeNull();
-    expect(await read(denyInput(), { canAccessOrg: () => { throw new Error('no reach'); } })).toBe('unreadable');
+    expect(await read(denyInput(), { ...reach, canAccessOrg: () => { throw new Error('no reach'); } })).toBe('unreadable');
   });
 });

@@ -34,7 +34,7 @@ import {
 } from './featureConfigResolver';
 import { canonicalHash } from './m365Sync/hash';
 import { policyWithParentLinks } from './configPolicyLinksInEffect';
-import { DEFAULT_BLOCKLIST_CONFIG_NAME, type DefaultListRow, type DefaultListTx } from './softwareInventoryDefaultLists';
+import { coversEveryVersion, DEFAULT_BLOCKLIST_CONFIG_NAME, type DefaultListRow, type DefaultListTx } from './softwareInventoryDefaultLists';
 import { readRemovalGracePeriodHours, rulesArmedForRemoval } from './softwarePolicyRemovalArming';
 import { readRuleList } from './softwarePolicyRuleLists';
 import { isProtectedSoftwareTitle } from './softwareProtectedTitles';
@@ -251,10 +251,18 @@ function storedRuleCount(list: DefaultListRow | null): number {
     + (Array.isArray(executable) ? executable.length : 0);
 }
 
-function removingRules(list: DefaultListRow | null, action: ListTakeoverInput['action']): SoftwareListTakeover['removing'] {
+/**
+ * The rules that remove by themselves once the list is in force. With the
+ * list-wide option that is every rule, so also those that this write adds.
+ */
+function removingRules({ list, action, titles }: ListTakeoverInput): SoftwareListTakeover['removing'] {
   if (!list) return { count: 0, rules: [] };
+  const stored = readRuleList(list.rules, 'software');
+  const added = titles.filter((title) => !stored.some((rule) => coversEveryVersion(rule, title)));
   // "Keep removing" switches the enforcement of the list on.
-  const armed = rulesArmedForRemoval({ ...list, enforceMode: list.enforceMode || action === 'keep_removing' })
+  const armed = rulesArmedForRemoval({
+    ...list, rules: { ...(list.rules as object | null), software: [...added, ...stored] }, enforceMode: list.enforceMode || action === 'keep_removing',
+  })
     .filter((rule) => typeof rule.name === 'string' && rule.name.trim() !== '' && !isProtectedSoftwareTitle(rule.name));
   const waitHours = readRemovalGracePeriodHours(list.remediationOptions);
   return {
@@ -379,7 +387,7 @@ export async function readListTakeover(tx: DefaultListTx, input: ListTakeoverInp
       gainedDeviceCount: gained.length,
       futureDevices,
       storedRuleCount: rules,
-      removing: removingRules(list, action),
+      removing: removingRules(input),
     },
     confirmCode,
     gainedDeviceIds: gained.map((entry) => entry.deviceId).sort(),

@@ -438,7 +438,8 @@ function denySkipRefusal(results: DefaultListTitleResult[]): DefaultListRefusal 
       code: first.code,
       titles: results.filter((result) => result.code === first.code).map((result) => result.title),
       ...(first.requiredBy ? { rule: { name: first.requiredBy } } : {}),
-      ...(first.managedBy ? { configPolicy: { name: first.managedBy } } : {}),
+      // Null for a caller who may not see the policy.
+      ...(first.code === SOFTWARE_MANAGED_BY_POLICY ? { configPolicyName: first.managedBy ?? null } : {}),
     },
   };
 }

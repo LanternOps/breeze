@@ -39,6 +39,7 @@ import {
   auditLogs, configPolicyAssignments, configPolicyFeatureLinks, configurationPolicies, deviceCommands, devices, softwareCatalog, softwareComplianceStatus,
   softwareInventory, softwarePolicies, softwarePolicyAudit, softwareRemovalRuns, type SoftwarePolicyRulesDefinition,
 } from '../../db/schema';
+import type { SoftwareListConfirm, SoftwareListTakeover, SoftwareTitleKey } from '@breeze/shared';
 import { scheduleSoftwareComplianceCheck } from '../../jobs/softwareComplianceWorker';
 import { softwareInventoryRoutes } from '../../routes/softwareInventory';
 import { softwareInventoryRemovalRoutes } from '../../routes/softwareInventoryRemoval';
@@ -240,6 +241,51 @@ describe('the question', () => {
     expect(await linkOf(listId)).toEqual([{ level: 'organization', targetId: orgId }]);
     // The list decides the devices now, so the next one asks nothing.
     expect((await post('/deny', { softwareName: 'Second Tool', vendor: 'Second Corp' })).status).toBe(200);
+  });
+
+  it('on a list that uninstalls everything on it, the titles of the request are removed too', async () => {
+    await installed(await device(), APP);
+    await other();
+    await list({ enforceMode: true, remediationOptions: { autoUninstall: true, gracePeriod: 1 } });
+    const own = { ...APP, waitHours: 1 };
+    for (const ask of [() => deny(), () => bulk(), () => keepRemoving()]) {
+      expect((await storesNothing(ask)).body.takeover).toMatchObject({ storedRuleCount: 1, removing: { count: 2, rules: [own, { ...OTHER_RULE, waitHours: 1 }] } });
+    }
+    // Denied for every version already: one rule, counted once.
+    await getTestDb().update(softwarePolicies).set({ rules: rules([APP]) }).where(eq(softwarePolicies.name, 'Default Blocklist'));
+    expect((await deny()).body.takeover.removing).toEqual({ count: 1, rules: [own] });
+    // Without the option a plain Deny removes nothing by itself.
+    await getTestDb().update(softwarePolicies).set({ remediationOptions: {} }).where(eq(softwarePolicies.name, 'Default Blocklist'));
+    expect((await deny()).body.takeover.removing).toEqual({ count: 0, rules: [] });
+  });
+
+  // What the web page needs to show a question; with less it shows none and the person cannot go on.
+  it('every route answers a question in the shape that the page reads', async () => {
+    const id = await device();
+    await installed(id, { name: APP.name, vendor: 'Vendor B' });
+    await installed(id, { name: APP.name, vendor: null });
+    await other();
+    await list({ rules: rules([{ ...OTHER_RULE, autoRemove: true }]), enforceMode: true });
+    const noVendor = { name: APP.name };
+    const routes: Array<(confirm?: SoftwareListConfirm) => Promise<{ status: number; body: Body }>> = [
+      (confirm) => post('/deny', { softwareName: APP.name, confirm }),
+      (confirm) => bulk([noVendor], { confirm }),
+      (confirm) => post('/keep-removing', { titles: [noVendor], confirm }),
+      (confirm) => post('/remove', { ...noVendor, deviceIds: [id], keepRemoving: true, confirm }),
+    ];
+    const vendorRows: SoftwareTitleKey[] = [{ name: APP.name, vendor: 'Vendor B' }];
+    const facts: SoftwareListTakeover = {
+      displaced: [{ name: null, partnerWide: true, deviceCount: 1 }], gainedDeviceCount: 1, futureDevices: true, storedRuleCount: 1,
+      removing: { count: 1, rules: [{ ...OTHER_RULE, waitHours: expect.any(Number) as unknown as number }] },
+    };
+    const question = { error: expect.any(String), confirmCode: expect.stringMatching(/^[0-9a-f]{64}$/) };
+    for (const [n, route] of routes.entries()) {
+      const first = await storesNothing(() => route());
+      expect(first, `route ${n}`).toEqual({ status: 409, body: { ...question, code: 'SOFTWARE_DENY_OTHER_VENDORS', titles: vendorRows, titleCount: 1 } });
+      const otherVendors = first.body.confirmCode as string;
+      const second = await storesNothing(() => route({ otherVendors }));
+      expect(second, `route ${n}`).toEqual({ status: 409, body: { ...question, code: 'SOFTWARE_POLICY_TAKEOVER_UNCONFIRMED', takeover: facts } });
+    }
   });
 
   it('the same for bulk and for keep removing, each with its own code', async () => {
@@ -493,7 +539,7 @@ describe('refusals', () => {
     });
     for (const act of [() => deny(), () => keepRemoving()]) {
       const { status, body } = await storesNothing(act);
-      expect({ status, body }).toMatchObject({ status: 409, body: { code: 'SOFTWARE_MANAGED_BY_POLICY', error: expect.stringContaining('"Security baseline"'), titles: [APP] } });
+      expect({ status, body }).toMatchObject({ status: 409, body: { code: 'SOFTWARE_MANAGED_BY_POLICY', error: expect.stringContaining('"Security baseline"'), configPolicyName: 'Security baseline', titles: [APP] } });
     }
     expect(await bulk([APP, { name: 'Free Tool', vendor: 'Free Corp' }])).toMatchObject({
       status: 200, body: { succeeded: 1, skipped: 1, skippedReasons: { SOFTWARE_MANAGED_BY_POLICY: 1 } },
