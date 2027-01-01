@@ -260,6 +260,20 @@ describe('a contract that exists', () => {
     expect(asksBeforeLeaving()).toBe(false);
   });
 
+  it('a field that is only visited while it is saved is not sent again, also when it is refused', async () => {
+    await open();
+    const { promise, settle } = held();
+    vi.mocked(api.updateContract).mockReturnValueOnce(promise);
+    type('contract-form-name', 'Second');
+    fireEvent.blur(screen.getByTestId('contract-form-name'));
+    fireEvent.blur(screen.getByTestId('contract-form-name'));
+    await settle(resp({ error: 'no' }, 500));
+    await act(async () => {});
+    expect(api.updateContract).toHaveBeenCalledTimes(1);
+    expect(screen.getByTestId('contract-form-name')).toHaveValue('Second');
+    expect(asksBeforeLeaving()).toBe(true);
+  });
+
   it('a field that is put back after its save, before the contract is read again, is sent', async () => {
     await open();
     vi.mocked(api.getContract).mockResolvedValue(resp({}, 500));

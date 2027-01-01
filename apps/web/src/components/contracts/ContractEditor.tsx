@@ -835,14 +835,15 @@ export default function ContractEditor({ detail, presetOrgId, onChanged, onDone,
   const unsaved = headerDirty || createDirty || newLineDirty || editedLineDirty;
   useUnsavedForm(unsaved);
   // True: the field is being saved, and what stands in it now goes after that.
-  const sendAgain = (key: string) => {
-    if (inFlight.current.has(key)) again.current.add(key);
-    return again.current.has(key);
+  const sendAgain = (key: string, edited: { current: boolean }) => {
+    if (!inFlight.current.has(key)) return again.current.has(key);
+    if (edited.current) again.current.add(key);
+    return true;
   };
 
   const commitName = useCallback(() => {
     if (!canWrite || isCreate) return;
-    if (sendAgain('name')) return;
+    if (sendAgain('name', nameEdited)) return;
     nameEdited.current = false; // committing — let the server value re-adopt next
     const next = name.trim();
     if (next === stored('name')) return;
@@ -852,7 +853,7 @@ export default function ContractEditor({ detail, presetOrgId, onChanged, onDone,
 
   const commitStart = useCallback(() => {
     if (!canWrite || isCreate || !scheduleEditable) return;
-    if (sendAgain('startDate')) return;
+    if (sendAgain('startDate', startEdited)) return;
     startEdited.current = false;
     if (startDate === stored('startDate')) return;
     if (!startDate) { handleActionError(new Error('empty start'), t('contracts.contractEditor.validation.enterStartDate')); return; }
@@ -861,7 +862,7 @@ export default function ContractEditor({ detail, presetOrgId, onChanged, onDone,
 
   const commitEnd = useCallback(() => {
     if (!canWrite || isCreate) return;
-    if (sendAgain('endDate')) return;
+    if (sendAgain('endDate', endEdited)) return;
     endEdited.current = false;
     const norm = endDate || null;
     if ((norm ?? '') === stored('endDate')) return;
@@ -884,7 +885,7 @@ export default function ContractEditor({ detail, presetOrgId, onChanged, onDone,
 
   const commitRenewalTerm = useCallback(() => {
     if (!canWrite || isCreate) return;
-    if (sendAgain('renewalTerm')) return;
+    if (sendAgain('renewalTerm', renewalTermEdited)) return;
     renewalTermEdited.current = false;
     // A locally-on but not-yet-persisted auto-renew rides along with the term
     // (the toggle defers its PATCH until a term exists — see its onChange).
@@ -907,7 +908,7 @@ export default function ContractEditor({ detail, presetOrgId, onChanged, onDone,
 
   const commitRenewalNotice = useCallback(() => {
     if (!canWrite || isCreate) return;
-    if (sendAgain('renewalNotice')) return;
+    if (sendAgain('renewalNotice', renewalNoticeEdited)) return;
     renewalNoticeEdited.current = false;
     if (sameNumber(renewalNoticeDays, stored('renewalNoticeDays'))) return;
     const n = renewalNoticeDays === '' ? null : Number(renewalNoticeDays);
@@ -920,7 +921,7 @@ export default function ContractEditor({ detail, presetOrgId, onChanged, onDone,
 
   const commitNotes = useCallback(() => {
     if (!canWrite || isCreate) return;
-    if (sendAgain('notes')) return;
+    if (sendAgain('notes', notesEdited)) return;
     notesEdited.current = false;
     const next = notes.trim();
     if (next === stored('notes')) return;
@@ -929,7 +930,7 @@ export default function ContractEditor({ detail, presetOrgId, onChanged, onDone,
 
   const commitTerms = useCallback(() => {
     if (!canWrite || isCreate) return;
-    if (sendAgain('terms')) return;
+    if (sendAgain('terms', termsEdited)) return;
     termsEdited.current = false;
     const next = terms.trim();
     if (next === stored('terms')) return;
