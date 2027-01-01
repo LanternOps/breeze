@@ -548,12 +548,12 @@ describe('billing fraud flag restore (billing#51)', () => {
       throw new Error(`Unexpected request: ${options.method} ${url}`);
     });
     const prompt = vi.spyOn(window, 'prompt');
-    vi.spyOn(window, 'confirm').mockReturnValue(true);
     render(<TrustQueue />);
     await screen.findByText('Acme MSP');
     expect(screen.getByTestId('trust-queue-fraud-restore-partner-1').textContent).toContain('trusted');
 
     fireEvent.click(screen.getByRole('button', { name: 'Restore' }));
+    fireEvent.click(await screen.findByTestId('trust-queue-restore-confirm'));
 
     await waitFor(() => {
       const mutation = fetchWithAuth.mock.calls.find(([url]) => url === endpoint);
@@ -567,11 +567,13 @@ describe('billing fraud flag restore (billing#51)', () => {
 
   it('does nothing when the confirmation is declined', async () => {
     fetchWithAuth.mockResolvedValue(queueResponse([restrictedRow]));
-    vi.spyOn(window, 'confirm').mockReturnValue(false);
     render(<TrustQueue />);
     await screen.findByText('Acme MSP');
 
     fireEvent.click(screen.getByRole('button', { name: 'Restore' }));
+    fireEvent.click(within(await screen.findByRole('dialog', { name: 'Restore Acme MSP?' })).getByRole('button', { name: 'Cancel' }));
+
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
 
     expect(fetchWithAuth.mock.calls.some(([url]) => url === endpoint)).toBe(false);
   });

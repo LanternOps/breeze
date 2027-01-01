@@ -203,6 +203,7 @@ vi.mock("../../stores/helpStore", () => ({
 
 import IntegrationsPage from "./IntegrationsPage";
 import { orgSwitchKeptHash } from "../../lib/orgSwitch";
+import { giveTabsRoom } from "../../testUtils/tabWidths";
 
 // Entries in the page's navigation list (desktop). The select that replaces it
 // below md carries the same entries.
@@ -236,6 +237,8 @@ const PUBLIC_RESULTS = [
   // W03: the identity callback parks at the confirm-tenant interstitial.
   "confirm-tenant",
 ] as const;
+
+giveTabsRoom();
 
 describe("IntegrationsPage — M365 coexistence", () => {
   beforeEach(() => {
@@ -1094,6 +1097,17 @@ describe("IntegrationsPage — scope bar (#9318)", () => {
   });
   afterEach(() => {
     window.history.replaceState({}, "", "/integrations");
+  });
+
+  it.each(["#psa", "#psa&connections.q=desk&tickets.page=2"])("opens the PSA tab at %s: its lists keep their state behind the tab", (hash) => {
+    window.history.replaceState({}, "", `/integrations${hash}`);
+    render(<IntegrationsPage />);
+    expect(document.querySelector('a[aria-current="page"]')).toHaveAttribute("href", "#psa");
+    // As Back does it, from another tab.
+    act(() => { window.history.replaceState({}, "", "/integrations#unifi"); window.dispatchEvent(new HashChangeEvent("hashchange")); });
+    expect(document.querySelector('a[aria-current="page"]')).toHaveAttribute("href", "#unifi");
+    act(() => { window.history.replaceState({}, "", `/integrations${hash}`); window.dispatchEvent(new HashChangeEvent("hashchange")); });
+    expect(document.querySelector('a[aria-current="page"]')).toHaveAttribute("href", "#psa");
   });
 
   it("names the org being configured and follows the org store", () => {

@@ -55,6 +55,17 @@ export function isExecutionFinished(status: ExecutionStatus): boolean {
 }
 
 /**
+ * Whether a run that waits for its device has passed its delivery deadline. The
+ * one reading of it: for the status, for what the window says and for Stop.
+ * The server settles the run a little later, and then its answer counts.
+ */
+export function isPastDeadline(status: ExecutionStatus, deliverBy?: string | null, now: number = Date.now()): boolean {
+  if ((status !== 'queued' && status !== 'pending') || !deliverBy) return false;
+  // Not a date: no comparison with it is true.
+  return Date.parse(deliverBy) <= now;
+}
+
+/**
  * #14316 — a `queued`/`pending` run carries `deliverBy`. Once that deadline has
  * passed the stale-command reaper finalises it as `failed` (never delivered),
  * but it only runs every couple of minutes and the page does not refetch. This
@@ -67,11 +78,7 @@ export function resolveEffectiveExecutionStatus(
   deliverBy?: string | null,
   now: number = Date.now(),
 ): ExecutionStatus {
-  if (status !== 'queued' && status !== 'pending') return status;
-  if (!deliverBy) return status;
-  const deadline = Date.parse(deliverBy);
-  if (Number.isNaN(deadline) || deadline > now) return status;
-  return 'failed';
+  return isPastDeadline(status, deliverBy, now) ? 'failed' : status;
 }
 
 /**
@@ -93,7 +100,7 @@ export function resolveExecutionStatusLabel(
 ): string {
   // #14316 — past its delivery deadline the server fails the run on its next
   // reaper pass; read it as failed now so the label does not change then.
-  if (resolveEffectiveExecutionStatus(status, deliverBy, now) === 'failed' && status !== 'failed') {
+  if (isPastDeadline(status, deliverBy, now)) {
     return executionRowStatusConfig.failed.label;
   }
   if (status === 'queued' && deviceStatus === 'offline') return 'status.queuedOffline';
@@ -120,9 +127,9 @@ export function resolveExecutionStatusDescription(
   deliverBy?: string | null,
   now: number = Date.now(),
 ): string {
-  // #14316 — an elapsed delivery deadline reads as the reaped (failed) run.
-  if (resolveEffectiveExecutionStatus(status, deliverBy, now) === 'failed' && status !== 'failed') {
-    return 'statusDescription.failed';
+  // #14316 — an elapsed delivery deadline reads as the failed run it is about to be, with the reason.
+  if (isPastDeadline(status, deliverBy, now)) {
+    return 'statusDescription.notPickedUp';
   }
   // #13159 — stopped while still queued: it never reached the device.
   if (isCancelledBeforeDelivery(status, cancelPrevStatus)) {

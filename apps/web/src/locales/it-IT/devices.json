@@ -2039,14 +2039,7 @@
     "role": "Ruolo",
     "roleHost": "Macchina host",
     "roleGuest": "Ospite",
-    "os": "OS",
-    "status": "Stato",
-    "agent": "Agent",
-    "lastSeen": "Visto l'ultima volta",
     "thisDevice": "(questo dispositivo)",
-    "fillSuccess": "fill-success",
-    "fillMutedForeground": "fill-muted-foreground",
-    "online": "Online",
     "addMember": {
       "addGuest": "Aggiungi VM guest",
       "addProfile": "Aggiungi profilo di avvio",
@@ -2769,39 +2762,14 @@
     "youngDeviceTooltip_other": "Questo dispositivo è stato registrato {{count}} giorni fa, quindi le finestre di {{days}} giorni coprono solo la sua vita finora."
   },
   "deviceScriptHistory": {
-    "copyToClipboard": "Copia negli appunti",
-    "detailsTitle": "Dettagli dell'esecuzione",
     "empty": "Nessuna esecuzione di script segnalata.",
-    "emptyOutputBadge": "(vuoto)",
-    "loading": "Caricamento della cronologia degli script...",
-    "metadata": {
-      "completedAt": "Completato il",
-      "duration": "Durata",
-      "exitCode": "Codice di uscita",
-      "runAs": "Contesto di esecuzione",
-      "startedAt": "Avviato il"
-    },
     "newestShown": "Sono mostrate le {{count}} esecuzioni di script più recenti; quelle precedenti non sono elencate qui.",
     "runsOf": "Esecuzioni di {{name}}",
-    "noOutput": "Nessun output",
-    "output": "Output",
-    "queuedExpires": "Scade {{when}}",
     "refreshing": "Aggiornamento...",
-    "runAgain": "Esegui di nuovo",
     "runCount_one": "{{count}} esecuzione",
     "runCount_other": "{{count}} esecuzioni",
-    "running": "In esecuzione...",
-    "scriptFallback": "Script",
-    "stderr": "Errore standard (stderr)",
-    "stdout": "Output standard (stdout)",
     "table": {
-      "completed": "Completato",
-      "duration": "Durata",
-      "lastOutput": "Ultimo output",
-      "lastRun": "Ultima esecuzione",
-      "script": "Script",
-      "started": "Avviato",
-      "status": "Stato"
+      "lastRun": "Ultima esecuzione"
     },
     "title": "Cronologia esecuzioni script",
     "unnamedScript": "Script senza nome",
@@ -4379,11 +4347,12 @@
     "notAttempted": "{{count}} riga non tentata perché una parte precedente non è riuscita — correggi l'errore qui sotto e riesegui l'importazione per le righe rimanenti",
     "notAttempted_other": "{{count}} righe non tentate perché una parte precedente non è riuscita — correggi l'errore qui sotto e riesegui l'importazione per le righe rimanenti",
     "errorRow": "Riga {{index}}",
-    "previewStale": "La mappatura è cambiata da questa anteprima — riesegui l'anteprima prima di importare"
+    "previewStale": "La mappatura o un'opzione è cambiata da questa anteprima — riesegui l'anteprima prima di importare"
   },
   "customFieldImportPreview": {
     "selectAll": "Seleziona tutto",
     "unresolved": "Non risolto",
+    "alreadySent": "Già inviata. Riesegui l'anteprima per importare di nuovo questa riga.",
     "columns": {
       "device": "Dispositivo",
       "status": "Stato",
@@ -4596,7 +4565,6 @@
     "batchGone_other": "{{count}} dei dispositivi scelti non sono più in attesa di assegnazione.",
     "onlyOfKey": "Sono mostrati solo i dispositivi registrati con la chiave “{{name}}”.",
     "showAll": "Mostra tutti i dispositivi",
-    "bulkAssign": "Assegna selezionati ({{count}})",
     "reportedCaption": "Nome host, sistema operativo, numero di serie, indirizzo MAC e modello sono dichiarati da ciascun dispositivo e non sono verificati.",
     "loading": "Caricamento dei dispositivi…",
     "loadFailed": "Impossibile caricare i dispositivi non assegnati.",
@@ -4605,8 +4573,6 @@
     "emptyNext": "Un dispositivo compare qui quando si registra con una chiave di distribuzione. Crea una chiave, inseriscila in un'immagine di sistema e poi assegna i dispositivi che arrivano.",
     "emptyNextTechnician": "Un dispositivo compare qui quando si registra con una delle chiavi di distribuzione del tuo partner. Le chiavi sono gestite da un amministratore partner completo.",
     "openDeployKeys": "Apri chiavi di distribuzione",
-    "selectAll": "Seleziona tutti i dispositivi",
-    "selectRow": "Seleziona {{hostname}}",
     "never": "Mai",
     "assign": "Assegna",
     "columns": {
@@ -5395,12 +5361,6 @@
     "showMembers": "Mostra membri",
     "hideMembers": "Nascondi membri",
     "membersLabel": "Membri del gruppo",
-    "device": "Dispositivo",
-    "organizationColumn": "Organizzazione",
-    "status": "Stato",
-    "loading": "Caricamento membri…",
-    "membersError": "Impossibile caricare i membri del gruppo.",
-    "retry": "Riprova",
     "emptyMembers": "Nessun dispositivo in questo gruppo."
   },
   "bulkGroupMembership": {

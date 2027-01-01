@@ -46,8 +46,7 @@
       "agentsFailed": "Aracılar okunamadı, bu nedenle bu filtre eksik."
     },
     "detail": {
-      "notFoundDescription": "Bu çalıştırma silinmiş olabilir veya bağlantı güncel olmayabilir.",
-      "pageTitle": "{{agent}} · {{started}} · Çalıştırma | Breeze RMM",
+      "object": "aracı çalıştırması",
       "header": {
         "title": "{{agent}} çalıştırması",
         "startedLabel": "Başlatıldı",
@@ -3593,11 +3592,8 @@
       "detail": {
         "title": "Çalıştırma ayrıntısı",
         "back": "Çalıştırmalara dön",
-        "notFound": "Çalıştırma bulunamadı.",
-        "loading": "Çalıştırma yükleniyor…",
         "errors": {
-          "load": "Bu çalıştırma yüklenemedi.",
-          "notFound": "Çalıştırma bulunamadı."
+          "load": "Bu çalıştırma yüklenemedi."
         },
         "labels": {
           "agent": "Aracı",

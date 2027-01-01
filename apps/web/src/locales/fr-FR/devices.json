@@ -2034,14 +2034,7 @@
     "role": "Rôle",
     "roleHost": "Hôte",
     "roleGuest": "Invité",
-    "os": "OS",
-    "status": "Statut",
-    "agent": "Agent",
-    "lastSeen": "Dernière apparition",
     "thisDevice": "(cet appareil)",
-    "fillSuccess": "fill-success",
-    "fillMutedForeground": "fill-muted-foreground",
-    "online": "En ligne",
     "confirmDissolve": {
       "title": "Supprimer ce lien ?",
       "message": "Cela dégroupe les {{count}} appareils liés. Chacun reste un endpoint entièrement géré, avec son propre inventaire et son historique — seul le regroupement est supprimé. Vous pourrez les relier ultérieurement depuis la liste des appareils.",
@@ -2769,39 +2762,14 @@
     "youngDeviceTooltip_other": "Cet appareil a été enregistré il y a {{count}} jours, donc les fenêtres de {{days}} jours ne couvrent que sa durée de vie jusqu’à présent."
   },
   "deviceScriptHistory": {
-    "copyToClipboard": "Copie dans le presse-papiers",
-    "detailsTitle": "Détails de l’exécution",
     "empty": "Aucune exécution de scénario n’a été signalée.",
-    "emptyOutputBadge": "(vide)",
-    "loading": "Chargement de l’historique des scripts...",
-    "metadata": {
-      "completedAt": "Achevé à",
-      "duration": "Durée",
-      "exitCode": "Code de sortie",
-      "runAs": "Contexte d’exécution",
-      "startedAt": "Démarré le"
-    },
     "newestShown": "Les {{count}} exécutions de scripts les plus récentes sont affichées ; les plus anciennes ne figurent pas ici.",
     "runsOf": "Exécutions de {{name}}",
-    "noOutput": "Aucune sortie",
-    "output": "Production",
-    "queuedExpires": "Expire {{when}}",
     "refreshing": "Rafraîchissant...",
-    "runAgain": "Exécuter à nouveau",
     "runCount_one": "{{count}} exécution",
     "runCount_other": "{{count}} exécutions",
-    "running": "En cours…",
-    "scriptFallback": "Script",
-    "stderr": "Erreur standard (stderr)",
-    "stdout": "Sortie standard (stdout)",
     "table": {
-      "completed": "Terminée le",
-      "duration": "Durée",
-      "lastOutput": "Dernière sortie",
-      "lastRun": "Dernière exécution",
-      "script": "Script",
-      "started": "Démarré",
-      "status": "Statut"
+      "lastRun": "Dernière exécution"
     },
     "title": "Historique de l’exécution des scripts",
     "unnamedScript": "Script sans nom",
@@ -4379,11 +4347,12 @@
     "notAttempted": "{{count}} ligne n'a pas été tentée car une partie précédente a échoué — corrigez l'erreur ci-dessous et relancez l'importation pour les lignes restantes",
     "notAttempted_other": "{{count}} lignes n'ont pas été tentées car une partie précédente a échoué — corrigez l'erreur ci-dessous et relancez l'importation pour les lignes restantes",
     "errorRow": "Ligne {{index}}",
-    "previewStale": "Le mappage a changé depuis cet aperçu — relancez l'aperçu avant d'importer"
+    "previewStale": "Le mappage ou une option a changé depuis cet aperçu — relancez l'aperçu avant d'importer"
   },
   "customFieldImportPreview": {
     "selectAll": "Tout sélectionner",
     "unresolved": "Non résolu",
+    "alreadySent": "Déjà envoyée. Relancez l'aperçu pour importer cette ligne à nouveau.",
     "columns": {
       "device": "Appareil",
       "status": "Statut",
@@ -4596,7 +4565,6 @@
     "batchGone_other": "{{count}} des appareils choisis n’attendent plus d’attribution.",
     "onlyOfKey": "Seuls les appareils inscrits avec la clé « {{name}} » sont affichés.",
     "showAll": "Afficher tous les appareils",
-    "bulkAssign": "Attribuer la sélection ({{count}})",
     "reportedCaption": "Le nom d'hôte, le système d'exploitation, le numéro de série, l'adresse MAC et le modèle sont déclarés par chaque appareil et ne sont pas vérifiés.",
     "loading": "Chargement des appareils…",
     "loadFailed": "Impossible de charger les appareils non attribués.",
@@ -4605,8 +4573,6 @@
     "emptyNext": "Un appareil apparaît ici lorsqu'il s'inscrit avec une clé de déploiement. Créez une clé, placez-la dans une image de machine, puis attribuez les appareils qui arrivent.",
     "emptyNextTechnician": "Un appareil apparaît ici lorsqu'il s'inscrit avec l'une des clés de déploiement de votre partenaire. Un administrateur partenaire complet gère les clés.",
     "openDeployKeys": "Ouvrir les clés de déploiement",
-    "selectAll": "Sélectionner tous les appareils",
-    "selectRow": "Sélectionner {{hostname}}",
     "never": "Jamais",
     "assign": "Attribuer",
     "columns": {
@@ -5395,12 +5361,6 @@
     "showMembers": "Afficher les membres",
     "hideMembers": "Masquer les membres",
     "membersLabel": "Membres du groupe",
-    "device": "Appareil",
-    "organizationColumn": "Organisation",
-    "status": "État",
-    "loading": "Chargement des membres…",
-    "membersError": "Impossible de charger les membres du groupe.",
-    "retry": "Réessayer",
     "emptyMembers": "Aucun appareil dans ce groupe."
   },
   "bulkGroupMembership": {

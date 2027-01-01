@@ -1791,16 +1791,14 @@
       "allTypes": "All Types",
       "allRisks": "All Risks",
       "allStatuses": "All Statuses",
-      "searchPage": "Search the file paths on this page",
+      "searchAll": "Search file paths and devices of all findings",
       "ofScan": "Only findings that scan {{scan}} found first",
       "allScans": "Show the findings of all scans"
     },
     "actions": {
-      "remediateSelected": "Remediate ({{count}})",
+      "remediate": "Remediate",
       "acceptRiskTitle": "Accept Risk",
-      "accept": "Accept",
-      "markFalsePositiveTitle": "Mark False Positive",
-      "fp": "FP"
+      "markFalsePositiveTitle": "Mark False Positive"
     },
     "mayNotRun": "You do not have permission to run actions on devices, so you cannot start scans or change findings.",
     "table": {
@@ -1811,8 +1809,7 @@
       "confidence": "Confidence",
       "status": "Status",
       "device": "Device",
-      "lastSeen": "Last seen",
-      "actions": "Actions"
+      "lastSeen": "Last seen"
     },
     "empty": {
       "neverScannedTitle": "Nothing has been scanned yet",
@@ -1825,12 +1822,8 @@
       "cleanDescription": "The finished scans found nothing that matches their detection classes.",
       "scansUnknown": "There are no findings, and Breeze could not check whether a scan has run",
       "goToScans": "Go to scans",
-      "noSearchMatches": "No findings on this page match your search."
-    },
-    "pagination": {
-      "showingSearch": "Showing {{visible}} of {{pageCount}} on this page ({{total}} total)",
-      "showingTotal": "Showing {{visible}} of {{total}} findings",
-      "pageOf": "Page {{page}} of {{totalPages}}"
+      "searched": "No finding has “{{search}}” in its file path or in the name of its device. Any filters that are set apply as well.",
+      "clearSearch": "Clear search and filters"
     },
     "toasts": {
       "riskAccepted": "Risk accepted",
@@ -1858,12 +1851,18 @@
       "saving": "Saving...",
       "update": "Update"
     },
+    "access": {
+      "noPermission": "You do not have permission to change devices, so you cannot create, change or delete scan policies.",
+      "partnerWide": "This policy applies to every organization. Only someone with full partner access can change it.",
+      "schedule": "A policy with a schedule starts scans. Switching it on, or changing it while it is on, needs permission to run actions on devices."
+    },
     "form": {
       "editPolicy": "Edit Policy",
       "createPolicy": "Create Policy",
       "scope": "Scope",
       "allOrganizations": "All organizations",
       "partnerWidePolicyParenthetical": "(partner-wide policy)",
+      "chooseOrganization": "Choose the organization this policy is for.",
       "thisOrganizationOnly": "This organization only",
       "name": "Name",
       "policyNamePlaceholder": "Policy name",
@@ -1887,9 +1886,9 @@
       "name": "Name",
       "detectionClasses": "Detection Classes",
       "schedule": "Schedule",
-      "active": "Active",
-      "actions": "Actions"
+      "active": "Active"
     },
+    "emptyNone": "No policies yet.",
     "empty": "No policies yet. Create one to get started.",
     "badges": {
       "partnerWideTitle": "Partner-wide policy — scans devices in every organization",
@@ -1993,6 +1992,7 @@
       "showAll_other": "Show all {{count}} findings"
     },
     "newest": "Showing the newest {{shown}} scans. Older ones are not listed.",
+    "emptyNone": "No scans yet.",
     "empty": "No scans yet. Create a new scan to get started."
   },
   "sensitiveDataSensitiveDataPage": {
@@ -3430,7 +3430,6 @@
     },
     "a11y": {
       "editPolicy": "Edit policy {{name}}",
-      "deletePolicy": "Delete policy {{name}}",
       "togglePolicyActive": "Active: {{name}}"
     }
   },

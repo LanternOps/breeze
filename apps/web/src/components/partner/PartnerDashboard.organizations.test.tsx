@@ -311,7 +311,7 @@ describe('the devices on /partner', () => {
 });
 
 describe('the search and the order of the organizations are in the address (SF3)', () => {
-  const search = () => screen.findByRole('searchbox', { name: 'Search organizations' });
+  const search = () => screen.findByRole('textbox', { name: 'Search organizations' });
   // The first one on the page: the device list below has its own.
   const order = () => screen.getAllByRole('combobox', { name: 'Sort by' })[0]!;
   // The device list writes its own page size as well.

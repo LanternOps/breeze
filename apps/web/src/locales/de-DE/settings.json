@@ -46,8 +46,7 @@
       "agentsFailed": "Die Agenten konnten nicht gelesen werden, daher ist dieser Filter unvollständig."
     },
     "detail": {
-      "notFoundDescription": "Dieser Lauf wurde möglicherweise gelöscht, oder der Link ist veraltet.",
-      "pageTitle": "{{agent}} · {{started}} · Lauf | Breeze RMM",
+      "object": "Agent-Lauf",
       "header": {
         "title": "Lauf von {{agent}}",
         "startedLabel": "Gestartet",
@@ -3593,11 +3592,8 @@
       "detail": {
         "title": "Laufdetails",
         "back": "Zurück zu den Läufen",
-        "notFound": "Lauf nicht gefunden.",
-        "loading": "Lauf wird geladen…",
         "errors": {
-          "load": "Dieser Lauf konnte nicht geladen werden.",
-          "notFound": "Lauf nicht gefunden."
+          "load": "Dieser Lauf konnte nicht geladen werden."
         },
         "labels": {
           "agent": "Agent",

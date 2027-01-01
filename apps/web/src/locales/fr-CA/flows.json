@@ -315,7 +315,6 @@
   "runDetail": {
     "title": "Exécution du flux",
     "object": "exécution du flux",
-    "back": "Retour aux exécutions",
     "awaitingApproval": "Cette exécution est suspendue jusqu'à ce que quelqu'un approuve une étape.",
     "openApprovals": "Ouvrir les approbations",
     "openRequest": "Ouvrir la demande",
@@ -423,9 +422,7 @@
     "notFound": "Exécution introuvable.",
     "alreadyTerminal": "Cette exécution est déjà terminée.",
     "loadFailed": "Impossible de charger cette exécution.",
-    "retry": "Réessayer",
     "version": "Révision {{version}}, publication n° {{seq}}",
-    "org": "Organisation : {{org}}",
     "waitingUntil": "En attente jusqu’à {{time}}",
     "queuedNote": "En file d’attente. En attente d’un emplacement d’exécution libre.",
     "paused": "Mises à jour en direct suspendues.",

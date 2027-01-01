@@ -13,7 +13,6 @@ import IncidentsPage from '../incidents/IncidentsPage';
 import PamAuditTab from '../pam/PamAuditTab';
 import PamRequestsTab from '../pam/PamRequestsTab';
 import PeripheralActivityLog from '../peripherals/PeripheralActivityLog';
-import FindingsTab from '../sensitiveData/FindingsTab';
 import RecommendationsPage from './RecommendationsPage';
 import VulnerabilitiesPage from './VulnerabilitiesPage';
 import { answer, FAULTS, serve, settle, type Handler } from './readStatesTestKit';
@@ -49,11 +48,6 @@ const LISTS: Array<{ name: string; url: string; id: string; tab: ReactElement; r
     name: 'Incidents', url: '/incidents/feed', id: 'incidents', tab: <IncidentsPage />,
     row: { id: 'i1', kind: 'finding', title: 'row-on-page', severity: 'high', status: 'active', source: 'sentinelone', deviceId: null, trackedIncidentId: null, detectedAt: at },
     list: (data, pages) => ({ data, pagination: { page: 1, limit: 25, total: pages * 25 } }),
-  },
-  {
-    name: 'Findings', url: '/sensitive-data/report', id: 'sensitive-findings', tab: <FindingsTab />,
-    row: { id: 'f1', deviceId: 'd1', deviceName: 'WS-1', filePath: 'row-on-page', dataType: 'pii', risk: 'high', status: 'open', matchCount: 1, lastSeenAt: at },
-    list: (data, totalPages) => ({ data, pagination: { page: 1, limit: 50, total: totalPages * 50, totalPages } }),
   },
   {
     name: 'Peripheral activity', url: '/peripherals/activity', id: 'peripheral-activity', tab: <PeripheralActivityLog />,

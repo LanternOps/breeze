@@ -315,7 +315,6 @@
   "runDetail": {
     "title": "Esecuzione del flusso",
     "object": "esecuzione del flusso",
-    "back": "Torna alle esecuzioni",
     "awaitingApproval": "Questa esecuzione è in pausa finché qualcuno non approva un passaggio.",
     "openApprovals": "Apri approvazioni",
     "openRequest": "Apri la richiesta",
@@ -423,9 +422,7 @@
     "notFound": "Esecuzione non trovata.",
     "alreadyTerminal": "Questa esecuzione è già terminata.",
     "loadFailed": "Impossibile caricare questa esecuzione.",
-    "retry": "Riprova",
     "version": "Revisione {{version}} (pubblicazione {{seq}})",
-    "org": "Organizzazione: {{org}}",
     "waitingUntil": "In attesa fino a {{time}}",
     "queuedNote": "In coda. In attesa di uno slot di esecuzione libero.",
     "paused": "Aggiornamenti in tempo reale sospesi.",

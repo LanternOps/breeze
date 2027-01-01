@@ -30,8 +30,13 @@ export const RECORD_ROOTS: readonly RecordRoot[] = [
   },
   { object: 'network asset', route: 'devices/network/[id]', root: 'components/devices/NetworkDeviceDetailPage.tsx' },
   { object: 'alert', route: 'alerts/[id]', root: 'components/alerts/AlertDetailPage.tsx', variant: 'its sections one below the other, none behind a tab' },
-  { object: 'script proposal', route: 'ai-script-proposals/[proposalId]', root: 'components/scripts/ScriptProposalDetail.tsx' },
-  { object: 'flow run', route: 'flows/runs/[runId]', root: 'components/flows/FlowRunPage.tsx' },
+  {
+    object: 'script proposal',
+    route: 'ai-script-proposals/[proposalId]',
+    root: 'components/scripts/ScriptProposalDetail.tsx',
+    variant: 'its sections one below the other, none behind a tab',
+  },
+  { object: 'flow run', route: 'flows/runs/[runId]', root: 'components/flows/FlowRunPage.tsx', variant: 'its steps are the whole page, with no tabs' },
   { object: 'audit baseline', route: 'audit-baselines/[id]', root: 'components/auditBaselines/BaselineDetailPage.tsx' },
   { object: 'security incident', route: 'incidents/[id]', root: 'components/incidents/IncidentDetailPage.tsx' },
   { object: 'invoice', route: 'billing/invoices/[id]', root: 'components/billing/InvoiceWorkspace.tsx' },
@@ -41,10 +46,11 @@ export const RECORD_ROOTS: readonly RecordRoot[] = [
     object: 'account deletion request',
     route: 'admin/account-deletion-requests/[id]',
     root: 'components/admin/AccountDeletionRequestDetail.tsx',
+    variant: 'its sections one below the other, none behind a tab',
   },
-  { object: 'AI agent run', route: 'ai-agents/runs/[id]', root: 'components/aiAgents/RunDetailPage.tsx' },
+  { object: 'AI agent run', route: 'ai-agents/runs/[id]', root: 'components/aiAgents/RunDetailPage.tsx', variant: 'its sections one below the other, none behind a tab' },
   { object: 'operator task', route: 'operator/tasks/[taskId]', root: 'components/aiOperator/OperatorTaskDetail.tsx' },
-  { object: 'tool source', route: 'settings/tool-sources/[id]', root: 'components/toolSources/ToolSourceDetail.tsx' },
+  { object: 'tool source', route: 'settings/tool-sources/[id]', root: 'components/toolSources/ToolSourceDetail.tsx', variant: 'its tools are the whole page, with no tabs' },
 ];
 
 export type NotARecordReason = 'editor' | 'list' | 'tool' | 'redirect' | 'signed out';

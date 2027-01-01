@@ -610,6 +610,8 @@
     "unavailable": "This proposal is no longer available. It may have been decided, expired or belong to another organization.",
     "loadFailed": "This proposal could not be loaded. Try again in a moment.",
     "title": "AI-authored script",
+    "openPage": "Open the proposal",
+    "opensInNewTab": "(opens in a new tab)",
     "goal": "Goal",
     "expectedEffect": "Expected effect",
     "verificationClaim": "How this will be verified",

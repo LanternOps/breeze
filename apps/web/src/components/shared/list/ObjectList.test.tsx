@@ -701,6 +701,17 @@ describe('ObjectList: selection and the bulk bar', () => {
     expect(screen.queryByTestId('fruit-list-bulk-more')).toBeNull();
   });
 
+  it('docks its bulk bar to the window on a phone, or keeps it inside the list when the host asks with bulkBarInList', async () => {
+    const { source, calls } = serverSource();
+    const { rerender, props } = renderList({ source, actions: [action({ id: 'Peel' })] });
+    await settle(calls[0]!, { rows: fruits(3), total: 3 });
+    fireEvent.click(screen.getByTestId('fruit-list-table-select-f0'));
+    expect(screen.getByTestId('fruit-list-bulk')).toHaveClass('fixed');
+    rerender(<ObjectList {...props} bulkBarInList />);
+    expect(screen.getByTestId('fruit-list-bulk')).toHaveClass('sticky');
+    expect(screen.getByTestId('fruit-list-bulk')).not.toHaveClass('fixed');
+  });
+
   it('offers all matching after a full page, captures the effective query, and counts exclusions', async () => {
     const { source, calls } = serverSource();
     const peel = action({ id: 'Peel' });
@@ -1406,6 +1417,48 @@ describe('ObjectList: arranged rows (#14460)', () => {
     expect(drawnIds()).toEqual(['f0', 'f2', 'f3']);
     // The pager still counts the page the server sent.
     expect(screen.getByTestId('fruit-list-pager-range')).toHaveTextContent('1–4 of 4');
+  });
+
+  it('a list that orders its page itself keeps the page, asks nothing again, and saves no order', async () => {
+    window.location.hash = '#page=2&size=25';
+    const { source, calls } = serverSource();
+    const ownOrder = { ...source, toServerQuery: (state: ListQueryState): Query => ({ ...state, sort: null, preset: 'ripe' }) };
+    const byName = (rows: Fruit[], sort: { dir: string } | null) =>
+      (sort?.dir === 'asc' ? [...rows].sort((a, b) => a.name.localeCompare(b.name)) : rows).map((row) => ({ row }));
+    renderList({ source: ownOrder, arrangeRows: byName, sortsPageOnly: true });
+    await settle(calls[0]!, { rows: fruits(3).reverse(), total: 60 });
+    expect(drawnIds()).toEqual(['f2', 'f1', 'f0']);
+    fireEvent.click(screen.getByTestId('fruit-list-table-sort-name').closest('button') ?? within(screen.getByTestId('fruit-list-table-sort-name')).getByRole('button'));
+    expect(drawnIds()).toEqual(['f0', 'f1', 'f2']);
+    expect(calls).toHaveLength(1);
+    expect(parseListHash(window.location.hash)).toMatchObject({ page: 2, sort: { key: 'name', dir: 'asc' } });
+    expect(Object.keys(window.localStorage).join()).not.toContain('fruit');
+  });
+
+  it('offers and takes only the page sizes that the source gives', async () => {
+    window.location.hash = '#size=200';
+    const { source, calls } = serverSource();
+    renderList({ source, pageSizes: [25, 50, 100] });
+    await settle(calls[0]!, { rows: fruits(3), total: 60 });
+    expect(calls[0]!.query.pageSize).toBe(50);
+    expect(within(screen.getByTestId('fruit-list-pager-size')).getAllByRole('option').map((option) => option.textContent)).toEqual(['25', '50', '100']);
+  });
+
+  it('with one page size there is none to choose, and the address does not name it', async () => {
+    const { source, calls } = serverSource();
+    renderList({ source, pageSizes: [50] });
+    await settle(calls[0]!, { rows: fruits(3), total: 3 });
+    expect(screen.queryByTestId('fruit-list-pager-size')).toBeNull();
+    expect(window.location.hash).toBe('');
+  });
+
+  it('says what the page says when every row of it is left out, and keeps the pager', async () => {
+    const { source, calls } = serverSource();
+    renderList({ source, arrangeRows: () => [], nothingDrawn: <p>None on this page</p> });
+    await settle(calls[0]!, { rows: fruits(3), total: 60 });
+    expect(screen.getByText('None on this page')).toBeInTheDocument();
+    expect(screen.queryByRole('table')).toBeNull();
+    expect(screen.getByTestId('fruit-list-pager-next')).toBeInTheDocument();
   });
 
   it('"select page" ticks only the drawn rows, and arrow keys skip a row left out', async () => {

@@ -1,10 +1,12 @@
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { Loader2 } from "lucide-react";
 import { fetchWithAuth } from "../../stores/auth";
 import { usePermissions } from "../../lib/permissions";
+import { useJwtClaims } from "../../lib/authScope";
 import { runAction, handleActionError, ActionError } from "../../lib/runAction";
 import { showToast } from "../shared/Toast";
 import { useHashTab } from "@/lib/useHashState";
+import { OverflowTabs, overflowPanelId, overflowTabId } from "../shared/OverflowTabs";
 import { useTranslation } from "react-i18next";
 import "@/lib/i18n";
 import { useStableT } from '@/lib/i18n/useStableT';
@@ -162,10 +164,20 @@ export default function AccountingMappingWorkbench({
    * read-only caller sees an inert control instead of a 403. Loading proposals
    * and switching tabs are reads and stay operable. UX only — every route
    * re-checks server-side.
+   *
+   * A mapping write asks for the right to change the record it maps as well:
+   * organizations:write for a customer, catalog:write for an item
+   * (`requireMappingWrite` in routes/accounting/index.ts). System scope needs
+   * no role for any of them.
    */
-  const canManageAccounting = usePermissions().can("accounting", "manage");
+  const { can } = usePermissions();
+  const jwt = useJwtClaims();
+  const isSystem = jwt.status === "resolved" && jwt.claims.scope === "system";
+  const canManageAccounting = isSystem || can("accounting", "manage");
   const [tab, setTab] = useHashTab<WorkbenchTab>(tabs, customersTab);
   const entityType: MappingEntityType = tab === itemsTab ? "catalog_item" : "org";
+  const canWriteMapping =
+    isSystem || (canManageAccounting && (entityType === "org" ? can("organizations", "write") : can("catalog", "write")));
 
   const [proposals, setProposals] = useState<MappingProposal[] | null>(null);
   const [loading, setLoading] = useState(false);
@@ -211,12 +223,26 @@ export default function AccountingMappingWorkbench({
   }, [defaultIncomeAccountRef]);
 
   function switchTab(next: WorkbenchTab) {
+    // Home and End also land on the open tab: its loaded mappings stay.
+    if (next === tab) return;
     window.location.hash = next;
     setTab(next);
+  }
+
+  // Back and Forward change the tab too: what was loaded belongs to the tab before.
+  const openTabRef = useRef(tab);
+  // Every change of tab and every load takes the next number. Only the load that
+  // still holds the newest one writes rows, speaks up or ends the loading mark.
+  const turnRef = useRef(0);
+  useLayoutEffect(() => {
+    if (openTabRef.current === tab) return;
+    openTabRef.current = tab;
+    turnRef.current += 1;
+    setLoading(false);
     supersedeSettlePolls();
     setProposals(null);
     setRowError({});
-  }
+  }, [tab]);
 
   // Falls back to the proposal's own pre-filled suggested candidate the same
   // way the select's displayed value does (see `remoteValue` below) — a row
@@ -230,6 +256,8 @@ export default function AccountingMappingWorkbench({
   }
 
   async function load() {
+    const turn = ++turnRef.current;
+    const superseded = () => turnRef.current !== turn;
     setLoading(true);
     try {
       // Isolated from the mapping load below on purpose. The income-account
@@ -245,21 +273,25 @@ export default function AccountingMappingWorkbench({
           const accountsRes = await runAction<{ data: RemoteIncomeAccount[] }>({
             request: () => fetchWithAuth(accountingPath(provider, "/income-accounts")),
             errorFallback: t("accountingMapping.failedToLoadIncomeAccounts", { provider: providerName }),
+            suppressErrorToast: superseded,
             onUnauthorized,
           });
           setIncomeAccounts(accountsRes.data);
         } catch (err) {
           if (err instanceof ActionError && err.status === 401) throw err;
-          if (!(err instanceof ActionError)) {
+          if (!(err instanceof ActionError) && !superseded()) {
             handleActionError(err, t("accountingMapping.failedToLoadIncomeAccounts", { provider: providerName }));
           }
         }
+        if (superseded()) return;
       }
       const mappingsRes = await runAction<{ data: MappingProposal[] }>({
         request: () => fetchWithAuth(accountingPath(provider, `/mappings?entityType=${entityType}`)),
         errorFallback: t("accountingMapping.failedToLoadMappings", { provider: providerName }),
+        suppressErrorToast: superseded,
         onUnauthorized,
       });
+      if (superseded()) return;
       setProposals(mappingsRes.data);
       setRowError((prev) => {
         const next = { ...prev };
@@ -267,9 +299,10 @@ export default function AccountingMappingWorkbench({
         return next;
       });
     } catch (err) {
+      if (superseded() && !(err instanceof ActionError && err.status === 401)) return;
       handleActionError(err, t("accountingMapping.failedToLoadMappings", { provider: providerName }));
     } finally {
-      setLoading(false);
+      if (!superseded()) setLoading(false);
     }
   }
 
@@ -573,6 +606,9 @@ export default function AccountingMappingWorkbench({
     return syncGatedForLinkStatus(mapping.linkStatus);
   }
 
+  const tabTestId = `${provider}-mapping-tab-`;
+  const stripTab = tab === itemsTab ? "items" : "customers";
+
   return (
     <div data-testid={`${provider}-mapping-workbench`} className="space-y-4 rounded-lg border bg-card p-5">
       <div className="flex items-center justify-between">
@@ -589,27 +625,24 @@ export default function AccountingMappingWorkbench({
         </button>
       </div>
 
-      <div role="tablist" className="inline-flex overflow-hidden rounded-md border">
-        {tabs.map((id) => {
-          const active = tab === id;
-          const label = id === customersTab ? t("accountingMapping.customers", { provider: providerName }) : t("accountingMapping.items", { provider: providerName });
-          return (
-            <button
-              key={id}
-              type="button"
-              role="tab"
-              aria-selected={active}
-              data-testid={`${provider}-mapping-tab-${id === customersTab ? "customers" : "items"}`}
-              onClick={() => switchTab(id)}
-              className={`px-3 py-1.5 text-sm transition ${
-                active ? "bg-primary text-primary-foreground" : "bg-background text-muted-foreground hover:text-foreground"
-              }`}
-            >
-              {label}
-            </button>
-          );
-        })}
-      </div>
+      <OverflowTabs
+        tabs={[
+          { id: "customers", label: t("accountingMapping.customers", { provider: providerName }), icon: null },
+          { id: "items", label: t("accountingMapping.items", { provider: providerName }), icon: null },
+        ]}
+        activeTab={stripTab}
+        onTabChange={(id) => switchTab(id === "items" ? itemsTab : customersTab)}
+        testIdPrefix={tabTestId}
+        mobileMode="scroll"
+        ariaLabel={t("accountingMapping.mappingTitle", { provider: providerName })}
+      />
+
+      <div
+        role="tabpanel"
+        id={overflowPanelId(stripTab, tabTestId)}
+        aria-labelledby={overflowTabId(stripTab, tabTestId)}
+        className="space-y-4"
+      >
 
       {entityType === "catalog_item" && incomeAccountHome === "workbench" && (
         <div className="rounded-md border bg-muted/30 p-3 text-sm">
@@ -779,7 +812,7 @@ export default function AccountingMappingWorkbench({
                     <button
                       type="button"
                       data-testid={`${provider}-mapping-confirm-${id}`}
-                      disabled={busy || !remoteIdFor(id, p) || !canManageAccounting}
+                      disabled={busy || !remoteIdFor(id, p) || !canWriteMapping}
                       onClick={() => void decide(p, "confirmed", remoteIdFor(id, p))}
                       className="rounded-md border px-2 py-1 text-xs font-medium hover:bg-muted disabled:opacity-50"
                     >
@@ -788,7 +821,7 @@ export default function AccountingMappingWorkbench({
                     <button
                       type="button"
                       data-testid={`${provider}-mapping-create-${id}`}
-                      disabled={busy || createGated || !canManageAccounting}
+                      disabled={busy || createGated || !canWriteMapping}
                       onClick={() => void decide(p, "create_new")}
                       className="rounded-md border px-2 py-1 text-xs font-medium hover:bg-muted disabled:opacity-50"
                     >
@@ -797,7 +830,7 @@ export default function AccountingMappingWorkbench({
                     <button
                       type="button"
                       data-testid={`${provider}-mapping-unlink-${id}`}
-                      disabled={busy || p.linkStatus === "unlinked" || !canManageAccounting}
+                      disabled={busy || p.linkStatus === "unlinked" || !canWriteMapping}
                       onClick={() => void decide(p, "unlinked")}
                       className="rounded-md border px-2 py-1 text-xs font-medium hover:bg-muted disabled:opacity-50"
                     >
@@ -806,7 +839,7 @@ export default function AccountingMappingWorkbench({
                     <button
                       type="button"
                       data-testid={`${provider}-mapping-sync-${id}`}
-                      disabled={busy || syncGated || !canManageAccounting}
+                      disabled={busy || syncGated || !canWriteMapping}
                       onClick={() => void sync(p)}
                       className="rounded-md border px-2 py-1 text-xs font-medium hover:bg-muted disabled:opacity-50"
                     >
@@ -836,6 +869,7 @@ export default function AccountingMappingWorkbench({
         </table>
         </div>
       )}
+      </div>
     </div>
   );
 }

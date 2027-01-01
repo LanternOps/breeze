@@ -1422,29 +1422,23 @@
         "actions": {
           "pause": "Pausa",
           "resume": "Riprendi",
-          "syncNow": "Sincronizza ora",
           "importCompanies": "Importa aziende"
         },
-        "connectionCount": "{{filtered}} di {{total}} connessioni",
         "empty": {
           "noConnections": "Collega un provider PSA per testarlo e importarne le aziende.",
-          "noMatches": "Nessuna connessione corrisponde alla tua ricerca o ai tuoi filtri.",
           "title": "Nessuna connessione PSA configurata"
-        },
-        "filters": {
-          "allStatuses": "Tutti gli stati",
-          "statusFilterLabel": "Stato della connessione"
         },
         "headers": {
           "connection": "Connessione",
-          "lastSync": "Ultima sincronizzazione",
           "provider": "Fornitore"
         },
-        "never": "Mai",
+        "object": "connessioni PSA",
+        "cut": "Sono mostrate le prime {{shown}} di {{total}} connessioni. La ricerca e i filtri considerano solo queste.",
+        "sortCut": "L’elenco non contiene tutte le connessioni, quindi non può essere ordinato.",
+        "filterNotHere": "Questo elenco può essere filtrato solo per uno stato alla volta.",
         "searchPlaceholder": "Cerca connessioni",
         "status": {
-          "paused": "In pausa",
-          "syncing": "Sincronizzazione"
+          "paused": "In pausa"
         },
         "title": "Connessioni PSA",
         "allOrgs": "Tutte le org",
@@ -1506,26 +1500,21 @@
       },
       "PsaTicketList": {
         "empty": {
-          "noMatches": "Nessun ticket corrisponde alla tua ricerca o ai tuoi filtri.",
           "noMatchesOnPage": "Nessun ticket di questa pagina corrisponde alla ricerca. I ticket delle altre pagine non vengono cercati.",
           "noTickets": "Nessun ticket di avviso. Abilita i ticket degli avvisi nella connessione ConnectWise Manage associata.",
           "title": "Nessun ticket PSA"
-        },
-        "filters": {
-          "allStatuses": "Tutti gli stati",
-          "statusFilterLabel": "Stato del ticket"
         },
         "headers": {
           "linkedAlert": "Avviso collegato",
           "ticket": "Ticket",
           "updated": "Aggiornato"
         },
+        "sortNotHere": "I ticket con le modifiche più recenti sono i primi. Questo elenco non può ancora essere ordinato in altro modo.",
+        "filterNotHere": "Questo elenco può essere filtrato solo per uno stato alla volta.",
         "searchPlaceholder": "Cerca ticket",
         "searchPagePlaceholder": "Cerca in questa pagina",
         "ticketCount": "{{filtered}} di {{total}} ticket",
         "ticketCountOnPage": "{{filtered}} di {{shown}} ticket in questa pagina",
-        "ticketTotal_one": "{{count}} ticket",
-        "ticketTotal_other": "{{count}} ticket",
         "title": "Ticket degli avvisi",
         "unlinked": "Scollegato",
         "notCreated": "Non creato",
@@ -2218,7 +2207,6 @@
         "noEntries": "Nessuna voce",
         "billable": "Fatturabile",
         "rate": "Tariffa",
-        "selectEntry": "Seleziona la voce {{entry}}",
         "selectDay": "Seleziona tutto di {{day}}",
         "selectWeek": "Seleziona tutte le voci della settimana che si possono approvare",
         "selectRunning": "Questo timer è ancora in corso. Fermalo per approvare la voce.",
@@ -2556,8 +2544,6 @@
         "serviceNamePlaceholder": "es. Spooler",
         "rebootWarning": "I dispositivi selezionati si riavviano subito non appena questa esecuzione viene inviata. Le sessioni attive terminano e il lavoro non salvato va perso.",
         "targetsHeading": "Dispositivi da correggere",
-        "selectAll": "Seleziona tutti",
-        "selectNone": "Azzera la selezione",
         "selectedCount": "{{selected}} di {{total}} dispositivi selezionati",
         "noTargets": "Seleziona almeno un dispositivo per continuare.",
         "osIncompatibleNotice": "{{count}} dispositivi non possono eseguire questo script e sono stati esclusi. Supporta solo {{os}}.",
@@ -3417,6 +3403,7 @@
   },
   "list": {
     "selection": {
+      "selectAll": "Seleziona tutto",
       "selectPage": "Seleziona tutto in questa pagina",
       "selectRow": "Seleziona {{name}}",
       "selectAllMatching": "Seleziona tutti i {{formatted}} risultati corrispondenti",

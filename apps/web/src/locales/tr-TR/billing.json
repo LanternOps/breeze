@@ -354,13 +354,10 @@
       "newContract": "Yeni sözleşme",
       "accessDenied": "Sözleşmeleri görüntüleme izniniz yok.",
       "errors": {
-        "loadOrganizations": "Kuruluşlar yüklenemedi.",
-        "loadContracts": "Sözleşmeler yüklenemedi"
+        "loadOrganizations": "Kuruluşlar yüklenemedi."
       },
       "filters": {
-        "allStatuses": "Tüm durumlar",
-        "searchPlaceholder": "Adı veya kuruluşu arayın",
-        "searchAria": "Arama sözleşmeleri"
+        "searchPlaceholder": "Adı veya kuruluşu arayın"
       },
       "stats": {
         "estimatedMonthlyRecurring": "Tah. aylık yinelenen",
@@ -368,23 +365,16 @@
         "activeContractCount_one": "{{count}} aktif sözleşme",
         "activeContractCount_other": "{{count}} aktif sözleşmeler"
       },
-      "actions": {
-        "tryAgain": "Tekrar deneyin",
-        "clearFilters": "Filtreleri temizle"
-      },
       "empty": {
-        "noMatches": "Bu filtrelerle eşleşen sözleşme yok.",
         "title": "Henüz sözleşme yok",
         "description": "Sözleşmeler, bir kuruluşa tekrarlanan bir ritimle fatura keser ve faturaları sizin için otomatik olarak oluşturur.",
         "createFirst": "İlk sözleşmenizi oluşturun"
       },
       "table": {
-        "selectAllAria": "Tüm sözleşmeleri seçin",
         "startDate": "Başlangıç tarihi",
         "cadence": "Ritim",
         "nextBill": "Sonraki fatura",
-        "estimatedPerPeriod": "Tah. / dönem",
-        "selectContractAria": "Sözleşmeyi seçin {{name}}"
+        "estimatedPerPeriod": "Tah. / dönem"
       },
       "bulk": {
         "deleteDrafts": "Taslakları sil",
@@ -1915,21 +1905,15 @@
       "duplicateAria": "Yinelenen alıntı {{quote}}",
       "duplicateError": "Alıntı kopyalanamadı.",
       "empty": {
-        "clearFilters": "Filtreleri temizle",
         "description": "Başlıklar, zengin metin ve fiyat tablosu içeren bir teklif taslağı hazırlayın ve ardından bunu kabul için gönderin.",
-        "filtered": "Bu filtrelerle eşleşen tırnak işareti yok.",
         "title": "Henüz alıntı yok"
       },
       "errors": {
         "loadOrganizations": "Kuruluşlar yüklenemedi.",
-        "loadQuotes": "Fiyat teklifleri yüklenemedi",
         "loadSites": "Siteler yüklenemedi."
       },
       "filters": {
-        "allStatuses": "Tüm durumlar",
-        "searchAria": "Fiyat tekliflerini ara",
-        "searchPlaceholder": "Numarayı veya kuruluşu arayın",
-        "statusAria": "Duruma göre filtrele"
+        "searchPlaceholder": "Numarayı veya kuruluşu arayın"
       },
       "newQuote": "Yeni teklif",
       "stats": {
@@ -1944,12 +1928,9 @@
         "draftQuote": "Taslak alıntı",
         "firstPeriodSuffix": "ilk dönem",
         "number": "Numara",
-        "selectAll": "Tüm alıntıları seç",
-        "selectQuote": "Teklifi seçin {{quote}}",
         "total": "Toplam"
       },
-      "title": "Alıntılar",
-      "tryAgain": "Tekrar deneyin"
+      "title": "Alıntılar"
     },
     "pax8ProductLookup": {
       "feedPriceCurrencyUnknown": "Akış fiyatının para birimi bilinmiyor — {{currency}} cinsinden bir fiyat girin",
@@ -2028,6 +2009,16 @@
       "noResults": "Eşleşen kuruluş yok.",
       "capNote": "İlk {{count}} eşleşmeleri gösteriliyor — daraltmak için yazmaya devam edin."
     },
+    "listFilter": {
+      "statusAndDates": "Bu liste bir durum ile bir ilk ve bir son düzenleme tarihi alır.",
+      "oneStatus": "Bu liste aynı anda yalnızca tek bir duruma göre filtrelenebilir."
+    },
+    "listObject": {
+      "invoices": "faturalar",
+      "quotes": "teklifler",
+      "contracts": "sözleşmeler"
+    },
+    "askedRecords": "Seçilen kayıtlar",
     "listFooter": {
       "shown": "{{total}} kayıttan {{shown}} tanesi gösteriliyor",
       "shownOnly": "{{shown}} kayıt gösteriliyor",
@@ -2590,21 +2581,14 @@
     },
     "empty": {
       "description": "Faturalandırılmamış zamanları ve parçaları bir taslakta birleştirin veya boş bir fatura başlatın.",
-      "filtered": "Bu filtrelerle eşleşen fatura yok.",
       "title": "Henüz fatura yok"
     },
     "errors": {
-      "loadInvoices": "Faturalar yüklenemedi",
       "loadOrganizations": "Kuruluşlar yüklenemedi.",
       "loadSites": "Siteler yüklenemedi."
     },
     "filters": {
-      "allStatuses": "Tüm durumlar",
-      "issuedFrom": "Gönderen:",
-      "issuedTo": "Verildi",
-      "searchAria": "Faturaları arayın",
-      "searchPlaceholder": "Numarayı veya kuruluşu arayın",
-      "statusAria": "Duruma göre filtrele"
+      "searchPlaceholder": "Numarayı veya kuruluşu arayın"
     },
     "newInvoice": "Yeni fatura",
     "stats": {
@@ -2622,12 +2606,9 @@
       "due": "Vadesi geldi",
       "issued": "Verildi",
       "number": "Numara",
-      "selectAll": "Tüm faturaları seç",
-      "selectInvoice": "Faturayı seçin {{invoice}}",
       "total": "Toplam"
     },
     "title": "Faturalar",
-    "tryAgain": "Tekrar deneyin",
     "exportBillables": "Faturalandırılabilirleri dışa aktar",
     "exportBillablesDialogTitle": "Faturalandırılabilirleri dışa aktar"
   },

@@ -2039,14 +2039,7 @@
     "role": "Função",
     "roleHost": "Host",
     "roleGuest": "Convidado",
-    "os": "OS",
-    "status": "Status",
-    "agent": "Agente",
-    "lastSeen": "Visto por último",
     "thisDevice": "(este dispositivo)",
-    "fillSuccess": "fill-success",
-    "fillMutedForeground": "fill-muted-foreground",
-    "online": "Online",
     "addMember": {
       "addGuest": "Adicionar VM convidada",
       "addProfile": "Adicionar perfil de inicialização",
@@ -2769,39 +2762,14 @@
     "youngDeviceTooltip_other": "Este dispositivo foi registrado há {{count}} dias, portanto as janelas de {{days}} dias abrangem apenas o período de vida dele até agora."
   },
   "deviceScriptHistory": {
-    "copyToClipboard": "Copiar para a área de transferência",
-    "detailsTitle": "Detalhes da execução",
     "empty": "Nenhuma execução de script informada.",
-    "emptyOutputBadge": "(vazio)",
-    "loading": "Carregando histórico de scripts...",
-    "metadata": {
-      "completedAt": "Concluído em",
-      "duration": "Duração",
-      "exitCode": "Código de saída",
-      "runAs": "Contexto de execução",
-      "startedAt": "Iniciado em"
-    },
     "newestShown": "São exibidas as {{count}} execuções de scripts mais recentes; as anteriores não aparecem aqui.",
     "runsOf": "Execuções de {{name}}",
-    "noOutput": "Sem saída",
-    "output": "Saída",
-    "queuedExpires": "Expira {{when}}",
     "refreshing": "Atualizando...",
-    "runAgain": "Executar novamente",
     "runCount_one": "{{count}} execução",
     "runCount_other": "{{count}} execuções",
-    "running": "Em execução...",
-    "scriptFallback": "Script",
-    "stderr": "Erro padrão (stderr)",
-    "stdout": "Saída padrão (stdout)",
     "table": {
-      "completed": "Concluído",
-      "duration": "Duração",
-      "lastOutput": "Última saída",
-      "lastRun": "Última execução",
-      "script": "Script",
-      "started": "Iniciado",
-      "status": "Status"
+      "lastRun": "Última execução"
     },
     "title": "Histórico de execução de scripts",
     "unnamedScript": "Script sem nome",
@@ -4379,11 +4347,12 @@
     "notAttempted": "{{count}} linha não foi tentada porque uma parte anterior falhou — corrija o erro abaixo e execute novamente a importação para as linhas restantes",
     "notAttempted_other": "{{count}} linhas não foram tentadas porque uma parte anterior falhou — corrija o erro abaixo e execute novamente a importação para as linhas restantes",
     "errorRow": "Linha {{index}}",
-    "previewStale": "O mapeamento mudou desde esta pré-visualização — execute a pré-visualização novamente antes de importar"
+    "previewStale": "O mapeamento ou uma opção mudou desde esta pré-visualização — execute a pré-visualização novamente antes de importar"
   },
   "customFieldImportPreview": {
     "selectAll": "Selecionar tudo",
     "unresolved": "Não resolvido",
+    "alreadySent": "Já enviada. Execute a pré-visualização novamente para importar esta linha outra vez.",
     "columns": {
       "device": "Dispositivo",
       "status": "Status",
@@ -4596,7 +4565,6 @@
     "batchGone_other": "{{count}} dos dispositivos escolhidos não aguardam mais atribuição.",
     "onlyOfKey": "Mostrando apenas os dispositivos registrados com a chave “{{name}}”.",
     "showAll": "Mostrar todos os dispositivos",
-    "bulkAssign": "Atribuir selecionados ({{count}})",
     "reportedCaption": "Nome do host, sistema operacional, número de série, endereço MAC e modelo são informados por cada dispositivo e não são verificados.",
     "loading": "Carregando dispositivos…",
     "loadFailed": "Não foi possível carregar os dispositivos não atribuídos.",
@@ -4605,8 +4573,6 @@
     "emptyNext": "Um dispositivo aparece aqui quando se registra com uma chave de implantação. Crie uma chave, coloque-a em uma imagem de máquina e depois atribua os dispositivos que chegarem.",
     "emptyNextTechnician": "Um dispositivo aparece aqui quando se registra com uma das chaves de implantação do seu parceiro. Um administrador completo do parceiro gerencia as chaves.",
     "openDeployKeys": "Abrir chaves de implantação",
-    "selectAll": "Selecionar todos os dispositivos",
-    "selectRow": "Selecionar {{hostname}}",
     "never": "Nunca",
     "assign": "Atribuir",
     "columns": {
@@ -5395,12 +5361,6 @@
     "showMembers": "Mostrar membros",
     "hideMembers": "Ocultar membros",
     "membersLabel": "Membros do grupo",
-    "device": "Dispositivo",
-    "organizationColumn": "Organização",
-    "status": "Situação",
-    "loading": "Carregando membros…",
-    "membersError": "Não foi possível carregar os membros do grupo.",
-    "retry": "Tentar novamente",
     "emptyMembers": "Nenhum dispositivo neste grupo."
   },
   "bulkGroupMembership": {

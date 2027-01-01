@@ -46,8 +46,7 @@
       "agentsFailed": "Impossibile leggere gli agenti, quindi questo filtro non è completo."
     },
     "detail": {
-      "notFoundDescription": "Questa esecuzione potrebbe essere stata eliminata, oppure il link non è più valido.",
-      "pageTitle": "{{agent}} · {{started}} · Esecuzione | Breeze RMM",
+      "object": "esecuzione dell'agente",
       "header": {
         "title": "Esecuzione di {{agent}}",
         "startedLabel": "Avviato",
@@ -3593,11 +3592,8 @@
       "detail": {
         "title": "Dettaglio esecuzione",
         "back": "Torna alle esecuzioni",
-        "notFound": "Esecuzione non trovata.",
-        "loading": "Caricamento dell'esecuzione…",
         "errors": {
-          "load": "Impossibile caricare questa esecuzione.",
-          "notFound": "Esecuzione non trovata."
+          "load": "Impossibile caricare questa esecuzione."
         },
         "labels": {
           "agent": "Agente",

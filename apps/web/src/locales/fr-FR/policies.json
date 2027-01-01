@@ -2610,16 +2610,11 @@
       "serviceNameInvalid": "Saisissez un nom de service sans caractères de contrôle ni « - » initial (256 octets maximum)."
     },
     "deviceDrawer": {
-      "failedToFetchDevices": "Impossible de récupérer les appareils",
       "devicesWith": "Appareils avec {{name}}",
       "by": "par {{vendor}}",
       "noDevicesFoundWithThisSoftware": "Aucun appareil trouvé avec ce logiciel.",
-      "hostname": "Nom d’hôte",
-      "oS": "OS",
       "version": "Version",
-      "lastSeen": "Dernière apparition",
-      "deviceTotal_one": "{{count}} appareil au total",
-      "deviceTotal_other": "{{count}} appareils au total"
+      "lastSeen": "Dernière apparition"
     },
     "policyForm": {
       "dryRunUnassigned": "0 appareil — généralement parce que cette stratégie n’est encore affectée à aucun appareil, mais un parc entièrement conforme ou une liste de sites vide donne aussi 0",
