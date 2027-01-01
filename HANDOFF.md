@@ -152,3 +152,123 @@ The four small lists named in this PR; the other parts of these issues are not i
 
 https://claude.ai/code/session_01JTrnXCuFsoKv586PFPZApB
 ```
+
+## Round 2
+
+Branch `fix/small-lists-shared`, on top of round 1. `main` was not merged. No pull request was opened.
+
+| point | result | what changed | seen red first |
+|---|---|---|---|
+| 1. Open window, another organization or contract | fixed | One question is open at a time and it holds the organization and contract it was opened for. It closes in the same render in which either changes, and does not come back when the person returns. A deliverable that is gone after the list was read again leaves the window; with none left the window closes. Both windows. | 8 tests (4 for each window): the window stayed open, or still held the former rows |
+| 2. Move while it is being sent | fixed | Cancel, Escape and a click outside do nothing until the answer is there; after a refusal the window can be left again. | the window closed; the test then reads the second request, which holds the second deliverable only |
+| 3. Part of a reschedule refused | fixed | Each occurrence keeps the deliverable it belongs to. Only deliverables whose due date was moved are unticked; refused ones and ones without an open occurrence stay ticked. | 3 tests: nothing was ticked any more; one of them has the answers in another order than the request |
+| 4. Import companies | fixed | Offered with `organizations:write`, `sites:write`, a partner or system sign-in, and the right to manage for all organizations, whoever owns the connection. Otherwise it is not there, also not as an action that is off. Not known yet counts as no. | 4 tests: the action was there |
+| 5. "x of y match" | fixed | Shown only for the page whose rows are on screen: not while the next page is read, not over an error. | the sentence stayed while page 2 was being read |
+| 6. Readers of a contract | fixed | `ContractDeliverablesSection`: Move here, Apply template and Add with `contracts:write`. `OccurrenceDrawer`: deliver, waive, reopen, reschedule, remove evidence and link a document with `contracts:write`; upload a file with `documents:write` as well; link a signed agreement with `agreements:read` as well. Evidence, notes and the checklist stay readable. | 7 tests: the controls were there |
+| 7. `features/psa-integrations.mdx` | fixed | The first 50 connections when there are more, the order off then; which actions depend on what the person may do. | text only |
+
+### Needs the API
+
+- **The oldest open occurrence** for a reschedule is looked for among the newest 100 that the server answers for a deliverable, as before. An older open one beyond these is not found. The server would have to answer the oldest open one itself.
+- The ticket search stays on the page on screen and out of the address (deviation 2 of round 1).
+
+### Deviations and things to know
+
+- **"Move deliverables here from…"** (`MoveHereDialog`) got the same rule as point 2: it shares the code that sends the move. It has its own test.
+- **Shared list:** `ListToolbarApi` has one new field, `rowsSettled`: the rows shown are the answer to what is asked for now, the page included. `rowsCurrent` does not say that, because it stays true while only the page changes. Nothing else of the shared list changed.
+- One test of round 1 ("a late answer for the former move leaves the next window open") went away: a move can no longer be left while it is being sent.
+- The pinned contract test changed in one place, because of point 4: on a connection of all organizations that the person may not change, Import companies is no longer listed among the actions that are shown but off.
+- Linking a document asks for `contracts:write` only, which is what its route asks for. The picker reads the document library, whose own route asks for `documents:read`; without it the picker says that the library could not be loaded, as before.
+- Left: the **edit** window of a deliverable also stays open when the organization or contract changes. It holds typed text, so closing it is a decision of its own.
+
+### Decision for the owner
+
+Should the edit window of a deliverable close too when the organization or contract changes, or ask first because of the typed text?
+
+### To look at in a browser
+
+1. Organization record, tab Service: reschedule two deliverables of which one has no open occurrence. That one stays ticked, and the message counts it.
+2. The same tab and a contract with a role that may only read contracts: no Add, Apply template or Move here; in the drawer no action and no upload, the evidence is still listed.
+3. PSA tab as a partner user with selected organizations: Edit, Pause and Delete on a connection of one organization, no Import companies.
+4. Alert tickets with a search on page 1, then the next page: the sentence goes and comes back with the new page's count.
+
+### Checks
+
+| check | result |
+|---|---|
+| `src/components/{deliverables,contracts,psa,integrations,organizations}` (168 test files), every web test that reads the source from disk, and `src/components/shared` because of the new field | 475 files, all passed: 8,663 tests passed, 1 todo |
+| Web type check | no error |
+| `pnpm pre-pr`, complete, after the last code change (with eslint and `astro check`) | 62 passed, 0 failed, 0 skipped |
+
+Not verified: the changes of this round were not looked at in a browser, and not run against a real API. The whole web suite and the API suites are left to CI. Playwright was not run.
+
+### Pull request text (replaces the one of round 1)
+
+Title: `fix(web): PSA lists, partner search and deliverables use the shared list parts`
+
+```markdown
+## Summary
+
+- PSA connections and PSA alert tickets use `ObjectList` with `FilterBar`: search, status filter, columns and pages like every other list, cards on a phone, state in the address.
+- The organization search on the partner overview is the shared search box; its address is unchanged.
+- Service deliverables use `useListSelection` with the shared bulk bar. Rescheduling several asks in a window that names them, and unticks only those whose due date was moved.
+- An open reschedule or move window belongs to the organization and contract it was opened for: it closes with them, drops deliverables that are gone, and cannot be left while it is being sent.
+- Company import, the deliverables section of a contract and the occurrence drawer offer each change with the permissions that its route asks for.
+- A list never offers an order, or a search that looks complete, over rows that are only a part: the connections say how many are shown, the ticket search is called "Search this page".
+- `/integrations#psa&…` opens the PSA tab, so a reload and Back keep the lists as they were.
+
+The ticket list now uses the person's page size (50 by default) where it always asked for 25. No other request changed.
+
+## Linked Issues
+
+Refs #14987, #14905
+
+The four small lists named in this PR; the other parts of these issues are not in it.
+
+## Merge Danger
+
+**Door:** two-way
+
+**Blast radius:** the PSA tab, the partner overview's search, the deliverables table, its windows and the occurrence drawer
+
+## Type of Change
+
+- [x] Bug fix
+- [ ] New feature
+- [ ] Refactor (no behavior change)
+- [ ] Documentation
+- [ ] CI / build / tooling
+
+## UI statement (ui-coherence, section 6)
+
+- Page type: lists inside existing pages; no new page.
+- Shared parts: `ObjectList`, `FilterBar`, `SearchBox`, `useListSelection`, `BulkBar`, `SelectPageBox`, `SelectRowBox`, `Dialog`, `EmptyState`, `NoMatchState`, `MissingValue`, `formatDate`.
+- Hand-written parts added: 0 tables, 0 overlays, 0 tab strips, 0 search boxes, 0 formatters. Removed: 2 tables, 3 search boxes, 1 selection, 1 date formatter. Five baseline lines are gone.
+- New nouns: none.
+
+## Testing
+
+- [x] Added new tests
+- [x] Manual testing (described below)
+
+- Requests, offered actions and links of the PSA lists were pinned first: 14 tests, green on the old code. One expectation was then changed on purpose: company import is not shown to people who may not import.
+- 475 web test files: `components/{deliverables,contracts,psa,integrations,organizations,shared}` and every test that reads the source from disk. 8,663 passed, 1 todo. `lib/i18n`, `locales` and `lib/__tests__` ran completely before the last round of changes, which changed no locale text.
+- `pnpm pre-pr`: 62 passed, 0 failed, 0 skipped (with eslint and `astro check`).
+- Browser at 390, 1024 and 1280 px against a stub API, before the last round of changes: PSA pages, partner overview, organization record tab Service. No page is wider than the window, row actions stay visible.
+
+### Not verified
+
+- The last round (windows of the deliverables, permissions, import) was not looked at in a browser.
+- No run against a real API or a real PSA.
+- The whole web suite and the API suites are left to CI; nothing under `apps/api` or `packages/` changed.
+- Playwright was not run; no spec uses the changed controls.
+
+## Checklist
+
+- [x] My code follows the project's code style
+- [x] I have reviewed my own changes
+- [x] No secrets, credentials, or personal data included
+- [x] UI statement for a changed list: see above
+
+🤖 Generated with [Claude Code](https://claude.com/claude-code)
+```
