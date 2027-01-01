@@ -480,9 +480,8 @@ type DefaultListWriteParams = Omit<InventoryListWriteParams, 'softwareName' | 'v
   /** Deny: the questions the person answered yes. Read after every permission check. */
   confirm?: SoftwareListConfirm;
   /**
-   * Deny: what is asked about. `keep_removing` when the caller arms the titles in
-   * the same transaction: then it goes to the Default Blocklist or is refused,
-   * never to `denied` of an allowlist alone (#15430 wave A11). Default 'deny'.
+   * Deny: what is asked about. `keep_removing` when the caller arms the titles on
+   * the list that comes back (`target`) in the same transaction. Default 'deny'.
    */
   denial?: DenialAction;
   /** The answer of checkKeepRemovingListAnswers, from a caller that takes a lock before this. Otherwise it is asked here. */
@@ -492,20 +491,22 @@ type DefaultListWriteParams = Omit<InventoryListWriteParams, 'softwareName' | 'v
 /**
  * The first check of the running servers, before any lock: the refusal, or null
  * when they are ready or nothing would be filled. `onAllowlist`: the Deny goes to
- * `denied` of an allowlist as things stand.
+ * `denied` of an allowlist as things stand. A caller with a lock asked before it
+ * (`notReady`), and only the second is read here.
  */
 async function firstCheck(
-  params: Pick<DefaultListWriteParams, 'orgId' | 'action' | 'titles' | 'denial'>, managed?: ManagedTitles,
+  params: Pick<DefaultListWriteParams, 'orgId' | 'action' | 'titles' | 'notReady'>, managed?: ManagedTitles,
 ): Promise<{ notReady: ListAnswersNotReady | null; onAllowlist: boolean }> {
   const { orgId, action, titles } = params;
   if (action === 'clear') return { notReady: null, onAllowlist: false };
-  const { fills, onAllowlist } = await previewDefaultListChange({ orgId, action, titles, managed, blocklistOnly: params.denial === 'keep_removing' });
+  const { fills, onAllowlist } = await previewDefaultListChange({ orgId, action, titles, managed });
+  if (params.notReady !== undefined) return { notReady: params.notReady, onAllowlist };
   return { notReady: fills ? await listAnswersNotReady() : null, onAllowlist };
 }
 
 /** firstCheck for "keep removing", which takes the organization's lock before it writes the Deny. */
 export async function checkKeepRemovingListAnswers(orgId: string, titles: SoftwareTitleKey[]): Promise<ListAnswersNotReady | null> {
-  return (await firstCheck({ orgId, action: 'deny', titles, denial: 'keep_removing' })).notReady;
+  return (await firstCheck({ orgId, action: 'deny', titles })).notReady;
 }
 
 const DENY_LIST = {
@@ -524,6 +525,8 @@ export type DefaultListWriteOutcome =
     results: DefaultListTitleResult[];
     /** Deny, after a confirmed takeover: the devices whose wait before an automatic uninstall starts now. Done here, except for keep removing. */
     gainedDeviceIds: string[];
+    /** A Deny on the Default Allowlist: the devices that this list decides, for a caller that goes on to change the list (assertWrittenAsJudged). */
+    judgedAllowlist?: JudgedDenial['allowlist'];
     /** Clear / Approve: the queued automatic uninstalls of the titles it cancelled (#14794). */
     uninstallsCancelled: number;
     /** Approve: what the answer says beside the list. */
@@ -612,9 +615,7 @@ async function attemptDefaultListWrite(params: DefaultListWriteParams, managedBy
   let question = null as DenialStoppedError | null;
 
   const managed = linked ? new Map([...managedByWrite, ...await managedTitlesInOrg(orgId, params.titles)]) : undefined;
-  const { notReady, onAllowlist } = params.notReady === undefined
-    ? await firstCheck(params, managed)
-    : { notReady: params.notReady, onAllowlist: false };
+  const { notReady, onAllowlist } = await firstCheck(params, managed);
 
   // Asked of every Deny that would link the blocklist, before anything is read under a lock.
   if (linked && !onAllowlist) {
@@ -632,12 +633,11 @@ async function attemptDefaultListWrite(params: DefaultListWriteParams, managedBy
     actorUserId,
     managed,
     skipTitles: params.batchId !== undefined,
-    blocklistOnly: denial === 'keep_removing',
     notReady,
     onLocked: linked
       ? async (target, list) => {
         if (list === 'allowlist') {
-          await lockAllowlistConfiguration(orgId);
+          await lockAllowlistConfiguration(orgId, denial);
           return null;
         }
         comesIntoForce = await lockJudgedConfiguration(orgId, target?.id ?? null, denial);
@@ -803,7 +803,8 @@ async function attemptDefaultListWrite(params: DefaultListWriteParams, managedBy
     ? await readApproveFacts({ auth: params.auth, orgId, reachBefore, activeListIds: activeListIds ?? [], allowlisted: target !== null, results })
     : undefined;
   return {
-    action, target, created, overrides, results, gainedDeviceIds: answer?.gainedDeviceIds ?? [], uninstallsCancelled, ...(facts ? { facts } : {}),
+    action, target, created, overrides, results, gainedDeviceIds: answer?.gainedDeviceIds ?? [], uninstallsCancelled,
+    ...(answer?.allowlist ? { judgedAllowlist: answer.allowlist } : {}), ...(facts ? { facts } : {}),
   };
 }
 

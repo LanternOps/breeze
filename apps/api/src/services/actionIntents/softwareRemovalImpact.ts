@@ -16,9 +16,13 @@ export function describeSoftwareRemovalImpact(input: Record<string, unknown>, de
   const count = Array.isArray(input.deviceIds) ? new Set(input.deviceIds).size : 0;
   const listed = count > 0 ? `the ${count} listed device${count === 1 ? '' : 's'}` : 'the listed devices';
   // Keep removing in the glossary's words (docs/agents/ui-coherence.md section 2).
+  const onAllowlist = denial && denial !== 'unreadable' && denial.deniedOn ? denial : null;
   const keep = input.keepRemoving === true
-    ? " Also turns on Keep removing: the application is added to the organization's Default Blocklist and is uninstalled"
+    ? ` Also turns on Keep removing: the application is added to the organization's ${onAllowlist ? 'Default Allowlist as denied' : 'Default Blocklist'} and is uninstalled`
       + ' from every device that list governs whenever it is found again, while enforcement is on.'
+      + (onAllowlist?.turnsEnforcementOn
+        ? ' Enforcement is turned on for that list. It is refused if that would also install an application, or uninstall any other one.'
+        : '')
     : '';
   return `Uninstalls ${name} from ${listed}, and from no other device. An uninstall cannot be undone.${keep}${keep ? denialSentences(input, denial) : ''}`;
 }

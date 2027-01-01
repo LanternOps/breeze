@@ -105,6 +105,14 @@ describe('the approval card names the policies, the devices and the rules that w
     expect(card({ ...remove, keepRemoving: false })).not.toContain('Front office');
   });
 
+  it('remove with keepRemoving where the allowlist decides names that list, and what enforcement does on it', () => {
+    const text = card(remove, { takeover: null, otherVendors: null, deniedOn: 'Default Allowlist', turnsEnforcementOn: true })!;
+    expect(text).toContain("the application is added to the organization's Default Allowlist as denied and is uninstalled from every device that list governs");
+    expect(text).toContain('Enforcement is turned on for that list. It is refused if that would also install an application, or uninstall any other one.');
+    expect(text).not.toContain('Default Blocklist');
+    expect(card(remove, { takeover: null, otherVendors: null, deniedOn: 'Default Allowlist' })).not.toContain('Enforcement is turned on');
+  });
+
   it('a call that does not carry the codes says what is saved while the changes stand, and what when they are gone', () => {
     for (const given of [undefined, { takeover: 'a' }, { otherVendors: 'b' }]) {
       expect(card({ ...deny, confirm: given })).toBe(`${DENY}${FACTS} As long as these changes stand, nothing is saved and the assistant has to ask for them in an approval of its own.`

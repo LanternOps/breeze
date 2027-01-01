@@ -399,9 +399,11 @@ describe('a Deny on the Default Allowlist', () => {
     });
   });
 
-  it('"keep removing" is refused where the allowlist decides, before anything is written', async () => {
+  // Where the allowlist decides, "keep removing" goes on it: softwareKeepRemovingAllowlist.integration.test.ts.
+  it('"keep removing" is refused where neither list decides, before anything is written', async () => {
     const id = await device();
     await list('Allowlist', {}, atSite());
+    await list('Blocklist', {}, { level: 'device', targetId: id }, { name: 'Other policy' });
     for (const act of [
       () => post('/keep-removing', { titles: [APP] }),
       () => post('/remove', { ...APP, deviceIds: [id], keepRemoving: true }),

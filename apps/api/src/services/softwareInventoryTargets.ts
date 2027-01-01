@@ -182,7 +182,7 @@ export async function resolveSoftwareTitleTargets(params: {
           WHEN ${alreadyApplied(action, createsBlocklist)} THEN 'alreadyApplied'
           ELSE NULL
         END AS skip,
-        ${action === 'clear' ? has(sql`d.list = 'block' AND d.stored = 'software' AND d.active_default AND d.keeps_removing`) : sql`false`} AS keeps_removing
+        ${action === 'clear' ? has(sql`d.active_default AND d.keeps_removing AND ((d.list = 'block' AND d.stored = 'software') OR (d.list = 'allow' AND d.stored = 'denied'))`) : sql`false`} AS keeps_removing
       FROM titles t
       ${filter.statusFiltered ? titleStatusJoin : sql``}
       WHERE ${filter.statusPredicate}

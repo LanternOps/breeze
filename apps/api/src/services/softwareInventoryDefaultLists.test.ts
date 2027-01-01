@@ -523,13 +523,6 @@ describe('applyDefaultListChange', () => {
       expect(updates[0]!.set.rules).toEqual({ software: [], allowUnknown: false, denied: [{ name: 'Zoom', since: expect.any(String) }] });
     });
 
-    it('is refused for "keep removing" before anything is written', async () => {
-      vi.mocked(checkDefaultListPlacement).mockResolvedValue(winners('allow-1'));
-      const { tx, updates } = fakeTx({ locked: [allowlist([])] });
-      expect(await deny(tx, { blocklistOnly: true })).toMatchObject({ refused: { status: 409, body: { error: 'would not apply' } } });
-      expect(updates).toEqual([]);
-    });
-
     it('is refused when the allowlist that decides is switched off, and the list is named', async () => {
       vi.mocked(checkDefaultListPlacement).mockResolvedValue(winners('allow-1'));
       const { tx, updates } = fakeTx({ locked: [allowlist([], { isActive: false })] });

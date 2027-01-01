@@ -46,13 +46,14 @@ const READERS: Record<string, Reader> = {
 
   // The inventory
   'apps/api/src/services/softwareInventoryDefaultLists.ts': ALL,
-  'apps/api/src/services/softwareInventoryDenial.ts': one('it asks whether a rule that denies covers the title already, and only software holds those of a blocklist'),
+  'apps/api/src/services/softwareInventoryDenial.ts': one('it asks whether a rule that denies covers the title already, and reads the array that denies, by mode'),
   'apps/api/src/services/softwareListTakeover.ts': one('it counts the rules that come into force, which are those of the list that denies, by mode'),
   'apps/api/src/services/softwareInventoryReads.ts': ALL,
   'apps/api/src/services/softwareInventoryTargets.ts': ALL,
   'apps/api/src/services/softwareRemoval/refusals.ts': ALL,
-  'apps/api/src/services/softwareRemoval/summary.ts': one('"keep removing" is a flag on a blocklist rule', 'A11'),
-  'apps/api/src/services/softwareKeepRemoving.ts': one('"keep removing" is a flag on a blocklist rule', 'A11'),
+  'apps/api/src/services/softwareRemoval/summary.ts': one('"keep removing" is a flag on a rule that denies: it reads the array that denies, by mode'),
+  'apps/api/src/services/softwareRemoval/preview.ts': one('it hands the default lists to the placement of a Deny, which reads no rule'),
+  'apps/api/src/services/softwareKeepRemoving.ts': one('"keep removing" is a flag on a rule that denies: it reads the array that denies, by mode, and software for what an allowlist installs'),
 
   // Executable rules only
   'apps/api/src/services/pamBridge.ts': one('elevation reads the executable rules; an answer about a title never decides it'),

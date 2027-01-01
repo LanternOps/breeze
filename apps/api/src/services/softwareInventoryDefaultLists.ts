@@ -46,7 +46,7 @@
  * Approve and Clear go on to wait for the status rows of the uninstalls they
  * cancel, and who holds such a row may write an audit that refers to the list.
  */
-import { and, asc, eq, inArray, isNotNull, isNull, notInArray, or, sql } from 'drizzle-orm';
+import { and, asc, eq, inArray, isNotNull, isNull, notInArray, or, sql, type SQL } from 'drizzle-orm';
 import { SOFTWARE_RULE_LISTS, type SoftwareRuleList } from '@breeze/shared';
 import type {
   SoftwareTitleApproveSkipCode, SoftwareTitleBulkAction, SoftwareTitleBulkCode, SoftwareTitleCoveringRule, SoftwareTitleDenySkipCode, SoftwareTitleKey,
@@ -519,11 +519,11 @@ function pick(rows: DefaultListRow[], working: Map<string, ListRules>, touched: 
  *
  *  1. this lock;
  *  2. the `software_policies` rows, Default Allowlist before Default Blocklist.
- *     "Keep removing" takes the Blocklist FOR UPDATE, every other writer FOR NO
- *     KEY UPDATE (the reason is at settlePolicyForce, softwarePolicyService.ts);
+ *     "Keep removing" takes both FOR UPDATE, every other writer FOR NO KEY
+ *     UPDATE (the reason is at settlePolicyForce, softwarePolicyService.ts);
  *  3. the configuration policy rows in id order, then their links, then their
  *     assignments (lockJudgedConfiguration, softwareInventoryDenial.ts). "Keep
- *     removing" does not wait for them: an edit that holds one refers to the
+ *     removing" does not wait for them: an edit that holds one refers to a
  *     list, which the FOR UPDATE of step 2 would keep from it;
  *  4. commands in id order;
  *  5. compliance rows in id order.
@@ -542,6 +542,15 @@ const defaultListRows = (orgId: string) => and(
   inArray(softwarePolicies.name, [DEFAULT_ALLOWLIST_NAME, DEFAULT_BLOCKLIST_NAME]),
   isNull(softwarePolicies.managedByLinkId),
 );
+
+/** The organization's rows that are a default list by name and mode: those that can hold "keep removing". */
+export const defaultListsByMode = (): SQL => and(
+  or(
+    and(eq(softwarePolicies.name, DEFAULT_ALLOWLIST_NAME), eq(softwarePolicies.mode, 'allowlist')),
+    and(eq(softwarePolicies.name, DEFAULT_BLOCKLIST_NAME), eq(softwarePolicies.mode, 'blocklist')),
+  ),
+  isNull(softwarePolicies.managedByLinkId),
+)!;
 
 /** The organization's active default lists as stored now, read without a lock. */
 export async function activeDefaultListIds(orgId: string): Promise<string[]> {
@@ -600,12 +609,12 @@ const readPlacement = (orgId: string) => checkDefaultListPlacement({
  * once it is linked. Else an active Default Allowlist that decides one: nothing
  * is linked, and no device changes hands. Else the Deny is refused: with the
  * list that is switched off where only such a one would decide, otherwise with
- * the policies that decide. `blocklistOnly` leaves the allowlist out.
+ * the policies that decide.
  */
 async function settlePlacement(
-  orgId: string, placement: Awaited<ReturnType<typeof readPlacement>>, rows: DefaultListRow[], blocklistOnly: boolean,
+  orgId: string, placement: Awaited<ReturnType<typeof readPlacement>>, rows: DefaultListRow[],
 ): Promise<DenialPlacement> {
-  const allowlists = blocklistOnly ? [] : rows.filter((row) => isDefaultList(row, 'allowlist'));
+  const allowlists = rows.filter((row) => isDefaultList(row, 'allowlist'));
   if (placement.ok) {
     const blocklist = rows.find((row) => isDefaultList(row, 'blocklist'));
     if (!blocklist || blocklist.isActive) return { list: 'blocklist', overrides: placement.overrides };
@@ -625,8 +634,22 @@ async function settlePlacement(
 }
 
 /** Where a Deny goes with the lists as they are in `rows`. Takes no lock. */
-export async function placeDenial(orgId: string, rows: DefaultListRow[], blocklistOnly = false): Promise<DenialPlacement> {
-  return settlePlacement(orgId, await readPlacement(orgId), rows, blocklistOnly);
+export async function placeDenial(orgId: string, rows: DefaultListRow[]): Promise<DenialPlacement> {
+  return settlePlacement(orgId, await readPlacement(orgId), rows);
+}
+
+/**
+ * The list that holds the flag of "keep removing": the Default Allowlist where
+ * the Deny goes to it, else the oldest Default Blocklist, null when there is
+ * none. `lists`: the rows of `defaultListsByMode`, the oldest of a name first.
+ * Where the Deny is refused, the Deny itself answers why.
+ */
+export async function listForKeepRemoving(orgId: string, lists: DefaultListRow[]): Promise<DefaultListRow | null> {
+  if (lists.some((list) => list.mode === 'allowlist' && list.isActive)) {
+    const placement = await placeDenial(orgId, lists);
+    if ('list' in placement && placement.list === 'allowlist') return placement.row;
+  }
+  return lists.find((list) => list.mode !== 'allowlist') ?? null;
 }
 
 /** What an Approve or a Deny would do with the lists as they are now. Takes no lock, so the write judges it again. */
@@ -642,7 +665,6 @@ export async function previewDefaultListChange(params: {
   action: SoftwareTitleBulkAction;
   titles: SoftwareTitleKey[];
   managed?: DenyTitleFacts['managed'];
-  blocklistOnly?: boolean;
 }): Promise<DefaultListPreview> {
   const { orgId, action, titles } = params;
   if (action === 'clear') return { onAllowlist: false, fills: false };
@@ -650,7 +672,7 @@ export async function previewDefaultListChange(params: {
   if (action === 'approve') return { onAllowlist: false, fills: fillsListAnswers(rows, planDefaultListChange({ action, rows, titles })) };
   // Only `denied` of an active allowlist could be filled, and only such a list can decide in place of the blocklist.
   if (!rows.some((row) => row.isActive && isDefaultList(row, 'allowlist'))) return { onAllowlist: false, fills: false };
-  const placement = await placeDenial(orgId, rows, params.blocklistOnly);
+  const placement = await placeDenial(orgId, rows);
   if ('refused' in placement) return { onAllowlist: false, fills: false };
   const facts = { managed: params.managed, catalogIds: await readCatalogIds(db, orgId, rows, titles) };
   const plan = planDefaultListChange({ action, rows, titles, facts, denial: denialPlan(placement, true) });
@@ -806,8 +828,6 @@ export async function applyDefaultListChange(
     managed?: DenyTitleFacts['managed'];
     /** Deny in bulk: a title that is required or managed is skipped. Otherwise it refuses the request. */
     skipTitles?: boolean;
-    /** Deny: never to `denied` of an allowlist in place of the Blocklist ("keep removing"). */
-    blocklistOnly?: boolean;
     /** What the check of the running servers before the lock refused, or null. */
     notReady?: ListAnswersNotReady | null;
   },
@@ -820,7 +840,7 @@ export async function applyDefaultListChange(
   // placement is per list, so one refusal refuses every title.
   const blocklistPlacement = action === 'deny' ? await readPlacement(orgId) : null;
   const rows = await lockDefaultListRows(tx, orgId);
-  const placement = blocklistPlacement ? await settlePlacement(orgId, blocklistPlacement, rows, params.blocklistOnly === true) : null;
+  const placement = blocklistPlacement ? await settlePlacement(orgId, blocklistPlacement, rows) : null;
   if (placement && 'refused' in placement) return { refused: placement.refused };
   const overrides = placement?.list === 'blocklist' ? placement.overrides : [];
 

@@ -5,7 +5,7 @@
  *
  * Three statements whatever the number of titles: one grouped read of the runs
  * and targets, one of the automatic uninstalls (`automatic.ts`), one of the
- * Default Blocklist rules.
+ * rules of the default lists.
  *
  * A title matches a run by lowercased name, and by lowercased vendor when the
  * title has one; a title without a vendor matches runs without one (the rule
@@ -33,7 +33,7 @@
  *   Only when some are queued are the held ones read (#14841) and the count
  *   repeated with them apart.
  */
-import { and, eq, isNull, sql, type SQL } from 'drizzle-orm';
+import { and, eq, sql, type SQL } from 'drizzle-orm';
 import {
   softwareRemovalTitleKey,
   type SoftwareRemovalAutomaticState,
@@ -43,7 +43,7 @@ import {
 import { db, withDbTransaction } from '../../db';
 import { devices, softwareComplianceStatus, softwareInventory, softwarePolicies, softwareRemovalRuns, softwareRemovalRunTargets } from '../../db/schema';
 import type { AuthContext } from '../../middleware/auth';
-import { DEFAULT_BLOCKLIST_NAME } from '../softwareInventoryDefaultLists';
+import { DEFAULT_BLOCKLIST_NAME, defaultListsByMode } from '../softwareInventoryDefaultLists';
 import {
   failedAutomaticName,
   failedAutomaticUninstalls,
@@ -246,28 +246,26 @@ export async function summarizeRemovals(params: {
     }
   }
 
-  // Keep removing: the organization's Default Blocklist (the one the inventory
+  // Keep removing: a default list of the organization (one the inventory
   // writes; never one generated from a config policy) has the title's literal
-  // rule with `autoRemove: true`. With every organization in view, any of them.
+  // denial with `autoRemove: true`: in `software` of the Default Blocklist, in
+  // `denied` of the Default Allowlist. With every organization in view, any of them.
   // A deactivated list still holds the title, and removes nothing until it is active again.
   // A list that enforces also says on how many devices it gave up; the counter
   // is one per device and list, so only devices that report the title count.
-  const keep = rows<{ idx: number; active: boolean; enforced: boolean; gave_up: number }>(await db.execute(sql`
+  const keep = rows<{ idx: number; active: boolean; enforced: boolean; gave_up: number; lists?: string[] }>(await db.execute(sql`
     WITH titles(idx, lname, lvendor) AS (VALUES ${titleValues(titles)}),
     kept AS (
     SELECT DISTINCT titles.idx, titles.lname, titles.lvendor,
-           ${softwarePolicies.id} AS policy_id, ${softwarePolicies.isActive} AS active,
+           ${softwarePolicies.id} AS policy_id, ${softwarePolicies.name} AS list, ${softwarePolicies.isActive} AS active,
            (${softwarePolicies.isActive} AND ${softwarePolicies.enforceMode}) AS enforced
     FROM titles
-    JOIN ${softwarePolicies} ON ${and(
-      eq(softwarePolicies.name, DEFAULT_BLOCKLIST_NAME),
-      eq(softwarePolicies.mode, 'blocklist'),
-      isNull(softwarePolicies.managedByLinkId),
-      policyOrg,
-    )}
+    JOIN ${softwarePolicies} ON ${and(defaultListsByMode(), policyOrg)}
+    CROSS JOIN LATERAL (
+      SELECT CASE WHEN ${softwarePolicies.mode} = 'allowlist' THEN ${softwarePolicies.rules} -> 'denied' ELSE ${softwarePolicies.rules} -> 'software' END AS items
+    ) AS denials
     CROSS JOIN LATERAL jsonb_array_elements(
-      CASE WHEN jsonb_typeof(${softwarePolicies.rules} -> 'software') = 'array'
-           THEN ${softwarePolicies.rules} -> 'software' ELSE '[]'::jsonb END
+      CASE WHEN jsonb_typeof(denials.items) = 'array' THEN denials.items ELSE '[]'::jsonb END
     ) AS rule
     WHERE jsonb_typeof(rule) = 'object'
       AND rule -> 'autoRemove' = 'true'::jsonb
@@ -275,7 +273,8 @@ export async function summarizeRemovals(params: {
       AND lower(coalesce(rule ->> 'vendor', '')) = coalesce(titles.lvendor, '')
       AND (strpos(rule ->> 'name', '*') = 0 OR rule -> 'literalName' = 'true'::jsonb)
     )
-    SELECT kept.idx, bool_or(kept.active) AS active, bool_or(kept.enforced) AS enforced, coalesce(sum(given_up.n), 0)::int AS gave_up
+    SELECT kept.idx, bool_or(kept.active) AS active, bool_or(kept.enforced) AS enforced, coalesce(sum(given_up.n), 0)::int AS gave_up,
+           array_agg(DISTINCT kept.list::text) AS lists
     FROM kept
     LEFT JOIN LATERAL (
       SELECT count(*) AS n
@@ -292,6 +291,7 @@ export async function summarizeRemovals(params: {
     entry.keepRemovingInactive = !row.active;
     entry.keepRemovingEnforced = row.enforced;
     entry.keepRemovingGaveUp = row.gave_up;
+    if (row.lists?.some((name) => name !== DEFAULT_BLOCKLIST_NAME)) entry.keepRemovingLists = row.lists;
   }
 
   return summary;

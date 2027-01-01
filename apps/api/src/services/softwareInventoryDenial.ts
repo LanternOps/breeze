@@ -12,7 +12,7 @@
  *    another policy, or bring stored rules to devices (softwareListTakeover.ts).
  * A code is no permission: it is read after every permission was checked.
  *
- * A Deny that goes to `denied` of the Default Allowlist (placeDenial) brings no
+ * One that goes to `denied` of the Default Allowlist (placeDenial) brings no
  * list into force, so it asks only about other vendors. What was judged is then
  * that the allowlist decides these devices, and it is checked again after the write.
  */
@@ -115,12 +115,12 @@ export async function lockJudgedConfiguration(orgId: string, listId: string | nu
 }
 
 /**
- * For a Deny on the Default Allowlist: every configuration policy of the
- * organization with a software policy, in the same order, because each of them
- * can decide which list a device follows.
+ * For a Deny or "keep removing" on the Default Allowlist: every configuration
+ * policy of the organization with a software policy, in the same order, because
+ * each of them can decide which list a device follows.
  */
-export async function lockAllowlistConfiguration(orgId: string): Promise<void> {
-  await lockPolicies(orgId, 'deny', true);
+export async function lockAllowlistConfiguration(orgId: string, action: DenialAction): Promise<void> {
+  await lockPolicies(orgId, action, true);
 }
 
 /** Locks the list's own configuration policy and its children, and with `all` each other one with a software policy. False when there is none. */
@@ -238,14 +238,16 @@ async function readOtherVendors(orgId: string, titles: readonly SoftwareTitleKey
  * The titles without a vendor for which the write starts something from every
  * vendor: on one of `lists`, the existing lists that will hold the denial, or on
  * the Blocklist that it creates (`creates`), a denial that is not there yet, or
- * with "keep removing" a removal by the Blocklist. And the name of the list that
- * it starts on, the Blocklist before the Allowlist.
+ * with "keep removing" a removal by the list that gets the flag: the allowlist
+ * `flagged`, or without one the Blocklist. And the name of the list that it
+ * starts on, the Blocklist before the Allowlist.
  */
 function startsForEveryVendor(
-  lists: readonly DefaultListRow[], creates: boolean, action: DenialAction, titles: readonly SoftwareTitleKey[],
+  lists: readonly DefaultListRow[], creates: boolean, action: DenialAction, titles: readonly SoftwareTitleKey[], flagged: string | null,
 ): { titles: SoftwareTitleKey[]; policyName: string } {
   const startsOn = (row: DefaultListRow, title: SoftwareTitleKey) => {
-    const armed = (rule: Record<string, unknown>) => row.mode === 'allowlist' || action === 'deny' || (rule.autoRemove === true && row.enforceMode);
+    const getsFlag = action === 'keep_removing' && (flagged === null ? row.mode !== 'allowlist' : row.id === flagged);
+    const armed = (rule: Record<string, unknown>) => !getsFlag || (rule.autoRemove === true && row.enforceMode);
     return !readRuleList(row.rules, row.mode === 'allowlist' ? 'denied' : 'software').some((rule) => coversEveryVersion(rule, title) && armed(rule));
   };
   const asked = titles.filter((title) => !title.vendor?.trim() && (creates || lists.some((row) => startsOn(row, title))));
@@ -263,8 +265,9 @@ interface OtherVendors {
 
 async function askOtherVendors(
   orgId: string, action: DenialAction, lists: readonly DefaultListRow[], creates: boolean, titles: readonly SoftwareTitleKey[],
+  flagged: string | null,
 ): Promise<OtherVendors | null> {
-  const { titles: asked, policyName } = startsForEveryVendor(lists, creates, action, titles);
+  const { titles: asked, policyName } = startsForEveryVendor(lists, creates, action, titles, flagged);
   const rows = await readOtherVendors(orgId, asked);
   if (rows.length === 0) return null;
   return {
@@ -324,7 +327,7 @@ export async function judgeDenial(input: {
     throw new DenialStoppedError({ status: 409, body: { error: TOO_MANY_MESSAGE } });
   }
 
-  const vendors = await askOtherVendors(orgId, action, input.deniedOn ?? (list ? [list] : []), list === null, titles);
+  const vendors = await askOtherVendors(orgId, action, input.deniedOn ?? (list ? [list] : []), list === null, titles, list?.mode === 'allowlist' ? list.id : null);
   if (vendors && confirm?.otherVendors !== vendors.confirmCode) {
     const first = vendors.titles[0]!;
     const more = vendors.titleCount > 1 ? ` and ${vendors.titleCount - 1} more` : '';
@@ -380,6 +383,7 @@ async function readBlocklist(orgId: string): Promise<DefaultListRow | null> {
  * nothing left to take over, and where a person confirmed a takeover the workers'
  * own resolver must give it exactly the devices of the question. A Deny on the
  * allowlist must still go there, and the allowlist must decide the same devices.
+ * "Keep removing" asks the latter once more after its own write, with enforcement on.
  */
 export async function assertWrittenAsJudged(orgId: string, action: DenialAction, titles: SoftwareTitleKey[], judged: JudgedDenial): Promise<void> {
   if (judged.allowlist) {
@@ -442,8 +446,10 @@ export async function startWaitsWithoutWaiting(policyId: string, deviceIds: read
 export interface DenialFacts {
   takeover: SoftwareListTakeover | null;
   otherVendors: { titles: SoftwareTitleKey[]; titleCount: number } | null;
-  /** The Deny goes to `denied` of this list, and not to the Default Blocklist. */
+  /** The Deny goes to `denied` of this list, and not to the Default Blocklist. With "keep removing" it gets the flag too. */
   deniedOn?: string;
+  /** "Keep removing" on `deniedOn`: enforcement is off there and would be turned on. */
+  turnsEnforcementOn?: true;
 }
 
 /** The facts of both questions as they stand now. Only reads, takes no lock and stores nothing: for an approval card. */
@@ -452,14 +458,20 @@ export async function readDenialFacts(orgId: string, action: DenialAction, title
   const nothing: DenialFacts = { takeover: null, otherVendors: null };
   const allowlists = rows.filter((row) => row.isActive && row.mode === 'allowlist' && row.name === DEFAULT_ALLOWLIST_NAME);
   const list = await readBlocklist(orgId);
-  const vendorsOn = async (lists: DefaultListRow[], creates: boolean) => {
-    const vendors = await askOtherVendors(orgId, action, lists, creates, [title]);
+  const vendorsOn = async (lists: DefaultListRow[], creates: boolean, flagged: string | null = null) => {
+    const vendors = await askOtherVendors(orgId, action, lists, creates, [title], flagged);
     return vendors && { titles: vendors.titles, titleCount: vendors.titleCount };
   };
   if (allowlists.length > 0) {
-    const placement = await placeDenial(orgId, rows, action === 'keep_removing');
+    const placement = await placeDenial(orgId, rows);
     if ('list' in placement && placement.list === 'allowlist') {
-      return { ...nothing, otherVendors: await vendorsOn([...allowlists, ...(list?.isActive ? [list] : [])], false), deniedOn: placement.row.name };
+      const { row } = placement;
+      return {
+        ...nothing,
+        otherVendors: await vendorsOn([...allowlists, ...(list?.isActive ? [list] : [])], false, row.id),
+        deniedOn: row.name,
+        ...(action === 'keep_removing' && !row.enforceMode ? { turnsEnforcementOn: true as const } : {}),
+      };
     }
   }
   // The write is refused, whatever it would take over.
