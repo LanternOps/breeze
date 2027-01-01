@@ -39,8 +39,8 @@ describe('how the customer is told about a reply', () => {
     ['the usual case', true, { connectedMailboxCount: 0 }, NOTICE],
     ['what is set up cannot be read', 'fails', 'refused', NOTICE],
     ['no provider and no mailbox', false, { connectedMailboxCount: 0 }, 'Nothing is sent: no mail provider is set up.'],
-    ['no provider, but a mailbox', false, { connectedMailboxCount: 1 }, 'No mail provider is set up: Pat gets a notice only through a connected Microsoft 365 mailbox. It does not contain your text.'],
-    ['no provider, mailboxes not known', false, 'refused', 'No mail provider is set up: Pat gets a notice only through a connected Microsoft 365 mailbox. It does not contain your text.'],
+    ['no provider, but a mailbox', false, { connectedMailboxCount: 1 }, 'No mail provider is set up: Pat gets a notice only if a Microsoft 365 mailbox is connected. It does not contain your text.'],
+    ['no provider, mailboxes not known', false, 'refused', 'No mail provider is set up: Pat gets a notice only if a Microsoft 365 mailbox is connected. It does not contain your text.'],
     ['the whole text goes by email', true, { connectedMailboxCount: 0, fullMessageReply: true }, 'Pat gets your text by email.'],
     ['the whole text, but a mailbox of a kind not known may send a notice only', true, { connectedMailboxCount: 1, fullMessageReply: true }, 'Pat gets an email about your reply.'],
   ] as const)('%s', async (_name, configured, inbound, words) => {

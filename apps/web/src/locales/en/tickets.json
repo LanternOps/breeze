@@ -188,7 +188,7 @@
       "notice": "{{name}} gets a notice by email. It does not contain your text.",
       "inPortal": "{{name}} can read your text in the portal.",
       "nothingSent": "Nothing is sent: no mail provider is set up.",
-      "mailboxOnly": "No mail provider is set up: {{name}} gets a notice only through a connected Microsoft 365 mailbox. It does not contain your text.",
+      "mailboxOnly": "No mail provider is set up: {{name}} gets a notice only if a Microsoft 365 mailbox is connected. It does not contain your text.",
       "wholeText": "{{name}} gets your text by email.",
       "someEmail": "{{name}} gets an email about your reply."
     }
@@ -388,7 +388,7 @@
       "noSender": "This email has no usable sender address, so it cannot become a ticket. Dismiss it or follow up out-of-band."
     },
     "reason": {
-      "unknownSender": "The sender does not match a customer, a portal user or a contact of exactly one organization.",
+      "unknownSender": "No customer could be determined for this sender.",
       "notVerified": "The sender could not be verified (SPF, DKIM, DMARC).",
       "checkFailed": "The sender check failed (DMARC). The address may be forged.",
       "otherDomain": "The sender check was for another domain than the one in the sender address.",

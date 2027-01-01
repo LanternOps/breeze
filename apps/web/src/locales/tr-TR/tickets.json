@@ -188,7 +188,7 @@
       "notice": "{{name}} e-postayla bir bildirim alır. Bildirim sizin metninizi içermez.",
       "inPortal": "{{name}} metninizi portalda okuyabilir.",
       "nothingSent": "Hiçbir şey gönderilmez: yapılandırılmış bir e-posta sağlayıcısı yok.",
-      "mailboxOnly": "Yapılandırılmış bir e-posta sağlayıcısı yok: {{name}} yalnızca bağlı bir Microsoft 365 posta kutusu üzerinden bildirim alır. Bildirim sizin metninizi içermez.",
+      "mailboxOnly": "Yapılandırılmış bir e-posta sağlayıcısı yok: {{name}} yalnızca bir Microsoft 365 posta kutusu bağlıysa bildirim alır. Bildirim sizin metninizi içermez.",
       "wholeText": "{{name}} metninizi e-postayla alır.",
       "someEmail": "{{name}} yanıtınızla ilgili bir e-posta alır."
     }
@@ -388,7 +388,7 @@
       "noSender": "Bu e-postanın kullanılabilir bir gönderen adresi bulunmadığından destek talebi haline getirilemez. Reddedin veya bant dışı takip edin."
     },
     "reason": {
-      "unknownSender": "Gönderen bir müşteriyle, bir portal kullanıcısıyla veya tek bir kuruluşun kişisiyle eşleşmiyor.",
+      "unknownSender": "Bu gönderen için bir müşteri belirlenemedi.",
       "notVerified": "Gönderen doğrulanamadı (SPF, DKIM, DMARC).",
       "checkFailed": "Gönderen denetimi başarısız oldu (DMARC). Adres sahte olabilir.",
       "otherDomain": "Gönderen denetimi, gönderen adresindekinden başka bir etki alanı içindi.",

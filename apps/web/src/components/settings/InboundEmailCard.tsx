@@ -3,7 +3,7 @@ import { fetchWithAuth } from '../../stores/auth';
 import { ReadOnlyNote, useMayChange } from './PermissionFieldset';
 import { fetchAllOrganizationsFrom } from '../../lib/fetchAllOrganizations';
 import { handleActionError, runAction } from '../../lib/runAction';
-import { fetchInboundConfig, forgetInboundSwitch, saveInboundConfig, useInboundSwitch, type InboundConfig } from './inboundEmailConfig';
+import { fetchInboundConfig, forgetInboundSwitch, inboundSaveRefusal, saveInboundConfig, useInboundSwitch, type InboundConfig } from './inboundEmailConfig';
 import InboundOffNote from './InboundOffNote';
 import { useConnectedMailboxKind } from './useConnectedMailboxKind';
 import { navigateTo } from '@/lib/navigation';
@@ -30,12 +30,7 @@ export default function InboundEmailCard() {
   const { t } = useTranslation('settings');
   const mayChange = useMayChange('organizations', 'write', { partnerWide: true });
   const saveError = t('inboundEmail.saveError');
-  const friendlyCode = (code: string): string | undefined =>
-    code === 'ORG_NOT_ACCESSIBLE'
-      ? t('inboundEmail.orgNotAccessible')
-      : code === 'DEFAULT_ASSIGNEE_NOT_ASSIGNABLE'
-        ? t('inboundEmail.defaultAssigneeNotAssignable')
-        : undefined;
+  const friendlyCode = inboundSaveRefusal(t);
   const [loadedCfg, setCfg] = useState<InboundConfig | null>(null);
   // The switch can be turned on beside a connected mailbox too, and a save here
   // sends the whole object: it must not turn it off again.

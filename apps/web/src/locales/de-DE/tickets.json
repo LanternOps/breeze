@@ -188,7 +188,7 @@
       "notice": "{{name}} bekommt eine Benachrichtigung per E-Mail. Ihr Text steht nicht darin.",
       "inPortal": "{{name}} kann Ihren Text im Portal lesen.",
       "nothingSent": "Es wird nichts gesendet: Es ist kein E-Mail-Anbieter eingerichtet.",
-      "mailboxOnly": "Es ist kein E-Mail-Anbieter eingerichtet: {{name}} bekommt nur über ein verbundenes Microsoft 365-Postfach eine Benachrichtigung. Ihr Text steht nicht darin.",
+      "mailboxOnly": "Es ist kein E-Mail-Anbieter eingerichtet: {{name}} bekommt nur dann eine Benachrichtigung, wenn ein Microsoft 365-Postfach verbunden ist. Ihr Text steht nicht darin.",
       "wholeText": "{{name}} bekommt Ihren Text per E-Mail.",
       "someEmail": "{{name}} bekommt eine E-Mail zu Ihrer Antwort."
     }
@@ -388,7 +388,7 @@
       "noSender": "Diese E-Mail hat keine verwendbare Absenderadresse und kann daher nicht zu einem Ticket werden. Verwerfen Sie es oder verfolgen Sie es außerhalb des Bandes."
     },
     "reason": {
-      "unknownSender": "Der Absender passt zu keinem Kunden, keinem Portalbenutzer und keinem Kontakt genau einer Organisation.",
+      "unknownSender": "Für diesen Absender konnte kein Kunde ermittelt werden.",
       "notVerified": "Der Absender konnte nicht überprüft werden (SPF, DKIM, DMARC).",
       "checkFailed": "Die Prüfung des Absenders ist fehlgeschlagen (DMARC). Die Adresse ist möglicherweise gefälscht.",
       "otherDomain": "Die Prüfung des Absenders galt einer anderen Domäne als der in der Absenderadresse.",

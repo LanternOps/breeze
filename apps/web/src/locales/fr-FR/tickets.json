@@ -188,7 +188,7 @@
       "notice": "{{name}} reçoit un avis par e-mail. Il ne contient pas votre texte.",
       "inPortal": "{{name}} peut lire votre texte dans le portail.",
       "nothingSent": "Rien n’est envoyé : aucun fournisseur de messagerie n’est configuré.",
-      "mailboxOnly": "Aucun fournisseur de messagerie n’est configuré : {{name}} ne reçoit un avis que par une boîte aux lettres Microsoft 365 connectée. Il ne contient pas votre texte.",
+      "mailboxOnly": "Aucun fournisseur de messagerie n’est configuré : {{name}} ne reçoit un avis que si une boîte aux lettres Microsoft 365 est connectée. Il ne contient pas votre texte.",
       "wholeText": "{{name}} reçoit votre texte par e-mail.",
       "someEmail": "{{name}} reçoit un e-mail au sujet de votre réponse."
     }
@@ -388,7 +388,7 @@
       "noSender": "Cet e-mail n’a pas d’adresse expéditrice utilisable, il ne peut donc pas devenir un ticket. Écartez-le ou faites un suivi hors groupe."
     },
     "reason": {
-      "unknownSender": "L’expéditeur ne correspond à aucun client, à aucun utilisateur du portail ni à un contact d’une seule organisation.",
+      "unknownSender": "Aucun client n’a pu être déterminé pour cet expéditeur.",
       "notVerified": "L’expéditeur n’a pas pu être vérifié (SPF, DKIM, DMARC).",
       "checkFailed": "La vérification de l’expéditeur a échoué (DMARC). L’adresse est peut-être falsifiée.",
       "otherDomain": "La vérification de l’expéditeur portait sur un autre domaine que celui de son adresse.",
