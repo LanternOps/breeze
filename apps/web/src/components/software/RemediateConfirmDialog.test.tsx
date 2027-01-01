@@ -1,4 +1,4 @@
-import { fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 vi.mock("../../stores/auth", () => ({ fetchWithAuth: vi.fn(), registerOrgIdProvider: vi.fn() }));
@@ -299,31 +299,67 @@ describe("RemediateConfirmDialog (#3616)", () => {
   });
 
   describe("titles that Breeze manages", () => {
-    const managedTitles = [{ name: "Endpoint Guard", deviceCount: 2 }, { name: "Endpoint Guard Console", deviceCount: 1 }];
+    const guard = (version: string | null, name = "Endpoint Guard") => ({ name, vendor: "Guard Inc", version });
+    const managedByBreeze = [
+      { deviceId: id(1), titles: [guard("7.1"), guard("1.0", "Endpoint Guard Console")] },
+      { deviceId: id(2), titles: [guard("7.2")] },
+    ];
     const MANAGED = "software-remediate-managed";
+    const lines = () => within(screen.getByTestId(MANAGED)).getAllByRole("listitem").map((li) => li.textContent);
 
-    it("shows titles that Breeze manages as left out", async () => {
-      fetchMock.mockResolvedValueOnce(json(preview(2, { managedTitles })));
+    it("shows titles that Breeze manages as left out, a title in two versions as one line", async () => {
+      fetchMock.mockResolvedValueOnce(json(preview(2, { managedByBreeze })));
       renderDialog();
-      const block = await screen.findByTestId(MANAGED);
-      expect(block).toHaveTextContent("Breeze manages this software on these devices, so Remediate leaves it there.");
-      expect(block).toHaveTextContent("Endpoint Guard2 devices");
-      expect(block).toHaveTextContent("Endpoint Guard Console1 device");
+      expect(await screen.findByTestId(MANAGED)).toHaveTextContent(
+        "Breeze manages this software on these devices, so Remediate leaves it there.",
+      );
+      expect(lines()).toEqual(["Endpoint Guard2 devices", "Endpoint Guard Console1 device"]);
       expect(confirmButton()).toHaveAttribute("aria-disabled", "false");
     });
 
-    it("also when they are all that the policy finds", async () => {
-      fetchMock.mockResolvedValueOnce(json(preview(0, { managedTitles })));
+    it("also when there is nothing to remove", async () => {
+      fetchMock.mockResolvedValueOnce(json(preview(0, { managedByBreeze })));
       renderDialog();
-      expect(await screen.findByTestId(MANAGED)).toBeInTheDocument();
+      await screen.findByTestId(MANAGED);
+      expect(lines()).toHaveLength(2);
       expect(screen.getByTestId("software-remediate-empty")).toBeInTheDocument();
       expect(confirmButton()).toHaveAttribute("aria-disabled", "true");
     });
 
-    it.each([[undefined], [[]], ["yes"], [[null, { deviceCount: 1 }]]])(
+    it("groups names as the software list does and counts a device once, the most devices first", async () => {
+      fetchMock.mockResolvedValueOnce(
+        json(preview(2, {
+          managedByBreeze: [
+            { deviceId: id(3), titles: [guard("1.0", "Alpha Agent"), guard("7.1"), guard("7.2")] },
+            { deviceId: id(4), titles: [guard(null, " endpoint guard ")] },
+          ],
+        })),
+      );
+      renderDialog();
+      await screen.findByTestId(MANAGED);
+      expect(lines()).toEqual(["Endpoint Guard2 devices", "Alpha Agent1 device"]);
+    });
+
+    it("skips a malformed entry and keeps the others", async () => {
+      fetchMock.mockResolvedValueOnce(
+        json(preview(2, {
+          managedByBreeze: [
+            null,
+            { titles: [guard("7.1")] },
+            { deviceId: id(1) },
+            { deviceId: id(1), titles: [null, { version: "1" }, { name: "  " }, guard("7.1")] },
+          ],
+        })),
+      );
+      renderDialog();
+      await screen.findByTestId(MANAGED);
+      expect(lines()).toEqual(["Endpoint Guard1 device"]);
+    });
+
+    it.each([[undefined], [[]], ["yes"], [[null, { deviceId: "dev-1", titles: [] }]]])(
       "when the field is missing or empty (%j) shows nothing new",
       async (value) => {
-        fetchMock.mockResolvedValueOnce(json(preview(2, { managedTitles: value })));
+        fetchMock.mockResolvedValueOnce(json(preview(2, { managedByBreeze: value })));
         renderDialog();
         await screen.findByTestId("software-remediate-preview");
         expect(screen.queryByTestId(MANAGED)).not.toBeInTheDocument();
