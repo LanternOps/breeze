@@ -1980,11 +1980,7 @@
     "customFieldsLoadFailed": "Impossibile caricare i campi personalizzati"
   },
   "deviceIpHistoryTab": {
-    "true": "true",
-    "false": "false",
     "failedToFetchIpHistory": "Impossibile recuperare la cronologia IP",
-    "loadingIpHistory": "Caricamento cronologia IP...",
-    "retry": "Riprova",
     "ipAssignmentHistory": "Cronologia assegnazioni IP",
     "refresh": "Aggiorna",
     "searchIpInterfaceGatewayDns": "Cerca IP, interfaccia, gateway, DNS...",
@@ -2006,15 +2002,13 @@
     "status": "Stato",
     "noIpAssignmentsMatchYourFilters": "Nessuna assegnazione IP corrisponde ai filtri.",
     "noIpHistoryReportedYet": "Nessuna cronologia IP segnalata finora.",
+    "noActiveIpAddress": "Nessun indirizzo IP attivo. Disattiva \"Solo attive\" per vedere quelli precedenti.",
+    "interfaceListIsCut": "Questo dispositivo ha troppe interfacce per elencarle tutte. Usa la ricerca per trovare le altre.",
+    "loadMore": "Carica altro",
+    "loadingMore": "Caricamento…",
+    "loadMoreFailed": "Impossibile caricare altre voci.",
     "active": "Attiva",
-    "inactive": "Inattiva",
-    "showing": "Visualizzati",
-    "of": "di",
-    "first": "Prima",
-    "page": "Pagina",
-    "last": "Ultima",
-    "showingTheMostRecent": "Visualizzazione delle",
-    "assignmentsNarrowFiltersToInspectSpecific": "assegnazioni più recenti. Restringi i filtri per esaminare intervalli specifici."
+    "inactive": "Inattiva"
   },
   "deviceLinkedProfilesTab": {
     "loadingLinkedProfiles": "Caricamento profili collegati…",

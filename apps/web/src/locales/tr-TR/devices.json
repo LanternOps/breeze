@@ -1980,11 +1980,7 @@
     "customFieldsLoadFailed": "Özel alanlar yüklenemedi"
   },
   "deviceIpHistoryTab": {
-    "true": "doğru",
-    "false": "yanlış",
     "failedToFetchIpHistory": "IP geçmişi getirilemedi",
-    "loadingIpHistory": "IP geçmişi yükleniyor...",
-    "retry": "Tekrar dene",
     "ipAssignmentHistory": "IP Ödev Geçmişi",
     "refresh": "Yenile",
     "searchIpInterfaceGatewayDns": "IP, arayüz, ağ geçidi, DNS ara...",
@@ -2006,15 +2002,13 @@
     "status": "Durum",
     "noIpAssignmentsMatchYourFilters": "Filtrelerinizle eşleşen IP atama yok.",
     "noIpHistoryReportedYet": "Henüz IP geçmişi bildirilmedi.",
+    "noActiveIpAddress": "Etkin IP adresi yok. Öncekileri görmek için “Yalnızca etkin” seçeneğini kapatın.",
+    "interfaceListIsCut": "Bu cihazda tümü listelenemeyecek kadar çok arayüz var. Diğerlerini bulmak için aramayı kullanın.",
+    "loadMore": "Daha fazla yükle",
+    "loadingMore": "Yükleniyor…",
+    "loadMoreFailed": "Daha fazla kayıt yüklenemedi.",
     "active": "Aktif",
-    "inactive": "Etkin Değil",
-    "showing": "Gösteriliyor",
-    "of": "arasında",
-    "first": "İlk",
-    "page": "Sayfa",
-    "last": "Son",
-    "showingTheMostRecent": "En yeniler gösteriliyor",
-    "assignmentsNarrowFiltersToInspectSpecific": "ödevler. Belirli aralıkları incelemek için filtreleri daraltın."
+    "inactive": "Etkin Değil"
   },
   "deviceLinkedProfilesTab": {
     "loadingLinkedProfiles": "Bağlantılı profiller yükleniyor…",

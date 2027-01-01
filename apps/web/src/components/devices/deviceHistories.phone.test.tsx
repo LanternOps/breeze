@@ -72,20 +72,17 @@ describe('the IP history', () => {
   it('as a table: its columns in their order, and one request', async () => {
     const table = await open([ip(1)]);
     expect(heads(table)).toEqual(['Interface', 'IP Address', 'Type', 'Assignment', 'First Seen', 'Last Seen', 'Status']);
-    expect(fetchMock.mock.calls.map(([url]) => url)).toEqual(['/devices/d1/ip-history?limit=500&offset=0&active_only=false']);
+    expect(fetchMock.mock.calls.map(([url]) => url)).toEqual(['/devices/d1/ip-history?limit=50']);
   });
 
-  it('as cards: the address first, and the same page of the list', async () => {
+  it('as cards: the address first, and every row of the table', async () => {
     await open(Array.from({ length: 26 }, (_, i) => ip(i + 1)));
-    expect(cardIds('ip-history-cards')).toHaveLength(25);
+    expect(cardIds('ip-history-cards')).toHaveLength(26);
     const card = screen.getByTestId('ip-history-cards-card-ip-1');
     expect(card.textContent!.indexOf('192.0.2.1')).toBe(0);
     for (const text of ['eth0', 'IPV4', 'DHCP', 'Active']) expect(card).toHaveTextContent(text);
     expect(within(card).queryByText('IP Address')).toBeNull();
-    fireEvent.click(screen.getByRole('button', { name: 'Next page' }));
-    expect(cardIds('ip-history-cards')).toEqual(['ip-26']);
-    // The row says which one of all the lines it is; the head counts as the first row.
-    expect(screen.getByTestId('ip-history-table-row-ip-26')).toHaveAttribute('aria-rowindex', '27');
+    // The head counts as the first row.
     expect(screen.getByRole('table')).toHaveAttribute('aria-rowcount', '27');
   });
 

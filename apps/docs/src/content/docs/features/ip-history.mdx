@@ -17,14 +17,14 @@ Open the device page and choose **More → History & Network → IP History**. T
 
 Above the table:
 
-- The **search** box matches the interface name, IP address, type, assignment, MAC address, gateway, and DNS servers.
+- The **search** box matches the interface name, IP address, type, assignment, MAC address, gateway, subnet mask, and DNS servers. With several words, each one must match.
 - **All Assignments** filters to DHCP, Static, VPN, Link-local, or Unknown.
 - **All Interfaces** filters to one of the interfaces seen on this device.
 - **All IP Types** filters to IPv4 or IPv6.
 - **Active only** limits the list to currently-assigned addresses.
 - **Since** / **Until** date fields narrow the list to assignments last seen on or after, or first seen on or before, the chosen dates.
 
-**Clear filters** appears when a filter is set and resets all of the above except **Active only**. **Refresh** reads the history again. The table has 25 rows per page and covers the device's 500 newest records; the filters search only within those. To see older records, use the API with `offset`.
+Use **Clear filters** to reset all of the above, and **Refresh** to read the history again. The filters search the whole stored history of the device, not only the rows on the screen. The list shows the 50 addresses first seen most recently; **Load more** adds the next 50.
 
 ---
 
@@ -163,8 +163,17 @@ Returns IP history records for a device, ordered by `firstSeen` descending (most
 | Parameter | Type | Default | Description |
 |---|---|---|---|
 | `limit` | integer | 100 | Maximum number of records to return (1-500) |
-| `offset` | integer | 0 | Number of records to skip for pagination |
+| `cursor` | string | -- | `nextCursor` of the previous page: continues after its last record. Prefer it to `offset`; no record is skipped or repeated when a new address arrives in between |
+| `offset` | integer | 0 | Number of records to skip for pagination (ignored with `cursor`) |
 | `active_only` | boolean | false | If `true`, only return currently active IP assignments |
+| `interface` | string | -- | Only this interface name (exact) |
+| `assignment` | enum | -- | Only this assignment type: `dhcp`, `static`, `vpn`, `link-local` or `unknown` |
+| `ip_type` | enum | -- | `ipv4` or `ipv6` |
+| `search` | string | -- | Words, each of which must occur in one of these fields: the IP address, interface name, IP type, assignment type, MAC address, gateway, subnet mask or DNS servers (up to 200 characters) |
+| `from` | datetime | -- | Only addresses last seen at or after this time (ISO 8601 with a time zone) |
+| `to` | datetime | -- | Only addresses first seen at or before this time (ISO 8601 with a time zone) |
+
+An invalid value for `cursor`, `assignment`, `ip_type`, `search`, `from` or `to` returns 400. `nextCursor` is `null` on the last page. The first page also lists the device's interface names in `interfaces` (up to 200); `interfacesTruncated` is `true` when there are more.
 
 **Response (200):**
 
@@ -211,7 +220,10 @@ Returns IP history records for a device, ordered by `firstSeen` descending (most
       "createdAt": "2026-01-10T12:00:00.000Z",
       "updatedAt": "2026-02-15T08:00:00.000Z"
     }
-  ]
+  ],
+  "nextCursor": "2026-01-10T12:00:00.000000Z|a9b8c7d6-...",
+  "interfaces": ["Ethernet", "Wi-Fi"],
+  "interfacesTruncated": false
 }
 ```
 

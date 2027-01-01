@@ -1980,11 +1980,7 @@
     "customFieldsLoadFailed": "Não foi possível carregar os campos personalizados"
   },
   "deviceIpHistoryTab": {
-    "true": "true",
-    "false": "false",
     "failedToFetchIpHistory": "Falha ao buscar o histórico de IP",
-    "loadingIpHistory": "Carregando histórico de IP...",
-    "retry": "Tentar novamente",
     "ipAssignmentHistory": "Histórico de atribuições de IP",
     "refresh": "Atualizar",
     "searchIpInterfaceGatewayDns": "Pesquisar IP, interface, gateway, DNS...",
@@ -2006,15 +2002,13 @@
     "status": "Status",
     "noIpAssignmentsMatchYourFilters": "Nenhuma atribuição de IP corresponde aos seus filtros.",
     "noIpHistoryReportedYet": "Nenhum histórico de IP informado até o momento.",
+    "noActiveIpAddress": "Nenhum endereço IP ativo. Desative “Somente ativos” para ver os anteriores.",
+    "interfaceListIsCut": "Este dispositivo tem interfaces demais para listar todas. Use a pesquisa para encontrar as outras.",
+    "loadMore": "Carregar mais",
+    "loadingMore": "Carregando…",
+    "loadMoreFailed": "Não foi possível carregar mais entradas.",
     "active": "Ativo",
-    "inactive": "Inativo",
-    "showing": "Exibindo",
-    "of": "de",
-    "first": "Primeira",
-    "page": "Página",
-    "last": "Última",
-    "showingTheMostRecent": "Exibindo as atribuições mais recentes:",
-    "assignmentsNarrowFiltersToInspectSpecific": "Refine os filtros para inspecionar intervalos específicos."
+    "inactive": "Inativo"
   },
   "deviceLinkedProfilesTab": {
     "loadingLinkedProfiles": "Carregando perfis vinculados…",
