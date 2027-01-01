@@ -1104,6 +1104,8 @@
     "deleteEmptiesRoutingRules_other": "{{count}} yönlendirme kuralını kanalsız bırakır: {{names}}",
     "deleteReducesRoutingRules_one": "Ayrıca {{count}} yönlendirme kuralından kaldırılır: {{names}}",
     "deleteReducesRoutingRules_other": "Ayrıca {{count}} yönlendirme kuralından kaldırılır: {{names}}",
+    "deleteHiddenRules_one": "Ayrıca göremediğiniz {{count}} yönlendirme kuralından kaldırılır.",
+    "deleteHiddenRules_other": "Ayrıca göremediğiniz {{count}} yönlendirme kuralından kaldırılır.",
     "deleteStopsPolicies_one": "{{count}} yükseltme ilkesi artık bu kanaldan bildirim göndermez: {{names}}",
     "deleteStopsPolicies_other": "{{count}} yükseltme ilkesi artık bu kanaldan bildirim göndermez: {{names}}",
     "deleteHiddenPolicies_one": "Göremediğiniz {{count}} yükseltme ilkesinde de kullanılıyor.",

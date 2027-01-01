@@ -1104,6 +1104,8 @@
     "deleteEmptiesRoutingRules_other": "Deja {{count}} reglas de enrutamiento sin canales: {{names}}",
     "deleteReducesRoutingRules_one": "También se quita de {{count}} regla de enrutamiento: {{names}}",
     "deleteReducesRoutingRules_other": "También se quita de {{count}} reglas de enrutamiento: {{names}}",
+    "deleteHiddenRules_one": "También se quita de {{count}} regla de enrutamiento que no puedes ver.",
+    "deleteHiddenRules_other": "También se quita de {{count}} reglas de enrutamiento que no puedes ver.",
     "deleteStopsPolicies_one": "{{count}} política de escalamiento deja de notificar por él: {{names}}",
     "deleteStopsPolicies_other": "{{count}} políticas de escalamiento dejan de notificar por él: {{names}}",
     "deleteHiddenPolicies_one": "También se usa en {{count}} política de escalamiento que no puedes ver.",

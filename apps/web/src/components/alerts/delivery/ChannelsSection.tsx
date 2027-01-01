@@ -471,6 +471,11 @@ export default function ChannelsSection({ channels, routing, siteLimited = false
               {t('notificationChannelsPage.deleteReducesRoutingRules', { count: shownImpact.reduced.length, names: names(shownImpact.reduced) })}
             </p>
           )}
+          {shownImpact?.hiddenRules ? (
+            <p data-testid="channel-delete-hidden-rules" className="text-muted-foreground">
+              {t('notificationChannelsPage.deleteHiddenRules', { count: shownImpact.hiddenRules })}
+            </p>
+          ) : null}
           {stopped.length > 0 && (
             <p data-testid="channel-delete-policies" className="font-medium text-warning-ink">
               {t('notificationChannelsPage.deleteStopsPolicies', { count: stopped.length, names: names(stopped) })}

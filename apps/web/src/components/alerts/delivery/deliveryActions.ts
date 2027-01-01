@@ -62,7 +62,9 @@ export async function runChannelDelete(
   });
 }
 
-export type ChannelRoutingImpact = { emptied: AffectedRoutingRule[]; reduced: AffectedRoutingRule[] };
+export type ChannelRoutingImpact = { emptied: AffectedRoutingRule[]; reduced: AffectedRoutingRule[];
+  /** How many more rules lose the channel that the person may not see. Not sent by an older server. */
+  hiddenRules?: number };
 type AffectedRoutingRule = { id: string; name: string; isDefault: boolean };
 
 /** The routing rules deleting this channel will change; null when the check fails (the dialog then says the rules could not be checked). */
@@ -77,7 +79,7 @@ export async function fetchChannelRoutingImpact(channelId: string): Promise<Chan
 
 // Exported for unit-testing without mounting the full component.
 export async function runRoutingRuleSave(
-  rule: Omit<EditableRoutingRule, 'id' | 'isDefault' | 'orgId' | 'partnerId' | 'inherited'> & { id?: string; ownerScope?: 'organization' | 'partner' },
+  rule: Omit<EditableRoutingRule, 'id' | 'isDefault' | 'orgId' | 'partnerId' | 'inherited' | 'missingChannelIds'> & { id?: string; ownerScope?: 'organization' | 'partner' },
   deps: { onUnauthorized: () => void }
 ): Promise<void> {
   const isEdit = !!rule.id;
@@ -116,7 +118,9 @@ export async function runRoutingRuleDelete(
   });
 }
 
-export type EditableRoutingRule = { id: string; orgId: string | null; partnerId: string | null; name: string; priority: number; conditions: { severities?: string[]; monitorKinds?: string[]; siteIds?: string[] }; channelIds: string[]; escalationPolicyId: string | null; enabled: boolean; isDefault: boolean; inherited?: false };
+export type EditableRoutingRule = { id: string; orgId: string | null; partnerId: string | null; name: string; priority: number; conditions: { severities?: string[]; monitorKinds?: string[]; siteIds?: string[] }; channelIds: string[]; escalationPolicyId: string | null; enabled: boolean; isDefault: boolean; inherited?: false;
+  /** The channels of the rule that do not exist. Not sent by an older server: then nobody says that one is deleted. */
+  missingChannelIds?: string[] };
 export type InheritedRoutingRule = Omit<EditableRoutingRule, 'orgId' | 'partnerId' | 'inherited'> & { inherited: true };
 export type RoutingRule = EditableRoutingRule | InheritedRoutingRule;
 export const isEditableRoutingRule = (row: RoutingRule): row is EditableRoutingRule => row.inherited !== true;
