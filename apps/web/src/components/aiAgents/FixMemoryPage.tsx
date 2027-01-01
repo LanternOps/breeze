@@ -401,9 +401,7 @@ export default function FixMemoryPage() {
               <option value="all_clients">{t('fixMemoryPage.scope.everyClient')}</option>
               <option value="this_client">{t('fixMemoryPage.scope.oneClient')}</option>
             </select>
-            <div className="flex h-9 min-w-[14rem] items-center rounded-md border bg-background px-3">
-              <SearchBox value={view.search} onChange={view.setSearch} scope={t('fixMemoryPage.filters.condition')} testId="fix-memory-filter-condition" />
-            </div>
+            <SearchBox framed className="sm:h-9" value={view.search} onChange={view.setSearch} scope={t('fixMemoryPage.filters.condition')} testId="fix-memory-filter-condition" />
           </div>
 
           {sorted && !loadError && (loading ? (

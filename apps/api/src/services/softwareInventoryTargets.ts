@@ -12,6 +12,7 @@
  *    key taken from another organization's list writes nothing.
  */
 import { and, eq, sql, type SQL } from 'drizzle-orm';
+import { SOFTWARE_RULE_LISTS } from '@breeze/shared';
 import { SOFTWARE_TITLE_BULK_MAX } from '@breeze/shared/constants';
 import type { SoftwareTitleBulkAction, SoftwareTitleKey, SoftwareTitleSkipReason } from '@breeze/shared/types';
 import { titleKeyIdentity, type SoftwarePolicyStatusFilter } from '@breeze/shared/validators';
@@ -51,35 +52,40 @@ function emptyTargets(): SoftwareTitleTargets {
 }
 
 /**
- * The rules of the organization's two default lists, one row per rule, keyed
- * like the titles. Only the rules the write treats as a title's own count: a
+ * `default_list`: the organization's two default lists. `default_rule`: their
+ * rules in all three arrays (`stored`), one row per rule, keyed like the titles. Only the rules the write treats as a title's own count: a
  * name with `*` counts only when it is marked literal (softwareInventoryDefaultLists.ts).
  * `list` is 'allow' for the Default Allowlist (allowlist mode), 'block' for
  * the Default Blocklist (blocklist mode); `active_default` marks any active row
- * of either name, which is what Clear removes from.
+ * of either name, which is what Clear removes from. `every_version` marks a
+ * rule without a version or a catalog limit.
  */
 function defaultRuleCte(orgId: string): SQL {
-  const software = sql`${softwarePolicies.rules}->'software'`;
-  return sql`default_rule AS (
-      SELECT
+  const lists = sql.join(SOFTWARE_RULE_LISTS.map((list) => sql`(${sql.raw(`'${list}'`)}, l.rules->${sql.raw(`'${list}'`)})`), sql`, `);
+  return sql`default_list AS (
+      SELECT ${softwarePolicies.id} AS id, ${softwarePolicies.rules} AS rules, ${softwarePolicies.isActive} AS active_default,
         CASE
           WHEN ${softwarePolicies.name} = ${DEFAULT_ALLOWLIST_NAME} AND ${softwarePolicies.mode} = 'allowlist' THEN 'allow'
           WHEN ${softwarePolicies.name} = ${DEFAULT_BLOCKLIST_NAME} AND ${softwarePolicies.mode} = 'blocklist' THEN 'block'
           ELSE 'other'
-        END AS list,
-        ${softwarePolicies.isActive} AS active_default,
-        LOWER(rule->>'name') AS name_key,
-        LOWER(COALESCE(rule->>'vendor', '')) AS vendor_key,
-        COALESCE(rule->'permittedOnly' = 'true'::jsonb, false) AS permitted,
-        COALESCE(rule->'autoRemove' = 'true'::jsonb, false) AS keeps_removing
+        END AS list
       FROM ${softwarePolicies}
-      CROSS JOIN LATERAL jsonb_array_elements(
-        CASE WHEN jsonb_typeof(${software}) = 'array' THEN ${software} ELSE '[]'::jsonb END
-      ) AS rule
       WHERE ${softwarePolicies.orgId} = ${orgId}
         AND ${softwarePolicies.name} IN (${DEFAULT_ALLOWLIST_NAME}, ${DEFAULT_BLOCKLIST_NAME})
         AND ${softwarePolicies.managedByLinkId} IS NULL
-        AND jsonb_typeof(rule) = 'object'
+    ),
+    default_rule AS (
+      SELECT l.id AS list_id, l.list, l.active_default, stored.list AS stored,
+        LOWER(rule->>'name') AS name_key,
+        LOWER(COALESCE(rule->>'vendor', '')) AS vendor_key,
+        btrim(concat(rule->>'minVersion', rule->>'maxVersion', rule->>'catalogId')) = '' AS every_version,
+        COALESCE(rule->'autoRemove' = 'true'::jsonb, false) AS keeps_removing
+      FROM default_list l
+      CROSS JOIN LATERAL (VALUES ${lists}) AS stored(list, items)
+      CROSS JOIN LATERAL jsonb_array_elements(
+        CASE WHEN jsonb_typeof(stored.items) = 'array' THEN stored.items ELSE '[]'::jsonb END
+      ) AS rule
+      WHERE jsonb_typeof(rule) = 'object'
         AND jsonb_typeof(rule->'name') = 'string'
         AND (strpos(rule->>'name', '*') = 0 OR rule->'literalName' = 'true'::jsonb)
     )`;
@@ -92,11 +98,18 @@ const has = (cond: SQL): SQL =>
 /** True for a title the action would not change (the write would answer `unchanged`). */
 function alreadyApplied(action: SoftwareTitleBulkAction): SQL {
   if (action === 'approve') {
-    // On the Default Allowlist, every such rule permitted, and not on the Default Blocklist.
-    return sql`(${has(sql`d.list = 'allow'`)} AND NOT ${has(sql`d.list = 'allow' AND NOT d.permitted`)} AND NOT ${has(sql`d.list = 'block'`)})`;
+    // As planApprove: every active Default Allowlist allows the title in every version, or without
+    // one an active Default Blocklist holds it as approved; and no active default list denies it.
+    const activeAllowlist = sql`SELECT 1 FROM default_list l WHERE l.list = 'allow' AND l.active_default`;
+    const denied = has(sql`d.active_default AND ((d.list = 'block' AND d.stored = 'software') OR (d.list = 'allow' AND d.stored = 'denied'))`);
+    return sql`(NOT ${denied} AND CASE WHEN EXISTS (${activeAllowlist})
+      THEN NOT EXISTS (${activeAllowlist} AND NOT ${has(sql`d.list_id = l.id AND d.stored = 'software' AND d.every_version`)})
+      ELSE ${has(sql`d.active_default AND d.list = 'block' AND d.stored = 'approved'`)} END)`;
   }
   if (action === 'deny') {
-    return sql`(${has(sql`d.list = 'block'`)} AND NOT ${has(sql`d.list = 'allow'`)})`;
+    // As planDeny: an active Default Blocklist denies the title in every version, and no active default list allows it.
+    const allowed = has(sql`d.active_default AND ((d.list = 'allow' AND d.stored = 'software') OR (d.list = 'block' AND d.stored = 'approved'))`);
+    return sql`(${has(sql`d.active_default AND d.list = 'block' AND d.stored = 'software' AND d.every_version`)} AND NOT ${allowed})`;
   }
   // Clear: on no active default list.
   return sql`(NOT ${has(sql`d.active_default`)})`;
@@ -153,9 +166,9 @@ export async function resolveSoftwareTitleTargets(params: {
           WHEN ${alreadyApplied(action)} THEN 'alreadyApplied'
           ELSE NULL
         END AS skip,
-        ${action === 'clear' ? has(sql`d.list = 'block' AND d.active_default AND d.keeps_removing`) : sql`false`} AS keeps_removing
+        ${action === 'clear' ? has(sql`d.list = 'block' AND d.stored = 'software' AND d.active_default AND d.keeps_removing`) : sql`false`} AS keeps_removing
       FROM titles t
-      ${titleStatusJoin}
+      ${filter.statusFiltered ? titleStatusJoin : sql``}
       WHERE ${filter.statusPredicate}
     )
     SELECT 'count'::text AS kind, c.skip AS skip, count(*)::int AS n,

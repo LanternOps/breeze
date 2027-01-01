@@ -1,18 +1,20 @@
-import { render, screen, fireEvent, within } from '@testing-library/react';
+import '@/lib/i18n';
+import { screen, fireEvent, within } from '@testing-library/react';
 import { afterEach, beforeEach, describe, it, expect, vi } from 'vitest';
-import ExecutionHistory, { formatDuration, type ScriptExecution } from './ExecutionHistory';
+import { formatDuration, type ScriptExecution } from './scriptRun';
 import { applyLocale } from '@/lib/i18n';
+import { openDetails, rowIds, rows as bodyRows, showScriptRuns, signIn, sortBy } from './runListKit';
+
+const { fetchMock } = vi.hoisted(() => ({ fetchMock: vi.fn() }));
+vi.mock('@/lib/navigation', () => ({ navigateTo: vi.fn() }));
+vi.mock('../../stores/auth', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('../../stores/auth')>()), registerOrgIdProvider: vi.fn(), fetchWithAuth: fetchMock,
+}));
+vi.mock('../shared/list/ListCards', () => ({ ListCards: () => null }));
 
 // Search, period and sorting live in the address.
-beforeEach(() => { window.location.hash = ''; });
-
-vi.mock('@/lib/navigation', () => ({ navigateTo: vi.fn() }));
-
-// The runs fit on one page, unless a test says otherwise.
-const onePage = {
-  page: 1, pageSize: 50, total: 1, status: 'all',
-  onPageChange: vi.fn(), onPageSizeChange: vi.fn(), onStatusChange: vi.fn(),
-} as const;
+beforeEach(() => { window.location.hash = ''; signIn(); });
+const show = (runs: ScriptExecution[], total?: number) => showScriptRuns(fetchMock, runs, total);
 
 // The list endpoint omits `scriptName` on some rows and the device join can be
 // null, so both fields arrive as undefined/null in production payloads. Typed
@@ -52,18 +54,9 @@ const rows = [
   },
 ] as unknown as ScriptExecution[];
 
-// Query the DOM directly rather than by role: the buttons inside each row
-// (Cancel, View details) are the only interactive controls now (#7179 —
-// the row itself used to double as role="button", which nested-interactive
-// controls inside another interactive element, an axe violation).
-function bodyRows(): HTMLElement[] {
-  const body = screen.getByRole('table').querySelector('tbody')!;
-  return Array.from(body.querySelectorAll('tr'));
-}
-
 describe('ExecutionHistory filter selects accessible name (#7156)', () => {
-  it('gives the status and date-range filter selects a real accessible name', () => {
-    render(<ExecutionHistory {...onePage} executions={rows} />);
+  it('gives the status and date-range filter selects a real accessible name', async () => {
+    await show(rows);
 
     expect(screen.getByRole('combobox', { name: 'Status' })).toBeInTheDocument();
     expect(screen.getByRole('combobox', { name: 'Date range' })).toBeInTheDocument();
@@ -71,105 +64,62 @@ describe('ExecutionHistory filter selects accessible name (#7156)', () => {
 });
 
 describe('ExecutionHistory', () => {
-  it('shows the device of each run as a link to the device record', () => {
-    render(<ExecutionHistory {...onePage} executions={rows} />);
+  it('shows the device of each run as a link to the device record', async () => {
+    await show(rows);
     expect(screen.getByRole('link', { name: 'alpha-01' })).toHaveAttribute('href', '/devices/d1');
   });
 
-  it('filters on a search term without throwing when scriptName or deviceHostname is missing', () => {
-    render(<ExecutionHistory {...onePage} executions={rows} />);
+  it('filters on a search term without throwing when scriptName or deviceHostname is missing', async () => {
+    await show(rows);
 
     const search = screen.getByPlaceholderText('Search this page…');
     // Unguarded `.toLowerCase()` on the undefined scriptName of row e2 throws a
     // TypeError out of the filter useMemo, killing the whole render.
     fireEvent.change(search, { target: { value: 'alpha' } });
 
-    expect(screen.getByText('Disk Cleanup')).toBeInTheDocument();
-    expect(screen.getByText('alpha-01')).toBeInTheDocument();
-    expect(screen.queryByText('beta-02')).toBeNull();
-    expect(screen.queryByText('Patch Report')).toBeNull();
-    expect(bodyRows()).toHaveLength(1);
+    expect(rowIds()).toEqual(['e1']);
   });
 
-  it('matches on the device hostname of a row whose script name is missing', () => {
-    render(<ExecutionHistory {...onePage} executions={rows} />);
+  it('matches on the device hostname of a row whose script name is missing', async () => {
+    await show(rows);
 
     fireEvent.change(screen.getByPlaceholderText('Search this page…'), { target: { value: 'beta' } });
 
-    expect(screen.getByText('beta-02')).toBeInTheDocument();
-    expect(bodyRows()).toHaveLength(1);
-    expect(screen.queryByText('Disk Cleanup')).toBeNull();
+    expect(rowIds()).toEqual(['e2']);
   });
 
-  it('finds nothing (rather than throwing) for a term no row matches', () => {
-    render(<ExecutionHistory {...onePage} executions={rows} />);
+  it('finds nothing (rather than throwing) for a term no row matches', async () => {
+    await show(rows);
 
     fireEvent.change(screen.getByPlaceholderText('Search this page…'), { target: { value: 'zzz-nomatch' } });
 
     expect(screen.getByText(/No executions found/i)).toBeInTheDocument();
   });
 
-  it('sorts by script name with missing script names present', () => {
-    render(<ExecutionHistory {...onePage} executions={rows} />);
-
-    // localeCompare on an undefined scriptName throws out of the sort useMemo.
-    fireEvent.click(screen.getByText('Script'));
-
-    expect(bodyRows()).toHaveLength(3);
-    expect(screen.getByText('Disk Cleanup')).toBeInTheDocument();
-    expect(screen.getByText('Patch Report')).toBeInTheDocument();
-    // The blank-named row sorts first ascending and is still rendered.
-    expect(within(bodyRows()[0]).getByText('beta-02')).toBeInTheDocument();
-
-    // Reversing the direction must also survive the null rows.
-    fireEvent.click(screen.getByText('Script'));
-    expect(bodyRows()).toHaveLength(3);
+  it('sorts by device with a null device hostname present', async () => {
+    await show(rows);
+    sortBy('Device');
+    expect(rowIds()).toEqual(['e3', 'e1', 'e2']);
+    sortBy('Device');
+    expect(rowIds()).toEqual(['e2', 'e1', 'e3']);
   });
 
-  it('sorts by device with a null device hostname present', () => {
-    render(<ExecutionHistory {...onePage} executions={rows} />);
-
-    fireEvent.click(screen.getByText('Device'));
-
-    expect(bodyRows()).toHaveLength(3);
-    expect(screen.getByText('alpha-01')).toBeInTheDocument();
-    expect(screen.getByText('beta-02')).toBeInTheDocument();
-    // The null-hostname row sorts first ascending; its script name still shows.
-    expect(within(bodyRows()[0]).getByText('Patch Report')).toBeInTheDocument();
-
-    fireEvent.click(screen.getByText('Device'));
-    expect(bodyRows()).toHaveLength(3);
-  });
-
-  it('sorts by script and then by device in one session without throwing', () => {
-    render(<ExecutionHistory {...onePage} executions={rows} />);
-
-    fireEvent.click(screen.getByText('Script'));
-    fireEvent.click(screen.getByText('Device'));
-
-    expect(bodyRows()).toHaveLength(3);
-    expect(screen.getByText('Disk Cleanup')).toBeInTheDocument();
-  });
-
-  it('reports the view-details row to the caller when the eye action is clicked', () => {
-    const onViewDetails = vi.fn();
-    render(<ExecutionHistory {...onePage} executions={rows} onViewDetails={onViewDetails} />);
-
-    fireEvent.click(screen.getAllByTitle('View details')[0]);
-
-    expect(onViewDetails).toHaveBeenCalledWith(expect.objectContaining({ id: 'e1' }));
+  it('opens the run whose View details is pressed', async () => {
+    await show(rows);
+    await openDetails('e1');
+    expect(screen.getByRole('dialog', { name: 'Execution Details' })).toHaveTextContent('alpha-01');
   });
 
   // axe (nested-interactive): the row carried role="button" + tabIndex while
   // containing real <button> controls (Cancel, View details) — a screen
   // reader has no way to represent an interactive element nested inside
   // another interactive element. The buttons are the only controls now.
-  it('does not expose the row itself as an interactive control', () => {
-    render(<ExecutionHistory {...onePage} executions={rows} onViewDetails={vi.fn()} />);
+  it('does not expose the row itself as an interactive control', async () => {
+    await show(rows);
 
     for (const row of bodyRows()) {
       expect(row).not.toHaveAttribute('role', 'button');
-      expect(row).not.toHaveAttribute('tabindex');
+      expect(within(row).getByRole('button', { name: /^View details/ })).toBeInTheDocument();
     }
   });
 });
@@ -180,28 +130,28 @@ describe('ExecutionHistory device display name (#14316)', () => {
     { ...rows[1], deviceDisplayName: null },
   ] as unknown as ScriptExecution[];
 
-  it('shows the display name when set and the hostname when not', () => {
-    render(<ExecutionHistory {...onePage} executions={named} />);
+  it('shows the display name when set and the hostname when not', async () => {
+    await show(named);
     expect(screen.getByRole('link', { name: 'Front Desk PC' })).toHaveAttribute('href', '/devices/d1');
     expect(screen.queryByRole('link', { name: 'alpha-01' })).toBeNull();
     expect(screen.getByText('alpha-01')).toHaveAttribute('title', 'alpha-01');
     expect(screen.getByRole('link', { name: 'beta-02' })).toHaveAttribute('href', '/devices/d2');
   });
 
-  it('sorts by the shown name, not the hostname', () => {
+  it('sorts by the shown name, not the hostname', async () => {
     // hostname order is alpha-01 < beta-02; shown-name order is "Zulu Desk" > beta-02.
     const mixed = [
       { ...rows[0], deviceDisplayName: 'Zulu Desk' },
       { ...rows[1], deviceDisplayName: null },
     ] as unknown as ScriptExecution[];
-    render(<ExecutionHistory {...onePage} executions={mixed} />);
-    fireEvent.click(screen.getByText('Device'));
+    await show(mixed);
+    sortBy('Device');
     expect(within(bodyRows()[0]).getByRole('link', { name: 'beta-02' })).toBeInTheDocument();
     expect(within(bodyRows()[1]).getByRole('link', { name: 'Zulu Desk' })).toBeInTheDocument();
   });
 
-  it('search matches the display name and still matches the hostname', () => {
-    render(<ExecutionHistory {...onePage} executions={named} />);
+  it('search matches the display name and still matches the hostname', async () => {
+    await show(named);
     const input = screen.getByPlaceholderText('Search this page…');
     fireEvent.change(input, { target: { value: 'front desk' } });
     expect(bodyRows()).toHaveLength(1);
@@ -216,7 +166,7 @@ describe('ExecutionHistory device display name (#14316)', () => {
 // epoch date, and DURATION must be computed from real timestamps rather than
 // a `duration` field the API never returns.
 describe('ExecutionHistory pending/duration rendering', () => {
-  it('does not render an epoch date in the STARTED column for a pending execution', () => {
+  it('does not render an epoch date in the STARTED column for a pending execution', async () => {
     const pendingRow = {
       id: 'p1',
       scriptId: 's1',
@@ -227,19 +177,19 @@ describe('ExecutionHistory pending/duration rendering', () => {
       startedAt: null,
     } as unknown as ScriptExecution;
 
-    render(<ExecutionHistory {...onePage} executions={[pendingRow]} />);
+    await show([pendingRow]);
 
     const row = bodyRows()[0];
-    // Columns: script, device, status, STARTED, duration, exit code, actions.
+    // Columns: checkbox, device, status, STARTED, duration, exit code, actions.
     const startedCell = row.querySelectorAll('td')[3];
     // Pre-fix, `new Date(null)` is epoch (Jan 1 1970 UTC) and formats as a
     // real-looking date/time ("Dec 31, 05:00 PM") since the STARTED column's
     // format string carries no year to give the bug away numerically — the
     // placeholder is the only reliable signal that it was NOT formatted.
-    expect(startedCell).toHaveTextContent('—');
+    expect(startedCell).toHaveTextContent('Not reported');
   });
 
-  it('computes the DURATION column from startedAt/completedAt when the API omits `duration`', () => {
+  it('computes the DURATION column from startedAt/completedAt when the API omits `duration`', async () => {
     const completedRow = {
       id: 'c1',
       scriptId: 's1',
@@ -252,7 +202,7 @@ describe('ExecutionHistory pending/duration rendering', () => {
       // no `duration` field — exactly what the API returns today
     } as unknown as ScriptExecution;
 
-    render(<ExecutionHistory {...onePage} executions={[completedRow]} />);
+    await show([completedRow]);
 
     const row = bodyRows()[0];
     expect(within(row).getByText('1m 0s')).toBeInTheDocument();
@@ -273,14 +223,14 @@ describe('ExecutionHistory queued label follows the device status (#9563)', () =
     deviceStatus,
   }] as unknown as ScriptExecution[];
 
-  it('an online device reads awaiting pickup, not offline', () => {
-    render(<ExecutionHistory {...onePage} executions={queuedRow('online')} />);
+  it('an online device reads awaiting pickup, not offline', async () => {
+    await show(queuedRow('online'));
     expect(within(bodyRows()[0]!).getByText('Queued — awaiting pickup')).toBeInTheDocument();
     expect(screen.queryByText(/device offline/i)).toBeNull();
   });
 
-  it('an offline device reads device offline', () => {
-    render(<ExecutionHistory {...onePage} executions={queuedRow('offline')} />);
+  it('an offline device reads device offline', async () => {
+    await show(queuedRow('offline'));
     expect(within(bodyRows()[0]!).getByText('Queued — device offline')).toBeInTheDocument();
   });
 });
@@ -301,8 +251,8 @@ describe('ExecutionHistory cancelled rows (#13159)', () => {
     },
   ] as unknown as ScriptExecution[];
 
-  it('shows "Did not run" for the queued-cancelled row and real data for the running-cancelled row', () => {
-    render(<ExecutionHistory {...onePage} executions={cancelledRows} />);
+  it('shows "Did not run" for the queued-cancelled row and real data for the running-cancelled row', async () => {
+    await show(cancelledRows);
     const [queued, running] = bodyRows();
     expect(within(queued).getByText('Did not run')).toBeInTheDocument();
     expect(within(queued).queryByText('23s')).not.toBeInTheDocument();
@@ -321,7 +271,7 @@ describe('formatDuration', () => {
     expect(formatDuration(3720)).toMatch(/1\s?sa.* 2\s?d/);
   });
 
-  it('never writes 60 seconds', () => {
+  it('never writes 60 seconds', async () => {
     expect(formatDuration(59.7)).toBe('1m 0s');
     expect(formatDuration(119.6)).toBe('2m 0s');
   });

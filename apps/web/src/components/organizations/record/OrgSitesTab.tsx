@@ -67,10 +67,10 @@ export default function OrgSitesTab({ orgId, orgName, onSitesChanged }: OrgSites
           hashPrefix="sites"
           sites={siteCrud.sites}
           onAddSite={canWrite ? siteCrud.openAdd : undefined}
-          onEdit={canWrite ? (site) => void navigateTo(siteRecordHref(site.id, 'details') ?? `/settings/sites/${site.id}#details`) : undefined}
+          onEdit={canWrite ? (site) => void navigateTo(siteRecordHref(site.id, 'details') ?? `/sites/${site.id}#details`) : undefined}
           onDelete={canWrite ? siteCrud.openDelete : undefined}
           removedDevicesHref={(site) => (canReadDevices ? siteRemovedDevicesHref(orgId, site.id) : null)}
-          onSiteClick={(site) => void navigateTo(`/settings/sites/${site.id}`)}
+          onSiteClick={(site) => void navigateTo(`/sites/${site.id}`)}
         />
       )}
 

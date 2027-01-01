@@ -2,7 +2,7 @@ import { z } from 'zod';
 import { SOFTWARE_REMOVAL_MAX_DEVICES, SOFTWARE_REMOVAL_STOP_MAX_RUNS } from '../constants/softwareRemoval';
 import { SOFTWARE_REMOVAL_SUMMARY_MAX_TITLES } from '../constants/softwareRemoval';
 import { KEEP_REMOVING_MAX_TITLES } from '../constants/softwareRemoval';
-import { softwareTitleKeySchema } from './softwareInventoryBulk';
+import { softwareListConfirmSchema, softwareTitleKeySchema } from './softwareInventoryBulk';
 
 const titleFields = {
   orgId: z.string().uuid().optional(),
@@ -38,6 +38,8 @@ export const softwareRemovalRunSchema = z
     // Also keep removing the title (#8959 W4a): sets autoRemove on its
     // Default Blocklist rule first. One organization only.
     keepRemoving: z.boolean().optional(),
+    // Read with keepRemoving only.
+    confirm: softwareListConfirmSchema.optional(),
   })
   .strict()
   .refine((v) => unique(v.deviceIds), { message: 'deviceIds must be unique', path: ['deviceIds'] });
@@ -58,6 +60,8 @@ export const keepRemovingSchema = z
   .object({
     orgId: z.string().uuid().optional(),
     titles: z.array(softwareTitleKeySchema).min(1).max(KEEP_REMOVING_MAX_TITLES),
+    // Read by keep removing only.
+    confirm: softwareListConfirmSchema.optional(),
   })
   .strict();
 

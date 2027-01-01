@@ -1,18 +1,14 @@
 import { useTranslation } from "react-i18next";
 import "@/lib/i18n";
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
-import type { TFunction } from "i18next";
-import type { FilterCondition, FilterFieldDefinition } from "@breeze/shared";
+import type { FilterCondition } from "@breeze/shared";
 import { CircleDashed, CircleHelp, Shield, User } from "lucide-react";
 import { formatNumber } from "@/lib/utils";
-import type { DeviceRow } from "../../lib/deviceList/types";
 import { parseHashGrammar, writeHashKeys } from "../../lib/hashParams";
 import { markHistoryEntry } from "../../lib/replaceUrl";
 import { useOrgStore } from "../../stores/orgStore";
 import AccessDenied from "../shared/AccessDenied";
-import type { ListColumn } from "../shared/list/types";
 import { EMPTY_LIST_HASH_STATE, writeListHash } from "../shared/list/useListHashState";
-import { MissingValue } from "../shared/states";
 import { claimSamePageHashClick } from "../../lib/samePageHashClick";
 import { useListSetChange } from "../shared/list/useListSetChange";
 import AdminAccountsDrawer, { ACCOUNT_SYSTEMS, type AccountsChoice } from "./AdminAccountsDrawer";
@@ -25,20 +21,15 @@ import { securityListHref } from "./securityListHref";
 import { pageFrom, useAddressKeys } from "./useAddressKeys";
 import { useDeviceDetails } from "./useDeviceDetails";
 import {
-  NotReported,
   SecurityDeviceList,
   SummaryTiles,
   osQuickFilters,
   quickFilter,
-  securityFilterField,
-  securityReportFilterField,
   securityStatusOf,
   useListAccessDenied,
   useSecuritySummary,
 } from "./securityDeviceList";
 import { NOT_REPORTED_CONDITION, useSecurityTiles, type TileConditions } from "./securityTiles";
-
-type T = TFunction<"security">;
 
 const PATH = "/security/admin-audit";
 /** Preference key of the list. */
@@ -69,39 +60,6 @@ export const ADMIN_AUDIT_TILES = {
 export const ADMIN_AUDIT_DEFAULT_COLUMNS: readonly string[] = ["hostname", "os", "adminAccounts"];
 /** The device with the most administrators first; one without a count is last. */
 const DEFAULT_SORT = { key: "securityStatus.adminAccounts", dir: "desc" } as const;
-
-export function adminAuditFilterFields(t: T): FilterFieldDefinition[] {
-  return [
-    securityFilterField("adminAccounts", t("security:securityAdminAuditPage.administrators"), "count"),
-    securityReportFilterField(t),
-  ];
-}
-
-export function adminAuditColumns(t: T): ListColumn<DeviceRow>[] {
-  return [
-    {
-      id: "adminAccounts",
-      label: t("security:securityAdminAuditPage.administrators"),
-      sortKey: "securityStatus.adminAccounts",
-      card: "field",
-      align: "right",
-      testId: "device-col-adminAccounts",
-      exportProjection: { projection: "securityStatus", field: "adminAccounts" },
-      exportValue: (row) => securityStatusOf(row)?.adminAccounts ?? null,
-      cell: (row) => {
-        const status = securityStatusOf(row);
-        const testId = `admin-audit-admins-${row.id}`;
-        if (!status?.reported) return <NotReported testId={testId} t={t} />;
-        // A report without the administrators: their number is not known, and not 0.
-        return (
-          <span className="tabular-nums" data-testid={testId}>
-            {typeof status.adminAccounts === "number" ? formatNumber(status.adminAccounts) : <MissingValue reason="unknown" />}
-          </span>
-        );
-      },
-    },
-  ];
-}
 
 /** Of the accounts drawer: the issue it shows (it is open while there is one), its search, its operating system and how far it read. */
 const ADDRESS_KEYS = ["accounts", "accountq", "accountos", "accountpage"] as const;
@@ -198,8 +156,6 @@ export default function AdminAuditPage() {
 
   const details = useDeviceDetails(t("securityAdminAuditPage.administrators"));
   const pageActions = useMemo(() => [details.action], [details.action]);
-  const columns = useMemo(() => adminAuditColumns(t), [t]);
-  const filterFields = useMemo(() => adminAuditFilterFields(t), [t]);
   const quickFilters = useMemo(
     () => [
       quickFilter("admins-many", t("securityAdminAuditPage.moreThanTwo"), { field: "securityStatus.adminAccounts", operator: "greaterThan", value: 2 }),
@@ -297,10 +253,8 @@ export default function AdminAuditPage() {
       <SecurityDeviceList
         listId={ADMIN_AUDIT_LIST_ID}
         label={t("securityAdminAuditPage.adminAccountAudit")}
-        columns={columns}
         defaultColumns={ADMIN_AUDIT_DEFAULT_COLUMNS}
         defaultSort={DEFAULT_SORT}
-        filterFields={filterFields}
         quickFilters={quickFilters}
         pageActions={pageActions}
         refreshKey={listKey}

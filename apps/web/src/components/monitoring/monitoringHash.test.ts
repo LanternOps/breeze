@@ -56,13 +56,14 @@ describe('writeMonitoringHash', () => {
 describe('the page of a site', () => {
   it('goes with the site: it is a place in other rows', () => {
     expect(monitoringWithoutSite(`assets&site=${SITE}&all=1&page=3&sort=name.asc`)).toBe('assets&all=1&sort=name.asc');
+    expect(monitoringWithoutSite(`results&site=${SITE}&checks.page=2&checks.q=sw`)).toBe('results&checks.q=sw');
   });
 });
 
 describe('the keys of the tabs', () => {
   it('reads and writes those of the page, and leaves the keys of the shared list alone', () => {
     const hash = `#assets&all=1&filters=abc&q=x&sort=name.asc&page=2&checkStatus=offline`;
-    expect(readMonitoringFilters(hash)).toEqual({ all: '1', checkStatus: 'offline' });
+    expect(readMonitoringFilters(hash)).toEqual({ all: '1' });
     expect(writeMonitoringFilters(hash, { all: '' })).toBe('#assets&filters=abc&q=x&sort=name.asc&page=2&checkStatus=offline');
   });
 });

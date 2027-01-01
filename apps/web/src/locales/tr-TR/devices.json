@@ -763,7 +763,6 @@
     "impact": "Etki",
     "enabled": "Etkin",
     "disabled": "Devre Dışı",
-    "text": "—",
     "bootHistory": "Önyükleme Geçmişi",
     "timestamp": "Zaman Damgası",
     "totalTime": "Toplam Süre",
@@ -1082,7 +1081,7 @@
     "level": "Seviye",
     "policy2": "Politika",
     "features": "Özellikler",
-    "inheritedFrom": "Dayandığı politika: {{name}}",
+    "inheritedFrom": "Dayandığı politika: <policy/>",
     "patchApproval": {
       "label": "Onay",
       "byRing": "bağlı güncelleme halkası tarafından belirlenir",
@@ -1096,7 +1095,7 @@
     "viaLevel": "{{level}} düzeyinden",
     "managedByYourMsp": "MSP'niz tarafından yönetiliyor",
     "precedenceLegend": "Özellik başına en belirgin olan kazanır: Cihaz › Cihaz grubu › Site › Kuruluş › Tüm kuruluşlar. Daha yakın bir politika özelliğin tamamının yerini alır; birleştirme yapılmaz.",
-    "lostClause": "{{features}} için {{winner}} tarafından değiştirildi: {{reason}}.",
+    "lostClause": "{{features}} için <policy/> tarafından değiştirildi: {{reason}}.",
     "lostReasons": {
       "more_specific_level": "daha belirgin bir düzeyde ayarlanmış",
       "lower_priority_number": "aynı düzey, daha düşük öncelik numarası",
@@ -1104,7 +1103,7 @@
     },
     "restriction": {
       "restrictedBy": "{{feature}} şu ilkeyle kısıtlanıyor:",
-      "throughGroup": "\"{{group}}\" grubu üzerinden.",
+      "throughGroup": "\"<group/>\" grubu üzerinden.",
       "explain": "Grup, cihazın kendi bildirdiği bilgilere göre eşleşir; bu yüzden bu ilke ayarları yalnızca daha sıkı yapabilir. Cihaz her ayarın daha sıkı değerini alır:",
       "promptUnreadable": "Oturum istemi ayarları okunamadı; ilke yeniden kaydedilene kadar uzak oturumlar başlamaz.",
       "restrictionUnreadable": "Kısıtlayan ilkenin ayarları okunamadı; cihaz yalıtılmışken ek hedef almaz.",
@@ -1156,7 +1155,7 @@
       "peripheralExplainAdmission": "Cihaz henüz bu gruba kabul edilmedi; o zamana kadar grubun ilkesi yalnızca, cihazın başka şekilde aldığı kural kadar en az sıkı olduğu cihaz sınıflarında uygulanır. Cihazın sınıf başına kuralı:",
       "peripheralExplain": "Bu grup, cihazlarında herhangi bir şey çalıştırmak için kullanılmıyor; bu yüzden ilkesi yalnızca, cihazın başka şekilde aldığı kural kadar en az sıkı olduğu cihaz sınıflarında uygulanır. Cihazın sınıf başına kuralı:",
       "afterAdmission": "Cihaz gruba kabul edildiğinde bu ilke tamamen uygulanır.",
-      "peripheralRule": "{{action}}, {{policy}} ilkesinden",
+      "peripheralRule": "{{action}}, <policy/> ilkesinden",
       "peripheralFromRestriction": "daha sıkı, bu yüzden grubun ilkesi uygulanır",
       "peripheralNoRule": "Hiçbir cihaz sınıfının kuralı yok, bu yüzden çevre birimlerine izin verilir.",
       "peripheralClassesUnreadable": "Cihazın cihaz sınıfı başına kuralı okunamadı. Çevre Birimleri sekmesi aldığı kuralları gösterir."
@@ -2039,14 +2038,7 @@
     "role": "Rol",
     "roleHost": "Ana bilgisayar",
     "roleGuest": "Konuk",
-    "os": "İşletim Sistemi",
-    "status": "Durum",
-    "agent": "Temsilci",
-    "lastSeen": "Son görülme",
     "thisDevice": "(bu cihaz)",
-    "fillSuccess": "doldurma başarısı",
-    "fillMutedForeground": "dolgu-sessiz-ön plan",
-    "online": "Çevrimiçi",
     "addMember": {
       "addGuest": "Konuk VM ekle",
       "addProfile": "Önyükleme profili ekle",
@@ -2297,19 +2289,18 @@
     "assignPolicy": "Bir yapılandırma ilkesi atayın"
   },
   "deviceNetworkConnections": {
-    "allProtocols": "Tüm Protokoller",
-    "allStates": "Tüm Eyaletler",
     "empty": "Aktif ağ bağlantısı bildirilmedi.",
-    "emptyFiltered": "Filtrelerinizle eşleşen bağlantı yok.",
-    "loading": "Ağ bağlantıları yükleniyor...",
+    "object": "bağlantılar",
+    "oneValue": "Bu liste aynı anda yalnızca bir protokole ve bir duruma göre filtrelenebilir.",
+    "reported": "Bildirilme zamanı: {{time}}",
     "searchPlaceholder": "İşleme, adrese, bağlantı noktasına göre arayın...",
     "table": {
       "local": "Yerel",
       "pid": "Pid",
       "process": "Süreç",
       "protocol": "Protokol",
-      "remote": "Uzaktan",
-      "state": "Eyalet"
+      "remote": "Uzak",
+      "state": "Durum"
     },
     "title": "Aktif Ağ Bağlantıları"
   },
@@ -2769,39 +2760,14 @@
     "youngDeviceTooltip_other": "Bu cihaz {{count}} gün önce kaydoldu, dolayısıyla {{days}} günlük aralıklar yalnızca şu ana kadarki ömrünü kapsıyor."
   },
   "deviceScriptHistory": {
-    "copyToClipboard": "Panoya kopyala",
-    "detailsTitle": "Yürütme Ayrıntıları",
     "empty": "Hiçbir komut dosyası yürütmesi bildirilmedi.",
-    "emptyOutputBadge": "(boş)",
-    "loading": "Komut dosyası geçmişi yükleniyor...",
-    "metadata": {
-      "completedAt": "Tamamlanma Tarihi",
-      "duration": "Süre",
-      "exitCode": "Çıkış Kodu",
-      "runAs": "Çalıştırma Bağlamı",
-      "startedAt": "Başlangıç Tarihi"
-    },
     "newestShown": "En yeni {{count}} betik çalıştırması gösteriliyor; daha eskileri burada listelenmez.",
     "runsOf": "{{name}} çalıştırmaları",
-    "noOutput": "Çıkış yok",
-    "output": "Çıkış",
-    "queuedExpires": "Sona erme: {{when}}",
     "refreshing": "Yenileniyor...",
-    "runAgain": "Tekrar çalıştır",
     "runCount_one": "{{count}} çalıştırma",
     "runCount_other": "{{count}} çalıştırma",
-    "running": "Çalışıyor...",
-    "scriptFallback": "Komut Dosyası",
-    "stderr": "Standart Hata (stderr)",
-    "stdout": "Standart Çıkış (stdout)",
     "table": {
-      "completed": "Tamamlandı",
-      "duration": "Süre",
-      "lastOutput": "Son çıktı",
-      "lastRun": "Son çalıştırma",
-      "script": "Komut Dosyası",
-      "started": "Başlatıldı",
-      "status": "Durum"
+      "lastRun": "Son çalıştırma"
     },
     "title": "Komut Dosyası Yürütme Geçmişi",
     "unnamedScript": "Adsız komut dosyası",
@@ -3579,6 +3545,7 @@
       "approvedAnnouncement": "Varlık onaylandı",
       "dismissedAnnouncement": "Varlık yok sayıldı"
     },
+    "backToAssets": "Cihazlar ve Varlıklar sayfasına dön",
     "backToDevices": "Cihazlara geri dön",
     "confirmUnlink": "Bu cihazın bağlantısı kaldırılsın mı?",
     "confirmUnlinkMessage": "Keşfedilen varlık ile yönetilen cihaz ayrı öğeler olarak gösterilecek. Bu varlığı tekrar bağlayana kadar otomatik bağlama devre dışı kalacak.",
@@ -3627,14 +3594,13 @@
       "pollingInterval": "Sorgulama aralığı",
       "snmpTransport": "SNMP aktarımı"
     },
-    "goBack": "Geri dön",
     "live": {
       "webUiOpened": "Web arayüzü yeni bir sekmede açıldı",
       "refreshed": "Varlık ayrıntıları yenilendi"
     },
-    "loading": "Ağ varlığı yükleniyor...",
     "manuallySet": "Manüel olarak ayarlandı",
     "manuallySetWithDetected": "Manuel olarak ayarlandı · tarama algılandı {{type}}",
+    "object": "ağ varlığı",
     "networkDevice": "Ağ Varlığı",
     "notConfigured": "Yapılandırılmadı",
     "notLinked": "Henüz yönetilen bir cihaza bağlanmadı.",
@@ -4383,11 +4349,12 @@
     "notAttempted": "{{count}} satır denenmedi çünkü önceki bir parça başarısız oldu — aşağıdaki hatayı düzeltin ve kalan satırlar için içe aktarmayı yeniden çalıştırın",
     "notAttempted_other": "{{count}} satır denenmedi çünkü önceki bir parça başarısız oldu — aşağıdaki hatayı düzeltin ve kalan satırlar için içe aktarmayı yeniden çalıştırın",
     "errorRow": "Satır {{index}}",
-    "previewStale": "Bu önizlemeden bu yana eşleme değişti — içe aktarmadan önce önizlemeyi yeniden çalıştırın"
+    "previewStale": "Bu önizlemeden bu yana eşleme veya bir seçenek değişti — içe aktarmadan önce önizlemeyi yeniden çalıştırın"
   },
   "customFieldImportPreview": {
     "selectAll": "Tümünü seç",
     "unresolved": "Çözümlenmedi",
+    "alreadySent": "Zaten gönderildi. Bu satırı bir kez daha içe aktarmak için önizlemeyi yeniden çalıştırın.",
     "columns": {
       "device": "Cihaz",
       "status": "Durum",
@@ -4600,7 +4567,6 @@
     "batchGone_other": "Seçilen cihazlardan {{count}} tanesi artık atama beklemiyor.",
     "onlyOfKey": "Yalnızca “{{name}}” anahtarıyla kaydolan cihazlar gösteriliyor.",
     "showAll": "Tüm cihazları göster",
-    "bulkAssign": "Seçilenleri ata ({{count}})",
     "reportedCaption": "Ana bilgisayar adı, işletim sistemi, seri numarası, MAC adresi ve model her cihaz tarafından bildirilir ve doğrulanmaz.",
     "loading": "Cihazlar yükleniyor…",
     "loadFailed": "Atanmamış cihazlar yüklenemedi.",
@@ -4609,8 +4575,6 @@
     "emptyNext": "Bir cihaz, dağıtım anahtarıyla kaydolduğunda burada görünür. Bir anahtar oluşturun, makine kalıbına ekleyin, ardından gelen cihazları atayın.",
     "emptyNextTechnician": "Bir cihaz, iş ortağınızın dağıtım anahtarlarından biriyle kaydolduğunda burada görünür. Anahtarları tam yetkili bir iş ortağı yöneticisi yönetir.",
     "openDeployKeys": "Dağıtım anahtarlarını aç",
-    "selectAll": "Tüm cihazları seç",
-    "selectRow": "{{hostname}} öğesini seç",
     "never": "Hiçbir zaman",
     "assign": "Ata",
     "columns": {
@@ -5399,12 +5363,6 @@
     "showMembers": "Üyeleri göster",
     "hideMembers": "Üyeleri gizle",
     "membersLabel": "Grup üyeleri",
-    "device": "Cihaz",
-    "organizationColumn": "Kuruluş",
-    "status": "Durum",
-    "loading": "Üyeler yükleniyor…",
-    "membersError": "Grup üyeleri yüklenemedi.",
-    "retry": "Yeniden dene",
     "emptyMembers": "Bu grupta cihaz yok."
   },
   "bulkGroupMembership": {
@@ -6049,7 +6007,8 @@
       "network": "Cihaz listesi yüklenemedi. Bağlantınızı kontrol edip yeniden deneyin."
     },
     "columns": {
-      "organizationHidden": "Tek bir kuruluş seçili olduğu için gizlendi"
+      "organizationHidden": "Tek bir kuruluş seçili olduğu için gizlendi",
+      "factsLimit": "Bu liste, yükleyebileceği en fazla ek veriyi zaten yüklüyor."
     },
     "classes": {
       "sortNotForClass": "Bu cihaz sınıfı gösterilirken bu sütuna göre sıralanamaz."

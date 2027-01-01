@@ -1053,7 +1053,7 @@ export function runAfterDbContextExit(label: string, work: () => unknown): void 
  *
  * Caveat: a savepoint that rolls back inside a transaction that still commits
  * does NOT drop work registered inside that savepoint; register after the
- * state change is final.
+ * state change is final, or open it with {@link withDbTransactionAndItsCommitWork}.
  */
 export function runAfterDbContextCommit(label: string, work: () => unknown): void {
   deferAfterContextExit({ label, run: work, commitOnly: true });
@@ -1744,6 +1744,26 @@ export async function withDbTransaction<T>(fn: () => Promise<T>): Promise<T> {
   // still roll the savepoint back after the callback returned.
   return runInSavepointFrame(() =>
     executor.transaction(tx => dbContextStorage.run(tx as unknown as typeof baseDb, fn)));
+}
+
+/**
+ * `withDbTransaction`, and a rollback of it also drops what was registered with
+ * {@link runAfterDbContextCommit} inside it: for work whose refusal is answered
+ * while the outer transaction still commits. Work of `runAfterDbContextExit`
+ * stays, as it runs after a rollback too.
+ */
+export async function withDbTransactionAndItsCommitWork<T>(fn: () => Promise<T>): Promise<T> {
+  const pending = dbContextStorage.getStore() ? afterContextExitStorage.getStore() : undefined;
+  const before = new Set(pending);
+  try {
+    return await withDbTransaction(fn);
+  } catch (error) {
+    if (pending) {
+      const kept = pending.filter((task) => before.has(task) || !task.commitOnly);
+      pending.splice(0, pending.length, ...kept);
+    }
+    throw error;
+  }
 }
 
 /**

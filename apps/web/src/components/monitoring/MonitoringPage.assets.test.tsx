@@ -19,12 +19,15 @@ vi.mock('@/lib/navigation', () => ({ navigateTo: vi.fn() }));
 vi.mock('@/lib/listPreferences', () => ({ saveListPreferences: vi.fn((_id: string, prefs: unknown) => Promise.resolve(prefs)) }));
 vi.mock('../monitors/NetworkCheckConversionBanner', () => ({ default: () => null }));
 vi.mock('../snmp/SNMPTemplateList', () => ({ default: () => <div data-testid="templates-tab" /> }));
-vi.mock('../snmp/SNMPTemplateEditor', () => ({ default: () => null }));
+vi.mock('../snmp/SNMPTemplateEditor', () => ({
+  default: ({ onDirtyChange }: { onDirtyChange?: (dirty: boolean) => void }) => <input aria-label="Template name" onChange={() => onDirtyChange?.(true)} />,
+}));
 
 const fetchMock = vi.mocked(fetchWithAuth);
 let oldApi: boolean;
+let checks: Array<typeof check>;
 const check = {
-  id: 'c1', orgId: ORG, assetId: null, name: 'HQ ping', monitorType: 'icmp_ping', target: '10.0.0.1', config: {}, pollingInterval: 60,
+  id: 'c1', orgId: ORG, assetId: null as string | null, name: 'HQ ping', monitorType: 'icmp_ping', target: '10.0.0.1', config: {}, pollingInterval: 60,
   timeout: 5, isActive: true, lastChecked: null, lastStatus: 'offline', lastResponseMs: null, lastError: null,
   consecutiveFailures: 0, managedByMonitorId: null, retiredAt: null, createdAt: '', updatedAt: '',
 };
@@ -40,6 +43,7 @@ giveTabsRoom();
 
 beforeEach(() => {
   oldApi = false;
+  checks = [check];
   window.localStorage.clear();
   useAuthStore.setState({ user: { id: 'u1', email: 'u@example.test', name: 'U', permissions: [{ resource: '*', action: '*' }] } } as never);
   useOrgStore.setState({ currentOrgId: ORG, allOrgs: false, error: null, organizationsLoaded: true, organizations: [{ id: ORG, name: 'Contoso' }] } as never);
@@ -49,9 +53,30 @@ beforeEach(() => {
     const path = String(url);
     if (oldApi && path.startsWith('/network/assets')) return new Response('{}', { status: 404 });
     if (path === `/orgs/sites/${HQ}`) return new Response(JSON.stringify({ id: HQ, name: 'HQ', orgId: ORG }));
-    if (path.startsWith('/monitors')) return new Response(JSON.stringify({ data: [check] }));
+    if (path.startsWith('/monitors')) return new Response(JSON.stringify({ data: checks }));
     const { status, body } = answerNetworkAssets(FLEET, path) ?? { status: 200, body: {} };
     return new Response(JSON.stringify(body), { status });
+  });
+});
+
+describe('a list writes only while its own tab is open', () => {
+  it('a template with unsaved changes stays on another tab, and the list of templates does not', async () => {
+    open('#templates');
+    await screen.findByTestId('templates-tab');
+    fireEvent.change(screen.getByLabelText('Template name'), { target: { value: 'Mine' } });
+    tab('Results');
+    await screen.findAllByText('HQ ping');
+    expect(screen.queryByTestId('templates-tab')).toBeNull();
+    expect(screen.getByLabelText('Template name')).toHaveValue('Mine');
+  });
+
+  it('a link to a page of the checks of one asset opens that page with one read', async () => {
+    useAuthStore.setState({ preferencesUnread: false });
+    checks = Array.from({ length: 60 }, (_, n) => ({ ...check, id: `c${n}`, name: `Check ${n}`, assetId: 'a-1' }));
+    open('?assetId=a-1#results&checks.page=2');
+    await waitFor(() => expect(screen.queryAllByTestId(/-table-row-c\d+$/)).toHaveLength(10));
+    expect(window.location.hash).toContain('checks.page=2');
+    expect(reads(/^\/monitors\?/).every((url) => url.includes('assetId=a-1'))).toBe(true);
   });
 });
 
@@ -62,14 +87,17 @@ describe('Assets and Results in one address', () => {
     const assets = window.location.hash;
 
     tab('Results');
-    expect(await screen.findByText('HQ ping')).toBeInTheDocument();
+    expect(await screen.findAllByText('HQ ping')).not.toHaveLength(0);
     const [checks] = reads(/^\/monitors/);
     expect(checks).toContain('icmp_ping');
     expect(checks).not.toMatch(/router|cut|filter|sort|page/);
 
     tab('Assets');
     await waitFor(() => expect(rowIds()).toEqual(['cut']));
-    expect(window.location.hash).toBe(assets);
+    // Results wrote its own keys; those of Assets are as they were.
+    const withoutChecks = (hash: string) => hash.replace(/&(checkType=|checks\.)[^&]*/g, '');
+    expect(withoutChecks(window.location.hash)).toBe(withoutChecks(assets));
+    expect(window.location.hash).toContain('&checks.filters=');
     expect(listReads()).toHaveLength(2);
     expect(listReads()[1]).toBe(listReads()[0]);
     expect(listReads()[0]).not.toMatch(/check|icmp/);
@@ -77,7 +105,7 @@ describe('Assets and Results in one address', () => {
 
   it('an old link to Results keeps its asset keys, read once Assets opens', async () => {
     open('#checks&state=paused');
-    await screen.findByText('HQ ping');
+    await screen.findAllByText('HQ ping');
     tab('Assets');
     await waitFor(() => expect(rowIds()).toEqual(['off']));
     expect(listReads()).toHaveLength(1);
@@ -118,7 +146,7 @@ describe('a server without the new reads', () => {
     expect(await screen.findByTestId('network-assets-state-error')).toBeInTheDocument();
     expect(screen.getByTestId('network-assets-state-retry')).toBeInTheDocument();
     tab('Results');
-    expect(await screen.findByText('HQ ping')).toBeInTheDocument();
+    expect(await screen.findAllByText('HQ ping')).not.toHaveLength(0);
     tab('SNMP Templates');
     expect(screen.getByTestId('templates-tab')).toBeInTheDocument();
   });
