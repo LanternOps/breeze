@@ -117,7 +117,7 @@ The **Processes** tab displays all running processes on the device, sorted by CP
 
 - **View processes.** The process list shows PID, name, CPU usage, memory usage, owning user, and status for each process. Click a process row to view additional details including command line, thread count, and parent PID.
 - **Search and filter.** Use the search bar to filter by process name, user, command line, or PID.
-- **Kill a process.** Click the kill button next to a process to terminate it. The question names the process, its PID and the device, and closes once the list shows the result. If the process had already ended, the page says so and reads the list again. In the API, force-kill sends SIGKILL (or the Windows equivalent) instead of a graceful SIGTERM.
+- **Kill a process.** Click the kill button next to a process to terminate it. The question names the process, its PID and the device, and closes once the list shows the result. Just before the command is sent, the page asks the device which process has this PID. If the process had already ended, or the PID belongs to another process by now, nothing is sent: the page says so and reads the list again. If the device cannot answer, nothing is sent either and the question stays open. In the API, force-kill sends SIGKILL (or the Windows equivalent) instead of a graceful SIGTERM.
 - **Refresh.** Click the refresh button to reload the process list from the device.
 - **Monitor this.** A process row's **Monitor this** action (v0.127.0) opens a new process monitor pre-filled with that process name. Choose the condition, severity and where to deploy it, then save as usual. See [Monitors](/features/monitors/).
 

@@ -124,7 +124,7 @@ function isStopProtectedWatchdog(name: string, os: 'windows' | 'macos' | 'linux'
 
 export default function ServicesManager({
   deviceId,
-  deviceName = 'Unknown Device',
+  deviceName,
   deviceOs = 'windows',
   services = [],
   loading = false,
@@ -137,6 +137,7 @@ export default function ServicesManager({
   onChangeStartupType
 }: ServicesManagerProps) {
   const { t } = useTranslation('remote');
+  const device = deviceName ?? t('remoteToolsPage.thisDevice');
   // On systemd, "Disabled" only means "not started at boot", so a manual start
   // still works; Windows refuses to start a disabled service and launchd
   // refuses to load a disabled daemon. systemd refuses to start or restart a
@@ -221,7 +222,7 @@ export default function ServicesManager({
 
   const askStop = (service: WindowsService) => ask({
     title: t('servicesManager.question.stopTitle'),
-    message: t('servicesManager.question.stopBody', { service: service.displayName, device: deviceName }),
+    message: t('servicesManager.question.stopBody', { service: service.displayName, device }),
     confirmLabel: t('servicesManager.stopService'),
     variant: 'destructive',
     row: service.name,
@@ -231,8 +232,8 @@ export default function ServicesManager({
   const askRestart = (service: WindowsService) => ask({
     title: t('servicesManager.question.restartTitle'),
     message: isAgentService(service.name)
-      ? t('servicesManager.agentRestartConfirm', { device: deviceName })
-      : t('servicesManager.question.restartBody', { service: service.displayName, device: deviceName }),
+      ? t('servicesManager.agentRestartConfirm', { device })
+      : t('servicesManager.question.restartBody', { service: service.displayName, device }),
     confirmLabel: t('servicesManager.restartService'),
     variant: 'warning',
     row: service.name,
@@ -273,11 +274,11 @@ export default function ServicesManager({
               {/* A failed fetch must not report counts that were never
                   actually fetched (same fix as ProcessManager's tiles, #4935). */}
               {cut && !unknown
-                ? t('servicesManager.summaryCut', { shown: filteredServices.length, device: deviceName })
+                ? t('servicesManager.summaryCut', { shown: filteredServices.length, device })
                 : t('servicesManager.summary', {
                     shown: unknown ? '-' : filteredServices.length,
                     total: unknown ? '-' : services.length,
-                    device: deviceName
+                    device
                   })}
             </p>
             {cut && !unknown && (

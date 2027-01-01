@@ -360,7 +360,8 @@
       "threads": "Fils de filage"
     },
     "errors": {
-      "handlerNotConfigured": "Le gestionnaire d'arrêt de processus n'est pas configuré"
+      "handlerNotConfigured": "Le gestionnaire d'arrêt de processus n'est pas configuré",
+      "notChecked": "Impossible de vérifier s’il s’agit toujours du même processus. Rien n’a donc été envoyé. Réessayez."
     },
     "killProcess": "Arrêter le processus",
     "question": {
@@ -686,6 +687,7 @@
       "terminal": "Terminal"
     },
     "terminalRunning": "Une session est en cours",
+    "thisDevice": "cet appareil",
     "title": "Outils à distance",
     "restartGaveUp": {
       "title": "La page n’attend plus l’agent",
@@ -715,8 +717,7 @@
       "runTitle": "Exécuter cette tâche maintenant ?",
       "runBody": "« {{task}} » sur {{device}} démarrera immédiatement, en dehors de sa planification.",
       "disableTitle": "Désactiver cette tâche ?",
-      "disableBody": "« {{task}} » sur {{device}} ne s’exécutera plus jusqu’à ce qu’elle soit réactivée.",
-      "thisDevice": "cet appareil"
+      "disableBody": "« {{task}} » sur {{device}} ne s’exécutera plus jusqu’à ce qu’elle soit réactivée."
     },
     "runNow": "Exécuter maintenant",
     "searchPlaceholder": "Rechercher des tâches...",

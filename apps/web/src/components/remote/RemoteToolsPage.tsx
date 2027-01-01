@@ -1,4 +1,4 @@
-import { useState, useCallback, useEffect, useRef } from 'react';
+import { useState, useCallback, useEffect, useLayoutEffect, useRef } from 'react';
 import { usePageHistory } from '@/lib/usePageHistory';
 import type { DesktopAccessState, RemoteAccessPolicy } from '@breeze/shared';
 import {
@@ -458,13 +458,20 @@ export default function RemoteToolsPage({
   const [terminalOpenedFor, setTerminalOpenedFor] = useState<string | null>(null);
   const terminalOpened = terminalOpenedFor === deviceId;
   const [terminalRunning, setTerminalRunning] = useState(false);
+  // In the first render the tab is still the page's own first one; the address
+  // can name another. Only then is it known whether the terminal is wanted.
+  const [addressRead, setAddressRead] = useState(false);
+  useLayoutEffect(() => setAddressRead(true), []);
+  const terminalShown = addressRead && activeTab === 'terminal';
   useEffect(() => {
-    if (activeTab === 'terminal') setTerminalOpenedFor(deviceId);
-  }, [activeTab, deviceId]);
+    if (terminalShown) setTerminalOpenedFor(deviceId);
+  }, [terminalShown, deviceId]);
 
   const isWindows = resolvedDeviceOs === 'windows';
   const desktopMaturity = maturityForOs(resolvedDeviceOs);
   const availableTabs = tabs.filter(tab => !tab.windowsOnly || isWindows);
+  // Until the device is read the name can be a placeholder.
+  const readDeviceName = deviceRecord ? resolvedDeviceName : undefined;
   const shouldShowClose = showClose || Boolean(onClose);
 
   // Reflect tab clicks into the URL hash (CLAUDE.md "URL State in
@@ -659,6 +666,32 @@ export default function RemoteToolsPage({
   }, [deviceId]);
 
   const handleKillProcess = useCallback(async (pid: number, name: string) => {
+    const ended = async () => {
+      // What was wanted is so.
+      showToast({ type: 'success', message: t('processManager.alreadyEnded', { name, pid }) });
+      await fetchProcesses();
+    };
+    // The list can be minutes old, and a device gives the number of a process
+    // that ended to a new one: ask the device who has it now. Between this
+    // answer and the command there stays a moment in which that can change.
+    let nameNow: unknown;
+    try {
+      const res = await fetchSystemTools(`/system-tools/devices/${deviceId}/processes/${pid}`);
+      if (res.status === 401) {
+        handleSessionExpired();
+        throw new ActionError('Unauthorized', 401);
+      }
+      const body = await res.json();
+      if (!res.ok && processIsGone(body)) return await ended();
+      nameNow = res.ok ? body?.data?.name : undefined;
+      if (typeof nameNow !== 'string' || nameNow === '') throw new Error(`HTTP ${res.status}`);
+    } catch (err) {
+      if (err instanceof ActionError) throw err;
+      console.error('[RemoteToolsPage] The process could not be checked:', err);
+      throw new Error(t('processManager.errors.notChecked'), { cause: err });
+    }
+    if (nameNow !== name) return await ended();
+
     // Kill / task run-enable-disable / registry writes: runAction toasts the
     // failure (ScheduledTasks only console.error'd it, and the other panels'
     // inline errors can sit behind their confirm dialogs), and the rejection
@@ -676,12 +709,10 @@ export default function RemoteToolsPage({
       }));
     } catch (err) {
       if (err instanceof ActionError && processIsGone(err.body)) {
-        // What was wanted is so.
-        showToast({ type: 'success', message: t('processManager.alreadyEnded', { name, pid }) });
-      } else {
-        if (err instanceof UnverifiedOperationError) await fetchProcesses();
-        throw err;
+        return await ended();
       }
+      if (err instanceof UnverifiedOperationError) await fetchProcesses();
+      throw err;
     }
     await fetchProcesses();
   }, [deviceId, fetchProcesses, t]);
@@ -1231,7 +1262,7 @@ export default function RemoteToolsPage({
         {activeTab === 'processes' && (
           <ProcessManager
             deviceId={deviceId}
-            deviceName={resolvedDeviceName}
+            deviceName={readDeviceName}
             processes={processes}
             loading={processLoading}
             loadError={processError}
@@ -1263,7 +1294,7 @@ export default function RemoteToolsPage({
         {activeTab === 'services' && (
           <ServicesManager
             deviceId={deviceId}
-            deviceName={resolvedDeviceName}
+            deviceName={readDeviceName}
             deviceOs={resolvedDeviceOs}
             services={services}
             loading={serviceLoading}
@@ -1302,7 +1333,7 @@ export default function RemoteToolsPage({
         {activeTab === 'tasks' && isWindows && (
           <ScheduledTasks
             deviceId={deviceId}
-            deviceName={resolvedDeviceName}
+            deviceName={readDeviceName}
             tasks={tasks}
             cut={tasksCut}
             loading={taskLoading}
@@ -1315,19 +1346,18 @@ export default function RemoteToolsPage({
             onDisableTask={handleDisableTask}
           />
         )}
-        {(terminalOpened || activeTab === 'terminal') && (
+        {(terminalOpened || terminalShown) && (
           <div
             key={deviceId}
-            hidden={activeTab !== 'terminal'}
-            className={activeTab === 'terminal' ? 'flex min-h-0 flex-1 flex-col' : undefined}
+            hidden={!terminalShown}
+            className={terminalShown ? 'flex min-h-0 flex-1 flex-col' : undefined}
             data-testid="remote-terminal-pane"
           >
           <RemoteTerminal
-            shown={activeTab === 'terminal'}
+            shown={terminalShown}
             onRunningChange={setTerminalRunning}
             deviceId={deviceId}
-            // Until the device is read the name can be a placeholder.
-            deviceHostname={deviceRecord ? resolvedDeviceName : undefined}
+            deviceHostname={readDeviceName}
             // Without this the terminal's only failure report went nowhere: it
             // calls onError and, before #4152, did nothing else — so a dead
             // terminal was indistinguishable from an idle one. The in-pane

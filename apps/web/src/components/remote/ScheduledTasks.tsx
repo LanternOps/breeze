@@ -740,7 +740,7 @@ export default function ScheduledTasks({
   type TaskRef = { name: string; path: string };
   const rootRef = useRef<HTMLDivElement>(null);
   const { ask, dialog: question } = useDeviceQuestion(rootRef);
-  const device = deviceName ?? t('scheduledTasks.question.thisDevice');
+  const device = deviceName ?? t('remoteToolsPage.thisDevice');
 
   const askRun = ({ name, path }: TaskRef) => ask({
     title: t('scheduledTasks.question.runTitle'),

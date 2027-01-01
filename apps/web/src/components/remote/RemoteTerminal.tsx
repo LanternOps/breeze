@@ -40,6 +40,7 @@ type XTermInstance = {
   onResize: (callback: (size: { cols: number; rows: number }) => void) => { dispose: () => void };
   dispose: () => void;
   focus: () => void;
+  blur: () => void;
   clear: () => void;
   rows: number;
   cols: number;
@@ -882,7 +883,11 @@ export default function RemoteTerminal({
   // Its tab is shown again. A terminal that started hidden learns the size of its
   // letters only after the next frame, so it is measured once more.
   useEffect(() => {
-    if (!shown) return;
+    if (!shown) {
+      // No key goes to a terminal that nobody sees.
+      terminalRef.current?.blur();
+      return;
+    }
     fitIfShown();
     focusIfShown();
     const timer = setTimeout(fitIfShown, 100);

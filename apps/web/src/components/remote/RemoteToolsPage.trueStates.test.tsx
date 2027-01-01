@@ -465,6 +465,7 @@ describe('RemoteToolsPage actions whose outcome is not known', () => {
     const { tab, list, sent, rows, act: start } = actions[name];
     on((url) => (url.pathname.endsWith(list) ? answer({ data: rows, meta: { total: 1 } }) : undefined));
     on((url) => (decodeURIComponent(url.pathname).endsWith('/tasks/\\Backup') ? answer({ data: rows[0] }) : undefined));
+    on((url, init) => (!init?.method && url.pathname.endsWith('/processes/7') ? answer({ data: rows[0] }) : undefined));
     on((_url, init) => (init?.method === 'POST' ? outcome() : undefined));
     open(tab);
     await start();

@@ -360,7 +360,8 @@
       "threads": "Hilos"
     },
     "errors": {
-      "handlerNotConfigured": "El controlador para finalizar procesos no está configurado"
+      "handlerNotConfigured": "El controlador para finalizar procesos no está configurado",
+      "notChecked": "No se pudo comprobar si sigue siendo el mismo proceso, por lo que no se envió nada. Inténtelo de nuevo."
     },
     "killProcess": "Finalizar proceso",
     "question": {
@@ -686,6 +687,7 @@
       "terminal": "Terminal"
     },
     "terminalRunning": "Hay una sesión en curso",
+    "thisDevice": "este dispositivo",
     "title": "Herramientas remotas",
     "restartGaveUp": {
       "title": "La página dejó de esperar al agente",
@@ -715,8 +717,7 @@
       "runTitle": "¿Ejecutar esta tarea ahora?",
       "runBody": "\"{{task}}\" en {{device}} se iniciará de inmediato, fuera de su programación.",
       "disableTitle": "¿Deshabilitar esta tarea?",
-      "disableBody": "\"{{task}}\" en {{device}} no se ejecutará hasta que se habilite de nuevo.",
-      "thisDevice": "este dispositivo"
+      "disableBody": "\"{{task}}\" en {{device}} no se ejecutará hasta que se habilite de nuevo."
     },
     "runNow": "Ejecutar ahora",
     "searchPlaceholder": "Buscar tareas...",

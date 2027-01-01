@@ -17,7 +17,7 @@ vi.mock('@/hooks/useEventStream', () => ({
 }));
 vi.mock('./ConnectDesktopButton', () => ({ default: () => <button type="button">connect</button> }));
 
-const term = { built: 0, disposed: 0, focused: 0, fitted: 0, written: [] as string[], container: null as HTMLElement | null };
+const term = { built: 0, disposed: 0, focused: 0, blurred: 0, fitted: 0, written: [] as string[], container: null as HTMLElement | null };
 vi.mock('@xterm/xterm', () => ({
   Terminal: function () {
     term.built += 1;
@@ -25,7 +25,7 @@ vi.mock('@xterm/xterm', () => ({
       loadAddon() {}, open(container: HTMLElement) { term.container = container; }, writeln() {}, clear() {},
       write(text: string) { term.written.push(text); },
       onData: () => ({ dispose() {} }), onResize: () => ({ dispose() {} }),
-      dispose() { term.disposed += 1; }, focus() { term.focused += 1; }, getSelection: () => '', rows: 24, cols: 80,
+      dispose() { term.disposed += 1; }, focus() { term.focused += 1; }, blur() { term.blurred += 1; }, getSelection: () => '', rows: 24, cols: 80,
     };
   },
 }));
@@ -61,7 +61,7 @@ class MockResizeObserver {
 const answer = (payload: unknown): Response => new Response(JSON.stringify(payload), { status: 200 });
 
 beforeEach(() => {
-  Object.assign(term, { built: 0, disposed: 0, focused: 0, fitted: 0, written: [], container: null });
+  Object.assign(term, { built: 0, disposed: 0, focused: 0, blurred: 0, fitted: 0, written: [], container: null });
   MockSocket.all = [];
   observers = [];
   vi.stubGlobal('WebSocket', MockSocket);
@@ -187,5 +187,36 @@ describe('Remote Tools keeps an open terminal', () => {
     await act(async () => { await new Promise((resolve) => setTimeout(resolve, 20)); });
     expect(screen.queryByTestId('remote-terminal-pane')).toBeNull();
     expect(term.built).toBe(before);
+  });
+
+  it('gives the focus away when it is hidden, so that no key goes to it', async () => {
+    const { socket } = await openTerminal();
+    connect(socket);
+    expect(term.blurred).toBe(0);
+    // Back changes the tab without a click that would move the focus.
+    act(() => { window.location.hash = '#processes'; window.dispatchEvent(new HashChangeEvent('hashchange')); });
+    expect(pane()).not.toBeVisible();
+    expect(term.blurred).toBe(1);
+  });
+
+  describe('a page whose first tab is the terminal', () => {
+    it.each([
+      ['#processes', false],
+      ['', true],
+      ['#terminal', true],
+    ])('with the address "%s": opens the terminal: %s', async (hash, opens) => {
+      window.location.hash = hash;
+      render(<RemoteToolsPage deviceId="device-1" deviceName="host-1" deviceOs="windows" initialTab="terminal" />);
+      if (opens) {
+        await waitFor(() => expect(MockSocket.all).toHaveLength(1), { timeout: 3000 });
+        expect(pane()).toBeVisible();
+      } else {
+        await screen.findByTestId('remote-device-line');
+        await act(async () => { await new Promise((resolve) => setTimeout(resolve, 700)); });
+        expect(screen.queryByTestId('remote-terminal-pane')).toBeNull();
+        expect(term.built).toBe(0);
+        expect(MockSocket.all).toHaveLength(0);
+      }
+    });
   });
 });

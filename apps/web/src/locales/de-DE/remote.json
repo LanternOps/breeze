@@ -360,7 +360,8 @@
       "threads": "Threads"
     },
     "errors": {
-      "handlerNotConfigured": "Der Handler zum Beenden von Prozessen ist nicht konfiguriert"
+      "handlerNotConfigured": "Der Handler zum Beenden von Prozessen ist nicht konfiguriert",
+      "notChecked": "Es konnte nicht geprüft werden, ob das noch derselbe Prozess ist. Deshalb wurde nichts gesendet. Versuchen Sie es erneut."
     },
     "killProcess": "Prozess beenden",
     "question": {
@@ -686,6 +687,7 @@
       "terminal": "Terminal"
     },
     "terminalRunning": "Eine Sitzung läuft",
+    "thisDevice": "diesem Gerät",
     "title": "Remote-Tools",
     "restartGaveUp": {
       "title": "Die Seite wartet nicht mehr auf den Agenten",
@@ -715,8 +717,7 @@
       "runTitle": "Diese Aufgabe jetzt ausführen?",
       "runBody": "„{{task}}“ auf {{device}} startet sofort, außerhalb des Zeitplans.",
       "disableTitle": "Diese Aufgabe deaktivieren?",
-      "disableBody": "„{{task}}“ auf {{device}} wird nicht mehr ausgeführt, bis die Aufgabe wieder aktiviert wird.",
-      "thisDevice": "diesem Gerät"
+      "disableBody": "„{{task}}“ auf {{device}} wird nicht mehr ausgeführt, bis die Aufgabe wieder aktiviert wird."
     },
     "runNow": "Jetzt ausführen",
     "searchPlaceholder": "Aufgaben suchen...",

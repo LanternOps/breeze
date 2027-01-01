@@ -13,7 +13,6 @@ import {
 } from 'lucide-react';
 import { cn, widthPercentClass } from '@/lib/utils';
 import { SortableTh } from '../shared/SortableTh';
-import { showToast } from '../shared/Toast';
 import { formatNumber, formatPercent } from '@/lib/i18n/format';
 import { useDeviceQuestion } from './useDeviceQuestion';
 import { formatDateTime } from '@/lib/dateTimeFormat';
@@ -48,7 +47,7 @@ export type ProcessManagerProps = {
   /** How many processes the device has, when it listed only a part of them. */
   totalOnDevice?: number | null;
   onRefresh?: () => void;
-  /** Ends once the list was read again. */
+  /** Checks with the device that it is still this process. Ends once the list was read again. */
   onKillProcess?: (pid: number, name: string) => Promise<void>;
   onGetProcess?: (pid: number) => Promise<Process>;
 };
@@ -74,7 +73,7 @@ function formatStartTime(dateString?: string): string {
 
 export default function ProcessManager({
   deviceId,
-  deviceName = 'Device',
+  deviceName,
   processes: externalProcesses,
   loading: externalLoading,
   loadError,
@@ -170,26 +169,17 @@ export default function ProcessManager({
     // No-op when onRefresh is not provided; process data comes from external props
   }, [onRefresh]);
 
-  // What the question compares with when it is answered.
-  const listed = useRef(processes);
-  listed.current = processes;
   const askKill = (proc: Process) => {
     setSelectedPid(proc.pid);
     ask({
       title: t('processManager.question.title'),
-      message: t('processManager.question.body', { name: proc.name, pid: proc.pid, device: deviceName }),
+      message: t('processManager.question.body', { name: proc.name, pid: proc.pid, device: deviceName ?? t('remoteToolsPage.thisDevice') }),
       confirmLabel: t('processManager.killProcess'),
       variant: 'destructive',
       row: String(proc.pid),
       run: async () => {
         if (!onKillProcess) throw new Error(t('processManager.errors.handlerNotConfigured'));
-        // A device gives the number of a process that ended to a new one.
-        const now = listed.current.find((other) => other.pid === proc.pid);
-        if (now && now.name !== proc.name) {
-          showToast({ type: 'success', message: t('processManager.alreadyEnded', { name: proc.name, pid: proc.pid }) });
-        } else {
-          await onKillProcess(proc.pid, proc.name);
-        }
+        await onKillProcess(proc.pid, proc.name);
         setSelectedPid(null);
         setExpandedPid(null);
       },
@@ -238,7 +228,7 @@ export default function ProcessManager({
             <Activity className="h-5 w-5 text-muted-foreground" />
             <div>
               <h2 className="text-lg font-semibold">{t('processManager.title')}</h2>
-              <p className="text-sm text-muted-foreground">{deviceName}</p>
+              {deviceName && <p className="text-sm text-muted-foreground">{deviceName}</p>}
             </div>
           </div>
           <div className="flex flex-col gap-2 sm:flex-row sm:items-center">

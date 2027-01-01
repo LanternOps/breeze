@@ -360,7 +360,8 @@
       "threads": "Thread"
     },
     "errors": {
-      "handlerNotConfigured": "Il gestore di terminazione processi non è configurato"
+      "handlerNotConfigured": "Il gestore di terminazione processi non è configurato",
+      "notChecked": "Non è stato possibile verificare se si tratta ancora dello stesso processo, quindi non è stato inviato nulla. Riprova."
     },
     "killProcess": "Termina processo",
     "question": {
@@ -686,6 +687,7 @@
       "terminal": "Terminale"
     },
     "terminalRunning": "Una sessione è in corso",
+    "thisDevice": "questo dispositivo",
     "title": "Strumenti remoti",
     "restartGaveUp": {
       "title": "La pagina ha smesso di attendere l’agente",
@@ -715,8 +717,7 @@
       "runTitle": "Eseguire ora questa attività?",
       "runBody": "\"{{task}}\" su {{device}} verrà avviata subito, al di fuori della sua pianificazione.",
       "disableTitle": "Disabilitare questa attività?",
-      "disableBody": "\"{{task}}\" su {{device}} non verrà eseguita finché non verrà abilitata di nuovo.",
-      "thisDevice": "questo dispositivo"
+      "disableBody": "\"{{task}}\" su {{device}} non verrà eseguita finché non verrà abilitata di nuovo."
     },
     "runNow": "Esegui ora",
     "searchPlaceholder": "Cerca attività...",

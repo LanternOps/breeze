@@ -2,7 +2,7 @@ import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testi
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import RemoteToolsPage from './RemoteToolsPage';
-import { fetchWithAuth } from '@/stores/auth';
+import { fetchWithAuth, handleSessionExpired } from '@/stores/auth';
 import { showToast } from '@/components/shared/Toast';
 
 /** What Remote Tools asks before an action on the device, and what it says after it. */
@@ -38,12 +38,15 @@ const backup = { path: '\\Backup', name: 'Backup', state: 'ready', triggers: [],
 /** What the device holds now, and how it answers a change. */
 let device: { processes: unknown[]; services: unknown[]; tasks: unknown[] };
 let onPost: (path: string) => Response | Promise<Response>;
+/** How the device answers for process 7 alone. */
+let onCheck: () => Response | Promise<Response>;
 
 beforeEach(() => {
   vi.spyOn(console, 'error').mockImplementation(() => {});
   vi.mocked(showToast).mockClear();
   device = { processes: [calc], services: [spooler], tasks: [backup] };
   onPost = () => answer({ success: true });
+  onCheck = () => answer({ data: calc });
   fetchMock.mockReset();
   fetchMock.mockImplementation(async (url, init) => {
     const path = pathOf(url);
@@ -51,6 +54,7 @@ beforeEach(() => {
     if (path === '/devices/device-1') return answer({ hostname: 'host-1', osType: 'windows' });
     const list = (['processes', 'services', 'tasks'] as const).find((name) => path.endsWith(`/${name}`));
     if (list) return answer({ data: device[list], meta: { total: device[list].length } });
+    if (path.endsWith('/processes/7')) return onCheck();
     if (path.endsWith('/tasks/\\Backup')) return answer({ data: device.tasks[0] });
     return answer({ data: [] });
   });
@@ -240,14 +244,64 @@ describe('RemoteToolsPage and a process that is gone', () => {
     expect(screen.getByRole('dialog')).toHaveTextContent(/calc\.exe.*PID 7/);
   });
 
-  it('never ends another process that has the same number by now', async () => {
-    const row = await open('processes', 'calc.exe');
-    fireEvent.click(within(row).getByTitle('Kill Process'));
-    await refreshWith([{ ...calc, name: 'lsass.exe' }]);
-    confirm(screen.getByRole('dialog'));
-    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
-    expect(posts()).toEqual([]);
-    expect(toasts()).toEqual([{ type: 'success', message: 'calc.exe (PID 7) had already ended.' }]);
+  describe('reads the process from the device just before it sends the command', () => {
+    // The list in the browser still shows calc.exe in all of these.
+    const kill = async () => {
+      const row = await open('processes', 'calc.exe');
+      fireEvent.click(within(row).getByTitle('Kill Process'));
+      const before = reads('/processes');
+      confirm(await screen.findByRole('dialog'));
+      return before;
+    };
+
+    it.each([
+      ['the number belongs to another process now', () => answer({ data: { ...calc, name: 'lsass.exe' } })],
+      ['the process is gone', () => answer({ error: 'process not found: process does not exist', code: 'PATH_NOT_FOUND' }, 404)],
+    ])('%s: sends nothing, says so and reads the list again', async (_case, check) => {
+      onCheck = () => { device.processes = []; return check(); };
+      const before = await kill();
+      await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+      expect(posts()).toEqual([]);
+      expect(toasts()).toEqual([{ type: 'success', message: 'calc.exe (PID 7) had already ended.' }]);
+      expect(reads('/processes')).toBe(before + 1);
+      expect(screen.queryByText('calc.exe')).toBeNull();
+    });
+
+    it.each([
+      ['the device is offline', () => answer({ error: 'Device unreachable', code: 'DEVICE_UNREACHABLE' }, 503)],
+      ['there is no answer', () => { throw new TypeError('Failed to fetch'); }],
+      ['the answer is not JSON', () => new Response('<html>', { status: 500 })],
+      ['the answer names no process', () => answer({ data: {} })],
+      ['the device itself is not found', () => answer({ error: 'Device not found or access denied' }, 404)],
+    ])('%s: sends nothing, and the question stays and says that it could not be checked', async (_case, check) => {
+      onCheck = check;
+      await kill();
+      expect(await screen.findByRole('alert')).toHaveTextContent(/could not be checked.*nothing was sent/i);
+      expect(screen.getByRole('dialog', { name: 'Kill this process?' })).toBeInTheDocument();
+      expect(posts()).toEqual([]);
+      // A second try that can be checked goes through.
+      onCheck = () => answer({ data: calc });
+      confirm(screen.getByRole('dialog'));
+      await waitFor(() => expect(posts()).toEqual(['/system-tools/devices/device-1/processes/7/kill']));
+    });
+
+    it('an expired session goes to the sign-in, without a reason in the question', async () => {
+      onCheck = () => answer({ error: 'Unauthorized' }, 401);
+      await kill();
+      await waitFor(() => expect(handleSessionExpired).toHaveBeenCalledTimes(1));
+      await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+      expect(posts()).toEqual([]);
+    });
+
+    it('sends nothing before that answer came', async () => {
+      let release: () => void = () => {};
+      onCheck = () => new Promise<Response>((resolve) => { release = () => resolve(answer({ data: calc })); });
+      await kill();
+      await waitFor(() => expect(reads('/processes/7')).toBe(1));
+      expect(posts()).toEqual([]);
+      await act(async () => { release(); });
+      await waitFor(() => expect(posts()).toHaveLength(1));
+    });
   });
 });
 
@@ -325,4 +379,19 @@ it('a second start does not free the first service while it is still being start
   fireEvent.click(within(screen.getByText('Other Service').closest('tr')!).getByTitle('Start Service'));
   await waitFor(() => expect(posts()).toHaveLength(2));
   expect(screen.queryByTitle('Start Service')).toBeNull();
+});
+
+describe('a device that could not be read', () => {
+  it.each(asking)('$what: the question says "this device", never the placeholder', async ({ tab, text, button, title }) => {
+    const serve = fetchMock.getMockImplementation()!;
+    fetchMock.mockImplementation((url, init) => (pathOf(url) === '/devices/device-1'
+      ? Promise.resolve(answer({ error: 'Database is busy.' }, 500)) : serve(url, init)));
+    window.location.hash = `#${tab}`;
+    render(<RemoteToolsPage deviceId="device-1" deviceName="Loading device..." deviceOs="windows" />);
+    await screen.findByTestId('remote-tools-device-error');
+    fireEvent.click(within((await screen.findByText(text)).closest('tr')!).getByTitle(button));
+    const dialog = await screen.findByRole('dialog', { name: title });
+    expect(dialog).toHaveTextContent('this device');
+    expect(dialog).not.toHaveTextContent('Loading');
+  });
 });

@@ -360,7 +360,8 @@
       "threads": "Konular"
     },
     "errors": {
-      "handlerNotConfigured": "İşlem sonlandırma işleyicisi yapılandırılmamış"
+      "handlerNotConfigured": "İşlem sonlandırma işleyicisi yapılandırılmamış",
+      "notChecked": "Bunun hâlâ aynı işlem olup olmadığı denetlenemedi, bu nedenle hiçbir şey gönderilmedi. Yeniden deneyin."
     },
     "killProcess": "İşlemi Sonlandır",
     "question": {
@@ -686,6 +687,7 @@
       "terminal": "Terminal"
     },
     "terminalRunning": "Bir oturum çalışıyor",
+    "thisDevice": "Bu cihaz",
     "title": "Uzaktan Araçlar",
     "restartGaveUp": {
       "title": "Sayfa aracıyı beklemeyi bıraktı",
@@ -715,8 +717,7 @@
       "runTitle": "Bu görev şimdi çalıştırılsın mı?",
       "runBody": "{{device}} üzerindeki \"{{task}}\" zamanlamasının dışında hemen başlar.",
       "disableTitle": "Bu görev devre dışı bırakılsın mı?",
-      "disableBody": "{{device}} üzerindeki \"{{task}}\" yeniden etkinleştirilene kadar çalışmaz.",
-      "thisDevice": "Bu cihaz"
+      "disableBody": "{{device}} üzerindeki \"{{task}}\" yeniden etkinleştirilene kadar çalışmaz."
     },
     "runNow": "Şimdi Çalıştır",
     "searchPlaceholder": "Görevleri arayın...",

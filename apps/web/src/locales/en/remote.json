@@ -360,7 +360,8 @@
       "threads": "Threads"
     },
     "errors": {
-      "handlerNotConfigured": "Kill process handler is not configured"
+      "handlerNotConfigured": "Kill process handler is not configured",
+      "notChecked": "It could not be checked whether this is still the same process, so nothing was sent. Try again."
     },
     "killProcess": "Kill Process",
     "question": {
@@ -686,6 +687,7 @@
       "terminal": "Terminal"
     },
     "terminalRunning": "A session is running",
+    "thisDevice": "this device",
     "title": "Remote Tools",
     "restartGaveUp": {
       "title": "The page stopped waiting for the agent",
@@ -715,8 +717,7 @@
       "runTitle": "Run this task now?",
       "runBody": "\"{{task}}\" on {{device}} starts at once, outside its schedule.",
       "disableTitle": "Disable this task?",
-      "disableBody": "\"{{task}}\" on {{device}} will not run until it is enabled again.",
-      "thisDevice": "this device"
+      "disableBody": "\"{{task}}\" on {{device}} will not run until it is enabled again."
     },
     "runNow": "Run now",
     "searchPlaceholder": "Search tasks...",

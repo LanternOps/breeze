@@ -360,7 +360,8 @@
       "threads": "Threads"
     },
     "errors": {
-      "handlerNotConfigured": "O manipulador de encerramento de processo não está configurado"
+      "handlerNotConfigured": "O manipulador de encerramento de processo não está configurado",
+      "notChecked": "Não foi possível verificar se ainda é o mesmo processo, por isso nada foi enviado. Tente novamente."
     },
     "killProcess": "Encerrar processo",
     "question": {
@@ -686,6 +687,7 @@
       "terminal": "Terminal"
     },
     "terminalRunning": "Uma sessão está em andamento",
+    "thisDevice": "este dispositivo",
     "title": "Ferramentas Remotas",
     "restartGaveUp": {
       "title": "A página parou de esperar pelo agente",
@@ -715,8 +717,7 @@
       "runTitle": "Executar esta tarefa agora?",
       "runBody": "\"{{task}}\" em {{device}} será iniciada imediatamente, fora do agendamento.",
       "disableTitle": "Desativar esta tarefa?",
-      "disableBody": "\"{{task}}\" em {{device}} não será executada até ser ativada novamente.",
-      "thisDevice": "este dispositivo"
+      "disableBody": "\"{{task}}\" em {{device}} não será executada até ser ativada novamente."
     },
     "runNow": "Executar agora",
     "searchPlaceholder": "Pesquisar tarefas...",

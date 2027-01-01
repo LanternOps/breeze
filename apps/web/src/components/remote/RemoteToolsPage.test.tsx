@@ -568,6 +568,7 @@ describe('RemoteToolsPage mutations surface failures (#3531)', () => {
     fetchMock.mockImplementation(async (url: string, init?: RequestInit) => {
       if (init?.method === 'POST' && url.endsWith(mutationSuffix)) return mutation;
       if (url.includes('/processes?')) return statusResponse({ data: [PROCESS] }, 200);
+      if (url.endsWith('/processes/4242')) return statusResponse({ data: PROCESS }, 200);
       if (url.includes('/tasks?')) return statusResponse({ data: [TASK] }, 200);
       return makeResponse();
     });
