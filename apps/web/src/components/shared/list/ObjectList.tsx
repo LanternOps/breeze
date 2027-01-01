@@ -72,6 +72,8 @@ export interface ListToolbarApi {
   rowsCurrent: boolean;
   /** What is selected: ticked row ids, or "all matching" with the rows unticked since. */
   selection: ListToolbarSelection;
+  /** The order in use; null is the source's own. */
+  sort?: ListSort | null;
 }
 
 export type ListToolbarSelection =
@@ -159,6 +161,17 @@ export interface ObjectListProps<Row, Q = unknown> {
   /** The order until the user picks one (a saved sort or one in the URL wins). */
   defaultSort?: ListSort;
   /**
+   * The source has one order only, and the order the person picks is of the page that was read: `arrangeRows`
+   * gets it and applies it. It then keeps the page, is in the address only once picked, and is never saved.
+   * The list must say that it orders one page.
+   */
+  sortsPageOnly?: boolean;
+  /**
+   * The page sizes to choose from, where the source gives no more at once. Another size in a link or saved is not
+   * taken. With one size there is no choice, and it is not written to the address. 50 is always one of them. Absent: all.
+   */
+  pageSizes?: readonly ListPageSize[];
+  /**
    * Whether the list can be ordered by this sort key now (the host's state
    * decides, such as the device class shown). A sort it cannot use is never
    * sent: one in the URL leaves it, through the list's own URL state and with
@@ -216,8 +229,11 @@ export interface ObjectListProps<Row, Q = unknown> {
    * phone cards, `renderBody`, "select page", shift-click ranges and keyboard
    * navigation all use the drawn rows; a ticked row left out is unticked. An
    * "all matching" selection is left as it is. Absent: the page as loaded.
+   * `sort` is the order in use, for a list that orders its page itself (`sortsPageOnly`).
    */
-  arrangeRows?(rows: Row[]): ArrangedRow<Row>[];
+  arrangeRows?(rows: Row[], sort: ListSort | null): ArrangedRow<Row>[];
+  /** Drawn in place of the table when `arrangeRows` leaves out every row of the page; the pager stays. */
+  nothingDrawn?: ReactNode;
   /**
    * The text for `count` rows of the page that `arrangeRows` left out and an
    * "all matching" selection still includes (#14316): the server's set does not
@@ -336,6 +352,9 @@ export function ObjectList<Row, Q = unknown>(props: ObjectListProps<Row, Q>) {
     onForbiddenChange,
     selectionStore,
     defaultSort,
+    sortsPageOnly = false,
+    pageSizes,
+    nothingDrawn,
     sortAllowed,
     sourceKey = '',
     testId,
@@ -371,9 +390,10 @@ export function ObjectList<Row, Q = unknown>(props: ObjectListProps<Row, Q>) {
   });
   // While React hydrates there is no user yet either; the render after it has both.
   const settingsReady = hashReady && prefs.ready;
-  const pageSize = hash.pageSize ?? prefs.preferences.pageSize;
+  const offered = (size: ListPageSize | null) => size !== null && (!pageSizes || pageSizes.includes(size));
+  const pageSize = [hash.pageSize, prefs.preferences.pageSize].find(offered) ?? DEFAULT_PAGE_SIZE;
   const sortUsable = (s: ListSort | null): s is ListSort => s !== null && (!sortAllowed || sortAllowed(s.key));
-  const keptSort: ListSort | null = prefs.preferences.sort ?? null;
+  const keptSort: ListSort | null = sortsPageOnly ? null : (prefs.preferences.sort ?? null);
   const keptSortUsable = sortUsable(keptSort);
   // A saved sort the host cannot use now stays saved, and the default one stands in for it (`sortAllowed`).
   const ownSort: ListSort | null = [keptSort, defaultSort ?? null].find(sortUsable) ?? null;
@@ -398,11 +418,11 @@ export function ObjectList<Row, Q = unknown>(props: ObjectListProps<Row, Q>) {
     if (typeof window === 'undefined' || prefs.owner === null) return;
     const inUrl = parseListHash(window.location.hash, hashOptions);
     const patch: { pageSize?: ListPageSize; sort?: ListSort } = {};
-    if (inUrl.pageSize === null) patch.pageSize = prefs.preferences.pageSize;
+    if (inUrl.pageSize === null && pageSizes?.length !== 1) patch.pageSize = pageSize;
     if (inUrl.sort === null && ownSort) patch.sort = ownSort;
     if (patch.sort && keptSort && !keptSortUsable) standIn.current = patch.sort;
     if (patch.pageSize !== undefined || patch.sort !== undefined) update(patch);
-  }, [hashOptions, prefs.owner, prefs.preferences.pageSize, ownSort?.key, ownSort?.dir, hashNamesAll, update]);
+  }, [hashOptions, prefs.owner, pageSize, pageSizes?.length, ownSort?.key, ownSort?.dir, hashNamesAll, update]);
 
   // A sort in the URL the host cannot use leaves it (or gives way to the own
   // sort, so a copied link still carries the order shown). The query already
@@ -505,11 +525,11 @@ export function ObjectList<Row, Q = unknown>(props: ObjectListProps<Row, Q>) {
   // What is drawn, in drawing order; `layoutById` is null when the page lays out nothing.
   const { drawnRows, layoutById } = useMemo(() => {
     if (!arrangeRows) return { drawnRows: pageRows, layoutById: null };
-    const arranged = arrangeRows(pageRows);
+    const arranged = arrangeRows(pageRows, sort);
     const layouts = new Map<string, RowLayout>();
     for (const { row, ...layout } of arranged) layouts.set(getRowIdRef.current(row), layout);
     return { drawnRows: arranged.map((a) => a.row), layoutById: layouts };
-  }, [pageRows, arrangeRows]);
+  }, [pageRows, arrangeRows, sort?.key, sort?.dir]);
 
   const userFiltered =
     ownConditions(hash.filter, impliedConditions).length > 0 || hash.search !== '' || hash.groupIds.length > 0 || hash.cls !== null;
@@ -676,13 +696,19 @@ export function ObjectList<Row, Q = unknown>(props: ObjectListProps<Row, Q>) {
   const setSort = (key: string) => {
     standIn.current = null;
     const next: ListSort = sort?.key === key && sort.dir === 'asc' ? { key, dir: 'desc' } : { key, dir: 'asc' };
-    // Another order starts at page 1. Only here, not in the hash state: the saved
-    // sort written into a deep link on load must keep the page it names.
-    update({ sort: next, page: 1 });
-    sortToSave.current = next;
+    applySort(next);
   };
   const setCardSort = (next: ListSort | null) => {
     standIn.current = null;
+    applySort(next);
+  };
+  const applySort = (next: ListSort | null) => {
+    if (sortsPageOnly) {
+      update({ sort: next });
+      return;
+    }
+    // Another order starts at page 1. Only here, not in the hash state: the saved
+    // sort written into a deep link on load must keep the page it names.
     update({ sort: next, page: 1 });
     sortToSave.current = next;
   };
@@ -746,6 +772,7 @@ export function ObjectList<Row, Q = unknown>(props: ObjectListProps<Row, Q>) {
         ? { mode: 'matching', excluded: [...selection.selection.excluded], total: selection.selection.total }
         : // Every ticked row, also those ticked without row facts (a list that gives none).
           { mode: 'ids', rowIds: [...selection.tickedRows().keys()] },
+    sort,
   };
 
   let view: ListViewState | null = null;
@@ -925,6 +952,11 @@ export function ObjectList<Row, Q = unknown>(props: ObjectListProps<Row, Q>) {
             onClearFilters={userFiltered || held ? clearFilters : undefined}
             testId={`${testId}-state`}
           />
+        ) : drawnRows.length === 0 && pageRows.length > 0 && nothingDrawn ? (
+          // The rows left out are still those of the filter before: that none is drawn says nothing yet.
+          rowsCurrent ? nothingDrawn : (
+            <ListStates state={{ kind: 'loading' }} columnCount={shown.length + 1} object={object} overrides={states} testId={`${testId}-state`} />
+          )
         ) : renderBody ? (
           <div className="space-y-3">
             {drawnSelection && <SelectPageBox selection={drawnSelection} testId={`${testId}-body-select-page`} />}
@@ -980,6 +1012,7 @@ export function ObjectList<Row, Q = unknown>(props: ObjectListProps<Row, Q>) {
           pageSize={pageSize}
           total={data.total}
           pageRowCount={pageRows.length}
+          pageSizes={pageSizes}
           onPageChange={(page) => update({ page })}
           onPageSizeChange={setPageSize}
           testId={`${testId}-pager`}

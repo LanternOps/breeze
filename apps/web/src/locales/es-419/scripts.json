@@ -527,6 +527,7 @@
       "runAgain": "Ejecutar de nuevo"
     },
     "title": "Detalles de ejecución",
+    "partial": "No se pudieron cargar algunos detalles de esta ejecución.",
     "statusDescription": {
       "running": "El script se está ejecutando actualmente...",
       "completed": "Script completado con éxito",
@@ -542,11 +543,13 @@
     },
     "fields": {
       "startedAt": "Comenzó en",
+      "requestedAt": "Solicitado el",
       "duration": "Duración",
       "durationNotRun": "No se ejecutó",
       "exitCode": "Código de salida",
       "completedAt": "Completado en",
-      "runAs": "Contexto de ejecución"
+      "runAs": "Contexto de ejecución",
+      "parameters": "Parámetros"
     },
     "status": {
       "running": "En ejecución...",
@@ -599,22 +602,25 @@
     "headers": {
       "script": "Script",
       "started": "Iniciado",
+      "completed": "Terminado",
       "duration": "Duración",
-      "exitCode": "Código de salida"
+      "exitCode": "Código de salida",
+      "lastOutput": "Última salida"
     },
     "empty": "No se encontraron ejecuciones. Intente ajustar sus filtros.",
+    "noneYet": "Este script aún no se ha ejecutado.",
+    "object": "ejecuciones de scripts",
     "requested": "Solicitada {{time}}",
+    "expires": "Vence {{when}}",
     "pageOnly": {
       "note": "La búsqueda, el período, el orden y «Deteniendo» solo miran en las {{count}} ejecuciones de esta página: se muestran {{shown}}. Los demás estados se buscan en todas las ejecuciones.",
       "empty": "Ninguna ejecución de esta página coincide. Puede haber alguna en las otras páginas."
     },
     "actions": {
       "viewDetails": "Ver detalles",
-      "runAgainOn": "Ejecutar de nuevo en {{device}}",
       "stop": "Detener",
       "forceStop": "Detener inmediatamente",
       "confirmStopTitle": "¿Detener esta ejecución?",
-      "confirmStopMessage": "Breeze le pedirá al dispositivo que detenga {{script}}. Esto puede tardar unos segundos. \"Detener inmediatamente\" omite el período de gracia y finaliza el proceso de inmediato.",
       "confirmStopOnDevice": "Está a punto de detener {{script}} en {{device}}.",
       "stopRules": "Una ejecución que el dispositivo aún no ha recibido no se ejecutará. En los demás casos, Breeze le pide al dispositivo que la detenga, lo que puede tardar unos segundos. A un dispositivo sin conexión se le pide si vuelve a conectarse en un plazo de 2 horas. \"Detener inmediatamente\" omite el período de gracia: el dispositivo finaliza el proceso en cuanto recibe la solicitud."
     },
@@ -627,10 +633,11 @@
       "title_one": "¿Detener {{count}} ejecución?",
       "title_other": "¿Detener {{count}} ejecuciones?",
       "message": "Está a punto de detener {{script}} en estos dispositivos.",
+      "messageOnDevice": "Está a punto de detener estos scripts en {{device}}.",
       "states": "En ejecución: {{running}}. En espera del dispositivo: {{waiting}}. Dispositivo sin conexión: {{offline}}.",
       "hasEnded": "Esta ejecución ha terminado.",
-      "noneOpen": "Ninguna ejecución de esta página se puede detener ya.",
       "result": "Detención de {{script}}: {{result}}",
+      "resultOnDevice": "Detención de ejecuciones en {{device}}: {{result}}",
       "asked_one": "Detención solicitada para {{count}} ejecución.",
       "asked_other": "Detención solicitada para {{count}} ejecuciones.",
       "stopped_one": "{{count}} detenida.",
@@ -941,11 +948,9 @@
   "scriptExecutionsPage": {
     "errors": {
       "fetchScript": "No se pudo recuperar el script",
-      "fetchExecutions": "No se pudieron recuperar las ejecuciones",
       "openRun": "No se pudo abrir la ejecución de este enlace.",
       "execute": "No se pudo ejecutar el script"
     },
-    "loading": "Cargando ejecuciones...",
     "actions": {
       "backToScripts": "Volver a scripts",
       "runScript": "Ejecutar secuencia de comandos"

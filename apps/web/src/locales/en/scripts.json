@@ -527,6 +527,7 @@
       "runAgain": "Run again"
     },
     "title": "Execution Details",
+    "partial": "Some details of this run could not be loaded.",
     "statusDescription": {
       "running": "Script is currently executing...",
       "completed": "Script completed successfully",
@@ -542,11 +543,13 @@
     },
     "fields": {
       "startedAt": "Started At",
+      "requestedAt": "Requested At",
       "duration": "Duration",
       "durationNotRun": "Did not run",
       "exitCode": "Exit Code",
       "completedAt": "Completed At",
-      "runAs": "Run context"
+      "runAs": "Run context",
+      "parameters": "Parameters"
     },
     "status": {
       "running": "Running...",
@@ -599,11 +602,16 @@
     "headers": {
       "script": "Script",
       "started": "Started",
+      "completed": "Completed",
       "duration": "Duration",
-      "exitCode": "Exit Code"
+      "exitCode": "Exit Code",
+      "lastOutput": "Last output"
     },
     "empty": "No executions found. Try adjusting your filters.",
+    "noneYet": "This script has not run yet.",
+    "object": "script runs",
     "requested": "Requested {{time}}",
+    "expires": "Expires {{when}}",
     "pageOnly": {
       "note": "Search, period, sorting and “Stopping” look only at the {{count}} runs on this page: {{shown}} shown. The other statuses are looked for in all runs.",
       "empty": "No run on this page matches. There can be one on the other pages."
@@ -617,10 +625,11 @@
       "title_one": "Stop {{count}} run?",
       "title_other": "Stop {{count}} runs?",
       "message": "You are about to stop {{script}} on these devices.",
+      "messageOnDevice": "You are about to stop these scripts on {{device}}.",
       "states": "Running: {{running}}. Waiting for the device: {{waiting}}. Device offline: {{offline}}.",
       "hasEnded": "This run has ended.",
-      "noneOpen": "No run on this page can still be stopped.",
       "result": "Stopping {{script}}: {{result}}",
+      "resultOnDevice": "Stopping runs on {{device}}: {{result}}",
       "asked_one": "Stop requested for {{count}} run.",
       "asked_other": "Stop requested for {{count}} runs.",
       "stopped_one": "{{count}} stopped.",
@@ -638,11 +647,9 @@
     },
     "actions": {
       "viewDetails": "View details",
-      "runAgainOn": "Run again on {{device}}",
       "stop": "Stop",
       "forceStop": "Force stop",
       "confirmStopTitle": "Stop this execution?",
-      "confirmStopMessage": "Breeze will ask the device to stop {{script}}. This can take a few seconds — Force stop skips the grace period and kills the process immediately.",
       "confirmStopOnDevice": "You are about to stop {{script}} on {{device}}.",
       "stopRules": "A run that the device has not received yet will not run. Otherwise Breeze asks the device to stop it, which can take a few seconds. An offline device is asked if it comes back online within 2 hours. Force stop skips the grace period: the device kills the process as soon as it gets the request."
     }
@@ -941,11 +948,9 @@
   "scriptExecutionsPage": {
     "errors": {
       "fetchScript": "Failed to fetch script",
-      "fetchExecutions": "Failed to fetch executions",
       "openRun": "The run of this link could not be opened.",
       "execute": "Failed to execute script"
     },
-    "loading": "Loading executions...",
     "actions": {
       "backToScripts": "Back to Scripts",
       "runScript": "Run Script"

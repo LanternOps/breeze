@@ -7,9 +7,9 @@
 export type GroupableExecution = {
   id?: string;
   scriptId?: string;
-  scriptName?: string;
+  scriptName?: string | null;
   name?: string;
-  startedAt?: string;
+  startedAt?: string | null;
   createdAt?: string;
   stdout?: string;
   stderr?: string;

@@ -9,7 +9,7 @@ import { formatDateTime } from '@/lib/dateTimeFormat';
 import Breadcrumbs from '../layout/Breadcrumbs';
 import { PageHeader } from '../shared/PageHeader';
 import { REVIEW_VERDICT_KEY } from '../ai/scriptProposalWords';
-import { formatDuration } from './ExecutionHistory';
+import { formatDuration } from './scriptRun';
 import { ScriptProposalEvidence } from './ScriptProposalEvidence';
 
 type RiskTier = 'low' | 'medium' | 'high' | 'critical';

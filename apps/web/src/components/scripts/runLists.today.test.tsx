@@ -62,7 +62,7 @@ const ready = () => waitFor(() => expect(tableRows().length).toBeGreaterThan(0))
 const showScript = async () => { render(<ScriptExecutionsPage scriptId="s1" />); await ready(); };
 const device = (highlight?: string) => (
   <RecordOrgProvider value="o1">
-    <DeviceScriptHistory deviceId="d1" orgId="o1" timezone="UTC" deviceStatus="online" highlightExecutionId={highlight} />
+    <DeviceScriptHistory deviceId="d1" deviceName="Front Desk" orgId="o1" timezone="UTC" deviceStatus="online" highlightExecutionId={highlight} />
   </RecordOrgProvider>
 );
 const showDevice = async (highlight?: string) => { render(device(highlight)); await ready(); };

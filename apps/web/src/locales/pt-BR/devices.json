@@ -2769,39 +2769,14 @@
     "youngDeviceTooltip_other": "Este dispositivo foi registrado há {{count}} dias, portanto as janelas de {{days}} dias abrangem apenas o período de vida dele até agora."
   },
   "deviceScriptHistory": {
-    "copyToClipboard": "Copiar para a área de transferência",
-    "detailsTitle": "Detalhes da execução",
     "empty": "Nenhuma execução de script informada.",
-    "emptyOutputBadge": "(vazio)",
-    "loading": "Carregando histórico de scripts...",
-    "metadata": {
-      "completedAt": "Concluído em",
-      "duration": "Duração",
-      "exitCode": "Código de saída",
-      "runAs": "Contexto de execução",
-      "startedAt": "Iniciado em"
-    },
     "newestShown": "São exibidas as {{count}} execuções de scripts mais recentes; as anteriores não aparecem aqui.",
     "runsOf": "Execuções de {{name}}",
-    "noOutput": "Sem saída",
-    "output": "Saída",
-    "queuedExpires": "Expira {{when}}",
     "refreshing": "Atualizando...",
-    "runAgain": "Executar novamente",
     "runCount_one": "{{count}} execução",
     "runCount_other": "{{count}} execuções",
-    "running": "Em execução...",
-    "scriptFallback": "Script",
-    "stderr": "Erro padrão (stderr)",
-    "stdout": "Saída padrão (stdout)",
     "table": {
-      "completed": "Concluído",
-      "duration": "Duração",
-      "lastOutput": "Última saída",
-      "lastRun": "Última execução",
-      "script": "Script",
-      "started": "Iniciado",
-      "status": "Status"
+      "lastRun": "Última execução"
     },
     "title": "Histórico de execução de scripts",
     "unnamedScript": "Script sem nome",

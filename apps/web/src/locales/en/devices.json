@@ -2769,39 +2769,14 @@
     "youngDeviceTooltip_other": "This device enrolled {{count}} days ago, so the {{days}}-day windows only span its lifetime so far."
   },
   "deviceScriptHistory": {
-    "copyToClipboard": "Copy to clipboard",
-    "detailsTitle": "Execution Details",
     "empty": "No script executions reported.",
-    "emptyOutputBadge": "(empty)",
-    "loading": "Loading script history...",
-    "metadata": {
-      "completedAt": "Completed At",
-      "duration": "Duration",
-      "exitCode": "Exit Code",
-      "runAs": "Run context",
-      "startedAt": "Started At"
-    },
     "newestShown": "The newest {{count}} script runs are shown; older runs are not listed here.",
     "runsOf": "Runs of {{name}}",
-    "noOutput": "No output",
-    "output": "Output",
-    "queuedExpires": "Expires {{when}}",
     "refreshing": "Refreshing...",
-    "runAgain": "Run again",
     "runCount_one": "{{count}} run",
     "runCount_other": "{{count}} runs",
-    "running": "Running...",
-    "scriptFallback": "Script",
-    "stderr": "Standard Error (stderr)",
-    "stdout": "Standard Output (stdout)",
     "table": {
-      "completed": "Completed",
-      "duration": "Duration",
-      "lastOutput": "Last output",
-      "lastRun": "Last run",
-      "script": "Script",
-      "started": "Started",
-      "status": "Status"
+      "lastRun": "Last run"
     },
     "title": "Script Execution History",
     "unnamedScript": "Unnamed script",

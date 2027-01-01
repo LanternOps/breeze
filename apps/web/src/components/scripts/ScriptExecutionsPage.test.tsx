@@ -1,4 +1,5 @@
 import { act, render, screen, fireEvent, waitFor, within } from '@testing-library/react';
+import '@/lib/i18n';
 import { afterEach, describe, it, expect, vi, beforeEach } from 'vitest';
 import ScriptExecutionsPage from './ScriptExecutionsPage';
 import type { ScriptAdmissionResult } from '@breeze/shared';
@@ -7,6 +8,8 @@ import { useAuthStore } from '../../stores/auth';
 const { fetchWithAuthMock } = vi.hoisted(() => ({ fetchWithAuthMock: vi.fn() }));
 
 vi.mock('@/lib/navigation', () => ({ navigateTo: vi.fn() }));
+// jsdom applies no CSS: with the phone cards each row would be there twice.
+vi.mock('../shared/list/ListCards', () => ({ ListCards: () => null }));
 vi.mock('../../stores/auth', async (importOriginal) => {
   const actual = await importOriginal<typeof import('../../stores/auth')>();
   return { ...actual, fetchWithAuth: fetchWithAuthMock };
@@ -81,7 +84,7 @@ function mockApi(detail: () => Response) {
 async function openDetails() {
   render(<ScriptExecutionsPage scriptId={SCRIPT_ID} />);
   await screen.findByText('alpha-01');
-  fireEvent.click(screen.getByTitle('View details'));
+  fireEvent.click(screen.getByRole('button', { name: /^View details/ }));
   return screen.findByText('Execution Details');
 }
 
@@ -417,10 +420,10 @@ describe('ScriptExecutionsPage — the output in the details window', () => {
       return jsonResponse({}, 404);
     });
     render(<ScriptExecutionsPage scriptId={SCRIPT_ID} />);
-    fireEvent.click((await screen.findAllByTitle('View details'))[0]!);
+    fireEvent.click((await screen.findAllByRole('button', { name: /^View details/ }))[0]!);
     await waitFor(() => expect(answers[DETAIL_URL]).toBeDefined());
     fireEvent.click(screen.getByText('Close'));
-    fireEvent.click(screen.getAllByTitle('View details')[1]!);
+    fireEvent.click(screen.getAllByRole('button', { name: /^View details/ })[1]!);
     await screen.findByText('Execution Details');
 
     await act(async () => answers[DETAIL_URL]!(jsonResponse({ ...listRow, stdout: 'OF THE FIRST RUN' })));
@@ -440,10 +443,10 @@ describe('ScriptExecutionsPage — the output in the details window', () => {
     });
     const otherUrl = `/scripts/executions/${other.id}`;
     render(<ScriptExecutionsPage scriptId={SCRIPT_ID} />);
-    fireEvent.click((await screen.findAllByTitle('View details'))[0]!);
+    fireEvent.click((await screen.findAllByRole('button', { name: /^View details/ }))[0]!);
     await waitFor(() => expect(answers[DETAIL_URL]).toBeDefined());
     fireEvent.click(screen.getByText('Close'));
-    fireEvent.click(screen.getAllByTitle('View details')[1]!);
+    fireEvent.click(screen.getAllByRole('button', { name: /^View details/ })[1]!);
     await waitFor(() => expect(answers[otherUrl]).toBeDefined());
     await act(async () => answers[otherUrl]!(jsonResponse({ ...other, stdout: null })));
     expect(screen.getByText('No output')).toBeInTheDocument();
@@ -531,7 +534,10 @@ describe('ScriptExecutionsPage: the list updates by itself', () => {
   let hidden = false;
   let status = 'queued';
   const listCalls = () => fetchWithAuthMock.mock.calls.filter(([url]) => String(url).startsWith(`/scripts/${SCRIPT_ID}/executions?`)).length;
-  const pass = (ms: number) => act(async () => { await vi.advanceTimersByTimeAsync(ms); });
+  // In steps: the wait for the next read starts once the page has drawn the last one.
+  const pass = async (ms: number) => {
+    for (let left = ms; left > 0; left -= 500) await act(async () => { await vi.advanceTimersByTimeAsync(Math.min(left, 500)); });
+  };
   const setHidden = (value: boolean) => act(async () => {
     hidden = value;
     document.dispatchEvent(new Event('visibilitychange'));
@@ -595,7 +601,7 @@ describe('ScriptExecutionsPage: the list updates by itself', () => {
     expect(listCalls()).toBeGreaterThan(before + 1);
   });
 
-  describe('answers that arrive in another order than they were asked for', () => {
+  describe('an answer that takes long', () => {
     let answers: Array<(status: string) => Promise<void>>;
     beforeEach(() => { answers = []; });
     const holdLists = () => {
@@ -612,48 +618,35 @@ describe('ScriptExecutionsPage: the list updates by itself', () => {
     };
     const shown = () => screen.getByText('alpha-01').closest('tr')!.textContent;
 
-    it('an older one never replaces a newer one, nor ends the polling', async () => {
+    it('asks for the list once at a time, so no older answer can come after a newer one', async () => {
       status = 'running';
       await open();
       holdLists();
-      await pass(4_100);
+      await pass(10_100);
+      expect(answers).toHaveLength(1);
+      await answers[0]!('running');
+      await pass(2_600);
       expect(answers).toHaveLength(2);
-      await answers[1]!('running');
-      await answers[0]!('completed');
-      expect(shown()).toMatch(/Running/);
-      const before = listCalls();
-      await pass(2_100);
-      expect(listCalls()).toBeGreaterThan(before);
-    });
-
-    it('an older one that arrives first is shown, and the polling goes on until the newest has answered', async () => {
-      status = 'running';
-      await open();
-      holdLists();
-      await pass(4_100);
-      await answers[0]!('completed');
+      await answers[1]!('completed');
       expect(shown()).toMatch(/Completed/);
-      await answers[1]!('fails');
-      expect(screen.getByText('Failed to fetch executions')).toBeInTheDocument();
-      const before = listCalls();
-      await pass(2_100);
-      expect(listCalls()).toBe(before + 1);
-      await answers.at(-1)!('completed');
       const done = listCalls();
       await pass(60_000);
       expect(listCalls()).toBe(done);
     });
 
-    it('the failure of an older one does not stay on screen beside the list of a newer one', async () => {
+    it('goes on after a read that failed, says so meanwhile, and takes it back with the next answer', async () => {
       status = 'running';
       await open();
       holdLists();
-      await pass(4_100);
+      await pass(2_600);
       await answers[0]!('fails');
-      expect(screen.getByText('Failed to fetch executions')).toBeInTheDocument();
+      expect(screen.getByTestId('script-runs-stale')).toBeInTheDocument();
+      expect(shown()).toMatch(/Running/);
+      await pass(2_600);
+      expect(answers).toHaveLength(2);
       await answers[1]!('completed');
       expect(shown()).toMatch(/Completed/);
-      expect(screen.queryByText('Failed to fetch executions')).toBeNull();
+      expect(screen.queryByTestId('script-runs-stale')).toBeNull();
     });
   });
 

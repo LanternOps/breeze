@@ -527,6 +527,7 @@
       "runAgain": "Erneut ausführen"
     },
     "title": "Ausführungsdetails",
+    "partial": "Einige Details dieser Ausführung konnten nicht geladen werden.",
     "statusDescription": {
       "running": "Das Skript wird gerade ausgeführt...",
       "completed": "Skript erfolgreich abgeschlossen",
@@ -542,11 +543,13 @@
     },
     "fields": {
       "startedAt": "Begonnen um",
+      "requestedAt": "Angefordert am",
       "duration": "Dauer",
       "durationNotRun": "Nicht ausgeführt",
       "exitCode": "Exit-Code",
       "completedAt": "Abgeschlossen am",
-      "runAs": "Ausführungskontext"
+      "runAs": "Ausführungskontext",
+      "parameters": "Parameter"
     },
     "status": {
       "running": "Wird ausgeführt...",
@@ -599,22 +602,25 @@
     "headers": {
       "script": "Skript",
       "started": "Begonnen",
+      "completed": "Abgeschlossen",
       "duration": "Dauer",
-      "exitCode": "Exit-Code"
+      "exitCode": "Exit-Code",
+      "lastOutput": "Letzte Ausgabe"
     },
     "empty": "Keine Ausführungen gefunden. Versuchen Sie, Ihre Filter anzupassen.",
+    "noneYet": "Dieses Skript wurde noch nicht ausgeführt.",
+    "object": "Skriptausführungen",
     "requested": "Angefordert {{time}}",
+    "expires": "Läuft {{when}} ab",
     "pageOnly": {
       "note": "Suche, Zeitraum, Sortierung und „Wird gestoppt“ gelten nur für die {{count}} Ausführungen auf dieser Seite: {{shown}} angezeigt. Die übrigen Status werden in allen Ausführungen gesucht.",
       "empty": "Keine Ausführung auf dieser Seite passt. Auf den anderen Seiten kann es eine geben."
     },
     "actions": {
       "viewDetails": "Details anzeigen",
-      "runAgainOn": "Auf {{device}} erneut ausführen",
       "stop": "Stoppen",
       "forceStop": "Sofort stoppen",
       "confirmStopTitle": "Diese Ausführung stoppen?",
-      "confirmStopMessage": "Breeze bittet das Gerät, {{script}} zu stoppen. Das kann einige Sekunden dauern — „Sofort stoppen“ überspringt die Karenzzeit und beendet den Prozess sofort.",
       "confirmStopOnDevice": "Sie sind dabei, {{script}} auf {{device}} zu stoppen.",
       "stopRules": "Eine Ausführung, die das Gerät noch nicht erhalten hat, wird nicht gestartet. Andernfalls bittet Breeze das Gerät, sie zu stoppen; das kann einige Sekunden dauern. Ein Gerät, das offline ist, wird gefragt, wenn es innerhalb von 2 Stunden wieder online ist. „Sofort stoppen“ überspringt die Karenzzeit: Das Gerät beendet den Prozess, sobald es die Anforderung erhält."
     },
@@ -627,10 +633,11 @@
       "title_one": "{{count}} Ausführung stoppen?",
       "title_other": "{{count}} Ausführungen stoppen?",
       "message": "Sie sind dabei, {{script}} auf diesen Geräten zu stoppen.",
+      "messageOnDevice": "Sie sind dabei, diese Skripte auf {{device}} zu stoppen.",
       "states": "Laufend: {{running}}. Wartet auf das Gerät: {{waiting}}. Gerät offline: {{offline}}.",
       "hasEnded": "Diese Ausführung ist beendet.",
-      "noneOpen": "Auf dieser Seite kann keine Ausführung mehr gestoppt werden.",
       "result": "{{script}} stoppen: {{result}}",
+      "resultOnDevice": "Ausführungen auf {{device}} stoppen: {{result}}",
       "asked_one": "Stopp für {{count}} Ausführung angefordert.",
       "asked_other": "Stopp für {{count}} Ausführungen angefordert.",
       "stopped_one": "{{count}} gestoppt.",
@@ -941,11 +948,9 @@
   "scriptExecutionsPage": {
     "errors": {
       "fetchScript": "Das Skript konnte nicht abgerufen werden",
-      "fetchExecutions": "Ausführungen konnten nicht abgerufen werden",
       "openRun": "Die Ausführung aus diesem Link konnte nicht geöffnet werden.",
       "execute": "Skript konnte nicht ausgeführt werden"
     },
-    "loading": "Ausführungen werden geladen...",
     "actions": {
       "backToScripts": "Zurück zu Skripten",
       "runScript": "Skript ausführen"
