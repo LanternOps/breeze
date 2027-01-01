@@ -10,7 +10,7 @@ import { useThisComputer } from './useThisComputer';
  * This computer (spec §3.6, #13240 W02): the name large with "Copy name" and
  * "Copy all details", the facts a help desk asks for, and the MSP's contact
  * card beside them. Read on the computer, so it works with no connection; the
- * footer says whether the server is reachable.
+ * footer says whether the server is reachable, or that this is not known yet.
  */
 
 function size(bytes: number, locale: string, binary: boolean): string {
@@ -51,7 +51,7 @@ export function ComputerTab() {
   const { locale } = useUiContext();
   const facts = useThisComputer();
   const assistVersion = useChatStore().agentConfig?.helper_version ?? null;
-  const { copied, copy } = useCopy();
+  const { copied, failed, copy } = useCopy();
   const local = facts.local;
   const signedIn = signedInLine(local?.account ?? null);
   const lastRestart = formatLocalMinute(local?.lastRestart);
@@ -108,6 +108,11 @@ export function ComputerTab() {
           <span className="ws-sr-only" role="status" aria-live="polite" data-testid="computer-copy-status">
             {copied ? t('computer.copied') : ''}
           </span>
+          {failed && (
+            <p className="ws-card-note" role="alert">
+              {t('computer.copyFailed')}
+            </p>
+          )}
           <dl className="ws-kv" data-testid="computer-facts">
             {signedIn && <Fact label={t('computer.signedIn')}>{signedIn}</Fact>}
             {local && local.ipAddresses.length > 0 && (
@@ -142,9 +147,13 @@ export function ComputerTab() {
         <ContactCard />
       </div>
       <footer className="ws-computer-footer" data-testid="computer-footer">
-        <span className={facts.online ? 'ws-field-value-ok' : 'ws-field-value-bad'}>
-          {facts.online ? t('computer.connected') : t('computer.offline')}
-        </span>
+        {facts.connection === 'unknown' ? (
+          <span>{t('computer.notKnown')}</span>
+        ) : (
+          <span className={facts.connection === 'online' ? 'ws-field-value-ok' : 'ws-field-value-bad'}>
+            {t(facts.connection === 'online' ? 'computer.connected' : 'computer.offline')}
+          </span>
+        )}
         {facts.lastCheckIn && (
           <span>
             {t('computer.lastCheckIn')}: {formatRelativeTime(facts.lastCheckIn, locale)}

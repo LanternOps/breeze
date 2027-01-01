@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { renderHook, waitFor } from '@testing-library/react';
+import { act, renderHook, waitFor } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 vi.mock('@tauri-apps/api/core', () => ({ invoke: vi.fn() }));
@@ -11,6 +11,15 @@ vi.mock('../stores/chatStore', () => {
   });
   return { useChatStore };
 });
+
+const win = vi.hoisted(() => ({ showing: true, shown: new Set<() => void>() }));
+vi.mock('../requests/windowShowing', () => ({
+  windowShowing: vi.fn(async () => win.showing),
+  onWindowShown: vi.fn((cb: () => void) => {
+    win.shown.add(cb);
+    return () => win.shown.delete(cb);
+  }),
+}));
 
 import { invoke } from '@tauri-apps/api/core';
 
@@ -64,7 +73,7 @@ describe('useThisComputer', () => {
     const first = renderHook(() => useThisComputer());
     await waitFor(() => expect(first.result.current.serial).toBe('5CG1234XYZ'));
     expect(first.result.current.model).toBe('HP EliteBook 840 G9');
-    expect(first.result.current.online).toBe(true);
+    expect(first.result.current.connection).toBe('online');
     expect(first.result.current.lastCheckIn).toBe('2026-12-06T09:00:00.000Z');
     expect(first.result.current.local?.name).toBe('DANA-LT-042');
     first.unmount();
@@ -74,7 +83,7 @@ describe('useThisComputer', () => {
     mockDevice(LOCAL, 'offline');
     const offline = renderHook(() => useThisComputer());
     await waitFor(() => expect(offline.result.current.local?.name).toBe('DANA-LT-042'));
-    await waitFor(() => expect(offline.result.current.online).toBe(false));
+    await waitFor(() => expect(offline.result.current.connection).toBe('offline'));
     expect(offline.result.current.serial).toBe('5CG1234XYZ');
     expect(offline.result.current.model).toBe('HP EliteBook 840 G9');
     expect(offline.result.current.lastCheckIn).toBe('2026-12-06T09:00:00.000Z');
@@ -87,7 +96,7 @@ describe('useThisComputer', () => {
       model: 'Server model',
     }));
     const { result } = renderHook(() => useThisComputer());
-    await waitFor(() => expect(result.current.online).toBe(true));
+    await waitFor(() => expect(result.current.connection).toBe('online'));
     expect(result.current.serial).toBe('C02XK0AAJGH5');
     expect(result.current.model).toBe('MacBookPro18,3');
   });
@@ -114,5 +123,117 @@ describe('useThisComputer', () => {
     await waitFor(() => expect(result.current.local).not.toBeNull());
     expect(result.current.serial).toBeNull();
     expect(result.current.model).toBeNull();
+  });
+});
+
+describe('This computer is read again', () => {
+  const at = (ip: string): ThisComputer => ({ ...LOCAL, ipAddresses: [ip] });
+  const SERVER = () => ({ status: 'online', lastSeenAt: '2026-12-06T09:00:00.000Z' });
+  const ip = (r: { current: { local: ThisComputer | null } }) => r.current.local?.ipAddresses[0];
+
+  beforeEach(() => {
+    vi.useFakeTimers();
+    win.showing = true;
+    win.shown.clear();
+  });
+  afterEach(() => vi.useRealTimers());
+  const advance = (ms: number) => act(async () => void (await vi.advanceTimersByTimeAsync(ms)));
+
+  it('when the window is shown, and a second show event at once reads nothing more', async () => {
+    mockDevice(at('10.0.4.23'), SERVER);
+    const { result } = renderHook(() => useThisComputer());
+    await advance(0);
+    expect(ip(result)).toBe('10.0.4.23');
+    mockDevice(at('192.168.7.9'), SERVER);
+    await advance(60_000);
+    expect(ip(result)).toBe('10.0.4.23');
+    vi.mocked(invoke).mockClear();
+    await act(async () => {
+      win.shown.forEach((cb) => cb());
+      document.dispatchEvent(new Event('visibilitychange'));
+    });
+    await advance(0);
+    expect(ip(result)).toBe('192.168.7.9');
+    expect(vi.mocked(invoke).mock.calls.filter(([c]) => c === 'get_this_computer')).toHaveLength(1);
+  });
+
+  it('when the network changes, and once more when the new address has had time to arrive', async () => {
+    mockDevice(at('10.0.4.23'), SERVER);
+    const { result } = renderHook(() => useThisComputer());
+    await advance(0);
+    mockDevice({ ...LOCAL, ipAddresses: [] }, 'offline');
+    await act(async () => void window.dispatchEvent(new Event('online')));
+    await advance(0);
+    expect(ip(result)).toBeUndefined();
+    expect(result.current.connection).toBe('offline');
+    mockDevice(at('192.168.7.9'), SERVER);
+    await advance(5_000);
+    expect(ip(result)).toBe('192.168.7.9');
+    expect(result.current.connection).toBe('online');
+  });
+
+  it('a network change behind a hidden window reads nothing', async () => {
+    mockDevice(LOCAL, SERVER);
+    renderHook(() => useThisComputer());
+    await advance(0);
+    vi.mocked(invoke).mockClear();
+    win.showing = false;
+    await act(async () => void window.dispatchEvent(new Event('online')));
+    await advance(10_000);
+    expect(invoke).not.toHaveBeenCalled();
+  });
+
+  it('opening the tab again reads again', async () => {
+    mockDevice(at('10.0.4.23'), SERVER);
+    const first = renderHook(() => useThisComputer());
+    await advance(0);
+    first.unmount();
+    mockDevice(at('192.168.7.9'), SERVER);
+    const { result } = renderHook(() => useThisComputer());
+    await advance(0);
+    expect(ip(result)).toBe('192.168.7.9');
+  });
+
+  it('an older answer that arrives late does not replace the newer one', async () => {
+    const reads: Array<(v: unknown) => void> = [];
+    const fetches: Array<{ ok: (v: unknown) => void; fail: (e: Error) => void }> = [];
+    vi.mocked(invoke).mockImplementation((cmd: string) =>
+      cmd === 'get_this_computer'
+        ? new Promise((r) => reads.push(r))
+        : new Promise((ok, fail) => fetches.push({ ok, fail })),
+    );
+    const { result } = renderHook(() => useThisComputer());
+    await advance(3_000);
+    expect(result.current.connection).toBe('unknown');
+    await act(async () => win.shown.forEach((cb) => cb()));
+    await advance(0);
+    expect(reads).toHaveLength(2);
+    await act(async () => {
+      reads[1]!(at('192.168.7.9'));
+      fetches[1]!.ok({ status: 200, body: JSON.stringify(SERVER()) });
+    });
+    await act(async () => {
+      reads[0]!(at('10.0.4.23'));
+      fetches[0]!.fail(new Error('network down'));
+    });
+    await advance(0);
+    expect(ip(result)).toBe('192.168.7.9');
+    expect(result.current.connection).toBe('online');
+  });
+
+  it('the connection is unknown until the server answers, again on each read, and when it answers with an error', async () => {
+    mockDevice(LOCAL, 'offline');
+    const { result } = renderHook(() => useThisComputer());
+    expect(result.current.connection).toBe('unknown');
+    await advance(3_000);
+    expect(result.current.connection).toBe('offline');
+    vi.mocked(invoke).mockImplementation(() => new Promise(() => {}));
+    await act(async () => win.shown.forEach((cb) => cb()));
+    expect(result.current.connection).toBe('unknown');
+    await advance(3_000);
+    vi.mocked(invoke).mockImplementation(async (cmd) => (cmd === 'get_this_computer' ? LOCAL : { status: 500, body: '' }));
+    await act(async () => win.shown.forEach((cb) => cb()));
+    await advance(0);
+    expect(result.current.connection).toBe('unknown');
   });
 });

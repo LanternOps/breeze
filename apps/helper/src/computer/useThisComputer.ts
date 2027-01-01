@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react';
 import { invoke } from '@tauri-apps/api/core';
 
 import { helperRequest } from '../lib/helperFetch';
+import { onWindowShown, windowShowing } from '../requests/windowShowing';
 import { useChatStore } from '../stores/chatStore';
 
 /*
@@ -11,6 +12,10 @@ import { useChatStore } from '../stores/chatStore';
  * account read (the serial on Windows and Linux, a model name) and gives the
  * last check-in; its last answer is kept so those survive going offline.
  * Local values always win.
+ *
+ * A laptop sleeps and wakes in another network while this window is only
+ * hidden, so both are read again each time the view opens, the window is
+ * shown, or the network changes while it is showing.
  */
 
 /** Rust `this_computer::ThisComputer` (a Rust test pins the keys). */
@@ -27,6 +32,8 @@ export interface ThisComputer {
   memoryTotalBytes: number;
 }
 
+export type Connection = 'unknown' | 'online' | 'offline';
+
 export interface ThisComputerState {
   local: ThisComputer | null;
   /** The computer name: local, else the server's record. */
@@ -36,8 +43,8 @@ export interface ThisComputerState {
   serial: string | null;
   model: string | null;
   lastCheckIn: string | null;
-  /** The server answered just now. */
-  online: boolean;
+  /** `unknown` from the start of each read until the server answers, and when its answer was an error. */
+  connection: Connection;
   loading: boolean;
   /** Neither the computer nor the server gave anything. */
   failed: boolean;
@@ -108,28 +115,56 @@ function localFromWire(raw: unknown): ThisComputer | null {
 
 const inTauri = () => typeof window !== 'undefined' && '__TAURI_INTERNALS__' in window;
 
+/** The last local facts, to show at once while a view that opens reads them again. */
 let localCached: ThisComputer | null = null;
-let localPending: Promise<ThisComputer | null> | null = null;
+let localNewest: Promise<ThisComputer | null> | null = null;
 
-/** The local facts, read once per window and shared; a failure is retried on the next mount. */
-function loadLocal(): Promise<ThisComputer | null> {
-  if (localCached) return Promise.resolve(localCached);
-  if (!localPending) {
-    localPending = invoke<unknown>('get_this_computer')
-      .then((raw) => (localCached = localFromWire(raw)))
-      .catch((err) => {
-        console.warn('[assist] could not read this computer', err);
-        localPending = null;
-        return null;
-      });
-  }
-  return localPending;
+/** Read the local facts now. A read that a newer one overtook answers with the newer one's facts. */
+function readLocal(): Promise<ThisComputer | null> {
+  const read: Promise<ThisComputer | null> = invoke<unknown>('get_this_computer')
+    .then(localFromWire)
+    .catch((err) => {
+      console.warn('[assist] could not read this computer', err);
+      return null;
+    })
+    .then((facts) => {
+      if (localNewest && localNewest !== read) return localNewest;
+      return (localCached = facts);
+    });
+  localNewest = read;
+  return read;
 }
 
 /** Test seam: forget the shared local read. */
 export function resetThisComputerForTests(): void {
   localCached = null;
-  localPending = null;
+  localNewest = null;
+}
+
+/** One press on the tray can report "shown" twice (focus and visibility): the second reads nothing. */
+const SHOWN_AGAIN_MS = 2_000;
+/** A network change is reported before the new address is always there: read once more after this. */
+const NETWORK_SETTLE_MS = 5_000;
+
+/** Calls `shown` when the window or page is shown, `changed` when the network changes. Returns the stop function. */
+function watch(shown: () => void, changed: () => void): () => void {
+  const onVisible = () => {
+    if (document.visibilityState !== 'hidden') shown();
+  };
+  // Not in every webview (macOS has none); there, online/offline and showing the window remain.
+  const network = (navigator as Navigator & { connection?: EventTarget }).connection;
+  document.addEventListener('visibilitychange', onVisible);
+  window.addEventListener('online', changed);
+  window.addEventListener('offline', changed);
+  network?.addEventListener?.('change', changed);
+  const stopShown = onWindowShown(shown);
+  return () => {
+    document.removeEventListener('visibilitychange', onVisible);
+    window.removeEventListener('online', changed);
+    window.removeEventListener('offline', changed);
+    network?.removeEventListener?.('change', changed);
+    stopShown();
+  };
 }
 
 export function useThisComputer(): ThisComputerState {
@@ -138,28 +173,24 @@ export function useThisComputer(): ThisComputerState {
   const [localDone, setLocalDone] = useState(!!localCached || !inTauri());
   const [server, setServer] = useState<ServerFacts | null>(null);
   const [serverDone, setServerDone] = useState(!agentConfig);
-  const [online, setOnline] = useState(false);
+  const [connection, setConnection] = useState<Connection>('unknown');
   const [lastKnown, setLastKnown] = useState<LastKnown>(readLastKnown);
 
   useEffect(() => {
-    if (!inTauri()) return;
     let live = true;
-    void loadLocal().then((facts) => {
-      if (!live) return;
-      setLocal(facts);
-      setLocalDone(true);
-    });
-    return () => {
-      live = false;
-    };
-  }, []);
+    /** Only the newest read may answer: an older one can arrive later. */
+    let newest = 0;
+    let lastRead = 0;
+    let settle: ReturnType<typeof setTimeout> | undefined;
 
-  useEffect(() => {
-    if (!agentConfig) return;
-    let live = true;
-    const url = `${agentConfig.api_url.replace(/\/$/, '')}/api/v1/helper/device-info`;
-    helperRequest(agentConfig, url, { method: 'GET' })
-      .then((res) => {
+    const readServer = async (wanted: () => boolean) => {
+      setConnection('unknown');
+      if (!agentConfig) return;
+      const url = `${agentConfig.api_url.replace(/\/$/, '')}/api/v1/helper/device-info`;
+      let answered = false;
+      try {
+        const res = await helperRequest(agentConfig, url, { method: 'GET' });
+        answered = true;
         if (!res.ok) throw new Error(`device-info ${res.status}`);
         const data = JSON.parse(res.body) as Record<string, unknown>;
         const facts: ServerFacts = {
@@ -169,9 +200,9 @@ export function useThisComputer(): ThisComputerState {
           model: text(data.model),
           lastCheckIn: text(data.lastSeenAt, 64),
         };
-        if (!live) return;
+        if (!wanted()) return;
         setServer(facts);
-        setOnline(true);
+        setConnection('online');
         setLastKnown((prev) => {
           const next: LastKnown = {
             serial: facts.serial ?? prev.serial,
@@ -181,17 +212,48 @@ export function useThisComputer(): ThisComputerState {
           writeLastKnown(next);
           return next;
         });
-      })
-      .catch((err) => {
-        if (!live) return;
+      } catch (err) {
+        if (!wanted()) return;
         console.warn('[assist] could not load device info', err);
-        setOnline(false);
-      })
-      .finally(() => {
-        if (live) setServerDone(true);
-      });
+        // An error answer came over a working network: that is not "Offline".
+        setConnection(answered ? 'unknown' : 'offline');
+      } finally {
+        if (wanted()) setServerDone(true);
+      }
+    };
+
+    const read = () => {
+      const mine = ++newest;
+      const wanted = () => live && mine === newest;
+      lastRead = Date.now();
+      if (inTauri()) {
+        void readLocal().then((facts) => {
+          if (!wanted()) return;
+          setLocal(facts);
+          setLocalDone(true);
+        });
+      }
+      void readServer(wanted);
+    };
+
+    read();
+    const stop = watch(
+      () => {
+        if (Date.now() - lastRead >= SHOWN_AGAIN_MS) read();
+      },
+      () =>
+        void windowShowing().then((showing) => {
+          // Behind a hidden window nothing is read: showing it reads.
+          if (!live || !showing) return;
+          read();
+          clearTimeout(settle);
+          settle = setTimeout(read, NETWORK_SETTLE_MS);
+        }),
+    );
     return () => {
       live = false;
+      clearTimeout(settle);
+      stop();
     };
   }, [agentConfig]);
 
@@ -203,7 +265,7 @@ export function useThisComputer(): ThisComputerState {
     serial: local?.serial ?? server?.serial ?? lastKnown.serial,
     model: local?.model ?? server?.model ?? lastKnown.model,
     lastCheckIn: server?.lastCheckIn ?? lastKnown.lastCheckIn,
-    online,
+    connection,
     loading: !localDone && !serverDone,
     failed: localDone && serverDone && !local && !server,
   };
