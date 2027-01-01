@@ -7419,7 +7419,6 @@
     "description": "Review billable quantities, stage changes, and submit Pax8 orders.",
     "actions": {
       "newOrder": "New order",
-      "showMore": "Show more",
       "retry": "Try again"
     },
     "states": {
@@ -7477,13 +7476,13 @@
       "title": "Subscription ledger",
       "description": "Breeze quantities are authoritative for billing. Pax8 values are last-known observations.",
       "empty": "No Pax8 subscriptions have been observed for this organization.",
-      "shown": "{{shown}} of {{total}} subscriptions shown",
+      "object": "subscriptions",
+      "search": "Search by product, vendor or company",
       "product": "Product",
       "breeze": "Breeze quantity",
       "pax8": "Pax8 reported",
       "status": "Status",
       "observed": "Last observed",
-      "actions": "Actions",
       "unknownProduct": "Unknown product",
       "unknownStatus": "Unknown",
       "neverObserved": "Never",
@@ -7491,6 +7490,8 @@
       "notReported": "Not reported",
       "drift": "Drift",
       "targetQuantity": "Target quantity for {{product}}",
+      "target": "Target quantity",
+      "typeQuantity": "Type another quantity first.",
       "stageChange": "Stage change",
       "cancel": "Cancel",
       "actionUnavailable": "Link this subscription to a manual contract line before changing it.",

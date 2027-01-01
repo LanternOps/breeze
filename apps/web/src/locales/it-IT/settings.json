@@ -7414,7 +7414,6 @@
     "description": "Rivedi le quantità fatturabili, prepara modifiche e invia ordini Pax8.",
     "actions": {
       "newOrder": "Nuovo ordine",
-      "showMore": "Mostra altri",
       "retry": "Riprova"
     },
     "states": {
@@ -7472,13 +7471,13 @@
       "title": "Registro abbonamenti",
       "description": "Le quantità Breeze sono autoritative per la fatturazione. I valori Pax8 sono le ultime osservazioni note.",
       "empty": "Nessun abbonamento Pax8 è stato osservato per questa organizzazione.",
-      "shown": "{{shown}} abbonamenti mostrati su {{total}}",
+      "object": "sottoscrizioni",
+      "search": "Cerca per prodotto, fornitore o azienda",
       "product": "Prodotto",
       "breeze": "Quantita Breeze",
       "pax8": "Riportato da Pax8",
       "status": "Stato",
       "observed": "Ultima osservazione",
-      "actions": "Azioni",
       "unknownProduct": "Prodotto sconosciuto",
       "unknownStatus": "Sconosciuto",
       "neverObserved": "Mai",
@@ -7486,6 +7485,8 @@
       "notReported": "Non riportato",
       "drift": "Scostamento",
       "targetQuantity": "Quantita target per {{product}}",
+      "target": "Quantità desiderata",
+      "typeQuantity": "Inserisci prima un'altra quantità.",
       "stageChange": "Prepara modifica",
       "cancel": "Annulla",
       "actionUnavailable": "Collega questo abbonamento a una riga contratto manuale prima di modificarlo.",

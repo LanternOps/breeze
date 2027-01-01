@@ -783,6 +783,16 @@ describe('OrgSettingsPage sidebar nav & save-state honesty', () => {
     expect(await screen.findByTestId('pax8-org-tab')).toBeInTheDocument();
   });
 
+  it.each([
+    '#pax8&subscriptions.q=office&subscriptions.page=2',
+    '#pax8/44444444-4444-4444-8444-444444444444&subscriptions.page=2',
+  ])('opens the Pax8 tab from a link with the state of its list: %s', async (hash) => {
+    window.location.hash = hash;
+    render(<OrgSettingsPage orgId="org-1" />);
+    expect(await screen.findByTestId('pax8-org-tab')).toHaveTextContent('org-1');
+    expect(window.location.hash).toBe(hash);
+  });
+
   it('renders the Extensions tab with ONLY the documented organization context — no full org object leak', async () => {
     window.location.hash = '#extensions';
     render(<OrgSettingsPage orgId="org-1" />);

@@ -72,7 +72,7 @@ describe('the requests of the Pax8 subscriptions of one organization', () => {
       ['POST', `/pax8/orders/${ORDER}/lines`, { action: 'change_quantity', targetSubscriptionId: 'pax8-b', quantity: '7' }],
     ]));
     expect(fetchWithAuthMock.mock.calls.map(([url]) => url)).toContain('/pax8/products/prod-b/dependencies');
-    await waitFor(() => expect(window.location.hash).toBe(`#pax8/${ORDER}`));
+    await waitFor(() => expect(window.location.hash.split('&')[0]).toBe(`#pax8/${ORDER}`));
   });
 
   it('makes a draft first when there is none', async () => {

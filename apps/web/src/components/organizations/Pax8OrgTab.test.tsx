@@ -2,7 +2,8 @@ import { act, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
-import Pax8OrgTab, { Pax8SubscriptionTable } from './Pax8OrgTab';
+import Pax8OrgTab from './Pax8OrgTab';
+import { Pax8OrgSubscriptionList } from './Pax8OrgSubscriptionList';
 import {
   listPax8Companies,
   listPax8Orders,
@@ -31,6 +32,12 @@ vi.mock('../../lib/api/pax8Orders', async (importOriginal) => {
     submitPax8Order: vi.fn(),
   };
 });
+
+// Each row is drawn twice, as a table row and as a card for a phone; these tests are about the row.
+vi.mock('../shared/ResponsiveTable', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('../shared/ResponsiveTable')>()),
+  ResponsiveTable: ({ table }: { table: React.ReactNode }) => <div>{table}</div>,
+}));
 
 const response = (payload: unknown) => Promise.resolve(new Response(JSON.stringify(payload), {
   status: 200, headers: { 'content-type': 'application/json' },
@@ -66,42 +73,29 @@ afterEach(async () => {
 });
 
 describe('Pax8 subscription ledger display', () => {
-  it('uses Breeze quantity as primary and never invents Pax8 zero', () => {
-    render(
-      <Pax8SubscriptionTable
-        subscriptions={[
-          {
-            id: 'snapshot-1', pax8SubscriptionId: 'sub-1', productId: 'product-1',
-            productName: 'Microsoft 365', status: 'Active', breezeQuantity: '12.00',
-            quantity: '0.00', quantityKnown: false, lastSeenAt: '2026-07-14T12:00:00Z',
-          },
-        ]}
-        onChangeQuantity={vi.fn()}
-        onCancel={vi.fn()}
-      />,
-    );
+  const show = (row: Record<string, unknown>) => {
+    vi.mocked(listPax8Subscriptions).mockImplementation(() => paged([row]));
+    render(<Pax8OrgSubscriptionList orgId="org-1" drafts={{}} onDraft={vi.fn()} onChangeQuantity={vi.fn()} onCancel={vi.fn()} busyId={null} />);
+  };
 
-    expect(screen.getByTestId('pax8-breeze-quantity-snapshot-1')).toHaveTextContent('12');
+  it('uses Breeze quantity as primary and never invents Pax8 zero', async () => {
+    show({
+      id: 'snapshot-1', pax8SubscriptionId: 'sub-1', productId: 'product-1',
+      productName: 'Microsoft 365', status: 'Active', breezeQuantity: '12.00',
+      quantity: '0.00', quantityKnown: false, lastSeenAt: '2026-07-14T12:00:00Z',
+    });
+    expect(await screen.findByTestId('pax8-breeze-quantity-snapshot-1')).toHaveTextContent('12');
     expect(screen.getByTestId('pax8-reported-quantity-snapshot-1')).toHaveTextContent('Not reported');
     expect(screen.queryByTestId('pax8-drift-snapshot-1')).not.toBeInTheDocument();
   });
 
-  it('shows drift only when Pax8 reported a known disagreement', () => {
-    render(
-      <Pax8SubscriptionTable
-        subscriptions={[
-          {
-            id: 'snapshot-2', pax8SubscriptionId: 'sub-2', productId: 'product-2',
-            productName: 'SentinelOne', status: 'Active', breezeQuantity: '9.00',
-            quantity: '8.00', quantityKnown: true, lastSeenAt: '2026-07-14T12:00:00Z',
-          },
-        ]}
-        onChangeQuantity={vi.fn()}
-        onCancel={vi.fn()}
-      />,
-    );
-
-    expect(screen.getByTestId('pax8-drift-snapshot-2')).toBeInTheDocument();
+  it('shows drift only when Pax8 reported a known disagreement', async () => {
+    show({
+      id: 'snapshot-2', pax8SubscriptionId: 'sub-2', productId: 'product-2',
+      productName: 'SentinelOne', status: 'Active', breezeQuantity: '9.00',
+      quantity: '8.00', quantityKnown: true, lastSeenAt: '2026-07-14T12:00:00Z',
+    });
+    expect(await screen.findByTestId('pax8-drift-snapshot-2')).toBeInTheDocument();
   });
 });
 
@@ -125,61 +119,101 @@ describe('Pax8 organization mapping state', () => {
     expect(screen.getByTestId('pax8-new-order')).toBeDisabled();
   });
 
-  it('says how many subscriptions there are, and opens the rest', async () => {
-    const user = userEvent.setup();
-    const subscription = (n: number) => ({
-      id: `snapshot-${n}`, pax8SubscriptionId: `sub-${n}`, productId: 'prod-1', productName: `Product ${n}`,
-      status: 'Active', breezeQuantity: '1.00', quantity: '1.00', quantityKnown: true, lastSeenAt: null, contractLineId: `line-${n}`,
+  describe('the subscriptions by page', () => {
+    const row = (id: string, over: Record<string, unknown> = {}) => ({ id, pax8SubscriptionId: `pax8-${id}`, productId: 'prod-1', productName: `Product ${id}`, status: 'Active',
+      breezeQuantity: '1.00', quantity: '1.00', quantityKnown: true, lastSeenAt: null, contractLineId: `line-${id}`, ...over });
+    const pageOf = (org: string, { page, limit, search }: { page: number; limit: number; search?: string }) => (search
+      ? paged(search === 'nothing' ? [] : [row('found')])
+      : paged(Array.from({ length: Math.min(limit, 120 - (page - 1) * limit) }, (_, n) => row(`${org}-${(page - 1) * limit + n}`)), 120));
+
+    beforeEach(() => {
+      vi.mocked(listPax8Companies).mockImplementation(() => response({ data: [], integrationId: 'integration-1' }));
+      vi.mocked(listPax8Orders).mockImplementation((org) => paged([order('44444444-4444-4444-8444-444444444444', org)]));
+      vi.mocked(listPax8Products).mockImplementation(() => paged([]));
+      vi.mocked(listPax8Subscriptions).mockImplementation(pageOf);
+      vi.mocked(getPax8Order).mockImplementation((id) => response({ data: { order: order(id), lines: [] } }));
     });
-    vi.mocked(listPax8Companies).mockImplementation(() => response({ data: [], integrationId: 'integration-1' }));
-    vi.mocked(listPax8Orders).mockImplementation(() => paged([]));
-    vi.mocked(listPax8Products).mockImplementation(() => paged([]));
-    vi.mocked(listPax8Subscriptions).mockImplementation((_org, page = 1) => response({
-      data: page === 1 ? Array.from({ length: 100 }, (_, n) => subscription(n)) : [subscription(99), subscription(100), subscription(101)],
-      integrationId: 'integration-1', pagination: { page, limit: 100, total: 102 },
-    }));
-    render(<Pax8OrgTab orgId="org-1" />);
-    expect(await screen.findByTestId('pax8-subscriptions-shown')).toHaveTextContent('100 of 102 subscriptions shown');
-    await user.click(screen.getByTestId('pax8-subscriptions-more'));
-    // One row came twice, because the list moved between the two reads.
-    await waitFor(() => expect(screen.getAllByTestId(/^pax8-breeze-quantity-/)).toHaveLength(102));
-    expect(screen.queryByTestId('pax8-subscriptions-shown')).not.toBeInTheDocument();
-  });
 
-  it('keeps the subscriptions that are shown when the next ones cannot be read', async () => {
-    const user = userEvent.setup();
-    vi.mocked(listPax8Companies).mockImplementation(() => response({ data: [], integrationId: 'integration-1' }));
-    vi.mocked(listPax8Orders).mockImplementation(() => paged([]));
-    vi.mocked(listPax8Products).mockImplementation(() => paged([]));
-    vi.mocked(listPax8Subscriptions).mockImplementation((_org, page = 1) => page === 1
-      ? response({ data: [{ id: 'snapshot-1', pax8SubscriptionId: 'sub-1', productId: null, productName: 'One', status: 'Active',
-        breezeQuantity: null, quantity: '1.00', quantityKnown: true, lastSeenAt: null }], integrationId: 'integration-1',
-        pagination: { page, limit: 100, total: 2 } })
-      : Promise.resolve(new Response('{}', { status: 500 })));
-    render(<Pax8OrgTab orgId="org-1" />);
-    await user.click(await screen.findByTestId('pax8-subscriptions-more'));
-    expect(await screen.findByRole('alert')).toBeInTheDocument();
-    expect(screen.getByTestId('pax8-breeze-quantity-snapshot-1')).toBeInTheDocument();
-    expect(screen.getByTestId('pax8-subscriptions-more')).toBeEnabled();
-  });
+    it('says how many there are, and opens the later ones', async () => {
+      const user = userEvent.setup();
+      render(<Pax8OrgTab orgId="org-1" />);
+      expect(await screen.findByTestId('pax8-subscriptions-pager-range')).toHaveTextContent('1–50 of 120');
+      await user.click(screen.getByTestId('pax8-subscriptions-pager-last'));
+      expect(await screen.findByTestId('pax8-breeze-quantity-org-1-119')).toBeInTheDocument();
+      expect(screen.queryByTestId('pax8-breeze-quantity-org-1-0')).not.toBeInTheDocument();
+    });
 
-  it('does not add a late page of the organization before', async () => {
-    const user = userEvent.setup();
-    const row = (id: string) => ({ id, pax8SubscriptionId: id, productId: null, productName: id, status: 'Active',
-      breezeQuantity: null, quantity: '1.00', quantityKnown: true, lastSeenAt: null });
-    let late: (value: Response) => void = () => {};
-    vi.mocked(listPax8Companies).mockImplementation(() => response({ data: [], integrationId: 'integration-1' }));
-    vi.mocked(listPax8Orders).mockImplementation(() => paged([]));
-    vi.mocked(listPax8Products).mockImplementation(() => paged([]));
-    vi.mocked(listPax8Subscriptions).mockImplementation((org, page = 1) => (page === 2
-      ? new Promise<Response>((resolve) => { late = resolve; })
-      : response({ data: [row(`first-${org}`)], pagination: { total: 2 } })));
-    const { rerender } = render(<Pax8OrgTab orgId="org-1" />);
-    await user.click(await screen.findByTestId('pax8-subscriptions-more'));
-    rerender(<Pax8OrgTab orgId="org-2" />);
-    await screen.findByTestId('pax8-breeze-quantity-first-org-2');
-    await act(async () => { late(await response({ data: [row('late')], pagination: { total: 2 } })); });
-    expect(screen.queryByTestId('pax8-breeze-quantity-late')).not.toBeInTheDocument();
+    it('offers no order, which the server does not have', async () => {
+      render(<Pax8OrgTab orgId="org-1" />);
+      await screen.findByTestId('pax8-subscriptions-table');
+      expect(screen.queryAllByTestId(/^pax8-subscriptions-table-sort-/)).toEqual([]);
+    });
+
+    it('searches on the server, and a search without a match is not an empty ledger', async () => {
+      const user = userEvent.setup();
+      render(<Pax8OrgTab orgId="org-1" />);
+      await user.click(await screen.findByTestId('pax8-subscriptions-pager-last'));
+      await user.type(screen.getByTestId('pax8-subscriptions-filter-search'), 'found');
+      expect(await screen.findByTestId('pax8-breeze-quantity-found')).toBeInTheDocument();
+      expect(listPax8Subscriptions).toHaveBeenLastCalledWith('org-1', { page: 1, limit: 50, search: 'found' }, expect.anything());
+      await user.clear(screen.getByTestId('pax8-subscriptions-filter-search'));
+      await user.type(screen.getByTestId('pax8-subscriptions-filter-search'), 'nothing');
+      expect(await screen.findByTestId('pax8-subscriptions-state-no-match')).toBeInTheDocument();
+      expect(screen.queryByTestId('pax8-subscriptions-empty')).not.toBeInTheDocument();
+    });
+
+    it('says that the subscriptions could not be read, beside the rest of the tab, and reads them again', async () => {
+      let fail = true;
+      vi.mocked(listPax8Subscriptions).mockImplementation((org, query) => (fail ? failed() : pageOf(org, query)));
+      render(<Pax8OrgTab orgId="org-1" />);
+      const retry = await screen.findByTestId('pax8-subscriptions-state-retry');
+      expect(screen.getByTestId('pax8-company-mapping')).toBeInTheDocument();
+      expect(screen.queryByTestId('pax8-subscriptions-empty')).not.toBeInTheDocument();
+      fail = false;
+      await userEvent.click(retry);
+      expect(await screen.findByTestId('pax8-breeze-quantity-org-1-0')).toBeInTheDocument();
+    });
+
+    it('does not show a late page of the organization before, nor what was typed for it', async () => {
+      const user = userEvent.setup();
+      let late: (value: Response) => void = () => {};
+      vi.mocked(listPax8Subscriptions).mockImplementation((org, query) => (query.page === 2
+        ? new Promise<Response>((resolve) => { late = resolve; }) : pageOf(org, query)));
+      const { rerender } = render(<Pax8OrgTab orgId="org-1" />);
+      await user.click(await screen.findByTestId('pax8-subscriptions-pager-next'));
+      rerender(<Pax8OrgTab orgId="org-2" />);
+      await screen.findByTestId('pax8-breeze-quantity-org-2-0');
+      await act(async () => { late(await paged([row('late')], 120)); });
+      expect(screen.queryByTestId('pax8-breeze-quantity-late')).not.toBeInTheDocument();
+      expect(screen.getByTestId('pax8-breeze-quantity-org-2-0')).toBeInTheDocument();
+    });
+
+    it('keeps a typed quantity over another page, and sends nothing for it', async () => {
+      const user = userEvent.setup();
+      render(<Pax8OrgTab orgId="org-1" />);
+      const field = () => screen.getByRole('spinbutton', { name: 'Target quantity for Product org-1-3' });
+      await screen.findByTestId('pax8-breeze-quantity-org-1-3');
+      await user.clear(field());
+      await user.type(field(), '9');
+      await user.click(screen.getByTestId('pax8-subscriptions-pager-next'));
+      await screen.findByTestId('pax8-breeze-quantity-org-1-60');
+      await user.click(screen.getByTestId('pax8-subscriptions-pager-first'));
+      await screen.findByTestId('pax8-breeze-quantity-org-1-3');
+      expect(field()).toHaveValue(9);
+      expect(addPax8OrderLine).not.toHaveBeenCalled();
+    });
+
+    it('comes back from an order on the page and search it was opened from', async () => {
+      const user = userEvent.setup();
+      render(<Pax8OrgTab orgId="org-1" />);
+      await user.click(await screen.findByTestId('pax8-subscriptions-pager-last'));
+      await screen.findByTestId('pax8-breeze-quantity-org-1-119');
+      await user.click(screen.getByTestId('pax8-order-44444444-4444-4444-8444-444444444444'));
+      expect(await screen.findByTestId('pax8-order-builder')).toBeInTheDocument();
+      expect(window.location.hash).toMatch(/^#pax8\/44444444-4444-4444-8444-444444444444&/);
+      await user.click(screen.getByRole('button', { name: /back to pax8/i }));
+      expect(await screen.findByTestId('pax8-breeze-quantity-org-1-119')).toBeInTheDocument();
+    });
   });
 
   it('blocks a quantity increase when the active commitment forbids it', async () => {
@@ -305,7 +339,8 @@ describe('Pax8 organization mapping state', () => {
     vi.mocked(addPax8OrderLine).mockImplementation(() => response({ data: { id: 'line-1' } }));
 
     render(<Pax8OrgTab orgId="org-1" />);
-    await userEvent.click(await screen.findByRole('button', { name: 'Cancel' }));
+    await userEvent.click(await screen.findByTestId('pax8-subscriptions-menu-snapshot-1'));
+    await userEvent.click(screen.getByTestId('pax8-subscriptions-action-cancel-snapshot-1'));
     await userEvent.click(screen.getByRole('button', { name: 'Stage cancellation' }));
 
     await vi.waitFor(() => expect(addPax8OrderLine).toHaveBeenCalledWith(

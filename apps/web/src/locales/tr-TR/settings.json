@@ -7424,7 +7424,6 @@
     "description": "Faturalandırılabilir miktarları, aşama değişikliklerini inceleyin ve Pax8 siparişlerini gönderin.",
     "actions": {
       "newOrder": "Yeni sipariş",
-      "showMore": "Daha fazla göster",
       "retry": "Tekrar deneyin"
     },
     "states": {
@@ -7482,13 +7481,13 @@
       "title": "Abonelik defteri",
       "description": "Breeze miktarları faturalandırma için geçerlidir. Pax8 değerleri bilinen son gözlemlerdir.",
       "empty": "Bu kuruluş için hiçbir Pax8 aboneliği gözlemlenmedi.",
-      "shown": "{{total}} abonelikten {{shown}} tanesi gösteriliyor",
+      "object": "abonelik",
+      "search": "Ürün, satıcı veya şirkete göre ara",
       "product": "Ürün",
       "breeze": "Breeze miktar",
       "pax8": "Pax8 bildirildi",
       "status": "Durum",
       "observed": "Son gözlemlenme",
-      "actions": "Eylemler",
       "unknownProduct": "Bilinmeyen ürün",
       "unknownStatus": "Bilinmiyor",
       "neverObserved": "Hiçbir zaman",
@@ -7496,6 +7495,8 @@
       "notReported": "Bildirilmedi",
       "drift": "Sürüklenme",
       "targetQuantity": "{{product}} için hedef miktar",
+      "target": "Hedef miktar",
+      "typeQuantity": "Önce farklı bir miktar yazın.",
       "stageChange": "Sahne değişikliği",
       "cancel": "İptal",
       "actionUnavailable": "Bu aboneliği değiştirmeden önce manuel bir sözleşme hattına bağlayın.",

@@ -7358,7 +7358,6 @@
     "description": "Revisa cantidades facturables, prepara cambios y envía pedidos de Pax8.",
     "actions": {
       "newOrder": "Nuevo pedido",
-      "showMore": "Mostrar más",
       "retry": "Reintentar"
     },
     "states": {
@@ -7416,13 +7415,13 @@
       "title": "Registro de suscripciones",
       "description": "Las cantidades de Breeze son la fuente de facturación. Los valores de Pax8 son observaciones recientes.",
       "empty": "No se observaron suscripciones de Pax8 para esta organización.",
-      "shown": "{{shown}} de {{total}} suscripciones mostradas",
+      "object": "suscripciones",
+      "search": "Buscar por producto, proveedor o empresa",
       "product": "Producto",
       "breeze": "Cantidad de Breeze",
       "pax8": "Informado por Pax8",
       "status": "Estado",
       "observed": "Última observación",
-      "actions": "Acciones",
       "unknownProduct": "Producto desconocido",
       "unknownStatus": "Desconocido",
       "neverObserved": "Nunca",
@@ -7430,6 +7429,8 @@
       "notReported": "No informado",
       "drift": "Diferencia",
       "targetQuantity": "Cantidad objetivo para {{product}}",
+      "target": "Cantidad objetivo",
+      "typeQuantity": "Primero escribe otra cantidad.",
       "stageChange": "Preparar cambio",
       "cancel": "Cancelar",
       "actionUnavailable": "Vincula esta suscripción a una línea manual de contrato antes de cambiarla.",
