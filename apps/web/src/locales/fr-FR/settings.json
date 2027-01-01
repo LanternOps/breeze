@@ -1965,7 +1965,12 @@
     "localPart": "Adresse entrante : partie locale",
     "domainNotConfigured": "Le domaine entrant de la plateforme n’est pas encore configuré. Contactez votre administrateur.",
     "domainNotConfiguredSelfHosted": "Aucun domaine entrant de la plateforme n’est configuré, donc aucune adresse entrante ne peut être générée. Définissez <var>TICKETS_INBOUND_DOMAIN</var> sur votre serveur Breeze et redémarrez l’API — voir <docs>Configuration de l’e-mail vers ticket</docs>. Vous pouvez aussi connecter une boîte aux lettres partagée Microsoft 365 — cette voie ne nécessite aucun domaine entrant.",
-    "addressViaMailbox": "Aucune adresse entrante native n’est configurée, mais les e-mails arrivent toujours par la boîte aux lettres Microsoft 365 connectée ci-dessous — cette voie ne nécessite aucun domaine entrant.",
+    "addressViaMailbox": {
+      "any": "Aucune adresse entrante native n’est configurée, mais les e-mails arrivent toujours par la boîte aux lettres connectée ci-dessous. Cette voie ne nécessite aucun domaine entrant.",
+      "m365": "Aucune adresse entrante native n’est configurée, mais les e-mails arrivent toujours par la boîte aux lettres Microsoft 365 connectée ci-dessous. Cette voie ne nécessite aucun domaine entrant.",
+      "gmail": "Aucune adresse entrante native n’est configurée, mais les e-mails arrivent toujours par la boîte aux lettres Google Workspace connectée ci-dessous. Cette voie ne nécessite aucun domaine entrant.",
+      "both": "Aucune adresse entrante native n’est configurée, mais les e-mails arrivent toujours par les boîtes aux lettres Microsoft 365 et Google Workspace connectées ci-dessous. Cette voie ne nécessite aucun domaine entrant."
+    },
     "triageOrganization": "Organisation par défaut du triage",
     "unknownSenders": "Expéditeurs inconnus",
     "unknownDescription": "Que faire avec un courrier dont l’expéditeur n’est pas un utilisateur du portail, un domaine client mappé, un contact d’une seule organisation, ou une réponse à un ticket existant ?",
@@ -2009,7 +2014,16 @@
     },
     "changeAddressTitle": "Modifier l’adresse de réception ?",
     "changeAddress": "Modifier l’adresse",
-    "changeAddressStops": "Les e-mails envoyés à {{current}} ne vous parviennent plus dès que vous modifiez l’adresse. Prévenez d’abord les clients qui l’utilisent. {{permanent}} fonctionne toujours. Les nouvelles réponses seront envoyées depuis {{next}}."
+    "changeAddressStops": "Les e-mails envoyés à {{current}} ne vous parviennent plus dès que vous modifiez l’adresse. Prévenez d’abord les clients qui l’utilisent. {{permanent}} fonctionne toujours. Les nouvelles réponses seront envoyées depuis {{next}}.",
+    "off": {
+      "address": "L’e-mail-to-ticket est désactivé. Les e-mails envoyés à cette adresse ne deviennent pas des tickets, et l’activer plus tard ne les récupère pas.",
+      "mailboxes": "L’e-mail-to-ticket est désactivé. Les e-mails de vos boîtes aux lettres connectées ne deviennent pas des tickets, et l’activer plus tard ne les récupère pas.",
+      "m365": "L’e-mail-to-ticket est désactivé. Les nouveaux e-mails de cette boîte aux lettres sont marqués comme lus, mais ne deviennent pas des tickets, et l’activer plus tard n’y change rien.",
+      "gmail": "L’e-mail-to-ticket est désactivé. Les nouveaux e-mails de cette boîte aux lettres ne deviennent pas des tickets, et l’activer plus tard n’y change rien.",
+      "turnOn": "Activer l’e-mail-to-ticket",
+      "turnedOn": "L’e-mail-to-ticket est activé",
+      "askSomebody": "Demandez à une personne autorisée à modifier ces paramètres de l’activer."
+    }
   },
   "m365Mailbox": {
     "consentNotCompleted": "Consentement non finalisé",

@@ -1965,7 +1965,12 @@
     "localPart": "Adresse entrante : partie locale",
     "domainNotConfigured": "Le domaine entrant de la plateforme n’est pas encore configuré. Contactez votre administrateur.",
     "domainNotConfiguredSelfHosted": "Aucun domaine entrant de la plateforme n’est configuré, donc aucune adresse entrante ne peut être générée. Définissez <var>TICKETS_INBOUND_DOMAIN</var> sur votre serveur Breeze et redémarrez l’API — voir <docs>Configuration du courriel vers ticket</docs>. Vous pouvez aussi connecter une boîte aux lettres partagée Microsoft 365 — cette voie ne nécessite aucun domaine entrant.",
-    "addressViaMailbox": "Aucune adresse entrante native n’est configurée, mais les courriels arrivent toujours par la boîte aux lettres Microsoft 365 connectée ci-dessous — cette voie n’a besoin d’aucun domaine entrant.",
+    "addressViaMailbox": {
+      "any": "Aucune adresse entrante native n’est configurée, mais les courriels arrivent toujours par la boîte aux lettres connectée ci-dessous. Cette voie n’a besoin d’aucun domaine entrant.",
+      "m365": "Aucune adresse entrante native n’est configurée, mais les courriels arrivent toujours par la boîte aux lettres Microsoft 365 connectée ci-dessous. Cette voie n’a besoin d’aucun domaine entrant.",
+      "gmail": "Aucune adresse entrante native n’est configurée, mais les courriels arrivent toujours par la boîte aux lettres Google Workspace connectée ci-dessous. Cette voie n’a besoin d’aucun domaine entrant.",
+      "both": "Aucune adresse entrante native n’est configurée, mais les courriels arrivent toujours par les boîtes aux lettres Microsoft 365 et Google Workspace connectées ci-dessous. Cette voie n’a besoin d’aucun domaine entrant."
+    },
     "triageOrganization": "Organisation par défaut du triage",
     "unknownSenders": "Expéditeurs inconnus",
     "unknownDescription": "Que faire avec un courrier dont l’expéditeur n’est pas un utilisateur du portail, un domaine client mappé, un contact d’une seule organisation, ou une réponse à un billet existant ?",
@@ -2009,7 +2014,16 @@
     },
     "changeAddressTitle": "Modifier l’adresse de réception ?",
     "changeAddress": "Modifier l’adresse",
-    "changeAddressStops": "Les courriels envoyés à {{current}} ne vous parviennent plus dès que vous modifiez l’adresse. Prévenez d’abord les clients qui l’utilisent. {{permanent}} fonctionne toujours. Les nouvelles réponses seront envoyées depuis {{next}}."
+    "changeAddressStops": "Les courriels envoyés à {{current}} ne vous parviennent plus dès que vous modifiez l’adresse. Prévenez d’abord les clients qui l’utilisent. {{permanent}} fonctionne toujours. Les nouvelles réponses seront envoyées depuis {{next}}.",
+    "off": {
+      "address": "La conversion des courriels en billets est désactivée. Les courriels envoyés à cette adresse ne deviennent pas des billets, et l’activer plus tard ne les récupère pas.",
+      "mailboxes": "La conversion des courriels en billets est désactivée. Les courriels de vos boîtes aux lettres connectées ne deviennent pas des billets, et l’activer plus tard ne les récupère pas.",
+      "m365": "La conversion des courriels en billets est désactivée. Les nouveaux courriels de cette boîte aux lettres sont marqués comme lus, mais ne deviennent pas des billets, et l’activer plus tard n’y change rien.",
+      "gmail": "La conversion des courriels en billets est désactivée. Les nouveaux courriels de cette boîte aux lettres ne deviennent pas des billets, et l’activer plus tard n’y change rien.",
+      "turnOn": "Activer la conversion des courriels en billets",
+      "turnedOn": "La conversion des courriels en billets est activée",
+      "askSomebody": "Demandez à une personne autorisée à modifier ces paramètres de l’activer."
+    }
   },
   "m365Mailbox": {
     "consentNotCompleted": "Consentement non terminé",
