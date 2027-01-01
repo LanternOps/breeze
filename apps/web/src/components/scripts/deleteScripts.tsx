@@ -63,7 +63,7 @@ export function deleteScriptsAfterUndo(scripts: readonly ScriptToDelete[], { t, 
   }
   if (mine.length === 0) return;
   const kept = () => { for (const { id } of mine) ended(id, 'onKept'); };
-  const words = { name: mine[0]!.name, count: mine.length, formatted: formatNumber(mine.length) };
+  const words = { name: mine[0]!.name, formatted: formatNumber(mine.length) };
 
   const undo = sendAfterUndo(async (leaving) => {
     let gone = new Set(mine.map(({ id }) => id));
@@ -96,15 +96,15 @@ export function deleteScriptsAfterUndo(scripts: readonly ScriptToDelete[], { t, 
   });
   showToast({
     type: 'undo',
-    message: t('scripts:scriptsPage.deletion.waiting', words),
+    message: t('scripts:scriptsPage.deletion.waiting', { ...words, count: mine.length }),
     duration: UNDO_MS,
     onUndo: () => {
       if (!undo()) {
-        showToast({ type: 'warning', message: t('scripts:scriptsPage.deletion.tooLate', words) });
+        showToast({ type: 'warning', message: t('scripts:scriptsPage.deletion.tooLate', { ...words, count: mine.length }) });
         return;
       }
       kept();
-      showToast({ type: 'success', message: t('scripts:scriptsPage.deletion.undone', words), duration: 2000 });
+      showToast({ type: 'success', message: t('scripts:scriptsPage.deletion.undone', { ...words, count: mine.length }), duration: 2000 });
     },
   });
 }
@@ -123,7 +123,7 @@ export function ScriptDeleteDialog({ scripts, bulk = false, onClose, onConfirm, 
 }): ReactNode {
   const { t } = useTranslation(['scripts', 'common']);
   const asked = scripts ?? [];
-  const words = { name: asked[0]?.name ?? '', count: asked.length, formatted: formatNumber(asked.length) };
+  const words = { name: asked[0]?.name ?? '', formatted: formatNumber(asked.length) };
   const names = asked.slice(0, NAMED_MAX).map(({ name }) => name).filter(Boolean).join(', ');
   const more = asked.length - NAMED_MAX;
   return (
@@ -131,14 +131,14 @@ export function ScriptDeleteDialog({ scripts, bulk = false, onClose, onConfirm, 
       open={asked.length > 0}
       onClose={onClose}
       onConfirm={onConfirm}
-      title={t('scripts:scriptsPage.deletion.title', words)}
+      title={t('scripts:scriptsPage.deletion.title', { ...words, count: asked.length })}
       message={(
         <div className="space-y-2">
-          <p>{t('scripts:scriptsPage.deletion.question', words)}</p>
+          <p>{t('scripts:scriptsPage.deletion.question', { ...words, count: asked.length })}</p>
           {asked.length > 1 && names && (
             <p className="text-foreground">{more > 0 ? t('common:list.bulkResult.namesMore', { names, more: formatNumber(more) }) : names}</p>
           )}
-          <p>{t('scripts:scriptsPage.deletion.consequence', words)}</p>
+          <p>{t('scripts:scriptsPage.deletion.consequence', { ...words, count: asked.length })}</p>
           {bulk && asked.length > 1 && <p>{t('scripts:scriptsPage.deletion.skipped')}</p>}
         </div>
       )}

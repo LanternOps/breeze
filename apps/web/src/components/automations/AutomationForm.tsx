@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+import { claimSamePageHashClick } from '@/lib/samePageHashClick';
 import { useForm, useFieldArray, Controller, FormProvider, type Resolver } from 'react-hook-form';
 import { useTranslation } from 'react-i18next';
 import type { TFunction } from 'i18next';
@@ -1117,6 +1118,7 @@ export default function AutomationForm({
         {/* A link, so that the page's unsaved-edits guard asks about it like about any other. */}
         <a
           href={cancelHref}
+          onClick={(event) => claimSamePageHashClick(event)}
           className="flex h-11 w-full items-center justify-center rounded-md border bg-background text-sm font-medium text-foreground transition hover:bg-muted sm:w-auto sm:px-6"
         >
           {t('common:actions.cancel')}

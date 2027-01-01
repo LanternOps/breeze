@@ -1,4 +1,5 @@
 import { useState, useEffect, useCallback, useRef } from 'react';
+import { claimSamePageHashClick } from '@/lib/samePageHashClick';
 import { useTranslation } from 'react-i18next';
 import { ArrowLeft, ArrowRightLeft, Bot, Link2 } from 'lucide-react';
 import AutomationForm, { type AutomationFormValues } from './AutomationForm';
@@ -396,6 +397,7 @@ export default function AutomationEditPage({ automationId, isNew = false }: Auto
       <div className="flex items-center gap-4">
         <a
           href={home}
+          onClick={(event) => claimSamePageHashClick(event)}
           className="flex h-10 w-10 items-center justify-center rounded-md border hover:bg-muted"
           aria-label={t('automationEditPage.actions.backToAutomations')}
         >
