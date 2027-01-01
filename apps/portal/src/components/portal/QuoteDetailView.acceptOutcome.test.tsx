@@ -70,19 +70,58 @@ describe('accepting a proposal says what follows', () => {
     expect(screen.getByTestId('quote-pay').textContent).toBe('Pay $300.00');
   });
 
-  it('a second attempt after a lost answer shows the accepted state, not a status error', async () => {
-    acceptQuote.mockResolvedValueOnce({ error: 'Network error' });
-    acceptQuote.mockResolvedValueOnce({ error: 'Cannot accept a quote in status converted', code: 'INVALID_STATE', statusCode: 409 });
+  // A dropped connection has no status at all; a gateway answers 502 or 504.
+  const LOST = [
+    ['a dropped connection', { error: 'Network error' }],
+    ['a 500', { error: "That didn't go through. Nothing was lost — try again in a moment.", statusCode: 500 }],
+    ['a 504', { error: "That didn't go through. Nothing was lost — try again in a moment.", statusCode: 504 }],
+  ] as const;
+  const UNCONFIRMED = "We couldn't confirm your answer. Reload this page before you try again.";
+  const declineIt = () => {
+    fireEvent.click(screen.getByTestId('quote-decline'));
+    fireEvent.click(screen.getByTestId('quote-decline-confirm'));
+  };
+
+  it.each(LOST)('an acceptance that went through behind %s shows the accepted state', async (_n, lost) => {
+    acceptQuote.mockResolvedValue(lost);
     getQuote.mockResolvedValue({ data: { data: detail({ status: 'converted' }) } });
     render(<QuoteDetailView detail={detail()} />);
     sign();
-    expect((await screen.findByTestId('quote-msg')).textContent).toBe('Network error');
-    await waitFor(() => expect((screen.getByTestId('quote-accept') as HTMLButtonElement).disabled).toBe(false));
-    fireEvent.click(screen.getByTestId('quote-accept'));
-
-    expect((await screen.findByTestId('quote-accept-success')).textContent).toContain('This proposal has been accepted.');
+    const panel = await screen.findByTestId('quote-accept-success');
+    expect(panel.textContent).toContain('This proposal has been accepted.');
+    await waitFor(() => expect(document.activeElement).toBe(panel));
     expect(screen.queryByTestId('quote-msg')).toBeNull();
+    expect(screen.queryByTestId('quote-sign')).toBeNull();
     expect(getQuote).toHaveBeenCalledWith(QUOTE_ID, { redirectOnUnauthorized: false });
+  });
+
+  it.each(LOST)('a decline that went through behind %s shows the declined state', async (_n, lost) => {
+    declineQuote.mockResolvedValue(lost);
+    getQuote.mockResolvedValue({ data: { data: detail({ status: 'declined' }) } });
+    render(<QuoteDetailView detail={detail()} />);
+    declineIt();
+    const msg = await screen.findByTestId('quote-msg');
+    expect(msg.textContent).toBe('This proposal has been declined.');
+    expect(msg.getAttribute('role')).toBe('status');
+    expect(screen.queryByTestId('quote-sign')).toBeNull();
+  });
+
+  it.each([
+    ['accepting, still open', sign, () => getQuote.mockResolvedValue({ data: { data: detail({ status: 'viewed' }) } })],
+    ['accepting, the read fails', sign, () => getQuote.mockResolvedValue({ error: 'Network error' })],
+    ['accepting, the read throws', sign, () => getQuote.mockRejectedValue(new Error('offline'))],
+    ['declining, still open', declineIt, () => getQuote.mockResolvedValue({ data: { data: detail({ status: 'viewed' }) } })],
+    ['declining, the read fails', declineIt, () => getQuote.mockResolvedValue({ error: 'Network error' })],
+  ])('a lost answer that cannot be settled says so: %s', async (_n, answer, read) => {
+    vi.spyOn(console, 'error').mockImplementation(() => {});
+    acceptQuote.mockResolvedValue({ error: 'Network error' });
+    declineQuote.mockResolvedValue({ error: 'Network error' });
+    read();
+    render(<QuoteDetailView detail={detail()} />);
+    answer();
+    const msg = await screen.findByTestId('quote-msg');
+    expect(msg.textContent).toBe(UNCONFIRMED);
+    expect(msg.getAttribute('role')).toBe('alert');
   });
 
   it('a proposal that expired while the page was open turns into the expired notice', async () => {
@@ -98,12 +137,20 @@ describe('accepting a proposal says what follows', () => {
     expect(document.activeElement).not.toBe(document.body);
   });
 
-  it('a proposal replaced while the page was open links the new one', async () => {
-    acceptQuote.mockResolvedValue({ error: 'This quote has been replaced by a newer version', code: 'QUOTE_SUPERSEDED', statusCode: 410 });
+  it.each([
+    ['accepting', () => { acceptQuote.mockResolvedValue({ error: 'This quote has been replaced by a newer version', code: 'QUOTE_SUPERSEDED', statusCode: 410 }); return sign; }],
+    ['declining', () => { declineQuote.mockResolvedValue({ error: 'Cannot decline a quote in status superseded', code: 'INVALID_STATE', statusCode: 409 }); return declineIt; }],
+  ])('%s a proposal replaced meanwhile leads to the new one, without an error', async (_n, refuse) => {
+    const answer = refuse();
     getQuote.mockResolvedValue({ data: { data: detail({ status: 'superseded', supersededByQuoteId: 'next-quote' }) } });
     render(<QuoteDetailView detail={detail()} />);
-    sign();
-    expect((await screen.findByTestId('portal-quote-successor-link')).getAttribute('href')).toMatch(/\/quotes\/next-quote$/);
+    answer();
+    const notice = await screen.findByTestId('portal-quote-superseded');
+    expect(notice.textContent).toContain('This proposal has been replaced by a newer version.');
+    expect(screen.getByTestId('portal-quote-successor-link').getAttribute('href')).toMatch(/\/quotes\/next-quote$/);
+    await waitFor(() => expect(document.activeElement).toBe(notice));
+    expect(screen.queryByTestId('quote-msg')).toBeNull();
+    expect(screen.queryByRole('alert')).toBeNull();
     expect(screen.queryByTestId('quote-sign')).toBeNull();
   });
 

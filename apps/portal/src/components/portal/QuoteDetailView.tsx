@@ -92,14 +92,16 @@ export function QuoteDetailView({ detail: detailProp, initial, components, error
   const provider = branding?.partnerName || 'your provider';
 
   /**
-   * Accept or decline was refused. The proposal may have moved on since the page
-   * loaded: answered in another tab, or by an attempt whose own answer was lost;
-   * replaced; expired; sent to someone else. Show that state instead of a status
-   * error under a form that can only fail again.
+   * Accept or decline was refused, or its answer was lost: no status at all
+   * (connection dropped) or a server or gateway failure, behind which the API may
+   * well have stored it. The proposal may also have moved on since the page
+   * loaded: answered in another tab, replaced, expired, sent to someone else.
+   * Show that state instead of an error over a form that can only fail again.
    */
   const showRefusal = async (res: ApiResponse<unknown>) => {
     let latest: QuoteDetail | undefined;
-    if (res.statusCode === 403 || res.statusCode === 409 || res.statusCode === 410) {
+    const lost = res.statusCode === undefined || res.statusCode >= 500;
+    if (lost || res.statusCode === 403 || res.statusCode === 409 || res.statusCode === 410) {
       try {
         latest = (await portalApi.getQuote(quote.id, { redirectOnUnauthorized: false })).data?.data;
       } catch (err) {
@@ -108,7 +110,9 @@ export function QuoteDetailView({ detail: detailProp, initial, components, error
     }
     setBusy(false);
     // The stored status can lag the expiry date until the next sweep.
-    const now = res.code === 'QUOTE_EXPIRED' ? 'expired' : latest?.quote.status;
+    const now = res.code === 'QUOTE_EXPIRED' ? 'expired'
+      : res.code === 'QUOTE_SUPERSEDED' ? 'superseded'
+      : latest?.quote.status;
     if (now === 'converted' || now === 'expired') {
       setStatus(now);
       return;
@@ -121,11 +125,13 @@ export function QuoteDetailView({ detail: detailProp, initial, components, error
     if (now === 'superseded') {
       setStatus(now);
       setSuccessorId(latest?.quote.supersededByQuoteId ?? null);
-    } else if (latest?.canAccept === false) {
+      return;
+    }
+    if (latest?.canAccept === false) {
       setCanAccept(false);
       return;
     }
-    setMsg(res.error ?? null);
+    setMsg(lost ? "We couldn't confirm your answer. Reload this page before you try again." : res.error ?? null);
     setMsgError(true);
   };
 
@@ -282,7 +288,13 @@ export function QuoteDetailView({ detail: detailProp, initial, components, error
           by id, which the customer's own portal auth and the successor's
           recipient list still gate. */}
       {status === 'superseded' && (
-        <div className="rounded-md border border-muted-foreground/30 bg-muted/40 p-4 text-sm" data-testid="portal-quote-superseded">
+        <div
+          ref={outcomeRef}
+          tabIndex={-1}
+          role="status"
+          className="rounded-md border border-muted-foreground/30 bg-muted/40 p-4 text-sm focus:outline-none"
+          data-testid="portal-quote-superseded"
+        >
           <p>This proposal has been replaced by a newer version.</p>
           {successorId && (
             <a className="underline" href={withBase(`/quotes/${successorId}`)} data-testid="portal-quote-successor-link">
@@ -330,13 +342,7 @@ export function QuoteDetailView({ detail: detailProp, initial, components, error
       {/* Failures render on their own, outside the accepted panel, so a failed pay
           attempt is never dressed up in success styling. */}
       {!open && msg && msgError && (
-        <div
-          ref={status === 'converted' ? undefined : outcomeRef}
-          tabIndex={-1}
-          data-testid="quote-msg"
-          role="alert"
-          className="rounded-md bg-destructive/10 p-3 text-sm text-destructive-on-tint focus:outline-none"
-        >
+        <div data-testid="quote-msg" role="alert" className="rounded-md bg-destructive/10 p-3 text-sm text-destructive-on-tint">
           {msg}
         </div>
       )}
