@@ -58,10 +58,10 @@ export default function MFASetupForm({
   };
   const code = digits.join('');
 
-  // After a wrong code the next one starts in the first box.
+  // After a wrong code the next one starts in the first box. Only the answer moves
+  // the focus, not a text that comes later.
   useEffect(() => {
     if (answers > 0 && errorMessage) boxesRef.current?.focusFirst();
-    // eslint-disable-next-line react-hooks/exhaustive-deps -- the answer moves the focus, not a later text
   }, [answers]);
 
   const handleSubmit = async (event: FormEvent<HTMLFormElement>) => {
