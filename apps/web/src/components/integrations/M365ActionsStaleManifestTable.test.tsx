@@ -12,6 +12,7 @@ const state = vi.hoisted(() => ({
 vi.mock("../../stores/auth", () => ({
   fetchWithAuth: vi.fn(),
   registerOrgIdProvider: vi.fn(),
+  useAuthStore: (select: (state: unknown) => unknown) => select({ user: null }),
 }));
 
 vi.mock("../../stores/orgStore", () => ({

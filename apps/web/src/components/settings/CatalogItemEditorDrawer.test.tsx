@@ -49,11 +49,11 @@ vi.mock('../catalog/CatalogEnrichButton', async (importActual) => ({
     />
   ),
 }));
-vi.mock('../../lib/permissions', () => ({ usePermissions: () => ({ can: () => true }) }));
+const refused = vi.hoisted(() => new Set<string>());
+vi.mock('../../lib/permissions', () => ({ usePermissions: () => ({ can: (resource: string, action: string) => !refused.has(`${resource}:${action}`) }) }));
+const orgs = vi.hoisted(() => ({ all: [{ id: 'org-1', name: 'Acme' }, { id: 'org-2', name: 'Beta' }] }));
 vi.mock('@/stores/orgStore', () => ({
-  useOrgStore: () => ({
-    organizations: [{ id: 'org-1', name: 'Acme' }, { id: 'org-2', name: 'Beta' }],
-  }),
+  useOrgStore: () => ({ organizations: orgs.all }),
 }));
 // Per-org pricing is gated on partner scope, read from the JWT claims (not from
 // useOrgStore().partners, which is system-scope-only — #1368). Default to a
@@ -98,6 +98,8 @@ describe('CatalogItemEditorDrawer — per-org pricing (#1368)', () => {
   beforeEach(() => {
     resetPartnerCurrencyCache(); // module-level cache must not leak the previous test's partner currency
     vi.clearAllMocks();
+    refused.clear();
+    orgs.all = [{ id: 'org-1', name: 'Acme' }, { id: 'org-2', name: 'Beta' }];
     listMock.mockResolvedValue(json({ data: [], nextCursor: null }));
     seedPartner('EUR');
     // Default: a partner-scope user (the audience for per-org pricing).
@@ -117,6 +119,25 @@ describe('CatalogItemEditorDrawer — per-org pricing (#1368)', () => {
     expect(row).toHaveTextContent('Acme');
     expect(screen.getByTestId('catalog-override-price-org-1')).toHaveTextContent('€80.00');
     expect(screen.getByRole('link', { name: 'Acme' })).toHaveAttribute('href', '/organizations/org-1');
+  });
+
+  it('the name of an organization is text for a person who may not open it', async () => {
+    refused.add('organizations:read');
+    renderDrawer();
+    expect(await screen.findByTestId('catalog-override-row-org-1')).toHaveTextContent('Acme');
+    expect(screen.queryByRole('link', { name: 'Acme' })).toBeNull();
+  });
+
+  it('many prices can be sorted by organization and have pages', async () => {
+    orgs.all = Array.from({ length: 60 }, (_, i) => ({ id: `org-${i + 1}`, name: `Client ${String(i + 1).padStart(2, '0')}` }));
+    getMock.mockResolvedValue(detail(orgs.all.map((o) => ({ orgId: o.id, unitPrice: '80.00' }))));
+    renderDrawer();
+    fireEvent.change(await screen.findByTestId('catalog-overrides-sort'), { target: { value: 'organization:desc' } });
+    const shown = screen.getAllByTestId(/^catalog-override-row-/);
+    expect(shown.length).toBeLessThan(60);
+    expect(shown[0]).toHaveTextContent('Client 60');
+    fireEvent.click(screen.getByTestId('catalog-overrides-pager-next'));
+    expect(screen.getAllByTestId(/^catalog-override-row-/)[0]).not.toHaveTextContent('Client 60');
   });
 
   it('sets a new override (PUT with a numeric price + currency) and a removable existing one (DELETE)', async () => {

@@ -6,6 +6,7 @@ import { applyOrgSwitch } from "../../lib/orgSwitch";
 import { formatDateTime } from "@/lib/dateTimeFormat";
 import { ListPager } from "../shared/list/ListPager";
 import { SortableTh } from "../shared/SortableTh";
+import { OrgName } from "../settings/OrgName";
 import { useSortedPages } from "../settings/useSortedPages";
 import "@/lib/i18n";
 
@@ -186,6 +187,8 @@ export default function M365ActionsStaleManifestTable() {
                 tabIndex={0}
                 onClick={() => openOrganization(connection)}
                 onKeyDown={(event) => {
+                  // Enter on the name of the organization is the link's.
+                  if (event.target !== event.currentTarget) return;
                   if (event.key === "Enter" || event.key === " ") {
                     event.preventDefault();
                     openOrganization(connection);
@@ -195,7 +198,7 @@ export default function M365ActionsStaleManifestTable() {
                   currentOrgId === connection.orgId ? "bg-muted" : ""
                 }`}
               >
-                <td className="py-3 pr-4 font-medium text-foreground">{connection.orgName}</td>
+                <td className="py-3 pr-4 font-medium text-foreground"><OrgName id={connection.orgId} name={connection.orgName} /></td>
                 <td className="py-3 pr-4 text-foreground">
                   {connection.displayName || t("m365CustomerGraphActions.unnamedTenant")}
                 </td>

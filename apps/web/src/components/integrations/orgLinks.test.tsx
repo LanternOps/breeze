@@ -28,6 +28,7 @@ vi.mock("../../stores/orgStore", () => ({
 import { useAuthStore } from "../../stores/auth";
 import ConnectionHealthPanel from "./ConnectionHealthPanel";
 import IntegrationsPage from "./IntegrationsPage";
+import M365ActionsStaleManifestTable from "./M365ActionsStaleManifestTable";
 import M365Integration from "./M365Integration";
 import { M365ConfirmTenantPanel } from "./M365ConfirmTenantPanel";
 import M365TenantSection from "./M365TenantSection";
@@ -45,12 +46,12 @@ beforeEach(() => {
     new Response(JSON.stringify(answers.find(([part]) => url.includes(part))?.[1] ?? { data: [] }), { status: 200 }));
 });
 
-async function opens(testId: string, page: ReactElement, prepare?: () => Promise<void>) {
+async function opens(testId: string, page: ReactElement, prepare?: () => Promise<void>, orgId = "org-1") {
   signIn("*:*");
   render(page);
   await prepare?.();
   const link = await within(await screen.findByTestId(testId)).findByRole("link", { name: "Acme" });
-  expect(link.getAttribute("href")).toBe("/organizations/org-1");
+  expect(link.getAttribute("href")).toBe(`/organizations/${orgId}`);
 
   cleanup();
   signIn("integrations:read", "organizations:write");
@@ -68,6 +69,20 @@ describe("the organization on an integration card", () => {
   };
   const health = (open: unknown[], recent: unknown[]) => { answers = [["status=open", { data: open, truncated: false }], ["status=", { data: recent, truncated: false }]]; };
   const name = () => "Acme";
+
+  it("has old Microsoft 365 permissions", async () => {
+    answers = [["stale-manifest", { currentManifestVersion: 3, connections: [{
+      id: "44444444-4444-4444-8444-444444444444", orgId: "11111111-1111-4111-8111-111111111111", orgName: "Acme", displayName: "Tenant",
+      tenantId: null, manifestVersion: 2, currentManifestVersion: 3, status: "active", lastVerifiedAt: null,
+    }] }]];
+    await opens("m365-stale-connection-row", <M365ActionsStaleManifestTable />, undefined, "11111111-1111-4111-8111-111111111111");
+
+    // Enter on the name opens the organization; the row's own action (to switch to it) stays out of it.
+    cleanup();
+    signIn("*:*");
+    render(<M365ActionsStaleManifestTable />);
+    expect(fireEvent.keyDown(await screen.findByRole("link", { name: "Acme" }), { key: "Enter" })).toBe(true);
+  });
 
   it("has a connection with a problem", async () => {
     health([incident], []);
