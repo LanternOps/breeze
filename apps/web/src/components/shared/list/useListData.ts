@@ -214,7 +214,8 @@ export function useListData<Row, Q>({
   // The quiet re-read. Its request ends when the query changes: that load wins. It runs after
   // the effect above, so a load that starts in the same commit has the change already.
   const readPress = useRef(rereads);
-  const quietReady = result !== null && result.dataKey === dataKey && !loading && error === null;
+  // After a refusal it reads too: there is no Retry, so a change is the only way back to the rows.
+  const quietReady = !loading && (error?.kind === 'forbidden' || (result !== null && result.dataKey === dataKey && error === null));
   useEffect(() => {
     // A press during a load is answered by that load; a change is not, so it stays owed.
     const pressed = readPress.current !== rereads;
@@ -231,6 +232,7 @@ export function useListData<Row, Q>({
         if (controller.signal.aborted) return;
         setRefreshing(false);
         setRefreshFailed(false);
+        setFailure(null);
         if (page.total !== null) totalCache.current = { key: totalKey, total: page.total, at: Date.now() };
         setResult((shown) => ({
           rows: page.rows, total: page.total ?? shown?.total ?? null, query, state: settled, dataKey, setKey: settledKey,
@@ -240,9 +242,18 @@ export function useListData<Row, Q>({
         if (controller.signal.aborted) return;
         setRefreshing(false);
         if (isAbort(err)) return;
+        const failed = toLoadError(err);
+        if (failed?.kind === 'forbidden') {
+          // Nothing that was read before may stay: the list ends as after a first load that is refused.
+          totalCache.current = null;
+          setResult(null);
+          setRefreshFailed(false);
+          setFailure({ error: failed, state: settled });
+          return;
+        }
         console.warn('[list] re-reading the rows failed; the ones shown stay', err);
         // An ended session has nothing to say here: the login page is on its way.
-        if (toLoadError(err)) setRefreshFailed(true);
+        if (failed) setRefreshFailed(true);
       },
     );
     return () => {
@@ -250,7 +261,7 @@ export function useListData<Row, Q>({
       setRefreshing(false);
     };
     // `quietReady` and `settled` are read at the time of the change only.
-    // `pagesRead` counts the loads that ended well: after an error the change waits for Retry.
+    // `pagesRead` counts the loads that ended well: after an error the change waits for Retry, or for the next one.
   }, [refreshToken, rereads, pagesRead, enabled, queryKey, totalKey, dataKey, reloadToken]);
 
   const matches = source.kind === 'static' ? source.matches : undefined;

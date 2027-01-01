@@ -197,6 +197,8 @@ export interface ObjectListProps<Row, Q = unknown> {
   /**
    * A change reads the rows on screen again in place, without a loading state:
    * page, ticks and scroll stay, and a failed read leaves the rows as they are.
+   * A refused one takes rows and ticks away, as a first load that is refused;
+   * a later change reads again.
    */
   refreshToken?: number;
   /**
@@ -820,6 +822,12 @@ export function ObjectList<Row, Q = unknown>(props: ObjectListProps<Row, Q>) {
     reportedForbidden.current = forbidden;
     onForbiddenChangeRef.current?.(forbidden);
   }, [forbidden]);
+  // Ticks do not outlive the access to their rows, also when the rows come back.
+  const ticksRefused = forbidden && selection.selectedCount > 0;
+  const { clear: clearTicks } = selection;
+  useEffect(() => {
+    if (ticksRefused) clearTicks();
+  }, [ticksRefused, clearTicks]);
 
   const listSelection = {
     isSelected: selection.isSelected,

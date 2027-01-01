@@ -347,3 +347,59 @@ describe('the page size in the address', () => {
     expect(window.location.hash).toContain('sort=name.asc');
   });
 });
+
+describe('a re-read that the server refuses', () => {
+  const REFUSAL: ListLoadError = { kind: 'forbidden', message: 'Your role cannot see pears' };
+  const peel = { id: 'peel', label: 'Peel', surfaces: ['bulk' as const], appliesTo: () => true, run: async () => {} };
+  /** Three pears on screen, the first ticked. */
+  const start = async () => {
+    const { source, calls } = serverSource();
+    const onForbiddenChange = vi.fn();
+    const { change } = renderList({ source, refreshToken: 0, actions: [peel], toolbar: <p>Toolbar</p>, onForbiddenChange });
+    await answer(calls[0]!, { rows: pears(3), total: 120 });
+    fireEvent.click(screen.getByTestId('pears-table-select-p0'));
+    expect(screen.getByTestId('pears-bulk')).toBeInTheDocument();
+    return { calls, change, onForbiddenChange };
+  };
+
+  it('takes the rows, the ticks and the bulk bar away and says why, without a Retry', async () => {
+    const { calls, change, onForbiddenChange } = await start();
+    change({ refreshToken: 1 });
+    await fail(calls[1]!, REFUSAL);
+    expect(screen.getByTestId('pears-state-forbidden')).toHaveTextContent('Your role cannot see pears');
+    expect(screen.queryAllByText(/^Pear \d/)).toHaveLength(0);
+    expect(screen.queryByText('Toolbar')).toBeNull();
+    expect(screen.queryByTestId('pears-bulk')).toBeNull();
+    expect(screen.queryByTestId('pears-pager-range')).toBeNull();
+    expect(screen.queryByRole('checkbox')).toBeNull();
+    expect(screen.queryByRole('button', { name: /retry/i })).toBeNull();
+    expect(stale()).toBeNull();
+    expect(onForbiddenChange.mock.calls).toEqual([[true]]);
+  });
+
+  it('keeps the rows and the ticks when it fails for another reason', async () => {
+    const { calls, change, onForbiddenChange } = await start();
+    change({ refreshToken: 1 });
+    await fail(calls[1]!);
+    expect(within(table()).getAllByText(/^Pear \d/)).toHaveLength(3);
+    expect(screen.getByTestId('pears-table-select-p0')).toBeChecked();
+    expect(stale()).not.toBeNull();
+    expect(onForbiddenChange).not.toHaveBeenCalled();
+  });
+
+  it('draws the rows again, none of them ticked, once a later one succeeds', async () => {
+    const { calls, change, onForbiddenChange } = await start();
+    change({ refreshToken: 1 });
+    await fail(calls[1]!, REFUSAL);
+    change({ refreshToken: 2 });
+    expect(calls).toHaveLength(3);
+    await answer(calls[2]!, { rows: pears(3), total: 120 });
+    expect(within(table()).getAllByText(/^Pear \d/)).toHaveLength(3);
+    expect(screen.queryByTestId('pears-state-forbidden')).toBeNull();
+    expect(screen.getByTestId('pears-table-select-p0')).not.toBeChecked();
+    expect(screen.queryByTestId('pears-bulk')).toBeNull();
+    expect(screen.getByTestId('pears-pager-range')).toBeInTheDocument();
+    expect(onForbiddenChange.mock.calls).toEqual([[true], [false]]);
+    expect(calls).toHaveLength(3);
+  });
+});
