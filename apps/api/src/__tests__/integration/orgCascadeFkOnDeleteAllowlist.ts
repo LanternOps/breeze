@@ -433,3 +433,44 @@ export const ORG_CASCADE_FK_PRE_CLEARED: ReadonlyArray<OrgCascadeFkRef> = Object
   { childTable: 'software_deployments', constraint: 'software_deployments_created_by_users_id_fk', parentTable: 'users', reason: 'pre-cleared', allColumnsNullable: true },
   { childTable: 'user_sso_identities', constraint: 'user_sso_identities_user_id_users_id_fk', parentTable: 'users', reason: 'pre-cleared', allColumnsNullable: false },
 ]);
+
+/**
+ * Tables without an `org_id` whose rows SURVIVE an org erasure and only lose their
+ * link to it (`ON DELETE SET NULL`). The link was the one thing that said whose the
+ * row is, so afterwards nothing can find it again. Whoever adds such a table says
+ * here what becomes of its content.
+ *
+ *  - `deleted-with-parent`: a walk step deletes the rows in the transaction that
+ *    deletes the parent (`TICKET_MAIL_STEPS` in services/ticketMailErasure.ts).
+ *  - `kept`: the row is not the organization's content; `why` says so.
+ *
+ * Links to `users` are not listed: they name who did something, not whose it is.
+ * The test reads foreign keys. Links kept in a plain or json column are handled in
+ * services/ticketMailErasure.ts.
+ */
+export const ORG_ERASURE_DETACHED_TABLES: Readonly<Record<string, {
+  parents: readonly string[];
+  disposition: 'deleted-with-parent' | 'kept';
+  why: string;
+}>> = Object.freeze({
+  abuse_endpoint_fingerprints: {
+    parents: ['devices'],
+    disposition: 'kept',
+    why: 'Platform abuse corpus, readable by the system only. Its migration keeps it past the device and deletes it with the partner.',
+  },
+  abuse_script_hosts: {
+    parents: ['scripts'],
+    disposition: 'kept',
+    why: 'Platform abuse corpus, readable by the system only: a download host per partner. Deleted with the partner.',
+  },
+  auth_browser_transitions: {
+    parents: ['refresh_token_families'],
+    disposition: 'kept',
+    why: 'Sign-out state of a browser: digests and timestamps, no customer content.',
+  },
+  ticket_email_inbound: {
+    parents: ['tickets'],
+    disposition: 'deleted-with-parent',
+    why: 'Whole messages of the organization\'s tickets.',
+  },
+});

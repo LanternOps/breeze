@@ -13,6 +13,7 @@ import {
   evaluateSoftwarePolicyArming,
   hasArmedRemovalRule,
   matchArmedUninstallViolations,
+  removalRuleOfFinding,
   normalizeSoftwarePolicyRules,
   recordSoftwarePolicyAudit,
   SOFTWARE_POLICY_INSTALL_AUDIT_ACTIONS,
@@ -26,6 +27,7 @@ import {
 import type { ReadinessReason } from '../services/securityAgents/installerReadiness';
 import {
   createPolicyOwnedInstallDeployment,
+  hasPolicyOwnedInstallSince,
   hasUnfinishedPolicyOwnedInstall,
   resolvePolicyInstallTarget,
   type PolicyInstallSkipReason,
@@ -147,6 +149,12 @@ export type InstallRemediateDeviceJobData = {
    * incremented in SQL by the compliance worker, is authoritative.
    */
   attempt: number;
+  /**
+   * When the check that asked for this install read the device (ISO). The job
+   * may run before that check has committed its `last_checked`. Absent on jobs
+   * queued by an earlier version.
+   */
+  checkedAt?: string;
 };
 
 type SoftwareRemediationJobData = RemediateDeviceJobData | InstallRemediateDeviceJobData;
@@ -232,6 +240,14 @@ export function getSoftwareRemediationQueue(): Queue<SoftwareRemediationJobData>
   return softwareRemediationQueue;
 }
 
+const autoRemediationJobId = (policyId: string, deviceId: string) => `software-remediation-${policyId}-${deviceId}`;
+
+/** Whether the automatic uninstall job of this policy for this device is still on its way. */
+export async function isSoftwareRemediationQueued(policyId: string, deviceId: string): Promise<boolean> {
+  const job = await getSoftwareRemediationQueue().getJob(autoRemediationJobId(policyId, deviceId));
+  return job ? isReusableState(await job.getState()) : false;
+}
+
 function readCooldownMinutes(raw: unknown): number {
   if (!raw || typeof raw !== 'object') return DEFAULT_REMEDIATION_COOLDOWN_MINUTES;
   const options = raw as Record<string, unknown>;
@@ -285,6 +301,15 @@ async function readInFlightUninstallKeys(
   }
 
   return keys;
+}
+
+/** The first finding of each name and version. */
+function uniqueTitles<V extends { software?: { name?: string; version?: string | null } }>(violations: V[]): V[] {
+  const seen = new Set<string>();
+  return violations.filter(({ software }) => {
+    const key = normalizeSoftwareKey(software?.name?.trim() ?? '', software?.version ?? undefined);
+    return seen.has(key) ? false : Boolean(seen.add(key));
+  });
 }
 
 /** Exported for tests — the arming gate (#3543) is the last hop before an
@@ -603,29 +628,8 @@ export async function processRemediateDevice(data: RemediateDeviceJobData): Prom
 
   try {
     const rawViolations = Array.isArray(compliance.violations) ? compliance.violations : [];
-    const unauthorizedViolations: Array<{
-      type?: string;
-      software?: {
-        name?: string;
-        version?: string | null;
-        vendor?: string | null;
-      };
-    }> = [];
-    const seenViolationKeys = new Set<string>();
-    for (const violation of rawViolations) {
-      if (!violation || typeof violation !== 'object') continue;
-      const typed = violation as {
-        type?: string;
-        software?: { name?: string; version?: string | null; vendor?: string | null };
-      };
-      if (typed.type !== 'unauthorized') continue;
-      const softwareName = typed.software?.name?.trim();
-      if (!softwareName) continue;
-      const key = normalizeSoftwareKey(softwareName, typed.software?.version ?? undefined);
-      if (seenViolationKeys.has(key)) continue;
-      seenViolationKeys.add(key);
-      unauthorizedViolations.push(typed);
-    }
+    const unauthorizedViolations = rawViolations.filter((violation) =>
+      !!violation && violation.type === 'unauthorized' && !!violation.software?.name?.trim());
 
     if (unauthorizedViolations.length === 0) {
       await db
@@ -645,13 +649,15 @@ export async function processRemediateDevice(data: RemediateDeviceJobData): Prom
     }
 
     // #8959 W4a: what this job may uninstall. An automatic job acts on the
-    // violations an armed live rule matches (every one when the policy itself
-    // is armed); a verified manual job keeps today's meaning. Neither ever
+    // findings whose own rule is still live and armed; a verified manual job
+    // keeps today's meaning. Neither ever
     // targets the Breeze agent or Breeze Assist: the command queue refuses
     // those, so queueing one would only fail and use up the attempt budget.
-    const actionableViolations = trigger === 'manual'
+    // One uninstall per name and version, chosen after the arming: of two
+    // vendors of one title, the one whose rule is armed counts.
+    const actionableViolations = uniqueTitles(trigger === 'manual'
       ? unauthorizedViolations.filter((violation) => !isProtectedSoftwareTitle(violation.software?.name ?? ''))
-      : matchArmedUninstallViolations(policy, policyRules, unauthorizedViolations);
+      : matchArmedUninstallViolations(policy, policyRules, unauthorizedViolations));
     if (actionableViolations.length === 0) {
       const protectedNames = unauthorizedViolations
         .map((violation) => violation.software?.name?.trim() ?? '')
@@ -718,6 +724,9 @@ export async function processRemediateDevice(data: RemediateDeviceJobData): Prom
       }
 
       dispatchAttempted = true;
+      // What the claim judges the uninstall by when its device is ready
+      // (softwareUninstallRevalidation.ts). The agent reads name and version.
+      const rule = removalRuleOfFinding(violation);
       try {
         await queueCommand(
           data.deviceId,
@@ -725,6 +734,9 @@ export async function processRemediateDevice(data: RemediateDeviceJobData): Prom
           {
             name: softwareName,
             version: softwareVersion,
+            vendor: violation.software?.vendor ?? null,
+            catalogId: violation.software?.catalogId ?? null,
+            ...(rule === undefined ? {} : { rule }),
             policyId: policy.id,
             complianceStatusId: compliance.id,
             source: 'software_policy',
@@ -823,7 +835,7 @@ export async function processRemediateDevice(data: RemediateDeviceJobData): Prom
       actor: 'system',
       details: {
         policyName: policy.name,
-        unauthorizedViolations: unauthorizedViolations.length,
+        unauthorizedViolations: uniqueTitles(unauthorizedViolations).length,
         commandsQueued,
         skippedInFlight,
         errors: remediationErrors,
@@ -1172,6 +1184,16 @@ async function admitRemediateDeviceInstall(
       .update(softwareComplianceStatus)
       .set({ installRemediationStatus: 'pending', lastInstallRemediationAttempt: now })
       .where(eq(softwareComplianceStatus.id, compliance.id));
+    return nothing;
+  }
+
+  // The violations below are those of the last check. An install created since
+  // then already served them, however it ended: only the next check can say that
+  // something is still missing. This is a job that was delivered again.
+  const askedAt = Date.parse(data.checkedAt ?? '') || 0;
+  const checkedAt = new Date(Math.max(compliance.lastChecked.getTime(), askedAt));
+  if (await hasPolicyOwnedInstallSince(policy.id, data.deviceId, checkedAt)) {
+    recordSoftwareRemediationDecision('install_already_served');
     return nothing;
   }
 
@@ -1549,7 +1571,7 @@ export async function scheduleSoftwareRemediation(
     // authorization to) an older auto job sharing the (policy, device) key.
     const jobId = trigger === 'manual'
       ? `software-remediation-manual-${manualRequestId}`
-      : `software-remediation-${policyId}-${deviceId}`;
+      : autoRemediationJobId(policyId, deviceId);
     const existing = await queue.getJob(jobId);
     if (existing) {
       const state = await existing.getState();
@@ -1606,7 +1628,8 @@ export type InstallRemediationTarget = {
 export async function scheduleSoftwareInstallRemediation(
   policyId: string,
   targets: InstallRemediationTarget[],
-  generation: number
+  generation: number,
+  checkedAt: Date
 ): Promise<string[]> {
   const queue = getSoftwareRemediationQueue();
   const enqueued: string[] = [];
@@ -1660,6 +1683,7 @@ export async function scheduleSoftwareInstallRemediation(
         catalogIds,
         generation,
         attempt: target.attempt,
+        checkedAt: checkedAt.toISOString(),
       },
       {
         jobId,

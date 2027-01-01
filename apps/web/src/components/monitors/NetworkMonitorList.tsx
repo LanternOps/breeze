@@ -17,13 +17,17 @@ import {
 } from 'lucide-react';
 import { fetchWithAuth } from '../../stores/auth';
 import { useOrgStore } from '../../stores/orgStore';
+import { useLive } from '../../hooks/useLive';
+import { useOrgScope } from '../../hooks/useOrgScope';
 import NetworkCheckConversionBanner from './NetworkCheckConversionBanner';
 import { navigateTo } from '@/lib/navigation';
 import { ActionError, runAction } from '../../lib/runAction';
 import MonitorDetailModal from './MonitorDetailModal';
 import { showToast } from '../shared/Toast';
-import { LoadErrorState, MissingValue, NoMatchState, StateRegion, loadErrorFromStatus, loadErrorFromThrown, type LoadError } from '../shared/states';
+import { LoadErrorState, LoadingState, MissingValue, NoMatchState, StateRegion, loadErrorFromStatus, loadErrorFromThrown, type LoadError } from '../shared/states';
 import { EmptyState } from '../shared/EmptyState';
+import { OrgLoadFailedState } from '../shared/OrgLoadFailedState';
+import { OrgRequiredState } from '../shared/OrgRequiredState';
 import { EntityLink } from '../shared/EntityLink';
 import { FilterSelect } from '../shared/FilterSelect';
 import { formatLastSeen } from '../../lib/formatTime';
@@ -79,6 +83,8 @@ type CheckedAsset = { id: string; label?: string | null; hostname: string | null
 
 type NetworkMonitorListProps = {
   assetId?: string | null;
+  /** The asset was cleared here. */
+  onClearAsset?: () => void;
   /** Only the checks at this site (#14512). */
   siteId?: string;
   /** Drops the site filter; offered when the site has nothing to show. */
@@ -87,9 +93,10 @@ type NetworkMonitorListProps = {
 
 const NO_MONITORS: NetworkMonitor[] = [];
 
-export default function NetworkMonitorList({ assetId, siteId, onClearSite }: NetworkMonitorListProps) {
-  const { t } = useTranslation('common');
+export default function NetworkMonitorList({ assetId, onClearAsset, siteId, onClearSite }: NetworkMonitorListProps) {
+  const { t } = useTranslation(['common', 'networkAssets']);
   const { currentOrgId, sites } = useOrgStore();
+  const orgScope = useOrgScope();
   // The rows of the last read that answered, and the question it answered. Null until one did.
   const [loaded, setLoaded] = useState<{ query: string; rows: NetworkMonitor[] } | null>(null);
   const monitors = loaded?.rows ?? NO_MONITORS;
@@ -111,8 +118,16 @@ export default function NetworkMonitorList({ assetId, siteId, onClearSite }: Net
   const readSeq = useRef(0);
   const rowsScope = useRef(`${currentOrgId}|${siteId}`);
 
+  // The checks are those of one organization, or of one asset, whose organization the API finds itself.
+  const mayRead = orgScope.status !== 'empty' && (currentOrgId !== null || filterAssetId !== null);
+
   const fetchMonitors = useCallback(async () => {
     const seq = ++readSeq.current;
+    if (!mayRead) {
+      setLoaded(null);
+      setLoadError(null);
+      return;
+    }
     const rowsFor = `${currentOrgId}|${siteId}`;
     if (rowsScope.current !== rowsFor) {
       rowsScope.current = rowsFor;
@@ -139,11 +154,14 @@ export default function NetworkMonitorList({ assetId, siteId, onClearSite }: Net
       // A failed refresh keeps its rows; the rows of another filter do not answer this one.
       setLoaded((prev) => (prev?.query === qs ? prev : null));
     }
-  }, [filterAssetId, currentOrgId, siteId, filterType, filterStatus]);
+  }, [mayRead, filterAssetId, currentOrgId, siteId, filterType, filterStatus]);
   // A refresh after an action reads the list as it is by then, not as it was when the action started.
   const refetchMonitors = useRef(fetchMonitors);
   refetchMonitors.current = fetchMonitors;
-  const refreshAfterAction = useCallback(() => void refetchMonitors.current(), []);
+  const live = useLive();
+  const refreshAfterAction = useCallback(() => {
+    if (live.current) void refetchMonitors.current();
+  }, [live]);
 
   useEffect(() => {
     fetchMonitors();
@@ -202,6 +220,14 @@ export default function NetworkMonitorList({ assetId, siteId, onClearSite }: Net
 
   const newCheck = () => void navigateTo(`/alerts/monitors/new#kind=network_check${filterAssetId ? `&assetId=${encodeURIComponent(filterAssetId)}` : ''}`);
 
+  if (!mayRead) {
+    if (orgScope.status === 'error') return <OrgLoadFailedState error={orgScope.error} />;
+    if (orgScope.status === 'loading') {
+      return <LoadingState layout="block" label={t('longTail.monitors.NetworkMonitorList.loading')} testId="network-monitors-loading" />;
+    }
+    return <OrgRequiredState description={t('networkAssets:pages.chooseOrgForTab')} />;
+  }
+
   return (
     <div className="space-y-4">
       {/* Counts and converts the whole organization, so not beside a list narrowed to one asset or site. */}
@@ -213,7 +239,10 @@ export default function NetworkMonitorList({ assetId, siteId, onClearSite }: Net
           <span className="text-muted-foreground">{t('longTail.monitors.NetworkMonitorList.assetFilter')}</span>
           <button
             type="button"
-            onClick={() => setFilterAssetId(null)}
+            onClick={() => {
+              setFilterAssetId(null);
+              onClearAsset?.();
+            }}
             className="text-primary underline-offset-2 hover:underline"
           >
             {t('common:actions.clear')}

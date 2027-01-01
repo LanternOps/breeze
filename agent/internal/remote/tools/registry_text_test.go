@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"strings"
 	"testing"
+	"time"
 	"unicode/utf16"
 )
 
@@ -115,5 +116,15 @@ func TestRegistryValueIsExact(t *testing.T) {
 				t.Errorf("exact = %v, want %v", got, tc.want)
 			}
 		})
+	}
+}
+
+func TestRegistryTimeText(t *testing.T) {
+	at := time.Date(2026, 11, 16, 14, 3, 9, 500, time.FixedZone("", 3*3600))
+	if got := registryTimeText(at); got != "2026-11-16T11:03:09Z" {
+		t.Errorf("time = %q", got)
+	}
+	if got := registryTimeText(time.Unix(filetimeZero, 0)); got != "" {
+		t.Errorf("a key without a time = %q, want none", got)
 	}
 }

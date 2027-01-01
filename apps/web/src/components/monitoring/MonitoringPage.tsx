@@ -1,9 +1,10 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useId, useRef, useState } from 'react';
 import { usePageHistory } from '@/lib/usePageHistory';
 import { useTranslation } from 'react-i18next';
 import { Activity, FileText, Network, Plus } from 'lucide-react';
 import { useHashState } from '@/lib/useHashState';
 import { navigateTo } from '@/lib/navigation';
+import { useOrgScope } from '@/hooks/useOrgScope';
 import { useSiteFromHash, type SiteFromHashOptions } from '@/hooks/useSiteFromHash';
 import { useOrgStore } from '@/stores/orgStore';
 import { replaceUrl } from '@/lib/replaceUrl';
@@ -12,10 +13,10 @@ import { PageHeader } from '../shared/PageHeader';
 import SiteScopeChip from '../shared/SiteScopeChip';
 import {
   MONITORING_TABS,
+  monitoringShowingNewAsset,
   monitoringWithoutSite,
   parseMonitoringHash,
   parseMonitoringSite,
-  writeMonitoringFilters,
   writeMonitoringHash,
   type MonitoringTab,
   type MonitoringView,
@@ -40,8 +41,24 @@ const parseTab = (hash: string): MonitoringTab => parseMonitoringHash(hash).tab;
 const SITE_FROM_HASH: SiteFromHashOptions = {
   parse: parseMonitoringSite,
   withoutSite: monitoringWithoutSite,
-  keepAcrossOrgSwitch: (hash) => hash,
+  // Without a site only the view: a prompt that asks for an organization leads back to its own tab.
+  // The filters stay behind, since they can name what another organization does not have.
+  keepAcrossOrgSwitch: (hash) => {
+    if (parseMonitoringSite(hash) !== null) return hash;
+    const { tab, addingAsset } = parseMonitoringHash(hash);
+    return addingAsset ? 'add-network-asset' : tab;
+  },
+  keepWithoutSite: true,
 };
+
+/** Takes `?assetId=` off the address, so that a switch or a reload does not bring the asset back. */
+function dropAssetFromAddress(): void {
+  const { pathname, search, hash } = window.location;
+  const params = new URLSearchParams(search);
+  if (!params.has('assetId')) return;
+  params.delete('assetId');
+  replaceUrl(`${pathname}${params.size > 0 ? `?${params}` : ''}${hash}`);
+}
 
 /** Open a view of the page and keep the rest of the hash (the site). */
 function openView(view: MonitoringView): void {
@@ -50,10 +67,14 @@ function openView(view: MonitoringView): void {
 
 export default function MonitoringPage() {
   usePageHistory();
-  const { t } = useTranslation('common');
+  const { t } = useTranslation(['common', 'networkAssets']);
   // SSR-safe hash tab (#2421): starts at the default, adopts the hash post-mount.
   const [activeTab, setActiveTab] = useHashState<MonitoringTab>('assets', parseTab);
   const currentOrgId = useOrgStore((state) => state.currentOrgId);
+  const orgScope = useOrgScope();
+  // An asset is added to one organization: with none chosen the button says so.
+  const addNeedsOrg = orgScope.scope === 'all' || orgScope.status === 'empty';
+  const addReasonId = useId();
   const [selectedTemplateId, setSelectedTemplateId] = useState<string | undefined>(undefined);
   // A template with unsaved changes stays mounted, hidden, while another tab is open.
   const [templateDirty, setTemplateDirty] = useState(false);
@@ -94,6 +115,17 @@ export default function MonitoringPage() {
     assetTab.current = activeTab;
   }, [activeTab]);
 
+  const clearAsset = useCallback(() => {
+    setInitialAssetId(null);
+    dropAssetFromAddress();
+  }, []);
+  // Another organization chosen by hand: the asset is not one of its own. The first choice of the header,
+  // and that of a site in the hash, are not such a change. In the store's own turn, before the switch reads the address.
+  useEffect(() => useOrgStore.subscribe((now, before) => {
+    if (now.currentOrgId === before.currentOrgId || (before.currentOrgId === null && !before.allOrgs)) return;
+    if (parseMonitoringSite(window.location.hash) === null) clearAsset();
+  }), [clearAsset]);
+
   const tabLabels: Record<MonitoringTab, string> = {
     assets: t('longTail.monitoring.MonitoringPage.tabs.assets'),
     results: t('longTail.monitoring.MonitoringPage.tabs.results'),
@@ -123,14 +155,20 @@ export default function MonitoringPage() {
               <button
                 type="button"
                 data-testid="monitoring-page-add-network-asset"
+                // Not `disabled`: the reason must be found with the keyboard too.
+                aria-disabled={addNeedsOrg || undefined}
+                aria-describedby={addNeedsOrg ? addReasonId : undefined}
+                title={addNeedsOrg ? t('networkAssets:pages.chooseOrgToAdd') : undefined}
                 onClick={() => {
+                  if (addNeedsOrg) return;
                   openView('add-network-asset');
                   setShowAddNetworkAsset(true);
                 }}
-                className="flex shrink-0 items-center gap-2 rounded-md bg-primary px-4 py-2 text-sm font-medium text-primary-foreground transition hover:bg-primary/90"
+                className="flex shrink-0 items-center gap-2 rounded-md bg-primary px-4 py-2 text-sm font-medium text-primary-foreground transition hover:bg-primary/90 aria-disabled:cursor-not-allowed aria-disabled:opacity-50 aria-disabled:hover:bg-primary"
               >
                 <Plus className="h-4 w-4" />
                 {t('devices:devicesPage.addMenu.addNetworkAsset')}
+                {addNeedsOrg && <span id={addReasonId} hidden>{t('networkAssets:pages.chooseOrgToAdd')}</span>}
               </button>
             )}
             {activeTab === 'results' && (
@@ -167,6 +205,12 @@ export default function MonitoringPage() {
 
       {activeTab === 'assets' && canRead && (
         <div {...panel('assets')}>
+          {/* The address of the add form, without an organization to add to. */}
+          {showAddNetworkAsset && orgScope.scope === 'all' && (
+            <p role="status" data-testid="monitoring-add-needs-org" className="mb-4 rounded-md border bg-muted/20 px-4 py-2 text-sm text-muted-foreground">
+              {t('networkAssets:pages.chooseOrgToAdd')}
+            </p>
+          )}
           <MonitoringAssetsDashboard
             key={createdAssetId ?? 'initial'}
             initialAssetId={initialAssetId}
@@ -179,7 +223,7 @@ export default function MonitoringPage() {
 
       {activeTab === 'results' && canRead && (
         <div {...panel('results')}>
-          <NetworkMonitorList assetId={initialAssetId} siteId={siteId} onClearSite={removeSite} />
+          <NetworkMonitorList assetId={initialAssetId} onClearAsset={clearAsset} siteId={siteId} onClearSite={removeSite} />
         </div>
       )}
 
@@ -211,11 +255,11 @@ export default function MonitoringPage() {
       <AddNetworkAssetModal
         // Keyed: a site chosen under one organization or filter never carries over to another.
         key={`${currentOrgId ?? ''}:${siteId ?? ''}`}
-        isOpen={showAddNetworkAsset && orgSettled}
+        isOpen={showAddNetworkAsset && orgSettled && currentOrgId !== null}
         defaultSiteId={siteId}
         onCreated={(id) => {
           const { pathname, search, hash } = window.location;
-          replaceUrl(`${pathname}${search}${writeMonitoringFilters(hash, { all: '1', state: '', type: '', q: '' })}`);
+          replaceUrl(`${pathname}${search}${monitoringShowingNewAsset(hash)}`);
           setCreatedAssetId(id);
         }}
         onClose={() => {

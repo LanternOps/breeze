@@ -12,7 +12,7 @@ import { orgAgnosticListHash } from "@/lib/useListUrlState";
 import { fetchWithAuth, useAuthStore } from "../../stores/auth";
 import { useOrgStore } from "../../stores/orgStore";
 import { useTranslation } from "react-i18next";
-import { i18n } from "@/lib/i18n";
+import { i18n, syncDocumentLocaleMetadata, TITLE_KEY_META_NAME } from "@/lib/i18n";
 import { showToast } from "../shared/Toast";
 import { Drawer } from "../shared/Drawer";
 import { ConfirmDialog } from "../shared/ConfirmDialog";
@@ -147,6 +147,11 @@ export default function ConfigPolicyDetailPage({
   const onCreatedRef = useRef<(row: CreatedPolicy) => void>(() => {});
   const draftApi = usePolicyDraft({ enabled: isCreatePage, onCreated: (row) => onCreatedRef.current(row) });
   const id = policyId ?? draftApi.createdId ?? undefined;
+  // For callbacks that outlive the render that made them: the save that creates
+  // the policy began when there was no id yet (#13795). onCreated sets it at
+  // once, as the feature's save can be answered before the next render.
+  const idRef = useRef(id);
+  if (id) idRef.current = id;
   const createMode = !id;
   const organizations = useOrgStore((s) => s.organizations);
   const currentOrgId = useOrgStore((s) => s.currentOrgId);
@@ -371,6 +376,7 @@ export default function ConfigPolicyDetailPage({
   const canCopy =
     !createMode && viewer.reason !== "no_write_permission" && viewer.reason !== "site_restricted";
   onCreatedRef.current = (row: CreatedPolicy) => {
+    idRef.current = row.id;
     setPolicy({
       id: row.id,
       name: row.name,
@@ -387,6 +393,11 @@ export default function ConfigPolicyDetailPage({
     });
     // The page is the new policy's page now; a reload must open it, not /new.
     window.history.replaceState(window.history.state, "", `/configuration-policies/${row.id}#${shownRef.current}`);
+    // Its browser title too, which the server rendered for /new.
+    document
+      .querySelector(`meta[name="${TITLE_KEY_META_NAME}"]`)
+      ?.setAttribute("content", "titles.configurationPoliciesDetail");
+    syncDocumentLocaleMetadata();
   };
   const createApi = useMemo<PolicyCreateApi | null>(
     () =>
@@ -605,11 +616,11 @@ export default function ConfigPolicyDetailPage({
       // Creating a Backup link also attaches the built-in backup monitors
       // server-side (#13261): re-read the links so Monitors is not left Not
       // set, with its next save POSTing into a 409 (#13380).
-      if (link && featureType === "backup") void fetchFeatureLinks(id);
+      if (link && featureType === "backup") void fetchFeatureLinks(idRef.current);
       // The features in effect may have changed: re-count who wins them.
       reloadPrecedence();
     },
-    [reloadPrecedence, fetchFeatureLinks, id],
+    [reloadPrecedence, fetchFeatureLinks],
   );
   // Activate needs an applies-to decision while the policy applies nowhere
   // (W03d C3). An unknown summary is not "applies nowhere".

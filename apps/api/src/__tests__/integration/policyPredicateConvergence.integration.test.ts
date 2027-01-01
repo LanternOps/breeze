@@ -1588,19 +1588,41 @@ describe('converge procedure', () => {
     expect(await ledgerRows(LEDGER_NAMES)).toEqual(ledgerBefore);
   });
 
-  describe('the listed organizations, device custom field value and device patch tables', () => {
-    const REAL = ['public.device_custom_field_values', 'public.device_patches', 'public.organizations'];
-    const REAL_NAMES = ['device_custom_field_values', 'device_patches', 'organizations'];
+  describe('the listed organizations, device custom field value, device patch, network asset, alert, ticket, device vulnerability, device detail and notification tables', () => {
+    const REAL_NAMES = [
+      'alerts', 'device_custom_field_values', 'device_group_memberships', 'device_hardware', 'device_network',
+      'device_patches', 'device_reliability', 'device_vulnerabilities', 'discovered_assets', 'discovery_jobs',
+      'discovery_profiles', 'network_monitors', 'organizations', 'remote_sessions', 'script_executions',
+      'security_status', 'sites', 'snmp_devices', 'tickets', 'user_notifications',
+    ];
+    const REAL = REAL_NAMES.map((n) => `public.${n}`);
+    // Four policies on each table call the helper, on network_monitors and user_notifications one.
+    const REAL_POLICIES = (REAL.length - 2) * 4 + 2;
     const oneArg = (col: string) => `public.breeze_has_org_access(${col})`;
     const threeArg = (col: string) => `public.breeze_has_org_access(${col}, ( SELECT public.breeze_current_scope() AS breeze_current_scope), ( SELECT public.breeze_accessible_org_ids() AS breeze_accessible_org_ids))`;
-    // The four policies of each table, as pg_get_expr prints them under a pinned search path.
+    // Every policy of each table, as pg_get_expr prints them under a pinned search path.
     const textOf = (form: (col: string) => string) => REAL.flatMap((tbl) => {
+      if (tbl === 'public.network_monitors') {
+        // Only the organization part names the org-access helper; the system
+        // and partner parts, and the partner-wide select policy, stay as they are.
+        const e = `((public.breeze_current_scope() = 'system'::text) OR ((org_id IS NOT NULL) AND ${form('org_id')}) OR ((partner_id IS NOT NULL) AND public.breeze_has_partner_access(partner_id)))`;
+        return [
+          { tbl, name: 'network_monitors_isolation', qual: e, with_check: e },
+          { tbl, name: 'network_monitors_partner_wide_select', qual: '((org_id IS NULL) AND (partner_id = public.breeze_current_partner_id()))', with_check: null },
+        ];
+      }
+      if (tbl === 'public.user_notifications') {
+        // Only the organization part changes; the system and user parts stay as they are.
+        const e = `((public.breeze_current_scope() = 'system'::text) OR ((user_id = public.breeze_current_user_id()) AND ((org_id IS NULL) OR ${form('org_id')})))`;
+        return [{ tbl, name: 'user_notifications_user_isolation', qual: e, with_check: e }];
+      }
       const e = form(tbl === 'public.organizations' ? 'id' : 'org_id');
+      const prefix = tbl === 'public.device_vulnerabilities' ? 'device_vulnerabilities' : 'breeze_org_isolation';
       return [
-        { tbl, name: 'breeze_org_isolation_delete', qual: e, with_check: null },
-        { tbl, name: 'breeze_org_isolation_insert', qual: null, with_check: e },
-        { tbl, name: 'breeze_org_isolation_select', qual: e, with_check: null },
-        { tbl, name: 'breeze_org_isolation_update', qual: e, with_check: e },
+        { tbl, name: `${prefix}_delete`, qual: e, with_check: null },
+        { tbl, name: `${prefix}_insert`, qual: null, with_check: e },
+        { tbl, name: `${prefix}_select`, qual: e, with_check: null },
+        { tbl, name: `${prefix}_update`, qual: e, with_check: e },
       ];
     });
     let startedConverted: boolean;
@@ -1620,7 +1642,7 @@ describe('converge procedure', () => {
       };
       await step(() => call(REAL, { form: startedConverted ? 'per_statement' : 'per_row', budget: '1 minute' }));
       await step(() => restoreLedger());
-      await step(async () => expect(await remaining(REAL)).toBe(startedConverted ? 0 : 12));
+      await step(async () => expect(await remaining(REAL)).toBe(startedConverted ? 0 : REAL_POLICIES));
       expect(errors).toEqual([]);
     });
 
@@ -1634,16 +1656,16 @@ describe('converge procedure', () => {
 
       const notices = await call(REAL);
       expect(notices).toEqual([expect.stringMatching(SUMMARY)]);
-      expect(summary(notices)).toEqual({ converted: 3, skipped: 0, remaining: 0 });
+      expect(summary(notices)).toEqual({ converted: REAL.length, skipped: 0, remaining: 0 });
       expect(await storedText(REAL)).toEqual(textOf(threeArg));
       expect(await remaining(REAL)).toBe(0);
-      expect(await convertedCount(REAL)).toBe(12);
+      expect(await convertedCount(REAL)).toBe(REAL_POLICIES);
 
       const ledger = await ledgerRows(REAL_NAMES);
       expect(ledger.map((r) => ({
         table: r.table_name, policy: r.policy_name, state: r.state, qual: r.original_qual,
         withCheck: r.original_with_check, hashed: /^[0-9a-f]{64}$/.test(r.installed_hash ?? ''), sqlstate: r.last_sqlstate,
-      }))).toEqual(textOf(oneArg).map((t) => ({
+      }))).toEqual(textOf(oneArg).filter((t) => t.name !== 'network_monitors_partner_wide_select').map((t) => ({
         table: t.tbl.replace('public.', ''), policy: t.name, state: 'per_statement', qual: t.qual,
         withCheck: t.with_check, hashed: true, sqlstate: null,
       })).sort((a, b) => (a.table + a.policy).localeCompare(b.table + b.policy)));
@@ -1651,7 +1673,7 @@ describe('converge procedure', () => {
 
     it('per_row restores their policies byte for byte', async () => {
       await call(REAL);
-      expect(summary(await call(REAL, { form: 'per_row' }))).toEqual({ converted: 3, skipped: 0, remaining: 0 });
+      expect(summary(await call(REAL, { form: 'per_row' }))).toEqual({ converted: REAL.length, skipped: 0, remaining: 0 });
       expect(await storedText(REAL)).toEqual(textOf(oneArg));
       expect(await convertedCount(REAL)).toBe(0);
     });

@@ -315,6 +315,85 @@ func TestPrincipalDeferredRoutePreservesBudget(t *testing.T) {
 	}
 }
 
+// #14414: an outage longer than the credential used up the hourly budget, so
+// Assist stayed without a credential for up to 45 minutes after the server was
+// back.
+func TestPrincipalOutageKeepsBudgetAndEndsWithTheHeartbeat(t *testing.T) {
+	outages := map[string]func(*http.Request) (*http.Response, error){
+		"no connection": func(*http.Request) (*http.Response, error) { return nil, errors.New("dial tcp: i/o timeout") },
+	}
+	// 520 to 524 and 530 are Cloudflare's own.
+	for _, status := range []int{502, 503, 504, 520, 521, 522, 523, 524, 530} {
+		outages[fmt.Sprintf("proxy answers %d", status)] = func(r *http.Request) (*http.Response, error) {
+			return failoverResponse(r, status, "origin is down"), nil
+		}
+	}
+	for name, down := range outages {
+		t.Run(name, func(t *testing.T) {
+			h := newPrincipalHarness(t)
+			calls, up := 0, false
+			principalHTTPFixture(h, func(r *http.Request) (*http.Response, error) {
+				calls++
+				if !up {
+					return down(r)
+				}
+				return failoverResponse(r, 201, fmt.Sprintf(`{"issuanceId":"iss-%d","token":"brz_p_x%d","expiresAt":%q}`,
+					calls, calls, time.Now().Add(time.Hour).UTC().Format(time.RFC3339))), nil
+			})
+			h.addSession(t, "a", 1, "alice")
+			h.m.setMintAllowed(true)
+			for range 4 * 60 {
+				h.advance(30 * time.Second)
+			}
+			if len(h.m.attempts) != 0 || len(h.m.ownerStates["alice"].attempts) != 0 {
+				t.Fatal("unanswered requests used the hourly budget")
+			}
+			if calls > 30 {
+				t.Fatalf("%d requests in two hours: the backoff is gone", calls)
+			}
+
+			// Just after a failed try the next one is five minutes away.
+			for before := calls; calls == before; {
+				h.advance(time.Second)
+			}
+			up = true
+			before := calls
+			h.advance(time.Second)
+			if calls != before {
+				t.Fatal("retried without a sign that the server is back")
+			}
+			hb := &Heartbeat{principalTokens: h.m, hbConsecutiveFailures: 3}
+			hb.resetHeartbeatFailures()
+			h.advance(0)
+			if calls != before+1 || h.m.leases["alice"].token == nil {
+				t.Fatalf("requests after the server came back = %d, want one that succeeds", calls-before)
+			}
+		})
+	}
+}
+
+func TestPrincipalRecoveryKeepsOtherWaits(t *testing.T) {
+	for name, answer := range map[string]int{"refused": 401, "rate limited": 429} {
+		t.Run(name, func(t *testing.T) {
+			h := newPrincipalHarness(t)
+			calls := 0
+			principalHTTPFixture(h, func(r *http.Request) (*http.Response, error) {
+				calls++
+				return failoverResponse(r, answer, `{}`), nil
+			})
+			h.addSession(t, "a", 1, "alice")
+			h.m.setMintAllowed(true)
+			h.m.reconcile()
+			hb := &Heartbeat{principalTokens: h.m, hbConsecutiveFailures: 1}
+			hb.resetHeartbeatFailures()
+			h.advance(time.Second)
+			if calls != 1 || len(h.m.attempts) != 1 {
+				t.Fatalf("calls=%d attempts=%d, want the answered request to count and its wait to stay", calls, len(h.m.attempts))
+			}
+		})
+	}
+}
+
 func TestPrincipalRefreshHeadroomRequiresLiveCredential(t *testing.T) {
 	h := newPrincipalHarness(t)
 	l := &principalLease{owner: principalOwner{key: "alice"}}

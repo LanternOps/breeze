@@ -7,9 +7,10 @@
  *
  * - catalog rows are written in one deterministic order, sorted by the conflict
  *   key `(source, external_id)`, whatever order the agent sent them in;
- * - a row that already exists is touched with a conditional UPDATE that matches
- *   only when a column would change (an unchanged row is neither rewritten nor
- *   row-locked), and the insert path's `ON CONFLICT DO UPDATE` carries the same
+ * - a row the pre-read shows to be up to date gets no statement; any other
+ *   existing row is touched with a conditional UPDATE that matches only when a
+ *   column would change (an unchanged row is neither rewritten nor row-locked),
+ *   and the insert path's `ON CONFLICT DO UPDATE` carries the same
  *   no-change guard.
  *
  * Real-Postgres behaviour (no deadlock, no lock, no rewrite) is covered by
@@ -44,6 +45,7 @@ const tables = vi.hoisted(() => ({
     requiresReboot: 'patches.requiresReboot',
     downloadSizeMb: 'patches.downloadSizeMb',
     vendor: 'patches.vendor',
+    curatedCatalogId: 'patches.curatedCatalogId',
     packageId: 'patches.packageId',
     version: 'patches.version',
     osTypes: 'patches.osTypes',
@@ -86,6 +88,7 @@ const sqlMock = vi.hoisted(() => Object.assign(
 vi.mock('drizzle-orm', () => ({
   eq: (left: unknown, right: unknown) => ({ op: 'eq', left, right }),
   and: (...conds: unknown[]) => ({ op: 'and', conds }),
+  inArray: (left: unknown, right: unknown) => ({ op: 'inArray', left, right }),
   sql: sqlMock,
 }));
 
@@ -93,6 +96,7 @@ vi.mock('../../db', () => ({
   db: {
     select: vi.fn(),
     transaction: vi.fn(),
+    execute: vi.fn(),
     delete: vi.fn(() => ({ where: vi.fn().mockResolvedValue(undefined) })),
   },
   runOutsideDbContext: vi.fn((fn: () => unknown) => fn()),
@@ -108,6 +112,8 @@ vi.mock('../../db/schema', () => ({
     enumValues: ['critical', 'important', 'moderate', 'low', 'unknown'],
   },
 }));
+
+vi.mock('../../services/patchCompliance/store', () => ({ recordPatchReport: vi.fn(async () => undefined) }));
 
 vi.mock('../../services/auditEvents', () => ({
   writeAuditEvent: vi.fn(),
@@ -131,7 +137,7 @@ vi.mock('./helpers', () => ({
 
 function selectRows(rows: unknown[]) {
   return Object.assign(Promise.resolve(rows), {
-    limit: vi.fn().mockResolvedValue(rows),
+    limit: vi.fn(() => Object.assign(Promise.resolve(rows), { for: vi.fn().mockResolvedValue(rows) })),
   });
 }
 
@@ -141,7 +147,7 @@ type CatalogOp =
   | { kind: 'insert'; key: string; config: { set: Record<string, unknown>; setWhere?: unknown } }
   | { kind: 'update'; key: string; set: Record<string, unknown>; where: unknown };
 
-type ExistingRow = { id: string; source: string; externalId: string; version: string | null };
+type ExistingRow = { id: string; source: string; externalId: string; version: string | null; osTypes: string[] };
 
 /**
  * A transaction double that records every statement against `patches` and
@@ -152,7 +158,7 @@ type ExistingRow = { id: string; source: string; externalId: string; version: st
  */
 function mockCatalogTx(existing: ExistingRow[] = [], insertReturnsNothing: string[] = []) {
   const ops: CatalogOp[] = [];
-  const deviceLinks: string[] = [];
+  const deviceStatements: string[][] = [];
   const deviceSets: Array<Record<string, unknown>> = [];
   const keyById = new Map(existing.map((row) => [row.id, `${row.source}:${row.externalId}`]));
 
@@ -188,18 +194,19 @@ function mockCatalogTx(existing: ExistingRow[] = [], insertReturnsNothing: strin
       })),
     })),
     insert: vi.fn((table) => ({
-      values: vi.fn((values: Record<string, unknown>) => ({
+      values: vi.fn((written: Record<string, unknown> | Array<Record<string, unknown>>) => ({
         onConflictDoUpdate: vi.fn((config: { set: Record<string, unknown>; setWhere?: unknown }) => {
           if (table === patches) {
+            const values = written as Record<string, unknown>;
             const key = `${values.source}:${values.externalId}`;
             ops.push({ kind: 'insert', key, config });
             keyById.set(`new-${values.externalId}`, key);
             const rows = insertReturnsNothing.includes(key)
               ? []
-              : [{ id: `new-${values.externalId}`, version: values.version ?? null }];
+              : [{ id: `new-${values.externalId}`, version: values.version ?? null, osTypes: values.osTypes ?? null }];
             return { returning: vi.fn().mockResolvedValue(rows) };
           }
-          deviceLinks.push(values.patchId as string);
+          deviceStatements.push((written as Array<{ patchId: string }>).map((row) => row.patchId));
           deviceSets.push(config.set);
           return Object.assign(Promise.resolve(undefined), {
             returning: vi.fn().mockResolvedValue([]),
@@ -209,7 +216,7 @@ function mockCatalogTx(existing: ExistingRow[] = [], insertReturnsNothing: strin
     })),
   };
   vi.mocked(db.transaction).mockImplementation(async (fn) => fn(tx as unknown as Parameters<typeof fn>[0]));
-  return { tx, ops, deviceLinks, deviceSets };
+  return { tx, ops, deviceStatements, deviceSets };
 }
 
 function mountRoutes() {
@@ -288,30 +295,31 @@ describe('agent patch reports — shared catalog writes (#13150)', () => {
   });
 
   it('pending report: writes catalog rows in (source, external_id) order whatever order the agent sent', async () => {
-    const { ops, deviceLinks } = mockCatalogTx();
+    const { ops, deviceStatements } = mockCatalogTx();
     const res = await put('/patches/pending', { patches: SHUFFLED });
 
     expect(res.status).toBe(200);
     expect(catalogWriteKeys(ops)).toEqual(SORTED_KEYS);
-    // device_patches rows follow the same order.
-    expect(deviceLinks).toEqual(['new-KB5000001', 'new-KB5000002', 'new-pkg.alpha', 'new-pkg.beta']);
+    // device_patches rows follow the same order, in one statement.
+    expect(deviceStatements).toEqual([['new-KB5000001', 'new-KB5000002', 'new-pkg.alpha', 'new-pkg.beta']]);
   });
 
   it('installed report: writes catalog rows in (source, external_id) order whatever order the agent sent', async () => {
-    const { ops, deviceLinks } = mockCatalogTx();
+    const { ops, deviceStatements } = mockCatalogTx();
     const res = await put('/patches/installed', { installed: SHUFFLED });
 
     expect(res.status).toBe(200);
     expect(catalogWriteKeys(ops)).toEqual(SORTED_KEYS);
-    expect(deviceLinks).toEqual(['new-KB5000001', 'new-KB5000002', 'new-pkg.alpha', 'new-pkg.beta']);
+    expect(deviceStatements).toEqual([['new-KB5000001', 'new-KB5000002', 'new-pkg.alpha', 'new-pkg.beta']]);
   });
 
   it('combined report: each pass is sorted', async () => {
     const { ops } = mockCatalogTx();
-    const res = await put('/patches', { patches: SHUFFLED, installed: [...SHUFFLED].reverse() });
+    const installed = SHUFFLED.map((item) => ({ ...item, externalId: `${item.externalId}-i` })).reverse();
+    const res = await put('/patches', { patches: SHUFFLED, installed });
 
     expect(res.status).toBe(200);
-    expect(catalogWriteKeys(ops)).toEqual([...SORTED_KEYS, ...SORTED_KEYS]);
+    expect(catalogWriteKeys(ops)).toEqual([...SORTED_KEYS, ...SORTED_KEYS.map((key) => `${key}-i`)]);
   });
 
   it.each([
@@ -332,12 +340,12 @@ describe('agent patch reports — shared catalog writes (#13150)', () => {
   it.each([
     ['pending', '/patches/pending', { patches: SHUFFLED }],
     ['installed', '/patches/installed', { installed: SHUFFLED }],
-  ] as const)('%s report: an existing row gets a guarded UPDATE, not an upsert, and is still linked to the device', async (_label, path, body) => {
+  ] as const)('%s report: an existing row that may change gets a guarded UPDATE, not an upsert, and is still linked to the device', async (_label, path, body) => {
     const existing: ExistingRow[] = [
-      { id: 'existing-kb2', source: 'microsoft', externalId: 'KB5000002', version: '1' },
-      { id: 'existing-alpha', source: 'third_party', externalId: 'pkg.alpha', version: '1.0' },
+      { id: 'existing-kb2', source: 'microsoft', externalId: 'KB5000002', version: '1', osTypes: ['linux'] },
+      { id: 'existing-alpha', source: 'third_party', externalId: 'pkg.alpha', version: '1.0', osTypes: ['linux'] },
     ];
-    const { ops, deviceLinks } = mockCatalogTx(existing);
+    const { ops, deviceStatements } = mockCatalogTx(existing);
     const res = await put(path, body);
 
     expect(res.status).toBe(200);
@@ -357,11 +365,24 @@ describe('agent patch reports — shared catalog writes (#13150)', () => {
       expectNoChangeGuard(where.conds.find((c) => (c as MockSql).op === 'sql'), op.set);
     }
     // The UPDATE matched nothing (unchanged row), so the pre-read id links the device.
-    expect(deviceLinks).toEqual(['new-KB5000001', 'existing-kb2', 'existing-alpha', 'new-pkg.beta']);
+    expect(deviceStatements).toEqual([['new-KB5000001', 'existing-kb2', 'existing-alpha', 'new-pkg.beta']]);
+  });
+
+  it.each([
+    ['pending', '/patches/pending', { patches: SHUFFLED }],
+    ['installed', '/patches/installed', { installed: SHUFFLED }],
+  ] as const)('%s report: a row the pre-read shows to be up to date gets no catalog statement and is still linked', async (_label, path, body) => {
+    const existing = SHUFFLED.map(({ source, externalId }) => ({ id: `existing-${externalId}`, source, externalId, version: '1', osTypes: ['windows'] }));
+    const { ops, deviceStatements } = mockCatalogTx(existing);
+    const res = await put(path, body);
+
+    expect(res.status).toBe(200);
+    expect(ops).toEqual([{ kind: 'prefetch' }]);
+    expect(deviceStatements).toEqual([['existing-KB5000001', 'existing-KB5000002', 'existing-pkg.alpha', 'existing-pkg.beta']]);
   });
 
   it('a row another writer inserted after the pre-read, unchanged, is read back by key and still linked', async () => {
-    const { ops, deviceLinks } = mockCatalogTx([], ['third_party:pkg.alpha']);
+    const { ops, deviceStatements } = mockCatalogTx([], ['third_party:pkg.alpha']);
     const res = await put('/patches/pending', { patches: SHUFFLED });
 
     expect(res.status).toBe(200);
@@ -373,12 +394,11 @@ describe('agent patch reports — shared catalog writes (#13150)', () => {
       'fallback-select third_party:pkg.alpha',
       'insert third_party:pkg.beta',
     ]);
-    expect(deviceLinks).toContain('raced-pkg.alpha');
-    expect(deviceLinks).toHaveLength(4);
+    expect(deviceStatements).toEqual([['new-KB5000001', 'new-KB5000002', 'raced-pkg.alpha', 'new-pkg.beta']]);
   });
 
-  it('a key repeated in one batch is written once by upsert, then by guarded UPDATE of that row', async () => {
-    const { ops, deviceLinks } = mockCatalogTx();
+  it('a key repeated in one batch is written to the catalog once', async () => {
+    const { ops, deviceStatements } = mockCatalogTx();
     const res = await put('/patches/pending', {
       patches: [
         { source: 'third_party', externalId: 'pkg.dup', name: 'Dup', version: '1.0' },
@@ -391,10 +411,10 @@ describe('agent patch reports — shared catalog writes (#13150)', () => {
     expect(ops.map((op) => `${op.kind}${'key' in op ? ` ${op.key}` : ''}`)).toEqual([
       'prefetch',
       'insert third_party:pkg.dup',
-      'update third_party:pkg.dup',
       'insert third_party:pkg.other',
     ]);
-    expect(deviceLinks).toEqual(['new-pkg.dup', 'new-pkg.dup', 'new-pkg.other']);
+    // One statement cannot write a row twice: the second copy goes to its own, after the first.
+    expect(deviceStatements).toEqual([['new-pkg.dup', 'new-pkg.other'], ['new-pkg.dup']]);
   });
 
   it.each([
@@ -403,7 +423,7 @@ describe('agent patch reports — shared catalog writes (#13150)', () => {
   ] as const)('installed report %s the catalog version of an existing, unchanged row uses the pre-read version as its target', async (_label, installedVersion, flips) => {
     // No device_patches row yet, so the target falls back to the catalog version (#2736).
     const { deviceSets } = mockCatalogTx([
-      { id: 'existing-app', source: 'third_party', externalId: 'pkg.app', version: '2.0' },
+      { id: 'existing-app', source: 'third_party', externalId: 'pkg.app', version: '2.0', osTypes: ['windows'] },
     ]);
     const res = await put('/patches/installed', {
       installed: [{ source: 'third_party', externalId: 'pkg.app', name: 'App', version: installedVersion }],
@@ -411,11 +431,7 @@ describe('agent patch reports — shared catalog writes (#13150)', () => {
 
     expect(res.status).toBe(200);
     expect(deviceSets).toHaveLength(1);
-    if (flips) {
-      expect(deviceSets[0]!.status).toBe('installed');
-    } else {
-      // Not met: a stored 'pending' row is kept (CASE on the stored status).
-      expect((deviceSets[0]!.status as MockSql).op).toBe('sql');
-    }
+    // The statement carries the ids whose stored 'pending' may not survive.
+    expect(sqlText(deviceSets[0]!.status).includes('existing-app')).toBe(flips);
   });
 });
