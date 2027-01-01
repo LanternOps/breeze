@@ -454,9 +454,18 @@ export const EMAIL_TEMPLATE_VARIANTS = {
   payment_failed: ['confirm', 'update', 'nsf', 'returned', 'expired'],
   autopay_enrolled: ['pending_verification', 'verified'],
   autopay_stopped: ['msp', 'request_withdrawn'],
+  ticket_approval_requested_approver: ['no_login'],
 } as const satisfies Partial<Record<EmailTemplateId, readonly string[]>>;
 
 const VARIANT_DEFAULTS: Record<string, Partial<EmailTemplateFieldDefaults>> = {
+  // An approver who cannot sign in to the portal: the sender puts whom to call
+  // or write to where the button would be (apps/api ticketApprovalNotify.ts).
+  'ticket_approval_requested_approver:no_login': { html:
+    `<p>{{partner_name}} is asking for your approval before billing more work on ticket <strong>{{ticket_number}}</strong> ({{ticket_subject}}).</p>
+<p><strong>{{approval_ask}}</strong></p>
+<p>{{approval_snapshot}}</p>
+<p>{{cta_button}}</p>
+<p>Please decide by {{approval_expires}}.</p>` },
   'payment_failed:confirm': { subject: 'Confirm your payment for invoice {{invoice_number}}',
     heading: 'Your bank needs you to confirm this payment', buttonLabel: 'Confirm payment' },
   'payment_failed:update': { subject: 'Action needed for invoice {{invoice_number}}: update your payment method',

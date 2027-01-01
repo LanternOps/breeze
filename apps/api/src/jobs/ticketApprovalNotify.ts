@@ -22,6 +22,12 @@
  * detail, staff names, or the staff message (that is shown in the portal).
  * One message per recipient; nobody sees another recipient's address.
  *
+ * APPROVER WITHOUT A PORTAL LOGIN: approvers are billing contacts, and many
+ * never got a login. They get no button and no request to sign in, but whom to
+ * call or write to; staff record the decision on their behalf. The mail does
+ * not offer a reply: it carries no Reply-To, and inbound mail only adds a reply
+ * to a ticket for its requester or an earlier participant (threadMatcher.ts).
+ *
  * THROTTLE. Approver/notify emails for a request are claimed with Redis
  * `SET NX EX` per request id for APPROVAL_NOTIFY_COOLDOWN_SECONDS, so a burst
  * of held entries (each bumps the revision) sends one email. A staff re-ask
@@ -35,11 +41,13 @@
  * sent; staff get an in-app notice to record the decision on the customer's
  * behalf. A missing branding row is fail-open, like the portal gate (#2345).
  */
-import { and, eq } from 'drizzle-orm';
+import { and, eq, inArray, sql } from 'drizzle-orm';
 import { customerTicketNumber, formatMoney, type EmailTemplateId } from '@breeze/shared';
 import { db } from '../db';
-import { organizations, partners, portalBranding, ticketApprovalRequests, tickets, type TicketApprovalRequest } from '../db/schema';
+import { organizations, partners, portalBranding, portalUsers, ticketApprovalRequests, tickets, type TicketApprovalRequest } from '../db/schema';
+import { escapeHtml, renderParagraph } from '../services/emailLayout';
 import { partnerEmailCustomFromSettings, renderPartnerEmail } from '../services/emailTemplates/renderPartnerEmail';
+import { resolvePartnerSupportContact } from '../services/partnerSupportContact';
 import { portalBase } from '../services/portalUrl';
 import { resolveOrgTimezone } from '../services/portal/timezone';
 import { getRedis } from '../services/redis';
@@ -166,10 +174,28 @@ async function loadTicketContext(req: TicketApprovalRequest): Promise<LoadedCont
   };
 }
 
-async function portalTicketingEnabled(orgId: string): Promise<boolean> {
-  const [row] = await db.select({ enableTickets: portalBranding.enableTickets })
-    .from(portalBranding).where(eq(portalBranding.orgId, orgId)).limit(1);
-  return row?.enableTickets !== false;
+interface PortalSettings { ticketing: boolean; supportEmail: string | null; supportPhone: string | null }
+
+async function loadPortalSettings(orgId: string): Promise<PortalSettings> {
+  const [row] = await db.select({
+    enableTickets: portalBranding.enableTickets, supportEmail: portalBranding.supportEmail, supportPhone: portalBranding.supportPhone,
+  }).from(portalBranding).where(eq(portalBranding.orgId, orgId)).limit(1);
+  return {
+    ticketing: row?.enableTickets !== false,
+    supportEmail: row?.supportEmail?.trim() || null,
+    supportPhone: row?.supportPhone?.trim() || null,
+  };
+}
+
+/** Which of `emails` (normalized) can sign in to this org's portal: an active login with browser access. */
+async function emailsWithPortalLogin(orgId: string, emails: string[]): Promise<Set<string>> {
+  if (emails.length === 0) return new Set();
+  const email = sql<string>`lower(trim(${portalUsers.email}))`;
+  const rows = await db.select({ email }).from(portalUsers).where(and(
+    eq(portalUsers.orgId, orgId), inArray(email, emails),
+    eq(portalUsers.status, 'active'), eq(portalUsers.browserAccess, 'granted'),
+  ));
+  return new Set(rows.map((r) => r.email));
 }
 
 async function loadPartner(partnerId: string): Promise<{ name: string; settings: unknown }> {
@@ -214,9 +240,20 @@ function approvalsLink(requestId: string): string | undefined {
   }
 }
 
+/** Whom an approver without a login gives the answer to: the support contact the portal shows (routes/portal/branding.ts). */
+function noLoginHint(ctx: LoadedContext, portal: PortalSettings, partner: { name: string; settings: unknown }): string {
+  const fallback = resolvePartnerSupportContact(partner.settings, 'portal');
+  const phone = portal.supportPhone ?? fallback.phone;
+  const email = portal.supportEmail ?? fallback.email;
+  const ways = [phone && `call ${phone}`, email && `write to ${email}`].filter(Boolean).join(' or ')
+    || `contact ${partner.name.trim() || 'your service provider'}`;
+  return `You don't need a portal account to answer. ${ways[0]!.toUpperCase()}${ways.slice(1)} with your answer `
+    + `and the ticket number ${ctx.customerLabel}, and someone will record your decision.`;
+}
+
 function composeMail(
   id: EmailTemplateId, ctx: LoadedContext, partner: { name: string; settings: unknown },
-  extraVars: Record<string, string>, ctaUrl?: string,
+  extraVars: Record<string, string>, ctaUrl?: string, layout: { variant?: string; bodyBeforeCta?: string } = {},
 ): Omit<ApprovalMail, 'to'> {
   const rendered = renderPartnerEmail({
     id,
@@ -233,6 +270,7 @@ function composeMail(
     brandName: partner.name,
     ticketNumber: ctx.customerLabel,
     ticketSubject: ctx.ticket.subject,
+    ...layout,
   });
   return { subject: rendered.subject, html: rendered.html, partnerId: ctx.ticket.partnerId, partnerName: partner.name.trim() || null };
 }
@@ -250,7 +288,8 @@ export async function collectApprovalRequested(event: RequestedEvent): Promise<A
   const ctx = await loadTicketContext(req);
   if (!ctx) return NONE;
 
-  if (!(await portalTicketingEnabled(req.orgId))) {
+  const portal = await loadPortalSettings(req.orgId);
+  if (!portal.ticketing) {
     await notifyStaff(ctx, {
       kind: 'portal-off',
       title: `Portal approvals are off: ${ctx.label}`,
@@ -271,9 +310,16 @@ export async function collectApprovalRequested(event: RequestedEvent): Promise<A
   const timeZone = await resolveOrgTimezone(req.orgId);
   const link = approvalsLink(req.id);
   const summary = { approval_ask: approvalAskText(req, timeZone), approval_snapshot: approvalSnapshotText(req) };
+  const approverVars = { ...summary, approval_expires: formatWhen(req.expiresAt, timeZone) };
+  // Without a link nobody has a button to press, login or not.
+  const logins = link ? await emailsWithPortalLogin(req.orgId, req.approverEmails) : new Set<string>();
   const emails = [
-    ...mailTo(req.approverEmails, composeMail('ticket_approval_requested_approver', ctx, partner,
-      { ...summary, approval_expires: formatWhen(req.expiresAt, timeZone) }, link)),
+    ...mailTo(req.approverEmails.filter((e) => logins.has(e)),
+      composeMail('ticket_approval_requested_approver', ctx, partner, approverVars, link)),
+    // No button, but a saved text that prints {{portal_url}} keeps its address.
+    ...mailTo(req.approverEmails.filter((e) => !logins.has(e)),
+      composeMail('ticket_approval_requested_approver', ctx, partner, { ...approverVars, portal_url: link ?? '' }, undefined,
+        { variant: 'no_login', bodyBeforeCta: renderParagraph(escapeHtml(noLoginHint(ctx, portal, partner))) })),
     ...mailTo(req.notifyEmails.filter((e) => !req.approverEmails.includes(e)),
       composeMail('ticket_approval_requested_notify', ctx, partner, summary, link)),
   ];

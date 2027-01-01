@@ -8,7 +8,8 @@
  * under test actually reads `ticket_comments`.
  */
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { getTableName } from 'drizzle-orm';
+import { getTableName, type SQL } from 'drizzle-orm';
+import { PgDialect } from 'drizzle-orm/pg-core';
 
 const h = vi.hoisted(() => ({
   rows: new Map<string, unknown[]>(),
@@ -19,6 +20,7 @@ const h = vi.hoisted(() => ({
   redisEval: vi.fn(async (..._a: unknown[]) => 1),
   emailServiceAvailable: true,
   redisAvailable: true,
+  portalBase: vi.fn(() => 'https://msp.example/portal'),
   loadUserCandidate: vi.fn(async (id: string) => ({ userId: id, partnerId: 'p-1', status: 'active', email: `${id}@msp.example` })),
 }));
 
@@ -34,7 +36,7 @@ vi.mock('../services/ticketMailbox/resolveOutboundMailbox', () => ({ resolveOutb
 vi.mock('../services/ticketMailbox/graphReplySender', () => ({ sendThreadedReply: vi.fn(), sendNewMail: vi.fn() }));
 vi.mock('../services/userNotifications', () => ({ createNotification: h.createNotification }));
 vi.mock('../services/portal/timezone', () => ({ resolveOrgTimezone: vi.fn(async () => 'America/Denver') }));
-vi.mock('../services/portalUrl', () => ({ portalBase: () => 'https://msp.example/portal' }));
+vi.mock('../services/portalUrl', () => ({ portalBase: () => h.portalBase() }));
 vi.mock('../services/ticketPush', async (orig) => {
   const actual = await orig<typeof import('../services/ticketPush')>();
   return {
@@ -49,15 +51,20 @@ vi.mock('../services/ticketPush', async (orig) => {
 
 // Table-keyed fake: every select resolves the fixture rows of the table it
 // read FROM (filters are not evaluated — fixtures hold exactly one row per
-// table), and records which tables were read.
+// table), and records which tables were read. Exception: a portal login is
+// returned only when the query names its address, org, status and browser access.
 vi.mock('../db', () => {
   const chain = () => {
     let table = '';
     const c: Record<string, unknown> = {};
     c.from = (t: unknown) => { table = getTableName(t as never); h.tablesRead.push(table); return c; };
-    for (const m of ['where', 'innerJoin', 'leftJoin', 'orderBy', 'limit']) c[m] = () => c;
+    let params: unknown[] = [];
+    c.where = (cond: SQL) => { if (table === 'portal_users') params = new PgDialect().sqlToQuery(cond).params; return c; };
+    const rows = () => (h.rows.get(table) ?? []).filter((row) =>
+      table !== 'portal_users' || Object.values(row as Record<string, unknown>).every((v) => params.includes(v)));
+    for (const m of ['innerJoin', 'leftJoin', 'orderBy', 'limit']) c[m] = () => c;
     c.then = (resolve: (v: unknown) => unknown, reject: (e: unknown) => unknown) =>
-      Promise.resolve(h.rows.get(table) ?? []).then(resolve, reject);
+      Promise.resolve(rows()).then(resolve, reject);
     return c;
   };
   return {
@@ -93,7 +100,10 @@ function requestRow(over: Record<string, unknown> = {}) {
   };
 }
 
-function seed(o: { request?: Record<string, unknown> | null; ticket?: Record<string, unknown>; partnerSettings?: unknown; enableTickets?: boolean | null } = {}) {
+const login = (email: string, over: Record<string, unknown> = {}) =>
+  ({ orgId: ORG, email, status: 'active', browserAccess: 'granted', ...over });
+
+function seed(o: { request?: Record<string, unknown> | null; ticket?: Record<string, unknown>; partnerSettings?: unknown; enableTickets?: boolean | null; branding?: Record<string, unknown>; logins?: Array<Record<string, unknown>> } = {}) {
   h.rows.clear();
   if (o.request !== null) h.rows.set('ticket_approval_requests', [requestRow(o.request ?? {})]);
   h.rows.set('tickets', [{
@@ -102,7 +112,9 @@ function seed(o: { request?: Record<string, unknown> | null; ticket?: Record<str
   }]);
   h.rows.set('organizations', [{ id: ORG, name: 'Customer Co', partnerId: 'p-1' }]);
   h.rows.set('partners', [{ id: 'p-1', name: 'Lantern IT', settings: o.partnerSettings ?? {} }]);
-  h.rows.set('portal_branding', o.enableTickets === null || o.enableTickets === undefined ? [] : [{ enableTickets: o.enableTickets }]);
+  h.rows.set('portal_branding', o.branding ? [{ enableTickets: true, ...o.branding }]
+    : o.enableTickets === null || o.enableTickets === undefined ? [] : [{ enableTickets: o.enableTickets }]);
+  h.rows.set('portal_users', o.logins ?? [login('approver@customer.example')]);
   // Planted content no customer email may ever carry.
   h.rows.set('ticket_comments', [{ id: 'c-1', ticketId: TICKET, content: 'SECRET-INTERNAL-NOTE', isPublic: false, authorName: 'Tina Technician' }]);
   h.rows.set('time_entries', [{ id: 'te-1', ticketId: TICKET, notes: 'SECRET-TIME-NOTE', userId: 'tech-1' }]);
@@ -127,6 +139,7 @@ beforeEach(() => {
   h.emailServiceAvailable = true;
   h.redisSet.mockResolvedValue('OK');
   h.createNotification.mockResolvedValue('n-1');
+  h.portalBase.mockReturnValue('https://msp.example/portal');
 });
 
 describe('ticket.approval_requested', () => {
@@ -315,6 +328,92 @@ describe('ticket.approval_requested', () => {
     const approver = sent().find((m) => m.to === 'approver@customer.example')!;
     expect(approver.html).toContain('After-hours work');
     expect(approver.html).not.toContain('Budget');
+  });
+});
+
+describe('ticket.approval_requested: an approver without a portal login', () => {
+  const approverMail = () => sent().find((m) => m.to === 'approver@customer.example')!;
+  const support = { supportPhone: '555 0100', supportEmail: 'help@example.com' };
+  const HINT = 'You don&#39;t need a portal account to answer.';
+
+  it('is told whom to call or write to, and is not asked to sign in', async () => {
+    seed({ logins: [], branding: support });
+    await handleTicketEvent(requested());
+    const { html, subject } = approverMail();
+    expect(subject).toBe('[T-1042] Your approval is needed: Server migration');
+    expect(html).toContain(`${HINT} Call 555 0100 or write to help@example.com with your answer and the ticket number T-1042, and someone will record your decision.`);
+    // The decision cannot be made from here, so there is no button to a sign-in page.
+    expect(html).not.toMatch(/sign in/i);
+    expect(html).not.toContain('/approvals#');
+    // A reply does not reach the ticket, so none is offered.
+    expect(html).not.toMatch(/reply/i);
+    // The ask and the deadline stay.
+    expect(html).toContain('Up to 2 h 30 m ($375.00) more');
+    expect(html).toContain('Please decide by Dec 4, 2026');
+  });
+
+  it('an approver with a login keeps the button and gets no hint', async () => {
+    seed({ branding: support });
+    await handleTicketEvent(requested());
+    expect(approverMail().html).toContain('Sign in to the portal to approve or deny. Please decide by Dec 4, 2026');
+    expect(approverMail().html).toContain('/approvals#');
+    expect(approverMail().html).not.toContain(HINT);
+  });
+
+  it('each approver gets the mail that fits their own login', async () => {
+    seed({ branding: support, request: { approverEmails: ['approver@customer.example', 'nologin@customer.example'] } });
+    await handleTicketEvent(requested());
+    const mails = sent();
+    expect(mails).toHaveLength(3);
+    expect(approverMail().html).not.toContain(HINT);
+    expect(mails.find((m) => m.to === 'nologin@customer.example')!.html).toContain(HINT);
+    // The requester's copy asks for nothing, so it does not change.
+    expect(mails.find((m) => m.to === 'requester@customer.example')!.html).not.toContain(HINT);
+  });
+
+  it.each([
+    ['not set up yet', { status: 'invited' }],
+    ['disabled', { status: 'disabled' }],
+    ['without browser access', { browserAccess: 'none' }],
+    ['of another organization', { orgId: '44444444-4444-4444-8444-444444444444' }],
+  ])('a login %s cannot decide, so it counts as none', async (_name, over) => {
+    seed({ logins: [login('approver@customer.example', over)] });
+    await handleTicketEvent(requested());
+    expect(approverMail().html).toContain(HINT);
+  });
+
+  it('falls back to the support contact of the partner, then to its name', async () => {
+    seed({ logins: [], branding: { supportEmail: ' ', supportPhone: null }, partnerSettings: { contact: { supportPhone: '555 0199', phone: '555 0111', email: 'private@example.com' } } });
+    await handleTicketEvent(requested());
+    expect(approverMail().html).toContain(`${HINT} Call 555 0199 with your answer`);
+    h.sendEmail.mockClear();
+    // The general company contact is not a support contact: never shown to customers.
+    seed({ logins: [], partnerSettings: { contact: { phone: '555 0111', email: 'private@example.com' } } });
+    await handleTicketEvent(requested());
+    expect(approverMail().html).toContain(`${HINT} Contact Lantern IT with your answer`);
+    expect(approverMail().html).not.toContain('private@example.com');
+  });
+
+  it('the hint survives a text the partner saved', async () => {
+    seed({ logins: [], branding: support, partnerSettings: { emailTemplates: { ticket_approval_requested_approver: {
+      subject: null, heading: null, buttonLabel: null, html: '<p>Own words.</p><p>{{cta_button}}</p><p>Kind regards</p>',
+    } } } });
+    await handleTicketEvent(requested());
+    expect(approverMail().html).toMatch(/Own words\.[\s\S]*Call 555 0100[\s\S]*Kind regards/);
+  });
+
+  it('escapes what staff typed as the support contact', async () => {
+    seed({ logins: [], branding: { supportPhone: '<b>1</b>' } });
+    await handleTicketEvent(requested());
+    expect(approverMail().html).toContain('Call &lt;b&gt;1&lt;/b&gt; with');
+  });
+
+  it('without a portal address nobody can press a button, so everybody gets the hint', async () => {
+    h.portalBase.mockImplementation(() => { throw new Error('no portal URL'); });
+    seed({ branding: support });
+    await handleTicketEvent(requested());
+    expect(approverMail().html).toContain(HINT);
+    expect(approverMail().html).not.toMatch(/sign in/i);
   });
 });
 

@@ -55,6 +55,15 @@ describe('email template catalog', () => {
     expect(notify.subject).not.toBe(approver.subject);
   });
 
+  it('the approval request has a text for approvers who cannot sign in: same ask and deadline, no sign-in line', () => {
+    expect(EMAIL_TEMPLATE_VARIANTS.ticket_approval_requested_approver).toEqual(['no_login']);
+    const base = emailTemplateFieldDefaults('ticket_approval_requested_approver');
+    const noLogin = emailTemplateFieldDefaults('ticket_approval_requested_approver', 'no_login');
+    expect(base.html).toContain('Sign in to the portal to approve or deny. Please decide by {{approval_expires}}.');
+    expect(noLogin).toEqual({ ...base, html: base.html.replace('Sign in to the portal to approve or deny. ', '') });
+    expect(noLogin.html).not.toBe(base.html);
+  });
+
   it('comment notification vars are the closed list', () => {
     expect(varsForEmailTemplate('ticket_comment_notification')).toEqual([
       'ticket_number', 'ticket_subject', 'requester_name', 'requester_email',

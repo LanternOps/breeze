@@ -12,6 +12,7 @@ import { portalResetClaims, validatePortalCapability } from '../routes/portal/ca
 import { buildPortalUrl } from '../routes/portal/helpers';
 import type { MailLinkHandler } from './mailLinks/deliver';
 import { MailTakenOverError } from './mailLinks/errors';
+import { MAIL_LINK_LIFETIME_SECONDS } from './mailLinks/policy';
 import { attachToken } from './mailLinks/store';
 
 export interface PortalPasswordResetRequest {
@@ -42,7 +43,7 @@ export const portalPasswordResetMail: MailLinkHandler = async (claim, email) => 
   // derived from the login's org, never from the request.
   const [sender] = await withSystemDbAccessContext(() =>
     db
-      .select({ partnerId: organizations.partnerId, partnerName: partners.name })
+      .select({ orgName: organizations.name, partnerId: organizations.partnerId, partnerName: partners.name })
       .from(organizations)
       .leftJoin(partners, eq(partners.id, organizations.partnerId))
       .where(eq(organizations.id, request.orgId))
@@ -58,6 +59,8 @@ export const portalPasswordResetMail: MailLinkHandler = async (claim, email) => 
       trigger: 'external',
       partnerId: sender?.partnerId ?? null,
       partnerName: sender?.partnerName ?? null,
+      orgName: sender?.orgName ?? null,
+      expiresInMinutes: MAIL_LINK_LIFETIME_SECONDS.portal_password_reset / 60,
     }),
   };
 };
