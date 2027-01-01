@@ -34,7 +34,8 @@ const STATUS_ROLE: Record<ToolSourceDto['status'], StatusPillRole> = { active: '
 const REDISCOVERY_PAUSES = Array<number>(20).fill(3000);
 /** The same for the discovery of a source that was just added: less and less often, four minutes in all. */
 const FIRST_DISCOVERY_PAUSES = [2, 3, 4, 6, 9, 13, 20, 30, 30, 30, 30, 30, 33].map((seconds) => seconds * 1000);
-const FIRST_DISCOVERY_MS = FIRST_DISCOVERY_PAUSES.reduce((sum, pause) => sum + pause, 0);
+/** A source this old was not just added. Generous: the clock here is compared with the one of the server. */
+const JUST_ADDED_MS = 10 * 60_000;
 
 /** `last_error` of a source that works, before the names of its tools that are gone (`services/toolSources/discovery.ts`). */
 const REMOVED_TOOLS_NOTE = 'enabled tools removed by re-discovery: ';
@@ -160,10 +161,10 @@ function ToolSourceRecord({ sourceId }: { sourceId: string }) {
       ended = refreshed !== null && discoveryEnded(before, refreshed);
       if (!ended) continue;
       // The source and its tools are two requests: the tools can have been answered before the discovery saved them.
-      if (kind === 'first' && refreshed?.lastDiscoveredAt) {
+      if (refreshed?.lastDiscoveredAt !== before.lastDiscoveredAt) {
         await load();
         if (!mounted.current || mine !== wait.current) return;
-        setFound(true);
+        setFound(before.lastDiscoveredAt === null);
       }
       break;
     }
@@ -174,7 +175,7 @@ function ToolSourceRecord({ sourceId }: { sourceId: string }) {
   // A source that was just added: its first discovery is queued, and nobody pressed a button for it.
   useEffect(() => {
     if (!source || source.status !== 'active' || source.lastDiscoveredAt || waiting || pendingSince) return;
-    if (Date.now() - Date.parse(source.updatedAt) > FIRST_DISCOVERY_MS) setPendingSince(source);
+    if (Date.now() - Date.parse(source.updatedAt) > JUST_ADDED_MS) setPendingSince(source);
     else void waitForDiscovery(source, 'first');
   }, [source, waiting, pendingSince, waitForDiscovery]);
 
@@ -215,8 +216,8 @@ function ToolSourceRecord({ sourceId }: { sourceId: string }) {
   const firstDiscovery = (record: ToolSourceDto): 'looking' | 'unfinished' | null => {
     if (record.lastDiscoveredAt || tools.length > 0) return null;
     if (waiting) return 'looking';
-    if (record.status !== 'active') return null;
-    return pendingSince ? 'unfinished' : 'looking';
+    if (pendingSince && !discoveryEnded(pendingSince, record)) return 'unfinished';
+    return record.status === 'active' ? 'looking' : null;
   };
 
   const header = (record: ToolSourceDto): RecordHeaderSpec<ToolSourceDto> => ({
@@ -365,11 +366,12 @@ function FirstDiscovery({ state, onLookAgain }: { state: 'looking' | 'unfinished
   const { t } = useTranslation('toolSources');
   const region = useStateRegion();
   const box = 'rounded-md border border-dashed p-6 text-center text-sm text-muted-foreground';
+  // The text is hidden from screen readers here: the status line above the box says it to them.
   // `data-state-loading` keeps the focus of "Look again" in the region until there is an answer.
-  if (state === 'looking') return <p data-testid="tools-looking" data-state-loading="" className={box}>{t('detail.looking')}</p>;
+  if (state === 'looking') return <p data-testid="tools-looking" data-state-loading="" aria-hidden="true" className={box}>{t('detail.looking')}</p>;
   return (
     <div data-testid="tools-unfinished" className={box}>
-      <p>{t('detail.unfinished')}</p>
+      <p aria-hidden="true">{t('detail.unfinished')}</p>
       <button
         type="button"
         data-testid="tools-look-again"

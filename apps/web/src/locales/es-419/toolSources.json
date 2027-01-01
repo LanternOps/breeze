@@ -101,8 +101,8 @@
     "lookAgain": "Volver a mirar",
     "found_one": "Se encontró {{count}} herramienta.",
     "found_other": "Se encontraron {{count}} herramientas.",
-    "removedTools_one": "El proveedor ya no ofrece {{count}} herramienta habilitada y se desactivó. Las demás herramientas siguen funcionando.",
-    "removedTools_other": "El proveedor ya no ofrece {{count}} herramientas habilitadas y se desactivaron. Las demás herramientas siguen funcionando."
+    "removedTools_one": "El proveedor ya no ofrece {{count}} herramienta habilitada y se desactivó. La fuente en sí sigue funcionando.",
+    "removedTools_other": "El proveedor ya no ofrece {{count}} herramientas habilitadas y se desactivaron. La fuente en sí sigue funcionando."
   },
   "tools": {
     "heading": "Herramientas descubiertas",

@@ -101,8 +101,8 @@
     "lookAgain": "Guarda di nuovo",
     "found_one": "{{count}} strumento trovato.",
     "found_other": "{{count}} strumenti trovati.",
-    "removedTools_one": "{{count}} strumento abilitato non è più offerto dal fornitore ed è stato disattivato. Gli altri strumenti continuano a funzionare.",
-    "removedTools_other": "{{count}} strumenti abilitati non sono più offerti dal fornitore e sono stati disattivati. Gli altri strumenti continuano a funzionare."
+    "removedTools_one": "{{count}} strumento abilitato non è più offerto dal fornitore ed è stato disattivato. La fonte in sé funziona ancora.",
+    "removedTools_other": "{{count}} strumenti abilitati non sono più offerti dal fornitore e sono stati disattivati. La fonte in sé funziona ancora."
   },
   "tools": {
     "heading": "Strumenti rilevati",

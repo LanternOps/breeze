@@ -750,9 +750,30 @@ describe('ToolSourceDetail — a source that was just added', () => {
     await pass(0);
     expect(screen.getByTestId('tools-looking')).toBeTruthy();
     api.getToolSource.mockResolvedValue(source(DONE));
-    api.listSourceTools.mockResolvedValue([TOOL]);
+    api.listSourceTools.mockResolvedValueOnce([]).mockResolvedValue([TOOL]);
     await pass(3_000);
     expect(screen.getByTestId('tool-row-t-1')).toBeTruthy();
+    expect(screen.getByTestId('tools-announcement')).toHaveTextContent('1 tool found');
+  });
+
+  it('offers to look again when the next discovery of a source that never worked takes longer than the wait', async () => {
+    const failed = added({ status: 'error', lastError: 'refused', updatedAt: '2026-10-16T00:00:02.000Z' });
+    await open(failed);
+    fireEvent.click(screen.getByTestId('tool-source-rediscover'));
+    await pass(0);
+    expect(screen.getByTestId('tools-looking')).toBeTruthy();
+    await pass(61_000);
+    fireEvent.click(screen.getByRole('button', { name: 'Look again' }));
+    api.getToolSource.mockResolvedValue({ ...failed, lastError: 'refused again', updatedAt: '2026-10-16T00:02:00.000Z' });
+    await pass(3_000);
+    expect(screen.getByTestId('tool-source-last-error')).toHaveTextContent('refused again');
+    expect(screen.queryByTestId('tools-looking')).toBeNull();
+    expect(screen.queryByTestId('tools-unfinished')).toBeNull();
+  });
+
+  it('looks for the tools of a source that was added just now although the clock here is some minutes ahead', async () => {
+    await open(added({ updatedAt: new Date(NOW.getTime() - 6 * 60_000).toISOString() }));
+    expect(screen.getByTestId('tools-looking')).toBeTruthy();
   });
 
   it('goes on looking when a second discovery could not be queued', async () => {
@@ -781,7 +802,7 @@ describe('ToolSourceDetail — enabled tools that are gone at the provider', () 
     api.getToolSource.mockResolvedValue(source({ lastError: 'enabled tools removed by re-discovery: get_asset, list_assets' }));
     render(<ToolSourceDetail sourceId="s-1" />);
     const note = await screen.findByTestId('tool-source-removed-tools');
-    expect(note).toHaveTextContent('2 enabled tools are no longer offered by the provider and were switched off. The other tools keep working.');
+    expect(note).toHaveTextContent('2 enabled tools are no longer offered by the provider and were switched off. The source itself still works.');
     expect(within(note).getAllByRole('listitem').map((item) => item.textContent)).toEqual(['get_asset', 'list_assets']);
     expect(screen.getByTestId('tool-source-status-active')).toBeTruthy();
     expect(screen.queryByTestId('tool-source-last-error')).toBeNull();
