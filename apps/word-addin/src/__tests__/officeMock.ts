@@ -51,6 +51,8 @@ export class MockDocumentState {
   /** Character offsets [start,end) of the current selection within bodyText. */
   selectionStart = 0;
   selectionEnd = 0;
+  /** True: the selection is a picture, which has no text but is not a cursor either. */
+  pictureSelected = false;
   /** Every font patch applied this test, in apply order (seam inspection). */
   fontPatches: FontPatch[] = [];
   loadCalls: Array<{ target: string; props: unknown }> = [];
@@ -270,6 +272,11 @@ class MockRange implements Syncable {
     if (!this.hydrated)
       throw new Error(`PropertyNotLoaded: ${this.kind}.text read before context.sync()`);
     return this._text;
+  }
+
+  get isEmpty(): boolean {
+    if (!this.hydrated) throw new Error(`PropertyNotLoaded: ${this.kind}.isEmpty read before context.sync()`);
+    return this._text === '' && !this.ctx.state.pictureSelected;
   }
 
   get paragraphs(): MockParagraphCollection {

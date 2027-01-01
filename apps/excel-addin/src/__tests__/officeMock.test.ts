@@ -119,3 +119,30 @@ describe('officeMock — Excel.run lifecycle', () => {
     expect(mock.syncCount).toBeGreaterThan(0);
   });
 });
+
+describe('officeMock — cell entry', () => {
+  it('takes a text beginning with "=" as a formula, and reads a constant back with its type', async () => {
+    const mock = getOfficeMock();
+    mock.setValues('Sheet1', 'A1', [[20, 22]]);
+    await Excel.run(async (context) => {
+      const range = context.workbook.worksheets.getActiveWorksheet().getRange('C1:G1');
+      range.values = [['=SUM(A1:B1)', 7, true, "'007", '5']];
+      range.load(['values', 'formulas', 'valueTypes']);
+      await context.sync();
+      expect(range.formulas).toEqual([['=SUM(A1:B1)', 7, true, '007', 5]]);
+      expect(range.values).toEqual([[42, 7, true, '007', 5]]);
+      expect(range.valueTypes).toEqual([['Double', 'Double', 'Boolean', 'String', 'Double']]);
+    });
+  });
+
+  it('leaves a cell alone for null, empties it for "", and keeps anything text in a text cell', async () => {
+    const mock = getOfficeMock();
+    mock.setValues('Sheet1', 'A1', [['a', 'b', 'c']]);
+    mock.sheet('Sheet1').mergeFormat({ startRow: 0, startCol: 2, rows: 1, cols: 1 }, { numberFormat: '@' });
+    await Excel.run(async (context) => {
+      context.workbook.worksheets.getActiveWorksheet().getRange('A1:C1').values = [[null, '', '=1+1']];
+    });
+    expect(mock.getValues('Sheet1', 'A1:C1')).toEqual([['a', '', '=1+1']]);
+    expect(mock.sheet('Sheet1').formulas.size).toBe(0);
+  });
+});

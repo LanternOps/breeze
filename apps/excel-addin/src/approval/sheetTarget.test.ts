@@ -256,7 +256,7 @@ describe('Excel writes go to the sheet shown on the card', () => {
         await store.enqueue(request(`tu-${c.tool}`, c.tool, c.input));
         const preview = store.getPending()[0]!.preview;
         expect(preview.target).toBe(c.target);
-        expect(preview.targetInput).toEqual({ sheetId: mock.sheet('Sheet1').id, sheetName: 'Sheet1' });
+        expect(preview.targetInput).toMatchObject({ sheetId: mock.sheet('Sheet1').id, sheetName: 'Sheet1' });
 
         mock.activate('Sheet2');
         await store.apply(`tu-${c.tool}`);

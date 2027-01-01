@@ -17,6 +17,10 @@
  *  - `item.body.getAsync` / `setAsync` are async (callback with an AsyncResult);
  *    `setAsync` is only available in compose mode (matching the real host — in
  *    read mode the body is immutable and the draft path is displayReplyForm).
+ *  - `item.body.setSelectedDataAsync` (compose only) writes at the cursor and
+ *    REPLACES the selected text, like the real host; `setAsync` replaces the
+ *    whole body. HTML handed to either is read as HTML into the body's text, and
+ *    refused when the body is plain text (`bodyType: 'text'`).
  *  - `item.displayReplyForm` / `displayReplyAllForm` are synchronous and exist
  *    only in read mode (you reply TO an open message; you can't "reply" while
  *    already composing). Tools must self-guard which path exists.
@@ -59,6 +63,8 @@ export type ItemSeed = {
   rawHeaders?: string;
   /** When true, exposes getSharedPropertiesAsync (shared-mailbox detection). */
   sharedMailbox?: boolean;
+  /** Compose mode: the format of the body (default 'html'). */
+  bodyType?: 'html' | 'text';
 };
 
 const DEFAULT_FROM: EmailAddress = { displayName: 'Sender', emailAddress: 'sender@example.com' };
@@ -75,6 +81,15 @@ function succeeded<T>(value: T): AsyncResult<T> {
 
 function failed<T>(value: T, message: string): AsyncResult<T> {
   return { status: 'failed', value, error: { name: 'AsyncError', message, code: 9001 } };
+}
+
+/** The text a reader sees for an HTML fragment (paragraphs, <br>, entities). */
+export function htmlToText(html: string): string {
+  const doc = new DOMParser().parseFromString(
+    html.replace(/<br\s*\/?>/gi, '\n').replace(/<\/p>\s*<p>/gi, '\n\n'),
+    'text/html',
+  );
+  return doc.body.textContent ?? '';
 }
 
 /** Compares dotted-numeric version strings ("1.10" > "1.8"). Returns
@@ -116,7 +131,23 @@ export class MockMailboxItem {
       options: unknown,
       cb?: (r: AsyncResult<void>) => void,
     ) => void;
+    setSelectedDataAsync?: (
+      data: string,
+      options: unknown,
+      cb?: (r: AsyncResult<void>) => void,
+    ) => void;
+    getTypeAsync?: (cb: (r: AsyncResult<string>) => void) => void;
   };
+  /** Compose mode: the selected text and where it is ('body' | 'subject'). */
+  getSelectedDataAsync?: (
+    coercionType: string,
+    cb: (r: AsyncResult<{ data: string; sourceProperty: string }>) => void,
+  ) => void;
+  /** Compose mode: the selection in bodyText (start === end: a cursor). */
+  selectionStart = 0;
+  selectionEnd = 0;
+  /** Where the selection is. In the subject, nothing in the body is selected. */
+  selectionSource: 'body' | 'subject' = 'body';
   displayReplyForm?: (formData: string | { htmlBody?: string }) => void;
   displayReplyAllForm?: (formData: string | { htmlBody?: string }) => void;
   /** Mailbox 1.8+ read-mode only: raw headers block for References/In-Reply-To. */
@@ -169,10 +200,12 @@ export class MockMailboxItem {
 
     if (mode === 'compose') {
       // Compose mode: the body is writable; the reply forms do not exist.
-      this.body.setAsync = (
+      const bodyType = seed.bodyType ?? 'html';
+      const write = (
         data: string,
-        _options: unknown,
-        cb?: (r: AsyncResult<void>) => void,
+        options: unknown,
+        cb: ((r: AsyncResult<void>) => void) | undefined,
+        apply: (text: string) => void,
       ): void => {
         // state.failBodySet flips the write to 'failed' (without mutating the
         // body) so the draft_reply false-success guard is testable.
@@ -180,9 +213,34 @@ export class MockMailboxItem {
           cb?.(failed(undefined, 'setAsync failed (simulated host error)'));
           return;
         }
-        self.bodyText = data;
-        state.composeSetBodies.push(data);
+        const coercionType = (options as { coercionType?: string } | undefined)?.coercionType ?? 'text';
+        if (coercionType === 'html' && bodyType === 'text') {
+          cb?.(failed(undefined, 'InvalidFormatError: the body is plain text'));
+          return;
+        }
+        apply(coercionType === 'html' ? htmlToText(data) : data);
         cb?.(succeeded(undefined));
+      };
+      this.body.setAsync = (data, options, cb): void =>
+        write(data, options, cb, (text) => {
+          self.bodyText = text;
+          state.composeSetBodies.push(data);
+        });
+      this.body.setSelectedDataAsync = (data, options, cb): void =>
+        write(data, options, cb, (text) => {
+          const end = self.selectionSource === 'body' ? self.selectionEnd : self.selectionStart;
+          self.bodyText = self.bodyText.slice(0, self.selectionStart) + text + self.bodyText.slice(end);
+          self.selectionStart = self.selectionEnd = self.selectionStart + text.length;
+          state.composeInserted.push(data);
+        });
+      this.body.getTypeAsync = (cb): void => cb(succeeded(bodyType));
+      this.getSelectedDataAsync = (_coercionType, cb): void => {
+        if (state.failSelectionGet) {
+          cb(failed({ data: '', sourceProperty: 'body' }, 'InvalidSelection (simulated host error)'));
+          return;
+        }
+        const data = self.selectionSource === 'body' ? self.bodyText.slice(self.selectionStart, self.selectionEnd) : 'Subject';
+        cb(succeeded({ data, sourceProperty: self.selectionSource }));
       };
     } else {
       // Read mode: the body is immutable; you draft via reply forms.
@@ -194,6 +252,13 @@ export class MockMailboxItem {
       };
     }
   }
+}
+
+/** Seam helper: in compose mode, select [start,end) of the body (or set the cursor). */
+export function selectInDraft(item: MockMailboxItem, start: number, end = start): void {
+  item.selectionSource = 'body';
+  item.selectionStart = start;
+  item.selectionEnd = end;
 }
 
 function normalizeReply(formData: string | { htmlBody?: string }): string {
@@ -211,6 +276,10 @@ export class MockMailboxState {
   bodyGetCalls: Array<{ coercionType: string }> = [];
   /** Bodies written via compose-mode body.setAsync, in order (seam inspection). */
   composeSetBodies: string[] = [];
+  /** Texts written via compose-mode body.setSelectedDataAsync, in order. */
+  composeInserted: string[] = [];
+  /** When true, item.getSelectedDataAsync returns a failed AsyncResult. */
+  failSelectionGet = false;
   /** Reply forms displayed via read-mode displayReply(All)Form (seam inspection). */
   displayedReplies: DisplayedReply[] = [];
   /** When true, body.getAsync returns a failed AsyncResult (host-error sim). */

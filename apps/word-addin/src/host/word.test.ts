@@ -57,7 +57,7 @@ describe('wordHostAdapter', () => {
     expect(fmt('none', undefined)).toBe('(none)');
   });
 
-  it('buildPreview returns a summary card for each mutating tool', async () => {
+  it('buildPreview returns a card for each mutating tool, never a grid that claims Undo', async () => {
     for (const tool of wordHostAdapter.mutatingTools) {
       const preview = await wordHostAdapter.buildPreview(tool, {
         text: 't',
@@ -66,7 +66,8 @@ describe('wordHostAdapter', () => {
         query: 'q',
         replace: 'r',
       });
-      expect(preview.kind).toBe('summary');
+      expect(preview.toolName).toBe(tool);
+      expect(preview.kind).not.toBe('grid');
     }
   });
 });

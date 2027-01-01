@@ -3,44 +3,78 @@ import { getOfficeMock } from '../__tests__/officeMock';
 import { buildWordPreview } from './buildPreview';
 
 describe('buildWordPreview', () => {
-  it('summarizes insert_text with its location', async () => {
-    const preview = await buildWordPreview('insert_text', { text: 'Hello there', location: 'End' });
-    expect(preview.kind).toBe('summary');
-    expect(preview.toolName).toBe('insert_text');
-    const desc = (preview as { description: string }).description;
-    expect(desc).toContain('End');
-    expect(desc.toLowerCase()).toContain('insert');
+  const long = `${'A whole page of new text. '.repeat(40)}The end.`;
+
+  it('insert_text with Replace shows the full text that goes and the full text that comes', async () => {
+    const mock = getOfficeMock();
+    const page = `${'Old page. '.repeat(50)}\rSecond paragraph.`;
+    mock.setBody(`Intro ${page}`);
+    mock.select(6, 6 + page.length);
+    const preview = await buildWordPreview('insert_text', { text: long, location: 'Replace' });
+    expect(preview).toMatchObject({
+      kind: 'text',
+      toolName: 'insert_text',
+      target: 'Replaces the selected text',
+      before: page.replace('\r', '\n'), // Word separates paragraphs with \r, which a browser does not break at
+      after: long,
+    });
   });
 
-  it('summarizes format_text with the applied keys', async () => {
+  it('insert_text with Replace and only a cursor replaces nothing', async () => {
+    const preview = await buildWordPreview('insert_text', { text: 'x', location: 'Replace' });
+    expect(preview).toMatchObject({ kind: 'text', target: 'At the cursor', after: 'x' });
+    expect((preview as { before?: string }).before).toBeUndefined();
+  });
+
+  it('insert_text with Replace over a selected picture says that it goes', async () => {
+    getOfficeMock().pictureSelected = true;
+    const preview = await buildWordPreview('insert_text', { text: 'x', location: 'Replace' });
+    expect(preview.target).toBe('Replaces the selected picture or object');
+  });
+
+  it('formatting that the tool would refuse gets no card', async () => {
+    await expect(buildWordPreview('format_text', { format: { sparkle: 1 } })).rejects.toThrow(/format/);
+  });
+
+  it.each([
+    ['Start', 'At the start of the selection'],
+    ['End', 'At the end of the selection'],
+    ['Before', 'Before the selection'],
+    ['After', 'After the selection'],
+  ])('insert_text at %s says where, and that nothing goes', async (location, target) => {
+    const mock = getOfficeMock();
+    mock.setBody('some text');
+    mock.select(0, 4);
+    const preview = await buildWordPreview('insert_text', { text: long, location });
+    expect(preview).toMatchObject({ kind: 'text', target, after: long });
+    expect((preview as { before?: string }).before).toBeUndefined();
+  });
+
+  it('format_text says the values, not the names of the fields', async () => {
     const preview = await buildWordPreview('format_text', {
-      format: { bold: true, fontSize: 12 },
+      format: { bold: true, italic: false, underline: true, fontColor: '#FF0000', fontSize: 12, sparkle: 1 },
     });
     expect(preview.kind).toBe('summary');
-    const desc = (preview as { description: string }).description;
-    expect(desc).toContain('bold');
-    expect(desc).toContain('fontSize');
+    const { description } = preview as { description: string };
+    expect(description).toBe('Format the selected text: bold, not italic, underlined, font color #FF0000, font size 12');
   });
 
-  it('summarizes find_replace with the query and replacement', async () => {
-    const preview = await buildWordPreview('find_replace', { query: 'old', replace: 'new' });
-    expect(preview.kind).toBe('summary');
-    const desc = (preview as { description: string }).description;
-    expect(desc).toContain('old');
-    expect(desc).toContain('new');
+  it('find_replace counts the places and shows both texts in full', async () => {
+    const query = `old ${'phrase '.repeat(20)}`.trim();
+    getOfficeMock().setBody(`${query}. Then ${query}, and ${query.toUpperCase()}.`);
+    const preview = await buildWordPreview('find_replace', { query, replace: long });
+    expect(preview).toMatchObject({ kind: 'text', before: query, after: long });
+    expect(preview.target).toMatch(/^3 places/);
+    const exact = await buildWordPreview('find_replace', { query, replace: '', matchCase: true });
+    expect(exact).toMatchObject({ after: '' });
+    expect(exact.target).toMatch(/^2 places/);
+    expect(exact.target).toMatch(/upper and lower case/);
   });
 
-  it('always produces a summary variant (never grid)', async () => {
-    for (const tool of ['insert_text', 'format_text', 'find_replace']) {
-      const preview = await buildWordPreview(tool, {
-        text: 't',
-        location: 'End',
-        format: { bold: true },
-        query: 'q',
-        replace: 'r',
-      });
-      expect(preview.kind).toBe('summary');
-    }
+  it('find_replace says when there is one place, or none', async () => {
+    getOfficeMock().setBody('only one here');
+    expect((await buildWordPreview('find_replace', { query: 'one', replace: '1' })).target).toMatch(/^1 place\b/);
+    expect((await buildWordPreview('find_replace', { query: 'two', replace: '2' })).target).toMatch(/^No place/);
   });
 });
 
@@ -141,8 +175,13 @@ describe('buildWordPreview — selection captured when the change is proposed', 
     });
   });
 
-  it('find_replace is document-wide and carries no selection check', async () => {
+  it('find_replace is document-wide: the selection does not matter, the number of places does', async () => {
+    const mock = getOfficeMock();
+    mock.setBody('old and old');
     const preview = await buildWordPreview('find_replace', { query: 'old', replace: 'new' });
-    expect(preview.targetCheck).toBeUndefined();
+    mock.select(0, 3);
+    await expect(preview.targetCheck!()).resolves.toBeNull();
+    mock.setBody('old and old and old');
+    await expect(preview.targetCheck!()).resolves.toMatch(/2 places.*3 places/);
   });
 });

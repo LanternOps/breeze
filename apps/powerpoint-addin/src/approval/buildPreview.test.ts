@@ -12,42 +12,29 @@ describe('buildPptPreview', () => {
     expect(desc).toContain('Title Slide');
   });
 
-  it('summarizes insert_text_box with its text and slide', async () => {
+  it('insert_text_box shows the full text and the slide', async () => {
     getOfficeMock().setSlides([['One'], ['Two'], ['Three']]);
-    const preview = await buildPptPreview('insert_text_box', {
-      text: 'Hello caption',
-      slideIndex: 2,
-    });
-    expect(preview.kind).toBe('summary');
-    const desc = (preview as { description: string }).description;
-    expect(desc.toLowerCase()).toContain('insert');
-    expect(desc).toContain('Hello caption');
-    expect(desc).toContain('slide 3');
+    const text = `${'A long caption. '.repeat(20)}The end.`;
+    const preview = await buildPptPreview('insert_text_box', { text, slideIndex: 2 });
+    expect(preview).toMatchObject({ kind: 'text', target: 'slide 3', after: text });
+    expect((preview as { before?: string }).before).toBeUndefined();
   });
 
   it('refuses to build a card for a slideIndex past the end of the deck', async () => {
     await expect(buildPptPreview('insert_text_box', { text: 't', slideIndex: 5 })).rejects.toThrow(/slideIndex/);
   });
 
-  it('summarizes format_selection with the applied keys', async () => {
-    const preview = await buildPptPreview('format_selection', {
-      format: { bold: true, fontSize: 12 },
-    });
-    expect(preview.kind).toBe('summary');
-    const desc = (preview as { description: string }).description;
-    expect(desc).toContain('bold');
-    expect(desc).toContain('fontSize');
+  it('formatting that the tool would refuse gets no card', async () => {
+    await expect(buildPptPreview('format_selection', { format: { sparkle: 1 } })).rejects.toThrow(/format/);
   });
 
-  it('always produces a summary variant (never grid)', async () => {
-    for (const tool of ['add_slide', 'insert_text_box', 'format_selection']) {
-      const preview = await buildPptPreview(tool, {
-        text: 't',
-        slideIndex: 0,
-        layoutName: 'Blank',
-        format: { bold: true },
-      });
-      expect(preview.kind).toBe('summary');
-    }
+  it('format_selection says the values, not the names of the fields', async () => {
+    const preview = await buildPptPreview('format_selection', {
+      format: { bold: true, italic: false, underline: true, fontColor: '#FF0000', fontSize: 12, sparkle: 1 },
+    });
+    expect(preview.kind).toBe('summary');
+    const { description } = preview as { description: string };
+    expect(description).toContain('bold, not italic, underlined, font color #FF0000, font size 12');
+    expect(description).not.toMatch(/fontColor|fontSize|sparkle/);
   });
 });

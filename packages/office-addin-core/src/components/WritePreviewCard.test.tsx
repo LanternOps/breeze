@@ -2,7 +2,7 @@ import { describe, it, expect, afterEach, vi } from 'vitest';
 import { render, cleanup, fireEvent } from '@testing-library/react';
 import { WritePreviewCard } from './WritePreviewCard';
 import type { PendingApproval } from '../approval/approvalStore';
-import type { WritePreview } from '../api/types';
+import type { CellValue, WritePreview } from '../api/types';
 
 afterEach(cleanup);
 
@@ -17,7 +17,7 @@ function approval(preview: WritePreview): PendingApproval {
 }
 
 describe('WritePreviewCard', () => {
-  it('renders the header with tool name and target', () => {
+  it('renders the header with the plain name of the tool and the target', () => {
     const { getByTestId } = render(
       <WritePreviewCard
         approval={approval({
@@ -31,7 +31,8 @@ describe('WritePreviewCard', () => {
       />,
     );
     const card = getByTestId('write-preview-card');
-    expect(card.textContent).toContain('create_sheet');
+    expect(card.textContent).toContain('Create sheet');
+    expect(card.textContent).not.toContain('create_sheet');
     expect(card.textContent).toContain('Budget');
   });
 
@@ -111,6 +112,40 @@ describe('WritePreviewCard', () => {
     );
     expect(getByTestId('write-preview-text-before').textContent).toContain('Old draft text.');
     expect(getByTestId('write-preview-text-after').textContent).toContain('Revised draft text.');
+  });
+
+  function renderCard(preview: WritePreview) {
+    return render(<WritePreviewCard approval={approval(preview)} onApply={() => {}} onReject={() => {}} />);
+  }
+  const grid = (before: CellValue[][], after: CellValue[][]): WritePreview => ({
+    kind: 'grid',
+    toolName: 'write_range',
+    target: 'Sheet1!A1:C1',
+    before,
+    after,
+    changedCount: 1,
+  });
+
+  it('says how many formulas a write overwrites', () => {
+    const { getByTestId } = renderCard(grid([['=SUM(A2:A9)', '=B2', '=C2']], [[1, 2, '=C2']]));
+    expect(getByTestId('write-preview-formulas').textContent).toBe('2 formulas will be overwritten');
+  });
+
+  it('does not speak of formulas when none is overwritten', () => {
+    const { queryByTestId } = renderCard(grid([['old', "'=text", '=C2']], [['=NEW()', 2, '=C2']]));
+    expect(queryByTestId('write-preview-formulas')).toBeNull();
+  });
+
+  it('says so when nothing is left, instead of an empty box', () => {
+    const { getByTestId } = renderCard({ kind: 'text', toolName: 'find_replace', target: '3 places', before: 'old', after: '' });
+    expect(getByTestId('write-preview-text-after').textContent).toContain('(nothing)');
+  });
+
+  it('the boxes that scroll can be reached with the keyboard and have a name', () => {
+    const { getByRole } = renderCard({ kind: 'text', toolName: 'draft_reply', target: 'x', before: 'old', after: 'new' });
+    for (const name of ['Before', 'After']) expect(getByRole('region', { name }).tabIndex).toBe(0);
+    cleanup();
+    expect(renderCard(grid([['a']], [['b']])).getByRole('region', { name: 'Cells' }).tabIndex).toBe(0);
   });
 
   it('renders text content as plain text (no HTML injection)', () => {
