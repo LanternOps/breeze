@@ -14,7 +14,8 @@ import {
   PageHeader,
   Pager,
 } from './ui';
-import { PAGE_SIZE, usePagedList } from './usePagedList';
+import { PAGE_SIZE, PAST_CACHE, usePagedList } from './usePagedList';
+import { readerLeaves } from './readerLeaves';
 
 /**
  * The types a PORTAL USER may generate on demand — deliberately NARROWER than
@@ -127,7 +128,8 @@ export function generateFailureMessage(
   const minutes = seconds === null ? null : Math.max(1, Math.ceil(seconds / 60));
   const wait =
     minutes === null ? 'a few minutes' : minutes === 1 ? 'about a minute' : `about ${minutes} minutes`;
-  return `You have asked for several reports in a short time. Try again in ${wait}.`;
+  // The limit counts for the whole customer, so this may be the reader's first.
+  return `Several reports were asked for in a short time, or one is still being made. Try again in ${wait}.`;
 }
 
 export function ReportRunList({
@@ -147,7 +149,7 @@ export function ReportRunList({
   lifecycleHref?: string | null;
 }) {
   const list = usePagedList('Reports', { rows: initialRuns, total, error }, (page) =>
-    portalApi.getReportRuns({ page, limit: PAGE_SIZE }),
+    portalApi.getReportRuns({ page, limit: PAGE_SIZE }, PAST_CACHE),
   );
   const runs = list.rows;
   // Derived on every render (not just on init) so a later refresh
@@ -172,6 +174,7 @@ export function ReportRunList({
     setStatus(GENERATING_COPY[type]);
     const response = await portalApi.generateReport(type);
     if (!response.data) {
+      if (readerLeaves(response)) return;
       setMessage(
         generateFailureMessage("We couldn't create your report just now.", response),
       );
@@ -242,8 +245,8 @@ export function ReportRunList({
         </button>
         {/* A peer of the two above, not a promotion. With enableLifecycle off
             this click lands on the service's not-found path and reads as
-            "not generated yet" — indistinguishable from never-provisioned by
-            design (spec section 4). */}
+            any other failure to create one — indistinguishable from
+            never-provisioned by design (spec section 4). */}
         <button
           type="button"
           data-testid="portal-reports-generate-lifecycle"

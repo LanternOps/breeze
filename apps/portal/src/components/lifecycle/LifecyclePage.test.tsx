@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import type { HardwareLifecycleDeviceRow, HardwareLifecycleSummary } from '@breeze/shared';
 import { buildAtAGlanceFacts, buildReplacementSchedule } from '@breeze/shared';
 import { LifecyclePage } from './LifecyclePage';
@@ -231,7 +231,33 @@ describe('LifecyclePage', () => {
     expect(screen.getByTestId('lifecycle-status-bar')).toBeInTheDocument();
   });
 
+  // The API answers 201 with status 'failed' when making the report went wrong.
+  it.each([
+    ['no plan yet', null, null],
+    ['an older plan', RUN, summaryWith([SAM4])],
+  ])('says so when the plan could not be made (%s)', async (_name, run, summary) => {
+    vi.mocked(portalApi.generateReport).mockResolvedValue({ data: { id: 'run-2', status: 'failed' } as never });
+    vi.mocked(portalApi.getHardwareLifecycleLatest).mockResolvedValue(
+      run && summary
+        ? { data: { run, summary, contact: null, enableSelfService: true } }
+        : { statusCode: 404, code: 'PORTAL_REPORT_NOT_GENERATED', error: 'x' },
+    );
+    render(<LifecyclePage initialRun={run} initialSummary={summary} />);
+    fireEvent.click(screen.getByTestId('lifecycle-refresh'));
+    await waitFor(() =>
+      expect(screen.getByRole('alert')).toHaveTextContent("We couldn't update your hardware lifecycle plan just now."));
+    expect(screen.getByTestId('lifecycle-refresh')).not.toBeDisabled();
+  });
+
   describe('a plan that could not load', () => {
+    it('Try again after the session ended shows no failure of its own', async () => {
+      vi.mocked(portalApi.getHardwareLifecycleLatest).mockResolvedValue({ statusCode: 401, error: 'Session expired' });
+      render(<LifecyclePage initialRun={null} initialSummary={null} initialFailed />);
+      fireEvent.click(screen.getByRole('button', { name: 'Try again' }));
+      await act(async () => { await Promise.resolve(); });
+      expect(screen.getByRole('button', { name: 'Trying again…' })).toBeInTheDocument();
+    });
+
     it.each([false, true])('is not shown as never made (embedded: %s)', (embedded) => {
       render(<LifecyclePage initialRun={null} initialSummary={null} initialFailed embedded={embedded} />);
       expect(screen.getByRole('heading', { name: 'Hardware lifecycle' })).toBeInTheDocument();

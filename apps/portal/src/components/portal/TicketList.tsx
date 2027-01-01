@@ -6,7 +6,7 @@ import { formatCalendarDate } from '@/lib/calendarDate';
 import { formatRelativeTime } from '@/lib/utils';
 import { cn } from '@/lib/utils';
 import { ROW, CELL, TH, BTN_PRIMARY, PageHeader, StatusMark, EmptyState, LoadFailed, Pager } from './ui';
-import { PAGE_SIZE, useMounted, usePagedList, type FirstPage } from './usePagedList';
+import { PAGE_SIZE, PAST_CACHE, useMounted, usePagedList, type FirstPage } from './usePagedList';
 import {
   isTicketOpen,
   ticketSlaLabel,
@@ -55,7 +55,7 @@ export function TicketList({
   enableSupportUsage = false,
 }: TicketListProps) {
   const list = usePagedList('Support', { rows: firstRows, total, error }, (page) =>
-    portalApi.getTickets({ page, limit: PAGE_SIZE }),
+    portalApi.getTickets({ page, limit: PAGE_SIZE }, PAST_CACHE),
   );
   const { rows: tickets } = list;
   const mounted = useMounted();

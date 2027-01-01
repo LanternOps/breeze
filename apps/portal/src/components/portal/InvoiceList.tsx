@@ -7,7 +7,7 @@ import { depositBadgeState } from '@/lib/invoiceDeposit';
 import { cn } from '@/lib/utils';
 import { ROW, CELL, TH, PageHeader, StatusMark, EmptyState, LoadFailed, Pager } from './ui';
 import { BilledByMonth } from './BilledByMonth';
-import { PAGE_SIZE, usePagedList, type FirstPage } from './usePagedList';
+import { PAGE_SIZE, PAST_CACHE, usePagedList, type FirstPage } from './usePagedList';
 
 interface InvoiceListProps extends FirstPage {
   invoices: InvoiceSummary[];
@@ -15,7 +15,7 @@ interface InvoiceListProps extends FirstPage {
 
 export function InvoiceList({ invoices: firstRows, total, error }: InvoiceListProps) {
   const list = usePagedList('Invoices', { rows: firstRows, total, error }, (page) =>
-    portalApi.getInvoices({ page, limit: PAGE_SIZE }),
+    portalApi.getInvoices({ page, limit: PAGE_SIZE }, PAST_CACHE),
   );
   const { rows: invoices, complete } = list;
 

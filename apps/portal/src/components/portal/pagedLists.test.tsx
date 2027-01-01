@@ -231,8 +231,10 @@ describe('paging corners', () => {
     api.getInvoices.mockResolvedValue({ statusCode: 200, data: [], pagination: { page: 2, limit: 50, total: 60 } });
     render(c.ui({ rows: span(c.make, 1, 50), total: 60 }));
     fireEvent.click(next());
-    await act(async () => { await Promise.resolve(); });
-    expect(api.getInvoices.mock.calls.length).toBeLessThan(3);
+    // Rows exist by the server's own count, so this is a failure, never "no invoices".
+    expect((await screen.findByRole('alert')).textContent).toBe(c.failure);
+    expect(api.getInvoices).toHaveBeenCalledTimes(1);
+    expect(screen.queryByText('No invoices')).toBeNull();
   });
 
   it('ignores an address that names no page', () => {
@@ -260,6 +262,48 @@ describe('paging corners', () => {
     await act(async () => answer({ statusCode: 200, data: [], pagination: { page: 2, limit: 50, total: 20 } }));
     expect(window.location.pathname + window.location.hash).toBe('/other');
     expect(api.getInvoices).toHaveBeenCalledTimes(1);
+  });
+
+  it('an ended session is not called a failed load: the login page is on its way', async () => {
+    api.getInvoices.mockResolvedValue({ statusCode: 401, error: 'Session expired' });
+    render(c.ui({ rows: span(c.make, 1, 50), total: 120 }));
+    fireEvent.click(next());
+    await act(async () => { await Promise.resolve(); });
+    expect(api.getInvoices).toHaveBeenCalledTimes(1);
+    expect(screen.queryByRole('alert')).toBeNull();
+    expect(screen.getByText('Row 1')).toBeTruthy();
+  });
+
+  it('names no number of pages it does not know', () => {
+    window.history.replaceState(null, '', '/#page=3');
+    api.getInvoices.mockResolvedValue({ statusCode: 500, error: 'x' });
+    render(c.ui({ rows: [], error: 'x' }));
+    return waitFor(() => {
+      expect(screen.getByTestId('portal-pager').textContent).toContain('Page 3');
+      expect(screen.getByTestId('portal-pager').textContent).not.toContain('of 1');
+    });
+  });
+
+  // The API lets a browser keep these answers for 15 s and reuse them for 90 more:
+  // an invoice paid a moment ago would still be listed as owed.
+  it.each(LISTS)('$name: asks past the browser cache', async (list) => {
+    serve(list, 120);
+    render(list.ui({ rows: span(list.make, 1, 50), total: 120 }));
+    fireEvent.click(next());
+    await screen.findByText('Row 51');
+    expect(api[list.method].mock.calls[0][1]).toEqual({ headers: { 'If-None-Match': '""' } });
+  });
+
+  // The API's CORS list does not allow the header, so each page would fail.
+  it('leaves that header out where the API can stand on another origin', async () => {
+    vi.stubEnv('PUBLIC_API_URL', 'http://localhost:3001');
+    vi.resetModules();
+    try {
+      expect((await import('./usePagedList')).PAST_CACHE).toEqual({});
+    } finally {
+      vi.unstubAllEnvs();
+      vi.resetModules();
+    }
   });
 
   // The view-transition router ignores "back" to an entry whose state is null.
@@ -311,12 +355,21 @@ describe('devices: a link to one device', () => {
     expect(Element.prototype.scrollIntoView).toHaveBeenCalled();
   });
 
+  it('finds a device that has moved up to the first page since', async () => {
+    const c = LISTS[3];
+    window.history.replaceState(null, '', `/#${uuid(1)}`);
+    serve(c, 120);
+    render(c.ui({ rows: span(device, 2, 51), total: 120 }));
+    await waitFor(() =>
+      expect(screen.getByTestId(`portal-device-${uuid(1)}`).className).toContain('ring-primary'));
+  });
+
   it('stays on the first page when no page has it', async () => {
     const c = LISTS[3];
     window.history.replaceState(null, '', `/#${uuid(999)}`);
     serve(c, 120);
     render(c.ui({ rows: span(device, 1, 50), total: 120 }));
-    await waitFor(() => expect(api.getDevices).toHaveBeenCalledTimes(2));
+    await waitFor(() => expect(api.getDevices).toHaveBeenCalledTimes(3));
     await waitFor(() => expect(next()).toBeEnabled());
     expect(screen.getByText('Row 1')).toBeTruthy();
     expect(screen.queryByRole('alert')).toBeNull();
@@ -393,6 +446,22 @@ describe('reports: creating one', () => {
     expect(screen.getByText('Row 1')).toBeTruthy();
   });
 
+  it('an answer for an older page does not replace the list read after creating a report', async () => {
+    const c = LISTS[4];
+    let late!: (v: unknown) => void;
+    api.getReportRuns.mockReturnValueOnce(new Promise((r) => { late = r; }));
+    render(c.ui({ rows: span(run, 1, 50), total: 120 }));
+    fireEvent.click(next());
+    serve(c, 120);
+    api.generateReport.mockResolvedValue({ data: run(1) });
+    fireEvent.click(screen.getByTestId('portal-reports-generate-executive'));
+    await waitFor(() => expect(next()).toBeEnabled());
+    await act(async () => late({ statusCode: 200, data: [run(51)], pagination: { page: 2, limit: 50, total: 120 } }));
+    expect(screen.getByText('Row 1')).toBeTruthy();
+    expect(screen.queryByText('Row 51')).toBeNull();
+    expect(window.location.hash).toBe('');
+  });
+
   it('returns to the first page, where the new report stands', async () => {
     const c = LISTS[4];
     window.history.replaceState(null, '', '/#page=2');
@@ -403,6 +472,18 @@ describe('reports: creating one', () => {
     fireEvent.click(screen.getByTestId('portal-reports-generate-executive'));
     await screen.findByText('Row 1');
     expect(window.location.hash).toBe('');
+  });
+
+  it.each([
+    [{ statusCode: 401, error: 'Session expired' }, 0],
+    [{ statusCode: 403, code: 'PORTAL_REPORTS_DISABLED', error: 'x' }, 1],
+  ])('%o is no failure to create: the reader leaves the page', async (answer, reloads) => {
+    api.generateReport.mockResolvedValue(answer);
+    render(<ReportRunList initialRuns={[run(1)]} total={1} timezone="UTC" />);
+    fireEvent.click(screen.getByTestId('portal-reports-generate-executive'));
+    await act(async () => { await Promise.resolve(); });
+    expect(screen.queryByRole('alert')).toBeNull();
+    expect(replaceLocation).toHaveBeenCalledTimes(reloads);
   });
 
   it('keeps the list and adds the new report when the list cannot be read again', async () => {

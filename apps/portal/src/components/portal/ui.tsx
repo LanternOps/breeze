@@ -250,7 +250,9 @@ export function Pager({
           Previous
         </button>
         <span className="text-sm text-muted-foreground">
-          Page {page} of {lastPage}
+          Page {page}
+          {/* Nothing was ever loaded: how many pages there are is not known. */}
+          {page <= lastPage && ` of ${lastPage}`}
         </span>
         <button
           type="button"

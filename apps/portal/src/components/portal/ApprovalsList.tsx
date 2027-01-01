@@ -4,6 +4,7 @@ import { portalApi, type PortalApproval } from '@/lib/api';
 import { approvalAskSentence } from '@/lib/approvalText';
 import { cn } from '@/lib/utils';
 import { ApprovalDecisionPanel } from './ApprovalDecisionPanel';
+import { readerLeaves } from './readerLeaves';
 import { EmptyState, LoadFailed, PageHeader, StatusMark, type MarkTone } from './ui';
 
 interface ApprovalsListProps {
@@ -69,16 +70,16 @@ export function ApprovalsList({ approvals: initial, error }: ApprovalsListProps)
     const response = await portalApi.getApprovals({});
     // A failed refetch keeps what is on screen; the panel already told the
     // customer why their action did not go through.
-    if (!response.data?.data) return false;
-    setApprovals(response.data.data);
-    return true;
+    if (response.data?.data) setApprovals(response.data.data);
+    return response;
   }, []);
 
   const retry = async () => {
     setRetrying(true);
-    const loaded = await reload();
+    const response = await reload();
+    if (readerLeaves(response)) return;
     setRetrying(false);
-    if (!loaded) return;
+    if (!response.data?.data) return;
     setFailed(false);
     // The button that had the focus is gone; stay where the list now stands.
     region.current?.focus({ preventScroll: true });

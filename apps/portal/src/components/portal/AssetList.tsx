@@ -6,7 +6,7 @@ import { formatRelativeTime } from '@/lib/utils';
 import { cn } from '@/lib/utils';
 import { deviceStatusMark } from '@/lib/deviceStatus';
 import { ROW, CELL, TH, PageHeader, StatusMark, EmptyState, LoadFailed, Pager } from './ui';
-import { PAGE_SIZE, useMounted, usePagedList, type FirstPage } from './usePagedList';
+import { PAGE_SIZE, PAST_CACHE, useMounted, usePagedList, type FirstPage } from './usePagedList';
 
 interface AssetListProps extends FirstPage {
   assets: Asset[];
@@ -28,7 +28,7 @@ function osLabel(osType: string | null): string {
 
 export function AssetList({ assets: firstRows, total, error }: AssetListProps) {
   const list = usePagedList('Equipment', { rows: firstRows, total, error }, (page) =>
-    portalApi.getAssets({ page, limit: PAGE_SIZE }),
+    portalApi.getAssets({ page, limit: PAGE_SIZE }, PAST_CACHE),
   );
   const { rows: assets } = list;
   const mounted = useMounted();

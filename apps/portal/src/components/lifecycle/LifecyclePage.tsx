@@ -8,6 +8,7 @@ import {
   type HardwareLifecycleSummary,
 } from '@breeze/shared';
 import { generateFailureMessage } from '../portal/ReportRunList';
+import { readerLeaves } from '../portal/readerLeaves';
 import { BTN_PRIMARY, BTN_SECONDARY, EmptyState, ErrorNotice, LoadFailed, PageHeader } from '../portal/ui';
 import { LifecycleStatusBar } from './LifecycleStatusBar';
 import { LifecycleSchedule } from './LifecycleSchedule';
@@ -74,9 +75,12 @@ export function LifecyclePage({
   const rows: HardwareLifecycleDeviceRow[] = summary?.rows ?? [];
   const hasEverGeneratedARun = run !== null || rows.length > 0;
 
-  /** Reads the newest plan; sets `failed` unless the answer is a plan or "there is none". */
+  /** Reads the newest plan; `failed` unless the answer is a plan or "there is none".
+   *  Ends the waiting, except when the reader is leaving the page. */
   async function loadLatest(): Promise<boolean> {
     const latest = await portalApi.getHardwareLifecycleLatest();
+    if (readerLeaves(latest)) return false;
+    setBusy(false);
     if (latest.data) {
       const payload = latest.data;
       setRun(payload.run);
@@ -92,10 +96,8 @@ export function LifecyclePage({
   async function retry() {
     setBusy(true);
     setMessage(null);
-    const loaded = await loadLatest();
-    setBusy(false);
     // The button that had the focus is gone; keep the reader's place.
-    if (loaded) region.current?.focus({ preventScroll: true });
+    if (await loadLatest()) region.current?.focus({ preventScroll: true });
   }
 
   async function refresh() {
@@ -103,7 +105,9 @@ export function LifecyclePage({
     setMessage(null);
     setFailed(false);
     const generated = await portalApi.generateReport('hardware_lifecycle');
-    if (!generated.data) {
+    if (!generated.data && readerLeaves(generated)) return;
+    // Making it can also fail behind a 201, with the run marked as failed.
+    if (!generated.data || generated.data.status === 'failed') {
       setMessage(
         generateFailureMessage("We couldn't update your hardware lifecycle plan just now.", generated),
       );
@@ -112,7 +116,6 @@ export function LifecyclePage({
     }
 
     await loadLatest();
-    setBusy(false);
   }
 
   const loadFailed = failed && (

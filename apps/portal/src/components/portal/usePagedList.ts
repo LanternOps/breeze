@@ -1,7 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import type { PaginatedResult } from '@/lib/api';
-import { replaceLocation } from '@/lib/replaceLocation';
-import { isPortalPageDisabled } from '@/lib/visibilityGate';
+import { readerLeaves } from './readerLeaves';
 
 /**
  * Paging for a list whose first page the server renders. The page stands in the
@@ -12,6 +11,18 @@ import { isPortalPageDisabled } from '@/lib/visibilityGate';
 
 /** Rows per page, for the server's first page and for every page after it. */
 export const PAGE_SIZE = 50;
+
+/**
+ * Request config for pages read by the browser. The API lets browsers keep list
+ * answers for 15 seconds and reuse them for 90 more, so an invoice paid a moment
+ * ago would still be listed as owed. By the fetch standard a request that brings
+ * its own If-None-Match goes past the browser cache; this value matches no answer.
+ * With PUBLIC_API_URL set (local development) the API can stand on another origin,
+ * and its CORS list does not allow this header: every page would fail, so it stays out.
+ */
+export const PAST_CACHE: { headers?: HeadersInit } = import.meta.env.PUBLIC_API_URL
+  ? {}
+  : { headers: { 'If-None-Match': '""' } };
 
 /** The first page as a list component gets it from its Astro page. */
 export interface FirstPage {
@@ -79,11 +90,7 @@ export function usePagedList<T>(
     const response = await fetchPage(page);
     if (mine !== newest.current) return;
     if (!response.data) {
-      // Switched off since this page was opened: the server knows where to send the reader.
-      if (isPortalPageDisabled(response)) {
-        replaceLocation(window.location.pathname + window.location.search);
-        return;
-      }
+      if (readerLeaves(response)) return;
       setState((s) => ({ ...s, page, failed: true }));
       finish();
       return;
@@ -92,7 +99,8 @@ export function usePagedList<T>(
     const lastPage = Math.max(1, Math.ceil(total / PAGE_SIZE));
     // An old link, or rows gone since: show the last page there is.
     if (response.data.length === 0 && lastPage < page) return load(lastPage);
-    setState({ rows: response.data, total, page, failed: false });
+    // No rows where the server counts some: that is not an empty list.
+    setState({ rows: response.data, total, page, failed: response.data.length === 0 && total > 0 });
     finish();
   }
 
@@ -108,6 +116,7 @@ export function usePagedList<T>(
     const mine = begin();
     const response = await fetchPage(1);
     if (mine !== newest.current) return true;
+    if (readerLeaves(response)) return true;
     finish();
     if (!response.data) return false;
     writeHashPage(1);
@@ -127,13 +136,17 @@ export function usePagedList<T>(
     );
   }
 
-  /** Looks for a row behind the first page and shows its page. The address stays as it is. */
+  /** Looks for a row that is not on screen and shows its page. It starts at page 1, as rows
+   *  move between pages (devices by when they were last online). The address stays as it is. */
   async function find(match: (row: T) => boolean): Promise<boolean> {
     const mine = begin();
-    for (let page = 2; (page - 1) * PAGE_SIZE < state.total; page += 1) {
+    for (let page = 1; (page - 1) * PAGE_SIZE < state.total; page += 1) {
       const response = await fetchPage(page);
       if (mine !== newest.current) return false;
-      if (!response.data) break;
+      if (!response.data) {
+        if (readerLeaves(response)) return false;
+        break;
+      }
       if (response.data.some(match)) {
         setState({
           rows: response.data,

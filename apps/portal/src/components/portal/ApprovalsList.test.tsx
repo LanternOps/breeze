@@ -11,6 +11,9 @@ vi.mock('@/lib/api', () => ({
   },
 }));
 
+const { replaceLocation } = vi.hoisted(() => ({ replaceLocation: vi.fn() }));
+vi.mock('@/lib/replaceLocation', () => ({ replaceLocation }));
+
 import { ApprovalsList } from './ApprovalsList';
 import type { PortalApproval } from '@/lib/api';
 
@@ -139,5 +142,12 @@ describe('ApprovalsList', () => {
     fireEvent.click(retry());
     await screen.findByTestId('approval-row');
     expect(screen.queryByRole('alert')).toBeNull();
+  });
+
+  it('Try again on a page that was switched off asks the server for the page', async () => {
+    getApprovals.mockResolvedValueOnce({ statusCode: 403, code: 'PORTAL_TICKETS_DISABLED', error: 'x' });
+    render(<ApprovalsList approvals={[]} error="Boom" />);
+    fireEvent.click(screen.getByRole('button', { name: 'Try again' }));
+    await waitFor(() => expect(replaceLocation).toHaveBeenCalledTimes(1));
   });
 });
