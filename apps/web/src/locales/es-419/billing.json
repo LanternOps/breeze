@@ -604,6 +604,11 @@
         "new": "Este es un texto nuevo. Al guardar se crea una versión nueva a partir de él.",
         "empty": "El editor contiene un texto vacío. Escriba aquí y guarde para crear una versión nueva."
       },
+      "reading": {
+        "source": "Este es el texto de la versión {{number}}.",
+        "empty": "Esta plantilla no tiene texto escrito.",
+        "showText": "Mostrar texto"
+      },
       "previewExamples": "Los nombres, las fechas y los importes de esta vista previa son ejemplos. Una cotización pone los suyos.",
       "preview": "Vista previa",
       "edit": "Editar",

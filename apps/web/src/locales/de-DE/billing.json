@@ -604,6 +604,11 @@
         "new": "Dies ist ein neuer Text. Beim Speichern entsteht daraus eine neue Version.",
         "empty": "Der Editor enthält einen leeren Text. Schreiben und speichern Sie hier, um eine neue Version zu erstellen."
       },
+      "reading": {
+        "source": "Dies ist der Text von Version {{number}}.",
+        "empty": "Diese Vorlage hat keinen verfassten Text.",
+        "showText": "Text anzeigen"
+      },
       "previewExamples": "Die Namen, Daten und Beträge in dieser Vorschau sind Beispiele. Ein Angebot setzt seine eigenen ein.",
       "preview": "Vorschau",
       "edit": "Bearbeiten",
