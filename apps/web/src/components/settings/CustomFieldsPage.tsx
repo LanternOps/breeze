@@ -537,7 +537,7 @@ export default function CustomFieldsPage() {
     if (field) act(field);
   };
   const actions: ObjectAction<CustomField, never>[] = [
-    { id: 'edit', label: t('common:actions.edit'), visibleFor: canMutateField, appliesTo: () => true, run: on(handleOpenEdit), surfaces: ['row'], primary: true },
+    { id: 'edit', label: t('common:actions.edit'), accessibleName: (field) => `${t('common:actions.edit')}: ${field.name}`, visibleFor: canMutateField, appliesTo: () => true, run: on(handleOpenEdit), surfaces: ['row'], primary: true },
     { id: 'delete', label: t('common:actions.delete'), confirm: 'destructive', visibleFor: canMutateField, appliesTo: () => true, run: on(handleOpenDelete), surfaces: ['row'] },
   ];
 

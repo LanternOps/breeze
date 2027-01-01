@@ -69,6 +69,27 @@ describe('the Alerts tab of a device', () => {
     expect(screen.getAllByTestId(/^device-alert-row-/)).toHaveLength(50);
   });
 
+  it('"Show more" keeps the focus while it reads, and a second press asks nothing more', async () => {
+    render(<DeviceAlertHistory deviceId="d1" />);
+    const showMore = await screen.findByRole('button', { name: 'Show more' });
+    let answer!: (response: Response) => void;
+    fetchMock.mockImplementation(() => new Promise<Response>((resolve) => { answer = resolve; }));
+    showMore.focus();
+    fireEvent.click(showMore);
+    await waitFor(() => expect(showMore).toHaveAttribute('aria-disabled', 'true'));
+    expect(showMore).not.toBeDisabled();
+    expect(showMore).toHaveFocus();
+    const asked = fetchMock.mock.calls.length;
+    fireEvent.click(showMore);
+    fireEvent.click(showMore);
+    expect(fetchMock.mock.calls).toHaveLength(asked);
+    expect(window.location.hash).toBe('#alerts&alertRows=100');
+    await act(async () => answer(Response.json({}, { status: 500 })));
+    expect(showMore).not.toHaveAttribute('aria-disabled');
+    expect(showMore).toHaveTextContent('Retry');
+    expect(showMore).toHaveFocus();
+  });
+
   it('shows the alerts of one status and keeps the choice in the address', async () => {
     render(<DeviceAlertHistory deviceId="d1" />);
     await screen.findByText('Alert 1');

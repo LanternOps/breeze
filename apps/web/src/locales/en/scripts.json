@@ -170,7 +170,7 @@
       "cronExpression": "Cron Expression",
       "eventType": "Event Type",
       "webhookUrl": "Webhook URL",
-      "webhookSecret": "Webhook Secret (optional)",
+      "webhookSecret": "Webhook Secret",
       "mode": "Mode",
       "script": "Script",
       "runAs": "Run as",
@@ -195,7 +195,6 @@
     "placeholders": {
       "name": "Daily maintenance check",
       "description": "Describe what this automation does...",
-      "webhookSecret": "Leave blank to auto-generate",
       "value": "Value",
       "selectScript": "Select a script...",
       "selectChannel": "Select a channel...",
@@ -212,7 +211,13 @@
     },
     "webhook": {
       "generatedAfterSaving": "A webhook URL will be generated after saving.",
-      "postHint": "Send a POST request to this URL to trigger the automation"
+      "postHint": "Send a POST request to this URL to trigger the automation",
+      "secretNeeded": "A webhook job needs a secret. Type one, or choose “Make one”.",
+      "makeSecret": "Make one",
+      "copySecret": "Copy secret",
+      "copyFailed": "The secret could not be copied. Select it and copy it by hand.",
+      "newSecretHint": "Required. The sender signs each call with it. Copy it before you save: it is not shown again.",
+      "storedSecretHint": "Leave it empty to keep the present secret. A new one takes its place, and the sender then needs it too."
     },
     "manual": {
       "hint": "This automation will only run when triggered manually from the UI or API."

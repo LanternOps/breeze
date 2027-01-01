@@ -24,6 +24,10 @@ import {
   getVpnProviderIcon,
   isVpnTunnelStateUnknown,
 } from "@/lib/vpnProviders";
+import { STATUS_PILL } from "../billing/shared/statusPillRoles";
+import { NEUTRAL_CHIP_TEXT } from "../tickets/ticketConfig";
+import { STATUS_ROLE } from "./DeviceRecordHeader";
+import type { DeviceStatus } from "./deviceTypes";
 import MacOSPermissionsCard from "./MacOSPermissionsCard";
 import { fetchWithAuth } from "../../stores/auth";
 import { fetchForOrg } from "@/lib/orgFetch";
@@ -286,9 +290,9 @@ function AssistStatusRow({
 function InfoRow({ label, value }: { label: string; value: string }) {
   const { t } = useTranslation("devices");
   return (
-    <div className="flex justify-between py-2">
+    <div className="flex justify-between gap-4 py-2">
       <dt className="text-sm text-muted-foreground">{label}</dt>
-      <dd className="text-sm font-medium text-right">{value || "—"}</dd>
+      <dd className="min-w-0 text-sm font-medium text-right break-words">{value || "—"}</dd>
     </div>
   );
 }
@@ -339,7 +343,7 @@ function ControlPlaneBlockNotice({ block }: { block: DeviceInfo["controlPlaneBlo
       role="status"
       className={
         cleared || lastKnown
-          ? "rounded-md border border-muted bg-muted/40 px-3 py-2 text-sm text-muted-foreground"
+          ? `rounded-md border border-muted bg-muted/40 px-3 py-2 text-sm ${NEUTRAL_CHIP_TEXT}`
           : "rounded-md border border-warning/40 bg-warning/10 px-3 py-2 text-sm text-foreground"
       }
     >
@@ -413,9 +417,9 @@ function PlaintextServerConnectionNotice({
 }
 
 const LOG_SHIPPING_CHIP_CLASS: Record<string, string> = {
-  healthy: "bg-success/10 text-success border-success/30",
-  quiet: "bg-muted/40 text-muted-foreground border-muted",
-  failing: "bg-warning/10 text-warning border-warning/40",
+  healthy: STATUS_PILL.success,
+  quiet: STATUS_PILL.neutral,
+  failing: STATUS_PILL.warning,
 };
 
 /**
@@ -484,7 +488,7 @@ function WatchdogInstallNotice({ watchdogInstall }: { watchdogInstall: DeviceInf
       role="status"
       className={
         state === "unsupported"
-          ? "rounded-md border border-muted bg-muted/40 px-3 py-2 text-sm text-muted-foreground"
+          ? `rounded-md border border-muted bg-muted/40 px-3 py-2 text-sm ${NEUTRAL_CHIP_TEXT}`
           : "rounded-md border border-warning/40 bg-warning/10 px-3 py-2 text-sm text-foreground"
       }
     >
@@ -651,13 +655,6 @@ function Section({
     </div>
   );
 }
-
-const statusColors: Record<string, string> = {
-  online: "bg-success/15 text-success border-success/30",
-  offline: "bg-destructive/15 text-destructive border-destructive/30",
-  maintenance: "bg-warning/15 text-warning border-warning/30",
-  updating: "bg-info/15 text-info border-info/30",
-};
 
 export default function DeviceInfoTab({ deviceId, onSaved, onWarrantyChanged }: DeviceInfoTabProps) {
   // `remote` is loaded for the desktop-access copy shared with ConnectDesktopButton.
@@ -935,7 +932,7 @@ export default function DeviceInfoTab({ deviceId, onSaved, onWarrantyChanged }: 
             className={`inline-flex h-8 items-center rounded-full border px-3 text-sm transition ${
               editValue
                 ? "border-primary bg-primary/10 text-primary"
-                : "bg-muted text-muted-foreground"
+                : `bg-muted ${NEUTRAL_CHIP_TEXT}`
             }`}
           >
             <span id={`${id}-word`}>{editValue ? t("deviceInfoTab.yes") : t("deviceInfoTab.no")}</span>
@@ -1010,7 +1007,7 @@ export default function DeviceInfoTab({ deviceId, onSaved, onWarrantyChanged }: 
   const tags = info?.tags ?? [];
 
   return (
-    <div className="grid gap-6 lg:grid-cols-2">
+    <div className="grid grid-cols-1 gap-6 lg:grid-cols-2">
       {/* Page-level save error. Hoisted out of the Custom Fields section
           (which only renders when applicableFields.length > 0) so the
           display-name / role / field error states are always visible. */}
@@ -1039,7 +1036,7 @@ export default function DeviceInfoTab({ deviceId, onSaved, onWarrantyChanged }: 
               t("deviceInfoTab.displayName")
             )}
           </dt>
-          <dd data-focus-row="display-name" className="text-sm font-medium text-right flex items-center gap-2">
+          <dd data-focus-row="display-name" className="min-w-0 text-sm font-medium text-right flex items-center gap-2">
             {editingDisplayName ? (
               <>
                 <input
@@ -1081,7 +1078,7 @@ export default function DeviceInfoTab({ deviceId, onSaved, onWarrantyChanged }: 
               <>
                 <span
                   className={
-                    info?.displayName ? "" : "text-muted-foreground italic"
+                    info?.displayName ? "min-w-0 break-words" : "text-muted-foreground italic"
                   }
                 >
                   {info?.displayName ?? t("recordWords.notSet")}
@@ -1589,7 +1586,7 @@ export default function DeviceInfoTab({ deviceId, onSaved, onWarrantyChanged }: 
           </dt>
           <dd>
             <span
-              className={`inline-flex items-center rounded-full border px-2.5 py-1 text-xs font-medium ${statusColors[status] ?? "bg-muted/40 text-muted-foreground border-muted"}`}
+              className={`inline-flex items-center rounded-full border px-2.5 py-1 text-xs font-medium ${STATUS_PILL[STATUS_ROLE[status as DeviceStatus] ?? "neutral"]}`}
             >
               {status.charAt(0).toUpperCase() + status.slice(1)}
             </span>
@@ -1663,9 +1660,9 @@ export default function DeviceInfoTab({ deviceId, onSaved, onWarrantyChanged }: 
           />
           {info.desktopAccess.mode === "unavailable" && (
             <div className="pt-3">
-              <div className="flex items-start gap-2 rounded-md border border-amber-500/40 bg-amber-500/10 px-3 py-2">
+              <div className="flex items-start gap-2 rounded-md border border-warning/40 bg-warning/10 px-3 py-2">
                 <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0 text-amber-600" />
-                <p className="text-sm text-amber-700 dark:text-amber-400">
+                <p className="text-sm text-warning-ink">
                   {info.desktopAccess.reason === "unsupported_os"
                     ? t("remote:connectDesktopButton.unavailable.unsupportedOs")
                     : info.desktopAccess.reason === "manual_install"
@@ -1736,7 +1733,7 @@ export default function DeviceInfoTab({ deviceId, onSaved, onWarrantyChanged }: 
                       def.name
                     )}
                     {def.required && (
-                      <span className="ml-1 text-amber-500">
+                      <span className="ml-1 text-warning-ink">
                         {t("deviceInfoTab.text2")}
                       </span>
                     )}

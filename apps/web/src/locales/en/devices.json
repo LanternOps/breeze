@@ -2666,6 +2666,11 @@
     }
   },
   "devicePlaybookHistory": {
+    "chat": {
+      "started": "Started in a chat",
+      "endNotRecorded": "Breeze does not record when a run in a chat is finished.",
+      "openConversation": "Open the conversation"
+    },
     "duration": "Duration: {{duration}}",
     "empty": "No playbook executions found for this device.",
     "newestShown": "The newest {{count}} playbook runs are shown. There are more.",

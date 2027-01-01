@@ -211,6 +211,17 @@ describe('the keyboard', () => {
     expect(messages()).toBe(3);
   });
 
+  it('F8 follows the order in which the messages came, errors too', async () => {
+    const user = setup();
+    render(page);
+    removal('Removing pc-1');
+    act(() => showToast({ type: 'error', message: 'Not sent', action: { label: 'Details', onClick: () => {} } }));
+    await user.keyboard('{F8}');
+    expect(screen.getByRole('button', { name: 'Details' })).toHaveFocus();
+    await user.keyboard('{F8}');
+    expect(undoButton()).toHaveFocus();
+  });
+
   it('F8 is the page\'s own when no message has a button, or when the page took it', async () => {
     const user = setup();
     render(page);

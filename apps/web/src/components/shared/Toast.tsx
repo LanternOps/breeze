@@ -167,6 +167,8 @@ function useHold(clock: UndoClock | undefined): { start(): void; stop(): void } 
 
 interface ToastItemProps {
   toast: ShownToast;
+  /** Its place in the stack: the toasts lie in two regions, but are seen in the order in which they came. */
+  order: number;
   /** Closed without its button. */
   onClose: () => void;
   /** Its button was pressed. */
@@ -175,7 +177,7 @@ interface ToastItemProps {
   onLeaveWithFocus: () => void;
 }
 
-function ToastItem({ toast, onClose, onPressed, onLeaveWithFocus }: ToastItemProps) {
+function ToastItem({ toast, order, onClose, onPressed, onLeaveWithFocus }: ToastItemProps) {
   const { t } = useTranslation('common');
   const isError = toast.type === 'error';
   const isWarning = toast.type === 'warning';
@@ -209,7 +211,9 @@ function ToastItem({ toast, onClose, onPressed, onLeaveWithFocus }: ToastItemPro
       aria-describedby={messageId}
       aria-keyshortcuts={TOAST_KEY}
       onClick={() => { toast.action?.onClick(); onPressed(); }}
-      className="shrink-0 rounded px-2 py-1 text-xs font-medium text-primary hover:bg-muted transition-colors"
+      className={`shrink-0 rounded px-2 py-1 text-xs font-medium transition-colors ${
+        isError ? 'text-destructive-foreground underline hover:bg-destructive-foreground/10' : 'text-primary hover:bg-muted'
+      }`}
     >
       {toast.action.label}
     </button>
@@ -220,11 +224,10 @@ function ToastItem({ toast, onClose, onPressed, onLeaveWithFocus }: ToastItemPro
   return (
     <div
       ref={ref}
-      role={isError ? 'alert' : 'status'}
-      aria-live={isError ? 'assertive' : 'polite'}
       aria-atomic="true"
       data-testid="toast"
       data-toast-type={toast.type}
+      data-toast-order={order}
       onFocus={focusHold.start}
       onBlur={(event) => {
         // Another window took the focus: the button is still the active element, and the person comes back to it.
@@ -244,7 +247,7 @@ function ToastItem({ toast, onClose, onPressed, onLeaveWithFocus }: ToastItemPro
       // 280px, or what the screen leaves beside the stack's right edge (a
       // phone-width dock moves that edge in). Not a percentage: the
       // shrink-wrapped stack would resolve it against itself.
-      style={{ minWidth: 'min(280px, calc(100vw - var(--breeze-toast-right, 1.5rem) - 1rem))', maxWidth: 400 }}
+      style={{ minWidth: 'min(280px, calc(100vw - var(--breeze-toast-right, 1.5rem) - 1rem))', maxWidth: 400, order }}
     >
       {isError ? (
         <XCircle className="h-4 w-4 shrink-0" />
@@ -346,7 +349,8 @@ export default function ToastContainer() {
     const onKeyDown = (event: globalThis.KeyboardEvent) => {
       if (event.key !== TOAST_KEY || event.repeat || event.defaultPrevented) return;
       if (event.metaKey || event.ctrlKey || event.altKey || event.shiftKey) return;
-      const buttons = [...(stack.current?.children ?? [])]
+      const buttons = [...(stack.current?.querySelectorAll<HTMLElement>('[data-toast-order]') ?? [])]
+        .sort((a, b) => Number(a.dataset.toastOrder) - Number(b.dataset.toastOrder))
         .map((item) => item.querySelector<HTMLElement>('[data-toast-button]'))
         .filter((button) => button !== null);
       if (buttons.length === 0) return;
@@ -358,7 +362,16 @@ export default function ToastContainer() {
     return () => window.removeEventListener('keydown', onKeyDown);
   }, []);
 
-  if (toasts.length === 0) return null;
+  const item = (toast: ShownToast) => (
+    <ToastItem
+      key={toast.id}
+      toast={toast}
+      order={toasts.indexOf(toast)}
+      onClose={() => { if (toast.clock) toast.clock.finish(); else remove(toast.id); }}
+      onPressed={() => { toast.clock?.cancel(); remove(toast.id); }}
+      onLeaveWithFocus={goBack}
+    />
+  );
 
   return (
     // Bottom-right. The offset is a variable so a page with a sticky right rail
@@ -393,15 +406,15 @@ export default function ToastContainer() {
         goBack();
       }}
     >
-      {toasts.map(toast => (
-        <ToastItem
-          key={toast.id}
-          toast={toast}
-          onClose={() => { if (toast.clock) toast.clock.finish(); else remove(toast.id); }}
-          onPressed={() => { toast.clock?.cancel(); remove(toast.id); }}
-          onLeaveWithFocus={goBack}
-        />
-      ))}
+      {/* A screen reader reads what is added to a region that was there before, so both stay
+          mounted while they are empty. They are `display: contents`, and `order` keeps the toasts
+          one stack. `aria-atomic` is on each toast: one is read whole, not the others with it. */}
+      <div role="alert" aria-live="assertive" aria-atomic="false" className="contents">
+        {toasts.filter((toast) => toast.type === 'error').map(item)}
+      </div>
+      <div role="status" aria-live="polite" aria-atomic="false" className="contents">
+        {toasts.filter((toast) => toast.type !== 'error').map(item)}
+      </div>
     </div>
   );
 }

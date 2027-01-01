@@ -286,3 +286,26 @@ describe('orgComboboxOptions', () => {
     expect(Object.keys(out[0]!).sort()).toEqual(['id', 'name']);
   });
 });
+
+describe('OrgCombobox: a second line', () => {
+  const two: OrgComboboxOption[] = [{ id: 'u1', name: 'Sam Lee', detail: 'sam@example.com' }, { id: 'u2', name: 'No Mail' }];
+  it('draws the detail on a line of its own in the list, and beside the name in the closed field', () => {
+    render(<OrgCombobox options={two} value="u1" onSelect={vi.fn()} label="User" testId="box" />);
+    expect(screen.getByTestId('box-trigger')).toHaveTextContent(/^Sam Lee \(sam@example\.com\)$/);
+    expect(screen.getByTestId('box-trigger')).toHaveAttribute('title', 'Sam Lee (sam@example.com)');
+    fireEvent.click(screen.getByTestId('box-trigger'));
+    const option = screen.getByTestId('box-option-u1');
+    expect([...option.children].map((line) => line.textContent)).toEqual(['Sam Lee', 'sam@example.com']);
+    expect(screen.getByRole('option', { name: 'Sam Lee sam@example.com' })).toBeInTheDocument();
+  });
+
+  it('leaves an entry without a detail as it was: one line that is cut, with the name as its tooltip', () => {
+    render(<OrgCombobox options={two} value="u2" onSelect={vi.fn()} label="User" testId="box" />);
+    expect(screen.getByTestId('box-trigger')).toHaveTextContent(/^No Mail$/);
+    fireEvent.click(screen.getByTestId('box-trigger'));
+    const option = screen.getByTestId('box-option-u2');
+    expect(option.children).toHaveLength(0);
+    expect(option).toHaveClass('truncate');
+    expect(option).toHaveAttribute('title', 'No Mail');
+  });
+});
