@@ -1491,6 +1491,49 @@ describe('ApprovalsInbox — "Approve and always allow"', () => {
     expect(errorToast.message).not.toMatch(/could not be submitted/i);
   });
 
+  it('always allow: the question and the card go though the list does not answer after the approval', async () => {
+    const held = new Set<string>();
+    routeGraduationAndBatch([agentCard('ap-a')], graduationDto([graduationRow('manage_patches:install')]));
+    const answer = fetchMock.getMockImplementation()!;
+    fetchMock.mockImplementation((async (url: string, init?: RequestInit) => (
+      held.size > 0 && String(url).startsWith('/approvals/pending') ? new Promise<Response>(() => {}) : answer(url, init)
+    )) as unknown as typeof fetchWithAuth);
+    intentApprovalsMock.decide.mockImplementation(async (id: string) => { held.add(id); return 'decided'; });
+    render(<ApprovalsInbox />);
+
+    fireEvent.click(await screen.findByTestId('approval-always-allow-ap-a'));
+    fireEvent.click(await screen.findByTestId('approval-always-allow-confirm-ap-a'));
+
+    await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
+    expect(screen.queryByTestId('approval-row-ap-a')).not.toBeInTheDocument();
+    expect(promoteCalls()).toHaveLength(1);
+    expect(showToastMock.mock.calls.filter(([toast]) => toast.type === 'success')).toHaveLength(1);
+    expect(screen.getByRole('heading', { level: 1 })).toHaveFocus();
+  });
+
+  it('always allow: the question stays until the server has answered the second request too', async () => {
+    let promoted!: () => void;
+    routeGraduationAndBatch([agentCard('ap-a')], graduationDto([graduationRow('manage_patches:install')]));
+    const answer = fetchMock.getMockImplementation()!;
+    fetchMock.mockImplementation((async (url: string, init?: RequestInit) => {
+      if (String(url).includes('/promote')) await new Promise<void>((resolve) => { promoted = resolve; });
+      return answer(url, init);
+    }) as unknown as typeof fetchWithAuth);
+    intentApprovalsMock.decide.mockResolvedValue('decided');
+    render(<ApprovalsInbox />);
+
+    fireEvent.click(await screen.findByTestId('approval-always-allow-ap-a'));
+    const confirm = await screen.findByTestId('approval-always-allow-confirm-ap-a');
+    fireEvent.click(confirm);
+    await waitFor(() => expect(promoteCalls()).toHaveLength(1));
+    fireEvent.click(confirm);
+    expect(screen.getByRole('dialog')).toBeInTheDocument();
+    await act(async () => { promoted(); });
+    await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
+    expect(intentApprovalsMock.decide).toHaveBeenCalledTimes(1);
+    expect(promoteCalls()).toHaveLength(1);
+  });
+
   it('never promotes when decideIntentApproval returns needs_device — leaves an inline error and the card stays put', async () => {
     routeGraduationAndBatch([agentCard('ap-a')], graduationDto([graduationRow('manage_patches:install')]));
     intentApprovalsMock.decide.mockResolvedValue('needs_device');

@@ -986,7 +986,7 @@ test('codeql.yml: the weekly scan has its own concurrency group', () => {
 test('ci.yml: agent race shards start the slow packages first and together cover the entire module', () => {
   const body = ciJobs().get('test-agent-race');
   const run = body.match(/^ +run: CGO_ENABLED=1 .*retry-shard\.mjs .* -- (go test .+)$/m);
-  assert.equal(run?.[1], 'go test -race -count=1 -timeout 20m ${{ matrix.first }} ${RACE_PACKAGES}');
+  assert.equal(run?.[1], 'go test -race -count=1 -timeout 30m ${{ matrix.first }} ${RACE_PACKAGES}');
   assert.deepEqual([...body.matchAll(/^ {10}- shard: (\d+)$/gm)].map((m) => m[1]), ['1', '2']);
 
   // Run the step itself on a stand-in for `go list`: every package must land in

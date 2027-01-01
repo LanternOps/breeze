@@ -63,7 +63,10 @@ vi.mock('./softwareInventoryPolicy', () => ({
 vi.mock('./softwareRemoval/preview', () => ({ buildRemovalPreview: h.preview }));
 vi.mock('./softwareRemoval/run', () => ({ createRemovalRuns: h.createRuns }));
 vi.mock('./softwareRemoval/stop', () => ({ stopRemovalRuns: h.stopRuns, listRemovalRuns: h.listRuns }));
-vi.mock('./softwareKeepRemoving', () => ({ keepRemovingTitles: h.keep, stopRemovingTitles: h.stopKeep, rulesStillKeepRemoving: h.stillKept }));
+vi.mock('./softwareKeepRemoving', () => ({
+  keepRemovingTitles: h.keep, stopRemovingTitles: h.stopKeep, rulesStillKeepRemoving: h.stillKept,
+  undoneWhenHeld: (work: () => unknown) => work(),
+}));
 vi.mock('./aiDispatch', () => ({ aiQueueCommandForExecution: h.aiQueue }));
 vi.mock('./unassignedPool/protectedOrg', () => ({ managedOrgRefusal: h.managedOrgRefusal }));
 

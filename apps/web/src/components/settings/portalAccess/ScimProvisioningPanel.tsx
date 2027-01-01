@@ -8,6 +8,7 @@ import { ActionError, runAction } from '@/lib/runAction';
 import { showToast } from '../../shared/Toast';
 import { ConfirmDialog } from '../../shared/ConfirmDialog';
 import { isPortalScimStatusView, type PortalScimStatusView, type PortalScimTokenView } from './types';
+import { useDialogReturnFocus } from '@/hooks/useDialogReturnFocus';
 
 export interface ScimProvisioningPanelProps {
   orgId: string;
@@ -69,6 +70,11 @@ function CopyField({ testId, label, value }: { testId: string; label: string; va
   );
 }
 
+/** One organization's panel: nothing of it stays, or still answers, when another one is shown. */
+export function ScimProvisioningPanel(props: ScimProvisioningPanelProps) {
+  return <OrgScimProvisioning key={props.orgId} {...props} />;
+}
+
 /**
  * Microsoft Entra provisioning (SCIM) for one org (portal registration W9
  * #11386, plan D11, D12): the Tenant URL, the org's provisioning tokens and
@@ -77,7 +83,7 @@ function CopyField({ testId, label, value }: { testId: string; label: string; va
  * tenant to be proven (the Microsoft panel above); its secret is shown exactly
  * once.
  */
-export function ScimProvisioningPanel({ orgId, canEdit }: ScimProvisioningPanelProps) {
+function OrgScimProvisioning({ orgId, canEdit }: ScimProvisioningPanelProps) {
   const { t } = useTranslation('settings');
   const [state, setState] = useState<LoadState>({ status: 'loading' });
   const [creating, setCreating] = useState(false);
@@ -87,6 +93,8 @@ export function ScimProvisioningPanel({ orgId, canEdit }: ScimProvisioningPanelP
   const [busy, setBusy] = useState<'create' | 'revoke' | null>(null);
   const [refreshFailed, setRefreshFailed] = useState(false);
   const seq = useRef(0);
+  /** The panel went, with its organization: what answers now has nowhere to go. */
+  const left = useRef(false);
 
   const load = useCallback(async () => {
     const mine = (seq.current += 1);
@@ -112,8 +120,9 @@ export function ScimProvisioningPanel({ orgId, canEdit }: ScimProvisioningPanelP
   }, [orgId]);
 
   useEffect(() => {
+    left.current = false;
     void load();
-    return () => { seq.current += 1; };
+    return () => { seq.current += 1; left.current = true; };
   }, [load]);
 
   const handleError = (err: unknown, fallback: string) => {
@@ -162,14 +171,21 @@ export function ScimProvisioningPanel({ orgId, canEdit }: ScimProvisioningPanelP
         friendly: (code) => scimErrorMessage(code, t),
         onUnauthorized: toLogin,
       });
+      if (left.current) return;
+      // The question and the token go at once; the list is read behind them.
       setRevoking(null);
-      await load();
+      setState((prev) => (prev.status === 'ready'
+        ? { status: 'ready', view: { ...prev.view, tokens: prev.view.tokens.filter((token) => token.id !== tokenId) } }
+        : prev));
+      void load();
     } catch (err) {
       handleError(err, t('portalScim.errors.revoke'));
     } finally {
       setBusy(null);
     }
   };
+
+  const notePressed = useDialogReturnFocus(revoking !== null, revoking !== null);
 
   if (state.status === 'loading') {
     return <section data-testid="portal-scim" className="rounded-lg border p-4 text-sm text-muted-foreground">{t('portalScim.loading')}</section>;
@@ -194,7 +210,7 @@ export function ScimProvisioningPanel({ orgId, canEdit }: ScimProvisioningPanelP
   const live = view.tokens.filter((tk) => !tk.revokedAt);
 
   return (
-    <section data-testid="portal-scim" className="space-y-3 rounded-lg border p-4">
+    <section onClickCapture={notePressed} data-testid="portal-scim" className="space-y-3 rounded-lg border p-4">
       <div>
         <h3 className="text-sm font-semibold">{t('portalScim.title')}</h3>
         <p className="text-xs text-muted-foreground">{t('portalScim.description')}</p>

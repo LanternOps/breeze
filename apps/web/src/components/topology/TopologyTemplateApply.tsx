@@ -6,6 +6,7 @@ import { runAction, ActionError, handleActionError } from '../../lib/runAction';
 import { topologyRead } from './topologyApi';
 import { topologyConfigurationApi } from './topologyConfigurationApi';
 import { randomUuid } from '@/lib/randomUuid';
+import { formatTime } from '../../lib/dateTimeFormat';
 export default function TopologyTemplateApply({ request, canApply, recurringAvailable = false, onComplete }: { request: TopologyTemplatePreviewRequest; canApply: boolean; recurringAvailable?: boolean; onComplete: () => void }) {
   const { t } = useTranslation('topology');
   const [preview, setPreview] = useState<TopologyTemplatePreview>(), [operation, setOperation] = useState<TopologyTemplateApplication>(), [busy, setBusy] = useState(false), [expired, setExpired] = useState(false);
@@ -56,7 +57,7 @@ export default function TopologyTemplateApply({ request, canApply, recurringAvai
     <button data-testid="topology-template-preview" className="rounded border px-3 py-2" disabled={busy || !canApply} onClick={() => void previewChanges()}>{t('previewChanges')}</button>
     {preview && <div data-testid="topology-template-diff" className="space-y-3 border-t pt-3">
       <h4 className="font-medium">{t('reviewChanges')}</h4>
-      <p className="text-sm">{t('previewExpiry', { time: new Date(preview.expiresAt).toLocaleTimeString() })}</p>
+      <p className="text-sm">{t('previewExpiry', { time: formatTime(preview.expiresAt) })}</p>
       {preview.sites.map((site) => <div key={site.siteId} className="text-sm"><p>{t('site')}: {site.siteId} · {t('revision')}: {site.expectedBindingRevision}</p><ul className="list-inside list-disc">{site.effects.map((effect, index) => <li key={index}>{effect.field}: {effect.action} · {effect.capability}{effect.reason ? ` · ${effect.reason}` : ''}</li>)}</ul>{site.errors.map((error, index) => <p role="alert" className="text-destructive" key={index}>{error.code}{error.field ? `: ${error.field}` : ''}</p>)}</div>)}
       {previewExpired && <p role="alert">{t('previewExpired')}</p>}
       <button data-testid="topology-template-apply" className="rounded bg-primary px-3 py-2 text-primary-foreground disabled:opacity-50" disabled={busy || previewExpired || !canApply || preview.sites.some((site) => site.errors.length > 0) || !!operation} onClick={() => void apply()}>{t('applyReviewed')}</button>

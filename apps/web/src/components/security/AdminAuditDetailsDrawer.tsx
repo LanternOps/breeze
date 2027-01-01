@@ -4,12 +4,12 @@ import { fetchWithAuth } from "@/stores/auth";
 import { formatNumber } from "@/lib/utils";
 import { deviceDisplayLabel } from "../../lib/deviceDisplayLabel";
 import { Drawer } from "../shared/Drawer";
+import { NotReported } from "../devices/facts/cells";
 import { EmptyState } from "../shared/EmptyState";
 import { EntityLink } from "../shared/EntityLink";
 import { ReadRegion, useRead } from "../shared/states";
 import { AdminAccountsTable, type AdminAuditAnswer, type AdminDevice } from "./adminAccounts";
 import { readListBody, rowsIn } from "./readListBody";
-import { NotReported } from "./securityDeviceList";
 
 export interface AdminAuditDetailsDrawerProps {
   device: { id: string; hostname: string; displayName?: string | null; orgId: string };
@@ -43,7 +43,7 @@ export default function AdminAuditDetailsDrawer({ device, hasReport, onClose }: 
             if (found.reported === false && hasReport) {
               return <EmptyState variant="plain" title={t("securityAdminAuditPage.numberUnknown")} testId="admin-audit-details-unknown" />;
             }
-            if (found.reported === false) return <NotReported testId="admin-audit-details-not-reported" t={t} />;
+            if (found.reported === false) return <NotReported testId="admin-audit-details-not-reported" />;
             const { adminAccounts, totalAdmins } = found;
             const unnamed = totalAdmins - adminAccounts.length;
             return (

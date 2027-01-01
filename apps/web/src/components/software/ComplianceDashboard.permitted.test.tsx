@@ -126,6 +126,7 @@ describe("ComplianceDashboard: permitted-only rule flags", () => {
     await openEditor();
     expect(screen.getByTestId("policy-rule-permitted-0")).toBeChecked();
     expect(screen.getByTestId("policy-rule-permitted-1")).not.toBeChecked();
+    fireEvent.change(screen.getAllByPlaceholderText("Reason")[0]!, { target: { value: "Checked" } });
     save();
     const rules = await savedRules();
     expect(rules[0]).toMatchObject({

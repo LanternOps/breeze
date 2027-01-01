@@ -114,7 +114,7 @@ function describeEntry(
 
   const known = labels.get(entry.field);
   const fieldLabel = known?.label ?? entry.field;
-  const operatorLabel = operatorText(entry.operator);
+  const operatorLabel = operatorText(entry.operator, entry.field);
   if (NO_VALUE_OPERATORS.includes(entry.operator)) return `${fieldLabel} ${operatorLabel}`;
 
   const table = lookups?.[LOOKUP_KEY_BY_FIELD[entry.field]];

@@ -1,9 +1,11 @@
 import { act, render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
+import type { ReactNode } from 'react';
 import '@/lib/i18n';
 import { fetchWithAuth, useAuthStore } from '@/stores/auth';
 import UsersPage from './UsersPage';
+import { openMenu } from './settingsListTestKit';
 
 // #12683: "Move to organization…" on the partner's Users page.
 
@@ -11,6 +13,11 @@ vi.mock('@/stores/auth', async (orig) => ({
   ...(await orig<typeof import('@/stores/auth')>()),
   fetchWithAuth: vi.fn(),
   handleSessionExpired: vi.fn(),
+}));
+// Each row is drawn twice, in the table and as a card; these tests read the table.
+vi.mock('../shared/ResponsiveTable', async (orig) => ({
+  ...(await orig<typeof import('../shared/ResponsiveTable')>()),
+  ResponsiveTable: ({ table }: { table: ReactNode }) => table,
 }));
 vi.mock('../shared/Toast', () => ({ showToast: vi.fn() }));
 vi.mock('@/lib/navigation', () => ({ navigateTo: vi.fn() }));
@@ -47,6 +54,7 @@ beforeEach(() => {
 });
 
 async function move() {
+  openMenu('user-menu-u-pat');
   await userEvent.click(await screen.findByTestId('user-move-to-org-u-pat'));
   await screen.findByRole('option', { name: 'Acme Dental' });
   await userEvent.selectOptions(screen.getByTestId('move-user-org'), ORG.id);
@@ -92,6 +100,7 @@ describe('UsersPage — move to an organization', () => {
     restrict();
     render(<UsersPage />);
     await screen.findByText('Pat Example');
+    openMenu('user-menu-u-pat');
     expect(screen.queryByTestId('user-move-to-org-u-pat')).toBeNull();
   });
 });

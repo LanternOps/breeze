@@ -83,8 +83,9 @@ export function DisabledIdentityBadge({
 }: {
   identity: PortalUserIdentityState;
   busy: boolean;
-  onRestore: () => void;
-  onRemove: () => void;
+  /** An action without its handler is not offered. */
+  onRestore?: () => void;
+  onRemove?: () => void;
 }) {
   const { t } = useTranslation('settings');
   const blockers = useBlockerList(identity.disabledBlockers);
@@ -97,7 +98,7 @@ export function DisabledIdentityBadge({
       >
         {t(/* i18n-dynamic */ PROVIDER_DISABLED_KEYS[identity.provider], { blockers })}
       </span>
-      <button
+      {onRestore && <button
         type="button"
         data-testid={`portal-user-identity-restore-${identity.id}`}
         disabled={busy}
@@ -105,8 +106,8 @@ export function DisabledIdentityBadge({
         className="rounded-md border px-2 py-0.5 text-xs font-medium hover:bg-muted/50 disabled:opacity-50"
       >
         {t('portalDirectory.users.restore')}
-      </button>
-      {isDirectoryDisabled(identity) && (
+      </button>}
+      {onRemove && isDirectoryDisabled(identity) && (
         <button
           type="button"
           data-testid={`portal-user-identity-remove-${identity.id}`}
