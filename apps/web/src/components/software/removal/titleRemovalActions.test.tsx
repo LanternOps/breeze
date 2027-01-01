@@ -507,7 +507,7 @@ describe('the questions of Keep removing', () => {
     expect(keepDialog()).toBeTruthy();
   });
 
-  it('closed while its request runs, the question is not put over the page', async () => {
+  it('stays while its request runs, also after Escape, and the next question takes its place', async () => {
     let actions: ReturnType<typeof useTitleRemovalActions>['actions'] = [];
     render(<Harness c={ctx()} onActions={(a) => { actions = a; }} />);
     await act(async () => { await actions.find((a) => a.id === 'keep-removing')!.run({ mode: 'ids', ids: [titleRowId(row())], facts: [] }); });
@@ -515,10 +515,10 @@ describe('the questions of Keep removing', () => {
     fetchMock.mockReturnValueOnce(new Promise<Response>((resolve) => { answer = resolve; }));
     fireEvent.click(screen.getByTestId('software-keep-removing-confirm-submit'));
     fireEvent.keyDown(screen.getByRole('dialog'), { key: 'Escape' });
+    expect(screen.getByTestId('software-keep-removing-confirm-submit')).toBeInTheDocument();
     await act(async () => answer(json(takeoverQuestion(), 409)));
-    await waitFor(() => expect(showToastMock).toHaveBeenCalledTimes(1));
-    expect(showToastMock.mock.calls[0]![0]).toMatchObject({ type: 'warning', message: expect.stringContaining('Choose Keep removing there again') });
-    expect(question()).toBeNull();
+    await waitFor(() => expect(question()).toHaveTextContent('MSP Blocklist'));
+    expect(showToastMock).not.toHaveBeenCalled();
   });
 
   it.each([

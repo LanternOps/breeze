@@ -1621,17 +1621,18 @@ describe('the questions of a Deny', () => {
     await waitFor(() => expect(written.mock.calls).toEqual([[{ rowIds: [titleRowId(ZOOM)] }]]));
   });
 
-  it('a confirm that is closed while its Deny runs: the question does not come back over the page', async () => {
+  it('a confirm stays while its Deny runs, also after Escape, and the question takes its place', async () => {
     const h = mountHarness(ctx({ orgId: ORG_A }));
     await act(async () => { await h.action('deny').run(rowIds(ZOOM, SLACK)); });
     let answer!: (r: Response) => void;
     fetchMock.mockReturnValueOnce(new Promise<Response>((resolve) => { answer = resolve; }));
     await agree();
     fireEvent.keyDown(screen.getByTestId('software-titles-ticked-confirm'), { key: 'Escape' });
-    expect(screen.queryByTestId('software-titles-ticked-confirm')).toBeNull();
+    expect(screen.getByTestId('software-titles-ticked-confirm')).toBeInTheDocument();
     await act(async () => { answer(json(takeoverQuestion(), 409)); });
-    expect(question()).toBeNull();
-    expect(showToastMock).toHaveBeenCalledWith(expect.objectContaining({ type: 'warning', message: expect.stringContaining('Nothing was saved') }));
+    await waitFor(() => expect(question()).toHaveTextContent('MSP Blocklist'));
+    expect(screen.queryByTestId('software-titles-ticked-confirm')).toBeNull();
+    expect(showToastMock).not.toHaveBeenCalled();
   });
 
   it('both questions after each other: each is answered, and the last request carries both codes', async () => {
@@ -1780,7 +1781,7 @@ describe('the questions of a Deny', () => {
     expect(question()).toBeNull();
   });
 
-  it('the confirm of all matching closed while its request runs: the question does not come back over the page', async () => {
+  it('the confirm of all matching stays while its request runs, also after Escape, and the question takes its place', async () => {
     const h = mountHarness(ctx({ orgId: ORG_A }));
     fetchMock.mockResolvedValueOnce(json(resolution()));
     await act(() => h.action('deny').run({ mode: 'matching', query: matchingQuery(), excluded: [] }));
@@ -1788,10 +1789,11 @@ describe('the questions of a Deny', () => {
     fetchMock.mockReturnValueOnce(new Promise<Response>((resolve) => { answer = resolve; }));
     fireEvent.click(await screen.findByTestId('software-titles-bulk-confirm-submit'));
     fireEvent.keyDown(screen.getByRole('dialog'), { key: 'Escape' });
+    expect(screen.getByTestId('software-titles-bulk-confirm')).toBeInTheDocument();
     await act(async () => answer(json(takeoverQuestion(), 409)));
-    await waitFor(() => expect(showToastMock).toHaveBeenCalledTimes(1));
-    expect(showToastMock.mock.calls[0]![0]).toMatchObject({ type: 'warning', message: expect.stringContaining('Nothing was saved for 2 applications in First Org') });
-    expect(question()).toBeNull();
+    await waitFor(() => expect(question()).toHaveTextContent('MSP Blocklist'));
+    expect(screen.queryByTestId('software-titles-bulk-confirm')).toBeNull();
+    expect(showToastMock).not.toHaveBeenCalled();
   });
 
   describe('a late question does not come up over a confirm that was opened after the press', () => {
