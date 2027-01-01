@@ -50,6 +50,8 @@ The order was read in the code. The tests prove device, rows, commands; they do 
 
 ## Decisions for the owner
 
+**Both were accepted and are done, see Round 2.**
+
 1. **Two devices in one transaction.** The confirm of a re-attach (`services/deviceReattach/confirm.ts`) runs the boundary on the target and then decommissions the source. It takes rows and commands of the target, then rows of the source. A cancel of a deployment that has both devices could meet it in the other order, and Postgres would end one of the two. This was possible before for two queued installs; **this wave widens it to all pending rows, waiting ones included**. Read in the code by me and the reviewer, not reproduced. The file is not in this wave's list, so I left it. **Recommended, before the policy window is switched on:** one statement in `confirmUnderLocks`, before the boundary, that locks the pending rows of both devices by id.
 2. **A claim in the middle of a move or a decommission** (existed before, not changed; the brief forbids tidying there). Both read the pending commands without a lock. If the claim commits between the read and the update, the command stays `sent` while its row says "Cancelled before the device received it". **Reproduced** with a test I then removed. The new agent install and the deletion do not have it. **Recommended as a change of its own:** propagate only the commands that the update really changed (`.returning({ id })`), as the new agent install does. The new test for this pair checks only the command for these two paths, and its comment says so.
 
@@ -135,6 +137,10 @@ A move to another organization, a decommission, a deletion and a new install of 
 - **Deletion** locks all rows of the device, also ended ones, because a late answer locks its row too.
 - **A new agent** leaves a waiting row as it is. The outcomes for queued and sent installs are the same.
 
+- **A re-attach** locks the pending rows of both its devices in one statement by id, before any command, so that it cannot deadlock with a cancel that reaches both rows by id.
+- **A command that a claim took while a move or a decommission was running** is with the agent. It stays `sent`, and its result row stays open instead of reading "cancelled before the device received it". After a move the later answer is stored. After a decommission the agent may only answer its uninstall, so the reaper ends the row.
+- **The refresh of an expired restore point at delivery** waits at most 2 s for a lock. Before, a poll and a path of the device could wait for each other without end, and Postgres could not see it.
+
 New file `services/softwareDeploymentDeviceExit.ts`. The locking read of `softwareInstallRowLock.ts` became `lockInstallRowsWhere`, so that a row without a command can be locked by the same statement.
 
 ## Merge Danger
@@ -145,23 +151,23 @@ New file `services/softwareDeploymentDeviceExit.ts`. The locking read of `softwa
 
 ## Changes outside the plan's files
 
-Each is asked for by a repository test: `deviceInstallBoundary/orgMoveParity.ts`, `parkedFanout.contract.test.ts`, `.github/scripts/integration-suites.txt`. Eight existing unit test files get a stand-in for the new module; no existing assertion changed.
+Each is asked for by a repository test: `deviceInstallBoundary/orgMoveParity.ts`, `parkedFanout.contract.test.ts`, `.github/scripts/integration-suites.txt`. Eight existing unit test files get a stand-in for the new module, and the fake transactions of three return what an update changed; no existing assertion changed.
 
 ## Testing
 
 - [x] Added new tests
 
-`softwareDeploymentDeviceExit.integration.test.ts`: 60 tests on real Postgres without guessed sleeps. Each path in the order shape, and against an answer (websocket and HTTP), a cancel of the deployment and a claim, in both arrivals. 31 of the first 56 were red on the code before. With the locks taken out, 34 of 60 are red.
+`softwareDeploymentDeviceExit.integration.test.ts`: 71 tests on real Postgres without guessed sleeps. Each path in the order shape, and against an answer (websocket and HTTP), a cancel of the deployment, a claim and a real poll with an expired restore point; a re-attach against a cancel of a deployment that holds both devices. The lock tests were seen red on the code before.
 
 ~~~
-new integration file                                    60 passed, four runs
-45 integration files (moves, re-attach, installs)       479 passed
-27 integration files (lifecycle, purges, lock order)    581 passed
-unit suites that name a changed module (144 files)      6204 passed, 1 failed, fixed since (parkedFanout.contract)
-npx vitest run contract                                 9651 passed, 3 skipped
-17 more integration files (last commit)                 353 passed
-pnpm pre-pr                                             60 of 61 checks passed
-tsc: source half, and 110 related test files            passed
+new integration file                                   71 passed, two runs of the final version
+288 integration files that name restore points,        287 files ran: 5024 passed, 1 failed, 10 skipped
+  re-attach, move, decommission or command delivery
+  the failed one (deviceListQuery.rls, a time budget)  passed alone, two runs
+  the 288th (rls-coverage, own configuration)          117 passed
+all contract tests and 143 unit files (435 files)      16204 passed, 3 skipped
+tsc: source half, and the 12 changed test files        passed
+eslint on the changed files                            passed
 ~~~
 
 Review run: in-session reviewer subagent.
@@ -169,9 +175,88 @@ Review run: in-session reviewer subagent.
 ## Not verified
 
 - No load test and no browser check.
-- The one check of `pre-pr` that did not pass is the API typecheck: its tests half ran out of memory. The whole API typecheck, the whole API unit suite and the web suite are left to CI.
+- A poll that has to give a command back while a path holds the device is ended by Postgres (`40P01`) and answers with an error. Its whole claim is undone, and the agent asks again. That needs a change in the delivery itself and is not part of this.
+- `pnpm pre-pr` ran on an earlier commit (60 of 61; the tests half of the API typecheck ran out of memory). The whole API typecheck, the whole API unit suite and the web suite are left to CI.
 
 Release note: none.
 
 🤖 Generated with [Claude Code](https://claude.com/claude-code)
 ```
+
+## Round 2
+
+New head: `baa54cd97d`. Still no pull request; its text above is adapted. Where an older section differs, this one is newer.
+
+**Point 1 is done only in part.** The rest needs a file that was ruled out, so I stopped there.
+
+| Point | Result |
+|---|---|
+| 1. Poll against a path of the device | **Part.** Neither hangs any more, and no command stays `sent` with a cancelled row. But the siblings are **not** delivered: the poll fails and its whole claim is undone |
+| 2. Two devices in one transaction | Done: `lockPendingRowsOfDevices`, called in `confirmUnderLocks` after the last refusal and before the boundary |
+| 3. A claim in the middle | Done for the move and the decommission. The later answer arrives only after a move, see below |
+
+### Point 1: what works, what does not, and why
+
+- The bound of 2 s is in every transaction that the refresh opens and writes in: superseding the old request, writing the new one, and discarding it after a failure. The first needs it too: a move rewrites the ledger rows of the device, so the refresh can already wait there.
+- The refresh then fails as wanted, and the delivery pass gives the command back with `releaseClaimedCommandDelivery(…, 'same_transaction')`. **That statement needs the device as well.** The claim has already changed the command's row in this transaction. When a transaction changes a row a second time that it wrote itself, Postgres checks the foreign key again, also when the key is the same, and that takes a key share of the device. Shown in the server's log of the test and in a small experiment with two tables.
+- So poll and path now wait for each other where Postgres sees it, and it ends the poll with `40P01` (in all four cases that I looked at). The poll answers 500, everything it claimed is `pending` again, and the path goes on and ends it. The agent asks again at its next poll.
+- Not touched, as asked: `commandDispatch.ts`, `commandClaimEligibility.ts`, `routes/agents/commands.ts`, `softwareDeploymentLifecycle.ts`.
+
+**Decision for the owner:** is the failed poll good enough?
+
+- **Recommended, in 1b-4, which owns the delivery:** give commands back after the claim has committed, with `later`. Then the release holds nothing that the path waits for, and the siblings are delivered. Storing the renewed request (`persistRestorePointKey`) is such a second change too and would have to move with it.
+- Or: the claim takes a key share of the device before its first command. That is the common order, but it is the new lock on poll and heartbeat that you ruled out.
+- Or leave it: nothing is lost, one poll fails.
+
+Two more facts about this point:
+
+- The 2 s count for each lock. A pass with several expired requests can wait 2 s for each, with at most ten commands in a poll.
+- The heartbeat uses the same delivery code. I tested only the poll.
+
+### Point 3: what "takes the later answer" means
+
+After a move the answer is stored, and the test shows it. After a decommission the command stays `sent` and the row `pending`, but the answer of such a device is refused as before: its agent is let in only to fetch and answer its uninstall. The row then ends by the time limit of the reaper (read in the code, not tested). Before this change it read "Cancelled before the device received it" at once, which was not true. So such a row now stays open longer.
+
+Left as it is, existed before: a command that a failed push gives back between the read and the update is cancelled by the update, but its owning record is not. Installs cannot get there, because the give-back waits for their row. For a script the window is small (read in the code).
+
+### For the next waves (1b-7)
+
+- Cancel and retry lock result rows in the order of their ids before they change them. Until then a cancel takes them in the order of the table, so a re-attach can still meet it the other way round.
+- A retry locks its devices first, because a purge holds the device and waits for the row.
+- The Quick Support clean-up keeps the locks of the devices before.
+
+### Seen red, on the code before
+
+- Point 1, all four paths: "the paths wait for each other", ended by the test after 10 s. The deletion and the new agent hang there as well.
+- Point 2, the re-attach first, with a queued and with a waiting row of the source: `deadlock detected`.
+- Point 3, both paths, in the new test and in the pair of round 1: the row was `cancelled`.
+- Never red, as expected: the cancel first, and a poll alone. The unit tests for point 1 and for the unchanged command were written with the change and only seen green.
+
+### Checks
+
+| Check | Result |
+|---|---|
+| New integration file, final version | 71 passed, two runs |
+| Integration files that name restore points, re-attach, move, decommission or command delivery: 288 of 2337 files in `__tests__/integration` | 287 ran in two sets: 5024 passed, 1 failed, 10 skipped |
+| The failed test: `deviceListQuery.rls`, "the page and the total are read with JIT off" | Ran into its time budget. Passed alone, two runs of 39. This branch does not touch that code |
+| The 288th, `rls-coverage`, with its own configuration | 117 passed |
+| All contract tests and 143 unit files of the changed modules, 435 files | 16204 passed, 3 skipped |
+| `integration-suites.test.mjs` | 26 passed |
+| API typecheck, source half, and the 12 changed test files as a program of their own | passed |
+| eslint on the changed files | passed |
+
+The 287 files ran on the commit before the last changes. Since then only a comment in `deviceDecommission.ts` and tests changed.
+
+One more file outside the list: `.github/scripts/integration-suites.txt` gets `deviceReattach/*`, because its test asks for it.
+
+### Review
+
+Review run: in-session reviewer subagent, on the diff of this round. No defect in the changed code that stops it. Taken: the decommission test claimed a later answer that a real agent cannot give; the poll tests accepted any failed poll and now accept only `40P01`; the bound on the discard had no test.
+
+### Did not run
+
+- `pnpm pre-pr`, and the tests half of the API typecheck as a whole.
+- The other 2049 integration files, the rest of the unit tests, the web suite: left to the CI.
+- A heartbeat in place of the poll. No load test, no browser check.
+
+Release note: none.
