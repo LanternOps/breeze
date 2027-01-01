@@ -5,19 +5,16 @@ import type { SoftwarePolicyRuleMode, SoftwareRuleList } from "@breeze/shared";
 import { i18n } from "@/lib/i18n";
 import { formatDate } from "@/lib/dateTimeFormat";
 import type { PolicyFormValues } from "./PolicyForm";
-import { listDenies, type PolicyRuleValues } from "./policyRuleRows";
+import { listDenies, ruleIdentity, type PolicyRuleValues } from "./policyRuleRows";
 
 const FIELD =
   "h-8 w-full rounded-md border bg-background px-2 text-sm focus:outline-hidden focus:ring-2 focus:ring-ring";
 
-/** The start of a stored denial, while the row still matches what it did; a changed match is a new denial. */
+/** The start of a stored denial, while the server still takes the row as the same entry; a changed match is a new denial. */
 function deniedSince(rule: PolicyRuleValues): string | null {
   const stored = rule.stored;
   if (typeof stored?.since !== "string" || Number.isNaN(Date.parse(stored.since))) return null;
-  const same = (["name", "vendor", "minVersion", "maxVersion", "catalogId"] as const).every(
-    (key) => (rule[key] ?? "").trim() === (typeof stored[key] === "string" ? stored[key].trim() : ""),
-  );
-  return same ? stored.since : null;
+  return ruleIdentity(rule) === ruleIdentity(stored) ? stored.since : null;
 }
 
 /** One rule of a software policy, in whichever of its lists it is. */

@@ -3,6 +3,7 @@
  * does with the server's answer.
  */
 import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 const { showToast, orgState } = vi.hoisted(() => ({
@@ -55,7 +56,7 @@ const base = {
 const policy = (mode: string, rules: Record<string, unknown>) => ({ ...base, mode, rules });
 type Stored = ReturnType<typeof policy>;
 
-let answer: (body: Record<string, unknown>) => Response;
+let answer: (body: Record<string, unknown>) => Response | Promise<Response>;
 /** What the server holds now: another person can have changed it. */
 let onServer: Stored;
 async function openEditor(stored: Stored) {
@@ -235,6 +236,50 @@ describe("ComplianceDashboard: approved and denied titles", () => {
       expect(body.rules).toEqual({ software: [{ name: "Zoom" }], allowUnknown: true });
     });
 
+    describe("that has executable rules, which the editor never shows", () => {
+      const executable = [{ name: "setup.exe" }];
+
+      it("offers only to load the newer version, says why, and loads it", async () => {
+        await openEditor(policy("blocklist", { software: [{ name: "Torrent" }] }));
+        onServer = newer("allowlist", { software: [{ name: "Zoom" }], denied: [{ name: "Games" }], executable });
+        type(screen.getByLabelText("Policy Name"), "Mine");
+        save();
+        const dialog = await screen.findByTestId("software-policy-changed-dialog");
+        expect(dialog).toHaveTextContent(/executable rules, which this editor does not show, would mean the opposite/);
+        expect(screen.queryByTestId("software-policy-save-anyway")).toBeNull();
+        expect(screen.queryByText("Save anyway")).toBeNull();
+        fireEvent.click(screen.getByTestId("software-policy-load-newer"));
+        await waitFor(() => expect(screen.queryByTestId("software-policy-changed-dialog")).toBeNull());
+        expect(screen.getByLabelText("Mode")).toHaveValue("allowlist");
+        expect(screen.getByLabelText("Policy Name")).toHaveValue("Standard tools");
+        expect(field("denied", 0, "Software name *")).toHaveValue("Games");
+        expect(sentBodies()).toHaveLength(0);
+        // The loaded version is what the next save starts from.
+        type(field("denied", 0, "Reason"), "x");
+        expect((await saved()).rules).toEqual({ denied: [{ name: "Games", reason: "x" }] });
+      });
+
+      it("keeps what was typed when the person goes back, and asks again", async () => {
+        await openEditor(policy("blocklist", { software: [{ name: "Torrent" }] }));
+        onServer = newer("allowlist", { software: [{ name: "Zoom" }], executable });
+        type(screen.getByLabelText("Policy Name"), "Mine");
+        save();
+        fireEvent.click(await screen.findByText("Keep editing", { selector: "button" }));
+        await waitFor(() => expect(screen.queryByTestId("software-policy-changed-dialog")).toBeNull());
+        expect(screen.getByLabelText("Policy Name")).toHaveValue("Mine");
+        save();
+        expect(await screen.findByTestId("software-policy-load-newer")).toBeInTheDocument();
+        expect(sentBodies()).toHaveLength(0);
+      });
+
+      it("under the same mode they keep their meaning, and the save can go on", async () => {
+        await openEditor(policy("blocklist", { software: [{ name: "Torrent" }] }));
+        onServer = newer("blocklist", { software: [{ name: "Zoom" }], executable });
+        type(screen.getByLabelText("Policy Name"), "Mine");
+        expect(await saveAnyway()).toMatchObject({ name: "Mine" });
+      });
+    });
+
     it("a new name leaves the other version's rules and mode alone", async () => {
       await openEditor(policy("blocklist", { software: [{ name: "Torrent" }] }));
       onServer = newer("allowlist", { software: [{ name: "Zoom" }], denied: [{ name: "Games" }] });
@@ -282,6 +327,46 @@ describe("ComplianceDashboard: approved and denied titles", () => {
       await waitFor(() => expect(screen.queryByText("Edit Software Policy")).not.toBeInTheDocument());
     });
 
+    describe("with the names of the title and the rule", () => {
+      const named = (name: string, vendor: string | null, error = "Anything else.") =>
+        ({ code: "SOFTWARE_TITLE_REQUIRED", error, titles: [{ name, vendor }], rule: { name: "Torrent & Co" } });
+      const SAID = 'Nothing was saved. "Tool" cannot be denied, because the rule "Torrent & Co" requires it.';
+
+      it.each([["a vendor", "Beta Inc", 2], ["no vendor", null, 0]] as const)(
+        "finds the row by name and vendor, and says both names: %s",
+        async (_name, vendor, index) => {
+          // The text names the first one of that name, as an older page would take it.
+          answer = () => json(named("Tool", vendor, 'The rule "Tool" denies software that the rule "Torrent & Co" requires.'), 409);
+          await openEditor(policy("allowlist", {
+            software: [{ name: "Torrent & Co" }],
+            denied: [{ name: "Tool" }, { name: "Tool", vendor: "Alpha" }, { name: "Tool", vendor: "Beta Inc" }],
+          }));
+          type(screen.getAllByPlaceholderText("Reason")[0]!, "x");
+          await saved();
+          await waitFor(() => expect(field("denied", index, "Software name *")).toHaveFocus());
+          expect(row("denied", index)).toHaveTextContent(SAID);
+          expect(showToast).toHaveBeenCalledWith(expect.objectContaining({ message: expect.stringContaining(SAID) }));
+        },
+      );
+
+      it("compares them without letter case", async () => {
+        answer = () => json(named("tool", "BETA inc"), 409);
+        await openEditor(policy("allowlist", { software: [], denied: [{ name: "Tool", vendor: "Alpha" }, { name: "Tool", vendor: "Beta Inc" }] }));
+        type(field("denied", 0, "Reason"), "x");
+        await saved();
+        await waitFor(() => expect(field("denied", 1, "Software name *")).toHaveFocus());
+      });
+
+      it("a title that the form does not hold stands at no row", async () => {
+        answer = () => json(named("Tool", "Gamma", 'The rule "Tool" denies software that the rule "X" requires.'), 409);
+        await openEditor(policy("allowlist", { software: [], denied: [{ name: "Tool", vendor: "Alpha" }] }));
+        type(field("denied", 0, "Reason"), "x");
+        await saved();
+        await waitFor(() => expect(showToast).toHaveBeenCalledWith(expect.objectContaining({ message: expect.stringContaining(SAID) })));
+        expect(field("denied", 0, "Software name *")).not.toHaveAttribute("aria-invalid", "true");
+      });
+    });
+
     it("is not at a row where only the reason changed", async () => {
       answer = () => json(NOT_READY, 409);
       await openEditor(stored);
@@ -310,14 +395,113 @@ describe("ComplianceDashboard: approved and denied titles", () => {
     });
   });
 
+  describe("while a save is on its way", () => {
+    const button = () => document.querySelector<HTMLButtonElement>('[role="dialog"] button[type="submit"]')!;
+    const stored = policy("allowlist", { software: [{ name: "Zoom" }], denied: [{ name: "Games" }, { name: "Old" }] });
+    /** Presses save and leaves the request open until the returned function answers it. */
+    async function hold() {
+      let settle!: (response: Response) => void;
+      answer = () => new Promise<Response>((resolve) => { settle = resolve; });
+      save();
+      await waitFor(() => expect(sentBodies()).toHaveLength(1));
+      return (response: Response) => settle(response);
+    }
+
+    it("nothing in the form changes, what was typed stays visible, and the values of the press are sent", async () => {
+      const user = userEvent.setup();
+      await openEditor(stored);
+      add("denied", "New");
+      type(screen.getByLabelText("Policy Name"), "Typed");
+      const settle = await hold();
+
+      for (const control of [
+        screen.getByLabelText("Policy Name"), screen.getByLabelText("Mode"), screen.getByLabelText(/Allow unknown software/),
+        field("denied", 2, "Software name *"), screen.getByTestId("policy-denied-add"), screen.getByTestId("policy-denied-remove-0"),
+        screen.getAllByTitle("Remove rule")[0]!, screen.getByText("Add", { selector: "button" }),
+      ]) expect(control).toBeDisabled();
+      await user.type(field("denied", 2, "Software name *"), " later");
+      await user.click(screen.getByTestId("policy-denied-remove-0"));
+      await user.click(button());
+      expect(screen.getByLabelText("Policy Name")).toHaveValue("Typed");
+      expect(field("denied", 0, "Software name *")).toHaveValue("Games");
+      expect(field("denied", 2, "Software name *")).toHaveValue("New");
+      expect(screen.getByText("Cancel", { selector: "button" })).toBeEnabled();
+      expect(sentBodies()).toHaveLength(1);
+      expect(sentBodies()[0]).toMatchObject({ name: "Typed", rules: { denied: [{ name: "Games" }, { name: "Old" }, { name: "New" }] } });
+
+      // After a refusal the form is as it was, and every value is still in it.
+      settle(json({ code: "SOFTWARE_LIST_ANSWERS_NOT_READY", error: "raw" }, 409));
+      await waitFor(() => expect(field("denied", 2, "Software name *")).toHaveFocus());
+      expect(screen.getByLabelText("Mode")).toBeEnabled();
+      answer = (body) => json({ data: { ...base, ...body } });
+      const again = await saved();
+      expect(again).toEqual(sentBodies()[0]);
+    });
+
+    it("a refusal without a row leaves the focus on the button, also for a save started in a field", async () => {
+      await openEditor(stored);
+      const name = screen.getByLabelText("Policy Name");
+      type(name, "Typed");
+      name.focus();
+      const settle = await hold();
+      expect(button()).toHaveFocus();
+      settle(json({ error: "No." }, 500));
+      await waitFor(() => expect(name).toBeEnabled());
+      expect(button()).toHaveFocus();
+      expect(button()).not.toHaveAttribute("aria-disabled", "true");
+    });
+
+    it("the read before the save counts too", async () => {
+      await openEditor(stored);
+      const answers = fetchMock.getMockImplementation()!;
+      let settle!: (response: Response) => void;
+      fetchMock.mockImplementation((url, init) =>
+        url === "/software-policies/pol-1" && !init?.method ? new Promise<Response>((resolve) => { settle = resolve; }) : answers(url, init));
+      type(screen.getByLabelText("Policy Name"), "Typed");
+      save();
+      await waitFor(() => expect(settle).toBeDefined());
+      expect(screen.getByLabelText("Policy Name")).toBeDisabled();
+      settle(json({ data: onServer }));
+      await waitFor(() => expect(sentBodies()).toHaveLength(1));
+    });
+  });
+
   describe("a server that drops the list", () => {
+    it("is said when it kept only a part, and the next save sends all of them", async () => {
+      const part = policy("blocklist", { software: [{ name: "Zoom" }], approved: [{ name: "Slack" }] });
+      answer = () => json({ data: part });
+      await openEditor(policy("blocklist", { software: [{ name: "Zoom" }] }));
+      add("approved", "Slack");
+      add("approved", "Notion");
+      await saved();
+      await waitFor(() => expect(showToast).toHaveBeenCalledWith({ type: "warning", message: expect.stringMatching(/not all of its approved or denied titles/) }));
+      onServer = part;
+      answer = (body) => json({ data: { ...base, ...body } });
+      expect((await saved()).rules).toEqual({ approved: [{ name: "Slack" }, { name: "Notion" }] });
+    });
+
+    it("is said when an edit of the other list lost a part of the stored titles", async () => {
+      answer = () => json({ data: policy("blocklist", { software: [{ name: "Zoom", reason: "x" }], approved: [{ name: "Slack" }] }) });
+      await openEditor(policy("blocklist", { software: [{ name: "Zoom" }], approved: [{ name: "Slack" }, { name: "Notion" }] }));
+      type(screen.getAllByPlaceholderText("Reason")[0]!, "x");
+      await saved();
+      await waitFor(() => expect(showToast).toHaveBeenCalledWith(expect.objectContaining({ type: "warning" })));
+    });
+
+    it("is not said when titles were taken out on purpose", async () => {
+      await openEditor(policy("blocklist", { software: [{ name: "Zoom" }], approved: [{ name: "Slack" }, { name: "Notion" }] }));
+      fireEvent.click(screen.getByTestId("policy-approved-remove-0"));
+      await saved();
+      await waitFor(() => expect(showToast).toHaveBeenCalledWith(expect.objectContaining({ type: "success" })));
+    });
+
     it("is said, and the form stays with what was typed", async () => {
       answer = () => json({ data: { ...base, mode: "blocklist", rules: { software: [{ name: "Zoom" }], allowUnknown: false } } });
       await openEditor(policy("blocklist", { software: [{ name: "Zoom" }] }));
       add("approved", "Slack");
       await saved();
       await waitFor(() =>
-        expect(showToast).toHaveBeenCalledWith({ type: "warning", message: expect.stringMatching(/without its approved or denied titles/) }),
+        expect(showToast).toHaveBeenCalledWith({ type: "warning", message: expect.stringMatching(/not all of its approved or denied titles/) }),
       );
       expect(showToast).toHaveBeenCalledTimes(1);
       expect(field("approved", 0, "Software name *")).toHaveValue("Slack");

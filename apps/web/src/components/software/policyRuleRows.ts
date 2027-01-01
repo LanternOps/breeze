@@ -24,6 +24,7 @@ export type PolicyRuleValues = {
 };
 
 const text = (value: unknown) => (typeof value === "string" ? value : "");
+const folded = (value: unknown) => text(value).trim().toLowerCase();
 
 /** The list beside the software rules that a policy of this mode may hold; null under audit. */
 export const oppositeListOf = (mode: SoftwarePolicyRuleMode): OppositeRuleList | null =>
@@ -74,6 +75,34 @@ export function rowsToSend(rows: readonly PolicyRuleValues[], list: SoftwareRule
       autoRemove: listDenies(list, mode) && row.autoRemove ? true : undefined,
     };
   });
+}
+
+/**
+ * What a rule matches. The server takes two rules with the same one as the same
+ * entry, and keeps its `since`; a reason or a switch does not count. Belongs
+ * together with `softwareRuleIdentity` in
+ * apps/api/src/services/softwarePolicyRuleLists.ts, which the web cannot
+ * import: change both. The server folds a few special letters differently.
+ */
+export const ruleIdentity = (rule: Partial<Record<keyof PolicyRuleValues, unknown>>) =>
+  JSON.stringify([
+    folded(rule.name),
+    folded(rule.vendor),
+    text(rule.minVersion).trim(),
+    text(rule.maxVersion).trim(),
+    text(rule.catalogId).trim(),
+    rule.literalName === true,
+  ]);
+
+/** The named rows of a list that are not in `stored` as they are: a save that leaves the list alone loses them. */
+export function rowsNotStored(
+  rows: readonly PolicyRuleValues[],
+  stored: readonly PolicyRuleValues[],
+  list: OppositeRuleList,
+  mode: SoftwarePolicyRuleMode,
+): PolicyRuleValues[] {
+  const known = new Set(rowsToSend(stored, list, mode).map((rule) => JSON.stringify(rule)));
+  return rows.filter((row) => row?.name?.trim() && !known.has(JSON.stringify(rowsToSend([row], list, mode)[0])));
 }
 
 type RuleLists = {
@@ -127,8 +156,8 @@ export function rulesToSave(
 }
 
 /**
- * True when the answer shows the stored rules without titles that were sent, or
- * that were stored and not sent: an older server drops them unsaid.
+ * True when the answer shows fewer titles than were sent, or than were stored
+ * when the list was not sent: an older server drops all or some of them unsaid.
  */
 export function answerLacksTitles(
   sent: SentRules | undefined,
@@ -140,30 +169,20 @@ export function answerLacksTitles(
   if (!list || !answered || typeof answered !== "object") return false;
   const expected = sent?.[list] ?? (replaced?.mode === mode ? replaced[list] : undefined);
   const stored = (answered as Record<string, unknown>)[list];
-  return (expected?.length ?? 0) > 0 && !(Array.isArray(stored) && stored.length > 0);
+  return (expected?.length ?? 0) > (Array.isArray(stored) ? stored.length : 0);
 }
 
 /** A refusal that belongs to one row of a list. */
 export type RuleRefusal = { list: OppositeRuleList; index: number; message: string };
-
-/** What a rule matches: the server calls a rule new when this differs, not when a reason does. */
-const identityOf = (rule: ReturnType<typeof rowsToSend>[number]) =>
-  JSON.stringify([
-    rule.name.trim().toLowerCase(),
-    (rule.vendor ?? "").trim().toLowerCase(),
-    (rule.minVersion ?? "").trim(),
-    (rule.maxVersion ?? "").trim(),
-    rule.catalogId ?? "",
-    rule.literalName === true,
-  ]);
 
 /** The server cannot take a new entry of the list: it is too old, or another one still is. */
 const NEW_ENTRY_REFUSED: readonly string[] = [ERROR_CODES.SOFTWARE_ANSWER_NOT_STORABLE, "SOFTWARE_LIST_ANSWERS_NOT_READY"];
 
 /**
  * The row that a refused save is about. The answer carries no position: a title
- * that is required and denied at once is named at the start of its text, and the
- * others are about what is new. Null when no row can be told.
+ * that is required and denied at once is named in `titles`, by an older server
+ * only at the start of its text, and the others are about what is new. Null when
+ * no row can be told.
  */
 export function refusedRow(
   code: string | undefined,
@@ -174,12 +193,17 @@ export function refusedRow(
   const list = oppositeListOf(values.mode);
   if (!list || !code) return null;
   const sent = rowsToSend(values[list] ?? [], list, values.mode);
-  const known = new Set(rowsToSend(before?.[list] ?? [], list, values.mode).map(identityOf));
-  const fresh = sent.map((rule) => !known.has(identityOf(rule)));
+  const known = new Set(rowsToSend(before?.[list] ?? [], list, values.mode).map(ruleIdentity));
+  const fresh = sent.map((rule) => !known.has(ruleIdentity(rule)));
   let index = -1;
   if (code === ERROR_CODES.SOFTWARE_TITLE_REQUIRED) {
-    const said = text((body as { error?: unknown } | null)?.error);
-    const named = sent.map((rule) => said.startsWith(`The rule "${rule.name.trim()}" denies `));
+    const { error, titles } = (body ?? {}) as { error?: unknown; titles?: unknown };
+    const title = Array.isArray(titles) ? (titles[0] as { name?: unknown; vendor?: unknown } | undefined) : undefined;
+    const named = sent.map((rule) =>
+      title
+        ? folded(rule.name) === folded(title.name) && folded(rule.vendor) === folded(title.vendor)
+        : text(error).startsWith(`The rule "${rule.name.trim()}" denies `),
+    );
     index = named.findIndex((hit, i) => hit && fresh[i]);
     if (index < 0) index = named.indexOf(true);
   } else if (NEW_ENTRY_REFUSED.includes(code)) {

@@ -156,6 +156,15 @@ describe("PolicyForm: approved and denied titles", () => {
       expect(row).not.toHaveTextContent("Denied since");
     });
 
+    it("stays when only the letter case or the spaces around change, as the server keeps the entry", () => {
+      renderForm({ mode: "allowlist", denied: [{ name: "Zoom", vendor: "Acme", stored: { name: "Zoom", vendor: "Acme", since: SINCE } }] });
+      fireEvent.change(nameOf("denied", 0), { target: { value: " ZOOM " } });
+      fireEvent.change(within(screen.getByTestId("policy-denied-row-0")).getByPlaceholderText("Vendor"), { target: { value: "ACME" } });
+      expect(list("denied")).toHaveTextContent("Denied since");
+      fireEvent.change(nameOf("denied", 0), { target: { value: "ZOOMS" } });
+      expect(list("denied")).not.toHaveTextContent("Denied since");
+    });
+
     it("shows it on a blocklist's own rules, and no more under another mode", () => {
       renderForm({ mode: "blocklist", software: [{ name: "Torrent*", stored }] });
       expect(screen.getByText(/^Denied since/)).toBeInTheDocument();
@@ -296,6 +305,26 @@ describe("PolicyForm: approved and denied titles", () => {
       expect(screen.getByTestId("policy-mode-drops-note")).toHaveTextContent("1 denied title cannot be kept in this mode.");
       submit();
       fireEvent.click(await screen.findByTestId("policy-mode-drops-confirm"));
+      await waitFor(() => expect(onSubmit).toHaveBeenCalledTimes(1));
+    });
+
+    it("a stored title that was changed under another mode is asked about, though the number is the same", async () => {
+      const { onSubmit } = renderForm({ mode: "blocklist", denied: [{ name: "A" }] });
+      setMode("allowlist");
+      fireEvent.change(nameOf("denied", 0), { target: { value: "B" } });
+      setMode("blocklist");
+      expect(screen.getByTestId("policy-mode-drops-note")).toHaveTextContent("1 denied title cannot be kept in this mode.");
+      submit();
+      expect(await screen.findByTestId("policy-mode-drops-dialog")).toBeInTheDocument();
+      expect(onSubmit).not.toHaveBeenCalled();
+    });
+
+    it("a stored title that was only looked at under another mode is not asked about", async () => {
+      const { onSubmit } = renderForm({ mode: "blocklist", denied: [{ name: "A", stored: { name: "A", since: SINCE } }, { name: "C" }] });
+      setMode("allowlist");
+      setMode("blocklist");
+      expect(screen.queryByTestId("policy-mode-drops-note")).toBeNull();
+      submit();
       await waitFor(() => expect(onSubmit).toHaveBeenCalledTimes(1));
     });
 

@@ -477,14 +477,30 @@ export default function ComplianceDashboard({
   };
 
   const createFormKey = `create-${prefillNonce}`;
-  // The form of a new policy that stays open once the policy is stored: it is not built again.
-  const [createdFormKey, setCreatedFormKey] = useState<string | null>(null);
+  // Set where the id of the policy does not tell whether the form is built
+  // again: not for a new policy that is stored by now, but for a version loaded here.
+  const [editFormKey, setEditFormKey] = useState<string | null>(null);
   // The refusal the open form shows at Auto-uninstall.
   const [autoUninstallError, setAutoUninstallError] = useState<string | null>(null);
   // The refusal the open form shows at one of its rows.
   const [ruleRefusal, setRuleRefusal] = useState<RuleRefusal | null>(null);
   // A save that waits for a yes: `latest` is what somebody else stored after the form opened.
   const [changedMeanwhile, setChangedMeanwhile] = useState<{ values: PolicyFormValues; latest: Policy } | null>(null);
+  // The server keeps executable rules, and the form never shows them. Under the
+  // mode of this form those of a version with another mode would mean the opposite.
+  const mustLoadNewer = Boolean(
+    changedMeanwhile &&
+      changedMeanwhile.latest.mode !== selectedPolicy?.mode &&
+      changedMeanwhile.latest.rules?.executable?.length,
+  );
+  const loadNewer = (latest: Policy) => {
+    setChangedMeanwhile(null);
+    setAutoUninstallError(null);
+    setRuleRefusal(null);
+    remember(latest.id, latest);
+    setSelectedPolicy(latest);
+    setEditFormKey(`newer-${versionOf(latest)}`);
+  };
   /** `seen`: the version of the policy that the person knows they replace. */
   const handleFormSubmit = async (values: PolicyFormValues, seen: Policy | null = selectedPolicy) => {
     setSubmitting(true);
@@ -611,7 +627,7 @@ export default function ComplianceDashboard({
       // The titles that were not stored stay in the form for another try.
       // A new policy is stored by then: the same form goes on as its editor.
       if (storedWithout) {
-        if (!isEdit) setCreatedFormKey(createFormKey);
+        if (!isEdit) setEditFormKey(createFormKey);
         setSelectedPolicy(storedWithout);
         setModalMode("edit");
       } else closeModal();
@@ -781,7 +797,7 @@ export default function ComplianceDashboard({
     setFormDirty(false);
     setModalMode("closed");
     setSelectedPolicy(null);
-    setCreatedFormKey(null);
+    setEditFormKey(null);
     setAutoUninstallError(null);
     setRuleRefusal(null);
     setChangedMeanwhile(null);
@@ -1168,7 +1184,7 @@ export default function ComplianceDashboard({
                 key={
                   modalMode === "create"
                     ? createFormKey
-                    : (createdFormKey ?? selectedPolicy?.id ?? "create")
+                    : (editFormKey ?? selectedPolicy?.id ?? "create")
                 }
                 onSubmit={(values) => handleFormSubmit(values)}
                 onCancel={requestClose}
@@ -1229,17 +1245,20 @@ export default function ComplianceDashboard({
         <ConfirmDialog
           open
           onClose={() => setChangedMeanwhile(null)}
-          onConfirm={() => void handleFormSubmit(changedMeanwhile.values, changedMeanwhile.latest)}
+          onConfirm={() => {
+            if (mustLoadNewer) loadNewer(changedMeanwhile.latest);
+            else void handleFormSubmit(changedMeanwhile.values, changedMeanwhile.latest);
+          }}
           title={i18n.t("policies:software.complianceDashboard.changedMeanwhileTitle")}
-          message={i18n.t("policies:software.complianceDashboard.changedMeanwhile", {
+          message={i18n.t(/* i18n-dynamic */ mustLoadNewer ? "policies:software.oppositeRules.newerExecutable" : "policies:software.complianceDashboard.changedMeanwhile", {
             name: softwarePolicyDisplayName(changedMeanwhile.latest.name),
             interpolation: { escapeValue: false },
           })}
           variant="warning"
-          confirmLabel={i18n.t("policies:software.complianceDashboard.saveAnyway")}
+          confirmLabel={i18n.t(/* i18n-dynamic */ mustLoadNewer ? "policies:software.oppositeRules.loadNewer" : "policies:software.complianceDashboard.saveAnyway")}
           cancelLabel={i18n.t("policies:software.complianceDashboard.keepEditing")}
           isLoading={submitting}
-          confirmTestId="software-policy-save-anyway"
+          confirmTestId={mustLoadNewer ? "software-policy-load-newer" : "software-policy-save-anyway"}
           dialogTestId="software-policy-changed-dialog"
         />
       )}

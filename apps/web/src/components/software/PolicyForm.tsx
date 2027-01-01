@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { useForm, useFieldArray, type Resolver } from "react-hook-form";
 import { z } from "zod";
 import { zodResolver } from "@hookform/resolvers/zod";
@@ -9,11 +9,12 @@ import { i18n } from "@/lib/i18n";
 import { formatNumber } from "@/lib/i18n/format";
 import { fetchWithAuth } from "../../stores/auth";
 import { ConfirmDialog } from "../shared/ConfirmDialog";
+import { focusLost } from "../shared/overlayFocus";
 import { useRead } from "../shared/states";
 import { readPolicyCoverage } from "./policyCoverageReads";
 import { PolicyOppositeRules } from "./PolicyOppositeRules";
 import { PolicyRuleRow, useRuleRowFocus } from "./PolicyRuleRow";
-import { OPPOSITE_RULE_LISTS, oppositeListOf, type OppositeRuleList, type PolicyRuleValues, type RuleRefusal } from "./policyRuleRows";
+import { OPPOSITE_RULE_LISTS, oppositeListOf, rowsNotStored, type OppositeRuleList, type PolicyRuleValues, type RuleRefusal } from "./policyRuleRows";
 const softwareRuleSchema = z.object({
   name: z.string().min(1, "Software name is required").max(500),
   vendor: z.string().max(200).optional().or(z.literal("")),
@@ -216,7 +217,9 @@ export default function PolicyForm({
   const otherLists = OPPOSITE_RULE_LISTS.filter((list) => list !== oppositeList);
   const stays = (list: OppositeRuleList) => (policyId !== undefined && !modeChanged ? namedRows(defaultValues?.[list]) : 0);
   const keptLists = otherLists.filter((list) => stays(list) > 0);
-  const dropped = (list: OppositeRuleList) => counts[list] - stays(list);
+  // By content: a stored title that was changed meanwhile is lost too, and leaves the number as it was.
+  const dropped = (list: OppositeRuleList) =>
+    stays(list) > 0 ? rowsNotStored(watch(list) ?? [], defaultValues?.[list] ?? [], list, watchMode).length : counts[list];
   const droppedLists = otherLists.filter((list) => dropped(list) > 0);
   const droppedLines = droppedLists.map((list) =>
     i18n.t(
@@ -317,31 +320,47 @@ export default function PolicyForm({
   // preview counts only missing software, so it cannot answer for them.
   const reach = useRead(policyId && watchEnforceMode ? policyId : null, readPolicyCoverage);
   const isLoading = loading ?? isSubmitting;
+  // While a save is on its way nothing in the form changes: what is typed then
+  // would be lost when it closes. Disabled on the fieldsets and not on the
+  // fields, whose values react-hook-form would take out.
+  const saving = loading === true;
+  const submitButton = useRef<HTMLButtonElement>(null);
+  const formRef = useRef<HTMLFormElement>(null);
+  // A disabled field drops the focus. It waits on the button, from where a
+  // refusal takes it to its row.
+  useLayoutEffect(() => {
+    if (saving && (focusLost() || formRef.current?.contains(document.activeElement))) submitButton.current?.focus();
+  }, [saving]);
+  const submit = handleSubmit(
+    async (edited) => {
+      // "Permitted, not required" only exists on allowlist rules. The form
+      // keeps it, for when the earlier mode is chosen again.
+      const values = edited.mode === "allowlist"
+        ? edited
+        : { ...edited, software: edited.software.map((rule) => ({ ...rule, permittedOnly: undefined })) };
+      if (droppedLists.length > 0) setDropping(values);
+      else await onSubmit?.(values);
+    },
+    (invalid) => {
+      // The first field that is wrong gets the focus; a row can be on another page.
+      if (!oppositeList || invalid.name || invalid.software) return;
+      const rowErrors = invalid[oppositeList];
+      const index = Array.isArray(rowErrors) ? rowErrors.findIndex(Boolean) : -1;
+      if (index >= 0) setRevealed({ list: oppositeList, index });
+    },
+  );
   const strict = watchMode === "allowlist" && !watchAllowUnknown;
   return (
     <>
     <form
-      onSubmit={handleSubmit(
-        async (edited) => {
-          // "Permitted, not required" only exists on allowlist rules. The form
-          // keeps it, for when the earlier mode is chosen again.
-          const values = edited.mode === "allowlist"
-            ? edited
-            : { ...edited, software: edited.software.map((rule) => ({ ...rule, permittedOnly: undefined })) };
-          if (droppedLists.length > 0) setDropping(values);
-          else await onSubmit?.(values);
-        },
-        (invalid) => {
-          // The first field that is wrong gets the focus; a row can be on another page.
-          if (!oppositeList || invalid.name || invalid.software) return;
-          const rowErrors = invalid[oppositeList];
-          const index = Array.isArray(rowErrors) ? rowErrors.findIndex(Boolean) : -1;
-          if (index >= 0) setRevealed({ list: oppositeList, index });
-        },
-      )}
+      ref={formRef}
+      onSubmit={(event) => {
+        if (isLoading) event.preventDefault();
+        else void submit(event);
+      }}
       className="space-y-4"
     >
-      <fieldset disabled={readOnly} className="min-w-0 space-y-4">
+      <fieldset disabled={readOnly || saving} className="min-w-0 space-y-4">
       {!showOwnerScope && ownerName !== undefined && (
         <p className="break-words text-sm text-muted-foreground" data-testid="software-policy-owner-name">
           {i18n.t("common:labels.organization")}:{" "}
@@ -601,11 +620,12 @@ export default function PolicyForm({
           canArmRemoval={canArmRemoval}
           catalogOptions={catalogOptions}
           readOnly={readOnly}
+          saving={saving}
           reveal={revealed}
         />
       )}
 
-      <fieldset disabled={readOnly} className="min-w-0 space-y-4">
+      <fieldset disabled={readOnly || saving} className="min-w-0 space-y-4">
       {watchMode === "allowlist" && (
         <div className="space-y-1 px-1">
           <label className="flex items-center gap-2">
@@ -823,8 +843,10 @@ export default function PolicyForm({
         </button>
         {!readOnly && <button
           type="submit"
-          disabled={isLoading}
-          className="flex h-9 items-center justify-center rounded-md bg-primary px-4 text-sm font-medium text-primary-foreground transition hover:opacity-90 disabled:cursor-not-allowed disabled:opacity-60"
+          ref={submitButton}
+          // Not `disabled`: it holds the focus while the save runs.
+          aria-disabled={isLoading || undefined}
+          className="flex h-9 items-center justify-center rounded-md bg-primary px-4 text-sm font-medium text-primary-foreground transition hover:opacity-90 aria-disabled:cursor-not-allowed aria-disabled:opacity-60"
         >
           {isLoading
             ? i18n.t("policies:software.policyForm.saving")

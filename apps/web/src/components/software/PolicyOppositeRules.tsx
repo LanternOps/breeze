@@ -42,6 +42,7 @@ export function PolicyOppositeRules({
   canArmRemoval,
   catalogOptions,
   readOnly,
+  saving,
   reveal,
 }: {
   form: UseFormReturn<PolicyFormValues>;
@@ -51,6 +52,8 @@ export function PolicyOppositeRules({
   canArmRemoval: boolean;
   catalogOptions: (linked?: string) => Array<{ id: string; label: string }>;
   readOnly: boolean;
+  /** A save is on its way: the rows stay in sight and do not change. */
+  saving: boolean;
   /** A row to bring into view and focus; a new object asks again. */
   reveal: { list: OppositeRuleList; index: number } | null;
 }) {
@@ -104,12 +107,13 @@ export function PolicyOppositeRules({
           <button
             type="button"
             data-rule-add=""
+            disabled={saving}
             data-testid={`policy-${list}-add`}
             onClick={() => {
               append(rulesToRows([{}]).map(({ stored: _none, ...blank }) => blank), { shouldFocus: false });
               show(fields.length);
             }}
-            className="inline-flex shrink-0 items-center gap-1 rounded-md border px-2 py-1 text-xs font-medium hover:bg-muted"
+            className="inline-flex shrink-0 items-center gap-1 rounded-md border px-2 py-1 text-xs font-medium hover:bg-muted disabled:opacity-60"
           >
             <Plus className="h-3 w-3" aria-hidden="true" />
             {i18n.t(/* i18n-dynamic */ texts.add)}
@@ -135,7 +139,7 @@ export function PolicyOppositeRules({
       )}
 
       {drawn.length > 0 ? (
-        <fieldset disabled={readOnly} className="min-w-0 space-y-2">
+        <fieldset disabled={readOnly || saving} className="min-w-0 space-y-2">
           {drawn.map((index, place) => {
             const rule = watch(`${list}.${index}`);
             return (
