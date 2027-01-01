@@ -2627,9 +2627,10 @@
     }
   },
   "orgPortalUsersEditor": {
-    "loading": "Loading portal users…",
     "title": "Portal users",
     "description": "Customer contacts with access to this organization's portal.",
+    "object": "portal users",
+    "searchPlaceholder": "Search by email or name",
     "invitePending": "Invite pending ({{count}})",
     "inviteUser": "Invite user",
     "empty": "No portal users yet.",

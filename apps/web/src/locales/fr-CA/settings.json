@@ -2627,9 +2627,10 @@
     }
   },
   "orgPortalUsersEditor": {
-    "loading": "Chargement des utilisateurs du portail...",
     "title": "Utilisateurs du portail",
     "description": "Contacts clients ayant accès au portail de cette organisation.",
+    "object": "utilisateurs du portail",
+    "searchPlaceholder": "Rechercher par courriel ou nom",
     "invitePending": "Invitation en attente ({{count}})",
     "inviteUser": "Inviter l’utilisateur",
     "empty": "Aucun utilisateur du portail pour l’instant.",

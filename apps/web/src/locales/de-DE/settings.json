@@ -2627,9 +2627,10 @@
     }
   },
   "orgPortalUsersEditor": {
-    "loading": "Portalbenutzer werden geladen…",
     "title": "Portalbenutzer",
     "description": "Kundenkontakte mit Zugriff auf das Portal dieser Organisation.",
+    "object": "Portalbenutzer",
+    "searchPlaceholder": "Nach E-Mail oder Name suchen",
     "invitePending": "Einladung ausstehend ({{count}})",
     "inviteUser": "Benutzer einladen",
     "empty": "Noch keine Portalbenutzer.",

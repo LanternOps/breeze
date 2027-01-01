@@ -2627,9 +2627,10 @@
     }
   },
   "orgPortalUsersEditor": {
-    "loading": "Caricamento utenti del portale…",
     "title": "Utenti del portale",
     "description": "Contatti cliente con accesso al portale di questa organizzazione.",
+    "object": "utenti del portale",
+    "searchPlaceholder": "Cerca per email o nome",
     "invitePending": "Invito in sospeso ({{count}})",
     "inviteUser": "Invita utente",
     "empty": "Ancora nessun utente del portale.",
