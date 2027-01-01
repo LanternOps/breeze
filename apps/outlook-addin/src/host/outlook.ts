@@ -7,7 +7,7 @@
  *   - approval/buildPreview → buildOutlookPreview
  *   - host/outlookSelection → captureOutlookSelectionLabel / subscribeOutlookItemChanged
  *
- * Sibling of host/excel.ts and host/word.ts (same 7-member shape). Outlook is the
+ * Sibling of host/excel.ts and host/word.ts (same shape). Outlook is the
  * mail-model outlier, so it ALSO supplies the optional composer vocabulary
  * (contextOptions + composerPlaceholder) — the workbook-flavored defaults
  * ("Selection / Whole sheet / No workbook data", "Ask about this workbook…") are
@@ -22,6 +22,7 @@ import { outlookQuickActions } from './outlookQuickActions';
 import type { HostAdapter } from '@breeze/office-addin-core';
 
 export const outlookHostAdapter: HostAdapter = {
+  documentNoun: 'email',
   captureContext: captureOutlookContext,
   captureName: captureOutlookSubject,
   toolExecutors: OUTLOOK_TOOL_EXECUTORS,
@@ -30,11 +31,11 @@ export const outlookHostAdapter: HostAdapter = {
   captureSelectionAddress: captureOutlookSelectionLabel,
   subscribeSelectionChanged: subscribeOutlookItemChanged,
   composerPlaceholder: 'Ask anything about this email…',
-  // Mail has exactly one meaningful context (the open message), so the
-  // context-source dropdown is just noise — hide it. The pane stays on the
-  // default 'selection' kind, so every turn carries the email. No `contextOptions`
-  // is needed (the picker that would render them is gone).
-  hideContextPicker: true,
+  // Mail has one context (the open message), so the choice is that or nothing.
+  contextOptions: [
+    { value: 'selection', label: 'This email' },
+    { value: 'none', label: '(none)' },
+  ],
   // Outlook's selection label is the message SUBJECT, not an Excel range — show
   // it verbatim (the address parser would mangle a subject containing `!`) and
   // use mail vocabulary for the no-data chip.

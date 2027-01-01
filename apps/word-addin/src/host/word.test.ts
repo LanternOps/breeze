@@ -7,6 +7,10 @@ import { captureWordSelectionLabel, subscribeWordSelectionChanged } from './word
 import type { HostAdapter } from '@breeze/office-addin-core';
 
 describe('wordHostAdapter', () => {
+  it('says what is open, for the texts of the chat', () => {
+    expect(wordHostAdapter.documentNoun).toBe('document');
+  });
+
   it('satisfies the HostAdapter shape (all 7 members)', () => {
     const adapter: HostAdapter = wordHostAdapter;
     expect(typeof adapter.captureContext).toBe('function');

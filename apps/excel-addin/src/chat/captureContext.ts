@@ -3,12 +3,29 @@
  *   selection → address + values of the current selection
  *   sheet     → used range of the active sheet
  *   none      → { kind: 'none' } (explicit choice, recorded server-side)
- * Over CONTEXT_CELL_CAP cells, `cells` is omitted (address/sheetName only) —
- * the model can still pull narrower data through read tools.
+ * Over the limits below `cells` is omitted (address/sheetName only) and
+ * `tooLarge` tells the person so — the model can still pull narrower data
+ * through read tools.
  */
 import { parseAddress, type CellValue, type WorkbookContext, type WorkbookContextKind } from '@breeze/office-addin-core';
 
 export const CONTEXT_CELL_CAP = 10_000;
+/** What the API takes of `cells` (workbookContextSchema); more is refused with the whole question. */
+const MAX_ROWS = 5_000;
+const MAX_COLUMNS = 500;
+
+/** The values, or undefined when there are too many. They are not even asked for then: a whole column is a million cells. */
+async function readCells(
+  context: Excel.RequestContext,
+  range: Excel.Range,
+): Promise<CellValue[][] | undefined> {
+  const { rowCount, columnCount } = range;
+  if (rowCount > MAX_ROWS || columnCount > MAX_COLUMNS || rowCount * columnCount > CONTEXT_CELL_CAP)
+    return undefined;
+  range.load('values');
+  await context.sync();
+  return range.values as CellValue[][];
+}
 
 /**
  * The open workbook's file name (e.g. "Q3 Budget.xlsx"), captured at session
@@ -37,29 +54,29 @@ export async function captureWorkbookContext(
   if (kind === 'selection') {
     return Excel.run(async (context) => {
       const range = context.workbook.getSelectedRange();
-      range.load(['address', 'values', 'rowCount', 'columnCount']);
+      range.load(['address', 'rowCount', 'columnCount']);
       await context.sync();
       const sheetName = parseAddress(range.address).sheet ?? undefined;
-      const payload: WorkbookContext = {
+      const address = range.address;
+      const cells = await readCells(context, range);
+      return {
         kind: 'selection',
-        address: range.address,
+        address,
         ...(sheetName ? { sheetName } : {}),
+        ...(cells ? { cells } : { tooLarge: true }),
       };
-      if (range.rowCount * range.columnCount <= CONTEXT_CELL_CAP)
-        payload.cells = range.values as CellValue[][];
-      return payload;
     });
   }
   return Excel.run(async (context) => {
     const sheet = context.workbook.worksheets.getActiveWorksheet();
     sheet.load('name');
     const used = sheet.getUsedRangeOrNullObject();
-    used.load(['address', 'values', 'rowCount', 'columnCount']);
+    used.load(['address', 'rowCount', 'columnCount']);
     await context.sync();
     if (used.isNullObject) return { kind: 'sheet', sheetName: sheet.name };
-    const payload: WorkbookContext = { kind: 'sheet', sheetName: sheet.name, address: used.address };
-    if (used.rowCount * used.columnCount <= CONTEXT_CELL_CAP)
-      payload.cells = used.values as CellValue[][];
-    return payload;
+    const { address } = used;
+    const sheetName = sheet.name;
+    const cells = await readCells(context, used);
+    return { kind: 'sheet', sheetName, address, ...(cells ? { cells } : { tooLarge: true }) };
   });
 }

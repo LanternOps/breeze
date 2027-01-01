@@ -7,6 +7,10 @@ import { captureExcelSelectionAddress, subscribeExcelSelectionChanged } from './
 import type { HostAdapter } from '@breeze/office-addin-core';
 
 describe('excelHostAdapter', () => {
+  it('says what is open, for the texts of the chat', () => {
+    expect(excelHostAdapter.documentNoun).toBe('workbook');
+  });
+
   it('satisfies the HostAdapter shape', () => {
     // Compile-time + runtime assertion that the adapter has every seam.
     const adapter: HostAdapter = excelHostAdapter;

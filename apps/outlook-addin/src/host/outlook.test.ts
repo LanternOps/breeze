@@ -37,10 +37,12 @@ describe('outlookHostAdapter', () => {
     expect(outlookHostAdapter.mutatingTools.has('draft_reply')).toBe(true);
   });
 
-  it('hides the context picker (mail has one context) and uses mail vocabulary', () => {
-    expect(outlookHostAdapter.hideContextPicker).toBe(true);
-    // No dropdown ⇒ no options to render.
-    expect(outlookHostAdapter.contextOptions).toBeUndefined();
+  it('offers the choice to send the email or nothing, in mail vocabulary', () => {
+    expect(outlookHostAdapter.contextOptions).toEqual([
+      { value: 'selection', label: 'This email' },
+      { value: 'none', label: '(none)' },
+    ]);
+    expect(outlookHostAdapter.documentNoun).toBe('email');
     expect(outlookHostAdapter.composerPlaceholder).toBe('Ask anything about this email…');
   });
 
