@@ -1,6 +1,7 @@
 /** The link button of the two text editors: what ends up in the text, and the window that asks for the address. */
 import { useState } from 'react';
 import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
 import type { Editor } from '@tiptap/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { Dialog } from '../shared/Dialog';
@@ -88,6 +89,63 @@ describe('what the link button writes', () => {
 });
 
 describe.each(['block', 'inline'] as const)('the link window of the %s editor', (kind) => {
+  it.each([
+    ['no link', '<p>Hello</p>'],
+    ['a link', `<p>${A('https://old.example.com', 'Hello')}</p>`],
+  ])('with %s, a pasted address takes the place of what stands in the field', async (_what, value) => {
+    const user = userEvent.setup();
+    show(kind, value);
+    mark(1, 6);
+    press(kind);
+    await waitFor(() => expect(field()).toHaveFocus());
+    await user.paste('https://new.example.com');
+    expect(field()).toHaveValue('https://new.example.com');
+  });
+
+  it('takes a variable of a template as the address', () => {
+    show(kind, '<p>Hello</p>');
+    mark(1, 6);
+    link(kind, '{{link}}');
+    expect(html()).toContain('href="{{link}}"');
+  });
+
+  it('an address that was stored before and is not changed is not refused', () => {
+    show(kind, `<p>${A('/terms', 'Hello')}</p>`);
+    mark(2);
+    press(kind);
+    fireEvent.click(screen.getByRole('button', { name: 'Save' }));
+    expect(linkWindow()).toBeNull();
+    expect(editor().getHTML()).toBe(`<p>${A('/terms', 'Hello')}</p>`);
+  });
+
+  it('keys pressed in the window do not reach the page behind it', () => {
+    const onKeyDown = vi.fn();
+    const { Component } = EDITORS[kind];
+    render(<div onKeyDown={onKeyDown}><Component value="<p>Hello</p>" onChange={onChange} ariaLabel="Text" testId="text" /></div>);
+    press(kind);
+    fireEvent.keyDown(field(), { key: 'ArrowDown', altKey: true });
+    expect(onKeyDown).not.toHaveBeenCalled();
+  });
+
+  it.each(['Save', 'Cancel', 'Remove link'])('on a phone, %s does not count as leaving the text', async (answer) => {
+    // There TipTap moves the focus at once, while the window is still open.
+    vi.spyOn(navigator, 'userAgent', 'get').mockReturnValue('Mozilla/5.0 (Linux; Android 14)');
+    const saved = vi.fn();
+    const { Component } = EDITORS[kind];
+    render(<div onBlur={saved}><Component value={`<p>${A('https://old.example.com', 'Hello')}</p>`} onChange={onChange} ariaLabel="Text" testId="text" /></div>);
+    act(() => text().focus());
+    mark(2);
+    press(kind);
+    await waitFor(() => expect(field()).toHaveFocus());
+    const button = screen.getByRole('button', { name: answer });
+    button.focus();
+    fireEvent.click(button);
+    await waitFor(() => expect(text()).toHaveFocus());
+    expect(saved).not.toHaveBeenCalled();
+    act(() => text().blur());
+    expect(saved).toHaveBeenCalledTimes(1);
+  });
+
   it('opens in the address, which starts with https:// when there is no link, and offers no Remove', async () => {
     show(kind, '<p>Hello world</p>');
     press(kind);
@@ -119,7 +177,7 @@ describe.each(['block', 'inline'] as const)('the link window of the %s editor', 
     expect(linkWindow()).toBeNull();
   });
 
-  it.each(['mailto:someone@example.com', 'javascript:alert(1)', '//evil.example', 'https://', 'http:// '])(
+  it.each(['mailto:someone@example.com', 'javascript:alert(1)', '//evil.example', 'https://', 'http:// ', 'example.com', 'https://https://example.com'])(
     'refuses %s beside the field, keeps it there and links nothing', (address) => {
       show(kind, '<p>Hello</p>');
       mark(1, 6);
@@ -220,6 +278,24 @@ describe.each(['block', 'inline'] as const)('the link window of the %s editor', 
     fireEvent.click(screen.getByRole('button', { name: 'Cancel' }));
     await waitFor(() => expect(text()).toHaveTextContent('Newer'));
   });
+});
+
+it.each([['before', 5], ['behind', 13]] as const)('with the cursor right %s a link, the window is about that link', (_where, at) => {
+  show('block', `<p>See ${A('https://old.example.com', 'our page')} now</p>`);
+  mark(at);
+  press('block');
+  expect(screen.getByRole('dialog', { name: 'Change the link' })).toBeInTheDocument();
+  expect(field()).toHaveValue('https://old.example.com');
+});
+
+it('words marked right behind a link get a link of their own', () => {
+  show('block', `<p>See ${A('https://old.example.com', 'our page')} now</p>`);
+  mark(13, 17);
+  press('block');
+  expect(field()).toHaveValue('https://');
+  typeAddress('https://new.example.com');
+  fireEvent.click(screen.getByRole('button', { name: 'Save' }));
+  expect(html()).toBe(`<p>See ${A('https://old.example.com', 'our page')}${A('https://new.example.com', ' now')}</p>`);
 });
 
 it('inline: finds a link that is not under the cursor, since it changes the whole text', () => {
