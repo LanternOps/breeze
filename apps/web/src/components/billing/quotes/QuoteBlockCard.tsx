@@ -29,7 +29,7 @@ import {
 } from './quoteTypes';
 import { type LineUpdate, SrSaved, UnsavedOnBorder, fieldRing, pendingKey, seamless } from './quoteEditorShared';
 import { useHeldEdits } from '../shared/useHeldEdits';
-import { hasText, isTyped, useUnsavedForm } from '../shared/draftWork';
+import { hasText, isTyped, useShownField, useUnsavedForm } from '../shared/draftWork';
 import { GhostRow, EditableLineRow, ReadonlyLineRow, moneyError, type LineRevealRequest } from './QuoteLineRows';
 import { ContractBlockEditor } from './QuoteContractBlockEditor';
 import { TableBlockEditor, CalloutBlockEditor } from './QuoteStructuredBlockEditor';
@@ -235,7 +235,13 @@ export function BlockCard({
   // image / contract) are NOT collapsible: their "header" is the content
   // itself, so there's no uniform header row to collapse to.
   const [blockOpen, setBlockOpen] = useState(true);
-  const blockExpanded = !isTable || blockOpen || hasDirtyLines;
+  // A name that is not saved keeps the block open too: folded, the strip shows the stored one.
+  const [labelDraft, setLabelDraft] = useState(tableLabel);
+  const blockExpanded = !isTable || blockOpen || hasDirtyLines || labelDraft.trim() !== tableLabel.trim();
+  const sectionRef = useRef<HTMLElement>(null);
+  useShownField((fieldId) => {
+    if (sectionRef.current?.contains(document.getElementById(fieldId))) setBlockOpen(true);
+  });
   useEffect(() => {
     if (!revealRequest) return;
     if (!lines.some((l) => l.id === revealRequest.lineId)) return;
@@ -277,7 +283,6 @@ export function BlockCard({
   // changes (e.g. after a refresh) so server normalization wins.
   const [headingDraft, setHeadingDraft] = useState(heading);
   const [richDraft, setRichDraft] = useState(html);
-  const [labelDraft, setLabelDraft] = useState(tableLabel);
   // Resync drafts from the server only when the user hasn't diverged from what we
   // last showed. A quiet reload (fired by an unrelated inline edit elsewhere) must
   // not clobber heading/rich text this user is mid-edit in: if the local draft no
@@ -315,11 +320,15 @@ export function BlockCard({
 
   // A save that failed keeps the text in the field, marked as unsaved; leaving the
   // field again sends it again.
-  const { hold, release, isHeld } = useHeldEdits();
+  const { hold, refuse, release, isHeld, isRefused } = useHeldEdits();
   const headingUnsaved = isHeld('heading') && headingDraft.trim() !== heading;
   const richUnsaved = isHeld('rich') && richDraft !== html;
   const labelUnsaved = isHeld('label') && labelDraft.trim() !== tableLabel.trim();
-  useUnsavedForm(headingUnsaved || richUnsaved || labelUnsaved);
+  // A block has one of the three.
+  useUnsavedForm(headingUnsaved || richUnsaved || labelUnsaved,
+    headingUnsaved ? isRefused('heading') && { name: t('quotes.editor.addSection.headingPlaceholder'), fieldId: `quote-block-heading-input-${block.id}` }
+      : richUnsaved ? isRefused('rich') && { name: t('quotes.editor.block.richTextContentAria'), fieldId: `quote-block-rich-input-${block.id}` }
+        : isRefused('label') && { name: t('quotes.editor.table.labelAria'), fieldId: `quote-block-table-label-input-${block.id}` });
   // A new line counts from its first typed character, also while its form is folded.
   // Choices alone (cadence, taxable, device sets) do not: they are one click again.
   useUnsavedForm(!addLineBusy && (
@@ -329,7 +338,7 @@ export function BlockCard({
   const saveContent = async (field: 'heading' | 'rich' | 'label', content: Record<string, unknown>) => {
     release(field);
     const ok = await onEditBlock(block, content);
-    if (!ok) hold(field);
+    if (!ok) refuse(field);
     return ok;
   };
   const commitHeading = async () => {
@@ -412,7 +421,7 @@ export function BlockCard({
   };
 
   return (
-    <section data-testid={`quote-block-${block.id}`}>
+    <section ref={sectionRef} data-testid={`quote-block-${block.id}`}>
       {/* No card chrome, no uppercase type-label bar: on the canvas a block IS
           its content (a heading looks like a heading, a table like a table).
           The type is self-evident; arrangement lives in the gutter controls. */}
@@ -422,6 +431,7 @@ export function BlockCard({
           canWrite ? (
             <div className="relative">
               <input
+                id={`quote-block-heading-input-${block.id}`}
                 value={headingDraft}
                 aria-label={t('quotes.editor.addSection.headingPlaceholder')}
                 onChange={(e) => { setHeadingDraft(e.target.value); hold('heading'); }}
@@ -445,6 +455,7 @@ export function BlockCard({
             // editor and never triggers a spurious commit.
             <div
               onBlur={() => void commitRich()}
+              id={`quote-block-rich-input-${block.id}`}
               data-testid={`quote-block-rich-input-${block.id}`}
               // `border` is required, not decorative: fieldRing emits border-COLOR
               // only, and Tailwind's preflight leaves width at 0 — without it the
@@ -553,6 +564,7 @@ export function BlockCard({
               {blockExpanded && canWrite && (
                 <div className="relative min-w-0 flex-1">
                   <input
+                    id={`quote-block-table-label-input-${block.id}`}
                     type="text"
                     value={labelDraft}
                     aria-label={t('quotes.editor.table.labelAria')}

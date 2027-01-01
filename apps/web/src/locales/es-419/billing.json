@@ -1426,6 +1426,7 @@
         "title": "Líneas sin asignar"
       },
       "unsavedField": {
+        "line": "Línea {{line}}: {{field}}",
         "lines": "Líneas"
       },
       "callout": {
@@ -2146,6 +2147,7 @@
     },
     "linesScrollAria": "Líneas de la factura: desplácese hacia los lados para ver más columnas",
     "unsavedField": {
+      "line": "Línea {{line}}: {{field}}",
       "lines": "Líneas"
     },
     "lineDetail": {

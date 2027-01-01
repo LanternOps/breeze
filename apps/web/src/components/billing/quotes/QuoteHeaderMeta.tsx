@@ -31,9 +31,6 @@ interface Props {
    *  editor's own savePending). Deliberately not true for a merely-dirty
    *  field — see the note on the effects below. */
   onPendingChange?: (pending: boolean) => void;
-  /** Reports a translated field label when this surface's save FAILED and the
-   *  field is still dirty, so Send can name it instead of waiting forever. */
-  onUnsavedChange?: (label: string | null) => void;
   /** Reports every save FAILURE (the workspace bumps its failure nonce). A
    *  failed title PATCH still reads as "quiet" once titleBusy clears, so a
    *  queued Send must be canceled by this signal rather than open a composer
@@ -41,7 +38,7 @@ interface Props {
   onSaveFailure?: () => void;
 }
 
-export function QuoteHeaderMeta({ detail, onChanged, onPendingChange, onUnsavedChange, onSaveFailure }: Props) {
+export function QuoteHeaderMeta({ detail, onChanged, onPendingChange, onSaveFailure }: Props) {
   const { t } = useTranslation('billing');
   const { quote } = detail;
 
@@ -53,7 +50,8 @@ export function QuoteHeaderMeta({ detail, onChanged, onPendingChange, onUnsavedC
   // instead of clobbering it with the echo (#4296) — see useServerSyncedDraft.
   const { draft: title, dirty: titleDirty, edit: editTitle, markSaved: markTitleSaved } =
     useServerSyncedDraft(quote.title ?? '');
-  useUnsavedForm(titleDirty && !titleBusy && title.trim() !== (quote.title ?? ''));
+  // Refused AND still different: typing the old title back in frees Send.
+  useUnsavedForm(titleDirty && !titleBusy && title.trim() !== (quote.title ?? ''), titleFailed && { name: t('quotes.editor.title.label'), fieldId: 'quote-title' });
 
   const saveTitle = useCallback(async () => {
     if (!titleDirty) return;
@@ -89,10 +87,6 @@ export function QuoteHeaderMeta({ detail, onChanged, onPendingChange, onUnsavedC
   // handler runs.
   useEffect(() => { onPendingChange?.(titleBusy); }, [titleBusy, onPendingChange]);
   useEffect(() => () => onPendingChange?.(false), [onPendingChange]);
-  // Failed AND still dirty — see the same pairing in InvoiceEditor.
-  const unsavedLabel = !titleBusy && titleFailed && titleDirty ? t('quotes.editor.title.label') : null;
-  useEffect(() => { onUnsavedChange?.(unsavedLabel); }, [unsavedLabel, onUnsavedChange]);
-  useEffect(() => () => onUnsavedChange?.(null), [onUnsavedChange]);
 
   return (
     // min-w-52, not min-w-0: this slot is a flex child of the record
@@ -106,6 +100,7 @@ export function QuoteHeaderMeta({ detail, onChanged, onPendingChange, onUnsavedC
           document identity whenever a field stands in place of the heading. */}
       <div className="relative min-w-0 flex-1">
         <input
+          id="quote-title"
           type="text"
           value={title}
           maxLength={200}

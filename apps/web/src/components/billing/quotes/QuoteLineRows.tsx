@@ -1,6 +1,7 @@
 // The pricing-table rows: GhostRow (fast manual entry), EditableLineRow,
 // ReadonlyLineRow, and the per-line thumbnails. Split from QuoteEditor.tsx —
 // see quoteEditorShared.tsx for the shared save-language plumbing.
+import type { TFunction } from 'i18next';
 import { scrollWithinNearest } from '@/lib/scrollWithin';
 import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
@@ -274,6 +275,12 @@ function ClampedBlurb({ lineId, text }: { lineId: string; text: string }) {
 
 type LiveDeviceSetCount = { lineId: string; counted: number; billed: number; error?: string };
 
+/** A field of a line in the person's words: which line, and the label at the field. */
+function lineFieldName(t: TFunction, line: Pick<QuoteLine, 'name' | 'description'>, field: string): string {
+  const title = lineTitle(line);
+  return title ? t('quotes.editor.unsavedField.line', { line: title, field }) : t('quotes.editor.unsavedField.lines');
+}
+
 function DeviceSetEditorSummary({ line, quoteId, editable, onEdit }: {
   line: QuoteLine;
   quoteId: string;
@@ -288,14 +295,20 @@ function DeviceSetEditorSummary({ line, quoteId, editable, onEdit }: {
   const [included, setIncluded] = useState(line.includedQuantity == null ? '' : String(Number(line.includedQuantity)));
   const [mode, setMode] = useState<'bill' | 'flag'>(line.overageMode ?? 'bill');
   const [overagePrice, setOveragePrice] = useState(line.overageUnitPrice ?? '');
-  const { hold, release, isHeld } = useHeldEdits();
-  const storedIncluded = line.includedQuantity == null ? '' : String(Number(line.includedQuantity));
+  const { hold, refuse, release, isHeld, isRefused } = useHeldEdits();
+  const allowanceValid = /^[1-9]\d*$/.test(included) && (mode !== 'bill' || /^\d+(\.\d{1,2})?$/.test(overagePrice));
+  const differs = (typed: string, stored: string | null | undefined) => (typed.trim() === '' || stored == null ? typed.trim() !== (stored ?? '') : Number(typed) !== Number(stored));
   const allowanceDirty = allowanceOn !== (line.includedQuantity != null)
-    || (allowanceOn && (included !== storedIncluded || (mode === 'bill' && overagePrice !== (line.overageUnitPrice ?? ''))));
-  useUnsavedForm(editable && isHeld('allowance') && allowanceDirty);
+    || (allowanceOn && (differs(included, line.includedQuantity) || mode !== (line.overageMode ?? 'bill')
+      || (mode === 'bill' && differs(overagePrice, line.overageUnitPrice))));
+  useUnsavedForm(editable && isHeld('allowance') && allowanceDirty, isRefused('allowance') && {
+    name: lineFieldName(t, line, t('quotes.editor.deviceSet.allowanceGroupLabel')), fieldId: `quote-line-device-set-allowance-${line.id}`,
+  });
+  // Out of range it cannot be saved, and it stands on the screen.
+  const leaveAllowance = () => { if (isHeld('allowance') && !allowanceValid) refuse('allowance'); };
   const saveAllowance = async (body: LineUpdate) => {
     release('allowance');
-    if (await onEdit?.(body, 'allowance') === false) hold('allowance');
+    if (await onEdit?.(body, 'allowance') === false) refuse('allowance');
   };
   useEffect(() => {
     setAllowanceOn(line.includedQuantity != null);
@@ -397,7 +410,7 @@ function DeviceSetEditorSummary({ line, quoteId, editable, onEdit }: {
         </label>
       )}
       {editable && (
-        <fieldset className="space-y-1 rounded border border-border/60 p-2" data-testid={`quote-line-device-set-allowance-${line.id}`}>
+        <fieldset id={`quote-line-device-set-allowance-${line.id}`} className="space-y-1 rounded border border-border/60 p-2" data-testid={`quote-line-device-set-allowance-${line.id}`}>
           {/* Group / action / field get three distinct strings — see the same
               block in QuoteBlockCard's create form (#4937). */}
           <legend className="sr-only">{t('quotes.editor.deviceSet.allowanceGroupLabel')}</legend>
@@ -406,7 +419,7 @@ function DeviceSetEditorSummary({ line, quoteId, editable, onEdit }: {
             if (!next) void saveAllowance({ includedQuantity: null, overageMode: null, overageUnitPrice: null });
           }} />{t('quotes.editor.deviceSet.allowanceToggle')}</label>
           {allowanceOn && <div className="flex flex-wrap items-end gap-2">
-            <label>{t('quotes.editor.deviceSet.includedLabel')}<input type="number" min="1" step="1" value={included} onChange={(e) => { setIncluded(e.target.value); hold('allowance'); }} className="ml-1 h-7 w-20 rounded border bg-background px-1 text-foreground" /></label>
+            <label>{t('quotes.editor.deviceSet.includedLabel')}<input type="number" min="1" step="1" value={included} onChange={(e) => { setIncluded(e.target.value); hold('allowance'); }} onBlur={leaveAllowance} className="ml-1 h-7 w-20 rounded border bg-background px-1 text-foreground" /></label>
             <fieldset className="space-y-1">
               <legend>{t('quotes.editor.deviceSet.overageModeLabel')}</legend>
               <div className="flex flex-wrap gap-3 text-foreground">
@@ -414,8 +427,8 @@ function DeviceSetEditorSummary({ line, quoteId, editable, onEdit }: {
                 <label className="inline-flex items-center gap-1"><input type="radio" name={`quote-line-overage-mode-${line.id}`} checked={mode === 'flag'} onChange={() => setMode('flag')} />{t('quotes.editor.deviceSet.overageFlag')}</label>
               </div>
             </fieldset>
-            {mode === 'bill' && <label>{t('quotes.editor.deviceSet.overagePriceLabel')}<input type="number" min="0" step="0.01" value={overagePrice} onChange={(e) => { setOveragePrice(e.target.value); hold('allowance'); }} className="ml-1 h-7 w-24 rounded border bg-background px-1 text-foreground" /></label>}
-            <button type="button" disabled={!/^[1-9]\d*$/.test(included) || (mode === 'bill' && !/^\d+(\.\d{1,2})?$/.test(overagePrice))} onClick={() => void saveAllowance({ includedQuantity: Number(included), overageMode: mode, overageUnitPrice: mode === 'bill' ? Number(overagePrice) : null })} className="h-7 rounded border px-2 font-medium disabled:opacity-50">{t('common:actions.save')}</button>
+            {mode === 'bill' && <label>{t('quotes.editor.deviceSet.overagePriceLabel')}<input type="number" min="0" step="0.01" value={overagePrice} onChange={(e) => { setOveragePrice(e.target.value); hold('allowance'); }} onBlur={leaveAllowance} className="ml-1 h-7 w-24 rounded border bg-background px-1 text-foreground" /></label>}
+            <button type="button" disabled={!allowanceValid} onClick={() => void saveAllowance({ includedQuantity: Number(included), overageMode: mode, overageUnitPrice: mode === 'bill' ? Number(overagePrice) : null })} className="h-7 rounded border px-2 font-medium disabled:opacity-50">{t('common:actions.save')}</button>
           </div>}
         </fieldset>
       )}
@@ -903,12 +916,11 @@ export function EditableLineRow({
     return ok;
   }, [onEdit, line.id, flashSaved]);
   // The same for what was typed: until it is saved, leaving the page would lose it.
-  const { hold, release, isHeld } = useHeldEdits();
+  const { hold, refuse, release, isHeld, isRefused } = useHeldEdits();
   const editTyped = async (body: LineUpdate, field: string, typed: string[] = [field]) => {
     typed.forEach(release);
     const ok = await edit(body, field);
-    if (!ok) typed.forEach(hold);
-    return ok;
+    if (!ok) typed.forEach(refuse);
   };
 
   // Per-line product image: resolve an imageId from an uploaded file OR a pasted
@@ -1043,10 +1055,18 @@ export function EditableLineRow({
   const missingPartNumber = isUnorderableProductLine({ itemType: line.itemType, sku, partNumber, unitCost: cost });
   const partNumberHintId = `quote-line-partnumber-hint-${line.id}`;
 
+  const unsaved = ([
+    ['name', nameDirty, 'name', 'line.namePlaceholder'], ['desc', descDirty, 'desc', 'line.descriptionAria'],
+    ['qty', qtyDirty, 'qty', 'line.quantityAria'], ['price', priceDirty, 'price', 'table.unitPrice'], ['cost', costDirty, 'cost', 'line.cost'],
+    ['sku', skuDirty, 'sku', 'line.sku'], ['pn', partDirty, 'partnumber', 'line.partNumberAbbr'],
+  ] as const).filter(([field, dirty]) => dirty && isHeld(field));
+  const refusedField = unsaved.find(([field]) => isRefused(field));
   useUnsavedForm(
-    (isHeld('name') && nameDirty) || (isHeld('desc') && descDirty) || (isHeld('qty') && qtyDirty) || (isHeld('price') && priceDirty)
-    || (isHeld('cost') && costDirty) || (isHeld('sku') && skuDirty) || (isHeld('pn') && partDirty)
-    || (isHeld('markup') && markupInput !== markupStr) || (imageUrlOpen && !imageBusy && hasText(imageUrlDraft)),
+    unsaved.length > 0 || (isHeld('markup') && markupInput !== markupStr) || (imageUrlOpen && !imageBusy && hasText(imageUrlDraft)),
+    refusedField && {
+      name: lineFieldName(t, { name: name.trim() || line.name, description: line.description }, t(/* i18n-dynamic */ `quotes.editor.${refusedField[3]}`)),
+      fieldId: `quote-line-${refusedField[2]}-${line.id}`,
+    },
   );
 
   // Per-line internal-band disclosure: collapsed (summary-only) by default,
@@ -1132,6 +1152,7 @@ export function EditableLineRow({
     // one (qtyValid), so nothing downstream computes from the bad input.
     if (!Number.isFinite(n) || n <= 0 || !Number.isInteger(n)) {
       setFieldError('qty', t('quotes.editor.errors.quantityWholeGreaterThanZero'));
+      refuse('qty');
       return;
     }
     setFieldError('qty', null);
@@ -1144,6 +1165,7 @@ export function EditableLineRow({
     const problem = moneyError(price, t('quotes.editor.errors.unitPriceZeroOrMore'), t('quotes.editor.errors.atMostTwoDecimals'));
     if (problem) {
       setFieldError('price', problem);
+      refuse('price');
       return;
     }
     setFieldError('price', null);
@@ -1156,6 +1178,7 @@ export function EditableLineRow({
     const problem = moneyError(cost, t('quotes.editor.errors.costZeroOrMore'), t('quotes.editor.errors.atMostTwoDecimals'));
     if (problem) {
       setFieldError('cost', problem);
+      refuse('cost');
       return;
     }
     setFieldError('cost', null);
@@ -1237,6 +1260,7 @@ export function EditableLineRow({
             : line.catalogItemId && <CatalogLineThumb catalogItemId={line.catalogItemId} />}
           <div className="w-full min-w-0 space-y-1">
             <input
+              id={`quote-line-name-${line.id}`}
               type="text"
               value={name}
               aria-label={t('quotes.editor.line.nameAria')}
@@ -1258,6 +1282,7 @@ export function EditableLineRow({
       </td>
       <td className="px-1.5 py-2 text-right">
         {!line.contractLineType && <input
+          id={`quote-line-qty-${line.id}`}
           type="number" min="1" step="1"
           value={qty}
           aria-label={t('quotes.editor.line.quantityForAria', { item: rowLabelItem })}
@@ -1273,6 +1298,7 @@ export function EditableLineRow({
       </td>
       <td className="px-1.5 py-2 text-right">
         <input
+          id={`quote-line-price-${line.id}`}
           type="text" inputMode="decimal"
           value={priceDisplay}
           aria-label={t('quotes.editor.line.unitPriceForAria', { item: rowLabelItem })}
@@ -1503,6 +1529,7 @@ export function EditableLineRow({
           <>
             <textarea
               ref={descRef}
+              id={`quote-line-desc-${line.id}`}
               value={desc}
               aria-label={t('quotes.editor.line.descriptionAria')}
               placeholder={t('quotes.editor.line.descriptionOptional')}
@@ -1692,6 +1719,7 @@ export function EditableLineRow({
           <div className="flex flex-wrap items-center gap-x-3 gap-y-1 pb-0.5 pt-1.5">
           <label className="flex items-center gap-1">{t('quotes.editor.line.sku')}
             <input
+              id={`quote-line-sku-${line.id}`}
               type="text"
               value={sku}
               onChange={(e) => { setSku(e.target.value); skuEdited.current = true; hold('sku'); }}
@@ -1707,6 +1735,7 @@ export function EditableLineRow({
           </label>
           <label className="flex items-center gap-1">{t('quotes.editor.line.partNumberAbbr')}
             <input
+              id={`quote-line-partnumber-${line.id}`}
               type="text"
               value={partNumber}
               onChange={(e) => { setPartNumber(e.target.value); partEdited.current = true; hold('pn'); }}
@@ -1727,6 +1756,7 @@ export function EditableLineRow({
           <label className="flex items-center gap-1">{t('quotes.editor.line.cost')}
             <input
               ref={costInputRef}
+              id={`quote-line-cost-${line.id}`}
               type="text" inputMode="decimal"
               value={costDisplay}
               onFocus={() => setCostFocused(true)}

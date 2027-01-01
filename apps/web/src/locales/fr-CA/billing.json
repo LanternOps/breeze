@@ -1426,6 +1426,7 @@
         "title": "Lignes non affectées"
       },
       "unsavedField": {
+        "line": "Ligne {{line}} : {{field}}",
         "lines": "Lignes"
       },
       "callout": {
@@ -2146,6 +2147,7 @@
     },
     "linesScrollAria": "Lignes de la facture — faites défiler horizontalement pour plus de colonnes",
     "unsavedField": {
+      "line": "Ligne {{line}} : {{field}}",
       "lines": "Lignes"
     },
     "lineDetail": {

@@ -1426,6 +1426,7 @@
         "title": "Nicht zugeordnete Positionen"
       },
       "unsavedField": {
+        "line": "Position {{line}}: {{field}}",
         "lines": "Positionen"
       },
       "callout": {
@@ -2146,6 +2147,7 @@
     },
     "linesScrollAria": "Rechnungspositionen – scrollen Sie seitwärts für weitere Spalten",
     "unsavedField": {
+      "line": "Position {{line}}: {{field}}",
       "lines": "Positionen"
     },
     "lineDetail": {

@@ -62,7 +62,7 @@ import { QuoteIntroFields } from './QuoteIntroFields';
 import { UNAUTHORIZED, type LineUpdate, SrSaved, fieldRing, pendingKey, useSavedFlash, useShowInternalMargin } from './quoteEditorShared';
 import { useServerSyncedDraft } from '../shared/useServerSyncedDraft';
 import { useHeldEdits } from '../shared/useHeldEdits';
-import { hasText, useUnsavedForm } from '../shared/draftWork';
+import { hasText, useShownField, useUnsavedForm, type RefusedField } from '../shared/draftWork';
 import { BAR_CONTROLS, useBarScrollPadding } from '../shared/useBarScrollPadding';
 import { useMenuKeyboard } from '../shared/menuKeyboard';
 import { UnsavedBadge, RecurringBillingNote, MarginPanel } from '../billingUi';
@@ -155,10 +155,6 @@ interface Props {
    *  restores its rows, both of which read as "quiet" — QuoteActions cancels a
    *  queued Send on this rather than opening a composer for a stale total. */
   onSaveFailure?: () => void;
-  /** Reports a field whose save failed and is still dirty (translated label), or
-   *  null. Waiting cannot clear it, so Send names the field instead of showing
-   *  "Saving changes…" about a save that is never coming. */
-  onUnsavedEditsChange?: (unsavedFieldLabel: string | null) => void;
   /** Hands the workspace an imperative "flush deferred deletions now" hook
    *  (called with null on unmount). QuoteActions invokes it when Send is
    *  clicked during the undo grace window, so the held Send fires as soon as
@@ -173,7 +169,7 @@ interface Props {
 }
 
 
-export default function QuoteEditor({ detail, onChanged, onPendingEditsChange, onSaveFailure, onUnsavedEditsChange, onRegisterPendingDeleteFlush, showInternal: showInternalProp, onToggleInternal }: Props) {
+export default function QuoteEditor({ detail, onChanged, onPendingEditsChange, onSaveFailure, onRegisterPendingDeleteFlush, showInternal: showInternalProp, onToggleInternal }: Props) {
   const { t } = useTranslation('billing');
   const stableT = useStableT(t); // #3632: effect-safe translator; JSX keeps `t`
   const { can } = usePermissions();
@@ -467,7 +463,7 @@ export default function QuoteEditor({ detail, onChanged, onPendingEditsChange, o
   const [contractLabel, setContractLabel] = useState('');
 
   // Fields that compare with the server's value: the cover page and the deposit percent.
-  const { hold, release, isHeld } = useHeldEdits();
+  const { hold, refuse, release, isHeld, isRefused } = useHeldEdits();
 
   // ---- deposit controls ----------------------------------------------------
   // Local mirrors of the persisted deposit config so the type select + percent
@@ -692,6 +688,7 @@ export default function QuoteEditor({ detail, onChanged, onPendingEditsChange, o
       // entry; an out-of-range leftover surfaces its inline error instead).
       const { pct, error } = parseDepositPercent(depositPercentDraft);
       setDepositPctError(error);
+      if (error) refuse('deposit-percent');
       if (pct != null) {
         release('deposit-percent');
         void saveDeposit({ depositType: 'percent', depositPercent: pct }).then((ok) => { if (!ok) revertDepositMirrors(); });
@@ -699,20 +696,24 @@ export default function QuoteEditor({ detail, onChanged, onPendingEditsChange, o
     } else {
       void saveDeposit({ depositType: next }).then((ok) => { if (!ok) revertDepositMirrors(); });
     }
-  }, [depositPercentDraft, parseDepositPercent, saveDeposit, release, revertDepositMirrors]);
+  }, [depositPercentDraft, parseDepositPercent, saveDeposit, refuse, release, revertDepositMirrors]);
 
+  const isHeldPercent = isHeld('deposit-percent');
   const onDepositPercentBlur = useCallback(() => {
     if (depositType !== 'percent') return;
     const { pct, error } = parseDepositPercent(depositPercentDraft);
     setDepositPctError(error);
-    if (pct == null) return; // empty (defer) or invalid (inline error shown, input kept)
+    if (pct == null) { // empty (defer) or invalid (inline error shown, input kept)
+      if (isHeldPercent) refuse('deposit-percent');
+      return;
+    }
     // Only fire when it actually differs from the persisted value (avoids a
     // redundant PATCH on a focus-through).
     if (quote.depositType === 'percent' && quote.depositPercent != null && Number(quote.depositPercent) === pct) return;
     // Refused, the typed percent stays, marked as unsaved: leaving the field again sends it again.
     release('deposit-percent');
-    void saveDeposit({ depositType: 'percent', depositPercent: pct }).then((ok) => { if (ok) flashDepositSaved(); else hold('deposit-percent'); });
-  }, [depositType, depositPercentDraft, parseDepositPercent, quote.depositType, quote.depositPercent, saveDeposit, hold, release, flashDepositSaved]);
+    void saveDeposit({ depositType: 'percent', depositPercent: pct }).then((ok) => { if (ok) flashDepositSaved(); else refuse('deposit-percent'); });
+  }, [depositType, depositPercentDraft, parseDepositPercent, quote.depositType, quote.depositPercent, saveDeposit, isHeldPercent, refuse, release, flashDepositSaved]);
   // Only the percent field says so; out of range it has its own message.
   const depositPercentUnsaved = depositType === 'percent' && isHeld('deposit-percent')
     && (quote.depositType === 'percent'
@@ -814,26 +815,6 @@ export default function QuoteEditor({ detail, onChanged, onPendingEditsChange, o
       return { ...m, [id]: draft };
     });
   }, []);
-  // A field whose save failed AND which still diverges from the server. Both
-  // halves are required: failure alone keeps blocking after the user reverts by
-  // hand (the commit path short-circuits on an unchanged value, so nothing
-  // clears the flag), and divergence alone fires during the round-trip between
-  // a successful save and its refetch. `lineDrafts` is the per-line divergence
-  // signal the rail already maintains, including its own unmount cleanup.
-  const unsavedFieldLabel = useMemo(() => {
-    if (pending.size > 0) return null;
-    if (failedKeys.has('terms') && termsDirty) return t('quotes.editor.terms.title');
-    if (failedKeys.has('footer') && footerDirty) return t('quotes.editor.footer.title');
-    if (failedKeys.has('expiry') && expiryDirty) return t('quotes.editor.intro.expiryLabel');
-    if (failedKeys.has('intro') && introDirty) return t('quotes.editor.intro.notesLabel');
-    for (const id of Object.keys(lineDrafts)) {
-      if (failedKeys.has(pendingKey.line(id))) return t('quotes.editor.unsavedField.lines');
-    }
-    return null;
-  }, [pending.size, failedKeys, termsDirty, footerDirty, expiryDirty, introDirty, lineDrafts, t]);
-  useEffect(() => { onUnsavedEditsChange?.(unsavedFieldLabel); }, [unsavedFieldLabel, onUnsavedEditsChange]);
-  useEffect(() => () => onUnsavedEditsChange?.(null), [onUnsavedEditsChange]);
-
   // Drop drafts for lines that no longer exist (removed) so a stale draft can't
   // skew the rail after a delete.
   useEffect(() => {
@@ -898,7 +879,8 @@ export default function QuoteEditor({ detail, onChanged, onPendingEditsChange, o
     }),
     [lines, lineDrafts],
   );
-  const depositRefused = depositPercentUnsaved && failedKeys.has('deposit');
+  // Out of range or empty it is no deposit at all, and has its own message.
+  const depositRefused = depositPercentUnsaved && isRefused('deposit-percent') && parseDepositPercent(depositPercentDraft).pct != null;
   const depositConfig = useMemo<QuoteDepositConfig>(
     // A blank percent draft normalizes to NaN, which computeQuoteTotals treats
     // as "no deposit" — the live rail simply shows no deposit row mid-edit.
@@ -1336,26 +1318,46 @@ export default function QuoteEditor({ detail, onChanged, onPendingEditsChange, o
         onUnauthorized: UNAUTHORIZED,
       });
       refresh();
-    }, t('quotes.editor.errors.saveCoverPage')).then((ok) => { if (!ok) hold('cover'); else if (changed) flashCoverSaved(); });
-  }, [quote.id, refresh, runScoped, hold, release, flashCoverSaved, t]);
+    }, t('quotes.editor.errors.saveCoverPage')).then((ok) => { if (!ok) refuse('cover'); else if (changed) flashCoverSaved(); });
+  }, [quote.id, refresh, runScoped, refuse, release, flashCoverSaved, t]);
   const coverUnsaved = (key: 'title' | 'preparedForName') => isHeld('cover') && (cover[key]?.trim() ?? '') !== (quote.coverPage?.[key]?.trim() ?? '');
   const coverTitleUnsaved = coverUnsaved('title');
   const coverForUnsaved = coverUnsaved('preparedForName');
   // A refused switch or picture: shown as chosen, and the quote still has the other one.
   const stored = coverFromQuote(quote.coverPage);
-  const coverChoiceUnsaved = isHeld('cover') && !isPending('cover-page') && (
-    cover.enabled !== stored.enabled || cover.showPreparedBy !== stored.showPreparedBy
-    || cover.showContents !== stored.showContents || (cover.coverImageId ?? null) !== (stored.coverImageId ?? null));
+  const coverChoice: RefusedField | null = !isHeld('cover') || isPending('cover-page') ? null
+    : cover.enabled !== stored.enabled ? { name: t('quotes.editor.coverPage.enable'), fieldId: 'quote-cover-page-enabled' }
+      : cover.showContents !== stored.showContents ? { name: t('quotes.editor.coverPage.showContents'), fieldId: 'quote-contents-enabled' }
+        : cover.showPreparedBy !== stored.showPreparedBy ? { name: t('quotes.editor.coverPage.showPreparedBy'), fieldId: 'quote-cover-page-show-prepared-by' }
+          : (cover.coverImageId ?? null) !== (stored.coverImageId ?? null) ? { name: t('quotes.editor.coverPage.imageLabel'), fieldId: 'quote-cover-page-image' }
+            : null;
+  const coverChoiceUnsaved = coverChoice !== null;
 
   // What the page would lose if it were left now (the header's title, each section and
   // each line say it for themselves). A field whose save is on its way is not lost, and
   // neither is a deletion in its undo time: `pagehide` sends that one.
+  //
+  // Refused AND still different: that holds Send too. Both halves are required. Failure
+  // alone keeps blocking after the person types the old value back in, and a difference
+  // alone fires between a save that went well and the read after it.
   const typed = (key: string, dirty: boolean, draft: string, stored: string) => dirty && !isPending(key) && draft !== stored;
-  useUnsavedForm(
-    typed('terms', termsDirty, terms, quote.termsAndConditions ?? '') || typed('footer', footerDirty, footer, quote.terms ?? '')
-    || typed('expiry', expiryDirty, expiry, (quote.expiryDate ?? '').slice(0, 10)) || typed('intro', introDirty, introNotes, quote.introNotes ?? '')
-    || coverTitleUnsaved || coverForUnsaved || coverChoiceUnsaved || depositPercentUnsaved,
-  );
+  useUnsavedForm(typed('expiry', expiryDirty, expiry, (quote.expiryDate ?? '').slice(0, 10)),
+    failedKeys.has('expiry') && { name: t('quotes.editor.intro.expiryLabel'), fieldId: 'quote-expiry-date' });
+  useUnsavedForm(typed('intro', introDirty, introNotes, quote.introNotes ?? ''),
+    failedKeys.has('intro') && { name: t('quotes.editor.intro.notesLabel'), fieldId: 'quote-intro-notes' });
+  useUnsavedForm(typed('terms', termsDirty, terms, quote.termsAndConditions ?? ''),
+    failedKeys.has('terms') && { name: t('quotes.editor.terms.title'), fieldId: 'quote-terms' });
+  useUnsavedForm(typed('footer', footerDirty, footer, quote.terms ?? ''),
+    failedKeys.has('footer') && { name: t('quotes.editor.footer.title'), fieldId: 'quote-footer' });
+  useUnsavedForm(coverTitleUnsaved || coverForUnsaved || coverChoiceUnsaved, isRefused('cover') && (coverChoice
+    ?? (coverTitleUnsaved ? { name: t('quotes.editor.coverPage.titleLabel'), fieldId: 'quote-cover-page-title' }
+      : { name: t('quotes.editor.coverPage.preparedForLabel'), fieldId: 'quote-cover-page-prepared-for' })));
+  // A refused cost, SKU or part number while the costs are hidden.
+  useShownField((fieldId) => {
+    if (!showInternal && document.getElementById(fieldId)?.closest('[data-testid^="quote-line-internal-"]')) toggleShowInternal();
+  });
+  useUnsavedForm(depositPercentUnsaved,
+    isRefused('deposit-percent') && { name: t('quotes.editor.deposit.percent'), fieldId: 'quote-deposit-percent' });
   // A new section counts from its first typed character or chosen picture, whichever kind
   // is shown: the other kinds keep what was typed. A kind, a place or a style alone does not.
   useUnsavedForm(!isPending('add-block') && (imageFile !== null || hasText(
@@ -2658,6 +2660,7 @@ export default function QuoteEditor({ detail, onChanged, onPendingEditsChange, o
         {canWrite && (
           <label className="inline-flex cursor-pointer items-center gap-1.5 text-xs text-muted-foreground" data-testid="quote-cover-page">
             <input
+              id="quote-cover-page-enabled"
               type="checkbox"
               checked={cover.enabled}
               onChange={(e) => saveCover({ ...cover, enabled: e.target.checked })}
@@ -2672,6 +2675,7 @@ export default function QuoteEditor({ detail, onChanged, onPendingEditsChange, o
         {canWrite && (
           <label className="inline-flex cursor-pointer items-center gap-1.5 text-xs text-muted-foreground" data-testid="quote-contents">
             <input
+              id="quote-contents-enabled"
               type="checkbox"
               checked={cover.showContents === true}
               onChange={(e) => {
@@ -2748,6 +2752,7 @@ export default function QuoteEditor({ detail, onChanged, onPendingEditsChange, o
               <div className="flex items-end">
                 <label className="inline-flex cursor-pointer items-center gap-2 text-sm">
                   <input
+                    id="quote-cover-page-show-prepared-by"
                     type="checkbox"
                     checked={cover.showPreparedBy}
                     onChange={(e) => saveCover({ ...cover, showPreparedBy: e.target.checked })}
@@ -2758,7 +2763,7 @@ export default function QuoteEditor({ detail, onChanged, onPendingEditsChange, o
                   {t('quotes.editor.coverPage.showPreparedBy')}
                 </label>
               </div>
-              <div className="sm:col-span-2">
+              <div id="quote-cover-page-image" className="sm:col-span-2">
                 <span className="mb-1 block text-xs text-muted-foreground">{t('quotes.editor.coverPage.imageLabel')}</span>
                 {cover.coverImageId ? (
                   <div className="flex items-center gap-3">
@@ -3268,6 +3273,7 @@ export default function QuoteEditor({ detail, onChanged, onPendingEditsChange, o
               {t('quotes.editor.terms.helper')}
             </p>
             <textarea
+              id="quote-terms"
               value={terms}
               onChange={(e) => editTerms(e.target.value)}
               onBlur={() => { if (canWrite) void saveTerms(); }}

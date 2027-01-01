@@ -234,6 +234,8 @@ interface Props {
    *  cannot clear it, so Send refuses and names the field rather than queueing
    *  behind a save that is never coming. */
   unsavedFieldLabel?: string | null;
+  /** Brings that field into view. */
+  onShowUnsaved?: () => void;
   /** Bumped by the workspace on every editor save FAILURE. A failure can still
    *  produce "quiescence" (restored rows / cleared in-flight keys), so a queued
    *  Send must cancel on this rather than open a composer for a stale total. */
@@ -253,7 +255,7 @@ interface Props {
  * Detail rail and the workspace header can't drift in behavior or copy; the
  * data-testids are stable across both variants.
  */
-export default function QuoteActions({ detail, onChanged, onDocumentDone, variant, savePending = false, unsavedFieldLabel = null, saveFailureNonce = 0, onSendWhilePending, stale = false }: Props) {
+export default function QuoteActions({ detail, onChanged, onDocumentDone, variant, savePending = false, unsavedFieldLabel = null, onShowUnsaved, saveFailureNonce = 0, onSendWhilePending, stale = false }: Props) {
   const { t } = useTranslation('billing');
   const stableT = useStableT(t); // #3632: effect-safe translator; JSX keeps `t`
   const { can } = usePermissions();
@@ -489,7 +491,8 @@ export default function QuoteActions({ detail, onChanged, onDocumentDone, varian
   // toast/message.
   const refuseForUnsaved = useCallback(() => {
     showToast({ type: 'warning', message: t('quotes.actions.sendBlockedUnsaved', { field: unsavedFieldLabel }) });
-  }, [unsavedFieldLabel, t]);
+    onShowUnsaved?.();
+  }, [unsavedFieldLabel, onShowUnsaved, t]);
 
   const refuseForStale = useCallback(() => {
     showToast({ type: 'warning', message: stableT('quotes.actions.staleHint') });

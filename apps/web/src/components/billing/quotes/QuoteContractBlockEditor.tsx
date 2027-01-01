@@ -78,8 +78,12 @@ export function ContractBlockEditor({
   const [draft, setDraft] = useState<Record<string, string>>(() => ({ ...(authoring?.variableValues ?? {}) }));
   const [errors, setErrors] = useState<Record<string, string>>({});
   const [busy, setBusy] = useState(false);
-  const { hold, release, isHeld } = useHeldEdits();
-  useUnsavedForm(isHeld('values') && manualVars.some((v) => (draft[v.name] ?? '').trim() !== (authoring?.variableValues[v.name] ?? '')));
+  const { hold, refuse, release, isHeld, isRefused } = useHeldEdits();
+  const isHeldValues = isHeld('values');
+  const changedVar = manualVars.find((v) => (draft[v.name] ?? '').trim() !== (authoring?.variableValues[v.name] ?? ''));
+  useUnsavedForm(isHeldValues && changedVar !== undefined, isRefused('values') && changedVar && {
+    name: changedVar.label ?? changedVar.name, fieldId: `quote-block-contract-var-${block.id}-${changedVar.name}`,
+  });
   const [saved, setSaved] = useState(false);
   const savedTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   useEffect(() => () => { if (savedTimer.current) clearTimeout(savedTimer.current); }, []);
@@ -113,6 +117,7 @@ export function ContractBlockEditor({
     const missing = names.filter((n) => !(draft[n] ?? '').trim());
     if (missing.length > 0) {
       setErrors(Object.fromEntries(missing.map((n) => [n, t('quotes.editor.contract.variableRequired')])));
+      if (isHeldValues) refuse('values');
       return;
     }
     setErrors({});
@@ -125,8 +130,8 @@ export function ContractBlockEditor({
     };
     setBusy(true);
     release('values');
-    try { if (await onEditBlock(block, content)) flash(); else hold('values'); } finally { setBusy(false); }
-  }, [authoring, manualVars, draft, c.label, block, onEditBlock, flash, hold, release, t]);
+    try { if (await onEditBlock(block, content)) flash(); else refuse('values'); } finally { setBusy(false); }
+  }, [authoring, manualVars, draft, c.label, block, onEditBlock, flash, refuse, release, isHeldValues, t]);
 
   // No authoring (legacy/uploaded) or read-only user → read-only summary card.
   if (!authoring || !canWrite) {

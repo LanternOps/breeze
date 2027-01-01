@@ -1434,6 +1434,7 @@
         "title": "Atanmamış satırlar"
       },
       "unsavedField": {
+        "line": "{{line}} satırı: {{field}}",
         "lines": "Satır öğeleri"
       },
       "warnings": {
@@ -2146,6 +2147,7 @@
     },
     "linesScrollAria": "Fatura satırları — daha fazla sütun için yana doğru kaydırın",
     "unsavedField": {
+      "line": "{{line}} satırı: {{field}}",
       "lines": "Satır öğeleri"
     },
     "lineDetail": {

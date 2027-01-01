@@ -1426,6 +1426,7 @@
         "title": "Righe non assegnate"
       },
       "unsavedField": {
+        "line": "Riga {{line}}: {{field}}",
         "lines": "Righe"
       },
       "callout": {
@@ -2146,6 +2147,7 @@
     },
     "linesScrollAria": "Righe della fattura — scorri lateralmente per altre colonne",
     "unsavedField": {
+      "line": "Riga {{line}}: {{field}}",
       "lines": "Righe"
     },
     "lineDetail": {

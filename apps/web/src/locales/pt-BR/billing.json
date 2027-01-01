@@ -1426,6 +1426,7 @@
         "title": "Linhas não atribuídas"
       },
       "unsavedField": {
+        "line": "Item {{line}}: {{field}}",
         "lines": "Itens"
       },
       "callout": {
@@ -2146,6 +2147,7 @@
     },
     "linesScrollAria": "Linhas da fatura — role para os lados para ver mais colunas",
     "unsavedField": {
+      "line": "Item {{line}}: {{field}}",
       "lines": "Itens"
     },
     "lineDetail": {

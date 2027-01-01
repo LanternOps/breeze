@@ -1426,6 +1426,7 @@
         "title": "Unassigned lines"
       },
       "unsavedField": {
+        "line": "Line {{line}}: {{field}}",
         "lines": "Line items"
       },
       "callout": {
@@ -2146,6 +2147,7 @@
     },
     "linesScrollAria": "Invoice lines — scroll sideways for more columns",
     "unsavedField": {
+      "line": "Line {{line}}: {{field}}",
       "lines": "Line items"
     },
     "lineDetail": {

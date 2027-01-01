@@ -18,7 +18,7 @@ import { useOrgStore } from '../../../stores/orgStore';
 import { STATUS_ROLES, type QuoteDetail as QuoteDetailData, resolveQuoteOrgName } from './quoteTypes';
 import { useStableT } from '@/lib/i18n/useStableT';
 import { usePermissions } from '@/lib/permissions';
-import { UnsavedDraft } from '../shared/draftWork';
+import { UnsavedDraft, type DraftState } from '../shared/draftWork';
 import { useStaleRead } from '../shared/useStaleRead';
 import { useHashState } from '@/lib/useHashState';
 import WispTalkButton from '@/components/wisp/WispTalkButton';
@@ -44,12 +44,12 @@ export default function QuoteWorkspace({ id }: Props) {
   const { t } = useTranslation('billing');
   return (
     <UnsavedDraft key={id} question={t('quotes.workspace.unsavedConfirm')}>
-      {(documentDone) => <QuoteRecord id={id} documentDone={documentDone} />}
+      {(draft) => <QuoteRecord id={id} draft={draft} />}
     </UnsavedDraft>
   );
 }
 
-function QuoteRecord({ id, documentDone }: Props & { documentDone: () => void }) {
+function QuoteRecord({ id, draft }: Props & { draft: DraftState }) {
   const { t } = useTranslation('billing');
   const stableT = useStableT(t); // #3632: effect-safe translator; JSX keeps `t`
   const organizations = useOrgStore((s) => s.organizations);
@@ -71,8 +71,6 @@ function QuoteRecord({ id, documentDone }: Props & { documentDone: () => void })
   // to tell "on its way" from "gave up" (mirrors InvoiceWorkspace).
   const [saveFailureNonce, setSaveFailureNonce] = useState(0);
   const reportSaveFailure = useCallback(() => setSaveFailureNonce((n) => n + 1), []);
-  const [editorUnsavedField, setEditorUnsavedField] = useState<string | null>(null);
-  const [titleUnsavedField, setTitleUnsavedField] = useState<string | null>(null);
   // Cost/margin visibility is workspace state so the toggle can live in the
   // pinned header (next to Send) while the editor's internal surfaces consume it.
   const [showInternal, toggleShowInternal] = useShowInternalMargin();
@@ -163,6 +161,12 @@ function QuoteRecord({ id, documentDone }: Props & { documentDone: () => void })
     window.location.hash = `#${next}`;
   }, [setHashTab]);
 
+  // Every refused field but the title stands on the Editor tab.
+  const showRefused = () => {
+    if (activeTab !== 'editor' && draft.refused?.fieldId !== 'quote-title') selectTab('editor');
+    draft.showRefused();
+  };
+
   // The Editor only applies to drafts: no dead-end tab that just shows a "can't
   // edit" message. A stale #editor hash on a sent quote falls back to Details.
   const activeTab: Tab = hashTab === 'editor' && !isDraft ? 'detail' : hashTab ?? (isDraft ? 'editor' : 'detail');
@@ -224,7 +228,7 @@ function QuoteRecord({ id, documentDone }: Props & { documentDone: () => void })
               compact: true,
               // A draft's title is edited where it stands.
               field: canEditHeader && (
-                <QuoteHeaderMeta detail={d} onChanged={reloadAfterChange} onPendingChange={setTitleSavePending} onUnsavedChange={setTitleUnsavedField} onSaveFailure={reportSaveFailure} />
+                <QuoteHeaderMeta detail={d} onChanged={reloadAfterChange} onPendingChange={setTitleSavePending} onSaveFailure={reportSaveFailure} />
               ),
             },
             status: { ...STATUS_ROLES[quote.status], label: t(/* i18n-dynamic */ `quotes.status.${quote.status}`) },
@@ -241,7 +245,7 @@ function QuoteRecord({ id, documentDone }: Props & { documentDone: () => void })
                   <MarginToggle show={showInternal} onToggle={toggleShowInternal} testId="quote-editor-toggle-internal" size="md" />
                 )}
                 <WispTalkButton kind="quote" id={quote.id} orgId={quote.orgId} label={quote.quoteNumber ?? (quote.title?.trim() || t('quotes.workspace.draftTitle'))} />
-                <QuoteActions detail={d} onChanged={reload} onDocumentDone={documentDone} variant="header" savePending={editorSavePending || titleSavePending || customerSavePending || readingSaved} unsavedFieldLabel={editorUnsavedField ?? titleUnsavedField} saveFailureNonce={saveFailureNonce} onSendWhilePending={flushEditorPendingDeletes} stale={stale !== null} />
+                <QuoteActions detail={d} onChanged={reload} onDocumentDone={draft.documentDone} variant="header" savePending={editorSavePending || titleSavePending || customerSavePending || readingSaved} unsavedFieldLabel={draft.refused?.name ?? null} onShowUnsaved={showRefused} saveFailureNonce={saveFailureNonce} onSendWhilePending={flushEditorPendingDeletes} stale={stale !== null} />
               </>
             ),
           };
@@ -263,7 +267,7 @@ function QuoteRecord({ id, documentDone }: Props & { documentDone: () => void })
               {/* `reloadSaved` is passed unwrapped so the editor can await it and learn
                   whether the canvas actually caught up — see QuoteEditorProps.onChanged. */}
               {value === 'editor' && (
-                <QuoteEditor detail={d} onChanged={reloadSaved} onPendingEditsChange={setEditorSavePending} onSaveFailure={reportSaveFailure} onUnsavedEditsChange={setEditorUnsavedField} onRegisterPendingDeleteFlush={registerPendingDeleteFlush} showInternal={showInternal} onToggleInternal={toggleShowInternal} />
+                <QuoteEditor detail={d} onChanged={reloadSaved} onPendingEditsChange={setEditorSavePending} onSaveFailure={reportSaveFailure} onRegisterPendingDeleteFlush={registerPendingDeleteFlush} showInternal={showInternal} onToggleInternal={toggleShowInternal} />
               )}
               {value === 'preview' && <QuoteDocumentPreview detail={d} />}
               {value === 'detail' && <QuoteDetail detail={d} onChanged={reloadAfterChange} actionsInHeader />}
