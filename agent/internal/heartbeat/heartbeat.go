@@ -10277,7 +10277,7 @@ func (h *Heartbeat) doUpgradeAttempt(targetVersion string) {
 		log.Error("failed to create backup directory", "path", backupDir, "error", err.Error())
 		return
 	}
-	backupPath := filepath.Join(backupDir, "breeze-agent.backup")
+	backupPath := filepath.Join(backupDir, updater.AgentBackupName)
 
 	updaterCfg := &updater.Config{
 		ServerURL:                   h.serverURL,

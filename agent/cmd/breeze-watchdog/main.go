@@ -539,7 +539,7 @@ func runWatchdog(stopCh <-chan struct{}, powerCh <-chan powerNotice) {
 	healthChecker.SetIPCProbeInterval(wdCfg.IPCProbeInterval)
 
 	// Create recovery manager.
-	recovery := watchdog.NewRecoveryManager(wdCfg.MaxRecoveryAttempts, wdCfg.RecoveryCooldown)
+	recovery := newAgentRecovery(wdCfg, journal)
 
 	// Persist the 24h restart history alongside the health journal so it
 	// survives watchdog restarts.
@@ -1768,7 +1768,10 @@ func doUpdateAgent(targetVersion string, serverURL func() string, tokens *tokenH
 	if err != nil {
 		return err
 	}
-	binaryPath := agentBinaryPath()
+	// The updater backs up the installed binary first. That fails if it is
+	// missing, and replaces a good backup if it is damaged.
+	repairAgentBinary(journal)
+	binaryPath := agentBinaryPathFn()
 	u := updater.New(&updater.Config{
 		ServerURL:                   serverURL,
 		BackupServerURL:             cfg.BackupServerURL,

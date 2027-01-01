@@ -1,5 +1,9 @@
 package updater
 
+// AgentBackupName is the file in the agent's data folder that holds the binary
+// an update replaced. The agent writes it and the watchdog restores from it.
+const AgentBackupName = "breeze-agent.backup"
+
 // BinaryPair is a freshly-downloaded binary in a temp location plus its final
 // install path. Used to pipe optional companion binaries (e.g. breeze-user-helper.exe)
 // through the Windows in-place upgrade swap.

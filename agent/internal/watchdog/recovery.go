@@ -197,6 +197,19 @@ type RecoveryManager struct {
 	restartHistory    []time.Time
 	historyPath       string
 	terminalExhausted bool
+	beforeService     func()
+}
+
+// SetBeforeService sets a function that runs before every request to the OS
+// service controller, whichever route it comes from. It is where a missing
+// agent binary is put back: starting the service cannot work without one.
+func (r *RecoveryManager) SetBeforeService(fn func()) { r.beforeService = fn }
+
+func (r *RecoveryManager) recover(attempt int, req RecoveryRequest) (RecoveryResult, error) {
+	if r.beforeService != nil {
+		r.beforeService()
+	}
+	return r.svc.Recover(attempt, req)
 }
 
 // NewRecoveryManager creates a RecoveryManager with the given limits and the
@@ -257,7 +270,7 @@ func (r *RecoveryManager) Attempt(req RecoveryRequest) (RecoveryResult, error) {
 	}
 
 	nextAttempt := r.attempts + 1
-	result, err := r.svc.Recover(nextAttempt, req)
+	result, err := r.recover(nextAttempt, req)
 	result.StateFilePID = req.StateFilePID
 	result.Intent = req.Intent
 	if result.Disposition == "" {
@@ -294,7 +307,7 @@ func (r *RecoveryManager) BestEffortEnsureStart(ctx context.Context) (RecoveryRe
 		ctx = context.Background()
 	}
 	req := RecoveryRequest{Intent: RecoveryIntentEnsureStart, Context: ctx}
-	result, err := r.svc.Recover(r.attempts, req)
+	result, err := r.recover(r.attempts, req)
 	result.Intent = req.Intent
 	if result.Disposition == "" {
 		result.Disposition = RecoveryDispositionNone
