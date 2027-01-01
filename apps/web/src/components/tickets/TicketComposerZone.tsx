@@ -497,6 +497,7 @@ export default function TicketComposerZone({
             // On a Breeze Assist ticket the reply goes to the OS account: name it as the live line does.
             requesterName={ticket.assist ? liveRequester : ticket.submitterName}
             requesterEmail={ticket.submitterEmail ?? null}
+            requesterHasPortalLogin={!!ticket.submittedBy}
             replyChannel={ticket.assist ? 'assist' : ticket.submitterEmail ? 'email' : null}
             onSend={onSend}
             onUploadAttachment={onUploadAttachment}

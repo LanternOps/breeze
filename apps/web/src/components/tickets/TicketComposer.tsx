@@ -12,6 +12,7 @@ import {
 } from '@/lib/ticketComposerDrafts';
 import { composerAttachments, markReplyFile, useTicketSessionStore } from '@/stores/ticketSessionStore';
 import { ActionError } from '../../lib/runAction';
+import ReplyMailLine from './ReplyMailLine';
 import { useTicketMessageText } from './ticketActionContext';
 import { mergedIntoTicketId, permanentAttachmentRejection } from './ticketAttachmentErrors';
 import { navigateTo } from '@/lib/navigation';
@@ -43,6 +44,8 @@ interface Props {
   /** Reply address on file. A public reply emails it (ticketNotifyWorker); with
    *  none, the reply is only saved to the ticket. Omit to hide the line. */
   requesterEmail?: string | null;
+  /** They have a login to the portal, where the whole reply stands. */
+  requesterHasPortalLogin?: boolean;
   /** Extra toolbar controls beside canned responses (the ticket's Ask AI). */
   toolbarExtra?: ReactNode;
   /** Keys the unsent-draft memory (the ticket id). Omit to keep no memory. */
@@ -81,7 +84,7 @@ export default function TicketComposer(props: Props) {
   return <Composer key={JSON.stringify([props.draftKey, !!props.compact])} {...props} />;
 }
 
-function Composer({ compact, requesterName, requesterEmail, replyChannel = requesterEmail ? 'email' : null, toolbarExtra, draftKey, hidden, onLogTime, logTimeOpen = false, contentClassName, onSend, onUploadAttachment, disabled, templates, templateVars, focusRequest, onModeChange }: Props) {
+function Composer({ compact, requesterName, requesterEmail, requesterHasPortalLogin, replyChannel = requesterEmail ? 'email' : null, toolbarExtra, draftKey, hidden, onLogTime, logTimeOpen = false, contentClassName, onSend, onUploadAttachment, disabled, templates, templateVars, focusRequest, onModeChange }: Props) {
   const { t } = useTranslation('tickets');
   const messageText = useTicketMessageText();
   // Public reply is the default (UI brief); a restored draft keeps its own mode.
@@ -559,7 +562,7 @@ function Composer({ compact, requesterName, requesterEmail, replyChannel = reque
             // address the notify worker sends nothing (ticketNotifyWorker
             // collectRequesterEmail returns [] with no submitterEmail).
             <p
-              className="mr-auto min-w-0 truncate text-xs text-muted-foreground"
+              className={cn('mr-auto min-w-0 text-xs text-muted-foreground', recipient === 'email' ? 'break-words' : 'truncate')}
               data-testid="ticket-composer-recipient"
               data-recipient={recipient}
               title={recipient === 'email' ? requesterEmail ?? undefined : recipient === 'none' ? t('ticketComposer.recipient.none') : undefined}
@@ -567,7 +570,7 @@ function Composer({ compact, requesterName, requesterEmail, replyChannel = reque
               {recipient === 'assist'
                 ? t('ticketComposer.replyVia.assist', { name: requesterName?.trim() || t('ticketComposer.requesterFallback') })
                 : recipient === 'email'
-                  ? t('ticketComposer.replyVia.email', { name: requesterName?.trim() || requesterEmail })
+                  ? <ReplyMailLine name={requesterName?.trim() || requesterEmail || ''} hasPortalLogin={requesterHasPortalLogin} />
                   : t('ticketComposer.recipient.none')}
             </p>
           )}

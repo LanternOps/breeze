@@ -41,7 +41,7 @@ describe('TicketComposer', () => {
       expect(screen.queryByTestId('canned-picker-button')).toBeNull();
       expect(screen.queryByTestId('ticket-composer-log-time')).toBeNull();
       expect(screen.queryByText('Ask AI')).toBeNull();
-      expect(screen.getByTestId('ticket-composer-recipient')).toHaveTextContent('Reply to Pat · via email');
+      expect(screen.getByTestId('ticket-composer-recipient')).toHaveTextContent('Pat gets a notice by email. It does not contain your text.');
       expect(screen.getByTestId('ticket-composer-recipient')).toHaveAttribute('title', 'pat@example.com');
       expect(screen.getByTestId('ticket-composer-attach')).toBeEnabled();
       fireEvent.change(screen.getByRole('textbox'), { target: { value: 'Hi' } });
@@ -228,7 +228,7 @@ describe('TicketComposer', () => {
     it('in public mode, says who the reply emails, above Send', () => {
       render(<TicketComposer requesterName="Pat Smith" requesterEmail="pat@example.com" onSend={onSend} />);
       const line = screen.getByTestId('ticket-composer-recipient');
-      expect(line).toHaveTextContent('Reply to Pat Smith · via email');
+      expect(line).toHaveTextContent('Pat Smith gets a notice by email. It does not contain your text.');
       expect(line).toHaveAttribute('title', 'pat@example.com');
       expect(line).toHaveAttribute('data-recipient', 'email');
       // Reads before the Send button in DOM (and so in reading) order.
@@ -237,7 +237,7 @@ describe('TicketComposer', () => {
 
     it('names the address alone when the requester has no name', () => {
       render(<TicketComposer requesterName={null} requesterEmail="pat@example.com" onSend={onSend} />);
-      expect(screen.getByTestId('ticket-composer-recipient')).toHaveTextContent('Reply to pat@example.com · via email');
+      expect(screen.getByTestId('ticket-composer-recipient')).toHaveTextContent('pat@example.com gets a notice by email. It does not contain your text.');
     });
 
     it('says plainly that nobody is emailed when there is no requester email on file', () => {

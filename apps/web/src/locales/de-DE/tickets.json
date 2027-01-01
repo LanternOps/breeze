@@ -185,6 +185,12 @@
     "modeLabel": "Sichtbarkeit des Kommentars",
     "recipient": {
       "none": "Keine E-Mail-Adresse des Anforderers hinterlegt. Die Antwort wird im Ticket gespeichert, niemand erhält eine E-Mail."
+    },
+    "replyMail": {
+      "notice": "{{name}} bekommt eine Benachrichtigung per E-Mail. Ihr Text steht nicht darin.",
+      "inPortal": "{{name}} kann Ihren Text im Portal lesen.",
+      "nothingSent": "Es wird nichts gesendet: Es ist kein E-Mail-Anbieter eingerichtet.",
+      "mailboxOnly": "Es ist kein E-Mail-Anbieter eingerichtet: {{name}} bekommt nur über ein verbundenes Microsoft 365-Postfach eine Benachrichtigung. Ihr Text steht nicht darin."
     }
   },
   "ticketFeed": {

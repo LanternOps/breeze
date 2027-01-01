@@ -185,6 +185,12 @@
     "modeLabel": "Visibilité du commentaire",
     "recipient": {
       "none": "Aucune adresse e-mail du demandeur enregistrée. La réponse est enregistrée dans le ticket, sans envoi d'e-mail."
+    },
+    "replyMail": {
+      "notice": "{{name}} reçoit un avis par e-mail. Il ne contient pas votre texte.",
+      "inPortal": "{{name}} peut lire votre texte dans le portail.",
+      "nothingSent": "Rien n’est envoyé : aucun fournisseur de messagerie n’est configuré.",
+      "mailboxOnly": "Aucun fournisseur de messagerie n’est configuré : {{name}} ne reçoit un avis que par une boîte aux lettres Microsoft 365 connectée. Il ne contient pas votre texte."
     }
   },
   "ticketFeed": {

@@ -185,6 +185,12 @@
     "modeLabel": "Yorum görünürlüğü",
     "recipient": {
       "none": "Talep edenin kayıtlı e-postası yok. Yanıt bilete kaydedilir, kimseye e-posta gönderilmez."
+    },
+    "replyMail": {
+      "notice": "{{name}} e-postayla bir bildirim alır. Bildirim sizin metninizi içermez.",
+      "inPortal": "{{name}} metninizi portalda okuyabilir.",
+      "nothingSent": "Hiçbir şey gönderilmez: yapılandırılmış bir e-posta sağlayıcısı yok.",
+      "mailboxOnly": "Yapılandırılmış bir e-posta sağlayıcısı yok: {{name}} yalnızca bağlı bir Microsoft 365 posta kutusu üzerinden bildirim alır. Bildirim sizin metninizi içermez."
     }
   },
   "ticketFeed": {
