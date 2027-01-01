@@ -36,6 +36,7 @@ import { StateRegion } from '../shared/states/StateRegion';
 import { loadErrorFromThrown, type LoadError } from '../shared/states/loadError';
 import { UnsavedFormsContext, useUnsavedForm, useUnsavedForms } from './unsavedForms';
 import { useDiscardGuard } from './useDiscardGuard';
+import { OwnerOrgName } from './OrgName';
 
 type SetModalMode = 'closed' | 'create' | 'edit';
 
@@ -473,7 +474,8 @@ export default function DeliverableTemplatesPage() {
             <div key={set.id} className="rounded-lg border bg-card" data-testid={`deliverable-template-set-${set.id}`}>
               <div className="flex flex-wrap items-center justify-between gap-2 border-b px-4 py-3">
                 <div className="font-medium">
-                  {set.name}
+                  {set.name}{' '}
+                  <OwnerOrgName orgId={set.orgId} testId={`deliverable-template-org-${set.id}`} />
                   {set.orgId === null && (
                     <span
                       data-testid="deliverable-template-all-orgs-badge"

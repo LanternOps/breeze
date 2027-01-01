@@ -30,6 +30,7 @@ import { StateRegion } from '../shared/states/StateRegion';
 import { loadErrorFromThrown, type LoadError } from '../shared/states/loadError';
 import { useDiscardGuard } from './useDiscardGuard';
 import { useUnsavedForm } from './unsavedForms';
+import { OwnerOrgName } from './OrgName';
 
 type ModalMode = 'closed' | 'create' | 'edit';
 
@@ -457,7 +458,8 @@ export default function TicketChecklistTemplatesPage() {
             >
               <div className="flex flex-wrap items-center justify-between gap-2 border-b px-4 py-3">
                 <div className="font-medium">
-                  {tpl.name}
+                  {tpl.name}{' '}
+                  <OwnerOrgName orgId={tpl.orgId} testId={`checklist-template-org-${tpl.id}`} />
                   {tpl.orgId === null && (
                     <span
                       data-testid="checklist-template-all-orgs-badge"

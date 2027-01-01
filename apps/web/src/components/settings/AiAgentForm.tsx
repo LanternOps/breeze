@@ -39,6 +39,7 @@ import {
   draftFrom,
   toolCapabilitiesChosenToSend,
 } from './aiAgents/agentDraft';
+import { ReadOnlyNote, useMayChange } from './PermissionFieldset';
 
 export type { AiAgentDto };
 export type { Draft } from './aiAgents/agentDraft';
@@ -86,6 +87,7 @@ export default function AiAgentForm({
   onDirtyChange,
 }: Props) {
   const { t } = useTranslation('settings');
+  const mayChange = useMayChange('ai_agents', 'write', { partnerWide: agent.ownerScope === 'partner' });
   const orgScope = useOrgScope();
   // The schedules section asks whether this session may write partner-wide
   // policy at all (canManagePartnerWidePolicies' client-side counterpart) —
@@ -359,7 +361,10 @@ export default function AiAgentForm({
           </ul>
         )}
 
+        <ReadOnlyNote allowed={mayChange} className="" />
         <div className="grid gap-3 md:grid-cols-2">
+          {/* One fieldset per run of fields: the evidence and the schedules between them have rules of their own. */}
+          <fieldset disabled={!mayChange} className="contents">
           {!isResearch && !isTroubleshoot && modeChoice}
 
           {/* `kind` and `ownerScope` are create-only (see the module doc) —
@@ -441,11 +446,13 @@ export default function AiAgentForm({
             </p>
           </div>
 
+          </fieldset>
+
           {/* AI Suggested Fixes W2: the built-in research agent is name, the
               enabled switch and its spending caps — nothing else is editable
               (server: assertResearchAgentEdit), so nothing else renders. */}
           {isTroubleshoot ? null : isResearch ? (
-            <ResearchAgentFields draft={draft} patch={patch} />
+            <fieldset disabled={!mayChange} className="contents"><ResearchAgentFields draft={draft} patch={patch} /></fieldset>
           ) : (<>
           {/* Graduation evidence (P2-5, #4192). NOT gated on `draft.mode ===
               'act'` — evidence an agent already earned is a fact about the
@@ -472,6 +479,7 @@ export default function AiAgentForm({
               SafetyStep. What stays the drawer's own: the mode choice, the
               fixed kind, Name, the enabled switch, graduation, schedules,
               Instructions and the Save/Cancel/Disable footer. */}
+          <fieldset disabled={!mayChange} className="contents">
           <div className="md:col-span-2">
             <WhatItDoesStep
               draft={draft}
@@ -499,6 +507,8 @@ export default function AiAgentForm({
             />
           </div>
 
+          </fieldset>
+
           {/* Scheduled sweeps (P2-2, #4189) and, since Fleet Designer (W01),
               scheduled fleet designs — triage or designer only, because the
               API refuses every other kind (`agent_kind_not_triage` /
@@ -518,6 +528,7 @@ export default function AiAgentForm({
             />
           )}
 
+          <fieldset disabled={!mayChange} className="contents">
           <AgentModelSelect
             orgId={draft.ownerScope === 'partner' ? null : (agent.orgId ?? orgScope.orgId)}
             value={draft.offeringId}
@@ -541,6 +552,7 @@ export default function AiAgentForm({
               {t('aiAgentsPage.fields.charactersLeft', { count: INSTRUCTIONS_MAX - draft.instructions.length })}
             </p>
           </fieldset>
+          </fieldset>
           </>)}
         </div>
       </div>
@@ -563,7 +575,7 @@ export default function AiAgentForm({
           </p>
         )}
         <div className="flex flex-wrap items-center gap-2">
-          <button
+          {mayChange && <button
             type="button"
             onClick={() => void save()}
             disabled={
@@ -575,7 +587,7 @@ export default function AiAgentForm({
             data-testid="ai-agent-save"
           >
             {t('aiAgentsPage.actions.save')}
-          </button>
+          </button>}
           <button
             type="button"
             onClick={() => (unsavedWork ? setConfirmDiscard(true) : onClose())}
@@ -584,7 +596,7 @@ export default function AiAgentForm({
           >
             {t('aiAgentsPage.actions.cancel')}
           </button>
-          {agent && (
+          {agent && mayChange && (
             <button
               type="button"
               onClick={() => setConfirmDisable(true)}

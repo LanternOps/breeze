@@ -14,6 +14,7 @@ import { runAction, ActionError } from '@/lib/runAction';
 import { navigateTo } from '@/lib/navigation';
 import { loginPathWithNext } from '../../lib/authScope';
 import TicketFormFields from '../tickets/TicketFormFields';
+import { OwnerOrgName } from './OrgName';
 
 interface TicketForm {
   id: string;
@@ -908,6 +909,7 @@ export default function TicketFormsCard() {
                 <div className="min-w-0">
                   <div className="flex flex-wrap items-center gap-2 text-sm font-medium">
                     <span>{form.name}</span>
+                    <OwnerOrgName orgId={form.orgId} testId={`ticket-form-org-${form.id}`} />
                     {form.orgId === null &&
                       (form.visibleOrgIds == null ? (
                         <span

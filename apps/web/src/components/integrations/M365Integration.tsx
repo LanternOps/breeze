@@ -22,6 +22,7 @@ import { ErrorState } from "../shared/states/ErrorState";
 import { StateRegion } from "../shared/states/StateRegion";
 import type { M365LegacyStatus } from "./m365ConsentSummary";
 import MaturityBadge from "../shared/MaturityBadge";
+import { OrgInText } from "../settings/OrgName";
 
 type Connection = {
   connected: boolean;
@@ -295,7 +296,7 @@ function M365ConnectionCard({
           <div className="flex flex-wrap items-center gap-2">
             <h2 className="text-lg font-semibold">
               {orgName
-                ? t("m365Integration.legacyHeadingForOrg", { orgName })
+                ? <OrgInText id={orgId} name={orgName}>{(org) => t("m365Integration.legacyHeadingForOrg", { orgName: org })}</OrgInText>
                 : t("m365Integration.legacyHeading")}
               <MaturityBadge feature="m365" className="ml-2 align-middle" />
             </h2>

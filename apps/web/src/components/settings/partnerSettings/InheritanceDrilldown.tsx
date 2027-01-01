@@ -6,6 +6,8 @@ import { CATALOG_BY_ID, type CatalogEntry, type InheritanceOrgRowDto, type Inher
 import '@/lib/i18n';
 import { fetchFieldOrgs, type InheritanceBucket } from '@/lib/api/partnerSettingsInheritance';
 import { formatInheritanceValue } from './formatInheritanceValue';
+import { useOrgStore } from '@/stores/orgStore';
+import { EntityLink } from '../../shared/EntityLink';
 
 const K = 'partnerSettingsPage.inheritance.drill';
 
@@ -67,6 +69,7 @@ export function orgSettingsHref(orgId: string, entry: CatalogEntry): string {
  */
 export default function InheritanceDrilldown({ fieldId, bucket }: { fieldId: string; bucket: InheritanceBucket }) {
   const { t, i18n } = useTranslation(['settings', 'common']);
+  const currentOrgId = useOrgStore((state) => state.currentOrgId);
   const entry = CATALOG_BY_ID[fieldId];
   const { rows, nextCursor, status, retry, loadMore } = useFieldOrgs(fieldId, bucket);
   if (!entry) return null;
@@ -94,7 +97,8 @@ export default function InheritanceDrilldown({ fieldId, bucket }: { fieldId: str
                 <ul aria-label={t(/* i18n-dynamic */ `${K}.channels`)} className="space-y-0.5 border-l pl-3 text-xs">
                   {row.channels.map(ch => (
                     <li key={ch.channelId} data-testid={`partner-settings-drilldown-channel-${ch.channelId}`} className="flex justify-between gap-3">
-                      <span className="min-w-0 truncate">{ch.name}</span>
+                      {/* That page shows the channels of the organization that is selected, and no others. */}
+                      <EntityLink kind="notificationChannel" id={row.orgId === currentOrgId ? ch.channelId : ''} hash={`channel=${encodeURIComponent(ch.channelId)}`} name={ch.name} />
                       <span className="text-muted-foreground">{ownValueText(entry, ch.ownValue, t, i18n.language)}</span>
                     </li>
                   ))}

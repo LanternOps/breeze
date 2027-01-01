@@ -16,6 +16,8 @@ export interface PurposeStepProps {
   agents: AiAgentDto[];
   orgId: string | null;
   showOwnerScope: boolean;
+  /** False when this person may not make an agent for every organization. */
+  mayCreateForAll: boolean;
   partnerBaselineKinds: Set<string>;
   actSupported: boolean;
   actAck: boolean;
@@ -40,6 +42,7 @@ export default function PurposeStep({
   agents,
   orgId,
   showOwnerScope,
+  mayCreateForAll,
   partnerBaselineKinds,
   actSupported,
   actAck,
@@ -153,6 +156,7 @@ export default function PurposeStep({
               name="ai-agent-owner"
               value="partner"
               checked={draft.ownerScope === 'partner'}
+              disabled={!mayCreateForAll}
               onChange={() => patch({ ownerScope: 'partner', kind: firstFreeKind(agents, 'partner', orgId) ?? draft.kind })}
               data-testid="ai-agent-owner-partner"
             />

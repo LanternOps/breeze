@@ -5,6 +5,7 @@ import { PortalAccessPolicyForm } from '../portalAccess/PortalAccessPolicyForm';
 import { GoogleDomainsStatus } from '../portalAccess/GoogleDomainsStatus';
 import type { PortalAccessRequestSummary } from '../portalAccess/types';
 import { usePortalAccessPolicyDraft } from './units/portalAccessPolicyUnit';
+import { OrgName } from '../OrgName';
 
 type SummaryState =
   | { status: 'loading' }
@@ -66,7 +67,7 @@ export function PortalAccessRequestsSummary() {
               data-testid={`partner-portal-requests-org-${org.orgId}`}
               className="flex items-center justify-between gap-3 px-3 py-2 text-sm"
             >
-              <span className="font-medium">{org.orgName}</span>
+              <span className="min-w-0 font-medium"><OrgName id={org.orgId} name={org.orgName} /></span>
               <span className="flex items-center gap-3">
                 <span className="text-muted-foreground">{t('portalAccessRequests.summary.orgPending', { count: org.pending })}</span>
                 <a href={`/settings/organizations/${org.orgId}#portal`} className="text-primary hover:underline">

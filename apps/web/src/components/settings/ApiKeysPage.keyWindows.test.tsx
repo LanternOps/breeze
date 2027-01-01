@@ -131,6 +131,7 @@ describe('who created a key', () => {
     await renderPage('u2');
     open();
     await waitFor(() => expect(screen.getByTestId('api-key-creator')).toHaveTextContent('Pat Example'));
+    expect(screen.getByRole('link', { name: 'Pat Example' })).toHaveAttribute('href', expect.stringMatching(/^\/settings\/users#.+/));
     expect(userReads()).toHaveLength(1);
   });
 
@@ -159,6 +160,7 @@ describe('who created a key', () => {
     await renderPage('u2', () => json({ error: 'User not found' }, 404));
     open();
     await waitFor(() => expect(screen.getByTestId('api-key-creator')).toHaveTextContent('Another user (name not available)'));
+    expect(screen.getByTestId('api-key-creator').querySelector('a')).toBeNull();
     expect(document.body.textContent).not.toContain('u2');
   });
 

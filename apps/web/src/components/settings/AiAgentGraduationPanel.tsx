@@ -46,6 +46,8 @@ import { loginPathWithNext } from '@/lib/authScope';
 import { navigateTo } from '@/lib/navigation';
 import { formatDateTime } from '@/lib/dateTimeFormat';
 import { useStableT } from '@/lib/i18n/useStableT';
+import { useMayChange } from './PermissionFieldset';
+import { OrgName } from './OrgName';
 
 const UNAUTHORIZED = () => void navigateTo(loginPathWithNext(), { replace: true });
 
@@ -167,6 +169,7 @@ function normalize(payload: unknown): Loaded {
 
 export default function AiAgentGraduationPanel({ orgId, kind, isPartnerScope }: Props) {
   const { t } = useTranslation('settings');
+  const mayChange = useMayChange('ai_agents', 'write');
   const stableT = useStableT(t); // #3632: effect-safe translator; JSX keeps `t`
   const [loaded, setLoaded] = useState<Loaded | null>(null);
   const [loading, setLoading] = useState(false);
@@ -456,7 +459,7 @@ export default function AiAgentGraduationPanel({ orgId, kind, isPartnerScope }: 
               data-testid={group.orgId === null ? 'ai-agent-graduation-group' : `ai-agent-graduation-org-${group.orgId}`}
             >
               {group.orgName !== null && (
-                <p className="text-sm font-semibold">{group.orgName}</p>
+                <p className="text-sm font-semibold"><OrgName id={group.orgId} name={group.orgName} /></p>
               )}
 
               {group.rows.length === 0 && group.actOpReliability.length === 0 && (
@@ -525,7 +528,7 @@ export default function AiAgentGraduationPanel({ orgId, kind, isPartnerScope }: 
                           <td className={cell}>
                             <span className="flex flex-wrap items-center gap-2">
                               <span>{blockedLabel(row)}</span>
-                              {row.state === 'eligible' && loaded.policyDecideEnabled && promoteOrgId !== null && (
+                              {mayChange && row.state === 'eligible' && loaded.policyDecideEnabled && promoteOrgId !== null && (
                                 <button
                                   type="button"
                                   className="rounded-md border px-2 py-1 text-xs font-medium"
@@ -540,7 +543,7 @@ export default function AiAgentGraduationPanel({ orgId, kind, isPartnerScope }: 
                                   the flag off must stop new grants without
                                   stranding a live one an operator wants
                                   stopped. */}
-                              {row.state === 'promoted' && promoteOrgId !== null && (
+                              {mayChange && row.state === 'promoted' && promoteOrgId !== null && (
                                 <button
                                   type="button"
                                   className="rounded-md border border-destructive/40 px-2 py-1 text-xs font-medium text-destructive"

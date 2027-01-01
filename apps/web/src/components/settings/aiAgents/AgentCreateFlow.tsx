@@ -28,6 +28,7 @@ import PurposeStep from './steps/PurposeStep';
 import WhatItDoesStep from './steps/WhatItDoesStep';
 import SafetyStep from './steps/SafetyStep';
 import ReviewStep from './steps/ReviewStep';
+import { useMayChange } from '../PermissionFieldset';
 
 export interface AgentCreateFlowProps {
   /** Every agent visible to this session — same prop `AiAgentForm.tsx` takes,
@@ -71,6 +72,7 @@ export default function AgentCreateFlow({
   onCreated,
 }: AgentCreateFlowProps) {
   const { t } = useTranslation('settings');
+  const mayCreateForAll = useMayChange('ai_agents', 'write', { partnerWide: true });
   const orgScope = useOrgScope();
 
   const [draft, setDraft] = useState<Draft>(() => {
@@ -82,10 +84,11 @@ export default function AgentCreateFlow({
     const orgKind = firstFreeKind(agents, 'organization', orgScope.orgId) ?? AI_AGENT_KINDS[0];
     const partnerWideInstead =
       showOwnerScope
+      && mayCreateForAll
       && defaultOwnerScope === 'organization'
       && !partnerBaselineKinds.has(orgKind)
       && freeKinds(agents, 'partner', orgScope.orgId).length > 0;
-    const ownerScope: OwnerScope = partnerWideInstead ? 'partner' : defaultOwnerScope;
+    const ownerScope: OwnerScope = partnerWideInstead ? 'partner' : mayCreateForAll ? defaultOwnerScope : 'organization';
     return draftFrom(null, {
       ownerScope,
       kind: firstFreeKind(agents, ownerScope, orgScope.orgId) ?? AI_AGENT_KINDS[0],
@@ -291,6 +294,7 @@ export default function AgentCreateFlow({
               agents={agents}
               orgId={orgScope.orgId}
               showOwnerScope={showOwnerScope}
+              mayCreateForAll={mayCreateForAll}
               partnerBaselineKinds={partnerBaselineKinds}
               actSupported={actSupported}
               actAck={actAck}

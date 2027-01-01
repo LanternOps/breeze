@@ -3,6 +3,7 @@ import { useTranslation } from 'react-i18next';
 import { fetchWithAuth } from '../../stores/auth';
 import { ErrorState } from '../shared/states/ErrorState';
 import { StateRegion } from '../shared/states/StateRegion';
+import { OrgName } from '../settings/OrgName';
 
 /** `total` counts every organization of the profile, also those the caller cannot see and so not by name. */
 type Usage = { organizations: { id: string; name: string }[]; total: number };
@@ -50,7 +51,7 @@ export function BillingProfileUsage({ state: { usage, failed, load }, label, fai
         <>
           <p className="font-medium">{lead(usage.total)}</p>
           <ul className="mt-1 max-h-40 list-disc overflow-y-auto pl-5">
-            {usage.organizations.map((org) => <li key={org.id}>{org.name}</li>)}
+            {usage.organizations.map((org) => <li key={org.id}><OrgName id={org.id} name={org.name} /></li>)}
             {usage.total > usage.organizations.length && (
               <li>{t('rates.archiveUnnamed', { count: usage.total - usage.organizations.length })}</li>
             )}

@@ -23,7 +23,6 @@ import { useOrgScope } from '@/hooks/useOrgScope';
 import { ActionError, runAction } from '@/lib/runAction';
 import { showToast } from '../shared/Toast';
 import { ErrorState, StateRegion } from '../shared/states';
-import { EntityLink } from '../shared/EntityLink';
 import { PageHeader } from '../shared/PageHeader';
 import { mintStepUpGrant, StepUpMintError, type StepUpReauth } from '../../lib/mfaStepUp';
 import { stepUpErrorMessage } from '../../lib/stepUpErrorMessage';
@@ -34,6 +33,8 @@ import { useStableT } from '@/lib/i18n/useStableT';
 import ModelDefaultsLink from './aiModels/ModelDefaultsLink';
 import McpProposalCeilingCard from './McpProposalCeilingCard';
 import { UnsavedFormsContext, useUnsavedForms } from './unsavedForms';
+import PermissionFieldset, { useMayChange } from './PermissionFieldset';
+import { OrgName } from './OrgName';
 
 /**
  * Classes the unattended lane only executes on Windows (a restore checkpoint
@@ -208,6 +209,8 @@ async function discoverReauthTierOrNull(): Promise<ReauthTier | null> {
 
 export default function ScriptAuthoringPage() {
   const { t } = useTranslation('settings');
+  const mayChange = useMayChange('ai_agents', 'write');
+  const mayDecide = useMayChange('approvals', 'decide');
   const stableT = useStableT(t); // #3632: effect-safe translator; JSX keeps `t`
   const orgScope = useOrgScope();
   const orgId = orgScope.scope === 'org' ? orgScope.orgId : null;
@@ -244,7 +247,7 @@ export default function ScriptAuthoringPage() {
   const [partnerPolicy, setPartnerPolicy] = useState<ScriptPolicyDto | null>(null);
   const [partnerAccess, setPartnerAccess] = useState<PartnerAccess>('notRead');
   const [partnerReading, setPartnerReading] = useState(true);
-  const partnerCanManage = partnerAccess === 'manage';
+  const partnerCanManage = partnerAccess === 'manage' && mayChange;
   const [partnerDraft, setPartnerDraft] = useState<PartnerDraft | null>(null);
   const [partnerSaving, setPartnerSaving] = useState(false);
   const [partnerId, setPartnerId] = useState<string | null>(null);
@@ -651,7 +654,7 @@ export default function ScriptAuthoringPage() {
                   />
                 </div>
               )}
-              <button
+              {mayDecide && <button
                 type="button"
                 data-testid="script-lane-reset"
                 onClick={() => void handleReset()}
@@ -664,7 +667,7 @@ export default function ScriptAuthoringPage() {
               >
                 {resetting || resolvingReauth ? <Loader2 className="h-4 w-4 animate-spin" /> : null}
                 {t('scriptAuthoringPage.lane.reset')}
-              </button>
+              </button>}
             </div>
           </div>
         </div>
@@ -676,7 +679,7 @@ export default function ScriptAuthoringPage() {
           <p className="text-sm text-muted-foreground">{t('scriptAuthoringPage.partnerCard.description')}</p>
         </div>
 
-        {partnerAccess === 'readOnly' && (
+        {(partnerAccess === 'readOnly' || (partnerAccess === 'manage' && !mayChange)) && (
           <p className="text-xs text-muted-foreground italic">{t('scriptAuthoringPage.partnerCard.readOnly')}</p>
         )}
 
@@ -694,6 +697,7 @@ export default function ScriptAuthoringPage() {
               draft={partnerDraft}
               onChange={setPartnerDraft}
               disabled={!partnerCanManage || partnerSaving}
+              mayAllowUnattended={mayDecide || partnerDraft.unattendedAllowed || !!partnerPolicy?.unattendedAllowed}
               t={t}
             />
           ) : (
@@ -738,7 +742,7 @@ export default function ScriptAuthoringPage() {
         <UnsavedFormsContext.Provider value={register}>
         <McpProposalCeilingCard
           value={partnerPolicy?.mcpUnattendedProposalMaxRisk ?? 'none'}
-          canManage={partnerCanManage}
+          canManage={partnerCanManage && mayDecide}
           partnerId={partnerId}
           reauthTier={reauthTier}
           mintGrant={(resource, code) => mintLaneGrant(resource, code, 'ai_partner_mcp_proposal_ceiling')}
@@ -753,7 +757,7 @@ export default function ScriptAuthoringPage() {
           <h2 className="text-lg font-semibold">{t('scriptAuthoringPage.orgCard.title')}</h2>
           {orgScope.org && (
             <p className="text-sm" data-testid="script-authoring-org-name">
-              <EntityLink kind="org" id={orgScope.org.id} name={orgScope.org.name} />
+              <OrgName id={orgScope.org.id} name={orgScope.org.name} />
             </p>
           )}
           <p className="text-sm text-muted-foreground">{t('scriptAuthoringPage.orgCard.description')}</p>
@@ -766,7 +770,7 @@ export default function ScriptAuthoringPage() {
         {!orgId ? (
           <p className="text-sm text-muted-foreground">{t('scriptAuthoringPage.orgCard.noOrgSelected')}</p>
         ) : !orgDraft || !effective ? null : (
-          <>
+          <PermissionFieldset allowed={mayChange} className="space-y-4">
             <label className="flex items-center gap-2 text-sm">
               <input
                 type="checkbox"
@@ -780,6 +784,8 @@ export default function ScriptAuthoringPage() {
               <input
                 type="checkbox"
                 data-testid="script-unattended-enabled"
+                // Letting scripts run on their own asks for the right to decide approvals; stopping them does not.
+                disabled={!mayDecide && !orgDraft.unattendedEnabled && !orgPolicy?.unattendedEnabled}
                 checked={orgDraft.unattendedEnabled}
                 onChange={(e) => handleUnattendedToggle(e.target.checked)}
               />
@@ -914,7 +920,7 @@ export default function ScriptAuthoringPage() {
                 {t('scriptAuthoringPage.save')}
               </button>
             </div>
-          </>
+          </PermissionFieldset>
         )}
       </div>
     </div>
@@ -945,11 +951,14 @@ function PartnerForm({
   draft,
   onChange,
   disabled,
+  mayAllowUnattended,
   t,
 }: {
   draft: PartnerDraft;
   onChange: (next: PartnerDraft) => void;
   disabled: boolean;
+  /** Switching it on asks for the right to decide approvals. */
+  mayAllowUnattended: boolean;
   t: (key: string, opts?: Record<string, unknown>) => string;
 }) {
   return (
@@ -969,7 +978,7 @@ function PartnerForm({
           type="checkbox"
           data-testid="script-partner-unattended-allowed"
           checked={draft.unattendedAllowed}
-          disabled={disabled}
+          disabled={disabled || !mayAllowUnattended}
           onChange={(e) => onChange({ ...draft, unattendedAllowed: e.target.checked })}
         />
         {t('scriptAuthoringPage.fields.unattendedAllowed')}
