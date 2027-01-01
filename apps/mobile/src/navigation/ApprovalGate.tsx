@@ -111,8 +111,8 @@ export function ApprovalGate({ children }: Props) {
     const recv = addNotificationReceivedListener((n) => {
       const parsed = parseApprovalNotification(n);
       if (!parsed) return;
-      // Reads first and shows afterwards; a failure is a line with "Try again".
-      void dispatch(openApproval(parsed.approvalId));
+      // Nobody tapped it: over an open request it is only offered.
+      void dispatch(openApproval(parsed.approvalId, false));
     });
     const tap = addNotificationResponseReceivedListener((r) => {
       const parsed = parseApprovalNotification(r.notification);

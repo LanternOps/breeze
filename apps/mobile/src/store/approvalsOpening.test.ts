@@ -25,6 +25,9 @@ import type { ApprovalRequest } from '../services/approvals';
 import { selectFocusedApproval } from '../navigation/approvalTakeover';
 import reducer, {
   approve,
+  confirmEnded,
+  confirmStarted,
+  deny,
   dismissNotice,
   dismissOpening,
   fetchOne,
@@ -33,7 +36,10 @@ import reducer, {
   pruneExpired,
   refreshPending,
   setFocus,
+  showWaiting,
+  swapSettled,
 } from './approvalsSlice';
+import { whileConfirming } from '../screens/approvals/whileConfirming';
 
 function row(id: string, over: Partial<ApprovalRequest> = {}): ApprovalRequest {
   return {
@@ -306,7 +312,7 @@ describe('a request on screen while its decision is on the way', () => {
     answer.reject(new Error('Network request failed'));
     await settle();
     expect(shown()).toBe('b');
-    expect(state().opening).toMatchObject({ id: 'a', phase: 'failed' });
+    expect(state().opening).toMatchObject({ id: 'a', how: 'offered' });
   });
 
   it('is neither dropped by a list nor by the clock before the answer', async () => {
@@ -409,7 +415,7 @@ describe('an answer to a read this session did not send', () => {
 
 describe('the green flash', () => {
   it('is asked for by the answer of the server, and only by one that approved', async () => {
-    const { store, state } = await storeShowing(row('b'), row('c'), row('d'));
+    const { store, state } = await storeShowing(row('b'));
     const answer = deferred<ApprovalRequest>();
     api.approveRequest.mockReturnValueOnce(answer.promise);
     const sent = store.dispatch(approve('b'));
@@ -418,11 +424,22 @@ describe('the green flash', () => {
     answer.resolve(row('b', { status: 'approved' }));
     await sent;
     expect(state().approvedCount).toBe(1);
-    api.approveRequest.mockResolvedValueOnce(row('c', { status: 'denied', refusalReason: 'refused' }));
-    await store.dispatch(approve('c'));
-    api.approveRequest.mockRejectedValueOnce(new Error('Network request failed'));
-    await store.dispatch(approve('d'));
+    for (const answered of ['refused', 'failed']) {
+      api.fetchPendingApprovals.mockResolvedValueOnce([row(answered)]);
+      await store.dispatch(refreshPending());
+      if (answered === 'refused') api.approveRequest.mockResolvedValueOnce(row('refused', { status: 'denied' }));
+      else api.approveRequest.mockRejectedValueOnce(new Error('Network request failed'));
+      await store.dispatch(approve(answered));
+    }
     expect(state().approvedCount).toBe(1);
+  });
+
+  it('does not play over another request', async () => {
+    const { store, state, shown } = await storeShowing(row('b'), row('c'));
+    api.approveRequest.mockResolvedValueOnce(row('b', { status: 'approved' }));
+    await store.dispatch(approve('b'));
+    expect(shown()).toBe('c');
+    expect(state().approvedCount).toBe(0);
   });
 });
 
@@ -447,5 +464,197 @@ describe('a request that leaves the screen by itself', () => {
     const { store, state } = await storeShowing(row('b'));
     store.dispatch(pruneExpired(Date.now() + 86_400_000));
     expect(state().notice).toMatchObject({ outcome: 'expired', shownFor: null, approval: { id: 'b' } });
+  });
+});
+
+describe('round 2: no other request under the thumb of a person who is deciding', () => {
+  it('after a failed decision, a request that is still loading is only offered', async () => {
+    const { store, state, shown } = await storeShowing(row('a'));
+    const read = deferred<ApprovalRequest>();
+    const answer = deferred<ApprovalRequest>();
+    api.approveRequest.mockReturnValueOnce(answer.promise);
+    api.fetchApproval.mockReturnValueOnce(read.promise);
+    void store.dispatch(approve('a'));
+    void store.dispatch(openApproval('b'));
+    answer.reject(new Error('Network request failed'));
+    await settle();
+    read.resolve(single('b'));
+    await settle();
+    expect(shown()).toBe('a');
+    expect(state().opening).toMatchObject({ id: 'b', how: 'offered' });
+    store.dispatch(showWaiting('b'));
+    expect(shown()).toBe('b');
+    expect(state().opening).toBeNull();
+  });
+
+  it('waits while the prompt for face or finger is open, and is offered when it was cancelled', async () => {
+    const { store, state, shown } = await storeShowing(row('a'));
+    store.dispatch(confirmStarted('a'));
+    api.fetchApproval.mockResolvedValueOnce(single('b'));
+    await store.dispatch(openApproval('b'));
+    expect(shown()).toBe('a');
+    store.dispatch(confirmEnded('a'));
+    expect(shown()).toBe('a');
+    expect(state().opening).toMatchObject({ id: 'b', how: 'offered' });
+  });
+
+  it('a prompt that led to a decision goes on waiting for the answer', async () => {
+    const { store, state, shown } = await storeShowing(row('a'));
+    const answer = deferred<ApprovalRequest>();
+    api.approveRequest.mockReturnValueOnce(answer.promise);
+    await whileConfirming(store.dispatch, 'a', async () => {
+      api.fetchApproval.mockResolvedValueOnce(single('b'));
+      await store.dispatch(openApproval('b'));
+      void store.dispatch(approve('a'));
+    });
+    expect(state().confirming).toBeNull();
+    expect(shown()).toBe('a');
+    answer.resolve(row('a', { status: 'approved' }));
+    await settle();
+    expect(shown()).toBe('b');
+  });
+
+  it('the mark ends also when the prompt throws', async () => {
+    const { store, state } = await storeShowing(row('a'));
+    const marks: (string | null)[] = [];
+    await expect(
+      whileConfirming(store.dispatch, 'a', async () => {
+        marks.push(state().confirming);
+        throw new Error('prompt');
+      }),
+    ).rejects.toThrow('prompt');
+    expect(marks).toEqual(['a']);
+    expect(state().confirming).toBeNull();
+  });
+
+  it.each(['list', 'clock', 'single read', '404'])('the %s does not take the request away behind the prompt', async (by) => {
+    const { store, shown } = await storeShowing(row('a'), row('b'));
+    store.dispatch(confirmStarted('a'));
+    if (by === 'list') {
+      api.fetchPendingApprovals.mockResolvedValueOnce([row('b')]);
+      await store.dispatch(refreshPending());
+    } else if (by === 'clock') {
+      store.dispatch(pruneExpired(Date.now() + 86_400_000));
+    } else {
+      if (by === '404') api.fetchApproval.mockRejectedValueOnce(new Error('NOT_FOUND'));
+      else api.fetchApproval.mockResolvedValueOnce(single('a', { status: 'denied' }));
+      await store.dispatch(fetchOne('a'));
+    }
+    expect(shown()).toBe('a');
+  });
+
+  it.each(['confirming', 'decision on its way'])('the conversation does not go around it: %s', async (why) => {
+    const { store, state, shown } = await storeShowing(row('a'), row('b'));
+    if (why === 'confirming') store.dispatch(confirmStarted('a'));
+    else {
+      api.approveRequest.mockReturnValueOnce(new Promise(() => undefined));
+      void store.dispatch(approve('a'));
+    }
+    store.dispatch(setFocus('b'));
+    expect(shown()).toBe('a');
+    expect(state().opening).toMatchObject({ id: 'b' });
+  });
+});
+
+describe('round 2: the pause after a swap nobody asked for', () => {
+  it('starts when the next request takes the place of a decided one, and ends with its own timer', async () => {
+    const { store, state, shown } = await storeShowing(row('a'), row('b'), row('c'));
+    expect(state().swap).toBeNull();
+    api.approveRequest.mockResolvedValueOnce(row('a', { status: 'approved' }));
+    await store.dispatch(approve('a'));
+    expect(shown()).toBe('b');
+    const first = state().swap!;
+    expect(first).toEqual(expect.any(Number));
+    api.denyRequest.mockResolvedValueOnce(row('b', { status: 'denied' }));
+    await store.dispatch(deny({ id: 'b' }));
+    const second = state().swap!;
+    expect(second).not.toBe(first);
+    store.dispatch(swapSettled(first));
+    expect(state().swap).toBe(second);
+    store.dispatch(swapSettled(second));
+    expect(state().swap).toBeNull();
+  });
+
+  it('there is none for Next, "Show it" and a tap on a notification', async () => {
+    const { store, state, shown } = await storeShowing(row('a'), row('b'));
+    store.dispatch(focusNext());
+    expect(shown()).toBe('b');
+    expect(state().swap).toBeNull();
+    store.dispatch(showWaiting('a'));
+    expect(shown()).toBe('a');
+    expect(state().swap).toBeNull();
+    api.fetchApproval.mockResolvedValueOnce(single('c'));
+    await store.dispatch(openApproval('c'));
+    expect(shown()).toBe('c');
+    expect(state().swap).toBeNull();
+  });
+
+  it('there is one when the conversation brings a request', async () => {
+    const { store, state } = await storeShowing(row('a'), row('b'));
+    store.dispatch(setFocus('b'));
+    expect(state().swap).not.toBeNull();
+  });
+});
+
+describe('round 2: the next page names the request just decided', () => {
+  it.each([
+    ['approved', 'confirmed'],
+    ['denied', 'refused'],
+  ] as const)('an approve answered %s', async (status, outcome) => {
+    const { store, state } = await storeShowing(row('a'), row('b'));
+    api.approveRequest.mockResolvedValueOnce(row('a', { status }));
+    await store.dispatch(approve('a'));
+    expect(state().notice).toMatchObject({ outcome, shownFor: 'b', approval: { id: 'a' } });
+  });
+
+  it('a deny', async () => {
+    const { store, state } = await storeShowing(row('a'), row('b'));
+    api.denyRequest.mockResolvedValueOnce(row('a', { status: 'denied' }));
+    await store.dispatch(deny({ id: 'a' }));
+    expect(state().notice).toMatchObject({ outcome: 'declined', shownFor: 'b', approval: { id: 'a' } });
+  });
+
+  it('with nothing behind it the toast says it', async () => {
+    const { store, state } = await storeShowing(row('a'));
+    api.approveRequest.mockResolvedValueOnce(row('a', { status: 'approved' }));
+    await store.dispatch(approve('a'));
+    expect(state().notice).toBeNull();
+  });
+});
+
+describe('round 2: a push nobody tapped', () => {
+  it('is offered over an open request', async () => {
+    const { store, state, shown } = await storeShowing(row('a'));
+    api.fetchApproval.mockResolvedValueOnce(single('b'));
+    await store.dispatch(openApproval('b', false));
+    expect(shown()).toBe('a');
+    expect(state().opening).toMatchObject({ id: 'b', how: 'offered' });
+  });
+
+  it('opens when nothing is on screen', async () => {
+    const { store, shown } = await storeShowing();
+    api.fetchApproval.mockResolvedValueOnce(single('b'));
+    await store.dispatch(openApproval('b', false));
+    expect(shown()).toBe('b');
+  });
+
+  it('opens with a tap after all', async () => {
+    const { store, shown } = await storeShowing(row('a'));
+    api.fetchApproval.mockResolvedValue(single('b'));
+    await store.dispatch(openApproval('b', false));
+    await store.dispatch(openApproval('b'));
+    expect(shown()).toBe('b');
+  });
+
+  it('does not take the place of one the person tapped and that is still loading', async () => {
+    const { store, shown } = await storeShowing(row('a'));
+    const tapped = deferred<ApprovalRequest>();
+    api.fetchApproval.mockReturnValueOnce(tapped.promise).mockResolvedValueOnce(single('c'));
+    void store.dispatch(openApproval('b'));
+    await store.dispatch(openApproval('c', false));
+    expect(shown()).toBe('a');
+    tapped.resolve(single('b'));
+    await settle();
+    expect(shown()).toBe('b');
   });
 });

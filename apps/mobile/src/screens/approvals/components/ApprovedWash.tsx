@@ -5,9 +5,10 @@ import { palette } from '../../../theme';
 import { ease } from '../../../lib/motion';
 
 /**
- * The green flash: the server has confirmed an approval. Mounted on the
- * approval page and under it in ApprovalGate, because the page closes with the
- * same answer when nothing else waits.
+ * The green flash: the server has confirmed an approval. Mounted in
+ * ApprovalGate, under the approval page, which closes with the same answer.
+ * With another request on screen there is none: that page names the approved
+ * one in a line, and green over it would look like its own approval.
  */
 export function ApprovedWash() {
   const count = useAppSelector((s) => s.approvals.approvedCount);

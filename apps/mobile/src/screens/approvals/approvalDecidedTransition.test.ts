@@ -5,6 +5,7 @@ import {
   decisionToastFor,
   isDecisionToastVisible,
   shouldShowEmptyApprovalState,
+  decisionErrorToast,
 } from './approvalDecidedTransition';
 
 /**
@@ -98,5 +99,13 @@ describe('decisionToastFor', () => {
     expect(decisionToastFor({ owner: APPROVAL_TOAST_OWNER, sourceId: null })).toEqual({
       approvalId: null,
     });
+  });
+});
+
+describe('decisionErrorToast', () => {
+  it('stands over its own request and over no other', () => {
+    const toast = decisionToastFor(decisionErrorToast('a', 'Approve failed. Try again.'));
+    expect(isDecisionToastVisible(toast, 'a')).toBe(true);
+    expect(isDecisionToastVisible(toast, 'b')).toBe(false);
   });
 });

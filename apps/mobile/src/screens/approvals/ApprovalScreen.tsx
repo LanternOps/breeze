@@ -20,7 +20,8 @@ import {
   focusPrev,
   openApproval,
   reportSuspicious,
-  setFocus,
+  showWaiting,
+  swapSettled,
 } from '../../store/approvalsSlice';
 import { selectFocusedApproval, selectQueuePosition } from '../../navigation/approvalTakeover';
 import { useApprovalTheme, type, spacing } from '../../theme';
@@ -29,12 +30,12 @@ import { track } from '../../lib/analytics';
 
 import {
   APPROVAL_TOAST_OWNER,
+  decisionErrorToast,
   decisionToastFor,
   isDecisionToastVisible,
   shouldShowEmptyApprovalState,
 } from './approvalDecidedTransition';
 import { ApprovalExpiry } from './components/ApprovalExpiry';
-import { ApprovedWash } from './components/ApprovedWash';
 import { ApprovalNoticeLine } from './components/ApprovalNoticeLine';
 import {
   deviceListUnder,
@@ -58,7 +59,7 @@ import { TicketReplyDetails } from './components/TicketReplyDetails';
 import { canApproveTicketReply, type TicketReplyDetailDto } from './ticketReplyCopy';
 import { RiskBand } from './components/RiskBand';
 import { CustomerTenantBadge } from './components/CustomerTenantBadge';
-import { ApprovalButtons } from './components/ApprovalButtons';
+import { ApprovalButtons, SWAP_PAUSE_MS } from './components/ApprovalButtons';
 import { resolveApprovalFlowType, extractProposalId } from './approvalFlow';
 import { approveOutcomeToast, getApprovalCopy } from './approvalCopy';
 import { decisionTarget, type CapturedRequestId } from './decisionTarget';
@@ -94,6 +95,16 @@ export function ApprovalScreen() {
     focused ? (s.approvals.decisionInFlight[focused.id] ?? null) : null
   );
 
+  const confirming = useAppSelector((s) => focused !== undefined && s.approvals.confirming === focused.id);
+  const deciding = confirming || inFlight !== null;
+  // Another request took the page without the person asking: see `swap` in the slice.
+  const swap = useAppSelector((s) => s.approvals.swap);
+  useEffect(() => {
+    if (swap === null) return;
+    const id = setTimeout(() => dispatch(swapSettled(swap)), SWAP_PAUSE_MS);
+    return () => clearTimeout(id);
+  }, [swap]);
+
   // What happened to a request that is not (or no longer) the one on screen.
   const notice = useAppSelector((s) => s.approvals.notice);
   const opening = useAppSelector((s) => s.approvals.opening);
@@ -109,12 +120,12 @@ export function ApprovalScreen() {
   // focus in the same tick the "Approved · …" toast is posted — so without the
   // scoping, A's success toast is still on screen over B's Approve/Deny
   // buttons. The success/deny confirmations are therefore deliberately dropped
-  // once focus rolls onto a DIFFERENT pending request (the wash/shake
-  // animation is the feedback that survives that case). When focus instead
+  // once focus rolls onto a DIFFERENT pending request (the notice line on its
+  // page names the decided one instead). When focus instead
   // rolls to NOTHING (A was the last pending row), the toast is exactly what
   // rescues the takeover from flashing "No pending approvals" before it — see
-  // `isDecisionToastVisible` (#5172). Outcome ERRORS post no `sourceId` and
-  // stay visible regardless of focus either way.
+  // `isDecisionToastVisible` (#5172). Errors are scoped the same way: "Try
+  // again." over another request would ask for a press on that one.
   //
   // The toast itself lives in the app-wide host (#5368); `current` is read back
   // here because this screen's empty-state branch waits on the confirmation it
@@ -237,7 +248,7 @@ export function ApprovalScreen() {
     setReauthSecret('');
     if (wantsReauth && !reauth) {
       const missing = codeRequested ? 'MFA_REQUIRED' : 'REAUTH_REQUIRED';
-      showToast({ owner: APPROVAL_TOAST_OWNER, kind: 'error', text: reauthErrorMessage(missing)! });
+      showToast(decisionErrorToast(target.id, reauthErrorMessage(missing)!));
       return;
     }
     const approvalSnap = target;
@@ -279,16 +290,11 @@ export function ApprovalScreen() {
           // otherwise say how to get a second factor.
           const usable = await authenticatorCodeUsable();
           if (offersCodeEntry(usable)) setSecondFactorFor(approvalSnap.id);
-          showToast({ owner: APPROVAL_TOAST_OWNER, kind: 'error', text: secondFactorRefusalMessage(usable) });
+          showToast(decisionErrorToast(approvalSnap.id, secondFactorRefusalMessage(usable)));
           return;
         }
         const secondFactor = codeRequested || err.message === 'MFA_REQUIRED';
-        showToast({
-          owner: APPROVAL_TOAST_OWNER,
-          sourceId: tooLateSource(err.message, approvalSnap.id),
-          kind: 'error',
-          text: messageForDecisionError(err.message, 'Approve', secondFactor),
-        });
+        showToast(decisionErrorToast(approvalSnap.id, messageForDecisionError(err.message, 'Approve', secondFactor)));
       });
   }
 
@@ -318,18 +324,8 @@ export function ApprovalScreen() {
         showToast({ owner: APPROVAL_TOAST_OWNER, sourceId: approvalSnap.id, kind: 'error', text: 'Denied · logged' });
       })
       .catch((err: Error) => {
-        showToast({
-          owner: APPROVAL_TOAST_OWNER,
-          sourceId: tooLateSource(err.message, approvalSnap.id),
-          kind: 'error',
-          text: messageForDecisionError(err.message, 'Deny'),
-        });
+        showToast(decisionErrorToast(approvalSnap.id, messageForDecisionError(err.message, 'Deny')));
       });
-  }
-
-  /** "This request …" must not stand over the next one; there the notice line names it (settleTooLate). */
-  function tooLateSource(code: string, id: string): string | null {
-    return settledDecisionMessage(code) ? id : null;
   }
 
   function messageForDecisionError(code: string, verb: 'Approve' | 'Deny', secondFactor = false): string {
@@ -344,17 +340,18 @@ export function ApprovalScreen() {
     if (!focused || reportBusy) return;
     setReportBusy(true);
     haptic.deny();
-    dispatch(reportSuspicious(focused.id))
+    const reportedId = focused.id;
+    dispatch(reportSuspicious(reportedId))
       .unwrap()
       .then(() => {
         track('approval_reported_suspicious');
         setReportSheetOpen(false);
         setReportBusy(false);
-        showToast({ owner: APPROVAL_TOAST_OWNER, kind: 'success', text: 'Reported. Session revoked.' });
+        showToast({ owner: APPROVAL_TOAST_OWNER, sourceId: reportedId, kind: 'success', text: 'Reported. Session revoked.' });
       })
       .catch(() => {
         setReportBusy(false);
-        showToast({ owner: APPROVAL_TOAST_OWNER, kind: 'error', text: "Couldn't revoke. Try again." });
+        showToast(decisionErrorToast(reportedId, "Couldn't revoke. Try again."));
       });
   }
 
@@ -460,11 +457,11 @@ export function ApprovalScreen() {
                 text={line.text}
                 actionLabel={line.action === 'show' ? 'Show it' : 'Try again'}
                 onAction={
-                  line.action === null || inFlight !== null
+                  line.action === null || deciding
                     ? undefined
-                    : () => void dispatch(line.action === 'show' ? setFocus(opening.id) : openApproval(opening.id))
+                    : () => void dispatch(line.action === 'show' ? showWaiting(opening.id) : openApproval(opening.id))
                 }
-                onDismiss={opening.phase === 'loading' ? undefined : () => dispatch(dismissOpening())}
+                onDismiss={opening.phase === 'loading' && line.action === null ? undefined : () => dispatch(dismissOpening())}
               />
             ) : null}
           </ScrollView>
@@ -483,7 +480,7 @@ export function ApprovalScreen() {
           >
             <Pressable
               onPress={() => dispatch(focusPrev())}
-              disabled={inFlight !== null}
+              disabled={deciding}
               hitSlop={12}
               accessibilityRole="button"
               accessibilityLabel="Previous approval"
@@ -499,7 +496,7 @@ export function ApprovalScreen() {
               </Text>
               <Pressable
                 onPress={() => dispatch(deferFocused())}
-                disabled={inFlight !== null}
+                disabled={deciding}
                 hitSlop={12}
                 accessibilityRole="button"
                 accessibilityLabel="Decide this approval later"
@@ -510,7 +507,7 @@ export function ApprovalScreen() {
             </View>
             <Pressable
               onPress={() => dispatch(focusNext())}
-              disabled={inFlight !== null}
+              disabled={deciding}
               hitSlop={12}
               accessibilityRole="button"
               accessibilityLabel="Next approval"
@@ -573,6 +570,7 @@ export function ApprovalScreen() {
             requestId={focused.id}
             isRecursive={isRecursive}
             inFlight={inFlight}
+            settling={swap !== null}
             approveLabel={copy.approveLabel}
             holdLabel={copy.holdLabel}
             denyShownToEndUser={flowType === 'uac_intercept'}
@@ -587,8 +585,6 @@ export function ApprovalScreen() {
           />
         </View>
       </Animated.View>
-
-      <ApprovedWash />
 
       <SuspiciousReportSheet
         visible={reportSheetOpen}
