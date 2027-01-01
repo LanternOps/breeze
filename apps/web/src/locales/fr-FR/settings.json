@@ -3000,7 +3000,9 @@
     "selectOrgForSessions": "Les sessions sont affichées pour une organisation à la fois. Les chiffres ci-dessus les couvrent toutes.",
     "noFlaggedSessions": "Aucune session d’IA signalée",
     "sessionsTruncated": "Seules les {{count}} conversations les plus récentes sont affichées.",
+    "sessionsTruncatedSorted": "Les {{count}} premières conversations dans cet ordre sont affichées.",
     "loadOlder": "Charger les plus anciennes",
+    "loadMore": "Charger la suite",
     "olderLoadFailed": "Impossible de charger les conversations plus anciennes.",
     "sessionStatus": {
       "active": "En cours",

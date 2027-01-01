@@ -3000,7 +3000,9 @@
     "selectOrgForSessions": "Sitzungen werden jeweils für eine Organisation aufgelistet. Die Zahlen oben umfassen alle.",
     "noFlaggedSessions": "Keine markierten KI-Sitzungen",
     "sessionsTruncated": "Nur die {{count}} neuesten Unterhaltungen werden aufgeführt.",
+    "sessionsTruncatedSorted": "Aufgeführt sind die ersten {{count}} Unterhaltungen in dieser Reihenfolge.",
     "loadOlder": "Ältere laden",
+    "loadMore": "Weitere laden",
     "olderLoadFailed": "Die älteren Unterhaltungen konnten nicht geladen werden.",
     "sessionStatus": {
       "active": "Aktiv",

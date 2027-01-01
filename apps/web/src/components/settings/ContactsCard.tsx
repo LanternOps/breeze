@@ -19,6 +19,8 @@ import { isRequesterTrustedContact } from '@breeze/shared';
 import BulkContactImport from '../organizations/BulkContactImport';
 import { useHashState } from '@/lib/useHashState';
 import { pageFromHash, pageToHash, useHashParam } from '@/lib/useHashParam';
+import { addSortParams, formatTableSort, nextTableSort, parseTableSort, sortColumns } from '@/lib/tableSort';
+import { SortableTh } from '../shared/SortableTh';
 import { isOrgIdForHash } from '@/components/devices/orgIdShape';
 import { useCallerVerificationEnabled } from '@/lib/useCallerVerificationEnabled';
 import { ContactVerificationDrawer } from '../callerVerification/ContactVerificationDrawer';
@@ -44,6 +46,8 @@ import { CONTACT_ROLES, CONTACT_ROLE_LABEL_KEYS as ROLE_LABEL_KEYS, isKnownConta
  */
 
 const PAGE_SIZE = 25;
+/** The columns that the route sorts by. */
+const SORT_KEYS = ['name', 'email', 'title'] as const;
 /** The route has no search, so a search reads every contact first: above this many it says so instead. */
 const SEARCH_MAX = 500;
 
@@ -205,6 +209,7 @@ export default function ContactsCard({ orgId, onContactsChanged }: ContactsCardP
   const [pageParam, setPageParam] = useHashParam('contacts.page');
   const [siteParam, setSiteFilter] = useHashParam('contacts.site');
   const [roleParam, setRoleFilter] = useHashParam('contacts.role');
+  const [sortParam, setSortParam] = useHashParam('contacts.sort');
   const [searchParam, setSearch] = useHashParam('contacts.q');
   const search = searchParam.trim();
   const searching = search !== '';
@@ -214,6 +219,9 @@ export default function ContactsCard({ orgId, onContactsChanged }: ContactsCardP
   const setPage = useCallback((next: number) => setPageParam(pageToHash(next)), [setPageParam]);
   const siteFilter = siteParam === 'none' || isOrgIdForHash(siteParam) ? siteParam : '';
   const roleFilter = isKnownRole(roleParam) ? roleParam : '';
+  const sort = parseTableSort(sortParam, SORT_KEYS);
+  /** What is asked for: '' also for an order the address names that cannot be. */
+  const order = formatTableSort(sort);
   const [loading, setLoading] = useState(true);
   const [loadError, setLoadError] = useState(false);
   const [sitesError, setSitesError] = useState(false);
@@ -275,6 +283,7 @@ export default function ContactsCard({ orgId, onContactsChanged }: ContactsCardP
       const params = new URLSearchParams({ page: String(page), limit: String(limit) });
       if (siteFilter) params.set('siteId', siteFilter);
       if (roleFilter) params.set('role', roleFilter);
+      addSortParams(params, parseTableSort(order, SORT_KEYS));
       return fetchWithAuth(`/orgs/organizations/${orgId}/contacts?${params.toString()}`);
     };
     /** False: the answer is no longer wanted, or the person has to sign in again. */
@@ -331,12 +340,12 @@ export default function ContactsCard({ orgId, onContactsChanged }: ContactsCardP
     } finally {
       if (!clamping && !superseded()) setLoading(false);
     }
-  }, [orgId, readPage, setPage, siteFilter, roleFilter, unauthorized]);
+  }, [orgId, readPage, setPage, siteFilter, roleFilter, order, unauthorized]);
 
   useEffect(() => { void loadContacts(); }, [loadContacts]);
 
-  // A selection belongs to the page/filter/search/org it was made on.
-  useEffect(() => { setSelected(new Set()); }, [orgId, askedPage, search, siteFilter, roleFilter]);
+  // A selection belongs to the page/filter/search/order/org it was made on.
+  useEffect(() => { setSelected(new Set()); }, [orgId, askedPage, search, siteFilter, roleFilter, order]);
 
   const found = useMemo(
     () => (list.kind === 'all' && search ? list.rows.filter((c) => contactMatches(c, search)) : list.rows),
@@ -388,6 +397,8 @@ export default function ContactsCard({ orgId, onContactsChanged }: ContactsCardP
     setPage(1);
     next();
   }
+
+  const column = sortColumns(sort, (key) => changeFilter(() => setSortParam(formatTableSort(nextTableSort(sort, key)))), 'org-contacts');
 
   function openCreate() {
     setEditing(null);
@@ -916,9 +927,10 @@ export default function ContactsCard({ orgId, onContactsChanged }: ContactsCardP
                     />
                   </th>
                 )}
-                <th className="px-3 py-2">{t('contactsCard.columns.name')}</th>
-                <th className="px-3 py-2">{t('contactsCard.columns.reach')}</th>
-                <th className="px-3 py-2">{t('contactsCard.columns.jobTitle')}</th>
+                <SortableTh {...column('name', t('contactsCard.columns.name'))} className="py-2" />
+                {/* By e-mail, which the cell shows first. */}
+                <SortableTh {...column('email', t('contactsCard.columns.reach'))} className="py-2" />
+                <SortableTh {...column('title', t('contactsCard.columns.jobTitle'))} className="py-2" />
                 <th className="px-3 py-2">{t('contactsCard.columns.roles')}</th>
                 {portal.available && <th className="px-3 py-2">{t('contactsCard.portal.column')}</th>}
                 <th className="px-3 py-2">{t('contactsCard.columns.site')}</th>

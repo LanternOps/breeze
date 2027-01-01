@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
-import { act, render, screen, fireEvent, waitFor, within } from '@testing-library/react';
+import { act, cleanup, render, screen, fireEvent, waitFor, within } from '@testing-library/react';
 import ContactsCard from './ContactsCard';
 
 const fetchWithAuthMock = vi.fn();
@@ -1009,6 +1009,46 @@ describe('ContactsCard search', () => {
     searchFor('odd 129');
     expect(screen.getByTestId('org-contacts-row-c-129')).toBeInTheDocument();
     expect(listCalls()).toHaveLength(reads);
+  });
+
+  const params = () => new URLSearchParams(listCalls().at(-1)!.split('?')[1]);
+  const asked = () => [params().get('page'), params().get('sort'), params().get('order')];
+
+  it('sorts every contact on the server, starting again at page 1, and holds the order in the address', async () => {
+    serve(130);
+    await renderCard();
+    expect(asked()).toEqual(['1', null, null]);
+    fireEvent.click(screen.getByTestId('org-contacts-next'));
+    await waitFor(() => expect(asked()).toEqual(['2', null, null]));
+    fireEvent.click(screen.getByTestId('org-contacts-sort-title'));
+    await waitFor(() => expect(asked()).toEqual(['1', 'title', 'asc']));
+    expect(window.location.hash).toContain('contacts.sort=title');
+    expect(window.location.hash).not.toContain('contacts.page');
+    fireEvent.click(screen.getByTestId('org-contacts-next'));
+    await waitFor(() => expect(asked()).toEqual(['2', 'title', 'asc']));
+    fireEvent.click(screen.getByTestId('org-contacts-sort-title'));
+    await waitFor(() => expect(asked()).toEqual(['1', 'title', 'desc']));
+    fireEvent.click(screen.getByTestId('org-contacts-sort-title'));
+    await waitFor(() => expect(asked()).toEqual(['1', null, null]));
+    for (const key of ['name', 'email']) {
+      fireEvent.click(screen.getByTestId(`org-contacts-sort-${key}`));
+      await waitFor(() => expect(asked()).toEqual(['1', key, 'asc']));
+    }
+  });
+
+  it('opens in the order the address names, leaves out one that cannot be, and a search keeps it', async () => {
+    window.history.replaceState(null, '', '/organizations/o1#contacts&contacts.sort=-email');
+    serve(130);
+    await renderCard();
+    expect(asked()).toEqual(['1', 'email', 'desc']);
+    searchFor('person');
+    await waitFor(() => expect(params().get('limit')).toBe('100'));
+    expect(asked().slice(1)).toEqual(['email', 'desc']);
+    cleanup();
+    window.history.replaceState(null, '', '/organizations/o1#contacts&contacts.sort=notes');
+    fetchWithAuthMock.mockClear();
+    await renderCard();
+    expect(asked()).toEqual(['1', null, null]);
   });
 
   it('searches again after a reload, and says when nothing matches', async () => {

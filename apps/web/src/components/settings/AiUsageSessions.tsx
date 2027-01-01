@@ -7,6 +7,8 @@ import { usePermissions } from '@/lib/permissions';
 import { asList } from '@/lib/asList';
 import { formatDateTime } from '@/lib/dateTimeFormat';
 import { formatCurrency } from '@/lib/i18n/format';
+import { addSortParams, nextTableSort, sortColumns, type TableSort } from '@/lib/tableSort';
+import { SortableTh } from '../shared/SortableTh';
 import ReadFailed from '../shared/ReadFailed';
 import { MissingValue, readBody, useRead } from '../shared/states';
 import { UserLink } from '../remote/UserLink';
@@ -39,52 +41,82 @@ export interface SessionsAnswer {
 
 const SESSIONS_SHOWN = 50;
 
-/** One part of the list. It asks for one conversation more, to know whether older ones are left out. */
-export const sessionsUrl = (flaggedOnly: boolean, page = 0): string =>
-  `/ai/admin/sessions?limit=${SESSIONS_SHOWN + 1}${page ? `&offset=${page * SESSIONS_SHOWN}` : ''}${flaggedOnly ? '&flagged=true' : ''}`;
+/** The columns that the route sorts by; null is its own order, newest first. */
+export type SessionSort = TableSort<'title' | 'model' | 'turns' | 'cost' | 'status' | 'flaggedAt' | 'createdAt'> | null;
+
+/** One part of the list. It asks for one conversation more, to know whether others are left out. */
+export function sessionsUrl(flaggedOnly: boolean, sort: SessionSort = null, page = 0): string {
+  const params = new URLSearchParams({ limit: String(SESSIONS_SHOWN + 1) });
+  if (page) params.set('offset', String(page * SESSIONS_SHOWN));
+  if (flaggedOnly) params.set('flagged', 'true');
+  addSortParams(params, sort);
+  return `/ai/admin/sessions?${params.toString()}`;
+}
 
 /**
- * The organization's conversations, newest first; older ones are read on
- * request. The parent gives it a new `key` for every new first part, so that
- * the older ones always continue the list they were asked for.
+ * The organization's conversations, newest first or in the chosen order; the
+ * next part is read on request. The parent gives it a new `key` for every new
+ * first part, so that the next ones always continue the list they were asked
+ * for. A new order is read here, so that the table and the focus stay.
  */
-export default function AiUsageSessions({ first, flaggedOnly }: { first: SessionRow[]; flaggedOnly: boolean }): JSX.Element {
+export default function AiUsageSessions({ first, flaggedOnly, sort: firstSort, onSorted }: {
+  first: SessionRow[];
+  flaggedOnly: boolean;
+  /** The order of `first`. */
+  sort: SessionSort;
+  /** The order of the rows changed; the parent asks for its next first part in it. */
+  onSorted: (sort: SessionSort) => void;
+}): JSX.Element {
   const { t } = useTranslation('settings');
   const [rows, setRows] = useState(() => first.slice(0, SESSIONS_SHOWN));
   const [pages, setPages] = useState(1);
   const [hasOlder, setHasOlder] = useState(first.length > SESSIONS_SHOWN);
   const [busy, setBusy] = useState(false);
-  const [failed, setFailed] = useState(false);
-  const gone = useRef<AbortController | null>(null);
-  useEffect(() => {
-    const controller = new AbortController();
-    gone.current = controller;
-    return () => controller.abort();
-  }, []);
+  /** The order of the rows on screen, and the one asked for last. */
+  const [sort, setSort] = useState(firstSort);
+  const [wanted, setWanted] = useState(firstSort);
+  /** The part that could not be read. */
+  const [failed, setFailed] = useState<{ page: number; sort: SessionSort } | null>(null);
+  const reading = useRef<AbortController | null>(null);
+  useEffect(() => () => reading.current?.abort(), []);
 
-  const loadOlder = async () => {
-    const signal = gone.current?.signal;
-    if (busy || !signal) return;
+  /** Only the newest request counts. A first part replaces the rows, a later one is added. */
+  const read = async (page: number, order: SessionSort) => {
+    reading.current?.abort();
+    const controller = new AbortController();
+    reading.current = controller;
+    const { signal } = controller;
+    setWanted(order);
     setBusy(true);
-    setFailed(false);
+    setFailed(null);
     try {
-      const { data = [] } = await readBody<SessionsAnswer>(await fetchWithAuth(sessionsUrl(flaggedOnly, pages), { signal }));
+      const { data = [] } = await readBody<SessionsAnswer>(await fetchWithAuth(sessionsUrl(flaggedOnly, order, page), { signal }));
       if (signal.aborted) return;
+      const part = data.slice(0, SESSIONS_SHOWN);
       setRows((shown) => {
+        if (page === 0) return part;
         // A conversation started meanwhile moves the others down, so the parts can overlap.
         const known = new Set(shown.map((row) => row.id));
-        return [...shown, ...data.slice(0, SESSIONS_SHOWN).filter((row) => !known.has(row.id))];
+        return [...shown, ...part.filter((row) => !known.has(row.id))];
       });
-      setPages((n) => n + 1);
+      setPages(page + 1);
       setHasOlder(data.length > SESSIONS_SHOWN);
+      if (page === 0) {
+        setSort(order);
+        onSorted(order);
+      }
     } catch (err) {
       if (signal.aborted) return;
-      console.error('[AiUsageSessions] older conversations could not be read', err);
-      setFailed(true);
+      console.error('[AiUsageSessions] conversations could not be read', err);
+      setWanted(sort);
+      setFailed({ page, sort: order });
     } finally {
       if (!signal.aborted) setBusy(false);
     }
   };
+  const loadOlder = () => { if (!busy) void read(pages, sort); };
+  const column = sortColumns(sort, (key) => void read(0, nextTableSort(wanted, key)), 'ai-usage-sessions');
+  const newestFirst = sort === null || (sort.key === 'createdAt' && sort.direction === 'desc');
 
   // The rows hold only the person's id.
   const viewer = useAuthStore((s) => s.user);
@@ -123,14 +155,14 @@ export default function AiUsageSessions({ first, flaggedOnly }: { first: Session
         <table className="w-full text-sm">
           <thead className="bg-muted/40">
             <tr className="text-left text-xs font-semibold uppercase tracking-wide text-muted-foreground">
-              <th className="px-4 py-2">{t('aiUsagePage.title')}</th>
+              <SortableTh {...column('title', t('aiUsagePage.title'))} className="px-4 py-2 font-semibold" />
               <th className="px-4 py-2">{t('common:labels.user')}</th>
-              <th className="px-4 py-2">{t('aiUsagePage.model')}</th>
-              <th className="px-4 py-2 text-right">{t('aiUsagePage.turns')}</th>
-              <th className="px-4 py-2 text-right">{t('aiUsagePage.cost')}</th>
-              <th className="px-4 py-2">{t('aiUsagePage.status')}</th>
-              <th className="px-4 py-2">{t('aiUsagePage.flagged')}</th>
-              <th className="px-4 py-2">{t('aiUsagePage.created')}</th>
+              <SortableTh {...column('model', t('aiUsagePage.model'))} className="px-4 py-2 font-semibold" />
+              <SortableTh {...column('turns', t('aiUsagePage.turns'))} align="right" className="px-4 py-2 font-semibold" />
+              <SortableTh {...column('cost', t('aiUsagePage.cost'))} align="right" className="px-4 py-2 font-semibold" />
+              <SortableTh {...column('status', t('aiUsagePage.status'))} className="px-4 py-2 font-semibold" />
+              <SortableTh {...column('flaggedAt', t('aiUsagePage.flagged'))} className="px-4 py-2 font-semibold" />
+              <SortableTh {...column('createdAt', t('aiUsagePage.created'))} className="px-4 py-2 font-semibold" />
             </tr>
           </thead>
           <tbody>
@@ -177,20 +209,26 @@ export default function AiUsageSessions({ first, flaggedOnly }: { first: Session
           </tbody>
         </table>
       </div>
-      {hasOlder && (
+      {(hasOlder || failed) && (
         <div className="flex flex-wrap items-center gap-3 border-t px-4 py-3 text-sm text-muted-foreground">
-          <p data-testid="ai-usage-sessions-truncated">{t('aiUsagePage.sessionsTruncated', { count: rows.length })}</p>
+          {hasOlder && <p data-testid="ai-usage-sessions-truncated">
+            {newestFirst ? t('aiUsagePage.sessionsTruncated', { count: rows.length }) : t('aiUsagePage.sessionsTruncatedSorted', { count: rows.length })}
+          </p>}
           {failed ? (
-            <ReadFailed message={t('aiUsagePage.olderLoadFailed')} onRetry={loadOlder} testId="ai-usage-sessions-more-failed" />
+            <ReadFailed
+              message={failed.page > 0 && newestFirst ? t('aiUsagePage.olderLoadFailed') : t('aiUsagePage.sessionsLoadFailed')}
+              onRetry={() => void read(failed.page, failed.sort)}
+              testId="ai-usage-sessions-more-failed"
+            />
           ) : (
             <button
               type="button"
               data-testid="ai-usage-sessions-more"
               aria-disabled={busy || undefined}
-              onClick={() => void loadOlder()}
+              onClick={loadOlder}
               className="rounded-md border px-3 py-1 text-sm font-medium text-foreground hover:bg-muted aria-disabled:cursor-not-allowed aria-disabled:opacity-50"
             >
-              {busy ? t('common:states.loading') : t('aiUsagePage.loadOlder')}
+              {busy ? t('common:states.loading') : newestFirst ? t('aiUsagePage.loadOlder') : t('aiUsagePage.loadMore')}
             </button>
           )}
         </div>

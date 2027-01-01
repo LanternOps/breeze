@@ -3000,7 +3000,9 @@
     "selectOrgForSessions": "Oturumlar her seferinde tek bir kuruluş için listelenir. Yukarıdaki rakamlar tüm kuruluşları kapsar.",
     "noFlaggedSessions": "İşaretlenmiş yapay zekâ oturumu yok",
     "sessionsTruncated": "Yalnızca en yeni {{count}} konuşma listelenir.",
+    "sessionsTruncatedSorted": "Bu sıralamadaki ilk {{count}} konuşma listelenir.",
     "loadOlder": "Daha eskileri yükle",
+    "loadMore": "Daha fazla yükle",
     "olderLoadFailed": "Daha eski konuşmalar yüklenemedi.",
     "sessionStatus": {
       "active": "Etkin",

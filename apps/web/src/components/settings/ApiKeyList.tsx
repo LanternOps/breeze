@@ -4,6 +4,8 @@ import { cn } from '@/lib/utils';
 import { useOpensRecords } from '@/hooks/useOpensRecords';
 import { formatDate } from '@/lib/dateTimeFormat';
 import type { McpGrantableDomain, McpToolListMode, ResolvedMcpToolListMode } from '@breeze/shared';
+import { nextTableSort, sortColumns, type TableSort } from '@/lib/tableSort';
+import { SortableTh } from '../shared/SortableTh';
 import { FilterSelect } from '../shared/FilterSelect';
 import { EntityLink } from '../shared/EntityLink';
 import { NoMatchState } from '../shared/states/NoMatchState';
@@ -12,6 +14,9 @@ import { STATUS_CHIP } from './statusChip';
 export type ApiKeyStatus = 'active' | 'revoked' | 'expired';
 
 export type ApiKeyStatusFilter = ApiKeyStatus | 'all';
+
+/** The columns that `GET /api-keys` sorts by. */
+export type ApiKeySort = TableSort<'name' | 'organization' | 'keyPrefix' | 'createdAt' | 'lastUsedAt' | 'expiresAt' | 'status'>;
 
 export type ApiKeySource = 'manual' | 'mcp_provisioning';
 
@@ -49,6 +54,9 @@ type ApiKeyListProps = {
   status?: ApiKeyStatusFilter;
   onStatusChange?: (status: ApiKeyStatusFilter) => void;
   onClearFilters?: () => void;
+  /** The order of every page; null for the server's own. */
+  sort?: ApiKeySort | null;
+  onSortChange?: (sort: ApiKeySort | null) => void;
   /** The rows are the answer to a search or a status, whatever the controls show by now. */
   rowsFiltered?: boolean;
   /** A new answer is on its way, or the last read failed: no rows then means nothing yet. */
@@ -93,6 +101,8 @@ export default function ApiKeyList({
   status = 'all',
   onStatusChange,
   onClearFilters = () => {},
+  sort = null,
+  onSortChange = () => {},
   showOrganization = false,
   rowsFiltered = false,
   unsettled = false,
@@ -123,6 +133,7 @@ export default function ApiKeyList({
   };
 
   const columns = showOrganization ? 9 : 8;
+  const column = sortColumns(sort, (key) => onSortChange(nextTableSort(sort, key)), 'api-keys');
 
   return (
     <div className="rounded-lg border bg-card p-6 shadow-xs">
@@ -159,14 +170,14 @@ export default function ApiKeyList({
         <table className="min-w-full divide-y">
           <thead className="bg-muted/40">
             <tr className="text-left text-xs font-semibold uppercase tracking-wide text-muted-foreground">
-              <th className="px-4 py-3">{t('apiKeyList.name')}</th>
-              {showOrganization && <th className="px-4 py-3">{t('common:labels.organization')}</th>}
-              <th className="px-4 py-3">{t('apiKeyList.keyPrefix')}</th>
+              <SortableTh {...column('name', t('apiKeyList.name'))} className="px-4 font-semibold" />
+              {showOrganization && <SortableTh {...column('organization', t('common:labels.organization'))} className="px-4 font-semibold" />}
+              <SortableTh {...column('keyPrefix', t('apiKeyList.keyPrefix'))} className="px-4 font-semibold" />
               <th className="px-4 py-3">{t('apiKeyList.scopes')}</th>
-              <th className="px-4 py-3">{t('apiKeyList.created')}</th>
-              <th className="px-4 py-3">{t('apiKeyList.lastUsed')}</th>
-              <th className="px-4 py-3">{t('apiKeyList.expires')}</th>
-              <th className="px-4 py-3">{t('apiKeyList.status')}</th>
+              <SortableTh {...column('createdAt', t('apiKeyList.created'))} className="px-4 font-semibold" />
+              <SortableTh {...column('lastUsedAt', t('apiKeyList.lastUsed'))} className="px-4 font-semibold" />
+              <SortableTh {...column('expiresAt', t('apiKeyList.expires'))} className="px-4 font-semibold" />
+              <SortableTh {...column('status', t('apiKeyList.status'))} className="px-4 font-semibold" />
               <th className="px-4 py-3 text-right">{t('apiKeyList.actions')}</th>
             </tr>
           </thead>
