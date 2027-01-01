@@ -83,6 +83,7 @@ export default function PackageManagerPicker({
   const [manualKind, setManualKind] = useState<InstallMethodKind>("winget");
   const [manualPackageId, setManualPackageId] = useState("");
   const [manualError, setManualError] = useState<PackageIdError | null>(null);
+  const platformName = useId();
   const searchId = useId();
   const kindId = useId();
   const packageIdId = useId();
@@ -196,7 +197,7 @@ export default function PackageManagerPicker({
 
       <div
         className="inline-flex rounded-md border bg-muted/40 p-0.5"
-        role="tablist"
+        role="radiogroup"
         aria-label={i18n.t("policies:software.addPackageModal.packagePlatform")}
       >
         {(
@@ -205,21 +206,25 @@ export default function PackageManagerPicker({
             ["macos", i18n.t("policies:software.addPackageModal.macos")],
           ] as const
         ).map(([val, label]) => (
-          <button
+          <label
             key={val}
-            type="button"
-            role="tab"
-            aria-selected={platform === val}
-            onClick={() => selectPlatform(val)}
             className={cn(
-              "rounded px-3 py-1.5 text-sm font-medium transition-colors",
+              "relative cursor-pointer rounded px-3 py-1.5 text-sm font-medium transition-colors has-[:focus-visible]:ring-2 has-[:focus-visible]:ring-ring",
               platform === val
                 ? "bg-background text-foreground shadow-xs"
                 : "text-muted-foreground hover:text-foreground",
             )}
           >
+            <input
+              type="radio"
+              name={platformName}
+              value={val}
+              checked={platform === val}
+              onChange={() => selectPlatform(val)}
+              className="sr-only"
+            />
             {label}
-          </button>
+          </label>
         ))}
       </div>
 

@@ -1,4 +1,5 @@
-import { fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import PackageManagerPicker, { type SelectedPackageMethod } from './PackageManagerPicker';
@@ -58,6 +59,27 @@ function renderPicker(methods: SelectedPackageMethod[] = []) {
   return { onChange, view };
 }
 
+describe('PackageManagerPicker platform choice', () => {
+  it('is one named group of two radios with one tab stop, and the arrow keys choose', async () => {
+    fetchMock.mockReset();
+    const user = userEvent.setup();
+    renderPicker();
+    const group = screen.getByRole('radiogroup', { name: 'Package platform' });
+    const [windows, macos] = within(group).getAllByRole('radio');
+    expect(windows).toBeChecked();
+    expect(screen.queryByRole('tablist')).toBeNull();
+
+    await user.tab();
+    expect(windows).toHaveFocus();
+    await user.keyboard('{ArrowRight}');
+    expect(macos).toBeChecked();
+    expect(macos).toHaveFocus();
+    expect(screen.getByRole('radio', { name: 'macOS', checked: true })).toBe(macos);
+    await user.tab();
+    expect(screen.getByLabelText('Search packages')).toHaveFocus();
+  });
+});
+
 describe('PackageManagerPicker', () => {
   beforeEach(() => {
     fetchMock.mockReset();
@@ -109,7 +131,7 @@ describe('PackageManagerPicker', () => {
     it('shows nothing for macOS (Homebrew has no winget index)', async () => {
       searchMock({ macos: { results: [FIREFOX_CASK] } });
       renderPicker();
-      fireEvent.click(screen.getByRole('tab', { name: 'macOS' }));
+      fireEvent.click(screen.getByRole('radio', { name: 'macOS' }));
       typeQuery('firefox');
 
       await screen.findByText('firefox');
@@ -187,7 +209,7 @@ describe('PackageManagerPicker', () => {
     typeQuery('firefox');
     await waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(1));
 
-    fireEvent.click(screen.getByRole('tab', { name: 'macOS' }));
+    fireEvent.click(screen.getByRole('radio', { name: 'macOS' }));
 
     await waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(2));
     expect(String(fetchMock.mock.calls[1]![0])).toContain('platform=macos');
@@ -245,7 +267,7 @@ describe('PackageManagerPicker', () => {
     it('validates against the Homebrew rules for a brew kind', async () => {
       searchMock({});
       const { onChange } = renderPicker();
-      fireEvent.click(screen.getByRole('tab', { name: 'macOS' }));
+      fireEvent.click(screen.getByRole('radio', { name: 'macOS' }));
       openManual();
 
       fireEvent.change(screen.getByLabelText('Package ID'), { target: { value: '../escape' } });
@@ -258,7 +280,7 @@ describe('PackageManagerPicker', () => {
     it('adds a valid manual entry with the platform implied by the kind', async () => {
       searchMock({});
       const { onChange } = renderPicker();
-      fireEvent.click(screen.getByRole('tab', { name: 'macOS' }));
+      fireEvent.click(screen.getByRole('radio', { name: 'macOS' }));
       openManual();
 
       fireEvent.change(screen.getByLabelText('Package type'), {
