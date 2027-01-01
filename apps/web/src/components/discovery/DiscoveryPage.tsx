@@ -695,6 +695,7 @@ export default function DiscoveryPage() {
 
       {activeTab === 'jobs' && (
         <DiscoveryJobList
+          key={currentOrgId}
           profileSubnets={profilesKnown ? profileSubnets : undefined}
           profilesLoading={profilesLoading}
           profileNames={profileNames}

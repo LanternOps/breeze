@@ -63,8 +63,6 @@
       "assets": "Varlıklar",
       "cancelJob": "İşi iptal et",
       "cancelScanOf": "{{name}} taramasını iptal et",
-      "clearAll": "Tümünü temizle",
-      "clearFilter": "Filtreyi temizle",
       "viewDiscoveredAssets": "Keşfedilen varlıkları görüntüleyin"
     },
     "columns": {
@@ -84,20 +82,20 @@
       "keep": "Taramaya devam et"
     },
     "description": "Çalışan ve planlanmış taramaları izleyin.",
+    "object": "keşif işleri",
+    "search": "Profil adına göre ara",
     "empty": "Henüz keşif işi yok.",
     "emptyForProfile": "Bu profil için henüz iş yok.",
-    "emptyFiltered": "Geçerli filtrelerle eşleşen iş yok.",
     "subnetUnknown": "Profiller yüklenemedi, bu nedenle bu alt ağın işleri bilinmiyor.",
+    "filterNotHere": "Keşif işleri buna göre filtrelenemez",
     "errors": {
       "cancelNamed": "\"{{name}}\" taraması iptal edilemedi",
       "fetch": "Keşif işleri getirilemedi",
       "generic": "Bir hata oluştu"
     },
-    "filteredByProfile": "Profile göre filtrelendi:",
     "filters": {
       "subnet": "Alt ağ"
     },
-    "loading": "Keşif işleri yükleniyor...",
     "toasts": {
       "cancelled": "\"{{name}}\" taraması iptal edildi"
     },
@@ -110,7 +108,6 @@
       "pending": "Beklemede"
     },
     "title": "Keşif İşleri",
-    "tryAgain": "Tekrar deneyin",
     "unknownProfile": "Bilinmeyen profil",
     "profileNameUnavailable": "Profil adı kullanılamıyor"
   },

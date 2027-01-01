@@ -63,8 +63,6 @@
       "assets": "Ativos",
       "cancelJob": "Cancelar trabalho",
       "cancelScanOf": "Cancelar a varredura de {{name}}",
-      "clearAll": "Limpar tudo",
-      "clearFilter": "Limpar filtro",
       "viewDiscoveredAssets": "Ver ativos descobertos"
     },
     "columns": {
@@ -84,20 +82,20 @@
       "keep": "Continuar a varredura"
     },
     "description": "Acompanhe varreduras em execução e agendadas.",
+    "object": "trabalhos de descoberta",
+    "search": "Pesquisar por nome do perfil",
     "empty": "Nenhum trabalho de descoberta ainda.",
     "emptyForProfile": "Ainda não há trabalhos para este perfil.",
-    "emptyFiltered": "Nenhum trabalho corresponde aos filtros atuais.",
     "subnetUnknown": "Não foi possível carregar os perfis, portanto os trabalhos desta sub-rede não são conhecidos.",
+    "filterNotHere": "Os trabalhos de descoberta não podem ser filtrados por isto",
     "errors": {
       "cancelNamed": "Não foi possível cancelar a varredura de \"{{name}}\"",
       "fetch": "Falha ao buscar os trabalhos de descoberta",
       "generic": "Ocorreu um erro"
     },
-    "filteredByProfile": "Filtrado por perfil:",
     "filters": {
       "subnet": "Sub-rede"
     },
-    "loading": "Carregando trabalhos de descoberta...",
     "toasts": {
       "cancelled": "Varredura de \"{{name}}\" cancelada"
     },
@@ -110,7 +108,6 @@
       "pending": "Pendente"
     },
     "title": "Trabalhos de descoberta",
-    "tryAgain": "Tentar novamente",
     "unknownProfile": "Perfil desconhecido",
     "profileNameUnavailable": "Nome do perfil indisponível"
   },

@@ -190,6 +190,19 @@ describe('a switch in the header, and Back and Forward', () => {
     expect(screen.queryByText(/No discovery profiles yet/)).toBeNull();
   });
 
+  it('the jobs of the former organization are gone while those of the next one are read', async () => {
+    signIn(ORG);
+    more = ({ method, url }) => (method === 'GET' && url.startsWith('/discovery/jobs')
+      ? { body: { data: [{ id: 'j1', profileName: 'Contoso sweep', status: 'completed' }] } } : undefined);
+    open('/discovery#jobs');
+    await screen.findAllByText('Contoso sweep');
+    const { held } = hold(/GET .*\/discovery\/jobs/);
+    await choose(ORG_B);
+    await waitFor(() => expect(held).toHaveLength(1));
+    expect(screen.queryByText('Contoso sweep')).toBeNull();
+    expect(screen.queryByText(/No discovery jobs yet/)).toBeNull();
+  });
+
   it.each(['the page stays', 'the page is drawn anew'])('a profile deleted before the switch to all reads nothing after it: %s', async (how) => {
     signIn(ORG);
     more = ({ url, method }) => (method === 'GET' && url.startsWith('/discovery/profiles') ? { body: { data: [PROFILE('Contoso sweep')] } } : undefined);

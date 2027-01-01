@@ -63,8 +63,6 @@
       "assets": "Asset",
       "cancelJob": "Annulla processo",
       "cancelScanOf": "Annulla la scansione di {{name}}",
-      "clearAll": "Cancella tutto",
-      "clearFilter": "Cancella filtro",
       "viewDiscoveredAssets": "Visualizza asset rilevati"
     },
     "columns": {
@@ -84,20 +82,20 @@
       "keep": "Continua la scansione"
     },
     "description": "Monitora le scansioni in corso e pianificate.",
+    "object": "processi di rilevamento",
+    "search": "Cerca per nome del profilo",
     "empty": "Nessun processo di rilevamento.",
     "emptyForProfile": "Nessun processo per questo profilo.",
-    "emptyFiltered": "Nessun processo corrisponde ai filtri attuali.",
     "subnetUnknown": "Impossibile caricare i profili, quindi i processi di questa subnet non sono noti.",
+    "filterNotHere": "I processi di rilevamento non possono essere filtrati in base a questo",
     "errors": {
       "cancelNamed": "Impossibile annullare la scansione di \"{{name}}\"",
       "fetch": "Impossibile recuperare i processi di rilevamento",
       "generic": "Si è verificato un errore"
     },
-    "filteredByProfile": "Filtrato per profilo:",
     "filters": {
       "subnet": "Sottorete"
     },
-    "loading": "Caricamento dei processi di rilevamento...",
     "toasts": {
       "cancelled": "Scansione di \"{{name}}\" annullata"
     },
@@ -110,7 +108,6 @@
       "pending": "In sospeso"
     },
     "title": "Processi di rilevamento",
-    "tryAgain": "Riprova",
     "unknownProfile": "Profilo sconosciuto",
     "profileNameUnavailable": "Nome del profilo non disponibile"
   },

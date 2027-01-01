@@ -63,8 +63,6 @@
       "assets": "Activos",
       "cancelJob": "Cancelar trabajo",
       "cancelScanOf": "Cancelar el análisis de {{name}}",
-      "clearAll": "Borrar todo",
-      "clearFilter": "Limpiar filtro",
       "viewDiscoveredAssets": "Ver activos descubiertos"
     },
     "columns": {
@@ -84,20 +82,20 @@
       "keep": "Seguir analizando"
     },
     "description": "Realice un seguimiento de los análisis en ejecución y programados.",
+    "object": "trabajos de descubrimiento",
+    "search": "Buscar por nombre del perfil",
     "empty": "Aún no hay trabajos de descubrimiento.",
     "emptyForProfile": "Aún no hay trabajos para este perfil.",
-    "emptyFiltered": "Ningún trabajo coincide con los filtros actuales.",
     "subnetUnknown": "No se pudieron cargar los perfiles, por lo que no se conocen los trabajos de esta subred.",
+    "filterNotHere": "Los trabajos de descubrimiento no se pueden filtrar por esto",
     "errors": {
       "cancelNamed": "No se pudo cancelar el análisis de «{{name}}»",
       "fetch": "No se pudieron recuperar los trabajos de descubrimiento",
       "generic": "Se produjo un error"
     },
-    "filteredByProfile": "Filtrado por perfil:",
     "filters": {
       "subnet": "Subred"
     },
-    "loading": "Cargando trabajos de descubrimiento...",
     "toasts": {
       "cancelled": "Análisis de «{{name}}» cancelado"
     },
@@ -110,7 +108,6 @@
       "pending": "Pendiente"
     },
     "title": "Trabajos de descubrimiento",
-    "tryAgain": "Intentar otra vez",
     "unknownProfile": "Perfil desconocido",
     "profileNameUnavailable": "Nombre del perfil no disponible"
   },
