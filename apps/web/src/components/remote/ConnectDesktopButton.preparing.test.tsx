@@ -64,7 +64,7 @@ describe('ConnectDesktopButton tells its owner that it prepares a connect', () =
     expect(urls()).toContain('/remote/sessions/s-1/desktop-connect-code');
   });
 
-  it('without an owner that listens, the note about the viewer goes by itself as before', async () => {
+  it('without an owner that listens, the note about the viewer stays as well', async () => {
     vi.useFakeTimers({ shouldAdvanceTime: true });
     answer();
     render(<ConnectDesktopButton deviceId="d-1" />);
@@ -73,6 +73,6 @@ describe('ConnectDesktopButton tells its owner that it prepares a connect', () =
     await act(async () => { await vi.advanceTimersByTimeAsync(9_000); });
     expect(screen.getByText(/viewer didn't open/i)).toBeInTheDocument();
     await act(async () => { await vi.advanceTimersByTimeAsync(20_000); });
-    expect(screen.queryByText(/viewer didn't open/i)).toBeNull();
+    expect(screen.getByText(/viewer didn't open/i)).toBeInTheDocument();
   });
 });

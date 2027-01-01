@@ -278,7 +278,7 @@ describe('Open in browser: a host with several sessions', () => {
     expect(log).toEqual(['/remote/sessions/sess-1/end', 'open /remote/desktop/dev-1#ws=3']);
   });
 
-  it('the card closes by itself again once the picker is cancelled', async () => {
+  it('the card still stays once the picker is cancelled', async () => {
     vi.useFakeTimers();
     open();
     fireEvent.click(main());
@@ -287,10 +287,8 @@ describe('Open in browser: a host with several sessions', () => {
     fireEvent.click(openMenu().getByTestId('connect-desktop-tool-browser'));
     await act(async () => { await vi.advanceTimersByTimeAsync(30_000); });
     fireEvent.click(screen.getByText('cancel'));
-    await act(async () => { await vi.advanceTimersByTimeAsync(19_000); });
+    await act(async () => { await vi.advanceTimersByTimeAsync(60_000); });
     expect(screen.getByText("Viewer didn't open?")).toBeInTheDocument();
-    await act(async () => { await vi.advanceTimersByTimeAsync(1000); });
-    expect(screen.queryByText("Viewer didn't open?")).not.toBeInTheDocument();
   });
 
   it('the card stays where the owner lets the person close it, and a tab is no connect to wait for', async () => {
