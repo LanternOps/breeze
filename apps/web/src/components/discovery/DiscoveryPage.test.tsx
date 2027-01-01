@@ -11,8 +11,9 @@ import { giveTabsRoom } from '../../testUtils/tabWidths';
 import { applyOrgSwitch } from '../../lib/orgSwitch';
 
 vi.mock('../../lib/permissions', () => ({ usePermissions: () => ({ permissions: [], can: () => true }) }));
-vi.mock('../../stores/auth', () => ({
-  fetchWithAuth: vi.fn()
+vi.mock('../../stores/auth', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('../../stores/auth')>()),
+  fetchWithAuth: vi.fn(),
 }));
 
 const orgStoreState: {
@@ -232,7 +233,7 @@ describe('DiscoveryPage', () => {
       fetchWithAuthMock.mockResolvedValueOnce(makeJsonResponse({ ...profilesPayload.data[0], ...stored }));
       render(<DiscoveryPage />);
       await screen.findAllByText('HQ sweep');
-      fireEvent.click(desktop().getByTitle('Edit profile'));
+      fireEvent.click(rowAction('Edit profile'));
       await screen.findByTestId('mock-form-submit');
     };
 
@@ -439,7 +440,7 @@ describe('DiscoveryPage', () => {
     render(<DiscoveryPage />);
     await screen.findAllByText('HQ sweep');
 
-    fireEvent.click(desktop().getByTitle('Delete profile'));
+    fireEvent.click(rowAction('Delete profile'));
     expect(confirmSpy).not.toHaveBeenCalled();
     expect(fetchWithAuthMock).not.toHaveBeenCalledWith('/discovery/profiles/profile-1', expect.objectContaining({ method: 'DELETE' }));
 
@@ -470,7 +471,7 @@ describe('DiscoveryPage', () => {
 
     fireEvent.click(desktop().getByLabelText('Run HQ sweep'));
 
-    expect(desktop().getByLabelText('Running HQ sweep')).toBeDisabled();
+    await waitFor(() => expect(desktop().getByLabelText('Running HQ sweep')).toHaveAttribute('aria-disabled', 'true'));
     expect(fetchWithAuthMock).toHaveBeenLastCalledWith('/discovery/scan', {
       method: 'POST',
       body: JSON.stringify({ profileId: 'profile-1' })
@@ -510,7 +511,7 @@ describe('DiscoveryPage', () => {
     expect(await screen.findByText('Scan queue is full')).toBeInTheDocument();
 
     // Spinner cleared (finally ran) — button is back to its idle, enabled state.
-    await waitFor(() => expect(desktop().getByLabelText('Run HQ sweep')).not.toBeDisabled());
+    await waitFor(() => expect(desktop().getByLabelText('Run HQ sweep')).not.toHaveAttribute('aria-disabled'));
 
     // A failed queue must NOT navigate the user to an empty jobs view.
     expect(screen.queryByTestId('jobs-filter')).not.toBeInTheDocument();
@@ -534,7 +535,7 @@ describe('DiscoveryPage', () => {
       });
     });
     expect(screen.queryByTestId('jobs-filter')).not.toBeInTheDocument();
-    await waitFor(() => expect(desktop().getByLabelText('Run HQ sweep')).not.toBeDisabled());
+    await waitFor(() => expect(desktop().getByLabelText('Run HQ sweep')).not.toHaveAttribute('aria-disabled'));
   });
 
   it('redirects to login on 401 without showing an inline error or switching tabs', async () => {
@@ -560,7 +561,7 @@ describe('DiscoveryPage', () => {
     expect(screen.queryByTestId('jobs-filter')).not.toBeInTheDocument();
 
     // Spinner still cleared on the early-return path (finally ran).
-    await waitFor(() => expect(desktop().getByLabelText('Run HQ sweep')).not.toBeDisabled());
+    await waitFor(() => expect(desktop().getByLabelText('Run HQ sweep')).not.toHaveAttribute('aria-disabled'));
   });
 
   // What each tab shows and reads with All organizations: DiscoveryPage.allOrgs.test.tsx.
@@ -619,6 +620,7 @@ describe('DiscoveryPage', () => {
   });
 });
 import '@/lib/i18n';
+import { rowAction } from './rowActionsTestKit';
 
 describe('DiscoveryPage — a site in the hash (#14519)', () => {
   const siteBody = { id: SITE, name: 'North Office', orgId: 'org-1' };

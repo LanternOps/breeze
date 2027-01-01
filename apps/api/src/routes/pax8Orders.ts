@@ -32,6 +32,7 @@ import { detectPax8Drift } from '../services/pax8Drift';
 import { PERMISSIONS } from '../services/permissions';
 import { errorIds } from '../services/pax8OrderObservability';
 import { captureException } from '../services/sentry';
+import { PAX8_NOT_CONNECTED } from './pax8Disconnect';
 
 export const pax8OrderRoutes = new Hono();
 
@@ -134,6 +135,42 @@ function partnerDbContext(auth: RouteAuth, partnerId: string): DbAccessContext {
   };
 }
 
+/** Pax8 is disconnected: an expected state, so a sentence and never an alert. */
+class Pax8NotConnectedError extends Pax8OrderError {
+  constructor(status: 404 | 409) {
+    super(PAX8_NOT_CONNECTED.error, status);
+    this.name = 'Pax8NotConnectedError';
+  }
+}
+
+const NOT_CONNECTED_MESSAGES: ReadonlySet<string> = new Set([
+  'Pax8 integration not found',
+  'Pax8 integration is inactive',
+]);
+
+/** The services name a disconnected Pax8 in their own ways; the caller gets one sentence. */
+function asNotConnected(error: unknown): unknown {
+  if (error instanceof Pax8OrderError) {
+    return error.code === 'INTEGRATION_UNAVAILABLE' ? new Pax8NotConnectedError(409) : error;
+  }
+  return error instanceof Error && NOT_CONNECTED_MESSAGES.has(error.message)
+    ? new Pax8NotConnectedError(409)
+    : error;
+}
+
+/**
+ * Run first by everything that stages work for Pax8 or asks it. The services
+ * behind it check other things before the connection and would name those.
+ */
+async function requireConnectedPax8(auth: RouteAuth, partnerId: string): Promise<void> {
+  const [integration] = await withDbAccessContext(partnerDbContext(auth, partnerId), () => db
+    .select({ id: pax8Integrations.id })
+    .from(pax8Integrations)
+    .where(and(eq(pax8Integrations.partnerId, partnerId), eq(pax8Integrations.isActive, true)))
+    .limit(1));
+  if (!integration) throw new Pax8NotConnectedError(409);
+}
+
 async function loadAuthorizedOrder(auth: RouteAuth, partnerId: string, orderId: string) {
   const bundle = await withDbAccessContext(
     partnerDbContext(auth, partnerId),
@@ -155,7 +192,7 @@ async function resolveProductClient(auth: RouteAuth, partnerId: string): Promise
         eq(pax8Integrations.isActive, true),
       ))
       .limit(1);
-    if (!integration) throw new Pax8OrderError('Pax8 integration not found.', 404);
+    if (!integration) throw new Pax8NotConnectedError(404);
 
     const created = await createPax8ClientForIntegration(integration.id);
     if (created.integration.partnerId !== partnerId) {
@@ -180,7 +217,9 @@ function rawBody(c: Context, body: string, status: 422 | 502): Response {
   });
 }
 
-function routeError(c: Context, error: unknown): Response {
+function routeError(c: Context, thrown: unknown): Response {
+  const error = asNotConnected(thrown);
+  if (error instanceof Pax8NotConnectedError) return c.json(PAX8_NOT_CONNECTED, error.status);
   if (error instanceof Pax8OrderError) {
     if (error.phase !== 'claim') captureException(error, undefined, { errorId: errorIds.PAX8_PERSIST_FAILED });
     return c.json({ error: error.message }, error.status);
@@ -250,7 +289,7 @@ async function runAuditedMutation<T>(
     // writeRouteAudit call. It receives only a bounded classification; response
     // mapping still receives the original error so raw Pax8 bodies reach the
     // caller but can never enter audit metadata.
-    auditOrderFailure(c, audit, classifyFailure(error));
+    auditOrderFailure(c, audit, classifyFailure(asNotConnected(error)));
     return { response: routeError(c, error) };
   }
 }
@@ -303,9 +342,10 @@ pax8OrderRoutes.get(
           .where(and(
             eq(pax8Integrations.id, query.integrationId),
             eq(pax8Integrations.partnerId, partner.partnerId),
+            eq(pax8Integrations.isActive, true),
           ))
           .limit(1);
-        if (!integration) throw new Pax8OrderError('Pax8 integration not found.', 404);
+        if (!integration) throw new Pax8NotConnectedError(404);
         return detectPax8Drift({
           partnerId: partner.partnerId,
           integrationId: integration.id,
@@ -387,11 +427,14 @@ pax8OrderRoutes.post(
     if (!auth.canAccessOrg(body.orgId)) return c.json({ error: 'Access to this organization denied.' }, 403);
     const mutation = await runAuditedMutation(c, {
       action: 'pax8.order.create', partnerId: partner.partnerId, orgId: body.orgId,
-    }, () => getOrCreateDraftOrder({
+    }, async () => {
+      await requireConnectedPax8(auth, partner.partnerId);
+      return getOrCreateDraftOrder({
         partnerId: partner.partnerId,
         orgId: body.orgId,
         actorUserId: auth.user.id,
-      }));
+      });
+    });
     if ('response' in mutation) return mutation.response;
     const order = mutation.value;
     auditOrderAction(c, {
@@ -463,7 +506,10 @@ pax8OrderRoutes.post(
     const mutation = await runAuditedMutation(c, {
       action: 'pax8.order.line.create', partnerId: partner.partnerId,
       orgId: bundle.order.orgId, orderId: id, details: { lineAction: body.action },
-    }, () => addOrderLine({ partnerId: partner.partnerId, orderId: id, ...body }));
+    }, async () => {
+      await requireConnectedPax8(auth, partner.partnerId);
+      return addOrderLine({ partnerId: partner.partnerId, orderId: id, ...body });
+    });
     if ('response' in mutation) return mutation.response;
     const line = mutation.value;
     auditOrderAction(c, {
@@ -533,8 +579,10 @@ pax8OrderRoutes.post(
       action: 'pax8.order.preflight', partnerId: partner.partnerId,
       orgId: bundle.order.orgId, orderId: id,
     };
-    const mutation = await runAuditedMutation(c, audit, () =>
-      preflightOrder({ partnerId: partner.partnerId, orderId: id }));
+    const mutation = await runAuditedMutation(c, audit, async () => {
+      await requireConnectedPax8(auth, partner.partnerId);
+      return preflightOrder({ partnerId: partner.partnerId, orderId: id });
+    });
     if ('response' in mutation) return mutation.response;
     const result = mutation.value;
     if (!result.ok) {
@@ -569,8 +617,10 @@ pax8OrderRoutes.post(
       action: 'pax8.order.submit', partnerId: partner.partnerId,
       orgId: bundle.order.orgId, orderId: id,
     };
-    const mutation = await runAuditedMutation(c, audit, () =>
-      submitOrder({ partnerId: partner.partnerId, orderId: id, actorUserId: auth.user.id, mode: { kind: 'rest' } }));
+    const mutation = await runAuditedMutation(c, audit, async () => {
+      await requireConnectedPax8(auth, partner.partnerId);
+      return submitOrder({ partnerId: partner.partnerId, orderId: id, actorUserId: auth.user.id, mode: { kind: 'rest' } });
+    });
     if ('response' in mutation) return mutation.response;
     const result = mutation.value;
     const details = submitAuditDetails(result);
@@ -612,8 +662,10 @@ pax8OrderRoutes.post(
       action: 'pax8.order.reconcile', partnerId: partner.partnerId,
       orgId: bundle.order.orgId, orderId: id,
     };
-    const mutation = await runAuditedMutation(c, audit, () =>
-      reconcileOrder({ partnerId: partner.partnerId, orderId: id }));
+    const mutation = await runAuditedMutation(c, audit, async () => {
+      await requireConnectedPax8(auth, partner.partnerId);
+      return reconcileOrder({ partnerId: partner.partnerId, orderId: id });
+    });
     if ('response' in mutation) return mutation.response;
     const result = mutation.value;
     if (result.stillUnknown === 0 && result.billingConflicts.length === 0) {

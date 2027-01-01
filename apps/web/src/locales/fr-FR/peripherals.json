@@ -10,7 +10,6 @@
     "errors": {
       "fetch": "Impossible de récupérer l’activité"
     },
-    "allEvents": "Tous les événements",
     "events": {
       "connected": "Connecté",
       "disconnected": "Déconnecté",
@@ -19,15 +18,12 @@
       "policy_override": "Outrelèvement de politique"
     },
     "peripheralType": "Type périphérique",
-    "allTypes": "Tous les types",
     "types": {
       "usb": "USB",
       "bluetooth": "Bluetooth"
     },
     "vendor": "Fournisseur",
     "vendorExact": "Fournisseur (nom complet)",
-    "from": "Du",
-    "to": "Au",
     "period": {
       "lastDay": "Les dernières 24 heures sont affichées. Choisissez des dates pour voir d’autres jours.",
       "oneDay": "Seul ce jour est affiché. Choisissez un premier jour pour en voir davantage.",
@@ -35,9 +31,10 @@
       "tooLong": "Au plus {{days}} jours peuvent être affichés à la fois. Choisissez une période plus courte."
     },
     "empty": "Aucune activité périphérique trouvée.",
+    "sortNotHere": "Les événements les plus récents viennent en premier. Cette liste ne peut pas encore être triée autrement.",
+    "filterNotHere": "Cette liste ne peut être filtrée que par un type d’événement, un type de périphérique et une période à la fois.",
     "columns": {
       "occurredAt": "A eu lieu à",
-      "eventType": "Type d’événement",
       "product": "Produit",
       "serialNumber": "Numéro de série",
       "device": "Dispositif",
@@ -55,22 +52,18 @@
       "none": "Aucune politique ne l’y bloque aujourd’hui : il n’y a donc rien à autoriser. S’il est toujours bloqué, le dispositif n’a peut-être pas encore les politiques actuelles.",
       "allowIn": "Autoriser dans « {{policy}} »"
     },
-    "pagination": "Affichage de {{from}} à {{to}} sur {{total}}",
-    "prev": "Précédent",
     "eventFilterLabel": "Type d'événement"
   },
   "peripheralPoliciesList": {
     "errors": {
       "fetch": "Impossible de récupérer des stratégies"
     },
-    "allClasses": "Toutes les classes",
     "classes": {
       "storage": "Stockage",
       "all_usb": "Tout en USB",
       "bluetooth": "Bluetooth",
       "thunderbolt": "Thunderbolt"
     },
-    "allActions": "Toutes les actions",
     "actions": {
       "allow": "Permettre",
       "block": "Bloquer",
@@ -90,16 +83,17 @@
       "offDone": "« {{name}} » est désactivée",
       "onDone": "« {{name}} » est activée"
     },
-    "allStatus": "Tous les statuts",
     "createPolicy": "Créer une politique",
-    "more": "Les {{shown}} premières politiques sur {{total}} sont affichées. Utilisez les filtres pour trouver les autres.",
+    "more": "Affichage des {{shown}} premières politiques sur {{total}}. Les filtres portent sur toutes, la recherche seulement sur celles-ci.",
+    "sortCut": "La liste ne contient pas toutes les politiques et ne peut donc pas être triée.",
+    "search": "Rechercher des politiques par nom",
+    "searchCut": "Rechercher parmi les politiques affichées ici",
+    "filterNotHere": "Cette liste ne peut être filtrée que par une classe d’appareil, une action et un état à la fois.",
     "viewOnly": "Lecture seule. Votre rôle permet de consulter cette politique, mais pas de la modifier.",
     "partnerWideOnly": "« {{policy}} » s’applique à toutes les organisations. Seule une personne qui gère les politiques de toutes les organisations peut la modifier.",
     "openFailed": "Impossible d’ouvrir la politique",
     "empty": "Aucune politique périphérique n’a été trouvée. Créez-en un pour commencer.",
     "columns": {
-      "deviceClass": "Classe de dispositifs",
-      "action": "Action",
       "exceptions": "Exceptions",
       "created": "Création"
     },

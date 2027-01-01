@@ -185,11 +185,13 @@
     "failed": "Fallido",
     "noRejectionsOrDenialsFound": "No se encontraron acciones denegadas, bloqueadas o fallidas entre las llamadas y solicitudes que usted puede ver.",
     "noMatch": "Ninguna entrada coincide con tu búsqueda.",
+    "newestSearched": "Solo se buscó en las entradas más recientes.",
     "titlesIncomplete": "No se conocen todos los títulos de conversaciones, así que puede faltar alguna entrada.",
     "rejected": "Denegado",
     "rejectionsAndDenials": "Denegados y bloqueados",
     "stopped": "Detenido",
-    "search": "Buscar...",
+    "search": "Buscar herramienta, error o conversación",
+    "searchNewest": "Buscar en las entradas más recientes por herramienta, error o conversación",
     "session": "Sesión",
     "status": "Estado",
     "timestamp": "Marca de tiempo",
@@ -316,7 +318,6 @@
     "notReported": "No reportado",
     "detailsNotListed": "Este dispositivo no está en la página de la lista que abre este enlace.",
     "openDevice": "Abrir el dispositivo",
-    "securityReport": "Informe de seguridad recibido",
     "totalsFailed": "No se pudieron cargar los totales."
   },
   "securityEdrPage": {
@@ -489,10 +490,7 @@
   },
   "securityFirewallPage": {
     "coverage": "Cobertura",
-    "disabled": "Desactivado",
     "unknown": "Desconocido",
-    "unknownFilterChip": "Cortafuegos es Desconocido",
-    "enabled": "Activado",
     "firewall": "Cortafuegos",
     "firewallStatus": "Estado del cortafuegos",
     "linux": "Linux",
@@ -554,8 +552,7 @@
     "totalDevices": "Dispositivos totales",
     "windows": "Windows",
     "details": "Detalles",
-    "unknown": "Desconocido",
-    "unknownFilterChip": "Cumplimiento es Desconocido"
+    "unknown": "Desconocido"
   },
   "securityRecommendationsPage": {
     "actionFailed": "No se pudo actualizar la recomendación.",
@@ -1796,16 +1793,14 @@
       "allTypes": "Todos los tipos",
       "allRisks": "Todos los riesgos",
       "allStatuses": "Todos los estados",
-      "searchPage": "Buscar en las rutas de archivo de esta página",
+      "searchAll": "Buscar en las rutas y los dispositivos de todos los hallazgos",
       "ofScan": "Solo los hallazgos que el escaneo {{scan}} encontró primero",
       "allScans": "Mostrar los hallazgos de todos los escaneos"
     },
     "actions": {
-      "remediateSelected": "Remediar ({{count}})",
+      "remediate": "Remediar",
       "acceptRiskTitle": "Aceptar el riesgo",
-      "accept": "Aceptar",
-      "markFalsePositiveTitle": "Marcar falso positivo",
-      "fp": "FP"
+      "markFalsePositiveTitle": "Marcar falso positivo"
     },
     "mayNotRun": "No tiene permiso para ejecutar acciones en los dispositivos, por lo que no puede iniciar escaneos ni cambiar hallazgos.",
     "table": {
@@ -1816,8 +1811,7 @@
       "confidence": "Confianza",
       "status": "Estado",
       "device": "Dispositivo",
-      "lastSeen": "Visto por última vez",
-      "actions": "Acciones"
+      "lastSeen": "Visto por última vez"
     },
     "empty": {
       "neverScannedTitle": "Aún no se ha escaneado nada",
@@ -1830,12 +1824,8 @@
       "cleanDescription": "Los escaneos terminados no encontraron nada que coincida con sus clases de detección.",
       "scansUnknown": "No hay hallazgos y Breeze no pudo comprobar si se ha ejecutado un escaneo",
       "goToScans": "Ir a los escaneos",
-      "noSearchMatches": "Ningún resultado en esta página coincide con su búsqueda."
-    },
-    "pagination": {
-      "showingSearch": "Mostrando {{visible}} de {{pageCount}} en esta página ({{total}} en total)",
-      "showingTotal": "Mostrando {{visible}} de los hallazgos de {{total}}",
-      "pageOf": "Página {{page}} de {{totalPages}}"
+      "searched": "Ningún hallazgo contiene “{{search}}” en la ruta del archivo ni en el nombre del dispositivo. Los filtros activos también se aplican.",
+      "clearSearch": "Borrar búsqueda y filtros"
     },
     "toasts": {
       "riskAccepted": "Riesgo aceptado",
@@ -1863,12 +1853,18 @@
       "saving": "Guardando...",
       "update": "Actualizar"
     },
+    "access": {
+      "noPermission": "No tiene permiso para modificar dispositivos, por lo que no puede crear, cambiar ni eliminar políticas de escaneo.",
+      "partnerWide": "Esta política se aplica a todas las organizaciones. Solo alguien con acceso completo de socio puede cambiarla.",
+      "schedule": "Una política con programación inicia escaneos. Para activarla, o cambiarla mientras está activa, se necesita permiso para ejecutar acciones en los dispositivos."
+    },
     "form": {
       "editPolicy": "Editar política",
       "createPolicy": "Crear política",
       "scope": "Alcance",
       "allOrganizations": "Todas las organizaciones",
       "partnerWidePolicyParenthetical": "(política en todo el socio)",
+      "chooseOrganization": "Elija la organización para la que es esta política.",
       "thisOrganizationOnly": "Esta organización sólo",
       "name": "Nombre",
       "policyNamePlaceholder": "Nombre de la política",
@@ -1892,9 +1888,9 @@
       "name": "Nombre",
       "detectionClasses": "Clases de detección",
       "schedule": "Cronograma",
-      "active": "Activo",
-      "actions": "Acciones"
+      "active": "Activo"
     },
+    "emptyNone": "Aún no hay políticas.",
     "empty": "Aún no hay políticas. Cree uno para comenzar.",
     "badges": {
       "partnerWideTitle": "Política en todo el socio: analiza dispositivos en cada organización",
@@ -1998,6 +1994,7 @@
       "showAll_other": "Mostrar los {{count}} hallazgos"
     },
     "newest": "Se muestran los {{shown}} escaneos más recientes. Los anteriores no aparecen en la lista.",
+    "emptyNone": "Aún no hay escaneos.",
     "empty": "Aún no hay escaneos. Cree un nuevo escaneo para comenzar."
   },
   "sensitiveDataSensitiveDataPage": {
@@ -3435,7 +3432,6 @@
     },
     "a11y": {
       "editPolicy": "Editar la política {{name}}",
-      "deletePolicy": "Eliminar la política {{name}}",
       "togglePolicyActive": "Activa: {{name}}"
     }
   },

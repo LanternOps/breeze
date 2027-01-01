@@ -151,8 +151,12 @@
     "bulletList": "Bulleted list",
     "orderedList": "Numbered list",
     "link": "Link",
-    "linkPrompt": "Enter a URL (http:// or https://)",
+    "linkAdd": "Add a link",
+    "linkChange": "Change the link",
+    "linkAddress": "Address",
+    "linkRemove": "Remove link",
     "linkInvalid": "Only http:// and https:// links are allowed",
+    "linkTooLong": "With this address the text is too long. Use a shorter one.",
     "insertTable": "Table",
     "addRow": "Add row",
     "deleteRow": "Delete row",
@@ -619,6 +623,8 @@
       "isNotEmpty": "is not empty",
       "isNull": "is null",
       "isNotNull": "is not null",
+      "isUnknown": "is unknown",
+      "isKnown": "is known",
       "before": "before",
       "after": "after",
       "between": "between",
@@ -1178,10 +1184,13 @@
       "NetworkMonitorList": {
         "actions": {
           "runCheckNow": "Run check now",
+          "runCheckNowNamed": "Run check now: {{name}}",
           "viewDetails": "View details",
           "newCheck": "New check"
         },
         "assetFilter": "Filtering monitors to the selected asset.",
+        "searchPlaceholder": "Search by name, target or asset",
+        "filterNotHere": "This list can only be filtered by one type and one status at a time.",
         "empty": {
           "action": "Create a monitor.",
           "prefix": "No network checks yet."
@@ -1194,10 +1203,6 @@
         "errors": {
           "fetchMonitors": "Failed to fetch monitors",
           "triggerCheck": "Failed to trigger check"
-        },
-        "filters": {
-          "allStatus": "All Status",
-          "allTypes": "All Types"
         },
         "headers": {
           "interval": "Interval",
@@ -1420,29 +1425,23 @@
         "actions": {
           "pause": "Pause",
           "resume": "Resume",
-          "syncNow": "Sync now",
           "importCompanies": "Import companies"
         },
-        "connectionCount": "{{filtered}} of {{total}} connections",
         "empty": {
           "noConnections": "Connect a PSA provider to test it and import its companies.",
-          "noMatches": "No connections match your search or filters.",
           "title": "No PSA connections configured"
-        },
-        "filters": {
-          "allStatuses": "All statuses",
-          "statusFilterLabel": "Status"
         },
         "headers": {
           "connection": "Connection",
-          "lastSync": "Last Sync",
           "provider": "Provider"
         },
-        "never": "Never",
+        "object": "PSA connections",
+        "cut": "Showing the first {{shown}} of {{total}} connections. Search and filters look only at these.",
+        "sortCut": "The list does not hold all connections, so it cannot be sorted.",
+        "filterNotHere": "This list can only be filtered by one status at a time.",
         "searchPlaceholder": "Search connections",
         "status": {
-          "paused": "Paused",
-          "syncing": "Syncing"
+          "paused": "Paused"
         },
         "title": "PSA Connections",
         "allOrgs": "All orgs",
@@ -1504,26 +1503,21 @@
       },
       "PsaTicketList": {
         "empty": {
-          "noMatches": "No tickets match your search or filters.",
           "noMatchesOnPage": "No ticket on this page matches your search. Tickets on other pages are not searched.",
           "noTickets": "No alert tickets yet. Enable alert ticketing on the bound ConnectWise Manage connection to get started.",
           "title": "No PSA tickets"
-        },
-        "filters": {
-          "allStatuses": "All statuses",
-          "statusFilterLabel": "Status"
         },
         "headers": {
           "linkedAlert": "Linked Alert",
           "ticket": "Ticket",
           "updated": "Updated"
         },
+        "sortNotHere": "The tickets with the newest changes come first. This list cannot be put in another order yet.",
+        "filterNotHere": "This list can only be filtered by one status at a time.",
         "searchPlaceholder": "Search tickets",
         "searchPagePlaceholder": "Search this page",
         "ticketCount": "{{filtered}} of {{total}} tickets",
         "ticketCountOnPage": "{{filtered}} of {{shown}} tickets on this page",
-        "ticketTotal_one": "{{count}} ticket",
-        "ticketTotal_other": "{{count}} tickets",
         "title": "Alert tickets",
         "unlinked": "Unlinked",
         "notCreated": "Not created",
@@ -2232,7 +2226,6 @@
         "noEntries": "No entries",
         "billable": "Billable",
         "rate": "Rate",
-        "selectEntry": "Select entry {{entry}}",
         "selectDay": "Select all of {{day}}",
         "selectWeek": "Select all entries of the week that can be approved",
         "selectRunning": "This timer is still running. Stop it to approve the entry.",
@@ -2352,7 +2345,12 @@
           "templateDeleted": "Template \"{{name}}\" deleted"
         },
         "builtIn": "Built-in",
-        "loading": "Loading SNMP templates...",
+        "custom": "Custom",
+        "source": "Origin",
+        "builtInNote": "Built-in templates cannot be changed or deleted. Open one to see what it reads.",
+        "object": "SNMP templates",
+        "searchPlaceholder": "Search by name, vendor or device type",
+        "filterNotHere": "This list can only be filtered by one origin at a time.",
         "title": "SNMP Templates",
         "templatesAvailable": "{{count}} templates available",
         "addTemplate": "Add template",
@@ -2570,8 +2568,6 @@
         "serviceNamePlaceholder": "e.g. Spooler",
         "rebootWarning": "The selected devices restart immediately once this run dispatches. Active sessions end and unsaved work is lost.",
         "targetsHeading": "Devices to remediate",
-        "selectAll": "Select all",
-        "selectNone": "Clear selection",
         "selectedCount": "{{selected}} of {{total}} devices selected",
         "noTargets": "Select at least one device to continue.",
         "osIncompatibleNotice": "{{count}} devices can't run this script and were excluded. It only supports {{os}}.",
@@ -3202,8 +3198,7 @@
           "upstreamInvalidResponse": "Support service returned an unexpected response. Please try again.",
           "rateLimited": "Too many requests. Please wait a few minutes and try again.",
           "invalidBody": "Please fill in subject and message.",
-          "sendFailed": "Failed to send support request. Please try again.",
-          "requestFailed": "Support request failed"
+          "sendFailed": "Failed to send support request. Please try again."
         },
         "title": "Contact support",
         "sendingAs": "Sending as",
@@ -3431,6 +3426,7 @@
   },
   "list": {
     "selection": {
+      "selectAll": "Select all",
       "selectPage": "Select all on this page",
       "selectRow": "Select {{name}}",
       "selectAllMatching": "Select all {{formatted}} matching",

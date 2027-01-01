@@ -10,7 +10,11 @@
     "nextDue": "Prossima scadenza",
     "lastDelivered": "Ultima consegna",
     "status": "Stato",
-    "portal": "Portale"
+    "portal": "Portale",
+    "object": "deliverable del servizio",
+    "search": "Cerca per nome o descrizione",
+    "searchWithContract": "Cerca per nome, descrizione o contratto",
+    "oneStatus": "Questo elenco accetta un solo stato alla volta."
   },
   "cadence": {
     "monthly": "Mensile",
@@ -291,12 +295,10 @@
     "collision": "Non è stato spostato nulla. Questi nomi esistono già nel contratto di destinazione: {{names}}"
   },
   "bulk": {
-    "select": "Seleziona {{name}}",
-    "selectAll": "Seleziona tutti i deliverable",
-    "count_one": "{{count}} selezionato",
-    "count_other": "{{count}} selezionati",
     "reschedule": "Riprogramma selezione",
-    "clear": "Cancella",
+    "dialogTitle": "Riprogramma deliverable",
+    "explain_one": "L’occorrenza aperta più vecchia di questo deliverable riceve la nuova data di scadenza:",
+    "explain_other": "L’occorrenza aperta più vecchia di ciascuno di questi {{count}} deliverable riceve la nuova data di scadenza:",
     "newDate": "Nuova data di scadenza",
     "done_one": "{{count}} occorrenza riprogrammata",
     "done_other": "{{count}} occorrenze riprogrammate",

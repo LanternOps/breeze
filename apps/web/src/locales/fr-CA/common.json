@@ -151,8 +151,12 @@
     "bulletList": "Liste à puces",
     "orderedList": "Liste numérotée",
     "link": "Lien",
-    "linkPrompt": "Saisissez une URL (http:// ou https://)",
+    "linkAdd": "Ajouter un lien",
+    "linkChange": "Modifier le lien",
+    "linkAddress": "Adresse",
+    "linkRemove": "Retirer le lien",
     "linkInvalid": "Seuls les liens http:// et https:// sont autorisés",
+    "linkTooLong": "Avec cette adresse, le texte est trop long. Utilisez-en une plus courte.",
     "insertTable": "Tableau",
     "addRow": "Ajouter une ligne",
     "deleteRow": "Supprimer la ligne",
@@ -619,6 +623,8 @@
       "isNotEmpty": "n’est pas vide",
       "isNull": "est nul",
       "isNotNull": "n’est pas nul",
+      "isUnknown": "est inconnu",
+      "isKnown": "est connu",
       "before": "avant",
       "after": "après",
       "between": "entre",
@@ -1178,10 +1184,13 @@
       "NetworkMonitorList": {
         "actions": {
           "runCheckNow": "Vérifiez maintenant",
+          "runCheckNowNamed": "Vérifiez maintenant : {{name}}",
           "viewDetails": "Voir les détails",
           "newCheck": "Nouvelle vérification"
         },
         "assetFilter": "Filtrer les moniteurs selon l’actif sélectionné.",
+        "searchPlaceholder": "Rechercher par nom, cible ou actif",
+        "filterNotHere": "Cette liste ne peut être filtrée que par un type et un statut à la fois.",
         "empty": {
           "action": "Créer un moniteur.",
           "prefix": "Aucune vérification réseau."
@@ -1194,10 +1203,6 @@
         "errors": {
           "fetchMonitors": "Impossible de récupérer les moniteurs",
           "triggerCheck": "Impossible de déclencher le test"
-        },
-        "filters": {
-          "allStatus": "Tous les statuts",
-          "allTypes": "Tous types"
         },
         "headers": {
           "interval": "Intervalle",
@@ -1420,29 +1425,23 @@
         "actions": {
           "pause": "Mettre en pause",
           "resume": "Reprendre",
-          "syncNow": "Synchronisez maintenant",
           "importCompanies": "Importer les entreprises"
         },
-        "connectionCount": "{{filtered}} de {{total}} connexions",
         "empty": {
           "noConnections": "Connectez un fournisseur PSA pour le tester et importer ses entreprises.",
-          "noMatches": "Aucune connexion ne correspond à votre recherche ou à vos filtres.",
           "title": "Aucune connexion PSA configurée"
-        },
-        "filters": {
-          "allStatuses": "Tous les statuts",
-          "statusFilterLabel": "État de la connexion"
         },
         "headers": {
           "connection": "Connexion",
-          "lastSync": "Dernière Synchronisation",
           "provider": "Fournisseur"
         },
-        "never": "Jamais",
+        "object": "connexions PSA",
+        "cut": "Affichage des {{shown}} premières connexions sur {{total}}. La recherche et les filtres ne portent que sur celles-ci.",
+        "sortCut": "La liste ne contient pas toutes les connexions et ne peut donc pas être triée.",
+        "filterNotHere": "Cette liste ne peut être filtrée que par un statut à la fois.",
         "searchPlaceholder": "Rechercher des connexions",
         "status": {
-          "paused": "En pause",
-          "syncing": "Synchronisation"
+          "paused": "En pause"
         },
         "title": "Connexions PSA",
         "allOrgs": "Toutes les orgs",
@@ -1504,26 +1503,21 @@
       },
       "PsaTicketList": {
         "empty": {
-          "noMatches": "Aucun ticket ne correspond à votre recherche ou à vos filtres.",
           "noMatchesOnPage": "Aucun billet de cette page ne correspond à votre recherche. Les billets des autres pages ne sont pas inclus dans la recherche.",
           "noTickets": "Aucun billet d’alerte pour le moment. Activez les billets d’alerte sur la connexion ConnectWise Manage associée.",
           "title": "Aucun ticket PSA"
-        },
-        "filters": {
-          "allStatuses": "Tous les statuts",
-          "statusFilterLabel": "État du billet"
         },
         "headers": {
           "linkedAlert": "Alerte liée",
           "ticket": "Ticket",
           "updated": "Mise à jour"
         },
+        "sortNotHere": "Les billets modifiés le plus récemment sont en premier. Cette liste ne peut pas encore être triée autrement.",
+        "filterNotHere": "Cette liste ne peut être filtrée que par un statut à la fois.",
         "searchPlaceholder": "Rechercher des tickets",
         "searchPagePlaceholder": "Rechercher dans cette page",
         "ticketCount": "{{filtered}} de {{total}} tickets",
         "ticketCountOnPage": "{{filtered}} de {{shown}} billets sur cette page",
-        "ticketTotal_one": "{{count}} billet",
-        "ticketTotal_other": "{{count}} billets",
         "title": "Billets d’alerte",
         "unlinked": "Non lié",
         "notCreated": "Non créé",
@@ -2232,7 +2226,6 @@
         "noEntries": "Aucune participation",
         "billable": "Facturable",
         "rate": "Taux",
-        "selectEntry": "Sélectionner l’entrée {{entry}}",
         "selectDay": "Tout sélectionner du {{day}}",
         "selectWeek": "Sélectionner toutes les entrées de la semaine qui peuvent être approuvées",
         "selectRunning": "Ce minuteur est encore en cours. Arrêtez-le pour approuver l’entrée.",
@@ -2352,7 +2345,12 @@
           "templateDeleted": "Modèle « {{name}} » supprimé"
         },
         "builtIn": "Intégré",
-        "loading": "Chargement des modèles SNMP...",
+        "custom": "Personnalisé",
+        "source": "Origine",
+        "builtInNote": "Les modèles intégrés ne peuvent être ni modifiés ni supprimés. Ouvrez-en un pour voir ce qu’il lit.",
+        "object": "modèles SNMP",
+        "searchPlaceholder": "Rechercher par nom, fournisseur ou type d’appareil",
+        "filterNotHere": "Cette liste ne peut être filtrée que par une origine à la fois.",
         "title": "Modèles SNMP",
         "templatesAvailable": "{{count}} modèles disponibles",
         "addTemplate": "Ajouter un modèle",
@@ -2570,8 +2568,6 @@
         "serviceNamePlaceholder": "p. ex. Spooler",
         "rebootWarning": "Les appareils sélectionnés redémarrent immédiatement dès que cette exécution est transmise. Les sessions actives prennent fin et le travail non enregistré est perdu.",
         "targetsHeading": "Appareils à corriger",
-        "selectAll": "Tout sélectionner",
-        "selectNone": "Vider la sélection",
         "selectedCount": "{{selected}} appareils sélectionnés sur {{total}}",
         "noTargets": "Sélectionnez au moins un appareil pour poursuivre.",
         "osIncompatibleNotice": "{{count}} appareils ne peuvent pas exécuter ce script et ont été exclus. Il ne prend en charge que {{os}}.",
@@ -3202,8 +3198,7 @@
           "upstreamInvalidResponse": "Le service de soutien a répondu de manière inattendue. Veuillez réessayer.",
           "rateLimited": "Trop de demandes. Veuillez attendre quelques minutes et réessayer.",
           "invalidBody": "Veuillez remplir l’objet et le message.",
-          "sendFailed": "Impossible d’envoyer une demande de soutien. Veuillez réessayer.",
-          "requestFailed": "Échec de la demande de soutien"
+          "sendFailed": "Impossible d’envoyer une demande de soutien. Veuillez réessayer."
         },
         "title": "Communiquer avec le soutien",
         "sendingAs": "Envoi en tant que",
@@ -3431,6 +3426,7 @@
   },
   "list": {
     "selection": {
+      "selectAll": "Tout sélectionner",
       "selectPage": "Tout sélectionner sur cette page",
       "selectRow": "Sélectionner {{name}}",
       "selectAllMatching": "Sélectionner les {{formatted}} résultats correspondants",

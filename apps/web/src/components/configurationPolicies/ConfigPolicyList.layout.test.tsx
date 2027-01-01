@@ -43,7 +43,7 @@ describe('ConfigPolicyList layout', () => {
     const card = (id: string) => within(cards.getByTestId(`config-policies-cards-card-${id}`));
 
     expect(card('p2').getByRole('link', { name: 'Laptops' })).toHaveAttribute('href', '/configuration-policies/p2');
-    expect(card('p2').getByRole('link', { name: 'HQ' })).toHaveAttribute('href', '/settings/sites/s1');
+    expect(card('p2').getByRole('link', { name: 'HQ' })).toHaveAttribute('href', '/sites/s1');
     expect(card('p2').getByRole('link', { name: 'Acme' })).toHaveAttribute('href', '/organizations/o1');
     expect(card('p2').getByText('Inactive')).toBeInTheDocument();
     expect(card('p2').getByText('Monitors')).toBeInTheDocument();
