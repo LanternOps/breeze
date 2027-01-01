@@ -141,8 +141,8 @@
         "priceBookGaps": "{{count}} katalog satırı sözleşme anlık görüntüsündeki fiyattan faturalandırıldı — katalogda {{currency}} fiyatı yok: {{lines}}",
         "draftDeleted": "Taslak silindi",
         "skipped": {
-          "already_billed": "Fatura oluşturulmadı — bu faturalama dönemi zaten faturalandı.",
-          "not_due": "Fatura oluşturulmadı — bu sözleşmenin faturalama zamanı henüz gelmedi.",
+          "already_billed": "Fatura oluşturulmadı — bu faturalandırma dönemi zaten faturalandı.",
+          "not_due": "Fatura oluşturulmadı — bu sözleşmenin faturalandırma zamanı henüz gelmedi.",
           "renewal_pending": "Fatura oluşturulmadı — bu sözleşme bitiş tarihini geçti ve yenilenmeyi bekliyor.",
           "expired": "Fatura oluşturulmadı — bu sözleşmenin süresi doldu.",
           "unknown": "Bu sözleşme için fatura oluşturulmadı."
@@ -166,7 +166,7 @@
         "renewal": "“{{name}}” bitiş tarihine ({{date}}) ulaştı ve yenilenmeyi bekliyor. Yenilenene kadar fatura oluşturulmaz.",
         "expires": "“{{name}}” bitiş tarihine ({{date}}) ulaştı, bu nedenle faturalandırılacak dönem kalmadı. Fatura oluşturulmaz ve sözleşme süresi dolmuş olarak işaretlenir.",
         "noLines": "“{{name}}” sözleşmesinde faturalandırılacak satır yok, bu nedenle fatura oluşturulmaz.",
-        "unknown": "“{{name}}” için vadesi gelen fatura oluşturulsun mu? Sayfada sonraki faturalama tarihi görünmüyor.",
+        "unknown": "“{{name}}” için vadesi gelen fatura oluşturulsun mu? Sayfada sonraki faturalandırma tarihi görünmüyor.",
         "confirm": "Fatura oluştur"
       },
       "documents": {
@@ -268,7 +268,7 @@
         "allowanceRequired": "Dahil edilen bir miktar girin; fazlasını faturalandırıyorsanız bir fiyat da girin.",
         "deviceRoles": "Cihaz rolleri (rolü bunlardan biri olan cihazlar faturalandırılır)",
         "deviceRolesRequired": "En az bir rol seçin.",
-        "deviceGroup": "Cihaz grubu (üyeleri faturalandırılır; dinamik gruplar faturalama sırasında değerlendirilir)",
+        "deviceGroup": "Cihaz grubu (üyeleri faturalandırılır; dinamik gruplar faturalandırma sırasında değerlendirilir)",
         "selectGroup": "Bir grup seçin",
         "deviceGroupRequired": "Bir grup seçin.",
         "deviceGroupsLoadFailed": "Bu kuruluşun cihaz grupları yüklenemedi.",
@@ -284,7 +284,7 @@
         "clearCatalogLink": "Katalog bağlantısını temizle",
         "searchCatalog": "Katalogda ara…",
         "taxable": "Vergiye tabi",
-        "quantityResolvedAutomatically": "Miktar, faturalama sırasında otomatik olarak çözümlenir.",
+        "quantityResolvedAutomatically": "Miktar, faturalandırma sırasında otomatik olarak çözümlenir.",
         "lineTotal": "Satır toplamı: {{total}}",
         "addLine": "Satır ekle",
         "noPriceInCurrency": "Bu öğenin {{currency}} fiyatı yok — katalogda bir fiyat ekleyin ya da katalog bağlantısını temizleyip manuel bir satır girin.",
@@ -437,7 +437,7 @@
       "loadMore": "Daha fazla yükle",
       "shownSoFar": "Şimdiye kadar gösterilen sözleşmeler: {{shown}}. Daha fazlası var.",
       "emptyTitle": "Para birimi uyuşmazlığı yok",
-      "emptyBody": "Her sözleşme, kuruluşunun faturalama para biriminde kayıtlı.",
+      "emptyBody": "Her sözleşme, kuruluşunun faturalandırma para biriminde kayıtlı.",
       "eligible": "Değiştirilmeye hazır",
       "currencyPair": "{{contractCurrency}} → {{orgCurrency}}",
       "blockingDrafts": "{{count}} taslak fatura",
@@ -449,13 +449,13 @@
         "organization": "Kuruluş",
         "status": "Durum",
         "currencies": "Sözleşme → kuruluş",
-        "nextBilling": "Sonraki faturalama",
+        "nextBilling": "Sonraki faturalandırma",
         "eligibility": "Değiştirme uygunluğu"
       },
       "reason": {
         "STATUS_NOT_ACTIVE": "Etkin değil — yalnızca etkin sözleşmelerin para birimi değiştirilebilir",
         "ORPHANED_CONTRACT_SOURCE": "Sözleşme kaynaklı fatura satırları ilişkilendirilemiyor",
-        "ORPHANED_BILLING_PERIOD": "Bir faturalama döneminin erişilebilir faturası yok",
+        "ORPHANED_BILLING_PERIOD": "Bir faturalandırma döneminin erişilebilir faturası yok",
         "BROKEN_CONTRACT_LINEAGE": "Fatura soy zinciri kontrolü başarısız oldu",
         "UNBILLED_MONETARY_ROWS": "Taslak faturalar bu sözleşmede faturalanan tutarları hâlâ tutuyor"
       },
@@ -467,7 +467,7 @@
       },
       "dialog": {
         "title": "Sözleşme para birimini değiştir",
-        "description": "Bu sözleşme {{currency}} ile faturalanıyor. Para birimi değişikliği yalnızca gelecekteki faturaları etkiler; düzenlenmiş faturalar ve geçmiş faturalama dönemleri asla değiştirilmez.",
+        "description": "Bu sözleşme {{currency}} ile faturalanıyor. Para birimi değişikliği yalnızca gelecekteki faturaları etkiler; düzenlenmiş faturalar ve geçmiş faturalandırma dönemleri asla değiştirilmez.",
         "currencyLabel": "Yeni para birimi",
         "modeLegend": "Sözleşme satırlarına ne olacak",
         "modeClear": "Tüm sözleşme satırlarını kaldır",
@@ -479,7 +479,7 @@
       },
       "blockers": {
         "UNBILLED_MONETARY_ROWS": "Önce bu taslak faturaları düzenleyin veya silin — hâlâ bu sözleşmeye ait tutarlar taşıyorlar:",
-        "ORPHANED_BILLING_PERIOD": "Bu faturalama dönemlerinin erişilebilir bir faturası yok. Para birimini değiştirmeden önce çözün:",
+        "ORPHANED_BILLING_PERIOD": "Bu faturalandırma dönemlerinin erişilebilir bir faturası yok. Para birimini değiştirmeden önce çözün:",
         "ORPHANED_CONTRACT_SOURCE": "Sözleşme kaynaklı bu fatura satırları bir sözleşmeye atfedilemiyor. Para birimini değiştirmeden önce çözün:",
         "BROKEN_CONTRACT_LINEAGE": "Bu faturalar için fatura soy zinciri kontrolü başarısız oldu. Para birimini değiştirmeden önce çözün:"
       },
@@ -534,7 +534,7 @@
         "namePlaceholder": "ör. Ana Hizmet Sözleşmesi",
         "description": "Açıklama",
         "descriptionPlaceholder": "Bu şablonun isteğe bağlı özeti",
-        "scope": "Mülkiyet",
+        "scope": "Sahiplik",
         "allOrganizations": "Tüm kuruluşlar",
         "partnerWide": "İş ortağı çapında şablon",
         "thisOrgOnly": "Yalnızca bu kuruluş",
@@ -638,7 +638,7 @@
         "carryCap": "Aktarım sınırı (saat; sınırsız için boş bırakın)",
         "alertPct": "Paketin bu %'si kullanıldığında uyar (isteğe bağlı)",
         "required": "Dahil saatleri ve ek saat başına fiyatı girin.",
-        "firstPeriod": "Saatler, henüz faturalanmamış ilk faturalama döneminden itibaren sayılır; taslak sözleşmede bu, etkinleştirildiğinde belirlenir. Öncesindeki süre her zamanki gibi faturalanır.",
+        "firstPeriod": "Saatler, henüz faturalanmamış ilk faturalandırma döneminden itibaren sayılır; taslak sözleşmede bu, etkinleştirildiğinde belirlenir. Öncesindeki süre her zamanki gibi faturalanır.",
         "midPeriodEdit": "Değişiklikler, mevcut açık döneme ({{start}} – {{end}}) dönem kapandığında uygulanır.",
         "midPeriodEditNoDates": "Değişiklikler, mevcut açık döneme dönem kapandığında uygulanır.",
         "onlyOne": "Bu kuruluşun zaten etkin bir saat paketi var. Yenisini eklemeden önce onu kullanımdan kaldırın."
@@ -654,7 +654,7 @@
       },
       "retire": {
         "title": "Saat paketini kullanımdan kaldır",
-        "message": "\"{{description}}\" faturalama geçmişine sahip olduğundan silinmek yerine kullanımdan kaldırılır. Yeni dönem yok; zaten faturalanmış dönemler yine de kapanır. Kapanmış dönemler sözleşmede kalır.",
+        "message": "\"{{description}}\" faturalandırma geçmişine sahip olduğundan silinmek yerine kullanımdan kaldırılır. Yeni dönem yok; zaten faturalanmış dönemler yine de kapanır. Kapanmış dönemler sözleşmede kalır.",
         "confirm": "Paketi kullanımdan kaldır",
         "toast": "Saat paketi kullanımdan kaldırıldı"
       },

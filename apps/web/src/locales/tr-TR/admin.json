@@ -53,12 +53,12 @@
       "confirm": {
         "approveTitle": "Silme işlemi onaylansın mı?",
         "rejectTitle": "Silinmesi reddedilsin mi?",
-        "approveDescription": "Onaylandığında bu hesap silinmek üzere sıraya alınır. Gerçek silme işlemi bant dışında gerçekleştirilir; isteği aldıktan sonra kullanıcı arayüzünden bunu geri alamazsınız.",
+        "approveDescription": "Onaylandığında bu hesap silinmek üzere sıraya alınır. Silme işlemi arka planda ayrıca yapılır; istek işleme alındıktan sonra bunu kullanıcı arayüzünden geri alamazsınız.",
         "rejectDescription": "Reddetmek isteği iptal eder. Kullanıcıya, isteğinin neden reddedildiğini açıklayan notunuz e-postayla gönderilecektir.",
         "emailLabel": "Onaylamak için kullanıcının e-posta adresini yazın",
         "noteLabel": "Not",
         "optionalSuffix": "(isteğe bağlı)",
-        "approvePlaceholder": "Denetim günlüğü için isteğe bağlı dahili içerik…",
+        "approvePlaceholder": "Denetim günlüğü için isteğe bağlı dahili bağlam…",
         "rejectPlaceholder": "Neden reddediyorsunuz? Bu kullanıcıya e-postayla gönderilir.",
         "approve": "Onayla",
         "reject": "Reddet"
@@ -66,7 +66,7 @@
     },
     "accountDeletionRequestsList": {
       "title": "Hesap silme talepleri",
-      "description": "Kiracınızda Breeze hesaplarını silmek isteyen kullanıcılar. Bunları işlenmek üzere sıraya koymayı onaylayın veya nedenini açıklayan bir notla reddedin.",
+      "description": "Kiracınızda Breeze hesaplarını silmek isteyen kullanıcılar. Talepleri işlenmek üzere sıraya almak için onaylayın veya nedenini açıklayan bir notla reddedin.",
       "object": "hesap silme talepleri",
       "filterLabel": "Duruma göre filtrele",
       "refresh": "Yenile",
@@ -78,36 +78,36 @@
       },
       "unauthorized": {
         "title": "İzin verilmiyor",
-        "prefix": "Şunlara sahip değilsiniz:\nHesap silme isteklerini incelemek için ",
-        "suffix": "izni gerekiyor."
+        "prefix": "Hesap silme taleplerini incelemek için gereken",
+        "suffix": "iznine sahip değilsiniz."
       },
       "empty": {
-        "title": "{{status}} istek yok",
-        "description": "Hepiniz hazırsınız."
+        "title": "Bu durumda talep yok: {{status}}",
+        "description": "Bekleyen işiniz yok."
       },
       "table": {
         "user": "Kullanıcı",
         "organization": "Kuruluş",
-        "requested": "İstendi",
+        "requested": "Talep tarihi",
         "processBy": "Son işlem tarihi",
         "reason": "Neden",
         "status": "Durum"
       },
-      "sortNotHere": "En yeni talepler en üsttedir ve sıralanamaz.",
+      "sortNotHere": "Talepler en yeniden en eskiye doğru listelenir ve sıralaması değiştirilemez.",
       "noReasonGiven": "Neden belirtilmedi",
       "review": "İncele",
       "reviewOf": "İncele: {{name}} kişisinin talebi",
       "reviewOne": "İncele: talep"
     },
     "orgConnectedAppsPage": {
-      "title": "Bağlantılı uygulamalar (kurum çapında)",
+      "title": "Bağlantılı uygulamalar (kuruluş çapında)",
       "description": {
-        "prefix": "Kullanıcıların içinde bulunduğu AI istemcileri",
+        "prefix": "Şu kuruluştaki kullanıcıların yetki verdiği yapay zeka istemcileri:",
         "yourOrganization": "kuruluşunuz",
-        "suffix": "yetkilendirdik. Her etkin izni anında iptal etmek için herhangi bir müşteriyi engelleyin."
+        "suffix": "— Etkin izinlerin tümünü hemen iptal etmek için istediğiniz istemciyi engelleyin."
       },
       "refresh": "Yenile",
-      "retry": "Tekrar deneyin",
+      "retry": "Yeniden dene",
       "noOrg": "Bağlı uygulamalarını görüntülemek için kuruluş değiştiriciden bir kuruluş seçin.",
       "thisOrganization": "bu kuruluş",
       "errors": {
@@ -115,32 +115,32 @@
         "requestFailed": "İstek başarısız oldu ({{status}})"
       },
       "toast": {
-        "blockFailed": "Blok başarısız oldu",
-        "blocked": "{{name}} kuruluş için engellendi. Kullanıcılar kendi belirteçlerinin TTL'si (≤15 dakika) dahilinde oturumu kapatacaktır.",
+        "blockFailed": "Engelleme başarısız oldu",
+        "blocked": "{{name}} kuruluş için engellendi. Kullanıcıların oturumu, belirteçlerinin geçerlilik süresi (TTL, ≤15 dk) içinde kapanır.",
         "unblockFailed": "Engellemeyi kaldırma başarısız oldu",
         "unblocked": "{{name}} engellemesi kaldırıldı. Belirteçlerin yeniden verilmesinden önce kullanıcıların yeniden yetkilendirme yapması gerekir."
       },
       "unauthorized": {
         "title": "İzin verilmiyor",
-        "prefix": "Şunlara sahip değilsiniz:\nKuruluş çapında bağlı uygulama bloklarını yönetmek için ",
-        "suffix": "izni gereklidir."
+        "prefix": "Kuruluş çapındaki bağlı uygulama engellerini yönetmek için gereken",
+        "suffix": "iznine sahip değilsiniz."
       },
       "empty": {
-        "title": "Henüz yetkili müşteri yok",
+        "title": "Henüz yetkili istemci yok",
         "description": "Bu kuruluştaki bir kullanıcı bir MCP istemcisine yetki verdiğinde, burada görünecektir."
       },
       "table": {
         "app": "Uygulama",
         "activeUsers": "Etkin kullanıcılar",
-        "lastUsed": "Son kullanılan",
+        "lastUsed": "Son kullanım",
         "status": "Durum",
         "actions": "Eylemler"
       },
-      "everUsers": "{{count}} hiç",
+      "everUsers": "toplam {{count}}",
       "blockReasonTitle": "Neden: {{reason}}",
       "status": {
         "blocked": "Engellendi",
-        "until": "{{time}} tarihine kadar",
+        "until": "bitiş: {{time}}",
         "allowed": "İzin verildi"
       },
       "actions": {
@@ -149,26 +149,26 @@
       },
       "blockDialog": {
         "title": "{{name}} engellensin mi?",
-        "descriptionPrefix": "Bu engeller",
-        "descriptionMiddle": "her kullanıcı için",
-        "descriptionSuffix": "Tüm etkin hibeler ve yenileme belirteçleri derhal iptal edilir. Kullanıcılar, erişim belirteci TTL'sinde (~15 dakika) bir oturum kapatma göreceklerdir. Engellemeyi kaldırana kadar yeniden yetkilendiremezler.\nŞu anda yetkili ",
-        "authorizedUsers": "kullanıcı var; bu kullanıcılar bu uygulamaya erişimlerini kaybedecekler.",
-        "authorizedUsers_one": "kullanıcısı şu anda yetkili; bu uygulamaya erişimi kaybedecek.\nŞu anda yetkili ",
-        "authorizedUsers_other": "kullanıcılar — bu uygulamaya erişimlerini kaybedecekler.",
+        "descriptionPrefix": "Engellenecek uygulama:",
+        "descriptionMiddle": "— tüm kullanıcılarıyla etkilenecek kuruluş:",
+        "descriptionSuffix": "Tüm etkin izinler ve yenileme belirteçleri hemen iptal edilir. Kullanıcıların oturumu, erişim belirtecinin geçerlilik süresi (TTL, ~15 dk) içinde kapanır. Siz engellemeyi kaldırana kadar yeniden yetki veremezler.",
+        "authorizedUsers": "kullanıcı şu anda yetkili; bu uygulamaya erişimlerini kaybedecekler.",
+        "authorizedUsers_one": "kullanıcı şu anda yetkili; bu uygulamaya erişimini kaybedecek.",
+        "authorizedUsers_other": "kullanıcı şu anda yetkili; bu uygulamaya erişimlerini kaybedecekler.",
         "reason": "Neden",
-        "reasonPlaceholder": "Satıcı risk incelemesi, şüpheli uzlaşma, politika değişikliği…",
+        "reasonPlaceholder": "Tedarikçi risk incelemesi, güvenlik ihlali şüphesi, politika değişikliği…",
         "blockOrgWide": "Kuruluş çapında engelle"
       },
       "unblockDialog": {
         "title": "{{name}} engellemesi kaldırılsın mı?",
-        "descriptionPrefix": "Bu kuruluştaki kullanıcılar yetki verebilecek\nTekrar ",
-        "descriptionSuffix": ". Mevcut izinler iptal edilmiş durumda; her kullanıcının OAuth akışı üzerinden yeniden oturum açması gerekiyor.",
+        "descriptionPrefix": "Bu kuruluştaki kullanıcılar şu uygulamaya yeniden yetki verebilecek:",
+        "descriptionSuffix": "— Mevcut izinler iptal edilmiş olarak kalır; her kullanıcının OAuth akışı üzerinden yeniden oturum açması gerekir.",
         "unblock": "Engellemeyi kaldır"
       }
     },
     "quarantinedDevices": {
       "title": "Karantinaya Alınmış Cihazlar",
-      "description": "Süresi dolmuş veya geçersiz mTLS sertifikaları nedeniyle karantinaya alınan cihazlar. Sertifikaların yeniden verilmesini onaylayın veya kullanımdan kaldırmayı reddedin.",
+      "description": "Süresi dolmuş veya geçersiz mTLS sertifikaları nedeniyle karantinaya alınan cihazlar. Sertifikaları yeniden vermek için onaylayın veya cihazı hizmet dışı bırakmak için reddedin.",
       "refresh": "Yenile",
       "success": {
         "approve": "{{hostname}} onaylandı.",
@@ -186,7 +186,7 @@
       },
       "table": {
         "agentId": "Aracı Kimliği",
-        "quarantinedAt": "Karantinaya Alındı",
+        "quarantinedAt": "Karantinaya Alınma Tarihi",
         "reason": "Neden"
       },
       "actions": {
@@ -195,27 +195,27 @@
       },
       "denyDialog": {
         "title": "Cihazı Reddet",
-        "descriptionPrefix": "Reddetmek istediğinizden emin misiniz?",
-        "descriptionSuffix": "Bu, cihazın kullanımdan kalıcı olarak çıkarılmasına ve sertifikasının iptal edilmesine neden olacaktır. Aracı raporlamayı durduracak ve cihaz artık yönetilmeyecek.",
+        "descriptionPrefix": "Bu cihazı reddetmek istediğinizden emin misiniz:",
+        "descriptionSuffix": "Bu, cihazı kalıcı olarak hizmet dışı bırakır ve sertifikasını iptal eder. Aracı rapor göndermeyi durdurur ve cihaz artık yönetilmez.",
         "cancel": "İptal",
-        "confirm": "Reddet ve Hizmetten Çıkarma"
+        "confirm": "Reddet ve hizmet dışı bırak"
       }
     },
     "thirdPartyCatalog": {
       "title": "Üçüncü Taraf Paket Kataloğu",
-      "description": "winget tarafından aracılarda tespit edilen üçüncü taraf yazılımlar için Breeze seçilmiş meta veriler.",
-      "scopeNote": "Bu katalog, bir cihazın bildirdiği üçüncü taraf yaması için yalnızca kolay bir ad, satıcı, kategori ve varsayılan önem derecesi sağlar. Hangi uygulamaların güncelleneceğine karar vermez ve burada listelenmeyen uygulamalar yine de Yamalar bölümünde görünür. Güncellemeler, bir yapılandırma politikasının yama kaynaklarından, bir güncelleme halkasından ve winget, Chocolatey veya Homebrew'un cihazda bildirdiklerinden gelir. Kullanıcı başına winget kurulumları algılanır ancak asla yükseltilmez.",
+      "description": "winget tarafından aracılarda algılanan üçüncü taraf yazılımlar için Breeze'in derlediği meta veriler.",
+      "scopeNote": "Bu katalog, bir cihazın bildirdiği üçüncü taraf yaması için yalnızca kolay bir ad, üretici, kategori ve varsayılan önem derecesi sağlar. Hangi uygulamaların güncelleneceğine karar vermez ve burada listelenmeyen uygulamalar yine de Yamalar bölümünde görünür. Güncellemeler, bir yapılandırma politikasının yama kaynaklarından, bir güncelleme halkasından ve winget, Chocolatey veya Homebrew'un cihazda bildirdiklerinden gelir. Kullanıcı başına winget kurulumları algılanır ancak asla yükseltilmez.",
       "totalEntries": "Toplam giriş:",
       "refresh": "Yenile",
       "addPackage": "Paket ekle",
-      "searchPlaceholder": "Ada, satıcıya veya winget kimliğine göre arayın…",
-      "breezeTestedOnly": "Breeze-yalnızca test edildi",
-      "breezeTested": "Breeze-test edildi",
+      "searchPlaceholder": "Ada, üreticiye veya winget kimliğine göre arayın…",
+      "breezeTestedOnly": "Yalnızca Breeze tarafından test edilenler",
+      "breezeTested": "Breeze tarafından test edildi",
       "filterUnsupported": "Bu liste yalnızca Breeze tarafından test edilme durumuna göre filtrelenebilir.",
       "dismiss": "Kapat",
       "object": "katalog girişleri",
       "empty": "Katalogda henüz giriş yok.",
-      "sortNotHere": "Katalog her zaman önce satıcıya, sonra pakete göre sıralanır.",
+      "sortNotHere": "Katalog her zaman önce üreticiye, sonra pakete göre sıralanır.",
       "deleteDialog": {
         "title": "{{name}} katalogdan silinsin mi?",
         "message": "{{name}} ({{packageId}}) bu sunucudaki tüm müşteriler için kaldırılır. Yamaları, bu kaydın verdiği adı ve önem derecesini kaybeder."
@@ -227,7 +227,7 @@
       },
       "notice": {
         "testComplete": "Test tamamlandı — {{summary}}",
-        "testQueued": "Test {{name}} için sıraya alındı. Sonuç için oylama…",
+        "testQueued": "{{name}} için test sıraya alındı. Sonuç bekleniyor…",
         "deleted": "{{name}} katalogdan silindi."
       },
       "testDialog": {
@@ -238,14 +238,14 @@
       "platformAdmin": {
         "title": "Platform yöneticisi erişimi gerekli",
         "prefix": "Üçüncü taraf kataloğu Breeze platform yöneticileri tarafından yönetilmektedir. Hesabınız",
-        "role": "bir kuruluş/iş ortağı yöneticisi",
-        "suffix": ", seçilmiş kataloğu normal yama akışları aracılığıyla görüntüleyebilir ancak doğrudan düzenleyemez."
+        "role": "kuruluş/iş ortağı yöneticisi",
+        "suffix": "seçilmiş kataloğu normal yama akışları aracılığıyla görüntüleyebilir ancak doğrudan düzenleyemez."
       },
       "table": {
-        "vendor": "Satıcı",
+        "vendor": "Üretici",
         "package": "Paket",
         "wingetId": "Winget Kimliği",
-        "severity": "Önem",
+        "severity": "Önem derecesi",
         "status": "Durum",
         "lastTest": "Son test"
       },
@@ -259,14 +259,14 @@
       "test": {
         "running": "çalışıyor…",
         "versionTitle": "v{{version}}",
-        "pass": "geçer",
+        "pass": "başarılı",
         "fail": "başarısız",
         "inconclusive": "sonuçsuz",
         "skipped": "atlandı"
       },
       "actions": {
-        "retest": "Yeniden test edin",
-        "runSmokeTest": "Duman testini çalıştırın",
+        "retest": "Yeniden test et",
+        "runSmokeTest": "Duman testini çalıştır",
         "edit": "Düzenle",
         "editRow": "Düzenle: {{name}}",
         "delete": "Sil"
@@ -283,10 +283,10 @@
       "saved": "{{name}} kaydedildi.",
       "fields": {
         "packageId": "Winget paket kimliği",
-        "vendor": "Satıcı",
-        "friendlyName": "Kolay isim",
+        "vendor": "Üretici",
+        "friendlyName": "Kolay ad",
         "defaultSeverity": "Varsayılan önem derecesi",
-        "breezeTested": "Breeze-test edildi",
+        "breezeTested": "Breeze tarafından test edildi",
         "homepageUrl": "Ana Sayfa URL'si",
         "notes": "Notlar"
       },
@@ -311,35 +311,35 @@
     "userDevicesPage": {
       "title": "Güvenilir cihazlar",
       "backToUsers": "Kullanıcılara geri dön",
-      "retry": "Tekrar deneyin",
+      "retry": "Yeniden dene",
       "unknownDevice": "Bilinmeyen cihaz",
       "thisUser": "bu kullanıcı",
       "blockThisDevice": "Bu cihazı engelle",
       "empty": "Bu kullanıcının eşleştirilmiş cihazı yok.",
-      "auditLink": "İlgili denetim etkinliklerine bakın\nOnayların, oturum açma işlemlerinin ve engellemelerin tam geçmişi için ",
-      "auditSuffix": ".",
+      "auditLink": "İlgili denetim olaylarını görüntüleyin",
+      "auditSuffix": "— onayların, oturum açma işlemlerinin ve engellemelerin tam geçmişi için.",
       "errors": {
         "missingUserId": "Kullanıcı kimliği eksik",
         "requestFailed": "İstek başarısız oldu ({{status}})",
         "network": "Ağ hatası"
       },
       "toast": {
-        "blockFailed": "Bloklama başarısız oldu",
-        "blocked": "Cihaz engellendi. {{name}}, yeniden eşleştirilene kadar artık bu cihazdan onay veremez."
+        "blockFailed": "Engelleme başarısız oldu",
+        "blocked": "Cihaz engellendi. {{name}}, yeniden eşleştirme yapana kadar artık bu cihazdan onay veremez."
       },
       "unauthorized": {
         "title": "İzin verilmiyor",
         "description": "Bu kullanıcıyı yönetme izniniz yok. Kuruluş veya iş ortağı yöneticisi olarak oturum açtığınızdan ve bu kullanıcının kiracınızda olduğundan emin olun."
       },
       "description": {
-        "prefix": "Şununla eşleştirilen mobil cihazlar:",
-        "suffix": "Bir aygıtın engellenmesi, aygıtın push belirteçlerini temizler ve yeniden eşleştirmeyi zorunlu kılar."
+        "prefix": "Şu kullanıcının eşleştirdiği mobil cihazlar:",
+        "suffix": "Bir cihazın engellenmesi, cihazın push belirteçlerini temizler ve yeniden eşleştirmeyi zorunlu kılar."
       },
       "selfWarning": {
         "prefix": "Bu",
-        "own": "sizin",
-        "middle": "hesabı. Kullanım",
-        "suffix": "kendi cihazlarınızı yönetmek için — yönetici bloğu kendini hedefleyemez."
+        "own": "kendi",
+        "middle": "hesabınız. Şu sayfayı kullanın:",
+        "suffix": "— kendi cihazlarınızı oradan yönetin; yönetici engeli kendi hesabınıza uygulanamaz."
       },
       "status": {
         "active": "Etkin",
@@ -348,25 +348,25 @@
       "fields": {
         "platform": "Platform",
         "appVersion": "uygulama {{version}}",
-        "lastActive": "Son etkin",
+        "lastActive": "Son etkinlik",
         "paired": "Eşleştirildi",
         "blocked": "Engellendi",
         "installId": "Kurulum Kimliği"
       },
       "blockDialog": {
         "title": "Cihazı engelle",
-        "descriptionPrefix": "Bu engelleyecektir",
-        "descriptionMiddle": "için",
+        "descriptionPrefix": "Engellenecek cihaz:",
+        "descriptionMiddle": "— kullanıcı:",
         "descriptionSuffix": "Push belirteçleri hemen silinir ve kullanıcının telefonundan herhangi bir şeyi onaylamadan önce yeniden eşleştirme yapması gerekir.",
         "reason": "Neden",
-        "reasonPlaceholder": "Telefon kayboldu, çalışan gemiden çıkarıldı, şüpheli güvenlik ihlali…",
+        "reasonPlaceholder": "Telefon kayboldu, çalışan işten ayrıldı, güvenlik ihlali şüphesi…",
         "reasonRequired": "Denetim günlüğü için bir neden gereklidir.",
         "blockDevice": "Cihazı engelle"
       }
     },
     "llmProviderCatalog": {
       "title": "LLM Sağlayıcı Kataloğu",
-      "description": "Ortakların yapay zeka trafiğini yönlendirebileceği, platform tarafından onaylanmış uç noktalar.",
+      "description": "İş ortaklarının yapay zeka trafiğini yönlendirebileceği, platform tarafından onaylanmış uç noktalar.",
       "totalEntries": "Toplam kayıt:",
       "refresh": "Yenile",
       "addEntry": "Sağlayıcı ekle",
@@ -377,7 +377,7 @@
       "platformAdmin": {
         "title": "Platform yöneticisi erişimi gerekli",
         "prefix": "LLM sağlayıcı kataloğu Breeze platform yöneticileri tarafından yönetilir. Hesabınız",
-        "role": "bir kuruluş/ortak yöneticisi",
+        "role": "kuruluş/iş ortağı yöneticisi",
         "suffix": "onu doğrudan görüntüleyemez veya düzenleyemez."
       },
       "errors": {
@@ -401,12 +401,12 @@
         "delisted": "Listeden kaldırıldı"
       },
       "table": {
-        "slug": "Slug",
+        "slug": "Kısa ad",
         "name": "Ad",
         "status": "Durum",
         "activeRevision": "Etkin revizyon",
         "revisions": "Revizyonlar",
-        "actions": "İşlemler"
+        "actions": "Eylemler"
       },
       "actions": {
         "expand": "Revizyonları göster",
@@ -419,7 +419,7 @@
       },
       "delistDialog": {
         "title": "{{name}} listeden kaldırılsın mı?",
-        "message": "{{name}} tüm ortaklar için seçim listesinden kalkar. Bunu zaten kullanan ortaklarda yapay zeka, başka bir uç nokta seçene kadar durur."
+        "message": "{{name}} tüm iş ortakları için seçim listesinden kalkar. Bunu zaten kullanan iş ortaklarında yapay zeka, başka bir uç nokta seçene kadar durur."
       },
       "revision": {
         "baseUrl": "Temel URL",
@@ -438,7 +438,7 @@
       "entryForm": {
         "title": "Sağlayıcı ekle",
         "fields": {
-          "slug": "Slug",
+          "slug": "Kısa ad",
           "name": "Ad",
           "notes": "Notlar"
         },
@@ -448,7 +448,7 @@
           "notes": "Bu sağlayıcı hakkında dahili notlar…"
         },
         "submit": "Sağlayıcı oluştur",
-        "cancel": "Vazgeç"
+        "cancel": "İptal"
       },
       "revisionForm": {
         "title": "\"{{name}}\" için revizyon ekle",
@@ -463,7 +463,7 @@
         },
         "modelMap": {
           "title": "Model eşleme ve fiyatlandırma",
-          "description": "Yalnızca eşlenen modeller ortaklar tarafından seçilebilir. Fiyatlar milyon belirteç başına sent cinsindendir.",
+          "description": "Yalnızca eşlenen modeller iş ortakları tarafından seçilebilir. Fiyatlar milyon belirteç başına sent cinsindendir.",
           "included": "Bu modeli dahil et",
           "providerModel": "Sağlayıcı model kimliği",
           "inputPrice": "Girdi",
@@ -472,7 +472,7 @@
           "cacheWritePrice": "Önbellek yazma"
         },
         "submit": "Revizyon oluştur",
-        "cancel": "Vazgeç",
+        "cancel": "İptal",
         "errors": {
           "noModelsMapped": "Bir revizyon oluşturmadan önce en az bir modeli eşleyin.",
           "priceMissing": "Her fiyatı tam sayı olarak sent cinsinden girin. Yalnızca model ücretsizse 0 yazın."
@@ -484,26 +484,26 @@
         "apiKeyLabel": "Test API anahtarı",
         "apiKeyPlaceholder": "Geçici bir test anahtarı yapıştırın",
         "submit": "Çalıştır",
-        "cancel": "Vazgeç",
+        "cancel": "İptal",
         "running": "Çalışıyor…",
-        "passed": "Geçti",
+        "passed": "Başarılı",
         "failed": "Başarısız",
         "revision": "Revizyon"
       }
     },
     "aiKillSwitch": {
       "title": "Yapay Zeka Acil Durdurma Anahtarı",
-      "description": "Denetimsiz yapay zeka aracı etkinliği için platform genelinde acil durdurma. Bunu değiştirmek tüm iş ortaklarını aynı anda etkiler — bu, kiracı başına bir ayar değil, bir platform işlemidir.",
+      "description": "Gözetimsiz yapay zeka aracısı etkinliği için platform genelinde acil durdurma. Bunu değiştirmek tüm iş ortaklarını aynı anda etkiler — bu, kiracı başına bir ayar değil, bir platform işlemidir.",
       "refresh": "Yenile",
       "loading": "Acil durdurma anahtarı durumu yükleniyor…",
-      "impactNote": "Anahtarı kapatmak, tüm iş ortakları için denetimsiz yapay zeka eylemlerini yaklaşık 5 saniye içinde durdurur. Devam etmekte olan eylemler kesintiye uğramaz.",
+      "impactNote": "Anahtarı kapatmak, tüm iş ortakları için gözetimsiz yapay zeka eylemlerini yaklaşık 5 saniye içinde durdurur. Devam etmekte olan eylemler kesintiye uğramaz.",
       "platformAdmin": {
         "title": "Platform yöneticisi erişimi gerekli",
         "description": "Yapay zeka acil durdurma anahtarı, Breeze platform yöneticileri tarafından yönetilen platform genelinde bir kontroldür. Hesabınız bunu görüntüleyemez veya değiştiremez."
       },
       "status": {
-        "active": "Denetimsiz yapay zeka eylemleri etkin",
-        "killed": "Denetimsiz yapay zeka eylemleri durduruldu"
+        "active": "Gözetimsiz yapay zeka eylemleri etkin",
+        "killed": "Gözetimsiz yapay zeka eylemleri durduruldu"
       },
       "fields": {
         "epoch": "Epok",
@@ -514,21 +514,21 @@
       },
       "actions": {
         "kill": "Yapay zeka eylemlerini platform genelinde durdur",
-        "restore": "Yapay zeka eylemlerini geri yükle"
+        "restore": "Yapay zeka eylemlerini yeniden etkinleştir"
       },
       "confirm": {
         "killTitle": "Yapay zeka eylemleri platform genelinde durdurulsun mu?",
-        "killDescription": "Bu, Breeze'deki tüm iş ortakları için denetimsiz yapay zeka aracı etkinliğini hemen durdurur. Bunu yalnızca etkin bir olay için kullanın.",
-        "restoreTitle": "Yapay zeka eylemleri geri yüklensin mi?",
-        "restoreDescription": "Bu, Breeze'deki tüm iş ortakları için denetimsiz yapay zeka aracı etkinliğini yeniden etkinleştirir.",
+        "killDescription": "Bu, Breeze'deki tüm iş ortakları için gözetimsiz yapay zeka aracısı etkinliğini hemen durdurur. Bunu yalnızca devam eden bir olay için kullanın.",
+        "restoreTitle": "Yapay zeka eylemleri yeniden etkinleştirilsin mi?",
+        "restoreDescription": "Bu, Breeze'deki tüm iş ortakları için gözetimsiz yapay zeka aracısı etkinliğini yeniden etkinleştirir.",
         "reasonLabel": "Neden (denetim günlüğü için zorunlu)",
         "reasonPlaceholder": "Olayı veya bu değişikliğin nedenini açıklayın…",
         "killSubmit": "Yapay zeka eylemlerini durdur",
-        "restoreSubmit": "Yapay zeka eylemlerini geri yükle"
+        "restoreSubmit": "Yapay zeka eylemlerini yeniden etkinleştir"
       },
       "notice": {
         "killed": "Yapay zeka eylemleri platform genelinde durduruldu.",
-        "restored": "Yapay zeka eylemleri platform genelinde geri yüklendi."
+        "restored": "Yapay zeka eylemleri platform genelinde yeniden etkinleştirildi."
       },
       "errors": {
         "load": "Acil durdurma anahtarı durumu yüklenemedi",
@@ -572,11 +572,11 @@
         "scope": "Kapsam",
         "status": "Durum",
         "pausedReason": "Duraklatma nedeni",
-        "expires": "Bitiş",
+        "expires": "Bitiş tarihi",
         "budget": "Bütçe (sent/gün)",
         "tickMinutes": "Aralık (dk)",
         "assessmentsToday": "Bugünkü kontroller",
-        "partnerWide": "Tüm iş ortağı"
+        "partnerWide": "İş ortağı çapında"
       },
       "status": {
         "active": "Etkin",
@@ -642,9 +642,9 @@
           "email": "E-posta",
           "storage-backups": "Depolama ve yedeklemeler",
           "ai": "Yapay Zeka",
-          "billing": "Faturalama",
+          "billing": "Faturalandırma",
           "microsoft-365": "Microsoft 365",
-          "identity-sso": "Kimlik ve TOA",
+          "identity-sso": "Kimlik ve SSO",
           "remote-access": "Uzaktan erişim",
           "agent-releases": "Aracı sürümleri",
           "observability": "Gözlemlenebilirlik",
@@ -652,9 +652,9 @@
           "integrations": "Entegrasyonlar"
         },
         "probe": {
-          "checkNow": "Şimdi denetle",
-          "checking": "Denetleniyor…",
-          "failed": "Çalıştırıcı denetimi çalıştırılamadı.",
+          "checkNow": "Şimdi kontrol et",
+          "checking": "Kontrol ediliyor…",
+          "failed": "Çalıştırıcı kontrolü yapılamadı.",
           "notConfigured": "Çalıştırıcı URL'si ayarlanmamış.",
           "reachable": "Erişilebilir · {{ms}} ms",
           "unreachable": "Erişilemiyor",
@@ -684,7 +684,7 @@
         },
         "state": {
           "ok": "Tamam",
-          "stale": "Eski",
+          "stale": "Güncel değil",
           "missing": "Kalp atışı yok",
           "failing": "Başarısız"
         },
@@ -701,7 +701,7 @@
         "retry": "Yeniden dene"
       },
       "health": {
-        "coverage": "Yalnızca paylaşılan arka plan işleri: kuyruk sayıları ve zamanlanmış iş kalp atışları, Redis’ten okunur. Bu sekme genel bir karar göstermez. Süreç ve sunucu bazındaki sağlık /health/ready ve izleme katmanındadır.",
+        "coverage": "Yalnızca paylaşılan arka plan işleri: kuyruk sayıları ve zamanlanmış iş kalp atışları, Redis’ten okunur. Bu sekme genel bir karar göstermez. İşlem ve ana bilgisayar bazındaki sağlık bilgileri /health/ready adresinde ve izleme katmanındadır.",
         "loading": "Arka plan işi durumu yükleniyor…",
         "refresh": "Yenile",
         "never": "hiçbir zaman",
@@ -710,7 +710,7 @@
         },
         "status": {
           "operational": "Çalışıyor",
-          "degraded": "Bozulmuş",
+          "degraded": "Sorunlu",
           "unavailable": "Kullanılamıyor",
           "unknown": "Bilinmiyor",
           "disabled": "Devre dışı"
@@ -746,7 +746,7 @@
             "reconcile": "Bağlantı sağlığı uzlaştırıcısı",
             "digest": "Bağlantı sağlığı özeti"
           },
-          "kind": "Bağlantı denetimi: {{kind}}",
+          "kind": "Bağlantı kontrolü: {{kind}}",
           "lastRun": "Son çalışma: {{when}}",
           "failureStreak": "Arka arkaya hata: {{count}}"
         }
@@ -768,15 +768,15 @@
         "model": "Model",
         "status": "Durum",
         "thinking": "Düşünme",
-        "price": "MTok başına giriş / çıkış",
+        "price": "MTok başına girdi / çıktı",
         "offered": "Sunuluyor",
         "default": "Platform varsayılanı",
-        "actions": "İşlemler"
+        "actions": "Eylemler"
       },
       "lifecycle": {
         "available": "Kullanılabilir",
         "missing": "Eksik",
-        "retired": "Emekli"
+        "retired": "Kullanımdan kaldırıldı"
       },
       "thinkingMode": {
         "adaptive": "Uyarlanabilir",
@@ -796,11 +796,11 @@
         "generic": "Genel"
       },
       "drawer": {
-        "title": "{{name}} düzenle",
-        "prices": "Fiyatlar (milyon token başına ABD doları)",
+        "title": "{{name}} modelini düzenle",
+        "prices": "Fiyatlar (milyon belirteç başına ABD doları)",
         "storedPrice": "Kayıtlı: {{value}}",
         "priceChangeTitle": "Büyük fiyat değişikliğini onayla",
-        "priceChangeIntro": "Bu fiyatlar kayıtlı değerlerden 10 kattan fazla farklı. Birimi kontrol edin: milyon token başına dolar giriyorsunuz.",
+        "priceChangeIntro": "Bu fiyatlar kayıtlı değerlerden 10 kattan fazla farklı. Birimi kontrol edin: milyon belirteç başına dolar giriyorsunuz.",
         "priceChangeRow": "{{field}} ({{group}}): {{stored}} → {{next}}",
         "priceChangeConfirm": "Onayla ve kaydet",
         "priceChangeBack": "Geri dön",
@@ -808,34 +808,34 @@
         "priceGroupFast": "Hızlı mod",
         "fastPrices": "Hızlı mod fiyatları (isteğe bağlı)",
         "fastPricesHint": "Dört hızlı fiyatın tümü ayarlanana kadar hızlı mod seçilemez.",
-        "inputCentsPerM": "Giriş",
-        "outputCentsPerM": "Çıkış",
+        "inputCentsPerM": "Girdi",
+        "outputCentsPerM": "Çıktı",
         "cacheReadCentsPerM": "Önbellek okuma",
         "cacheWriteCentsPerM": "Önbellek yazma",
         "effort": "Efor düzeyleri",
         "thinkingDisplay": "Düşünme gösterimi",
         "fast": "Hızlı mod destekleniyor",
         "inferenceGeo": "Çıkarım bölgeleri",
-        "inferenceGeoHint": "Anthropic API'sine karşı doğrulanmış, virgülle ayrılmış değerler, örneğin us, global.",
+        "inferenceGeoHint": "Anthropic API'siyle doğrulanmış, virgülle ayrılmış değerler; örneğin us, global.",
         "minPlan": "Asgari plan",
         "allPlans": "Tüm planlar",
         "promptProfile": "İstem profili",
         "offered": "Platform anahtarında sunuluyor",
         "offeredHint": "Dört fiyatın tümü gerekir.",
         "isDefault": "Platform varsayılanı",
-        "defaultHint": "Yaklaşan özellik başına model çözümleyici için kaydedilir. O yayımlanana kadar dağıtım varsayılanı ANTHROPIC_MODEL veya yerleşik varsayılandan gelir.",
+        "defaultHint": "Yakında kullanıma sunulacak özellik bazlı model çözümleyici için kaydedilir. O yayımlanana kadar dağıtım varsayılanı ANTHROPIC_MODEL veya yerleşik varsayılandan gelir.",
         "defaultLocked": "Bu platform varsayılanıdır. Değiştirmek için başka bir modeli varsayılan yapın.",
         "save": "Kaydet",
         "cancel": "İptal"
       },
       "notice": {
         "saved": "Model kaydedildi.",
-        "refreshQueued": "Model yenileme kuyruğa alındı."
+        "refreshQueued": "Model yenileme sıraya alındı."
       },
       "errors": {
         "load": "Yapay zeka modelleri yüklenemedi.",
         "save": "Model kaydedilemedi.",
-        "refresh": "Model yenileme kuyruğa alınamadı.",
+        "refresh": "Model yenileme sıraya alınamadı.",
         "invalidRates": "Dört fiyatı da negatif olmayan sayılar olarak girin veya dördünü de boş bırakın."
       },
       "variants": {
@@ -914,7 +914,7 @@
         "nothingFound": "çevrimdışı: sonuç yok",
         "baseline": "çevrimdışı temel veriler",
         "torOnly": "çevrimdışı: yalnızca Tor listesi",
-        "privateAddress": "özel adres, denetlenmedi"
+        "privateAddress": "özel adres, kontrol edilmedi"
       },
       "notAvailable": "Mevcut değil",
       "notRequested": "İstenmedi",
@@ -1051,36 +1051,36 @@
       "deployment.cancel": "Dağıtım iptal edildi",
       "software.deployment.create": "Yazılım dağıtımı oluşturuldu",
       "software.deployment.cancel": "Yazılım dağıtımı iptal edildi",
-      "software.uninstall.queue": "Yazılım kaldırma kuyruğa alındı",
+      "software.uninstall.queue": "Yazılım kaldırma sıraya alındı",
       "patch.approve": "Yama onaylandı",
       "patch.decline": "Yama reddedildi",
       "patch.defer": "Yama ertelendi",
       "patch.bulk_approve": "Birden çok yama onaylandı",
-      "discovery.scan.queue": "Keşif taraması kuyruğa alındı",
+      "discovery.scan.queue": "Keşif taraması sıraya alındı",
       "admin.device.approve": "Cihaz onaylandı",
       "admin.device.deny": "Cihaz reddedildi",
-      "monitor.check.queue": "İzleme denetimi kuyruğa alındı",
+      "monitor.check.queue": "İzleyici kontrolü sıraya alındı",
       "agent.heartbeat.state_change": "Cihaz durumu değişti",
       "agent.mtls.renewed": "Aracı sertifikası yenilendi",
       "agent.mtls.quarantined": "Cihaz karantinaya alındı: sertifika",
       "agent.recovery_keys.submit": "Kurtarma anahtarları saklandı",
-      "agent.command.install_patches": "Komut kuyruğa alındı: Yamaları yükle",
-      "agent.command.rollback_patches": "Komut kuyruğa alındı: Yamaları geri al",
-      "agent.command.script": "Komut kuyruğa alındı: Betiği çalıştır",
-      "agent.command.script_cancel": "Komut kuyruğa alındı: Betiği iptal et",
-      "agent.command.software_uninstall": "Komut kuyruğa alındı: Yazılımı kaldır",
-      "agent.command.software_update": "Komut kuyruğa alındı: Yazılımı güncelle",
-      "device.command.queue": "Komut kuyruğa alındı",
+      "agent.command.install_patches": "Komut sıraya alındı: Yamaları yükle",
+      "agent.command.rollback_patches": "Komut sıraya alındı: Yamaları geri al",
+      "agent.command.script": "Komut sıraya alındı: Betiği çalıştır",
+      "agent.command.script_cancel": "Komut sıraya alındı: Betiği iptal et",
+      "agent.command.software_uninstall": "Komut sıraya alındı: Yazılımı kaldır",
+      "agent.command.software_update": "Komut sıraya alındı: Yazılımı güncelle",
+      "device.command.queue": "Komut sıraya alındı",
       "device.command.cancel": "Komut iptal edildi",
       "device.agent_recovery.request": "Aracının watchdog üzerinden yeniden başlatılması istendi",
-      "device.agent_token.rotate": "Aracı belirteci yenilendi",
+      "device.agent_token.rotate": "Aracı belirteci döndürüldü",
       "device.move_org.source": "Cihaz başka bir kuruluşa taşındı",
       "device.move_org.target": "Cihaz başka bir kuruluştan alındı",
       "device.move_org.failed": "Başka bir kuruluşa taşıma başarısız",
       "device.site_move": "Cihaz başka bir siteye taşındı",
       "device.site_assignment_confirmed": "Site ataması onaylandı",
       "device.site_assignment_unconfirmed": "Site ataması onayı kaldırıldı",
-      "device.decommission": "Cihaz kaldırıldı",
+      "device.decommission": "Cihaz çıkarıldı",
       "device.permanent_delete": "Cihaz kalıcı olarak silindi",
       "device.restore": "Cihaz geri yüklendi",
       "device.reinstall_suspected": "Olası yeniden kurulum algılandı",
@@ -1090,19 +1090,19 @@
       "device.reinstall.expired": "Yeniden bağlama isteğinin süresi doldu",
       "device.reinstall.reattached": "Yeniden kurulan makine yeniden bağlandı",
       "device.tpm_baseline.mismatch_accepted": "Yeni TPM anahtarı referans olarak kabul edildi",
-      "device.tpm_baseline.mismatch_dismissed": "Bekletilen TPM anahtarı değişikliği kapatıldı",
-      "device.patch.install.queue": "Yama yüklemesi kuyruğa alındı",
-      "device.patch.rollback.queue": "Yama geri alma kuyruğa alındı",
-      "device.software.uninstall.queue": "Yazılım kaldırma kuyruğa alındı",
-      "device.software.update.queue": "Yazılım güncellemesi kuyruğa alındı",
+      "device.tpm_baseline.mismatch_dismissed": "Bekletilen TPM anahtarı değişikliği yok sayıldı",
+      "device.patch.install.queue": "Yama yüklemesi sıraya alındı",
+      "device.patch.rollback.queue": "Yama geri alma sıraya alındı",
+      "device.software.uninstall.queue": "Yazılım kaldırma sıraya alındı",
+      "device.software.update.queue": "Yazılım güncellemesi sıraya alındı",
       "device.filesystem.scan": "Dosya sistemi taraması başlatıldı",
       "device.filesystem.cleanup.preview": "Disk temizliği önizlendi",
       "device.filesystem.cleanup.execute": "Disk temizliği yapıldı",
       "device.maintenance.enable": "Bakım modu açıldı",
       "device.maintenance.extend": "Bakım modu uzatıldı",
       "device.maintenance.disable": "Bakım modu kapatıldı",
-      "device.reliability.baseline_set": "Güvenilirlik referansı ayarlandı",
-      "device.reliability.baseline_cleared": "Güvenilirlik referansı temizlendi",
+      "device.reliability.baseline_set": "Güvenilirlik taban çizgisi ayarlandı",
+      "device.reliability.baseline_cleared": "Güvenilirlik taban çizgisi temizlendi",
       "device.reboot.user_postponed": "Yeniden başlatma cihazda ertelendi",
       "device.reboot.user_restart_now": "Cihazda hemen yeniden başlatma seçildi",
       "device.reboot.expired": "Zamanlanan yeniden başlatmanın süresi doldu, yapılmadı",
@@ -1127,12 +1127,12 @@
       "maintenance_occurrence.end": "Bakım penceresi sona erdi",
       "agent.sessions.submit": "Oturumlar bildirildi",
       "agent.security_status.submit": "Güvenlik durumu bildirildi",
-      "agent.management_posture.submit": "Yönetim durumu bildirildi",
+      "agent.management_posture.submit": "Yönetim duruşu bildirildi",
       "agent.patches.submit": "Yamalar bildirildi",
       "agent.eventlogs.submit": "Olay günlükleri bildirildi",
       "agent.reliability.submit": "Güvenilirlik bildirildi",
       "agent.command.result.submit": "Komut sonucu gönderildi",
-      "agent.command.*": "Komut kuyruğa alındı: {command}",
+      "agent.command.*": "Komut sıraya alındı: {command}",
       "agent.filesystem.threshold_scan.queued": "Dosya sistemi taraması sıraya alındı",
       "agent.enroll": "Aracı kaydedildi",
       "api.fallback.post": "Gönderildi: {target}",
@@ -1155,7 +1155,7 @@
       "device.recovery_key.rotate": "Kurtarma anahtarı döndürüldü",
       "device.create": "Cihaz eklendi",
       "device.update": "Cihaz güncellendi",
-      "device.delete": "Cihaz kaldırıldı",
+      "device.delete": "Cihaz çıkarıldı",
       "device.archive": "Cihaz arşivlendi",
       "organization.create": "Kuruluş oluşturuldu",
       "organization.update": "Kuruluş güncellendi",
@@ -1166,28 +1166,28 @@
       "alert.create": "Uyarı oluşturuldu",
       "alert.resolve": "Uyarı çözüldü",
       "alert.acknowledge": "Uyarı onaylandı",
-      "alert.dismiss": "Uyarı kapatıldı",
+      "alert.dismiss": "Uyarı yok sayıldı",
       "enrollment_key.create": "Kayıt anahtarı oluşturuldu",
       "enrollment_key.revoke": "Kayıt anahtarı iptal edildi",
       "partner.settings.update": "İş ortağı ayarları güncellendi",
-      "ai.message.send": "AI mesajı gönderildi",
+      "ai.message.send": "Yapay zeka mesajı gönderildi",
       "backup.restore.create": "Geri yükleme başlatıldı",
       "backup.restore.cancel": "Geri yükleme iptal edildi",
       "backup.restore.unattested_override": "Doğrulanmamış anlık görüntünün geri yüklenmesi onaylandı",
-      "ai.tool_approval.update": "AI araç onayı güncellendi",
-      "ai.tool.*": "AI aracı: {tool}",
-      "ai.session.create": "Bir Breeze AI görüşmesi başlattı",
-      "ai.session.close": "Bir Breeze AI görüşmesini kapattı",
-      "ai.session.flag": "Bir Breeze AI görüşmesini işaretledi",
-      "ai.session.unflag": "Bir Breeze AI görüşmesinin işaretini kaldırdı",
-      "ai.message.interrupt": "AI yanıtı durduruldu",
-      "ai.command.executed": "AI bir komut çalıştırdı",
-      "ai.script.executed": "AI bir betik çalıştırdı",
-      "ai.external_tool.call": "AI harici bir araç çağırdı",
-      "ai.plan_approval.update": "AI plan onayı güncellendi",
-      "ai.plan.abort": "AI planı iptal edildi",
-      "ai.security.prompt_injection_detected": "AI: istem enjeksiyonu algılandı",
-      "ai.budget.update": "AI bütçesi güncellendi",
+      "ai.tool_approval.update": "Yapay zeka araç onayı güncellendi",
+      "ai.tool.*": "Yapay zeka aracı: {tool}",
+      "ai.session.create": "Breeze AI görüşmesi başlatıldı",
+      "ai.session.close": "Breeze AI görüşmesi kapatıldı",
+      "ai.session.flag": "Breeze AI görüşmesi işaretlendi",
+      "ai.session.unflag": "Breeze AI görüşmesinin işareti kaldırıldı",
+      "ai.message.interrupt": "Yapay zeka yanıtı durduruldu",
+      "ai.command.executed": "Yapay zeka bir komut çalıştırdı",
+      "ai.script.executed": "Yapay zeka bir betik çalıştırdı",
+      "ai.external_tool.call": "Yapay zeka harici bir araç çağırdı",
+      "ai.plan_approval.update": "Yapay zeka plan onayı güncellendi",
+      "ai.plan.abort": "Yapay zeka planı iptal edildi",
+      "ai.security.prompt_injection_detected": "Yapay zeka: istem enjeksiyonu algılandı",
+      "ai.budget.update": "Yapay zeka bütçesi güncellendi",
       "mcp.initialize": "MCP: başlat",
       "mcp.notifications.initialized": "MCP: bildirimler başlatıldı",
       "mcp.tools.list": "MCP: araçları listele",
@@ -1202,7 +1202,7 @@
       "automation.create": "Otomasyon oluşturuldu",
       "automation.update": "Otomasyon güncellendi",
       "automation.delete": "Otomasyon silindi",
-      "ticket.assist_conversation.view": "Asistan görüşmesini açtı",
+      "ticket.assist_conversation.view": "Asistan görüşmesi açıldı",
       "unifi.controller.register": "UniFi denetleyicisi kaydedildi",
       "unifi.controller.remove": "UniFi denetleyicisi kaldırıldı",
       "unifi.site.map": "UniFi sitesi eşlendi",
@@ -1221,39 +1221,39 @@
       "action_intent": "Eylem niyeti",
       "agent_version": "Aracı sürümü",
       "agreement_request": "Anlaşma isteği",
-      "ai_action_plan": "AI eylem planı",
-      "ai_agent": "AI aracısı",
-      "ai_agent_impact": "AI aracısı etkisi",
-      "ai_agent_impact_weights": "AI aracısı etki ağırlıkları",
-      "ai_agent_run": "AI aracısı çalıştırması",
-      "ai_agent_schedule": "AI aracısı zamanlaması",
-      "ai_alert_verdict": "AI uyarı kararı",
-      "ai_budget": "AI bütçesi",
-      "ai_credit_debit": "AI kredi tahsilatı",
-      "ai_data_policies": "AI veri politikaları",
-      "ai_execution": "AI çalıştırması",
-      "ai_kill_state": "AI acil durdurma anahtarı",
-      "ai_memory_blocks": "AI belleği",
+      "ai_action_plan": "Yapay zeka eylem planı",
+      "ai_agent": "Yapay zeka aracısı",
+      "ai_agent_impact": "Yapay zeka aracısı etkisi",
+      "ai_agent_impact_weights": "Yapay zeka aracısı etki ağırlıkları",
+      "ai_agent_run": "Yapay zeka aracısı çalıştırması",
+      "ai_agent_schedule": "Yapay zeka aracısı zamanlaması",
+      "ai_alert_verdict": "Yapay zeka uyarı kararı",
+      "ai_budget": "Yapay zeka bütçesi",
+      "ai_credit_debit": "Yapay zeka kredi tahsilatı",
+      "ai_data_policies": "Yapay zeka veri politikaları",
+      "ai_execution": "Yapay zeka çalıştırması",
+      "ai_kill_state": "Yapay zeka acil durdurma anahtarı",
+      "ai_memory_blocks": "Yapay zeka belleği",
       "ai_operator_task": "Yapay zeka operatör görevi",
-      "ai_platform_model": "AI platform modeli",
-      "ai_script_lane_state": "AI betik şeridi",
-      "ai_script_policies": "AI betik politikaları",
-      "ai_session": "AI görüşmesi",
-      "ai_tool_execution": "AI aracı çalıştırması",
+      "ai_platform_model": "Yapay zeka platform modeli",
+      "ai_script_lane_state": "Yapay zeka betik şeridi",
+      "ai_script_policies": "Yapay zeka betik politikaları",
+      "ai_session": "Yapay zeka görüşmesi",
+      "ai_tool_execution": "Yapay zeka aracı çalıştırması",
       "alert": "Uyarı",
       "alert_correlation": "Uyarı korelasyonu",
       "alert_notification": "Uyarı bildirimi",
       "alert_rule": "Uyarı kuralı",
       "alert_templates": "Uyarı şablonu",
-      "analytics_dashboard": "Analiz panosu",
+      "analytics_dashboard": "Analiz kontrol paneli",
       "analytics_query": "Analiz sorgusu",
       "analytics_widget": "Analiz parçacığı",
       "api_key": "API anahtarı",
       "api_process": "API işlemi",
       "approval_request": "Onay isteği",
-      "asset_checkout": "Varlık teslimi",
-      "audit_baseline": "Denetim temel çizgisi",
-      "audit_baseline_apply_approval": "Denetim temel çizgisi onayı",
+      "asset_checkout": "Varlık zimmeti",
+      "audit_baseline": "Denetim taban çizgisi",
+      "audit_baseline_apply_approval": "Denetim taban çizgisi onayı",
       "audit_log": "Denetim günlüğü",
       "automation": "Otomasyon",
       "automation_policy": "Otomasyon politikası",
@@ -1282,13 +1282,13 @@
       "caller_verification": "Arayan doğrulaması",
       "change": "Değişiklik",
       "circuit": "Devre",
-      "cis_baseline": "CIS temel çizgisi",
+      "cis_baseline": "CIS taban çizgisi",
       "cis_remediation_action": "CIS düzeltmesi",
-      "client_ai_org_policy": "İstemci AI kuruluş politikası",
-      "client_ai_prompt_template": "İstemci AI istem şablonu",
-      "client_ai_session": "İstemci AI görüşmesi",
-      "client_ai_tenant_mapping": "İstemci AI kiracı eşlemesi",
-      "client_ai_usage": "İstemci AI kullanımı",
+      "client_ai_org_policy": "İstemci yapay zeka kuruluş politikası",
+      "client_ai_prompt_template": "İstemci yapay zeka istem şablonu",
+      "client_ai_session": "İstemci yapay zeka görüşmesi",
+      "client_ai_tenant_mapping": "İstemci yapay zeka kiracı eşlemesi",
+      "client_ai_usage": "İstemci yapay zeka kullanımı",
       "config_policy_alert_rules": "Politika uyarı kuralı",
       "config_policy_automations": "Politika otomasyonu",
       "config_policy_feature_link": "Politika özellik bağlantısı",
@@ -1338,8 +1338,8 @@
       "google_workspace_connection": "Google Workspace bağlantısı",
       "huntress_integration": "Huntress entegrasyonu",
       "huntress_org_mapping": "Huntress kuruluş eşlemesi",
-      "hyperv_vm": "Hyper-V VM",
-      "incident": "Olay",
+      "hyperv_vm": "Hyper-V sanal makinesi",
+      "incident": "Güvenlik olayı",
       "installer_bootstrap_token": "Yükleyici önyükleme belirteci",
       "integration": "Entegrasyon",
       "invoice": "Fatura",
@@ -1359,10 +1359,10 @@
       "mobile_device": "Mobil cihaz",
       "monitor_conversion": "İzleyici dönüştürme",
       "monitor_definition": "İzleyici",
-      "network_baseline": "Ağ temel çizgisi",
+      "network_baseline": "Ağ taban çizgisi",
       "network_change_event": "Ağ değişikliği",
       "network_monitor": "Ağ izleyicisi",
-      "network_monitors": "Ağ izleyici (eski)",
+      "network_monitors": "Ağ izleyicisi (eski)",
       "node": "Düğüm",
       "notification": "Bildirim",
       "notification_channel": "Bildirim kanalı",
@@ -1390,8 +1390,8 @@
       "patch": "Yama",
       "patch_job": "Yama işi",
       "patch_compliance_report": "Yama uyumluluk raporu",
-      "patch_version_hold": "Tutulan yama sürümü",
-      "patch_advisory": "Yama uyarısı",
+      "patch_version_hold": "Bekletilen yama sürümü",
+      "patch_advisory": "Yama bildirimi",
       "pax8_company_mapping": "Pax8 şirket eşlemesi",
       "pax8_integration": "Pax8 entegrasyonu",
       "pax8_order": "Pax8 siparişi",
@@ -1403,14 +1403,14 @@
       "portal_access_request": "Portal erişim isteği",
       "portal_auth": "Portal oturum açma",
       "portal_directory_run": "Portal dizin çalıştırması",
-      "portal_scim_token": "Portal sağlama token'ı",
+      "portal_scim_token": "Portal sağlama belirteci",
       "portal_user": "Portal kullanıcısı",
       "psa_connection": "PSA bağlantısı",
       "psa_ticket_mapping": "PSA bilet eşlemesi",
       "quote": "Teklif",
       "recovery_media_artifact": "Kurtarma ortamı",
       "recovery_token": "Kurtarma belirteci",
-      "refresh_token_family": "Oturum açma oturumu",
+      "refresh_token_family": "Kullanıcı oturumu",
       "relationship": "İlişki",
       "remediation_suggestion": "Düzeltme önerisi",
       "remote_session": "Uzak oturum",
@@ -1455,21 +1455,21 @@
       "system": "Sistem",
       "td_synnex_sftp_integration": "TD SYNNEX SFTP entegrasyonu",
       "tenant_variable": "Kiracı değişkeni",
-      "ticket": "Destek talebi",
-      "ticket_approval_request": "Talep onay isteği",
-      "ticket_category": "Talep kategorisi",
-      "ticket_comment": "Talep yorumu",
-      "ticket_customer_email_domain": "Talep müşteri alan adı",
-      "ticket_email_inbound": "Gelen talep e-postası",
-      "ticket_form": "Talep formu",
-      "ticket_import_run": "Talep içe aktarma çalıştırması",
-      "ticket_import_source": "Talep içe aktarma kaynağı",
-      "ticket_mailbox_connection": "Talep posta kutusu",
-      "ticket_priority_settings": "Talep öncelik ayarları",
-      "ticket_response_template": "Talep yanıt şablonu",
-      "ticket_routing_rule": "Talep yönlendirme kuralı",
-      "ticket_status": "Talep durumu",
-      "time_entry": "Zaman girişi",
+      "ticket": "Bilet",
+      "ticket_approval_request": "Bilet onay isteği",
+      "ticket_category": "Bilet kategorisi",
+      "ticket_comment": "Bilet yorumu",
+      "ticket_customer_email_domain": "Bilet müşteri alan adı",
+      "ticket_email_inbound": "Gelen bilet e-postası",
+      "ticket_form": "Bilet formu",
+      "ticket_import_run": "Bilet içe aktarma çalıştırması",
+      "ticket_import_source": "Bilet içe aktarma kaynağı",
+      "ticket_mailbox_connection": "Bilet posta kutusu",
+      "ticket_priority_settings": "Bilet öncelik ayarları",
+      "ticket_response_template": "Bilet yanıt şablonu",
+      "ticket_routing_rule": "Bilet yönlendirme kuralı",
+      "ticket_status": "Bilet durumu",
+      "time_entry": "Zaman kaydı",
       "time_suggestion": "Zaman önerisi",
       "tool_source": "Araç kaynağı",
       "tool_source_tool": "Araç kaynağı aracı",
@@ -1498,9 +1498,9 @@
       "user": "Kullanıcı",
       "user_risk_policy": "Kullanıcı risk politikası",
       "vulnerability_source": "Güvenlik açığı kaynağı",
-      "webhook": "Webhook",
+      "webhook": "Web kancası",
       "wisp_concern": "Wisp endişesi",
-      "wisp_grant": "Wisp izni",
+      "wisp_grant": "Wisp yetkisi",
       "wisp_operation_promotion": "Wisp terfisi",
       "wisp_thread": "Wisp konuşma dizisi",
       "wisp_thread_attachment": "Wisp konuşma dizisi eki",
@@ -1518,11 +1518,11 @@
       "description": "Geçerli filtreleri ve sütunları kullanarak girişleri indirin.",
       "dateRange": "Tarih Aralığı",
       "defaultRange": "Son 30 gün",
-      "format": "Biçimi",
+      "format": "Biçim",
       "columns": "Sütunlar",
       "includeDetails": "Ayrıntıları ve değişiklikleri ekle",
       "exporting": "Dışa aktarılıyor...",
-      "exportFormat": "Dışa aktar {{format}}",
+      "exportFormat": "{{format}} olarak dışa aktar",
       "formats": {
         "csv": "CSV",
         "json": "JSON"
@@ -1533,7 +1533,7 @@
         "action": "Eylem",
         "resource": "Kaynak",
         "details": "Ayrıntılar",
-        "ipAddress": "IP Adres"
+        "ipAddress": "IP Adresi"
       },
       "errors": {
         "status": "{{status}} {{statusText}}",
@@ -1542,10 +1542,10 @@
     },
     "auditFilters": {
       "title": "Denetim Filtreleri",
-      "description": "Denetim girişlerini kullanıcıya, eyleme ve kaynağa göre hassaslaştırın.",
+      "description": "Denetim girişlerini kullanıcıya, eyleme ve kaynağa göre daraltın.",
       "dateRange": "Tarih Aralığı",
-      "start": "Başlat",
-      "end": "Bitir",
+      "start": "Başlangıç",
+      "end": "Bitiş",
       "user": "Kullanıcı",
       "searchUsers": "Kullanıcıları arayın",
       "loadingUsers": "Kullanıcılar yükleniyor...",
@@ -1554,8 +1554,8 @@
       "clear": "Temizle",
       "actionTypes": "Eylem Türleri",
       "resourceTypes": "Kaynak Türleri",
-      "searchDetails": "Arama Ayrıntıları",
-      "searchDetailsPlaceholder": "Arama etkinliği ayrıntıları",
+      "searchDetails": "Ayrıntılarda Ara",
+      "searchDetailsPlaceholder": "Etkinlik ayrıntılarında ara",
       "applyFilters": "Filtreleri Uygula",
       "clearAll": "Tümünü Temizle",
       "presets": {
@@ -1566,15 +1566,15 @@
         "any": "Tüm zamanlar"
       },
       "actions": {
-        "login": "giriş yap",
+        "login": "oturum açma",
         "update": "güncelleme",
-        "delete": "sil",
-        "create": "oluştur",
-        "export": "dışa aktar",
+        "delete": "silme",
+        "create": "oluşturma",
+        "export": "dışa aktarma",
         "access": "erişim"
       },
       "resources": {
-        "policy": "politikası",
+        "policy": "politika",
         "report": "rapor",
         "dataset": "veri kümesi",
         "identity": "kimlik",
@@ -1588,12 +1588,12 @@
       "title": "Denetim Günlüğü Ayrıntısı",
       "subtitle": "{{action}}, {{resource}} üzerinde",
       "activitySummary": "Etkinlik Özeti",
-      "changesSnapshot": "Anlık Görüntüyü Değiştirir",
+      "changesSnapshot": "Değişikliklerin Anlık Görüntüsü",
       "before": "Önce",
       "after": "Sonra",
       "noFieldChanges": "Bu işlem için kaydedilmiş alan değişikliği yok.",
       "userInfo": "Kullanıcı Bilgileri",
-      "requestMetadata": "Meta Veri İste",
+      "requestMetadata": "İstek Meta Verileri",
       "fields": {
         "timestamp": "Zaman damgası:",
         "organization": "Kuruluş:",
@@ -1643,9 +1643,9 @@
         "fullDetails": "Tüm Ayrıntılar",
         "session": "Oturum",
         "changes": "Değişiklikler",
-        "fieldsUpdated": "{{count}} alanları güncellendi",
-        "fieldsUpdated_one": "{{count}} alanı güncellendi",
-        "fieldsUpdated_other": "{{count}} alanları güncellendi",
+        "fieldsUpdated": "{{count}} alan güncellendi",
+        "fieldsUpdated_one": "{{count}} alan güncellendi",
+        "fieldsUpdated_other": "{{count}} alan güncellendi",
         "reviewFullSnapshot": "Tam anlık görüntüyü inceleyin"
       },
       "results": {
@@ -1749,7 +1749,7 @@
         "description": "Yedekleme sayfasının Şifreleme sekmesi."
       },
       "backup_vm_restore_new": {
-        "name": "VM geri yükleme",
+        "name": "Sanal makine geri yükleme",
         "description": "Bir yedeği yeni bir Hyper-V sanal makinesi olarak geri yükleyin."
       },
       "backup_instant_boot": {
@@ -1782,7 +1782,7 @@
     "question": "{{name}} için eski uyarılar dönüştürülsün mü?",
     "scope": "Satır: {{rows}}, politika: {{policies}}; dönüştürülebilir: {{convertible}}.",
     "standalone": "Bağımsız",
-    "leftovers": "Dönüştürülemeyen kaynaklar şimdi inceleme veya elle emekliye ayırma için kalır. Gelecekteki bir sürüm kalanları işler.",
+    "leftovers": "Dönüştürülemeyen kaynaklar şimdilik inceleme veya elle kullanımdan kaldırma için kalır. Gelecekteki bir sürüm kalanları işler.",
     "convert": "İncelenen kapsamı dönüştür",
     "converted": "Dönüştürme tamamlandı",
     "errors": {
@@ -1806,11 +1806,11 @@
     "columns": {
       "package": "Paket",
       "version": "Sürüm",
-      "severity": "Önem",
+      "severity": "Önem derecesi",
       "state": "Durum",
       "partners": "İş ortakları",
       "devices": "Cihazlar",
-      "expires": "Bitiş"
+      "expires": "Bitiş tarihi"
     },
     "severity": {
       "removes_app": "Uygulamayı kaldırır",
@@ -1832,7 +1832,7 @@
     },
     "withdrawDialog": {
       "title": "Bu bildirimi geri çek",
-      "explain": "{{packageId}} {{version}} artık iş ortaklarına gösterilmez. Denetim kaydı için nedenini yazın.",
+      "explain": "{{packageId}} {{version}} artık iş ortaklarına gösterilmez. Denetim günlüğü için nedenini yazın.",
       "reasonLabel": "Neden",
       "reasonPlaceholder": "Bu bildirim neden geri çekiliyor",
       "reasonHint": "En az {{min}} karakter.",
@@ -1845,7 +1845,7 @@
       "unpublished": "{{packageId}} {{version}} için yayın onayı geri alındı"
     },
     "errors": {
-      "mfaRequired": "Bir bildirimi etkinleştirmek veya geri çekmek için iki adımlı doğrulamayla açılmış bir oturum gerekir. İkinci adımınızla yeniden oturum açın.",
+      "mfaRequired": "Bir bildirimi etkinleştirmek veya geri çekmek için iki faktörlü kimlik doğrulamayla açılmış bir oturum gerekir. İkinci faktörünüzle yeniden oturum açın.",
       "activateFailed": "Bildirim etkinleştirilemedi",
       "withdrawFailed": "Bildirim geri çekilemedi",
       "publishFailed": "Bildirim yayın için onaylanamadı",

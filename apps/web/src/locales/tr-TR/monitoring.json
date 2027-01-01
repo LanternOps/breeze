@@ -374,7 +374,7 @@
     "recordType": "Kayıt türü",
     "expectedValue": "Beklenen değer",
     "nameserver": "Ad sunucusu",
-    "degradedIsFailure": "Performansı düşük durumunu hata say",
+    "degradedIsFailure": "\"Sorunlu\" durumunu hata say",
     "maxResponseMs": "Şundan yavaşsa başarısız (ms)",
     "eventLogCollectionNoSource": "Bilgi ve Uyarı düzeyindeki Uygulama olayları yalnızca {{providers}} sağlayıcılarından toplanır. Diğer kaynakların olayları, kaynak bir Olay Günlükleri yapılandırma politikasında listelenmedikçe yalnızca Hata veya Kritik düzeyinde bu kuralla eşleşir (Yapılandırma politikası → Olay Günlükleri → Uygulama sağlayıcıları).",
     "eventLogCollectionSourceNotCollected": "Aracı, \"{{source}}\" kaynağından Bilgi veya Uyarı düzeyindeki Uygulama olaylarını, kaynak bir Olay Günlükleri yapılandırma politikasında listelenmedikçe toplamaz (Yapılandırma politikası → Olay Günlükleri → Uygulama sağlayıcıları). Aksi takdirde bu kural yalnızca kaynağın Hata veya Kritik olaylarıyla eşleşir. Yerleşik sağlayıcılar: {{providers}}."
@@ -698,9 +698,9 @@
     "convert": "Dönüştür",
     "convertAll_one": "{{count}} dönüştürülebiliri dönüştür",
     "convertAll_other": "{{count}} dönüştürülebilirin tümünü dönüştür",
-    "retire": "Emekliye ayır",
+    "retire": "Kullanımdan kaldır",
     "converted": "{{rows}} eski satır {{monitors}} izleyiciye dönüştürüldü.",
-    "retired": "{{name}} emekliye ayrıldı.",
+    "retired": "{{name}} kullanımdan kaldırıldı.",
     "undone_one": "{{count}} dönüştürme geri alındı.",
     "undone_other": "{{count}} dönüştürme geri alındı.",
     "openAlerts_one": "{{count}} açık uyarı izleyiciye taşınıyor",
@@ -734,7 +734,7 @@
     "errors": {
       "preview": "Dönüştürme ön izlemesi yüklenemedi",
       "convert": "Dönüştürme başarısız",
-      "retire": "Emekliye ayırma başarısız",
+      "retire": "Kullanımdan kaldırılamadı",
       "revert": "Dönüştürme geri alınamadı"
     },
     "ledger": {
@@ -746,7 +746,7 @@
       "system": "Sistem",
       "unknownUser": "Bilinmeyen kullanıcı",
       "reverted": "Geri alındı",
-      "deadline": "Eski uyarıların emekliye ayrılması kaynak değerlendiriciyi kaldırdıktan sonra geri alma kullanılamaz."
+      "deadline": "Eski uyarıların kullanımdan kaldırılması kaynak değerlendiriciyi kaldırdıktan sonra geri alma kullanılamaz."
     },
     "errorCodes": {
       "preview_stale": "Politika bu önizlemeden sonra değişti. Dönüştürmeden önce yeniden önizleyin.",

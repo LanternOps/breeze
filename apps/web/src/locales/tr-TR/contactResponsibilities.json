@@ -8,7 +8,7 @@
   "roles": {
     "billing": "Faturalandırma",
     "technical": "Teknik",
-    "escalation": "Eskalasyon",
+    "escalation": "Yükseltme",
     "admin": "Yönetim",
     "site": "Yerel kişi",
     "after_hours": "Mesai dışı",

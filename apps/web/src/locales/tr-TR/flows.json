@@ -483,14 +483,14 @@
     "secret": {
       "label": "Gizli anahtar",
       "create": "Gizli anahtar oluştur",
-      "rotate": "Gizli anahtarı yenile",
+      "rotate": "Gizli anahtarı döndür",
       "none": "Henüz gizli anahtar yok. Bir tane oluşturana kadar tüm istekler reddedilir.",
       "fingerprint": "Parmak izi",
       "rotatedAt": "Oluşturulma",
       "dialogTitle": "Web kancası gizli anahtarı",
       "warning": "Bu gizli anahtarı şimdi kopyalayın. Bir daha gösterilmeyecek.",
       "done": "Bitti",
-      "rotateTitle": "Web kancası gizli anahtarı yenilensin mi?",
+      "rotateTitle": "Web kancası gizli anahtarı döndürülsün mü?",
       "rotateMessage": "Geçerli gizli anahtar hemen çalışmayı bırakır. Gönderici, yeni gizli anahtarı kullanana kadar reddedilir.",
       "failed": "Web kancası gizli anahtarı oluşturulamadı.",
       "draftUnresolvable": "Taslağın adımları artık çözümlenemiyor, bu nedenle taslak için gizli anahtar oluşturulamaz. Önce taslağı düzeltin.",
@@ -1125,7 +1125,7 @@
       "inputInvalid": "Bu değer geçerli değil. Gösterilen yoldaki alanı kontrol edin.",
       "devicePath": "Cihaz alanı geçerli değil. body.name biçiminde girin, örneğin body.deviceIds.",
       "quietPeriod": "0 ile 1440 arasında dakika olarak bir bekleme süresi girin.",
-      "triggers": "Bir akışta en fazla 5 tetikleyici olabilir: en çok 3 zamanlama, bir webhook ve olay başına bir tetikleyici."
+      "triggers": "Bir akışta en fazla 5 tetikleyici olabilir: en çok 3 zamanlama, bir web kancası ve olay başına bir tetikleyici."
     },
     "enableOpenFailed": "Taslak kaydedildi, ancak etkinleştirme penceresi açılamadı. Etkinleştirmek için akışı açın.",
     "nothingChanged": "Hiçbir şey değişmedi, bu yüzden kaydedilecek bir şey yoktu.",

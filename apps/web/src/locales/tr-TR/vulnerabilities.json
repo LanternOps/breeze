@@ -1,16 +1,16 @@
 {
   "vulnerabilityLandingPage": {
     "title": "Güvenlik Açıkları",
-    "subtitle": "Triyaj için gruplandırılmış Filo CVE maruziyeti - iyileştirme, riski kabul etme veya bilet."
+    "subtitle": "Triyaj için gruplandırılmış filo CVE maruziyeti — düzeltin, riski kabul edin veya bilet açın."
   },
   "createVulnTicketModal": {
     "title": "Bilet oluştur",
-    "heading": "Bilet oluştur — {{count}} bulgular",
-    "heading_one": "Bilet oluştur — {{count}} bulma",
-    "heading_other": "Bilet oluştur — {{count}} bulgular",
+    "heading": "Bilet oluştur — {{count}} bulgu",
+    "heading_one": "Bilet oluştur — {{count}} bulgu",
+    "heading_other": "Bilet oluştur — {{count}} bulgu",
     "crossOrgNote": "Seçim {{count}} kuruluşu kapsar — kuruluş başına bir bilet oluşturulacaktır.",
-    "crossOrgNote_one": "Seçim {{count}} kuruluşu kapsar — ​​kuruluş başına bir bilet oluşturulacaktır.",
-    "crossOrgNote_other": "Seçim {{count}} kuruluşu kapsar — ​​kuruluş başına bir bilet oluşturulacaktır.",
+    "crossOrgNote_one": "Seçim {{count}} kuruluşu kapsar — kuruluş başına bir bilet oluşturulacaktır.",
+    "crossOrgNote_other": "Seçim {{count}} kuruluşu kapsar — kuruluş başına bir bilet oluşturulacaktır.",
     "autoDetailNote": "Cihaz ve CVE ayrıntıları kuruluşa göre otomatik olarak eklenir.",
     "fields": {
       "note": "Not (isteğe bağlı)",
@@ -26,27 +26,27 @@
       "reopen": "Bulgu yeniden açılamadı",
       "scheduleRemediation": "Düzeltme planlanamadı",
       "acceptRisk": "Risk kabul edilemedi",
-      "mitigate": "Etki azaltılamadı",
+      "mitigate": "Risk azaltılamadı",
       "createTicket": "Bilet oluşturulamadı"
     },
     "meta": {
       "cvss": "CVSS {{version}}",
       "vector": "Vektör",
       "epss": "EPSS",
-      "knownExploited": "Kullanıldığı biliniyor",
+      "knownExploited": "İstismar edildiği bilinen",
       "published": "Yayınlandı",
       "modified": "Değiştirildi"
     },
     "sections": {
-      "devices": "Cihazlar ({{count}} bulgular)",
-      "devices_one": "Cihazlar ({{count}} bulma)",
-      "devices_other": "Cihazlar ({{count}} bulgular)"
+      "devices": "Cihazlar ({{count}} bulgu)",
+      "devices_one": "Cihazlar ({{count}} bulgu)",
+      "devices_other": "Cihazlar ({{count}} bulgu)"
     },
     "selection": {
       "selectAll": "Tüm açık olanları seç",
       "selectAllAria": "Tüm açık bulguları seç",
       "deselectAllAria": "Tüm açık bulguların seçimini kaldır",
-      "selectFindingAria": "{{deviceName}} ile ilgili bulguyu seçin",
+      "selectFindingAria": "{{deviceName}} ile ilgili bulguyu seç",
       "selected": "{{count}} seçildi",
       "selected_one": "{{count}} seçildi",
       "selected_other": "{{count}} seçildi"
@@ -62,11 +62,11 @@
       "reopen": "Yeniden aç",
       "remediate": "Düzelt",
       "acceptRisk": "Riski kabul et",
-      "mitigate": "Azaltma",
+      "mitigate": "Riski azalt",
       "createTicket": "Bilet oluştur"
     },
     "ticket": {
-      "defaultTitle": "Düzeltin {{cveId}}"
+      "defaultTitle": "{{cveId}} güvenlik açığını düzelt"
     }
   },
   "findingStatus": {
@@ -74,27 +74,27 @@
     "status": {
       "open": "açık",
       "accepted": "kabul edildi",
-      "mitigated": "hafifletildi",
+      "mitigated": "riski azaltıldı",
       "patched": "yamalı"
     }
   },
   "outcome": {
-    "nothingScheduled": "Hiçbir şey zamanlanmadı",
-    "scheduled_one": "{{findings}} için {{count}} yükleme zamanlandı",
-    "scheduled_other": "{{findings}} için {{count}} yükleme zamanlandı",
+    "nothingScheduled": "Hiçbir şey planlanmadı",
+    "scheduled_one": "{{findings}} için {{count}} yükleme planlandı",
+    "scheduled_other": "{{findings}} için {{count}} yükleme planlandı",
     "findings_one": "{{count}} bulgu",
     "findings_other": "{{count}} bulgu",
-    "withQueued": "{{text}} ({{count}} zaten kuyrukta)",
+    "withQueued": "{{text}} ({{count}} zaten sırada)",
     "withSkipped": "{{text}}; {{count}} atlandı: {{reasons}}",
     "installsWait": "Her yükleme, cihazının Yamalar sekmesinde bekler.",
     "openInstalls": "Bu cihazın yüklemelerini aç",
-    "partialRemediate": "{{total}} bulgudan {{done}} tanesinden sonra durdu. En az {{scheduled}} tanesi zamanlandı; başarısız gruptan bazıları da zamanlanmış olabilir. Yeniden denemek, zaten kuyrukta olanlar için ikinci bir yükleme oluşturmaz.",
+    "partialRemediate": "{{total}} bulgudan {{done}} tanesinden sonra durdu. En az {{scheduled}} tanesi planlandı; başarısız gruptan bazıları da planlanmış olabilir. Seçimi yeniden denemek, zaten sırada olanlar için ikinci bir yükleme oluşturmaz.",
     "partialAccepted": "{{total}} bulgudan {{done}} tanesinden sonra durdu. En az {{succeeded}} tanesi kabul edildi; kalanlar denenmedi. Yeniden denemeden önce sayfayı yenileyin.",
-    "partialMitigated": "{{total}} bulgudan {{done}} tanesinden sonra durdu. En az {{succeeded}} tanesi hafifletildi; kalanlar denenmedi. Yeniden denemeden önce sayfayı yenileyin.",
+    "partialMitigated": "{{total}} bulgudan {{done}} tanesinden sonra durdu. En az {{succeeded}} tanesinin riski azaltıldı; kalanlar denenmedi. Yeniden denemeden önce güncel durumu görmek için sayfayı yenileyin.",
     "accepted": "{{count}} kabul edildi",
-    "mitigated": "{{count}} hafifletildi",
+    "mitigated": "{{count}} bulgunun riski azaltıldı",
     "riskAccepted": "Risk kabul edildi",
-    "markedMitigated": "Hafifletildi olarak işaretlendi",
+    "markedMitigated": "Riski azaltıldı olarak işaretlendi",
     "reopened": "Bulgu yeniden açıldı",
     "tooManyForTicket": "Bilet başına en fazla {{limit}} bulgu seçin ({{count}} seçildi). Her kuruluş için bir bilet oluşturulur; isteği bölmek yinelenen biletler oluşturur.",
     "ticketsCreated_one": "Bilet oluşturuldu",
@@ -107,7 +107,7 @@
       "not_open": "açık bir güvenlik açığı değil",
       "no_available_patch": "kullanılabilir yama yok",
       "patch_not_approved": "yama onaylanmadı",
-      "queue_failed": "yükleme komutu kuyruğa alınamadı",
+      "queue_failed": "yükleme komutu sıraya alınamadı",
       "tenant_inactive": "kuruluş veya iş ortağı etkin değil",
       "restore_point_policy_failed": "Sistem Geri Yükleme noktası politikası belirlenemedi",
       "held_version": "sürüm bekletiliyor",
@@ -117,7 +117,7 @@
   },
   "kevBadge": {
     "label": "KEV",
-    "title": "Bilinen İstismar Edilen Güvenlik Açığı (CISA KEV kataloğu)"
+    "title": "İstismar Edildiği Bilinen Güvenlik Açığı (CISA KEV kataloğu)"
   },
   "severityBadge": {
     "critical": "Kritik",
@@ -135,7 +135,7 @@
       "reopen": "Bulgu yeniden açılamadı",
       "scheduleRemediation": "Düzeltme planlanamadı",
       "acceptRisk": "Risk kabul edilemedi",
-      "mitigate": "Etki azaltılamadı",
+      "mitigate": "Risk azaltılamadı",
       "createTicket": "Bilet oluşturulamadı"
     },
     "summary": {
@@ -175,11 +175,11 @@
       "reopen": "Yeniden aç",
       "remediate": "Düzelt",
       "acceptRisk": "Riski kabul et",
-      "mitigate": "Azaltma",
+      "mitigate": "Riski azalt",
       "createTicket": "Bilet oluştur"
     },
     "ticket": {
-      "defaultTitle": "Düzeltin {{name}}"
+      "defaultTitle": "{{name}} güvenlik açıklarını düzelt"
     },
     "headline": {
       "needUpdating_one": "{{count}} cihazın güncellenmesi gerekiyor",
@@ -198,7 +198,7 @@
       "openOf_one": "{{count}} CVE'den {{open}} tanesi açık",
       "openOf_other": "{{count}} CVE'den {{open}} tanesi açık",
       "accepted": "{{count}} kabul edildi",
-      "mitigated": "{{count}} etkisi azaltıldı",
+      "mitigated": "Riski azaltılan: {{count}}",
       "patched": "{{count}} yamalandı",
       "patchReady": "{{count}} yamaya hazır",
       "show": "Bulgular",
@@ -215,7 +215,7 @@
     },
     "table": {
       "software": "Yazılım",
-      "severity": "Önem",
+      "severity": "Önem derecesi",
       "risk": "Risk",
       "devices": "Etkilenen cihazlar",
       "patch": "Yama"
@@ -228,9 +228,9 @@
       "openDetailsAria": "{{name}} güvenlik açığı ayrıntılarını açın"
     },
     "patch": {
-      "ready": "Hazır · {{ready}}/{{total}} cihazlar",
+      "ready": "Hazır · {{ready}}/{{total}} cihaz",
       "ready_one": "Hazır · {{ready}}/{{total}} cihaz",
-      "ready_other": "Hazır · {{ready}}/{{total}} cihazlar"
+      "ready_other": "Hazır · {{ready}}/{{total}} cihaz"
     },
     "target": {
       "version": "{{version}} sürümüne güncelle",
@@ -238,45 +238,45 @@
     },
     "hasMore": "Riske göre ilk 500 grup gösteriliyor — geri kalanını görmek için filtreleri daraltın.",
     "devices_one": "{{count}} cihaz",
-    "devices_other": "{{count}} cihazlar",
+    "devices_other": "{{count}} cihaz",
     "cves_one": "{{count}} CVE",
-    "cves_other": "{{count}} CVE'ler"
+    "cves_other": "{{count}} CVE"
   },
   "vulnBulkActionModal": {
     "headings": {
-      "remediate": "Bulguları düzeltin",
+      "remediate": "Bulguları düzelt",
       "accept": "Riski kabul et",
-      "mitigate": "İşareti hafifletildi"
+      "mitigate": "Riski azaltıldı olarak işaretle"
     },
-    "headingWithCount": "{{heading}} — {{count}} bulgular",
-    "headingWithCount_one": "{{heading}} — {{count}} bulma",
-    "headingWithCount_other": "{{heading}} — {{count}} bulgular",
+    "headingWithCount": "{{heading}} — {{count}} bulgu",
+    "headingWithCount_one": "{{heading}} — {{count}} bulgu",
+    "headingWithCount_other": "{{heading}} — {{count}} bulgu",
     "counts": {
-      "devices": "{{count}} cihazlar",
+      "devices": "{{count}} cihaz",
       "devices_one": "{{count}} cihaz",
-      "devices_other": "{{count}} cihazlar",
-      "findings": "{{count}} bulgular",
-      "findings_one": "{{count}} bulma",
-      "findings_other": "{{count}} bulgular"
+      "devices_other": "{{count}} cihaz",
+      "findings": "{{count}} bulgu",
+      "findings_one": "{{count}} bulgu",
+      "findings_other": "{{count}} bulgu"
     },
     "selection": {
       "more": "ve {{count}} daha"
     },
     "consequence": {
-      "remediate": "Her CVE için onaylanmış yamayı {{deviceText}} ({{findingText}}) üzerine yükler. Onaylanmış, geçerli bir düzeltme eki olmayan bulgular atlanır.",
-      "accept": "Belirlediğiniz tarihe kadar {{deviceText}} üzerindeki {{findingText}}'yi açık kuyruktan gizler. Otomatik olarak yeniden açılmazlar; süresi dolan kabuller \"Kabul edildi, süresi yakında doluyor\" kartında görünür.",
-      "mitigate": "{{deviceText}} üzerindeki {{findingText}} işaretleri hafifletildi ve notunuz telafi edici kontrol olarak kaydedildi. Breeze cihazları değiştirmez."
+      "remediate": "Her CVE için onaylanmış yamayı {{deviceText}} ({{findingText}}) üzerine yükler. Onaylanmış ve uygulanabilir bir yaması olmayan bulgular atlanır.",
+      "accept": "{{deviceText}} üzerindeki bulguları ({{findingText}}) belirlediğiniz tarihe kadar açık kuyruktan gizler. Otomatik olarak yeniden açılmazlar; süresi dolan kabuller \"Kabul edildi, süresi yakında doluyor\" kartında görünür.",
+      "mitigate": "{{deviceText}} üzerindeki bulguları ({{findingText}}) riski azaltıldı olarak işaretler ve notunuzu telafi edici kontrol olarak kaydeder. Breeze cihazları değiştirmez."
     },
     "fields": {
       "reason": "Neden",
-      "mitigationNote": "Azaltma notu",
-      "acceptedUntil": "Şu tarihe kadar kabul edildi:"
+      "mitigationNote": "Risk azaltma notu",
+      "acceptedUntil": "Kabulün bitiş tarihi"
     },
     "actions": {
       "working": "Çalışıyor…",
       "remediate": "Düzelt",
       "accept": "Riski kabul et",
-      "mitigate": "İşareti hafifletildi"
+      "mitigate": "Riski azaltıldı olarak işaretle"
     }
   },
   "vulnEmptyState": {
@@ -286,14 +286,14 @@
     },
     "clean": {
       "title": "Filonuzda açık güvenlik açığı yok",
-      "description": "Tespit edilen her bulguya yama uygulandı, etkileri hafifletildi veya kabul edildi. Taramalar çalıştırıldıkça yeni bulgular burada görünecektir.",
-      "lastDetected": "Son bulgu tespit edildi {{date}}"
+      "description": "Algılanan her bulgu yamalandı, riski azaltıldı veya kabul edildi. Taramalar çalıştırıldıkça yeni bulgular burada görünecektir.",
+      "lastDetected": "Son bulgunun algılanması: {{date}}"
     },
     "unscanned": {
       "title": "Henüz güvenlik açığı bulgusu yok",
-      "description": "Breeze her cihazın yazılımını ve işletim sistemi envanterini bilinen CVE'lere göre kontrol eder ve yama, hafifletme veya risk kabulü gerektiren her şeyi burada sıraya koyar.",
+      "description": "Breeze her cihazın yazılım ve işletim sistemi envanterini bilinen CVE'lere göre kontrol eder ve yama, risk azaltma veya risk kabulü gerektiren her şeyi burada sıraya koyar.",
       "setupHint": "Tarama varsayılan olarak kapalıdır; bunu bir yapılandırma politikasının Güvenlik Açığı sekmesinde etkinleştirin.",
-      "setupAction": "Güvenlik açığı taramasını ayarlayın"
+      "setupAction": "Güvenlik açığı taramasını ayarla"
     },
     "unknown": {
       "message": "Gösterilecek güvenlik açığı yok."
@@ -305,23 +305,23 @@
       "cves": "CVE kimliğini arayın…"
     },
     "labels": {
-      "severity": "Önem"
+      "severity": "Önem derecesi"
     },
     "statusOptions": {
-      "open": "Aç",
+      "open": "Açık",
       "accepted": "Kabul edildi",
-      "mitigated": "Azaltılmış",
+      "mitigated": "Riski azaltıldı",
       "patched": "Yamalı",
       "all": "Tüm durumlar"
     },
     "filters": {
-      "kevOnly": "yalnızca KEV",
+      "kevOnly": "Yalnızca KEV",
       "patchAvailable": "Yama mevcut"
     },
     "expiring": {
-      "clearAria": "Süresi {{count}} gün içinde dolacak filtreyi temizle",
-      "clearAria_one": "Süresi {{count}} gün içinde dolacak filtreyi temizle",
-      "clearAria_other": "Süresi {{count}} gün içinde dolacak filtreyi temizle",
+      "clearAria": "Süresi {{count}} gün içinde dolacaklar filtresini temizle",
+      "clearAria_one": "Süresi {{count}} gün içinde dolacaklar filtresini temizle",
+      "clearAria_other": "Süresi {{count}} gün içinde dolacaklar filtresini temizle",
       "label": "Süresi {{count}} gün içinde doluyor",
       "label_one": "Süresi {{count}} gün içinde doluyor",
       "label_other": "Süresi {{count}} gün içinde doluyor"
@@ -330,21 +330,21 @@
   "vulnerabilityFleetPage": {
     "stats": {
       "critical": {
-        "label": "Kritik açık",
-        "detail": "{{count}} açık bulgular kritik olarak derecelendirildi",
-        "detail_one": "{{count}} açık bulgu kritik olarak değerlendirildi",
-        "detail_other": "{{count}} açık bulgular kritik olarak derecelendirildi"
+        "label": "Açık kritik bulgular",
+        "detail": "{{count}} açık bulgu kritik olarak derecelendirildi",
+        "detail_one": "{{count}} açık bulgu kritik olarak derecelendirildi",
+        "detail_other": "{{count}} açık bulgu kritik olarak derecelendirildi"
       },
       "label": "Güvenlik açığı toplamları",
       "loadFailed": "Güvenlik açığı toplamları yüklenemedi.",
       "kev": {
-        "label": "KEV pozlaması",
-        "detail": "{{count}} bilinen-istismar edilen CVE'ler · {{deviceText}}",
-        "detail_one": "{{count}} bilinen-istismar edilen CVE · {{deviceText}}",
-        "detail_other": "{{count}} bilinen-istismar edilen CVE'ler · {{deviceText}}",
-        "devices": "{{count}} cihazlar",
+        "label": "KEV maruziyeti",
+        "detail": "İstismar edildiği bilinen {{count}} CVE · {{deviceText}}",
+        "detail_one": "İstismar edildiği bilinen {{count}} CVE · {{deviceText}}",
+        "detail_other": "İstismar edildiği bilinen {{count}} CVE · {{deviceText}}",
+        "devices": "{{count}} cihaz",
         "devices_one": "{{count}} cihaz",
-        "devices_other": "{{count}} cihazlar"
+        "devices_other": "{{count}} cihaz"
       },
       "patchReady": {
         "label": "Yama hazır",
@@ -354,15 +354,15 @@
       },
       "acceptedExpiring": {
         "label": "Kabul edildi, süresi yakında doluyor",
-        "detail": "{{count}} kabul edilen bulguların süresi {{days}} gün içinde dolacak",
-        "detail_one": "{{count}}, süresi {{days}} gün içinde dolacak bulguyu kabul etti",
-        "detail_other": "{{count}} kabul edilen bulguların süresi {{days}} gün içinde dolacak"
+        "detail": "Kabul edilen {{count}} bulgunun süresi {{days}} gün içinde dolacak",
+        "detail_one": "Kabul edilen {{count}} bulgunun süresi {{days}} gün içinde dolacak",
+        "detail_other": "Kabul edilen {{count}} bulgunun süresi {{days}} gün içinde dolacak"
       }
     },
     "tabs": {
       "ariaLabel": "Güvenlik açığı görünümleri",
-      "software": "Yazılım tarafından",
-      "cves": "CVE tarafından"
+      "software": "Yazılıma göre",
+      "cves": "CVE'ye göre"
     }
   },
   "vulnerabilityTable": {
@@ -371,14 +371,14 @@
     },
     "table": {
       "cve": "CVE",
-      "severity": "Önem",
+      "severity": "Önem derecesi",
       "cvss": "CVSS",
       "risk": "Risk",
-      "epss": "EPS",
+      "epss": "EPSS",
       "patch": "Yama",
       "affectedDevices": "Etkilenen cihazlar",
       "kev": "KEV",
-      "knownExploited": "Kullanıldığı Bilinen"
+      "knownExploited": "İstismar edildiği bilinen"
     },
     "help": {
       "cvssAria": "CVSS puanı hakkında",

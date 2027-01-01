@@ -1,9 +1,9 @@
 {
   "badge": {
     "requested": "Cihaz bekleniyor",
-    "created": "Geri yükleme noktası oluşturulması onaylandı {{time}}",
-    "createdNoTime": "Geri yükleme noktası oluşturulması onaylandı",
-    "existingAccepted": "Mevcut nokta yeniden kullanıldı — {{age}} önce oluşturuldu (Windows sınırı: her {{limit}})",
+    "created": "Geri yükleme noktasının oluşturulduğu doğrulandı: {{time}}",
+    "createdNoTime": "Geri yükleme noktasının oluşturulduğu doğrulandı",
+    "existingAccepted": "Mevcut nokta yeniden kullanıldı — {{age}} önce oluşturuldu (Windows sınırı: {{limit}} başına bir nokta)",
     "existingAcceptedAgeOnly": "Mevcut nokta yeniden kullanıldı — {{age}} önce oluşturuldu",
     "existingAcceptedNoDetail": "Mevcut nokta yeniden kullanıldı",
     "skippedDisabled": "Atlandı — Sistem Geri Yükleme bu cihazda kapalı",
@@ -29,7 +29,7 @@
     "loadingMore": "Yükleniyor…",
     "loadMoreError": "Daha fazla kayıt yüklenemedi.",
     "columns": {
-      "requested": "İstenen",
+      "requested": "İstenme zamanı",
       "trigger": "Tetikleyen",
       "outcome": "Sonuç"
     },

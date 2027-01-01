@@ -1,6 +1,6 @@
 {
   "peripheralPage": {
-    "title": "Çevresel Kontrol",
+    "title": "Çevre Birimi Kontrolü",
     "tabs": {
       "policies": "Politikalar",
       "activity": "Etkinlik Günlüğü"
@@ -22,8 +22,8 @@
       "usb": "USB",
       "bluetooth": "Bluetooth"
     },
-    "vendor": "Satıcı",
-    "vendorExact": "Satıcı (tam ad)",
+    "vendor": "Üretici",
+    "vendorExact": "Üretici (tam ad)",
     "period": {
       "lastDay": "Son 24 saat gösteriliyor. Başka günleri görmek için tarih seçin.",
       "oneDay": "Yalnızca o gün gösteriliyor. Daha fazlasını görmek için bir ilk gün seçin.",
@@ -31,8 +31,8 @@
       "tooLong": "Bir seferde en fazla {{days}} gün gösterilebilir. Daha kısa bir dönem seçin."
     },
     "empty": "Çevre birimi etkinliği bulunamadı.",
-    "sortNotHere": "En yeni etkinlikler önce gelir. Bu liste henüz başka bir şekilde sıralanamaz.",
-    "filterNotHere": "Bu liste aynı anda yalnızca bir etkinlik türüne, bir çevre birimi türüne ve bir döneme göre filtrelenebilir.",
+    "sortNotHere": "En yeni olaylar önce gelir. Bu liste henüz başka bir şekilde sıralanamaz.",
+    "filterNotHere": "Bu liste aynı anda yalnızca bir olay türüne, bir çevre birimi türüne ve bir döneme göre filtrelenebilir.",
     "columns": {
       "occurredAt": "Meydana gelme tarihi",
       "product": "Ürün",
@@ -44,7 +44,7 @@
     "allowNamed": "{{name}} için izin ver",
     "mayNotAllow": "Çevre birimi politikalarını değiştirme izniniz yok, bu yüzden engellenen bir çevre birimine buradan izin veremezsiniz.",
     "inForce": {
-      "unknown": "Bugün {{device}} için hangi politikaların geçerli olduğu denetlenemedi. Başka bir politika çevre birimini hâlâ engelliyor olabilir.",
+      "unknown": "Bugün {{device}} için hangi politikaların geçerli olduğu kontrol edilemedi. Başka bir politika çevre birimini hâlâ engelliyor olabilir.",
       "others": "Başka politikalar onu {{device}} üzerinde hâlâ engelleyebilir: {{policies}}. Buradaki bir istisna onları değiştirmez.",
       "several": "Bugün birden fazla politika onu {{device}} üzerinde engelleyebilir: biri depolama cihazları, biri diğer USB cihazları için. Nerede izin vereceğinizi seçin.",
       "notThisOne": "“{{policy}}” bugün onu {{device}} üzerinde engellemiyor.",
@@ -108,8 +108,8 @@
       "save": "Politika kaydedilemedi",
       "generic": "Bir hata oluştu"
     },
-    "editTitle": "Çevre Birim Politikasını Düzenle",
-    "createTitle": "Çevresel Politika Oluşturun",
+    "editTitle": "Çevre Birimi Politikasını Düzenle",
+    "createTitle": "Çevre Birimi Politikası Oluştur",
     "scope": "Kapsam",
     "allOrganizations": "Tüm kuruluşlar",
     "partnerWide": "(iş ortağı çapında politika)",
@@ -152,7 +152,7 @@
     "noExceptions": "Yapılandırılan istisna yok.",
     "exceptionNumber": "İstisna {{number}}",
     "removeException": "{{number}}. istisnayı kaldır",
-    "exceptionBlank": "{{number}}. istisna için satıcı, ürün veya seri numarası gerekir. Bunlar olmadan hiçbir şeyle eşleşmez.",
+    "exceptionBlank": "{{number}}. istisna için üretici, ürün veya seri numarası gerekir. Bunlar olmadan hiçbir şeyle eşleşmez.",
     "fromEvent": {
       "filled": "{{number}} numaralı istisna olaydan dolduruldu. Siz kaydedene kadar hiçbir şey değişmez.",
       "allows": {
@@ -165,13 +165,13 @@
       "noMatch": "Alanların şu anki hâliyle hiçbir istisna olaydaki çevre birimine izin vermiyor.",
       "already": "{{number}} numaralı istisna buna zaten izin veriyor, bu yüzden yenisi eklenmedi. Hâlâ engelleniyorsa cihaz güncel politikayı henüz almamış olabilir."
     },
-    "vendor": "Satıcı",
+    "vendor": "Üretici",
     "product": "Ürün",
     "serialNumber": "Seri Numarası",
     "allow": "İzin ver:",
     "reason": "Neden",
-    "expiresAt": "Sona erer (yerel saatiniz)",
-    "updatePolicy": "Güncelleme Politikası",
+    "expiresAt": "Bitiş tarihi (yerel saatiniz)",
+    "updatePolicy": "Politikayı Güncelle",
     "createPolicy": "Politika Oluştur",
     "saved": {
       "created": "Politika oluşturuldu",

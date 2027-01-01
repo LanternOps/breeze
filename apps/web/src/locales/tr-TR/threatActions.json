@@ -19,8 +19,8 @@
     "sent_one": "{{action}}: istek {{count}} tehdit için gönderildi",
     "sent_other": "{{action}}: istek {{count}} tehdit için gönderildi",
     "some": "{{action}}: istek {{total}} tehditten {{sent}} tanesi için kabul edildi",
-    "none_one": "{{action}}: istek {{count}} tehdit için onaylanmadı",
-    "none_other": "{{action}}: istek {{count}} tehdit için onaylanmadı",
+    "none_one": "{{action}}: istek {{count}} tehdit için doğrulanmadı",
+    "none_other": "{{action}}: istek {{count}} tehdit için doğrulanmadı",
     "showAll": "Tümünü göster"
   },
   "question": {
@@ -48,5 +48,5 @@
     },
     "leftOut": "Bu, seçili {{selected}} tehditten {{count}} tanesi içindir. Diğerleri dışarıda kalır."
   },
-  "openVendor": "Sağlayıcıda aç"
+  "openVendor": "Üretici konsolunda aç"
 }

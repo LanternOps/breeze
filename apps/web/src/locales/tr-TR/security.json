@@ -68,8 +68,8 @@
     "toolExecutionGuardrailsApprovalHistoryAndAnalytics": "Araç çalıştırma korkulukları, onay geçmişi ve analizler",
     "updated": "Güncellendi {{time}}",
     "value24h": "24 saat",
-    "value30d": "30g",
-    "value7d": "7g",
+    "value30d": "30 gün",
+    "value7d": "7 gün",
     "chooseOrganization": "Bu rakamlar ve listeler tek bir kuruluşa aittir. Yapay zekasının ne yaptığını görmek için bir kuruluş seçin.",
     "newestOnly": "En yeni {{shown}} kayıt gösteriliyor. Bu dönemin daha eski kayıtları listede yok; daraltmak için daha kısa bir dönem veya bir durum seçin.",
     "failedToLoadRequests": "Eylem istekleri yüklenemedi",
@@ -1066,7 +1066,7 @@
       "noPoints": "{{name}} için bu dönemde ölçülmüş cihaz yok."
     },
     "securityTrends": "Güvenlik Trendleri",
-    "trend": "Trend",
+    "trend": "Eğilim",
     "unableToLoadTrendsData": "Trend verileri yüklenemiyor.",
     "notMeasuredTitle": "Bu dönemde hiçbir cihaz ölçülmedi",
     "notMeasuredDescription": "Puan, bir cihaz güvenlik verilerini gönderdikten sonra görünür.",
@@ -2284,8 +2284,8 @@
       "description": "DNS entegrasyonlarınızdan birine bağlı bir engellenenler listesi veya izin verilenler listesi oluşturun."
     },
     "policyTypes": {
-      "blocklist": "engellenenler listesi",
-      "allowlist": "izin verilenler listesi"
+      "blocklist": "engelleme listesi",
+      "allowlist": "izin listesi"
     },
     "domainCount_one": "{{count}} alan adı",
     "domainCount_other": "{{count}} alan adı",
@@ -3506,8 +3506,8 @@
     "smsSent": "Telefonunuza bir kod gönderildi.",
     "smsSendFailed": "Kod gönderilemedi. Birkaç dakika sonra yeniden deneyin.",
     "passkey": "Geçiş anahtarınızı kullanmanız istenecek.",
-    "enrollIntro": "Bu işlem hesabınızda ikinci bir faktör gerektirir ve henüz yok. Profilinizde bir kimlik doğrulama uygulaması veya geçiş anahtarı ayarlayın, ardından Yeniden dene'yi seçin.",
-    "noUsableFactor": "Hesabınızda bu istemin kullanabileceği bir ikinci faktör yok. Profilinizde bir kimlik doğrulama uygulaması veya geçiş anahtarı ayarlayın, ardından Yeniden dene'yi seçin.",
+    "enrollIntro": "Bu işlem hesabınızda ikinci bir faktör gerektirir ve henüz yok. Profilinizde bir kimlik doğrulayıcı uygulaması veya geçiş anahtarı ayarlayın, ardından Yeniden dene'yi seçin.",
+    "noUsableFactor": "Hesabınızda bu istemin kullanabileceği bir ikinci faktör yok. Profilinizde bir kimlik doğrulayıcı uygulaması veya geçiş anahtarı ayarlayın, ardından Yeniden dene'yi seçin.",
     "enrollLink": "İki faktörlü kimlik doğrulamayı ayarla",
     "enrollStillRequired": "Hesabınızda hâlâ ikinci bir faktör yok. Bir tane ayarlayın ve yeniden deneyin.",
     "failed": "Doğrulama kabul edilmedi. Yeniden deneyin.",
@@ -3556,7 +3556,7 @@
     },
     "trend": {
       "improving": "İyileşiyor",
-      "stable": "Sabit",
+      "stable": "Değişmiyor",
       "declining": "Kötüleşiyor"
     },
     "scanStatus": {
@@ -3567,8 +3567,8 @@
   "securityPromotion": {
     "title": "Güvenlik olayı oluşturulsun mu?",
     "message": "Breeze bu bulgudan Güvenlik Müdahalesi içinde bir güvenlik olayı oluşturur. Cihazda hiçbir şey değişmez.",
-    "confirm": "Olay oluştur",
+    "confirm": "Güvenlik olayı oluştur",
     "created": "Güvenlik olayı oluşturuldu.",
-    "open": "Olayı aç"
+    "open": "Güvenlik olayını aç"
   }
 }

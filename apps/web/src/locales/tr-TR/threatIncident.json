@@ -1,6 +1,6 @@
 {
-  "create": "Olay oluştur",
-  "creating": "Olay oluşturuluyor",
+  "create": "Güvenlik olayı oluştur",
+  "creating": "Güvenlik olayı oluşturuluyor",
   "foundBy": "Bulan: {{source}}",
   "foundByTitle": "Bulan: {{source}} – {{title}}",
   "edrProduct": "bir EDR ürünü"

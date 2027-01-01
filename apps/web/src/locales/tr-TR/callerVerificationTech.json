@@ -24,7 +24,7 @@
   },
   "methodUnavailable": {
     "method_disabled": "Politika tarafından kapatıldı veya yapılandırılmadı",
-    "no_destination": "Kayıtlı, yerleşik bir iletişim bilgisi yok",
+    "no_destination": "Yeterince uzun süredir kayıtlı bir iletişim bilgisi yok",
     "helper_outdated": "İş istasyonu yardımcısı kullanılamıyor",
     "no_binding": "Kişi bir dizin hesabına bağlı değil",
     "administrative_disabled": "Yönetici onayı kapalı",
@@ -74,7 +74,7 @@
     "reverseCode": "İstek kodu",
     "match": "Dokunulacak sayı",
     "knownNumber": "Arayan emin değilse telefonu kapatıp sizi zaten bildiği bir numaradan geri aramalı.",
-    "sentTo": "{{destination}} adresine gönderildi",
+    "sentTo": "Gönderildi: {{destination}}",
     "expiresIn": "Doğrulama sınaması {{time}} saatinde sona erer",
     "notInitiator": "{{technician}} tarafından başlatıldı. Sınama sayılarını yalnızca başlatan teknisyen görür.",
     "callbackTitle": "Kişiyi geri arayın",
@@ -94,7 +94,7 @@
     "consumedUnknown": "Zaten kullanıldı.",
     "remaining": "Bu saatte kalan deneme: {{count}}",
     "incident": "Bir güvenlik olayı açıldı.",
-    "viewIncident": "Olayı görüntüle",
+    "viewIncident": "Güvenlik olayını görüntüle",
     "rejectedHelp": "Devam etmeyin. Bu aramayı şüpheli kabul edin.",
     "wrongChoiceHelp": "Arayan farklı bir sayı seçti. Yalnızca arayanın kim olduğundan eminseniz yeniden başlayın.",
     "expiredHelp": "Arayan zamanında yanıt vermedi.",
@@ -131,7 +131,7 @@
       "technician_attested": "Teknisyen tarafından bağlandı",
       "observed_login": "Gözlemlenen oturum açma"
     },
-    "revoked": "Geri alındı",
+    "revoked": "İptal edildi",
     "unbind": "Bağlantıyı kaldır",
     "link": "Bir dizin hesabı bağla",
     "searchDirectory": "Dizinde ara",
@@ -149,7 +149,7 @@
     "noDestinations": "Kayıtlı iletişim bilgisi yok.",
     "destinationKind": {
       "email": "E-posta",
-      "mobile": "Mobil"
+      "mobile": "Cep telefonu"
     },
     "established": "Güvenilir",
     "notEstablished": "Henüz güvenilir değil",
@@ -160,8 +160,8 @@
   },
   "policy": {
     "title": "Arayan doğrulama politikası",
-    "partnerHelp": "Tüm kuruluşlar için temel düzey. Kuruluşlar bunu yalnızca daha sıkı hale getirebilir.",
-    "orgHelp": "Bu kuruluş için geçersiz kılma. İş ortağı temel düzeyini yalnızca daha sıkı hale getirebilirsiniz.",
+    "partnerHelp": "Tüm kuruluşlar için taban çizgisi. Kuruluşlar bunu yalnızca daha sıkı hale getirebilir.",
+    "orgHelp": "Bu kuruluş için geçersiz kılma. İş ortağı taban çizgisini yalnızca daha sıkı hale getirebilirsiniz.",
     "allOrgs": "Tüm kuruluşlar",
     "inherited": "Devralındı: {{value}}",
     "inherit": "Devral",
@@ -170,8 +170,8 @@
       "partner": "İş ortağı",
       "org": "Kuruluş"
     },
-    "tierCapHint": "En yüksek seviye {{max}}. 3. seviye iş istasyonu doğrulaması gerektirir ve bu sürümde mevcut değildir.",
-    "ignored": "Bazı ayarlar iş ortağı temel düzeyinden daha gevşek olduğu için yok sayılıyor: {{fields}}",
+    "tierCapHint": "En yüksek düzey {{max}}. 3. düzey iş istasyonu doğrulaması gerektirir ve bu sürümde mevcut değildir.",
+    "ignored": "Bazı ayarlar iş ortağı taban çizgisinden daha gevşek olduğu için yok sayılıyor: {{fields}}",
     "readOnly": "Bu politikayı görüntüleyebilirsiniz ancak değiştiremezsiniz.",
     "save": "Politikayı kaydet",
     "saving": "Kaydediliyor…",
@@ -187,18 +187,18 @@
       "workstationTimeoutSeconds": "İş istasyonu istemi zaman aşımı (saniye)",
       "destinationMinAgeDays": "Değişen iletişim bilgisine güvenilmeden önceki gün sayısı",
       "requireAttestedDestination": "Teknisyen tarafından onaylanmış iletişim bilgisi iste",
-      "requireTicket": "Destek kaydı iste",
+      "requireTicket": "Bilet iste",
       "allowCrossTechnicianUse": "Başka bir teknisyenin doğrulamayı kullanmasına izin ver",
       "allowAdministrativeDisable": "Yönetici tarafından hesap devre dışı bırakmaya izin ver",
       "maxAttemptsPerHour": "Kişi başına saatlik deneme sayısı",
       "coolingOffHours": "Reddetme sonrası engel (saat)"
     },
     "roles": {
-      "billing": "Faturalama",
+      "billing": "Faturalandırma",
       "technical": "Teknik",
       "escalation": "Yükseltme",
       "admin": "Yönetim",
-      "site": "Konum",
+      "site": "Site",
       "after_hours": "Mesai dışı",
       "portal": "Müşteri portalı"
     }
@@ -237,7 +237,7 @@
     "invalid_note": "Geri arama notu en az 20 karakter olmalıdır.",
     "invalid_method": "Bu şekilde yalnızca geri arama doğrulamaları kaydedilebilir.",
     "method_disabled": "Bu doğrulama yöntemi kullanılamıyor.",
-    "no_destination": "Bu yöntem için kayıtlı, yerleşik bir iletişim bilgisi yok.",
+    "no_destination": "Bu yöntem için yeterince uzun süredir kayıtlı bir iletişim bilgisi yok.",
     "no_binding": "Önce bu kişiye bir dizin hesabı bağlayın.",
     "requester_not_authorized": "Bu kişinin bu işlemi talep etme yetkisi yok.",
     "directory_unavailable": "Dizin şu anda kullanılamıyor.",
@@ -249,7 +249,7 @@
     "stepup_invalidated": "Onay artık geçerli değil. Baştan başlayın.",
     "subject_unmatched": "Hesap bilinen bir kişiye bağlı değil.",
     "target_rebound": "Hesabın bağlantısı değişti. Baştan başlayın.",
-    "ticket_required": "Politika bu doğrulama için bir destek kaydı gerektiriyor."
+    "ticket_required": "Politika bu doğrulama için bir bilet gerektiriyor."
   },
   "toasts": {
     "attested": "Geri arama kaydedildi",

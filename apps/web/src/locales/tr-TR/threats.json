@@ -8,9 +8,9 @@
     "closed": "Kapanma"
   },
   "incident": {
-    "column": "Olay",
-    "view": "Olayı görüntüle",
-    "exists": "Olayı var"
+    "column": "Güvenlik olayı",
+    "view": "Güvenlik olayını görüntüle",
+    "exists": "Güvenlik olayı var"
   },
   "sent": {
     "quarantine": "Karantina gönderildi",
@@ -18,13 +18,13 @@
     "restore": "Geri yükleme gönderildi",
     "kill": "Sonlandırma gönderildi",
     "rollback": "Geri alma gönderildi",
-    "create_incident": "Olay oluşturuluyor"
+    "create_incident": "Güvenlik olayı oluşturuluyor"
   },
   "disconnected": "Bağlantısı kesik",
   "filter": {
     "open": "Açık veya devam ediyor",
     "critical": "Kritik",
-    "noIncident": "Olay yok",
+    "noIncident": "Güvenlik olayı yok",
     "allStates": "Tüm durumlar",
     "showAllStates": "Tüm durumları göster",
     "organizationIs": "Kuruluş: {{name}}",

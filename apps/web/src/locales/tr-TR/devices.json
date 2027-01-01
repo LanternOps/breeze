@@ -710,7 +710,7 @@
     "membersColumns": {
       "window": "Pencere",
       "metric": "Metrik",
-      "score": "Skor"
+      "score": "Puan"
     },
     "membersTruncated": "İlk {{count}} algılama gösteriliyor.",
     "failedToLoadDetections": "Algılamalar yüklenemedi",
@@ -1051,7 +1051,7 @@
     "unknownThreat": "Bilinmeyen tehdit",
     "unknown": "Bilinmiyor",
     "detected": "Algılandı:",
-    "promoteToIncident": "Olaya Yükselt",
+    "promoteToIncident": "Güvenlik Olayına Yükselt",
     "huntressIncidents": "Huntress Olayları",
     "noHuntressIncidentsForThisDevice": "Bu cihaz için Huntress olayı yok.",
     "reported": "Bildirildi:",
@@ -1138,7 +1138,7 @@
         "showActiveIndicator": "Etkin oturum göstergesi",
         "technicianIdentityLevel": "Teknisyen kimliği",
         "allowUserEndSession": "Kullanıcının oturumu sonlandırmasına izin ver",
-        "deadManMinutes": "Dead-man ile serbest bırakma"
+        "deadManMinutes": "Otomatik serbest bırakma (dead-man)"
       },
       "promptMode": {
         "off": "Kapalı",
@@ -2128,7 +2128,7 @@
     "text": "—",
     "nA": "Yok",
     "improving": "İyileşiyor",
-    "stable": "Sabit",
+    "stable": "Kararlı",
     "degrading": "Kötüleşiyor",
     "pluggedInAc": "Fişe takılı (AC)",
     "onBatteryPower": "Pil gücüyle",
@@ -2513,7 +2513,7 @@
       "cpu": "İşlemci",
       "disk": "Disk",
       "download": "İndirme",
-      "ram": "Bellek",
+      "ram": "RAM",
       "readOps": "Okuma İşlemleri",
       "upload": "Karşıya Yükleme",
       "writeOps": "Yazma İşlemleri"
@@ -2521,10 +2521,10 @@
     "loading": "Performans grafikleri yükleniyor...",
     "loadError": "Performans verileri yüklenemedi.",
     "metrics": {
-      "cpu": "İşlemci",
+      "cpu": "CPU",
       "disk": "Disk",
       "download": "İndirme",
-      "ram": "Bellek",
+      "ram": "RAM",
       "readThroughput": "Okuma Verimi",
       "upload": "Karşıya Yükleme",
       "writeThroughput": "Yazma Verimi"
@@ -2718,7 +2718,7 @@
     "trends": {
       "degrading": "Kötüleşiyor",
       "improving": "İyileşiyor",
-      "stable": "Sabit"
+      "stable": "Değişmiyor"
     },
     "updated": "Güncellendi: {{date}}",
     "uptimeWindow": "{{days}} günlük çalışma süresi",
@@ -3807,7 +3807,7 @@
         },
         "checkState": {
           "responding": "Yanıt veriyor",
-          "degraded": "Performansı düşük",
+          "degraded": "Sorunlu",
           "notResponding": "Yanıt vermiyor",
           "paused": "Duraklatıldı",
           "unverified": "Doğrulanmadı"
@@ -3896,7 +3896,7 @@
       "detail": {
         "check": {
           "online": "Çevrimiçi",
-          "degraded": "Performansı düşük",
+          "degraded": "Sorunlu",
           "offline": "Çevrimdışı"
         },
         "probe": {
@@ -4039,7 +4039,7 @@
       "paused": "Duraklatıldı",
       "status": {
         "online": "Çevrimiçi",
-        "degraded": "Performansı düşük",
+        "degraded": "Sorunlu",
         "offline": "Çevrimdışı",
         "never": "Hiç kontrol edilmedi"
       }
@@ -4186,7 +4186,7 @@
     "exportCsv": "CSV'yi dışa aktar",
     "exportLoading": "Rapor hâlâ yükleniyor.",
     "exportNothing": "Dışa aktarılacak rapor yok. Önce yeniden yükleyin.",
-    "csvMetric": "Ölçüt",
+    "csvMetric": "Metrik",
     "csvFresh": "Yeni taramalar (son {{days}} gün içinde)",
     "loading": "Filo duruşu yükleniyor…",
     "loadFailed": "Duruş raporu yüklenemedi",
@@ -4621,7 +4621,7 @@
     "search": "Ada veya imaj etiketine göre ara",
     "showParked_one": "“{{name}}” ile kaydolan {{count}} bekleyen cihazı göster",
     "showParked_other": "“{{name}}” ile kaydolan {{count}} bekleyen cihazı göster",
-    "rotatedSuccessor": "Yenileme sonrası anahtar",
+    "rotatedSuccessor": "Döndürme sonrası anahtar",
     "neverUsed": "Hiç kullanılmadı",
     "anySource": "Herhangi bir ağ",
     "state": {
@@ -4641,7 +4641,7 @@
     },
     "actions": {
       "mint": "Yeni dağıtım anahtarı",
-      "rotate": "Yenile",
+      "rotate": "Döndür",
       "rotateDescription": "Yeniden oluşturulan imaj için bir halef anahtar verir; bu anahtar siz iptal edene kadar çalışmaya devam eder.",
       "revoke": "İptal et",
       "expireRemaining": "Kalan cihazların süresini bitir",
@@ -4676,15 +4676,15 @@
     },
     "issue": {
       "mintTitle": "Yeni dağıtım anahtarı",
-      "rotateTitle": "{{name}} anahtarını yenile",
+      "rotateTitle": "{{name}} anahtarını döndür",
       "mintDescription": "Bu anahtarın makineleri hangi sınırlar içinde kaydedeceğini seçin. Oluşturmak ikinci bir doğrulama faktörü gerektirir.",
       "rotateDescription": "Halef anahtar imaj etiketini korur. Onu yeniden oluşturulan imaja koyun; eski anahtar siz iptal edene kadar çalışır.",
       "revealTitle": "Dağıtım anahtarını şimdi kopyalayın",
-      "revealWarning": "Anahtar yalnızca bu kez gösterilir. Şimdi imaja kaydedin; yeniden gösterilemez. Kaybederseniz anahtarı yenileyin.",
+      "revealWarning": "Anahtar yalnızca bu kez gösterilir. Şimdi imaja kaydedin; yeniden gösterilemez. Kaybederseniz anahtarı döndürün.",
       "copied": "Kopyalandı",
       "copyFailed": "Otomatik kopyalanamadı. Anahtarı seçip elle kopyalayın.",
       "revealUsage": "İmaj şu komutla kaydolur:",
-      "imageLabelHelp": "Bu anahtarın konacağı imaj. Bir imajda en fazla {{max}} etkin anahtar olur: geçerli anahtar ve yenileme sonrası anahtar.",
+      "imageLabelHelp": "Bu anahtarın konacağı imaj. Bir imajda en fazla {{max}} etkin anahtar olur: geçerli anahtar ve döndürme sonrası anahtar.",
       "lifetime": "Geçerlilik (gün)",
       "maxUsage": "İzin verilen kayıt sayısı",
       "maxParked": "Aynı anda bekleyen cihaz",
@@ -4693,24 +4693,24 @@
       "sourceCidrsHelp": "Adresler veya CIDR aralıkları, satır başına bir tane. Doldurulursa yalnızca bu ağlardan kaydolan makineler kabul edilir. Herhangi bir ağ için boş bırakın.",
       "rotateNote": "Geçerlilik bugünden yeniden başlar. Diğer sınırlar geçerli anahtarınkilerden alınır.",
       "mintSubmit": "Anahtar oluştur",
-      "rotateSubmit": "Anahtarı yenile",
+      "rotateSubmit": "Anahtarı döndür",
       "mintFailed": "Dağıtım anahtarı oluşturulamadı.",
-      "rotateFailed": "Dağıtım anahtarı yenilenemedi.",
+      "rotateFailed": "Dağıtım anahtarı döndürülemedi.",
       "minted": "{{name}} dağıtım anahtarı oluşturuldu.",
       "rotated": "{{name}} için yenileme sonrası anahtar oluşturuldu."
     },
     "ineligible": {
       "platformDisabled": "Dağıtım anahtarıyla kayıt bu Breeze örneğinde etkin değil.",
       "partnerNotTrusted": "Dağıtım anahtarları sorunsuz durumda bir iş ortağı hesabı gerektirir.",
-      "enrollmentSwitchOff": "Anahtar oluşturmak veya yenilemek için dağıtım anahtarıyla kaydı açın.",
+      "enrollmentSwitchOff": "Anahtar oluşturmak veya döndürmek için dağıtım anahtarıyla kaydı açın.",
       "paymentMethodMissing": "Dağıtım anahtarları kayıtlı bir ödeme yöntemi gerektirir.",
       "billingStatus": "Abonelik sorunsuz durumda olmadığı sürece dağıtım anahtarları kullanılamaz.",
       "unknown": "Dağıtım anahtarları şu anda bu iş ortağı için kullanılamıyor."
     },
     "errors": {
-      "activeKeyLimit": "Bu imajın iki etkin anahtarı zaten var: geçerli anahtar ve yenileme sonrası anahtar. Başka birini oluşturmadan veya yenilemeden önce birini iptal edin.",
+      "activeKeyLimit": "Bu imajın iki etkin anahtarı zaten var: geçerli anahtar ve döndürme sonrası anahtar. Başka birini oluşturmadan veya yenilemeden önce birini iptal edin.",
       "partnerActiveKeyLimit": "İş ortağınız etkin dağıtım anahtarı sınırına ulaştı. Başka birini oluşturmadan önce hiçbir imajın kullanmadığı anahtarları iptal edin.",
-      "keyRevoked": "İptal edilmiş bir anahtar yenilenemez. Yeni bir anahtar oluşturun.",
+      "keyRevoked": "İptal edilmiş bir anahtar döndürülemez. Yeni bir anahtar oluşturun.",
       "keyNotFound": "Bu dağıtım anahtarı artık yok. Listeyi yenileyin.",
       "platformDisabled": "Dağıtım anahtarıyla kayıt bu Breeze örneğinde etkin olmadığı için açılamaz."
     },
@@ -4727,15 +4727,15 @@
       "twoFactorUnavailable": "Bu sunucuda iki faktörlü kimlik doğrulama kapalı, bu yüzden bu işlem doğrulanamaz."
     },
     "technicianTriage": {
-      "title": "Teknisyen ayıklaması",
+      "title": "Teknisyen triyajı",
       "on": "Açık",
       "off": "Kapalı",
       "turnOn": "Aç",
       "turnOff": "Kapat",
-      "turnedOn": "Teknisyen ayıklaması açık.",
-      "turnedOff": "Teknisyen ayıklaması kapalı. Bekleyen cihazları yalnızca tam yetkili iş ortağı yöneticileri atayabilir.",
-      "failed": "Teknisyen ayıklaması değiştirilemedi.",
-      "loadFailed": "Teknisyen ayıklaması ayarı yüklenemedi.",
+      "turnedOn": "Teknisyen triyajı açık.",
+      "turnedOff": "Teknisyen triyajı kapalı. Bekleyen cihazları yalnızca tam yetkili iş ortağı yöneticileri atayabilir.",
+      "failed": "Teknisyen triyajı değiştirilemedi.",
+      "loadFailed": "Teknisyen triyajı ayarı yüklenemedi.",
       "description": "Bu açıkken, seçili kuruluşlarla sınırlı teknisyenler bu bekleme alanını açabilir ve bekleyen cihazları yönettikleri kuruluşlara atayabilir veya yeniden bağlayabilir. Dağıtım anahtarları, süre sonu ve her iki açma/kapatma düğmesi de tam yetkili iş ortağı yöneticilerinde kalır. Açmak ikinci bir doğrulama faktörü gerektirir; kapatmak hemen geçerli olur.",
       "exposure": "Bu teknisyenlerin her biri iş ortağının bekleyen tüm cihazlarını görür; buna yönetmediği müşterilere ait olabilecek cihazların ana bilgisayar adı ve seri numarası da dahildir.",
       "stepUpIntro": "Bu, seçili kuruluşlarla sınırlı teknisyenlerin iş ortağının bekleyen tüm cihazlarını görmesini sağlar; bu nedenle ikinci faktörünüz gerekir.",
@@ -4768,7 +4768,7 @@
     "stepUpCodeLabel": "Kimlik doğrulama kodu",
     "stepUpPasskeyNote": "Devam ettiğinizde geçiş anahtarınız istenecek.",
     "stepUpRetry": "Bu doğrulama kabul edilmedi. Tekrar deneyin.",
-    "noStepUpFactor": "Cihaz atamak için bir kimlik doğrulama uygulaması veya geçiş anahtarı ayarlayın.",
+    "noStepUpFactor": "Cihaz atamak için bir kimlik doğrulayıcı uygulaması veya geçiş anahtarı ayarlayın.",
     "cancel": "İptal",
     "close": "Kapat",
     "submit": "Ata",
@@ -4790,7 +4790,7 @@
       "STEP_UP_REQUIRED": "Doğrulama gerekli",
       "ASSIGNMENT_FAILED": "Başarısız",
       "TARGET_ORG_ACCESS_DENIED": "Kuruluşlarınızdan biri değil",
-      "PARTNER_WIDE_WRITE_DENIED": "Teknisyen ayıklaması kapalı"
+      "PARTNER_WIDE_WRITE_DENIED": "Teknisyen triyajı kapalı"
     },
     "modeLegend": "Bu cihazla ne yapılacak",
     "modeAssign": "Yeni cihaz olarak ata",
@@ -4799,7 +4799,7 @@
     "cancelReattachConfirm": "Bu cihazı yeni olarak atamak bekleyen yeniden bağlamayı iptal eder. Anladım.",
     "refusals": {
       "TARGET_ORG_ACCESS_DENIED": "Cihazları yalnızca yönettiğiniz kuruluşlara atayabilirsiniz.",
-      "PARTNER_WIDE_WRITE_DENIED": "İş ortağınız için teknisyen ayıklaması kapatıldı. Bu cihazı atamasını tam yetkili bir iş ortağı yöneticisinden isteyin."
+      "PARTNER_WIDE_WRITE_DENIED": "İş ortağınız için teknisyen triyajı kapatıldı. Bu cihazı atamasını tam yetkili bir iş ortağı yöneticisinden isteyin."
     }
   },
   "timeFleet": {
@@ -4960,7 +4960,7 @@
     "fields": {
       "health": "Sağlık",
       "status": "Durum",
-      "isolation": "İzolasyon",
+      "isolation": "Yalıtım",
       "agentVersion": "Aracı sürümü",
       "lastSeen": "Son görülme"
     },
@@ -4969,7 +4969,7 @@
     "stateAsOf": "{{time}} itibarıyla",
     "health": {
       "healthy": "Sağlıklı",
-      "degraded": "Performansı düşük",
+      "degraded": "Sorunlu",
       "unhealthy": "Sağlıksız",
       "unknown": "Bilinmiyor"
     },
@@ -4979,8 +4979,8 @@
       "unknown": "Bilinmiyor"
     },
     "isolation": {
-      "isolated": "İzole",
-      "not_isolated": "İzole değil",
+      "isolated": "Yalıtılmış",
+      "not_isolated": "Yalıtılmamış",
       "pending": "Beklemede",
       "unknown": "Bilinmiyor"
     },
@@ -5003,8 +5003,8 @@
     },
     "actions": {
       "label": {
-        "isolate": "Cihazı izole et",
-        "unisolate": "İzolasyonu kaldır",
+        "isolate": "Cihazı yalıt",
+        "unisolate": "Yalıtımı kaldır",
         "scan": "Tarama başlat",
         "update_agent": "Aracıyı güncelle"
       },
@@ -5017,11 +5017,11 @@
       "reasonLabel": "Neden (isteğe bağlı)",
       "confirm": {
         "isolate": {
-          "title": "{{device}} izole edilsin mi?",
-          "message": "{{vendor}}, {{device}} cihazını izole edecek: cihaz, {{vendor}} dışında ağ erişimini kaybeder. İzolasyonu daha sonra kaldırabilirsiniz."
+          "title": "{{device}} yalıtılsın mı?",
+          "message": "{{vendor}}, {{device}} cihazını yalıtacak: cihaz, {{vendor}} dışında ağ erişimini kaybeder. Yalıtımu daha sonra kaldırabilirsiniz."
         },
         "unisolate": {
-          "title": "{{device}} izolasyonu kaldırılsın mı?",
+          "title": "{{device}} yalıtımı kaldırılsın mı?",
           "message": "{{vendor}}, {{device}} için normal ağ erişimini geri yükleyecek."
         }
       }
@@ -5410,8 +5410,8 @@
     "deadManUnsupported": "Bu cihazın sınırlama politikasında otomatik serbest bırakma (dead-man) tanımlı, ancak aracı sürümü bunu desteklemiyor. Cihaz bu özellik olmadan yalıtılacak.",
     "reason": "Neden",
     "ttlHours": "Süre (saat)",
-    "incidentId": "Mevcut olay kimliği (isteğe bağlı)",
-    "incidentTitle": "Yeni olay başlığı",
+    "incidentId": "Mevcut güvenlik olayı kimliği (isteğe bağlı)",
+    "incidentTitle": "Yeni güvenlik olayı başlığı",
     "remoteRelay": "Uzak masaüstünü aktarma üzerinden erişilebilir tut",
     "startSuccess": "Ağ yalıtımı istendi",
     "releaseSuccess": "Yalıtımın kaldırılması istendi",
@@ -5685,7 +5685,7 @@
     "stepUpPasskeyNote": "Devam ettiğinizde tarayıcınız geçiş anahtarınızı isteyecek.",
     "stepUpCodeLabel": "Kimlik doğrulayıcı kodu",
     "stepUpRetry": "Bu doğrulamanın süresi doldu veya artık eşleşmiyor. Yeni bir kod girin.",
-    "noStepUpFactor": "Yeniden bağlama için bir geçiş anahtarı veya kimlik doğrulama uygulaması gerekir. Profilinizde birini ayarlayıp tekrar deneyin.",
+    "noStepUpFactor": "Yeniden bağlama için bir geçiş anahtarı veya kimlik doğrulayıcı uygulaması gerekir. Profilinizde birini ayarlayıp tekrar deneyin.",
     "genericError": "Yeniden bağlama istenemedi. Tekrar deneyin.",
     "cancel": "İptal",
     "close": "Kapat",
@@ -6154,7 +6154,7 @@
       "all": "Tüm üyeler",
       "state": {
         "admitted": "Kabul edildi",
-        "proposed": "Önerildi",
+        "proposed": "Öneri",
         "removalProposed": "Çıkarılması önerildi",
         "dismissed": "Yok sayıldı",
         "pinnedUnmatched": "Sabitlendi, eşleşmiyor"

@@ -26,7 +26,7 @@
       "label": "Köken",
       "manual": "Manuel",
       "alert": "Uyarı",
-      "ticket": "Talep",
+      "ticket": "Bilet",
       "schedule": "Zamanlama",
       "anomaly": "Anomali",
       "sweep": "Tarama",
@@ -90,7 +90,7 @@
       "attempt": "Deneme {{n}}"
     },
     "dispatchState": {
-      "reserved": "Ayrıldı",
+      "reserved": "Rezerve edildi",
       "dispatched": "Gönderildi",
       "dispatchFailed": "Gönderim başarısız",
       "cancelled": "İptal edildi",
@@ -101,7 +101,7 @@
       "succeeded": "Başarılı",
       "failed": "Başarısız",
       "unknown": "Bilinmiyor",
-      "superseded": "Yerini aldı"
+      "superseded": "Yerini yenisi aldı"
     },
     "runs": {
       "heading": "Bağlı çalıştırmalar",
@@ -130,7 +130,7 @@
     "orgLabel": "Kuruluş",
     "deviceLabel": "Cihaz",
     "serviceNameLabel": "Hizmet adı",
-    "serviceNamePlaceholder": "ör. Yazdırma Kuyruğu",
+    "serviceNamePlaceholder": "ör. Spooler",
     "serviceNameError": "Bu yapay zeka görevini başlatmak için hizmet adını girin.",
     "workflowLabel": "Tarif",
     "workflowName": "Hizmet kurtarma",
@@ -150,9 +150,9 @@
     "m365SetAutoReply": "Outlook otomatik yanıtını ayarla",
     "m365RemoveFromGroup": "Microsoft 365 gruplarından çıkar",
     "m365RemoveLicense": "Microsoft 365 lisanslarını kaldır",
-    "m365RetireIntuneDevice": "Intune ile yönetilen telefonları devre dışı bırak",
+    "m365RetireIntuneDevice": "Intune ile yönetilen telefonları kullanımdan kaldır",
     "m365RevokeSessions": "Microsoft 365 oturum açma oturumlarını iptal et",
-    "m365DisableUser": "Microsoft 365 oturum açmayı engelle",
+    "m365DisableUser": "Microsoft 365'te oturum açmayı engelle",
     "m365CreateUser": "Microsoft 365 hesabını oluştur",
     "m365AssignLicense": "Microsoft 365 lisanslarını ata",
     "m365AddToGroup": "Bir Microsoft 365 grubuna ekle",
@@ -172,7 +172,7 @@
     "loading": "Görevler yükleniyor...",
     "loadFailed": "Görevler yüklenemedi.",
     "empty": "Henüz yapay zeka görevi yok.",
-    "emptyHint": "Kitaplıktan, bir talepten, bir kişiden veya bir uyarıdan başlattığınız görevler burada görünür.",
+    "emptyHint": "Kitaplıktan, bir biletten, bir kişiden veya bir uyarıdan başlattığınız görevler burada görünür.",
     "allStates": "Tüm durumlar",
     "waitingAny": "Bekleyen veya beklemeyen",
     "waitingPerson": "Bir kişi bekleniyor",
@@ -199,21 +199,21 @@
       "count_other": "{{count}} adım elle yapılacak",
       "expand": "Hangi adımlar olduğunu gör",
       "collapse": "Bu adımları gizle",
-      "explainer": "Breeze bu adımları henüz otomatikleştirmiyor. Görev bunları talebe kontrol listesi öğesi olarak ekleyecek."
+      "explainer": "Breeze bu adımları henüz otomatikleştirmiyor. Görev bunları bilete kontrol listesi öğesi olarak ekleyecek."
     },
     "degraded": {
       "title": "Elle yapılacak işler",
-      "description": "Bu kuruluş için bu adımlar, otomatik çalışmak yerine görevin talebinde kontrol listesi öğelerine dönüşür."
+      "description": "Bu kuruluş için bu adımlar, otomatik çalışmak yerine görevin biletinde kontrol listesi öğelerine dönüşür."
     },
     "action": {
       "reconsentM365": "Güncellenmiş Microsoft 365 izinlerini bu kuruluşun entegrasyon ayarlarından verin.",
-      "connectGoogle": "Google Workspace'i bu kuruluşa entegrasyonlarından bağlayın.",
-      "connectM365": "Microsoft 365'i bu kuruluşa entegrasyonlarından bağlayın.",
+      "connectGoogle": "Bu kuruluş için Google Workspace'i kuruluşun entegrasyonlarından bağlayın.",
+      "connectM365": "Bu kuruluş için Microsoft 365'i kuruluşun entegrasyonlarından bağlayın.",
       "open": "Aç",
       "allowTools_one": "{{agent}} için {{count}} araca izin ver",
       "allowTools_other": "{{agent}} için {{count}} araca izin ver",
-      "allowToolsScope": "Bu, {{agent}} aracısını yalnızca bu tarif için değil, kullanıldığı her yerde değiştirir.",
-      "allowToolsScopeAllOrgs": "Bu, {{agent}} aracısını yalnızca bu tarif için değil, kullanıldığı her yerde ve hizmet verdiği tüm kuruluşlarda değiştirir.",
+      "allowToolsScope": "Bu değişiklik {{agent}} için yalnızca bu tarifte değil, kullanıldığı her yerde geçerli olur.",
+      "allowToolsScopeAllOrgs": "Bu değişiklik {{agent}} için yalnızca bu tarifte değil, kullanıldığı her yerde ve hizmet verdiği tüm kuruluşlarda geçerli olur.",
       "allowToolsList": "İzin verilecek araçlar:",
       "agentFallback": "yardım masası aracısı",
       "allowToolsSuccess": "{{agent}} için araçlara izin verildi.",
@@ -224,7 +224,7 @@
     },
     "start": {
       "offboard": "Bir kişinin ayrılış işlemlerini yap",
-      "notEnabled": "Bu tarif bu dağıtım için etkin değil.",
+      "notEnabled": "Bu tarif bu Breeze kurulumunda etkin değil.",
       "fromDeviceOrAlert": "Bu tarifi bir cihazdan veya bir uyarıdan başlatın.",
       "openDevices": "Cihazları aç",
       "openAlerts": "Uyarıları aç",
@@ -232,7 +232,7 @@
     },
     "recipe": {
       "identityOffboardingName": "Bir kişinin ayrılış işlemlerini yap",
-      "identityOffboardingSummary": "Kimin ayrıldığını doğrulayın, e-postalarını yönlendirin ve Microsoft 365 ile Google Workspace'teki erişimini güvenli bir sırayla, tek bir onayla kaldırın. Elle yapılan işler talepte izlenir.",
+      "identityOffboardingSummary": "Kimin ayrıldığını doğrulayın, e-postalarını yönlendirin ve Microsoft 365 ile Google Workspace'teki erişimini güvenli bir sırayla, tek bir onayla kaldırın. Elle yapılan işler bilette izlenir.",
       "serviceRecoveryName": "Durmuş bir hizmeti geri getir",
       "serviceRecoverySummary": "Durmuş bir Windows hizmetini inceleyin, onayla yeniden başlatın ve çalışmaya devam ettiğini doğrulayın.",
       "identityOnboardingName": "Bir kişinin işe giriş işlemlerini yap",
@@ -251,7 +251,7 @@
       "hintPlaceholder": "ör. Dana Yılmaz veya dana@example.com",
       "contactChosen": "Kişi: {{name}}",
       "useHint": "Bunun yerine ad veya e-posta kullan",
-      "requesterSuggestion": "Talep sahibi: {{name}}. Bu genellikle başka birinin ayrılışını bildiren bir yöneticidir.",
+      "requesterSuggestion": "Bileti talep eden: {{name}}. Bu genellikle başka birinin ayrılışını bildiren bir yöneticidir.",
       "useRequester": "Ayrılan kişi olarak kullan",
       "readOnly": "Bu kişiden başlatıldı."
     },
@@ -327,8 +327,8 @@
       "plannedEmpty": "Otomatik çalışacak adım yok.",
       "degradedTitle": "Elle yapılacak adımlar",
       "manualTitle": "Görevin ekleyeceği kontrol listesi öğeleri",
-      "ticketNote": "Görev, bu kontrol listesi öğeleri için kendi talebini açar.",
-      "ticketSourceNote": "Bir talepten başlatıldı: görev kendi kontrol listesi talebini açar ve bunu değiştirmez."
+      "ticketNote": "Görev, bu kontrol listesi öğeleri için kendi biletini açar.",
+      "ticketSourceNote": "Bir biletten başlatıldı: görev kendi kontrol listesi biletini açar ve bu bileti değiştirmez."
     },
     "submit": "Ayrılış işlemlerini başlat",
     "started": "Ayrılış işlemleri başlatıldı.",
@@ -346,15 +346,15 @@
       "noSite": "Site yok",
       "providersLabel": "Oluşturulacak hesaplar",
       "upn": "Oturum açma adı (UPN)",
-      "checkAvailability": "Uygunluğu denetle",
+      "checkAvailability": "Uygunluğu kontrol et",
       "upnAvailable": "Uygun: hiçbir Microsoft 365 hesabı bu oturum açma adını kullanmıyor.",
       "upnTaken": "Kullanımda: bir Microsoft 365 hesabı bu oturum açma adını zaten kullanıyor.",
-      "upnUnchecked": "Bu oturum açma adı denetlenemedi. Breeze, kimsenin doğrulamadığı bir ad üzerinde hesap oluşturmaz.",
+      "upnUnchecked": "Bu oturum açma adı kontrol edilemedi. Breeze, kimsenin doğrulamadığı bir adla hesap oluşturmaz.",
       "mailNickname": "E-posta takma adı",
       "usageLocation": "Kullanım konumu (iki harfli ülke kodu)",
       "usageLocationHelp": "Lisansların kullanılacağı ülke, örneğin TR veya US. Microsoft 365 bir lisans atamadan önce gereklidir.",
       "skus": "Microsoft 365 lisansları (SKU kimlikleri)",
-      "skusHelp": "Boşta lisans hakkı olmayan bir lisans korunur: görev bunu bir kontrol listesi öğesine dönüştürür.",
+      "skusHelp": "Boşta lisans hakkı olmayan bir lisans listede kalır: görev bunu bir kontrol listesi öğesine dönüştürür.",
       "groups": "Microsoft 365 grupları (grup kimlikleri)",
       "groupsHelp": "Dinamik gruplar ve yönetici rolü grupları hiçbir zaman otomatik eklenmez: görev bunları kontrol listesi öğelerine dönüştürür.",
       "add": "Ekle",
@@ -375,38 +375,38 @@
       "modelAfterHelp": "Görev bu kişinin gruplarını ve lisanslarını okur ve ilk adımında bunları onaylamanızı ister. Yönetici ve dinamik gruplar hiçbir zaman kopyalanmaz: görev bunları kontrol listesi öğesi olarak ekler.",
       "manager": "Yönetici (isteğe bağlı)",
       "managerHelp": "Yeni kişi kaydında saklanır ve devirde anılır. Breeze yöneticinin hesaplarını hiçbir zaman değiştirmez.",
-      "managerPrefilled": "Talepten önceden dolduruldu: talebi açan kişi yönetici olarak ayarlandı, yeni kişi olarak değil.",
+      "managerPrefilled": "Biletten önceden dolduruldu: bileti talep eden kişi yönetici olarak ayarlandı, yeni kişi olarak değil.",
       "nobody": "Hiç kimse",
       "startAt": "Başlangıç tarihi (isteğe bağlı)",
       "startNow": "Hesapları hemen oluşturup teslim etmek için boş bırakın",
       "startScheduled": "Hesaplar şimdi oluşturulur; teslim bu zamana kadar bekler.",
-      "startBeyondDeadline_one": "Bu görev {{count}} gün içinde bitmelidir. {{count}} gün içinde bir başlangıç tarihi seçin veya işe giriş işlemlerini son tarihe daha yakın başlatın.",
-      "startBeyondDeadline_other": "Bu görev {{count}} gün içinde bitmelidir. {{count}} gün içinde bir başlangıç tarihi seçin veya işe giriş işlemlerini son tarihe daha yakın başlatın.",
+      "startBeyondDeadline_one": "Bu görev {{count}} gün içinde bitmelidir. {{count}} gün içinde bir başlangıç tarihi seçin veya işe giriş işlemlerini başlangıç tarihine daha yakın bir zamanda başlatın.",
+      "startBeyondDeadline_other": "Bu görev {{count}} gün içinde bitmelidir. {{count}} gün içinde bir başlangıç tarihi seçin veya işe giriş işlemlerini başlangıç tarihine daha yakın bir zamanda başlatın.",
       "invalid": "Bazı bilgiler eksik veya doğru biçimde değil:",
       "previewStage1": "Adım 1 — hesap oluşturma (önce bunu onaylarsınız)",
       "previewStage1Empty": "Otomatik olarak hiçbir şey oluşturulmayacak.",
       "previewStage2": "Adım 2 — lisanslar, gruplar ve kuruluş birimi (hesap oluştuktan sonra bunu onaylarsınız)",
       "previewProvisional": "Geçici: Breeze bunları hesap oluştuktan sonra doğrular",
-      "flagsTitle": "Denetimlerde bulunanlar",
-      "previewNote": "Görev, kontrol listesi öğeleri için kendi talebini açar.",
+      "flagsTitle": "Kontrollerde bulunanlar",
+      "previewNote": "Görev, kontrol listesi öğeleri için kendi biletini açar.",
       "submit": "İşe giriş işlemlerini başlat",
       "started": "İşe giriş işlemleri başlatıldı.",
       "failed": "İşe giriş işlemleri başlatılamadı.",
       "duplicate": "Bu kişi için zaten devam eden bir işe giriş işlemi var.",
       "replayed": "Bu işe giriş işlemleri zaten başlatılmıştı; açılıyor.",
       "existingContactLink": "Kuruluşun kişilerini aç",
-      "upnManual": "Bu kuruluş için Microsoft 365 hesapları elle oluşturulur, bu yüzden Breeze bunu ne denetledi ne de planladı.",
+      "upnManual": "Bu kuruluş için Microsoft 365 hesapları elle oluşturulur, bu yüzden Breeze bunu ne kontrol etti ne de planladı.",
       "sitesFailed": "Siteler yüklenemedi.",
       "startAtIncomplete": "Başlangıç için tam bir tarih ve saat girin veya alanı temizleyin.",
       "invalidNoProvider": "Oluşturulacak en az bir hesabı açın.",
       "flagLabel": {
         "upnCollision": "Oturum açma adı kullanımda",
         "emailCollision": "Google adresi kullanımda",
-        "m365CollisionCheckFailed": "Oturum açma adı denetimi",
-        "m365SeatsReadFailed": "Lisans hakkı denetimi",
-        "googleCollisionCheckFailed": "Google adresi denetimi",
+        "m365CollisionCheckFailed": "Oturum açma adı kontrolü",
+        "m365SeatsReadFailed": "Lisans hakkı kontrolü",
+        "googleCollisionCheckFailed": "Google adresi kontrolü",
         "googleConnectionUnavailable": "Google Workspace bağlantısı",
-        "other": "Denetim"
+        "other": "Kontrol"
       }
     }
   },
@@ -426,8 +426,8 @@
       "waitingMaintenanceWindow": "Sonraki değişiklik çalışmadan önce bakım penceresi bekleniyor.",
       "waitingExecution": "Çalışıyor: geçerli değişikliğin bitmesi bekleniyor.",
       "waitingOther": "Bekliyor: {{reason}}.",
-      "waitingHumanWork": "Bir teknisyenin talepteki kontrol listesi öğesini işaretlemesi bekleniyor.",
-      "openTicket": "Kontrol listesi talebini aç",
+      "waitingHumanWork": "Bir teknisyenin biletteki kontrol listesi öğesini işaretlemesi bekleniyor.",
+      "openTicket": "Kontrol listesi biletini aç",
       "stepKey": {
         "intake": "Talebi anla",
         "confirmIdentity": "Kimin ayrıldığını doğrula",
@@ -449,7 +449,7 @@
       "kind": {
         "reason": "Akıl yürütme",
         "effect": "Değişiklikler",
-        "probe": "Denetim",
+        "probe": "Kontrol",
         "wait": "Bekleme",
         "humanWork": "İnsan işi",
         "document": "Kayıt"
@@ -471,7 +471,7 @@
       "effectCount_other": "{{count}} değişiklik",
       "approvedAt": "Onay zamanı {{time}}",
       "proposedAt": "Öneri zamanı {{time}}",
-      "supersededBy": "{{n}}. düzenleme ile değiştirildi. Neyin onaylanıp sonra değiştirildiğinin kaydı olarak burada tutulur.",
+      "supersededBy": "Yerini {{n}}. düzenleme aldı. Neyin onaylanıp sonra değiştirildiğinin kaydı olarak burada tutulur.",
       "orderNote": "Değişiklikler hizmetler arasında numaralı sırayla, tek tek çalışır.",
       "target": "Hedef: {{label}}",
       "principal": "Hesap: {{label}}",
@@ -481,11 +481,11 @@
         "approved": "Onaylandı",
         "rejected": "Reddedildi",
         "expired": "Süresi doldu",
-        "superseded": "Değiştirildi"
+        "superseded": "Yerini yenisi aldı"
       },
       "idempotency": {
         "idempotent": "Tekrarlamak güvenli",
-        "idempotentByProbe": "Tekrarlanmadan önce denetlenir",
+        "idempotentByProbe": "Tekrarlanmadan önce kontrol edilir",
         "nonIdempotent": "Otomatik olarak asla tekrarlanmaz"
       },
       "operation": {
@@ -494,7 +494,7 @@
         "succeeded": "Başarılı",
         "failed": "Başarısız",
         "unknown": "Sonuç bilinmiyor",
-        "superseded": "Değiştirildi"
+        "superseded": "Yerini yenisi aldı"
       },
       "stageCreation": "Hesap oluşturma",
       "stageProvision": "Lisanslar, gruplar ve kuruluş birimi",
@@ -524,7 +524,7 @@
         "targetAttached": "Hedef eklendi",
         "targetDetached": "Hedef ayrıldı",
         "targetAccountFrozen": "Hesap kaydedildi",
-        "operationReserved": "Değişiklik ayrıldı",
+        "operationReserved": "Değişiklik rezerve edildi",
         "operationSettled": "Değişiklik bitti",
         "verificationRecorded": "Doğrulama kaydedildi",
         "planRevisionBumped": "Plan düzenlemesi değişti",

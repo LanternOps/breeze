@@ -2006,7 +2006,7 @@
     },
     "health": {
       "healthy": "Sağlıklı",
-      "warning": "Dikkat gerektiriyor",
+      "warning": "İlgilenilmesi gerekiyor",
       "critical": "Kritik",
       "unknown": "Bilinmiyor"
     },

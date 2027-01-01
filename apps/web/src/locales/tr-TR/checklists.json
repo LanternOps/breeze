@@ -16,12 +16,12 @@
     "delete": "Sil",
     "edit": "Düzenle",
     "save": "Kaydet",
-    "cancel": "Vazgeç",
+    "cancel": "İptal",
     "retry": "Yeniden dene"
   },
   "source": {
     "manual": "Manuel",
-    "deliverable": "Çıktı",
+    "deliverable": "Teslimat",
     "checklist_template": "Şablon",
     "operator_task": "Yapay zeka görevi adımı"
   },
@@ -31,7 +31,7 @@
   },
   "editDoneWarning": "Adım metnini değiştirmek, adımı kimin ve ne zaman tamamladığı bilgisini siler. Yalnızca notu düzenlemek işareti korur.",
   "resolveConfirm": {
-    "title": "Eksik kontrol listesi",
+    "title": "Tamamlanmamış kontrol listesi",
     "body_one": "{{total}} adımdan {{count}} tanesi işaretlenmedi. Yine de çözülsün mü?",
     "body_other": "{{total}} adımdan {{count}} tanesi işaretlenmedi. Yine de çözülsün mü?",
     "confirm": "Yine de çöz",
@@ -69,7 +69,7 @@
     "empty": "Henüz şablon yok.",
     "create": "Yeni şablon",
     "save": "Kaydet",
-    "cancel": "Vazgeç",
+    "cancel": "İptal",
     "delete": "Sil",
     "deleteTitle": "Kontrol listesi şablonu silinsin mi?",
     "deleteMessage": "“{{name}}” ve adımları silinir. Biletlerdeki kontrol listeleri kalır. Bu işlem geri alınamaz.",

@@ -1,17 +1,17 @@
 {
   "section": {
-    "title": "Hizmet çıktıları",
-    "pausedDraft": "Sözleşme etkinleştirilene kadar duraklatıldı. Taslak sözleşme bilet açmaz; etkinleştirildiğinde başlamamış çıktılar sözleşme başlangıcına (geçmişte kaldıysa bugüne) taşınır.",
-    "empty": "Henüz çıktı yok. Bu müşteriye borçlu olunan düzenli raporları ve gözden geçirmeleri ekleyin."
+    "title": "Hizmet teslimatları",
+    "pausedDraft": "Sözleşme etkinleştirilene kadar duraklatıldı. Taslak sözleşme bilet açmaz; etkinleştirildiğinde başlamamış teslimatlar sözleşme başlangıcına (geçmişte kaldıysa bugüne) taşınır.",
+    "empty": "Henüz teslimat yok. Bu müşteriye sunmanız gereken düzenli raporları ve gözden geçirmeleri ekleyin."
   },
   "table": {
-    "name": "Çıktı",
+    "name": "Teslimat",
     "cadence": "Sıklık",
     "nextDue": "Sonraki son tarih",
     "lastDelivered": "Son teslim",
     "status": "Durum",
     "portal": "Portal",
-    "object": "hizmet çıktıları",
+    "object": "hizmet teslimatları",
     "search": "Ada veya açıklamaya göre ara",
     "searchWithContract": "Ada, açıklamaya veya sözleşmeye göre ara",
     "oneStatus": "Bu liste aynı anda tek bir durum alır."
@@ -25,10 +25,10 @@
   },
   "status": {
     "on_track": "Planda",
-    "due_soon": "Yakında dolacak",
+    "due_soon": "Son tarihi yakın",
     "late": "Gecikmiş",
     "missed": "Kaçırıldı",
-    "inactive": "Pasif"
+    "inactive": "Etkin değil"
   },
   "occurrence": {
     "status": {
@@ -41,7 +41,7 @@
     }
   },
   "actions": {
-    "add": "Çıktı ekle",
+    "add": "Teslimat ekle",
     "edit": "Düzenle",
     "deactivate": "Devre dışı bırak",
     "deliver": "Teslim edildi olarak işaretle",
@@ -60,7 +60,7 @@
     "contract": "Sözleşme",
     "noContract": "Bir sözleşmeye bağlı değil",
     "contractsUnavailable": "Bu kuruluşun sözleşmeleri yüklenemedi. Kaydetmeden önce sayfayı yenileyin.",
-    "contractsCut": "{{total}} sözleşmeden {{shown}} tanesi gösteriliyor. Başka bir sözleşme için çıktıyı o sözleşmenin sayfasında ekleyin.",
+    "contractsCut": "{{total}} sözleşmeden {{shown}} tanesi gösteriliyor. Başka bir sözleşme için teslimatı o sözleşmenin sayfasında ekleyin.",
     "cadence": "Sıklık",
     "anchorDueDate": "İlk son tarih",
     "effectiveFrom": "Geçerlilik başlangıcı",
@@ -75,7 +75,7 @@
     },
     "autoEvidenceReport": "Rapor çalıştırmalarını kanıt olarak ekle",
     "autoEvidenceNone": "Yok",
-    "autoEvidenceHelp": "Kanıt, vade gününde oluşturulur ve tekrarlama teslim edildiğinde müşteriye görünür hale gelir.",
+    "autoEvidenceHelp": "Kanıt, son tarih gününde oluşturulur ve oluşum teslim edildiğinde müşteriye görünür hale gelir.",
     "autoEvidenceEmpty": "Henüz kullanılabilir yönetilen kanıt raporu türü yok.",
     "autoEvidenceTypes": "Rapor türleri",
     "autoEvidenceOwnReports": "Bu kuruluşun raporları",
@@ -102,7 +102,7 @@
     "evidence": "Kanıtlar",
     "noEvidence": "Ekli kanıt yok",
     "late": "Gecikmiş",
-    "awaitingEvidenceHint": "Talep çözüldü — tamamlamak için kanıt ekleyin",
+    "awaitingEvidenceHint": "Bilet çözüldü — tamamlamak için kanıt ekleyin",
     "rescheduledFrom": "{{date}} tarihinden yeniden planlandı",
     "deliveryNote": "Teslim notu",
     "waivedReason": "Muafiyet nedeni",
@@ -141,9 +141,9 @@
   },
   "errors": {
     "evidenceRequired": "Bu oluşumu teslim edildi olarak işaretlemeden önce kanıt ekleyin.",
-    "duplicateName": "Bu kuruluş için aynı ada sahip bir çıktı zaten var.",
-    "loadFailed": "Çıktılar yüklenemedi.",
-    "saveFailed": "Çıktı kaydedilemedi.",
+    "duplicateName": "Bu kuruluş için aynı ada sahip bir teslimat zaten var.",
+    "loadFailed": "Teslimatlar yüklenemedi.",
+    "saveFailed": "Teslimat kaydedilemedi.",
     "actionFailed": "Oluşum güncellenemedi.",
     "uploadFailed": "Kanıt dosyası yüklenemedi.",
     "tooLarge": "Bu dosya 10 MB'tan büyük.",
@@ -190,25 +190,25 @@
     }
   },
   "toast": {
-    "saved": "Çıktı kaydedildi",
+    "saved": "Teslimat kaydedildi",
     "delivered": "Teslim edildi olarak işaretlendi",
     "waived": "Oluşum muaf tutuldu",
     "reopened": "Oluşum yeniden açıldı",
     "rescheduled": "Oluşum yeniden planlandı",
     "evidenceAdded": "Kanıt eklendi",
     "evidenceRemoved": "Kanıt kaldırıldı",
-    "deactivated": "Çıktı devre dışı bırakıldı",
+    "deactivated": "Teslimat devre dışı bırakıldı",
     "evidenceUploaded": "Kanıt yüklendi",
     "evidenceLinked": "Belge kanıt olarak bağlandı"
   },
   "templates": {
-    "pageTitle": "Çıktı şablonları",
-    "pageDescription": "Bir hizmet katmanını bir kez tanımlayın ve herhangi bir müşteriye uygulayın. Ortak genelindeki şablon setleri, yönettiğiniz her kuruluş için kullanılabilir.",
+    "pageTitle": "Teslimat şablonları",
+    "pageDescription": "Bir hizmet katmanını bir kez tanımlayın ve herhangi bir müşteriye uygulayın. İş ortağı çapındaki şablon setleri, yönettiğiniz her kuruluş için kullanılabilir.",
     "empty": "Henüz şablon seti yok. Müşterileriniz için yeniden kullanılabilir bir hizmet katmanı tanımlamak üzere bir tane oluşturun.",
     "allOrganizations": "Tüm kuruluşlar",
     "actions": {
       "newSet": "Yeni şablon seti",
-      "addItem": "Çıktı ekle",
+      "addItem": "Teslimat ekle",
       "apply": "Şablon setini uygula",
       "edit": "Düzenle",
       "editSet": "Şablon setini düzenle",
@@ -218,18 +218,18 @@
     },
     "deleteSet": {
       "title": "“{{name}}” silinsin mi?",
-      "message_one": "Şablon seti ve içindeki {{count}} çıktı silinir. Kuruluşların mevcut çıktıları olduğu gibi kalır.",
-      "message_other": "Şablon seti ve içindeki {{count}} çıktı silinir. Kuruluşların mevcut çıktıları olduğu gibi kalır."
+      "message_one": "Şablon seti ve içindeki {{count}} teslimat silinir. Kuruluşların mevcut teslimatları olduğu gibi kalır.",
+      "message_other": "Şablon seti ve içindeki {{count}} teslimat silinir. Kuruluşların mevcut teslimatları olduğu gibi kalır."
     },
     "removeItem": {
       "title": "“{{name}}” kaldırılsın mı?",
-      "message": "Ayarları ve talimatlarıyla birlikte “{{set}}” şablon setinden kaldırılır. Kuruluşların mevcut çıktıları olduğu gibi kalır.",
-      "confirm": "Çıktıyı kaldır"
+      "message": "Ayarları ve talimatlarıyla birlikte “{{set}}” şablon setinden kaldırılır. Kuruluşların mevcut teslimatları olduğu gibi kalır.",
+      "confirm": "Teslimatı kaldır"
     },
     "form": {
       "name": "Set adı",
       "description": "Açıklama",
-      "itemName": "Çıktı adı",
+      "itemName": "Teslimat adı",
       "cadence": "Sıklık",
       "leadDays": "Son tarihten bu kadar gün önce aç",
       "graceDays": "Son tarihten bu kadar gün sonra kaçırıldı olarak işaretle",
@@ -238,7 +238,7 @@
     },
     "ownerScope": {
       "legend": "Bu set kimin için?",
-      "allOrganizations": "Tüm kuruluşlar (ortak genelinde)",
+      "allOrganizations": "Tüm kuruluşlar (iş ortağı çapında)",
       "thisOrganizationOnly": "Yalnızca bu kuruluş"
     },
     "apply": {
@@ -249,34 +249,34 @@
       "effectiveFrom": "Geçerlilik başlangıcı",
       "owner": "Sorumlu (isteğe bağlı)",
       "submit": "Uygula",
-      "created_one": "{{count}} çıktı oluşturuldu",
-      "created_other": "{{count}} çıktı oluşturuldu",
+      "created_one": "{{count}} teslimat oluşturuldu",
+      "created_other": "{{count}} teslimat oluşturuldu",
       "skipped": "Atlandı (zaten mevcut): {{names}}",
-      "items": "Bu setteki çıktılar",
-      "noItems": "Bu sette henüz çıktı yok."
+      "items": "Bu setteki teslimatlar",
+      "noItems": "Bu sette henüz teslimat yok."
     },
     "portal": {
       "shown": "Portalda gösterilir",
       "hidden": "Portalda gizli"
     },
     "errors": {
-      "collision": "Bu çıktılar hedefte zaten mevcut: {{names}}",
+      "collision": "Bu teslimatlar hedefte zaten mevcut: {{names}}",
       "duplicateSetName": "Bu adla bir şablon seti zaten var.",
       "duplicateItemName": "Bu adla sette zaten bir öğe var.",
       "daysRange": "0 ile 365 arasında tam bir gün sayısı girin.",
-      "partnerWideDenied": "Ortak genelindeki şablonları yönetmek, partner kuruluşuna tam erişim gerektirir.",
+      "partnerWideDenied": "İş ortağı çapındaki şablonları yönetmek, iş ortağı kuruluşuna tam erişim gerektirir.",
       "loadFailed": "Şablon setleri yüklenemedi.",
       "saveFailed": "Şablon seti kaydedilemedi.",
       "deleteFailed": "Şablon seti silinemedi.",
-      "itemSaveFailed": "Çıktı kaydedilemedi.",
-      "itemDeleteFailed": "Çıktı kaldırılamadı.",
+      "itemSaveFailed": "Teslimat kaydedilemedi.",
+      "itemDeleteFailed": "Teslimat kaldırılamadı.",
       "applyFailed": "Şablon seti uygulanamadı."
     },
     "toast": {
       "setSaved": "Şablon seti kaydedildi",
       "setDeleted": "Şablon seti silindi",
-      "itemSaved": "Çıktı kaydedildi",
-      "itemDeleted": "Çıktı kaldırıldı",
+      "itemSaved": "Teslimat kaydedildi",
+      "itemDeleted": "Teslimat kaldırıldı",
       "applied": "Şablon seti uygulandı"
     }
   },

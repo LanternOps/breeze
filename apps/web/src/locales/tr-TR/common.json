@@ -1190,7 +1190,7 @@
           "title_many": "Son {{count}} sonuç"
         },
         "status": {
-          "degraded": "Performansı düşük"
+          "degraded": "Sorunlu"
         },
         "time": {
           "never": "Hiçbir zaman"
@@ -1253,7 +1253,7 @@
           "checkQueued": "Ağ kontrolü sıraya alındı"
         },
         "status": {
-          "degraded": "Performansı düşük"
+          "degraded": "Sorunlu"
         },
         "time": {
           "never": "Hiçbir zaman"
@@ -1415,7 +1415,7 @@
           "apiKey": "API anahtarı",
           "apiToken": "API belirteci",
           "clientId": "oauth-istemci-kimliği",
-          "clientSecret": "istemci sırrı",
+          "clientSecret": "istemci gizli anahtarı",
           "companyId": "şirket kimliği",
           "connectionName": "örneğin Jira Üretim",
           "defaultQueue": "örneğin BT Desteği",
@@ -1426,7 +1426,7 @@
           "personalAccessToken": "kişisel erişim belirteci",
           "privateKey": "özel anahtar",
           "publicKey": "genel anahtar",
-          "secret": "API sırrı",
+          "secret": "API gizli anahtarı",
           "username": "admin@example.com"
         },
         "providerHints": {
@@ -1470,7 +1470,7 @@
           "connection": "Bağlantı",
           "provider": "Sağlayıcı"
         },
-        "object": "PSA bağlantısı",
+        "object": "PSA bağlantıları",
         "cut": "{{total}} bağlantıdan ilk {{shown}} tanesi gösteriliyor. Arama ve filtreler yalnızca bunlara bakar.",
         "sortCut": "Liste tüm bağlantıları içermediği için sıralanamaz.",
         "filterNotHere": "Bu liste aynı anda yalnızca bir duruma göre filtrelenebilir.",
@@ -1729,7 +1729,7 @@
           "events": "Olaylar",
           "jsonPreview": "JSON önizlemesi",
           "name": "Web kancası adı",
-          "signingSecret": "İmzalama sırrı",
+          "signingSecret": "İmzalama gizli anahtarı",
           "templateJson": "Şablon (JSON)"
         },
         "headers": {
@@ -2647,7 +2647,7 @@
     "incidents": {
       "IncidentsPage": {
         "errors": {
-          "fetchFailed": "Olaylar getirilemedi"
+          "fetchFailed": "Güvenlik olayları getirilemedi"
         },
         "title": "Güvenlik Müdahalesi",
         "description": "Kuruluşlarınız genelinde takip edilen olaylar ve EDR bulguları.",
@@ -2656,7 +2656,7 @@
           "findings": "Bulgular",
           "kindLabel": "Tür"
         },
-        "emptyTitle": "Hiçbir olay bulunamadı",
+        "emptyTitle": "Güvenlik olayı bulunamadı",
         "emptyDescription": "Henüz izlenen bir olay veya EDR bulgusu kaydedilmedi.",
         "table": {
           "title": "Başlık",
@@ -2755,7 +2755,7 @@
         "maybeSaved": "Yanıt gelmedi; metin yine de kaydedilmiş olabilir. Yeniden göndermeden önce bu pencereyi kapatıp zaman çizelgesine bakın. Metin burada kalır.",
         "report": {
           "action": "Rapor",
-          "title": "Olay raporu",
+          "title": "Güvenlik olayı raporu",
           "classification": "Sınıflandırma",
           "generated": "Rapor oluşturuldu: {{date}}",
           "actions": "Toplam {{total}}, {{completed}} tamamlandı, {{failed}} başarısız, {{reversible}} geri alınabilir",
@@ -3403,7 +3403,7 @@
     },
     "signature": "İmza {{prefix}}",
     "retire": {
-      "action": "Kaldır",
+      "action": "Kullanımdan kaldır",
       "confirmTitle": "Bu düzeltme kaldırılsın mı?",
       "confirmBody": "Kaldırılan düzeltmeler artık önerilmez. Geçmişi saklanır.",
       "confirm": "Düzeltmeyi kaldır",
@@ -3613,7 +3613,7 @@
       "packages": "paketler",
       "threats": "tehditler",
       "ruleSets": "kural kümeleri",
-      "incidents": "olaylar",
+      "incidents": "güvenlik olayları",
       "devices": "cihazlar",
       "networkAssets": "ağ varlıkları",
       "networkChecks": "ağ kontrolleri",
@@ -3720,7 +3720,7 @@
     "siteObject": "site"
   },
   "stepUp": {
-    "codeWrong": "Bu kod yanlış. Her kod yalnızca bir kez geçerlidir; kimlik doğrulama uygulamanızdaki sonraki kodu bekleyip yeniden deneyin."
+    "codeWrong": "Bu kod yanlış. Her kod yalnızca bir kez geçerlidir; kimlik doğrulayıcı uygulamanızdaki sonraki kodu bekleyip yeniden deneyin."
   },
   "deviceConditionPicker": {
     "search": "Cihaz ara",

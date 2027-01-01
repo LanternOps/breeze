@@ -5,7 +5,7 @@
   },
   "branding": {
     "title": "{{partner}} Hızlı Destek",
-    "subtitle": "{{partner}} adresinden yardım alıyorsunuz. Programı kendiniz indirip çalıştırana kadar hiçbir şey olmaz."
+    "subtitle": "{{partner}} size yardım ediyor. Programı kendiniz indirip çalıştırana kadar hiçbir şey olmaz."
   },
   "steps": {
     "one": {
@@ -18,7 +18,7 @@
     },
     "three": {
       "title": "Çalıştırın ve Windows istemini onaylayın",
-      "body": "Az önce kaydettiğiniz dosyayı açın ve çalışmasına izin verin. Tek yapman gereken bu."
+      "body": "Az önce kaydettiğiniz dosyayı açın ve çalışmasına izin verin. Tek yapmanız gereken bu."
     }
   },
   "code": {
@@ -37,12 +37,12 @@
   "checkFailed": {
     "title": "Kod kontrol edilemedi",
     "body": "İnternet bağlantısı kesilmiş olabilir. Bağlantınızı kontrol edin ve kodu tekrar deneyin.",
-    "retry": "Tekrar deneyin"
+    "retry": "Yeniden dene"
   },
   "rateLimited": {
     "title": "Çok fazla deneme",
     "body": "Bir kodu çok fazla denediniz. Lütfen bir süre bekleyip tekrar deneyin.",
-    "retry": "Tekrar deneyin"
+    "retry": "Yeniden dene"
   },
   "ready": {
     "title": "Kodunuz çalışıyor",
@@ -54,7 +54,7 @@
     "downloadHidden": "Bu cihaza indirilecek hiçbir şey yok."
   },
   "download": {
-    "windows": "Windows için indirin",
+    "windows": "Windows için indir",
     "manualFallback": "İndirme işleminde bir kod istenirse şunu girin: {{code}}",
     "hintEdge": "Microsoft Edge dosyanın çok sık indirilmediğini söyleyebilir. Kaydetmeyi tamamlamak için Sakla'yı ve ardından Yine de Sakla'yı seçin.",
     "hintChrome": "Google Chrome pencerenin alt kısmında dosya hakkında bir uyarı gösterebilir. Kaydetmeyi tamamlamak için Tut'u seçin.",
@@ -67,7 +67,7 @@
     "macosPrimaryBody": "Size yardımcı olan kişiye bunun yerine ne yapmanız gerektiğini sorun veya bu sayfayı yardıma ihtiyacı olan Windows bilgisayarda açın."
   },
   "windowsPrompt": {
-    "title": "Windows çalıştırılmadan önce size soracak",
+    "title": "Windows, program çalışmadan önce size soracak",
     "body": "Dosyayı açtığınızda, Windows, çalışmasına izin vermek isteyip istemediğinizi soran bir istem gösterir. Dosya dijital olarak imzalanmıştır, dolayısıyla bilgi istemi bir yayıncının adını verir: {{publisher}} şeklinde olmalıdır. Yayıncının bilinmediğini söylüyorsa veya beklemediğiniz birinin adını veriyorsa, istemi kapatın ve devam etmek yerine size yardım eden kişiyi arayın.",
     "bodyUnsigned": "Dosyayı açtığınızda, Windows çalışmasına izin vermek isteyip istemediğinizi soran bir istem gösterir. Yayıncının bilinmediğini söyleyebilir; bu, bu program için normaldir ve bir sorun belirtisi değildir. Yalnızca bu oturumu size yardım eden kişiyle başlattıysanız devam edin. Başlatmadıysanız istemi kapatın ve dosyayı çalıştırmayın.",
     "publisher": "Breeze yayıncısı"

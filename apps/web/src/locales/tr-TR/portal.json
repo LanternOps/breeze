@@ -1,22 +1,22 @@
 {
   "assetCheckout": {
-    "expectedReturnDate": "Beklenen dönüş tarihi",
+    "expectedReturnDate": "Beklenen iade tarihi",
     "notes": "Notlar (isteğe bağlı)",
     "notesPlaceholder": "Teslim alma veya teslimat ayrıntılarını ekleyin",
-    "requesting": "Talep eden: {{assetName}}",
-    "submit": "Ödeme isteğinde bulun",
+    "requesting": "Talep edilen: {{assetName}}",
+    "submit": "Zimmet talep et",
     "submitting": "İstek gönderiliyor...",
-    "title": "Varlık ödemesi",
+    "title": "Varlık zimmeti",
     "validation": {
-      "expectedReturnDate": "Beklenen bir dönüş tarihi seçin"
+      "expectedReturnDate": "Beklenen iade tarihini seçin"
     }
   },
   "assetHistory": {
     "actions": {
-      "check-in": "giriş yapın",
-      "check-out": "kontrol et"
+      "check-in": "iade",
+      "check-out": "zimmet"
     },
-    "description": "Son giriş ve çıkış etkinliği",
+    "description": "Son zimmet ve iade etkinliği",
     "title": "Varlık geçmişi"
   },
   "branding": {
@@ -39,7 +39,7 @@
   },
   "header": {
     "customerPortal": "Müşteri Portalı",
-    "profile": "Profili",
+    "profile": "Profil",
     "signOut": "Oturumu kapat"
   },
   "login": {
@@ -62,7 +62,7 @@
   },
   "passwordReset": {
     "confirm": {
-      "code": "Kodu sıfırla",
+      "code": "Sıfırlama kodu",
       "codePlaceholder": "123456",
       "confirmPassword": "Şifreyi onayla",
       "confirmPasswordPlaceholder": "Yeni şifrenizi tekrar girin",
@@ -88,9 +88,9 @@
   },
   "sidebar": {
     "collapse": "Portalda gezinmeyi daralt",
-    "expand": "Portalda gezinmeyi genişletin",
+    "expand": "Portalda gezinmeyi genişlet",
     "items": {
-      "assetCheckout": "Varlık Ödemesi",
+      "assetCheckout": "Varlık Zimmeti",
       "helpCenter": "Yardım Merkezi",
       "myDevices": "Cihazlarım",
       "overview": "Genel Bakış",

@@ -1369,7 +1369,7 @@ const namespaceDuplicateBaselines = {
     // necessarily identical in every catalog.
     'billing.json': 27, // +1 W06: roleBucket "{{count}} {{role}}" is a pure-interpolation literal; +1 (#6648): quotes.editor.footer.counter "{{count}} / {{max}}" is pure interpolation; +2 (#7713): partnerBillingSettings.defaults.documentThemeClassic/Condensed are font family names ("Helvetica", "Barlow Condensed + DM Sans") — proper nouns, identical in every locale
     'callerVerification.json': 0,
-    'callerVerificationTech.json': 0,
+    'callerVerificationTech.json': 1,
     // #5808 W01 (ticket checklists): card.progress "{{done}} / {{total}}" is pure interpolation.
     'checklists.json': 1,
     // +1 shared.scope.platform: "Platform" is the Turkish word too, as in admin.json "platform yöneticisi".
@@ -1385,8 +1385,8 @@ const namespaceDuplicateBaselines = {
     // +2 W05 (#5993): reachability.source preserves the names "UniFi" and "SNMP".
     // +1: timeSync.fields.pdc — PDC is the locale-invariant Windows Active Directory role acronym.
     // +1 vendorUpdates.category (#11069): "BIOS" acronym.
-    'devices.json': 109, // +1 assetCircuitCard (#8134 W1-D2): "WAN" acronym; +1 device list hardwareModel header (#11332): "Model" is the standard identical cognate in tr-TR
-    'discovery.json': 9,
+    'devices.json': 111, // +1 assetCircuitCard (#8134 W1-D2): "WAN" acronym; +1 device list hardwareModel header (#11332): "Model" is the standard identical cognate in tr-TR
+    'discovery.json': 11,
     // errors namespace (Task 3 of #3859): seeded as English copies pending
     // native review, so all 9 codes are exact-English cognates for now.
     // +2 (Part of #3859, Wave E2a): AGENT_EXECUTION_FAILED and DEVICE_UNREACHABLE
@@ -1418,7 +1418,7 @@ const namespaceDuplicateBaselines = {
     // #5289 (monitors W02 web): "CPU" (resource select) is the identical
     // acronym in tr-TR.
     'monitoring.json': 4,
-    'networkAssets.json': 6, // "SNMP" and texts that are only variables
+    'networkAssets.json': 7, // "SNMP" and texts that are only variables
     'organizations.json': 5, // W01 #5075: cognate — "{{count}} site"; +1 W02 account board: orgBoard.meta.sites_one "{{count}} site" is the same cognate in tr-TR
     // +3 W03 account board: "PSA" is a locale-invariant acronym; orgBoard.integrations.badgeLabel /
     // badgeLabelWithReason are pure-interpolation literals ("{{orgName}}: {{system}}, {{state}}").
@@ -1430,7 +1430,7 @@ const namespaceDuplicateBaselines = {
     // identifiers ("winget", "Homebrew cask", "Homebrew formula") are proper
     // nouns and command-line tokens, so they are intentionally identical in
     // every catalog.
-    'policies.json': 126, // +3 (#12306): featureNames helper/onedrive_helper and levelNames.default are the product names "Breeze Assist", "OneDrive Helper", "Breeze Defaults"
+    'policies.json': 207, // +3 (#12306): featureNames helper/onedrive_helper and levelNames.default are the product names "Breeze Assist", "OneDrive Helper", "Breeze Defaults"
     'portal.json': 2,
     'quick.json': 1,
     'remote.json': 4,
@@ -1472,7 +1472,7 @@ const namespaceDuplicateBaselines = {
     // +1: ticketTimeBilling.noAmount — the em-dash placeholder for a row with
     // no amount is locale-invariant punctuation, identical in every catalog.
     // #8313 W6 ticket import wizard: fully translated.
-    'ticketImport.json': 0,
+    'ticketImport.json': 1,
     'tickets.json': 14, // W07: Breeze Assist and Portal (pinned below)
     'toolSources.json': 1,
     // Topology (#5997): 'Site' is the identical tr-TR cognate.

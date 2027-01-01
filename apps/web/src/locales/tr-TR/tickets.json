@@ -787,7 +787,7 @@
       "railReadOnly": "Birleştirilen bir bilette zaman, faturalandırma ve parçalar salt okunurdur. Zamanı ve parçaları birleştirildiği bilete kaydedin."
     },
     "triage": {
-      "title": "Önerilen önceliklendirme",
+      "title": "Önerilen triyaj",
       "checking": "Bilet sinyalleri kontrol ediliyor…",
       "priority": "Öncelik: {{priority}}",
       "category": "Kategori: {{category}}",
@@ -795,10 +795,10 @@
       "notRight": "Doğru değil",
       "applying": "Uygulanıyor…",
       "suggestedCategory": "Önerilen kategori",
-      "applyFailed": "Bilet önceliklendirme önerisi uygulanamadı.",
-      "applied": "Bilet önceliklendirme önerisi uygulandı",
-      "feedbackFailed": "Bilet önceliklendirme geri bildirimi kaydedilemedi.",
-      "feedbackSaved": "Bilet önceliklendirme geri bildirimi kaydedildi"
+      "applyFailed": "Bilet triyajı önerisi uygulanamadı.",
+      "applied": "Bilet triyajı önerisi uygulandı",
+      "feedbackFailed": "Bilet triyajı geri bildirimi kaydedilemedi.",
+      "feedbackSaved": "Bilet triyajı geri bildirimi kaydedildi"
     },
     "aiDraft": {
       "kindReply": "Yapay zeka tarafından hazırlanan yanıt",

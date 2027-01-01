@@ -4,8 +4,8 @@
     "description": "Bu kuruluşun filosu için yapay zeka tarafından hazırlanan bir tasarım: her cihazın ne işe yaradığı, nelerin izleneceği ve nelerin değiştiği.",
     "orgLabel": "Kuruluş",
     "selectOrgPlaceholder": "Kullanılabilir kuruluş yok",
-    "siteLabel": "Saha (isteğe bağlı)",
-    "allSites": "Tüm sahalar",
+    "siteLabel": "Site (isteğe bağlı)",
+    "allSites": "Tüm siteler",
     "startButton": "Filo Tasarımı Başlat",
     "startError": "Filo Tasarımı çalıştırması başlatılamadı.",
     "startSuccess": "Filo Tasarımı çalıştırması başlatıldı.",
@@ -26,12 +26,12 @@
       "applied": "Uygulandı"
     },
     "startSkipped": {
-      "modeOff": "Tasarımcı aracı bu kuruluş için kapalı.",
+      "modeOff": "Tasarımcı aracısı bu kuruluş için kapalı.",
       "killSwitchOff": "Yapay zeka aracıları şu anda platform genelinde kapalı.",
-      "agentDisabled": "Tasarımcı aracı bu kuruluş için devre dışı.",
-      "noEffectiveAgent": "Bu kuruluş için yapılandırılmış bir tasarımcı aracı yok.",
+      "agentDisabled": "Tasarımcı aracısı bu kuruluş için devre dışı.",
+      "noEffectiveAgent": "Bu kuruluş için yapılandırılmış bir tasarımcı aracısı yok.",
       "orgBudgetExceeded": "Bu kuruluşun yapay zeka bütçesi bu dönem için tükendi.",
-      "agentDailyBudgetExceeded": "Tasarımcı aracının günlük bütçesi tükendi.",
+      "agentDailyBudgetExceeded": "Tasarımcı aracısının günlük bütçesi tükendi.",
       "maxConcurrentDesignRuns": "Bu kuruluş için zaten bir Filo Tasarımı çalıştırması sürüyor.",
       "designRate": "Bu kuruluş şu an için Filo Tasarımı çalıştırma sınırına ulaştı.",
       "duplicate": "Eşdeğer bir Filo Tasarımı çalıştırması zaten istenmişti.",
@@ -64,7 +64,7 @@
       }
     },
     "evidenceTruncated": "Kanıtlar kısaltıldı — bu tasarım tüm filoyu görmedi.",
-    "sitesLoadError": "Sahalar yüklenemedi.",
+    "sitesLoadError": "Siteler yüklenemedi.",
     "runFailed": "Çalıştırma bir Filo Tasarımı üretmeden sona erdi.",
     "openRun": "Çalıştırmayı aç",
     "openDesign": "Bu tasarımı aç",
@@ -77,7 +77,7 @@
     "retired": "Neler devralınmıyor",
     "automation": "Otomasyon",
     "legacy": "Eski betik envanteri",
-    "baseline": "Referans değerler ve öncüller",
+    "baseline": "Taban çizgisi ve öncü belirtiler",
     "unsure": "Tasarımcının emin olmadığı noktalar"
   },
   "items": {
@@ -105,7 +105,7 @@
       "notes": "Notlar"
     },
     "bucket": {
-      "obsolete": "Kullanımdan kaldırıldı",
+      "obsolete": "Eskimiş",
       "covered": "Kapsandı",
       "needed": "Gerekli"
     }
@@ -122,7 +122,7 @@
     "watchCount_other": "{{count}} izleme",
     "ruleCount_one": "{{count}} kural",
     "ruleCount_other": "{{count}} kural",
-    "retires": "Kaldırır",
+    "retires": "Kullanımdan kaldırır",
     "displaces": "Yerini alır",
     "displacesCount": "{{count}} cihaz",
     "acceptDisplacement": "Yer değişimini kabul et",
@@ -158,8 +158,8 @@
     "genericApply": "Bu Filo Tasarımı uygulanamadı.",
     "genericRollback": "Bu Filo Tasarımı geri alınamadı.",
     "blocked": "Bu tasarım henüz uygulanamaz — engelleri giderip tekrar deneyin.",
-    "site_restricted": "Sahayla sınırlı hesaplar bir Filo Tasarımını uygulayamaz veya geri alamaz.",
-    "no_designer_agent": "Bu kuruluş için yapılandırılmış bir tasarımcı aracı yok.",
+    "site_restricted": "Siteyle sınırlı hesaplar bir Filo Tasarımını uygulayamaz veya geri alamaz.",
+    "no_designer_agent": "Bu kuruluş için yapılandırılmış bir tasarımcı aracısı yok.",
     "not_found": "Bu Filo Tasarımı bulunamadı.",
     "scripts_write_required": "Betik oluşturmak için Betikler yazma izni gerekir. Önerilen betiklerin seçimini kaldırın veya bir yöneticiden isteyin."
   },
@@ -209,8 +209,8 @@
       "cooldownMinutes": "Bekleme süresi (dakika)"
     },
     "values": {
-      "on": "Evet",
-      "off": "Hayır"
+      "on": "Açık",
+      "off": "Kapalı"
     }
   },
   "evidence": {
@@ -220,7 +220,7 @@
     "software": "Yazılım envanteri",
     "services": "Sistem hizmetleri",
     "network": "Ağ verileri",
-    "posture": "Güvenlik durumu",
+    "posture": "Güvenlik duruşu",
     "health": "Filo sağlığı",
     "configuration": "Yapılandırma",
     "automation": "Otomasyon verileri",

@@ -20,13 +20,13 @@
     "loadingDetails": "Ağ varlığı ayrıntıları yükleniyor…",
     "networkDetailsTitle": "Ağ Ayrıntıları",
     "noOpenPorts": "Açık bağlantı noktası algılanmadı.",
-    "noSnmpData": "SNMP verisi toplanmadı — varlık yanıt vermemiş olabilir veya SNMP araştırılmamış olabilir. SNMP yönteminin etkinleştirildiğini ve topluluk dizesinin keşif profilinde ayarlandığını kontrol edin.",
+    "noSnmpData": "SNMP verisi toplanmadı — varlık yanıt vermemiş olabilir veya SNMP yoklanmamış olabilir. SNMP yönteminin etkinleştirildiğini ve topluluk dizesinin keşif profilinde ayarlandığını kontrol edin.",
     "openPorts": "Açık Bağlantı Noktaları",
     "proxy": {
       "manageOnDevicePage": "Ağ varlığı sayfasında proxy erişimini yönetin",
       "title": "Proxy Erişimi"
     },
-    "snmpDataTitle": "SNMP Veri",
+    "snmpDataTitle": "SNMP Verileri",
     "snmpFields": {
       "systemName": "Sistem Adı",
       "objectId": "Nesne Kimliği"
@@ -68,7 +68,7 @@
     "columns": {
       "duration": "Süre",
       "finished": "Bitti",
-      "hostsDiscovered": "Toplantı sahipleri keşfedildi",
+      "hostsDiscovered": "Keşfedilen ana bilgisayarlar",
       "newAssets": "Yeni varlıklar",
       "profile": "Profil",
       "progress": "İlerleme",
@@ -116,7 +116,7 @@
       "newProfile": "Yeni Profil"
     },
     "allOrgs": {
-      "description": "Ağ keşfinin kapsamı tek bir kuruluş, site ve aracıyla sınırlıdır. Keşfedilen varlıkları, profilleri, tarama işlerini ve topolojisini görüntülemek için kapsam değiştiricide bir kuruluş seçin."
+      "description": "Ağ keşfinin kapsamı tek bir kuruluş, site ve aracıyla sınırlıdır. Keşfedilen varlıkları, profilleri, tarama işlerini ve topolojiyi görüntülemek için kapsam değiştiricide bir kuruluş seçin."
     },
     "confirmDeleteProfile": "\"{{name}}\" profili silinsin mi? Bu aynı zamanda ilgili tüm tarama işlerini de kaldıracaktır.",
     "description": "Keşif profillerini yapılandırın, taramaları izleyin ve ağ varlıklarını yönetin.",
@@ -136,17 +136,17 @@
       "profileChangedUnread": "Bu profili başka biri değiştirdi, bu yüzden değişiklikleriniz kaydedilmedi. Profil yeniden okunamadı: bu formu kapatıp yeniden açın."
     },
     "modal": {
-      "closeAria": "Profil ayarları modunu kapat",
+      "closeAria": "Profil ayarları penceresini kapat",
       "createProfile": "Profil Oluştur",
       "creating": "Oluşturuluyor...",
       "description": "Ağ kapsamını, tarama yöntemlerini ve zamanlama ayarlarını yapılandırın.",
-      "editTitle": "Discovery Profilini Düzenle",
+      "editTitle": "Keşif Profilini Düzenle",
       "newTitle": "Yeni Keşif Profili",
       "unsaved": {
         "title": "Kaydedilmemiş değişiklikler atılsın mı?",
         "message": "“{{name}}” keşif profilindeki değişiklikler kaydedilmedi. Formu kapatırsanız silinir.",
         "messageNew": "Yeni keşif profili kaydedilmedi. Formu kapatırsanız silinir.",
-        "discard": "Değişiklikleri sil",
+        "discard": "Değişiklikleri at",
         "keep": "Düzenlemeye devam et",
         "leave": "Keşif profilindeki değişiklikler kaydedilmedi. Sayfadan ayrılınsın mı?"
       },
@@ -154,21 +154,21 @@
       "updating": "Güncelleniyor..."
     },
     "schedule": {
-      "cron": "Cron programı",
+      "cron": "Cron zamanlaması",
       "cronValue": "Cron ifadesi: {{cron}}",
       "daily": "Her gün {{time}} saatinde",
       "everyHours": "Her {{count}} saatte bir",
       "everyMinutes": "Her {{count}} dakikada bir",
-      "interval": "Aralık programı",
-      "manual": "Kılavuz",
-      "monthly": "Aylık olarak {{day}} tarihinde {{time}} saatinde",
-      "weekly": "Haftalık olarak {{day}} tarihinde {{time}} saatinde"
+      "interval": "Aralıklı zamanlama",
+      "manual": "Manuel",
+      "monthly": "Her ayın {{day}}. günü saat {{time}}",
+      "weekly": "Her hafta {{day}} günü saat {{time}}"
     },
     "tabs": {
       "assets": "Varlıklar",
-      "baselines": "Taban Hatları",
+      "baselines": "Taban Çizgileri",
       "changes": "Ağ değişiklikleri",
-      "jobs": "İş İlanları",
+      "jobs": "İşler",
       "profiles": "Profiller",
       "topology": "Topoloji"
     },
@@ -204,10 +204,10 @@
   },
   "discoveryProfileForm": {
     "alerting": {
-      "alertOnChanged": "Değiştirilen varlıklar",
+      "alertOnChanged": "Değişen varlıklar",
       "alertOnDisappeared": "Kaybolan varlıklar",
       "alertOnNew": "Yeni varlıklar",
-      "description": "Bu alt ağda yeni veya değiştirilmiş varlıklar algılandığında uyarı verir.",
+      "description": "Bu alt ağda yeni veya değişen varlıklar algılandığında uyarı verir.",
       "enable": "Ağ uyarısını etkinleştir",
       "title": "Ağ Uyarısı"
     },
@@ -217,7 +217,7 @@
       "interval": "Özel aralık",
       "monthly": "Aylık",
       "weekly": "Haftalık",
-      "manual": "Elle (yalnızca elle başlatıldığında)",
+      "manual": "Manuel (yalnızca elle başlatıldığında)",
       "stored": "Koru: {{schedule}}"
     },
     "days": {
@@ -240,18 +240,18 @@
       "privacyPassphrase": "Gizlilik parolası",
       "privacyProtocol": "Gizlilik protokolü",
       "profileName": "Profil adı",
-      "repeatEvery": "Her birini tekrarla",
-      "repeatEveryMinutes": "Her (dakikada bir) tekrarla",
+      "repeatEvery": "Tekrar aralığı",
+      "repeatEveryMinutes": "Tekrar aralığı (dakika)",
       "retainChangeLog": "Değişiklik günlüğünü sakla (gün)",
       "retries": "Yeniden denemeler",
-      "scheduleCadence": "Tempoyu programlayın",
+      "scheduleCadence": "Zamanlama sıklığı",
       "snmpVersion": "SNMP sürümü",
       "subnets": "Taranacak alt ağlar",
       "time": "Saat",
       "timeout": "Zaman Aşımı (ms)",
       "timezone": "Saat Dilimi",
       "username": "Kullanıcı adı",
-      "scanAgent": "Tarama aracıyı"
+      "scanAgent": "Tarama aracısı"
     },
     "options": {
       "everyHours": "Her {{count}} saatte bir",
@@ -261,22 +261,22 @@
       "pinnedAgentUnlisted": "Sabitlenmiş aracı (bu sitede değil)"
     },
     "placeholders": {
-      "profileName": "Karargah taraması",
+      "profileName": "Genel merkez taraması",
       "subnets": "10.0.0.0/24\\n10.0.1.0/24"
     },
     "profileDetails": {
       "description": "Ağ kapsamını ve keşif yöntemlerini tanımlayın.",
-      "title": "Profil Detayları"
+      "title": "Profil Ayrıntıları"
     },
     "schedule": {
       "description": "Keşif işlerinin ne zaman çalışması gerektiğini ayarlayın.",
-      "title": "Program",
+      "title": "Zamanlama",
       "manualHelp": "Bu profilin zamanlaması yok. Yalnızca biri başlattığında tarama yapar.",
       "storedHelp": "Kayıtlı zamanlama: {{schedule}}. Bu formda bunun için alan yok. Başka bir sıklık seçmediğiniz sürece olduğu gibi kalır."
     },
     "snmp": {
-      "description": "SNMP keşif araştırmaları için kullanılan kimlik bilgileri.",
-      "title": "SNMP Ayarlar",
+      "description": "SNMP keşif yoklamaları için kullanılan kimlik bilgileri.",
+      "title": "SNMP Ayarları",
       "reentry": "Bu profil daha önce taramadığı adresleri tarayacak. Kaydetmeden önce kayıtlı SNMP gizli bilgilerini yeniden girin veya kaldırın.",
       "reentryElsewhere": "Bu profil daha önce taramadığı adresleri tarayacak, bu nedenle kayıtlı SNMP gizli bilgileri yeniden girilmelidir. Bu formda bazıları için alan yok: alt ağları veya siteyi, gizli bilgilerle birlikte API üzerinden değiştirin."
     },
@@ -296,9 +296,9 @@
       "saveProfile": "Profili Kaydet"
     },
     "methods": {
-      "ping": "ICMP Ping'i",
+      "ping": "ICMP Ping",
       "arp": "ARP Taraması",
-      "snmp": "SNMP Sonda",
+      "snmp": "SNMP Yoklaması",
       "portScan": "TCP Bağlantı Noktası Taraması"
     },
     "siteMove": {
@@ -333,7 +333,7 @@
       "description": "Açıklama",
       "methods": "Diğer keşif yöntemleri: {{methods}}",
       "excludeIps": "Hariç tutulan adresler: {{addresses}}",
-      "portRanges": "Port aralıkları",
+      "portRanges": "Bağlantı noktası aralıkları",
       "network": "Öğrenilmiş tek bir ağla sınırlı",
       "deepScan": "Derin tarama",
       "identifyOs": "İşletim sistemi algılama",
@@ -349,18 +349,18 @@
       "deleteProfile": "Profili sil",
       "editProfile": "Profili düzenle",
       "runNow": "Şimdi çalıştır",
-      "runProfile": "Çalıştır {{name}}",
+      "runProfile": "{{name}} profilini çalıştır",
       "running": "Çalışıyor...",
-      "runningProfile": "Çalışıyor {{name}}",
+      "runningProfile": "{{name}} çalıştırılıyor",
       "viewJobs": "İşleri görüntüle"
     },
     "columns": {
       "methods": "Yöntemler",
       "profile": "Profil",
-      "schedule": "Program",
+      "schedule": "Zamanlama",
       "subnets": "Alt ağlar"
     },
-    "configuredCount": "{{count}} profilleri yapılandırıldı",
+    "configuredCount": "{{count}} profil yapılandırıldı",
     "configuredCount_one": "{{count}} profil yapılandırıldı",
     "configuredCount_other": "{{count}} profil yapılandırıldı",
     "empty": "Henüz keşif profili yok. Taramaya başlamak için ilk profilinizi oluşturun.",
@@ -372,7 +372,7 @@
     "object": "keşif profilleri",
     "profileNotListed": "Açtığınız profil bu listede yok. Silinmiş veya başka bir siteye ait olabilir.",
     "search": "Ada veya alt ağa göre ara",
-    "scheduleHint": "Programlar otomatik olarak veya isteğe bağlı olarak çalıştırılır",
+    "scheduleHint": "Zamanlamalar otomatik olarak veya isteğe bağlı olarak çalıştırılır",
     "status": {
       "active": "Etkin",
       "paused": "Duraklatıldı",
@@ -384,47 +384,47 @@
   "networkBaselinesPanel": {
     "actions": {
       "changes": "Değişiklikler",
-      "create": "Temel Oluştur",
+      "create": "Taban Çizgisi Oluştur",
       "creating": "Oluşturuluyor...",
       "runNow": "Şimdi çalıştır",
-      "saveSettings": "Temel Ayarlarını Kaydet",
+      "saveSettings": "Taban Çizgisi Ayarlarını Kaydet",
       "viewChanges": "Değişiklikleri görüntüle"
     },
     "alertLabels": {
-      "changed": "Varlık değiştirildi",
+      "changed": "Varlık değişti",
       "disappeared": "Varlık kayboldu",
       "newDevice": "Yeni varlık",
-      "rogue": "Hileli varlık"
+      "rogue": "Yetkisiz varlık"
     },
     "alertNames": {
-      "changed": "değiştirildi",
-      "gone": "gitti",
+      "changed": "değişen",
+      "gone": "kaybolan",
       "new": "yeni",
-      "rogue": "haydut"
+      "rogue": "yetkisiz"
     },
     "alertsSummary": "Uyarılar: {{alerts}}",
     "columns": {
       "knownDevices": "Bilinen Varlıklar",
       "lastScan": "Son Tarama",
-      "schedule": "Program",
+      "schedule": "Zamanlama",
       "subnet": "Alt ağ"
     },
     "deleteDialog": {
       "confirm": "Taban Çizgisini Sil",
-      "message": "{{subnet}} temel çizgisini silmek istediğinizden emin misiniz? İlgili değişiklik etkinlikleri de silinecektir. Bu eylem geri alınamaz.",
+      "message": "{{subnet}} taban çizgisini silmek istediğinizden emin misiniz? İlgili değişiklik olayları da silinecektir. Bu eylem geri alınamaz.",
       "title": "Ağ Taban Çizgisini Sil"
     },
-    "empty": "Henüz ağ temeli yok. Sürekli değişiklik algılamayı etkinleştirmek için bir tane oluşturun.",
+    "empty": "Henüz ağ taban çizgisi yok. Sürekli değişiklik algılamayı etkinleştirmek için bir tane oluşturun.",
     "errors": {
-      "create": "Temel oluşturulamadı",
+      "create": "Taban çizgisi oluşturulamadı",
       "delete": "Taban çizgisi silinemedi",
       "load": "Ağ taban çizgileri yüklenemedi",
       "loadMore": "Sonraki taban çizgileri yüklenemedi",
-      "run": "Temel tarama tetiklenemedi",
+      "run": "Taban çizgisi taraması tetiklenemedi",
       "save": "Taban çizgisi kaydedilemedi",
       "update": "Taban çizgisi güncellenemedi"
     },
-    "everyHoursShort": "Her {{count}}h",
+    "everyHoursShort": "{{count}} saatte bir",
     "filterNotHere": "Ağ taban çizgileri buna göre filtrelenemez",
     "fields": {
       "alertSettings": "Uyarı Ayarları",
@@ -433,18 +433,18 @@
       "subnetCidr": "Alt ağ (CIDR)"
     },
     "form": {
-      "createDescription": "Planlanmış keşif karşılaştırmaları için bir alt ağ temeli oluşturun.",
-      "createTitle": "Temel Oluştur",
-      "editDescription": "Tarama ritmini ve uyarı davranışını güncelleyin.",
-      "editTitle": "Temel Çizgiyi Düzenle",
+      "createDescription": "Planlanmış keşif karşılaştırmaları için bir alt ağ taban çizgisi oluşturun.",
+      "createTitle": "Taban Çizgisi Oluştur",
+      "editDescription": "Tarama sıklığını ve uyarı davranışını güncelleyin.",
+      "editTitle": "Taban Çizgisini Düzenle",
       "immutableHint": "Site ve alt ağ oluşturulduktan sonra değiştirilemez."
     },
     "messages": {
-      "created": "Temel oluşturuldu.",
-      "deleted": "Temel çizgi silindi {{subnet}}.",
+      "created": "Taban çizgisi oluşturuldu.",
+      "deleted": "{{subnet}} taban çizgisi silindi.",
       "scanQueued": "Tarama sıraya alındı.",
-      "scanQueuedWithId": "Tarama sıraya alındı ​​({{id}}).",
-      "updated": "Temel ayarlar güncellendi."
+      "scanQueuedWithId": "Tarama sıraya alındı ({{id}}).",
+      "updated": "Taban çizgisi ayarları güncellendi."
     },
     "next": "Sonraki: {{time}}",
     "object": "ağ taban çizgileri",
@@ -465,13 +465,13 @@
     "placeholders": {
       "subnet": "192.168.1.0/24"
     },
-    "title": "Ağ Taban Hatları",
+    "title": "Ağ Taban Çizgileri",
     "validation": {
       "cidr": "Alt ağ CIDR biçiminde olmalıdır (örnek: 192.168.1.0/24).",
       "interval": "Tarama aralığı 1 ila 168 saat arasında olmalıdır.",
       "selectSite": "Kaydetmeden önce bir site seçin."
     },
-    "configuredCount": "{{count}} temeller yapılandırıldı",
+    "configuredCount": "{{count}} taban çizgisi yapılandırıldı",
     "configuredCount_one": "{{count}} taban çizgisi yapılandırıldı",
     "configuredCount_other": "{{count}} taban çizgisi yapılandırıldı",
     "subnetTopologyNote": "Buradaki alt ağlar, topoloji haritasında bu sitenin ağlarını da tanımlar."
@@ -481,18 +481,18 @@
     "actions": {
       "acknowledge": "Onayla",
       "acknowledging": "Onaylanıyor...",
-      "linkDevice": "Bağlantı Cihazı",
+      "linkDevice": "Cihazı Bağla",
       "linking": "Bağlantı oluşturuluyor..."
     },
-    "alreadyAcknowledged": "Bu etkinlik zaten onaylandı.",
+    "alreadyAcknowledged": "Bu olay zaten onaylandı.",
     "alertRaised": "Bir uyarı oluşturuldu",
     "currentState": "Mevcut Durum",
     "errors": {
-      "acknowledge": "Etkinlik onaylanamadı",
+      "acknowledge": "Olay onaylanamadı",
       "linkDevice": "Cihaz bağlanamadı",
       "selectDeviceBeforeLinking": "Bağlamadan önce bir cihaz seçin."
     },
-    "eventDetailsTitle": "Etkinlik Detayları",
+    "eventDetailsTitle": "Olay Ayrıntıları",
     "fields": {
       "acknowledgedAt": "Onaylandı",
       "alert": "Uyarı",
@@ -500,7 +500,7 @@
       "linkedDevice": "Bağlantılı Cihaz",
       "subnet": "Alt ağ"
     },
-    "linkManagedDeviceTitle": "Bağlantıyla Yönetilen Cihaz",
+    "linkManagedDeviceTitle": "Yönetilen Cihazı Bağla",
     "noNotes": "Kaydedilmiş not yok.",
     "noStates": "Bu varlık hakkında değişiklikten önce veya sonra hiçbir şey kaydedilmedi.",
     "notLinked": "Bağlantılı değil",
@@ -540,7 +540,7 @@
       "acknowledging": "Onaylanıyor...",
       "details": "Ayrıntılar",
       "goToProfiles": "Profillere Git",
-      "link": "Bağlantı",
+      "link": "Bağla",
       "clearFilters": "Filtreleri temizle",
       "loadMore": "Daha fazla yükle",
       "loadingMore": "Daha fazlası yükleniyor...",
@@ -553,7 +553,7 @@
     },
     "columns": {
       "detected": "Algılandı",
-      "event": "Etkinlik",
+      "event": "Olay",
       "linkedDevice": "Bağlantılı Cihaz"
     },
     "description": "Keşif profillerindeki ağ değişikliği olaylarını inceleyin ve önceliklendirin.",
@@ -564,25 +564,25 @@
       "enableAlerting": "Uyarıyı Etkinleştir",
       "filtered": "Seçilen filtrelerle eşleşen değişiklik olayı yok.",
       "noEventsTitle": "Henüz kaydedilen değişiklik olayı yok.",
-      "noProfilesDescription": "Ağ değişikliği etkinlikleri, keşif profilleri tarafından oluşturulur. Bir profil oluşturun ve yeni, değiştirilmiş veya kaybolan varlıkları kaydetmek için Uyarı'yı ​​etkinleştirin.",
+      "noProfilesDescription": "Ağ değişikliği olayları, keşif profilleri tarafından oluşturulur. Bir profil oluşturun ve yeni, değişen veya kaybolan varlıkları kaydetmek için Uyarı'yı etkinleştirin.",
       "noProfilesTitle": "Değişiklikleri izlemeye başlamak için bir ağ keşif profili oluşturun.",
-      "profileAlertingDisabled": "“{{profile}}” üzerindeki keşif taramaları, söz konusu profilde Uyarı etkinleştirilene kadar değişiklikleri kaydetmez.\nAğ değişikliklerini izlemeye başlamak için profil ayarlarında (Profiller sekmesi) ",
-      "enableAlertingSuffix": ".",
+      "profileAlertingDisabled": "“{{profile}}” üzerindeki keşif taramaları, söz konusu profilde Uyarı etkinleştirilene kadar değişiklikleri kaydetmez.",
+      "enableAlertingSuffix": "seçeneğini profil ayarlarında (Profiller sekmesi) açarak ağ değişikliklerini izlemeye başlayın.",
       "noneUnacknowledged": "Onaylanmamış değişiklik olayı yok."
     },
     "errors": {
-      "acknowledgeEvent": "Etkinlik onaylanamadı",
-      "acknowledgeSelected": "Seçilen etkinlikler onaylanamadı",
+      "acknowledgeEvent": "Olay onaylanamadı",
+      "acknowledgeSelected": "Seçilen olaylar onaylanamadı",
       "linkDevice": "Cihaz bağlanamadı",
       "loadChanges": "Ağ değişiklikleri yüklenemedi",
       "loadProfileFilters": "Profil filtreleri yüklenemedi",
       "loadMore": "Sonraki olaylar yüklenemedi"
     },
-    "eventsLoaded": "{{count}} olaylar yüklendi",
+    "eventsLoaded": "{{count}} olay yüklendi",
     "pagerCountsLoaded": "Sayfa numaraları ve toplamlar yalnızca yüklenen olayları sayar.",
     "fields": {
       "baseline": "Taban çizgisi",
-      "eventType": "Etkinlik Türü",
+      "eventType": "Olay Türü",
       "profile": "Profil",
       "since": "Başlangıç"
     },
@@ -590,9 +590,9 @@
     "oneBaseline": "Tek bir taban çizgisinin değişiklikleri",
     "beingRead": "Bu filtrenin olayları hâlâ yükleniyor",
     "messages": {
-      "acknowledgedCount": "{{count}} olay(lar) onaylandı.",
+      "acknowledgedCount": "{{count}} olay onaylandı.",
       "deviceLinked": "Cihaz bağlandı.",
-      "eventAcknowledged": "Etkinlik onaylandı."
+      "eventAcknowledged": "Olay onaylandı."
     },
     "noMac": "MAC yok",
     "notLinked": "Bağlantılı değil",
@@ -606,16 +606,16 @@
       "unacknowledged": "Onaylanmadı"
     },
     "title": "Ağ Değişiklikleri",
-    "unknownHost": "Bilinmeyen sunucu",
+    "unknownHost": "Bilinmeyen ana bilgisayar",
     "eventsLoadedOf": "{{total}} olaydan {{shown}} tanesi yüklendi",
     "eventsLoadedMore": "{{shown}} olay yüklendi, daha fazlası var"
   },
   "networkEvents": {
     "type": {
-      "device_changed": "Değiştirildi",
+      "device_changed": "Değişti",
       "device_disappeared": "Kayboldu",
       "new_device": "Yeni varlık",
-      "rogue_device": "Sahtekar"
+      "rogue_device": "Yetkisiz"
     }
   },
   "networkTopologyMap": {
@@ -634,19 +634,19 @@
       "exitFullScreenTitle": "Tam ekrandan çık (Esc)",
       "expand": "Genişlet",
       "expandTitle": "Haritayı tam ekrana genişlet",
-      "fit": "Uygun",
-      "fitTitle": "Görüntülemek için haritanın tamamını sığdırın",
+      "fit": "Sığdır",
+      "fitTitle": "Haritanın tamamını görünüme sığdır",
       "selectSingleSiteTitle": "Manuel düğüm eklemek için tek bir site seçin",
       "viewDetails": "Ayrıntıları görüntüle"
     },
     "addNodeAria": "Düğüm ekle:",
     "addNodeLabel": "Düğüm ekle",
-    "adjacencyNote": "Bağlantı hatları yalnızca gerçek bitişikliğin ölçüldüğü yerlerde görünür (LLDP/CDP/SNMP). Henüz hiçbiri toplanmadığından varlıklar, çıkarılan bağlantılar olmadan alt ağa göre gruplandırılır.",
+    "adjacencyNote": "Bağlantı hatları yalnızca gerçek bitişikliğin ölçüldüğü yerlerde görünür (LLDP/CDP/SNMP). Henüz hiçbiri toplanmadığından varlıklar, tahmini bağlantılar gösterilmeden alt ağa göre gruplandırılır.",
     "allDevices": "Tüm cihazlar ({{count}})",
     "canvasAriaEmpty": "Ağ topolojisi haritası: henüz hiçbir cihaz keşfedilmedi.",
-    "canvasAriaWithDevices": "Ağ topoloji haritası: {{count}} cihaz{{suffix}}. Klavyeli her cihazı incelemek için aşağıdaki cihaz listesini kullanın.",
+    "canvasAriaWithDevices": "Ağ topoloji haritası: {{count}} cihaz{{suffix}}. Her cihazı klavyeyle incelemek için aşağıdaki cihaz listesini kullanın.",
     "confidence": "{{confidence}} güven",
-    "connectHint": "Bağlanmak için başka bir düğüme dokunun",
+    "connectHint": "Bağlamak için başka bir düğüme dokunun",
     "connection": "Bağlantı",
     "edgeMethods": {
       "fdb": "Köprü FDB",
@@ -656,14 +656,14 @@
     },
     "editHint": "Düzenlemek için sürükleyin · bağlamak için iki düğüme dokunun",
     "empty": {
-      "description": "Topoloji haritasını doldurmak için bir ağ bulma taraması çalıştırın.",
-      "title": "Henüz keşfedilen öğe yok"
+      "description": "Topoloji haritasını doldurmak için bir ağ keşif taraması çalıştırın.",
+      "title": "Henüz keşfedilen varlık yok"
     },
     "errors": {
       "addNode": "Düğüm eklenemedi",
       "addNodeSentence": "Düğüm eklenemedi.",
-      "connectNodes": "Düğümlere bağlanılamadı",
-      "connectNodesSentence": "Düğümlere bağlanılamadı.",
+      "connectNodes": "Düğümler bağlanamadı",
+      "connectNodesSentence": "Düğümler bağlanamadı.",
       "deleteConnection": "Bağlantı silinemedi",
       "deleteConnectionSentence": "Bağlantı silinemedi.",
       "deleteNode": "Düğüm silinemedi",
@@ -675,11 +675,11 @@
     "handMapped": "Elle haritalandırılmış",
     "legend": {
       "lldpCdp": "LLDP/CDP",
-      "title": "Efsane"
+      "title": "Gösterge"
     },
     "loading": "Topoloji yükleniyor...",
-    "manualBadge": "Kılavuz",
-    "measuredAdjacency": "Ölçülen yakınlık",
+    "manualBadge": "Manuel",
+    "measuredAdjacency": "Ölçülen bitişiklik",
     "measuredNotEditable": "Taramayla ölçülmüştür — düzenlenemez",
     "messages": {
       "connectionAdded": "Bağlantı eklendi",
@@ -692,15 +692,15 @@
       "warning": "Uyarı"
     },
     "title": "Ağ Topolojisi",
-    "tryAgain": "Tekrar deneyin",
-    "vlan": "Sanal LAN {{vlan}}",
+    "tryAgain": "Yeniden dene",
+    "vlan": "VLAN {{vlan}}",
     "escToCancel": "· İptal etmek için Esc"
   },
   "proxyConnect": {
-    "title": "{{target}} için vekil",
-    "throughAgent": "Aracı aracılığıyla",
+    "title": "{{target}} için proxy",
+    "throughAgent": "Aracı üzerinden",
     "connect": "Bağlan",
-    "allowSelfSigned": "Kendinden imzalı sertifikaya izin ver (yazıcılar, iLO/IPMI, anahtarlar için ortaktır)",
+    "allowSelfSigned": "Kendinden imzalı sertifikaya izin ver (yazıcılar, iLO/IPMI ve ağ anahtarlarında yaygındır)",
     "discoveredThisAsset": "bu varlığı keşfetti",
     "pickAgentHint": "{{ip}} ile aynı ağda bir aracı seçin.",
     "scheme": "Protokol",
@@ -728,6 +728,6 @@
   "approvalStatus": {
     "pending": "Beklemede",
     "approved": "Onaylandı",
-    "dismissed": "Görevden alındı"
+    "dismissed": "Yok sayıldı"
   }
 }

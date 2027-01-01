@@ -4,7 +4,7 @@
   "columns": {
     "name": "Ad",
     "organization": "Kuruluş",
-    "site": "Konum",
+    "site": "Site",
     "type": "Tür",
     "ip": "IP adresi",
     "mac": "MAC adresi",
@@ -15,7 +15,7 @@
     "collection": "Veri toplama",
     "reachability": "Erişilebilirlik",
     "snmp": "SNMP",
-    "checks": "Ağ denetimleri",
+    "checks": "Ağ kontrolleri",
     "lastSeen": "Son görülme",
     "linkedDevice": "Bağlantılı cihaz",
     "profile": "Profil",
@@ -43,8 +43,8 @@
     "not_responding": "Yanıt vermiyor",
     "unverified": "Doğrulanmamış",
     "sources": {
-      "network_check": "ağ denetimi",
-      "probe": "şimdi denetle",
+      "network_check": "ağ kontrolü",
+      "probe": "şimdi kontrol et",
       "scan": "tarama",
       "unifi": "UniFi denetleyicisi",
       "snmp": "SNMP yoklaması"
@@ -62,7 +62,7 @@
   },
   "collection": {
     "failing": "Başarısız",
-    "no_agent": "Konumda aracı yok",
+    "no_agent": "Sitede aracı yok",
     "no_template": "Şablon yok",
     "partial": "Kısmi",
     "never_polled": "Henüz sorgulanmadı",
@@ -82,7 +82,7 @@
     "runsOutWithin": "Şu süre içinde bitiyor (gün)",
     "notHere": "Bu liste buna göre filtrelenemez.",
     "searchPlaceholder": "Ad, ana bilgisayar adı, IP, MAC, üretici veya model ara",
-    "searchPrintersPlaceholder": "Ad, kuruluş, konum, model, seri numarası veya IP ara"
+    "searchPrintersPlaceholder": "Ad, kuruluş, site, model, seri numarası veya IP ara"
   },
   "tiles": {
     "pending": "Beklemede",

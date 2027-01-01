@@ -793,7 +793,7 @@
         "sync_error": "Son eşitleme başarısız oldu",
         "consent_pending": "Microsoft onayı bekleniyor",
         "expired": "Bağlantının süresi doldu",
-        "degraded": "Bağlantının performansı düşük",
+        "degraded": "Bağlantı sorunlu",
         "suspended": "Bağlantı askıya alındı",
         "error": "Bağlantı bir hata bildirdi",
         "never_synced": "Hiç eşitlenmedi",

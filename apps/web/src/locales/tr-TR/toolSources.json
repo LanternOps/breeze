@@ -1,6 +1,6 @@
 {
   "title": "Araç Kaynakları",
-  "subtitle": "Araçlarının Breeze AI için, araç başına risk seviyeleri ve onaylarla kullanılabilir hale gelmesi için bir MCP sunucusu veya OpenAPI (REST) API'si bağlayın.",
+  "subtitle": "Araçlarının Breeze AI için, araç başına risk düzeyleri ve onaylarla kullanılabilir hale gelmesi için bir MCP sunucusu veya OpenAPI (REST) API'si bağlayın.",
   "empty": {
     "title": "Henüz araç kaynağı yok",
     "body": "Breeze AI'a ekibinizin zaten kullandığı sistemlere okuma ve yazma erişimi vermek için bir MCP sunucusu veya OpenAPI API'si ekleyin."
@@ -22,7 +22,7 @@
     "create": "Araç kaynağı ekle",
     "edit": "Araç kaynağını düzenle",
     "name": "Görünen ad",
-    "slug": "Slug",
+    "slug": "Kısa ad",
     "slugHelp": "Bu kaynaktaki her aracın önüne eklenir, örneğin hudu__get_asset. Yalnızca küçük harf ve rakam.",
     "kind": "Tür",
     "kindMcp": "MCP sunucusu",
@@ -54,8 +54,8 @@
       "username": "Kullanıcı adı",
       "password": "Şifre",
       "tokenUrl": "Belirteç URL’si",
-      "clientId": "Müşteri Kimliği",
-      "clientSecret": "Müşteri Sırrı",
+      "clientId": "İstemci kimliği",
+      "clientSecret": "İstemci gizli anahtarı",
       "scope": "Kapsam",
       "keepExisting": "Kayıtlı kimlik bilgisini korumak için boş bırakın.",
       "required": "Seçilen kimlik doğrulama yöntemi için kimlik bilgilerini girin."
@@ -105,17 +105,17 @@
     "path": "Yol",
     "description": "Açıklama",
     "proposedTier": "Önerilen",
-    "tier": "Risk seviyesi",
+    "tier": "Risk düzeyi",
     "enabled": "Etkin",
     "flags": "İşaretler",
-    "actions": "İşlemler",
+    "actions": "Eylemler",
     "reviewNeeded": "İnceleme gerekli",
     "removed": "Kaynağından kaldırıldı",
     "notAddressable": "Ad kullanılamıyor",
     "enableReads": "Tüm okumaları etkinleştir",
     "enableReadsConfirmTitle": "Bu araçlar için okuma erişimi etkinleştirilsin mi?",
     "enableReadsConfirmMessage": "{{count}} araç, onay gerekmeden Breeze AI tarafından çağrılabilir hale gelecek:",
-    "enableReadsConfirmEmpty": "Uygun araç yok — kalanlar zaten etkin, katman 1 değil veya hâlâ inceleme bekliyor.",
+    "enableReadsConfirmEmpty": "Uygun araç yok — kalanlar zaten etkin, düzey 1 değil veya hâlâ inceleme bekliyor.",
     "enableReadsConfirmSkipped": "{{count}} ek araç hâlâ inceleme bekliyor ve etkinleştirilmeyecek.",
     "enableSelected": "Seçilenleri etkinleştir",
     "enableSelectedTitle_one": "{{count}} araç etkinleştirilsin mi?",
@@ -125,7 +125,7 @@
     "enableSelectedActs_other": "{{count}} tanesi bağlı sistemde bir şeyi değiştirebilir:",
     "enableSelectedReads_one": "{{count}} tanesi Breeze'de salt okunur olarak ayarlı ve onay gerekmeden çağrılır:",
     "enableSelectedReads_other": "{{count}} tanesi Breeze'de salt okunur olarak ayarlı ve onay gerekmeden çağrılır:",
-    "enableSelectedUnchecked": "Bu, Breeze'de ayarlanan risk seviyesidir. Breeze, bir çağrının sağlayıcıda ne yaptığını denetlemez.",
+    "enableSelectedUnchecked": "Bu, Breeze'de ayarlanan risk düzeyidir. Breeze, bir çağrının sağlayıcıda ne yaptığını kontrol etmez.",
     "enableSelectedChanged": "Hiçbir şey etkinleştirilmedi. Bu araçlar size sorulduktan sonra değişti, listeyi yeniden kontrol edin:",
     "enableSelectedChange": {
       "gone": "artık kullanılamıyor",
@@ -140,16 +140,16 @@
     },
     "notSelectable": {
       "enabled": "Zaten etkin",
-      "review": "Önce risk seviyesini belirleyin: tanımının incelenmesi gerekiyor"
+      "review": "Önce risk düzeyini belirleyin: tanımının incelenmesi gerekiyor"
     },
     "disableAll": "Tümünü devre dışı bırak",
     "test": "Test et",
-    "tier1": "Seviye 1 — Okuma",
-    "tier2": "Seviye 2 — Eylem ve kayıt (politikaya göre onay)",
+    "tier1": "Düzey 1 — Okuma",
+    "tier2": "Düzey 2 — Eylem ve kayıt (politikaya göre onay)",
     "tier3": "Düzey 3 — Önce sorar"
   },
   "test": {
-    "title": "{{tool}} test et",
+    "title": "{{tool}} aracını test et",
     "input": "Bağımsız değişkenler (JSON)",
     "invalidJson": "Bağımsız değişkenler geçerli JSON olmalıdır.",
     "run": "Testi çalıştır",
@@ -159,18 +159,18 @@
   },
   "toasts": {
     "discoveryNotQueued": "Araç kaynağı kaydedildi ancak keşif sıraya alınamadı. Araçları yeniden keşfetmeyi deneyin.",
-    "created": "Araç kaynağı eklendi. Keşif kuyruğa alındı.",
+    "created": "Araç kaynağı eklendi. Keşif sıraya alındı.",
     "saved": "Araç kaynağı kaydedildi.",
     "deleted": "Araç kaynağı silindi.",
     "alreadyDeleted": "Bu araç kaynağı zaten silinmişti.",
-    "discoveryQueued": "Keşif kuyruğa alındı.",
-    "rediscoveryNotQueued": "Keşif kuyruğa alınamadı. Yeniden deneyin.",
+    "discoveryQueued": "Keşif sıraya alındı.",
+    "rediscoveryNotQueued": "Keşif sıraya alınamadı. Yeniden deneyin.",
     "toolUpdated": "Araç güncellendi.",
     "bulkUpdated": "{{count}} araç güncellendi.",
     "testSucceeded": "Test çağrısı başarılı oldu.",
     "saveFailed": "Araç kaynağı kaydedilemedi.",
     "deleteFailed": "Araç kaynağı silinemedi.",
-    "discoveryFailed": "Keşif kuyruğa alınamadı.",
+    "discoveryFailed": "Keşif sıraya alınamadı.",
     "toolUpdateFailed": "Araç güncellenemedi.",
     "testFailed": "Test çağrısı başarısız oldu."
   }
