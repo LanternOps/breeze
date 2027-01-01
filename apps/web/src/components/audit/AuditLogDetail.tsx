@@ -18,8 +18,10 @@ export type AuditCorrection = {
 
 export type AuditLogEntry = {
   id: string;
-  /** Null on an entry of the whole partner; absent when the answer does not say whose it is. */
+  /** Null on an entry without an organization; absent when the answer does not say whose it is. */
   orgId?: string | null;
+  /** Beside a null `orgId`: of the whole partner, or of the platform itself. An older server does not say. */
+  scope?: 'partner' | 'platform';
   timestamp: string;
   action: string;
   resource: string;
@@ -124,7 +126,7 @@ export default function AuditLogDetail({ entry, isOpen, onClose, onOpenEntry, ti
             {entry.orgId !== undefined && (
               <p data-testid="audit-detail-organization" className="wrap-break-word">
                 <span className="font-medium text-foreground">{t('audit.auditLogDetail.fields.organization')}</span>{' '}
-                <AuditOrganization orgId={entry.orgId} />
+                <AuditOrganization orgId={entry.orgId} scope={entry.scope} />
               </p>
             )}
             <p>

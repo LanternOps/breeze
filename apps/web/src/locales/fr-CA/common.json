@@ -289,7 +289,8 @@
     },
     "scope": {
       "system": "Système",
-      "partnerWide": "À l’échelle du partenaire"
+      "partnerWide": "À l’échelle du partenaire",
+      "platform": "Plateforme"
     },
     "toast": {
       "undo": "Annuler",

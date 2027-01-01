@@ -289,7 +289,8 @@
     },
     "scope": {
       "system": "System",
-      "partnerWide": "Partner-wide"
+      "partnerWide": "Partner-wide",
+      "platform": "Platform"
     },
     "toast": {
       "undo": "Undo",

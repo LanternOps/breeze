@@ -67,7 +67,10 @@ export default function RecentActivity({
     </div>
   );
 
-  if (activity.isLoading) {
+  // The rows of a former choice of organization are not shown under this one.
+  const shown = activity.staleScope ? null : activity.data;
+
+  if (activity.isLoading || (activity.staleScope && !activity.error)) {
     return (
       <div className="mt-2 border-t pt-6">
         {header}
@@ -85,7 +88,7 @@ export default function RecentActivity({
     );
   }
 
-  if (activity.error && !activity.data) {
+  if (activity.error && !shown) {
     return (
       <div className="mt-2 border-t pt-6">
         {header}
@@ -103,7 +106,7 @@ export default function RecentActivity({
     );
   }
 
-  const activities = activity.data ?? [];
+  const activities = shown ?? [];
 
   return (
     <div className="mt-2 border-t pt-6">
@@ -144,9 +147,7 @@ export default function RecentActivity({
                 }, can);
                 const opensTarget = link !== null && (link.kind !== 'org' || opens.org);
                 // As in the alerts card: an organization without a known name gets no line.
-                const whose = !allOrgs ? undefined : entry.orgId === null
-                  ? t('shared.scope.partnerWide')
-                  : organizations.find((org) => org.id === entry.orgId)?.name;
+                const saysWhose = allOrgs && (entry.orgId === null || organizations.some((org) => org.id === entry.orgId && org.name));
                 const timestamp = entry.timestamp || entry.createdAt || '';
 
                 return (
@@ -176,10 +177,10 @@ export default function RecentActivity({
                         <Icon className="h-4 w-4 shrink-0 text-muted-foreground" aria-hidden="true" />
                         {opensTarget ? <EntityLink kind={link.kind} id={link.id} name={target} /> : <span className="min-w-0 truncate">{target}</span>}
                       </div>
-                      {whose && (
+                      {saysWhose && (
                         // In line with the name of the target, past its icon.
                         <div className="max-w-44 truncate pl-6 text-xs xl:max-w-72">
-                          <AuditOrganization orgId={entry.orgId} />
+                          <AuditOrganization orgId={entry.orgId} scope={entry.scope} />
                         </div>
                       )}
                     </td>
