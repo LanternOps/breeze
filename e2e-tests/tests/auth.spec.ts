@@ -1,14 +1,27 @@
+import type { Page } from '@playwright/test';
 import { test, expect } from '../fixtures';
 import { clearRefreshState } from '../test-helpers';
 import { AuthPage } from '../pages/AuthPage';
+import { waitForLoginFormReady } from '../pages/hydration';
+import { skipProductTour } from '../helpers/skipProductTour';
 
 test.describe.configure({ mode: 'serial' });
 test.beforeEach(clearRefreshState);
+test.beforeEach(({ cleanPage }) => skipProductTour(cleanPage));
+
+/**
+ * Opens /auth and waits until React drives the sign-in form. Not
+ * AuthPage.goto(): it waits for form[data-hydrated="true"], which no page sets.
+ */
+async function openAuth(page: Page, auth: AuthPage, next?: string): Promise<void> {
+  await page.goto(next ? `${auth.url}?next=${encodeURIComponent(next)}` : auth.url);
+  await waitForLoginFormReady(page);
+}
 
 test.describe('/auth tabs page', () => {
   test('renders both tabs', async ({ cleanPage }) => {
     const auth = new AuthPage(cleanPage);
-    await auth.goto();
+    await openAuth(cleanPage, auth);
     await expect(auth.page_()).toBeVisible();
     await expect(auth.tabSignin()).toBeVisible();
     await expect(auth.tabSignup()).toBeVisible();
@@ -17,7 +30,7 @@ test.describe('/auth tabs page', () => {
 
   test('clicking Create account switches tab and updates the hash', async ({ cleanPage }) => {
     const auth = new AuthPage(cleanPage);
-    await auth.goto();
+    await openAuth(cleanPage, auth);
     await auth.clickSignupTab();
     await expect(auth.tabSignup()).toHaveAttribute('aria-selected', 'true');
     expect(cleanPage.url()).toMatch(/#signup$/);
@@ -27,7 +40,7 @@ test.describe('/auth tabs page', () => {
     // Precondition: E2E_ADMIN_EMAIL has setup_completed_at set. If a regression
     // re-routes to /setup unconditionally, this test fails — that's the point.
     const auth = new AuthPage(cleanPage);
-    await auth.goto('/devices');
+    await openAuth(cleanPage, auth, '/devices');
     await auth.signIn(
       process.env.E2E_ADMIN_EMAIL!,
       process.env.E2E_ADMIN_PASSWORD!,

@@ -3,6 +3,7 @@ import { test, expect } from '../fixtures';
 import { clearRefreshState } from '../test-helpers';
 import { AlertsPage } from '../pages/AlertsPage';
 import { TEMPLATE_AGENT_ID, hashParams, pinTemplateOrg, sql } from '../helpers/devicesListPreview';
+import { skipProductTour } from '../helpers/skipProductTour';
 
 // Alerts on the shared filter bar (#14888): filter by a device group, reload, same rows. The filter lives in
 // window.location.hash (`filters`). data-testid selectors only.
@@ -51,6 +52,7 @@ test.describe('Alerts filter bar', () => {
   });
   test.beforeEach(clearRefreshState);
   test.beforeEach(async ({ authedPage: page }) => {
+    await skipProductTour(page);
     await pinTemplateOrg(page);
   });
 

@@ -1,5 +1,6 @@
 import { test, expect } from '../fixtures';
 import { AiUsagePage } from '../pages/AiUsagePage';
+import { skipProductTour } from '../helpers/skipProductTour';
 
 /**
  * W11 (#7609) — the Quality view of the AI usage card, browser slice: the
@@ -10,6 +11,7 @@ import { AiUsagePage } from '../pages/AiUsagePage';
  */
 test.describe('AI usage quality view', () => {
   test('switches views and groupings through the hash', async ({ authedPage }) => {
+    await skipProductTour(authedPage);
     const usage = new AiUsagePage(authedPage);
     await usage.gotoQuality('model');
     await expect(usage.qualityPanel()).toBeVisible();

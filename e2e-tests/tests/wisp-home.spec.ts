@@ -1,5 +1,6 @@
 import { test, expect } from '../fixtures';
 import { waitForAppReady } from '../pages/hydration';
+import { skipProductTour } from '../helpers/skipProductTour';
 
 /**
  * Breeze AI, the multi-tab chat at /ai/chat (moved from /wisp/chat, which moved
@@ -15,6 +16,8 @@ import { waitForAppReady } from '../pages/hydration';
  *
  * SELECTORS: data-testid only.
  */
+
+test.beforeEach(({ authedPage }) => skipProductTour(authedPage));
 
 test.describe('Breeze AI (/ai/chat)', () => {
   test('/workspace redirects to /ai/chat', async ({ authedPage: page }) => {

@@ -1,6 +1,7 @@
 import { test, expect } from '../fixtures';
 import type { Page } from '@playwright/test';
 import { waitForAppReady } from '../pages/hydration';
+import { skipProductTour } from '../helpers/skipProductTour';
 
 /**
  * W04 #10368: run on an isolated worktree stack after W02, with
@@ -30,6 +31,7 @@ test.describe('Wisp working set', () => {
 
   test('talk pins a ticket without sending, then a focal device read appears in Recent', async ({ authedPage: page }) => {
     test.setTimeout(180_000);
+    await skipProductTour(page);
     await page.goto(`/tickets/${ticketId}`);
     await waitForAppReady(page, 'ticket-workbench');
     const subject = (await page.getByTestId('ticket-workbench-subject').textContent())?.trim();

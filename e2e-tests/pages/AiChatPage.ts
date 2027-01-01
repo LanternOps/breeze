@@ -4,7 +4,7 @@ import { waitForAppReady } from './hydration';
 
 /**
  * The AI chat side panel (`AiChatSidebar.tsx`), opened from the header sparkle
- * button. It is mounted on every dashboard page (inert while closed) and its
+ * button. It sits in the shared right dock on every dashboard page, and its
  * composer is the same `AiChatInput` the AI Assistant tabs render, so every
  * locator inside it is scoped under `sidebar()` — an unscoped `ai-chat-input`
  * on /ai/chat matches twice and fails Playwright's strict mode.
@@ -13,6 +13,8 @@ export class AiChatPage extends BasePage {
   url = '/';
 
   toggleButton = () => this.page.getByTestId('ai-assistant-toggle');
+  /** The frame that AI, help and the ticket reply share; it, not the chat inside, is `inert` while closed. */
+  dock = () => this.page.getByTestId('right-dock');
   sidebar = () => this.page.getByTestId('ai-chat-sidebar');
   modelPickerButton = () => this.page.getByTestId('ai-model-picker-button');
   modelOptions = () => this.page.locator('[data-testid^="ai-model-option-"]');
@@ -49,7 +51,7 @@ export class AiChatPage extends BasePage {
   async openPanel() {
     await this.toggleButton().click();
     await this.sidebar().waitFor({ state: 'visible' });
-    await expect(this.sidebar()).not.toHaveAttribute('inert');
+    await expect(this.dock()).not.toHaveAttribute('inert');
     const viewport = this.page.viewportSize();
     expect(viewport, 'openPanel needs a fixed viewport to know when the slide-in is done').not.toBeNull();
     await expect

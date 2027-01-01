@@ -19,6 +19,8 @@ export class ScriptAuthoringPage {
   get enableToggle() { return this.page.getByTestId('script-unattended-enabled'); }
   get save() { return this.page.getByTestId('script-authoring-save'); }
   get error() { return this.page.getByTestId('script-authoring-error'); }
+  /** What a save of the organization card answers, next to its Save button. */
+  get orgError() { return this.page.getByTestId('script-org-error'); }
   get laneBanner() { return this.page.getByTestId('script-lane-banner'); }
   get laneReset() { return this.page.getByTestId('script-lane-reset'); }
 }

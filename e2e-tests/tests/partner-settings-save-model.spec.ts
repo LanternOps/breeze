@@ -2,6 +2,7 @@ import type { APIRequestContext, BrowserContext, Page, Request } from '@playwrig
 import { test, expect } from '../fixtures';
 import { clearRefreshState } from '../test-helpers';
 import { persistStorageState } from '../auth-state';
+import { skipProductTour } from '../helpers/skipProductTour';
 
 /**
  * Partner settings W2 (#9788): one header Save. One flow per save kind (spec
@@ -55,6 +56,7 @@ test.describe('Partner settings save model', () => {
 
   test.beforeAll(async ({ browser, workerStorageState }) => {
     ctx = await browser.newContext({ storageState: workerStorageState });
+    await skipProductTour(ctx);
     page = await ctx.newPage();
   });
   test.afterAll(async ({ workerStorageState }) => {
@@ -172,7 +174,8 @@ test.describe('Partner settings save model', () => {
     await open('defaults');
     expect((await read).status()).toBe(200);
     await expect(page.getByTestId('partner-settings-badge-legend')).toBeVisible();
-    await expect(page.getByTestId('partner-settings-badge-defaults.agentUpdatePolicy')).toHaveText('Locks orgs');
+    // The seeded partner has no agent update policy: the badge claims a lock only once one is saved (#11411).
+    await expect(page.getByTestId('partner-settings-badge-defaults.agentUpdatePolicy')).toHaveText('Locks orgs when set');
     await expect(page.getByTestId('partner-settings-badge-defaults.defaultEnrollmentTtlMinutes')).toContainText('Org can override, up to');
     await expect(page.getByTestId('partner-settings-badge-defaults.maxEnrollmentLinkTtlMinutes')).toHaveText('Partner-wide');
     await expect(page.getByTestId('partner-settings-line-defaults.agentUpdatePolicy')).toContainText(/\borgs?\b/i);

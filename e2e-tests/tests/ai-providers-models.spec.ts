@@ -4,6 +4,7 @@ import { clearRefreshState } from '../test-helpers';
 import { persistStorageState } from '../auth-state';
 import { PartnerAiModelsPage } from '../pages/PartnerAiModelsPage';
 import { ScriptAuthoringPage } from '../pages/ScriptAuthoringPage';
+import { skipProductTour } from '../helpers/skipProductTour';
 
 /**
  * AI Providers & Models (W04, #7602): the browser slice of the registry UI.
@@ -58,6 +59,7 @@ test.describe('AI Providers & Models', () => {
 
   test.beforeAll(async ({ browser, workerStorageState }) => {
     ctx = await browser.newContext({ storageState: workerStorageState });
+    await skipProductTour(ctx);
     authedPage = await ctx.newPage();
     models = new PartnerAiModelsPage(authedPage);
   });

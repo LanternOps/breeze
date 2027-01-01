@@ -2,12 +2,14 @@ import { test, expect } from '../fixtures';
 import { clearRefreshState } from '../test-helpers';
 import { AuthPage } from '../pages/AuthPage';
 import { ConfigPolicyPage } from '../pages/ConfigPolicyPage';
+import { skipProductTour } from '../helpers/skipProductTour';
 
 // #12306: a saved policy says where it applies, on its page and in the list.
 // Needs an API that sends `appliesTo` (plan W01a) and the staged Apply and
 // reach routes (W02a, W02b).
 test.describe.configure({ mode: 'serial' });
 test.beforeEach(clearRefreshState);
+test.beforeEach(({ cleanPage }) => skipProductTour(cleanPage));
 
 test.describe('config policy applies-to', () => {
   test('create, see not applied, assign, see it applied', async ({ cleanPage }) => {

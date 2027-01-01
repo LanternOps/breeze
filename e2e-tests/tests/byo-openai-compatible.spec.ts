@@ -4,6 +4,7 @@ import { clearRefreshState } from '../test-helpers';
 import { persistStorageState } from '../auth-state';
 import { PartnerAiModelsPage } from '../pages/PartnerAiModelsPage';
 import { MockLlm, mockLlmUrl } from '../helpers/topologyAiSeed';
+import { skipProductTour } from '../helpers/skipProductTour';
 
 /**
  * BYO OpenAI-compatible connection (#7604, W06) against the topology-ai e2e
@@ -69,6 +70,7 @@ test.describe('BYO OpenAI-compatible connection', () => {
 
   test.beforeAll(async ({ browser, workerStorageState }) => {
     ctx = await browser.newContext({ storageState: workerStorageState });
+    await skipProductTour(ctx);
     page = await ctx.newPage();
     models = new PartnerAiModelsPage(page);
     mock = new MockLlm(mockUrl!);

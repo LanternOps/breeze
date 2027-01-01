@@ -4,6 +4,7 @@ import { existsSync, readFileSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { OperatorLibraryPage, OperatorTaskPanelsPage, StartRecipeFormPage } from '../pages/OperatorLibraryPage';
+import { skipProductTour } from '../helpers/skipProductTour';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 
@@ -66,6 +67,7 @@ function psql(sql: string): string {
 let ids: { orgId: string; contactId: string; taskId: string };
 
 test.describe.configure({ mode: 'serial' });
+test.beforeEach(({ authedPage }) => skipProductTour(authedPage));
 
 test.describe('Operator Recipe Library', () => {
   test.beforeAll(() => {

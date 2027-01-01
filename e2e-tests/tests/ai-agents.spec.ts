@@ -2,6 +2,7 @@ import type { BrowserContext, Page, Request } from '@playwright/test';
 import { test, expect } from '../fixtures';
 import { AiAgentsPage } from '../pages/AiAgentsPage';
 import { waitForLoginFormReady } from '../pages/hydration';
+import { skipProductTour } from '../helpers/skipProductTour';
 
 /**
  * `/settings/ai-agents` — the four-step guided create flow (`AgentCreateFlow.tsx`,
@@ -97,6 +98,7 @@ test.beforeAll(async ({ browser }) => {
   // rotation and one of them is signed out. A fresh context signs in on its
   // own and holds its own cookie; `readAccessToken` performs that login.
   ctx = await browser.newContext();
+  await skipProductTour(ctx);
   page = await ctx.newPage();
   token = await readAccessToken(page);
   const res = await page.request.get('/api/v1/ai/agents/tool-catalog', {
