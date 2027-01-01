@@ -701,6 +701,17 @@ describe('ObjectList: selection and the bulk bar', () => {
     expect(screen.queryByTestId('fruit-list-bulk-more')).toBeNull();
   });
 
+  it('docks its bulk bar to the window on a phone, or keeps it inside the list when the host asks with bulkBarInList', async () => {
+    const { source, calls } = serverSource();
+    const { rerender, props } = renderList({ source, actions: [action({ id: 'Peel' })] });
+    await settle(calls[0]!, { rows: fruits(3), total: 3 });
+    fireEvent.click(screen.getByTestId('fruit-list-table-select-f0'));
+    expect(screen.getByTestId('fruit-list-bulk')).toHaveClass('fixed');
+    rerender(<ObjectList {...props} bulkBarInList />);
+    expect(screen.getByTestId('fruit-list-bulk')).toHaveClass('sticky');
+    expect(screen.getByTestId('fruit-list-bulk')).not.toHaveClass('fixed');
+  });
+
   it('offers all matching after a full page, captures the effective query, and counts exclusions', async () => {
     const { source, calls } = serverSource();
     const peel = action({ id: 'Peel' });

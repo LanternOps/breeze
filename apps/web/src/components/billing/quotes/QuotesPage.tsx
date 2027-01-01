@@ -33,7 +33,7 @@ import { AskedRecords } from '../shared/AskedRecords';
 import { useAskedRows } from '../shared/useAskedRows';
 import { useBillingListFilter } from '../shared/useBillingListFilter';
 import { legacyStatus, oneStatusOnly, statusChips, statusOf, withStatus } from '../shared/statusFilter';
-import { QUOTE_COLUMNS, QUOTE_SORTS, QUOTE_STATUSES, QuoteAmount, quoteColumns, quoteFilterFields, quoteStatusLabel } from './quoteColumns';
+import { QUOTE_COLUMNS, QUOTE_SORTS, QUOTE_STATUSES, QuoteAmount, quoteColumns, quoteFilterFields, quoteName, quoteStatusLabel } from './quoteColumns';
 import { FilterBar } from '../../shared/filter/FilterBar';
 import { ObjectList, type ListQueryState, type ObjectAction } from '../../shared/list';
 import { EmptyState } from '../../shared/states';
@@ -237,8 +237,15 @@ export function QuotesPage({ lockedOrgId }: QuotesPageProps = {}) {
 
   // One-click same-org duplicate from the list row — the cheap template flow.
   const [duplicatingId, setDuplicatingId] = useState<string | null>(null);
+  // Goes up when the organization is switched or the page is left.
+  const visit = useRef(0);
+  useEffect(() => () => { visit.current += 1; }, [scope]);
+  const refreshRef = useRef(refresh);
+  refreshRef.current = refresh;
+  useEffect(() => () => { refreshRef.current = () => undefined; }, []);
   const duplicateQuote = useCallback(async (qt: Quote) => {
     if (duplicatingId) return;
+    const asOf = visit.current;
     setDuplicatingId(qt.id);
     try {
       const result = await runAction<{ data: { id?: string; quote?: { id?: string } } }>({
@@ -247,6 +254,12 @@ export function QuotesPage({ lockedOrgId }: QuotesPageProps = {}) {
         onUnauthorized: UNAUTHORIZED,
       });
       const newId = result?.data?.quote?.id ?? result?.data?.id;
+      if (visit.current !== asOf) {
+        // The person went elsewhere meanwhile: the draft is there, and they stay where they are.
+        showToast({ type: 'success', message: t('quotes.page.create.success') });
+        refreshRef.current();
+        return;
+      }
       // Land in the new draft — the point of duplicating is to edit it now.
       if (newId) void navigateTo(`/billing/quotes/${newId}`);
       else refresh();
@@ -315,7 +328,7 @@ export function QuotesPage({ lockedOrgId }: QuotesPageProps = {}) {
       testId={testId}
       records={asked.rows.map((quote) => ({
         id: quote.id,
-        name: quote.quoteNumber ?? t('quotes.page.bulkSend.unnumbered'),
+        name: quoteName(t, quote),
         org: orgName(quote.orgId),
         detail: detail(quote),
       }))}
@@ -397,10 +410,11 @@ export function QuotesPage({ lockedOrgId }: QuotesPageProps = {}) {
         settledRows={settled}
         sortAllowed={sortAllowed}
         getRowId={getRowId}
-        getRowLabel={(quote) => quote.quoteNumber ?? t('quotes.page.table.draftQuote')}
+        getRowLabel={(quote) => quoteName(t, quote)}
         openRowOnEnter
         allMatching={false}
         actions={actions}
+        bulkBarInList={!!lockedOrgId}
         renderRowActions={canWrite ? (quote) => (
           <button
             type="button"

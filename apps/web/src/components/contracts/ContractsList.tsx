@@ -352,6 +352,7 @@ export function ContractsList({ lockedOrgId }: Props = {}) {
         openRowOnEnter
         allMatching={false}
         actions={actions}
+        bulkBarInList={!!lockedOrgId}
         onForbiddenChange={setForbidden}
         toolbar={(api) => (
           <>
