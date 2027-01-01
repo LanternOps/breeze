@@ -90,7 +90,6 @@ export function PublicInvoiceView({ token, initial = null }: PublicInvoiceViewPr
       })
       .catch(() => { if (!cancelled) { setFailure('retry'); setLoading(false); } });
     return () => { cancelled = true; };
-    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [token, attempt]);
 
   // Remember what was paid when the client came back, in the address of this one return:

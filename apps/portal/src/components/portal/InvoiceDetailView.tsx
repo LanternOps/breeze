@@ -122,7 +122,6 @@ export function InvoiceDetailView({ detail: detailProp = null, initial, error, s
     setSettleState('settling');
     void confirmPayment(detail, false);
     return () => { settleRun.current += 1; };
-    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [detail]);
   useEffect(() => () => { settleRun.current += 1; }, []);
 
