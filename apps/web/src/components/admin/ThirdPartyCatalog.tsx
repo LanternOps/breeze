@@ -2,7 +2,7 @@ import { useState, useEffect, useCallback, useMemo, useRef } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Package, ShieldCheck, AlertTriangle, RefreshCw, Plus, Pencil, Trash2, Play, Lock } from 'lucide-react';
 import { ErrorState, MissingValue, StateRegion, loadErrorFromStatus, loadErrorFromThrown, type LoadError } from '../shared/states';
-import type { FilterConditionGroup, FilterFieldDefinition } from '@breeze/shared';
+import type { FilterConditionGroup } from '@breeze/shared';
 import { ConfirmDialog } from '../shared/ConfirmDialog';
 import { FilterBar } from '../shared/filter/FilterBar';
 import type { FilterSupport, QuickFilter } from '../shared/filter/types';
@@ -14,6 +14,7 @@ import { runAction } from '@/lib/runAction';
 import { getSafeExternalHref } from '@/lib/safeHref';
 import { usePageHistory } from '@/lib/usePageHistory';
 import ThirdPartyCatalogEditor, { type CatalogEditorInitial } from './ThirdPartyCatalogEditor';
+import { TESTED, packageCatalogFilterFields, testedOf } from './packageCatalogFilter';
 import { DialogError, useDialogAction } from './useDialogAction';
 // Initializes the shared i18next singleton. Islands hydrate independently, so
 // an island that hydrates before whichever other island happens to pull i18n in
@@ -64,18 +65,6 @@ type PendingTest = {
 
 /** `listCatalogQuerySchema` refuses a longer search. */
 const SEARCH_MAX = 255;
-const TESTED_FIELD = 'breezeTested';
-const TESTED = { field: TESTED_FIELD, operator: 'equals', value: true } as const;
-
-/** What the filter asks for, or null when the list cannot be asked for it. */
-function testedOf(filter: FilterConditionGroup | null): boolean | undefined | null {
-  if (filter === null || filter.conditions.length === 0) return undefined;
-  const [condition] = filter.conditions;
-  if (filter.conditions.length > 1 || !condition || 'conditions' in condition) return null;
-  const { field, operator, value } = condition;
-  return field === TESTED_FIELD && operator === 'equals' && typeof value === 'boolean' ? value : null;
-}
-
 const TEST_IDS: Record<string, string> = { search: 'catalog-search', 'quick-tested': 'catalog-filter-tested' };
 
 export default function ThirdPartyCatalog() {
@@ -111,14 +100,7 @@ export default function ThirdPartyCatalog() {
   // In the address, so a reload, Back and a copied link show the same entries.
   const hash = useListFilterHash({ supports });
   const { ready, held } = hash;
-  const fields = useMemo<FilterFieldDefinition[]>(() => [{
-    key: TESTED_FIELD,
-    label: t('admin.thirdPartyCatalog.breezeTested'),
-    category: 'catalogEntry',
-    categoryLabel: t('admin.thirdPartyCatalog.title'),
-    type: 'boolean',
-    operators: ['equals'],
-  }], [t]);
+  const fields = useMemo(() => packageCatalogFilterFields(t), [t]);
   const quickFilters = useMemo<QuickFilter[]>(() => [{ id: 'tested', label: t('admin.thirdPartyCatalog.breezeTestedOnly'), condition: TESTED }], [t]);
   const search = hash.search.trim().slice(0, SEARCH_MAX);
   const tested = testedOf(hash.filter);
