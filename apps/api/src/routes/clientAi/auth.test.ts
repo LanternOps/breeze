@@ -218,9 +218,14 @@ describe('POST /client-ai/auth/exchange', () => {
   });
 
   it('429s when the per-IP rate limit is exhausted', async () => {
-    rateLimiterMock.mockResolvedValue({ allowed: false, remaining: 0, resetAt: new Date() });
+    rateLimiterMock.mockResolvedValue({ allowed: false, remaining: 0, resetAt: new Date(Date.now() + 41_500) });
     const res = await postExchange(buildApp());
     expect(res.status).toBe(429);
+    // The add-in waits that long. It is true only because a refused call does not count.
+    expect(res.headers.get('Retry-After')).toBe('42');
+    expect(rateLimiterMock).toHaveBeenCalledWith(
+      expect.anything(), 'clientai-exchange-203.0.113.7', 20, 300, 1, { refundOnReject: true },
+    );
   });
 
   it('404s with tenant_not_provisioned when no mapping exists, and audits the denial', async () => {

@@ -58,13 +58,19 @@ clientAiAuthRoutes.post('/auth/exchange', zValidator('json', exchangeSchema), as
   }
 
   const ip = getTrustedClientIp(c);
+  // refundOnReject: a refused call does not count, so the wait in Retry-After is
+  // true. Every pane behind the same address shares this bucket, and the panes
+  // call again by themselves: counted, those calls would keep all of them out.
   const rate = await rateLimiter(
     redis,
     `clientai-exchange-${rateLimitIpKey(ip)}`,
     EXCHANGE_RATE_LIMIT.limit,
-    EXCHANGE_RATE_LIMIT.windowSeconds
+    EXCHANGE_RATE_LIMIT.windowSeconds,
+    1,
+    { refundOnReject: true }
   );
   if (!rate.allowed) {
+    c.header('Retry-After', String(Math.max(1, Math.ceil((rate.resetAt.getTime() - Date.now()) / 1000))));
     return c.json({ error: 'rate_limited' }, 429);
   }
 
