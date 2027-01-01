@@ -342,6 +342,9 @@ export function TechPane({ session: _session }: TechPaneProps) {
 
             {selectedTicket && !bodyActionsBlocked && (
               <LinkEmailAction
+                // Keyed to the ticket: a conflict and its follow-up button
+                // belong to the ticket they were raised for.
+                key={selectedTicket.id}
                 ticket={selectedTicket}
                 identity={state.identity}
                 bodyText={state.bodyText}

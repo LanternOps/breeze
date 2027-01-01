@@ -393,4 +393,35 @@ describe('TechPane', () => {
     await new Promise((r) => setTimeout(r, 0));
     expect(screen.queryByTestId('tech-banner')).toBeNull();
   });
+
+  it('a closed-ticket conflict does not follow the technician to another ticket', async () => {
+    getOfficeMock().setItem(
+      { subject: 'Printer down', body: 'b', internetMessageId: '<m-1@example.com>', from: { displayName: 'A', emailAddress: 'a@example.com' } },
+      'read',
+    );
+    const row = (id: string, number: string) => ({
+      id, internalNumber: number, subject: `Subject ${number}`, status: 'open', priority: null,
+      updatedAt: '', submitterEmail: null, matchesSubmitter: false,
+    });
+    vi.spyOn(api, 'fetchEmailContext').mockResolvedValue({
+      ...emptyContext(0),
+      org: { id: 'org-1', name: 'Example Org' },
+      openTickets: [row('t-1', 'T-1'), row('t-2', 'T-2')],
+    });
+    vi.spyOn(api, 'linkEmail').mockRejectedValue(
+      new api.TechApiError(409, 'ticket_closed', {
+        error: 'ticket_closed',
+        ticket: { id: 't-1', internalNumber: 'T-1', emailThreadKey: null },
+      }),
+    );
+
+    render(<TechPane session={session} />);
+    fireEvent.click(await screen.findByTestId('ticket-row-t-1'));
+    fireEvent.click(screen.getByTestId('link-email-submit'));
+    await screen.findByTestId('create-followup-button');
+
+    fireEvent.click(screen.getByTestId('ticket-row-t-2'));
+    expect(screen.getByTestId('link-email-submit').textContent).toContain('T-2');
+    expect(screen.queryByTestId('create-followup-button')).toBeNull();
+  });
 });
