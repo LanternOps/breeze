@@ -115,9 +115,11 @@ export function buildAgentPreview(
 
   const operations = [...opsByKey.values()].map((op) => {
     const { tool, action } = splitEntry(op.key);
+    const { capability, label } = toolsByName.get(tool)!;
     return {
       key: op.key,
-      capability: toolsByName.get(tool)!.capability,
+      ...(label ? { label } : {}),
+      capability,
       outcome: outcomeFor(op, input.mode, outcomeContext),
       unattendedBlockedBy: unattendedBlockedBy(op, input.mode, outcomeContext),
       preauthorized: isToolAllowlisted(supervisedCeiling, tool, action),
