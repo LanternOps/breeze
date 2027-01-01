@@ -143,6 +143,7 @@ export function ListTakeoverDialog({ question, action, titles, orgId, confirmLab
       confirmLabel={confirmLabel}
       isLoading={isLoading}
       confirmTestId="software-list-question-confirm"
+      cancelTestId="software-list-question-cancel"
       dialogTestId="software-list-question"
       scrollBody
       startOnCancel

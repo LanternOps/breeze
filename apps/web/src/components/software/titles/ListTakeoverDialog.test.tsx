@@ -164,6 +164,7 @@ describe('ListTakeoverDialog', () => {
   it('Cancel has the focus, sends nothing and closes', () => {
     const { onCancel, onConfirm } = show();
     const cancel = screen.getByRole('button', { name: 'Cancel' });
+    expect(cancel).toHaveAttribute('data-testid', 'software-list-question-cancel');
     expect(cancel).toHaveFocus();
     fireEvent.click(cancel);
     expect(onCancel).toHaveBeenCalledTimes(1);
