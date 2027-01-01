@@ -48,6 +48,8 @@ type T = TFunction<'admin'>;
 interface GrantsState {
   loading: boolean;
   error: boolean;
+  /** These grants are from before; the new ones are on their way. */
+  refreshing?: boolean;
   grants: WispGrantAdminRow[];
 }
 
@@ -118,6 +120,7 @@ function PartnerGrants({ partnerId, state: g, onRetry }: { partnerId: string; st
       {(!g || g.loading) && (
         <div className="text-sm text-muted-foreground">{t('admin.wisp.grants.loading')}</div>
       )}
+      {g?.refreshing && <p role="status" className="pb-2 text-sm text-muted-foreground">{t('admin.wisp.grants.loadingAgain')}</p>}
       {g?.error && (
         <div className="text-sm text-red-700 dark:text-red-300 flex items-center gap-3">
           {t('admin.wisp.grants.error')}
@@ -270,20 +273,36 @@ export default function WispAdminPage() {
   const loadGrants = useCallback(async (partnerId: string, { quiet = false } = {}) => {
     const read = (grantsRead.current.get(partnerId) ?? 0) + 1;
     grantsRead.current.set(partnerId, read);
+    const page = overviewRead.current;
+    const isOld = () => grantsRead.current.get(partnerId) !== read;
     const settle = (next: GrantsState) => {
-      if (grantsRead.current.get(partnerId) === read) setGrantsByPartner((prev) => ({ ...prev, [partnerId]: next }));
+      if (!isOld()) setGrantsByPartner((prev) => ({ ...prev, [partnerId]: next }));
     };
-    if (!quiet) settle({ loading: true, error: false, grants: [] });
+    /** Ends the page, unless it was read again since. The counts still on their way do not open it again. */
+    const endPage = (next: 'locked' | 'disabled') => {
+      if (isOld() || page !== overviewRead.current) return;
+      overviewRead.current += 1;
+      setState(next);
+    };
+    setGrantsByPartner((prev) => {
+      const known = prev[partnerId];
+      return {
+        ...prev,
+        [partnerId]: quiet && known && !known.error && known.grants.length > 0
+          ? { ...known, refreshing: true }
+          : { loading: true, error: false, grants: [] },
+      };
+    });
     try {
       const response = await fetchWithAuth(`/admin/wisp/grants?partnerId=${encodeURIComponent(partnerId)}`);
       // Same meaning as on the overview: platform-admin access or the
       // deployment flag went away since the page loaded — not a retryable error.
       if (response.status === 403) {
-        setState('locked');
+        endPage('locked');
         return;
       }
       if (await isWispDisabled(response)) {
-        setState('disabled');
+        endPage('disabled');
         return;
       }
       if (!response.ok) throw new Error(`grants HTTP ${response.status}`);
@@ -377,7 +396,7 @@ export default function WispAdminPage() {
       {state === 'error' ? (
         <ErrorState
           title={t('admin.wisp.errors.load')}
-          onRetry={() => void load()}
+          onRetry={refresh}
           testId="wisp-admin-error"
           retryTestId="wisp-admin-retry"
         />

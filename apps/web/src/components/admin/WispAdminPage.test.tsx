@@ -1,4 +1,4 @@
-import { render, screen, fireEvent, waitFor, within } from '@testing-library/react';
+import { act, render, screen, fireEvent, waitFor, within } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 const fetchWithAuth = vi.fn();
@@ -341,6 +341,102 @@ describe('as a shared list', () => {
     await new Promise((resolve) => setTimeout(resolve, 20));
     expect(screen.queryByTestId('wisp-admin-error')).toBeNull();
     expect(inTable().getByRole('button', { name: 'Newer' })).toBeInTheDocument();
+  });
+
+  describe('the grants of a partner, and the page read again', () => {
+    /** Every read waits; `reads` has them in the order they were sent. */
+    const held = () => {
+      const reads: { url: string; answer: (body: unknown, status?: number) => Promise<void> }[] = [];
+      fetchWithAuth.mockImplementation((url: string) => new Promise<Response>((resolve) => {
+        reads.push({ url, answer: async (body, status) => { await act(async () => { resolve(jsonRes(body, status)); await new Promise((done) => setTimeout(done, 5)); }); } });
+      }));
+      return reads;
+    };
+    const page = { partners: [wispPartner({ partnerId: 'p9' })] };
+    const openPartner = async () => {
+      serve([wispPartner({ partnerId: 'p9' })]);
+      render(<WispAdminPage />);
+      fireEvent.click(await findInTable('wisp-admin-partner-toggle-p9'));
+      await waitFor(() => expect(inTable().getByTestId('wisp-admin-grants-p9')).toHaveTextContent('Ada Lovelace'));
+    };
+
+    it.each([
+      [403, { error: 'forbidden' }, 'wisp-admin-locked'],
+      [404, { error: 'wisp_disabled' }, 'wisp-admin-disabled'],
+    ])('an answer of %i to grants that were asked for before the page was read again ends nothing', async (status, body, testId) => {
+      serve([wispPartner({ partnerId: 'p9' })]);
+      render(<WispAdminPage />);
+      const toggle = await findInTable('wisp-admin-partner-toggle-p9');
+      const reads = held();
+      fireEvent.click(toggle);
+      fireEvent.click(screen.getByTestId('wisp-admin-refresh'));
+      expect(reads.map(({ url }) => url)).toEqual(['/admin/wisp/grants?partnerId=p9', '/admin/wisp/overview', '/admin/wisp/grants?partnerId=p9']);
+      await reads[1]!.answer(page);
+      await reads[0]!.answer(body, status);
+      expect(screen.queryByTestId(testId)).toBeNull();
+      expect(screen.getByTestId('wisp-admin-table-row-p9')).toBeInTheDocument();
+      await reads[2]!.answer(grants);
+      expect(inTable().getByTestId('wisp-admin-grants-p9')).toHaveTextContent('Ada Lovelace');
+    });
+
+    it.each([
+      [403, { error: 'forbidden' }, 'wisp-admin-locked'],
+      [404, { error: 'wisp_disabled' }, 'wisp-admin-disabled'],
+    ])('an answer of %i to the newest grants ends the page, and the counts that arrive after it do not open it again', async (status, body, testId) => {
+      await openPartner();
+      const reads = held();
+      fireEvent.click(screen.getByTestId('wisp-admin-refresh'));
+      await reads[1]!.answer(body, status);
+      expect(screen.getByTestId(testId)).toBeInTheDocument();
+      await reads[0]!.answer(page);
+      expect(screen.getByTestId(testId)).toBeInTheDocument();
+    });
+
+    it('says that the grants of the open partner are being read again, and keeps them until then', async () => {
+      await openPartner();
+      const shown = () => inTable().getByTestId('wisp-admin-grants-p9');
+      expect(within(shown()).queryByRole('status')).toBeNull();
+      const reads = held();
+      fireEvent.click(screen.getByTestId('wisp-admin-refresh'));
+      expect(within(shown()).getByRole('status')).toHaveTextContent('Loading grants again. The ones shown are from before.');
+      expect(shown()).toHaveTextContent('Ada Lovelace');
+      // The counts are new by now; the grants below them are not yet.
+      await reads[0]!.answer(page);
+      expect(within(shown()).getByRole('status')).toBeInTheDocument();
+      await reads[1]!.answer({ grants: [{ ...grants.grants[0], grantorName: 'Grace Hopper' }] });
+      expect(within(shown()).queryByRole('status')).toBeNull();
+      expect(shown()).toHaveTextContent('Grace Hopper');
+    });
+
+    it('says so as well when the partner had no grants, or when they could not be read before', async () => {
+      await openPartner();
+      for (const before of [{ status: 200, body: { grants: [] }, text: 'This partner has no grants' }, { status: 500, body: {}, text: 'Failed to load grants' }]) {
+        fetchWithAuth.mockImplementation(async (url: string) => (url === '/admin/wisp/overview' ? jsonRes(page) : jsonRes(before.body, before.status)));
+        fireEvent.click(screen.getByTestId('wisp-admin-refresh'));
+        await waitFor(() => expect(inTable().getByTestId('wisp-admin-grants-p9')).toHaveTextContent(before.text));
+        const reads = held();
+        fireEvent.click(screen.getByTestId('wisp-admin-refresh'));
+        expect(inTable().getByTestId('wisp-admin-grants-p9')).toHaveTextContent('Loading grants...');
+        expect(inTable().getByTestId('wisp-admin-grants-p9')).not.toHaveTextContent(before.text);
+        await reads[0]!.answer(page);
+        await reads[1]!.answer(grants);
+      }
+    });
+
+    it('Retry after the page could not be read again reads the open grants too', async () => {
+      await openPartner();
+      const reads = held();
+      fireEvent.click(screen.getByTestId('wisp-admin-refresh'));
+      await reads[0]!.answer({}, 500);
+      fireEvent.click(screen.getByTestId('wisp-admin-retry'));
+      expect(reads.map(({ url }) => url)).toEqual(Array(2).fill(['/admin/wisp/overview', '/admin/wisp/grants?partnerId=p9']).flat());
+      // Of the read before the retry: it ends nothing.
+      await reads[1]!.answer({ error: 'forbidden' }, 403);
+      await reads[2]!.answer(page);
+      await reads[3]!.answer(grants);
+      expect(screen.queryByTestId('wisp-admin-locked')).toBeNull();
+      expect(inTable().getByTestId('wisp-admin-grants-p9')).toHaveTextContent('Ada Lovelace');
+    });
   });
 
   it('a phone gets a card for each partner, which opens the grants too', async () => {
