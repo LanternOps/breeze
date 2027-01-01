@@ -782,6 +782,15 @@ export default function PatchTab({
             "policies:configurationPolicies.featureTabs.patchTab.whenApprovedPatchesAreInstalledOnDevices",
           )}
         </p>
+        <p
+          id="patch-schedule-clock"
+          data-testid="patch-schedule-clock"
+          className="mt-1 text-xs text-muted-foreground"
+        >
+          {i18n.t(
+            "policies:configurationPolicies.featureTabs.patchTab.scheduleClock",
+          )}
+        </p>
         <div className="mt-2 grid gap-4 sm:grid-cols-3">
           <div>
             <label
@@ -820,6 +829,7 @@ export default function PatchTab({
             <input
               id="patch-schedule-time"
               data-testid="patch-schedule-time"
+              aria-describedby="patch-schedule-clock"
               type="time"
               value={settings.scheduleTime}
               onChange={(e) => update("scheduleTime", e.target.value)}

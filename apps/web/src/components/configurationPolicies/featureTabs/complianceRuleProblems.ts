@@ -1,5 +1,5 @@
-/** What a field lacks: any text, a version (or "any version"), or a number. */
-export type RuleProblem = "value" | "version" | "number";
+/** What a field lacks: any text, a version (or "any version"), a number, or a script to run. */
+export type RuleProblem = "value" | "version" | "number" | "script";
 /** The rule field that shows it, by the name the form gives that field. */
 export type RuleProblems = Readonly<Record<string, RuleProblem | undefined>>;
 
@@ -53,7 +53,8 @@ export const shownVersionOperator = (stored: unknown): string =>
  * the device reports. Each is judged by the one value the evaluator uses, so a
  * stored rule that a device can pass has no problem here, also when an unused
  * older field beside it is wrong. A type the evaluator does not know has no
- * field to point at.
+ * such field to point at. A remedy that names no script can never run
+ * (triggerConfigPolicyRemediation there), so that is a problem for every type.
  */
 export function complianceRuleProblems(entry: object): RuleProblems {
   const rule = entry as StoredRule;
@@ -82,5 +83,8 @@ export function complianceRuleProblems(entry: object): RuleProblems {
       needText("configKey");
       break;
   }
+  const remediation = rule.remediation as StoredRule | null | undefined;
+  if (remediation?.type === "script" && readString(remediation.scriptId) === null)
+    problems.remediation = "script";
   return problems;
 }

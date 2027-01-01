@@ -100,7 +100,7 @@ type PatchListProps = {
   /** The search, filter, order and page, as the address has them. */
   view: PatchListView;
   onReview?: (patch: Patch) => void;
-  /** Deploy on one approved row, or once for all ticked approved rows. Left out for a viewer who may not install. */
+  /** “Choose devices to patch” on one approved row, or once for all ticked approved rows. Left out for a viewer who may not install. */
   onDeploy?: (patches: TickedPatch[]) => void;
   onView?: (patch: Patch) => void;
   /** Unapprove/decline a single already-approved row (#5585) — opens the
@@ -302,7 +302,7 @@ export default function PatchList({
     replace(all.map((patch) => ({ ...known.get(patch.id), ...patch })));
   }, t('patchList.errors.selectAllMatching'));
 
-  /** Checks the ticks, so that a decision somebody else made since is not overturned, and then asks (or deploys). */
+  /** Checks the ticks, so that a decision somebody else made since is not overturned, and then asks (or goes on to the devices). */
   const press = (action: BulkAction) => readFor(action, (signal) => catalog.readTicked([...selected.keys()], signal), (now) => {
     if (now === null) return setBulkError(t('patchList.errors.tooManyToCheck'));
     const kept = selectedPatches.flatMap((patch) => {
@@ -537,10 +537,10 @@ export default function PatchList({
               type="button"
               onClick={() => onDeploy([patch])}
               data-testid={`patch-row-${patch.id}-deploy`}
-              className="inline-flex h-8 items-center gap-1 rounded-md bg-primary px-3 text-xs font-medium text-primary-foreground hover:opacity-90"
+              className="inline-flex min-h-8 items-center gap-1 rounded-md bg-primary px-3 py-1 text-xs font-medium text-primary-foreground hover:opacity-90"
             >
-              <Download className="h-3.5 w-3.5" />
-              {t('patchList.actions.deploy')}
+              <Download className="h-3.5 w-3.5 shrink-0" />
+              {t('patchList.actions.chooseDevices')}
             </button>
           )}
           {onUnapprove && (
@@ -685,10 +685,10 @@ export default function PatchList({
               disabled={busy || bulkLoading || readingFor !== null}
               aria-busy={readingFor === 'deploy' || undefined}
               data-testid="patch-bulk-deploy"
-              className="inline-flex h-8 items-center gap-1.5 rounded-md border px-3 text-xs font-medium hover:bg-muted disabled:opacity-50"
+              className="inline-flex min-h-8 items-center gap-1.5 rounded-md border px-3 py-1 text-xs font-medium hover:bg-muted disabled:opacity-50"
             >
-              {readingFor === 'deploy' ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Download className="h-3.5 w-3.5" />}
-              {t('patchList.actions.deployCount', { count: countFor.deploy })}
+              {readingFor === 'deploy' ? <Loader2 className="h-3.5 w-3.5 shrink-0 animate-spin" /> : <Download className="h-3.5 w-3.5 shrink-0" />}
+              {t('patchList.actions.chooseDevices')}
             </button>
           )}
           <button

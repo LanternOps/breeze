@@ -43,7 +43,7 @@ export interface PatchComplianceDeviceListProps {
   ringId?: string | null;
   /** Opens a patch job's per-device results. */
   onOpenJob?(jobId: string): void;
-  /** Patches chosen with Deploy on the Patches tab; the install confirmation repeats them. */
+  /** Patches chosen with “Choose devices to patch” on the Patches tab; the install confirmation repeats them. */
   chosenPatchTitles?: string[];
 }
 
@@ -313,7 +313,7 @@ export function PatchComplianceDeviceList({ ringId, onOpenJob, chosenPatchTitles
     ? t('patchComplianceView.confirm.scanAction')
     : t('patchComplianceView.confirm.installAction');
 
-  // Both confirmations of an install repeat the patches chosen with Deploy.
+  // Both confirmations of an install repeat the patches chosen on the Patches tab.
   const chosenNote = (action: string) =>
     action === 'patch-install' && chosenPatchTitles.length > 0 ? (
       <div data-testid="patch-install-chosen" className="mt-3 max-h-48 space-y-1 overflow-y-auto text-sm text-muted-foreground">
@@ -379,6 +379,13 @@ export function PatchComplianceDeviceList({ ringId, onOpenJob, chosenPatchTitles
 
       {missing.active && <MissingPatchSection missing={missing} orgName={orgName} onShowAll={showAllDevices} />}
 
+      {missing.listed && (
+        <p className="text-sm text-muted-foreground" data-testid="patch-compliance-counted">
+          {ringId
+            ? t('patchComplianceView.counted.ring', { ok: t('patchComplianceView.status.ok') })
+            : t('patchComplianceView.counted.allRings')}
+        </p>
+      )}
       <div ref={listRef} tabIndex={-1} className="outline-none" data-testid="patch-compliance-devices">
       {linkKey > 0 && missing.listed && (
         <DeviceListView

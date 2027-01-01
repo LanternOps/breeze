@@ -523,3 +523,70 @@ describe('ComplianceTab', () => {
     });
   });
 });
+
+describe('ComplianceTab — Run Script', () => {
+  const linkWith = (remediation: unknown, enforcementLevel = 'enforce') => ({
+    id: 'link-1',
+    featureType: 'compliance',
+    inlineSettings: { items: [{
+      name: 'Baseline', enforcementLevel, checkIntervalMinutes: 60,
+      rules: [{ type: 'disk_space_minimum', minGb: 5, remediation }],
+    }] },
+  }) as unknown as FeatureTabProps['existingLink'];
+  const pressSave = () => fireEvent.click(screen.getByRole('button', { name: /^Save$/i }));
+  const PROBLEM = 'Choose a script, or choose “None”.';
+
+  beforeEach(() => {
+    saveMock.mockClear();
+  });
+
+  it('is refused without a script, with the reason beside the field', async () => {
+    render(<ComplianceTab {...baseProps} existingLink={linkWith({ type: 'script', scriptId: '' })} />);
+    pressSave();
+
+    const problem = await screen.findByText(PROBLEM, { selector: '[data-field-error]' });
+    expect(saveMock).not.toHaveBeenCalled();
+    // Such a rule can still pass on a device, so the message does not say that it fails.
+    expect(screen.getByText('A rule in “Baseline” lacks what it needs. Complete the marked fields.')).toBeVisible();
+    // The set was folded: Save opened it, and the picker names the reason.
+    expect(screen.getByRole('button', { name: 'Select a remediation script...' })).toHaveAccessibleDescription(PROBLEM);
+    await waitFor(() => expect(screen.getByRole('radio', { name: 'Run Script' })).toHaveFocus());
+    expect(problem).toBeVisible();
+
+    fireEvent.click(screen.getByRole('radio', { name: 'None' }));
+    expect(screen.queryByText(PROBLEM)).toBeNull();
+    pressSave();
+    await waitFor(() => expect(saveMock).toHaveBeenCalledTimes(1));
+  });
+
+  it('says under the picker when the script runs', () => {
+    render(<ComplianceTab {...baseProps} existingLink={linkWith({ type: 'script', scriptId: 's-1', scriptName: 'Fix it' })} />);
+    fireEvent.click(screen.getByText('Baseline'));
+    const condition = screen.getByTestId('compliance-script-condition');
+    expect(condition).toHaveTextContent('The script runs only if this rule set is on “Enforce” and a job that is switched on');
+    expect(condition).toHaveTextContent('Flows and the automations of a configuration policy do not count.');
+
+    fireEvent.click(screen.getByRole('radio', { name: 'None' }));
+    expect(screen.queryByTestId('compliance-script-condition')).toBeNull();
+  });
+
+  it.each(['Prohibited Software', 'Registry Check', 'Config File Check'])(
+    'does not choose Run Script for the person when the rule becomes a %s',
+    (type) => {
+      render(<ComplianceTab {...baseProps} existingLink={linkWith({ type: 'none' })} />);
+      fireEvent.click(screen.getByText('Baseline'));
+      const select = screen.getByLabelText('Rule Type') as HTMLSelectElement;
+      const option = [...select.options].find((o) => o.textContent === type)!;
+      fireEvent.change(select, { target: { value: option.value } });
+      expect(screen.getByRole('radio', { name: 'None' })).toBeChecked();
+    },
+  );
+
+  it('keeps Run Script when the person chose it before the type of the rule', () => {
+    render(<ComplianceTab {...baseProps} existingLink={linkWith({ type: 'none' })} />);
+    fireEvent.click(screen.getByText('Baseline'));
+    fireEvent.click(screen.getByRole('radio', { name: 'Run Script' }));
+    fireEvent.change(screen.getByLabelText('Rule Type'), { target: { value: 'os_version' } });
+    expect(screen.getByRole('radio', { name: 'Run Script' })).toBeChecked();
+  });
+});

@@ -978,3 +978,18 @@ describe('PatchList rows read like the filter and fit', () => {
     expect(desktop.getByRole('columnheader', { name: /^patch/i })).not.toHaveClass('w-full');
   });
 });
+
+describe('PatchList: the way to an installation', () => {
+  it('says the same true words in the row, on the card and in the bulk bar', async () => {
+    const onDeploy = vi.fn();
+    render(<List patches={[makePatch({ approvalStatus: 'approved' })]} onDeploy={onDeploy} />);
+    const name = 'Choose devices to patch';
+    expect(within(screen.getByTestId('responsive-table-desktop')).getByRole('button', { name })).toBeInTheDocument();
+    expect(within(screen.getByTestId('responsive-table-cards')).getByRole('button', { name })).toBeInTheDocument();
+    fireEvent.click(screen.getAllByRole('button', { name: 'Select Example Patch' })[0]!);
+    expect(screen.getByTestId('patch-bulk-deploy')).toHaveTextContent(/^Choose devices to patch$/);
+    expect(screen.queryByRole('button', { name: /deploy/i })).toBeNull();
+    fireEvent.click(screen.getByTestId('patch-bulk-deploy'));
+    await waitFor(() => expect(onDeploy).toHaveBeenCalledTimes(1));
+  });
+});

@@ -317,6 +317,22 @@ export default function SecurityTab({
             "policies:configurationPolicies.featureTabs.securityTab.scanRunsServerSideDescription",
           )}
         </p>
+        {/* The clock the scan worker reads; unknown until the page says whose policy it is. */}
+        {orgId !== undefined && (
+          <p
+            id="security-scan-clock"
+            data-testid="security-scan-clock"
+            className="mt-1 text-xs text-muted-foreground"
+          >
+            {orgId === null
+              ? i18n.t(
+                  "policies:configurationPolicies.featureTabs.securityTab.scanClockUtc",
+                )
+              : i18n.t(
+                  "policies:configurationPolicies.featureTabs.securityTab.scanClockPartner",
+                )}
+          </p>
+        )}
         <div
           className={`mt-3 grid gap-3 sm:grid-cols-4 ${settings.scheduledScans ? "" : "opacity-50 pointer-events-none"}`}
         >
@@ -328,6 +344,7 @@ export default function SecurityTab({
             </label>
             <select
               value={settings.scanMinute}
+              aria-describedby={orgId === undefined ? undefined : "security-scan-clock"}
               onChange={(e) => update("scanMinute", e.target.value)}
               className="mt-1 h-10 w-full rounded-md border bg-background px-3 text-sm"
             >
@@ -346,6 +363,7 @@ export default function SecurityTab({
             </label>
             <select
               value={settings.scanHour}
+              aria-describedby={orgId === undefined ? undefined : "security-scan-clock"}
               onChange={(e) => update("scanHour", e.target.value)}
               className="mt-1 h-10 w-full rounded-md border bg-background px-3 text-sm"
             >

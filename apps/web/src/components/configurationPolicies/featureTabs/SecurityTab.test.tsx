@@ -398,3 +398,34 @@ describe('SecurityTab rule-set picker (#6267 W04-4)', () => {
     expect(screen.getByTestId(`rule-set-option-row-${YARA_BUILTIN_RULE_SET_ID}`).getAttribute('data-highlighted')).toBe('false');
   });
 });
+
+// What securityScanJobs.ts does: the time zone of the partner of the policy's
+// organization, and UTC for a policy of all organizations.
+describe('SecurityTab — the clock of the scheduled scans', () => {
+  beforeEach(() => {
+    fetchWithAuth.mockReset().mockResolvedValue(listResponse(200, DEFAULT_LIST));
+  });
+  const clock = () => screen.getByTestId('security-scan-clock');
+
+  it("names the partner's time zone in a policy of one organization", async () => {
+    render(<SecurityTab {...baseProps} orgId={ORG_A} />);
+    await settle();
+    expect(clock()).toHaveTextContent(
+      "These times are in the partner's time zone, or in UTC if the partner has set none. The time zone of a device's site does not count.",
+    );
+  });
+
+  it('names UTC in a policy of all organizations', async () => {
+    render(<SecurityTab {...baseProps} orgId={null} />);
+    await settle();
+    expect(clock()).toHaveTextContent(
+      "These times are in UTC, because this policy is for all organizations. The time zones of the partner and of a device's site do not count.",
+    );
+  });
+
+  it('names no clock while it is not known whose policy it is', async () => {
+    render(<SecurityTab {...baseProps} orgId={undefined} />);
+    await settle();
+    expect(screen.queryByTestId('security-scan-clock')).toBeNull();
+  });
+});
