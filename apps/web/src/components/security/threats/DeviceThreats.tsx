@@ -34,7 +34,7 @@ export function DeviceThreats({ deviceId, orgId, refreshToken, onChanged, ref }:
       role="region"
       aria-labelledby={headingId}
       tabIndex={-1}
-      className="min-w-0 scroll-mt-20 rounded-lg border bg-card p-4 shadow-xs focus:outline-none focus-visible:ring-2 focus-visible:ring-ring sm:p-6"
+      className="min-w-0 rounded-lg border bg-card p-4 shadow-xs focus:outline-none focus-visible:ring-2 focus-visible:ring-ring sm:p-6"
       data-testid="device-threats"
     >
       <div className="mb-4 flex items-center gap-2">

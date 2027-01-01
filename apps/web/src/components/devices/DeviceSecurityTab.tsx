@@ -14,6 +14,7 @@ import { formatDateTime as formatUserDateTime } from '@/lib/dateTimeFormat';
 import { useRecordFetch } from '@/hooks/useRecordOrg';
 import { handleActionError, runAction } from '../../lib/runAction';
 import { usePermissions } from '../../lib/permissions';
+import { scrollWithinNearest } from '../../lib/scrollWithin';
 import DeviceSecurityStatus from '../security/DeviceSecurityStatus';
 import RecoveryKeysPanel from '../security/RecoveryKeysPanel';
 import { DeviceThreats } from '../security/threats/DeviceThreats';
@@ -70,8 +71,9 @@ export default function DeviceSecurityTab({ deviceId, orgId, timezone }: DeviceS
   const [refreshToken, setRefreshToken] = useState(0);
   const threats = useRef<HTMLDivElement>(null);
   const reviewThreats = () => {
-    threats.current?.focus({ preventScroll: true });
-    threats.current?.scrollIntoView?.({ block: 'start' });
+    if (!threats.current) return;
+    threats.current.focus({ preventScroll: true });
+    scrollWithinNearest(threats.current, { block: 'start' });
   };
   const threatList = (
     <DeviceThreats ref={threats} deviceId={deviceId} orgId={orgId} refreshToken={refreshToken} onChanged={() => setThreatActionsSent((n) => n + 1)} />
