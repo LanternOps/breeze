@@ -70,8 +70,11 @@ export function RescheduleDeliverablesDialog({ fetcher, orgId, deliverables, onC
     }
   };
 
+  // Once sent it runs to its end: closing would look like a cancellation.
+  const close = () => { if (!busy) onClose(); };
+
   return (
-    <Dialog open onClose={onClose} title={t('bulk.dialogTitle')} maxWidth="md" className="p-5">
+    <Dialog open onClose={close} title={t('bulk.dialogTitle')} maxWidth="md" className="p-5">
       <form onSubmit={(event) => void submit(event)}>
         <h3 className="mb-1 text-base font-semibold">{t('bulk.dialogTitle')}</h3>
         <p className="text-sm text-muted-foreground">{t('bulk.explain', { count })}</p>
@@ -88,7 +91,7 @@ export function RescheduleDeliverablesDialog({ fetcher, orgId, deliverables, onC
           data-testid="deliverables-bulk-date"
         />
         <div className="mt-4 flex justify-end gap-2">
-          <button type="button" onClick={onClose} className="rounded-md border px-3 py-1.5 text-sm hover:bg-muted">
+          <button type="button" onClick={close} disabled={busy} className="rounded-md border px-3 py-1.5 text-sm hover:bg-muted disabled:opacity-50">
             {t('actions.cancel')}
           </button>
           <button

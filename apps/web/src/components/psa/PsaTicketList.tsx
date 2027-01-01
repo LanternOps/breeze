@@ -1,4 +1,4 @@
-import { useCallback, useMemo, useState } from 'react';
+import { useCallback, useMemo, useState, type ComponentProps } from 'react';
 import type { TFunction } from 'i18next';
 import { ExternalLink } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
@@ -12,7 +12,7 @@ import { oneValuePerField, valueOfField } from '../patches/oneValueFilter';
 import { CHIP_TONE } from '../shared/chipTones';
 import { ENTITY_LINK_CLASS } from '../shared/EntityLink';
 import { FilterBar } from '../shared/filter';
-import { ObjectList, type ListColumn, type ListQueryState, type ListToolbarApi, type Page } from '../shared/list';
+import { ObjectList, type ListColumn, type ListQueryState, type Page } from '../shared/list';
 import { lastPage } from '../shared/list/ListPager';
 import { parsePagedAnswer, type PagedAnswer } from '../shared/list/usePagedRead';
 import { EmptyState, MissingValue, NoMatchState, readBody } from '../shared/states';
@@ -185,6 +185,27 @@ function columnsOf(t: TFunction, providerOf: (ticket: PsaTicket) => string | und
   return columns.map((column) => ({ ...column, sortDisabledReason }));
 }
 
+/** The status, with the given states to choose from. */
+export function psaTicketFilterFields(t: TFunction, states: readonly string[] = CREATE_STATES): FilterFieldDefinition[] {
+  return [{
+    key: 'createState', label: t('common:labels.status'), category: 'psaTicket', categoryLabel: t('longTail.psa.PsaTicketList.title'),
+    type: 'enum', operators: ['equals'],
+    enumValues: [...states], enumLabels: Object.fromEntries(states.map((state) => [state, createStateLabel(t, state)])),
+  }];
+}
+
+/** The filter bar: of the states it offers the ones that have tickets. */
+function TicketFilterBar({ counts, ...bar }: Pick<ComponentProps<typeof FilterBar>, 'state' | 'supports' | 'search' | 'testId'> & {
+  counts: TicketsPage['counts'];
+}) {
+  const { t } = useTranslation('common');
+  const chosen = valueOfField(bar.state.filter, 'createState');
+  // The chosen one stays, also when its last ticket is gone.
+  const states = useMemo(() => CREATE_STATES.filter((state) => !counts || state in counts || state === chosen), [counts, chosen]);
+  const fields = useMemo(() => psaTicketFilterFields(t, states), [t, states]);
+  return <FilterBar {...bar} fields={fields} advanced={false} />;
+}
+
 /**
  * The alert tickets, read page by page; the status filter is the server's. The
  * server takes no search, so the search looks at the page on screen and says so.
@@ -229,17 +250,6 @@ export default function PsaTicketList({ connections = [], refresh = 0 }: {
   const found = needle === '' || page === null ? null : page.rows.filter(matches).length;
 
   const supports = useMemo(() => oneValuePerField(STATE_VALUES, t('longTail.psa.PsaTicketList.filterNotHere')), [t]);
-  const fieldsFor = (list: ListToolbarApi): FilterFieldDefinition[] => {
-    const chosen = valueOfField(list.filter, 'createState');
-    // The chosen one stays, also when its last ticket is gone.
-    const states = CREATE_STATES.filter((state) => !page?.counts || state in page.counts || state === chosen);
-    return [{
-      key: 'createState', label: t('common:labels.status'), category: 'psaTicket', categoryLabel: t('longTail.psa.PsaTicketList.title'),
-      type: 'enum', operators: ['equals'],
-      enumValues: states, enumLabels: Object.fromEntries(states.map((state) => [state, createStateLabel(t, state)])),
-    }];
-  };
-
   const clearSearch = () => setTyped({ scope, text: '' });
   return (
     <div className="rounded-lg border bg-card p-6 shadow-xs" data-testid="psa-tickets-card">
@@ -265,7 +275,7 @@ export default function PsaTicketList({ connections = [], refresh = 0 }: {
         )) : undefined}
         toolbar={(list) => (
           <>
-            <FilterBar
+            <TicketFilterBar
               // The search is not the list's own: the server would have to take it.
               state={{
                 ...list,
@@ -273,9 +283,8 @@ export default function PsaTicketList({ connections = [], refresh = 0 }: {
                 setSearch: (next) => setTyped({ scope, text: next }),
                 clearFilters: () => { clearSearch(); list.clearFilters(); },
               }}
-              fields={fieldsFor(list)}
+              counts={page?.counts}
               supports={supports}
-              advanced={false}
               search={{
                 scope: isCut ? t('longTail.psa.PsaTicketList.searchPagePlaceholder') : t('longTail.psa.PsaTicketList.searchPlaceholder'),
                 wait: false,

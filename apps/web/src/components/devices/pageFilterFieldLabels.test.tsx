@@ -48,6 +48,8 @@ import { patchJobResultFilterFields } from '../patches/patchJobResults';
 import { patchJobFilterFields } from '../patches/PatchJobsList';
 import { patchListFilterFields } from '../patches/patchListFilterCatalog';
 import { postureFilterFields } from './fleetPostureList';
+import { psaConnectionFilterFields } from '../psa/PsaConnectionList';
+import { psaTicketFilterFields } from '../psa/PsaTicketList';
 import { scriptFilterFields } from '../scripts/scriptFilterCatalog';
 import { softwareRemovalFilterFields } from '../software/removal/removalColumn';
 import { softwareTitleFilterFields } from '../software/titles/titleFilterCatalog';
@@ -122,6 +124,8 @@ const FACTORIES: Record<string, { factory: Factory; ns: string }> = {
   patchListFilterFields: { factory: patchListFilterFields, ns: 'patches' },
   patchOperationFilterFields: { factory: patchOperationFilterFields, ns: 'patches' },
   postureFilterFields: { factory: postureFilterFields, ns: 'devices' },
+  psaConnectionFilterFields: { factory: psaConnectionFilterFields as Factory, ns: 'common' },
+  psaTicketFilterFields: { factory: psaTicketFilterFields as Factory, ns: 'common' },
   runFilterFields: { factory: runFilterFields, ns: 'settings' },
   scriptFilterFields: { factory: scriptFilterFields, ns: 'scripts' },
   softwareRemovalFilterFields: { factory: softwareRemovalFilterFields, ns: 'policies' },

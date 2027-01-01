@@ -172,6 +172,28 @@ describe('PSA alert tickets with more than one page', () => {
   });
 });
 
+describe('the two lists inside the PSA tab of Integrations', () => {
+  it('keep the tab and each other in the address, and follow Back', async () => {
+    window.history.replaceState(null, '', '/integrations#psa&tickets.size=25');
+    render(<PsaConnectionsPage embedded />);
+    await psaRow('CW-1');
+    fireEvent.click(screen.getByTestId('psa-tickets-pager-next'));
+    await psaRow('CW-26');
+    fireEvent.change(screen.getByTestId('psa-connections-filter-search'), { target: { value: 'prod' } });
+    await waitFor(() => expect(window.location.hash).toContain('connections.q=prod'));
+    expect(window.location.hash).toMatch(/^#psa&/);
+    expect(window.location.hash).toContain('tickets.page=2');
+
+    act(() => {
+      window.history.replaceState(null, '', '/integrations#psa&tickets.size=25');
+      window.dispatchEvent(new PopStateEvent('popstate'));
+      window.dispatchEvent(new HashChangeEvent('hashchange'));
+    });
+    await psaRow('CW-1');
+    expect(screen.getByTestId('psa-connections-filter-search')).toHaveValue('');
+  });
+});
+
 describe('PSA alert tickets when something changes', () => {
   it('leads back to the last page when the tickets beyond it are gone', async () => {
     tickets = tickets.slice(0, 26);

@@ -164,6 +164,13 @@ function matchesConnection(connection: PsaConnection, { filter, search }: ListQu
     || providerLabel(connection.provider).toLowerCase().includes(needle);
 }
 
+export function psaConnectionFilterFields(t: TFunction): FilterFieldDefinition[] {
+  return [{
+    key: 'status', label: t('common:labels.status'), category: 'psaConnection', categoryLabel: t('longTail.psa.PsaConnectionList.title'),
+    type: 'enum', operators: ['equals'], enumValues: [...STATUSES], enumLabels: statusLabels(t),
+  }];
+}
+
 export default function PsaConnectionList({
   connections,
   total = connections.length,
@@ -267,10 +274,7 @@ export default function PsaConnectionList({
   offer({ id: 'delete', label: t('common:actions.delete'), confirm: 'destructive' }, onDelete);
 
   const supports = useMemo(() => oneValuePerField(STATUS_VALUES, t('longTail.psa.PsaConnectionList.filterNotHere')), [t]);
-  const fields = useMemo<FilterFieldDefinition[]>(() => [{
-    key: 'status', label: t('common:labels.status'), category: 'psaConnection', categoryLabel: t('longTail.psa.PsaConnectionList.title'),
-    type: 'enum', operators: ['equals'], enumValues: [...STATUSES], enumLabels: statusLabels(t),
-  }], [t]);
+  const fields = useMemo(() => psaConnectionFilterFields(t), [t]);
   const source: ListSource<PsaConnection, never> = { kind: 'static', rows: connections, supports, matches: matchesConnection };
 
   return (

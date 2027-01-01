@@ -69,7 +69,7 @@ describe('the list of PSA connections', () => {
     expect(await screen.findByTestId('psa-connections-empty')).toHaveTextContent('No PSA connections configured');
   });
 
-  it('offers no order over a part of the connections, also not a saved one, and says how many are missing', async () => {
+  it('offers no order over a part of the connections, also not one in the address, and says how many are missing', async () => {
     window.history.replaceState(null, '', '/integrations/psa#connections.sort=connection.asc');
     render(<PsaConnectionList connections={CONNECTIONS} total={72} />);
     await psaRow('Service desk');

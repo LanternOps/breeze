@@ -285,6 +285,19 @@ describe('DeliverableTable', () => {
       expect(screen.queryByTestId('deliverables-bulk')).toBeNull();
     });
 
+    it('cannot be cancelled once it was sent, so Cancel never leaves a change behind', async () => {
+      let answer!: (response: Response) => void;
+      const fetcher = bulkFetcher({ bulk: () => new Promise<Response>((resolve) => { answer = resolve; }) as never });
+      await selectThreeAndSubmit(fetcher);
+      const dialog = screen.getByRole('dialog', { name: 'Reschedule deliverables' });
+      expect(within(dialog).getByRole('button', { name: 'Cancel' })).toBeDisabled();
+      fireEvent.keyDown(dialog, { key: 'Escape' });
+      expect(screen.getByRole('dialog', { name: 'Reschedule deliverables' })).toBeInTheDocument();
+      await waitFor(() => expect(answer).toBeDefined());
+      answer(jsonResp(200, { data: { results: [{ occurrenceId: 'd-1-old', ok: true }] } }));
+      await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+    });
+
     it('keeps the date and the ticks when the request failed', async () => {
       await selectThreeAndSubmit(bulkFetcher({ bulk: () => jsonResp(500, { error: 'boom' }) }));
       await waitFor(() => expect(showToast).toHaveBeenCalledWith(expect.objectContaining({ type: 'error' })));

@@ -1,4 +1,4 @@
-import { fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import DeliverableTable from './DeliverableTable';
@@ -59,6 +59,44 @@ describe('bulk move from the table (#9302)', () => {
     fireEvent.click(screen.getByTestId('move-to-confirm'));
     await waitFor(() => expect(moveCalls(fetcher)).toHaveLength(1));
     expect(JSON.parse(String(moveCalls(fetcher)[0][1]?.body))).toEqual({ deliverableIds: ['d-1', 'd-2'], contractId: 'ct-2' });
+  });
+
+  it('goes by the contract a ticked deliverable has now, not the one it had when it was ticked', async () => {
+    const fetcher = makeFetcher();
+    let contractId = 'ct-1';
+    fetcher.mockImplementation(async (path: string) => jsonResp(200, {
+      data: path.startsWith('/contracts') ? CONTRACTS : [row({ id: 'd-1', contractId }), row({ id: 'd-2', name: 'Patching' })],
+    }));
+    const { rerender } = render(<DeliverableTable fetcher={fetcher} orgId="org-1" selectable />);
+    fireEvent.click(await screen.findByTestId('deliverable-select-d-1'));
+    contractId = 'ct-2';
+    // The list is read again, as after an edit.
+    const reads = fetcher.mock.calls.length;
+    rerender(<DeliverableTable fetcher={((...args: Parameters<typeof fetcher>) => fetcher(...args)) as never} orgId="org-1" selectable />);
+    await waitFor(() => expect(fetcher.mock.calls.length).toBeGreaterThan(reads));
+    fireEvent.click(await screen.findByTestId('deliverables-bulk-action-move'));
+    const target = (await screen.findByTestId('move-to-target')) as HTMLSelectElement;
+    await waitFor(() => expect(target).not.toBeDisabled());
+    expect(Array.from(target.options).map((o) => o.value)).toEqual(['', 'ct-1']);
+  });
+
+  it('a late answer for the former move leaves the window for the next one open', async () => {
+    let answer!: (response: Response) => void;
+    const fetcher = makeFetcher(() => new Promise<Response>((resolve) => { answer = resolve; }) as never);
+    render(<DeliverableTable fetcher={fetcher} orgId="org-1" selectable />);
+    fireEvent.click(await screen.findByTestId('deliverable-select-d-1'));
+    fireEvent.click(screen.getByTestId('deliverables-bulk-action-move'));
+    await waitFor(() => expect(screen.getByTestId('move-to-target')).not.toBeDisabled());
+    fireEvent.click(screen.getByTestId('move-to-confirm'));
+    await waitFor(() => expect(answer).toBeDefined());
+    fireEvent.keyDown(screen.getByRole('dialog'), { key: 'Escape' });
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+    fireEvent.click(screen.getByTestId('deliverable-select-d-2'));
+    fireEvent.click(screen.getByTestId('deliverables-bulk-action-move'));
+    await screen.findByRole('dialog');
+    await act(async () => { answer(jsonResp(200, { data: { moved: 1 } })); });
+    await waitFor(() => expect(screen.getByTestId('deliverables-bulk-count')).toHaveTextContent('1 selected'));
+    expect(screen.getByRole('dialog')).toBeInTheDocument();
   });
 
   it('still offers the source contract when the selection spans several contracts', async () => {

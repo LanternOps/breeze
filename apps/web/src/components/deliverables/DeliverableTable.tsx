@@ -182,7 +182,8 @@ export default function DeliverableTable({
     onTogglePage: () => selection.togglePage(drawnRows),
     rowLabel: (row) => row.name,
   } : undefined;
-  const ticked = () => [...selection.tickedRows().values()].map(({ row }) => row);
+  // As they are now: a selection keeps each row as it was when it was ticked.
+  const ticked = () => rows.filter(({ id }) => selection.isSelected(id));
   const bulkActions: ObjectAction<Deliverable, unknown>[] = [
     {
       id: 'reschedule', label: t('bulk.reschedule'), surfaces: ['bulk'], appliesTo: () => true, maxTargets: MAX_RESCHEDULE,
@@ -303,7 +304,7 @@ export default function DeliverableTable({
           deliverables={rescheduling}
           onClose={() => setRescheduling(null)}
           onDone={() => {
-            setRescheduling(null);
+            setRescheduling((open) => (open === rescheduling ? null : open));
             settled(rescheduling);
           }}
         />
@@ -317,7 +318,8 @@ export default function DeliverableTable({
           sourceContractIds={moving.map((r) => r.contractId)}
           onClose={() => setMoving(null)}
           onMoved={() => {
-            setMoving(null);
+            // A late answer leaves the window opened since.
+            setMoving((open) => (open === moving ? null : open));
             settled(moving);
           }}
         />
