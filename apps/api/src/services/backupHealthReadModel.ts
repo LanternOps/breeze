@@ -907,13 +907,14 @@ export interface ProviderAttentionItem {
  *     health-filtered list scan uses, so an org with thousands of paused or
  *     stale rows cannot make one dashboard load walk the whole table. Reaching
  *     it is logged with the org id; the caller still gets the items found.
+ *     `opts.onScanStopped` is called then, for a caller that says how many there are.
  *
  * Tenant scoping is the org predicate (and, for a site-restricted caller, the
  * device-id predicate) on every page, on the ambient RLS request transaction.
  */
 export async function getProviderAttentionItems(
   orgId: string,
-  opts: { allowedDeviceIds: string[] | null; limit: number; now?: Date },
+  opts: { allowedDeviceIds: string[] | null; limit: number; now?: Date; onScanStopped?: () => void },
 ): Promise<ProviderAttentionItem[]> {
   const conditions: Array<SQL | undefined> = [eq(backupProviderDevices.orgId, orgId)];
   if (opts.allowedDeviceIds) {
@@ -1004,6 +1005,7 @@ export async function getProviderAttentionItems(
     afterId = rows[rows.length - 1]!.id;
   }
 
+  opts.onScanStopped?.();
   // Logged so a partial attention list can be traced to its org. "May": a last
   // full page can also be exactly the end of the rows.
   console.warn(
