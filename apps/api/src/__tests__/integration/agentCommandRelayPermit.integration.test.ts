@@ -32,6 +32,7 @@ import {
 } from '../../services/agentCommandRelayPermit';
 import { encodeInstanceRecord, instanceOwnerKey } from '../../services/instanceRegistry';
 import { closeRedis, getRedis } from '../../services/redis';
+import { SERVER_FEATURES } from '../../services/serverFeatureNames';
 
 const OWNER = randomUUID();
 const AGENT = `agent-permit-${randomUUID().slice(0, 8)}`;
@@ -55,7 +56,8 @@ afterAll(() => closeRedis());
 describe('opening a permit', () => {
   it('reads a record that names features', async () => {
     const record = JSON.parse(encodeInstanceRecord('token')) as Record<string, unknown>;
-    expect(record.features).toEqual([]);
+    expect(record.features).toEqual([...SERVER_FEATURES]);
+    expect(SERVER_FEATURES).toContain('policy_window');
     await opened();
     await setOwner(JSON.stringify({ ...record, features: ['invented_feature'] }));
     await opened();

@@ -218,10 +218,13 @@ describe('direct read', () => {
     expect(answer).toEqual({ ok: false, reason: 'unreadable' });
   });
 
-  it('with an empty SERVER_FEATURES nothing is read from Redis', async () => {
+  it('this build names policy_window', async () => {
     const actual = await vi.importActual<typeof import('./serverFeatureNames')>('./serverFeatureNames');
-    expect(actual.SERVER_FEATURES).toEqual([]);
-    expect(actual.featureWorkerName()).toBeUndefined();
+    expect(actual.SERVER_FEATURES).toContain('policy_window');
+    expect(actual.featureWorkerName()).toBe(`features:${actual.SERVER_FEATURES.join(',')}`);
+  });
+
+  it('with an empty SERVER_FEATURES nothing is read from Redis', async () => {
     await noteFeatureSupport();
     expect(await readFeatureSupport('policy_window')).toEqual({ ok: false, reason: 'old_process' });
     expect(await serverFeatureReady('software_list_answers')).toEqual({ ok: false, reason: 'old_process' });
