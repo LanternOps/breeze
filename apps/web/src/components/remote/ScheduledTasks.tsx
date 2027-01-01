@@ -124,11 +124,11 @@ type ResultInfo = { labelKey: string; code?: string; color: string; icon: typeof
 function getResultInfo(code: number): ResultInfo {
   switch (code) {
     case 0:
-      return { labelKey: 'scheduledTasks.result.success', color: 'text-green-600', icon: CheckCircle };
+      return { labelKey: 'scheduledTasks.result.success', color: 'text-success-ink', icon: CheckCircle };
     case 1:
-      return { labelKey: 'scheduledTasks.result.incorrectFunction', color: 'text-yellow-600', icon: AlertCircle };
+      return { labelKey: 'scheduledTasks.result.incorrectFunction', color: 'text-warning-ink', icon: AlertCircle };
     case 0x41301:
-      return { labelKey: 'scheduledTasks.result.running', color: 'text-blue-600', icon: Loader2 };
+      return { labelKey: 'scheduledTasks.result.running', color: 'text-primary-ink', icon: Loader2 };
     case 0x41302:
       return { labelKey: 'scheduledTasks.result.disabled', color: 'text-muted-foreground', icon: Pause };
     case 0x41303:
@@ -137,7 +137,7 @@ function getResultInfo(code: number): ResultInfo {
       return { labelKey: 'scheduledTasks.result.endedByUser', color: 'text-muted-foreground', icon: Pause };
     default:
       // `>>> 0`: an older agent sends codes above 2^31 as negative numbers.
-      return { labelKey: 'scheduledTasks.result.error', code: '0x' + (code >>> 0).toString(16).toUpperCase(), color: 'text-red-600', icon: AlertCircle };
+      return { labelKey: 'scheduledTasks.result.error', code: '0x' + (code >>> 0).toString(16).toUpperCase(), color: 'text-destructive-ink', icon: AlertCircle };
   }
 }
 
@@ -806,13 +806,13 @@ export default function ScheduledTasks({
   };
 
   return (
-    <div ref={rootRef} className={cn('flex h-auto shrink-0 flex-col bg-muted/40 md:h-full md:shrink', className)}>
+    <div ref={rootRef} className={cn('flex h-auto shrink-0 flex-col bg-muted/40 md:h-full md:min-h-120 md:shrink', className)}>
       {/* Header */}
       <div className="flex flex-wrap items-center justify-between gap-3 px-4 py-3 bg-card border-b">
-        <div>
+        <div className="min-w-0">
           <h2 className="text-lg font-semibold text-foreground">{t('scheduledTasks.title')}</h2>
           {deviceName && (
-            <p className="text-sm text-muted-foreground">{deviceName}</p>
+            <p className="text-sm text-muted-foreground wrap-break-word">{deviceName}</p>
           )}
         </div>
         <div className="flex flex-wrap items-center gap-3">
@@ -823,7 +823,7 @@ export default function ScheduledTasks({
               placeholder={t('scheduledTasks.searchPlaceholder')}
               value={searchQuery}
               onChange={e => setSearchQuery(e.target.value)}
-              className="pl-9 pr-3 py-2 text-sm bg-background text-foreground border border-input rounded-lg focus:ring-2 focus:ring-ring focus:border-ring w-full sm:w-64"
+              className="pl-9 pr-3 py-2 text-sm bg-background text-foreground border rounded-lg focus:ring-2 focus:ring-ring focus:border-ring w-full sm:w-64"
             />
           </div>
           <button
@@ -1028,7 +1028,7 @@ export default function ScheduledTasks({
 
       {/* Footer */}
       <div className="px-4 py-2 bg-card border-t text-sm text-muted-foreground flex flex-wrap items-center justify-between gap-x-4">
-        <span>
+        <span className="min-w-0 wrap-break-word">
           {/* No count while there is nothing to count: not read yet, or not readable. */}
           {!loadError && !(loading && tasks.length === 0) && t('scheduledTasks.taskCount', { count: filteredTasks.length })}
           {searchQuery && t('scheduledTasks.matching', { query: searchQuery })}
