@@ -2,7 +2,7 @@ import { sql } from 'drizzle-orm';
 import { PgDialect } from 'drizzle-orm/pg-core';
 import { describe, expect, it } from 'vitest';
 
-import { sqlTextArray, sqlTimestamp, sqlTimestamptz, sqlUuidArray, sqlValue } from './sqlValues';
+import { sqlTextArray, sqlTimestamp, sqlTimestamptz, sqlUuidArray, sqlValue, uuidIsNoneOf } from './sqlValues';
 
 const dialect = new PgDialect();
 const AT = new Date('2026-08-10T06:14:42.123Z');
@@ -143,5 +143,14 @@ describe('sqlTextArray (#8760, #8857)', () => {
     const { sql: text, params } = dialect.sqlToQuery(sqlTextArray(["x'); DROP TABLE devices; --"]));
     expect(text).not.toContain('DROP TABLE');
     expect(params).toEqual(["x'); DROP TABLE devices; --"]);
+  });
+});
+
+describe('uuidIsNoneOf', () => {
+  it('binds the whole list as one array parameter', () => {
+    const ids = ['a', 'b', 'c'];
+    const { sql: text, params } = dialect.sqlToQuery(uuidIsNoneOf(sql`id`, ids));
+    expect(text).toBe('id NOT IN (SELECT unnest($1::uuid[]))');
+    expect(params).toEqual([ids]);
   });
 });
