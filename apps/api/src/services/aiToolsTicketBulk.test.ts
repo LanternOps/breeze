@@ -24,7 +24,16 @@ const { svc, TicketServiceErrorMock, TicketMergedErrorMock } = vi.hoisted(() => 
 });
 
 // The savepoint itself is proven on real Postgres (aiToolsTicketBulk.integration.test.ts).
-const { savepoint } = vi.hoisted(() => ({ savepoint: vi.fn(async (fn: () => Promise<unknown>) => fn()) }));
+const { savepoint, depth } = vi.hoisted(() => {
+  const depth = { now: 0 };
+  return {
+    depth,
+    savepoint: vi.fn(async (fn: () => Promise<unknown>) => {
+      depth.now++;
+      try { return await fn(); } finally { depth.now--; }
+    }),
+  };
+});
 vi.mock('../db', () => ({ withDbTransactionAndItsCommitWork: savepoint }));
 vi.mock('./ticketService', () => ({ ...svc, TicketServiceError: TicketServiceErrorMock }));
 vi.mock('./ticketMerge/errors', () => ({ TicketMergedError: TicketMergedErrorMock }));
@@ -183,9 +192,13 @@ describe('manage_tickets bulk_update (W06-D3/D4)', () => {
 
     it('works through the tickets by id in lower case, each once, each in a savepoint of its own', async () => {
       const A = '00000000-0000-4000-8000-00000000000a';
-      const d = deps({ [T1]: ORG_A, [A]: ORG_A });
+      const seen: string[] = [];
+      const d = deps({});
+      vi.mocked(d.findTicket).mockImplementation(async (id) => { seen.push(`read ${id} ${depth.now}`); return { orgId: ORG_A, priority: 'normal' }; });
+      svc.updateTicketFields.mockImplementation(async (id: string) => { seen.push(`write ${id} ${depth.now}`); return {}; });
       expect(await run({ ticketIds: [A.toUpperCase(), T1, A], priority: 'high' }, d)).toMatchObject({ updated: 2, total: 2 });
-      expect(svc.updateTicketFields.mock.calls.map(([id]) => id)).toEqual([T1, A]);
+      // Every read and write at depth 1: inside one savepoint, and inside no other ticket's.
+      expect(seen).toEqual([`read ${T1} 1`, `read ${A} 1`, `read ${T1} 1`, `write ${T1} 1`, `read ${A} 1`, `write ${A} 1`]);
       expect(savepoint).toHaveBeenCalledTimes(4); // the lookups before the first write, then the changes
     });
 

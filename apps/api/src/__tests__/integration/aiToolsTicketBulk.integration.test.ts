@@ -7,9 +7,9 @@
  */
 import './setup';
 import { afterAll, afterEach, describe, expect, it, vi } from 'vitest';
-import { and, eq, inArray } from 'drizzle-orm';
+import { and, eq, inArray, sql } from 'drizzle-orm';
 import type { PgColumn } from 'drizzle-orm/pg-core';
-import { withDbAccessContext } from '../../db';
+import { db, withDbAccessContext } from '../../db';
 import { auditLogs, ticketComments, ticketOutbox, ticketStatuses, tickets } from '../../db/schema';
 import type { AuthContext } from '../../middleware/auth';
 import type { AiTool } from '../../services/aiTools';
@@ -58,7 +58,12 @@ async function seed() {
   /** One call, in one request transaction, as the assistant and MCP run it. Rejects when that transaction does. */
   const bulk = async (input: object): Promise<Record<string, unknown>> => JSON.parse(await withDbAccessContext(
     { scope: 'partner', orgId: null, accessibleOrgIds: [org.id], accessiblePartnerIds: [partner.id], userId: user.id, currentPartnerId: partner.id },
-    () => tool.handler({ action: 'bulk_update', ...input }, auth),
+    async () => {
+      // `failReadsOfRow` raises for each row that a plan visits. By the index only the
+      // row that is asked for is visited, whatever the statistics of the table say.
+      await db.execute(sql`SET LOCAL enable_seqscan = off`);
+      return tool.handler({ action: 'bulk_update', ...input }, auth);
+    },
   ));
   return { partner, user, ticket, three, bulk };
 }
@@ -180,8 +185,12 @@ describe('bulk_update: a value that a ticket has already', () => {
     const s = await seed();
     const ids = await s.three();
     await slowUpdatesOn('tickets');
-    await Promise.all([s.bulk({ ticketIds: ids, priority: 'high' }), s.bulk({ ticketIds: ids, priority: 'high' })]);
-    // Both may meet at the first ticket; the later one finds the others changed.
+    const answers = await Promise.all([s.bulk({ ticketIds: ids, priority: 'high' }), s.bulk({ ticketIds: ids, priority: 'high' })]);
+    // Both may meet at the first ticket and count it; the later one finds the others changed.
+    const sum = (key: 'updated' | 'skipped' | 'failed') => answers.reduce((n, a) => n + (a[key] as number), 0);
+    expect(sum('failed')).toBe(0);
+    expect(sum('updated')).toBeLessThanOrEqual(4);
+    expect(sum('updated') + sum('skipped')).toBe(6);
     expect(await Promise.all(ids.slice(1).map(commentsOf))).toEqual([1, 1]);
   });
 });

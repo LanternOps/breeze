@@ -10,9 +10,11 @@
  *    and after-commit work. So a caller must hold a DB context.
  *  - **One fixed order**: by id in lower case, each once. `total` counts those ids.
  *  - **Unchanged is not updated**: a ticket that has the status or the priority
- *    already is `skipped` as `UNCHANGED` and not written. Assigning the person who
- *    is assigned already is written again, as the route does it.
- * Differences, all stricter:
+ *    already is `skipped` as `UNCHANGED` and not written. A custom status of the
+ *    same kind is replaced, and assigning the person who is assigned already is
+ *    written again, both as the route does it.
+ * Differences (no others in what is changed; the route also writes one audit row for
+ * the whole batch, on top of the one for each ticket):
  *  - **No bulk delete** (the triage excludes it; the enum has no such value), and no
  *    `category` or `type`.
  *  - **Single organization** (quorum QW4): the tier-2 class needs "single-org",
