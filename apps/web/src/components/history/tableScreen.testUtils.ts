@@ -1,6 +1,6 @@
 import { screen, waitFor, within } from '@testing-library/react';
 
-type Queries = ReturnType<typeof within>;
+type Queries = typeof screen;
 
 /**
  * `screen`, but inside the one table of the page. Each row of a `HistoryTable`
