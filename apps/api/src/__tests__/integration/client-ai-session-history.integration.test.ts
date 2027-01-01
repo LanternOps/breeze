@@ -28,14 +28,18 @@ import { getTestDb, getTestRedis } from './setup';
 type Row = { role: string; toolUseId: string | null; toolStatus: string | null };
 type History = { running: boolean | null; messages: Row[] };
 
-/** A signed-in person of `orgId`, or of a new organization with AI for Office on, and their chat. */
-async function person(orgId?: string) {
-  if (!orgId) {
-    const partner = await createPartner();
-    await getTestDb().update(partners).set({ aiForOfficeEnabled: true }).where(eq(partners.id, partner.id));
-    orgId = (await createOrganization({ partnerId: partner.id })).id;
-    await getTestDb().insert(clientAiOrgPolicies).values({ orgId, enabled: true });
-  }
+/** A new organization with AI for Office on. */
+async function officeOrg(): Promise<string> {
+  const partner = await createPartner();
+  await getTestDb().update(partners).set({ aiForOfficeEnabled: true }).where(eq(partners.id, partner.id));
+  const org = await createOrganization({ partnerId: partner.id });
+  await getTestDb().insert(clientAiOrgPolicies).values({ orgId: org.id, enabled: true });
+  return org.id;
+}
+
+/** A signed-in person of the organization (a new one when none is given), and their chat. */
+async function person(inOrg?: string) {
+  const orgId = inOrg ?? await officeOrg();
   const [user] = await getTestDb().insert(portalUsers)
     .values({ orgId, email: `person-${crypto.randomUUID()}@example.com`, name: 'Person', browserAccess: 'granted' })
     .returning({ id: portalUsers.id, authEpoch: portalUsers.authEpoch });
