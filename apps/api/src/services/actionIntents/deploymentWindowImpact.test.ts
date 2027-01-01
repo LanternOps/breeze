@@ -31,11 +31,11 @@ const create = (over: Record<string, unknown> = {}) => ({
 const person = (over: Record<string, unknown> = {}) => ({
   user: { id: 'user-1' }, scope: 'organization', orgId: ORG, accessibleOrgIds: [ORG], canAccessOrg: (id: string) => id === ORG, ...over,
 }) as unknown as AuthContext;
-const answer = (devices: number, none: number, opensTooLate: number) => ({
+const answer = (devices: number, none: number, opensTooLate: number, openNow = 0) => ({
   status: 200,
   body: {
     asOf: '2027-01-01T10:05:30.000Z',
-    organizations: [{ orgId: ORG, counts: { devices, withWindow: devices - none - opensTooLate, withoutWindow: { none, opensTooLate } } }],
+    organizations: [{ orgId: ORG, counts: { devices, withWindow: devices - none - opensTooLate, openNow, withoutWindow: { none, opensTooLate } } }],
   },
 });
 const facts = (input: Record<string, unknown> = create(), auth = person()) => resolveDeploymentWindowFacts(TOOL, input, ORG, auth);
@@ -53,9 +53,28 @@ describe('the approval of a deployment with policy_window', () => {
   it('says the package, the devices, the wait, the counts and when they were taken', async () => {
     expect(await text()).toBe(
       'Installs "Reader 1.0.0" on 12 devices, in each device\'s maintenance window, for up to 35 days. '
-      + '9 of them have a window that opens in that time and 3 have none, counted 2027-01-01 10:05 UTC. '
-      + 'A device without one gets no install, unless a policy gives it a window in that time.',
+      + '9 of them have a window in that time and 3 have none, counted 2027-01-01 10:05 UTC. '
+      + 'A device without one gets no install, unless a policy gives it a window in that time. '
+      + 'Nor does a device whose system the package does not support.',
     );
+  });
+
+  it('says how many of the windows are open already', async () => {
+    h.preview.mockResolvedValue(answer(12, 2, 1, 4));
+    expect(await text()).toContain('3 have none, counted 2027-01-01 10:05 UTC; 4 of the windows were open then, and an install into an open window starts soon after the approval. ');
+    h.preview.mockResolvedValue(answer(12, 2, 1, 1));
+    expect(await text()).toContain('; 1 of the windows was open then, and');
+  });
+
+  it('a listed device of another organization is not among the devices that get the install', async () => {
+    h.preview.mockResolvedValue(answer(11, 2, 1));
+    expect(await text()).toMatch(/^Installs "Reader 1\.0\.0" on 11 of the 12 listed devices \(the others are not in this organization\), in each device's .* 8 of them have a window in that time and 3 have none,/);
+  });
+
+  it('the same id in another letter case is one device', async () => {
+    const id = 'abcdefab-0000-4000-8000-00000000000a';
+    h.preview.mockResolvedValue(answer(1, 0, 0));
+    expect(await text(create({ deviceIds: [id, id.toUpperCase()] }))).toMatch(/ on 1 device, .* 1 of them has a window in that time and 0 have none/);
   });
 
   it('counts in the context of the person who asked, with their sites, for exactly these devices', async () => {
@@ -67,25 +86,27 @@ describe('the approval of a deployment with policy_window', () => {
     for (const context of h.readAs) expect(context).toMatchObject({ scope: 'organization', accessibleOrgIds: [ORG], userId: 'user-1' });
   });
 
-  it('a latest version is the one of the day of the install; a pinned one says what a Mac gets', async () => {
+  it('a latest version is the one of the day of the install; a pinned one says what Homebrew gets', async () => {
     const catalog = { softwareVersionId: undefined, catalogId: ids(1)[0] };
     h.rows = [{ name: 'Reader', version: null }];
     expect(await text(create(catalog))).toMatch(/^Installs the latest version of "Reader" at the time of each install on 12 devices, in each device's/);
     expect(await text(create({ ...catalog, versionMode: 'exact', requestedVersion: '2.1' })))
-      .toMatch(/^Installs "Reader 2\.1" \(a Mac gets the latest version\) on 12 devices, in each device's/);
+      .toMatch(/^Installs "Reader 2\.1" \(Homebrew always installs the latest version\) on 12 devices, in each device's/);
   });
 
   it.each([
     ['the read fails', () => h.preview.mockRejectedValue(new Error('database gone'))],
     ['the preview refuses', () => h.preview.mockResolvedValue({ status: 403, body: { error: 'no' } })],
-    ['it counted other devices than these', () => h.preview.mockResolvedValue(answer(11, 0, 0))],
+    ['it counted more devices than these', () => h.preview.mockResolvedValue(answer(13, 0, 0))],
+    ['it counted no device', () => h.preview.mockResolvedValue(answer(0, 0, 0))],
   ])('says that the counts are not known, and never zero, when %s', async (_label, given) => {
     given();
     const line = await text();
     expect(line).toBe(
       'Installs "Reader 1.0.0" on 12 devices, in each device\'s maintenance window, for up to 35 days. '
       + 'How many of them have a window could not be counted. '
-      + 'A device without one gets no install, unless a policy gives it a window in that time.',
+      + 'A device without one gets no install, unless a policy gives it a window in that time. '
+      + 'Nor does a device whose system the package does not support.',
     );
     expect(line).not.toMatch(/\b0 (of|have)\b/);
   });

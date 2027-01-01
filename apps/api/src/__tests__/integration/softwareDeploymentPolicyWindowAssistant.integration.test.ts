@@ -107,7 +107,7 @@ describe('a deployment into the maintenance windows that a person approves', () 
     const { impactSummary } = await intentOf(await approved());
     expect(impactSummary).toMatch(new RegExp(
       '^Installs "window fixture 1\\.0\\.0" on 3 devices, in each device\'s maintenance window, for up to 35 days\\. '
-      + '2 of them have a window that opens in that time and 1 has none, counted \\d{4}-\\d\\d-\\d\\d \\d\\d:\\d\\d UTC\\. ',
+      + '2 of them have a window in that time and 1 has none, counted \\d{4}-\\d\\d-\\d\\d \\d\\d:\\d\\d UTC; 2 of the windows were open then, ',
     ));
   });
 

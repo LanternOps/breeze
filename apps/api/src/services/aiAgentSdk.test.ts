@@ -2369,7 +2369,7 @@ describe('createSessionPreToolUse', () => {
         allowed: true, tier: 3, requiresApproval: true, description: 'Manage software deployments: create',
       } as any);
       mockResolveDeploymentWindowFacts.mockResolvedValue({
-        package: { name: 'Reader', version: '1.0.0' }, counts: { asOf: '2027-01-01T10:05:00.000Z', withWindow: 1, withoutWindow: 1 },
+        package: { name: 'Reader', version: '1.0.0' }, counts: { asOf: '2027-01-01T10:05:00.000Z', devices: 2, withWindow: 1, openNow: 0, withoutWindow: 1 },
       });
       mockInsertReturning({ id: 'exec-w' });
       mockCreateActionIntent.mockResolvedValue(makeIntentSnapshot({ id: 'intent-w', approvalRequestIds: ['appr-w'] }));
@@ -2387,8 +2387,8 @@ describe('createSessionPreToolUse', () => {
       );
       expect(publishedApprovalRequired(session).description).toBe(
         'Manage software deployments: create. Installs "Reader 1.0.0" on 2 devices, in each device\'s maintenance window, for up to 35 days.'
-        + ' 1 of them has a window that opens in that time and 1 has none, counted 2027-01-01 10:05 UTC.'
-        + ' A device without one gets no install, unless a policy gives it a window in that time.',
+        + ' 1 of them has a window in that time and 1 has none, counted 2027-01-01 10:05 UTC.'
+        + ' A device without one gets no install, unless a policy gives it a window in that time. Nor does a device whose system the package does not support.',
       );
       mockResolveDeploymentWindowFacts.mockReset();
     });

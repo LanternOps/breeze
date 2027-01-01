@@ -47,7 +47,7 @@ const h = vi.hoisted(() => ({
   wingetFreshness: vi.fn(),
   annotate: vi.fn(),
   previewWindows: vi.fn(),
-  readWindows: vi.fn(),
+  readWindows: vi.fn(), userPermissions: vi.fn(),
 }));
 
 vi.mock('../db', () => ({
@@ -89,6 +89,7 @@ vi.mock('./policyWindowPreview', async (importOriginal) => ({
   ...(await importOriginal<object>()),
   previewPolicyWindows: h.previewWindows,
 }));
+vi.mock('./permissions', async (importOriginal) => ({ ...(await importOriginal<object>()), getUserPermissions: h.userPermissions }));
 vi.mock('./deviceWindows', async (importOriginal) => ({ ...(await importOriginal<object>()), readDeviceWindows: h.readWindows }));
 vi.mock('./packageSearch', async (importOriginal) => ({
   ...(await importOriginal<object>()),
@@ -473,12 +474,14 @@ describe('manage_software_deployments', () => {
         },
       }],
     });
+    const mayRead = (resource: string, action: string) =>
+      h.userPermissions.mockResolvedValue({ permissions: [{ resource, action }], partnerId: null, orgId: ORG, roleId: 'role-1', scope: 'organization' });
     const ask = (deviceIds: string[], auth?: AuthContext) => run('manage_software_deployments', { action: 'preview_windows', deviceIds }, auth);
 
     it('gives the numbers of the route, from its service, with the sites of the caller', async () => {
       h.previewWindows.mockResolvedValue({ status: 200, body: preview(1, 0) });
       const out = await ask([DEV], siteRestricted());
-      expect(out).toEqual({ ...preview(1, 0), devicesWithoutWindow: [], moreDevicesWithoutWindow: 0 });
+      expect(out).toEqual({ ...preview(1, 0), devicesNotInOrganization: 0, devicesWithoutWindow: [], moreDevicesWithoutWindow: 0 });
       expect(h.previewWindows).toHaveBeenCalledWith(expect.objectContaining({
         orgId: ORG, permissions: { allowedSiteIds: [SITE] }, target: { targetType: 'devices', targetIds: [DEV] }, now: expect.any(Date),
       }));
@@ -499,13 +502,30 @@ describe('manage_software_deployments', () => {
       h.select.mockImplementation(() => chain(deviceIds.slice(0, 20).map((id, i) => ({ id, hostname: `pc-${i}` })), (m, args) => {
         if (m === 'limit') limits.push(args[0]);
       }));
+      mayRead('devices', 'read');
       const out = await ask(deviceIds);
+      expect(out.howToAddAWindow).toContain('manage_policy_feature_link');
       expect(h.readWindows).toHaveBeenCalledWith(deviceIds, h.previewWindows.mock.calls[0]![0].now);
       expect(limits).toEqual([20]);
       expect(out.devicesWithoutWindow).toHaveLength(20);
       expect(out.devicesWithoutWindow[0]).toEqual({ deviceId: deviceIds[0], hostname: 'pc-0', reason: 'opens_too_late' });
       expect(out.devicesWithoutWindow[1]).toEqual({ deviceId: deviceIds[1], hostname: 'pc-1', reason: 'none' });
       expect(out.moreDevicesWithoutWindow).toBe(3);
+    });
+
+    it('a caller who may not read devices gets the numbers without a name, as on the page', async () => {
+      h.previewWindows.mockResolvedValue({ status: 200, body: preview(1, 1) });
+      for (const given of [() => mayRead('devices', 'execute'), () => h.userPermissions.mockResolvedValue(null)]) {
+        given();
+        expect(await ask([DEV])).toMatchObject({ organizations: preview(1, 1).organizations, devicesWithoutWindow: [], moreDevicesWithoutWindow: 1 });
+      }
+      expect(h.readWindows).not.toHaveBeenCalled();
+      expect(h.select).not.toHaveBeenCalled();
+    });
+
+    it('says how many of the listed devices are not in the organization', async () => {
+      h.previewWindows.mockResolvedValue({ status: 200, body: preview(1, 0) });
+      expect((await ask([DEV, DEV2])).devicesNotInOrganization).toBe(1);
     });
 
     it('a device outside the exact-device allowlist gets the answer of create', async () => {

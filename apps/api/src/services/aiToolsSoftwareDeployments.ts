@@ -33,9 +33,10 @@ import { db, hasDbAccessContext, withDbAccessContext } from '../db';
 import { deploymentResults, devices, maintenanceWindows } from '../db/schema';
 import { siteScopeCondition } from './aiToolsSiteScope';
 import { dbAccessContextFromAuth, type AuthContext } from '../middleware/auth';
-import type { UserPermissions } from './permissions';
+import { getUserPermissions, hasPermission, type UserPermissions } from './permissions';
 import type { RouteAuditInput } from './auditEvents';
 import type { AiTool } from './aiTools';
+import { isAutomationPrincipal } from '../middleware/principalKind';
 import { mfaGatedToolError } from './aiToolMfaGate';
 import { readDeviceWindows } from './deviceWindows';
 import { policyWindowStateOf, previewPolicyWindows } from './policyWindowPreview';
@@ -74,6 +75,18 @@ function requestedDevices(input: Record<string, unknown>, auth: AuthContext): { 
   if (deviceIds.length > MAX_DEPLOYMENT_DEVICE_TARGETS) return { refusal: jsonError('At most 100 devices per deployment', 'VALIDATION_ERROR') };
   if (auth.allowedDeviceIds !== undefined && deviceIds.some((id) => !auth.allowedDeviceIds!.includes(id))) return { refusal: notFound('Device') };
   return { deviceIds };
+}
+
+const HOW_TO_ADD_A_WINDOW = 'The window comes from the maintenance settings of the Configuration Policy of a device: manage_policy_feature_link adds them.';
+
+/** The numbers need what the create needs; a device name also needs what the device list of the page needs. */
+async function mayReadDevices(auth: AuthContext): Promise<boolean> {
+  // An agent has no role; what it may read is decided before the tool runs.
+  if (isAutomationPrincipal(auth)) return true;
+  const permissions = await getUserPermissions(auth.user.id, {
+    partnerId: auth.partnerId ?? undefined, orgId: auth.orgId ?? undefined, scope: auth.scope,
+  });
+  return permissions !== null && hasPermission(permissions, 'devices', 'read');
 }
 
 /** The first devices without a window by host name. The preview has checked that the caller reaches every one of `deviceIds`. */
@@ -140,7 +153,7 @@ export function registerSoftwareDeploymentTools(aiTools: Map<string, AiTool>): v
     deviceArgs: ['deviceIds'],
     definition: {
       name: TOOL,
-      description: 'Software deployments: list/summary/get/results; preview_windows (which deviceIds have a maintenance window); create (install a catalog version or package on up to 100 deviceIds), cancel pending installs, retry failed ones. Create and retry need approval.',
+      description: 'Software deployments: list/summary/get/results; preview_windows (how many deviceIds have a maintenance window); create (install a catalog version or package on up to 100 deviceIds), cancel pending installs, retry failed ones. Create and retry need approval.',
       input_schema: {
         type: 'object' as const,
         properties: {
@@ -195,8 +208,15 @@ export function registerSoftwareDeploymentTools(aiTools: Map<string, AiTool>): v
             if (result.status !== 200) return httpResult(result);
             const preview = result.body as unknown as PolicyWindowPreview;
             const { none, opensTooLate } = preview.organizations[0]!.counts.withoutWindow;
-            const named = none + opensTooLate > 0 ? await devicesWithoutWindow(auth, orgId, deviceIds, now) : [];
-            return bounded({ ...preview, devicesWithoutWindow: named, moreDevicesWithoutWindow: Math.max(0, none + opensTooLate - named.length) });
+            const named = none + opensTooLate > 0 && await mayReadDevices(auth) ? await devicesWithoutWindow(auth, orgId, deviceIds, now) : [];
+            return bounded({
+              ...preview,
+              // Listed devices that the create leaves out as well.
+              devicesNotInOrganization: new Set(deviceIds.map((id) => id.toLowerCase())).size - preview.organizations[0]!.counts.devices,
+              devicesWithoutWindow: named,
+              moreDevicesWithoutWindow: Math.max(0, none + opensTooLate - named.length),
+              ...(none + opensTooLate > 0 ? { howToAddAWindow: HOW_TO_ADD_A_WINDOW } : {}),
+            });
           });
         }
 

@@ -43,7 +43,9 @@ import { computeEffectDigestOutcome } from '../../services/actionIntents/effectD
 import { fingerprintSoftwareVersionDependency } from '../../services/softwareDependencyIdentity';
 import { clearPermissionCache } from '../../services/permissions';
 import { buildDbAccessContext, type AuthContext } from '../../middleware/auth';
-import { createOrganization, createPartner, createSite, createUser } from './db-utils';
+import {
+  assignUserToOrganization, assignUserToPartner, createOrganization, createPartner, createRole, createSite, createUser, grantRolePermissions,
+} from './db-utils';
 import { createWindowPolicy } from './policyWindowDeployment.fixtures';
 import { getTestDb } from './setup';
 
@@ -287,13 +289,24 @@ describe('manage_software_deployments and the maintenance window of each device 
 
   runDb('preview_windows names the devices without a window of the asked organization only, and writes nothing', async () => {
     await siteAHasAWindow();
+    const perms = [{ resource: 'devices', action: 'execute' }];
+    const partnerRole = await createRole({ scope: 'partner', partnerId: f.partnerId });
+    const orgRole = await createRole({ scope: 'organization', orgId: f.orgA });
+    await grantRolePermissions(partnerRole.id, [...perms, { resource: 'devices', action: 'read' }]);
+    await grantRolePermissions(orgRole.id, perms);
+    await assignUserToPartner(f.userId, f.partnerId, partnerRole.id);
+    await assignUserToOrganization(f.userId, f.orgA, orgRole.id);
     const out = await preview(f.auth.partnerAll, [f.devA, f.devB, f.devOther], { orgId: f.orgA });
     // A partner reaches both organizations; the deployment would be in one of them.
     expect(out.body.organizations?.[0]?.counts, out.raw).toMatchObject({ devices: 2, withWindow: 1, withoutWindow: { none: 1, opensTooLate: 0 } });
+    expect(out.body.devicesNotInOrganization).toBe(1);
     expect(out.body.devicesWithoutWindow.map((d: { deviceId: string }) => d.deviceId)).toEqual([f.devB]);
-    const both = await preview(f.auth.orgAdmin, [f.devA, f.devB]);
-    expect(both.body.devicesWithoutWindow, both.raw).toEqual([{ deviceId: f.devB, hostname: expect.stringMatching(/^w12d-/), reason: 'none' }]);
-    expect(both.body.moreDevicesWithoutWindow).toBe(0);
+    expect(out.body.devicesWithoutWindow, out.raw).toEqual([{ deviceId: f.devB, hostname: expect.stringMatching(/^w12d-/), reason: 'none' }]);
+    expect(out.body.moreDevicesWithoutWindow).toBe(0);
+    // A role that may create but not read devices: the numbers, without a name.
+    const numbers = await preview(f.auth.orgAdmin, [f.devA, f.devB]);
+    expect(numbers.body, numbers.raw).toMatchObject({ devicesWithoutWindow: [], moreDevicesWithoutWindow: 1 });
+    expect(numbers.raw).not.toContain('w12d-');
     expect(await deploymentsOf(f.orgA)).toHaveLength(0);
   });
 

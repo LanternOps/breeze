@@ -38,7 +38,7 @@ export async function resolveDeploymentWindowFacts(
   const call = softwareToolSchemas.manage_software_deployments.safeParse(input);
   if (!call.success || !orgId || typeof auth.canAccessOrg !== 'function' || !auth.canAccessOrg(orgId)) return null;
   const { softwareVersionId, catalogId } = call.data;
-  const deviceIds = [...new Set(call.data.deviceIds ?? [])];
+  const deviceIds = [...new Set((call.data.deviceIds ?? []).map((id) => id.toLowerCase()))];
 
   // A package of this organization or a partner-wide one, as for the create.
   const ofOrg = and(isNull(softwareCatalog.deletedAt), or(isNull(softwareCatalog.orgId), eq(softwareCatalog.orgId, orgId)));
@@ -68,9 +68,9 @@ export async function resolveDeploymentWindowFacts(
     if (answer.status !== 200) return null;
     const { asOf, organizations } = answer.body as unknown as PolicyWindowPreview;
     const of = organizations[0]?.counts;
-    // The text speaks of every listed device, so a count of fewer is not known.
-    if (!of || of.devices !== deviceIds.length) return null;
-    return { asOf, withWindow: of.withWindow, withoutWindow: of.withoutWindow.none + of.withoutWindow.opensTooLate };
+    // Fewer than listed: the others are not in this organization, and the create leaves them out as well.
+    if (!of || of.devices === 0 || of.devices > deviceIds.length) return null;
+    return { asOf, devices: of.devices, withWindow: of.withWindow, openNow: of.openNow, withoutWindow: of.withoutWindow.none + of.withoutWindow.opensTooLate };
   });
   return { package: found, counts };
 }

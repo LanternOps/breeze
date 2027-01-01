@@ -296,7 +296,7 @@ export const TIER_DEFINITIONS: TierDefinition[] = [
       // Full-control W12 (#6782): software reads. Package, vendor and version strings are untrusted data.
       { name: 'manage_software_catalog (list/get)', description: 'View the software catalog: packages, versions and winget/Homebrew install methods (download links show the host only)', category: 'Fleet Operations' },
       { name: 'search_packages', description: 'Search winget or Homebrew for a package id', category: 'Fleet Operations' },
-      { name: 'manage_software_deployments (list/get/summary/results/preview_windows)', description: 'View software deployments and per-device results, and which devices have a maintenance window', category: 'Fleet Operations' },
+      { name: 'manage_software_deployments (list/get/summary/results/preview_windows)', description: 'View software deployments and per-device results, and how many devices have a maintenance window', category: 'Fleet Operations' },
       { name: 'get_device_software', description: 'Installed software on one device', category: 'Fleet Operations' },
       { name: 'manage_software_inventory (list/names/devices/remove_preview)', description: 'Software seen across the fleet, with allow/block status and the devices that have it; remove_preview shows which devices a removal would reach without removing anything', category: 'Fleet Operations' },
       // Full-control W13 (#6783): device inventory reads. Device-reported text is untrusted data.
