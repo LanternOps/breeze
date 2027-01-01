@@ -158,11 +158,12 @@ describe('NetworkDeviceDetailPage accessibility', () => {
     expect(screen.getByRole('tabpanel', { name: 'Monitoring' })).toBeTruthy();
   });
 
-  it('keeps the live region a single polite announcer', async () => {
+  it('keeps the live region for outcomes a single polite announcer', async () => {
     await renderLoaded();
     const live = screen.getByTestId('network-detail-live');
     expect(live).toHaveAttribute('aria-live', 'polite');
     expect(live).toHaveAttribute('aria-atomic', 'true');
-    expect(document.querySelectorAll('[aria-live="polite"]')).toHaveLength(1);
+    // The record header has one of its own, which reads out a changed status only.
+    expect(document.querySelectorAll('[aria-live="polite"]:not([data-status-change])')).toHaveLength(1);
   });
 });
