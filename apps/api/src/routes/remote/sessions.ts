@@ -723,11 +723,9 @@ sessionRoutes.get(
       duration: wholeDuration,
       device: sql`lower(COALESCE(NULLIF(${devices.displayName}, ''), ${devices.hostname}))`,
     }[query.sort];
-    const order = [
-      ...(sortValue ? [query.dir === 'asc' ? sql`${sortValue} ASC NULLS LAST` : sql`${sortValue} DESC NULLS LAST`] : []),
-      desc(remoteSessions.createdAt),
-      desc(remoteSessions.id),
-    ];
+    const sortOrder = sortValue
+      ? [query.dir === 'asc' ? sql`${sortValue} ASC NULLS LAST` : sql`${sortValue} DESC NULLS LAST`]
+      : [];
 
     // Get sessions with device and user info
     const sessionsList = await db
@@ -766,7 +764,7 @@ sessionRoutes.get(
       .innerJoin(devices, eq(remoteSessions.deviceId, devices.id))
       .leftJoin(users, eq(remoteSessions.userId, users.id))
       .where(whereCondition)
-      .orderBy(...order)
+      .orderBy(...sortOrder, desc(remoteSessions.createdAt), desc(remoteSessions.id))
       .limit(limit)
       .offset(offset);
 
