@@ -16,6 +16,7 @@ import {
   partnerScriptCeilingGrantResource,
   scriptLaneEnableGrantResource,
   scriptLaneWideningGrantResource,
+  type McpUnattendedProposalCeiling,
   type ScriptLaneEnableSaveBody,
 } from '@breeze/shared';
 import { fetchWithAuth } from '../../stores/auth';
@@ -252,6 +253,8 @@ export default function ScriptAuthoringPage() {
   const [partnerReading, setPartnerReading] = useState(true);
   const partnerCanManage = partnerAccess === 'manage' && mayChange;
   const [partnerDraft, setPartnerDraft] = useState<PartnerDraft | null>(null);
+  // Of its own, not read from `partnerPolicy`: that one stays what the kept edits of the card were made on.
+  const [mcpCeiling, setMcpCeiling] = useState<McpUnattendedProposalCeiling>('none');
   const [partnerSaving, setPartnerSaving] = useState(false);
   const [partnerId, setPartnerId] = useState<string | null>(null);
   // The partner ceiling's own step-up (#8112): revealed by a 403
@@ -279,9 +282,16 @@ export default function ScriptAuthoringPage() {
     setResetStepUpOpen(false);
   }, []);
 
+  const orgDirty = !!orgDraft && !!effective && savedForm(orgDraft) !== savedForm(orgDraftFromPolicy(orgPolicy, effective));
+  const partnerDirty = !!partnerDraft && savedForm(partnerDraft) !== savedForm(partnerDraftFromPolicy(partnerPolicy));
+  // What the forms hold when an answer arrives, not when its read began.
+  const forms = useRef({ orgDraft, orgDirty, partnerDraft, partnerDirty });
+  forms.current = { orgDraft, orgDirty, partnerDraft, partnerDirty };
+
   // An answer for the organization chosen before must not fill the form of the current one.
+  // `saved`: the draft that was just saved. Any other changed draft stays in the form.
   const orgReadSeq = useRef(0);
-  const loadOrg = useCallback(async () => {
+  const loadOrg = useCallback(async (saved?: OrgDraft) => {
     const seq = ++orgReadSeq.current;
     if (formOrg.current !== orgId) clearOrg();
     if (!orgId) return;
@@ -293,21 +303,23 @@ export default function ScriptAuthoringPage() {
         setError(stableT('scriptAuthoringPage.loadFailed'));
         return;
       }
+      const keep = formOrg.current === orgId && forms.current.orgDirty && forms.current.orgDraft !== saved;
       formOrg.current = orgId;
-      setOrgPolicy(body.policy);
+      // Edits that are kept stay beside the values they were made on, under the ceiling of now.
+      if (!keep || saved) setOrgPolicy(body.policy);
       setEffective(body.effective);
       setPartnerCeilingPresent(body.partnerCeilingPresent);
       setLaneState(body.laneState);
-      setOrgDraft(orgDraftFromPolicy(body.policy, body.effective));
+      if (!keep) setOrgDraft(orgDraftFromPolicy(body.policy, body.effective));
     } catch {
       if (seq !== orgReadSeq.current) return;
       setError(stableT('scriptAuthoringPage.loadFailed'));
     }
   }, [orgId, clearOrg, stableT]);
 
-  // On its own, so that its Retry leaves the organization's unsaved edits alone.
+  // On its own, so that its Retry leaves the organization's unsaved edits alone. `saved` as above.
   const partnerReadSeq = useRef(0);
-  const loadPartner = useCallback(async () => {
+  const loadPartner = useCallback(async (saved?: PartnerDraft) => {
     const seq = ++partnerReadSeq.current;
     setPartnerReading(true);
     let body: PartnerGetResponse | null = null;
@@ -328,9 +340,16 @@ export default function ScriptAuthoringPage() {
     }
     if (seq !== partnerReadSeq.current) return;
     setPartnerAccess(access);
-    setPartnerPolicy(body?.policy ?? null);
-    setPartnerId(body?.partnerId ?? null);
-    setPartnerDraft(body ? partnerDraftFromPolicy(body.policy) : null);
+    // A read that failed takes no edits away either: they wait, locked, for Retry.
+    const keep = access !== 'readOnly' && forms.current.partnerDirty && forms.current.partnerDraft !== saved;
+    if (body || !keep) {
+      setPartnerId(body?.partnerId ?? null);
+      setMcpCeiling(body?.policy?.mcpUnattendedProposalMaxRisk ?? 'none');
+    }
+    if (!keep) {
+      setPartnerPolicy(body?.policy ?? null);
+      setPartnerDraft(body ? partnerDraftFromPolicy(body.policy) : null);
+    }
     setPartnerReading(false);
   }, []);
 
@@ -342,9 +361,9 @@ export default function ScriptAuthoringPage() {
     await Promise.all([loadOrg(), loadPartner()]);
     if (seq === loadSeq.current) setLoading(false);
   }, [loadOrg, loadPartner]);
-  // For a save that ends after a switch: it reads the organization that is chosen by then.
-  const newestLoad = useRef(load);
-  newestLoad.current = load;
+  // For a partner save that ends after a switch: it reads the organization that is chosen by then.
+  const newestLoadOrg = useRef(loadOrg);
+  newestLoadOrg.current = loadOrg;
 
   useEffect(() => {
     void load();
@@ -467,7 +486,8 @@ export default function ScriptAuthoringPage() {
       setReauthCode('');
       setOrgWideningStepUpOpen(false);
       if ('policy' in result && result.policy) setOrgPolicy(result.policy);
-      await load();
+      setError(null);
+      await loadOrg(orgDraft);
     } catch (err) {
       if (err instanceof ActionError && err.status === 401) return;
       if (currentOrg.current !== orgId) {
@@ -493,7 +513,7 @@ export default function ScriptAuthoringPage() {
     } finally {
       setOrgSaving(false);
     }
-  }, [orgDraft, orgId, orgPolicy, orgWideningStepUpOpen, reauthTier, mintLaneGrant, revealStepUp, reauthCode, load, t]);
+  }, [orgDraft, orgId, orgPolicy, orgWideningStepUpOpen, reauthTier, mintLaneGrant, revealStepUp, reauthCode, loadOrg, t]);
 
   const handlePartnerSave = useCallback(async () => {
     if (!partnerDraft) return;
@@ -533,7 +553,7 @@ export default function ScriptAuthoringPage() {
         ...(partnerDraft.unattendedAllowed !== wasAllowed ? { unattendedAllowed: partnerDraft.unattendedAllowed } : {}),
         ...(stepUpGrant ? { stepUpGrant } : {}),
       };
-      await runAction({
+      const result = await runAction<{ policy?: ScriptPolicyDto | null }>({
         request: () => fetchWithAuth('/partner/ai/script-policy', { method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) }),
         errorFallback: t('scriptAuthoringPage.saveFailed'),
         successMessage: t('scriptAuthoringPage.saved'),
@@ -541,7 +561,10 @@ export default function ScriptAuthoringPage() {
       });
       setPartnerCode('');
       setPartnerStepUpOpen(false);
-      await newestLoad.current();
+      if (result?.policy) setPartnerPolicy(result.policy);
+      setError(null);
+      // The organization's card too: these values are the ceiling that it shows.
+      await Promise.all([loadPartner(partnerDraft), newestLoadOrg.current()]);
     } catch (err) {
       if (err instanceof ActionError && err.status === 401) return;
       // Only the FIRST grant-less 403 opens the prompt; see handleOrgSave.
@@ -556,7 +579,7 @@ export default function ScriptAuthoringPage() {
     } finally {
       setPartnerSaving(false);
     }
-  }, [partnerDraft, partnerPolicy, partnerId, partnerStepUpOpen, reauthTier, partnerCode, mintLaneGrant, revealStepUp, t]);
+  }, [partnerDraft, partnerPolicy, partnerId, partnerStepUpOpen, reauthTier, partnerCode, mintLaneGrant, revealStepUp, loadPartner, t]);
 
   const handleReset = useCallback(async () => {
     if (!orgId) return;
@@ -602,7 +625,6 @@ export default function ScriptAuthoringPage() {
     }
   }, [orgId, reauthTier, mintLaneGrant, ensureReauthTier, resetCode, t]);
 
-  const orgDirty = !!orgDraft && !!effective && savedForm(orgDraft) !== savedForm(orgDraftFromPolicy(orgPolicy, effective));
   // These settings hold for the whole organization. What was typed before the limit was known goes back to what is saved.
   useCloseWhenSiteLimited(siteLimited, orgDirty || orgWideningStepUpOpen || reauthCode !== '' || orgError !== null, () => {
     if (effective) setOrgDraft(orgDraftFromPolicy(orgPolicy, effective));
@@ -612,9 +634,7 @@ export default function ScriptAuthoringPage() {
   });
 
   const { register } = useUnsavedForms({
-    dirty:
-      orgDirty
-      || (partnerCanManage && !!partnerDraft && savedForm(partnerDraft) !== savedForm(partnerDraftFromPolicy(partnerPolicy))),
+    dirty: orgDirty || (partnerAccess !== 'readOnly' && mayChange && partnerDirty),
   });
 
   if (loading) {
@@ -753,13 +773,13 @@ export default function ScriptAuthoringPage() {
       {partnerDraft && (
         <UnsavedFormsContext.Provider value={register}>
         <McpProposalCeilingCard
-          value={partnerPolicy?.mcpUnattendedProposalMaxRisk ?? 'none'}
+          value={mcpCeiling}
           canManage={partnerCanManage && mayDecide}
           partnerId={partnerId}
           reauthTier={reauthTier}
           mintGrant={(resource, code) => mintLaneGrant(resource, code, 'ai_partner_mcp_proposal_ceiling')}
           revealStepUp={revealStepUp}
-          onSaved={() => newestLoad.current()}
+          onSaved={() => loadPartner()}
         />
         </UnsavedFormsContext.Provider>
       )}
