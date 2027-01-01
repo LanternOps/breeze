@@ -203,3 +203,111 @@ None.
 ## Private note for the orchestrator
 
 None.
+
+## Round 2
+
+Branch `fix/admin-pages-shared-parts`, tip `c423ca8da3`. `main` was not merged and no pull request was opened, as asked. The pull request text below replaces the one above. This handoff branch still holds the code of round 1; only this file changed here.
+
+| point | result | what changed |
+|---|---|---|
+| 1, late answers | fixed | `AiKillSwitch.tsx`, `LlmProviderCatalog.tsx` and `UserDevicesPage.tsx` count their reads, as `OrgConnectedAppsPage.tsx` did. A late answer, error or end of loading is dropped. The provider catalog's second read, the models to map, has its own count |
+| 2, after a block | fixed | Block (both pages) and unblock (apps) are on the row before the quiet read. If that read fails, the rows stay with "This could not be refreshed. What is shown may be out of date." and Retry. A 403 or 404 still takes the rows away, as on the shared pages |
+| 3, package catalog | fixed | A save or a delete counts up a number that the reading effect depends on, so it reads with the search and filter of the moment. A deleted entry leaves the rows and the total at once. If the read then fails and no row is left, only the error shows, not "nothing here" |
+| 4, decided by somebody else | fixed | 409 or 404 reads the request again, and the window stays busy until then. No longer waiting, gone, or its user gone: the window closes with a toast. Still waiting, or the read fails: the window stays with the server's reason |
+| 5, verification window | fixed | Provider, revision and base URL stand above the key |
+| 6, low screens | fixed | `scrollBody` on the two trust queue questions and the package delete; they still open on Cancel |
+| 7, two weak tests | fixed | Phone and switch hold the read and check the state in between. Quarantined devices: see below |
+
+All points held in the code. Two details differ from the brief:
+
+- **Point 5, labels.** The page has "Name" and "Base URL", but only the plural "Revisions". I added "Revision" in 8 languages. The revision cards on the page show no number, only the base URL.
+- **Point 7, quarantined devices.** Without the right to change devices a row has no menu to open: `shared/list/RowActions.tsx:89` draws nothing when no action is left. The test now opens the menu with the right and finds Deny there, then checks that the menu is missing without it.
+
+New texts: `toast.notWaiting` and `toast.gone` of the deletion request, `verifyForm.revision` of the provider catalog, each in 8 languages.
+
+### Tests
+
+- New file `adminReads.test.tsx`; `adminWindows.test.tsx` and `QuarantinedDevices.test.tsx` changed.
+- Seen red, each for its own reason: 26 tests. Late answers 8, success and failed read 4, package catalog 4, deletion request 5, verification window 1, the blocked phone 1, low screens 3. In the first run some of them had a wrong text or id; I corrected those and ran them red again before changing the code.
+- Not seen red, because the page already behaved so: the kill switch case of point 7, the quarantined devices case, a refused read takes the rows away (3), the second factor keeps the window. The test that a saved decision shows one message was written after the code.
+- The expectation that a refused request can be sent again now uses 422 for all windows. 409 and 404 on a deletion request have their own tests.
+
+| check | result |
+|---|---|
+| Admin, shared, guards, i18n, locales, and every web test that reads source from disk | 369 of 369 files passed; 6,884 tests passed, 0 failed, 1 todo |
+| Of these, tests that read source from disk | 200 of 200 files |
+| `tsc --noEmit` on the web app | clean |
+| `eslint src` | clean |
+| `pnpm pre-pr` | 61 passed, 0 failed, 0 skipped |
+
+### Not verified
+
+- The changes of this round were not looked at in a browser and not reviewed by a second reader.
+- No real API was used. The rest of the web suite and the other suites are left to CI.
+- The new translations were not read by native speakers.
+
+### Left, for a decision
+
+- The delist question (`LlmProviderCatalog.tsx`) and the unblock question (`OrgConnectedAppsPage.tsx`) have no `scrollBody` either. They were not in point 6, so I left them.
+- After a delist, a failed read leaves the provider shown as listed, beside the error. Point 2 names only the two pages with a block.
+
+### Private note for the orchestrator
+
+One private note for the orchestrator: `apps/api/src/routes/auth/accountDeletion.ts`.
+
+### Pull request text
+
+Title:
+
+```
+fix(web): platform admin pages use the shared windows, questions, search and record layout
+```
+
+Body:
+
+````markdown
+## What changes
+
+The platform and org admin pages use the shared windows, questions, search, tabs and record layout.
+
+- **Questions.** Delisting an AI provider, deleting a package catalog entry, approving a partner with an override and restoring a partner no longer open a browser window. Each is a `ConfirmDialog` that names the record, says what happens, starts on Cancel, keeps the record it was opened for, and stays open with the error when the request fails.
+- **Windows.** The windows of the deletion request, AI kill switch, AI provider catalog, connected apps, package catalog editor and trusted devices are the shared `Dialog`/`ConfirmDialog`. Escape closes them, focus goes in and comes back, they do not close while their request runs, and a window with typed text asks before it is lost.
+- **Package catalog.** The search and "Breeze-tested only" are the shared `FilterBar` and stand in the address, so a reload, Back and a copied link show the same entries. Saving and deleting now say that they worked.
+- **Deletion request.** It is a `RecordPage`: the user's name and the status in the header, Approve in front, Reject under More.
+- **System page.** The tabs are `OverflowTabs`; `?tab=` is unchanged.
+- **Delist text.** The old question said partners who already use a provider keep working. Their AI pauses until they choose another endpoint (`llmConfigResolver.ts`, and the user docs say so), and the question now says that, in all 8 languages.
+- **Quarantined devices.** The page always showed the shared device list; the old table behind a switch that always said yes is gone, with its texts and tests. What only its tests checked is now checked on the list.
+- **Newest answer.** On the AI kill switch, the provider catalog, connected apps, trusted devices and the package catalog a late read no longer replaces a newer one. The package catalog reads again with the search of the moment after a save or a delete.
+- **After a change.** A block or unblock is on its row at once. If the read after it fails, the rows stay with a notice that they may be out of date, and Retry. A deleted package is gone even if that read fails.
+- **Deletion request that was decided meanwhile.** The window closes, a message says why, and the page shows how the request stands.
+- **Verification window.** It names the provider, the revision and the endpoint.
+- Row actions of the three admin tables stay visible at 390 px.
+
+No request changes: address, method, headers, body, and the order of reason, typed word and second sign-in. New is one read of a deletion request after the server answers 409 or 404 to a decision. `adminActionRequests.test.tsx` was written against the old pages first and passes on both.
+
+## Shared parts (docs/agents/ui-coherence.md, section 6)
+
+- Page types: record (deletion request), list (package catalog), settings-like admin pages (the others).
+- Shared parts used: `RecordPage`, `RecordFacts`, `StateRegion`, `ReadFailed`, `FilterBar`, `useListFilterHash`, `OverflowTabs`, `Dialog`, `ConfirmDialog`, `useDiscardGuard`, `useFocusAfterAction`, `usePageHistory`.
+- Hand-written parts: 12 baseline lines removed, 0 added. The admin folder has no line left in the five baselines.
+
+## Evidence
+
+- Seen red first: the five guards after removing the lines (5 failed), 72 window tests on the old pages, 9 tests before the review fixes, and 26 tests for late answers, failed reads and requests decided meanwhile.
+- Admin, shared, guards, i18n, locales and every web test that reads source from disk: 369 of 369 files passed; 6,884 tests passed, 0 failed, 1 todo.
+- `pnpm pre-pr`: 61 passed, 0 failed, 0 skipped (includes `astro check`).
+- `eslint src`: clean.
+- Looked at in Chromium with a mocked API at 390, 1024 and 1280 px: nothing scrolls the page sideways, and focus is inside each window. Not repeated for the quarantined devices page and for the changes about late answers, failed reads and the verification window.
+
+## Not verified
+
+- Nothing was run against a real API or database.
+- Playwright specs were not run; the test ids that `third_party_catalog.spec.ts` uses are kept.
+- Left to CI: the rest of the web suite, and the API, agent and integration suites (no API change).
+
+Refs #14920, #14905
+
+🤖 Generated with [Claude Code](https://claude.com/claude-code)
+
+https://claude.ai/code/session_01Pmtbuu7vWG1b9zchz1JCq1
+````
