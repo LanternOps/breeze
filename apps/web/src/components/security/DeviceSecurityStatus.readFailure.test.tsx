@@ -3,7 +3,7 @@ import { act, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 const fetchMock = vi.hoisted(() => vi.fn());
-vi.mock('@/stores/auth', () => ({ fetchWithAuth: fetchMock }));
+vi.mock('@/stores/auth', async (importOriginal) => ({ ...(await importOriginal<typeof import('@/stores/auth')>()), fetchWithAuth: fetchMock }));
 
 import DeviceSecurityStatus from './DeviceSecurityStatus';
 

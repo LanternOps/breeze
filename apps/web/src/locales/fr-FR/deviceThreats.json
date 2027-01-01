@@ -1,3 +1,5 @@
 {
-  "title": "Menaces sur cet appareil"
+  "title": "Menaces sur cet appareil",
+  "thisDevice": "Cet appareil",
+  "edrPanelDescription": "L’isolement, les agents de sécurité gérés et les détails du fournisseur s’affichent ici lorsqu’un produit couvre cet appareil. Ses menaces figurent dans la liste des menaces de cet onglet."
 }

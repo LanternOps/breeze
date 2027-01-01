@@ -35,6 +35,8 @@ const parts = vi.hoisted(() => ({
   changed: () => {},
   rowOf: (_key: string): unknown => undefined,
   drawerClose: () => {},
+  incidentChanged: () => {},
+  drawerFixed: null as unknown,
 }));
 vi.mock('./findingActions', () => ({
   useFindingActions: ({ rowOf, onChanged }: { rowOf(key: string): unknown; onChanged(): void }) => {
@@ -43,17 +45,22 @@ vi.mock('./findingActions', () => ({
   },
 }));
 vi.mock('./incidentAction', () => ({
-  useIncidentAction: () => ({ actions: [], dialog: <p>the incident question</p>, incidentOf: (row: FindingRow) => row.incident }),
+  useIncidentAction: ({ onChanged }: { onChanged(): void }) => {
+    parts.incidentChanged = onChanged;
+    return { actions: [], dialog: <p>the incident question</p>, incidentOf: (row: FindingRow) => row.incident };
+  },
 }));
 vi.mock('./FindingDrawer', () => ({
-  FindingDrawer: ({ findingKey, onClose, onChanged }: { findingKey: string | null; onClose(): void; onChanged(): void }) =>
-    findingKey === null ? null : (
+  FindingDrawer: ({ findingKey, orgId, deviceId, onClose, onChanged }: { findingKey: string | null; orgId?: string; deviceId?: string; onClose(): void; onChanged(): void }) => {
+    parts.drawerFixed = { orgId, deviceId };
+    return findingKey === null ? null : (
       <div data-testid="drawer">
         {findingKey}
         <button type="button" onClick={onClose}>Close drawer</button>
         <button type="button" onClick={onChanged}>Sent from drawer</button>
       </div>
-    ),
+    );
+  },
 }));
 
 import { FindingList, type FindingListProps } from './FindingList';
@@ -572,5 +579,126 @@ describe('fixed to a device', () => {
     answers([]);
     show(fixed);
     expect(await screen.findByText('No open threats')).toBeInTheDocument();
+  });
+});
+
+describe('the columns on the record of a device', () => {
+  const ofDevice = { deviceId: EXAMPLE_DEVICE.id, orgId: EXAMPLE_ORG.id, listId: 'device-threats' };
+  const SHORT = ['Threat', 'Severity', 'State', 'Source', 'Incident', 'Found'];
+
+  it.each([{ name: 'all organizations', org: null }, { name: 'one', org: EXAMPLE_ORG }])('the device and its organization are not named in every row, with $name in the header', async ({ org }) => {
+    standOn(org);
+    show(ofDevice);
+    await loaded();
+    expect(headers()).toEqual(SHORT);
+  });
+
+  it('a person can add them', async () => {
+    show(ofDevice);
+    await loaded();
+    fireEvent.click(screen.getByTestId('findings-columns-trigger'));
+    for (const name of ['Device', 'Organization']) fireEvent.click(within(screen.getByTestId('findings-columns-hidden')).getByText(name));
+    await waitFor(() => expect(headers()).toEqual(expect.arrayContaining([...SHORT, 'Device', 'Organization'])));
+  });
+
+  it('what a person stored stays', async () => {
+    useAuthStore.setState({
+      user: { id: 'u1', permissions: [{ resource: '*', action: '*' }], preferences: { lists: { 'device-threats': { v: 1, pageSize: 50, columns: [
+        { id: 'threat', visible: true }, { id: 'device', visible: true }, { id: 'organization', visible: true }, { id: 'severity', visible: false },
+      ] } } } } as never,
+      preferencesUnread: false,
+    } as never);
+    show(ofDevice);
+    await loaded();
+    expect(headers().slice(0, 3)).toEqual(['Threat', 'Device', 'Organization']);
+    expect(headers()).not.toContain('Severity');
+  });
+});
+
+describe('the page around the list', () => {
+  const settle = () => act(async () => { await new Promise((resolve) => setTimeout(resolve, 30)); });
+  const again = (view: ReturnType<typeof show>, refreshToken: number, over: Partial<FindingListProps> = {}) =>
+    view.rerender(<FindingList listId="security-threats" testId="findings" refreshToken={refreshToken} {...over} />);
+  const deferred = () => {
+    let answer = (_rows: FindingRow[]) => {};
+    server.reply = () => new Promise((resolve) => { answer = (rows) => resolve({ status: 200, body: exampleAnswer(rows) }); });
+    return (rows: FindingRow[]) => act(async () => { answer(rows); await new Promise((resolve) => setTimeout(resolve, 30)); });
+  };
+
+  it('gives the drawer what the list is fixed to, and nothing where it is fixed to nothing', async () => {
+    const view = show({ deviceId: EXAMPLE_DEVICE.id, orgId: EXAMPLE_ORG.id });
+    await loaded();
+    expect(parts.drawerFixed).toEqual({ deviceId: EXAMPLE_DEVICE.id, orgId: EXAMPLE_ORG.id });
+    view.unmount();
+    standOn(EXAMPLE_ORG);
+    show();
+    await loaded();
+    expect(parts.drawerFixed).toEqual({ deviceId: undefined, orgId: undefined });
+  });
+
+  it('a new refreshToken reads the rows in place: the ticks and the page stay', async () => {
+    parts.actions = [quarantine()];
+    window.location.hash = '#findings.page=2';
+    answers([BREEZE, S1], { pagination: { page: 2, limit: 50, total: 52 } });
+    const view = show({ refreshToken: 0 });
+    await loaded();
+    fireEvent.click(table().getByRole('checkbox', { name: `Select ${BREEZE.title}` }));
+    const answerNew = deferred();
+    again(view, 1);
+    await settle();
+    expect(asked).toHaveLength(2);
+    expect(last().get('page')).toBe('2');
+    expect(table().getByText(BREEZE.title)).toBeInTheDocument();
+    await answerNew([{ ...BREEZE, title: 'Read again' }, S1]);
+    expect(table().getByText('Read again')).toBeInTheDocument();
+    expect(table().getByRole('checkbox', { name: 'Select Read again' })).toBeChecked();
+  });
+
+  it('a list that could not be read is read by it too', async () => {
+    server.reply = () => ({ status: 500, body: null });
+    const view = show({ refreshToken: 0 });
+    await screen.findByTestId('findings-state-retry');
+    answers([BREEZE]);
+    again(view, 1);
+    await loaded();
+    expect(asked).toHaveLength(2);
+  });
+
+  it.each(['a refresh', 'an action that was answered'])('%s while the rows are on their way: the older answer is not the last word', async (what) => {
+    const answerOld = deferred();
+    const view = show({ refreshToken: 0 });
+    await settle();
+    if (what === 'a refresh') again(view, 1);
+    else act(() => parts.changed());
+    await settle();
+    server.reply = () => ({ status: 200, body: exampleAnswer([{ ...BREEZE, title: 'After it' }]) });
+    await answerOld([BREEZE]);
+    await loaded('After it');
+    await settle();
+    expect(asked).toHaveLength(2);
+  });
+
+  it('a read that fails again is not asked for without end', async () => {
+    server.reply = () => ({ status: 500, body: null });
+    const view = show({ refreshToken: 0 });
+    await screen.findByTestId('findings-state-retry');
+    again(view, 1);
+    await settle();
+    await settle();
+    expect(asked).toHaveLength(2);
+  });
+
+  it('onChanged: once for an action of a row, for an incident and for something sent from the drawer', async () => {
+    const onChanged = vi.fn();
+    window.location.hash = `#open=${BREEZE.key}`;
+    show({ onChanged });
+    await loaded();
+    expect(onChanged).not.toHaveBeenCalled();
+    act(() => parts.changed());
+    expect(onChanged).toHaveBeenCalledTimes(1);
+    act(() => parts.incidentChanged());
+    expect(onChanged).toHaveBeenCalledTimes(2);
+    fireEvent.click(screen.getByRole('button', { name: 'Sent from drawer' }));
+    expect(onChanged).toHaveBeenCalledTimes(3);
   });
 });

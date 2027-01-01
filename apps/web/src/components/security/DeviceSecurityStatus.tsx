@@ -12,6 +12,7 @@ import {
 } from "lucide-react";
 import { useRecordFetch, type RecordFetch } from "@/hooks/useRecordOrg";
 import { formatDateTime } from "@/lib/dateTimeFormat";
+import { usePermissions } from "@/lib/permissions";
 import { friendlyFetchError } from "@/lib/utils";
 import { throwIfNotOk } from "@/lib/httpError";
 import AccessDenied from "../shared/AccessDenied";
@@ -55,6 +56,8 @@ type DeviceSecurity = {
 type DeviceSecurityStatusProps = {
   deviceId?: string;
   showAvActions?: boolean;
+  /** Goes to the threat list of the page; without one there is no "Review threats". */
+  onReviewThreats?: () => void;
 };
 async function readDeviceSecurity(
   deviceId: string | undefined,
@@ -85,6 +88,7 @@ async function readDeviceSecurity(
 export default function DeviceSecurityStatus({
   deviceId,
   showAvActions = false,
+  onReviewThreats,
 }: DeviceSecurityStatusProps) {
   const { t } = useTranslation("security");
   const fetchWithAuth = useRecordFetch();
@@ -113,6 +117,7 @@ export default function DeviceSecurityStatus({
           data={read.data.device}
           onChanged={read.reload}
           showAvActions={showAvActions}
+          onReviewThreats={onReviewThreats}
         />
       </>
     );
@@ -159,13 +164,18 @@ function SecurityStatusDetails({
   data,
   onChanged,
   showAvActions,
+  onReviewThreats,
 }: {
   data: DeviceSecurity;
   onChanged: () => void;
   showAvActions: boolean;
+  onReviewThreats?: () => void;
 }) {
   const { t } = useTranslation("security");
   const fetchWithAuth = useRecordFetch();
+  // Grants that are not known yet hide nothing; the route asks for this one.
+  const { permissions, can } = usePermissions();
+  const mayScan = permissions === undefined || can("devices", "execute");
   const [scanning, setScanning] = useState(false);
   const [error, setError] = useState<string>();
   const runQuickScan = async () => {
@@ -400,28 +410,35 @@ function SecurityStatusDetails({
         ))}
       </div>
 
-      <div className="mt-6 flex flex-wrap items-center gap-3">
-        <button
-          type="button"
-          onClick={runQuickScan}
-          disabled={scanning}
-          className="inline-flex items-center gap-2 rounded-md border bg-background px-4 py-2 text-sm font-medium hover:bg-muted disabled:opacity-60"
-        >
-          {scanning ? (
-            <Loader2 className="h-4 w-4 animate-spin" />
-          ) : (
-            <Zap className="h-4 w-4" />
+      {(mayScan || onReviewThreats) && (
+        <div className="mt-6 flex flex-wrap items-center gap-3">
+          {mayScan && (
+            <button
+              type="button"
+              onClick={runQuickScan}
+              disabled={scanning}
+              className="inline-flex items-center gap-2 rounded-md border bg-background px-4 py-2 text-sm font-medium hover:bg-muted disabled:opacity-60"
+            >
+              {scanning ? (
+                <Loader2 className="h-4 w-4 animate-spin" />
+              ) : (
+                <Zap className="h-4 w-4" />
+              )}
+              {t("securityDeviceSecurityStatus.quickScan")}
+            </button>
           )}
-          {t("securityDeviceSecurityStatus.quickScan")}
-        </button>
-        <button
-          type="button"
-          className="inline-flex items-center gap-2 rounded-md border bg-background px-4 py-2 text-sm font-medium hover:bg-muted"
-        >
-          <ShieldAlert className="h-4 w-4" />
-          {t("securityDeviceSecurityStatus.reviewThreats")}
-        </button>
-      </div>
+          {onReviewThreats && (
+            <button
+              type="button"
+              onClick={onReviewThreats}
+              className="inline-flex items-center gap-2 rounded-md border bg-background px-4 py-2 text-sm font-medium hover:bg-muted"
+            >
+              <ShieldAlert className="h-4 w-4" />
+              {t("securityDeviceSecurityStatus.reviewThreats")}
+            </button>
+          )}
+        </div>
+      )}
     </div>
   );
 }

@@ -1,15 +1,14 @@
-import { describe, it, expect, vi, beforeEach } from 'vitest';
-import { fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
+import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
 
 const fetchWithAuth = vi.fn();
-const navigateTo = vi.fn();
 vi.mock('../../stores/auth', async (importOriginal) => ({
   ...(await importOriginal<typeof import('../../stores/auth')>()),
   fetchWithAuth: (...a: unknown[]) => fetchWithAuth(...a) }));
-vi.mock('@/lib/navigation', () => ({ navigateTo: (...a: unknown[]) => navigateTo(...a) }));
 vi.mock('../shared/Toast', () => ({ showToast: vi.fn() }));
 
 import DeviceEdrPanel from './DeviceEdrPanel';
+import { useAuthStore } from '../../stores/auth';
 
 function ok(body: unknown) {
   return { ok: true, status: 200, json: async () => body } as Response;
@@ -18,40 +17,32 @@ function ok(body: unknown) {
 const emptyCoverage = { summary: [], data: [], pagination: { limit: 50, offset: 0, total: 0 } };
 
 // Route by URL + method — never positional (effect-load vs click race).
-function routeFetch(map: { s1?: unknown; huntress?: unknown; s1Active?: boolean | 'error' }) {
+function routeFetch(map: { s1Active?: boolean | 'error' }) {
   fetchWithAuth.mockImplementation((url: string) => {
     if (url.startsWith('/s1/device-status')) {
       if (map.s1Active === 'error') return Promise.resolve({ ok: false, status: 500, json: async () => ({ error: 'boom' }) } as Response);
       return Promise.resolve(ok({ data: { deviceId: 'dev-1', active: map.s1Active ?? false } }));
     }
     if (url.startsWith('/edr/security-agents/coverage')) return Promise.resolve(ok(emptyCoverage));
-    if (url.startsWith('/s1/threats')) return Promise.resolve(ok({ data: map.s1 ?? [], pagination: { total: 0, limit: 50, offset: 0 } }));
-    if (url.startsWith('/huntress/incidents')) return Promise.resolve(ok({ data: map.huntress ?? [], total: 0, limit: 50, offset: 0 }));
     return Promise.resolve(ok({ data: [] }));
   });
 }
 
 beforeEach(() => {
   fetchWithAuth.mockReset();
-  navigateTo.mockReset();
 });
 
-describe('DeviceEdrPanel', () => {
-  it('renders S1 threats and Huntress incidents for the device', async () => {
-    routeFetch({
-      s1: [{ id: 't1', threatName: 'Emotet', severity: 'high', status: 'active', filePath: 'C:/x.exe', detectedAt: '2026-06-20T00:00:00Z' }],
-      huntress: [{ id: 'i1', title: 'Suspicious persistence', severity: 'critical', status: 'open', category: 'malware', reportedAt: '2026-06-21T00:00:00Z' }],
-    });
-    render(<DeviceEdrPanel deviceId="dev-1" orgId="org-1" />);
-    expect(await screen.findByText('Emotet')).toBeInTheDocument();
-    expect(await screen.findByText('Suspicious persistence')).toBeInTheDocument();
-  });
+/** Every read that was sent has answered, and the panel shows it. */
+const answered = () => act(async () => { await new Promise((resolve) => setTimeout(resolve, 0)); });
 
-  it('shows empty states when there is no EDR data', async () => {
-    routeFetch({ s1: [], huntress: [] });
+describe('DeviceEdrPanel', () => {
+  it('asks for no threats: they are in the list of the tab, and the panel says so', async () => {
+    routeFetch({});
     render(<DeviceEdrPanel deviceId="dev-1" orgId="org-1" />);
-    await waitFor(() => expect(screen.getByTestId('edr-s1-empty')).toBeInTheDocument());
-    expect(screen.getByTestId('edr-huntress-empty')).toBeInTheDocument();
+    await answered();
+    expect(screen.getByTestId('device-edr-panel')).toHaveTextContent(/Its threats are in the threat list on this tab/);
+    const asked = fetchWithAuth.mock.calls.map(([url]) => String(url).split('?')[0]);
+    expect(asked.sort()).toEqual(['/edr/endpoints', '/edr/security-agents/coverage', '/s1/device-status']);
   });
 });
 
@@ -67,7 +58,7 @@ describe('DeviceEdrPanel legacy SentinelOne isolate buttons (#12789)', () => {
   it('a device covered only by another vendor shows no SentinelOne isolate buttons', async () => {
     routeFetch({ s1Active: false });
     render(<DeviceEdrPanel deviceId="dev-1" orgId="org-1" />);
-    await waitFor(() => expect(screen.getByTestId('edr-s1-empty')).toBeInTheDocument());
+    await answered();
     await waitFor(() => expect(fetchWithAuth).toHaveBeenCalledWith('/s1/device-status?orgId=org-1&deviceId=dev-1'));
     expect(screen.queryByTestId('edr-isolate-btn')).toBeNull();
     expect(screen.queryByTestId('edr-unisolate-btn')).toBeNull();
@@ -78,7 +69,7 @@ describe('DeviceEdrPanel legacy SentinelOne isolate buttons (#12789)', () => {
     routeFetch({ s1Active: 'error' });
     render(<DeviceEdrPanel deviceId="dev-1" orgId="org-1" />);
     await waitFor(() => expect(fetchWithAuth).toHaveBeenCalledWith('/s1/device-status?orgId=org-1&deviceId=dev-1'));
-    await waitFor(() => expect(screen.getByTestId('edr-s1-empty')).toBeInTheDocument());
+    await answered();
     expect(screen.queryByTestId('edr-isolate-btn')).toBeNull();
     err.mockRestore();
   });
@@ -94,19 +85,31 @@ describe('DeviceEdrPanel legacy SentinelOne isolate buttons (#12789)', () => {
   it('a successful lookup shows no "could not check" note', async () => {
     routeFetch({ s1Active: false });
     render(<DeviceEdrPanel deviceId="dev-1" orgId="org-1" />);
-    await waitFor(() => expect(screen.getByTestId('edr-s1-empty')).toBeInTheDocument());
+    await answered();
     expect(screen.queryByTestId('edr-s1-status-unknown')).toBeNull();
   });
 });
 
 describe('DeviceEdrPanel isolate', () => {
+  afterEach(() => useAuthStore.setState({ user: null } as never));
+
+  it.each([
+    { grants: ['devices:read'], offered: false },
+    { grants: ['devices:read', 'devices:execute'], offered: true },
+  ])('with $grants: isolate and release offered = $offered', async ({ grants, offered }) => {
+    useAuthStore.setState({ user: { id: 'u1', permissions: grants.map((g) => ({ resource: g.split(':')[0], action: g.split(':')[1] })) } } as never);
+    routeFetch({ s1Active: true });
+    render(<DeviceEdrPanel deviceId="dev-1" orgId="org-1" />);
+    await answered();
+    expect(screen.queryByTestId('edr-isolate-btn') !== null).toBe(offered);
+    expect(screen.queryByTestId('edr-unisolate-btn') !== null).toBe(offered);
+  });
+
   it('confirms then POSTs /s1/isolate with the device id', async () => {
     let isolateBody: unknown;
     fetchWithAuth.mockImplementation((url: string, init?: RequestInit) => {
       if (url.startsWith('/s1/device-status')) return Promise.resolve(ok({ data: { deviceId: 'dev-1', active: true } }));
       if (url.startsWith('/edr/security-agents/coverage')) return Promise.resolve(ok(emptyCoverage));
-      if (url.startsWith('/s1/threats')) return Promise.resolve(ok({ data: [], pagination: { total: 0, limit: 50, offset: 0 } }));
-      if (url.startsWith('/huntress/incidents')) return Promise.resolve(ok({ data: [], total: 0, limit: 50, offset: 0 }));
       if (url === '/s1/isolate') { isolateBody = JSON.parse(String(init?.body)); return Promise.resolve(ok({ data: {} })); }
       return Promise.resolve(ok({ data: [] }));
     });
@@ -119,91 +122,6 @@ describe('DeviceEdrPanel isolate', () => {
     const { showToast } = await import('../shared/Toast');
     await waitFor(() => expect(showToast).toHaveBeenCalledWith(expect.objectContaining({ type: 'success', message: 'Isolation requested' })));
     expect(showToast).not.toHaveBeenCalledWith(expect.objectContaining({ message: 'Device isolated' }));
-  });
-});
-
-describe('DeviceEdrPanel threat actions', () => {
-  it('POSTs /s1/threat-action with the threat row id', async () => {
-    let body: unknown;
-    fetchWithAuth.mockImplementation((url: string, init?: RequestInit) => {
-      if (url.startsWith('/edr/security-agents/coverage')) return Promise.resolve(ok(emptyCoverage));
-      if (url.startsWith('/s1/threats')) return Promise.resolve(ok({ data: [{ id: 't1', deviceId: 'dev-1', deviceName: 'WS-1', threatName: 'Emotet', severity: 'high', status: 'active', detectedAt: '2026-06-20T00:00:00Z' }], pagination: { total: 1, limit: 50, offset: 0 } }));
-      if (url.startsWith('/huntress/incidents')) return Promise.resolve(ok({ data: [], total: 0, limit: 50, offset: 0 }));
-      if (url === '/s1/threat-action') { body = JSON.parse(String(init?.body)); return Promise.resolve(ok({ data: {} })); }
-      return Promise.resolve(ok({ data: [] }));
-    });
-    render(<DeviceEdrPanel deviceId="dev-1" orgId="org-1" />);
-    const button = await screen.findByTestId('edr-threat-quarantine-t1');
-    expect(button).toHaveTextContent('Quarantine');
-    fireEvent.click(button);
-    const dialog = screen.getByTestId('threat-action-dialog');
-    expect(dialog).toHaveTextContent('“Emotet” on WS-1');
-    expect(dialog).toHaveTextContent('SentinelOne moves the file into quarantine');
-    expect(body).toBeUndefined();
-    fireEvent.click(screen.getByTestId('threat-action-confirm'));
-    await waitFor(() => expect(body).toEqual({ orgId: 'org-1', action: 'quarantine', threatIds: ['t1'] }));
-  });
-});
-
-describe('DeviceEdrPanel: one request at a time for the device', () => {
-  it('asks no second question while a request is being sent, and frees the buttons when it failed', async () => {
-    const sent: Array<(r: Response) => void> = [];
-    const threat = (id: string) => ({ id, deviceId: 'dev-1', deviceName: 'WS-1', threatName: id, severity: 'high', status: 'active', detectedAt: null });
-    fetchWithAuth.mockImplementation((url: string) => {
-      if (url.startsWith('/edr/security-agents/coverage')) return Promise.resolve(ok(emptyCoverage));
-      if (url.startsWith('/s1/threats')) return Promise.resolve(ok({ data: [threat('t1'), threat('t2')], pagination: { total: 2, limit: 50, offset: 0 } }));
-      if (url === '/s1/threat-action') return new Promise<Response>((resolve) => sent.push(resolve));
-      return Promise.resolve(ok({ data: [], total: 0 }));
-    });
-    render(<DeviceEdrPanel deviceId="dev-1" orgId="org-1" />);
-    fireEvent.click(await screen.findByTestId('edr-threat-kill-t1'));
-    fireEvent.click(screen.getByTestId('threat-action-confirm'));
-    await waitFor(() => expect(sent).toHaveLength(1));
-    for (const id of ['edr-threat-rollback-t1', 'edr-threat-kill-t2']) {
-      expect(screen.getByTestId(id)).toHaveAttribute('aria-disabled', 'true');
-      fireEvent.click(screen.getByTestId(id));
-      expect(screen.queryByTestId('threat-action-dialog')).toBeNull();
-    }
-    sent[0]({ ok: false, status: 500, statusText: 'x', json: async () => ({}) } as Response);
-    await waitFor(() => expect(screen.getByTestId('edr-threat-kill-t2')).toHaveAttribute('aria-disabled', 'false'));
-    const { showToast } = await import('../shared/Toast');
-    expect(showToast).toHaveBeenCalledWith(expect.objectContaining({ type: 'error', message: 'Kill: the request failed' }));
-  });
-});
-
-describe('DeviceEdrPanel promote to incident', () => {
-  it('promotes an S1 threat then navigates to the new incident', async () => {
-    let body: unknown;
-    fetchWithAuth.mockImplementation((url: string, init?: RequestInit) => {
-      if (url.startsWith('/s1/threats')) return Promise.resolve(ok({ data: [{ id: 't1', orgId: 'org-1', deviceId: 'dev-1', threatName: 'Emotet', severity: 'critical', status: 'active', detectedAt: '2026-06-20T00:00:00Z' }], pagination: { total: 1, limit: 50, offset: 0 } }));
-      if (url.startsWith('/huntress/incidents')) return Promise.resolve(ok({ data: [], total: 0, limit: 50, offset: 0 }));
-      if (url === '/incidents') { body = JSON.parse(String(init?.body)); return Promise.resolve({ ok: true, status: 201, json: async () => ({ id: 'inc-9' }) } as Response); }
-      return Promise.resolve(ok({ data: [] }));
-    });
-    render(<DeviceEdrPanel deviceId="dev-1" orgId="org-1" />);
-    fireEvent.click(await screen.findByTestId('edr-s1-promote-t1'));
-    await waitFor(() => expect((body as any).classification).toBe('sentinelone-threat'));
-    expect(navigateTo).toHaveBeenCalledWith('/incidents/inc-9');
-  });
-});
-
-describe('DeviceEdrPanel error + status gating', () => {
-  it('shows the error banner when a read fails', async () => {
-    fetchWithAuth.mockImplementation((url: string) => {
-      if (url.startsWith('/s1/threats')) return Promise.resolve({ ok: false, status: 500, statusText: 'Server Error', json: async () => ({}) } as Response);
-      if (url.startsWith('/huntress/incidents')) return Promise.resolve(ok({ data: [], total: 0, limit: 50, offset: 0 }));
-      return Promise.resolve(ok({ data: [] }));
-    });
-    render(<DeviceEdrPanel deviceId="dev-1" orgId="org-1" />);
-    expect(await screen.findByTestId('edr-error')).toBeInTheDocument();
-  });
-
-  it('renders no action buttons for non-active threats', async () => {
-    routeFetch({ s1: [{ id: 't9', threatName: 'Quarantined item', severity: 'low', status: 'quarantined', detectedAt: '2026-06-20T00:00:00Z' }], huntress: [] });
-    render(<DeviceEdrPanel deviceId="dev-1" orgId="org-1" />);
-    await screen.findByText('Quarantined item');
-    expect(screen.queryByTestId('edr-threat-kill-t9')).toBeNull();
-    expect(screen.queryByTestId('edr-threat-quarantine-t9')).toBeNull();
   });
 });
 
@@ -223,8 +141,6 @@ describe('DeviceEdrPanel security agent coverage', () => {
 
   function routeWithCoverage(coverage: () => Promise<Response>) {
     fetchWithAuth.mockImplementation((url: string) => {
-      if (url.startsWith('/s1/threats')) return Promise.resolve(ok({ data: [], pagination: { total: 0, limit: 50, offset: 0 } }));
-      if (url.startsWith('/huntress/incidents')) return Promise.resolve(ok({ data: [], total: 0, limit: 50, offset: 0 }));
       if (url.startsWith('/edr/security-agents/coverage')) return coverage();
       return Promise.resolve(ok({ data: [] }));
     });
@@ -273,7 +189,7 @@ describe('DeviceEdrPanel security agent coverage', () => {
   it('renders no block when there are no rows', async () => {
     routeWithCoverage(() => Promise.resolve(ok({ summary: [], data: [], pagination: { limit: 50, offset: 0, total: 0 } })));
     render(<DeviceEdrPanel deviceId="dev-1" orgId="org-1" />);
-    await waitFor(() => expect(screen.getByTestId('edr-s1-empty')).toBeInTheDocument());
+    await answered();
     expect(screen.queryByTestId('device-security-agent-coverage')).toBeNull();
   });
 
@@ -281,7 +197,7 @@ describe('DeviceEdrPanel security agent coverage', () => {
     const errSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
     routeWithCoverage(() => Promise.resolve({ ok: false, status: 500, statusText: 'err', json: async () => ({}) } as Response));
     render(<DeviceEdrPanel deviceId="dev-1" orgId="org-1" />);
-    await waitFor(() => expect(screen.getByTestId('edr-s1-empty')).toBeInTheDocument());
+    await answered();
     await waitFor(() => expect(errSpy).toHaveBeenCalled());
     expect(screen.queryByTestId('device-security-agent-coverage')).toBeNull();
     expect(screen.queryByTestId('edr-error')).toBeNull();
@@ -295,13 +211,11 @@ describe('DeviceEdrPanel security agent coverage', () => {
         if (url.includes('deviceId=dev-old')) return new Promise<Response>((r) => { resolveOld = r; });
         return Promise.resolve(ok({ summary: [], data: [], pagination: { limit: 50, offset: 0, total: 0 } }));
       }
-      if (url.startsWith('/s1/threats')) return Promise.resolve(ok({ data: [], pagination: { total: 0, limit: 50, offset: 0 } }));
-      if (url.startsWith('/huntress/incidents')) return Promise.resolve(ok({ data: [], total: 0, limit: 50, offset: 0 }));
       return Promise.resolve(ok({ data: [] }));
     });
     const { rerender } = render(<DeviceEdrPanel deviceId="dev-old" orgId="org-1" />);
     rerender(<DeviceEdrPanel deviceId="dev-new" orgId="org-1" />);
-    await waitFor(() => expect(screen.getByTestId('edr-s1-empty')).toBeInTheDocument());
+    await answered();
     resolveOld(ok({ summary: [], data: [coverageRow], pagination: { limit: 50, offset: 0, total: 1 } }));
     await new Promise((r) => setTimeout(r, 20));
     expect(screen.queryByTestId('device-security-agent-coverage')).toBeNull();

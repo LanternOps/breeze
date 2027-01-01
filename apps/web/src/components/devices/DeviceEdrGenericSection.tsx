@@ -1,30 +1,15 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { formatDateTime as formatUserDateTime } from "@/lib/dateTimeFormat";
 import { errorKindOf } from "@/lib/httpError";
 import {
   edrProviderLabel,
-  fetchEdrDetections,
   fetchEdrEndpoints,
-  type EdrCoverage,
-  type EdrDetectionDto,
   type EdrEndpoint,
 } from "@/lib/edrProviders";
 import EdrActionButtons from "./EdrActionButtons";
 import EdrActionHistory from "./EdrActionHistory";
 import "@/lib/i18n";
-
-// Same palette as DeviceEdrPanel (copied: importing it would be circular).
-const severityBadge: Record<string, string> = {
-  low: "bg-blue-500/20 text-blue-700 border-blue-500/30",
-  medium: "bg-yellow-500/20 text-yellow-800 border-yellow-500/40",
-  high: "bg-orange-500/20 text-orange-700 border-orange-500/40",
-  critical: "bg-red-500/20 text-red-700 border-red-500/40",
-};
-
-function sevClass(sev: string | null): string {
-  return severityBadge[(sev ?? "").toLowerCase()] ?? "bg-muted text-muted-foreground border-border";
-}
 
 function fmt(value: string | null, timezone?: string): string {
   if (!value) return "-";
@@ -34,64 +19,63 @@ function fmt(value: string | null, timezone?: string): string {
     : formatUserDateTime(d, timezone ? { timeZone: timezone } : undefined);
 }
 
-type Props = { deviceId: string; orgId: string; timezone?: string };
+type Props = {
+  deviceId: string;
+  orgId: string;
+  timezone?: string;
+  /** Counts the actions that the tab's threat list sent: the action history is read again after each. */
+  threatActionsSent?: number;
+};
 
-export default function DeviceEdrGenericSection({ deviceId, orgId, timezone }: Props) {
+export default function DeviceEdrGenericSection({ deviceId, orgId, timezone, threatActionsSent = 0 }: Props) {
   const { t } = useTranslation("devices");
   const [loading, setLoading] = useState(true);
   const [endpoints, setEndpoints] = useState<EdrEndpoint[]>([]);
-  const [detections, setDetections] = useState<EdrDetectionDto[]>([]);
-  const [coverage, setCoverage] = useState<EdrCoverage | null>(null);
   const [failed, setFailed] = useState(false);
-  const [allDenied, setAllDenied] = useState(false);
   const [actionTick, setActionTick] = useState(0);
 
-  useEffect(() => {
-    let cancelled = false;
-    setLoading(true);
-    void Promise.allSettled([
-      fetchEdrEndpoints({ deviceId, orgId, state: "linked" }),
-      fetchEdrDetections({ deviceId, orgId, status: "open", limit: 50 }),
-    ]).then(([epRes, detRes]) => {
-      if (cancelled) return;
-      setEndpoints(epRes.status === "fulfilled" ? epRes.value : []);
-      setDetections(detRes.status === "fulfilled" ? detRes.value.rows : []);
-      setCoverage(detRes.status === "fulfilled" ? detRes.value.coverage : null);
-      const errors = [epRes, detRes].flatMap((r) => (r.status === "rejected" ? [r.reason] : []));
-      setAllDenied(errors.length === 2 && errors.every((e) => errorKindOf(e) === "denied"));
-      setFailed(errors.some((e) => errorKindOf(e) !== "denied"));
-      setLoading(false);
-    });
-    return () => {
-      cancelled = true;
-    };
-  }, [deviceId, orgId]);
+  // Whose cards are on screen.
+  const shownFor = useRef<string | null>(null);
 
-  // After a request, re-read the endpoints quietly (no loading flash) so each
-  // button's availability reflects the new in-flight row (#12789).
+  // One effect for the first read and for the one after an action: each new read
+  // drops the one before it, so only the newest answer counts.
   useEffect(() => {
-    if (actionTick === 0) return;
-    let cancelled = false;
+    let newest = true;
+    const place = JSON.stringify([orgId, deviceId]);
+    // After an action the cards stay meanwhile, so that each button then reflects
+    // the new in-flight row without a loading flash (#12789).
+    const quiet = shownFor.current === place;
+    if (!quiet) {
+      shownFor.current = null;
+      setLoading(true);
+      setFailed(false);
+    }
     fetchEdrEndpoints({ deviceId, orgId, state: "linked" })
       .then((rows) => {
-        if (!cancelled) setEndpoints(rows);
+        if (!newest) return;
+        shownFor.current = place;
+        setEndpoints(rows);
+        setLoading(false);
       })
       .catch((err) => {
-        // Keep the previous list; dispatch still refuses a duplicate (409).
-        console.warn("[DeviceEdrGenericSection] endpoint refresh failed", err);
+        if (!newest) return;
+        if (quiet) {
+          // Keep the previous list; dispatch still refuses a duplicate (409).
+          console.warn("[DeviceEdrGenericSection] endpoint refresh failed", err);
+          return;
+        }
+        setEndpoints([]);
+        setFailed(errorKindOf(err) !== "denied");
+        setLoading(false);
       });
     return () => {
-      cancelled = true;
+      newest = false;
     };
-  }, [actionTick, deviceId]);
+  }, [deviceId, orgId, actionTick]);
 
-  if (loading || allDenied) return null;
-  if (!failed && endpoints.length === 0 && detections.length === 0) return null;
+  if (loading || (!failed && endpoints.length === 0)) return null;
 
   const providerName = (key: string) => edrProviderLabel(key) ?? key;
-  const endpointIds = new Set(endpoints.map((e) => e.id));
-  const looseDetections = detections.filter((d) => !d.endpointId || !endpointIds.has(d.endpointId));
-
   const connectionsByProvider = new Map<string, Set<string>>();
   for (const e of endpoints) {
     const set = connectionsByProvider.get(e.provider) ?? new Set<string>();
@@ -101,28 +85,6 @@ export default function DeviceEdrGenericSection({ deviceId, orgId, timezone }: P
   const duplicateProviders = [...connectionsByProvider.entries()]
     .filter(([, conns]) => conns.size > 1)
     .map(([provider]) => provider);
-
-  const renderDetection = (d: EdrDetectionDto) => (
-    <li
-      key={d.id}
-      data-testid={`device-edr-detection-${d.id}`}
-      className="flex flex-wrap items-center gap-2 rounded-md border p-2 text-sm"
-    >
-      <span
-        className={`inline-flex items-center rounded-full border px-2 py-0.5 text-xs font-semibold ${sevClass(d.severity)}`}
-      >
-        {t(/* i18n-dynamic */ `deviceEdrGenericSection.severity.${d.severity}`)}
-      </span>
-      <span className="font-medium">{d.threatName ?? d.title ?? "-"}</span>
-      <span className="text-xs text-muted-foreground">
-        {t(/* i18n-dynamic */ `deviceEdrGenericSection.detectionStatus.${d.status}`)}
-      </span>
-      <span className="text-xs text-muted-foreground">{fmt(d.detectedAt, timezone)}</span>
-      <span className="ml-auto text-xs text-muted-foreground">
-        {d.providerLabel || providerName(d.provider)}
-      </span>
-    </li>
-  );
 
   return (
     <div className="mt-6 border-t pt-4" data-testid="device-edr-generic-section">
@@ -146,7 +108,6 @@ export default function DeviceEdrGenericSection({ deviceId, orgId, timezone }: P
 
       <div className="space-y-3">
         {endpoints.map((e) => {
-          const own = detections.filter((d) => d.endpointId === e.id);
           return (
             <div key={e.id} data-testid={`device-edr-endpoint-${e.id}`} className="rounded-md border p-3">
               <div className="mb-2 flex flex-wrap items-baseline gap-2">
@@ -204,31 +165,12 @@ export default function DeviceEdrGenericSection({ deviceId, orgId, timezone }: P
                 deviceName={e.hostname ?? e.fqdn ?? deviceId}
                 onActionTaken={() => setActionTick((n) => n + 1)}
               />
-              {own.length > 0 && <ul className="mt-3 space-y-2">{own.map(renderDetection)}</ul>}
             </div>
           );
         })}
       </div>
 
-      {endpoints.length > 0 && <EdrActionHistory deviceId={deviceId} refreshKey={actionTick} />}
-
-      {looseDetections.length > 0 && (
-        <div className="mt-3">
-          <h5 className="mb-2 text-xs font-semibold text-muted-foreground">
-            {t("deviceEdrGenericSection.openDetections")}
-          </h5>
-          <ul className="space-y-2">{looseDetections.map(renderDetection)}</ul>
-        </div>
-      )}
-
-      {coverage?.partial && (
-        <div className="mt-3 text-xs text-muted-foreground" data-testid="device-edr-coverage">
-          <p className="font-medium">{t("deviceEdrGenericSection.coverageHeading")}</p>
-          {coverage.notes.map((note, i) => (
-            <p key={i}>{note}</p>
-          ))}
-        </div>
-      )}
+      {endpoints.length > 0 && <EdrActionHistory deviceId={deviceId} refreshKey={actionTick + threatActionsSent} />}
     </div>
   );
 }

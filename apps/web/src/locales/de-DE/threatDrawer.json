@@ -3,6 +3,7 @@
   "loadFailed": "Die Bedrohung konnte nicht geladen werden",
   "goneTitle": "Diese Bedrohung kann nicht angezeigt werden",
   "goneDescription": "Sie existiert nicht mehr, oder Sie dürfen sie nicht sehen.",
+  "goneOnDevice": "Sie existiert nicht mehr, Sie dürfen sie nicht sehen, oder sie ist keine Bedrohung dieses Geräts.",
   "path": "Dateipfad",
   "process": "Prozess",
   "closed": "Geschlossen",

@@ -1,3 +1,5 @@
 {
-  "title": "Minacce su questo dispositivo"
+  "title": "Minacce su questo dispositivo",
+  "thisDevice": "Questo dispositivo",
+  "edrPanelDescription": "L’isolamento, gli agenti di sicurezza gestiti e i dettagli del provider compaiono qui quando un prodotto copre questo dispositivo. Le sue minacce sono nell’elenco delle minacce di questa scheda."
 }

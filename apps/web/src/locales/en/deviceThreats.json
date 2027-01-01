@@ -1,3 +1,5 @@
 {
-  "title": "Threats on this device"
+  "title": "Threats on this device",
+  "thisDevice": "This device",
+  "edrPanelDescription": "Isolation, managed security agents and provider details appear here when a product covers this device. Its threats are in the threat list on this tab."
 }
