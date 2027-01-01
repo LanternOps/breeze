@@ -944,7 +944,7 @@ export default function ApprovalsInbox() {
     setHighlightedIntentId(hashIntentId);
     const intent = document.getElementById(`intent-${hashIntentId}`);
     if (intent) scrollWithinNearest(intent, { block: 'center', behavior: 'smooth' });
-    // eslint-disable-next-line react-hooks/exhaustive-deps -- isShown reads only orgFilter and searchQuery
+    // isShown reads only orgFilter and searchQuery
   }, [loading, loadError, hashIntentId, approvals, linkAttempt, linkError, showLinkedRequest, orgFilter, searchQuery]);
 
   // `#approval-<uuid>`: once the first load lands, scroll to and highlight
@@ -984,7 +984,7 @@ export default function ApprovalsInbox() {
     // The id is a validated uuid, so it is safe inside the selector.
     const row = document.querySelector<HTMLElement>(`[data-testid="approval-row-${hashApprovalId}"]`);
     if (row) scrollWithinNearest(row, { block: 'center', behavior: 'smooth' });
-    // eslint-disable-next-line react-hooks/exhaustive-deps -- isShown reads only orgFilter and searchQuery
+    // isShown reads only orgFilter and searchQuery
   }, [loading, loadError, hashApprovalId, approvals, linkAttempt, linkError, showLinkedRequest, orgFilter, searchQuery]);
 
   // The mark around a named request goes after a moment. On its own, so that a
