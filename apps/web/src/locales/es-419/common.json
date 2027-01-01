@@ -3172,8 +3172,7 @@
           "upstreamInvalidResponse": "El servicio de soporte arrojó una respuesta inesperada. Inténtelo de nuevo.",
           "rateLimited": "Demasiadas solicitudes. Espere unos minutos e inténtelo de nuevo.",
           "invalidBody": "Por favor complete el asunto y el mensaje.",
-          "sendFailed": "No se pudo enviar la solicitud de soporte. Inténtelo de nuevo.",
-          "requestFailed": "La solicitud de soporte falló"
+          "sendFailed": "No se pudo enviar la solicitud de soporte. Inténtelo de nuevo."
         },
         "title": "Contactar con soporte",
         "sendingAs": "Enviando como",

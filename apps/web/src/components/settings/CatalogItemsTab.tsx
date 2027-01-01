@@ -14,6 +14,7 @@ import CatalogItemEditorDrawer from './CatalogItemEditorDrawer';
 import CatalogDistributorDrawer from './CatalogDistributorDrawer';
 import Pax8CatalogDrawer from './Pax8CatalogDrawer';
 import { ConfirmDialog } from '../shared/ConfirmDialog';
+import { SearchBox } from '../shared/filter/SearchBox';
 import { ListPager, lastPage } from '../shared/list/ListPager';
 import { ErrorState } from '../shared/states/ErrorState';
 import { LoadingState } from '../shared/states/LoadingState';
@@ -155,6 +156,11 @@ export default function CatalogItemsTab({ reloadKey = 0 }: { reloadKey?: number 
     }
   }, [view, typeFilter, term, sort, page, pageSize]);
 
+  // For a request that ends later than the render it was sent from: the search,
+  // type, page and view are those of now.
+  const latestLoad = useRef(load);
+  useEffect(() => { latestLoad.current = load; }, [load]);
+
   useEffect(() => { void load(); }, [load, reloadKey]);
 
   const changeView = (next: View) => {
@@ -207,13 +213,13 @@ export default function CatalogItemsTab({ reloadKey = 0 }: { reloadKey?: number 
         successMessage: t('catalogItemsTab.itemArchived'),
         onUnauthorized: UNAUTHORIZED,
       });
-      void load();
+      void latestLoad.current();
     } catch (err) {
       handleActionError(err, t('catalogItemsTab.archiveFailedRetry'));
     } finally {
       setArchivingId(null);
     }
-  }, [load, archivingId, t]);
+  }, [archivingId, t]);
 
   const restore = useCallback(async (id: string) => {
     if (archivingId) return;
@@ -225,13 +231,13 @@ export default function CatalogItemsTab({ reloadKey = 0 }: { reloadKey?: number 
         successMessage: t('catalogItemsTab.itemRestored'),
         onUnauthorized: UNAUTHORIZED,
       });
-      void load();
+      void latestLoad.current();
     } catch (err) {
       handleActionError(err, t('catalogItemsTab.restoreFailedRetry'));
     } finally {
       setArchivingId(null);
     }
-  }, [load, archivingId, t]);
+  }, [archivingId, t]);
 
   const toggleExpand = useCallback((it: CatalogItem) => {
     setExpanded((prev) => {
@@ -300,14 +306,16 @@ export default function CatalogItemsTab({ reloadKey = 0 }: { reloadKey?: number 
     <div className="space-y-4" data-testid="catalog-items-tab">
       {/* Toolbar */}
       <div className="flex flex-wrap items-center gap-2" data-testid="catalog-toolbar">
-        <input
-          value={search}
-          onChange={(e) => setSearch(e.target.value)}
-          placeholder={t('catalogItemsTab.searchNameOrSKU')}
-          aria-label={t('catalogItemsTab.searchCatalog')}
-          className="h-9 min-w-48 flex-1 rounded-md border bg-background px-3 text-sm focus:outline-hidden focus:ring-2 focus:ring-ring"
-          data-testid="catalog-search"
-        />
+        <div className="flex h-10 min-w-48 flex-1 items-center rounded-md border bg-background px-3 focus-within:ring-2 focus-within:ring-ring [&>div]:w-full [&>div]:max-w-none sm:h-9">
+          {/* The pause after the last key is this list's own (SEARCH_DELAY_MS). */}
+          <SearchBox
+            value={search}
+            onChange={setSearch}
+            scope={t('catalogItemsTab.searchNameOrSKU')}
+            wait={false}
+            testId="catalog-search"
+          />
+        </div>
 
         {/* Type filter — segmented */}
         <div className="flex items-center gap-1 rounded-md border bg-muted/40 p-1" role="group" aria-label={t('catalogItemsTab.filterByType')}>

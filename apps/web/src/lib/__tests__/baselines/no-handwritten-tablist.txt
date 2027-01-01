@@ -1,6 +1,4 @@
 components/auth/AuthPage.tsx
 components/settings/aiModels/AiUsageBreakdown.tsx
-components/software/AddPackageModal.tsx
-components/software/PackageManagerPicker.tsx
 components/tickets/useQueueKeyboard.ts
 components/workspace/WorkspaceTabBar.tsx

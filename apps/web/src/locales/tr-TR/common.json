@@ -3172,8 +3172,7 @@
           "upstreamInvalidResponse": "Destek hizmeti beklenmeyen bir yanıt verdi. Lütfen tekrar deneyin.",
           "rateLimited": "Çok fazla istek var. Lütfen birkaç dakika bekleyip tekrar deneyin.",
           "invalidBody": "Lütfen konuyu ve mesajınızı girin.",
-          "sendFailed": "Destek isteği gönderilemedi. Lütfen tekrar deneyin.",
-          "requestFailed": "Destek isteği başarısız oldu"
+          "sendFailed": "Destek isteği gönderilemedi. Lütfen tekrar deneyin."
         },
         "title": "Destek ekibiyle iletişime geçin",
         "sendingAs": "Farklı olarak gönderiliyor",

@@ -8,5 +8,4 @@ components/layout/Sidebar.tsx
 components/onboarding/OnboardingTour.tsx
 components/remote/QuickSupportPage.tsx
 components/remote/RegistryEditor.tsx
-components/support/SupportModal.tsx
 components/topology/TopologyEntry.tsx

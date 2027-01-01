@@ -207,6 +207,31 @@ describe('CatalogItemsTab', () => {
     expect(screen.getByText('Widget Service')).toBeInTheDocument();
   });
 
+  it('asks the server once after a pause in typing, and Escape clears the search', async () => {
+    render(<CatalogItemsTab />);
+    await screen.findByText('Widget Service');
+    const before = catalogCalls().length;
+    const box = screen.getByRole('textbox', { name: 'Search name or SKU' });
+    vi.useFakeTimers();
+    try {
+      for (const value of ['L', 'LA', 'LAP']) fireEvent.change(box, { target: { value } });
+      await act(async () => { await vi.advanceTimersByTimeAsync(299); });
+      expect(catalogCalls()).toHaveLength(before);
+      await act(async () => { await vi.advanceTimersByTimeAsync(1); });
+      expect(catalogCalls()).toHaveLength(before + 1);
+      expect(catalogCalls().at(-1)).toContain('search=LAP');
+      await act(async () => { await vi.advanceTimersByTimeAsync(1000); });
+      expect(catalogCalls()).toHaveLength(before + 1);
+    } finally {
+      vi.useRealTimers();
+    }
+    expect(screen.queryByText('Widget Service')).not.toBeInTheDocument();
+
+    fireEvent.keyDown(box, { key: 'Escape' });
+    expect(await screen.findByText('Widget Service')).toBeInTheDocument();
+    expect(box).toHaveValue('');
+  });
+
   it('no match offers to clear the search and the filter', async () => {
     render(<CatalogItemsTab />);
     await screen.findByText('Laptop');
@@ -339,6 +364,85 @@ describe('CatalogItemsTab', () => {
       );
       expect(call).toBeTruthy();
     });
+  });
+
+  /** Holds the answer to one changing request until `release`. */
+  const hold = (path: string) => {
+    const ok = fetchMock.getMockImplementation()!;
+    let release!: () => void;
+    const held = new Promise<void>((resolve) => { release = resolve; });
+    fetchMock.mockImplementation(async (url, opts) => {
+      if (String(url) !== path) return ok(url, opts);
+      await held;
+      return jsonResponse({ data: {} });
+    });
+    return async () => {
+      const before = catalogCalls().length;
+      await act(async () => { release(); });
+      await waitFor(() => expect(catalogCalls()).toHaveLength(before + 1));
+      await act(async () => {});
+    };
+  };
+  const askArchive = async () => {
+    fireEvent.click(screen.getByTestId('catalog-actions-l1'));
+    fireEvent.click(await screen.findByTestId('catalog-archive-l1'));
+    fireEvent.click(await screen.findByTestId('catalog-archive-confirm'));
+  };
+
+  it('keeps the rows of a search that was typed while an item was being archived', async () => {
+    render(<CatalogItemsTab />);
+    await screen.findByText('Laptop');
+    const answer = hold('/catalog/l1/archive');
+    await askArchive();
+    fireEvent.change(screen.getByTestId('catalog-search'), { target: { value: 'WID-1' } });
+    await waitFor(() => expect(screen.queryByText('Laptop')).not.toBeInTheDocument());
+
+    await answer();
+    expect(catalogCalls().at(-1)).toContain('search=WID-1');
+    expect(screen.getByText('Widget Service')).toBeInTheDocument();
+    expect(screen.queryByText('Laptop')).not.toBeInTheDocument();
+  });
+
+  it('keeps the type chosen while an item was being archived', async () => {
+    render(<CatalogItemsTab />);
+    await screen.findByText('Laptop');
+    const answer = hold('/catalog/l1/archive');
+    await askArchive();
+    fireEvent.click(screen.getByTestId('catalog-filter-type-service'));
+    await waitFor(() => expect(screen.queryByText('Laptop')).not.toBeInTheDocument());
+
+    await answer();
+    expect(catalogCalls().at(-1)).toContain('itemType=service');
+    expect(screen.queryByText('Laptop')).not.toBeInTheDocument();
+  });
+
+  it('keeps the page chosen while an item was being archived', async () => {
+    seed([LAPTOP, ...Array.from({ length: 60 }, (_, i) => ({ ...WIDGET, id: `m${i}`, name: `Widget ${String(i).padStart(3, '0')}` }))]);
+    render(<CatalogItemsTab />);
+    await screen.findByText('Laptop');
+    const answer = hold('/catalog/l1/archive');
+    await askArchive();
+    fireEvent.click(screen.getByTestId('catalog-pager-next'));
+    expect(await screen.findByText('Widget 059')).toBeInTheDocument();
+
+    await answer();
+    expect(catalogCalls().at(-1)).toContain('page=2');
+    expect(screen.getByText('Widget 059')).toBeInTheDocument();
+  });
+
+  it('keeps the view chosen while an item was being restored', async () => {
+    render(<CatalogItemsTab />);
+    await screen.findByText('Laptop');
+    fireEvent.click(screen.getByTestId('catalog-view-archived'));
+    await screen.findByText('Laptop');
+    const answer = hold('/catalog/l1');
+    fireEvent.click(screen.getByTestId('catalog-actions-l1'));
+    fireEvent.click(await screen.findByTestId('catalog-restore-l1'));
+    fireEvent.click(screen.getByTestId('catalog-view-active'));
+    await screen.findByText('Laptop');
+
+    await answer();
+    expect(catalogCalls().at(-1)).toContain('isActive=true');
   });
 
   it('toasts archive failures in the CURRENT language after a locale switch (stale t / hard-coded copy)', async () => {
