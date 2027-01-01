@@ -6,14 +6,14 @@
 
 export type GroupableExecution = {
   id?: string;
-  scriptId?: string;
+  scriptId?: string | null;
   scriptName?: string | null;
-  name?: string;
+  name?: string | null;
   startedAt?: string | null;
-  createdAt?: string;
-  stdout?: string;
-  stderr?: string;
-  errorMessage?: string;
+  createdAt?: string | null;
+  stdout?: string | null;
+  stderr?: string | null;
+  errorMessage?: string | null;
 };
 
 export type ScriptRunGroup<T extends GroupableExecution> = {
@@ -67,7 +67,7 @@ const EXCERPT_MAX_CHARS = 140;
  * last non-empty stderr line. Empty string when the run produced nothing.
  */
 export function outputExcerpt(item: GroupableExecution): string {
-  const lastLine = (text?: string) => {
+  const lastLine = (text?: string | null) => {
     if (!text) return '';
     const lines = text.replace(/\\r\\n|\\n/g, '\n').split(/\r?\n/).map(l => l.trim()).filter(Boolean);
     return lines[lines.length - 1] ?? '';

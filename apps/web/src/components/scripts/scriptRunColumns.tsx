@@ -21,7 +21,7 @@ type T = TFunction<'scripts'>;
 function ScriptName({ run, extra, nested }: { run: ScriptExecution; extra?: string; nested: boolean }) {
   const exists = typeof run.scriptIsSystem === 'boolean';
   return (
-    <div className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1">
+    <div className="flex min-w-0 max-w-64 flex-wrap items-center gap-x-2 gap-y-1">
       <span className="min-w-0 wrap-break-word font-medium">
         {exists && run.scriptId ? <EntityLink kind="script" id={run.scriptId} name={run.scriptName} /> : run.scriptName}
       </span>

@@ -547,8 +547,7 @@ const TARGET_GLOBS = [
   // for the first time. A bare fetchWithAuth here would silently no-op a
   // Force-stop click, which is exactly the "did it work?" ambiguity runAction
   // exists to remove.
-  'src/components/scripts/ExecutionHistory.tsx',
-  'src/components/scripts/ExecutionDetails.tsx',
+  'src/components/scripts/useStopRuns.tsx',
   'src/components/scripts/ScriptExecutionsPage.tsx',
   // #4767 review — Cancel run's own POST /automations/runs/:runId/cancel
   // lives inside this component (it has no owning page-level fetch layer),

@@ -34,7 +34,6 @@ const SRC_ROOT = resolve(__dirname, '../..'); // apps/web/src
  */
 const CLIPPED_TABLE_ALLOWLIST = new Set<string>([
   'components/devices/DeviceEffectiveConfigTab.tsx',
-  'components/devices/DeviceScriptHistory.tsx',
 ]);
 
 // An overflow-hidden className string immediately wrapping a min-w-full <table>.

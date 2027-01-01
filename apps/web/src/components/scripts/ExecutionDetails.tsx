@@ -292,212 +292,212 @@ export default function ExecutionDetails({
     : finished ? null : 'waiting';
 
   return (
-      <Dialog open onClose={onClose} title={t('executionDetails.title')} labelledBy="execution-details-title" maxWidth="4xl" className="flex max-h-[90vh] flex-col overflow-hidden">
-        {/* Header */}
-        <div className="flex items-center justify-between border-b px-6 py-4">
-          <div>
-            <h2 id="execution-details-title" className="text-lg font-semibold">{t('executionDetails.title')}</h2>
-            <p className="text-sm text-muted-foreground">{execution.scriptName}</p>
-          </div>
-          <div className="flex items-center gap-2">
-            {onStop && (isStoppable(execution) || isCancelling) && (
-              <button
-                type="button"
-                data-testid="cancel-execution"
-                disabled={isCancelling}
-                onClick={() => onStop(execution)}
-                className="flex h-9 items-center gap-1.5 rounded-md border px-3 text-sm font-medium text-destructive transition hover:bg-destructive/10 disabled:cursor-not-allowed disabled:opacity-50"
-              >
-                {isCancelling ? <Loader2 className="h-4 w-4 animate-spin" /> : <Square className="h-4 w-4" />}
-                {isCancelling ? t('executionHistory.status.cancelling') : t('executionHistory.actions.stop')}
-              </button>
-            )}
+    <Dialog open onClose={onClose} title={t('executionDetails.title')} labelledBy="execution-details-title" maxWidth="4xl" className="flex max-h-[90vh] flex-col overflow-hidden">
+      {/* Header */}
+      <div className="flex items-center justify-between border-b px-6 py-4">
+        <div>
+          <h2 id="execution-details-title" className="text-lg font-semibold">{t('executionDetails.title')}</h2>
+          <p className="text-sm text-muted-foreground">{execution.scriptName}</p>
+        </div>
+        <div className="flex items-center gap-2">
+          {onStop && (isStoppable(execution) || isCancelling) && (
             <button
               type="button"
-              onClick={onClose}
-              aria-label={t('common:actions.close')}
-              className="flex h-8 w-8 items-center justify-center rounded-md hover:bg-muted"
+              data-testid="cancel-execution"
+              disabled={isCancelling}
+              onClick={() => onStop(execution)}
+              className="flex h-9 items-center gap-1.5 rounded-md border px-3 text-sm font-medium text-destructive transition hover:bg-destructive/10 disabled:cursor-not-allowed disabled:opacity-50"
             >
-              <X className="h-5 w-5" />
-            </button>
-          </div>
-        </div>
-
-        {/* Content */}
-        <div className="flex-1 overflow-y-auto p-6 space-y-6">
-          {/* Status Banner */}
-          <div className={cn(
-            'rounded-md p-4',
-            config.bgColor
-          )}>
-            <div className="flex items-center gap-3">
-              <StatusIcon className={cn(
-                'h-6 w-6',
-                config.color,
-                (shownStatus === 'running' || shownStatus === 'cancelling') && 'animate-spin'
-              )} />
-              <div>
-                <p className={cn(
-                  'text-lg font-semibold',
-                  config.color
-                )}>
-                  {known
-                    ? t(/* i18n-dynamic */ `executionDetails.${resolveExecutionStatusLabel(execution.status, execution.cancelState, execution.deviceStatus, execution.deliverBy)}`)
-                    : execution.status}
-                </p>
-                {known && (
-                  <p className="text-sm text-muted-foreground">
-                    {t(/* i18n-dynamic */ `executionDetails.${resolveExecutionStatusDescription(execution.status, execution.deviceStatus, execution.cancelPrevStatus, execution.deliverBy)}`)}
-                  </p>
-                )}
-                <RunExpiry run={execution} timezone={timezone} testId="execution-expiry" />
-                {reason && <p className="mt-1 text-sm wrap-break-word" data-testid="execution-reason">{reason}</p>}
-              </div>
-            </div>
-          </div>
-
-          {record === 'error' && listHasOutput && onReadAgain && (
-            <ReadFailed
-              variant="warning"
-              message={t('executionDetails.partial')}
-              onRetry={onReadAgain}
-              testId="execution-details-partial"
-            />
-          )}
-
-          {/* Metadata Grid */}
-          <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
-            <Fact label={t('common:labels.device')}>
-              <DeviceCell
-                device={{ id: execution.deviceId, name: executionDeviceName(execution), hostname: execution.deviceHostname, status: execution.deviceStatus }}
-                showOrg={false}
-              />
-            </Fact>
-            {execution.deviceOrgId && deviceOrgName && (
-              <Fact label={t('common:labels.organization')}><OrgName orgId={execution.deviceOrgId} name={deviceOrgName} /></Fact>
-            )}
-            {/* #5022 W02 — who decided the run stands beside the run context, never in its place. */}
-            <Fact label={t('executionDetails.fields.runAs')}>
-              <span className="flex flex-wrap items-center gap-1.5">
-                <RunContextChip runAs={execution.runAs} targetSessionId={execution.targetSessionId} />
-                {execution.aiInitiatorKind && (
-                  <AiInitiatorChip
-                    kind={execution.aiInitiatorKind}
-                    loadOrigin={execution.hasAiOrigin && loadOrigin ? () => loadOrigin(execution) : undefined}
-                  />
-                )}
-              </span>
-            </Fact>
-            {(!execution.startedAt || neverRan) && execution.createdAt && (
-              <Fact label={t('executionDetails.fields.requestedAt')}>{runDateTime(execution.createdAt, timezone)}</Fact>
-            )}
-            <Fact label={t('executionDetails.fields.startedAt')}>
-              {execution.startedAt && !neverRan ? runDateTime(execution.startedAt, timezone) : noValue}
-            </Fact>
-            <Fact label={t('executionDetails.fields.duration')}>
-              {neverRan ? (
-                <span className="text-muted-foreground">{t('executionDetails.fields.durationNotRun')}</span>
-              ) : execution.status === 'running' ? (
-                <span className="flex items-center gap-1">
-                  <Loader2 className="h-3 w-3 animate-spin" aria-hidden="true" />
-                  {t('executionDetails.status.running')}
-                </span>
-              ) : seconds !== undefined ? formatDuration(seconds) : noValue}
-            </Fact>
-            <Fact label={t('executionDetails.fields.exitCode')}><ExitCode run={execution} /></Fact>
-            {execution.completedAt && (
-              <Fact label={t('executionDetails.fields.completedAt')}>{runDateTime(execution.completedAt, timezone)}</Fact>
-            )}
-          </div>
-
-          {parameters.length > 0 && (
-            <div className="space-y-2" data-testid="execution-parameters">
-              <h3 className="text-sm font-semibold">{t('executionDetails.fields.parameters')}</h3>
-              <dl className="divide-y rounded-md border text-sm">
-                {parameters.map(([name, value]) => (
-                  <div key={name} className="grid gap-x-4 gap-y-1 px-4 py-2 sm:grid-cols-3">
-                    <dt className="min-w-0 text-muted-foreground wrap-break-word">{name}</dt>
-                    <dd className="min-w-0 whitespace-pre-wrap font-mono wrap-break-word sm:col-span-2">
-                      {value === '' || value === null ? <MissingValue reason="none" /> : typeof value === 'object' ? JSON.stringify(value) : String(value)}
-                    </dd>
-                  </div>
-                ))}
-              </dl>
-            </div>
-          )}
-
-          <RestorePointInline outcome={execution.restorePoint} />
-
-          {/* Output Sections */}
-          <div className="space-y-4">
-            <h3 className="text-sm font-semibold">{t('executionDetails.output.title')}</h3>
-
-            {outputNotice === 'loading' && (
-              <p role="status" className="flex items-center gap-2 rounded-md border p-4 text-sm text-muted-foreground" data-testid="execution-output-loading">
-                <Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" />
-                {t('executionDetails.output.loading')}
-              </p>
-            )}
-            {outputNotice === 'waiting' && (
-              <p className="rounded-md border p-4 text-sm text-muted-foreground" data-testid="execution-output-waiting">
-                {t('executionDetails.output.waiting')}
-              </p>
-            )}
-            {outputNotice === 'error' && (
-              <div role="alert" className="flex flex-wrap items-center gap-3 rounded-md border border-destructive/40 bg-destructive/10 p-4 text-sm text-destructive" data-testid="execution-output-error">
-                <span>{t('executionDetails.output.loadFailed')}</span>
-                {onReadAgain && (
-                  <button type="button" onClick={onReadAgain} className="rounded-md border border-current px-3 py-1 font-medium hover:bg-destructive/10">
-                    {t('common:actions.retry')}
-                  </button>
-                )}
-              </div>
-            )}
-            {(outputNotice === null || execution.stdout) && (
-              <OutputSection
-                title={t('executionDetails.output.stdout')}
-                content={execution.stdout}
-                icon={Terminal}
-                defaultOpen={true}
-                purgedNote={purgedNote}
-              />
-            )}
-            {(outputNotice === null || execution.stderr) && (
-              <OutputSection
-                title={t('executionDetails.output.stderr')}
-                content={execution.stderr}
-                icon={AlertOctagon}
-                defaultOpen={!!execution.stderr}
-                variant="error"
-                purgedNote={purgedNote}
-              />
-            )}
-          </div>
-
-          <CustomFieldWriteSummarySection result={execution.customFieldResult} />
-        </div>
-
-        {/* Footer */}
-        <div className="flex items-center justify-end gap-3 border-t px-6 py-4">
-          {onRunAgain && (
-            <button
-              type="button"
-              data-testid="execution-run-again"
-              onClick={() => onRunAgain(execution)}
-              className="inline-flex h-10 items-center gap-1.5 rounded-md border px-4 text-sm font-medium transition hover:bg-muted"
-            >
-              <RotateCcw className="h-4 w-4" />
-              {t('executionDetails.actions.runAgain')}
+              {isCancelling ? <Loader2 className="h-4 w-4 animate-spin" /> : <Square className="h-4 w-4" />}
+              {isCancelling ? t('executionHistory.status.cancelling') : t('executionHistory.actions.stop')}
             </button>
           )}
           <button
             type="button"
             onClick={onClose}
-            className="h-10 rounded-md border px-4 text-sm font-medium text-muted-foreground transition hover:text-foreground"
+            aria-label={t('common:actions.close')}
+            className="flex h-8 w-8 items-center justify-center rounded-md hover:bg-muted"
           >
-            {t('common:actions.close')}
+            <X className="h-5 w-5" />
           </button>
         </div>
-      </Dialog>
+      </div>
+
+      {/* Content */}
+      <div className="flex-1 overflow-y-auto p-6 space-y-6">
+        {/* Status Banner */}
+        <div className={cn(
+          'rounded-md p-4',
+          config.bgColor
+        )}>
+          <div className="flex items-center gap-3">
+            <StatusIcon className={cn(
+              'h-6 w-6',
+              config.color,
+              (shownStatus === 'running' || shownStatus === 'cancelling') && 'animate-spin'
+            )} />
+            <div>
+              <p className={cn(
+                'text-lg font-semibold',
+                config.color
+              )}>
+                {known
+                  ? t(/* i18n-dynamic */ `executionDetails.${resolveExecutionStatusLabel(execution.status, execution.cancelState, execution.deviceStatus, execution.deliverBy)}`)
+                  : execution.status}
+              </p>
+              {known && (
+                <p className="text-sm text-muted-foreground">
+                  {t(/* i18n-dynamic */ `executionDetails.${resolveExecutionStatusDescription(execution.status, execution.deviceStatus, execution.cancelPrevStatus, execution.deliverBy)}`)}
+                </p>
+              )}
+              <RunExpiry run={execution} timezone={timezone} testId="execution-expiry" />
+              {reason && <p className="mt-1 text-sm wrap-break-word" data-testid="execution-reason">{reason}</p>}
+            </div>
+          </div>
+        </div>
+
+        {record === 'error' && listHasOutput && onReadAgain && (
+          <ReadFailed
+            variant="warning"
+            message={t('executionDetails.partial')}
+            onRetry={onReadAgain}
+            testId="execution-details-partial"
+          />
+        )}
+
+        {/* Metadata Grid */}
+        <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
+          <Fact label={t('common:labels.device')}>
+            <DeviceCell
+              device={{ id: execution.deviceId, name: executionDeviceName(execution), hostname: execution.deviceHostname, status: execution.deviceStatus }}
+              showOrg={false}
+            />
+          </Fact>
+          {execution.deviceOrgId && deviceOrgName && (
+            <Fact label={t('common:labels.organization')}><OrgName orgId={execution.deviceOrgId} name={deviceOrgName} /></Fact>
+          )}
+          {/* #5022 W02 — who decided the run stands beside the run context, never in its place. */}
+          <Fact label={t('executionDetails.fields.runAs')}>
+            <span className="flex flex-wrap items-center gap-1.5">
+              <RunContextChip runAs={execution.runAs} targetSessionId={execution.targetSessionId} />
+              {execution.aiInitiatorKind && (
+                <AiInitiatorChip
+                  kind={execution.aiInitiatorKind}
+                  loadOrigin={execution.hasAiOrigin && loadOrigin ? () => loadOrigin(execution) : undefined}
+                />
+              )}
+            </span>
+          </Fact>
+          {(!execution.startedAt || neverRan) && execution.createdAt && (
+            <Fact label={t('executionDetails.fields.requestedAt')}>{runDateTime(execution.createdAt, timezone)}</Fact>
+          )}
+          <Fact label={t('executionDetails.fields.startedAt')}>
+            {execution.startedAt && !neverRan ? runDateTime(execution.startedAt, timezone) : noValue}
+          </Fact>
+          <Fact label={t('executionDetails.fields.duration')}>
+            {neverRan ? (
+              <span className="text-muted-foreground">{t('executionDetails.fields.durationNotRun')}</span>
+            ) : execution.status === 'running' ? (
+              <span className="flex items-center gap-1">
+                <Loader2 className="h-3 w-3 animate-spin" aria-hidden="true" />
+                {t('executionDetails.status.running')}
+              </span>
+            ) : seconds !== undefined ? formatDuration(seconds) : noValue}
+          </Fact>
+          <Fact label={t('executionDetails.fields.exitCode')}><ExitCode run={execution} /></Fact>
+          {execution.completedAt && (
+            <Fact label={t('executionDetails.fields.completedAt')}>{runDateTime(execution.completedAt, timezone)}</Fact>
+          )}
+        </div>
+
+        {parameters.length > 0 && (
+          <div className="space-y-2" data-testid="execution-parameters">
+            <h3 className="text-sm font-semibold">{t('executionDetails.fields.parameters')}</h3>
+            <dl className="divide-y rounded-md border text-sm">
+              {parameters.map(([name, value]) => (
+                <div key={name} className="grid gap-x-4 gap-y-1 px-4 py-2 sm:grid-cols-3">
+                  <dt className="min-w-0 text-muted-foreground wrap-break-word">{name}</dt>
+                  <dd className="min-w-0 whitespace-pre-wrap font-mono wrap-break-word sm:col-span-2">
+                    {value === '' || value === null ? <MissingValue reason="none" /> : typeof value === 'object' ? JSON.stringify(value) : String(value)}
+                  </dd>
+                </div>
+              ))}
+            </dl>
+          </div>
+        )}
+
+        <RestorePointInline outcome={execution.restorePoint} />
+
+        {/* Output Sections */}
+        <div className="space-y-4">
+          <h3 className="text-sm font-semibold">{t('executionDetails.output.title')}</h3>
+
+          {outputNotice === 'loading' && (
+            <p role="status" className="flex items-center gap-2 rounded-md border p-4 text-sm text-muted-foreground" data-testid="execution-output-loading">
+              <Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" />
+              {t('executionDetails.output.loading')}
+            </p>
+          )}
+          {outputNotice === 'waiting' && (
+            <p className="rounded-md border p-4 text-sm text-muted-foreground" data-testid="execution-output-waiting">
+              {t('executionDetails.output.waiting')}
+            </p>
+          )}
+          {outputNotice === 'error' && (
+            <div role="alert" className="flex flex-wrap items-center gap-3 rounded-md border border-destructive/40 bg-destructive/10 p-4 text-sm text-destructive" data-testid="execution-output-error">
+              <span>{t('executionDetails.output.loadFailed')}</span>
+              {onReadAgain && (
+                <button type="button" onClick={onReadAgain} className="rounded-md border border-current px-3 py-1 font-medium hover:bg-destructive/10">
+                  {t('common:actions.retry')}
+                </button>
+              )}
+            </div>
+          )}
+          {(outputNotice === null || execution.stdout) && (
+            <OutputSection
+              title={t('executionDetails.output.stdout')}
+              content={execution.stdout}
+              icon={Terminal}
+              defaultOpen={true}
+              purgedNote={purgedNote}
+            />
+          )}
+          {(outputNotice === null || execution.stderr) && (
+            <OutputSection
+              title={t('executionDetails.output.stderr')}
+              content={execution.stderr}
+              icon={AlertOctagon}
+              defaultOpen={!!execution.stderr}
+              variant="error"
+              purgedNote={purgedNote}
+            />
+          )}
+        </div>
+
+        <CustomFieldWriteSummarySection result={execution.customFieldResult} />
+      </div>
+
+      {/* Footer */}
+      <div className="flex items-center justify-end gap-3 border-t px-6 py-4">
+        {onRunAgain && (
+          <button
+            type="button"
+            data-testid="execution-run-again"
+            onClick={() => onRunAgain(execution)}
+            className="inline-flex h-10 items-center gap-1.5 rounded-md border px-4 text-sm font-medium transition hover:bg-muted"
+          >
+            <RotateCcw className="h-4 w-4" />
+            {t('executionDetails.actions.runAgain')}
+          </button>
+        )}
+        <button
+          type="button"
+          onClick={onClose}
+          className="h-10 rounded-md border px-4 text-sm font-medium text-muted-foreground transition hover:text-foreground"
+        >
+          {t('common:actions.close')}
+        </button>
+      </div>
+    </Dialog>
   );
 }
