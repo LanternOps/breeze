@@ -6,6 +6,7 @@ type Props = {
   value: boolean | undefined;
   onChange: (value: boolean | undefined) => void;
   className?: string;
+  disabled?: boolean;
 };
 
 /**
@@ -13,12 +14,13 @@ type Props = {
  * value, `false` included, takes the choice away from the organizations, so
  * "not set" is an option of its own.
  */
-export default function OrgChoiceSelect({ id, value, onChange, className = '' }: Props) {
+export default function OrgChoiceSelect({ id, value, onChange, className = '', disabled = false }: Props) {
   const { t } = useTranslation('settings');
   return (
     <select
       id={id}
       data-testid={id}
+      disabled={disabled}
       value={value === undefined ? '' : value ? 'yes' : 'no'}
       onChange={e => onChange(e.target.value === '' ? undefined : e.target.value === 'yes')}
       className={`h-10 w-full rounded-md border bg-background px-3 text-sm ${className}`}

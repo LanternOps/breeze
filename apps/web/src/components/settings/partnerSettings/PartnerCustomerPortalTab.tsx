@@ -1,9 +1,10 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useMemo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { fetchWithAuth } from '@/stores/auth';
 import { PortalAccessPolicyForm } from '../portalAccess/PortalAccessPolicyForm';
 import { GoogleDomainsStatus } from '../portalAccess/GoogleDomainsStatus';
 import type { PortalAccessRequestSummary } from '../portalAccess/types';
+import { useFormLocked } from './formLock';
 import { usePortalAccessPolicyDraft } from './units/portalAccessPolicyUnit';
 import { OrgName } from '../OrgName';
 import { SortedList } from '../SortedList';
@@ -97,6 +98,9 @@ export default function PartnerCustomerPortalTab() {
   const { t } = useTranslation('settings');
   const { slice, setDraft, retry } = usePortalAccessPolicyDraft();
   const value = slice.draft;
+  const locked = useFormLocked();
+  const stored = value?.view;
+  const view = useMemo(() => (stored && locked ? { ...stored, canEdit: false } : stored), [stored, locked]);
 
   return (
     <div className="space-y-6" data-testid="partner-customer-portal-tab">
@@ -114,13 +118,13 @@ export default function PartnerCustomerPortalTab() {
         {slice.status !== 'error' && !value && (
           <p className="text-sm text-muted-foreground">{t('portalAccessPolicy.loading')}</p>
         )}
-        {value && (
+        {value && view && (
           <PortalAccessPolicyForm
-            view={value.view}
+            view={view}
             draft={value.draft}
             onChange={(next) => setDraft((prev) => ({ ...prev, draft: next }))}
             onInvalidChange={(hoursInvalid) => setDraft((prev) => (prev.hoursInvalid === hoursInvalid ? prev : { ...prev, hoursInvalid }))}
-            googleSlot={<GoogleDomainsStatus view={value.view} draft={value.draft} />}
+            googleSlot={<GoogleDomainsStatus view={view} draft={value.draft} />}
           />
         )}
       </section>
