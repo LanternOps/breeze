@@ -254,20 +254,70 @@ describe('the devices on /partner', () => {
     expect(screen.queryByTestId(`${LIST}-bulk-action-deploy-software`)).toBeNull();
   });
 
-  it('offers the scripts of every organization while the header names none', async () => {
-    serveDeviceList(
-      vi.mocked(fetchWithAuth),
-      () => ({ rows: [summary(1, { orgId: ORG_A }), summary(2, { orgId: 'cccccccc-0000-4000-8000-000000000001' })], total: 2 }),
-      (url) => json({ data: url.startsWith('/partner/dashboard') ? CUSTOMERS : [] }),
-    );
-    render(<PartnerDashboard />);
-    await screen.findByTestId(`${LIST}-table`);
+  describe('the scripts that are offered while the header names another organization', () => {
+    const ORG_C = 'cccccccc-0000-4000-8000-000000000001';
     const scriptReads = () => vi.mocked(fetchWithAuth).mock.calls.filter(([url]) => String(url).startsWith('/scripts?'));
-    fireEvent.click(screen.getByTestId(`${LIST}-table-select-agent:${uuid(1)}`));
-    fireEvent.click(screen.getByTestId(`${LIST}-table-select-agent:${uuid(2)}`));
-    fireEvent.click(await screen.findByTestId(`${LIST}-bulk-action-run-script`));
-    await waitFor(() => expect(scriptReads()).toHaveLength(1));
-    expect(scriptReads()[0]![0]).not.toContain('orgId=');
+    const open = async (orgIds: string[], eligibleIds: string[] = []) => {
+      useOrgStore.setState({ currentOrgId: ORG_B, allOrgs: false } as never);
+      const counts = { 'run-script': { eligible: eligibleIds.length, overCap: false, blockReason: null } };
+      serveDeviceList(
+        vi.mocked(fetchWithAuth),
+        () => ({ rows: orgIds.map((orgId, i) => summary(i + 1, { orgId })), total: Math.max(orgIds.length, eligibleIds.length) }),
+        (url, body) => {
+          if (url !== '/devices/query/targets') return json({ data: url.startsWith('/partner/dashboard') ? CUSTOMERS : [] });
+          return (body as { countOnly?: boolean }).countOnly
+            ? json({ counts })
+            : json({ eligibleIds, eligibleCount: eligibleIds.length, maxTargets: 500, overCap: false, blockReason: null, skipped: {}, deviceReportedFields: [] });
+        },
+      );
+      render(<PartnerDashboard />);
+      await screen.findByTestId(`${LIST}-table`);
+    };
+    const tick = (n: number) => fireEvent.click(screen.getByTestId(`${LIST}-table-select-agent:${uuid(n)}`));
+    const runTicked = async () => fireEvent.click(await screen.findByTestId(`${LIST}-bulk-action-run-script`));
+    const runAllMatching = async () => {
+      fireEvent.click(screen.getByTestId(`${LIST}-table-select-page`));
+      fireEvent.click(await screen.findByTestId(`${LIST}-select-all-matching`));
+      const run = await screen.findByTestId(`${LIST}-bulk-action-run-script`);
+      await waitFor(() => expect(run).not.toHaveAttribute('aria-disabled'));
+      fireEvent.click(run);
+      fireEvent.click(await screen.findByTestId(`${LIST}-matching-confirm-button`));
+    };
+
+    it('are those of the one organization whose devices are ticked', async () => {
+      await open([ORG_A, ORG_A, ORG_C]);
+      tick(1);
+      tick(2);
+      await runTicked();
+      await waitFor(() => expect(scriptReads()).toHaveLength(1));
+      expect(scriptReads()[0]![0]).toContain(`orgId=${ORG_A}`);
+    });
+
+    it('are those of every organization for ticked devices of more than one', async () => {
+      await open([ORG_A, ORG_C]);
+      tick(1);
+      tick(2);
+      await runTicked();
+      await waitFor(() => expect(scriptReads()).toHaveLength(1));
+      expect(scriptReads()[0]![0]).not.toContain('orgId=');
+      expect(scriptReads()[0]![1]).toMatchObject({ skipOrgIdInjection: true });
+    });
+
+    it('are those of the organization of the device whose row was used', async () => {
+      await open([ORG_A, ORG_C]);
+      fireEvent.click(within(screen.getByTestId(`${LIST}-table`)).getByTestId(`${LIST}-menu-agent:${uuid(2)}`));
+      fireEvent.click(await screen.findByTestId(`${LIST}-action-run-script-agent:${uuid(2)}`));
+      await waitFor(() => expect(scriptReads()).toHaveLength(1));
+      expect(scriptReads()[0]![0]).toContain(`orgId=${ORG_C}`);
+    });
+
+    it('stay those of the header for all matching devices when one of them was never shown', async () => {
+      await open([ORG_A], [uuid(1), uuid(9)]);
+      await runAllMatching();
+      await waitFor(() => expect(scriptReads()).toHaveLength(1));
+      expect(scriptReads()[0]![0]).not.toContain('orgId=');
+      expect(scriptReads()[0]![1]?.skipOrgIdInjection).not.toBe(true);
+    });
   });
 
   it('runs a script on every matching device: also one that no page showed, and not the unticked one', async () => {

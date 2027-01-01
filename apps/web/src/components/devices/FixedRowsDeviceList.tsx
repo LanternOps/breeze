@@ -2,9 +2,9 @@ import { useMemo } from 'react';
 import { LOCK_MIN_AGENT_VERSION } from '@breeze/shared';
 import type { DeviceRow } from '@/lib/deviceList/types';
 import { HostedDeviceList, type HostedDeviceListProps } from './DevicesPage';
-import type { DeviceListViewProps } from './list/DeviceListView';
 
-interface FixedRowsDeviceListProps extends HostedDeviceListProps {
+interface FixedRowsDeviceListProps extends Omit<HostedDeviceListProps, 'list'> {
+  list: Omit<HostedDeviceListProps['list'], 'staticRows'>;
   /** Every device of the list, in its order. They are read again by the page, in `onDevicesChanged`. */
   rows: DeviceRow[];
 }
@@ -25,7 +25,5 @@ const leaveVersionToTheServer = (row: DeviceRow): DeviceRow =>
  */
 export function FixedRowsDeviceList({ rows, list, ...hosted }: FixedRowsDeviceListProps) {
   const staticRows = useMemo(() => rows.map(leaveVersionToTheServer), [rows]);
-  // `HostedDeviceListProps` does not name `staticRows`, but the host's settings go to the list as they are.
-  const fixed: HostedDeviceListProps['list'] & Pick<DeviceListViewProps, 'staticRows'> = { ...list, staticRows };
-  return <HostedDeviceList {...hosted} list={fixed} />;
+  return <HostedDeviceList {...hosted} list={{ ...list, staticRows }} />;
 }
