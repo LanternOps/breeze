@@ -11,6 +11,7 @@ export * from './deviceOptions';
 export * from './agentHealth';
 export * from './scriptAdmission';
 export * from './softwareInventoryObservation';
+export * from './softwareListAnswers';
 export * from './softwareRemoval';
 export * from './scriptProposals';
 export * from './scriptRunGroupPreview';
@@ -1133,7 +1134,11 @@ export type {
   SoftwareTitleKey,
   SoftwareTitleBulkAction,
   SoftwareTitleBulkCode,
+  SoftwareApproveFacts,
+  SoftwareTitleAlsoAllowed,
   SoftwareTitleApproval,
+  SoftwareTitleApproveSkipCode,
+  SoftwareTitleSwitchedOffList,
   SoftwareTitleApprovalCounts,
   SoftwareTitleCoveringRule,
   SoftwareTitleStillCovered,

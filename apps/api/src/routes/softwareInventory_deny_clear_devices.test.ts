@@ -312,7 +312,7 @@ describe('software inventory routes', () => {
       // Site-ceiling gate contract §3/finding 2.
       const denySetArg = (denySetSpy.mock.calls as any[])[0][0];
       expect(denySetArg.approvalGeneration).toBeDefined();
-      expect(denySetArg.rules.software).toEqual([{ name: 'BadApp' }, { name: 'AnotherBadApp' }]);
+      expect(denySetArg.rules.software).toEqual([{ name: 'BadApp' }, { name: 'AnotherBadApp', since: expect.any(String) }]);
     });
 
     it('deny keeps its response shape and takes the title off the Default Allowlist', async () => {
@@ -344,7 +344,7 @@ describe('software inventory routes', () => {
       const allowRules = (allowSetSpy.mock.calls as any[])[0][0].rules;
       expect(allowRules.software).toEqual([{ name: 'Firefox' }]);
       const blockRules = (blockSetSpy.mock.calls as any[])[0][0].rules;
-      expect(blockRules.software).toEqual([{ name: 'BadApp' }, { name: 'Chrome', vendor: 'Google' }]);
+      expect(blockRules.software).toEqual([{ name: 'BadApp' }, { name: 'Chrome', vendor: 'Google', since: expect.any(String) }]);
     });
 
     it('rejects missing softwareName', async () => {
