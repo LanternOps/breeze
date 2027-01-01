@@ -1796,16 +1796,14 @@
       "allTypes": "Tous types",
       "allRisks": "Tous les risques",
       "allStatuses": "Tous les statuts",
-      "searchPage": "Rechercher dans les chemins de fichiers de cette page",
+      "searchAll": "Rechercher dans les chemins et les dispositifs de tous les constats",
       "ofScan": "Uniquement les constats trouvés en premier par l’analyse {{scan}}",
       "allScans": "Afficher les constats de toutes les analyses"
     },
     "actions": {
-      "remediateSelected": "Assainissement ({{count}})",
+      "remediate": "Assainissement",
       "acceptRiskTitle": "Acceptez le risque",
-      "accept": "Accepter",
-      "markFalsePositiveTitle": "Marque faux positif",
-      "fp": "FP"
+      "markFalsePositiveTitle": "Marque faux positif"
     },
     "mayNotRun": "Vous n’avez pas l’autorisation d’exécuter des actions sur les dispositifs et ne pouvez donc ni lancer d’analyse ni modifier des constats.",
     "table": {
@@ -1816,8 +1814,7 @@
       "confidence": "Confiance",
       "status": "Statut",
       "device": "Dispositif",
-      "lastSeen": "Dernière détection",
-      "actions": "Actions"
+      "lastSeen": "Dernière détection"
     },
     "empty": {
       "neverScannedTitle": "Rien n'a encore été analysé",
@@ -1830,12 +1827,8 @@
       "cleanDescription": "Les analyses terminées n'ont rien trouvé qui corresponde à leurs classes de détection.",
       "scansUnknown": "Il n'y a aucun constat, et Breeze n'a pas pu vérifier si une analyse a été exécutée",
       "goToScans": "Aller aux analyses",
-      "noSearchMatches": "Aucun constat de cette page ne correspond à votre recherche."
-    },
-    "pagination": {
-      "showingSearch": "Affichage de {{visible}} sur {{pageCount}} sur cette page ({{total}} au total)",
-      "showingTotal": "Affichage de {{visible}} résultats sur {{total}}",
-      "pageOf": "Page {{page}} de {{totalPages}}"
+      "searched": "Aucun constat ne contient « {{search}} » dans le chemin du fichier ni dans le nom du dispositif. Les filtres actifs s’appliquent également.",
+      "clearSearch": "Effacer la recherche et les filtres"
     },
     "toasts": {
       "riskAccepted": "Risque accepté",
@@ -1862,6 +1855,11 @@
       "newPolicy": "Nouvelle politique",
       "saving": "Enregistrement...",
       "update": "Mettre à jour"
+    },
+    "access": {
+      "noPermission": "Vous n’avez pas l’autorisation de modifier les dispositifs et ne pouvez donc ni créer, ni modifier, ni supprimer de politiques de balayage.",
+      "partnerWide": "Cette politique s’applique à toutes les organisations. Seule une personne disposant d’un accès partenaire complet peut la modifier.",
+      "schedule": "Pour activer une politique planifiée, il faut l’autorisation d’exécuter des actions sur les dispositifs."
     },
     "form": {
       "editPolicy": "Modifier la politique",
@@ -1892,8 +1890,7 @@
       "name": "Nom",
       "detectionClasses": "Classes de détection",
       "schedule": "Calendrier",
-      "active": "Active",
-      "actions": "Actions"
+      "active": "Active"
     },
     "empty": "Pas encore de politiques. Créez-en un pour commencer.",
     "badges": {
@@ -3435,7 +3432,6 @@
     },
     "a11y": {
       "editPolicy": "Modifier la stratégie {{name}}",
-      "deletePolicy": "Supprimer la stratégie {{name}}",
       "togglePolicyActive": "Active : {{name}}"
     }
   },

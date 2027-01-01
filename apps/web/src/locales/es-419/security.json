@@ -1796,16 +1796,14 @@
       "allTypes": "Todos los tipos",
       "allRisks": "Todos los riesgos",
       "allStatuses": "Todos los estados",
-      "searchPage": "Buscar en las rutas de archivo de esta página",
+      "searchAll": "Buscar en las rutas y los dispositivos de todos los hallazgos",
       "ofScan": "Solo los hallazgos que el escaneo {{scan}} encontró primero",
       "allScans": "Mostrar los hallazgos de todos los escaneos"
     },
     "actions": {
-      "remediateSelected": "Remediar ({{count}})",
+      "remediate": "Remediar",
       "acceptRiskTitle": "Aceptar el riesgo",
-      "accept": "Aceptar",
-      "markFalsePositiveTitle": "Marcar falso positivo",
-      "fp": "FP"
+      "markFalsePositiveTitle": "Marcar falso positivo"
     },
     "mayNotRun": "No tiene permiso para ejecutar acciones en los dispositivos, por lo que no puede iniciar escaneos ni cambiar hallazgos.",
     "table": {
@@ -1816,8 +1814,7 @@
       "confidence": "Confianza",
       "status": "Estado",
       "device": "Dispositivo",
-      "lastSeen": "Visto por última vez",
-      "actions": "Acciones"
+      "lastSeen": "Visto por última vez"
     },
     "empty": {
       "neverScannedTitle": "Aún no se ha escaneado nada",
@@ -1830,12 +1827,8 @@
       "cleanDescription": "Los escaneos terminados no encontraron nada que coincida con sus clases de detección.",
       "scansUnknown": "No hay hallazgos y Breeze no pudo comprobar si se ha ejecutado un escaneo",
       "goToScans": "Ir a los escaneos",
-      "noSearchMatches": "Ningún resultado en esta página coincide con su búsqueda."
-    },
-    "pagination": {
-      "showingSearch": "Mostrando {{visible}} de {{pageCount}} en esta página ({{total}} en total)",
-      "showingTotal": "Mostrando {{visible}} de los hallazgos de {{total}}",
-      "pageOf": "Página {{page}} de {{totalPages}}"
+      "searched": "Ningún hallazgo contiene “{{search}}” en la ruta del archivo ni en el nombre del dispositivo. Los filtros activos también se aplican.",
+      "clearSearch": "Borrar búsqueda y filtros"
     },
     "toasts": {
       "riskAccepted": "Riesgo aceptado",
@@ -1862,6 +1855,11 @@
       "newPolicy": "Nueva política",
       "saving": "Guardando...",
       "update": "Actualizar"
+    },
+    "access": {
+      "noPermission": "No tiene permiso para modificar dispositivos, por lo que no puede crear, cambiar ni eliminar políticas de escaneo.",
+      "partnerWide": "Esta política se aplica a todas las organizaciones. Solo alguien con acceso completo de socio puede cambiarla.",
+      "schedule": "Para activar una política con programación se necesita permiso para ejecutar acciones en los dispositivos."
     },
     "form": {
       "editPolicy": "Editar política",
@@ -1892,8 +1890,7 @@
       "name": "Nombre",
       "detectionClasses": "Clases de detección",
       "schedule": "Cronograma",
-      "active": "Activo",
-      "actions": "Acciones"
+      "active": "Activo"
     },
     "empty": "Aún no hay políticas. Cree uno para comenzar.",
     "badges": {
@@ -3435,7 +3432,6 @@
     },
     "a11y": {
       "editPolicy": "Editar la política {{name}}",
-      "deletePolicy": "Eliminar la política {{name}}",
       "togglePolicyActive": "Activa: {{name}}"
     }
   },

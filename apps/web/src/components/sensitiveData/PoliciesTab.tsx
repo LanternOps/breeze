@@ -1,6 +1,6 @@
 import '@/lib/i18n';
 import { useRef, useState } from 'react';
-import { Layers, Plus, Pencil, Trash2, Globe } from 'lucide-react';
+import { Plus } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 import { fetchWithAuth, handleSessionExpired } from '../../stores/auth';
 import { runAction, handleActionError, ActionError } from '@/lib/runAction';
@@ -8,7 +8,7 @@ import { useOrgStore } from '../../stores/orgStore';
 import { useDefaultOwnerScope } from '@/hooks/useDefaultOwnerScope';
 import { useDefaultTimezone } from '@/hooks/useDefaultTimezone';
 import { nextCronOccurrenceAt } from '@breeze/shared';
-import { DETECTION_CLASSES, DATA_TYPE_COLORS } from './constants';
+import { DETECTION_CLASSES } from './constants';
 import { useSensitiveDataLabels } from './useSensitiveDataLabels';
 import SensitiveDataAccessDenied from './SensitiveDataAccessDenied';
 import { formatDateTime } from '@/lib/dateTimeFormat';
@@ -16,21 +16,10 @@ import { ConfirmDialog } from '../shared/ConfirmDialog';
 import { useUnsavedForm } from '../settings/unsavedForms';
 import { showToast } from '../shared/Toast';
 import { rowsIn } from '../security/readListBody';
-import { ReadRegion, readBody, useRead } from '../shared/states';
-
-type Policy = {
-  id: string;
-  // null = partner-wide ("All organizations") policy (#2131)
-  orgId: string | null;
-  partnerId?: string | null;
-  name: string;
-  scope: Record<string, unknown>;
-  detectionClasses: unknown;
-  schedule: Record<string, unknown> | null;
-  isActive: boolean;
-  createdAt: string | null;
-  updatedAt: string | null;
-};
+import { ObjectList } from '../shared/list/ObjectList';
+import type { ActionTargets, ObjectAction } from '../shared/list/types';
+import { EmptyState, ReadRegion, readBody, useRead } from '../shared/states';
+import { policyColumns, usePolicyAccess, type Policy } from './policyColumns';
 
 type FormState = {
   name: string;
@@ -68,6 +57,7 @@ const defaultForm: FormState = {
 export default function PoliciesTab() {
   const { t } = useTranslation('security');
   const { dataTypeLabel } = useSensitiveDataLabels();
+  const access = usePolicyAccess();
   // Why the last change was refused; a failed read is said in the list's place.
   const [error, setError] = useState<string>();
 
@@ -196,10 +186,6 @@ export default function PoliciesTab() {
     }
   };
 
-  const handleDelete = (policy: Policy) => {
-    setDeleteTarget(policy);
-  };
-
   const handleConfirmDelete = async () => {
     if (!deleteTarget) return;
     setDeleting(true);
@@ -252,6 +238,25 @@ export default function PoliciesTab() {
     }
   };
 
+  const columns = policyColumns({ t, dataTypeLabel, refusalOf: access.toggleRefusal, mayWrite: access.mayWrite, onToggle: handleToggleActive });
+  const rowActions = (policies: Policy[]): ObjectAction<Policy, unknown>[] => {
+    const act = (open: (policy: Policy) => void) => async (targets: ActionTargets<unknown>) => {
+      const policy = targets.mode === 'ids' ? policies.find(({ id }) => id === targets.ids[0]) : undefined;
+      if (policy) open(policy);
+    };
+    return [
+      {
+        id: 'edit', label: t('common:actions.edit'), primary: true, permission: 'devices:write', surfaces: ['row'],
+        accessibleName: (policy) => t('sensitiveDataLabels.a11y.editPolicy', { name: policy.name }),
+        appliesTo: access.changeable, run: act(openEdit),
+      },
+      {
+        id: 'delete', label: t('sensitiveDataPoliciesTab.deleteDialog.confirm'), permission: 'devices:write', surfaces: ['row'],
+        confirm: 'destructive', appliesTo: access.changeable, run: act(setDeleteTarget),
+      },
+    ];
+  };
+
   if (read.error?.kind === 'forbidden') return <SensitiveDataAccessDenied />;
 
   const cronZone = editingId ? form.scheduleTimezone || 'UTC' : defaultTimezone;
@@ -260,7 +265,7 @@ export default function PoliciesTab() {
   return (
     <>
     <div className="space-y-4">
-      <div className="flex items-center justify-between">
+      <div className="flex flex-wrap items-center justify-between gap-2">
         <div>
           <h2 className="text-lg font-semibold">
             {t('sensitiveDataPoliciesTab.heading', { defaultValue: 'Scan Policies' })}
@@ -269,14 +274,17 @@ export default function PoliciesTab() {
             {t('sensitiveDataPoliciesTab.description')}
           </p>
         </div>
-        <button
-          type="button"
-          onClick={openCreate}
-          className="inline-flex h-9 items-center gap-2 rounded-md bg-primary px-4 text-sm font-medium text-primary-foreground hover:opacity-90"
-        >
-          <Plus className="h-4 w-4" /> {t('sensitiveDataPoliciesTab.actions.newPolicy', { defaultValue: 'New Policy' })}
-        </button>
+        {access.mayWrite && (
+          <button
+            type="button"
+            onClick={openCreate}
+            className="inline-flex h-9 items-center gap-2 rounded-md bg-primary px-4 text-sm font-medium text-primary-foreground hover:opacity-90"
+          >
+            <Plus className="h-4 w-4" /> {t('sensitiveDataPoliciesTab.actions.newPolicy', { defaultValue: 'New Policy' })}
+          </button>
+        )}
       </div>
+      {access.refused && <p className="text-sm text-muted-foreground">{t('sensitiveDataPoliciesTab.access.noPermission')}</p>}
 
       {error && (
         <div className="rounded-md border border-destructive/40 bg-destructive/10 px-3 py-2 text-sm text-destructive">{error}</div>
@@ -453,134 +461,20 @@ export default function PoliciesTab() {
         testId="sensitive-policies"
       >
         {(policies) => (
-      <div className="overflow-x-auto rounded-lg border">
-        <table className="min-w-full divide-y">
-          <thead className="bg-muted/40">
-            <tr className="text-left text-xs font-semibold uppercase tracking-wide text-muted-foreground">
-              <th className="px-4 py-3">{t('sensitiveDataPoliciesTab.table.name', { defaultValue: 'Name' })}</th>
-              <th className="px-4 py-3">{t('sensitiveDataPoliciesTab.table.detectionClasses', { defaultValue: 'Detection Classes' })}</th>
-              <th className="px-4 py-3">{t('sensitiveDataPoliciesTab.table.schedule', { defaultValue: 'Schedule' })}</th>
-              <th className="px-4 py-3">{t('sensitiveDataPoliciesTab.table.active', { defaultValue: 'Active' })}</th>
-              <th className="px-4 py-3 text-right">{t('sensitiveDataPoliciesTab.table.actions', { defaultValue: 'Actions' })}</th>
-            </tr>
-          </thead>
-          <tbody className="divide-y">
-            {policies.length === 0 && (
-              <tr>
-                <td colSpan={5} className="px-4 py-8 text-center text-sm text-muted-foreground">
-                  {t('sensitiveDataPoliciesTab.empty', {
-                    defaultValue: 'No policies yet. Create one to get started.',
-                  })}
-                </td>
-              </tr>
-            )}
-            {policies.map((policy) => {
-              const classes = Array.isArray(policy.detectionClasses) ? policy.detectionClasses as string[] : [];
-              const schedule = policy.schedule as Record<string, unknown> | null;
-              const scheduleLabel = schedule?.type === 'interval'
-                ? t('sensitiveDataPoliciesTab.schedule.everyMinutes', {
-                    defaultValue: 'Every {{minutes}}m',
-                    minutes: schedule.intervalMinutes,
-                  })
-                : schedule?.type === 'cron'
-                  ? `${String(schedule.cron ?? 'cron')} (${
-                      typeof schedule.timezone === 'string' && schedule.timezone ? schedule.timezone : 'UTC'
-                    })`
-                  : t('sensitiveDataPoliciesTab.schedule.manual', { defaultValue: 'Manual' });
-              const schedulePaused = schedule?.enabled === false
-                && (schedule.type === 'interval' || schedule.type === 'cron');
-
-              return (
-                <tr key={policy.id} className="text-sm hover:bg-muted/20">
-                  <td className="px-4 py-3 font-medium">
-                    <div className="flex items-center gap-2">
-                      <span>{policy.name}</span>
-                      {policy.orgId === null && (
-                        <span
-                          className="inline-flex items-center gap-1 rounded-full border border-primary/30 bg-primary/10 px-2 py-0.5 text-xs font-medium text-primary"
-                          title={t('sensitiveDataPoliciesTab.badges.partnerWideTitle', {
-                            defaultValue:
-                              'Partner-wide policy — scans devices in every organization',
-                          })}
-                          data-testid="sensitive-policy-partner-wide-badge"
-                        >
-                          <Layers className="h-3 w-3" />
-                          {t('sensitiveDataPoliciesTab.badges.allOrgs', { defaultValue: 'All orgs' })}
-                        </span>
-                      )}
-                    </div>
-                  </td>
-                  <td className="px-4 py-3">
-                    <div className="flex flex-wrap gap-1">
-                      {classes.map((cls) => (
-                        <span
-                          key={cls}
-                          className={`inline-flex items-center rounded-full border px-2 py-0.5 text-xs font-medium ${DATA_TYPE_COLORS[cls] ?? ''}`}
-                        >
-                          {dataTypeLabel(cls)}
-                        </span>
-                      ))}
-                    </div>
-                  </td>
-                  <td className="px-4 py-3 text-xs text-muted-foreground">
-                    <div className="flex flex-wrap items-center gap-2">
-                      <span>{scheduleLabel}</span>
-                      {schedulePaused && (
-                        <span
-                          className="inline-flex items-center rounded-full border border-yellow-500/40 bg-yellow-500/15 px-2 py-0.5 text-xs font-medium text-yellow-700"
-                          title={t('sensitiveDataPoliciesTab.schedule.pausedTitle', {
-                            defaultValue: 'Scheduling is turned off for this policy, so it will not run automatically',
-                          })}
-                          data-testid="sensitive-policy-schedule-paused"
-                        >
-                          {t('sensitiveDataPoliciesTab.schedule.paused', { defaultValue: 'Paused' })}
-                        </span>
-                      )}
-                    </div>
-                  </td>
-                  <td className="px-4 py-3">
-                    <button
-                      type="button"
-                      role="switch"
-                      aria-checked={policy.isActive}
-                      aria-label={t('sensitiveDataLabels.a11y.togglePolicyActive', {
-                        defaultValue: 'Active: {{name}}',
-                        name: policy.name,
-                      })}
-                      onClick={() => handleToggleActive(policy)}
-                      className={`relative inline-flex h-6 w-11 items-center rounded-full border transition ${policy.isActive ? 'bg-emerald-500/80' : 'bg-muted'}`}
-                    >
-                      <span className={`inline-block h-5 w-5 rounded-full bg-white transition ${policy.isActive ? 'translate-x-5' : 'translate-x-1'}`} />
-                    </button>
-                  </td>
-                  <td className="px-4 py-3">
-                    <div className="flex justify-end gap-1">
-                      <button
-                        type="button"
-                        onClick={() => openEdit(policy)}
-                        aria-label={t('sensitiveDataLabels.a11y.editPolicy', { defaultValue: 'Edit policy {{name}}', name: policy.name })}
-                        title={t('sensitiveDataLabels.a11y.editPolicy', { defaultValue: 'Edit policy {{name}}', name: policy.name })}
-                        className="inline-flex h-8 w-8 items-center justify-center rounded-md border hover:bg-muted"
-                      >
-                        <Pencil className="h-4 w-4" />
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => handleDelete(policy)}
-                        aria-label={t('sensitiveDataLabels.a11y.deletePolicy', { defaultValue: 'Delete policy {{name}}', name: policy.name })}
-                        title={t('sensitiveDataLabels.a11y.deletePolicy', { defaultValue: 'Delete policy {{name}}', name: policy.name })}
-                        className="inline-flex h-8 w-8 items-center justify-center rounded-md border text-destructive hover:bg-destructive/10"
-                      >
-                        <Trash2 className="h-4 w-4" />
-                      </button>
-                    </div>
-                  </td>
-                </tr>
-              );
-            })}
-          </tbody>
-        </table>
-      </div>
+          <ObjectList<Policy>
+            listId="sensitive-data.policies"
+            label={t('sensitiveDataPoliciesTab.heading')}
+            object={t('sensitiveDataPoliciesTab.heading')}
+            columns={columns}
+            defaultColumns={columns.map((column) => column.id)}
+            source={{ kind: 'static', rows: policies, whole: true }}
+            getRowId={(policy) => policy.id}
+            getRowLabel={(policy) => policy.name}
+            actions={rowActions(policies)}
+            rowSelection={false}
+            states={{ empty: <EmptyState title={t('sensitiveDataPoliciesTab.empty')} testId="sensitive-policies-empty" /> }}
+            testId="sensitive-policies-list"
+          />
         )}
       </ReadRegion>
     </div>
