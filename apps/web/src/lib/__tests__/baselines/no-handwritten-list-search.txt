@@ -16,7 +16,6 @@ components/remote/RemoteDeviceLauncherPage.tsx
 components/remote/ScheduledTasks.tsx
 components/remote/ServicesManager.tsx
 components/remote/SessionHistory.tsx
-components/scripts/ExecutionHistory.tsx
 components/settings/ApiKeyList.tsx
 components/settings/CatalogItemsTab.tsx
 components/settings/OrgRemoteAccessSettings.tsx

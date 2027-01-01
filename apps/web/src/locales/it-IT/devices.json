@@ -2769,39 +2769,14 @@
     "youngDeviceTooltip_other": "Questo dispositivo è stato registrato {{count}} giorni fa, quindi le finestre di {{days}} giorni coprono solo la sua vita finora."
   },
   "deviceScriptHistory": {
-    "copyToClipboard": "Copia negli appunti",
-    "detailsTitle": "Dettagli dell'esecuzione",
     "empty": "Nessuna esecuzione di script segnalata.",
-    "emptyOutputBadge": "(vuoto)",
-    "loading": "Caricamento della cronologia degli script...",
-    "metadata": {
-      "completedAt": "Completato il",
-      "duration": "Durata",
-      "exitCode": "Codice di uscita",
-      "runAs": "Contesto di esecuzione",
-      "startedAt": "Avviato il"
-    },
     "newestShown": "Sono mostrate le {{count}} esecuzioni di script più recenti; quelle precedenti non sono elencate qui.",
     "runsOf": "Esecuzioni di {{name}}",
-    "noOutput": "Nessun output",
-    "output": "Output",
-    "queuedExpires": "Scade {{when}}",
     "refreshing": "Aggiornamento...",
-    "runAgain": "Esegui di nuovo",
     "runCount_one": "{{count}} esecuzione",
     "runCount_other": "{{count}} esecuzioni",
-    "running": "In esecuzione...",
-    "scriptFallback": "Script",
-    "stderr": "Errore standard (stderr)",
-    "stdout": "Output standard (stdout)",
     "table": {
-      "completed": "Completato",
-      "duration": "Durata",
-      "lastOutput": "Ultimo output",
-      "lastRun": "Ultima esecuzione",
-      "script": "Script",
-      "started": "Avviato",
-      "status": "Stato"
+      "lastRun": "Ultima esecuzione"
     },
     "title": "Cronologia esecuzioni script",
     "unnamedScript": "Script senza nome",

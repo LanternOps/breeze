@@ -8,7 +8,7 @@ import { readBody } from '../shared/states';
 import type { StatusPillRole } from '../billing/shared/statusPillRoles';
 import { formatDateTime } from '@/lib/dateTimeFormat';
 import { REVIEW_VERDICT_KEY } from '../ai/scriptProposalWords';
-import { formatDuration } from './ExecutionHistory';
+import { formatDuration } from './scriptRun';
 import { ScriptProposalEvidence } from './ScriptProposalEvidence';
 
 type RiskTier = 'low' | 'medium' | 'high' | 'critical';
