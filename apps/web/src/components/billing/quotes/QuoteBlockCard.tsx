@@ -27,7 +27,8 @@ import {
   type QuoteLineRecurrence,
   formatMoney,
 } from './quoteTypes';
-import { type LineUpdate, SrSaved, fieldRing, pendingKey, seamless } from './quoteEditorShared';
+import { type LineUpdate, SrSaved, UnsavedOnBorder, fieldRing, pendingKey, seamless } from './quoteEditorShared';
+import { useHeldEdits } from '../shared/useHeldEdits';
 import { GhostRow, EditableLineRow, ReadonlyLineRow, moneyError, type LineRevealRequest } from './QuoteLineRows';
 import { ContractBlockEditor } from './QuoteContractBlockEditor';
 import { TableBlockEditor, CalloutBlockEditor } from './QuoteStructuredBlockEditor';
@@ -311,14 +312,26 @@ export function BlockCard({
     savedTimer.current = setTimeout(() => setBlockSaved(false), 1500);
   }, []);
 
+  // A save that failed keeps the text in the field, marked as unsaved; leaving the
+  // field again sends it again.
+  const { hold, release, isHeld } = useHeldEdits();
+  const headingUnsaved = isHeld('heading') && headingDraft.trim() !== heading;
+  const richUnsaved = isHeld('rich') && richDraft !== html;
+  const labelUnsaved = isHeld('label') && labelDraft.trim() !== tableLabel.trim();
+  const saveContent = async (field: 'heading' | 'rich' | 'label', content: Record<string, unknown>) => {
+    release(field);
+    const ok = await onEditBlock(block, content);
+    if (!ok) hold(field);
+    return ok;
+  };
   const commitHeading = async () => {
     const text = headingDraft.trim();
     if (!text || text === heading) { setHeadingDraft(heading); return; }
-    if (await onEditBlock(block, { text, level: (block.content?.level as number | undefined) ?? 2 })) flashSaved();
+    if (await saveContent('heading', { text, level: (block.content?.level as number | undefined) ?? 2 })) flashSaved();
   };
   const commitRich = async () => {
     if (richDraft === html) return;
-    if (await onEditBlock(block, { html: richDraft })) {
+    if (await saveContent('rich', { html: richDraft })) {
       // The server sanitizes the body on write (rel/attribute normalization), so
       // the reloaded html prop is the source of truth. Force the next resync to
       // adopt it — otherwise a residual TipTap-vs-sanitizer string mismatch would
@@ -341,7 +354,7 @@ export function BlockCard({
   const commitLabel = async () => {
     const label = labelDraft.trim();
     if (label === tableLabel.trim()) { setLabelDraft(tableLabel); return; }
-    if (await onEditBlock(block, lineItemsContent(label, showSubtotal))) flashSaved();
+    if (await saveContent('label', lineItemsContent(label, showSubtotal))) flashSaved();
   };
   const toggleSubtotal = async (next: boolean) => {
     if (await onEditBlock(block, lineItemsContent(tableLabel, next))) flashSaved();
@@ -399,15 +412,19 @@ export function BlockCard({
       <div>
         {block.blockType === 'heading' && (
           canWrite ? (
-            <input
-              value={headingDraft}
-              aria-label={t('quotes.editor.addSection.headingPlaceholder')}
-              onChange={(e) => setHeadingDraft(e.target.value)}
-              onBlur={() => void commitHeading()}
-              disabled={blockBusy}
-              data-testid={`quote-block-heading-input-${block.id}`}
-              className={`w-full rounded-md border bg-transparent px-2 py-1 text-lg font-bold transition-colors focus:outline-hidden disabled:opacity-60 ${seamless(fieldRing(headingDraft.trim() !== heading, blockSaved))}`}
-            />
+            <div className="relative">
+              <input
+                value={headingDraft}
+                aria-label={t('quotes.editor.addSection.headingPlaceholder')}
+                onChange={(e) => { setHeadingDraft(e.target.value); hold('heading'); }}
+                onBlur={() => void commitHeading()}
+                disabled={blockBusy}
+                aria-describedby={headingUnsaved ? `quote-block-heading-unsaved-${block.id}` : undefined}
+                data-testid={`quote-block-heading-input-${block.id}`}
+                className={`w-full rounded-md border bg-transparent px-2 py-1 text-lg font-bold transition-colors focus:outline-hidden disabled:opacity-60 ${seamless(fieldRing(headingDraft.trim() !== heading, blockSaved))}`}
+              />
+              <UnsavedOnBorder id={`quote-block-heading-unsaved-${block.id}`} show={headingUnsaved} />
+            </div>
           ) : (
             <p className="text-lg font-bold" data-testid={`quote-block-heading-content-${block.id}`}>{heading}</p>
           )
@@ -424,14 +441,15 @@ export function BlockCard({
               // `border` is required, not decorative: fieldRing emits border-COLOR
               // only, and Tailwind's preflight leaves width at 0 — without it the
               // dirty/saved cue on this block renders nothing.
-              className={`rounded-md border border-transparent transition-colors ${fieldRing(richDraft !== html, blockSaved)}`}
+              className={`relative rounded-md border border-transparent transition-colors ${fieldRing(richDraft !== html, blockSaved)}`}
             >
               <RichTextEditor
                 value={richDraft}
-                onChange={setRichDraft}
+                onChange={(next) => { setRichDraft(next); hold('rich'); }}
                 ariaLabel={t('quotes.editor.block.richTextContentAria')}
                 testId={`quote-block-rich-editor-${block.id}`}
               />
+              <UnsavedOnBorder id={`quote-block-rich-unsaved-${block.id}`} show={richUnsaved} />
             </div>
           ) : (
             // Read-only (no write permission): the API sanitizes every rich_text
@@ -525,18 +543,20 @@ export function BlockCard({
                 )}
               </button>
               {blockExpanded && canWrite && (
-                <div className="min-w-0 flex-1">
+                <div className="relative min-w-0 flex-1">
                   <input
                     type="text"
                     value={labelDraft}
                     aria-label={t('quotes.editor.table.labelAria')}
-                    onChange={(e) => setLabelDraft(e.target.value)}
+                    onChange={(e) => { setLabelDraft(e.target.value); hold('label'); }}
                     onBlur={() => void commitLabel()}
                     disabled={blockBusy}
+                    aria-describedby={labelUnsaved ? `quote-block-table-label-unsaved-${block.id}` : undefined}
                     placeholder={t('quotes.editor.table.labelPlaceholder')}
                     data-testid={`quote-block-table-label-input-${block.id}`}
                     className={`h-9 w-full rounded-md border bg-transparent px-2 text-sm font-bold transition-colors focus:outline-hidden disabled:opacity-60 ${seamless(fieldRing(labelDraft.trim() !== tableLabel.trim(), blockSaved))}`}
                   />
+                  <UnsavedOnBorder id={`quote-block-table-label-unsaved-${block.id}`} show={labelUnsaved} />
                 </div>
               )}
             </div>

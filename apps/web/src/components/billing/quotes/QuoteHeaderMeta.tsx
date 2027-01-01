@@ -20,7 +20,7 @@ import { useOrgStore } from '../../../stores/orgStore';
 import { ConfirmDialog } from '../../shared/ConfirmDialog';
 import { OrgCombobox, orgComboboxOptions } from '../shared/OrgCombobox';
 import { type QuoteDetail as QuoteDetailData } from './quoteTypes';
-import { UNAUTHORIZED, SrSaved, fieldRing, seamless, useSavedFlash } from './quoteEditorShared';
+import { UNAUTHORIZED, SrSaved, UnsavedOnBorder, fieldRing, seamless, useSavedFlash } from './quoteEditorShared';
 import { useServerSyncedDraft } from '../shared/useServerSyncedDraft';
 
 interface Props {
@@ -102,7 +102,7 @@ export function QuoteHeaderMeta({ detail, onChanged, onPendingChange, onUnsavedC
       {/* NOT an <h1> wrapper: "heading level 1, edit text" is a confusing AT
           announcement. The record header draws an sr-only h1 with the
           document identity whenever a field stands in place of the heading. */}
-      <div className="min-w-0 flex-1">
+      <div className="relative min-w-0 flex-1">
         <input
           type="text"
           value={title}
@@ -112,9 +112,11 @@ export function QuoteHeaderMeta({ detail, onChanged, onPendingChange, onUnsavedC
           onChange={(e) => editTitle(e.target.value)}
           onBlur={() => void saveTitle()}
           disabled={titleBusy}
+          aria-describedby={titleDirty ? 'quote-title-unsaved' : undefined}
           data-testid="quote-title"
           className={`w-full rounded-md border bg-transparent px-2 py-0.5 text-lg font-semibold transition-colors focus:outline-hidden disabled:opacity-60 ${seamless(fieldRing(titleDirty, titleSaved))}`}
         />
+        <UnsavedOnBorder id="quote-title-unsaved" show={titleDirty} />
       </div>
       <SrSaved show={titleSaved} testId="quote-title-saved" />
     </div>

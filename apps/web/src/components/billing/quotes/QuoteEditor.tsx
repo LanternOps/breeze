@@ -61,6 +61,7 @@ import { UnassignedLines } from './QuoteUnassignedLines';
 import { QuoteIntroFields } from './QuoteIntroFields';
 import { UNAUTHORIZED, type LineUpdate, SrSaved, fieldRing, pendingKey, useSavedFlash, useShowInternalMargin } from './quoteEditorShared';
 import { useServerSyncedDraft } from '../shared/useServerSyncedDraft';
+import { useHeldEdits } from '../shared/useHeldEdits';
 import { BAR_CONTROLS, useBarScrollPadding } from '../shared/useBarScrollPadding';
 import { useMenuKeyboard } from '../shared/menuKeyboard';
 import { UnsavedBadge, RecurringBillingNote, MarginPanel } from '../billingUi';
@@ -464,6 +465,9 @@ export default function QuoteEditor({ detail, onChanged, onPendingEditsChange, o
   const [contractVarErrors, setContractVarErrors] = useState<Record<string, string>>({});
   const [contractLabel, setContractLabel] = useState('');
 
+  // Fields that compare with the server's value: the cover page and the deposit percent.
+  const { hold, release, isHeld } = useHeldEdits();
+
   // ---- deposit controls ----------------------------------------------------
   // Local mirrors of the persisted deposit config so the type select + percent
   // input update instantly and the rail's live deposit figure recomputes
@@ -476,6 +480,7 @@ export default function QuoteEditor({ detail, onChanged, onPendingEditsChange, o
   // reverts itself. Cleared on the next keystroke. Server-side DEPOSIT_*
   // rejections (business rules the client can't know) still toast + resync.
   const [depositPctError, setDepositPctError] = useState<string | null>(null);
+  const [depositSaved, flashDepositSaved] = useSavedFlash();
   // Declared here (before the resync effect below) — see the staged
   // selected_lines block further down for the rationale.
   const stagedSelectedLines = useRef(false);
@@ -702,8 +707,15 @@ export default function QuoteEditor({ detail, onChanged, onPendingEditsChange, o
     // Only fire when it actually differs from the persisted value (avoids a
     // redundant PATCH on a focus-through).
     if (quote.depositType === 'percent' && quote.depositPercent != null && Number(quote.depositPercent) === pct) return;
-    void saveDeposit({ depositType: 'percent', depositPercent: pct }).then((ok) => { if (!ok) revertDepositMirrors(); });
-  }, [depositType, depositPercentDraft, parseDepositPercent, quote.depositType, quote.depositPercent, saveDeposit, revertDepositMirrors]);
+    // Refused, the typed percent stays, marked as unsaved: leaving the field again sends it again.
+    release('deposit-percent');
+    void saveDeposit({ depositType: 'percent', depositPercent: pct }).then((ok) => { if (ok) flashDepositSaved(); else hold('deposit-percent'); });
+  }, [depositType, depositPercentDraft, parseDepositPercent, quote.depositType, quote.depositPercent, saveDeposit, hold, release, flashDepositSaved]);
+  // Only the percent field says so; out of range it has its own message.
+  const depositPercentUnsaved = depositType === 'percent' && isHeld('deposit-percent')
+    && (quote.depositType === 'percent'
+      ? depositPercentDraft.trim() === '' || Number(depositPercentDraft) !== Number(quote.depositPercent)
+      : depositPercentDraft.trim() !== '');
 
   const loadCatalog = useCallback(async () => {
     try {
@@ -1274,6 +1286,7 @@ export default function QuoteEditor({ detail, onChanged, onPendingEditsChange, o
     // Only carried when on, so existing cover saves keep their exact payload.
     ...(cp?.showContents ? { showContents: true } : {}),
   }), []);
+  const [coverSaved, flashCoverSaved] = useSavedFlash();
   const [cover, setCover] = useState<CoverPage>(() => coverFromQuote(quote.coverPage));
   // Guard the resync exactly like the ContractBlockEditor / heading / rich-text
   // mirrors: only overwrite the local draft from the server when the user hasn't
@@ -1306,6 +1319,9 @@ export default function QuoteEditor({ detail, onChanged, onPendingEditsChange, o
     // Carried on every cover save (the row is replaced wholesale), so editing
     // the cover title can't silently switch the contents list off.
     if (next.showContents) body.showContents = true;
+    release('cover');
+    // Leaving a field saves the page also when nothing changed: nothing to say then.
+    const changed = JSON.stringify(next) !== lastSyncedCover.current;
     void runScoped('cover-page', async () => {
       await runAction({
         request: () => updateQuote(quote.id, { coverPage: body }),
@@ -1313,8 +1329,11 @@ export default function QuoteEditor({ detail, onChanged, onPendingEditsChange, o
         onUnauthorized: UNAUTHORIZED,
       });
       refresh();
-    }, t('quotes.editor.errors.saveCoverPage'));
-  }, [quote.id, refresh, runScoped, t]);
+    }, t('quotes.editor.errors.saveCoverPage')).then((ok) => { if (!ok) hold('cover'); else if (changed) flashCoverSaved(); });
+  }, [quote.id, refresh, runScoped, hold, release, flashCoverSaved, t]);
+  const coverUnsaved = (key: 'title' | 'preparedForName') => isHeld('cover') && (cover[key]?.trim() ?? '') !== (quote.coverPage?.[key]?.trim() ?? '');
+  const coverTitleUnsaved = coverUnsaved('title');
+  const coverForUnsaved = coverUnsaved('preparedForName');
 
   const uploadCoverImage = useCallback((file: File) => {
     if (file.size > 5 * 1024 * 1024) {
@@ -2657,34 +2676,43 @@ export default function QuoteEditor({ detail, onChanged, onPendingEditsChange, o
         <div className="max-w-3xl rounded-lg border bg-card p-4 shadow-xs" data-testid="quote-cover-page-fields">
           {cover.enabled && (
             <div className="mt-3 grid gap-3 sm:grid-cols-2">
+              <SrSaved show={coverSaved} testId="quote-cover-page-saved" />
               <div className="sm:col-span-2">
-                <label htmlFor="quote-cover-page-title" className="mb-1 block text-xs text-muted-foreground">{t('quotes.editor.coverPage.titleLabel')}</label>
+                <div className="mb-1 flex items-center justify-between gap-2">
+                  <label htmlFor="quote-cover-page-title" className="text-xs text-muted-foreground">{t('quotes.editor.coverPage.titleLabel')}</label>
+                  <span id="quote-cover-page-title-unsaved"><UnsavedBadge show={coverTitleUnsaved} testId="quote-cover-page-title-unsaved" /></span>
+                </div>
                 <input
                   id="quote-cover-page-title"
                   type="text"
                   value={cover.title ?? ''}
                   maxLength={200}
                   placeholder={t('quotes.editor.coverPage.titlePlaceholder')}
-                  onChange={(e) => setCover((c) => ({ ...c, title: e.target.value }))}
+                  onChange={(e) => { setCover((c) => ({ ...c, title: e.target.value })); hold('cover'); }}
                   onBlur={() => saveCover(cover)}
                   disabled={isPending('cover-page')}
+                  aria-describedby={coverTitleUnsaved ? 'quote-cover-page-title-unsaved' : undefined}
                   data-testid="quote-cover-page-title"
-                  className="h-9 w-full rounded-md border bg-background px-3 text-sm focus:outline-hidden focus:ring-2 focus:ring-ring disabled:opacity-60"
+                  className={`h-9 w-full rounded-md border bg-background px-3 text-sm transition-colors focus:outline-hidden focus:ring-2 focus:ring-ring disabled:opacity-60 ${fieldRing(coverTitleUnsaved, coverSaved)}`}
                 />
               </div>
               <div>
-                <label htmlFor="quote-cover-page-prepared-for" className="mb-1 block text-xs text-muted-foreground">{t('quotes.editor.coverPage.preparedForLabel')}</label>
+                <div className="mb-1 flex items-center justify-between gap-2">
+                  <label htmlFor="quote-cover-page-prepared-for" className="text-xs text-muted-foreground">{t('quotes.editor.coverPage.preparedForLabel')}</label>
+                  <span id="quote-cover-page-prepared-for-unsaved"><UnsavedBadge show={coverForUnsaved} testId="quote-cover-page-prepared-for-unsaved" /></span>
+                </div>
                 <input
                   id="quote-cover-page-prepared-for"
                   type="text"
                   value={cover.preparedForName ?? ''}
                   maxLength={255}
                   placeholder={t('quotes.editor.coverPage.preparedForPlaceholder')}
-                  onChange={(e) => setCover((c) => ({ ...c, preparedForName: e.target.value }))}
+                  onChange={(e) => { setCover((c) => ({ ...c, preparedForName: e.target.value })); hold('cover'); }}
                   onBlur={() => saveCover(cover)}
                   disabled={isPending('cover-page')}
+                  aria-describedby={coverForUnsaved ? 'quote-cover-page-prepared-for-unsaved' : undefined}
                   data-testid="quote-cover-page-prepared-for"
-                  className="h-9 w-full rounded-md border bg-background px-3 text-sm focus:outline-hidden focus:ring-2 focus:ring-ring disabled:opacity-60"
+                  className={`h-9 w-full rounded-md border bg-background px-3 text-sm transition-colors focus:outline-hidden focus:ring-2 focus:ring-ring disabled:opacity-60 ${fieldRing(coverForUnsaved, coverSaved)}`}
                 />
               </div>
               <div className="flex items-end">
@@ -3096,17 +3124,21 @@ export default function QuoteEditor({ detail, onChanged, onPendingEditsChange, o
                           id="quote-deposit-percent"
                           type="number" min={0.01} max={99.99} step={0.01}
                           value={depositPercentDraft}
-                          onChange={(e) => { setDepositPercentDraft(e.target.value); setDepositPctError(null); }}
+                          onChange={(e) => { setDepositPercentDraft(e.target.value); setDepositPctError(null); hold('deposit-percent'); }}
                           onBlur={onDepositPercentBlur}
                           disabled={isPending('deposit')}
                           aria-invalid={depositPctError ? true : undefined}
-                          aria-describedby={depositPctError ? 'quote-deposit-percent-error' : undefined}
+                          aria-describedby={depositPctError ? 'quote-deposit-percent-error' : depositPercentUnsaved ? 'quote-deposit-percent-unsaved' : undefined}
                           data-testid="deposit-percent-input"
-                          className={`h-9 w-24 rounded-md border bg-background px-2 text-right text-sm tabular-nums focus:outline-hidden focus:ring-2 focus:ring-ring disabled:opacity-60 ${depositPctError ? 'border-destructive ring-1 ring-destructive' : ''}`}
+                          className={`h-9 w-24 rounded-md border bg-background px-2 text-right text-sm tabular-nums transition-colors focus:outline-hidden focus:ring-2 focus:ring-ring disabled:opacity-60 ${depositPctError ? 'border-destructive ring-1 ring-destructive' : fieldRing(depositPercentUnsaved, depositSaved)}`}
                         />
                         <span className="text-sm text-muted-foreground">{t('quotes.editor.symbols.percent')}</span>
                       </div>
                     </div>
+                    <SrSaved show={depositSaved} testId="quote-deposit-percent-saved" />
+                    {depositPercentUnsaved && !depositPctError && (
+                      <p id="quote-deposit-percent-unsaved" className="text-right"><UnsavedBadge show testId="quote-deposit-percent-unsaved" /></p>
+                    )}
                     {depositPctError && (
                       <p id="quote-deposit-percent-error" className="text-xs text-destructive" data-testid="deposit-percent-error">
                         {depositPctError}
