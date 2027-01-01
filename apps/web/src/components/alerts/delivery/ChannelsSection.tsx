@@ -4,6 +4,7 @@ import { Plus } from 'lucide-react';
 import NotificationChannelList, { type NotificationChannel } from '../NotificationChannelList';
 import NotificationChannelForm, { type NotificationChannelFormValues } from '../NotificationChannelForm';
 import { ActionError } from '../../../lib/runAction';
+import { useCloseWhenSiteLimited } from '../../../lib/siteLimit';
 import { fetchChannelRoutingImpact, runChannelDelete, runChannelSave, runChannelTest, type ChannelRoutingImpact } from './deliveryActions';
 import { formSecretValue, isRedactedSecret } from '../../../lib/redactedSecret';
 import { ConfirmDialog } from '../../shared/ConfirmDialog';
@@ -103,6 +104,10 @@ export default function ChannelsSection({ channels, siteLimited = false, current
     setDirty(false);
     form.close();
   };
+  useCloseWhenSiteLimited(siteLimited, creating || editing !== null || deleting !== null, () => {
+    if (creating || editing) closeForm();
+    setDeleting(null);
+  });
   const { setUnsaved } = form;
   const handleDirtyChange = useCallback((value: boolean) => {
     setDirty(value);

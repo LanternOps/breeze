@@ -25,7 +25,7 @@ import { runAction, handleActionError } from "@/lib/runAction";
 import { reportActionError } from "@/lib/reportActionError";
 import { isUnknownOutcome, requireApiAnswer } from "@/lib/unknownOutcome";
 import { usePermissions } from "@/lib/permissions";
-import { useSiteLimit } from "@/lib/siteLimit";
+import { useCloseWhenSiteLimited, useSiteLimit } from "@/lib/siteLimit";
 import { navigateTo } from "@/lib/navigation";
 import { formatCurrency, formatNumber } from "@/lib/i18n/format";
 import { Trans, useTranslation } from "react-i18next";
@@ -88,6 +88,7 @@ export default function OrgsTab({ onOpenPolicy }: OrgsTabProps) {
   const permitted = usePermissions().can("organizations", "write");
   const siteLimited = useSiteLimit() === "limited" && permitted;
   const canWrite = permitted && !siteLimited;
+  useCloseWhenSiteLimited(siteLimited, unmapOrg !== null, () => setUnmapOrg(null));
 
   const list = useWholeList<OrgStatusRow>("/client-ai/admin/orgs", async () => {
     const res = await fetchWithAuth("/client-ai/admin/orgs");

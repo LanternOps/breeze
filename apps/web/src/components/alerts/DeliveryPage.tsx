@@ -41,7 +41,8 @@ export default function DeliveryPage() {
   const outdated = [channels, routing, policies].filter(resource => resource.refreshFailed);
   const choices = [...channels.data.map(({ id, name, type, enabled }) => ({ id, name, type, enabled })), ...channels.inherited];
   // Channels, escalation policies and the last rule hold for the whole organization; a rule can hold for some sites.
-  const siteLimited = useSiteLimit() === 'limited';
+  const siteLimit = useSiteLimit();
+  const siteLimited = siteLimit === 'limited';
   const mayWrite = usePermissions().can('alerts', 'write');
   const props = { siteLimited, currentOrgId, isPartnerScope, defaultOwnerScope, onChanged, onUnauthorized };
   const sectionTitle = {
@@ -90,7 +91,7 @@ export default function DeliveryPage() {
     <StateRegion label={t('deliveryPage.sections.routing')}>
     {state(routing, 'routing')}
     {channels.status === 'success' && routing.status === 'success' && policies.status === 'success' &&
-      <RoutingSection {...props} channels={choices} rules={routing.data} policies={policies.data} />}
+      <RoutingSection {...props} siteLimitUnknown={siteLimit === 'unknown'} channels={choices} rules={routing.data} policies={policies.data} />}
     </StateRegion>
     <DeliveryRuleSetPreview orgId={currentOrgId} refreshToken={rulesVersion} channels={choices} />
     <StateRegion label={t('deliveryPage.sections.escalation')}>

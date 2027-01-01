@@ -630,6 +630,7 @@
       "occurrenceLimit": "Une politique peut envoyer au maximum 50 notifications.",
       "new": "Nouvelle politique d'escalade",
       "edit": "Modifier la politique d'escalade",
+      "view": "Voir la politique d'escalade",
       "emptyTitle": "Aucune politique d'escalade pour l'instant",
       "emptyDescription": "Une politique envoie des notifications de relance tant qu'une alerte reste non acquittée.",
       "steps": "Étapes",

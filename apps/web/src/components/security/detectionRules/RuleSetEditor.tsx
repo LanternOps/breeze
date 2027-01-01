@@ -6,7 +6,7 @@ import { errorKindOf, HttpError, type LoadErrorKind } from "@/lib/httpError";
 import { ActionError } from "@/lib/runAction";
 import { friendlyFetchError } from "@/lib/utils";
 import { usePermissions } from "@/lib/permissions";
-import { useSiteLimit } from "@/lib/siteLimit";
+import { useCloseWhenSiteLimited, useSiteLimit } from "@/lib/siteLimit";
 import { useAuthStore } from "@/stores/auth";
 import AccessDenied from "../../shared/AccessDenied";
 import { NotFoundState } from "../../shared/states";
@@ -88,6 +88,12 @@ export default function RuleSetEditor({
   const [editing, setEditing] = useState(false);
   const [busy, setBusy] = useState(false);
   const [sweeping, setSweeping] = useState(false);
+
+  useCloseWhenSiteLimited(siteLimited, dialogRule !== undefined || confirm !== null || editing, () => {
+    setDialogRule(undefined);
+    setConfirm(null);
+    setEditing(false);
+  });
 
   // A failed RE-fetch (after a mutation) keeps the last known set on screen,
   // so it must say the view may be out of date instead of passing it off as
@@ -503,7 +509,7 @@ export default function RuleSetEditor({
         <SweepDialog prefill={{ ruleSetIds: [set.id], ruleSetNames: [set.name] }} onClose={() => setSweeping(false)} />
       )}
 
-      {dialogRule !== undefined && (
+      {!siteLimited && dialogRule !== undefined && (
         <RuleEditorDialog rule={dialogRule} onClose={() => setDialogRule(undefined)} onSubmit={submitRule} />
       )}
 

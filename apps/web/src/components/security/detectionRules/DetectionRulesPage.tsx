@@ -6,7 +6,7 @@ import "@/lib/i18n";
 import { useHashState } from "@/lib/useHashState";
 import { usePageHistory } from "@/lib/usePageHistory";
 import { usePermissions } from "@/lib/permissions";
-import { useSiteLimit } from "@/lib/siteLimit";
+import { useCloseWhenSiteLimited, useSiteLimit } from "@/lib/siteLimit";
 import { useOrgScope } from "@/hooks/useOrgScope";
 import { errorKindOf, type LoadErrorKind } from "@/lib/httpError";
 import { friendlyFetchError } from "@/lib/utils";
@@ -60,6 +60,7 @@ export default function DetectionRulesPage() {
   const [errorKind, setErrorKind] = useState<LoadErrorKind>("none");
   const [error, setError] = useState<string>();
   const [creating, setCreating] = useState(false);
+  useCloseWhenSiteLimited(siteLimited, creating, () => setCreating(false));
 
   // Only the newest read may fill the list.
   const readSeq = useRef(0);

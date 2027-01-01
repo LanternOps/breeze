@@ -8,7 +8,7 @@ import { surfaceSyncWarning } from './syncWarning';
 import { navigateTo } from '@/lib/navigation';
 import { formatDateTime } from '@/lib/dateTimeFormat';
 import { usePermissions } from '@/lib/permissions';
-import { useSiteLimit } from '@/lib/siteLimit';
+import { useCloseWhenSiteLimited, useSiteLimit } from '@/lib/siteLimit';
 import { useHashParams } from '@/lib/useHashParams';
 import { writeHashKeys } from '@/lib/hashParams';
 import { ConfirmDialog } from '../shared/ConfirmDialog';
@@ -112,6 +112,12 @@ export default function DnsSecurityPoliciesTab() {
   const [problem, setProblem] = useState<{ policyId: string; text: string } | null>(null);
   const [removing, setRemoving] = useState<{ policy: Policy; domain: string } | null>(null);
   const [busy, setBusy] = useState(false);
+  useCloseWhenSiteLimited(siteLimited, showAddModal || removing !== null || problem !== null || Object.keys(drafts).length > 0, () => {
+    setShowAddModal(false);
+    setRemoving(null);
+    setProblem(null);
+    setDrafts({});
+  });
 
   const read = useRead(
     '/dns-security/policies',
