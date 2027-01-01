@@ -16,9 +16,9 @@ import DeviceSecurityStatus from './DeviceSecurityStatus';
 import SecurityDashboard from './SecurityDashboard';
 import { fetchWithAuth } from '@/stores/auth';
 
-vi.mock('@/stores/auth', () => ({
+vi.mock('@/stores/auth', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('@/stores/auth')>()),
   fetchWithAuth: vi.fn(),
-  registerOrgIdProvider: vi.fn(),
 }));
 
 const fetchWithAuthMock = vi.mocked(fetchWithAuth);
