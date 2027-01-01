@@ -9950,7 +9950,6 @@
       "addin_user": "AI for Office eklentisi"
     },
     "selectAll": "Tüm talepleri seç",
-    "selectOne": "{{email}} kişisinin talebini seç",
     "selectedElsewhere": "Diğer sayfalarda seçili: {{count}}",
     "failedElsewhere": "Karar verilemeyenler, diğer sayfalarda: {{people}}",
     "accountExists": "Zaten bir hesabı var — Kapatmak için reddedin",
@@ -9958,9 +9957,7 @@
     "domainUnverifiedReason": "Onaylanamaz: Bu kişinin erişimi olması gerekiyorsa onu doğrudan davet edin.",
     "actions": {
       "approve": "Onayla",
-      "deny": "Reddet",
-      "approveSelected": "Seçilenleri onayla ({{count}})",
-      "denySelected": "Seçilenleri reddet ({{count}})"
+      "deny": "Reddet"
     },
     "results": {
       "accountExists": "Zaten bir hesabı var",

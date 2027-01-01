@@ -1,4 +1,5 @@
 import { useTranslation } from 'react-i18next';
+import { useOpensRecords } from '../../../hooks/useOpensRecords';
 import { useOrgScope } from '../../../hooks/useOrgScope';
 import { deviceSecondaryHostname } from '../../../lib/deviceDisplayLabel';
 import { cn } from '../../../lib/utils';
@@ -60,6 +61,7 @@ const DOT_FALLBACK = 'bg-muted-foreground';
 export function DeviceCell<Row = unknown, Q = unknown>({ device, rowActions, showOrg, linkTabIndex, className }: DeviceCellProps<Row, Q>) {
   const { t } = useTranslation(['devices', 'common']);
   const scope = useOrgScope();
+  const opens = useOpensRecords();
   const orgVisible = (showOrg ?? scope.scope === 'all') && Boolean(device.orgName) && Boolean(device.orgId);
   const status = device.status ?? null;
   const secondaryHostname = deviceSecondaryHostname(device.name, device.hostname);
@@ -89,7 +91,7 @@ export function DeviceCell<Row = unknown, Q = unknown>({ device, rowActions, sho
         )}
         {orgVisible && (
           <div className="truncate text-xs">
-            <EntityLink kind="org" id={device.orgId!} name={device.orgName!} tone="muted" tabIndex={linkTabIndex} />
+            <EntityLink kind="org" id={opens.org ? device.orgId! : ''} name={device.orgName!} tone="muted" tabIndex={linkTabIndex} />
           </div>
         )}
       </div>

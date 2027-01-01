@@ -9950,7 +9950,6 @@
       "addin_user": "AI-for-Office-Add-in"
     },
     "selectAll": "Alle Anfragen auswählen",
-    "selectOne": "Anfrage von {{email}} auswählen",
     "selectedElsewhere": "Auf anderen Seiten ausgewählt: {{count}}",
     "failedElsewhere": "Nicht entschieden, auf anderen Seiten: {{people}}",
     "accountExists": "Hat bereits ein Konto — Zum Verwerfen ablehnen",
@@ -9958,9 +9957,7 @@
     "domainUnverifiedReason": "Genehmigen ist nicht möglich: Laden Sie diese Person direkt ein, wenn sie Zugriff erhalten soll.",
     "actions": {
       "approve": "Genehmigen",
-      "deny": "Ablehnen",
-      "approveSelected": "Ausgewählte genehmigen ({{count}})",
-      "denySelected": "Ausgewählte ablehnen ({{count}})"
+      "deny": "Ablehnen"
     },
     "results": {
       "accountExists": "Hat bereits ein Konto",

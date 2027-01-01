@@ -4,7 +4,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import DeviceChangeHistoryTab from './DeviceChangeHistoryTab';
 import { fetchWithAuth } from '../../stores/auth';
-import { tableScreen } from '../history/tableScreen.testUtils';
+import { tableScreen } from '../shared/history/tableScreen.testUtils';
 
 vi.mock('../../stores/auth', () => ({ fetchWithAuth: vi.fn() }));
 const fetchWithAuthMock = vi.mocked(fetchWithAuth);
@@ -49,6 +49,7 @@ describe('DeviceChangeHistoryTab', () => {
     render(<DeviceChangeHistoryTab deviceId="dev-1" />);
     expect(await tableScreen.findByText('Google Chrome')).toBeInTheDocument();
     expect(tableScreen.getByTestId('change-history-table-row-c1')).toBeInTheDocument();
+    expect(tableScreen.getByRole('columnheader', { name: 'When' })).toHaveAttribute('aria-sort', 'descending');
     const url = lastUrl();
     expect(url).toContain('deviceId=dev-1');
     expect(url).toContain('limit=100');

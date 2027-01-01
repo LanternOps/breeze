@@ -5,7 +5,6 @@ import SiteModals from '@/components/settings/SiteModals';
 import { siteDevicesHref, siteRemovedDevicesHref } from '@/components/contracts/deviceCoverageLinks';
 import { useSiteCrud } from '@/components/settings/useSiteCrud';
 import { useListFocus } from '@/components/shared/list/useListFocus';
-import { navigateTo } from '@/lib/navigation';
 import { usePermissions } from '@/lib/permissions';
 import { siteRecordHref } from '@/lib/siteLinks';
 import { handleSessionExpired } from '@/stores/auth';
@@ -71,11 +70,10 @@ export default function OrgSitesTab({ orgId, orgName, onSitesChanged }: OrgSites
             hashPrefix="sites"
             sites={siteCrud.sites}
             onAddSite={canWrite ? siteCrud.openAdd : undefined}
-            onEdit={canWrite ? (site) => void navigateTo(siteRecordHref(site.id, 'details') ?? `/sites/${site.id}#details`) : undefined}
+            editHref={canWrite ? (site) => siteRecordHref(site.id, 'details') ?? `/sites/${site.id}#details` : undefined}
             onDelete={canWrite ? siteCrud.openDelete : undefined}
             deviceCountHref={(site) => (canReadDevices ? siteDevicesHref(orgId, site.id) : null)}
             removedDevicesHref={(site) => (canReadDevices ? siteRemovedDevicesHref(orgId, site.id) : null)}
-            onSiteClick={(site) => void navigateTo(`/sites/${site.id}`)}
           />
         ) : !siteCrud.sitesFailed && (
           <div className="flex items-center justify-center py-8">

@@ -72,8 +72,14 @@ describe('SessionHistory row', () => {
     const onViewDetails = vi.fn();
     render(<SessionHistory onViewDetails={onViewDetails} />);
     await openMenu();
-    fireEvent.click(await screen.findByTestId('session-action-device-session-1'));
-    await waitFor(() => expect(navigateTo).toHaveBeenCalledWith('/devices/device-1'));
+    const device = await screen.findByTestId('session-action-device-session-1');
+    expect(device).toHaveAttribute('href', '/devices/device-1');
+    // The router of the page listens on the document: a click that does not reach it loads the page anew.
+    const reached = vi.fn();
+    document.addEventListener('click', reached);
+    fireEvent.click(device);
+    document.removeEventListener('click', reached);
+    expect(reached).toHaveBeenCalledTimes(1);
     expect(onViewDetails).not.toHaveBeenCalled();
   });
 

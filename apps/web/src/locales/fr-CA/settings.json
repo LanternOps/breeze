@@ -9950,7 +9950,6 @@
       "addin_user": "Complément AI for Office"
     },
     "selectAll": "Sélectionner toutes les demandes",
-    "selectOne": "Sélectionner la demande de {{email}}",
     "selectedElsewhere": "Sélectionnées sur d'autres pages : {{count}}",
     "failedElsewhere": "Non traitées, sur d'autres pages : {{people}}",
     "accountExists": "Possède déjà un compte — Refusez pour fermer la demande",
@@ -9958,9 +9957,7 @@
     "domainUnverifiedReason": "Approbation impossible : invitez directement cette personne si elle doit avoir accès.",
     "actions": {
       "approve": "Approuver",
-      "deny": "Refuser",
-      "approveSelected": "Approuver la sélection ({{count}})",
-      "denySelected": "Refuser la sélection ({{count}})"
+      "deny": "Refuser"
     },
     "results": {
       "accountExists": "Possède déjà un compte",

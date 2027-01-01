@@ -4639,8 +4639,7 @@
       "rotate": "Rotar",
       "rotateDescription": "Emite una sucesora para una imagen reconstruida; esta clave sigue funcionando hasta que la revoques.",
       "revoke": "Revocar",
-      "expireRemaining": "Vencer los dispositivos restantes",
-      "menu": "Acciones de {{name}}"
+      "expireRemaining": "Vencer los dispositivos restantes"
     },
     "empty": {
       "title": "Todavía no hay claves de implementación",

@@ -96,15 +96,13 @@ describe('ScriptList on the shared list', () => {
   it('keeps Run inline and Edit, Delete in the row menu', async () => {
     const user = userEvent.setup();
     const onRun = vi.fn();
-    const onEdit = vi.fn();
     const onDelete = vi.fn();
-    render(<ScriptList scripts={[script(1)]} onRun={onRun} onEdit={onEdit} onDelete={onDelete} />);
+    render(<ScriptList scripts={[script(1)]} onRun={onRun} onDelete={onDelete} />);
     await user.click(await inTable().findByTestId('script-inline-run-script-1'));
     await waitFor(() => expect(onRun).toHaveBeenCalledWith(expect.objectContaining({ id: 'script-1' })));
     await user.click(inTable().getByTestId('script-menu-script-1'));
-    await user.click(await screen.findByTestId('script-action-edit-script-1'));
-    await waitFor(() => expect(onEdit).toHaveBeenCalledWith(expect.objectContaining({ id: 'script-1' })));
-    await user.click(inTable().getByTestId('script-menu-script-1'));
+    expect(await screen.findByTestId('script-action-edit-script-1')).toHaveAttribute('href', '/scripts/script-1');
+    expect(screen.getByTestId('script-action-runs-script-1')).toHaveAttribute('href', '/scripts/script-1/executions');
     await user.click(await screen.findByTestId('script-action-delete-script-1'));
     await waitFor(() => expect(onDelete).toHaveBeenCalledWith(expect.objectContaining({ id: 'script-1' })));
   });

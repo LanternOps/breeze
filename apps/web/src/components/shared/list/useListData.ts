@@ -20,6 +20,8 @@ export interface ListData<Row, Q> {
   query: Q | null;
   /** The list state the rows shown were loaded for (sort, page, …); null before the first page. */
   shownState: ListQueryState | null;
+  /** The rows shown answer the query asked now; false while other ones are on their way. */
+  answered: boolean;
   /**
    * The rows shown are of the filter, search, class, groups and scope asked for
    * now. False while an earlier set is still on screen: nothing may act on
@@ -145,6 +147,7 @@ export function useListData<Row, Q>({
     state: ListQueryState;
     dataKey: string;
     setKey: string;
+    queryKey: string;
   } | null>(null);
   const [loading, setLoading] = useState(false);
   const [failure, setFailure] = useState<{ error: ListLoadError; state: ListQueryState } | null>(null);
@@ -195,7 +198,7 @@ export function useListData<Row, Q>({
         let total = page.total;
         if (total === null && reuse) total = cached.total;
         else if (total !== null) totalCache.current = { key: totalKey, total, at: Date.now() };
-        setResult({ rows: page.rows, total, query, state: settled, dataKey, setKey: settledKey });
+        setResult({ rows: page.rows, total, query, state: settled, dataKey, setKey: settledKey, queryKey });
         setFailure(null);
         setRefreshFailed(false);
         setLoading(false);
@@ -238,7 +241,7 @@ export function useListData<Row, Q>({
         setFailure(null);
         if (page.total !== null) totalCache.current = { key: totalKey, total: page.total, at: Date.now() };
         setResult((shown) => ({
-          rows: page.rows, total: page.total ?? (shown?.dataKey === dataKey && shown.setKey === settledKey ? shown.total : null), query, state: settled, dataKey, setKey: settledKey,
+          rows: page.rows, total: page.total ?? (shown?.dataKey === dataKey && shown.setKey === settledKey ? shown.total : null), query, state: settled, dataKey, setKey: settledKey, queryKey,
         }));
       },
       (err: unknown) => {
@@ -335,6 +338,7 @@ export function useListData<Row, Q>({
       error: staticError,
       query: null,
       shownState: state,
+      answered: true,
       current: true,
       matching: staticRows,
       sorted: sortedRows,
@@ -353,6 +357,7 @@ export function useListData<Row, Q>({
     error,
     query: current?.query ?? null,
     shownState: current?.state ?? null,
+    answered: current !== null && settled === state && current.queryKey === queryKey,
     current: current !== null && current.setKey === askedKey,
     matching: null,
     sorted: null,

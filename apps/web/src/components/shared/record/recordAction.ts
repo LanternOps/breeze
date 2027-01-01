@@ -3,7 +3,7 @@ import type { RecordAction, RecordActionConfirm } from './types';
 
 /** `confirm` here overrides the registry's; without it the registry's stays. */
 type Confirms = Pick<Extract<RecordActionConfirm, { confirm: 'destructive' }>, 'confirmation' | 'tone'> & { confirm?: 'destructive' };
-type Overrides<T> = Partial<Omit<ObjectAction<T, never>, 'id' | 'confirm'>> & Pick<RecordAction<T>, 'testId' | 'hint' | 'describedByScopeLine'> & { href?: string };
+type Overrides<T> = Partial<Omit<ObjectAction<T, never>, 'id' | 'confirm' | 'href' | 'hint'>> & Pick<RecordAction<T>, 'testId' | 'hint' | 'describedByScopeLine'> & { href?: string };
 
 export type RecordActionOverrides<T> = Overrides<T> &
   (Confirms | Extract<RecordActionConfirm, { confirm: 'warning' }> | { confirm: 'none'; confirmation?: never; tone?: 'default' });
@@ -17,6 +17,8 @@ export type RecordActionOverrides<T> = Overrides<T> &
 export function recordAction<T, Q = never>(action: ObjectAction<T, Q>, overrides: RecordActionOverrides<T>): RecordAction<T> {
   const { confirmation, tone, ...rest } = overrides;
   const confirm = overrides.confirm ?? action.confirm ?? 'none';
-  const merged = { ...action, ...rest, confirm };
+  // A list's `href` and `hint` are asked for each row; the header is given its own.
+  const { href: _href, hint: _hint, ...own } = action;
+  const merged = { ...own, ...rest, confirm };
   return (confirm === 'none' ? merged : { ...merged, confirmation, tone }) as RecordAction<T>;
 }

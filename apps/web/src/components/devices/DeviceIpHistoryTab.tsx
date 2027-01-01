@@ -7,8 +7,8 @@ import { useRecordFetch } from "@/hooks/useRecordOrg";
 import type { TFunction } from "i18next";
 import { useTranslation } from "react-i18next";
 import "../../lib/i18n";
-import { HistoryTable, type HistoryColumn } from '@/components/history/HistoryTable';
 import { FilterSelect } from '@/components/shared/FilterSelect';
+import { HistoryTable, type HistoryColumn } from '@/components/shared/history/HistoryTable';
 import { MissingValue } from '@/components/shared/states/MissingValue';
 import { ReadRegion } from '@/components/shared/states/ReadRegion';
 import { loadErrorFromThrown, type LoadError } from '@/components/shared/states/loadError';
@@ -273,6 +273,7 @@ export default function DeviceIpHistoryTab({
     {
       id: "firstSeen",
       label: t("deviceIpHistoryTab.firstSeen"),
+      fixedOrder: "desc",
       cell: (row) => (
         <span className="text-muted-foreground">
           {row.firstSeen ? formatDateTime(row.firstSeen) : missing}

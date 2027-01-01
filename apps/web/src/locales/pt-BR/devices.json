@@ -4639,8 +4639,7 @@
       "rotate": "Rotacionar",
       "rotateDescription": "Emite uma sucessora para uma imagem refeita; esta chave continua funcionando até você revogá-la.",
       "revoke": "Revogar",
-      "expireRemaining": "Expirar dispositivos restantes",
-      "menu": "Ações de {{name}}"
+      "expireRemaining": "Expirar dispositivos restantes"
     },
     "empty": {
       "title": "Nenhuma chave de implantação ainda",

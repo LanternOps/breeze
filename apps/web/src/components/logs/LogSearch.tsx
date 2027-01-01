@@ -4,7 +4,6 @@ import { Download, Save, Search } from 'lucide-react';
 
 import { fetchWithAuth } from '../../stores/auth';
 import { useOrgStore } from '../../stores/orgStore';
-import { useOpensRecords } from '../../hooks/useOpensRecords';
 import { orgScopeKey, useOrgScope } from '../../hooks/useOrgScope';
 import { formatDateTime } from '@/lib/dateTimeFormat';
 import { toCsv } from '@/lib/csvExport';
@@ -25,7 +24,7 @@ import { showToast } from '../shared/Toast';
 import { ErrorState } from '../shared/states/ErrorState';
 import { MissingValue } from '../shared/states/MissingValue';
 import { ListShownFooter } from '../billing/shared/ListShownFooter';
-import { HistoryTable, type HistoryColumn } from '../history/HistoryTable';
+import { HistoryTable, type HistoryColumn } from '../shared/history/HistoryTable';
 import { formatNumber } from '@/lib/i18n/format';
 import { LogScopeFilters } from './LogScopeFilters';
 import { SaveLogSearchDialog } from './SaveLogSearchDialog';
@@ -94,7 +93,6 @@ export default function LogSearch() {
   const currentOrgId = useOrgStore((s) => s.currentOrgId);
   const organizations = useOrgStore((s) => s.organizations);
   const scope = useOrgScope();
-  const opens = useOpensRecords();
   const orgName = (orgId: string) => organizations?.find((org) => org.id === orgId)?.name;
   const allOrgsInView = scope.scope === 'all';
 
@@ -359,7 +357,7 @@ export default function LogSearch() {
   const levelText = (level: string) => t(/* i18n-dynamic */ `longTail.logs.LogSearch.levels.${level}`, { defaultValue: level });
   const categoryText = (category: string) => t(/* i18n-dynamic */ `longTail.logs.LogSearch.categories.${category}`, { defaultValue: category });
 
-  const columns: HistoryColumn<EventLogRow>[] = [
+  const allColumns: HistoryColumn<EventLogRow>[] = [
     {
       id: 'timestamp', label: t('longTail.logs.LogSearch.table.timestamp'), card: 'subtitle',
       cell: ({ log }) => <span className="whitespace-nowrap text-xs text-muted-foreground">{formatDateTime(log.timestamp)}</span>,
@@ -387,13 +385,8 @@ export default function LogSearch() {
               orgId: log.orgId,
               orgName: log.orgId ? orgName(log.orgId) : undefined,
             }}
-            // It draws the organization as a link only: for a person who may not open it, the name follows as text.
-            showOrg={opens.org ? undefined : false}
             className="max-sm:justify-end [&_a]:text-xs"
           />
-          {allOrgsInView && !opens.org && log.orgId && orgName(log.orgId) && (
-            <div className="truncate text-muted-foreground">{orgName(log.orgId)}</div>
-          )}
           <div className="text-muted-foreground">
             {site
               ? <EntityLink kind="site" id={can('sites', 'read') ? site.id : ''} name={site.name} tone="muted" />
@@ -403,6 +396,10 @@ export default function LogSearch() {
       ),
     },
   ];
+  // Newest first, or as the saved search has it: each order is by one of these columns.
+  const order = filters.order ?? { by: 'timestamp', direction: 'desc' as const };
+  // The order of a saved search that is not known here is not guessed.
+  const columns = allColumns.map((column) => (column.id === order.by && !filtersUnknown ? { ...column, fixedOrder: order.direction } : column));
 
   const exportCsv = () => {
     if (results.length === 0) {

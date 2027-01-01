@@ -6,7 +6,6 @@ import SiteList, { type Site } from './SiteList';
 import SiteModals from './SiteModals';
 import { useSiteCrud } from './useSiteCrud';
 import { siteDevicesHref, siteRemovedDevicesHref } from '../contracts/deviceCoverageLinks';
-import { navigateTo } from '@/lib/navigation';
 import { useJwtClaims } from '@/lib/authScope';
 import { siteRecordHref } from '@/lib/siteLinks';
 import { usePermissions } from '../../lib/permissions';
@@ -115,9 +114,8 @@ export default function SitesPage() {
           listId="settings.sites"
           sites={sites}
           heading={false}
-          onEdit={canWrite ? (site) => void navigateTo(siteRecordHref(site.id, 'details') ?? `/sites/${site.id}#details`) : undefined}
+          editHref={canWrite ? (site) => siteRecordHref(site.id, 'details') ?? `/sites/${site.id}#details` : undefined}
           onDelete={canWrite ? siteCrud.openDelete : undefined}
-          onSiteClick={(site) => void navigateTo(`/sites/${site.id}`)}
           showOrgColumn={showOrgColumn}
           deviceCountHref={(site) => (site.orgId ? siteDevicesHref(site.orgId, site.id) : null)}
           removedDevicesHref={(site) => (canReadDevices && site.orgId ? siteRemovedDevicesHref(site.orgId, site.id) : null)}

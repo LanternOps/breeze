@@ -69,6 +69,7 @@ describe('the IP history of a device', () => {
     await row(2);
     await row(1);
     expect(asked().at(-1)).toEqual({ limit: '50', cursor: 'place|1' });
+    expect(screen.getByRole('columnheader', { name: 'First Seen' })).toHaveAttribute('aria-sort', 'descending');
     expect(screen.queryByRole('button', { name: 'Load more' })).toBeNull();
     expect(screen.getByTestId('ip-history-count')).toHaveTextContent(/^2$/);
   });

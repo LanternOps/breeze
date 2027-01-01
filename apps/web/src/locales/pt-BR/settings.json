@@ -9950,7 +9950,6 @@
       "addin_user": "Suplemento AI for Office"
     },
     "selectAll": "Selecionar todas as solicitações",
-    "selectOne": "Selecionar a solicitação de {{email}}",
     "selectedElsewhere": "Selecionadas em outras páginas: {{count}}",
     "failedElsewhere": "Não decididas, em outras páginas: {{people}}",
     "accountExists": "Já tem uma conta — Negue para descartar",
@@ -9958,9 +9957,7 @@
     "domainUnverifiedReason": "Não é possível aprovar: convide esta pessoa diretamente se ela precisar de acesso.",
     "actions": {
       "approve": "Aprovar",
-      "deny": "Negar",
-      "approveSelected": "Aprovar selecionadas ({{count}})",
-      "denySelected": "Negar selecionadas ({{count}})"
+      "deny": "Negar"
     },
     "results": {
       "accountExists": "Já tem uma conta",

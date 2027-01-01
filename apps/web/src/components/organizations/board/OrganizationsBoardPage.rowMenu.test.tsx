@@ -93,27 +93,16 @@ describe('OrganizationsBoardPage — row menu', () => {
   });
 
   it('opens the record, a new ticket of the organization, and a mail to its contact', async () => {
-    const opened: string[] = [];
-    const click = vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(function (this: HTMLAnchorElement) {
-      opened.push(this.href);
-    });
     mockBoardApi(fetchMock, {
       readiness: { [BETA.id]: readinessFor(BETA, { account: { primaryContact: { name: 'Sam', email: null, phone: null, mobile: '+15550300' } } }) },
     });
     render(<OrganizationsBoardPage />);
     await flush();
-    const choose = async (id: string, action: RegExp) => {
-      fireEvent.click(openMenu(id).getByTestId(action));
-      await flush();
-    };
-    await choose(ALPHA.id, /-openRecord-/);
-    expect(navigateTo).toHaveBeenLastCalledWith(`/organizations/${ALPHA.id}`);
-    await choose(ALPHA.id, /-newTicket-/);
-    expect(navigateTo).toHaveBeenLastCalledWith(`/tickets/new#orgId=${ALPHA.id}`);
-    await choose(ALPHA.id, /-contact-/);
-    await choose(BETA.id, /-contact-/);
-    expect(opened).toEqual(['mailto:jane@alpha.test', 'tel:+15550300']);
-    click.mockRestore();
+    const alpha = openMenu(ALPHA.id);
+    expect(alpha.getByTestId(/-openRecord-/)).toHaveAttribute('href', `/organizations/${ALPHA.id}`);
+    expect(alpha.getByTestId(/-newTicket-/)).toHaveAttribute('href', `/tickets/new#orgId=${ALPHA.id}`);
+    expect(alpha.getByTestId(/-contact-/)).toHaveAttribute('href', 'mailto:jane@alpha.test');
+    expect(openMenu(BETA.id).getByTestId(/-contact-/)).toHaveAttribute('href', 'tel:+15550300');
   });
 
   it('a nameless contact is named by its email, one with a name by its name', async () => {
@@ -164,16 +153,14 @@ describe('OrganizationsBoardPage — row menu', () => {
     expect(ids).not.toContain('merge');
   });
 
-  it('Work in this organization switches the workspace; Settings navigates to the org settings page', async () => {
+  it('Work in this organization switches the workspace; Settings is a link to the org settings page', async () => {
     mockBoardApi(fetchMock);
     render(<OrganizationsBoardPage />);
     await flush();
     fireEvent.click(openMenu(ALPHA.id).getByTestId(/^org-board-action-workHere-/));
     await flush();
     expect(applyOrgSwitchMock).toHaveBeenCalledWith(ALPHA.id, 'Switched to Alpha Ltd');
-    fireEvent.click(openMenu(BETA.id).getByTestId(/^org-board-action-settings-/));
-    await flush();
-    expect(navigateTo).toHaveBeenCalledWith(`/settings/organizations/${BETA.id}`);
+    expect(openMenu(BETA.id).getByTestId(/^org-board-action-settings-/)).toHaveAttribute('href', `/settings/organizations/${BETA.id}`);
   });
 
   it('marks the workspace org’s row and nothing else', async () => {

@@ -189,6 +189,18 @@ type has one layout.
 - **Lists** sort and page on the server whenever the list can exceed one page.
   Lists people select from (devices, alerts, tickets, patches) use numbered
   pages with a page-size choice and a total. Logs and histories use "load more".
+- **What a page asks `ObjectList` (`components/shared/list/`) for, in place of a
+  table, ticks or a menu of its own:**
+  - `inAddress={false}`: the page, size, order, search and filter stay in the list, for one in a dialog or a second one on a page;
+  - `keepSelectionOverSearch`: ticks stay over a search and a filter, and the bulk bar says how many are not on screen (static source);
+  - `selectAllRows`: the box in the head ticks every row over all pages (static source), and `toolbar` is given `pageRowIds`, the rows of this page;
+  - an action's `href` (with `opensPage`): an entry that opens a page is a real link; `hint`: one muted line on what it does; `run` gets the rows as its second argument, except for "all matching";
+  - `noMenuTitle` (`noTitle` of `ActionMenu`): a name that must not appear in a tooltip;
+  - a column's `fixedOrder`: the list has one order, by this column, and its head says so without a button.
+- **The head of a list names the order of the rows on screen.** While another
+  order is read from the server the pressed column is marked as busy
+  (`aria-busy`); the head changes with the rows.
+- **The rows of a history or a log** are a `HistoryTable` (`components/shared/history/`).
 - **A record page describes its record and draws none of the layout itself.** It
   gives `RecordPage` a header, tabs and breadcrumbs. A record that keeps its own
   body (the ticket's panes, the policy's feature rail) passes `body` in place of
@@ -396,7 +408,7 @@ upper bounds, not an audit. Existing code is debt, not precedent.
 
 | Rule | Shared part | Using it | Not using it |
 |---|---|---|---|
-| 1 | none for lists beyond `ResponsiveTable` | 26 files | 268 files hand-write a table |
+| 1 | `ObjectList` (`components/shared/list/`), on `ResponsiveTable`; `HistoryTable` for logs | 112 files, counted in January 2027 | 268 files hand-wrote a table at the count above |
 | 2 | `EntityLink` | 12 files | of 74 files that show a host name, about 24 link it (estimate) |
 | 3 | `ActionMenu` | 2 lists | 11 hand-written row menus |
 | 4 | `lib/dateTimeFormat.ts` (240 files), `lib/i18n/format.ts` (114) | | 69 files call `toLocaleDateString` or `toLocaleTimeString`; about 104 local date formatters; 14 local `formatBytes`; two `formatNumber` |
@@ -411,11 +423,10 @@ upper bounds, not an audit. Existing code is debt, not precedent.
 | 14 | `Dialog`, `Drawer`, `ConfirmDialog`, `DockShell` | 114, 20 and 129 files | up to 84 hand-written overlays; `window.confirm` in 22 files |
 | 15 | `EmptyState` | 17 files, none of the core lists | no shared loading or error state; 399 files draw their own spinner |
 
-**The four missing parts.** Most Fail marks will trace to these. Each needs to
-exist before pages can be moved onto it.
+**The parts that pages move onto.** Most Fail marks will trace to these.
 
-1. A list component: table, sortable headers, selection, bulk bar, row menu,
-   paging, column choice, the five states. Devices first (#13124).
+1. The list component: `ObjectList` has the table, sortable headers, selection,
+   bulk bar, row menu, paging, column choice and the states (#13124).
 2. A filter bar that any object can configure, where a device filter is saved
    as a device group and groups are picked by reference (#13117).
 3. A record layout: header, tabs, actions.
@@ -472,9 +483,7 @@ Settled on 2026-12-04. The owner delegated these to the recommendations.
    `no-window-prompt` (also `window.alert`),
    `no-fixed-inset-overlay`, `no-locale-date-time`, `no-handwritten-tablist`, `no-handwritten-list-search`,
    and `no-orphan-pages` (rule 11, against the `Sidebar.tsx` nav; record pages
-   with a `[param]` segment are exempt). Not built: the table-of-devices guard
-   (waits for the list component), the retired-noun guard, and the local date
-   formatter part of the rule 4 line.
+   with a `[param]` segment are exempt). Not built: the retired-noun guard, and
+   the local date formatter part of the rule 4 line.
 2. A coherence pass in the `ui-qa-sweep` skill.
-3. Specs for the four missing parts, list component first.
-4. The review of existing pages, registered as a feature (D8).
+3. The review of existing pages, registered as a feature (D8).

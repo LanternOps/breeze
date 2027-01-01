@@ -9950,7 +9950,6 @@
       "addin_user": "Componente aggiuntivo AI for Office"
     },
     "selectAll": "Seleziona tutte le richieste",
-    "selectOne": "Seleziona la richiesta di {{email}}",
     "selectedElsewhere": "Selezionate in altre pagine: {{count}}",
     "failedElsewhere": "Non decise, in altre pagine: {{people}}",
     "accountExists": "Ha già un account — Rifiuta per chiudere la richiesta",
@@ -9958,9 +9957,7 @@
     "domainUnverifiedReason": "Impossibile approvare: invita direttamente questa persona se deve avere accesso.",
     "actions": {
       "approve": "Approva",
-      "deny": "Rifiuta",
-      "approveSelected": "Approva selezionate ({{count}})",
-      "denySelected": "Rifiuta selezionate ({{count}})"
+      "deny": "Rifiuta"
     },
     "results": {
       "accountExists": "Ha già un account",

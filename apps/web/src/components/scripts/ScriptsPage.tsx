@@ -199,10 +199,6 @@ export default function ScriptsPage() {
     setModalMode('execute', script.id);
   };
 
-  const handleEdit = (script: Script) => {
-    void navigateTo(`/scripts/${script.id}`);
-  };
-
   // #4887: one-click same-scope duplicate from the list row. Landing on the
   // new draft (rather than refreshing the list in place) is the point of
   // duplicating — the user is about to edit it.
@@ -505,7 +501,6 @@ export default function ScriptsPage() {
         <ScriptList
           scripts={scripts}
           onRun={can('scripts', 'execute') ? handleRun : undefined}
-          onEdit={handleEdit}
           onDuplicate={(script) => void handleDuplicate(script)}
           onDelete={handleDelete}
           onOpenLibrary={canWrite ? handleOpenLibrary : undefined}

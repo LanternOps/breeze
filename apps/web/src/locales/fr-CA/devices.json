@@ -4639,8 +4639,7 @@
       "rotate": "Renouveler",
       "rotateDescription": "Émet une clé successeur pour une image reconstruite ; cette clé reste valable jusqu'à sa révocation.",
       "revoke": "Révoquer",
-      "expireRemaining": "Faire expirer les appareils restants",
-      "menu": "Actions pour {{name}}"
+      "expireRemaining": "Faire expirer les appareils restants"
     },
     "empty": {
       "title": "Aucune clé de déploiement pour l'instant",

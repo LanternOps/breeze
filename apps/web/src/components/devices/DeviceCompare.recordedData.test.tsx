@@ -12,6 +12,7 @@ const chart = vi.hoisted(() => ({
   lines: [] as { name: string; dataKey: string | ((row: Record<string, number>) => unknown) }[],
 }));
 
+vi.mock('@/hooks/useOpensRecords', () => ({ useOpensRecords: () => ({ org: true, site: true }) }));
 vi.mock('../../stores/auth', async (importOriginal) => ({
   ...(await importOriginal<typeof import('../../stores/auth')>()),
   fetchWithAuth: vi.fn(),
