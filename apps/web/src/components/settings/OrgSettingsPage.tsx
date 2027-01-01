@@ -314,6 +314,8 @@ export default function OrgSettingsPage({ orgId: propOrgId }: OrgSettingsPagePro
   const [effectiveNotifications, setEffectiveNotifications] = useState<NonNullable<OrgDetails['settings']>['notifications']>(undefined);
   const [effectiveDefaults, setEffectiveDefaults] = useState<Record<string, unknown> | undefined>(undefined);
   const [effectiveSecurity, setEffectiveSecurity] = useState<Record<string, unknown> | undefined>(undefined);
+  // Unset until the first answer; a later read that fails keeps what is known.
+  const [partnerSettingsRead, setPartnerSettingsRead] = useState<boolean>();
   const [effectiveEventLogs, setEffectiveEventLogs] = useState<Partial<LogForwardingData> | undefined>(undefined);
   // #6475: the resolved interactive AI-approval timeout (org override, else
   // partner default, else product default), for OrgAiApprovalTimeoutCard's
@@ -461,6 +463,7 @@ export default function OrgSettingsPage({ orgId: propOrgId }: OrgSettingsPagePro
 
       // Fetch effective settings to determine partner-locked fields
       const effRes = await fetchWithAuth(`/orgs/organizations/${effectiveOrgId}/effective-settings`);
+      setPartnerSettingsRead(known => effRes.ok || (known ?? false));
       if (effRes.ok) {
         const effData = await effRes.json();
         const lockedList: string[] = effData.locked || [];
@@ -898,6 +901,8 @@ export default function OrgSettingsPage({ orgId: propOrgId }: OrgSettingsPagePro
             }}
             locked={locked}
             effective={effectiveEventLogs}
+            partnerUnread={partnerSettingsRead === false}
+            onRetryPartner={() => void fetchOrgDetails({ silent: true })}
             canOpenPartnerSettings={domainsAccess === 'allowed'}
           />
         );

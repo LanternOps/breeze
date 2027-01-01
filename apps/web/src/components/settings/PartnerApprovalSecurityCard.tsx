@@ -57,7 +57,7 @@ const CARD_ID = 'approval-security';
  * explicit Required choice. It has a route, a permission and a Save of its own,
  * so it stands beside the form that the header Save sends.
  */
-export default function PartnerApprovalSecurityCard() {
+export default function PartnerApprovalSecurityCard({ onDirtyChange }: { /** For the status line of the page, which has no other view of this card. */ onDirtyChange?: (dirty: boolean) => void } = {}) {
   const { t, i18n } = useTranslation('settings');
   const mayRead = useMayChange('users', 'read');
   const mayChange = useMayChange('users', 'write', { partnerWide: true });
@@ -72,12 +72,19 @@ export default function PartnerApprovalSecurityCard() {
   const sent = useRef<AuthenticatorPolicy | null>(null);
   // Only the newest read counts, and a save makes every read before it old.
   const newestRead = useRef(0);
-  useUnsavedForm(policy !== null && serverState !== null && storedForm(policy) !== storedForm(serverState.policy));
-
-  // The tab opens at its top; an address that names this card opens the card.
+  const isDirty = policy !== null && serverState !== null && storedForm(policy) !== storedForm(serverState.policy);
+  useUnsavedForm(isDirty);
   useEffect(() => {
-    if (window.location.hash === `#${CARD_ID}`) section.current?.scrollIntoView?.({ block: 'start' });
-  }, []);
+    onDirtyChange?.(isDirty);
+    return () => onDirtyChange?.(false);
+  }, [isDirty, onDirtyChange]);
+
+  // The tab opens at its top; an address that names this card opens the card, once
+  // it has its height: before that the page is too short to scroll to it.
+  const settled = !mayRead || !isLoading;
+  useEffect(() => {
+    if (settled && window.location.hash === `#${CARD_ID}`) section.current?.scrollIntoView?.({ block: 'start' });
+  }, [settled]);
 
   useEffect(() => {
     if (!mayRead) return;
@@ -171,7 +178,7 @@ export default function PartnerApprovalSecurityCard() {
 
   return frame(
     <PermissionFieldset allowed={mayChange} className="space-y-6">
-      {serverState && <ApproverAssuranceDefaultNotice effective={serverState.effective} />}
+      {serverState && serverState.policy.requireEnrollment === null && <ApproverAssuranceDefaultNotice effective={serverState.effective} />}
 
       <div className="space-y-3" data-testid="floor-overrides">
         {TIERS.map((tier) => {

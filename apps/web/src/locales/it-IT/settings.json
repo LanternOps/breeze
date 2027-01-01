@@ -2182,8 +2182,7 @@
     },
     "errors": {
       "load": "Caricamento criterio di sicurezza approvazioni non riuscito.",
-      "save": "Impossibile salvare il criterio di sicurezza approvazioni.",
-      "unavailable": "Nessun criterio disponibile."
+      "save": "Impossibile salvare il criterio di sicurezza approvazioni."
     },
     "scopeNote": "Il tuo account partner imposta questa regola per tutte le organizzazioni. Si può modificare solo nelle impostazioni partner.",
     "partnerSettingsLink": "Apri la sicurezza approvazioni nelle impostazioni partner"
@@ -2369,6 +2368,7 @@
     },
     "errors": {
       "loadForwarding": "Caricamento delle impostazioni dei log eventi non riuscito",
+      "loadPartner": "Breeze non è riuscito a leggere se il partner inoltra i log eventi",
       "load": "Caricamento impostazioni non riuscito",
       "saveForwarding": "Salvataggio delle impostazioni dei log eventi non riuscito",
       "save": "Salvataggio impostazioni non riuscito"

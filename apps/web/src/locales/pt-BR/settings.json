@@ -2182,8 +2182,7 @@
     },
     "errors": {
       "load": "Falha ao carregar a política de segurança de aprovação.",
-      "save": "Não foi possível salvar a política de segurança de aprovação.",
-      "unavailable": "Nenhuma política disponível."
+      "save": "Não foi possível salvar a política de segurança de aprovação."
     },
     "scopeNote": "Sua conta de parceiro define esta regra para todas as organizações. Ela só pode ser alterada nas configurações do parceiro.",
     "partnerSettingsLink": "Abrir a segurança de aprovação nas configurações do parceiro"
@@ -2369,6 +2368,7 @@
     },
     "errors": {
       "loadForwarding": "Falha ao carregar as configurações de logs de eventos",
+      "loadPartner": "O Breeze não conseguiu ler se o seu parceiro encaminha os logs de eventos",
       "load": "Falha ao carregar as configurações",
       "saveForwarding": "Falha ao salvar as configurações de logs de eventos",
       "save": "Falha ao salvar as configurações"

@@ -259,6 +259,18 @@ describe('OrgEventLogSettings: the partner forwards the logs', () => {
     expect(screen.getByText(`Logs are written to indices named msp-logs-org-${PAGE_ORG}-YYYY.MM.DD.`)).toBeInTheDocument();
   });
 
+  it('shows an error with Retry, not the own destination, when it is not known what the partner set', async () => {
+    loadWith({ enabled: true, elasticsearchUrl: 'https://own.test:9200' });
+    const retry = vi.fn();
+    render(<OrgEventLogSettings orgId={PAGE_ORG} locked={[]} partnerUnread onRetryPartner={retry} />);
+    expect(await screen.findByTestId('org-event-logs-partner-error')).toHaveTextContent('whether your partner forwards the event logs');
+    await waitFor(() => expect(fetchMock).toHaveBeenCalled());
+    expect(screen.queryByDisplayValue('https://own.test:9200')).toBeNull();
+    expect(screen.queryByRole('button', { name: /save/i })).toBeNull();
+    fireEvent.click(screen.getByTestId('org-event-logs-partner-error-retry'));
+    expect(retry).toHaveBeenCalledTimes(1);
+  });
+
   it('offers nothing to change or save, also when the partner left some fields empty', async () => {
     const onDirty = vi.fn();
     render(<OrgEventLogSettings orgId={PAGE_ORG} locked={lock('enabled', 'elasticsearchUrl')} effective={{ enabled: true, elasticsearchUrl: 'https://partner.test:9200' }} onDirty={onDirty} />);

@@ -135,6 +135,16 @@ describe('PartnerSettingsPage: approval security', () => {
     expect(within(screen.getByTestId('partner-approval-security-card')).getByTestId('save-approval-security')).toBeEnabled();
   });
 
+  it('says at the top that the rule is not saved, and marks its tab', async () => {
+    window.location.hash = '#approval-security';
+    render(<PartnerSettingsPage />);
+    const level = await screen.findByTestId('level-low');
+    expect(screen.queryByText(/^Unsaved changes/)).toBeNull();
+    fireEvent.change(level, { target: { value: '2' } });
+    expect(await screen.findByText(/^Unsaved changes/)).toBeInTheDocument();
+    expect(screen.getByTestId('partner-settings-tab-security')).toHaveAccessibleName(/unsaved changes/);
+  });
+
   it('asks before another tab drops an unsaved rule', async () => {
     window.location.hash = '#approval-security';
     render(<PartnerSettingsPage />);

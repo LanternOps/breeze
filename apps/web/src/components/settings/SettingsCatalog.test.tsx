@@ -192,6 +192,14 @@ describe('SettingsCatalog', () => {
     expect(hrefs(container).filter((href) => href?.startsWith('/settings/partner#'))).toEqual([]);
   });
 
+  it('finds a tab whose own card this person does not get, as Cmd+K does', () => {
+    state.perms = [{ resource: 'organizations', action: 'read' }];
+    const { container } = render(<SettingsCatalog />);
+    expect(hrefs(container)).not.toContain('/settings/partner#ai-provider');
+    fireEvent.change(screen.getByTestId('settings-search'), { target: { value: 'openai' } });
+    expect(hrefs(container)).toContain('/settings/partner#ai-provider');
+  });
+
   it('offers every address once', () => {
     state.toolSources = true;
     const { container } = render(<SettingsCatalog />);

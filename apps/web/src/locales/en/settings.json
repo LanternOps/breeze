@@ -2182,8 +2182,7 @@
     },
     "errors": {
       "load": "Failed to load approval-security policy.",
-      "save": "Could not save the approval-security policy.",
-      "unavailable": "No policy available."
+      "save": "Could not save the approval-security policy."
     },
     "scopeNote": "Your partner account sets this rule for every organization. It can be changed only in Partner settings.",
     "partnerSettingsLink": "Open approval security in Partner settings"
@@ -2369,6 +2368,7 @@
     },
     "errors": {
       "loadForwarding": "Failed to load event log settings",
+      "loadPartner": "Breeze could not read whether your partner forwards the event logs",
       "load": "Failed to load settings",
       "saveForwarding": "Failed to save event log settings",
       "save": "Failed to save settings"

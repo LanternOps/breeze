@@ -35,13 +35,16 @@ type OrgEventLogSettingsProps = {
   locked?: string[];
   /** The partner's event log settings in force; used only while `enabled` is locked. Credentials are masked. */
   effective?: Partial<LogForwardingData>;
+  /** The partner's settings were not read, so it is not known whose destination is in force. */
+  partnerUnread?: boolean;
+  onRetryPartner?: () => void;
   /** Whether this person's session can open Partner settings. */
   canOpenPartnerSettings?: boolean;
   /** False for a person who may only look: the fields are locked, Retry is not. */
   allowed?: boolean;
 };
 
-export default function OrgEventLogSettings({ orgId, onDirty, onSaving, onSaved, locked, effective, canOpenPartnerSettings = false, allowed = true }: OrgEventLogSettingsProps) {
+export default function OrgEventLogSettings({ orgId, onDirty, onSaving, onSaved, locked, effective, partnerUnread = false, onRetryPartner, canOpenPartnerSettings = false, allowed = true }: OrgEventLogSettingsProps) {
   const { t } = useTranslation('settings');
   // Effects use the stable translator so a locale change does not re-run them
   // (#3632); JSX keeps the plain `t` so rendered text still re-translates.
@@ -75,7 +78,7 @@ export default function OrgEventLogSettings({ orgId, onDirty, onSaving, onSaved,
   const loadSeq = useRef(0);
   const formState = JSON.stringify([enabled, elasticsearchUrl, indexPrefix, authMethod, elasticsearchUsername]);
   useReportDirty(
-    !partnerManaged && !loading && loadError === null
+    !partnerManaged && !partnerUnread && !loading && loadError === null
       && (formState !== storedForm || elasticsearchApiKey !== '' || elasticsearchPassword !== ''),
     onDirty,
   );
@@ -199,6 +202,14 @@ export default function OrgEventLogSettings({ orgId, onDirty, onSaving, onSaved,
   };
   // The partner's destination is shared, so each organization has indices of its own there.
   const indexName = partnerManaged ? `${shown.indexPrefix}-org-${orgId}` : shown.indexPrefix || 'breeze-logs';
+
+  if (partnerUnread) {
+    return (
+      <StateRegion key="region" label={t('orgEventLogSettings.title')}>
+        <ErrorState title={t('orgEventLogSettings.errors.loadPartner')} onRetry={onRetryPartner} testId="org-event-logs-partner-error" />
+      </StateRegion>
+    );
+  }
 
   // The organization's own settings are not used while the partner's are in force: nothing waits for them.
   if (!partnerManaged && (loading || loadError !== null)) {

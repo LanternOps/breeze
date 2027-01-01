@@ -2182,8 +2182,7 @@
     },
     "errors": {
       "load": "Onay güvenliği politikası yüklenemedi.",
-      "save": "Onay güvenliği politikası kaydedilemedi.",
-      "unavailable": "Politika mevcut değil."
+      "save": "Onay güvenliği politikası kaydedilemedi."
     },
     "scopeNote": "Bu kuralı tüm kuruluşlar için iş ortağı hesabınız belirler. Yalnızca iş ortağı ayarlarında değiştirilebilir.",
     "partnerSettingsLink": "İş ortağı ayarlarında onay güvenliğini aç"
@@ -2369,6 +2368,7 @@
     },
     "errors": {
       "loadForwarding": "Olay günlüğü ayarları yüklenemedi",
+      "loadPartner": "Breeze, iş ortağınızın olay günlüklerini iletip iletmediğini okuyamadı",
       "load": "Ayarlar yüklenemedi",
       "saveForwarding": "Olay günlüğü ayarları kaydedilemedi",
       "save": "Ayarlar kaydedilemedi"

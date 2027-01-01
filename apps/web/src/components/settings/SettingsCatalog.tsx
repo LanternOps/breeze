@@ -76,7 +76,7 @@ export default function SettingsCatalog({ group }: { group?: SettingsGroup } = {
       }))
       .filter((e) => !q || foundHrefs.has(e.href));
     // What is left is a tab: it has no card, so it says which page it is on.
-    const pageHrefs = new Set(SETTINGS_CATALOG.map((e) => e.href));
+    const pageHrefs = new Set(SETTINGS_CATALOG.filter((e) => isNavGateVisible(e, ctx)).map((e) => e.href));
     const inside = group ? [] : found.filter((hit) => !pageHrefs.has(hit.href)).map((hit) => {
       const view = PALETTE_VIEWS.find((v) => v.href === hit.href);
       const page = SETTINGS_CATALOG.find((e) => e.href === (view ? view.parent : '/settings/partner'));

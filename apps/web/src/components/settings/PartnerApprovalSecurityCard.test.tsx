@@ -271,8 +271,20 @@ describe('PartnerApprovalSecurityCard', () => {
     expect(getPolicyMock).not.toHaveBeenCalled();
   });
 
+  it('drops the notice of the platform default once another rule is saved, also when the read after it fails', async () => {
+    render(<PartnerApprovalSecurityCard />);
+    await screen.findByTestId('approver-assurance-default-notice');
+    getPolicyMock.mockRejectedValue(new Error('down'));
+    fireEvent.change(screen.getByTestId('enforcement-choice'), { target: { value: 'not_required' } });
+    fireEvent.click(screen.getByTestId('save-approval-security'));
+    await waitFor(() => expect(getPolicyMock).toHaveBeenCalledTimes(2));
+    await waitFor(() => expect(screen.queryByTestId('approver-assurance-default-notice')).toBeNull());
+    expect(screen.getByTestId('enforcement-choice')).toHaveValue('not_required');
+  });
+
   it('comes into view when the address names it, and only then', async () => {
-    const scrolled = vi.fn();
+    // Before the form is there, the page is still too short to scroll to it.
+    const scrolled = vi.fn(() => expect(screen.getByTestId('level-low')).toBeInTheDocument());
     Element.prototype.scrollIntoView = scrolled;
     const { unmount } = render(<PartnerApprovalSecurityCard />);
     await screen.findByTestId('level-low');

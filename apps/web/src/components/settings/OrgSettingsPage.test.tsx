@@ -692,6 +692,21 @@ describe('OrgSettingsPage sidebar nav & save-state honesty', () => {
     await waitFor(() => expect(eventLogProps.at(-1)).toMatchObject({ effective: eventLogs, locked: ['eventLogs.enabled'] }));
   });
 
+  it('does not show the own destination as the one in use when the partner settings were not read', async () => {
+    window.location.hash = '#event-logs';
+    const good = fetchWithAuthMock.getMockImplementation()!;
+    let broken = true;
+    fetchWithAuthMock.mockImplementation((url: string, ...rest: unknown[]) => (broken && url.endsWith('/effective-settings')
+      ? Promise.resolve({ ok: false, status: 500, json: async () => ({}) } as Response)
+      : good(url, ...rest)));
+    render(<OrgSettingsPage orgId="org-1" />);
+    await screen.findByTestId('event-logs');
+    await waitFor(() => expect(eventLogProps.at(-1)).toMatchObject({ partnerUnread: true }));
+    broken = false;
+    act(() => (eventLogProps.at(-1)!.onRetryPartner as () => void)());
+    await waitFor(() => expect(eventLogProps.at(-1)).toMatchObject({ partnerUnread: false }));
+  });
+
   it('the old address #approval-security still opens the rule in force', async () => {
     window.location.hash = '#approval-security';
     render(<OrgSettingsPage orgId="org-1" />);

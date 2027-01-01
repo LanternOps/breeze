@@ -190,7 +190,7 @@ There is no pre-save connection test. Save the configuration, then confirm logs 
 Confirm forwarding is enabled, the endpoint URL is correct and uses HTTPS, and the credentials are valid. Confirm the relevant log categories are enabled in Configuration Policies -- if nothing is being collected, nothing will be forwarded. Check that the endpoint is publicly reachable and is not an internal or private address, which is blocked.
 
 **An organization cannot change its forwarding settings.**
-The partner has enabled centralized event log shipping and locked those fields. The org-level screen will show a **"Managed by partner"** label. Change the configuration at the partner level instead.
+The partner forwards the event logs of every organization, so the partner's destination is used and these fields are locked. The org-level screen will show a **"Managed by partner"** label. Change the configuration at the partner level instead.
 
 **Logs are delayed.**
 Devices collect their event logs every 15 minutes by default (**Collection interval** in the Event Logs policy). Breeze forwards them two to three minutes after it has received them. With the default interval, expect up to about 20 minutes between an event on a device and its arrival in the destination.

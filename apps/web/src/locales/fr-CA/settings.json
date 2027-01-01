@@ -2182,8 +2182,7 @@
     },
     "errors": {
       "load": "Impossible de charger la politique d’approbation-sécurité.",
-      "save": "Impossible d’enregistrer la politique d’approbation-sécurité.",
-      "unavailable": "Aucune politique disponible."
+      "save": "Impossible d’enregistrer la politique d’approbation-sécurité."
     },
     "scopeNote": "Votre compte partenaire définit cette règle pour toutes les organisations. Elle se modifie uniquement dans les paramètres du partenaire.",
     "partnerSettingsLink": "Ouvrir la sécurité de l’approbation dans les paramètres du partenaire"
@@ -2369,6 +2368,7 @@
     },
     "errors": {
       "loadForwarding": "Impossible de charger les paramètres des journaux d’événements",
+      "loadPartner": "Breeze n’a pas pu lire si votre partenaire transfère les journaux d’événements",
       "load": "Impossible de charger les paramètres",
       "saveForwarding": "Impossible d’enregistrer les paramètres des journaux d’événements",
       "save": "Impossible d’enregistrer les paramètres"

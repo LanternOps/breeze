@@ -104,11 +104,14 @@ export default function PartnerSettingsPage() {
     () => [me.unit, callerVerificationUnit, loginBrandingUnit, trustCenterUnit, aiFeatureDefaultsUnit, aiDataPolicyUnit, portalAccessPolicyUnit],
     [me.unit, callerVerificationUnit, loginBrandingUnit, trustCenterUnit, aiFeatureDefaultsUnit, aiDataPolicyUnit, portalAccessPolicyUnit]
   );
+  // Approval security has a Save of its own; the status line and the rail still name it.
+  const [approvalRuleDirty, setApprovalRuleDirty] = useState(false);
   const dirtyTabs = useMemo(() => {
     const dirty: Partial<Record<TabKey, boolean>> = { ...me.dirtyTabs };
     for (const unit of units) if (unit.id !== 'partnersMe' && unit.isDirty()) for (const tab of unit.tabs) dirty[tab] = true;
+    if (approvalRuleDirty) dirty.security = true;
     return dirty;
-  }, [me.dirtyTabs, units]);
+  }, [me.dirtyTabs, units, approvalRuleDirty]);
   const isDirty = units.some(u => u.isDirty());
 
   // Warn before a full or soft navigation away discards unsaved edits.
@@ -434,7 +437,7 @@ export default function PartnerSettingsPage() {
               <PartnerSecurityTab data={state.security} onChange={v => update('security', v)} status={me.ipStatus} statusUnavailable={me.ipStatusUnavailable} serverErrors={me.securityServerErrors} />
             )}
             {/* Approval security: its own route, permission and Save, so beside the form card. */}
-            {activeTab === 'security' && <PartnerApprovalSecurityCard />}
+            {activeTab === 'security' && <PartnerApprovalSecurityCard onDirtyChange={setApprovalRuleDirty} />}
             {/* Caller verification (#6354): partner baseline; the rail hides the
                 tab (and the form renders nothing) unless the server flag is on. */}
             {activeTab === 'callerVerification' && bare(<PartnerCallerVerificationPolicy />)}

@@ -2182,8 +2182,7 @@
     },
     "errors": {
       "load": "No se pudo cargar la política de seguridad de aprobación.",
-      "save": "No se pudo guardar la política de seguridad de aprobación.",
-      "unavailable": "No hay política disponible."
+      "save": "No se pudo guardar la política de seguridad de aprobación."
     },
     "scopeNote": "Su cuenta de partner define esta regla para todas las organizaciones. Solo se puede cambiar en la configuración del partner.",
     "partnerSettingsLink": "Abrir la seguridad de aprobación en la configuración del partner"
@@ -2369,6 +2368,7 @@
     },
     "errors": {
       "loadForwarding": "No se pudo cargar la configuración de registros de eventos",
+      "loadPartner": "Breeze no pudo leer si tu partner reenvía los registros de eventos",
       "load": "No se pudo cargar la configuración",
       "saveForwarding": "No se pudo guardar la configuración de registros de eventos",
       "save": "No se pudo guardar la configuración"

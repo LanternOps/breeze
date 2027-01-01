@@ -2182,8 +2182,7 @@
     },
     "errors": {
       "load": "Die Genehmigungssicherheitsrichtlinie konnte nicht geladen werden.",
-      "save": "Die Genehmigungssicherheitsrichtlinie konnte nicht gespeichert werden.",
-      "unavailable": "Keine Richtlinie verfügbar."
+      "save": "Die Genehmigungssicherheitsrichtlinie konnte nicht gespeichert werden."
     },
     "scopeNote": "Ihr Partnerkonto legt diese Regel für alle Organisationen fest. Sie kann nur in den Partnereinstellungen geändert werden.",
     "partnerSettingsLink": "Genehmigungssicherheit in den Partnereinstellungen öffnen"
@@ -2369,6 +2368,7 @@
     },
     "errors": {
       "loadForwarding": "Die Einstellungen für Ereignisprotokolle konnten nicht geladen werden",
+      "loadPartner": "Breeze konnte nicht lesen, ob Ihr Partner die Ereignisprotokolle weiterleitet",
       "load": "Die Einstellungen konnten nicht geladen werden",
       "saveForwarding": "Die Einstellungen für Ereignisprotokolle konnten nicht gespeichert werden",
       "save": "Einstellungen konnten nicht gespeichert werden"
