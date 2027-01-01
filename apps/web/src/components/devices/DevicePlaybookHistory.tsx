@@ -174,14 +174,14 @@ function ExecutionRow({
                 return (
                   <div
                     key={step.stepIndex}
-                    className={`flex items-center gap-3 rounded-md px-3 py-2 text-sm ${sc.bg}`}
+                    className={`flex items-center gap-x-3 gap-y-1 rounded-md px-3 py-2 text-sm max-sm:flex-wrap ${sc.bg}`}
                   >
                     <span className={`w-5 text-center text-xs ${NEUTRAL_CHIP_TEXT} font-mono`}>
                       {step.stepIndex + 1}
                     </span>
-                    <span className="min-w-24 flex-1 truncate" title={step.stepName}>{step.stepName}</span>
+                    <span className="flex-1 truncate max-sm:basis-48" title={step.stepName}>{step.stepName}</span>
                     {step.toolUsed && (
-                      <code className={`min-w-0 break-all text-xs px-1.5 py-0.5 rounded ${CHIP_TONE.neutral}`}>
+                      <code className={`text-xs px-1.5 py-0.5 rounded ${CHIP_TONE.neutral}`}>
                         {step.toolUsed}
                       </code>
                     )}
