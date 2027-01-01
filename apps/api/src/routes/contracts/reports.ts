@@ -4,7 +4,7 @@ import { requireScope, requirePermission } from '../../middleware/auth';
 import { PERMISSIONS } from '../../services/permissions';
 import { contractCurrencyMismatchQuerySchema } from '@breeze/shared';
 import { listContractCurrencyMismatches } from '../../services/contractCurrencyReportService';
-import { contractActorFrom, handleContractError } from './contracts';
+import { contractActorFrom, handleContractError, recordNameReaderFrom } from './contracts';
 
 /**
  * Read-only contract reports (multi-currency wave 6, #3778, Task 15).
@@ -27,7 +27,7 @@ contractReportRoutes.get(
   async (c) => {
     try {
       return c.json({
-        data: await listContractCurrencyMismatches(c.req.valid('query'), contractActorFrom(c)),
+        data: await listContractCurrencyMismatches(c.req.valid('query'), contractActorFrom(c), recordNameReaderFrom(c)),
       });
     } catch (err) { return handleContractError(c, err); }
   }

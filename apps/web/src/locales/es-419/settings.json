@@ -46,8 +46,7 @@
       "agentsFailed": "No se pudieron leer los agentes, por lo que este filtro no está completo."
     },
     "detail": {
-      "notFoundDescription": "Es posible que esta ejecución se haya eliminado, o que el enlace esté desactualizado.",
-      "pageTitle": "{{agent}} · {{started}} · Ejecución | Breeze RMM",
+      "object": "ejecución del agente",
       "header": {
         "title": "Ejecución de {{agent}}",
         "startedLabel": "Iniciado",
@@ -1956,7 +1955,7 @@
     "addressViaMailbox": "No hay una dirección de entrada nativa configurada, pero el correo sigue llegando a través del buzón de Microsoft 365 conectado que aparece abajo: esa vía no necesita un dominio entrante.",
     "triageOrganization": "Organización de clasificación predeterminada",
     "unknownSenders": "Remitentes desconocidos",
-    "unknownDescription": "Qué hacer con el correo cuyo remitente no es un usuario del portal, un dominio de cliente asignado o una respuesta a un ticket existente.",
+    "unknownDescription": "Qué hacer con el correo cuyo remitente no es un usuario del portal, un dominio de cliente asignado, un contacto de una sola organización o una respuesta a un ticket existente.",
     "quarantine": "Cuarentena para revisión",
     "default": "por defecto",
     "quarantineDescription": "Retenido en la cola Tickets → Revisar para conversión o descarte manual.",
@@ -3194,6 +3193,8 @@
       "noPatchAgent": "Ningún agente de parches se aplica a esta organización.",
       "actRecipientsUnreachable": "Los roles de notificación seleccionados no tienen miembros activos, por lo que no se podría consultar a nadie. Elija un rol con miembros antes de habilitar el modo Actuar.",
       "invalidScriptIds": "Uno o más scripts no se pueden autorizar para este agente.",
+      "unknownAllowlistEntry": "Algunas de las herramientas que agregaste no existen o no necesitan permiso.",
+      "allowlistEntryRejected": "{{entry}}: esa herramienta no existe, o solo lee y no necesita permiso. Quítala para guardar.",
       "toolAllowlistTooLong": "Este agente puede tener como máximo {{max}} permisos de herramientas. Seleccionaste {{selected}}. Desmarca las capacidades que este agente no necesita.",
       "scriptRejected": "Script {{id}}: {{reason}}",
       "scriptReject": {
@@ -3591,11 +3592,8 @@
       "detail": {
         "title": "Detalle de la ejecución",
         "back": "Volver a las ejecuciones",
-        "notFound": "Ejecución no encontrada.",
-        "loading": "Cargando ejecución…",
         "errors": {
-          "load": "No se pudo cargar esta ejecución.",
-          "notFound": "Ejecución no encontrada."
+          "load": "No se pudo cargar esta ejecución."
         },
         "labels": {
           "agent": "Agente",

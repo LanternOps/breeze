@@ -20,22 +20,24 @@ import { hypervVmFilterFields } from '../backup/hypervVmFilter';
 import { recoveryTokenFilterFields } from '../backup/recoveryTokenFilter';
 import { instanceFilterFields } from '../backup/mssqlInstances';
 import { vaultFilterFields } from '../backup/vaultRows';
+import { packageCatalogFilterFields } from '../admin/packageCatalogFilter';
 import { monitorDeviceFilterFields } from '../monitoring/monitorDeviceFilter';
 import { monitorFilterFields } from '../monitoring/monitorFilterCatalog';
-import { encryptionFilterFields } from '../security/EncryptionPage';
+import { applicationDeviceFilterFields } from '../software/softwareDeviceList';
+import { policyFilterFields } from '../software/softwarePolicyFilter';
 import { fleetFindingFilterFields } from '../fleet/findingFilterCatalog';
 import { flowFilterFields } from '../flows/flowFilterCatalog';
-import { adminAuditFilterFields } from '../security/AdminAuditPage';
 import { recommendationFilterFields } from '../security/recommendationFilter';
-import { firewallFilterFields } from '../security/FirewallPage';
-import { passwordPolicyFilterFields } from '../security/PasswordPolicyPage';
-import { antivirusFilterFields } from '../security/antivirusDeviceList';
 import { ruleSetFilterFields } from '../security/detectionRules/ruleSetFilter';
 import { edrFilterFields } from '../security/edr/edrFilter';
 import { threatFilterFields } from '../security/threatFilterCatalog';
 import { findingFilterFields } from '../security/threats/findingFilters';
 import { NOT_REPORTED_CONDITION } from '../security/securityDeviceList';
 import { networkAssetFilterFields } from '../networkAssets/networkAssetFilters';
+import { printerFilterFields } from '../networkAssets/printerFilters';
+import { invoiceFilterFields } from '../billing/invoiceListFilter';
+import { quoteFilterFields } from '../billing/quotes/quoteColumns';
+import { contractFilterFields } from '../contracts/contractColumns';
 import { onedriveFilterFields } from '../onedrive/onedriveDeviceList';
 import { organizationFilterFields } from '../organizations/board/organizationFilterCatalog';
 import { vendorUpdatesFilterFields } from '../patches/vendorUpdatesList';
@@ -44,7 +46,12 @@ import { patchOperationFilterFields } from '../patches/patchHistory';
 import { patchJobResultFilterFields } from '../patches/patchJobResults';
 import { patchJobFilterFields } from '../patches/PatchJobsList';
 import { patchListFilterFields } from '../patches/patchListFilterCatalog';
+import { factFamilyLabel } from './facts';
+import { factFilterFields } from './facts/factRequest';
+import { SECURITY_FACT_COLUMNS } from './facts/security';
 import { postureFilterFields } from './fleetPostureList';
+import { psaConnectionFilterFields } from '../psa/PsaConnectionList';
+import { psaTicketFilterFields } from '../psa/PsaTicketList';
 import { scriptFilterFields } from '../scripts/scriptFilterCatalog';
 import { softwareRemovalFilterFields } from '../software/removal/removalColumn';
 import { softwareTitleFilterFields } from '../software/titles/titleFilterCatalog';
@@ -65,6 +72,10 @@ const bar = (props: Partial<DeviceFilterToolbarProps>) => (
 
 type Factory = (t: never) => FilterFieldDefinition[];
 
+/** The security facts as the security pages offer them, whatever the server says about facts (#15690). */
+const securityFactFilterFields: Factory = (t) =>
+  factFilterFields('security', { answer: null, own: 'security' }, SECURITY_FACT_COLUMNS.filterLabels(t), factFamilyLabel('security', t));
+
 /**
  * Every page's filter fields, with the namespace the page translates them in.
  * A new page's factory is added here (the scan below fails until it is).
@@ -77,17 +88,16 @@ const FACTORIES: Record<string, { factory: Factory; ns: string }> = {
   recoveryTokenFilterFields: { factory: recoveryTokenFilterFields, ns: 'backup' },
   instanceFilterFields: { factory: instanceFilterFields, ns: 'backup' },
   vaultFilterFields: { factory: vaultFilterFields, ns: 'backup' },
+  packageCatalogFilterFields: { factory: packageCatalogFilterFields, ns: 'admin' },
   monitorDeviceFilterFields: { factory: monitorDeviceFilterFields, ns: 'monitoring' },
   monitorFilterFields: { factory: monitorFilterFields, ns: 'monitoring' },
-  encryptionFilterFields: { factory: encryptionFilterFields, ns: 'security' },
+  applicationDeviceFilterFields: { factory: applicationDeviceFilterFields, ns: 'policies' },
+  policyFilterFields: { factory: policyFilterFields, ns: 'policies' },
   ticketFilterFields: { factory: ticketFilterFields, ns: 'tickets' },
   fleetFindingFilterFields: { factory: fleetFindingFilterFields, ns: 'common' },
   flowFilterFields: { factory: flowFilterFields, ns: 'flows' },
-  adminAuditFilterFields: { factory: adminAuditFilterFields, ns: 'security' },
   recommendationFilterFields: { factory: recommendationFilterFields, ns: 'security' },
-  firewallFilterFields: { factory: firewallFilterFields, ns: 'security' },
-  passwordPolicyFilterFields: { factory: passwordPolicyFilterFields, ns: 'security' },
-  antivirusFilterFields: { factory: antivirusFilterFields, ns: 'security' },
+  securityFactFilterFields: { factory: securityFactFilterFields, ns: 'factsSecurity' },
   ruleSetFilterFields: { factory: ruleSetFilterFields, ns: 'security' },
   edrFilterFields: { factory: edrFilterFields, ns: 'security' },
   threatFilterFields: { factory: threatFilterFields, ns: 'security' },
@@ -101,6 +111,16 @@ const FACTORIES: Record<string, { factory: Factory; ns: string }> = {
     }, null),
     ns: 'networkAssets',
   },
+  printerFilterFields: {
+    factory: (t) => printerFilterFields(t, {
+      organizations: [{ id: 'o1', name: 'Acme' }],
+      sites: [{ id: 's1', name: 'Lab', orgName: 'Acme' }],
+    }, null),
+    ns: 'networkAssets',
+  },
+  invoiceFilterFields: { factory: invoiceFilterFields, ns: 'billing' },
+  quoteFilterFields: { factory: quoteFilterFields, ns: 'billing' },
+  contractFilterFields: { factory: contractFilterFields, ns: 'billing' },
   onedriveFilterFields: { factory: onedriveFilterFields, ns: 'common' },
   organizationFilterFields: { factory: organizationFilterFields, ns: 'organizations' },
   vendorUpdatesFilterFields: { factory: vendorUpdatesFilterFields, ns: 'patches' },
@@ -110,6 +130,8 @@ const FACTORIES: Record<string, { factory: Factory; ns: string }> = {
   patchListFilterFields: { factory: patchListFilterFields, ns: 'patches' },
   patchOperationFilterFields: { factory: patchOperationFilterFields, ns: 'patches' },
   postureFilterFields: { factory: postureFilterFields, ns: 'devices' },
+  psaConnectionFilterFields: { factory: psaConnectionFilterFields as Factory, ns: 'common' },
+  psaTicketFilterFields: { factory: psaTicketFilterFields as Factory, ns: 'common' },
   runFilterFields: { factory: runFilterFields, ns: 'settings' },
   scriptFilterFields: { factory: scriptFilterFields, ns: 'scripts' },
   softwareRemovalFilterFields: { factory: softwareRemovalFilterFields, ns: 'policies' },
@@ -278,8 +300,8 @@ describe('useDeviceFilterFields', () => {
 });
 
 describe('the filter controls show a page field by its own label', () => {
-  const [firewall] = build(FACTORIES.firewallFilterFields!).fields;
-  const method = build(FACTORIES.encryptionFilterFields!).fields.find((f) => f.key === 'securityStatus.encryptionMethod')!;
+  const firewall = build(FACTORIES.securityFactFilterFields!).fields.find((f) => f.key === 'securityStatus.firewallEnabled');
+  const method = build(FACTORIES.securityFactFilterFields!).fields.find((f) => f.key === 'securityStatus.encryptionMethod')!;
   let warn: ReturnType<typeof vi.spyOn>;
   beforeEach(() => { warn = vi.spyOn(console, 'warn').mockImplementation(() => undefined); });
   afterEach(() => warn.mockRestore());
@@ -304,41 +326,40 @@ describe('the filter controls show a page field by its own label', () => {
         {bar({ value: { operator: 'AND', conditions: [{ field: method.key, operator: 'equals', value: 'bitlocker' }] } })}
       </PageFilterFieldsContext.Provider>,
     );
-    expect(screen.getByTestId(`filter-chip-${method.key}`)).toHaveTextContent('Method is BitLocker');
+    expect(screen.getByTestId(`filter-chip-${method.key}`)).toHaveTextContent('Encryption method is BitLocker');
     fireEvent.click(screen.getByTestId(`filter-chip-${method.key}`));
-    expect(screen.getByRole('dialog')).toHaveTextContent(/^Method/);
+    expect(screen.getByRole('dialog')).toHaveTextContent(/^Encryption method/);
     expect(missingKeyWarnings()).toEqual([]);
   });
 
   it('a list of values reads as their labels', () => {
     expect(summarizeCondition(method, { field: method.key, operator: 'in', value: ['bitlocker', 'filevault'] }))
-      .toBe('Method is any of BitLocker, FileVault');
+      .toBe('Encryption method is any of BitLocker, FileVault');
   });
 });
 
 // #13852: every security page offers "Not reported", a quick filter on the
 // projection's `reported` field; the chip and the field read as labels.
 describe('the Not reported filter reads as labels on every security page', () => {
-  const SECURITY = ['adminAuditFilterFields', 'encryptionFilterFields', 'firewallFilterFields', 'passwordPolicyFilterFields', 'antivirusFilterFields'];
   let warn: ReturnType<typeof vi.spyOn>;
   beforeEach(() => { warn = vi.spyOn(console, 'warn').mockImplementation(() => undefined); });
   afterEach(() => warn.mockRestore());
   const missingKeyWarnings = () => warn.mock.calls.filter(([msg]: unknown[]) => String(msg).startsWith('[i18n] missing key'));
 
-  it.each(SECURITY)('%s ends with the reported field, by its label', (name) => {
-    const field = build(FACTORIES[name]!).fields.at(-1)!;
-    expect(field).toMatchObject({ key: NOT_REPORTED_CONDITION.field, type: 'boolean', label: 'Security report received' });
+  it('the security facts have the reported field, by its label', () => {
+    const field = build(FACTORIES.securityFactFilterFields!).fields.find((f) => f.key === NOT_REPORTED_CONDITION.field)!;
+    expect(field).toMatchObject({ type: 'boolean', label: 'Security report' });
   });
 
   it('the Not reported chip reads as the field\'s label and a yes/no value', () => {
-    const field = build(FACTORIES.firewallFilterFields!).fields.find((f) => f.key === NOT_REPORTED_CONDITION.field)!;
+    const field = build(FACTORIES.securityFactFilterFields!).fields.find((f) => f.key === NOT_REPORTED_CONDITION.field)!;
     render(
       <PageFilterFieldsContext.Provider value={[field]}>
         {bar({ value: { operator: 'AND', conditions: [NOT_REPORTED_CONDITION] } })}
       </PageFilterFieldsContext.Provider>,
     );
-    expect(screen.getByTestId(`filter-chip-${field.key}`)).toHaveTextContent('Security report received is No');
-    expect(summarizeCondition(field, { ...NOT_REPORTED_CONDITION, value: true })).toBe('Security report received is Yes');
+    expect(screen.getByTestId(`filter-chip-${field.key}`)).toHaveTextContent('Security report is No');
+    expect(summarizeCondition(field, { ...NOT_REPORTED_CONDITION, value: true })).toBe('Security report is Yes');
     expect(missingKeyWarnings()).toEqual([]);
   });
 
@@ -348,10 +369,11 @@ describe('the Not reported filter reads as labels on every security page', () =>
     expect(all).toHaveLength(8);
     for (const locale of all) {
       const security = JSON.parse(readFileSync(join(locales, locale, 'security.json'), 'utf8')) as {
-        securityDeviceList?: { notReported?: string; securityReport?: string };
+        securityDeviceList?: { notReported?: string };
       };
       expect(security.securityDeviceList?.notReported?.trim(), `${locale} notReported`).toBeTruthy();
-      expect(security.securityDeviceList?.securityReport?.trim(), `${locale} securityReport`).toBeTruthy();
+      const facts = JSON.parse(readFileSync(join(locales, locale, 'factsSecurity.json'), 'utf8')) as { fields?: { reported?: string } };
+      expect(facts.fields?.reported?.trim(), `${locale} reported`).toBeTruthy();
     }
     expect(i18n.t('security:securityDeviceList.notReported', { lng: 'en' })).toBe('Not reported');
   });

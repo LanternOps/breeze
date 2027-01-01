@@ -78,7 +78,7 @@ import {
   createAgent, disableAgent, getAgent, listAgents, recordAgentMutation, updateAgent, withAgentRowLocked,
   ActPrerequisitesNotMetError, AgentInvariantError, AgentKindConflictError,
   InvalidSupervisedActionKeysError, SupervisedKeysGrantOnlyError, ModeNotAllowedForKindError,
-  UnknownToolCapabilityError, UnsupportedAgentModeError,
+  UnknownAllowlistEntryError, UnknownToolCapabilityError, UnsupportedAgentModeError,
 } from '../services/aiAgents/agentService';
 import { loadUngrantedOperationCounts } from '../services/aiAgents/toolGrantReview';
 import { InvalidScriptIdsError } from '../services/aiAgents/scriptAuthorization';
@@ -280,8 +280,9 @@ export function mapError(c: Context, err: unknown) {
     return c.json({ error: err.code }, 400);
   }
   // Agent tool grants W2 (#13236): a toolCapabilitiesChosen id that is not a
-  // capability. `unknown` names the refused ids.
-  if (err instanceof UnknownToolCapabilityError) {
+  // capability. `unknown` names the refused ids. #13197: the same answer for a
+  // newly added toolAllowlist entry that would grant nothing.
+  if (err instanceof UnknownToolCapabilityError || err instanceof UnknownAllowlistEntryError) {
     return c.json({ error: err.message, code: err.code, unknown: err.unknown }, 400);
   }
   // Task 6 (#3826): the write is mode-legal ('act' is now a supported mode)

@@ -29,10 +29,11 @@ import DeviceVendorUpdatesSection from './DeviceVendorUpdatesSection';
 import BrokenInstallBanner from './BrokenInstallBanner';
 import { widthPercentClass } from '@/lib/utils';
 import { isDateOnly, parseDateOnly } from '@/lib/dateOnly';
-import { formatDateTime as formatDateTimeCentral } from '@/lib/dateTimeFormat';
+import { formatDate as formatDateCentral, formatDateTime as formatDateTimeCentral } from '@/lib/dateTimeFormat';
 import { runAction, ActionError } from '@/lib/runAction';
 import { ConfirmDialog } from '../shared/ConfirmDialog';
-import { confirmHeldFor, parseHeldInstallRefusal, type HeldInstallRefusal } from '@/lib/api/heldVersions';
+import { agentTooOldItems, confirmHeldFor, parseHeldInstallRefusal, type HeldInstallRefusal, type HeldInstallRefusalItem } from '@/lib/api/heldVersions';
+import HeldVersionDialog from './HeldVersionDialog';
 import type { PatchInstallFailure } from '../patches/PatchList';
 import { readInstallFailure } from '../patches/patchHelpers';
 import {
@@ -45,6 +46,8 @@ import {
   type InstallPollDecision,
   type InstallPollState,
 } from './patchInstallPolling';
+import { STICKY_TABLE_HEAD } from '@/components/shared/stickyTableHead';
+import { useDialogReturnFocus } from '@/hooks/useDialogReturnFocus';
 
 type PatchItem = {
   id?: string;
@@ -381,7 +384,20 @@ const APPROVAL_BADGE_CLASS = {
   muted: 'bg-muted text-muted-foreground border-border',
 } as const;
 
-type ApprovalBadge = { label: string; className: string; title?: string };
+/** `detail` is a line shown under the badge. */
+type ApprovalBadge = { label: string; className: string; title?: string; detail?: string };
+
+/** Why a version is held, for the line under the badge. */
+function heldDetail(hold: NonNullable<DevicePatchEffectiveApproval['hold']>, t: TFunction): string {
+  if (hold.origin === 'advisory') {
+    return hold.reasonCode === 'removes_app'
+      ? t('devicePatchStatusTab.approval.heldWhy.advisoryRemovesApp')
+      : t('devicePatchStatusTab.approval.heldWhy.advisoryFailsToInstall');
+  }
+  if (hold.reasonCode === 'removes_app') return t('devicePatchStatusTab.approval.heldWhy.removesApp');
+  if (hold.reasonCode === 'fails_to_install') return t('devicePatchStatusTab.approval.heldWhy.failsToInstall');
+  return t('devicePatchStatusTab.approval.heldWhy.manual');
+}
 
 // #7625: badge for the ring-aware verdict. Null when the API sent none (older
 // payloads, or the evaluation failed) so the caller falls back to the
@@ -434,12 +450,26 @@ function getEffectiveApprovalBadge(
       }
       // A version held for the partner (#14134): name it, with the date the hold ends when it has one.
       if (effective.reason === 'held_version') {
+        const date = effective.holdUntil ? formatDate(effective.holdUntil, timezone, t('recordWords.notReported')) : null;
+        const detail = effective.hold ? heldDetail(effective.hold, t) : undefined;
+        // An advisory's date is its own expiry, not the end of a hold somebody set (#14627).
+        if (effective.hold?.origin === 'advisory') {
+          return {
+            label: date
+              ? t('devicePatchStatusTab.approval.advisoryUntil', { date })
+              : t('devicePatchStatusTab.approval.advisory'),
+            className: APPROVAL_BADGE_CLASS.muted,
+            title: t('devicePatchStatusTab.approval.excludedAdvisoryTitle'),
+            detail,
+          };
+        }
         return {
-          label: effective.holdUntil
-            ? t('devicePatchStatusTab.approval.heldUntil', { date: formatDate(effective.holdUntil, timezone, t('recordWords.notReported')) })
+          label: date
+            ? t('devicePatchStatusTab.approval.heldUntil', { date })
             : t('devicePatchStatusTab.approval.held'),
           className: APPROVAL_BADGE_CLASS.muted,
           title: t('devicePatchStatusTab.approval.excludedHeldVersionTitle'),
+          detail,
         };
       }
       const title = effective.reason === 'blocked_by_source'
@@ -500,7 +530,7 @@ function getApprovalBadge(patch: PatchItem, t: TFunction): ApprovalBadge {
 function PatchApprovalCell({ patch, timezone, ringName }: { patch: PatchItem; timezone?: string; ringName: string | null }) {
   const { t } = useTranslation('devices');
   const approvalBadge = getEffectiveApprovalBadge(patch, ringName, t, timezone) ?? getApprovalBadge(patch, t);
-  const approvalEl = (
+  const badgeEl = (
     <span
       data-testid={`device-patch-${patch.id}-approval`}
       title={approvalBadge.title}
@@ -509,6 +539,12 @@ function PatchApprovalCell({ patch, timezone, ringName }: { patch: PatchItem; ti
       {approvalBadge.label}
     </span>
   );
+  const approvalEl = approvalBadge.detail ? (
+    <div className="flex max-w-xs flex-col gap-1">
+      {badgeEl}
+      <span className="text-xs text-muted-foreground" data-testid={`device-patch-${patch.id}-approval-detail`}>{approvalBadge.detail}</span>
+    </div>
+  ) : badgeEl;
   const isPendingApproval = patch.effectiveApproval
     ? patch.effectiveApproval.state === 'needs_approval'
     : (patch.approvalStatus ?? 'approved').toLowerCase() === 'pending';
@@ -658,6 +694,9 @@ function isNativePatchForOs(patch: PatchItem, osType: OSType) {
   return isApplePatch(patch);
 }
 
+/** Repeats a refused install with the confirmed versions, without the patches no confirmation lets through. */
+type HeldResend = (confirmHeld: Array<{ patchId: string; version: string }>, leaveOut: string[]) => void;
+
 /** The 409 bodies the held-version confirm flow answers itself (so runAction does not toast them). */
 function isHeldInstallRefusal(status: number, _code: string | undefined, body?: unknown): boolean {
   return status === 409 && parseHeldInstallRefusal(body) !== null;
@@ -666,11 +705,7 @@ function isHeldInstallRefusal(status: number, _code: string | undefined, body?: 
 function formatDate(value: string | undefined, timezone: string | undefined, fallback: string) {
   if (!value) return fallback;
   // A bare YYYY-MM-DD is a calendar date: no zone conversion (would shift it a day).
-  const dateOnly = isDateOnly(value);
-  const date = parseDateOnly(value);
-  return Number.isNaN(date.getTime())
-    ? value
-    : date.toLocaleDateString([], timezone && !dateOnly ? { timeZone: timezone } : undefined);
+  return formatDateCentral(parseDateOnly(value), { timeZone: isDateOnly(value) ? undefined : timezone, fallback: value });
 }
 
 function formatDateTime(value: string | null | undefined, timezone: string | undefined, fallback: string) {
@@ -940,7 +975,7 @@ export default function DevicePatchStatusTab({ deviceId, timezone, osType, offli
   const [controlNotice, setControlNotice] = useState<{ kind: 'success' | 'error' | 'info'; message: string; testId?: string } | null>(null);
   // #14134: an install the server refused because a version of the package is held. Confirming
   // repeats the same request with `confirmHeld`; the refusal names exactly what to confirm.
-  const [heldPrompt, setHeldPrompt] = useState<{ refusal: HeldInstallRefusal; resend: (confirmHeld: Array<{ patchId: string; version: string }>) => void } | null>(null);
+  const [heldPrompt, setHeldPrompt] = useState<{ refusal: HeldInstallRefusal; resend: HeldResend } | null>(null);
 
   // The device's assigned patch policy (if any), for the "Managed by policy"
   // deep link (#4671) — resolved separately from `/devices/:id/patches`
@@ -958,6 +993,9 @@ export default function DevicePatchStatusTab({ deviceId, timezone, osType, offli
     | { action: 'one'; patchId: string; patchName: string }
     | null
   >(null);
+
+  // Where the focus goes when a question closes: the button that asked, else its table's heading.
+  const notePressedButton = useDialogReturnFocus(pendingInstall !== null, pendingInstall !== null || heldPrompt !== null);
 
   // Track polling state after install
   const [isPolling, setIsPolling] = useState(false);
@@ -1390,7 +1428,7 @@ export default function DevicePatchStatusTab({ deviceId, timezone, osType, offli
   // check holds shows a notice with no override. Returns true when it handled the error.
   const handleHeldRefusal = useCallback((
     err: unknown,
-    resend: (confirmHeld: Array<{ patchId: string; version: string }>) => void,
+    resend: HeldResend,
   ): boolean => {
     if (!(err instanceof ActionError) || err.status !== 409) return false;
     const refusal = parseHeldInstallRefusal(err.body);
@@ -1406,11 +1444,7 @@ export default function DevicePatchStatusTab({ deviceId, timezone, osType, offli
       setControlNotice({ kind: 'error', message: err.message });
       return true;
     }
-    const confirmableIds = new Set(confirmable.map((c) => `${c.patchId}|${c.version}`));
-    setHeldPrompt({
-      refusal: { ...refusal, held: refusal.held.filter((h) => confirmableIds.has(`${h.patchId}|${h.version}`)) },
-      resend,
-    });
+    setHeldPrompt({ refusal, resend });
     return true;
   }, [t]);
 
@@ -1461,7 +1495,7 @@ export default function DevicePatchStatusTab({ deviceId, timezone, osType, offli
     } catch (err) {
       // runAction already toasted; the 409 "pending approval" detail in the JSON
       // body can't ride the toast, so add it to the inline notice when present.
-      if (handleHeldRefusal(err, (confirm) => void queuePatchInstall(action, patchIds, label, confirm))) return;
+      if (handleHeldRefusal(err, (confirm, leaveOut) => void queuePatchInstall(action, patchIds.filter((id) => !leaveOut.includes(id)), label, confirm))) return;
       let message = err instanceof ActionError ? err.message : err instanceof Error ? err.message : t('devicePatchStatusTab.notices.queueFailed', { label: label.toLowerCase() });
       if (err instanceof ActionError && err.status === 409 && !/pending approval/i.test(message)) {
         message += t('devicePatchStatusTab.notices.pendingApprovalSuffix');
@@ -1529,6 +1563,12 @@ export default function DevicePatchStatusTab({ deviceId, timezone, osType, offli
     }
   }, [deviceId, pendingNative, pendingOther, startInstallPolling, handleHeldRefusal]);
 
+  // What the dialog asks about: exactly the items confirming lets through.
+  const confirmableKeys = new Set((heldPrompt ? confirmHeldFor(heldPrompt.refusal) : []).map((c) => `${c.patchId}|${c.version}`));
+  const heldPromptItems = (heldPrompt?.refusal.held ?? []).filter((h) => confirmableKeys.has(`${h.patchId}|${h.version}`));
+  const patchTitle = (item: HeldInstallRefusalItem) =>
+    [...pendingNative, ...pendingOther].find((p) => p.id === item.patchId)?.title ?? item.packageId;
+
   if (loading) {
     return (
       <div className="flex items-center justify-center rounded-lg border bg-card py-12 shadow-xs">
@@ -1560,7 +1600,7 @@ export default function DevicePatchStatusTab({ deviceId, timezone, osType, offli
   const isBusy = controlAction !== null || isPolling || installingPatchIds.size > 0;
 
   return (
-    <div className="space-y-6">
+    <div className="space-y-6" onClickCapture={notePressedButton}>
       {/* An app a winget update left missing (#14129) */}
       <BrokenInstallBanner deviceId={deviceId} />
 
@@ -1783,7 +1823,7 @@ export default function DevicePatchStatusTab({ deviceId, timezone, osType, offli
           <div className="mt-4 overflow-hidden rounded-md border">
             <div className="max-h-64 overflow-x-auto overflow-y-auto">
               <table className="min-w-full divide-y">
-                <thead className="bg-muted/40 sticky top-0">
+                <thead className={STICKY_TABLE_HEAD}>
                   <tr className="text-left text-xs font-semibold uppercase tracking-wide text-muted-foreground">
                     <th className="px-4 py-3">{t(/* i18n-dynamic */ `devicePatchStatusTab.${displayCopy.pendingNativePrimaryColumn}`)}</th>
                     {normalizedOsType === 'windows' && <th className="px-4 py-3">{t('devicePatchStatusTab.table.kb')}</th>}
@@ -1947,7 +1987,7 @@ export default function DevicePatchStatusTab({ deviceId, timezone, osType, offli
           <div className="mt-4 overflow-hidden rounded-md border">
             <div className="max-h-64 overflow-x-auto overflow-y-auto">
               <table className="min-w-full divide-y">
-                <thead className="bg-muted/40 sticky top-0">
+                <thead className={STICKY_TABLE_HEAD}>
                   <tr className="text-left text-xs font-semibold uppercase tracking-wide text-muted-foreground">
                     <th className="px-4 py-3">{t(/* i18n-dynamic */ `devicePatchStatusTab.${displayCopy.pendingThirdPartyPrimaryColumn}`)}</th>
                     <th className="px-4 py-3">{t('devicePatchStatusTab.table.source')}</th>
@@ -2115,7 +2155,7 @@ export default function DevicePatchStatusTab({ deviceId, timezone, osType, offli
           <div className="mt-4 overflow-hidden rounded-md border">
             <div className="max-h-64 overflow-x-auto overflow-y-auto">
               <table className="min-w-full divide-y">
-                <thead className="bg-muted/40 sticky top-0">
+                <thead className={STICKY_TABLE_HEAD}>
                   <tr className="text-left text-xs font-semibold uppercase tracking-wide text-muted-foreground">
                     <th className="px-4 py-3">{t(/* i18n-dynamic */ `devicePatchStatusTab.${displayCopy.installedNativePrimaryColumn}`)}</th>
                     {normalizedOsType === 'windows' && <th className="px-4 py-3">{t('devicePatchStatusTab.table.kb')}</th>}
@@ -2185,7 +2225,7 @@ export default function DevicePatchStatusTab({ deviceId, timezone, osType, offli
           <div className="mt-4 overflow-hidden rounded-md border">
             <div className="max-h-64 overflow-x-auto overflow-y-auto">
               <table className="min-w-full divide-y">
-                <thead className="bg-muted/40 sticky top-0">
+                <thead className={STICKY_TABLE_HEAD}>
                   <tr className="text-left text-xs font-semibold uppercase tracking-wide text-muted-foreground">
                     <th className="px-4 py-3">{t('devicePatchStatusTab.table.software')}</th>
                     <th className="px-4 py-3">{t('devicePatchStatusTab.table.source')}</th>
@@ -2268,41 +2308,19 @@ export default function DevicePatchStatusTab({ deviceId, timezone, osType, offli
       />
       {/* #14134: the server refused an install because a version is held. Confirming repeats it with
           `confirmHeld`, which names exactly the versions the refusal listed. */}
-      <ConfirmDialog
+      <HeldVersionDialog
         open={heldPrompt !== null}
         onClose={() => setHeldPrompt(null)}
         onConfirm={() => {
           const prompt = heldPrompt;
           setHeldPrompt(null);
-          if (prompt) prompt.resend(confirmHeldFor(prompt.refusal));
+          if (prompt) prompt.resend(confirmHeldFor(prompt.refusal), agentTooOldItems(prompt.refusal).map((h) => h.patchId));
         }}
         title={t('devicePatchStatusTab.heldInstall.title')}
-        variant="warning"
         confirmLabel={t('devicePatchStatusTab.heldInstall.confirm')}
-        confirmTestId="held-install-confirm"
-        dialogTestId="held-install-dialog"
-        message={
-          heldPrompt ? (
-            <>
-              <ul className="space-y-1">
-                {heldPrompt.refusal.held.map((h) => {
-                  const name = [...pendingNative, ...pendingOther].find((p) => p.id === h.patchId)?.title ?? h.packageId;
-                  const why = h.reasonCode === 'removes_app'
-                    ? t('devicePatchStatusTab.heldInstall.why.removesApp')
-                    : h.reasonCode === 'fails_to_install'
-                      ? t('devicePatchStatusTab.heldInstall.why.failsToInstall')
-                      : t('devicePatchStatusTab.heldInstall.why.manual');
-                  return (
-                    <li key={`${h.patchId}-${h.version}`}>
-                      {t('devicePatchStatusTab.heldInstall.item', { name, version: h.version ?? '', why })}
-                    </li>
-                  );
-                })}
-              </ul>
-              <p className="mt-2">{t('devicePatchStatusTab.heldInstall.question', { count: heldPrompt.refusal.held.length })}</p>
-            </>
-          ) : ''
-        }
+        question={t('devicePatchStatusTab.heldInstall.question', { count: heldPromptItems.length })}
+        held={heldPromptItems.map((h) => ({ ...h, name: patchTitle(h) }))}
+        leftOut={heldPrompt ? agentTooOldItems(heldPrompt.refusal).map(patchTitle) : []}
       />
     </div>
   );

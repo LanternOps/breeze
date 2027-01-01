@@ -10,17 +10,20 @@ import { render, screen, fireEvent } from "@testing-library/react";
  * button and the tab switches stay operable.
  */
 const fetchWithAuthMock = vi.fn();
-const state = vi.hoisted(() => ({ canManage: false }));
+const state = vi.hoisted(() => ({ canManage: false, denied: [] as string[], scope: "partner" }));
 
 vi.mock("../../lib/permissions", () => ({
   usePermissions: () => ({
     permissions: [],
     can: (resource: string, action: string) =>
-      resource === "accounting" && action === "manage" ? state.canManage : true,
+      resource === "accounting" && action === "manage" ? state.canManage : !state.denied.includes(`${resource}:${action}`),
   }),
 }));
 vi.mock("../../stores/auth", () => ({
   fetchWithAuth: (...a: unknown[]) => fetchWithAuthMock(...a),
+}));
+vi.mock("../../lib/authScope", () => ({
+  useJwtClaims: () => ({ status: "resolved", claims: { scope: state.scope, orgId: null, partnerId: null } }),
 }));
 vi.mock("../shared/Toast", () => ({ showToast: vi.fn() }));
 
@@ -71,6 +74,8 @@ beforeEach(() => {
   vi.clearAllMocks();
   fetchWithAuthMock.mockReset();
   state.canManage = false;
+  state.denied = [];
+  state.scope = "partner";
   window.location.hash = "";
 });
 
@@ -130,5 +135,41 @@ describe("AccountingMappingWorkbench accounting:manage gate", () => {
 
     expect(disabled(`quickbooks-mapping-confirm-${ORG_ID}`)).toBe(false);
     expect(disabled(`quickbooks-mapping-unlink-${ORG_ID}`)).toBe(false);
+  });
+});
+
+describe("AccountingMappingWorkbench: the right each kind of row asks for", () => {
+  const ITEM_ID = "22222222-2222-2222-2222-222222222222";
+  const ROW = {
+    customers: { id: ORG_ID, row: suggestedOrgProposal },
+    items: {
+      id: ITEM_ID,
+      row: { ...suggestedOrgProposal, breezeEntityType: "catalog_item", breezeEntityId: ITEM_ID, remoteEntityType: "Item" },
+    },
+  };
+
+  it.each([
+    { tab: "customers", manage: true, denied: ["catalog:write"], scope: "partner", offered: true },
+    { tab: "customers", manage: true, denied: ["organizations:write"], scope: "partner", offered: false },
+    { tab: "items", manage: true, denied: ["organizations:write"], scope: "partner", offered: true },
+    { tab: "items", manage: true, denied: ["catalog:write"], scope: "partner", offered: false },
+    { tab: "items", manage: false, denied: [], scope: "partner", offered: false },
+    { tab: "customers", manage: false, denied: ["organizations:write"], scope: "system", offered: true },
+    { tab: "items", manage: false, denied: ["catalog:write"], scope: "system", offered: true },
+  ] as const)("$tab, manage=$manage, without $denied, $scope scope: offered=$offered", async ({ tab, manage, denied, scope, offered }) => {
+    Object.assign(state, { canManage: manage, denied: [...denied], scope });
+    window.location.hash = `#quickbooks-${tab}`;
+    const { id, row } = ROW[tab];
+    fetchWithAuthMock.mockImplementation((url: string) =>
+      jsonResponse({ data: url.includes("income-accounts") ? [{ id: "income-1", displayName: "Sales" }] : [row] }));
+    render(<AccountingMappingWorkbench provider="quickbooks" onUnauthorized={vi.fn()} defaultIncomeAccountRef="income-1" />);
+    fireEvent.click(screen.getByTestId("quickbooks-mapping-load"));
+    await screen.findByTestId(`quickbooks-mapping-row-${id}`);
+
+    for (const action of ["confirm", "create", "unlink", "sync"]) {
+      expect([action, disabled(`quickbooks-mapping-${action}-${id}`)]).toEqual([action, !offered]);
+    }
+    // The income account is a setting of the connection: managing accounting is enough.
+    if (tab === "items") expect(disabled("quickbooks-income-account-save")).toBe(!(manage || scope === "system"));
   });
 });

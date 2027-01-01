@@ -354,13 +354,10 @@
       "newContract": "New contract",
       "accessDenied": "You don't have permission to view contracts.",
       "errors": {
-        "loadOrganizations": "Failed to load organizations.",
-        "loadContracts": "Failed to load contracts"
+        "loadOrganizations": "Failed to load organizations."
       },
       "filters": {
-        "allStatuses": "All statuses",
-        "searchPlaceholder": "Search name or org",
-        "searchAria": "Search contracts"
+        "searchPlaceholder": "Search name or org"
       },
       "stats": {
         "estimatedMonthlyRecurring": "Est. monthly recurring",
@@ -368,23 +365,16 @@
         "activeContractCount_one": "{{count}} active contract",
         "activeContractCount_other": "{{count}} active contracts"
       },
-      "actions": {
-        "tryAgain": "Try again",
-        "clearFilters": "Clear filters"
-      },
       "empty": {
-        "noMatches": "No contracts match these filters.",
         "title": "No contracts yet",
         "description": "Contracts bill an organization on a repeating cadence and auto-generate the invoices for you.",
         "createFirst": "Create your first contract"
       },
       "table": {
-        "selectAllAria": "Select all contracts",
         "startDate": "Start date",
         "cadence": "Cadence",
         "nextBill": "Next bill",
-        "estimatedPerPeriod": "Est. / period",
-        "selectContractAria": "Select contract {{name}}"
+        "estimatedPerPeriod": "Est. / period"
       },
       "bulk": {
         "deleteDrafts": "Delete drafts",
@@ -451,6 +441,8 @@
       "currencyPair": "{{contractCurrency}} → {{orgCurrency}}",
       "blockingDrafts": "{{count}} draft invoices",
       "blockingDrafts_one": "{{count}} draft invoice",
+      "blockingDraftsMore_one": "and {{count}} more",
+      "blockingDraftsMore_other": "and {{count}} more",
       "columns": {
         "contract": "Contract",
         "organization": "Organization",
@@ -1913,21 +1905,15 @@
       "duplicateAria": "Duplicate quote {{quote}}",
       "duplicateError": "Could not duplicate the quote.",
       "empty": {
-        "clearFilters": "Clear filters",
         "description": "Draft a proposal with headings, rich text, and a pricing table, then send it for acceptance.",
-        "filtered": "No quotes match these filters.",
         "title": "No quotes yet"
       },
       "errors": {
         "loadOrganizations": "Failed to load organizations.",
-        "loadQuotes": "Failed to load quotes",
         "loadSites": "Failed to load sites."
       },
       "filters": {
-        "allStatuses": "All statuses",
-        "searchAria": "Search quotes",
-        "searchPlaceholder": "Search number or org",
-        "statusAria": "Filter by status"
+        "searchPlaceholder": "Search number or org"
       },
       "newQuote": "New quote",
       "stats": {
@@ -1942,12 +1928,9 @@
         "draftQuote": "Draft quote",
         "firstPeriodSuffix": "first period",
         "number": "Number",
-        "selectAll": "Select all quotes",
-        "selectQuote": "Select quote {{quote}}",
         "total": "Total"
       },
-      "title": "Quotes",
-      "tryAgain": "Try again"
+      "title": "Quotes"
     },
     "pax8ProductLookup": {
       "feedPriceCurrencyUnknown": "Feed price currency unknown — enter a {{currency}} price",
@@ -2026,6 +2009,16 @@
       "noResults": "No matching organizations.",
       "capNote": "Showing the first {{count}} matches — keep typing to narrow."
     },
+    "listFilter": {
+      "statusAndDates": "This list takes one status, and one first and one last issue date.",
+      "oneStatus": "This list can only be filtered by one status at a time."
+    },
+    "listObject": {
+      "invoices": "invoices",
+      "quotes": "quotes",
+      "contracts": "contracts"
+    },
+    "askedRecords": "Selected records",
     "listFooter": {
       "shown": "Showing {{shown}} of {{total}}",
       "shownOnly": "Showing {{shown}}",
@@ -2588,21 +2581,14 @@
     },
     "empty": {
       "description": "Assemble unbilled time and parts into a draft, or start a blank invoice.",
-      "filtered": "No invoices match these filters.",
       "title": "No invoices yet"
     },
     "errors": {
-      "loadInvoices": "Failed to load invoices",
       "loadOrganizations": "Failed to load organizations.",
       "loadSites": "Failed to load sites."
     },
     "filters": {
-      "allStatuses": "All statuses",
-      "issuedFrom": "Issued from",
-      "issuedTo": "Issued to",
-      "searchAria": "Search invoices",
-      "searchPlaceholder": "Search number or org",
-      "statusAria": "Filter by status"
+      "searchPlaceholder": "Search number or org"
     },
     "newInvoice": "New invoice",
     "stats": {
@@ -2620,12 +2606,9 @@
       "due": "Due",
       "issued": "Issued",
       "number": "Number",
-      "selectAll": "Select all invoices",
-      "selectInvoice": "Select invoice {{invoice}}",
       "total": "Total"
     },
     "title": "Invoices",
-    "tryAgain": "Try again",
     "exportBillables": "Export billables",
     "exportBillablesDialogTitle": "Export billables"
   },

@@ -801,6 +801,53 @@ describe('scrubTransactionEvent (#3077)', () => {
   });
 });
 
+describe('initSentry trace sampling', () => {
+  beforeEach(() => {
+    vi.resetModules();
+    initMock.mockClear();
+    process.env = { ...ORIGINAL_ENV, SENTRY_DSN: 'https://abc@o1.ingest.us.sentry.io/2' };
+  });
+
+  afterEach(() => {
+    process.env = { ...ORIGINAL_ENV };
+  });
+
+  /** The rate for a span, with the SDK's inheritOrSampleWith contract for `parentRate`. */
+  async function sampleRate(name: string, envRate: string | undefined, parentRate?: number) {
+    if (envRate === undefined) delete process.env.SENTRY_TRACES_SAMPLE_RATE;
+    else process.env.SENTRY_TRACES_SAMPLE_RATE = envRate;
+    const { initSentry } = await import('./sentry');
+    initSentry();
+    const { tracesSampler } = initMock.mock.calls[0]![0] as {
+      tracesSampler: (context: unknown) => number;
+    };
+    return tracesSampler({ name, inheritOrSampleWith: (rate: number) => parentRate ?? rate });
+  }
+
+  it('never samples an agent heartbeat, even at rate 1', async () => {
+    expect(await sampleRate('POST /api/v1/agents/dev-123/heartbeat', '1')).toBe(0);
+  });
+
+  it.each([
+    'GET /api/v1/devices',
+    'GET /api/v1/agents/dev-123/heartbeat',
+    'POST /api/v1/agents/dev-123/heartbeat/extra',
+    'POST /api/v1/agents/dev-123/nested/heartbeat',
+    'POST /api/v1/agents/heartbeat',
+    'POST /api/v1/ext/acme/api/v1/agents/dev-123/heartbeat',
+  ])('uses the configured rate for %s', async (name) => {
+    expect(await sampleRate(name, '0.25')).toBe(0.25);
+  });
+
+  it('inherits a sampled parent', async () => {
+    expect(await sampleRate('GET /api/v1/devices', '0.25', 1)).toBe(1);
+  });
+
+  it.each([undefined, '', '0'])('keeps tracing off for rate %s', async (envRate) => {
+    expect(await sampleRate('GET /api/v1/devices', envRate)).toBe(0);
+  });
+});
+
 describe('sentry bootstrap wiring (index.ts)', () => {
   const indexSource = readFileSync(
     fileURLToPath(new URL('../index.ts', import.meta.url)),

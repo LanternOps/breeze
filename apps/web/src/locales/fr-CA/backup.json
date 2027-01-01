@@ -1951,6 +1951,34 @@
     "notAllLoaded": "Tout n’est pas encore chargé (lignes jusqu’ici : {{shown}}). Les lignes pourront être triées une fois toutes chargées.",
     "sortNeedsAll": "Chargez toutes les lignes pour les trier.",
     "orderApplied": "Toutes les lignes sont chargées et suivent maintenant le dernier ordre choisi : {{column}}.",
+    "loadedSoFar": "Tout n’est pas encore chargé (lignes jusqu’ici : {{shown}}).",
+    "backUpNow": {
+      "action": "Sauvegarder maintenant",
+      "openTab": "Ouvrir l’onglet Sauvegarde",
+      "openDevice": "Ouvrir l’appareil",
+      "starting": "Le lancement de cette sauvegarde est en cours de demande au serveur.",
+      "otherProduct": "Un autre produit effectue cette sauvegarde; elle ne peut donc pas être lancée d’ici.",
+      "cloudAccount": "Il s’agit d’un compte infonuagique, pas d’un appareil.",
+      "ofDevice": "{{device}} : {{message}}",
+      "title": "Lancer une sauvegarde sur {{count}} appareils maintenant?",
+      "title_one": "Lancer une sauvegarde sur {{count}} appareil maintenant?",
+      "title_other": "Lancer une sauvegarde sur {{count}} appareils maintenant?",
+      "message": "Breeze demande maintenant une sauvegarde à chacun de ces appareils : {{names}}",
+      "offline": "{{count}} d’entre eux étaient hors ligne à la lecture de cette liste. Une sauvegarde ne démarre que sur un appareil en ligne.",
+      "offline_one": "{{count}} d’entre eux était hors ligne à la lecture de cette liste. Une sauvegarde ne démarre que sur un appareil en ligne.",
+      "offline_other": "{{count}} d’entre eux étaient hors ligne à la lecture de cette liste. Une sauvegarde ne démarre que sur un appareil en ligne.",
+      "alreadyAsked": "Non inclus : {{count}} appareils sélectionnés dont la sauvegarde est déjà en cours de demande.",
+      "alreadyAsked_one": "Non inclus : {{count}} appareil sélectionné dont la sauvegarde est déjà en cours de demande.",
+      "alreadyAsked_other": "Non inclus : {{count}} appareils sélectionnés dont la sauvegarde est déjà en cours de demande.",
+      "otherProducts": "Non incluses : {{count}} lignes sélectionnées protégées par un autre produit de sauvegarde.",
+      "otherProducts_one": "Non incluse : {{count}} ligne sélectionnée protégée par un autre produit de sauvegarde.",
+      "otherProducts_other": "Non incluses : {{count}} lignes sélectionnées protégées par un autre produit de sauvegarde.",
+      "cloudAccounts": "Non inclus : {{count}} comptes infonuagiques sélectionnés, qui ne sont pas des appareils.",
+      "cloudAccounts_one": "Non inclus : {{count}} compte infonuagique sélectionné, qui n’est pas un appareil.",
+      "cloudAccounts_other": "Non inclus : {{count}} comptes infonuagiques sélectionnés, qui ne sont pas des appareils.",
+      "result": "Sauvegardes : {{started}} lancées, {{running}} déjà en cours, {{refused}} refusées, {{unknown}} sans réponse.",
+      "resultEnded": "Sauvegardes : {{started}} lancées, {{running}} déjà en cours, {{refused}} refusées, {{unknown}} sans réponse, {{notSent}} non envoyées."
+    },
     "error": "Impossible de charger l'état des sauvegardes",
     "external": {
       "title": "Sauvegarde externe",
@@ -2102,6 +2130,7 @@
     },
     "destination": {
       "title": "{{name}} : la dernière sauvegarde a échoué sur {{failing}} appareils sur {{total}}",
+      "refusing": "La destination de sauvegarde refuse les requêtes ou indique que le bucket ou ses objets sont manquants. Vérifiez que la clé d’accès est valide et permet l’écriture, que le bucket existe toujours, ainsi que sa stratégie et ses règles de cycle de vie. Testez ensuite la connexion.",
       "link": "Ouvrir les profils de sauvegarde pour tester la connexion"
     }
   },

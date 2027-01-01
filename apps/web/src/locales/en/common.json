@@ -619,6 +619,8 @@
       "isNotEmpty": "is not empty",
       "isNull": "is null",
       "isNotNull": "is not null",
+      "isUnknown": "is unknown",
+      "isKnown": "is known",
       "before": "before",
       "after": "after",
       "between": "between",
@@ -844,7 +846,7 @@
         "noneOnline": "none online",
         "openCount": "{{count}} open",
         "criticalCount": "{{count}} critical",
-        "noCritical": "none",
+        "noCritical": "no critical",
         "hint": "Click a name to switch · click a page to switch and go there"
       }
     },
@@ -1420,29 +1422,23 @@
         "actions": {
           "pause": "Pause",
           "resume": "Resume",
-          "syncNow": "Sync now",
           "importCompanies": "Import companies"
         },
-        "connectionCount": "{{filtered}} of {{total}} connections",
         "empty": {
           "noConnections": "Connect a PSA provider to test it and import its companies.",
-          "noMatches": "No connections match your search or filters.",
           "title": "No PSA connections configured"
-        },
-        "filters": {
-          "allStatuses": "All statuses",
-          "statusFilterLabel": "Status"
         },
         "headers": {
           "connection": "Connection",
-          "lastSync": "Last Sync",
           "provider": "Provider"
         },
-        "never": "Never",
+        "object": "PSA connections",
+        "cut": "Showing the first {{shown}} of {{total}} connections. Search and filters look only at these.",
+        "sortCut": "The list does not hold all connections, so it cannot be sorted.",
+        "filterNotHere": "This list can only be filtered by one status at a time.",
         "searchPlaceholder": "Search connections",
         "status": {
-          "paused": "Paused",
-          "syncing": "Syncing"
+          "paused": "Paused"
         },
         "title": "PSA Connections",
         "allOrgs": "All orgs",
@@ -1504,26 +1500,21 @@
       },
       "PsaTicketList": {
         "empty": {
-          "noMatches": "No tickets match your search or filters.",
           "noMatchesOnPage": "No ticket on this page matches your search. Tickets on other pages are not searched.",
           "noTickets": "No alert tickets yet. Enable alert ticketing on the bound ConnectWise Manage connection to get started.",
           "title": "No PSA tickets"
-        },
-        "filters": {
-          "allStatuses": "All statuses",
-          "statusFilterLabel": "Status"
         },
         "headers": {
           "linkedAlert": "Linked Alert",
           "ticket": "Ticket",
           "updated": "Updated"
         },
+        "sortNotHere": "The tickets with the newest changes come first. This list cannot be put in another order yet.",
+        "filterNotHere": "This list can only be filtered by one status at a time.",
         "searchPlaceholder": "Search tickets",
         "searchPagePlaceholder": "Search this page",
         "ticketCount": "{{filtered}} of {{total}} tickets",
         "ticketCountOnPage": "{{filtered}} of {{shown}} tickets on this page",
-        "ticketTotal_one": "{{count}} ticket",
-        "ticketTotal_other": "{{count}} tickets",
         "title": "Alert tickets",
         "unlinked": "Unlinked",
         "notCreated": "Not created",
@@ -2216,7 +2207,6 @@
         "noEntries": "No entries",
         "billable": "Billable",
         "rate": "Rate",
-        "selectEntry": "Select entry {{entry}}",
         "selectDay": "Select all of {{day}}",
         "selectWeek": "Select all entries of the week that can be approved",
         "selectRunning": "This timer is still running. Stop it to approve the entry.",
@@ -2356,126 +2346,13 @@
     },
     "monitoring": {
       "MonitoringAssetsDashboard": {
-        "status": {
-          "online": "Online",
-          "warning": "Warning",
-          "offline": "Offline",
-          "maintenance": "Maintenance",
-          "unknown": "Unknown"
-        },
-        "errors": {
-          "fetchAssets": "Failed to fetch monitoring assets",
-          "loadDetails": "Failed to load monitoring details",
-          "update": "Failed to update",
-          "disableMonitoring": "Failed to disable monitoring",
-          "communityRequired": "Community string is required for SNMP v1/v2c",
-          "usernameRequired": "Username is required for SNMP v3",
-          "saveSettings": "Failed to save monitoring settings"
-        },
-        "configuredPaused": "Configured (Paused)",
-        "notConfigured": "Not configured",
-        "paused": "Paused",
-        "everyInterval": "every {{interval}}",
-        "lastPolled": "Last polled {{time}}",
-        "configureMonitoring": "Configure monitoring",
         "needsOrgSelection": "Network monitoring assets are scoped to a single organization.",
         "loadingAssets": "Loading monitoring assets...",
-        "showingAllDiscoveredAssets": "Showing all discovered assets",
-        "showingMonitoredAssets": "Showing monitored assets",
         "manageNetworkChecks": "Manage network checks",
-        "summary": {
-          "configured": "Configured",
-          "snmpWarnings": "SNMP Warnings",
-          "shown": "Without filters"
-        },
-        "assets": "Assets",
-        "assetsDescription": "Unified view of SNMP polling and network checks per discovered asset.",
-        "search": "Search name or IP address",
-        "allTypes": "All types",
-        "allStates": "All statuses",
-        "table": {
-          "asset": "Asset",
-          "overall": "Overall",
-          "reachability": "Reachability",
-          "collection": "Collection"
-        },
-        "ip": "IP",
-        "snmp": "SNMP",
-        "networkChecks": "Network checks",
-        "emptyAssets": "No assets found.",
         "emptySite": {
           "allTitle": "No network assets at this site",
           "monitoredHint": "Assets found at this site but not monitored are left out. Show all discovered assets to see them.",
           "monitoredTitle": "No monitored assets at this site"
-        },
-        "lastSeen": "Last seen {{time}}",
-        "activeRatio": "{{active}}/{{total}} active",
-        "loadingDetails": "Loading monitoring details...",
-        "statusLine": "Status: {{status}}",
-        "createManageChecks": "Create and manage checks per asset.",
-        "addNetworkCheck": "Add network check",
-        "openChecks": "Open checks",
-        "snmpPolling": "SNMP Polling",
-        "snmpPollingDescription": "Configure per-asset SNMP polling. Secrets are not shown; leave blank to keep existing values.",
-        "snmpVersion": "SNMP Version",
-        "snmpVersions": {
-          "v1": "v1",
-          "v2c": "v2c",
-          "v3": "v3"
-        },
-        "pollingIntervalSeconds": "Polling Interval (seconds)",
-        "communityString": "Community String",
-        "leaveBlankToKeepCurrent": "(leave blank to keep current)",
-        "communityPlaceholder": "public",
-        "username": "Username",
-        "authProtocol": "Auth Protocol",
-        "authProtocols": {
-          "md5": "MD5",
-          "sha": "SHA",
-          "sha256": "SHA-256"
-        },
-        "authPassword": "Auth Password",
-        "leaveBlankToKeep": "Leave blank to keep",
-        "privacyProtocol": "Privacy Protocol",
-        "privacyProtocols": {
-          "des": "DES",
-          "aes": "AES",
-          "aes256": "AES-256"
-        },
-        "privacyPassword": "Privacy Password",
-        "template": "Template",
-        "noTemplate": "No template",
-        "recentSnmpMetrics": "Recent SNMP Metrics",
-        "oid": "OID",
-        "value": "Value",
-        "time": "Time",
-        "disableActiveMonitoring": "Disable active monitoring",
-        "areYouSure": "Are you sure?",
-        "disabling": "Disabling...",
-        "yesDisable": "Yes, disable",
-        "monitoringNotActive": "Monitoring is not active for this asset.",
-        "saving": "Saving...",
-        "reachability": {
-          "responding": "Responding",
-          "notResponding": "Not responding",
-          "unverified": "Unverified",
-          "sources": {
-            "networkCheck": "network check",
-            "probe": "check now",
-            "scan": "scan",
-            "unifi": "UniFi",
-            "snmp": "SNMP"
-          }
-        },
-        "collectionState": {
-          "collecting": "Collecting",
-          "partial": "Partial",
-          "no_template": "No template",
-          "no_agent": "No agent in the site",
-          "failing": "Failing",
-          "paused": "Paused",
-          "never_polled": "Never polled",
-          "not_configured": "Not configured"
         }
       },
       "MonitoringPage": {
@@ -2667,8 +2544,6 @@
         "serviceNamePlaceholder": "e.g. Spooler",
         "rebootWarning": "The selected devices restart immediately once this run dispatches. Active sessions end and unsaved work is lost.",
         "targetsHeading": "Devices to remediate",
-        "selectAll": "Select all",
-        "selectNone": "Clear selection",
         "selectedCount": "{{selected}} of {{total}} devices selected",
         "noTargets": "Select at least one device to continue.",
         "osIncompatibleNotice": "{{count}} devices can't run this script and were excluded. It only supports {{os}}.",
@@ -3528,6 +3403,7 @@
   },
   "list": {
     "selection": {
+      "selectAll": "Select all",
       "selectPage": "Select all on this page",
       "selectRow": "Select {{name}}",
       "selectAllMatching": "Select all {{formatted}} matching",
@@ -3732,6 +3608,7 @@
     "notApplied": "{{field}}: no value yet",
     "unknownField": "Unknown field: {{field}}",
     "noValue": "This condition has no value",
+    "implied": "The list starts with this filter.",
     "refused": "Not available here:",
     "announce": {
       "added": "Filter added: {{filter}}",

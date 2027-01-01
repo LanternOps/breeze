@@ -196,3 +196,51 @@ export interface BackupHealthSummary {
   byHealth: Record<BackupHealth, number>;
   byRecency: Record<BackupRecency, number>;
 }
+
+/**
+ * What `GET /backup/health/devices` can order its rows by: each column that the
+ * table on /backup sorts. The order of the values is stated in
+ * `apps/api/src/services/backupHealthOrder.ts`.
+ */
+export const BACKUP_HEALTH_SORTS = [
+  'device',
+  'status',
+  'lastSuccess',
+  'organization',
+  'source',
+  'type',
+  'dataSources',
+  'selected',
+  'used',
+  'errors',
+  'verifiedBootable',
+  'lastTestRestore',
+  'agent',
+] as const;
+
+export type BackupHealthSort = (typeof BACKUP_HEALTH_SORTS)[number];
+
+export interface BackupHealthOrder {
+  sort: BackupHealthSort;
+  /** A row without a value stands last in both directions. */
+  order: 'asc' | 'desc';
+}
+
+/** The `code` of the 400 for a cursor that belongs to another order than the one asked for: start again at the first page. */
+export const BACKUP_HEALTH_CURSOR_MISMATCH = 'cursor_order_mismatch';
+
+/** `data` of `GET /backup/health/devices`. */
+export interface BackupHealthDevicesPage {
+  rows: BackupHealthRow[];
+  summary: BackupHealthSummary;
+  nextCursor: string | null;
+  stale: boolean;
+  unmappedDevices: number;
+  /**
+   * The order the server put the rows in. Only there when the request named a
+   * `sort`; an answer without it to such a request is from a server that does
+   * not know the parameter, or of a list that is too long to be ordered: its
+   * rows and its cursor are those of the list without a `sort`.
+   */
+  orderedBy?: BackupHealthOrder;
+}

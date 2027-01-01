@@ -377,6 +377,12 @@ vi.mock('./actionIntents/approvalOrgName', () => ({
   resolveInventoryActionOrgName: async (...args: unknown[]) => (await mockResolveInventoryActionOrgName(...args)) ?? null,
 }));
 
+// #15430: what a Deny or Keep removing changes for other policies and devices.
+const mockResolveInventoryDenialFacts = vi.fn();
+vi.mock('./actionIntents/approvalDenialFacts', () => ({
+  resolveInventoryDenialFacts: async (...args: unknown[]) => (await mockResolveInventoryDenialFacts(...args)) ?? null,
+}));
+
 vi.mock('./sentry', () => ({
   captureException: (...args: unknown[]) => mockCaptureException(...args),
 }));
@@ -2357,6 +2363,34 @@ describe('createSessionPreToolUse', () => {
       );
       expect(publishedApprovalRequired(session).description).toBe(`Manage software inventory: ${words}. ${detail}`);
       mockResolveInventoryActionOrgName.mockReset();
+    });
+
+    it('says on the deny approval card which policy loses devices (#15430)', async () => {
+      vi.mocked(checkGuardrails).mockReturnValue({
+        allowed: true, tier: 3, requiresApproval: true, description: 'Manage software inventory: deny',
+      } as any);
+      mockResolveInventoryDenialFacts.mockResolvedValueOnce({
+        takeover: {
+          displaced: [{ name: 'Front office', partnerWide: false, deviceCount: 3 }], gainedDeviceCount: 3, futureDevices: false,
+          storedRuleCount: 0, removing: { count: 0, rules: [] },
+        },
+        otherVendors: null,
+      });
+      mockInsertReturning({ id: 'exec-d' });
+      mockCreateActionIntent.mockResolvedValue(makeIntentSnapshot({ id: 'intent-d', approvalRequestIds: ['appr-d'] }));
+      mockWaitForIntentDecision.mockResolvedValue('rejected');
+      vi.mocked(db.update).mockReturnValue({
+        set: vi.fn(() => ({ where: vi.fn().mockResolvedValue(undefined) })),
+      } as any);
+      const session = makeActiveSession({ approvalMode: 'auto_approve' });
+      const input = { action: 'deny', orgId: session.orgId, softwareName: 'Zoom', confirm: { takeover: 'c' } };
+
+      await createSessionPreToolUse(session)('manage_software_inventory', input);
+
+      expect(mockResolveInventoryDenialFacts).toHaveBeenCalledWith(
+        'manage_software_inventory', input, session.orgId, session.toolAuth ?? session.auth,
+      );
+      expect(publishedApprovalRequired(session).description).toContain('decides 3 devices that it does not decide now: 3 from "Front office".');
     });
 
     it('names the device by its display name on the approval card', async () => {

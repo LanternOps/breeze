@@ -95,6 +95,9 @@ const SELF_MANAGED_DB_CONTEXT_ROUTES: readonly SelfManagedRoute[] = [
   { method: 'PATCH', pattern: /^\/api\/v1\/unifi\/keys\/[0-9a-f-]{36}\/?$/i },
   { method: 'POST', pattern: /^\/api\/v1\/unifi\/keys\/[0-9a-f-]{36}\/test\/?$/i },
   { method: 'POST', pattern: /^\/api\/v1\/pax8\/integration\/test\/?$/ },
+  // Saving the connection commits before it queues the first sync: the worker
+  // takes a connection it does not see as active for a disconnected one.
+  { method: 'POST', pattern: /^\/api\/v1\/pax8\/integration\/?$/ },
   { method: 'POST', pattern: /^\/api\/v1\/integrations\/monitoring\/test\/?$/ },
   // Catalog image import downloads a caller-supplied URL between a short
   // ownership read and a short image write.

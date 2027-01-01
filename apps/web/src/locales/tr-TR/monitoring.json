@@ -885,21 +885,12 @@
     },
     "filters": {
       "allSites": "Tüm konumlar",
-      "allStates": "Tüm yazıcılar",
-      "search": "Yazıcı ara",
       "clear": "Filtreleri temizle",
-      "site": "Konuma göre filtrele",
-      "state": "Duruma göre filtrele"
+      "site": "Konuma göre filtrele"
     },
     "columns": {
       "printer": "Yazıcı",
-      "organization": "Kuruluş",
-      "site": "Konum",
-      "supplies": "Sarf malzemeleri",
-      "lowest": "En düşük",
-      "runsOut": "Bitiş",
-      "pages30d": "Sayfa, 30 gün",
-      "lastReading": "Son okuma"
+      "site": "Konum"
     },
     "state": {
       "notMonitored": "İzlenmiyor",

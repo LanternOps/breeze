@@ -354,13 +354,10 @@
       "newContract": "Novo contrato",
       "accessDenied": "Você não tem permissão para visualizar contratos.",
       "errors": {
-        "loadOrganizations": "Falha ao carregar organizações.",
-        "loadContracts": "Falha ao carregar contratos"
+        "loadOrganizations": "Falha ao carregar organizações."
       },
       "filters": {
-        "allStatuses": "Todos os status",
-        "searchPlaceholder": "Pesquisar nome ou org.",
-        "searchAria": "Pesquisar contratos"
+        "searchPlaceholder": "Pesquisar nome ou org."
       },
       "stats": {
         "estimatedMonthlyRecurring": "Recorrência mensal estim.",
@@ -368,23 +365,16 @@
         "activeContractCount_one": "{{count}} contrato ativo",
         "activeContractCount_other": "{{count}} contratos ativos"
       },
-      "actions": {
-        "tryAgain": "Tentar novamente",
-        "clearFilters": "Limpar filtros"
-      },
       "empty": {
-        "noMatches": "Nenhum contrato corresponde a estes filtros.",
         "title": "Ainda não há contratos",
         "description": "Contratos cobram uma organização em uma cadência recorrente e geram automaticamente as faturas para você.",
         "createFirst": "Criar seu primeiro contrato"
       },
       "table": {
-        "selectAllAria": "Selecionar todos os contratos",
         "startDate": "Data de início",
         "cadence": "Cadência",
         "nextBill": "Próxima cobrança",
-        "estimatedPerPeriod": "Estim. / período",
-        "selectContractAria": "Selecionar contrato {{name}}"
+        "estimatedPerPeriod": "Estim. / período"
       },
       "bulk": {
         "deleteDrafts": "Excluir rascunhos",
@@ -451,6 +441,8 @@
       "currencyPair": "{{contractCurrency}} → {{orgCurrency}}",
       "blockingDrafts": "{{count}} faturas em rascunho",
       "blockingDrafts_one": "{{count}} fatura em rascunho",
+      "blockingDraftsMore_one": "e mais {{count}}",
+      "blockingDraftsMore_other": "e mais {{count}}",
       "columns": {
         "contract": "Contrato",
         "organization": "Organização",
@@ -1913,21 +1905,15 @@
       "duplicateAria": "Duplicar orçamento {{quote}}",
       "duplicateError": "Não foi possível duplicar o orçamento.",
       "empty": {
-        "clearFilters": "Limpar filtros",
         "description": "Crie uma proposta com títulos, texto rico e uma tabela de preços e envie-a para aceitação.",
-        "filtered": "Nenhuma cotação corresponde a estes filtros.",
         "title": "Nenhuma cotação ainda"
       },
       "errors": {
         "loadOrganizations": "Falha ao carregar organizações.",
-        "loadQuotes": "Falha ao carregar cotações",
         "loadSites": "Falha ao carregar sites."
       },
       "filters": {
-        "allStatuses": "Todos os status",
-        "searchAria": "Buscar cotações",
-        "searchPlaceholder": "Buscar número ou organização",
-        "statusAria": "Filtrar por status"
+        "searchPlaceholder": "Buscar número ou organização"
       },
       "newQuote": "Nova cotação",
       "stats": {
@@ -1942,12 +1928,9 @@
         "draftQuote": "Cotação em rascunho",
         "firstPeriodSuffix": "primeiro período",
         "number": "Número",
-        "selectAll": "Selecionar todas as cotações",
-        "selectQuote": "Selecionar cotação {{quote}}",
         "total": "Total"
       },
-      "title": "Cotações",
-      "tryAgain": "Tentar novamente"
+      "title": "Cotações"
     },
     "pax8ProductLookup": {
       "feedPriceCurrencyUnknown": "Moeda do preço do feed desconhecida — informe um preço em {{currency}}",
@@ -2026,6 +2009,16 @@
       "noResults": "Nenhuma organização correspondente.",
       "capNote": "Mostrando as primeiras {{count}} correspondências — continue digitando para refinar."
     },
+    "listFilter": {
+      "statusAndDates": "Esta lista aceita um status e uma primeira e uma última data de emissão.",
+      "oneStatus": "Esta lista só pode ser filtrada por um status de cada vez."
+    },
+    "listObject": {
+      "invoices": "faturas",
+      "quotes": "cotações",
+      "contracts": "contratos"
+    },
+    "askedRecords": "Registros selecionados",
     "listFooter": {
       "shown": "Mostrando {{shown}} de {{total}}",
       "shownOnly": "Mostrando {{shown}}",
@@ -2588,21 +2581,14 @@
     },
     "empty": {
       "description": "Monte horas e peças não faturadas em um rascunho ou inicie uma fatura em branco.",
-      "filtered": "Nenhuma fatura corresponde a estes filtros.",
       "title": "Nenhuma fatura ainda"
     },
     "errors": {
-      "loadInvoices": "Falha ao carregar faturas",
       "loadOrganizations": "Falha ao carregar organizações.",
       "loadSites": "Falha ao carregar sites."
     },
     "filters": {
-      "allStatuses": "Todos os status",
-      "issuedFrom": "Emitida a partir de",
-      "issuedTo": "Emitida até",
-      "searchAria": "Buscar faturas",
-      "searchPlaceholder": "Buscar número ou organização",
-      "statusAria": "Filtrar por status"
+      "searchPlaceholder": "Buscar número ou organização"
     },
     "newInvoice": "Nova fatura",
     "stats": {
@@ -2620,12 +2606,9 @@
       "due": "Vencimento",
       "issued": "Emitida",
       "number": "Número",
-      "selectAll": "Selecionar todas as faturas",
-      "selectInvoice": "Selecionar fatura {{invoice}}",
       "total": "Total"
     },
     "title": "Faturas",
-    "tryAgain": "Tentar novamente",
     "exportBillables": "Exportar itens faturáveis",
     "exportBillablesDialogTitle": "Exportar itens faturáveis"
   },

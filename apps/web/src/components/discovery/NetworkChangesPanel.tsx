@@ -2,10 +2,14 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { CheckCircle2, Info, Link2, RefreshCw } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 import { usePermissions } from '@/lib/permissions';
+import { useLive } from '@/hooks/useLive';
 import { fetchWithAuth } from '../../stores/auth';
 import { DeviceCell } from '../shared/list';
 import { EntityLink } from '../shared/EntityLink';
+import { listRowSelection } from '../shared/list/rowSelection';
+import { SelectPageBox, SelectRowBox } from '../shared/list/SelectBoxes';
 import { useListFocus } from '../shared/list/useListFocus';
+import { useListSelection } from '../shared/list/useListSelection';
 import { deviceDisplayLabel } from '../../lib/deviceDisplayLabel';
 import NetworkChangeDetailModal from './NetworkChangeDetailModal';
 import { ResponsiveTable, DataCard, CardField, CardActions } from '../shared/ResponsiveTable';
@@ -23,6 +27,9 @@ import { LoadErrorState, StateRegion, loadErrorFromStatus, loadErrorFromThrown, 
 import { CHANGES_PAGE_SIZE, readChanges, readMoreChanges, type LoadedChanges } from './networkChangePages';
 
 const NO_CHANGES: NetworkChangeEvent[] = [];
+
+const changeId = (change: NetworkChangeEvent) => change.id;
+const changeName = (change: NetworkChangeEvent) => change.hostname || change.ipAddress;
 
 type SiteOption = {
   id: string;
@@ -116,7 +123,6 @@ export default function NetworkChangesPanel({
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [info, setInfo] = useState<string | null>(null);
-  const [selectedEventIds, setSelectedEventIds] = useState<Set<string>>(new Set());
   const [bulkNotes, setBulkNotes] = useState('');
   const [bulkWorking, setBulkWorking] = useState(false);
   const { can } = usePermissions();
@@ -212,14 +218,13 @@ export default function NetworkChangesPanel({
   const showChanges = useCallback((next: LoadedChanges | null) => {
     loadedRef.current = next;
     setLoaded(next);
-    if (!next) return;
-    const valid = new Set(next.rows.map((row) => row.id));
-    setSelectedEventIds((previous) => new Set([...previous].filter((id) => valid.has(id))));
   }, []);
 
   const rowsScope = useRef(`${currentOrgId}|${siteFilter}`);
 
+  const live = useLive();
   const fetchChanges = useCallback(async () => {
+    if (!live.current) return;
     // Only the latest request may set rows: an answer for an earlier filter
     // (another site) must not land after the filter moved on.
     const request = ++changesRequest.current;
@@ -256,7 +261,7 @@ export default function NetworkChangesPanel({
     } finally {
       if (request === changesRequest.current) setLoading(false);
     }
-  }, [changesKey, currentOrgId, siteFilter, readsHeld, showChanges]);
+  }, [changesKey, currentOrgId, siteFilter, readsHeld, showChanges, live]);
 
   // The list as it is when an action ends, not as it was when it started.
   const refetchChanges = useRef(fetchChanges);
@@ -339,42 +344,24 @@ export default function NetworkChangesPanel({
     [changes, detailEventId]
   );
 
+  // The rows of the former filter stay until the answer for this one, to be looked at only.
+  const outdated = loaded !== null && loaded.key !== changesKey;
   const selectableEventIds = useMemo(
-    () => changes.filter((change) => !change.acknowledged).map((change) => change.id),
-    [changes]
+    () => new Set(outdated ? [] : changes.filter((change) => !change.acknowledged).map(changeId)),
+    [changes, outdated]
   );
-
-  const selectedUnacknowledgedIds = useMemo(
-    () => selectableEventIds.filter((id) => selectedEventIds.has(id)),
-    [selectableEventIds, selectedEventIds]
-  );
-
-  const allSelectableSelected = selectableEventIds.length > 0
-    && selectableEventIds.every((id) => selectedEventIds.has(id));
-
-  const toggleSelectAll = () => {
-    setSelectedEventIds((previous) => {
-      const next = new Set(previous);
-      if (allSelectableSelected) {
-        for (const id of selectableEventIds) next.delete(id);
-      } else {
-        for (const id of selectableEventIds) next.add(id);
-      }
-      return next;
-    });
-  };
-
-  const toggleRowSelection = (eventId: string) => {
-    setSelectedEventIds((previous) => {
-      const next = new Set(previous);
-      if (next.has(eventId)) {
-        next.delete(eventId);
-      } else {
-        next.add(eventId);
-      }
-      return next;
-    });
-  };
+  const selection = useListSelection<NetworkChangeEvent>({
+    getRowId: changeId,
+    isSelectable: (change) => {
+      if (outdated) return { reason: t('networkChangesPanel.loading') };
+      return !change.acknowledged || { reason: t('networkChangesPanel.status.acknowledged') };
+    },
+    resetKey: changesKey,
+    presentIds: selectableEventIds
+  });
+  const ticks = listRowSelection(selection, { rows: changes, getRowId: changeId, rowLabel: changeName });
+  // The count beside the button and the request speak of these events.
+  const selectedUnacknowledgedIds = [...selectableEventIds].filter(selection.isSelected);
 
   const acknowledgeEvent = useCallback(async (eventId: string, notes?: string) => {
     setError(null);
@@ -440,6 +427,7 @@ export default function NetworkChangesPanel({
             throw new Error(await extractError(response, t('networkChangesPanel.errors.acknowledgeSelected')));
           }
           const payload = await response.json().catch(() => null);
+          selection.settle({ rowIds: eventIds });
           acknowledgedCount += typeof payload?.acknowledgedCount === 'number' ? payload.acknowledgedCount : eventIds.length;
         } catch (partFailure) {
           failure = partFailure;
@@ -448,10 +436,7 @@ export default function NetworkChangesPanel({
       }
 
       setInfo(t('networkChangesPanel.messages.acknowledgedCount', { count: acknowledgedCount }));
-      if (!failure) {
-        setSelectedEventIds(new Set());
-        setBulkNotes('');
-      }
+      if (!failure) setBulkNotes('');
       await refetchChanges.current();
       // After the read, which clears the message of the action before it.
       if (failure) throw failure;
@@ -464,12 +449,15 @@ export default function NetworkChangesPanel({
 
   // Row pieces shared by the desktop table and the mobile cards.
   const renderSelectCheckbox = (change: NetworkChangeEvent) => (
-    <input
-      type="checkbox"
-      checked={selectedEventIds.has(change.id)}
-      onChange={() => toggleRowSelection(change.id)}
-      disabled={change.acknowledged}
-      className="h-4 w-4 rounded border disabled:opacity-40"
+    <SelectRowBox row={change} id={change.id} selection={ticks} testId={`changes-select-${change.id}`} />
+  );
+  const renderSelectAll = (testId: string, hideLabel: boolean) => (
+    <SelectPageBox
+      selection={ticks}
+      testId={testId}
+      label={t('common:list.selection.selectAll')}
+      hideLabel={hideLabel}
+      disabled={selectableEventIds.size === 0}
     />
   );
 
@@ -527,7 +515,8 @@ export default function NetworkChangesPanel({
                 setError(ackError instanceof Error ? ackError.message : t('networkChangesPanel.errors.acknowledgeEvent'));
             });
           }}
-          className="inline-flex items-center gap-1 rounded-md border px-2 py-1 text-xs hover:bg-muted"
+          disabled={outdated}
+          className="inline-flex items-center gap-1 rounded-md border px-2 py-1 text-xs hover:bg-muted disabled:cursor-not-allowed disabled:opacity-50"
         >
           <CheckCircle2 className="h-3.5 w-3.5" />
           {t('networkChangesPanel.actions.ack')}
@@ -537,7 +526,8 @@ export default function NetworkChangesPanel({
         <button
           type="button"
           onClick={() => openEvent(change.id, true)}
-          className="inline-flex items-center gap-1 rounded-md border px-2 py-1 text-xs hover:bg-muted"
+          disabled={outdated}
+          className="inline-flex items-center gap-1 rounded-md border px-2 py-1 text-xs hover:bg-muted disabled:cursor-not-allowed disabled:opacity-50"
         >
           <Link2 className="h-3.5 w-3.5" />
           {t('networkChangesPanel.actions.link')}
@@ -865,6 +855,7 @@ export default function NetworkChangesPanel({
           </button>
         </div>}
 
+        <span role="status" className="sr-only">{selection.announcement}</span>
         <ResponsiveTable
           className="mt-6"
           table={
@@ -872,12 +863,7 @@ export default function NetworkChangesPanel({
               <thead className="bg-muted/40">
                 <tr className="text-left text-xs font-semibold uppercase tracking-wide text-muted-foreground">
                   {mayAcknowledge && <th className="px-4 py-3">
-                    <input
-                      type="checkbox"
-                      checked={allSelectableSelected}
-                      onChange={toggleSelectAll}
-                      className="h-4 w-4 rounded border"
-                    />
+                    {renderSelectAll('changes-select-all', true)}
                   </th>}
                   <th className="px-4 py-3">{t('networkChangesPanel.columns.event')}</th>
                   <th className="px-4 py-3">{t('networkChangesPanel.fields.profile')}</th>
@@ -930,7 +916,9 @@ export default function NetworkChangesPanel({
                 <div className="py-2 text-center">{renderEmptyState()}</div>
               </DataCard>
             ) : (
-              changes.map((change) => {
+              <>
+              {mayAcknowledge && <div className="px-1 py-2">{renderSelectAll('changes-select-all-cards', false)}</div>}
+              {changes.map((change) => {
                 const profileName = change.profileId ? (profileById.get(change.profileId)?.name ?? t('common:states.unknown')) : t('common:states.unknown');
 
                 return (
@@ -948,7 +936,8 @@ export default function NetworkChangesPanel({
                     <CardActions>{renderActions(change)}</CardActions>
                   </DataCard>
                 );
-              })
+              })}
+              </>
             )
           }
         />

@@ -92,4 +92,33 @@ describe('sms sender', () => {
     expect(result.failedCount).toBe(1);
     expect(result.error).toContain('+15557654321');
   });
+
+  it('skips numbers already texted and reports the new ones', async () => {
+    const sendSmsMessage = vi.fn().mockResolvedValue({ success: true });
+    vi.mocked(getTwilioService).mockReturnValue({ sendSmsMessage } as unknown as ReturnType<typeof getTwilioService>);
+    const payload = { alertName: 'Alert', severity: 'high', summary: 'Failed' } as const;
+    const config = { phoneNumbers: ['+15551234567', '+15557654321', '+15557654321'] };
+
+    expect(await sendSmsNotification(config, payload, ['+15551234567'])).toMatchObject({ success: true, delivered: ['+15557654321'] });
+    expect(sendSmsMessage).toHaveBeenCalledTimes(1);
+    expect(await sendSmsNotification(config, payload, ['+15551234567', '+15557654321'])).toMatchObject({ success: true, sentCount: 0 });
+    expect(sendSmsMessage).toHaveBeenCalledTimes(1);
+  });
+
+  it.each([
+    [[true, true], false],
+    [[true, false], undefined],
+    [[true, undefined], undefined],
+  ])('with isUserError %j on the failures, retryable is %s', async (flags, retryable) => {
+    const sendSmsMessage = vi.fn();
+    for (const isUserError of flags) sendSmsMessage.mockResolvedValueOnce({ success: false, error: 'no', isUserError });
+    vi.mocked(getTwilioService).mockReturnValue({ sendSmsMessage } as unknown as ReturnType<typeof getTwilioService>);
+
+    const result = await sendSmsNotification(
+      { phoneNumbers: ['+15551234567', '+15557654321'] },
+      { alertName: 'Alert', severity: 'high', summary: 'Failed' }
+    );
+
+    expect(result.retryable).toBe(retryable);
+  });
 });

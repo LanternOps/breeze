@@ -176,12 +176,42 @@ function allowlistRemovesMore(before: SoftwarePolicyRemovalState, after: Softwar
 }
 
 /**
+ * True when the write takes away, or disarms, a denial whose titles still wait
+ * and an older rule removes some of them sooner (#15435). Each title waits from
+ * its own denial's `since`; the older rule waits from an earlier one. A denial
+ * without `since` has no wait of its own to lose.
+ */
+function endsWaitSooner(before: SoftwarePolicyRemovalState, after: SoftwarePolicyRemovalState, now: Date): boolean {
+  const graceBefore = readRemovalGracePeriodHours(before.remediationOptions) * 3_600_000;
+  if (graceBefore === 0) return false;
+  const graceAfter = readRemovalGracePeriodHours(after.remediationOptions) * 3_600_000;
+  // A damaged time counts as now in softwareRemovalWait, so it never counts as over here.
+  const startOf = (rule: StoredRule): number => {
+    if (rule.since === undefined || rule.since === null) return -Infinity;
+    const time = typeof rule.since === 'string' ? Date.parse(rule.since) : NaN;
+    return Number.isNaN(time) ? Infinity : time;
+  };
+  const armedAfter = rulesArmedForRemoval(after);
+  const kept = new Set(armedAfter.map(softwareRuleIdentity));
+  const allowed = readRuleList(after.rules, 'software');
+  return rulesArmedForRemoval(before).some((rule) => {
+    const due = startOf(rule) + graceBefore;
+    if (due <= now.getTime() || kept.has(softwareRuleIdentity(rule))) return false;
+    if (armedAfter.some((other) => startOf(other) + graceAfter >= due && ruleCovers(other, rule))) return false;
+    return armedAfter.some((other) => startOf(other) + graceAfter < due && rulesCanMeet(other, rule))
+      || (uninstallsUnnamedSoftware(after) && !allowed.some((other) => ruleCovers(other, rule)));
+  });
+}
+
+/**
  * True when the write makes the policy uninstall more by itself than the
  * stored policy does (`stored` is null on create), so it needs devices.execute
  * and MFA:
  *  - it uninstalls by itself from now on (policyUninstallsByItself);
  *  - it changes mode and still does;
  *  - its grace period gets shorter;
+ *  - it ends the wait of a denial whose titles another rule of the policy
+ *    removes sooner (endsWaitSooner);
  *  - a blocklist has an armed rule that was not armed with the same match: one
  *    added, flagged, or changed in what it matches (also when the new match is
  *    narrower);
@@ -194,6 +224,7 @@ function allowlistRemovesMore(before: SoftwarePolicyRemovalState, after: Softwar
 export function willBeArmedForRemoval(
   stored: SoftwarePolicyRemovalState | null,
   patch: SoftwarePolicyRemovalArmingPatch,
+  now: Date = new Date(),
 ): boolean {
   const resulting = resultingState(stored, patch);
   if (!policyUninstallsByItself(resulting)) return false;
@@ -201,6 +232,7 @@ export function willBeArmedForRemoval(
   if (readRemovalGracePeriodHours(resulting.remediationOptions) < readRemovalGracePeriodHours(stored.remediationOptions)) {
     return true;
   }
+  if (endsWaitSooner(stored, resulting, now)) return true;
   if (resulting.mode === 'allowlist') return allowlistRemovesMore(stored, resulting);
   const before = new Set(rulesArmedForRemoval(stored).map(softwareRuleIdentity));
   return rulesArmedForRemoval(resulting).some((rule) => !before.has(softwareRuleIdentity(rule)));

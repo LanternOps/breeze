@@ -18,8 +18,6 @@ import (
 	"github.com/breeze-rmm/agent/internal/securefs"
 )
 
-const maxDecompressSize = 2 * 1024 * 1024 * 1024 // 2GB decompression limit
-
 // containedPath ensures that the resolved path stays within basePath.
 // Returns the safe absolute path or an error if path traversal is detected.
 func containedPath(basePath, untrustedPath string) (string, error) {
@@ -508,9 +506,9 @@ func (p *LocalProvider) Download(remotePath, localPath string) error {
 // ctx stops the copy/decompression between reads, which bounds a SLOW local
 // store (e.g. a crawling network share). It cannot interrupt a single read
 // syscall that never returns — os.File I/O is not cancellable — so a hard-hung
-// share still blocks the caller.
+// share still blocks the caller. A limit on ctx (WithDownloadLimit) applies.
 func (p *LocalProvider) DownloadContext(ctx context.Context, remotePath, localPath string) error {
-	return p.downloadBounded(ctx, remotePath, localPath, -1)
+	return p.downloadBounded(ctx, remotePath, localPath, downloadLimit(ctx))
 }
 
 func (p *LocalProvider) DownloadLimited(ctx context.Context, remotePath, localPath string, maxBytes int64) error {
@@ -561,7 +559,7 @@ func (p *LocalProvider) downloadBounded(ctx context.Context, remotePath, localPa
 			return fmt.Errorf("open compressed object: %w", err)
 		}
 		defer func() { _ = zipped.Close() }()
-		reader = io.LimitReader(zipped, maxDecompressSize)
+		reader = zipped
 	}
 	// localPath is the caller's destination, not a store key: its missing
 	// parents get the mode every other provider gives them, and the restored

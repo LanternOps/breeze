@@ -163,7 +163,7 @@ describe('ConfigPolicyList Applies to column (#12306)', () => {
     const { rerender } = render(<ConfigPolicyList policies={[withTargets([target('organization', 'o1', 'Acme'), target('site', 's1', 'HQ'), target('device', 'd1', 'PC-1')])]} />);
     const cell = () => within(inTable.getByTestId('config-policy-applies-to-cell'));
     expect(cell().getAllByRole('link').map((a) => [a.textContent, a.getAttribute('href')])).toEqual([
-      ['Acme', '/organizations/o1'], ['HQ', '/settings/sites/s1'], ['PC-1', '/devices/d1'],
+      ['Acme', '/organizations/o1'], ['HQ', '/sites/s1'], ['PC-1', '/devices/d1'],
     ]);
     rerender(<ConfigPolicyList policies={[withTargets([target('partner', 'p1', null), target('device_group', 'g1', 'Laptops')])]} />);
     expect(cell().getAllByRole('link').map((a) => [a.textContent, a.getAttribute('href')])).toEqual([['Laptops', devicesListHref({ orgId: orgOwned.orgId, cls: 'agent', filter: groupReference('g1') })]]);

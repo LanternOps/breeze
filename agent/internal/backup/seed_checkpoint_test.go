@@ -318,7 +318,7 @@ func TestCheckpointProjection(t *testing.T) {
 			}
 			return projectWorkspaceSpool(n, n, 0) + n*(2*(600+2*128+32)+128+4+600) - extra, 0, nil
 		}}
-		if err := w.checkProjection(n, n, 0); (extra == 0) != (err == nil) {
+		if err := w.checkProjection(n, n, 0, 0); (extra == 0) != (err == nil) {
 			t.Fatal(extra, err)
 		}
 	}

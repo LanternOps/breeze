@@ -153,4 +153,7 @@ func (b runBuilder) fitRunResult(raw backupipc.BackupCommandResult, size int64, 
 // Only the current dispatch receives this result, even when a queued
 // command reuses a cancellation context. Nothing is added to the IPC type.
 type runResultKey struct{}
-type runDelivery struct{ built *builtRunResult }
+type runDelivery struct {
+	built *builtRunResult
+	job   *backup.BackupJob
+}

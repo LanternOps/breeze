@@ -28,6 +28,7 @@ import {
   backupProfileSelectionsSchema,
 } from '@breeze/shared/validators';
 import { canManagePartnerWidePolicies } from './partnerWideAccess';
+import { schedulePatchComplianceMarks } from './patchCompliance/marks';
 import {
   auditSoftwarePolicyToolEvent,
   auditToolDisarmCancel,
@@ -504,6 +505,7 @@ export function registerPolicyPrereqTools(aiTools: Map<string, AiTool>): void {
           .update(patchPolicies)
           .set(updates)
           .where(and(eq(patchPolicies.id, existing.id), eq(patchPolicies.kind, 'ring')));
+        schedulePatchComplianceMarks({ kind: 'ring', ringId: existing.id });
         return JSON.stringify({ success: true, message: `Update ring "${existing.name}" updated` });
       }
 
@@ -681,7 +683,8 @@ export function registerPolicyPrereqTools(aiTools: Map<string, AiTool>): void {
         // and the executable[] carried into the write all judge this exact
         // row, so a concurrent executable-rule change waits instead of being
         // overwritten.
-        const [existing] = await db.select().from(softwarePolicies).where(and(...conditions)).limit(1).for('update');
+        // As the REST PATCH locks it.
+        const [existing] = await db.select().from(softwarePolicies).where(and(...conditions)).limit(1).for('no key update');
         if (!existing) return JSON.stringify({ error: 'Software policy not found or access denied' });
 
         // Partner-wide templates are readable partner-wide but administrable
@@ -812,6 +815,11 @@ export function registerPolicyPrereqTools(aiTools: Map<string, AiTool>): void {
           disarmCancel = await cancelDisarmedPolicyUninstalls({
             policy: existing, before: existing, after: written[0]!, reason: 'policy_update',
           });
+        }
+        // #15435: as the REST PATCH, off or on again, its wait starts anew.
+        if (typeof input.isActive === 'boolean' && input.isActive !== existing.isActive) {
+          const { markPolicyOutOfForce } = await import('./softwarePolicyService');
+          await db.transaction((tx) => markPolicyOutOfForce(tx, existing.id));
         }
 
         const ruleLists = ruleListChanges(existing.rules, givenRules, nextRules);

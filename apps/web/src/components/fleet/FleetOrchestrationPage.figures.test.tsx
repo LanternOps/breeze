@@ -11,7 +11,7 @@ import { parseListHash } from '../configurationPolicies/policyListQuery';
 
 const h = vi.hoisted(() => ({
   permissions: [] as Array<{ resource: string; action: string }>,
-  sendMessage: vi.fn(),
+  askOnPickedTab: vi.fn(),
   refused: null as RegExp | null,
 }));
 vi.mock('../../stores/auth', () => ({
@@ -34,7 +34,7 @@ vi.mock('@/hooks/useOrgScope', () => ({
   orgScopeKey: () => 'org:org-1',
 }));
 vi.mock('@/stores/aiStore', () => ({
-  useAiStore: { getState: () => ({ setPageContext: vi.fn(), openOnPickedTab: async () => undefined, sendMessage: h.sendMessage }) },
+  useAiStore: { getState: () => ({ setPageContext: vi.fn(), askOnPickedTab: h.askOnPickedTab }) },
 }));
 vi.mock('./FindingsFeed', () => ({ default: () => <div>Findings</div> }));
 vi.mock('./FixPickerModal', () => ({ default: () => null }));
@@ -51,7 +51,7 @@ const linkIn = (id: string) => within(chip(id)).getByRole('link');
 beforeEach(() => {
   h.permissions = [{ resource: 'devices', action: 'read' }];
   h.refused = null;
-  h.sendMessage.mockClear();
+  h.askOnPickedTab.mockClear();
 });
 
 describe('a figure opens the rows it counts, without the right to use AI', () => {
@@ -112,9 +112,9 @@ describe('asking Breeze AI', () => {
     h.permissions = [{ resource: '*', action: '*' }];
     await show();
     fireEvent.click(chip('alerts'));
-    expect(h.sendMessage).not.toHaveBeenCalled();
+    expect(h.askOnPickedTab).not.toHaveBeenCalled();
     fireEvent.click(screen.getByRole('button', { name: 'Alert overview' }));
-    await waitFor(() => expect(h.sendMessage).toHaveBeenCalledWith('Give me a summary of active alerts by severity'));
-    expect(h.sendMessage).toHaveBeenCalledTimes(1);
+    await waitFor(() => expect(h.askOnPickedTab).toHaveBeenCalledWith('Give me a summary of active alerts by severity'));
+    expect(h.askOnPickedTab).toHaveBeenCalledTimes(1);
   });
 });

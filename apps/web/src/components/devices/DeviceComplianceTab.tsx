@@ -10,6 +10,7 @@ import { useTranslation } from "react-i18next";
 import { formatDateTime } from "@/lib/dateTimeFormat";
 import { hasProbeLimitNotCollected } from "@/lib/complianceProbeLimit";
 import "../../lib/i18n";
+import { STICKY_TABLE_HEAD } from '@/components/shared/stickyTableHead';
 
 type ComplianceRow = {
   id: string;
@@ -163,7 +164,7 @@ export default function DeviceComplianceTab({
       <div className="mt-4 overflow-hidden rounded-md border">
         <div className="max-h-[500px] overflow-auto">
           <table className="min-w-full divide-y">
-            <thead className="bg-muted/40 sticky top-0">
+            <thead className={STICKY_TABLE_HEAD}>
               <tr className="text-left text-xs font-semibold uppercase tracking-wide text-muted-foreground">
                 <th className="px-4 py-3">{t("deviceComplianceTab.check")}</th>
                 <th className="px-4 py-3">{t("deviceComplianceTab.policy")}</th>

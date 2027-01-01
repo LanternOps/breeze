@@ -252,6 +252,45 @@ describe('BackupDashboard usage history chart', () => {
     await expectSamePageClick(screen.getByTestId('backup-destination-attention-link'));
   });
 
+  it('covers both answers when devices were refused or found nothing (#11781)', async () => {
+    fetchWithAuthMock.mockImplementation(async (input) => {
+      const url = String(input);
+      if (url === '/backup/dashboard') {
+        return makeJsonResponse({
+          data: {
+            latestJobs: [],
+            storageProviders: [],
+            attentionItems: [
+              {
+                id: 'backup-destination-cfg-1',
+                kind: 'destination_failing',
+                // Server fallback text must not be what the user sees.
+                title: 'SERVER FALLBACK TITLE',
+                description: 'SERVER FALLBACK DESCRIPTION',
+                severity: 'critical',
+                configId: 'cfg-1',
+                destinationName: 'Primary S3',
+                failureCategory: 'storage',
+                failureCause: null,
+                destinationRefusing: true,
+                failingDevices: 3,
+                totalDevices: 3,
+              },
+            ],
+          },
+        });
+      }
+      if (url === '/backup/usage-history?days=14') {
+        return makeJsonResponse({ data: { points: [] } });
+      }
+      return makeJsonResponse({}, false, 404);
+    });
+
+    render(<BackupDashboard />);
+
+    expect(await screen.findByText(/refuses requests, or says that the bucket or its objects are missing/)).toBeTruthy();
+  });
+
   it.each([[true, /stopped making progress in parts/], [false, /saves them in parts/]] as const)(
     'names a large backup in parts in the attention list (stalled %s)', async (stalled, text) => {
       fetchWithAuthMock.mockImplementation(async (input) => {

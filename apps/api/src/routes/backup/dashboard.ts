@@ -97,6 +97,8 @@ type DestinationAttentionItem = AttentionItem & {
   destinationName: string;
   failureCategory: BackupFailureCategory;
   failureCause: BackupFailureCause | null;
+  /** No single cause, but every device was refused or told the bucket is missing (#11781). */
+  destinationRefusing?: true;
   failingDevices: number;
   totalDevices: number;
 };
@@ -174,6 +176,7 @@ export function resolveDestinationAttentionItems(
       destinationName: d.name,
       failureCategory: 'storage',
       failureCause: e.cause,
+      ...(e.refusing ? { destinationRefusing: true as const } : {}),
       failingDevices: e.failingDevices,
       totalDevices: e.totalDevices,
       lastFailureAt,

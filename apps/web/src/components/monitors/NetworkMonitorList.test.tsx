@@ -4,7 +4,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { fetchWithAuth } from '../../stores/auth';
 import NetworkMonitorList from './NetworkMonitorList';
 vi.mock('../../stores/auth', () => ({ fetchWithAuth: vi.fn(), registerOrgIdProvider: vi.fn() }));
-const org = vi.hoisted(() => ({ state: { currentOrgId: 'org-1' as string | null, sites: [{ id: 'site-1', name: 'HQ' }] } }));
+const org = vi.hoisted(() => ({ state: { currentOrgId: 'org-1' as string | null, allOrgs: false, error: null as string | null, organizationsLoaded: true, organizations: [{ id: 'org-1', name: 'Acme' }], sites: [{ id: 'site-1', name: 'HQ' }] } }));
 vi.mock('../../stores/orgStore', () => ({ useOrgStore: (sel?: (s: unknown) => unknown) => (sel ? sel(org.state) : org.state) }));
 const banner = vi.hoisted(() => ({ onConverted: () => {} }));
 vi.mock('./NetworkCheckConversionBanner', () => ({
@@ -93,7 +93,7 @@ describe('NetworkMonitorList — what a check checks', () => {
     wire(() => json({ data: [{ id: 'asset-1', label: 'Core switch', hostname: 'sw1', ipAddress: '10.0.0.1', siteId: 'site-1' }] }));
     render(<NetworkMonitorList />);
     expect(await screen.findByRole('link', { name: 'Core switch' })).toHaveAttribute('href', '/devices/network/asset-1');
-    expect(screen.getByRole('link', { name: 'HQ' })).toHaveAttribute('href', '/settings/sites/site-1');
+    expect(screen.getByRole('link', { name: 'HQ' })).toHaveAttribute('href', '/sites/site-1');
   });
 
   it('still opens the asset when its name could not be read', async () => {

@@ -316,7 +316,6 @@
     "notReported": "Não informado",
     "detailsNotListed": "Este dispositivo não está na página da lista que este link abre.",
     "openDevice": "Abrir o dispositivo",
-    "securityReport": "Relatório de segurança recebido",
     "totalsFailed": "Não foi possível carregar os totais."
   },
   "securityEdrPage": {
@@ -489,10 +488,7 @@
   },
   "securityFirewallPage": {
     "coverage": "Cobertura",
-    "disabled": "Desabilitado",
     "unknown": "Desconhecido",
-    "unknownFilterChip": "Firewall é Desconhecido",
-    "enabled": "Habilitado",
     "firewall": "Firewall",
     "firewallStatus": "Status do firewall",
     "linux": "Linux",
@@ -554,8 +550,7 @@
     "totalDevices": "Total de dispositivos",
     "windows": "Windows",
     "details": "Detalhes",
-    "unknown": "Desconhecido",
-    "unknownFilterChip": "Conformidade é Desconhecido"
+    "unknown": "Desconhecido"
   },
   "securityRecommendationsPage": {
     "actionFailed": "Não foi possível atualizar a recomendação.",
@@ -1796,16 +1791,14 @@
       "allTypes": "Todos os tipos",
       "allRisks": "Todos os riscos",
       "allStatuses": "Todos os status",
-      "searchPage": "Pesquisar nos caminhos de arquivo desta página",
+      "searchAll": "Pesquisar nos caminhos e dispositivos de todos os achados",
       "ofScan": "Somente os achados que a varredura {{scan}} encontrou primeiro",
       "allScans": "Mostrar os achados de todas as varreduras"
     },
     "actions": {
-      "remediateSelected": "Remediar ({{count}})",
+      "remediate": "Remediar",
       "acceptRiskTitle": "Aceitar risco",
-      "accept": "Aceitar",
-      "markFalsePositiveTitle": "Marcar falso positivo",
-      "fp": "FP"
+      "markFalsePositiveTitle": "Marcar falso positivo"
     },
     "mayNotRun": "Você não tem permissão para executar ações em dispositivos, portanto não pode iniciar varreduras nem alterar achados.",
     "table": {
@@ -1816,8 +1809,7 @@
       "confidence": "Confiança",
       "status": "Status",
       "device": "Dispositivo",
-      "lastSeen": "Visto pela última vez",
-      "actions": "Ações"
+      "lastSeen": "Visto pela última vez"
     },
     "empty": {
       "neverScannedTitle": "Nada foi varrido ainda",
@@ -1830,12 +1822,8 @@
       "cleanDescription": "As varreduras concluídas não encontraram nada que corresponda às suas classes de detecção.",
       "scansUnknown": "Não há achados, e o Breeze não conseguiu verificar se uma varredura foi executada",
       "goToScans": "Ir para as varreduras",
-      "noSearchMatches": "Nenhum achado nesta página corresponde à sua pesquisa."
-    },
-    "pagination": {
-      "showingSearch": "Mostrando {{visible}} de {{pageCount}} nesta página ({{total}} no total)",
-      "showingTotal": "Mostrando {{visible}} de {{total}} achados",
-      "pageOf": "Página {{page}} de {{totalPages}}"
+      "searched": "Nenhum achado contém “{{search}}” no caminho do arquivo nem no nome do dispositivo. Os filtros ativos também se aplicam.",
+      "clearSearch": "Limpar pesquisa e filtros"
     },
     "toasts": {
       "riskAccepted": "Risco aceito",
@@ -1863,12 +1851,18 @@
       "saving": "Salvando...",
       "update": "Atualizar"
     },
+    "access": {
+      "noPermission": "Você não tem permissão para alterar dispositivos, por isso não pode criar, alterar nem excluir políticas de varredura.",
+      "partnerWide": "Esta política vale para todas as organizações. Somente alguém com acesso total de parceiro pode alterá-la.",
+      "schedule": "Uma política com agendamento inicia varreduras. Para ativá-la, ou alterá-la enquanto está ativa, é necessária a permissão para executar ações em dispositivos."
+    },
     "form": {
       "editPolicy": "Editar política",
       "createPolicy": "Criar política",
       "scope": "Escopo",
       "allOrganizations": "Todas as organizações",
       "partnerWidePolicyParenthetical": "(política para todo o parceiro)",
+      "chooseOrganization": "Escolha a organização para a qual é esta política.",
       "thisOrganizationOnly": "Somente esta organização",
       "name": "Nome",
       "policyNamePlaceholder": "Nome da política",
@@ -1892,9 +1886,9 @@
       "name": "Nome",
       "detectionClasses": "Classes de detecção",
       "schedule": "Agendamento",
-      "active": "Ativa",
-      "actions": "Ações"
+      "active": "Ativa"
     },
+    "emptyNone": "Ainda não há políticas.",
     "empty": "Ainda não há políticas. Crie uma para começar.",
     "badges": {
       "partnerWideTitle": "Política para todo o parceiro — verifica dispositivos em todas as organizações",
@@ -1998,6 +1992,7 @@
       "showAll_other": "Mostrar todos os {{count}} achados"
     },
     "newest": "Mostrando as {{shown}} varreduras mais recentes. As mais antigas não aparecem na lista.",
+    "emptyNone": "Ainda não há varreduras.",
     "empty": "Ainda não há varreduras. Crie uma nova varredura para começar."
   },
   "sensitiveDataSensitiveDataPage": {
@@ -3435,7 +3430,6 @@
     },
     "a11y": {
       "editPolicy": "Editar política {{name}}",
-      "deletePolicy": "Excluir política {{name}}",
       "togglePolicyActive": "Ativa: {{name}}"
     }
   },

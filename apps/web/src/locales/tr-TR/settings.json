@@ -46,8 +46,7 @@
       "agentsFailed": "Aracılar okunamadı, bu nedenle bu filtre eksik."
     },
     "detail": {
-      "notFoundDescription": "Bu çalıştırma silinmiş olabilir veya bağlantı güncel olmayabilir.",
-      "pageTitle": "{{agent}} · {{started}} · Çalıştırma | Breeze RMM",
+      "object": "aracı çalıştırması",
       "header": {
         "title": "{{agent}} çalıştırması",
         "startedLabel": "Başlatıldı",
@@ -1956,7 +1955,7 @@
     "addressViaMailbox": "Yerel bir gelen adres yapılandırılmadı, ancak e-postalar aşağıdaki bağlı Microsoft 365 posta kutusu üzerinden gelmeye devam ediyor — bu yol için gelen etki alanı gerekmez.",
     "triageOrganization": "Varsayılan triyaj organizasyonu",
     "unknownSenders": "Bilinmeyen gönderenler",
-    "unknownDescription": "Göndereni portal kullanıcısı olmayan, eşlenen müşteri alanı olmayan veya mevcut bir destek bildirimine yanıt olmayan postalarla ne yapılmalı?",
+    "unknownDescription": "Göndereni portal kullanıcısı olmayan, eşlenen müşteri alanı olmayan, tek bir kuruluşun kişisi olmayan veya mevcut bir destek bildirimine yanıt olmayan postalarla ne yapılmalı?",
     "quarantine": "İnceleme için karantinaya alın",
     "default": "varsayılan",
     "quarantineDescription": "Biletlerde tutulur → Manuel dönüştürme veya kapatma için inceleme kuyruğu.",
@@ -3194,6 +3193,8 @@
       "noPatchAgent": "Bu kuruluş için geçerli bir yama aracısı yok.",
       "actRecipientsUnreachable": "Seçilen bildirim rollerinin etkin üyesi yok, bu nedenle kimseye sorulamaz. Uygula modunu etkinleştirmeden önce üyesi olan bir rol seçin.",
       "invalidScriptIds": "Bir veya daha fazla betik bu aracı için yetkilendirilemiyor.",
+      "unknownAllowlistEntry": "Eklediğiniz araçların bazıları yok ya da izin gerektirmiyor.",
+      "allowlistEntryRejected": "{{entry}}: Böyle bir araç yok ya da yalnızca okuma yapıyor ve izin gerektirmiyor. Kaydetmek için kaldırın.",
       "toolAllowlistTooLong": "Bu aracı en fazla {{max}} araç iznine sahip olabilir. {{selected}} tane seçtiniz. Bu aracının ihtiyaç duymadığı yeteneklerin işaretini kaldırın.",
       "scriptRejected": "Betik {{id}}: {{reason}}",
       "scriptReject": {
@@ -3591,11 +3592,8 @@
       "detail": {
         "title": "Çalıştırma ayrıntısı",
         "back": "Çalıştırmalara dön",
-        "notFound": "Çalıştırma bulunamadı.",
-        "loading": "Çalıştırma yükleniyor…",
         "errors": {
-          "load": "Bu çalıştırma yüklenemedi.",
-          "notFound": "Çalıştırma bulunamadı."
+          "load": "Bu çalıştırma yüklenemedi."
         },
         "labels": {
           "agent": "Aracı",

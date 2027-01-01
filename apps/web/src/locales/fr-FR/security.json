@@ -316,7 +316,6 @@
     "notReported": "Non rapporté",
     "detailsNotListed": "Cet appareil n’est pas sur la page de la liste ouverte par ce lien.",
     "openDevice": "Ouvrir l’appareil",
-    "securityReport": "Rapport de sécurité reçu",
     "totalsFailed": "Impossible de charger les totaux."
   },
   "securityEdrPage": {
@@ -489,10 +488,7 @@
   },
   "securityFirewallPage": {
     "coverage": "Couverture",
-    "disabled": "Désactivé",
     "unknown": "Inconnu",
-    "unknownFilterChip": "Pare-feu est Inconnu",
-    "enabled": "Activé",
     "firewall": "Pare-feu",
     "firewallStatus": "Statut du pare-feu",
     "linux": "Linux",
@@ -554,8 +550,7 @@
     "totalDevices": "Nombre total d’appareils",
     "windows": "Windows",
     "details": "Détails",
-    "unknown": "Inconnu",
-    "unknownFilterChip": "Conformité est Inconnu"
+    "unknown": "Inconnu"
   },
   "securityRecommendationsPage": {
     "actionFailed": "Impossible de mettre à jour la recommandation.",
@@ -1796,16 +1791,14 @@
       "allTypes": "Tous types",
       "allRisks": "Tous les risques",
       "allStatuses": "Tous les statuts",
-      "searchPage": "Rechercher dans les chemins de fichiers de cette page",
+      "searchAll": "Rechercher dans les chemins et les dispositifs de tous les constats",
       "ofScan": "Uniquement les constats trouvés en premier par l’analyse {{scan}}",
       "allScans": "Afficher les constats de toutes les analyses"
     },
     "actions": {
-      "remediateSelected": "Assainissement ({{count}})",
-      "acceptRiskTitle": "Acceptez le risque",
-      "accept": "Accepter",
-      "markFalsePositiveTitle": "Marque faux positif",
-      "fp": "FP"
+      "remediate": "Assainissement",
+      "acceptRiskTitle": "Accepter le risque",
+      "markFalsePositiveTitle": "Marquer comme faux positif"
     },
     "mayNotRun": "Vous n’avez pas l’autorisation d’exécuter des actions sur les dispositifs et ne pouvez donc ni lancer d’analyse ni modifier des constats.",
     "table": {
@@ -1816,8 +1809,7 @@
       "confidence": "Confiance",
       "status": "Statut",
       "device": "Dispositif",
-      "lastSeen": "Dernière détection",
-      "actions": "Actions"
+      "lastSeen": "Dernière détection"
     },
     "empty": {
       "neverScannedTitle": "Rien n'a encore été analysé",
@@ -1830,12 +1822,8 @@
       "cleanDescription": "Les analyses terminées n'ont rien trouvé qui corresponde à leurs classes de détection.",
       "scansUnknown": "Il n'y a aucun constat, et Breeze n'a pas pu vérifier si une analyse a été exécutée",
       "goToScans": "Aller aux analyses",
-      "noSearchMatches": "Aucun constat de cette page ne correspond à votre recherche."
-    },
-    "pagination": {
-      "showingSearch": "Affichage de {{visible}} sur {{pageCount}} sur cette page ({{total}} au total)",
-      "showingTotal": "Affichage de {{visible}} résultats sur {{total}}",
-      "pageOf": "Page {{page}} de {{totalPages}}"
+      "searched": "Aucun constat ne contient « {{search}} » dans le chemin du fichier ni dans le nom du dispositif. Les filtres actifs s’appliquent également.",
+      "clearSearch": "Effacer la recherche et les filtres"
     },
     "toasts": {
       "riskAccepted": "Risque accepté",
@@ -1863,12 +1851,18 @@
       "saving": "Enregistrement...",
       "update": "Mettre à jour"
     },
+    "access": {
+      "noPermission": "Vous n’avez pas l’autorisation de modifier les dispositifs et ne pouvez donc ni créer, ni modifier, ni supprimer de politiques de balayage.",
+      "partnerWide": "Cette politique s’applique à toutes les organisations. Seule une personne disposant d’un accès partenaire complet peut la modifier.",
+      "schedule": "Une politique planifiée lance des analyses. Pour l’activer, ou la modifier pendant qu’elle est active, il faut l’autorisation d’exécuter des actions sur les dispositifs."
+    },
     "form": {
       "editPolicy": "Modifier la politique",
       "createPolicy": "Créer une politique",
       "scope": "Portée",
       "allOrganizations": "Toutes les organisations",
       "partnerWidePolicyParenthetical": "(politique à l’échelle des partenaires)",
+      "chooseOrganization": "Choisissez l’organisation à laquelle cette politique est destinée.",
       "thisOrganizationOnly": "Cette organisation uniquement",
       "name": "Nom",
       "policyNamePlaceholder": "Nom de la politique",
@@ -1892,9 +1886,9 @@
       "name": "Nom",
       "detectionClasses": "Classes de détection",
       "schedule": "Calendrier",
-      "active": "Active",
-      "actions": "Actions"
+      "active": "Active"
     },
+    "emptyNone": "Pas encore de politiques.",
     "empty": "Pas encore de politiques. Créez-en un pour commencer.",
     "badges": {
       "partnerWideTitle": "Politique à l’échelle des partenaires — analyse les appareils dans chaque organisation",
@@ -1998,6 +1992,7 @@
       "showAll_other": "Afficher les {{count}} constats"
     },
     "newest": "Les {{shown}} analyses les plus récentes sont affichées. Les plus anciennes ne figurent pas dans la liste.",
+    "emptyNone": "Pas encore de scans.",
     "empty": "Pas encore de scans. Créez un nouveau scan pour commencer."
   },
   "sensitiveDataSensitiveDataPage": {
@@ -3435,7 +3430,6 @@
     },
     "a11y": {
       "editPolicy": "Modifier la stratégie {{name}}",
-      "deletePolicy": "Supprimer la stratégie {{name}}",
       "togglePolicyActive": "Active : {{name}}"
     }
   },
