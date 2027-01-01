@@ -337,6 +337,15 @@ function isAwaitingApproval(patch: PatchItem): boolean {
   return !isPatchApprovedForInstall(patch);
 }
 
+// #15995: a patch the policy leaves out is not pending work. A failed install or
+// an outstanding restart is, so such a row stays in the total whatever the
+// verdict says. Without a verdict every row counts.
+function isExcludedFromPending(patch: PatchItem): boolean {
+  if (readInstallFailure(patch.installFailure)) return false;
+  if (readAwaitingRestart(patch.awaitingRestart)) return false;
+  return patch.effectiveApproval?.state === 'excluded';
+}
+
 // #2727 — per-user installs are detected but not yet remediable. The agent runs
 // as SYSTEM and cannot install into a logged-in user's profile, so it refuses
 // these outright; queueing one would only produce a guaranteed-failed job.
@@ -920,6 +929,7 @@ export default function DevicePatchStatusTab({ deviceId, timezone, osType, offli
   const { t } = useTranslation('devices');
   const [payload, setPayload] = useState<PatchPayload | null>(null);
   const [recentLinuxInstalls, setRecentLinuxInstalls] = useState<PatchItem[]>([]);
+  const [hideExcluded, setHideExcluded] = useState(false);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string>();
   const [siteTimezone, setSiteTimezone] = useState<string | undefined>(timezone);
@@ -1155,6 +1165,14 @@ export default function DevicePatchStatusTab({ deviceId, timezone, osType, offli
   const thirdPartyPendingIds = useMemo(() => readApprovedPatchIds(pendingOther), [pendingOther]);
   const nativeAwaitingApproval = useMemo(() => pendingNative.filter(isAwaitingApproval).length, [pendingNative]);
   const thirdPartyAwaitingApproval = useMemo(() => pendingOther.filter(isAwaitingApproval).length, [pendingOther]);
+  const nativeExcluded = useMemo(() => pendingNative.filter(isExcludedFromPending).length, [pendingNative]);
+  const thirdPartyExcluded = useMemo(() => pendingOther.filter(isExcludedFromPending).length, [pendingOther]);
+  const excludedCount = nativeExcluded + thirdPartyExcluded;
+  const listedNative = hideExcluded ? pendingNative.filter(patch => !isExcludedFromPending(patch)) : pendingNative;
+  const listedOther = hideExcluded ? pendingOther.filter(patch => !isExcludedFromPending(patch)) : pendingOther;
+  const excludedLabel = (count: number): string => (hideExcluded
+    ? t('devicePatchStatusTab.compliance.excludedHidden', { count })
+    : t('devicePatchStatusTab.compliance.excluded', { count }));
   const displayedInstalledNative = normalizedOsType === 'linux' ? recentLinuxInstalls : installedNative;
   const lastPatchScanLabel = formatDateTime(payload?.lastPatchScanAt, effectiveTimezone, t('recordWords.never'));
   const lastPatchScanStatus = payload?.lastPatchScanStatus
@@ -1707,7 +1725,10 @@ export default function DevicePatchStatusTab({ deviceId, timezone, osType, offli
             <div className={`h-full rounded-full bg-primary ${widthPercentClass(compliancePercent ?? 0)}`} />
           </div>
           <div className="mt-2 flex items-center justify-between text-xs text-muted-foreground">
-            <span>{t('devicePatchStatusTab.compliance.pending', { count: pendingNative.length + pendingOther.length })}</span>
+            <span data-testid="device-patch-pending-total">
+              {t('devicePatchStatusTab.compliance.pending', { count: pendingNative.length + pendingOther.length - excludedCount })}
+              {excludedCount > 0 && `, ${excludedLabel(excludedCount)}`}
+            </span>
             <span>{t('devicePatchStatusTab.compliance.installed', { count: displayedInstalledNative.length + installedThirdParty.length })}</span>
           </div>
           {containerImages && (containerImages.stale > 0 || containerImages.unknown > 0) && (
@@ -1727,17 +1748,35 @@ export default function DevicePatchStatusTab({ deviceId, timezone, osType, offli
         </div>
       </div>
 
+      {excludedCount > 0 && (
+        <label className="flex w-fit cursor-pointer items-center gap-2 text-sm">
+          <input
+            type="checkbox"
+            checked={hideExcluded}
+            onChange={(event) => setHideExcluded(event.target.checked)}
+            data-testid="device-patch-hide-excluded"
+            className="h-4 w-4 rounded border"
+          />
+          {t('devicePatchStatusTab.controls.hideExcluded')}
+        </label>
+      )}
+
       <div className="grid gap-6 lg:grid-cols-2">
         {/* ============================================================== */}
         {/* Pending Native OS Updates                                       */}
         {/* ============================================================== */}
         <div className="min-w-0 rounded-lg border bg-card p-6 shadow-xs">
-          <div className="flex items-center gap-2">
+          <div className="flex flex-wrap items-center gap-2">
             <NativeIcon className="h-4 w-4 text-gray-600" />
             <h3 className="text-sm font-semibold">{t(/* i18n-dynamic */ `devicePatchStatusTab.${displayCopy.pendingNativeTitle}`)}</h3>
-            {pendingNative.length > 0 && (
-              <span className="inline-flex items-center rounded-full bg-yellow-100 px-2 py-0.5 text-xs font-medium text-yellow-700">
-                {pendingNative.length}
+            {pendingNative.length > nativeExcluded && (
+              <span data-testid="device-patch-native-pending-count" className="inline-flex items-center rounded-full bg-yellow-100 px-2 py-0.5 text-xs font-medium text-yellow-700">
+                {pendingNative.length - nativeExcluded}
+              </span>
+            )}
+            {nativeExcluded > 0 && (
+              <span data-testid="device-patch-native-excluded-count" className="inline-flex items-center whitespace-nowrap rounded-full bg-muted px-2 py-0.5 text-xs font-medium text-muted-foreground">
+                {excludedLabel(nativeExcluded)}
               </span>
             )}
           </div>
@@ -1755,14 +1794,16 @@ export default function DevicePatchStatusTab({ deviceId, timezone, osType, offli
                   </tr>
                 </thead>
                 <tbody className="divide-y">
-                  {pendingNative.length === 0 ? (
+                  {listedNative.length === 0 ? (
                     <tr>
                       <td colSpan={normalizedOsType === 'windows' ? 6 : 5} className="px-4 py-6 text-center text-sm text-muted-foreground">
-                        {t(/* i18n-dynamic */ `devicePatchStatusTab.${displayCopy.pendingNativeEmpty}`)}
+                        {pendingNative.length > 0
+                          ? excludedLabel(nativeExcluded)
+                          : t(/* i18n-dynamic */ `devicePatchStatusTab.${displayCopy.pendingNativeEmpty}`)}
                       </td>
                     </tr>
                   ) : (
-                    pendingNative.map((patch, index) => {
+                    listedNative.map((patch, index) => {
                       const badge = getCategoryBadge(patch, normalizedOsType, t);
                       const severityBadge = getSeverityBadge(patch.severity, t);
                       const kbLabel = getKbLabel(patch);
@@ -1886,12 +1927,17 @@ export default function DevicePatchStatusTab({ deviceId, timezone, osType, offli
         {/* Pending Third-Party Updates                                     */}
         {/* ============================================================== */}
         <div className="min-w-0 rounded-lg border bg-card p-6 shadow-xs">
-          <div className="flex items-center gap-2">
+          <div className="flex flex-wrap items-center gap-2">
             <AlertTriangle className="h-4 w-4 text-yellow-500" />
             <h3 className="text-sm font-semibold">{t(/* i18n-dynamic */ `devicePatchStatusTab.${displayCopy.pendingThirdPartyTitle}`)}</h3>
-            {pendingOther.length > 0 && (
-              <span className="inline-flex items-center rounded-full bg-yellow-100 px-2 py-0.5 text-xs font-medium text-yellow-700">
-                {pendingOther.length}
+            {pendingOther.length > thirdPartyExcluded && (
+              <span data-testid="device-patch-third-party-pending-count" className="inline-flex items-center rounded-full bg-yellow-100 px-2 py-0.5 text-xs font-medium text-yellow-700">
+                {pendingOther.length - thirdPartyExcluded}
+              </span>
+            )}
+            {thirdPartyExcluded > 0 && (
+              <span data-testid="device-patch-third-party-excluded-count" className="inline-flex items-center whitespace-nowrap rounded-full bg-muted px-2 py-0.5 text-xs font-medium text-muted-foreground">
+                {excludedLabel(thirdPartyExcluded)}
               </span>
             )}
           </div>
@@ -1911,15 +1957,16 @@ export default function DevicePatchStatusTab({ deviceId, timezone, osType, offli
                   </tr>
                 </thead>
                 <tbody className="divide-y">
-                  {pendingOther.length === 0 ? (
+                  {listedOther.length === 0 ? (
                     <tr>
                       <td colSpan={5} className="px-4 py-6 text-center text-sm text-muted-foreground">
-                        {thirdPartyScanFailureNotice
-                          ?? t(/* i18n-dynamic */ `devicePatchStatusTab.${displayCopy.pendingThirdPartyEmpty}`)}
+                        {pendingOther.length > 0
+                          ? excludedLabel(thirdPartyExcluded)
+                          : thirdPartyScanFailureNotice ?? t(/* i18n-dynamic */ `devicePatchStatusTab.${displayCopy.pendingThirdPartyEmpty}`)}
                       </td>
                     </tr>
                   ) : (
-                    pendingOther.map((patch, index) => {
+                    listedOther.map((patch, index) => {
                       const badge = getCategoryBadge(patch, normalizedOsType, t);
                       const brewUrl = normalizedOsType === 'macos' ? getHomebrewUrl(patch, normalizedOsType) : null;
                       const brewDetails = getHomebrewPendingDetails(patch, normalizedOsType, t);
