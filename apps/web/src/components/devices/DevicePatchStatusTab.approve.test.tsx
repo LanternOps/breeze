@@ -84,6 +84,8 @@ describe('Approve on a pending row (#15178)', () => {
 
   it('says that it counts for all organizations when the device follows no ring', async () => {
     server.evaluation = { available: true, ring: null };
+    // The reason the API sends for a device without a ring.
+    server.pending = [row('p-1', { effectiveApproval: { ...needsApproval, reason: 'no_ring_resolved' } })];
     show();
     const confirm = await review();
     expect(screen.getByText('Approve “Update p-1” for all organizations under your partner?')).toBeInTheDocument();

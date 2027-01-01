@@ -14,6 +14,9 @@ type ApprovablePatch = {
   awaitingRestart?: unknown;
 };
 
+/** A person's approval is what is missing: under a ring, and on a device that follows none. */
+const WAITS_FOR_A_PERSON: ReadonlySet<string> = new Set(['awaiting_manual_approval', 'no_ring_resolved']);
+
 /** How many devices a ring covers, as the Patches page counts them; null when it cannot be read. */
 async function readRingDeviceCount(ringId: string): Promise<number | null> {
   try {
@@ -66,14 +69,14 @@ export function useDevicePatchApproval({ evaluation, canRun, onDecided }: {
   const approveAction = (patch: ApprovablePatch, name: string) => {
     const { id, effectiveApproval } = patch;
     if (!mayApprove || ring === undefined || !id || patch.scope === 'user' || patch.awaitingRestart) return null;
-    if (effectiveApproval?.state !== 'needs_approval' || effectiveApproval.reason !== 'awaiting_manual_approval') return null;
+    if (effectiveApproval?.state !== 'needs_approval' || !WAITS_FOR_A_PERSON.has(effectiveApproval.reason)) return null;
     return (
       <button
         type="button"
         data-testid={`device-patch-${id}-approve`}
         aria-label={t('devicePatchStatusTab.approval.approveNamed', { patch: name })}
         onClick={() => void open(id, name, patch.approvalStatus)}
-        className="mt-1 w-fit rounded-md border px-2 py-0.5 text-xs font-medium hover:bg-muted"
+        className="mt-1.5 block w-fit rounded-md border px-2 py-0.5 text-xs font-medium hover:bg-muted"
       >
         {t('patches:patchApprovalModal.actions.approve.label')}
       </button>
