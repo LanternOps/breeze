@@ -6,18 +6,23 @@
 // asset and carries no action, so an operator who arrived from a topology node
 // or a saved link had no way to act on it at all.
 
-import { useState } from 'react';
+import { useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 
 import { ConfirmDialog } from '@/components/shared/ConfirmDialog';
 import { showToast } from '@/components/shared/Toast';
+import { ENTITY_LINK_CLASS } from '@/components/shared/EntityLink';
+import { usePermissions } from '@/lib/permissions';
 import { ActionError } from '@/lib/runAction';
 import { navigateTo } from '@/lib/navigation';
 import type { DiscoveredAsset } from '@/components/networkAssets/assetTypes';
 import { SettingsSectionShell } from './SettingsSectionShell';
+import { checksOfRefusal, readBoundChecks, type BoundCheck } from './boundNetworkChecks';
 import { useNetworkAssetMutations } from './useNetworkAssetMutations';
 
 type PendingAction = 'approve' | 'dismiss' | 'delete';
+/** The open question: still looking for network checks, free to delete, or kept by `checks`. */
+type DeleteQuestion = { state: 'reading' | 'free' } | { state: 'kept'; checks: BoundCheck[] };
 
 export function DangerSection({
   asset,
@@ -35,7 +40,12 @@ export function DangerSection({
   const { t } = useTranslation('devices');
   const { approve, dismiss, deleteAsset } = useNetworkAssetMutations();
   const [pending, setPending] = useState<PendingAction | null>(null);
-  const [confirmDeleteOpen, setConfirmDeleteOpen] = useState(false);
+  const { can } = usePermissions();
+  // As the routes ask: PATCH …/approve and …/dismiss, DELETE …/assets/:id.
+  const mayChange = can('devices', 'write');
+  const mayOpenMonitors = can('alerts', 'read');
+  const [question, setQuestion] = useState<DeleteQuestion | null>(null);
+  const asked = useRef(0);
   const [typedName, setTypedName] = useState('');
 
   const displayName = asset.label || asset.hostname || asset.ip;
@@ -44,8 +54,25 @@ export function DangerSection({
   // operator has no reason to reproduce.
   const deleteArmed = typedName.trim().toLowerCase() === displayName.trim().toLowerCase();
 
+  /** Opens the question, and says in it what the server would refuse. `refused`: what it just did refuse. */
+  const askDelete = async (refused?: BoundCheck[]) => {
+    const turn = ++asked.current;
+    setTypedName('');
+    setQuestion({ state: 'reading' });
+    const checks = await readBoundChecks(assetId);
+    if (turn !== asked.current) return; // closed or asked again meanwhile
+    if (checks?.length) setQuestion({ state: 'kept', checks });
+    else setQuestion(refused ? { state: 'kept', checks: refused } : { state: 'free' });
+  };
+  const closeQuestion = () => {
+    asked.current++;
+    setQuestion(null);
+  };
+
   /** Runs a mutation, returns whether it succeeded. Never leaves a silent failure. */
-  const run = async (action: PendingAction, fn: () => Promise<void>, fallback: string): Promise<boolean> => {
+  const run = async (
+    action: PendingAction, fn: () => Promise<void>, fallback: string, onRefused?: (err: ActionError) => void,
+  ): Promise<boolean> => {
     setPending(action);
     try {
       await fn();
@@ -53,6 +80,7 @@ export function DangerSection({
     } catch (err) {
       if (err instanceof ActionError && err.status === 401) return false; // auth redirect owns it
       if (!(err instanceof ActionError)) showToast({ type: 'error', message: fallback });
+      else onRefused?.(err);
       return false;
     } finally {
       setPending(null);
@@ -80,9 +108,13 @@ export function DangerSection({
   };
 
   const handleDelete = async () => {
-    setConfirmDeleteOpen(false);
+    closeQuestion();
     const okResult = await run('delete', () => deleteAsset(assetId),
-      t('networkDeviceDetailPage.settings.toasts.assetDeleteFailed'));
+      t('networkDeviceDetailPage.settings.toasts.assetDeleteFailed'),
+      (err) => {
+        const checks = checksOfRefusal(err);
+        if (checks) void askDelete(checks);
+      });
     if (!okResult) return;
     onAnnounce(t('networkDeviceDetailPage.settings.toasts.assetDeleted'));
     onClose();
@@ -90,6 +122,9 @@ export function DangerSection({
     // not-found state with no explanation of why.
     void navigateTo('/devices#class=network');
   };
+
+  // Without a name there is only a link to offer, to a person who may open it.
+  const listed = question?.state === 'kept' ? question.checks.filter(({ name }) => name !== null || mayOpenMonitors) : [];
 
   const explainerKey =
     asset.approvalStatus === 'pending'
@@ -102,7 +137,7 @@ export function DangerSection({
     <SettingsSectionShell
       section="danger"
       title={t('networkDeviceDetailPage.settings.sections.danger')}
-      description={t('networkDeviceDetailPage.settings.danger.description')}
+      description={mayChange ? t('networkDeviceDetailPage.settings.danger.description') : undefined}
     >
       <div className="space-y-6 text-sm">
         <div className="rounded-md border p-4">
@@ -110,7 +145,7 @@ export function DangerSection({
           <p className="mt-1 text-xs text-muted-foreground" data-testid="network-settings-approval-explainer">
             {t(/* i18n-dynamic */ explainerKey)}
           </p>
-          <div className="mt-3 flex flex-wrap items-center gap-2">
+          {mayChange && <div className="mt-3 flex flex-wrap items-center gap-2">
             {asset.approvalStatus !== 'approved' && (
               <button
                 type="button"
@@ -137,10 +172,10 @@ export function DangerSection({
                   : t('networkDeviceDetailPage.settings.danger.dismiss')}
               </button>
             )}
-          </div>
+          </div>}
         </div>
 
-        <div className="rounded-md border border-destructive/40 p-4">
+        {mayChange && <div className="rounded-md border border-destructive/40 p-4">
           <h4 className="text-sm font-medium text-destructive">
             {t('networkDeviceDetailPage.settings.danger.deleteTitle')}
           </h4>
@@ -150,36 +185,66 @@ export function DangerSection({
           <button
             type="button"
             data-testid="network-settings-delete"
-            onClick={() => { setTypedName(''); setConfirmDeleteOpen(true); }}
+            onClick={() => void askDelete()}
             disabled={pending !== null}
             className="mt-3 h-8 rounded-md border border-destructive/40 px-3 text-xs font-medium text-destructive hover:bg-destructive/10 disabled:cursor-not-allowed disabled:opacity-50 focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring"
           >
             {t('networkDeviceDetailPage.settings.danger.deleteAsset')}
           </button>
-        </div>
+        </div>}
       </div>
 
       <ConfirmDialog
-        open={confirmDeleteOpen}
-        onClose={() => setConfirmDeleteOpen(false)}
+        open={question !== null}
+        onClose={closeQuestion}
         onConfirm={() => void handleDelete()}
-        title={t('networkDeviceDetailPage.settings.danger.deleteConfirmTitle')}
-        message={t('networkDeviceDetailPage.settings.danger.deleteConfirmMessage', { name: displayName })}
+        title={question?.state === 'kept'
+          ? t('networkDeviceDetailPage.settings.danger.deleteKeptTitle')
+          : t('networkDeviceDetailPage.settings.danger.deleteConfirmTitle')}
+        message={
+          // One live region over all states, so that the answer is read out when it arrives.
+          <span role="status">
+            {question?.state === 'kept'
+              ? t('networkDeviceDetailPage.settings.danger.deleteKeptMessage', { name: displayName })
+              : question?.state === 'free'
+                ? t('networkDeviceDetailPage.settings.danger.deleteConfirmMessage', { name: displayName })
+                : t('common:states.loading')}
+          </span>
+        }
         confirmLabel={t('networkDeviceDetailPage.settings.danger.deleteAsset')}
         variant="destructive"
         isLoading={pending === 'delete'}
-        confirmDisabled={!deleteArmed}
+        confirmDisabled={question?.state !== 'free' || !deleteArmed}
         confirmTestId="network-settings-delete-confirm"
         dialogTestId="network-settings-delete-dialog"
       >
-        <div className="space-y-3">
-          {/* Enumerated from the route's own transaction
-              (routes/discovery.ts:1671-1731) — this is what actually goes. */}
+        {question?.state === 'kept' && (
+          <div className="space-y-3 text-xs text-muted-foreground">
+            {listed.length > 0 && (
+              <ul className="list-disc space-y-1 break-words pl-5" data-testid="network-settings-delete-checks">
+                {listed.map(({ id, name, monitorId, retired }) => {
+                  const text = name ?? t('networkDeviceDetailPage.settings.danger.openMonitor');
+                  return (
+                    <li key={id}>
+                      {monitorId && mayOpenMonitors
+                        ? <a href={`/alerts/monitors/${encodeURIComponent(monitorId)}`} className={ENTITY_LINK_CLASS}>{text}</a>
+                        : retired ? t('networkDeviceDetailPage.settings.danger.retiredCheck', { name: text }) : text}
+                    </li>
+                  );
+                })}
+              </ul>
+            )}
+            {/* Only an approved asset is on those lists. */}
+            {asset.approvalStatus === 'approved' && <p>{t('networkDeviceDetailPage.settings.danger.deleteKeptDismiss')}</p>}
+          </div>
+        )}
+        {question?.state === 'free' && <div className="space-y-3">
+          {/* What the transaction of DELETE /discovery/assets/:id removes. No network check is
+              among it: the route refuses an asset that has one. */}
           <ul className="list-disc space-y-1 pl-5 text-xs text-muted-foreground">
             <li>{t('networkDeviceDetailPage.settings.danger.cascade.snmp')}</li>
             <li>{t('networkDeviceDetailPage.settings.danger.cascade.metrics')}</li>
             <li>{t('networkDeviceDetailPage.settings.danger.cascade.thresholds')}</li>
-            <li>{t('networkDeviceDetailPage.settings.danger.cascade.checks')}</li>
             <li>{t('networkDeviceDetailPage.settings.danger.cascade.topology')}</li>
           </ul>
           <div>
@@ -193,13 +258,14 @@ export function DangerSection({
               id="network-settings-delete-confirm-input"
               data-testid="network-settings-delete-confirm-input"
               type="text"
+              autoFocus
               value={typedName}
               autoComplete="off"
               onChange={(e) => setTypedName(e.target.value)}
               className="mt-1 h-9 w-full rounded-md border bg-background px-3 text-sm focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring"
             />
           </div>
-        </div>
+        </div>}
       </ConfirmDialog>
     </SettingsSectionShell>
   );

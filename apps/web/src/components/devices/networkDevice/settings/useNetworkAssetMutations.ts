@@ -18,6 +18,7 @@ import { useTranslation } from 'react-i18next';
 import { fetchWithAuth } from '@/stores/auth';
 import { runAction } from '@/lib/runAction';
 import type { DiscoveredAssetType } from '@/components/networkAssets/assetTypes';
+import { HAS_CHECKS } from './boundNetworkChecks';
 
 export type SnmpVersion = 'v1' | 'v2c' | 'v3';
 export type SnmpAuthProtocol = 'md5' | 'sha' | 'sha256';
@@ -79,7 +80,6 @@ export type NetworkAssetMutations = {
   unlink(assetId: string): Promise<void>;
   putSnmp(assetId: string, input: SnmpUpsertInput): Promise<SnmpSaveResult>;
   patchSnmp(assetId: string, patch: SnmpPatchInput): Promise<SnmpSaveResult>;
-  disableMonitoring(assetId: string): Promise<SnmpSaveResult>;
 };
 
 export function useNetworkAssetMutations(): NetworkAssetMutations {
@@ -150,6 +150,7 @@ export function useNetworkAssetMutations(): NetworkAssetMutations {
           request: () => fetchWithAuth(`/discovery/assets/${assetId}`, { method: 'DELETE' }),
           successMessage: t('networkDeviceDetailPage.settings.toasts.assetDeleted'),
           errorFallback: t('networkDeviceDetailPage.settings.toasts.assetDeleteFailed'),
+          friendly: (code) => (code === HAS_CHECKS ? t('networkDeviceDetailPage.settings.toasts.assetHasChecks') : undefined),
         })),
 
       link: (assetId, deviceId) =>
@@ -191,16 +192,6 @@ export function useNetworkAssetMutations(): NetworkAssetMutations {
               ? t('networkDeviceDetailPage.settings.toasts.pollingResumed')
               : t('networkDeviceDetailPage.settings.toasts.snmpSaved'),
           errorFallback: t('networkDeviceDetailPage.settings.toasts.snmpSaveFailed'),
-        }),
-
-      disableMonitoring: (assetId) =>
-        runAction<SnmpSaveResult>({
-          request: () => fetchWithAuth(`/monitoring/assets/${assetId}/snmp`, {
-            method: 'PATCH',
-            body: JSON.stringify({ isActive: false }),
-          }),
-          successMessage: t('networkDeviceDetailPage.settings.toasts.monitoringDisabled'),
-          errorFallback: t('networkDeviceDetailPage.settings.toasts.monitoringDisableFailed'),
         }),
     };
   }, [t]);

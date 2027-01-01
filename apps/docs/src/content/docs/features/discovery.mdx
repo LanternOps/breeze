@@ -463,7 +463,7 @@ Each bulk request accepts up to 200 asset IDs.
 DELETE /discovery/assets/:id
 ```
 
-Deleting an asset also removes all associated SNMP devices (and their metrics and alert thresholds) and network monitors in a single transaction.
+Deleting an asset also removes its SNMP polling configuration with the metrics and alert thresholds, and its saved position on the topology map, in a single transaction. An asset with network checks cannot be deleted: the request returns **409** `asset_has_retained_network_checks` while any check is bound to it, including retired checks, because their results are kept. Dismiss the asset instead to take it off the device lists.
 
 ---
 
@@ -491,7 +491,7 @@ Network alerting is off by default. In the profile's create/edit form, open the 
 
 Open **Fleet → Network Discovery** and switch to the **Changes** tab to see detected changes across your organization. Each row shows the event type, the device's identity (IP/hostname/MAC), and when it was detected, with the newest first. The tab opens on the changes that nobody has acknowledged; **Show acknowledged too** adds the others. Filter by site, discovery profile, event type, status, or start time. The filters are kept in the address, so a copied link opens the same changes. **Load more** reads older ones.
 
-Click **Details** on a row to see what changed. The row's menu has **Ack**, which marks the change as reviewed, and **Link**, which links it to an enrolled device. To acknowledge several changes, tick their checkboxes and choose **Acknowledge** in the bar that appears; Breeze names the changes and asks for an optional note before it sends them. Acknowledged changes are kept, but leave the default view.
+Click **Details** on a row to see what changed. The row's menu has **Acknowledge**, which marks the change as reviewed, and **Link**, which links it to an enrolled device. To acknowledge several changes, tick their checkboxes and choose **Acknowledge** in the bar that appears; Breeze names the changes and asks for an optional note before it sends them. Acknowledged changes are kept, but leave the default view.
 
 ---
 
@@ -631,7 +631,7 @@ The asset list endpoint (`GET /discovery/assets`) includes `snmpMonitoringEnable
 | PATCH | `/discovery/assets/:id/dismiss` | Dismiss asset |
 | POST | `/discovery/assets/bulk-approve` | Approve up to 200 assets at once (`assetIds`) |
 | POST | `/discovery/assets/bulk-dismiss` | Dismiss up to 200 assets at once (`assetIds`) |
-| DELETE | `/discovery/assets/:id` | Delete asset and associated monitors |
+| DELETE | `/discovery/assets/:id` | Delete asset and its SNMP monitoring; refused while network checks are bound to it |
 
 ### Network Topology (classic view)
 

@@ -278,7 +278,7 @@ describe('what a row offers', () => {
     show();
     await openMenu('ok');
     expect(screen.getByTestId('network-row-settings-ok')).toBeInTheDocument();
-    for (const id of ['pause', 'disable', 'approve', 'dismiss']) expect(screen.queryByTestId(`network-row-${id}-ok`)).toBeNull();
+    for (const id of ['pause', 'approve', 'dismiss']) expect(screen.queryByTestId(`network-row-${id}-ok`)).toBeNull();
   });
 
   // #14512

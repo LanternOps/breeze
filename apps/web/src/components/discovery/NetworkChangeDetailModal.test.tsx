@@ -8,7 +8,8 @@ import type { NetworkChangeEvent } from './networkTypes';
 const { can } = vi.hoisted(() => ({ can: vi.fn((_resource: string, _action: string) => true) }));
 vi.mock('../../lib/permissions', () => ({ usePermissions: () => ({ can }) }));
 vi.mock('../../stores/auth', () => ({ fetchWithAuth: vi.fn(), registerOrgIdProvider: vi.fn() }));
-vi.mock('../../hooks/useDeviceOptions', () => ({ useDeviceOptions: () => ({ options: [], canSubmit: true }) }));
+const { useDeviceOptions } = vi.hoisted(() => ({ useDeviceOptions: vi.fn() }));
+vi.mock('../../hooks/useDeviceOptions', () => ({ useDeviceOptions }));
 vi.mock('../filters/DeviceOptionPicker', () => ({ DeviceOptionPicker: () => null }));
 
 const ALERT = '3f0c8d8e-1111-4222-8333-444455556666';
@@ -27,13 +28,39 @@ const show = (over: Partial<NetworkChangeEvent> = {}, props: Partial<Parameters<
   );
 const row = (name: string) => within(screen.getByRole('row', { name: new RegExp(`^${name}`) })).getAllByRole('cell').map((cell) => cell.textContent);
 
-beforeEach(() => { can.mockReset().mockReturnValue(true); });
+const DEVICE = 'd0000000-1111-4222-8333-444455556666';
+/** Devices the server knows; like the hook, a read that is switched off has none. */
+const devices = (options: { id: string; hostname: string; displayName: string | null }[]) =>
+  useDeviceOptions.mockImplementation(({ includeIds = [], enabled = true }: { includeIds?: string[]; enabled?: boolean }) =>
+    ({ options: enabled ? options.filter(({ id }) => includeIds.includes(id)) : [], canSubmit: true }));
+
+beforeEach(() => { can.mockReset().mockReturnValue(true); devices([]); });
 
 describe('NetworkChangeDetailModal', () => {
   it('links the alert instead of showing its id', () => {
     show();
     expect(screen.getByRole('link', { name: 'Open alert' })).toHaveAttribute('href', `/alerts/${ALERT}`);
     expect(screen.queryByText(ALERT)).not.toBeInTheDocument();
+  });
+
+  it.each([true, false])('links the linked device by its name (may link devices: %s)', (canLinkDevice) => {
+    devices([{ id: DEVICE, hostname: 'srv-01', displayName: 'File server' }]);
+    show({ linkedDeviceId: DEVICE }, { canLinkDevice, currentOrgId: null });
+    expect(screen.getByRole('link', { name: 'File server (srv-01)' })).toHaveAttribute('href', `/devices/${DEVICE}`);
+    // In the organization of the change, also where the page shows all of them.
+    expect(useDeviceOptions).toHaveBeenCalledWith(expect.objectContaining({ orgId: 'org-1', includeIds: [DEVICE], limit: 1, enabled: true }));
+  });
+
+  it('still links a linked device whose name is not known, without showing its id', () => {
+    show({ linkedDeviceId: DEVICE });
+    expect(screen.getByRole('link', { name: 'Open device' })).toHaveAttribute('href', `/devices/${DEVICE}`);
+    expect(screen.queryByText(DEVICE)).not.toBeInTheDocument();
+  });
+
+  it.each([['access_point', 'Access Point'], ['toaster', 'toaster'], [null, 'Unknown']])('shows the asset type %s as %s', (assetType, words) => {
+    show({ assetType, previousState: null, currentState: null });
+    expect(screen.getByText('Asset Type').nextElementSibling).toHaveTextContent(words);
+    expect(screen.queryByText('access_point')).not.toBeInTheDocument();
   });
 
   it('links the network asset in its title, and is plain text when none is known', () => {
