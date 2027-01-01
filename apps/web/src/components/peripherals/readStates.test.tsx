@@ -1,5 +1,5 @@
 import '@/lib/i18n';
-import { fireEvent, render, screen } from '@testing-library/react';
+import { fireEvent, render, screen, within } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 const { fetchWithAuth } = vi.hoisted(() => ({ fetchWithAuth: vi.fn() }));
@@ -46,10 +46,11 @@ describe('Policies: none and none that match', () => {
   it('says that the filter matches nothing, and clears it', async () => {
     serve(fetchWithAuth, { [POLICIES]: (url) => policies(...(url.includes('deviceClass') ? [] : ['Block sticks']))(url) });
     render(<PeripheralPoliciesList />);
-    await screen.findByText('Block sticks');
-    fireEvent.change(screen.getByRole('combobox', { name: 'Device class' }), { target: { value: 'bluetooth' } });
+    await screen.findAllByText('Block sticks');
+    fireEvent.click(screen.getByTestId('peripheral-policies-filter-add'));
+    fireEvent.click(within(await screen.findByTestId('peripheral-policies-filter-fields')).getByRole('button', { name: 'Device class' }));
     fireEvent.click(await screen.findByTestId('peripheral-policies-no-match-clear-filters'));
-    expect(await screen.findByText('Block sticks')).toBeInTheDocument();
+    expect((await screen.findAllByText('Block sticks')).length).toBeGreaterThan(0);
     expect(screen.queryByTestId('peripheral-policies-none')).toBeNull();
   });
 });

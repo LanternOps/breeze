@@ -63,14 +63,12 @@
     "errors": {
       "fetch": "Failed to fetch policies"
     },
-    "allClasses": "All Classes",
     "classes": {
       "storage": "Storage",
       "all_usb": "All USB",
       "bluetooth": "Bluetooth",
       "thunderbolt": "Thunderbolt"
     },
-    "allActions": "All Actions",
     "actions": {
       "allow": "Allow",
       "block": "Block",
@@ -90,16 +88,17 @@
       "offDone": "“{{name}}” is switched off",
       "onDone": "“{{name}}” is switched on"
     },
-    "allStatus": "All Status",
     "createPolicy": "Create Policy",
-    "more": "Showing the first {{shown}} of {{total}} policies. Use the filters to find the others.",
+    "more": "Showing the first {{shown}} of {{total}} policies. The filters look at all of them, the search only at these.",
+    "sortCut": "The list does not hold all policies, so it cannot be sorted.",
+    "search": "Search policies by name",
+    "searchCut": "Search the policies shown here",
+    "filterNotHere": "This list can only be filtered by one device class, one action and one status at a time.",
     "viewOnly": "View only. Your role can view this policy but not change it.",
     "partnerWideOnly": "“{{policy}}” applies to all organizations. Only someone who manages policies for all organizations can change it.",
     "openFailed": "The policy could not be opened",
     "empty": "No peripheral policies found. Create one to get started.",
     "columns": {
-      "deviceClass": "Device Class",
-      "action": "Action",
       "exceptions": "Exceptions",
       "created": "Created"
     },

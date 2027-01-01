@@ -63,14 +63,12 @@
     "errors": {
       "fetch": "Impossible de récupérer les politiques"
     },
-    "allClasses": "Toutes les classes",
     "classes": {
       "storage": "Stockage",
       "all_usb": "Tout en USB",
       "bluetooth": "Bluetooth",
       "thunderbolt": "Thunderbolt"
     },
-    "allActions": "Toutes les actions",
     "actions": {
       "allow": "Autoriser",
       "block": "Bloquer",
@@ -90,16 +88,17 @@
       "offDone": "« {{name}} » est désactivée",
       "onDone": "« {{name}} » est activée"
     },
-    "allStatus": "Tous les statuts",
     "createPolicy": "Créer une politique",
-    "more": "Les {{shown}} premières politiques sur {{total}} sont affichées. Utilisez les filtres pour trouver les autres.",
+    "more": "Affichage des {{shown}} premières politiques sur {{total}}. Les filtres portent sur toutes, la recherche seulement sur celles-ci.",
+    "sortCut": "La liste ne contient pas toutes les politiques et ne peut donc pas être triée.",
+    "search": "Rechercher des politiques par nom",
+    "searchCut": "Rechercher parmi les politiques affichées ici",
+    "filterNotHere": "Cette liste ne peut être filtrée que par une classe d’appareil, une action et un état à la fois.",
     "viewOnly": "Lecture seule. Votre rôle permet de consulter cette politique, mais pas de la modifier.",
     "partnerWideOnly": "« {{policy}} » s’applique à toutes les organisations. Seule une personne qui gère les politiques de toutes les organisations peut la modifier.",
     "openFailed": "Impossible d’ouvrir la politique",
     "empty": "Aucune politique de périphériques trouvée. Créez-en une pour commencer.",
     "columns": {
-      "deviceClass": "Classe d’appareils",
-      "action": "Action",
       "exceptions": "Exceptions",
       "created": "Création"
     },

@@ -63,14 +63,12 @@
     "errors": {
       "fetch": "No se pudieron recuperar las políticas"
     },
-    "allClasses": "Todas las clases",
     "classes": {
       "storage": "Almacenamiento",
       "all_usb": "Todo USB",
       "bluetooth": "Bluetooth",
       "thunderbolt": "Thunderbolt"
     },
-    "allActions": "Todas las acciones",
     "actions": {
       "allow": "Permitir",
       "block": "Bloquear",
@@ -90,16 +88,17 @@
       "offDone": "«{{name}}» está desactivada",
       "onDone": "«{{name}}» está activada"
     },
-    "allStatus": "Todo el estado",
     "createPolicy": "Crear política",
-    "more": "Se muestran las primeras {{shown}} de {{total}} políticas. Use los filtros para encontrar las demás.",
+    "more": "Se muestran las primeras {{shown}} de {{total}} políticas. Los filtros abarcan todas; la búsqueda, solo estas.",
+    "sortCut": "La lista no contiene todas las políticas, por lo que no se puede ordenar.",
+    "search": "Buscar políticas por nombre",
+    "searchCut": "Buscar en las políticas que se muestran aquí",
+    "filterNotHere": "Esta lista solo se puede filtrar por una clase de dispositivo, una acción y un estado a la vez.",
     "viewOnly": "Solo lectura. Su rol puede ver esta política, pero no modificarla.",
     "partnerWideOnly": "«{{policy}}» se aplica a todas las organizaciones. Solo quien administra políticas para todas las organizaciones puede cambiarla.",
     "openFailed": "No se pudo abrir la política",
     "empty": "No se encontraron políticas periféricas. Cree uno para comenzar.",
     "columns": {
-      "deviceClass": "Clase de dispositivo",
-      "action": "Acción",
       "exceptions": "Excepciones",
       "created": "Creado"
     },

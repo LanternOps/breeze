@@ -5,6 +5,7 @@ import PeripheralActivityLog from "./PeripheralActivityLog";
 import { useTranslation } from "react-i18next";
 import MaturityBadge from '../shared/MaturityBadge';
 import { PageHeader } from '../shared/PageHeader';
+import { LoadingState } from '../shared/states';
 import { OverflowTabs, type OverflowTab } from '../shared/OverflowTabs';
 import { parseHashGrammar } from '../../lib/hashParams';
 import { useHashState } from '../../lib/useHashState';
@@ -23,8 +24,10 @@ const ICONS: Record<PeripheralTab, ReactNode> = {
 export default function PeripheralPage() {
   usePageHistory();
   const { t } = useTranslation("peripherals");
-  const [activeTab, setActiveTab] = useHashState<PeripheralTab>("policies", (hash) =>
-    (parseHashGrammar(hash, PERIPHERAL_TABS).tab ?? undefined) as PeripheralTab | undefined);
+  // Null until the address was read: a list drawn before that would write its own keys beside those of the other tab.
+  const [tab, setActiveTab] = useHashState<PeripheralTab | null>(null, (hash) =>
+    (parseHashGrammar(hash, PERIPHERAL_TABS).tab ?? "policies") as PeripheralTab);
+  const activeTab = tab ?? "policies";
   const switchTab = useCallback((id: string) => {
     window.location.hash = id;
     setActiveTab(id as PeripheralTab);
@@ -44,8 +47,9 @@ export default function PeripheralPage() {
         testIdPrefix="peripheral-tab-"
       />
       <div role="tabpanel">
-        {activeTab === "policies" && <PeripheralPoliciesList />}
-        {activeTab === "activity" && <PeripheralActivityLog />}
+        {tab === null && <LoadingState layout="rows" label={t("peripheralPage.title")} />}
+        {tab === "policies" && <PeripheralPoliciesList />}
+        {tab === "activity" && <PeripheralActivityLog />}
       </div>
     </div>
   );

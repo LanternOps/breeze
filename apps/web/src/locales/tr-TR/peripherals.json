@@ -63,14 +63,12 @@
     "errors": {
       "fetch": "Politikalar getirilemedi"
     },
-    "allClasses": "Tüm Sınıflar",
     "classes": {
       "storage": "Depolama",
       "all_usb": "Tüm USB",
       "bluetooth": "Bluetooth",
       "thunderbolt": "Thunderbolt"
     },
-    "allActions": "Tüm Eylemler",
     "actions": {
       "allow": "İzin ver",
       "block": "Engelle",
@@ -90,16 +88,17 @@
       "offDone": "“{{name}}” kapatıldı",
       "onDone": "“{{name}}” açıldı"
     },
-    "allStatus": "Tüm Durumlar",
     "createPolicy": "Politika Oluştur",
-    "more": "{{total}} politikadan ilk {{shown}} tanesi gösteriliyor. Diğerlerini bulmak için filtreleri kullanın.",
+    "more": "{{total}} politikadan ilk {{shown}} tanesi gösteriliyor. Filtreler tümüne, arama yalnızca bunlara bakar.",
+    "sortCut": "Liste tüm politikaları içermediği için sıralanamaz.",
+    "search": "Politikaları ada göre arayın",
+    "searchCut": "Burada gösterilen politikalarda arayın",
+    "filterNotHere": "Bu liste aynı anda yalnızca bir cihaz sınıfına, bir eyleme ve bir duruma göre filtrelenebilir.",
     "viewOnly": "Yalnızca görüntüleme. Rolünüz bu politikayı görüntüleyebilir ancak değiştiremez.",
     "partnerWideOnly": "“{{policy}}” tüm kuruluşlar için geçerlidir. Bunu yalnızca tüm kuruluşların politikalarını yöneten biri değiştirebilir.",
     "openFailed": "Politika açılamadı",
     "empty": "Çevre birimi politikası bulunamadı. Başlamak için bir tane oluşturun.",
     "columns": {
-      "deviceClass": "Cihaz Sınıfı",
-      "action": "Eylem",
       "exceptions": "İstisnalar",
       "created": "Oluşturuldu"
     },

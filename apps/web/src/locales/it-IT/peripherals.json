@@ -63,14 +63,12 @@
     "errors": {
       "fetch": "Impossibile recuperare i criteri"
     },
-    "allClasses": "Tutte le classi",
     "classes": {
       "storage": "Archiviazione",
       "all_usb": "Tutti USB",
       "bluetooth": "Bluetooth",
       "thunderbolt": "Thunderbolt"
     },
-    "allActions": "Tutte le azioni",
     "actions": {
       "allow": "Consenti",
       "block": "Blocca",
@@ -90,16 +88,17 @@
       "offDone": "“{{name}}” è disattivato",
       "onDone": "“{{name}}” è attivato"
     },
-    "allStatus": "Tutti gli stati",
     "createPolicy": "Crea criterio",
-    "more": "Sono mostrati i primi {{shown}} criteri su {{total}}. Usa i filtri per trovare gli altri.",
+    "more": "Sono mostrati i primi {{shown}} criteri su {{total}}. I filtri li considerano tutti, la ricerca solo questi.",
+    "sortCut": "L’elenco non contiene tutti i criteri e quindi non può essere ordinato.",
+    "search": "Cerca criteri per nome",
+    "searchCut": "Cerca tra i criteri mostrati qui",
+    "filterNotHere": "Questo elenco può essere filtrato solo per una classe di dispositivo, un’azione e uno stato alla volta.",
     "viewOnly": "Sola visualizzazione. Il tuo ruolo può visualizzare questo criterio ma non modificarlo.",
     "partnerWideOnly": "“{{policy}}” vale per tutte le organizzazioni. Solo chi gestisce i criteri di tutte le organizzazioni può modificarlo.",
     "openFailed": "Impossibile aprire il criterio",
     "empty": "Nessun criterio per periferiche trovato. Creane uno per iniziare.",
     "columns": {
-      "deviceClass": "Classe dispositivo",
-      "action": "Azione",
       "exceptions": "Eccezioni",
       "created": "Creato"
     },
