@@ -108,7 +108,7 @@
     "icmp_no_response": "Keine ICMP-Antwort"
   },
   "unknown": "Unbekannt",
-  "stop": "Stopp",
+  "stop": "Stoppen",
   "recipes": {
     "gateway_basic": "Gemeldetes Gateway",
     "dns_basic": "Konfiguriertes DNS",
@@ -164,7 +164,7 @@
     "status": "Erwarteter HTTP-Status",
     "expectedAddresses": "Erwartete DNS-Adressen (kommagetrennt)"
   },
-  "chooseSite": "Standort wählen",
+  "chooseSite": "Standort auswählen",
   "chooseSiteExplanation": "Wählen Sie einen autorisierten Standort, um dessen Netzwerk und Diagnosen getrennt zu halten.",
   "siteNotInOrganization": "Dieser Standort gehört nicht zur aktuellen Organisation, oder Sie haben keinen Zugriff darauf. Wählen Sie einen Standort aus der Liste.",
   "reloadConfiguration": "Entwurf verwerfen und aktuelle Konfiguration neu laden",
@@ -317,7 +317,7 @@
       "none": "Keine Abdeckung"
     },
     "stepUp": {
-      "heading": "Bestätigen Sie, dass Sie es sind",
+      "heading": "Bestätigen Sie Ihre Identität",
       "intro": "Das Aktivieren der wiederkehrenden Messung erfordert eine erneute Zwei-Faktor-Prüfung für genau diese Änderung.",
       "code": "Authenticator-Code",
       "passkey": "Sie bestätigen mit Ihrem Passkey.",
@@ -529,7 +529,7 @@
       },
       "load": "Letzte Änderungen anzeigen",
       "empty": "Keine Änderungen in diesem Zeitfenster.",
-      "more": "Weitere laden",
+      "more": "Mehr laden",
       "expired": "Detail abgelaufen",
       "kinds": {
         "relationship_observed": "Verbindung beobachtet",
@@ -618,7 +618,7 @@
     },
     "states": {
       "queued": "In Warteschlange",
-      "running": "Läuft",
+      "running": "Wird ausgeführt",
       "completed": "Abgeschlossen",
       "failed": "Fehlgeschlagen",
       "cancelled": "Abgebrochen",
@@ -733,7 +733,7 @@
     "bundle_other": "{{count}} Verbindungen",
     "outside_one": "{{count}} Element außerhalb der Ansicht",
     "outside_other": "{{count}} Elemente außerhalb der Ansicht",
-    "showAll": "Alles anzeigen",
+    "showAll": "Alle anzeigen",
     "gatewayFor_one": "Gateway für {{count}} Gerät",
     "gatewayFor_other": "Gateway für {{count}} Geräte",
     "cardVia": "über {{gateways}}",

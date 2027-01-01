@@ -1,7 +1,7 @@
 {
   "taskState": {
     "queued": "In Warteschlange",
-    "running": "Läuft",
+    "running": "Wird ausgeführt",
     "waiting": "Wartet",
     "paused": "Pausiert",
     "stopping": "Wird gestoppt",
@@ -25,7 +25,7 @@
     "origin": {
       "label": "Ursprung",
       "manual": "Manuell",
-      "alert": "Warnmeldung",
+      "alert": "Warnung",
       "ticket": "Ticket",
       "schedule": "Zeitplan",
       "anomaly": "Anomalie",
@@ -456,7 +456,7 @@
       },
       "state": {
         "pending": "Nicht gestartet",
-        "running": "Läuft",
+        "running": "Wird ausgeführt",
         "waiting": "Wartet",
         "succeeded": "Erledigt",
         "failed": "Fehlgeschlagen",

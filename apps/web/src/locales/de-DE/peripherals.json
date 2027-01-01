@@ -40,7 +40,7 @@
       "device": "Gerät",
       "policy": "Richtlinie"
     },
-    "allow": "Erlauben…",
+    "allow": "Zulassen…",
     "allowNamed": "{{name}} erlauben",
     "mayNotAllow": "Sie sind nicht berechtigt, Peripherierichtlinien zu ändern, und können daher hier kein blockiertes Peripheriegerät erlauben.",
     "inForce": {
@@ -106,7 +106,7 @@
   "peripheralPolicyForm": {
     "errors": {
       "save": "Richtlinie konnte nicht gespeichert werden",
-      "generic": "Ein Fehler ist aufgetreten"
+      "generic": "Es ist ein Fehler aufgetreten"
     },
     "editTitle": "Peripheriegeräterichtlinie bearbeiten",
     "createTitle": "Peripheriegeräterichtlinie erstellen",

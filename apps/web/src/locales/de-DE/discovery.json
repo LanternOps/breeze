@@ -26,7 +26,7 @@
       "manageOnDevicePage": "Proxy-Zugriff auf der Seite des Netzwerk-Assets verwalten",
       "title": "Proxy-Zugriff"
     },
-    "snmpDataTitle": "SNMP Daten",
+    "snmpDataTitle": "SNMP-Daten",
     "snmpFields": {
       "systemName": "Systemname",
       "objectId": "Objekt-ID"
@@ -73,7 +73,7 @@
       "profile": "Profil",
       "progress": "Fortschritt",
       "scheduled": "Geplant",
-      "started": "Begonnen"
+      "started": "Gestartet"
     },
     "confirmCancel": {
       "title": "Diesen Scan abbrechen?",
@@ -104,7 +104,7 @@
       "running": "Wird ausgeführt",
       "completed": "Abgeschlossen",
       "failed": "Fehlgeschlagen",
-      "cancelled": "Abgesagt",
+      "cancelled": "Abgebrochen",
       "pending": "Ausstehend"
     },
     "title": "Discovery-Jobs",
@@ -138,7 +138,7 @@
     "modal": {
       "closeAria": "Profileinstellungen modal schließen",
       "createProfile": "Profil erstellen",
-      "creating": "Erstellen...",
+      "creating": "Wird erstellt...",
       "description": "Konfigurieren Sie den Netzwerkbereich, Scanmethoden und Planungseinstellungen.",
       "editTitle": "Discovery-Profil bearbeiten",
       "newTitle": "Neues Discovery-Profil",
@@ -151,7 +151,7 @@
         "leave": "Die Änderungen am Discovery-Profil sind nicht gespeichert. Seite verlassen?"
       },
       "updateProfile": "Profil aktualisieren",
-      "updating": "Aktualisierung..."
+      "updating": "Wird aktualisiert..."
     },
     "schedule": {
       "cron": "Cron-Zeitplan",
@@ -238,7 +238,7 @@
       "methods": "Entdeckungsmethoden",
       "port": "Port",
       "privacyPassphrase": "Datenschutz-Passphrase",
-      "privacyProtocol": "Datenschutzprotokoll",
+      "privacyProtocol": "Verschlüsselungsprotokoll",
       "profileName": "Profilname",
       "repeatEvery": "Wiederholen Sie alle",
       "repeatEveryMinutes": "Alle (Minuten) wiederholen",
@@ -255,7 +255,7 @@
     },
     "options": {
       "everyHours": "Alle {{count}} Stunden",
-      "selectSite": "Wählen Sie eine Standort aus...",
+      "selectSite": "Standort auswählen...",
       "automaticAgent": "Automatisch (Agent in diesen Subnetzen bevorzugen)",
       "agentOffline": "{{name}} (nicht online)",
       "pinnedAgentUnlisted": "Fest zugewiesener Agent (nicht an diesem Standort)"
@@ -296,7 +296,7 @@
       "saveProfile": "Profil speichern"
     },
     "methods": {
-      "ping": "ICMP Ping",
+      "ping": "ICMP-Ping",
       "arp": "ARP-Suche",
       "snmp": "SNMP Sonde",
       "portScan": "TCP Port-Scan"
@@ -369,23 +369,23 @@
     "lastRun": "Letzter Lauf {{time}}",
     "nextRun": "Weiter: {{time}}",
     "notRunYet": "Noch nicht ausgeführt",
-    "object": "Discovery-Profile",
+    "object": "Erkennungsprofile",
     "profileNotListed": "Das geöffnete Profil ist nicht in dieser Liste. Es wurde möglicherweise gelöscht oder gehört zu einem anderen Standort.",
     "search": "Nach Name oder Subnetz suchen",
     "scheduleHint": "Zeitpläne werden automatisch oder nach Bedarf ausgeführt",
     "status": {
       "active": "Aktiv",
-      "paused": "Angehalten",
+      "paused": "Pausiert",
       "draft": "Entwurf",
       "error": "Fehler"
     },
-    "title": "Entdeckungsprofile"
+    "title": "Erkennungsprofile"
   },
   "networkBaselinesPanel": {
     "actions": {
       "changes": "Änderungen",
       "create": "Basislinie erstellen",
-      "creating": "Erstellen...",
+      "creating": "Wird erstellt...",
       "runNow": "Jetzt ausführen",
       "saveSettings": "Grundeinstellungen speichern",
       "viewChanges": "Änderungen anzeigen"
@@ -457,7 +457,7 @@
     "options": {
       "selectSite": "Standort auswählen"
     },
-    "paused": "Angehalten",
+    "paused": "Pausiert",
     "scheduleBlocked": "Wiederkehrender Scan pausiert: erneute Genehmigung erforderlich",
     "search": "Nach Subnetz oder Standort suchen",
     "permissionManage": "Der Server hat die letzte Änderung abgelehnt. Das Erstellen, Bearbeiten, Ausführen und Löschen von Baselines ist hier deshalb ausgeschaltet. Ihre Rolle darf möglicherweise keine Geräte ändern.",
@@ -480,9 +480,9 @@
     "acknowledgeTitle": "Ereignis bestätigen",
     "actions": {
       "acknowledge": "Bestätigen",
-      "acknowledging": "Anerkennung...",
+      "acknowledging": "Wird bestätigt...",
       "linkDevice": "Gerät verknüpfen",
-      "linking": "Verlinkung..."
+      "linking": "Wird verknüpft..."
     },
     "alreadyAcknowledged": "Dieses Ereignis wurde bereits bestätigt.",
     "alertRaised": "Ein Alarm wurde ausgelöst",
@@ -495,7 +495,7 @@
     "eventDetailsTitle": "Ereignisdetails",
     "fields": {
       "acknowledgedAt": "Bestätigt bei",
-      "alert": "Alarm",
+      "alert": "Warnung",
       "assetType": "Asset-Typ",
       "linkedDevice": "Verknüpftes Gerät",
       "subnet": "Subnetz"
@@ -503,7 +503,7 @@
     "linkManagedDeviceTitle": "Verwaltetes Gerät verknüpfen",
     "noNotes": "Keine Notizen aufgezeichnet.",
     "noStates": "Über dieses Asset wurde weder vor noch nach der Änderung etwas aufgezeichnet.",
-    "notLinked": "Nicht verlinkt",
+    "notLinked": "Nicht verknüpft",
     "notesTitle": "Notizen",
     "options": {
       "selectDevice": "Gerät auswählen"
@@ -519,7 +519,7 @@
     },
     "stateFields": {
       "approvalStatus": "Genehmigung",
-      "hostname": "Rechnername",
+      "hostname": "Hostname",
       "ipAddress": "IP-Adresse",
       "isOnline": "Vom Scan gesehen",
       "lastSeen": "Zuletzt gesehen",
@@ -530,18 +530,18 @@
     "stateNotRecorded": "Nicht aufgezeichnet",
     "statesTitle": "Was sich geändert hat",
     "status": {
-      "acknowledged": "Anerkannt",
+      "acknowledged": "Bestätigt",
       "unacknowledged": "Unbestätigt"
     },
     "summary": "IP {{ip}} • MAC {{mac}} • Erkannt {{detected}}"
   },
   "networkChangesPanel": {
     "actions": {
-      "acknowledging": "Anerkennung...",
+      "acknowledging": "Wird bestätigt...",
       "details": "Details",
       "goToProfiles": "Gehen Sie zu Profile",
-      "link": "Link",
-      "clearFilters": "Filter löschen",
+      "link": "Verknüpfen",
+      "clearFilters": "Filter zurücksetzen",
       "loadMore": "Mehr laden",
       "loadingMore": "Weitere werden geladen...",
       "showAcknowledged": "Auch bestätigte anzeigen"
@@ -595,14 +595,14 @@
       "eventAcknowledged": "Ereignis bestätigt."
     },
     "noMac": "Keine MAC",
-    "notLinked": "Nicht verlinkt",
+    "notLinked": "Nicht verknüpft",
     "options": {
-      "allSites": "Alle Seiten"
+      "allSites": "Alle Standorte"
     },
     "permissionAcknowledge": "Der Server hat die letzte Bestätigung abgelehnt. Das Bestätigen ist hier deshalb ausgeschaltet. Ihre Rolle darf möglicherweise keine Alarme bestätigen.",
     "permissionLink": "Der Server hat die Verknüpfung des Geräts abgelehnt. Das Verknüpfen ist hier deshalb ausgeschaltet. Ihre Rolle darf möglicherweise keine Geräte ändern.",
     "status": {
-      "acknowledged": "Anerkannt",
+      "acknowledged": "Bestätigt",
       "unacknowledged": "Unbestätigt"
     },
     "title": "Netzwerkänderungen",
@@ -692,7 +692,7 @@
       "warning": "Warnung"
     },
     "title": "Netzwerktopologie",
-    "tryAgain": "Versuchen Sie es erneut",
+    "tryAgain": "Erneut versuchen",
     "vlan": "VLAN {{vlan}}",
     "escToCancel": "· Esc zum Abbrechen"
   },

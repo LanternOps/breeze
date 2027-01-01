@@ -21,7 +21,7 @@
       }
     },
     "notes": {
-      "label": "Anmerkungen",
+      "label": "Notizen",
       "placeholder": "Kontext oder Begründung für die Entscheidung hinzufügen..."
     },
     "errors": {
@@ -104,10 +104,10 @@
       "critical": "Kritisch",
       "lastActivity": "Letzte Aktivität",
       "lastInstalled": "Letzte Patch-Installation",
-      "reboot": "Neustart"
+      "reboot": "Neu starten"
     },
     "status": {
-      "ok": "Okay",
+      "ok": "OK",
       "outstanding": "{{count}} ausstehend",
       "imagesBehind_one": "{{count}} veraltetes Image",
       "imagesBehind_other": "{{count}} veraltete Images",
@@ -272,7 +272,7 @@
       "started": "Gestartet",
       "completed": "Abgeschlossen",
       "error": "Fehler",
-      "reboot": "Neustart",
+      "reboot": "Neu starten",
       "empty": "Keine detaillierten Patch-Ergebnisse verfügbar.",
       "table": {
         "patch": "Patch",
@@ -307,7 +307,7 @@
     "severity": {
       "critical": "Kritisch",
       "important": "Wichtig",
-      "moderate": "Moderat",
+      "moderate": "Mittel",
       "low": "Niedrig",
       "unrated": "Unbewertet",
       "unratedNote": "Wird nicht automatisch genehmigt",
@@ -456,7 +456,7 @@
       "patches": "Patches",
       "vendorUpdates": "Hersteller-Updates",
       "jobs": "Jobs",
-      "updateRings": "Updateringe",
+      "updateRings": "Update-Ringe",
       "missingApps": "Fehlende Apps",
       "heldVersions": "Gesperrte Versionen"
     },
@@ -517,8 +517,8 @@
       "queuedSuccess": "Patch-Scan für {{queued}} {{noun}}{{dispatchSuffix}} in die Warteschlange eingereiht."
     },
     "ringModal": {
-      "editTitle": "Updatering bearbeiten",
-      "createTitle": "Updatering erstellen"
+      "editTitle": "Update-Ring bearbeiten",
+      "createTitle": "Update-Ring erstellen"
     },
     "emptyRingSeverityNotice": "Diesem Ring sind noch keine Geräte zugewiesen. Von Geräten gemeldete Schweregrade erscheinen erst nach der Zuweisung von Geräten, daher sind die meisten Patches bis dahin „Unbewertet“.",
     "ringDelete": {
@@ -671,7 +671,7 @@
     "object": "Patch-Job"
   },
   "ringSelector": {
-    "label": "Updatering:",
+    "label": "Update-Ring:",
     "allRings": "Alle Ringe",
     "ringOption": "{{name}} (Reihenfolge {{order}}, +{{days}} T.)",
     "unknownRing": "Ausgewählter Ring (Name nicht geladen)"
@@ -702,7 +702,7 @@
     "severities": {
       "critical": "Kritisch",
       "important": "Wichtig",
-      "moderate": "Moderat",
+      "moderate": "Mittel",
       "low": "Niedrig"
     },
     "approveToggle": {
@@ -796,7 +796,7 @@
     }
   },
   "updateRingList": {
-    "title": "Updateringe",
+    "title": "Update-Ringe",
     "searchPlaceholder": "Ringe suchen...",
     "empty": "Keine Updateringe gefunden.",
     "none": "Keine",
@@ -835,10 +835,10 @@
     "pinnedApplicationsNeedAVersion": "Angepinnte Anwendungen benötigen eine Version.",
     "addApplication": "Anwendung hinzufügen",
     "searchCatalogAndDetectedApplications": "Katalog und erkannte Anwendungen durchsuchen...",
-    "searching": "Suche...",
+    "searching": "Suche läuft...",
     "catalog": "Katalog",
     "couldnTLoadApplicationsYouCanStill": "Anwendungen konnten nicht geladen werden. Sie können sie trotzdem über die Paket-ID unten hinzufügen.",
-    "noMatches": "Keine Übereinstimmungen.",
+    "noMatches": "Keine Treffer.",
     "orEnterAPackageIDManually": "Oder geben Sie manuell eine Paket-ID ein",
     "removeRuleFor": "Regel für {{application}} entfernen",
     "scopeNote": "Diese Regeln gelten für jedes Gerät, dessen Konfigurationsrichtlinie mit diesem Ring verknüpft ist.",

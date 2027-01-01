@@ -57,7 +57,7 @@
     "principalsFailed": "Ihre Dienst-Principals konnten nicht geladen werden. Sie können trotzdem einen neuen anlegen.",
     "principalFailed": "Der Import-Principal konnte nicht angelegt werden.",
     "submit": "Verbinden und testen",
-    "connecting": "Wird verbunden…",
+    "connecting": "Verbindung wird hergestellt…",
     "connected": "{{label}} verbunden.",
     "failed": "Die Quelle konnte nicht verbunden werden.",
     "reportTitle": "Der Verbindungstest meldet:",
@@ -178,7 +178,7 @@
       "new": "Neu",
       "open": "Offen",
       "pending": "Ausstehend",
-      "on_hold": "Zurückgestellt",
+      "on_hold": "In der Warteschleife",
       "resolved": "Gelöst",
       "closed": "Geschlossen"
     },
@@ -245,8 +245,8 @@
     "listFailed": "Die Läufe dieser Quelle konnten nicht geladen werden. Ein früherer Lauf fehlt hier möglicherweise.",
     "progress": "{{seen}} Tickets gelesen · {{phase}}",
     "state": {
-      "queued": "In der Warteschlange",
-      "running": "Läuft",
+      "queued": "In Warteschlange",
+      "running": "Wird ausgeführt",
       "completed": "Abgeschlossen",
       "stopped": "Gestoppt",
       "failed": "Fehlgeschlagen",

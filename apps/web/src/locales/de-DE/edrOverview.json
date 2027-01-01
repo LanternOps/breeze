@@ -1,6 +1,6 @@
 {
   "title": "Anbieterstatus",
-  "endpoints": "Endpunkte",
+  "endpoints": "Endpoints",
   "unhealthy": "Fehlerhaft",
   "unmapped": "Kunden ohne Zuordnung",
   "stale": "Kunden mit alter Synchronisierung",

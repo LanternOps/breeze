@@ -21,7 +21,7 @@
   },
   "connectDesktopButton": {
     "connectDesktop": "Desktop verbinden",
-    "connecting": "Verbinden...",
+    "connecting": "Verbindung wird hergestellt...",
     "creatingSession": "Sitzung erstellen...",
     "denied": {
       "description": "Der Benutzer hat die Remoteverbindung verweigert.",
@@ -148,7 +148,7 @@
     "vncRemote": "VNC-Remote"
   },
   "deleteConfirmDialog": {
-    "deletePermanently": "Dauerhaft löschen",
+    "deletePermanently": "Endgültig löschen",
     "headingMultiple": "{{count}} Elemente löschen?",
     "headingSingle": "{{name}} löschen?",
     "itemCount": "Anzahl der Elemente",
@@ -164,7 +164,7 @@
     "categories": "Kategorien",
     "clearAll": "Alles löschen",
     "copyMessage": "Nachricht kopieren",
-    "dateRange": "Datumsbereich",
+    "dateRange": "Zeitraum",
     "detailsTitle": "Ereignisdetails",
     "eventCount": "Ereignisanzahl",
     "eventIdPlaceholder": "z. B. 7036",
@@ -202,7 +202,7 @@
     "noMatches": "Keine Ereignisse gefunden. Passen Sie Ihre Filter an.",
     "page": "Seite {{current}} von {{total}}",
     "ranges": {
-      "allTime": "Alle Zeit",
+      "allTime": "Gesamter Zeitraum",
       "last24Hours": "Letzte 24 Stunden",
       "last30Days": "Letzte 30 Tage",
       "last7Days": "Letzte 7 Tage",
@@ -253,7 +253,7 @@
     "operationFailed": "Vorgang fehlgeschlagen",
     "results": {
       "failed": "Fehlgeschlagen",
-      "success": "Erfolg",
+      "success": "Erfolgreich",
       "unverified": "Nicht bestätigt"
     },
     "showActivity": "Aktivität anzeigen",
@@ -270,7 +270,7 @@
     "absolutePathHint": "Absoluten Ordnerpfad eingeben",
     "activeCount": "{{count}} aktiv",
     "activity": "Aktivität",
-    "cancelled": "Abgesagt",
+    "cancelled": "Abgebrochen",
     "cancelledUploadNote": "Der Upload wurde in diesem Browser gestoppt. Sollte der Schreibbefehl das Gerät bereits erreicht haben, kann es sein, dass die Datei dort noch gespeichert wird.",
     "copyTo": "Kopieren nach",
     "disk": {
@@ -304,7 +304,7 @@
     "folderPath": "Ordnerpfad",
     "freeOf": "{{free}} frei von {{total}}",
     "goUp": "Übergeordneten Ordner öffnen",
-    "home": "Zuhause",
+    "home": "Start",
     "modified": "Geändert",
     "moveTo": "Verschieben nach",
     "newFolder": {
@@ -343,7 +343,7 @@
     "goUp": "Übergeordneten Ordner öffnen",
     "noSubdirectories": "Keine Unterverzeichnisse",
     "selectedFolder": "Ausgewählter Ordner",
-    "selectFolder": "Wählen Sie Ordner aus",
+    "selectFolder": "Ordner auswählen",
     "truncated": "Dieser Ordner enthält mehr, als das Gerät aufgelistet hat. Hier können Unterordner fehlen."
   },
   "processManager": {
@@ -368,7 +368,7 @@
     "killing": "Prozess wird beendet...",
     "loadingDetails": "Details werden geladen",
     "noData": "Keine Daten",
-    "noMatches": "Keine Übereinstimmungen",
+    "noMatches": "Keine Treffer",
     "processMemory": "Prozess-Arbeitsspeicher",
     "processes": "Prozesse",
     "searchPlaceholder": "Nach Name oder PID suchen...",
@@ -407,12 +407,12 @@
     "sessionExpired": {
       "title": "Sitzung abgelaufen",
       "body": "Ihre Proxy-Sitzung ist abgelaufen.",
-      "reconnect": "Wieder verbinden"
+      "reconnect": "Neu verbinden"
     },
     "status": {
       "connected": "Verbunden",
-      "connecting": "Verbinden...",
-      "disconnected": "Nicht verbunden",
+      "connecting": "Verbindung wird hergestellt...",
+      "disconnected": "Getrennt",
       "failed": "Fehlgeschlagen",
       "unread": "Status konnte nicht gelesen werden"
     },
@@ -543,18 +543,18 @@
       "files": {
         "action": "Dateien öffnen",
         "description": "Wählen Sie ein Online-Gerät aus, um den Remote-Dateimanager zu öffnen.",
-        "title": "Starten Sie die Dateiübertragung"
+        "title": "Dateiübertragung starten"
       },
       "terminal": {
-        "action": "Öffnen Sie das Terminal",
+        "action": "Terminal öffnen",
         "description": "Wählen Sie ein Online-Gerät aus, um ein Remote-Terminal zu öffnen.",
-        "title": "Starten Sie die Terminalsitzung"
+        "title": "Terminalsitzung starten"
       }
     },
     "noOnlineDevices": "Es sind keine Geräte online verfügbar.",
     "noSearchMatches": "Keine Geräte entsprechen Ihrer Suche.",
     "openDeviceList": "Öffnen Sie die Geräteliste",
-    "os": "Os",
+    "os": "OS",
     "searchPlaceholder": "Online-Geräte suchen..."
   },
   "remoteFilesPage": {
@@ -595,14 +595,14 @@
     },
     "exitFullscreen": "Beenden Sie den Vollbildmodus",
     "fullscreen": "Vollbild",
-    "reconnect": "Wieder verbinden",
+    "reconnect": "Neu verbinden",
     "sessionEnded": "Sitzung beendet",
     "status": {
       "connected": "Verbunden",
-      "connecting": "Verbinden...",
-      "disconnected": "Nicht verbunden",
+      "connecting": "Verbindung wird hergestellt...",
+      "disconnected": "Getrennt",
       "failed": "Fehlgeschlagen",
-      "reconnecting": "Wieder verbinden",
+      "reconnecting": "Verbindung wird wiederhergestellt",
       "waiting": "Warten auf das Gerät..."
     },
     "welcome": "Willkommen",
@@ -684,7 +684,7 @@
     "action": {
       "restart": "Neustart",
       "start": "Starten",
-      "stop": "Stopp"
+      "stop": "Stoppen"
     },
     "adjustSearch": "Versuchen Sie, Ihre Suchanfrage anzupassen",
     "arguments": "Argumente",
@@ -692,9 +692,9 @@
     "deviceId": "Geräte-ID: {{id}}",
     "inFolder": "in {{folder}}",
     "lastResult": "Letztes Ergebnis",
-    "lastRun": "Letzter Lauf",
+    "lastRun": "Letzte Ausführung",
     "matching": "passend zu „{{query}}“",
-    "nextRun": "Nächster Lauf",
+    "nextRun": "Nächste Ausführung",
     "noActions": "Keine Aktionen konfiguriert",
     "noDescription": "Keine Beschreibung",
     "noHistory": "Keine Historie verfügbar",
@@ -708,7 +708,7 @@
     "startProgram": "Programm starten",
     "status": {
       "disabled": "Deaktiviert",
-      "queued": "In der Warteschlange",
+      "queued": "In Warteschlange",
       "ready": "Bereit",
       "running": "Wird ausgeführt",
       "unknown": "Unbekannt"
@@ -716,7 +716,7 @@
     "tabs": {
       "actions": "Aktionen",
       "general": "Allgemein",
-      "history": "Geschichte",
+      "history": "Verlauf",
       "triggers": "Auslöser"
     },
     "taskCount": "Aufgabenanzahl",
@@ -758,7 +758,7 @@
     "action": {
       "restart": "Neustart",
       "start": "Starten",
-      "stop": "Stopp"
+      "stop": "Stoppen"
     },
     "actionBlocked": "Aktion blockiert",
     "adjustHint": "Passen Sie Ihre Suche oder Filter an.",
@@ -773,11 +773,11 @@
     "dependencies": "Abhängigkeiten",
     "displayName": "Anzeigename",
     "executablePath": "Ausführbarer Pfad",
-    "loading": "Laden",
+    "loading": "Wird geladen",
     "noDescription": "Keine Beschreibung verfügbar",
     "noServicesAvailable": "Keine Dienste verfügbar",
     "noServicesFound": "Keine Dienste gefunden",
-    "ok": "Okay",
+    "ok": "OK",
     "page": "Seite {{current}} von {{total}}",
     "refreshHint": "Aktualisieren, um nach Diensten zu suchen.",
     "restartService": "Dienst neu starten",
@@ -814,10 +814,10 @@
     "columns": {
       "data": "Daten",
       "duration": "Dauer",
-      "started": "Begonnen"
+      "started": "Gestartet"
     },
     "filters": {
-      "allTime": "Alle Zeit",
+      "allTime": "Gesamter Zeitraum",
       "allTypes": "Alle Typen",
       "allUsers": "Alle Benutzer",
       "lastSevenDays": "Letzte sieben Tage",
@@ -838,8 +838,8 @@
     },
     "status": {
       "active": "Aktiv",
-      "connecting": "Verbinden...",
-      "disconnected": "Nicht verbunden",
+      "connecting": "Verbindung wird hergestellt...",
+      "disconnected": "Getrennt",
       "failed": "Fehlgeschlagen",
       "pending": "Ausstehend",
       "teardownPending": "Wird beendet (Gerät bestätigt noch)"
@@ -900,7 +900,7 @@
       "ended": "Beendet",
       "hostname": "Hostname",
       "sessionId": "Sitzungs-ID",
-      "started": "Begonnen",
+      "started": "Gestartet",
       "userId": "Benutzer-ID",
       "os": "Betriebssystem",
       "email": "E-Mail",
@@ -926,7 +926,7 @@
       "size": "Größe"
     },
     "deleteConfirm": "{{count}} Elemente dauerhaft löschen? Dies kann nicht rückgängig gemacht werden.",
-    "deletePermanently": "Dauerhaft löschen",
+    "deletePermanently": "Endgültig löschen",
     "deleteSelected": "Endgültig löschen ({{count}})",
     "empty": "Leer",
     "emptyConfirm": "Den gesamten Papierkorb leeren? Alle Elemente werden endgültig gelöscht. Dies kann nicht rückgängig gemacht werden.",
@@ -939,7 +939,7 @@
       "unverified": "Es ist nicht bekannt, ob die Änderung vorgenommen wurde; sie kann noch erfolgen. Prüfen Sie die Liste, bevor Sie es erneut versuchen."
     },
     "itemCount": "Anzahl der Elemente",
-    "loading": "Laden",
+    "loading": "Wird geladen",
     "permanentlyDelete": "Endgültig löschen",
     "restoreSelected": "Ausgewählte wiederherstellen ({{count}})",
     "itemCount_one": "{{count}} Element im Papierkorb",
@@ -984,8 +984,8 @@
     "scalingNative": "Native Skalierung",
     "status": {
       "connected": "Verbunden",
-      "connecting": "Verbinden...",
-      "disconnected": "Nicht verbunden",
+      "connecting": "Verbindung wird hergestellt...",
+      "disconnected": "Getrennt",
       "error": "Fehler",
       "passwordRequired": "Passwort erforderlich"
     },
@@ -1000,7 +1000,7 @@
   },
   "vncViewerPage": {
     "agentMoved": "Die Verbindung zum Gerät wurde unterbrochen. Eine neue Sitzung wird geöffnet...",
-    "connecting": "Verbinden...",
+    "connecting": "Verbindung wird hergestellt...",
     "disconnect": "Trennen",
     "errors": {
       "connect": "Verbindung konnte nicht hergestellt werden",

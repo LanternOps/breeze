@@ -35,7 +35,7 @@
       },
       "status": {
         "pending": "Ausstehend",
-        "processing": "In Verarbeitung",
+        "processing": "Wird verarbeitet",
         "completed": "Abgeschlossen",
         "cancelled": "Abgebrochen"
       },
@@ -72,7 +72,7 @@
       "refresh": "Aktualisieren",
       "status": {
         "pending": "Ausstehend",
-        "processing": "In Verarbeitung",
+        "processing": "Wird verarbeitet",
         "cancelled": "Abgebrochen",
         "completed": "Abgeschlossen"
       },
@@ -288,7 +288,7 @@
         "defaultSeverity": "Standardschweregrad",
         "breezeTested": "Von Breeze getestet",
         "homepageUrl": "Homepage-URL",
-        "notes": "Anmerkungen"
+        "notes": "Notizen"
       },
       "placeholders": {
         "packageId": "z. B. Mozilla.Firefox",
@@ -532,7 +532,7 @@
       },
       "errors": {
         "load": "Laden des Notausschalterstatus fehlgeschlagen",
-        "generic": "Ein Fehler ist aufgetreten",
+        "generic": "Es ist ein Fehler aufgetreten",
         "flip": "Aktualisieren des Notausschalters fehlgeschlagen",
         "mfaRequired": "Das Umschalten des KI-Notausschalters erfordert Multi-Faktor-Authentifizierung. Aktivieren Sie MFA in Ihren Profil-Sicherheitseinstellungen und versuchen Sie es erneut."
       }
@@ -653,7 +653,7 @@
         },
         "probe": {
           "checkNow": "Jetzt prüfen",
-          "checking": "Prüfung läuft…",
+          "checking": "Wird geprüft…",
           "failed": "Die Executor-Prüfung konnte nicht ausgeführt werden.",
           "notConfigured": "Die Executor-URL ist nicht gesetzt.",
           "reachable": "Erreichbar · {{ms}} ms",
@@ -770,7 +770,7 @@
         "thinking": "Denken",
         "price": "Eingabe / Ausgabe pro MTok",
         "offered": "Angeboten",
-        "default": "Plattform-Standard",
+        "default": "Plattformstandard",
         "actions": "Aktionen"
       },
       "lifecycle": {
@@ -822,7 +822,7 @@
         "promptProfile": "Prompt-Profil",
         "offered": "Auf dem Plattformschlüssel angeboten",
         "offeredHint": "Erfordert alle vier Preise.",
-        "isDefault": "Plattform-Standard",
+        "isDefault": "Plattformstandard",
         "defaultHint": "Vermerkt für den kommenden Modell-Resolver pro Funktion. Bis dahin stammt der Standard der Bereitstellung aus ANTHROPIC_MODEL oder dem integrierten Standard.",
         "defaultLocked": "Dies ist der Plattform-Standard. Machen Sie ein anderes Modell zum Standard, um ihn zu ändern.",
         "save": "Speichern",
@@ -1222,7 +1222,7 @@
       "agent_version": "Agent-Version",
       "agreement_request": "Vereinbarungsanfrage",
       "ai_action_plan": "AI-Aktionsplan",
-      "ai_agent": "AI-Agent",
+      "ai_agent": "KI-Agent",
       "ai_agent_impact": "Auswirkung des AI-Agents",
       "ai_agent_impact_weights": "Gewichtung der AI-Agent-Auswirkung",
       "ai_agent_run": "AI-Agent-Ausführung",
@@ -1232,7 +1232,7 @@
       "ai_credit_debit": "AI-Guthabenbelastung",
       "ai_data_policies": "AI-Datenrichtlinien",
       "ai_execution": "AI-Ausführung",
-      "ai_kill_state": "AI-Notausschalter",
+      "ai_kill_state": "KI-Notausschalter",
       "ai_memory_blocks": "AI-Gedächtnis",
       "ai_operator_task": "KI-Operator-Aufgabe",
       "ai_platform_model": "AI-Plattformmodell",
@@ -1518,10 +1518,10 @@
       "description": "Einträge mit den aktuellen Filtern und Spalten herunterladen.",
       "dateRange": "Zeitraum",
       "defaultRange": "Letzte 30 Tage",
-      "format": "Formatieren",
+      "format": "Format",
       "columns": "Spalten",
       "includeDetails": "Details und Änderungen einbeziehen",
-      "exporting": "Export läuft...",
+      "exporting": "Wird exportiert...",
       "exportFormat": "{{format}} exportieren",
       "formats": {
         "csv": "CSV",
@@ -1537,7 +1537,7 @@
       },
       "errors": {
         "status": "{{status}} {{statusText}}",
-        "export": "Auditprotokolle konnten nicht exportiert werden"
+        "export": "Audit-Protokolle konnten nicht exportiert werden"
       }
     },
     "auditFilters": {
@@ -1557,7 +1557,7 @@
       "searchDetails": "Details durchsuchen",
       "searchDetailsPlaceholder": "Aktivitätsdetails durchsuchen",
       "applyFilters": "Filter anwenden",
-      "clearAll": "Alle löschen",
+      "clearAll": "Alle zurücksetzen",
       "presets": {
         "today": "Heute",
         "last7Days": "Letzte 7 Tage",
@@ -1599,7 +1599,7 @@
         "organization": "Organisation:",
         "action": "Aktion:",
         "resource": "Ressource:",
-        "details": "Einzelheiten:",
+        "details": "Details:",
         "ip": "IP:",
         "userAgent": "User-Agent:",
         "session": "Sitzung:",
@@ -1618,7 +1618,7 @@
       "loadFailed": "Der andere Eintrag konnte nicht geladen werden."
     },
     "auditLogViewer": {
-      "title": "Auditprotokoll",
+      "title": "Audit-Protokoll",
       "description": "Benutzeraktionen, sensible Vorgänge und Systemänderungen nachverfolgen.",
       "filters": "Filter",
       "clear": "Löschen",
@@ -1654,7 +1654,7 @@
         "denied": "Verweigert",
         "dispatched": "Gesendet"
       },
-      "object": "Auditprotokolle",
+      "object": "Audit-Protokolle",
       "exportCut": "{{total}} Zeilen entsprechen der Auswahl. Der Export schreibt nur die neuesten {{limit}} und vermerkt das in der Datei. Filtern Sie nach einem kürzeren Zeitraum, um den Rest zu erhalten.",
       "exportLimit": "Ein Export schreibt höchstens die neuesten {{limit}} Zeilen. Gibt es mehr Treffer, steht das in der Datei.",
       "timeout": {

@@ -4,8 +4,8 @@
       "status": {
         "draft": "Entwurf",
         "active": "Aktiv",
-        "paused": "Angehalten",
-        "cancelled": "Abgesagt",
+        "paused": "Pausiert",
+        "cancelled": "Abgebrochen",
         "expired": "Abgelaufen"
       },
       "cadence": {
@@ -222,7 +222,7 @@
       },
       "schedule": {
         "title": "Zeitplan",
-        "selectOrganization": "Wählen Sie eine Organisation aus…",
+        "selectOrganization": "Organisation auswählen…",
         "namePlaceholder": "z.B. Verwaltete Dienste – Acme Co",
         "billingTiming": "Zeitpunkt der Abrechnung",
         "billingCadence": "Abrechnungsrhythmus",
@@ -278,7 +278,7 @@
         "quantityInvalid": "Geben Sie eine Menge ein (bis zu 2 Dezimalstellen).",
         "quantityTooLarge": "Die Menge ist zu groß (höchstens 10 Stellen vor dem Dezimalkomma).",
         "siteOptional": "Standort (optional – legt die Geräteanzahl fest)",
-        "allSites": "Alle Seiten",
+        "allSites": "Alle Standorte",
         "linkCatalogItemOptional": "Katalogelement verlinken (optional)",
         "itemFallback": "Artikel",
         "clearCatalogLink": "Katalogverknüpfung aufheben",
@@ -417,7 +417,7 @@
       "priceEach": "{{currency}} {{price}}/Stück",
       "alreadyLinked": "bereits verlinkt",
       "relink": "Neu verknüpfen",
-      "link": "Link",
+      "link": "Verknüpfen",
       "errors": {
         "loadSubscriptions": "Pax8-Abonnements für diese Organisation konnten nicht geladen werden.",
         "loadMore": "Die nächsten Abonnements konnten nicht geladen werden."
@@ -1025,7 +1025,7 @@
         "addImage": "Bild hinzufügen",
         "addLine": "Position hinzufügen",
         "addSection": "Abschnitt hinzufügen",
-        "adding": "Hinzufügen…",
+        "adding": "Wird hinzugefügt…",
         "cancel": "Abbrechen",
         "collapseSection": "Abschnitt einklappen",
         "dragLine": "Ziehen, um die Position neu zu ordnen",
@@ -1054,7 +1054,7 @@
         "showCostMargin": "Kosten und Marge anzeigen",
         "tidyAllDescriptions": "Alle Beschreibungen überarbeiten",
         "uploadAddImage": "Bild hochladen und hinzufügen",
-        "uploading": "Hochladen…"
+        "uploading": "Wird hochgeladen…"
       },
       "addLine": {
         "addFromCatalog": "Aus dem Katalog hinzufügen",
@@ -1429,7 +1429,7 @@
       },
       "callout": {
         "variantLabel": "Stil",
-        "variantInfo": "Hinweis",
+        "variantInfo": "Info",
         "variantAccent": "Akzent",
         "variantWarn": "Warnung",
         "titlePlaceholder": "Titel (optional)",
@@ -1474,7 +1474,7 @@
       "deleteDraft": "Entwurf löschen",
       "deleteError": "Der Entwurf konnte nicht gelöscht werden.",
       "deleteSuccess": "Entwurf gelöscht",
-      "downloadPdf": "Laden Sie PDF herunter",
+      "downloadPdf": "PDF herunterladen",
       "emptyHint": "Fügen Sie vor dem Senden mindestens einen Artikel hinzu.",
       "moreActions": "Weitere Aktionen",
       "savingHint": "Änderungen speichern… Entsperrungen senden, wenn alles gespeichert ist.",
@@ -1521,7 +1521,7 @@
       "sendProposal": "Vorschlag senden",
       "sendScheduled": "Senden an {{orgName}} in 30 Sekunden — Sie können noch rückgängig machen.",
       "sendSuccess": "Angebot gesendet – wir markieren es als „Gesehen“ und „Angenommen“, da {{orgName}} geöffnet und unterzeichnet wird.",
-      "sending": "Senden…",
+      "sending": "Wird gesendet…",
       "sendingIn": "Senden in {{seconds}}s…",
       "undoError": "Das Senden konnte nicht abgebrochen werden.",
       "undoSend": "Senden rückgängig",
@@ -1813,7 +1813,7 @@
       "noResults": "Keine passenden Produkte.",
       "outOfStock": "Nicht auf Lager",
       "placeholder": "SYNNEX SKU oder Hersteller-Teilenummer",
-      "searching": "Suche...",
+      "searching": "Suche läuft...",
       "sellPrice": "Verkaufspreis",
       "sku": "SKU {{sku}}",
       "source": "Quelle",
@@ -1841,8 +1841,8 @@
       },
       "preview": {
         "description": "Das sieht Ihr Kunde auf seinem Angebotslink.",
-        "downloadPdf": "Laden Sie PDF herunter",
-        "preparing": "Vorbereiten…",
+        "downloadPdf": "PDF herunterladen",
+        "preparing": "Wird vorbereitet…",
         "loading": "Kundenansicht wird geladen …",
         "loadError": "Die Kundenansicht dieses Angebots konnte nicht geladen werden.",
         "retry": "Erneut versuchen",
@@ -1881,7 +1881,7 @@
         "error": "Es konnte kein Angebotsentwurf erstellt werden.",
         "genericError": "Das Angebot konnte nicht erstellt werden.",
         "noSpecificSite": "Keine bestimmte Standort",
-        "selectOrganization": "Wählen Sie eine Organisation aus…",
+        "selectOrganization": "Organisation auswählen…",
         "siteClearedOnClone": "Der Standort wird beim Start von einem bestehenden Angebot zurückgesetzt.",
         "siteOptional": "Standort (optional)",
         "startBlank": "Leeres Angebot",
@@ -1941,7 +1941,7 @@
       "option": "Option {{number}}",
       "placeholder": "Produkt, Anbieter oder SKU",
       "searchFailed": "Die Suche ist fehlgeschlagen.",
-      "searching": "Suche...",
+      "searching": "Suche läuft...",
       "sellPrice": "Verkaufspreis",
       "term": "Begriff",
       "noResults": "Keine passenden Produkte.",
@@ -2005,7 +2005,7 @@
     "showCostMargin": "Kosten und Marge anzeigen",
     "hideCostMargin": "Kosten und Marge ausblenden",
     "orgCombobox": {
-      "searchPlaceholder": "Organisationen durchsuchen…",
+      "searchPlaceholder": "Organisationen suchen…",
       "noResults": "Keine passenden Organisationen.",
       "capNote": "Es werden die ersten {{count}} Treffer angezeigt – tippen Sie weiter, um einzugrenzen."
     },
@@ -2209,7 +2209,7 @@
     "deleteDraft": "Entwurf löschen",
     "deleteError": "Der Entwurf konnte nicht gelöscht werden.",
     "deleteSuccess": "Entwurf gelöscht",
-    "downloadPdf": "Laden Sie PDF herunter",
+    "downloadPdf": "PDF herunterladen",
     "downloadPdfError": "Die Rechnung PDF konnte nicht heruntergeladen werden.",
     "issue": "Ausstellen",
     "issueAndSend": "Ausstellen und senden",
@@ -2236,7 +2236,7 @@
     "issuing": "Wird ausgestellt…",
     "noVisibleLineHint": "Mindestens eine für Kunden sichtbare Position zum Ausstellen hinzufügen.",
     "paymentLinkCopyFailed": "Automatisches Kopieren nicht möglich. Zahlungslink: {{url}}",
-    "preparing": "Vorbereiten…",
+    "preparing": "Wird vorbereitet…",
     "resend": "Erneut senden",
     "resendConfirm": {
       "title": "Diese Rechnung erneut senden?",
@@ -2483,10 +2483,10 @@
     "preview": {
       "description": "Das sieht Ihr Kunde auf seiner Rechnung.",
       "downloadError": "Die Rechnung PDF konnte nicht heruntergeladen werden.",
-      "downloadPdf": "Laden Sie PDF herunter",
+      "downloadPdf": "PDF herunterladen",
       "loadError": "Die Kundenansicht dieser Rechnung konnte nicht geladen werden.",
       "loading": "Kundenansicht wird geladen …",
-      "preparing": "Vorbereiten…",
+      "preparing": "Wird vorbereitet…",
       "retry": "Erneut versuchen"
     },
     "ticketHeader": "Ticket-Nr. {{number}}"
@@ -2555,7 +2555,7 @@
     },
     "dialog": {
       "allBlockedByCurrency": "Alle nicht abgerechneten Arbeiten in diesem Zeitraum sind in einer anderen Währung bepreist, daher konnte nichts zusammengestellt werden. Erstellen Sie stattdessen einen Entwurf in dieser Währung:",
-      "allSites": "Alle Seiten",
+      "allSites": "Alle Standorte",
       "assemble": "Zusammenbauen",
       "assembleError": "Für diesen Bereich konnte keine Rechnung erstellt werden.",
       "assembleFromWork": "Von der Arbeit zusammenbauen",
@@ -2571,7 +2571,7 @@
       "currencyOrgDefault": "Standard der Organisation",
       "description": "Fassen Sie nicht abgerechnete Arbeiten in einem Entwurf zusammen oder erstellen Sie eine leere Rechnung.",
       "from": "Von",
-      "selectOrganization": "Wählen Sie eine Organisation aus…",
+      "selectOrganization": "Organisation auswählen…",
       "siteOptional": "Standort (optional)",
       "sourceAria": "Rechnungsquelle",
       "title": "Neue Rechnung",
@@ -2881,7 +2881,7 @@
       "sectionHelp": "Wie die Nutzung von Breeze AI durch Organisationen mit diesem Abrechnungsprofil berechnet wird. Berechnen Sie die Kosten von Breeze plus Aufschlag oder legen Sie einen Preis pro Modell fest.",
       "coverage": "Abrechnung der KI-Nutzung",
       "coverageBillable": "Abrechenbar",
-      "coverageIncluded": "Inklusive",
+      "coverageIncluded": "Enthalten",
       "coverageNotBilled": "Nicht abgerechnet",
       "markup": "Aufschlag auf die Kosten (%)",
       "markupHelp": "Wird auf die Kosten von Breeze in USD je Anfrage aufgeschlagen. 25 berechnet Kosten plus 25 %. Leer lassen, um nur die Modelle der Preisliste abzurechnen.",
@@ -2907,7 +2907,7 @@
       "summaryBillablePriceListMarkup_one": "Abrechenbar · Preisliste ({{count}} Modell), übrige Kosten +{{percent}} %",
       "summaryBillablePriceListMarkup_other": "Abrechenbar · Preisliste ({{count}} Modelle), übrige Kosten +{{percent}} %",
       "summaryBillableUnpriced": "Abrechenbar · ohne Preis",
-      "summaryIncluded": "Inklusive",
+      "summaryIncluded": "Enthalten",
       "summaryNotBilled": "Nicht abgerechnet"
     },
     "workTypesMissing": "Die Arbeitstypen konnten nicht geladen werden, daher fehlen ihre Spalten in dieser Tabelle.",
@@ -2973,7 +2973,7 @@
       "active": "Aktiv",
       "paused": "Pausiert",
       "cancelled": "Aus",
-      "needs_attention": "Handlungsbedarf"
+      "needs_attention": "Erfordert Aufmerksamkeit"
     },
     "pending": "Die Bankverifizierung steht aus. Automatische Zahlungen sind noch nicht möglich.",
     "effective": "Gilt für Rechnungen, die nach {{date}} ausgestellt werden",
@@ -3151,7 +3151,7 @@
       "excluded_contract": "Der Vertrag dieser Rechnung ist von automatischen Zahlungen ausgenommen, daher wurde nichts belastet. Wurde der Kunde über diese Zahlung informiert, hat er eine E-Mail erhalten, dass sie nicht stattfindet."
     },
     "stepUp": {
-      "heading": "Bestätigen Sie, dass Sie es sind",
+      "heading": "Bestätigen Sie Ihre Identität",
       "intro": {
         "autopay_charge_now": "Das sofortige Belasten dieser Rechnung erfordert eine erneute Zwei-Faktor-Prüfung.",
         "partner_payment_settings_update": "Das Ändern der Zahlungseinstellungen erfordert eine erneute Zwei-Faktor-Prüfung für genau diese Werte.",

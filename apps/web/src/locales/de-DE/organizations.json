@@ -5,7 +5,7 @@
         "customer": "Kunde",
         "internal": "Intern"
       },
-      "primaryContact": "Hauptansprechpartner",
+      "primaryContact": "Hauptkontakt",
       "noPrimaryContact": "Kein Hauptansprechpartner",
       "noOrgPrimaryContact": "Kein Hauptansprechpartner auf Organisationsebene",
       "sitePrimaryContact": "Hauptansprechpartner für {{siteName}}:",
@@ -263,7 +263,7 @@
         "name": "Bezeichnung",
         "purpose": "Zweck",
         "location": "Standort",
-        "website": "Webseite",
+        "website": "Website",
         "websiteInvalid": "Verwenden Sie eine https://-Adresse.",
         "moveUp": "Nach oben",
         "moveDown": "Nach unten",
@@ -322,7 +322,7 @@
         "object": "Zugriffsanfragen",
         "search": "Nach Name, E-Mail-Adresse, Unternehmen oder Zweck suchen",
         "oneStatus": "Diese Liste nimmt jeweils nur einen Zustand.",
-        "purposeMore": "Alles anzeigen",
+        "purposeMore": "Alle anzeigen",
         "purposeLess": "Weniger anzeigen",
         "empty": "Noch keine Anfragen.",
         "ndaAccepted": "Vertraulichkeitsbedingungen akzeptiert",
@@ -530,7 +530,7 @@
         "introLabel": "Einleitung",
         "contactLabel": "E-Mail-Adresse des Sicherheitskontakts",
         "contactInvalid": "Geben Sie eine gültige E-Mail-Adresse ein.",
-        "websiteLabel": "Webseite",
+        "websiteLabel": "Website",
         "websiteInvalid": "Geben Sie eine vollständige Adresse mit https:// ein.",
         "save": "Inhalt speichern",
         "saved": "Inhalt gespeichert.",
@@ -666,7 +666,7 @@
         "all": "Alle Kategorien"
       },
       "category": {
-        "baseline": "Basislinie",
+        "baseline": "Baseline",
         "runbook": "Betriebshandbuch",
         "policy": "Richtlinie",
         "evidence": "Nachweis",
@@ -737,7 +737,7 @@
       "unlinked": "Nicht verknüpft",
       "notHere": "Die Organisationsliste kann hiernach nicht gefiltert werden"
     },
-    "columns": { "setup": "Einrichtung", "account": "Kontodaten", "tickets": "Offene Tickets", "integrations": "Integrationen", "order": "Reihenfolge", "name": "Organisation", "status": "Status", "devices": "Geräte", "sites": "Standorte", "contact": "Hauptansprechpartner" },
+    "columns": { "setup": "Einrichtung", "account": "Kontodaten", "tickets": "Offene Tickets", "integrations": "Integrationen", "order": "Reihenfolge", "name": "Organisation", "status": "Status", "devices": "Geräte", "sites": "Standorte", "contact": "Hauptkontakt" },
     "band": {
       "label": "Bereitschaft der Organisationen",
       "all": "Organisationen",
@@ -759,7 +759,7 @@
       "staleCheckIn_one": "Seit {{count}} Tag keine Agent-Meldung",
       "staleCheckIn_other": "Seit {{count}} Tagen keine Agent-Meldung",
       "noPolicy": "Keine Richtlinie zugewiesen",
-      "primaryContact": "Hauptansprechpartner",
+      "primaryContact": "Hauptkontakt",
       "contactEmail": "Kontakt-E-Mail",
       "contactPhone": "Kontakttelefon",
       "billingContact": "Rechnungskontakt",

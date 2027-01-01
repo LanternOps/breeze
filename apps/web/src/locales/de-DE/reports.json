@@ -3,10 +3,10 @@
     "analyticsPage": {
       "actions": {
         "refresh": "Aktualisieren",
-        "retry": "Versuchen Sie es noch einmal"
+        "retry": "Erneut versuchen"
       },
       "alertSeverity": {
-        "acknowledged": "Anerkannt",
+        "acknowledged": "Bestätigt",
         "critical": "Kritisch",
         "high": "Hoch",
         "low": "Niedrig",
@@ -16,7 +16,7 @@
       "dashboardOptions": {
         "capacity": "Kapazitätsplanung",
         "operations": "Betriebsübersicht",
-        "sla": "SLA Compliance"
+        "sla": "SLA-Einhaltung"
       },
       "dateRanges": {
         "customRange": "Benutzerdefinierter Zeitraum",
@@ -41,7 +41,7 @@
       "lastUpdated": "Aktualisiert {{time}}",
       "subtitle": "Einblicke in Ihre Flotte und Dienstleistungen",
       "tilesAsOfNow": "Nur die Remote-Sitzungen richten sich nach dem Zeitraum. Die anderen Zahlen zeigen den aktuellen Stand.",
-      "title": "Analytik",
+      "title": "Analysen",
       "trend": {
         "operationalHealth": "Betriebszustand",
         "weekOf": "Woche vom {{date}}",
@@ -70,7 +70,7 @@
         },
         "remoteSessions": {
           "label": "Sitzungen im Zeitraum",
-          "title": "Remote-Sitzungen"
+          "title": "Remotesitzungen"
         },
         "uptime": {
           "label": "Jetzt online",
@@ -90,7 +90,7 @@
       "errors": {
         "failedToLoadDashboard": "Das Dashboard konnte nicht geladen werden"
       },
-      "retry": "Versuchen Sie es noch einmal"
+      "retry": "Erneut versuchen"
     },
     "executiveSummary": {
       "alertSummary": "Warnungszusammenfassung",
@@ -138,7 +138,7 @@
         "metricName": "Metrikname",
         "metricType": "Metriktyp",
         "startDate": "Startdatum",
-        "timeRange": "Zeitbereich"
+        "timeRange": "Zeitraum"
       },
       "metricNames": {
         "cpuUtilization": "CPU Auslastung",
@@ -180,12 +180,12 @@
       "incidents": "{{count}} Vorfälle",
       "noDevices": "Noch keine Geräte gemessen",
       "status": {
-        "atRisk": "In Gefahr",
+        "atRisk": "Gefährdet",
         "breach": "Verstoß",
         "compliant": "Konform"
       },
       "targetUptime": "Ziel ist eine Betriebszeit von {{target}} %",
-      "title": "SLA Compliance"
+      "title": "SLA-Einhaltung"
     },
     "slaEmptyState": {
       "create": "SLA-Definition erstellen",
@@ -272,7 +272,7 @@
       "memory": "Arbeitsspeicher",
       "onlinePercent": "{{percent}} online",
       "refresh": "Aktualisieren",
-      "retry": "Versuchen Sie es noch einmal",
+      "retry": "Erneut versuchen",
       "topCpuUsage": "Höchste CPU-Auslastung",
       "topDiskUsage": "Höchste Festplattenauslastung",
       "topMemoryUsage": "Höchste Arbeitsspeicherauslastung",
@@ -436,7 +436,7 @@
         "unknownAge": "Alter unbekannt"
       },
       "backupStatus": {
-        "healthy": "Gesund",
+        "healthy": "Fehlerfrei",
         "warning": "Warnung",
         "critical": "Kritisch",
         "unknown": "Unbekannt",
@@ -462,7 +462,7 @@
         "identity_access_review": "Überprüfung von Identität und Zugriff",
         "performance": "Leistungsbericht",
         "security_compliance_posture": "Sicherheits- und Compliance-Status",
-        "software_inventory": "Software-Inventar",
+        "software_inventory": "Softwareinventar",
         "threat_detection_review": "Überprüfung der Bedrohungserkennung",
         "endpoint_management_review": "Endpunktverwaltungs-Bericht",
         "ticket_sla_attainment": "Ticket-SLA-Erfüllung",
@@ -485,14 +485,14 @@
         "opened": "Erkennungen gemeldet",
         "resolved": "Erkennungen behoben"
       },
-      "tryAgain": "Versuchen Sie es erneut",
+      "tryAgain": "Erneut versuchen",
       "values": {
         "no": "Nein",
         "yes": "Ja"
       },
       "viewModes": {
         "chart": "Diagramm",
-        "table": "Tisch"
+        "table": "Tabelle"
       },
       "endpointManagement": {
         "breezeWithoutIntune": "Breeze-Geräte ohne Registrierung",
@@ -583,7 +583,7 @@
       "allTypes": "Alle Typen",
       "allSchedules": "Alle Zeitpläne",
       "objects": "Berichte",
-      "never": "Niemals",
+      "never": "Nie",
       "notGeneratedYet": "Noch nicht erstellt",
       "success": {
         "generated": "Bericht „{{name}}“ erstellt.",
@@ -604,7 +604,7 @@
         "identity_access_review": "Überprüfung von Identität und Zugriff",
         "performance": "Leistungsbericht",
         "security_compliance_posture": "Sicherheits- und Compliance-Status",
-        "software_inventory": "Software-Inventar",
+        "software_inventory": "Softwareinventar",
         "threat_detection_review": "Überprüfung der Bedrohungserkennung",
         "endpoint_management_review": "Endpunktverwaltungs-Bericht",
         "ticket_sla_attainment": "Ticket-SLA-Erfüllung",
@@ -621,7 +621,7 @@
         "actions": "Aktionen",
         "completed": "Abgeschlossen",
         "report": "Bericht",
-        "started": "Begonnen",
+        "started": "Gestartet",
         "status": "Status",
         "organization": "Organisation"
       },
@@ -633,13 +633,13 @@
       },
       "status": {
         "completed": "abgeschlossen",
-        "failed": "gescheitert",
+        "failed": "fehlgeschlagen",
         "pending": "ausstehend",
         "running": "wird ausgeführt"
       },
       "table": {
         "actions": "Aktionen",
-        "format": "Formatieren",
+        "format": "Format",
         "lastGenerated": "Zuletzt generiert",
         "name": "Name",
         "schedule": "Zeitplan",
@@ -652,7 +652,7 @@
       },
       "templates": "Vorlagen",
       "title": "Berichte",
-      "tryAgain": "Versuchen Sie es erneut",
+      "tryAgain": "Erneut versuchen",
       "unknownReport": "Unbekannter Bericht",
       "partnerWideIncomplete": "Einige Berichte, die alle Organisationen umfassen, konnten nicht geladen werden. Diese Liste ist daher möglicherweise unvollständig. Wechseln Sie zu „Alle Organisationen“, um alle Berichte zu sehen.",
       "covers": {
@@ -765,7 +765,7 @@
           "owner": "Besitzer",
           "patch_level": "Patch-Level",
           "product_number": "Produktnummer",
-          "serial": "Seriell",
+          "serial": "Seriennummer",
           "site": "Standort",
           "status": "Status"
         },
@@ -932,7 +932,7 @@
         "high": "hoch",
         "medium": "mittel",
         "low": "niedrig",
-        "info": "Information"
+        "info": "Info"
       },
       "unappliedRules": {
         "title": "Der Filter dieses Berichts wurde nie angewendet",
@@ -990,7 +990,7 @@
         "identity_access_review": "Überprüfung von Identität und Zugriff",
         "performance": "Leistungsbericht",
         "security_compliance_posture": "Sicherheits- und Compliance-Status",
-        "software_inventory": "Software-Inventar",
+        "software_inventory": "Softwareinventar",
         "threat_detection_review": "Überprüfung der Bedrohungserkennung",
         "endpoint_management_review": "Endpunktverwaltungs-Bericht",
         "ticket_sla_attainment": "Ticket-SLA-Erfüllung",
@@ -1014,7 +1014,7 @@
         "defaultRange": "Standardbereich",
         "lastFullMonth": "Letzter voller Monat",
         "asOfRunDate": "Zum Zeitpunkt der Ausführung",
-        "format": "Formatieren"
+        "format": "Format"
       },
       "syncing": "Vorlagen werden synchronisiert...",
       "search": "Vorlagen und gespeicherte Berichte suchen",

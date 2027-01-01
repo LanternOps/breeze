@@ -101,8 +101,8 @@
     "sectionBilling": "Service & Abrechnung",
     "sectionAdministration": "Administration",
     "software": "Software",
-    "softwareInventory": "Software-Inventar",
-    "softwarePolicies": "Software-Richtlinien",
+    "softwareInventory": "Softwareinventar",
+    "softwarePolicies": "Softwarerichtlinien",
     "securityOverview": "Übersicht",
     "aiRisk": "KI-Governance",
     "deviceBackup": "Gerätesicherung",
@@ -399,7 +399,7 @@
         "device": "Gerät",
         "org": "Organisation",
         "ticket": "Vorgang",
-        "alert": "Alarm",
+        "alert": "Warnung",
         "site": "Standort",
         "page": "Seite"
       }
@@ -420,7 +420,7 @@
       "viewAll": "Alle anzeigen",
       "allClear": "Alles in Ordnung",
       "empty": "Keine aktiven Warnmeldungen im Gerätebestand",
-      "fallbackTitle": "Warnmeldung",
+      "fallbackTitle": "Warnung",
       "noDevicesTitle": "Noch keine Geräte melden Daten",
       "noDevicesHint": "Warnungen erscheinen, sobald ein Gerät registriert ist.",
       "noActiveAlerts": "Keine aktiven Warnungen",
@@ -529,7 +529,7 @@
     "vuln": {
       "title": "Schwachstellen",
       "criticalOpen": "Kritisch offen",
-      "kev": "Bekannt ausgenutzt",
+      "kev": "Bekanntermaßen ausgenutzt",
       "patchReady": "Patch verfügbar",
       "viewCritical": "Kritische CVEs anzeigen",
       "viewPatchReady": "CVEs mit verfügbarem Patch anzeigen",
@@ -788,7 +788,7 @@
       "reference": "Referenz",
       "submitted": "Eingereicht",
       "processesBy": "Bearbeitung bis",
-      "cancelling": "Wird storniert…",
+      "cancelling": "Wird abgebrochen…",
       "cancelRequest": "Löschanfrage stornieren",
       "cancelled": "Ihre Löschanfrage wurde storniert.",
       "errors": {
@@ -865,7 +865,7 @@
       "fleetView_one": "Flottenansicht · {{count}} Organisation",
       "fleetView_other": "Flottenansicht · {{count}} Organisationen",
       "noSelection": "Organisation auswählen",
-      "searchOrganizations": "Organisationen durchsuchen…",
+      "searchOrganizations": "Organisationen suchen…",
       "noMatches": "Keine passenden Organisationen",
       "legacyFilterNotice": "Die Organisationsfilterung folgt jetzt der Kopfzeilen-Auswahl.",
       "recent": "Zuletzt",
@@ -935,7 +935,7 @@
     "search": {
       "prompt": "Breeze durchsuchen",
       "placeholder": "Geräte, Tickets, Skripte, Warnmeldungen und Einstellungen durchsuchen…",
-      "searching": "Wird gesucht…",
+      "searching": "Suche läuft…",
       "startTyping": "Beginnen Sie mit der Eingabe, um Geräte, Tickets, Skripte, Warnmeldungen und Einstellungen zu durchsuchen.",
       "noResults": "Keine Ergebnisse gefunden. Versuchen Sie eine andere Suchanfrage.",
       "searchingIdentifiers": "Seriennummern und Adressen werden durchsucht…",
@@ -949,7 +949,7 @@
         "devices": "Geräte",
         "devices-by-identifier": "Geräte nach Adresse oder Seriennummer",
         "scripts": "Skripte",
-        "alerts": "Warnmeldungen",
+        "alerts": "Warnungen",
         "pages": "Seiten",
         "users": "Benutzer",
         "settings": "Einstellungen",
@@ -1017,7 +1017,7 @@
       "markRead": "Als gelesen markieren",
       "preferences": "Benachrichtigungseinstellungen",
       "types": {
-        "alert": "Warnmeldung",
+        "alert": "Warnung",
         "device": "Gerät",
         "script": "Skript",
         "automation": "Automatisierung",
@@ -1171,7 +1171,7 @@
         "consecutiveFailures": "{{count}} aufeinanderfolgender Fehler",
         "consecutiveFailures_plural": "{{count}} aufeinanderfolgende Fehler",
         "errors": {
-          "generic": "Ein Fehler ist aufgetreten",
+          "generic": "Es ist ein Fehler aufgetreten",
           "loadDetails": "Monitordetails konnten nicht geladen werden",
           "triggerCheck": "Prüfung konnte nicht ausgelöst werden"
         },
@@ -1328,7 +1328,7 @@
           "high": "Hoch",
           "medium": "Mittel",
           "low": "Niedrig",
-          "info": "Information"
+          "info": "Info"
         },
         "options": {
           "error": "Optionen konnten nicht aus dem PSA geladen werden",
@@ -1389,7 +1389,7 @@
           "apiKey": "API-Schlüssel",
           "apiToken": "API-Token oder -Schlüssel",
           "clientId": "Kunden-ID",
-          "clientSecret": "Client-Secret",
+          "clientSecret": "Client-Geheimnis",
           "companyId": "Firmen-ID",
           "connectionName": "Verbindungsname",
           "defaultQueue": "Standardprojekt oder -warteschlange",
@@ -1440,7 +1440,7 @@
         "sections": {
           "basicInformation": "Grundlegende Informationen",
           "connectionDetails": "Verbindungsdetails",
-          "credentials": "Zugangsdaten"
+          "credentials": "Anmeldedaten"
         },
         "testDirtyHint": "Zuerst speichern – der Test prüft die gespeicherten Zugangsdaten, nicht Ihre ungespeicherten Änderungen.",
         "testAfterSave": "Sie können die Verbindung nach dem Speichern unter „Bearbeiten“ testen.",
@@ -1504,7 +1504,7 @@
         "errors": {
           "deleteConnection": "Verbindung konnte nicht gelöscht werden",
           "fetchConnections": "PSA-Verbindungen konnten nicht abgerufen werden",
-          "generic": "Ein Fehler ist aufgetreten",
+          "generic": "Es ist ein Fehler aufgetreten",
           "saveConnection": "Verbindung konnte nicht gespeichert werden",
           "startSync": "Synchronisierung konnte nicht gestartet werden",
           "testFailed": "Test fehlgeschlagen",
@@ -1587,7 +1587,7 @@
           "create_outcome_unknown": "Erstellungsergebnis unbekannt",
           "rejected": "Abgelehnt",
           "failed": "Fehlgeschlagen",
-          "needs_attention": "Aufmerksamkeit erforderlich",
+          "needs_attention": "Erfordert Aufmerksamkeit",
           "handled": "Erledigt",
           "skipped_no_company": "Keine Firmenverknüpfung",
           "skipped_ambiguous_company": "Mehrdeutige Firmenverknüpfung",
@@ -1635,7 +1635,7 @@
         "authentication": {
           "bearer": {
             "description": "Ein statisches Token im Header senden.",
-            "title": "Inhabertoken"
+            "title": "Bearer-Token"
           },
           "hmac": {
             "description": "Anfragen mit einem gemeinsamen Geheimnis signieren.",
@@ -1724,7 +1724,7 @@
           }
         },
         "fields": {
-          "bearerToken": "Inhabertoken",
+          "bearerToken": "Bearer-Token",
           "endpointUrl": "Endpunkt-URL",
           "events": "Ereignisse",
           "jsonPreview": "JSON-Vorschau",
@@ -1808,7 +1808,7 @@
           "url": "URL"
         },
         "moreEvents": "+{{count}} mehr",
-        "notAvailable": "N/A",
+        "notAvailable": "k. A.",
         "searchPlaceholder": "Nach Name oder URL suchen",
         "successCount": "{{count}} Erfolg",
         "title": "Webhooks",
@@ -1817,15 +1817,15 @@
       "WebhooksPage": {
         "actions": {
           "createWebhook": "Erstellen Sie einen Webhook",
-          "deleting": "Löschen...",
+          "deleting": "Wird gelöscht...",
           "editWebhook": "Webhook bearbeiten",
           "newWebhook": "Neuer Webhook",
           "saveChanges": "Änderungen speichern",
           "testWebhook": "Testen Sie den Webhook",
-          "tryAgain": "Versuchen Sie es erneut"
+          "tryAgain": "Erneut versuchen"
         },
         "auth": {
-          "bearerToken": "Inhabertoken",
+          "bearerToken": "Bearer-Token",
           "header": "Kopfzeile: {{header}}",
           "hmacSignature": "HMAC-Signatur"
         },
@@ -1880,12 +1880,12 @@
         "status": {
           "active": "aktiv",
           "completed": "abgeschlossen",
-          "failed": "gescheitert",
+          "failed": "fehlgeschlagen",
           "cancelled": "abgebrochen",
           "error": "Fehler",
           "revoked": "widerrufen",
           "running": "wird ausgeführt",
-          "syncing": "Synchronisierung",
+          "syncing": "Wird synchronisiert",
           "pending": "ausstehend"
         },
         "consentSuccess": "Microsoft 365-Verbindung erfolgreich erstellt",
@@ -1923,7 +1923,7 @@
           "scope": "Umfang",
           "targetUsers": "Zielbenutzer",
           "jobId": "Job-ID",
-          "started": "Begonnen",
+          "started": "Gestartet",
           "completed": "Abgeschlossen",
           "transferred": "Übertragen",
           "nameOrSubject": "Name / Betreff",
@@ -1993,7 +1993,7 @@
         },
         "searchItemsPlaceholder": "Elemente suchen...",
         "filters": {
-          "allTypes": "Alle Arten",
+          "allTypes": "Alle Typen",
           "unknownType": "{{type}} (unbekannter Typ)"
         },
         "itemTypes": {
@@ -2085,7 +2085,7 @@
           "provider": "Anbieter",
           "grantAccess": "Zugriff gewähren",
           "confirm": "Bestätigen",
-          "credentials": "Anmeldeinformationen",
+          "credentials": "Anmeldedaten",
           "scope": "Umfang"
         },
         "title": "Cloud-Verbindung hinzufügen",
@@ -2165,7 +2165,7 @@
         "longTimer": "Zeiteintrag gespeichert. Der Timer lief {{duration}}. Falls Sie früher aufgehört haben, korrigieren Sie das Ende.",
         "openEntry": "Eintrag öffnen",
         "descriptionPlaceholder": "Woran haben Sie gearbeitet?",
-        "billable": "Abrechnungsfähig",
+        "billable": "Abrechenbar",
         "stopAndSave": "Stoppen und speichern"
       },
       "TimesheetPage": {
@@ -2242,7 +2242,7 @@
         "unapprove": "Nicht genehmigen",
         "billableDuration": "· {{duration}} abrechenbar",
         "noEntries": "Keine Einträge",
-        "billable": "Abrechnungsfähig",
+        "billable": "Abrechenbar",
         "rate": "Bewerten",
         "selectDay": "Alle vom {{day}} auswählen",
         "selectWeek": "Alle Einträge der Woche auswählen, die genehmigt werden können",
@@ -2335,7 +2335,7 @@
         "oidBrowserMore": "{{shown}} von {{count}} OIDs werden angezeigt. Grenzen Sie die Suche ein, um die anderen zu finden.",
         "noDescriptionProvided": "Keine Beschreibung angegeben.",
         "validatingOids": "OIDs werden validiert...",
-        "saving": "Speichern...",
+        "saving": "Wird gespeichert...",
         "saveTemplate": "Vorlage speichern",
         "saved": "Vorlage „{{name}}“ gespeichert",
         "builtInReadOnly": "Integrierte Vorlagen können nicht geändert werden. Erstellen Sie eine Kopie, um sie anzupassen.",
@@ -2362,14 +2362,14 @@
         "toasts": {
           "templateDeleted": "Vorlage „{{name}}“ gelöscht"
         },
-        "builtIn": "Eingebaut",
+        "builtIn": "Integriert",
         "custom": "Benutzerdefiniert",
         "source": "Herkunft",
         "builtInNote": "Integrierte Vorlagen können nicht geändert oder gelöscht werden. Öffnen Sie eine, um zu sehen, was sie ausliest.",
         "object": "SNMP-Vorlagen",
         "searchPlaceholder": "Nach Name, Anbieter oder Gerätetyp suchen",
         "filterNotHere": "Diese Liste lässt sich nur nach jeweils einer Herkunft filtern.",
-        "title": "SNMP Vorlagen",
+        "title": "SNMP-Vorlagen",
         "templatesAvailable": "{{count}} Vorlagen verfügbar",
         "addTemplate": "Vorlage hinzufügen",
         "vendor": "Anbieter",
@@ -2400,7 +2400,7 @@
       "MonitoringPage": {
         "tabs": {
           "assets": "Assets",
-          "templates": "SNMP Vorlagen",
+          "templates": "SNMP-Vorlagen",
           "results": "Ergebnisse"
         },
         "title": "Netzwerk",
@@ -2430,7 +2430,7 @@
         "aiFleetActions": "KI-Flottenaktionen",
         "aiFleetActionsHint": "Klicken, um Breeze AI zu fragen",
         "quickActions": {
-          "checkCompliance": "Überprüfen Sie die Einhaltung",
+          "checkCompliance": "Compliance prüfen",
           "activeDeployments": "Aktive Bereitstellungen",
           "criticalPatches": "Kritische Patches",
           "alertOverview": "Alarmübersicht",
@@ -2484,7 +2484,7 @@
         "deviceCount_one": "{{count}} Gerät",
         "deviceCount_other": "{{count}} Geräte",
         "showing": "{{shown}} von {{total}} werden angezeigt",
-        "loadMore": "Weitere laden",
+        "loadMore": "Mehr laden",
         "empty": {
           "title": "Die Flotte ist sauber",
           "orgTitle": "{{name}} hat keine Befunde",
@@ -2521,7 +2521,7 @@
         "runCounts": "{{succeeded}} erfolgreich, {{failed}} fehlgeschlagen, {{skipped}} übersprungen von {{targets}} Zielen",
         "runStatuses": {
           "queued": "In Warteschlange",
-          "running": "Läuft",
+          "running": "Wird ausgeführt",
           "partial": "Teilweise",
           "succeeded": "Erfolgreich",
           "failed": "Fehlgeschlagen",
@@ -2709,7 +2709,7 @@
         "tabs": {
           "overview": "Übersicht",
           "timeline": "Zeitleiste",
-          "evidence": "Beweise"
+          "evidence": "Nachweise"
         },
         "status": {
           "detected": "Erkannt",
@@ -2831,9 +2831,9 @@
         "sourcePlaceholder": "z.B. Kernel",
         "start": "Starten",
         "end": "Ende",
-        "rows": "Reihen",
+        "rows": "Zeilen",
         "levels": {
-          "info": "Infos",
+          "info": "Info",
           "warning": "Warnung",
           "error": "Fehler",
           "critical": "Kritisch"
@@ -2897,7 +2897,7 @@
         "savedQuery": "Gespeicherte Abfrage",
         "exportCsv": "CSV exportieren",
         "resultsTitle": "Suchergebnisse",
-        "loading": "Laden...",
+        "loading": "Wird geladen...",
         "resultsCount": "{{shown}} angezeigt von {{total}} insgesamt",
         "resultsCountWithoutTotal": "{{shown}} angezeigt",
         "table": {
@@ -2907,7 +2907,7 @@
           "message": "Nachricht",
           "eventId": "Ereignis-ID"
         },
-        "unknownSite": "Unbekannte Seite",
+        "unknownSite": "Unbekannter Standort",
         "empty": "Keine Protokolle stimmten mit den aktuellen Filtern überein.",
         "timeRange": "Zeitraum",
         "endIsNow": "Jetzt, bis Sie ein Ende festlegen",
@@ -2936,7 +2936,7 @@
         "loading": "Autorisierungsanfrage wird geladen…",
         "signInTitle": "Melden Sie sich an, um fortzufahren",
         "signInDescription": "Sie müssen sich bei Ihrem Breeze-Konto anmelden, bevor Sie diese Verbindung autorisieren.",
-        "signInAction": "Melden Sie sich an",
+        "signInAction": "Anmelden",
         "redirectLoopTitle": "Wir können Sie nicht anmelden",
         "redirectLoopDescription": "Ihr Browser hat Sie ohne Anmelde-Cookie hierher zurückgeschickt. Cookies oder Standort-Speicher von Drittanbietern können blockiert werden. Lassen Sie Cookies für diese Standort zu und versuchen Sie es erneut, oder kehren Sie zu Ihrem MCP-Client zurück und beginnen Sie von vorne.",
         "expiredTitle": "Autorisierungsanfrage abgelaufen",
@@ -2952,7 +2952,7 @@
         "callbackLabel": "Der Autorisierungscode wird gesendet an:",
         "missingRedirectTitle": "Das Rückrufziel kann nicht überprüft werden",
         "missingRedirectDescription": "Diese Autorisierungsanfrage enthielt kein Rückrufziel und kann daher nicht sicher genehmigt werden. Kehren Sie zu Ihrem MCP-Client zurück und starten Sie die Verbindung erneut.",
-        "approving": "Genehmigen…",
+        "approving": "Wird genehmigt…",
         "approve": "Genehmigen",
         "deny": "Ablehnen",
         "mfaNextStep": "Melden Sie sich zum Genehmigen erneut mit Ihrem zweiten Faktor an oder richten Sie zuerst einen ein:",
@@ -3001,7 +3001,7 @@
         },
         "fallbackOrganization": "Organisation {{index}}",
         "loading": "Organisationen werden geladen…",
-        "tryAgain": "Versuchen Sie es erneut",
+        "tryAgain": "Erneut versuchen",
         "title": "Partnerübersicht",
         "description": "Geräte, offene Warnungen, Sicherheitsbewertung und Abrechnung der von Ihnen verwalteten Organisationen.",
         "manageOrganizations": "Organisationen verwalten",
@@ -3107,7 +3107,7 @@
           "edited": "bearbeitet",
           "rejected": "abgelehnt",
           "executed": "ausgeführt",
-          "failed": "gescheitert"
+          "failed": "fehlgeschlagen"
         },
         "statusLine": "Status: {{status}}",
         "executionPreview": "Ausführungsvorschau",
@@ -3124,7 +3124,7 @@
         "reject": "Ablehnen",
         "execute": "Ausführen",
         "requestApprovalTitle": "Fordern Sie vor der Ausführung eine Genehmigung im Wert von PAM an",
-        "requesting": "Anfrage...",
+        "requesting": "Wird angefordert...",
         "requestApproval": "Bitte um Genehmigung",
         "waitingApprovalTitle": "Warten auf PAM-Genehmigung",
         "approvalPending": "Genehmigung steht aus",
@@ -3224,7 +3224,7 @@
         "subjectPlaceholder": "Kurze Beschreibung",
         "message": "Nachricht",
         "messagePlaceholder": "Wobei können wir helfen?",
-        "sending": "Senden…",
+        "sending": "Wird gesendet…",
         "send": "Senden"
       }
     },
@@ -3385,7 +3385,7 @@
       "record": "Erfolgsbilanz",
       "rate": "Erfolgsquote",
       "scope": "Geltungsbereich",
-      "os": "BS",
+      "os": "OS",
       "condition": "Bedingung",
       "lastVerified": "Zuletzt verifiziert",
       "status": "Status",
@@ -3497,7 +3497,7 @@
       "about": "Über {{column}}",
       "moveUp": "{{column}} nach oben verschieben",
       "moveDown": "{{column}} nach unten verschieben",
-      "reset": "Auf Standard zurücksetzen"
+      "reset": "Auf Standardwerte zurücksetzen"
     },
     "pager": {
       "label": "Seitennavigation",

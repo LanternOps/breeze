@@ -33,7 +33,7 @@
       "monitoring": "Überwachung und Analyse",
       "remote": "Fernzugriff und Fernsteuerung",
       "integrations": "Integrationen",
-      "ticketing": "Ticketverwaltung",
+      "ticketing": "Ticketing",
       "billing": "Abrechnung",
       "aiGovernance": "KI-Governance",
       "other": "Sonstiges"
@@ -54,7 +54,7 @@
   },
   "aiRiskAiRiskDashboard": {
     "aiRiskEngine": "KI-Governance",
-    "analytics": "Analytik",
+    "analytics": "Analysen",
     "approvals": "Zulassungen",
     "denials": "Ablehnungen",
     "discovery": "Tool-Erkennung",
@@ -95,7 +95,7 @@
   "aiRiskToolDiscovery": {
     "title": "Tool-Erkennung",
     "description": "So findet Breeze AI Tools über die Tool-Suche und wie seine Tool-Aufrufe enden.",
-    "turns": "Durchläufe",
+    "turns": "Dialogrunden",
     "searches": "Tool-Suchen",
     "searchesPerTurn": "Suchen pro Durchlauf",
     "searchesPerTurnValue": "p50 {{p50}} · p90 {{p90}}",
@@ -175,7 +175,7 @@
     "ruleCount_other": "{{count}} Regeln",
     "t": "T{{tier}}",
     "tier": "Stufe",
-    "tool": "Werkzeug",
+    "tool": "Tool",
     "window": "Fenster"
   },
   "aiRiskRejectionDenialLog": {
@@ -195,7 +195,7 @@
     "session": "Sitzung",
     "status": "Status",
     "timestamp": "Zeitstempel",
-    "tool": "Werkzeug"
+    "tool": "Tool"
   },
   "aiRiskTierOverviewMatrix": {
     "filterTools": "Filterwerkzeuge...",
@@ -228,7 +228,7 @@
     "days_other": "{{countLabel}} Tage",
     "unnamed_one": "{{countLabel}} weiterer Administrator, dessen Namen das Gerät nicht gesendet hat.",
     "unnamed_other": "{{countLabel}} weitere Administratoren, deren Namen das Gerät nicht gesendet hat.",
-    "builtIn": "Eingebaut",
+    "builtIn": "Integriert",
     "custom": "Benutzerdefiniert",
     "default": "Standard",
     "defaultAccts": "Standardkonten",
@@ -245,7 +245,7 @@
     "passwordAge": "Passwortalter",
     "privilegedAccountReviewAcrossAllDevices": "Überprüfung privilegierter Konten auf allen Geräten",
     "searchDevicesOrUsers": "Geräte oder Benutzer suchen...",
-    "stale": "Abgestanden",
+    "stale": "Veraltet",
     "staleAccts": "Veraltete Konten",
     "totalAdmins": "Gesamtzahl der Administratoren",
     "totalDevices": "Gesamtzahl der Geräte",
@@ -305,7 +305,7 @@
     "loadFailed": "Der Sicherheitsstatus dieses Geräts konnte nicht geladen werden",
     "noDeviceSecurityDataAvailable": "Keine Gerätesicherheitsdaten verfügbar.",
     "policyEnforced": "Richtlinie durchgesetzt",
-    "quickScan": "Schneller Scan",
+    "quickScan": "Schnellscan",
     "realTimeProtection": "Echtzeitschutz",
     "reviewThreats": "Überprüfen Sie Bedrohungen",
     "running": "Wird ausgeführt",
@@ -351,7 +351,7 @@
     "statuses": {
       "open": "Offen",
       "in_progress": "In Bearbeitung",
-      "mitigated": "Eingedämmt",
+      "mitigated": "Entschärft",
       "resolved": "Behoben",
       "false_positive": "Fehlalarm",
       "dismissed": "Verworfen",
@@ -486,7 +486,7 @@
     "volume": "Volume",
     "windows": "Windows",
     "yes": "Ja",
-    "details": "Einzelheiten"
+    "details": "Details"
   },
   "securityFirewallPage": {
     "coverage": "Abdeckung",
@@ -551,7 +551,7 @@
     "status": "Status",
     "totalDevices": "Gesamtzahl der Geräte",
     "windows": "Windows",
-    "details": "Einzelheiten",
+    "details": "Details",
     "unknown": "Unbekannt"
   },
   "securityRecommendationsPage": {
@@ -575,7 +575,7 @@
     "reopen": "Wieder öffnen",
     "reopenDone": "„{{title}}“ ist für {{org}} wieder offen.",
     "reopensOnReading": "Eine erledigte Empfehlung wird wieder geöffnet, wenn ein späterer Messwert das Problem noch zeigt. Eine verworfene bleibt verworfen, bis Sie sie wieder öffnen.",
-    "next": "Als nächstes",
+    "next": "Weiter",
     "loadFailed": "Die Empfehlungen konnten nicht geladen werden",
     "urgentCountFailed": "Die offenen kritischen und hohen Empfehlungen konnten nicht gezählt werden.",
     "notMeasuredTitle": "Noch keine Daten",
@@ -601,7 +601,7 @@
     },
     "pageOf": "Seite {{page}} von {{totalPages}}",
     "passwordPolicy": "Passwortrichtlinie",
-    "patchCompliance": "Patch-Konformität",
+    "patchCompliance": "Patch-Compliance",
     "previous": "Zurück",
     "prioritizedRemediationGuidance": "Priorisierte Anleitung zur Behebung",
     "securityRecommendations": "Sicherheitsempfehlungen",
@@ -735,7 +735,7 @@
     "realTimeProtection": "Echtzeitschutz",
     "refresh": "Aktualisieren",
     "remediationGuidance": "Anleitung zur Behebung",
-    "retry": "Versuchen Sie es noch einmal",
+    "retry": "Erneut versuchen",
     "scoreMovementOverTime": "Score-Bewegung im Laufe der Zeit",
     "security": "Sicherheit",
     "securityDataCouldNotBeLoaded": "Sicherheitsdaten konnten nicht geladen werden. Überprüfen Sie Ihre Verbindung und versuchen Sie es erneut.",
@@ -809,7 +809,7 @@
     "realTimeProtection": "Echtzeitschutz",
     "sat": "Sa",
     "savePolicy": "Richtlinie speichern",
-    "saving": "Speichern...",
+    "saving": "Wird gespeichert...",
     "scanNewAndModifiedFilesContinuously": "Scannen Sie kontinuierlich neue und geänderte Dateien.",
     "scheduledScans": "Geplante Scans",
     "scope": "Umfang",
@@ -852,7 +852,7 @@
     "multiSelect": "Mehrfachauswahl",
     "noActiveScans": "Keine aktiven Scans.",
     "noScanHistoryYet": "Noch kein Scanverlauf.",
-    "quickScan": "Schneller Scan",
+    "quickScan": "Schnellscan",
     "scanClean": "Sauber",
     "scanHistory": "Scanverlauf",
     "scanHistoryUnavailable": "Der Scanverlauf konnte nicht geladen werden.",
@@ -874,7 +874,7 @@
     "startScan": "Scan starten",
     "startScansWatchProgressAndReviewScan": "Starten Sie Scans, beobachten Sie den Fortschritt und überprüfen Sie den Scanverlauf auf allen Geräten.",
     "started": "Begonnen {{time}}",
-    "startedColumn": "Begonnen",
+    "startedColumn": "Gestartet",
     "status": "Status: {{status}}",
     "status2": "Status",
     "type": "Typ",
@@ -1005,7 +1005,7 @@
       "ruleName": "Regel",
       "ruleSet": "Regelsatz",
       "ruleSetMissing": "Regelsatz nicht mehr verfügbar",
-      "tags": "Schlagwörter",
+      "tags": "Tags",
       "matchedStrings": "Gefundene Zeichenfolgen",
       "noMatchedStrings": "Es wurden keine gefundenen Zeichenfolgen gemeldet.",
       "sha256": "SHA-256 der Datei",
@@ -1055,7 +1055,7 @@
     "firewall": "Firewall",
     "overall": "Insgesamt",
     "passwordPolicy": "Passwortrichtlinie",
-    "patchCompliance": "Patch-Konformität",
+    "patchCompliance": "Patch-Compliance",
     "previousScore": "Vorheriger Punktestand",
     "scoreMovementOverTime": "Score-Bewegung im Laufe der Zeit",
     "compare": {
@@ -1082,7 +1082,7 @@
     "failedToLoadUserRiskDetail": "Die Risikodetails des Benutzers konnten nicht geladen werden",
     "failedToLoadUserRiskEvaluation": "Die Risikobewertung des Benutzers konnte nicht geladen werden",
     "failedToLoadUserRiskScores": "Benutzerrisikobewertungen konnten nicht geladen werden",
-    "falsePositive": "Falsch positiv",
+    "falsePositive": "Fehlalarm",
     "falsePositiveLabelSaved": "Label „Falsch positiv“ für {{name}} gespeichert",
     "labels": "Etiketten",
     "loadingEvidence": "Beweise werden geladen",
@@ -1107,7 +1107,7 @@
     "refresh": "Aktualisieren",
     "refreshing": "Wird aktualisiert",
     "repeatSignalUsers": "Wiederholen Sie Signalbenutzer",
-    "retry": "Versuchen Sie es noch einmal",
+    "retry": "Erneut versuchen",
     "reviewUserRiskScoresEvidenceAnd": "Überprüfen Sie die Risikobewertungen der Benutzer, die zugrunde liegenden Nachweise und Ihre Bewertungsbezeichnungen.",
     "scoreImpact": "{{value}} Schlag",
     "scoreBand": "Wert {{from}} bis {{to}}",
@@ -1179,7 +1179,7 @@
     "loadFailed": "Die Bedrohungen konnten nicht geladen werden",
     "malware": "Schadsoftware",
     "matchingFilters": "Passend zu den Filtern",
-    "next": "Als nächstes",
+    "next": "Weiter",
     "noThreatsFound": "Keine Bedrohungen gefunden.",
     "notCountedForDevice": "Für ein einzelnes Gerät nicht gezählt",
     "openThreat": "Bedrohung öffnen",
@@ -1245,7 +1245,7 @@
       "to": "Zu"
     },
     "actions": {
-      "exporting": "Exportieren…",
+      "exporting": "Wird exportiert…",
       "exportCsv": "CSV exportieren"
     },
     "table": {
@@ -1418,7 +1418,7 @@
     },
     "actions": {
       "createRule": "Regel aus dieser Anfrage erstellen…",
-      "submitting": "Einreichen…",
+      "submitting": "Wird gesendet…",
       "approveElevation": "Rechteerhöhung genehmigen",
       "denyRequest": "Anfrage ablehnen"
     },
@@ -1525,7 +1525,7 @@
     "fields": {
       "signer": "Unterzeichner",
       "signerGroup": "Unterzeichnergruppe",
-      "sha256Hash": "SHA-256 Hash",
+      "sha256Hash": "SHA-256-Hash",
       "pathGlob": "Pfadglobus",
       "parentImage": "Elternbild",
       "commandLine": "Befehlszeile",
@@ -1554,7 +1554,7 @@
     },
     "preview": {
       "title": "Vorschau auf aktuelle Anfragen",
-      "previewing": "Vorschau...",
+      "previewing": "Vorschau wird geladen...",
       "action": "Vorschau der Spiele",
       "matchedPrefix": "Hätte gepasst",
       "matchedSuffix": "von {{totalScanned}} Anfragen in den letzten {{windowDays}} Tagen",
@@ -1762,7 +1762,7 @@
       "devicesHelp": "Wählen Sie die zu scannenden Geräte aus."
     },
     "actions": {
-      "creating": "Erstellen...",
+      "creating": "Wird erstellt...",
       "createScan": "Scan erstellen"
     }
   },
@@ -1808,7 +1808,7 @@
       "type": "Typ",
       "pattern": "Muster",
       "risk": "Risiko",
-      "confidence": "Vertrauen",
+      "confidence": "Konfidenz",
       "status": "Status",
       "device": "Gerät",
       "lastSeen": "Zuletzt gesehen"
@@ -1866,7 +1866,7 @@
     "description": "Geplante Scans laufen nur über die Richtlinien auf dieser Seite. Die Einstellungen für sensible Daten in einer Konfigurationsrichtlinie starten keinen Scan.",
     "actions": {
       "newPolicy": "Neue Richtlinie",
-      "saving": "Speichern...",
+      "saving": "Wird gespeichert...",
       "update": "Aktualisieren"
     },
     "access": {
@@ -1937,7 +1937,7 @@
       "leftOut_other": "{{formatted}} Befunde werden ausgelassen: Sie warten bereits auf diese Aktion."
     },
     "actions": {
-      "processing": "Verarbeitung...",
+      "processing": "Wird verarbeitet...",
       "continue": "Weiter",
       "confirmSecureDelete": "Sicheres Löschen bestätigen"
     },
@@ -1980,7 +1980,7 @@
       "device": "Gerät",
       "status": "Status",
       "findings": "Befunde",
-      "started": "Begonnen",
+      "started": "Gestartet",
       "duration": "Dauer"
     },
     "detail": {
@@ -2092,7 +2092,7 @@
     },
     "actions": {
       "cancel": "Abbrechen",
-      "adding": "Hinzufügen…",
+      "adding": "Wird hinzugefügt…",
       "addIntegration": "Integration hinzufügen"
     },
     "messages": {
@@ -2128,7 +2128,7 @@
     "noIntegrations": "Keine Integrationen konfiguriert. Fügen Sie zunächst eine auf der Registerkarte „Integrationen“ hinzu.",
     "actions": {
       "cancel": "Abbrechen",
-      "creating": "Erstellen…",
+      "creating": "Wird erstellt…",
       "createPolicy": "Richtlinie erstellen"
     },
     "messages": {
@@ -2141,7 +2141,7 @@
     }
   },
   "dnsSecurityDnsSecurityPage": {
-    "title": "DNS Sicherheit",
+    "title": "DNS-Sicherheit",
     "description": "DNS Filterintegrationen, Sperrlisten-/Zulassungslistenrichtlinien und Bedrohungsereignisse in Umbrella, Cloudflare Gateway, DNSFilter, Pi-hole und AdGuard Home.",
     "tabs": {
       "overview": "Übersicht",
@@ -2165,7 +2165,7 @@
     "stats": {
       "totalQueries": "Gesamtzahl der Abfragen",
       "blocked": "Blockiert",
-      "allowed": "Erlaubt",
+      "allowed": "Zugelassen",
       "redirected": "Umgeleitet",
       "notStored": "Nicht gespeichert"
     },
@@ -2174,7 +2174,7 @@
       "search": "Ereignisse, deren Domain {{domain}} enthält, auch längere Namen",
       "empty": "Im aktuellen Fenster sind keine blockierten Domänen vorhanden."
     },
-    "loading": "Laden…",
+    "loading": "Wird geladen…",
     "allowedTraffic": {
       "none": "Zugelassene Anfragen werden für diese Integrationen nicht gespeichert, daher werden nur blockierte und umgeleitete Anfragen gezählt. Um sie zu zählen, aktivieren Sie „Zugelassenen Datenverkehr speichern“ in den Einstellungen für gespeicherte Daten einer Integration.",
       "some": "Zugelassene Anfragen werden nur für einige Integrationen gespeichert, daher ist die Anzahl der zugelassenen Anfragen unvollständig."
@@ -2227,7 +2227,7 @@
     "lastSyncFailedSuffix": "– gescheitert",
     "lastSyncPartialSuffix": " – holt auf",
     "lastSyncTruncatedSuffix": " – einige Ereignisse nicht abgerufen",
-    "never": "Niemals",
+    "never": "Nie",
     "deletingInBackground": "Wird gelöscht…"
   },
   "dnsSecurityEditDnsRetentionModal": {
@@ -2268,7 +2268,7 @@
     "title": "Richtlinien blockieren/zulassen",
     "actions": {
       "newPolicy": "Neue Richtlinie",
-      "hide": "Verstecken",
+      "hide": "Ausblenden",
       "editDomains": "Domänen bearbeiten",
       "showDomains": "Domains anzeigen",
       "removeDomain": "Entfernen Sie {{domain}}",
@@ -2284,7 +2284,7 @@
       "description": "Erstellen Sie eine Sperrliste oder Zulassungsliste, die mit einer Ihrer DNS-Integrationen verknüpft ist."
     },
     "policyTypes": {
-      "blocklist": "Blockliste",
+      "blocklist": "Sperrliste",
       "allowlist": "Zulassungsliste"
     },
     "domainCount_one": "{{count}} Domain",
@@ -2325,7 +2325,7 @@
       "loadFailed": "Ereignisse konnten nicht geladen werden",
       "loadMoreFailed": "Weitere Ereignisse konnten nicht geladen werden."
     },
-    "loading": "Laden…",
+    "loading": "Wird geladen…",
     "eventCount_one": "{{shown}} von {{total}} Ereignis",
     "eventCount_other": "{{shown}} von {{total}} Ereignissen",
     "blockedEventCount_one": "{{shown}} von {{total}} blockiertem Ereignis",
@@ -2344,7 +2344,7 @@
       "domain": "Domain enthält",
       "actions": {
         "blocked": "Blockiert",
-        "allowed": "Erlaubt",
+        "allowed": "Zugelassen",
         "redirected": "Umgeleitet",
         "all": "Alle Aktionen"
       },
@@ -2370,7 +2370,7 @@
       "allow": "{{domain}} erlauben",
       "block": "{{domain}} blockieren",
       "button": {
-        "allow": "Erlauben",
+        "allow": "Zulassen",
         "block": "Blockieren"
       },
       "confirm": {
@@ -2590,7 +2590,7 @@
     "hours": "Stunden",
     "actions": {
       "cancel": "Abbrechen",
-      "saving": "Speichern...",
+      "saving": "Wird gespeichert...",
       "save": "Speichern"
     },
     "ownership": {
@@ -2648,7 +2648,7 @@
     },
     "status": {
       "pending_approval": "Ausstehende Genehmigung",
-      "queued": "In der Warteschlange",
+      "queued": "In Warteschlange",
       "in_progress": "In Bearbeitung",
       "completed": "Abgeschlossen",
       "failed": "Fehlgeschlagen",
@@ -2903,7 +2903,7 @@
     },
     "loading": "Compliance-Ergebnisse werden geladen...",
     "actions": {
-      "tryAgain": "Versuchen Sie es erneut"
+      "tryAgain": "Erneut versuchen"
     },
     "empty": {
       "title": "Keine Compliance-Ergebnisse",
@@ -3179,7 +3179,7 @@
       },
       "steps": {
         "scope": "Bereich",
-        "type": "Scan-Typ",
+        "type": "Scantyp",
         "duration": "Dauer",
         "preview": "Vorschau",
         "confirm": "Bestätigen"
@@ -3200,7 +3200,7 @@
         "sitesSelected": "Ausgewählte Standorte: {{selected}}"
       },
       "type": {
-        "label": "Scan-Typ",
+        "label": "Scantyp",
         "quick": "Schnell",
         "full": "Vollständig",
         "custom": "Eigene Pfade",
@@ -3241,7 +3241,7 @@
         "origin": "Gestartet über",
         "progress": "Fortschritt",
         "skipped": "Übersprungen",
-        "degraded": "Eingeschränkt",
+        "degraded": "Beeinträchtigt",
         "threats": "Bedrohungen",
         "created": "Erstellt",
         "state": "Status"
@@ -3260,7 +3260,7 @@
       },
       "scanType": {
         "quick": "Schnellscan",
-        "full": "Vollscan",
+        "full": "Vollständiger Scan",
         "custom": "Eigene Pfade"
       }
     }
@@ -3389,7 +3389,7 @@
       "columns": {
         "name": "Regel",
         "severity": "Schweregrad",
-        "tags": "Schlagwörter",
+        "tags": "Tags",
         "state": "Zustand"
       },
       "viewSource": "Quelltext anzeigen",
@@ -3410,7 +3410,7 @@
       "name": "Regelname",
       "nameHelp": "Buchstaben, Ziffern und Unterstriche; beginnt mit einem Buchstaben oder Unterstrich (max. 128).",
       "severity": "Schweregrad",
-      "tags": "Schlagwörter",
+      "tags": "Tags",
       "tagsHelp": "Durch Kommas getrennt, z. B. ransomware, advisory-42",
       "enabled": "Aktiviert",
       "source": "YARA-Quelltext",
@@ -3477,11 +3477,11 @@
       "open": "Offen",
       "remediated": "Behoben",
       "accepted": "Akzeptiert",
-      "falsePositive": "Falsch positiv"
+      "falsePositive": "Fehlalarm"
     },
     "scanStatus": {
       "queued": "In Warteschlange",
-      "running": "Läuft",
+      "running": "Wird ausgeführt",
       "completed": "Abgeschlossen",
       "failed": "Fehlgeschlagen",
       "cancelled": "Abgebrochen"
@@ -3560,7 +3560,7 @@
       "declining": "Verschlechtert sich"
     },
     "scanStatus": {
-      "queued": "In der Warteschlange",
+      "queued": "In Warteschlange",
       "waitingForDevice": "Warten auf das Gerät"
     }
   },

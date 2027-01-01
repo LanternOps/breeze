@@ -131,7 +131,7 @@
       "high": "Hoch",
       "medium": "Mittel",
       "low": "Niedrig",
-      "info": "Infos"
+      "info": "Info"
     },
     "failure": {
       "stop": {
@@ -168,7 +168,7 @@
       "name": "Name des Auftrags",
       "cronExpression": "Cron-Ausdruck",
       "eventType": "Ereignistyp",
-      "webhookUrl": "Webhook URL",
+      "webhookUrl": "Webhook-URL",
       "webhookSecret": "Webhook-Geheimnis (optional)",
       "mode": "Modus",
       "script": "Skript",
@@ -197,7 +197,7 @@
       "description": "Beschreiben Sie, was diese Automatisierung bewirkt ...",
       "webhookSecret": "Für die automatische Generierung leer lassen",
       "value": "Wert",
-      "selectScript": "Wählen Sie ein Skript aus...",
+      "selectScript": "Skript auswählen...",
       "selectChannel": "Wählen Sie einen Kanal...",
       "alertMessage": "Warnmeldung",
       "selectSoftware": "Software auswählen..."
@@ -269,7 +269,7 @@
     },
     "headers": {
       "trigger": "Auslöser",
-      "lastRun": "Letzter Lauf"
+      "lastRun": "Letzte Ausführung"
     },
     "empty": "Hier gibt es noch keine Aufträge.",
     "read": {
@@ -289,7 +289,7 @@
     "managedByAgent": "Von KI-Agent verwaltet",
     "managedByAgentHint": "Dieser Auftrag wird von seinem KI-Agenten gepflegt. Konfigurieren Sie stattdessen den Agenten.",
     "runDisabled": "Dieser Auftrag ist deaktiviert. Aktivieren Sie ihn, um ihn auszuführen.",
-    "never": "Niemals",
+    "never": "Nie",
     "actions": {
       "runHistory": "Ausführungsverlauf",
       "runNowNamed": "„{{name}}“ jetzt ausführen",
@@ -352,7 +352,7 @@
       "triggerLoadedOnly": "Der Trigger-Filter gilt für die bisher geladenen Ausführungen. Lade mehr, um ältere Ausführungen zu durchsuchen."
     },
     "status": {
-      "success": "Erfolg",
+      "success": "Erfolgreich",
       "failed": "Fehlgeschlagen",
       "partial": "Teilweise",
       "running": "Wird ausgeführt",
@@ -571,7 +571,7 @@
     "searchPlaceholder": "Diese Seite durchsuchen …",
     "filters": {
       "allStatus": "Alle Status",
-      "allTime": "Alle Zeit",
+      "allTime": "Gesamter Zeitraum",
       "lastHour": "Letzte Stunde",
       "lastDay": "Letzte 24 Stunden",
       "lastWeek": "Letzte 7 Tage",
@@ -597,7 +597,7 @@
     },
     "headers": {
       "script": "Skript",
-      "started": "Begonnen",
+      "started": "Gestartet",
       "completed": "Abgeschlossen",
       "duration": "Dauer",
       "exitCode": "Exit-Code",
@@ -746,7 +746,7 @@
     "object": "Skript",
     "actions": {
       "backToScripts": "Zurück zu Skripten",
-      "executionHistory": "Ausführungsgeschichte",
+      "executionHistory": "Ausführungsverlauf",
       "duplicate": "Duplizieren",
       "run": "Auf Geräten ausführen",
       "create": "Skript erstellen",
@@ -789,13 +789,13 @@
       "userDescription": "Wird im Kontext des aktuell angemeldeten Benutzers ausgeführt, wenn ein Benutzerhelfer verbunden ist."
     },
     "sections": {
-      "selectDevices": "Wählen Sie Geräte aus"
+      "selectDevices": "Geräte auswählen"
     },
     "actions": {
       "selectAllOnline": "Wählen Sie alles online aus",
       "clear": "Löschen ({{count}})",
       "advancedFilters": "Erweiterte Filter",
-      "executing": "Ausführen...",
+      "executing": "Wird ausgeführt...",
       "started": "Begonnen!",
       "queued": "In Warteschlange",
       "reviewResult": "Ergebnis prüfen",
@@ -839,7 +839,7 @@
       "submitting": "Übermittlung an {{count}} Geräte...",
       "submitted": "An {{count}} Geräte übermittelt",
       "admitted": "{{admitted}} von {{count}} Geräten zur Warteschlange zugelassen",
-      "submittingTarget": "Wird übermittelt"
+      "submittingTarget": "Wird gesendet"
     },
     "admission": {
       "allAdmitted": "Alle ausgewählten Geräte wurden zugelassen und in die Warteschlange gestellt.",
@@ -965,7 +965,7 @@
       "script": "Skript",
       "executions": "Ausführungen"
     },
-    "title": "Ausführungsgeschichte",
+    "title": "Ausführungsverlauf",
     "fields": {
       "language": "Sprache",
       "category": "Kategorie",
@@ -1007,7 +1007,7 @@
       "description": "Ändern Sie, welche Organisationen dieses Skript sehen und ausführen können. „Alle meine Organisationen“ macht es partnerweit.",
       "partner": "Alle meine Organisationen",
       "organization": "Eine bestimmte Organisation",
-      "selectOrganization": "Wählen Sie eine Organisation aus",
+      "selectOrganization": "Organisation auswählen",
       "requiresFullPartnerAccess": "Erfordert vollen Partner-Organisationszugriff. Wenden Sie sich an einen Partner-Administrator mit Zugriff auf alle Organisationen.",
       "partnerWideReadOnly": "Dieses Skript gilt für alle Ihre Organisationen. Zum Bearbeiten ist voller Partner-Organisationszugriff erforderlich."
     },
@@ -1105,7 +1105,7 @@
       "high": "Hoch",
       "medium": "Mittel",
       "low": "Niedrig",
-      "info": "Infos",
+      "info": "Info",
       "__suppress__": "Alarm unterdrücken"
     },
     "os": {
@@ -1168,7 +1168,7 @@
   },
   "scriptFilters": {
     "category": "Skriptdetails",
-    "search": "Skripte durchsuchen",
+    "search": "Skripte suchen",
     "builtIn": "Integrierte Skripte",
     "unknownOrganization": "Unbekannte Organisation",
     "includesNeverRun": "Einschließlich Skripten, die noch nie ausgeführt wurden",
@@ -1177,7 +1177,7 @@
     "notHere": "Die Skriptliste kann hiernach nicht gefiltert werden"
   },
   "scriptList": {
-    "never": "Niemals",
+    "never": "Nie",
     "relativeTime": {
       "justNow": "Gerade eben",
       "minutesAgo": "Vor {{count}}m",
@@ -1203,7 +1203,7 @@
       "language": "Sprache",
       "category": "Kategorie",
       "os": "Betriebssystem",
-      "lastRun": "Letzter Lauf"
+      "lastRun": "Letzte Ausführung"
     },
     "actions": {
       "duplicateTitle": "Skript duplizieren"
@@ -1235,7 +1235,7 @@
       "number": "Parameter „{{name}}“ muss eine gültige Zahl sein"
     },
     "title": "Parameter",
-    "selectPlaceholder": "Wählen Sie...",
+    "selectPlaceholder": "Auswählen...",
     "allSupplied": "Alle Parameter werden automatisch bereitgestellt – es ist nichts auszufüllen.",
     "suppliedBy": {
       "tenantVariable": "Wird automatisch aus der Variablen {{key}} übernommen",
@@ -1346,7 +1346,7 @@
       "importFromLibrary": "Aus Bibliothek importieren",
       "newScript": "Neues Skript",
       "createScript": "Skript erstellen",
-      "deleting": "Löschen..."
+      "deleting": "Wird gelöscht..."
     },
     "empty": {
       "title": "Noch keine Skripte",
@@ -1443,7 +1443,7 @@
     "viewOnDevice": "Auf Gerät anzeigen",
     "status": {
       "pending": "In Warteschlange",
-      "running": "Läuft",
+      "running": "Wird ausgeführt",
       "completed": "Abgeschlossen",
       "failed": "Fehlgeschlagen",
       "timeout": "Zeitüberschreitung",

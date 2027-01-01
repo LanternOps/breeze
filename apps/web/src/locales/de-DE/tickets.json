@@ -141,7 +141,7 @@
     "ariaLabel": "Archivierte Tickets",
     "deleted": "gelöscht {{relative}}",
     "restore": "Wiederherstellen",
-    "restoring": "Wiederherstellung…"
+    "restoring": "Wird wiederhergestellt…"
   },
   "ticketComposer": {
     "replyVia": {
@@ -157,7 +157,7 @@
     "replyPlaceholder": "Antwort auf {{requester}}…",
     "requesterFallback": "Anforderer",
     "internalPlaceholder": "Eine interne Notiz hinzufügen…",
-    "sending": "Senden",
+    "sending": "Wird gesendet",
     "sendReply": "Antwort senden",
     "addInternalNote": "Interne Notiz hinzufügen",
     "attachments": {
@@ -260,7 +260,7 @@
       "unitPrice": "Geben Sie einen Stückpreis von 0 oder mehr ein.",
       "cost": "Geben Sie Kosten von 0 oder mehr ein oder lassen Sie das Feld leer."
     },
-    "billable": "Abrechnungsfähig",
+    "billable": "Abrechenbar",
     "update": "Aktualisieren",
     "toast": {
       "updateFailed": "Teil konnte nicht aktualisiert werden",
@@ -281,7 +281,7 @@
     "loadFailed": "Zeit und Abrechnung konnten nicht geladen werden.",
     "refreshFailed": "Zeit und Abrechnung konnten nicht vollständig geladen werden. Die Anzeige ist möglicherweise unvollständig oder veraltet.",
     "totalTime": "Gesamtzeit",
-    "billable": "Abrechnungsfähig",
+    "billable": "Abrechenbar",
     "timeAmount": "Zeitbetrag",
     "noAmount": "—",
     "partsCount": "Teile ({{count}})",
@@ -349,7 +349,7 @@
   "inboundReviewQueue": {
     "title": "Prüfwarteschlange",
     "description": "Unter Quarantäne gestellte (unbekannter Absender) und fehlgeschlagene eingehende E-Mails. In ein Ticket umwandeln oder verwerfen.",
-    "loading": "Laden.",
+    "loading": "Wird geladen.",
     "loadFailed": "Die Prüfwarteschlange konnte nicht geladen werden.",
     "adminsOnly": "Die Prüfwarteschlange steht nur Administratoren zur Verfügung.",
     "empty": "Nichts zu überprüfen.",
@@ -373,7 +373,7 @@
     "dismissed": "Eingehende E-Mail verworfen",
     "parseStatus": {
       "quarantined": "unter Quarantäne gestellt",
-      "failed": "gescheitert"
+      "failed": "fehlgeschlagen"
     },
     "friendly": {
       "orgNotAccessible": "Diese Organisation ist bei Ihrem Partner nicht verfügbar.",
@@ -411,7 +411,7 @@
     "category": "Kategorie",
     "categoriesFailed": "Die Kategorien konnten nicht geladen werden.",
     "priority": "Priorität",
-    "creating": "Erstellen",
+    "creating": "Wird erstellt",
     "createTicket": "Ticket erstellen",
     "creationFailed": "Die Ticketerstellung ist fehlgeschlagen. Wiederholen.",
     "createdToast": "Ticket {{number}} erstellt",
@@ -435,10 +435,10 @@
     "type": "Typ"
   },
   "ticketFormFields": {
-    "selectPlaceholder": "Wählen Sie…"
+    "selectPlaceholder": "Auswählen…"
   },
   "ticketFilters": {
-    "assignee": "Beauftragter",
+    "assignee": "Bearbeiter",
     "assigneeHeld": {
       "title": "Diese Registerkarte legt den Beauftragten bereits fest",
       "description": "Ihr Filter nennt ebenfalls einen Beauftragten, deshalb wurde nichts geladen. Entfernen Sie diese Bedingung, um die Liste zu laden. Ihre anderen Filter und die Suche bleiben erhalten.",
@@ -630,7 +630,7 @@
     "categoryLabel": "Kategorie",
     "noCategory": "Keine Kategorie",
     "currentCategory": "Aktuelle Kategorie",
-    "assignee": "Bevollmächtigter",
+    "assignee": "Bearbeiter",
     "unassigned": "Nicht zugewiesen",
     "mspStaff": "MSP Personal",
     "assigneeValue": "Zugewiesen an: {{assignee}}",
@@ -655,7 +655,7 @@
       "low": "Niedrig"
     },
     "tags": {
-      "label": "Schlagworte",
+      "label": "Tags",
       "removeTag": "Tag {{tag}} entfernen",
       "addTag": "Tag hinzufügen…",
       "addTagAria": "Tag hinzufügen"
@@ -664,7 +664,7 @@
       "create": "Rechnung erstellen",
       "totalsLoading": "Die Zeit- und Abrechnungssummen des Tickets werden noch geladen.",
       "totalsNotLoaded": "Die Zeit- und Abrechnungssummen des Tickets konnten nicht geladen werden. Versuchen Sie es zuerst oben erneut.",
-      "creating": "Erstellen…",
+      "creating": "Wird erstellt…",
       "createFailed": "Aus diesem Ticket konnte keine Rechnung erstellt werden.",
       "created": "Rechnungsentwurf erstellt",
       "allBlockedByCurrency": "Alle abrechenbaren Arbeiten an diesem Ticket sind in einer anderen Währung bepreist als der, in der die Organisation abrechnet. Erstellen Sie stattdessen einen Entwurf in dieser Währung:",
@@ -952,7 +952,7 @@
     }
   },
   "billingOutcome": {
-    "included": "Inklusive",
+    "included": "Enthalten",
     "nonBillable": "Nicht abrechenbar",
     "hourly": "{{rate}}/Std.",
     "minimum": "Mindestens {{minutes}} Min.",

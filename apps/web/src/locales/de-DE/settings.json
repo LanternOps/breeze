@@ -204,7 +204,7 @@
     "retentionHelp": "Ältere Ausgaben werden im nächtlichen Lauf durch einen Platzhalter ersetzt. Leer übernimmt; ein Partner kann Ausgaben unbegrenzt aufbewahren.",
     "keepForever": "unbegrenzt",
     "sourceOrg": "diese Organisation",
-    "sourcePartner": "Partner-Standard",
+    "sourcePartner": "Partnerstandard",
     "sourceDefault": "Breeze-Standard",
     "abovePartnerCeiling": "Nicht verfügbar: Der Partner-Standard ist strenger.",
     "aboveCeilingLevel": "Nicht verfügbar: Der Partner-Standard ist strenger.",
@@ -419,7 +419,7 @@
     "dailyBudget": "Tagesbudget ($)",
     "amountInvalid": "Geben Sie einen Betrag ab 0 ein.",
     "approvalMode": "Genehmigungsmodus",
-    "maxTurns": "Max. Umdrehungen pro Sitzung",
+    "maxTurns": "Max. Dialogrunden pro Sitzung",
     "messagesPerMinute": "Nachrichten pro Minute und Benutzer",
     "messagesPerHour": "Nachrichten pro Stunde und Organisation",
     "alertThresholds": "Warnen bei (% des Budgets)",
@@ -473,7 +473,7 @@
       "status": {
         "active": "Aktiv",
         "error": "Fehler",
-        "platform": "Inklusive"
+        "platform": "Enthalten"
       },
       "funding": {
         "platform": "Breeze-Guthaben",
@@ -482,9 +482,9 @@
       "geoSource": {
         "connection": "eigene Einstellung",
         "platform": "Plattformeinstellung",
-        "provider_default": "Anbieter-Standard"
+        "provider_default": "Anbieterstandard"
       },
-      "geoProviderDefault": "Anbieter-Standard",
+      "geoProviderDefault": "Anbieterstandard",
       "supportedGeos": "Unterstützt: {{geos}}",
       "refreshQueued": "Modellaktualisierung eingeplant",
       "refreshFailed": "Die Modellaktualisierung konnte nicht eingeplant werden.",
@@ -498,7 +498,7 @@
         "baseUrlHelp": "Die URL, die vor /chat/completions endet, z. B. https://llm.example.com/v1. Gehostetes Breeze verbindet sich nur mit öffentlichen https-Endpunkten.",
         "apiKey": "API-Schlüssel (optional)",
         "apiKeyHelp": "Wird verschlüsselt gespeichert und nie wieder angezeigt. Lokale Server wie Ollama oder vLLM brauchen meist keinen.",
-        "optional": "Freiwillig",
+        "optional": "Optional",
         "keepKey": "Leer lassen, um den aktuellen Schlüssel zu behalten",
         "removeKey": "Gespeicherten Schlüssel entfernen",
         "keyTooShort": "Ein Schlüssel muss mindestens {{min}} Zeichen lang sein.",
@@ -519,7 +519,7 @@
       "reconnectHint": "Ersetzen Sie den Schlüssel unten, um die Verbindung wiederherzustellen.",
       "name": "Name",
       "geo": "Inferenzregion",
-      "geoProviderDefault": "Anbieter-Standard",
+      "geoProviderDefault": "Anbieterstandard",
       "geoHint": "Wo der Anbieter Anfragen verarbeitet. Belassen Sie den Anbieter-Standard, sofern Sie keine bestimmte Region benötigen.",
       "keyLabel": "Anthropic-API-Schlüssel",
       "replaceKey": "API-Schlüssel ersetzen",
@@ -616,7 +616,7 @@
       "saveFailed": "Die Modellstandards konnten nicht gespeichert werden. Versuchen Sie es erneut.",
       "source": {
         "org": "Überschreibung der Organisation",
-        "partner": "Partner-Standard",
+        "partner": "Partnerstandard",
         "none": "Kein Standard"
       },
       "noCrossFunding": "Nicht zwischen Breeze-Guthaben und dem eigenen Schlüssel des Partners ausweichen",
@@ -1059,8 +1059,8 @@
     "from": "Von",
     "to": "Zu",
     "allOrganizations": "Alle Organisationen",
-    "exporting": "Exportieren…",
-    "downloadCsv": "Laden Sie CSV herunter",
+    "exporting": "Wird exportiert…",
+    "downloadCsv": "CSV herunterladen",
     "seeBusinessReports": "Geschäftsberichte anzeigen"
   },
   "partnerSettingsCard": {
@@ -1084,7 +1084,7 @@
     "contactName": "Kontaktname",
     "email": "E-Mail",
     "phone": "Telefon",
-    "website": "Webseite",
+    "website": "Website",
     "emailSignature": "E-Mail-Signatur",
     "emailSignatureDescription": "Wird an Angebots-E-Mails an Ihre Kunden angehängt.",
     "placeholders": {
@@ -1158,9 +1158,9 @@
     "colorError": "Geben Sie eine Hex-Farbe wie #2563eb ein (3 oder 6 Ziffern) oder leeren Sie das Feld.",
     "primaryColor": "Primärfarbe",
     "secondaryColor": "Sekundärfarbe",
-    "theme": "Thema",
+    "theme": "Design",
     "themes": {
-      "light": "Licht",
+      "light": "Hell",
       "dark": "Dunkel",
       "system": "System"
     },
@@ -1332,7 +1332,7 @@
         "description": "Absenderadresse, SMTP, Slack- und Pushover-Standardwerte"
       },
       "ticketing": {
-        "label": "Ticketverkauf",
+        "label": "Ticketing",
         "description": "Status, SLAs, Kategorien, Formulare",
         "linkCta": "Ticketing-Einstellungen verwalten →"
       },
@@ -1588,9 +1588,9 @@
     "statusProvisioning": "DNS-Einträge werden vorbereitet…",
     "statusPending": "Warten auf DNS",
     "statusVerified": "Verifiziert",
-    "statusAtRisk": "Benötigt Aufmerksamkeit",
+    "statusAtRisk": "Erfordert Aufmerksamkeit",
     "statusFailed": "Fehlgeschlagen",
-    "statusSuspended": "Ausgesetzt",
+    "statusSuspended": "Gesperrt",
     "statusRemoving": "Wird entfernt…",
     "provisioningSlow": "Das dauert länger als üblich. Wir versuchen es weiter — Sie können diese Seite verlassen und später zurückkommen.",
     "recordsTitle": "Veröffentlichen Sie diese DNS-Einträge",
@@ -1672,7 +1672,7 @@
     "signInPage": "Ihre Anmeldeseite",
     "signInPageHelp": "Teilen Sie diesen Link mit Ihren Technikern. Er zeigt Ihr Branding und Ihre SSO-Anmeldeschaltfläche in jeder Bereitstellung an, auch in gemeinsam genutzten gehosteten Bereitstellungen.",
     "loadFailed": "Ihr aktuelles Branding konnte nicht geladen werden. Laden Sie die Seite vor dem Speichern neu, da sonst möglicherweise vorhandene Einstellungen überschrieben werden.",
-    "logoUrl": "Logo URL",
+    "logoUrl": "Logo-URL",
     "logoPlaceholder": "https://cdn.example.com/logo.png",
     "logoHelp": "SVG oder PNG. Breite Logos funktionieren am besten: Das Portal zeigt es in fester Höhe, daher etwa 4:1 und mindestens 320px breit.",
     "accentColor": "Akzentfarbe",
@@ -1777,7 +1777,7 @@
     "emptyExpiredHidden": "Keine gültigen Registrierungsschlüssel. Abgelaufene Schlüssel sind ausgeblendet.",
     "copyShortCode": "Kurzcode kopieren",
     "shortCodeCopyFailed": "Der Kurzcode wurde nicht kopiert. Markieren Sie ihn in der Liste und kopieren Sie ihn von Hand.",
-    "never": "Niemals",
+    "never": "Nie",
     "downloadWindows": "Für Windows herunterladen (.msi)",
     "downloadMacos": "Für macOS herunterladen (.zip)",
     "sortNotHere": "Immer der neueste Schlüssel zuerst: Diese Liste lässt sich nicht sortieren.",
@@ -1810,7 +1810,7 @@
     "usageFromDefaultTitle": "Das Geräte-Limit stammt aus dem Organisationsstandard.",
     "maxUsageHelp": "Maximale Anzahl von Agenten, die sich mit diesem Schlüssel registrieren können.",
     "expiresAt": "Läuft ab um (optional)",
-    "creating": "Erstellen...",
+    "creating": "Wird erstellt...",
     "deleteTitle": "Registrierungsschlüssel löschen",
     "deleteConfirm": "Sind Sie sicher, dass Sie <name>{{name}}</name> löschen möchten? Diese Aktion kann nicht rückgängig gemacht werden.",
     "deleteWarning": "Agenten können sich mit diesem Schlüssel nicht mehr registrieren.",
@@ -2033,7 +2033,7 @@
     "status": {
       "pending_consent": "Bis zur Einwilligung",
       "connected": "Verbunden",
-      "error": "Aktion erforderlich",
+      "error": "Erfordert Aufmerksamkeit",
       "reauth_required": "Erneute Authentifizierung erforderlich",
       "disabled": "Deaktiviert"
     },
@@ -2054,7 +2054,7 @@
     "gatewaySaveFailed": "Die Liste der E-Mail-Gateways konnte nicht gespeichert werden.",
     "gatewayInvalid": "„{{value}}“ ist kein Domänenname.",
     "gatewayTooMany": "Geben Sie höchstens {{max}} Domänen ein.",
-    "reconnect": "Wieder verbinden",
+    "reconnect": "Neu verbinden",
     "disconnect": "Trennen",
     "empty": "Noch kein Postfach verbunden.",
     "address": "Postfachadresse",
@@ -2095,12 +2095,12 @@
     "status": {
       "pending_consent": "Ausstehend",
       "connected": "Verbunden",
-      "error": "Aktion erforderlich",
+      "error": "Erfordert Aufmerksamkeit",
       "reauth_required": "Erneute Authentifizierung erforderlich",
       "disabled": "Deaktiviert"
     },
     "reauthRequired": "Der Gmail-Abruf für dieses Postfach ist pausiert. Verbinden Sie es erneut, um fortzufahren: Das Dienstkonto muss eventuell neu autorisiert werden, seine Google Workspace-Verbindung ist möglicherweise inaktiv, oder das Postfach gehört jetzt zu einem anderen Google-Konto.",
-    "reconnect": "Wieder verbinden",
+    "reconnect": "Neu verbinden",
     "reconnectNoOrg": "Dieser Verbindung fehlt ihre Organisation; sie kann hier nicht erneut verbunden werden.",
     "disconnect": "Trennen",
     "disconnected": "Postfach getrennt",
@@ -2384,7 +2384,7 @@
     },
     "slack": {
       "title": "Slack-Integration",
-      "webhookUrl": "Webhook URL",
+      "webhookUrl": "Webhook-URL",
       "defaultChannel": "Standardkanal"
     },
     "webhooks": {
@@ -2527,7 +2527,7 @@
           "description": "Die Geräteseite anzeigen. Self-Service gewährt ebenfalls Zugriff auf diese Seite."
         },
         "enableDashboard": {
-          "label": "Übersicht",
+          "label": "Dashboard",
           "description": "Zeigt beim Anmelden eine Übersicht des Servicestatus an."
         },
         "enableSecurity": {
@@ -2559,7 +2559,7 @@
           "description": "Zeigt den aktuellen Austauschplan für die Geräte Ihres Kunden."
         },
         "enableHardwareHealth": {
-          "label": "Hardware-Zustand",
+          "label": "Hardwarezustand",
           "description": "Zeigt Komponentenzustand, Ereignisse, Laufwerke und Akku der Geräte Ihres Kunden an."
         },
         "enableHardwareInventory": {
@@ -2571,7 +2571,7 @@
           "description": "Zeigt schreibgeschützte Trends zur CPU-, Arbeitsspeicher-, Laufwerks- und Netzwerkleistung der Geräte Ihres Kunden an."
         },
         "enableSoftwareInventory": {
-          "label": "Software-Inventar",
+          "label": "Softwareinventar",
           "description": "Zeigt Name, Version, Anbieter, Installationsdatum und letzte Erfassung der Software auf den Geräten Ihres Kunden."
         },
         "enableNetworkVisibility": {
@@ -2643,7 +2643,7 @@
     "refreshFailed": "Die Portalbenutzer konnten nicht aktualisiert werden. Diese Liste ist möglicherweise veraltet, und bis zur Aktualisierung lässt sich darin nichts ändern.",
     "columns": {
       "email": "E-Mail",
-      "lastLogin": "Letzter Login"
+      "lastLogin": "Letzte Anmeldung"
     },
     "status": {
       "active": "Aktiv",
@@ -2722,7 +2722,7 @@
         "source": "Quelle"
       },
       "sources": {
-        "discovery": "Entdeckung",
+        "discovery": "Erkennung",
         "policy": "Richtlinie",
         "manual": "Manuell"
       },
@@ -2785,8 +2785,8 @@
     "setADeadlineToKeepReviewersOnSchedule": "Legen Sie eine Frist fest, damit die Prüfer den Zeitplan einhalten.",
     "cancel": "Abbrechen",
     "back": "Zurück",
-    "next": "Als nächstes",
-    "creating": "Erstellen...",
+    "next": "Weiter",
+    "creating": "Wird erstellt...",
     "createReview": "Überprüfung erstellen",
     "oneReviewer": "Eine Prüfung hat einen Prüfer. Wenn Sie niemanden auswählen, sind Sie der Prüfer.",
     "youDefault": "Sie (Standard)",
@@ -2818,7 +2818,7 @@
     "daysRemaining_one": "Noch {{count}} Tage übrig",
     "daysRemaining_other": "Noch {{count}} Tage",
     "view": "Ansicht",
-    "review": "Überprüfung"
+    "review": "Prüfen"
   },
   "accessReviewPage": {
     "noDeadline": "Keine Frist",
@@ -2852,11 +2852,11 @@
     "revokeSelected": "Ausgewählte widerrufen",
     "clear": "Zurücksetzen",
     "selected": "ausgewählt",
-    "selectAll": "Alles auswählen",
+    "selectAll": "Alle auswählen",
     "user": "Benutzer",
     "role": "Rolle",
     "permissions": "Berechtigungen",
-    "lastLogin": "Letzter Login",
+    "lastLogin": "Letzte Anmeldung",
     "decision": "Entscheidung",
     "reason": "Grund",
     "more": "mehr",
@@ -2868,7 +2868,7 @@
     "approved2": "genehmigt",
     "revoked2": "widerrufen",
     "pending2": "ausstehend",
-    "never": "Niemals",
+    "never": "Nie",
     "today": "Heute",
     "daysAgo": "Vor {{count}} Tagen",
     "daysAgo_one": "Vor {{count}} Tagen",
@@ -2917,7 +2917,7 @@
     "reportEmail": "E-Mail",
     "reportReviewedAt": "Überprüft am",
     "reportSelfDecidedYes": "Ja (Ausnahme bei nur einem Administrator)",
-    "sending": "Senden...",
+    "sending": "Wird gesendet...",
     "notifyReviewers": "Prüfer benachrichtigen",
     "completing": "Abschluss...",
     "completeReview": "Überprüfung abschließen",
@@ -2954,7 +2954,7 @@
       "daily": "täglich",
       "monthly": "monatlich"
     },
-    "maxTurnsPerSession": "Maximale Umdrehungen pro Sitzung",
+    "maxTurnsPerSession": "Max. Dialogrunden pro Sitzung",
     "msgsMinPerUser": "Nachrichten/Minute pro Benutzer",
     "msgsHrPerOrg": "Nachrichten/Std. pro Organisation",
     "toolRateLimitMultiplier": "Multiplikator für Tool-Ratenlimits",
@@ -2966,7 +2966,7 @@
     "showFlaggedOnly": "Nur markiert anzeigen",
     "title": "Titel",
     "model": "Modell",
-    "turns": "Wendet sich",
+    "turns": "Dialogrunden",
     "cost": "Kosten",
     "status": "Status",
     "flagged": "Gekennzeichnet",
@@ -3134,7 +3134,7 @@
     "stateEnabled": "Aktiviert",
     "stateDisabled": "Deaktiviert",
     "runningBadge": {
-      "running": "Läuft",
+      "running": "Wird ausgeführt",
       "notRunning": "Läuft nicht",
       "inactive": "Aktiviert (inaktiv)"
     },
@@ -3392,7 +3392,7 @@
       },
       "statuses": {
         "queued": "In Warteschlange",
-        "running": "Läuft",
+        "running": "Wird ausgeführt",
         "awaiting_approval": "Wartet auf Genehmigung",
         "completed": "Abgeschlossen",
         "failed": "Fehlgeschlagen",
@@ -3464,7 +3464,7 @@
           "high": "Hoch",
           "medium": "Mittel",
           "low": "Niedrig",
-          "info": "Information"
+          "info": "Info"
         },
         "reasons": {
           "device_not_in_evidence": "Gerät nicht in den Belegen des Prüflaufs",
@@ -3618,7 +3618,7 @@
           "queuedAt": "Eingereiht",
           "startedAt": "Gestartet",
           "finishedAt": "Beendet",
-          "turnCount": "Runden",
+          "turnCount": "Dialogrunden",
           "summary": "Zusammenfassung",
           "computeCost": "Rechenkosten",
           "computeEstimated": "(geschätzt)",
@@ -4093,7 +4093,7 @@
         },
         "secondPerson": "Eine Hochstufung muss von einer zweiten Person genehmigt werden. Eine Person allein kann diese Korrektur nicht hochstufen.",
         "request": "Hochstufung beantragen",
-        "requesting": "Wird beantragt…",
+        "requesting": "Wird angefordert…",
         "requested": "Hochstufung beantragt. Sie wartet auf die Genehmigung durch eine zweite Person.",
         "pending": "{{requestedBy}} hat am {{date}} eine Hochstufung beantragt. Sie wartet auf die Genehmigung durch eine zweite Person.",
         "evidenceOff": "Das Sammeln von Nachweisen ist auf diesem Server ausgeschaltet. Neue Neustarts werden nicht nachgewiesen, daher kann keine Hochstufung beantragt werden.",
@@ -5060,7 +5060,7 @@
         "manage_patches": {
           "approve": "Einen Patch genehmigen",
           "bulk_approve": "Patches im großen Umfang genehmigen",
-          "compliance": "Patch-Konformität",
+          "compliance": "Patch-Compliance",
           "decline": "Einen Patch ablehnen",
           "defer": "Einen Patch zurückstellen",
           "device_history": "Patchverlauf des Geräts",
@@ -5602,7 +5602,7 @@
       "loading": "Skripte werden geladen…",
       "failed": "Skripte konnten nicht geladen werden, daher lässt sich die unbeaufsichtigte Skriptautorisierung gerade nicht ändern.",
       "empty": "Keine Skripte verfügbar.",
-      "searchPlaceholder": "Skripte durchsuchen…",
+      "searchPlaceholder": "Skripte suchen…",
       "selectedCount_one": "{{count}} Skript autorisiert",
       "selectedCount_other": "{{count}} Skripte autorisiert"
     },
@@ -5707,7 +5707,7 @@
     "rateLimitRequestsPerHour": "Ratenlimit (Anfragen pro Stunde)",
     "rateLimitHint": "Optional. Bleibt das Feld leer, darf der Schlüssel {{limit}} Anfragen pro Stunde stellen.",
     "scopes": "Berechtigungen",
-    "selectAll": "Alles auswählen",
+    "selectAll": "Alle auswählen",
     "clearAll": "Alles löschen",
     "adminOnly": "Nur Administrator",
     "cancel": "Abbrechen",
@@ -5742,7 +5742,7 @@
     "expired": "Abgelaufen",
     "statusFilterLabel": "API-Schlüsselstatus",
     "expires": "Läuft ab",
-    "neverExpires": "Niemals",
+    "neverExpires": "Nie",
     "organizationUnknown": "Name der Organisation nicht verfügbar"
   },
   "apiKeysPage": {
@@ -5777,7 +5777,7 @@
     "failedToRevokeAPIKey": "API-Schlüssel konnte nicht widerrufen werden",
     "failedToCreateAPIKey": "API-Schlüssel konnte nicht erstellt werden",
     "createANewAPIKeyWithSpecificPermissions": "Erstellen Sie einen neuen API-Schlüssel mit bestimmten Berechtigungen.",
-    "never": "Niemals",
+    "never": "Nie",
     "default": "Standard",
     "rotating": "Rotierend...",
     "rotateKey": "Schlüssel rotieren",
@@ -5812,7 +5812,7 @@
     "failedToRevokeDevice": "Gerät konnte nicht widerrufen werden",
     "failedToRenameDevice": "Gerät konnte nicht umbenannt werden",
     "failedToLoadApproverDevices": "Genehmigergeräte konnten nicht geladen werden",
-    "saving": "Speichern…",
+    "saving": "Wird gespeichert…",
     "save": "Speichern",
     "registering": "Registrieren…",
     "registerThisDevice": "Registrieren Sie dieses Gerät",
@@ -5849,7 +5849,7 @@
     "body": "Nachrichtentext",
     "insert": "Einfügen:",
     "cancel": "Abbrechen",
-    "loading": "Laden.",
+    "loading": "Wird geladen.",
     "failedToLoadCannedResponses": "Vorgefertigte Antworten konnten nicht geladen werden.",
     "created": "Vorgefertigte Antwort erstellt",
     "createFailed": "Vorgefertigte Antwort konnte nicht erstellt werden",
@@ -5857,13 +5857,13 @@
     "saveFailed": "Vorgefertigte Antwort konnte nicht gespeichert werden",
     "deleted": "Vorgefertigte Antwort gelöscht",
     "deleteFailed": "Vorgefertigte Antwort konnte nicht gelöscht werden",
-    "retry": "Versuchen Sie es noch einmal",
+    "retry": "Erneut versuchen",
     "noCannedResponsesYetCreateOneToSpeedUpReplies": "Noch keine vorgefertigten Antworten. Erstellen Sie eine, um Antworten zu beschleunigen.",
     "edit": "Bearbeiten",
     "delete": "Löschen",
     "deleteTitle": "Vorgefertigte Antwort löschen?",
     "deleteMessage": "„{{name}}“ kann von niemandem in Ihrem Team mehr in Antworten eingefügt werden. Das kann nicht rückgängig gemacht werden.",
-    "saving": "Speichern",
+    "saving": "Wird gespeichert",
     "save": "Speichern"
   },
   "catalogDistributorDrawer": {
@@ -5957,7 +5957,7 @@
     "editItem": "Artikel bearbeiten",
     "newItem": "Neuer Artikel",
     "addACostBasisToSeeMargin": "Fügen Sie eine Kostenbasis hinzu, um die Marge anzuzeigen",
-    "saving": "Speichern…",
+    "saving": "Wird gespeichert…",
     "saveChanges": "Änderungen speichern",
     "createItem": "Artikel erstellen",
     "unknownItem": "Unbekannter Artikel",
@@ -6012,7 +6012,7 @@
     "notTaxable": "Nicht steuerpflichtig",
     "loadingComponents": "Laden von Komponenten.",
     "couldnRsquoTLoadComponents": "Komponenten konnten nicht geladen werden.",
-    "retry": "Versuchen Sie es noch einmal",
+    "retry": "Erneut versuchen",
     "thisBundleHasNoComponentsYet": "Dieses Paket enthält noch keine Komponenten.",
     "onInvoice": "auf Rechnung",
     "componentCost": "Komponentenkosten",
@@ -6081,7 +6081,7 @@
     "connected": "Verbunden",
     "couldNotStartSSOLinking": "Die SSO-Verknüpfung konnte nicht gestartet werden",
     "couldNotConnectSingleSignOn": "Single Sign-On konnte nicht verbunden werden.",
-    "connecting": "Verbinden…",
+    "connecting": "Verbindung wird hergestellt…",
     "connect": "Verbinden",
     "emailMismatch": "Dieses Identitätsanbieterkonto verwendet eine andere E-Mail-Adresse als Ihr Breeze-Konto. Melden Sie sich mit der E-Mail-Adresse Ihres Breeze-Kontos bei Ihrem Anbieter an und versuchen Sie es erneut.",
     "identityInUse": "Dieses Identitätsanbieterkonto ist bereits mit einem anderen Breeze-Benutzer verknüpft.",
@@ -6197,11 +6197,11 @@
     "verificationCodeSent": "Bestätigungscode gesendet",
     "phoneNumberVerified": "Telefonnummer bestätigt",
     "sMSMFAEnabled": "SMS MFA aktiviert",
-    "sending": "Senden...",
+    "sending": "Wird gesendet...",
     "sendCode": "Code senden",
-    "verifying": "Überprüfung...",
+    "verifying": "Wird überprüft...",
     "verifyPhone": "Telefon überprüfen",
-    "enabling": "Aktivieren...",
+    "enabling": "Wird aktiviert...",
     "yourAccountIsProtectedWithAnAuthenticatorApp": "Ihr Konto ist mit einer Authentifizierungs-App geschützt.",
     "useAnAuthenticatorAppToGenerateVerificationCodesRecommen": "Verwenden Sie eine Authentifizierungs-App, um Bestätigungscodes zu generieren.",
     "receiveVerificationCodesViaSMSAsABackup": "Erhalten Sie Verifizierungscodes über SMS als Backup.",
@@ -6231,7 +6231,7 @@
     "removeTotpBackupDescription": "Sie melden sich weiterhin mit Ihrem Passkey an. Ihre Wiederherstellungscodes bleiben unverändert.",
     "removeTotpPrimaryDescription": "Ihr Passkey wird zu Ihrer primären Anmeldemethode. Ihre Wiederherstellungscodes bleiben unverändert.",
     "removeTotpConfirmWithPasskey": "Sie bestätigen mit Ihrem Passkey.",
-    "removing": "Entfernen...",
+    "removing": "Wird entfernt...",
     "smsNoLongerAllowed": "Ihre Organisation lässt keine SMS-Codes mehr zu, daher kann keiner zum Ausschalten gesendet werden. Bitten Sie einen Administrator, Ihre Zwei-Faktor-Anmeldung zurückzusetzen.",
     "smsPasskeysFirst": "Entfernen Sie zuerst Ihre Passkeys. Danach lassen sich die SMS-Codes deaktivieren.",
     "smsSentToVerifiedPhone": "SMS-Codes werden an Ihr bestätigtes Telefon gesendet.",
@@ -6347,13 +6347,13 @@
     "failedToRenamePasskeyHttp": "Der Passkey konnte nicht umbenannt werden (HTTP {{status}})",
     "failedToDeletePasskeyHttp": "Passkey konnte nicht gelöscht werden (HTTP {{status}})",
     "remove": "Entfernen",
-    "saving": "Speichern...",
+    "saving": "Wird gespeichert...",
     "saveChanges": "Änderungen speichern",
     "passkey": "Passkey",
     "save": "Speichern",
-    "deleting": "Löschen...",
+    "deleting": "Wird gelöscht...",
     "delete": "Löschen",
-    "adding": "Hinzufügen...",
+    "adding": "Wird hinzugefügt...",
     "userAvatar": "Benutzer-Avatar",
     "failedToStartMfaHttp": "MFA Setup konnte nicht gestartet werden (HTTP {{status}})",
     "failedToEnableMfaHttp": "Fehler beim Aktivieren von MFA (HTTP {{status}})",
@@ -6403,7 +6403,7 @@
     "of": "von",
     "object": "Rollen",
     "searchRoles": "Rollen suchen",
-    "allTypes": "Alle Arten",
+    "allTypes": "Alle Typen",
     "systemRoles": "Systemrollen",
     "customRoles": "Benutzerdefinierte Rollen",
     "createRole": "Rolle erstellen",
@@ -6424,7 +6424,7 @@
     "delete": "Löschen",
     "permissionsForRole": "Berechtigungen für {{role}}",
     "loadingPermissions": "Ladeberechtigungen...",
-    "retry": "Versuchen Sie es noch einmal",
+    "retry": "Erneut versuchen",
     "resource": "Ressource",
     "mdash": "—",
     "inherited": "Geerbt",
@@ -6466,14 +6466,14 @@
     "createANewCustomRoleWithSpecificPermissions": "Erstellen Sie eine neue benutzerdefinierte Rolle mit bestimmten Berechtigungen.",
     "modifyTheRoleNameDescriptionAndPermissions": "Ändern Sie den Rollennamen, die Beschreibung und die Berechtigungen.",
     "createANewCustomRoleBasedOnThisOne": "Erstellen Sie basierend auf dieser Rolle eine neue benutzerdefinierte Rolle.",
-    "saving": "Speichern...",
+    "saving": "Wird gespeichert...",
     "cloneRole2": "Klonrolle",
     "mfaRequired": "MFA erforderlich",
     "mfaRequiredTooltip": "Mitglieder dieser Rolle müssen die Multi-Faktor-Authentifizierung einrichten.",
     "requireMfaForThisRole": "MFA für diese Rolle erzwingen",
     "requireMfaForThisRoleHelp": "Mitglieder mit dieser Rolle müssen die Multi-Faktor-Authentifizierung einrichten, bevor sie Breeze nutzen können.",
     "saveChanges": "Änderungen speichern",
-    "deleting": "Löschen...",
+    "deleting": "Wird gelöscht...",
     "networkErrorLoadingPermissions": "Netzwerkfehler beim Laden der Berechtigungen",
     "cannotDeleteAssignedRole": "Rolle mit zugewiesenen Benutzern kann nicht gelöscht werden",
     "inheritedFromParentRole": "Von der übergeordneten Rolle geerbt",
@@ -6563,7 +6563,7 @@
   "rolesPage": {
     "loadingRoles": "Rollen werden geladen...",
     "accessDenied": "Sie haben keine Berechtigung, Rollen zu verwalten.",
-    "tryAgain": "Versuchen Sie es erneut",
+    "tryAgain": "Erneut versuchen",
     "roles": "Rollen",
     "manageUserRolesAndPermissionsSystemRolesCannotBeModified": "Verwalten Sie Benutzerrollen und Berechtigungen. Systemrollen können nicht geändert werden.",
     "roleCreated": "Rolle „{{name}}“ erstellt",
@@ -6656,7 +6656,7 @@
     "automaticallyCreateUserAccountsWhenTheyFirstSignInViaSSO": "Benutzerkonten automatisch erstellen, wenn sie sich zum ersten Mal über SSO anmelden",
     "partnerCreatesNoAccounts": "Dieser Anbieter erstellt keine Konten. Wer kein Breeze-Konto hat, kann sich damit erst anmelden, nachdem Sie die Person unter Einstellungen > Benutzer eingeladen haben.",
     "defaultRoleForNewUsers": "Standardrolle für neue Benutzer",
-    "selectARole": "Wählen Sie eine Rolle...",
+    "selectARole": "Rolle auswählen...",
     "noDefaultRole": "Keine Standardrolle",
     "storedRoleUnknown": "Gespeicherte Rolle (Name konnte nicht gelesen werden)",
     "storedRoleNotFound": "Gespeicherte Rolle (nicht gefunden)",
@@ -6678,16 +6678,16 @@
     "trustThisProvidersMFAHelperText": "Wenn Ihr Identitätsanbieter eine Multi-Faktor- oder phishing-resistente Authentifizierung (z. B. Passkey) meldet (`amr: mfa` / `amr: phr`), wird MFA in Breeze als erfüllt betrachtet. Ihr IdP muss den Anspruch `amr` in seinem ID-Token enthalten — die meisten erfordern, dass dies ausdrücklich aktiviert wird. Standardmäßig deaktiviert.",
     "warningSSOEnforcementEnabled": "Warnung: Durchsetzung von SSO aktiviert",
     "usersWillNotBeAbleToSignInWithPasswordsMakeSureYourSSOCo": "Benutzer können sich nicht mit Passwörtern anmelden. Stellen Sie sicher, dass Ihre SSO-Konfiguration ordnungsgemäß funktioniert, bevor Sie diese Option aktivieren. Erwägen Sie, mindestens ein Administratorkonto zu haben, das SSO für den Notfallzugriff umgehen kann.",
-    "testing": "Testen...",
-    "testConnection": "Testverbindung",
+    "testing": "Wird getestet...",
+    "testConnection": "Verbindung testen",
     "cancel": "Abbrechen",
     "saveProvider": "Anbieter speichern",
-    "saving": "Speichern..."
+    "saving": "Wird gespeichert..."
   },
   "ssoProviderList": {
     "active": "Aktiv",
     "inactive": "Inaktiv",
-    "testing": "Testen",
+    "testing": "Wird getestet",
     "sSOProviders": "SSO Anbieter",
     "countSummary": "{{shown}} von {{total}} Anbietern",
     "searchProviders": "Anbieter suchen",
@@ -6808,15 +6808,15 @@
     "loadingTDSYNNEX": "Laden TD SYNNEX.",
     "tDSYNNEX": "TD SYNNEX",
     "connectDigitalBridgeToSearchRealTimeDistributorCatalogDa": "Verbinden Sie Digital Bridge, um Echtzeit-Katalogdaten von Händlern zu durchsuchen und Hardware in Breeze zu importieren.",
-    "baseURL": "Basis URL",
+    "baseURL": "Basis-URL",
     "https": "https://...",
     "region": "Region",
     "environment": "Umwelt",
-    "sandbox": "Sandkasten",
+    "sandbox": "Sandbox",
     "production": "Produktion",
     "authType": "Authentifizierungstyp",
     "aPIKeyHeaders": "API-Schlüssel-Header",
-    "bearerToken": "Inhabertoken",
+    "bearerToken": "Bearer-Token",
     "basicAuth": "Basisauthentifizierung",
     "aPIKey": "API-Schlüssel",
     "aPISecret": "API Geheimnis",
@@ -6848,16 +6848,16 @@
     "tDSYNNEXConnectionTestFailed": "TD SYNNEX Verbindungstest fehlgeschlagen.",
     "tDSYNNEXItemImportFailed": "TD SYNNEX Artikelimport fehlgeschlagen.",
     "tDSYNNEXSearchFailed": "Die Suche nach TD SYNNEX ist fehlgeschlagen.",
-    "saving": "Speichern.",
+    "saving": "Wird gespeichert.",
     "saveSettings": "Einstellungen speichern",
-    "testing": "Testen.",
-    "testConnection": "Testverbindung",
-    "searching": "Suchen.",
+    "testing": "Wird getestet.",
+    "testConnection": "Verbindung testen",
+    "searching": "Suche läuft.",
     "searchProducts": "Produkte suchen",
     "unknownVendor": "Unbekannter Anbieter",
-    "nA": "N/A",
+    "nA": "k. A.",
     "uSD": "USD",
-    "importing": "Importieren.",
+    "importing": "Wird importiert.",
     "importItem": "Artikel importieren",
     "lastTestSucceeded": "Letzter Test erfolgreich",
     "lastTestFailed": "Der letzte Test ist fehlgeschlagen",
@@ -6894,15 +6894,15 @@
     "tDSYNNEXPricingItemImportFailed": "TD SYNNEX Der Import des Preisartikels ist fehlgeschlagen.",
     "tDSYNNEXPricingSettingsFailedToLoad": "TD SYNNEX Preiseinstellungen konnten nicht geladen werden.",
     "tDSYNNEXPricingLookupFailed": "TD SYNNEX Preissuche fehlgeschlagen.",
-    "saving": "Speichern.",
+    "saving": "Wird gespeichert.",
     "saveSettings": "Einstellungen speichern",
-    "testing": "Testen.",
-    "testConnection": "Testverbindung",
+    "testing": "Wird getestet.",
+    "testConnection": "Verbindung testen",
     "lookingUp": "Nach oben schauen.",
-    "lookUp": "Schau nach oben",
+    "lookUp": "Nachschlagen",
     "uSD": "USD",
-    "nA": "N/A",
-    "importing": "Importieren.",
+    "nA": "k. A.",
+    "importing": "Wird importiert.",
     "importToCatalog": "In Katalog importieren",
     "lastTestSucceeded": "Letzter Test erfolgreich",
     "lastTestFailed": "Der letzte Test ist fehlgeschlagen",
@@ -6911,7 +6911,7 @@
     "manufacturerPart": " · Hrst. {{part}}"
   },
   "themingSettings": {
-    "light": "Licht",
+    "light": "Hell",
     "dark": "Dunkel",
     "system": "System",
     "comfortable": "Bequem",
@@ -6925,7 +6925,7 @@
     "hour2": "24 Stunden",
     "theming": "Thematisierung",
     "setYourDisplayPreferencesForThisAccount": "Legen Sie Ihre Anzeigeeinstellungen für dieses Konto fest.",
-    "theme": "Thema",
+    "theme": "Design",
     "interfaceDensity": "Grenzflächendichte",
     "fontSelection": "Auswahl der Schriftart",
     "timeFormat": "Zeitformat",
@@ -6949,9 +6949,9 @@
     "name": "Name",
     "defaults": "Standardeinstellungen",
     "status": "Status",
-    "loading": "Laden.",
+    "loading": "Wird geladen.",
     "categoriesFailedToLoad": "Die Kategorien konnten nicht geladen werden.",
-    "retry": "Versuchen Sie es noch einmal",
+    "retry": "Erneut versuchen",
     "noCategoriesYetAddTheFirstOneAbove": "Noch keine Kategorien. Fügen Sie das erste oben hinzu.",
     "edit": "Bearbeiten",
     "color": "Farbe",
@@ -6982,16 +6982,16 @@
     "prioritiesAndSLAsSaved": "Prioritäten und SLAs gespeichert",
     "prioritiesAmpSLAs": "Prioritäten und SLAs",
     "renameTicketPrioritiesAndSetTheDefaultResponseAndResolut": "Benennen Sie die Ticketprioritäten um und legen Sie die Standard-SLAs für Antwort und Lösung fest. Diese gelten für neue Tickets in allen von Ihnen verwalteten Organisationen.",
-    "loading": "Laden.",
+    "loading": "Wird geladen.",
     "prioritySettingsFailedToLoad": "Die Prioritätseinstellungen konnten nicht geladen werden.",
-    "retry": "Versuchen Sie es noch einmal",
+    "retry": "Erneut versuchen",
     "priority": "Priorität",
-    "label": "Etikett",
+    "label": "Bezeichnung",
     "responseMin": "Antwort (min.)",
     "resolutionMin": "Auflösung (min.)",
     "theseAreYourPartnerWideSLADefaultsEachTicketUsesTheMostS": "Dies sind Ihre partnerweiten SLA-Standardwerte. Jedes Ticket verwendet den spezifischsten SLA, der gilt – eine Überschreibung pro Ticket, dann seine Kategorie, dann eine Überschreibung der Organisation – und greift ansonsten auf diese Standardwerte zurück. Lassen Sie ein Feld leer, um die integrierte Standardeinstellung zu verwenden (nur „Dringend“ und „Hoch“).",
     "couldnTSavePrioritiesAndSLAsRetry": "Prioritäten und SLAs konnten nicht gespeichert werden. Wiederholen.",
-    "saving": "Speichern…",
+    "saving": "Wird gespeichert…",
     "save": "Speichern",
     "slaTimeFormat": "Geben Sie Ziele in Minuten oder mit Stunden an, z. B. 4h oder 1h 30m.",
     "slaTimeInvalid": "Keine Zeitangabe. Geben Sie Minuten oder Stunden und Minuten ein, z. B. 4h oder 1h 30m, höchstens ein Jahr."
@@ -7009,11 +7009,11 @@
     "color": "Farbe",
     "add": "Hinzufügen",
     "cancel": "Abbrechen",
-    "loading": "Laden.",
+    "loading": "Wird geladen.",
     "statusesFailedToLoad": "Status konnten nicht geladen werden.",
-    "retry": "Versuchen Sie es noch einmal",
+    "retry": "Erneut versuchen",
     "noStatusesFound": "Keine Status gefunden.",
-    "builtIn": "Eingebaut",
+    "builtIn": "Integriert",
     "inactive": "Inaktiv",
     "edit": "Bearbeiten",
     "save": "Speichern",
@@ -7058,9 +7058,9 @@
     "allOrgsOption": "Alle Organisationen",
     "partnerWideHint": "(partnerweit)",
     "orgOnlyOption": "Nur diese Organisation",
-    "selectOrgPlaceholder": "Wählen Sie eine Organisation aus…",
+    "selectOrgPlaceholder": "Organisation auswählen…",
     "orgsLoadFailedNotice": "Das Laden der Organisationen ist fehlgeschlagen, daher kann noch kein organisationsweites Formular erstellt werden.",
-    "retry": "Versuchen Sie es noch einmal",
+    "retry": "Erneut versuchen",
     "visibilityLegend": "Sichtbarkeit",
     "limitOrgsLabel": "Beschränken Sie sich auf bestimmte Organisationen",
     "allowlistOrgsLoadFailedNotice": "Das Laden der Organisationen ist fehlgeschlagen, daher kann die Zulassungsliste noch nicht bearbeitet werden.",
@@ -7108,9 +7108,9 @@
     "previewHeading": "Vorschau",
     "previewEmpty": "Fügen Sie Felder hinzu, um eine Vorschau anzuzeigen.",
     "save": "Speichern",
-    "saving": "Speichern",
+    "saving": "Wird gespeichert",
     "cancel": "Abbrechen",
-    "loading": "Laden.",
+    "loading": "Wird geladen.",
     "loadFailed": "Aufnahmeformulare konnten nicht geladen werden.",
     "emptyState": "Noch keine Erfassungsformulare. Erstellen Sie ein Formular, um strukturierte Angaben für neue Tickets zu erfassen.",
     "allOrgsTooltip": "Partnerweites Formular – für jede Organisation verfügbar",
@@ -7228,7 +7228,7 @@
     },
     "actions": {
       "save": "Speichern",
-      "tryAgain": "Versuchen Sie es erneut"
+      "tryAgain": "Erneut versuchen"
     },
     "nav": {
       "organization": "Organisation",
@@ -7267,7 +7267,7 @@
       "communications": "Kommunikation",
       "notifications": "Benachrichtigungen",
       "notificationsDescription": "E-Mail, Slack, Webhooks",
-      "ticketing": "Ticketverkauf",
+      "ticketing": "Ticketing",
       "ticketingDescription": "SLA und Abrechnungsüberschreibungen",
       "ai": "KI",
       "aiDescription": "Budget, Ratenlimits und Genehmigungsmodus für Breeze AI"
@@ -7479,7 +7479,7 @@
       "completed": "Bestellung abgeschlossen"
     },
     "provisioning": {
-      "optional": "Freiwillig",
+      "optional": "Optional",
       "none": "Dieses Produkt meldet keine Bereitstellungsfelder.",
       "unsupported": "Pax8 hat einen nicht unterstützten Feldtyp zurückgegeben.",
       "clear": "{{field}} löschen",
@@ -7544,7 +7544,7 @@
       "currencyNudge": "Diese Organisation rechnet in {{orgCurrency}} ab, nicht in Ihrer Partner-Standardwährung {{partnerCurrency}}. Hier eingegebene Sätze werden in {{orgCurrency}} gespeichert und nie umgerechnet.",
       "billable": "Standardmäßig abrechnungsfähig",
       "inherit": "Erben",
-      "billableOption": "Abrechnungsfähig",
+      "billableOption": "Abrechenbar",
       "nonBillableOption": "Nicht abrechenbar"
     },
     "approval": {
@@ -7566,7 +7566,7 @@
       "pendingInherit": "Erbt nach dem Speichern den Standard",
       "loadFailed": "Die Einstellungen zur Kundenfreigabe konnten nicht geladen werden.",
       "sourceOrg": "Überschreibung der Organisation",
-      "sourcePartner": "Partner-Standard",
+      "sourcePartner": "Partnerstandard",
       "sourceDefault": "Integrierter Standard"
     },
     "businessCalendar": {
@@ -7597,7 +7597,7 @@
     },
     "fields": {
       "name": "Name der Organisation",
-      "slug": "Schnecke",
+      "slug": "Kurzname",
       "type": "Organisationstyp",
       "contractStart": "Vertragsbeginn",
       "contractEnd": "Vertragsende"
@@ -7612,9 +7612,9 @@
     },
     "status": {
       "active": "Aktiv",
-      "trial": "Prozess",
-      "suspended": "Suspendiert",
-      "churned": "Aufgewühlt",
+      "trial": "Testphase",
+      "suspended": "Gesperrt",
+      "churned": "Abgewandert",
       "offboarding": "Abmeldung läuft"
     },
     "help": {
@@ -7632,7 +7632,7 @@
       "preview": "{{count}} Zeilen prüfen",
       "previewing": "Vorschau wird geladen…",
       "import": "{{count}} ausgewählte importieren",
-      "importing": "Import läuft…",
+      "importing": "Wird importiert…",
       "downloadSample": "Beispiel-CSV herunterladen"
     },
     "mapping": {
@@ -7689,7 +7689,7 @@
   },
   "organizationsPage": {
     "actions": {
-      "tryAgain": "Versuchen Sie es erneut"
+      "tryAgain": "Erneut versuchen"
     },
     "errors": {
       "generic": "Es ist ein Fehler aufgetreten",
@@ -7700,7 +7700,7 @@
     "status": {
       "active": "Aktiv",
       "trial": "Testphase",
-      "suspended": "Suspendiert",
+      "suspended": "Gesperrt",
       "churned": "Abgewandert",
       "offboarding": "Abmeldung läuft",
       "merging": "Zusammenführung läuft",
@@ -7708,7 +7708,7 @@
       "purging": "Löschung läuft"
     },
     "sites": {
-      "loading": "Seiten werden geladen..."
+      "loading": "Standorte werden geladen..."
     },
     "siteModal": {
       "editTitle": "Standort bearbeiten",
@@ -7844,7 +7844,7 @@
     }
   },
   "siteDetailPage": {
-    "loading": "Seite wird geladen...",
+    "loading": "Standort wird geladen...",
     "backToOrganizations": "Zurück zu Organisationen",
     "backToSites": "Zurück zu Standorten",
     "breadcrumbs": {
@@ -7891,7 +7891,7 @@
       "assignTitle": "Richtlinie zuweisen",
       "policy": "Richtlinie",
       "selectPolicy": "Wählen Sie eine Richtlinie aus...",
-      "assigning": "Zuweisen...",
+      "assigning": "Wird zugewiesen...",
       "assign": "Richtlinie zuweisen",
       "remove": "Richtlinienzuweisung entfernen",
       "allOrgPolicies": "Alle Richtlinien für {{organization}}",
@@ -8210,7 +8210,7 @@
       "allOrganizations": "Alle Organisationen (partnerweit)",
       "thisOrganizationOnly": "Nur diese Organisation",
       "oneOrganizationOnly": "Nur eine Organisation",
-      "chooseOrganization": "Organisation wählen"
+      "chooseOrganization": "Organisation auswählen"
     },
     "actions": {
       "add": "Benutzerdefiniertes Feld hinzufügen",
@@ -8285,7 +8285,7 @@
       "fieldKeyScriptHelpAriaLabel": "Über die Verwendung dieses Felds in Skripten",
       "fieldType": "Feldtyp",
       "dropdownChoices": "Dropdown-Auswahl",
-      "choiceLabel": "Etikett",
+      "choiceLabel": "Bezeichnung",
       "choiceValue": "Wert",
       "minValue": "Mindestwert (optional)",
       "maxValue": "Maximalwert (optional)",
@@ -8326,8 +8326,8 @@
       "notes": "Notizen (optional)"
     },
     "columns": {
-      "macAddress": "MAC Adresse",
-      "label": "Etikett",
+      "macAddress": "MAC-Adresse",
+      "label": "Bezeichnung",
       "notes": "Notizen"
     },
     "object": "bekannte Gäste",
@@ -8350,7 +8350,7 @@
     },
     "actions": {
       "sendInvite": "Einladung senden",
-      "sending": "Senden..."
+      "sending": "Wird gesendet..."
     },
     "fields": {
       "email": "E-Mail",
@@ -8419,7 +8419,7 @@
       "siteAccess": "Standortzugriff",
       "email": "E-Mail",
       "role": "Rolle",
-      "lastLogin": "Letzter Login",
+      "lastLogin": "Letzte Anmeldung",
       "mfaStatus": "MFA-Status"
     },
     "mfaStatus": {
@@ -8447,9 +8447,9 @@
     "sessionTimeoutByPartner": "Ihr Partner legt das Sitzungs-Leerlauf-Timeout fest.",
     "sessionTimeoutPointer": "Das Sitzungs-Leerlauf-Timeout wird unter Sicherheit konfiguriert",
     "linkedUserMissing": "Der verlinkte Benutzer ist nicht in dieser Liste. Er wurde möglicherweise entfernt oder gehört nicht zu den Benutzern, die Sie sehen können.",
-    "never": "Niemals",
+    "never": "Nie",
     "actions": {
-      "tryAgain": "Versuchen Sie es erneut",
+      "tryAgain": "Erneut versuchen",
       "saveChanges": "Änderungen speichern"
     },
     "errors": {
@@ -8594,7 +8594,7 @@
     "never": "Nie",
     "searchBySKUMfgPartOrName": "Suche nach SKU, Hersteller-Teilenummer oder Name",
     "search": "Suchen",
-    "searching": "Wird gesucht...",
+    "searching": "Suche läuft...",
     "sYNNEXSKU": "SYNNEX-SKU",
     "mfgPartNo": "Hersteller-Teilenr.",
     "name": "Name",
@@ -8890,7 +8890,7 @@
       "preview": "{{count}} Zeilen prüfen",
       "previewing": "Wird geprüft…",
       "import": "{{count}} ausgewählte importieren",
-      "importing": "Import läuft…"
+      "importing": "Wird importiert…"
     },
     "mapping": {
       "heading": "Spaltenzuordnung",
@@ -9043,7 +9043,7 @@
       "resetFailed": "Die Ausführung konnte nicht zurückgesetzt werden."
     },
     "stepUp": {
-      "title": "Bestätigen Sie, dass Sie es sind",
+      "title": "Bestätigen Sie Ihre Identität",
       "body": "Das Aktivieren unbeaufsichtigter Ausführungen erfordert eine erneute Sicherheitsprüfung.",
       "ceilingBody": "Das Zulassen oder Erweitern unbeaufsichtigter Ausführungen für Ihre Organisationen erfordert eine erneute Sicherheitsprüfung. Bestätigen Sie und wählen Sie dann erneut Speichern.",
       "wideningBody": "Das Erweitern dessen, was unbeaufsichtigte Ausführungen dürfen, erfordert eine erneute Sicherheitsprüfung. Bestätigen Sie und wählen Sie dann erneut Speichern.",
@@ -9427,7 +9427,7 @@
     "sources": {
       "portal": "Portal",
       "email": "E-Mail",
-      "alert": "Alarm",
+      "alert": "Warnung",
       "manual": "Manuell",
       "api": "API",
       "ai": "KI",
@@ -9446,7 +9446,7 @@
       "ownerOrg": "Nur diese Organisation",
       "ownerPartner": "Alle Organisationen (partnerweit)",
       "organization": "Organisation",
-      "chooseOrg": "Organisation wählen",
+      "chooseOrg": "Organisation auswählen",
       "appliesTo": "Gilt für",
       "orgLinksAll": "Alle Organisationen",
       "orgLinksSelected": "Nur ausgewählte Organisationen",
@@ -9492,7 +9492,7 @@
       "priority": "Priorität (optional)",
       "notChosen": "Nicht gewählt",
       "run": "Test ausführen",
-      "running": "Test läuft...",
+      "running": "Wird getestet...",
       "failed": "Der Test konnte nicht ausgeführt werden. Versuchen Sie es erneut.",
       "matched": "Passende Regel: {{name}}",
       "noMatch": "Keine Regel passt",
@@ -9636,7 +9636,7 @@
     "readOnly": "Sie können diese Einstellungen einsehen, aber nicht ändern. Zum Ändern des Partner-Standards ist voller Partnerzugriff erforderlich.",
     "save": "Anmeldeeinstellungen speichern",
     "sources": {
-      "partner": "Partner-Standard",
+      "partner": "Partnerstandard",
       "default": "Breeze-Standard"
     },
     "signIn": {
@@ -9664,7 +9664,7 @@
     },
     "password": {
       "label": "Anmeldung mit Passwort",
-      "allowed": "Erlaubt",
+      "allowed": "Zugelassen",
       "ssoOnly": "Aus — nur Microsoft/Google",
       "ssoOnlyMicrosoft": "Aus — nur Microsoft",
       "ssoOnlyGoogle": "Aus — nur Google",

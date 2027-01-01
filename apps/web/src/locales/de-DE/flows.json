@@ -106,7 +106,7 @@
   },
   "step": {
     "numbered": "Schritt {{n}}: {{what}}",
-    "tool": "Werkzeug",
+    "tool": "Tool",
     "tier": "Stufe {{tier}}",
     "approval": "Freigabe",
     "approvalDefault": "Standardfreigabe",
@@ -118,9 +118,9 @@
     "input": "Eingabe",
     "source": {
       "core": "Kernwerkzeug",
-      "tenant": "Werkzeugquelle",
+      "tenant": "Tool-Quelle",
       "builtin": "Integriert",
-      "unknown": "Unbekanntes Werkzeug"
+      "unknown": "Unbekanntes Tool"
     },
     "preApprovedBadge": "Vorab genehmigt",
     "builtin": {
@@ -269,8 +269,8 @@
     "newer_other": "{{count}} neuere Ausführungen werden nicht angezeigt.",
     "showNewest": "Neueste Ausführungen anzeigen",
     "status": {
-      "queued": "In der Warteschlange",
-      "running": "Läuft",
+      "queued": "In Warteschlange",
+      "running": "Wird ausgeführt",
       "waiting": "Wartet",
       "awaiting_approval": "Wartet auf Freigabe",
       "completed": "Abgeschlossen",
@@ -379,7 +379,7 @@
     },
     "step": {
       "status": {
-        "running": "Läuft",
+        "running": "Wird ausgeführt",
         "awaiting_approval": "Wartet auf Freigabe",
         "completed": "Abgeschlossen",
         "failed": "Fehlgeschlagen",
@@ -556,7 +556,7 @@
     "subtitle": "Monatliche Ausführungslimits und das KI-Token-Limit für jede Ausführung. Legen Sie einen Standardwert für Ihren Partner fest und senken Sie ihn bei Bedarf für eine Organisation.",
     "level": {
       "label": "Ebene",
-      "partner": "Partner-Standard",
+      "partner": "Partnerstandard",
       "org": "Organisation"
     },
     "selectOrg": "Organisation auswählen",
@@ -576,8 +576,8 @@
     },
     "inherited": "Geerbt: {{value}} ({{source}})",
     "source": {
-      "default": "Plattform-Standard",
-      "partner": "Partner-Standard",
+      "default": "Plattformstandard",
+      "partner": "Partnerstandard",
       "org": "diese Organisation"
     },
     "ceilingNote": "Organisationen können den Wert nur senken. Der Partnerwert ist {{value}}.",
@@ -1021,7 +1021,7 @@
         "parameterDefault": "Standard: {{value}}",
         "parameterEmpty": "Anstelle des Standards wird ein leerer Wert gesendet.",
         "parameterUnset": "Kein Wert",
-        "severityInfo": "Information",
+        "severityInfo": "Info",
         "severityWarning": "Warnung",
         "severityCritical": "Kritisch",
         "title_": "Titel",
@@ -1033,7 +1033,7 @@
       },
       "onFailure": {
         "title": "Wenn das Skript nicht an ein Gerät gesendet werden kann",
-        "stop": "Anhalten",
+        "stop": "Stoppen",
         "stopHelp": "Spätere Aktionen überspringen die Geräte, an die das Skript nicht gesendet werden konnte.",
         "continue": "Fortfahren",
         "continueHelp": "Spätere Aktionen laufen auch auf den Geräten, an die das Skript nicht gesendet werden konnte.",

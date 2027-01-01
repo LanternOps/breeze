@@ -60,8 +60,8 @@
     },
     "actions": {
       "reopen": "Wieder öffnen",
-      "remediate": "Abhilfe schaffen",
-      "acceptRisk": "Akzeptieren Sie das Risiko",
+      "remediate": "Beheben",
+      "acceptRisk": "Risiko akzeptieren",
       "mitigate": "Abmildern",
       "createTicket": "Ticket erstellen"
     },
@@ -74,7 +74,7 @@
     "status": {
       "open": "offen",
       "accepted": "akzeptiert",
-      "mitigated": "gemildert",
+      "mitigated": "entschärft",
       "patched": "gepatcht"
     }
   },
@@ -157,7 +157,7 @@
       "devicesOpen_other": "{{open}} von {{count}} Geräten offen"
     },
     "selection": {
-      "selectAll": "Alles auswählen",
+      "selectAll": "Alle auswählen",
       "selectAllAria": "Alle Geräte auswählen",
       "deselectAllAria": "Alle Geräte abwählen",
       "selectDeviceAria": "{{deviceName}} auswählen",
@@ -173,8 +173,8 @@
     },
     "actions": {
       "reopen": "Wieder öffnen",
-      "remediate": "Abhilfe schaffen",
-      "acceptRisk": "Akzeptieren Sie das Risiko",
+      "remediate": "Beheben",
+      "acceptRisk": "Risiko akzeptieren",
       "mitigate": "Abmildern",
       "createTicket": "Ticket erstellen"
     },
@@ -245,8 +245,8 @@
   "vulnBulkActionModal": {
     "headings": {
       "remediate": "Befunde beheben",
-      "accept": "Akzeptieren Sie das Risiko",
-      "mitigate": "Mark milderte"
+      "accept": "Risiko akzeptieren",
+      "mitigate": "Als entschärft markieren"
     },
     "headingWithCount": "{{heading}} – {{count}} Befunde",
     "headingWithCount_one": "{{heading}} — {{count}} Befund",
@@ -274,9 +274,9 @@
     },
     "actions": {
       "working": "Arbeiten…",
-      "remediate": "Abhilfe schaffen",
-      "accept": "Akzeptieren Sie das Risiko",
-      "mitigate": "Mark milderte"
+      "remediate": "Beheben",
+      "accept": "Risiko akzeptieren",
+      "mitigate": "Als entschärft markieren"
     }
   },
   "vulnEmptyState": {
@@ -310,7 +310,7 @@
     "statusOptions": {
       "open": "Offen",
       "accepted": "Akzeptiert",
-      "mitigated": "Abgemildert",
+      "mitigated": "Entschärft",
       "patched": "Gepatcht",
       "all": "Alle Status"
     },

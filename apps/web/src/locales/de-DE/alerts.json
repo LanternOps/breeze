@@ -6,7 +6,7 @@
     "daysAgo": "Vor {{count}}d"
   },
   "alertCorrelationView": {
-    "tryAgain": "Versuchen Sie es erneut",
+    "tryAgain": "Erneut versuchen",
     "alertCorrelation": "Alarmkorrelation",
     "visualizeRelatedAlertsAndConfirmRootCause": "Visualisieren Sie zugehörige Warnungen und bestätigen Sie Ursachenketten.",
     "bulkAcknowledge": "Massenbestätigung",
@@ -23,7 +23,7 @@
     "correlationList": "Korrelationsliste",
     "relatedAlert": "Verwandte Warnung",
     "type": "Typ",
-    "confidence2": "Vertrauen",
+    "confidence2": "Konfidenz",
     "noCorrelationsFound": "Keine Korrelationen gefunden.",
     "timelineView": "Zeitleistenansicht",
     "noTimelineEventsAvailable": "Keine Timeline-Ereignisse verfügbar.",
@@ -39,9 +39,9 @@
     "resolve": "Lösen",
     "message": "Nachricht",
     "mlAnomalyEvidence": "Hinweise auf ML-Anomalie",
-    "metric": "Metrisch",
+    "metric": "Metrik",
     "type": "Typ",
-    "confidence": "Vertrauen",
+    "confidence": "Konfidenz",
     "observed": "Beobachtet",
     "baseline": "Baseline",
     "model": "Modell",
@@ -52,11 +52,11 @@
     "relatedAlertsFailed": "Die zugehörigen Warnungen konnten nicht geladen werden.",
     "deviceInformation": "Geräteinformationen",
     "device": "Gerät",
-    "alertRule": "Alarmregel",
+    "alertRule": "Warnungsregel",
     "managedInConfigurationPolicies": "Verwaltet in Konfigurationsrichtlinien",
     "timeline": "Zeitleiste",
     "triggered": "Ausgelöst",
-    "acknowledged": "Anerkannt",
+    "acknowledged": "Bestätigt",
     "unknownUser": "Unbekannter Benutzer",
     "resolved": "Gelöst",
     "contextData": "Kontextdaten",
@@ -71,11 +71,11 @@
       "high": "Hoch",
       "medium": "Mittel",
       "low": "Niedrig",
-      "info": "Infos"
+      "info": "Info"
     },
     "status": {
       "active": "Aktiv",
-      "acknowledged": "Anerkannt",
+      "acknowledged": "Bestätigt",
       "resolved": "Gelöst",
       "suppressed": "Unterdrückt",
       "dismissed": "Verworfen"
@@ -89,28 +89,28 @@
       "rearmAfterDelay": "Wird nach {{minutes}} Min. wieder scharf",
       "sources": {
         "monitor": "dieser Monitor",
-        "org": "Org-Standard",
-        "partner": "Partner-Standard",
+        "org": "Organisationsstandard",
+        "partner": "Partnerstandard",
         "builtin": "integrierter Standard",
-        "legacy": "Alarmregel"
+        "legacy": "Warnungsregel"
       }
     }
   },
   "alertDetails": {
     "openAlertPage": "Alarmseite öffnen",
     "mlAnomalyEvidence": "Hinweise auf ML-Anomalie",
-    "metric": "Metrisch",
+    "metric": "Metrik",
     "type": "Typ",
     "observed": "Beobachtet",
     "baseline": "Baseline",
-    "confidence": "Vertrauen",
+    "confidence": "Konfidenz",
     "model": "Modell",
     "openDeviceAnomalies": "Offene Geräteanomalien",
     "deviceInformation": "Geräteinformationen",
     "device": "Gerät",
-    "alertRule": "Alarmregel",
+    "alertRule": "Warnungsregel",
     "triggered": "Ausgelöst",
-    "acknowledged": "Anerkannt",
+    "acknowledged": "Bestätigt",
     "by": "von",
     "unknownUser": "Unbekannter Benutzer",
     "resolved": "Gelöst",
@@ -134,11 +134,11 @@
       "high": "Hoch",
       "medium": "Mittel",
       "low": "Niedrig",
-      "info": "Infos"
+      "info": "Info"
     },
     "status": {
       "active": "Aktiv",
-      "acknowledged": "Anerkannt",
+      "acknowledged": "Bestätigt",
       "resolved": "Gelöst",
       "suppressed": "Unterdrückt",
       "dismissed": "Verworfen"
@@ -192,7 +192,7 @@
   "alertList": {
     "of": "von",
     "selected": "ausgewählt",
-    "bulkActions": "Massenaktionen",
+    "bulkActions": "Sammelaktionen",
     "acknowledge": "Bestätigen",
     "resolve": "Lösen",
     "suppress": "Unterdrücken",
@@ -225,7 +225,7 @@
     "openIncidentGroup": "Warnungsgruppe {{groupId}} öffnen",
     "noiseCut": "· {{percent}} % Lärmreduzierung",
     "mlAnomalySummary": "ML-Anomalie: {{metric}} · {{type}} · {{confidence}}",
-    "metricFallback": "metrisch",
+    "metricFallback": "Metrik",
     "acknowledgeAlert": "Quittieren: {{title}}",
     "resolveAlert": "Lösen: {{title}}",
     "suppressAlert": "Unterdrücken: {{title}}",
@@ -236,11 +236,11 @@
       "high": "Hoch",
       "medium": "Mittel",
       "low": "Niedrig",
-      "info": "Infos"
+      "info": "Info"
     },
     "statusLabel": {
       "active": "Aktiv",
-      "acknowledged": "Anerkannt",
+      "acknowledged": "Bestätigt",
       "resolved": "Gelöst",
       "suppressed": "Unterdrückt",
       "dismissed": "Verworfen"
@@ -249,13 +249,13 @@
   },
   "alertRuleEditPage": {
     "loadingAlertRule": "Warnungsregel wird geladen...",
-    "tryAgain": "Versuchen Sie es erneut",
+    "tryAgain": "Erneut versuchen",
     "scope": "Umfang",
     "allOrganizations": "Alle Organisationen",
     "partnerWideTargetsEveryDeviceEachOrg": "(partnerweit – zielt auf jedes Gerät ab; es gilt die Standard-Benachrichtigungsweiterleitung jeder Organisation)",
     "thisOrganizationOnly": "Nur diese Organisation",
     "failedToFetchAlertRule": "Warnungsregel konnte nicht abgerufen werden",
-    "genericError": "Ein Fehler ist aufgetreten",
+    "genericError": "Es ist ein Fehler aufgetreten",
     "failedToSaveAlertRule": "Warnungsregel konnte nicht gespeichert werden",
     "createAlertRule": "Erstellen Sie eine Alarmregel",
     "editAlertRule": "Alarmregel bearbeiten",
@@ -264,7 +264,7 @@
     "createRule": "Regel erstellen"
   },
   "alertRuleEditor": {
-    "tryAgain": "Versuchen Sie es erneut",
+    "tryAgain": "Erneut versuchen",
     "alertRuleEditor": "Editor für Warnungsregeln",
     "bindTemplatesToTargetsAndOverrideBehavior": "Binden Sie Vorlagen an Ziele und überschreiben Sie das Verhalten.",
     "templateSelection": "Vorlagenauswahl",
@@ -285,7 +285,7 @@
     "high": "Hoch",
     "medium": "Mittel",
     "low": "Niedrig",
-    "info": "Infos",
+    "info": "Info",
     "cooldownOverride": "Abklingzeitüberschreibung",
     "ruleStatus": "Regelstatus",
     "toggleTheRuleOnOrOffWithout": "Schalten Sie die Regel ein oder aus, ohne sie zu löschen.",
@@ -294,7 +294,7 @@
     "saveRule": "Regel speichern",
     "overridesOn": "Überschreibt Ein",
     "overridesOff": "Überschreibt Aus",
-    "paused": "Angehalten",
+    "paused": "Pausiert",
     "notSet": "Nicht festgelegt"
   },
   "alertRuleForm": {
@@ -314,7 +314,7 @@
     "defineWhenThisAlertShouldTrigger": "Legen Sie fest, wann diese Warnung ausgelöst werden soll",
     "addCondition": "Bedingung hinzufügen",
     "type": "Typ",
-    "metric": "Metrisch",
+    "metric": "Metrik",
     "operator": "Betreiber",
     "value": "Wert (%)",
     "offlineDurationMinutes": "Offline-Dauer (Minuten)",
@@ -343,13 +343,13 @@
       "high": "Hoch",
       "medium": "Mittel",
       "low": "Niedrig",
-      "info": "Infos"
+      "info": "Info"
     },
     "targetTypeOption": {
       "all": "Alle Geräte",
-      "site": "Spezifische Standorte",
+      "site": "Bestimmte Standorte",
       "group": "Spezifische Gruppen",
-      "device": "Spezifische Geräte"
+      "device": "Bestimmte Geräte"
     },
     "targetPlural": {
       "site": "Standorte",
@@ -406,7 +406,7 @@
     "device": "Gerät",
     "allStatus": "Alle Status",
     "active": "Aktiv",
-    "paused": "Angehalten",
+    "paused": "Pausiert",
     "name": "Name",
     "template": "Vorlage",
     "target": "Ziel",
@@ -420,7 +420,7 @@
   },
   "alertRulesPage": {
     "loadingAlertRules": "Benachrichtigungsregeln werden geladen...",
-    "tryAgain": "Versuchen Sie es erneut",
+    "tryAgain": "Erneut versuchen",
     "alertRules": "Alarmregeln",
     "configureWhenAndHowAlertsAreTriggered": "Konfigurieren Sie, wann und wie Warnungen ausgelöst werden.",
     "notificationChannels": "Benachrichtigungskanäle",
@@ -432,12 +432,12 @@
     "testAlertRule": "Alarmregel testen",
     "deletingRule": "Alarmregel „{{name}}“ wird gelöscht...",
     "deletionCancelled": "Löschung der Warnungsregel abgebrochen",
-    "testing": "Testen",
+    "testing": "Wird getestet",
     "runningTest": "Test wird ausgeführt...",
     "close": "Schließen",
     "failedToLoadDevices": "Geräte konnten nicht geladen werden",
     "failedToTestRule": "Regel konnte nicht getestet werden",
-    "anErrorOccurred": "Ein Fehler ist aufgetreten",
+    "anErrorOccurred": "Es ist ein Fehler aufgetreten",
     "testVerdictMissing": "Der Server hat kein Testergebnis zurückgegeben, daher wurde diese Regel nicht überprüft.",
     "testAgainstDevice": "Gegen Gerät testen",
     "loadingDevices": "Geräte werden geladen...",
@@ -475,10 +475,10 @@
   },
   "alertsPage": {
     "loadingAlerts": "Benachrichtigungen werden geladen...",
-    "tryAgain": "Versuchen Sie es erneut",
+    "tryAgain": "Erneut versuchen",
     "alerts": "Warnungen",
-    "alert": "Alarm",
-    "allClear": "Alles klar",
+    "alert": "Warnung",
+    "allClear": "Alles in Ordnung",
     "noActiveAlertsYourFleetIsHealthy": "Keine aktiven Warnungen. Ihre Flotte ist gesund.",
     "noDevicesTitle": "Noch keine Geräte vorhanden",
     "noDevicesInstallAgentToSeeAlerts": "Installieren Sie den Agenten auf Ihrem ersten Gerät, um hier Warnungen zu sehen.",
@@ -514,7 +514,7 @@
     "alertCountQuestion_one": "{{count}} Alarm?",
     "alertCountQuestion_other": "{{count}} Warnungen?",
     "bulkPast": {
-      "acknowledged": "anerkannt",
+      "acknowledged": "bestätigt",
       "resolved": "gelöst",
       "suppressed": "unterdrückt",
       "dismissed": "verworfen"
@@ -545,7 +545,7 @@
       "high": "Hoch",
       "medium": "Mittel",
       "low": "Niedrig",
-      "info": "Infos"
+      "info": "Info"
     },
     "severityAlertCount_one": "{{count}} {{severity}} Warnung",
     "severityAlertCount_other": "{{count}} {{severity}} Warnungen",
@@ -662,7 +662,7 @@
     }
   },
   "correlatedAlertGroups": {
-    "evidence": "Beweise",
+    "evidence": "Nachweise",
     "alertCorrelationDisabled": "Warnungskorrelation deaktiviert",
     "correlatedAlertGroupsAreHiddenBecauseAlert": "Korrelierte Warnungsgruppen werden ausgeblendet, da die Warnungskorrelation für diese Organisation deaktiviert ist.",
     "whereSwitchedOn": "Auf dieser Seite gibt es dafür keinen Schalter. Ein Administrator aktiviert sie mit der Einstellung ml.alert_correlation.enabled der Organisation.",
@@ -693,7 +693,7 @@
     "emptyDescription": "Eine Gruppe erscheint, wenn mehrere Warnungen dieselbe Ursache zu haben scheinen. Einzelne Warnungen bleiben in der Warnungsliste.",
     "openAlerts": "Zu den Warnungen",
     "related": "verwandt",
-    "score": "punkten",
+    "score": "Punktzahl",
     "noiseCut": "Rauschunterdrückung",
     "acknowledgeGroup": "Gruppe bestätigen",
     "resolveGroup": "Gruppe auflösen",
@@ -729,7 +729,7 @@
       "high": "Hohes Risiko"
     },
     "evidenceSource": {
-      "alert": "Alarm",
+      "alert": "Warnung",
       "correlation": "Korrelation",
       "device_context": "Gerätenotiz",
       "device_change": "Geräteänderung",
@@ -757,7 +757,7 @@
       "sourceMatch": "Gleiche Quelle",
       "logCorrelation": "Protokollkorrelation",
       "flapping": "Zustandswechsel",
-      "alertRule": "Alarmregel",
+      "alertRule": "Warnungsregel",
       "template": "Vorlage",
       "configSource": "Konfigurationsquelle",
       "linkedLogs": "Verknüpfte Protokolle",
@@ -794,12 +794,12 @@
       "high": "Hoch",
       "medium": "Mittel",
       "low": "Niedrig",
-      "info": "Infos"
+      "info": "Info"
     },
     "status": {
       "open": "Offen",
       "active": "Aktiv",
-      "acknowledged": "Anerkannt",
+      "acknowledged": "Bestätigt",
       "resolved": "Gelöst",
       "suppressed": "Unterdrückt",
       "dismissed": "Verworfen"
@@ -832,7 +832,7 @@
     "ticketCreatedWithNumber": "Ticket {{ticket}} erstellt",
     "ticketCreated": "Ticket erstellt",
     "openTicketWarning": "Für diese Warnung ist bereits das Ticket {{ticket}} geöffnet. Das Erstellen eines weiteren ist zulässig, es kann jedoch zu doppelter Arbeit kommen.",
-    "creating": "Erstellen…",
+    "creating": "Wird erstellt…",
     "createTicket": "Ticket erstellen"
   },
   "notificationChannelForm": {
@@ -846,7 +846,7 @@
     "addRecipient": "Empfänger hinzufügen",
     "emailExampleCom": "email@example.com",
     "slackConfiguration": "Slack-Konfiguration",
-    "webhookUrl": "Webhook URL",
+    "webhookUrl": "Webhook-URL",
     "httpsHooksSlackComServices": "https://hooks.slack.com/services/...",
     "createASlackIncomingWebhookAndPaste": "Erstellen Sie einen Slack Incoming Webhook und fügen Sie URL hier ein",
     "channelOptional": "Kanal (optional)",
@@ -863,7 +863,7 @@
     "critical": "Kritisch",
     "error": "Fehler",
     "warning": "Warnung",
-    "info": "Infos",
+    "info": "Info",
     "pushoverConfiguration": "Pushover-Konfiguration",
     "applicationToken": "Anwendungstoken",
     "leaveBlankToInheritFromPartner": "Lassen Sie das Feld leer, um vom Partner zu erben",
@@ -880,7 +880,7 @@
     "emergencyRepeatsUntilAck": "Notfall (wiederholt sich bis zur Bestätigung)",
     "fallsBackToAlertSeverityMappingWhen": "Wenn diese Option nicht aktiviert ist, wird auf die Zuordnung des Schweregrads der Warnung zurückgegriffen.",
     "soundOptional": "Ton (optional)",
-    "pushover": "pushover",
+    "pushover": "Pushover",
     "builtInNamePushoverBikeBugleOr": "Integrierter Name (pushover, bike, bugle, …) oder Ihr benutzerdefinierter Sound.",
     "webhookConfiguration": "Webhook-Konfiguration",
     "url": "URL",
@@ -896,8 +896,8 @@
     "noCustomHeadersConfigured": "Keine benutzerdefinierten Header konfiguriert",
     "authentication": "Authentifizierung",
     "noAuthentication": "Keine Authentifizierung",
-    "basicAuth": "Grundlegende Auth",
-    "bearerToken": "Inhabertoken",
+    "basicAuth": "Basisauthentifizierung",
+    "bearerToken": "Bearer-Token",
     "apiKey": "API-Schlüssel",
     "username": "Benutzername",
     "password": "Passwort",
@@ -984,7 +984,7 @@
     "noNotificationChannelsFoundTryAdjustingYour": "Keine Benachrichtigungskanäle gefunden. Versuchen Sie, Ihre Suche oder Filter anzupassen.",
     "noChannelsYet": "Noch keine Benachrichtigungskanäle. Erstellen Sie einen, um Benachrichtigungen per E-Mail, Slack, Teams oder Webhook zu senden.",
     "partnerWideChannelReceivesAlertsFromEvery": "Partnerweiter Kanal – empfängt Benachrichtigungen von jeder Organisation",
-    "testing": "Testen...",
+    "testing": "Wird getestet...",
     "test": "Testen",
     "editChannel": "Kanal bearbeiten",
     "deleteChannel": "Kanal löschen",
@@ -992,7 +992,7 @@
     "to": "zu",
     "page": "Seite",
     "neverTested": "Nie getestet",
-    "justNow": "Gerade jetzt",
+    "justNow": "Gerade eben",
     "minutesAgo": "Vor Minuten",
     "hoursAgo": "Vor Stunden",
     "daysAgo": "Vor Tagen",
@@ -1023,7 +1023,7 @@
   },
   "notificationChannelsPage": {
     "loadingNotificationChannels": "Benachrichtigungskanäle werden geladen...",
-    "tryAgain": "Versuchen Sie es erneut",
+    "tryAgain": "Erneut versuchen",
     "notificationChannels": "Benachrichtigungskanäle",
     "configureWhereAlertNotificationsAreSent": "Konfigurieren Sie, wohin Warnbenachrichtigungen gesendet werden.",
     "configurationPolicies": "Konfigurationsrichtlinien",
@@ -1071,7 +1071,7 @@
     "routingRuleDeleted": "Routing-Regel gelöscht",
     "failedToDeleteRoutingRule": "Routing-Regel konnte nicht gelöscht werden",
     "failedToFetchNotificationChannels": "Benachrichtigungskanäle konnten nicht abgerufen werden",
-    "genericError": "Ein Fehler ist aufgetreten",
+    "genericError": "Es ist ein Fehler aufgetreten",
     "ruleCount": "Regelanzahl",
     "createNotificationChannel": "Erstellen Sie einen Benachrichtigungskanal",
     "editNotificationChannel": "Benachrichtigungskanal bearbeiten",
@@ -1091,7 +1091,7 @@
       "high": "Hoch",
       "medium": "Mittel",
       "low": "Niedrig",
-      "info": "Infos"
+      "info": "Info"
     },
     "ruleCount_one": "{{count}}-Regel",
     "ruleCount_other": "{{count}} Regeln"

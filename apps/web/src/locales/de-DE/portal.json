@@ -55,7 +55,7 @@
     "signingIn": "Anmeldung läuft...",
     "submit": "Anmelden",
     "validation": {
-      "email": "Gültige E-Mail-Adresse eingeben",
+      "email": "Geben Sie eine gültige E-Mail-Adresse ein",
       "organization": "Namen oder Code der Organisation eingeben",
       "passwordLength": "Das Passwort muss mindestens 8 Zeichen lang sein"
     }
@@ -81,7 +81,7 @@
     "signIn": "Anmelden",
     "validation": {
       "code": "6-stelligen Code zum Zurücksetzen eingeben",
-      "email": "Gültige E-Mail-Adresse eingeben",
+      "email": "Geben Sie eine gültige E-Mail-Adresse ein",
       "passwordLength": "Das Passwort muss mindestens 8 Zeichen lang sein",
       "passwordsMatch": "Die Passwörter stimmen nicht überein"
     }
