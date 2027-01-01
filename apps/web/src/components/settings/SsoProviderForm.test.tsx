@@ -473,6 +473,14 @@ describe('SsoProviderForm by keyboard', () => {
       expect(screen.getByLabelText(label)).toBeInvalid();
       expect(screen.getByLabelText(label)).toHaveAccessibleDescription(reason);
     }
+    // Enter again in the same field: nothing moves, so the reason is drawn anew.
+    // (The browser itself refuses a wrong address first.)
+    await user.clear(screen.getByLabelText('Issuer URL'));
+    await user.click(name);
+    const first = region.firstElementChild;
+    await user.keyboard('{Enter}');
+    await waitFor(() => expect(region.firstElementChild).not.toBe(first));
+    expect(region).toHaveTextContent('Provider name is required');
     await user.type(name, 'Okta');
     await waitFor(() => expect(name).not.toHaveAttribute('aria-invalid'));
     expect(name).not.toHaveAttribute('aria-describedby');

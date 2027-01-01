@@ -143,4 +143,68 @@ describe('the form of a custom field by keyboard', () => {
     expect(screen.getByRole('dialog')).toHaveTextContent('The key is taken');
     expect(alertOfForm()).toBeEmptyDOMElement();
   });
+
+  it('a change elsewhere leaves the reason with its field', async () => {
+    const user = await openNew();
+    await press(user, submit());
+    await user.click(screen.getByTestId('custom-field-script-write'));
+    await user.click(screen.getByRole('checkbox', { name: 'Windows' }));
+    expect(screen.getByTestId('custom-field-name')).toBeInvalid();
+    expect(screen.getByTestId('custom-field-name')).toHaveAccessibleDescription('Name is required');
+    expect(alertOfForm()).toHaveTextContent('Name is required');
+  });
+
+  it('a name gives the key anew, so it answers the reason of the key too', async () => {
+    const user = await openNew();
+    await user.type(screen.getByTestId('custom-field-name'), '9');
+    await press(user, submit());
+    expect(screen.getByTestId('custom-field-key')).toBeInvalid();
+    await user.clear(screen.getByTestId('custom-field-name'));
+    expect(screen.getByTestId('custom-field-key')).not.toHaveAttribute('aria-invalid');
+  });
+
+  it('another label of a choice answers the reason of the choices', async () => {
+    const user = await openNew();
+    await user.type(screen.getByTestId('custom-field-name'), 'Rack');
+    await addChoices(user, 'Small');
+    await press(user, submit());
+    expect(alertOfForm()).toHaveTextContent(/at least 2 choices/);
+    await user.type(screen.getByRole('textbox', { name: 'Value of choice 1' }), 's');
+    expect(alertOfForm()).toBeEmptyDOMElement();
+  });
+});
+
+describe('a saved custom field by keyboard', () => {
+  const saved = { id: 'f1', name: 'Size', fieldKey: 'size', type: 'dropdown', required: false, scriptWrite: false, defaultValue: null,
+    deviceTypes: null, createdAt: '2026-08-01T00:00:00.000Z', updatedAt: '2026-08-01T00:00:00.000Z',
+    options: { choices: [{ label: 'Small', value: 'small' }, { label: 'Large', value: 'large' }, { label: '', value: '' }] } };
+
+  it('a choice that is taken out and put back as it was leaves nothing to discard', async () => {
+    fetchMock.mockImplementation(async () => json({ data: [saved] }));
+    const user = userEvent.setup();
+    render(<CustomFieldsPage />);
+    await press(user, within(await screen.findByTestId('custom-fields-table-row-f1')).getByRole('button', { name: 'Edit' }));
+    await press(user, await screen.findByRole('button', { name: 'Remove choice 3' }));
+    await press(user, screen.getByRole('button', { name: 'Add Choice' }));
+    for (const part of ['Label', 'Value']) {
+      const box = screen.getByRole('textbox', { name: `${part} of choice 3` });
+      await user.type(box, 'x');
+      await user.clear(box);
+    }
+    await press(user, screen.getByTestId('custom-field-cancel'));
+    expect(screen.queryByTestId('settings-discard-dialog')).toBeNull();
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+  });
+
+  it('a refused Delete is read by the toast only', async () => {
+    fetchMock.mockImplementation(async (_url, init) => (init?.method === 'DELETE' ? json({ error: 'In use' }, 409) : json({ data: [saved] })));
+    const user = userEvent.setup();
+    render(<CustomFieldsPage />);
+    await press(user, (await screen.findAllByRole('button', { name: 'Actions for Size' }))[0]!);
+    await press(user, await screen.findByRole('menuitem', { name: 'Delete' }));
+    await press(user, await screen.findByTestId('custom-field-delete-confirm'));
+    const dialog = screen.getByRole('dialog');
+    await waitFor(() => expect(dialog).toHaveTextContent('In use'));
+    expect(within(dialog).queryByRole('alert')).toBeNull();
+  });
 });

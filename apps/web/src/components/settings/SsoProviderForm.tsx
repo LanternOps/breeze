@@ -180,8 +180,12 @@ function samePresetFields(a: PresetFields, b: PresetFields): boolean {
  * Why a field was refused. It is in the page before the text comes: the focus goes into
  * the field before the reason is drawn, so the reason is read from here, not with the field.
  */
-function FieldError({ id, message }: { id: string; message?: string }) {
-  return <p id={id} role="alert" className={message && 'mt-2 text-sm text-destructive'}>{message}</p>;
+function FieldError({ id, message, again }: { id: string; message?: string; again: number }) {
+  return (
+    <p id={id} role="alert" className={message && 'mt-2 text-sm text-destructive'}>
+      {message && <span key={again}>{message}</span>}
+    </p>
+  );
 }
 
 /** What a field says of its own refusal. */
@@ -357,6 +361,8 @@ export default function SsoProviderForm({
     setPendingPreset(null);
   };
 
+  // Enter again in a refused field moves nothing, so its reason is drawn anew to be read again.
+  const [again, setAgain] = useState(0);
   const isLoading = useMemo(() => loading ?? isSubmitting, [loading, isSubmitting]);
 
   return (
@@ -367,6 +373,7 @@ export default function SsoProviderForm({
           event.preventDefault();
           return;
         }
+        if (document.activeElement?.getAttribute('aria-invalid') === 'true') setAgain(count => count + 1);
         void handleSubmit(async values => {
           if (noOwnerAvailable || organizationGone) return;
           await onSubmit?.(values);
@@ -429,7 +436,7 @@ export default function SsoProviderForm({
                 {...register('name')}
                 {...refusal('provider-name-error', errors.name?.message)}
               />
-              <FieldError id="provider-name-error" message={errors.name?.message} />
+              <FieldError id="provider-name-error" message={errors.name?.message} again={again} />
             </div>
           </div>
 
@@ -477,7 +484,7 @@ export default function SsoProviderForm({
                 {...register('issuer')}
                 {...refusal('provider-issuer-error', errors.issuer?.message)}
               />
-              <FieldError id="provider-issuer-error" message={errors.issuer?.message} />
+              <FieldError id="provider-issuer-error" message={errors.issuer?.message} again={again} />
             </div>
             <p className="text-xs text-muted-foreground">
               {t('ssoProviderForm.theOpenIDConnectDiscoveryURLWithoutWellKnownOpenidConfig')}</p>
@@ -567,7 +574,7 @@ export default function SsoProviderForm({
                 {...register('attributeMapping.email')}
                 {...refusal('attr-email-error', errors.attributeMapping?.email?.message)}
               />
-              <FieldError id="attr-email-error" message={errors.attributeMapping?.email?.message} />
+              <FieldError id="attr-email-error" message={errors.attributeMapping?.email?.message} again={again} />
             </div>
           </div>
 
@@ -582,7 +589,7 @@ export default function SsoProviderForm({
                 {...register('attributeMapping.name')}
                 {...refusal('attr-name-error', errors.attributeMapping?.name?.message)}
               />
-              <FieldError id="attr-name-error" message={errors.attributeMapping?.name?.message} />
+              <FieldError id="attr-name-error" message={errors.attributeMapping?.name?.message} again={again} />
             </div>
           </div>
 

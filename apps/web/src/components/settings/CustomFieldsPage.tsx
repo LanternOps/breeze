@@ -91,6 +91,10 @@ export default function CustomFieldsPage() {
     setFormError({ message, field });
     setRefusals((count) => count + 1);
   };
+  /** A change of these fields answers their reason; that of another field stays. */
+  const answer = (...fields: FormError['field'][]) => {
+    if (formError?.field && fields.includes(formError.field)) setFormError(null);
+  };
 
   // Form state
   const [formName, setFormName] = useState('');
@@ -222,9 +226,9 @@ export default function CustomFieldsPage() {
 
   useCloseWhenSiteLimited(siteLimited, modalMode !== 'closed', handleCloseModal);
 
-  // The form as it was opened, to tell whether closing it loses anything.
+  // The form as it was opened, to tell whether closing it loses anything. The id of a choice is not part of it.
   const formState = JSON.stringify([formName, formFieldKey, formType, formRequired, formScriptWrite, formDefaultValue,
-    formDeviceTypes, formOptions, dropdownChoices, formOwnerScope, fleet.orgId]);
+    formDeviceTypes, formOptions, dropdownChoices.map(({ id: _id, ...choice }) => choice), formOwnerScope, fleet.orgId]);
   const latestForm = useRef(formState);
   latestForm.current = formState;
   const [openedForm, setOpenedForm] = useState<string | null>(null);
@@ -268,7 +272,9 @@ export default function CustomFieldsPage() {
 
   const handleNameChange = (name: string) => {
     setFormName(name);
+    answer('name');
     if (modalMode === 'create') {
+      answer('key');
       setFormFieldKey(generateFieldKey(name));
     }
   };
@@ -305,6 +311,12 @@ export default function CustomFieldsPage() {
       updated[index].value = generateFieldKey(newValue);
     }
     setDropdownChoices(updated);
+    answer('choices');
+  };
+
+  const setLimit = (limit: 'min' | 'max' | 'minLength' | 'maxLength', text: string) => {
+    setFormOptions({ ...formOptions, [limit]: text ? Number(text) : undefined });
+    answer('limits');
   };
 
   const handleToggleDeviceType = (deviceType: string) => {
@@ -533,9 +545,6 @@ export default function CustomFieldsPage() {
   const errorId = `${uid}-form-error`;
   const refusal = (field: FormError['field']) =>
     (formError?.field === field ? { 'aria-invalid': true, 'aria-describedby': errorId } : {});
-  // A change answers the reason; what the server said stays.
-  const clearRefusal = () => { if (formError?.field) setFormError(null); };
-
   const asksDelete = modalMode === 'delete' && selectedField !== null;
   const notePressed = useDialogReturnFocus(asksDelete, asksDelete);
 
@@ -647,7 +656,7 @@ export default function CustomFieldsPage() {
                 : t('customFieldsPage.modal.editDescription')}
             </p>
 
-            <form onSubmit={handleSubmit} onChange={clearRefusal} className="mt-6 space-y-4">
+            <form onSubmit={handleSubmit} className="mt-6 space-y-4">
               <div className="grid gap-4 sm:grid-cols-2">
                 <div>
                   <label className="text-sm font-medium" htmlFor={`${uid}-displayName`}>{t('customFieldsPage.form.displayName')}</label>
@@ -676,7 +685,7 @@ export default function CustomFieldsPage() {
                     data-testid="custom-field-key"
                     value={formFieldKey}
                     {...refusal('key')}
-                    onChange={(e) => setFormFieldKey(e.target.value)}
+                    onChange={(e) => { setFormFieldKey(e.target.value); answer('key'); }}
                     disabled={modalMode === 'edit'}
                     className="mt-1 h-10 w-full rounded-md border bg-background px-3 text-sm focus:outline-hidden focus:ring-2 focus:ring-ring disabled:opacity-60"
                     placeholder={t('customFieldsPage.form.fieldKeyPlaceholder')}
@@ -699,7 +708,7 @@ export default function CustomFieldsPage() {
                       value="partner"
                       data-testid="custom-field-owner-partner"
                       checked={formOwnerScope === 'partner'}
-                      onChange={() => setFormOwnerScope('partner')}
+                      onChange={() => { setFormOwnerScope('partner'); answer('organization'); }}
                     />
                     {t('customFieldsPage.ownerScope.allOrganizations')}
                   </label>
@@ -710,7 +719,7 @@ export default function CustomFieldsPage() {
                       value="organization"
                       data-testid="custom-field-owner-org"
                       checked={formOwnerScope === 'organization'}
-                      onChange={() => setFormOwnerScope('organization')}
+                      onChange={() => { setFormOwnerScope('organization'); answer('organization'); }}
                     />
                     {fleet.isFleetScope
                       ? t('customFieldsPage.ownerScope.oneOrganizationOnly')
@@ -727,7 +736,7 @@ export default function CustomFieldsPage() {
                     data-testid="custom-field-owner-org-select"
                     value={fleet.orgId}
                     {...refusal('organization')}
-                    onChange={(e) => fleet.setOrgId(e.target.value)}
+                    onChange={(e) => { fleet.setOrgId(e.target.value); answer('organization'); }}
                     className="mt-1 h-10 w-full rounded-md border bg-background px-3 text-sm focus:outline-hidden focus:ring-2 focus:ring-ring"
                   >
                     <option value="">{t('customFieldsPage.ownerScope.chooseOrganization')}</option>
@@ -749,7 +758,7 @@ export default function CustomFieldsPage() {
                       onClick={() => {
                         // The chosen type pressed again keeps what was entered for it.
                         if (formType === type.value) return;
-                        clearRefusal();
+                        answer('choices', 'limits');
                         setFormType(type.value);
                         setFormDefaultValue(null);
                         setFormOptions({});
@@ -838,12 +847,7 @@ export default function CustomFieldsPage() {
                       type="number"
                       value={formOptions.min ?? ''}
                       {...refusal('limits')}
-                      onChange={(e) =>
-                        setFormOptions({
-                          ...formOptions,
-                          min: e.target.value ? Number(e.target.value) : undefined
-                        })
-                      }
+                      onChange={(e) => setLimit('min', e.target.value)}
                       className="mt-1 h-10 w-full rounded-md border bg-background px-3 text-sm focus:outline-hidden focus:ring-2 focus:ring-ring"
                     />
                   </div>
@@ -854,12 +858,7 @@ export default function CustomFieldsPage() {
                       type="number"
                       value={formOptions.max ?? ''}
                       {...refusal('limits')}
-                      onChange={(e) =>
-                        setFormOptions({
-                          ...formOptions,
-                          max: e.target.value ? Number(e.target.value) : undefined
-                        })
-                      }
+                      onChange={(e) => setLimit('max', e.target.value)}
                       className="mt-1 h-10 w-full rounded-md border bg-background px-3 text-sm focus:outline-hidden focus:ring-2 focus:ring-ring"
                     />
                   </div>
@@ -875,12 +874,7 @@ export default function CustomFieldsPage() {
                       type="number"
                       value={formOptions.minLength ?? ''}
                       {...refusal('limits')}
-                      onChange={(e) =>
-                        setFormOptions({
-                          ...formOptions,
-                          minLength: e.target.value ? Number(e.target.value) : undefined
-                        })
-                      }
+                      onChange={(e) => setLimit('minLength', e.target.value)}
                       className="mt-1 h-10 w-full rounded-md border bg-background px-3 text-sm focus:outline-hidden focus:ring-2 focus:ring-ring"
                     />
                   </div>
@@ -891,12 +885,7 @@ export default function CustomFieldsPage() {
                       type="number"
                       value={formOptions.maxLength ?? ''}
                       {...refusal('limits')}
-                      onChange={(e) =>
-                        setFormOptions({
-                          ...formOptions,
-                          maxLength: e.target.value ? Number(e.target.value) : undefined
-                        })
-                      }
+                      onChange={(e) => setLimit('maxLength', e.target.value)}
                       className="mt-1 h-10 w-full rounded-md border bg-background px-3 text-sm focus:outline-hidden focus:ring-2 focus:ring-ring"
                     />
                   </div>
@@ -1024,7 +1013,8 @@ export default function CustomFieldsPage() {
         confirmTestId="custom-field-delete-confirm"
         dialogTestId="custom-field-delete-dialog"
       >
-        {formError && <p role="alert" className="text-sm text-destructive">{formError.message}</p>}
+        {/* The toast reads it out. */}
+        {formError && <p className="text-sm text-destructive">{formError.message}</p>}
       </ConfirmDialog>
 
       {showRmmImport && (
