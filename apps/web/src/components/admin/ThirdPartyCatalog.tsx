@@ -58,6 +58,7 @@ type CatalogEntry = {
   lastTestedResult: string | null;
   notes: string | null;
   homepageUrl: string | null;
+  osvEcosystem?: string | null;
 };
 
 type EditorState =
@@ -362,6 +363,7 @@ export default function ThirdPartyCatalog() {
           breezeTested: editor.entry.breezeTested,
           notes: editor.entry.notes,
           homepageUrl: editor.entry.homepageUrl,
+          osvEcosystem: editor.entry.osvEcosystem,
         }
       : undefined;
 

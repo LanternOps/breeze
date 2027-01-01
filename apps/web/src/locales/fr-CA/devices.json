@@ -2666,6 +2666,11 @@
     }
   },
   "devicePlaybookHistory": {
+    "chat": {
+      "started": "Lancée dans un clavardage",
+      "endNotRecorded": "Breeze n’enregistre pas le moment où une exécution dans un clavardage est terminée.",
+      "openConversation": "Ouvrir la conversation"
+    },
     "duration": "Durée : {{duration}}",
     "empty": "Aucune exécution de procédure automatisée n’a été trouvée pour cet appareil.",
     "newestShown": "Les {{count}} exécutions de procédures automatisées les plus récentes sont affichées. Il y en a d’autres.",

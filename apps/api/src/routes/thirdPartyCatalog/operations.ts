@@ -62,8 +62,8 @@ async function clearCuratedClassification(catalogId: string): Promise<void> {
 operationsRoutes.patch('/:id', zValidator('json', patchCatalogSchema), async (c) => {
   const id = c.req.param('id');
   const data = c.req.valid('json');
-  if (data.source !== undefined || data.packageId !== undefined) {
-    const [current] = await db.select({ source: thirdPartyPackageCatalog.source, packageId: thirdPartyPackageCatalog.packageId })
+  if (data.source !== undefined || data.packageId !== undefined || data.osvEcosystem !== undefined) {
+    const [current] = await db.select({ source: thirdPartyPackageCatalog.source, packageId: thirdPartyPackageCatalog.packageId, osvEcosystem: thirdPartyPackageCatalog.osvEcosystem })
       .from(thirdPartyPackageCatalog)
       .where(eq(thirdPartyPackageCatalog.id, id))
       .limit(1);
@@ -76,7 +76,10 @@ operationsRoutes.patch('/:id', zValidator('json', patchCatalogSchema), async (c)
     // their title, vendor and classification would then be read from the
     // other package's entry: unmark them and clear what the entry gave them,
     // as DELETE does, so the next matching scan re-derives them.
-    if (rekeyed) await clearCuratedClassification(id);
+    // A wrong ecosystem brought the vulnerabilities of another package. Without
+    // one nothing looks them up again, so they would stay for good.
+    const ecosystemGone = Boolean(current?.osvEcosystem) && data.osvEcosystem !== undefined && data.osvEcosystem !== current?.osvEcosystem;
+    if (rekeyed || ecosystemGone) await clearCuratedClassification(id);
   }
   const [row] = await db.update(thirdPartyPackageCatalog)
     .set({ ...data, updatedAt: new Date() })

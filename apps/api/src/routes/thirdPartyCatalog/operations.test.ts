@@ -311,6 +311,9 @@ describe('third-party catalog operations routes', () => {
     const row = catalogRow({
       osvEcosystem: 'test-ecosystem',
     });
+    vi.mocked(db.select).mockReturnValueOnce({
+      from: () => ({ where: () => ({ limit: () => Promise.resolve([{ source: 'third_party', packageId: 'Mozilla.Firefox', osvEcosystem: null }]) }) }),
+    } as never);
     const set = vi.fn().mockReturnValue({
       where: vi.fn().mockReturnValue({
         returning: vi.fn().mockResolvedValue([row]),
@@ -372,6 +375,33 @@ describe('third-party catalog operations routes', () => {
     expect(patchWhere).toHaveBeenCalledWith({
       op: 'eq', left: 'patches.curatedCatalogId', right: '22222222-2222-4222-8222-222222222222',
     });
+    vi.mocked(db.update).mockReset();
+  });
+
+  it.each([
+    ['taken away', 'npm', null, true],
+    ['changed', 'npm', 'PyPI', true],
+    ['kept', 'npm', 'npm', false],
+    ['set for the first time', null, 'npm', false],
+  ])('an ecosystem that is %s clears what the former one brought: %s to %s', async (_what, before, after, clears) => {
+    vi.mocked(db.select).mockReturnValueOnce({
+      from: () => ({ where: () => ({ limit: () => Promise.resolve([{ source: 'third_party', packageId: 'left-pad', osvEcosystem: before }]) }) }),
+    } as never);
+    const tables: unknown[] = [];
+    vi.mocked(db.update).mockImplementation(((table: unknown) => {
+      tables.push(table);
+      if (table === mockPatchesTable) return { set: () => ({ where: () => Promise.resolve(undefined) }) };
+      return updateReturning([catalogRow({ osvEcosystem: after })]);
+    }) as never);
+
+    const res = await app.request('/third-party-catalog/22222222-2222-4222-8222-222222222222', {
+      method: 'PATCH',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ osvEcosystem: after }),
+    });
+
+    expect(res.status).toBe(200);
+    expect(tables.includes(mockPatchesTable)).toBe(clears);
     vi.mocked(db.update).mockReset();
   });
 

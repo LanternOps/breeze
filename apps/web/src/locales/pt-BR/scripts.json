@@ -169,7 +169,7 @@
       "cronExpression": "Expressão cron",
       "eventType": "Tipo de evento",
       "webhookUrl": "URL do webhook",
-      "webhookSecret": "Segredo do webhook (opcional)",
+      "webhookSecret": "Segredo do webhook",
       "mode": "Modo",
       "script": "Script",
       "runAs": "Executar como",
@@ -195,7 +195,6 @@
     "placeholders": {
       "name": "Verificação diária de manutenção",
       "description": "Descreva o que esta automação faz...",
-      "webhookSecret": "Deixe em branco para gerar automaticamente",
       "value": "Valor",
       "selectScript": "Selecione um script...",
       "selectChannel": "Selecione um canal...",
@@ -212,7 +211,13 @@
     },
     "webhook": {
       "generatedAfterSaving": "Uma URL de webhook será gerada após salvar.",
-      "postHint": "Envie uma requisição POST para esta URL para acionar a automação"
+      "postHint": "Envie uma requisição POST para esta URL para acionar a automação",
+      "secretNeeded": "Um job com webhook precisa de um segredo. Digite um ou escolha “Criar um”.",
+      "makeSecret": "Criar um",
+      "copySecret": "Copiar segredo",
+      "copyFailed": "Não foi possível copiar o segredo. Selecione-o e copie-o manualmente.",
+      "newSecretHint": "Obrigatório. O remetente assina cada chamada com ele. Copie-o antes de salvar: ele não será mostrado de novo.",
+      "storedSecretHint": "Deixe vazio para manter o segredo atual. Um novo o substitui, e o remetente também precisará do novo."
     },
     "manual": {
       "hint": "Esta automação só será executada quando acionada manualmente pela UI ou API."

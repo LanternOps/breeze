@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { claimSamePageHashClick } from '@/lib/samePageHashClick';
-import { useForm, useFieldArray, Controller, FormProvider, type Resolver } from 'react-hook-form';
+import { useForm, useFieldArray, useFormContext, Controller, FormProvider, type Resolver } from 'react-hook-form';
 import { useTranslation } from 'react-i18next';
 import type { TFunction } from 'i18next';
 import { getEventTypeOptions } from './eventTypeOptions';
@@ -21,6 +21,7 @@ import {
   Filter
 } from 'lucide-react';
 import { cn } from '@/lib/utils';
+import { isMaskedSecret } from '@/lib/redactedSecret';
 import type { TriggerType } from './AutomationList';
 import { type DeploymentTargetConfig, isValidIanaTimezone, MONITOR_KINDS } from '@breeze/shared';
 import TimezoneSelect from '../shared/TimezoneSelect';
@@ -89,7 +90,7 @@ export const actionSchema = z.object({
   stored: z.record(z.string(), z.unknown()).optional()
 });
 
-const createAutomationSchema = (t: ScriptsT) => {
+const createAutomationSchema = (t: ScriptsT, webhookSecretStored: boolean) => {
   const conditionSchema = z.object({
     type: z.enum(['site', 'group', 'os', 'tag']),
     operator: z.enum(['is', 'is_not', 'contains', 'not_contains']),
@@ -126,6 +127,12 @@ const createAutomationSchema = (t: ScriptsT) => {
     if (values.triggerType === 'schedule' && values.scheduleTimezone !== undefined && !isValidIanaTimezone(values.scheduleTimezone)) {
       ctx.addIssue({ code: 'custom', path: ['scheduleTimezone'], message: 'unknown time zone' });
     }
+    // The server refuses a webhook job without a secret; an empty field keeps a stored one.
+    // Asterisks alone mean "the stored one" to the server, so without a stored one they are none.
+    const noSecret = !values.webhookSecret?.trim() || isMaskedSecret(values.webhookSecret);
+    if (values.triggerType === 'webhook' && !webhookSecretStored && noSecret) {
+      ctx.addIssue({ code: 'custom', path: ['webhookSecret'], message: t('automationForm.webhook.secretNeeded') });
+    }
     // Only the listed channels are told, so without one "notify" tells nobody.
     if (values.onFailure === 'notify' && !values.notifyOnFailureChannelId && !values.otherFailureChannelIds?.length) {
       ctx.addIssue({ code: 'custom', path: ['notifyOnFailureChannelId'], message: t('automationForm.validation.failureChannelRequired') });
@@ -148,6 +155,8 @@ type AutomationFormProps = {
   onChangedChange?: (changed: boolean) => void;
   defaultValues?: Partial<AutomationFormValues>;
   webhookUrl?: string;
+  /** Whether the job has a webhook secret already. Not given: a job that opens as a webhook job has one. */
+  webhookSecretStored?: boolean;
   /** The time zone the schedule runs in, shown beside it. */
   scheduleTimezone?: string;
   submitLabel?: string;
@@ -245,6 +254,81 @@ const getOnFailureOptions = (t: ScriptsT) => [
 const isOrgBoundCondition = (condition: { type: string; value: string }): boolean =>
   (condition.type === 'site' || condition.type === 'group') && Boolean(condition.value);
 
+/** 32 random bytes as hex. `getRandomValues` is there on a plain-HTTP page too. */
+function randomSecret(): string {
+  const bytes = new Uint8Array(32);
+  crypto.getRandomValues(bytes);
+  return Array.from(bytes, (b) => b.toString(16).padStart(2, '0')).join('');
+}
+
+/** The secret of the webhook. `stored`: the job has one already, and an empty field keeps it. */
+function WebhookSecretField({ stored }: { stored: boolean }) {
+  const { t } = useTranslation('scripts');
+  const { register, watch, setValue, setFocus, formState: { errors } } = useFormContext<AutomationFormValues>();
+  // Without the blanks around it, as the server keeps it.
+  const secret = (watch('webhookSecret') ?? '').trim();
+  // What became of the last copy, with the secret it was of: for another one it says nothing.
+  const [copy, setCopy] = useState<{ secret: string; done: boolean } | null>(null);
+  const error = errors.webhookSecret?.message;
+
+  const makeOne = () => {
+    setValue('webhookSecret', randomSecret(), { shouldDirty: true, shouldValidate: true });
+    setFocus('webhookSecret');
+  };
+  const copySecret = async () => {
+    setCopy(null);
+    try {
+      await navigator.clipboard.writeText(secret);
+      setCopy({ secret, done: true });
+    } catch {
+      // No clipboard on a plain-HTTP page, or not allowed: the field can be copied by hand.
+      setCopy({ secret, done: false });
+    }
+  };
+  const copyText = copy?.done ? t('common:states.copied') : t('automationForm.webhook.copyFailed');
+
+  return (
+    <div className="space-y-2 pt-1">
+      <label htmlFor="webhook-secret" className="text-sm font-medium">
+        {t('automationForm.fields.webhookSecret')}
+      </label>
+      <div className="flex flex-wrap items-center gap-2">
+        <input
+          id="webhook-secret"
+          type="text"
+          autoComplete="off"
+          spellCheck={false}
+          aria-required={!stored}
+          aria-invalid={error ? true : undefined}
+          aria-describedby={error ? 'webhook-secret-hint webhook-secret-error' : 'webhook-secret-hint'}
+          className="h-10 min-w-0 flex-1 basis-64 rounded-md border bg-background px-3 text-sm font-mono focus:outline-hidden focus:ring-2 focus:ring-ring"
+          {...register('webhookSecret')}
+        />
+        <button type="button" onClick={makeOne} className="h-10 rounded-md border px-3 text-sm font-medium hover:bg-muted">
+          {t('automationForm.webhook.makeSecret')}
+        </button>
+        <button
+          type="button"
+          onClick={() => void copySecret()}
+          disabled={!secret}
+          className="flex h-10 w-10 items-center justify-center rounded-md border hover:bg-muted disabled:cursor-not-allowed disabled:opacity-50"
+          title={t('automationForm.webhook.copySecret')}
+          aria-label={t('automationForm.webhook.copySecret')}
+        >
+          <Copy className="h-4 w-4" aria-hidden="true" />
+        </button>
+      </div>
+      <p role="status" className={cn('text-xs', copy && !copy.done ? 'text-destructive' : 'text-muted-foreground')}>
+        {copy && copy.secret === secret ? copyText : ''}
+      </p>
+      {error && <p id="webhook-secret-error" className="text-sm text-destructive">{error}</p>}
+      <p id="webhook-secret-hint" className="text-xs text-muted-foreground">
+        {stored ? t('automationForm.webhook.storedSecretHint') : t('automationForm.webhook.newSecretHint')}
+      </p>
+    </div>
+  );
+}
+
 export default function AutomationForm({
   onSubmit,
   cancelHref = '/jobs',
@@ -268,7 +352,8 @@ export default function AutomationForm({
   organizationField,
   onPartnerOwnedChange,
   onTargetReadFailedChange,
-  targetReadKey
+  targetReadKey,
+  webhookSecretStored: secretStored
 }: AutomationFormProps) {
   const { t } = useTranslation('scripts');
   const channelTypeLabel = useChannelTypeLabel();
@@ -299,7 +384,10 @@ export default function AutomationForm({
     setTargetFilterMessage(null);
   };
 
-  const automationSchema = useMemo(() => createAutomationSchema(t), [t]);
+  // The server never shows a stored secret again, so the field of a job that has one is empty.
+  const [opensAsWebhook] = useState(defaultValues?.triggerType === 'webhook');
+  const webhookSecretStored = secretStored ?? opensAsWebhook;
+  const automationSchema = useMemo(() => createAutomationSchema(t, webhookSecretStored), [t, webhookSecretStored]);
   const triggerTypeOptions = useMemo(() => getTriggerTypeOptions(t), [t]);
   const eventTypeOptions = useMemo(() => getEventTypeOptions(t), [t]);
   const conditionTypeOptions = useMemo(() => getConditionTypeOptions(t), [t]);
@@ -815,18 +903,7 @@ export default function AutomationForm({
                   {t('automationForm.webhook.generatedAfterSaving')}
                 </p>
               )}
-              <div className="space-y-2 pt-1">
-                <label htmlFor="webhook-secret" className="text-sm font-medium">
-                  {t('automationForm.fields.webhookSecret')}
-                </label>
-                <input
-                  id="webhook-secret"
-                  type="text"
-                  placeholder={t('automationForm.placeholders.webhookSecret')}
-                  className="h-10 w-full rounded-md border bg-background px-3 text-sm font-mono focus:outline-hidden focus:ring-2 focus:ring-ring"
-                  {...register('webhookSecret')}
-                />
-              </div>
+              <WebhookSecretField stored={webhookSecretStored} />
               <p className="flex items-center gap-1 text-xs text-muted-foreground">
                 <HelpCircle className="h-3 w-3" />
                 {t('automationForm.webhook.postHint')}

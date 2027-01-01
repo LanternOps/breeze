@@ -76,6 +76,7 @@ export default function AutomationEditPage({ automationId, isNew = false }: Auto
   const [defaultValues, setDefaultValues] = useState<Partial<AutomationFormValues>>();
   usePageItemName(isNew ? undefined : defaultValues?.name);
   const [webhookUrl, setWebhookUrl] = useState<string>();
+  const [webhookSecretStored, setWebhookSecretStored] = useState<boolean>();
   // The zone the stored schedule runs in. Undefined when there is no stored schedule.
   const [storedTimezone, setStoredTimezone] = useState<string>();
   // Sent back with a save: it can hold more than the channels the form lists.
@@ -206,6 +207,10 @@ export default function AutomationEditPage({ automationId, isNew = false }: Auto
       });
 
       setWebhookUrl(asString(trigger.webhookUrl));
+      // The server answers with a mark in place of the secret itself.
+      setWebhookSecretStored(asString(trigger.type) === 'webhook'
+        ? (isPlainRecord(trigger.secret) ? trigger.secret.hasSecret === true : Boolean(trigger.secret ?? trigger.webhookSecret))
+        : undefined);
       setStoredFailureTargets(notificationTargets);
       setStoredTimezone(timezone);
     } catch (err) {
@@ -497,6 +502,7 @@ export default function AutomationEditPage({ automationId, isNew = false }: Auto
           ) : undefined}
           defaultValues={isNew ? { ownerScope: mounted ? defaultOwnerScope : 'organization', ...defaultValues } : defaultValues}
           webhookUrl={webhookUrl}
+          webhookSecretStored={webhookSecretStored}
           scheduleTimezone={scheduleTimezone}
           showOwnerScope={isNew && isPartnerScope && mounted}
           ownerOrgId={isNew ? newOrg.orgId ?? undefined : storedOwnerOrgId}

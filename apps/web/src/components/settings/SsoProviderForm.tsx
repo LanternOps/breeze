@@ -800,11 +800,10 @@ export default function SsoProviderForm({
         </div>
       </div>
 
-      {connectionTest?.answer && (
-        <div className="border-t pt-6">
-          <SsoTestResult test={connectionTest} unsaved={isDirty} />
-        </div>
-      )}
+      {/* In the page before its text, so that the result is read out. */}
+      <div className={connectionTest?.answer ? 'border-t pt-6' : undefined}>
+        <SsoTestResult test={connectionTest?.answer ? connectionTest : null} unsaved={isDirty} />
+      </div>
 
       {organizationGone && (
         <p role="alert" className="rounded-md border border-warning/40 bg-warning/10 p-3 text-sm" data-testid="sso-form-organization-gone">

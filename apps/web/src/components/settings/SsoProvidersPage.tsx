@@ -835,7 +835,7 @@ export default function SsoProvidersPage() {
       >
         <h2 id="sso-test-title" className="text-lg font-semibold">{t('ssoProvidersPage.connectionTestResult')}</h2>
         <p className="mb-4 mt-1 text-sm font-medium">{selectedProvider?.name}</p>
-        {connectionTest && <SsoTestResult test={connectionTest} />}
+        <SsoTestResult test={connectionTest} />
         <div className="mt-6 flex justify-end">
           <button
             type="button"

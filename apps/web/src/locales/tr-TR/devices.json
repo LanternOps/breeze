@@ -2666,6 +2666,11 @@
     }
   },
   "devicePlaybookHistory": {
+    "chat": {
+      "started": "Bir sohbette başlatıldı",
+      "endNotRecorded": "Breeze, sohbetteki bir çalıştırmanın ne zaman bittiğini kaydetmez.",
+      "openConversation": "Konuşmayı aç"
+    },
     "duration": "Süre: {{duration}}",
     "empty": "Bu cihaz için oynatma kitabı yürütmesi bulunamadı.",
     "newestShown": "En yeni {{count}} oynatma kitabı çalıştırması gösteriliyor. Daha fazlası var.",
