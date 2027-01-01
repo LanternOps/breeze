@@ -15,5 +15,4 @@ components/monitoring/printers/PrinterUsageTable.tsx
 components/patches/patchDeviceList.tsx
 components/patches/vendorUpdatesList.tsx
 components/remote/SessionHistory.tsx
-components/security/securityDeviceList.tsx
 components/settings/aiModels/AiQualityTable.tsx
