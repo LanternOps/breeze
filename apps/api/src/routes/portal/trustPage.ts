@@ -38,7 +38,8 @@ export const portalTrustPageRoutes = new Hono();
 portalTrustPageRoutes.use('*', requirePortalTrustPageEditor);
 
 const NOT_FOUND = { error: 'Not found', code: 'NOT_FOUND' } as const;
-const PARTNER_HOME_REFUSED = { error: 'Only your provider can edit this page.', code: 'PORTAL_TRUST_EDITOR_REQUIRED' } as const;
+// Not PORTAL_TRUST_EDITOR_REQUIRED: the reader has the role, so the portal must not tell them that they lack it.
+const PARTNER_HOME_REFUSED = { error: 'Only your provider can edit this page.', code: 'PORTAL_TRUST_PAGE_PROVIDER_ONLY' } as const;
 
 const unpublishSchema = z.strictObject({ confirm: z.literal(true) });
 

@@ -174,11 +174,11 @@ describe('GET /portal/trust-page', () => {
     expect(await res.json()).toEqual({ data: { page: null } });
   });
 
-  it('partner-home page → 403 PORTAL_TRUST_EDITOR_REQUIRED', async () => {
+  it('partner-home page → 403 with a code of its own: the reader has the role, the page is the provider\'s', async () => {
     m.pageRows = [{ ...PAGE, isPartnerHome: true }];
     const res = await req('GET', '', bearer());
     expect(res.status).toBe(403);
-    expect((await res.json()).code).toBe('PORTAL_TRUST_EDITOR_REQUIRED');
+    expect((await res.json()).code).toBe('PORTAL_TRUST_PAGE_PROVIDER_ONLY');
   });
 
   it('returns the five fields, publishedAt, publicationRevision, publicPath — and never publishedConfig, authorization or user ids', async () => {
@@ -296,7 +296,7 @@ describe('POST /portal/trust-page/unpublish', () => {
     m.pageRows = [{ ...PAGE, isPartnerHome: true }];
     const res = await req('POST', '/unpublish', bearer(), { confirm: true });
     expect(res.status).toBe(403);
-    expect((await res.json()).code).toBe('PORTAL_TRUST_EDITOR_REQUIRED');
+    expect((await res.json()).code).toBe('PORTAL_TRUST_PAGE_PROVIDER_ONLY');
     expect(m.withdraw).not.toHaveBeenCalled();
   });
 
@@ -319,7 +319,7 @@ describe('partner-home and missing-page refusals on the other mutations', () => 
     m.pageRows = [{ ...PAGE, isPartnerHome: true }];
     const res = await req('PUT', '', bearer(), { expectedRevision: 4, websiteUrl: null });
     expect(res.status).toBe(403);
-    expect((await res.json()).code).toBe('PORTAL_TRUST_EDITOR_REQUIRED');
+    expect((await res.json()).code).toBe('PORTAL_TRUST_PAGE_PROVIDER_ONLY');
     expect(m.apply).not.toHaveBeenCalled();
   });
 

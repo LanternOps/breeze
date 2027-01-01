@@ -2,11 +2,16 @@ import { apiGet, apiPost, apiPut, type ApiRequestConfig } from './api';
 
 /**
  * Customer org-admin trust page editing (Trust Center W3d). The API answers 403
- * PORTAL_TRUST_EDITING_DISABLED (the MSP has not turned editing on) or
- * PORTAL_TRUST_EDITOR_REQUIRED (not an org admin contact, or the partner-home
- * page); both are policy, not load failures.
+ * PORTAL_TRUST_EDITING_DISABLED (the MSP has not turned editing on),
+ * PORTAL_TRUST_EDITOR_REQUIRED (not an org admin contact) or
+ * PORTAL_TRUST_PAGE_PROVIDER_ONLY (the MSP's own page); all are policy, not load
+ * failures.
  */
-export const PORTAL_TRUST_EDITOR_CODES = ['PORTAL_TRUST_EDITING_DISABLED', 'PORTAL_TRUST_EDITOR_REQUIRED'] as const;
+export const PORTAL_TRUST_EDITOR_CODES = [
+  'PORTAL_TRUST_EDITING_DISABLED',
+  'PORTAL_TRUST_EDITOR_REQUIRED',
+  'PORTAL_TRUST_PAGE_PROVIDER_ONLY',
+] as const;
 
 /** What the portal may see of its org's trust page draft. Toggles are the effective values. */
 export interface PortalTrustPageDraft {

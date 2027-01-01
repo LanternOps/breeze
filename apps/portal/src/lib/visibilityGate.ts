@@ -87,13 +87,23 @@ export const DISABLED_PAGE_NOTICE =
 export const ADMIN_CONTACTS_ONLY_NOTICE =
   "Only your company's admin contacts can open that page.";
 
-const ROLE_REFUSED_CODE = 'PORTAL_TRUST_EDITOR_REQUIRED';
+/** The line for an admin contact whose trust page is the provider's own: neither
+ *  the switch nor their role is the reason. */
+export const PROVIDER_PAGE_NOTICE =
+  'That page belongs to your IT team. Ask them if something on it should change.';
 
 /** The mark the bounce leaves on the address. The layout's script takes it off
  *  again once the line is on screen, so a reload or a bookmark stays quiet. */
 const NOTICE_PARAM = 'notice';
 const PAGE_OFF = 'page-off';
 const ADMIN_CONTACTS = 'admin-contacts';
+const PROVIDER_PAGE = 'provider-page';
+
+/** The refusals that say something other than "not switched on". */
+const MARK_BY_CODE: Partial<Record<string, string>> = {
+  PORTAL_TRUST_EDITOR_REQUIRED: ADMIN_CONTACTS,
+  PORTAL_TRUST_PAGE_PROVIDER_ONLY: PROVIDER_PAGE,
+};
 
 /** The line for a customer who was just bounced, or null. Only the page where the
  *  bounce ends has one: on any other page the mark did not come from us. */
@@ -102,6 +112,7 @@ export function arrivalNotice(url: URL): string | null {
   switch (url.searchParams.get(NOTICE_PARAM)) {
     case PAGE_OFF: return DISABLED_PAGE_NOTICE;
     case ADMIN_CONTACTS: return ADMIN_CONTACTS_ONLY_NOTICE;
+    case PROVIDER_PAGE: return PROVIDER_PAGE_NOTICE;
     default: return null;
   }
 }
@@ -155,8 +166,8 @@ export function isPortalPageDisabled(...responses: PortalResponseState[]): boole
  * notice about a load that was never attempted. The mark makes the page it lands
  * on say so: a silent bounce from a bookmark reads as a fault.
  *
- * `code` is the refusal's code. Only a page that can also refuse for want of a
- * role needs to pass it; without it the line says the page is not switched on.
+ * `code` is the refusal's code. Only a page that can also refuse for another
+ * reason needs to pass it; without it the line says the page is not switched on.
  *
  * Every page fed by a gated portalApi method must call this (or name its gate
  * code and render its own "not available" state); disabledPageCoverage.test.ts
@@ -164,6 +175,6 @@ export function isPortalPageDisabled(...responses: PortalResponseState[]): boole
  * redirectToLoginAfter401.
  */
 export function redirectToPortalHomeAfterDisabled(ctx: RedirectContext, code?: string): Response {
-  const mark = code === ROLE_REFUSED_CODE ? ADMIN_CONTACTS : PAGE_OFF;
+  const mark = (code !== undefined && MARK_BY_CODE[code]) || PAGE_OFF;
   return ctx.redirect(withBase(`${PORTAL_UNGATED_HOME}?${NOTICE_PARAM}=${mark}`), 302);
 }

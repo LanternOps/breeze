@@ -24,7 +24,7 @@ if (
   response.statusCode === 403
   && (PORTAL_TRUST_EDITOR_CODES as readonly string[]).includes(response.code ?? '')
 ) {
-  return redirectToPortalHomeAfterDisabled(Astro);
+  return redirectToPortalHomeAfterDisabled(Astro, response.code);
 }
 const page = response.data?.data.page ?? null;
 const orgName = profile?.orgName ?? profile?.organizationName ?? '';

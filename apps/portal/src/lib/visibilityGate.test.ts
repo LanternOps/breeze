@@ -7,6 +7,7 @@ import {
   PORTAL_UNGATED_HOME,
   isPortalPageDisabled,
   ADMIN_CONTACTS_ONLY_NOTICE,
+  PROVIDER_PAGE_NOTICE,
   DISABLED_PAGE_NOTICE,
   arrivalNotice,
   redirectToPortalHomeAfterDisabled,
@@ -102,6 +103,8 @@ describe('redirectToPortalHomeAfterDisabled', () => {
     };
     expect(ADMIN_CONTACTS_ONLY_NOTICE).toBe("Only your company's admin contacts can open that page.");
     expect(arriveWith('PORTAL_TRUST_EDITOR_REQUIRED')).toBe(ADMIN_CONTACTS_ONLY_NOTICE);
+    expect(PROVIDER_PAGE_NOTICE).toBe('That page belongs to your IT team. Ask them if something on it should change.');
+    expect(arriveWith('PORTAL_TRUST_PAGE_PROVIDER_ONLY')).toBe(PROVIDER_PAGE_NOTICE);
     expect(arriveWith('PORTAL_TRUST_EDITING_DISABLED')).toBe(DISABLED_PAGE_NOTICE);
     expect(arriveWith(undefined)).toBe(DISABLED_PAGE_NOTICE);
   });
