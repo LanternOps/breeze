@@ -461,6 +461,16 @@ describe('registerPartnerSchema: the time zone of the browser', () => {
     ['an empty text', ''],
     ['UTC, which is what a browser without a zone says', 'UTC'],
     ['utc in small letters', 'utc'],
+    // Intl takes all of these. PostgreSQL does not know some of them, and the
+    // company's zone is given to SQL.
+    ['an abbreviation', 'PST'],
+    ['GMT', 'GMT'],
+    ['an old short name', 'ECT'],
+    ['a name without a place', 'PST8PDT'],
+    ['a SystemV zone', 'SystemV/AST4ADT'],
+    ['a SystemV zone in small letters', 'systemv/ast4adt'],
+    ['a fixed Etc zone', 'Etc/GMT+5'],
+    ['a fixed Etc zone in small letters', 'etc/gmt+5'],
     ['null', null],
     ['a number', 7],
     ['an object', { zone: 'America/Denver' }],
