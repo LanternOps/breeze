@@ -8457,6 +8457,7 @@
   },
   "userList": {
     "title": "Kullanıcılar",
+    "object": "kullanıcılar",
     "description": "Erişimi ve rolleri yönetin.",
     "actions": {
       "invite": "Kullanıcıyı davet et",
@@ -8465,9 +8466,7 @@
       "mobileDevices": "Mobil cihazlar",
       "resetMfa": "MFA'yı sıfırla"
     },
-    "searchLabel": "Kullanıcıları arayın",
     "searchPlaceholder": "Ada, e-postaya veya role göre arayın",
-    "count": "{{filtered}} / {{total}} kullanıcı",
     "siteAccess": {
       "all": "Tüm siteler",
       "count_one": "{{count}} site",
@@ -8498,7 +8497,6 @@
       "invited": "Davet edildi",
       "disabled": "Devre dışı"
     },
-    "empty": "Aramanızla eşleşen kullanıcı yok.",
     "partnerTitle": "İş ortağı personeli",
     "partnerDescription": "Hangi müşteri seçili olursa olsun kendi ekibinizdeki kişiler. Bir müşterinin kullanıcıları burada listelenmez.",
     "organizationTitle": "Kuruluş kullanıcıları",

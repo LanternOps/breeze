@@ -1,13 +1,20 @@
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { cleanup, fireEvent, render, screen, within } from '@testing-library/react';
+import type { ReactNode } from 'react';
 
 import { i18n } from '@/lib/i18n';
 import UserList, { type User } from './UserList';
+import { openMenu, shownIds } from './settingsListTestKit';
 
 const opens = vi.hoisted(() => ({ org: true, site: true }));
 vi.mock('@/hooks/useOpensRecords', () => ({ useOpensRecords: () => opens }));
 const scrollWithinNearest = vi.hoisted(() => vi.fn(() => true));
 vi.mock('@/lib/scrollWithin', () => ({ scrollWithinNearest }));
+// Each row is drawn twice, in the table and as a card; these tests read the table.
+vi.mock('../shared/ResponsiveTable', async (orig) => ({
+  ...(await orig<typeof import('../shared/ResponsiveTable')>()),
+  ResponsiveTable: ({ table }: { table: ReactNode }) => table,
+}));
 
 const base: User = {
   id: 'user-1',
@@ -19,8 +26,11 @@ const base: User = {
 };
 
 function renderRow(user: User) {
-  return render(<UserList users={[user]} currentUserId="admin-1" onResetMfa={() => {}} />);
+  const view = render(<UserList users={[user]} currentUserId="admin-1" onResetMfa={() => {}} />);
+  openMenu('user-menu-user-1');
+  return view;
 }
+afterEach(() => window.history.replaceState(null, '', '/'));
 
 // RMM-QA-166 (D11): the Reset MFA action must key on `mfaProtected` — mfa_enabled
 // OR a live passkey — not on `mfaEnabled` alone. A passkey-only leftover has
@@ -34,25 +44,25 @@ describe('UserList — Reset MFA visibility (RMM-QA-166)', () => {
 
   it('W-1: shows Reset MFA for a passkey-only user (mfaEnabled=false, mfaProtected=true)', () => {
     renderRow({ ...base, mfaEnabled: false, mfaProtected: true });
-    expect(screen.getByRole('button', { name: 'Reset MFA' })).toBeInTheDocument();
+    expect(screen.getByRole('menuitem', { name: 'Reset MFA' })).toBeInTheDocument();
   });
 
   it('W-2: hides Reset MFA when mfaProtected=false even if a stale mfaEnabled=true is sent', () => {
     renderRow({ ...base, mfaEnabled: true, mfaProtected: false });
-    expect(screen.queryByRole('button', { name: 'Reset MFA' })).toBeNull();
+    expect(screen.queryByRole('menuitem', { name: 'Reset MFA' })).toBeNull();
   });
 
   it('W-3: falls back to mfaEnabled when the payload has no mfaProtected (legacy API)', () => {
     renderRow({ ...base, mfaEnabled: true });
-    expect(screen.getByRole('button', { name: 'Reset MFA' })).toBeInTheDocument();
+    expect(screen.getByRole('menuitem', { name: 'Reset MFA' })).toBeInTheDocument();
     cleanup();
     renderRow({ ...base, mfaEnabled: false });
-    expect(screen.queryByRole('button', { name: 'Reset MFA' })).toBeNull();
+    expect(screen.queryByRole('menuitem', { name: 'Reset MFA' })).toBeNull();
   });
 
   it('W-3b: hides Reset MFA for a user with no factors at all (no mfaEnabled, no mfaProtected)', () => {
     renderRow(base);
-    expect(screen.queryByRole('button', { name: 'Reset MFA' })).toBeNull();
+    expect(screen.queryByRole('menuitem', { name: 'Reset MFA' })).toBeNull();
   });
 });
 
@@ -122,7 +132,8 @@ describe('UserList — actions follow their handlers', () => {
   const invited: User = { ...base, status: 'invited', mfaProtected: true };
 
   it('offers none without a handler', () => {
-    render(<UserList users={[invited]} />);
+    render(<UserList users={[invited]} linkDevices={false} />);
+    expect(screen.queryByTestId('user-menu-user-1')).toBeNull();
     for (const id of ['user-list-invite', 'user-edit-user-1', 'user-remove-user-1', 'user-reset-mfa-user-1', 'user-resend-invite-user-1']) {
       expect(screen.queryByTestId(id), id).toBeNull();
     }
@@ -131,6 +142,7 @@ describe('UserList — actions follow their handlers', () => {
   it('offers each one with its handler', () => {
     const noop = () => {};
     render(<UserList users={[invited]} onInvite={noop} onEdit={noop} onRemove={noop} onResetMfa={noop} onResendInvite={noop} />);
+    openMenu('user-menu-user-1');
     for (const id of ['user-list-invite', 'user-edit-user-1', 'user-remove-user-1', 'user-reset-mfa-user-1', 'user-resend-invite-user-1']) {
       expect(screen.getByTestId(id), id).toBeInTheDocument();
     }
@@ -172,8 +184,8 @@ describe('UserList — order', () => {
     { ...base, id: 'u-2', name: 'Ada', email: 'a@example.com' },
     { ...base, id: 'u-1', name: 'Ada', email: 'a@example.com' },
   ];
-  const rows = () => screen.getAllByTestId(/^user-row-/).map(row => row.getAttribute('data-testid'));
-  const sorted = ['user-row-u-1', 'user-row-u-2', 'user-row-u-3', 'user-row-u-4'];
+  const rows = () => shownIds('users');
+  const sorted = ['u-1', 'u-2', 'u-3', 'u-4'];
 
   it('is by name, then email, then id, whatever order the answer has', () => {
     const { unmount } = render(<UserList users={people} />);
@@ -190,10 +202,14 @@ describe('UserList — move to an organization (#12683)', () => {
       <UserList users={[base]} currentUserId={currentUserId} onMoveToOrg={onMoveToOrg} />
     );
     const { rerender } = render(list('admin-1', () => {}));
+    openMenu('user-menu-user-1');
     expect(screen.getByTestId('user-move-to-org-user-1')).toHaveTextContent('Move to organization…');
     rerender(list('user-1', () => {}));
+    expect(screen.queryByTestId('user-menu-user-1')).toBeNull();
     expect(screen.queryByTestId('user-move-to-org-user-1')).toBeNull();
     rerender(list('admin-1'));
+    openMenu('user-menu-user-1');
+    expect(screen.getByTestId('user-mobile-devices-user-1')).toBeInTheDocument();
     expect(screen.queryByTestId('user-move-to-org-user-1')).toBeNull();
   });
 });
@@ -235,8 +251,8 @@ describe('UserList — sorting and pages', () => {
   });
   afterEach(() => cleanup());
 
-  const shown = () => screen.getAllByTestId(/^user-row-/).map(row => row.getAttribute('data-testid')!.replace('user-row-', ''));
-  const sortBy = (key: string) => fireEvent.click(screen.getByTestId(`users-sort-${key}`));
+  const shown = () => shownIds('users');
+  const sortBy = (key: string) => fireEvent.click(screen.getByTestId(`users-table-sort-${key}`));
   const many = (count: number): User[] =>
     Array.from({ length: count }, (_, i) => ({ ...base, id: `u${i}`, name: `Person ${String(i).padStart(3, '0')}`, email: `p${i}@example.com` }));
 
@@ -249,7 +265,7 @@ describe('UserList — sorting and pages', () => {
         { ...base, id: 'c', name: 'Cy', email: 'x@example.com', role: 'Billing', status: 'disabled', orgAccess: 'selected', orgIds: ['o1'], mfaStatus: 'not_required', lastLogin: '10/1/2025', lastLoginAt: '2025-10-01T00:00:00.000Z' },
       ]}
     />);
-    fireEvent.click(screen.getByRole('button', { name: 'Sort by Name' }));
+    sortBy('name');
     sortBy('name');
     expect(shown()).toEqual(['c', 'b', 'a']);
     sortBy('email');
@@ -292,8 +308,8 @@ describe('UserList — sorting and pages', () => {
   it('a linked user on a later page is brought on screen once, and the pages stay usable', () => {
     const users = many(120);
     const { rerender } = render(<UserList users={users} highlightedUserId="u77" />);
-    const row = screen.getByTestId('user-row-u77');
-    expect(row).toHaveAttribute('aria-current', 'true');
+    const row = screen.getByTestId('users-table-row-u77');
+    expect(within(row).getByText('Person 077')).toHaveAttribute('aria-current', 'true');
     expect(scrollWithinNearest).toHaveBeenCalledTimes(1);
     expect(scrollWithinNearest).toHaveBeenCalledWith(row, { block: 'center' });
     fireEvent.click(screen.getByTestId('users-pager-next'));

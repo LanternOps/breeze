@@ -8452,6 +8452,7 @@
   },
   "userList": {
     "title": "Users",
+    "object": "users",
     "description": "Manage access and roles.",
     "actions": {
       "invite": "Invite user",
@@ -8460,9 +8461,7 @@
       "mobileDevices": "Mobile devices",
       "resetMfa": "Reset MFA"
     },
-    "searchLabel": "Search users",
     "searchPlaceholder": "Search by name, email, or role",
-    "count": "{{filtered}} of {{total}} users",
     "siteAccess": {
       "all": "All sites",
       "count_one": "{{count}} site",
@@ -8493,7 +8492,6 @@
       "overdue": "Overdue",
       "notRequired": "Not required"
     },
-    "empty": "No users match your search.",
     "partnerTitle": "Partner staff",
     "partnerDescription": "The people of your own team, whichever customer is selected. Users of a customer are not listed here.",
     "organizationTitle": "Organization users",

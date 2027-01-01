@@ -8391,6 +8391,7 @@
   },
   "userList": {
     "title": "Benutzer",
+    "object": "Benutzer",
     "description": "Zugriff und Rollen verwalten.",
     "actions": {
       "invite": "Benutzer einladen",
@@ -8399,9 +8400,7 @@
       "mobileDevices": "Mobilgeräte",
       "resetMfa": "MFA zurücksetzen"
     },
-    "searchLabel": "Benutzer suchen",
     "searchPlaceholder": "Nach Name, E-Mail oder Rolle suchen",
-    "count": "{{filtered}} von {{total}} Benutzern",
     "siteAccess": {
       "all": "Alle Standorte",
       "count_one": "{{count}} Standort",
@@ -8432,7 +8431,6 @@
       "invited": "Eingeladen",
       "disabled": "Deaktiviert"
     },
-    "empty": "Keine Benutzer entsprechen Ihrer Suche.",
     "partnerTitle": "Partner-Mitarbeiter",
     "partnerDescription": "Die Personen Ihres eigenen Teams, unabhängig vom ausgewählten Kunden. Benutzer eines Kunden sind hier nicht aufgeführt.",
     "organizationTitle": "Benutzer der Organisation",

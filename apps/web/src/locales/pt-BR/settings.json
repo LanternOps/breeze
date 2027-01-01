@@ -8457,6 +8457,7 @@
   },
   "userList": {
     "title": "Usuários",
+    "object": "usuários",
     "description": "Gerencie acessos e funções.",
     "actions": {
       "invite": "Convidar usuário",
@@ -8465,9 +8466,7 @@
       "mobileDevices": "Dispositivos móveis",
       "resetMfa": "Redefinir MFA"
     },
-    "searchLabel": "Pesquisar usuários",
     "searchPlaceholder": "Pesquise por nome, e-mail ou função",
-    "count": "{{filtered}} de usuários {{total}}",
     "siteAccess": {
       "all": "Todos os locais",
       "count_one": "{{count}} local",
@@ -8498,7 +8497,6 @@
       "invited": "Convidado",
       "disabled": "Desativado"
     },
-    "empty": "Nenhum usuário corresponde à sua pesquisa.",
     "partnerTitle": "Equipe do parceiro",
     "partnerDescription": "As pessoas da sua própria equipe, seja qual for o cliente selecionado. Os usuários de um cliente não aparecem aqui.",
     "organizationTitle": "Usuários da organização",

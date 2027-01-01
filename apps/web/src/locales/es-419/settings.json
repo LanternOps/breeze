@@ -8391,6 +8391,7 @@
   },
   "userList": {
     "title": "Usuarios",
+    "object": "usuarios",
     "description": "Administre el acceso y los roles.",
     "actions": {
       "invite": "Invitar usuario",
@@ -8399,9 +8400,7 @@
       "mobileDevices": "Dispositivos móviles",
       "resetMfa": "Restablecer MFA"
     },
-    "searchLabel": "Buscar usuarios",
     "searchPlaceholder": "Buscar por nombre, correo electrónico o rol",
-    "count": "{{filtered}} de usuarios de {{total}}",
     "siteAccess": {
       "all": "Todos los sitios",
       "count_one": "{{count}} sitio",
@@ -8432,7 +8431,6 @@
       "invited": "Invitado",
       "disabled": "Deshabilitado"
     },
-    "empty": "Ningún usuario coincide con su búsqueda.",
     "partnerTitle": "Personal del partner",
     "partnerDescription": "Las personas de su propio equipo, sea cual sea el cliente seleccionado. Los usuarios de un cliente no aparecen aquí.",
     "organizationTitle": "Usuarios de la organización",

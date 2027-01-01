@@ -31,8 +31,9 @@ type ModalMode = 'closed' | 'invite' | 'edit' | 'remove' | 'resetMfa' | 'move';
  * is persisted on Wisp link rows, so this page owns resolving it.
  */
 function userIdFromHash(hash: string): string | null {
-  const raw = hash.startsWith('#') ? hash.slice(1) : hash;
-  if (!raw) return null;
+  // The keys of the list (`users.size=50`) stand behind it.
+  const raw = hash.replace(/^#/, '').split('&')[0]!;
+  if (!raw || raw.includes('=')) return null;
   try {
     return decodeURIComponent(raw);
   } catch {
