@@ -1,6 +1,6 @@
 import { useId, useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { fetchWithAuth } from '@/stores/auth';
+import { fetchWithAuth, useAuthStore } from '@/stores/auth';
 import { cn } from '@/lib/utils';
 import { useDefaultOwnerScope } from '@/hooks/useDefaultOwnerScope';
 import { Dialog } from '../../shared/Dialog';
@@ -43,13 +43,15 @@ export function AddToPolicyDialog({
   const { t } = useTranslation('policies');
   const uid = useId();
   const { isPartnerScope } = useDefaultOwnerScope();
+  // Absent from an older API: then the server's answer decides.
+  const mayChangePartnerWide = (useAuthStore((state) => state.user?.canManagePartnerWide) ?? true) && isPartnerScope;
   const [query, setQuery] = useState('');
   const [chosen, setChosen] = useState<string | null>(null);
   const read = useRead(`add-to-policy:${orgId}`, readPolicies);
   // Another organization's policy, one that a configuration policy writes, and
-  // for an organization user a partner-wide one, cannot take these titles.
+  // a partner-wide one for a person who may not change those, cannot take these titles.
   const usable = (read.data ?? []).filter(
-    (policy) => !policy.managedByLinkId && (policy.orgId === orgId || (policy.orgId === null && isPartnerScope)),
+    (policy) => !policy.managedByLinkId && (policy.orgId === orgId || (policy.orgId === null && mayChangePartnerWide)),
   );
   const needle = query.trim().toLowerCase();
   const shown = usable.filter((policy) => policy.name.toLowerCase().includes(needle));

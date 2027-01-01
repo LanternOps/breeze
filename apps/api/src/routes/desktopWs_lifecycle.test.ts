@@ -103,6 +103,7 @@ vi.mock('../services/jwt', () => ({
 vi.mock('../services/viewerTokenRevocation', () => ({
   isViewerJtiRevoked: vi.fn(async () => false),
   isViewerSessionRevoked: vi.fn(async () => false),
+  lookupViewerSessionRevocation: vi.fn(async () => 'clear'),
   revokeViewerSession: vi.fn(async () => undefined),
 }));
 
@@ -118,6 +119,7 @@ vi.mock('./agentWs', () => ({
 
 vi.mock('../services/remoteAccessPolicy', () => ({
   checkRemoteAccess: vi.fn().mockResolvedValue({ allowed: true }),
+  resolveDesktopSessionPolicy: vi.fn().mockResolvedValue({ blankWallpaper: true }),
   resolveRemoteAccessForDevice: vi.fn().mockResolvedValue({
     settings: { webrtcDesktop: true, vncRelay: true, remoteTools: true, enableProxy: true, defaultAllowedPorts: [], autoEnableProxy: false, maxConcurrentTunnels: 5, idleTimeoutMinutes: 5, maxSessionDurationHours: 8 },
     policyName: null,
@@ -176,7 +178,9 @@ vi.mock('../services/remoteRevocationLease', () => ({
 import { db } from '../db';
 import { endRemoteSessionsOnAgentMove } from './agentMoveTeardown';
 import { registerLocalAgentSockets, type LocalAgentSockets } from '../services/localAgentSockets';
-import { isViewerSessionRevoked } from '../services/viewerTokenRevocation';
+import { lookupViewerSessionRevocation } from '../services/viewerTokenRevocation';
+import { REMOTE_LIVE_CHECK_GRACE_MS } from '../services/remoteLiveCheck';
+import { expiringTestLeases } from '../__tests__/helpers/expiringTestLeases';
 import { renewRevocationLease } from '../services/remoteRevocationLease';
 import { revalidateRemoteWsAuthorityBounded } from '../services/remoteWsAuthorization';
 import { consumeWsTicket, consumeDesktopConnectCode, getViewerAccessTokenExpirySeconds } from '../services/remoteSessionAuth';
@@ -279,7 +283,7 @@ function mockSelectLimitForChain(result: unknown) {
 /**
  * Capture the WS handler factory returned by createDesktopWsRoutes.
  */
-function captureWsHandlers(sessionId: string, ticket?: string) {
+function captureWsHandlers(sessionId: string, ticket?: string, sharedLeases = __createDesktopSharedLeasesForTest()) {
   let capturedFactory: any;
 
   const upgradeWebSocket = vi.fn((factory: any) => {
@@ -288,7 +292,7 @@ function captureWsHandlers(sessionId: string, ticket?: string) {
   });
 
   createDesktopWsRoutes(upgradeWebSocket, {
-    sharedLeases: __createDesktopSharedLeasesForTest(),
+    sharedLeases,
   });
 
   const fakeContext = {
@@ -360,10 +364,10 @@ function setupSuccessfulValidation(sessionId = SESSION_ID) {
   vi.mocked(sendCommandToAgent).mockReturnValue(true);
   vi.mocked(db.update).mockReturnValue(mockUpdateNoReturn() as any);
 
-  const mockIsViewerSessionRevoked = vi.mocked(isViewerSessionRevoked);
-  mockIsViewerSessionRevoked.mockResolvedValue(false);
+  const mockTeardownFlag = vi.mocked(lookupViewerSessionRevocation);
+  mockTeardownFlag.mockResolvedValue('clear');
 
-  return { userId, mockIsViewerSessionRevoked };
+  return { userId, mockTeardownFlag };
 }
 
 /**
@@ -650,9 +654,9 @@ describe('desktopWs', () => {
       vi.useFakeTimers();
 
       // Open a real, fully-validated session.
-      const { mockIsViewerSessionRevoked } = setupSuccessfulValidation();
+      const { mockTeardownFlag } = setupSuccessfulValidation();
       // Stay un-revoked through onOpen so setup completes.
-      mockIsViewerSessionRevoked.mockResolvedValue(false);
+      mockTeardownFlag.mockResolvedValue('clear');
 
       const handlers = captureWsHandlers(SESSION_ID, 'valid-ticket');
       const ws = wsMock();
@@ -661,7 +665,7 @@ describe('desktopWs', () => {
       expect(getActiveDesktopSessionCount()).toBe(1);
 
       // Now flip to revoked and let the ping interval fire.
-      mockIsViewerSessionRevoked.mockResolvedValue(true);
+      mockTeardownFlag.mockResolvedValue('revoked');
 
       await vi.advanceTimersByTimeAsync(PING_INTERVAL_MS);
       // Flush the microtask queue for the .then() chain.
@@ -675,10 +679,10 @@ describe('desktopWs', () => {
     it('closes the socket when the LEASE recheck revokes, even with no explicit revoke flag', async () => {
       vi.useFakeTimers();
 
-      const { mockIsViewerSessionRevoked } = setupSuccessfulValidation();
+      const { mockTeardownFlag } = setupSuccessfulValidation();
       // The explicit revoke flag stays FALSE for the whole test: this proves the
       // lease recheck is an independent cutoff, not a duplicate of it.
-      mockIsViewerSessionRevoked.mockResolvedValue(false);
+      mockTeardownFlag.mockResolvedValue('clear');
 
       const handlers = captureWsHandlers(SESSION_ID, 'valid-ticket');
       const ws = wsMock();
@@ -708,8 +712,8 @@ describe('desktopWs', () => {
     it('a LEASE revocation latches the authorization guard: no ping that tick, no second round after', async () => {
       vi.useFakeTimers();
 
-      const { mockIsViewerSessionRevoked } = setupSuccessfulValidation();
-      mockIsViewerSessionRevoked.mockResolvedValue(false);
+      const { mockTeardownFlag } = setupSuccessfulValidation();
+      mockTeardownFlag.mockResolvedValue('clear');
 
       const handlers = captureWsHandlers(SESSION_ID, 'valid-ticket');
       const ws = wsMock();
@@ -744,8 +748,8 @@ describe('desktopWs', () => {
     it('does NOT close the socket when the lease recheck is merely unavailable (DB/Redis blip)', async () => {
       vi.useFakeTimers();
 
-      const { mockIsViewerSessionRevoked } = setupSuccessfulValidation();
-      mockIsViewerSessionRevoked.mockResolvedValue(false);
+      const { mockTeardownFlag } = setupSuccessfulValidation();
+      mockTeardownFlag.mockResolvedValue('clear');
 
       const handlers = captureWsHandlers(SESSION_ID, 'valid-ticket');
       const ws = wsMock();
@@ -769,8 +773,8 @@ describe('desktopWs', () => {
     it('negative control: stays open and pings while not revoked', async () => {
       vi.useFakeTimers();
 
-      const { mockIsViewerSessionRevoked } = setupSuccessfulValidation();
-      mockIsViewerSessionRevoked.mockResolvedValue(false);
+      const { mockTeardownFlag } = setupSuccessfulValidation();
+      mockTeardownFlag.mockResolvedValue('clear');
 
       const handlers = captureWsHandlers(SESSION_ID, 'valid-ticket');
       const ws = wsMock();
@@ -805,8 +809,8 @@ describe('desktopWs', () => {
 
     it('closes before the next ping when live membership/policy authority is denied', async () => {
       vi.useFakeTimers();
-      const { mockIsViewerSessionRevoked } = setupSuccessfulValidation();
-      mockIsViewerSessionRevoked.mockResolvedValue(false);
+      const { mockTeardownFlag } = setupSuccessfulValidation();
+      mockTeardownFlag.mockResolvedValue('clear');
       vi.mocked(revalidateRemoteWsAuthorityBounded).mockResolvedValueOnce({
         ok: false, status: 403, reason: 'site_denied',
       });
@@ -825,11 +829,145 @@ describe('desktopWs', () => {
       expect(ws.close).toHaveBeenCalledWith(4003, 'Session revoked');
     });
 
+    it('goes on through an outage shorter than the grace, and ends when no check got an answer for all of it', async () => {
+      vi.useFakeTimers();
+      const { mockTeardownFlag } = setupSuccessfulValidation();
+      const handlers = captureWsHandlers(SESSION_ID, 'valid-ticket');
+      const ws = wsMock();
+      await handlers.onOpen({}, ws);
+      acceptPublishedStart();
+      ws.close.mockClear();
+      const tick = async () => {
+        await handlers.onMessage({ data: JSON.stringify({ type: 'pong' }) }, ws);
+        await vi.advanceTimersByTimeAsync(PING_INTERVAL_MS);
+      };
+      try {
+        await tick(); // one good answer
+        mockTeardownFlag.mockResolvedValue('unavailable');
+        vi.mocked(renewRevocationLease).mockResolvedValue({ status: 'unavailable' });
+        vi.mocked(revalidateRemoteWsAuthorityBounded).mockResolvedValue({
+          ok: false, status: 503, reason: 'authorization_unavailable',
+        });
+
+        const ticksInGrace = REMOTE_LIVE_CHECK_GRACE_MS / PING_INTERVAL_MS;
+        for (let i = 1; i < ticksInGrace; i += 1) await tick();
+        expect(ws.close).not.toHaveBeenCalled();
+        expect(getActiveDesktopSessionCount()).toBe(1);
+
+        await tick();
+        // Recorded as a lost connection, not as a withdrawal: nobody said no.
+        expect(ws.close).toHaveBeenCalledWith(1011, 'Desktop session closing');
+        expect(finalizeDesktopSessionOnceMock).toHaveBeenLastCalledWith(expect.objectContaining({ reason: 'socket_error' }));
+      } finally {
+        vi.mocked(renewRevocationLease).mockResolvedValue({ status: 'renewed' } as never);
+        vi.mocked(revalidateRemoteWsAuthorityBounded).mockResolvedValue({ ok: true } as never);
+      }
+    });
+
+    it('a tick inside a slow ownership renewal is skipped; the next ones still see removed rights', async () => {
+      vi.useFakeTimers();
+      setupSuccessfulValidation();
+      const lease = expiringTestLeases(__createDesktopSharedLeasesForTest());
+      const handlers = captureWsHandlers(SESSION_ID, 'valid-ticket', lease.leases);
+      const ws = wsMock();
+      await handlers.onOpen({}, ws);
+      acceptPublishedStart();
+      ws.send.mockImplementation((message: unknown) => {
+        if (String(message).includes('"ping"')) void handlers.onMessage({ data: JSON.stringify({ type: 'pong' }) }, ws);
+      });
+      ws.close.mockClear();
+      await vi.advanceTimersByTimeAsync(9_000);
+      lease.hold(); // last renewal at 5 s: forwarding ends at 25 s
+      await vi.advanceTimersByTimeAsync(PING_INTERVAL_MS - 9_000 + 500);
+      expect(ws.close).not.toHaveBeenCalled();
+      lease.release();
+      await vi.advanceTimersByTimeAsync(500);
+
+      // Healthy again: the skipped tick is not held against the client either.
+      await vi.advanceTimersByTimeAsync(PING_INTERVAL_MS);
+      expect(ws.close).not.toHaveBeenCalled();
+      vi.mocked(revalidateRemoteWsAuthorityBounded).mockResolvedValueOnce({ ok: false, status: 403, reason: 'site_denied' });
+      await vi.advanceTimersByTimeAsync(PING_INTERVAL_MS);
+      expect(ws.close).toHaveBeenCalledWith(4003, 'Session revoked');
+    });
+
+    it('a check that outlasts the ownership deadline does not block the later ones', async () => {
+      vi.useFakeTimers();
+      setupSuccessfulValidation();
+      const lease = expiringTestLeases(__createDesktopSharedLeasesForTest());
+      const handlers = captureWsHandlers(SESSION_ID, 'valid-ticket', lease.leases);
+      const ws = wsMock();
+      await handlers.onOpen({}, ws);
+      acceptPublishedStart();
+      ws.close.mockClear();
+      let answer!: (result: { ok: true }) => void;
+      vi.mocked(revalidateRemoteWsAuthorityBounded).mockImplementationOnce(() => new Promise((resolve) => { answer = resolve; }) as never);
+      await vi.advanceTimersByTimeAsync(PING_INTERVAL_MS + 1_000);
+      lease.hold();
+      await vi.advanceTimersByTimeAsync(20_000);
+      answer({ ok: true });
+      await vi.advanceTimersByTimeAsync(1_000);
+      lease.release();
+      vi.mocked(revalidateRemoteWsAuthorityBounded).mockResolvedValueOnce({ ok: false, status: 403, reason: 'site_denied' });
+      await vi.advanceTimersByTimeAsync(PING_INTERVAL_MS);
+      expect(ws.close).toHaveBeenCalledWith(4003, 'Session revoked');
+    });
+
+    it('a ping that cannot be sent ends the session, not only its check', async () => {
+      vi.useFakeTimers();
+      setupSuccessfulValidation();
+      const handlers = captureWsHandlers(SESSION_ID, 'valid-ticket');
+      const ws = wsMock();
+      await handlers.onOpen({}, ws);
+      acceptPublishedStart();
+      ws.close.mockClear();
+      ws.send.mockImplementation(() => { throw new Error('socket is not open'); });
+      await vi.advanceTimersByTimeAsync(PING_INTERVAL_MS);
+      expect(ws.close).toHaveBeenCalledWith(1011, 'Desktop session closing');
+    });
+
+    it('a session whose ownership renewal never answers ends at the second tick without a deadline', async () => {
+      vi.useFakeTimers();
+      setupSuccessfulValidation();
+      const lease = expiringTestLeases(__createDesktopSharedLeasesForTest());
+      const handlers = captureWsHandlers(SESSION_ID, 'valid-ticket', lease.leases);
+      const ws = wsMock();
+      await handlers.onOpen({}, ws);
+      acceptPublishedStart();
+      ws.close.mockClear();
+      lease.hold();
+      await vi.advanceTimersByTimeAsync(PING_INTERVAL_MS);
+      expect(ws.close).not.toHaveBeenCalled();
+      await vi.advanceTimersByTimeAsync(PING_INTERVAL_MS);
+      expect(ws.close).toHaveBeenCalledWith(1011, 'Desktop session closing');
+    });
+
+    it('a lease recheck that never answers does not hold back the other checks', async () => {
+      vi.useFakeTimers();
+      const { mockTeardownFlag } = setupSuccessfulValidation();
+      const handlers = captureWsHandlers(SESSION_ID, 'valid-ticket');
+      const ws = wsMock();
+      await handlers.onOpen({}, ws);
+      acceptPublishedStart();
+      ws.close.mockClear();
+      vi.mocked(renewRevocationLease).mockImplementation(() => new Promise(() => undefined));
+      try {
+        await vi.advanceTimersByTimeAsync(PING_INTERVAL_MS);
+        expect(ws.close).not.toHaveBeenCalled();
+        mockTeardownFlag.mockResolvedValue('revoked');
+        await handlers.onMessage({ data: JSON.stringify({ type: 'pong' }) }, ws);
+        await vi.advanceTimersByTimeAsync(PING_INTERVAL_MS + 5_000);
+        expect(ws.close).toHaveBeenCalledWith(4003, 'Session revoked');
+      } finally {
+        vi.mocked(renewRevocationLease).mockResolvedValue({ status: 'renewed' } as never);
+      }
+    });
+
     it('I3: fails CLOSED (4003) when the revocation check rejects', async () => {
       vi.useFakeTimers();
 
-      const { mockIsViewerSessionRevoked } = setupSuccessfulValidation();
-      mockIsViewerSessionRevoked.mockResolvedValue(false);
+      const { mockTeardownFlag } = setupSuccessfulValidation();
+      mockTeardownFlag.mockResolvedValue('clear');
 
       const handlers = captureWsHandlers(SESSION_ID, 'valid-ticket');
       const ws = wsMock();
@@ -839,7 +977,7 @@ describe('desktopWs', () => {
 
       // A thrown rejection (distinct from the Redis-down fail-closed `true`
       // path) must still tear down the socket via the new `.catch`.
-      mockIsViewerSessionRevoked.mockRejectedValue(new Error('redis rejected'));
+      mockTeardownFlag.mockRejectedValue(new Error('redis rejected'));
 
       await vi.advanceTimersByTimeAsync(PING_INTERVAL_MS);
       await Promise.resolve();
@@ -851,8 +989,8 @@ describe('desktopWs', () => {
 
     it('safely detaches and attempts the stable stop when write-ahead persistence fails', async () => {
       vi.useFakeTimers();
-      const { mockIsViewerSessionRevoked } = setupSuccessfulValidation();
-      mockIsViewerSessionRevoked.mockResolvedValue(false);
+      const { mockTeardownFlag } = setupSuccessfulValidation();
+      mockTeardownFlag.mockResolvedValue('clear');
       const handlers = captureWsHandlers(SESSION_ID, 'valid-ticket');
       const ws = wsMock();
       await handlers.onOpen({}, ws);
@@ -862,7 +1000,7 @@ describe('desktopWs', () => {
       persistDesktopFinalizationIntentMock.mockRejectedValueOnce(
         new Error('redis intent unavailable'),
       );
-      mockIsViewerSessionRevoked.mockResolvedValue(true);
+      mockTeardownFlag.mockResolvedValue('revoked');
 
       await vi.advanceTimersByTimeAsync(PING_INTERVAL_MS);
       await Promise.resolve();

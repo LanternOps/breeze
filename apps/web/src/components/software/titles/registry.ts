@@ -7,6 +7,7 @@
  */
 import type { ReactNode } from 'react';
 import type { ObjectAction } from '../../shared/list/types';
+import type { SettledRows } from '../../shared/list/useListSelection';
 import { usePolicyEditorTitleActions } from './createPolicyAction';
 import { usePolicyListTitleActions } from './policyListActions';
 import { useTitleRemovalActions } from '../removal/titleRemovalActions';
@@ -19,6 +20,11 @@ export interface SoftwareTitleActionContext {
   siteId: string | null;
   /** Reloads the list after a change, keeping its page, sort and search. */
   refresh(): void;
+  /**
+   * After a change to titles: unticks them and reads the rows again in place;
+   * other ticks stay. A page without it reloads the list.
+   */
+  written?(done: SettledRows<SoftwareTitleQuery>): void;
   /** Opens the software policy editor with the titles filled in. */
   openPolicies(prefill: PolicyPrefill): void;
 }

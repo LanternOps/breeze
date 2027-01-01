@@ -2,6 +2,7 @@ import { fireEvent, render, screen } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import MonitoringPage from './MonitoringPage';
+import { useOrgStore } from '@/stores/orgStore';
 import { giveTabsRoom } from '@/testUtils/tabWidths';
 
 const navigateToMock = vi.hoisted(() => vi.fn());
@@ -126,6 +127,7 @@ describe('MonitoringPage', () => {
     });
 
     it('sets the hash and opens the modal on click', () => {
+      useOrgStore.setState({ currentOrgId: 'org-1' });
       window.history.pushState({}, '', '/monitoring');
       render(<MonitoringPage />);
 

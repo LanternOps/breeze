@@ -913,6 +913,34 @@ describe('command queue service', () => {
     expect(limitMock).toHaveBeenCalledTimes(2);
   });
 
+  it('returns within a few ms of the result, and polls a long wait no faster than the interval', async () => {
+    vi.useFakeTimers();
+    const start = Date.now();
+    let readyAt = start + 20;
+    const limitMock = vi.fn(async () => [{
+      id: 'cmd-fast',
+      ...(Date.now() >= readyAt ? { status: 'completed', result: { status: 'completed' } } : { status: 'sent' }),
+    }]);
+    vi.mocked(db.select).mockReturnValue({
+      from: vi.fn().mockReturnValue({ where: vi.fn().mockReturnValue({ limit: limitMock }) }),
+    } as any);
+
+    let promise = waitForCommandResult('cmd-fast', 30_000);
+    await vi.advanceTimersByTimeAsync(40);
+    expect((await promise).status).toBe('completed');
+
+    readyAt = Infinity;
+    promise = waitForCommandResult('cmd-fast', 30_000);
+    await vi.advanceTimersByTimeAsync(5_000);
+    limitMock.mockClear();
+    await vi.advanceTimersByTimeAsync(5_000);
+    expect(limitMock).toHaveBeenCalledTimes(10);
+
+    readyAt = 0;
+    await vi.advanceTimersByTimeAsync(500);
+    await promise;
+  });
+
   it('stops waiting as soon as the command is cancelled', async () => {
     vi.useFakeTimers();
     const pending = { id: 'cmd-c', status: 'pending' };
@@ -949,11 +977,8 @@ describe('command queue service', () => {
       result: { status: 'timeout' }
     };
 
-    const limitMock = vi.fn()
-      .mockResolvedValueOnce([pending])
-      .mockResolvedValueOnce([pending])
-      .mockResolvedValueOnce([pending])
-      .mockResolvedValueOnce([timedOut]);
+    const deadline = Date.now() + 250;
+    const limitMock = vi.fn(async () => [Date.now() < deadline ? pending : timedOut]);
 
     const updateSet = vi.fn().mockReturnValue({
       where: vi.fn().mockReturnValue({
@@ -973,7 +998,7 @@ describe('command queue service', () => {
     } as any);
 
     const promise = waitForCommandResult('cmd-3', 250, 100);
-    await vi.advanceTimersByTimeAsync(300);
+    await vi.advanceTimersByTimeAsync(350);
     const result = await promise;
 
     // Closed while no sender held it: no device ever got it.
@@ -989,11 +1014,11 @@ describe('command queue service', () => {
     vi.useFakeTimers();
     const pending = { id: 'cmd-taken', status: 'pending', type: 'mssql_backup' };
     const timedOut = { id: 'cmd-taken', status: 'failed', result: { status: 'timeout' } };
+    const deadline = Date.now() + 250;
     vi.mocked(db.select).mockReturnValue({
       from: vi.fn().mockReturnValue({
         where: vi.fn().mockReturnValue({
-          limit: vi.fn().mockResolvedValueOnce([pending]).mockResolvedValueOnce([pending]).mockResolvedValueOnce([pending])
-            .mockResolvedValue([timedOut]),
+          limit: vi.fn(async () => [Date.now() < deadline ? pending : timedOut]),
         }),
       }),
     } as any);
@@ -1003,7 +1028,7 @@ describe('command queue service', () => {
     } as any);
 
     const promise = waitForCommandResult('cmd-taken', 250, 100);
-    await vi.advanceTimersByTimeAsync(300);
+    await vi.advanceTimersByTimeAsync(350);
 
     expect(await promise).toEqual({ ...timedOut, provenance: 'server_outcome' });
     expect(returning).toHaveBeenCalledTimes(2);
@@ -1036,11 +1061,8 @@ describe('command queue service', () => {
       status: 'failed',
       result: { status: 'timeout', error: 'Command timed out after 250ms', timedOutBy: 'server' },
     };
-    const limitMock = vi.fn()
-      .mockResolvedValueOnce([pending])
-      .mockResolvedValueOnce([pending])
-      .mockResolvedValueOnce([pending])
-      .mockResolvedValueOnce([timedOut]);
+    const deadline = Date.now() + 250;
+    const limitMock = vi.fn(async () => [Date.now() < deadline ? pending : timedOut]);
     vi.mocked(db.select).mockReturnValue({
       from: vi.fn().mockReturnValue({ where: vi.fn().mockReturnValue({ limit: limitMock }) }),
     } as any);
@@ -1054,7 +1076,7 @@ describe('command queue service', () => {
     const reports: DeviceCommandReport[] = [];
 
     const promise = withDeviceCommandReports((r) => reports.push(r), () => waitForCommandResult('cmd-server-timeout', 250, 100));
-    await vi.advanceTimersByTimeAsync(300);
+    await vi.advanceTimersByTimeAsync(350);
     await promise;
 
     expect(reports).toEqual([{ provenance: 'server_outcome', status: 'failed', commandId: 'cmd-server-timeout' }]);
@@ -1828,6 +1850,10 @@ describe('command queue service', () => {
         const result = await executeCommand('dev-online', CommandTypes.FILE_LIST, { path: '/' });
 
         expect(releaseClaimedCommandDelivery).toHaveBeenCalledTimes(1);
+        // #15350: not after the wait, also when this process stops during it.
+        const deliverBy = vi.mocked(releaseClaimedCommandDelivery).mock.calls[0]![3]!;
+        expect(deliverBy.getTime() - Date.now()).toBeGreaterThan(20_000);
+        expect(deliverBy.getTime() - Date.now()).toBeLessThanOrEqual(30_000);
         expect(result.error).not.toBe(DEVICE_UNREACHABLE_ERROR);
         expect(result.status).toBe('completed');
       });

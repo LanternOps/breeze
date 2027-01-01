@@ -19,7 +19,9 @@ import {
   getOrderWithLines,
   getOrCreateDraftOrder,
   listPax8Products,
+  listPax8ProductsPage,
   listPax8Orders,
+  listPax8OrdersPage,
   Pax8OrderError,
   removeOrderLine,
   updateOrderLine,
@@ -61,8 +63,26 @@ const partnerQuerySchema = z.object({
   partnerId: z.string().guid().optional(),
 });
 
+const pageQueryShape = {
+  page: z.coerce.number().int().min(1).max(100_000).optional(),
+  limit: z.coerce.number().int().min(1).max(100).optional(),
+};
+const DEFAULT_PAGE_LIMIT = 50;
+
 const orderListQuerySchema = partnerQuerySchema.extend({
   orgId: z.string().guid().optional(),
+  ...pageQueryShape,
+});
+
+const productListQuerySchema = partnerQuerySchema.extend({
+  /** Part of a name, a product name or a SKU. */
+  search: z.string().trim().max(200).optional(),
+  /** Pax8 product ids, separated by commas: at most as many as one page holds. */
+  productIds: z.string()
+    .transform((value) => value.split(',').map((id) => id.trim()))
+    .pipe(z.array(z.string().min(1).max(64)).max(100))
+    .optional(),
+  ...pageQueryShape,
 });
 
 const driftQuerySchema = partnerQuerySchema.extend({
@@ -312,14 +332,19 @@ pax8OrderRoutes.get(
       return c.json({ error: 'Access to this organization denied.' }, 403);
     }
     try {
-      const data = await listPax8Orders({
+      const input = {
         partnerId: partner.partnerId,
         ...(query.orgId ? { orgId: query.orgId } : {}),
         ...(!query.orgId && auth.scope === 'partner'
           ? { accessibleOrgIds: auth.accessibleOrgIds }
           : {}),
-      });
-      return c.json({ data });
+      };
+      if (query.page === undefined && query.limit === undefined) {
+        return c.json({ data: await listPax8Orders(input) });
+      }
+      const { page = 1, limit = DEFAULT_PAGE_LIMIT } = query;
+      const { rows, total } = await listPax8OrdersPage({ ...input, page, limit });
+      return c.json({ data: rows, pagination: { page, limit, total } });
     } catch (error) {
       return routeError(c, error);
     }
@@ -609,14 +634,26 @@ pax8OrderRoutes.get(
   '/products',
   partnerScopes,
   billingManage,
-  zValidator('query', partnerQuerySchema),
+  zValidator('query', productListQuerySchema),
   async (c) => {
     const auth = c.get('auth');
     const query = c.req.valid('query');
     const partner = resolvePartnerId(auth, query.partnerId);
     if ('error' in partner) return c.json({ error: partner.error }, partner.status);
     try {
-      return c.json({ data: await listPax8Products({ partnerId: partner.partnerId }) });
+      const { search, productIds } = query;
+      if ([search, productIds, query.page, query.limit].every((value) => value === undefined)) {
+        return c.json({ data: await listPax8Products({ partnerId: partner.partnerId }) });
+      }
+      const { page = 1, limit = DEFAULT_PAGE_LIMIT } = query;
+      const { rows, total } = await listPax8ProductsPage({
+        partnerId: partner.partnerId,
+        ...(search ? { search } : {}),
+        ...(productIds ? { productIds } : {}),
+        page,
+        limit,
+      });
+      return c.json({ data: rows, pagination: { page, limit, total } });
     } catch (error) {
       return routeError(c, error);
     }

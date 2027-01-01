@@ -5,6 +5,7 @@ import {
   inventoryHashAcrossOrgSwitch,
   readDrawerHash,
   readSiteHash,
+  versionDevicesHash,
   withoutSiteHash,
   writeDrawerHash,
 } from "./softwareDeviceList";
@@ -33,6 +34,8 @@ import { TitleFilterBar } from "./titles/TitleFilterBar";
 import { preflightSoftwareTitleTargets } from "./titles/targets";
 import { TitleRemovalNotice, TitleRemovalSiteContext, TitleRowsCurrentContext, useTitleRemovalPolling } from "./removal/TitleRemovalStatus";
 import type { ActionTargets, ObjectAction } from "../shared/list/types";
+import type { SettledRows } from "../shared/list/useListSelection";
+import { useSiteLimited } from "./titles/useSiteLimited";
 
 // The site key in `#inventory&site=<id>` (#14521), resolved before any read.
 const SITE_FROM_HASH: SiteFromHashOptions = {
@@ -86,14 +89,14 @@ export default function SoftwareInventory({
     return open ? { softwareName: open.name, vendor: open.vendor } : null;
   });
   const setDrawer = useCallback(
-    (next: DrawerState) => {
+    (next: DrawerState, version?: string) => {
       setDrawerState(next);
       if (typeof window === "undefined") return;
       if (next) {
-        window.location.hash = writeDrawerHash(window.location.hash, {
-          name: next.softwareName,
-          vendor: next.vendor,
-        });
+        const app = { name: next.softwareName, vendor: next.vendor };
+        window.location.hash = version === undefined
+          ? writeDrawerHash(window.location.hash, app)
+          : versionDevicesHash(window.location.hash, app, version);
       } else {
         replaceUrl(
           `${window.location.pathname}${window.location.search}${closeDrawerHash(window.location.hash)}`,
@@ -103,7 +106,7 @@ export default function SoftwareInventory({
     [setDrawerState],
   );
   const openDrawer = useCallback(
-    (row: SoftwareTitleRow) => setDrawer({ softwareName: row.name, vendor: row.vendor }),
+    (row: SoftwareTitleRow, version?: string) => setDrawer({ softwareName: row.name, vendor: row.vendor }, version),
     [setDrawer],
   );
 
@@ -114,6 +117,23 @@ export default function SoftwareInventory({
   const focusRoot = useRef<HTMLDivElement>(null);
   useListFocus(focusRoot, t("software.softwareInventory.tableLabel"));
   const refresh = useCallback(() => setReloadKey((n) => n + 1), []);
+
+  // After Approve, Deny or Clear: what was changed is unticked and the rows and
+  // their status lines are read again in place. Ticks made meanwhile stay.
+  const [settledRows, setSettledRows] = useState<SettledRows<SoftwareTitleQuery> | null>(null);
+  const writes = useRef(0);
+  // The change that the rows on screen, or an error in their place, are known to follow.
+  const readAfter = useRef(0);
+  const place = `${orgId ?? ""}|${siteId ?? ""}`;
+  const placeShown = useRef(place);
+  placeShown.current = place;
+  const written = useCallback((done: SettledRows<SoftwareTitleQuery>) => {
+    // An answer for another organization or site: its titles can have the names of these.
+    if (placeShown.current !== place) return;
+    writes.current += 1;
+    setSettledRows(done);
+    setRefreshToken((n) => n + 1);
+  }, [place]);
 
   // A removal under way changes the rows too (fewer devices): read in place, so ticks and scroll stay.
   const [refreshToken, setRefreshToken] = useState(0);
@@ -136,9 +156,10 @@ export default function SoftwareInventory({
     [onSwitchToPolicies],
   );
 
+  const siteLimited = useSiteLimited(orgId, siteId ?? null);
   const actionContext = useMemo<SoftwareTitleActionContext>(
-    () => ({ scope, orgId, siteId: siteId ?? null, refresh, openPolicies }),
-    [scope, orgId, siteId, refresh, openPolicies],
+    () => ({ scope, orgId, siteId: siteId ?? null, refresh, written, openPolicies }),
+    [scope, orgId, siteId, refresh, written, openPolicies],
   );
   // Each provider is a hook; the registry is a module constant, so they are
   // called in the same order on every render.
@@ -171,9 +192,16 @@ export default function SoftwareInventory({
     });
 
   const columns = useMemo(
-    () => softwareTitleColumns({ onOpen: openDrawer, statusLines: SOFTWARE_TITLE_STATUS_LINES }),
+    () => softwareTitleColumns({
+      onOpen: openDrawer,
+      // Mounted again after a change, so that each line reads its title again.
+      statusLines: SOFTWARE_TITLE_STATUS_LINES.map((line) => (row: SoftwareTitleRow) => {
+        const drawn = line(row);
+        return drawn === null ? null : <Fragment key={writes.current}>{drawn}</Fragment>;
+      }),
+    }),
     // The labels are read when the columns are built: a language change rebuilds them.
-    [openDrawer, i18n.language],
+    [openDrawer, i18n.language, settledRows],
   );
   const source = useMemo(() => {
     const base = createSoftwareTitleSource({ orgId, siteId: siteId ?? null });
@@ -181,7 +209,24 @@ export default function SoftwareInventory({
     return {
       ...base,
       async load(q: SoftwareTitleQuery, signal: AbortSignal) {
-        const page = await base.load(q, signal);
+        let page: Awaited<ReturnType<typeof base.load>>;
+        let seen: number;
+        // A change that landed during the read may be missing from its answer.
+        do {
+          seen = writes.current;
+          try {
+            page = await base.load(q, signal);
+          } catch (err) {
+            // A quiet re-read would keep the rows from before the change without a word:
+            // the list is mounted again, which reads once more and says when it cannot.
+            if (!signal.aborted && readAfter.current !== seen) {
+              readAfter.current = seen;
+              refresh();
+            }
+            throw err;
+          }
+        } while (seen !== writes.current && !signal.aborted);
+        if (!signal.aborted) readAfter.current = seen;
         // An older answer: the list drops it, and it says nothing about the titles.
         if (signal.aborted) return page;
         if (seenRows.current.key !== key) seenRows.current = { key, rows: new Map() };
@@ -189,7 +234,7 @@ export default function SoftwareInventory({
         return page;
       },
     };
-  }, [orgId, siteId]);
+  }, [orgId, siteId, refresh]);
   const onMatchingPreflight = useCallback(
     (list: ObjectAction<SoftwareTitleRow, SoftwareTitleQuery>[], query: SoftwareTitleQuery, excluded: string[]) =>
       preflightSoftwareTitleTargets(query, excluded, list.map((a) => a.id)),
@@ -211,9 +256,15 @@ export default function SoftwareInventory({
       <TitleRemovalSiteContext.Provider value={siteId ?? null}>
       <TitleRowsCurrentContext.Provider value={rowsCurrent}>
       <TitleRemovalNotice />
+      {siteLimited && (
+        <p className="text-sm text-muted-foreground" data-testid="software-titles-site-limited">
+          {t("software.softwareInventory.siteLimited")}
+        </p>
+      )}
       <ObjectList<SoftwareTitleRow, SoftwareTitleQuery>
         key={reloadKey}
         refreshToken={refreshToken}
+        settledRows={settledRows}
         listId="software-titles"
         label={t("software.softwareInventory.tableLabel")}
         object={t('common:stateParts.objects.applications')}

@@ -107,7 +107,7 @@ describe('verifyIdentityOperation', () => {
   it('fails closed on a redirect URI that does not byte-match configuration', async () => {
     const { deps } = dependencies();
     expect(await verifyIdentityOperation(verifyRequest({ redirectUri: `${CALLBACK_URL}/` }), asDeps(deps)))
-      .toEqual({ success: false, errorCode: 'identity_token_invalid' });
+      .toEqual({ success: false, errorCode: 'identity_token_invalid', reason: 'callback_mismatch' });
     expect(deps.certificateProvider.getConfiguredCertificate).not.toHaveBeenCalled();
     expect(deps.createTokenClient).not.toHaveBeenCalled();
   });
@@ -115,24 +115,24 @@ describe('verifyIdentityOperation', () => {
   it('fails closed on a non-canonical expected tenant before touching the credential', async () => {
     const { deps } = dependencies();
     expect(await verifyIdentityOperation(verifyRequest({ expectedTenantId: 'AAAAAAAA-AAAA-4AAA-8AAA-AAAAAAAAAAAA' }), asDeps(deps)))
-      .toEqual({ success: false, errorCode: 'identity_token_invalid' });
+      .toEqual({ success: false, errorCode: 'identity_token_invalid', reason: 'request_invalid' });
     expect(deps.certificateProvider.getConfiguredCertificate).not.toHaveBeenCalled();
   });
 
   it.each([
-    ['the token endpoint rejected the code (replayed code)', 'exchange', new MicrosoftTokenClientError('token_provider_rejected'), 'identity_token_invalid'],
-    ['the token request timed out', 'exchange', new MicrosoftTokenClientError('token_request_timeout'), 'identity_token_invalid'],
-    ['an invalid id_token', 'verify', new MicrosoftIdentityFailure('identity_token_invalid'), 'identity_token_invalid'],
-    ['a tenant mismatch', 'verify', new MicrosoftIdentityFailure('tenant_mismatch'), 'tenant_mismatch'],
-    ['a missing admin role', 'verify', new MicrosoftIdentityFailure('admin_role_required'), 'admin_role_required'],
-    ['an unexpected error', 'verify', new Error('provider body with secret'), 'identity_token_invalid'],
-    ['a stray graph error', 'verify', new GraphClientError('graph_provider_rejected'), 'identity_token_invalid'],
-  ] as const)('maps %s to an identity-only failure', async (_label, stage, error, code) => {
+    ['the token endpoint rejected the code (replayed code)', 'exchange', new MicrosoftTokenClientError('token_provider_rejected'), 'identity_token_invalid', 'code_redemption_rejected'],
+    ['the token request timed out', 'exchange', new MicrosoftTokenClientError('token_request_timeout'), 'identity_token_invalid', 'code_redemption_failed'],
+    ['an invalid id_token', 'verify', new MicrosoftIdentityFailure('identity_token_invalid', 'roles_claim_missing'), 'identity_token_invalid', 'roles_claim_missing'],
+    ['a tenant mismatch', 'verify', new MicrosoftIdentityFailure('tenant_mismatch'), 'tenant_mismatch', undefined],
+    ['a missing admin role', 'verify', new MicrosoftIdentityFailure('admin_role_required'), 'admin_role_required', undefined],
+    ['an unexpected error', 'verify', new Error('provider body with secret'), 'identity_token_invalid', 'token_malformed'],
+    ['a stray graph error', 'verify', new GraphClientError('graph_provider_rejected'), 'identity_token_invalid', 'token_malformed'],
+  ] as const)('maps %s to an identity-only failure', async (_label, stage, error, code, reason) => {
     const { deps, tokenClient } = dependencies();
     if (stage === 'exchange') tokenClient.exchangeAuthorizationCode.mockRejectedValue(error);
     else deps.verifyIdentity.mockRejectedValue(error);
     const result = await verifyIdentityOperation(verifyRequest(), asDeps(deps));
-    expect(result).toEqual({ success: false, errorCode: code });
+    expect(result).toEqual({ success: false, errorCode: code, ...(reason ? { reason } : {}) });
     expect(JSON.stringify(result)).not.toContain('secret');
   });
 
@@ -153,7 +153,7 @@ describe('verifyIdentityOperation', () => {
     const { deps } = dependencies();
     deps.verifyIdentity.mockResolvedValue({ tenantId: 'not-a-guid', administratorObjectId: ADMIN_ID, administratorUsername: null });
     expect(await verifyIdentityOperation(verifyRequest(), asDeps(deps)))
-      .toEqual({ success: false, errorCode: 'identity_token_invalid' });
+      .toEqual({ success: false, errorCode: 'identity_token_invalid', reason: 'token_malformed' });
   });
 
   it.each(['success', 'failure'] as const)('wipes the credential PEMs on %s', async (outcome) => {

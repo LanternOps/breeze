@@ -198,7 +198,7 @@ export default function SecurityIntegration() {
     const json = await res.json().catch(() => ({}));
     if (!res.ok)
       throw new Error(
-        readError(json, `Failed to load integration (${res.status})`),
+        readError(json, t("securityIntegration.failedToLoadStatus", { status: res.status })),
       );
     if (!isLatest()) return;
     const data = (json as { data?: Integration | null }).data ?? null;
@@ -322,7 +322,7 @@ export default function SecurityIntegration() {
       await load(true);
     } catch (err) {
       const message =
-        err instanceof ActionError ? err.message : "Network error";
+        err instanceof ActionError ? err.message : t("securityIntegration.networkError");
       setSaveState({ status: "error", message });
       handleActionError(
         err,
@@ -436,7 +436,7 @@ export default function SecurityIntegration() {
       }
     } catch (err) {
       const message =
-        err instanceof ActionError ? err.message : "Network error";
+        err instanceof ActionError ? err.message : t("securityIntegration.networkError");
       setSyncState({ status: "error", message });
       handleActionError(
         err,
@@ -500,7 +500,7 @@ export default function SecurityIntegration() {
         await fetchStatus();
       } catch (err) {
         setMappingError(
-          err instanceof ActionError ? err.message : "Network error",
+          err instanceof ActionError ? err.message : t("securityIntegration.networkError"),
         );
         handleActionError(
           err,
@@ -638,7 +638,7 @@ export default function SecurityIntegration() {
                   value={apiToken}
                   onChange={(e) => setApiToken(e.target.value)}
                   placeholder={
-                    integration ? "••••••••••••••••" : "Paste your API token"
+                    integration ? "••••••••••••••••" : t("securityIntegration.pasteYourApiToken")
                   }
                   className="h-10 w-full rounded-md border bg-background px-3 pr-10 text-sm outline-hidden focus:ring-2 focus:ring-primary/30"
                   data-testid="s1-api-token"
@@ -747,7 +747,7 @@ export default function SecurityIntegration() {
                 <span className="text-foreground">
                   {integration.lastSyncAt
                     ? formatDateTime(integration.lastSyncAt)
-                    : "Never"}
+                    : t("securityIntegration.never")}
                 </span>
               </div>
               {integration.lastSyncError && (

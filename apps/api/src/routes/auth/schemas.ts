@@ -39,13 +39,17 @@ export const registerSchema = z.object({
   name: z.string().min(1).max(255)
 });
 
+/** What `users.email` holds. A longer address has no account, and requests for it are not stored. */
+const MAX_ADDRESS_LENGTH = 255;
+const ADDRESS_TOO_LONG = `Use an email address of at most ${MAX_ADDRESS_LENGTH} characters.`;
+
 export const registerPartnerSchema = z.object({
   companyName: z.string().min(2).max(255),
   // What the signup is for. `purchaseSelection` is the legacy launch tuple, accepted
   // only so an old cached client does not break; it normalizes to the default intent.
   signupIntent: signupIntentSchema.optional(),
   purchaseSelection: launchPurchaseSelectionSchema.optional(),
-  email: z.string().email(),
+  email: z.string().email().max(MAX_ADDRESS_LENGTH, ADDRESS_TOO_LONG),
   password: z.string().min(8),
   name: z.string().min(1).max(255),
   acceptTerms: z.boolean().refine(val => val === true, {
@@ -107,7 +111,7 @@ export const forgotPasswordSchema = z.object({
   // reaches the handler and is normalized identically to every other address —
   // rather than 400ing pre-handler, which would itself be an input-shape oracle
   // distinct from the uniform accepted response.
-  email: z.string().trim().email()
+  email: z.string().trim().email().max(MAX_ADDRESS_LENGTH, ADDRESS_TOO_LONG)
 });
 
 export const resetPasswordSchema = z.object({

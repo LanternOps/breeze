@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from 'react';
-import { useMediaQuery } from '../../../lib/useMediaQuery';
+import { useMediaQuery } from '../../../hooks/useMediaQuery';
 import { isFieldDraftDirty } from './fieldDraft';
 import { readPath, type PartnerInheritanceUi } from './inheritanceContext';
 import type { DrillSelection } from './InheritanceSidePanel';

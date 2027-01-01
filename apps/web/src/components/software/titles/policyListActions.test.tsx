@@ -147,11 +147,11 @@ describe('software title row actions', () => {
   it('Approve and Deny write the title to the default list and refresh the list', async () => {
     const c = ctx();
     fetchMock.mockResolvedValue(json({ success: true }));
-    await runOn(c, 'approve', row({ vendor: null }));
+    await runOn(c, 'approve', row());
     expect(fetchMock).toHaveBeenLastCalledWith('/software-inventory/approve', {
       method: 'POST',
       orgIdOverride: 'org-1',
-      body: JSON.stringify({ softwareName: 'Zoom' }),
+      body: JSON.stringify({ softwareName: 'Zoom', vendor: 'Zoom Video' }),
     });
     expect(showToastMock).toHaveBeenLastCalledWith({ type: 'success', message: '"Zoom" approved and allowed' });
     await runOn(c, 'deny', row());
@@ -357,6 +357,16 @@ function resolution(overrides: Record<string, unknown> = {}) {
 
 const bulkCalls = () => fetchMock.mock.calls.filter(([url]) => url === '/software-inventory/bulk');
 
+const TWO_TITLES = [titleRowId(row()), titleRowId(row({ name: 'Slack', vendor: null }))];
+
+/** Approve or Deny of ticked titles, answered with yes. */
+async function runTicked(c: SoftwareTitleActionContext, id: string, ids: string[]) {
+  const h = mountHarness(c);
+  await act(() => h.action(id).run({ mode: 'ids', ids, facts: [] }));
+  fireEvent.click(await screen.findByTestId('software-titles-ticked-confirm-submit'));
+  await waitFor(() => expect(screen.queryByTestId('software-titles-ticked-confirm')).toBeNull());
+}
+
 describe('software title bulk actions', () => {
   beforeEach(() => {
     useAuthStore.setState({ user: { permissions: [{ resource: 'devices', action: 'write' }] } as never });
@@ -412,14 +422,113 @@ describe('software title bulk actions', () => {
     expect(c.refresh).not.toHaveBeenCalled();
   });
 
+  // F14: "all matching" asked before; ticked titles were written at once.
+  it.each([
+    ['approve', 'Approve 2 applications?', 'Approved titles are permitted where they are installed'],
+    ['deny', 'Deny 2 applications?', 'Denied titles go on the default blocklist of the organization'],
+  ])('%s of ticked titles asks first, with their names, the organization and what it means', async (id, question, meaning) => {
+    useOrgStore.setState({ organizations: [{ id: ORG_A, name: 'First Org' }] as never });
+    const c = ctx({ orgId: ORG_A });
+    const h = mountHarness(c);
+    await act(() => h.action(id).run({ mode: 'ids', ids: TWO_TITLES, facts: [] }));
+    expect(fetchMock).not.toHaveBeenCalled();
+    const dialog = await screen.findByTestId('software-titles-ticked-confirm');
+    expect(dialog).toHaveTextContent(question);
+    expect(dialog).toHaveTextContent('Zoom');
+    expect(dialog).toHaveTextContent('Slack');
+    expect(dialog).toHaveTextContent('Organization: First Org');
+    expect(dialog).toHaveTextContent(meaning);
+
+    // Another organization in the header changes nothing about the question that is open.
+    h.rerender(ctx({ orgId: ORG_B }));
+    fetchMock.mockResolvedValueOnce(json(bulkResult()));
+    fireEvent.click(screen.getByTestId('software-titles-ticked-confirm-submit'));
+    await waitFor(() => expect(bulkCalls()).toHaveLength(1));
+    expect(bulkCalls()[0]![1]).toMatchObject({ orgIdOverride: ORG_A });
+    expect(JSON.parse(bulkCalls()[0]![1].body).action).toBe(id);
+    await waitFor(() => expect(screen.queryByTestId('software-titles-ticked-confirm')).toBeNull());
+  });
+
+  it('the question says for each title whose it is, that all versions are meant, and for whom it holds', async () => {
+    useOrgStore.setState({ organizations: [{ id: ORG_A, name: 'First Org' }] as never });
+    const h = mountHarness(ctx({ orgId: ORG_A }));
+    await act(() => h.action('deny').run({ mode: 'ids', ids: TWO_TITLES, facts: [] }));
+    const dialog = await screen.findByTestId('software-titles-ticked-confirm');
+    expect(within(dialog).getAllByRole('listitem').map((item) => item.textContent)).toEqual([
+      'Slack: every publisher, all versions',
+      'Zoom: Zoom Video, all versions',
+    ]);
+    expect(dialog).toHaveTextContent('This holds for the whole organization First Org, on every device of every site.');
+  });
+
+  it('the question about all matching titles says the same', async () => {
+    useOrgStore.setState({ organizations: [{ id: ORG_A, name: 'First Org' }] as never });
+    const h = mountHarness(ctx({ orgId: ORG_A }));
+    fetchMock.mockResolvedValueOnce(json(resolution()));
+    await act(() => h.action('deny').run({ mode: 'matching', query: matchingQuery(), excluded: [] }));
+    const dialog = await screen.findByTestId('software-titles-bulk-confirm');
+    expect(dialog).toHaveTextContent('Slack: every publisher, all versions');
+    expect(dialog).toHaveTextContent('Zoom: Zoom Video, all versions');
+    expect(dialog).toHaveTextContent('This holds for the whole organization First Org');
+    expect(dialog).toHaveTextContent('Denied titles go on the default blocklist');
+  });
+
+  it.each([['approve', 'Approve Slack?'], ['deny', 'Deny Slack?']])(
+    '%s of one title without a publisher asks first: it takes every title of that name', async (id, question) => {
+      const c = ctx({ orgId: ORG_A });
+      const h = mountHarness(c);
+      await act(() => h.action(id).run({ mode: 'ids', ids: [titleRowId(row({ name: 'Slack', vendor: null }))], facts: [] }));
+      expect(fetchMock).not.toHaveBeenCalled();
+      const dialog = await screen.findByTestId('software-titles-ticked-confirm');
+      expect(dialog).toHaveTextContent(question);
+      expect(dialog).toHaveTextContent('Slack: every publisher, all versions');
+      fetchMock.mockResolvedValueOnce(json({ success: true }));
+      fireEvent.click(screen.getByTestId('software-titles-ticked-confirm-submit'));
+      await waitFor(() => expect(c.refresh).toHaveBeenCalledTimes(1));
+      expect(fetchMock.mock.calls[0]).toEqual([`/software-inventory/${id}`, {
+        method: 'POST', orgIdOverride: ORG_A, body: JSON.stringify({ softwareName: 'Slack' }),
+      }]);
+    });
+
+  it('Cancel on the question about ticked titles writes nothing', async () => {
+    const h = mountHarness(ctx({ orgId: ORG_A }));
+    await act(() => h.action('deny').run({ mode: 'ids', ids: TWO_TITLES, facts: [] }));
+    await screen.findByTestId('software-titles-ticked-confirm');
+    fireEvent.click(screen.getByRole('button', { name: 'Cancel' }));
+    await waitFor(() => expect(screen.queryByTestId('software-titles-ticked-confirm')).toBeNull());
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+
+  it('a late answer to one question leaves the next one open', async () => {
+    const h = mountHarness(ctx({ orgId: ORG_A }));
+    let answer!: (res: unknown) => void;
+    fetchMock.mockImplementationOnce(() => new Promise((resolve) => { answer = resolve; }));
+    await act(() => h.action('approve').run({ mode: 'ids', ids: TWO_TITLES, facts: [] }));
+    const submit = await screen.findByTestId('software-titles-ticked-confirm-submit');
+    fireEvent.click(submit);
+    fireEvent.keyDown(submit, { key: 'Escape' });
+    await waitFor(() => expect(screen.queryByTestId('software-titles-ticked-confirm')).toBeNull());
+    await act(() => h.action('deny').run({ mode: 'ids', ids: TWO_TITLES, facts: [] }));
+    expect(await screen.findByTestId('software-titles-ticked-confirm')).toHaveTextContent('Deny 2 applications?');
+    await act(async () => { answer(json(bulkResult())); });
+    await waitFor(() => expect(screen.getByTestId('software-titles-ticked-confirm-submit')).toBeEnabled());
+    expect(screen.getByTestId('software-titles-ticked-confirm')).toHaveTextContent('Deny 2 applications?');
+  });
+
+  it('the question names ten titles and counts the others', async () => {
+    const h = mountHarness(ctx({ orgId: ORG_A }));
+    const ids = Array.from({ length: 13 }, (_, i) => titleRowId(row({ name: `App ${String(i + 1).padStart(2, '0')}` })));
+    await act(() => h.action('approve').run({ mode: 'ids', ids, facts: [] }));
+    const dialog = await screen.findByTestId('software-titles-ticked-confirm');
+    expect(dialog).toHaveTextContent('App 10');
+    expect(dialog).not.toHaveTextContent('App 11');
+    expect(dialog).toHaveTextContent('and 3 more');
+  });
+
   it('ticked titles go in one bulk request pinned to the organization', async () => {
     const c = ctx({ orgId: ORG_A });
     fetchMock.mockResolvedValueOnce(json(bulkResult()));
-    await byId(c, 'approve').run({
-      mode: 'ids',
-      ids: [titleRowId(row()), titleRowId(row({ name: 'Slack', vendor: null }))],
-      facts: [],
-    });
+    await runTicked(c, 'approve', TWO_TITLES);
     expect(bulkCalls()).toHaveLength(1);
     const [, init] = bulkCalls()[0]!;
     expect(init).toMatchObject({ method: 'POST', orgIdOverride: ORG_A });
@@ -439,7 +548,7 @@ describe('software title bulk actions', () => {
     fetchMock.mockResolvedValueOnce(
       json(bulkResult({ total: 7, succeeded: 3, unchanged: 2, skipped: 1, failed: 1, skippedReasons: { NOT_FOUND: 1 } })),
     );
-    await byId(c, 'deny').run({ mode: 'ids', ids: [titleRowId(row()), titleRowId(row({ name: 'Slack' }))], facts: [] });
+    await runTicked(c, 'deny', [titleRowId(row()), titleRowId(row({ name: 'Slack' }))]);
     expect(showToastMock).toHaveBeenCalledTimes(1);
     const toast = showToastMock.mock.calls[0]![0] as { type: string; message: string; detail: string };
     expect(toast.type).toBe('warning');
@@ -472,7 +581,7 @@ describe('software title bulk actions', () => {
     fetchMock.mockResolvedValueOnce(
       json({ error: 'would not apply', code: 'SOFTWARE_POLICY_WOULD_NOT_APPLY', policyName: 'Default Allowlist', sameMode: true, winners: [] }, 409),
     );
-    await byId(c, 'approve').run({ mode: 'ids', ids: [titleRowId(row()), titleRowId(row({ name: 'Slack' }))], facts: [] });
+    await runTicked(c, 'approve', [titleRowId(row()), titleRowId(row({ name: 'Slack' }))]);
     expect(showToastMock).toHaveBeenCalledWith(expect.objectContaining({ type: 'error' }));
     expect(c.refresh).not.toHaveBeenCalled();
   });
@@ -580,10 +689,10 @@ describe('software title bulk actions', () => {
     });
     const ids = [titleRowId(row()), titleRowId(row({ name: 'Slack', vendor: null }))];
     fetchMock.mockResolvedValueOnce(json(moved));
-    await byId(ctx({ orgId: ORG_A }), 'approve').run({ mode: 'ids', ids, facts: [] });
+    await runTicked(ctx({ orgId: ORG_A }), 'approve', ids);
     expect((showToastMock.mock.calls[0]![0] as { detail: string }).detail).toContain('1 taken off "Default Blocklist"');
     fetchMock.mockResolvedValueOnce(json(moved));
-    await byId(ctx({ orgId: ORG_A }), 'deny').run({ mode: 'ids', ids, facts: [] });
+    await runTicked(ctx({ orgId: ORG_A }), 'deny', ids);
     expect((showToastMock.mock.calls[1]![0] as { detail: string }).detail).toContain('1 taken off "Default Allowlist"');
   });
 
@@ -592,13 +701,13 @@ describe('software title bulk actions', () => {
     const ids = [titleRowId(row()), titleRowId(row({ name: 'Slack', vendor: null }))];
     const detail = () => (showToastMock.mock.lastCall![0] as { detail: string }).detail;
     fetchMock.mockResolvedValueOnce(json(bulkResult({ approval: { allowed: 2, takenOffBlocklist: 0 } })));
-    await byId(ctx({ orgId: ORG_A }), 'approve').run({ mode: 'ids', ids, facts: [] });
+    await runTicked(ctx({ orgId: ORG_A }), 'approve', ids);
     expect(detail()).toBe('2 approved and allowed');
 
     fetchMock.mockResolvedValueOnce(json(bulkResult({
       succeeded: 1, skipped: 1, skippedReasons: { ALLOWLIST_WOULD_NOT_APPLY: 1 }, approval: { allowed: 0, takenOffBlocklist: 1 },
     })));
-    await byId(ctx({ orgId: ORG_A }), 'approve').run({ mode: 'ids', ids, facts: [] });
+    await runTicked(ctx({ orgId: ORG_A }), 'approve', ids);
     expect(detail()).toBe(
       '1 skipped: the Default Allowlist would apply to no devices · 1 taken off the Default Blocklist, not added to the Default Allowlist',
     );
@@ -607,7 +716,7 @@ describe('software title bulk actions', () => {
   it('a bulk request that fails before any answer toasts the action failure and does not refresh', async () => {
     const c = ctx({ orgId: ORG_A });
     fetchMock.mockRejectedValueOnce(new TypeError('Failed to fetch'));
-    await byId(c, 'approve').run({ mode: 'ids', ids: [titleRowId(row()), titleRowId(row({ name: 'Slack' }))], facts: [] });
+    await runTicked(c, 'approve', [titleRowId(row()), titleRowId(row({ name: 'Slack' }))]);
     expect(showToastMock).toHaveBeenCalledTimes(1);
     expect(showToastMock).toHaveBeenCalledWith(expect.objectContaining({ type: 'error', message: 'Failed to approve' }));
     expect(c.refresh).not.toHaveBeenCalled();
@@ -620,7 +729,7 @@ describe('software title bulk actions', () => {
       throw new Error('toast failed');
     });
     vi.spyOn(console, 'error').mockImplementation(() => {});
-    await byId(c, 'approve').run({ mode: 'ids', ids: [titleRowId(row()), titleRowId(row({ name: 'Slack' }))], facts: [] });
+    await runTicked(c, 'approve', [titleRowId(row()), titleRowId(row({ name: 'Slack' }))]);
     expect(showToastMock).toHaveBeenLastCalledWith({
       type: 'success',
       message: 'Saved. The summary of the changes could not be shown.',
@@ -829,7 +938,7 @@ describe('Clear on a title with keep removing on', () => {
     expect(await screen.findByTestId('software-titles-bulk-confirm')).toHaveTextContent('Keep removing ends');
   });
 
-  it('Approve and Deny never ask, keep removing or not', async () => {
+  it('Approve and Deny of one title never ask, keep removing or not', async () => {
     const c = ctx({ orgId: ORG_A });
     fetchMock.mockResolvedValue(json({ success: true }));
     await runOn(c, 'approve', row({ policyStatus: 'blocked' }));

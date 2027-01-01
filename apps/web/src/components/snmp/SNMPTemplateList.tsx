@@ -4,6 +4,7 @@ import { Eye, Loader2, Pencil, PlusCircle, Trash2, Layers } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 import { fetchWithAuth } from '../../stores/auth';
 import { useOrgStore } from '../../stores/orgStore';
+import { useLive } from '@/hooks/useLive';
 import { navigateTo } from '@/lib/navigation';
 import { usePermissions } from '@/lib/permissions';
 import { ConfirmDialog } from '../shared/ConfirmDialog';
@@ -17,7 +18,7 @@ type TemplateRow = {
   vendor: string;
   deviceType: string;
   oidCount: number;
-  /** Null when the usage could not be read. */
+  /** Null when the usage could not be read, or belongs to no chosen organization. */
   usageCount: number | null;
   source: 'builtin' | 'custom';
 };
@@ -97,7 +98,7 @@ export default function SNMPTemplateList({
   onTemplateDeleted,
   refreshToken = 0
 }: Props = {}) {
-  const { t } = useTranslation('common');
+  const { t } = useTranslation(['common', 'networkAssets']);
   const { currentOrgId } = useOrgStore();
   const { can } = usePermissions();
   const mayWrite = can('devices', 'write');
@@ -106,6 +107,10 @@ export default function SNMPTemplateList({
   const [loadError, setLoadError] = useState<LoadError | null>(null);
   const [usageError, setUsageError] = useState<LoadError | null>(null);
   const deleteHeldId = useId();
+  // Without the usage the delete waits: it was not read, or it is counted for one organization and none is chosen.
+  const [usageHint, deleteHeld] = currentOrgId
+    ? [t('longTail.snmp.SNMPTemplateList.usageUnknown'), t('longTail.snmp.SNMPTemplateList.deleteHeld')]
+    : [t('networkAssets:pages.chooseOrgForUse'), t('networkAssets:pages.useUnknown')];
   const readSeq = useRef(0);
   const [error, setError] = useState<string>();
   const [deletingId, setDeletingId] = useState<string | null>(null);
@@ -113,7 +118,9 @@ export default function SNMPTemplateList({
 
   const rowsOrg = useRef(currentOrgId);
 
+  const live = useLive();
   const fetchTemplates = useCallback(async () => {
+    if (!live.current) return;
     const seq = ++readSeq.current;
     // The usage is counted per organization: another organization's numbers do not stand in.
     if (rowsOrg.current !== currentOrgId) {
@@ -125,25 +132,25 @@ export default function SNMPTemplateList({
 
     const [rows, usage] = await Promise.all([
       read('/snmp/templates', parseTemplates),
-      read(`/snmp/dashboard${currentOrgId ? `?orgId=${encodeURIComponent(currentOrgId)}` : ''}`, parseTemplateUsage)
+      currentOrgId ? read(`/snmp/dashboard?orgId=${encodeURIComponent(currentOrgId)}`, parseTemplateUsage) : null
     ]);
     if (seq !== readSeq.current) return;
 
-    if ((!rows.ok && rows.status === 401) || (!usage.ok && usage.status === 401)) {
+    if ((!rows.ok && rows.status === 401) || (usage && !usage.ok && usage.status === 401)) {
       void navigateTo('/login', { replace: true });
       return;
     }
 
-    const usageMap = usage.ok ? usage.value : null;
+    const usageMap = usage?.ok ? usage.value : null;
     if (!rows.ok) {
       setLoadError(rows.error);
       // The rows stay, but not their old usage: it must not free a delete.
       setTemplates((prev) => prev && prev.map((row) => ({ ...row, usageCount: usageMap ? usageMap.get(row.id) ?? 0 : null })));
       return;
     }
-    if (!usage.ok) setUsageError(usage.error);
+    if (usage && !usage.ok) setUsageError(usage.error);
     setTemplates(rows.value.map((row) => normalizeTemplate(row, usageMap)).filter((row) => row.id));
-  }, [currentOrgId]);
+  }, [currentOrgId, live]);
 
   useEffect(() => {
     void fetchTemplates();
@@ -216,7 +223,7 @@ export default function SNMPTemplateList({
   const renderUsage = (template: TemplateRow) => (
     <span className="inline-flex items-center gap-1 text-sm text-muted-foreground">
       <Layers className="h-3 w-3" />
-      {template.usageCount ?? <MissingValue reason="unknown" hint={t('longTail.snmp.SNMPTemplateList.usageUnknown')} />}
+      {template.usageCount ?? <MissingValue reason="unknown" hint={usageHint} />}
     </span>
   );
 
@@ -237,7 +244,7 @@ export default function SNMPTemplateList({
           type="button"
           disabled={deletingId === template.id || template.usageCount === null}
           // The usage tells whether the template can go, so without it the delete waits.
-          title={template.usageCount === null ? t('longTail.snmp.SNMPTemplateList.deleteHeld') : undefined}
+          title={template.usageCount === null ? deleteHeld : undefined}
           aria-describedby={template.usageCount === null ? deleteHeldId : undefined}
           onClick={() => {
             void handleDeleteTemplate(template);
@@ -298,7 +305,7 @@ export default function SNMPTemplateList({
         />
       )}
       {templates?.some((template) => template.usageCount === null) && (
-        <p id={deleteHeldId} className="sr-only">{t('longTail.snmp.SNMPTemplateList.deleteHeld')}</p>
+        <p id={deleteHeldId} className="sr-only">{deleteHeld}</p>
       )}
       {!templates && !loadError && (
         <LoadingState layout="rows" columns={6} label={t('longTail.snmp.SNMPTemplateList.loading')} testId="snmp-templates-loading" />

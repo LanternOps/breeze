@@ -15,11 +15,10 @@ import {
   Wifi,
   type LucideIcon,
 } from 'lucide-react';
-import type { DiscoveredAssetType } from './DiscoveredAssetList';
+import type { DiscoveredAssetType } from '../networkAssets/assetTypes';
 
-// Per-type icon for the network asset header (and, later, the list). Kept in
-// its own module — separate from DiscoveredAssetList's typeConfig — so a
-// future list adoption doesn't have to import the page-detail component.
+// Per-type icon for the network asset header. Kept in its own module, so that
+// `networkAssets/assetTypes` needs no icons.
 export const assetTypeIcons: Record<DiscoveredAssetType, LucideIcon> = {
   workstation: Monitor,
   server: Server,

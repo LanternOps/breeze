@@ -317,11 +317,35 @@ describe('TicketChecklistCard', () => {
     expect(await screen.findByTestId('ticket-checklist-apply-template')).toBeInTheDocument();
   });
 
-  it('renders NOTHING on an empty checklist when no templates are visible', async () => {
+  it('offers only "Add checklist" on an empty checklist without templates, and starts one by hand (#14412)', async () => {
     fetchWithAuth.mockImplementation(fakeServer([], []));
-    const { container } = render(<TicketChecklistCard ticketId="tk-1" />);
-    await waitFor(() => expect(screen.queryByTestId('ticket-checklist-card')).toBeNull());
-    expect(container.textContent).toBe('');
+    const { container, rerender } = render(<TicketChecklistCard ticketId="tk-1" />);
+    const start = await screen.findByTestId('ticket-checklist-start');
+    expect(screen.queryByTestId('ticket-checklist-card')).toBeNull();
+    expect(container.textContent).toBe('Add checklist');
+
+    fireEvent.click(start);
+    expect(screen.getByTestId('ticket-checklist-add-input')).toHaveFocus();
+    expect(screen.getByTestId('ticket-checklist-templates-link')).toHaveAttribute('href', '/settings/ticketing#templates');
+
+    fireEvent.change(screen.getByTestId('ticket-checklist-add-input'), { target: { value: 'First step' } });
+    fireEvent.click(screen.getByTestId('ticket-checklist-add'));
+    await waitFor(() => expect(fetchWithAuth.mock.calls.some(([u, o]) =>
+      String(u) === checklistUrl() && (o as RequestInit | undefined)?.method === 'POST')).toBe(true));
+
+    // Another ticket without a checklist starts quiet again.
+    const empty = fakeServer([], []);
+    fetchWithAuth.mockImplementation((url: string, init?: RequestInit) => empty(String(url).replace('tk-2', 'tk-1'), init));
+    rerender(<TicketChecklistCard ticketId="tk-2" />);
+    expect(await screen.findByTestId('ticket-checklist-start')).toBeInTheDocument();
+  });
+
+  it('an empty checklist with a template does not send people to the template settings', async () => {
+    fetchWithAuth.mockImplementation(fakeServer([], [template()]));
+    render(<TicketChecklistCard ticketId="tk-1" />);
+    await screen.findByTestId('ticket-checklist-apply-template');
+    expect(screen.queryByTestId('ticket-checklist-templates-link')).toBeNull();
+    expect(screen.queryByTestId('ticket-checklist-start')).toBeNull();
   });
 
   it('filters INACTIVE templates out of the picker', async () => {
@@ -330,7 +354,7 @@ describe('TicketChecklistCard', () => {
     );
     const { container } = render(<TicketChecklistCard ticketId="tk-1" />);
     await waitFor(() => expect(screen.queryByTestId('ticket-checklist-card')).toBeNull());
-    expect(container.textContent).toBe('');
+    expect(container.textContent).toBe('Add checklist');
   });
 
   it('marks the All orgs templates in the picker', async () => {
@@ -638,7 +662,7 @@ describe('operator_task items (recipe spec §6.5)', () => {
       const { container } = render(<TicketChecklistCard ticketId="tk-1" readOnly />);
       await waitFor(() => expect(fetchWithAuth).toHaveBeenCalledWith(checklistUrl()));
       await act(async () => { await Promise.resolve(); });
-      expect(container.querySelector('[data-testid="ticket-checklist-card"]')).toBeNull();
+      expect(container.textContent).toBe('');
       expect(fetchWithAuth.mock.calls.some(([u]) => String(u).startsWith('/ticket-checklist-templates'))).toBe(false);
     });
 

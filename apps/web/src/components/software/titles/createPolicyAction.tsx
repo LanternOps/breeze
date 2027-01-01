@@ -4,6 +4,7 @@ import { usePermissions } from '@/lib/permissions';
 import type { ObjectAction } from '../../shared/list/types';
 import { AddToPolicyDialog } from './AddToPolicyDialog';
 import type { SoftwareTitleActionProvider } from './registry';
+import { useSiteLimited } from './useSiteLimited';
 import { titleKeyFromRowId, type SoftwareTitleKey, type SoftwareTitleQuery, type SoftwareTitleRow } from './types';
 
 /** The policy form draws every rule, so one opening takes a list a person can still read. */
@@ -16,9 +17,10 @@ export const POLICY_FORM_MAX_TITLES = 100;
  */
 export const usePolicyEditorTitleActions: SoftwareTitleActionProvider = (ctx) => {
   const { t } = useTranslation('policies');
-  const { openPolicies, scope, orgId } = ctx;
+  const { openPolicies, scope, orgId, siteId } = ctx;
   const { can } = usePermissions();
-  const canWrite = can('devices', 'write');
+  const siteLimited = useSiteLimited(orgId, siteId);
+  const canWrite = can('devices', 'write') && !siteLimited;
   const [adding, setAdding] = useState<{ orgId: string; titles: SoftwareTitleKey[] } | null>(null);
   const actions = useMemo<ObjectAction<SoftwareTitleRow, SoftwareTitleQuery>[]>(() => {
     // No bulk action at all, so the list offers no ticks either.

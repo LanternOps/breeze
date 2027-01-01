@@ -98,7 +98,7 @@ import { registerHypervTools } from '../../services/aiToolsHyperv';
 import { registerMssqlTools } from '../../services/aiToolsMssql';
 import { ON_DEMAND_BACKUP_TARGETS } from '../../db/schema/backupConstants';
 import { BACKUP_BASE_LEASE_MS_DEFAULT } from '../../services/backupGcKnobs';
-import { cancelBackupJob } from '../../services/backupJobCancel';
+import { cancelBackupJob, stopCancelledBackupJob } from '../../services/backupJobCancel';
 import {
   createManualBackupJobIfIdle, createScheduledBackupJobIfAbsent, loadActiveBackupSelections,
 } from '../../services/backupJobCreation';
@@ -708,9 +708,10 @@ describe.each(KINDS)('an on-demand $name backup', (kind) => {
     await progress(fx, commandId, 'starting');
     await run(fx, jobId, commandId, HOUR);
     const cancelled = await withSystemDbAccessContext(() => cancelBackupJob({
-      orgId: fx.env.organization.id, jobId, permissions: undefined, userId: fx.env.user.id, audit: () => {},
+      orgId: fx.env.organization.id, jobId, permissions: undefined,
     }));
-    expect(cancelled.ok).toBe(true);
+    if (!cancelled.ok || cancelled.alreadyCancelled) throw new Error('not cancelled');
+    await stopCancelledBackupJob({ cancelled, userId: fx.env.user.id, audit: () => {} });
     await progress(fx, commandId, 'executing');
     await reply(fx, commandId, kind.result(`snap-${randomUUID()}`));
     const { job, snapshots, chains } = await recorded(jobId);

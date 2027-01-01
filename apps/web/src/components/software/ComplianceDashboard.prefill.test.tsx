@@ -3,7 +3,10 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 
 vi.mock("../../stores/auth", () => ({
   fetchWithAuth: vi.fn(),
-  useAuthStore: (sel?: (s: { user: null }) => unknown) => (sel ? sel({ user: null }) : { user: null }),
+  useAuthStore: (sel?: (s: unknown) => unknown) => {
+    const state = { user: { permissions: [{ resource: 'devices', action: '*' }] } };
+    return sel ? sel(state) : state;
+  },
 }));
 vi.mock("../shared/Toast", () => ({ showToast: vi.fn() }));
 vi.mock("@/lib/authScope", async () => {
@@ -124,6 +127,42 @@ describe("ComplianceDashboard with several titles of the inventory (#15264)", ()
     render(<ComplianceDashboard prefill={{ titles: [STAR], policyId: "p-1" }} />);
     expect(await screen.findByTestId("policy-rule-permitted-1")).toBeChecked();
     expect(screen.getByTestId("policy-rule-permitted-0")).not.toBeChecked();
+  });
+
+  it("a title of a new policy stays permitted, not required, when the person changes the mode to Allowlist", async () => {
+    render(<ComplianceDashboard prefill={{ titles: [ZOOM], mode: "blocklist" }} />);
+    const mode = await screen.findByLabelText("Mode");
+    fireEvent.click(screen.getByRole("button", { name: "Add" }));
+    fireEvent.change(screen.getAllByPlaceholderText("Software name *")[1]!, { target: { value: "Agent" } });
+    fireEvent.change(mode, { target: { value: "allowlist" } });
+    expect(await screen.findByTestId("policy-rule-permitted-0")).toBeChecked();
+    // Typed by hand: the person decides, as before.
+    expect(screen.getByTestId("policy-rule-permitted-1")).not.toBeChecked();
+    fireEvent.submit(mode.closest("form")!);
+    await waitFor(() => expect(writes()).toHaveLength(1));
+    expect(writes()[0]![2].rules.software).toEqual([{ ...ZOOM, permittedOnly: true }, { name: "Agent" }]);
+  });
+
+  it("a title added to a stored blocklist gets it with the mode, and the stored rules stay as they are", async () => {
+    render(<ComplianceDashboard prefill={{ titles: [STAR], policyId: "p-1" }} />);
+    const mode = await screen.findByLabelText("Mode");
+    for (const value of ["allowlist", "blocklist", "allowlist"]) fireEvent.change(mode, { target: { value } });
+    expect(await screen.findByTestId("policy-rule-permitted-1")).toBeChecked();
+    expect(screen.getByTestId("policy-rule-permitted-0")).not.toBeChecked();
+    fireEvent.submit(mode.closest("form")!);
+    await waitFor(() => expect(writes()).toHaveLength(1));
+    expect(writes()[0]![2].rules.software).toEqual([
+      { name: "zoom", vendor: "ZOOM INC", reason: "kept" }, { name: "Tool *", literalName: true, permittedOnly: true },
+    ]);
+  });
+
+  it("asks before it writes over a policy that somebody changed meanwhile", async () => {
+    render(<ComplianceDashboard prefill={{ titles: [STAR], policyId: "p-1" }} />);
+    const mode = await screen.findByLabelText("Mode");
+    policy = () => json({ data: { ...stored, name: "Renamed", updatedAt: "2027-01-01T00:00:00.000Z" } });
+    fireEvent.submit(mode.closest("form")!);
+    expect(await screen.findByText(/Renamed/)).toBeInTheDocument();
+    expect(writes()).toEqual([]);
   });
 
   it.each([
