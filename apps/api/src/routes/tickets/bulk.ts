@@ -1,5 +1,6 @@
 import { Hono } from 'hono';
 import type { z } from 'zod';
+import { withDbTransactionAndItsCommitWork } from '../../db';
 import { zValidator } from '../../lib/validation';
 import { requireScope, requirePermission } from '../../middleware/auth';
 import { PERMISSIONS, hasPermission, type UserPermissions } from '../../services/permissions';
@@ -159,7 +160,11 @@ ticketsBulkRoutes.post(
           await softDeleteTicket(ticketId, actor);
         } else if (fieldChange) {
           // The same call as PATCH /tickets/:id makes for a person's own change.
-          await updateTicketFields(ticketId, fieldChange, actor, undefined, { deviceLinkSource: staffRouteDeviceLinkSource(auth) });
+          // In a savepoint: a statement that fails for one ticket is caught
+          // below, and the changes of the others stay.
+          await withDbTransactionAndItsCommitWork(() => updateTicketFields(
+            ticketId, fieldChange, actor, undefined, { deviceLinkSource: staffRouteDeviceLinkSource(auth) },
+          ));
         } else if (body.action === 'status') {
           // Schema refine guarantees status is present and not 'resolved'.
           await changeTicketStatus(ticketId, { status: body.status! }, {}, actor);

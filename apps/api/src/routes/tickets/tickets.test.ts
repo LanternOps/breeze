@@ -174,6 +174,7 @@ vi.mock('../../middleware/auth', async () => ({
 
 vi.mock('../../db', () => ({
   withDbTransaction: requesterTransactionMock,
+  withDbTransactionAndItsCommitWork: (fn: () => unknown) => fn(),
   // Passthroughs for the service's system-scope validation reads (RLS concern,
   // invisible to these mocked-db tests).
   runOutsideDbContext: (fn: () => unknown) => fn(),
