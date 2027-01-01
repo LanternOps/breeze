@@ -257,9 +257,9 @@ function RecentJobLink({ job }: { job: BackupJob }) {
         onClick={(event) => claimSamePageHashClick(event, writeHashKeys(window.location.hash || '#overview', { job: [job.id] }, ['overview']))}
         aria-label={t('backupOverviewContent.openRecentJob', { name, device: resolveJobDevice(job) })}
         data-testid="backup-recent-job-link"
-        className={cn(ENTITY_LINK_CLASS, 'break-words text-muted-foreground')}
+        className={cn(ENTITY_LINK_CLASS, 'text-muted-foreground')}
       >
-        {name}
+        <span className="min-w-0 break-words">{name}</span>
       </HashLink>
     </p>
   );
@@ -345,7 +345,7 @@ export default function BackupOverviewContent(props: BackupOverviewContentProps)
         </div>
       )}
 
-      <div ref={healthList} tabIndex={-1} data-testid="backup-overview-health" className="focus:outline-hidden">
+      <div ref={healthList}>
         <BackupHealthOverview orgId={healthOrgId} readAgain={readAgain} />
       </div>
 
@@ -634,8 +634,10 @@ export default function BackupOverviewContent(props: BackupOverviewContentProps)
                     onClick={(event) => {
                       // Beside what else the address holds.
                       if (!claimSamePageHashClick(event, healthListHash(window.location.hash || '#overview', UNSUCCESSFUL_FILTERS))) return;
-                      healthList.current?.focus({ preventScroll: true });
-                      if (healthList.current) scrollWithinNearest(healthList.current, { block: 'start' });
+                      // As a part of the bars does: to the filters, with the rows right below them.
+                      const filters = healthList.current?.querySelector<HTMLElement>('[data-testid="backup-health-filters"]');
+                      filters?.focus({ preventScroll: true });
+                      if (filters) scrollWithinNearest(filters, { block: 'start' });
                     }}
                     className="font-medium text-primary hover:underline"
                   >

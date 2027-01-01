@@ -115,7 +115,8 @@ describe('a cut list of alerts', () => {
     expect(window.location.hash).not.toContain('health.page');
     await waitFor(() => expect(healthReads().at(-1)!.get('lastStatus')).toBe(statuses.join(',')));
     expect(healthReads().at(-1)!.get('search')).toBeNull();
-    const list = screen.getByTestId('backup-overview-health');
+    // The filters stand right above the rows; the heading and the bars come before them.
+    const list = screen.getByTestId('backup-health-filters');
     expect(scrollWithinNearest).toHaveBeenCalledWith(list, { block: 'start' });
     expect(list).toHaveFocus();
   });
