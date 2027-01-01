@@ -326,7 +326,7 @@ A request moves through one of the following **statuses**:
 
 1. A client — an AI assistant, MCP client, Breeze Assist, or the Breeze agent intercepting a Windows UAC prompt — initiates an action that requires approval. Breeze creates a pending approval request and pushes a notification to the user's trusted devices. (For a UAC elevation, the request shows the agent as the requesting client and the device hostname as the requesting machine.)
 
-2. The user opens the notification. The approval screen shows the requesting client, the requesting machine (when known), a plain-language description of the action, and the risk tier.
+2. The user opens the notification. The approval screen shows the requesting client, the organization the request concerns, the requesting machine (when known), when it was requested (with the date if that was not today), a plain-language description of the action, and the risk tier. At the top it says how long the request still waits, for example **Expires in 12 min**, by the server's clock. If the app does not know the organization's name, it shows none.
 
 3. The user authenticates with biometrics, then **Approves** or **Denies**. A denial can include an optional reason.
 
@@ -335,6 +335,8 @@ A request moves through one of the following **statuses**:
 </Steps>
 
 **Several pending approvals at once** (v0.117.0+): when more than one request is waiting, the approval screen shows its position in the queue (for example **2 of 5**) with **Prev** and **Next** buttons, plus a **Later** action that sets the current request aside so the next one comes up first. A deferred request is not dismissed; it stays pending, you can return to it with Prev/Next, and it expires on its normal schedule if nobody decides it. With a single pending request the screen is unchanged.
+
+**A notification that arrives while another approval is open**: the app loads the new request first and shows it afterwards, so the open one stays until then. If the new request cannot be loaded, the open one stays too, with a line and **Try again**. If the new request has ended in the meantime, a message says so, and that the request on screen is a different one. When the server tells how it ended (approved, denied, reported or expired), the message names that too. The screen turns green only after the server has confirmed an approval.
 
 When the request was initiated by the user's *own* mobile app for that same user (a self-approval), the app requires a deliberate 5-second hold-to-confirm instead of a single tap, to prevent an attacker with a momentarily unlocked phone from rubber-stamping a self-issued request.
 
@@ -527,8 +529,8 @@ Mounted under `/api/v1/mobile/approvals`. See [Approval Mode](#approval-mode).
 
 | Method | Endpoint | Description |
 |--------|----------|-------------|
-| `GET` | `/approvals/pending` | List the authenticated user's pending approval requests |
-| `GET` | `/approvals/:id` | Get a single approval request |
+| `GET` | `/approvals/pending` | List the authenticated user's pending approval requests, with the organization's name (`orgName`) |
+| `GET` | `/approvals/:id` | Get a single approval request (without the organization's name) |
 | `POST` | `/approvals/:id/approve` | Approve the request; the blocked action resumes |
 | `POST` | `/approvals/:id/deny` | Deny the request with an optional `reason` |
 | `POST` | `/approvals/:id/report-suspicious` | Report the request; revokes the requesting client's access |

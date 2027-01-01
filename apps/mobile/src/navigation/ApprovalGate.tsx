@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
-import { Keyboard, Modal, Pressable, Text, View } from 'react-native';
+import { AccessibilityInfo, Keyboard, Modal, Platform, Pressable, Text, View } from 'react-native';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
@@ -9,9 +9,10 @@ import { selectFocusedApproval } from './approvalTakeover';
 import { useAppDispatch, useAppSelector } from '../store';
 import {
   clearApprovalsError,
-  fetchOne,
+  dismissNotice,
+  dismissOpening,
+  openApproval,
   refreshPending,
-  setFocus,
   hydrateFromCache,
 } from '../store/approvalsSlice';
 import {
@@ -21,7 +22,9 @@ import {
   removeNotificationSubscription,
 } from '../services/notifications';
 import { ApprovalScreen } from '../screens/approvals/ApprovalScreen';
+import { ApprovedWash } from '../screens/approvals/components/ApprovedWash';
 import { shouldHandleTap } from './pushRouting';
+import { noticeText, pushFailedBody } from '../screens/approvals/queueMessages';
 import { useApprovalQueueSync } from '../screens/approvals/useApprovalQueueSync';
 import { useApprovalTheme, type, spacing, radii } from '../theme';
 
@@ -56,6 +59,8 @@ export function ApprovalGate({ children }: Props) {
   // two can never disagree — see the module doc in approvalTakeover.ts.
   const takeoverVisible = !!focused;
   const error = useAppSelector((s) => s.approvals.error);
+  const opening = useAppSelector((s) => s.approvals.opening);
+  const notice = useAppSelector((s) => s.approvals.notice);
   const pushRegistration = useAppSelector((s) => s.auth.pushRegistration);
   const approverRegistration = useAppSelector((s) => s.auth.approverRegistration);
   const approverReason = useAppSelector((s) => s.auth.approverRegistrationReason);
@@ -106,12 +111,8 @@ export function ApprovalGate({ children }: Props) {
     const recv = addNotificationReceivedListener((n) => {
       const parsed = parseApprovalNotification(n);
       if (!parsed) return;
-      dispatch(setFocus(parsed.approvalId));
-      dispatch(fetchOne(parsed.approvalId))
-        .unwrap()
-        .catch(() => {
-          // rejected reducer surfaces the error; nothing else to do.
-        });
+      // Reads first and shows afterwards; a failure is a line with "Try again".
+      void dispatch(openApproval(parsed.approvalId));
     });
     const tap = addNotificationResponseReceivedListener((r) => {
       const parsed = parseApprovalNotification(r.notification);
@@ -124,12 +125,8 @@ export function ApprovalGate({ children }: Props) {
           // Storage failure costs at most one redundant takeover.
         });
       }
-      dispatch(setFocus(parsed.approvalId));
-      dispatch(fetchOne(parsed.approvalId))
-        .unwrap()
-        .catch(() => {
-          // rejected reducer surfaces the error; nothing else to do.
-        });
+      // Reads first and shows afterwards; a failure is a line with "Try again".
+      void dispatch(openApproval(parsed.approvalId));
     });
 
     return () => {
@@ -138,10 +135,22 @@ export function ApprovalGate({ children }: Props) {
     };
   }, []);
 
+  // With an approval on screen, ApprovalScreen shows these itself.
+  const openFailed = !takeoverVisible && opening !== null && opening.phase !== 'loading' ? opening : null;
+  const noticeBanner = !takeoverVisible && notice?.shownFor === null ? noticeText(notice) : null;
+  const queueMessage = openFailed
+    ? openFailed.phase === 'gone'
+      ? 'That request is no longer available.'
+      : 'Couldn’t load the approval request.'
+    : (noticeBanner ?? (takeoverVisible ? null : error));
+  useEffect(() => {
+    if (queueMessage) AccessibilityInfo.announceForAccessibility(queueMessage);
+  }, [queueMessage]);
+
   // One banner at a time — they share the same absolute slot. Push failure
   // outranks approver failure: an approval that never arrives is worse than one
   // that arrives unsigned.
-  const showPush = !error && pushRegistration === 'failed' && !dismissedPush;
+  const showPush = !queueMessage && pushRegistration === 'failed' && !dismissedPush;
   // #5162 (#1374 W07): 'registered' is not itself sufficient — a device can
   // finish registration and still be capped below critical-tier if its key's
   // basis isn't in the server's L4-trusted set (`approverAttested === false`).
@@ -155,7 +164,7 @@ export function ApprovalGate({ children }: Props) {
           ? 'unattested'
           : null;
   const showApprover =
-    !error && pushRegistration !== 'failed' && approverSeverity !== null && !dismissedApprover;
+    !queueMessage && pushRegistration !== 'failed' && approverSeverity !== null && !dismissedApprover;
 
   // A native Modal, not an absolute-fill View: a sheet the user already had
   // open (Settings, Sessions, a ticket picker — all RN Modals) would sit ABOVE
@@ -177,8 +186,23 @@ export function ApprovalGate({ children }: Props) {
       >
         <ApprovalScreen />
       </Modal>
-      {takeoverVisible ? null : error ? (
-        <ApprovalErrorBanner message={error} onDismiss={() => dispatch(clearApprovalsError())} />
+      <ApprovedWash />
+      {openFailed && queueMessage ? (
+        <QueueBanner
+          failed
+          message={queueMessage}
+          onRetry={openFailed.phase === 'failed' ? () => void dispatch(openApproval(openFailed.id)) : undefined}
+          onDismiss={() => dispatch(dismissOpening())}
+        />
+      ) : noticeBanner ? (
+        <QueueBanner message={noticeBanner} onDismiss={() => dispatch(dismissNotice())} />
+      ) : queueMessage ? (
+        <QueueBanner
+          failed
+          message={queueMessage}
+          onRetry={() => void dispatch(refreshPending())}
+          onDismiss={() => dispatch(clearApprovalsError())}
+        />
       ) : null}
       {!takeoverVisible && showPush ? <PushFailedBanner onDismiss={() => setDismissedPush(true)} /> : null}
       {!takeoverVisible && showApprover && approverSeverity ? (
@@ -257,33 +281,33 @@ function DismissRow({ onDismiss, label = 'Dismiss' }: { onDismiss: () => void; l
   );
 }
 
-function ApprovalErrorBanner({ message, onDismiss }: { message: string; onDismiss: () => void }) {
-  const insets = useSafeAreaInsets();
+/** What happened to a request while no approval is on screen: it could not be read, or it has ended. */
+function QueueBanner({
+  message,
+  failed = false,
+  onRetry,
+  onDismiss,
+}: {
+  message: string;
+  failed?: boolean;
+  onRetry?: () => void;
+  onDismiss: () => void;
+}) {
   const theme = useApprovalTheme('dark');
   return (
-    <View
-      pointerEvents="box-none"
-      style={{
-        position: 'absolute',
-        bottom: insets.bottom + TAB_BAR_HEIGHT + spacing[2],
-        left: spacing[4],
-        right: spacing[4],
-      }}
-    >
-      <Pressable
-        onPress={onDismiss}
-        accessibilityRole="button"
-        style={{
-          backgroundColor: theme.deny,
-          borderRadius: radii.md,
-          paddingVertical: spacing[3],
-          paddingHorizontal: spacing[4],
-        }}
-      >
-        <Text style={[type.bodyMd, { color: '#fff' }]}>{message}</Text>
-        <Text style={[type.meta, { color: '#fff', opacity: 0.8, marginTop: spacing[1] }]}>Tap to dismiss</Text>
-      </Pressable>
-    </View>
+    <BannerShell borderColor={failed ? theme.deny : theme.border}>
+      <Text style={[type.bodyMd, { color: theme.textHi }]}>{message}</Text>
+      <View style={{ flexDirection: 'row', justifyContent: 'space-between', marginTop: spacing[3] }}>
+        {onRetry ? (
+          <Pressable onPress={onRetry} hitSlop={8} accessibilityRole="button">
+            <Text style={[type.meta, { color: theme.brand }]}>Try again</Text>
+          </Pressable>
+        ) : (
+          <View />
+        )}
+        <DismissRow onDismiss={onDismiss} />
+      </View>
+    </BannerShell>
   );
 }
 
@@ -342,8 +366,7 @@ function PushFailedBanner({ onDismiss }: { onDismiss: () => void }) {
     <BannerShell borderColor={theme.deny}>
       <Text style={[type.bodyMd, { color: theme.textHi }]}>Push notifications aren’t registered</Text>
       <Text style={[type.meta, { color: theme.textMd, marginTop: spacing[1] }]}>
-        Approval requests won’t reach this device. Check that notifications are
-        allowed for Breeze in iOS Settings, then sign in again.
+        {pushFailedBody(Platform.OS)}
       </Text>
       <View style={{ flexDirection: 'row', justifyContent: 'flex-end', marginTop: spacing[3] }}>
         <DismissRow onDismiss={onDismiss} />

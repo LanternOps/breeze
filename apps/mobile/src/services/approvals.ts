@@ -1,6 +1,7 @@
 import * as SecureStore from 'expo-secure-store';
 import { getServerUrl } from './serverConfig';
 import { fetchWithAuthRefresh } from './authedFetch';
+import { noteServerDate } from './serverClock';
 import type { ScriptProposalDetailDto } from '../screens/approvals/scriptProposalCopy';
 import type { TicketReplyDetailDto } from '../screens/approvals/ticketReplyCopy';
 
@@ -45,6 +46,12 @@ export interface ApprovalRequest {
    * instead. Do not wire operator_plan into the M365 mutation tool set.
    */
   customerTenant: string | null;
+  /**
+   * Name of the organization the request concerns. Only the list
+   * (`GET /approvals/pending`) fills it; the single read leaves it out. Null or
+   * absent means "not known": show nothing in its place.
+   */
+  orgName?: string | null;
   /**
    * The action intent this row decides (server `serialize`, `intentId`), or
    * null for an intent-less row. Wisp W06: a concern names its approval card
@@ -147,6 +154,9 @@ async function authedFetch(
       ...(init?.headers ?? {}),
     },
   }, undefined, opts);
+  // "Expires in …" follows the server's clock. Read while approvals are on
+  // screen, this keeps it right also on a phone whose own clock is off.
+  noteServerDate(res.headers?.get('date') ?? null);
   return res;
 }
 
