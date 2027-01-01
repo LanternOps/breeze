@@ -844,7 +844,7 @@
         "noneOnline": "none online",
         "openCount": "{{count}} open",
         "criticalCount": "{{count}} critical",
-        "noCritical": "none",
+        "noCritical": "no critical",
         "hint": "Click a name to switch · click a page to switch and go there"
       }
     },
@@ -2987,7 +2987,8 @@
           "timestamp": "Timestamp",
           "level": "Level",
           "category": "Category",
-          "message": "Message"
+          "message": "Message",
+          "eventId": "Event ID"
         },
         "unknownSite": "Unknown site",
         "empty": "No logs matched the current filters.",
@@ -3602,7 +3603,8 @@
       "locked": "This filter is part of the list and cannot be removed."
     },
     "preferences": {
-      "saveFailed": "Your list settings could not be saved. They are kept in this browser."
+      "saveFailed": "Your list settings could not be saved. They are kept in this browser.",
+      "accountUnread": "Your saved list settings could not be read. This change only applies until you leave the page."
     },
     "actionFailed": "The action could not be completed.",
     "bulkResult": {

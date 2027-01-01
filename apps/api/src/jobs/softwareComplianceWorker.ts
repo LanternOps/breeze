@@ -21,6 +21,7 @@ import { getBullMQConnection } from '../services/redis';
 import { featureWorkerName } from '../services/serverFeatureNames';
 import {
   evaluateSoftwareInventoryDetailed,
+  isArmedDenial,
   evaluateSoftwarePolicyArming,
   matchArmedUninstallViolations,
   getSoftwareInventoryByDeviceIds,
@@ -66,6 +67,7 @@ import { readRemovalGracePeriodHours } from '../services/softwarePolicyRemovalAr
 import { agentSupportsServiceRunningRule } from '../services/softwareInstallAgentSupport';
 import {
   applyServiceRules,
+  requiredRuleMatched,
   MAX_DERIVED_SERVICE_WATCHES,
   SERVICE_STATE_FRESHNESS_MS,
   serviceNamesForOs,
@@ -1031,12 +1033,13 @@ export async function processCheckPolicy(data: CheckPolicyJobData): Promise<{
   const installTargets: InstallRemediationTarget[] = [];
   const complianceUpserts: Parameters<typeof upsertSoftwareComplianceStatuses>[0] = [];
 
+  const isArmed = isArmedDenial(policy);
   for (const deviceId of deviceIds) {
     const startedAt = Date.now();
     try {
       const existing = existingByDevice.get(deviceId);
       const inventory = inventoryByDevice.get(deviceId) ?? [];
-      const evaluated = evaluateSoftwareInventoryDetailed(policy.mode, normalizedRules, inventory);
+      const evaluated = evaluateSoftwareInventoryDetailed(policy.mode, normalizedRules, inventory, { isArmed });
       let evaluatedViolations = evaluated.violations;
       // #6958 PR E: the bridge sees only the names of rules applicable to this
       // device (#10126), so a not-applicable rule's `missing` passes through it
@@ -1048,7 +1051,7 @@ export async function processCheckPolicy(data: CheckPolicyJobData): Promise<{
           mode: policy.mode,
           violations: evaluatedViolations,
           rules: normalizedRules.software ?? [],
-          inventoryMatchedRuleNames: evaluated.matchedRuleNames,
+          inventoryMatchedRules: evaluated.matchedRules,
           serviceNamesByCatalogId: serviceNamesByDevice.get(deviceId) ?? new Map(),
           observations: observationsByDevice.get(deviceId) ?? new Map(),
           now,
@@ -1111,9 +1114,12 @@ export async function processCheckPolicy(data: CheckPolicyJobData): Promise<{
       // unverified reset the #5505 consecutive-attempt loop guard forever, so
       // the install axis is HELD (neither settled nor reset) until the
       // service is observed. An inventory-matched rule's unverified does not
-      // hold: inventory already proves the install.
+      // hold: inventory already proves the install. A permitted rule of the
+      // same name proves nothing about the required one, so an Approve never
+      // resets the counter.
       const installAxisHeld = bridgeUnavailable || violationsWithStableTimestamps.some((v) =>
-        v.type === 'service_unverified' && !evaluated.matchedRuleNames.has(v.rule?.name ?? ''));
+        v.type === 'service_unverified'
+        && !requiredRuleMatched(normalizedRules.software ?? [], evaluated.matchedRules, v.rule));
 
       let installRemediationStatus: SoftwarePolicyInstallRemediationStatus | undefined;
       let installRemediationAttempts: number | undefined;
@@ -1222,7 +1228,8 @@ export async function processCheckPolicy(data: CheckPolicyJobData): Promise<{
       // The counter is added to by the remediation worker on each automatic
       // dispatch; this pass resets it and decides the give-up.
       // #8959 W4a: armed per rule. With automatic uninstall off on the policy,
-      // only the titles of its armed `autoRemove` rules count; a protected
+      // only the titles of its armed `autoRemove` rules count (a finding names
+      // the armed one of the rules that match); a protected
       // title (the Breeze agent, Breeze Assist) never does, so it is never
       // queued and never uses up the attempt budget.
       const armedUnauthorized = matchArmedUninstallViolations(policy, normalizedRules, violationsWithStableTimestamps);

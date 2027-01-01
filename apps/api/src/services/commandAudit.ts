@@ -195,8 +195,9 @@ export function sanitizeCommandForHistory<T extends { type: string; payload?: un
   } = {},
 ): T {
   const keepRawStdout = opts.allowRawStdout === true && RAW_STDOUT_COMMAND_TYPES.has(command.type);
-  // Server-side bookkeeping for the claim-time requester check (#5137), not history.
-  const { authorizationSubject: _serverOnly, ...visible } = command as T & { authorizationSubject?: unknown };
+  // Server-side bookkeeping, not history: the claim-time requester check (#5137) and the order of writing (#16022).
+  const { authorizationSubject: _requester, queueSeq: _order, ...visible } =
+    command as T & { authorizationSubject?: unknown; queueSeq?: unknown };
   const payload = sanitizeCommandPayloadForAudit(command.type, command.payload as CommandPayload | null | undefined);
   const result = sanitizeCommandResultForHistory(command.result as CommandResult | null | undefined, { keepRawStdout });
   return {

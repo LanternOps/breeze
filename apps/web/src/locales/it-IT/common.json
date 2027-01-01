@@ -844,7 +844,7 @@
         "noneOnline": "nessuno online",
         "openCount": "{{count}} aperti",
         "criticalCount": "{{count}} critici",
-        "noCritical": "nessuno",
+        "noCritical": "nessuno critico",
         "hint": "Clicca un nome per cambiare · clicca una pagina per cambiare e aprirla"
       }
     },
@@ -2987,7 +2987,8 @@
           "timestamp": "Timestamp",
           "level": "Livello",
           "category": "Categoria",
-          "message": "Messaggio"
+          "message": "Messaggio",
+          "eventId": "ID evento"
         },
         "unknownSite": "Sito sconosciuto",
         "empty": "Nessun log corrispondeva ai filtri correnti.",
@@ -3602,7 +3603,8 @@
       "locked": "Questo filtro fa parte dell'elenco e non può essere rimosso."
     },
     "preferences": {
-      "saveFailed": "Non è stato possibile salvare le impostazioni dell'elenco. Vengono conservate in questo browser."
+      "saveFailed": "Non è stato possibile salvare le impostazioni dell'elenco. Vengono conservate in questo browser.",
+      "accountUnread": "Non è stato possibile leggere le impostazioni salvate dell'elenco. Questa modifica vale solo finché non lasci la pagina."
     },
     "actionFailed": "Impossibile completare l’azione.",
     "bulkResult": {

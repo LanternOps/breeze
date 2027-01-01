@@ -844,7 +844,7 @@
         "noneOnline": "ninguno en línea",
         "openCount": "{{count}} abiertos",
         "criticalCount": "{{count}} críticas",
-        "noCritical": "ninguna",
+        "noCritical": "ninguna crítica",
         "hint": "Haz clic en un nombre para cambiar · haz clic en una página para cambiar e ir"
       }
     },
@@ -2987,7 +2987,8 @@
           "timestamp": "Marca de tiempo",
           "level": "Nivel",
           "category": "Categoría",
-          "message": "Mensaje"
+          "message": "Mensaje",
+          "eventId": "ID del evento"
         },
         "unknownSite": "Sitio desconocido",
         "empty": "Ningún registro coincidió con los filtros actuales.",
@@ -3602,7 +3603,8 @@
       "locked": "Este filtro es parte de la lista y no se puede quitar."
     },
     "preferences": {
-      "saveFailed": "No se pudieron guardar los ajustes de tu lista. Se conservan en este navegador."
+      "saveFailed": "No se pudieron guardar los ajustes de tu lista. Se conservan en este navegador.",
+      "accountUnread": "No se pudieron leer los ajustes guardados de tu lista. Este cambio solo se aplica hasta que salgas de la página."
     },
     "actionFailed": "No se pudo completar la acción.",
     "bulkResult": {

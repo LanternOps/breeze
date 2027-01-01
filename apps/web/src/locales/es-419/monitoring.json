@@ -576,8 +576,14 @@
   },
   "devices": {
     "title": "Dispositivos",
+    "count": "Dispositivos ({{formatted}})",
+    "countAtLeast": "Dispositivos ({{formatted}} o más)",
+    "limit": "Es posible que esta lista no esté completa: contiene como máximo {{formatted}} dispositivos y el monitor puede cubrir más. Los números corresponden solo a los dispositivos listados.",
+    "unavailable": "Eliminado o no disponible",
+    "unavailableTitle": "Eliminados o no disponibles ({{formatted}})",
+    "unavailableHint": "El monitor aún tiene un estado para estos dispositivos. No se puede ejecutar ninguna acción en ellos.",
+    "orgUnknown": "organización desconocida",
     "columns": {
-      "device": "Dispositivo",
       "enabled": "Habilitado",
       "overrides": "Anulaciones",
       "source": "Política de origen"
@@ -591,7 +597,6 @@
   "activity": {
     "title": "Actividad",
     "columns": {
-      "device": "Dispositivo",
       "state": "Estado",
       "openSince": "Abierto desde",
       "episodesInWindow": "Episodios en la ventana",
@@ -613,13 +618,18 @@
       "success": "Escalamiento restablecido",
       "error": "No se pudo restablecer el escalamiento"
     },
-    "empty": {
-      "title": "Aún no hay actividad",
-      "body": "Este monitor todavía no ha evaluado ningún dispositivo."
+    "filters": {
+      "search": "Buscar dispositivos por nombre o sitio",
+      "responsesPaused": "Respuestas en pausa",
+      "notHere": "Los dispositivos de un monitor no se pueden filtrar por esto"
     },
     "loadFailed": "No se pudo cargar la actividad de este monitor.",
+    "factsFailed": "No se pudieron cargar el estado, el sistema operativo y el sitio de los dispositivos. Hasta entonces no se puede ejecutar ninguna acción en ellos.",
+    "orgsFailed": "No se pudieron cargar las organizaciones de los dispositivos.",
     "episodes": {
       "title": "Episodios",
+      "titleOf": "Episodios en {{device}}",
+      "show": "Ver episodios",
       "empty": "Aún no hay episodios en este dispositivo.",
       "loadFailed": "No se pudieron cargar los episodios de este dispositivo.",
       "openAlert": "Abrir la alerta",
@@ -827,6 +837,7 @@
           "sync_disabled": "La sincronización horaria está deshabilitada",
           "sync_stale": "No hay sincronizaciones correctas recientes",
           "correction_refused": "Se rechazó la corrección de hora",
+          "clock_offset": "El reloj del dispositivo está mal",
           "timezone_mismatch": "La zona horaria difiere de la esperada",
           "policy_not_applied": "No se aplicó la política de hora",
           "policy_conflict_gpo": "Una directiva de grupo controla la configuración de hora"

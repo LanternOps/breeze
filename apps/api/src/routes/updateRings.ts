@@ -16,7 +16,7 @@ import {
   resolveRingDeviceIdsWithWarnings,
   resolveRingDevicesByPolicy,
 } from './updateRingsHelpers';
-import { getRingLinkedPolicies, linkedPolicyPayload } from './updateRingLinkedPolicies';
+import { getRingIdsUsedByPolicies, getRingLinkedPolicies, linkedPolicyPayload } from './updateRingLinkedPolicies';
 import { getPagination, inferPatchOs } from './patches/helpers';
 import {
   catalogLatestOsSql,
@@ -368,12 +368,15 @@ updateRingRoutes.get(
       .orderBy(asc(patchPolicies.ringOrder), asc(patchPolicies.createdAt));
 
     const deviceCountMap = await resolveRingDeviceCountsWithWarnings(rings.map(r => r.id));
+    // Only a full-partner administrator sees every policy that could use a ring.
+    const usedRingIds = canManagePartnerWidePolicies(auth) ? await getRingIdsUsedByPolicies(rings.map(r => r.id)) : null;
 
     const ringsWithCounts = rings.map(r => {
       const resolved = deviceCountMap.get(r.id);
       return {
         ...r,
         deviceCount: resolved?.count ?? 0,
+        ...(usedRingIds ? { usedByPolicy: usedRingIds.has(r.id) } : {}),
         // Field-provenance tiering — visible alongside the audit entry when a device_group-level
         // assignment was excluded for matching agent-reported fields.
         ...(resolved?.warnings.length ? { warnings: resolved.warnings } : {}),

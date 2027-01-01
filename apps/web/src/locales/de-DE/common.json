@@ -844,7 +844,7 @@
         "noneOnline": "keines online",
         "openCount": "{{count}} offen",
         "criticalCount": "{{count}} kritisch",
-        "noCritical": "keine",
+        "noCritical": "keine kritischen",
         "hint": "Namen anklicken zum Wechseln · Seite anklicken zum Wechseln und Öffnen"
       }
     },
@@ -2987,7 +2987,8 @@
           "timestamp": "Zeitstempel",
           "level": "Ebene",
           "category": "Kategorie",
-          "message": "Nachricht"
+          "message": "Nachricht",
+          "eventId": "Ereignis-ID"
         },
         "unknownSite": "Unbekannte Seite",
         "empty": "Keine Protokolle stimmten mit den aktuellen Filtern überein.",
@@ -3602,7 +3603,8 @@
       "locked": "Dieser Filter ist Teil der Liste und kann nicht entfernt werden."
     },
     "preferences": {
-      "saveFailed": "Ihre Listeneinstellungen konnten nicht gespeichert werden. Sie bleiben in diesem Browser erhalten."
+      "saveFailed": "Ihre Listeneinstellungen konnten nicht gespeichert werden. Sie bleiben in diesem Browser erhalten.",
+      "accountUnread": "Ihre gespeicherten Listeneinstellungen konnten nicht gelesen werden. Diese Änderung gilt nur, bis Sie die Seite verlassen."
     },
     "actionFailed": "Die Aktion konnte nicht abgeschlossen werden.",
     "bulkResult": {

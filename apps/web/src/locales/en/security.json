@@ -215,13 +215,20 @@
   },
   "securityAdminAuditPage": {
     "adminAccountAudit": "Admin Account Audit",
-    "admins": "Admins",
-    "all": "All",
-    "allOS": "All OS",
+    "administrators": "Administrators",
+    "allAccounts": "All accounts",
+    "namesNotSent": "Name not sent",
+    "noAdministrators": "This device has no administrators",
+    "numberUnknown": "Number of admins unknown",
+    "leftOut": "The audit does not cover this device. It leaves out devices that are no longer managed.",
+    "moreThanTwo": "More than 2 administrators",
+    "days_one": "{{countLabel}} day",
+    "days_other": "{{countLabel}} days",
+    "unnamed_one": "{{countLabel}} more administrator, whose name the device did not send.",
+    "unnamed_other": "{{countLabel}} more administrators, whose names the device did not send.",
     "builtIn": "Built-in",
     "custom": "Custom",
     "default": "Default",
-    "defaultAccounts": "Default Accounts",
     "defaultAccts": "Default Accts",
     "device": "Device",
     "enabled": "Enabled",
@@ -229,21 +236,14 @@
     "lastLogin": "Last Login",
     "linux": "Linux",
     "loadFailed": "The administrator accounts could not be loaded",
-    "countsFailed": "The counts could not be loaded.",
     "macos": "macOS",
-    "next": "Next",
     "no": "No",
     "noDevicesFound": "No devices found.",
-    "noIssues": "No Issues",
     "none": "None",
-    "os": "OS",
-    "pageOf": "Page {{page}} of {{totalPages}}",
     "passwordAge": "Password Age",
-    "previous": "Previous",
     "privilegedAccountReviewAcrossAllDevices": "Privileged account review across all devices",
     "searchDevicesOrUsers": "Search devices or users...",
     "stale": "Stale",
-    "staleAccounts": "Stale Accounts",
     "staleAccts": "Stale Accts",
     "totalAdmins": "Total Admins",
     "totalDevices": "Total Devices",
@@ -255,7 +255,15 @@
     "withIssues": "With Issues",
     "yes": "Yes",
     "issueFilterLabel": "Issue filter",
-    "osFilterLabel": "Operating system"
+    "osFilterLabel": "Operating system",
+    "allOs": "All operating systems",
+    "devicesRead": "{{read}} of {{total}} devices read",
+    "readMore": "Read more",
+    "oldLinkNoIssues": "The device list cannot show only the devices without issues.",
+    "oldLinkWithout": "Open the list without that condition",
+    "oldLinkNames": "This link also searched the names of accounts for “{{search}}”. The device list searches devices only.",
+    "oldLinkAccounts": "Search the accounts",
+    "noAccountMatches": "No administrator account matches"
   },
   "securityAntivirusPage": {
     "active": "Active",
@@ -553,13 +561,9 @@
     "actionFailed": "Could not update the recommendation.",
     "affectsOrgs": "Affects {{count}} organizations",
     "adminAccounts": "Admin Accounts",
-    "allCategories": "All categories",
-    "allPriorities": "All priorities",
-    "allStatuses": "All statuses",
     "antivirus": "Antivirus",
     "completed": "Completed",
     "completeDone": "\"{{title}}\" marked complete for {{org}}. It opens again if a later reading still shows the problem.",
-    "critical": "Critical",
     "criticalHigh": "Open critical + high",
     "devices": "Devices: {{value}}",
     "dismiss": "Dismiss",
@@ -569,14 +573,11 @@
     "encryption": "Encryption",
     "firewall": "Firewall",
     "hideSteps": "Hide steps",
-    "high": "High",
     "impact": "Impact: {{value}}",
-    "low": "Low",
     "markComplete": "Mark Complete",
     "reopen": "Reopen",
     "reopenDone": "\"{{title}}\" is open again for {{org}}.",
     "reopensOnReading": "A completed recommendation opens again when a later reading still shows the problem. A dismissed one stays dismissed until you reopen it.",
-    "medium": "Medium",
     "next": "Next",
     "loadFailed": "The recommendations could not be loaded",
     "urgentCountFailed": "The open critical and high recommendations could not be counted.",
@@ -586,6 +587,21 @@
     "nothingToFixDescription": "There is no recommendation for the devices that were measured.",
     "open": "Open",
     "openPage": "Open {{page}}",
+    "recommendation": "Recommendation",
+    "mixedCauses": "The number counts together the devices with an active threat, with risky open ports or with an old operating system.",
+    "linksDiffer": "The links show the devices as they report now, each list by the condition in its name. The number comes from the last score, so the lists can hold other devices than the number counts.",
+    "links": {
+      "unprotected": "Unprotected devices now",
+      "activeThreats": "Active threats now",
+      "firewallOff": "Devices with the firewall off now",
+      "unencrypted": "Unencrypted devices now",
+      "partlyEncrypted": "Partly encrypted devices now",
+      "passwordsNonCompliant": "Devices that fail the password policy now",
+      "manyAdmins": "Devices with more than 2 administrators now",
+      "adminAccounts": "Administrator accounts",
+      "defaultAccounts": "Default administrator accounts",
+      "criticalPatches": "Devices missing critical patches now"
+    },
     "pageOf": "Page {{page}} of {{totalPages}}",
     "passwordPolicy": "Password Policy",
     "patchCompliance": "Patch Compliance",
@@ -649,6 +665,10 @@
     "threat": "Threat",
     "threatsMatchYourFilters": "{{count}} threats match your filters",
     "unknownThreat": "Unknown threat"
+  },
+  "securityScope": {
+    "all": "All organizations together",
+    "org": "Organization: {{name}}"
   },
   "securityScoreDetailPage": {
     "a": "A",
@@ -886,6 +906,12 @@
       "days": "The first day is after the last day"
     }
   },
+  "recommendationFilters": {
+    "refused": {
+      "nested": "Priority, category and status can only be joined with AND",
+      "notHere": "The recommendations cannot be filtered by this"
+    }
+  },
   "threatActionDialog": {
     "kill": {
       "label": "Kill",
@@ -1035,6 +1061,13 @@
     "patchCompliance": "Patch Compliance",
     "previousScore": "Previous Score",
     "scoreMovementOverTime": "Score movement over time",
+    "compare": {
+      "label": "Compare with",
+      "nobody": "No organization",
+      "line": "{{name}}, overall",
+      "failed": "The trend of {{name}} could not be loaded.",
+      "noPoints": "{{name}} has no measured device in this period."
+    },
     "securityTrends": "Security Trends",
     "trend": "Trend",
     "unableToLoadTrendsData": "Unable to load trends data.",
@@ -1091,6 +1124,16 @@
     "trainingCompletion": "Training completion",
     "truePositive": "True positive",
     "truePositiveLabelSaved": "True positive label saved for {{name}}",
+    "auditLink": "Their actions in the audit log",
+    "training": {
+      "assign": "Assign training",
+      "question": "Breeze records that {{name}} is to take the security training, and shows it with the evidence here. It sends {{name}} no message, so tell them yourself.",
+      "assigned": "Security training assigned to {{name}}. Breeze sent no message.",
+      "already": "{{name}} was assigned this training a short time ago. Nothing new was recorded.",
+      "failed": "Could not assign the training",
+      "refused": "{{name}} cannot be assigned the training: the account is switched off, or is not in this organization any more."
+    },
+    "otherOrganization": "This person is in {{organization}}, not in {{chosen}}, which is chosen in the header.",
     "userRisk": "User Risk",
     "userRiskScoringIsDisabledForThis": "User risk scoring is disabled for this organization.",
     "factors": {
@@ -1747,14 +1790,15 @@
   "sensitiveDataFindingsTab": {
     "errors": {
       "fetchFindings": "Failed to fetch findings",
-      "updateFinding": "Failed to update finding",
-      "actionFailed": "Action failed"
+      "updateFinding": "Failed to update finding"
     },
     "filters": {
       "allTypes": "All Types",
       "allRisks": "All Risks",
       "allStatuses": "All Statuses",
-      "searchPlaceholder": "Search file paths..."
+      "searchPage": "Search the file paths on this page",
+      "ofScan": "Only findings that scan {{scan}} found first",
+      "allScans": "Show the findings of all scans"
     },
     "actions": {
       "remediateSelected": "Remediate ({{count}})",
@@ -1763,6 +1807,7 @@
       "markFalsePositiveTitle": "Mark False Positive",
       "fp": "FP"
     },
+    "mayNotRun": "You do not have permission to run actions on devices, so you cannot start scans or change findings.",
     "table": {
       "filePath": "File Path",
       "type": "Type",
@@ -1779,6 +1824,8 @@
       "neverScannedDescription": "Start a scan to look for sensitive data on your devices.",
       "unfinishedTitle": "No scan has finished yet",
       "unfinishedDescription": "Findings appear when a scan completes. The Scans tab shows what is running and what failed.",
+      "partlyTitle": "Nothing found in the files that were read",
+      "partlyDescription": "At least one finished scan read no files, skipped some, stopped early, or did not say how much it read. Open a scan to see its numbers.",
       "cleanTitle": "No sensitive data found",
       "cleanDescription": "The finished scans found nothing that matches their detection classes.",
       "scansUnknown": "There are no findings, and Breeze could not check whether a scan has run",
@@ -1799,11 +1846,8 @@
     "errors": {
       "fetchPolicies": "Failed to fetch policies",
       "savePolicy": "Failed to save policy",
-      "saveFailed": "Save failed",
       "deletePolicy": "Failed to delete policy",
-      "deleteFailed": "Delete failed",
-      "updatePolicy": "Failed to update policy",
-      "updateFailed": "Update failed"
+      "updatePolicy": "Failed to update policy"
     },
     "toasts": {
       "policyUpdated": "Policy updated",
@@ -1813,8 +1857,7 @@
       "policyDeleted": "Policy \"{{name}}\" deleted"
     },
     "heading": "Scan Policies",
-    "descriptionPrefix": "Manage sensitive data scan policies. For hierarchical assignment, use",
-    "configurationPoliciesLink": "Configuration Policies",
+    "description": "Scheduled scans run only from the policies on this page. The sensitive data settings of a configuration policy start no scan.",
     "actions": {
       "newPolicy": "New Policy",
       "saving": "Saving...",
@@ -1888,7 +1931,8 @@
       "afterCount": "This action may modify or remove files on target devices."
     },
     "secondApproval": {
-      "notice": "Secure delete requires a second approval token.",
+      "notice": "Secure delete can require a second approval token.",
+      "source": "Breeze does not issue this token. Ask the person who runs your Breeze server: they set it, and they decide whether it is required. If it is required, nothing is deleted when it is missing or wrong.",
       "approvalToken": "Approval Token",
       "placeholder": "Enter second approval token"
     },
@@ -1919,6 +1963,39 @@
       "findings": "Findings",
       "started": "Started",
       "duration": "Duration"
+    },
+    "detail": {
+      "title": "Scan {{scan}}",
+      "open": "Open scan {{scan}}",
+      "loadFailed": "The scan could not be opened",
+      "finished": "Finished",
+      "filesRead": "Files read",
+      "filesSkipped": "Files skipped",
+      "otherOrganization": "This scan belongs to {{organization}}. Choose that organization to see it.",
+      "otherOrganizationUnnamed": "This scan belongs to another organization. Choose that organization to see it.",
+      "unfinished": "The scan has not finished. Refresh to see its findings once it has.",
+      "incomplete": "This scan did not look at everything on the device it was asked to.",
+      "unread": "The device could not read:",
+      "moreUnread": "The first {{shown}} of {{total}} places are listed.",
+      "failedTitle": "Why it failed",
+      "reasons": {
+        "authorization_invalid": "The scan was no longer authorized when it was due to start.",
+        "device_org_changed": "The device moved to another organization before the scan started.",
+        "requester_authority_revoked": "The person behind this scan no longer has permission to run it.",
+        "requester_out_of_scope": "The person behind this scan no longer has access to this device.",
+        "queue_expired": "The scan waited too long to start and was given up. Start a new scan.",
+        "device": "The device reported that the scan failed. No reason was recorded.",
+        "places": "The device could not scan the places in the policy or the request.",
+        "none": "No reason was recorded."
+      },
+      "foundTitle": "Found first by this scan",
+      "nothing": "This scan found no sensitive data.",
+      "nothingSoFar": "The scan found nothing in what it looked at.",
+      "readNothing": "This scan read no files, so it says nothing about the data on the device.",
+      "nothingNew": "This scan found nothing new.",
+      "alreadyKnown": "Findings matched by the scan: {{matched}}, new: {{listed}}. The others belong to the earlier scan that found them first.",
+      "showAll_one": "Show the finding",
+      "showAll_other": "Show all {{count}} findings"
     },
     "newest": "Showing the newest {{shown}} scans. Older ones are not listed.",
     "empty": "No scans yet. Create a new scan to get started."
@@ -2514,7 +2591,7 @@
     "title": "Request remediation of {{checkId}}?",
     "message_one": "A request to fix this check is stored for {{count}} device:",
     "message_other": "A request to fix this check is stored for {{count}} devices:",
-    "approval": "Nothing changes on a device until another person approves the request on the Remediations tab.",
+    "approval": "Nothing changes on a device until the request is approved on the Remediations tab.",
     "devices": "Devices of the request",
     "leftOut": "Left out of the request:",
     "alreadyWaits": "A request for this check already waits for approval.",
@@ -2591,8 +2668,7 @@
       "approveFailed": "Failed to approve remediation",
       "rejectFailed": "Failed to reject remediation",
       "queueFailed": "The approval was recorded but the remediation could not be queued. It is back to pending approval; try again.",
-      "mfaRequired": "Approving or rejecting a remediation requires a session signed in with multi-factor authentication. Sign out and sign in again with MFA.",
-      "ownRequest": "You requested this remediation, so another user must approve it."
+      "mfaRequired": "Approving or rejecting a remediation requires a session signed in with multi-factor authentication. Sign out and sign in again with MFA."
     },
     "detail": {
       "toggle": "Toggle details",
@@ -2874,7 +2950,7 @@
     },
     "approvalRequired": {
       "title": "Approval Required",
-      "description": "Applying a baseline requires approval from another user before execution."
+      "description": "An apply request must be approved before the baseline can be applied."
     },
     "emptyApprovals": {
       "title": "No approval requests",
@@ -2908,7 +2984,6 @@
       "you": "You",
       "requesterLoading": "Loading the name...",
       "requesterUnnamed": "Another user (name not available)",
-      "ownRequest": "Somebody else has to approve your request.",
       "namesLoading": "Loading device names...",
       "unnamedDevices_one": "{{count}} more device whose name cannot be shown",
       "unnamedDevices_other": "{{count}} more devices whose names cannot be shown"

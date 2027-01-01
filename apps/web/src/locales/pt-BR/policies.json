@@ -34,6 +34,7 @@
         "remoteTools": "Ferramentas remotas",
         "clipboardHostToViewer": "Área de transferência do dispositivo para o técnico",
         "clipboardViewerToHost": "Área de transferência do técnico para o dispositivo",
+        "blankWallpaper": "Escurecer o papel de parede",
         "enableProxy": "Proxy de rede",
         "defaultAllowedPorts": "Portas permitidas",
         "autoEnableProxy": "Ativar o proxy automaticamente",
@@ -636,7 +637,8 @@
           "certificate": "Não foi possível verificar o certificado do servidor de armazenamento.",
           "access_denied": "O armazenamento recusou a chave de acesso. Verifique a chave, o segredo e as permissões no bucket.",
           "bucket_not_found": "O bucket não foi encontrado. Verifique o nome e a região."
-        }
+        },
+        "pathCovered": "{{path}} fica dentro de {{outer}}, então seus arquivos são lidos e enviados uma vez para cada um dos dois caminhos. Mantenha ambos só se {{outer}} deixar alguns de fora."
       },
       "complianceTab": {
         "requiredSoftware": "Software obrigatório",
@@ -850,7 +852,10 @@
         "brandingErrorTooLong": "Use no máximo {{max}} caracteres.",
         "brandingErrorControl": "Remova caracteres de controle ou de formatação invisíveis.",
         "brandingErrorColor": "Use uma cor no formato #RRGGBB, por exemplo #1A3C8F.",
-        "brandingErrorContrast": "Esta cor é difícil de ler no fundo do Assist. Escolha uma cor mais escura ou mais clara."
+        "brandingErrorContrast": "Esta cor é difícil de ler no fundo do Assist. Escolha uma cor mais escura ou mais clara.",
+        "deployOffWins": "O Breeze Assist fica desativado nos dispositivos para os quais esta política decide, mesmo que uma política pai ou mais ampla o implante. O Assist instalado pelo Breeze é removido.",
+        "messagingWithoutAssist": "Sem o Breeze Assist, “Iniciar chat” não funciona, e uma mensagem aparece no máximo como notificação do sistema.",
+        "brandingOnlyInherits": "Só a marca é herdada campo a campo. Todas as outras configurações desta aba, inclusive a implantação, vêm da única política que decide pelo dispositivo."
       },
       "hardwareMonitoringTab": {
         "intro": "Consulta as ferramentas RAID instaladas e as fontes de integridade dos discos. A coleta vem ativada por padrão. Adicione monitores de hardware separadamente para receber alertas.",
@@ -1165,6 +1170,8 @@
         "clipboardHostToViewer": "clipboardHostToViewer",
         "clipboardViewerRemotePasteToRemote": "Área de transferência: visualizador → remoto (colar no remoto)",
         "allowTheOperatorToPasteTheirLocal": "Permitir que o operador cole o conteúdo da área de transferência local na máquina remota. Ação iniciada pelo operador e de menor risco.",
+        "blackOutWallpaper": "Escurecer o papel de parede",
+        "blackOutWallpaperDescription": "Substitui o papel de parede do dispositivo por um fundo preto durante as sessões de área de trabalho remota.",
         "clipboardViewerToHost": "clipboardViewerToHost",
         "maxConcurrentTunnels": "maxConcurrentTunnels",
         "idleTimeoutMinutes2": "idleTimeoutMinutes",
@@ -2876,6 +2883,10 @@
       "leave": "Sair",
       "stay": "Ficar",
       "latestChanged": "A versão {{version}} agora é a mais recente",
+      "deleteVersionQuestion": "Excluir a versão {{version}}?",
+      "deleteVersionMeaning": "A versão {{version}} de {{name}} é removida da biblioteca junto com o instalador enviado. Isso não pode ser desfeito. Uma versão usada em uma implantação é mantida para o histórico.",
+      "versionDeleted": "A versão {{version}} foi excluída",
+      "failedToDeleteVersion": "Não foi possível excluir a versão",
       "failedToSetLatest": "Não foi possível alterar a versão mais recente",
       "versionAdded": "A versão {{version}} foi adicionada e agora é a mais recente",
       "versionSaved": "A versão {{version}} foi salva",

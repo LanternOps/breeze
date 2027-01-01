@@ -7,7 +7,7 @@
  * the REST handlers and the tools run the same code.
  */
 import { z } from 'zod';
-import { and, eq, ne, sql, or, inArray, isNotNull, isNull, type SQL } from 'drizzle-orm';
+import { and, desc, eq, ne, sql, or, inArray, isNotNull, isNull, type SQL } from 'drizzle-orm';
 import { db, runOutsideDbContext, withSystemDbAccessContext } from '../db';
 import {
   softwareCatalog,
@@ -300,6 +300,84 @@ export async function deleteCatalogAndUploadedObjects(
     await db.delete(softwareCatalog).where(eq(softwareCatalog.id, expected.id));
     return { kind: 'deleted' };
   }, 'software.catalog.delete'));
+}
+
+export type VersionDeleteResult =
+  | { kind: 'deleted'; version: string }
+  | { kind: 'not_found' }
+  | { kind: 'latest' }
+  | { kind: 'referenced'; deploymentCount: number };
+
+/**
+ * Delete one version and its uploaded installer (#13702). Refused for the
+ * latest version, and for one that a deployment of any organization points at:
+ * the history keeps its target. System scope and the re-read of the package
+ * identity have the reasons given at deleteCatalogAndUploadedObjects.
+ */
+export async function deleteCatalogVersionAndUploadedObject(
+  expected: CatalogDeleteIdentity,
+  versionId: string,
+): Promise<VersionDeleteResult> {
+  return runOutsideDbContext(() => withSystemDbAccessContext(async () => {
+    // Same lock order as the package delete, and the lock that promote takes.
+    const [lockedCatalog] = await db.select({
+      orgId: softwareCatalog.orgId,
+      partnerId: softwareCatalog.partnerId,
+      integrationProvider: softwareCatalog.integrationProvider,
+    })
+      .from(softwareCatalog)
+      .where(and(eq(softwareCatalog.id, expected.id), activeCatalog))
+      .for('update');
+    if (
+      !lockedCatalog
+      || lockedCatalog.orgId !== expected.orgId
+      || lockedCatalog.partnerId !== expected.partnerId
+      || lockedCatalog.integrationProvider !== expected.integrationProvider
+    ) {
+      return { kind: 'not_found' };
+    }
+
+    // A new deployment takes KEY SHARE on this row, so the count below holds
+    // until commit.
+    const [version] = await db.select({
+      version: softwareVersions.version,
+      isLatest: softwareVersions.isLatest,
+      s3Key: softwareVersions.s3Key,
+    })
+      .from(softwareVersions)
+      .where(and(eq(softwareVersions.id, versionId), eq(softwareVersions.catalogId, expected.id)))
+      .for('update');
+    if (!version) return { kind: 'not_found' };
+    if (version.isLatest) return { kind: 'latest' };
+
+    const [deploymentRef] = await db.select({ count: sql<number>`count(*)::int` })
+      .from(softwareDeployments)
+      .where(eq(softwareDeployments.softwareVersionId, versionId));
+    const deploymentCount = deploymentRef?.count ?? 0;
+    if (deploymentCount > 0) return { kind: 'referenced', deploymentCount };
+
+    // The row first: when the storage refuses, the transaction brings it back.
+    await db.delete(softwareVersions).where(eq(softwareVersions.id, versionId));
+    if (version.s3Key) await deleteObjects([version.s3Key]);
+    return { kind: 'deleted', version: version.version };
+  }, 'software.catalog.version.delete'));
+}
+
+/** How many deployments a refused version delete names. */
+const NAMED_DEPLOYMENTS = 5;
+
+/**
+ * The newest deployments of a version that the caller may see. Runs in the
+ * request's own context, so RLS leaves out other organizations; the caller of
+ * this has already refused users with a site ceiling.
+ */
+export async function deploymentNamesOfVersion(versionId: string): Promise<string[]> {
+  const rows = await db.select({ name: softwareDeployments.name })
+    .from(softwareDeployments)
+    .where(eq(softwareDeployments.softwareVersionId, versionId))
+    .orderBy(desc(softwareDeployments.createdAt), desc(softwareDeployments.id))
+    .limit(NAMED_DEPLOYMENTS);
+  return rows.map((row) => row.name);
 }
 
 export const platformSchema = z.enum(['windows', 'macos', 'linux']);

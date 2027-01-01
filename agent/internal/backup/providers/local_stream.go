@@ -12,7 +12,7 @@ import (
 
 // StreamObject implements ObjectStreamer. It opens the object as
 // downloadBounded does; openStore and objectRelative decide which paths are
-// allowed.
+// allowed. A limit on ctx (WithDownloadLimit) applies.
 func (p *LocalProvider) StreamObject(ctx context.Context, remotePath string, start func() io.Writer) error {
 	if remotePath == "" {
 		return errors.New("remote path is required")
@@ -51,9 +51,9 @@ func (p *LocalProvider) StreamObject(ctx context.Context, remotePath string, sta
 			return fmt.Errorf("open compressed object: %w", err)
 		}
 		defer func() { _ = zipped.Close() }()
-		reader = io.LimitReader(zipped, maxDecompressSize)
+		reader = zipped
 	}
-	if _, err := io.Copy(DownloadProgressWriter(ctx, start()), reader); err != nil {
+	if err := CopyDownload(DownloadProgressWriter(ctx, start()), reader, downloadLimit(ctx)); err != nil {
 		return fmt.Errorf("copy backup object: %w", err)
 	}
 	return nil

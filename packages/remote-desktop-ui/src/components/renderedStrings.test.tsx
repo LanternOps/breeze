@@ -593,6 +593,14 @@ Object.assign(noticeScenarios, {
     await s.message({ type: 'notice', code: 'INPUT_OVERFLOW', message: 'too fast' });
     return added(before);
   },
+  'the server skipped a late click': async () => {
+    const s = await webSocket();
+    await s.open();
+    await s.message({ type: 'connected', device: { hostname: 'PC-1', osType: 'windows' } });
+    const before = texts();
+    await s.message({ type: 'notice', code: 'INPUT_CLICK_LATE', message: 'late' });
+    return added(before);
+  },
   'a paste over the WebSocket was cut short': async () => {
     const s = await webSocket({ readPasteText: async () => 'x'.repeat(100) });
     await act(async () => { FakeSocket.all[0]!.open(); });

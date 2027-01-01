@@ -810,6 +810,20 @@ describe('POST /tickets — delegates to createTicket', () => {
     expect(body.error).toMatch(/organization not found/i);
   });
 
+  it('answers 409 with the code when the service desk is off', async () => {
+    const { TicketServiceError } = await import('../../services/ticketService');
+    createTicketMock.mockRejectedValue(new (TicketServiceError as any)('Service Management is turned off for this partner', 409, 'service_management_off'));
+
+    const res = await app.request('/tickets', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ subject: 'Test', description: 'Something broke' })
+    });
+
+    expect(res.status).toBe(409);
+    expect(await res.json()).toEqual({ error: 'Service Management is turned off for this partner', code: 'service_management_off' });
+  });
+
   // ── Task 4: form-aware create ──────────────────────────────────────────────
 
   it('passes formId and formResponses through to createTicket', async () => {

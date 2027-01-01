@@ -274,6 +274,11 @@ type BackupJob struct {
 	// published no manifest, has no dispatched job, or could not vouch for
 	// every control object in the snapshot (a Warning then says why).
 	Attestation *AttestationEnvelope `json:"attestation,omitempty"`
+	// Metadata carries only the manifest format marker, and only when the run
+	// stored its manifest in parts (see markManifestFormat). The server keeps
+	// it with the snapshot. It must stay far below the helper's 4 KiB limit
+	// for bulk fields, so put nothing else here.
+	Metadata map[string]any `json:"metadata,omitempty"`
 }
 
 // BackupManager orchestrates on-demand backups. Backup scheduling is owned by
@@ -283,6 +288,7 @@ type BackupJob struct {
 type BackupManager struct {
 	readSecurity       func(string) ([]byte, error) // Per-manager substitute for fileSecurity in tests.
 	seedJournalForTest string                       // Per-manager fixture, deliberately outside BackupConfig.
+	limits             manifestLimits               // Per-manager manifest sizes for in-memory tests.
 	config             BackupConfig
 
 	mu         sync.Mutex
@@ -762,7 +768,7 @@ func (m *BackupManager) runPassAttempt(runCtx context.Context, excludes []string
 				out, runErr = failRun(classified)
 			}
 			if trial && out.Snapshot == nil && !owner.result.publishing &&
-				(errors.Is(runErr, extsort.ErrDiskFull) || errors.Is(runErr, errManifestOverCap) || errors.Is(runErr, errTrialUnavailable)) {
+				(errors.Is(runErr, extsort.ErrDiskFull) || manifestLimitOf(runErr) != nil || errors.Is(runErr, errTrialUnavailable)) {
 				// A stop during cleanup ends the job before the ordinary pass.
 				owner.retryOrdinary = runCtx.Err() == nil
 				if !owner.retryOrdinary {
@@ -998,6 +1004,7 @@ func (m *BackupManager) runPassAttempt(runCtx context.Context, excludes []string
 			}
 			job.CompletedAt = time.Now().UTC()
 			job.Snapshot = existing
+			job.markManifestFormat()
 			if r := job.SeedResult; r != nil && !declined && r.Block.AutoSlice && existing.CoverageKind == "" {
 				r.Fit = true
 			}
@@ -1513,11 +1520,8 @@ func (m *BackupManager) runPassAttempt(runCtx context.Context, excludes []string
 				c.permissions = stream.walk.permissions
 				defer func() { _ = c.permissionRows.Close() }()
 			}
-			var projected, reconcileFiles int64
-			var seedPrefix string
-			if stream.seed != nil && stream.seed.coverage.InventoryComplete {
-				seedPrefix = path.Join(snapshotRootDir, journal.snapshotID)
-			}
+			var reconcileFiles int64
+			manifestSize := stream.result.limits.projection(m.config.Provider, journal, stream.seed)
 			if err := stream.walk.drain(func(f backupFile) error {
 				if scanCtx.Err() != nil {
 					return errBackupStopped
@@ -1540,12 +1544,8 @@ func (m *BackupManager) runPassAttempt(runCtx context.Context, excludes []string
 						return err
 					}
 				}
-				if seedPrefix != "" {
-					n, err := projectedEntryBytes(seedPrefix, f)
-					if err != nil {
-						return err
-					}
-					projected += n
+				if err := manifestSize.add(f); err != nil {
+					return err
 				}
 				stream.result.total++
 				stream.result.scanned += f.size
@@ -1559,13 +1559,11 @@ func (m *BackupManager) runPassAttempt(runCtx context.Context, excludes []string
 				}
 				return failRun(err)
 			}
-			if seedPrefix != "" {
-				if err := stream.result.limits.project(projected); err != nil {
-					if scanErr != nil {
-						log.Warn("backup file scan completed with errors", "count", stream.scanCount, "error", scanErr.Error())
-					}
-					return failRun(joinManifestError(scanErr, err))
+			if err := manifestSize.check(); err != nil {
+				if scanErr != nil {
+					log.Warn("backup file scan completed with errors", "count", stream.scanCount, "error", scanErr.Error())
 				}
+				return failRun(joinManifestError(scanErr, err))
 			}
 			fileCount = stream.result.total
 			if c := stream.seed; c != nil && c.reconcile != nil {
@@ -1629,6 +1627,9 @@ func (m *BackupManager) runPassAttempt(runCtx context.Context, excludes []string
 	if n := len(reparseSkipped.junctions); n > 0 {
 		log.Info("backup scan captured junctions as links", "jobId", job.ID, "junctions", n)
 	}
+	if n := reparseSkipped.systemFiles; n > 0 {
+		log.Info("backup scan left out Windows shadow copy storage and memory files", "jobId", job.ID, "files", n)
+	}
 	log.Info("scan complete",
 		"jobId", job.ID,
 		"files", fileCount,
@@ -1639,6 +1640,11 @@ func (m *BackupManager) runPassAttempt(runCtx context.Context, excludes []string
 		// journal has a stable resume key — see originalPathsForVSS and the
 		// backupFile.originalPath doc comment.
 		originalPathsForVSS(files, vssSession.ShadowPaths)
+	}
+	if stream == nil {
+		if err := m.limits.projection(m.config.Provider, journal, nil).measure(files); err != nil {
+			return failRun(joinManifestError(scanErr, err))
+		}
 	}
 	// NOTE: system-state artifacts are no longer part of `files` at all (see
 	// the SystemStateEnabled block above) — they are uploaded by
@@ -1791,6 +1797,7 @@ func (m *BackupManager) runPassAttempt(runCtx context.Context, excludes []string
 				journalOwned = true
 			}
 			job.Snapshot = snapshot
+			job.markManifestFormat()
 			job.BytesBackedUp = 0
 			job.CompletedAt = time.Now().UTC()
 			job.Status = jobStatusCompleted
@@ -1941,6 +1948,7 @@ func (m *BackupManager) runPassAttempt(runCtx context.Context, excludes []string
 			o.phases = &phases
 			o.uploadedBytes = job.UploadedBytes
 			o.names = retryNames
+			o.limits = m.limits
 		},
 		withRunIdentity(runIdentity), withUploadStagingDir(scratch), withJunctions(reparseSkipped.junctions),
 		// Mid-pass warnings (the window forecast, #11014) land on the job as
@@ -2007,6 +2015,7 @@ func (m *BackupManager) runPassAttempt(runCtx context.Context, excludes []string
 	}
 	job.CompletedAt = time.Now().UTC()
 	job.Snapshot = snapshot
+	job.markManifestFormat()
 	if snapshot != nil {
 		if capturePermissions && stream == nil {
 			for _, f := range snapshot.Files {
@@ -2595,10 +2604,13 @@ func (m *BackupManager) collectInventory(req *inventoryRequest) error {
 		defer func() { _ = dir.Close() }()
 		defer release()
 	}
+	saved := false
 	for _, name := range seedinventory.StateFiles() {
-		if _, err := stateFileExists(dir, name); err != nil {
+		exists, err := stateFileExists(dir, name)
+		if err != nil {
 			return err
 		}
+		saved = saved || exists && (name == "cursor" || name == "segments" || name == "directories")
 	}
 	roots, _ := walkRoots(m.config.Paths, req.shadows)
 	liveRoots, _ := walkRoots(m.config.Paths, nil)
@@ -2628,13 +2640,19 @@ func (m *BackupManager) collectInventory(req *inventoryRequest) error {
 			}
 		}
 	}
+	var beforeReset func() error
+	if cp := req.checkpoint; cp != nil && cp.coverage.Ordinal > 1 && saved {
+		beforeReset = func() error { return checkVolumes(req.ctx, state, dir, roots) }
+	}
 	err = seedinventory.RunDetailed(req.ctx, seedinventory.Options{
+		BeforeReset:      beforeReset,
 		FreeSpaceForTest: seedParentFreeSpace,
 		JoinRoots:        joinRoots,
 		Dir:              dir.Name(), StateRoot: dir, LayoutFingerprint: req.layout, FilterFingerprint: filter,
 		Roots: roots, LiveRoots: liveRoots, StateDirs: dirs, Exclude: newExcludeMatcher(excludes).matches,
 		Coverage: req.coverage, Progress: req.progress, EnterWalk: m.enterBackupWalk,
 		SourceGone: func() error { return req.sourceLiveness.anyGone(roots) },
+		Never:      neverBackedUp,
 		Skip: func(path string, info os.FileInfo) bool {
 			if info.Mode()&os.ModeSymlink != 0 {
 				return false // recorded as a link by both walks
@@ -2853,8 +2871,10 @@ func (m *BackupManager) walkWithPermissions(ctx context.Context, paths []string,
 	add := sink.add
 	var linkPath linkPathReader
 	report := func(err error) { errs = append(errs, err) }
+	never := neverBackedUp
 	if len(streaming) > 0 {
 		r := streaming[0]
+		never = func(name string) bool { return neverBackedUp(livePathForVSS(name, r.shadows)) }
 		report = r.recordScan
 		if r.seed != nil && r.seed.reconcile != nil {
 			rec = r
@@ -2968,6 +2988,10 @@ func (m *BackupManager) walkWithPermissions(ctx context.Context, paths []string,
 
 		rootLabel := fmt.Sprintf("path_%d", idx)
 		if !info.IsDir() {
+			if never(cleanRoot) {
+				skips.systemFiles++
+				continue
+			}
 			if sp, skip := skipBackupDataFile(cleanRoot, info); skip {
 				if err := skipped(cleanRoot); err != nil {
 					return skips, err
@@ -3178,6 +3202,10 @@ func (m *BackupManager) walkWithPermissions(ctx context.Context, paths []string,
 				return nil
 			}
 			delete(empty, idx)
+			if never(path) {
+				skips.systemFiles++
+				return nil
+			}
 			countChild(path, 1)
 			if replaced.leaf(path) {
 				return nil // the content of that selected folder is kept instead

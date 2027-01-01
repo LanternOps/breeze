@@ -34,6 +34,7 @@
         "remoteTools": "Remote tools",
         "clipboardHostToViewer": "Clipboard from the device to the technician",
         "clipboardViewerToHost": "Clipboard from the technician to the device",
+        "blankWallpaper": "Black out wallpaper",
         "enableProxy": "Network proxy",
         "defaultAllowedPorts": "Allowed ports",
         "autoEnableProxy": "Turn the proxy on automatically",
@@ -636,7 +637,8 @@
           "certificate": "The certificate of the storage server could not be verified.",
           "access_denied": "The storage refused the access key. Check the key, its secret and its rights on the bucket.",
           "bucket_not_found": "The bucket was not found. Check its name and region."
-        }
+        },
+        "pathCovered": "{{path}} lies inside {{outer}}, so its files are scanned and uploaded once for each of the two. Keep both only if {{outer}} leaves some of them out."
       },
       "complianceTab": {
         "requiredSoftware": "Required Software",
@@ -850,7 +852,10 @@
         "brandingErrorTooLong": "Use at most {{max}} characters.",
         "brandingErrorControl": "Remove control or invisible formatting characters.",
         "brandingErrorColor": "Use a color in the form #RRGGBB, for example #1A3C8F.",
-        "brandingErrorContrast": "This color is hard to read on the Assist background. Choose a darker or lighter color."
+        "brandingErrorContrast": "This color is hard to read on the Assist background. Choose a darker or lighter color.",
+        "deployOffWins": "Breeze Assist is turned off on the devices this policy decides for, even where a parent or broader policy deploys it. An Assist that Breeze installed is removed.",
+        "messagingWithoutAssist": "Without Breeze Assist, Start chat does not work, and a message shows at most as a system notification.",
+        "brandingOnlyInherits": "Only branding inherits field by field. Every other setting on this tab, Deploy included, comes from the one policy that decides for the device."
       },
       "hardwareMonitoringTab": {
         "intro": "Probes installed RAID tools and disk health sources. Collection is enabled by default. Attach hardware monitors separately to receive alerts.",
@@ -1165,6 +1170,8 @@
         "clipboardHostToViewer": "clipboardHostToViewer",
         "clipboardViewerRemotePasteToRemote": "Clipboard: viewer → remote (paste to remote)",
         "allowTheOperatorToPasteTheirLocal": "Allow the operator to paste their local clipboard into the remote machine. Operator-initiated and lower risk.",
+        "blackOutWallpaper": "Black out wallpaper",
+        "blackOutWallpaperDescription": "Replace the device's wallpaper with a solid black background during remote desktop sessions.",
         "clipboardViewerToHost": "clipboardViewerToHost",
         "maxConcurrentTunnels": "maxConcurrentTunnels",
         "idleTimeoutMinutes2": "idleTimeoutMinutes",
@@ -2876,6 +2883,10 @@
       "leave": "Leave",
       "stay": "Stay",
       "latestChanged": "Version {{version}} is now the latest",
+      "deleteVersionQuestion": "Delete version {{version}}?",
+      "deleteVersionMeaning": "Version {{version}} of {{name}} is removed from the library together with its uploaded installer. This cannot be undone. A version that a deployment used is kept for its history.",
+      "versionDeleted": "Version {{version}} was deleted",
+      "failedToDeleteVersion": "The version could not be deleted",
       "failedToSetLatest": "The latest version could not be changed",
       "versionAdded": "Version {{version}} was added and is now the latest",
       "versionSaved": "Version {{version}} was saved",

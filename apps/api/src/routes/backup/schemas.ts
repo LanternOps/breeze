@@ -242,7 +242,8 @@ export const jobListSchema = z.object({
   deviceId: z.string().optional(),
   date: z.string().optional(),
   from: z.string().optional(),
-  to: z.string().optional()
+  to: z.string().optional(),
+  limit: z.coerce.number().int().min(1).max(500).optional()
 });
 
 export const snapshotListSchema = z.object({
@@ -760,7 +761,8 @@ export const slaEventsQuerySchema = z.object({
   eventType: z.string().optional(),
   from: z.string().optional(),
   to: z.string().optional(),
-  limit: z.coerce.number().int().min(1).max(500).optional(),
+  limit: z.coerce.number().int().min(1).max(500).default(100),
+  offset: z.coerce.number().int().min(0).default(0),
 });
 
 // ── DR plan schemas ────────────────────────────────────────────────────────
