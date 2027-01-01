@@ -72,6 +72,11 @@ describe('ConsentWindow', () => {
       "Billy wants to see and control this computer's screen, mouse and keyboard. Fabrikam MSP · requested just now",
     );
     expect(document.activeElement).toBe(screen.getByRole('button', { name: 'Deny' }));
+    // The sentence can always be scrolled to; the buttons are outside what scrolls first.
+    const scroller = document.getElementById('consent-body')!.parentElement!;
+    expect(scroller).toHaveStyle({ overflowY: 'auto' });
+    expect(scroller).not.toContainElement(screen.getByRole('button', { name: 'Allow' }));
+    expect(scroller.parentElement).toHaveStyle({ overflowY: 'auto', maxHeight: '100%' });
   });
 
   it('confirms a v2 prompt is on screen once it has painted, exactly once', async () => {

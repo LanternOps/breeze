@@ -42,7 +42,7 @@ func TestElevationOutcomeNoticeCopy(t *testing.T) {
 		{"expired/en", "en", ipc.PromptStateExpired, "Contoso IT", "", "",
 			want{"Request expired", "Your request for mmc.exe expired before Contoso IT answered."}},
 		{"expired/it/generic", "it-IT", ipc.PromptStateExpired, "", "", "",
-			want{"Richiesta scaduta", "La richiesta per mmc.exe è scaduta prima che il tuo team di assistenza IT rispondesse."}},
+			want{"Richiesta scaduta", "La richiesta per mmc.exe è scaduta prima che il tuo team IT rispondesse."}},
 		{"cancelled/tr", "tr-TR", ipc.PromptStateCancelled, "Contoso IT", "", "",
 			want{"İstek iptal edildi", "mmc.exe isteğini iptal ettiniz."}},
 	} {

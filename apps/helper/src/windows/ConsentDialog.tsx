@@ -1,5 +1,5 @@
 // apps/helper/src/windows/ConsentDialog.tsx
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState, type CSSProperties } from "react";
 import { useT } from "../i18n/uiContext";
 
 export interface ConsentRequest {
@@ -12,6 +12,12 @@ export interface ConsentRequest {
   /** Present for a v2 prompt (see ConsentWindow.tsx); null/absent for v1. */
   nonce?: string | null;
 }
+
+// The window is 380 by 300. With large text or a long name the body scrolls
+// first, then the whole card, so the sentence and the buttons are never cut.
+const SCROLL_CARD: CSSProperties = { maxHeight: "100%", overflowY: "auto" };
+const SCROLL_BODY: CSSProperties = { flex: "1 1 auto", minHeight: "6em", overflowY: "auto", overflowWrap: "anywhere" };
+const KEEP: CSSProperties = { flexShrink: 0 };
 
 export function ConsentDialog({
   req, onDecision, countdownRunning = true,
@@ -58,12 +64,12 @@ export function ConsentDialog({
   return (
     <div className="helper-consent-overlay" role="alertdialog"
          aria-labelledby="consent-title" aria-describedby={`consent-name consent-body${req.orgName ? " consent-org" : ""}`}>
-      <div className="helper-consent-card">
-        <div className="helper-consent-header">
+      <div className="helper-consent-card" style={SCROLL_CARD}>
+        <div className="helper-consent-header" style={KEEP}>
           <span className="helper-consent-icon" aria-hidden>▣</span>
           <span id="consent-title" className="helper-consent-title">{t("consent.title")}</span>
         </div>
-        <div className="helper-consent-body">
+        <div className="helper-consent-body" style={SCROLL_BODY}>
           <div className="helper-consent-identity">
             <span className="helper-consent-avatar" aria-hidden>{initials}</span>
             <div className="helper-consent-who">
@@ -76,7 +82,7 @@ export function ConsentDialog({
           </p>
           {req.orgName && <div id="consent-org" className="helper-consent-meta">{t("consent.requestedJustNow", { org: req.orgName })}</div>}
         </div>
-        <div className="helper-consent-footer">
+        <div className="helper-consent-footer" style={{ ...KEEP, flexWrap: "wrap" }}>
           <span className={`helper-consent-countdown${urgent ? " is-urgent" : ""}`}>{label}</span>
           <div className="helper-consent-actions">
             <button ref={denyRef} className="helper-btn helper-btn-deny"

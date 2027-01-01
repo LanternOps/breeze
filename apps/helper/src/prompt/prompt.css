@@ -5,7 +5,10 @@
    ---------------------------------------------------------- */
 .prompt-card { height: 100vh; box-sizing: border-box; display: flex; flex-direction: column; gap: 8px;
   padding: 14px 16px; background: var(--bg-secondary); color: var(--text-primary);
-  border: 1px solid var(--accent); border-top-width: 3px; border-radius: var(--radius-md); }
+  border: 1px solid var(--accent); border-top-width: 3px; border-radius: var(--radius-md);
+  /* Large text in a small window: the body scrolls first and always keeps a
+     few lines; past that the whole card scrolls, so nothing is cut off. */
+  overflow-y: auto; }
 /* MSP identity header (W03): the brand accent only when IdentityHeader passed
    its contrast check (it sets --prompt-brand-accent); sizes in rem/em so the
    OS text size scales the name and the logo together. */
@@ -26,7 +29,7 @@
   .prompt-identity { color: var(--accent); border-bottom-color: var(--accent); }
 }
 .prompt-title { margin: 0; font-size: 15px; font-weight: 600; overflow-wrap: anywhere; }
-.prompt-body { flex: 1; min-height: 0; overflow-y: auto; font-size: 13px; line-height: 1.45;
+.prompt-body { flex: 1 0 0; min-height: 4.5em; overflow-y: auto; font-size: 13px; line-height: 1.45;
   color: var(--text-secondary); overflow-wrap: anywhere; white-space: pre-wrap; }
 .prompt-body p { margin: 0 0 8px; }
 .prompt-consequence { color: var(--text-primary); }
@@ -56,7 +59,10 @@
 .prompt-list-body { font-size: 13px; color: var(--text-secondary); overflow-wrap: anywhere; white-space: pre-wrap; }
 /* Remote-session pill (W06, kinds/session.tsx): a slim bar collapsed, the
    card layout expanded. Rust resizes the window to match. */
-.prompt-pill { padding: 8px 14px; gap: 6px; border-top-width: 1px; }
+.prompt-pill { padding: 2px 14px; gap: 6px; border-top-width: 1px; }
+/* Collapsed, the title is the whole message and the window is 56px high: three
+   lines must fit, for a long technician and company name. */
+.prompt-pill:not(.is-expanded) .prompt-pill-title { font-size: 13px; line-height: 1.2; margin: auto 0; }
 .prompt-pill.is-expanded { padding: 12px 16px; border-top-width: 3px; }
 .prompt-pill-title { font-size: 14px; }
 .prompt-pill-toggle { display: flex; align-items: center; gap: 8px; width: 100%; min-height: 36px; padding: 0;

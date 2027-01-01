@@ -127,7 +127,7 @@ func TestPillClickThroughWhenNotAllowed(t *testing.T) {
 	if off.Clickable || pillExStyle(off.Clickable)&pillExTransparent == 0 {
 		t.Fatalf("not allowed: clickable %v style %#x", off.Clickable, pillExStyle(off.Clickable))
 	}
-	if off.Label != "Dana Reyes from Northwind IT is connected" || off.StartedAtUnixMs != 1793019600000 {
+	if off.Label != "Dana Reyes from Northwind IT can see your screen" || off.StartedAtUnixMs != 1793019600000 {
 		t.Fatalf("pill = %+v", off)
 	}
 	// The fact value is exactly {time:<unixMs>} (what Assist fills).
