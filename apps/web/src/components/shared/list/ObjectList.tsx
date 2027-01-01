@@ -134,6 +134,8 @@ export interface ObjectListProps<Row, Q = unknown> {
   getRowId(row: Row): string;
   /** The row's name in "Select <name>" and "Actions for <name>". Defaults to the row id. */
   getRowLabel?(row: Row): string;
+  /** The row's name must not appear in a tooltip: the row menu then has it as its accessible name only. */
+  noMenuTitle?: boolean;
   getRowFacts?(row: Row): RowFacts;
   isSelectable?(row: Row): true | { reason: string };
   /**
@@ -874,6 +876,7 @@ export function ObjectList<Row, Q = unknown>(props: ObjectListProps<Row, Q>) {
             actions={actions}
             permits={can}
             getRowFacts={getRowFacts}
+            noMenuTitle={props.noMenuTitle}
             testId={testId}
           />
         )
@@ -909,7 +912,11 @@ export function ObjectList<Row, Q = unknown>(props: ObjectListProps<Row, Q>) {
   const keptNote = notShown > 0 ? t('list.selection.notShown', { formatted: formatNumber(notShown) }) : undefined;
 
   const runBulk = async (action: ObjectAction<Row, Q>) => {
-    await action.run(selection.targets());
+    const targets = selection.targets();
+    if (targets.mode === 'matching') return action.run(targets);
+    // A row read again since it was ticked is given as it is now.
+    const read = new Map((staticRows ?? pageRows).map((row) => [getRowId(row), row]));
+    await action.run(targets, [...selection.tickedRows()].map(([id, ticked]) => read.get(id) ?? ticked.row));
   };
 
   const focusRoot = useRef<HTMLElement>(null);

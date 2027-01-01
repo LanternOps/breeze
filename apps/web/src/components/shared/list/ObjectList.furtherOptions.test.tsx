@@ -243,3 +243,40 @@ describe('the box in the head over all pages (selectAllRows), and the rows on th
     expect(screen.getByTestId('where')).toHaveTextContent('f51 f52 f53 f54 f55 f56 f57 f58 f59 f60');
   });
 });
+
+describe('the rows an action is run for', () => {
+  const eat = (run: ObjectAction<Fruit, unknown>['run']): ObjectAction<Fruit, unknown> => ({ id: 'eat', label: 'Eat', appliesTo: () => true, surfaces: ['bulk'], run });
+
+  it('are the ticked ones, also of another page, as they were read last', async () => {
+    const run = vi.fn<ObjectAction<Fruit, unknown>['run']>().mockResolvedValue(undefined);
+    const { rerender } = render(<List actions={[eat(run)]} />);
+    await userEvent.click(screen.getByTestId('fruit-table-select-f1'));
+    await nextPage();
+    await userEvent.click(screen.getByTestId('fruit-table-select-f51'));
+    rerender(<List actions={[eat(run)]} rows={fruits(60).map((row) => (row.id === 'f1' ? { ...row, weight: 999 } : row))} />);
+    await userEvent.click(screen.getByTestId('fruit-bulk-action-eat'));
+    expect(run.mock.calls[0]![1]!.map((row) => [row.id, row.weight])).toEqual([['f1', 999], ['f51', 10]]);
+  });
+
+  it('are not given for "all matching", which the list does not have', async () => {
+    const run = vi.fn<ObjectAction<Fruit, unknown>['run']>().mockResolvedValue(undefined);
+    const load = async (): Promise<Page<Fruit>> => ({ rows: fruits(50), total: 200 });
+    render(<List actions={[eat(run)]} source={{ kind: 'server', supports: () => ({ ok: true }), toServerQuery: (state) => state, load }} />);
+    await userEvent.click(await screen.findByTestId('fruit-table-select-page'));
+    await userEvent.click(screen.getByTestId('fruit-select-all-matching'));
+    await userEvent.click(screen.getByTestId('fruit-bulk-action-eat'));
+    await waitFor(() => expect(run).toHaveBeenCalled());
+    expect(run.mock.calls[0]![0].mode).toBe('matching');
+    expect(run.mock.calls[0]![1]).toBeUndefined();
+  });
+});
+
+describe('the name of the row in its menu', () => {
+  const peel: ObjectAction<Fruit, unknown> = { id: 'peel', label: 'Peel', appliesTo: () => true, surfaces: ['row'], run: async () => undefined };
+  it.each([[undefined, true], [true, false]])('with noMenuTitle %s it is a tooltip: %s', (noMenuTitle, tooltip) => {
+    render(<List actions={[peel]} noMenuTitle={noMenuTitle} />);
+    const menu = within(screen.getByTestId('fruit-table')).getByTestId('fruit-menu-f1');
+    expect(menu).toHaveAccessibleName('Actions for Fruit 1');
+    expect(menu.hasAttribute('title')).toBe(tooltip);
+  });
+});

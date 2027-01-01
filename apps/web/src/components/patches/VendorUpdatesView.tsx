@@ -2,7 +2,6 @@ import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } fr
 import { useTranslation } from 'react-i18next';
 import { RefreshCw } from 'lucide-react';
 import { OEM_DISPLAY_STATES, type DeviceListQuery, type OemDisplayState, type OemLane } from '@breeze/shared';
-import { navigateTo } from '@/lib/navigation';
 import { replaceUrl } from '@/lib/replaceUrl';
 import { cn } from '@/lib/utils';
 import { fetchWithAuth } from '../../stores/auth';
@@ -11,7 +10,7 @@ import type { DeviceRow } from '../../lib/deviceList/types';
 import { HostedDeviceList } from '../devices/DevicesPage';
 import { DeviceListScopeGate } from '../devices/list/DeviceListScopeGate';
 import type { DeviceAction } from '../devices/list/deviceActions';
-import type { ActionTargets } from '../shared/list/types';
+import { opensPage } from '../shared/list/opensPage';
 import { VENDOR_UPDATES_LIST_HASH_PREFIX } from './patchesHash';
 import {
   VENDOR_UPDATES_DEFAULT_COLUMNS,
@@ -218,8 +217,6 @@ function ScopedVendorUpdatesView({ context }: { context: DeviceListContext }) {
   // button and widened the sticky actions column over the last data column.
   const pageActions = useMemo<DeviceAction[]>(() => {
     const isAgent = (row: DeviceRow) => row.class === 'agent';
-    const rowOf = (targets: ActionTargets<DeviceListQuery>) =>
-      targets.mode === 'ids' ? seenRows.current.get(targets.ids[0] ?? '') : undefined;
     return [
       {
         id: 'view-vendor-updates',
@@ -227,10 +224,7 @@ function ScopedVendorUpdatesView({ context }: { context: DeviceListContext }) {
         appliesTo: () => true,
         visibleFor: isAgent,
         surfaces: ['row'],
-        run: async (targets) => {
-          const row = rowOf(targets);
-          if (row && isAgent(row)) await navigateTo(`/devices/${row.id}#patches`);
-        },
+        ...opensPage((row) => `/devices/${row.id}#patches`),
       },
     ];
   }, [t]);

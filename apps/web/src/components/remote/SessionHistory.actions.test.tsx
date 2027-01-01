@@ -72,8 +72,9 @@ describe('SessionHistory row', () => {
     const onViewDetails = vi.fn();
     render(<SessionHistory onViewDetails={onViewDetails} />);
     await openMenu();
-    fireEvent.click(await screen.findByTestId('session-action-device-session-1'));
-    await waitFor(() => expect(navigateTo).toHaveBeenCalledWith('/devices/device-1'));
+    const device = await screen.findByTestId('session-action-device-session-1');
+    expect(device).toHaveAttribute('href', '/devices/device-1');
+    fireEvent.click(device);
     expect(onViewDetails).not.toHaveBeenCalled();
   });
 

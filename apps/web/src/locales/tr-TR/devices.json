@@ -4631,8 +4631,7 @@
       "rotate": "Yenile",
       "rotateDescription": "Yeniden oluşturulan imaj için bir halef anahtar verir; bu anahtar siz iptal edene kadar çalışmaya devam eder.",
       "revoke": "İptal et",
-      "expireRemaining": "Kalan cihazların süresini bitir",
-      "menu": "{{name}} için işlemler"
+      "expireRemaining": "Kalan cihazların süresini bitir"
     },
     "empty": {
       "title": "Henüz dağıtım anahtarı yok",

@@ -17,6 +17,7 @@ import { ConfirmDialog } from '../shared/ConfirmDialog';
 import ReadFailed from '../shared/ReadFailed';
 import { StateRegion, loadErrorFromStatus, loadErrorFromThrown, type LoadError } from '../shared/states';
 import { showToast } from '../shared/Toast';
+import { opensPage } from '../shared/list/opensPage';
 import type { ActionTargets } from '../shared/list/types';
 import { useListSetChange } from '../shared/list/useListSetChange';
 import { HeldPatchesNote } from './HeldPatchesNote';
@@ -287,10 +288,7 @@ export function PatchComplianceDeviceList({ ringId, onOpenJob, chosenPatchTitles
         visibleFor: isAgent,
         surfaces: ['row'],
         primary: true,
-        run: async (targets) => {
-          const [row] = rowsOf(targets, () => true);
-          if (row) await navigateTo(`/devices/${row.id}#patches`);
-        },
+        ...opensPage((row) => `/devices/${row.id}#patches`),
       },
       bulk('patch-scan', t('patchComplianceView.confirm.scanAction'), (row) => (isAgent(row) ? true : { reason: agentOnly })),
       bulk('patch-install', t('patchComplianceView.confirm.installAction'), (row) => {

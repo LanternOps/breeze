@@ -4631,8 +4631,7 @@
       "rotate": "Ruota",
       "rotateDescription": "Emette un successore per un'immagine ricostruita; questa chiave continua a funzionare finché non la revochi.",
       "revoke": "Revoca",
-      "expireRemaining": "Fai scadere i dispositivi rimanenti",
-      "menu": "Azioni per {{name}}"
+      "expireRemaining": "Fai scadere i dispositivi rimanenti"
     },
     "empty": {
       "title": "Ancora nessuna chiave di distribuzione",

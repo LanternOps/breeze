@@ -59,7 +59,6 @@ type ScriptListProps = {
   scripts: Script[];
   categories?: string[];
   onRun?: (script: Script) => void;
-  onEdit?: (script: Script) => void;
   onDuplicate?: (script: Script) => void;
   onDelete?: (script: Script) => void;
   onOpenLibrary?: () => void;
@@ -132,7 +131,6 @@ export default function ScriptList({
   scripts,
   categories = [],
   onRun,
-  onEdit,
   onDuplicate,
   onDelete,
   onOpenLibrary,
@@ -173,7 +171,6 @@ export default function ScriptList({
     scripts,
     categories: availableCategories,
     onRun,
-    onEdit,
     onDuplicate,
     onDelete,
     onChanged: onChanged ?? (() => undefined),

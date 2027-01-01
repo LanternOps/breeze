@@ -5,14 +5,12 @@ import '@/lib/i18n';
 import OrgSitesTab from './OrgSitesTab';
 import { fetchWithAuth } from '@/stores/auth';
 import { useOrgStore } from '@/stores/orgStore';
-import { navigateTo } from '@/lib/navigation';
 
 vi.mock('@/stores/auth', async () => {
   const actual = await vi.importActual<typeof import('@/stores/auth')>('@/stores/auth');
   return { ...actual, fetchWithAuth: vi.fn(), handleSessionExpired: vi.fn() };
 });
 
-vi.mock('@/lib/navigation', () => ({ navigateTo: vi.fn() }));
 
 const granted = vi.hoisted(() => new Set<string>());
 vi.mock('@/lib/permissions', () => ({
@@ -105,17 +103,14 @@ describe('OrgSitesTab', () => {
     await waitFor(() => expect(onSitesChanged).toHaveBeenCalledTimes(1));
   });
 
-  it('Edit navigates to the site record on its Details tab and does not open the edit modal', async () => {
+  it('Edit is a link to the site record on its Details tab and opens no edit modal', async () => {
     fetchMock.mockResolvedValue(jsonResponse({ data: [SITE] }));
     const user = userEvent.setup();
     render(<OrgSitesTab orgId={RECORD_ORG} orgName="Acme Dental" />);
 
     await waitFor(() => expect(screen.getByTestId('sites-list-table-row-site-1')).toBeTruthy());
-    vi.mocked(navigateTo).mockClear();
     await user.click(screen.getAllByTestId('sites-list-menu-site-1')[0]!);
-    await user.click(screen.getByRole('menuitem', { name: 'Edit' }));
-
-    expect(navigateTo).toHaveBeenCalledWith('/sites/site-1#details');
+    expect(screen.getByRole('menuitem', { name: 'Edit' })).toHaveAttribute('href', '/sites/site-1#details');
     expect(screen.queryByLabelText(/site name/i)).toBeNull();
   });
 
@@ -145,14 +140,10 @@ describe('OrgSitesTab', () => {
 
   it('the row\'s "Open" opens the site page (#9022)', async () => {
     fetchMock.mockResolvedValue(jsonResponse({ data: [SITE] }));
-    const user = userEvent.setup();
     render(<OrgSitesTab orgId={RECORD_ORG} orgName="Acme Dental" />);
 
     await waitFor(() => expect(screen.getByTestId('sites-list-table-row-site-1')).toBeTruthy());
-    vi.mocked(navigateTo).mockClear();
-    await user.click(screen.getAllByTestId('sites-list-inline-open-site-1')[0]!);
-    expect(navigateTo).toHaveBeenCalledTimes(1);
-    expect(navigateTo).toHaveBeenCalledWith('/sites/site-1');
+    expect(screen.getAllByTestId('sites-list-inline-open-site-1')[0]).toHaveAttribute('href', '/sites/site-1');
   });
 
   it('shows a real error state on a failed load, not "no sites" (#5075 W02 review)', async () => {

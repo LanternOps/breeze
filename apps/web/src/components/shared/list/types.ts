@@ -203,7 +203,15 @@ export interface ObjectAction<Row, Q> {
   /** Why the action cannot run at all right now (the server refused this session); shown, disabled, on every surface. */
   blockedReason?: string;
   confirm?: 'destructive' | 'none';
-  run: (targets: ActionTargets<Q>) => Promise<void>;
+  /**
+   * `rows` are the rows of `targets`, as the list has them: the one of a row menu, or the ticked ones, also of
+   * other pages. Absent for "all matching", and from a caller that has ids only (a record's header).
+   */
+  run: (targets: ActionTargets<Q>, rows?: readonly Row[]) => Promise<void>;
+  /** The page a row's entry opens: it is a real link then, and `run` runs as it is followed. `opensPage` gives both. */
+  href?: (row: Row) => string;
+  /** What the entry does, one muted line under its name in the row menu. The reason stands there instead while it does not apply. */
+  hint?: (row: Row) => string | undefined;
   surfaces: Array<'row' | 'bulk' | 'record'>;
   primary?: boolean; // the inline row action: the first primary action visible for the row
 }

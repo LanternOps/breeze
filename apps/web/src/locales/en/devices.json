@@ -4631,8 +4631,7 @@
       "rotate": "Rotate",
       "rotateDescription": "Issue a successor for a rebuilt image; this key keeps working until you revoke it.",
       "revoke": "Revoke",
-      "expireRemaining": "Expire remaining devices",
-      "menu": "Actions for {{name}}"
+      "expireRemaining": "Expire remaining devices"
     },
     "empty": {
       "title": "No deploy keys yet",

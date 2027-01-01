@@ -246,12 +246,9 @@ describe('FlowsPage — what a row offers', () => {
     const user = userEvent.setup();
     render(<FlowsPage />);
     await openMenu(user);
-    await user.click(item('edit')!);
-    expect(nav).toHaveBeenLastCalledWith(`/flows/${id}/edit`);
-    await openMenu(user);
+    expect(item('edit')).toHaveAttribute('href', `/flows/${id}/edit`);
     expect(item('runs')).toHaveTextContent('View runs');
-    await user.click(item('runs')!);
-    expect(nav).toHaveBeenLastCalledWith(`/flows/${id}#runs`);
+    expect(item('runs')).toHaveAttribute('href', `/flows/${id}#runs`);
   });
 
   it('Run now asks in the dialog of the record, names the flow, and sends nothing before Start run', async () => {

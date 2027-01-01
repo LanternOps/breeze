@@ -12,6 +12,7 @@ import { cn } from '@/lib/utils';
 import { FilterSelect } from '../shared/FilterSelect';
 import { DeviceCell, ListPager } from '../shared/list';
 import { RowActions } from '../shared/list/RowActions';
+import { opensPage } from '../shared/list/opensPage';
 import {
   ErrorState,
   LoadingState,
@@ -35,7 +36,6 @@ import { replaceUrl } from '@/lib/replaceUrl';
 import { useHashState } from '@/lib/useHashState';
 import { parseListHash, writeListHash } from '../shared/list/useListHashState';
 import { hasPermission, usePermissions } from '@/lib/permissions';
-import { navigateTo } from '@/lib/navigation';
 import type { PermissionAction, PermissionResource } from '@breeze/shared';
 import { ConnectAgainDialog, connectAgainPermission } from './ConnectAgainDialog';
 import { endReasonLabelKey } from './sessionEndReason';
@@ -650,7 +650,7 @@ export default function SessionHistory({ onViewDetails, onExport, exporting = fa
                                 permission: 'devices:read',
                                 appliesTo: () => true,
                                 surfaces: ['row'],
-                                run: async () => void navigateTo(`/devices/${encodeURIComponent(session.deviceId)}`),
+                                ...opensPage(() => `/devices/${encodeURIComponent(session.deviceId)}`),
                               },
                             ]}
                           />

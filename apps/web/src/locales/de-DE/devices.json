@@ -4631,8 +4631,7 @@
       "rotate": "Rotieren",
       "rotateDescription": "Stellt einen Nachfolger für ein neu erstelltes Image aus; dieser Schlüssel funktioniert weiter, bis Sie ihn widerrufen.",
       "revoke": "Widerrufen",
-      "expireRemaining": "Verbleibende Geräte ablaufen lassen",
-      "menu": "Aktionen für {{name}}"
+      "expireRemaining": "Verbleibende Geräte ablaufen lassen"
     },
     "empty": {
       "title": "Noch keine Bereitstellungsschlüssel",
