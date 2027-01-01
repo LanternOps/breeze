@@ -126,4 +126,28 @@ describe('LoginForm when the address turns out to sign in elsewhere', () => {
     expect(screen.getByLabelText('Password')).toHaveFocus();
     expect(screen.getByRole('status')).toBeEmptyDOMElement();
   });
+
+  it('goes one way at a time while both buttons are there', async () => {
+    const user = userEvent.setup();
+    const onSubmit = vi.fn();
+    const onSelect = vi.fn();
+    const form = (loading: boolean, sso: 'none' | 'known' | 'leaving') => (
+      <LoginForm
+        loading={loading}
+        onSubmit={onSubmit}
+        ssoPrompt={sso === 'none' ? null : { providerName: 'Example ID', onSelect, onUsePassword: () => {}, busy: sso === 'leaving' }}
+      />
+    );
+    const { rerender } = render(form(false, 'none'));
+    await user.type(screen.getByLabelText('Email'), 'tech@example.com');
+    await user.type(screen.getByLabelText('Password'), 'long-enough');
+    rerender(form(false, 'leaving'));
+    await user.keyboard('{Enter}');
+    await act(async () => {});
+    expect(onSubmit).not.toHaveBeenCalled();
+    rerender(form(true, 'known'));
+    screen.getByTestId('org-sso-button').focus();
+    await user.keyboard('{Enter}');
+    expect(onSelect).not.toHaveBeenCalled();
+  });
 });

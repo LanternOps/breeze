@@ -88,3 +88,15 @@ describe('IdleWarningDialog gives the focus back', () => {
     expect(screen.getByLabelText('Name')).toHaveFocus();
   });
 });
+
+it('says that the session ends, keeps the focus, and the button does nothing then', async () => {
+  const onStay = vi.fn();
+  const { rerender } = render(<IdleWarningDialog remainingMs={1000} signingOut={false} onStay={onStay} />);
+  const line = screen.getByRole('status');
+  expect(line).toBeEmptyDOMElement();
+  rerender(<IdleWarningDialog remainingMs={0} signingOut onStay={onStay} />);
+  expect(line).not.toBeEmptyDOMElement();
+  expect(screen.getByTestId('idle-warning-stay')).toHaveFocus();
+  await userEvent.setup().keyboard('{Enter}');
+  expect(onStay).not.toHaveBeenCalled();
+});

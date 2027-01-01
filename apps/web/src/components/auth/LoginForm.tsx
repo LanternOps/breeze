@@ -70,6 +70,8 @@ export default function LoginForm({
   });
 
   const isLoading = useMemo(() => loading ?? isSubmitting, [loading, isSubmitting]);
+  /** One way at a time: with both buttons on the form, each waits for the other. */
+  const waiting = isLoading || isSubmitting || Boolean(ssoPrompt?.busy);
   // Gate the registration link on the runtime /config flag, not a build-time
   // constant — prebuilt images can't honor PUBLIC_ENABLE_REGISTRATION (#1308).
   // Hidden until /config confirms it's enabled, so we never flash a link that
@@ -116,8 +118,8 @@ export default function LoginForm({
         // The buttons stay focusable while they wait, so Enter still gets here.
         if (collapsed && ssoPrompt) {
           event.preventDefault();
-          if (!ssoPrompt.busy) ssoPrompt.onSelect();
-        } else if (isLoading || isSubmitting) {
+          if (!waiting) ssoPrompt.onSelect();
+        } else if (waiting) {
           event.preventDefault();
         } else {
           void handleSubmit(async values => {
@@ -189,7 +191,7 @@ export default function LoginForm({
         <div className="space-y-3">
           <button
             type="submit"
-            aria-disabled={ssoPrompt.busy || undefined}
+            aria-disabled={waiting || undefined}
             data-testid="org-sso-button"
             className="flex h-11 w-full items-center justify-center rounded-md bg-primary text-sm font-medium text-primary-foreground transition hover:opacity-90 aria-disabled:cursor-not-allowed aria-disabled:opacity-60"
           >
@@ -221,7 +223,7 @@ export default function LoginForm({
           <button
             ref={submitRef}
             type="submit"
-            aria-disabled={isLoading || undefined}
+            aria-disabled={waiting || undefined}
             data-testid="login-submit"
             className="flex h-11 w-full items-center justify-center rounded-md bg-primary text-sm font-medium text-primary-foreground transition hover:opacity-90 aria-disabled:cursor-not-allowed aria-disabled:opacity-60"
           >
@@ -230,8 +232,8 @@ export default function LoginForm({
           {ssoPrompt && (
             <button
               type="button"
-              onClick={() => { if (!ssoPrompt.busy) ssoPrompt.onSelect(); }}
-              aria-disabled={ssoPrompt.busy || undefined}
+              onClick={() => { if (!waiting) ssoPrompt.onSelect(); }}
+              aria-disabled={waiting || undefined}
               data-testid="org-sso-button"
               className="flex h-11 w-full items-center justify-center rounded-md border border-input bg-background text-sm font-medium transition hover:bg-muted aria-disabled:cursor-not-allowed aria-disabled:opacity-60"
             >

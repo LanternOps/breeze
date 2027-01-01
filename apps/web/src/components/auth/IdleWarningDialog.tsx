@@ -114,14 +114,16 @@ export default function IdleWarningDialog({ remainingMs, signingOut, onStay }: I
             ? t('idleWarning.signingOut')
             : t('idleWarning.body', { countdown: formatCountdown(remainingMs) })}
         </p>
+        {/* Only the end is said; a countdown that is read out every second would drown it. */}
+        <p role="status" className="sr-only">{signingOut ? t('idleWarning.signingOut') : null}</p>
         <div className="mt-6 flex justify-end">
           <button
             type="button"
             ref={stayRef}
-            onClick={onStay}
-            disabled={signingOut}
+            onClick={() => { if (!signingOut) onStay(); }}
+            aria-disabled={signingOut || undefined}
             data-testid="idle-warning-stay"
-            className="inline-flex h-10 items-center justify-center rounded-md bg-primary px-4 text-sm font-medium text-primary-foreground transition hover:opacity-90 disabled:cursor-not-allowed disabled:opacity-60"
+            className="inline-flex h-10 items-center justify-center rounded-md bg-primary px-4 text-sm font-medium text-primary-foreground transition hover:opacity-90 aria-disabled:cursor-not-allowed aria-disabled:opacity-60"
           >
             {t('idleWarning.staySignedIn')}
           </button>

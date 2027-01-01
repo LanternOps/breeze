@@ -564,12 +564,15 @@ export default function MFASettings({
 
   const renderError = () => <FormError id={errorId}>{displayError}</FormError>;
 
-  const renderSuccess = () =>
-    displaySuccess && (
-      <div className="rounded-md border border-emerald-500/40 bg-emerald-500/10 px-3 py-2 text-sm text-emerald-600">
-        {displaySuccess}
-      </div>
-    );
+  const renderSuccess = () => (
+    <div role="status" className="empty:sr-only">
+      {displaySuccess ? (
+        <div className="rounded-md border border-emerald-500/40 bg-emerald-500/10 px-3 py-2 text-sm text-emerald-600">
+          {displaySuccess}
+        </div>
+      ) : null}
+    </div>
+  );
 
   // Phone verify view
   if (view === 'phone-verify') {
@@ -731,7 +734,8 @@ export default function MFASettings({
   // Status view - shows current MFA state
   if (view === 'status' || typeof view === 'object') {
     return (
-      <div className="space-y-6 rounded-lg border bg-card p-6 shadow-xs">
+      // `gap`, not `space-y`: the message regions stand last, and take no room while they are empty.
+      <div className="flex flex-col gap-6 rounded-lg border bg-card p-6 shadow-xs">
         <div className="space-y-1">
           <h2 className="text-lg font-semibold">{t('mFASettings.multiFactorAuthentication')}</h2>
           <p className="text-sm text-muted-foreground">

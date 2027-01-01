@@ -76,7 +76,7 @@ describe('AccountDeletionPage', () => {
     serve(null, () => answer({ error: 'Invalid password' }, 400));
     render(<AccountDeletionPage />);
     await fillAndSubmit();
-    expect(await screen.findByRole('alert')).toHaveTextContent('Invalid password');
+    expect((await screen.findByText(/Invalid password/)).closest('[role="alert"]')).not.toBeNull();
     expect(screen.getByLabelText('Reason (optional)')).toHaveValue(' moving on ');
     expect(showToast).not.toHaveBeenCalled();
   });
@@ -85,7 +85,7 @@ describe('AccountDeletionPage', () => {
     serve(null, () => Promise.reject(new Error('Failed to fetch')));
     render(<AccountDeletionPage />);
     await fillAndSubmit();
-    expect(await screen.findByRole('alert')).toHaveTextContent('We could not submit your request. Please try again.');
+    expect((await screen.findByText(/We could not submit your request\. Please try again\./)).closest('[role="alert"]')).not.toBeNull();
     await waitFor(() => expect(gets()).toHaveLength(2));
   });
 
@@ -104,7 +104,7 @@ describe('AccountDeletionPage', () => {
     // The cancellation arrives without its answer as well: "none waiting" could also
     // mean approved, so the request stays until the server says which.
     fireEvent.click(screen.getByRole('button', { name: 'Cancel deletion request' }));
-    expect(await screen.findByRole('alert')).toHaveTextContent('We could not cancel your request.');
+    expect((await screen.findByText(/We could not cancel your request\./)).closest('[role="alert"]')).not.toBeNull();
     expect(screen.queryByLabelText('Confirm your password')).toBeNull();
     serve(null, () => answer({ error: 'Cannot cancel a request in status "cancelled"' }, 409));
     fireEvent.click(screen.getByRole('button', { name: 'Cancel deletion request' }));
@@ -120,7 +120,7 @@ describe('AccountDeletionPage', () => {
     fetchMock.mockImplementation((_url, init) => (init?.method ? Promise.reject(new Error('Failed to fetch')) : new Promise((resolve) => { older = resolve; })));
     await fillAndSubmit();
     await waitFor(() => expect(gets()).toHaveLength(2));
-    await screen.findByRole('alert');
+    await screen.findByText(/could not submit your request/);
     serve(request, () => answer(request, 201));
     fireEvent.click(screen.getByRole('button', { name: 'Request account deletion' }));
     await screen.findByText('Deletion request received');
@@ -172,7 +172,7 @@ describe('AccountDeletionPage', () => {
     });
     render(<AccountDeletionPage />);
     fireEvent.click(await screen.findByRole('button', { name: 'Cancel deletion request' }));
-    expect(await screen.findByRole('alert')).toHaveTextContent('Conflict');
+    expect((await screen.findByText(/Conflict/)).closest('[role="alert"]')).not.toBeNull();
     expect(screen.getByText('Deletion request received')).toBeInTheDocument();
     expect(screen.queryByLabelText('Confirm your password')).toBeNull();
   });

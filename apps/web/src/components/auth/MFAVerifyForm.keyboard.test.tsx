@@ -160,6 +160,18 @@ describe('MFAVerifyForm by keyboard', () => {
     expect(send).toHaveBeenCalledTimes(1);
   });
 
+  it('leaves the person who went on while the message was being sent', async () => {
+    const answer = later<boolean>();
+    render(<Page start="sms" send={() => answer.promise} />);
+    const other = document.createElement('button');
+    document.body.append(other);
+    other.focus();
+    await answer.answer(true);
+    expect(boxes()).toHaveLength(6);
+    expect(other).toHaveFocus();
+    other.remove();
+  });
+
   it('can ask for a message again after looking at another way, and goes into the boxes after each', async () => {
     const user = userEvent.setup();
     const send = vi.fn(async () => true);

@@ -92,10 +92,12 @@ export default function MFAVerifyForm({
     });
   }, [isSms, onSendSmsCode, smsSending, smsSent]);
 
-  // Into the first box when the boxes come, unless the person is still in the
-  // list of methods.
+  // Into the first box when the boxes come, unless the person is somewhere: in
+  // the list of methods, or gone on while the message was being sent.
   useEffect(() => {
-    if (showBoxes && document.activeElement !== selectRef.current) boxesRef.current?.focusFirst();
+    const active = document.activeElement;
+    const free = !active || active === document.body || active === headingRef.current;
+    if (showBoxes && free) boxesRef.current?.focusFirst();
   }, [showBoxes]);
 
   // This form takes the place of the one before it, and the focus with it. A
