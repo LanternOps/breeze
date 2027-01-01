@@ -89,7 +89,7 @@ func profileWallpaperPath() string {
 		}
 		return ""
 	}
-	return path
+	return vettedProfileWallpaper(sid, path)
 }
 
 func (b *windowsWallpaperBackend) SetSolidBlack() error {

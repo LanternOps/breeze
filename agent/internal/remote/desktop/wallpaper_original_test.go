@@ -18,3 +18,20 @@ func TestOriginalWallpaperPath(t *testing.T) {
 		}
 	}
 }
+
+// #15618: the profile's value is the user's to write, so only a path in their
+// own profile or a shared system location is taken as the original.
+func TestVettedProfileWallpaper(t *testing.T) {
+	useLegacyWallpaperScope(t, legacyTestProfile)
+	for _, tc := range []struct {
+		name, path, want string
+	}{
+		{"in the user's profile", `C:\Users\ann\Pictures\a.jpg`, `C:\Users\ann\Pictures\a.jpg`},
+		{"network path", `\\server\share\a.jpg`, ""},
+		{"another user's profile", `C:\Users\bob\Pictures\a.jpg`, ""},
+	} {
+		if got := vettedProfileWallpaper(legacyTestOwner, tc.path); got != tc.want {
+			t.Errorf("%s: got %q, want %q", tc.name, got, tc.want)
+		}
+	}
+}

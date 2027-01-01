@@ -46,6 +46,19 @@ func originalWallpaperPath(current string, profile func() string) string {
 	return profile()
 }
 
+// vettedProfileWallpaper is path when it may be set as the wallpaper of the
+// user whose SID is sid, else "". The user can write any value into their
+// profile, such as a network path, and the SYSTEM helper applies it with its
+// own rights, so it is held to the same rule as a saved record (#15618).
+func vettedProfileWallpaper(sid, path string) string {
+	ok, why := legacyWallpaperPathAdoptable(path, wallpaperLegacyScope(sid))
+	if !ok {
+		slog.Warn("Not taking the profile wallpaper as the original", "reason", why)
+		return ""
+	}
+	return path
+}
+
 // WallpaperManager provides refcounted wallpaper suppression with crash recovery.
 type WallpaperManager struct {
 	mu           sync.Mutex
