@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
-import { act, render, screen, fireEvent, waitFor } from '@testing-library/react';
+import { act, cleanup, render, screen, fireEvent, waitFor, within } from '@testing-library/react';
 import ContactsCard from './ContactsCard';
 
 const fetchWithAuthMock = vi.fn();
@@ -690,7 +690,7 @@ describe('ContactsCard — every site, and links', () => {
     expect(ada.querySelector('a[href="mailto:ada@acme.test"]')).not.toBeNull();
     expect(ada.querySelector('a[href="tel:555-0100"]')).not.toBeNull();
     expect(screen.getByTestId('org-contacts-row-c-grace').querySelector('a[href="tel:555-0199"]')).not.toBeNull();
-    await waitFor(() => expect(screen.getByTestId('org-contacts-site-c-grace').querySelector('a')).toHaveAttribute('href', `/settings/sites/${SITE_HQ}`));
+    await waitFor(() => expect(screen.getByTestId('org-contacts-site-c-grace').querySelector('a')).toHaveAttribute('href', `/sites/${SITE_HQ}`));
     expect(screen.getByTestId('org-contacts-row-c-alan').querySelector('a[href^="mailto:"]')).toBeNull();
   });
 
@@ -1011,6 +1011,46 @@ describe('ContactsCard search', () => {
     expect(listCalls()).toHaveLength(reads);
   });
 
+  const params = () => new URLSearchParams(listCalls().at(-1)!.split('?')[1]);
+  const asked = () => [params().get('page'), params().get('sort'), params().get('order')];
+
+  it('sorts every contact on the server, starting again at page 1, and holds the order in the address', async () => {
+    serve(130);
+    await renderCard();
+    expect(asked()).toEqual(['1', null, null]);
+    fireEvent.click(screen.getByTestId('org-contacts-next'));
+    await waitFor(() => expect(asked()).toEqual(['2', null, null]));
+    fireEvent.click(screen.getByTestId('org-contacts-sort-title'));
+    await waitFor(() => expect(asked()).toEqual(['1', 'title', 'asc']));
+    expect(window.location.hash).toContain('contacts.sort=title');
+    expect(window.location.hash).not.toContain('contacts.page');
+    fireEvent.click(screen.getByTestId('org-contacts-next'));
+    await waitFor(() => expect(asked()).toEqual(['2', 'title', 'asc']));
+    fireEvent.click(screen.getByTestId('org-contacts-sort-title'));
+    await waitFor(() => expect(asked()).toEqual(['1', 'title', 'desc']));
+    fireEvent.click(screen.getByTestId('org-contacts-sort-title'));
+    await waitFor(() => expect(asked()).toEqual(['1', null, null]));
+    for (const key of ['name', 'email']) {
+      fireEvent.click(screen.getByTestId(`org-contacts-sort-${key}`));
+      await waitFor(() => expect(asked()).toEqual(['1', key, 'asc']));
+    }
+  });
+
+  it('opens in the order the address names, leaves out one that cannot be, and a search keeps it', async () => {
+    window.history.replaceState(null, '', '/organizations/o1#contacts&contacts.sort=-email');
+    serve(130);
+    await renderCard();
+    expect(asked()).toEqual(['1', 'email', 'desc']);
+    searchFor('person');
+    await waitFor(() => expect(params().get('limit')).toBe('100'));
+    expect(asked().slice(1)).toEqual(['email', 'desc']);
+    cleanup();
+    window.history.replaceState(null, '', '/organizations/o1#contacts&contacts.sort=notes');
+    fetchWithAuthMock.mockClear();
+    await renderCard();
+    expect(asked()).toEqual(['1', null, null]);
+  });
+
   it('searches again after a reload, and says when nothing matches', async () => {
     serve(130);
     window.history.replaceState(null, '', '/organizations/o1#contacts&contacts.q=nobody');
@@ -1064,5 +1104,46 @@ describe('ContactsCard search', () => {
     expect(await screen.findByTestId('org-contacts-loading')).toBeInTheDocument();
     expect(screen.queryByTestId('org-contacts-table')).toBeNull();
     expect(screen.queryByTestId('org-contacts-no-match')).toBeNull();
+  });
+
+  it('shows the notes and both numbers to a person who may not change them', async () => {
+    canMock.mockImplementation((resource: string, action: string) => !(resource === 'organizations' && action === 'write'));
+    try {
+      const both = { ...CONTACTS[0], phone: '555-0100', mobile: '555-0142', notes: 'Call before noon.\nSpeaks French.' };
+      mockApi({ contacts: { data: [both, CONTACTS[1]], pagination: { page: 1, limit: 25, total: 2 } } });
+      await renderCard();
+      const ada = within(screen.getByTestId('org-contacts-row-c-ada'));
+      expect(ada.getByRole('link', { name: '555-0100' })).toHaveAttribute('href', 'tel:555-0100');
+      expect(ada.getByRole('link', { name: '555-0142' })).toHaveAttribute('href', 'tel:555-0142');
+      expect(ada.getByText(/Mobile/)).toBeInTheDocument();
+      const notes = ada.getByText(/Call before noon/);
+      expect(notes).not.toBeVisible();
+      fireEvent.click(ada.getByText('Notes'));
+      expect(notes).toBeVisible();
+      expect(notes).toHaveTextContent('Speaks French.');
+      expect(ada.queryByRole('textbox')).toBeNull();
+      // Nothing to open where nothing was written.
+      expect(screen.queryByTestId('org-contacts-notes-c-grace')).toBeNull();
+    } finally {
+      canMock.mockImplementation(() => true);
+    }
+  });
+
+  it('offers no import, add, edit, delete or portal access without organizations:write, and still lists the contacts', async () => {
+    canMock.mockImplementation((resource: string, action: string) => !(resource === 'organizations' && action === 'write'));
+    try {
+      mockApi({ portalUsers: [] });
+      render(<ContactsCard orgId={ORG_ID} />);
+      await screen.findByText('Ada Byron');
+      await screen.findByTestId('org-contacts-portal-status-c-ada');
+      for (const id of [
+        'org-contacts-import-button', 'org-contacts-add-button', 'org-contacts-edit-c-ada', 'org-contacts-delete-c-ada',
+        'org-contacts-portal-give-c-ada', 'org-contacts-select-all', 'org-contacts-select-c-ada', 'contact-requester-confirm',
+      ]) {
+        expect(screen.queryByTestId(id), id).toBeNull();
+      }
+    } finally {
+      canMock.mockImplementation(() => true);
+    }
   });
 });

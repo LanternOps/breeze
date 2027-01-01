@@ -90,7 +90,7 @@ describe('update rings that cannot be read (/patches F2)', () => {
     expect(screen.queryByText('No update rings found.')).toBeNull();
     answers['/update-rings'] = RINGS;
     fireEvent.click(within(failed).getByRole('button', { name: 'Retry' }));
-    expect(await screen.findByText('Pilot')).toBeTruthy();
+    expect((await screen.findAllByText('Pilot')).length).toBeGreaterThan(0);
   });
 });
 

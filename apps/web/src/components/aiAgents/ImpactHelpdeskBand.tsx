@@ -8,13 +8,14 @@
  * parser, so a field the API adds is never silently dropped here.
  *
  * "Sent unchanged" is unedited / (unedited + edited + discarded). A row with
- * no decided draft shows a dash, never 0%.
+ * no decided draft has no such rate: the cell says so, never 0%.
  */
-import { useEffect, useState } from 'react';
+import { useEffect, useState, type ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
 import '@/lib/i18n';
 import { formatNumber, formatPercent } from '@/lib/i18n/format';
 import { fetchWithAuth } from '../../stores/auth';
+import { MissingValue } from '../shared/states/MissingValue';
 import { OrgNameLink } from './OrgNameLink';
 import type {
   AiAgentApprovalMeasureRow,
@@ -26,12 +27,11 @@ export interface ImpactHelpdeskBandProps {
   window: number;
 }
 
-const DASH = '—';
-
 type T = (key: string) => string;
 
-const orDash = (value: number | null, format: (n: number) => string): string =>
-  value === null ? DASH : format(value);
+/** A rate or a median of nothing (no decided draft, no ticket, no decision) is null: it does not apply. */
+const orNotApplicable = (value: number | null, format: (n: number) => string): ReactNode =>
+  value === null ? <MissingValue reason="notApplicable" /> : format(value);
 
 const HEAD = 'px-2 py-1.5 text-left text-xs font-medium text-muted-foreground';
 const CELL = 'px-2 py-1.5 text-sm';
@@ -80,7 +80,7 @@ function DraftOutcomeTable({ rows, t }: { rows: AiAgentDraftOutcomeRow[]; t: T }
                 <td className={CELL}><OrgNameLink orgId={row.orgId} /></td>
                 <td className={CELL}>{agentLabel(row, t)}</td>
                 <td className={CELL}>{t(/* i18n-dynamic */ `tickets:ticketWorkbench.aiDraft.replyClass.${row.replyClass}`)}</td>
-                <td className={NUM}>{orDash(row.acceptanceRate, (n) => formatPercent(n))}</td>
+                <td className={NUM}>{orNotApplicable(row.acceptanceRate, (n) => formatPercent(n))}</td>
                 <td className={NUM}>{formatNumber(row.sentEdited)}</td>
                 <td className={NUM}>{formatNumber(row.discarded)}</td>
                 <td className={NUM}>{formatNumber(row.superseded)}</td>
@@ -121,8 +121,8 @@ function ApprovalTable({ rows, t }: { rows: AiAgentApprovalMeasureRow[]; t: T })
                   {agentLabel(row, t)}
                   <span className="ml-1 text-xs text-muted-foreground">{profileLabel(t, row.profile)}</span>
                 </td>
-                <td className={NUM}>{orDash(row.cardsPerTicket, (n) => formatNumber(n))}</td>
-                <td className={NUM}>{orDash(row.medianMinutesToDecision, (n) => formatNumber(n))}</td>
+                <td className={NUM}>{orNotApplicable(row.cardsPerTicket, (n) => formatNumber(n))}</td>
+                <td className={NUM}>{orNotApplicable(row.medianMinutesToDecision, (n) => formatNumber(n))}</td>
                 <td className={NUM}>{formatNumber(row.expiredUndecided)}</td>
               </tr>
             ))}

@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from 'react';
 import { LIST_PAGE_SIZES, type ListPageSize } from '@breeze/shared';
-import { formatTableSort, nextTableSort, parseTableSort, sortRows, sortSelectProps, type TableSort } from '@/lib/tableSort';
+import { formatTableSort, nextTableSort, parseTableSort, sortColumns, sortRows, sortSelectProps, type TableSort } from '@/lib/tableSort';
 import { pageFromHash, pageToHash, useHashParam } from '@/lib/useHashParam';
 import { usePageHistory } from '@/lib/usePageHistory';
 
@@ -61,16 +61,13 @@ export function useSortedPages<T, K extends string>({ rows, complete = true, val
     pageRows: complete ? sorted.slice((page - 1) * size, page * size) : sorted,
     /** Back to the first page, for a search or a filter that changes the rows. */
     resetPage,
+    /** Turns to the page that holds this row, for a link to one row. */
+    showRow: (isRow: (row: T) => boolean) => {
+      const index = sorted.findIndex(isRow);
+      if (complete && index >= 0) setPageParam(pageToHash(Math.floor(index / size) + 1));
+    },
     /** Props of a `SortableTh`. */
-    column: (key: K, label: string) => ({
-      label,
-      sortKey: key,
-      activeSort: sort?.key ?? null,
-      direction: sort?.direction ?? ('asc' as const),
-      onSort: (pressed: K) => setSort(nextTableSort(sort, pressed)),
-      namespace: 'common',
-      testId: `${testId}-sort-${key}`,
-    }),
+    column: sortColumns(sort, (pressed: K) => setSort(nextTableSort(sort, pressed)), testId),
     /** Props of a `ListSortSelect`, for a table that folds its headers away. */
     sortSelect: { ...sortSelectProps(sort, keys, setSort), testId: `${testId}-sort` },
     /** Props of the `ListPager`; null while every row fits on the smallest page. */

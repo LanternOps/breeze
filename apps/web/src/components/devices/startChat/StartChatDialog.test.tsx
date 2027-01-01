@@ -47,7 +47,7 @@ afterEach(cleanup);
 
 it('links the device hierarchy and selects the only account, including its shared notice', async () => {
   await compose();
-  for (const [name, href] of [['Example', '/organizations/o'], ['Office', '/settings/sites/s'], ['Laptop', '/devices/d']]) {
+  for (const [name, href] of [['Example', '/organizations/o'], ['Office', '/sites/s'], ['Laptop', '/devices/d']]) {
     expect(screen.getByRole('link', { name })).toHaveAttribute('href', href);
   }
   expect(get('recipient-a')).toBeChecked();

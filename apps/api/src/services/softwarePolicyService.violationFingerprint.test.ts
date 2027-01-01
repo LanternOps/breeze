@@ -71,3 +71,42 @@ describe('withStableViolationTimestamps — catalogId is not part of the match k
       .toBe('2026-09-10T12:00:00.000Z');
   });
 });
+
+describe('withStableViolationTimestamps: a wait that a denial started goes on when the denial is taken away (#15435)', () => {
+  const [OLD, NEW, NEWER] = ['2027-01-01T00:00:00.000Z', '2027-02-01T00:00:00.000Z', '2027-03-01T00:00:00.000Z'] as const;
+  const finding = (since?: string, over: Partial<SoftwarePolicyViolation> = {}): SoftwarePolicyViolation => ({
+    type: 'unauthorized', severity: 'critical', detectedAt: NEWER,
+    software: { name: 'App', version: '1', vendor: null, catalogId: null },
+    rule: { name: 'App', list: 'software', ...(since ? { since } : {}) },
+    ...over,
+  });
+  const next = (violation: SoftwarePolicyViolation, previous: unknown) => withStableViolationTimestamps([violation], previous)[0]!;
+
+  it('keeps the later start when an older denial, or none, makes the finding now', () => {
+    expect(next(finding(OLD), [finding(NEW)]).waitsSince).toBe(NEW);
+    expect(next(finding(), [finding(NEW)]).waitsSince).toBe(NEW);
+    expect(next(finding(undefined, { rule: undefined }), [finding(NEW)]).waitsSince).toBe(NEW);
+  });
+
+  it('keeps it from pass to pass, and of two copies the later one', () => {
+    expect(next(finding(OLD), [finding(OLD, { waitsSince: NEW })]).waitsSince).toBe(NEW);
+    expect(next(finding(OLD), [finding(NEW), finding(OLD)]).waitsSince).toBe(NEW);
+    expect(next(finding(OLD), [finding(OLD), finding(OLD, { waitsSince: NEW })]).waitsSince).toBe(NEW);
+  });
+
+  it('says nothing where the rule started as late, or nothing started later', () => {
+    for (const previous of [[finding(OLD)], [finding(NEW)], [finding(OLD, { waitsSince: NEW })], [finding()]]) {
+      expect(next(finding(NEW), previous)).not.toHaveProperty('waitsSince');
+    }
+    expect(next(finding(), [finding()])).not.toHaveProperty('waitsSince');
+  });
+
+  it('a damaged start is no start to keep', () => {
+    expect(next(finding(OLD), [finding('soon', { waitsSince: 'x' })])).not.toHaveProperty('waitsSince');
+  });
+
+  it('keeps nothing for another version, whose finding is new', () => {
+    const update = finding(OLD, { software: { name: 'App', version: '2', vendor: null, catalogId: null } });
+    expect(next(update, [finding(NEW)])).not.toHaveProperty('waitsSince');
+  });
+});

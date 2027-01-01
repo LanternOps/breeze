@@ -13,10 +13,13 @@
  * behaviour) reads as success at a glance.
  */
 
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { AlertTriangle, Loader2, Trash2 } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 import { ConfirmDialog } from '@/components/shared/ConfirmDialog';
+import { listRowSelection, type TickLimit } from '@/components/shared/list/rowSelection';
+import { SelectPageBox, SelectRowBox } from '@/components/shared/list/SelectBoxes';
+import { useListSelection } from '@/components/shared/list/useListSelection';
 import { showToast } from '@/components/shared/Toast';
 import { ActionError, runAction } from '@/lib/runAction';
 import { formatNumber } from '@/lib/i18n/format';
@@ -51,6 +54,11 @@ const RESULT_LABEL_KEYS: Record<(typeof CLEANUP_ACTION_STATUSES)[number], string
   skipped_budget: 'deviceFilesystemTab.resultSkippedBudget',
 };
 
+/** Refusals of the preview itself: it ran already, is too old or is gone. Only a new one helps. */
+const PREVIEW_OVER: ReadonlySet<number> = new Set([400, 404, 409]);
+
+const candidatePath = (candidate: CleanupCandidate) => candidate.path;
+
 type Props = {
   deviceId: string;
   /** What the confirm dialog names as the target, e.g. `C:\` or `/`. */
@@ -61,10 +69,12 @@ type Props = {
 
 export default function CleanupPanel({ deviceId, volumeLabel, preview, onExecuted }: Props) {
   const { t } = useTranslation('devices');
-  const [selected, setSelected] = useState<Set<string>>(() => new Set());
   const [confirmOpen, setConfirmOpen] = useState(false);
   const [executing, setExecuting] = useState(false);
   const [result, setResult] = useState<CleanupExecuteResult | null>(null);
+  /** The server takes this preview no more, without having run it here. */
+  const [refused, setRefused] = useState(false);
+  const spent = result !== null || refused;
 
   const pinnedRunId = preview?.cleanupRunId ?? null;
 
@@ -77,13 +87,9 @@ export default function CleanupPanel({ deviceId, volumeLabel, preview, onExecute
     return () => { executeScopeRef.current = null; };
   }, [deviceId, pinnedRunId, preview?.scanPath]);
 
-  // A new preview pins a NEW run and a new candidate set. Carrying a stale
-  // selection across that would submit paths from a different pinned plan,
-  // which the API would reject — but the user would have been shown a
-  // confirm dialog listing them as if they were about to be deleted.
   useEffect(() => {
-    setSelected(new Set());
     setResult(null);
+    setRefused(false);
     setConfirmOpen(false);
   }, [pinnedRunId]);
 
@@ -102,35 +108,36 @@ export default function CleanupPanel({ deviceId, volumeLabel, preview, onExecute
     return map;
   }, [sortedCandidates]);
 
-  const selectedPaths = useMemo(
-    () => sortedCandidates.filter((c) => selected.has(c.path)).map((c) => c.path),
-    [sortedCandidates, selected],
-  );
-  const selectedByteTotal = selectedBytes(sortedCandidates, selected);
+  const presentPaths = useMemo(() => new Set(sortedCandidates.map(candidatePath)), [sortedCandidates]);
+  // A new preview pins a NEW run and a new candidate set. Carrying a stale
+  // selection across that would submit paths from a different pinned plan,
+  // which the API would reject — but the user would have been shown a
+  // confirm dialog listing them as if they were about to be deleted.
+  const selection = useListSelection<CleanupCandidate>({
+    getRowId: candidatePath,
+    isSelectable: () => !spent || { reason: t('deviceFilesystemTab.cleanupPreviewRequired') },
+    resetKey: pinnedRunId ?? '',
+    presentIds: presentPaths,
+  });
+  const { isSelected, clear: clearSelection } = selection;
+
+  // The button, the question and the request all speak of these files.
+  const chosen = sortedCandidates.filter((c) => isSelected(c.path));
+  const selectedPaths = chosen.map(candidatePath);
+  const selectedByteTotal = selectedBytes(chosen, new Set(selectedPaths));
   const atSelectionLimit = selectedPaths.length >= MAX_CLEANUP_EXECUTE_PATHS;
 
-  const toggle = useCallback((path: string) => {
-    setSelected((prev) => {
-      const next = new Set(prev);
-      if (next.has(path)) next.delete(path);
-      else if (next.size < MAX_CLEANUP_EXECUTE_PATHS) next.add(path);
-      return next;
-    });
-  }, []);
+  // Candidates are size-sorted, so a capped select-all keeps the largest.
+  const limit: TickLimit<CleanupCandidate> = {
+    max: MAX_CLEANUP_EXECUTE_PATHS,
+    reason: t('deviceFilesystemTab.selectionLimit', { max: MAX_CLEANUP_EXECUTE_PATHS }),
+    of: sortedCandidates,
+  };
+  const ticksOf = (rows: CleanupCandidate[]) =>
+    listRowSelection(selection, { rows, getRowId: candidatePath, rowLabel: candidatePath, limit });
+  const ticks = ticksOf(sortedCandidates);
 
-  const selectCategory = useCallback((category: string, on: boolean) => {
-    setSelected((prev) => {
-      const next = new Set(prev);
-      // Candidates are size-sorted, so a capped select-all keeps the largest.
-      for (const candidate of byCategory.get(category) ?? []) {
-        if (!on) next.delete(candidate.path);
-        else if (next.size < MAX_CLEANUP_EXECUTE_PATHS) next.add(candidate.path);
-      }
-      return next;
-    });
-  }, [byCategory]);
-
-  const execute = useCallback(async () => {
+  const execute = async () => {
     if (!pinnedRunId || !preview || selectedPaths.length === 0) return;
     const executedScanPath = preview.scanPath;
     const scope = executeScopeRef.current;
@@ -163,7 +170,7 @@ export default function CleanupPanel({ deviceId, volumeLabel, preview, onExecute
         : t('deviceFilesystemTab.cleanupFinished', { size: formatBytes(data.bytesReclaimed) }) });
       setConfirmOpen(false);
       setResult(data);
-      setSelected(new Set());
+      clearSelection();
       onExecuted(executedScanPath);
     } catch (err) {
       if (!isCurrent()) return;
@@ -175,8 +182,11 @@ export default function CleanupPanel({ deviceId, volumeLabel, preview, onExecute
         const body = err.body as { error?: string; code?: string; data?: CleanupExecuteResult } | undefined;
         if (body?.data && Array.isArray(body.data.actions)) {
           setResult({ ...body.data, status: 'failed' });
-          setSelected(new Set());
+          clearSelection();
           onExecuted(executedScanPath);
+        } else if (PREVIEW_OVER.has(err.status) && body?.error !== 'agent_update_required') {
+          setRefused(true);
+          clearSelection();
         }
       }
       // A nonterminal request failure can still be retried.
@@ -184,7 +194,7 @@ export default function CleanupPanel({ deviceId, volumeLabel, preview, onExecute
     } finally {
       if (isCurrent()) setExecuting(false);
     }
-  }, [deviceId, onExecuted, pinnedRunId, preview, selectedPaths, t]);
+  };
 
   if (!preview) {
     return (
@@ -223,7 +233,7 @@ export default function CleanupPanel({ deviceId, volumeLabel, preview, onExecute
             type="button"
             data-testid="cleanup-execute"
             onClick={() => setConfirmOpen(true)}
-            disabled={selectedPaths.length === 0 || executing || !pinnedRunId}
+            disabled={selectedPaths.length === 0 || executing || spent || !pinnedRunId}
             className="inline-flex items-center gap-1.5 rounded-md bg-destructive px-3 py-1.5 text-xs font-medium text-destructive-foreground hover:opacity-90 disabled:opacity-50"
           >
             {executing ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Trash2 className="h-3.5 w-3.5" />}
@@ -231,6 +241,12 @@ export default function CleanupPanel({ deviceId, volumeLabel, preview, onExecute
           </button>
         </div>
       </div>
+
+      {spent && (
+        <p className="mt-3 text-sm text-muted-foreground" data-testid="cleanup-needs-preview">
+          {t('deviceFilesystemTab.cleanupPreviewRequired')}
+        </p>
+      )}
 
       {(atSelectionLimit || sortedCandidates.length > MAX_CLEANUP_EXECUTE_PATHS) && (
         <p className="mt-3 text-xs text-muted-foreground" data-testid="cleanup-selection-limit">
@@ -243,10 +259,8 @@ export default function CleanupPanel({ deviceId, volumeLabel, preview, onExecute
           const rows = byCategory.get(category.category) ?? [];
           // At the cap a category can never be fully ticked, so the button must
           // still offer Clear (otherwise it is a silent no-op, review finding).
-          const allOn = rows.length > 0 && (
-            rows.every((row) => selected.has(row.path))
-            || (atSelectionLimit && rows.some((row) => selected.has(row.path)))
-          );
+          const categoryTicks = ticksOf(rows);
+          const allOn = categoryTicks.pageState === 'all' || (atSelectionLimit && categoryTicks.pageState === 'some');
           return (
             <div
               key={category.category}
@@ -265,8 +279,9 @@ export default function CleanupPanel({ deviceId, volumeLabel, preview, onExecute
               <button
                 type="button"
                 data-testid={`cleanup-category-select-all-${category.category}`}
-                onClick={() => selectCategory(category.category, !allOn)}
-                className="mt-2 text-xs font-medium text-primary hover:underline"
+                onClick={categoryTicks.onTogglePage}
+                disabled={spent}
+                className="mt-2 text-xs font-medium text-primary hover:underline disabled:cursor-not-allowed disabled:opacity-50 disabled:hover:no-underline"
               >
                 {allOn
                   ? t('deviceFilesystemTab.clearCategory')
@@ -278,11 +293,18 @@ export default function CleanupPanel({ deviceId, volumeLabel, preview, onExecute
       </div>
 
       <div className="mt-4 overflow-hidden rounded-md border">
-        <div className="grid grid-cols-[auto_1fr_auto] gap-2 border-b bg-muted/30 px-3 py-2 text-xs font-medium uppercase tracking-wide text-muted-foreground">
-          <span aria-hidden="true" />
+        <div className="grid grid-cols-[auto_1fr_auto] items-center gap-2 border-b bg-muted/30 px-3 py-2 text-xs font-medium uppercase tracking-wide text-muted-foreground">
+          <SelectPageBox
+            selection={ticks}
+            testId="cleanup-select-all"
+            label={t('common:list.selection.selectAll')}
+            hideLabel
+            disabled={spent || sortedCandidates.length === 0}
+          />
           <span>{t('deviceFilesystemTab.columnPath')}</span>
           <span className="text-right">{t('deviceFilesystemTab.columnSize')}</span>
         </div>
+        <span role="status" className="sr-only">{selection.announcement}</span>
         <div className="max-h-96 overflow-auto">
           {sortedCandidates.length === 0 && (
             <p className="px-3 py-4 text-sm text-muted-foreground" data-testid="cleanup-no-candidates">
@@ -294,14 +316,13 @@ export default function CleanupPanel({ deviceId, volumeLabel, preview, onExecute
               key={candidate.path}
               data-testid={`cleanup-candidate-${candidate.path}`}
               data-path={candidate.path}
-              className="grid cursor-pointer grid-cols-[auto_1fr_auto] items-center gap-2 px-3 py-1.5 text-sm hover:bg-muted/40"
+              className="grid cursor-pointer select-none grid-cols-[auto_1fr_auto] items-center gap-2 px-3 py-1.5 text-sm hover:bg-muted/40"
             >
-              <input
-                type="checkbox"
-                data-testid={`cleanup-candidate-checkbox-${candidate.path}`}
-                checked={selected.has(candidate.path)}
-                disabled={atSelectionLimit && !selected.has(candidate.path)}
-                onChange={() => toggle(candidate.path)}
+              <SelectRowBox
+                row={candidate}
+                id={candidate.path}
+                selection={ticks}
+                testId={`cleanup-candidate-checkbox-${candidate.path}`}
               />
               <span className="truncate">{candidate.path}</span>
               <span className="shrink-0 whitespace-nowrap text-right font-medium tabular-nums">
@@ -356,7 +377,8 @@ export default function CleanupPanel({ deviceId, volumeLabel, preview, onExecute
 
       <ConfirmDialog
         open={confirmOpen}
-        onClose={() => setConfirmOpen(false)}
+        // The files are being deleted: the question stays until the answer is there.
+        onClose={() => { if (!executing) setConfirmOpen(false); }}
         onConfirm={() => { void execute(); }}
         variant="destructive"
         isLoading={executing}

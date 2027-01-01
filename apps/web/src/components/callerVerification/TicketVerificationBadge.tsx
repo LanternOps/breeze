@@ -1,7 +1,9 @@
 import { useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { freshForTicket, type TicketVerification } from '@/lib/api/callerVerification';
+import { formatTime } from '@/lib/dateTimeFormat';
 import { useCallerVerificationEnabled } from '@/lib/useCallerVerificationEnabled';
+import { MissingValue } from '../shared/states';
 import { useNow } from './useNow';
 
 type Props = { orgId: string; ticketId: string; /** Bump to re-read after a verification change. */ revision?: number };
@@ -57,7 +59,7 @@ function LoadedBadge({ orgId, ticketId, revision }: Props) {
     <span data-testid="cv-badge" data-state={state} title={t('badge.label')}
       className={`inline-flex items-center gap-1 rounded-full border px-2 py-0.5 text-xs font-medium ${tone[state]}`}>
       {label}
-      {state === 'fresh' && decided && <span className="font-normal opacity-80">· {new Date(decided).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}</span>}
+      {state === 'fresh' && decided && <span className="font-normal opacity-80">· {formatTime(decided, { hour: '2-digit', minute: '2-digit', fallback: '' }) || <MissingValue reason="unknown" />}</span>}
     </span>
   );
 }
