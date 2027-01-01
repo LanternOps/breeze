@@ -6,7 +6,7 @@ const h = vi.hoisted(() => {
   }
   return {
     HttpError, streams: [] as any[], announce: vi.fn(), read: vi.fn(), create: vi.fn(), pause: vi.fn(),
-    setOptions: vi.fn(), report: vi.fn(),
+    setOptions: vi.fn(), report: vi.fn(), toast: vi.fn(),
   };
 });
 
@@ -24,7 +24,7 @@ vi.mock('@react-navigation/native', async () => ({
   useFocusEffect: (await import('../chat/screenHarness')).useFocusEffect,
 }));
 vi.mock('../../components/toast/ToastHost', () => {
-  const toast = { show: vi.fn() };
+  const toast = { show: h.toast };
   return { useToast: () => toast };
 });
 vi.mock('../../lib/errorReporting', () => ({ safeReportInternalError: h.report }));
@@ -94,8 +94,11 @@ const retryUnsent = async () => {
   await screen.settle();
 };
 const poll = async () => { await vi.advanceTimersByTimeAsync(3_000); await screen.settle(); };
-const answers = (...messages: [string, 'user' | 'assistant', string][]) => ({
-  messages: messages.map(([id, role, content]) => ({ id, role, content, createdAt: 't' })), lastTurnModel: null,
+const answers = (...messages: [string, 'user' | 'assistant' | 'tool_use', string][]) => ({
+  messages: messages.map(([id, role, content]) => ({
+    id, role, content, createdAt: 't', ...(role === 'tool_use' ? { toolName: 'restart', toolUseId: id } : {}),
+  })),
+  lastTurnModel: null,
 });
 const expired = () => new h.HttpError('x', 410, { error: 'Session expired', code: 'session_expired' });
 
@@ -227,6 +230,96 @@ describe('a failure is seen and can be retried (M24)', () => {
     expect(texts()).toEqual(['u:hi', 'a:First I look.', 'a:Done.']);
     expect(last(rows())).toMatchObject({ isStreaming: false });
     expect(screen.props('Composer').disabled).toBe(false);
+  });
+
+  describe('an answer that waits for an approval', () => {
+    const waiting = answers(['1', 'user', 'hi'], ['2', 'assistant', 'I restart it.'], ['t1', 'tool_use', '']);
+    const comeBack = async () => {
+      await send('hi');
+      await event({ type: 'content_delta', delta: 'I restart it.' });
+      appState.go('background');
+      appState.go('active');
+      await screen.settle();
+      h.read.mockResolvedValue(waiting);
+      await retry();
+    };
+
+    it('is followed after the background, never run again', async () => {
+      await comeBack();
+      // The server waits five minutes for an approval.
+      for (let i = 0; i < 60; i++) await poll();
+      expect(h.streams).toHaveLength(1);
+      expect(screen.props('Composer').disabled).toBe(true);
+      h.read.mockResolvedValue(answers(['1', 'user', 'hi'], ['2', 'assistant', 'I restart it.'], ['3', 'assistant', 'Done.']));
+      await poll();
+      await poll();
+      expect(h.streams).toHaveLength(1);
+      expect(texts().at(-1)).toBe('a:Done.');
+      expect(screen.props('Composer').disabled).toBe(false);
+    });
+
+    it('that never ends says so, and another Retry looks again', async () => {
+      await comeBack();
+      for (let i = 0; i < 101; i++) await poll();
+      expect(errorLine()).toBe('Lost track of this reply. Tap to retry.');
+      expect(screen.props('Composer').disabled).toBe(false);
+      await retry();
+      expect(h.streams).toHaveLength(1);
+    });
+  });
+
+  describe('while Retry reads the conversation', () => {
+    let read: (v: unknown) => void;
+    const reading = async () => {
+      await send('hi');
+      await fail(new Error('Network error'));
+      h.read.mockReturnValueOnce(new Promise((r) => { read = r; }));
+      await retryUnsent();
+    };
+
+    it('sending is off, says why, and the text is not taken', async () => {
+      await reading();
+      expect(screen.props('Composer')).toMatchObject({
+        disabled: false, sendBlocked: 'Checking your last reply. You can send in a moment.',
+      });
+      expect(screen.props('Composer').onSend('new text')).toBe(false);
+      read(answers());
+      await screen.settle();
+      expect(screen.props('Composer').sendBlocked).toBeUndefined();
+      expect(h.streams.map((s) => s.content)).toEqual(['hi', 'hi']);
+    });
+
+    it('a failed read turns sending on again, and is told once', async () => {
+      await send('hi');
+      await fail(new Error('Network error'));
+      vi.clearAllMocks();
+      h.read.mockRejectedValueOnce(new Error('Network error'));
+      await retryUnsent();
+      expect(screen.props('Composer').sendBlocked).toBeUndefined();
+      expect(h.announce.mock.calls.length + h.toast.mock.calls.length).toBe(1);
+    });
+
+    it('Wisp paused in that time keeps the reply', async () => {
+      await reading();
+      h.pause.mockResolvedValue({ status: 'paused', pausedReason: null });
+      last(h.setOptions.mock.calls)[0].headerRight().props.onPress();
+      await screen.settle();
+      read(answers());
+      await screen.settle();
+      expect(h.streams).toHaveLength(1);
+      expect(unsent()).toMatchObject([{ content: 'hi', state: 'not_sent' }]);
+    });
+
+    it('a failed read on a failed answer is a toast alone, which speaks by itself', async () => {
+      await send('hi');
+      await event({ type: 'content_delta', delta: 'half' });
+      await done({ sawDone: false, stopped: false });
+      vi.clearAllMocks();
+      h.read.mockRejectedValueOnce(new Error('Network error'));
+      await retry();
+      expect(h.toast).toHaveBeenCalledWith({ kind: 'error', text: 'Could not reach the server. Try again.' });
+      expect(h.announce).not.toHaveBeenCalled();
+    });
   });
 
   it('a refused second run keeps the retry that runs it again', async () => {

@@ -3,7 +3,9 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 vi.mock('react', async (original) => ({
   ...(await original<typeof import('react')>()), ...(await import('../screenHarness')).hooks,
 }));
+const h = vi.hoisted(() => ({ announce: vi.fn() }));
 vi.mock('react-native', () => ({
+  AccessibilityInfo: { announceForAccessibility: h.announce },
   Pressable: 'Pressable', ScrollView: 'ScrollView', Text: 'Text', TextInput: 'TextInput', View: 'View',
   useWindowDimensions: () => ({ height: 800 }),
 }));
@@ -61,6 +63,28 @@ describe('Composer', () => {
     c.screen.props('TextInput').onSubmitEditing();
     expect(onSend).not.toHaveBeenCalled();
     expect(c.screen.props('TextInput')).toMatchObject({ value: 'next', editable: true });
+  });
+
+  it('while sending is off: keeps the text, can be written in, and says why', async () => {
+    const why = 'Checking your last reply.';
+    const c = open({ sendBlocked: why });
+    await c.write('next');
+    expect(c.button('Send message')).toMatchObject({ disabled: true, accessibilityHint: why });
+    c.button('Send message').onPress();
+    c.screen.props('TextInput').onSubmitEditing();
+    expect(onSend).not.toHaveBeenCalled();
+    expect(c.screen.props('TextInput')).toMatchObject({ value: 'next', editable: true });
+    expect(c.screen.text()).toContain(why);
+    expect(h.announce.mock.calls).toEqual([[why]]);
+  });
+
+  it('keeps the text that was not taken', async () => {
+    onSend.mockReturnValueOnce(false);
+    const c = open();
+    await c.write('next');
+    c.button('Send message').onPress();
+    await c.screen.settle();
+    expect(c.screen.props('TextInput').value).toBe('next');
   });
 
   it('says that it is stopping, and takes no second tap', () => {

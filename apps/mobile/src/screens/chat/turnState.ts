@@ -204,9 +204,14 @@ const TURN_ENDED_CODES: ReadonlySet<string> = new Set([
 /**
  * What "Tap to retry" on a failed answer does, decided against the stored
  * conversation that was read a moment ago (the web's `retryLastTurn`):
- * - `show`: the server has the answer, or is still writing it. Nothing is sent.
+ * - `show`: follow the conversation as it is. Nothing is sent.
  * - `rerun`: run the stored message again (`retry: true`, no second copy).
  * - `resend`: later messages follow it, so its text goes out as a new message.
+ *
+ * After a broken connection any row of an answer means `show`, a finished one
+ * or not: its steps may be done, and it may be waiting for an approval, which
+ * a second run would end. Only a message without any such row runs again, or
+ * one whose answer the server itself gave up (`TURN_ENDED_CODES`).
  */
 export type RetryStep = 'show' | 'rerun' | 'resend';
 
@@ -226,7 +231,12 @@ export function retryStep(input: {
   // A conversation that has changed since holds the work of the second run.
   const unchanged = input.beforeRerun === undefined || input.beforeRerun === transcriptSignature(input.server);
   const ended = unchanged && input.code !== undefined && TURN_ENDED_CODES.has(input.code);
-  if (!ended && isTurnComplete(turn)) return 'show';
+  const answer = turn.filter((m) => m.role === 'assistant');
+  // `no_reply`: the turn did end, so a row without anything in it is no answer.
+  const followed = input.code === 'no_reply'
+    ? answer.some((m) => m.content || m.toolEvents.length > 0)
+    : answer.length > 0;
+  if (!ended && followed) return 'show';
   return isLast ? 'rerun' : 'resend';
 }
 

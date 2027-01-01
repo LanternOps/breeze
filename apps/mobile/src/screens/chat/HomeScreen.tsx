@@ -116,6 +116,8 @@ const RECONCILE_MAX_POLLS = 100;
 /** How long to wait before retrying a 409 "wrapping up the previous turn". */
 const SETTLE_RETRY_MS = 2_500;
 const ANSWER_RUNNING = 'Wait for this answer to finish, or stop it.';
+const CHAT_OPENING = 'Your message is on its way to a new chat.';
+const STILL_CHECKING = 'Still checking this message. Try again in a moment.';
 
 /** What the turn on screen knows about itself that the store does not. */
 interface TurnContext {
@@ -153,14 +155,8 @@ export function HomeScreen() {
   const { show: showToast } = useToast();
 
   const streamHandleRef = useRef<SseStreamHandle | null>(null);
-  /** Show and read out something that did not work. */
-  const tell = useCallback(
-    (text: string) => {
-      showToast({ kind: 'error', text });
-      AccessibilityInfo.announceForAccessibility(text);
-    },
-    [showToast],
-  );
+  /** Say that something did not work. The toast is read out by itself. */
+  const tell = useCallback((text: string) => showToast({ kind: 'error', text }), [showToast]);
   const turnRef = useRef<TurnContext>(newTurn());
   /** Only the newest catch-up may write; an older one drops its answer. */
   const reconcileRunRef = useRef(0);
@@ -169,6 +165,8 @@ export function HomeScreen() {
   const retryingRef = useRef(false);
   /** Where the message behind the continuation prompt stands: among the unsent ones, or stored with a failed answer. */
   const parkedRef = useRef<{ unsentId?: string; answerId?: string } | null>(null);
+  /** The parked message is being taken to a new chat: nothing else may send it. */
+  const continuingRef = useRef(false);
   const [stopping, setStopping] = useState(false);
   const reconcileTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const alertsFetchedAtRef = useRef(0);
@@ -776,7 +774,12 @@ export function HomeScreen() {
     const parked = picker.continuationRef.current;
     if (!parked) return;
     const step = continuationStep(parked, picker.selection());
-    if (!step) return;
+    if (!step || continuingRef.current) return;
+    if (retryingRef.current) {
+      tell(STILL_CHECKING);
+      return;
+    }
+    continuingRef.current = true;
     setContinuing(true);
     try {
       let newSessionId: string;
@@ -822,9 +825,18 @@ export function HomeScreen() {
       void picker.load({ sessionId: newSessionId });
       await handleSend(parked.pendingContent, { sessionId: newSessionId });
     } finally {
+      continuingRef.current = false;
       setContinuing(false);
     }
-  }, [cancelTurnWork, dispatch, handleSend]);
+  }, [cancelTurnWork, dispatch, handleSend, tell]);
+
+  /** This message goes its way without the continuation prompt: a later answer there must not send it again. */
+  const settleParked = useCallback((id: string) => {
+    const parked = parkedRef.current;
+    if (!parked || (parked.unsentId !== id && parked.answerId !== id)) return;
+    parkedRef.current = null;
+    pickerRef.current.setContinuation(null);
+  }, []);
 
   const handleNewChat = useCallback(() => {
     cancelTurnWork();
@@ -843,6 +855,10 @@ export function HomeScreen() {
         tell(ANSWER_RUNNING);
         return;
       }
+      if (continuingRef.current) {
+        tell(CHAT_OPENING);
+        return;
+      }
       const sid = chat().sessionId;
       const question = questionOf(chat().messages, messageId);
       const answer = chat().messages.find((m) => m.id === messageId);
@@ -855,6 +871,7 @@ export function HomeScreen() {
         if (gen !== turnGenRef.current || chat().sessionId !== sid || isBusy()) return;
         const server = historyToMessages(rows, lastTurnModel);
         const step = retryStep({ local: chat().messages, server, userMessageId: question.id, code, beforeRerun });
+        settleParked(messageId);
         if (step === 'show') {
           followTranscript(sid, server, session?.orgId);
         } else if (step === 'resend') {
@@ -872,7 +889,7 @@ export function HomeScreen() {
         retryingRef.current = false;
       }
     },
-    [followTranscript, handleSend, rerunStored, tell],
+    [dispatch, followTranscript, handleSend, rerunStored, settleParked, tell],
   );
 
   /** Retry on a message that did not go out: this message, once. */
@@ -880,6 +897,10 @@ export function HomeScreen() {
     async (id: string) => {
       if (isBusy()) {
         tell(ANSWER_RUNNING);
+        return;
+      }
+      if (continuingRef.current) {
+        tell(CHAT_OPENING);
         return;
       }
       const message = chat().unsent.find((m) => m.id === id);
@@ -898,10 +919,12 @@ export function HomeScreen() {
           const server = historyToMessages(rows, lastTurnModel);
           if (matchStored(chat().messages, waitingMessages(chat(), sid), server).has(id)) {
             // It had arrived after all: show it, and what was answered.
+            settleParked(id);
             followTranscript(sid, server, session?.orgId);
             return;
           }
         }
+        settleParked(id);
         dispatch(unsentRemoved({ id }));
         // Its neighbours from the ended conversation come along, each with its own retry.
         if (message.needsNewChat) handleNewChat();
@@ -913,7 +936,7 @@ export function HomeScreen() {
         retryingRef.current = false;
       }
     },
-    [dispatch, followTranscript, handleNewChat, handleSend, tell],
+    [dispatch, followTranscript, handleNewChat, handleSend, settleParked, tell],
   );
 
   /** W05: drop the pick and send the parked message on the current model. */
@@ -924,7 +947,7 @@ export function HomeScreen() {
     }
     const picker = pickerRef.current;
     const parked = picker.continuationRef.current;
-    if (!parked) return;
+    if (!parked || continuingRef.current) return;
     picker.clearSelection();
     picker.setContinuation(null);
     const { unsentId, answerId } = parkedRef.current ?? {};
@@ -1092,7 +1115,11 @@ export function HomeScreen() {
         <ModelPicker picker={picker} disabled={status === 'streaming' || status === 'creating-session'} />
 
         <Composer
-          onSend={(text) => void handleSend(text)}
+          onSend={(text) => {
+            // An answer began between the last drawing and this tap: the text stays in the box.
+            if (isBusy()) return false;
+            void handleSend(text);
+          }}
           onStop={status === 'streaming' ? handleStop : undefined}
           stopping={stopping}
           disabled={status === 'creating-session'}

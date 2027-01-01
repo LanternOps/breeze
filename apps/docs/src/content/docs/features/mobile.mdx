@@ -95,8 +95,8 @@ The strip on Home is read again each time you come back to Home or to the app. I
 
 ### Breeze AI Conversations on Home
 
-- **Not sent.** A message that did not reach the server stays in its conversation, above the text box, marked **Not sent** with the reason. **Retry** sends exactly that message. If the connection broke and the app cannot tell, it says *"This may not have been sent."*, and **Retry** first checks the stored conversation, so the message does not go out twice. Messages that were not sent are kept only while the app is open.
-- **Tap to retry.** On an answer that failed, the app reads the stored conversation first. If Breeze finished the answer while the phone was offline, you see it and nothing is sent again.
+- **Not sent.** A message that did not reach the server stays in its conversation, above the text box, marked **Not sent** with the reason. **Retry** sends exactly that message. If the connection broke and the app cannot tell, it says *"This may not have been sent."*, and **Retry** first checks the stored conversation and sends the message only if it is not there. A message that was not sent is lost when you close the app.
+- **Tap to retry.** On an answer that failed, the app reads the stored conversation first. If the connection broke and any part of an answer is there, the app follows that answer to its end, also while it waits for an approval, and sends nothing. Your request runs again only when there is no answer at all, or when Breeze itself reported that the answer failed. In that last case steps that were already done can be done again.
 - **Stop.** While an answer is written, **Stop** takes the place of the send button. What was written so far stays. You can type your next message meanwhile, and send it once the answer has ended.
 - **A conversation that is over.** When a conversation has expired or is full, the message offers **Send in a new chat**, and other messages that were not sent come along to the new chat.
 
@@ -222,7 +222,7 @@ The agent's WoL handler sends three rounds of magic packets to UDP ports 7 and 9
 
 If [Wisp](/features/wisp/) is on for your account, its **nudges** arrive as push notifications, so a concern that needs a person reaches you away from your desk. Tapping one opens the **Wisp thread** screen, which shows the brief sections, the full activity timeline and the linked items (read-only; each one opens its item). When Wisp has asked first, the approval card uses **Hold to approve**: press and hold to confirm, so a stray tap cannot approve anything. See [Approval Mode](#approval-mode) for how mobile approvals work.
 
-You can reply to Wisp in the thread. If the conversation has expired in the meantime, your reply goes on in a new one by itself. A reply that did not go out stays on screen as **Not sent** with the reason and **Retry**, and an answer that broke off shows the reason and **Tap to retry**. Replies that were not sent are kept only while the thread is open.
+You can reply to Wisp in the thread. If the conversation has expired in the meantime, your reply goes on in a new one by itself. A reply that did not go out stays on screen as **Not sent** with the reason and **Retry**, and an answer that broke off shows the reason and **Tap to retry**. While the app checks what became of your last reply, sending is off for a moment; what you type stays in the box. Replies that were not sent are kept only while the thread is open.
 
 ---
 

@@ -12,6 +12,7 @@ const h = vi.hoisted(() => {
     read: vi.fn(),
     create: vi.fn(),
     interrupt: vi.fn(),
+    continue: vi.fn(),
     store: null as any,
     picker: {
       selection: () => null, pending: () => undefined, commit: vi.fn(), hasMenu: () => true, load: vi.fn(async () => true),
@@ -56,7 +57,7 @@ vi.mock('../../services/aiChat', () => ({
     h.streams.push(stream);
     return { abort: () => { stream.aborted = true; } };
   },
-  abortAiPlan: vi.fn(), continueAiSession: vi.fn(), decideAiPlan: vi.fn(),
+  abortAiPlan: vi.fn(), continueAiSession: h.continue, decideAiPlan: vi.fn(),
 }));
 vi.mock('../../store/alertsSlice', () => {
   const unwrappable = () => Object.assign(Promise.resolve(), { unwrap: () => Promise.resolve() });
@@ -82,7 +83,8 @@ import { HomeScreen } from './HomeScreen';
 import { appState, mount } from './screenHarness';
 
 const POLL = 3_000;
-type Row = { id: string; role: 'user' | 'assistant'; content: string; createdAt: string };
+type Row = { id: string; role: 'user' | 'assistant' | 'tool_use'; content: string; createdAt: string; toolName?: string; toolUseId?: string };
+const waits = (id: string): Row => ({ id, role: 'tool_use', content: '', createdAt: 't', toolName: 'restart', toolUseId: id });
 const u = (id: string, content: string): Row => ({ id, role: 'user', content, createdAt: 't' });
 const a = (id: string, content: string): Row => ({ id, role: 'assistant', content, createdAt: 't' });
 const answers = (...rows: Row[]) => ({ session: { orgId: null }, messages: rows, lastTurnModel: null });
@@ -119,6 +121,7 @@ beforeEach(() => {
   h.picker.continuation = h.picker.continuationRef.current = null;
   h.read.mockReset();
   h.create.mockReset();
+  h.continue.mockReset();
   h.interrupt.mockReset().mockResolvedValue({ ok: true });
   for (const m of chat()?.unsent ?? []) h.store.dispatch(unsentRemoved({ id: m.id }));
   h.store.dispatch(resetChat());
@@ -222,6 +225,27 @@ describe('the connection broke, the work went on (M11 b)', () => {
   });
 });
 
+describe('an answer that waits for an approval', () => {
+  it('"Tap to retry" follows it to its end and never runs the request again', async () => {
+    await send('restart it');
+    await event({ type: 'content_delta', delta: 'I restart it.' });
+    h.read.mockRejectedValue(lost());
+    await done({ sawDone: false, stopped: false });
+    h.read.mockResolvedValue(answers(u('1', 'restart it'), a('2', 'I restart it.'), waits('t1')));
+    await retryAnswer();
+    await poll();
+    await poll();
+    expect(h.streams).toHaveLength(1);
+    expect(chat().status).toBe('streaming');
+    h.read.mockResolvedValue(answers(u('1', 'restart it'), a('2', 'I restart it.'), a('3', 'Restarted.')));
+    await poll();
+    await poll();
+    expect(h.streams).toHaveLength(1);
+    expect(chat().status).toBe('idle');
+    expect(texts().at(-1)).toBe('a:Restarted.');
+  });
+});
+
 describe('a second run whose connection breaks too', () => {
   const half = answers(u('1', 'restart it'), a('2', 'half'));
   const rerun = async () => {
@@ -287,6 +311,60 @@ describe('a model switch that cannot continue the conversation', () => {
     screen.props('ChatHeader').onNewChat();
     await screen.settle();
     expect(chat().unsent).toMatchObject([{ content: 'help', sessionId: 's1' }]);
+  });
+
+  it('Retry answers the prompt too: nothing is left that could send the message again', async () => {
+    await park();
+    await retryUnsent();
+    expect(screen.has('ContinuationPrompt')).toBe(false);
+    await event({ type: 'content_delta', delta: 'ok' });
+    await done();
+    expect(h.streams.map((s) => s.content)).toEqual(['help', 'help']);
+  });
+
+  it('"Tap to retry" on a second run answers the prompt too', async () => {
+    await send('help');
+    await event({ type: 'error', message: 'The model took too long.', code: 'timeout' });
+    await done();
+    h.read.mockResolvedValue(answers(u('1', 'help')));
+    await retryAnswer();
+    await fail(new h.HttpError('switch', 409, required));
+    expect(screen.has('ContinuationPrompt')).toBe(true);
+    await retryAnswer();
+    expect(h.streams).toHaveLength(3);
+    expect(screen.has('ContinuationPrompt')).toBe(false);
+  });
+
+  it('Retry while "Continue" is on its way sends nothing: the new chat carries the message, once', async () => {
+    await park();
+    let answer!: (v: unknown) => void;
+    h.continue.mockReturnValueOnce(new Promise((r) => { answer = r; }));
+    void screen.props('ContinuationPrompt').onContinue();
+    await retryUnsent();
+    expect(h.streams).toHaveLength(1);
+    h.read.mockResolvedValue(answers());
+    answer({ ok: true, sessionId: 's2' });
+    await screen.settle();
+    expect(h.streams.map((s) => [s.sessionId, s.content])).toEqual([['s1', 'help'], ['s2', 'help']]);
+    expect(unsent()).toEqual([]);
+  });
+
+  it('"Continue" while Retry still reads sends nothing more', async () => {
+    await send('help');
+    await event({ type: 'error', message: 'The model took too long.', code: 'timeout' });
+    await done();
+    h.read.mockResolvedValue(answers(u('1', 'help')));
+    await retryAnswer();
+    await fail(new h.HttpError('switch', 409, required));
+    let read!: (v: unknown) => void;
+    h.read.mockReturnValueOnce(new Promise((r) => { read = r; }));
+    await retryAnswer();
+    void screen.props('ContinuationPrompt').onContinue();
+    await screen.settle();
+    expect(h.continue).not.toHaveBeenCalled();
+    read(answers(u('1', 'help')));
+    await screen.settle();
+    expect(h.streams).toHaveLength(3);
   });
 
   it('"Keep" while another answer is written loses nothing, and later sends it once', async () => {
@@ -403,7 +481,9 @@ describe('History (M11 e)', () => {
     await screen.settle();
     expect(h.streams[0].aborted).toBe(false);
     expect(chat()).toMatchObject({ sessionId: 's1', status: 'streaming' });
-    expect(h.announce).toHaveBeenCalledWith('Could not load that conversation.');
+    // The toast speaks by itself: a second announcement would say it twice.
+    expect(h.toast).toHaveBeenCalledWith({ kind: 'error', text: 'Could not load that conversation.' });
+    expect(h.announce).not.toHaveBeenCalled();
   });
 });
 
@@ -440,7 +520,8 @@ describe('Stop (M20)', () => {
     h.interrupt.mockResolvedValueOnce({ ok: false, status: 0, error: '' });
     screen.props('Composer').onStop();
     await screen.settle();
-    expect(h.announce).toHaveBeenCalledWith('Could not stop the answer. Try again.');
+    expect(h.toast).toHaveBeenCalledWith({ kind: 'error', text: 'Could not stop the answer. Try again.' });
+    expect(h.announce).not.toHaveBeenCalled();
     expect(screen.props('Composer').stopping).toBe(false);
   });
 
