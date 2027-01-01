@@ -1358,6 +1358,7 @@
     "typeDatabase": "Database",
     "typeApplication": "Application",
     "rootFolder": "Root",
+    "subfoldersOf": "Subfolders of {{name}}",
     "selectFile": "Select {{name}}",
     "pickFolder": "Select a folder in the tree to view its files.",
     "noFiles": "No files in this snapshot. The backup may still be processing."

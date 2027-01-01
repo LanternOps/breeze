@@ -380,7 +380,7 @@ export default function StripePaymentsIntegration() {
             {connectionActions}
           </div>
         ) : (
-          <div className="flex flex-wrap items-start justify-between gap-3">
+          <div className="flex flex-wrap items-end justify-between gap-3">
             <form
               className="flex flex-wrap items-center gap-3"
               aria-describedby={state.status === "reconnect_required" ? "stripe-connect-reconnect-required" : undefined}
@@ -389,7 +389,11 @@ export default function StripePaymentsIntegration() {
                 void saveKey();
               }}
             >
+              <label htmlFor="stripe-connect-key" className="w-full text-sm font-medium">
+                {t("stripePaymentsIntegration.keyLabel")}
+              </label>
               <input
+                id="stripe-connect-key"
                 type="password"
                 autoComplete="off"
                 spellCheck={false}

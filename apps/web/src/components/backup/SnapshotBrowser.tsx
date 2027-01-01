@@ -707,7 +707,13 @@ export default function SnapshotBrowser() {
             marginLeftPxClass(depth * 14)
           )}
         >
-          <button onClick={() => toggleExpanded(dirPath)} className="text-muted-foreground">
+          <button
+            type="button"
+            onClick={() => toggleExpanded(dirPath)}
+            aria-expanded={isExpanded}
+            aria-label={t('snapshotBrowser.subfoldersOf', { name })}
+            className="text-muted-foreground"
+          >
             {isExpanded ? (
               <ChevronDown className="h-4 w-4" />
             ) : (
@@ -719,6 +725,7 @@ export default function SnapshotBrowser() {
               ensureDirLoaded(dirPath);
               setSelectedFolder(dirPath);
             }}
+            aria-current={dirPath === selectedFolder ? 'true' : undefined}
             className="flex items-center gap-2"
           >
             {isExpanded ? (

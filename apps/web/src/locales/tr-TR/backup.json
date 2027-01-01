@@ -1358,6 +1358,7 @@
     "typeDatabase": "Veritabanı",
     "typeApplication": "Uygulama",
     "rootFolder": "Kök",
+    "subfoldersOf": "{{name}} klasörünün alt klasörleri",
     "selectFile": "{{name}} öğesini seç",
     "pickFolder": "Dosyalarını görmek için ağaçtan bir klasör seçin.",
     "noFiles": "Bu anlık görüntüde dosya yok. Yedekleme hâlâ işleniyor olabilir."

@@ -1358,6 +1358,7 @@
     "typeDatabase": "Database",
     "typeApplication": "Applicazione",
     "rootFolder": "Radice",
+    "subfoldersOf": "Sottocartelle di {{name}}",
     "selectFile": "Seleziona {{name}}",
     "pickFolder": "Seleziona una cartella nell'albero per vederne i file.",
     "noFiles": "Nessun file in questo snapshot. Il backup potrebbe essere ancora in elaborazione."

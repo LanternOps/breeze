@@ -249,9 +249,9 @@ function RestoreModeOptions({
   const cardClass = (option: RestoreMode) =>
     cn('rounded-lg border p-4 text-left', mode === option ? 'border-primary bg-primary/5' : 'border-muted bg-muted/20');
   return (
-    <div className="grid gap-4 md:grid-cols-2">
+    <div role="group" aria-labelledby="vm-restore-mode-heading" className="grid gap-4 md:grid-cols-2">
       {hypervEngineAvailable && <FeatureGate feature="backup_vm_restore_new">
-        <button type="button" onClick={() => onSelect('full')} className={cardClass('full')}>
+        <button type="button" onClick={() => onSelect('full')} aria-pressed={mode === 'full'} className={cardClass('full')}>
           <div className="flex items-center gap-2 text-sm font-semibold text-foreground">
             <Server className="h-4 w-4 text-primary" />
             {t('vMRestoreWizard.fullRestore')} </div>
@@ -260,7 +260,7 @@ function RestoreModeOptions({
         </button>
       </FeatureGate>}
       {hypervEngineAvailable && <FeatureGate feature="backup_instant_boot">
-        <button type="button" onClick={() => onSelect('instant')} className={cardClass('instant')}>
+        <button type="button" onClick={() => onSelect('instant')} aria-pressed={mode === 'instant'} className={cardClass('instant')}>
           <div className="flex items-center gap-2 text-sm font-semibold text-foreground">
             <Zap className="h-4 w-4 text-primary" />
             {t('vMRestoreWizard.instantBoot')} </div>
@@ -272,6 +272,7 @@ function RestoreModeOptions({
         <button
           type="button"
           onClick={() => onSelect('rebuild')}
+          aria-pressed={mode === 'rebuild'}
           data-testid="vm-restore-engine-rebuild"
           className={cardClass('rebuild')}
         >
@@ -683,6 +684,7 @@ export default function VMRestoreWizard({ orgId }: { orgId: string }) {
               type="button"
               key={id}
               onClick={() => setStepId(id)}
+              aria-current={id === step ? 'step' : undefined}
               className={cn(
                 'rounded-full border px-4 py-1.5 text-xs font-semibold uppercase tracking-wide transition-colors',
                 id === step
@@ -700,7 +702,7 @@ export default function VMRestoreWizard({ orgId }: { orgId: string }) {
           {step === 'snapshot' && (
             <div className="space-y-4">
               <div>
-                <h3 className="text-base font-semibold text-foreground">{t('vMRestoreWizard.selectBackupSnapshot')}</h3>
+                <h3 id="vm-restore-snapshots-heading" className="text-base font-semibold text-foreground">{t('vMRestoreWizard.selectBackupSnapshot')}</h3>
                 <p className="text-sm text-muted-foreground">
                   {t('vMRestoreWizard.chooseTheSnapshotToRestoreAsAVirtual')} </p>
               </div>
@@ -741,13 +743,14 @@ export default function VMRestoreWizard({ orgId }: { orgId: string }) {
                     </select>
                   </div>
                 )}
-                <div className="grid gap-3 md:grid-cols-2">
+                <div role="group" aria-labelledby="vm-restore-snapshots-heading" className="grid gap-3 md:grid-cols-2">
                   {shown.map((snap) => (
                     <button
                       data-testid="vm-restore-snapshot"
                       key={snap.id}
                       type="button"
                       disabled={isIncomplete(snap)}
+                      aria-pressed={snapshotId === snap.id}
                       onClick={() => selectSnapshot(snap)}
                       className={cn(
                         'rounded-lg border p-4 text-left',
@@ -792,7 +795,7 @@ export default function VMRestoreWizard({ orgId }: { orgId: string }) {
           {step === 'mode' && (
             <div className="space-y-4">
               <div>
-                <h3 className="text-base font-semibold text-foreground">{t('vMRestoreWizard.restoreMode')}</h3>
+                <h3 id="vm-restore-mode-heading" className="text-base font-semibold text-foreground">{t('vMRestoreWizard.restoreMode')}</h3>
                 <p className="text-sm text-muted-foreground">
                   {t('vMRestoreWizard.chooseHowTheVmWillBeCreatedFrom')} </p>
               </div>

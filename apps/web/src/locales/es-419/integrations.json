@@ -1070,6 +1070,7 @@
     "couldNotLoadStripeConnection": "No se pudo cargar la conexión Stripe.",
     "key": "llave •••• {{last4}}",
     "skLiveOrRkLive": "sk_live_… o rk_live_…",
+    "keyLabel": "Clave de Stripe",
     "connected": "Conectado",
     "live": "En vivo",
     "testMode": "Modo de prueba",

@@ -1,6 +1,7 @@
 import '@/lib/i18n';
 
 import { act, render, screen, fireEvent } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
 import { useState } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { OverflowTabs, overflowTabId, overflowPanelId, type OverflowTab } from './OverflowTabs';
@@ -421,6 +422,26 @@ describe('OverflowTabs', () => {
       render(<OverflowTabs tabs={tabs} activeTab="d" onTabChange={() => {}} />);
       fireEvent.click(screen.getByRole('button', { name: /delta/i }));
       expect(document.activeElement).toBe(screen.getByRole('menuitem', { name: /delta/i }));
+    });
+
+    it('marks the open tab among the items of the menu, and only that one (#14905)', async () => {
+      const user = userEvent.setup();
+      const Strip = () => {
+        const [open, setOpen] = useState('a');
+        return <OverflowTabs tabs={tabs} activeTab={open} onTabChange={setOpen} />;
+      };
+      render(<Strip />);
+      const marked = () => screen.getAllByRole('menuitem').filter((item) => item.hasAttribute('aria-current'));
+      await user.tab();
+      await user.tab();
+      await user.keyboard('{Enter}');
+      expect(marked()).toEqual([]);
+      await user.keyboard('{ArrowDown}{Enter}');
+      const trigger = screen.getByRole('button', { name: /delta/i });
+      expect(document.activeElement).toBe(trigger);
+      await user.keyboard('{Enter}');
+      expect(marked()).toEqual([screen.getByRole('menuitem', { name: /delta/i })]);
+      expect(marked()[0]).toHaveAttribute('aria-current', 'true');
     });
 
     it('Escape closes the menu and returns focus to the trigger', () => {
