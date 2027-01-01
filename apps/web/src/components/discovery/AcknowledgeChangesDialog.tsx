@@ -37,7 +37,7 @@ export default function AcknowledgeChangesDialog({ changes, note, onNote, busy, 
           {changes?.map((change) => (
             <li key={change.id} className="flex items-baseline justify-between gap-3">
               <span className="min-w-0 truncate">
-                {change.hostname && <span className="font-medium">{change.hostname} </span>}
+                {change.hostname && <span className="mr-2 font-medium">{change.hostname}</span>}
                 <span className="font-mono text-xs">{change.ipAddress}</span>
               </span>
               <span className="shrink-0 text-xs text-muted-foreground">{t(/* i18n-dynamic */ `networkEvents.type.${change.eventType}`)}</span>
