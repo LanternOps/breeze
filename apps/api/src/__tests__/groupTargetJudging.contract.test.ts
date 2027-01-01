@@ -60,8 +60,7 @@ describe('device group target judging', () => {
     expect(byFile).toEqual({
       // One device: only that device's membership rows are read (through the shared member reader).
       'apps/api/src/services/helperPermissions.ts': ['device'],
-      // One device, with the whole-group reads behind an exclusion kept for a caller's scan.
-      'apps/api/src/services/maintenanceService.ts': ['device+scan'],
+      'apps/api/src/services/maintenanceService.ts': ['device'],
       'apps/api/src/services/configurationPolicy.ts': ['device'],
       // featureConfigResolver, in file order: the automation winner (group+scan); an execution-gated
       // winner's candidate groups, per device for a maintenance window (device) and whole for a
