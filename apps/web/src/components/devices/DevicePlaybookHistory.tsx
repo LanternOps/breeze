@@ -15,6 +15,7 @@ import {
 import { useTranslation } from 'react-i18next';
 import MaturityBadge from '../shared/MaturityBadge';
 import { CHIP_TONE } from '../shared/chipTones';
+import { NEUTRAL_CHIP_TEXT } from '../tickets/ticketConfig';
 import { formatDateTime as formatUserDateTime } from '@/lib/dateTimeFormat';
 import { useRecordOrgId } from '@/hooks/useRecordOrg';
 import { fetchForOrg } from '@/lib/orgFetch';
@@ -175,16 +176,16 @@ function ExecutionRow({
                     key={step.stepIndex}
                     className={`flex items-center gap-3 rounded-md px-3 py-2 text-sm ${sc.bg}`}
                   >
-                    <span className="w-5 text-center text-xs text-muted-foreground font-mono">
+                    <span className={`w-5 text-center text-xs ${NEUTRAL_CHIP_TEXT} font-mono`}>
                       {step.stepIndex + 1}
                     </span>
-                    <span className="flex-1 truncate">{step.stepName}</span>
+                    <span className="min-w-24 flex-1 truncate" title={step.stepName}>{step.stepName}</span>
                     {step.toolUsed && (
-                      <code className={`text-xs px-1.5 py-0.5 rounded ${CHIP_TONE.neutral}`}>
+                      <code className={`min-w-0 break-all text-xs px-1.5 py-0.5 rounded ${CHIP_TONE.neutral}`}>
                         {step.toolUsed}
                       </code>
                     )}
-                    <span className="text-xs text-muted-foreground">
+                    <span className={`text-xs ${NEUTRAL_CHIP_TEXT}`}>
                       {formatDurationMs(step.durationMs)}
                     </span>
                     <span className={`text-xs font-medium ${sc.color}`}>{t(/* i18n-dynamic */ sc.label)}</span>

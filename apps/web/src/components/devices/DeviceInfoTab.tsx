@@ -25,6 +25,7 @@ import {
   isVpnTunnelStateUnknown,
 } from "@/lib/vpnProviders";
 import { STATUS_PILL } from "../billing/shared/statusPillRoles";
+import { NEUTRAL_CHIP_TEXT } from "../tickets/ticketConfig";
 import { STATUS_ROLE } from "./DeviceRecordHeader";
 import type { DeviceStatus } from "./deviceTypes";
 import MacOSPermissionsCard from "./MacOSPermissionsCard";
@@ -289,9 +290,9 @@ function AssistStatusRow({
 function InfoRow({ label, value }: { label: string; value: string }) {
   const { t } = useTranslation("devices");
   return (
-    <div className="flex justify-between py-2">
+    <div className="flex justify-between gap-4 py-2">
       <dt className="text-sm text-muted-foreground">{label}</dt>
-      <dd className="text-sm font-medium text-right">{value || "—"}</dd>
+      <dd className="min-w-0 text-sm font-medium text-right break-words">{value || "—"}</dd>
     </div>
   );
 }
@@ -342,7 +343,7 @@ function ControlPlaneBlockNotice({ block }: { block: DeviceInfo["controlPlaneBlo
       role="status"
       className={
         cleared || lastKnown
-          ? "rounded-md border border-muted bg-muted/40 px-3 py-2 text-sm text-muted-foreground"
+          ? `rounded-md border border-muted bg-muted/40 px-3 py-2 text-sm ${NEUTRAL_CHIP_TEXT}`
           : "rounded-md border border-warning/40 bg-warning/10 px-3 py-2 text-sm text-foreground"
       }
     >
@@ -417,7 +418,7 @@ function PlaintextServerConnectionNotice({
 
 const LOG_SHIPPING_CHIP_CLASS: Record<string, string> = {
   healthy: STATUS_PILL.success,
-  quiet: "bg-muted/40 text-muted-foreground border-muted",
+  quiet: STATUS_PILL.neutral,
   failing: STATUS_PILL.warning,
 };
 
@@ -487,7 +488,7 @@ function WatchdogInstallNotice({ watchdogInstall }: { watchdogInstall: DeviceInf
       role="status"
       className={
         state === "unsupported"
-          ? "rounded-md border border-muted bg-muted/40 px-3 py-2 text-sm text-muted-foreground"
+          ? `rounded-md border border-muted bg-muted/40 px-3 py-2 text-sm ${NEUTRAL_CHIP_TEXT}`
           : "rounded-md border border-warning/40 bg-warning/10 px-3 py-2 text-sm text-foreground"
       }
     >
@@ -931,7 +932,7 @@ export default function DeviceInfoTab({ deviceId, onSaved, onWarrantyChanged }: 
             className={`inline-flex h-8 items-center rounded-full border px-3 text-sm transition ${
               editValue
                 ? "border-primary bg-primary/10 text-primary"
-                : "bg-muted text-muted-foreground"
+                : `bg-muted ${NEUTRAL_CHIP_TEXT}`
             }`}
           >
             <span id={`${id}-word`}>{editValue ? t("deviceInfoTab.yes") : t("deviceInfoTab.no")}</span>
@@ -1006,7 +1007,7 @@ export default function DeviceInfoTab({ deviceId, onSaved, onWarrantyChanged }: 
   const tags = info?.tags ?? [];
 
   return (
-    <div className="grid gap-6 lg:grid-cols-2">
+    <div className="grid grid-cols-1 gap-6 lg:grid-cols-2">
       {/* Page-level save error. Hoisted out of the Custom Fields section
           (which only renders when applicableFields.length > 0) so the
           display-name / role / field error states are always visible. */}
@@ -1035,7 +1036,7 @@ export default function DeviceInfoTab({ deviceId, onSaved, onWarrantyChanged }: 
               t("deviceInfoTab.displayName")
             )}
           </dt>
-          <dd data-focus-row="display-name" className="text-sm font-medium text-right flex items-center gap-2">
+          <dd data-focus-row="display-name" className="min-w-0 text-sm font-medium text-right flex items-center gap-2">
             {editingDisplayName ? (
               <>
                 <input
@@ -1077,7 +1078,7 @@ export default function DeviceInfoTab({ deviceId, onSaved, onWarrantyChanged }: 
               <>
                 <span
                   className={
-                    info?.displayName ? "" : "text-muted-foreground italic"
+                    info?.displayName ? "min-w-0 break-words" : "text-muted-foreground italic"
                   }
                 >
                   {info?.displayName ?? t("recordWords.notSet")}

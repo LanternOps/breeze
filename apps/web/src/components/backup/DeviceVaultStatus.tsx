@@ -5,6 +5,7 @@ import { useRecordFetch } from '@/hooks/useRecordOrg';
 import { ActionError, runAction } from '@/lib/runAction';
 import { formatTime } from './backupDashboardHelpers';
 import MaturityBadge from '../shared/MaturityBadge';
+import { NEUTRAL_CHIP_TEXT } from '../tickets/ticketConfig';
 import { useTranslation } from 'react-i18next';
 import { asList } from '@/lib/asList';
 import '../../lib/i18n';
@@ -49,7 +50,7 @@ const statusConfig: Record<VaultStatus, { icon: typeof CheckCircle2; className: 
   syncing: { icon: RefreshCw, className: 'text-primary-ink bg-primary/10' },
   completed: { icon: CheckCircle2, className: 'text-success-ink bg-success/10' },
   failed: { icon: XCircle, className: 'text-destructive-ink bg-destructive/10' },
-  never: { icon: Clock, className: 'text-muted-foreground bg-muted' },
+  never: { icon: Clock, className: `bg-muted ${NEUTRAL_CHIP_TEXT}` },
 };
 
 // The server writes lastSyncStatus as one of completed/ok/success, failed/error,

@@ -124,7 +124,7 @@ export default function RebootScheduledBadge({
       {cannotBePostponed && (
         <span
           data-testid="device-reboot-no-deferrals"
-          className="inline-flex shrink-0 items-center rounded-full border px-2.5 py-1 text-xs font-medium bg-muted text-muted-foreground border-border"
+          className={`inline-flex shrink-0 items-center rounded-full border px-2.5 py-1 text-xs font-medium ${STATUS_PILL.neutral}`}
         >
           {t("deviceDetails.restartCannotBePostponed")}
         </span>

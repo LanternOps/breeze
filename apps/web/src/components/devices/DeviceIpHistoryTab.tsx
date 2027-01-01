@@ -310,7 +310,7 @@ export default function DeviceIpHistoryTab({
           {first && (
             <span
               data-testid="ip-history-count"
-              className="rounded-full bg-muted px-2 py-0.5 text-xs text-muted-foreground"
+              className={`rounded-full px-2 py-0.5 text-xs ${CHIP_TONE.neutral}`}
             >
               {formatNumber(entries.length)}
               {nextCursor && "+"}

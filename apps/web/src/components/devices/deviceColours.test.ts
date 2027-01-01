@@ -110,6 +110,7 @@ describe('colours of the device pages', () => {
 
 /** Coloured text on a tint or a card, as these files write it, measured against the theme. */
 const MEASURED = [
+  '../backup/DeviceVaultStatus.tsx',
   'DeviceInfoTab.tsx',
   'DeviceIpHistoryTab.tsx',
   'DeviceManagementTab.tsx',
@@ -121,9 +122,12 @@ const MEASURED = [
   'list/deviceRowBadges.tsx',
 ];
 const STATUS_TEXT = new RegExp(`(?:^|\\s)text-(?:(?:warning|success|info)(?:-ink)?|destructive-ink|primary-ink|(?:${HUES})-\\d{2,3})(?:\\s|$)`);
+/** Grey text on a grey fill of its own, not one that comes with the pointer. */
+const isNeutralChip = (classes: string): boolean =>
+  /(?:^|\s)text-muted-foreground(?:\s|$)/.test(classes) && /(?:^|\s)bg-muted(?:\/\d+)?(?:\s|$)/.test(classes);
 const coloured = MEASURED.flatMap((file) =>
   [...new Set(classesOf(file))]
-    .filter((classes) => STATUS_TEXT.test(classes) && !ICON.test(classes))
+    .filter((classes) => (STATUS_TEXT.test(classes) || isNeutralChip(classes)) && !ICON.test(classes))
     .map((classes): [string, string] => [file, classes]));
 
 describe('status text of the cleaned files clears 4.5:1 in both themes', () => {
