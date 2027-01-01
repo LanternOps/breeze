@@ -1,5 +1,5 @@
 // Whose an entry is: a column while all organizations are in view, and a line in the entry.
-import { fireEvent, render, screen, within } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import '@/lib/i18n';
 import AuditLogViewer from './AuditLogViewer';
@@ -19,8 +19,8 @@ vi.mock('@/lib/permissions', () => ({
 
 const ACME = '11111111-1111-4111-8111-111111111111';
 const GONE = '33333333-3333-4333-8333-333333333333';
-const entry = (id: string, orgId?: string | null) => ({
-  id, orgId, timestamp: '2026-09-05T10:00:00.000Z', action: 'user.login', resource: 'a sign-in', resourceType: 'user',
+const entry = (id: string, orgId?: string | null, scope?: 'partner' | 'platform') => ({
+  id, orgId, scope, timestamp: '2026-09-05T10:00:00.000Z', action: 'user.login', resource: 'a sign-in', resourceType: 'user',
   details: '{}', ipAddress: '10.0.0.1', result: 'success', user: { name: 'Dana Reed', email: '', role: 'user' },
 });
 
@@ -33,7 +33,8 @@ beforeEach(() => {
     ...allOrganizations, organizationsLoaded: true, organizationsFailure: null, organizations: [{ id: ACME, name: 'Acme Dental' }] as never,
   });
   vi.mocked(fetchWithAuth).mockReset().mockImplementation(async () =>
-    new Response(JSON.stringify({ entries: [entry('of-org', ACME), entry('of-partner', null), entry('of-deleted', GONE), entry('unsaid')] }), { status: 200 }));
+    new Response(JSON.stringify({ entries: [entry('of-org', ACME), entry('of-partner', null), entry('of-deleted', GONE), entry('unsaid'),
+      entry('of-partner-said', null, 'partner'), entry('of-platform', null, 'platform')] }), { status: 200 }));
 });
 
 async function open(orgId?: string) {
@@ -61,6 +62,13 @@ describe('the audit trail while all organizations are in view', () => {
   it('calls an entry of the whole partner partner-wide', async () => {
     await open();
     expect(cell('of-partner')).toHaveTextContent(/^Partner-wide$/);
+  });
+
+  it('calls an entry that belongs to no partner the platform\'s, and one that is said to be a partner\'s partner-wide', async () => {
+    await open();
+    expect(cell('of-platform')).toHaveTextContent(/^Platform$/);
+    expect(card('of-platform')).toHaveTextContent('Platform');
+    expect(cell('of-partner-said')).toHaveTextContent(/^Partner-wide$/);
   });
 
   it('says that the organization is unknown when it was deleted, and never shows an id', async () => {
@@ -134,8 +142,99 @@ describe('the details of an entry', () => {
     expect((await details('of-partner')).getByTestId('audit-detail-organization')).toHaveTextContent('Organization: Partner-wide');
   });
 
+  it('say platform for an entry that belongs to no partner', async () => {
+    await open();
+    expect((await details('of-platform')).getByTestId('audit-detail-organization')).toHaveTextContent('Organization: Platform');
+  });
+
   it('say nothing of it when the answer did not', async () => {
     await open();
     expect((await details('unsaid')).queryByTestId('audit-detail-organization')).toBeNull();
+  });
+});
+
+describe('when the organization in view changes', () => {
+  const OTHER = '22222222-2222-4222-8222-222222222222';
+  type Call = { url: URL; orgId: string | undefined; answer: (body: unknown, status?: number) => Promise<void> };
+  let calls: Call[];
+  /** Every request waits for its answer. `orgId` is the organization it was asked for, as the real function puts it in. */
+  beforeEach(() => {
+    calls = [];
+    vi.mocked(fetchWithAuth).mockImplementation((path, init) => new Promise((resolve) => {
+      calls.push({
+        url: new URL(path, 'http://x'),
+        orgId: init?.orgIdOverride ?? useOrgStore.getState().currentOrgId ?? undefined,
+        answer: async (body, status = 200) => act(async () => { resolve(new Response(JSON.stringify(body), { status })); }),
+      });
+    }));
+  });
+  const choose = (orgId: string) => act(async () => useOrgStore.setState({ allOrgs: false, currentOrgId: orgId }));
+  const rows = (prefix: string, count: number) => ({ entries: Array.from({ length: count }, (_, i) => entry(`${prefix}-${i}`, null)) });
+  const shown = (id: string) => screen.queryByTestId(`audit-table-row-${id}`);
+
+  it('drops the answer for all organizations when one is chosen by itself before it comes, and reads that one', async () => {
+    useOrgStore.setState({ allOrgs: false, currentOrgId: null, organizationsLoaded: false, organizations: [] });
+    render(<AuditLogViewer />);
+    await waitFor(() => expect(calls.map((c) => c.orgId)).toEqual([undefined]));
+    await choose(ACME);
+    await calls[0]!.answer(rows('all', 25));
+    expect(shown('all-0')).toBeNull();
+    expect(screen.getByTestId('audit-loading')).toBeInTheDocument();
+    expect(calls.map((c) => c.orgId)).toEqual([undefined, ACME]);
+    await calls[1]!.answer(rows('acme', 25));
+    expect(shown('acme-0')).not.toBeNull();
+
+    fireEvent.click(screen.getByRole('button', { name: /load more/i }));
+    await waitFor(() => expect(calls).toHaveLength(3));
+    expect([calls[2]!.orgId, calls[2]!.url.searchParams.get('page')]).toEqual([ACME, '2']);
+  });
+
+  it('takes the rows and the open details of the former choice away at once', async () => {
+    render(<AuditLogViewer />);
+    await waitFor(() => expect(calls).toHaveLength(1));
+    await calls[0]!.answer(rows('all', 2));
+    fireEvent.click(within(shown('all-0')!).getByRole('button', { name: 'View details' }));
+    expect(await screen.findByRole('dialog')).toBeInTheDocument();
+    await choose(ACME);
+    expect(shown('all-0')).toBeNull();
+    expect(screen.queryByRole('dialog')).toBeNull();
+    expect(screen.getByTestId('audit-loading')).toBeInTheDocument();
+  });
+
+  it('ignores further lines that were asked for before the change', async () => {
+    useOrgStore.setState({ allOrgs: false, currentOrgId: OTHER });
+    render(<AuditLogViewer />);
+    await waitFor(() => expect(calls).toHaveLength(1));
+    await calls[0]!.answer(rows('other', 25));
+    fireEvent.click(screen.getByRole('button', { name: /load more/i }));
+    await waitFor(() => expect(calls).toHaveLength(2));
+    await choose(ACME);
+    await calls[1]!.answer(rows('late', 25));
+    expect(shown('other-0')).toBeNull();
+    expect(shown('late-0')).toBeNull();
+    await calls[2]!.answer(rows('acme', 1));
+    expect(shown('acme-0')).not.toBeNull();
+    expect(screen.getAllByTestId(/^audit-table-row-/)).toHaveLength(1);
+  });
+
+  it('opens no linked entry that was asked for before the change', async () => {
+    render(<AuditLogViewer />);
+    await waitFor(() => expect(calls).toHaveLength(1));
+    await calls[0]!.answer({ entries: [{ ...entry('first', null), correction: { id: 'second', outcome: 'not_saved', part: 'request' } }] });
+    fireEvent.click(within(shown('first')!).getByRole('button', { name: 'View details' }));
+    fireEvent.click(within(await screen.findByRole('dialog')).getByTestId('audit-detail-linked-entry'));
+    await waitFor(() => expect(calls).toHaveLength(2));
+    await choose(ACME);
+    await calls[1]!.answer(entry('second', null));
+    expect(screen.queryByRole('dialog')).toBeNull();
+  });
+
+  it("changes nothing on the organization's own Activity tab, which reads its own organization", async () => {
+    render(<AuditLogViewer orgId={ACME} />);
+    await waitFor(() => expect(calls).toHaveLength(1));
+    await calls[0]!.answer(rows('acme', 2));
+    await choose(OTHER);
+    expect(shown('acme-0')).not.toBeNull();
+    expect(calls).toHaveLength(1);
   });
 });

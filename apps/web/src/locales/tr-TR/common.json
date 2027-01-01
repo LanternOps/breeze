@@ -289,7 +289,8 @@
     },
     "scope": {
       "system": "Sistem",
-      "partnerWide": "İş ortağı çapında"
+      "partnerWide": "İş ortağı çapında",
+      "platform": "Platform"
     },
     "toast": {
       "undo": "Geri al",
