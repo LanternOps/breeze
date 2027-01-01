@@ -234,6 +234,7 @@ describe("SecurityIntegration", () => {
     fireEvent.change(screen.getByTestId("s1-site-map-s1-site-1"), {
       target: { value: breezeOrg.id },
     });
+    fireEvent.click(screen.getByTestId("s1-site-map-s1-site-1-save"));
 
     await waitFor(() => {
       expect(

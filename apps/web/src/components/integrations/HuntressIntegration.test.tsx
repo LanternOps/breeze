@@ -447,6 +447,7 @@ describe("HuntressIntegration", () => {
       screen.getByDisplayValue("Select organization"),
       breezeOrg.id,
     );
+    await user.click(screen.getByRole("button", { name: /^Save: / }));
 
     await waitFor(() => {
       expect(

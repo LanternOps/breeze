@@ -438,6 +438,21 @@
     "pax8Move": "{{name}}, {{from}} ile eşlenmiş. Abonelikleri hemen {{to}} kuruluşuna geçer. {{from}} sözleşme satırlarıyla bağlantılar kalır, ancak Breeze bunlar için artık miktar kaydetmez.",
     "pax8Unmap": "{{name}}, {{from}} ile eşlenmiş. Abonelikleri artık hiçbir kuruluşa ait olmaz. {{from}} sözleşme satırlarıyla bağlantılar kalır, ancak Breeze bunlar için artık miktar kaydetmez."
   },
+  "mappingDraft": {
+    "notSaved": "Kaydedilmedi",
+    "discard": "Vazgeç",
+    "saveFor": "Kaydet: {{name}}",
+    "discardFor": "Vazgeç: {{name}}",
+    "unmapFor": "Haritayı kaldır: {{name}}",
+    "leave": "Bir eşleme değişikliği kaydedilmedi. Bu sayfadan çıkılsın ve değişiklik atılsın mı?"
+  },
+  "webhookForm": {
+    "header": "Başlık {{number}}",
+    "headerKey": "Başlık {{number}}: anahtar",
+    "headerValue": "Başlık {{number}}: değer",
+    "removeHeader": "Başlık {{number}} öğesini kaldır",
+    "removeNamedHeader": "Başlık {{number}} öğesini kaldır: {{name}}"
+  },
   "huntressIntegration": {
     "disconnect": "Bağlantıyı kes",
     "disconnectTitle": "Huntress bağlantısı kesilsin mi?",

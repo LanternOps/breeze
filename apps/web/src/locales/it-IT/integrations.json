@@ -438,6 +438,21 @@
     "pax8Move": "{{name}} è mappata a {{from}}. I suoi abbonamenti passano subito a {{to}}. I collegamenti alle righe di contratto di {{from}} restano, ma Breeze non vi registra più quantità.",
     "pax8Unmap": "{{name}} è mappata a {{from}}. I suoi abbonamenti non apparterranno più ad alcuna organizzazione. I collegamenti alle righe di contratto di {{from}} restano, ma Breeze non vi registra più quantità."
   },
+  "mappingDraft": {
+    "notSaved": "Non salvato",
+    "discard": "Scarta",
+    "saveFor": "Salva: {{name}}",
+    "discardFor": "Scarta: {{name}}",
+    "unmapFor": "Rimuovi mappatura: {{name}}",
+    "leave": "Una mappatura non è salvata. Lasciare questa pagina e scartarla?"
+  },
+  "webhookForm": {
+    "header": "Header {{number}}",
+    "headerKey": "Header {{number}}: chiave",
+    "headerValue": "Header {{number}}: valore",
+    "removeHeader": "Rimuovi header {{number}}",
+    "removeNamedHeader": "Rimuovi header {{number}}: {{name}}"
+  },
   "huntressIntegration": {
     "disconnect": "Disconnetti",
     "disconnectTitle": "Disconnettere Huntress?",
