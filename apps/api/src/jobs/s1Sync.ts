@@ -88,6 +88,7 @@ interface IntegrationForSync {
   id: string;
   partnerId: string;
   managementUrl: string;
+  apiTokenEncrypted: string | null;
   isActive: boolean;
   lastSyncAt: Date | null;
   lastFullAgentSyncAt: Date | null;
@@ -383,6 +384,7 @@ async function lockIntegrationRow(integrationId: string) {
     .select({
       isActive: s1Integrations.isActive,
       managementUrl: s1Integrations.managementUrl,
+      apiTokenEncrypted: s1Integrations.apiTokenEncrypted,
       agentsReadConsole: s1Integrations.agentsReadConsole,
       agentListingStartedAt: s1Integrations.agentListingStartedAt,
       agentListingReadUntil: s1Integrations.agentListingReadUntil
@@ -768,12 +770,14 @@ async function syncAgentsForIntegration(
   }
 
   // Only onto the state this run read from: another run may have moved the listing on,
-  // and a disconnect or another console makes this answer say nothing about the next one.
+  // and a disconnect, another console or another token makes this answer say nothing about
+  // the next one.
   const currentListing = current?.agentsReadConsole === integration.managementUrl ? current : null;
   const sameTime = (a: Date | null | undefined, b: Date | null | undefined) => (a?.getTime() ?? null) === (b?.getTime() ?? null);
   const resumed = integration.agentsReadConsole === integration.managementUrl ? integration : null;
   const unchanged = current?.isActive === true
     && current.managementUrl === integration.managementUrl
+    && current.apiTokenEncrypted === integration.apiTokenEncrypted
     && sameTime(currentListing?.agentListingStartedAt, resumed?.agentListingStartedAt)
     && sameTime(currentListing?.agentListingReadUntil, resumed?.agentListingReadUntil);
   if (unchanged) {
@@ -789,27 +793,30 @@ async function syncAgentsForIntegration(
       }
       position.agentListingStartedAt = listing.startedAt;
       position.agentListingReadUntil = movesOn ? readUntil : listing.from;
+    } else if (listing && listed?.results.length === 0) {
+      // An empty answer is not trusted (revoked scope / wrong console would otherwise mark
+      // everything), also not in the middle of a listing: a read that goes on starts at the
+      // last agent it got, so that one should be there. List from the beginning again.
+      if (listing.from) console.warn(`[S1SyncJob] Agent listing of integration ${integration.id} came back empty where agents were left; it starts again`);
+      position.agentListingStartedAt = startedAt;
+      position.agentListingReadUntil = null;
     } else if (listing && listed) {
       // The end of the list. Reaching the listing's own start would not be enough: an
       // agent that changed before its turn came is behind it, and not gone.
       position.agentListingStartedAt = null;
       position.agentListingReadUntil = null;
-      // An empty listing is not trusted (revoked scope / wrong console would otherwise
-      // mark everything).
-      if (listing.from || listed.results.length > 0) {
-        position.lastFullAgentSyncAt = new Date();
-        await db
-          .update(s1Agents)
-          // Also unlink/clear so every other s1_agents reader (posture evidence, device
-          // read model, status summaries, action targeting) stops matching the row; a
-          // returning agent is re-linked by the upsert.
-          .set({ status: S1_AGENT_STATUS_ABSENT, deviceId: null, infected: false, threatCount: 0, updatedAt: new Date() })
-          .where(and(
-            eq(s1Agents.integrationId, integration.id),
-            sql`${s1Agents.status} IS DISTINCT FROM ${S1_AGENT_STATUS_ABSENT}`,
-            or(isNull(s1Agents.lastListedAt), lt(s1Agents.lastListedAt, listing.startedAt))
-          ));
-      }
+      position.lastFullAgentSyncAt = new Date();
+      await db
+        .update(s1Agents)
+        // Also unlink/clear so every other s1_agents reader (posture evidence, device
+        // read model, status summaries, action targeting) stops matching the row; a
+        // returning agent is re-linked by the upsert.
+        .set({ status: S1_AGENT_STATUS_ABSENT, deviceId: null, infected: false, threatCount: 0, updatedAt: new Date() })
+        .where(and(
+          eq(s1Agents.integrationId, integration.id),
+          sql`${s1Agents.status} IS DISTINCT FROM ${S1_AGENT_STATUS_ABSENT}`,
+          or(isNull(s1Agents.lastListedAt), lt(s1Agents.lastListedAt, listing.startedAt))
+        ));
     }
     await db.update(s1Integrations).set(position).where(eq(s1Integrations.id, integration.id));
   }

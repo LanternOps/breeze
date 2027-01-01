@@ -29,6 +29,8 @@ let fleet: Map<string, Date>;
 let siteOf: (id: string) => string;
 /** Runs after each answered agents page. */
 let afterPage: (() => void) | null;
+/** Awaited before each agents page is answered. */
+let beforePage: (() => Promise<void>) | null;
 const daysAgo = (days: number) => new Date(Date.now() - days * DAY);
 
 beforeEach(() => {
@@ -36,9 +38,11 @@ beforeEach(() => {
   fleet = new Map();
   siteOf = () => 'site-1';
   afterPage = null;
+  beforePage = null;
   safeFetchMock.mockReset().mockImplementation(async (input: string) => {
     const url = new URL(input);
     if (!url.pathname.endsWith('/agents')) return { ok: true, json: async () => ({ data: { sites: [] }, pagination: {} }) };
+    await beforePage?.();
     const since = url.searchParams.get('updatedAt__gte');
     const sign = url.searchParams.get('sortOrder') === 'asc' ? 1 : -1;
     const offset = Number(url.searchParams.get('cursor') ?? 0);
@@ -134,6 +138,40 @@ describe('a console with more agents than one run may read (#16037)', () => {
     expect((await stateOf(t.id)).lastSyncStatus).toBe('success');
   });
 
+  it('starts again when the console answers with nothing in the middle, and marks no agent absent', async () => {
+    const t = await seed();
+    tenAgents();
+    for (const id of ['a8', 'a9']) await addOld(t, id);
+    await run(t.id);
+    const all = fleet;
+    fleet = new Map(); // the token lost its access to the sites
+    await run(t.id);
+    expect(Object.values(await agentsOf(t.id))).not.toContain('absent');
+    expect(await stateOf(t.id)).toMatchObject({ lastFullAgentSyncAt: null, agentListingReadUntil: null });
+
+    fleet = all;
+    fleet.delete('a9');
+    for (let i = 0; i < 2; i++) await run(t.id);
+    expect((await stateOf(t.id)).lastFullAgentSyncAt).toBeNull();
+    await run(t.id);
+    expect((await stateOf(t.id)).lastFullAgentSyncAt).not.toBeNull();
+    expect(Object.entries(await agentsOf(t.id)).filter(([, status]) => status === 'absent')).toEqual([['a9', 'absent']]);
+  });
+
+  it('does not store a position read with a token that was replaced meanwhile', async () => {
+    const t = await seed();
+    tenAgents();
+    const other = encryptSecret('s1-token-2', { aad: 's1_integrations.api_token_encrypted' });
+    let replaced: Promise<unknown> = Promise.resolve();
+    afterPage = () => {
+      afterPage = null;
+      replaced = Promise.resolve(getTestDb().update(s1Integrations).set({ apiTokenEncrypted: other }).where(eq(s1Integrations.id, t.id)).execute());
+    };
+    await run(t.id);
+    await replaced;
+    expect(await stateOf(t.id)).toMatchObject({ agentListingStartedAt: null, agentListingReadUntil: null });
+  });
+
   it('starts again on another console', async () => {
     const t = await seed();
     tenAgents();
@@ -158,6 +196,11 @@ describe('a console with more agents than one run may read (#16037)', () => {
   it('two runs at the same time do not move the listing twice', async () => {
     const t = await seed();
     tenAgents();
+    // No page is answered before both runs have read the state.
+    let asked = 0;
+    let open = () => {};
+    const both = new Promise<void>((resolve) => { open = resolve; });
+    beforePage = () => { if (++asked === 2) open(); return both; };
     await Promise.all([run(t.id), run(t.id)]);
     expect((await stateOf(t.id)).agentListingReadUntil).toEqual(fleet.get('a3'));
     const rows = await getTestDb().select().from(s1Agents).where(and(eq(s1Agents.integrationId, t.id), eq(s1Agents.status, 'absent')));

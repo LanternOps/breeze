@@ -439,7 +439,8 @@ sentinelOneRoutes.post(
             name: body.name,
             managementUrl: body.managementUrl,
             isActive: true,
-            ...(encryptedToken ? { apiTokenEncrypted: encryptedToken } : {}),
+            // Another token may see other agents, so what was read with the old one does not count (#16037).
+            ...(encryptedToken ? { apiTokenEncrypted: encryptedToken, agentsReadConsole: null } : {}),
             updatedAt: now,
           })
           .where(and(eq(s1Integrations.id, existing.id), eq(s1Integrations.isActive, true)))
@@ -452,6 +453,7 @@ sentinelOneRoutes.post(
             name: body.name,
             managementUrl: body.managementUrl,
             apiTokenEncrypted: tokenForInsert,
+            agentsReadConsole: null,
             isActive: true,
             lastSyncStatus: null,
             lastSyncError: null,
