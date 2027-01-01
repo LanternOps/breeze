@@ -37,6 +37,7 @@ import type { AiAgentImpactDto, ImpactWeights } from '@breeze/shared';
 // ImpactPage, which renders this component.
 import type { ImpactChartRow } from './ImpactPage';
 import { countedRunsHref } from './runFilterQuery';
+import { claimSamePageHashClick } from '@/lib/samePageHashClick';
 import { useSiteLimit } from '@/lib/siteLimit';
 
 /** The day under a bar; the buckets are UTC days. */
@@ -407,7 +408,7 @@ export default function ImpactEstimateBand({
                 <td className="px-4 py-3 tabular-nums">{formatNumber(row.alertsJudged)}</td>
                 <td className="px-4 py-3 tabular-nums">
                   {rowTriagedHref
-                    ? <a href={rowTriagedHref} className="text-primary hover:underline">{formatNumber(row.ticketsTriaged)}</a>
+                    ? <a href={rowTriagedHref} onClick={(event) => claimSamePageHashClick(event)} className="text-primary hover:underline">{formatNumber(row.ticketsTriaged)}</a>
                     : formatNumber(row.ticketsTriaged)}
                 </td>
                 <td className="px-4 py-3 tabular-nums">

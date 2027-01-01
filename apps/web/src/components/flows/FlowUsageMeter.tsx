@@ -3,6 +3,7 @@ import '@/lib/i18n';
 import type { FlowAdmissionRefusal, FlowUsageDto } from '@breeze/shared';
 import { formatDate, formatDateTime, formatRelativeTime } from '@/lib/dateTimeFormat';
 import { formatNumber } from '@/lib/i18n/format';
+import { claimSamePageHashClick } from '@/lib/samePageHashClick';
 import { cn } from '@/lib/utils';
 
 type Level = 'ok' | 'high' | 'full';
@@ -55,7 +56,12 @@ export function FlowUsageMeter({ usage, orgId }: { usage: FlowUsageDto; orgId?: 
       </div>
       <Bar id="flow" label={t('usage.flowCap')} used={usage.flowRuns} cap={usage.flowCap} />
       <Bar id="owner" label={t('usage.ownerCap')} used={usage.ownerRuns} cap={usage.ownerCap} />
-      <a className="text-xs text-primary hover:underline" href={`/settings/flow-limits${orgId ? `#org=${encodeURIComponent(orgId)}` : ''}`} data-testid="flow-usage-limits-link">
+      <a
+        className="text-xs text-primary hover:underline"
+        href={`/settings/flow-limits${orgId ? `#org=${encodeURIComponent(orgId)}` : ''}`}
+        onClick={(event) => claimSamePageHashClick(event)}
+        data-testid="flow-usage-limits-link"
+      >
         {t('usage.limitsLink')}
       </a>
     </section>
