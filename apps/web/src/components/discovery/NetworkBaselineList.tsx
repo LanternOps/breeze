@@ -140,7 +140,7 @@ export default function NetworkBaselineList({
       columns={columns}
       defaultColumns={DEFAULT_COLUMNS}
       source={{
-        kind: 'static', rows: baselines, ...(cut ? {} : { whole: true as const }), supports, loading,
+        kind: 'static', rows: baselines, whole: !cut, supports, loading,
         matches: (baseline, { search }) => {
           const needle = search.trim().toLowerCase();
           return needle === '' || [baseline.subnet, siteNames.get(baseline.siteId) ?? ''].some((text) => text.toLowerCase().includes(needle));

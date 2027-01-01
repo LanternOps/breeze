@@ -187,7 +187,7 @@ export default function NetworkChangeList({
       columns={columns}
       defaultColumns={DEFAULT_COLUMNS}
       source={{
-        kind: 'static', rows: changes, ...(more ? {} : { whole: true as const }), supports, loading, error, onRetry,
+        kind: 'static', rows: changes, whole: !more, supports, loading, error, onRetry,
         // The server has filtered them, and put the newest first.
         matches: () => true,
       }}

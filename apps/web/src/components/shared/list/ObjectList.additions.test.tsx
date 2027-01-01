@@ -62,7 +62,7 @@ const matches = (row: Fruit, state: ListQueryState) => {
   const first = state.filter?.conditions[0];
   return (!first || !('field' in first) || row.kind === first.value) && row.name.includes(state.search);
 };
-const staticSource = (rows: Fruit[], more: { whole?: true; loading?: boolean } = {}) => ({ kind: 'static' as const, rows, supports, matches, ...more });
+const staticSource = (rows: Fruit[], more: { whole?: boolean; loading?: boolean } = {}) => ({ kind: 'static' as const, rows, supports, matches, ...more });
 
 function action(overrides: Partial<ObjectAction<Fruit, Query>> & { id: string }): ObjectAction<Fruit, Query> {
   return {
@@ -182,6 +182,7 @@ describe('ObjectList: a static source that is whole on purpose', () => {
   it.each([
     ['says nothing about a long one', { whole: true } as const, 0],
     ['warns about a long one that does not say so', {}, 1],
+    ['warns about a long one that says it is not whole', { whole: false }, 1],
   ])('%s', (_name, more, times) => {
     const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
     renderList({ source: staticSource(fruits(1500), more) });
