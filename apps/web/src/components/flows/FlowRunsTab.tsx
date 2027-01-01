@@ -5,6 +5,7 @@ import type { FlowRunStatus, FlowRunSummaryDto } from '@breeze/shared';
 import { useJwtClaims } from '@/lib/authScope';
 import { formatDateTime } from '@/lib/dateTimeFormat';
 import { useOrgStore } from '../../stores/orgStore';
+import { OrgName } from '../scripts/ScriptScope';
 import { ListShownFooter } from '../billing/shared/ListShownFooter';
 import { UnreadableFilterState } from '../shared/filter/UnreadableFilterState';
 import { ResponsiveTable, DataCard } from '../shared/ResponsiveTable';
@@ -66,7 +67,11 @@ export function FlowRunsTab({ flowId, ownerScope }: { flowId: string; ownerScope
   const showingAll = allOrgs && !ownOrgOnly;
   const canSwitch = showingAll || (jwt.status === 'resolved' && !ownOrgOnly && organizations.length > 1);
   const knownOrg = (id: string | null) => organizations.find((o) => o.id === id)?.name;
-  const orgName = (id: string) => knownOrg(id) ?? (orgsPending ? <MissingValue reason="unknown" /> : id);
+  const orgName = (id: string) => {
+    const name = knownOrg(id);
+    if (name) return <OrgName orgId={id} name={name} />;
+    return orgsPending ? <MissingValue reason="unknown" /> : id;
+  };
   const headerOrg = knownOrg(headerOrgId);
   const chip = (r: FlowRunSummaryDto, testId = true) => (
     <span className={statusChipClass(r.status)} data-testid={testId ? `flow-run-status-${r.id}` : undefined}>

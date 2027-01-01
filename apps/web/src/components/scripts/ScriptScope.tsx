@@ -8,6 +8,10 @@ type ScriptScopeProps = {
   orgId: string | null;
   partnerId: string | null;
   isSystem: boolean;
+  /** The name where the caller has it; else it is looked up. */
+  orgName?: string;
+  /** On the badge: per row in a list. */
+  testId?: string;
 };
 
 export function useOrgName(orgId: string | null | undefined): string | undefined {
@@ -27,11 +31,11 @@ export function OrgName({ orgId, name }: { orgId: string; name: string }) {
   return useOpensOrganizations() ? <EntityLink kind="org" id={orgId} name={name} /> : <>{name}</>;
 }
 
-/** Whose script it is. The badge of one organization leads to its record. */
-export function ScriptScope({ orgId, partnerId, isSystem }: ScriptScopeProps) {
-  const orgName = useOrgName(orgId);
+/** Whose script or flow it is. The badge of one organization leads to its record. */
+export function ScriptScope({ orgId, partnerId, isSystem, orgName, testId }: ScriptScopeProps) {
+  const knownName = useOrgName(orgId);
   const opensOrgs = useOpensOrganizations();
-  const badge = <ScopeBadge orgId={orgId} partnerId={partnerId} isSystem={isSystem} orgName={orgName} />;
+  const badge = <ScopeBadge orgId={orgId} partnerId={partnerId} isSystem={isSystem} orgName={orgName ?? knownName} testId={testId} />;
   if (isSystem || !orgId || !opensOrgs) return badge;
   return (
     <a

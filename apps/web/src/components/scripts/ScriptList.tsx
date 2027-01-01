@@ -7,7 +7,6 @@ import { formatDate } from '../../lib/dateTimeFormat';
 import { usePermissions } from '../../lib/permissions';
 import { scriptExecutionsHref } from '../../lib/deviceScriptsLink';
 import { useOrgScope } from '../../hooks/useOrgScope';
-import { ScopeBadge } from '../shared/ScopeBadge';
 import { ENTITY_LINK_CLASS, EntityLink } from '../shared/EntityLink';
 import { ObjectList } from '../shared/list';
 import type { ListColumn, ListSource } from '../shared/list/types';
@@ -15,6 +14,7 @@ import type { LoadError } from '../shared/states';
 import ScriptFilterBar from './ScriptFilterBar';
 import { matchesScriptList, SCRIPT_LEGACY_KEYS, scriptFilterSupports } from './scriptFilterQuery';
 import { useScriptListActions } from './scriptListActions';
+import { ScriptScope } from './ScriptScope';
 import { CHIP_TONE } from '../shared/chipTones';
 
 export type { ScriptLanguage, OSType } from '@breeze/shared';
@@ -194,7 +194,7 @@ export default function ScriptList({
             <div className="flex flex-wrap items-center gap-x-1.5 gap-y-1">
               <EntityLink kind="script" id={s.id} name={s.name} className="text-sm font-medium" testId={`script-name-${s.id}`} />
               {oneOrg && hasOwner(s) && (
-                <ScopeBadge
+                <ScriptScope
                   orgId={s.orgId ?? null}
                   partnerId={s.partnerId ?? null}
                   isSystem={s.isSystem ?? false}
@@ -220,7 +220,7 @@ export default function ScriptList({
         available: ({ scope }) => scope === 'all',
         exportValue: ownerName,
         cell: (s) => hasOwner(s) && (
-          <ScopeBadge
+          <ScriptScope
             orgId={s.orgId ?? null}
             partnerId={s.partnerId ?? null}
             isSystem={s.isSystem ?? false}
