@@ -150,7 +150,7 @@ describe.each(WRITERS)('%s and a policy with both kinds of entry', (_name, save)
     }
 
     expect((await add()).ok).toBe(true);
-    expect(await storedRules(policyId)).toEqual({ ...BLOCKLIST, approved: [...BLOCKLIST.approved!, { name: 'Example Editor' }] });
+    expect(await storedRules(policyId)).toEqual({ ...BLOCKLIST, allowUnknown: false, approved: [...BLOCKLIST.approved!, { name: 'Example Editor' }] });
   });
 });
 

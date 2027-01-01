@@ -350,7 +350,7 @@ describe('manage_software_inventory', () => {
     h.select.mockImplementationOnce(() => chain([{ id: 'user-1' }]));
     h.approve.mockResolvedValue({ status: 409, body: { error: 'Some servers.', code: 'SOFTWARE_LIST_ANSWERS_NOT_READY' } });
     const out = await run('manage_software_inventory', { action: 'approve', softwareName: 'Firefox' });
-    expect(out).toMatchObject({ error: 'Some servers.', code: 'SOFTWARE_LIST_ANSWERS_NOT_READY' });
+    expect(out).toMatchObject({ error: 'Nothing was saved.', code: 'SOFTWARE_LIST_ANSWERS_NOT_READY' });
     expect(JSON.stringify(out)).toContain('do not repeat the call before a few minutes');
   });
 

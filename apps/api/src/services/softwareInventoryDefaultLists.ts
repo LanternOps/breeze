@@ -788,7 +788,9 @@ export type DefaultListChangeResult =
  *
  * Before the first write the running servers are asked a second time, if the
  * change fills `approved` or `denied` (softwareListAnswersReady.ts). `notReady`
- * is the refusal of the first time, when there was one: it stands.
+ * is the refusal of the first time, when there was one: it stands. When the
+ * lists needed no array then and need one now, this answer alone decides: it is
+ * the later one. It comes before the permissions, as the first one does.
  */
 export async function applyDefaultListChange(
   tx: DefaultListTx,

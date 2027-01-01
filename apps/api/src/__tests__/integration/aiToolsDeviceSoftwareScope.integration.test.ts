@@ -27,7 +27,7 @@ vi.mock('../../services/serverFeatures', async (importOriginal) => ({
   ...(await importOriginal<typeof import('../../services/serverFeatures')>()),
   serverFeatureReady: vi.fn(async () => ({ ok: true })),
 }));
-import { and, eq, inArray } from 'drizzle-orm';
+import { and, eq, inArray, sql } from 'drizzle-orm';
 
 import type { DbAccessContext } from '../../db';
 import { withDbAccessContext } from '../../db';

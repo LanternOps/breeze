@@ -254,6 +254,6 @@ describe('two names that only lower case joins', () => {
     });
     expect(res.status).toBe(200);
     const [row] = await getTestDb().select({ rules: softwarePolicies.rules }).from(softwarePolicies).where(eq(softwarePolicies.id, listId));
-    expect(row!.rules).toEqual({ software: [other] });
+    expect(row!.rules).toEqual({ software: [other], approved: [{ name: 'Kiosk Tool', vendor: APP.vendor }] });
   });
 });
