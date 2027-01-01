@@ -1877,6 +1877,7 @@
       "partner_name": "Nombre de la empresa",
       "portal_url": "URL del portal",
       "email_only_hint": "Aviso solo por correo",
+      "reply_hint": "Aviso para responder por correo",
       "resolution_note": "Nota de resolución",
       "quote_number": "Número de cotización",
       "quote_title": "Título de la propuesta",

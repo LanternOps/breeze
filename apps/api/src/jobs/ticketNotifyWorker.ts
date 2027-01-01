@@ -209,6 +209,10 @@ export function buildAssigneeEmailHtml(
 }
 
 const EMAIL_ONLY_HINT = 'If you do not have a portal account, reply to this email instead.';
+// The {{reply_hint}} of each mail that has one. Filled only where replyRoute says an answer arrives.
+const COMMENT_REPLY_HINT = 'You can also reply to this email.';
+const AUTORESPONSE_REPLY_HINT = 'Reply to this email to add more detail; our team will follow up.';
+const mergedReplyHint = (survivorNumber: string): string => `Reply to this email to add more detail; it goes to ${survivorNumber}.`;
 
 type TicketRow = NonNullable<Awaited<ReturnType<typeof getTicket>>>;
 
@@ -330,7 +334,9 @@ async function composeLaidOutRequesterMail(
       partner_name: partner.name,
       portal_url: href,
       email_only_hint: route.arrives && !hasPortalUser ? EMAIL_ONLY_HINT : '',
-      ...(id === 'ticket_resolved' ? { resolution_note: ticket.resolutionNote ?? '' } : {}),
+      ...(id === 'ticket_resolved'
+        ? { resolution_note: ticket.resolutionNote ?? '' }
+        : { reply_hint: route.arrives ? COMMENT_REPLY_HINT : '' }),
     },
     ctaUrl: href || undefined,
     brandName: partner.name,
@@ -743,6 +749,7 @@ async function collectMergeNotifications(
       portal_url: href,
       email_only_hint: route.arrives && !hasPortalUser ? EMAIL_ONLY_HINT : '',
       merged_into_number: customerTicketNumber(survivor),
+      reply_hint: route.arrives ? mergedReplyHint(customerTicketNumber(survivor)) : '',
     },
     ctaUrl: href || undefined,
     brandName: partner.name,
@@ -809,7 +816,12 @@ async function collectAutoresponse(
   if (!ticket) {
     throw new Error(`Ticket not found (likely uncommitted): ${event.ticketId}`);
   }
+  // Customer-facing: route the autoresponse through the partner's M365 mailbox when
+  // connected (Graph manages threading; the SMTP Auto-Submitted/Message-ID headers
+  // are only used on the EmailService fallback path).
+  const graphMailbox = (await resolveOutboundMailbox(ticket.id, ticket.partnerId)) ?? undefined;
   const partner = await loadPartnerMailBits(ticket.partnerId);
+  const route = replyRoute(partner, graphMailbox !== undefined);
   const orgName = ticket.orgId ? await getOrgName(ticket.orgId) : '';
 
   const tpl = renderPartnerEmail({
@@ -826,6 +838,7 @@ async function collectAutoresponse(
       requester_email: event.payload.to,
       org_name: orgName,
       partner_name: partner.name,
+      reply_hint: route.arrives ? AUTORESPONSE_REPLY_HINT : '',
     },
     brandName: partner.name,
     ticketNumber: customerTicketNumber(ticket),
@@ -836,16 +849,11 @@ async function collectAutoresponse(
   const anchor = ticketThreadAnchor(ticket.id);
   if (anchor) headers['Message-ID'] = anchor;
 
-  // Customer-facing: route the autoresponse through the partner's M365 mailbox when
-  // connected (Graph manages threading; the SMTP Auto-Submitted/Message-ID headers
-  // are only used on the EmailService fallback path).
-  const graphMailbox = (await resolveOutboundMailbox(ticket.id, ticket.partnerId)) ?? undefined;
-
   return [{
     to: event.payload.to,
     subject: tpl.subject,
     html: tpl.html,
-    replyTo: partner.replyTo,
+    replyTo: route.replyTo,
     headers,
     bestEffort: true,
     graphMailbox,

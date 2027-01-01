@@ -928,7 +928,7 @@ describe('handleTicketEvent', () => {
 // Whether an answer arrives is one decision for every mail to a requester
 // (replyRoute). Each mail is sent in each way a company can take mail.
 describe('a mail to the requester asks for an answer only where one arrives', () => {
-  const ASKS = /reply to this email instead/i;
+  const ASKS = /reply to this email/i;
   const BREEZE = 'acme@tickets.example.com';
   const MAILBOX = { tenantId: 'x', mailbox: 'support@example.com', originalMessageId: null };
   const TICKET_ROW = {
@@ -941,6 +941,7 @@ describe('a mail to the requester asks for an answer only where one arrives', ()
     ticket_resolved: { rows: [TICKET_ROW], event: { type: 'ticket.status_changed', payload: { from: 'open', to: 'resolved' } } },
     // Never leaves from the connected mailbox, so that mailbox does not take its answer.
     ticket_merged: { rows: [TICKET_ROW, SOURCE_ROW], event: { type: 'ticket.merged', payload: { sourceTicketId: 't-2', targetTicketId: 't-1', notifyRequester: true } } },
+    ticket_autoresponse: { rows: [TICKET_ROW], event: { type: 'ticket.autoresponse', payload: { to: 'jane@example.com', internalNumber: 'T-2026-0001', subject: 'printer down' } } },
   } as const;
   type Mail = keyof typeof MAILS;
 
@@ -988,7 +989,36 @@ describe('a mail to the requester asks for an answer only where one arrives', ()
       const sent = await send(mail, { ticketing: { inbound: { enabled } } });
       expect(ASKS.test(sent.html)).toBe(asks === 'from the mailbox' ? mail !== 'ticket_merged' : asks);
       expect(sent.replyTo).toBe(replyTo);
+      expect(sent.html).not.toMatch(/\{\{|<p[^>]*>\s*<\/p>/);
     });
+  });
+
+  it('asks in the words each mail always had', async () => {
+    const words = {
+      ticket_comment_notification: 'You can also reply to this email.',
+      ticket_resolved: 'If you do not have a portal account, reply to this email instead.',
+      ticket_merged: 'Reply to this email to add more detail; it goes to T-2026-0001.',
+      ticket_autoresponse: 'Reply to this email to add more detail; our team will follow up.',
+    } satisfies Record<Mail, string>;
+    for (const mail of Object.keys(MAILS) as Mail[]) {
+      vi.clearAllMocks();
+      expect((await send(mail, {})).html, mail).toContain(words[mail]);
+    }
+  });
+
+  it.each(Object.keys(MAILS) as Mail[])('%s: a text the company wrote itself keeps its words, and can use the sentence', async (mail) => {
+    const html = '<p>Our own words. You can also reply to this email.</p><p>[{{reply_hint}}]</p>';
+    const settings = (enabled: boolean) => ({
+      ticketing: { inbound: { enabled } },
+      emailTemplates: { [mail]: { subject: null, heading: null, buttonLabel: null, html } },
+    });
+    const off = (await send(mail, settings(false))).html;
+    expect(off).toContain('Our own words. You can also reply to this email.');
+    expect(off).toContain('[]');
+    vi.clearAllMocks();
+    const on = (await send(mail, settings(true))).html;
+    expect(on).toContain('Our own words. You can also reply to this email.');
+    expect(on.includes('[]')).toBe(mail === 'ticket_resolved');
   });
 });
 
