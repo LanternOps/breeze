@@ -124,22 +124,101 @@ describe('one list', () => {
     expect(screen.queryByText('Old script')).toBeNull();
   });
 
-  it('an older answer does not replace a newer one', async () => {
+  it.each(LISTS)('on %s an older answer that comes after a newer one is dropped', async (_where, show) => {
+    rows = [run('a', running)];
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    await show();
+    const answer = fetchMock.getMockImplementation()!;
+    const isList = (url: string) => url === '/devices/d1/scripts' || url.startsWith('/scripts/s1/executions?');
+    const late: Array<() => void> = [];
+    fetchMock.mockImplementation(async (url: string, init?: never) => {
+      const response = await answer(url, init);
+      if (isList(url) && late.length === 0) await new Promise<void>((resolve) => { late.push(resolve); });
+      return response;
+    });
+    // The poll asks, and its answer takes long.
+    await act(async () => { await vi.advanceTimersByTimeAsync(2_500); });
+    expect(late).toHaveLength(1);
+    // A stop reads the list again meanwhile, and that answer comes first.
+    choose('a', 'Stop');
+    const button = await screen.findByTestId('confirm-stop');
+    rows = [run('a', { status: 'cancelled' })];
+    fireEvent.click(button);
+    await waitFor(() => expect(row('a')).toHaveTextContent('Cancelled'));
+    await act(async () => { late[0]!(); });
+    expect(row('a')).toHaveTextContent('Cancelled');
+  });
+
+  it.each(LISTS)('on %s a list that cannot be read after a stop is asked for now and then, not without end', async (_where, show) => {
+    rows = [run('a', running)];
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    await show();
+    const answer = fetchMock.getMockImplementation()!;
+    let reads = 0;
+    fetchMock.mockImplementation(async (url: string, init?: never) => {
+      if (url !== '/devices/d1/scripts' && !url.startsWith('/scripts/s1/executions?')) return answer(url, init);
+      reads += 1;
+      return json({ error: 'x' }, 500);
+    });
+    choose('a', 'Stop');
+    fireEvent.click(await screen.findByTestId('confirm-stop'));
+    await waitFor(() => expect(reads).toBeGreaterThan(0));
+    for (let i = 0; i < 12; i += 1) await act(async () => { await vi.advanceTimersByTimeAsync(500); });
+    expect(reads).toBeGreaterThanOrEqual(2);
+    expect(reads).toBeLessThanOrEqual(5);
+  });
+});
+
+describe('the Scripts tab of a device', () => {
+  it('says that it refreshes, and takes one Refresh at a time', async () => {
     await showDevice();
     const answer = fetchMock.getMockImplementation()!;
-    let late!: () => void;
-    fetchMock.mockImplementationOnce(async () => {
-      await new Promise<void>((resolve) => { late = resolve; });
-      return json({ data: [run('a', { status: 'failed' })] });
+    let go!: () => void;
+    fetchMock.mockImplementation(async (url: string, init?: never) => {
+      if (url === '/devices/d1/scripts') await new Promise<void>((resolve) => { go = resolve; });
+      return answer(url, init);
     });
     fireEvent.click(screen.getByRole('button', { name: 'Refresh' }));
-    fetchMock.mockImplementation(answer);
-    rows = [run('a', { status: 'timeout' })];
-    // Another read that is asked for meanwhile: the one after a stop, a start or the poll.
+    expect(await screen.findByRole('button', { name: 'Refreshing...' })).toBeDisabled();
+    await act(async () => { go(); });
+    expect(screen.getByRole('button', { name: 'Refresh' })).toBeEnabled();
+  });
+
+  it('keeps the error on screen when the runs were never read, until Retry', async () => {
     vi.useFakeTimers({ shouldAdvanceTime: true });
-    await act(async () => { late(); });
-    fireEvent.click(screen.getByRole('button', { name: /Refresh/ }));
-    await waitFor(() => expect(row('a')).toHaveTextContent('Timeout'));
+    const answer = fetchMock.getMockImplementation()!;
+    fetchMock.mockImplementation(async () => json({ error: 'x' }, 500));
+    render(device());
+    await screen.findByTestId('device-script-runs-state-error');
+    const before = fetchMock.mock.calls.length;
+    for (let i = 0; i < 25; i += 1) await act(async () => { await vi.advanceTimersByTimeAsync(1_000); });
+    expect(fetchMock.mock.calls).toHaveLength(before);
+    fetchMock.mockImplementation(answer);
+    fireEvent.click(screen.getByTestId('device-script-runs-state-retry'));
+    expect(await screen.findByRole('table')).toBeInTheDocument();
+  });
+
+  it('opens the run dialog of the script chosen last, whichever answer comes last', async () => {
+    rows = [run('a'), run('b', { scriptId: 's2', scriptName: 'Patch Report' })];
+    await showDevice();
+    const answer = fetchMock.getMockImplementation()!;
+    const answers: Record<string, () => void> = {};
+    fetchMock.mockImplementation((url: string, init?: never) => {
+      if (url !== '/scripts/s1' && url !== '/scripts/s2') return answer(url, init);
+      const name = url === '/scripts/s1' ? 'Disk Cleanup' : 'Patch Report';
+      return new Promise<Response>((resolve) => {
+        answers[name] = () => resolve(json({ id: url.slice(9), name, language: 'bash', category: 'Care', osTypes: ['linux'], status: 'active' }));
+      });
+    });
+    choose('a', 'Run again');
+    await waitFor(() => expect(answers['Disk Cleanup']).toBeDefined());
+    choose('b', 'Run again');
+    await waitFor(() => expect(answers['Patch Report']).toBeDefined());
+    await act(async () => { answers['Patch Report']!(); });
+    expect(await screen.findByRole('dialog')).toHaveTextContent('Patch Report');
+    await act(async () => { answers['Disk Cleanup']!(); });
+    expect(screen.getByRole('dialog')).toHaveTextContent('Patch Report');
+    expect(screen.getByRole('dialog')).not.toHaveTextContent('Disk Cleanup');
   });
 });
 

@@ -1,4 +1,4 @@
-import { useCallback, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { ChevronDown, ChevronRight, RefreshCw, Terminal } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 import '../../lib/i18n';
@@ -142,7 +142,8 @@ function DeviceScriptRuns({ deviceId, deviceName, orgId, timezone, highlightExec
   const stop = useStopRuns({ listOf: 'device', orgId, newest: runs, onStopped: reload });
 
   const active = [...runs, ...(details.run ? [details.run] : [])].some((run) => run.status === 'running' || run.status === 'cancelling');
-  useQuietPoll({ active: true, busy: read.loading, everyMs: active ? ACTIVE_POLL_MS : POLL_MS, read: reload });
+  // Runs that were never read have their Retry; the poll would take it away each time.
+  useQuietPoll({ active: read.data !== null, busy: read.loading, everyMs: active ? ACTIVE_POLL_MS : POLL_MS, read: reload });
 
   // #5022 W02 — resolves one execution's authorized AI origin summary on
   // demand (the chip calls this once, when opened). Read-only, so no
@@ -209,15 +210,21 @@ function DeviceScriptRuns({ deviceId, deviceName, orgId, timezone, highlightExec
   // (osTypes/runAs/parameters) so ScriptExecutionModal has what it needs, then
   // open it pre-filled with this device and the execution's runtime values.
   const [runAgain, setRunAgain] = useState<{ script: ScriptWithDetails; parameters: ScriptRunParameters } | null>(null);
+  // The script chosen last: a slower answer for one chosen before must not take its place.
+  const runAgainAsked = useRef(0);
   const handleRunAgain = async (run: ScriptExecution) => {
     closeDetails();
+    runAgainAsked.current += 1;
+    const asked = runAgainAsked.current;
     try {
       const response = await recordFetch(`/scripts/${run.scriptId}`);
       if (!response.ok) throw new Error(`reading the script answered ${response.status}`);
       const data = await response.json();
+      if (asked !== runAgainAsked.current) return;
       setRunAgain({ script: data.script ?? data, parameters: run.parameters ?? {} });
     } catch (err) {
       console.warn('[scripts] could not read the script to run it again', err);
+      if (asked !== runAgainAsked.current) return;
       showToast({ type: 'error', message: tScripts('scriptExecutionsPage.errors.fetchScript') });
     }
   };
@@ -244,7 +251,7 @@ function DeviceScriptRuns({ deviceId, deviceName, orgId, timezone, highlightExec
   };
 
   const [refreshAsked, setRefreshAsked] = useState(false);
-  if (refreshAsked && !read.loading) setRefreshAsked(false);
+  useEffect(() => { if (!read.loading) setRefreshAsked(false); }, [read.loading]);
   const isLatest = view === 'latest';
 
   return (

@@ -155,7 +155,7 @@ export function shortRunTime(value: string, t: TFunction<'scripts'>, timezone?: 
   const now = Date.now();
   if (day(date) === day(new Date(now))) return formatUserTime(date, clock);
   if (day(date) === day(new Date(now - 86_400_000))) {
-    return t('executionHistory.relativeTime.yesterday', { time: formatUserTime(date, clock) });
+    return t('scripts:executionHistory.relativeTime.yesterday', { time: formatUserTime(date, clock) });
   }
   return formatUserDateTime(date, { month: 'short', day: 'numeric', ...clock });
 }

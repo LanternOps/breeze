@@ -75,7 +75,8 @@ export function useScriptRuns(scriptId: string, status: ExecutionStatusFilter, o
 
   // `wanted` counts what changed here (a stop, a start): a read that began before it does not show it.
   const wanted = useRef(0);
-  const [seen, setSeen] = useState(0);
+  // Up to where a read was made for it. One that failed is not made again at once: the poll does that.
+  const tried = useRef(0);
   const [behind, setBehind] = useState(false);
   const refresh = useCallback(() => {
     wanted.current += 1;
@@ -95,6 +96,7 @@ export function useScriptRuns(scriptId: string, status: ExecutionStatusFilter, o
   shownRef.current = shown;
   const load = useCallback(async ({ path }: RunsQuery, signal: AbortSignal): Promise<Page<ScriptExecution>> => {
     const began = wanted.current;
+    tried.current = began;
     if (askedPath.current !== path) {
       askedPath.current = path;
       setClosedPath(null);
@@ -114,7 +116,6 @@ export function useScriptRuns(scriptId: string, status: ExecutionStatusFilter, o
       // The list asked for other rows meanwhile: this answer is for nobody.
       if (!signal.aborted) {
         setShown({ path, rows, total });
-        setSeen(began);
         if (began === wanted.current) setBehind(false);
         if (rows.length > 0) setHadRuns(true);
         const count = counted.current;
@@ -137,8 +138,8 @@ export function useScriptRuns(scriptId: string, status: ExecutionStatusFilter, o
   const busy = reading > 0;
   // What was asked for while the list read another page is read after it.
   useEffect(() => {
-    if (!busy && shownRef.current && seen < wanted.current) readAgain();
-  }, [busy, seen, readAgain]);
+    if (!busy && shownRef.current && tried.current < wanted.current) readAgain();
+  }, [busy, readAgain]);
 
   const source = useMemo<ListSource<ScriptExecution, RunsQuery>>(() => ({
     kind: 'server',
