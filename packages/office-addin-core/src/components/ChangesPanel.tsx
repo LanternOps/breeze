@@ -2,8 +2,8 @@
  * "Changes applied" log — the client-facing record of what the assistant did to
  * the open document, newest-first. Opened from the pane header (mirrors
  * HistoryPanel). Revertible writes (write_range / insert_formula, where a real
- * before-grid was captured) show an "Undo" button that re-writes the original
- * values; summary-only mutations (create sheet/table/chart/pivot, format, clear,
+ * before-grid was captured) show an "Undo" button that puts back what was in the
+ * cells, formulas included; summary-only mutations (create sheet/table/chart/pivot, format, clear,
  * sort) are listed as applied-but-not-revertible. A reverted change shows its
  * reverted state and can't be undone again.
  *
@@ -95,7 +95,7 @@ export function ChangesPanel({
                   </span>
                 )}
                 {!c.reverted && c.revertError && (
-                  <div className="mt-1 text-xs text-red-700" data-testid={`change-revert-error-${c.id}`}>
+                  <div role="alert" className="mt-1 text-xs text-red-700" data-testid={`change-revert-error-${c.id}`}>
                     {c.revertError}
                   </div>
                 )}

@@ -49,6 +49,8 @@ describe('ChangesPanel', () => {
       />,
     );
     expect(getByTestId('change-revert-error-chg-1').textContent).toContain('no longer exists');
+    // Undo asks or refuses here: a screen reader has to hear it without going there.
+    expect(getByTestId('change-revert-error-chg-1').getAttribute('role')).toBe('alert');
   });
 
   it('calls onRevert with the change id when Undo is clicked', () => {
