@@ -210,7 +210,8 @@ export default function FixPickerModal({ finding, onClose, onRunStarted }: FixPi
       setStep('result');
     } catch (err) {
       const runId = runIdFromFailure(err);
-      if (runId) {
+      // As above: once this picker is gone, its run opens over nothing else. The failure is still said.
+      if (runId && mounted.current) {
         // 502: the run was committed and then marked failed because dispatch
         // could not be enqueued. Land on it — a toast alone would leave the
         // operator believing nothing happened.

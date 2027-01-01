@@ -658,6 +658,22 @@ describe('FixPickerModal — step 3 confirm + dispatch', () => {
     await waitFor(() => expect(onRunStarted).toHaveBeenCalledWith(RUN_ID));
   });
 
+  it.each(['closed', 'opened for another finding'])('a late failure that names a run opens nothing once the picker was %s', async (how) => {
+    let refuse!: (err: unknown) => void;
+    remediateFindingMock.mockImplementation(() => new Promise((_, reject) => { refuse = reject; }));
+    const onRunStarted = vi.fn();
+    const picker = (id: string) => <FixPickerModal key={id} finding={detail({ id })} onClose={vi.fn()} onRunStarted={onRunStarted} />;
+    const view = render(picker(FINDING_ID));
+    advanceToConfirm();
+    fireEvent.click(screen.getByTestId('fix-picker-confirm'));
+    if (how === 'closed') view.unmount();
+    else view.rerender(picker('another-finding'));
+    await act(async () => refuse(new ActionError('Failed to enqueue remediation dispatch', 502, undefined, { runId: RUN_ID })));
+    expect(onRunStarted).not.toHaveBeenCalled();
+    // It did not work: that is still said.
+    expect(handleActionErrorMock).toHaveBeenCalled();
+  });
+
   it('keeps the modal open and surfaces a runId-less failure', async () => {
     remediateFindingMock.mockRejectedValue(new ActionError('Access denied', 403, undefined, {
       error: 'Access denied',
