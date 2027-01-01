@@ -279,10 +279,16 @@ describe('ruleListSaveRefusal', () => {
     expect(ruleListSaveRefusal(allowlist(stored), next, 'allowlist')?.body.code).toBe('SOFTWARE_TITLE_REQUIRED');
   });
 
-  it('refuses a new entry before anything about its content', () => {
-    expect(ruleListSaveRefusal(allowlist({ software: pair.software }), pair, 'allowlist'))
-      .toEqual({ status: 409, body: { error: 'This version cannot store this answer yet.', code: 'SOFTWARE_ANSWER_NOT_STORABLE' } });
-    expect(ruleListSaveRefusal(null, { software: [], denied: [{ name: 'A' }] }, 'allowlist')?.body.code).toBe('SOFTWARE_ANSWER_NOT_STORABLE');
+  it('refuses a new entry while an older server runs, and accepts it otherwise', () => {
+    const notReady = { status: 409 as const, body: { error: 'Some servers', code: 'SOFTWARE_LIST_ANSWERS_NOT_READY' as const } };
+    const denied = { software: [], denied: [{ name: 'A' }] };
+    expect(ruleListSaveRefusal(null, denied, 'allowlist', notReady)).toEqual(notReady);
+    expect(ruleListSaveRefusal(null, denied, 'allowlist')).toBeNull();
+    // Kept, or taken out: never refused for the servers.
+    expect(ruleListSaveRefusal(allowlist(denied), denied, 'allowlist', notReady)).toBeNull();
+    expect(ruleListSaveRefusal(allowlist(denied), { software: [] }, 'allowlist', notReady)).toBeNull();
+    // Waiting does not help a pair that no server stores, so that is said first.
+    expect(ruleListSaveRefusal(allowlist({ software: pair.software }), pair, 'allowlist', notReady)?.body.code).toBe('SOFTWARE_TITLE_REQUIRED');
   });
 
   it('refuses a list and a rule option that the mode does not have', () => {

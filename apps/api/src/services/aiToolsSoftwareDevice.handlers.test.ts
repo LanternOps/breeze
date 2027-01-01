@@ -339,12 +339,19 @@ describe('manage_software_inventory', () => {
   });
 
   it.each([
-    ['SOFTWARE_ANSWER_NOT_STORABLE', {}],
     ['SOFTWARE_DEFAULT_LIST_OFF', { lists: ['Default Allowlist'] }],
   ])('an approve that no list can hold keeps its code for the model: %s', async (code, details) => {
     h.select.mockImplementationOnce(() => chain([{ id: 'user-1' }]));
     h.approve.mockResolvedValue({ status: 409, body: { error: 'Nothing was saved.', code, ...details } });
     expect(await run('manage_software_inventory', { action: 'approve', softwareName: 'Firefox' })).toEqual({ error: 'Nothing was saved.', code, ...details });
+  });
+
+  it('an answer that cannot be stored yet keeps its code, and tells the model to wait', async () => {
+    h.select.mockImplementationOnce(() => chain([{ id: 'user-1' }]));
+    h.approve.mockResolvedValue({ status: 409, body: { error: 'Some servers.', code: 'SOFTWARE_LIST_ANSWERS_NOT_READY' } });
+    const out = await run('manage_software_inventory', { action: 'approve', softwareName: 'Firefox' });
+    expect(out).toMatchObject({ error: 'Nothing was saved.', code: 'SOFTWARE_LIST_ANSWERS_NOT_READY' });
+    expect(JSON.stringify(out)).toContain('do not repeat the call before a few minutes');
   });
 
   it('#9635: a would-not-apply refusal keeps its code, winners and sameMode for the model', async () => {

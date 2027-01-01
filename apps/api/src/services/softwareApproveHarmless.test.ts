@@ -8,7 +8,7 @@
  * the evaluator, the service rules, the install decision and the uninstall
  * arming, once with the real plan of an inventory Approve in front
  * (`planned`), and once with the rule sets written by hand as the spec says
- * (`byHand`): the plan does not fill `approved` yet, and wave A10 changes that.
+ * (`byHand`).
  */
 import { describe, expect, it, vi } from 'vitest';
 
@@ -115,7 +115,8 @@ function planned({ policy, rules }: World, title: Title): SoftwarePolicyRulesDef
     ...policy, id: 'list', rules, name: policy.mode === 'blocklist' ? DEFAULT_BLOCKLIST_NAME : DEFAULT_ALLOWLIST_NAME,
   } as DefaultListRow;
   const plan = planDefaultListChange({ action: 'approve', rows: [row], titles: [title] });
-  expect(plan.create).toBeNull();
+  // An audit policy under the name is no default list: the answer then goes on a new list that is linked to nothing.
+  expect(plan.create).toEqual(policy.mode === 'audit' ? { software: [], approved: [expect.objectContaining({ name: title.name })] } : null);
   return (plan.changed.get('list') as SoftwarePolicyRulesDefinition | undefined) ?? rules;
 }
 

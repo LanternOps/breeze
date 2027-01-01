@@ -1169,6 +1169,10 @@ async function admitRemediateDeviceInstall(
     errors: 0,
   };
 
+  // The list before the device, in the order of a removal run that turns "keep
+  // removing" on: that run holds the list FOR UPDATE and then waits for its
+  // devices, and the deployment below refers to the list. Held to the end, and
+  // a save of the policy does not wait for it.
   const [policy] = await db
     .select({
       id: softwarePolicies.id,
@@ -1185,7 +1189,8 @@ async function admitRemediateDeviceInstall(
     })
     .from(softwarePolicies)
     .where(eq(softwarePolicies.id, data.policyId))
-    .limit(1);
+    .limit(1)
+    .for('key share');
 
   if (!policy || !policy.isActive) {
     console.warn(

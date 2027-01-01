@@ -229,28 +229,40 @@ function newRequiredAndDenied(stored: unknown, next: StoredRules): RequiredAndDe
     !denied.has(softwareRuleIdentity(pair.denied)) || !required.has(softwareRuleIdentity(pair.required)));
 }
 
-export const SOFTWARE_ANSWER_NOT_STORABLE_MESSAGE = 'This version cannot store this answer yet.';
-
 export type RuleListRefusal = {
   status: 400 | 409;
   body: {
     error: string;
-    code: 'SOFTWARE_RULE_KEY_MODE_MISMATCH' | 'SOFTWARE_ANSWER_NOT_STORABLE' | 'SOFTWARE_TITLE_REQUIRED';
+    code: 'SOFTWARE_RULE_KEY_MODE_MISMATCH' | 'SOFTWARE_LIST_ANSWERS_NOT_READY' | 'SOFTWARE_TITLE_REQUIRED';
     issues?: Array<{ index: number; key: string; list?: SoftwareRuleList }>;
     lists?: SoftwareRuleList[];
+    /** SOFTWARE_TITLE_REQUIRED, as a refused Deny names them: the entry of `denied`, and the rule that requires it. */
+    titles?: Array<{ name: string; vendor: string | null }>;
+    rule?: { name: string };
   };
 };
 
 /**
+ * True when a request brings entries for `approved` or `denied`. Then the save
+ * asks before its first lock whether every running server knows the two lists
+ * (softwareListAnswersReady.ts), and hands the answer to ruleListSaveRefusal.
+ */
+export function givesListEntries(requested: unknown): boolean {
+  return readRuleList(requested, 'approved').length > 0 || readRuleList(requested, 'denied').length > 0;
+}
+
+/**
  * What the three policy saves refuse about the rules they would store
  * (`stored` is null on create): a rule option (#7947) or a list that the mode
- * does not have, a new entry in `approved` or `denied`, and a title that an
- * allowlist would require and deny at once.
+ * does not have, a title that an allowlist would require and deny at once, and
+ * `notReady`, the refusal of the running servers, when `approved` or `denied`
+ * gets a new entry. A save that changes nothing in them is never refused for it.
  */
 export function ruleListSaveRefusal(
   stored: { mode: string; rules: unknown } | null,
   next: StoredRules,
   mode: SoftwarePolicyRuleMode,
+  notReady: RuleListRefusal | null = null,
 ): RuleListRefusal | null {
   const issues = SOFTWARE_RULE_LISTS.flatMap((list) =>
     ruleKeyModeIssues(mode, readRuleList(next, list), list)
@@ -278,10 +290,6 @@ export function ruleListSaveRefusal(
     };
   }
 
-  if (addsListEntries(stored?.rules, next)) {
-    return { status: 409, body: { error: SOFTWARE_ANSWER_NOT_STORABLE_MESSAGE, code: ERROR_CODES.SOFTWARE_ANSWER_NOT_STORABLE } };
-  }
-
   // Only an allowlist requires software. Under another mode the stored lists
   // said something else, so no pair is an old one.
   const pair = mode === 'allowlist' ? newRequiredAndDenied(stored?.mode === mode ? stored.rules : null, next) : null;
@@ -292,10 +300,12 @@ export function ruleListSaveRefusal(
         error: `The rule "${text(pair.denied.name)}" denies software that the rule "${text(pair.required.name)}" requires. `
           + 'Remove or narrow one of the two.',
         code: ERROR_CODES.SOFTWARE_TITLE_REQUIRED,
+        titles: [{ name: text(pair.denied.name), vendor: text(pair.denied.vendor) || null }],
+        rule: { name: text(pair.required.name) },
       },
     };
   }
-  return null;
+  return notReady && addsListEntries(stored?.rules, next) ? notReady : null;
 }
 
 /** For an audit entry: the lists a request supplied, with the number of rules before and after. Never the rules. */

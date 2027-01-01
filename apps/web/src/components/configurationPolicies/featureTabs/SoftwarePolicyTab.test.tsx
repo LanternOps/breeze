@@ -205,3 +205,31 @@ describe('SoftwarePolicyTab — Save with no policy chosen', () => {
     await waitFor(() => expect(screen.queryByText('Choose a policy to link first.')).toBeNull());
   });
 });
+
+describe('SoftwarePolicyTab — what the linked policy answers', () => {
+  const show = (policy: Record<string, unknown>) => {
+    fetchWithAuthMock.mockImplementation((async (url: string) => ({
+      ok: true,
+      json: async () => (url === '/software-policies/sp-1'
+        ? { data: { id: 'sp-1', name: 'Tools', ...policy } }
+        : { data: [], pagination: { total: 0 } }),
+    })) as never);
+    render(<SoftwarePolicyTab {...baseProps} parentLink={parentLink('sp-1')} />);
+  };
+
+  it('the tab of a configuration policy lists the approved and denied titles', async () => {
+    show({ mode: 'blocklist', rules: { software: [{ name: 'Torrent' }], approved: Array.from({ length: 7 }, (_, i) => ({ name: `App ${i}`, vendor: 'Acme' })) } });
+    const approved = await screen.findByTestId('linked-policy-approved');
+    expect(approved).toHaveTextContent('Approved titles (7):');
+    expect(approved).toHaveTextContent('App 4 (Acme)');
+    expect(approved).not.toHaveTextContent('App 5');
+    expect(approved).toHaveTextContent('and 2 more');
+    expect(screen.queryByTestId('linked-policy-denied')).toBeNull();
+  });
+
+  it('denied titles, and the mode in the words of the page', async () => {
+    show({ mode: 'audit', rules: { software: [], denied: [{ name: 'Torrent' }] } });
+    expect(await screen.findByTestId('linked-policy-denied')).toHaveTextContent('Denied titles (1):Torrent');
+    expect(screen.getByText(/Audit Only/)).toBeInTheDocument();
+  });
+});

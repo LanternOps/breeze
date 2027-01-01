@@ -16,9 +16,13 @@ export function describeSoftwareRemovalImpact(input: Record<string, unknown>, de
   const count = Array.isArray(input.deviceIds) ? new Set(input.deviceIds).size : 0;
   const listed = count > 0 ? `the ${count} listed device${count === 1 ? '' : 's'}` : 'the listed devices';
   // Keep removing in the glossary's words (docs/agents/ui-coherence.md section 2).
+  const onAllowlist = denial && denial !== 'unreadable' && denial.deniedOn ? denial : null;
   const keep = input.keepRemoving === true
-    ? " Also turns on Keep removing: the application is added to the organization's Default Blocklist and is uninstalled"
+    ? ` Also turns on Keep removing: the application is added to the organization's ${onAllowlist ? 'Default Allowlist as denied' : 'Default Blocklist'} and is uninstalled`
       + ' from every device that list governs whenever it is found again, while enforcement is on.'
+      + (onAllowlist?.turnsEnforcementOn
+        ? ' Enforcement is turned on for that list. It is refused if that would also install an application, or uninstall any other one.'
+        : '')
     : '';
   return `Uninstalls ${name} from ${listed}, and from no other device. An uninstall cannot be undone.${keep}${keep ? denialSentences(input, denial) : ''}`;
 }
@@ -43,7 +47,12 @@ function denialSentences(input: Record<string, unknown>, denial: DenialForApprov
   if (!denial) return '';
   if (denial === 'unreadable') return ' What this changes for other policies and devices could not be read: check the software policies before you approve.';
   const out: string[] = [];
-  const { takeover, otherVendors } = denial;
+  const { takeover, otherVendors, alsoDeniedOn } = denial;
+  if (alsoDeniedOn) {
+    out.push(`The application is also denied on the ${alsoDeniedOn.name}${alsoDeniedOn.uninstalls
+      ? ', which is enforced with automatic uninstall on, so it is uninstalled from the devices that list decides as well'
+      : ''}.`);
+  }
   if (takeover) {
     const { displaced, gainedDeviceCount: gained, removing } = takeover;
     if (gained > 0) {
@@ -73,8 +82,19 @@ function denialSentences(input: Record<string, unknown>, denial: DenialForApprov
 
 /** What a Deny does, and what it changes beside its own entry. The stored approval summary and the chat approval card both use it. */
 export function describeDenyImpact(input: Record<string, unknown>, orgName: string | null | undefined, denial?: DenialForApproval): string {
-  return `Denies ${titleInWords(input)} in ${quoted(orgName) ?? 'this organization'}: it is added to the Default Blocklist, and every rule of its own`
+  const where = denial && denial !== 'unreadable' && denial.deniedOn
+    ? 'it goes on the Default Allowlist as denied, because that list decides the devices'
+    // With a second list its own sentence below says so.
+    : `it is added to the Default Blocklist${denial && denial !== 'unreadable' && denial.alsoDeniedOn ? '' : ', and to the Default Allowlist as denied if the organization uses one'}`;
+  return `Denies ${titleInWords(input)} in ${quoted(orgName) ?? 'this organization'}: ${where}. Every rule of its own`
     + ` that allows or requires it leaves the default lists.${denialSentences(input, denial)}`;
+}
+
+/** What an Approve does. It changes no device and no other title, so there is nothing to read for it (#15443). */
+export function describeApproveImpact(input: Record<string, unknown>, orgName: string | null | undefined): string {
+  return `Approves ${titleInWords(input)} in ${quoted(orgName) ?? 'this organization'}: it is allowed on the Default Allowlist if the organization uses one,`
+    + ' and recorded as approved on the Default Blocklist if there is one, beside the denied applications. Without either list a Default Blocklist is created for the record,'
+    + ' which applies to no device. Every denial of its own leaves the default lists, and its queued automatic uninstalls are cancelled. Nothing is installed or uninstalled.';
 }
 
 /** The supervised inventory actions that act on one title in one organization and list no devices (#14640). */

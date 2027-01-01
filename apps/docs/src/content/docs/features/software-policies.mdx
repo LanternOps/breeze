@@ -10,7 +10,7 @@ Software Policies let you define what software is permitted or prohibited across
 The system consists of three layers: **policy definitions** that describe the rules, **compliance checks** that evaluate device inventories against those rules, and **remediation actions** that respond to detected violations. Compliance checks run automatically through BullMQ workers every 15 minutes and can also be triggered on demand. On Windows endpoints, the winget package manager integration enables automated install and uninstall operations through user-context IPC.
 
 <Aside type="tip">
-  The **Inventory** tab's Approve, Deny, and Clear actions are a shortcut into this system -- they read and write ordinary **Default Allowlist** / **Default Blocklist** policies here. See [Software Inventory](/features/software-inventory/#fleet-inventory-approve-deny-and-clear).
+  The **Inventory** tab's Approve, Deny, Clear, and Keep removing actions are a shortcut into this system -- they read and write ordinary **Default Allowlist** / **Default Blocklist** policies here. See [Software Inventory](/features/software-inventory/#fleet-inventory-approve-deny-and-clear).
 </Aside>
 
 ---
@@ -21,11 +21,11 @@ The system consists of three layers: **policy definitions** that describe the ru
 
 An allowlist policy defines the software that **is** permitted. Any software found on a device that is not matched by at least one rule in the allowlist is flagged as an `unauthorized` violation. This is the most restrictive mode, suitable for locked-down environments such as kiosks, point-of-sale terminals, or compliance-sensitive workstations.
 
-The `allowUnknown` flag (default: not set) controls whether software that does not match any rule is considered a violation. When set to `true`, only software explicitly matched by a deny-style rule is flagged.
+The `allowUnknown` flag (default: not set) controls whether software that does not match any rule is considered a violation. When set to `true`, only the denied titles of the policy are flagged, and required software that is missing.
 
 ### Blocklist
 
-A blocklist policy defines software that is **not** permitted. Any software found on a device that matches a rule in the blocklist is flagged as an `unauthorized` violation. Software not matching any rule is implicitly allowed. This mode is useful for banning known-bad applications (cryptocurrency miners, unauthorized remote access tools, torrent clients) without restricting the full software catalog.
+A blocklist policy defines software that is **not** permitted. Any software found on a device that matches a rule in the blocklist is flagged as an `unauthorized` violation. Software not matching any rule is allowed. This mode is useful for banning known-bad applications (cryptocurrency miners, unauthorized remote access tools, torrent clients) without restricting the full software catalog.
 
 ### Audit
 
@@ -34,6 +34,27 @@ Audit mode evaluates the same rules as allowlist or blocklist but does not suppo
 <Aside type="tip">
   Start with an audit policy to understand which devices would be affected before enabling enforcement. You can convert an audit policy to an enforced allowlist or blocklist by updating the `mode` and `enforceMode` fields.
 </Aside>
+
+### Approved and denied titles
+
+Beside its software rules, a policy can hold a second list with the opposite answer:
+
+| Policy | Second list | What it does |
+|---|---|---|
+| **Allowlist** | **Denied titles** | Each one is always a violation, also where a software rule or **Allow unknown software** would allow it. |
+| **Blocklist** | **Approved titles** | They record that somebody looked at the application and found it fine. They change nothing on a device: a software rule that also covers the application still blocks it. |
+| **Audit** | None | |
+
+**A denial always wins.** The **Approve** and **Deny** actions of the [Software Inventory](/features/software-inventory/#fleet-inventory-approve-deny-and-clear) fill these lists on the organization's default lists. In the policy editor you can change them on any policy:
+
+- The list stands under the software rules. Add a title, change its name, vendor, versions or reason, or take it out. Long lists have pages and a search.
+- A denied title shows since when it is denied. The waiting time before an automatic uninstall starts then, and starts again when you change what the denial covers.
+- Turn on **Uninstall when found** on a denied title to have Breeze uninstall it, as on a rule of a blocklist. This needs the `devices:execute` permission.
+- One policy cannot require and deny the same application. The save is refused, and the message stands at the row.
+- If you change the mode, the editor says how many titles the new mode cannot hold and asks before it leaves them out. The software rules stay and take on the meaning of the new mode: what an allowlist allowed, a blocklist blocks. Check them before you save.
+- Right after an update of Breeze, a save that adds a title here can be refused with **Some servers are still being updated**. Try again in a few minutes.
+
+The **Software Policy** tab of a configuration policy names the first approved or denied titles of the linked policy and counts the others.
 
 ---
 
@@ -168,7 +189,7 @@ When a policy is created, a compliance check is automatically scheduled through 
 
 ## Defining Rules
 
-Each policy contains a `rules` object with a `software` array of individual rule definitions and an optional `allowUnknown` flag.
+Each policy contains a `rules` object with a `software` array of individual rule definitions and an optional `allowUnknown` flag. A blocklist can also have an `approved` array, and an allowlist a `denied` array, whose entries use the fields in the table below ([Approved and denied titles](#approved-and-denied-titles)). A list that you leave out of an update keeps what is stored. An update that changes the `mode` must send every list the policy has; otherwise it is refused with `400` and the code `SOFTWARE_LIST_REQUIRED_FOR_MODE`.
 
 ### Rule Matching Criteria
 
@@ -194,8 +215,8 @@ For allowlist policies, the `allowUnknown` flag determines how software not cove
 
 | `allowUnknown` | Behavior |
 |-----------------|----------|
-| `false` or unset | Any software not matching a rule is flagged as `unauthorized` |
-| `true` | Only software explicitly matched by a blocklist-style rule is flagged |
+| `false` or unset | Any software not matching a rule, and any that matches an entry in `denied`, is flagged as `unauthorized` |
+| `true` | Only software that matches an entry in `denied` is flagged |
 
 This flag is only meaningful for allowlist policies. Blocklist policies implicitly allow all software not matched by a rule.
 
@@ -212,7 +233,7 @@ This flag is only meaningful for allowlist policies. Blocklist policies implicit
 
 3. **Software inventory is loaded** -- For each target device, the worker retrieves the current software inventory from the `software_inventory` database table.
 
-4. **Rules are evaluated** -- Each installed software item is compared against the policy's rules. For blocklist policies, any match is a violation. For allowlist policies, any item not covered by a rule is a violation (unless `allowUnknown` is true).
+4. **Rules are evaluated** -- Each installed software item is compared against the policy's rules. For blocklist policies, any match is a violation. For allowlist policies, any item that matches an entry in `denied` is a violation, and so is any item not covered by a rule (unless `allowUnknown` is true).
 
 5. **Compliance status is upserted** -- Results are written to the `software_compliance_status` table. Each device gets a per-policy record with status `compliant` or `violation`, the list of violations, and timestamps.
 
@@ -223,7 +244,7 @@ This flag is only meaningful for allowlist policies. Blocklist policies implicit
 
 | Type | Description |
 |------|-------------|
-| `unauthorized` | Software is installed that is not permitted by the policy (blocklist match or allowlist miss) |
+| `unauthorized` | Software is installed that is not permitted by the policy (blocklist match, allowlist miss, or a denied title of an allowlist) |
 | `missing` | Required software defined in an allowlist is not installed on the device |
 | `not_running` | The required software's service is installed but not running (severity `high`) |
 | `service_unverified` | There is no fresh service telemetry for the device (severity `low`). This never triggers a reinstall. |
@@ -309,7 +330,7 @@ The response includes device details (hostname, status, OS type) alongside viola
 A policy uninstalls software by itself when it is active, has `enforceMode` on, and either:
 
 - is a **blocklist** with `autoUninstall` on (everything on the list), or with **Uninstall when found** on one of its rules (that software); or
-- is an **allowlist** with `autoUninstall` on that does not allow unknown software (everything that is not on the list).
+- is an **allowlist** with `autoUninstall` on (its denied titles, and, if it does not allow unknown software, everything that is not on the list), or with **Uninstall when found** on one of its denied titles (that software).
 
 A change that makes a policy uninstall more software by itself needs the `devices:execute` permission, and MFA when your MFA policy requires it, in addition to `devices:write`:
 
@@ -322,6 +343,8 @@ A change that makes a policy uninstall more software by itself needs the `device
 | A rule is removed, or matches less than before | Not needed for a removed rule | Needed |
 | **Allow unknown** is turned off | -- | Needed |
 | The policy is linked to a configuration policy, or that policy is assigned, activated or copied so that it reaches more devices | Needed | Needed |
+
+In this table, a denied title of an allowlist counts like a rule of a blocklist. An approved title of a blocklist never uninstalls anything.
 
 Without the permission the request is refused with `403` and the code `ARM_REMOVE_EXECUTE_DENIED`, without MFA with `MFA_REQUIRED`, and nothing is saved. A save that leaves these settings as they were, a longer grace period, and turning an option, enforcement or the policy off need only `devices:write`. An AI agent that runs on its own cannot make such a change.
 
@@ -338,7 +361,7 @@ An allowlist can have `enforceMode` and `autoUninstall` on together only when it
 
 3. **Cooldown check** -- If the device was remediated within the `cooldownMinutes` window, the remediation is deferred.
 
-4. **Grace period check** -- If a `gracePeriod` is configured and the violation was first detected less than `gracePeriod` hours ago, remediation is deferred.
+4. **Grace period check** -- If a `gracePeriod` is configured, each application waits that many hours for itself. The time runs from the latest of these: the violation was first detected, the application was denied, or the policy came into force on the device.
 
 5. **Remediation executes** -- The worker dispatches uninstall commands to the target devices. On Windows, this uses the winget provider through user-context IPC.
 

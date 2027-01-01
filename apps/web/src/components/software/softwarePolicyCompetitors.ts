@@ -57,7 +57,7 @@ export function reachNote({ decidedElsewhere, by }: SoftwareListReach): string {
     return i18n.t("policies:software.softwareInventory.approved.elsewhere", { count: decidedElsewhere, formatted });
   }
   const names = by.map(({ name, deviceCount }) => {
-    const label = name ? `"${name}"` : i18n.t("policies:software.softwareInventory.approved.anotherPolicy");
+    const label = name ? `"${softwarePolicyDisplayName(name)}"` : i18n.t("policies:software.softwareInventory.approved.anotherPolicy");
     return `${label} (${formatNumber(deviceCount)})`;
   });
   return i18n.t("policies:software.softwareInventory.approved.elsewhereNamed", {

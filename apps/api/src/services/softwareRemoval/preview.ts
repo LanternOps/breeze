@@ -4,7 +4,7 @@
  * route re-runs the same resolution on the ids the user confirmed, so what
  * runs is what was shown and can never widen.
  */
-import { and, eq, inArray, isNull } from 'drizzle-orm';
+import { and, eq, inArray } from 'drizzle-orm';
 import {
   SOFTWARE_REMOVAL_MAX_DEVICES,
   SOFTWARE_REMOVAL_SAMPLE_SIZE,
@@ -14,6 +14,7 @@ import {
 } from '@breeze/shared';
 import { db } from '../../db';
 import { organizations, softwarePolicies } from '../../db/schema';
+import { defaultListsByMode, listForKeepRemoving, type DefaultListRow } from '../softwareInventoryDefaultLists';
 import { getSoftwarePolicyCoverage } from '../softwarePolicyCoverage';
 import { readSoftwarePolicyAutoUninstall } from '../softwarePolicyService';
 import { isProtectedSoftwareTitle } from '../softwareProtectedTitles';
@@ -161,33 +162,52 @@ async function loadOrgNames(orgIds: readonly string[]): Promise<Map<string, stri
 
 /**
  * What "keep removing" would cover in one organization: the devices among
- * the removable ones that its Default Blocklist governs, the policies that
- * govern the rest, and whether that list already uninstalls everything on it.
+ * the removable ones that the default list which would hold the flag governs
+ * (`lists` names it when that is the Default Allowlist), the policies that
+ * govern the rest, and whether that list already uninstalls everything that it
+ * denies. Beside a Default Blocklist that gets the flag, an active Default
+ * Allowlist denies the title too and does not remove it: it is always among the
+ * other policies with the devices that it decides, assigned to the Blocklist or not.
  */
 async function keepRemovingCoverage(
   orgId: string,
   deviceIds: readonly string[],
 ): Promise<NonNullable<SoftwareRemovalPreviewOrg['keepRemovingCoverage']>> {
-  const [blocklist] = await db
-    .select({ id: softwarePolicies.id, remediationOptions: softwarePolicies.remediationOptions })
+  const nothing = { governedByDefaultBlocklist: 0, otherPolicies: [], autoUninstallAlreadyOn: false };
+  if (deviceIds.length === 0) return nothing;
+  const rows = await db
+    .select({
+      id: softwarePolicies.id,
+      name: softwarePolicies.name,
+      mode: softwarePolicies.mode,
+      isActive: softwarePolicies.isActive,
+      enforceMode: softwarePolicies.enforceMode,
+      remediationOptions: softwarePolicies.remediationOptions,
+      rules: softwarePolicies.rules,
+      createdAt: softwarePolicies.createdAt,
+    })
     .from(softwarePolicies)
-    .where(and(
-      eq(softwarePolicies.orgId, orgId),
-      eq(softwarePolicies.name, 'Default Blocklist'),
-      eq(softwarePolicies.mode, 'blocklist'),
-      isNull(softwarePolicies.managedByLinkId),
-    ))
-    .limit(1);
-  if (!blocklist || deviceIds.length === 0) {
-    return { governedByDefaultBlocklist: 0, otherPolicies: [], autoUninstallAlreadyOn: false };
+    .where(and(eq(softwarePolicies.orgId, orgId), defaultListsByMode()));
+  // The oldest of a name first, as the write finds them.
+  const lists = rows.sort((a, b) => a.createdAt.getTime() - b.createdAt.getTime() || (a.id < b.id ? -1 : 1)) as DefaultListRow[];
+  const list = await listForKeepRemoving(orgId, lists);
+  if (!list) return nothing;
+  const coverage = await getSoftwarePolicyCoverage(list.id, { restrictToDeviceIds: deviceIds });
+  const otherPolicies = coverage.overriddenBy
+    .filter((p) => p.policyId !== null)
+    .map((p) => ({ id: p.policyId!, name: p.name ?? '', devices: p.deviceCount }));
+  const allowlist = list.mode === 'allowlist' ? undefined : lists.find((row) => row.mode === 'allowlist' && row.isActive);
+  if (allowlist) {
+    const { appliesToDeviceCount: devices } = await getSoftwarePolicyCoverage(allowlist.id, { restrictToDeviceIds: deviceIds });
+    const entry = otherPolicies.find((p) => p.id === allowlist.id);
+    if (entry) entry.devices = devices;
+    else if (devices > 0) otherPolicies.push({ id: allowlist.id, name: allowlist.name, devices });
   }
-  const coverage = await getSoftwarePolicyCoverage(blocklist.id, { restrictToDeviceIds: deviceIds });
   return {
     governedByDefaultBlocklist: coverage.appliesToDeviceCount,
-    otherPolicies: coverage.overriddenBy
-      .filter((p) => p.policyId !== null)
-      .map((p) => ({ id: p.policyId!, name: p.name ?? '', devices: p.deviceCount })),
-    autoUninstallAlreadyOn: readSoftwarePolicyAutoUninstall(blocklist.remediationOptions),
+    otherPolicies,
+    autoUninstallAlreadyOn: readSoftwarePolicyAutoUninstall(list.remediationOptions),
+    ...(list.mode === 'allowlist' ? { lists: [list.name] } : {}),
   };
 }
 

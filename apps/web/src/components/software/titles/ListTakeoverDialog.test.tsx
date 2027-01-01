@@ -1,6 +1,6 @@
 import { fireEvent, render, screen, within } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import '@/lib/i18n';
+import { i18n, loadLocale } from '@/lib/i18n';
 
 vi.mock('../../../stores/auth', () => ({ fetchWithAuth: vi.fn(), registerOrgIdProvider: vi.fn() }));
 
@@ -46,6 +46,17 @@ describe('ListTakeoverDialog', () => {
     expect(body()).toHaveTextContent('4 rules that are already on the list come into force with it.');
     expect(body()).toHaveTextContent('Denying "Zoom"');
     expect(body()).toHaveTextContent('Organization: First Org');
+  });
+
+  it('names a default list that loses devices in the language of the page', async () => {
+    await loadLocale('de-DE');
+    await i18n.changeLanguage('de-DE');
+    try {
+      show({ displaced: [{ name: 'Default Allowlist', partnerWide: false, deviceCount: 3 }] });
+      expect(items('software-list-question-displaced')[0]).toContain('"Standard-Zulassungsliste"');
+    } finally {
+      await i18n.changeLanguage('en');
+    }
   });
 
   it('a policy without a visible name reads "another policy"', () => {
@@ -120,6 +131,18 @@ describe('ListTakeoverDialog', () => {
     expect(body()).toHaveTextContent('This also denies and keeps removing:');
   });
 
+  it.each([
+    ['the list that the server names', { policyName: 'Default Allowlist' }, 'The rule on "Default Allowlist" has no vendor'],
+    ['the Default Blocklist for a server that names none', {}, 'The rule on "Default Blocklist" has no vendor'],
+  ])('the vendor question names %s', (_what, named, text) => {
+    const question = { kind: 'otherVendors' as const, confirmCode: 'x', titleCount: 1, titles: [{ name: 'Zoom', vendor: 'Zoom Video' }], ...named };
+    for (const action of ['deny', 'keep'] as const) {
+      const { unmount } = show({}, { question, action });
+      expect(body()).toHaveTextContent(text);
+      unmount();
+    }
+  });
+
   it('"keep removing" says that the chosen titles are uninstalled too, before the rules of the list', () => {
     const { unmount } = show({}, { action: 'keep' });
     const text = body().textContent ?? '';
@@ -141,6 +164,7 @@ describe('ListTakeoverDialog', () => {
   it('Cancel has the focus, sends nothing and closes', () => {
     const { onCancel, onConfirm } = show();
     const cancel = screen.getByRole('button', { name: 'Cancel' });
+    expect(cancel).toHaveAttribute('data-testid', 'software-list-question-cancel');
     expect(cancel).toHaveFocus();
     fireEvent.click(cancel);
     expect(onCancel).toHaveBeenCalledTimes(1);

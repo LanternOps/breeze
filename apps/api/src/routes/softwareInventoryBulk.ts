@@ -11,9 +11,9 @@
  * refusal (the list would govern no device), which refuses the whole request
  * with nothing written, as the row action does, and a question of a Deny
  * (services/softwareInventoryDenial.ts), which asks once for all its titles. A
- * Deny skips a title that another rule requires or that Breeze installs. An Approve that is refused so
- * still takes the denied titles off the Default Blocklist (#14797): then the
- * titles that were not on it are skipped, and `approval` counts both kinds.
+ * Deny skips a title that another rule requires or that Breeze installs. An
+ * Approve, or a Deny, that would fill a list that an older server still running
+ * does not know refuses the whole request too (softwareListAnswersReady.ts).
  *
  * Software titles are one locked write for the batch (one row per default
  * list), not one transaction per title: services/softwareInventoryDefaultLists.ts.
@@ -111,12 +111,11 @@ export function registerSoftwareInventoryBulkRoutes(routes: Hono, deps: BulkRout
         titleKeyIdentity(r.title),
         r.code ? { outcome: r.outcome, code: r.code } : { outcome: r.outcome },
       ]));
-      const writtenTo = outcome.target ?? outcome.blocklist;
-      if (writtenTo) extra.policyId = writtenTo.id;
+      if (outcome.target) extra.policyId = outcome.target.id;
       if (action === 'approve') {
-        const changed = outcome.results.filter((r) => r.outcome === 'succeeded');
-        const takenOffBlocklist = changed.filter((r) => r.code === 'TAKEN_OFF_BLOCKLIST').length;
-        extra.approval = { allowed: changed.length - takenOffBlocklist, takenOffBlocklist } satisfies SoftwareTitleApprovalCounts;
+        // Every stored approval is on a list (#15443). The second count is the one of the version before.
+        const allowed = outcome.results.filter((r) => r.outcome === 'succeeded').length;
+        extra.approval = { allowed, takenOffBlocklist: 0 } satisfies SoftwareTitleApprovalCounts;
         const stillCovered = outcome.results.flatMap((r): SoftwareTitleStillCovered[] => (
           r.stillCoveredBy ? [{ title: r.title, rules: r.stillCoveredBy }] : []));
         if (stillCovered.length > 0) extra.stillCovered = stillCovered;

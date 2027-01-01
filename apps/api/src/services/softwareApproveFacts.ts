@@ -34,7 +34,7 @@ import { CommandTypes } from './commandTypes';
 import { readExecutionGroupMembers } from './executionGroupMembers';
 import { createExecutionTargetScan, type ExecutionTargetScan } from './executionTargetGating';
 import { resolveSoftwarePolicyWinnersForDevices } from './featureConfigResolver';
-import { activeDefaultListIds, type DefaultListTitleResult } from './softwareInventoryDefaultLists';
+import { activeDefaultListIds, blocklistRulesStillCovering, readDefaultLists, type DefaultListTitleResult } from './softwareInventoryDefaultLists';
 import { softwarePolicyAccessCondition } from './softwarePolicyAccess';
 import { notParkedDeviceCondition } from './unassignedPool/selectorPredicate';
 
@@ -121,11 +121,12 @@ export interface ReachBeforeApprove {
  * The reach, read before the write locks a row: it asks the resolver about
  * devices, which can take long. The write changes rules only, and no rule, and
  * no removal that it cancels, decides which policy a device follows. Without an
- * active default list no answer can be stored, so nothing is asked.
+ * active default list every policy is another one: the list that the write then
+ * creates is assigned to nothing.
  */
 export async function readReachBeforeApprove(auth: AuthContext, orgId: string): Promise<ReachBeforeApprove> {
   const activeListIds = await activeDefaultListIds(orgId);
-  return { activeListIds, reach: activeListIds.length > 0 ? await readListReach(auth, orgId, activeListIds) : undefined };
+  return { activeListIds, reach: await readListReach(auth, orgId, activeListIds) };
 }
 
 const sameIds = (a: readonly string[], b: readonly string[]) => a.length === b.length && a.every((id) => b.includes(id));
@@ -149,7 +150,11 @@ export async function countWaitingRemovals(orgId: string, titles: readonly Softw
   return Number(row?.n ?? 0);
 }
 
-/** For each title without a vendor, the vendors under which the organization's inventory also holds its name. */
+/**
+ * For each title without a vendor, the vendors under which the organization's
+ * inventory also holds its name. Read after the write: a vendor that a denial of
+ * an active default list still covers is left out, because a denial wins.
+ */
 async function readAlsoAllowed(orgId: string, titles: readonly SoftwareTitleKey[]): Promise<SoftwareTitleAlsoAllowed[]> {
   const byName = new Map(titles.filter((title) => !title.vendor?.trim())
     .map((title) => [titleKeyIdentity({ name: title.name, vendor: null }), title]));
@@ -165,8 +170,12 @@ async function readAlsoAllowed(orgId: string, titles: readonly SoftwareTitleKey[
       sql`lower(btrim(${softwareInventory.name})) IN ${nameSet([...byName.values()])}`,
     ))
     .groupBy(sql`lower(btrim(${softwareInventory.name}))`, sql`lower(btrim(${softwareInventory.vendor}))`);
+  if (rows.length === 0) return [];
+  const lists = await readDefaultLists(orgId);
+  const written = { changed: new Map() };
   const vendors = new Map<string, string[]>();
   for (const row of rows) {
+    if (blocklistRulesStillCovering(lists, written, { name: row.name, vendor: row.vendor }).length > 0) continue;
     const key = titleKeyIdentity({ name: row.name, vendor: null });
     vendors.set(key, [...(vendors.get(key) ?? []), row.vendor]);
   }
@@ -181,9 +190,9 @@ export async function readApproveFacts(params: {
   auth: AuthContext;
   orgId: string;
   reachBefore: ReachBeforeApprove;
-  /** The organization's active default lists, as the write locked them. */
+  /** The organization's active default lists, as the write locked them. Not one that it created. */
   activeListIds: readonly string[];
-  /** The answer is on a Default Allowlist. */
+  /** The answer is stored on a list. */
   allowlisted: boolean;
   results: readonly DefaultListTitleResult[];
 }): Promise<SoftwareApproveFacts> {

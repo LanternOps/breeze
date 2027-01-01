@@ -112,8 +112,8 @@ softwareInventoryRemovalRoutes.post(
       return jsonError(c, 400, 'SOFTWARE_REMOVAL_PROTECTED_TITLE', PROTECTED_SOFTWARE_TITLE_MESSAGE);
     }
 
-    // Keep removing (#8959 W4a) also writes the organization's Default
-    // Blocklist, so it needs what /keep-removing needs on top of this route's
+    // Keep removing (#8959 W4a) also writes the organization's default
+    // lists, so it needs what /keep-removing needs on top of this route's
     // gate: devices.write, organization-wide governance, one organization.
     let keepRemoving: KeepRemovingStep | undefined;
     let requestedOrgId = input.orgId;
@@ -140,7 +140,7 @@ softwareInventoryRemovalRoutes.post(
           deferFinish: true,
         });
         if (!outcome.ok) return outcome;
-        if (!outcome.result.policyId) return { ok: false, status: 500, body: { error: 'The Default Blocklist was not written' } };
+        if (!outcome.result.policyId) return { ok: false, status: 500, body: { error: 'The default list was not written' } };
         return { ok: true, policyId: outcome.result.policyId, notes: { ...outcome.result, ...outcome.extras }, finish: outcome.finish };
       };
     }
@@ -259,7 +259,7 @@ softwareInventoryRemovalRoutes.post(
 //   POST /keep-removing    devices.write + devices.execute + MFA + org-wide governance
 //   POST /stop-removing    devices.write + devices.execute + MFA + org-wide governance
 //
-// Both act on one organization's Default Blocklist, which governs every device
+// Both act on one organization's default lists, which govern every device
 // it reaches, so a site-restricted caller cannot use them, and a caller who
 // can reach several organizations names one.
 // ---------------------------------------------------------------------------

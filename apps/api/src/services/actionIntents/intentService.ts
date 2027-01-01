@@ -126,7 +126,7 @@ import { requireCallerVerification } from '../callerVerification/gate';
 import { getEffectivePolicy as getCallerVerificationPolicy } from '../callerVerification/policy';
 import { describeGroupSaveImpact } from '../deviceGroupRuleText';
 import {
-  describeDenyImpact, describeSoftwareRemovalImpact, describeTitleInOrgImpact, isTitleInOrgAction, type DenialForApproval,
+  describeApproveImpact, describeDenyImpact, describeSoftwareRemovalImpact, describeTitleInOrgImpact, isTitleInOrgAction, type DenialForApproval,
 } from './softwareRemovalImpact';
 import {
   CallerVerificationRequiredError, CallerVerificationValidationError,
@@ -788,6 +788,7 @@ const IMPACT_SUMMARY_BUILDERS: Record<string, ImpactSummaryBuilder> = {
     if (isTitleInOrgAction(input.action)) return describeTitleInOrgImpact(input.action, input, ctx.orgName);
     // #15430: with the policies, devices and removals it changes.
     if (input.action === 'deny') return describeDenyImpact(input, ctx.orgName, ctx.denial);
+    if (input.action === 'approve') return describeApproveImpact(input, ctx.orgName);
     if (input.action !== 'remove') return null;
     return describeSoftwareRemovalImpact(input, ctx.denial);
   },

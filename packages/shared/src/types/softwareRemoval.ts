@@ -20,8 +20,12 @@ export interface SoftwareRemovalPreviewOrg {
   skipped: Partial<Record<SoftwareRemovalSkipReason, number>>;
   /** Of `deviceIds`: devices whose automatic uninstall waits for a maintenance window to end; the removal replaces it (#14841). */
   replacesWaiting: number;
+  /** What "keep removing" would cover, of `totalDevices`: the devices of the one default list that would hold the flag. */
   keepRemovingCoverage?: {
+    /** The devices that list decides. The name is from when it was always the Default Blocklist. */
     governedByDefaultBlocklist: number;
+    /** The Default Allowlist, when that list would hold the flag. Absent: the Default Blocklist. */
+    lists?: string[];
     otherPolicies: { id: string; name: string; devices: number }[];
     autoUninstallAlreadyOn: boolean;
   };
@@ -59,8 +63,13 @@ export interface SoftwareRemovalRunResult {
 
 /** Keep removing / stop removing answer (#8959 W4a). */
 export interface KeepRemovingResult {
-  /** The organization's Default Blocklist. Null when stop removing found none. */
+  /** The default list that holds the flag, or held it. Null when stop removing found none. */
   policyId: string | null;
+  /**
+   * The names of the lists that hold the flag (keep), or that stop removing changed or cancelled for, when the
+   * Default Allowlist is among them. Absent: the Default Blocklist alone.
+   */
+  lists?: string[];
   /** The Default Blocklist was created by this request. */
   created: boolean;
   /** Per title: `changed` when its rule's flag was set (keep) or cleared (stop). */
@@ -69,6 +78,8 @@ export interface KeepRemovingResult {
   enforcementTurnedOn?: boolean;
   /** The list already removes every title on it (automatic uninstall on), so the flag changes nothing. */
   autoUninstallAlreadyOn: boolean;
+  /** Stop removing: the names of those lists, when the Default Allowlist is among them. Absent: the Default Blocklist alone. */
+  autoUninstallLists?: string[];
   /** Stop removing: queued automatic uninstalls of these titles that were cancelled. */
   cancelled?: number;
   /** A compliance check could not be queued; the next scheduled pass applies the change. */
@@ -136,8 +147,10 @@ export interface SoftwareRemovalTitleSummary {
   automaticWaitingUntil?: string | null;
   /** Why the removal routes refuse the title by its name; null when they do not. */
   refusal: SoftwareRemovalTitleRefusal | null;
-  /** The organization's Default Blocklist keeps removing the title (its rule has `autoRemove`). */
+  /** A default list of the organization keeps removing the title (its denial has `autoRemove`). */
   keepRemoving: boolean;
+  /** With `keepRemoving`: the names of those lists, when the Default Allowlist is among them. Absent: the Default Blocklist alone. */
+  keepRemovingLists?: string[];
   /** With `keepRemoving`: that list is deactivated, so nothing is removed until it is active again. */
   keepRemovingInactive?: boolean;
   /** With `keepRemoving`: that list is active and enforces. False: nothing is removed until its enforcement is on. */

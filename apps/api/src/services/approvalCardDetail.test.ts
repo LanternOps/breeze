@@ -76,7 +76,7 @@ describe('the approval card names the policies, the devices and the rules that w
     + ' It also decides devices that are added later. 4 rules already stored on it come into force there.'
     + ' 3 rules remove software from these devices: "Old Tool" (vendor "Old Corp") after 24 hours, "Toolbar" without a wait and 1 more.'
     + ' The entry has no vendor, so it also covers the application from 2 vendors: "Vendor B" and 1 more.';
-  const DENY = 'Denies "Zoom" in "Acme Dental": it is added to the Default Blocklist, and every rule of its own that allows or requires it leaves the default lists.';
+  const DENY = 'Denies "Zoom" in "Acme Dental": it is added to the Default Blocklist, and to the Default Allowlist as denied if the organization uses one. Every rule of its own that allows or requires it leaves the default lists.';
   const deny = { action: 'deny', orgId: 'o1', softwareName: 'Zoom' };
   const remove = { action: 'remove', orgId: 'o1', softwareName: 'Zoom', deviceIds: ['d1'], keepRemoving: true };
   const card = (input: Record<string, unknown>, denial: DenialForApproval = { takeover, otherVendors }) =>
@@ -87,10 +87,44 @@ describe('the approval card names the policies, the devices and the rules that w
     expect(card(deny, null)).toBe(DENY);
   });
 
+  it('a deny where the allowlist decides says that the title goes on it as denied', () => {
+    const text = card(deny, { takeover: null, otherVendors: null, deniedOn: 'Default Allowlist' })!;
+    expect(text).toContain('it goes on the Default Allowlist as denied, because that list decides the devices.');
+    expect(text).not.toContain('Default Blocklist');
+  });
+
+  it('approve says where the answer is recorded and that nothing else changes', () => {
+    const text = card({ ...deny, action: 'approve' })!;
+    expect(text).toMatch(/^Approves "Zoom" in "Acme Dental": it is allowed on the Default Allowlist if the organization uses one, and recorded as approved on the Default Blocklist if there is one, beside the denied applications\./);
+    expect(text).toMatch(/Nothing is installed or uninstalled\.$/);
+  });
+
   it('remove with keepRemoving, and never a removal without it', () => {
     expect(card({ ...remove, confirm })).toMatch(/^Uninstalls "Zoom" from the 1 listed device/);
     expect(card({ ...remove, confirm })!.endsWith(FACTS)).toBe(true);
     expect(card({ ...remove, keepRemoving: false })).not.toContain('Front office');
+  });
+
+  it('remove with keepRemoving where the allowlist decides names that list, and what enforcement does on it', () => {
+    const text = card(remove, { takeover: null, otherVendors: null, deniedOn: 'Default Allowlist', turnsEnforcementOn: true })!;
+    expect(text).toContain("the application is added to the organization's Default Allowlist as denied and is uninstalled from every device that list governs");
+    expect(text).toContain('Enforcement is turned on for that list. It is refused if that would also install an application, or uninstall any other one.');
+    expect(text).not.toContain('Default Blocklist');
+    expect(card(remove, { takeover: null, otherVendors: null, deniedOn: 'Default Allowlist' })).not.toContain('Enforcement is turned on');
+  });
+
+  it('the second list that gets a denial is named in one sentence, for Keep removing and for a deny', () => {
+    const on = (name: string, uninstalls?: true): DenialForApproval => ({ takeover: null, otherVendors: null, alsoDeniedOn: { name, ...(uninstalls ? { uninstalls } : {}) } });
+    for (const input of [remove, deny]) {
+      expect(card(input, on('Default Allowlist'))!.endsWith(' The application is also denied on the Default Allowlist.')).toBe(true);
+      expect(card(input, on('Default Allowlist', true))!.endsWith(' The application is also denied on the Default Allowlist, which is enforced with automatic uninstall on, so it is uninstalled from the devices that list decides as well.')).toBe(true);
+      const denial = on('Default Allowlist', true);
+      expect(card(input, denial)).toBe(buildImpactSummary('manage_software_inventory', input, checkGuardrails('manage_software_inventory', input), { orgName: 'Acme Dental', denial }));
+    }
+    // The deny names that list once.
+    expect(card(deny, on('Default Allowlist'))!.match(/Default Allowlist/g)).toHaveLength(1);
+    expect(card(deny, on('Default Allowlist'))).toContain('it is added to the Default Blocklist. Every rule');
+    expect(card(deny, { ...on('Default Blocklist') as object, deniedOn: 'Default Allowlist' } as DenialForApproval)).toMatch(/Default Allowlist as denied.*also denied on the Default Blocklist\.$/);
   });
 
   it('a call that does not carry the codes says what is saved while the changes stand, and what when they are gone', () => {

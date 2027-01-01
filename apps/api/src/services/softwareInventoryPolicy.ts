@@ -39,13 +39,16 @@ import {
   applyDefaultListChange,
   DEFAULT_BLOCKLIST_CONFIG_NAME,
   DEFAULT_BLOCKLIST_NAME,
+  previewDefaultListChange,
+  type DefaultListRow,
   type DefaultListTitleResult,
 } from './softwareInventoryDefaultLists';
 import {
   assertWrittenAsJudged, denialCanInstall, DenialManagedByWriteError, DenialStateChangedError, DenialStoppedError, judgeDenial,
-  lockJudgedConfiguration, startWaits,
+  lockAllowlistConfiguration, lockJudgedConfiguration, startWaits,
   type DenialAction, type JudgedDenial,
 } from './softwareInventoryDenial';
+import { listAnswersNotReady, type ListAnswersNotReady } from './softwareListAnswersReady';
 import { managedTitlesInOrg } from './softwareManagedTitles';
 import { defaultListLinkSoftwareChange, softwarePolicyChangeInForce, type AutomaticSoftwareChange } from './configPolicyAutomaticSoftwareChange';
 import { defaultListLinkBringsExecutableRules, softwarePolicyExecutableRulesInForce } from './configPolicyExecutableRules';
@@ -417,9 +420,9 @@ type InventoryListWriteParams = InventoryPolicyWriteParams & {
 };
 
 /**
- * The approve / deny success answer. `approval` (Approve only) says whether
- * the title is now allowed or only left the Default Blocklist (#14797), and
- * `uninstallsCancelled` how many queued automatic uninstalls that ended;
+ * The approve / deny success answer. `approval` (Approve only) is `allowed`:
+ * every stored approval is on a list (#15443). `taken_off_blocklist` is the
+ * answer of the version before, which the page still reads. `uninstallsCancelled` says how many queued automatic uninstalls that ended;
  * `stillCoveredBy` names the other denials of the active default lists that
  * still cover the title, and whether each uninstalls it now. The rest of an
  * Approve's answer is SoftwareApproveFacts, each field only when it has
@@ -434,8 +437,7 @@ function listWriteSuccess(
   const { created, overrides, uninstallsCancelled } = outcome;
   const body: Record<string, unknown> = { success: true, policyId };
   if (outcome.action === 'approve') {
-    const takenOffOnly = outcome.results[0]?.code === 'TAKEN_OFF_BLOCKLIST';
-    body.approval = (takenOffOnly ? 'taken_off_blocklist' : 'allowed') satisfies SoftwareTitleApproval;
+    body.approval = 'allowed' satisfies SoftwareTitleApproval;
     if (uninstallsCancelled > 0) body.uninstallsCancelled = uninstallsCancelled;
     const stillCoveredBy = outcome.results[0]?.stillCoveredBy;
     if (stillCoveredBy) body.stillCoveredBy = stillCoveredBy;
@@ -477,9 +479,40 @@ type DefaultListWriteParams = Omit<InventoryListWriteParams, 'softwareName' | 'v
   batchId?: string;
   /** Deny: the questions the person answered yes. Read after every permission check. */
   confirm?: SoftwareListConfirm;
-  /** Deny: what is asked about. `keep_removing` when the caller arms the titles in the same transaction. Default 'deny'. */
+  /**
+   * Deny: what is asked about. `keep_removing` when the caller arms the titles on
+   * the list that comes back (`target`) in the same transaction. Default 'deny'.
+   */
   denial?: DenialAction;
+  /** The answer of checkKeepRemovingListAnswers, from a caller that takes a lock before this. Otherwise it is asked here. */
+  notReady?: ListAnswersNotReady | null;
 };
+
+/**
+ * The first check of the running servers, before any lock: the refusal, or null
+ * when they are ready or nothing would be filled. `onAllowlist`: the Deny goes to
+ * `denied` of an allowlist as things stand. A caller with a lock asked before it
+ * (`notReady`), and only the second is read here.
+ */
+async function firstCheck(
+  params: Pick<DefaultListWriteParams, 'orgId' | 'action' | 'titles' | 'notReady' | 'denial'>, managed?: ManagedTitles,
+): Promise<{ notReady: ListAnswersNotReady | null; onAllowlist: boolean }> {
+  const { orgId, action, titles } = params;
+  if (action === 'clear') return { notReady: null, onAllowlist: false };
+  const { fills, onAllowlist, arms } = await previewDefaultListChange({ orgId, action, titles, managed });
+  if (params.notReady !== undefined) return { notReady: params.notReady, onAllowlist };
+  return { notReady: fills || (params.denial === 'keep_removing' && arms) ? await listAnswersNotReady() : null, onAllowlist };
+}
+
+/**
+ * firstCheck for "keep removing", which takes the organization's lock before it
+ * writes the Deny. Also asked when `denied` holds the title already and gets only
+ * the flag, or the list only enforcement: an older server enforces the list and
+ * does not read `denied`.
+ */
+export async function checkKeepRemovingListAnswers(orgId: string, titles: SoftwareTitleKey[]): Promise<ListAnswersNotReady | null> {
+  return (await firstCheck({ orgId, action: 'deny', titles, denial: 'keep_removing' })).notReady;
+}
 
 const DENY_LIST = {
   mode: 'blocklist', policyName: DEFAULT_BLOCKLIST_NAME, configName: DEFAULT_BLOCKLIST_CONFIG_NAME,
@@ -490,14 +523,15 @@ export type DefaultListWriteOutcome =
   | { refusal: InventoryPolicyResult }
   | {
     action: SoftwareTitleBulkAction;
-    target: { id: string; name: string } | null;
-    /** Approve without an active Default Allowlist: the blocklist that holds the answer. `target` is null. */
-    blocklist?: { id: string; name: string };
+    /** The list that holds the answer. Null for Clear, and for a Deny of which every title was skipped. */
+    target: { id: string; name: string; mode: DefaultListRow['mode'] } | null;
     created: boolean;
     overrides: SoftwarePolicyCompetitor[];
     results: DefaultListTitleResult[];
     /** Deny, after a confirmed takeover: the devices whose wait before an automatic uninstall starts now. Done here, except for keep removing. */
     gainedDeviceIds: string[];
+    /** A Deny on the Default Allowlist: the devices that this list decides, for a caller that goes on to change the list (assertWrittenAsJudged). */
+    judgedAllowlist?: JudgedDenial['allowlist'];
     /** Clear / Approve: the queued automatic uninstalls of the titles it cancelled (#14794). */
     uninstallsCancelled: number;
     /** Approve: what the answer says beside the list. */
@@ -519,7 +553,10 @@ export type DefaultListWriteOutcome =
  * the write itself would have Breeze install a title of the request, it is
  * judged again with that title as managed: refused, or in bulk skipped.
  *
- * An Approve records its answer and does nothing else: no list, link or
+ * A Deny that goes to `denied` of the Default Allowlist links nothing. It asks
+ * for the same permissions in the same order, without those of a re-link.
+ *
+ * An Approve records its answer and does nothing else: no link and no
  * assignment is created, so no placement and no removal permission is asked.
  */
 export async function writeInventoryDefaultLists(params: DefaultListWriteParams): Promise<DefaultListWriteOutcome> {
@@ -582,13 +619,14 @@ async function attemptDefaultListWrite(params: DefaultListWriteParams, managedBy
   /** The question, held back until the write has shown which titles it brings under the management of Breeze. */
   let question = null as DenialStoppedError | null;
 
-  // Asked of every Deny before anything is read under a lock.
-  if (linked) {
+  const managed = linked ? new Map([...managedByWrite, ...await managedTitlesInOrg(orgId, params.titles)]) : undefined;
+  const { notReady, onAllowlist } = await firstCheck(params, managed);
+
+  // Asked of every Deny that would link the blocklist, before anything is read under a lock.
+  if (linked && !onAllowlist) {
     const relinkRefusal = await inventoryRelinkRefusal(params.auth, orgId, linked.mode);
     if (relinkRefusal) return { refusal: relinkRefusal };
   }
-
-  const managed = linked ? new Map([...managedByWrite, ...await managedTitlesInOrg(orgId, params.titles)]) : undefined;
 
   // Before the write locks a row: what decides a device is not what an Approve writes.
   const reachBefore = action === 'approve' ? await readReachBeforeApprove(params.auth, orgId) : null;
@@ -600,8 +638,13 @@ async function attemptDefaultListWrite(params: DefaultListWriteParams, managedBy
     actorUserId,
     managed,
     skipTitles: params.batchId !== undefined,
+    notReady,
     onLocked: linked
-      ? async (target) => {
+      ? async (target, list) => {
+        if (list === 'allowlist') {
+          await lockAllowlistConfiguration(orgId, denial);
+          return null;
+        }
         comesIntoForce = await lockJudgedConfiguration(orgId, target?.id ?? null, denial);
         // Judged again on the locked rows: an edit that put the list's
         // executable rules in force after the first check (above) committed
@@ -633,11 +676,11 @@ async function attemptDefaultListWrite(params: DefaultListWriteParams, managedBy
       return null;
     },
     beforeWrite: linked
-      ? async (list, titles) => {
+      ? async (list, titles, deniedOn) => {
         // The last permission, then the questions.
         if (comesIntoForce) await assertLinkWillBeAllowed(orgId, linked.configName, caller);
         try {
-          judged = await judgeDenial({ orgId, action: denial, list, titles, comesIntoForce, confirm: params.confirm });
+          judged = await judgeDenial({ orgId, action: denial, list, deniedOn, titles, comesIntoForce, confirm: params.confirm });
         } catch (err) {
           // Nobody is asked about a title that is refused or skipped after the yes.
           if (!(err instanceof DenialStoppedError) || !comesIntoForce || !(await denialCanInstall(orgId))) throw err;
@@ -649,7 +692,7 @@ async function attemptDefaultListWrite(params: DefaultListWriteParams, managedBy
   }));
 
   if ('refused' in change) return { refusal: change.refused };
-  const { target, created, overrides, results, changedRows, blocklist, activeListIds } = change.applied;
+  const { target, created, overrides, results, changedRows, activeListIds } = change.applied;
 
   // #8959 (owner ruling Q2): Clear ends keep removing with the rule, and the
   // blocklist's automatic uninstalls of the cleared titles that no agent has
@@ -694,13 +737,14 @@ async function attemptDefaultListWrite(params: DefaultListWriteParams, managedBy
   // Where both are there already, they are locked and nothing is written.
   const answer = judged as JudgedDenial | null;
   if (linked && target && answer) {
+    const denied = results.filter((result) => result.outcome !== 'skipped').map((result) => result.title);
+    if (answer.allowlist) await assertWrittenAsJudged(orgId, denial, denied, answer);
     if (comesIntoForce) {
       try {
         await ensureDefaultConfigPolicyLink(orgId, target.id, linked.configName, actorUserId, caller);
       } catch (err) {
         throw linkRefusal(err) ? err : new DefaultLinkFailedError(err);
       }
-      const denied = results.filter((result) => result.outcome !== 'skipped').map((result) => result.title);
       // The assignment also brought the other settings of the configuration policy into force.
       const installed = await managedTitlesInOrg(orgId, denied);
       if (installed.size > 0) throw new DenialManagedByWriteError(installed);
@@ -711,16 +755,21 @@ async function attemptDefaultListWrite(params: DefaultListWriteParams, managedBy
   }
 
   const batch = params.batchId ? { batchId: params.batchId } : {};
+  /** The other default lists that the title changed, for its one audit row. */
+  const otherLists = (result: DefaultListTitleResult) => changedRows
+    .filter((row) => row.id !== target?.id && (result.changedRows ?? []).includes(row.id))
+    .map(({ id, name, mode }) => ({ id, name, mode }));
   for (const result of results) {
     if (result.outcome !== 'succeeded') continue;
     const base = { softwareName: result.title.name, vendor: result.title.vendor };
     if (action !== 'clear' && target) {
       const details = {
         ...base,
-        mode: action === 'approve' ? 'allowlist' : DENY_LIST.mode,
-        ...(action === 'approve' && !result.alreadyRequired ? { permittedOnly: true } : {}),
+        mode: target.mode,
+        ...(action === 'approve' && target.mode === 'allowlist' && !result.alreadyRequired ? { permittedOnly: true } : {}),
         ...(created ? { created: true } : {}),
         ...(result.code === 'MOVED_FROM_OTHER_LIST' ? { movedFromOtherList: true } : {}),
+        ...(otherLists(result).length > 0 ? { alsoChanged: otherLists(result) } : {}),
         ...batch,
       };
       await recordSoftwarePolicyAudit({
@@ -736,12 +785,11 @@ async function attemptDefaultListWrite(params: DefaultListWriteParams, managedBy
       });
       continue;
     }
-    // Clear, or an Approve that only took the title off the blocklist: one
-    // row per list the title left.
+    // Clear: one row per list the title left.
     for (const rowId of result.changedRows ?? []) {
       const row = changedRows.find((r) => r.id === rowId);
       if (!row) continue;
-      const details = { ...base, mode: row.mode, ...(action === 'approve' ? { takenOffBlocklist: true } : {}), ...batch };
+      const details = { ...base, mode: row.mode, ...batch };
       await recordSoftwarePolicyAudit({
         orgId, policyId: row.id, action: `inventory_${action}`, actor, actorId: actorUserId, details,
       });
@@ -760,24 +808,25 @@ async function attemptDefaultListWrite(params: DefaultListWriteParams, managedBy
     ? await readApproveFacts({ auth: params.auth, orgId, reachBefore, activeListIds: activeListIds ?? [], allowlisted: target !== null, results })
     : undefined;
   return {
-    action, target, ...(blocklist ? { blocklist } : {}),
-    created, overrides, results, gainedDeviceIds: answer?.gainedDeviceIds ?? [], uninstallsCancelled, ...(facts ? { facts } : {}),
+    action, target, created, overrides, results, gainedDeviceIds: answer?.gainedDeviceIds ?? [], uninstallsCancelled,
+    ...(answer?.allowlist ? { judgedAllowlist: answer.allowlist } : {}), ...(facts ? { facts } : {}),
   };
 }
 
 /** The row action's answer for Approve / Deny, unchanged by the shared write path. */
 function listWriteAnswer(outcome: DefaultListWriteOutcome): InventoryPolicyResult {
   if ('refusal' in outcome) return outcome.refusal;
-  const target = outcome.target ?? outcome.blocklist;
+  const { target } = outcome;
   if (!target || outcome.action === 'clear') return { status: 500, body: { error: 'The default list was not written' } };
   return listWriteSuccess(outcome, target.id);
 }
 
 /**
- * POST /approve — record that the title may stay: on the active Default
- * Allowlist, and off every denial of its own on the active default lists. No
- * list, link or assignment is created and nothing is removed or installed. An
- * answer that no active list can hold is refused (409).
+ * POST /approve — record that the title may stay: permitted on the active
+ * Default Allowlist, on `approved` of the active Default Blocklist (created when
+ * there is no default list), and off every denial of its own on both. No link or
+ * assignment is created and nothing is removed or installed. Refused (409) where
+ * the default lists are switched off, or while an older server still runs.
  */
 export async function approveInventorySoftware(params: InventoryListWriteParams): Promise<InventoryPolicyResult> {
   const outcome = await writeInventoryDefaultLists({
@@ -787,8 +836,9 @@ export async function approveInventorySoftware(params: InventoryListWriteParams)
 }
 
 /**
- * POST /deny — block the title: Default Blocklist (find or create), off the
- * Default Allowlist, and the list in force for the organization, as one unit. It
+ * POST /deny — block the title: Default Blocklist (find or create), `denied` of
+ * the Default Allowlist, and the list in force for the organization, as one unit;
+ * where the allowlist decides and the blocklist would not, `denied` alone. It
  * asks first (409 with a code, softwareInventoryDenial.ts) when that would change
  * which policy decides a device.
  */

@@ -1,18 +1,21 @@
 /**
  * Keep removing / stop removing a title from the Software inventory (#8959 W4a).
  *
- * Keep removing writes the title to the organization's Default Blocklist
- * exactly as Deny does (writeInventoryDefaultLists: the same lock, placement
- * check, link, questions and refusals; it creates the list when there is none), then
- * sets `autoRemove` on the title's own rule and turns enforcement on for the
- * list. `remediationOptions.autoUninstall` is never touched, and the call is
- * refused when enforcement is off and the list would remove other titles once
- * it is on, so the other titles on the list stay detected and are not removed. The compliance and
- * remediation workers then remove the flagged title from every device the
+ * Keep removing denies the title exactly as Deny does (writeInventoryDefaultLists:
+ * the same lock, placement check, link, questions and refusals; it creates the
+ * Default Blocklist when there is none), then sets `autoRemove` on the title's
+ * own rule of the list that decides the devices, and turns enforcement on for
+ * that list: `software` of the Default Blocklist, or `denied` of the Default
+ * Allowlist where that one decides (#15444). With both lists only the one that
+ * decides gets the flag; on the other the title is denied. `remediationOptions`
+ * is never touched, and the call is refused when enforcement is off and the list
+ * would do anything beside removing these titles once it is on. The compliance
+ * and remediation workers then remove the flagged title from every device the
  * list governs (per-rule arming, softwarePolicyService.evaluateRuleArming).
  *
- * Stop removing clears the flag, keeps the Deny, and cancels the list's
- * automatic uninstalls of the title that no agent has claimed yet.
+ * Stop removing clears the flag on every default list of the organization (an
+ * edit in the policy editor can set it on both), keeps the Deny, and cancels
+ * each list's automatic uninstalls of the title that no agent has claimed yet.
  *
  * Both run on the request's DB context, inside its transaction, and hold the
  * organization's default-list lock (taken first, held until the request
@@ -25,7 +28,7 @@
  * (`restartGivenUpDevices`): the attempt counter is one per device and policy,
  * so a title that failed five times otherwise holds every other one.
  */
-import { and, asc, eq, isNull, or, sql } from 'drizzle-orm';
+import { and, asc, eq, or, sql } from 'drizzle-orm';
 import {
   ERROR_CODES,
   type KeepRemovingResult,
@@ -42,17 +45,21 @@ import type { RouteAuditInput } from './auditEvents';
 import { captureException } from './sentry';
 import {
   DEFAULT_ALLOWLIST_NAME,
-  DEFAULT_BLOCKLIST_NAME,
+  defaultListsByMode,
+  keepsRemovingAlready,
+  listForKeepRemoving,
   ruleMatchesTitle,
   takeDefaultListsLock,
+  type DefaultListRow,
   type DefaultListTx,
 } from './softwareInventoryDefaultLists';
-import { startWaitsWithoutWaiting } from './softwareInventoryDenial';
-import { writeInventoryDefaultLists } from './softwareInventoryPolicy';
-import { evaluateRuleArming, matchesSoftwareRule, readSoftwarePolicyAutoUninstall, recordSoftwarePolicyAudit } from './softwarePolicyService';
-import { cancelAutomaticPolicyUninstalls } from './softwarePolicyUninstallCancel';
+import { assertWrittenAsJudged, DenialStateChangedError, startWaitsWithoutWaiting } from './softwareInventoryDenial';
+import { listAnswersNotReadyUnderLock, type ListAnswersNotReady } from './softwareListAnswersReady';
+import { checkKeepRemovingListAnswers, writeInventoryDefaultLists } from './softwareInventoryPolicy';
+import { evaluateRuleArming, evaluateSoftwarePolicyArming, matchesSoftwareRule, readSoftwarePolicyAutoUninstall, recordSoftwarePolicyAudit } from './softwarePolicyService';
+import { cancelAutomaticUninstallsOfPolicies } from './softwarePolicyUninstallCancel';
 import { readRuleList } from './softwarePolicyRuleLists';
-import { SOFTWARE_POLICY_CHANGED_CODE, SOFTWARE_POLICY_CHANGED_MESSAGE } from './softwarePolicyRemovalArming';
+import { rulesArmedForRemoval, SOFTWARE_POLICY_CHANGED_CODE, SOFTWARE_POLICY_CHANGED_MESSAGE, uninstallsUnnamedSoftware } from './softwarePolicyRemovalArming';
 import { isProtectedSoftwareTitle, PROTECTED_SOFTWARE_TITLE_CODE, PROTECTED_SOFTWARE_TITLE_MESSAGE } from './softwareProtectedTitles';
 
 export const KEEP_REMOVING_AUDIT_ACTIONS = {
@@ -93,7 +100,13 @@ export type KeepRemovingOutcome =
   | { ok: false; status: 400 | 403 | 409 | 500 | 503; body: Record<string, unknown> };
 
 type StoredRule = Record<string, unknown>;
-type StoredRules = Record<string, unknown> & { software: StoredRule[] };
+type StoredRules = Record<string, unknown> & { software: StoredRule[]; denied?: StoredRule[] };
+
+/** The modes of the two default lists. A list without one is read as a blocklist. */
+type ListMode = 'allowlist' | 'blocklist';
+const modeOf = (mode: unknown): ListMode => (mode === 'allowlist' ? 'allowlist' : 'blocklist');
+/** The array whose rules deny, which are those that can keep removing. */
+const DENIES = { allowlist: 'denied', blocklist: 'software' } as const satisfies Record<ListMode, string>;
 
 /** Folds a blank vendor to null and drops repeats (first one wins). */
 function distinctTitles(titles: SoftwareTitleKey[]): SoftwareTitleKey[] {
@@ -137,14 +150,23 @@ export function keepRemovingTitleRefusal(
 
 function readRules(rules: unknown): StoredRules {
   const raw = (rules && typeof rules === 'object' ? rules : {}) as Record<string, unknown>;
-  const software = Array.isArray(raw.software)
-    ? raw.software.filter((r): r is StoredRule => !!r && typeof r === 'object').map((r) => ({ ...r }))
-    : [];
-  return { ...raw, software };
+  const copy = (list: unknown) => (Array.isArray(list)
+    ? list.filter((r): r is StoredRule => !!r && typeof r === 'object').map((r) => ({ ...r }))
+    : []);
+  return { ...raw, software: copy(raw.software), ...(Array.isArray(raw.denied) ? { denied: copy(raw.denied) } : {}) } as StoredRules;
+}
+
+const denialsOf = (rules: StoredRules, mode: ListMode): StoredRule[] => rules[DENIES[mode]] ?? [];
+
+function titleOfRule(rule: StoredRule): SoftwareTitleKey {
+  return {
+    name: typeof rule.name === 'string' ? rule.name : '',
+    vendor: typeof rule.vendor === 'string' && rule.vendor !== '' ? rule.vendor : null,
+  };
 }
 
 /**
- * Sets (`on`) or clears the `autoRemove` flag on each title's own rule: same
+ * Sets (`on`) or clears the `autoRemove` flag on each title's own denial: same
  * name and vendor, literal. A person's wildcard pattern is never flagged.
  * Returns the new rules and the titles whose rule changed; the input is not
  * modified.
@@ -153,12 +175,13 @@ export function planRuleFlags(
   rules: unknown,
   titles: readonly SoftwareTitleKey[],
   on: boolean,
+  mode: ListMode = 'blocklist',
 ): { rules: StoredRules; changed: SoftwareTitleKey[] } {
   const next = readRules(rules);
   const changed: SoftwareTitleKey[] = [];
   for (const title of titles) {
     let touched = false;
-    for (const rule of next.software) {
+    for (const rule of denialsOf(next, mode)) {
       if (!ruleMatchesTitle(rule, title)) continue;
       if (on && rule.autoRemove !== true) {
         rule.autoRemove = true;
@@ -178,18 +201,76 @@ export function planRuleFlags(
  * enforcement is off they remove nothing; turning it on would start them. A
  * protected title is never removed, whatever rule names it.
  */
-export function otherFlaggedTitles(rules: unknown, titles: readonly SoftwareTitleKey[]): SoftwareTitleKey[] {
-  return readRules(rules).software
+export function otherFlaggedTitles(rules: unknown, titles: readonly SoftwareTitleKey[], mode: ListMode = 'blocklist'): SoftwareTitleKey[] {
+  return denialsOf(readRules(rules), mode)
     .filter((rule) => rule.autoRemove === true
       && !(typeof rule.name === 'string' && isProtectedSoftwareTitle(rule.name))
       && !titles.some((title) => ruleMatchesTitle(rule, title)))
-    .map((rule) => ({
-      name: typeof rule.name === 'string' ? rule.name : '',
-      vendor: typeof rule.vendor === 'string' && rule.vendor !== '' ? rule.vendor : null,
-    }));
+    .map(titleOfRule);
 }
 
-type ArmingState = { rules: unknown; enforceMode: boolean; remediationOptions: unknown };
+/** What an enforced allowlist does by itself beside removing the titles of the request. */
+export interface StartedByEnforcement {
+  /** Rules whose catalog item it installs, or whose services it restarts, because automatic install is on. */
+  installs: SoftwareTitleKey[];
+  /** It uninstalls every title that no rule allows. */
+  unnamed: boolean;
+  /** Its denials of other titles that it uninstalls. */
+  others: SoftwareTitleKey[];
+}
+
+const NOTHING_STARTED: StartedByEnforcement = { installs: [], unnamed: false, others: [] };
+
+/**
+ * What an active allowlist does by itself while it is enforced, beside removing
+ * `titles`, by the workers' own gates. With enforcement off this is what turning
+ * it on would start. A required rule installs only with a catalog item, and the
+ * agents restart the services of every rule with one.
+ */
+export function startedByEnforcement(
+  list: { rules: unknown; remediationOptions: unknown },
+  titles: readonly SoftwareTitleKey[],
+): StartedByEnforcement {
+  const enforced = { mode: 'allowlist', isActive: true, enforceMode: true, rules: list.rules, remediationOptions: list.remediationOptions };
+  const named = (rule: StoredRule) => typeof rule.name === 'string' && rule.name.trim() !== '';
+  return {
+    installs: evaluateSoftwarePolicyArming(enforced, 'install').armed
+      ? readRules(list.rules).software
+        .filter((rule) => named(rule) && typeof rule.catalogId === 'string' && rule.catalogId.trim() !== ''
+          // A rule of the title itself is refused as approved.
+          && !titles.some((title) => ruleMatchesTitle(rule, title)))
+        .map(titleOfRule)
+      : [],
+    unnamed: uninstallsUnnamedSoftware(enforced),
+    others: rulesArmedForRemoval(enforced)
+      .filter((rule) => named(rule) && !isProtectedSoftwareTitle(rule.name as string) && !titles.some((title) => ruleMatchesTitle(rule, title)))
+      .map(titleOfRule),
+  };
+}
+
+const startsNothing = ({ installs, unnamed, others }: StartedByEnforcement) => installs.length === 0 && !unnamed && others.length === 0;
+const sameStarts = (a: StartedByEnforcement, b: StartedByEnforcement) => JSON.stringify(a) === JSON.stringify(b);
+
+function wouldArmAllowlistRefusal({ installs, unnamed, others }: StartedByEnforcement): Extract<KeepRemovingOutcome, { ok: false }> {
+  const also = [
+    ...(unnamed ? ['uninstall every application that it does not name'] : []),
+    ...(others.length > 0 ? ['uninstall other applications that it denies'] : []),
+    ...(installs.length > 0 ? ['install the applications that it requires, or restart their services'] : []),
+  ];
+  const named = [...others, ...installs].slice(0, MAX_NAMED_TITLES);
+  return {
+    ok: false,
+    status: 409,
+    body: {
+      error: `Enforcement is off on the ${DEFAULT_ALLOWLIST_NAME}. Turning on keep removing would turn it on, and the list would then also ${also.join(', and ')}. `
+        + 'Edit the list in the policy editor instead.',
+      code: ERROR_CODES.KEEP_REMOVING_WOULD_ARM_LIST,
+      ...(named.length > 0 ? { titles: named } : {}),
+    },
+  };
+}
+
+type ArmingState = { mode?: string; rules: unknown; enforceMode: boolean; remediationOptions: unknown };
 
 /**
  * The titles the list did not remove before and does now: those no armed rule
@@ -199,13 +280,14 @@ type ArmingState = { rules: unknown; enforceMode: boolean; remediationOptions: u
  */
 export function newlyArmedTitles(before: ArmingState | null, titles: readonly SoftwareTitleKey[]): SoftwareTitleKey[] {
   if (!before) return [...titles];
+  const mode = modeOf(before.mode);
   const policy = {
-    mode: 'blocklist' as const, isActive: true, enforceMode: before.enforceMode,
+    mode, isActive: true, enforceMode: before.enforceMode,
     remediationOptions: before.remediationOptions as SoftwarePolicyRemediationOptions | null,
   };
-  const armed = readRules(before.rules).software.filter((rule): rule is StoredRule & { name: string } =>
+  const armed = denialsOf(readRules(before.rules), mode).filter((rule): rule is StoredRule & { name: string } =>
     typeof rule.name === 'string'
-    && evaluateRuleArming(policy, { name: rule.name, autoRemove: rule.autoRemove === true }).armed);
+    && evaluateRuleArming(policy, { name: rule.name, autoRemove: rule.autoRemove === true }, DENIES[mode]).armed);
   return titles.filter((title) => !armed.some((rule) => matchesSoftwareRule(
     { name: title.name, vendor: title.vendor, version: null, catalogId: null },
     // Any version: a rule limited to some versions already removes those.
@@ -301,30 +383,28 @@ function writeAudits(
 }
 
 /**
- * The organization's Default Blocklist, as the default-list writer finds it
- * (oldest first), locked FOR UPDATE until the request transaction ends: a
- * policy edit cannot change what the refusal judged before the write lands, and
- * a pass or "remediate now" that is running is waited for here, before the
- * removal that may follow waits for its rows (settlePolicyForce).
+ * The organization's default lists, Allowlist before Blocklist and the oldest of
+ * a name first, as the default-list writer finds them, locked FOR UPDATE until
+ * the request transaction ends: a policy edit cannot change what the refusal
+ * judged before the write lands, and a pass or "remediate now" that is running
+ * is waited for here, before the removal that may follow waits for its rows
+ * (settlePolicyForce).
  */
-async function lockDefaultBlocklist(tx: DefaultListTx, orgId: string) {
-  const [row] = await tx
+async function lockDefaultLists(tx: DefaultListTx, orgId: string): Promise<DefaultListRow[]> {
+  return await tx
     .select({
+      id: softwarePolicies.id,
+      name: softwarePolicies.name,
+      mode: softwarePolicies.mode,
+      isActive: softwarePolicies.isActive,
       enforceMode: softwarePolicies.enforceMode,
       remediationOptions: softwarePolicies.remediationOptions,
       rules: softwarePolicies.rules,
     })
     .from(softwarePolicies)
-    .where(and(
-      eq(softwarePolicies.orgId, orgId),
-      eq(softwarePolicies.name, DEFAULT_BLOCKLIST_NAME),
-      eq(softwarePolicies.mode, 'blocklist'),
-      isNull(softwarePolicies.managedByLinkId),
-    ))
-    .orderBy(asc(softwarePolicies.createdAt), asc(softwarePolicies.id))
-    .limit(1)
-    .for('update');
-  return row ?? null;
+    .where(and(eq(softwarePolicies.orgId, orgId), defaultListsByMode()))
+    .orderBy(asc(softwarePolicies.name), asc(softwarePolicies.createdAt), asc(softwarePolicies.id))
+    .for('update') as DefaultListRow[];
 }
 
 /** Titles of `titles` that an active default list of the organization allows: the Default Allowlist, or `approved` of the Default Blocklist. */
@@ -332,15 +412,7 @@ async function titlesOnDefaultAllowlist(orgId: string, titles: SoftwareTitleKey[
   const rows = await db
     .select({ mode: softwarePolicies.mode, rules: softwarePolicies.rules })
     .from(softwarePolicies)
-    .where(and(
-      eq(softwarePolicies.orgId, orgId),
-      or(
-        and(eq(softwarePolicies.name, DEFAULT_ALLOWLIST_NAME), eq(softwarePolicies.mode, 'allowlist')),
-        and(eq(softwarePolicies.name, DEFAULT_BLOCKLIST_NAME), eq(softwarePolicies.mode, 'blocklist')),
-      ),
-      eq(softwarePolicies.isActive, true),
-      isNull(softwarePolicies.managedByLinkId),
-    ));
+    .where(and(eq(softwarePolicies.orgId, orgId), defaultListsByMode(), eq(softwarePolicies.isActive, true)));
   const rules = rows.flatMap((row) => readRuleList(row.rules, row.mode === 'blocklist' ? 'approved' : 'software'));
   return titles.filter((title) => rules.some((rule) => ruleMatchesTitle(rule, title)));
 }
@@ -379,19 +451,33 @@ class PolicyChangedDuringWriteError extends Error {
   }
 }
 
+/** Thrown inside the keep-removing savepoint when an older server runs as the flag is about to be stored in `denied`. */
+class ListAnswersNotReadyError extends Error {
+  constructor(readonly refusal: ListAnswersNotReady) {
+    super(refusal.body.error);
+    this.name = 'ListAnswersNotReadyError';
+  }
+}
+
 type DeniedOutcome = Extract<Awaited<ReturnType<typeof writeInventoryDefaultLists>>, { target: unknown }>;
 interface ArmedOutcome {
   policy: { id: string; name: string };
+  mode: ListMode;
   changed: SoftwareTitleKey[];
   enforcementTurnedOn: boolean;
   generation: number;
   autoUninstallAlreadyOn: boolean;
 }
 
-/** The Deny write, then the flag on each title's rule. Runs inside the caller's savepoint. */
+/**
+ * The Deny write, then the flag on each title's rule. Runs inside the caller's
+ * savepoint. `judged`: the list that the check chose, as it was before the Deny.
+ */
 async function denyAndArm(
   params: KeepRemovingParams,
   titles: SoftwareTitleKey[],
+  notReady: ListAnswersNotReady | null,
+  judged: DefaultListRow | null,
 ): Promise<{ refusal: KeepRemovingOutcome } | { denied: DeniedOutcome; armed: ArmedOutcome }> {
   const denied = await writeInventoryDefaultLists({
     auth: params.auth,
@@ -404,12 +490,16 @@ async function denyAndArm(
     audit: params.audit,
     confirm: params.confirm,
     denial: 'keep_removing',
+    notReady,
   });
   if ('refusal' in denied) {
     return { refusal: { ok: false, status: denied.refusal.status as 400 | 403 | 409 | 500 | 503, body: denied.refusal.body } };
   }
-  if (!denied.target) return { refusal: { ok: false, status: 500, body: { error: 'The Default Blocklist was not written' } } };
+  if (!denied.target) return { refusal: { ok: false, status: 500, body: { error: 'The default list was not written' } } };
   const target = denied.target;
+  const mode = modeOf(target.mode);
+  // The Deny placed it again, with the configuration policies locked.
+  if (mode !== modeOf(judged?.mode) || (mode === 'allowlist' && judged?.id !== target.id)) throw new PolicyChangedDuringWriteError();
 
   const armed: ArmedOutcome = await db.transaction(async (tx) => {
     const [row] = await tx
@@ -423,18 +513,23 @@ async function denyAndArm(
       })
       .from(softwarePolicies)
       .where(eq(softwarePolicies.id, target.id))
-      // As lockDefaultBlocklist, for a list that the Deny has just created too.
+      // As lockDefaultLists, for a list that the Deny has just created too.
       .for('update');
-    if (!row) throw new Error('The Default Blocklist disappeared during the write');
-    const plan = planRuleFlags(row.rules, titles, true);
+    if (!row) throw new Error(`The ${target.name} disappeared during the write`);
+    const plan = planRuleFlags(row.rules, titles, true, mode);
     const enforcementTurnedOn = row.enforceMode !== true;
     // The list the check judged is locked since. One saved under this name after it (there was
     // none to lock) is judged here.
-    if (enforcementTurnedOn && (readSoftwarePolicyAutoUninstall(row.remediationOptions) || otherFlaggedTitles(row.rules, titles).length > 0)) {
+    if (enforcementTurnedOn && (mode === 'allowlist'
+      ? !startsNothing(startedByEnforcement(row, titles))
+      : readSoftwarePolicyAutoUninstall(row.remediationOptions) || otherFlaggedTitles(row.rules, titles).length > 0)) {
       throw new PolicyChangedDuringWriteError();
     }
     let generation = row.approvalGeneration;
     if (plan.changed.length > 0 || enforcementTurnedOn) {
+      // Also for a title that `denied` holds already. Nothing that can wait may stand between this answer and the write.
+      const older = mode === 'allowlist' ? await listAnswersNotReadyUnderLock() : null;
+      if (older) throw new ListAnswersNotReadyError(older);
       const [updated] = await tx
         .update(softwarePolicies)
         .set({
@@ -445,18 +540,35 @@ async function denyAndArm(
         })
         // Compare-and-set on the generation of the row just judged (#8959 W4a).
         .where(and(eq(softwarePolicies.id, row.id), eq(softwarePolicies.approvalGeneration, row.approvalGeneration)))
-        .returning({ approvalGeneration: softwarePolicies.approvalGeneration });
+        .returning({
+          approvalGeneration: softwarePolicies.approvalGeneration,
+          rules: softwarePolicies.rules,
+          enforceMode: softwarePolicies.enforceMode,
+          remediationOptions: softwarePolicies.remediationOptions,
+        });
       if (!updated) throw new PolicyChangedDuringWriteError();
       generation = updated.approvalGeneration;
+      // On the written row: the list is enforced and the titles' own denials have the flag.
+      if (!keepsRemovingAlready({ ...updated, mode }, titles)) throw new PolicyChangedDuringWriteError();
+      // And it does by itself what it did before.
+      if (mode === 'allowlist' && judged) {
+        const before = judged.enforceMode ? startedByEnforcement(judged, titles) : NOTHING_STARTED;
+        if (!sameStarts(startedByEnforcement(updated, titles), before)) throw new PolicyChangedDuringWriteError();
+      }
     }
     return {
       policy: { id: row.id, name: row.name },
+      mode,
       changed: plan.changed,
       enforcementTurnedOn,
       generation,
       autoUninstallAlreadyOn: readSoftwarePolicyAutoUninstall(row.remediationOptions),
     };
   });
+  // And it still decides the devices that it decided when the Deny was judged.
+  if (denied.judgedAllowlist) {
+    await assertWrittenAsJudged(params.orgId, 'keep_removing', titles, { gainedDeviceIds: [], decidedBefore: null, allowlist: denied.judgedAllowlist });
+  }
   // With `deferFinish` after the commands are locked; see `finish`.
   if (!params.deferFinish && !(await startWaitsWithoutWaiting(target.id, denied.gainedDeviceIds))) throw new KeepRemovingHeldError();
   return { denied, armed };
@@ -467,26 +579,38 @@ export async function keepRemovingTitles(params: KeepRemovingParams): Promise<Ke
   const refusal = keepRemovingTitleRefusal(titles);
   if (refusal) return { ok: false, ...refusal };
 
+  // Before the first lock: whether every running server knows `denied`.
+  const notReady = await checkKeepRemovingListAnswers(params.orgId, titles);
+
   // The lock first: the allowlist check below and the write after it judge
   // the same lists. Re-entrant for writeInventoryDefaultLists, which takes it
   // again in its own savepoint.
   const prechecked = await db.transaction(async (tx) => {
     // Lock order as the default-list writer: the organization's advisory
-    // lock, then the list row.
+    // lock, then the rows of the lists.
     await takeDefaultListsLock(tx, params.orgId);
-    const blocklist = await lockDefaultBlocklist(tx, params.orgId);
-    const enforcementOff = !!blocklist && blocklist.enforceMode !== true;
+    const list = await listForKeepRemoving(params.orgId, await lockDefaultLists(tx, params.orgId));
+    const enforcementOff = !!list && list.enforceMode !== true;
+    const approved = await titlesOnDefaultAllowlist(params.orgId, titles);
+    if (list?.mode === 'allowlist') {
+      return {
+        approved, before: list, armsWholeList: false, armsOthers: [],
+        allowlistStarts: enforcementOff ? startedByEnforcement(list, titles) : NOTHING_STARTED,
+      };
+    }
     return {
-      approved: await titlesOnDefaultAllowlist(params.orgId, titles),
+      approved,
+      allowlistStarts: NOTHING_STARTED,
       // Turning enforcement on for a list whose automatic uninstall is already
       // on would arm removal of EVERY title on it, not just these.
-      armsWholeList: enforcementOff && readSoftwarePolicyAutoUninstall(blocklist.remediationOptions),
-      before: blocklist,
+      armsWholeList: enforcementOff && readSoftwarePolicyAutoUninstall(list.remediationOptions),
+      before: list,
       // Switching Enforce off is how a person pauses the titles already set to
       // be removed. Turning it on for these titles would start those again.
-      armsOthers: enforcementOff ? otherFlaggedTitles(blocklist.rules, titles) : [],
+      armsOthers: enforcementOff ? otherFlaggedTitles(list.rules, titles) : [],
     };
   });
+  if (!startsNothing(prechecked.allowlistStarts)) return wouldArmAllowlistRefusal(prechecked.allowlistStarts);
   if (prechecked.armsWholeList) {
     return {
       ok: false,
@@ -521,6 +645,10 @@ export async function keepRemovingTitles(params: KeepRemovingParams): Promise<Ke
     };
   }
 
+  // The first answer of the servers stands for the flag too, where the Deny itself adds nothing to `denied`.
+  const { before } = prechecked;
+  if (notReady && before?.mode === 'allowlist' && !keepsRemovingAlready(before, titles)) return { ok: false, ...notReady };
+
   // The Deny write and the flag write commit together or not at all: both run
   // in one savepoint, and a flag write that finds the list changed under it
   // throws inside it, so the catch below (outside the savepoint) undoes both.
@@ -528,10 +656,10 @@ export async function keepRemovingTitles(params: KeepRemovingParams): Promise<Ke
   // Sent once the write can no longer be undone.
   const events: RouteAuditInput[] = [];
   try {
-    step = await withDbTransaction(() => denyAndArm({ ...params, audit: (event) => { events.push(event); } }, titles));
+    step = await withDbTransaction(() => denyAndArm({ ...params, audit: (event) => { events.push(event); } }, titles, notReady, prechecked.before));
   } catch (error) {
-    if (error instanceof KeepRemovingHeldError) return { ok: false, ...error.refusal };
-    if (error instanceof PolicyChangedDuringWriteError) {
+    if (error instanceof KeepRemovingHeldError || error instanceof ListAnswersNotReadyError) return { ok: false, ...error.refusal };
+    if (error instanceof PolicyChangedDuringWriteError || error instanceof DenialStateChangedError) {
       return { ok: false, status: 409, body: { error: SOFTWARE_POLICY_CHANGED_MESSAGE, code: SOFTWARE_POLICY_CHANGED_CODE } };
     }
     throw error;
@@ -563,6 +691,7 @@ export async function keepRemovingTitles(params: KeepRemovingParams): Promise<Ke
     ok: true,
     result: {
       policyId: armed.policy.id,
+      ...(armed.mode === 'allowlist' ? { lists: [armed.policy.name] } : {}),
       created: denied.created,
       titles: titles.map((title) => ({
         ...title,
@@ -578,95 +707,102 @@ export async function keepRemovingTitles(params: KeepRemovingParams): Promise<Ke
   };
 }
 
+/**
+ * Clears the flag on every default list of the organization, switched off or
+ * not, and cancels for each. The answer's `policyId` is the Default Blocklist
+ * where that one changed or had something to cancel, or nothing did; else the
+ * first list that did. `lists` names them once the Default Allowlist is among them.
+ */
 export async function stopRemovingTitles(params: KeepRemovingParams): Promise<KeepRemovingOutcome> {
   const titles = distinctTitles(params.titles);
 
   const cleared = await db.transaction(async (tx) => {
     await takeDefaultListsLock(tx, params.orgId);
-    const [row] = await tx
+    const rows = await tx
       .select({
         id: softwarePolicies.id,
         name: softwarePolicies.name,
+        mode: softwarePolicies.mode,
         rules: softwarePolicies.rules,
         remediationOptions: softwarePolicies.remediationOptions,
         approvalGeneration: softwarePolicies.approvalGeneration,
       })
       .from(softwarePolicies)
-      .where(and(
-        eq(softwarePolicies.orgId, params.orgId),
-        eq(softwarePolicies.name, DEFAULT_BLOCKLIST_NAME),
-        eq(softwarePolicies.mode, 'blocklist'),
-        isNull(softwarePolicies.managedByLinkId),
-      ))
-      .orderBy(asc(softwarePolicies.createdAt), asc(softwarePolicies.id))
-      .limit(1)
+      .where(and(eq(softwarePolicies.orgId, params.orgId), defaultListsByMode()))
+      .orderBy(asc(softwarePolicies.name), asc(softwarePolicies.createdAt), asc(softwarePolicies.id))
       // Not FOR UPDATE: the cancel below waits for status rows (settlePolicyForce).
       .for('no key update');
-    if (!row) return null;
-    const plan = planRuleFlags(row.rules, titles, false);
-    let generation = row.approvalGeneration;
-    if (plan.changed.length > 0) {
-      const [updated] = await tx
-        .update(softwarePolicies)
-        .set({
-          rules: plan.rules as unknown as SoftwarePolicyRulesDefinition,
-          updatedAt: new Date(),
-          approvalGeneration: bumpApprovalGeneration(softwarePolicies.approvalGeneration),
-        })
-        .where(eq(softwarePolicies.id, row.id))
-        .returning({ approvalGeneration: softwarePolicies.approvalGeneration });
-      generation = updated?.approvalGeneration ?? generation;
+    const lists = [];
+    for (const row of rows) {
+      const mode = modeOf(row.mode);
+      const plan = planRuleFlags(row.rules, titles, false, mode);
+      let generation = row.approvalGeneration;
+      if (plan.changed.length > 0) {
+        const [updated] = await tx
+          .update(softwarePolicies)
+          .set({
+            rules: plan.rules as unknown as SoftwarePolicyRulesDefinition,
+            updatedAt: new Date(),
+            approvalGeneration: bumpApprovalGeneration(softwarePolicies.approvalGeneration),
+          })
+          .where(eq(softwarePolicies.id, row.id))
+          .returning({ approvalGeneration: softwarePolicies.approvalGeneration });
+        generation = updated?.approvalGeneration ?? generation;
+      }
+      lists.push({
+        policy: { id: row.id, name: row.name },
+        mode,
+        changed: plan.changed,
+        generation,
+        autoUninstallOn: readSoftwarePolicyAutoUninstall(row.remediationOptions),
+        denies: denialsOf(plan.rules, mode).some((rule) => titles.some((title) => ruleMatchesTitle(rule, title))),
+      });
     }
-    return {
-      policy: { id: row.id, name: row.name },
-      changed: plan.changed,
-      generation,
-      autoUninstallAlreadyOn: readSoftwarePolicyAutoUninstall(row.remediationOptions),
-    };
+    return lists;
   });
 
-  if (!cleared) {
-    return {
-      ok: true,
-      result: {
-        policyId: null,
-        created: false,
-        titles: titles.map((title) => ({ ...title, outcome: 'unchanged' as const })),
-        autoUninstallAlreadyOn: false,
-        cancelled: 0,
-      },
-      extras: {},
-    };
+  // Every requested title, flagged or not: nothing queued by these lists for
+  // them should still run after the person said stop.
+  const counts = cleared.length > 0
+    ? await cancelAutomaticUninstallsOfPolicies({ orgId: params.orgId }, cleared.map(({ policy }) => ({
+      policyId: policy.id, names: titles.map((title) => title.name), reason: STOP_REMOVING_CANCEL_REASON,
+    })))
+    : [];
+  const lists = cleared.map((list, index) => ({ ...list, cancelled: counts[index] ?? 0 }));
+
+  const warnings = new Set<string>();
+  for (const list of lists) {
+    // Audited per title whose flag was cleared; a stop that only cancelled
+    // queued uninstalls (the flag was already off) is audited for every title.
+    const auditedTitles = list.changed.length > 0 || list.cancelled === 0 ? list.changed : titles;
+    await writeAudits(params, list.policy, auditedTitles, false, list.cancelled > 0 ? { cancelled: list.cancelled } : {});
+  }
+  for (const list of lists) {
+    const warning = list.changed.length > 0 ? await queueComplianceCheck(list.policy.id, list.generation) : undefined;
+    if (warning) warnings.add(warning);
   }
 
-  // Every requested title, flagged or not: nothing queued by this list for
-  // them should still run after the person said stop.
-  const cancelled = await cancelAutomaticPolicyUninstalls({
-    orgId: params.orgId,
-    policyId: cleared.policy.id,
-    names: titles.map((title) => title.name),
-    reason: STOP_REMOVING_CANCEL_REASON,
-  });
-
-  // Audited per title whose flag was cleared; a stop that only cancelled
-  // queued uninstalls (the flag was already off) is audited for every title.
-  const auditedTitles = cleared.changed.length > 0 || cancelled === 0 ? cleared.changed : titles;
-  await writeAudits(params, cleared.policy, auditedTitles, false, cancelled > 0 ? { cancelled } : {});
-  const warning = cleared.changed.length > 0 ? await queueComplianceCheck(cleared.policy.id, cleared.generation) : undefined;
-
-  const changedIds = new Set(cleared.changed.map((title) => titleKeyIdentity(title)));
+  const stopped = lists.filter((list) => list.changed.length > 0 || list.cancelled > 0);
+  const blocklist = lists.find((list) => list.mode === 'blocklist');
+  const stillUninstalls = lists.filter((list) => list.autoUninstallOn && (list === blocklist || list.denies));
+  const named = stopped.find((list) => list.mode === 'blocklist') ?? stopped[0] ?? blocklist ?? lists[0];
+  const changedIds = new Set(lists.flatMap((list) => list.changed).map((title) => titleKeyIdentity(title)));
   return {
     ok: true,
     result: {
-      policyId: cleared.policy.id,
+      policyId: named?.policy.id ?? null,
+      ...(stopped.some((list) => list.mode === 'allowlist') ? { lists: [...new Set(stopped.map((list) => list.policy.name))] } : {}),
       created: false,
       titles: titles.map((title) => ({
         ...title,
         outcome: changedIds.has(titleKeyIdentity(title)) ? 'changed' as const : 'unchanged' as const,
       })),
-      autoUninstallAlreadyOn: cleared.autoUninstallAlreadyOn,
-      cancelled,
-      ...(warning ? { warning } : {}),
+      autoUninstallAlreadyOn: stillUninstalls.length > 0,
+      ...(stillUninstalls.some((list) => list.mode === 'allowlist')
+        ? { autoUninstallLists: [...new Set(stillUninstalls.map((list) => list.policy.name))] }
+        : {}),
+      cancelled: lists.reduce((sum, list) => sum + list.cancelled, 0),
+      ...(warnings.size > 0 ? { warning: [...warnings].join(' ') } : {}),
     },
     extras: {},
   };
@@ -677,6 +813,8 @@ export interface KeepRemovingRuleRef {
   vendor: string | null;
   /** The name is a pattern, so no title key names this rule; it is edited in the policy editor. */
   wildcard: boolean;
+  /** The list of the rule, when it is not the Default Blocklist. */
+  policyName?: string;
 }
 
 export interface RulesStillKeepRemoving {
@@ -687,8 +825,8 @@ export interface RulesStillKeepRemoving {
 }
 
 /**
- * The list's rules that still carry the keep removing flag and reach this
- * title (#14640). Stop removing clears only the rule with the title's exact
+ * The rules of the organization's default lists, and of the policy of the
+ * answer, that still carry the keep removing flag and reach this title (#14640). Stop removing clears only the rule with the title's exact
  * name and vendor, while the workers also match a rule with no vendor and a
  * wildcard rule. Whether a rule uninstalls anything is the workers' own gate
  * (`evaluateRuleArming`). A title given without a vendor is compared by name
@@ -701,8 +839,9 @@ export async function rulesStillKeepRemoving(
 ): Promise<RulesStillKeepRemoving> {
   const found: RulesStillKeepRemoving = { removing: [], notEnforced: [] };
   if (isProtectedSoftwareTitle(title.name)) return found;
-  const [policy] = await db
+  const policies = await db
     .select({
+      name: softwarePolicies.name,
       rules: softwarePolicies.rules,
       mode: softwarePolicies.mode,
       isActive: softwarePolicies.isActive,
@@ -710,10 +849,13 @@ export async function rulesStillKeepRemoving(
       remediationOptions: softwarePolicies.remediationOptions,
     })
     .from(softwarePolicies)
-    .where(and(eq(softwarePolicies.id, policyId), eq(softwarePolicies.orgId, orgId)))
-    .limit(1);
-  if (!policy) return found;
-  for (const rule of readRules(policy.rules).software) {
+    .where(and(eq(softwarePolicies.orgId, orgId), or(eq(softwarePolicies.id, policyId), defaultListsByMode())))
+    .orderBy(asc(softwarePolicies.name), asc(softwarePolicies.createdAt), asc(softwarePolicies.id));
+  const rules = policies.flatMap((policy) => {
+    const mode = modeOf(policy.mode);
+    return denialsOf(readRules(policy.rules), mode).map((rule) => ({ policy, list: DENIES[mode], rule }));
+  });
+  for (const { policy, list, rule } of rules) {
     if (rule.autoRemove !== true || typeof rule.name !== 'string') continue;
     const vendor = typeof rule.vendor === 'string' && rule.vendor !== '' ? rule.vendor : null;
     // Any version: a rule limited to some versions still keeps removing those.
@@ -721,9 +863,12 @@ export async function rulesStillKeepRemoving(
       ...rule, minVersion: undefined, maxVersion: undefined, vendor: title.vendor ? vendor ?? undefined : undefined,
     } as unknown as SoftwarePolicyRuleDefinition;
     if (!matchesSoftwareRule({ name: title.name, vendor: title.vendor, version: null, catalogId: null }, pattern)) continue;
-    const armed = evaluateRuleArming(policy, { name: rule.name, autoRemove: true }).armed;
+    const armed = evaluateRuleArming(policy, { name: rule.name, autoRemove: true }, list).armed;
     (armed ? found.removing : found.notEnforced)
-      .push({ name: rule.name, vendor, wildcard: rule.name.includes('*') && rule.literalName !== true });
+      .push({
+        name: rule.name, vendor, wildcard: rule.name.includes('*') && rule.literalName !== true,
+        ...(policy.mode === 'allowlist' ? { policyName: policy.name } : {}),
+      });
   }
   return found;
 }

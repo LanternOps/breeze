@@ -14,6 +14,12 @@
  */
 import './setup';
 import { afterEach, describe, expect, it, vi } from 'vitest';
+
+// Every running server knows `approved` and `denied`; softwareSideBySide has the other answers.
+vi.mock('../../services/serverFeatures', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('../../services/serverFeatures')>()),
+  serverFeatureReady: vi.fn(async () => ({ ok: true })),
+}));
 import { and, eq, inArray, isNull, or } from 'drizzle-orm';
 import type { PgColumn } from 'drizzle-orm/pg-core';
 import { db, withDbAccessContext, withSystemDbAccessContext, type DbAccessContext } from '../../db';
@@ -147,7 +153,7 @@ afterEach(async () => {
 });
 
 describe('#9635 software policy tie — live Postgres', () => {
-  it('an allowlist in force, then deny in the same org: deny is refused with a stable code naming the winner, and writes nothing', async () => {
+  it('an allowlist in force, then deny in the same org: the title is denied on the allowlist, and no list that decides nothing is made', async () => {
     const f = await seed();
     const ctx = orgContext(f.orgId, f.partnerId);
 
@@ -156,13 +162,10 @@ describe('#9635 software policy tie — live Postgres', () => {
     expect(approved).toMatchObject({ status: 200, body: { policyId: allowlist.softwarePolicyId, approval: 'allowed' } });
 
     const denied = await withDbAccessContext(ctx, () => denyInventorySoftware(writeParams(f.orgId, 'TeamViewer')));
-    expect(denied.status).toBe(409);
-    expect(denied.body.code).toBe(SOFTWARE_POLICY_WOULD_NOT_APPLY);
-    expect(denied.body.winners).toEqual([
-      expect.objectContaining({ name: 'Default Allowlist', mode: 'allowlist', partnerWide: false, deviceCount: 2 }),
-    ]);
-    expect(denied.body.sameMode).toBe(false);
-    expect(String(denied.body.error)).toContain('Default Allowlist');
+    expect(denied).toEqual({ status: 200, body: { success: true, policyId: allowlist.softwarePolicyId } });
+    expect((await defaultPolicy(f, 'Default Allowlist'))!.rules).toMatchObject({
+      software: [{ name: 'Seeded' }, { name: 'Zoom', permittedOnly: true }], denied: [{ name: 'TeamViewer' }],
+    });
 
     // No dead blocklist and no dead config policy were created.
     expect(await defaultPolicy(f, 'Default Blocklist')).toBeNull();
@@ -176,6 +179,22 @@ describe('#9635 software policy tie — live Postgres', () => {
     expect(coverage).toMatchObject({ assignedDeviceCount: 2, appliesToDeviceCount: 2, overriddenBy: [] });
   });
 
+  it('another allowlist in force, then deny: refused with a stable code naming the winner, and writes nothing', async () => {
+    const f = await seed();
+    const ctx = orgContext(f.orgId, f.partnerId);
+    await seedLinkedPolicy({ orgId: f.orgId, partnerId: null, name: 'Front office', mode: 'allowlist', level: 'organization', targetId: f.orgId });
+    const denied = await withDbAccessContext(ctx, () => denyInventorySoftware(writeParams(f.orgId, 'TeamViewer')));
+    expect(denied.status).toBe(409);
+    expect(denied.body.code).toBe(SOFTWARE_POLICY_WOULD_NOT_APPLY);
+    expect(denied.body.winners).toEqual([
+      expect.objectContaining({ name: 'Front office', mode: 'allowlist', partnerWide: false, deviceCount: 2 }),
+    ]);
+    expect(denied.body.sameMode).toBe(false);
+    expect(String(denied.body.error)).toContain('Front office');
+    expect(await defaultPolicy(f, 'Default Blocklist')).toBeNull();
+    expect((await defaultPolicy(f, 'Front office'))!.rules).toEqual({ software: [{ name: 'Seeded' }] });
+  });
+
   it('deny alone (no competing policy) still works and the blocklist covers the org', async () => {
     const f = await seed();
     const ctx = orgContext(f.orgId, f.partnerId);
@@ -186,7 +205,7 @@ describe('#9635 software policy tie — live Postgres', () => {
     expect(coverage.appliesToDeviceCount).toBe(2);
   });
 
-  it('an already-dead default list (pre-fix tie) reports 0 devices + overridden by, and further denies are refused', async () => {
+  it('an already-dead default list (pre-fix tie) reports 0 devices + overridden by, and a deny goes on both lists', async () => {
     const f = await seed();
     const ctx = orgContext(f.orgId, f.partnerId);
     const winner = await seedLinkedPolicy({ orgId: f.orgId, partnerId: null, name: 'Default Allowlist', mode: 'allowlist', level: 'organization', targetId: f.orgId });
@@ -202,13 +221,12 @@ describe('#9635 software policy tie — live Postgres', () => {
     ]);
 
     const denied = await withDbAccessContext(ctx, () => denyInventorySoftware(writeParams(f.orgId, 'TeamViewer')));
-    expect(denied.status).toBe(409);
-    expect(denied.body.code).toBe(SOFTWARE_POLICY_WOULD_NOT_APPLY);
-    const rules = (await defaultPolicy(f, 'Default Blocklist'))!.rules as { software: Array<{ name: string }> };
-    expect(rules.software.map((r) => r.name)).toEqual(['Seeded']);
+    expect(denied).toEqual({ status: 200, body: { success: true, policyId: winner.softwarePolicyId } });
+    expect((await defaultPolicy(f, 'Default Allowlist'))!.rules).toMatchObject({ software: [{ name: 'Seeded' }], denied: [{ name: 'TeamViewer' }] });
+    expect((await defaultPolicy(f, 'Default Blocklist'))!.rules).toMatchObject({ software: [{ name: 'Seeded' }, { name: 'TeamViewer' }] });
   });
 
-  it('an org with no devices yet: the org-level tie is still refused (it would bite once devices enroll)', async () => {
+  it('an org with no devices yet: the deny goes on the allowlist that decides them once they enroll', async () => {
     const f = await seed();
     await withSystemDbAccessContext(() => db.update(devices).set({ isEphemeral: true }).where(inArray(devices.id, f.deviceIds)));
     const ctx = orgContext(f.orgId, f.partnerId);
@@ -218,10 +236,7 @@ describe('#9635 software policy tie — live Postgres', () => {
     expect(approved).toMatchObject({ status: 200, body: { policyId: allowlist.softwarePolicyId, approval: 'allowed' } });
 
     const denied = await withDbAccessContext(ctx, () => denyInventorySoftware(writeParams(f.orgId, 'TeamViewer')));
-    expect(denied.status).toBe(409);
-    expect(denied.body.code).toBe(SOFTWARE_POLICY_WOULD_NOT_APPLY);
-    expect(denied.body.deviceCount).toBe(0);
-    expect(denied.body.winners).toEqual([expect.objectContaining({ name: 'Default Allowlist' })]);
+    expect(denied).toEqual({ status: 200, body: { success: true, policyId: allowlist.softwarePolicyId } });
     expect(await defaultPolicy(f, 'Default Blocklist')).toBeNull();
 
     // A second approve into the established allowlist is not refused.
@@ -301,13 +316,15 @@ describe('#9635 software policy tie — live Postgres', () => {
     expect(again.body.overrides).toBeUndefined();
   });
 
-  it('approve feeds no dead policy: it creates none, and says which policy decides the devices', async () => {
+  it('approve links no policy of its own, and says which policy decides the devices', async () => {
     const f = await seed();
     const ctx = orgContext(f.orgId, f.partnerId);
     await seedLinkedPolicy({ orgId: f.orgId, partnerId: null, name: 'Approved Apps', mode: 'allowlist', level: 'organization', targetId: f.orgId });
-    const refused = await withDbAccessContext(ctx, () => approveInventorySoftware(writeParams(f.orgId, 'Zoom')));
-    expect(refused).toMatchObject({ status: 409, body: { code: 'SOFTWARE_ANSWER_NOT_STORABLE' } });
+    const first = await withDbAccessContext(ctx, () => approveInventorySoftware(writeParams(f.orgId, 'Zoom')));
+    const reach = { decidedElsewhere: 2, by: [{ name: 'Approved Apps', deviceCount: 2 }] };
+    expect(first).toMatchObject({ status: 201, body: { approval: 'allowed', reach } });
     expect(await defaultPolicy(f, 'Default Allowlist')).toBeNull();
+    expect(await defaultPolicy(f, 'Default Blocklist')).not.toBeNull();
 
     // A stored default list that decides no device takes the answer.
     const stored = await seedLinkedPolicy({ orgId: f.orgId, partnerId: null, name: 'Default Allowlist', mode: 'allowlist', level: 'organization', targetId: f.orgId, priority: 5 });

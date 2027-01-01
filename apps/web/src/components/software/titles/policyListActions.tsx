@@ -106,8 +106,9 @@ function describeSaved(action: ListWrite, t: Translate, describe: () => void): v
 
 /**
  * One title, written in `orgId` whatever the switcher shows by then: Approve /
- * Deny add it to the organization's Default Allowlist / Blocklist; Clear takes
- * it off both. #9635: the API refuses a Deny
+ * Deny record the answer on the organization's default lists (the server picks
+ * the list, and a list of either kind can hold either answer); Clear takes it
+ * off them. #9635: the API refuses a Deny
  * (409 SOFTWARE_POLICY_WOULD_NOT_APPLY) when that list would govern no device
  * because another software policy wins them; runAction toasts the refusal,
  * naming the winner. An Approve without an active Default Allowlist still takes
@@ -132,14 +133,18 @@ async function writeDefaultList(action: ListWrite, title: SoftwareTitleKey, wher
   const message =
     action === 'approve'
       ? result?.approval === 'taken_off_blocklist'
-        ? t('software.softwareInventory.takenOffBlocklist', { name: title.name })
+        ? t('software.softwareInventory.takenOffBlocklist', {
+          name: title.name,
+          policy: softwarePolicyDisplayName(DEFAULT_BLOCKLIST),
+          allowlist: softwarePolicyDisplayName(DEFAULT_ALLOWLIST),
+        })
         : stillDenied
           ? t('software.softwareInventory.approved.recorded', { name: title.name })
           : required
             ? t('software.softwareInventory.approved.required', { name: title.name })
             : t('software.softwareInventory.addedToAllowlist', { name: title.name })
       : action === 'deny'
-        ? t('software.softwareInventory.addedToBlocklist', { name: title.name })
+        ? t('software.softwareInventory.denied', { name: title.name })
         : t('software.softwareInventory.statusCleared', { name: title.name });
   const detail = cancelledDetail(result, t);
   if (action === 'approve') {
@@ -159,6 +164,12 @@ async function writeDefaultList(action: ListWrite, title: SoftwareTitleKey, wher
   noteListWrite(action, result);
 }
 
+/** What a Deny does, as its confirms say it. */
+const denyMeaning = (t: Translate) => t('software.softwareInventory.bulk.denyMeaning', {
+  blocklist: softwarePolicyDisplayName(DEFAULT_BLOCKLIST),
+  allowlist: softwarePolicyDisplayName(DEFAULT_ALLOWLIST),
+});
+
 /** The titles the server recorded an answer for, or undefined when `results` does not tell for every title. */
 function answeredTitles(titles: SoftwareTitleKey[], results: BulkWriteResult['results']): SoftwareTitleKey[] | undefined {
   // The server's own idea of one title: it trims the names and answers two spellings once.
@@ -173,7 +184,7 @@ function showBulkWriteResult(action: ListWrite, titles: SoftwareTitleKey[], resu
     NOT_FOUND: t('software.softwareInventory.bulk.codeNotFound'),
     GOVERNED_BY_OTHER_POLICY: t('software.softwareInventory.bulk.codeGovernedByOtherPolicy'),
     MOVED_FROM_OTHER_LIST: t('software.softwareInventory.bulk.codeMovedFromOtherList'),
-    TAKEN_OFF_BLOCKLIST: t('software.softwareInventory.bulk.codeTakenOffBlocklist'),
+    TAKEN_OFF_BLOCKLIST: t('software.softwareInventory.bulk.codeTakenOffBlocklist', { policy: softwarePolicyDisplayName(DEFAULT_BLOCKLIST) }),
     ALLOWLIST_WOULD_NOT_APPLY: t('software.softwareInventory.bulk.codeAllowlistWouldNotApply'),
     SOFTWARE_ANSWER_NOT_STORABLE: t('software.softwareInventory.approved.codeNoList', { policy: DEFAULT_ALLOWLIST }),
     SOFTWARE_DEFAULT_LIST_OFF: t('software.softwareInventory.approved.codeListOff'),
@@ -196,7 +207,9 @@ function showBulkWriteResult(action: ListWrite, titles: SoftwareTitleKey[], resu
       : t('software.softwareInventory.bulk.allowedDetail', { formatted: formatNumber(allowed) }));
   }
   if (takenOffBlocklist > 0) {
-    details.push(t('software.softwareInventory.bulk.takenOffBlocklistDetail', { formatted: formatNumber(takenOffBlocklist) }));
+    details.push(t('software.softwareInventory.bulk.takenOffBlocklistDetail', {
+      formatted: formatNumber(takenOffBlocklist), policy: softwarePolicyDisplayName(DEFAULT_BLOCKLIST),
+    }));
   }
   const governed = changedWith('GOVERNED_BY_OTHER_POLICY');
   if (governed > 0) {
@@ -207,10 +220,9 @@ function showBulkWriteResult(action: ListWrite, titles: SoftwareTitleKey[], resu
   const moved = changedWith('MOVED_FROM_OTHER_LIST');
   if (moved > 0) {
     details.push(
-      t('software.softwareInventory.bulk.movedDetail', {
-        formatted: formatNumber(moved),
-        policy: softwarePolicyDisplayName(action === 'approve' ? DEFAULT_BLOCKLIST : DEFAULT_ALLOWLIST),
-      }),
+      action === 'approve'
+        ? t('software.softwareInventory.bulk.noLongerDenied', { formatted: formatNumber(moved), policy: softwarePolicyDisplayName(DEFAULT_BLOCKLIST) })
+        : t('software.softwareInventory.bulk.noLongerAllowed', { formatted: formatNumber(moved), policy: softwarePolicyDisplayName(DEFAULT_ALLOWLIST) }),
     );
   }
   if (action === 'approve') {
@@ -613,7 +625,7 @@ export function usePolicyListTitleActions(ctx: SoftwareTitleActionContext): {
         message={
           action === 'approve'
             ? t('software.softwareInventory.bulk.approveMeaning')
-            : t('software.softwareInventory.bulk.denyMeaning')
+            : denyMeaning(t)
         }
       >
         <div className="space-y-1 text-sm">
@@ -676,7 +688,7 @@ export function usePolicyListTitleActions(ctx: SoftwareTitleActionContext): {
               <p className="text-muted-foreground">
                 {pending.action === 'approve'
                   ? t('software.softwareInventory.bulk.approveMeaning')
-                  : t('software.softwareInventory.bulk.denyMeaning')}
+                  : denyMeaning(t)}
               </p>
             </>
           )}

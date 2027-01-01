@@ -24,6 +24,12 @@ import type { PgColumn } from 'drizzle-orm/pg-core';
 import { Hono } from 'hono';
 import { describe, expect, it, vi } from 'vitest';
 
+// Every running server knows `approved` and `denied`; softwareSideBySide has the other answers.
+vi.mock('../../services/serverFeatures', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('../../services/serverFeatures')>()),
+  serverFeatureReady: vi.fn(async () => ({ ok: true })),
+}));
+
 import { getTestDb } from './setup';
 import {
   createDevice,
@@ -245,9 +251,9 @@ describe('default list writes', () => {
       withDbAccessContext(ctx, async () => { await arrive(); return denyInventorySoftware(writeParams(f.orgId, 'TeamViewer')); }),
     ]);
 
-    // Whichever took the lock first: no list of the organization can hold the approval.
-    expect([approved.status, denied.status]).toEqual([409, 201]);
-    expect(approved.body.code).toBe('SOFTWARE_ANSWER_NOT_STORABLE');
+    // Whichever took the lock first made the list, and the other one uses it.
+    expect([approved.status, denied.status].sort()).toEqual([200, 201]);
+    expect(approved.body.policyId).toBe(denied.body.policyId);
     expect((await defaultLists(f.orgId)).map((row) => row.name)).toEqual(['Default Blocklist']);
     const configs = await getTestDb().select({ name: configurationPolicies.name }).from(configurationPolicies)
       .where(eq(configurationPolicies.orgId, f.orgId));
@@ -352,7 +358,7 @@ describe('approve on a denied title', () => {
     return row!.id;
   }
 
-  it('all devices under the blocklist: Approve takes the title off it, cancels its queued uninstalls and creates no allowlist', async () => {
+  it('all devices under the blocklist: Approve moves the title from denied to approved, cancels its queued uninstalls and creates no allowlist', async () => {
     const f = await seedOrg({ sites: 1 });
     const ctx = orgContext(f.orgId, f.partnerId);
     const denied = await withDbAccessContext(ctx, () => denyInventorySoftware(writeParams(f.orgId, 'Zoom')));
@@ -364,7 +370,7 @@ describe('approve on a denied title', () => {
 
     const approved = await withDbAccessContext(ctx, () => approveInventorySoftware(writeParams(f.orgId, 'Zoom')));
     expect(approved).toEqual({
-      status: 200, body: { success: true, policyId: blocklistId, approval: 'taken_off_blocklist', uninstallsCancelled: 1 },
+      status: 200, body: { success: true, policyId: blocklistId, approval: 'allowed', uninstallsCancelled: 1 },
     });
 
     const lists = await defaultLists(f.orgId);
@@ -374,20 +380,19 @@ describe('approve on a denied title', () => {
     expect(await commandStatus(zoom)).toBe('cancelled');
     expect(await commandStatus(slack)).toBe('pending');
     expect((await auditRows(f.orgId)).filter((row) => row.action === 'inventory_approve')).toEqual([
-      expect.objectContaining({ policyId: blocklistId, details: expect.objectContaining({ softwareName: 'Zoom', takenOffBlocklist: true }) }),
+      expect.objectContaining({ policyId: blocklistId, details: expect.objectContaining({ softwareName: 'Zoom', movedFromOtherList: true }) }),
     ]);
 
-    // It is off the blocklist now, and no list can hold a second Approve.
+    // It is recorded as approved now, so a second Approve changes nothing.
     const again = await withDbAccessContext(ctx, () => approveInventorySoftware(writeParams(f.orgId, 'Zoom')));
-    expect(again.status).toBe(409);
-    expect(again.body.code).toBe('SOFTWARE_ANSWER_NOT_STORABLE');
+    expect(again).toMatchObject({ status: 200, body: { policyId: blocklistId, approval: 'allowed' } });
   });
 
-  it('some devices under the blocklist: the title leaves it, and no allowlist is created for the others', async () => {
+  it('some devices under the blocklist: the title goes from denied to approved on it, and no allowlist is created for the others', async () => {
     const f = await seedOrg({ sites: 2 });
     const blocklistId = await seedSiteDefaultList({ orgId: f.orgId, siteId: f.siteA, mode: 'blocklist', rules: [{ name: 'Zoom' }] });
     const approved = await withDbAccessContext(orgContext(f.orgId, f.partnerId), () => approveInventorySoftware(writeParams(f.orgId, 'Zoom')));
-    expect(approved).toEqual({ status: 200, body: { success: true, policyId: blocklistId, approval: 'taken_off_blocklist' } });
+    expect(approved).toEqual({ status: 200, body: { success: true, policyId: blocklistId, approval: 'allowed' } });
     expect((await defaultLists(f.orgId)).map((row) => [row.id, row.software])).toEqual([[blocklistId, []]]);
   });
 
@@ -419,7 +424,7 @@ describe('approve on a denied title', () => {
     const [list] = await defaultLists(orgId);
     await getTestDb().update(softwarePolicies).set({ rules: { software: [{ name: 'Zoom' }, { name: 'Slack' }, { name: 'Zo*' }] } }).where(eq(softwarePolicies.id, list!.id));
     const body = await (await bulk('approve')).json();
-    expect(body).toMatchObject({ succeeded: 2, approval: { allowed: 0, takenOffBlocklist: 2 } });
+    expect(body).toMatchObject({ succeeded: 2, approval: { allowed: 2, takenOffBlocklist: 0 } });
     expect(body.stillCovered).toEqual([{ title: { name: 'Zoom', vendor: null }, rules: [{ name: 'Zo*', vendor: null, removes: false }] }]);
   });
 
@@ -441,7 +446,7 @@ describe('approve on a denied title', () => {
     expect(await removes({ enforceMode: true }, 'Breeze Agent')).toEqual([['Breeze *', false]]);
   });
 
-  it('bulk: the denied titles leave the blocklist, the others are skipped, and the answer counts both', async () => {
+  it('bulk: the denied titles and a new one are recorded as approved on the blocklist', async () => {
     const env = await setupTestEnvironment({ scope: 'partner', rolePermissions: READ_WRITE, sessionWithSecondFactor: true });
     const orgId = env.organization.id as string;
     const deviceId = (await createDevice({ orgId, siteId: env.site.id })).id;
@@ -453,13 +458,13 @@ describe('approve on a denied title', () => {
     const res = await bulk('approve', ['Zoom', 'Slack', 'Chrome']);
     expect(res.status, await res.clone().text()).toBe(200);
     expect(await res.json()).toMatchObject({
-      succeeded: 2, skipped: 1, skippedReasons: { SOFTWARE_ANSWER_NOT_STORABLE: 1 }, approval: { allowed: 0, takenOffBlocklist: 2 },
+      succeeded: 3, skipped: 0, skippedReasons: {}, approval: { allowed: 3, takenOffBlocklist: 0 },
     });
     const lists = await defaultLists(orgId);
     expect(lists.map((row) => [row.name, row.software])).toEqual([['Default Blocklist', []]]);
 
-    // None of them is on the blocklist any more: the whole request is refused, as before.
-    expect((await bulk('approve', ['Zoom', 'Chrome'])).status).toBe(409);
+    const again = await bulk('approve', ['Zoom', 'Chrome']);
+    expect(await again.json()).toMatchObject({ succeeded: 0, unchanged: 2 });
   });
 });
 
@@ -627,17 +632,17 @@ describe('all matching resolution', () => {
         orgId: f.orgA,
         name: 'Default Allowlist',
         mode: 'allowlist',
-        rules: { software: [{ name: permitted.toUpperCase(), vendor: 'acme', permittedOnly: true }, { name: required, vendor: 'Acme' }] } as never,
+        rules: { software: [{ name: permitted.toUpperCase(), vendor: 'acme', permittedOnly: true }, { name: required, vendor: 'Acme' }], denied: [{ name: blocked, vendor: 'Acme' }] } as never,
       },
-      { orgId: f.orgA, name: 'Default Blocklist', mode: 'blocklist', rules: { software: [{ name: blocked, vendor: 'Acme' }] } as never },
+      { orgId: f.orgA, name: 'Default Blocklist', mode: 'blocklist', rules: { software: [{ name: blocked, vendor: 'Acme' }], approved: [{ name: permitted, vendor: 'Acme' }] } as never },
     ]);
 
-    // Approve would change neither the permitted nor the required title; it
-    // would move the blocked one.
+    // Approve would change what the two lists do not both hold: it would record
+    // the required title on the blocklist, and move the blocked one.
     const approve = await targets(f.p1.token, { query: { orgId: f.orgA, search: f.suffix }, excluded: [], action: 'approve' });
-    expect(approve.skipped).toEqual({ alreadyApplied: 2 });
-    expect(approve.eligibleCount).toBe(2);
-    expect(approve.eligibleIds.map((key) => key.name).sort()).toEqual([blocked, none].sort());
+    expect(approve.skipped).toEqual({ alreadyApplied: 1 });
+    expect(approve.eligibleCount).toBe(3);
+    expect(approve.eligibleIds.map((key) => key.name).sort()).toEqual([blocked, none, required].sort());
 
     // For deny it is the blocked title that is already applied.
     const deny = await targets(f.p1.token, { query: { orgId: f.orgA, search: f.suffix }, excluded: [], action: 'deny' });
@@ -650,13 +655,13 @@ describe('all matching resolution', () => {
     expect(clear.eligibleIds.map((key) => key.name).sort()).toEqual([blocked, permitted, required].sort());
   });
 
-  it('deny counts a title as applied only when an active list denies every version and none allows it', async () => {
+  it('deny counts a title as applied only when every active list denies every version and none allows it', async () => {
     const f = await seedTenancy();
     const [full, limited, allowed, approved] = ['full', 'limited', 'allowed', 'approved'].map((n) => `${n}-${f.suffix}`) as [string, string, string, string];
     await installTitles(f.orgA, f.deviceA, [full, limited, allowed, approved].map((name) => ({ name, vendor: 'Acme' })));
     const rule = (name: string) => ({ name, vendor: 'Acme' });
     await getTestDb().insert(softwarePolicies).values([
-      { orgId: f.orgA, name: 'Default Allowlist', mode: 'allowlist', rules: { software: [rule(allowed)] } as never },
+      { orgId: f.orgA, name: 'Default Allowlist', mode: 'allowlist', rules: { software: [rule(allowed)], denied: [rule(full)] } as never },
       {
         orgId: f.orgA, name: 'Default Blocklist', mode: 'blocklist',
         rules: { software: [rule(full), { ...rule(limited), maxVersion: '3' }, rule(allowed), rule(approved)], approved: [rule(approved)] } as never,

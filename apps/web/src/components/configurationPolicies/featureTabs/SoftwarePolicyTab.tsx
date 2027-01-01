@@ -12,6 +12,7 @@ import SoftwarePolicyCoverageBadge from "../../software/SoftwarePolicyCoverageBa
 import { useOrgStore } from "../../../stores/orgStore";
 import { useTranslation } from "react-i18next";
 import { i18n } from "@/lib/i18n";
+import { formatNumber } from "@/lib/i18n/format";
 type PolicySummary = {
   name: string;
   orgId?: string | null;
@@ -21,8 +22,45 @@ type PolicySummary = {
       name: string;
       vendor?: string;
     }>;
+    approved?: LinkedTitle[];
+    denied?: LinkedTitle[];
   };
 };
+type LinkedTitle = { name: string; vendor?: string };
+const SHOWN_TITLES = 5;
+const MODE_LABELS: Record<string, string> = {
+  allowlist: "policies:software.policyForm.allowlist",
+  blocklist: "policies:software.policyForm.blocklist",
+  audit: "policies:software.policyForm.auditOnly",
+};
+/** The approved or the denied titles of the linked policy, the first few by name. */
+function LinkedTitles({ list, titles }: { list: "approved" | "denied"; titles: LinkedTitle[] | undefined }) {
+  if (!titles?.length) return null;
+  const more = titles.length - SHOWN_TITLES;
+  return (
+    <div className="mt-2" data-testid={`linked-policy-${list}`}>
+      <p className="text-xs font-medium text-muted-foreground">
+        {i18n.t(
+          /* i18n-dynamic */ list === "approved" ? "policies:software.oppositeRules.approvedCount" : "policies:software.oppositeRules.deniedCount",
+          { formatted: formatNumber(titles.length) },
+        )}
+      </p>
+      <ul className="mt-1 space-y-1">
+        {titles.slice(0, SHOWN_TITLES).map((title, i) => (
+          <li key={i} className="break-words text-xs text-muted-foreground">
+            {title.name}
+            {title.vendor ? ` (${title.vendor})` : ""}
+          </li>
+        ))}
+        {more > 0 && (
+          <li className="text-xs text-muted-foreground">
+            {i18n.t("policies:software.oppositeRules.andMore", { formatted: formatNumber(more) })}
+          </li>
+        )}
+      </ul>
+    </div>
+  );
+}
 export default function SoftwarePolicyTab({
   policyId,
   existingLink,
@@ -139,11 +177,11 @@ export default function SoftwarePolicyTab({
                 <SoftwarePolicyCoverageBadge policyId={selectedPolicyId} />
               )}
             </div>
-            <p className="mt-1 text-xs text-muted-foreground capitalize">
+            <p className="mt-1 text-xs text-muted-foreground">
               {i18n.t(
                 "policies:configurationPolicies.featureTabs.softwarePolicyTab.mode",
-              )}
-              {linkedPolicySummary.mode}
+              )}{" "}
+              {MODE_LABELS[linkedPolicySummary.mode] ? i18n.t(/* i18n-dynamic */ MODE_LABELS[linkedPolicySummary.mode]!) : linkedPolicySummary.mode}
             </p>
             <p className="mt-1 text-xs text-muted-foreground">
               {i18n.t(
@@ -182,6 +220,8 @@ export default function SoftwarePolicyTab({
                   </ul>
                 </div>
               )}
+            <LinkedTitles list="approved" titles={linkedPolicySummary.rules?.approved} />
+            <LinkedTitles list="denied" titles={linkedPolicySummary.rules?.denied} />
           </div>
         )}
       </div>

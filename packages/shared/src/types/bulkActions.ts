@@ -19,8 +19,10 @@ export interface BulkItemsResult<Id, Code extends string> {
   /**
    * One entry per target. `code` on a `succeeded` or `unchanged` item is
    * informational: GOVERNED_BY_OTHER_POLICY on a Clear, MOVED_FROM_OTHER_LIST on
-   * an Approve or Deny that took the title off the other default list,
-   * TAKEN_OFF_BLOCKLIST on an Approve that only took it off the blocklist,
+   * an Approve that took the denial off the Default Blocklist, or a Deny that
+   * took the title's own rules off the Default Allowlist (which can hold the
+   * denial too); TAKEN_OFF_BLOCKLIST, from servers before #15430 only, on an
+   * Approve that took the denial off and recorded no approval;
    * STOP_SIGNAL_NOT_SENT on a cancel.
    */
   results: Array<{ id: Id; outcome: BulkItemOutcome; code?: Code }>;
@@ -37,7 +39,8 @@ export type SoftwareTitleBulkCode =
   | 'NOT_FOUND'
   | 'GOVERNED_BY_OTHER_POLICY'
   | 'MOVED_FROM_OTHER_LIST'
-  // Approve without an active Default Allowlist: a title on the Default Blocklist is taken off it (succeeded).
+  // Sent by servers before the approve-and-deny change only (#15430): Approve without an active Default
+  // Allowlist took the denial off the Default Blocklist and recorded no approval (succeeded).
   | 'TAKEN_OFF_BLOCKLIST'
   // Sent by servers before the approve-and-deny change only (#15430): the title was skipped.
   | 'ALLOWLIST_WOULD_NOT_APPLY';
@@ -49,7 +52,10 @@ export type SoftwareTitleBulkCode =
 export type SoftwareTitleApproveSkipCode = 'SOFTWARE_ANSWER_NOT_STORABLE' | 'SOFTWARE_DEFAULT_LIST_OFF';
 /** Deny in bulk: why a title was skipped while others were written. Apart from SoftwareTitleBulkCode for the same reason. */
 export type SoftwareTitleDenySkipCode = 'SOFTWARE_TITLE_REQUIRED' | 'SOFTWARE_MANAGED_BY_POLICY';
-/** What a row Approve did: the title is on the Default Allowlist, or only left the Default Blocklist. */
+/**
+ * What a row Approve did: the approval is recorded on a default list (either kind can hold it), or, from
+ * servers before #15430 only, the title just left the Default Blocklist.
+ */
 export type SoftwareTitleApproval = 'allowed' | 'taken_off_blocklist';
 /** The titles an Approve in bulk changed, by what it did. */
 export interface SoftwareTitleApprovalCounts {

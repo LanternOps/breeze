@@ -932,6 +932,41 @@ Before upgrading a proxy-fronted deployment to **v0.103.0 or later**, verify tha
 
 ## Version-specific notes
 
+### Unreleased: approved and denied software side by side
+
+An organization can now approve some applications and deny others, and **Keep removing** also works on an allowlist. What it does for technicians is in [Software Inventory](/features/software-inventory/#fleet-inventory-approve-deny-and-clear).
+
+#### Before you upgrade to this release
+
+- **Update every Breeze service together**: each API container and each [separate worker](/deploy/worker-split/#keeping-the-worker-upgraded). An older server that still runs does not know the new answers, and drops them when somebody saves a software policy on it.
+- **Restart a server that was started while Redis was not available, before you update.** The new version cannot see such an old server, so it cannot wait for it. If you are not sure, restart the old API and worker once while Redis is running, and then update.
+- **Redis must allow the commands `CLIENT SETNAME` and `CLIENT LIST`.** Breeze uses them to see which servers are up to date. The Redis in the Breeze Compose files allows them. Check this if you use your own or a managed Redis, or a Redis user with limited rights.
+
+#### Some servers are still being updated
+
+**Approve**, **Deny**, **Keep removing** and saving a policy can answer **Some servers are still being updated. Try again in a few minutes.** Nothing was saved then. Breeze stores these answers only when every running server knows them, and it waits at least two minutes after the last old one has stopped. A few minutes after an update this is normal.
+
+If it stays for more than ten minutes, look for the reason in the log of the API and the worker:
+
+```bash
+docker compose logs api worker 2>&1 | grep 'software_list_answers is not ready'
+```
+
+Leave out `worker` if you do not run one. The line is written at most once an hour. The reason stands after `is not ready on every running server:`
+
+| Reason | What to do |
+|---|---|
+| `old_process` | An API container or a worker of an older version still runs. Find it, also on other hosts, and update or stop it. |
+| `no_worker` or `no_process` | No API, or no worker for one of the background jobs that this needs, has reported to Redis. Check that both are running and healthy, then restart them. |
+| `unreadable`, with a short error code | Redis did not answer, or does not allow `CLIENT LIST`. Check Redis and the rights of its user. |
+| `the note could not be written` | Breeze could not write to Redis. Check its memory and the rights of its user. |
+
+If there is no such line, the check itself may not run: it is done once a minute by the worker, or by the API if you run no separate worker. Restart that one, wait a few minutes and try again.
+
+#### Going back to an older version
+
+Once somebody has approved an application on a blocklist or denied one on an allowlist, **do not go back to a version older than `<release N>`**. Such a version does not know these answers: it drops them when a policy is saved, and a denied application on an allowlist is not treated as denied. Going back to `<release N>` or later is safe for these answers.
+
 <a id="unreleased-before-you-upgrade-to-the-next-release"></a>
 
 ### v0.134.0: software removal, site pages, deferred patches that wait

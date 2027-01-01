@@ -52,10 +52,12 @@ export const ERROR_CODES = {
   SOFTWARE_REMOVAL_RUN_NOT_FOUND: 'SOFTWARE_REMOVAL_RUN_NOT_FOUND',
   // Keep removing cannot be turned on for a name with `*` from the inventory. 400.
   KEEP_REMOVING_WILDCARD: 'KEEP_REMOVING_WILDCARD',
-  // The title is on the organization's Default Allowlist; clear it first. 409.
+  // The title is approved on one of the organization's default lists; clear it first. 409.
   KEEP_REMOVING_APPROVED: 'KEEP_REMOVING_APPROVED',
-  // The Default Blocklist has automatic uninstall on and enforcement off, so
-  // turning keep removing on would remove every title on it. 409.
+  // Enforcement is off on the default list (either one) that would keep removing
+  // the title, and turning it on would do more than that: remove other titles,
+  // or, on the Default Allowlist, also install what it requires. `error` names
+  // the list and the reason; `titles` names other titles, where there are some. 409.
   KEEP_REMOVING_WOULD_ARM_LIST: 'KEEP_REMOVING_WOULD_ARM_LIST',
   // Turning on automatic removal of a title needs the devices.execute permission. 403.
   ARM_REMOVE_EXECUTE_DENIED: 'ARM_REMOVE_EXECUTE_DENIED',

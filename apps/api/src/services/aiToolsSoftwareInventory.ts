@@ -21,7 +21,7 @@
  *    takes ONE organization, ONE title and the exact device ids the preview
  *    returned; its approval pins all of them (pinnedEffectPolicy.ts), and the
  *    service runs only those ids, never more. `keepRemoving` also arms the
- *    title on the org's Default Blocklist (devices.write and organization-wide
+ *    title on the org's default list that decides the devices (devices.write and organization-wide
  *    governance, as POST /keep-removing). `stop_removal` stops the title's
  *    running removals in the organization; it does not turn keep removing off.
  *    `remove` is AGENT_HUMAN_ONLY_ACTIONS (#14640): a person asks for it.
@@ -29,15 +29,16 @@
  *  - `keep_removing_off` (supervised, devices.write + devices.execute + MFA;
  *    #14640): the AI twin of POST /software-inventory/stop-removing ("Stop
  *    removing" on the Titles list), calling the same service. It clears the
- *    title's keep removing flag on the org's Default Blocklist and cancels the
- *    list's queued automatic uninstalls of it; the title stays blocked. Also
+ *    title's keep removing flag on the org's default lists and cancels their
+ *    queued automatic uninstalls of it; the title stays blocked. Also
  *    AGENT_HUMAN_ONLY_ACTIONS.
  *
  * Approve records that a title may stay: permitted on the active default
- * allowlist, and off its own denials on the active default lists. It creates no
- * list, link or assignment, and refuses an answer that no active list can hold
- * (#15430). Deny puts it on the default blocklist and takes it off the default
- * allowlist; clear removes it from both (#7947). No partner-wide row is ever written
+ * allowlist, in `approved` of the active default blocklist, and off its own
+ * denials on both. It creates no link or assignment, and a default blocklist only
+ * when there is no default list (#15430). Deny puts it on the default blocklist
+ * and in `denied` of the default allowlist, or there alone where that list
+ * decides; clear removes it from both (#7947). No partner-wide row is ever written
  * (W12-D9): partner-wide allowlists stay with `manage_software_policy`.
  */
 import { withDbTransactionIfHeld } from '../db';
@@ -53,6 +54,7 @@ import { aiQueueCommandForExecution } from './aiDispatch';
 import { mfaGatedToolError } from './aiToolMfaGate';
 import { commandAuditDetails } from './commandAudit';
 import { CommandTypes } from './commandTypes';
+import { DEFAULT_ALLOWLIST_NAME, DEFAULT_BLOCKLIST_NAME } from './softwareInventoryDefaultLists';
 import { keepRemovingTitles, rulesStillKeepRemoving, stopRemovingTitles, undoneWhenHeld } from './softwareKeepRemoving';
 import { isProtectedSoftwareTitle, PROTECTED_SOFTWARE_TITLE_MESSAGE } from './softwareProtectedTitles';
 import { buildRemovalPreview } from './softwareRemoval/preview';
@@ -62,6 +64,7 @@ import { listRemovalRuns, stopRemovalRuns } from './softwareRemoval/stop';
 import { managedOrgRefusal } from './unassignedPool/protectedOrg';
 import { SOFTWARE_DENY_OTHER_VENDORS, SOFTWARE_POLICY_TAKEOVER_UNCONFIRMED } from './softwareInventoryDenial';
 import { SOFTWARE_DEFAULT_LIST_OFF, SOFTWARE_MANAGED_BY_POLICY } from './softwareInventoryDefaultLists';
+import { SOFTWARE_LIST_ANSWERS_NOT_READY } from './softwareListAnswersReady';
 import { SOFTWARE_POLICY_WOULD_NOT_APPLY } from './softwarePolicyCoverage';
 import { SOFTWARE_POLICY_CHANGED_CODE } from './softwarePolicyRemovalArming';
 import {
@@ -77,7 +80,7 @@ import {
 
 /** The refusals of approve and deny that go to the model with their code and details. */
 const EXPLAINED_REFUSALS: ReadonlySet<string> = new Set([
-  SOFTWARE_POLICY_WOULD_NOT_APPLY, SOFTWARE_DEFAULT_LIST_OFF, ERROR_CODES.SOFTWARE_ANSWER_NOT_STORABLE,
+  SOFTWARE_POLICY_WOULD_NOT_APPLY, SOFTWARE_DEFAULT_LIST_OFF, SOFTWARE_LIST_ANSWERS_NOT_READY,
   SOFTWARE_POLICY_TAKEOVER_UNCONFIRMED, SOFTWARE_DENY_OTHER_VENDORS, ERROR_CODES.SOFTWARE_TITLE_REQUIRED, SOFTWARE_MANAGED_BY_POLICY,
   SOFTWARE_POLICY_CHANGED_CODE,
 ]);
@@ -99,6 +102,8 @@ const MODEL_GUIDANCE: Record<string, string> = {
   [SOFTWARE_DENY_OTHER_VENDORS]:
     `An entry without a vendor also denies the applications in "titles". ${ASK_THE_PERSON} `
     + 'confirm.otherVendors set to confirmCode, or name the vendor; it is approved again, by a person.',
+  [SOFTWARE_LIST_ANSWERS_NOT_READY]:
+    'Breeze is being updated, and this answer can be stored only when every server has the new version. Tell the person, and do not repeat the call before a few minutes have passed.',
   [ERROR_CODES.SOFTWARE_TITLE_REQUIRED]: 'Another rule on the Default Allowlist ("rule") requires this application. A person has to remove or narrow it first.',
   [SOFTWARE_MANAGED_BY_POLICY]: 'Breeze installs this application on devices of this organization, by a configuration policy ("configPolicyName", when the person may see it). '
     + 'A person has to change the security agents setting of that policy first.',
@@ -215,7 +220,7 @@ async function handleRemoval(
   // The approved set, as the approval pinned it. The service reads only these ids and never adds one.
   const deviceIds = [...new Set(ids as string[])].sort();
 
-  // Keep removing writes the org's Default Blocklist: what POST /remove asks for on top of its own gate.
+  // Keep removing writes the org's default lists: what POST /remove asks for on top of its own gate.
   // devices.write is required by the guardrails (inputConditionalExtraPermissions) for the requester,
   // the approver and the release alike.
   let keepRemoving: KeepRemovingStep | undefined;
@@ -232,7 +237,7 @@ async function handleRemoval(
         confirm: answered.confirm,
       });
       if (!outcome.ok) return outcome;
-      if (!outcome.result.policyId) return { ok: false, status: 500, body: { error: 'The Default Blocklist was not written' } };
+      if (!outcome.result.policyId) return { ok: false, status: 500, body: { error: 'The default list was not written' } };
       return { ok: true, policyId: outcome.result.policyId, notes: { ...outcome.result, ...outcome.extras }, finish: outcome.finish };
     };
   }
@@ -289,7 +294,7 @@ async function handleRemoval(
 
 /**
  * keep_removing_off (#14640), after the shared governance, organization and managed-organization checks. The answer
- * never says off, or never on, while a rule on the list still has keep removing set for the title.
+ * never says off, or never on, while a rule on a default list still has keep removing set for the title.
  */
 async function turnKeepRemovingOff(params: {
   auth: AuthContext; orgId: string; softwareName: string; vendor: string | undefined;
@@ -310,7 +315,7 @@ async function turnKeepRemovingOff(params: {
     };
   });
   if (!outcome.ok) return serviceRefusal(outcome.status, outcome.body);
-  const { policyId, titles, autoUninstallAlreadyOn, warning } = outcome.result;
+  const { policyId, lists, titles, autoUninstallAlreadyOn, autoUninstallLists, warning } = outcome.result;
   const cancelled = outcome.result.cancelled ?? 0;
   const turnedOff = titles.some((entry) => entry.outcome === 'changed');
 
@@ -318,29 +323,41 @@ async function turnKeepRemovingOff(params: {
   // which are fenced as untrusted data (aiToolOutput.ts).
   const parts: string[] = [];
   const others = [...still.removing, ...still.notEnforced];
+  // A list's name is not the title's: it is one of the two default lists (or the Default Blocklist, unnamed).
+  const named = (names: readonly string[]) => {
+    const distinct = [...new Set(names)].sort();
+    return distinct.length > 1 ? 'default lists' : distinct[0] ?? 'Default Blocklist';
+  };
+  const listOf = (rules: ReadonlyArray<{ policyName?: string }>) => named(rules.map((rule) => rule.policyName ?? 'Default Blocklist'));
   if (others.length > 0) {
     parts.push(turnedOff ? 'Keep removing was turned off on this application\'s own rule.' : 'Nothing was turned off for this application.');
     if (still.removing.length > 0) {
-      parts.push('It is still removed by the rules in stillKeepsRemoving on the Default Blocklist.');
+      parts.push(`It is still removed by the rules in stillKeepsRemoving on the ${listOf(still.removing)}.`);
     }
     if (still.notEnforced.length > 0) {
-      parts.push('The rules in keepRemovingNotEnforced still have keep removing set for it, but the Default Blocklist is not active or not enforced, so they remove nothing now.');
+      const where = listOf(still.notEnforced);
+      parts.push(`The rules in keepRemovingNotEnforced still have keep removing set for it, but the ${where} ${where === 'default lists' ? 'are' : 'is'} not active or not enforced, so they remove nothing now.`);
     }
     if (others.some((rule) => !rule.wildcard)) parts.push('To turn off a rule listed there, repeat with exactly its name and vendor.');
     if (others.some((rule) => rule.wildcard)) parts.push('A rule with * in its name is changed in the policy editor.');
   } else if (turnedOff) {
-    parts.push('Keep removing is off for this application; it stays on the Default Blocklist.');
+    parts.push(lists
+      ? `Keep removing is off for this application; it stays denied on the ${named(lists)}.`
+      : 'Keep removing is off for this application; it stays on the Default Blocklist.');
   } else {
-    parts.push(`This application, with ${title.vendor ? 'this vendor' : 'no vendor given'}, had no keep removing on the Default Blocklist of this organization.`);
+    parts.push(`This application, with ${title.vendor ? 'this vendor' : 'no vendor given'}, had no keep removing on a default list of this organization.`);
   }
   parts.push(cancelled > 0
     ? `${cancelled} queued automatic ${cancelled === 1 ? 'uninstall was' : 'uninstalls were'} cancelled; one a device has already started still finishes.`
     : 'No waiting automatic uninstall had to be cancelled; one a device has already started still finishes.');
-  if (autoUninstallAlreadyOn) {
+  if (autoUninstallLists?.includes(DEFAULT_ALLOWLIST_NAME)) {
+    parts.push('Auto-uninstall is on for the Default Allowlist, so while it is enforced every application it denies is still uninstalled when found, and if it allows only listed applications, every one it does not name.');
+  }
+  if (autoUninstallAlreadyOn && (!autoUninstallLists || autoUninstallLists.includes(DEFAULT_BLOCKLIST_NAME))) {
     parts.push('Auto-uninstall is on for the Default Blocklist, so while it is enforced every application on it is still uninstalled when found.');
   }
   return bounded({
-    policyId, turnedOff, cancelled, softwareName: title.name, vendor: title.vendor ?? null, message: parts.join(' '),
+    policyId, ...(lists ? { lists } : {}), turnedOff, cancelled, softwareName: title.name, vendor: title.vendor ?? null, message: parts.join(' '),
     ...(still.removing.length > 0 ? { stillKeepsRemoving: still.removing } : {}),
     ...(still.notEnforced.length > 0 ? { keepRemovingNotEnforced: still.notEnforced } : {}),
     ...(warning ? { warning } : {}),
@@ -364,7 +381,7 @@ export function registerSoftwareInventoryTools(aiTools: Map<string, AiTool>): vo
           vendor: { type: 'string', description: 'list/devices filter; approve/deny/clear/keep_removing_off: vendor of softwareName' },
           softwareName: { type: 'string', description: 'every action but list and names: exact software name' },
           deviceIds: { type: 'array', items: { type: 'string' }, description: 'remove: the device UUIDs from remove_preview (1 to 500); the approval is for exactly these' },
-          keepRemoving: { type: 'boolean', description: 'remove: also add the title to the default blocklist with automatic removal, so it is removed whenever found again' },
+          keepRemoving: { type: 'boolean', description: 'remove: also deny the title on the default list with automatic removal, so it is removed whenever found again' },
           confirm: {
             type: 'object',
             properties: { takeover: { type: 'string' }, otherVendors: { type: 'string' } },

@@ -44,7 +44,14 @@ function titles(n: number) {
 }
 
 describe('resolveSoftwareTitleTargets', () => {
-  beforeEach(() => vi.clearAllMocks());
+  const defaultLists = (rows: unknown[]) => {
+    const chain: any = Object.assign(Promise.resolve(rows), { from: () => chain, where: () => chain, orderBy: () => chain });
+    vi.mocked(db.select).mockReturnValue(chain);
+  };
+  beforeEach(() => {
+    vi.resetAllMocks();
+    defaultLists([]);
+  });
 
   it('returns eligible keys for 40 matching titles', async () => {
     answer([[null, 40]], titles(40));
@@ -112,10 +119,10 @@ describe('resolveSoftwareTitleTargets', () => {
       auth: authFor([ORG]), perms: undefined, query: { orgId: ORG }, excluded: [], action: 'approve',
     });
     expect(result).toMatchObject({ eligibleCount: 1, skipped: { alreadyApplied: 4 } });
-    // Approve's "already applied": on the Default Allowlist with permittedOnly, and not on the Default Blocklist.
+    // On every active default list, and denied on none.
     const { sql, params } = lastStatement();
-    expect(sql).toContain('permittedOnly');
-    expect(sql).toContain("d.list = 'block'");
+    expect(sql).toContain("d.stored = 'approved'");
+    expect(sql).toContain("d.stored = 'denied'");
     expect(params).toEqual(expect.arrayContaining(['Default Allowlist', 'Default Blocklist']));
   });
 
@@ -141,5 +148,16 @@ describe('resolveSoftwareTitleTargets', () => {
       auth: authFor([ORG]), perms: undefined, query: { orgId: ORG }, excluded: [], action: 'deny',
     });
     expect(lastStatement().params).toContain(ORG);
+  });
+
+  it('a Deny that creates the Default Blocklist changes every title; on stored lists it does not change one they hold', async () => {
+    const counted = async (rows: unknown[]) => {
+      defaultLists(rows);
+      answer([[null, 0]], []);
+      await resolveSoftwareTitleTargets({ auth: authFor([ORG]), perms: undefined, query: { orgId: ORG }, excluded: [], action: 'deny' });
+      return lastStatement().sql.includes("d.stored = 'denied'");
+    };
+    expect(await counted([])).toBe(false);
+    expect(await counted([{ id: 'b', name: 'Default Blocklist', mode: 'blocklist', isActive: true, rules: { software: [] } }])).toBe(true);
   });
 });

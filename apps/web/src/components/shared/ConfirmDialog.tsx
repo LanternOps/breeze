@@ -32,6 +32,8 @@ export interface ConfirmDialogProps {
   confirmDisabled?: boolean;
   /** data-testid for the confirm button (e2e suites are testid-only). */
   confirmTestId?: string;
+  /** data-testid for the dismiss button. */
+  cancelTestId?: string;
   /**
    * data-testid for the dialog body. A call site cannot get this by wrapping
    * <ConfirmDialog> — Dialog renders through createPortal into document.body,
@@ -71,6 +73,7 @@ export function ConfirmDialog({
   closeWhileLoading = false,
   confirmDisabled = false,
   confirmTestId,
+  cancelTestId,
   dialogTestId,
   scrollBody = false,
   startOnCancel = false,
@@ -182,6 +185,7 @@ export function ConfirmDialog({
         <button
           ref={cancelRef}
           type="button"
+          data-testid={cancelTestId}
           onClick={held ? undefined : onClose}
           aria-disabled={held}
           className="rounded-md border px-4 py-2 text-sm font-medium text-foreground hover:bg-muted transition-colors aria-disabled:opacity-50 aria-disabled:cursor-not-allowed"

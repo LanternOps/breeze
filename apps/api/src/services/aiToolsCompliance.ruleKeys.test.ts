@@ -11,6 +11,7 @@
 
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 
+vi.mock('./serverFeatures', () => ({ serverFeatureReady: vi.fn(async () => ({ ok: true })) }));
 vi.mock('../db', () => ({
   runOutsideDbContext: vi.fn((fn: any) => fn()),
   withDbAccessContext: vi.fn(async (_ctx: unknown, fn: () => Promise<unknown>) => fn()),
@@ -46,6 +47,7 @@ import { validateToolInput } from './aiToolSchemas';
 import { auditSoftwarePolicyToolEvent } from './aiToolsSoftwarePolicyAudit';
 import type { AuthContext } from '../middleware/auth';
 import type { AiTool } from './aiTools';
+import { serverFeatureReady } from './serverFeatures';
 
 const mockDb = db as unknown as {
   select: ReturnType<typeof vi.fn>;
@@ -519,15 +521,33 @@ describe('the approved and denied lists through manage_software_policy', () => {
     expect(await accepted(blocklist(), { allowUnknown: true })).toEqual({ ...BLOCK, allowUnknown: true });
   });
 
-  it('a save that adds an entry to an array is refused with SOFTWARE_ANSWER_NOT_STORABLE', async () => {
-    await refused(allowlist(), { denied: [READER, TOOLBAR, { name: 'New Tool' }] }, 'SOFTWARE_ANSWER_NOT_STORABLE');
-    await refused(blocklist({ software: BLOCK.software }), { approved: [{ name: 'New Tool' }] }, 'SOFTWARE_ANSWER_NOT_STORABLE');
+  const ready = (...answers: boolean[]) => {
+    vi.mocked(serverFeatureReady).mockReset().mockResolvedValue({ ok: true });
+    for (const ok of answers) vi.mocked(serverFeatureReady).mockResolvedValueOnce(ok ? { ok } : { ok, reason: 'old_process' });
+  };
+
+  it('a save that adds an entry to an array is stored, and refused while an older server runs', async () => {
+    ready();
+    expect(await accepted(allowlist(), { denied: [READER, TOOLBAR, { name: 'New Tool' }] })).toMatchObject({ denied: [{}, {}, { name: 'New Tool' }] });
+    expect(await accepted(blocklist({ software: BLOCK.software }), { approved: [{ name: 'New Tool' }] })).toMatchObject({ approved: [{ name: 'New Tool' }] });
+    // At the first check, and at the second, right before the write.
+    for (const answers of [[false], [true, false]]) {
+      ready(...answers);
+      await refused(allowlist(), { denied: [READER, TOOLBAR, { name: 'New Tool' }] }, 'SOFTWARE_LIST_ANSWERS_NOT_READY');
+      ready(...answers);
+      await refused(blocklist({ software: BLOCK.software }), { approved: [{ name: 'New Tool' }] }, 'SOFTWARE_LIST_ANSWERS_NOT_READY');
+    }
+    ready();
   });
 
   it('a new policy with an entry in an array is refused the same way', async () => {
-    const out = await create('allowlist', { software: [{ name: 'A' }], denied: [{ name: 'New Tool' }] });
-    expect(out.code).toBe('SOFTWARE_ANSWER_NOT_STORABLE');
-    expect((await create('blocklist', { approved: [{ name: 'New Tool' }] })).code).toBe('SOFTWARE_ANSWER_NOT_STORABLE');
+    for (const answers of [[false], [true, false]]) {
+      ready(...answers);
+      expect((await create('allowlist', { software: [{ name: 'A' }], denied: [{ name: 'New Tool' }] })).code).toBe('SOFTWARE_LIST_ANSWERS_NOT_READY');
+      ready(...answers);
+      expect((await create('blocklist', { approved: [{ name: 'New Tool' }] })).code).toBe('SOFTWARE_LIST_ANSWERS_NOT_READY');
+    }
+    ready();
     expect(mockDb.insert).not.toHaveBeenCalled();
   });
 

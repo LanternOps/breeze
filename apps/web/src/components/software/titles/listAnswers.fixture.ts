@@ -65,3 +65,14 @@ export const wouldNotApplyRefusal = {
   sameMode: false,
   winners: [{ policyId: 'p2', name: 'MSP Blocklist', mode: 'blocklist', partnerWide: true, configPolicyId: 'c1', configPolicyName: 'Baseline', deviceCount: 3 }],
 };
+/** "Keep removing" would start more than the chosen titles; the code does not say on which list, the text does. */
+export const wouldArmAllowlist = {
+  error: 'Enforcement is off on the Default Allowlist. Turning on keep removing would turn it on, and the list would then also uninstall other applications that it denies. Edit the list in the policy editor instead.',
+  code: 'KEEP_REMOVING_WOULD_ARM_LIST',
+  titles: [{ name: 'Example Miner', vendor: 'Example Corp' }],
+};
+export const wouldArmBlocklist = {
+  error: 'Enforcement is off on the Default Blocklist, and other applications on it are set to be removed. Turning on keep removing would start removing them too. Edit the list in the policy editor instead.',
+  code: 'KEEP_REMOVING_WOULD_ARM_LIST',
+  titles: [{ name: 'Paused App', vendor: null }],
+};

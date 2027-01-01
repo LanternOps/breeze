@@ -352,12 +352,16 @@ describe('TitleRemovalStatus', () => {
   });
 
   it.each([
-    ['on', { keepRemovingEnforced: true, keepRemovingGaveUp: 0 }, 'Keep removing: on'],
-    ['on, from an API that says no more', {}, 'Keep removing: on'],
-    ['on a list that is not active', { keepRemovingInactive: true, keepRemovingEnforced: false }, 'Keep removing: on, but the Default Blocklist is not active, so nothing is removed'],
-    ['on while enforcement is off', { keepRemovingEnforced: false }, 'Keep removing: on, but enforcement is off, so nothing is removed'],
-    ['given up on one device', { keepRemovingEnforced: true, keepRemovingGaveUp: 1 }, 'Keep removing: on, gave up on 1 device'],
-    ['given up on many', { keepRemovingEnforced: true, keepRemovingGaveUp: 1200 }, 'Keep removing: on, gave up on 1,200 devices'],
+    ['on', { keepRemovingEnforced: true, keepRemovingGaveUp: 0 }, 'Keep removing: on · "Default Blocklist"'],
+    ['on, from an API that says no more', {}, 'Keep removing: on · "Default Blocklist"'],
+    ['on a list that is not active', { keepRemovingInactive: true, keepRemovingEnforced: false }, 'Keep removing: on, but nothing is removed until this list is active again: "Default Blocklist"'],
+    ['on while enforcement is off', { keepRemovingEnforced: false }, 'Keep removing: on, but enforcement is off, so nothing is removed · "Default Blocklist"'],
+    ['given up on one device', { keepRemovingEnforced: true, keepRemovingGaveUp: 1 }, 'Keep removing: on, gave up on 1 device · "Default Blocklist"'],
+    ['given up on many', { keepRemovingEnforced: true, keepRemovingGaveUp: 1200 }, 'Keep removing: on, gave up on 1,200 devices · "Default Blocklist"'],
+    ['on the Default Allowlist', { keepRemovingLists: ['Default Allowlist'], keepRemovingEnforced: true }, 'Keep removing: on · "Default Allowlist"'],
+    ['on both lists', { keepRemovingLists: ['Default Allowlist', 'Default Blocklist'], keepRemovingEnforced: true }, 'Keep removing: on · "Default Allowlist", "Default Blocklist"'],
+    ['on an allowlist that is not active', { keepRemovingLists: ['Default Allowlist'], keepRemovingInactive: true, keepRemovingEnforced: false }, 'Keep removing: on, but nothing is removed until this list is active again: "Default Allowlist"'],
+    ['on two lists that are not active', { keepRemovingLists: ['Default Allowlist', 'Default Blocklist'], keepRemovingInactive: true, keepRemovingEnforced: false }, 'Keep removing: on, but nothing is removed until one of these lists is active again: "Default Allowlist", "Default Blocklist"'],
   ])('Keep removing says what is true: %s', async (_name, over, text) => {
     serveSummaries({ Zoom: summary({ keepRemoving: true, ...over }) });
     render(<TitleRemovalStatus row={row()} />);

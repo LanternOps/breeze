@@ -84,7 +84,7 @@ export async function queueRemovalCommands(
     name: string;
     userId: string;
     /**
-     * Keep removing (#8959 W4a): the Default Blocklist, whose compliance row
+     * Keep removing (#8959 W4a): the default list that holds the flag, whose compliance row
      * the uninstall's result then settles. The command names no row, so the
      * policy's pass does not take it for its own.
      */
@@ -250,7 +250,7 @@ export async function createRemovalRuns(params: {
   title: RemovalTitle;
   deviceIds: readonly string[];
   userId: string;
-  /** Keep removing (#8959 W4a): sets the flag on the Default Blocklist first; its id is stamped on each command. */
+  /** Keep removing (#8959 W4a): sets the flag on the default list first; its id is stamped on each command. */
   keepRemoving?: KeepRemovingStep;
   /** #8959 W7: an AI removal queues through the AI lane, which stamps the AI origin on every command. */
   queue?: QueueFn;
@@ -306,7 +306,7 @@ export async function createRemovalRuns(params: {
     const now = new Date();
 
     // Counters are set at creation; W3b settles removed/failed from results.
-    // With keep removing the run records the Default Blocklist it armed
+    // With keep removing the run records the default list it armed
     // (#14781). Both callers narrow a keep-removing request to the one
     // organization whose list the step armed, so that list is this run's.
     const [run] = await db.insert(softwareRemovalRuns).values({

@@ -18,6 +18,7 @@ const { insertMock, updateMock, selectMock, recordPolicyAuditMock, writeAuditEve
 }));
 
 // The Breeze-managed org refusal is classified elsewhere (protectedOrg.test.ts); an ordinary org here.
+vi.mock('./serverFeatures', () => ({ serverFeatureReady: vi.fn(async () => ({ ok: true })) }));
 vi.mock('./unassignedPool/protectedOrg', () => ({ managedOrgRefusal: vi.fn(async () => null) }));
 vi.mock('../db', () => ({ db: { insert: insertMock, update: updateMock, select: selectMock, transaction: (run: (tx: unknown) => unknown) => run({}) }, hasDbAccessContext: () => false }));
 // Cut middleware/auth's transitive pull on the full schema barrel (via the
@@ -50,6 +51,7 @@ vi.mock('./softwarePolicyUninstallCancel', () => ({
 }));
 
 import { registerPolicyPrereqTools } from './aiToolsPolicyPrereqs';
+import { serverFeatureReady } from './serverFeatures';
 
 const PARTNER_ID = '00000000-0000-0000-0000-000000000001';
 const ORG_ID = '33333333-3333-3333-3333-333333333333';
@@ -380,15 +382,33 @@ describe('the approved and denied lists through manage_software_policies', () =>
     expect(await accepted(blocklist(), { allowUnknown: true })).toEqual({ ...BLOCK, allowUnknown: true });
   });
 
-  it('a save that adds an entry to an array is refused with SOFTWARE_ANSWER_NOT_STORABLE', async () => {
-    await refused(allowlist(), { denied: [READER, TOOLBAR, { name: 'New Tool' }] }, 'SOFTWARE_ANSWER_NOT_STORABLE');
-    await refused(blocklist({ software: BLOCK.software }), { approved: [{ name: 'New Tool' }] }, 'SOFTWARE_ANSWER_NOT_STORABLE');
+  const ready = (...answers: boolean[]) => {
+    vi.mocked(serverFeatureReady).mockReset().mockResolvedValue({ ok: true });
+    for (const ok of answers) vi.mocked(serverFeatureReady).mockResolvedValueOnce(ok ? { ok } : { ok, reason: 'old_process' });
+  };
+
+  it('a save that adds an entry to an array is stored, and refused while an older server runs', async () => {
+    ready();
+    expect(await accepted(allowlist(), { denied: [READER, TOOLBAR, { name: 'New Tool' }] })).toMatchObject({ denied: [{}, {}, { name: 'New Tool' }] });
+    expect(await accepted(blocklist({ software: BLOCK.software }), { approved: [{ name: 'New Tool' }] })).toMatchObject({ approved: [{ name: 'New Tool' }] });
+    // At the first check, and at the second, right before the write.
+    for (const answers of [[false], [true, false]]) {
+      ready(...answers);
+      await refused(allowlist(), { denied: [READER, TOOLBAR, { name: 'New Tool' }] }, 'SOFTWARE_LIST_ANSWERS_NOT_READY');
+      ready(...answers);
+      await refused(blocklist({ software: BLOCK.software }), { approved: [{ name: 'New Tool' }] }, 'SOFTWARE_LIST_ANSWERS_NOT_READY');
+    }
+    ready();
   });
 
   it('a new policy with an entry in an array is refused the same way', async () => {
-    const out = await create('allowlist', { software: [{ name: 'A' }], denied: [{ name: 'New Tool' }] });
-    expect(out.code).toBe('SOFTWARE_ANSWER_NOT_STORABLE');
-    expect((await create('blocklist', { approved: [{ name: 'New Tool' }] })).code).toBe('SOFTWARE_ANSWER_NOT_STORABLE');
+    for (const answers of [[false], [true, false]]) {
+      ready(...answers);
+      expect((await create('allowlist', { software: [{ name: 'A' }], denied: [{ name: 'New Tool' }] })).code).toBe('SOFTWARE_LIST_ANSWERS_NOT_READY');
+      ready(...answers);
+      expect((await create('blocklist', { approved: [{ name: 'New Tool' }] })).code).toBe('SOFTWARE_LIST_ANSWERS_NOT_READY');
+    }
+    ready();
     expect(insertMock).not.toHaveBeenCalled();
   });
 

@@ -8,6 +8,7 @@ import { describe, expect, it, vi } from 'vitest';
 const mocks = vi.hoisted(() => ({
   db: { select: vi.fn(), transaction: vi.fn() },
   writeInventoryDefaultLists: vi.fn(),
+  checkListAnswers: vi.fn(async (): Promise<unknown> => null),
   schedule: vi.fn(),
   audit: vi.fn(),
 }));
@@ -20,14 +21,16 @@ vi.mock('../db', () => ({
   withDbAccessContext: vi.fn(async (_c: unknown, fn: () => Promise<unknown>) => fn()),
 }));
 vi.mock('../jobs/softwareComplianceWorker', () => ({ scheduleSoftwareComplianceCheck: mocks.schedule }));
-vi.mock('./softwareInventoryPolicy', () => ({ writeInventoryDefaultLists: mocks.writeInventoryDefaultLists }));
+vi.mock('./softwareInventoryPolicy', () => ({
+  writeInventoryDefaultLists: mocks.writeInventoryDefaultLists, checkKeepRemovingListAnswers: mocks.checkListAnswers,
+}));
 vi.mock('./commandCancelPropagation', () => ({ cancelDeviceCommands: vi.fn() }));
 vi.mock('./softwarePolicyService', async (orig) => ({
   ...(await orig<typeof import('./softwarePolicyService')>()),
   recordSoftwarePolicyAudit: mocks.audit,
 }));
 
-import { otherFlaggedTitles, keepRemovingTitleRefusal, keepRemovingTitles, KeepRemovingHeldError, newlyArmedTitles, planRuleFlags, undoneWhenHeld } from './softwareKeepRemoving';
+import { otherFlaggedTitles, keepRemovingTitleRefusal, keepRemovingTitles, KeepRemovingHeldError, newlyArmedTitles, planRuleFlags, startedByEnforcement, undoneWhenHeld } from './softwareKeepRemoving';
 import type { AuthContext } from '../middleware/auth';
 
 describe('keepRemovingTitleRefusal', () => {
@@ -179,6 +182,25 @@ describe('keepRemovingTitles writes only the row it judged (compare-and-set on a
     expect(await ask('Other')).toMatchObject({ body: { code: 'STOP' } });
   });
 
+  it('asks for the running servers before its first lock, and the Deny inside it never goes to the allowlist', async () => {
+    const order: string[] = [];
+    const notReady = { status: 409, body: { error: 'x', code: 'SOFTWARE_LIST_ANSWERS_NOT_READY' } };
+    mocks.checkListAnswers.mockImplementationOnce(async () => { order.push('servers'); return notReady; });
+    const tx = { execute: vi.fn(async () => { order.push('lock'); return []; }), select: vi.fn(() => chain([])), update: vi.fn() };
+    mocks.db.transaction.mockImplementation(async (fn: (t: unknown) => unknown) => fn(tx));
+    mocks.db.select.mockImplementation(() => chain([]));
+    const refusal = { status: 409, body: { code: 'SOFTWARE_POLICY_WOULD_NOT_APPLY' } };
+    mocks.writeInventoryDefaultLists.mockClear();
+    mocks.writeInventoryDefaultLists.mockResolvedValue({ refusal });
+    const outcome = await keepRemovingTitles({
+      auth: {} as AuthContext, orgId: 'org-1', titles: [{ name: 'Example Toolbar', vendor: null }], actorUserId: 'user-1', audit: vi.fn(),
+    });
+    expect(outcome).toMatchObject({ ok: false, ...refusal });
+    expect(order.slice(0, 2)).toEqual(['servers', 'lock']);
+    expect(mocks.writeInventoryDefaultLists).toHaveBeenCalledWith(expect.objectContaining({ denial: 'keep_removing', notReady }));
+    expect(tx.update).not.toHaveBeenCalled();
+  });
+
   it('a list saved under that name after the check, with other titles set to be removed: 409, nothing written', async () => {
     const update = vi.fn(() => chain([{ approvalGeneration: 6 }]));
     const lockedRows = [
@@ -196,5 +218,54 @@ describe('keepRemovingTitles writes only the row it judged (compare-and-set on a
     });
     expect(outcome).toMatchObject({ ok: false, status: 409, body: { code: 'SOFTWARE_POLICY_CHANGED' } });
     expect(update).not.toHaveBeenCalled();
+  });
+});
+
+// #15444: where the Default Allowlist decides, the flag goes on the title's own rule in `denied`.
+describe('the allowlist', () => {
+  const zoom = { name: 'Zoom', vendor: 'Zoom Inc' };
+  const rule = { name: 'Zoom', vendor: 'Zoom Inc' };
+
+  it('the flag goes on the rule in denied', () => {
+    const rules = { software: [{ ...rule, permittedOnly: true }], denied: [rule, { name: 'Zoom*' }], approved: [rule], allowUnknown: true };
+    const plan = planRuleFlags(rules, [zoom], true, 'allowlist');
+    expect(plan.changed).toEqual([zoom]);
+    expect(plan.rules).toEqual({ ...rules, denied: [{ ...rule, autoRemove: true }, { name: 'Zoom*' }] });
+    expect(rules.denied[0]).toEqual(rule);
+    // And never on a list of answers of a blocklist.
+    expect(planRuleFlags({ software: [], denied: [rule], approved: [rule] }, [zoom], true).changed).toEqual([]);
+  });
+
+  it('Stop removing finds the rule in either list', () => {
+    const flagged = { ...rule, autoRemove: true };
+    expect(planRuleFlags({ software: [flagged] }, [zoom], false).rules.software).toEqual([rule]);
+    expect(planRuleFlags({ software: [flagged], denied: [flagged] }, [zoom], false, 'allowlist').rules).toEqual({ software: [flagged], denied: [rule] });
+  });
+
+  it('what is removed already is read from denied', () => {
+    const list = (rules: unknown, over: Record<string, unknown> = {}) => ({ mode: 'allowlist', rules, enforceMode: true, remediationOptions: null, ...over });
+    expect(newlyArmedTitles(list({ software: [{ ...rule, autoRemove: true }], denied: [rule] }), [zoom])).toEqual([zoom]);
+    expect(newlyArmedTitles(list({ denied: [{ ...rule, autoRemove: true }] }), [zoom])).toEqual([]);
+    expect(newlyArmedTitles(list({ denied: [rule] }, { remediationOptions: { autoUninstall: true } }), [zoom])).toEqual([]);
+    expect(otherFlaggedTitles({ software: [{ name: 'A', autoRemove: true }], denied: [{ name: 'B', autoRemove: true }] }, [zoom], 'allowlist')).toEqual([{ name: 'B', vendor: null }]);
+  });
+
+  describe('refused when turning enforcement on would also install something, or remove any other title: an unnamed one on a strict list with automatic uninstall, another flagged denial', () => {
+    const nothing = { installs: [], unnamed: false, others: [] };
+    const required = { name: 'Required', vendor: 'V', catalogId: 'c1' };
+    it.each([
+      ['a required rule that installs', { allowUnknown: true, software: [required] }, { autoInstall: true }, { ...nothing, installs: [{ name: 'Required', vendor: 'V' }] }],
+      ['a permitted rule with a catalog item, whose services are restarted', { allowUnknown: true, software: [{ ...required, permittedOnly: true }] }, { autoInstall: true }, { ...nothing, installs: [{ name: 'Required', vendor: 'V' }] }],
+      ['a strict list with automatic uninstall', { software: [required] }, { autoUninstall: true }, { ...nothing, unnamed: true }],
+      ['another flagged denial', { denied: [rule, { name: 'Any*', autoRemove: true }] }, null, { ...nothing, others: [{ name: 'Any*', vendor: null }] }],
+      ['another denial with automatic uninstall', { allowUnknown: true, denied: [rule, { name: 'B' }] }, { autoUninstall: true }, { ...nothing, others: [{ name: 'B', vendor: null }] }],
+      ['nothing: a rule for the title itself, which is refused as approved', { allowUnknown: true, software: [{ ...rule, catalogId: 'c1' }] }, { autoInstall: true }, nothing],
+      ['nothing: automatic install is off', { software: [required] }, null, nothing],
+      ['nothing: a required rule without a catalog item', { allowUnknown: true, software: [{ name: 'Required' }] }, { autoInstall: true }, nothing],
+      ['nothing: the title\'s own denials', { denied: [{ ...rule, autoRemove: true }, { ...rule, maxVersion: '2', autoRemove: true }] }, null, nothing],
+      ['nothing: a protected title', { denied: [{ name: 'Breeze Agent', autoRemove: true }] }, null, nothing],
+    ])('%s', (_name, rules, remediationOptions, expected) => {
+      expect(startedByEnforcement({ rules, remediationOptions }, [zoom])).toEqual(expected);
+    });
   });
 });

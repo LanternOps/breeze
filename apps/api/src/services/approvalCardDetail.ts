@@ -1,6 +1,6 @@
 import { describeGroupSaveImpact } from './deviceGroupRuleText';
 import {
-  describeDenyImpact, describeSoftwareRemovalImpact, describeTitleInOrgImpact, isTitleInOrgAction, type DenialForApproval,
+  describeApproveImpact, describeDenyImpact, describeSoftwareRemovalImpact, describeTitleInOrgImpact, isTitleInOrgAction, type DenialForApproval,
 } from './actionIntents/softwareRemovalImpact';
 
 /**
@@ -24,6 +24,7 @@ export function buildApprovalCardDetail(
   // removing does, and stays on the card when the device names (`deviceList`) cannot be loaded.
   if (toolName === 'manage_software_inventory' && action === 'remove') return describeSoftwareRemovalImpact(input, ctx.denial);
   if (toolName === 'manage_software_inventory' && action === 'deny') return describeDenyImpact(input, ctx.orgName, ctx.denial);
+  if (toolName === 'manage_software_inventory' && action === 'approve') return describeApproveImpact(input, ctx.orgName);
   if (toolName === 'manage_software_inventory' && isTitleInOrgAction(action)) return describeTitleInOrgImpact(action, input, ctx.orgName);
   return null;
 }

@@ -20,8 +20,14 @@
  */
 import './setup';
 import { randomUUID } from 'node:crypto';
-import { beforeEach, describe, expect, it } from 'vitest';
-import { and, eq, inArray } from 'drizzle-orm';
+import { vi, beforeEach, describe, expect, it } from 'vitest';
+
+// Every running server knows `approved` and `denied`; softwareSideBySide has the other answers.
+vi.mock('../../services/serverFeatures', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('../../services/serverFeatures')>()),
+  serverFeatureReady: vi.fn(async () => ({ ok: true })),
+}));
+import { and, eq, inArray, sql } from 'drizzle-orm';
 
 import type { DbAccessContext } from '../../db';
 import { withDbAccessContext } from '../../db';
@@ -209,10 +215,13 @@ describe('manage_software_inventory:approve', () => {
   const seedAllowlist = async (orgId: string) => (await getTestDb().insert(softwarePolicies)
     .values({ orgId, name: 'Default Allowlist', mode: 'allowlist', rules: { software: [] } }).returning({ id: softwarePolicies.id }))[0]!.id;
 
-  runDb('records the answer on the org Default Allowlist and creates no list, config policy or assignment', async () => {
+  runDb('records the answer on the org Default Allowlist, or on a Default Blocklist where there is no list, and creates no config policy or assignment', async () => {
     const none = await run(f, 'orgAdmin', 'manage_software_inventory', { action: 'approve', softwareName: 'Firefox', vendor: 'Mozilla' });
-    expect(none.body.code, none.raw).toBe('SOFTWARE_ANSWER_NOT_STORABLE');
+    expect(none.body.success, none.raw).toBe(true);
     expect(await defaultAllowlist(f.orgA)).toHaveLength(0);
+    expect(await configPolicyNamed(f.orgA, 'Default Blocklist Config')).toHaveLength(0);
+    await getTestDb().execute(sql`DELETE FROM software_policy_audit WHERE policy_id = ${none.body.policyId}::uuid`);
+    await getTestDb().delete(softwarePolicies).where(eq(softwarePolicies.id, none.body.policyId as string));
 
     const listId = await seedAllowlist(f.orgA);
     const out = await run(f, 'orgAdmin', 'manage_software_inventory', { action: 'approve', softwareName: 'Firefox', vendor: 'Mozilla' });

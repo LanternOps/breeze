@@ -157,8 +157,8 @@ describe("ComplianceDashboard: a save sends no array that the person did not edi
     expect(body).not.toHaveProperty("mode");
   });
 
-  it("a change of mode that the form allows sends the visible list for the new mode, and no other", async () => {
-    // An empty array holds no answer, so it does not fix the mode.
+  it("a change of mode without approved titles sends the visible list for the new mode, and no other", async () => {
+    // An empty array holds no answer.
     const policy = { ...BLOCKLIST, rules: { ...BLOCKLIST.rules, approved: [] } };
     await openEditor(policy);
     fireEvent.change(screen.getByLabelText("Mode"), { target: { value: "audit" } });
@@ -170,17 +170,13 @@ describe("ComplianceDashboard: a save sends no array that the person did not edi
     for (const rule of sent) expect(rule).not.toHaveProperty("autoRemove");
   });
 
-  it("a policy with approvals opens with its mode fixed", async () => {
-    await openEditor(BLOCKLIST);
-    expect(screen.getByTestId("policy-approved-rules-note")).toHaveTextContent("2 approved titles");
-    expect(screen.getByRole("option", { name: "Allowlist" })).toBeDisabled();
-  });
-
   it.each([[{ approved: [{ name: "Slack" }] }, "blocklist"], [{ denied: [{ name: "Torrent*" }] }, "allowlist"]])(
     "a policy that stores %j and no software list opens without a rule and can be saved",
     async (rules, mode) => {
       await openEditor({ ...BLOCKLIST, mode, rules });
-      expect(screen.queryByPlaceholderText("Reason")).not.toBeInTheDocument();
+      // One row: the approved or denied title.
+      expect(screen.getAllByPlaceholderText("Reason")).toHaveLength(1);
+      expect(screen.queryByTitle("Remove rule")).not.toBeInTheDocument();
       rename();
       expect(await savedBody()).not.toHaveProperty("rules");
     },
