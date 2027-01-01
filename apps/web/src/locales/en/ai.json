@@ -167,6 +167,7 @@
   "aiChatSidebar": {
     "history": "History",
     "title": "Breeze AI",
+    "backToConversation": "Back to the conversation",
     "conversationHistory": "Conversation history",
     "newConversation": "New conversation",
     "unflagConversation": "Unflag conversation",
@@ -710,6 +711,7 @@
     "files": "Files:"
   },
   "aiModelPicker": {
+    "modelInUse": "Model: {{model}}",
     "chooseModel": "Choose a model",
     "default": "(default)",
     "suggested": "Suggested",

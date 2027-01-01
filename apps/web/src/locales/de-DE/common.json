@@ -2159,6 +2159,7 @@
         },
         "ticketFallback": "Ticket",
         "stopTimer": "Stoppen Sie den Timer",
+        "stoppedElsewhere": "Dieser Timer wurde bereits gestoppt, daher wurde dieser Text nicht gespeichert. Kopieren Sie ihn, wenn Sie ihn für den Zeiteintrag brauchen.",
         "longTimer": "Zeiteintrag gespeichert. Der Timer lief {{duration}}. Falls Sie früher aufgehört haben, korrigieren Sie das Ende.",
         "openEntry": "Eintrag öffnen",
         "descriptionPlaceholder": "Woran haben Sie gearbeitet?",

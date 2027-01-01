@@ -1,5 +1,6 @@
 import { afterEach, describe, expect, it, vi, beforeEach } from 'vitest';
 import { render, screen, waitFor, fireEvent, act } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
 
 let canManageBilling = true;
 let canReadTime = true;
@@ -196,5 +197,104 @@ describe('a hidden tab', () => {
     await wait(60_000);
     expect(fetchWithAuth).toHaveBeenCalledTimes(3);
     expect(screen.getByTestId('timer-widget')).toBeTruthy();
+  });
+});
+
+describe('the window "Stop timer" while the person types', () => {
+  const GONE = /This timer has already been stopped/;
+  const readAgain = () => act(async () => { window.dispatchEvent(new CustomEvent(TIMER_CHANGED_EVENT)); });
+  const text = () => screen.getByTestId('timer-stop-description');
+
+  async function type() {
+    const user = userEvent.setup();
+    fetchWithAuth.mockResolvedValue(jsonRes(makeRunning()));
+    render(<main><h1>Devices</h1><TimerWidget /></main>);
+    (await screen.findByTestId('timer-widget-stop')).focus();
+    await user.keyboard('{Enter}fixed');
+    return user;
+  }
+
+  it.each([
+    ['no answer', () => fetchWithAuth.mockRejectedValueOnce(new TypeError('Failed to fetch'))],
+    ['an error of the server', () => fetchWithAuth.mockResolvedValue(jsonRes(null, 503))],
+    ['an answer that is not JSON', () => fetchWithAuth.mockResolvedValue({ ok: true, status: 200, json: async () => { throw new SyntaxError('x'); } })],
+  ])('stays after %s', async (_name, fail) => {
+    const user = await type();
+    fail();
+    await readAgain();
+    await user.keyboard(' it');
+    expect(text()).toHaveValue('fixed it');
+    expect(text()).toHaveFocus();
+    expect(screen.queryByText(GONE)).toBeNull();
+  });
+
+  it('stays when the timer was stopped somewhere else, says so, and saves nothing', async () => {
+    const user = await type();
+    const said = screen.getByRole('status');
+    expect(said).toBeEmptyDOMElement();
+    fetchWithAuth.mockResolvedValue(jsonRes(null));
+    await readAgain();
+    await user.keyboard(' it');
+    expect(text()).toHaveValue('fixed it');
+    expect(said).toHaveTextContent(GONE);
+    const save = screen.getByTestId('timer-stop-submit');
+    expect(save).toHaveAttribute('aria-disabled', 'true');
+    save.focus();
+    await user.keyboard('{Enter}');
+    expect(fetchWithAuth).not.toHaveBeenCalledWith('/time-entries/stop', expect.anything());
+
+    await user.keyboard('{Escape}');
+    expect(screen.queryByTestId('timer-widget')).toBeNull();
+    await waitFor(() => expect(screen.getByRole('heading', { name: 'Devices' })).toHaveFocus());
+  });
+
+  it('never gives the text to another timer that was started meanwhile', async () => {
+    const user = await type();
+    fetchWithAuth.mockResolvedValue(jsonRes({ ...makeRunning(), id: 'te-2', ticketNumber: 'T-2' }));
+    await readAgain();
+    expect(text()).toHaveValue('fixed');
+    expect(screen.getByRole('status')).toHaveTextContent(GONE);
+    await user.click(screen.getByTestId('timer-stop-submit'));
+    expect(fetchWithAuth).not.toHaveBeenCalledWith('/time-entries/stop', expect.anything());
+    await user.click(screen.getByTestId('timer-stop-cancel'));
+    expect(screen.getByTestId('timer-widget-ticket')).toHaveTextContent('T-2');
+    expect(screen.getByTestId('timer-widget-stop')).toHaveFocus();
+  });
+
+  it('a refused stop keeps the window, the text and the focus', async () => {
+    const user = await type();
+    fetchWithAuth.mockImplementation(async (url: string) =>
+      url === '/time-entries/stop' ? jsonRes(null, 500) : jsonRes(makeRunning()));
+    screen.getByTestId('timer-stop-submit').focus();
+    await user.keyboard('{Enter}');
+    await waitFor(() => expect(screen.getByTestId('timer-stop-submit')).not.toHaveAttribute('aria-disabled', 'true'));
+    expect(screen.getByTestId('timer-stop-submit')).toHaveFocus();
+    expect(text()).toHaveValue('fixed');
+  });
+
+  it('a second press while it saves sends nothing; afterwards the focus is on the heading', async () => {
+    const user = await type();
+    let answer!: (res: Response) => void;
+    fetchWithAuth.mockImplementation((url: string) =>
+      url === '/time-entries/stop' ? new Promise<Response>((resolve) => { answer = resolve; }) : Promise.resolve(jsonRes(null)));
+    screen.getByTestId('timer-stop-submit').focus();
+    await user.keyboard('{Enter}{Enter}');
+    // The poll may find no timer before the answer to the stop is here.
+    await readAgain();
+    expect(screen.queryByText(GONE)).toBeNull();
+    expect(fetchWithAuth.mock.calls.filter(([url]) => url === '/time-entries/stop')).toHaveLength(1);
+    await act(async () => { answer(jsonRes({ id: 'te-1' })); });
+    expect(screen.queryByTestId('timer-widget')).toBeNull();
+    await waitFor(() => expect(screen.getByRole('heading', { name: 'Devices' })).toHaveFocus());
+  });
+
+  it('an older answer that arrives late does not count', async () => {
+    await type();
+    let late!: (res: Response) => void;
+    fetchWithAuth.mockReturnValueOnce(new Promise<Response>((resolve) => { late = resolve; }));
+    await readAgain();
+    await readAgain();
+    await act(async () => { late(jsonRes(null)); });
+    expect(screen.queryByText(GONE)).toBeNull();
   });
 });

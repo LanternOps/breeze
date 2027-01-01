@@ -2159,6 +2159,7 @@
         },
         "ticketFallback": "Ticket",
         "stopTimer": "Arrêter le minuteur",
+        "stoppedElsewhere": "Ce minuteur a déjà été arrêté, ce texte n'a donc pas été enregistré. Copiez-le si vous en avez besoin pour l'entrée de temps.",
         "longTimer": "Entrée de temps enregistrée. Le minuteur a tourné pendant {{duration}}. Si vous avez arrêté de travailler plus tôt, corrigez la fin.",
         "openEntry": "Ouvrir l’entrée",
         "descriptionPlaceholder": "Sur quoi avez-vous travaillé ?",

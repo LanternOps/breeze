@@ -33,6 +33,7 @@ import AiCostIndicator from "./AiCostIndicator";
 import AiConversationList from "./AiConversationList";
 import { useAiConversationSource, type ConversationRow } from "./useAiConversationSource";
 import { useContinueInPanel } from "../workspace/useContinueInPanel";
+import { requestDockFocus } from "../layout/dockFocus";
 import { OverflowTabs, overflowPanelId, overflowTabId, type OverflowTab } from "../shared/OverflowTabs";
 import { showToast } from "../shared/Toast";
 import type { ActionMenuItem } from "../shared/ActionMenu";
@@ -162,12 +163,14 @@ export default function AiChatSidebar() {
     const handler = (e: KeyboardEvent) => {
       if ((e.metaKey || e.ctrlKey) && e.shiftKey && e.key.toLowerCase() === "a") {
         e.preventDefault();
-        if (canUseAi) toggle();
+        if (!canUseAi) return;
+        toggle();
+        if (!isOpen) requestDockFocus();
       }
     };
     window.addEventListener("keydown", handler);
     return () => window.removeEventListener("keydown", handler);
-  }, [toggle, canUseAi]);
+  }, [toggle, canUseAi, isOpen]);
 
   // Restore session history when sidebar opens with a persisted sessionId
   useEffect(() => {
@@ -368,8 +371,29 @@ export default function AiChatSidebar() {
       await createSession();
     } finally {
       setTabSwitching(false);
+      // The button goes while there is no conversation, and the focus with it.
+      if (document.activeElement === document.body) requestDockFocus();
     }
   }, [closeSession, createSession, tabSwitching]);
+
+  // Each of these takes the pressed control away: the focus goes to the field.
+  const switchHistory = () => {
+    toggleHistory();
+    requestDockFocus();
+  };
+  const retry = () => {
+    void retryLastTurn();
+    requestDockFocus();
+  };
+  const dismissError = () => {
+    clearError();
+    requestDockFocus();
+  };
+  const pickSession = async (id: string) => {
+    const switched = switchSession(id);
+    requestDockFocus();
+    await switched;
+  };
 
   if (!canUseAi) return null;
 
@@ -382,7 +406,7 @@ export default function AiChatSidebar() {
   // Shared by the plain header and the compact Wisp header's Row A.
   const historyButton = !showHistory && (
     <button
-      onClick={toggleHistory}
+      onClick={switchHistory}
       className={HEADER_ICON_BUTTON}
       title={t("aiChatSidebar.conversationHistory")}
       data-testid="ai-chat-history-toggle"
@@ -474,7 +498,10 @@ export default function AiChatSidebar() {
           <div className="flex items-center gap-2">
             {showHistory ? (
               <button
-                onClick={toggleHistory}
+                type="button"
+                onClick={switchHistory}
+                title={t("aiChatSidebar.backToConversation")}
+                aria-label={t("aiChatSidebar.backToConversation")}
                 className="rounded p-0.5 text-muted-foreground hover:text-foreground"
               >
                 <ArrowLeft className="h-4 w-4" />
@@ -545,7 +572,9 @@ export default function AiChatSidebar() {
 
       {showHistory ? (
         /* History panel — mounted only while open, so its query resets on close. */
-        <AiChatHistory currentSessionId={sessionId} onSwitch={switchSession} />
+        <div data-dock-field className="contents">
+          <AiChatHistory currentSessionId={sessionId} onSwitch={pickSession} />
+        </div>
       ) : handedOff ? (
         <div
           data-testid="ai-chat-handed-off"
@@ -617,8 +646,8 @@ export default function AiChatSidebar() {
               error={error}
               retryTarget={topologySiteId !== null ? null : activeRetryTarget({ error, retryTarget })}
               busy={isStreaming || isLoading}
-              onRetry={() => void retryLastTurn()}
-              onDismiss={clearError}
+              onRetry={retry}
+              onDismiss={dismissError}
               dismissLabel={t("aiChatSidebar.dismiss")}
               className="flex items-center justify-between gap-2 border-b border-red-200 bg-red-50 px-4 py-2 dark:border-red-800/50 dark:bg-red-900/20"
               textClassName="text-xs text-red-700 dark:text-red-400"
@@ -686,21 +715,23 @@ export default function AiChatSidebar() {
           <AiThinkingIndicator thinking={isStreaming && !!thinking} approvalWait={isStreaming ? approvalWaitFromPending(pendingApproval) : null} />
 
           {/* Input: attachments (Wisp) left of the text, the model chip row under it (#critique) */}
-          <AiChatInput
-            conversationId={sessionId}
-            onSend={sendMessage}
-            value={composerDraft}
-            focusRequest={composerFocusRequest}
-            onValueChange={setComposerDraft}
-            onInterrupt={interruptResponse}
-            disabled={isLoading}
-            isStreaming={isStreaming}
-            isInterrupting={isInterrupting}
-            turnFailed={error !== null}
-            placeholder={wisp ? t("wisp.composer.placeholder") : undefined}
-            leftSlot={wisp ? <WispAttachmentsButton key={wisp.threadId} wisp={wisp} /> : undefined}
-            bottomSlot={<AiModelPicker variant="inline" disabled={isStreaming} />}
-          />
+          <div data-dock-field className="contents">
+            <AiChatInput
+              conversationId={sessionId}
+              onSend={sendMessage}
+              value={composerDraft}
+              focusRequest={composerFocusRequest}
+              onValueChange={setComposerDraft}
+              onInterrupt={interruptResponse}
+              disabled={isLoading}
+              isStreaming={isStreaming}
+              isInterrupting={isInterrupting}
+              turnFailed={error !== null}
+              placeholder={wisp ? t("wisp.composer.placeholder") : undefined}
+              leftSlot={wisp ? <WispAttachmentsButton key={wisp.threadId} wisp={wisp} /> : undefined}
+              bottomSlot={<AiModelPicker variant="inline" disabled={isStreaming} />}
+            />
+          </div>
 
           {showMeetWisp && (
             <div className="border-t px-4 py-2">
