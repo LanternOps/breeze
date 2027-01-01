@@ -211,6 +211,7 @@
     "retentionAboveCeiling": "Il tuo partner conserva gli output per al massimo {{days}} giorni.",
     "saved": "Policy sui dati IA salvata",
     "failedToSave": "Impossibile salvare la policy sui dati IA",
+    "failedToLoad": "Impossibile caricare la policy dei dati IA",
     "partnerInheritDefault": "Predefinito di Breeze: {{value}}",
     "readOnly": "Non hai l'autorizzazione per modificare questi valori predefiniti.",
     "retentionKeepDays": "Conserva per (giorni)",
@@ -1012,7 +1013,7 @@
     }
   },
   "partnerEventLogs": {
-    "enable": "Abilita l'invio centralizzato dei log eventi",
+    "enable": "Inoltra i log eventi di tutte le organizzazioni",
     "endpoint": "URL endpoint log",
     "indexPrefix": "Prefisso indice",
     "apiKey": "Chiave API",
@@ -1021,7 +1022,7 @@
     "notSet": "Non impostato - le organizzazioni configurano singolarmente",
     "endpointPlaceholder": "https://logs.example.com:9200",
     "indexPlaceholder": "breeze-logs",
-    "description": "Quando abilitato, tutte le organizzazioni figlie invieranno i log eventi all'endpoint configurato. Funziona con qualsiasi archivio compatibile con <bulk>_bulk</bulk> Elasticsearch/OpenSearch (Elasticsearch, OpenSearch, Wazuh indexer, AWS OpenSearch Service). Lascia disabilitato per consentire a ogni organizzazione di configurarlo singolarmente."
+    "description": "Quando è attivo, i log eventi di tutte le organizzazioni vengono inoltrati a questo endpoint. Funziona con qualsiasi archivio compatibile con <bulk>_bulk</bulk> Elasticsearch/OpenSearch (Elasticsearch, OpenSearch, Wazuh indexer, AWS OpenSearch Service). Lascialo disattivato per consentire a ogni organizzazione di impostare il proprio."
   },
   "savedSecret": {
     "savedPlaceholder": "Salvato: lascia vuoto per mantenerlo",
@@ -1065,7 +1066,7 @@
   },
   "partnerSettingsCard": {
     "title": "Impostazioni partner",
-    "description": "Configura valori predefiniti MSP, orari lavorativi e informazioni di contatto."
+    "description": "Configura valori predefiniti MSP e informazioni di contatto."
   },
   "partnerCompany": {
     "company": "Azienda",
@@ -1309,7 +1310,7 @@
       },
       "regional": {
         "label": "Area geografica",
-        "description": "Fuso orario, lingua, formati, orari"
+        "description": "Fuso orario, lingua e formati"
       },
       "defaults": {
         "label": "Predefiniti",
@@ -1317,7 +1318,7 @@
       },
       "security": {
         "label": "Sicurezza",
-        "description": "Password, sessioni, MFA e allowlist IP"
+        "description": "Password, sessioni, MFA, allowlist IP e sicurezza approvazioni"
       },
       "remoteAccess": {
         "label": "Accesso remoto",
@@ -1445,6 +1446,7 @@
       "retentionDays": "Inserisci un numero intero di giorni da 1 a 3650."
     },
     "unsavedConfirm": "Hai modifiche non salvate. Lasciare questa pagina e scartarle?",
+    "approvalOnly": "In questa scheda puoi modificare solo {{card}}.",
     "knownGuests": {
       "added": "Ospite noto aggiunto",
       "removed": "Ospite noto rimosso"
@@ -1803,8 +1805,11 @@
     "createASite": "Crea un sito",
     "maxUsage": "Utilizzo massimo (opzionale)",
     "defaultDeviceLimit": "{{count}} (predefinito dell’organizzazione)",
+    "defaultDeviceLimitBreeze": "{{count}} (predefinito di Breeze)",
     "defaultDeviceLimitUnread": "Valore predefinito dell'organizzazione, o 1 dispositivo",
     "expiresAtHelp": "Lascia vuoto per {{duration}} (predefinito dell’organizzazione).",
+    "expiresAtHelpBreeze": "Lascia vuoto per {{duration}} (predefinito di Breeze).",
+    "expiresAtHelpCapped": "Lascia vuoto per {{duration}} (limitato dal partner).",
     "expiresAtHelpUnread": "Lascia vuoto per il valore predefinito dell'organizzazione o, se manca, quello di questo server.",
     "usageFromDefault": "predefinito",
     "usageFromDefaultTitle": "Il limite di dispositivi deriva dal valore predefinito dell’organizzazione.",
@@ -2146,6 +2151,12 @@
   "orgApprovalSecurityTab": {
     "title": "Sicurezza approvazioni",
     "description": "Richiedi ai tecnici di verificarsi con un dispositivo registrato durante l'approvazione. Puoi solo aumentare il livello di garanzia oltre il valore predefinito di Breeze — mai abbassarlo.",
+    "inForce": {
+      "device": "Dispositivo approvatore",
+      "required": "Obbligatorio per ogni livello di rischio.",
+      "requiredFrom": "Obbligatorio per ogni livello di rischio dal {{date}}.",
+      "levels": "Livello richiesto per un’approvazione"
+    },
     "riskTiers": {
       "low": "Rischio basso",
       "medium": "Rischio medio",
@@ -2176,11 +2187,10 @@
     },
     "errors": {
       "load": "Caricamento criterio di sicurezza approvazioni non riuscito.",
-      "save": "Impossibile salvare il criterio di sicurezza approvazioni.",
-      "unavailable": "Nessun criterio disponibile."
+      "save": "Impossibile salvare il criterio di sicurezza approvazioni."
     },
-    "scopeNote": "Queste impostazioni si applicano a tutte le organizzazioni del tuo account partner, non solo a questa.",
-    "partnerSettingsLink": "Apri la sezione sicurezza delle impostazioni partner"
+    "scopeNote": "Il tuo account partner imposta questa regola per tutte le organizzazioni. Si può modificare solo nelle impostazioni partner.",
+    "partnerSettingsLink": "Apri la sicurezza approvazioni nelle impostazioni partner"
   },
   "orgAuditRetentionSettings": {
     "title": "Conservazione dei log di audit",
@@ -2319,13 +2329,16 @@
     }
   },
   "orgEventLogSettings": {
-    "title": "Inoltro log",
+    "title": "Log eventi",
     "description": "Inoltra i log eventi raccolti a uno store esterno compatibile con Elasticsearch o OpenSearch (Elasticsearch, OpenSearch, indicizzatore Wazuh, AWS OpenSearch Service) per archiviazione e analisi a lungo termine.",
     "save": "Salva impostazioni",
     "managedByPartner": "Gestito dal partner",
-    "disabledDescription": "Abilita l'inoltro log sopra per configurare le impostazioni di connessione.",
+    "partnerInForce": "I log eventi di questa organizzazione vanno alla destinazione definita nelle impostazioni partner. Qui è solo mostrata e si può modificare solo lì.",
+    "providerForwards": "Il tuo fornitore di servizi inoltra i log eventi di questa organizzazione. Qui non c’è nulla da impostare.",
+    "openPartnerSettings": "Apri Log eventi nelle impostazioni partner",
+    "disabledDescription": "Attiva l’inoltro qui sopra per configurare la connessione.",
     "enable": {
-      "title": "Abilita inoltro log",
+      "title": "Inoltra i log eventi",
       "description": "Quando abilitato, i log eventi vengono inoltrati al tuo log store man mano che ogni dispositivo li segnala."
     },
     "connection": {
@@ -2347,6 +2360,8 @@
       "password": "Password",
       "passwordPlaceholder": "Inserisci password",
       "savedSecretPlaceholder": "Salvato: lascia vuoto per mantenerlo",
+      "partnerSecretPlaceholder": "Salvato nelle impostazioni partner",
+      "notSet": "Non impostato",
       "credentialsDescription": "Le credenziali sono archiviate cifrate. Le credenziali esistenti vengono mascherate al caricamento."
     },
     "collection": {
@@ -2355,12 +2370,13 @@
       "link": "Vai a Criteri di configurazione"
     },
     "toasts": {
-      "saved": "Impostazioni di inoltro log salvate"
+      "saved": "Impostazioni dei log eventi salvate"
     },
     "errors": {
-      "loadForwarding": "Caricamento impostazioni di inoltro log non riuscito",
+      "loadForwarding": "Caricamento delle impostazioni dei log eventi non riuscito",
+      "loadPartner": "Breeze non è riuscito a leggere se il partner inoltra i log eventi",
       "load": "Caricamento impostazioni non riuscito",
-      "saveForwarding": "Salvataggio impostazioni di inoltro log non riuscito",
+      "saveForwarding": "Salvataggio delle impostazioni dei log eventi non riuscito",
       "save": "Salvataggio impostazioni non riuscito"
     }
   },
@@ -3127,7 +3143,7 @@
       "actUnavailable": "Non ancora disponibile per questo agente.",
       "designerAct": "Attivo",
       "designerActConsequence": "Viene eseguito in base a una pianificazione o su richiesta e scrive un Fleet Design. Non modifica mai un dispositivo.",
-      "shadowApprovalNotice": "Le proposte arrivano in Approvazioni; approvarne una la esegue realmente, non è una simulazione."
+      "shadowApprovalNotice": "Le proposte arrivano in Approvazioni di azioni; approvarne una la esegue realmente, non è una simulazione."
     },
     "allOrgs": "Tutte le organizzazioni",
     "allOrgsHint": "A livello di partner: vale per ogni organizzazione, salvo che un’organizzazione la restringa.",
@@ -3653,7 +3669,7 @@
             "inconclusive": "Verifica non concludente",
             "skipped": "Verifica saltata"
           },
-          "viewApproval": "Rivedi in Approvazioni"
+          "viewApproval": "Rivedi in Approvazioni di azioni"
         },
         "artifacts": {
           "title": "File prodotti da questa esecuzione",
@@ -3712,7 +3728,7 @@
         "intents": {
           "title": "Approvazioni collegate",
           "empty": "Nessuna approvazione collegata.",
-          "viewAll": "Rivedi in Approvazioni"
+          "viewAll": "Rivedi in Approvazioni di azioni"
         },
         "anomalyLink": "Apri anomalie dispositivo",
         "budget": {
@@ -3722,6 +3738,7 @@
           "decisionsToday": "{{count}} di {{max}} decisioni di policy oggi",
           "partialNote": "Contabilizzazione parziale finché l'autorizzazione delle policy non presidiate è disattivata — l'esposizione reale potrebbe essere sottostimata.",
           "unavailable": "Nessuna policy agente attiva per l'organizzazione di questa esecuzione.",
+          "loadFailed": "Impossibile caricare il budget.",
           "loading": "Caricamento del budget…"
         },
         "scope": {
@@ -4190,7 +4207,7 @@
       "readOnlyNote": "L’esecuzione preautorizzata è disattivata in questa installazione; questi dati sono solo informativi.",
       "byOrgTruncated": "Sono mostrate le prime {{limit}} organizzazioni in ordine di nome. Scegli una sola organizzazione nel selettore delle organizzazioni per vedere le altre.",
       "thresholdPerOrgNote": "Ogni organizzazione risolve la propria soglia di abilitazione, quindi qui le esecuzioni verificate sono mostrate senza un obiettivo. Scegli una sola organizzazione nel selettore delle organizzazioni per vedere il suo obiettivo.",
-      "approvalsLink": "Segui questa richiesta in Approvazioni",
+      "approvalsLink": "Segui questa richiesta in Approvazioni di azioni",
       "ceilingHint": "Le chiavi a livello di partner sono un limite massimo, non una concessione. L’agente di ogni organizzazione deve ricevere la chiave separatamente: tramite l’abilitazione o modificando l’agente di quella organizzazione.",
       "grantOnlyHint": "Le chiavi preautorizzate di un agente organizzazione vengono concesse solo tramite il pannello di abilitazione progressiva da un secondo approvatore, e vengono revocate anche lì.",
       "promote": "Promuovi",
@@ -5520,10 +5537,10 @@
       "runsPerHourCount_other": "{{count}} esecuzioni all'ora",
       "minuteCount_one": "{{count}} minuto",
       "minuteCount_other": "{{count}} minuti",
-      "approvers_one": "Viene interpellato {{roles}}, tramite Approvazioni, chat e notifiche push mobili. Vince la prima decisione.",
-      "approvers_other": "Vengono interpellati {{roles}}, tramite Approvazioni, chat e notifiche push mobili. Vince la prima decisione.",
-      "approversCount_one": "Viene interpellato {{count}} ruolo, tramite Approvazioni, chat e notifiche push mobili. Vince la prima decisione.",
-      "approversCount_other": "Vengono interpellati {{count}} ruoli, tramite Approvazioni, chat e notifiche push mobili. Vince la prima decisione.",
+      "approvers_one": "Viene interpellato {{roles}}, tramite Approvazioni di azioni, chat e notifiche push mobili. Vince la prima decisione.",
+      "approvers_other": "Vengono interpellati {{roles}}, tramite Approvazioni di azioni, chat e notifiche push mobili. Vince la prima decisione.",
+      "approversCount_one": "Viene interpellato {{count}} ruolo, tramite Approvazioni di azioni, chat e notifiche push mobili. Vince la prima decisione.",
+      "approversCount_other": "Vengono interpellati {{count}} ruoli, tramite Approvazioni di azioni, chat e notifiche push mobili. Vince la prima decisione.",
       "scriptGateNote": "{{list}} verrà eseguito senza supervisione solo dopo che uno script sarà autorizzato per questo agente; fino ad allora genera una richiesta di approvazione.",
       "scriptsAuthorized_one": "{{count}} script è autorizzato a essere eseguito senza supervisione.",
       "scriptsAuthorized_other": "{{count}} script sono autorizzati a essere eseguiti senza supervisione."
@@ -5716,6 +5733,15 @@
     "organization": "Organizzazione",
     "selectOrganization": "Seleziona un'organizzazione...",
     "organizationRequired": "Scegli l'organizzazione a cui appartiene questa chiave",
+    "errors": {
+      "nameRequired": "Inserisci un nome",
+      "nameTooLong": "Il nome può avere al massimo 100 caratteri",
+      "expirationRequired": "Scegli una data di scadenza oppure «Non scade mai»",
+      "expirationInvalid": "Inserisci una data di scadenza valida",
+      "expirationPast": "La data di scadenza deve essere oggi o successiva",
+      "rateLimitInvalid": "Il limite di frequenza deve essere almeno 1",
+      "scopesRequired": "Seleziona almeno un ambito"
+    },
     "readCustomFieldValues": "Leggere i valori dei campi personalizzati dei dispositivi",
     "writeCustomFieldValues": "Modificare i valori dei campi personalizzati dei dispositivi",
     "closeWithoutCopying": "Chiudere senza copiare la chiave?"
@@ -7031,7 +7057,6 @@
     "inactive": "Inattiva",
     "deactivate": "Disattiva",
     "activate": "Attiva",
-    "slaMinutesMustBeNumbers": "I minuti SLA devono essere numeri.",
     "categorySlaOverridesOrgNote": "Questo SLA ha la priorità su qualsiasi sostituzione dell'SLA a livello di organizzazione per i ticket in questa categoria."
   },
   "ticketPrioritiesTab": {
@@ -7182,7 +7207,8 @@
     "categoryFallback": "Categoria",
     "edit": "Modifica",
     "delete": "Elimina",
-    "confirmDelete": "Conferma eliminazione",
+    "deleteTitle": "Eliminare il modulo di raccolta?",
+    "deleteMessage": "\"{{name}}\" non potrà più essere compilato nei nuovi ticket. I ticket che contengono già le sue risposte le mantengono. Non può essere ripristinato.",
     "validation": {
       "nameRequired": "Il nome è obbligatorio.",
       "selectOrgRequired": "Seleziona un'organizzazione per un modulo con ambito organizzazione.",
@@ -7313,11 +7339,11 @@
       "security": "Sicurezza",
       "securityDescription": "Criteri di accesso e MFA",
       "approvalSecurity": "Sicurezza approvazioni",
-      "approvalSecurityDescription": "Verifica step-up",
+      "approvalSecurityDescription": "La regola dell’intero account partner",
       "remoteAccess": "Accesso remoto",
       "remoteAccessDescription": "VNC, proxy, tunnel",
       "eventLogs": "Log eventi",
-      "eventLogsDescription": "Inoltro e conservazione",
+      "eventLogsDescription": "Inoltro al tuo log store",
       "auditRetention": "Conservazione audit",
       "auditRetentionDescription": "Per quanto tempo vengono conservati i log di audit",
       "communications": "Comunicazioni",
@@ -7731,7 +7757,6 @@
       "updated": "{{count}} aggiornate",
       "skipped": "{{count}} saltate",
       "failed": "{{count}} non riuscite",
-      "allFailed": "Importazione non riuscita — {{summary}}.",
       "nothingImported": "Non è stato importato nulla: {{summary}}.",
       "nothingImportedEmpty": "Non è stato importato nulla."
     },
@@ -9165,7 +9190,7 @@
     "productDefault": "Predefinito del prodotto ({{minutes}} minuti)",
     "range": "Scegli tra {{min}} e {{max}} minuti.",
     "description": "Per quanto tempo un turno live di Breeze AI attende che qualcuno approvi un'azione controllata (Tier 2/3) prima di rinunciare.",
-    "notForUnattendedNote": "Questo non è per lavoro notturno o incustodito — il lavoro di lunga durata passa attraverso la coda delle approvazioni, che ha una propria scadenza.",
+    "notForUnattendedNote": "Questo non è per lavoro notturno o incustodito — il lavoro di lunga durata passa attraverso Approvazioni di azioni, che ha una propria scadenza.",
     "modeDescription": "Come la chat di Breeze AI chiede conferma prima di eseguire azioni protette. Si applica che sia impostato o meno un limite di spesa."
   },
   "orgAiApprovalTimeout": {

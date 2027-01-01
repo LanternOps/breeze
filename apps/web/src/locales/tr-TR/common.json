@@ -490,9 +490,6 @@
     },
     "security": {
       "title": "Güvenlik duruşu",
-      "good": "İyi durumda",
-      "fair": "Çalışmaya ihtiyaç var",
-      "poor": "Risk altında",
       "empty": "Henüz güvenlik verisi yok",
       "trendLabel": "30 günlük puan trendi",
       "atRiskCount": "{{count}} cihazlar risk altında",
@@ -2198,6 +2195,7 @@
           "entryUpdated": "Giriş güncellendi",
           "entryMoved": "Giriş güncellendi. Artık {{week}} haftasında, {{day}} altında yer alıyor.",
           "entryMovedNotKnown": "Yanıt gelmedi, bu yüzden kaydedilip kaydedilmediği bilinmiyor. Kaydedildiyse giriş artık {{week}} haftasında, {{day}} altında yer alıyor. Yeniden denemeden önce oraya bakın.",
+          "timeLoggedIn": "Zaman kaydedildi. {{week}} haftasında, {{day}} altında yer alıyor.",
           "entryListed": "Giriş güncellendi. Zaman çizelgesi onu {{day}} altında listeler.",
           "approvalRemoved": "Onayı kaldırıldı, bu nedenle yeniden onaylanması gerekiyor.",
           "entryDeleted": "Giriş silindi"
@@ -2418,7 +2416,7 @@
         "partialWarning": "Bazı veriler eksik olabilir. Yükleme başarısız oldu: {{endpoints}}",
         "cards": {
           "policies": "Politikalar",
-          "deployments": "Dağıtımlar",
+          "activeDeployments": "Etkin dağıtımlar",
           "failedCount": "{{count}} başarısız oldu",
           "patches": "Yamalar",
           "alerts": "Uyarılar",
@@ -3698,6 +3696,9 @@
       "reasonOnEach": "Neden, reddedilen her bulguya kaydedilir.",
       "reasonSeveralOrganizations": "Seçilen bulgular birden fazla kuruluşa ait ve neden her birine kaydedilir. İçinde hiçbir müşterinin adını yazmayın.",
       "onlyActive": "Yalnızca açık ve onaylanmış bulgular reddedilebilir",
+      "someGone_one": "Seçilen {{formatted}} bulgu bu arada listeden çıktı veya kapatıldı. Reddedilmeyecek.",
+      "someGone_other": "Seçilen {{formatted}} bulgu bu arada listeden çıktı veya kapatıldı. Reddedilmeyecekler.",
+      "allGone": "Hiçbir şey reddedilmedi: seçilen tüm bulgular bu arada listeden çıktı veya kapatıldı.",
       "done_one": "{{formatted}} bulgu reddedildi",
       "done_other": "{{formatted}} bulgu reddedildi",
       "partial": "{{total}} bulgudan {{dismissed}} tanesi reddedildi",

@@ -490,9 +490,6 @@
     },
     "security": {
       "title": "Sicherheitsstatus",
-      "good": "Guter Zustand",
-      "fair": "Verbesserungsbedarf",
-      "poor": "Gefährdet",
       "empty": "Noch keine Sicherheitsdaten",
       "trendLabel": "Score-Trend der letzten 30 Tage",
       "atRiskCount": "{{count}} gefährdete Geräte",
@@ -2198,6 +2195,7 @@
           "entryUpdated": "Eintrag aktualisiert",
           "entryMoved": "Eintrag aktualisiert. Er steht jetzt unter {{day}}, in der Woche vom {{week}}.",
           "entryMovedNotKnown": "Es kam keine Antwort, daher ist nicht bekannt, ob dies gespeichert wurde. Falls ja, steht der Eintrag jetzt unter {{day}}, in der Woche vom {{week}}. Sehen Sie dort nach, bevor Sie es erneut versuchen.",
+          "timeLoggedIn": "Zeit protokolliert. Sie steht unter {{day}}, in der Woche vom {{week}}.",
           "entryListed": "Eintrag aktualisiert. Der Stundenzettel führt ihn unter {{day}}.",
           "approvalRemoved": "Die Genehmigung wurde entfernt, daher muss er erneut genehmigt werden.",
           "entryDeleted": "Eintrag gelöscht"
@@ -2418,7 +2416,7 @@
         "partialWarning": "Einige Daten sind möglicherweise unvollständig. Fehler beim Laden: {{endpoints}}",
         "cards": {
           "policies": "Richtlinien",
-          "deployments": "Bereitstellungen",
+          "activeDeployments": "Aktive Bereitstellungen",
           "failedCount": "{{count}} fehlgeschlagen",
           "patches": "Patches",
           "alerts": "Warnungen",
@@ -3698,6 +3696,9 @@
       "reasonOnEach": "Der Grund wird bei jedem verworfenen Befund gespeichert.",
       "reasonSeveralOrganizations": "Die ausgewählten Befunde gehören zu mehreren Organisationen, und der Grund wird bei jedem davon gespeichert. Nennen Sie darin keinen Kunden.",
       "onlyActive": "Nur offene und bestätigte Befunde können verworfen werden",
+      "someGone_one": "{{formatted}} ausgewählter Befund ist inzwischen nicht mehr in der Liste oder wurde geschlossen. Er wird nicht verworfen.",
+      "someGone_other": "{{formatted}} ausgewählte Befunde sind inzwischen nicht mehr in der Liste oder wurden geschlossen. Sie werden nicht verworfen.",
+      "allGone": "Es wurde nichts verworfen: Alle ausgewählten Befunde sind inzwischen nicht mehr in der Liste oder wurden geschlossen.",
       "done_one": "{{formatted}} Befund verworfen",
       "done_other": "{{formatted}} Befunde verworfen",
       "partial": "{{dismissed}} von {{total}} Befunden verworfen",

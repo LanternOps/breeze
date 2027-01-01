@@ -64,7 +64,7 @@ const ROWS = () => [
   }),
 ];
 
-function serve(opts: { rows?: DeviceSummary[]; page?: (q: DeviceListQuery) => Response | undefined } = {}) {
+function serve(opts: { rows?: DeviceSummary[]; page?: (q: DeviceListQuery) => Response | { rows: DeviceSummary[]; total: number } | undefined } = {}) {
   const rows = opts.rows ?? ROWS();
   return serveDeviceList(fetchMock, (q) => opts.page?.(q) ?? { rows, total: rows.length }, (url) => {
     if (url.startsWith('/devices/management-posture/summary')) {
@@ -188,8 +188,31 @@ describe('FleetPostureReport drill-down on the shared device list', () => {
     await table();
     fireEvent.click(screen.getByTestId(`${LIST}-table-select-agent:${uuid(1)}`));
     fireEvent.click(await screen.findByTestId(`${LIST}-bulk-action-run-script`));
-    expect(await screen.findByRole('dialog')).toBeInTheDocument();
+    expect(await screen.findByRole('dialog')).toHaveTextContent('host-1');
     // The scripts of the organization whose devices are ticked, not of the header.
+    await waitFor(() => expect(fetchMock.mock.calls.some(([url]) =>
+      String(url).startsWith('/scripts') && String(url).includes(`orgId=${ORG_A}`))).toBe(true));
+  });
+
+  it('offers the scripts of its one organization for all matching devices, also when one was never shown', async () => {
+    const server = serve({ page: () => ({ rows: ROWS(), total: 300 }) });
+    const answer = fetchMock.getMockImplementation()!;
+    fetchMock.mockImplementation(async (url, init) => {
+      if (url !== '/devices/query/targets') return answer(url, init);
+      return JSON.parse(String(init!.body)).countOnly
+        ? json({ counts: { 'run-script': { eligible: 3, overCap: false, blockReason: null } } })
+        : json({ eligibleIds: [uuid(1), uuid(9)], eligibleCount: 2, maxTargets: 500, overCap: false, blockReason: null, skipped: {}, deviceReportedFields: [] });
+    });
+    render(<FleetPostureReport />);
+    fireEvent.click((await productRows())[0]!);
+    await table();
+    expect(server.queries[0]).toMatchObject({ scope: { orgIds: [ORG_A] } });
+    fireEvent.click(screen.getByTestId(`${LIST}-table-select-page`));
+    fireEvent.click(await screen.findByTestId(`${LIST}-select-all-matching`));
+    const run = await screen.findByTestId(`${LIST}-bulk-action-run-script`);
+    await waitFor(() => expect(run).not.toHaveAttribute('aria-disabled'));
+    fireEvent.click(run);
+    fireEvent.click(await screen.findByTestId(`${LIST}-matching-confirm-button`));
     await waitFor(() => expect(fetchMock.mock.calls.some(([url]) =>
       String(url).startsWith('/scripts') && String(url).includes(`orgId=${ORG_A}`))).toBe(true));
   });
@@ -208,6 +231,7 @@ describe('FleetPostureReport drill-down on the shared device list', () => {
     await table();
     fireEvent.click(screen.getByTestId(`${LIST}-table-select-page`));
     fireEvent.click(await screen.findByTestId(`${LIST}-select-all-matching`));
+    fireEvent.click(await screen.findByTestId(`${LIST}-bulk-more`));
     const deploy = await screen.findByTestId(`${LIST}-bulk-action-deploy-software`);
     await waitFor(() => expect(deploy).not.toHaveAttribute('aria-disabled'));
     fireEvent.click(deploy);

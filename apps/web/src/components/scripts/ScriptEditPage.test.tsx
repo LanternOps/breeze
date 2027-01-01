@@ -69,7 +69,7 @@ beforeEach(() => {
 });
 
 describe('ScriptEditPage save', () => {
-  it('goes to the list once the form says it is saved, not from the save itself', async () => {
+  it('stays on the script after a save', async () => {
     vi.clearAllMocks();
     fetchWithAuthMock.mockImplementation(async () => makeJsonResponse(baseScript));
     render(<ScriptEditPage scriptId="script-1" />);
@@ -81,8 +81,9 @@ describe('ScriptEditPage save', () => {
     await act(() => form().onSubmit({ name: 'Edited' }));
     expect(fetchWithAuthMock).toHaveBeenCalledWith('/scripts/script-1', expect.objectContaining({ method: 'PUT' }));
     expect(navigateToMock).not.toHaveBeenCalled();
-    form().onSaved();
-    expect(navigateToMock).toHaveBeenCalledWith('/scripts');
+    act(() => form().onSaved());
+    expect(navigateToMock).not.toHaveBeenCalled();
+    expect(screen.getByText('script form')).toBeInTheDocument();
   });
 });
 

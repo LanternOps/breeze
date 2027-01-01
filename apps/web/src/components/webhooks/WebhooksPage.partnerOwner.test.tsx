@@ -96,7 +96,7 @@ describe('partner webhook ownership', () => {
   it('keeps selected-org injection enabled when listing and filtering partner webhooks', async () => {
     serve([row]);
     render(<WebhooksPage />);
-    await screen.findByText('Partner relay', { selector: 'td' });
+    await screen.findByText('Partner relay', { selector: 'td button' });
     expect(fetchWithAuth).toHaveBeenCalledWith('/webhooks?page=1&limit=100');
     fireEvent.change(screen.getByRole('combobox', { name: 'Ownership' }), { target: { value: 'partner' } });
     await waitFor(() => expect(fetchWithAuth).toHaveBeenCalledWith('/webhooks?page=1&limit=100&ownerScope=partner'));

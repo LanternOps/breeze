@@ -24,7 +24,7 @@ With a single organization selected in the organization switcher you get that or
 | **Suppressions applied** | Alert suppressions an agent proposed that were approved and actually executed. |
 | **Tickets triaged** | Ticket-triggered runs that finished with a triage proposal — either completed, or stopped to wait on an approval. |
 | **Drafts sent** | AI-drafted replies and resolution notes that a technician actually sent. A draft that was discarded, superseded or left sitting counts for nothing. |
-| **Fixes proposed** | Remediation actions an agent put forward, whether they went to the Approvals inbox or were only surfaced on the run. |
+| **Fixes proposed** | Remediation actions an agent put forward, whether they went to the Action approvals inbox or were only surfaced on the run. |
 | **Fixes executed** | Remediation actions that actually ran and succeeded — approved-and-executed ones, plus Act mode's own executions where the follow-up verification did not fail. |
 | **Fix watches held** | Follow-up checks after a remediation run that confirmed the fix held. |
 | **Fix watches recurred** | Follow-up checks where the condition came back. |
@@ -35,7 +35,7 @@ With a single organization selected in the organization switcher you get that or
   A fix watch is **one remediation run**, not one action. A single run that restarted three services and then held is one held watch, not three.
 </Aside>
 
-Select **Tickets triaged** to open the runs it counts. The counters are built once a day and the list is read when you open it, so the list can show runs that are not counted yet. If you are limited to certain sites, the tile is not a link: the list would leave out runs that the figure includes.
+Select **Tickets triaged** to open the runs it counts. The same figure in the by-organization table opens the runs of that organization. The counters are built once a day and the list is read when you open it, so the list can show runs that are not counted yet. If you are limited to certain sites, neither figure is a link: the list would leave out runs that the figure includes.
 
 The page shows the headline tiles, an **Outcomes per day** chart, and the by-organization table. The [PDF export](#exporting-a-pdf) carries all ten counters plus the spend, whether or not each has its own tile.
 

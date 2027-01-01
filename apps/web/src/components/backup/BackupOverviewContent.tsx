@@ -10,11 +10,14 @@ import {
   TrendingUp
 } from 'lucide-react';
 import { cn, widthPercentClass } from '@/lib/utils';
+import { writeHashKeys } from '@/lib/hashParams';
+import { scrollWithinNearest } from '@/lib/scrollWithin';
 import { formatNumber } from '@/lib/i18n/format';
 import { formatDate } from '@/lib/dateTimeFormat';
 import BackupHealthOverview from './BackupHealthOverview';
+import { healthListHash, UNSUCCESSFUL_FILTERS } from './backupHealthAddress';
 import { Dialog } from '../shared/Dialog';
-import { EntityLink } from '../shared/EntityLink';
+import { ENTITY_LINK_CLASS, EntityLink } from '../shared/EntityLink';
 import HashLink from '../shared/HashLink';
 import { ConfirmDialog } from '../shared/ConfirmDialog';
 import BackupJobList from './BackupJobList';
@@ -242,6 +245,26 @@ function AttentionTitle({ item, children }: { item: AttentionItem; children: str
   );
 }
 
+/** The name of a job, which opens it over the full list. The filters that the address holds for the health list stay. */
+function RecentJobLink({ job }: { job: BackupJob }) {
+  const { t } = useTranslation('backup');
+  const config = resolveJobConfig(job);
+  const name = config === '--' ? t('backupJobList.viewDetails') : config;
+  return (
+    <p className="text-xs">
+      <HashLink
+        hash={`overview&job=${encodeURIComponent(job.id)}`}
+        onClick={(event) => claimSamePageHashClick(event, writeHashKeys(window.location.hash || '#overview', { job: [job.id] }, ['overview']))}
+        aria-label={t('backupOverviewContent.openRecentJob', { name, device: resolveJobDevice(job) })}
+        data-testid="backup-recent-job-link"
+        className={cn(ENTITY_LINK_CLASS, 'text-muted-foreground')}
+      >
+        <span className="min-w-0 break-words">{name}</span>
+      </HashLink>
+    </p>
+  );
+}
+
 export default function BackupOverviewContent(props: BackupOverviewContentProps) {
   const { t } = useTranslation('backup');
   const {
@@ -257,6 +280,7 @@ export default function BackupOverviewContent(props: BackupOverviewContentProps)
   const canRun = can('devices', 'execute');
   const maySeeSnapshots = !permissions || mayReadTab('snapshots', can);
   const jobsCard = useRef<HTMLDivElement>(null);
+  const healthList = useRef<HTMLDivElement>(null);
   const [showAllOverdue, setShowAllOverdue] = useState(false);
   const { question } = overdueRun;
   const runAllLeftOut = runAllPreview?.leftOut && runAllPreview.leftOut.length > 0 && (
@@ -321,7 +345,9 @@ export default function BackupOverviewContent(props: BackupOverviewContentProps)
         </div>
       )}
 
-      <BackupHealthOverview orgId={healthOrgId} readAgain={readAgain} />
+      <div ref={healthList}>
+        <BackupHealthOverview orgId={healthOrgId} readAgain={readAgain} />
+      </div>
 
       <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
         {stats.length === 0 ? (
@@ -441,15 +467,15 @@ export default function BackupOverviewContent(props: BackupOverviewContentProps)
                     className="rounded-md border px-4 py-3"
                   >
                     <div className="flex flex-wrap items-center justify-between gap-3">
-                      <div className="flex items-center gap-3">
+                      <div className="flex min-w-0 items-center gap-3">
                         <span
-                          className={cn('flex h-9 w-9 items-center justify-center rounded-full', status.className)}
+                          className={cn('flex h-9 w-9 shrink-0 items-center justify-center rounded-full', status.className)}
                         >
                           <StatusIcon className="h-4 w-4" />
                         </span>
-                        <div>
+                        <div className="min-w-0">
                           <p className="text-sm font-semibold text-foreground">{job.deviceId ? <EntityLink kind="device" id={job.deviceId} name={resolveJobDevice(job)} /> : resolveJobDevice(job)}</p>
-                          <p className="text-xs text-muted-foreground">{resolveJobConfig(job)}</p>
+                          <RecentJobLink job={job} />
                           {phase && <p className="text-xs text-muted-foreground">{phase}</p>}
                         </div>
                       </div>
@@ -600,7 +626,25 @@ export default function BackupOverviewContent(props: BackupOverviewContentProps)
                 <p data-testid="backup-attention-shown" className="mt-1 text-sm font-medium text-foreground">
                   {attentionTotal.atLeast
                     ? t('backupOverviewContent.attentionShownAtLeast', { shown: attentionItems.length, total: attentionTotal.count })
-                    : t('backupOverviewContent.attentionShown', { shown: attentionItems.length, total: attentionTotal.count })}
+                    : t('backupOverviewContent.attentionShown', { shown: attentionItems.length, total: attentionTotal.count })}{' '}
+                  {/* No list holds exactly these alerts, so the link names what it opens instead. */}
+                  <HashLink
+                    hash={healthListHash('#overview', UNSUCCESSFUL_FILTERS)}
+                    data-testid="backup-attention-all"
+                    onClick={(event) => {
+                      // Beside what else the address holds.
+                      if (!claimSamePageHashClick(event, healthListHash(window.location.hash || '#overview', UNSUCCESSFUL_FILTERS))) return;
+                      // As a part of the bars does: to the filters, with the rows right below them.
+                      const filters = healthList.current?.querySelector<HTMLElement>('[data-testid="backup-health-filters"]');
+                      filters?.focus({ preventScroll: true });
+                      if (filters) scrollWithinNearest(filters, { block: 'start' });
+                    }}
+                    className="font-medium text-primary hover:underline"
+                  >
+                    {t('backupOverviewContent.attentionSeeStatuses', {
+                      unsuccessful: t('backupHealth.status.unsuccessful'), withErrors: t('backupHealth.status.completed_with_errors'),
+                    })}
+                  </HashLink>
                 </p>
               )}
             </div>

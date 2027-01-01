@@ -54,7 +54,7 @@
     },
     "nextAction": {
       "label": "Próxima ação",
-      "approveInInbox": "Aprovar em Aprovações",
+      "approveInInbox": "Aprovar em Aprovações de ações",
       "answerQuestion": "Responder a uma pergunta",
       "waitingForDevice": "Aguardando o dispositivo",
       "waitingForMaintenanceWindow": "Aguardando a janela de manutenção",
@@ -243,6 +243,7 @@
   "startRecipe": {
     "title": "Desligar uma pessoa",
     "close": "Fechar",
+    "notAllowed": "Sua função não permite iniciar esta receita.",
     "unnamedContact": "Contato sem nome",
     "unnamedSite": "Local sem nome",
     "person": {
@@ -539,7 +540,7 @@
     "availableTo": "Senha temporária disponível para {{name}} até {{date}}",
     "availableToNoDate": "Senha temporária disponível para {{name}}",
     "askTo": "Peça a {{name}} que compartilhe a senha temporária — somente essa pessoa pode revelá-la",
-    "reveal": "Revele-a na atividade de IA (Aprovações)",
+    "reveal": "Revele-a em Governança de IA, Aprovações",
     "revealed": "Senha temporária já revelada",
     "expired": "Senha temporária expirou sem ser revelada",
     "expiredRecovery": "Redefina a senha. Não crie uma segunda conta.",
@@ -549,6 +550,6 @@
     "theApprover": "a pessoa que aprovou a criação da conta",
     "whoReveals": "Somente a pessoa que aprovou a criação da conta pode revelar uma senha temporária, uma única vez — não o técnico que iniciou esta tarefa. Entregue-a pessoalmente ou por telefone.",
     "noRevealer": "O Breeze não encontrou ninguém que possa revelar esta senha temporária.",
-    "revealNeedsFeedAccess": "Somente você pode revelá-la, na atividade de IA (Aprovações), mas sua função não pode abrir essa página. Peça a um administrador acesso à auditoria de sessões de IA."
+    "revealNeedsFeedAccess": "Somente você pode revelá-la, em Governança de IA, Aprovações, mas sua função não pode abrir essa página. Peça a um administrador acesso à auditoria de sessões de IA."
   }
 }

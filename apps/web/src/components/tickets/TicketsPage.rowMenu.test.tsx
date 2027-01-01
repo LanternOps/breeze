@@ -12,7 +12,7 @@ vi.mock('../../stores/ticketSessionStore', async () => {
   const { create } = await import('zustand');
   return { useTicketSessionStore: create(() => ({ repliesRead: null, carried: null, pageTicketId: null })) };
 });
-const auth = vi.hoisted(() => ({ permissions: [] as Array<{ resource: string; action: string }>, scope: 'partner' }));
+const auth = vi.hoisted(() => ({ permissions: [] as Array<{ resource: string; action: string }> | undefined, scope: 'partner' }));
 vi.mock('../../stores/auth', () => {
   const state = () => ({ user: { id: 'user-1', name: 'Todd', permissions: auth.permissions } });
   return {
@@ -214,6 +214,107 @@ describe('the row menu', () => {
     expect(await screen.findByTestId('ticket-row-menu-tk-1')).toHaveAttribute('tabindex', '0');
     expect(screen.getByTestId('ticket-row-menu-tk-2')).toHaveAttribute('tabindex', '-1');
   });
+});
+
+describe('a link that asks for an action on the ticket (the row menus of other pages)', () => {
+  const ID = '33333333-3333-4333-8333-333333333333';
+  const open = (address: string) => {
+    history.pushState(null, '', address);
+    return render(<TicketsPage routeTicketId={address.startsWith('/tickets/') ? ID : undefined} />);
+  };
+
+  it('do=reply puts the reply under the cursor once the ticket is there, and leaves the address', async () => {
+    rows = [ticket(1, { id: ID })];
+    open(`/tickets/${ID}#do=reply`);
+    expect(await screen.findByTestId('ticket-workbench-mock')).toHaveTextContent(ID);
+    expect(workbench!.composeRequest).toMatchObject({ token: 0 });
+    act(() => workbench!.onReady!(ID));
+    expect(workbench!.composeRequest).toMatchObject({ mode: 'reply', token: 1 });
+    // A reload, or a copied address, does not ask again.
+    expect(window.location.pathname + window.location.hash).toBe(`/tickets/${ID}`);
+  });
+
+  it('do=resolve opens the question of Resolve, also for a ticket named by its number', async () => {
+    open('/tickets#T-2&do=resolve');
+    expect(await screen.findByTestId('ticket-workbench-mock')).toHaveTextContent('tk-2');
+    act(() => workbench!.onReady!('tk-2'));
+    expect(workbench!.resolveRequestToken).toBe(1);
+    expect(window.location.hash).toBe('#T-2');
+  });
+
+  it('waits until it is known what the person may do', async () => {
+    auth.permissions = undefined;
+    const view = open('/tickets#T-2&do=reply');
+    await screen.findByTestId('ticket-workbench-mock');
+    act(() => workbench!.onReady!('tk-2'));
+    expect(workbench!.composeRequest).toMatchObject({ token: 0 });
+    auth.permissions = [WRITE];
+    view.rerender(<TicketsPage />);
+    await waitFor(() => expect(workbench!.composeRequest).toMatchObject({ mode: 'reply', token: 1 }));
+  });
+
+  it('works for the ticket that is open already', async () => {
+    open('/tickets#T-2');
+    await screen.findByTestId('ticket-workbench-mock');
+    act(() => workbench!.onReady!('tk-2'));
+    act(() => { window.location.hash = '#T-2&do=reply'; });
+    await waitFor(() => expect(workbench!.composeRequest).toMatchObject({ mode: 'reply', token: 1 }));
+  });
+
+  it('waits for a ticket that is shown again after another one', async () => {
+    open('/tickets#T-1');
+    await screen.findByTestId('ticket-workbench-mock');
+    act(() => workbench!.onReady!('tk-1'));
+    act(() => { window.location.hash = '#T-2'; });
+    await waitFor(() => expect(workbench!.ticketId).toBe('tk-2'));
+    // T-2 never loaded; T-1 is loading again.
+    act(() => { window.location.hash = '#T-1&do=resolve'; });
+    await waitFor(() => expect(window.location.hash).toBe('#T-1'));
+    expect(workbench!.resolveRequestToken).toBe(0);
+    act(() => workbench!.onReady!('tk-1'));
+    expect(workbench!.resolveRequestToken).toBe(1);
+  });
+
+  it('without a ticket it asks for nothing, also not of the ticket opened next', async () => {
+    open('/tickets#do=resolve');
+    fireEvent.click(await screen.findByTestId('ticket-row-tk-1'));
+    await screen.findByTestId('ticket-workbench-mock');
+    act(() => workbench!.onReady!('tk-1'));
+    expect(workbench!.resolveRequestToken).toBe(0);
+    expect(window.location.hash).toBe('#T-1');
+  });
+});
+
+describe('the due date in a row', () => {
+  beforeEach(() => { rows = [ticket(1, { dueDate: '2026-07-04T00:00:00.000Z' }), ticket(2)]; });
+
+  it('is there while the tickets are sorted by it, and says when there is none', async () => {
+    history.pushState(null, '', '/tickets#sort=due');
+    render(<TicketsPage />);
+    expect(await screen.findByTestId('ticket-due-tk-1')).toHaveTextContent(/^Due .*4.*2026|^Due .*2026.*4/);
+    expect(screen.getByTestId('ticket-due-tk-2')).toHaveTextContent('No due date');
+  });
+
+  it('goes with another sort', async () => {
+    history.pushState(null, '', '/tickets#sort=due');
+    render(<TicketsPage />);
+    await screen.findByTestId('ticket-due-tk-1');
+    fireEvent.change(screen.getByTestId('ticket-sort'), { target: { value: 'newest' } });
+    await waitFor(() => expect(screen.queryByTestId('ticket-due-tk-1')).toBeNull());
+  });
+
+  it('is there in the archive too', async () => {
+    history.pushState(null, '', '/tickets#queue=archived&sort=due');
+    render(<TicketsPage />);
+    expect(await screen.findByTestId('ticket-due-tk-1')).toHaveTextContent('2026');
+  });
+});
+
+it('the search box says that it looks at the number and the subject', async () => {
+  render(<TicketsPage />);
+  const box = await screen.findByTestId('tickets-search-input');
+  expect(box).toHaveAttribute('placeholder', 'Search by number or subject');
+  expect(box).toHaveAccessibleName('Search by number or subject');
 });
 
 describe('the archive', () => {

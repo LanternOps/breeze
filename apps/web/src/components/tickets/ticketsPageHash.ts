@@ -1,5 +1,7 @@
 import type { FilterCondition, FilterConditionGroup } from '@breeze/shared';
 import { translateLegacyFilterKeys, type LegacyFilterKey, type LegacyFilterKeys } from '../shared/filter/legacyFilterKeys';
+import type { ListPageSize } from '@breeze/shared';
+import { pageFromHash } from '@/lib/useHashParam';
 import { isAnyOf, isGroup } from '../shared/filter/filterGroup';
 import { decodeListFilter, encodeListFilter } from '../shared/list/listFilterCodec';
 import { isTicketType } from './ticketType';
@@ -13,6 +15,8 @@ export type Tab = 'mine' | 'unassigned' | 'open' | 'breaching' | 'closed' | 'rev
 export type LiveTab = Exclude<Tab, 'review' | 'archived'>;
 /** The tabs of an open ticket, below 1024px. */
 export type TicketTab = 'conversation' | 'details';
+/** What a link can ask the ticket's page to start: the reply, or the question of Resolve. */
+export type TicketLinkAction = 'reply' | 'resolve';
 export type TicketSort = 'triage' | 'newest' | 'oldest' | 'updated' | 'due';
 
 export const SORT_OPTIONS: Array<{ value: TicketSort; labelKey: string }> = [
@@ -57,8 +61,12 @@ export const FLAG_FIELDS = ['imported', 'wantsPerson', 'unreadReplies', 'waiting
 export type FlagField = (typeof FLAG_FIELDS)[number];
 export const flagCondition = (field: FlagField): FilterCondition => ({ field, operator: 'equals', value: true });
 
+/** As many as the API lists at most; the last one is the usual size. */
+export const QUEUE_PAGE_SIZES: readonly ListPageSize[] = [10, 25, 50, 100];
+const USUAL_PAGE_SIZE: ListPageSize = 100;
+
 // Hash layout (hash-based UI state per CLAUDE.md):
-// `#<focus>&tab=details&site=<id>&queue=<tab>&sort=<sort>&filters=<group>&q=<search>&merged=1&comment=<id>`.
+// `#<focus>&tab=details&site=<id>&queue=<tab>&sort=<sort>&filters=<group>&q=<search>&merged=1&page=<n>&size=<n>&do=reply&comment=<id>`.
 // The bare segment is the focused ticket key (internal number or id): with it
 // the page shows that ticket in focus, without it the triage board. Only a
 // segment without `=` is one; a `key=value` nobody here knows is kept as it is.
@@ -72,6 +80,11 @@ export const flagCondition = (field: FlagField): FilterCondition => ({ field, op
 // no filter. `comment=` anchors one navigation to a message. `sort=` carries
 // the queue sort; the default ('triage') is omitted, so plain `#T-2026-0001`
 // hashes keep working.
+// `page=` and `size=` are the list's; the first page and the usual size are not
+// named. A page belongs to one view: any other tab, filter, search or sort
+// starts at the first (`useTicketQueueHash`).
+// `do=reply|resolve` starts that on the open ticket, once: the page takes it out
+// of the address when it has read it. Row menus of other pages link with it.
 // `site=` (#14528) lists only tickets on that site's devices. It is kept
 // exactly as spelled, not shape-checked: a malformed key must reach the site
 // resolver (`useSiteFromHash`) and show "not found", never fall back to the
@@ -105,6 +118,10 @@ export type QueueHash = {
   unreadableFilter?: string;
   search: string;
   showMerged: boolean;
+  page: number;
+  pageSize: ListPageSize;
+  /** What a link asks for on its ticket; gone once it was read. */
+  action?: TicketLinkAction;
   comment: string | null;
   /** The site whose devices' tickets the queue lists; absent when the hash names none. */
   siteId?: string;
@@ -112,7 +129,7 @@ export type QueueHash = {
   other?: readonly string[];
 };
 export const DEFAULT_QUEUE_HASH: QueueHash = {
-  selection: null, sort: 'triage', filter: null, search: '', showMerged: false, comment: null,
+  selection: null, sort: 'triage', filter: null, search: '', showMerged: false, page: 1, pageSize: USUAL_PAGE_SIZE, comment: null,
 };
 
 function decoded(value: string): string {
@@ -145,6 +162,9 @@ export function parseQueueHash(hash: string): QueueHash {
       }
       case 'q': q.search = decoded(value); break;
       case 'merged': q.showMerged = value === '1'; break;
+      case 'page': q.page = pageFromHash(value); break;
+      case 'size': q.pageSize = QUEUE_PAGE_SIZES.find((size) => String(size) === value) ?? USUAL_PAGE_SIZE; break;
+      case 'do': if (value === 'reply' || value === 'resolve') q.action = value; break;
       case 'comment': q.comment = value || null; break;
       default: other.push(part);
     }
@@ -155,7 +175,7 @@ export function parseQueueHash(hash: string): QueueHash {
 }
 
 export function hashFor(q: Partial<QueueHash> & { selection: string | null }): string {
-  const { selection, ticketTab, siteId, queue, sort, filter, unreadableFilter, search, showMerged, comment, other = [] } = { ...DEFAULT_QUEUE_HASH, ...q };
+  const { selection, ticketTab, siteId, queue, sort, filter, unreadableFilter, search, showMerged, page, pageSize, action, comment, other = [] } = { ...DEFAULT_QUEUE_HASH, ...q };
   const parts: string[] = [];
   if (selection) parts.push(selection);
   if (selection && ticketTab) parts.push(`tab=${ticketTab}`);
@@ -167,7 +187,10 @@ export function hashFor(q: Partial<QueueHash> & { selection: string | null }): s
   if (filters) parts.push(`filters=${encodeURIComponent(filters)}`);
   if (search) parts.push(`q=${encodeURIComponent(search)}`);
   if (showMerged) parts.push('merged=1');
+  if (page > 1) parts.push(`page=${page}`);
+  if (pageSize !== USUAL_PAGE_SIZE) parts.push(`size=${pageSize}`);
   parts.push(...other);
+  if (action) parts.push(`do=${action}`);
   if (comment) parts.push(`comment=${comment}`);
   return parts.length > 0 ? `#${parts.join('&')}` : '';
 }
@@ -184,18 +207,18 @@ const ORG_FIELDS: readonly string[] = ['category', 'assignee', 'device'];
 
 /**
  * What of the hash means the same in another organization (no leading `#`), or
- * null: the tab, the sort, the search, "Show merged" and the conditions on
- * anything but a category, an assignee or a device. The site, the open ticket and keys
+ * null: the tab, the sort, the search, "Show merged", the page size and the conditions on
+ * anything but a category, an assignee or a device. The page, the site, the open ticket and keys
  * nobody here knows stay behind. A filter that holds the list, because it
  * cannot be read or is no flat list of conditions, is kept as it is: it goes on
  * holding. One held only for one of those is let go with it.
  */
 export function hashAcrossOrgSwitch(hash: string): string | null {
-  const { queue, sort, filter, unreadableFilter, search, showMerged } = parseQueueHash(hash);
+  const { queue, sort, filter, unreadableFilter, search, showMerged, pageSize } = parseQueueHash(hash);
   const kept = filter === null || isAnyOf(filter) || filter.conditions.some(isGroup)
     ? filter
     : { ...filter, conditions: filter.conditions.filter((c) => isGroup(c) || !ORG_FIELDS.includes(c.field)) };
-  return hashFor({ selection: null, queue, sort, filter: kept?.conditions.length ? kept : null, unreadableFilter, search, showMerged }).replace(/^#/, '') || null;
+  return hashFor({ selection: null, queue, sort, filter: kept?.conditions.length ? kept : null, unreadableFilter, search, showMerged, pageSize }).replace(/^#/, '') || null;
 }
 
 export const isUuid = (key: string): boolean =>

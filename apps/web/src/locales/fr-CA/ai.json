@@ -15,7 +15,7 @@
     "title": "Approbation requise",
     "pendingApproverTitle": "En attente d’un approbateur",
     "selfApproveTitle": "Votre approbation est requise",
-    "pendingApproverDescription": "Cette action doit être approuvée dans la section Approbations ou dans l’application mobile Breeze.",
+    "pendingApproverDescription": "Cette action doit être approuvée sur la page Approbations d'actions ou dans l’application mobile Breeze.",
     "askReason": {
       "standing_instruction": "Demande faite parce qu’une consigne permanente vise un appareil de cette demande",
       "chat_paused": "Demande faite parce que ce clavardage est en pause",
@@ -81,9 +81,9 @@
     "expired": "Cette demande a expiré avant qu'une décision soit prise.",
     "notSoleApprover": "Un autre approbateur est désormais requis — vous ne pouvez plus approuver votre propre demande.",
     "siteCeiling": "Cette approbation accorde une autorité à l'échelle de l'organisation. Votre accès est limité à des sites spécifiques, donc un autre approbateur doit décider de cette demande.",
-    "mfaRequired": "L'approbation de cette action nécessite un deuxième facteur. Fermez la session et rouvrez-la avec votre deuxième facteur, ou approuvez l'action sur la page Approbations avec un code de votre application d'authentification.",
-    "policyRefused": "La politique d'approbation de votre organisation exige une vérification renforcée pour approuver cette action. Elle est toujours en attente : approuvez-la sur la page Approbations.",
-    "openInApprovals": "Ouvrir dans Approbations",
+    "mfaRequired": "L'approbation de cette action nécessite un deuxième facteur. Fermez la session et rouvrez-la avec votre deuxième facteur, ou approuvez l'action sur la page Approbations d'actions avec un code de votre application d'authentification.",
+    "policyRefused": "La politique d'approbation de votre organisation exige une vérification renforcée pour approuver cette action. Elle est toujours en attente : approuvez-la sur la page Approbations d'actions.",
+    "openInApprovals": "Ouvrir dans Approbations d'actions",
     "codeRejected": "Ce code n'a pas été accepté. Chaque code ne fonctionne qu'une seule fois; attendez le prochain code de votre application d'authentification et réessayez.",
     "partnerApproverRequired": "Cette action relève du partenaire : elle doit donc être approuvée par une personne du partenaire, et non par l'organisation concernée.",
     "approverScopeRequired": "Cette approbation touche toutes les organisations du partenaire : elle exige donc un approbateur au niveau du partenaire ayant accès à toutes les organisations.",
@@ -233,7 +233,7 @@
     "stepCount_other": "{{count}} marches",
     "approveAll": "Approuver tout",
     "reject": "Refuser",
-    "policyRefused": "La politique d'approbation de votre organisation exige une vérification renforcée pour approuver ce plan. Il est toujours en attente : approuvez-le sur la page Approbations."
+    "policyRefused": "La politique d'approbation de votre organisation exige une vérification renforcée pour approuver ce plan. Il est toujours en attente : approuvez-le sur la page Approbations d'actions."
   },
   "aiToolCallCard": {
     "running": "En cours…",
@@ -387,11 +387,11 @@
     "keepForever": "Garde pour toujours",
     "retentionScope": "S’applique aux conversations de l’IA client (AI for Office). Vide = conservation illimitée. Les conversations de l’IA des techniciens ont leur propre durée.",
     "retentionTechnicianLink": "Paramètres de conservation de l’IA des techniciens",
-    "brandingDescription": "Illustré dans le pied de page : « Gouverné par votre fournisseur informatique » — le crochet en marque blanche (spec §11).",
+    "brandingDescription": "Illustré dans le pied de page : « Gouverné par votre fournisseur informatique » — le crochet en marque blanche.",
     "displayName": "Nom d’affichage",
     "mspNamePlaceholder": "Votre nom MSP",
     "logoUrl": "URL du logo",
-    "dlpDescription": "Chaque charge utile quittant Breeze pour le modèle est balayée (spécification §6). Les valeurs expurgées sont stockées en version expurgée — la trace d’audit ne conserve jamais le formulaire sensible.",
+    "dlpDescription": "Chaque charge utile quittant Breeze pour le modèle est balayée. Les valeurs expurgées sont stockées en version expurgée — la trace d’audit ne conserve jamais le formulaire sensible.",
     "builtins": {
       "creditCard": "Numéros de carte de crédit (validés par Luhn)",
       "ssn": "Numéro de sécurité sociale / cartes d’identité nationales",
@@ -692,7 +692,7 @@
       "pending_one": "{{count}} étape attend votre approbation",
       "pending_other": "{{count}} étapes attendent votre approbation",
       "waiting": "Des étapes attendent votre approbation",
-      "review": "Examiner dans Approbations"
+      "review": "Examiner dans Approbations d'actions"
     },
     "stepApprovals": {
       "title": "En attente de votre approbation",
@@ -734,7 +734,7 @@
     "waitingApproval": "En attente de votre approbation",
     "waitingApprovalPhone": "En attente de votre approbation (envoyée à votre téléphone)",
     "waitingOthers": "En attente d’un autre approbateur",
-    "openApprovals": "Ouvrir les approbations"
+    "openApprovals": "Ouvrir Approbations d'actions"
   },
   "aiTurnModel": {
     "answeredBy": "Réponse de {{model}}",

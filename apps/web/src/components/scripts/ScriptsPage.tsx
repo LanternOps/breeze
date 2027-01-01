@@ -7,7 +7,7 @@ import { ScriptBundleExportModal, ScriptBundleImportModal } from './ScriptBundle
 import ScriptExecutionModal from './ScriptExecutionModal';
 import { useRunSites } from './useRunSites';
 import { followRun } from './followRun';
-import { sendAfterUndo, UNDO_MS } from './sendAfterUndo';
+import { deleteScriptsAfterUndo, ScriptDeleteDialog, SCRIPTS_DELETED_EVENT } from './deleteScripts';
 import type { ScriptParameter } from './ScriptForm';
 import { fetchWithAuth, useAuthStore } from '../../stores/auth';
 import { usePermissions } from '@/lib/permissions';
@@ -15,13 +15,13 @@ import { fetchAllScripts } from '@/lib/scriptsFetch';
 import { useJwtClaims } from '@/lib/authScope';
 import { useOrgStore } from '../../stores/orgStore';
 import { keepHashAcrossOrgSwitch } from '../../lib/orgSwitch';
+import { useRememberedList } from '../../lib/listAddress';
 import { replaceUrl } from '../../lib/replaceUrl';
 import { parseHashGrammar, writeHashKeys } from '../../lib/hashParams';
 import { useListSetChange } from '../shared/list/useListSetChange';
 import { SCRIPT_LEGACY_KEYS, scriptsHashAcrossOrgSwitch, withoutLibraryLink } from './scriptFilterQuery';
 import { showToast } from '../shared/Toast';
 import { PageHeader } from '../shared/PageHeader';
-import { ConfirmDialog } from '../shared/ConfirmDialog';
 import { Dialog } from '../shared/Dialog';
 import ReadFailed from '../shared/ReadFailed';
 import { loadErrorFromStatus, loadErrorFromThrown, LoadingState, readBody, ReadRegion, StateRegion, useRead, type LoadError } from '../shared/states';
@@ -79,6 +79,9 @@ function writeDialogLink(link: DialogLink | null) {
   if (next !== window.location.hash) replaceUrl(window.location.pathname + window.location.search + next);
 }
 
+/** The list behind a dialog of the page. */
+const listHash = (hash: string): string => writeHashKeys(withoutLibraryLink(hash) ?? hash, { open: null, run: null }, []);
+
 const NO_SCRIPTS: SystemScript[] = [];
 const useIsomorphicLayoutEffect = typeof window === 'undefined' ? useEffect : useLayoutEffect;
 
@@ -89,7 +92,7 @@ async function loadLibrary(url: string): Promise<SystemScript[]> {
 }
 
 export default function ScriptsPage() {
-  const { t } = useTranslation('scripts');
+  const { t } = useTranslation(['scripts', 'common']);
   const { can, permissions } = usePermissions();
   const canWrite = can('scripts', 'write'); // UX gate; API enforces scripts.write
   const [scripts, setScripts] = useState<ScriptWithDetails[]>([]);
@@ -268,37 +271,15 @@ export default function ScriptsPage() {
 
   const handleConfirmDelete = () => {
     if (!selectedScript) return;
-
-    const scriptToDelete = selectedScript;
+    deleteScriptsAfterUndo([selectedScript], { t });
     handleCloseModal();
-
-    // The request waits 5 seconds, so that Undo can stop it; leaving the page sends it at once.
-    const undo = sendAfterUndo(async (leaving) => {
-      try {
-        await runAction({
-          request: () => fetchWithAuth(`/scripts/${scriptToDelete.id}`, { method: 'DELETE', keepalive: leaving }),
-          errorFallback: t('scriptsPage.errors.delete'),
-          successMessage: t('scriptsPage.toast.deleted', { name: scriptToDelete.name }),
-          onUnauthorized: () => void navigateTo('/login', { replace: true }),
-        });
-        await fetchScripts({ silent: true });
-      } catch (err) {
-        handleActionError(err, t('scriptsPage.errors.deleteTryAgain'));
-      }
-    });
-    showToast({
-      type: 'undo',
-      message: t('scriptsPage.toast.deleting', { name: scriptToDelete.name }),
-      duration: UNDO_MS,
-      onUndo: () => {
-        if (!undo()) {
-          showToast({ type: 'warning', message: t('scriptsPage.toast.deleteTooLate', { name: scriptToDelete.name }) });
-          return;
-        }
-        showToast({ type: 'success', message: t('scriptsPage.toast.deleteCancelled'), duration: 2000 });
-      }
-    });
   };
+  // Also for one that was confirmed on the page of the script, or on this list before it was opened again.
+  useEffect(() => {
+    const onDeleted = () => void fetchScripts({ silent: true });
+    window.addEventListener(SCRIPTS_DELETED_EVENT, onDeleted);
+    return () => window.removeEventListener(SCRIPTS_DELETED_EVENT, onDeleted);
+  }, [fetchScripts]);
 
   const handleOpenLibrary = () => {
     setImportTarget(currentOrgId ?? (isPartner && canManagePartnerWide ? 'partner' : organizations.length === 1 ? organizations[0].id : ''));
@@ -307,6 +288,7 @@ export default function ScriptsPage() {
     setLibraryCategoryFilter('all');
   };
 
+  useRememberedList('scripts', listHash, currentOrgId);
   useEffect(() => keepHashAcrossOrgSwitch(() => scriptsHashAcrossOrgSwitch(window.location.hash)), []);
 
   // A dialog that a link asked for, until it can open.
@@ -552,15 +534,11 @@ export default function ScriptsPage() {
       )}
 
       {/* Delete confirmation (the delete itself waits out an undo window) */}
-      <ConfirmDialog
-        open={modalMode === 'delete' && selectedScript !== null}
+      <ScriptDeleteDialog
+        scripts={modalMode === 'delete' && selectedScript ? [selectedScript] : null}
         onClose={handleCloseModal}
         onConfirm={handleConfirmDelete}
-        title={t('scriptsPage.deleteDialog.title')}
-        message={`${t('scriptsPage.deleteDialog.confirmPrefix')} ${selectedScript?.name ?? ''}? ${t('scriptsPage.deleteDialog.confirmSuffix')}`}
-        confirmLabel={t('common:actions.delete')}
-        confirmTestId="script-delete-confirm"
-        dialogTestId="script-delete-dialog"
+        testId="script-delete"
       />
 
       {/* Bundle export/import (#3245) */}

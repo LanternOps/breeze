@@ -318,7 +318,10 @@
       "actions": {
         "createContract": "Créer le contrat",
         "activateContract": "Activer le contrat",
-        "activateHint": "Ajoutez au moins une ligne pour activer."
+        "activateHint": "Ajoutez au moins une ligne pour activer.",
+        "activateUnsaved": "Ce contrat contient une modification non enregistrée. Activer le contrat sans cette modification?",
+        "activateUnread": "Le contrat n'a pas été activé : il n'a pas pu être lu après la dernière modification. Réessayez.",
+        "activeUnread": "Ce contrat est actif, mais la page n'a pas pu le relire."
       },
       "removeLineConfirm": {
         "title": "Supprimer la ligne",
@@ -328,6 +331,7 @@
       }
     },
     "contractWorkspace": {
+      "unsavedConfirm": "Ce contrat contient une modification non enregistrée. Quitter cette page et l'abandonner?",
       "errors": {
         "missingContractId": "ID de contrat manquant",
         "notFound": "Contrat introuvable.",
@@ -603,6 +607,11 @@
         "version": "Ce texte part du texte de la version {{number}}. L'enregistrement en fait une nouvelle version.",
         "new": "Ceci est un nouveau texte. L'enregistrement en fait une nouvelle version.",
         "empty": "L'éditeur contient un texte vide. Écrivez ici et enregistrez pour créer une nouvelle version."
+      },
+      "reading": {
+        "source": "Ceci est le texte de la version {{number}}.",
+        "empty": "Ce modèle n'a pas de texte rédigé.",
+        "showText": "Afficher le texte"
       },
       "previewExamples": "Les noms, dates et montants de cet aperçu sont des exemples. Un devis y met les siens.",
       "preview": "Aperçu",
@@ -1068,6 +1077,7 @@
       "addSection": {
         "captionPlaceholder": "Légende (facultatif)",
         "headingPlaceholder": "Texte du titre",
+        "imageFileLabel": "Fichier image",
         "imageHelp": "PNG ou JPEG, jusqu'à 5 MB.",
         "imageUrlPlaceholder": "https://example.com/photo.png",
         "insertHere": "Ajouter une section",

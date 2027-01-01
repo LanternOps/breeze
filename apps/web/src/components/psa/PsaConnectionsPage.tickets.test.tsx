@@ -41,8 +41,8 @@ const openStatusFilter = async () => {
 const open = (keys: Record<string, string> = {}, state?: string) => {
   const hash = new URLSearchParams({ 'tickets.size': '25', ...keys });
   if (state) hash.set('tickets.filters', encodeListFilter({ operator: 'AND', conditions: [{ field: 'createState', operator: 'equals', value: state }] })!);
-  window.history.replaceState(null, '', `/integrations/psa#${hash}`);
-  return render(<PsaConnectionsPage />);
+  window.history.replaceState(null, '', `/integrations#psa&${hash}`);
+  return render(<PsaConnectionsPage embedded />);
 };
 const ticketReads = () => fetchMock.mock.calls.map(([url]) => String(url)).filter((url) => url.startsWith('/psa/tickets'));
 

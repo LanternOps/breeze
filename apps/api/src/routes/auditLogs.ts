@@ -282,27 +282,42 @@ function ownerOf({ orgId, partnerId }: DbRow['log']): { orgId: string } | { orgI
   return orgId ? { orgId } : { orgId: null, scope: partnerId ? 'partner' : 'platform' };
 }
 
+/**
+ * Who did it and to what, each with its id, so that a page can link both. The
+ * list and the search take these two fields from here and cannot differ in them.
+ */
+function actorAndResource(row: DbRow) {
+  const log = row.log;
+  return {
+    user: {
+      id: log.actorId,
+      name: resolveActorName(row, log.details as Record<string, unknown> | null),
+      email: log.actorEmail ?? '',
+      role: log.actorType
+    },
+    resource: {
+      type: log.resourceType,
+      id: log.resourceId ?? '',
+      name: log.resourceName ?? ''
+    }
+  };
+}
+
 function flattenEntry(row: DbRow) {
   const log = row.log;
   const rawDetails = log.details as Record<string, unknown> | null;
-  const actorName = resolveActorName(row, rawDetails);
   const details = redactedDetails(log);
   return {
     id: log.id,
     ...ownerOf(log),
     timestamp: log.timestamp.toISOString(),
     action: log.action,
-    resource: log.resourceName ?? log.resourceType,
+    ...actorAndResource(row),
     resourceType: log.resourceType,
     details: details ? JSON.stringify(details) : '{}',
     ipAddress: log.ipAddress ?? '',
     userAgent: log.userAgent ?? '',
     sessionId: rawDetails?.sessionId ?? null,
-    user: {
-      name: actorName,
-      email: log.actorEmail ?? '',
-      role: log.actorType
-    },
     result: log.result,
     initiatedBy: log.initiatedBy ?? null,
     // #9672: only an update has a meaningful "after" snapshot; for every other
@@ -317,24 +332,14 @@ function flattenEntry(row: DbRow) {
 
 function toFullEntry(row: DbRow, includeDetails = true) {
   const log = row.log;
-  const details = log.details as Record<string, unknown> | null;
-  const actorName = resolveActorName(row, details);
+  const { user, resource } = actorAndResource(row);
   const entry: Record<string, unknown> = {
     id: log.id,
     ...ownerOf(log),
     timestamp: log.timestamp.toISOString(),
-    user: {
-      id: log.actorId,
-      name: actorName,
-      email: log.actorEmail ?? '',
-      role: log.actorType
-    },
+    user,
     action: log.action,
-    resource: {
-      type: log.resourceType,
-      id: log.resourceId ?? '',
-      name: log.resourceName ?? ''
-    },
+    resource,
     category: deriveCategory(log.action),
     result: log.result,
     ipAddress: log.ipAddress ?? '',

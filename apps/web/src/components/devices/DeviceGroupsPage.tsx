@@ -973,7 +973,7 @@ export default function DeviceGroupsPage() {
                         </div>
                         <div className="mt-3 flex flex-wrap gap-2 text-xs text-muted-foreground">
                           {reviewSummary ? (
-                            <GroupReviewCounts groupId={group.id} execution={group.execution} />
+                            <GroupReviewCounts groupId={group.id} execution={group.execution} linked={listShowsAll} />
                           ) : !listShowsAll ? (
                             <span data-testid={`group-device-count-${group.id}`}>
                               {t("deviceGroupsPage.deviceCount", { count: deviceCount })}

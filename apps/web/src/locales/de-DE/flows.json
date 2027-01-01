@@ -322,7 +322,7 @@
     "title": "Ablaufausführung",
     "object": "Ablaufausführung",
     "awaitingApproval": "Diese Ausführung ist angehalten, bis jemand einen Schritt freigibt.",
-    "openApprovals": "Freigaben öffnen",
+    "openApprovals": "Aktionsfreigaben öffnen",
     "openRequest": "Anfrage öffnen",
     "openRequestOfItem": "Anfrage von {{step}}, Element {{index}} öffnen",
     "cancel": {
@@ -396,6 +396,11 @@
       "output": "Ausgabe",
       "records": {
         "script": "Skript:",
+        "result": {
+          "label": "Ergebnis:",
+          "withScript": "Dieser Schritt sagt nur, dass das Skript gesendet wurde. Wie es geendet hat, steht beim Skript.",
+          "open": "Alle Ausführungen dieses Skripts ansehen"
+        },
         "devices": {
           "all": "Geräte:",
           "sent": "Gesendet an:",

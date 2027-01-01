@@ -37,6 +37,7 @@ import AgreementText from './AgreementText';
 import ArchiveTemplateDialog from './ArchiveTemplateDialog';
 import TemplateVersionDialog from './TemplateVersionDialog';
 import TemplateDetailsDialog from './TemplateDetailsDialog';
+import { useMayWriteTemplate } from './useMayWriteTemplate';
 import { parseHashGrammar, writeHashKeys } from '@/lib/hashParams';
 import { replaceUrl } from '@/lib/replaceUrl';
 import { writeHashFlag } from '@/lib/hashFlag';
@@ -270,6 +271,10 @@ function TemplateEditorBody({ templateId }: Props) {
   });
 
   const archived = detail?.status === 'archived';
+  // Without the right to change this template it is a page to read: the server refuses every change.
+  const mayWrite = useMayWriteTemplate();
+  const canWrite = detail !== null && mayWrite(detail);
+  const canEdit = canWrite && !archived;
   // Un-saved edits in the body buffer. Publishing while dirty would publish the
   // previously-stored draft, not what's on screen — block it and prompt a save.
   const dirty = body !== lastLoaded.current;
@@ -279,6 +284,8 @@ function TemplateEditorBody({ templateId }: Props) {
   // An empty editor holds no text to lose, and the archive dialog has already asked.
   const hasText = body.replace(/<[^>]*>|&nbsp;|\s/g, '') !== '';
   const losesText = dirty && hasText;
+  // A link can ask for the preview of a template without a text; a reader has nothing to go back to then.
+  const previewing = showPreview && (canWrite || hasText);
   useUnsavedGuard(losesText && !archivedNow, t('contracts.templateEditor.unsavedConfirm'));
   // In an effect, so that the guard has let go before the page is left.
   useEffect(() => { if (archivedNow) void navigateTo('/agreements/templates'); }, [archivedNow]);
@@ -460,7 +467,7 @@ function TemplateEditorBody({ templateId }: Props) {
             </span>
           }
           actions={<>
-          {archived && (
+          {archived && canWrite && (
             <button
               type="button"
               onClick={() => void restore()}
@@ -471,7 +478,7 @@ function TemplateEditorBody({ templateId }: Props) {
               {t('contracts.templatesTab.restore')}
             </button>
           )}
-          {!archived && (
+          {canEdit && (
             <>
               <button
                 type="button"
@@ -528,7 +535,8 @@ function TemplateEditorBody({ templateId }: Props) {
 
       {detail.description && <p className="text-sm text-muted-foreground" data-testid="agreement-template-description">{detail.description}</p>}
 
-      {archived && (
+      {/* It speaks of restoring; the status beside the name says it to everybody. */}
+      {archived && canWrite && (
         <div
           className="rounded-md border border-amber-500/40 bg-amber-500/10 p-3 text-sm text-amber-700 dark:text-amber-300"
           data-testid="template-archived-notice"
@@ -571,7 +579,7 @@ function TemplateEditorBody({ templateId }: Props) {
                   <div className="mt-0.5 text-muted-foreground">
                     {t(/* i18n-dynamic */ `contracts.templateEditor.sourceType.${v.sourceType}`)}
                   </div>
-                  {v.status === 'draft' && !archived && (
+                  {v.status === 'draft' && canEdit && (
                     <button
                       type="button"
                       onClick={() => setPublishAskedFor(v.id)}
@@ -599,23 +607,45 @@ function TemplateEditorBody({ templateId }: Props) {
             <h3 className="text-xs font-semibold uppercase text-muted-foreground">
               {t('contracts.templateEditor.body')}
             </h3>
-            <button
-              type="button"
-              onClick={togglePreview}
-              data-testid="template-preview-toggle"
-              className="text-xs text-primary hover:underline"
-            >
-              {showPreview ? t('contracts.templateEditor.edit') : t('contracts.templateEditor.preview')}
-            </button>
+            {(canWrite || hasText) && (
+              <button
+                type="button"
+                onClick={togglePreview}
+                data-testid="template-preview-toggle"
+                className="text-xs text-primary hover:underline"
+              >
+                {!previewing
+                  ? t('contracts.templateEditor.preview')
+                  : canWrite ? t('contracts.templateEditor.edit') : t('contracts.templateEditor.reading.showText')}
+              </button>
+            )}
           </div>
-          {!archived && !showPreview && (
+          {canEdit && !previewing && (
             <p className="text-xs text-muted-foreground" data-testid="template-body-source">{bodySource}</p>
           )}
-          {showPreview && (
+          {!canWrite && !previewing && (
+            <p className="text-xs text-muted-foreground" data-testid="template-reading-source">
+              {bodyVersion && hasText
+                ? t('contracts.templateEditor.reading.source', { number: bodyVersion.versionNumber })
+                : t('contracts.templateEditor.reading.empty')}
+              {bodyVersion && hasText && (
+                <>
+                  {' '}
+                  <StatusPill
+                    role={bodyVersion.status === 'published' ? 'success' : 'neutral'}
+                    label={t(/* i18n-dynamic */ `contracts.templateEditor.versionStatus.${bodyVersion.status}`)}
+                  />
+                </>
+              )}
+            </p>
+          )}
+          {previewing && (
             <p className="text-xs text-muted-foreground" data-testid="template-preview-examples">{t('contracts.templateEditor.previewExamples')}</p>
           )}
-          {showPreview ? (
+          {previewing ? (
             <AgreementText html={previewHtml} testId="template-preview" />
+          ) : !canWrite ? (
+            hasText && <AgreementText html={body} testId="template-body-text" />
           ) : (
             <RichTextEditor
               value={body}
@@ -624,7 +654,7 @@ function TemplateEditorBody({ templateId }: Props) {
               testId="template-body-editor"
             />
           )}
-          {!archived && !showPreview && (
+          {canEdit && !previewing && (
             <div className="flex justify-end">
               <button
                 type="button"
@@ -646,18 +676,20 @@ function TemplateEditorBody({ templateId }: Props) {
               {t('contracts.templateEditor.autoVariables')}
             </h3>
             <div className="mt-1 flex flex-wrap gap-1">
-              {AUTO_CONTRACT_VARIABLES.map((name) => (
+              {AUTO_CONTRACT_VARIABLES.map((name) => (!canWrite ? (
+                <span key={name} className="rounded-full border bg-muted/40 px-2 py-0.5 font-mono text-[11px]">{name}</span>
+              ) : (
                 <button
                   key={name}
                   type="button"
-                  disabled={archived || showPreview}
+                  disabled={archived || previewing}
                   onClick={() => insertVariable(name)}
                   data-testid="template-variable-chip"
                   className="rounded-full border bg-muted/40 px-2 py-0.5 font-mono text-[11px] hover:bg-muted disabled:opacity-50"
                 >
                   {name}
                 </button>
-              ))}
+              )))}
             </div>
           </div>
           <div>
@@ -712,7 +744,7 @@ function TemplateEditorBody({ templateId }: Props) {
           templateId={templateId}
           templateName={detail.name}
           version={detail.versions.find((v) => v.id === openVersionId)}
-          edited={openVersionId === bodyVersion?.id && !startedEmpty}
+          edited={canWrite ? openVersionId === bodyVersion?.id && !startedEmpty : undefined}
           onClose={closeVersion}
         />
       )}

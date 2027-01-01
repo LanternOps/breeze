@@ -64,6 +64,7 @@ interface EffectiveSettings {
 
 /** Where the partner-wide copies of these fields are edited. */
 const PARTNER_AI_BUDGETS_HREF = '/settings/partner#ai-budgets';
+const PARTNER_AI_APPROVALS_HREF = '/settings/partner#ai-approvals';
 
 /**
  * Literal label keys per budget field and per approval mode, for the same
@@ -268,7 +269,7 @@ export default function AiUsagePage() {
                     : 'bg-muted text-muted-foreground';
               const href =
                 source === 'partner'
-                  ? PARTNER_AI_BUDGETS_HREF
+                  ? field === 'approvalMode' ? PARTNER_AI_APPROVALS_HREF : PARTNER_AI_BUDGETS_HREF
                   : source === 'organization' && currentOrgId
                     ? `/settings/organizations/${currentOrgId}#ai`
                     : null;

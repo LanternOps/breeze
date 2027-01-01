@@ -130,6 +130,8 @@
     "checklistTitle": "Checklist: {{done}} de {{total}} etapas concluídas",
     "merged": "Mesclado",
     "ageTitle": "Aberto em {{created}} · Atualizado em {{updated}}",
+    "due": "Vence em {{date}}",
+    "noDueDate": "Sem data de vencimento",
     "imported": "Importado",
     "wantsPerson": "Quer falar com uma pessoa"
   },
@@ -364,8 +366,6 @@
       "confirm": "Dispensar e-mail",
       "notKnown": "Nenhuma resposta chegou, então não se sabe se o e-mail foi dispensado. A fila é carregada novamente."
     },
-    "prev": "Anterior",
-    "pageOf": "Página {{page}} de {{totalPages}}",
     "pickOrgFirst": "Escolha uma organização primeiro.",
     "convertFailed": "Falha ao converter em chamado. Tente novamente.",
     "ticketCreated": "Chamado criado a partir do e-mail",
@@ -467,7 +467,7 @@
     "createTicket": "Criar chamado",
     "reviewQueue": "Fila de revisão",
     "archived": "Arquivados",
-    "searchPlaceholder": "Pesquisar chamados",
+    "searchPlaceholder": "Buscar por número ou assunto",
     "assigneeLockedTitle": "A aba já filtra por responsável",
     "sortTickets": "Ordenar chamados",
     "loadFailed": "Falha ao carregar chamados.",

@@ -11,7 +11,7 @@ const signIn = (canManagePartnerWide?: boolean) =>
 beforeEach(() => {
   signIn();
   window.localStorage.clear();
-  window.history.replaceState(null, '', '/integrations/psa');
+  window.history.replaceState(null, '', '/integrations#psa');
 });
 vi.mock('@/lib/permissions', () => ({ usePermissions: () => ({ permissions: [], can: () => true }) }));
 vi.mock('../../stores/auth', async (importOriginal) => ({

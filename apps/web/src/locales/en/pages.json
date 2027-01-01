@@ -80,8 +80,6 @@
     "incidents": "Security Response",
     "dashboard": "Dashboard",
     "integrations": "Integrations",
-    "integrationsPsa": "PSA Integrations",
-    "integrationsWebhooks": "Webhooks",
     "login": "Sign In",
     "logs": "Logs",
     "monitoring": "Network",
@@ -364,6 +362,10 @@
     "search": {
       "label": "Search settings",
       "placeholder": "Search settings…"
+    },
+    "tabs": {
+      "heading": "Inside these pages",
+      "onPage": "On the page {{page}}"
     },
     "noResults": "No settings match your search.",
     "noResultsAi": "No AI settings match your search.",

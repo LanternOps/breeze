@@ -46,6 +46,9 @@ interface Props {
    *  result cap — because the parent supplies the server's matches (with the
    *  selected entry first). Omit it for the default local-filter behaviour. */
   onQueryChange?: (query: string) => void;
+  /** What the search box holds when the list opens: for a parent that keeps the
+   *  typed text. Without it the box starts empty. */
+  initialQuery?: string;
   /** Text for the search box (placeholder and accessible name). Defaults to the
    *  organization search text; pass one when the list holds something else. */
   searchPlaceholder?: string;
@@ -83,7 +86,7 @@ export function orgComboboxOptions(
     : [{ id: selectedId, name: selectedFallbackName }, ...sorted];
 }
 
-export function OrgCombobox({ options, value, onSelect, disabled, label, variant = 'field', testId, onQueryChange, searchPlaceholder, note, onRetry, onMore }: Props) {
+export function OrgCombobox({ options, value, onSelect, disabled, label, variant = 'field', testId, onQueryChange, initialQuery = '', searchPlaceholder, note, onRetry, onMore }: Props) {
   const { t } = useTranslation('billing');
   const [open, setOpen] = useState(false);
   const [query, setQuery] = useState('');
@@ -99,9 +102,9 @@ export function OrgCombobox({ options, value, onSelect, disabled, label, variant
 
   // Query reporting (server mode). Nothing is reported on mount: the query
   // starts empty, and the parent's initial options already answer ''. After
-  // that, every change is reported — including the reset to '' when the popup
-  // reopens, so the parent never keeps showing results for a query the input
-  // no longer holds. The last-reported ref suppresses duplicate reports.
+  // that, every change is reported — including the reset to `initialQuery` when
+  // the popup reopens, so the parent never keeps showing results for a query the
+  // input no longer holds. The last-reported ref suppresses duplicate reports.
   const onQueryChangeRef = useRef(onQueryChange);
   onQueryChangeRef.current = onQueryChange;
   const lastReportedRef = useRef('');
@@ -134,10 +137,11 @@ export function OrgCombobox({ options, value, onSelect, disabled, label, variant
   useEffect(() => {
     setActive((a) => Math.min(a, Math.max(results.length - 1, 0)));
   }, [results.length]);
-  // Focus lands in the search field on open; the list resets to the top.
+  // Focus lands in the search field on open; the list resets to the top. Focus
+  // that moves on (Tab) closes the list, see `onBlur` below.
   useEffect(() => {
     if (!open) return;
-    changeQuery('');
+    changeQuery(initialQuery);
     setActive(0);
     searchRef.current?.focus();
     const onDown = (e: MouseEvent) => {
@@ -171,7 +175,12 @@ export function OrgCombobox({ options, value, onSelect, disabled, label, variant
       : 'h-9 w-full gap-2 rounded-md border bg-background px-3 text-sm';
 
   return (
-    <div ref={wrapRef} className={`relative ${variant === 'field' ? 'w-full' : 'min-w-0'}`} data-testid={testId}>
+    <div
+      ref={wrapRef}
+      className={`relative ${variant === 'field' ? 'w-full' : 'min-w-0'}`}
+      onBlur={(e) => { if (e.relatedTarget && !e.currentTarget.contains(e.relatedTarget)) setOpen(false); }}
+      data-testid={testId}
+    >
       {/* A disclosure button, not the combobox — the combobox is the search
           input this opens (see the ARIA note at the top of the file). */}
       <button

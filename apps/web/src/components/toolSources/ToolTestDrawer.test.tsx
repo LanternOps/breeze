@@ -8,7 +8,7 @@
  * result block over a failed call is the exact lie `runAction`'s
  * `{success:false}` rule exists to prevent.
  */
-import { render, screen, waitFor } from '@testing-library/react';
+import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
@@ -156,5 +156,35 @@ describe('ToolTestDrawer', () => {
 
     await waitFor(() => expect(testSourceTool).toHaveBeenCalled());
     expect(screen.queryByTestId('tool-test-error')).toBeNull();
+  });
+});
+
+describe('ToolTestDrawer, with something typed', () => {
+  const ways: Array<[string, () => void]> = [
+    ['Cancel', () => fireEvent.click(screen.getByRole('button', { name: 'Cancel' }))],
+    ['Escape', () => fireEvent.keyDown(screen.getByTestId('tool-test-input'), { key: 'Escape' })],
+    ['a click beside the window', () => fireEvent.click(document.querySelector('.dialog-backdrop')!)],
+  ];
+
+  it.each(ways)('%s asks before the text is lost, and No keeps it', async (_way, close) => {
+    const onClose = vi.fn();
+    render(<ToolTestDrawer sourceId="s-1" tool={tool()} onClose={onClose} />);
+    fireEvent.change(screen.getByTestId('tool-test-input'), { target: { value: '{"id":"a-1"}' } });
+    close();
+    const question = await screen.findByRole('dialog', { name: 'Discard unsaved changes?' });
+    fireEvent.click(within(question).getByRole('button', { name: 'Cancel' }));
+    await waitFor(() => expect(screen.queryByTestId('settings-discard-dialog')).toBeNull());
+    expect(screen.getByTestId('tool-test-input')).toHaveValue('{"id":"a-1"}');
+    close();
+    fireEvent.click(await screen.findByTestId('settings-discard-confirm'));
+    expect(onClose).toHaveBeenCalledTimes(1);
+  });
+
+  it.each(ways)('%s closes at once when nothing was typed', async (_way, close) => {
+    const onClose = vi.fn();
+    render(<ToolTestDrawer sourceId="s-1" tool={tool()} onClose={onClose} />);
+    close();
+    expect(onClose).toHaveBeenCalledTimes(1);
+    expect(screen.queryByTestId('settings-discard-dialog')).toBeNull();
   });
 });

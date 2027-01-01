@@ -130,6 +130,8 @@
     "checklistTitle": "Lista de verificación: {{done}} de {{total}} pasos completados",
     "merged": "Fusionado",
     "ageTitle": "Abierto {{created}} · Actualizado {{updated}}",
+    "due": "Vence el {{date}}",
+    "noDueDate": "Sin fecha de vencimiento",
     "imported": "Importado",
     "wantsPerson": "Quiere hablar con una persona"
   },
@@ -364,8 +366,6 @@
       "confirm": "Descartar correo",
       "notKnown": "No llegó respuesta, así que no se sabe si el correo se descartó. La cola se vuelve a cargar."
     },
-    "prev": "Anterior",
-    "pageOf": "Página {{page}} de {{totalPages}}",
     "pickOrgFirst": "Elija una organización primero.",
     "convertFailed": "Error al convertir a ticket. Reintentar.",
     "ticketCreated": "Ticket creado desde correo electrónico",
@@ -467,7 +467,7 @@
     "createTicket": "Crear ticket",
     "reviewQueue": "Cola de revisión",
     "archived": "Archivado",
-    "searchPlaceholder": "Buscar tickets",
+    "searchPlaceholder": "Buscar por número o asunto",
     "assigneeLockedTitle": "La pestaña ya filtra por persona asignada",
     "sortTickets": "ordenar tickets",
     "loadFailed": "Los tickets no se pudieron cargar.",

@@ -23,6 +23,7 @@ import {
 import { useFindingsList } from './useFindingsList';
 import { replaceUrl } from '../../lib/replaceUrl';
 import { EmptyState } from '../shared/EmptyState';
+import { EntityLink } from '../shared/EntityLink';
 import ReadFailed from '../shared/ReadFailed';
 import { UnreadableFilterState } from '../shared/filter/UnreadableFilterState';
 import { useListFilterHash } from '../shared/filter/useListFilterHash';
@@ -34,6 +35,7 @@ import { LoadErrorState } from '../shared/states/LoadErrorState';
 import { LoadingState } from '../shared/states/LoadingState';
 import { NoMatchState } from '../shared/states/NoMatchState';
 import { StateRegion } from '../shared/states/StateRegion';
+import { showToast } from '../shared/Toast';
 
 const findingId = (finding: FleetFinding): string => finding.id;
 const isDismissable = (finding: FleetFinding): boolean => ACTIVE_STATUSES.includes(finding.status);
@@ -136,14 +138,19 @@ export default function FindingsFeed({ onRemediate, onOpenRun, runsRevision }: F
   // Only what is on screen, as it is now: never a row as it was when it was ticked.
   const ticked = selectable ? (findings ?? []).filter((f) => selection.isSelected(f.id)) : [];
 
-  const [question, setQuestion] = useState<{ view: string; findings: FleetFinding[] } | null>(null);
+  const [question, setQuestion] = useState<{ view: string; findings: FleetFinding[]; gone: number } | null>(null);
   const [dismissing, setDismissing] = useState(false);
-  // The question is about the findings it was asked for: it goes when the list,
-  // or one of them, is not what it was.
-  const stands = question !== null && question.view === view && selectable &&
-    question.findings.every((asked) => ticked.some((f) => f.id === asked.id && isDismissable(f)));
-  if (question && !stands && !dismissing) setQuestion(null);
-  const asked = question !== null && (stands || (dismissing && question.view === view)) ? question : null;
+  // The question goes with the list it was asked on. A new read of that list only
+  // takes out the findings that are no longer there to dismiss, and counts them.
+  const stands = question !== null && question.view === view && selectable && findings !== null;
+  if (question && !dismissing) {
+    const left = question.findings.filter((f) => dismissableIds?.has(f.id));
+    if (!stands) setQuestion(null);
+    else if (left.length < question.findings.length) {
+      setQuestion({ view, findings: left, gone: question.gone + question.findings.length - left.length });
+    }
+  }
+  const asked = question !== null && question.findings.length > 0 && (stands || (dismissing && question.view === view)) ? question : null;
 
   const dismissAction: ObjectAction<FleetFinding, unknown> = {
     id: 'dismiss',
@@ -151,7 +158,7 @@ export default function FindingsFeed({ onRemediate, onOpenRun, runsRevision }: F
     appliesTo: isSelectable,
     surfaces: ['bulk'],
     matching: false,
-    run: async () => setQuestion({ view, findings: ticked.filter(isDismissable) }),
+    run: async () => setQuestion({ view, findings: ticked.filter(isDismissable), gone: 0 }),
   };
   const tickedRows = new Map(ticked.map((f) => [f.id, { row: f, facts: null }]));
 
@@ -161,6 +168,13 @@ export default function FindingsFeed({ onRemediate, onOpenRun, runsRevision }: F
   // The button that opened the question goes with the ticks: focus stays in this part of the page.
   const titleRef = useRef<HTMLHeadingElement>(null);
   const answered = useRef(false);
+  const nothingLeft = question?.findings.length === 0;
+  useEffect(() => {
+    if (!nothingLeft) return;
+    answered.current = true;
+    showToast({ type: 'warning', message: t('fleetFindingFilters.dismiss.allGone') });
+    setQuestion(null);
+  }, [nothingLeft, t]);
   useEffect(() => {
     if (question || !answered.current) return;
     answered.current = false;
@@ -355,7 +369,8 @@ export default function FindingsFeed({ onRemediate, onOpenRun, runsRevision }: F
       {asked && (
         <DismissFindingsDialog
           count={asked.findings.length}
-          canNote={new Set(asked.findings.map((f) => f.orgId)).size === 1}
+          gone={asked.gone}
+          severalOrganizations={new Set(asked.findings.map((f) => f.orgId)).size > 1}
           running={dismissing}
           onConfirm={(note) => void dismissAsked(note)}
           onClose={() => setQuestion(null)}
@@ -387,6 +402,7 @@ function FindingRow({ finding, onSelect, box }: {
 }) {
   const { t } = useTranslation('common');
   const SeverityIcon = SEVERITY_ICONS[finding.severity] ?? Info;
+  const contentId = `finding-${finding.id}-content`;
 
   return (
     <div className={cn('flex items-start', box?.ticked && 'bg-primary/5')}>
@@ -404,46 +420,49 @@ function FindingRow({ finding, onSelect, box }: {
           className="ml-4 mt-4.5 h-4 w-4 shrink-0 disabled:opacity-50 max-sm:h-5 max-sm:w-5"
         />
       )}
-      <button
-        type="button"
-        onClick={() => onSelect(finding)}
-        data-focus-first=""
-        data-testid={`finding-row-${finding.id}`}
-        className="flex min-w-0 flex-1 items-start gap-3 p-4 text-left transition-colors hover:bg-muted/50"
-      >
-        <SeverityIcon
-          className={cn('mt-0.5 h-5 w-5 shrink-0', SEVERITY_ICON_CLASSES[finding.severity])}
-          aria-label={t(/* i18n-dynamic */ SEVERITY_LABEL_KEYS[finding.severity])}
+      <div className="relative min-w-0 flex-1">
+        {/* Under what the row says, which is its name: the organization is a link, and none stands inside a button. */}
+        <button
+          type="button"
+          onClick={() => onSelect(finding)}
+          aria-labelledby={contentId}
+          data-focus-first=""
+          data-testid={`finding-row-${finding.id}`}
+          className="absolute inset-0 transition-colors hover:bg-muted/50"
         />
-        <div className="min-w-0 flex-1">
-          <div className="flex flex-wrap items-center gap-2">
-            <span className="truncate text-sm font-medium">{finding.title}</span>
-            <span className="rounded-full border px-2 py-0.5 text-xs text-muted-foreground">
-              {t(/* i18n-dynamic */ KIND_LABEL_KEYS[finding.kind])}
-            </span>
-            {finding.orgName && (
-              <span className="rounded-full bg-blue-100 px-2 py-0.5 text-xs text-blue-700 dark:bg-blue-900/30 dark:text-blue-400">
-                {finding.orgName}
+        <div id={contentId} className="pointer-events-none relative flex items-start gap-3 p-4">
+          <SeverityIcon
+            className={cn('mt-0.5 h-5 w-5 shrink-0', SEVERITY_ICON_CLASSES[finding.severity])}
+            aria-label={t(/* i18n-dynamic */ SEVERITY_LABEL_KEYS[finding.severity])}
+          />
+          <div className="min-w-0 flex-1">
+            <div className="flex flex-wrap items-center gap-2">
+              <span className="truncate text-sm font-medium">{finding.title}</span>
+              <span className="rounded-full border px-2 py-0.5 text-xs text-muted-foreground">
+                {t(/* i18n-dynamic */ KIND_LABEL_KEYS[finding.kind])}
               </span>
+            </div>
+            <div className="mt-1 flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-muted-foreground">
+              {finding.orgName && (
+                <EntityLink kind="org" id={finding.orgId} name={finding.orgName} tone="muted" className="pointer-events-auto" />
+              )}
+              <span>
+                {t('longTail.fleet.FindingsFeed.deviceCount', { count: finding.deviceCount })}
+              </span>
+              <span>{formatRelativeTime(new Date(finding.lastSeenAt))}</span>
+            </div>
+          </div>
+          <span
+            className={cn(
+              'shrink-0 rounded-full px-2 py-0.5 text-xs font-medium',
+              STATUS_CHIP_CLASSES[finding.status]
             )}
-          </div>
-          <div className="mt-1 flex flex-wrap items-center gap-3 text-xs text-muted-foreground">
-            <span>
-              {t('longTail.fleet.FindingsFeed.deviceCount', { count: finding.deviceCount })}
-            </span>
-            <span>{formatRelativeTime(new Date(finding.lastSeenAt))}</span>
-          </div>
+          >
+            {t(/* i18n-dynamic */ STATUS_LABEL_KEYS[finding.status])}
+          </span>
+          <ChevronRight className="mt-0.5 h-4 w-4 shrink-0 text-muted-foreground/60" aria-hidden="true" />
         </div>
-        <span
-          className={cn(
-            'shrink-0 rounded-full px-2 py-0.5 text-xs font-medium',
-            STATUS_CHIP_CLASSES[finding.status]
-          )}
-        >
-          {t(/* i18n-dynamic */ STATUS_LABEL_KEYS[finding.status])}
-        </span>
-        <ChevronRight className="mt-0.5 h-4 w-4 shrink-0 text-muted-foreground/60" />
-      </button>
+      </div>
     </div>
   );
 }

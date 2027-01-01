@@ -314,7 +314,7 @@ describe('where am I', () => {
 });
 
 describe('Settings', () => {
-  it.each(['/settings', '/settings/users', '/integrations', '/integrations/psa'])('is lit on %s', (path) => {
+  it.each(['/settings', '/settings/users', '/integrations'])('is lit on %s', (path) => {
     render(<Sidebar currentPath={path} />);
     expect(screen.getByRole('link', { name: 'Settings' })).toHaveAttribute('aria-current', 'page');
   });

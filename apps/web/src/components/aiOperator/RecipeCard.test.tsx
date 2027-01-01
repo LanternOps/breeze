@@ -1,12 +1,13 @@
-import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { AI_AGENT_TOOL_ALLOWLIST_MAX, type AiOperatorMissingCapabilityDto, type AiOperatorWorkflowDto } from '@breeze/shared';
 
 let viewerPermissions: unknown = [{ resource: '*', action: '*' }];
+let managesPartnerWide = true;
 vi.mock('../../stores/auth', () => ({
   fetchWithAuth: vi.fn(),
-  useAuthStore: (sel: (s: { user: { id: string; permissions: unknown } }) => unknown) =>
-    sel({ user: { id: 'u1', permissions: viewerPermissions } }),
+  useAuthStore: (sel: (s: { user: { id: string; permissions: unknown; canManagePartnerWide: boolean } }) => unknown) =>
+    sel({ user: { id: 'u1', permissions: viewerPermissions, canManagePartnerWide: managesPartnerWide } }),
 }));
 const showToast = vi.fn();
 vi.mock('../shared/Toast', async (importOriginal) => {
@@ -304,5 +305,47 @@ describe('RecipeCard — identity_onboarding (W07 R2b)', () => {
     } finally {
       viewerPermissions = [{ resource: '*', action: '*' }];
     }
+  });
+});
+
+describe('RecipeCard for somebody who may only read', () => {
+  afterEach(() => { viewerPermissions = [{ resource: '*', action: '*' }]; managesPartnerWide = true; });
+
+  it.each([
+    ['only read', [{ resource: 'ai_agents', action: 'read' }]],
+    ['write AI agents but not organizations', [{ resource: 'ai_agents', action: 'write' }]],
+  ])('offers no start to somebody who may %s, and names no other place to start it', (_what, permissions) => {
+    viewerPermissions = permissions;
+    render(<RecipeCard workflow={workflow()} onStart={vi.fn()} />);
+    expect(screen.getByTestId('recipe-readiness-identity_offboarding')).toHaveTextContent('Ready');
+    expect(screen.queryByTestId('recipe-start-identity_offboarding')).toBeNull();
+    expect(screen.queryByText(/Start this recipe from a device/)).toBeNull();
+  });
+
+  it('shows which tools are missing, without the button that allows them', () => {
+    viewerPermissions = [{ resource: 'ai_agents', action: 'read' }];
+    fetchMock.mockResolvedValue(json({ data: { name: 'Helpdesk', orgId: null } }));
+    render(<RecipeCard
+      workflow={workflow({ readiness: 'setup_required', missingCapabilities: [cap({ key: 'tools', action: { kind: 'add_agent_tools', href: null, toolNames: ['m365_create_user'], agentId: AGENT } })] })}
+      onStart={vi.fn()}
+    />);
+    expect(screen.getByTestId('recipe-missing-tools')).toHaveTextContent('The Microsoft 365 connection lacks the offboarding permissions.');
+    expect(screen.getByTestId('recipe-missing-tools')).toHaveTextContent('m365_create_user');
+    expect(screen.queryByTestId('recipe-missing-action-tools')).toBeNull();
+  });
+
+  it.each([
+    ['all organizations', true, false],
+    ['one organization', false, true],
+  ])('allowing tools for an agent of %s, for somebody who does not manage all organizations', async (_which, allOrgs, offered) => {
+    managesPartnerWide = false;
+    fetchMock.mockResolvedValue(json({ data: { id: AGENT, name: 'Front desk', allOrgs, toolAllowlist: [] } }));
+    render(<RecipeCard
+      workflow={workflow({ readiness: 'setup_required', missingCapabilities: [cap({ key: 'tools', action: { kind: 'add_agent_tools', href: null, toolNames: ['m365_create_user'], agentId: AGENT } })] })}
+      onStart={vi.fn()}
+    />);
+    await act(async () => {});
+    expect(fetchMock).toHaveBeenCalled();
+    expect(screen.queryByTestId('recipe-missing-action-tools') !== null).toBe(offered);
   });
 });

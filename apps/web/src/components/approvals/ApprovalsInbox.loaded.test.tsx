@@ -84,6 +84,9 @@ beforeEach(() => {
 });
 afterEach(() => vi.useRealTimers());
 
+// The filter, the order and the open part of the page stand in the address.
+beforeEach(() => window.history.replaceState(null, '', '/'));
+
 describe('ApprovalsInbox: search and the organization filter look at the loaded requests', () => {
   it('says so while more are waiting, in the counts, under the filter and when nothing matches', async () => {
     await show();

@@ -226,6 +226,18 @@ describe('EnrollmentKeyManager — create', () => {
     expect(screen.getByText('Leave blank for 1 day (org default). At most 365 days from now.')).toBeInTheDocument();
   });
 
+  it.each([
+    ['a default of the organization', { deviceCountConfigured: true, ttlConfigured: true }, '7 (org default)', 'Leave blank for 1 day (org default). At most 365 days from now.'],
+    ['a default of Breeze', { deviceCountConfigured: false, ttlConfigured: false, ttlMinutes: 43200 }, '7 (Breeze default)', 'Leave blank for 30 days (Breeze default). At most 365 days from now.'],
+    ['a default of Breeze that the partner caps', { deviceCountConfigured: false, ttlConfigured: false }, '7 (Breeze default)', 'Leave blank for 1 day (limited by partner). At most 365 days from now.'],
+  ])('says whose default it is: %s', async (_what, source, devices, expiry) => {
+    defaultsOf[B] = { deviceCount: 7, ttlMinutes: 1440, maxTtlMinutes: 525600, ...source };
+    await openCreate();
+    chooseOrg(B);
+    expect(await screen.findByPlaceholderText(devices)).toBeInTheDocument();
+    expect(screen.getByText(expiry)).toBeInTheDocument();
+  });
+
   it('names no number as the default of an organization when it was not read', async () => {
     await openCreate();
     chooseOrg(B);

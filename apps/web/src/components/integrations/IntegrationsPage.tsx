@@ -29,6 +29,7 @@ import UnifiIntegration from "./UnifiIntegration";
 import BackupProvidersIntegration from "./BackupProvidersIntegration";
 import EdrProvidersIntegration from "./EdrProvidersIntegration";
 import AccessDenied from "../shared/AccessDenied";
+import { ErrorState, StateRegion } from "../shared/states";
 import ConnectionHealthPanel from "./ConnectionHealthPanel";
 import ConnectionHealthSettingsCard from "./ConnectionHealthSettingsCard";
 import { useConnectionHealth } from "./useConnectionHealth";
@@ -910,25 +911,36 @@ export default function IntegrationsPage({
               refreshKey={accountingProvidersRefreshKey}
             />
           )}
-          {activeTab === "accounting" &&
-            !isOrgScoped &&
-            selectedAccountingProvider &&
-            (!canReadAccounting ? (
-              <AccessDenied testId={`accounting-${selectedAccountingProvider}-denied`} />
-            ) : accountingProviders === null ? (
-              <p
-                className="py-12 text-center text-sm text-muted-foreground"
-                data-testid="accounting-providers-error"
-              >
-                {t("accountingProviders.loadFailed")}
-              </p>
-            ) : selectedProviderVisible ? (
-              <AccountingConnectionPanel
-                key={selectedAccountingProvider}
-                provider={selectedAccountingProvider}
-                onConnectionChanged={() => setAccountingProvidersRefreshKey((k) => k + 1)}
-              />
-            ) : null)}
+          {activeTab === "accounting" && !isOrgScoped && selectedAccountingProvider && (
+            <StateRegion label={t("integrationsPage.accounting")}>
+              {!canReadAccounting ? (
+                <AccessDenied testId={`accounting-${selectedAccountingProvider}-denied`} />
+              ) : accountingProviders === undefined ? (
+                <p
+                  className="py-12 text-center text-sm text-muted-foreground"
+                  data-state-loading=""
+                  data-testid="accounting-providers-loading"
+                >
+                  {t("common:states.loading")}
+                </p>
+              ) : accountingProviders === null ? (
+                <ErrorState
+                  title={t("accountingProviders.loadFailed")}
+                  onRetry={() => {
+                    setAccountingProviders(undefined);
+                    setAccountingProvidersRefreshKey((k) => k + 1);
+                  }}
+                  testId="accounting-providers-error"
+                />
+              ) : selectedProviderVisible ? (
+                <AccountingConnectionPanel
+                  key={selectedAccountingProvider}
+                  provider={selectedAccountingProvider}
+                  onConnectionChanged={() => setAccountingProvidersRefreshKey((k) => k + 1)}
+                />
+              ) : null}
+            </StateRegion>
+          )}
           {activeTab === "accounting" &&
             !isOrgScoped &&
             accountingSubTab === "stripe" && <StripePaymentsIntegration />}

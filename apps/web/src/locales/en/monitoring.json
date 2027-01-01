@@ -50,7 +50,7 @@
       "deleteConfirm": "Delete {{formatted}} monitors? Their alert rules and response automations are removed too.",
       "deleteConfirm_one": "Delete {{formatted}} monitor? Its alert rule and response automation are removed too.",
       "deleteConfirm_other": "Delete {{formatted}} monitors? Their alert rules and response automations are removed too.",
-      "disableTitle_one": "Disable this monitor?",
+      "disableTitle_one": "Disable monitor {{name}}?",
       "disableTitle_other": "Disable {{formatted}} monitors?",
       "disableMessage": "A disabled monitor raises no alerts until it is enabled again.",
       "attached_one": "{{formatted}} of them is attached to configuration policies: its alerts stop on the devices of those policies.",
@@ -66,6 +66,7 @@
     },
     "attachedOne_one": "It is attached to {{formatted}} configuration policy: its alerts stop on the devices of that policy.",
     "attachedOne_other": "It is attached to {{formatted}} configuration policies: its alerts stop on the devices of those policies.",
+    "attachedUnknown": "It could not be checked how many configuration policies it is attached to: its alerts stop on the devices of each of them.",
     "readOnly": "You do not have permission to change monitors.",
     "attachedOne": "It is attached to {{formatted}} configuration policies: its alerts stop on the devices of those policies."
   },
@@ -284,8 +285,7 @@
     },
     "load": {
       "notFound": "This monitor was not found. It may have been deleted.",
-      "noAccess": "You do not have access to this monitor.",
-      "reloadFailed": "The monitor could not be loaded again. Your changes are still in the form."
+      "noAccess": "You do not have access to this monitor."
     },
     "pickers": {
       "scriptsFailed": "The scripts could not be loaded.",

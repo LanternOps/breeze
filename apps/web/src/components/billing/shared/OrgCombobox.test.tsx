@@ -1,4 +1,4 @@
-import { fireEvent, render, screen } from '@testing-library/react';
+import { act, fireEvent, render, screen } from '@testing-library/react';
 import { describe, expect, it, vi } from 'vitest';
 
 import { scrollWithinNearest } from '../../../lib/scrollWithin';
@@ -238,6 +238,30 @@ describe('OrgCombobox', () => {
     const search = screen.getByTestId('partners-search');
     expect(search).toHaveAttribute('placeholder', 'Search partners…');
     expect(search).toHaveAttribute('aria-label', 'Search partners…');
+  });
+});
+
+describe('OrgCombobox, leaving and opening again', () => {
+  it('closes when the focus moves on, and stays open while it moves inside', () => {
+    render(
+      <>
+        <OrgCombobox options={orgs} value="org-1" onSelect={vi.fn()} label="Customer" testId="orgbox" onQueryChange={vi.fn()} onMore={vi.fn()} />
+        <button type="button">Next field</button>
+      </>,
+    );
+    fireEvent.click(screen.getByTestId('orgbox-trigger'));
+    act(() => screen.getByTestId('orgbox-more').focus());
+    expect(screen.getByTestId('orgbox-popover')).toBeInTheDocument();
+    act(() => screen.getByRole('button', { name: 'Next field' }).focus());
+    expect(screen.queryByTestId('orgbox-popover')).not.toBeInTheDocument();
+  });
+
+  it('starts with the text that the parent kept', () => {
+    const onQueryChange = vi.fn();
+    render(<OrgCombobox options={orgs} value="org-1" onSelect={vi.fn()} label="Customer" testId="orgbox" onQueryChange={onQueryChange} initialQuery="bet" />);
+    fireEvent.click(screen.getByTestId('orgbox-trigger'));
+    expect(screen.getByTestId('orgbox-search')).toHaveValue('bet');
+    expect(onQueryChange).toHaveBeenLastCalledWith('bet');
   });
 });
 

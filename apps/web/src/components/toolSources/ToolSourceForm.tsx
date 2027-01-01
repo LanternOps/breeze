@@ -1,4 +1,4 @@
-import { useId, useState, type FormEvent } from 'react';
+import { useEffect, useId, useRef, useState, type FormEvent, type JSX, type ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
 import '@/lib/i18n';
 import { AlertTriangle } from 'lucide-react';
@@ -6,6 +6,8 @@ import { fetchWithAuth, useAuthStore } from '../../stores/auth';
 import { useOrgStore } from '../../stores/orgStore';
 import { useDefaultOwnerScope, type OwnerScope } from '../../hooks/useDefaultOwnerScope';
 import { ActionError, handleActionError } from '../../lib/runAction';
+import { useDiscardGuard } from '../settings/useDiscardGuard';
+import { Dialog } from '../shared/Dialog';
 import { showToast } from '../shared/Toast';
 import { runClientAction } from '../../lib/runClientAction';
 import {
@@ -35,6 +37,27 @@ export function slugFromName(name: string): string {
   return name.toLowerCase().replace(/[^a-z0-9]/g, '').slice(0, 24);
 }
 
+interface Unsaved { dirty: boolean; busy: boolean }
+const NOTHING_UNSAVED: Unsaved = { dirty: false, busy: false };
+
+/** The window around the form. Every way to close it asks first when something was entered. */
+export function ToolSourceDialog({ title, onClose, children }: {
+  title: string;
+  onClose: () => void;
+  children: (form: { onCancel: () => void; onUnsaved: (state: Unsaved) => void }) => ReactNode;
+}): JSX.Element {
+  const [unsaved, setUnsaved] = useState(NOTHING_UNSAVED);
+  const { requestClose, discardDialog } = useDiscardGuard({ ...unsaved, onClose });
+  return (
+    <>
+      <Dialog open onClose={requestClose} title={title}>
+        {children({ onCancel: requestClose, onUnsaved: setUnsaved })}
+      </Dialog>
+      {discardDialog}
+    </>
+  );
+}
+
 /**
  * Create/edit form for a tool source (#5216 W01 PR C).
  *
@@ -49,11 +72,14 @@ export function ToolSourceForm({
   source,
   onSaved,
   onCancel,
+  onUnsaved,
 }: {
   source: ToolSourceDto | null;
   /** `startsDiscovery`: the saved change makes the API read the source's tools again. */
   onSaved: (saved: ToolSourceDto, startsDiscovery: boolean) => void;
   onCancel: () => void;
+  /** For the window around the form: what closing it would lose. */
+  onUnsaved?: (state: Unsaved) => void;
 }) {
   const { t } = useTranslation('toolSources');
   const uid = useId();
@@ -84,6 +110,18 @@ export function ToolSourceForm({
   const ownerScope: OwnerScope = showOwnerScope && !currentOrgId ? 'partner' : chosenScope;
   const [submitting, setSubmitting] = useState(false);
   const [formError, setFormError] = useState<string | null>(null);
+
+  // A slug that only follows the name is not the technician's own text.
+  const entered = JSON.stringify([
+    name, slugTouched ? slug : '', createKind, endpointUrl, specUrl, rateLimit, authKind, chosenScope,
+    Object.values(auth).join(''),
+  ]);
+  const [initial] = useState(entered);
+  const dirty = entered !== initial;
+  const report = useRef(onUnsaved);
+  report.current = onUnsaved;
+  useEffect(() => { report.current?.({ dirty, busy: dirty && submitting }); }, [dirty, submitting]);
+  useEffect(() => () => report.current?.(NOTHING_UNSAVED), []);
 
   const setAuthField = (key: string, value: string) => setAuth((prev) => ({ ...prev, [key]: value }));
   const authValue = (key: string) => auth[key] ?? '';
@@ -416,7 +454,12 @@ export function ToolSourceForm({
       )}
 
       <div className="flex justify-end gap-2">
-        <button type="button" className="h-9 rounded-md border px-3 text-sm" onClick={onCancel}>
+        <button
+          type="button"
+          disabled={dirty && submitting}
+          className="h-9 rounded-md border px-3 text-sm disabled:opacity-50"
+          onClick={onCancel}
+        >
           {t('form.cancel')}
         </button>
         <button

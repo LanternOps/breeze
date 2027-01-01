@@ -1,4 +1,11 @@
+import type { TFunction } from 'i18next';
+import { Trans, useTranslation } from 'react-i18next';
 import { AlertTriangle, Network } from 'lucide-react';
+import { formatDate } from '@/lib/dateTimeFormat';
+import { formatNumber } from '@/lib/i18n/format';
+import { codeLabel } from './serverCodeLabels';
+
+type T = TFunction<'admin'>;
 
 export type OfflineSourceStatus = {
   source: 'snapshot' | 'download' | 'disk' | 'unavailable' | string;
@@ -24,25 +31,7 @@ export type RecordedPromotionBlockers = {
   evaluatedAt: string;
 };
 
-const BLOCKER_LABELS: Record<string, string> = {
-  card_not_settled: 'Card not settled',
-  settled_too_recent: 'Card settled less than 24 hours ago',
-  signup_ip_hosting: 'Signup IP is hosting, VPN or Tor',
-  signup_ip_unclassified: 'Signup IP unclassified',
-  device_on_tor: 'A device enrolled from Tor',
-  device_ip_unclassified: 'A device enrollment IP is unclassified',
-  unresolved_alert: 'Unresolved abuse alert',
-  billing_hold: 'Billing risk hold',
-  billing_hold_unknown: 'Billing risk hold unknown',
-  email_unverified: 'Email not verified',
-  too_young: 'Partner younger than 24 hours',
-};
-
-export function blockerLabel(blocker: string): string {
-  return BLOCKER_LABELS[blocker] ?? blocker;
-}
-
-/** How the stored signup class was produced, for the queue's signup IP cell. */
+/** How the stored signup class was produced, for the page of a signed link. The queue has it translated. */
 export function signupSourceLabel(ipClass: string, source: string | null | undefined): string {
   if (!source) return 'not recorded';
   if (source === 'offline') return ipClass === 'unknown' ? 'offline: nothing found' : 'offline baseline';
@@ -51,15 +40,29 @@ export function signupSourceLabel(ipClass: string, source: string | null | undef
   return source;
 }
 
-const count = (value: number) => value.toLocaleString('en-US');
+type Source = 'tor' | 'hosting' | 'asn';
 
-function sourceText(label: string, status: OfflineSourceStatus, unit: string): string {
-  if (status.source === 'unavailable') return `${label}: unavailable`;
-  const origin = status.source === 'snapshot' ? 'bundled snapshot' : status.source === 'disk' ? 'cached download' : 'downloaded';
-  const date = status.updatedAt ? `, ${status.updatedAt.slice(0, 10)}` : '';
-  const error = status.lastError ? `; last refresh failed: ${status.lastError}` : '';
-  return `${label}: ${count(status.entries)} ${unit} (${origin}${date}${error})`;
+function sourceText(t: T, name: Source, { source: origin, entries, updatedAt, lastError }: OfflineSourceStatus): string {
+  const source = {
+    tor: t('admin.trustQueue.classifier.names.tor'),
+    hosting: t('admin.trustQueue.classifier.names.hosting'),
+    asn: t('admin.trustQueue.classifier.names.asn'),
+  }[name];
+  if (origin === 'unavailable') return t('admin.trustQueue.classifier.unavailable', { source });
+  const number = formatNumber(entries);
+  const counted = {
+    tor: t('admin.trustQueue.classifier.entries.tor', { entries: number }),
+    hosting: t('admin.trustQueue.classifier.entries.hosting', { entries: number }),
+    asn: t('admin.trustQueue.classifier.entries.asn', { entries: number }),
+  }[name];
+  let state = codeLabel(t, 'classifierOrigin', origin);
+  // The sources are dated by day, in UTC.
+  if (updatedAt) state = t('admin.trustQueue.classifier.dated', { origin: state, date: formatDate(updatedAt, { timeZone: 'UTC' }) });
+  if (lastError) state = t('admin.trustQueue.classifier.refreshFailed', { state, error: lastError });
+  return t('admin.trustQueue.classifier.loaded', { source, entries: counted, state });
 }
+
+const BOLD = { strong: <span className="font-medium" /> };
 
 /**
  * Which IP classifier the trust gate is using (#11698). The offline baseline
@@ -68,12 +71,15 @@ function sourceText(label: string, status: OfflineSourceStatus, unit: string): s
  * block auto-promotion. Say so, rather than look healthy.
  */
 export function TrustClassifierBanner({ classifier }: { classifier: TrustQueueClassifier | undefined }) {
+  const { t } = useTranslation('admin');
   if (!classifier) return null;
   if (classifier.active !== 'offline') {
     return (
       <div className="flex items-start gap-2 rounded-lg border bg-card p-4 text-sm" data-testid="trust-queue-classifier">
         <Network className="mt-0.5 h-4 w-4 shrink-0 text-muted-foreground" />
-        <p>IP classification: provider <span className="font-medium">{classifier.active}</span></p>
+        <p>
+          <Trans t={t} i18nKey="admin.trustQueue.classifier.provider" values={{ provider: classifier.active }} components={BOLD} />
+        </p>
       </div>
     );
   }
@@ -86,18 +92,18 @@ export function TrustClassifierBanner({ classifier }: { classifier: TrustQueueCl
         <Network className="mt-0.5 h-4 w-4 shrink-0 text-muted-foreground" />
         <div>
           <p>
-            IP classification: <span className="font-medium">Offline baseline</span> (Tor exits and hosting ASNs; no provider configured)
+            <Trans t={t} i18nKey="admin.trustQueue.classifier.offline" components={BOLD} />
           </p>
           {offline ? (
             <p className="mt-1 text-muted-foreground">
               {[
-                sourceText('Tor exit list', offline.tor, 'addresses'),
-                sourceText('Hosting ASNs', offline.hosting, 'ASNs'),
-                sourceText('ASN database', offline.asn, 'ranges'),
+                sourceText(t, 'tor', offline.tor),
+                sourceText(t, 'hosting', offline.hosting),
+                sourceText(t, 'asn', offline.asn),
               ].join(' · ')}
             </p>
           ) : (
-            <p className="mt-1 text-muted-foreground">No classification has run since the worker started, so no data status is available yet.</p>
+            <p className="mt-1 text-muted-foreground">{t('admin.trustQueue.classifier.noRun')}</p>
           )}
         </div>
       </div>
@@ -105,10 +111,10 @@ export function TrustClassifierBanner({ classifier }: { classifier: TrustQueueCl
         <p className="flex items-start gap-2 text-amber-700 dark:text-amber-400" data-testid="trust-queue-classifier-degraded">
           <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0" />
           {!offline
-            ? 'No status from the classifying worker. Until it reports fresh data, signup IPs stay unclassified and block auto-promotion.'
+            ? t('admin.trustQueue.classifier.degraded.noStatus')
             : offline.asn.source === 'unavailable'
-              ? 'The ASN database is unavailable, so only Tor exits are detected. Other signup IPs stay unclassified and block auto-promotion until it loads.'
-              : 'Offline data is not current (a bundled snapshot or a download past its maximum age). Signup IPs stay unclassified and block auto-promotion until every source refreshes.'}
+              ? t('admin.trustQueue.classifier.degraded.noAsn')
+              : t('admin.trustQueue.classifier.degraded.notCurrent')}
         </p>
       )}
     </div>
