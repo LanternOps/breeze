@@ -1,13 +1,15 @@
 import './setup';
 import { describe, expect, it } from 'vitest';
+import { Hono } from 'hono';
 import { eq } from 'drizzle-orm';
 import { db, withDbAccessContext, withSystemDbAccessContext, type DbAccessContext } from '../../db';
-import { quotes, quoteAcceptances } from '../../db/schema/quotes';
+import { quotes, quoteAcceptances, quoteRecipients } from '../../db/schema/quotes';
 import { invoices } from '../../db/schema/invoices';
 import { createPartner, createOrganization } from './db-utils';
 import { createQuote, addManualLine } from '../../services/quoteService';
 import { sendQuote } from '../../services/quoteLifecycle';
 import { acceptQuote } from '../../services/quoteAcceptService';
+import { quoteRoutes as portalQuoteRoutes } from '../../routes/portal/quotes';
 
 // These exercise the SERVICE layer the portal routes call. The portal middleware
 // (routes/portal/auth.ts) establishes an ORGANIZATION scope with NO partner access
@@ -59,5 +61,57 @@ describe('portal quotes (org-scoped)', () => {
     const ctxB: DbAccessContext = { scope: 'organization', orgId: fx.orgB, accessibleOrgIds: [fx.orgB], accessiblePartnerIds: [], userId: null };
     const visible = await withDbAccessContext(ctxB, () => db.select({ id: quotes.id }).from(quotes).where(eq(quotes.id, fx.quoteA)));
     expect(visible).toHaveLength(0);
+  });
+
+  // Through the real routes, in the org-scoped context the portal auth gives
+  // them: quote_recipients must be readable there, or nobody could ever sign.
+  function portalApp(orgId: string, email: string) {
+    const ctx: DbAccessContext = { scope: 'organization', orgId, accessibleOrgIds: [orgId], accessiblePartnerIds: [], userId: null };
+    const a = new Hono();
+    a.use('*', async (c, next) => {
+      c.set('portalAuth', {
+        user: { id: 'pu1', orgId, email, name: 'Customer', contactId: null, receiveNotifications: true, status: 'active' },
+        token: 't', authMethod: 'bearer', timezone: 'UTC',
+      });
+      return withDbAccessContext(ctx, () => next());
+    });
+    a.route('/portal', portalQuoteRoutes);
+    return a;
+  }
+
+  runDb.each([
+    ['only monthly lines', ['monthly'], false],
+    ['monthly and one-time lines', ['monthly', 'one_time'], true],
+  ] as const)('%s: the page says who may accept, and the acceptance says whether an invoice went out', async (_label, recurrences, issued) => {
+    const fx = await withSystemDbAccessContext(async () => {
+      const partner = await createPartner(); const org = await createOrganization({ partnerId: partner.id });
+      return { partnerId: partner.id, orgId: org.id };
+    });
+    const actor = { userId: null, partnerId: fx.partnerId, accessibleOrgIds: [fx.orgId] };
+    const created = await withSystemDbAccessContext(() => createQuote({ orgId: fx.orgId, currencyCode: 'USD' }, actor));
+    for (const recurrence of recurrences) {
+      await withSystemDbAccessContext(() => addManualLine(created.id, { sourceType: 'manual', description: recurrence, quantity: 1, unitPrice: 100, taxable: false, customerVisible: true, recurrence } as any, actor));
+    }
+    await withSystemDbAccessContext(() => sendQuote(created.id, actor));
+    await withSystemDbAccessContext(() => db.insert(quoteRecipients).values({ quoteId: created.id, orgId: fx.orgId, email: 'buyer@example.com' }));
+    const url = `/portal/quotes/${created.id}`;
+    const accept = { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ signerName: 'Customer' }) };
+
+    const colleague = portalApp(fx.orgId, 'colleague@example.com');
+    const colleaguePage = await colleague.request(url);
+    expect(colleaguePage.status).toBe(200);
+    expect((await colleaguePage.json()).data.canAccept).toBe(false);
+    expect((await colleague.request(`${url}/accept`, accept)).status).toBe(403);
+
+    const buyer = portalApp(fx.orgId, 'Buyer@Example.com');
+    expect((await (await buyer.request(url)).json()).data.canAccept).toBe(true);
+    const accepted = await buyer.request(`${url}/accept`, accept);
+    expect(accepted.status).toBe(200);
+    const { data } = await accepted.json();
+    expect(data).toMatchObject({ status: 'converted', invoiceIssued: issued });
+
+    // What the flag stands for: whether the customer can open that invoice.
+    const [invoice] = await withSystemDbAccessContext(() => db.select({ status: invoices.status }).from(invoices).where(eq(invoices.id, data.invoiceId)));
+    expect(invoice!.status).toBe(issued ? 'sent' : 'draft');
   });
 });
