@@ -16,3 +16,15 @@ export function formatSkipReason(message: string, formatTimestamp: (iso: string)
 export function truncateErrorSummary(message: string): string {
   return message.length > 60 ? `${message.slice(0, 57)}...` : message;
 }
+
+/**
+ * A run that the agent's own update or restart ended. It is stored as failed,
+ * but nothing is wrong and the next run continues it, so every row and banner
+ * shows it as neutral "Interrupted", like its badge (#14315).
+ */
+export function isInterruptedBackup(job: { status?: string | null; failureCause?: string | null } | null | undefined): boolean {
+  return job?.status === 'failed' && job.failureCause === 'agent_restarted';
+}
+
+/** The status chip of such a run. */
+export const INTERRUPTED_STATUS_CLASS = 'text-muted-foreground bg-muted';

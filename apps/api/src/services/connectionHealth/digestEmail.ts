@@ -34,6 +34,7 @@ export const DIGEST_CONDITION_LABELS: Readonly<Record<string, string>> = {
   verification_failed: 'Verification failed',
   destination_access_denied: 'Destination refused access',
   destination_not_found: 'Destination not found',
+  destination_refusing: 'Destination refused access or not found',
   destination_failing: 'Destination failing',
 };
 

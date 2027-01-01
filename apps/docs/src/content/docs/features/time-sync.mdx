@@ -35,6 +35,7 @@ Critical findings take precedence over warnings. Information findings, including
 | `sync_disabled` | Synchronization type is NoSync or the Windows Time service is disabled. Enable Windows Time and select a suitable source. |
 | `sync_stale` | The last successful synchronization exceeds the greater of three poll intervals or 24 hours, or Windows reports stale synchronization. Check the source and synchronize again. If no interval is reported, the fallback poll interval is seven days. |
 | `correction_refused` | Windows refused a time correction. Correct the large clock difference manually or resynchronize using the appropriate Windows administration tools. |
+| `clock_offset` | The device's clock is more than two minutes away from the Breeze server's. The finding shows the difference as hours, minutes and seconds: `+00:12:34` is ahead, `-00:12:34` is behind. A report can be up to a minute old when it arrives, so a clock that is behind is reported from three minutes on. Correct the date and time, then synchronize again. |
 | `timezone_mismatch` | The device's Windows timezone differs from its expected timezone and automatic timezone is not on. Review the site timezone and the device timezone. This is information, not a synchronization-health warning. |
 
 A disabled service suppresses the separate stale-sync finding. Group Policy management suppresses the domain-hierarchy recommendation; this page does not change Group Policy or device configuration.
@@ -58,6 +59,8 @@ Attach a monitor to a configuration policy to enable its evaluation for that pol
 | Time sync stale or disabled | `time_sync_stale` | Medium | Stale synchronization or synchronization disabled |
 | Timezone mismatch | `timezone_mismatch` | Low | Reported timezone differs from the expected timezone while automatic timezone is not on |
 
+The `clock_offset` finding is not part of a built-in monitor. To be alerted, create a time sync monitor and select **Device clock is wrong**.
+
 Each default requires two consecutive accepted snapshots. Alert sweeps do not count as
 new observations. A rejected duplicate does not advance the counters. You can override
 the required count from 1 to 10 in the monitor attachment.
@@ -78,6 +81,11 @@ display name or hostname, and select a column heading to sort by device, organiz
 role, time source or last report; select it again to turn the order round. Devices without a
 value, and devices with unknown health, stand last in both directions.
 
+**Columns** chooses which columns the list shows and in which order; the choice is saved with your
+account. The menu at the end of a row offers the actions of that device, as its own page does.
+Most of them work without leaving the report; **Remote Tools** and **Deploy software** open
+their own pages.
+
 Removed devices are left out of the list, the domains, the numbers and both exports. Turn on
 **Show removed devices** to include them. They are marked **Removed** in the list, and you
 cannot select them, because a removed device takes no commands.
@@ -90,6 +98,14 @@ organizations is two rows. The time source is read from the domain's PDC emulato
 missing-PDC warning means no PDC is present in your accessible inventory; it may be
 unenrolled, outside your access or removed. The PDC is looked up without the search and the health,
 finding, role and site filters.
+
+Integrations read the list at `GET /time-status`. To ask about certain devices, send
+`deviceIds`: 1 to 100 different device ids, separated by commas, together with any other
+filter. The usual page size of 50 still applies, so send `limit=100` with a long list. An id
+that is on no page is not in the list, or is outside your access; the answer does not say
+which. `deviceId` takes one device, and the two cannot be sent together. The CSV exports and
+`GET /time-status/domains` do not take `deviceIds`. With `deviceIds` the PDC in
+`domains` is still looked up among all devices you may see; with `deviceId` only that device counts.
 
 **Export current CSV** includes all matching devices, not just the visible page,
 in the order of the list.
@@ -173,7 +189,8 @@ In a Windows device's **Info → Time** section:
 The fleet **Reports → Time Sync** page can resync selected devices or set each
 selected device to its own expected timezone. Tick the devices in the list; the
 selection holds over more than one page and is cleared when the search or a filter changes or
-when you select **Refresh**, because the list can then hold other devices. Both
+when you select **Refresh**, because the list can then hold other devices. A device that is moved
+to another organization is unticked, and no command goes to it. Both
 commands take up to 500 devices at once, and **Set selected devices to their
 expected timezone** asks first, with the number of devices. The outcome list keeps a
 separate result for every selected device, including skipped and failed ones.

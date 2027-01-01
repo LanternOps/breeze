@@ -9,10 +9,12 @@
 import { and, eq, inArray, sql, desc, type SQL } from 'drizzle-orm';
 import type { PgColumn } from 'drizzle-orm/pg-core';
 import { db } from '../db';
-import { devices, sites, softwareInventory, softwarePolicies } from '../db/schema';
-import type { SoftwarePolicyStatusFilter } from '@breeze/shared';
+import { deviceSoftwareInventoryState, devices, sites, softwareInventory, softwarePolicies } from '../db/schema';
+import { inventoryStateJoin, softwareLastSeen } from './softwareInventoryFreshness';
+import { SOFTWARE_RULE_LISTS, type SoftwarePolicyStatusFilter } from '@breeze/shared';
 import type { AuthContext } from '../middleware/auth';
 import { canAccessSite, type UserPermissions } from './permissions';
+import { foldRuleNameSql, matchesWildcardSql, trimSql, wildcardLikeSql, wildcardRegexSql } from './softwareRuleNameMatchSql';
 import { escapeLike } from '../utils/sql';
 import { notParkedDeviceCondition } from './unassignedPool/selectorPredicate';
 
@@ -114,16 +116,18 @@ export type InventoryTitleFilterParams = {
 export type InventoryTitleFilter = {
   kind: 'filter';
   /**
-   * Two CTE definitions for a WITH list: `policy_rule` (one row per rule of
-   * every policy the caller's badge reads) and `policy_title_status` (one row
+   * Three CTE definitions for a WITH list: `policy_rule` (one row per rule of
+   * every policy the caller's badge reads), `policy_title_status` (one row
    * per title key: `name_key`, `vendor_key`, `policy_status`,
-   * `allowed_required`).
+   * `allowed_required`) and `wider_denial` (the denials of more than one key).
    */
   policyStatusCtes: SQL;
   /** WHERE over `software_inventory INNER JOIN devices` (never empty). */
   inventoryWhere: SQL;
-  /** WHERE over `titles t LEFT JOIN policy_title_status ps` (`TRUE` when unfiltered). */
+  /** WHERE over `titles t` with `titleStatusJoin` (`TRUE` when unfiltered). */
   statusPredicate: SQL;
+  /** False when every status is wanted: no row then depends on `titleStatusJoin`. */
+  statusFiltered: boolean;
 };
 
 /** No title can match (an empty site allowlist): answer empty without a read. */
@@ -137,15 +141,21 @@ const ALL_POLICY_STATUSES: readonly SoftwarePolicyStatusFilter[] = ['no_policy',
  * partner caller, the partner-wide (org_id NULL) policies of its partner
  * (#2126); RLS governs the rest and hides partner rows from org tokens.
  *
+ * A rule of a blocklist's `software` or an allowlist's `denied` reads blocked,
+ * one of an allowlist's `software` or a blocklist's `approved` reads allowed.
+ *
  * The key is `LOWER(name)` + `LOWER(COALESCE(vendor, ''))`, so a rule without
- * a vendor matches only titles whose vendor is null or empty, as before.
+ * a vendor has the key of the titles whose vendor is null or empty.
  * Several rules on one key collapse to one row: blocked wins over allowed,
- * allowed over audit. In an "All Orgs" aggregate this still folds every
+ * allowed over audit. A denial that is wider than one key (`wider_denial`: a
+ * wildcard, or no vendor) marks every title that it covers, by the evaluator's
+ * own match, in titleStatusJoin; one with a version or a catalog limit does
+ * not, because it does not deny the whole row. In an "All Orgs" aggregate this still folds every
  * reachable org onto one row (a display approximation, never a cross-tenant
  * read). `allowed_required` is true when the title reads allowed and at least
  * one allowlist rule for the key lacks `permittedOnly: true` (#7947).
  *
- * The jsonb is guarded: a policy whose `rules->'software'` is not an array
+ * The jsonb is guarded: a list that is not an array
  * contributes nothing (jsonb_array_elements would raise on it), and so does
  * an element that is not an object with a string name.
  */
@@ -158,18 +168,28 @@ function policyStatusCtes(auth: AuthContext, orgFilter: SQL | undefined): SQL {
         : orgFilter
     );
   }
-  const software = sql`${softwarePolicies.rules}->'software'`;
+  const lists = sql.join(SOFTWARE_RULE_LISTS.map((list) => sql`(${sql.raw(`'${list}'`)}, ${softwarePolicies.rules}->${sql.raw(`'${list}'`)})`), sql`, `);
+  const blank = (key: 'minVersion' | 'maxVersion' | 'catalogId') => sql`COALESCE(${trimSql(sql`rule->>${sql.raw(`'${key}'`)}`)}, '') = ''`;
   return sql`policy_rule AS (
       SELECT
         LOWER(rule->>'name') AS name_key,
         LOWER(COALESCE(rule->>'vendor', '')) AS vendor_key,
-        ${softwarePolicies.mode}::text AS mode,
-        COALESCE(rule->'permittedOnly' = 'true'::jsonb, false) AS permitted_only
+        CASE
+          WHEN ${softwarePolicies.mode} = 'audit' THEN 'audit'
+          WHEN (${softwarePolicies.mode} = 'blocklist') = (stored.list = 'software') THEN 'blocked'
+          ELSE 'allowed'
+        END AS answer,
+        stored.list = 'software' AND NOT COALESCE(rule->'permittedOnly' = 'true'::jsonb, false) AS required,
+        rule
       FROM ${softwarePolicies}
+      CROSS JOIN LATERAL (VALUES ${lists}) AS stored(list, items)
       CROSS JOIN LATERAL jsonb_array_elements(
-        CASE WHEN jsonb_typeof(${software}) = 'array' THEN ${software} ELSE '[]'::jsonb END
+        CASE WHEN jsonb_typeof(stored.items) = 'array' THEN stored.items ELSE '[]'::jsonb END
       ) AS rule
       WHERE ${and(...policyConditions)}
+        AND (stored.list = 'software'
+          OR (stored.list = 'approved' AND ${softwarePolicies.mode} = 'blocklist')
+          OR (stored.list = 'denied' AND ${softwarePolicies.mode} = 'allowlist'))
         AND jsonb_typeof(rule) = 'object'
         AND jsonb_typeof(rule->'name') = 'string'
     ),
@@ -177,22 +197,34 @@ function policyStatusCtes(auth: AuthContext, orgFilter: SQL | undefined): SQL {
       SELECT
         r.name_key,
         r.vendor_key,
-        CASE WHEN bool_or(r.mode = 'blocklist') THEN 'blocked'
-             WHEN bool_or(r.mode = 'allowlist') THEN 'allowed'
+        CASE WHEN bool_or(r.answer = 'blocked') THEN 'blocked'
+             WHEN bool_or(r.answer = 'allowed') THEN 'allowed'
              ELSE 'audit' END AS policy_status,
-        CASE WHEN bool_or(r.mode = 'blocklist') THEN false
-             ELSE bool_or(r.mode = 'allowlist' AND NOT r.permitted_only) END AS allowed_required
+        CASE WHEN bool_or(r.answer = 'blocked') THEN false
+             ELSE bool_or(r.answer = 'allowed' AND r.required) END AS allowed_required
       FROM policy_rule r
       GROUP BY r.name_key, r.vendor_key
+    ),
+    wider_denial AS MATERIALIZED (
+      SELECT w.name, w.vendor_key, w.wildcard, ${wildcardLikeSql(sql`w.name`)} AS name_like, ${wildcardRegexSql(sql`w.name`)} AS name_regex
+      FROM (
+        SELECT DISTINCT
+          ${foldRuleNameSql(trimSql(sql`rule->>'name'`))} AS name,
+          LOWER(${trimSql(sql`COALESCE(rule->>'vendor', '')`)}) AS vendor_key,
+          (strpos(rule->>'name', '*') > 0 AND rule->'literalName' IS DISTINCT FROM 'true'::jsonb) AS wildcard
+        FROM policy_rule
+        WHERE answer = 'blocked' AND ${blank('minVersion')} AND ${blank('maxVersion')} AND ${blank('catalogId')}
+      ) w
+      WHERE w.name <> '' AND (w.wildcard OR w.vendor_key = '')
     )`;
 }
 
-/** `ps.*` predicate for the requested statuses; `no_policy` = no status row. */
-function policyStatusPredicate(requested: readonly SoftwarePolicyStatusFilter[] | undefined): SQL {
+/** `ps.*` predicate for the requested statuses; `no_policy` = no status. Null: every status. */
+function policyStatusPredicate(requested: readonly SoftwarePolicyStatusFilter[] | undefined): SQL | null {
   const wanted = new Set(requested ?? []);
-  if (wanted.size === 0 || ALL_POLICY_STATUSES.every((status) => wanted.has(status))) return sql`TRUE`;
+  if (wanted.size === 0 || ALL_POLICY_STATUSES.every((status) => wanted.has(status))) return null;
   const parts: SQL[] = [];
-  if (wanted.has('no_policy')) parts.push(sql`ps.name_key IS NULL`);
+  if (wanted.has('no_policy')) parts.push(sql`ps.policy_status IS NULL`);
   const listed = ALL_POLICY_STATUSES.filter((status) => status !== 'no_policy' && wanted.has(status));
   if (listed.length > 0) {
     parts.push(sql`ps.policy_status IN (${sql.join(listed.map((status) => sql`${status}`), sql`, `)})`);
@@ -240,19 +272,21 @@ export async function buildInventoryTitleFilter(
     conditions.push(sql`LOWER(COALESCE(${softwareInventory.vendor}, '')) LIKE LOWER(${'%' + escaped + '%'})`);
   }
 
+  const statusPredicate = policyStatusPredicate(params.policyStatus);
   return {
     kind: 'filter',
     policyStatusCtes: policyStatusCtes(auth, orgScope.applyTo(softwarePolicies.orgId)),
     inventoryWhere: and(...conditions) ?? sql`TRUE`,
-    statusPredicate: policyStatusPredicate(params.policyStatus),
+    statusPredicate: statusPredicate ?? sql`TRUE`,
+    statusFiltered: statusPredicate !== null,
   };
 }
 
 /**
- * `WITH policy_rule, policy_title_status, titles`: `titles` holds one row per
- * title key (`name_key`, `vendor_key`, the GROUP BY expressions) plus the
- * given aggregate columns. Callers select `FROM titles t` and LEFT JOIN
- * `policy_title_status ps` with `titleStatusJoin`.
+ * `WITH policy_rule, policy_title_status, wider_denial, titles`: `titles` holds
+ * one row per title key (`name_key`, `vendor_key`, the GROUP BY expressions)
+ * plus a spelling of the name as reported (`raw_name`) and the given aggregate
+ * columns. Callers select `FROM titles t` and join `titleStatusJoin`.
  */
 export function withTitles(filter: InventoryTitleFilter, aggregates: SQL): SQL {
   return sql`WITH ${filter.policyStatusCtes},
@@ -260,15 +294,36 @@ export function withTitles(filter: InventoryTitleFilter, aggregates: SQL): SQL {
       SELECT
         LOWER(${softwareInventory.name}) AS name_key,
         LOWER(COALESCE(${softwareInventory.vendor}, '')) AS vendor_key,
+        MIN(${softwareInventory.name}) AS raw_name,
         ${aggregates}
       FROM ${softwareInventory}
       INNER JOIN ${devices} ON ${softwareInventory.deviceId} = ${devices.id}
+      LEFT JOIN ${deviceSoftwareInventoryState} ON ${inventoryStateJoin()}
       WHERE ${filter.inventoryWhere}
       GROUP BY name_key, vendor_key
     )`;
 }
 
-export const titleStatusJoin = sql`LEFT JOIN policy_title_status ps ON ps.name_key = t.name_key AND ps.vendor_key = t.vendor_key`;
+/**
+ * `ps.policy_status` (null: no policy) and `ps.allowed_required` of `titles t`.
+ * The two OFFSET 0 keep the folded name and the wider match at one evaluation
+ * for each title, however often they are read. No wider denial: nothing to match.
+ */
+export const titleStatusJoin = sql`LEFT JOIN policy_title_status own ON own.name_key = t.name_key AND own.vendor_key = t.vendor_key
+    CROSS JOIN LATERAL (
+      SELECT ${foldRuleNameSql(sql`t.raw_name`)} AS name, ${trimSql(sql`t.vendor_key`)} AS vendor OFFSET 0
+    ) f
+    CROSS JOIN LATERAL (
+      SELECT CASE WHEN c.denied THEN 'blocked' ELSE own.policy_status END AS policy_status,
+             (NOT c.denied AND COALESCE(own.allowed_required, false)) AS allowed_required
+      FROM (SELECT own.policy_status IS NOT DISTINCT FROM 'blocked'
+        OR f.name IN (SELECT w.name FROM wider_denial w WHERE NOT w.wildcard)
+        OR EXISTS (
+          SELECT 1 FROM wider_denial w
+          WHERE w.wildcard AND (w.vendor_key = '' OR w.vendor_key = f.vendor)
+            AND ${matchesWildcardSql(sql`f.name`, sql`w.name_like`, sql`w.name_regex`)}
+        ) AS denied OFFSET 0) c
+    ) ps`;
 
 export type InventoryTitleKeyRow = {
   name: string;
@@ -290,7 +345,7 @@ export async function selectInventoryTitleKeys(
 ): Promise<InventoryTitleKeyRow[]> {
   const rows = await db.execute(sql`
     ${withTitles(filter, sql`MIN(${softwareInventory.name}) AS name, MIN(${softwareInventory.vendor}) AS vendor`)}
-    SELECT t.name, t.vendor, ps.policy_status AS policy_status, COALESCE(ps.allowed_required, false) AS allowed_required
+    SELECT t.name, t.vendor, ps.policy_status AS policy_status, ps.allowed_required AS allowed_required
     FROM titles t
     ${titleStatusJoin}
     WHERE ${filter.statusPredicate}
@@ -327,7 +382,7 @@ export async function listInventory(params: InventoryTitleFilterParams & {
   const countResult = await db.execute(sql`
     ${withTitles(filter, sql`1 AS one`)}
     SELECT COUNT(*) AS total FROM titles t
-    ${titleStatusJoin}
+    ${filter.statusFiltered ? titleStatusJoin : sql``}
     WHERE ${filter.statusPredicate}
   `);
   const total = Number((countResult[0] as { total: string } | undefined)?.total ?? 0);
@@ -341,24 +396,27 @@ export async function listInventory(params: InventoryTitleFilterParams & {
 
   // The key columns break ties in the sort's direction, so equal device
   // counts (or names) never repeat or drop a title across pages.
+  const order = sql`ORDER BY ${sortColumn} ${orderDir}, t.name_key ${orderDir}, t.vendor_key ${orderDir}`;
+  const page = sql`LIMIT ${limit} OFFSET ${offset}`;
+  // Without a status filter the page is taken first, so the status is read for its rows only.
   const rows = await db.execute(sql`
     ${withTitles(filter, sql`
       MIN(${softwareInventory.name}) AS name,
       MIN(${softwareInventory.vendor}) AS vendor,
       COUNT(DISTINCT ${softwareInventory.deviceId}) AS device_count,
-      MIN(${softwareInventory.lastSeen}) AS first_seen,
-      MAX(${softwareInventory.lastSeen}) AS last_seen,
+      MIN(${softwareLastSeen()}) AS first_seen,
+      MAX(${softwareLastSeen()}) AS last_seen,
       jsonb_agg(DISTINCT jsonb_build_object('version', ${softwareInventory.version}, 'device_id', ${softwareInventory.deviceId}))
         FILTER (WHERE ${softwareInventory.version} IS NOT NULL) AS version_data`)}
     SELECT
       t.name, t.vendor, t.device_count, t.first_seen, t.last_seen, t.version_data,
       ps.policy_status AS policy_status,
-      COALESCE(ps.allowed_required, false) AS allowed_required
-    FROM titles t
+      ps.allowed_required AS allowed_required
+    FROM ${filter.statusFiltered ? sql`titles t` : sql`(SELECT * FROM titles t ${order} ${page}) t`}
     ${titleStatusJoin}
     WHERE ${filter.statusPredicate}
-    ORDER BY ${sortColumn} ${orderDir}, t.name_key ${orderDir}, t.vendor_key ${orderDir}
-    LIMIT ${limit} OFFSET ${offset}
+    ${order}
+    ${filter.statusFiltered ? page : sql``}
   `);
 
   const data = (rows as unknown as Array<{
@@ -511,12 +569,13 @@ export async function listInventoryDevices(params: {
       osType: devices.osType,
       osVersion: devices.osVersion,
       version: softwareInventory.version,
-      lastSeen: softwareInventory.lastSeen,
+      lastSeen: softwareLastSeen(),
     })
     .from(softwareInventory)
     .innerJoin(devices, eq(softwareInventory.deviceId, devices.id))
+    .leftJoin(deviceSoftwareInventoryState, inventoryStateJoin())
     .where(whereClause)
-    .orderBy(desc(softwareInventory.lastSeen), desc(softwareInventory.id))
+    .orderBy(desc(softwareLastSeen()), desc(softwareInventory.id))
     .limit(limit)
     .offset(offset);
 

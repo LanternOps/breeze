@@ -17,11 +17,13 @@ vi.mock('../services/api', () => ({
 
 const auth = {
   clearAuthData: vi.fn(),
+  readNativeAuthBinding: vi.fn(async () => null),
   storeToken: vi.fn(),
   storeUser: vi.fn(),
 };
 vi.mock('../services/auth', () => ({
   clearAuthData: (...a: unknown[]) => auth.clearAuthData(...a),
+  readNativeAuthBinding: () => auth.readNativeAuthBinding(),
   storeToken: (...a: unknown[]) => auth.storeToken(...a),
   storeUser: (...a: unknown[]) => auth.storeUser(...a),
 }));
@@ -201,7 +203,9 @@ describe('logoutAsync', () => {
     const logoutRequest = store.dispatch(logoutAsync());
     await vi.waitFor(() => expect(api.logout).toHaveBeenCalledTimes(1));
 
-    expect(auth.clearAuthData).toHaveBeenCalledTimes(1);
+    expect(api.logout).toHaveBeenCalledWith(expect.objectContaining({ nativeBinding: expect.any(Promise) }));
+    // The wipe waits for the binding read, never for the server.
+    await vi.waitFor(() => expect(auth.clearAuthData).toHaveBeenCalledTimes(1));
     releaseLogout();
     await logoutRequest;
   });
@@ -217,6 +221,8 @@ describe('logoutAsync', () => {
     releaseLogin({ kind: 'success', token: 'stale-token', user: fakeUser, registerGrant: null });
     await staleLogin;
 
+    // The server hears about it too, with the binding of the ended session.
+    expect(api.logout).toHaveBeenCalledWith(expect.objectContaining({ nativeBinding: expect.any(Promise) }));
     expect(auth.storeToken).not.toHaveBeenCalled();
     expect(auth.clearAuthData).toHaveBeenCalledTimes(1);
   });

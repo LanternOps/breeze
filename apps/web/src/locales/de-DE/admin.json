@@ -2,25 +2,16 @@
   "admin": {
     "accountDeletionRequestDetail": {
       "back": "Zurück zu den Löschanträgen",
-      "retry": "Erneut versuchen",
-      "errors": {
-        "network": "Netzwerkfehler",
-        "requestFailed": "Anfrage fehlgeschlagen ({{status}})"
-      },
+      "object": "Kontolöschantrag",
       "toast": {
-        "emailMismatch": "Die eingegebene E-Mail-Adresse stimmt nicht überein.",
-        "rejectNoteRequired": "Für die Ablehnung ist eine Anmerkung erforderlich.",
-        "actionFailed": "Aktion fehlgeschlagen ({{status}})",
+        "actionFailed": "Aktion fehlgeschlagen",
         "approved": "Antrag genehmigt und zur Verarbeitung eingereiht.",
-        "rejected": "Antrag abgelehnt. Der Benutzer wurde benachrichtigt."
+        "rejected": "Antrag abgelehnt. Der Benutzer wurde benachrichtigt.",
+        "notWaiting": "Ihre Entscheidung wurde nicht gespeichert: Dieser Antrag wartet nicht mehr auf eine Entscheidung. Status: {{status}}.",
+        "gone": "Ihre Entscheidung wurde nicht gespeichert: Dieser Antrag existiert nicht mehr."
       },
       "unauthorized": {
-        "title": "Nicht zulässig",
         "description": "Sie sind nicht berechtigt, diesen Antrag zu prüfen."
-      },
-      "notFound": {
-        "title": "Antrag nicht gefunden",
-        "description": "Der Antrag wurde möglicherweise entfernt oder ist in Ihrem Mandanten nicht vorhanden."
       },
       "header": {
         "title": "Kontolöschantrag",
@@ -35,7 +26,6 @@
       },
       "request": {
         "title": "Antragsdetails",
-        "status": "Status",
         "requested": "Beantragt",
         "processBy": "Zu verarbeiten bis",
         "processed": "Verarbeitet",
@@ -51,7 +41,8 @@
       },
       "actions": {
         "reject": "Ablehnen",
-        "approveAndQueue": "Genehmigen und zur Verarbeitung einreihen"
+        "approveAndQueue": "Genehmigen und zur Verarbeitung einreihen",
+        "noUser": "Der Benutzer dieses Antrags existiert nicht mehr."
       },
       "processedNotice": {
         "processing": "Genehmigt und zur Verarbeitung eingereiht.",
@@ -62,7 +53,6 @@
       "confirm": {
         "approveTitle": "Löschung genehmigen?",
         "rejectTitle": "Löschung ablehnen?",
-        "close": "Schließen",
         "approveDescription": "Durch die Genehmigung wird dieses Konto zur Löschung eingereiht. Die eigentliche Löschung erfolgt außerhalb der Benutzeroberfläche; sobald der Antrag dort verarbeitet wird, kann die Aktion über die Benutzeroberfläche nicht mehr rückgängig gemacht werden.",
         "rejectDescription": "Durch die Ablehnung wird der Antrag abgebrochen. Der Benutzer erhält Ihre Anmerkung mit der Begründung der Ablehnung per E-Mail.",
         "emailLabel": "Zur Bestätigung E-Mail-Adresse des Benutzers eingeben",
@@ -70,9 +60,6 @@
         "optionalSuffix": "(optional)",
         "approvePlaceholder": "Optionaler interner Kontext für das Auditprotokoll…",
         "rejectPlaceholder": "Begründung der Ablehnung; diese wird dem Benutzer per E-Mail gesendet.",
-        "cancel": "Abbrechen",
-        "approving": "Wird genehmigt…",
-        "rejecting": "Wird abgelehnt…",
         "approve": "Genehmigen",
         "reject": "Ablehnen"
       }
@@ -134,10 +121,9 @@
         "requestFailed": "Anfrage fehlgeschlagen ({{status}})"
       },
       "toast": {
-        "reasonRequired": "Eine Begründung ist erforderlich.",
-        "blockFailed": "Sperren fehlgeschlagen ({{status}})",
+        "blockFailed": "Sperren fehlgeschlagen",
         "blocked": "{{name}} wurde für die Organisation gesperrt. Benutzer werden innerhalb der Token-TTL (≤15 min) abgemeldet.",
-        "unblockFailed": "Entsperren fehlgeschlagen ({{status}})",
+        "unblockFailed": "Entsperren fehlgeschlagen",
         "unblocked": "{{name}} wurde entsperrt. Benutzer müssen die App erneut autorisieren, bevor wieder Token ausgestellt werden."
       },
       "unauthorized": {
@@ -169,7 +155,6 @@
       },
       "blockDialog": {
         "title": "{{name}} sperren?",
-        "close": "Schließen",
         "descriptionPrefix": "Dadurch wird",
         "descriptionMiddle": "für alle Benutzer in",
         "descriptionSuffix": "Alle aktiven Berechtigungen und Refresh-Token werden sofort widerrufen. Benutzer werden innerhalb der Access-Token-TTL (~15 min) abgemeldet. Eine erneute Autorisierung ist erst nach der Entsperrung möglich.",
@@ -178,26 +163,19 @@
         "authorizedUsers_other": "derzeit autorisierte Benutzer verlieren den Zugriff in dieser App.",
         "reason": "Begründung",
         "reasonPlaceholder": "Risikoprüfung des Anbieters, Verdacht auf Kompromittierung, Richtlinienänderung…",
-        "cancel": "Abbrechen",
-        "blocking": "Wird gesperrt…",
         "blockOrgWide": "Organisationsweit sperren"
       },
       "unblockDialog": {
         "title": "{{name}} entsperren?",
-        "close": "Schließen",
         "descriptionPrefix": "Benutzer in dieser Organisation können",
         "descriptionSuffix": "wieder autorisieren. Bestehende Berechtigungen bleiben widerrufen; jeder Benutzer muss sich über den OAuth-Ablauf neu anmelden.",
-        "cancel": "Abbrechen",
-        "unblocking": "Wird entsperrt…",
         "unblock": "Entsperren"
       }
     },
     "quarantinedDevices": {
       "title": "Geräte in Quarantäne",
       "description": "Geräte, die aufgrund abgelaufener oder ungültiger mTLS-Zertifikate unter Quarantäne gestellt wurden. Genehmigen Sie sie, um Zertifikate neu auszustellen, oder lehnen Sie sie zur Außerbetriebnahme ab.",
-      "loading": "Geräte in Quarantäne werden geladen...",
       "refresh": "Aktualisieren",
-      "retry": "Erneut versuchen",
       "success": {
         "approve": "{{hostname}} genehmigt.",
         "approveNoName": "Gerät genehmigt.",
@@ -205,8 +183,6 @@
         "denyNoName": "Gerät abgelehnt."
       },
       "errors": {
-        "fetch": "Geräte in Quarantäne konnten nicht abgerufen werden",
-        "generic": "Ein Fehler ist aufgetreten",
         "approve": "Gerät konnte nicht genehmigt werden",
         "deny": "Gerät konnte nicht abgelehnt werden"
       },
@@ -215,20 +191,14 @@
         "description": "Alle Geräte verfügen über gültige mTLS-Zertifikate. Geräte mit abgelaufenen oder widerrufenen Zertifikaten werden hier zur Prüfung angezeigt."
       },
       "table": {
-        "hostname": "Hostname",
         "agentId": "Agent-ID",
-        "os": "Betriebssystem",
         "quarantinedAt": "Unter Quarantäne gestellt am",
-        "reason": "Begründung",
-        "actions": "Aktionen"
+        "reason": "Begründung"
       },
       "actions": {
         "approve": "Genehmigen",
         "deny": "Ablehnen"
       },
-      "count": "{{count}} Gerät in Quarantäne",
-      "count_one": "{{count}} Gerät in Quarantäne",
-      "count_other": "{{count}} Geräte in Quarantäne",
       "denyDialog": {
         "title": "Gerät ablehnen",
         "descriptionPrefix": "Soll dieses Gerät wirklich abgelehnt werden:",
@@ -247,23 +217,29 @@
       "searchPlaceholder": "Nach Name, Anbieter oder winget-ID suchen…",
       "breezeTestedOnly": "Nur von Breeze getestet",
       "breezeTested": "Von Breeze getestet",
+      "filterUnsupported": "Diese Liste lässt sich nur nach „Von Breeze getestet“ filtern.",
       "dismiss": "Schließen",
-      "loading": "Katalog wird geladen…",
-      "empty": "Keine Katalogeinträge entsprechen den aktuellen Filtern.",
-      "confirmDelete": "„{{name}}“ aus dem Katalog löschen?",
+      "object": "Katalogeinträge",
+      "empty": "Der Katalog hat noch keine Einträge.",
+      "sortNotHere": "Der Katalog ist immer nach Anbieter und dann nach Paket sortiert.",
+      "deleteDialog": {
+        "title": "{{name}} aus dem Katalog löschen?",
+        "message": "{{name}} ({{packageId}}) wird für alle Kunden auf diesem Server entfernt. Patches dafür verlieren den Namen und den Schweregrad aus diesem Eintrag."
+      },
       "errors": {
         "load": "Katalog konnte nicht geladen werden",
-        "queueTestStatus": "Test konnte nicht eingereiht werden ({{status}})",
         "queueTest": "Test konnte nicht eingereiht werden",
-        "deleteEntry": "Eintrag konnte nicht gelöscht werden",
-        "delete": "Löschen fehlgeschlagen"
+        "deleteEntry": "Eintrag konnte nicht gelöscht werden"
       },
       "notice": {
         "testComplete": "Test abgeschlossen — {{summary}}",
-        "testQueued": "Test für {{name}} eingereiht. Ergebnis wird abgefragt…"
+        "testQueued": "Test für {{name}} eingereiht. Ergebnis wird abgefragt…",
+        "deleted": "{{name}} wurde aus dem Katalog gelöscht."
       },
-      "prompt": {
-        "runSmokeTest": "Für welche Version soll der Smoke-Test für {{name}} ausgeführt werden?"
+      "testDialog": {
+        "title": "Smoke-Test für {{name}} ausführen?",
+        "message": "Breeze installiert {{packageId}} in dieser Version auf dem Testrechner und zeigt das Ergebnis unter „Letzter Test“.",
+        "version": "Zu testende Version"
       },
       "platformAdmin": {
         "title": "Zugriff als Plattformadministrator erforderlich",
@@ -277,8 +253,7 @@
         "wingetId": "Winget-ID",
         "severity": "Schweregrad",
         "status": "Status",
-        "lastTest": "Letzter Test",
-        "actions": "Aktionen"
+        "lastTest": "Letzter Test"
       },
       "severity": {
         "critical": "kritisch",
@@ -299,6 +274,7 @@
         "retest": "Erneut testen",
         "runSmokeTest": "Smoke-Test ausführen",
         "edit": "Bearbeiten",
+        "editRow": "{{name}} bearbeiten",
         "delete": "Löschen"
       }
     },
@@ -308,9 +284,9 @@
         "add": "Katalogeintrag hinzufügen"
       },
       "errors": {
-        "saveStatus": "Speichern fehlgeschlagen ({{status}})",
         "save": "Speichern fehlgeschlagen"
       },
+      "saved": "{{name}} gespeichert.",
       "fields": {
         "packageId": "Winget-Paket-ID",
         "vendor": "Anbieter",
@@ -354,8 +330,7 @@
         "network": "Netzwerkfehler"
       },
       "toast": {
-        "reasonRequired": "Eine Begründung ist erforderlich.",
-        "blockFailed": "Sperren fehlgeschlagen ({{status}})",
+        "blockFailed": "Sperren fehlgeschlagen",
         "blocked": "Gerät gesperrt. {{name}} kann über dieses Gerät keine Genehmigungen mehr erteilen, bis es erneut gekoppelt wurde."
       },
       "unauthorized": {
@@ -386,15 +361,12 @@
       },
       "blockDialog": {
         "title": "Gerät sperren",
-        "close": "Schließen",
         "descriptionPrefix": "Dadurch wird",
         "descriptionMiddle": "für",
         "descriptionSuffix": "Push-Token werden sofort gelöscht. Der Benutzer muss das Gerät erneut koppeln, bevor er über sein Mobiltelefon Genehmigungen erteilen kann.",
         "reason": "Begründung",
         "reasonPlaceholder": "Mobiltelefon verloren, Mitarbeiter ausgeschieden, Verdacht auf Kompromittierung…",
         "reasonRequired": "Für das Auditprotokoll ist eine Begründung erforderlich.",
-        "cancel": "Abbrechen",
-        "blocking": "Wird gesperrt…",
         "blockDevice": "Gerät sperren"
       }
     },
@@ -451,7 +423,10 @@
         "delist": "Delisten",
         "verify": "Verifizierung ausführen"
       },
-      "confirmDelist": "„{{name}}“ delisten? Partner, die diesen Anbieter bereits nutzen, arbeiten weiter damit, aber er verschwindet aus der Auswahl für neue Einrichtungen.",
+      "delistDialog": {
+        "title": "{{name}} delisten?",
+        "message": "{{name}} verschwindet für alle Partner aus der Auswahl. Bei Partnern, die den Anbieter bereits nutzen, steht die KI still, bis sie einen anderen Endpunkt wählen."
+      },
       "revision": {
         "baseUrl": "Basis-URL",
         "authMode": "Auth-Modus",
@@ -518,7 +493,8 @@
         "cancel": "Abbrechen",
         "running": "Wird ausgeführt…",
         "passed": "Bestanden",
-        "failed": "Fehlgeschlagen"
+        "failed": "Fehlgeschlagen",
+        "revision": "Revision"
       }
     },
     "aiKillSwitch": {
@@ -553,7 +529,6 @@
         "restoreDescription": "Dies aktiviert unbeaufsichtigte KI-Agentenaktivität für alle Partner auf Breeze erneut.",
         "reasonLabel": "Grund (erforderlich, für das Audit-Protokoll)",
         "reasonPlaceholder": "Beschreiben Sie den Vorfall oder den Grund für diese Änderung…",
-        "cancel": "Abbrechen",
         "killSubmit": "KI-Aktionen stoppen",
         "restoreSubmit": "KI-Aktionen wiederherstellen"
       },
@@ -1511,6 +1486,7 @@
         "ipAddress": "IP",
         "result": "Ergebnis"
       },
+      "newestFirst": "Neueste zuerst",
       "expanded": {
         "fullDetails": "Vollständige Details",
         "session": "Sitzung",
@@ -1634,13 +1610,45 @@
       }
     }
   },
+  "monitorConversion": {
+    "title": "Konvertierung alter Alarmregeln",
+    "description": "Prüfen Sie jeden Partner in der Vorschau und halten Sie die Ergebnisse in der Release-Checkliste fest.",
+    "object": "Partner",
+    "search": "Partner nach Namen suchen",
+    "preview": "Vorschau",
+    "previewRow": "Vorschau für {{name}}",
+    "busy": "Warten Sie, bis die laufende Anfrage abgeschlossen ist.",
+    "empty": "Noch keine Partner.",
+    "unauthorized": "Plattformadministrator erforderlich",
+    "columns": {
+      "partner": "Partner",
+      "pendingRows": "Ausstehende Zeilen",
+      "pendingPolicies": "Ausstehende Richtlinien",
+      "lastResult": "Letztes Ergebnis"
+    },
+    "result": "{{converted}} konvertiert · {{unconvertible}} nicht konvertierbar",
+    "question": "Alte Alarmregeln von {{name}} konvertieren?",
+    "scope": "Zeilen: {{rows}}, Richtlinien: {{policies}}; davon konvertierbar: {{convertible}}.",
+    "standalone": "Eigenständig",
+    "leftovers": "Nicht konvertierbare Quellen bleiben jetzt zur Prüfung oder manuellen Stilllegung. Eine künftige Version verarbeitet die Reste.",
+    "convert": "Geprüften Umfang konvertieren",
+    "converted": "Konvertierung abgeschlossen",
+    "errors": {
+      "preview": "Vorschau fehlgeschlagen",
+      "convert": "Konvertierung fehlgeschlagen",
+      "request": "Konvertierungsanfrage fehlgeschlagen"
+    }
+  },
   "patchAdvisories": {
     "title": "Patch-Hinweise",
     "description": "Versionen, die auf Geräten mehrerer Partner fehlschlagen. Kandidaten erscheinen hier zur Prüfung.",
     "note": "Kandidaten werden zur Prüfung berechnet und erst nach der Aktivierung durchgesetzt. Ein aktiver Hinweis wird jedem Partner angezeigt, der das Paket in seinem Bestand hat, bis er abläuft oder zurückgezogen wird.",
-    "loading": "Patch-Hinweise werden geladen",
+    "object": "Hinweise",
+    "search": "Hinweise nach Paket oder Version suchen",
     "loadFailed": "Die Patch-Hinweise konnten nicht geladen werden.",
-    "refreshFailed": "Die Liste konnte nicht aktualisiert werden. Das letzte Ergebnis wird angezeigt.",
+    "sortNotHere": "Die Anzahlen werden nur für die Zeilen dieser Seite ermittelt, daher lässt sich die Liste nicht danach sortieren.",
+    "filterNotHere": "Diese Liste lässt sich nur auf einen Status zugleich eingrenzen.",
+    "busy": "Warten Sie, bis die laufende Änderung abgeschlossen ist.",
     "unauthorized": "Patch-Hinweise sind nur für Plattformadministratoren verfügbar.",
     "empty": "Noch keine Hinweise.",
     "columns": {
@@ -1650,8 +1658,7 @@
       "state": "Status",
       "partners": "Partner",
       "devices": "Geräte",
-      "expires": "Läuft ab",
-      "actions": "Aktionen"
+      "expires": "Läuft ab"
     },
     "severity": {
       "removes_app": "Entfernt die App",

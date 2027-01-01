@@ -47,6 +47,7 @@ import { generateEndpointManagementReport } from '../../services/endpointManagem
 import type { EndpointManagementSummary, IntuneDeviceRow } from '@breeze/shared';
 import type { OrgReportExecutionAuthority } from '../../services/siteScope';
 import { siteScopeFingerprint } from '../../services/siteScope';
+import { pdfText } from '../pdfText';
 
 // publishEvent writes to a Redis stream — spy on it (deliverableSweep precedent).
 vi.mock('../../services/eventBus', async (importOriginal) => {
@@ -406,7 +407,7 @@ describe('endpoint management evidence on real Postgres (#5784 W03)', () => {
     // headings, so their presence means the designed summary was rendered.
     // Matched as short, unwrapped strings — jsPDF splits a long paragraph
     // across several Tj operators, so a whole sentence is not greppable.
-    const text = pdf.toString('latin1');
+    const text = pdfText(pdf);
     expect(text).toMatch(/Endpoint Management Review/);
     expect(text).toMatch(/Enrolment coverage/);
     // The history caveat's own section, always drawn (see HISTORY_CAVEAT).

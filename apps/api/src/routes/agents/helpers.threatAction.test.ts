@@ -35,7 +35,11 @@ vi.mock('../../db', () => ({
   withSystemDbAccessContext: vi.fn(async (fn: () => Promise<unknown>) => fn()),
 }));
 
+// The writer's own database steps are tested in services/deviceFacts/securityChanges.test.ts.
+vi.mock('../../services/deviceFacts/securityChanges', () => ({ withSecurityFactChanges: vi.fn((_deviceId: string, _orgId: string, write: () => Promise<unknown>) => write()) }));
+
 import { handleSecurityCommandResult } from './helpers';
+import { withSecurityFactChanges } from '../../services/deviceFacts/securityChanges';
 
 const REPORTING_DEVICE_ID = 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa';
 const ORG_ID = 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb';
@@ -190,11 +194,15 @@ describe('which results carry the security status of the device', () => {
     selectMock.mockReset();
     updateCalls.length = 0;
     insertCalls.length = 0;
+    vi.mocked(withSecurityFactChanges).mockClear();
     selectMock.mockImplementation(() => ({
       from: () => ({ where: () => ({ limit: async () => [{ orgId: ORG_ID }], orderBy: () => ({ limit: async () => [] }) }) }),
     }));
     await handleSecurityCommandResult(command(type, { threatId: THREAT_ID }), { status: 'completed', stdout: JSON.stringify(stdout) } as never);
-    return insertCalls.filter((values) => 'realTimeProtection' in (values as object));
+    const written = insertCalls.filter((values) => 'realTimeProtection' in (values as object));
+    // Each write of the row, and nothing else, says which facts it changed.
+    expect(vi.mocked(withSecurityFactChanges)).toHaveBeenCalledTimes(written.length);
+    return written;
   };
 
   it('a status report writes it, whole or under `status`', async () => {

@@ -78,7 +78,7 @@ const IMPACT_SUMMARY_BASELINE: Readonly<Record<string, readonly string[]>> = {
   manage_ai_agent_schedules: ['create', 'delete', 'update'],
   manage_ai_agents: ['authorize_supervised_key'],
   manage_audit_baselines: ['create'],
-  manage_automations: ['create', 'delete', 'run', 'update'],
+  manage_automations: ['create', 'delete', 'update'],
   manage_backup_profiles: ['create', 'delete', 'update'],
   manage_billing_catalog: [
     'archive_item', 'remove_org_price', 'remove_price', 'set_bundle_components', 'set_org_price', 'set_price',
@@ -136,7 +136,7 @@ const IMPACT_SUMMARY_BASELINE: Readonly<Record<string, readonly string[]>> = {
     'update_install_method', 'update_version',
   ],
   manage_software_deployments: ['create', 'retry'],
-  manage_software_inventory: ['approve', 'clear', 'deny'],
+  manage_software_inventory: ['approve', 'clear'],
   manage_software_policies: ['create', 'update'],
   manage_software_policy: ['create', 'delete', 'update'],
   manage_startup_items: ['disable', 'enable'],
@@ -170,7 +170,7 @@ const IMPACT_SUMMARY_BASELINE: Readonly<Record<string, readonly string[]>> = {
  * this number that a reviewer sees. When you remove entries, lower it to the
  * new count. Never raise it: write an impact line for the new action instead.
  */
-const IMPACT_SUMMARY_BASELINE_MAX = 252;
+const IMPACT_SUMMARY_BASELINE_MAX = 251;
 const BASELINE_KEYS: ReadonlySet<string> = new Set(
   Object.entries(IMPACT_SUMMARY_BASELINE).flatMap(([toolName, actions]) => actions.map((a) => `${toolName}:${a}`)),
 );

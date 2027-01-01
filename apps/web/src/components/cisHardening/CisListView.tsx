@@ -6,23 +6,26 @@ import { SearchBox } from '../shared/filter/SearchBox';
 import { ListPager } from '../shared/list';
 import { shownPage } from '../shared/list/usePagedRead';
 import { EmptyState, LoadErrorState, LoadingState, NoMatchState, StateRegion } from '../shared/states';
+import type { FilterValues } from '@/lib/useListUrlState';
 import type { CisList } from './useCisList';
 
 /** The search box of a CIS list. `scope` says what it looks in. */
 export function CisListSearch({ list, scope, testId }: {
-  list: Pick<CisList<unknown, Record<string, readonly string[]>>, 'view'>;
+  list: { view: Pick<CisList<unknown, FilterValues>['view'], 'search' | 'setSearch'> };
   scope: string;
   testId: string;
 }): JSX.Element {
   return (
-    <div className="flex h-10 items-center rounded-md border bg-background px-3 focus-within:ring-2 focus-within:ring-ring">
-      <SearchBox value={list.view.search} onChange={list.view.setSearch} scope={scope} testId={`${testId}-search`} />
-    </div>
+    <SearchBox framed value={list.view.search} onChange={list.view.setSearch} scope={scope} testId={`${testId}-search`} />
   );
 }
 
+/** The column of a row's buttons: it stays in view when a narrow page scrolls the table. */
+export const CIS_ACTIONS_TH = 'sticky right-0 bg-muted px-4 py-3 text-right';
+export const CIS_ACTIONS_TD = 'sticky right-0 bg-card px-4 py-3';
+
 /** The rows of a CIS list with its pager, or the state that stands in their place. */
-export function CisListView<Row, F extends Record<string, readonly string[]>>({
+export function CisListView<Row, F extends FilterValues>({
   list,
   label,
   object,
@@ -70,7 +73,7 @@ export function CisListView<Row, F extends Record<string, readonly string[]>>({
         <div className={cn('overflow-x-auto', read.loading && 'opacity-60')}>
           <table className="min-w-full divide-y">
             <thead className="bg-muted/40">
-              <tr className="text-left text-xs font-semibold uppercase tracking-wide text-muted-foreground">{head}</tr>
+              <tr className="text-left text-xs font-medium text-muted-foreground">{head}</tr>
             </thead>
             <tbody className="divide-y">{rows.map(children)}</tbody>
           </table>

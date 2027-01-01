@@ -113,7 +113,7 @@ describe('the shared install payload helper (#14135)', () => {
     expect(refused).toEqual({
       ok: false,
       refused: [expect.objectContaining({
-        reason: 'held_version', packageId: PKG, version: HELD, reasonCode: 'removes_app', expiresAt: expiresAt.toISOString(),
+        reason: 'held_version', packageId: PKG, version: HELD, reasonCode: 'removes_app', origin: 'advisory', expiresAt: expiresAt.toISOString(),
       })],
     });
 
@@ -154,7 +154,7 @@ describe('software_update (#14135)', () => {
         orgId: env.organization.id, packageId: PKG, version, confirmedVersions,
       }));
     expect(await check()).toEqual({
-      refused: { code: 'held_version', held: [{ packageId: PKG, version: HELD, reasonCode: 'removes_app', expiresAt: expiresAt.toISOString() }] },
+      refused: { code: 'held_version', held: [{ packageId: PKG, version: HELD, reasonCode: 'removes_app', origin: 'advisory', expiresAt: expiresAt.toISOString() }] },
       overridden: [],
     });
     expect((await check(undefined, '130.0')).refused).not.toBeNull();
@@ -177,7 +177,7 @@ describe('the eligibility gate (#14135)', () => {
     const expiresAt = await advisory();
     const judged = await eligibility();
     expect(judged.eligible).toEqual([]);
-    expect(judged.ineligible).toEqual([{ patchId, reason: 'held_version', holdUntil: expiresAt.toISOString() }]);
+    expect(judged.ineligible).toEqual([{ patchId, reason: 'held_version', holdUntil: expiresAt.toISOString(), hold: { reasonCode: 'removes_app', origin: 'advisory' } }]);
   });
 
   it('a ring with "hold versions that are failing" off does not follow an advisory', async () => {

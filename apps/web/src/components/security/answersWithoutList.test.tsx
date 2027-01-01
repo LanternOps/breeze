@@ -40,7 +40,7 @@ const LISTS: Array<[string, ReactElement, string, string]> = [
   ['DNS events', <DnsSecurityEventsTab />, '/dns-security/events', 'dns-events-error'],
   ['DNS policies', <DnsSecurityPoliciesTab />, '/dns-security/policies', 'dns-policies-error'],
   ['DNS integrations of a new policy', <AddDnsPolicyModal onClose={() => {}} onCreated={() => {}} />, '/dns-security/integrations', 'dns-policy-integrations-failed'],
-  ['Findings', <FindingsTab />, '/sensitive-data/report', 'sensitive-findings-error'],
+  ['Findings', <FindingsTab />, '/sensitive-data/report', 'sensitive-findings-state-error'],
   ['Scans behind the findings', <FindingsTab />, '/sensitive-data/scans', 'sensitive-findings-scans-error'],
   ['Sensitive data scans', <ScansTab />, '/sensitive-data/scans', 'sensitive-scans-error'],
   ['Sensitive data policies', <PoliciesTab />, '/sensitive-data/policies', 'sensitive-policies-error'],

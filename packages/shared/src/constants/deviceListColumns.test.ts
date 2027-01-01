@@ -9,6 +9,7 @@ import {
   isDeviceListSortKey,
 } from './deviceListColumns';
 import { DEVICE_LIST_SECURITY_STATUS_SORT_KEYS } from './deviceListSecurityStatus';
+import { DEVICE_FACT_FAMILIES, DEVICE_FACTS } from '../deviceFacts';
 
 describe('DEVICE_LIST_SORT', () => {
   it('every DEVICE_LIST_COLUMN_IDS entry has a DEVICE_LIST_SORT entry', () => {
@@ -101,5 +102,26 @@ describe('deviceListSortKeyAllowed', () => {
       expect(DEVICE_LIST_CLASS_SORT_KEYS.network).toContain(key);
       expect(DEVICE_LIST_CLASS_SORT_KEYS.manual).toContain(key);
     }
+  });
+
+  it("class all takes a fact family's sort keys only when asked", () => {
+    const factSortKeys = DEVICE_FACT_FAMILIES.flatMap((family) => [...DEVICE_FACTS[family].sortKeys]);
+    expect(factSortKeys).toEqual(expect.arrayContaining(['onedrive.signedIn', 'onedrive.kfmShare', 'securityStatus.riskLevel']));
+    for (const key of factSortKeys) {
+      expect(deviceListSortKeyAllowed('all', key), key).toBe(false);
+      expect(deviceListSortKeyAllowed('all', key, {}), key).toBe(false);
+      expect(deviceListSortKeyAllowed('all', key, { factSorts: false }), key).toBe(false);
+      expect(deviceListSortKeyAllowed('all', key, { factSorts: true }), key).toBe(true);
+      // The asset classes have no fact, and agents take the key either way.
+      expect(deviceListSortKeyAllowed('network', key, { factSorts: true }), key).toBe(false);
+      expect(deviceListSortKeyAllowed('manual', key, { factSorts: true }), key).toBe(false);
+      expect(deviceListSortKeyAllowed('agent', key), key).toBe(true);
+      expect(deviceListSortKeyAllowed('agent', key, { factSorts: true }), key).toBe(true);
+    }
+    // It opens the fact families only: other projections' sort keys, custom fields and facts without a sort key stay refused.
+    for (const key of ['patch.pending', 'managementPosture.status', 'custom.cost_center', 'os', 'onedrive.reported', 'bogus']) {
+      expect(deviceListSortKeyAllowed('all', key, { factSorts: true }), key).toBe(false);
+    }
+    expect(deviceListSortKeyAllowed('all', 'hostname', { factSorts: true })).toBe(true);
   });
 });

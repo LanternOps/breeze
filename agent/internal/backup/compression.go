@@ -6,11 +6,13 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+
+	"github.com/breeze-rmm/agent/internal/backup/literalpath"
 )
 
 // CompressFile compresses a file with gzip.
 func CompressFile(srcPath, destPath string) error {
-	srcFile, err := os.Open(srcPath)
+	srcFile, err := literalpath.Open(srcPath)
 	if err != nil {
 		return fmt.Errorf("failed to open source file: %w", err)
 	}
@@ -81,8 +83,7 @@ func DecompressFile(srcPath, destPath string) error {
 		return fmt.Errorf("failed to create destination file: %w", err)
 	}
 
-	const maxDecompressSize = 2 * 1024 * 1024 * 1024 // 2GB limit
-	_, err = io.Copy(destFile, io.LimitReader(gzipReader, maxDecompressSize))
+	_, err = io.Copy(destFile, gzipReader)
 	closeErr := destFile.Close()
 	if err == nil {
 		err = closeErr

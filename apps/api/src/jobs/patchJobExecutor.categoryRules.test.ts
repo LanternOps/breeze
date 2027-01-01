@@ -45,6 +45,8 @@ vi.mock('../services/patchEligibility', async (importOriginal) => {
 vi.mock('../services/sentry', () => ({ captureException: vi.fn() }));
 vi.mock('../services/patchInstallRedelivery', () => ({
   findEarlierPatchInstall: vi.fn(async () => ({ kind: 'none' })),
+  lockPatchJobDevice: vi.fn(async () => undefined),
+  lockPatchRun: vi.fn(async () => undefined),
 }));
 vi.mock('../services/dispatchDeviceCommand', () => ({ dispatchDeviceCommand: vi.fn() }));
 
@@ -92,7 +94,7 @@ async function runJob(rule: Record<string, unknown>): Promise<string[] | null> {
   });
   const results = [
     // JSONB round trip, as the job row stores it.
-    [{ id: 'job-1', orgId: 'org-1', status: 'running', patches: JSON.parse(JSON.stringify(patches)), targets: { deviceIds: ['device-1'] } }],
+    [{ id: 'job-1', orgId: 'org-1', status: 'running', startedAt: new Date(), patches: JSON.parse(JSON.stringify(patches)), targets: { deviceIds: ['device-1'] } }],
     [{ id: 'device-1', osType: 'windows' }],
     [{ deferralDays: 0, partnerId: PARTNER, enabled: true }],
     [{ partnerId: PARTNER }],

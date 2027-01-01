@@ -25,6 +25,7 @@ import {
   verifyReleaseArtifactManifestAsset,
   type VerifiedReleaseArtifact,
 } from './releaseArtifactManifest';
+import { FetchBackoff } from './fetchBackoff';
 import { assertGithubFetchableEdition } from './releaseAssetTrust';
 import { getBinaryEdition } from './binaryEdition';
 import {
@@ -351,6 +352,25 @@ export async function buildMacosInstallerZip(
 
 // --- Binary fetch helpers (moved from enrollmentKeys.ts) ---
 
+// The pause after a failed installer fetch, per file (#13959).
+const fetchBackoffs = new Map<string, FetchBackoff>();
+
+function backoffFor(key: string): FetchBackoff {
+  let backoff = fetchBackoffs.get(key);
+  if (!backoff) fetchBackoffs.set(key, (backoff = new FetchBackoff()));
+  return backoff;
+}
+
+// GitHub source only: a local file or bucket fails fast, and an administrator
+// who puts the missing file in place expects the next request to find it.
+function recordFetchFailure(backoff: FetchBackoff, err: unknown): void {
+  if (getBinarySource() === 'github') backoff.failed(err);
+}
+
+function clearFetchBackoffs(prefix: string): void {
+  for (const key of fetchBackoffs.keys()) if (key.startsWith(prefix)) fetchBackoffs.delete(key);
+}
+
 const MAX_MACOS_INSTALLER_BYTES = 128 * 1024 * 1024;
 const MACOS_PLATFORM_TRUST = 'macos-developer-id-notarization-required';
 const VERIFIED_MACOS_PKG_CACHE_MS = 5 * 60 * 1000;
@@ -361,6 +381,7 @@ const verifiedMacosPkgCache = new Map<
 
 export function __resetVerifiedMacosPkgCache(): void {
   verifiedMacosPkgCache.clear();
+  clearFetchBackoffs('pkg:');
 }
 
 /**
@@ -591,6 +612,7 @@ async function refreshVerifiedMacosPkg(arch: 'amd64' | 'arm64'): Promise<void> {
     expiresAt: Date.now() + VERIFIED_MACOS_PKG_CACHE_MS,
     value: Promise.resolve(value),
   });
+  backoffFor(`pkg:${arch}`).succeeded();
 }
 
 // Lazy warmer: armed by the first macOS installer-link pre-flight on this
@@ -603,7 +625,7 @@ function warmMacosPkgCache(): void {
   for (const arch of ['amd64', 'arm64'] as const) {
     refreshVerifiedMacosPkg(arch).catch((err) => {
       console.warn(
-        `[installer-builder] background macOS ${arch} pkg cache warm failed (next request falls back to its own fetch):`,
+        `[installer-builder] background macOS ${arch} pkg cache warm failed (requests fetch on their own after a short pause):`,
         err instanceof Error ? err.message : err,
       );
     });
@@ -622,12 +644,20 @@ export async function fetchVerifiedMacosPkg(
 ): Promise<VerifiedMacosPackage> {
   const cached = verifiedMacosPkgCache.get(arch);
   if (cached && cached.expiresAt > Date.now()) return cached.value;
+  const backoff = backoffFor(`pkg:${arch}`);
+  backoff.assertMayFetch();
   const value: Promise<VerifiedMacosPackage> = fetchVerifiedMacosPkgUncached(arch)
-    .then((fresh) => keepCachedBufferIfUnchanged(cached?.value, fresh))
+    .then((fresh) => {
+      backoff.succeeded();
+      return keepCachedBufferIfUnchanged(cached?.value, fresh);
+    })
     .catch((err) => {
       // Only evict our own entry: the background warmer may have swapped in a
       // good one while this request's fetch was in flight (#8333).
-      if (verifiedMacosPkgCache.get(arch)?.value === value) verifiedMacosPkgCache.delete(arch);
+      if (verifiedMacosPkgCache.get(arch)?.value === value) {
+        verifiedMacosPkgCache.delete(arch);
+        recordFetchFailure(backoff, err);
+      }
       throw err;
     });
   verifiedMacosPkgCache.set(arch, {
@@ -687,15 +717,22 @@ const verifiedHelperInstallerCache = new Map<
 
 export function __resetVerifiedHelperInstallerCache(): void {
   verifiedHelperInstallerCache.clear();
+  clearFetchBackoffs('helper:');
 }
 
 export async function fetchVerifiedHelperInstaller(os: string): Promise<VerifiedMacosPackage> {
   const cached = verifiedHelperInstallerCache.get(os);
   if (cached && cached.expiresAt > Date.now()) return cached.value;
+  const backoff = backoffFor(`helper:${os}`);
+  backoff.assertMayFetch();
   const value = fetchVerifiedHelperInstallerUncached(os)
-    .then((fresh) => keepCachedBufferIfUnchanged(cached?.value, fresh))
+    .then((fresh) => {
+      backoff.succeeded();
+      return keepCachedBufferIfUnchanged(cached?.value, fresh);
+    })
     .catch((err) => {
       verifiedHelperInstallerCache.delete(os);
+      recordFetchFailure(backoff, err);
       throw err;
     });
   verifiedHelperInstallerCache.set(os, {
@@ -787,6 +824,7 @@ let regularMsiCache: RegularMsiCacheEntry | null = null;
 
 export function __resetRegularMsiCache(): void {
   regularMsiCache = null;
+  clearFetchBackoffs('msi');
 }
 
 // Unconditionally starts a new refresh and (re)anchors the cache's expiry to
@@ -822,12 +860,16 @@ function refreshRegularMsiCache(): Promise<Buffer> {
         if (regularMsiCache === entry && result.identity) {
           entry.verified = { buffer: result.buffer, identity: result.identity };
         }
+        if (regularMsiCache === entry) backoffFor('msi').succeeded();
         return result.buffer;
       },
       (err) => {
         // Only clear our own entry: a slow failing refresh must not wipe a newer
         // entry a later refresh (e.g. the next warmer tick) has already stored.
-        if (regularMsiCache === entry) regularMsiCache = null;
+        if (regularMsiCache === entry) {
+          regularMsiCache = null;
+          recordFetchFailure(backoffFor('msi'), err);
+        }
         throw err;
       },
     ),
@@ -841,6 +883,8 @@ export async function fetchRegularMsi(): Promise<Buffer> {
   if (regularMsiCache && regularMsiCache.expiresAt > Date.now()) {
     return regularMsiCache.value;
   }
+  // Only requests wait out the pause; the warmer tries on every tick.
+  backoffFor('msi').assertMayFetch();
   return refreshRegularMsiCache();
 }
 
@@ -858,8 +902,8 @@ export async function fetchRegularMsi(): Promise<Buffer> {
 // background, so a request almost always lands on a cache hit rather than a
 // cache miss. This does not remove the fallback network fetch inside the
 // transaction (fetchRegularMsi still does that on a genuine cache miss —
-// e.g. the warmer hasn't completed its first refresh, or the last refresh
-// failed) — it shrinks how often that fallback is exercised under normal
+// e.g. the warmer hasn't completed its first refresh, or the pause after a
+// failed one is over, see FetchBackoff) — it shrinks how often that fallback is exercised under normal
 // operation, from "every REGULAR_MSI_CACHE_MS window, whichever request
 // lands first pays the cost" to "essentially never, unless the warmer
 // itself is failing."
@@ -876,7 +920,7 @@ function warmRegularMsiCache(): void {
   // had it covered.
   refreshRegularMsiCache().catch((err) => {
     console.error(
-      '[installer-builder] background MSI cache warm failed (next request falls back to its own fetch):',
+      '[installer-builder] background MSI cache warm failed (requests fetch on their own after a short pause):',
       err instanceof Error ? err.message : err,
     );
   });
@@ -930,7 +974,7 @@ async function fetchRegularMsiUncached(
   // runs on every manifest-verified asset.
   if (getBinarySource() === 'github') {
     // fetchVerifiedGithubReleaseArtifact throws when no manifest key is
-    // configured; verifyGithubReleaseArtifactBuffer (used here before #7976)
+    // configured; verifyGithubReleaseArtifactFile (used here before #7976)
     // soft-passed outside production and served the MSI unverified.
     const request = {
       assetUrl: getGithubRegularMsiUrl(),

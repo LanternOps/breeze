@@ -328,13 +328,14 @@ The operator message for `manifest_v4_helper_update_required` leads with the act
 
 ### 4.6 Failure reason text
 
-Two failure texts are fixed. In both the error string the helper reports (the command result's
+Three failure texts are fixed. In both the error string the helper reports (the command result's
 `stderr`, which the API stores in the job's `errorLog`) starts with the token, then `: `, then an
 operator message on the same line:
 
 | Token | When | Operator message must say | API classification |
 |---|---|---|---|
 | `manifest_over_server_cap` | logical size > 2 GiB and no `manifest_segments_v1` (section 2) | update the Breeze server | category `configuration` |
+| `manifest_over_format_limit` | logical size > 16 GiB or more than 512 parts, with `manifest_segments_v1` (W08b2) | split the selection into two or more backups | category `configuration` |
 | `disk_full` | the helper's free-space check fails, or a spool write fails for lack of space, on any run (ordinary, spilled, seed slice, segmenting); decision 12 of the design | the directory that ran out, the bytes needed and the bytes free, and that nothing was published and the next run resumes | new category `device_disk_low` |
 
 - Neither run publishes a manifest. The journal stays resumable after `disk_full`.

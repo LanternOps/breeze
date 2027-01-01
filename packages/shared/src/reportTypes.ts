@@ -87,6 +87,16 @@ export const BUSINESS_REPORT_TYPES = [
 export type BusinessReportType = (typeof BUSINESS_REPORT_TYPES)[number];
 
 /**
+ * Whether a report of this type may be a service deliverable's evidence
+ * (#11566): every type except the MSP-internal business ones, because evidence
+ * can be customer-visible. The one rule for the API's checks and for what the
+ * deliverable form offers.
+ */
+export function isDeliverableEvidenceReportType(type: string): boolean {
+  return !(BUSINESS_REPORT_TYPES as readonly string[]).includes(type);
+}
+
+/**
  * The underlying read grants each business report type requires (#3198 W02,
  * ruling P8) — THE one source: the API registry's `requiredPermissions`
  * (apps/api/src/services/reportRegistry.ts) points at these entries, and the

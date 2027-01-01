@@ -143,6 +143,13 @@ describe('ContactsCard portal access', () => {
     expect(screen.getByTestId('org-contacts-portal-status-c-dis')).toHaveTextContent('Disabled');
   });
 
+  it('says beside Invited when the invitation mail did not go out', async () => {
+    mockApi({ logins: [{ ...LOGINS[0], inviteMail: 'not_sent' }, LOGINS[1]] });
+    await renderCard();
+    await waitFor(() => expect(screen.getByTestId('org-contacts-invite-mail-c-inv')).toHaveTextContent('Email not sent'));
+    expect(screen.queryByTestId('org-contacts-invite-mail-c-act')).toBeNull();
+  });
+
   it('shows Requested (and no give/resend) for a contact with a pending access request', async () => {
     mockApi({ requests: [{ id: 'r1', email: 'NORA@acme.test', status: 'pending' }] });
     await renderCard();
@@ -287,6 +294,16 @@ describe('ContactsCard portal access', () => {
     fireEvent.click(screen.getByTestId('org-contacts-portal-bulk-give'));
     await waitFor(() => expect(postsTo('/invite-contacts')).toHaveLength(1));
     expect(postsTo('/invite-contacts')[0].body).toEqual({ contactIds: ['c-none'] });
+  });
+
+  it('a new order takes the ticks away, as a change of page does', async () => {
+    mockApi();
+    await renderCard();
+    fireEvent.click(await screen.findByTestId('org-contacts-select-c-none'));
+    expect(screen.getByTestId('org-contacts-portal-bulk-give')).toBeInTheDocument();
+    fireEvent.click(screen.getByTestId('org-contacts-sort-name'));
+    await waitFor(() => expect(screen.queryByTestId('org-contacts-portal-bulk-give')).toBeNull());
+    expect(await screen.findByTestId('org-contacts-select-c-none')).not.toBeChecked();
   });
 
   it('select-all selects every row on the page', async () => {

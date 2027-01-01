@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import '@/lib/i18n';
 import { summary } from '../devices/list/deviceListTestKit';
+import { parseListHash } from '../shared/list/useListHashState';
 import {
   closeDrawerHash,
   inventorySiteHash,
@@ -9,6 +10,7 @@ import {
   softwareInclude,
   softwareInstalledPreset,
   softwareVersionColumn,
+  versionDevicesHash,
   withoutSiteHash,
   writeDrawerHash,
 } from './softwareDeviceList';
@@ -48,6 +50,18 @@ describe('drawer hash', () => {
       '#inventory&devices.page=2&devices.q=lab&other=1&app=Edge',
     );
     expect(closeDrawerHash(open)).toBe('#inventory&other=1');
+  });
+});
+
+describe('the devices with one version (F12)', () => {
+  it('opens the application with its list filtered to the version, and closing takes both away', () => {
+    const hash = versionDevicesHash('#inventory&sort=name.asc', { name: 'Chrome', vendor: 'Google LLC' }, '124.0.1');
+    expect(readDrawerHash(hash)).toEqual({ name: 'Chrome', vendor: 'Google LLC' });
+    expect(parseListHash(hash, { hashPrefix: 'devices' }).filter).toEqual({
+      operator: 'AND',
+      conditions: [{ field: 'software.app.version', operator: 'equals', value: '124.0.1' }],
+    });
+    expect(closeDrawerHash(hash)).toBe('#inventory&sort=name.asc');
   });
 });
 

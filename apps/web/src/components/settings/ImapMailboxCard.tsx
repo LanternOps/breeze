@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState, type FormEvent } from 'react';
+import { useCallback, useEffect, useRef, useState, type FormEvent } from 'react';
 import { useTranslation } from 'react-i18next';
 import { z } from 'zod';
 import { loginPathWithNext } from '../../lib/authScope';
@@ -13,6 +13,7 @@ import { StateRegion } from '../shared/states/StateRegion';
 import { loadErrorFromStatus, loadErrorFromThrown, type LoadError } from '../shared/states/loadError';
 import '@/lib/i18n';
 import { useUnsavedForm } from './unsavedForms';
+import { useDialogReturnFocus } from '@/hooks/useDialogReturnFocus';
 
 const rowSchema = z.object({
   id: z.string().uuid(),
@@ -48,7 +49,11 @@ export default function ImapMailboxCard() {
   const [busy, setBusy] = useState(false);
 
   const onUnauthorized = useCallback(() => navigateTo(loginPathWithNext()), []);
+  // An older answer never replaces a newer one.
+  const readRef = useRef(0);
   const refresh = useCallback(async (signal?: AbortSignal) => {
+    const read = ++readRef.current;
+    const overtaken = () => signal?.aborted || read !== readRef.current;
     setLoadError(null);
     try {
       const response = await fetchWithAuth('/tickets/mailbox/connections', { signal });
@@ -58,14 +63,14 @@ export default function ImapMailboxCard() {
       }
       if (!response.ok) throw loadErrorFromStatus(response.status, await response.json().catch(() => null));
       const data = responseSchema.parse(await response.json());
-      if (signal?.aborted) return;
+      if (overtaken()) return;
       setAvailable(data.imapAvailable);
       setRows(data.connections.flatMap((row) => {
         const parsed = rowSchema.safeParse(row);
         return parsed.success ? [parsed.data] : [];
       }));
     } catch (err) {
-      if (!signal?.aborted) setLoadError(loadErrorFromThrown(err));
+      if (!overtaken()) setLoadError(loadErrorFromThrown(err));
     }
   }, [onUnauthorized]);
 
@@ -117,14 +122,19 @@ export default function ImapMailboxCard() {
         successMessage: t('imapMailbox.disabled'),
         onUnauthorized,
       });
+      // The question goes and the mailbox reads as off at once; the list is read behind them.
       setDisconnecting(null);
-      await refresh();
+      setRows((shown) => shown.map((r) => (r.id === row.id ? { ...r, status: 'disabled' } : r)));
+      void refresh();
     } catch (error) {
       if (!(error instanceof ActionError)) handleActionError(error, t('imapMailbox.disableFailed'));
     } finally {
       setBusy(false);
     }
   }
+
+  const asking = disconnecting !== null || rebaselining !== null;
+  const notePressed = useDialogReturnFocus(asking, asking);
 
   async function rebaseline(row: Row) {
     setBusy(true);
@@ -149,7 +159,7 @@ export default function ImapMailboxCard() {
   const off = busy || !canManagePartnerWide;
   const selected = editing === 'new' ? null : editing;
   return (
-    <section className="space-y-4 rounded-lg border bg-card p-6 shadow-xs">
+    <section onClickCapture={notePressed} className="space-y-4 rounded-lg border bg-card p-6 shadow-xs">
       <div>
         <h2 className="text-lg font-semibold">{t('imapMailbox.title')}</h2>
         <p className="text-sm text-muted-foreground">{t('imapMailbox.description')}</p>

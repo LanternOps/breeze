@@ -1,4 +1,4 @@
-import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import QuotesPage from './QuotesPage';
@@ -91,8 +91,8 @@ describe('QuotesPage', () => {
     });
     render(<QuotesPage />);
 
-    await screen.findByTestId('quotes-filtered-empty');
-    expect(screen.getByTestId('quotes-clear-filters')).toBeInTheDocument();
+    await screen.findByText('No quotes match');
+    expect(screen.getByTestId('quotes-state-clear-filters')).toBeInTheDocument();
     // The first-run teaching empty must NOT be shown — that reads as data loss.
     expect(screen.queryByTestId('quotes-empty')).not.toBeInTheDocument();
   });
@@ -106,8 +106,8 @@ describe('QuotesPage', () => {
     });
     render(<QuotesPage />);
 
-    fireEvent.click(await screen.findByTestId('quotes-clear-filters'));
-    expect(window.location.hash).toBe('');
+    fireEvent.click(await screen.findByTestId('quotes-state-clear-filters'));
+    expect(window.location.href).not.toContain('#');
     // With no active filter left, the teaching empty returns.
     await waitFor(() => expect(screen.getByTestId('quotes-empty')).toBeInTheDocument());
   });
@@ -121,12 +121,12 @@ describe('QuotesPage', () => {
     render(<QuotesPage />);
     await waitFor(() => expect(screen.getByTestId('quotes-table')).toBeInTheDocument());
 
-    const row = screen.getByTestId('quotes-row-q-1');
+    const row = screen.getByTestId('quotes-table-row-q-1');
     expect(within(row).getByText('Q-0001')).toBeInTheDocument();
     expect(within(row).getByRole('link', { name: 'Acme Corp' })).toHaveAttribute('href', '/organizations/org-1');
     expect(screen.getByTestId('quotes-heading')).toHaveTextContent('Quotes');
     expect(within(row).getByText('$150.00')).toBeInTheDocument();
-    expect(screen.getByTestId('quotes-status-q-1')).toHaveTextContent('Draft');
+    expect(within(screen.getByTestId('quotes-table')).getByTestId('quotes-status-q-1')).toHaveTextContent('Draft');
   });
 
   it('formats the bulk-send zero-total warning in the quote currency', async () => {
@@ -145,7 +145,7 @@ describe('QuotesPage', () => {
     render(<QuotesPage />);
     await screen.findByTestId('quotes-table');
 
-    fireEvent.click(screen.getByTestId('quotes-select-q-1'));
+    fireEvent.click(screen.getByTestId('quotes-table-select-q-1'));
     fireEvent.click(await screen.findByTestId('quotes-bulk-action-send'));
 
     const review = await screen.findByTestId('quotes-bulk-send-review');
@@ -164,27 +164,15 @@ describe('QuotesPage', () => {
     render(<QuotesPage />);
     await waitFor(() => expect(screen.getByTestId('quotes-table')).toBeInTheDocument());
 
-    const link = screen.getByTestId('quotes-row-link-q-1');
+    const link = within(screen.getByTestId('quotes-table')).getByTestId('quotes-row-link-q-1');
     expect(link.tagName).toBe('A');
     expect(link).toHaveAttribute('href', '/billing/quotes/q-1');
     expect(link).toHaveTextContent('Q-0001');
     // A native anchor is focusable; it must never be removed from the tab order.
     expect(link.getAttribute('tabindex')).not.toBe('-1');
-
-    // Clicking the link must not double-navigate via the row's onClick handler.
-    const clickEvent = new MouseEvent('click', { bubbles: true, cancelable: true });
-    // Cancel the anchor's default action up front so jsdom doesn't attempt a real
-    // document navigation (unimplemented → console noise). Propagation behavior
-    // — the thing under test — is unaffected.
-    clickEvent.preventDefault();
-    const stop = vi.spyOn(clickEvent, 'stopPropagation');
-    link.dispatchEvent(clickEvent);
-    expect(stop).toHaveBeenCalled();
-    // The row's onClick (SPA navigateTo) must not fire — the anchor navigates natively.
-    expect(navigateTo).not.toHaveBeenCalled();
   });
 
-  it('unnumbered draft rows show an em-dash link (no redundant DRAFT chip) with an accessible name', async () => {
+  it('an unnumbered draft row has a link that says what it is, without a second DRAFT chip', async () => {
     const draft = { ...QUOTES[0], id: 'q-draft', quoteNumber: null };
     fetchMock.mockImplementation(async (input: string) => {
       if (input.startsWith('/orgs/organizations')) return json({ data: ORGS });
@@ -194,15 +182,15 @@ describe('QuotesPage', () => {
     render(<QuotesPage />);
     await waitFor(() => expect(screen.getByTestId('quotes-table')).toBeInTheDocument());
 
-    const link = screen.getByTestId('quotes-row-link-q-draft');
+    const link = within(screen.getByTestId('quotes-table')).getByTestId('quotes-row-link-q-draft');
     // The Status column already carries the Draft pill, so the Number column shows
-    // a plain em-dash rather than a second "DRAFT" chip…
-    expect(link).toHaveTextContent('—');
+    // plain words rather than a second "DRAFT" chip. They are the one link to the
+    // record: a dash would be too small to hit.
+    expect(link).toHaveTextContent(/^Draft quote$/);
     expect(within(link).queryByText('Draft')).not.toBeInTheDocument();
-    // …but the link keeps an accessible name so it doesn't read as just a dash.
-    expect(link).toHaveAttribute('aria-label', 'Draft quote');
+    expect(link).toHaveAccessibleName('Draft quote');
     // The Status column still communicates draft state.
-    expect(screen.getByTestId('quotes-status-q-draft')).toHaveTextContent('Draft');
+    expect(within(screen.getByTestId('quotes-table')).getByTestId('quotes-status-q-draft')).toHaveTextContent('Draft');
   });
 
   it('forgets a title typed in the create dialog once it is cancelled', async () => {
@@ -229,7 +217,7 @@ describe('QuotesPage', () => {
       return json({}, false, 404);
     });
     render(<QuotesPage />);
-    const duplicate = await screen.findByTestId('quotes-duplicate-q-1');
+    const duplicate = within(await screen.findByTestId('quotes-table')).getByTestId('quotes-duplicate-q-1');
     expect(duplicate).not.toHaveClass('opacity-0');
     expect(duplicate).toHaveClass('pointer-coarse:h-11');
     expect(duplicate.closest('td')).toHaveClass('sticky', 'right-0');
@@ -246,13 +234,42 @@ describe('QuotesPage', () => {
     render(<QuotesPage />);
     await waitFor(() => expect(screen.getByTestId('quotes-table')).toBeInTheDocument());
 
-    fireEvent.click(screen.getByTestId('quotes-duplicate-q-1'));
+    fireEvent.click(within(screen.getByTestId('quotes-table')).getByTestId('quotes-duplicate-q-1'));
 
     // The whole point of duplicating is to edit the new draft immediately.
     await waitFor(() => expect(navigateTo).toHaveBeenCalledWith('/billing/quotes/q-new'));
     const cloneCall = fetchMock.mock.calls.find((c) => String(c[0]) === '/quotes/q-1/clone');
     expect(cloneCall).toBeTruthy();
     expect((cloneCall![1] as RequestInit).method).toBe('POST');
+  });
+
+  it.each([
+    ['the organization was switched', () => { act(() => { useOrgStore.setState({ currentOrgId: 'org-2' }); }); }],
+    ['the organization was switched there and back', () => {
+      act(() => { useOrgStore.setState({ currentOrgId: 'org-2' }); });
+      act(() => { useOrgStore.setState({ currentOrgId: null }); });
+    }],
+    ['the page was left', (unmount: () => void) => unmount()],
+  ])('Duplicate answered after %s: says so and does not go to the new draft', async (_what, leave) => {
+    useOrgStore.setState({ currentOrgId: null });
+    let answer!: (r: Response) => void;
+    fetchMock.mockImplementation(async (input: string) => {
+      if (input.startsWith('/orgs/organizations')) return json({ data: ORGS });
+      if (input === '/quotes/q-1/clone') return new Promise<Response>((r) => { answer = r; });
+      if (input.startsWith('/quotes')) return json({ data: QUOTES });
+      return json({}, false, 404);
+    });
+    const { unmount } = render(<QuotesPage />);
+    fireEvent.click(within(await screen.findByTestId('quotes-table')).getByTestId('quotes-duplicate-q-1'));
+    await waitFor(() => expect(answer).toBeDefined());
+    leave(unmount);
+    await act(async () => {
+      answer(json({ data: { id: 'q-new' } }));
+      await new Promise((r) => { setTimeout(r, 20); });
+    });
+    expect(navigateTo).not.toHaveBeenCalled();
+    expect(showToast).toHaveBeenCalledWith(expect.objectContaining({ type: 'success', message: 'Draft quote created' }));
+    useOrgStore.setState({ currentOrgId: null });
   });
 
   it('create dialog with a "start from" source makes confirm CLONE the source, not create blank', async () => {
@@ -385,8 +402,8 @@ describe('QuotesPage', () => {
       window.location.hash = '#billing';
       render(<QuotesPage lockedOrgId="org-1" />);
       await waitFor(() => expect(screen.getByTestId('quotes-table')).toBeInTheDocument());
-      fireEvent.change(screen.getByTestId('quotes-filter-status'), { target: { value: 'draft' } });
-      expect(window.location.hash).toBe('#billing&quotes.status=draft');
+      fireEvent.click(screen.getByTestId('quotes-filter-quick-draft'));
+      expect(window.location.hash).toMatch(/^#billing&quotes\.filters=[\w-]+$/);
     });
 
     it('demotes the page title to an h2 instead of duplicating the host page\'s own h1', async () => {

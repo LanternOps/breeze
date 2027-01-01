@@ -143,6 +143,7 @@ const SPECIAL: Record<string, OrgMergePolicy> = {
   autopay_setup_attempts: {kind:'leave-for-erasure',note:'Immutable enrollment authority stays with the loser; its generation/status fence prevents completion after merge'},
   billing_payment_settings: { kind: 'keep-survivor' },
   ticket_approval_settings: { kind: 'keep-survivor' }, // verified: ticket_approval_settings_org_uq partial UNIQUE (org_id) — #4617; the survivor's override wins, like billing_payment_settings
+  log_forwarding_cursors: { kind: 'keep-survivor' }, // PK org_id: a position in the survivor's own logs; the loser's logs join them at their stored time
   org_autopay_enrollments: { kind: 'custom', note: 'Cancel with org_merged and retain authority on the loser.' },
   org_autopay_consents: { kind: 'leave-for-erasure', note: 'Append-only authorization evidence belongs to the loser.' },
   org_payment_methods: { kind: 'custom', note: 'Remove and retain on loser; detach from original Stripe account after commit.' },
@@ -1082,6 +1083,7 @@ const REPOINT_TABLES: readonly string[] = [
   "device_network_isolations",
   "device_oem_policy_side",
   "device_oem_update_status",
+  "device_patch_compliance",
   "device_patches",
   "device_process_samples",
   "device_recovery_keys",
