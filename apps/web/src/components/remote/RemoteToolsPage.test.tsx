@@ -81,7 +81,13 @@ describe('RemoteToolsPage on a narrow screen', () => {
     expect(screen.getByRole('heading', { level: 1 }).parentElement).toHaveClass('min-w-0');
   });
 
-  it('scrolls the pane of every tool, the file browser too', async () => {
+  it('breaks a long name from the address too, until the device has been read', async () => {
+    renderPage();
+    expect(screen.getByRole('heading', { level: 1 }).parentElement?.querySelector('p')).toHaveClass('wrap-break-word');
+    await screen.findByTestId('remote-tools-device-error');
+  });
+
+  it('lets the pane of the file browser scroll like that of the other tools', async () => {
     window.location.hash = '#files';
     renderPage();
     expect(await screen.findByTestId('remote-tools-pane')).toHaveClass('overflow-auto', 'min-h-0');

@@ -1171,7 +1171,7 @@ export default function RemoteToolsPage({
                 {deviceOsLabel && <span>({deviceOsLabel})</span>}
               </RemoteDeviceLine>
             ) : !deviceError && (
-              <p className="text-sm text-muted-foreground">{resolvedDeviceName}</p>
+              <p className="text-sm text-muted-foreground wrap-break-word">{resolvedDeviceName}</p>
             )}
           </div>
         </div>

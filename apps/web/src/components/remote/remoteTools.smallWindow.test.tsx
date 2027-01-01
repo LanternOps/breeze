@@ -39,6 +39,8 @@ describe('a low window', () => {
     render(<EventViewer deviceId="d" logs={[{ name: 'System', displayName: 'System' }]} />);
     expect(screen.getByRole('table').parentElement?.className).toMatch(/(^|\s)sm:max-lg:min-h-(?!0)/);
     expect(screen.getByTestId('two-panes')).toHaveClass('sm:max-lg:min-h-fit');
+    // A device can have hundreds of logs: only without a height of their own do they not stretch the tool.
+    expect(screen.getByRole('navigation')).toHaveClass('overflow-y-auto', 'sm:max-lg:basis-0');
   });
 });
 

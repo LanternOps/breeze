@@ -534,7 +534,7 @@ export default function EventViewer({
             </p>
           )}
         </div>
-        <nav className="max-h-48 overflow-y-auto p-2 sm:max-h-none sm:flex-1">
+        <nav className="max-h-48 overflow-y-auto p-2 sm:max-h-none sm:flex-1 sm:max-lg:basis-0">
           {logs.map((log) => (
             <button
               key={log.name}
