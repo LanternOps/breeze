@@ -74,7 +74,7 @@ Refs #14970, #14905
 - `npx vitest run` over the changed folders (`components/scripts`, `components/devices`, `components/shared`), `src/lib/__tests__`, `src/lib/i18n`, `src/locales` and every web test that reads the source from disk (200 files): 809 of 809 files, 14,543 tests passed, 1 todo
 - `npx tsc --noEmit -p .` in `apps/web`: 0 errors. `npx astro check`: 0 errors, 0 warnings
 - `npx eslint src` in `apps/web`: clean
-- `pnpm pre-pr`: 62 passed, 0 failed, 0 skipped
+- `pnpm pre-pr`: 62 passed, 0 failed, 0 skipped, with the type check of the web app
 
 **Not verified**
 
@@ -159,7 +159,7 @@ Review run: in-session reviewer subagent, one round. Seven findings, all fixed:
 - `npx vitest run` over the changed folders (`components/scripts`, `components/devices`, `components/shared`), `src/lib/__tests__`, `src/lib/i18n`, `src/locales` and every web test that reads the source from disk (200 files): 809 of 809 files, 14,543 tests passed, 1 todo
 - `npx tsc --noEmit -p .` in `apps/web`: 0 errors. `npx astro check`: 0 errors, 0 warnings
 - `npx eslint src` in `apps/web`: clean
-- `pnpm pre-pr`: 62 passed, 0 failed, 0 skipped
+- `pnpm pre-pr`: 62 passed, 0 failed, 0 skipped, with the type check of the web app
 - Server drawing of both lists (`runLists.ssr.test.tsx`, no window): 2 passed
 - Layout in a browser with made-up answers, 390, 1024 and 1280 px, page, both device views and the window: page width equals the window width, no row action outside
 
@@ -180,3 +180,111 @@ Review run: in-session reviewer subagent, one round. Seven findings, all fixed:
 **Pull request:** none, because the brief asks for the branch and this file only.
 
 **Private notes for the orchestrator:** none.
+
+## Round 2
+
+Six points, on the same branch. `main` was not merged, and no pull request was opened. This section replaces the pull request text above.
+
+| point | what changed | seen red first |
+|---|---|---|
+| 1. Open run off the list (`useOpenRun.ts`) | One read of its record at a time. A new list meanwhile leads to one more read after it, only if the run still goes on. After three failed background reads in a row the window says "This could not be refreshed. What is shown may be out of date.", with Retry; one or two stay silent. An answer from before the end of a run does not set it going again. | `openRunOffList.test.tsx`, both pages: with an answer of 5 s the output never came; the notice was missing |
+| 2. Count before a filtered poll (`useScriptRuns.ts`) | The count is part of `busy` for the poll. If the tab is hidden when the count is there, the list is not read; count and list are both read when the person comes back. | `ScriptExecutionsPage.pages.test.tsx`: 16 counting requests instead of 4 while the first were on their way; 2 reads of the list instead of 1 in a hidden tab |
+| 3. A waiting run past its deadline | `isPastDeadline` in `executionStatus.ts` is the one reading, for the status, the texts, the tick box and Stop. List and window say "The device did not pick up this run in time." (new text, 8 languages). The window no longer says that the run has not finished, and shows no output part. An ended run stays what the server says. | `oneRunList.test.tsx`: the text was missing; the tick box was on. The test for a run the server ended was green from the start: it guards what was right. |
+| 4. Stop question on a low screen | It was not reachable: with 50 devices at 844 x 390 the buttons lay below the screen in all 8 languages, by 38 to 68 px. It now uses `scrollBody` of `ConfirmDialog`, and the list of names has no scrolling part of its own. Cancel and Stop are at 295 to 333 px of 390; Force stop is reached by scrolling the text. Also measured at 390 x 844 and 1280 x 900, in German. | `oneRunList.test.tsx`: no scrolling body |
+| 5. `features/scripts.mdx` | Stopping several runs is said of both places. Run again: from the history of a script, a run on one device opens the new run on that device; on a device the list is read again and the new run does not open. Also the run past its deadline. | text only |
+| 6. Claims | Sentence corrected, see below. The shared list was not changed. | text only |
+
+**On point 6:** the rows before are not selectable only while another filter is read. They are dimmed in both cases: a test sees the table marked as busy while another page is read. The pager shows the numbers of the new page by then. The corrected sentence says it this way.
+
+**The tests you named**
+
+- `ScriptExecutionsPage.pages.test.tsx`: the disabled tick box is that of a running run, which is enabled before the filter changes. The test of a late page says again which rows are there: those of page 1, marked as busy, none of page 2, and none of page 1 after the filter.
+- `runLists.today.test.tsx`: the link gives `period=week`, with one run outside of it. Also run on the old code of the first commit: 22 of 22 passed.
+- Added: slow record of a run off the list, counts that overlap, a tab hidden while it counts.
+- Changed because of point 1: in `ScriptExecutionsPage.test.tsx` one test expected two reads of one run at the same time. It now expects the second after the first, and that the older answer claims nothing.
+- Changed because of point 3: `executionStatus.test.tsx` expected the general "failed" description past the deadline.
+
+**To know**
+
+- The record of a run off the list is read with each new list. While the list itself cannot be read, the record is not asked for either: then only the list says that it could not be refreshed, not the window.
+
+**Checks, after the last code change**
+
+- The named folders and every web test that reads the source from disk (200 files): 810 of 810 files, 14,552 tests passed, 1 todo
+- `npx eslint src` in `apps/web`: clean
+- `pnpm pre-pr`, with the type check of the web app: 62 passed, 0 failed, 0 skipped
+- `astro check` was not run again; nothing in an `.astro` file changed
+- No second reviewer was started: this round answers the independent review
+
+**Not verified:** as above: no real API, device or agent; Playwright specs not run; the whole web and API suites are left to CI.
+
+### Pull request text, corrected
+
+Script runs: one list, one details window and one stop question for scripts and devices
+
+```markdown
+## Summary
+
+- The runs of a script (`/scripts/[id]/executions`) and the runs of a device (Scripts tab of a device) are one list, `ExecutionHistory` on the shared `ObjectList`: the device column on the page of a script, the script column on a device. Same status words, times, row menu and details window.
+- One question before a stop, on both. It starts on Cancel and says what happens to a run that has started, to one that waits, and to an offline device. Several runs can now be stopped on a device too: one question with the number, one request each, one message that says how many did not stop.
+- One details window with every part of a run, each only where the answer has it: parameter values, run context, who decided, when a waiting run expires, output that was removed after its retention, custom fields written.
+
+**Changed on purpose**
+
+- **View details** is a button on the row, as in the other lists; a click on the row no longer opens the window. **Stop** and **Run again** are in the menu of the row.
+- The device window reads the record of its run, so a link to a run that is not among the newest 50 opens too. A run of another device is refused with a notice.
+- On a device, a background read that failed now says so above the rows. Runs that were never read keep their error until Retry.
+- Older runs in "Latest per script" follow the row of their script instead of standing in a table of their own.
+- On the page of a script, search, period and sorting still look at the page on screen only, and the sentence that says so stays. The device list offers no sorting or search: it shows the newest 50 and says so.
+- While another status is read, the rows before stay, dimmed and not selectable. While another page is read they stay and are dimmed too, but can still be selected. Both are how the shared list works today.
+- A run that waited past its delivery deadline reads **Failed**, says that the device did not pick it up in time, and offers no Stop, in the list and in the window.
+- The window of a run that newer runs pushed off the list reads its record one at a time, however slow the answer is. After three failed reads in a row it says that it may be out of date, with Retry.
+
+**Page type and shared parts** (`docs/agents/ui-coherence.md`, section 6)
+
+- Page types: a list page (runs of a script) and a tab of a record (device). No new page.
+- Shared parts: `ObjectList` (table, cards, selection, bulk bar, row menu, pager, columns, states), `DeviceCell`, `EntityLink`, `SearchBox`, `FilterSelect`, `Dialog`, `ConfirmDialog`, `EmptyState`, `MissingValue`, `ReadFailed`, `StateRegion`, `useRead`.
+- Hand-written tables, overlays, tab strips, search boxes and formatters added: 0. Removed: two tables, one details window, one search box and the second set of time and duration formatters.
+- New nouns in the copy: none.
+- `ObjectList` gets four small optional additions: an order of the page on screen only (`sortsPageOnly`), the page sizes a source allows (`pageSizes`), what to draw when a page leaves out every row (`nothingDrawn`), and the order handed to `arrangeRows`. Lists that do not use them are unchanged.
+
+## Linked Issues
+
+Refs #14970, #14905
+
+## Merge Danger
+
+**Door:** two-way
+
+**Blast radius:** the two lists of script runs; stopping and repeating runs from them
+
+## Type of Change
+
+- [x] Refactor with the behavior changes named above
+
+## Testing
+
+- [x] Added new tests
+- [x] Existing tests of the two lists adapted to the new controls
+
+- `npx vitest run` over the changed folders (`components/scripts`, `components/devices`, `components/shared`), `src/lib/__tests__`, `src/lib/i18n`, `src/locales` and every web test that reads the source from disk (200 files): 810 of 810 files, 14,552 tests passed, 1 todo
+- `npx eslint src` in `apps/web`: clean
+- `pnpm pre-pr`: 62 passed, 0 failed, 0 skipped, with the type check of the web app
+
+**Not verified**
+
+- No browser run against a real API or a real device. The layout was measured in a browser with made-up answers at 390, 1024 and 1280 px: nothing pushes the page sideways, and the row actions stay visible. The stop question about 50 runs was measured at 844 x 390 in all 8 languages: Cancel and Stop stay on screen.
+- The Playwright page object (`e2e-tests/pages/ScriptsPage.ts`) is adapted to Stop in the row menu; the specs were not run.
+- The whole web suite and the whole API suite are left to CI. Nothing under `apps/api` or `packages/` changed.
+
+Review run: in-session reviewer subagent
+
+## Checklist
+
+- [x] My code follows the project's code style
+- [x] I have reviewed my own changes
+- [x] No secrets, credentials, or personal data included
+- [x] Page type, shared parts and the count of hand-written parts are stated above
+
+🤖 Generated with [Claude Code](https://claude.com/claude-code)
+```
