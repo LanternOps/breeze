@@ -45,7 +45,7 @@ Since v0.133.0 your column selection and order, page size and sort are saved to 
 
 ### Security and OneDrive columns
 
-Every full device list can show what a device reports about its antivirus, firewall, encryption, password policy and OneDrive. You can combine these facts with any other filter. Only **Quarantined Devices** and a device group's review list do not offer them.
+Every full device list can show what a device reports about its antivirus, firewall, encryption, password policy and OneDrive. You can combine these facts with any other filter. **Quarantined Devices**, **Unassigned Devices**, a device's **Linked Profiles** tab and a device group's review list do not offer them.
 
 To show a column, open **Columns** in the list toolbar. Hidden columns are listed under the headings **Security** and **OneDrive**. Tick the ones you want.
 
@@ -76,7 +76,7 @@ When your server does not offer these facts yet, the device lists look as before
 
 #### Yes, no and not known
 
-A cell gives one of three answers: yes, no or not known. "Not known" is never shown as "no". There are two kinds of "not known":
+A cell gives one of three answers: yes, no or not known. "Not known" is not shown as "no", except in the **Recovery key** column (see below). There are two kinds of "not known":
 
 | The cell shows | What it means | The filter that finds it |
 |---|---|---|
@@ -87,7 +87,8 @@ A cell gives one of three answers: yes, no or not known. "Not known" is never sh
 Some cells need more care:
 
 - **Threats** shows **None reported** for 0. The device may also have sent no number, so this is no proof that it is clean.
-- **Recovery key** comes from the keys that Breeze holds, not from the report. **Escrowed** means that Breeze holds a key. **Missing** means that a Windows or macOS device is encrypted or partly encrypted, and Breeze holds no key. **No** means that there is no key and none is expected.
+- **Recovery key** comes from the keys that Breeze holds, not from the report. **Escrowed** means that Breeze holds a key. **Missing** means that a Windows or macOS device is encrypted or partly encrypted, and Breeze holds no key. **No** means that Breeze holds no key, and the device runs Linux or did not report an encrypted disk. Look at **Encryption** to see whether the state is known.
+- **Local accounts** and **Admin accounts** can show **Unknown**, but they have no filter for it.
 - Network devices and manual assets send no such reports. They show a dash.
 
 #### Filtering and sorting by a fact
@@ -96,6 +97,7 @@ Open **Add filter** and look under **Security** or **OneDrive**. The filters hav
 
 - **Security report** and **OneDrive report** say whether the device sent a report at all.
 - **Folders found**, **Folders redirected** and **All folders protected** split up what **Folder backup** shows.
+- **Recovery key** takes only **Yes** and **No**. **Recovery key is No** finds the devices with **Missing** and with **No**. To find only the missing keys, use **Key missing** on the [Encryption page](/features/security/#encryption-overview).
 - **Encryption**, **Encryption method**, **Password policy**, **Local accounts** and **Admin accounts** are offered once the list shows a security column or has a security filter.
 
 What a filter does with "not known":
@@ -103,11 +105,11 @@ What a filter does with "not known":
 - **is** finds only the devices that reported the value.
 - **is not** also finds the devices with **Unknown**. **Firewall is not On** finds the devices with **Off** and with **Unknown**.
 - On a number, **is not** leaves out the devices with **Unknown**.
-- A device that shows **Not reported** matches none of these filters. Use **Security report** or **OneDrive report** to find it. Only **Recovery key** works without a report.
+- A device that shows **Not reported** matches none of these filters. Use **Security report** or **OneDrive report** to find it. There are two exceptions: **Recovery key** works without a report, and **OneDrive last report is unknown** finds the devices that never reported a OneDrive state.
 
 Click a column header to sort by a fact. Devices that show **Not reported** come last in both directions. **Recovery key** is the exception: it sorts by whether Breeze holds a key. Facts can be sorted while the list shows the **Agent** class.
 
-A filter on these facts can't be saved as a device group. **Save as group…** is then off and says why. To keep the view, bookmark the page or copy its address.
+A filter on these facts can't be saved as a device group. **Save as group…** is then off and says why. To keep the filter, bookmark the page or copy its address. The address does not hold the columns you ticked; those are saved to your account.
 
 #### Example: which Windows laptops are not encrypted?
 
@@ -121,13 +123,13 @@ A filter on these facts can't be saved as a device group. **Save as group…** i
 
 4. Choose **Add filter**, then **Device Role**, and set it to **Workstation**. This role holds laptops and desktops.
 
-5. Choose **Add filter**, then **Encryption**, and set it to **Unencrypted**. To include disks that are only partly encrypted, use **is any of** and choose **Partial** too.
+5. Choose **Add filter**, then **Encryption**, and set it to **Unencrypted**. To include disks that are only partly encrypted, choose **is any of** first, then tick both **Unencrypted** and **Partial**. Select **Apply**.
 
 </Steps>
 
-The list now holds the Windows workstations that are not encrypted. Read the **Power** column to find the laptops: a device with a battery shows its charge, and a desktop shows a dash.
+The list now holds the Windows workstations that are not encrypted. Read the **Power** column to find the laptops: a device with a battery shows its charge. A dash means that the device has no battery or reported none.
 
-Devices that could not say are not in this list. Set **Encryption** to **Unknown** to see the ones that reported no encryption state. Then remove that filter and set **Security report** to **No** to see the ones that never reported.
+Devices that could not say are not in this list. Change that filter to **Encryption is Unknown** to see the ones that reported no encryption state. Then remove that filter and set **Security report** to **No** to see the ones that never reported.
 
 ### Agent Version Colouring
 
@@ -179,9 +181,10 @@ A filter you want to keep is saved as a device group; there are no separate save
 
 What narrows the list becomes part of the group's rule, or saving is off:
 
-- On a page with a filter of its own, that filter becomes part of the group's rule.
-- While a search is typed, or the device class is **Network** or **Manual**, **Save as group…** is off and says what to change.
-- It is also off when a filter can't be part of a rule, such as one on the [security and OneDrive facts](#security-and-onedrive-columns).
+- On a page with a filter of its own, that filter becomes part of the group's rule. If a rule can't hold it, saving is off.
+- While the list shows a device group, saving is off.
+- While a search is typed, or the device class is **Network** or **Manual**, saving is off, and **Save as group…** says what to change.
+- Saving is also off when a filter can't be part of a rule, such as one on the [security and OneDrive facts](#security-and-onedrive-columns).
 
 From the **Groups** menu you can also:
 
@@ -273,7 +276,7 @@ Since v0.133.0 these pages show their devices in the same list, with its **Colum
 
 A device's **Linked Profiles** tab and the **Unassigned Devices** page use the same table, with sorting, the columns chooser and page size, but they have no filter toolbar, **Export CSV** or **Select all N matching**.
 
-Some of these pages have an **Open in Devices** link above the list. It opens the Devices list with the same filters. For what it takes along from the security and OneDrive pages, see [Open in Devices](/features/security/#open-in-devices).
+Some of these pages have an **Open in Devices** link above the list. It opens the Devices list with the same filters. For what it takes along, see **Open in Devices** for the [security pages](/features/security/#open-in-devices) and for the [OneDrive page](/features/onedrive-helper/#open-in-devices).
 
 ---
 
