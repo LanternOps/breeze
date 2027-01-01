@@ -4,8 +4,9 @@ import { useTranslation } from 'react-i18next';
 import { cn } from '@/lib/utils';
 import SlaChip from './SlaChip';
 import TicketRowSummary from './TicketRowSummary';
+import { TicketOwner } from './ticketRowCells';
 import { ActionMenu, type ActionMenuItem } from '../shared/ActionMenu';
-import { NEUTRAL_CHIP_TEXT, nameInitials, ticketDisplayNumber, type TicketSummary } from './ticketConfig';
+import { ticketDisplayNumber, type TicketSummary } from './ticketConfig';
 import { type TicketConfig } from '../../lib/ticketConfigApi';
 import { formatDateTime } from '@/lib/dateTimeFormat';
 import { formatLastSeen } from '@/lib/formatTime';
@@ -31,19 +32,12 @@ interface Props {
    *  (the organization record's Tickets tab), where every row would otherwise
    *  repeat the same name the page's own header already shows. */
   hideOrg?: boolean;
-  /** The same for the device name (the device record's Tickets tab). */
-  hideDevice?: boolean;
-  /** The subject is a link to the ticket, for a new tab or its address. Not on
-   *  the Tickets page, where a row opens its ticket in place. */
-  linkSubject?: boolean;
   /** The host moves the selection with ArrowUp/ArrowDown itself (TicketsPage's
    *  window-level j/k hook). Otherwise the list moves focus between rows. */
   hostHandlesArrowKeys?: boolean;
   /** What a row offers without opening its ticket; without it the rows have no menu. */
   rowActions?: (t: TicketSummary) => ActionMenuItem[];
 }
-
-type TFunction = ReturnType<typeof useTranslation>['t'];
 
 /** DOM id of a queue row, so the page can move focus to it on j/k. */
 export function queueOptionId(ticketId: string): string {
@@ -56,32 +50,7 @@ const queueMenuId = (ticketId: string): string => `ticket-row-actions-${ticketId
 export const queueRowHasFocus = (ticketId: string): boolean =>
   [queueOptionId(ticketId), queueMenuId(ticketId)].some((id) => document.getElementById(id)?.contains(document.activeElement) ?? false);
 
-/** Owner: initials plus name, or a dashed empty avatar for "Unassigned". The
- *  name folds to screen-reader text in a narrow list. */
-function OwnerBadge({ ticket, t }: { ticket: TicketSummary; t: TFunction }) {
-  const name = ticket.assignedTo ? (ticket.assigneeName ?? t('ticketWorkbench.mspStaff')) : null;
-  return (
-    <span
-      className="flex w-6 items-center gap-1.5 @xl:w-36"
-      title={name ?? t('ticketWorkbench.unassigned')}
-      data-testid={`ticket-owner-${ticket.id}`}
-      data-unassigned={name ? undefined : 'true'}
-    >
-      {name ? (
-        <span aria-hidden="true" className={cn('inline-flex h-6 w-6 shrink-0 items-center justify-center rounded-full bg-muted text-xs font-semibold', NEUTRAL_CHIP_TEXT)}>
-          {nameInitials(name)}
-        </span>
-      ) : (
-        <span aria-hidden="true" className="inline-flex h-6 w-6 shrink-0 rounded-full border border-dashed border-muted-foreground/60" />
-      )}
-      <span className={cn('sr-only truncate @xl:not-sr-only', name ? 'text-foreground' : 'italic text-muted-foreground')}>
-        {name ?? t('ticketWorkbench.unassigned')}
-      </span>
-    </span>
-  );
-}
-
-function TicketQueueList({ tickets, selectedId, onSelect, onRowFocus, loading, config = null, onClearFilters, onClearUnreadReplies, bulkSelectedIds, onToggleSelect, selectionOff, hideOrg = false, hideDevice = false, linkSubject = false, hostHandlesArrowKeys = false, rowActions }: Props) {
+function TicketQueueList({ tickets, selectedId, onSelect, onRowFocus, loading, config = null, onClearFilters, onClearUnreadReplies, bulkSelectedIds, onToggleSelect, selectionOff, hideOrg = false, hostHandlesArrowKeys = false, rowActions }: Props) {
   const { t } = useTranslation('tickets');
   const [focusedId, setFocusedId] = useState<string | null>(null);
   const anyBulkSelected = (bulkSelectedIds?.size ?? 0) > 0;
@@ -186,8 +155,7 @@ function TicketQueueList({ tickets, selectedId, onSelect, onRowFocus, loading, c
                 links: the whole row is the select target, and an anchor inside it
                 (the org name used to be one) captures clicks in the middle of the
                 row and navigates away instead of opening the ticket (#9564). The
-                workbench header carries the org record link. `linkSubject` is no
-                exception: that link opens the row's own ticket. */}
+                workbench header carries the org record link. */}
             <div
               id={queueOptionId(ticket.id)}
               role="option"
@@ -214,10 +182,10 @@ function TicketQueueList({ tickets, selectedId, onSelect, onRowFocus, loading, c
               )}
             >
               <div className="min-w-0 flex-1 basis-full @xl:basis-0">
-                <TicketRowSummary ticket={ticket} config={config} hideOrg={hideOrg} hideDevice={hideDevice} linkSubject={linkSubject} />
+                <TicketRowSummary ticket={ticket} config={config} hideOrg={hideOrg} />
               </div>
               <div className="flex shrink-0 items-center gap-3 text-xs">
-                <OwnerBadge ticket={ticket} t={t} />
+                <TicketOwner ticket={ticket} />
                 <span className="flex min-w-[4.5rem] justify-end"><SlaChip ticket={ticket} /></span>
                 <span
                   className="w-24 whitespace-nowrap text-right tabular-nums text-muted-foreground"

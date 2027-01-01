@@ -109,7 +109,6 @@
     "remoteTerminal": "Iniciar sesión de terminal",
     "remoteTools": "Herramientas remotas",
     "remoteVncTunnel": "Escritorio remoto VNC",
-    "reportsBuilder": "Generador de informes",
     "reportsAdhoc": "Informe ad hoc",
     "reportsDetailEdit": "Editar informe",
     "reports": "Informes",
@@ -385,12 +384,6 @@
   },
   "alertsCorrelationsPage": {
     "description": "Revisa incidentes de alertas agrupados, evidencia compartida y RCA bajo demanda."
-  },
-  "reportsBuilderPage": {
-    "breadcrumbReports": "Informes",
-    "breadcrumbBuilder": "Generador",
-    "heading": "Generador de informes",
-    "description": "Diseña, programa y distribuye informes con vistas previas en tiempo real."
   },
   "reportsAdhocPage": {
     "breadcrumbReports": "Informes",

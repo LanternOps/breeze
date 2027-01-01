@@ -375,7 +375,8 @@ export function webhookHealth(row: { status: string; hasTerminalFailure: boolean
 /**
  * Backup destination (#11772): the shared evaluator's answer
  * (services/backupDestinationHealth.ts) for one backup_configs row. An outright
- * refusal or a missing bucket will not fix itself, so it is permanent; any
+ * refusal or a missing bucket will not fix itself, so it is permanent, also when
+ * the devices got a mix of the two (`refusing`, #11781); any
  * other destination fault is transient. A disabled config backs nothing up, so
  * it is retired. Severity here and the evaluator's PERMANENT_DESTINATION_CAUSES
  * name the same two causes (backupDestination.test.ts holds them together).
@@ -384,12 +385,14 @@ export function backupDestinationHealth(row: {
   isActive: boolean;
   state: 'healthy' | 'broken' | 'unknown';
   cause: string | null;
+  refusing: boolean;
 }): HealthVerdict {
   if (!row.isActive) return RETIRED;
   if (row.state === 'healthy') return HEALTHY;
   if (row.state !== 'broken') return UNKNOWN;
   if (row.cause === 'storage_access_denied') return permanent('destination_access_denied');
   if (row.cause === 'storage_not_found') return permanent('destination_not_found');
+  if (row.refusing) return permanent('destination_refusing');
   return transient('destination_failing');
 }
 

@@ -11,6 +11,7 @@ import {
   type ApproverDevice,
   type RegisterReauth,
 } from '../../stores/authenticator';
+import { navigateTo } from '@/lib/navigation';
 import { runAction, ActionError } from '../../lib/runAction';
 import { ConfirmDialog } from '../shared/ConfirmDialog';
 import ReadFailed from '../shared/ReadFailed';
@@ -279,6 +280,8 @@ export default function ApproverDevicesSection({
     }
   };
 
+  const signIn = () => void navigateTo('/login', { replace: true });
+
   const handleRevokeConfirm = async () => {
     if (!confirm) return;
     const { id } = confirm;
@@ -288,6 +291,7 @@ export default function ApproverDevicesSection({
         request: () => revokeApproverDevice(id),
         errorFallback: t('approverDevicesSection.failedToRevokeDevice'),
         successMessage: t('approverDevicesSection.deviceRevoked'),
+        onUnauthorized: signIn,
       });
       setConfirm(null);
       setDevices((prev) => prev && prev.filter((d) => d.id !== id));
@@ -310,6 +314,7 @@ export default function ApproverDevicesSection({
         request: () => renameApproverDevice(id, next),
         errorFallback: t('approverDevicesSection.failedToRenameDevice'),
         successMessage: t('approverDevicesSection.deviceRenamed'),
+        onUnauthorized: signIn,
       });
       setDevices((prev) => prev && prev.map((d) => (d.id === id ? { ...d, label: next } : d)));
       setEditingId(null);

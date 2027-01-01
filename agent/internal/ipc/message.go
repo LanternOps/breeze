@@ -547,6 +547,7 @@ type DesktopStartRequest struct {
 	// permissive defaults (preserve existing behavior). Timeouts of 0 = disabled.
 	ClipboardHostToViewer   *bool `json:"clipboardHostToViewer,omitempty"`
 	ClipboardViewerToHost   *bool `json:"clipboardViewerToHost,omitempty"`
+	KeepWallpaper           bool  `json:"keepWallpaper,omitempty"`
 	IdleTimeoutMinutes      int   `json:"idleTimeoutMinutes,omitempty"`
 	MaxSessionDurationHours int   `json:"maxSessionDurationHours,omitempty"`
 	// RevocationLease is the server-issued lease this session must keep alive.

@@ -580,6 +580,15 @@ describe('backup dashboard routes', () => {
       expect(data.attentionItems.filter((i: any) => String(i.id).startsWith('backup-failing-'))).toHaveLength(3);
     });
 
+    it('says so when some devices are refused and the others are told the data is missing (#11781)', async () => {
+      const data = await dashboardWith([
+        row({ deviceId: 'd1' }),
+        row({ deviceId: 'd2', errorLog: 'storage session: storage answered status 404' }),
+      ]);
+      expect(data.attentionItems.find((i: any) => i.kind === 'destination_failing'))
+        .toMatchObject({ failureCause: null, destinationRefusing: true, failingDevices: 2 });
+    });
+
     it('counts N of M over every device with an outcome on the destination', async () => {
       const data = await dashboardWith([
         row({ deviceId: 'd1' }),

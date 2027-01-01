@@ -65,10 +65,10 @@ describe('device group target judging', () => {
       'apps/api/src/services/configurationPolicy.ts': ['device'],
       // featureConfigResolver, in file order: the automation winner (group+scan); an execution-gated
       // winner's candidate groups, per device for a maintenance window (device) and whole for a
-      // software policy (group+scan); the software-policy batch winner (group+scan); the capability
-      // expansion of a group assignment (group+scan); security agents per device (device) and in a
-      // batch (group+scan); containment permits (device).
-      'apps/api/src/services/featureConfigResolver.ts': ['group+scan', 'device', 'group+scan', 'group+scan', 'group+scan', 'device', 'group+scan', 'device'],
+      // software policy (group); the capability expansion of a group assignment (group+scan);
+      // security agents per device (device); the chunk resolver that the software-policy and
+      // security-agent batches share (group+scan); containment permits (device).
+      'apps/api/src/services/featureConfigResolver.ts': ['group+scan', 'device', 'group', 'group+scan', 'device', 'group+scan', 'device'],
       // Whole groups, read once per scan of many devices or assignments.
       'apps/api/src/jobs/automationWorker.ts': ['group+scan'],
       'apps/api/src/services/policyEvaluationService.ts': ['group', 'group', 'group+scan'],
@@ -85,6 +85,8 @@ describe('device group target judging', () => {
       'apps/api/src/services/deploymentTargetResolver.ts': ['group', 'group+scan'],
       // The save-time rule for a standalone automation's or a deployment's groups target.
       'apps/api/src/services/groupTargetSaveRule.ts': ['group'],
+      // A standalone automation's run without a device: whether reviewed groups are the reason.
+      'apps/api/src/services/automationRuntime.ts': ['group'],
       // The groups an automation's or a flow step's condition array names.
       'apps/api/src/services/automationRuntimeConditionGroups.ts': ['group'],
       // A partner's own groups as an execution target (a partner-wide automation's

@@ -270,6 +270,8 @@ export default function ImpactPage() {
     windowFromHash,
   );
   const [dto, setDto] = useState<AiAgentImpactDto | null>(null);
+  /** The organization `dto` is of, null for all: the one its links have to open. */
+  const [dtoOrgId, setDtoOrgId] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string>();
   const [reloadToken, setReloadToken] = useState(0);
@@ -312,6 +314,7 @@ export default function ImpactPage() {
         const fresh = await requestImpact();
         if (cancelled) return;
         setDto(fresh);
+        setDtoOrgId(currentOrgId);
       } catch {
         if (cancelled) return;
         setError(stableT('aiAgentsPage.impact.errors.load'));
@@ -322,7 +325,7 @@ export default function ImpactPage() {
     return () => {
       cancelled = true;
     };
-  }, [requestImpact, reloadToken, stableT]);
+  }, [requestImpact, currentOrgId, reloadToken, stableT]);
 
   // Rebuild poll. The interval is owned by this effect so React clears it on
   // unmount (and whenever the window changes, which re-creates requestImpact).
@@ -335,6 +338,7 @@ export default function ImpactPage() {
           const fresh = await requestImpact();
           if (cancelled) return;
           setDto(fresh);
+          setDtoOrgId(currentOrgId);
           if (hasRebuildAdvanced(fresh.rebuiltAt, poll.rebuiltAt)) {
             setPoll(null);
             showToast({ message: stableT('aiAgentsPage.impact.toasts.rebuildComplete'), type: 'success' });
@@ -629,6 +633,7 @@ export default function ImpactPage() {
       {!loading && !error && dto && (
           <ImpactEstimateBand
             dto={dto}
+            orgId={dtoOrgId}
             chartRows={chartRows}
             hasAnyOutcome={hasAnyOutcome}
             hasChartOutcome={hasChartOutcome}

@@ -79,6 +79,8 @@ function listResponse(requests: ElevationRequest[], total = requests.length): Re
 describe('PamRequestsTab', () => {
   beforeEach(() => {
     vi.clearAllMocks();
+    // The tab keeps its filters in the address.
+    window.location.hash = '';
   });
 
   it('shows the empty state when no requests match', async () => {
@@ -596,6 +598,8 @@ describe('PamRequestsTab', () => {
 describe('PamRequestsTab device cell', () => {
   beforeEach(() => {
     vi.clearAllMocks();
+    // The tab keeps its filters in the address.
+    window.location.hash = '';
   });
 
   it('links the device by hostname, or by id when the row has no hostname', async () => {

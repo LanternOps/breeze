@@ -91,6 +91,10 @@ func isWindowsDeviceName(name string) bool {
 	return false
 }
 
+// IsWindowsDeviceName is isWindowsDeviceName for a reader of files that already
+// have such a name.
+func IsWindowsDeviceName(name string) bool { return isWindowsDeviceName(name) }
+
 // ValidateWindowsComponents applies validRestoredWindowsComponent to every component
 // of a relative path, splitting on both separators Windows accepts. Empty
 // components (doubled separators) are skipped, as the walk skips them. It is

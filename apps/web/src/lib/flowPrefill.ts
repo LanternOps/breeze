@@ -248,7 +248,8 @@ function writeMakingRoom(storage: Storage, slot: string, text: string, older: re
 /**
  * Stores the choice and returns its key. `listSelection` is what the list wants
  * back when the person returns to it (`readListSelection`); it is kept as given.
- * When the storage is full, this person's older entries make room, the oldest first.
+ * When the storage is full, this person's older entries make room, the oldest first:
+ * for the choice only. A selection that does not fit beside them is left out.
  * @throws FlowPrefillError when the choice could not be stored.
  */
 export function putFlowPrefill(
@@ -260,11 +261,19 @@ export function putFlowPrefill(
   try {
     // Through the reader's own checks, so that nothing is stored that it would refuse.
     const entry = parseEntry(JSON.stringify({
-      v: ENTRY_VERSION, at: now, by: by.userId, prefill: p, draft: null, timezone: null, listSelection: by.listSelection,
+      v: ENTRY_VERSION, at: now, by: by.userId, prefill: p, draft: null, timezone: null, listSelection: null,
     }));
     if (!entry) throw new TypeError('The choice has a field that cannot be stored.');
     const storage = window.sessionStorage;
     const older = prune(storage, by.userId, now);
+    if (by.listSelection !== undefined && by.listSelection !== null) {
+      try {
+        storage.setItem(slotOf(key), JSON.stringify({ ...entry, listSelection: by.listSelection }));
+        return key;
+      } catch (err) {
+        console.warn('[flowPrefill] the selection of the list could not be stored; the choice goes without it', err);
+      }
+    }
     writeMakingRoom(storage, slotOf(key), JSON.stringify(entry), older);
   } catch (err) {
     throw new FlowPrefillError('The choice could not be stored for the flow editor.', { cause: err });
@@ -283,7 +292,8 @@ export function readFlowPrefill(key: string, userId: string, now: number = Date.
  * stay, and the entry does not live longer. False when there is no entry for
  * this person, the browser refused the write, or the change is one that reading
  * would refuse (an organization without an id; an owner not chosen is null);
- * then the entry is as before. No other entry is deleted to make room.
+ * then the entry is as before. No other entry is deleted to make room; the
+ * selection of the list in this one is, because the person's work comes first.
  */
 export function updateFlowPrefill(
   key: string,
@@ -300,7 +310,12 @@ export function updateFlowPrefill(
   try {
     const text = JSON.stringify(next);
     if (!parseEntry(text)) throw new TypeError('The change has a field that cannot be stored.');
-    window.sessionStorage.setItem(slotOf(key), text);
+    try {
+      window.sessionStorage.setItem(slotOf(key), text);
+    } catch (err) {
+      if (entry.listSelection === null) throw err;
+      window.sessionStorage.setItem(slotOf(key), JSON.stringify({ ...next, listSelection: null }));
+    }
     return true;
   } catch (err) {
     console.warn('[flowPrefill] could not store the change', err);
@@ -311,6 +326,17 @@ export function updateFlowPrefill(
 /** The `listSelection` given to `putFlowPrefill`, unchecked. Null when there is none for this person. */
 export function readListSelection(key: string, userId: string, now: number = Date.now()): unknown {
   return readEntry(key, userId, now)?.listSelection ?? null;
+}
+
+/** Takes only the `listSelection` out of the entry; the choice and the draft stay. Never throws. */
+export function dropListSelection(key: string, userId: string): void {
+  const entry = readEntry(key, userId, Date.now());
+  if (!entry || entry.listSelection === null) return;
+  try {
+    window.sessionStorage.setItem(slotOf(key), JSON.stringify({ ...entry, listSelection: null }));
+  } catch (err) {
+    console.warn('[flowPrefill] could not take the selection of the list out of the stored choice', err);
+  }
 }
 
 /** Deletes the entry. Never throws: at worst the entry is dropped later, when it has expired. */

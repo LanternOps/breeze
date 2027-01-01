@@ -198,6 +198,7 @@ describe('isSelfManagedDbContextRoute', () => {
 
     // LLM provider catalog fidelity verification — runs a full tool-use
     // round-trip against the provider AND spawns an Agent SDK subprocess.
+    ['GET', '/api/v1/admin/tenant-export/11111111-1111-4111-8111-111111111111'],
     ['POST', '/api/v1/admin/llm-provider-catalog/revisions/rev-1/verify'],
     ['POST', '/api/v1/admin/llm-provider-catalog/revisions/rev-1/verify/'],
     ['post', '/api/v1/admin/llm-provider-catalog/revisions/rev-1/verify'],
@@ -527,6 +528,7 @@ describe('isSelfManagedDbContextRoute', () => {
     ['POST', '/api/v1/devices/bulk/permanent-delete', 'bulk purge only enqueues; the worker does the work'],
 
     // The other catalog mutations are DB-only and MUST keep the ambient tx.
+    ['POST', '/api/v1/admin/tenant-export/11111111-1111-4111-8111-111111111111', 'the export is GET-only'],
     ['GET', '/api/v1/admin/llm-provider-catalog', 'catalog listing is DB-only'],
     ['POST', '/api/v1/admin/llm-provider-catalog/entry-1/activate', 'activation is DB-only'],
     ['GET', '/api/v1/admin/llm-provider-catalog/entry-1/revisions', 'revision create is POST-only'],

@@ -28,9 +28,13 @@ function ratePair(rates: NonNullable<AiOfferingDto['rates']>, t: TFunction<'sett
   });
 }
 
-function surfaceSummary(inUse: DefaultFor, t: TFunction<'settings'>): { surfaces: string; orgIds: string[] } {
+/** Which features and organizations use a model; the organizations' names come from the snapshot's `orgOverrides`. */
+function inUseSummary(inUse: DefaultFor, snapshot: AiModelsSnapshotDto, t: TFunction<'settings'>) {
   const surfaces = [...new Set(inUse.map((u) => u.surface))].map((s) => t(/* i18n-dynamic */ SURFACE_LABEL_KEYS[s]));
-  return { surfaces: surfaces.join(', '), orgIds: [...new Set(inUse.flatMap((u) => (u.level === 'org' && u.orgId !== null ? [u.orgId] : [])))] };
+  const orgIds = new Set(inUse.flatMap((u) => (u.level === 'org' && u.orgId !== null ? [u.orgId] : [])));
+  const names = new Map(snapshot.defaults.flatMap((d) => d.orgOverrides ?? []).map((org) => [org.id, org.name]));
+  const orgs = [...names].filter(([id]) => orgIds.has(id)).map(([id, name]) => ({ id, name })).sort((a, b) => a.name.localeCompare(b.name));
+  return { surfaces: surfaces.join(', '), orgCount: orgIds.size, orgs };
 }
 
 interface Group { key: string; name: string; offerings: AiOfferingDto[]; /** Set for a gateway connection the admin can add models to by hand. */ manualConnectionId: string | null }
@@ -125,6 +129,8 @@ export default function ModelsCard({
         // The snapshot was stale: open the same confirm from the server's own list.
         const inUse = (err.body as { details?: { inUse?: DefaultFor } } | undefined)?.details?.inUse ?? [];
         setConfirm({ offering: o, inUse });
+        // Read it again, quietly, so that the question can name the organizations in it.
+        void (onPoll ?? onChanged)();
         return;
       }
       if (!(err instanceof ActionError)) showToast({ type: 'error', message: t('aiModels.models.toggleFailed') });
@@ -140,7 +146,7 @@ export default function ModelsCard({
   };
 
   const groups = groupOfferings(snapshot, t('aiModels.models.otherGroup'));
-  const summary = confirm ? surfaceSummary(confirm.inUse, t) : null;
+  const summary = confirm ? inUseSummary(confirm.inUse, snapshot, t) : null;
 
   return (
     <section data-testid="ai-models-card" className="space-y-3 rounded-md border p-4">
@@ -261,12 +267,8 @@ export default function ModelsCard({
         {summary && (
           <div data-testid="ai-offering-disable-confirm-surfaces" className="mt-2 space-y-1 text-sm">
             <p>{summary.surfaces}</p>
-            {summary.orgIds.length > 0 && (
-              <>
-                <p className="text-muted-foreground">{t('aiModels.models.orgOverrides', { count: summary.orgIds.length })}</p>
-                <OrgNameList orgIds={summary.orgIds} />
-              </>
-            )}
+            {summary.orgCount > 0 && <p className="text-muted-foreground">{t('aiModels.models.orgOverrides', { count: summary.orgCount })}</p>}
+            {summary.orgs.length > 0 && <OrgNameList orgs={summary.orgs} more={summary.orgCount - summary.orgs.length} />}
           </div>
         )}
       </ConfirmDialog>
