@@ -86,17 +86,16 @@ describe('TechPane', () => {
     );
   });
 
-  it('a fetch failure surfaces a dismissible tech-banner', async () => {
+  it('a failed lookup stays on the pane with "Try again", and no code', async () => {
     getOfficeMock().setItem(
       { subject: 'x', from: { displayName: 'A', emailAddress: 'a@x.com' } },
       'read',
     );
     vi.spyOn(api, 'fetchEmailContext').mockRejectedValue(new api.TechApiError(500, 'server_error'));
     render(<TechPane session={session} />);
-    await waitFor(() => expect(screen.getByTestId('tech-banner')).toBeTruthy());
-    const dismiss = screen.getByRole('button', { name: 'Dismiss' });
-    dismiss.click();
-    await waitFor(() => expect(screen.queryByTestId('tech-banner')).toBeNull());
+    await waitFor(() => expect(screen.getByTestId('tech-error-state')).toBeTruthy());
+    expect(screen.getByTestId('tech-error-state').textContent).not.toContain('server_error');
+    expect(screen.getByTestId('tech-error-retry')).toBeTruthy();
   });
 
   it('a failed body read warns on console and gates create behind a warning; retry recovers', async () => {
@@ -159,7 +158,7 @@ describe('TechPane', () => {
     await waitFor(() => expect(screen.getByTestId('create-ticket-form')).toBeTruthy());
   });
 
-  it('a created ticket flows through onDone and becomes the selected (linkable) ticket', async () => {
+  it('a created ticket flows through onDone and becomes the chosen ticket, marked as linked', async () => {
     getOfficeMock().setItem(
       { subject: 'Printer down', body: 'b', from: { displayName: 'A', emailAddress: 'a@x.com' } },
       'read',
@@ -182,9 +181,12 @@ describe('TechPane', () => {
     await waitFor(() => expect(screen.getByTestId('create-ticket-form')).toBeTruthy());
     fireEvent.click(screen.getByTestId('create-ticket-submit'));
 
-    // The form closes and the created/existing ticket is selected for linking.
-    await waitFor(() => expect(screen.getByTestId('link-email-action')).toBeTruthy());
-    expect(screen.getByTestId('link-email-submit').textContent).toContain('T-1');
+    // The form closes; the email is on the ticket already, so nothing offers to
+    // link it once more.
+    await waitFor(() => expect(screen.getByTestId('ticket-row-t-1').getAttribute('aria-pressed')).toBe('true'));
+    expect(screen.getByTestId('ticket-row-t-1').textContent).toContain('Linked to this email');
+    expect(screen.queryByTestId('create-ticket-form')).toBeNull();
+    expect(screen.queryByTestId('link-email-action')).toBeNull();
   });
 
   it('rapid switchItem() twice renders only the latest generation, the earlier response is discarded', async () => {
@@ -356,7 +358,7 @@ describe('TechPane', () => {
     expect(screen.queryByTestId('create-ticket-form')).toBeNull();
 
     rejectCreate(new api.TechApiError(500, 'server_error'));
-    await waitFor(() => expect(screen.getByTestId('tech-banner').textContent).toContain('Failed to create ticket'));
+    await waitFor(() => expect(screen.getByTestId('tech-banner').textContent).toContain('The ticket could not be created'));
   });
 
   it('a create that fails after the email changes raises no banner on the next email', async () => {

@@ -47,7 +47,7 @@ describe('LinkEmailAction', () => {
     fireEvent.click(screen.getByTestId('link-visibility-internal'));
     fireEvent.click(screen.getByTestId('link-email-submit'));
 
-    await waitFor(() => expect(screen.getByTestId('action-success')).toBeTruthy());
+    await waitFor(() => expect(onDone).toHaveBeenCalled());
     expect(linkSpy).toHaveBeenCalledWith('t-1', {
       visibility: 'internal',
       from: identity.from,
@@ -66,7 +66,10 @@ describe('LinkEmailAction', () => {
     const onBanner = vi.fn();
     render(<LinkEmailAction {...baseProps({ onBanner })} />);
     fireEvent.click(screen.getByTestId('link-email-submit'));
-    await waitFor(() => expect(onBanner).toHaveBeenCalledWith(expect.stringContaining('server_error')));
+    await waitFor(() =>
+      expect(onBanner).toHaveBeenCalledWith(expect.stringContaining('The email could not be linked.')),
+    );
+    expect(onBanner).not.toHaveBeenCalledWith(expect.stringContaining('server_error'));
   });
 
   it('409 ticket_closed shows a "Create linked follow-up" CTA that posts followUpOf', async () => {

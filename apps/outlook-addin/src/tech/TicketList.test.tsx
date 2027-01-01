@@ -78,4 +78,22 @@ describe('TicketList', () => {
     fireEvent.click(screen.getByTestId('ticket-row-2'));
     expect(onSelect).toHaveBeenCalledWith(open1);
   });
+
+  it('has headings, a mark for the chosen row, "From this sender" and the status words of the web', () => {
+    render(
+      <TicketList
+        threadMatchedTicket={null}
+        openTickets={[ticket('2', { status: 'on_hold', matchesSubmitter: true }), ticket('3')]}
+        recentTickets={[ticket('4', { status: 'closed' })]}
+        selectedTicketId="3"
+        onSelect={vi.fn()}
+      />,
+    );
+    expect(screen.getByRole('region', { name: 'Open' }).textContent).toContain('On hold');
+    expect(screen.getByRole('region', { name: 'Recent' }).textContent).toContain('Closed');
+    expect(screen.getByTestId('ticket-row-2').textContent).toContain('From this sender');
+    expect(screen.getByTestId('ticket-row-3').textContent).not.toContain('From this sender');
+    expect(screen.getByTestId('ticket-row-3').getAttribute('aria-pressed')).toBe('true');
+    expect(screen.getByTestId('ticket-row-2').getAttribute('aria-pressed')).toBe('false');
+  });
 });

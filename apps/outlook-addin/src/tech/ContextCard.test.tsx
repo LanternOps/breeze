@@ -105,4 +105,33 @@ describe('ContextCard', () => {
     expect(screen.getByTestId('tech-header-degrade-notice')).toBeTruthy();
     expect(screen.getByTestId('tech-inbound-path-notice')).toBeTruthy();
   });
+
+  it('says when a search finds no organization, and takes it back on the next letter', async () => {
+    vi.spyOn(api, 'searchOrgs').mockResolvedValue({ orgs: [] });
+    render(<ContextCard {...baseProps({ org: null })} />);
+    fireEvent.change(screen.getByTestId('org-search-input'), { target: { value: 'nobody' } });
+    await waitFor(() => expect(screen.getByTestId('org-search-none').textContent).toContain('No organization found'));
+    fireEvent.change(screen.getByTestId('org-search-input'), { target: { value: 'nobod' } });
+    expect(screen.queryByTestId('org-search-none')).toBeNull();
+  });
+
+  it('a search answered after the field was cleared shows nothing', async () => {
+    let answer!: (v: { orgs: Array<{ id: string; name: string }> }) => void;
+    vi.spyOn(api, 'searchOrgs').mockReturnValue(new Promise((r) => { answer = r; }));
+    render(<ContextCard {...baseProps({ org: null })} />);
+    fireEvent.change(screen.getByTestId('org-search-input'), { target: { value: 'exa' } });
+    await waitFor(() => expect(api.searchOrgs).toHaveBeenCalled());
+    fireEvent.change(screen.getByTestId('org-search-input'), { target: { value: '' } });
+    answer({ orgs: [{ id: 'org-9', name: 'Example Org' }] });
+    await new Promise((r) => setTimeout(r, 0));
+    expect(screen.queryByTestId('org-search-results')).toBeNull();
+  });
+
+  it('"Change" opens the search beside a resolved organization and can be closed again', () => {
+    render(<ContextCard {...baseProps()} />);
+    fireEvent.click(screen.getByTestId('org-change'));
+    expect(screen.getByTestId('org-search-input')).toBe(document.activeElement);
+    fireEvent.click(screen.getByTestId('org-change'));
+    expect(screen.queryByTestId('org-search-input')).toBeNull();
+  });
 });

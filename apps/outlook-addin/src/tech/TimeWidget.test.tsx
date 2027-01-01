@@ -259,7 +259,7 @@ describe('TimeWidget', () => {
     });
   });
 
-  it('manual log includes isBillable when the checkbox is touched', async () => {
+  it('manual log includes isBillable when Billing is set', async () => {
     vi.useFakeTimers();
     vi.setSystemTime(new Date('2026-08-15T12:00:00.000Z'));
     vi.spyOn(api, 'fetchRunningTimer').mockResolvedValue({ running: null });
@@ -273,7 +273,7 @@ describe('TimeWidget', () => {
 
     fireEvent.change(screen.getByTestId('time-log-duration'), { target: { value: '15' } });
     fireEvent.change(screen.getByTestId('time-log-description'), { target: { value: 'Quick check' } });
-    fireEvent.click(screen.getByTestId('time-log-billable'));
+    fireEvent.change(screen.getByTestId('time-log-billable'), { target: { value: 'billable' } });
     fireEvent.click(screen.getByTestId('time-log-submit'));
     await vi.advanceTimersByTimeAsync(0);
 
@@ -301,13 +301,14 @@ describe('TimeWidget', () => {
     expect((screen.getByTestId('time-log-duration') as HTMLInputElement).value).toBe('5');
   });
 
-  it('surfaces a running-timer fetch failure via onBanner', async () => {
+  it('says a running-timer fetch failure in its own box, not in the banner', async () => {
     vi.spyOn(api, 'fetchRunningTimer').mockRejectedValue(new TechApiError(500, 'server_error'));
     const onBanner = vi.fn();
     render(<TimeWidget {...baseProps({ onBanner })} />);
     await waitFor(() =>
-      expect(onBanner).toHaveBeenCalledWith(expect.stringContaining('server_error')),
+      expect(screen.getByTestId('time-read-error').textContent).toContain('Your timer could not be read.'),
     );
+    expect(onBanner).not.toHaveBeenCalled();
   });
 
   it('a 403 on load hides the widget without a banner and stops the poll', async () => {
@@ -338,7 +339,7 @@ describe('TimeWidget', () => {
     fireEvent.click(screen.getByTestId('time-start-button'));
 
     await waitFor(() =>
-      expect(onBanner).toHaveBeenCalledWith(expect.stringContaining('ticket_closed')),
+      expect(onBanner).toHaveBeenCalledWith('This ticket is closed.'),
     );
   });
 
@@ -360,7 +361,7 @@ describe('TimeWidget', () => {
     fireEvent.click(screen.getByTestId('time-stop-button'));
 
     await waitFor(() =>
-      expect(onBanner).toHaveBeenCalledWith(expect.stringContaining('server_error')),
+      expect(onBanner).toHaveBeenCalledWith(expect.stringContaining('The timer could not be stopped.')),
     );
   });
 
@@ -380,7 +381,7 @@ describe('TimeWidget', () => {
     fireEvent.click(screen.getByTestId('time-log-submit'));
     await vi.advanceTimersByTimeAsync(0);
 
-    expect(onBanner).toHaveBeenCalledWith(expect.stringContaining('bad_request'));
+    expect(onBanner).toHaveBeenCalledWith(expect.stringContaining('The time could not be logged.'));
   });
 
   it('disables the start button and log form when there is no linked ticket', async () => {

@@ -141,13 +141,13 @@ describe('TimeWidget customer-approval handling (#8196 W05)', () => {
     expect(onBanner).not.toHaveBeenCalledWith(expect.stringContaining('MANAGE_BILLING_REQUIRED'));
   });
 
-  it('ENTRY_CHANGED is still surfaced with its code (not swallowed)', async () => {
+  it('ENTRY_CHANGED is still surfaced, as a sentence (not swallowed)', async () => {
     vi.spyOn(api, 'fetchRunningTimer').mockResolvedValue({ running: null });
     vi.spyOn(api, 'logTime').mockRejectedValue(new TechApiError(409, 'ENTRY_CHANGED'));
     const onBanner = vi.fn();
     render(<TimeWidget {...baseProps({ onBanner })} />);
     await submitLog();
-    await waitFor(() => expect(onBanner).toHaveBeenCalledWith(expect.stringContaining('ENTRY_CHANGED')));
+    await waitFor(() => expect(onBanner).toHaveBeenCalledWith(expect.stringContaining('changed somewhere else')));
   });
 
   it('switching the linked ticket clears the non-billable prompt, so it cannot start a timer on another ticket', async () => {

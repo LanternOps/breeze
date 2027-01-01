@@ -13,26 +13,34 @@
  * A rapid item switch aborts the in-flight fetch (AbortController) AND — belt
  * and suspenders against a response that started before the abort landed —
  * discards any response whose echoed `itemGeneration` no longer matches the
- * store's current generation. Every fetch/mutation failure surfaces in a
- * dismissible `tech-banner`; nothing fails silently.
+ * store's current generation.
+ *
+ * What the technician did or typed is kept per email (paneMemory.ts), and every
+ * callback below writes to the email it was rendered for. So an answer that
+ * arrives after a switch never shows on the next email, and waits on its own.
  */
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import type { TechPersonaSession } from '@breeze/office-addin-core';
 import { readEmailIdentity, type EmailIdentity } from './emailIdentity';
 import { createItemGenerationStore } from './itemGeneration';
-import {
-  fetchEmailContext,
-  TechApiError,
-  type EmailContextResponse,
-  type ContactCandidate,
-  type AddinTicketSummary,
-  type MatchedTicket,
-} from './api';
+import { fetchEmailContext, type EmailContextResponse } from './api';
+import { contactInEffect, peopleOf } from './contactChoice';
 import { ContextCard } from './ContextCard';
 import { TicketList } from './TicketList';
-import { LinkEmailAction } from './LinkEmailAction';
+import { LinkEmailAction, MessageLinkedElsewhereNotice } from './LinkEmailAction';
 import { CreateTicketForm } from './CreateTicketForm';
 import { TimeWidget } from './TimeWidget';
+import { describeError, ticketName } from './messages';
+import { PaneNoticeBar } from './PaneNoticeBar';
+import {
+  EMPTY_EMAIL_UI,
+  leaveEmail,
+  updateEmail,
+  type EmailUi,
+  type PaneMemory,
+  type PaneTicket,
+} from './paneMemory';
+import { isTicketDraftTouched } from './ticketDraft';
 import { getMailboxItemOrNull, readBodyText } from '../tools/mailbox';
 
 export interface TechPaneProps {
@@ -46,17 +54,19 @@ type PaneState =
   | { kind: 'shared-mailbox' }
   | {
       kind: 'ready';
+      /** Which entry of the pane's memory belongs to this email. */
+      emailKey: string;
       context: EmailContextResponse;
-      org: { id: string; name: string } | null;
-      headerCapable: boolean;
       identity: EmailIdentity;
       bodyText: string;
       /** readBodyText threw (offline/permission getAsync error) — the pane
        *  still renders (never-block contract), but link/create must not
        *  silently ship an empty-body comment without the tech's say-so. */
       bodyReadFailed: boolean;
+      /** The list could not be read again after an action. */
+      listStale: boolean;
     }
-  | { kind: 'error' };
+  | { kind: 'error'; message: string };
 
 // Module-level so the store survives re-renders but is fresh per pane mount
 // in tests (each render() call gets a new TechPane instance).
@@ -65,23 +75,46 @@ function useItemGenerationStore() {
   return store;
 }
 
+/**
+ * The same email has to get the same key when the technician comes back, and
+ * two emails never the same one. An email without an id gets a key for this
+ * visit alone: nothing of it can be brought back, and nothing can be mixed up.
+ */
+function emailKeyOf(identity: EmailIdentity, itemId: string | undefined, generation: number): string {
+  if (identity.internetMessageId) return `message:${identity.internetMessageId}`;
+  return itemId ? `item:${itemId}` : `visit:${generation}`;
+}
+
+function contextRequest(identity: EmailIdentity, from: NonNullable<EmailIdentity['from']>, generation: number) {
+  return {
+    from,
+    sender: identity.sender,
+    internetMessageId: identity.internetMessageId,
+    references: identity.references,
+    inReplyTo: identity.inReplyTo,
+    subject: identity.subject,
+    conversationId: identity.conversationId,
+    itemGeneration: generation,
+  };
+}
+
+const LOAD_FAILED = {
+  failed: 'The tickets for this email could not be loaded.',
+  forbidden: 'You may not see tickets. Ask your administrator for the right to read tickets.',
+};
+
 export function TechPane({ session: _session }: TechPaneProps) {
   const store = useItemGenerationStore();
   const [state, setState] = useState<PaneState>({ kind: 'loading' });
-  const [banner, setBanner] = useState<string | null>(null);
-  // Manual org pick overrides the server-resolved org until the next context
-  // load (a fresh item switch / re-fetch supersedes a stale manual choice).
-  const [manualOrg, setManualOrg] = useState<{ id: string; name: string } | null>(null);
-  const [contactOverride, setContactOverride] = useState<ContactCandidate | null>(null);
-  const [selectedTicket, setSelectedTicket] = useState<AddinTicketSummary | MatchedTicket | null>(null);
-  const [showCreateForm, setShowCreateForm] = useState(false);
-  // Explicit "Continue without body" confirmation after a failed body read —
-  // link/create actions stay hidden behind the warning until the tech acks.
-  const [bodyWarningAcked, setBodyWarningAcked] = useState(false);
-  // Last AI draft's suggested duration (Task 24) — lifted out of
-  // CreateTicketForm just for this one field so TimeWidget can prefill its
-  // manual log form; the rest of the draft stays local to the form.
-  const [suggestedDurationMinutes, setSuggestedDurationMinutes] = useState<number | undefined>(undefined);
+  const [memory, setMemory] = useState<PaneMemory>({});
+  const currentKeyRef = useRef<string | null>(null);
+  const controllerRef = useRef(new AbortController());
+  const refreshSeqRef = useRef(0);
+  const paneRef = useRef<HTMLDivElement>(null);
+
+  const updateUi = useCallback((key: string, change: (ui: EmailUi) => EmailUi): void => {
+    setMemory((current) => updateEmail(current, key, change));
+  }, []);
 
   const load = useCallback(
     async (generation: number, signal: AbortSignal) => {
@@ -89,19 +122,17 @@ export function TechPane({ session: _session }: TechPaneProps) {
       // context arrives, nothing from the last email may stay rendered or
       // clickable (a ticket created in that window would mix the two).
       setState({ kind: 'loading' });
-      setManualOrg(null);
-      setContactOverride(null);
-      setSelectedTicket(null);
-      setShowCreateForm(false);
-      setBodyWarningAcked(false);
-      setSuggestedDurationMinutes(undefined);
+      const leaving = currentKeyRef.current;
+      currentKeyRef.current = null;
+      if (leaving) setMemory((current) => leaveEmail(current, leaving));
+      const itemId = (getMailboxItemOrNull() as { itemId?: string } | undefined)?.itemId;
       let identity: EmailIdentity;
       try {
         identity = await readEmailIdentity();
       } catch (err) {
         if (signal.aborted) return;
-        setBanner(err instanceof Error ? err.message : 'Failed to read the open message.');
-        setState({ kind: 'error' });
+        console.warn('TechPane: failed to read the open message', err);
+        setState({ kind: 'error', message: 'The open email could not be read.' });
         return;
       }
       if (signal.aborted || generation !== store.current()) return;
@@ -125,29 +156,17 @@ export function TechPane({ session: _session }: TechPaneProps) {
       }
 
       try {
-        const context = await fetchEmailContext(
-          {
-            from: identity.from,
-            sender: identity.sender,
-            internetMessageId: identity.internetMessageId,
-            references: identity.references,
-            inReplyTo: identity.inReplyTo,
-            subject: identity.subject,
-            conversationId: identity.conversationId,
-            itemGeneration: generation,
-          },
-          { signal },
-        );
+        const context = await fetchEmailContext(contextRequest(identity, identity.from, generation), { signal });
         // Belt-and-suspenders: the abort may not have landed before the
         // response resolved, and the echoed itemGeneration is the authority.
         if (signal.aborted || generation !== store.current() || context.itemGeneration !== store.current())
           return;
 
-        // Body text for the create-ticket fallback prefill (subject/description)
-        // and the link-email quote. Never blocks the pane on failure (an
-        // offline/permission getAsync error) — but the failure is REMEMBERED
-        // (`bodyReadFailed`) so link/create actions warn and require an
-        // explicit confirm before shipping a comment with no body.
+        // Body text for the create-ticket description and the link-email quote.
+        // Never blocks the pane on failure (an offline/permission getAsync
+        // error) — but the failure is REMEMBERED (`bodyReadFailed`) so
+        // link/create actions warn and require an explicit confirm before
+        // shipping a comment with no body.
         const item = getMailboxItemOrNull();
         let bodyText = '';
         let bodyReadFailed = false;
@@ -162,45 +181,58 @@ export function TechPane({ session: _session }: TechPaneProps) {
         }
         if (signal.aborted || generation !== store.current()) return;
 
-        setState({
-          kind: 'ready',
-          context,
-          org: context.org,
-          headerCapable: identity.headerCapable,
-          identity,
-          bodyText,
-          bodyReadFailed,
-        });
+        const emailKey = emailKeyOf(identity, itemId, generation);
+        currentKeyRef.current = emailKey;
+        setState({ kind: 'ready', emailKey, context, identity, bodyText, bodyReadFailed, listStale: false });
       } catch (err) {
         if (signal.aborted || generation !== store.current()) return;
-        const message =
-          err instanceof TechApiError
-            ? `Failed to load context (${err.code}).`
-            : 'Failed to load context.';
-        setBanner(message);
-        setState({ kind: 'error' });
+        setState({ kind: 'error', message: describeError(err, LOAD_FAILED) });
       }
     },
     [store],
   );
 
+  const startLoad = useCallback(
+    (generation: number) => {
+      controllerRef.current.abort();
+      controllerRef.current = new AbortController();
+      void load(generation, controllerRef.current.signal);
+    },
+    [load],
+  );
+
   useEffect(() => {
-    let activeController = new AbortController();
-    void load(store.current(), activeController.signal);
-    const unsubscribe = store.subscribe((generation) => {
-      activeController.abort();
-      activeController = new AbortController();
-      void load(generation, activeController.signal);
-    });
+    startLoad(store.current());
+    const unsubscribe = store.subscribe(startLoad);
     return () => {
-      activeController.abort();
+      controllerRef.current.abort();
       unsubscribe();
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps -- store is stable for the pane's lifetime
   }, []);
 
-  function dismissBanner(): void {
-    setBanner(null);
+  /** Reads the lists again for the same email; forms and choices stay. */
+  async function refreshContext(identity: EmailIdentity, generation: number): Promise<void> {
+    if (!identity.from || generation !== store.current()) return;
+    const { signal } = controllerRef.current;
+    const seq = ++refreshSeqRef.current;
+    const superseded = () =>
+      signal.aborted || generation !== store.current() || seq !== refreshSeqRef.current;
+    try {
+      const context = await fetchEmailContext(contextRequest(identity, identity.from, generation), { signal });
+      if (superseded() || context.itemGeneration !== generation) return;
+      setState((current) => (current.kind === 'ready' ? { ...current, context, listStale: false } : current));
+    } catch (err) {
+      if (superseded()) return;
+      console.warn('TechPane: failed to read the ticket list again', err);
+      setState((current) => (current.kind === 'ready' ? { ...current, listStale: true } : current));
+    }
+  }
+
+  function retryLoad(): void {
+    // "Try again" goes with the error state; keep the keyboard in the pane.
+    paneRef.current?.focus();
+    startLoad(store.current());
   }
 
   async function retryBodyRead(): Promise<void> {
@@ -212,25 +244,30 @@ export function TechPane({ session: _session }: TechPaneProps) {
       const bodyText = await readBodyText(item);
       // An item switch mid-read supersedes this retry — load() owns the state.
       if (generation !== store.current()) return;
-      setState({ ...state, bodyText, bodyReadFailed: false });
+      setState((current) =>
+        current.kind === 'ready' ? { ...current, bodyText, bodyReadFailed: false } : current,
+      );
     } catch (err) {
       console.warn('TechPane: failed to read the message body', err);
     }
   }
 
+  const emailKey = state.kind === 'ready' ? state.emailKey : null;
+  const ui = (emailKey && memory[emailKey]) || EMPTY_EMAIL_UI;
+
   return (
-    <div className="flex h-screen flex-col gap-3 overflow-y-auto p-3">
-      {banner && (
-        <div
-          data-testid="tech-banner"
-          className="flex items-start justify-between gap-2 rounded-md border border-red-300 bg-red-50 p-2 text-xs text-red-700"
-        >
-          <span>{banner}</span>
-          <button type="button" onClick={dismissBanner} className="font-semibold" aria-label="Dismiss">
-            ×
-          </button>
-        </div>
-      )}
+    <div
+      ref={paneRef}
+      tabIndex={-1}
+      className="flex h-screen flex-col gap-3 overflow-y-auto p-3 outline-none"
+    >
+      <PaneNoticeBar
+        notice={ui.notice}
+        onDismiss={() => {
+          paneRef.current?.focus(); // the button goes with the message
+          if (emailKey) updateUi(emailKey, (current) => ({ ...current, notice: null }));
+        }}
+      />
       {renderBody()}
     </div>
   );
@@ -239,7 +276,7 @@ export function TechPane({ session: _session }: TechPaneProps) {
     switch (state.kind) {
       case 'loading':
         return (
-          <div data-testid="tech-loading-state" className="text-sm text-gray-400">
+          <div role="status" data-testid="tech-loading-state" className="text-sm text-gray-600">
             Loading…
           </div>
         );
@@ -262,144 +299,279 @@ export function TechPane({ session: _session }: TechPaneProps) {
           </div>
         );
       case 'error':
-        return null; // the banner above already reports the failure
-      case 'ready': {
-        const effectiveOrg = manualOrg ?? state.org;
-        // A failed body read gates the link/create actions behind an explicit
-        // confirm (or a successful retry) — an unacked failure must never
-        // silently produce a headers-only ticket comment.
-        const bodyActionsBlocked = state.bodyReadFailed && !bodyWarningAcked;
-        // The email these actions were rendered for. A create or link that
-        // completes after the technician moved to another email must not
-        // select a ticket or raise a banner in that email's pane.
-        const renderedGeneration = state.context.itemGeneration;
-        const stillOnRenderedItem = () => renderedGeneration === store.current();
-        const bannerForRenderedItem = (message: string | null) => {
-          if (stillOnRenderedItem()) setBanner(message);
-        };
         return (
-          <>
-            <ContextCard
-              org={effectiveOrg}
-              orgSummary={effectiveOrg === state.org ? state.context.orgSummary : null}
-              contacts={state.context.contacts}
-              headerCapable={state.headerCapable}
-              inboundPathConfigured={state.context.inboundPathConfigured}
-              onOrgSelected={(org) => setManualOrg(org)}
-              onContactSelected={(contact) => setContactOverride(contact)}
-            />
-            <TicketList
-              threadMatchedTicket={state.context.threadMatchedTicket}
-              openTickets={state.context.openTickets}
-              recentTickets={state.context.recentTickets}
-              onSelect={(ticket) => {
-                setSelectedTicket(ticket);
-                setShowCreateForm(false);
-              }}
-            />
-
+          <div
+            role="alert"
+            data-testid="tech-error-state"
+            className="flex flex-col items-start gap-2 rounded-md border border-red-300 bg-red-50 p-2 text-xs text-red-700"
+          >
+            <span>{state.message}</span>
             <button
               type="button"
-              data-testid="create-ticket-button"
-              onClick={() => {
-                setShowCreateForm((v) => !v);
-                setSelectedTicket(null);
-              }}
-              className="w-fit rounded-md border border-gray-300 px-2 py-1 text-sm hover:bg-gray-50"
+              data-testid="tech-error-retry"
+              onClick={retryLoad}
+              className="rounded-md border border-red-300 px-2 py-1 font-medium hover:bg-red-100"
             >
-              {showCreateForm ? 'Cancel new ticket' : 'Create ticket from this email'}
+              Try again
             </button>
-
-            {bodyActionsBlocked && (selectedTicket || showCreateForm) && (
-              <div
-                data-testid="body-read-warning"
-                className="flex flex-col gap-1 rounded-md border border-amber-300 bg-amber-50 p-2 text-xs text-amber-800"
-              >
-                <span>
-                  Couldn&apos;t read this email&apos;s body — the ticket would only carry the
-                  message headers.
-                </span>
-                <div className="flex gap-2">
-                  <button
-                    type="button"
-                    data-testid="body-read-retry"
-                    onClick={() => void retryBodyRead()}
-                    className="rounded-md border border-amber-400 bg-amber-100 px-2 py-1 hover:bg-amber-200"
-                  >
-                    Retry
-                  </button>
-                  <button
-                    type="button"
-                    data-testid="body-read-continue"
-                    onClick={() => setBodyWarningAcked(true)}
-                    className="rounded-md border border-gray-300 px-2 py-1 hover:bg-gray-50"
-                  >
-                    Continue without body
-                  </button>
-                </div>
-              </div>
-            )}
-
-            {selectedTicket && !bodyActionsBlocked && (
-              <LinkEmailAction
-                // Keyed to the ticket: a conflict and its follow-up button
-                // belong to the ticket they were raised for.
-                key={selectedTicket.id}
-                ticket={selectedTicket}
-                identity={state.identity}
-                bodyText={state.bodyText}
-                orgId={effectiveOrg?.id ?? null}
-                onDone={() => {
-                  if (!stillOnRenderedItem()) return;
-                  setBanner(null);
-                  setSelectedTicket(null);
-                }}
-                onBanner={bannerForRenderedItem}
-              />
-            )}
-
-            {showCreateForm && !bodyActionsBlocked && (
-              <CreateTicketForm
-                // Keyed to the item: the form's fields are seeded once from
-                // its props, so a different email always gets a fresh form.
-                key={state.context.itemGeneration}
-                context={state.context}
-                identity={state.identity}
-                bodyText={state.bodyText}
-                orgOverride={manualOrg}
-                onDone={(result) => {
-                  if (!stillOnRenderedItem()) return;
-                  setBanner(null);
-                  setShowCreateForm(false);
-                  // Select the created (or already-existing) ticket so the
-                  // link/time affordances point at it right away.
-                  setSelectedTicket(result.ticket);
-                }}
-                onBanner={bannerForRenderedItem}
-                onCancel={() => setShowCreateForm(false)}
-                onShowTicket={(ticket) => {
-                  if (!stillOnRenderedItem()) return;
-                  setShowCreateForm(false);
-                  setSelectedTicket(ticket);
-                }}
-                onDraftSuggestedDuration={setSuggestedDurationMinutes}
-              />
-            )}
-
-            <TimeWidget
-              linkedTicket={selectedTicket}
-              suggestedDurationMinutes={suggestedDurationMinutes}
-              onBanner={setBanner}
-            />
-
-            {contactOverride && (
-              <span data-testid="tech-contact-override" className="hidden">
-                {contactOverride.id}
-              </span>
-            )}
-          </>
+          </div>
         );
-      }
+      case 'ready':
+        return renderReady(state);
     }
+  }
+
+  function renderReady(ready: Extract<PaneState, { kind: 'ready' }>) {
+    const { context, identity, bodyText, emailKey: key } = ready;
+    const update = (change: (current: EmailUi) => EmailUi): void => updateUi(key, change);
+    const org = ui.manualOrg ?? context.org;
+    // The server looked up tickets and counts for its own match alone.
+    const orgLookedUp = Boolean(org && org.id === context.org?.id);
+    const people = peopleOf(context.contacts, org?.id ?? null);
+    const contact = contactInEffect(people, ui.contact);
+    // A failed body read gates the link/create actions behind an explicit
+    // confirm (or a successful retry) — an unacked failure must never
+    // silently produce a headers-only ticket comment.
+    const bodyActionsBlocked = ready.bodyReadFailed && !ui.bodyWarningAcked;
+    const { selectedTicket, linkedTicket } = ui;
+
+    const setError = (message: string | null): void =>
+      update((current) => ({ ...current, notice: message ? { tone: 'error', text: message } : null }));
+    const setBusy = (busy: boolean): void => update((current) => ({ ...current, busy }));
+    const refresh = (): void => void refreshContext(identity, context.itemGeneration);
+
+    /** The email is on `ticket` now. It becomes the chosen one unless the
+     *  technician chose another while the answer was on its way. */
+    const markLinked = (ticket: PaneTicket, text: string | null, pressedOn: PaneTicket | null): void => {
+      update((current) => ({
+        ...current,
+        linkedTicket: ticket,
+        selectedTicket:
+          !current.selectedTicket || current.selectedTicket.id === pressedOn?.id
+            ? ticket
+            : current.selectedTicket,
+        notice: text ? { tone: 'success', text } : null,
+      }));
+      refresh();
+    };
+    const showOtherTicket = (ticket: PaneTicket): void => {
+      update((current) => ({ ...current, formOpen: false }));
+      markLinked(ticket, null, selectedTicket);
+    };
+    const selectTicket = (ticket: PaneTicket): void =>
+      update((current) => ({ ...current, selectedTicket: ticket, formOpen: false }));
+
+    // A thread match names its own organization; every other row comes from the
+    // list of the one the server found.
+    const selectedTicketOrgId =
+      (selectedTicket && 'orgId' in selectedTicket && selectedTicket.orgId) || context.org?.id || null;
+    // One message is on one ticket. Without a message id the server cannot
+    // tell, and neither can the pane.
+    const settledOn = linkedTicket && identity.internetMessageId ? linkedTicket : null;
+    const canCreate = !settledOn || ui.formOpen || isTicketDraftTouched(ui.ticketDraft);
+
+    return (
+      <>
+        <ContextCard
+          org={org}
+          orgSummary={orgLookedUp ? context.orgSummary : null}
+          contacts={people}
+          selectedContact={contact}
+          severalOrganizations={!org && context.contacts.length > 0}
+          headerCapable={identity.headerCapable}
+          inboundPathConfigured={context.inboundPathConfigured}
+          onOrgSelected={(picked) =>
+            update((current) => ({
+              ...current,
+              manualOrg: picked.id === context.org?.id ? null : picked,
+              // A ticket chosen from the other organization's list goes with
+              // it; the one this email is on stays.
+              selectedTicket:
+                picked.id === org?.id || current.selectedTicket?.id === current.linkedTicket?.id
+                  ? current.selectedTicket
+                  : null,
+            }))
+          }
+          onContactSelected={(picked) =>
+            update((current) => ({
+              ...current,
+              contact: picked,
+              // The latest choice counts, also over one made in the form.
+              ticketDraft: current.ticketDraft && { ...current.ticketDraft, requesterMode: 'auto' },
+            }))
+          }
+        />
+        <TicketList
+          threadMatchedTicket={context.threadMatchedTicket}
+          openTickets={orgLookedUp ? context.openTickets : []}
+          recentTickets={orgLookedUp ? context.recentTickets : []}
+          selectedTicketId={selectedTicket?.id ?? null}
+          linkedTicket={linkedTicket}
+          lookup={orgLookedUp ? 'looked-up' : org ? 'not-looked-up' : 'no-organization'}
+          stale={ready.listStale}
+          onRetry={refresh}
+          onSelect={selectTicket}
+        />
+
+        {canCreate && (
+          <button
+            type="button"
+            data-testid="create-ticket-button"
+            aria-expanded={ui.formOpen}
+            onClick={() =>
+              update((current) => ({
+                ...current,
+                formOpen: !current.formOpen,
+                ticketRestored: !current.formOpen && isTicketDraftTouched(current.ticketDraft),
+                selectedTicket: current.formOpen ? current.selectedTicket : null,
+              }))
+            }
+            className="w-fit rounded-md border border-gray-300 px-2 py-1 text-sm hover:bg-gray-50"
+          >
+            {ui.formOpen ? 'Close new ticket' : 'Create ticket from this email'}
+          </button>
+        )}
+
+        {bodyActionsBlocked && (selectedTicket || ui.formOpen) && (
+          <div
+            data-testid="body-read-warning"
+            className="flex flex-col gap-1 rounded-md border border-amber-300 bg-amber-50 p-2 text-xs text-amber-800"
+          >
+            <span>
+              Couldn&apos;t read this email&apos;s body — the ticket would only carry the
+              message headers.
+            </span>
+            <div className="flex gap-2">
+              <button
+                type="button"
+                data-testid="body-read-retry"
+                onClick={() => void retryBodyRead()}
+                className="rounded-md border border-amber-400 bg-amber-100 px-2 py-1 hover:bg-amber-200"
+              >
+                Retry
+              </button>
+              <button
+                type="button"
+                data-testid="body-read-continue"
+                onClick={() => update((current) => ({ ...current, bodyWarningAcked: true }))}
+                className="rounded-md border border-gray-300 px-2 py-1 hover:bg-gray-50"
+              >
+                Continue without body
+              </button>
+            </div>
+          </div>
+        )}
+
+        {selectedTicket && settledOn && settledOn.id !== selectedTicket.id && (
+          <MessageLinkedElsewhereNotice ticket={settledOn} onShowTicket={() => selectTicket(settledOn)} />
+        )}
+
+        {selectedTicket &&
+          !settledOn &&
+          linkedTicket?.id !== selectedTicket.id &&
+          !bodyActionsBlocked && (
+            <LinkEmailAction
+              // Keyed to the ticket: a conflict and its follow-up button
+              // belong to the ticket they were raised for.
+              key={selectedTicket.id}
+              ticket={selectedTicket}
+              identity={identity}
+              bodyText={bodyText}
+              orgId={selectedTicketOrgId}
+              // The card can show a person of another organization than the
+              // ticket's, when one was picked by hand.
+              requester={
+                contact?.kind === 'portal_user' && contact.orgId === selectedTicketOrgId
+                  ? { kind: 'portal_user', id: contact.id }
+                  : { kind: 'raw' }
+              }
+              busy={ui.busy}
+              onBusyChange={setBusy}
+              onOutcomeUnknown={refresh}
+              onDone={(done) => {
+                if (done.kind === 'linked') {
+                  const name = ticketName(selectedTicket);
+                  markLinked(
+                    selectedTicket,
+                    done.result.alreadyLinked
+                      ? `This email was already linked to ${name}.`
+                      : `Email linked to ${name}.`,
+                    selectedTicket,
+                  );
+                } else {
+                  const name = ticketName(done.result.ticket);
+                  markLinked(
+                    done.result.ticket,
+                    done.result.alreadyExisted
+                      ? `This email already has a ticket: ${name}.`
+                      : `Follow-up ticket ${name} created.`,
+                    selectedTicket,
+                  );
+                }
+              }}
+              onBanner={setError}
+              onShowTicket={showOtherTicket}
+            />
+          )}
+
+        {ui.formOpen && !bodyActionsBlocked && (
+          <CreateTicketForm
+            // Keyed to the item: the form starts from its props, so a
+            // different email always gets a fresh form.
+            key={context.itemGeneration}
+            context={context}
+            identity={identity}
+            bodyText={bodyText}
+            orgOverride={ui.manualOrg}
+            contact={contact}
+            draft={ui.ticketDraft}
+            onDraftChange={(change) =>
+              update((current) => ({ ...current, ticketDraft: change(current.ticketDraft) }))
+            }
+            restored={ui.ticketRestored}
+            busy={ui.busy}
+            onBusyChange={setBusy}
+            onOutcomeUnknown={refresh}
+            onDone={(result) => {
+              const name = ticketName(result.ticket);
+              update((current) => ({ ...current, formOpen: false, ticketDraft: null, ticketRestored: false }));
+              markLinked(
+                result.ticket,
+                result.alreadyExisted
+                  ? `This email already has a ticket: ${name}.`
+                  : `Ticket ${name} created.`,
+                null,
+              );
+            }}
+            onBanner={setError}
+            onCancel={() => update((current) => ({ ...current, formOpen: false }))}
+            onShowTicket={showOtherTicket}
+            onDraftSuggestedDuration={(minutes) =>
+              update((current) => ({ ...current, suggestedDurationMinutes: minutes }))
+            }
+          />
+        )}
+
+        <TimeWidget
+          // A fresh widget per email: its prompts describe one ticket.
+          key={key}
+          linkedTicket={selectedTicket}
+          suggestedDurationMinutes={ui.suggestedDurationMinutes}
+          draft={ui.timeDraft}
+          onDraftChange={(change) =>
+            update((current) => ({ ...current, timeDraft: change(current.timeDraft) }))
+          }
+          restored={ui.timeRestored}
+          onBanner={setError}
+          onResult={(text) =>
+            update((current) => ({
+              ...current,
+              timeRestored: false,
+              notice: { tone: 'success', text },
+            }))
+          }
+        />
+      </>
+    );
   }
 }

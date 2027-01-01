@@ -9,19 +9,22 @@
  *   - `message_linked_elsewhere` -> "Open ticket <internalNumber>" (surfaces
  *     the ticket that already owns this message instead of silently no-oping).
  * Every other failure (network, other 4xx/5xx) surfaces via `onBanner`, same
- * as the rest of the pane. Success reports through `onDone` AND a local inline
- * `action-success` confirmation.
+ * as the rest of the pane. Success reports through `onDone`; the pane keeps the
+ * result on the screen, because this form goes once the email is linked.
  */
-import { useState } from 'react';
+import { useMemo, useState } from 'react';
 import {
   createTicketFromEmail,
   linkEmail,
   TechApiError,
   type AddinTicketSummary,
+  type FromEmailRequester,
   type FromEmailResponse,
   type LinkEmailResponse,
 } from './api';
 import type { EmailIdentity } from './emailIdentity';
+import { describeError, isOutcomeUnknown } from './messages';
+import { cutNote, firstCharacters, fitEmail, LINK_BODY_MAX, SUBJECT_MAX, ticketDescription } from './ticketText';
 
 /** The subset of ticket fields this action needs — satisfied by both
  *  `AddinTicketSummary` (ticket list rows) and `MatchedTicket` (thread match). */
@@ -43,9 +46,15 @@ export interface LinkEmailActionProps {
   orgId: string | null;
   onDone: (result: LinkEmailActionResult) => void;
   onBanner: (message: string | null) => void;
-  /** Opening the other ticket is out of scope for this task — a no-op callback
-   *  keeps the affordance real without pretending navigation exists yet. */
-  onShowTicket?: (ticket: LinkableTicket) => void;
+  /** Brings the ticket that already owns this message into the pane. */
+  onShowTicket?: (ticket: AddinTicketSummary) => void;
+  /** The requester of a follow-up: the contact chosen in the pane. */
+  requester?: FromEmailRequester;
+  /** An earlier create or link of this email still waits for its answer. */
+  busy?: boolean;
+  onBusyChange?: (busy: boolean) => void;
+  /** No answer came, so the ticket list has to be read again. */
+  onOutcomeUnknown?: () => void;
 }
 
 type ClosedConflict = { kind: 'ticket_closed'; ticket: LinkableTicket & { emailThreadKey: string | null } };
@@ -55,15 +64,15 @@ type Conflict = ClosedConflict | ElsewhereConflict;
 /** The `message_linked_elsewhere` 409 affordance — the winner ticket plus an
  *  "Open ticket" button — shared with CreateTicketForm, whose from-email call
  *  can hit the same conflict. */
-export function MessageLinkedElsewhereNotice({
+export function MessageLinkedElsewhereNotice<T extends LinkableTicket>({
   ticket,
   onShowTicket,
 }: {
-  ticket: AddinTicketSummary | null;
-  onShowTicket?: (ticket: AddinTicketSummary) => void;
+  ticket: T | null;
+  onShowTicket?: (ticket: T) => void;
 }) {
   return (
-    <div data-testid="link-conflict-elsewhere" className="flex flex-col gap-1 text-xs text-amber-800">
+    <div role="alert" data-testid="link-conflict-elsewhere" className="flex flex-col gap-1 text-xs text-amber-800">
       {ticket ? (
         <>
           <span>This message is already linked to another ticket.</span>
@@ -83,12 +92,6 @@ export function MessageLinkedElsewhereNotice({
   );
 }
 
-/** Fallback quote used when the deterministic follow-up ticket is created
- *  from a closed-ticket link attempt — mirrors CreateTicketForm's truncation. */
-function trimmedDescription(bodyText: string): string {
-  return bodyText.trim().slice(0, 2000);
-}
-
 export function LinkEmailAction({
   ticket,
   identity,
@@ -97,19 +100,28 @@ export function LinkEmailAction({
   onDone,
   onBanner,
   onShowTicket,
+  requester = { kind: 'raw' },
+  busy = false,
+  onBusyChange,
+  onOutcomeUnknown,
 }: LinkEmailActionProps) {
   const [visibility, setVisibility] = useState<'public' | 'internal'>('public');
-  const [submitting, setSubmitting] = useState(false);
+  const [sending, setSending] = useState(false);
   const [conflict, setConflict] = useState<Conflict | null>(null);
-  const [success, setSuccess] = useState<string | null>(null);
+  const submitting = sending || busy;
 
   const from = identity.from;
+  const email = useMemo(() => fitEmail(bodyText, LINK_BODY_MAX), [bodyText]);
+
+  function setSubmitting(value: boolean): void {
+    setSending(value);
+    onBusyChange?.(value);
+  }
 
   async function handleLink(): Promise<void> {
-    if (!from) return;
+    if (!from || submitting) return;
     setSubmitting(true);
     setConflict(null);
-    setSuccess(null);
     onBanner(null);
     try {
       const result = await linkEmail(ticket.id, {
@@ -117,9 +129,8 @@ export function LinkEmailAction({
         from,
         internetMessageId: identity.internetMessageId,
         subject: identity.subject,
-        bodyText,
+        bodyText: email.text,
       });
-      setSuccess('Email linked to the ticket.');
       onDone({ kind: 'linked', result });
     } catch (err) {
       if (err instanceof TechApiError && err.status === 409) {
@@ -136,13 +147,22 @@ export function LinkEmailAction({
           return;
         }
       }
-      onBanner(err instanceof TechApiError ? `Failed to link email (${err.code}).` : 'Failed to link email.');
+      onBanner(
+        describeError(err, {
+          failed: 'The email could not be linked.',
+          unknown:
+            'It is not known whether the email was linked. Look at the ticket list, or in Breeze, before you try again.',
+          forbidden: 'You may not link emails to tickets. Ask your administrator for the right to edit tickets.',
+        }),
+      );
+      if (isOutcomeUnknown(err)) onOutcomeUnknown?.();
     } finally {
       setSubmitting(false);
     }
   }
 
   async function handleCreateFollowUp(closed: ClosedConflict['ticket']): Promise<void> {
+    if (submitting) return;
     if (!from || !orgId) {
       onBanner('Cannot create a follow-up ticket — no organization resolved.');
       return;
@@ -152,22 +172,33 @@ export function LinkEmailAction({
     try {
       const result = await createTicketFromEmail({
         orgId,
-        subject: identity.subject,
-        description: trimmedDescription(bodyText),
+        subject: firstCharacters(identity.subject, SUBJECT_MAX),
+        description: ticketDescription(bodyText, null).text,
         from,
         internetMessageId: identity.internetMessageId,
-        requester: { kind: 'raw' },
+        requester,
         followUpOf: { ticketId: closed.id },
       });
       setConflict(null);
-      setSuccess('Linked follow-up ticket created.');
       onDone({ kind: 'followUpCreated', result });
     } catch (err) {
+      if (err instanceof TechApiError && err.status === 409 && err.code === 'message_linked_elsewhere') {
+        const body = err.body as { ticket?: unknown } | null;
+        setConflict({
+          kind: 'message_linked_elsewhere',
+          ticket: (body?.ticket ?? null) as AddinTicketSummary | null,
+        });
+        return;
+      }
       onBanner(
-        err instanceof TechApiError
-          ? `Failed to create follow-up ticket (${err.code}).`
-          : 'Failed to create follow-up ticket.',
+        describeError(err, {
+          failed: 'The follow-up ticket could not be created.',
+          unknown:
+            'It is not known whether the follow-up ticket was created. Look at the ticket list, or in Breeze, before you try again.',
+          forbidden: 'You may not create tickets. Ask your administrator for the right to edit tickets.',
+        }),
       );
+      if (isOutcomeUnknown(err)) onOutcomeUnknown?.();
     } finally {
       setSubmitting(false);
     }
@@ -207,14 +238,14 @@ export function LinkEmailAction({
         Link email to ticket {ticket.internalNumber ?? ticket.id}
       </button>
 
-      {success && (
-        <div data-testid="action-success" className="text-xs text-green-700">
-          {success}
+      {email.cut && (
+        <div data-testid="link-email-cut" className="text-xs text-amber-800">
+          {cutNote(email.cut)}
         </div>
       )}
 
       {conflict?.kind === 'ticket_closed' && (
-        <div data-testid="link-conflict-ticket-closed" className="flex flex-col gap-1 text-xs text-amber-800">
+        <div role="alert" data-testid="link-conflict-ticket-closed" className="flex flex-col gap-1 text-xs text-amber-800">
           <span>This ticket is closed — link it as a new follow-up instead.</span>
           <button
             type="button"
