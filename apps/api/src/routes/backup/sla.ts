@@ -344,16 +344,26 @@ slaRoutes.get(
       }
     }
 
-    const limit = query.limit ?? 100;
+    const { limit, offset } = query;
+    const listed = and(...conditions);
 
     const rows = await db
       .select()
       .from(backupSlaEvents)
-      .where(and(...conditions))
-      .orderBy(desc(backupSlaEvents.detectedAt))
-      .limit(limit);
+      .where(listed)
+      // One check writes many events with the same time: the id keeps the pages apart.
+      .orderBy(desc(backupSlaEvents.detectedAt), desc(backupSlaEvents.id))
+      .limit(limit)
+      .offset(offset);
+    const [counted] = await db
+      .select({ total: sql<number>`count(*)::int` })
+      .from(backupSlaEvents)
+      .where(listed);
 
-    return c.json({ data: await attachDeviceNames(orgId, rows) });
+    return c.json({
+      data: await attachDeviceNames(orgId, rows),
+      pagination: { limit, offset, count: rows.length, total: counted?.total ?? rows.length },
+    });
   }
 );
 

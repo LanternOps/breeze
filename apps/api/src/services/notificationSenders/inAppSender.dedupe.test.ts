@@ -31,6 +31,10 @@ vi.mock('../../db', () => {
   };
 });
 
+vi.mock('../roleInheritance', () => ({
+  getRolesPermissionGrants: async () => new Map([['reader', [{ resource: 'alerts', action: 'read' }]]]),
+}));
+
 import { sendInAppNotification } from './inAppSender';
 
 const PAYLOAD = {
@@ -48,7 +52,7 @@ describe('in-app alert notifications are durably deduped', () => {
     onConflictMock.mockResolvedValue(undefined);
     selectQueue.rows = [
       [{ partnerId: 'partner-1' }],                        // org lookup
-      [{ userId: 'user-a' }, { userId: 'user-b' }],        // org users
+      [{ userId: 'user-a', roleId: 'reader' }, { userId: 'user-b', roleId: 'reader' }], // org users
       []                                                    // partner users
     ];
   });

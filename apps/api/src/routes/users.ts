@@ -27,6 +27,8 @@ import {
   PERMISSIONS
 } from '../services/permissions';
 import { canManagePartnerWidePolicies } from '../services/partnerWideAccess';
+import { getServiceManagementMode, type ServiceManagementMode } from '../services/serviceManagement';
+import { normalizeSiteAllowlist } from '../services/siteAllowlist';
 import {
   getScopeContext,
   getScopedRole,
@@ -199,17 +201,26 @@ userRoutes.get('/me', async (c) => {
   // row out and silently leave partnerDefaultLocale null for the majority of
   // logins. auth.partnerId comes from the verified JWT, never client input, so
   // escalating this single hard-scoped-by-id lookup is safe.
+  //
+  // The Service Management mode is read in the same context for the same
+  // reason: the web hides the service desk of a partner that turned it off, and
+  // organization users cannot ask GET /orgs/partners/me. Only the mode is
+  // answered, nothing else of the partner. For an organization session the
+  // token's partnerId is the partner that owns the organization.
   let partnerDefaultLocale: SupportedLocale | null = null;
+  let serviceManagementMode: ServiceManagementMode | undefined;
   if (auth.partnerId) {
     const partnerId = auth.partnerId;
-    const [partner] = await runOutsideDbContext(() =>
-      withSystemDbAccessContext(() =>
-        db
+    const partner = await runOutsideDbContext(() =>
+      withSystemDbAccessContext(async () => {
+        const [row] = await db
           .select({ settings: partners.settings })
           .from(partners)
           .where(eq(partners.id, partnerId))
-          .limit(1)
-      )
+          .limit(1);
+        serviceManagementMode = await getServiceManagementMode(partnerId);
+        return row;
+      })
     );
     const language = (partner?.settings as { language?: unknown } | null | undefined)?.language;
     partnerDefaultLocale =
@@ -254,7 +265,14 @@ userRoutes.get('/me', async (c) => {
     orgId: auth.orgId,
     scope: auth.scope,
     partnerDefaultLocale,
+    // Absent for a session without a partner; the web counts that as 'native'.
+    serviceManagementMode,
     permissions: userPerms?.permissions ?? [],
+    // Whether this person is limited to a set of sites, so the web can leave
+    // out actions for the whole organization. An empty set is a limit too. From
+    // the permissions resolved above, by the rule the site checks themselves
+    // use; the boolean only, never the sites.
+    siteRestricted: normalizeSiteAllowlist(userPerms?.allowedSiteIds) !== undefined,
     // #3262: lets forms with an "All organizations" owner option (scripts,
     // policies) hide/disable it for partner users without org_access = 'all'.
     // UX only — every partner-wide write is still gated server-side via

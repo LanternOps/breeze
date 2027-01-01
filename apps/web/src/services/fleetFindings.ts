@@ -163,7 +163,8 @@ export interface FleetRemediationRunDetail extends FleetFindingRun {
   orgId: string;
   findingId: string;
   findingRevision: number;
-  parameterSnapshot: Record<string, unknown>;
+  /** Null when the caller may not read them (script parameters need `scripts:read`). */
+  parameterSnapshot: Record<string, unknown> | null;
   targets: FleetRemediationRunTarget[];
 }
 

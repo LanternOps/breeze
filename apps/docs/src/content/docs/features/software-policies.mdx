@@ -300,6 +300,7 @@ The response includes device details (hostname, status, OS type) alongside viola
 | Field | Type | Default | Description |
 |-------|------|---------|-------------|
 | `autoUninstall` | boolean | `false` | Automatically uninstall violating software |
+| `autoInstall` | boolean | `false` | Automatically install software that an allowlist requires and a device does not have |
 | `notifyUser` | boolean | -- | Notify the device user before remediation (not yet implemented) |
 | `gracePeriod` | integer | -- | Hours to wait before enforcing remediation (max 2,160 hours / 90 days) |
 | `cooldownMinutes` | integer | -- | Minimum minutes between remediation attempts on the same device (max 129,600 / 90 days) |
@@ -323,6 +324,8 @@ A change that makes a policy uninstall more software by itself needs the `device
 | The policy is linked to a configuration policy, or that policy is assigned, activated or copied so that it reaches more devices | Needed | Needed |
 
 Without the permission the request is refused with `403` and the code `ARM_REMOVE_EXECUTE_DENIED`, without MFA with `MFA_REQUIRED`, and nothing is saved. A save that leaves these settings as they were, a longer grace period, and turning an option, enforcement or the policy off need only `devices:write`. An AI agent that runs on its own cannot make such a change.
+
+A policy installs software by itself when it is active, has `enforceMode` on and `autoInstall` on. Turning that on needs `devices:execute` and MFA too, and so does linking such a policy to a configuration policy, or assigning, activating or copying that configuration policy. [Configuration Policies](/features/configuration-policies/) names each action. Without the permission the request is refused with `403` and the code `DEVICES_EXECUTE_REQUIRED`.
 
 An allowlist can have `enforceMode` and `autoUninstall` on together only when it has at least one software rule or allows unknown software. A request that would leave it otherwise, or that activates such a policy, returns `400` with the code `SOFTWARE_ALLOWLIST_WOULD_BE_EMPTY` and the `field` `remediationOptions.autoUninstall`, and nothing is saved. This holds for the policy editor, the API, the AI assistant, and **Deny** and **Clear status** on the Software Inventory page. A policy that is stored that way can still be renamed, described, deactivated, given a software rule, or have either option turned off.
 

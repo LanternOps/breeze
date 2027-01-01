@@ -78,7 +78,7 @@ const never = () => new Promise<Response>(() => {});
 
 beforeEach(() => {
   window.localStorage.clear();
-  useAuthStore.setState({ user: { permissions: [{ resource: 'devices', action: 'write' }, { resource: 'devices', action: 'execute' }] } as never });
+  useAuthStore.setState({ user: { id: 'u1', permissions: [{ resource: 'devices', action: 'write' }, { resource: 'devices', action: 'execute' }] } as never });
   useOrgStore.setState({
     currentOrgId: ORG, allOrgs: false, organizations: [{ id: ORG, name: 'Org One' }] as never, organizationsLoaded: true, error: null,
   });

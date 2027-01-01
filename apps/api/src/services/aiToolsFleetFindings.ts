@@ -57,7 +57,8 @@ export function registerFleetFindingTools(aiTools: Map<string, AiTool>): void {
           action: `fleet_finding.${action}`,
           resourceType: 'fleet_finding',
           resourceId: finding.id,
-          details: { notes: notes ?? null, newStatus: finding.status },
+          // The text of the note stays on the finding.
+          details: { noteProvided: !!notes, newStatus: finding.status },
         });
         return json({ id: finding.id, status: finding.status, title: clip(finding.title) });
       } catch (error) {

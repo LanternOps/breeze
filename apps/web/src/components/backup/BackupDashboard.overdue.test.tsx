@@ -6,13 +6,17 @@ import { runLogoutHooks } from '../../stores/logoutHooks';
 import { showToast } from '../shared/Toast';
 import { fetchWithAuth, useAuthStore } from '../../stores/auth';
 
+// The tab strip shows as many tabs as fit; jsdom has no widths of its own.
+Object.defineProperty(HTMLElement.prototype, 'clientWidth', { configurable: true, value: 4000 });
+
+
 const scope = { ready: true, status: 'resolved', scope: 'org', orgId: 'org-1', org: null, error: null };
 vi.mock('@/hooks/useOrgScope', () => ({ useOrgScope: () => scope, getOrgScope: () => scope }));
 vi.mock('./BackupHealthOverview', () => ({ default: () => null }));
 vi.mock('./SnapshotBrowser', () => ({ default: () => <input aria-label="snapshot search" /> }));
 vi.mock('../../stores/auth', async () => {
   const { create } = await import('zustand');
-  return { registerOrgIdProvider: vi.fn(), fetchWithAuth: vi.fn(), useAuthStore: create(() => ({ user: { id: 'u1' } })) };
+  return { registerOrgIdProvider: vi.fn(), fetchWithAuth: vi.fn(), useAuthStore: create(() => ({ user: { id: 'u1', permissions: [{ resource: '*', action: '*' }] } })) };
 });
 
 vi.mock('../shared/Toast', async (original) => ({ ...await original<object>(), showToast: vi.fn() }));
@@ -77,7 +81,7 @@ beforeEach(() => {
   run = () => json({ jobCount: 1 }, 201);
   sent = [];
   token = () => {};
-  useAuthStore.setState({ user: { id: 'u1' } as never });
+  useAuthStore.setState({ user: { id: 'u1', permissions: [{ resource: '*', action: '*' }] } as never });
   fetchMock.mockImplementation(async (input, init) => {
     const url = new URL(String(input), 'http://x');
     if (url.pathname === '/backup/dashboard') {
@@ -484,7 +488,7 @@ describe('Run overdue', () => {
     let answer!: (response: Response) => void;
     run = () => new Promise<Response>((resolve) => { answer = resolve; });
     confirm();
-    fireEvent.click(screen.getByRole('button', { name: /Snapshots/ }));
+    fireEvent.click(screen.getByRole('tab', { name: /Snapshots/ }));
     fireEvent.change(await screen.findByLabelText('snapshot search'), { target: { value: 'half a word' } });
     const before = calls('/backup/dashboard').length;
     overdue = [];
@@ -500,7 +504,7 @@ describe('Run overdue', () => {
     expect(screen.getByLabelText('snapshot search')).toHaveValue('half a word');
     await act(async () => { read(); });
     expect(screen.getByLabelText('snapshot search')).toHaveValue('half a word');
-    fireEvent.click(screen.getByRole('button', { name: /Overview/ }));
+    fireEvent.click(screen.getByRole('tab', { name: /Overview/ }));
     expect(await screen.findByText('All devices are on schedule. Nothing overdue.')).toBeInTheDocument();
   });
 
@@ -598,7 +602,7 @@ describe('Run overdue', () => {
     it('says in the list which device is offline and which has a backup under way', async () => {
       overdue = [device(1), offline(2), running(3)];
       render(<BackupDashboard />);
-      const row = async (name: string) => (await screen.findByText(name)).parentElement!;
+      const row = async (name: string) => (await screen.findByText(name)).closest('div')!;
       expect(await row('PC-1')).not.toHaveTextContent(/offline|already running/i);
       expect(await row('PC-2')).toHaveTextContent('Device offline');
       expect(await row('PC-3')).toHaveTextContent('A backup is already running');
@@ -701,7 +705,7 @@ describe('Run overdue', () => {
       run = (id) => (id === 'd001' ? json({}, 429) : new Promise<Response>((resolve) => { late = resolve; }));
       await start(3);
       await wait(100);
-      act(() => useAuthStore.setState({ user: { id: 'u2' } as never }));
+      act(() => useAuthStore.setState({ user: { id: 'u2', permissions: [{ resource: '*', action: '*' }] } as never }));
       run = () => json({}, 201);
       await pressRun();
       await dialog();
@@ -716,7 +720,7 @@ describe('Run overdue', () => {
       run = () => new Promise<Response>((resolve) => { late = resolve; });
       await start(1);
       await wait(100);
-      act(() => useAuthStore.setState({ user: { id: 'u2' } as never }));
+      act(() => useAuthStore.setState({ user: { id: 'u2', permissions: [{ resource: '*', action: '*' }] } as never }));
       await act(async () => { late(json({}, 429)); });
       run = () => json({}, 201);
       await pressRun();
@@ -768,11 +772,11 @@ describe('Run overdue', () => {
       const held = new Promise<void>((resolve) => { answer = resolve; });
       run = async () => { await held; return json({}, 201); };
       await start(1);
-      fireEvent.click(screen.getByRole('button', { name: /Snapshots/ }));
+      fireEvent.click(screen.getByRole('tab', { name: /Snapshots/ }));
       await screen.findByLabelText('snapshot search');
       await act(async () => { answer(); });
       await waitFor(() => expect(toast()).toEqual([{ type: 'success', message: 'Overdue devices: 1 started, 0 refused, 0 not known.' }]));
-      fireEvent.click(screen.getByRole('button', { name: /Overview/ }));
+      fireEvent.click(screen.getByRole('tab', { name: /Overview/ }));
       expect(await result()).toHaveTextContent('1 started');
     });
 

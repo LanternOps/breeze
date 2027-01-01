@@ -7,6 +7,7 @@ import { formatNumber } from '../../../lib/i18n/format';
 import { ConditionEditor } from './ConditionEditor';
 import { conditionIsReady } from './conditionIsReady';
 import { conditionText } from './conditionText';
+import { enterInValue } from '../../filters/enterKey';
 import { fieldAt, fieldForNew, type FieldLookup } from './fieldLookup';
 import { editRefusals, isAnyOf, isGroup, refusals, removeAt, replaceAt, withCondition } from './filterGroup';
 import type { PartId } from './partId';
@@ -310,6 +311,7 @@ function ConditionChip({ index, filterKey, condition, field, label, reason, reas
   if (open && openedOn !== filterKey) setOpen(false);
   const [edited, setEdited] = useState(condition);
   const [alignRight, setAlignRight] = useState(false);
+  const [atBottom, setAtBottom] = useState(false);
   const ref = useRef<HTMLSpanElement>(null);
   const editorRef = useRef<HTMLDivElement>(null);
 
@@ -336,13 +338,18 @@ function ConditionChip({ index, filterKey, condition, field, label, reason, reas
   );
   useClickOutside(open, ref, () => close('outside'));
 
-  // Before paint: near the right edge of the window the editor opens to the left.
+  // Before paint: near the right edge of the window the editor opens to the left. Below `sm` it does not
+  // scroll with the page, so one that would end below the window is held at its lower edge.
   useIsomorphicLayoutEffect(() => {
+    setAtBottom(open && (editorRef.current?.getBoundingClientRect().bottom ?? 0) > window.innerHeight);
     if (!open || !ref.current) return;
     setAlignRight(ref.current.getBoundingClientRect().left + EDITOR_WIDTH > window.innerWidth);
   }, [open]);
   useEffect(() => {
-    if (open) editorRef.current?.querySelector<HTMLElement>('select, input')?.focus();
+    if (!open) return;
+    // A number or text field just added waits for its value, so typing goes there at once.
+    const box = startOpen ? editorRef.current?.querySelector<HTMLElement>('[data-single-value]') : null;
+    (box ?? editorRef.current?.querySelector<HTMLElement>('select, input'))?.focus();
   }, [open]);
 
   const text = field ? (label ?? conditionText(field, condition)) : t('filterBar.unknownField', { field: condition.field });
@@ -352,6 +359,11 @@ function ConditionChip({ index, filterKey, condition, field, label, reason, reas
   const editing = open && field ? editorField(field, edited) : null;
 
   const onKeyDown = (event: KeyboardEvent) => {
+    if (enterInValue(event)) {
+      // Unlike Apply on a field just added, it does not take away one that has no value yet.
+      if (mayApply) close('apply');
+      return;
+    }
     if (event.key !== 'Escape') return;
     event.preventDefault();
     event.stopPropagation();
@@ -400,7 +412,7 @@ function ConditionChip({ index, filterKey, condition, field, label, reason, reas
           aria-label={editing.label}
           onKeyDown={onKeyDown}
           data-testid={idOf(`${part}-editor`)}
-          className={`absolute top-full z-30 mt-1 w-72 rounded-md border bg-popover p-3 shadow-lg max-sm:fixed max-sm:inset-x-4 max-sm:top-auto max-sm:w-auto ${alignRight ? 'right-0' : 'left-0'}`}
+          className={`absolute top-full z-30 mt-1 w-72 rounded-md border bg-popover p-3 shadow-lg max-sm:fixed max-sm:inset-x-4 max-sm:top-auto max-sm:w-auto ${atBottom ? 'max-sm:bottom-4' : ''} ${alignRight ? 'right-0' : 'left-0'}`}
         >
           <ConditionEditor
             field={editing}

@@ -121,6 +121,7 @@ describe('PatchesPage', () => {
     // Org-scoped session: the API derives the target org from auth.orgId, so the
     // bulk-approve request fires without an explicit org/ring selection.
     orgState.currentOrgId = 'org-1';
+    let approved = false; // The page reads the list again after the approval.
     fetchMock.mockImplementation(async (input) => {
       const url = String(input);
 
@@ -138,7 +139,7 @@ describe('PatchesPage', () => {
               source: 'microsoft',
               os: 'windows',
               releaseDate: '2026-04-01T00:00:00.000Z',
-              approvalStatus: 'pending',
+              approvalStatus: approved ? 'approved' : 'pending',
             },
             {
               id: 'patch-2',
@@ -154,6 +155,7 @@ describe('PatchesPage', () => {
       }
 
       if (url === '/patches/bulk-approve') {
+        approved = true;
         return makeJsonResponse({
           success: true,
           approved: ['patch-1'],
@@ -187,7 +189,7 @@ describe('PatchesPage', () => {
     });
 
     await screen.findByText('Failed to approve 1 patch');
-    expect(desktop().getAllByRole('button', { name: 'Deploy' })).toHaveLength(1);
+    expect(await desktop().findAllByRole('button', { name: 'Deploy' })).toHaveLength(1);
     expect(desktop().getAllByRole('button', { name: 'Review' })).toHaveLength(1);
   });
 
@@ -1603,7 +1605,7 @@ describe('PatchesPage', () => {
         if (url === '/update-rings') return makeJsonResponse({ data: [] });
         if (url === '/patches?view=catalog') return makeJsonResponse({ data: [] });
         if (url === '/patches/compliance') return makeJsonResponse({ data: { totalDevices: 0, compliantDevices: 0, devicesNeedingPatches: [] } });
-        if (url === '/patches/jobs?page=1&limit=25') {
+        if (url === '/patches/jobs?page=1&limit=50') {
           return makeJsonResponse({
             data: [{
               id: 'job-1',
@@ -1626,9 +1628,9 @@ describe('PatchesPage', () => {
       render(<PatchesPage />);
 
       fireEvent.click(await screen.findByRole('button', { name: /Jobs/i }));
-      await waitFor(() => expect(window.location.hash).toBe('#jobs'));
+      await waitFor(() => expect(window.location.hash).toMatch(/^#jobs(&jobs\.size=50)?$/));
 
-      await waitFor(() => expect(fetchMock).toHaveBeenCalledWith('/patches/jobs?page=1&limit=25'));
+      await waitFor(() => expect(fetchMock).toHaveBeenCalledWith('/patches/jobs?page=1&limit=50', expect.anything()));
       expect(await desktop().findByText('AI-initiated patch install')).toBeInTheDocument();
     });
 
@@ -1640,7 +1642,7 @@ describe('PatchesPage', () => {
         if (url === '/update-rings') return makeJsonResponse({ data: [] });
         if (url === '/patches?view=catalog') return makeJsonResponse({ data: [] });
         if (url === '/patches/compliance') return makeJsonResponse({ data: { totalDevices: 0, compliantDevices: 0, devicesNeedingPatches: [] } });
-        if (url === '/patches/jobs?page=1&limit=25') {
+        if (url === '/patches/jobs?page=1&limit=50') {
           return makeJsonResponse({
             data: [{
               id: 'job-1',
@@ -1676,7 +1678,7 @@ describe('PatchesPage', () => {
 
       render(<PatchesPage />);
 
-      fireEvent.click(await screen.findByTestId('patch-job-row-job-1'));
+      fireEvent.click(within(await screen.findByTestId('patch-jobs-table')).getByRole('link', { name: 'AI-initiated patch install' }));
 
       expect(await screen.findByTestId('patch-job-detail-drawer')).toBeInTheDocument();
       await waitFor(() => expect(fetchMock).toHaveBeenCalledWith('/patches/jobs/job-1'));

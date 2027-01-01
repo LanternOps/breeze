@@ -344,7 +344,7 @@ Cancelling ends the devices that are still pending, and only those:
 
 - Every device result with status `pending` is set to `cancelled`. A result with any other status stays as it is.
 - An install that has not been sent to such a device is not sent.
-- An install that was already sent to a device is not stopped. It can still finish there, although the result says `cancelled`.
+- An install that was already sent to a device is not stopped. It can still finish there, although the result says `cancelled`. An install whose sending fails is not sent again.
 
 The confirmation in the console says how many devices are still pending. When none is, there is nothing left to cancel.
 

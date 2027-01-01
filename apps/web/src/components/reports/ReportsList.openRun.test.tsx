@@ -4,7 +4,7 @@ import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 const fetchWithAuth = vi.fn();
 vi.mock('../../stores/auth', () => ({
   fetchWithAuth: (...a: unknown[]) => fetchWithAuth(...a),
-  useAuthStore: (selector: (s: { user: null }) => unknown) => selector({ user: null }),
+  useAuthStore: (selector: (s: { user: unknown }) => unknown) => selector({ user: { permissions: [{ resource: '*', action: '*' }] } }),
 }));
 vi.mock('../../stores/orgStore', () => ({ useOrgStore: () => ({ currentOrgId: null }) }));
 vi.mock('@/lib/authScope', () => ({ useJwtClaims: () => ({ status: 'unresolved' }) }));
@@ -43,7 +43,7 @@ describe('ReportsList opened at one run', () => {
     fireEvent.click(screen.getByTestId('reports-runs-show-all'));
     await waitFor(() => expect(screen.getByTestId(`report-run-row-${OTHER_RUN}`)).toBeInTheDocument());
     expect(screen.queryByTestId('reports-runs-one-report')).not.toBeInTheDocument();
-    expect(window.location.hash).toBe('');
+    expect(window.location.hash).toBe('#runs');
   });
 
   it('says so when the run is not among the runs read so far', async () => {

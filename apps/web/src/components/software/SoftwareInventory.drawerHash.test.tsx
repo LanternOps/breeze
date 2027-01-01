@@ -24,7 +24,7 @@ const row = { name: 'Chrome', vendor: 'Google LLC', deviceCount: 3, versions: [{
 
 describe('SoftwareInventory drawer state in the hash', () => {
   beforeEach(() => {
-    useAuthStore.setState({ user: { permissions: [{ resource: 'devices', action: 'write' }] } as never });
+    useAuthStore.setState({ user: { id: 'u1', permissions: [{ resource: 'devices', action: 'write' }] } as never });
     fetchMock.mockReset();
     fetchMock.mockResolvedValue({
       ok: true,
