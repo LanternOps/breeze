@@ -16,7 +16,7 @@ import { postureComponentModel } from './schemas';
 /**
  * From which score on a score is good or needs work; below both it is at risk.
  * The same for the overall score and for its parts. The web console has them in
- * `components/security/scoreBand.ts`, whose test compares the two.
+ * `components/security/scoreBand.ts`; `scoreAnswers.test.ts` compares the two.
  */
 const SCORE_LIMITS = { good: 80, warning: 60 } as const;
 

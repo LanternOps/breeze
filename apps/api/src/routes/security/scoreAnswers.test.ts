@@ -1,3 +1,5 @@
+import { readFileSync } from 'node:fs';
+import { resolve } from 'node:path';
 import { describe, expect, it, vi } from 'vitest';
 
 vi.mock('../../db', () => ({
@@ -31,6 +33,19 @@ describe('the parts of the score are judged at the limits of the total', () => {
   it('a part is good exactly when the one device is not affected', () => {
     for (let score = 0; score <= 100; score += 1) {
       for (const part of scoreBreakdown([device(score)]).components) expect(part.status === 'good').toBe(part.affectedDevices === 0);
+    }
+  });
+
+  // The web module is read as source: the API does not build the web app. A
+  // change of either file runs this test (`classify-pr-paths.sh`).
+  it('the web console has the same limits for its words and colours', () => {
+    const source = readFileSync(resolve(__dirname, '../../../../web/src/components/security/scoreBand.ts'), 'utf8');
+    const limits = source.match(/export const SCORE_LIMITS = \{ good: (\d+), warning: (\d+) \} as const;/);
+    expect(limits).not.toBeNull();
+    const [good, warning] = [Number(limits![1]), Number(limits![2])];
+    for (let score = 0; score <= 100; score += 1) {
+      const status = score >= good ? 'good' : score >= warning ? 'warning' : 'critical';
+      expect(scoreBreakdown([device(score)]).components[0], `score ${score}`).toMatchObject({ status });
     }
   });
 });

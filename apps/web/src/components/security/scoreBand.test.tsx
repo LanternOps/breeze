@@ -12,7 +12,7 @@ vi.mock('../../lib/featureFlags', () => ({ ENABLE_EDR_INTEGRATIONS: false }));
 
 import '@/lib/i18n';
 import SecurityPostureCard from '../dashboard/SecurityPostureCard';
-import { SCORE_LIMITS, scoreBand, scoreWord } from './scoreBand';
+import { scoreBand, scoreWord } from './scoreBand';
 import ScoreDetailPage from './ScoreDetailPage';
 import SecurityDashboard from './SecurityDashboard';
 
@@ -77,13 +77,4 @@ describe('one word for one score', () => {
     const t = (key: string) => key.split('.').reduce<unknown>((at, part) => (at as Record<string, unknown>)[part], words) as string;
     expect(new Set([90, 70, 10].map((score) => scoreWord(score, t))).size).toBe(3);
   });
-});
-
-// Importing the API module would drag in its DB layer, so it is read as source,
-// as `antivirusProviders.apiParity.test.ts` does.
-it('the server judges the parts at the same limits', () => {
-  const source = readFileSync(resolve(__dirname, '../../../../api/src/routes/security/scoreAnswers.ts'), 'utf8');
-  const limits = source.match(/const SCORE_LIMITS = \{ good: (\d+), warning: (\d+) \} as const;/);
-  expect(limits).not.toBeNull();
-  expect(SCORE_LIMITS).toEqual({ good: Number(limits![1]), warning: Number(limits![2]) });
 });
