@@ -97,6 +97,16 @@ describe('MssqlDashboard', () => {
     await waitFor(() => expect(screen.queryByText('MSSQLSERVER')).toBeNull());
   });
 
+  it('names the list of devices on the empty page (#14905)', async () => {
+    fetchMock.mockImplementation(async (input) => makeJsonResponse({
+      data: String(input) === '/backup/mssql/discovery-targets'
+        ? [1, 2].map((n) => ({ id: `host-${n}`, displayName: `Host ${n}`, osType: 'windows', status: 'online', eligible: true }))
+        : [],
+    }));
+    render(<MssqlDashboard />);
+    expect(await screen.findByRole('combobox', { name: 'Device to discover' })).toBeTruthy();
+  });
+
   describe('Back and the window of the databases', () => {
     const waitForHash = (part: string) => waitFor(() => expect(window.location.hash).toContain(part));
     it('closes the window and keeps the list with its search', async () => {

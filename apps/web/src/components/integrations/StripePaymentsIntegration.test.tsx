@@ -180,3 +180,17 @@ it('Disconnect asks first and says what goes with it', async () => {
   fireEvent.click(screen.getByTestId('stripe-disconnect-confirm'));
   await waitFor(() => expect(deletes()).toHaveLength(1));
 });
+
+describe('StripePaymentsIntegration: the field for the key has a label (#14905)', () => {
+  it.each([
+    ['without a connection', { status: 'disconnected' }],
+    ['with a key that no longer works', { status: 'reconnect_required', last4: 'Zz9q' }],
+  ])('%s', async (_name, answer) => {
+    fetchWithAuth.mockImplementation(async () => json(answer));
+    render(<StripePaymentsIntegration />);
+    const field = await screen.findByTestId('stripe-key-input');
+    expect(screen.getByLabelText('Stripe key')).toBe(field);
+    fireEvent.click(screen.getByText('Stripe key'));
+    expect(field).toHaveAttribute('type', 'password');
+  });
+});

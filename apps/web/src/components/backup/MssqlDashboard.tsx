@@ -469,6 +469,7 @@ export default function MssqlDashboard({ orgId, onSeeJobs }: MssqlDashboardProps
               </div>
             ) : (
               <select
+                aria-label={t('mssqlDashboard.deviceToDiscover')}
                 className="min-w-64 rounded-md border bg-background px-3 py-2 text-sm"
                 value={discoveryDeviceId}
                 onChange={(event) => setDiscoveryDeviceId(event.target.value)}

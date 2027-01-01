@@ -389,7 +389,11 @@ export default function StripePaymentsIntegration() {
                 void saveKey();
               }}
             >
+              <label htmlFor="stripe-connect-key" className="w-full text-sm font-medium">
+                {t("stripePaymentsIntegration.keyLabel")}
+              </label>
               <input
+                id="stripe-connect-key"
                 type="password"
                 autoComplete="off"
                 spellCheck={false}

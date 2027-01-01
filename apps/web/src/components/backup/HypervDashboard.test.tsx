@@ -104,6 +104,15 @@ describe('HypervDashboard', () => {
     expect(screen.queryByRole('combobox')).toBeNull();
   });
 
+  it('names the list of hosts on the empty page (#14905)', async () => {
+    fetchMock.mockImplementation(async (input) => (String(input) === '/backup/hyperv/vms'
+      ? makeJsonResponse({ vms: [], total: 0 })
+      : makeJsonResponse({ data: [1, 2].map((n) => ({ id: `host-${n}`, displayName: `Host ${n}`, osType: 'windows', status: 'online', eligible: true })) })));
+    render(<HypervDashboard orgId="org-1" />);
+    await screen.findByText('No Hyper-V VMs found');
+    expect(screen.getByRole('combobox', { name: 'Discover Hyper-V host' })).toBeTruthy();
+  });
+
   it('explains when no protected Hyper-V discovery targets exist', async () => {
     fetchMock.mockImplementation(async (input) => {
       const url = String(input);

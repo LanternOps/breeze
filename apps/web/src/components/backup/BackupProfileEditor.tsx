@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useId, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { Loader2, ArrowLeft } from "lucide-react";
 import type { HypervBackupMethod } from "@breeze/shared";
@@ -59,6 +59,19 @@ function SourceSection({
       {enabled && children && (
         <div className="space-y-4 border-t px-4 py-4">{children}</div>
       )}
+    </div>
+  );
+}
+
+/** A list with the field that adds to it, under the name they share. */
+function NamedList({ label, children }: { label: string; children: React.ReactNode }) {
+  const id = useId();
+  return (
+    <div role="group" aria-labelledby={id}>
+      <span id={id} className="text-xs font-medium text-muted-foreground">
+        {label}
+      </span>
+      <div className="mt-2">{children}</div>
     </div>
   );
 }
@@ -361,10 +374,10 @@ export function BackupProfileEditor({
         {/* Ownership axis is create-only (immutable after, like every dual-axis table) */}
         {!editingId && (
           <div>
-            <label className="text-xs font-medium text-muted-foreground">
+            <span id="backup-profile-scope-label" className="text-xs font-medium text-muted-foreground">
               {i18n.t("backup:profiles.scopeLabel")}
-            </label>
-            <div className="mt-2 grid gap-3 sm:grid-cols-2">
+            </span>
+            <div role="radiogroup" aria-labelledby="backup-profile-scope-label" className="mt-2 grid gap-3 sm:grid-cols-2">
               {(
                 [
                   {
@@ -433,10 +446,7 @@ export function BackupProfileEditor({
           onToggle={(v) => updateSelections("file", { enabled: v })}
         >
           <div ref={(el) => { fieldErrorRefs.current.filePaths = el; }}>
-            <label className="text-xs font-medium text-muted-foreground">
-              {i18n.t("backup:profiles.pathsLabel")}
-            </label>
-            <div className="mt-2">
+            <NamedList label={i18n.t("backup:profiles.pathsLabel")}>
               <PathList
                 items={draft.selections.file.paths}
                 backupFolders
@@ -453,31 +463,26 @@ export function BackupProfileEditor({
                 placeholder={i18n.t("backup:profiles.pathsPlaceholder")}
                 emptyLabel={i18n.t("backup:profiles.noPaths")}
               />
-            </div>
+            </NamedList>
             <FieldError message={fieldErrors.filePaths} />
           </div>
-          <div>
-            <label className="text-xs font-medium text-muted-foreground">
-              {i18n.t("backup:profiles.excludesLabel")}
-            </label>
-            <div className="mt-2">
-              <PathList
-                items={draft.selections.file.excludes}
-                onAdd={(value) =>
-                  updateSelections("file", {
-                    excludes: [...draft.selections.file.excludes, value],
-                  })
-                }
-                onRemove={(value) =>
-                  updateSelections("file", {
-                    excludes: draft.selections.file.excludes.filter((p) => p !== value),
-                  })
-                }
-                placeholder={i18n.t("backup:profiles.excludesPlaceholder")}
-                emptyLabel={i18n.t("backup:profiles.noExcludes")}
-              />
-            </div>
-          </div>
+          <NamedList label={i18n.t("backup:profiles.excludesLabel")}>
+            <PathList
+              items={draft.selections.file.excludes}
+              onAdd={(value) =>
+                updateSelections("file", {
+                  excludes: [...draft.selections.file.excludes, value],
+                })
+              }
+              onRemove={(value) =>
+                updateSelections("file", {
+                  excludes: draft.selections.file.excludes.filter((p) => p !== value),
+                })
+              }
+              placeholder={i18n.t("backup:profiles.excludesPlaceholder")}
+              emptyLabel={i18n.t("backup:profiles.noExcludes")}
+            />
+          </NamedList>
         </SourceSection>
 
         <SourceSection
@@ -503,10 +508,11 @@ export function BackupProfileEditor({
           onToggle={(v) => updateSelections("mssql", { enabled: v })}
         >
           <div>
-            <label className="text-xs font-medium text-muted-foreground">
+            <label htmlFor="backup-profile-sql-type" className="text-xs font-medium text-muted-foreground">
               {i18n.t("backup:profiles.sqlBackupTypeLabel")}
             </label>
             <select
+              id="backup-profile-sql-type"
               value={draft.selections.mssql.backupType}
               onChange={(e) =>
                 updateSelections("mssql", { backupType: e.target.value })
@@ -520,33 +526,28 @@ export function BackupProfileEditor({
               <option value="log">{i18n.t("backup:profiles.sqlLog")}</option>
             </select>
           </div>
-          <div>
-            <label className="text-xs font-medium text-muted-foreground">
-              {i18n.t("backup:profiles.sqlExcludeDbLabel")}
-            </label>
-            <div className="mt-2">
-              <PathList
-                items={draft.selections.mssql.excludeDatabases}
-                onAdd={(value) =>
-                  updateSelections("mssql", {
-                    excludeDatabases: [
-                      ...draft.selections.mssql.excludeDatabases,
-                      value,
-                    ],
-                  })
-                }
-                onRemove={(value) =>
-                  updateSelections("mssql", {
-                    excludeDatabases: draft.selections.mssql.excludeDatabases.filter(
-                      (name) => name !== value,
-                    ),
-                  })
-                }
-                placeholder={i18n.t("backup:profiles.sqlExcludeDbPlaceholder")}
-                emptyLabel={i18n.t("backup:profiles.noExcludedDbs")}
-              />
-            </div>
-          </div>
+          <NamedList label={i18n.t("backup:profiles.sqlExcludeDbLabel")}>
+            <PathList
+              items={draft.selections.mssql.excludeDatabases}
+              onAdd={(value) =>
+                updateSelections("mssql", {
+                  excludeDatabases: [
+                    ...draft.selections.mssql.excludeDatabases,
+                    value,
+                  ],
+                })
+              }
+              onRemove={(value) =>
+                updateSelections("mssql", {
+                  excludeDatabases: draft.selections.mssql.excludeDatabases.filter(
+                    (name) => name !== value,
+                  ),
+                })
+              }
+              placeholder={i18n.t("backup:profiles.sqlExcludeDbPlaceholder")}
+              emptyLabel={i18n.t("backup:profiles.noExcludedDbs")}
+            />
+          </NamedList>
         </SourceSection>
 
         <SourceSection
@@ -561,30 +562,25 @@ export function BackupProfileEditor({
             consistencyType={draft.selections.hyperv.consistencyType}
             onChange={(patch) => updateSelections("hyperv", patch)}
           />
-          <div>
-            <label className="text-xs font-medium text-muted-foreground">
-              {i18n.t("backup:profiles.hypervExcludeVmsLabel")}
-            </label>
-            <div className="mt-2">
-              <PathList
-                items={draft.selections.hyperv.excludeVms}
-                onAdd={(value) =>
-                  updateSelections("hyperv", {
-                    excludeVms: [...draft.selections.hyperv.excludeVms, value],
-                  })
-                }
-                onRemove={(value) =>
-                  updateSelections("hyperv", {
-                    excludeVms: draft.selections.hyperv.excludeVms.filter(
-                      (name) => name !== value,
-                    ),
-                  })
-                }
-                placeholder={i18n.t("backup:profiles.hypervExcludeVmsPlaceholder")}
-                emptyLabel={i18n.t("backup:profiles.noExcludedVms")}
-              />
-            </div>
-          </div>
+          <NamedList label={i18n.t("backup:profiles.hypervExcludeVmsLabel")}>
+            <PathList
+              items={draft.selections.hyperv.excludeVms}
+              onAdd={(value) =>
+                updateSelections("hyperv", {
+                  excludeVms: [...draft.selections.hyperv.excludeVms, value],
+                })
+              }
+              onRemove={(value) =>
+                updateSelections("hyperv", {
+                  excludeVms: draft.selections.hyperv.excludeVms.filter(
+                    (name) => name !== value,
+                  ),
+                })
+              }
+              placeholder={i18n.t("backup:profiles.hypervExcludeVmsPlaceholder")}
+              emptyLabel={i18n.t("backup:profiles.noExcludedVms")}
+            />
+          </NamedList>
         </SourceSection>
       </div>
 

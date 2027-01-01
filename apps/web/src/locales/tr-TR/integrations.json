@@ -1048,6 +1048,7 @@
     "couldNotLoadStripeConnection": "Stripe bağlantısı yüklenemedi.",
     "key": "tuşu •••• {{last4}}",
     "skLiveOrRkLive": "sk_live_… veya rk_live_…",
+    "keyLabel": "Stripe anahtarı",
     "connected": "Bağlandı",
     "live": "Canlı",
     "testMode": "Test modu",

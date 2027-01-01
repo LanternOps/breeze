@@ -1357,6 +1357,7 @@
     "typeDatabase": "Banco de dados",
     "typeApplication": "Aplicativo",
     "rootFolder": "Raiz",
+    "subfoldersOf": "Subpastas de {{name}}",
     "selectFile": "Selecionar {{name}}",
     "pickFolder": "Selecione uma pasta na árvore para ver os arquivos.",
     "noFiles": "Nenhum arquivo neste snapshot. O backup ainda pode estar em processamento."

@@ -1357,6 +1357,7 @@
     "typeDatabase": "Base de datos",
     "typeApplication": "Aplicación",
     "rootFolder": "Raíz",
+    "subfoldersOf": "Subcarpetas de {{name}}",
     "selectFile": "Seleccionar {{name}}",
     "pickFolder": "Seleccione una carpeta del árbol para ver sus archivos.",
     "noFiles": "No hay archivos en esta instantánea. Es posible que la copia de seguridad aún se esté procesando."

@@ -351,6 +351,7 @@ export default function HypervDashboard({ orgId }: { orgId: string }) {
               </div>
             ) : (
               <select
+                aria-label={t('hypervDashboard.discoverHyperVHost')}
                 className="min-w-64 rounded-md border bg-background px-3 py-2 text-sm"
                 value={discoverTargetDeviceId}
                 onChange={(event) => setDiscoverTargetDeviceId(event.target.value)}

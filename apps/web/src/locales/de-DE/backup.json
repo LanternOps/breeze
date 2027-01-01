@@ -1357,6 +1357,7 @@
     "typeDatabase": "Datenbank",
     "typeApplication": "Anwendung",
     "rootFolder": "Stammordner",
+    "subfoldersOf": "Unterordner von {{name}}",
     "selectFile": "{{name}} auswählen",
     "pickFolder": "Wählen Sie im Baum einen Ordner aus, um seine Dateien anzuzeigen.",
     "noFiles": "Keine Dateien in diesem Snapshot. Das Backup wird möglicherweise noch verarbeitet."

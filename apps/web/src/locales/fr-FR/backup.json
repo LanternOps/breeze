@@ -1357,6 +1357,7 @@
     "typeDatabase": "Base de données",
     "typeApplication": "Application",
     "rootFolder": "Racine",
+    "subfoldersOf": "Sous-dossiers de {{name}}",
     "selectFile": "Sélectionner {{name}}",
     "pickFolder": "Sélectionnez un dossier dans l'arborescence pour voir ses fichiers.",
     "noFiles": "Aucun fichier dans cet instantané. La sauvegarde est peut-être encore en cours de traitement."
