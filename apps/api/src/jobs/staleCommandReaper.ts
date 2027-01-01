@@ -323,7 +323,8 @@ export async function propagateTimedOutDeviceCommand(params: {
     ? policyWindowRowOf(await lockInstallRowOfCommand(db, commandId))
     : null;
   if (windowRow && windowRow.retryCount === attemptOf(payload)) {
-    await returnRowToWaiting(db, { row: windowRow, commandId, now: completedAt });
+    // Not `completedAt`: a caller can have waited for the row since.
+    await returnRowToWaiting(db, { row: windowRow, commandId, now: new Date() });
   } else {
     await db
       .update(deploymentResults)

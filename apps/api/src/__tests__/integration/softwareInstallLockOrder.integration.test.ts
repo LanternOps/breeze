@@ -122,6 +122,15 @@ describe('the row of an install', () => {
     expect(await isHeld(sql`SELECT id FROM devices WHERE id = ${install!.deviceId}::uuid`)).toBe(false);
   });
 
+  runDb('finds the row whatever the case of the id, and answers under the id it was given', async () => {
+    const [install, other] = await installs('queued', 2);
+    const upper = install!.commandId.toUpperCase();
+    const given = [upper, install!.commandId, other!.commandId];
+    const { value } = await holdOpen(() => lockInstallRowsOfCommands(db, given));
+    expect([...value.keys()]).toEqual(given);
+    expect([...value.values()].map((lock) => lock.kind === 'locked' && lock.row.id)).toEqual([install!.resultId, install!.resultId, other!.resultId]);
+  });
+
   runDb('a command of another type locks nothing', async () => {
     const [install] = await installs('queued');
     await setCommand(install!.commandId, { type: 'software_update' });
