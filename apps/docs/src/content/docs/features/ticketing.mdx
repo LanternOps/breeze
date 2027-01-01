@@ -62,7 +62,7 @@ An open ticket has the status, priority and assignee at the top. The details col
 - **Priority** -- change between Low, Normal, High, and Urgent.
 - **Assignee** -- assign or unassign the ticket. Press `a` to grab the selected ticket for yourself.
 - **Subject and description** -- click the pencil (**Edit subject**) beside the subject to rename the ticket; the description has an **Edit** (or **Add description**) control. Changes save instantly and are recorded in the ticket's activity.
-- **Category, due date, and tags** -- under **Properties**, set the category from a dropdown (including **No category**), pick or clear a due date, and add or remove tags directly on the ticket. Every change is logged in the activity feed.
+- **Category, due date, and tags** -- under **Properties**, set the category from a dropdown (including **No category**), pick or clear a due date, and add or remove tags directly on the ticket. A due date is saved when you leave the field or press Enter; Escape takes the old one back. Every change is logged in the activity feed.
 - **Requester** -- use **Edit** beside the requester to select or change who the ticket is for, so a ticket that came in under the wrong contact (or with none) can be corrected without recreating it. See [Choosing the requester](#choosing-the-requester).
 - **Device** -- links straight to the device's page. Use **Link device** to attach one to an existing ticket, **Change device** to swap it, or **Unlink** to remove it (v0.124.0+).
 - **Linked alerts** -- each opens the alert itself.
@@ -202,7 +202,7 @@ The composer at the bottom of every ticket has two modes:
 
 Portal users only ever see public replies. Internal notes, status changes, and assignment history stay inside the dashboard.
 
-Press `Cmd+Enter` (or `Ctrl+Enter`) to send without leaving the keyboard.
+Press `Cmd+Enter` (or `Ctrl+Enter`) to send without leaving the keyboard. The box is free for your next text while the reply is being sent. If the sending fails, the reply comes back in front of what you wrote since.
 
 ### Public-reply email notice
 
@@ -279,6 +279,7 @@ The queue is built to be worked without a mouse:
 | Key | Action |
 |---|---|
 | `j` / `k`, or the down / up arrow | Next / previous ticket |
+| `Home` / `End`, on a ticket in the list | Go to the first / last ticket of the list |
 | `Enter` or `o` | Open the selected ticket |
 | `x` | Add the ticket to the bulk selection, or remove it |
 | `a` | Assign the selected ticket to me |
@@ -286,6 +287,8 @@ The queue is built to be worked without a mouse:
 | `n` | Focus the internal note composer |
 | `e` | Open the resolve form (resolution note) |
 | `Esc` | Leave the composer / go back to the list |
+
+The arrow keys, Home, End and Enter also work with the character-key shortcuts switched off in your profile.
 
 ## Bulk Actions
 

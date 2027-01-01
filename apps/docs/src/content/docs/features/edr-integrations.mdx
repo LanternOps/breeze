@@ -122,10 +122,10 @@ Because the Huntress integration is partner-scoped, Breeze discovers the organiz
 1. Open **Settings → Integrations**, choose **Huntress** under **Security**, and find the **Organization mapping** section.
 2. Review the list of Huntress organizations discovered during sync, each shown with its agent and incident counts.
 3. For each Huntress organization, choose the Breeze organization in **Select organization**. Turn on **Unmapped only** to see only those still to do.
-4. A first mapping saves immediately. Agents and incidents from that Huntress organization are attributed to the selected Breeze organization.
+4. Click **Save** beside the organization. Until then the row reads **Not saved**, and **Discard** puts the old choice back. Agents and incidents from that Huntress organization are attributed to the selected Breeze organization.
 </Steps>
 
-To move a mapping, choose another Breeze organization. To remove it, click **Unmap**. Breeze asks first in both cases, names the organizations and says what happens to the agents and incidents it already has. Unmapped Huntress organizations remain visible in the partner view, but their agents and incidents are no longer attributed to a specific customer.
+To move a mapping to another Breeze organization, select that one and click **Save**. To remove it, set the list back to **Select organization** and click **Save**, or click **Unmap**. Breeze asks first in both cases, names the organizations and says what happens to the agents and incidents it already has. Unmapped Huntress organizations remain visible in the partner view, but their agents and incidents are no longer attributed to a specific customer.
 
 ### Data Model (For Integrators)
 
@@ -277,10 +277,10 @@ SentinelOne organizes agents into "Sites." Breeze lets you map SentinelOne sites
 1. Open **Settings → Integrations**, choose **SentinelOne** under **Security**, and find the **Site mapping** section.
 2. Review the list of discovered SentinelOne sites, each shown with its agent count.
 3. For each SentinelOne site, choose the Breeze organization in **Select organization**. Unmapped sites stay quarantined — their agents and threats are not attributed to any customer — until assigned. The next threat sync after you map a site also brings in its older threats.
-4. A first mapping saves immediately.
+4. Click **Save** beside the organization. Until then the row reads **Not saved**, and **Discard** puts the old choice back.
 </Steps>
 
-To move a mapping, choose another Breeze organization. To remove it, set the list back to **Select organization**. Breeze asks first in both cases, names the organizations and says what happens to the agents and threats it already has.
+To move a mapping to another Breeze organization, select that one and click **Save**. To remove it, set the list back to **Select organization** and click **Save**. Breeze asks first in both cases, names the organizations and says what happens to the agents and threats it already has.
 
 ### Device Isolation
 
