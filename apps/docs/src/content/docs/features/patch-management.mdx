@@ -147,7 +147,7 @@ To add or edit an entry:
 
 </Steps>
 
-Deleting an entry does not delete patches that were already detected, but they lose the name and severity the entry gave them. The entry goes for every customer on the server.
+Deleting an entry does not delete patches that were already detected, but they lose the name, severity, category and CVE identifiers the entry gave them. The entry goes for every customer on the server.
 
 ### CVE Enrichment from OSV.dev
 
@@ -503,7 +503,7 @@ Response:
 { "reportId": "uuid", "status": "queued", "format": "csv", "source": "microsoft", "severity": "critical" }
 ```
 
-The creation response always says `queued`; polling via `GET /patches/compliance/report/:id` will return `pending` until the worker picks up the job.
+The creation response always says `queued`; polling via `GET /patches/compliance/report/:id` will return `pending` until the report is `completed` or `failed`.
 
 Available query parameters: `orgId`, `source`, `severity`, `format` (`csv` only — PDF is not yet supported). `orgId` is required when you can access more than one organization. Requesting and downloading a report needs `reports:export`.
 
@@ -795,7 +795,7 @@ The device could not uninstall the patch. Open the device's **Patches** tab and 
 **Compliance percentage lower than expected.**
 Check for devices with pending patches — these reduce the compliance score. Patches with the status `missing` or `skipped` do not count. Also verify that the relevant patches are in `approved` state at the partner level (optionally for the relevant update ring). Unapproved patches are not deployed and show as `pending`, which counts against compliance.
 
-**Compliance report stuck in `running`.**
+**Compliance report stuck in `pending`.**
 Reports are made by the background workers. They run in the `api` container, or in the `worker` container if you use the `worker-split` profile. Check that this container and Redis are up, and restart it if needed. A report that was interrupted is picked up again after a while.
 
 **Third-party patches disappeared after an OS-only scan.**

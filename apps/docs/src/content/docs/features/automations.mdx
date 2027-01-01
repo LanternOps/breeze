@@ -203,7 +203,7 @@ A **Cancel run** button appears on any run that is still `running`. It requires 
 Clicking **Cancel run** asks for confirmation, then stops the run:
 
 - Actions not yet dispatched to any device are marked cancelled immediately.
-- `run_script` actions already sent to a device get a best-effort stop request. The message afterwards says how many executions were stopped. A device that does not answer in time may still finish its script. The API response also gives `executionsRequested`, the number that were asked to stop.
+- `run_script` actions already sent to a device get a best-effort stop request. A device that does not answer in time may still finish its script. The message afterwards counts only the executions that Breeze took back before the device received them. The API response also gives `executionsRequested`, the number of stop requests sent to devices.
 - `execute_command` and `deploy_software` actions cannot be recalled once dispatched -- the shell command or software install runs to completion on the device regardless. A second message gives the number of these actions, so the run is never reported as fully stopped when one of these is still in flight.
 
 The run's status becomes `cancelled` once the stop is processed.

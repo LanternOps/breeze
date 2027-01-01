@@ -109,6 +109,8 @@ A patch with no severity at all is shown as **Unrated** rather than being filed 
 
 5. **Assign the policy.** Assign it to the devices, device groups, sites or organizations that belong to the ring. A ring that no policy uses installs nothing.
 
+6. **Approve the other patches.** What the ring does not approve by its own rules waits until somebody approves it. This is every patch when **Auto-approve** is off. Go to **Fleet → Patches → Patches**, choose the ring, and use **Review** on a patch. See [Reviewing and approving patches](/features/patch-management/#reviewing-and-approving-patches).
+
 </Steps>
 
 <details>
@@ -388,4 +390,4 @@ To delete a ring, choose **Delete** on its row in the **Update Rings** tab. The 
 A deleted (or disabled) ring stops gating patches straight away. Every configuration policy still linked to it is treated as having an invalid ring reference: scheduled patching for that policy is skipped, manual patch jobs from it are refused, and its devices show every patch as denied (`ring_reference_invalid`), manual approvals included. The policy's Patch tab shows that the linked ring is no longer available. Choose another ring on the policy and save to resume patching, or re-enable the ring with `PATCH /api/v1/update-rings/:id` and `{ "enabled": true }`. A deleted ring cannot be linked to a policy.
 
 **Category rules not auto-approving**
-Double-check that `autoApproveSeverities` includes the severity of the patches you expect to be auto-approved. Check the category name too; see the note in [Category Rules](#category-rules).
+Double-check that `autoApproveSeverities` includes the severity of the patches you expect to be auto-approved. Check the category name too; see the note in [Category Rules](#category-rules). A patch without a severity needs **Also auto-approve unrated patches**, and a hold in days may still run.
