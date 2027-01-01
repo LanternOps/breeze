@@ -46,6 +46,7 @@ const READERS: Record<string, Reader> = {
 
   // The inventory
   'apps/api/src/services/softwareInventoryDefaultLists.ts': ALL,
+  'apps/api/src/services/softwareInventoryDenial.ts': one('it asks whether a rule that denies covers the title already, and only software holds those of a blocklist'),
   'apps/api/src/services/softwareListTakeover.ts': one('it counts the rules that come into force, which are those of the list that denies, by mode'),
   'apps/api/src/services/softwareInventoryReads.ts': ALL,
   'apps/api/src/services/softwareInventoryTargets.ts': ALL,

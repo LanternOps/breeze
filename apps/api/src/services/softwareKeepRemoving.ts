@@ -3,7 +3,7 @@
  *
  * Keep removing writes the title to the organization's Default Blocklist
  * exactly as Deny does (writeInventoryDefaultLists: the same lock, placement
- * check, re-link and refusals; it creates the list when there is none), then
+ * check, link, questions and refusals; it creates the list when there is none), then
  * sets `autoRemove` on the title's own rule and turns enforcement on for the
  * list. `remediationOptions.autoUninstall` is never touched, and the call is
  * refused when enforcement is off and the list would remove other titles once
@@ -29,10 +29,11 @@ import { and, asc, eq, isNull, or, sql } from 'drizzle-orm';
 import {
   ERROR_CODES,
   type KeepRemovingResult,
+  type SoftwareListConfirm,
   type SoftwareTitleKey,
 } from '@breeze/shared';
 import { titleKeyIdentity } from '@breeze/shared/validators';
-import { db, withDbTransaction } from '../db';
+import { db, withDbTransaction, withDbTransactionAndItsCommitWork } from '../db';
 import { devices, softwareComplianceStatus, softwarePolicies, type SoftwarePolicyRemediationOptions, type SoftwarePolicyRuleDefinition, type SoftwarePolicyRulesDefinition } from '../db/schema';
 import { scheduleSoftwareComplianceCheck } from '../jobs/softwareComplianceWorker';
 import type { AuthContext } from '../middleware/auth';
@@ -46,6 +47,7 @@ import {
   takeDefaultListsLock,
   type DefaultListTx,
 } from './softwareInventoryDefaultLists';
+import { startWaitsWithoutWaiting } from './softwareInventoryDenial';
 import { writeInventoryDefaultLists } from './softwareInventoryPolicy';
 import { evaluateRuleArming, matchesSoftwareRule, readSoftwarePolicyAutoUninstall, recordSoftwarePolicyAudit } from './softwarePolicyService';
 import { cancelAutomaticPolicyUninstalls } from './softwarePolicyUninstallCancel';
@@ -69,6 +71,8 @@ export interface KeepRemovingParams {
   /** The write is the assistant's: refused, as its Approve and Deny are, when the default configuration policy carries other settings of its own. Default 'user'. */
   actor?: 'user' | 'ai';
   audit: (event: RouteAuditInput) => void;
+  /** Keep removing: the questions of the Deny that the person answered yes. */
+  confirm?: SoftwareListConfirm;
   /**
    * For a caller that goes on to lock devices and commands in the same
    * transaction (a removal run): the restart of given-up devices and the audit
@@ -83,8 +87,8 @@ export type KeepRemovingOutcome =
     ok: true;
     result: KeepRemovingResult;
     extras: Record<string, unknown>;
-    /** Only with `deferFinish`; to be called once, in the same transaction. Takes the devices the caller already restarted; answers all of them. */
-    finish?: (alreadyRestarted: number) => Promise<number>;
+    /** Only with `deferFinish`; to be called once, in the same transaction, which a KeepRemovingHeldError has to undo. Takes the devices the caller already restarted; answers all of them. */
+    finish?: (alreadyRestarted: number) => Promise<{ devicesRestarted: number; warning?: string }>;
   }
   | { ok: false; status: 400 | 403 | 409 | 500 | 503; body: Record<string, unknown> };
 
@@ -341,6 +345,32 @@ async function titlesOnDefaultAllowlist(orgId: string, titles: SoftwareTitleKey[
   return titles.filter((title) => rules.some((rule) => ruleMatchesTitle(rule, title)));
 }
 
+/** A device that the list just took over is being written by someone else, so its wait could not be started. Undoes the write. */
+export class KeepRemovingHeldError extends Error {
+  readonly refusal = { status: 409 as const, body: { error: SOFTWARE_POLICY_CHANGED_MESSAGE, code: SOFTWARE_POLICY_CHANGED_CODE } };
+  constructor() {
+    super(SOFTWARE_POLICY_CHANGED_MESSAGE);
+    this.name = 'KeepRemovingHeldError';
+  }
+}
+
+/**
+ * Runs a removal that turns keep removing on with `deferFinish`, in a
+ * transaction of its own: a KeepRemovingHeldError of its `finish` undoes the
+ * Deny, the flag, the queued removals and their audits, and is answered as a
+ * refusal.
+ */
+export async function undoneWhenHeld<T>(
+  work: () => Promise<T>,
+): Promise<T | { ok: false; reason: 'keep_removing_refused'; refusal: KeepRemovingHeldError['refusal'] }> {
+  try {
+    return await withDbTransactionAndItsCommitWork(work);
+  } catch (error) {
+    if (error instanceof KeepRemovingHeldError) return { ok: false, reason: 'keep_removing_refused', refusal: error.refusal };
+    throw error;
+  }
+}
+
 /** Thrown inside the keep-removing savepoint when the list changed under the flag write. */
 class PolicyChangedDuringWriteError extends Error {
   constructor() {
@@ -356,7 +386,6 @@ interface ArmedOutcome {
   enforcementTurnedOn: boolean;
   generation: number;
   autoUninstallAlreadyOn: boolean;
-  inactive: boolean;
 }
 
 /** The Deny write, then the flag on each title's rule. Runs inside the caller's savepoint. */
@@ -373,6 +402,8 @@ async function denyAndArm(
     actor: params.actor ?? 'user',
     refuseForeignConfigLink: params.actor === 'ai',
     audit: params.audit,
+    confirm: params.confirm,
+    denial: 'keep_removing',
   });
   if ('refusal' in denied) {
     return { refusal: { ok: false, status: denied.refusal.status as 400 | 403 | 409 | 500 | 503, body: denied.refusal.body } };
@@ -387,7 +418,6 @@ async function denyAndArm(
         name: softwarePolicies.name,
         rules: softwarePolicies.rules,
         enforceMode: softwarePolicies.enforceMode,
-        isActive: softwarePolicies.isActive,
         remediationOptions: softwarePolicies.remediationOptions,
         approvalGeneration: softwarePolicies.approvalGeneration,
       })
@@ -425,11 +455,10 @@ async function denyAndArm(
       enforcementTurnedOn,
       generation,
       autoUninstallAlreadyOn: readSoftwarePolicyAutoUninstall(row.remediationOptions),
-      // An inactive list removes nothing; the answer says so rather than
-      // re-activating a list someone switched off.
-      inactive: row.isActive !== true,
     };
   });
+  // With `deferFinish` after the commands are locked; see `finish`.
+  if (!params.deferFinish && !(await startWaitsWithoutWaiting(target.id, denied.gainedDeviceIds))) throw new KeepRemovingHeldError();
   return { denied, armed };
 }
 
@@ -496,9 +525,12 @@ export async function keepRemovingTitles(params: KeepRemovingParams): Promise<Ke
   // in one savepoint, and a flag write that finds the list changed under it
   // throws inside it, so the catch below (outside the savepoint) undoes both.
   let step: { refusal: KeepRemovingOutcome } | { denied: DeniedOutcome; armed: ArmedOutcome };
+  // Sent once the write can no longer be undone.
+  const events: RouteAuditInput[] = [];
   try {
-    step = await withDbTransaction(() => denyAndArm(params, titles));
+    step = await withDbTransaction(() => denyAndArm({ ...params, audit: (event) => { events.push(event); } }, titles));
   } catch (error) {
+    if (error instanceof KeepRemovingHeldError) return { ok: false, ...error.refusal };
     if (error instanceof PolicyChangedDuringWriteError) {
       return { ok: false, status: 409, body: { error: SOFTWARE_POLICY_CHANGED_MESSAGE, code: SOFTWARE_POLICY_CHANGED_CODE } };
     }
@@ -508,24 +540,25 @@ export async function keepRemovingTitles(params: KeepRemovingParams): Promise<Ke
   const { denied, armed } = step;
 
   const startsRemoving = newlyArmedTitles(prechecked.before, titles).length > 0;
-  const finish = async (alreadyRestarted: number): Promise<number> => {
+  const finish = async (alreadyRestarted: number): Promise<{ devicesRestarted: number; warning?: string }> => {
+    if (params.deferFinish && !(await startWaitsWithoutWaiting(armed.policy.id, denied.gainedDeviceIds))) throw new KeepRemovingHeldError();
+    for (const event of events) params.audit(event);
     const restarted = alreadyRestarted + (startsRemoving ? await restartGivenUpDevices(armed.policy.id) : 0);
     await writeAudits(params, armed.policy, armed.changed.length > 0 || restarted === 0 ? armed.changed : titles, true, {
       ...(armed.enforcementTurnedOn ? { enforcementTurnedOn: true } : {}),
       ...(restarted > 0 ? { devicesRestarted: restarted } : {}),
     });
-    return restarted;
+    // Last: a queued check cannot be taken back.
+    const warning = armed.changed.length > 0 || armed.enforcementTurnedOn
+      ? await queueComplianceCheck(armed.policy.id, armed.generation)
+      : undefined;
+    return { devicesRestarted: restarted, ...(warning ? { warning } : {}) };
   };
-  const devicesRestarted = params.deferFinish ? 0 : await finish(0);
-  const warning = armed.changed.length > 0 || armed.enforcementTurnedOn
-    ? await queueComplianceCheck(armed.policy.id, armed.generation)
-    : undefined;
+  const { devicesRestarted, warning } = params.deferFinish ? { devicesRestarted: 0, warning: undefined } : await finish(0);
 
   const changedIds = new Set(armed.changed.map((title) => titleKeyIdentity(title)));
   const extras: Record<string, unknown> = {};
   if (denied.overrides.length > 0) extras.overrides = denied.overrides;
-  if (denied.link && !denied.link.linked) extras.defaultConfigPolicyLink = denied.link;
-  if (armed.inactive) extras.defaultBlocklistInactive = true;
   return {
     ok: true,
     result: {
