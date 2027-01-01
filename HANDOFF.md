@@ -182,3 +182,86 @@ Not verified:
 
 https://claude.ai/code/session_01PmtbutXybPc5fzd4oLc1Rp
 ```
+
+## Round 2
+
+Work branch: `0b256bf2f9`. All six points were true in the code and are fixed. Where this section and the text above differ, this section counts.
+
+| # | point | result | what changed |
+|---|---|---|---|
+| 1 | Back to a sweep shows foreign rows | fixed | `useFleetScans.ts`: each answer knows the sweep it was asked for. When the sweep in the address changes, also to none, the former rows and their number go and the list shows that it loads. Holds for the history and the running scans. Another page or device of the same list still dims the former rows, as before |
+| 2 | A started scan clears a newer view | fixed | `SecurityScanManager.tsx`: the answer leaves the view only when the scan was started in a sweep's failed scans and that same sweep is still shown on the Scans tab. The Threats and Sweeps tabs keep their address too |
+| 3 | Pages of one status move | fixed | `fleetScans.ts`: for every status that ends a scan, `asOf` compares with the moment it ended, with or without `state=ended` |
+| 4 | Names of organizations with the answer | fixed | `GET /security/admin-audit` gives `orgId` and `orgName` on each device. The panel draws them with `RowOrganization`, now with a link to the organization; the lookup by hostname is gone from it. Without `orgId` in the answer there is no column |
+| 5 | A file is allowed too | fixed | One sentence in form, schema and service: "A custom scan needs a file or folder. Enter the file or folder to scan." In 8 languages, and in four places of `security.mdx` |
+| 6 | French "Avec des numéros" | fixed | "Avec des problèmes" in `fr-FR` and `fr-CA` |
+
+### Good to know
+
+- `RowOrganization` has a new optional `orgName`, the name that came with the row. Without it the component works as before, so its other users are unchanged.
+- An organization whose name cannot be read shows "Unknown", as elsewhere.
+- Renamed: the translation key `folderNeeded` is now `pathNeeded`; on the server `CUSTOM_SCAN_PATH_MESSAGE` and `lacksScanPath`.
+- `useDeviceOrganizations` stays for the overview. What is said above about its 50 and 100 devices no longer concerns the accounts panel.
+- Decision 1 above is carried out. Decisions 2 and 3: later, as decided.
+
+### Seen red first
+
+- Database: with `status=failed` and no `state`, the scan that failed between two pages came into the list (6 rows instead of 5); `orgId` and `orgName` were missing. The same pages with `state=ended` added, and the test of `state` and `status` together, are guards: that behaviour was right already.
+- API unit: 5 tests for the sentence.
+- Web: 12 tests: 3 for the former rows, 3 for the started scan, 5 for the organizations, 1 for the sentence. Two of them were corrected after that: the loading sign comes after a short delay, and the Threats list drops a page that it does not have. The corrected test of the other tab was seen red again on the old code; so were the three corrected tests of the former rows.
+- The French label and the docs have no test of their own.
+
+### Checks, all on `0b256bf2f9`
+
+| check | result |
+|---|---|
+| Web: security folder, `components/shared`, translations, `lib/__tests__` and every test that reads source files | 444 files, 8,739 tests passed, 1 todo |
+| API unit: `src/routes/security`, `securityScanStart`, `aiToolsSecurity*` | 34 files, 663 tests passed |
+| API integration, real Postgres, the suites of round 1 | 10 files, 99 tests passed |
+| API typecheck, sources then tests | both clean |
+| `pnpm pre-pr` | 68 passed, 0 failed |
+| API contract tests, all, in two halves | 296 files, 9,716 tests passed, 3 skipped |
+
+An earlier run of all contract tests at once ended early: one test process died, 295 of 296 files had passed and no test had failed. Why it died is not known; the system reported no kill for lack of memory. The run in halves was complete.
+
+Not run: a browser, Playwright, CI, a second review. The test database was taken down.
+
+### Browser checklist, changed steps
+
+- Step 1: each organization is a link. Two customers with a device of the same hostname each show their own name.
+- Step 4: names come together with the rows.
+- Step 5: the sentence says "file or folder". Also start a scan of a single file.
+- New: open all scans, then "3 failed" of a sweep, then Back and Forward on a slow connection. The former rows never stand under the other heading.
+- New: start a scan and open another sweep's failed scans before the answer comes. That view stays.
+
+### Pull request text, corrected sentences
+
+In "Summary", replace the first and the third point:
+
+```
+- **Administrator accounts:** each account names the organization of its device, with a link, while all organizations are in view. "With Issues" opens the accounts it counts; the number and `issue=any_issue` use one condition.
+- **Custom scan:** without a file or folder it is refused in the form, the request schema and the service, with the same sentence.
+```
+
+Replace the paragraph that begins with "API:":
+
+```
+API: `GET /security/scans` takes `sweepId` and `status` and gives `failureReason`; with `asOf`, a list of an ended status keeps its pages while scans end. `GET /security/admin-audit` takes `issue=any_issue` and gives `orgId` and `orgName` on each device. `POST /security/scan/:deviceId` answers 400 for a `custom` scan without `paths`.
+```
+
+In "Testing", replace the list of counts:
+
+```
+- API unit (security routes, scan start, AI security tools): 34 files, 663 tests passed
+- API integration on real Postgres, with two organizations for each changed read: 10 files, 99 tests passed
+- API contract tests: 296 files, 9,716 passed, 3 skipped
+- Web (security folder, shared parts, translations, source-reading tests): 444 files, 8,739 tests passed
+- `pnpm pre-pr`: 68 passed, 0 failed
+- One in-session review and one independent review; the findings of both were fixed or are listed in the handoff
+```
+
+In "Checklist", replace `useDeviceOrganizations` with `RowOrganization`.
+
+### Release note, corrected
+
+In Security, "With Issues" on the administrator audit opens the accounts it counts, and accounts name their organization while you look at all organizations. The number of failed scans of an IOC sweep opens those scans with the reason recorded for each, and a custom scan no longer starts without a file or folder.
