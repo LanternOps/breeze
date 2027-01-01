@@ -25,6 +25,8 @@ export interface ListContext {
 export interface ListColumn<Row> {
   id: string; // stable; stored in preferences
   label: string; // i18n'd
+  /** What the column says, in a sentence: behind a help mark at its header, and under its name in the column chooser. */
+  hint?: string;
   cell: (row: Row) => ReactNode;
   sortKey?: string; // present only if the source can sort on it
   /** Set without `sortKey`: why the column cannot be sorted right now (shown on its header). */

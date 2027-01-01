@@ -2,6 +2,7 @@ import { Fragment, useEffect, useRef } from 'react';
 import type { FocusEventHandler, JSX, KeyboardEventHandler, ReactNode, Ref } from 'react';
 import { useTranslation } from 'react-i18next';
 import { cn } from '@/lib/utils';
+import HelpTooltip from '../HelpTooltip';
 import { ResponsiveTable } from '../ResponsiveTable';
 import { SortableTh } from '../SortableTh';
 import type { ColumnChooserItem } from './ColumnChooser';
@@ -44,6 +45,7 @@ export function resolveColumns<Row>(
       label: col.label,
       ...(col.locked ? { locked: true } : {}),
       ...(reason !== null ? { unavailableReason: reason } : {}),
+      ...(col.hint ? { hint: col.hint } : {}),
     });
     if (reason === null && (col.locked || visibleIds.has(col.id))) shown.push(col);
   }
@@ -129,6 +131,8 @@ export function ListTable<Row>({
   const columnCount = columns.length + (selection ? 1 : 0) + (renderRowActions ? 1 : 0);
   // Every drawn body row takes the next index, a line after a row included.
   let drawnRows = 0;
+  const hintOf = (col: ListColumn<Row>) =>
+    col.hint ? <HelpTooltip text={col.hint} ariaLabel={t('list.columns.about', { column: col.label })} className="ml-1 align-middle" /> : undefined;
 
   const table = (
     <table
@@ -173,6 +177,7 @@ export function ListTable<Row>({
                 align={col.align}
                 namespace="common"
                 testId={`${testId}-sort-${col.id}`}
+                after={hintOf(col)}
               />
             ) : col.sortDisabledReason ? (
               <th
@@ -184,6 +189,7 @@ export function ListTable<Row>({
               >
                 {col.label}
                 <span className="sr-only">{col.sortDisabledReason}</span>
+                {hintOf(col)}
               </th>
             ) : (
               <th
@@ -192,6 +198,7 @@ export function ListTable<Row>({
                 className={cn('px-3 py-3 font-medium', col.align === 'right' && 'text-right')}
               >
                 {col.label}
+                {hintOf(col)}
               </th>
             ),
           )}

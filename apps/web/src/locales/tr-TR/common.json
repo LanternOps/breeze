@@ -3454,6 +3454,7 @@
       "showColumn": "{{column}} sütununu göster",
       "hideColumn": "{{column}} sütununu gizle",
       "alwaysShown": "Her zaman gösterilir",
+      "about": "{{column}} hakkında",
       "moveUp": "{{column}} sütununu yukarı taşı",
       "moveDown": "{{column}} sütununu aşağı taşı",
       "reset": "Varsayılanlara sıfırla"

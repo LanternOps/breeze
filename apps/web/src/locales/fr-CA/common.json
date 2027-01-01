@@ -3454,6 +3454,7 @@
       "showColumn": "Afficher {{column}}",
       "hideColumn": "Masquer {{column}}",
       "alwaysShown": "Toujours affichée",
+      "about": "À propos de {{column}}",
       "moveUp": "Déplacer {{column}} vers le haut",
       "moveDown": "Déplacer {{column}} vers le bas",
       "reset": "Rétablir les valeurs par défaut"
