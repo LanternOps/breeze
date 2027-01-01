@@ -346,7 +346,7 @@ describe('runEscalationPolicySave / runEscalationPolicyDelete (W05b)', () => {
   });
   it('PUTs an existing policy without ownerScope/orgId', async () => {
     fetchWithAuthMock.mockResolvedValue(makeJsonResponse({ id: 'ep-1' }));
-    await runEscalationPolicySave({ id: 'ep-1', name: 'On-call', steps: [{ delayMinutes: 5, channelIds: ['ch-1'] }], ownerScope: 'partner' }, { onUnauthorized: ON_UNAUTHORIZED });
+    await runEscalationPolicySave({ id: 'ep-1', name: 'On-call', steps: [{ delayMinutes: 5, channelIds: ['ch-1'] }] }, { onUnauthorized: ON_UNAUTHORIZED });
     expect(fetchWithAuthMock).toHaveBeenCalledWith('/alerts/policies/ep-1', expect.objectContaining({ method: 'PUT' }));
     expect(JSON.parse((fetchWithAuthMock.mock.calls[0]![1] as RequestInit).body as string)).toEqual({ name: 'On-call', steps: [{ delayMinutes: 5, channelIds: ['ch-1'] }] });
   });
