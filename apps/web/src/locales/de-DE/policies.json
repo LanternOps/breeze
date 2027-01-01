@@ -73,7 +73,7 @@
         "automation": "Nicht durchgesetzt: Es laufen keine Automatisierungen.",
         "event_log": "Nicht durchgesetzt: Es gilt keine Anpassung der Ereignisprotokoll-Erfassung.",
         "software_policy": "Nicht durchgesetzt: Es gelten keine Regeln zum Zulassen oder Blockieren von Software.",
-        "sensitive_data": "Nicht durchgesetzt: Es laufen keine Scans nach sensiblen Daten.",
+        "sensitive_data": "Nicht durchgesetzt: Es gelten keine Scan-Einstellungen. Scans laufen nur über die Richtlinien auf der Seite „Sensible Daten“.",
         "peripheral_control": "Nicht durchgesetzt: Peripheriegeräte sind nicht eingeschränkt.",
         "warranty": "Nicht durchgesetzt: Es gibt keine Garantie-Alarme.",
         "helper": "Nicht durchgesetzt: Breeze Assist verwendet seine eingebauten Standardwerte.",

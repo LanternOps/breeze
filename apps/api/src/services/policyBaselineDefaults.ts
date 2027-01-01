@@ -79,7 +79,7 @@ const NOT_ENFORCED: Record<
   automation:        { label: 'Automations',        behavior: 'Not enforced — no automations execute.' },
   event_log:         { label: 'Event Logs',         behavior: 'Not enforced — no event-log collection tuning applies.' },
   software_policy:   { label: 'Software Policy',     behavior: 'Not enforced — no allow/block software rules apply.' },
-  sensitive_data:    { label: 'Data Discovery',     behavior: 'Not enforced — no sensitive-data scans run.' },
+  sensitive_data:    { label: 'Data Discovery',     behavior: 'Not enforced — no scan settings apply. Scans run only from the policies on the Sensitive Data page.' },
   peripheral_control:{ label: 'Peripheral Control', behavior: 'Not enforced — peripherals are unrestricted.' },
   warranty:          { label: 'Warranty',           behavior: 'Not enforced — no warranty alerts apply.' },
   helper:            { label: 'Breeze Assist',      behavior: 'Not enforced — Breeze Assist uses its built-in defaults.' },

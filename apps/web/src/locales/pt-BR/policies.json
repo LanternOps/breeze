@@ -73,7 +73,7 @@
         "automation": "Não aplicado: nenhuma automação é executada.",
         "event_log": "Não aplicado: nenhum ajuste da coleta de logs de eventos se aplica.",
         "software_policy": "Não aplicado: nenhuma regra para permitir ou bloquear software se aplica.",
-        "sensitive_data": "Não aplicado: nenhuma verificação de dados confidenciais é executada.",
+        "sensitive_data": "Não aplicado: nenhuma configuração de varredura se aplica. As varreduras são executadas somente pelas políticas da página Dados Confidenciais.",
         "peripheral_control": "Não aplicado: os periféricos não têm restrições.",
         "warranty": "Não aplicado: nenhum alerta de garantia se aplica.",
         "helper": "Não aplicado: o Breeze Assist usa seus próprios padrões.",

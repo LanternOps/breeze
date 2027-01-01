@@ -73,7 +73,7 @@
         "automation": "Non appliqué : aucune automatisation n’est exécutée.",
         "event_log": "Non appliqué : aucun réglage de la collecte des journaux d’événements ne s’applique.",
         "software_policy": "Non appliqué : aucune règle d’autorisation ou de blocage de logiciels ne s’applique.",
-        "sensitive_data": "Non appliqué : aucune analyse de données sensibles n’est exécutée.",
+        "sensitive_data": "Non appliqué : aucun paramètre d’analyse ne s’applique. Les analyses s’exécutent seulement à partir des politiques de la page Données sensibles.",
         "peripheral_control": "Non appliqué : les périphériques ne sont pas restreints.",
         "warranty": "Non appliqué : aucune alerte de garantie ne s’applique.",
         "helper": "Non appliqué : Breeze Assist utilise ses valeurs par défaut intégrées.",

@@ -481,7 +481,7 @@ export default function PatchesPage() {
     setSelectedPatch(null);
   }, [patchesUrl]);
 
-  // The patches Deploy was pressed on, and the ring they are approved in (null: for the whole partner).
+  // The patches “Choose devices to patch” was pressed on, and the ring they are approved in (null: for the whole partner).
   const [installChoice, setInstallChoice] = useState<{ ringId: string | null; patches: TickedPatch[] }>({ ringId: null, patches: [] });
 
   // ---- Handlers ----
@@ -912,7 +912,7 @@ export default function PatchesPage() {
     }
   };
 
-  // "Deploy" on approved patches: installing happens on the Compliance tab
+  // "Choose devices to patch" on approved patches: installing happens on the Compliance tab
   // (select devices → Install), so go there and keep the chosen patches in view.
   // Nothing has been installed yet, hence the neutral toast.
   const handleDeploy = useCallback((chosen: TickedPatch[]) => {
@@ -1117,7 +1117,7 @@ export default function PatchesPage() {
             scanning={scanLoading}
             onReview={handleReview}
             onView={openPatchDetails}
-            // Deploy leads to POST /patches/install, which requires devices.execute as well.
+            // It leads to POST /patches/install, which requires devices.execute as well.
             onDeploy={can('devices', 'execute') ? handleDeploy : undefined}
             onUnapprove={handleUnapprove}
             onBulkApprove={handleBulkApprove}

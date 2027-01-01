@@ -212,8 +212,11 @@ const FEATURE_SUMMARY_KEYS: Partial<Record<FeatureType, readonly string[]>> = {
   warranty: ["enabled", "warnDays", "criticalDays"],
   event_log: ["minimumLevel", "retentionDays", "collectCategories", "collectionIntervalMinutes"],
   backup: ["backupMode", "destinationConfigId", "paths"],
-  sensitive_data: ["detectionClasses", "scheduleType", "intervalMinutes", "cron"],
+  sensitive_data: ["detectionClasses", "includePaths", "fileTypes"],
 };
+
+/** Stored with a policy, but its settings start no scan: only the policies of the Sensitive Data page do. */
+const SENSITIVE_DATA_SCHEDULE_KEYS = new Set(["scheduleType", "intervalMinutes", "cron", "timezone"]);
 
 /** Reorders `settings` so the picked keys come first; the rest keep key order. */
 function orderSummaryEntries(
@@ -342,6 +345,10 @@ function summarizeFeatureSettings(
   const pickedKeys = FEATURE_SUMMARY_KEYS[featureType];
   if (featureType === "maintenance") {
     return summarizeSettings(withMaintenanceDay(feature.inlineSettings), t, pickedKeys);
+  }
+  if (featureType === "sensitive_data") {
+    const used = Object.entries(feature.inlineSettings ?? {}).filter(([key]) => !SENSITIVE_DATA_SCHEDULE_KEYS.has(key));
+    return summarizeSettings(Object.fromEntries(used), t, pickedKeys);
   }
   if (featureType !== "patch") return summarizeSettings(feature.inlineSettings, t, pickedKeys);
   const settings = feature.inlineSettings;

@@ -73,7 +73,7 @@
         "automation": "Zorunlu değil: hiçbir otomasyon çalışmaz.",
         "event_log": "Zorunlu değil: olay günlüğü toplama ayarı uygulanmaz.",
         "software_policy": "Zorunlu değil: yazılıma izin verme veya engelleme kuralı geçerli değildir.",
-        "sensitive_data": "Zorunlu değil: hassas veri taraması çalışmaz.",
+        "sensitive_data": "Zorunlu değil: tarama ayarı uygulanmaz. Taramalar yalnızca Hassas Veriler sayfasındaki politikalardan çalışır.",
         "peripheral_control": "Zorunlu değil: çevre birimleri kısıtlanmaz.",
         "warranty": "Zorunlu değil: garanti uyarısı verilmez.",
         "helper": "Zorunlu değil: Breeze Assist yerleşik varsayılanlarını kullanır.",

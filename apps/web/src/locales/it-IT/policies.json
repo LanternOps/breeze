@@ -73,7 +73,7 @@
         "automation": "Non applicato: non viene eseguita alcuna automazione.",
         "event_log": "Non applicato: non vale alcuna regolazione della raccolta dei registri eventi.",
         "software_policy": "Non applicato: non vale alcuna regola per consentire o bloccare software.",
-        "sensitive_data": "Non applicato: non viene eseguita alcuna scansione di dati sensibili.",
+        "sensitive_data": "Non applicato: non si applica alcuna impostazione di scansione. Le scansioni vengono eseguite solo dai criteri della pagina Dati sensibili.",
         "peripheral_control": "Non applicato: le periferiche non hanno restrizioni.",
         "warranty": "Non applicato: non vale alcun avviso di garanzia.",
         "helper": "Non applicato: Breeze Assist usa i propri valori predefiniti integrati.",
