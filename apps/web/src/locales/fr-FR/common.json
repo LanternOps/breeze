@@ -3186,8 +3186,7 @@
           "upstreamInvalidResponse": "Le service de soutien a répondu de manière inattendue. Veuillez réessayer.",
           "rateLimited": "Trop de demandes. Veuillez attendre quelques minutes et réessayer.",
           "invalidBody": "Veuillez remplir l’objet et le message.",
-          "sendFailed": "Impossible d’envoyer une demande de support. Veuillez réessayer.",
-          "requestFailed": "Demande de support échouée"
+          "sendFailed": "Impossible d’envoyer une demande de support. Veuillez réessayer."
         },
         "title": "Contactez le support",
         "sendingAs": "Envoi en tant que",

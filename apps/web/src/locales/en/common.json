@@ -3186,8 +3186,7 @@
           "upstreamInvalidResponse": "Support service returned an unexpected response. Please try again.",
           "rateLimited": "Too many requests. Please wait a few minutes and try again.",
           "invalidBody": "Please fill in subject and message.",
-          "sendFailed": "Failed to send support request. Please try again.",
-          "requestFailed": "Support request failed"
+          "sendFailed": "Failed to send support request. Please try again."
         },
         "title": "Contact support",
         "sendingAs": "Sending as",

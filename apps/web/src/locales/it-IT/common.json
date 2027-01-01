@@ -3186,8 +3186,7 @@
           "upstreamInvalidResponse": "Il servizio di assistenza ha restituito una risposta imprevista. Riprova.",
           "rateLimited": "Troppe richieste. Attendi qualche minuto e riprova.",
           "invalidBody": "Inserisci oggetto e messaggio.",
-          "sendFailed": "Impossibile inviare la richiesta di assistenza. Riprova.",
-          "requestFailed": "Richiesta di assistenza non riuscita"
+          "sendFailed": "Impossibile inviare la richiesta di assistenza. Riprova."
         },
         "title": "Contatta l'assistenza",
         "sendingAs": "Invio come",
