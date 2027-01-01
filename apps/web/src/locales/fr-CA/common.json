@@ -107,7 +107,7 @@
     "aiRisk": "Gouvernance de l'IA",
     "deviceBackup": "Sauvegarde des appareils",
     "serviceManagement": "Gestion des services",
-    "ticketing": "Billetterie",
+    "ticketing": "Gestion des billets",
     "deliverableTemplates": "Modèles de livrables",
     "securityScans": "Analyses IOC",
     "system": "Système",
@@ -1027,7 +1027,7 @@
         "ticket": "Billet",
         "approval": "Approbation",
         "ai": "IA",
-        "unknown": "Avis"
+        "unknown": "Notification"
       }
     },
     "sidebar": {
@@ -1434,7 +1434,7 @@
           "connectwise": "Utilisez vos identifiants ou vos clés API ConnectWise Manage.",
           "freshservice": "Utilisez votre clé API Freshservice ou vos identifiants OAuth.",
           "jira": "Utilisez un jeton d’API Atlassian et l’adresse courriel de votre compte Jira pour l’authentification.",
-          "servicenow": "Utilisez un utilisateur ServiceNow avec les permissions d’API REST.",
+          "servicenow": "Utilisez un utilisateur ServiceNow avec les autorisations d’API REST.",
           "zendesk": "Utilisez un jeton API ou des identifiants clients OAuth."
         },
         "sections": {
@@ -1531,7 +1531,7 @@
           "failedTitle": "Échec de la connexion",
           "successMessage": "Les identifiants PSA sont valides.",
           "successTitle": "Connexion réussie",
-          "verifyHelp": "Vérifiez l’adresse du serveur, les identifiants et les permissions API de cette connexion.",
+          "verifyHelp": "Vérifiez l’adresse du serveur, les identifiants et les autorisations API de cette connexion.",
           "ticketsNotResumed": "Les identifiants fonctionnent, mais les billets d’alerte sont toujours en pause. Testez à nouveau la connexion pour les reprendre."
         },
         "title": "Intégrations PSA"
@@ -1878,12 +1878,12 @@
     "c2c": {
       "C2CDashboard": {
         "status": {
-          "active": "Actif",
-          "completed": "terminé",
+          "active": "Active",
+          "completed": "Terminée",
           "failed": "Échec",
           "cancelled": "Annulée",
           "error": "Erreur",
-          "revoked": "Révoqué",
+          "revoked": "Révoquée",
           "running": "En cours",
           "syncing": "Synchronisation",
           "pending": "En attente"
@@ -2756,7 +2756,7 @@
         "report": {
           "action": "Rapport",
           "title": "Rapport d’incident",
-          "classification": "Catégorie",
+          "classification": "Classification",
           "generated": "Rapport créé le {{date}}",
           "actions": "{{total}} au total, {{completed}} terminées, {{failed}} échouées, {{reversible}} réversibles",
           "loadFailed": "Le rapport n’a pas pu être chargé",
@@ -2829,7 +2829,7 @@
         "searchPlaceholder": "code d’erreur, source, trace de pile...",
         "source": "Source",
         "sourcePlaceholder": "par exemple kernel",
-        "start": "Démarrer",
+        "start": "Début",
         "end": "Fin",
         "rows": "Lignes",
         "levels": {
@@ -3103,11 +3103,11 @@
         "saveEdits": "Enregistrer les modifications",
         "status": {
           "suggested": "suggérée",
-          "accepted": "Accepté",
+          "accepted": "acceptée",
           "edited": "modifiée",
           "rejected": "rejetée",
           "executed": "exécutée",
-          "failed": "Échec"
+          "failed": "échouée"
         },
         "statusLine": "Statut : {{status}}",
         "executionPreview": "Aperçu de l’exécution",
@@ -3186,7 +3186,7 @@
             "orgBudget": "Le budget d’IA de cette organisation est atteint.",
             "autoCap": "La limite de recherche automatique est atteinte. Vous pouvez toujours lancer une recherche manuellement.",
             "busy": "La recherche est occupée en ce moment. Réessayez dans quelques minutes.",
-            "permission": "Vous n’avez pas la permission de lancer une recherche IA.",
+            "permission": "Vous n’avez pas l’autorisation de lancer une recherche IA.",
             "unavailable": "La recherche IA est temporairement indisponible.",
             "modelUnavailable": "Le modèle d’IA pour la recherche n’est pas disponible.",
             "notProvisioned": "La recherche IA n’est pas encore configurée pour cette installation."
@@ -3281,11 +3281,11 @@
       "presetLabel": "Signale un état OneDrive",
       "description": "OneDrive sur vos appareils : connexion, protection par le déplacement des dossiers connus et écarts de montage des bibliothèques.",
       "emptyTitle": "Aucun appareil ne signale encore d’état OneDrive",
-      "empty": "Activez la fonctionnalité OneDrive Helper dans une politique de configuration et attribuez-la à vos appareils. Ils signaleront leur état au prochain heartbeat après l’application de la politique.",
+      "empty": "Activez la fonctionnalité OneDrive Helper dans une politique de configuration et attribuez-la à vos appareils. Ils signaleront leur état au prochain signal de vie après l’application de la politique.",
       "openPolicies": "Ouvrir les politiques de configuration",
       "deviceLoading": "Chargement de l’état OneDrive…",
       "deviceLoadFailed": "Impossible de charger l’état OneDrive",
-      "deviceEmpty": "Aucun état OneDrive signalé pour l’instant — l’agent le signale au prochain heartbeat après l’application d’une politique.",
+      "deviceEmpty": "Aucun état OneDrive signalé pour l’instant — l’agent le signale au prochain signal de vie après l’application d’une politique.",
       "tiles": {
         "devicesReporting": "Appareils qui signalent",
         "devicesWithState": "appareils avec un état OneDrive",
@@ -3385,7 +3385,7 @@
       "record": "Historique de résultats",
       "rate": "Taux de réussite",
       "scope": "Portée",
-      "os": "SE",
+      "os": "OS",
       "condition": "Condition",
       "lastVerified": "Dernière vérification",
       "status": "Statut",

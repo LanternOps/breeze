@@ -19,8 +19,8 @@
     "adminSystem": "Système",
     "adminThirdPartyCatalog": "Catalogue tiers",
     "adminTrustAct": "Action de confiance du partenaire",
-    "adminTrustQueue": "File d'attente de confiance du partenaire",
-    "adminSendingDomains": "Domaines d'envoi du partenaire",
+    "adminTrustQueue": "File d'attente de confiance des partenaires",
+    "adminSendingDomains": "Domaines d'envoi des partenaires",
     "adminUsersDetailDevices": "Appareils de l'utilisateur",
     "aiAgentsImpact": "Impact de l'IA",
     "aiAgentsFixMemory": "Mémoire des correctifs",
@@ -173,7 +173,7 @@
     "agreementTemplateDetail": "Modèle d'entente",
     "agreementTemplateNew": "Nouveau modèle d'entente",
     "signedAgreements": "Ententes signées",
-    "settingsTicketing": "Paramètres de billetterie",
+    "settingsTicketing": "Paramètres de gestion des billets",
     "securityScans": "Analyses IOC",
     "devicesTime": "Synchronisation de l’heure",
     "adminAiModels": "Modèles d'IA",
@@ -243,7 +243,7 @@
     "description": "Comptes, facturation, appareils, IA et intégrations : toutes les pages de paramètres, regroupées et consultables par recherche.",
     "cards": {
       "ticketing": {
-        "title": "Billetterie",
+        "title": "Gestion des billets",
         "description": "Configurez les statuts de billets, les SLA de priorité, les catégories et les paramètres d'export par défaut."
       },
       "catalog": {
@@ -284,7 +284,7 @@
         "description": "Connectez Microsoft 365, la comptabilité, la sécurité, la sauvegarde et d’autres services."
       },
       "officeAddinBindings": {
-        "title": "Liaisons du module Outlook",
+        "title": "Liaisons du module complémentaire Outlook",
         "description": "Gérez les techniciens liés au module complémentaire Outlook et révoquez l'accès."
       },
       "sites": {

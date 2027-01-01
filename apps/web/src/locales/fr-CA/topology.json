@@ -375,7 +375,7 @@
       "direction": "La direction est relative à {{port}}."
     },
     "link": {
-      "heading": "Santé de la liaison",
+      "heading": "État du lien",
       "freshUntil": "Récent jusqu'à {{time}}",
       "notApplicable": "La mesure de port ne décrit pas cette connexion",
       "endpoint": {

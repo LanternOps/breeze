@@ -687,7 +687,8 @@ const namespaceDuplicateBaselines = {
     // W01 #7599 admin.aiModels.*: +3 identical cognates (Actions, Budget, Standard).
     // #7609 admin.aiModels.variants.*: +3 identical cognates (Conversations, Candidate, Active).
     'admin.json': 52, // +2 patchAdvisories (#14136): "Version" and "Actions" are the same French word; // +8 audit.resourceTypes (#9856): cognates/brand names identical to English (Webhook, Script, Ticket, Site, ...); +2 Wisp admin page: product name "Wisp" + cognate
-    'ai.json': 13, // +1 sessionsTab.object: "sessions" is the same French word; // +2 W01 #10132: "Breeze AI" brand name is identical in every locale (chat door title, empty-state title); // +1 W04b #9916: wisp.title "Wisp" is a protected proper noun
+    // #14905: "Sites", "Site" and "Incident" are the usual words in Canadian French too.
+    'ai.json': 16, // +1 sessionsTab.object: "sessions" is the same French word; // +2 W01 #10132: "Breeze AI" brand name is identical in every locale (chat door title, empty-state title); // +1 W04b #9916: wisp.title "Wisp" is a protected proper noun
     // +3 W07 (#5212, AI Operator task detail): originKind "ticket"/"chat" and
     // waitReason "information" are identical cognates in fr-CA.
     // +1: phase.label — "Phase" is the same French word.
@@ -726,7 +727,8 @@ const namespaceDuplicateBaselines = {
     // +1 W05: quotes.document.deviceSet.badge "Est." is intentionally identical.
     'billing.json': 58, // +1 W06: roleBucket "{{count}} {{role}}" is a pure-interpolation literal; +2 (#7713, net +1 after 1 pre-existing slack): partnerBillingSettings.defaults.documentThemeClassic/Condensed are font family names ("Helvetica", "Barlow Condensed + DM Sans") — proper nouns, identical in every locale
     'callerVerification.json': 0,
-    'callerVerificationTech.json': 0,
+    // #14905: "Site" is the usual word in Canadian French too.
+    'callerVerificationTech.json': 1,
     // #5808 W01 (ticket checklists): card.progress "{{done}} / {{total}}" is pure interpolation.
     // +1 W02: templates.description — "Description" is also the French word.
     'checklists.json': 2,
@@ -742,7 +744,8 @@ const namespaceDuplicateBaselines = {
     // +1: nav.sectionAdministration (left-nav reorg, #4202) —
     // "Administration" is identical in French.
     // +1: stateParts.objects.documents, the French word for the English one.
-    'common.json': 110, // +4: stateParts.objects "sites", "sessions", "incidents" and "scripts" are the same words in French; // +1 #14898: recordPage.siteObject "site" is the word the French site record uses; // +1 #13856: list.pager "Pagination" / "Page {{page}}" are the same words in French; // +4 W04 #10135: nav.breezeAi "Breeze AI" + nav.aiForOffice "Breeze AI for Office" (protected product names), nav.agents "Agents" + nav.impact "Impact" (same words in French); // +3 W01 #10132: "Breeze AI" brand name (header, aiInitiator, onboarding step title); // +1 #9663: incidents.actors.brain "Breeze AI" is a protected proper noun; // +1 W06: lists.separator ", " is punctuation
+    // #14905: "Scripts", "Site(s)", "Condition", "Notification", "Classification", "OS" and "Playbook" are the usual words in Canadian French too.
+    'common.json': 116, // +4: stateParts.objects "sites", "sessions", "incidents" and "scripts" are the same words in French; // +1 #14898: recordPage.siteObject "site" is the word the French site record uses; // +1 #13856: list.pager "Pagination" / "Page {{page}}" are the same words in French; // +4 W04 #10135: nav.breezeAi "Breeze AI" + nav.aiForOffice "Breeze AI for Office" (protected product names), nav.agents "Agents" + nav.impact "Impact" (same words in French); // +3 W01 #10132: "Breeze AI" brand name (header, aiInitiator, onboarding step title); // +1 #9663: incidents.actors.brain "Breeze AI" is a protected proper noun; // +1 W06: lists.separator ", " is punctuation
     // +6 W09 (#4777, RMM custom-field import): rmmCustomFieldImport.sources
     // product names (Datto RMM / NinjaOne / ConnectWise Automate / N-central)
     // plus dateFormat.iso "ISO (2026-12-31)" and mapping.fieldKeyPlaceholder
@@ -799,7 +802,8 @@ const namespaceDuplicateBaselines = {
     // (direction select), "Source" (policy-tab column) are identical
     // cognates in fr-CA.
     // +2: printers.usage.orgTotal.pages_one/_other "{{formatted}} page(s)" spell identically in fr-CA.
-    'monitoring.json': 9,
+    // #14905: "Site" (two columns) is the usual word in Canadian French too.
+    'monitoring.json': 11,
     'networkAssets.json': 7, // "SNMP", "Site", "Type" and texts that are only variables
     'organizations.json': 11, // +1 Trust Center: sections.documentsHeading "Documents" is a fr-CA cognate; W01 #5075: cognates — "Contacts", "Sites", "{{count}} site(s)"; +1 W02: device status "Maintenance" spells identically in fr-CA; +2 W02 account board: orgBoard.meta.sites_one/_other "{{count}} site(s)" spell identically in fr-CA
     // +1 W03 account board: "PSA" is a locale-invariant acronym.
@@ -901,7 +905,8 @@ const namespaceDuplicateBaselines = {
     // #8313 W6 ticket import wizard: Sources and inactive are identical French words.
     'ticketImport.json': 2,
     'tickets.json': 26, // W07: Breeze Assist (pinned below)
-    'toolSources.json': 1,
+    // #14905: "Arguments (JSON)" is the usual word in Canadian French too.
+    'toolSources.json': 2,
     // Topology (#5997): 'Configuration', 'Diagnostics', 'Site' and
     // targetFields.port 'Port' are identical fr-CA cognates.
     // +1: topology `counts` "{{nodes}} · {{edges}}" only joins two translated plurals; locale-invariant.

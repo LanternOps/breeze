@@ -68,20 +68,20 @@
           "percentUsed": "Utilisé (%)",
           "freeGb": "Libre (Go)",
           "totalGb": "Capacité (Go)",
-          "lastSeenAt": "Dernière activité",
+          "lastSeenAt": "Dernière détection",
           "lastSeenDays": "Jours depuis la dernière activité",
           "checkedAt": "Vérifié",
           "cveIds": "ID de CVE",
           "cveCount": "Nombre de CVE",
           "cveId": "CVE",
           "cvssScore": "Score CVSS",
-          "osType": "Type d’OS",
+          "osType": "Type de système d’exploitation",
           "openCriticalCount": "CVE critiques ouvertes"
         }
       },
       "sweep": {
         "caption": "Une ligne par problème relevé par ce balayage, avec l'action proposée.",
-        "reviewPermissions": "Examiner les permissions de l'agent",
+        "reviewPermissions": "Examiner les autorisations de l'agent",
         "checksLabel": "Vérifications :"
       },
       "trace": {
@@ -212,7 +212,7 @@
     "saved": "Politique de données d'IA enregistrée",
     "failedToSave": "Échec de l'enregistrement de la politique de données d'IA",
     "partnerInheritDefault": "Valeur par défaut de Breeze : {{value}}",
-    "readOnly": "Vous n'avez pas la permission de modifier ces valeurs par défaut.",
+    "readOnly": "Vous n'avez pas l'autorisation de modifier ces valeurs par défaut.",
     "retentionKeepDays": "Conserver pendant (jours)",
     "retentionKeepForever": "Conserver indéfiniment",
     "retentionBreezeDefault": "Valeur par défaut de Breeze : {{days}} jours",
@@ -316,7 +316,7 @@
         "description": "Lire les organisations et les alertes."
       },
       "ticketing": {
-        "label": "Intégration de billetterie",
+        "label": "Intégration de gestion des billets",
         "description": "Lire les organisations, et lire et écrire les billets."
       },
       "ai-mcp": {
@@ -339,7 +339,7 @@
       "custom-fields_read": "Définitions des champs personnalisés et valeurs définies sur les appareils.",
       "alerts_read": "Titres et messages des alertes, pour toutes les organisations accessibles au principal.",
       "tickets_read": "Objets, descriptions et commentaires des billets, rédigés par les clients, pour toutes les organisations accessibles au principal.",
-      "device-status_read": "État de pulsation en direct : en ligne/hors ligne, dernière activité et version de l'agent. Non inclus dans devices:read.",
+      "device-status_read": "Signal de vie en direct : en ligne/hors ligne, dernière activité et version de l'agent. Non inclus dans devices:read.",
       "organizations_write": "Créer des organisations. Mise à jour et suppression impossibles.",
       "sites_write": "Créer des sites. Mise à jour et suppression impossibles.",
       "enrollment-keys_write": "Générer des clés d'inscription d'appareils. Exige une date d'expiration et au moins une adresse IP source ou un CIDR.",
@@ -554,7 +554,7 @@
       "script_reviewer": "Réviseur de scripts",
       "office_chat": "Clavardage du complément Office",
       "office_ticket": "Assistant de billets Office",
-      "ai_agents": "Agents d'IA",
+      "ai_agents": "Agents IA",
       "catalog_enrichment": "Enrichissement du catalogue",
       "extension_content": "Contenu des extensions",
       "patch_test": "Tests de correctifs"
@@ -608,7 +608,7 @@
       "effectiveNone": "En vigueur : aucune valeur par défaut",
       "lockChoice": "Ne pas laisser les utilisateurs choisir",
       "lockedByPartner": "Verrouillé par le partenaire",
-      "readonly": "Vous pouvez consulter ces valeurs par défaut. Les modifier exige la permission d'écriture sur l'organisation.",
+      "readonly": "Vous pouvez consulter ces valeurs par défaut. Les modifier exige l'autorisation d'écriture sur l'organisation.",
       "pickDefault": "Choisissez un modèle par défaut pour cette fonction : celui du partenaire ({{model}}) ne fait pas partie des modèles autorisés.",
       "widensField": "Le partenaire n'autorise pas cette valeur pour cette fonction.",
       "loadFailed": "Impossible de charger les modèles par défaut.",
@@ -810,7 +810,7 @@
       "title": "Valeurs par défaut par fonctionnalité",
       "subtitle": "Choisissez le modèle par défaut de chaque fonctionnalité, les modèles autorisés et ses options de réflexion. Les changements s'appliquent à toutes les organisations, sauf si elles les remplacent.",
       "needsTools": "nécessite des outils",
-      "reviewerHelp": "Modifier ceci nécessite la permission d'approbations.",
+      "reviewerHelp": "Modifier ceci nécessite l'autorisation d'approbations.",
       "default": "Modèle par défaut",
       "chooseDefault": "Choisir un modèle",
       "permitted": "Modèles autorisés",
@@ -1334,7 +1334,7 @@
       "ticketing": {
         "label": "Billetterie",
         "description": "Statuts, SLA, catégories, formulaires",
-        "linkCta": "Gérer les paramètres de billetterie →"
+        "linkCta": "Gérer les paramètres de gestion des billets →"
       },
       "emailTemplates": {
         "label": "Modèles de courriel",
@@ -1388,11 +1388,11 @@
     "saved": "Paramètres partenaires enregistrés",
     "saveFailed": "Impossible d’enregistrer les paramètres",
     "fieldRejected": "Paramètres non enregistrés. Corrigez le champ en surbrillance et enregistrez de nouveau.",
-    "permissionDenied": "Vous n’avez pas la permission de voir les paramètres du partenaire",
+    "permissionDenied": "Vous n’avez pas l’autorisation de voir les paramètres du partenaire",
     "fetchFailed": "Impossible de récupérer les paramètres partenaires",
     "genericError": "Une erreur s’est produite",
     "confirmIpNotCovered": "Votre IP actuelle n’est pas dans cette liste d’autorisation. Enregistrer peut vous bloquer l’accès au tableau de bord. Continuer ?",
-    "confirmIpUnknown": "Impossible de vérifier si votre adresse IP actuelle figure dans cette liste d’autorisation. Si elle n’est pas couverte, enregistrer peut vous bloquer l’accès. Continuer ?",
+    "confirmIpUnknown": "Impossible de vérifier si votre adresse IP actuelle figure dans cette liste d’autorisation. Si votre adresse IP n’est pas couverte, enregistrer peut vous bloquer l’accès. Continuer ?",
     "confirmIpTitle": "Enregistrer cette liste d’adresses IP autorisées ?",
     "confirmIpSave": "Enregistrer quand même",
     "loading": "Chargement des paramètres du partenaire...",
@@ -2196,7 +2196,7 @@
     "unconfiguredWarning": "Aucune politique de conservation n'est encore configurée pour cette organisation — les journaux d'audit ne sont jamais purgés tant que vous n'en enregistrez pas une.",
     "pendingReduction": "La conservation sera réduite à {{pendingDays}} jours le {{date}}. D'ici là, {{currentDays}} jours s'appliquent toujours. Les administrateurs du partenaire sont avisés par courriel lorsque c'est possible.",
     "retentionDays": "Durée de conservation (jours)",
-    "readOnly": "Vous n'avez pas la permission de modifier ce paramètre.",
+    "readOnly": "Vous n'avez pas l'autorisation de modifier ce paramètre.",
     "lastCleanup": "Dernier nettoyage exécuté le {{date}}",
     "actions": {
       "save": "Enregistrer"
@@ -2865,7 +2865,7 @@
     "approve": "Approuver",
     "revoke": "Révoquer",
     "noUsersMatchThisFilter": "Aucun utilisateur ne correspond à ce filtre.",
-    "approved2": "Approuvé",
+    "approved2": "approuvés",
     "revoked2": "Révoqué",
     "pending2": "En attente",
     "never": "Jamais",
@@ -3048,8 +3048,8 @@
       "actMode": {
         "label": "Mode d'action",
         "hint": "Une fois activée, cette planification peut appliquer certaines corrections automatiquement au lieu d'attendre une approbation.",
-        "deploymentDisabledHint": "Le mode action est indisponible car BREEZE_AI_AGENTS_SWEEP_ACT_ENABLED est désactivé pour ce déploiement. Communiquez avec votre administrateur pour l’activer.",
-        "scopeNote": "Les corrections non supervisées se limitent au redémarrage d'un service arrêté, uniquement sur les appareils dont l'organisation dispose déjà de l'autorisation manage_services:restart. Tout le reste continue d'attendre une approbation.",
+        "deploymentDisabledHint": "Le mode Agir est indisponible car BREEZE_AI_AGENTS_SWEEP_ACT_ENABLED est désactivé pour ce déploiement. Communiquez avec votre administrateur pour l’activer.",
+        "scopeNote": "Les corrections sans surveillance se limitent au redémarrage d'un service arrêté, uniquement sur les appareils dont l'organisation dispose déjà de l'autorisation manage_services:restart. Tout le reste continue d'attendre une approbation.",
         "disableForOrg": "Désactiver le mode d'action pour cette organisation",
         "disableForOrgHint": "Cette organisation hérite toujours du réglage du mode d'action de la référence partenaire, sauf désactivation ici — elle ne peut jamais l'activer de façon indépendante."
       },
@@ -3113,7 +3113,7 @@
     },
     "emptyState": {
       "title": "Aucun agent pour l’instant",
-      "description": "Un agent est une politique enregistrée, pas un processus en cours : il surveille les alertes, les correctifs ou les billets que vous choisissez, enquête avec les outils que vous autorisez, puis propose une correction ou l’applique. Commencez en mode ombre, où l’agent propose et une personne approuve, pour que rien n’atteigne un appareil avant que vous le disiez.",
+      "description": "Un agent est une politique enregistrée, pas un processus en cours : il surveille les alertes, les correctifs ou les billets que vous choisissez, enquête avec les outils que vous autorisez, puis propose une correction ou l’applique. Commencez en mode Observation, où l’agent propose et une personne approuve, pour que rien n’atteigne un appareil avant que vous le disiez.",
       "action": "Créer votre premier agent"
     },
     "modeChoice": {
@@ -3272,16 +3272,16 @@
     "modes": {
       "off": "Désactivé",
       "shadow": "Observation — enquêter et proposer uniquement",
-      "act": "Agir — exécute les opérations correspondantes sans supervision humaine, avec vérification"
+      "act": "Agir — exécute les opérations correspondantes sans surveillance, avec vérification"
     },
     "actWarning": {
       "title": "Le mode Agir s’exécute sans qu’une personne ne clique sur approuver",
-      "unattended": "Les opérations correspondantes et équivalentes à une règle s’exécutent sans supervision une fois revalidées — personne ne les approuve sur le moment.",
+      "unattended": "Les opérations correspondantes et équivalentes à une règle s’exécutent sans surveillance une fois revalidées — personne ne les approuve sur le moment.",
       "verification": "La vérification peut encore échouer même après une exécution propre. Consultez les notifications après chaque exécution.",
       "noRollback": "Il n’y a pas d’annulation automatique. Si quelque chose doit être annulé, une personne s’en charge.",
       "singleDevice": "Chaque exécution n’agit que sur un seul appareil.",
       "actionCap": "Une exécution cesse d’agir dès qu’elle atteint son plafond d’actions configuré.",
-      "ack": "Je comprends que le mode Agir s’exécute sans supervision, que la vérification peut échouer et qu’il n’y a pas d’annulation."
+      "ack": "Je comprends que le mode Agir s’exécute sans surveillance, que la vérification peut échouer et qu’il n’y a pas d’annulation."
     },
     "severities": {
       "critical": "Critique",
@@ -3318,7 +3318,7 @@
       "modelDefault": "Utiliser le modèle par défaut ({{model}})",
       "modelDefaultUnknown": "le modèle par défaut des agents IA",
       "modelRequiresRole": "nécessite {{roles}}",
-      "modelRequiresPermission": "nécessite la permission des modèles d'IA premium",
+      "modelRequiresPermission": "nécessite l'autorisation des modèles d'IA premium",
       "modelUnavailable": "Le modèle enregistré n'est plus disponible. Choisissez-en un autre.",
       "modelLoadFailed": "Impossible de charger les modèles. L'agent conserve son modèle actuel.",
       "modelHint": "Définissez le modèle par défaut et les modèles permis sous Fournisseurs et modèles d'IA.",
@@ -3330,7 +3330,7 @@
       "supervisedActionKeysCeilingSummary_other": "Plafond pour les organisations — {{count}} clés",
       "supervisedActionKeysFailed": "Impossible de charger la liste des actions décidables par politique ; l’autorisation sans surveillance ne peut pas être modifiée pour le moment.",
       "ticketAutonomousWrites": "Écritures autonomes de billets",
-      "ticketAutonomousWritesHint": "Dérogation d'organisation seulement — les écritures autonomes de billets nécessitent le mode action et cette activation au niveau de l'organisation",
+      "ticketAutonomousWritesHint": "Dérogation d'organisation seulement — les écritures autonomes de billets nécessitent le mode Agir et cette activation au niveau de l'organisation",
       "ticketWorkRuns": "Diagnostiquer les appareils des billets",
       "ticketWorkRunsHint": "Dérogation d'organisation seulement. Lorsque l'appareil d'un billet est confirmé, l'agent de centre d'assistance lit cet appareil et ajoute une note privée de constats. Il ne modifie rien sans approbation. Ses notes sont visibles par toute personne pouvant lire les notes privées du billet.",
       "ticketReplyMode": "Réponses aux clients",
@@ -3342,7 +3342,7 @@
       "alertCategoriesPlaceholder": "p. ex. patching, monitor",
       "enabledHint": "« Activé » et le mode sont deux interrupteurs distincts et une exécution a besoin des deux : si ceci est désactivé, rien ne s’exécute quel que soit le mode, et en mode Désactivé rien ne s’exécute même si ceci est activé.",
       "enabledCreateHint": "Les nouveaux agents sont créés éteints. Vérifiez la liste des outils autorisés et les limites ci-dessous, puis activez ceci lorsque vous voulez que l’agent commence à s’exécuter.",
-      "actKeysCleared": "Les autorisations du mode action sont conservées, mais ne seront pas enregistrées tant que cet agent ne repasse pas en mode Action.",
+      "actKeysCleared": "Les autorisations du mode Agir sont conservées, mais ne seront pas enregistrées tant que cet agent ne repasse pas en mode Agir.",
       "recipientRoleNoMembers": "aucun membre actif",
       "enabledHintNoMode": "Lorsque cette option est désactivée, l’agent ne s’exécute pas."
     },
@@ -3945,7 +3945,7 @@
         "omitted": {
           "insufficientData": "Données insuffisantes : aucun groupe de travail comparable n'a au moins 20 cas de chaque côté.",
           "insufficientFollowup": "Cette fenêtre est trop courte pour observer le résultat d'assez de cas. Essayez une fenêtre plus longue.",
-          "insufficientAuthority": "Vous n'avez pas la permission de saisie de temps requise pour voir les minutes de technicien consignées.",
+          "insufficientAuthority": "Vous n'avez pas l'autorisation de saisie de temps requise pour voir les minutes de technicien consignées.",
           "siteRestricted": "La comparaison mesurée n'est pas affichée en accès restreint par site, car elle agrège des données de toute une organisation."
         }
       },
@@ -4254,7 +4254,7 @@
         "ambiguousOpKey": "Plus d’un agent détient cette opération pour cette organisation. Ouvrez l’agent à modifier et révoquez-la là."
       },
       "reliability": {
-        "caption": "Opérations du mode action, en lecture seule : ce ne sont pas des clés de politique, elles ne peuvent donc jamais être préautorisées."
+        "caption": "Opérations du mode Agir, en lecture seule : ce ne sont pas des clés de politique, elles ne peuvent donc jamais être préautorisées."
       }
     },
     "catalog": {
@@ -4345,7 +4345,7 @@
         "capture_agent_pprof": "Capturer les diagnostics de l'agent",
         "collect_evidence": "Recueillir les preuves d'un incident",
         "computer_control": "Contrôle à distance",
-        "configuration_policy_compliance": "Conformité de la politique de configuration",
+        "configuration_policy_compliance": "Conformité aux politiques de configuration",
         "configure_backup_sla": "Configurer les SLA de sauvegarde",
         "configure_network_baseline": "Configurer une base de référence réseau",
         "configure_vault": "Configurer les coffres locaux",
@@ -4383,7 +4383,7 @@
         "get_device_context": "Contexte de l'appareil",
         "get_device_details": "Détails de l'appareil",
         "get_device_events": "Chronologie d'activité de l'appareil",
-        "get_device_hardware_health": "Santé du matériel",
+        "get_device_hardware_health": "État du matériel",
         "get_device_health": "Santé de l'appareil signalée par l'agent",
         "get_device_software": "Logiciels installés",
         "get_device_time_status": "État de la synchronisation de l'heure",
@@ -4399,7 +4399,7 @@
         "get_fleet_design": "Rapport de conception du parc",
         "get_fleet_device_stats": "Nombre d'appareils du parc",
         "get_fleet_findings": "Constats du parc",
-        "get_fleet_health": "Santé du parc",
+        "get_fleet_health": "État du parc",
         "get_flow": "Détails du flux",
         "get_flow_run": "Détails de l'exécution du flux",
         "get_huntress_agents": "Agents Huntress",
@@ -4571,7 +4571,7 @@
         "manage_tickets": "Gérer les billets",
         "manage_time_suggestions": "Gérer les suggestions de temps",
         "manage_update_rings": "Gérer les anneaux de mise à jour",
-        "network_discovery": "Découverte réseau",
+        "network_discovery": "Découverte du réseau",
         "preview_configuration_change": "Prévisualiser un changement de configuration",
         "probe_network_asset": "Sonder un actif réseau",
         "propose_script": "Proposer un script",
@@ -4580,7 +4580,7 @@
         "query_audit_log": "Interroger le journal d'audit",
         "query_backup_sla": "Configurations des SLA de sauvegarde",
         "query_backups": "Sauvegardes",
-        "query_c2c_connections": "Connexions infonuagique à infonuagique",
+        "query_c2c_connections": "Connexions de nuage à nuage",
         "query_change_log": "Interroger le journal des modifications",
         "query_compliance_policies": "Politiques de conformité",
         "query_custom_fields": "Champs personnalisés",
@@ -4608,7 +4608,7 @@
         "resolve_concern": "Résoudre une préoccupation Wisp",
         "resolve_device_context": "Résoudre un appareil",
         "restore_as_vm": "Restaurer un instantané en VM",
-        "restore_c2c_items": "Restaurer des éléments infonuagique à infonuagique",
+        "restore_c2c_items": "Restaurer des éléments de nuage à nuage",
         "restore_hyperv_vm": "Restaurer une VM Hyper-V",
         "restore_mssql_database": "Restaurer une base de données MSSQL",
         "restore_snapshot": "Restaurer un instantané",
@@ -4637,7 +4637,7 @@
         "trigger_agent_restart": "Redémarrer un agent",
         "trigger_agent_upgrade": "Mettre à niveau un agent",
         "trigger_backup": "Lancer une sauvegarde",
-        "trigger_c2c_sync": "Lancer une synchronisation infonuagique à infonuagique",
+        "trigger_c2c_sync": "Lancer une synchronisation de nuage à nuage",
         "trigger_hyperv_backup": "Sauvegarder une VM Hyper-V",
         "trigger_mssql_backup": "Sauvegarder une base de données MSSQL",
         "trigger_vault_sync": "Synchroniser un coffre local",
@@ -5060,7 +5060,7 @@
         "manage_patches": {
           "approve": "Approuver un correctif",
           "bulk_approve": "Approuver des correctifs en masse",
-          "compliance": "Conformité des correctifs",
+          "compliance": "Conformité aux correctifs",
           "decline": "Refuser un correctif",
           "defer": "Différer un correctif",
           "device_history": "Historique des correctifs de l'appareil",
@@ -5416,7 +5416,7 @@
       "outcome": {
         "approval_request": "Demande d'approbation",
         "logged_proposal": "Proposition consignée",
-        "unattended": "S'exécute sans intervention"
+        "unattended": "S'exécute sans surveillance"
       },
       "preauthorizable": "Cette opération peut être préautorisée pour ne plus nécessiter de demande d'approbation.",
       "notInCeiling": "Absent de la référence du partenaire",
@@ -5450,26 +5450,26 @@
         "confirm": "Accorder"
       },
       "summary": {
-        "shadow_one": "Lit les données des appareils, des alertes et du parc; peut proposer {{operations}} opération sur {{capabilityPhrase}} ({{breakdown}}); n'exécute rien sans intervention.",
-        "shadow_other": "Lit les données des appareils, des alertes et du parc; peut proposer {{operations}} opérations sur {{capabilityPhrase}} ({{breakdown}}); n'exécute rien sans intervention.",
-        "act_one": "Lit les données des appareils, des alertes et du parc; peut proposer {{operations}} opération sur {{capabilityPhrase}} ({{breakdown}}); exécute sans intervention les opérations éligibles.",
-        "act_other": "Lit les données des appareils, des alertes et du parc; peut proposer {{operations}} opérations sur {{capabilityPhrase}} ({{breakdown}}); exécute sans intervention les opérations éligibles.",
+        "shadow_one": "Lit les données des appareils, des alertes et du parc; peut proposer {{operations}} opération sur {{capabilityPhrase}} ({{breakdown}}); n'exécute rien sans surveillance.",
+        "shadow_other": "Lit les données des appareils, des alertes et du parc; peut proposer {{operations}} opérations sur {{capabilityPhrase}} ({{breakdown}}); n'exécute rien sans surveillance.",
+        "act_one": "Lit les données des appareils, des alertes et du parc; peut proposer {{operations}} opération sur {{capabilityPhrase}} ({{breakdown}}); exécute sans surveillance les opérations éligibles.",
+        "act_other": "Lit les données des appareils, des alertes et du parc; peut proposer {{operations}} opérations sur {{capabilityPhrase}} ({{breakdown}}); exécute sans surveillance les opérations éligibles.",
         "off_one": "Désactivé: cet agent ne s'exécute pas. Une fois activé, il concernerait {{operations}} opération sur {{capabilityPhrase}} ({{breakdown}}).",
         "off_other": "Désactivé: cet agent ne s'exécute pas. Une fois activé, il concernerait {{operations}} opérations sur {{capabilityPhrase}} ({{breakdown}})."
       },
       "modeLine": {
-        "shadow": "Mode observation: rien ci-dessous ne s'exécute de lui-même. Les demandes d'approbation sont envoyées à un technicien; les changements à faible risque sont consignés comme propositions et ne sont jamais exécutés.",
-        "act": "Mode Action: les opérations marquées « S'exécute sans intervention » s'exécutent sans l'approbation d'un technicien; tout le reste envoie toujours une demande d'approbation ou est consigné comme proposition.",
+        "shadow": "Mode Observation : rien ci-dessous ne s'exécute de lui-même. Les demandes d'approbation sont envoyées à un technicien; les changements à faible risque sont consignés comme propositions et ne sont jamais exécutés.",
+        "act": "Mode Agir : les opérations marquées « S'exécute sans surveillance » s'exécutent sans l'approbation d'un technicien; tout le reste envoie toujours une demande d'approbation ou est consigné comme proposition.",
         "off": "Désactivé: cet agent ne s'exécute pas, donc rien ci-dessous n'a d'effet pour l'instant."
       },
-      "catalogUnavailable": "Impossible de charger le catalogue d'outils. Vous pouvez toujours modifier la liste des permissions directement ci-dessous.",
+      "catalogUnavailable": "Impossible de charger le catalogue d'outils. Vous pouvez toujours modifier la liste des autorisations directement ci-dessous.",
       "loading": "Chargement des capacités…",
       "approvalRequestCount_one": "{{count}} demande d'approbation",
       "approvalRequestCount_other": "{{count}} demandes d'approbation",
       "loggedProposalCount_one": "{{count}} proposition consignée",
       "loggedProposalCount_other": "{{count}} propositions consignées",
-      "unattendedCount_one": "{{count}} sans intervention",
-      "unattendedCount_other": "{{count}} sans intervention",
+      "unattendedCount_one": "{{count}} sans surveillance",
+      "unattendedCount_other": "{{count}} sans surveillance",
       "scriptGateNote": "Reste une demande d'approbation tant qu'aucun script n'est autorisé pour cet agent.",
       "designerReadOnly": "Le Concepteur du parc accède à tous les outils en lecture seule et à un outil de rapport. Il n'a aucune capacité de modification à choisir."
     },
@@ -5499,7 +5499,7 @@
       "canRead": "Données d'appareils, d'alertes et de parc pour {{scope}}: inventaire, métriques, journaux, correctifs, sauvegardes, billets et historique d'audit ({{count}} outils en lecture seule, toujours actifs).",
       "mayProposeNone": "Cet agent ne propose encore aucune opération.",
       "unrecognisedLabel": "Non reconnues par le catalogue d'outils actuel:",
-      "executesUnattendedNone": "Rien. Le mode observation se contente d'observer et de proposer; rien ne s'exécute sans l'approbation d'un technicien.",
+      "executesUnattendedNone": "Rien. Le mode Observation se contente d'observer et de proposer; rien ne s'exécute sans l'approbation d'un technicien.",
       "executesUnattendedNoneAct": "Rien pour l'instant — aucune opération sélectionnée n'est éligible à une exécution sans surveillance.",
       "executesUnattendedList": "Exécute {{list}} sans attendre l'approbation d'un technicien.",
       "preauthorizedNote": "Certaines sont des opérations préautorisées, accordées à l'avance via le processus de contrôle à quatre yeux.",
@@ -5512,8 +5512,8 @@
       "approvalCount_other": "{{count}} déclenchent une demande d'approbation qu'un technicien tranche",
       "loggedCount_one": "{{count}} est consignée comme proposition et n'est jamais exécutée",
       "loggedCount_other": "{{count}} sont consignées comme propositions et ne sont jamais exécutées",
-      "unattendedCount_one": "{{count}} s'exécute sans intervention",
-      "unattendedCount_other": "{{count}} s'exécutent sans intervention",
+      "unattendedCount_one": "{{count}} s'exécute sans surveillance",
+      "unattendedCount_other": "{{count}} s'exécutent sans surveillance",
       "deviceCount_one": "{{count}} appareil",
       "deviceCount_other": "{{count}} appareils",
       "runsPerHourCount_one": "{{count}} exécution par heure",
@@ -5524,9 +5524,9 @@
       "approvers_other": "{{roles}} sont sollicités, par Approbations d'actions, clavardage et notification push mobile. La première décision l'emporte.",
       "approversCount_one": "{{count}} rôle est sollicité, par Approbations d'actions, clavardage et notification push mobile. La première décision l'emporte.",
       "approversCount_other": "{{count}} rôles sont sollicités, par Approbations d'actions, clavardage et notification push mobile. La première décision l'emporte.",
-      "scriptGateNote": "{{list}} ne s'exécutera sans intervention qu'une fois un script autorisé pour cet agent; d'ici là, une demande d'approbation est déclenchée.",
-      "scriptsAuthorized_one": "{{count}} script est autorisé à s'exécuter sans intervention.",
-      "scriptsAuthorized_other": "{{count}} scripts sont autorisés à s'exécuter sans intervention."
+      "scriptGateNote": "{{list}} ne s'exécutera sans surveillance qu'une fois un script autorisé pour cet agent; d'ici là, une demande d'approbation est déclenchée.",
+      "scriptsAuthorized_one": "{{count}} script est autorisé à s'exécuter sans surveillance.",
+      "scriptsAuthorized_other": "{{count}} scripts sont autorisés à s'exécuter sans surveillance."
     },
     "flow": {
       "title": "Nouvel agent",
@@ -5592,15 +5592,15 @@
       }
     },
     "scripts": {
-      "legend": "Scripts autorisés à s'exécuter sans intervention",
+      "legend": "Scripts autorisés à s'exécuter sans surveillance",
       "hint": "En mode Agir, « Exécuter un script » s'exécute sans approbation uniquement pour les scripts cochés ici. Tout le reste reste une demande d'approbation.",
       "ceilingHint": "Les scripts au niveau du partenaire sont un plafond: l'agent d'une organisation ne peut choisir que dans cette liste.",
       "runScriptRequired": "Ajoutez « Exécuter un script » dans « Ce qu'il fait » avant d'autoriser des scripts.",
-      "runScriptNotInBaseline": "La référence du partenaire n'autorise pas « Exécuter un script » pour ce type d'agent; aucun script ne peut donc s'exécuter sans intervention.",
+      "runScriptNotInBaseline": "La référence du partenaire n'autorise pas « Exécuter un script » pour ce type d'agent; aucun script ne peut donc s'exécuter sans surveillance.",
       "ceilingUnavailable": "Impossible de charger la référence du partenaire; aucun script ne peut être autorisé pour le moment.",
       "ceilingLoading": "Vérification de la référence du partenaire…",
       "loading": "Chargement des scripts…",
-      "failed": "Impossible de charger les scripts; l'autorisation de scripts sans intervention ne peut pas être modifiée pour le moment.",
+      "failed": "Impossible de charger les scripts; l'autorisation de scripts sans surveillance ne peut pas être modifiée pour le moment.",
       "empty": "Aucun script disponible.",
       "searchPlaceholder": "Rechercher des scripts…",
       "selectedCount_one": "{{count}} script autorisé",
@@ -5776,7 +5776,7 @@
     "failedToRotateAPIKey": "Impossible de renouveler la clé API",
     "failedToRevokeAPIKey": "Impossible de révoquer la clé API",
     "failedToCreateAPIKey": "Impossible de créer la clé API",
-    "createANewAPIKeyWithSpecificPermissions": "Créez une nouvelle clé API avec des permissions spécifiques.",
+    "createANewAPIKeyWithSpecificPermissions": "Créez une nouvelle clé API avec des autorisations spécifiques.",
     "never": "Jamais",
     "default": "Par défaut",
     "rotating": "Renouvellement...",
@@ -5792,7 +5792,7 @@
     "approvalSecurity": "Sécurité de l’approbation",
     "theseDevicesCanConfirmHighRiskApprovalsPrivilegedAccessA": "Ces appareils peuvent confirmer les approbations à haut risque (accès privilégié, actions IA) à l’aide de données biométriques. Votre téléphone s’enregistre automatiquement lorsque vous vous connectez à l’application mobile Breeze ; vous pouvez également enregistrer ce navigateur avec Windows Hello ou Touch ID. L’approbation d’une demande à risque élevé ou critique exige l’un de ces appareils, sauf si la politique d’approbation de votre partenaire désactive cette exigence. Les autres approbations fonctionnent sans.",
     "loadingApproverDevices": "Chargement des appareils d’approbation...",
-    "noApproverDevicesRegisteredYetSignInToTheBreezeMobileApp": "Aucun appareil d’approbation n’est encore enregistré. Connectez-vous à l’application mobile Breeze sur votre téléphone et il apparaîtra automatiquement ici, ou enregistrez ce navigateur ci-dessous pour approuver avec des données biométriques.",
+    "noApproverDevicesRegisteredYetSignInToTheBreezeMobileApp": "Aucun appareil d’approbateur n’est encore enregistré. Connectez-vous à l’application mobile Breeze sur votre téléphone et il apparaîtra automatiquement ici, ou enregistrez ce navigateur ci-dessous pour approuver avec des données biométriques.",
     "hardwareAttested": "Attesté matériellement",
     "notAttested": "Non attesté",
     "notAttestedTooltip": "Les approbations critiques ne sont pas offertes sur cet appareil tant qu'il n'est pas réenregistré avec une version attestée de l'application.",
@@ -5804,7 +5804,7 @@
     "revoke": "Révoquer",
     "revokeConfirmTitle": "Révoquer {{device}} ?",
     "registerThisBrowser": "Enregistrer ce navigateur",
-    "optionalYourPhoneIsAlreadyAnApproverOnceYouSignInToTheMo": "Facultatif — votre téléphone est déjà un appareil d’approbation lorsque vous vous connectez à l’application mobile. Enregistrez également ce navigateur : une vérification via Windows Hello, Touch ID ou les données biométriques de votre appareil vous sera alors demandée.",
+    "optionalYourPhoneIsAlreadyAnApproverOnceYouSignInToTheMo": "Facultatif — votre téléphone est déjà un appareil d’approbateur lorsque vous vous connectez à l’application mobile. Enregistrez également ce navigateur : une vérification via Windows Hello, Touch ID ou les données biométriques de votre appareil vous sera alors demandée.",
     "deviceName": "Nom de l’appareil",
     "frontDeskLaptop": "Ordinateur portable à la réception",
     "thisDeviceCanNoLongerApproveRequestsWithABiometricYouCan": "Cet appareil ne peut plus approuver les demandes avec des données biométriques. Vous pouvez le réenregistrer à tout moment.",
@@ -6413,7 +6413,7 @@
     "edit": "Modifier",
     "delete": "Supprimer",
     "permissionsForRole": "Autorisations pour {{role}}",
-    "loadingPermissions": "Chargement des permissions...",
+    "loadingPermissions": "Chargement des autorisations...",
     "retry": "Réessayer",
     "resource": "Ressource",
     "mdash": "—",
@@ -6422,7 +6422,7 @@
     "description": "Description",
     "briefDescriptionOfThisRole": "Brève description de ce rôle",
     "inheritFromParentRole": "Hériter de (rôle parent)",
-    "selectAParentRoleToInheritItsPermissionsThisRoleWillHave": "Sélectionnez un rôle parent pour hériter de ses permissions. Ce rôle aura toutes les permissions du rôle parent plus les siennes.",
+    "selectAParentRoleToInheritItsPermissionsThisRoleWillHave": "Sélectionnez un rôle parent pour hériter de ses autorisations. Ce rôle aura toutes les autorisations du rôle parent plus les siennes.",
     "noParentBaseRole": "Pas de parent (rôle de base)",
     "permissions": "Autorisations",
     "clickOnAResourceNameToToggleAllActionsOrClickAnActionHea": "Cliquez sur le nom d’une ressource pour activer ou désactiver toutes les actions, ou sur un en-tête d’action pour faire de même pour toutes les ressources.",
@@ -6447,14 +6447,14 @@
     "noUsersAreAssignedToThisRole": "Aucun utilisateur n’a ce rôle.",
     "email": "Courriel",
     "status": "Statut",
-    "failedToLoadPermissionsStatus": "Impossible de charger les permissions ({{status}} {{statusText}})",
+    "failedToLoadPermissionsStatus": "Impossible de charger les autorisations ({{status}} {{statusText}})",
     "error": "Erreur",
     "editRole": "Modifier le rôle",
-    "failedToLoadPermissions": "Impossible de charger les permissions",
+    "failedToLoadPermissions": "Impossible de charger les autorisations",
     "system": "Système",
     "custom": "Personnalisé",
     "createANewCustomRoleWithSpecificPermissions": "Créez un nouveau rôle personnalisé avec des autorisations spécifiques.",
-    "modifyTheRoleNameDescriptionAndPermissions": "Modifiez le nom du rôle, la description et les permissions.",
+    "modifyTheRoleNameDescriptionAndPermissions": "Modifiez le nom du rôle, la description et les autorisations.",
     "createANewCustomRoleBasedOnThisOne": "Créez un nouveau rôle personnalisé basé sur celui-ci.",
     "saving": "Enregistrement...",
     "cloneRole2": "Cloner le rôle",
@@ -6467,9 +6467,9 @@
     "networkErrorLoadingPermissions": "Erreur réseau lors du chargement des autorisations",
     "cannotDeleteAssignedRole": "Impossible de supprimer un rôle attribué à des utilisateurs",
     "inheritedFromParentRole": "Hérité du rôle parent",
-    "waitingForPermissionCatalog": "En attente du chargement du catalogue des permissions",
+    "waitingForPermissionCatalog": "En attente du chargement du catalogue des autorisations",
     "typeFilterLabel": "Type de rôle",
-    "inheritedPermissionsNotLoaded": "Les permissions héritées n’ont pas pu être chargées"
+    "inheritedPermissionsNotLoaded": "Les autorisations héritées n’ont pas pu être chargées"
   },
   "permissionLabels": {
     "resources": {
@@ -6502,7 +6502,7 @@
       "topology": "Topologie du réseau",
       "vulnerabilities": "Vulnérabilités",
       "ai_sessions": "Sessions d’IA",
-      "ai_agents": "Agents d’IA",
+      "ai_agents": "Agents IA",
       "ai_models": "Modèles d’IA",
       "ai_workspace": "Espaces de travail isolés pour l’IA",
       "client_ai_templates": "Modèles d’IA pour Office",
@@ -6523,7 +6523,7 @@
       "record_approval": "Consigner l’approbation du client",
       "email_review": "Examiner les courriels entrants",
       "set_location": "Définir l’emplacement",
-      "recover_agent": "Récupérer l’agent (redémarrage par le chien de garde)",
+      "recover_agent": "Récupérer l’agent (redémarrage par le watchdog)",
       "delete": "Supprimer",
       "execute": "Exécuter",
       "acknowledge": "Acquitter",
@@ -6555,7 +6555,7 @@
     "accessDenied": "Vous n’êtes pas autorisé à gérer les rôles.",
     "tryAgain": "Réessayer",
     "roles": "Rôles",
-    "manageUserRolesAndPermissionsSystemRolesCannotBeModified": "Gérer les rôles et permissions des utilisateurs. Les rôles système ne peuvent pas être modifiés.",
+    "manageUserRolesAndPermissionsSystemRolesCannotBeModified": "Gérer les rôles et autorisations des utilisateurs. Les rôles système ne peuvent pas être modifiés.",
     "roleCreated": "Rôle « {{name}} » créé",
     "roleCreatedElsewhere": "Rôle « {{name}} » créé pour {{organization}}. Il figure dans la liste de cette organisation, pas ici.",
     "openThisOrganization": "Ouvrir cette organisation",
@@ -6571,9 +6571,9 @@
     "failedToCreateRole": "Impossible de créer le rôle",
     "failedToUpdateRole": "Impossible de mettre à jour le rôle",
     "failedToCloneRole": "Impossible de cloner le rôle",
-    "cannotCloneWildcard": "« {{name}} » ne peut pas être cloné : il a des permissions pour tout (*), tandis qu’un rôle personnalisé énumère chaque permission. Créez plutôt un nouveau rôle.",
-    "cannotCloneNotHeld": "Vous ne pouvez pas cloner « {{name}} » : il comporte des permissions que vous n’avez pas ({{permissions}}).",
-    "roleClonedButApplyingTheEditedPermissionsFailedEditTheNe": "Rôle cloné, mais l’application des permissions modifiées a échoué. Modifiez le nouveau rôle pour réessayer.",
+    "cannotCloneWildcard": "« {{name}} » ne peut pas être cloné : il a des autorisations pour tout (*), tandis qu’un rôle personnalisé énumère chaque autorisation. Créez plutôt un nouveau rôle.",
+    "cannotCloneNotHeld": "Vous ne pouvez pas cloner « {{name}} » : il comporte des autorisations que vous n’avez pas ({{permissions}}).",
+    "roleClonedButApplyingTheEditedPermissionsFailedEditTheNe": "Rôle cloné, mais l’application des autorisations modifiées a échoué. Modifiez le nouveau rôle pour réessayer.",
     "failedToDeleteRole": "Impossible de supprimer le rôle",
     "anErrorOccurred": "Une erreur s’est produite",
     "roleClonedWithoutParent": "Rôle « {{name}} » cloné, mais il n'hérite pas du rôle parent de l'original. Il lui manque : {{permissions}}.",
@@ -6631,14 +6631,14 @@
     "emailAttribute": "Attribut Courriel",
     "email": "email",
     "displayNameAttribute": "Attribut du nom d’affichage",
-    "name": "Nom",
+    "name": "name",
     "firstNameAttribute": "Attribut du prénom",
     "optional": "(facultatif)",
     "givenName": "given_name",
     "lastNameAttribute": "Attribut du nom de famille",
     "familyName": "family_name",
     "groupsAttribute": "Attribut des groupes",
-    "groups": "groupes",
+    "groups": "groups",
     "usedForGroupBasedRoleMappingIfSupportedByYourIdP": "Utilisé pour l’association des rôles selon les groupes (si cette fonction est prise en charge par votre IdP)",
     "userProvisioning": "Provisionnement des utilisateurs",
     "autoProvisionUsers": "Provisionner automatiquement les utilisateurs",
@@ -7058,7 +7058,7 @@
     "statusDeactivated": "Le statut « {{name}} » est maintenant inactif",
     "orderSaved": "Ordre enregistré",
     "ticketStatuses": "Statuts des billets",
-    "manageTheStatusesAvailableInYourTicketingQueueBuiltInSta": "Gérez les statuts disponibles dans votre file d’attente de billetterie. Les statuts intégrés sont obligatoires et ne peuvent pas être retirés.",
+    "manageTheStatusesAvailableInYourTicketingQueueBuiltInSta": "Gérez les statuts disponibles dans votre file d’attente des billets. Les statuts intégrés sont obligatoires et ne peuvent pas être retirés.",
     "name": "Nom",
     "statusName": "Nom de statut",
     "coreState": "État de base",
@@ -7146,7 +7146,7 @@
     "fieldTypeOptions": {
       "text": "Texte",
       "textarea": "Zone de texte",
-      "select": "sélectionner",
+      "select": "Liste déroulante",
       "checkbox": "Case à cocher",
       "date": "Date",
       "number": "Nombre"
@@ -7457,8 +7457,8 @@
       }
     },
     "mapping": {
-      "title": "Association de l’entreprise",
-      "company": "Entreprise Pax8",
+      "title": "Association de la société",
+      "company": "Société Pax8",
       "choose": "Choisir une entreprise",
       "map": "Associer l’entreprise",
       "empty": "Associez cette organisation à son entreprise Pax8 avant de commander.",
@@ -7542,7 +7542,7 @@
       "clearButton": "Effacer"
     },
     "toasts": {
-      "companyMapped": "Entreprise Pax8 associée",
+      "companyMapped": "Société Pax8 associée",
       "draftReady": "Brouillon Pax8 prêt",
       "changeStaged": "Changement de quantité préparé",
       "cancelStaged": "Résiliation préparée",
@@ -8497,9 +8497,9 @@
   },
   "usersPage": {
     "loading": "Chargement des utilisateurs...",
-    "accessDenied": "Vous n’avez pas la permission de voir les utilisateurs.",
+    "accessDenied": "Vous n’avez pas l’autorisation de voir les utilisateurs.",
     "title": "Utilisateurs",
-    "description": "Gérer l’accès des utilisateurs, les rôles et les permissions.",
+    "description": "Gérer l’accès des utilisateurs, les rôles et les autorisations.",
     "sessionTimeoutByPartner": "Votre partenaire définit le délai d’inactivité de la session.",
     "sessionTimeoutPointer": "Le délai d’inactivité de la session se configure sous Sécurité",
     "linkedUserMissing": "L’utilisateur lié ne figure pas dans cette liste. Il a peut-être été retiré, ou il ne fait pas partie des utilisateurs que vous pouvez voir.",
@@ -8525,7 +8525,7 @@
     },
     "edit": {
       "title": "Modifier l’utilisateur",
-      "description": "Mettre à jour le rôle et les permissions pour {{name}}.",
+      "description": "Mettre à jour le rôle et les autorisations pour {{name}}.",
       "roleHint": "Changer le rôle ferme toutes les sessions de l’utilisateur."
     },
     "fields": {
@@ -8694,7 +8694,7 @@
     }
   },
   "officeAddinBindings": {
-    "title": "Liaisons du complément Outlook",
+    "title": "Liaisons du module complémentaire Outlook",
     "description": "Techniciens liés au complément technicien Outlook. Révoquer une liaison déconnecte le technicien du complément sur tous les appareils.",
     "loading": "Chargement des liaisons…",
     "loadFailed": "Échec du chargement des liaisons.",
@@ -8983,21 +8983,21 @@
       "description": "Le paramètre le plus large que toute organisation de ce partenaire peut utiliser. Chaque organisation ne peut que le restreindre.",
       "readOnly": "Seul un administrateur partenaire disposant d'un accès complet aux organisations peut modifier le plafond.",
       "readFailed": "Le plafond du partenaire n’a pas pu être lu.",
-      "missing": "Votre partenaire n'a pas encore défini de plafond ; la voie non supervisée ne peut donc pas être activée ici."
+      "missing": "Votre partenaire n'a pas encore défini de plafond ; la voie sans surveillance ne peut donc pas être activée ici."
     },
     "orgCard": {
       "title": "Cette organisation",
-      "description": "Une autorisation explicite. La voie non supervisée reste désactivée tant que le plafond du partenaire et cet interrupteur ne l'autorisent pas tous les deux.",
+      "description": "Une autorisation explicite. La voie sans surveillance reste désactivée tant que le plafond du partenaire et cet interrupteur ne l'autorisent pas tous les deux.",
       "noOrgSelected": "Sélectionnez une organisation pour gérer ses paramètres de rédaction de scripts.",
       "notSavedAfterSwitch": "L’organisation a été changée avant l’enregistrement des paramètres. Rien n’a été enregistré."
     },
     "fields": {
       "proposingEnabled": "Autoriser l'IA à proposer des scripts",
-      "unattendedAllowed": "Autoriser les organisations à utiliser la voie non supervisée",
+      "unattendedAllowed": "Autoriser les organisations à utiliser la voie sans surveillance",
       "unattendedEnabled": "Exécuter les scripts approuvés à faible risque sans carte d'approbation",
-      "maxRiskTier": "Niveau de risque maximal autorisé en mode non supervisé",
-      "allowedClasses": "Ce qu'un script non supervisé peut toucher",
-      "perHour": "Nombre maximal d'exécutions non supervisées par heure",
+      "maxRiskTier": "Niveau de risque maximal autorisé en mode sans surveillance",
+      "allowedClasses": "Ce qu'un script sans surveillance peut toucher",
+      "perHour": "Nombre maximal d'exécutions sans surveillance par heure",
       "reviewerModel": "Modèle de vérification",
       "protectedResources": "Ne jamais toucher à ceci",
       "protectedServices": "Services",
@@ -9031,22 +9031,22 @@
       "shell_eval": "Code dynamique"
     },
     "windowsOnly": "Windows uniquement",
-    "hardDenied": "Jamais disponible en mode non supervisé, quel que soit le plafond.",
+    "hardDenied": "Jamais disponible en mode sans surveillance, quel que soit le plafond.",
     "aboveCeiling": "Votre partenaire n'autorise pas cela.",
     "lane": {
-      "closedTitle": "La voie non supervisée fonctionne normalement",
-      "openTitle": "La voie non supervisée est en pause",
-      "openBody": "{{reason}} Les exécutions non supervisées sont refusées tant qu'un approbateur n'a pas réinitialisé la voie. Les approbations continuent de fonctionner normalement.",
+      "closedTitle": "La voie sans surveillance fonctionne normalement",
+      "openTitle": "La voie sans surveillance est en pause",
+      "openBody": "{{reason}} Les exécutions sans surveillance sont refusées tant qu'un approbateur n'a pas réinitialisé la voie. Les approbations continuent de fonctionner normalement.",
       "reset": "Réinitialiser la voie",
-      "resetStepUpBody": "La réinitialisation de la voie non supervisée exige une nouvelle vérification de sécurité.",
-      "resetSuccess": "La voie non supervisée fonctionne de nouveau.",
+      "resetStepUpBody": "La réinitialisation de la voie sans surveillance exige une nouvelle vérification de sécurité.",
+      "resetSuccess": "La voie sans surveillance fonctionne de nouveau.",
       "resetFailed": "Impossible de réinitialiser la voie."
     },
     "stepUp": {
       "title": "Confirmez que c'est bien vous",
-      "body": "L'activation des exécutions non supervisées nécessite une nouvelle vérification de sécurité.",
-      "ceilingBody": "Autoriser ou élargir les exécutions non supervisées pour vos organisations exige une nouvelle vérification de sécurité. Confirmez, puis sélectionnez Enregistrer de nouveau.",
-      "wideningBody": "Élargir ce que les exécutions non supervisées peuvent faire exige une nouvelle vérification de sécurité. Confirmez, puis sélectionnez Enregistrer de nouveau.",
+      "body": "L'activation des exécutions sans surveillance nécessite une nouvelle vérification de sécurité.",
+      "ceilingBody": "Autoriser ou élargir les exécutions sans surveillance pour vos organisations exige une nouvelle vérification de sécurité. Confirmez, puis sélectionnez Enregistrer de nouveau.",
+      "wideningBody": "Élargir ce que les exécutions sans surveillance peuvent faire exige une nouvelle vérification de sécurité. Confirmez, puis sélectionnez Enregistrer de nouveau.",
       "noFactor": "Ce changement exige une vérification de sécurité, mais votre compte n'a ni application d'authentification ni clé d'accès. Configurez-en une dans votre profil, puis réessayez."
     },
     "save": "Enregistrer",
@@ -9056,8 +9056,8 @@
     "loading": "Chargement…",
     "loadFailed": "Les paramètres de rédaction de scripts n'ont pas pu être chargés.",
     "mcpCeiling": {
-      "title": "Exécutions de scripts MCP sans supervision",
-      "description": "Le risque évalué le plus élevé auquel un principal MCP listé dans MCP_UNATTENDED_TIER3_PRINCIPALS peut exécuter un script proposé par l'IA sans approbation humaine, jusqu'à Moyen. L'exécution doit aussi respecter les règles de la voie de scripts non supervisée pour l'organisation de l'appareil : son activation, les classes d'impact permises, les ressources protégées, le disjoncteur et la limite horaire. Au-delà du plafond, chaque exécution doit être approuvée.",
+      "title": "Exécutions de scripts MCP sans surveillance",
+      "description": "Le risque évalué le plus élevé auquel un principal MCP listé dans MCP_UNATTENDED_TIER3_PRINCIPALS peut exécuter un script proposé par l'IA sans approbation humaine, jusqu'à Moyen. L'exécution doit aussi respecter les règles de la voie de scripts sans surveillance pour l'organisation de l'appareil : son activation, les classes d'impact permises, les ressources protégées, le disjoncteur et la limite horaire. Au-delà du plafond, chaque exécution doit être approuvée.",
       "label": "Exécuter sans approbation jusqu’à",
       "options": {
         "none": "Jamais (toujours exiger une approbation)",
@@ -9324,7 +9324,7 @@
       "community": "Community",
       "pro": "Pro",
       "enterprise": "Enterprise",
-      "unlimited": "Illimité"
+      "unlimited": "Sans limite"
     },
     "columns": {
       "feature": "Fonctionnalité",
@@ -9520,7 +9520,7 @@
       "unavailable": "Utilisateur indisponible",
       "nameNotShown": "Une personne est choisie (nom non affiché)",
       "changeNeedsPartnerWide": "Modifier l’attribution par défaut exige un accès complet aux organisations du partenaire.",
-      "changeNeedsPermission": "Vous n’avez pas la permission de modifier l’attribution par défaut.",
+      "changeNeedsPermission": "Vous n’avez pas l’autorisation de modifier l’attribution par défaut.",
       "saveFailed": "Impossible d'enregistrer l'attribution de secours. Réessayez.",
       "saved": "Attribution de secours enregistrée",
       "loadFailed": "Impossible de charger l'attribution de secours."
@@ -9554,10 +9554,10 @@
     },
     "type": {
       "preference": "Préférence",
-      "standing_instruction": "Consigne permanente",
+      "standing_instruction": "Instruction permanente",
       "fact": "Fait",
       "decision": "Décision",
-      "concern_outcome": "Résultat d’une préoccupation",
+      "concern_outcome": "Issue d’une préoccupation",
       "work_summary": "Résumé du travail"
     },
     "confidenceValue": {

@@ -84,7 +84,7 @@
     "psaTicketRequested": "Billet PSA demandé",
     "failedToCreatePsaTicket": "Impossible de demander le billet PSA",
     "lifecycleLine": {
-      "text": "{{rearm}} · période de recharge {{minutes}} min ({{source}})",
+      "text": "{{rearm}} · délai de repos {{minutes}} min ({{source}})",
       "rearmNewEvidence": "Se réarme sur de nouvelles preuves",
       "rearmAfterDelay": "Se réarme après {{minutes}} min",
       "sources": {
@@ -162,7 +162,7 @@
     "summary_other": "{{count}} sur des appareils hors ligne",
     "notStaleCount_one": "{{count}} reste ouverte car l’appareil n’est plus hors ligne",
     "notStaleCount_other": "{{count}} restent ouvertes car les appareils ne sont plus hors ligne",
-    "bulkResolve": "Une alerte dont l’appareil est revenu en ligne entre-temps reste ouverte. Une condition toujours vraie au retour de l’appareil déclenche une nouvelle alerte après la période de recharge. Une alerte sur un événement ne revient que s’il se produit de nouveau."
+    "bulkResolve": "Une alerte dont l’appareil est revenu en ligne entre-temps reste ouverte. Une condition toujours vraie au retour de l’appareil déclenche une nouvelle alerte après le délai de repos. Une alerte sur un événement ne revient que s’il se produit de nouveau."
   },
   "alertFilters": {
     "category": "Alerte",
@@ -286,7 +286,7 @@
     "medium": "Moyenne",
     "low": "Faible",
     "info": "Information",
-    "cooldownOverride": "Dérogation de la période de recharge",
+    "cooldownOverride": "Dérogation du délai de repos",
     "ruleStatus": "Statut de la règle",
     "toggleTheRuleOnOrOffWithout": "Activez ou désactivez la règle sans la supprimer.",
     "summary": "Résumé",
@@ -325,7 +325,7 @@
     "noNotificationChannelsConfigured": "Aucun canal de notification configuré.",
     "createOne": "Créez-en un",
     "advancedSettings": "Paramètres avancés",
-    "cooldownPeriodMinutes": "Période de recharge (minutes)",
+    "cooldownPeriodMinutes": "Délai de repos (minutes)",
     "minimumTimeBetweenAlertsForTheSame": "Temps minimum entre les alertes pour la même condition",
     "autoResolve": "Résolution automatique",
     "automaticallyResolveWhenConditionIsNoLonger": "Résoudre automatiquement lorsque la condition n’est plus remplie",
@@ -364,7 +364,7 @@
       "all": "appareils"
     },
     "metricOption": {
-      "cpu": "Utilisation du processeur",
+      "cpu": "Utilisation du CPU",
       "ram": "Utilisation de la mémoire",
       "disk": "Utilisation du disque",
       "network": "Utilisation du réseau"
@@ -452,7 +452,7 @@
     "conditionNotMet": "Non remplie : {{condition}}",
     "noConditionsEvaluated": "Aucune condition n’a été évaluée pour cette règle.",
     "evaluatedAgainst": "Évalué par rapport à {{hostname}}",
-    "fireSuppressionNote": "Une fenêtre de maintenance active, la période de recharge, une alerte déjà ouverte ou la suppression des oscillations peuvent quand même empêcher la création d’une alerte lorsque la règle s’exécute."
+    "fireSuppressionNote": "Une fenêtre de maintenance active, le délai de repos, une alerte déjà ouverte ou la suppression des oscillations peuvent quand même empêcher la création d’une alerte lorsque la règle s’exécute."
   },
   "alertVerdict": {
     "label": {

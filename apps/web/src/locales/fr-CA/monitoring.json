@@ -147,7 +147,7 @@
       },
       "partnerWideHint": "Une organisation qui a sa propre valeur par défaut utilise celle-ci plutôt que la valeur héritée affichée ici.",
       "inheritedUnavailable": "Impossible de charger les valeurs héritées. Vous pouvez tout de même enregistrer.",
-      "windowWarning": "La fenêtre d’événements ({{window}} min) est plus courte que le temps de recharge ({{cooldown}} min). Un nouvel événement pendant le temps de recharge peut sortir de la fenêtre avant la réouverture de l’alerte."
+      "windowWarning": "La fenêtre d’événements ({{window}} min) est plus courte que le délai de repos ({{cooldown}} min). Un nouvel événement pendant le délai de repos peut sortir de la fenêtre avant la réouverture de l’alerte."
     },
     "tabs": {
       "settings": "Paramètres",
@@ -160,7 +160,7 @@
       "description": "Description",
       "kind": "Type",
       "severity": "Gravité",
-      "cooldownMinutes": "Temps de recharge (minutes)",
+      "cooldownMinutes": "Délai de repos (minutes)",
       "autoResolve": "Résoudre automatiquement lorsque la condition se rétablit",
       "deliveryMode": "Livraison",
       "channels": "Canaux",

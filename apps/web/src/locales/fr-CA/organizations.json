@@ -400,7 +400,7 @@
           "hiddenLabel": "Contrôles masqués par défaut",
           "hiddenDefault": "Valeur par défaut de Breeze (afficher tous les contrôles)",
           "hiddenCustom": "Masquer les contrôles que je choisis",
-          "frameworksLabel": "Vue par référentiel",
+          "frameworksLabel": "Vue par cadre de référence",
           "frameworksCustom": "Afficher les référentiels que je choisis",
           "showHistoryLabel": "Afficher l'historique sur 90 jours",
           "showHistoryDescription": "Un graphique du nombre de contrôles respectés au cours des 90 derniers jours.",
@@ -734,7 +734,7 @@
       "openTickets": "Billets ouverts",
       "trial": "Essai",
       "archived": "Archivées",
-      "unlinked": "Non liés",
+      "unlinked": "Non liées",
       "notHere": "La liste des organisations ne peut pas être filtrée par ceci"
     },
     "columns": { "setup": "Configuration", "account": "Données du compte", "tickets": "Billets ouverts", "integrations": "Intégrations", "order": "Ordre", "name": "Organisation", "status": "Statut", "devices": "Appareils", "sites": "Sites", "contact": "Contact principal" },
@@ -749,7 +749,7 @@
       "denied": "Vous n’avez pas accès à l’état de préparation de ces organisations.",
       "pending": "Vérification des organisations…",
       "partial": "Certaines organisations n'ont pas pu être vérifiées.",
-      "unlinked": "Non liés",
+      "unlinked": "Non liées",
       "partialMark": "Les nombres suivis d’un + ne les comptent pas."
     },
     "chips": {

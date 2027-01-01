@@ -83,8 +83,8 @@
     "reviewerDisagreements": "Désaccords du réviseur",
     "humanRejectedAfterApprove": "Refus humain, l'IA recommandait d'approuver",
     "humanApprovedAfterReject": "Approbation humaine, l'IA recommandait de rejeter",
-    "unattendedRuns": "Exécutions sans supervision",
-    "laneState": "Voie sans supervision",
+    "unattendedRuns": "Exécutions sans surveillance",
+    "laneState": "Voie sans surveillance",
     "laneOpen": "Ouverte (suspendue après des échecs de vérification répétés)",
     "laneClosed": "Fermée",
     "laneNotConfigured": "Non configurée pour cette organisation",
@@ -2000,7 +2000,7 @@
       "reasons": {
         "authorization_invalid": "L’analyse n’était plus autorisée au moment où elle devait commencer.",
         "device_org_changed": "L’appareil a été déplacé vers une autre organisation avant le début de l’analyse.",
-        "requester_authority_revoked": "La personne à l’origine de cette analyse n’a plus la permission de l’exécuter.",
+        "requester_authority_revoked": "La personne à l’origine de cette analyse n’a plus l’autorisation de l’exécuter.",
         "requester_out_of_scope": "La personne à l’origine de cette analyse n’a plus accès à cet appareil.",
         "queue_expired": "L’analyse a attendu trop longtemps avant de commencer et a été abandonnée. Lancez une nouvelle analyse.",
         "device": "L’appareil a signalé l’échec de l’analyse. Aucune raison n’a été enregistrée.",
@@ -2685,7 +2685,7 @@
     "empty": "Aucune correction trouvée.",
     "decision": {
       "approve": "Approuver",
-      "reject": "Refuser",
+      "reject": "Rejeter",
       "approveTitle": "Approuver la correction?",
       "rejectTitle": "Refuser la correction?",
       "approveMessage": "Cela met en file d'attente le contrôle CIS {{checkId}} pour exécution sur {{device}}. L'agent modifiera la configuration de l'appareil.",
@@ -3314,7 +3314,7 @@
       "submit": "Créer l’ensemble de règles"
     },
     "errors": {
-      "autoQuarantineExecuteRequired": "L’activation de la quarantaine automatique exige la permission devices:execute, car elle déplace des fichiers sur chaque appareil qui effectue des analyses avec cet ensemble.",
+      "autoQuarantineExecuteRequired": "L’activation de la quarantaine automatique exige l’autorisation devices:execute, car elle déplace des fichiers sur chaque appareil qui effectue des analyses avec cet ensemble.",
       "iocBatchAlreadyImported": "Ces IOC ont déjà été importés dans cet ensemble.",
       "iocRuleNameTaken": "Une règle portant le même nom généré mais un contenu différent existe déjà dans cet ensemble. Renommez-la ou supprimez-la, puis importez de nouveau.",
       "iocTooManyRules": "Cette importation porterait l’ensemble au-delà de {{max}} règles. Importez dans un autre ensemble.",
@@ -3401,7 +3401,7 @@
       "readOnlyBuiltin": "L’ensemble de règles intégré est en lecture seule. Ses règles sont mises à jour avec les versions de Breeze.",
       "readOnlyPermission": "Vous n’avez pas l’autorisation de modifier les ensembles de règles.",
       "readOnlyPartnerWide": "Cet ensemble de règles vise toutes les organisations. Vous n’avez pas l’accès requis pour le modifier.",
-      "rulesNeedExecute": "La quarantaine automatique est activée pour cet ensemble de règles. La modification de ses règles exige la permission devices:execute.",
+      "rulesNeedExecute": "La quarantaine automatique est activée pour cet ensemble de règles. La modification de ses règles exige l’autorisation devices:execute.",
       "refreshFailed": "La modification a été envoyée, mais l’ensemble de règles n’a pas pu être rechargé. L’affichage n’est peut-être pas à jour."
     },
     "dialog": {

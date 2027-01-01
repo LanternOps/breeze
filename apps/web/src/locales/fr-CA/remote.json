@@ -274,7 +274,7 @@
     "cancelledUploadNote": "Le téléversement s’est arrêté dans ce navigateur. Si la commande d’écriture a déjà atteint l’appareil, le fichier peut toujours y être enregistré.",
     "copyTo": "Copier vers",
     "disk": {
-      "title": "Nettoyage du disque",
+      "title": "Nettoyage de disque",
       "openTab": "Ouvrir le nettoyage du disque",
       "openHint": "Analysez, prévisualisez et récupérez de l’espace disque depuis l’onglet Nettoyage du disque de cet appareil."
     },
@@ -525,7 +525,7 @@
     "notExact": "Lecture inexacte",
     "notExactReason": "Cette valeur n'a pas pu être lue exactement et ne peut donc pas être modifiée ici. L'enregistrer la changerait.",
     "lineBreaksReason": "Cette valeur contient des sauts de ligne ou des lignes vides que cette fenêtre ne peut pas conserver; elle n’est donc pas modifiable ici. L’enregistrer la changerait.",
-    "readOnlyReason": "Vous pouvez consulter le Registre, mais pas le modifier : les modifications s'exécutent avec les droits de l'agent Breeze et exigent donc la permission d'exécuter des scripts (scripts.execute). Demandez-la à un administrateur.",
+    "readOnlyReason": "Vous pouvez consulter le Registre, mais pas le modifier : les modifications s'exécutent avec les droits de l'agent Breeze et exigent donc l'autorisation d'exécuter des scripts (scripts.execute). Demandez-la à un administrateur.",
     "keysTruncated_one": "L'appareil n'a listé que {{count}} clé. Il y en a d'autres.",
     "keysTruncated_other": "L'appareil n'a listé que les {{count}} premières clés. Il y en a d'autres.",
     "valuesTruncated_one": "L'appareil n'a listé que {{count}} valeur. Cette clé en contient d'autres.",
@@ -568,7 +568,7 @@
     "deviceOfflineTitle": "L’appareil est hors ligne",
     "errorTitle": "Impossible d’ouvrir le gestionnaire de fichiers",
     "errors": {
-      "deviceNotFound": "Appareil non trouvé",
+      "deviceNotFound": "Appareil introuvable",
       "fetchDevice": "Impossible de récupérer l’appareil",
       "generic": "Une erreur s’est produite"
     },
@@ -617,7 +617,7 @@
     "deviceNotFoundTitle": "Appareil introuvable",
     "errorTitle": "Impossible d’ouvrir le terminal",
     "errors": {
-      "deviceNotFound": "Appareil non trouvé",
+      "deviceNotFound": "Appareil introuvable",
       "fetchDevice": "Impossible de récupérer l’appareil",
       "generic": "Une erreur s’est produite"
     },
@@ -665,7 +665,7 @@
     "policyDisabledNamed": "La politique de configuration « {{name}} » a désactivé les outils système à distance.",
     "policyDisabledTitle": "Les outils à distance sont désactivés pour cet appareil",
     "tabs": {
-      "eventlog": "Journal des événements",
+      "eventlog": "Journal d'événements",
       "files": "Navigateur de fichiers",
       "processes": "Processus",
       "registry": "Registre",
@@ -745,9 +745,9 @@
       "logon": "À l’ouverture de session",
       "idle": "En cas d’inactivité",
       "time": "Une fois",
-      "daily": "Tous les jours",
-      "weekly": "Toutes les semaines",
-      "monthly": "Tous les mois",
+      "daily": "Quotidien",
+      "weekly": "Hebdomadaire",
+      "monthly": "Mensuel",
       "event": "Lors d’un événement",
       "sessionChange": "Au changement d’une session utilisateur",
       "schedule": "Selon une planification"

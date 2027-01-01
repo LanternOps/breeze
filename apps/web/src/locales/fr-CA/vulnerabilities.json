@@ -331,9 +331,9 @@
     "stats": {
       "critical": {
         "label": "Critiques ouverts",
-        "detail": "{{count}} constats ouverts de sévérité critique",
-        "detail_one": "{{count}} constat ouvert de sévérité critique",
-        "detail_other": "{{count}} constats ouverts de sévérité critique"
+        "detail": "{{count}} constats ouverts de gravité critique",
+        "detail_one": "{{count}} constat ouvert de gravité critique",
+        "detail_other": "{{count}} constats ouverts de gravité critique"
       },
       "label": "Totaux des vulnérabilités",
       "loadFailed": "Impossible de charger les totaux des vulnérabilités.",
@@ -376,7 +376,7 @@
       "risk": "Risque",
       "epss": "EPSS",
       "patch": "Correctif",
-      "affectedDevices": "Appareils affectés",
+      "affectedDevices": "Appareils touchés",
       "kev": "KEV",
       "knownExploited": "Exploitation connue"
     },

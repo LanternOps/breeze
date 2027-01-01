@@ -2,7 +2,7 @@
   "button": "Planifier…",
   "buttonFor": "Planifier {{script}}…",
   "block": {
-    "no_permission": "La planification nécessite la permission de modifier les automatisations.",
+    "no_permission": "La planification nécessite l’autorisation de modifier les automatisations.",
     "several_owners": "Une planification appartient à une seule organisation. Choisissez des appareils d’une même organisation ou un groupe d’appareils à l’échelle du partenaire.",
     "devices_unavailable": "Certains appareils appartiennent à une autre organisation ou ne sont plus disponibles. Choisissez de nouveau les appareils.",
     "partner_forbidden": "Seules les personnes qui gèrent les éléments à l’échelle du partenaire peuvent planifier sur ce groupe.",

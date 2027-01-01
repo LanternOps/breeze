@@ -568,8 +568,8 @@
       "abortPlan": "Impossible d’interrompre le plan.",
       "pause": "Impossible de mettre l’IA en pause.",
       "interrupt": "Impossible d’interrompre la réponse.",
-      "flag": "Impossible de signaler la conversation.",
-      "unflag": "Impossible de retirer le signalement de la conversation."
+      "flag": "Impossible de signaler la session.",
+      "unflag": "Impossible de retirer le signalement de la session."
     },
     "createTicket": "Créer un billet",
     "dismiss": "Fermer",
@@ -623,7 +623,7 @@
     "findings": "Constats du réviseur",
     "blastRadius": "Portée de l'impact (à titre indicatif)",
     "touches": "Éléments touchés",
-    "devices": "Appareils visés",
+    "devices": "Appareils ciblés",
     "showCode": "Afficher le script",
     "hideCode": "Masquer le script",
     "acknowledgeTitle": "Reconnaître les motifs dangereux",

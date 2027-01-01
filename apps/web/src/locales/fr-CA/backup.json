@@ -1540,7 +1540,7 @@
     "smbUnsupported": "SMB (non pris en charge)"
   },
   "dRDashboard": {
-    "loadingDisasterRecovery": "Chargement de la récupération après sinistre...",
+    "loadingDisasterRecovery": "Chargement de la reprise après sinistre...",
     "disasterRecovery": "Reprise après sinistre",
     "buildRecoveryPlansLaunchRehearsalsAndTrackLive": "Élaborez des plans de récupération, lancez les répétitions et suivez l’avancement des exécutions en direct.",
     "earlyAccess": "L’orchestration de la reprise après sinistre est en accès anticipé. Les plans, les groupes de récupération et les répétitions fonctionnent, mais mettez-les à l’essai de façon approfondie hors production avant de compter sur eux lors d’un vrai sinistre.",
@@ -1879,9 +1879,9 @@
     "pathsLabel": "Chemins",
     "pathsPlaceholder": "C:\\Users ou /home ou /etc",
     "noPaths": "Aucun chemin configuré pour l'instant.",
-    "excludesLabel": "Modèles d'exclusion",
+    "excludesLabel": "Motifs d'exclusion",
     "excludesPlaceholder": "*.tmp ou logs/**",
-    "noExcludes": "Aucun modèle d'exclusion configuré.",
+    "noExcludes": "Aucun motif d'exclusion configuré.",
     "systemStateDesc": "Capture le registre, les fichiers de démarrage et les composants système (Windows).",
     "includeSystemStateLabel": "Inclure l'état du système",
     "includeSystemStateDesc": "Registre, fichiers de démarrage et composants système.",
@@ -2215,13 +2215,13 @@
   },
   "failureCause": {
     "storage_access_denied": {
-      "hint": "La destination de sauvegarde a refusé la requête. Vérifiez que la clé d’accès est valide et permet l’écriture, la politique du compartiment et l’état du compte de stockage, puis lancez « Tester la connexion »."
+      "hint": "La destination de sauvegarde a refusé la requête. Vérifiez que la clé d’accès est valide et permet l’écriture, la politique du bucket et l’état du compte de stockage, puis lancez « Tester la connexion »."
     },
     "storage_cap_exceeded": {
       "hint": "Le fournisseur de stockage a refusé la requête parce qu’un plafond ou un quota du compte a été atteint. Augmentez le plafond ou libérez de l’espace chez le fournisseur. Les plafonds quotidiens se réinitialisent automatiquement."
     },
     "storage_not_found": {
-      "hint": "La destination de sauvegarde indique que le compartiment ou ses objets sont introuvables. Vérifiez que le compartiment existe toujours et qu’aucune règle de cycle de vie ne supprime les données de sauvegarde."
+      "hint": "La destination de sauvegarde indique que le bucket ou ses objets sont introuvables. Vérifiez que le bucket existe toujours et qu’aucune règle de cycle de vie ne supprime les données de sauvegarde."
     },
     "storage_clock_skew": {
       "hint": "La destination de sauvegarde a rejeté l’heure de la requête, ce qui indique couramment une horloge très décalée. Vérifiez la date et l’heure de l’appareil."
@@ -2254,7 +2254,7 @@
     },
     "destination": {
       "title": "{{name}} : la dernière sauvegarde a échoué sur {{failing}} appareils sur {{total}}",
-      "refusing": "La destination de sauvegarde refuse les requêtes ou indique que le compartiment ou ses objets sont manquants. Vérifiez que la clé d’accès est valide et permet l’écriture, que le compartiment existe toujours, ainsi que sa politique et ses règles de cycle de vie. Testez ensuite la connexion.",
+      "refusing": "La destination de sauvegarde refuse les requêtes ou indique que le bucket ou ses objets sont manquants. Vérifiez que la clé d’accès est valide et permet l’écriture, que le bucket existe toujours, ainsi que sa politique et ses règles de cycle de vie. Testez ensuite la connexion.",
       "link": "Ouvrir les profils de sauvegarde pour tester la connexion"
     }
   },

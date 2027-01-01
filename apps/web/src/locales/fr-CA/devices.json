@@ -287,7 +287,7 @@
     "type_scheduled_task": "Tâche planifiée",
     "type_user_account": "Compte utilisateur",
     "type_hardware": "Matériel",
-    "type_os_version": "Version du SE",
+    "type_os_version": "Version du système d'exploitation",
     "action_added": "Ajouté",
     "action_removed": "Supprimé",
     "action_modified": "Modifié",
@@ -941,7 +941,7 @@
     "details": "Détails",
     "osNetworkAndSystemDetails": "Détails du système d’exploitation, réseau et système",
     "linkedProfiles": "Profils liés",
-    "multiBootOsProfilesLinkedTo": "Profils d’OS multi-démarrage liés à cette machine",
+    "multiBootOsProfilesLinkedTo": "Profils d’OS à démarrage multiple liés à cette machine",
     "performance": "Performances",
     "cpuRamAndDiskUsageOver": "Utilisation du CPU, de la RAM et du disque au fil du temps",
     "alerts": "Alertes",
@@ -950,7 +950,7 @@
     "metricAnomalySignalsForThisDevice": "Signaux d’anomalie métrique pour cet appareil",
     "tickets": "Billets",
     "ticketsLinkedToThisDevice": "Billets liés à cet appareil",
-    "eventLog": "Journal des événements",
+    "eventLog": "Journal d'événements",
     "windowsMacosSystemEventLogs": "Journaux d’événements système Windows/macOS",
     "monitoring": "Surveillance",
     "serviceProcessWatchResultsFromConfiguration": "Résultats de surveillance service/processus issus des Politiques de configuration",
@@ -971,7 +971,7 @@
     "config": "Politiques appliquées",
     "resolvedConfigurationFromAllAssignedPolicies": "Configuration résolue à partir de toutes les politiques attribuées",
     "security": "Sécurité",
-    "playbooks": "Procédures",
+    "playbooks": "Playbooks",
     "automatedRemediationPlaybookRuns": "Exécutions automatisées de playbooks de correction",
     "activities": "Activités",
     "auditLogForThisDevice": "Journal d’audit pour cet appareil",
@@ -981,7 +981,7 @@
     "historicalPublicAndPrivateIpAddresses": "Historique des adresses IP publiques et privées",
     "changeHistory": "Historique des Modifications",
     "changeHistoryTitle": "Modifications de configuration et d’inventaire suivies pour cet appareil",
-    "diskCleanup": "Nettoyage des disques",
+    "diskCleanup": "Nettoyage de disque",
     "diskUsageAnalysisAndCleanup": "Analyse de l’utilisation du disque et nettoyage",
     "bootPerf": "Performances de démarrage",
     "systemRestore": "Restauration du système",
@@ -1001,12 +1001,12 @@
     "restartPostponedTooltip": "Nombre de fois où la personne qui utilise cet appareil a reporté le redémarrage, sur le nombre autorisé par la politique.",
     "restartCannotBePostponed": "Ne peut pas être reporté",
     "restartSourcePatchJob": "Demandé par une installation de correctifs",
-    "restartSourceMaintenanceWindow": "Demandé par une plage de maintenance",
+    "restartSourceMaintenanceWindow": "Demandé par une fenêtre de maintenance",
     "restartSourceOemUpdates": "Demandé par une exécution de mises à jour du fabricant",
     "restartSourceManual": "Demandé par un technicien",
     "restartSourceUnknown": "Redémarrage prévu",
     "uptime": "Temps de fonctionnement",
-    "lastSeen": "Dernière apparition",
+    "lastSeen": "Dernière activité",
     "loggedInUser": "Utilisateur connecté",
     "networkAsset": "Actif réseau",
     "networkAssets": "Actifs réseau",
@@ -1018,7 +1018,7 @@
       "inventory": "Inventaire",
       "management": "Gestion",
       "history": "Historique et réseau",
-      "extensions": "Modules complémentaires"
+      "extensions": "Modules d'extension"
     },
     "workloads": "Charges de travail",
     "workloadsTitle": "Conteneurs et machines virtuelles sur cet hôte",
@@ -1290,7 +1290,7 @@
       "exclusions": "Exclusions",
       "maxFileSizeMb": "Taille maximale des fichiers (Mo)",
       "scanTimeoutMinutes": "Délai maximal de l’analyse (minutes)",
-      "ruleSetIds": "Jeux de règles",
+      "ruleSetIds": "Ensembles de règles",
       "hpCmslEnabled": "HP CMSL activé",
       "rules": "Règles",
       "enforcementLevel": "Niveau d’application",
@@ -1396,7 +1396,7 @@
     "volumesLoading": "Chargement des volumes...",
     "volumesEmpty": "Aucun volume analysable signalé pour cet appareil.",
     "failedToFetchVolumes": "Impossible de récupérer les volumes",
-    "volumeOsBadge": "SE",
+    "volumeOsBadge": "OS",
     "volumeUsedOfTotal": "{{used}} sur {{total}} utilisés",
     "volumeCapacityUnknown": "Capacité inconnue",
     "volumeNeverScanned": "Jamais analysé",
@@ -2022,14 +2022,14 @@
     "couldNotLoadLinkedProfiles": "Impossible de charger les profils liés.",
     "retry": "Réessayer",
     "notPartOfALinkedGroup": "Ne fait pas partie d’un groupe lié",
-    "multiBootMachinesRunASeparate": "Les machines multi-démarrage exécutent un agent Breeze séparé par système d’exploitation, de sorte que le même matériel apparaît sous forme de plusieurs appareils. Sélectionnez cet appareil et ses autres profils de démarrage dans la liste des appareils, puis choisissez",
-    "linkAsMultiBoot": "Lier en multiamorçage",
+    "multiBootMachinesRunASeparate": "Les machines à démarrage multiple exécutent un agent Breeze séparé par système d’exploitation, de sorte que le même matériel apparaît sous forme de plusieurs appareils. Sélectionnez cet appareil et ses autres profils de démarrage dans la liste des appareils, puis choisissez",
+    "linkAsMultiBoot": "Lier en démarrage multiple",
     "toGroupThemWhenOnlyOne": "pour les regrouper. Lorsqu’un seul profil est en ligne, les profils associés qui doivent être hors ligne apparaissent sous celui-ci dans la liste des appareils. Chaque appareil reste un terminal entièrement géré avec son propre inventaire et son historique.",
     "profiles": "profils",
     "guests_one": "{{count}} invité",
     "guests_other": "{{count}} invités",
     "unlinkThisDevice": "Dissocier cet appareil",
-    "removeLink": "Supprimer le lien",
+    "removeLink": "Retirer le lien",
     "vmHostTitle": "Hôte de VM + invités",
     "multibootTitle": "Profils de démarrage liés",
     "confirmUnlink": {
@@ -2049,7 +2049,7 @@
     "confirmDissolve": {
       "title": "Supprimer ce lien ?",
       "message": "Cela dégroupe les {{count}} appareils liés. Chacun reste un terminal entièrement géré, avec son propre inventaire et son historique — seul le regroupement est supprimé. Vous pourrez les relier ultérieurement depuis la liste des appareils.",
-      "confirm": "Supprimer le lien"
+      "confirm": "Retirer le lien"
     },
     "addMember": {
       "addGuest": "Ajouter une VM invitée",
@@ -2237,7 +2237,7 @@
     "loadingManagementPosture": "Chargement de l’état de gestion...",
     "retry": "Réessayer",
     "noManagementData": "Aucune donnée de gestion",
-    "theAgentHasnTReportedManagement": "L’agent n’a pas encore signalé l’état de gestion de cet appareil. Les données sont recueillies automatiquement pendant les cycles de pulsation.",
+    "theAgentHasnTReportedManagement": "L’agent n’a pas encore signalé l’état de gestion de cet appareil. Les données sont recueillies automatiquement pendant les envois du signal de vie.",
     "identityDirectoryStatus": "Identité et statut de l’annuaire",
     "refresh": "Actualiser",
     "azureAdEntraIdJoined": "Joint à Azure AD / Entra ID",
@@ -2284,7 +2284,7 @@
     "restartFailed": "échec du redémarrage",
     "status": {
       "error": "Erreur",
-      "notFound": "Non trouvé",
+      "notFound": "Introuvable",
       "running": "En cours",
       "stopped": "Arrêté"
     },
@@ -2521,10 +2521,10 @@
     "loading": "Chargement des graphiques de performance...",
     "loadError": "Impossible de charger les données de performance.",
     "metrics": {
-      "cpu": "Processeur",
+      "cpu": "CPU",
       "disk": "Disque",
       "download": "Télécharger",
-      "ram": "Mémoire vive",
+      "ram": "RAM",
       "readThroughput": "Débit de lecture",
       "upload": "Téléverser",
       "writeThroughput": "Débit d’écriture"
@@ -2628,14 +2628,14 @@
   },
   "devicePlaybookHistory": {
     "duration": "Durée : {{duration}}",
-    "empty": "Aucune exécution de procédure automatisée n’a été trouvée pour cet appareil.",
-    "newestShown": "Les {{count}} exécutions de procédures automatisées les plus récentes sont affichées. Il y en a d’autres.",
-    "emptyHelp": "Les procédures automatisées peuvent être déclenchées via Breeze AI pour automatiser les tâches de correction.",
-    "loadFailed": "Impossible de charger l’historique des procédures automatisées",
+    "empty": "Aucune exécution de playbook n’a été trouvée pour cet appareil.",
+    "newestShown": "Les {{count}} exécutions de playbooks les plus récentes sont affichées. Il y en a d’autres.",
+    "emptyHelp": "Les playbooks peuvent être déclenchés via Breeze AI pour automatiser les tâches de correction.",
+    "loadFailed": "Impossible de charger l’historique des playbooks",
     "noStepResults": "Aucun résultat d’étape enregistré.",
     "rollbackExecuted": "Le retour en arrière a été exécuté",
     "status": {
-      "cancelled": "Annulé",
+      "cancelled": "Annulée",
       "completed": "Terminée",
       "failed": "Échec",
       "pending": "En attente",
@@ -2648,12 +2648,12 @@
       "failed": "Échec",
       "pending": "En attente",
       "running": "En cours",
-      "skipped": "Ignoré"
+      "skipped": "Ignorée"
     },
     "steps": "Étapes",
-    "title": "Historique des procédures automatisées",
-    "triggeredBy": "Déclenché par : {{user}}",
-    "unknownPlaybook": "Procédure automatisée inconnue"
+    "title": "Historique des playbooks",
+    "triggeredBy": "Déclenchée par : {{user}}",
+    "unknownPlaybook": "Playbook inconnu"
   },
   "deviceReliabilityPanel": {
     "askAi": "Interroger l’IA sur la fiabilité",
@@ -3138,7 +3138,7 @@
       "scriptOutcomeNotKnown": "Le serveur n’a pas répondu; on ne sait donc pas si le script a été mis en file d’attente. La liste des exécutions du script l’indique.",
       "scriptOutcomeNotKnownDevices": "Le serveur n’a pas répondu; on ne sait donc pas sur combien des {{devices}} appareils le script a été mis en file d’attente. La liste des exécutions du script l’indique.",
       "openScriptRuns": "Ouvrir la liste des exécutions",
-      "scriptNotPermitted": "Vous n’avez pas la permission d’exécuter des scripts.",
+      "scriptNotPermitted": "Vous n’avez pas l’autorisation d’exécuter des scripts.",
       "scriptQueuedMany": "Script « {{script}} » mis en file d'attente pour {{count}} appareils",
       "scriptQueuedOne": "Script « {{script}} » mis en file d'attente pour {{hostname}}",
       "selectDeviceForScript": "Sélectionnez au moins un appareil pour exécuter un script",
@@ -3426,9 +3426,9 @@
   "macOSPermissionsBanner": {
     "configuringDescription": "macOS demandera l’autorisation pour l’enregistrement d’écran et l’accessibilité sur cet appareil. Si les invites ont été ignorées, accordez ces permissions dans les paramètres système > Confidentialité et sécurité.",
     "fullDiskAccess": "Accès complet au disque",
-    "fullDiskAccessDescription": "L’accès complet au disque doit être accordé dans les paramètres système > Confidentialité et sécurité > Accès complet au disque. Les administrateurs de parc peuvent accorder automatiquement l’accès complet au disque et l’accessibilité au moyen d’un profil PPPC MDM — consultez la page des permissions macOS dans la documentation.",
+    "fullDiskAccessDescription": "L’accès complet au disque doit être accordé dans les paramètres système > Confidentialité et sécurité > Accès complet au disque. Les administrateurs de parc peuvent accorder automatiquement l’accès complet au disque et l’accessibilité au moyen d’un profil PPPC MDM — consultez la page des autorisations macOS dans la documentation.",
     "fullDiskAccessRequired": "Accès complet au disque requis",
-    "permissionsConfiguring": "Permissions en attente d’approbation",
+    "permissionsConfiguring": "Autorisations en attente d’approbation",
     "remoteDesktop": "Bureau à distance",
     "remoteDesktopDescription": "L’autorisation Bureau à distance de macOS est manquante. L’accès au bureau à partir de la fenêtre d’ouverture de session restera indisponible tant qu’elle n’aura pas été accordée.",
     "remoteDesktopRequired": "Autorisation de bureau à distance requise"
@@ -3447,7 +3447,7 @@
     "states": {
       "autoManaged": "En attente",
       "granted": "Accordée",
-      "missing": "Manquants",
+      "missing": "Manquante",
       "unknown": "Inconnu"
     },
     "title": "Autorisations macOS"
@@ -3520,7 +3520,7 @@
     "currencyMismatchHeading": "Travail non facturé dans une autre devise",
     "currencyMismatchDetail": "{{sourceCurrency}} → {{targetCurrency}} : {{timeEntries}} entrées de temps non facturées et {{parts}} pièces non facturées conservent leur devise d'origine après le déplacement.",
     "currencyMismatchAccept": "Je comprends – déplacer l'appareil et conserver ces lignes dans leur devise d'origine",
-    "currencyMismatchNoPermission": "Cette acceptation exige la permission d'écriture des factures. Demandez à un administrateur de facturation de facturer ou de régler le travail en suspens d'abord.",
+    "currencyMismatchNoPermission": "Cette acceptation exige l'autorisation d'écriture des factures. Demandez à un administrateur de facturation de facturer ou de régler le travail en suspens d'abord.",
     "policyAssignmentsHeading": "Politiques de configuration retirées de cet appareil",
     "policyAssignmentsDetail": "Ces politiques sont attribuées directement à cet appareil et ne peuvent pas s'appliquer dans la nouvelle organisation. Le déplacement retire ces attributions. Les politiques elles-mêmes ne changent pas.",
     "stepUpHeading": "Confirmez votre identité",
@@ -3651,7 +3651,7 @@
     "sections": {
       "discovery": "Découverte",
       "identity": "Identité",
-      "monitoringStatus": "Statut de surveillance",
+      "monitoringStatus": "État de la surveillance",
       "openPorts": "Ports ouverts",
       "snmpData": "Données SNMP",
       "reachability": "Joignabilité",
@@ -5112,7 +5112,7 @@
     "errors": {
       "send_failed": "Le message n'a pas pu être envoyé. Réessayez.",
       "agent_unsupported": "L'agent de cet appareil ne prend pas encore en charge les messages.",
-      "no_permission": "Vous n'avez pas la permission d'envoyer des messages à cet appareil.",
+      "no_permission": "Vous n'avez pas l'autorisation d'envoyer des messages à cet appareil.",
       "offline_rejected": "L'appareil est hors ligne et le message n'a pas été mis en file.",
       "rate_limited": "Trop de messages envoyés récemment. Réessayez plus tard.",
       "cap_exceeded": "Cet envoi dépasse la limite autorisée.",
@@ -5994,7 +5994,7 @@
       "addToGroup": "Ajouter au groupe",
       "removeFromGroup": "Retirer du groupe",
       "wake": "Réveiller",
-      "linkMultiboot": "Lier en multiamorçage",
+      "linkMultiboot": "Lier en démarrage multiple",
       "linkVmHost": "Lier comme hôte de VM et invités",
       "decommission": "Retirer",
       "deleteManual": "Supprimer l’actif manuel",
@@ -6097,14 +6097,14 @@
       "expectedOffline": "Attendu hors ligne",
       "lastSeen": "Dernière activité : {{time}}",
       "agentVersion": "Version de l’agent {{version}}",
-      "allOffline": "Profil multi-démarrage lié — tous les profils de démarrage que vous pouvez voir pour cette machine sont hors ligne.",
+      "allOffline": "Profil à démarrage multiple lié — tous les profils de démarrage que vous pouvez voir pour cette machine sont hors ligne.",
       "profileOf": "Profil de démarrage lié de {{name}}",
       "show_one": "Afficher le profil de {{name}} attendu hors ligne",
       "show_other": "Afficher les {{count}} profils de {{name}} attendus hors ligne",
       "hide_one": "Replier le profil de {{name}} attendu hors ligne",
       "hide_other": "Replier les {{count}} profils de {{name}} attendus hors ligne",
-      "leadTitle_one": "Machine multi-démarrage : {{count}} profil attendu hors ligne sur cette page",
-      "leadTitle_other": "Machine multi-démarrage : {{count}} profils attendus hors ligne sur cette page"
+      "leadTitle_one": "Machine à démarrage multiple : {{count}} profil attendu hors ligne sur cette page",
+      "leadTitle_other": "Machine à démarrage multiple : {{count}} profils attendus hors ligne sur cette page"
     }
   },
   "admissions": {
@@ -6298,7 +6298,7 @@
     },
     "logHint": {
       "windows": {
-        "security": "Journal des événements de sécurité de Windows (échecs de connexion, changements de privilèges)",
+        "security": "Journal des événements Windows Security (échecs de connexion, changements de privilèges)",
         "hardware": "Journal système (erreurs de disque, de pilote et WHEA)",
         "application": "Journal des applications (plantages, exceptions .NET, WER)",
         "system": "Événements d’alimentation (arrêt, redémarrage, démarrage)"
@@ -6444,8 +6444,8 @@
     "linked": {
       "unlinked": "Appareil dissocié",
       "unlinkFailed": "Impossible de dissocier cet appareil",
-      "removed": "Lien supprimé",
-      "removeFailed": "Impossible de supprimer le lien",
+      "removed": "Lien retiré",
+      "removeFailed": "Impossible de retirer le lien",
       "vmHostHint": "Pour un hôte de virtualisation et ses machines virtuelles, choisissez plutôt « {{action}} » : les invités s’affichent sous la ligne du serveur hôte dans la liste des appareils et restent des terminaux entièrement gérés."
     },
     "waitsWhileOffline": "L’appareil est hors ligne. L’opération ne s’exécute que si l’appareil revient en ligne à temps ; ensuite, elle expire et ne s’exécute jamais.",

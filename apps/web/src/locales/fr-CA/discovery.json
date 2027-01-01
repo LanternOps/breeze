@@ -100,11 +100,11 @@
       "cancelled": "Analyse de « {{name}} » annulée"
     },
     "status": {
-      "scheduled": "Planifié",
+      "scheduled": "Planifiée",
       "running": "En cours",
       "completed": "Terminée",
       "failed": "Échec",
-      "cancelled": "Annulé",
+      "cancelled": "Annulée",
       "pending": "En attente"
     },
     "title": "Tâches de découverte",

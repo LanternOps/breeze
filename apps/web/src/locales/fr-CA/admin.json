@@ -11,7 +11,7 @@
         "gone": "Votre décision n'a pas été enregistrée : cette demande n'existe plus."
       },
       "unauthorized": {
-        "description": "Vous n’avez pas la permission de consulter cette demande."
+        "description": "Vous n’avez pas l’autorisation de consulter cette demande."
       },
       "header": {
         "title": "Demande de suppression de compte",
@@ -329,7 +329,7 @@
       },
       "unauthorized": {
         "title": "Interdit",
-        "description": "Vous n’avez pas la permission de gérer cet utilisateur. Assurez-vous d’être connecté en tant qu’administrateur d’une organisation ou d’un partenaire et que cet utilisateur est dans votre locataire."
+        "description": "Vous n’avez pas l’autorisation de gérer cet utilisateur. Assurez-vous d’être connecté en tant qu’administrateur d’une organisation ou d’un partenaire et que cet utilisateur est dans votre locataire."
       },
       "description": {
         "prefix": "Appareils mobiles jumelés par",
@@ -493,17 +493,17 @@
     },
     "aiKillSwitch": {
       "title": "Coupe-circuit IA",
-      "description": "Arrêt d'urgence à l'échelle de la plateforme pour l'activité non supervisée des agents IA. Le basculer affecte tous les partenaires à la fois — il s'agit d'une opération de plateforme, pas d'un paramètre par locataire.",
+      "description": "Arrêt d'urgence à l'échelle de la plateforme pour l'activité sans surveillance des agents IA. Le basculer affecte tous les partenaires à la fois — il s'agit d'une opération de plateforme, pas d'un paramètre par locataire.",
       "refresh": "Actualiser",
       "loading": "Chargement de l'état du coupe-circuit…",
-      "impactNote": "Activer le coupe-circuit arrête les actions IA non supervisées pour tous les partenaires en environ 5 secondes. Les actions déjà en cours ne sont pas interrompues.",
+      "impactNote": "Activer le coupe-circuit arrête les actions IA sans surveillance pour tous les partenaires en environ 5 secondes. Les actions déjà en cours ne sont pas interrompues.",
       "platformAdmin": {
         "title": "Accès administrateur de plateforme requis",
         "description": "Le coupe-circuit IA est un contrôle à l'échelle de la plateforme géré par les administrateurs de plateforme Breeze. Votre compte ne peut pas le consulter ni le modifier."
       },
       "status": {
-        "active": "Actions IA non supervisées actives",
-        "killed": "Actions IA non supervisées arrêtées"
+        "active": "Actions IA sans surveillance actives",
+        "killed": "Actions IA sans surveillance arrêtées"
       },
       "fields": {
         "epoch": "Époque",
@@ -518,9 +518,9 @@
       },
       "confirm": {
         "killTitle": "Arrêter les actions IA à l'échelle de la plateforme ?",
-        "killDescription": "Cela arrête immédiatement l'activité non supervisée des agents IA pour tous les partenaires sur Breeze. À utiliser uniquement en cas d'incident actif.",
+        "killDescription": "Cela arrête immédiatement l'activité sans surveillance des agents IA pour tous les partenaires sur Breeze. À utiliser uniquement en cas d'incident actif.",
         "restoreTitle": "Restaurer les actions IA ?",
-        "restoreDescription": "Cela réactive l'activité non supervisée des agents IA pour tous les partenaires sur Breeze.",
+        "restoreDescription": "Cela réactive l'activité sans surveillance des agents IA pour tous les partenaires sur Breeze.",
         "reasonLabel": "Motif (obligatoire, pour le journal d'audit)",
         "reasonPlaceholder": "Décrivez l'incident ou le motif de ce changement…",
         "killSubmit": "Arrêter les actions IA",
@@ -1232,7 +1232,7 @@
       "ai_credit_debit": "Débit de crédits IA",
       "ai_data_policies": "Politiques de données IA",
       "ai_execution": "Exécution IA",
-      "ai_kill_state": "Arrêt d'urgence de l'IA",
+      "ai_kill_state": "Coupe-circuit IA",
       "ai_memory_blocks": "Mémoire IA",
       "ai_operator_task": "Tâche de l'opérateur IA",
       "ai_platform_model": "Modèle de plateforme IA",
@@ -1251,7 +1251,7 @@
       "api_key": "Clé API",
       "api_process": "Processus de l’API",
       "approval_request": "Demande d'approbation",
-      "asset_checkout": "Sortie d'actif",
+      "asset_checkout": "Emprunt d'actif",
       "audit_baseline": "Référence d'audit",
       "audit_baseline_apply_approval": "Approbation de la référence d'audit",
       "audit_log": "Journal d'audit",
@@ -1330,7 +1330,7 @@
       "enrollment_key": "Clé d'inscription",
       "escalation_policy": "Politique d'escalade",
       "fix_instructions": "Instructions de correction",
-      "fix_memory": "Mémoire de corrections",
+      "fix_memory": "Mémoire des correctifs",
       "fleet_finding": "Constat du parc",
       "flow": "Flux",
       "flow_automation_conversion": "Conversion d'automatisation en flux",
@@ -1544,7 +1544,7 @@
       "title": "Filtres d’audit",
       "description": "Affinez les entrées d’audit par utilisateur, action et ressource.",
       "dateRange": "Plage de dates",
-      "start": "Démarrer",
+      "start": "Début",
       "end": "Fin",
       "user": "Utilisateur",
       "searchUsers": "Rechercher des utilisateurs",

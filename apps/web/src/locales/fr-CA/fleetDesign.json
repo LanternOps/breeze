@@ -161,7 +161,7 @@
     "site_restricted": "Les comptes restreints à un site ne peuvent ni appliquer ni annuler une conception de parc.",
     "no_designer_agent": "Aucun agent concepteur n'est configuré pour cette organisation.",
     "not_found": "Cette conception de parc est introuvable.",
-    "scripts_write_required": "La création de scripts nécessite la permission d'écriture Scripts. Désélectionnez les scripts proposés ou demandez à un administrateur."
+    "scripts_write_required": "La création de scripts nécessite l'autorisation d'écriture Scripts. Désélectionnez les scripts proposés ou demandez à un administrateur."
   },
   "reasons": {
     "notInDesign": "ne fait pas partie de cette conception",
@@ -191,7 +191,7 @@
       "changed": "Modifié"
     },
     "columns": {
-      "drift": "Dérive",
+      "drift": "Écart",
       "kind": "Type",
       "item": "Élément",
       "scope": "Fonction / politique",
@@ -206,7 +206,7 @@
     "fields": {
       "enabled": "Activé",
       "severity": "Gravité",
-      "cooldownMinutes": "Temps de recharge (minutes)"
+      "cooldownMinutes": "Délai de repos (minutes)"
     },
     "values": {
       "on": "Oui",

@@ -458,7 +458,7 @@
       "ariaLabel": "Types de tâches",
       "all": "Toutes",
       "scheduled": "Planifiées",
-      "on-demand": "Sur demande",
+      "on-demand": "À la demande",
       "webhooks": "Webhooks",
       "event-rules": "Flux d'alertes"
     },
@@ -1446,7 +1446,7 @@
       "running": "En cours",
       "completed": "Terminée",
       "failed": "Échouée",
-      "timeout": "Délai expiré",
+      "timeout": "Délai dépassé",
       "queued": "En file d’attente",
       "cancelled": "Annulée",
       "cancelling": "Arrêt en cours…"

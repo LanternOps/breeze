@@ -170,9 +170,9 @@
       "defaultPeriodLabel": "30 derniers jours",
       "downtime": "Temps d'arrêt {{value}}",
       "exclusions": {
-        "maintenanceApplied": "Fenêtres d'entretien des politiques de configuration exclues",
-        "maintenanceSkipped": "Fenêtres d'entretien non exclues : trop d'appareils à vérifier",
-        "maintenanceUnavailable": "Fenêtres d'entretien non exclues : état indisponible",
+        "maintenanceApplied": "Fenêtres de maintenance des politiques de configuration exclues",
+        "maintenanceSkipped": "Fenêtres de maintenance non exclues : trop d'appareils à vérifier",
+        "maintenanceUnavailable": "Fenêtres de maintenance non exclues : état indisponible",
         "none": "Aucune exclusion",
         "title": "Exclusions appliquées",
         "weekends": "Fins de semaine exclues"
@@ -196,7 +196,7 @@
       },
       "form": {
         "cancel": "Annuler",
-        "excludeMaintenance": "Exclure les appareils en fenêtre d'entretien d'une politique de configuration",
+        "excludeMaintenance": "Exclure les appareils en fenêtre de maintenance d'une politique de configuration",
         "excludeWeekends": "Exclure les fins de semaine",
         "measurementWindow": "Période de mesure",
         "name": "Nom",
@@ -255,7 +255,7 @@
   },
   "reports": {
     "dashboardWidgets": {
-      "accessDenied": "Vous n’avez pas la permission de consulter ces données du tableau de bord.",
+      "accessDenied": "Vous n’avez pas l’autorisation de consulter ces données du tableau de bord.",
       "activeAlerts": "Alertes actives",
       "averages": "Moyennes",
       "complianceScore": "Score de conformité",
@@ -548,7 +548,7 @@
         "edit": "Modifier",
         "generateNow": "Générer maintenant"
       },
-      "adhocReport": "Rapport ad hoc",
+      "adhocReport": "Rapport ponctuel",
       "aiNarrative": {
         "managedBySchedule": "Géré par la planification de l’IA",
         "openLatest": "Ouvrir le plus récent"
@@ -566,7 +566,7 @@
         "downloadFailed": "Téléchargement échoué",
         "fetchReports": "Impossible de récupérer les rapports",
         "fetchRuns": "Les exécutions récentes n'ont pas pu être chargées",
-        "generateReport": "Impossible de générer un rapport",
+        "generateReport": "Impossible de générer le rapport",
         "generic": "Une erreur s’est produite",
         "noCompletedRun": "Aucune exécution terminée à ouvrir pour le moment"
       },
