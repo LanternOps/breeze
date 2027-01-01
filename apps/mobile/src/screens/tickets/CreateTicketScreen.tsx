@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   ActivityIndicator,
   Keyboard,
@@ -15,7 +15,8 @@ import { useNavigation } from '@react-navigation/native';
 import type { NativeStackNavigationProp } from '@react-navigation/native-stack';
 
 import { palette, radii, spacing, type } from '../../theme';
-import { useAppSelector } from '../../store';
+import { useAppDispatch, useAppSelector } from '../../store';
+import { setAssignee, setQueue, setReplies } from '../../store/ticketsSlice';
 import { createTicket, type TicketPriority } from '../../services/tickets';
 import { listOrganizations } from '../../services/organizations';
 import { listOrgContacts } from '../../services/orgContacts';
@@ -23,6 +24,7 @@ import { listAssignableUsers } from '../../services/users';
 import type { TicketsStackParamList } from '../../navigation/MainNavigator';
 import { useToast } from '../../components/toast/ToastHost';
 import { reportInternalError } from '../../lib/errorReporting';
+import { useNetworkConnected } from '../../lib/useNetworkConnected';
 
 import { priorityColor, priorityLabel } from './ticketCopy';
 import {
@@ -43,6 +45,15 @@ import {
   type OrgContactOption,
   type OrgOption,
 } from './createTicketForm';
+import { newTicketFailureCopy, saveFailure } from './saveFailure';
+import { beginSend, endSend, isSending, newTicketSendKey, onSendEnd } from './sendTracker';
+import {
+  dropSentTicketDraft,
+  loadNewTicketDraft,
+  markTicketDraftMaybeSaved,
+  saveNewTicketDraft,
+  type NewTicketDraft,
+} from './ticketDrafts';
 import { OrgPickerSheet } from './components/OrgPickerSheet';
 import { AssigneePickerSheet } from './components/AssigneePickerSheet';
 import { ContactPickerSheet } from './components/ContactPickerSheet';
@@ -50,18 +61,55 @@ import { ContactPickerSheet } from './components/ContactPickerSheet';
 type Nav = NativeStackNavigationProp<TicketsStackParamList, 'CreateTicket'>;
 
 export function CreateTicketScreen() {
+  const userId = useAppSelector((state) => state.auth.user?.id ?? null);
+  return <CreateTicketWithDraft key={userId ?? ''} userId={userId} />;
+}
+
+/** Reads the draft before the form exists, so it cannot write over new text. */
+function CreateTicketWithDraft({ userId }: { userId: string | null }) {
+  const [draft, setDraft] = useState<NewTicketDraft | null | undefined>(
+    userId === null ? null : undefined
+  );
+  useEffect(() => {
+    if (userId === null) return;
+    let cancelled = false;
+    void loadNewTicketDraft(userId).then((found) => {
+      if (!cancelled) setDraft(found);
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, [userId]);
+
+  if (draft === undefined) {
+    return (
+      <View style={[styles.screen, styles.centered]}>
+        <ActivityIndicator color={palette.dark.textLo} accessibilityLabel="Loading draft" />
+      </View>
+    );
+  }
+  return <CreateTicketForm userId={userId} draft={draft} />;
+}
+
+function CreateTicketForm({ userId, draft }: { userId: string | null; draft: NewTicketDraft | null }) {
   const navigation = useNavigation<Nav>();
+  const dispatch = useAppDispatch();
+  const connected = useNetworkConnected();
   const user = useAppSelector((state) => state.auth.user);
 
   const [orgs, setOrgs] = useState<OrgOption[] | null>(null);
   const [orgTotal, setOrgTotal] = useState(0);
   const [orgSearch, setOrgSearch] = useState('');
   const [orgError, setOrgError] = useState<string | null>(null);
-  const [orgId, setOrgId] = useState<string | null>(null);
+  const [orgId, setOrgId] = useState<string | null>(draft?.orgId ?? null);
+  /** The draft's customer may not be on the first page of the list. */
+  const [orgName, setOrgName] = useState<string | null>(draft?.orgName ?? null);
   const [orgSheetVisible, setOrgSheetVisible] = useState(false);
 
   const [staff, setStaff] = useState<AssigneeUser[]>([]);
-  const [assigneeId, setAssigneeId] = useState<string | null>(() => defaultAssigneeId(user));
+  const [assigneeId, setAssigneeId] = useState<string | null>(() =>
+    draft === null ? defaultAssigneeId(user) : draft.assigneeId
+  );
   const [assigneeSheetVisible, setAssigneeSheetVisible] = useState(false);
 
   // #5367: the requester contact. `null` contacts = still loading for the
@@ -69,15 +117,66 @@ export function CreateTicketScreen() {
   // without `organizations:read` (see isExpectedContactLoadFailure).
   const [contacts, setContacts] = useState<OrgContactOption[] | null>(null);
   const [contactsForbidden, setContactsForbidden] = useState(false);
-  const [contactId, setContactId] = useState<string | null>(null);
+  const [contactId, setContactId] = useState<string | null>(draft?.contactId ?? null);
   const [contactSearch, setContactSearch] = useState('');
   const [contactSheetVisible, setContactSheetVisible] = useState(false);
 
-  const [subject, setSubject] = useState('');
-  const [description, setDescription] = useState('');
-  const [priority, setPriority] = useState<TicketPriority>(DEFAULT_TICKET_PRIORITY);
-  const [busy, setBusy] = useState(false);
+  const [subject, setSubject] = useState(draft?.subject ?? '');
+  const [description, setDescription] = useState(draft?.description ?? '');
+  const [priority, setPriority] = useState<TicketPriority>(draft?.priority ?? DEFAULT_TICKET_PRIORITY);
+  const [restored, setRestored] = useState(draft !== null);
+  /** Stays until the ticket is made or started over: a later refusal says nothing about the first try. */
+  const [maybeSaved, setMaybeSaved] = useState(draft?.maybeSaved ?? false);
+  const [refusal, setRefusal] = useState<string | null>(null);
+  // Outside this screen, because a send outlives it: see sendTracker.ts.
+  const sendKey = newTicketSendKey(userId);
+  const [busy, setBusy] = useState(() => isSending(sendKey));
   const { show: showToast } = useToast();
+
+  const mounted = useRef(true);
+  useEffect(() => {
+    mounted.current = true;
+    return () => {
+      mounted.current = false;
+    };
+  }, []);
+
+  const form: NewTicketDraft = {
+    orgId, orgName, contactId, subject, description, priority, assigneeId, maybeSaved,
+  };
+  const formRef = useRef(form);
+  formRef.current = form;
+  /** Once the ticket exists, nothing of this form may come back as a draft. */
+  const done = useRef(false);
+  const seeded = useRef(false);
+  useEffect(() => {
+    // The first run only repeats what was just read.
+    if (!seeded.current) {
+      seeded.current = true;
+      return;
+    }
+    if (userId !== null && !done.current) void saveNewTicketDraft(userId, formRef.current);
+  }, [userId, orgId, orgName, contactId, subject, description, priority, assigneeId, maybeSaved]);
+
+  useEffect(() => {
+    setBusy(isSending(sendKey));
+    // Not called once the person has left, so an answer that arrives late does
+    // not take them away from where they are.
+    return onSendEnd(sendKey, (result) => {
+      setBusy(false);
+      if (result.ok) {
+        done.current = true;
+        // Land on the ticket itself. `replace` keeps Back from returning to a
+        // half-filled form; the list refetches on focus (TicketsScreen's
+        // useFocusEffect), so the new ticket is there when the user gets back.
+        if (result.createdId) navigation.replace('TicketDetail', { ticketId: result.createdId });
+      } else if (result.failure?.maybeSaved) {
+        setMaybeSaved(true);
+      } else {
+        setRefusal(result.failure?.text ?? null);
+      }
+    });
+  }, [sendKey, navigation]);
 
   const loadOrgs = useCallback(
     async (search: string) => {
@@ -172,28 +271,55 @@ export function CreateTicketScreen() {
       assigneeId,
       requesterContactId: contactId,
     });
-    if (!built.ok) return;
+    if (!built.ok || !beginSend(sendKey)) return;
     // #5171: without this, the spinner ran with the keyboard still up, and
     // `navigation.replace('TicketDetail', …)` below swapped in the next
     // screen with the keyboard still floating over it and the note field
     // eligible to inherit focus — same class as the MFA fix (#5104).
     Keyboard.dismiss();
     setBusy(true);
+    setRefusal(null);
+    const connectedWhenSent = connected;
     try {
       const created = await createTicket(built.body);
-      // Land on the ticket itself. `replace` keeps Back from returning to a
-      // half-filled form; the list refetches on focus (TicketsScreen's
-      // useFocusEffect), so the new ticket is there when the user gets back.
-      navigation.replace('TicketDetail', { ticketId: created.id });
+      if (userId !== null) void dropSentTicketDraft(userId);
+      endSend(sendKey, { ok: true, sent: subject, createdId: created.id });
     } catch (err) {
       reportInternalError(err, 'CreateTicketScreen.submit');
-      showToast({ kind: 'error', text: 'Could not create the ticket. Check the connection and try again.' });
-      setBusy(false);
+      const failure = saveFailure(err, newTicketFailureCopy, connectedWhenSent);
+      // Directly, because the form may be gone by now.
+      if (failure.maybeSaved && userId !== null) void markTicketDraftMaybeSaved(userId);
+      endSend(sendKey, { ok: false, failure });
+      if (!mounted.current) {
+        showToast({ kind: 'error', text: `New ticket not confirmed. ${failure.text}` });
+      }
     }
   };
 
+  const openList = () => {
+    // Everything that is open, so that the ticket is there if it was saved.
+    dispatch(setQueue('open'));
+    dispatch(setAssignee('all'));
+    dispatch(setReplies(null));
+    navigation.popTo('Tickets');
+  };
+
+  const startOver = () => {
+    setSubject('');
+    setDescription('');
+    setPriority(DEFAULT_TICKET_PRIORITY);
+    setContactId(null);
+    setContactsForbidden(false);
+    setOrgId(orgs === null ? null : preselectOrg(orgs, user?.organizationId));
+    setOrgName(null);
+    setAssigneeId(defaultAssigneeId(user));
+    setMaybeSaved(false);
+    setRefusal(null);
+    setRestored(false);
+  };
+
   const sendable = canSubmitTicket({ orgId, subject, busy });
-  const selectedOrg = orgs?.find((o) => o.id === orgId) ?? null;
+  const selectedOrgName = orgs?.find((o) => o.id === orgId)?.name ?? (orgId === null ? null : orgName);
   // The user's own org is the only one an org-scoped technician can see, so
   // the picker is noise for them; show the name and move on.
   const lockedOrg = orgs !== null && orgs.length === 1 && orgId === orgs[0].id;
@@ -221,6 +347,21 @@ export function CreateTicketScreen() {
         // under a ~300pt keyboard with nowhere to go.
         automaticallyAdjustKeyboardInsets
       >
+        {restored ? (
+          <View style={styles.draftRow}>
+            <Text style={styles.draftText}>Draft restored</Text>
+            <Pressable
+              onPress={startOver}
+              disabled={busy}
+              accessibilityRole="button"
+              accessibilityLabel="Start over. Removes the draft."
+              accessibilityState={{ disabled: busy }}
+              style={[styles.smallButton, busy && styles.submitDisabled]}
+            >
+              <Text style={styles.smallButtonText}>Start over</Text>
+            </Pressable>
+          </View>
+        ) : null}
         <Text style={styles.label}>ORGANIZATION</Text>
         {orgs === null ? (
           <ActivityIndicator color={palette.dark.textLo} style={styles.spinner} />
@@ -239,10 +380,10 @@ export function CreateTicketScreen() {
               style={styles.selectorRow}
             >
               <Text
-                style={[styles.selectorText, !selectedOrg && styles.selectorPlaceholder]}
+                style={[styles.selectorText, selectedOrgName === null && styles.selectorPlaceholder]}
                 numberOfLines={1}
               >
-                {selectedOrg ? selectedOrg.name : 'Choose organization'}
+                {selectedOrgName ?? 'Choose organization'}
               </Text>
               <Text style={styles.chevron}>{'›'}</Text>
             </Pressable>
@@ -282,6 +423,7 @@ export function CreateTicketScreen() {
           placeholderTextColor={palette.dark.textLo}
           value={subject}
           onChangeText={setSubject}
+          editable={!busy}
           maxLength={SUBJECT_MAX_LENGTH}
           returnKeyType="next"
           accessibilityLabel="Subject"
@@ -294,6 +436,7 @@ export function CreateTicketScreen() {
           placeholderTextColor={palette.dark.textLo}
           value={description}
           onChangeText={setDescription}
+          editable={!busy}
           multiline
           accessibilityLabel="Description"
         />
@@ -329,11 +472,28 @@ export function CreateTicketScreen() {
           <Text style={styles.chevron}>{'›'}</Text>
         </Pressable>
 
+        {maybeSaved && !busy ? (
+          <View style={styles.notice}>
+            <Text style={styles.noticeText} accessibilityRole="alert">
+              {newTicketFailureCopy.maybeSaved}
+            </Text>
+            <Pressable onPress={openList} accessibilityRole="button" style={styles.smallButton}>
+              <Text style={styles.smallButtonText}>Open ticket list</Text>
+            </Pressable>
+          </View>
+        ) : null}
+        {refusal ? (
+          <Text style={[styles.error, styles.notice]} accessibilityRole="alert">
+            {refusal}
+          </Text>
+        ) : null}
+
         <Pressable
           onPress={() => void submit()}
           disabled={!sendable}
           accessibilityRole="button"
-          accessibilityState={{ disabled: !sendable }}
+          accessibilityLabel={busy ? 'Creating ticket' : 'Create ticket'}
+          accessibilityState={{ disabled: !sendable, busy }}
           style={[styles.submit, !sendable && styles.submitDisabled]}
         >
           {busy ? (
@@ -367,6 +527,7 @@ export function CreateTicketScreen() {
           // the row without ever refetching it.
           if (id !== orgId) setContactsForbidden(false);
           setOrgId(id);
+          setOrgName(orgs?.find((o) => o.id === id)?.name ?? null);
           setOrgSheetVisible(false);
         }}
         onCancel={() => setOrgSheetVisible(false)}
@@ -401,6 +562,26 @@ export function CreateTicketScreen() {
 
 const styles = StyleSheet.create({
   screen: { flex: 1, backgroundColor: palette.dark.bg0 },
+  centered: { alignItems: 'center', justifyContent: 'center' },
+  draftRow: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: spacing['2'],
+  },
+  draftText: { ...type.meta, color: palette.dark.textMd },
+  notice: { marginTop: spacing['4'], gap: spacing['2'] },
+  noticeText: { ...type.body, color: palette.warning.base },
+  smallButton: {
+    alignSelf: 'flex-start',
+    paddingHorizontal: spacing['3'],
+    paddingVertical: spacing['2'],
+    borderRadius: radii.md,
+    borderWidth: 1,
+    borderColor: palette.dark.border,
+  },
+  smallButtonText: { ...type.meta, color: palette.dark.textHi },
   content: { padding: spacing['4'], paddingBottom: spacing['16'] },
   label: {
     ...type.metaCaps,

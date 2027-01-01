@@ -1,3 +1,5 @@
+import type { SaveFailure } from './saveFailure';
+
 /**
  * Sends that are on their way, kept outside the screens.
  *
@@ -5,7 +7,9 @@
  * new screen shows the draft, which is the text being sent, so it has to know
  * that it must not send it a second time, and when it has arrived.
  */
-export type SendResult = { ok: true; sent: string; createdId?: string } | { ok: false };
+export type SendResult =
+  | { ok: true; sent: string; createdId?: string }
+  | { ok: false; failure?: SaveFailure };
 
 const inFlight = new Set<string>();
 const listeners = new Map<string, Set<(result: SendResult) => void>>();

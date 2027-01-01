@@ -202,6 +202,12 @@ function putTicketDraft(drafts: DraftState, ticketId: string, draft: TicketDraft
   delete drafts.tickets[oldest];
 }
 
+/**
+ * A late answer of the account that was signed in before. Opening its drafts
+ * now would remove the ones of the account that is typing.
+ */
+const belongsToAnother = (owner: string): boolean => state !== null && state.owner !== owner;
+
 /** Blank text and a blank note remove the draft. */
 export function saveTicketDraft(owner: string, ticketId: string, draft: TicketDraft): Promise<void> {
   return change(owner, (drafts) => putTicketDraft(drafts, ticketId, draft));
@@ -209,6 +215,7 @@ export function saveTicketDraft(owner: string, ticketId: string, draft: TicketDr
 
 /** A comment reached the server; runs also when its screen is already gone. */
 export function settleSentComment(owner: string, ticketId: string, sent: string): Promise<void> {
+  if (belongsToAnother(owner)) return Promise.resolve();
   return change(owner, (drafts) => {
     const draft = drafts.tickets[ticketId];
     if (draft === undefined) return;
@@ -218,6 +225,7 @@ export function settleSentComment(owner: string, ticketId: string, sent: string)
 
 /** The resolution note was used. Same rule: works without its screen. */
 export function dropResolutionNote(owner: string, ticketId: string): Promise<void> {
+  if (belongsToAnother(owner)) return Promise.resolve();
   return change(owner, (drafts) => {
     const draft = drafts.tickets[ticketId];
     if (draft !== undefined) putTicketDraft(drafts, ticketId, { ...draft, resolutionNote: '' });
@@ -233,6 +241,19 @@ export function saveNewTicketDraft(owner: string, draft: NewTicketDraft | null):
   return change(owner, (drafts) => {
     drafts.newTicket =
       draft !== null && (draft.subject.trim() || draft.description.trim()) ? draft : null;
+  });
+}
+
+/** The ticket was made; works without its screen. */
+export function dropSentTicketDraft(owner: string): Promise<void> {
+  return belongsToAnother(owner) ? Promise.resolve() : saveNewTicketDraft(owner, null);
+}
+
+/** The try got no answer; works without its screen. */
+export function markTicketDraftMaybeSaved(owner: string): Promise<void> {
+  if (belongsToAnother(owner)) return Promise.resolve();
+  return change(owner, (drafts) => {
+    if (drafts.newTicket !== null) drafts.newTicket = { ...drafts.newTicket, maybeSaved: true };
   });
 }
 

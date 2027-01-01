@@ -1,12 +1,12 @@
 import { useCallback, useEffect, useEffectEvent, useRef, useState } from 'react';
 import {
   ActivityIndicator,
-  AppState,
   Alert,
   KeyboardAvoidingView,
   Linking,
   Platform,
   Pressable,
+  RefreshControl,
   ScrollView,
   StyleSheet,
   Text,
@@ -14,11 +14,11 @@ import {
   View,
 } from 'react-native';
 import type { NavigationProp, RouteProp } from '@react-navigation/native';
-import { useFocusEffect, useNavigation, useRoute } from '@react-navigation/native';
+import { useNavigation, useRoute } from '@react-navigation/native';
 
 import { palette, radii, spacing, type } from '../../theme';
 import { useAppDispatch, useAppSelector } from '../../store';
-import { applyStatusChange, markRepliesRead, syncTicketFromDetail } from '../../store/ticketsSlice';
+import { applyStatusChange } from '../../store/ticketsSlice';
 import {
   needsAttentionChanged,
   pendingWritesChanged,
@@ -26,7 +26,7 @@ import {
   stoppedTimer,
   timeAccessDenied,
 } from '../../store/timeSlice';
-import { startTimer, stopTimer } from '../../services/timeEntries';
+import { getRunningTimer, startTimer, stopTimer } from '../../services/timeEntries';
 import {
   enqueue,
   parkNeedsAttention,
@@ -51,11 +51,8 @@ import {
   addTicketComment,
   allowedQuickStatuses,
   changeTicketStatus,
-  getTicket,
-  markTicketRepliesRead,
   statusRequiresResolutionNote,
   SYSTEM_COMMENT_TYPES,
-  type TicketDetail,
   type TicketStatus,
 } from '../../services/tickets';
 import {
@@ -97,15 +94,35 @@ import {
   submitLabel,
   type CommentMode,
 } from './commentMode';
-import { APPROVAL_REQUIRED_PROMPT, startForTicket, stopRunningTimer } from './timerActions';
+import {
+  APPROVAL_REQUIRED_PROMPT,
+  startForTicket,
+  stopRunningTimer,
+  switchTimerToTicket,
+  timerButton,
+} from './timerActions';
 import { SitePinButton } from '../time/SitePinButton';
 import {
   startOutcomeEffects,
   stopComposerTicketId,
   stopOutcomeEffects,
+  switchOutcomeEffects,
+  type TimerEffects,
 } from './timerOutcomeEffects';
 import { commentMeta, openingLine } from './assistThreadCopy';
+import { commentFailureCopy, saveFailure, statusFailureCopy } from './saveFailure';
+import { beginSend, commentSendKey, endSend, isSending, onSendEnd } from './sendTracker';
+import {
+  dropResolutionNote,
+  loadTicketDraft,
+  saveTicketDraft,
+  settleSentComment,
+  textAfterSend,
+  type TicketDraft,
+} from './ticketDrafts';
 import { useTicketLive } from './useTicketLive';
+import { useTicketRecord } from './useTicketRecord';
+import { ResolutionBox } from './components/ResolutionBox';
 import { AssistLiveBar } from './components/AssistLiveBar';
 import { CommentAttachments } from './CommentAttachments';
 import {
@@ -165,19 +182,61 @@ const PERMISSION_CAPABILITY_NAME: Record<string, string> = {
 
 export function TicketDetailScreen() {
   const route = useRoute<DetailRoute>();
+  const userId = useAppSelector((state) => state.auth.user?.id ?? null);
   // Navigation can reuse the route. Keep drafts, measurements and sessions scoped to one ticket.
-  return <TicketDetail key={route.params.ticketId} route={route} />;
+  return <TicketWithDraft key={`${userId ?? ''}:${route.params.ticketId}`} route={route} userId={userId} />;
 }
 
-function TicketDetail({ route }: { route: DetailRoute }) {
+/**
+ * The draft is read before the ticket page exists, so that it starts with the
+ * text AND its visibility. Filling it in later could put an internal note into
+ * a composer that is set to Reply, or write over what was typed meanwhile.
+ */
+function TicketWithDraft({ route, userId }: { route: DetailRoute; userId: string | null }) {
+  const { ticketId } = route.params;
+  const [draft, setDraft] = useState<TicketDraft | null | undefined>(
+    userId === null ? null : undefined
+  );
+  useEffect(() => {
+    if (userId === null) return;
+    let cancelled = false;
+    void loadTicketDraft(userId, ticketId).then((found) => {
+      if (!cancelled) setDraft(found);
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, [userId, ticketId]);
+
+  if (draft === undefined) return <TicketLoading />;
+  return <TicketDetail route={route} userId={userId} draft={draft} />;
+}
+
+function TicketLoading() {
+  return (
+    <View style={styles.centered}>
+      <ActivityIndicator color={palette.brand.soft} accessibilityLabel="Loading ticket" />
+    </View>
+  );
+}
+
+function TicketDetail({
+  route,
+  userId,
+  draft,
+}: {
+  route: DetailRoute;
+  userId: string | null;
+  draft: TicketDraft | null;
+}) {
   const navigation = useNavigation<NavigationProp<TicketsStackParamList>>();
   const { ticketId } = route.params;
   const dispatch = useAppDispatch();
 
-  const [ticket, setTicket] = useState<TicketDetail | null>(null);
-  const [loading, setLoading] = useState(true);
-  const [loadError, setLoadError] = useState<string | null>(null);
-  const [comment, setComment] = useState('');
+  const connected = useNetworkConnected();
+  const { ticket, loading, loadError, stale, refreshing, load, reread, tick, pull, patch } =
+    useTicketRecord(ticketId, connected);
+  const [comment, setComment] = useState(draft?.text ?? '');
   /**
    * Not reset after a successful send — mirroring the web composer, which also
    * leaves `mode` alone and only clears the text and chips. A reply is rarely a
@@ -185,7 +244,7 @@ function TicketDetail({ route }: { route: DetailRoute }) {
    * visibility between two sends is its own surprise. The mode stays legible
    * the whole time (selected tab, wash, button label), and the screen unmounts
    * on navigate-away, so the seed below reasserts itself every time a ticket is
-   * opened fresh.
+   * opened fresh. An unsent text keeps the mode it was written in.
    *
    * The seed is the route's `composeMode` when it names one (#5366 — stopping a
    * timer opens the ticket in `internal`), otherwise `DEFAULT_COMMENT_MODE`.
@@ -193,11 +252,20 @@ function TicketDetail({ route }: { route: DetailRoute }) {
    * `.tsx` the node-only Vitest config never imports.
    */
   const [commentMode, setCommentMode] = useState<CommentMode>(() =>
-    initialCommentMode(route.params)
+    draft?.text.trim() ? draft.mode : initialCommentMode(route.params)
   );
-  const [resolutionNote, setResolutionNote] = useState('');
-  const [pendingStatus, setPendingStatus] = useState<TicketStatus | null>(null);
-  const [busy, setBusy] = useState(false);
+  const [resolutionNote, setResolutionNote] = useState(draft?.resolutionNote ?? '');
+  const [resolving, setResolving] = useState(Boolean(draft?.resolutionNote.trim()));
+  /** A box that comes back with its draft must not raise the keyboard by itself. */
+  const [openedByTap, setOpenedByTap] = useState(false);
+  const resolutionRef = useRef<TextInput>(null);
+  const [statusNotice, setStatusNotice] = useState<string | null>(null);
+  const [commentNotice, setCommentNotice] = useState<string | null>(null);
+  const [changingStatus, setChangingStatus] = useState(false);
+  // Outside this screen, because a send outlives it: see sendTracker.ts.
+  const sendKey = commentSendKey(userId, ticketId);
+  const [sending, setSending] = useState(() => isSending(sendKey));
+  const busy = changingStatus || sending;
   const { show: showToast } = useToast();
   const [timerNotice, setTimerNotice] = useState<string | null>(null);
   const [timerBusy, setTimerBusy] = useState(false);
@@ -222,8 +290,12 @@ function TicketDetail({ route }: { route: DetailRoute }) {
     return value;
   }, []);
 
-  const connected = useNetworkConnected();
   const running = useAppSelector((state) => state.time.running);
+  /** For a tap that comes later than its render, such as the answer to an alert. */
+  const runningRef = useRef(running);
+  useEffect(() => {
+    runningRef.current = running;
+  }, [running]);
   // Sticky for the session: once the server has refused this account the
   // control is withdrawn rather than re-offered and failing (see timeSlice).
   const timeDenial = useAppSelector((state) => state.time.denial);
@@ -232,11 +304,6 @@ function TicketDetail({ route }: { route: DetailRoute }) {
   // `busy` is render-captured, so two taps before React commits can both see
   // false and fire duplicate requests. This ref is the synchronous lock.
   const inFlight = useRef(false);
-  // Only the newest load() may publish; an earlier GET finishing later must not
-  // replace a fresher ticket. Also gates writes after unmount.
-  const loadGeneration = useRef(0);
-  const fullLoadPending = useRef(false);
-  const refreshing = useRef<Promise<void> | null>(null);
   const mounted = useRef(true);
   useEffect(() => {
     mounted.current = true;
@@ -276,70 +343,27 @@ function TicketDetail({ route }: { route: DetailRoute }) {
     []
   );
 
-  /**
-   * Returns true when the ticket was refreshed. Callers that just mutated
-   * something use the result to decide whether they can honestly report
-   * success: a POST that succeeded followed by a GET that failed leaves the
-   * screen showing stale data, and silently toasting "done" hides that.
-   */
-  const load = useCallback(async (): Promise<boolean> => {
-    const generation = ++loadGeneration.current;
-    fullLoadPending.current = true;
-    const isCurrent = () => mounted.current && loadGeneration.current === generation;
-    setLoading(true);
-    setLoadError(null);
-    try {
-      const fetched = await getTicket(ticketId);
-      // A superseded or unmounted load reports failure rather than writing:
-      // callers use the boolean to decide whether they may claim success, and
-      // this one's data is no longer the freshest.
-      if (!isCurrent()) return false;
-      setTicket(fetched);
-      // Keep the queue in step with what this screen now displays, so Redux and
-      // the detail view cannot hold two different authoritative statuses. This
-      // is the PASSIVE path: update in place, never drop the row.
-      dispatch(
-        syncTicketFromDetail({
-          id: ticketId,
-          status: fetched.status,
-          statusName: fetched.statusName,
-          statusColor: fetched.statusColor,
-        })
-      );
-      return true;
-    } catch (err: unknown) {
-      if (!isCurrent()) return false;
-      const apiError = err as { message?: string };
-      setLoadError(apiError.message || 'Could not load this ticket.');
-      return false;
-    } finally {
-      if (isCurrent()) {
-        fullLoadPending.current = false;
-        setLoading(false);
-      }
+  const seeded = useRef(false);
+  useEffect(() => {
+    // The first run only repeats what was just read.
+    if (!seeded.current) {
+      seeded.current = true;
+      return;
     }
-  }, [ticketId, dispatch]);
+    if (userId === null) return;
+    void saveTicketDraft(userId, ticketId, { text: comment, mode: commentMode, resolutionNote });
+  }, [userId, ticketId, comment, commentMode, resolutionNote]);
 
   useEffect(() => {
-    void load();
-  }, [load]);
+    setSending(isSending(sendKey));
+    return onSendEnd(sendKey, (result) => {
+      setSending(false);
+      if (result.ok) setComment((current) => textAfterSend(result.sent, current));
+      else setCommentNotice(result.failure?.text ?? null);
+    });
+  }, [sendKey]);
 
-  const refreshThread = useCallback(() => {
-    // Ticks skip overlapping work. A push can wait for the same request before scrolling.
-    if (refreshing.current || fullLoadPending.current) return refreshing.current;
-    const generation = loadGeneration.current;
-    refreshing.current = getTicket(ticketId)
-      .then(next => {
-        if (mounted.current && generation === loadGeneration.current) setTicket(next);
-      })
-      .catch(() => {
-        // A missed tick is silent. The next tick retries.
-      })
-      .finally(() => { refreshing.current = null; });
-    return refreshing.current;
-  }, [ticketId]);
-
-  const live = useTicketLive(ticket, refreshThread);
+  const live = useTicketLive(ticket, tick);
   const join = live?.actions.join;
   useEffect(() => {
     if (route.params.joinLive !== true || !join) return;
@@ -355,25 +379,6 @@ function TicketDetail({ route }: { route: DetailRoute }) {
   useEffect(() => {
     if (liveState?.kind === 'live') requestReply();
   }, [liveState]);
-
-  const loaded = ticket !== null;
-  const lastCommentId = ticket?.comments.at(-1)?.id;
-  useFocusEffect(useCallback(() => {
-    if (!loaded) return;
-    const markRead = () => {
-      void markTicketRepliesRead(ticketId)
-        .then(() => dispatch(markRepliesRead(ticketId)))
-        .catch(error => {
-          const status = typeof error?.statusCode === 'number' ? error.statusCode : error?.name ?? 'Error';
-          console.warn('Could not mark ticket replies read', ticketId, status);
-        });
-    };
-    if (AppState.currentState === 'active') markRead();
-    const subscription = AppState.addEventListener('change', next => {
-      if (next === 'active') markRead();
-    });
-    return () => subscription.remove();
-  }, [dispatch, loaded, lastCommentId, ticketId]));
 
   /**
    * #5366. Honour `focusComposer` once per navigation.
@@ -408,7 +413,7 @@ function TicketDetail({ route }: { route: DetailRoute }) {
   const [scrollTarget, setScrollTarget] = useState<{ id: string; y?: number }>();
   const prepareScroll = useEffectEvent(async (id?: string) => {
     // On an already open ticket the notification may be newer than the thread.
-    if (ticket && !ticket.comments.some(c => c.id === id)) await refreshThread();
+    if (ticket && !ticket.comments.some(c => c.id === id)) await reread();
   });
 
   useEffect(() => {
@@ -573,8 +578,11 @@ function TicketDetail({ route }: { route: DetailRoute }) {
     // (`addTicketCommentSchema` refines "text OR at least one attachment"), so
     // gating on text alone would block a photo-only reply.
     if ((!submission.content && submission.attachmentIds.length === 0) || inFlight.current) return;
-    inFlight.current = true;
-    setBusy(true);
+    // The synchronous lock against a second tap, also from a reopened screen.
+    if (!beginSend(sendKey)) return;
+    setSending(true);
+    setCommentNotice(null);
+    const connectedWhenSent = connected;
     try {
       const created = await addTicketComment(
         ticketId,
@@ -582,60 +590,65 @@ function TicketDetail({ route }: { route: DetailRoute }) {
         submission.isPublic,
         submission.attachmentIds
       );
-      setComment('');
-      // Only clear once the claim succeeded — a failed POST leaves the pending
-      // rows claimable, and dropping the chips would strand them until the
-      // server's 24h reaper runs.
-      applyChips(() => []);
+      if (userId !== null) void settleSentComment(userId, ticketId, comment);
+      endSend(sendKey, { ok: true, sent: comment });
+      // Only now: a failed POST leaves the pending rows claimable, and dropping
+      // the chips would strand them until the server's 24h reaper runs. Files
+      // that were added during the send belong to the next comment.
+      const claimed = new Set(submission.attachmentIds);
+      applyChips((prev) => prev.filter((c) => c.attachmentId === null || !claimed.has(c.attachmentId)));
       const refreshed = await load();
+      if (!mounted.current) return;
       if (!refreshed) {
         // The POST succeeded but the re-read did not. Append the comment the
         // server returned so the user sees their own text, and say plainly
         // that the rest of the view may be stale.
-        setTicket((prev) => (prev ? { ...prev, comments: [...prev.comments, created] } : prev));
+        patch((prev) =>
+          prev.comments.some((c) => c.id === created.id)
+            ? prev
+            : { ...prev, comments: [...prev.comments, created] }
+        );
         showToast({ kind: 'error', text: 'Comment added, but the ticket could not be refreshed.' });
       } else {
         showToast({ kind: 'success', text: 'Comment added' });
       }
     } catch (err: unknown) {
       reportInternalError(err, 'ticket-comment');
-      if (mounted.current) {
-        // A failed claim (ATTACHMENT_NOT_CLAIMABLE) has its own copy; anything
-        // else falls back to the server's message. The chips are deliberately
-        // NOT cleared here — the pending rows are still claimable, so a retry
-        // can still post them.
-        const code = (err as { code?: unknown } | null)?.code;
-        const text = code === 'ATTACHMENT_NOT_CLAIMABLE'
-          ? toAttachmentError(err).message
-          : (err as { message?: string }).message || 'Could not add comment.';
-        showToast({ kind: 'error', text });
-      }
-    } finally {
-      inFlight.current = false;
-      if (mounted.current) setBusy(false);
+      // A failed claim (ATTACHMENT_NOT_CLAIMABLE) has its own copy. The chips
+      // are deliberately NOT cleared: the pending rows are still claimable, so
+      // a retry can still post them.
+      const code = (err as { code?: unknown } | null)?.code;
+      const failure =
+        code === 'ATTACHMENT_NOT_CLAIMABLE'
+          ? { maybeSaved: false, text: toAttachmentError(err).message }
+          : saveFailure(err, commentFailureCopy, connectedWhenSent);
+      endSend(sendKey, { ok: false, failure });
+      if (!mounted.current) showToast({ kind: 'error', text: `Comment not confirmed. ${failure.text}` });
+      // So that "check the conversation" has something to check.
+      if (failure.maybeSaved) void reread();
     }
-  }, [comment, commentMode, chips, ticketId, load]);
+  }, [
+    comment, commentMode, chips, ticketId, userId, sendKey, connected, load, reread, patch, applyChips, showToast,
+  ]);
 
   const submitStatus = useCallback(
     async (status: TicketStatus) => {
-      if (inFlight.current) return;
-      // Resolving without a note is rejected by the API, so collect it first
-      // rather than firing a request that always 400s.
-      if (statusRequiresResolutionNote(status) && !resolutionNote.trim()) {
-        setPendingStatus(status);
-        showToast({ kind: 'error', text: 'A resolution note is required to resolve.' });
-        return;
-      }
+      if (inFlight.current || isSending(sendKey)) return;
+      const note = resolutionNote;
+      const needsNote = statusRequiresResolutionNote(status);
+      // The API rejects a resolve without a note; the box's button waits for one.
+      if (needsNote && !note.trim()) return;
       inFlight.current = true;
-      setBusy(true);
+      setChangingStatus(true);
+      setStatusNotice(null);
+      const connectedWhenSent = connected;
       try {
-        const updated = await changeTicketStatus(
-          ticketId,
-          status,
-          resolutionNote.trim() || undefined
-        );
-        setPendingStatus(null);
-        setResolutionNote('');
+        const updated = await changeTicketStatus(ticketId, status, needsNote ? note.trim() : undefined);
+        if (needsNote) {
+          if (userId !== null) void dropResolutionNote(userId, ticketId);
+          setResolutionNote('');
+          setResolving(false);
+        }
         // Trust the server's status, not the one we asked for.
         const applied = updated?.status ?? status;
         dispatch(
@@ -660,24 +673,35 @@ function TicketDetail({ route }: { route: DetailRoute }) {
         if (!mounted.current) return;
         const label = statusLabel({ status: applied, statusName: updated?.statusName ?? null });
         if (!refreshed) {
-          setTicket((prev) => (prev ? { ...prev, ...updated } : prev));
+          patch((prev) => ({ ...prev, ...updated }));
           showToast({ kind: 'error', text: `Marked ${label}, but the ticket could not be refreshed.` });
         } else {
           showToast({ kind: 'success', text: `Marked ${label}` });
         }
       } catch (err: unknown) {
-        const apiError = err as { message?: string };
         reportInternalError(err, 'ticket-status');
-        if (mounted.current) {
-          showToast({ kind: 'error', text: apiError.message || 'Could not change status.' });
-        }
+        const failure = saveFailure(err, statusFailureCopy, connectedWhenSent);
+        setStatusNotice(failure.text);
+        if (failure.maybeSaved) void reread();
       } finally {
         inFlight.current = false;
-        if (mounted.current) setBusy(false);
+        if (mounted.current) setChangingStatus(false);
       }
     },
-    [resolutionNote, ticketId, dispatch, load]
+    [resolutionNote, ticketId, userId, sendKey, connected, dispatch, load, reread, patch, showToast]
   );
+
+  const onStatusChip = (status: TicketStatus) => {
+    setStatusNotice(null);
+    if (!statusRequiresResolutionNote(status)) {
+      void submitStatus(status);
+      return;
+    }
+    // One tap opens the box; another keeps it open and goes back to its field.
+    setOpenedByTap(true);
+    setResolving(true);
+    resolutionRef.current?.focus();
+  };
 
   /**
    * The queue is the source of truth for "how much is unsent", so the depth is
@@ -688,7 +712,7 @@ function TicketDetail({ route }: { route: DetailRoute }) {
   const refreshQueueDepth = useCallback(async () => {
     try {
       const queued = await readQueue();
-      if (mounted.current) dispatch(pendingWritesChanged(queued.length));
+      dispatch(pendingWritesChanged(queued.length));
     } catch {
       // QueueStorageError — leave the last known depth in place.
     }
@@ -713,32 +737,61 @@ function TicketDetail({ route }: { route: DetailRoute }) {
     };
   }, []);
 
-  const onStartTimer = useCallback(async (nonBillable = false) => {
-    if (timerInFlight.current) return;
-    timerInFlight.current = true;
-    setTimerBusy(true);
-    setTimerNotice(null);
-    try {
-      const outcome = await startForTicket(
-        ticketId,
-        {
-          startTimer,
-          writeLocalTimer,
-          clearLocalTimer,
-          isConnected: () => connected,
-          stamp: stampNow,
-        },
-        // startForTicket owns the tri-state: undefined is omitted from the start.
-        { workTypeId, ...(nonBillable ? { isBillable: false as const } : {}) }
-      );
-      if (!mounted.current) return;
-      // One decision table, shared with the TimerBar — see timerOutcomeEffects.ts.
-      const effects = startOutcomeEffects(outcome);
+  /**
+   * What the store has to know, also when this screen is gone by now: a timer
+   * that runs, or a stop that waits, belongs to the bar as much as to this page.
+   */
+  const applyTimerEffects = useCallback(
+    async (effects: TimerEffects) => {
+      // A late answer belongs to the account that asked, not to the next one.
+      const account = dispatch((_, getState) => getState().auth.user?.id ?? null);
+      if (account !== userId) return;
+      // A QUEUED stop clears the running timer too: the technician has said the
+      // timer is over and the queued write is what makes the server agree.
+      if (effects.clearRunning) dispatch(stoppedTimer());
       // `startRunning` may carry a null id: a timer started offline exists only
       // on this device until its span is created, and it still has to tick.
       if (effects.startRunning !== null) dispatch(runningTimerAdopted(effects.startRunning));
       if (effects.accountDenial !== null) dispatch(timeAccessDenied(effects.accountDenial));
       if (effects.refreshQueueDepth) await refreshQueueDepth();
+      // A stop whose clock ran backwards parks a row from THIS screen, so the
+      // standing count has to be updated here — not at the next reconnect.
+      if (effects.refreshNeedsAttention) {
+        const parked = await readNeedsAttention().catch(() => null);
+        if (parked !== null) dispatch(needsAttentionChanged(parked.length));
+      }
+    },
+    [dispatch, refreshQueueDepth, userId]
+  );
+
+  /** Starts here. A timer that runs somewhere else is stopped by it. */
+  const onStartTimer = useCallback(async (nonBillable = false) => {
+    const current = runningRef.current;
+    if (timerInFlight.current || current?.ticketId === ticketId) return;
+    timerInFlight.current = true;
+    setTimerBusy(true);
+    setTimerNotice(null);
+    try {
+      const deps = {
+        startTimer,
+        stopTimer,
+        getRunningTimer,
+        enqueue,
+        readLocalTimer,
+        writeLocalTimer,
+        clearLocalTimer,
+        parkNeedsAttention,
+        isConnected: () => connected,
+        stamp: stampNow,
+      };
+      // startForTicket owns the tri-state: undefined is omitted from the start.
+      const options = { workTypeId, ...(nonBillable ? { isBillable: false as const } : {}) };
+      // One decision table, shared with the TimerBar — see timerOutcomeEffects.ts.
+      const effects =
+        current === null
+          ? startOutcomeEffects(await startForTicket(ticketId, deps, options))
+          : switchOutcomeEffects(await switchTimerToTicket(ticketId, current, deps, options));
+      await applyTimerEffects(effects);
       if (!mounted.current) return;
       setTimerNotice(effects.notice);
       showToast(effects.toast);
@@ -754,7 +807,7 @@ function TicketDetail({ route }: { route: DetailRoute }) {
       timerInFlight.current = false;
       if (mounted.current) setTimerBusy(false);
     }
-  }, [ticketId, connected, dispatch, refreshQueueDepth, workTypeId]);
+  }, [ticketId, connected, applyTimerEffects, showToast, workTypeId]);
 
   const onStopTimer = useCallback(async () => {
     if (timerInFlight.current) return;
@@ -774,37 +827,20 @@ function TicketDetail({ route }: { route: DetailRoute }) {
           stamp: stampNow,
         }
       );
-      if (!mounted.current) return;
       const effects = stopOutcomeEffects(outcome);
-      // A QUEUED stop clears the local timer too: the technician has said the
-      // timer is over and the queued write is what makes the server agree.
-      if (effects.clearRunning) dispatch(stoppedTimer());
-      if (effects.accountDenial !== null) dispatch(timeAccessDenied(effects.accountDenial));
-      if (effects.reload) {
-        // The stop writes a time-entry activity comment server-side, so the
-        // activity list below is stale until this lands.
-        void load();
-      }
-      if (effects.refreshQueueDepth) await refreshQueueDepth();
-      // A stop whose clock ran backwards parks a row from THIS screen, so the
-      // standing count has to be updated here — not at the next reconnect.
-      if (effects.refreshNeedsAttention) {
-        const parked = await readNeedsAttention().catch(() => null);
-        if (parked !== null && mounted.current) dispatch(needsAttentionChanged(parked.length));
-      }
+      await applyTimerEffects(effects);
       if (!mounted.current) return;
+      // The stop writes a time-entry activity comment server-side, so the
+      // activity list below is stale until this lands.
+      if (effects.reload) void load();
       setTimerNotice(effects.notice);
       showToast(effects.toast);
       /**
        * #5366. Open the composer on the ticket that was actually being timed.
        *
-       * Usually that is this screen, so the composer is simply focused in
-       * place. But this Stop button fires for whatever timer is running, not
-       * only one started here (the notice above it says as much), so stopping
-       * ticket B's timer while reading ticket A must NOT focus A's composer:
-       * the note about B's work would be written onto A, and an internal note
-       * cannot be moved afterwards. Navigate to B instead — the same thing the
-       * TimerBar does, via the same shared decision.
+       * That is this screen: on any other ticket the button starts here instead
+       * of stopping. The shared decision is still asked, because a note about
+       * another ticket's work must never be written onto this one.
        */
       const composerTicketId = stopComposerTicketId(outcome, running);
       if (composerTicketId === ticketId) {
@@ -817,15 +853,9 @@ function TicketDetail({ route }: { route: DetailRoute }) {
       timerInFlight.current = false;
       if (mounted.current) setTimerBusy(false);
     }
-  }, [connected, dispatch, refreshQueueDepth, load, running, focusComposer, ticketId]);
+  }, [connected, applyTimerEffects, load, running, focusComposer, ticketId, showToast]);
 
-  if (loading && !ticket) {
-    return (
-      <View style={styles.centered}>
-        <ActivityIndicator color={palette.brand.soft} />
-      </View>
-    );
-  }
+  if (loading && !ticket) return <TicketLoading />;
 
   if (loadError && !ticket) {
     return (
@@ -840,15 +870,14 @@ function TicketDetail({ route }: { route: DetailRoute }) {
 
   if (!ticket) return null;
 
-  // Only while a resolve is pending. A ticket that is ALREADY resolved offers
-  // no Resolve action (transitions allow only open/closed from there) and
-  // `changeTicketStatus` discards the note on non-resolving moves, so rendering
-  // the input then produces a field whose contents can never be submitted.
-  const showResolutionInput = pendingStatus === 'resolved';
   const attachBlocked = attachDisabledReason({ connected, chips });
   const sendable = canSend({ chips, text: comment, busy });
   const isInternal = !isPublicForMode(commentMode);
   const quickStatuses = allowedQuickStatuses(ticket.status, QUICK_STATUS_CANDIDATES);
+  // Not on a ticket that is already resolved, also when somebody else did it:
+  // the box would take a note that can never be sent.
+  const showResolutionBox = resolving && quickStatuses.includes('resolved');
+  const timer = timerButton(running, ticketId);
   // The "ACTIVITY" header counts every row the feed below actually renders —
   // person comments AND system rows (status changes, assignments, time
   // entries) — via the same predicate the render loop uses to skip blank
@@ -884,7 +913,32 @@ function TicketDetail({ route }: { route: DetailRoute }) {
         // shorter viewport, and with a 32pt bottom pad the last field sat
         // under a ~300pt keyboard with nowhere to go.
         automaticallyAdjustKeyboardInsets
+        refreshControl={
+          <RefreshControl
+            refreshing={refreshing}
+            onRefresh={() => void pull()}
+            tintColor={palette.brand.soft}
+            colors={[palette.brand.base]}
+          />
+        }
       >
+        {stale ? (
+          <View style={styles.stale} accessibilityRole="alert">
+            <Text style={styles.staleText}>
+              Could not refresh. This may be out of date, and new replies may be missing.
+            </Text>
+            <Pressable
+              onPress={() => void pull()}
+              disabled={refreshing}
+              accessibilityRole="button"
+              accessibilityLabel="Try again. Refreshes the ticket."
+              accessibilityState={{ disabled: refreshing }}
+              style={[styles.retry, styles.staleRetry, refreshing && styles.submitDisabled]}
+            >
+              <Text style={styles.retryText}>Try again</Text>
+            </Pressable>
+          </View>
+        ) : null}
         <View style={styles.header}>
           {ref ? <Text style={styles.ref}>{ref}</Text> : null}
           <View style={[styles.priorityDot, { backgroundColor: priorityColor(ticket.priority) }]} />
@@ -934,10 +988,13 @@ function TicketDetail({ route }: { route: DetailRoute }) {
           {quickStatuses.map((status) => (
             <Pressable
               key={status}
-              onPress={() => void submitStatus(status)}
+              onPress={() => onStatusChip(status)}
               disabled={busy}
               accessibilityRole="button"
-              accessibilityState={{ disabled: busy }}
+              accessibilityState={{
+                disabled: busy,
+                ...(status === 'resolved' ? { expanded: showResolutionBox } : {}),
+              }}
               style={styles.statusChip}
             >
               <Text style={styles.statusChipText}>
@@ -950,16 +1007,21 @@ function TicketDetail({ route }: { route: DetailRoute }) {
           <Text style={styles.metaDim}>No other status changes available from here.</Text>
         ) : null}
 
-        {showResolutionInput ? (
-          <TextInput
-            value={resolutionNote}
-            onChangeText={setResolutionNote}
-            placeholder="Resolution note (required to resolve)"
-            placeholderTextColor={palette.dark.textLo}
-            multiline
-            style={styles.input}
-            accessibilityLabel="Resolution note"
+        {showResolutionBox ? (
+          <ResolutionBox
+            note={resolutionNote}
+            onChange={setResolutionNote}
+            onResolve={() => void submitStatus('resolved')}
+            onCancel={() => setResolving(false)}
+            busy={busy}
+            inputRef={resolutionRef}
+            autoFocus={openedByTap}
           />
+        ) : null}
+        {statusNotice ? (
+          <Text style={styles.timerNotice} accessibilityRole="alert">
+            {statusNotice}
+          </Text>
         ) : null}
 
         <Text style={styles.sectionHeader}>TIME</Text>
@@ -983,15 +1045,15 @@ function TicketDetail({ route }: { route: DetailRoute }) {
               />
             )}
             <Pressable
-              onPress={() => (running ? void onStopTimer() : void onStartTimer())}
+              onPress={() => void (timer.action === 'stop' ? onStopTimer() : onStartTimer())}
               disabled={timerBusy}
               accessibilityRole="button"
-              accessibilityLabel={running ? 'Stop timer' : 'Start timer on this ticket'}
+              accessibilityLabel={timer.accessibilityLabel}
               accessibilityState={{ disabled: timerBusy }}
               style={[styles.timerButton, timerBusy && styles.submitDisabled]}
             >
               <Text style={styles.timerButtonText}>
-                {timerBusy ? 'Working…' : running ? 'Stop timer' : 'Start timer'}
+                {timerBusy ? 'Working…' : timer.label}
               </Text>
             </Pressable>
             {/* #8211: renders nothing unless the partner flag is on, this user may
@@ -1002,7 +1064,9 @@ function TicketDetail({ route }: { route: DetailRoute }) {
               // inserting (timeEntryService.ts), so starting here silently
               // closes the other ticket's entry. Say so before the tap.
               <Text style={styles.metaDim}>
-                A timer is running on another ticket. Starting here stops that one.
+                {running.ticketId === null
+                  ? 'A timer without a ticket is running. Starting here stops that one.'
+                  : 'A timer is running on another ticket. Starting here stops that one.'}
               </Text>
             ) : null}
             {running && running.ticketId === ticketId ? (
@@ -1170,6 +1234,12 @@ function TicketDetail({ route }: { route: DetailRoute }) {
               onRemove={(localId) => applyChips((prev) => removeChip(prev, localId))}
             />
           ))}
+
+          {commentNotice ? (
+            <Text style={styles.timerNotice} accessibilityRole="alert">
+              {commentNotice}
+            </Text>
+          ) : null}
 
           <Pressable
             onPress={() => void submitComment()}
@@ -1340,5 +1410,8 @@ const styles = StyleSheet.create({
     borderWidth: 1,
     borderColor: palette.dark.border,
   },
+  stale: { marginBottom: spacing['4'] },
+  staleText: { ...type.meta, color: palette.warning.base },
+  staleRetry: { marginTop: spacing['2'], alignSelf: 'flex-start' },
   retryText: { ...type.meta, color: palette.dark.textHi },
 });
