@@ -1,4 +1,4 @@
-import { useState, type ReactNode } from 'react';
+import { useEffect, useState, type ReactNode } from 'react';
 import type { TFunction } from 'i18next';
 import { useTranslation } from 'react-i18next';
 import '@/lib/i18n';
@@ -11,6 +11,7 @@ import { usePermissions } from '@/lib/permissions';
 import { claimSamePageHashClick } from '@/lib/samePageHashClick';
 import type { StatusPillRole } from '../billing/shared/statusPillRoles';
 import ReadFailed from '../shared/ReadFailed';
+import { useSiteLimit } from '../aiAgents/useSiteLimit';
 import { RecordPage, type RecordHeaderSpec } from '../shared/record';
 import { StateRegion } from '../shared/states';
 import { showToast } from '../shared/Toast';
@@ -82,17 +83,24 @@ function FlowRun({ runId }: { runId: string }) {
     }
   };
 
-  // A refusal or "no such run" is the server's answer about this run, so what was read before goes too.
-  const refused = loadError?.kind === 'forbidden' || loadError?.kind === 'notFound';
-  const shown = refused ? null : run;
-  const mayChange = can('automations', 'write');
-  const orgNameOf = (r: FlowRunDetailDto) => organizations.find((o) => o.id === r.orgId)?.name ?? r.orgId;
+  // The question goes with its run: it does not come back with what Retry reads.
+  useEffect(() => {
+    if (loadError?.kind === 'forbidden' || loadError?.kind === 'notFound') setAsking(false);
+  }, [loadError]);
+
+  const mayWrite = can('automations', 'write');
+  // The server refuses Cancel and Start again to a person limited to certain sites. Until that is known it decides.
+  const siteLimited = useSiteLimit(mayWrite && run !== null && (!isTerminalFlowRunStatus(run.status) || CAN_START_AGAIN.has(run.status)));
+  const mayChange = mayWrite && siteLimited !== true;
+  const knownOrgName = (r: FlowRunDetailDto) => organizations.find((o) => o.id === r.orgId)?.name;
+  const orgNameOf = (r: FlowRunDetailDto) => knownOrgName(r) ?? r.orgId;
 
   const header = (r: FlowRunDetailDto): RecordHeaderSpec<FlowRunDetailDto> => ({
     title: r.flowName,
     testIds: { breadcrumbLink: 'flow-run-back', scopeBadge: 'flow-run-org' },
     status: { label: t(/* i18n-dynamic */ `runs.status.${r.status}`), role: STATUS_ROLE[r.status] ?? 'neutral' },
-    scope: { orgId: r.orgId },
+    // No sentence about another organization while only its id is known.
+    scope: { orgId: r.orgId, orgName: orgNameOf(r), line: knownOrgName(r) ? undefined : { show: false } },
     facts: runFacts(t, r),
     banners: runBanners(t, r, { cancelRequested: cancelRequested && mayChange }),
     actions: [
@@ -103,7 +111,7 @@ function FlowRun({ runId }: { runId: string }) {
         permission: 'automations:write',
         surfaces: ['record'],
         appliesTo: () => true,
-        visibleFor: (x) => !isTerminalFlowRunStatus(x.status),
+        visibleFor: (x) => mayChange && !isTerminalFlowRunStatus(x.status),
         confirm: 'destructive',
         confirmation: 'own',
         busy: cancelling,
@@ -115,7 +123,7 @@ function FlowRun({ runId }: { runId: string }) {
   });
 
   return (
-    <div data-testid={shown ? 'flow-run-page' : undefined}>
+    <div data-testid={run ? 'flow-run-page' : undefined}>
       <RecordPage<FlowRunDetailDto>
         kind="flow"
         id={runId}
@@ -124,8 +132,8 @@ function FlowRun({ runId }: { runId: string }) {
         copy={{ errorTitle: t('runDetail.loadFailed') }}
         className="mx-auto max-w-6xl"
         testId="flow-run"
-        record={shown}
-        status={shown ? 'ready' : loading || !loadError ? 'loading' : loadError}
+        record={run}
+        status={run ? 'ready' : loading || !loadError ? 'loading' : loadError}
         // Once the updates have stopped, the page's own notice says so, with the time.
         refreshFailed={loadError !== null && !paused && !loading}
         reload={loadError?.kind === 'forbidden' ? undefined : async () => retry()}
@@ -168,8 +176,8 @@ function FlowRun({ runId }: { runId: string }) {
           </>
         )}
       />
-      {shown && asking && !isTerminalFlowRunStatus(shown.status) && mayChange && (
-        <FlowRunCancelDialog run={shown} orgName={orgNameOf(shown)} busy={cancelling} onClose={() => setAsking(false)} onConfirm={() => { void cancel(); }} />
+      {run && asking && !isTerminalFlowRunStatus(run.status) && mayChange && (
+        <FlowRunCancelDialog run={run} orgName={orgNameOf(run)} busy={cancelling} onClose={() => setAsking(false)} onConfirm={() => { void cancel(); }} />
       )}
     </div>
   );

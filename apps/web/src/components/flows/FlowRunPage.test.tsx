@@ -1,5 +1,5 @@
 /** Tool Catalog W4 (#5219) B3 — run timeline page. */
-import { render, screen, waitFor, within } from '@testing-library/react';
+import { act, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
@@ -26,6 +26,7 @@ vi.mock('@/lib/permissions', () => ({
 }));
 
 import { ActionError } from '@/lib/runAction';
+import { fetchWithAuth } from '../../stores/auth';
 import FlowRunPage from './FlowRunPage';
 
 const step = (over: Record<string, unknown>) => ({
@@ -614,6 +615,84 @@ describe('FlowRunPage', () => {
       await userEvent.setup({ advanceTimers: vi.advanceTimersByTime }).click(screen.getByTestId('flow-run-retry'));
       await waitFor(() => expect(screen.queryByTestId('flow-run-paused')).toBeNull());
       expect(api.getFlowRun).toHaveBeenCalledTimes(5);
+    });
+
+    it.each([[404, 'flow-run-not-found'], [403, 'flow-run-forbidden']])(
+      'a run refused with %i while the question is open stays away, and its question too, when the server then has a fault',
+      async (status, state) => {
+        render(<FlowRunPage runId="run-1" />);
+        await askToCancel(userEvent.setup({ advanceTimers: vi.advanceTimersByTime }));
+        await screen.findByTestId('flow-run-cancel-question');
+        api.getFlowRun.mockRejectedValueOnce(new ActionError('no', status)).mockRejectedValue(new ActionError('boom', 500));
+        await act(() => vi.advanceTimersByTimeAsync(3_000));
+        expect(screen.getByTestId(state)).toBeTruthy();
+        await act(() => vi.advanceTimersByTimeAsync(30_000));
+        expect(screen.getByTestId(state)).toBeTruthy();
+        expect(screen.queryByTestId('flow-run-page')).toBeNull();
+        expect(screen.queryByTestId('flow-run-cancel-question')).toBeNull();
+      },
+    );
+
+    it('reads a change of the state out, and says nothing when the run is first shown', async () => {
+      render(<FlowRunPage runId="run-1" />);
+      await screen.findByTestId('flow-run-status');
+      expect(document.querySelector('[data-status-change]')).toBeEmptyDOMElement();
+      api.getFlowRun.mockResolvedValue(runDetail({ status: 'completed', finishedAt: '2026-10-20T02:05:00.000Z' }));
+      await act(() => vi.advanceTimersByTimeAsync(3_000));
+      expect(document.querySelector('[data-status-change]')).toHaveTextContent(/^Completed$/);
+    });
+  });
+
+  it('an organization that the lookup does not know is named by its id', async () => {
+    orgs.value = { ...orgs.value, organizations: [] };
+    render(<FlowRunPage runId="run-1" />);
+    expect(await screen.findByTestId('flow-run-org')).toHaveTextContent('org-1');
+    expect(screen.queryByTestId('flow-run-scope-line')).toBeNull();
+  });
+
+  describe('a person limited to certain sites', () => {
+    const me = (siteRestricted: unknown, ok = true) =>
+      vi.mocked(fetchWithAuth).mockResolvedValue({ ok, json: async () => ({ id: 'me', siteRestricted }) } as Response);
+    const asked = () => vi.mocked(fetchWithAuth).mock.calls.filter(([url]) => url === '/users/me').length;
+    beforeEach(() => { vi.mocked(fetchWithAuth).mockReset(); });
+
+    it('is offered no Cancel: the server refuses it', async () => {
+      me(true);
+      render(<FlowRunPage runId="run-1" />);
+      await screen.findByTestId('flow-run-status');
+      await waitFor(() => expect(screen.queryByTestId('flow-run-more')).toBeNull());
+    });
+
+    it('is offered no Start again either', async () => {
+      me(true);
+      api.getFlowRun.mockResolvedValue(runDetail({ status: 'failed' }));
+      render(<FlowRunPage runId="run-1" />);
+      await screen.findByTestId('flow-run-status');
+      await act(() => new Promise((resolve) => { setTimeout(resolve, 50); }));
+      expect(screen.queryByTestId('flow-run-again')).toBeNull();
+    });
+
+    it.each([['is not limited', false, true], ['cannot be asked about', undefined, false]])(
+      'a person who %s keeps the actions', async (_who, limited, ok) => {
+        me(limited, ok);
+        render(<FlowRunPage runId="run-1" />);
+        await waitFor(() => expect(asked()).toBe(1));
+        await act(async () => {});
+        expect(await screen.findByTestId('flow-run-more')).toBeTruthy();
+      },
+    );
+
+    it('is not asked about where there is nothing to offer', async () => {
+      me(true);
+      api.getFlowRun.mockResolvedValue(runDetail({ status: 'completed' }));
+      const first = render(<FlowRunPage runId="run-1" />);
+      await screen.findByTestId('flow-run-status');
+      first.unmount();
+      perms.write = false;
+      api.getFlowRun.mockResolvedValue(runDetail());
+      render(<FlowRunPage runId="run-1" />);
+      await screen.findByTestId('flow-run-status');
+      expect(asked()).toBe(0);
     });
   });
 
