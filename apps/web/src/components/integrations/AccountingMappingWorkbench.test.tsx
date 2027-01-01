@@ -1826,7 +1826,7 @@ describe("AccountingMappingWorkbench tab strip", () => {
   });
 
   it("shows no rows of the tab before after Back", async () => {
-    fetchWithAuthMock.mockResolvedValue(jsonResponse({ data: [] }));
+    fetchWithAuthMock.mockImplementation(async () => jsonResponse({ data: [] }));
     show();
     fireEvent.click(tabOf("items"));
     fireEvent.click(screen.getByTestId("quickbooks-mapping-load"));
@@ -1845,7 +1845,7 @@ describe("AccountingMappingWorkbench tab strip", () => {
     show();
     fireEvent.click(screen.getByTestId("quickbooks-mapping-load"));
     fireEvent.keyDown(tabOf("customers"), { key: "ArrowRight" });
-    await act(async () => { answer(jsonResponse({ data: [] })); });
+    await act(async () => { answer(await jsonResponse({ data: [] })); });
     await waitFor(() => expect(screen.getByTestId("quickbooks-mapping-load")).toBeEnabled());
     expect(screen.queryByTestId("quickbooks-mapping-empty")).toBeNull();
   });
