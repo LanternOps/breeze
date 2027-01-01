@@ -87,6 +87,19 @@ A findings row is display-only for now: there's no severity dot (a small "Findin
   The findings counts endpoint (`GET /fleet/findings/counts`) doesn't exist on servers older than v0.111.0. Against an older server the findings row is silently omitted rather than shown as an error -- everything else on the Systems tab (alerts, devices, orgs) still loads normally.
 </Aside>
 
+### What Counts as an Issue
+
+An **issue** is an active alert of severity critical, high or medium that nobody has acknowledged yet. Low and informational alerts stay in the alert inbox and are not counted as issues. Systems and the fleet strip on Home use the same rule, and both add open Fleet Hygiene findings to the number.
+
+The strip on Home is read again each time you come back to Home or to the app. In a conversation, the fleet card and the alert card say when they show only a part: *"20 of 150 devices shown"* means that Breeze AI looked at 20 devices, and says nothing about the other 130.
+
+### Breeze AI Conversations on Home
+
+- **Not sent.** A message that did not reach the server stays in its conversation, above the text box, marked **Not sent** with the reason. **Retry** sends exactly that message. If the connection broke and the app cannot tell, it says *"This may not have been sent."*, and **Retry** first checks the stored conversation, so the message does not go out twice. Messages that were not sent are kept only while the app is open.
+- **Tap to retry.** On an answer that failed, the app reads the stored conversation first. If Breeze finished the answer while the phone was offline, you see it and nothing is sent again.
+- **Stop.** While an answer is written, **Stop** takes the place of the send button. What was written so far stays. You can type your next message meanwhile, and send it once the answer has ended.
+- **A conversation that is over.** When a conversation has expired or is full, the message offers **Send in a new chat**, and other messages that were not sent come along to the new chat.
+
 ### Alert Inbox
 
 Alerts are listed on the **Systems** tab, under **Active Issues** and **Recent (24h)**. Each row shows the title, when the alert was triggered, and below the title:
@@ -219,6 +232,8 @@ The agent's WoL handler sends three rounds of magic packets to UDP ports 7 and 9
 ## Wisp on mobile
 
 If [Wisp](/features/wisp/) is on for your account, its **nudges** arrive as push notifications, so a concern that needs a person reaches you away from your desk. Tapping one opens the **Wisp thread** screen, which shows the brief sections, the full activity timeline and the linked items (read-only; each one opens its item). When Wisp has asked first, the approval card uses **Hold to approve**: press and hold to confirm, so a stray tap cannot approve anything. See [Approval Mode](#approval-mode) for how mobile approvals work.
+
+You can reply to Wisp in the thread. If the conversation has expired in the meantime, your reply goes on in a new one by itself. A reply that did not go out stays on screen as **Not sent** with the reason and **Retry**, and an answer that broke off shows the reason and **Tap to retry**. Replies that were not sent are kept only while the thread is open.
 
 ---
 

@@ -1,5 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
 
+import type { ChatMessage } from '../../store/aiChatSlice';
 import type { WispConcern, WispConcernSeverity } from '../../services/wisp';
 import {
   INITIAL_WISP_SESSION,
@@ -11,6 +12,7 @@ import {
   shouldAutoOpenApproval,
   initialExpandedConcern,
   wispSessionReducer,
+  WISP_NO_ANSWER,
   type WispSessionEvent,
   type WispSessionState,
 } from './wispThreadState';
@@ -181,6 +183,90 @@ describe('wispSessionReducer', () => {
     expect(m.content).toBe('');
     expect(m.isStreaming).toBe(true);
   });
+  describe('a reply that fails', () => {
+    const sent = (): WispSessionState => run([
+      { type: 'created', sessionId: 's1' },
+      { type: 'userSent', id: 'u1', content: 'hi', sentAt: 't', assistantId: 'a1' },
+    ]);
+    const user = (id: string, content = id): ChatMessage => ({ id, role: 'user', content, sentAt: 't' });
+
+    it('shows at once that Wisp is at work', () => {
+      expect(sent().messages[1]).toMatchObject({ id: 'a1', role: 'assistant', content: '', isStreaming: true });
+    });
+
+    it('before the first word gives the retry a row', () => {
+      const withRow = wispSessionReducer(sent(), { type: 'failed', error: 'Why.' });
+      expect(withRow.messages).toMatchObject([{ id: 'u1' }, { id: 'a1', failed: true, isStreaming: false }]);
+      const noRow = run([{ type: 'userSent', id: 'u1', content: 'hi', sentAt: 't' }, { type: 'failed', error: 'Why.' }]);
+      expect(noRow.messages).toMatchObject([{ id: 'u1' }, { role: 'assistant', failed: true }]);
+      expect(noRow).toMatchObject({ status: 'error', error: 'Why.' });
+    });
+
+    it('keeps its reason when the stream ends', () => {
+      const s = run([{ type: 'failed', error: 'Monthly AI budget used up.' }, { type: 'done' }], sent());
+      expect(s).toMatchObject({ status: 'error', error: 'Monthly AI budget used up.' });
+    });
+
+    it('an end without a word is an error, not silence', () => {
+      const s = run([{ type: 'done' }], sent());
+      expect(s).toMatchObject({ status: 'error', error: WISP_NO_ANSWER });
+      expect(s.messages[1]).toMatchObject({ failed: true });
+    });
+
+    it('that did not go out is kept apart, with its reason', () => {
+      const s = run([{ type: 'notSent', id: 'u1', content: 'hi', sentAt: 't', reason: 'Why.' }], sent());
+      expect(s.messages).toEqual([]);
+      expect(s.unsent).toMatchObject([{ id: 'u1', content: 'hi', state: 'not_sent', reason: 'Why.', sessionId: 's1' }]);
+      expect(s).toMatchObject({ status: 'idle', error: null });
+    });
+
+    it('runs again in place of the failed answer, keeping what was written', () => {
+      const failed = run([{ type: 'delta', id: 'a1', delta: 'half', sentAt: 't' }, { type: 'failed', error: 'x' }], sent());
+      const s = run([{ type: 'rerun', userMessageId: 'u1', assistantId: 'a2', sentAt: 't' }], failed);
+      expect(s.messages.map((m) => m.id)).toEqual(['u1', 'a1', 'a2']);
+      expect(s.messages[1]).not.toHaveProperty('failed');
+      expect(s).toMatchObject({ status: 'streaming', error: null });
+    });
+
+    it('sent anew offers no second retry, and the other failed answers keep theirs', () => {
+      const two = run([
+        { type: 'failed', error: 'x' },
+        { type: 'created', sessionId: 's2' },
+        { type: 'userSent', id: 'u2', content: 'b', sentAt: 't', assistantId: 'a2' },
+        { type: 'failed', error: 'y' },
+      ], sent());
+      const s = run([{ type: 'resent', userMessageId: 'u1' }], two);
+      expect(s.messages.map((m) => m.id)).toEqual(['u1', 'u2', 'a2']);
+      expect(s.messages[2]).toMatchObject({ failed: true });
+      expect(s.messages[s.sessionFrom].id).toBe('u2');
+    });
+
+    it('reading the open conversation leaves the ended one before it alone', () => {
+      const rolled = run([
+        { type: 'delta', id: 'a1', delta: 'old answer', sentAt: 't' },
+        { type: 'done' },
+        { type: 'created', sessionId: 's2' },
+        { type: 'userSent', id: 'u2', content: 'b', sentAt: 't', assistantId: 'a2' },
+      ], sent());
+      const answer: ChatMessage = { id: 'sa', role: 'assistant', content: 'new', toolEvents: [], sentAt: 't', isStreaming: false };
+      const s = run([{ type: 'loaded', messages: [user('su', 'b'), answer], complete: true }], rolled);
+      expect(s.messages.map((m) => m.id)).toEqual(['u1', 'a1', 'su', 'sa']);
+      expect(s).toMatchObject({ status: 'idle', error: null });
+      const open = run([{ type: 'loaded', messages: [user('su', 'b')], complete: true }], rolled);
+      expect(open).toMatchObject({ status: 'error', error: WISP_NO_ANSWER });
+      expect(open.messages.at(-1)).toMatchObject({ role: 'assistant', failed: true });
+      const writing = run([{ type: 'loaded', messages: [user('su', 'b'), answer], complete: false }], rolled);
+      expect(writing).toMatchObject({ status: 'streaming', error: null });
+      expect(writing.messages.at(-1)).toMatchObject({ content: 'new', isStreaming: true });
+      // A turn of the ended conversation takes its own place; the open one stays where it is.
+      const earlier = run([{ type: 'earlierTurn', userMessageId: 'u1', messages: [user('s-u1', 'hi'), { ...answer, id: 's-a1' }] }], rolled);
+      expect(earlier.messages.map((m) => m.id)).toEqual(['s-u1', 's-a1', 'u2', 'a2']);
+      const added = run([{ type: 'earlierTurn', userMessageId: 'gone', messages: [user('s-x', 'x')] }], rolled);
+      expect(added.messages.map((m) => m.id)).toEqual(['u1', 'a1', 's-x', 'failed-s-x', 'u2', 'a2']);
+      expect(added.messages[added.sessionFrom].id).toBe('u2');
+    });
+  });
+
   it('never mutates its input', () => {
     const base = streamed();
     const snapshot = structuredClone(base);

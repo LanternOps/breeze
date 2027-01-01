@@ -28,6 +28,7 @@ import reducer, {
 const INITIAL: AiChatState = {
   sessionId: 's1',
   messages: [],
+  unsent: [],
   streamingMessageId: null,
   inFlightTool: null,
   status: 'idle',

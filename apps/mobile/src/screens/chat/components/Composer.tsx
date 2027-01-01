@@ -22,6 +22,13 @@ interface Props {
   disabled?: boolean;
   placeholder?: string;
   onSend: (text: string) => void;
+  /**
+   * Set while an answer is being written: Stop takes the place of Send and of
+   * the microphone. The text box stays open for the next message.
+   */
+  onStop?: () => void;
+  /** Stop was pressed and the answer has not ended yet. */
+  stopping?: boolean;
   // External draft injection — used when a cold-open chip is tapped, the
   // chip's text is lifted into the composer and immediately sent.
   draft?: string;
@@ -41,6 +48,14 @@ function SendGlyph({ color }: { color: string }) {
         strokeLinejoin="round"
         fill="none"
       />
+    </Svg>
+  );
+}
+
+function StopGlyph({ color }: { color: string }) {
+  return (
+    <Svg width={18} height={18} viewBox="0 0 24 24">
+      <Rect x={6} y={6} width={12} height={12} rx={2} ry={2} fill={color} />
     </Svg>
   );
 }
@@ -74,7 +89,7 @@ function MicGlyph({ color }: { color: string }) {
   );
 }
 
-export function Composer({ disabled, placeholder, onSend, draft, onDraftConsumed }: Props) {
+export function Composer({ disabled, placeholder, onSend, onStop, stopping, draft, onDraftConsumed }: Props) {
   const theme = useApprovalTheme('dark');
   const [text, setText] = useState('');
   const lastConsumedDraft = useRef<string | undefined>(undefined);
@@ -84,7 +99,10 @@ export function Composer({ disabled, placeholder, onSend, draft, onDraftConsumed
   // Lift external drafts into the input when they arrive. Track the last
   // consumed value so picking the same chip twice in a row still triggers.
   useEffect(() => {
-    if (!draft) return;
+    if (!draft) {
+      lastConsumedDraft.current = undefined;
+      return;
+    }
     if (lastConsumedDraft.current === draft) return;
     lastConsumedDraft.current = draft;
     setText(draft);
@@ -135,7 +153,7 @@ export function Composer({ disabled, placeholder, onSend, draft, onDraftConsumed
 
   const trimmed = text.trim();
   const hasText = trimmed.length > 0;
-  const canSend = !disabled && hasText;
+  const canSend = !disabled && hasText && !onStop;
   const sendBg = canSend ? theme.brand : theme.bg3;
   const sendFg = canSend ? palette.approve.onBase : theme.textLo;
 
@@ -233,13 +251,37 @@ export function Composer({ disabled, placeholder, onSend, draft, onDraftConsumed
             ]}
           />
         </View>
-        {hasText ? (
+        {onStop && !listening ? (
+          <Pressable
+            onPress={() => {
+              haptic.tap();
+              onStop();
+            }}
+            disabled={stopping}
+            hitSlop={8}
+            accessibilityRole="button"
+            accessibilityLabel={stopping ? 'Stopping answer' : 'Stop answer'}
+            accessibilityState={{ busy: stopping, disabled: stopping }}
+            style={{
+              width: 44,
+              height: 44,
+              borderRadius: radii.full,
+              backgroundColor: theme.bg3,
+              opacity: stopping ? 0.5 : 1,
+              alignItems: 'center',
+              justifyContent: 'center',
+            }}
+          >
+            <StopGlyph color={theme.textHi} />
+          </Pressable>
+        ) : hasText ? (
           <Pressable
             onPress={handleSend}
             disabled={!canSend}
             hitSlop={8}
             accessibilityRole="button"
             accessibilityLabel="Send message"
+            accessibilityState={{ disabled: !canSend }}
             style={{
               width: 44,
               height: 44,

@@ -24,6 +24,7 @@ import {
   type SystemsSlices,
 } from './mergeSystemsResults';
 import { alertsChangedRevision } from './alertsRefreshSignal';
+import { isIssue } from './issueRule';
 import { findingsChangedRevision, shouldRefreshOnFocus } from './findingsRefreshSignal';
 import { nameAlerts } from './nameAlerts';
 import {
@@ -79,12 +80,6 @@ export interface SystemsData {
    */
   devicesTruncated: boolean;
 }
-
-const ISSUE_SEVERITIES: ReadonlySet<Alert['severity']> = new Set([
-  'critical',
-  'high',
-  'medium',
-]);
 
 const SEVERITY_ORDER: Record<Alert['severity'], number> = {
   critical: 0,
@@ -413,7 +408,7 @@ export function useSystemsData() {
   const activeIssues = useMemo(
     () =>
       filteredActiveAlerts
-        .filter((a) => !a.acknowledged && ISSUE_SEVERITIES.has(a.severity))
+        .filter(isIssue)
         .sort((a, b) => {
           const sev = SEVERITY_ORDER[a.severity] - SEVERITY_ORDER[b.severity];
           if (sev !== 0) return sev;
@@ -465,7 +460,7 @@ export function useSystemsData() {
     // unresolved rows at all on a busy fleet.
     for (const a of data.activeAlerts) {
       const id = alertOrgId(a);
-      if (id && !a.acknowledged && ISSUE_SEVERITIES.has(a.severity)) {
+      if (id && isIssue(a)) {
         ensure(id).issueCount++;
       }
     }

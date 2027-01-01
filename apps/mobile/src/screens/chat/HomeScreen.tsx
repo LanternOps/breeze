@@ -1,5 +1,6 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
+  AccessibilityInfo,
   AppState,
   type AppStateStatus,
   Keyboard,
@@ -13,18 +14,20 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useFocusEffect } from '@react-navigation/native';
 import * as Sentry from '@sentry/react-native';
 
-import { useAppDispatch, useAppSelector } from '../../store';
+import { store, useAppDispatch, useAppSelector } from '../../store';
+import { useToast } from '../../components/toast/ToastHost';
 import {
   addPendingAssistantMessage,
   addUserMessage,
   appendDelta,
   appendToolEvent,
   assistantMessageStarted,
-  clearError,
-  discardTurn,
+  catchUpFailed,
   failAssistantMessage,
   finishAssistantMessage,
   loadHistory,
+  messageNotSent,
+  offerInNewChat,
   planDecision,
   planNoLongerPending,
   planProposed,
@@ -37,6 +40,10 @@ import {
   setInFlightTool,
   setStatus,
   setTurnModel,
+  turnRerun,
+  unsentChanged,
+  unsentRemoved,
+  userMessageStored,
 } from '../../store/aiChatSlice';
 import { useApprovalTheme, spacing, type } from '../../theme';
 import {
@@ -46,6 +53,7 @@ import {
   createAiSession,
   decideAiPlan,
   getAiSessionMessages,
+  interruptAiSession,
   streamChat,
   StreamHttpError,
   type AiStreamEvent,
@@ -60,12 +68,14 @@ import { reportInternalError } from '../../lib/errorReporting';
 import { ChatHeader } from './components/ChatHeader';
 import { ColdOpenChips } from './components/ColdOpenChips';
 import { Composer } from './components/Composer';
+import { UnsentMessages } from './components/UserMessage';
 import { ContinuationPrompt } from './components/ContinuationPrompt';
 import { ConversationList } from './components/ConversationList';
 import { HomeFleetStrip } from './components/HomeFleetStrip';
 import { ModelPicker } from './components/ModelPicker';
 import { SessionsSheet } from './components/SessionsSheet';
 import { SettingsSheet } from './components/SettingsSheet';
+import type { ChatMessage } from '../../store/aiChatSlice';
 import { historyToMessages } from './historyAdapter';
 import {
   CONTINUATION_FAILED,
@@ -80,7 +90,19 @@ import {
   type ModelChoice,
 } from './modelPicker';
 import { isPlanTool, parsePlanSteps, planDecisionFailure, PLAN_POLICY_REFUSED_MESSAGE } from './planState';
-import { isStreamLostError, isTurnComplete, isTurnSettlingError, transcriptSignature } from './turnState';
+import {
+  classifyRefusal,
+  failureToAnnounce,
+  isStreamLostError,
+  isTurnComplete,
+  isTurnSettlingError,
+  lacksSentMessage,
+  matchStored,
+  questionOf,
+  retryStep,
+  transcriptSignature,
+  waitingMessages,
+} from './turnState';
 import { useChatModelPicker } from './useChatModelPicker';
 
 /** Catch-up poll cadence while the server is still writing the turn. */
@@ -93,6 +115,26 @@ const RECONCILE_POLL_MS = 3_000;
 const RECONCILE_MAX_POLLS = 100;
 /** How long to wait before retrying a 409 "wrapping up the previous turn". */
 const SETTLE_RETRY_MS = 2_500;
+const ANSWER_RUNNING = 'Wait for this answer to finish, or stop it.';
+
+/** What the turn on screen knows about itself that the store does not. */
+interface TurnContext {
+  /** The server took the message: an event of its stream arrived. */
+  accepted: boolean;
+  /** Stop was pressed. */
+  stopRequested: boolean;
+  /** Stop was pressed before the server had started on the turn; ask again once it has. */
+  stopAgain: boolean;
+  /** A turn that runs again: the stored conversation before it, and why it had failed. */
+  rerun?: { signature: string; code?: string };
+}
+
+const newTurn = (rerun?: TurnContext['rerun']): TurnContext =>
+  ({ accepted: false, stopRequested: false, stopAgain: false, rerun });
+
+/** The conversation as it is now, not as it was when a callback was made. */
+const chat = () => store.getState().aiChat;
+const isBusy = () => chat().status === 'streaming' || chat().status === 'creating-session';
 
 export function HomeScreen() {
   const insets = useSafeAreaInsets();
@@ -106,9 +148,28 @@ export function HomeScreen() {
   const error = useAppSelector((s) => s.aiChat.error);
   const inFlightTool = useAppSelector((s) => s.aiChat.inFlightTool);
   const streamingMessageId = useAppSelector((s) => s.aiChat.streamingMessageId);
+  const allUnsent = useAppSelector((s) => s.aiChat.unsent);
+  const unsent = useMemo(() => allUnsent.filter((m) => m.sessionId === sessionId), [allUnsent, sessionId]);
+  const { show: showToast } = useToast();
 
   const streamHandleRef = useRef<SseStreamHandle | null>(null);
-  const lastUserContentRef = useRef<string | null>(null);
+  /** Show and read out something that did not work. */
+  const tell = useCallback(
+    (text: string) => {
+      showToast({ kind: 'error', text });
+      AccessibilityInfo.announceForAccessibility(text);
+    },
+    [showToast],
+  );
+  const turnRef = useRef<TurnContext>(newTurn());
+  /** Only the newest catch-up may write; an older one drops its answer. */
+  const reconcileRunRef = useRef(0);
+  /** Only the newest pick in History may open its conversation. */
+  const openRunRef = useRef(0);
+  const retryingRef = useRef(false);
+  /** Where the message behind the continuation prompt stands: among the unsent ones, or stored with a failed answer. */
+  const parkedRef = useRef<{ unsentId?: string; answerId?: string } | null>(null);
+  const [stopping, setStopping] = useState(false);
   const reconcileTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const alertsFetchedAtRef = useRef(0);
   // Keeps the header StatusPill's alerts slice fresh on every trigger the
@@ -134,12 +195,11 @@ export function HomeScreen() {
   statusRef.current = status;
   const sessionIdRef = useRef(sessionId);
   sessionIdRef.current = sessionId;
-  const streamingIdRef = useRef(streamingMessageId);
-  streamingIdRef.current = streamingMessageId;
 
   /** Cancel every pending async continuation of the current turn. */
   const cancelTurnWork = useCallback(() => {
     turnGenRef.current += 1;
+    openRunRef.current += 1;
     streamHandleRef.current?.abort();
     streamHandleRef.current = null;
     if (reconcileTimerRef.current) clearTimeout(reconcileTimerRef.current);
@@ -164,6 +224,35 @@ export function HomeScreen() {
   // Abort any in-flight stream when the screen unmounts (signed out, killed).
   useEffect(() => cancelTurnWork, [cancelTurnWork]);
 
+  /** Ask the server to stop the answer on screen. What was written stays. */
+  const stopAnswer = useCallback(
+    async (sid: string) => {
+      const gen = turnGenRef.current;
+      const turn = turnRef.current;
+      turn.stopRequested = true;
+      setStopping(true);
+      const res = await interruptAiSession(sid);
+      // The answer ended, or the chat changed, while the request was out.
+      if (gen !== turnGenRef.current || turn !== turnRef.current || chat().status !== 'streaming') {
+        setStopping(false);
+        return;
+      }
+      if (!res.ok && res.status === 409 && streamHandleRef.current && !turn.accepted) {
+        // Not started yet: the first event asks again, and the button keeps saying so.
+        turn.stopAgain = true;
+        return;
+      }
+      setStopping(false);
+      if (res.ok) return;
+      // With no live stream, the catch-up is what ends the turn on screen.
+      if (res.status === 409 && !streamHandleRef.current) return;
+      turn.stopRequested = false;
+      tell('Could not stop the answer. Try again.');
+      if (res.status !== 0) reportInternalError(new Error(`interrupt failed: ${res.status} ${res.error}`), 'ai-chat-stop');
+    },
+    [tell],
+  );
+
   /**
    * Catch up from the server's persisted transcript when the live stream is
    * gone. The turn keeps running server-side whatever happens to this socket
@@ -172,50 +261,77 @@ export function HomeScreen() {
    * transcript is still partial, e.g. a tool blocked on an approval.
    */
   const reconcileFromServer = useCallback(
-    async (sid: string, attempt = 0, previousSignature: string | null = null) => {
+    async (sid: string, attempt = 0, previousSignature: string | null = null, run = ++reconcileRunRef.current) => {
       if (reconcileTimerRef.current) clearTimeout(reconcileTimerRef.current);
       reconcileTimerRef.current = null;
       const gen = turnGenRef.current;
-      // Surface a terminal failure on the streaming row itself: the error
-      // strip below the list is hidden while a message is streaming, so a
-      // bare setError would leave a permanent, unretryable RUNNING row.
-      const giveUp = (message: string) => {
-        const streamingId = streamingIdRef.current;
-        if (streamingId) dispatch(failAssistantMessage({ id: streamingId, error: message }));
-        else dispatch(setError(message));
-      };
+      const current = () => gen === turnGenRef.current && run === reconcileRunRef.current && chat().sessionId === sid;
+      const turn = turnRef.current;
+      const failure = { code: turn.rerun?.code, beforeRerun: turn.rerun?.signature };
       try {
         const { session, messages: rows, lastTurnModel } = await getAiSessionMessages(sid);
         // A send, new chat or session switch superseded this catch-up.
-        if (gen !== turnGenRef.current || sessionIdRef.current !== sid) return;
+        if (!current()) return;
         const msgs = historyToMessages(rows, lastTurnModel);
         const signature = transcriptSignature(msgs);
-        // "Complete" is only trusted once the transcript has stopped changing
-        // between two polls: a tool_result can be persisted a beat before the
-        // model's follow-up text, and that instant looks finished.
-        const complete = isTurnComplete(msgs) && signature === previousSignature;
+        // Nothing is decided until the transcript has stopped changing between
+        // two polls: a tool_result can be persisted a beat before the model's
+        // follow-up text, and a message can be stored a beat after its
+        // connection broke. Either instant looks final.
+        const settled = signature === previousSignature;
+        // After a second run, the same conversation as before it means that the
+        // old answer is still the last one: no reply to this run is there yet.
+        const noNews = turn.rerun !== undefined && turn.rerun.signature === signature;
+        if (settled && noNews && !turn.accepted) {
+          // The second run never reached the server: its failed answer is
+          // still what it was, and still offers the retry.
+          dispatch(reconcileHistory({ sessionId: sid, messages: msgs, complete: true, orgId: session?.orgId }));
+          dispatch(catchUpFailed({ error: 'The connection was lost. Tap to retry.', ...failure }));
+          return;
+        }
+        const lacking = lacksSentMessage(chat(), sid, msgs);
+        if (turn.stopAgain && !lacking) {
+          turn.stopAgain = false;
+          void stopAnswer(sid);
+        }
+        const complete = settled && ((isTurnComplete(msgs) && !noNews) || (turn.stopRequested && !turn.stopAgain) || lacking);
         dispatch(reconcileHistory({ sessionId: sid, messages: msgs, complete, orgId: session?.orgId }));
         if (complete) {
           // The stream that would have committed a pick is gone: re-read the
           // chat's stamped choice instead.
           const p = pickerRef.current;
           if (p.selection()) void p.load({ sessionId: sid });
+          refreshAlerts('turn_done');
           return;
         }
         if (attempt >= RECONCILE_MAX_POLLS) {
-          giveUp('Lost track of this reply. Tap to retry.');
+          dispatch(catchUpFailed({ error: 'Lost track of this reply. Tap to retry.', ...failure }));
           return;
         }
         reconcileTimerRef.current = setTimeout(() => {
-          void reconcileFromServer(sid, attempt + 1, signature);
+          void reconcileFromServer(sid, attempt + 1, signature, run);
         }, RECONCILE_POLL_MS);
       } catch (err) {
-        if (gen !== turnGenRef.current) return;
+        if (!current()) return;
         reportInternalError(err, 'ai-chat-reconcile');
-        giveUp('Could not reconnect to this conversation. Tap to retry.');
+        dispatch(catchUpFailed({ error: 'Could not reconnect to this conversation. Tap to retry.', ...failure }));
       }
     },
-    [dispatch],
+    [dispatch, refreshAlerts, stopAnswer],
+  );
+
+  /** Show a conversation that was just read, then make sure it has stopped changing. */
+  const followTranscript = useCallback(
+    (sid: string, server: ChatMessage[], orgId?: string | null) => {
+      turnRef.current = newTurn();
+      const run = ++reconcileRunRef.current;
+      dispatch(reconcileHistory({ sessionId: sid, messages: server, complete: false, orgId }));
+      if (reconcileTimerRef.current) clearTimeout(reconcileTimerRef.current);
+      reconcileTimerRef.current = setTimeout(() => {
+        void reconcileFromServer(sid, 1, transcriptSignature(server), run);
+      }, RECONCILE_POLL_MS);
+    },
+    [dispatch, reconcileFromServer],
   );
 
   // A remount mid-turn (the approval takeover used to unmount this screen;
@@ -225,6 +341,11 @@ export function HomeScreen() {
     const sid = sessionIdRef.current;
     if (statusRef.current === 'streaming' && sid && !streamHandleRef.current) {
       void reconcileFromServer(sid);
+    }
+    if (statusRef.current === 'creating-session') {
+      const waiting = chat().messages.find((m) => m.role === 'user' && m.unconfirmed);
+      if (waiting) dispatch(messageNotSent({ id: waiting.id, reason: null }));
+      else dispatch(setStatus('idle'));
     }
     // W05: this chat's model menu (or a new chat's, from the caller's org).
     void pickerRef.current.load({ sessionId: sid });
@@ -244,6 +365,8 @@ export function HomeScreen() {
       refreshAlerts('foreground');
       const sid = sessionIdRef.current;
       if (statusRef.current !== 'streaming' || !sid) return;
+      // Nothing is running on the server: the message waits for its second try.
+      if (settleRetryTimerRef.current) return;
       streamHandleRef.current?.abort();
       streamHandleRef.current = null;
       void reconcileFromServer(sid);
@@ -260,15 +383,49 @@ export function HomeScreen() {
     }, [refreshAlerts]),
   );
 
+  const handleStop = useCallback(() => {
+    const sid = chat().sessionId;
+    if (!sid || chat().status !== 'streaming') return;
+    if (settleRetryTimerRef.current) {
+      // Still waiting for the previous answer: this message never left.
+      clearTimeout(settleRetryTimerRef.current);
+      settleRetryTimerRef.current = null;
+      const question = questionOf(chat().messages, chat().streamingMessageId ?? '');
+      if (question?.unconfirmed) dispatch(messageNotSent({ id: question.id, reason: 'Stopped before it was sent.' }));
+      else {
+        const { rerun } = turnRef.current;
+        dispatch(catchUpFailed({ error: 'Stopped.', code: rerun?.code, beforeRerun: rerun?.signature }));
+      }
+      return;
+    }
+    void stopAnswer(sid);
+  }, [dispatch, stopAnswer]);
+
+  // A turn that ended needs no Stop, whatever became of the request.
+  useEffect(() => {
+    if (status !== 'streaming') setStopping(false);
+  }, [status]);
+
   const beginStream = useCallback(
     (
       sid: string,
       content: string,
-      turn: { userMessageId?: string; model?: ModelChoice } = {},
+      turn: { userMessageId: string; model?: ModelChoice; rerun?: TurnContext['rerun'] },
       retry?: { assistantId: string },
     ) => {
       const assistantId = retry?.assistantId ?? `m-${Date.now()}-a`;
-      const { model } = turn;
+      const { model, userMessageId } = turn;
+      // The 409 wait below comes back here with the same turn: a Stop pressed meanwhile still counts.
+      if (!retry) turnRef.current = newTurn(turn.rerun);
+      const context = turnRef.current;
+      let failed = false;
+      // Another screen can open a conversation (the search in Systems): this
+      // stream has nothing to say there, and its message was set aside.
+      const elsewhere = () => {
+        if (chat().sessionId === sid) return false;
+        cancelTurnWork();
+        return true;
+      };
       const picker = pickerRef.current;
       // The pick that rode on this turn is the chat's choice once the turn ran.
       // Reference check: a pick changed since (the menu is disabled mid-turn,
@@ -285,7 +442,18 @@ export function HomeScreen() {
         sessionId: sid,
         content,
         model,
+        retry: turn.rerun !== undefined,
         onEvent: (ev: AiStreamEvent) => {
+          if (elsewhere()) return;
+          if (!context.accepted) {
+            // The server stores the message before it opens the stream.
+            context.accepted = true;
+            dispatch(userMessageStored({ id: userMessageId }));
+            if (context.stopAgain) {
+              context.stopAgain = false;
+              void stopAnswer(sid);
+            }
+          }
           switch (ev.type) {
             case 'message_start':
               // Each model message of the turn gets its own row, as the server
@@ -380,7 +548,13 @@ export function HomeScreen() {
               );
               break;
             case 'error':
-              dispatch(failAssistantMessage({ id: assistantId, error: ev.message }));
+              failed = true;
+              dispatch(failAssistantMessage({
+                id: assistantId,
+                // Every message with words is the server's reason; a bare code is not for people.
+                error: /\s/.test(ev.message ?? '') ? ev.message : 'The answer stopped.',
+                code: ev.code,
+              }));
               break;
             case 'done':
               // streamChat calls onDone right after this event (and on a
@@ -393,74 +567,113 @@ export function HomeScreen() {
           }
         },
         onError: (err) => {
+          if (elsewhere()) return;
           streamHandleRef.current = null;
-          // W05: the server refused this turn's model before it ran.
-          if (err instanceof StreamHttpError) {
-            const failure = classifySendFailure(err.status, err.body);
-            const optimisticIds = [assistantId, ...(turn.userMessageId ? [turn.userMessageId] : [])];
-            if (failure.kind === 'continuation') {
-              // The switch cannot resume this chat. The message is parked for
-              // the continuation prompt, not lost or errored.
-              dispatch(discardTurn({ ids: optimisticIds }));
-              picker.setContinuation({ required: failure.required, pendingContent: content, sourceSessionId: sid });
-              return;
-            }
-            if (failure.kind === 'model_unavailable') {
-              // The chosen / stored model is no longer usable: refresh the menu
-              // so the technician can pick another, and hand the text back.
-              dispatch(discardTurn({ ids: optimisticIds }));
-              dispatch(setError(failure.message));
-              setDraft(content);
-              // When this turn carried the pick, drop the stored pref too:
-              // for a partner-scope technician the pref is applied on each
-              // new chat's FIRST message rather than on create, so a refusal
-              // here would otherwise repeat on every new chat (same reasoning
-              // as the create path below). A refusal of the chat's own
-              // stamped model (no pick sent) says nothing about the pref.
-              if (turn.model) void picker.forgetPref().then(() => picker.load({ sessionId: sid }));
-              else void picker.load({ sessionId: sid });
-              return;
-            }
-          }
           // 409 while the previous turn settles (≤3s server-side). One quiet
-          // retry instead of a red "Stopped. Tap to retry." for a race the
-          // server documents as expected. Generation-guarded: a send or new
-          // chat in the meantime cancels it rather than opening a competing
-          // stream for a stale prompt.
+          // retry instead of a red error for a race the server documents as
+          // expected. Generation-guarded: a send or new chat in the meantime
+          // cancels it rather than opening a competing stream for a stale prompt.
           if (!retry && isTurnSettlingError(err.message)) {
             const gen = turnGenRef.current;
             settleRetryTimerRef.current = setTimeout(() => {
               settleRetryTimerRef.current = null;
-              if (gen !== turnGenRef.current || sessionIdRef.current !== sid) return;
+              if (gen !== turnGenRef.current || chat().sessionId !== sid) return;
               beginStream(sid, content, turn, { assistantId });
             }, SETTLE_RETRY_MS);
             return;
           }
-          // The socket died but the turn did not: catch up from the transcript.
+          // The socket died but the turn may not have: the stored conversation
+          // says whether the message arrived and what became of it.
           if (isStreamLostError(err)) {
             void reconcileFromServer(sid);
             return;
           }
-          dispatch(failAssistantMessage({ id: assistantId, error: err.message }));
+          // Everything else is a refusal: nothing ran, and nothing was stored.
+          const status = err instanceof StreamHttpError ? err.status : 0;
+          const body = err instanceof StreamHttpError ? err.body : null;
+          const modelFailure = classifySendFailure(status, body);
+          if (modelFailure.kind === 'continuation') {
+            // The switch cannot resume this chat: the continuation prompt asks
+            // how to go on. Until it is answered the message stays as not sent
+            // (or its failed answer keeps the retry), whatever happens to the prompt.
+            const reason = 'The chosen model cannot continue this conversation.';
+            if (turn.rerun) {
+              dispatch(failAssistantMessage({
+                id: assistantId, error: reason, code: turn.rerun.code, beforeRerun: turn.rerun.signature,
+              }));
+            } else {
+              dispatch(messageNotSent({ id: userMessageId, reason }));
+            }
+            parkedRef.current = turn.rerun ? { answerId: assistantId } : { unsentId: userMessageId };
+            picker.setContinuation({ required: modelFailure.required, pendingContent: content, sourceSessionId: sid });
+            return;
+          }
+          const refusal = modelFailure.kind === 'model_unavailable'
+            ? { kind: 'refused' as const, reason: modelFailure.message }
+            : classifyRefusal(status, body);
+          if (modelFailure.kind === 'model_unavailable') {
+            // The chosen / stored model is no longer usable: refresh the menu
+            // so the technician can pick another and send the message again.
+            // When this turn carried the pick, drop the stored pref too: for a
+            // partner-scope technician the pref is applied on each new chat's
+            // FIRST message rather than on create, so a refusal here would
+            // otherwise repeat on every new chat. A refusal of the chat's own
+            // stamped model (no pick sent) says nothing about the pref.
+            if (turn.model) void picker.forgetPref().then(() => picker.load({ sessionId: sid }));
+            else void picker.load({ sessionId: sid });
+          } else if (status === 0) {
+            reportInternalError(err, 'ai-chat-send');
+          }
+          if (turn.rerun && refusal.kind === 'conversation_over') {
+            dispatch(offerInNewChat({ userMessageId, reason: refusal.reason }));
+          } else if (turn.rerun) {
+            // The message is stored already; only its second run was refused.
+            dispatch(failAssistantMessage({
+              id: assistantId, error: refusal.reason, code: turn.rerun.code, beforeRerun: turn.rerun.signature,
+            }));
+          } else {
+            dispatch(messageNotSent({
+              id: userMessageId, reason: refusal.reason, needsNewChat: refusal.kind === 'conversation_over',
+            }));
+          }
+          // Show the answer that is in the way; its end frees the conversation.
+          if (refusal.kind === 'busy') {
+            turnRef.current = newTurn(turn.rerun);
+            turnRef.current.accepted = true;
+            void reconcileFromServer(sid);
+          }
         },
-        onDone: () => {
+        onDone: (end) => {
+          if (elsewhere()) return;
+          streamHandleRef.current = null;
           // Fires exactly once per stream: after the `done` event, or on a
           // socket close without one. The turn may have resolved or
           // acknowledged alerts (#8890).
           refreshAlerts('turn_done');
           commitPick();
+          // A 2xx answer means the message is stored, even without an event.
+          context.accepted = true;
+          dispatch(userMessageStored({ id: userMessageId }));
+          if (!end.sawDone && !failed) {
+            // Closed before the server said the turn was over: it may still run.
+            void reconcileFromServer(sid);
+            return;
+          }
           dispatch(finishAssistantMessage({
             id: assistantId,
+            stopped: end.stopped || context.stopRequested,
             failIfEmpty: { error: 'No reply. Tap to retry.' },
           }));
         },
       });
     },
-    [dispatch, reconcileFromServer, refreshAlerts],
+    [cancelTurnWork, dispatch, reconcileFromServer, refreshAlerts, stopAnswer],
   );
 
   const handleSend = useCallback(
     async (text: string, opts: { sessionId?: string } = {}) => {
+      // A second tap: the first one is on its way.
+      if (isBusy()) return;
       // #5104: the composer keyboard otherwise stays up and covers the
       // streaming reply as it arrives.
       Keyboard.dismiss();
@@ -470,7 +683,6 @@ export function HomeScreen() {
       const gen = turnGenRef.current;
 
       const userMessageId = `m-${Date.now()}-u`;
-      lastUserContentRef.current = text;
       dispatch(addUserMessage({ id: userMessageId, content: text, sentAt: new Date().toISOString() }));
       // Length only — never the message body. See analytics.ts privacy notes.
       track('chat_message_sent', { length: text.length });
@@ -479,21 +691,22 @@ export function HomeScreen() {
       // the first message of a new chat, on the session create (web parity).
       const picker = pickerRef.current;
       let model = picker.pending();
-      let sid = opts.sessionId ?? sessionId;
+      let sid = opts.sessionId ?? chat().sessionId;
+      // The user moved on, here or from another screen; the message was set aside.
+      const gone = () => gen !== turnGenRef.current || !chat().messages.some((m) => m.id === userMessageId);
       if (!sid) {
         const hadMenu = picker.hasMenu();
         try {
           dispatch(setStatus('creating-session'));
           const session = await createAiSession(model ? { model } : {});
           sid = session.id;
-          if (gen !== turnGenRef.current) return;
+          if (gone()) return;
           dispatch(sessionCreated({ sessionId: sid, orgId: session.orgId }));
           track('chat_session_created');
         } catch (err) {
           // The user moved on (new chat, opened history) while the create was
           // in flight: nothing here is theirs any more, including the menu.
-          if (gen !== turnGenRef.current) return;
-          dispatch(setStatus('error'));
+          if (gone()) return;
           // Same classification as a refused message: a model code (the
           // stored pick is not on this plan / region / role) shows the
           // server's reason and drops the pref, or every new chat would
@@ -503,7 +716,7 @@ export function HomeScreen() {
             ? sessionCreateFailure(err.status, err.body)
             : sessionCreateFailure(0, null);
           if (!failure.modelRefused) reportInternalError(err, 'ai-session-create');
-          dispatch(failAssistantMessage({ id: userMessageId, error: failure.message }));
+          dispatch(messageNotSent({ id: userMessageId, reason: failure.message }));
           if (failure.modelRefused) {
             void picker.forgetPref().then(() => picker.load({}));
           } else if (model) {
@@ -532,19 +745,29 @@ export function HomeScreen() {
           } else if (!(await withinCap(menuLoad, FIRST_SEND_MENU_CAP_MS)).done) {
             // Lost the race: this turn runs on the server default. Supersede
             // the pref load so the pref is not shown as this chat's pick.
-            if (gen !== turnGenRef.current) return;
+            if (gone()) return;
             void picker.load({ sessionId: sid });
             beginStream(sid, text, { userMessageId });
             return;
           }
-          if (gen !== turnGenRef.current) return;
+          if (gone()) return;
           model = picker.pending();
         }
       }
 
       beginStream(sid, text, { userMessageId, model });
     },
-    [beginStream, cancelTurnWork, dispatch, sessionId],
+    [beginStream, cancelTurnWork, dispatch],
+  );
+
+  /** Run a message again that the server has already stored: no second copy, there or here. */
+  const rerunStored = useCallback(
+    (sid: string, question: { id: string; content: string }, rerun: NonNullable<TurnContext['rerun']>) => {
+      cancelTurnWork();
+      dispatch(turnRerun({ userMessageId: question.id }));
+      beginStream(sid, question.content, { userMessageId: question.id, model: pickerRef.current.pending(), rerun });
+    },
+    [beginStream, cancelTurnWork, dispatch],
   );
 
   /** W05: continue the parked message in a new chat seeded with a summary. */
@@ -593,8 +816,9 @@ export function HomeScreen() {
         dispatch(setError(CONTINUATION_OPEN_FAILED));
         return;
       }
-      lastUserContentRef.current = null;
       picker.setContinuation(null);
+      if (parkedRef.current?.unsentId) dispatch(unsentRemoved({ id: parkedRef.current.unsentId }));
+      parkedRef.current = null;
       void picker.load({ sessionId: newSessionId });
       await handleSend(parked.pendingContent, { sessionId: newSessionId });
     } finally {
@@ -602,36 +826,118 @@ export function HomeScreen() {
     }
   }, [cancelTurnWork, dispatch, handleSend]);
 
+  const handleNewChat = useCallback(() => {
+    cancelTurnWork();
+    dispatch(resetChat());
+    pickerRef.current.reset();
+    void pickerRef.current.load({});
+  }, [cancelTurnWork, dispatch]);
+
+  /**
+   * "Tap to retry" on a failed answer. The stored conversation is read first:
+   * an answer that was finished without the phone is shown, not asked for again.
+   */
+  const handleRetry = useCallback(
+    async (messageId: string) => {
+      if (isBusy()) {
+        tell(ANSWER_RUNNING);
+        return;
+      }
+      const sid = chat().sessionId;
+      const question = questionOf(chat().messages, messageId);
+      const answer = chat().messages.find((m) => m.id === messageId);
+      if (retryingRef.current || !sid || !question || answer?.role !== 'assistant') return;
+      const { failureCode: code, beforeRerun } = answer;
+      const gen = turnGenRef.current;
+      retryingRef.current = true;
+      try {
+        const { session, messages: rows, lastTurnModel } = await getAiSessionMessages(sid);
+        if (gen !== turnGenRef.current || chat().sessionId !== sid || isBusy()) return;
+        const server = historyToMessages(rows, lastTurnModel);
+        const step = retryStep({ local: chat().messages, server, userMessageId: question.id, code, beforeRerun });
+        if (step === 'show') {
+          followTranscript(sid, server, session?.orgId);
+        } else if (step === 'resend') {
+          // The new copy carries the retry from here on: a second tap must not send a third.
+          dispatch(turnRerun({ userMessageId: question.id }));
+          void handleSend(question.content);
+        } else {
+          rerunStored(sid, question, { signature: transcriptSignature(server), code });
+        }
+      } catch (err) {
+        if (gen !== turnGenRef.current) return;
+        reportInternalError(err, 'ai-chat-retry');
+        tell('Could not reach the server. Try again.');
+      } finally {
+        retryingRef.current = false;
+      }
+    },
+    [followTranscript, handleSend, rerunStored, tell],
+  );
+
+  /** Retry on a message that did not go out: this message, once. */
+  const handleRetryUnsent = useCallback(
+    async (id: string) => {
+      if (isBusy()) {
+        tell(ANSWER_RUNNING);
+        return;
+      }
+      const message = chat().unsent.find((m) => m.id === id);
+      if (retryingRef.current || !message || message.state === 'checking') return;
+      const gen = turnGenRef.current;
+      retryingRef.current = true;
+      try {
+        const sid = message.sessionId;
+        if (message.verify && sid) {
+          dispatch(unsentChanged({ id, state: 'checking', reason: null }));
+          const { session, messages: rows, lastTurnModel } = await getAiSessionMessages(sid);
+          if (gen !== turnGenRef.current || chat().sessionId !== sid || isBusy()) {
+            dispatch(unsentChanged({ id, state: message.state, reason: message.reason }));
+            return;
+          }
+          const server = historyToMessages(rows, lastTurnModel);
+          if (matchStored(chat().messages, waitingMessages(chat(), sid), server).has(id)) {
+            // It had arrived after all: show it, and what was answered.
+            followTranscript(sid, server, session?.orgId);
+            return;
+          }
+        }
+        dispatch(unsentRemoved({ id }));
+        // Its neighbours from the ended conversation come along, each with its own retry.
+        if (message.needsNewChat) handleNewChat();
+        void handleSend(message.content);
+      } catch (err) {
+        reportInternalError(err, 'ai-chat-retry');
+        dispatch(unsentChanged({ id, state: 'unknown', reason: 'The server cannot be reached.' }));
+      } finally {
+        retryingRef.current = false;
+      }
+    },
+    [dispatch, followTranscript, handleNewChat, handleSend, tell],
+  );
+
   /** W05: drop the pick and send the parked message on the current model. */
   const handleKeepModel = useCallback(() => {
+    if (isBusy()) {
+      tell(ANSWER_RUNNING);
+      return;
+    }
     const picker = pickerRef.current;
     const parked = picker.continuationRef.current;
     if (!parked) return;
     picker.clearSelection();
     picker.setContinuation(null);
-    void handleSend(parked.pendingContent, { sessionId: parked.sourceSessionId });
-  }, [handleSend]);
-
-  const handleRetry = useCallback(() => {
-    const lastContent = lastUserContentRef.current;
-    if (!lastContent) return;
-    dispatch(clearError());
-    void handleSend(lastContent);
-  }, [dispatch, handleSend]);
+    const { unsentId, answerId } = parkedRef.current ?? {};
+    parkedRef.current = null;
+    if (answerId) void handleRetry(answerId);
+    else if (unsentId) void handleRetryUnsent(unsentId);
+  }, [handleRetry, handleRetryUnsent, tell]);
 
   const handleChip = useCallback((text: string) => {
     setDraft(text);
     // The composer lifts the draft into its input; the user taps send.
     // We do not auto-send, so the user retains control.
   }, []);
-
-  const handleNewChat = useCallback(() => {
-    cancelTurnWork();
-    lastUserContentRef.current = null;
-    dispatch(resetChat());
-    pickerRef.current.reset();
-    void pickerRef.current.load({});
-  }, [cancelTurnWork, dispatch]);
 
   const handleOpenHistory = useCallback(() => {
     setHistoryOpen(true);
@@ -640,9 +946,13 @@ export function HomeScreen() {
   const handleSelectSession = useCallback(
     async (sid: string) => {
       setHistoryOpen(false);
-      cancelTurnWork();
+      // The chat on screen goes on until the other one is here: a failed or
+      // superseded load leaves it untouched, its answer included.
+      const run = ++openRunRef.current;
       try {
         const { session, messages: rows, lastTurnModel } = await getAiSessionMessages(sid);
+        if (run !== openRunRef.current) return;
+        cancelTurnWork();
         const messages = historyToMessages(rows, lastTurnModel);
         dispatch(loadHistory({ sessionId: sid, messages, orgId: session?.orgId }));
         // A continuation parked for another chat never follows us here, and a
@@ -656,10 +966,11 @@ export function HomeScreen() {
         // The raw message is internal (function name + HTTP status) — report it
         // to Sentry and show the user a static string instead (issue #3115).
         Sentry.captureException(err, { tags: { area: 'ai-sessions-history' } });
-        dispatch(setError('Could not load that conversation.'));
+        if (run !== openRunRef.current) return;
+        tell('Could not load that conversation.');
       }
     },
-    [cancelTurnWork, dispatch],
+    [cancelTurnWork, dispatch, tell],
   );
 
   /**
@@ -699,7 +1010,15 @@ export function HomeScreen() {
     return 'Could not stop the plan. Try again.';
   }, []);
 
-  const isCold = messages.length === 0 && status !== 'creating-session';
+  // A failure is read out: it can appear below the part of the screen that has focus.
+  const announcedRef = useRef({ error, unsent });
+  useEffect(() => {
+    const text = failureToAnnounce(announcedRef.current, { error, unsent });
+    announcedRef.current = { error, unsent };
+    if (text) AccessibilityInfo.announceForAccessibility(text);
+  }, [error, unsent]);
+
+  const isCold = messages.length === 0 && unsent.length === 0 && status !== 'creating-session';
   // Bound to the chat it came from: another chat never sees, or sends, it.
   const parkedContinuation =
     picker.continuation && picker.continuation.sourceSessionId === sessionId ? picker.continuation : null;
@@ -744,9 +1063,11 @@ export function HomeScreen() {
           />
         )}
 
+        <UnsentMessages messages={unsent} onRetry={handleRetryUnsent} />
+
         {error && !streamingMessageId ? (
           <View style={{ paddingHorizontal: spacing[6], paddingBottom: spacing[3] }}>
-            <Text style={[type.meta, { color: theme.deny }]} numberOfLines={2}>
+            <Text style={[type.meta, { color: theme.deny }]}>
               {error}
             </Text>
           </View>
@@ -772,6 +1093,8 @@ export function HomeScreen() {
 
         <Composer
           onSend={(text) => void handleSend(text)}
+          onStop={status === 'streaming' ? handleStop : undefined}
+          stopping={stopping}
           disabled={status === 'creating-session'}
           draft={draft}
           onDraftConsumed={() => setDraft(undefined)}

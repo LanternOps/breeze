@@ -8,6 +8,7 @@ import {
   decideAiPlan,
   getAiApprovalMode,
   getChatModelChoices,
+  interruptAiSession,
   listAiSessions,
   streamChat,
   StreamHttpError,
@@ -295,7 +296,7 @@ class FakeXhr {
 
 const flushAsync = () => new Promise((r) => setTimeout(r, 0));
 
-function startStream(extra: { model?: { offeringId: string; options?: Record<string, string> } } = {}) {
+function startStream(extra: { model?: { offeringId: string; options?: Record<string, string> }; retry?: boolean } = {}) {
   const events: AiStreamEvent[] = [];
   const onError = vi.fn();
   const onDone = vi.fn();
@@ -729,6 +730,70 @@ describe('continueAiSession', () => {
   it('returns the server error instead of throwing', async () => {
     fetchMock.mockResolvedValueOnce(jsonResponse({ error: 'Not enough AI budget' }, 402));
     await expect(continueAiSession('sess-1', { offeringId: OFFERING })).resolves.toEqual({ ok: false, status: 402, error: 'Not enough AI budget' });
+  });
+});
+
+describe('streamChat has one outcome', () => {
+  const delta = 'event: content_delta\ndata: {"type":"content_delta","delta":"hi"}\n\n';
+
+  beforeEach(() => {
+    FakeXhr.instances = [];
+    FakeXhr.throwOnNextSend = null;
+    vi.stubGlobal('XMLHttpRequest', FakeXhr);
+  });
+
+  async function opened(extra: Parameters<typeof startStream>[0] = {}) {
+    const stream = startStream(extra);
+    await flushAsync();
+    return { ...stream, xhr: FakeXhr.instances[0] };
+  }
+
+  it('a connection that breaks mid-answer ends once (React Native reports DONE, then error)', async () => {
+    const { xhr, onDone, onError } = await opened();
+    xhr.emitChunk(200, delta);
+    xhr.finish(200);
+    xhr.onerror?.();
+    expect(onDone).toHaveBeenCalledTimes(1);
+    expect(onDone).toHaveBeenCalledWith({ sawDone: false, stopped: false });
+    expect(onError).not.toHaveBeenCalled();
+  });
+
+  it('a connection that was never made is a network error, not "HTTP 0", and is told once', async () => {
+    const { xhr, onDone, onError } = await opened();
+    xhr.finish(0);
+    xhr.onerror?.();
+    expect(onError).toHaveBeenCalledTimes(1);
+    expect(onError.mock.calls[0][0].message).toBe('Network error');
+    expect(onDone).not.toHaveBeenCalled();
+  });
+
+  it('says when the answer was stopped', async () => {
+    const { xhr, onDone } = await opened();
+    xhr.emitChunk(200, 'event: done\ndata: {"type":"done","stopped":true}\n\n');
+    xhr.finish(200);
+    expect(onDone.mock.calls).toEqual([[{ sawDone: true, stopped: true }]]);
+  });
+
+  it('a second run of a stored message says so to the server', async () => {
+    const { xhr } = await opened({ retry: true });
+    expect(JSON.parse(xhr.sentBody!)).toEqual({ content: 'hello there', retry: true });
+  });
+});
+
+describe('interruptAiSession', () => {
+  it('POSTs to the interrupt route', async () => {
+    fetchMock.mockResolvedValueOnce(jsonResponse({ success: true }));
+    expect(await interruptAiSession('s1')).toEqual({ ok: true });
+    const [url, init] = fetchMock.mock.calls[0];
+    expect(url).toBe('https://api.test/api/v1/ai/sessions/s1/interrupt');
+    expect((init as RequestInit).method).toBe('POST');
+  });
+
+  it('reports "no answer is running" and a lost connection instead of throwing', async () => {
+    fetchMock.mockResolvedValueOnce(jsonResponse({ error: 'Nothing to stop' }, 409));
+    expect(await interruptAiSession('s1')).toMatchObject({ ok: false, status: 409 });
+    fetchMock.mockRejectedValueOnce(new Error('offline'));
+    expect(await interruptAiSession('s1')).toMatchObject({ ok: false, status: 0 });
   });
 });
 

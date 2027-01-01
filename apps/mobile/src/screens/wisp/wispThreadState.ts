@@ -1,7 +1,7 @@
 // Pure state helpers for the Wisp thread screen. No React / react-native.
 import type { WispThreadParams } from '../../navigation/navigationRef';
 import type { WispConcern, WispConcernSeverity } from '../../services/wisp';
-import type { ChatMessage, ToolEvent } from '../../store/aiChatSlice';
+import type { ChatMessage, ToolEvent, UnsentMessage } from '../../store/aiChatSlice';
 
 export type ConcernSectionKey = 'needs_you' | 'open' | 'snoozed' | 'done';
 export type ConcernSection = { key: ConcernSectionKey; title: string; concerns: WispConcern[] };
@@ -154,6 +154,14 @@ export type WispSessionStatus = 'idle' | 'creating' | 'streaming' | 'error';
 export type WispSessionState = {
   sessionId: string | null;
   messages: ChatMessage[];
+  /**
+   * Where the open conversation starts in `messages`. The server ends a
+   * conversation after some idle hours and the thread goes on in a new one, so
+   * the rows before this belong to a conversation that is over.
+   */
+  sessionFrom: number;
+  /** Replies that did not go out (see `UnsentMessage`). */
+  unsent: UnsentMessage[];
   status: WispSessionStatus;
   error: string | null;
 };
@@ -161,6 +169,8 @@ export type WispSessionState = {
 export const INITIAL_WISP_SESSION: WispSessionState = {
   sessionId: null,
   messages: [],
+  sessionFrom: 0,
+  unsent: [],
   status: 'idle',
   error: null,
 };
@@ -168,14 +178,69 @@ export const INITIAL_WISP_SESSION: WispSessionState = {
 export type WispSessionEvent =
   | { type: 'creating' }
   | { type: 'created'; sessionId: string }
-  | { type: 'userSent'; id: string; content: string; sentAt: string }
+  | { type: 'userSent'; id: string; content: string; sentAt: string; assistantId?: string }
+  /** The server has the reply: its stream opened. */
+  | { type: 'accepted'; id: string }
+  /** The reply did not go out. `verify`: it may have arrived after all. */
+  | { type: 'notSent'; id: string; content: string; sentAt: string; reason: string | null; verify?: boolean }
+  | { type: 'unsentChanged'; id: string; state: UnsentMessage['state']; reason: string | null }
+  | { type: 'unsentRemoved'; id: string }
+  /** The text of a failed turn goes out as a new reply: its old answer offers no second retry. */
+  | { type: 'resent'; userMessageId: string }
+  /** The stored reply runs again under a new answer row. */
+  | { type: 'rerun'; userMessageId: string; assistantId: string; sentAt: string }
+  /** The open conversation as the server has it. Without `complete` Wisp may still be writing. */
+  | { type: 'loaded'; messages: ChatMessage[]; complete: boolean }
+  /** One turn of a conversation that is over, as the server has it: in place of ours, or before the open one. */
+  | { type: 'earlierTurn'; userMessageId: string; messages: ChatMessage[] }
   | { type: 'delta'; id: string; delta: string; sentAt: string }
   | { type: 'toolEvent'; id: string; event: ToolEvent; sentAt: string }
   | { type: 'done' }
-  | { type: 'failed'; error: string }
+  | { type: 'failed'; error: string; code?: string; beforeRerun?: string }
   | { type: 'reset' };
 
 type AssistantMessage = Extract<ChatMessage, { role: 'assistant' }>;
+
+export const WISP_NO_ANSWER = 'Wisp did not answer. Tap to retry.';
+
+function pendingAnswer(id: string, sentAt: string): AssistantMessage {
+  return { id, role: 'assistant', content: '', toolEvents: [], sentAt, isStreaming: true };
+}
+
+/** End the turn on screen with a failure: on its answer row, or on a new one when it has none. */
+function failLastAnswer(messages: ChatMessage[], code?: string, beforeRerun?: string): ChatMessage[] {
+  const last = messages[messages.length - 1];
+  if (!last) return messages;
+  if (last.role === 'assistant') {
+    return [...messages.slice(0, -1), { ...last, isStreaming: false, failed: true, failureCode: code, beforeRerun }];
+  }
+  return [
+    ...messages,
+    { ...pendingAnswer(`failed-${last.id}`, last.sentAt), isStreaming: false, failed: true, failureCode: code, beforeRerun },
+  ];
+}
+
+/** `messages` with the failure of this user message's answers taken off, and empty answers taken out. */
+function withoutFailure(messages: ChatMessage[], userMessageId: string): ChatMessage[] {
+  const start = messages.findIndex((m) => m.id === userMessageId);
+  if (start === -1) return messages;
+  let inTurn = false;
+  return messages.flatMap((m, i): ChatMessage[] => {
+    if (m.role === 'user') inTurn = i === start;
+    if (!inTurn || m.role !== 'assistant' || !m.failed) return [m];
+    const { failed: _, failureCode: __, beforeRerun: ___, ...rest } = m;
+    return m.content || m.toolEvents.length > 0 ? [rest] : [];
+  });
+}
+
+/** `messages` without this user message and the answer after it. */
+function withoutTurn(messages: ChatMessage[], userMessageId: string): ChatMessage[] {
+  const start = messages.findIndex((m) => m.id === userMessageId);
+  if (start === -1) return messages;
+  let end = start + 1;
+  while (messages[end]?.role === 'assistant') end++;
+  return [...messages.slice(0, start), ...messages.slice(end)];
+}
 
 function updateAssistant(
   messages: ChatMessage[],
@@ -184,17 +249,7 @@ function updateAssistant(
   update: (m: AssistantMessage) => AssistantMessage,
 ): ChatMessage[] {
   const idx = messages.findIndex((m) => m.id === id && m.role === 'assistant');
-  if (idx === -1) {
-    const fresh: AssistantMessage = {
-      id,
-      role: 'assistant',
-      content: '',
-      toolEvents: [],
-      sentAt,
-      isStreaming: true,
-    };
-    return [...messages, update(fresh)];
-  }
+  if (idx === -1) return [...messages, update(pendingAnswer(id, sentAt))];
   return messages.map((m, i) => (i === idx ? update(m as AssistantMessage) : m));
 }
 
@@ -216,6 +271,7 @@ export function wispSessionReducer(state: WispSessionState, event: WispSessionEv
       return {
         ...state,
         sessionId: event.sessionId,
+        sessionFrom: state.messages.length,
         status: state.status === 'creating' ? 'idle' : state.status,
       };
     case 'userSent':
@@ -223,11 +279,105 @@ export function wispSessionReducer(state: WispSessionState, event: WispSessionEv
         ...state,
         messages: [
           ...state.messages,
-          { id: event.id, role: 'user', content: event.content, sentAt: event.sentAt },
+          { id: event.id, role: 'user', content: event.content, sentAt: event.sentAt, unconfirmed: true },
+          // The pulse: Wisp has the reply and has not written a word yet.
+          ...(event.assistantId ? [pendingAnswer(event.assistantId, event.sentAt)] : []),
         ],
         status: 'streaming',
         error: null,
       };
+    case 'accepted':
+      return {
+        ...state,
+        messages: state.messages.map((m) => {
+          if (m.id !== event.id || m.role !== 'user') return m;
+          const { unconfirmed: _, ...stored } = m;
+          return stored;
+        }),
+      };
+    case 'notSent':
+      return {
+        ...state,
+        messages: withoutTurn(state.messages, event.id),
+        unsent: [
+          ...state.unsent,
+          {
+            id: event.id,
+            content: event.content,
+            sentAt: event.sentAt,
+            sessionId: state.sessionId,
+            state: event.verify ? 'unknown' : 'not_sent',
+            reason: event.reason,
+            verify: event.verify ?? false,
+            seenUserRows: state.messages
+              .slice(state.sessionFrom)
+              .filter((m) => m.role === 'user' && !m.unconfirmed).length,
+            needsNewChat: false,
+          },
+        ],
+        status: 'idle',
+        error: null,
+      };
+    case 'unsentChanged':
+      return {
+        ...state,
+        unsent: state.unsent.map((m) => (m.id === event.id ? { ...m, state: event.state, reason: event.reason } : m)),
+      };
+    case 'unsentRemoved':
+      return { ...state, unsent: state.unsent.filter((m) => m.id !== event.id) };
+    case 'resent': {
+      const messages = withoutFailure(state.messages, event.userMessageId);
+      // Keep `sessionFrom` at the same row when an earlier conversation got shorter.
+      const from = withoutFailure(state.messages.slice(0, state.sessionFrom), event.userMessageId).length;
+      return { ...state, messages, sessionFrom: from, status: 'idle', error: null };
+    }
+    case 'rerun':
+      return {
+        ...state,
+        messages: [
+          ...withoutFailure(state.messages, event.userMessageId),
+          pendingAnswer(event.assistantId, event.sentAt),
+        ],
+        status: 'streaming',
+        error: null,
+      };
+    case 'loaded': {
+      const messages = [...state.messages.slice(0, state.sessionFrom), ...event.messages];
+      const last = messages[messages.length - 1];
+      const unanswered = last?.role === 'user';
+      if (!event.complete && last) {
+        return {
+          ...state,
+          messages: last.role === 'user'
+            ? [...messages, pendingAnswer(`pending-${last.id}`, last.sentAt)]
+            : [...messages.slice(0, -1), { ...last, isStreaming: true }],
+          status: 'streaming',
+          error: null,
+        };
+      }
+      return {
+        ...state,
+        messages: unanswered ? failLastAnswer(messages) : messages,
+        status: unanswered ? 'error' : 'idle',
+        error: unanswered ? WISP_NO_ANSWER : null,
+      };
+    }
+    case 'earlierTurn': {
+      const at = state.messages.findIndex((m) => m.id === event.userMessageId);
+      const rest = withoutTurn(state.messages, event.userMessageId);
+      const removed = state.messages.length - rest.length;
+      const start = at === -1 ? state.sessionFrom : at;
+      const turn = event.messages[event.messages.length - 1]?.role === 'user'
+        ? failLastAnswer(event.messages, 'no_reply')
+        : event.messages;
+      return {
+        ...state,
+        messages: [...rest.slice(0, start), ...turn, ...rest.slice(start)],
+        sessionFrom: state.sessionFrom - removed + turn.length,
+        status: 'idle',
+        error: null,
+      };
+    }
     case 'delta':
       return {
         ...state,
@@ -246,24 +396,32 @@ export function wispSessionReducer(state: WispSessionState, event: WispSessionEv
         })),
         status: 'streaming',
       };
-    case 'done':
+    case 'done': {
+      const last = state.messages[state.messages.length - 1];
+      // The failure of this turn keeps its reason.
+      if (last?.role === 'assistant' && last.failed) return state;
+      if (last?.role === 'user' || (last && !last.content && last.toolEvents.length === 0)) {
+        return {
+          ...state,
+          messages: failLastAnswer(state.messages, 'no_reply'),
+          status: 'error',
+          error: WISP_NO_ANSWER,
+        };
+      }
       return {
         ...state,
-        messages: state.messages.map((m) =>
-          m.role === 'assistant' ? { ...m, isStreaming: false } : m,
-        ),
+        messages: state.messages.map((m) => (m.role === 'assistant' && m.isStreaming ? { ...m, isStreaming: false } : m)),
         status: 'idle',
       };
+    }
     case 'failed':
       return {
         ...state,
-        messages: state.messages.map((m) =>
-          m.role === 'assistant' && m.isStreaming ? { ...m, isStreaming: false, failed: true } : m,
-        ),
+        messages: failLastAnswer(state.messages, event.code, event.beforeRerun),
         status: 'error',
         error: event.error,
       };
     case 'reset':
-      return { ...INITIAL_WISP_SESSION, messages: [] };
+      return { ...INITIAL_WISP_SESSION, messages: [], unsent: [] };
   }
 }

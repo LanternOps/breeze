@@ -2,49 +2,54 @@ import type { MobileSummary } from '../../../services/systems';
 import type { FleetSegments } from '../../../components/FleetBar';
 import { deriveFleetBarSegments } from '../../../components/fleetBarSegments';
 
-// Pure copy for the Home empty-state fleet strip (#5141, decision 3 of
-// #5117): "{online} online · {offline} offline · {issues}", where the issues
-// clause pluralizes and collapses to "no issues" at zero.
-//
-// `issues` is active alerts PLUS open fleet-hygiene findings — the same two
-// terms the Systems hero sums (`heroCopy.ts`, `activeIssues.length +
-// findingsCount`). Alerts alone is what this used to count, which made Home
-// read "36 online · 15 offline · no issues" while Systems read "3 issues
-// across 3 organizations" for the same fleet at the same moment (#5364).
-// `findingsCount` defaults to 0 so a failed `/fleet/findings/counts` fetch
-// degrades to the old alerts-only number instead of hiding the strip (#5177).
-export function formatFleetStripCopy(summary: MobileSummary, findingsCount = 0): string {
-  const { online, offline } = summary.devices;
-  const issues = summary.alerts.active + findingsCount;
-  const issuesPart = issues === 0 ? 'no issues' : `${issues} ${issues === 1 ? 'issue' : 'issues'}`;
-  return `${online} online · ${offline} offline · ${issuesPart}`;
+/** What the strip knows about alerts, counted by `countIssues` (systems/issueRule.ts). */
+export interface StripIssues {
+  critical: number;
+  warning: number;
 }
 
 /**
- * The strip's bar segments, through the same mapping the Systems hero uses
- * (#5364) — offline devices are amber on both surfaces now, where the strip
- * previously painted them red.
+ * The Home fleet strip's line (#5141): "{online} online · {offline} offline ·
+ * {issues}".
  *
- * `/mobile/summary` carries no severity split of the *unacknowledged* alerts:
- * `alerts.critical` counts active AND acknowledged criticals (see the
- * `/summary` handler in `apps/api/src/routes/mobile.ts`), which is exactly
- * the source the hero refuses because it paints red under an "all healthy"
- * headline. So every active alert enters as warning-tier here. That can
- * under-state severity on a 6px bar whose only job is to be tapped through to
- * Systems, which shows the real breakdown — the honest error direction, and
- * strictly better than the previous mapping, which called every offline
- * device critical.
+ * `issues` is the two terms the Systems headline adds up: alerts that count as
+ * issues, and open fleet-hygiene findings (#5364). `/mobile/summary` cannot
+ * give the first one: its `active` counts every severity, so three low alerts
+ * read "3 issues" here and "all healthy" one tap later. The strip counts the
+ * alerts themselves instead, the same list the pill above it counts.
  *
- * Findings are deliberately absent: like the hero, they carry no severity
- * here (only a count), so they move the issue *copy* but not the bar.
+ * `issues: null` means the alerts could not be read. The line then says
+ * nothing about issues: "no issues" would be a guess.
  */
-export function deriveStripFleetSegments(summary: MobileSummary): FleetSegments {
+export function formatFleetStripCopy(
+  summary: MobileSummary,
+  issues: StripIssues | null,
+  findingsCount = 0,
+): string {
+  const { online, offline } = summary.devices;
+  const devices = `${online} online · ${offline} offline`;
+  if (!issues) return devices;
+  const count = issues.critical + issues.warning + findingsCount;
+  const issuesPart = count === 0 ? 'no issues' : `${count} ${count === 1 ? 'issue' : 'issues'}`;
+  return `${devices} · ${issuesPart}`;
+}
+
+/**
+ * The strip's bar, through the mapping the Systems hero uses (#5364): offline
+ * devices are amber on both. Findings are absent on both: they carry no
+ * severity, only a count. `null`: the alerts are not known. Left out, every active
+ * alert of the summary counts, as it has no severities; the strip always passes it.
+ */
+export function deriveStripFleetSegments(
+  summary: MobileSummary,
+  issues: StripIssues | null = { critical: 0, warning: summary.alerts.active },
+): FleetSegments {
   const { total, offline, maintenance } = summary.devices;
   return deriveFleetBarSegments({
     total,
     offline,
     maintenance,
-    criticalAlerts: 0,
-    warningAlerts: summary.alerts.active,
+    criticalAlerts: issues?.critical ?? 0,
+    warningAlerts: issues?.warning ?? 0,
   });
 }
