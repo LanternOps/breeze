@@ -33,7 +33,9 @@ import HashLink from '../shared/HashLink';
 import { useOrgScope } from '@/hooks/useOrgScope';
 import { usePermissions } from '@/lib/permissions';
 import { useStableT } from '@/lib/i18n/useStableT';
+import { EntityLink } from '../shared/EntityLink';
 import { buildRestoreHash } from './restoreHash';
+import { buildSnapshotHash } from './snapshotAddress';
 import { mayReadTab } from './backupTabAccess';
 import { useHashState } from '../../lib/useHashState';
 import BackupJobFilterBar from './BackupJobFilterBar';
@@ -79,6 +81,8 @@ type BackupJobRaw = JobPhaseFields & LaterPartFields & UnfinishedBackupFields & 
   resumedAt?: string | null;
   policyId?: string | null;
   featureLinkId?: string | null;
+  /** The policy behind that link. Null for one the person may not open; absent on an older API. */
+  configurationPolicy?: { id: string; name: string } | null;
   snapshotId?: string | null;
   updatedAt?: string | null;
 };
@@ -303,6 +307,8 @@ export default function BackupJobList({ readAgain, onFirstRead }: { readAgain?: 
   // The restore tab works for one organization, and only for a role that may read backups.
   const { permissions, can } = usePermissions();
   const mayOpenRestore = useOrgScope().scope === 'org' && (!permissions || mayReadTab('restore', can));
+  // What the page of a configuration policy asks for.
+  const mayOpenPolicy = can('devices', 'read');
   // Labels live here rather than on the module-scope `statusConfig` so they
   // resolve against the active locale on every render instead of freezing
   // whatever language happened to be loaded at import time.
@@ -859,6 +865,8 @@ export default function BackupJobList({ readAgain, onFirstRead }: { readAgain?: 
             const detailText = detailSkipped && detailNotes.diagnostic
               ? formatSkipReason(detailNotes.diagnostic, formatTime)
               : detailNotes.diagnostic;
+            // The id is then for support only; without the link it is all there is to show.
+            const opensSnapshot = !!details.snapshotId && mayOpenRestore && RESTORABLE_STATUSES.includes(job.status);
             return (
               <div className="text-sm">
                 <div className="grid gap-3 md:grid-cols-2">
@@ -875,29 +883,48 @@ export default function BackupJobList({ readAgain, onFirstRead }: { readAgain?: 
                     <p className="mt-1 text-foreground">{details.fileCount ?? 0}</p>
                   </div>
                   <div>
-                    <p className="text-xs font-medium uppercase tracking-wide text-muted-foreground">{t('backupJobList.snapshotId')}</p>
-                    <p className="mt-1 break-all text-foreground">{details.snapshotId ?? '--'}</p>
-                    {details.snapshotId && mayOpenRestore && RESTORABLE_STATUSES.includes(job.status) && job.kind !== 'mssql' && job.kind !== 'hyperv' && (
-                      <HashLink
-                        data-testid="backup-job-restore-link"
-                        // That tab restores files: a database or a virtual machine has its own way.
-                        // The restore tab knows a snapshot by the job that made it, too.
-                        hash={buildRestoreHash(job.id, [])}
-                        className="mt-1 inline-block font-medium text-primary hover:underline"
-                      >
-                        {t('backupJobList.restoreFromSnapshot')}
-                      </HashLink>
+                    <p className="text-xs font-medium uppercase tracking-wide text-muted-foreground">{t('snapshotBrowser.snapshot')}</p>
+                    {opensSnapshot ? (
+                      <div className="mt-1 flex flex-col items-start gap-1">
+                        {/* Both tabs know a snapshot by the job that made it, too. */}
+                        <HashLink data-testid="backup-job-snapshot-link" hash={buildSnapshotHash(job.id)} className="font-medium text-primary hover:underline">
+                          {t('backupJobList.openSnapshot')}
+                        </HashLink>
+                        {/* That tab restores files: a database or a virtual machine has its own way. */}
+                        {job.kind !== 'mssql' && job.kind !== 'hyperv' && (
+                          <HashLink data-testid="backup-job-restore-link" hash={buildRestoreHash(job.id, [])} className="font-medium text-primary hover:underline">
+                            {t('backupJobList.restoreFromSnapshot')}
+                          </HashLink>
+                        )}
+                      </div>
+                    ) : (
+                      <p className="mt-1 break-all text-foreground">{details.snapshotId ?? '--'}</p>
                     )}
                   </div>
                   <div>
-                    <p className="text-xs font-medium uppercase tracking-wide text-muted-foreground">{t('backupJobList.policyId')}</p>
-                    <p className="mt-1 break-all text-foreground">{details.policyId ?? '--'}</p>
-                  </div>
-                  <div>
-                    <p className="text-xs font-medium uppercase tracking-wide text-muted-foreground">{t('backupJobList.featureLinkId')}</p>
-                    <p className="mt-1 break-all text-foreground">{details.featureLinkId ?? '--'}</p>
+                    <p className="text-xs font-medium uppercase tracking-wide text-muted-foreground">{t('backupJobList.configurationPolicy')}</p>
+                    <div className="mt-1 break-all text-foreground" data-testid="backup-job-policy">
+                      {details.configurationPolicy ? (
+                        mayOpenPolicy
+                          ? <EntityLink kind="policy" id={details.configurationPolicy.id} name={details.configurationPolicy.name} />
+                          : details.configurationPolicy.name
+                      ) : details.policyId ?? '--'}
+                    </div>
                   </div>
                 </div>
+                {(opensSnapshot || details.featureLinkId) && (
+                  <details className="mt-4 text-xs text-muted-foreground" data-testid="backup-job-ids">
+                    <summary className="cursor-pointer font-medium">{t('backupJobList.showDetails')}</summary>
+                    <dl className="mt-2 space-y-1">
+                      {opensSnapshot && (
+                        <div><dt className="inline">{t('backupJobList.snapshotId')}: </dt><dd className="inline break-all font-mono">{details.snapshotId}</dd></div>
+                      )}
+                      {details.featureLinkId && (
+                        <div><dt className="inline">{t('backupJobList.featureLinkId')}: </dt><dd className="inline break-all font-mono">{details.featureLinkId}</dd></div>
+                      )}
+                    </dl>
+                  </details>
+                )}
                 {phase && !waitLabel && <p className="mt-4 text-sm text-muted-foreground">{phase}</p>}
                 {waitLabel && (
                   <p data-testid="backup-job-writer-wait-detail" className="mt-4 text-sm text-muted-foreground">
