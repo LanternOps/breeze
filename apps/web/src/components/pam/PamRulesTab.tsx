@@ -5,12 +5,14 @@ import { useTranslation } from 'react-i18next';
 import { fetchWithAuth } from '../../stores/auth';
 import { fetchAllSites } from '../../lib/fetchAllSites';
 import { usePermissions } from '../../lib/permissions';
+import { useSiteLimit } from '../../lib/siteLimit';
 import { useOrgScope } from '../../hooks/useOrgScope';
 import { useOrgStore } from '../../stores/orgStore';
 import { runAction, ActionError } from '../../lib/runAction';
 import { navigateTo } from '@/lib/navigation';
 import { showToast } from '../shared/Toast';
 import ReadFailed from '../shared/ReadFailed';
+import SiteLimitNotice from '../shared/SiteLimitNotice';
 import { ErrorState, OrgRequiredState, ReadRegion, useRead } from '../shared/states';
 import { readListBody, rowsIn } from '../security/readListBody';
 import { useLiveRead, type OnRead } from './useLiveRead';
@@ -45,6 +47,8 @@ export default function PamRulesTab({ liveTick = 0, onRead }: { liveTick?: numbe
   const { t } = useTranslation('security');
   const { can } = usePermissions();
   const canManage = can('pam', 'manage_policy');
+  // The default verdict holds for the whole organization; a rule can hold for one site.
+  const siteLimited = useSiteLimit() === 'limited';
   const [editing, setEditing] = useState<PamRule | null>(null);
   const [creating, setCreating] = useState(false);
   const [deleteTarget, setDeleteTarget] = useState<PamRule | null>(null);
@@ -305,7 +309,7 @@ export default function PamRulesTab({ liveTick = 0, onRead }: { liveTick?: numbe
                 id="pam-default-unmatched-verdict"
                 value={defaultVerdict}
                 onChange={(e) => void changeDefaultVerdict(e.target.value as PamUnmatchedVerdict)}
-                disabled={savingDefault || !canManage}
+                disabled={savingDefault || !canManage || siteLimited}
                 data-testid="pam-default-unmatched-verdict"
                 className={`${selectClass} disabled:opacity-50`}
               >
@@ -323,6 +327,7 @@ export default function PamRulesTab({ liveTick = 0, onRead }: { liveTick?: numbe
               defaultValue: 'Verdict when an elevation matches no policy or rule.',
             })}
           </span>
+          {siteLimited && canManage && <SiteLimitNotice about="defaultVerdict" />}
         </div>
       )}
 

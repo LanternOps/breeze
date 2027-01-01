@@ -306,6 +306,17 @@
       "sortBy": "Şuna göre sırala: {{label}}",
       "sortByWithDirection": "Şuna göre sırala: {{label}}, {{direction}}"
     },
+    "siteLimitNotice": {
+      "peripheralPolicies": "Erişiminiz bazı sitelerle sınırlı. Çevre birimi politikaları kuruluşun tamamı için geçerli olduğundan onları görüntüleyebilir ancak değiştiremezsiniz. Erişimi sitelerle sınırlı olmayan biri onları değiştirebilir.",
+      "ruleSets": "Erişiminiz bazı sitelerle sınırlı. Kural kümeleri kuruluşun tamamı için geçerli olduğundan onları görüntüleyip test edebilir ancak değiştiremezsiniz. Erişimi sitelerle sınırlı olmayan biri onları değiştirebilir.",
+      "dnsSecurity": "Erişiminiz bazı sitelerle sınırlı. DNS entegrasyonları, politikaları ve alan adı kuralları kuruluşun tamamı için geçerli olduğundan onları görüntüleyebilir ancak değiştiremezsiniz. Erişimi sitelerle sınırlı olmayan biri onları değiştirebilir.",
+      "alertDelivery": "Erişiminiz bazı sitelerle sınırlı. Kanallar ve yükseltme ilkeleri kuruluşun tamamı için geçerli olduğundan onları görüntüleyebilir ancak değiştiremezsiniz. Kendi sitelerinizin yönlendirme kurallarını yine de değiştirebilirsiniz. Geri kalanını, erişimi sitelerle sınırlı olmayan biri değiştirebilir.",
+      "customFields": "Erişiminiz bazı sitelerle sınırlı. Özel alanlar kuruluşun tamamı için geçerli olduğundan onları görüntüleyebilir ancak değiştiremezsiniz. Erişimi sitelerle sınırlı olmayan biri onları değiştirebilir.",
+      "aiForOffice": "Erişiminiz bazı sitelerle sınırlı. AI for Office ayarları kuruluşun tamamı için geçerli olduğundan onları görüntüleyebilir ancak değiştiremezsiniz. Erişimi sitelerle sınırlı olmayan biri onları değiştirebilir.",
+      "promptTemplates": "Erişiminiz bazı sitelerle sınırlı. Bilgi istemi şablonları kuruluşun tamamı için geçerli olduğundan onları görüntüleyebilir ancak değiştiremezsiniz. Erişimi sitelerle sınırlı olmayan biri onları değiştirebilir.",
+      "signerGroups": "Erişiminiz bazı sitelerle sınırlı. İmzacı grupları kuruluşun tamamı için geçerli olduğundan onları görüntüleyebilir ancak değiştiremezsiniz. Erişimi sitelerle sınırlı olmayan biri onları değiştirebilir.",
+      "defaultVerdict": "Erişiminiz bazı sitelerle sınırlı. Varsayılan karar kuruluşun tamamı için geçerli olduğundan onu görüntüleyebilir ancak değiştiremezsiniz. Erişimi sitelerle sınırlı olmayan biri onu değiştirebilir."
+    },
     "siteScope": {
       "label": "Site filtresi: {{name}}",
       "loading": "Site yükleniyor…",

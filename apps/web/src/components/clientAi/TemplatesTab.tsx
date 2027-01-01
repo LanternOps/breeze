@@ -12,6 +12,7 @@ import { FilterBar } from "../shared/filter";
 import { ObjectList, type ListColumn, type ListQueryState, type ObjectAction } from "../shared/list";
 import { ConfirmDialog } from "../shared/ConfirmDialog";
 import ReadFailed from "../shared/ReadFailed";
+import SiteLimitNotice from "../shared/SiteLimitNotice";
 import { EmptyState, MissingValue, readBody, useRead } from "../shared/states";
 import { runAction, handleActionError } from "@/lib/runAction";
 import { reportActionError } from "@/lib/reportActionError";
@@ -19,6 +20,7 @@ import { isUnknownOutcome, requireApiAnswer } from "@/lib/unknownOutcome";
 import { navigateTo } from "@/lib/navigation";
 import { formatDate } from "@/lib/dateTimeFormat";
 import { usePermissions } from "@/lib/permissions";
+import { useSiteLimit } from "@/lib/siteLimit";
 import { useJwtClaims } from "@/lib/authScope";
 import { useTranslation } from "react-i18next";
 import "@/lib/i18n";
@@ -127,7 +129,9 @@ function ScopeCell({ row }: { row: TemplateRow }) {
 export default function TemplatesTab() {
   const { t } = useTranslation("ai");
   const { can } = usePermissions();
-  const canWrite = can("client_ai_templates", "write");
+  const permitted = can("client_ai_templates", "write");
+  const siteLimited = useSiteLimit() === "limited" && permitted;
+  const canWrite = permitted && !siteLimited;
   // Choices for the create dialog (writers only). No data: not read yet, or the
   // lookup failed (use the own-org fallback below).
   const orgOptionsRead = useRead(
@@ -278,6 +282,7 @@ export default function TemplatesTab() {
           </button>
         )}
       </div>
+      {siteLimited && <SiteLimitNotice about="promptTemplates" />}
       <ObjectList<TemplateRow, never>
         listId="ai-office-templates"
         hashPrefix="templates"

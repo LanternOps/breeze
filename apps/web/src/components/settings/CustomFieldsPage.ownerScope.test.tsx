@@ -45,6 +45,7 @@ vi.mock('../../stores/orgStore', () => ({
 }));
 
 vi.mock('../../lib/authScope', () => ({
+  useJwtClaims: () => ({ status: 'unresolved' }),
   getJwtClaims: () => ({ scope: 'partner', orgId: null, partnerId: state.partnerId }),
   loginPathWithNext: () => '/login',
 }));

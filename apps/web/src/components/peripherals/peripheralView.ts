@@ -1,6 +1,7 @@
 import { useAuthStore } from '../../stores/auth';
 import { parseHashGrammar, writeHashKeys } from '../../lib/hashParams';
 import { usePermissions } from '../../lib/permissions';
+import { useSiteLimit } from '../../lib/siteLimit';
 
 export const PERIPHERAL_TABS = ['policies', 'activity'] as const;
 export type PeripheralTab = (typeof PERIPHERAL_TABS)[number];
@@ -67,10 +68,12 @@ export const policyHash = (policyId: string, list = '#policies') => {
   return parseHashGrammar(hash, PERIPHERAL_TABS).tab ? hash : `#policies&${hash.slice(1)}`;
 };
 
-/** Who may change a policy: a partner-wide one asks for more than the permission. */
-export function useMayChangePolicy(): { mayWrite: boolean; /** Known not to be allowed: not merely still being read. */ refused: boolean; mayChange: (policy: Pick<PeripheralPolicy, 'orgId'>) => boolean } {
+/** Who may change a policy: a partner-wide one asks for more than the permission, and nobody changes one whose access is limited to some sites. */
+export function useMayChangePolicy(): { mayWrite: boolean; /** Known not to have the permission: not merely still being read. */ refused: boolean; /** Has the permission, but not for a whole organization. */ siteLimited: boolean; mayChange: (policy: Pick<PeripheralPolicy, 'orgId'>) => boolean } {
   const { permissions, can } = usePermissions();
-  const mayWrite = can('organizations', 'write');
+  const permitted = can('organizations', 'write');
+  const siteLimited = useSiteLimit() === 'limited' && permitted;
+  const mayWrite = permitted && !siteLimited;
   const partnerWide = useAuthStore((s) => s.user?.canManagePartnerWide !== false);
-  return { mayWrite, refused: permissions !== undefined && !mayWrite, mayChange: (policy) => mayWrite && (policy.orgId !== null || partnerWide) };
+  return { mayWrite, refused: permissions !== undefined && !permitted, siteLimited, mayChange: (policy) => mayWrite && (policy.orgId !== null || partnerWide) };
 }

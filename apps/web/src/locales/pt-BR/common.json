@@ -306,6 +306,17 @@
       "sortBy": "Ordenar por {{label}}",
       "sortByWithDirection": "Ordenar por {{label}}, {{direction}}"
     },
+    "siteLimitNotice": {
+      "peripheralPolicies": "Seu acesso é limitado a alguns sites. As políticas de periféricos valem para toda a organização, portanto você pode vê-las, mas não alterá-las. Uma pessoa cujo acesso não é limitado a sites pode alterá-las.",
+      "ruleSets": "Seu acesso é limitado a alguns sites. Os conjuntos de regras valem para toda a organização, portanto você pode vê-los e testá-los, mas não alterá-los. Uma pessoa cujo acesso não é limitado a sites pode alterá-los.",
+      "dnsSecurity": "Seu acesso é limitado a alguns sites. As integrações, as políticas e as regras de domínio de DNS valem para toda a organização, portanto você pode vê-las, mas não alterá-las. Uma pessoa cujo acesso não é limitado a sites pode alterá-las.",
+      "alertDelivery": "Seu acesso é limitado a alguns locais. Os canais e as políticas de escalonamento valem para toda a organização, portanto você pode vê-los, mas não alterá-los. Você ainda pode alterar as regras de roteamento dos seus locais. Uma pessoa cujo acesso não é limitado a locais pode alterar o restante.",
+      "customFields": "Seu acesso é limitado a alguns sites. Os campos personalizados valem para toda a organização, portanto você pode vê-los, mas não alterá-los. Uma pessoa cujo acesso não é limitado a sites pode alterá-los.",
+      "aiForOffice": "Seu acesso é limitado a alguns sites. As configurações do AI for Office valem para toda a organização, portanto você pode vê-las, mas não alterá-las. Uma pessoa cujo acesso não é limitado a sites pode alterá-las.",
+      "promptTemplates": "Seu acesso é limitado a alguns sites. Os modelos de prompt valem para toda a organização, portanto você pode vê-los, mas não alterá-los. Uma pessoa cujo acesso não é limitado a sites pode alterá-los.",
+      "signerGroups": "Seu acesso é limitado a alguns sites. Os grupos de signatários valem para toda a organização, portanto você pode vê-los, mas não alterá-los. Uma pessoa cujo acesso não é limitado a sites pode alterá-los.",
+      "defaultVerdict": "Seu acesso é limitado a alguns sites. O veredito padrão vale para toda a organização, portanto você pode vê-lo, mas não alterá-lo. Uma pessoa cujo acesso não é limitado a sites pode alterá-lo."
+    },
     "siteScope": {
       "label": "Local: {{name}}",
       "loading": "Carregando local…",
