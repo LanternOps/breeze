@@ -497,61 +497,13 @@ jobs:
           $ErrorActionPreference = "Stop"
           New-Item -Path dist -ItemType Directory -Force | Out-Null
           go install github.com/tc-hib/go-winres@v0.3.3
-          $winres = "$env:USERPROFILE\go\bin\go-winres.exe"
-          # Embed VERSIONINFO + manifest + icon resources into every Windows
-          # binary we ship. Without an embedded FileVersion, MSI treats our
-          # exes as "unversioned" and applies the "preserve user-modified
-          # unversioned files" rule, which surfaces in install.log as
-          # `File: ...\breeze-agent.exe; Won't Overwrite` whenever an existing
-          # binary at the install path has been modified (#944).
-          #
-          # We use `go-winres simply` (CLI args) rather than `make` + JSON
-          # because .ico files work via --icon in simply mode but not in
-          # JSON-mode RT_GROUP_ICON entries (go-winres v0.3.x rejects them
-          # with "image: unknown format"). Each invocation is checked for
-          # $LASTEXITCODE so a tooling failure aborts the release.
-          Push-Location agent\resources
-          & $winres simply --arch amd64 --no-suffix --manifest gui --icon icon.ico --admin `
-            --file-version $env:BUILD_VERSION --product-version $env:BUILD_VERSION `
-            --product-name "Breeze RMM Agent" --file-description "Breeze RMM Agent" `
-            --copyright "Copyright (c) Breeze RMM" --original-filename "breeze-agent.exe" `
-            --out ..\cmd\breeze-agent\rsrc_windows_amd64.syso
-          if ($LASTEXITCODE -ne 0) { throw "go-winres simply breeze-agent failed with exit code $LASTEXITCODE" }
-          # breeze-agent and breeze-user-helper take `--manifest gui` for its
-          # per-monitor-v2 DPI awareness. Both host remote-desktop capture and
-          # input, and a manifest fixes the process DPI mode before any code
-          # runs: the default `cli` manifest (system-aware) overrides
-          # internal/remote/desktop/dpi_windows.go and misplaces clicks on
-          # mixed-scale monitors.
-          # breeze-user-helper: asInvoker (NOT --admin). It is spawned into the
-          # logged-in user's session with that user's filtered token; an admin
-          # manifest makes CreateProcessAsUser fail ERROR_ELEVATION_REQUIRED
-          # (#949 regression). Keeps VERSIONINFO for the #944 MSI overwrite rule.
-          & $winres simply --arch amd64 --no-suffix --manifest gui --icon icon.ico `
-            --file-version $env:BUILD_VERSION --product-version $env:BUILD_VERSION `
-            --product-name "Breeze RMM User Helper" --file-description "Breeze RMM User Helper" `
-            --copyright "Copyright (c) Breeze RMM" --original-filename "breeze-user-helper.exe" `
-            --out ..\cmd\breeze-user-helper\rsrc_windows_amd64.syso
-          if ($LASTEXITCODE -ne 0) { throw "go-winres simply breeze-user-helper failed with exit code $LASTEXITCODE" }
-          & $winres simply --arch amd64 --no-suffix --icon icon.ico `
-            --file-version $env:BUILD_VERSION --product-version $env:BUILD_VERSION `
-            --product-name "Breeze RMM Watchdog" --file-description "Breeze RMM Watchdog" `
-            --copyright "Copyright (c) Breeze RMM" --original-filename "breeze-watchdog.exe" `
-            --out ..\cmd\breeze-watchdog\rsrc_windows_amd64.syso
-          if ($LASTEXITCODE -ne 0) { throw "go-winres simply breeze-watchdog failed with exit code $LASTEXITCODE" }
-          & $winres simply --arch amd64 --no-suffix --icon icon.ico `
-            --file-version $env:BUILD_VERSION --product-version $env:BUILD_VERSION `
-            --product-name "Breeze RMM Backup Helper" --file-description "Breeze RMM Backup Helper" `
-            --copyright "Copyright (c) Breeze RMM" --original-filename "breeze-backup.exe" `
-            --out ..\cmd\breeze-backup\rsrc_windows_amd64.syso
-          if ($LASTEXITCODE -ne 0) { throw "go-winres simply breeze-backup failed with exit code $LASTEXITCODE" }
-          & $winres simply --arch amd64 --no-suffix --manifest gui --icon icon.ico `
-            --file-version $env:BUILD_VERSION --product-version $env:BUILD_VERSION `
-            --product-name "Breeze RMM Desktop Helper" --file-description "Breeze RMM Desktop Helper" `
-            --copyright "Copyright (c) Breeze RMM" --original-filename "breeze-desktop-helper.exe" `
-            --out ..\cmd\breeze-desktop-helper\rsrc_windows_amd64.syso
-          if ($LASTEXITCODE -ne 0) { throw "go-winres simply breeze-desktop-helper failed with exit code $LASTEXITCODE" }
-          Pop-Location
+          if ($LASTEXITCODE -ne 0) { throw "go install go-winres failed with exit code $LASTEXITCODE" }
+          # VERSIONINFO, icon and manifest for every exe (#944, #949, #7391).
+          # The go-winres flags live in agent/scripts/build-winres.sh, their
+          # one home: the hosted release workflow runs the same script from
+          # this commit, so the two cannot drift.
+          bash agent/scripts/build-winres.sh --version $env:BUILD_VERSION
+          if ($LASTEXITCODE -ne 0) { throw "build-winres.sh failed with exit code $LASTEXITCODE" }
           # All four exes below route through agent/scripts/build-edition.sh
           # (invoked via git-bash, which windows-latest runners provide) so
           # the self-host/hosted edition rules are enforced in one place
@@ -575,26 +527,14 @@ jobs:
           # user-session spawn path (which uses the user's non-elevated token).
           bash agent/scripts/build-edition.sh --edition self-host --component user-helper --goos windows --goarch amd64 --version $env:BUILD_VERSION --windowsgui --out ../dist/breeze-user-helper-windows-amd64.exe
           if ($LASTEXITCODE -ne 0) { throw "build-edition.sh (user-helper) failed with exit code $LASTEXITCODE" }
-          # Regression guard (#949): assert the SHIPPED manifests are correct.
-          # The user-helper MUST be asInvoker and the agent MUST be
-          # requireAdministrator — and the inverse for each, since #949 is a
-          # bidirectional regression (user-helper gaining admin OR agent losing
-          # it both break). Read via .NET ReadAllBytes (Get-Content -Encoding
-          # Byte was removed in pwsh 7) and scan the exe's ASCII projection. cwd
-          # is the repo root here (the builds above Push-Location'd into agent
-          # and wrote ..\dist), so dist\ resolves at the repo root. The regexes
-          # are quote/spacing/attribute-order tolerant so a benign go-winres
-          # formatting change can't silently flip the guard.
-          $uhText = [System.Text.Encoding]::ASCII.GetString([System.IO.File]::ReadAllBytes((Resolve-Path "dist\breeze-user-helper-windows-amd64.exe").Path))
-          if ($uhText -notmatch 'requestedExecutionLevel[^>]*level\s*=\s*["'']asInvoker') { throw "breeze-user-helper.exe is not asInvoker — would reintroduce #949 (740 on filtered-token sessions)" }
-          if ($uhText -match 'level\s*=\s*["'']requireAdministrator') { throw "breeze-user-helper.exe is requireAdministrator — wrong manifest (#949)" }
-          $agText = [System.Text.Encoding]::ASCII.GetString([System.IO.File]::ReadAllBytes((Resolve-Path "dist\breeze-agent-windows-amd64.exe").Path))
-          if ($agText -notmatch 'requestedExecutionLevel[^>]*level\s*=\s*["'']requireAdministrator') { throw "breeze-agent.exe lost its requireAdministrator manifest" }
-          if ($agText -match 'level\s*=\s*["'']asInvoker') { throw "breeze-agent.exe is asInvoker — lost its requireAdministrator manifest (#949)" }
-          # Per-monitor-v2 DPI: see the go-winres note above.
-          if ($uhText -notmatch '<dpiAwareness[^>]*>[^<]*permonitorv2') { throw "breeze-user-helper.exe manifest is not per-monitor-v2 DPI aware — remote-desktop clicks misalign on mixed-scale monitors" }
-          if ($agText -notmatch '<dpiAwareness[^>]*>[^<]*permonitorv2') { throw "breeze-agent.exe manifest is not per-monitor-v2 DPI aware — remote-desktop clicks misalign on mixed-scale monitors" }
-          Write-Host "Manifest guard OK: user-helper=asInvoker, agent=requireAdministrator, both per-monitor-v2"
+          # Regression guard (#949, #7391): assert the SHIPPED manifests are
+          # correct — execution level in both directions, and per-monitor-v2
+          # DPI on both exes. The assertions live in
+          # agent/scripts/check-windows-manifests.sh (shared with the PR guard
+          # in ci.yml and the hosted release workflow). cwd is the repo root
+          # here, so dist/ resolves at the repo root.
+          bash agent/scripts/check-windows-manifests.sh --user-helper dist/breeze-user-helper-windows-amd64.exe --agent dist/breeze-agent-windows-amd64.exe
+          if ($LASTEXITCODE -ne 0) { throw "check-windows-manifests.sh failed with exit code $LASTEXITCODE" }
 
       # Regression guard (#2797): the exes packaged into the MSI must not
       # contain plaintext threat-signature strings — AV engines flag them as
