@@ -24,7 +24,7 @@ Above the table:
 - **Active only** limits the list to currently-assigned addresses.
 - **Since** / **Until** date fields narrow the list to assignments last seen on or after, or first seen on or before, the chosen dates.
 
-Use **Clear filters** to reset all of the above, and **Refresh** to re-fetch the latest history from the API. Results are paginated in the console (25 rows per page); the underlying fetch pulls up to 500 records at a time.
+Use **Clear filters** to reset all of the above, and **Refresh** to re-fetch the latest history from the API. The filters search the whole stored history of the device, not only the rows on the screen. The list shows the 50 addresses first seen most recently; **Load more** adds the next 50.
 
 ---
 
@@ -169,7 +169,7 @@ Returns IP history records for a device, ordered by `firstSeen` descending (most
 | `interface` | string | -- | Only this interface name (exact) |
 | `assignment` | enum | -- | Only this assignment type: `dhcp`, `static`, `vpn`, `link-local` or `unknown` |
 | `ip_type` | enum | -- | `ipv4` or `ipv6` |
-| `search` | string | -- | Text in the IP address, interface name, MAC address, gateway, subnet mask or DNS servers (up to 200 characters) |
+| `search` | string | -- | Text in the IP address, interface name, IP type, assignment type, MAC address, gateway, subnet mask or DNS servers (up to 200 characters) |
 | `from` | datetime | -- | Only addresses last seen at or after this time (ISO 8601 with a time zone) |
 | `to` | datetime | -- | Only addresses first seen at or before this time (ISO 8601 with a time zone) |
 

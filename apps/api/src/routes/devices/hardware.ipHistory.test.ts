@@ -67,8 +67,8 @@ describe('GET /devices/:id/ip-history', () => {
     expect(sql).toContain('"device_ip_history"."is_active" = ');
     expect(sql).toContain('"device_ip_history"."last_seen" >= ');
     expect(sql).toContain('"device_ip_history"."first_seen" <= ');
-    for (const column of ['ip_address', 'interface_name', 'mac_address', 'gateway', 'subnet_mask', 'dns_servers']) {
-      expect(sql).toMatch(new RegExp(`"${column}"[^)]*\\)? ilike `, 'i'));
+    for (const column of ['ip_address"', 'interface_name"', 'ip_type"', 'assignment_type"::text', 'mac_address"', 'gateway"', 'subnet_mask"', `dns_servers", ' ')`]) {
+      expect(sql.toLowerCase()).toContain(`"device_ip_history"."${column} ilike $`);
     }
     expect(params).toEqual(expect.arrayContaining([DEVICE_ID, 'eth0', 'static', 'ipv4', true, '%10.0\\_5%']));
   });

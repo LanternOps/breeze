@@ -1,6 +1,7 @@
 import { readFileSync, readdirSync } from 'node:fs';
 import path from 'node:path';
 import { describe, expect, it } from 'vitest';
+import { CommandTypes } from './commandTypes';
 import { DEVICE_EVENT_CATEGORIES as AI_TOOL_CATEGORIES } from './aiToolSchemasDeviceOps';
 import {
   CATEGORY_ALIASES,
@@ -38,7 +39,9 @@ function filterFinds(category: string, action: string): boolean {
 }
 
 const firstWord = (text: string) => text.split(/[._]/)[0]!;
-const actions = writtenActions();
+// commandQueue.ts writes the type of a command into its code.
+const commands = Object.values(CommandTypes).map((type) => `agent.command.${type}`);
+const actions = [...writtenActions(), ...commands];
 
 describe('the categories of device activity', () => {
   it('reads the codes from the source', () => {
@@ -50,6 +53,14 @@ describe('the categories of device activity', () => {
     ['device.patch.install.queue', 'patch'],
     ['device.patch.rollback.queue', 'patch'],
     ['agent.command.install_patches', 'patch'],
+    ['agent.command.patch_scan', 'patch'],
+    ['agent.command.verify_packages', 'patch'],
+    ['agent.command.repair_package', 'patch'],
+    ['agent.command.backup_run', 'backup'],
+    ['agent.command.mssql_restore', 'backup'],
+    ['agent.command.bare_metal_rebuild', 'backup'],
+    ['agent.command.hyperv_checkpoint', 'agent'],
+    ['agent.command.reboot', 'agent'],
     ['update_ring.update', 'patch'],
     ['device.software.uninstall.queue', 'software'],
     ['agent.command.software_uninstall', 'software'],
@@ -91,7 +102,7 @@ describe('the categories of device activity', () => {
       .filter(({ category }) => !['device', 'agent', 'system'].includes(category))
       .map(({ category }) => [category as string, category]));
     const wrong = actions.filter((action) => {
-      const [area, subject] = action.split('.');
+      const [area, subject] = action.replace(/^agent\.command\./, 'agent.').split('.');
       return (area === 'device' || area === 'agent') && subjects.has(firstWord(subject!))
         && categoryOfAction(action) !== subjects.get(firstWord(subject!));
     });

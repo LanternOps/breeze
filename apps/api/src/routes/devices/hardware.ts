@@ -110,7 +110,7 @@ const ipHistoryQuerySchema = z.object({
   cursor: z.string().max(100).optional(),
   active_only: z.string().optional().transform((value) => value === 'true'),
   interface: z.string().max(1000).optional(),
-  assignment: z.enum(deviceIpHistory.assignmentType.enumValues).optional(),
+  assignment: z.enum(['dhcp', 'static', 'vpn', 'link-local', 'unknown']).optional(),
   ip_type: z.enum(['ipv4', 'ipv6']).optional(),
   search: z.string().max(200).optional(),
   from: isoInstant.optional(),
@@ -161,6 +161,8 @@ hardwareRoutes.get(
       conditions.push(or(
         ilike(deviceIpHistory.ipAddress, pattern),
         ilike(deviceIpHistory.interfaceName, pattern),
+        ilike(deviceIpHistory.ipType, pattern),
+        sql`${deviceIpHistory.assignmentType}::text ILIKE ${pattern}`,
         ilike(deviceIpHistory.macAddress, pattern),
         ilike(deviceIpHistory.gateway, pattern),
         ilike(deviceIpHistory.subnetMask, pattern),

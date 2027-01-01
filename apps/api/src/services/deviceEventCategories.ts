@@ -11,14 +11,23 @@ export const DEVICE_EVENT_CATEGORY_TABLE = [
   { category: 'script', starts: ['script.', 'script_', 'agent.command.script'] },
   {
     category: 'patch',
-    starts: ['patch.', 'patch_', 'update_ring.', 'device.patch.', 'agent.command.install_patches', 'agent.command.rollback_patches'],
+    starts: [
+      'patch.', 'patch_', 'update_ring.', 'device.patch.',
+      'agent.command.patch_', 'agent.command.install_patches', 'agent.command.rollback_patches',
+      'agent.command.verify_packages', 'agent.command.repair_package',
+    ],
   },
   { category: 'alert', starts: ['alert.', 'alert_', 'mobile.alert.'] },
   { category: 'policy', starts: ['config_policy.', 'policy.', 'policy_'] },
   { category: 'deployment', starts: ['deployment.', 'deployment_', 'software.deployment.', 'software.deployment_'] },
   {
     category: 'backup',
-    starts: ['backup.', 'backup_', 'bmr.', 'device.backup_', 'hyperv.backup', 'mssql.backup'],
+    starts: [
+      'backup.', 'backup_', 'bmr.', 'device.backup_', 'hyperv.backup', 'hyperv.restore', 'mssql.backup', 'mssql.restore',
+      'agent.command.backup_', 'agent.command.bmr_', 'agent.command.bare_metal_rebuild', 'agent.command.vault_',
+      'agent.command.vm_restore_', 'agent.command.vm_instant_boot', 'agent.command.hyperv_backup', 'agent.command.hyperv_restore',
+      'agent.command.mssql_backup', 'agent.command.mssql_restore', 'agent.command.mssql_verify',
+    ],
   },
   { category: 'discovery', starts: ['discovery.'] },
   { category: 'automation', starts: ['automation.', 'flow.'] },
