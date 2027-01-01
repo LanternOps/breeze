@@ -19,6 +19,5 @@ components/remote/QuickSupportPage.tsx
 components/remote/RegistryEditor.tsx
 components/scripts/ScriptCategoryTree.tsx
 components/scripts/ScriptTagManager.tsx
-components/software/ComplianceDashboard.tsx
 components/support/SupportModal.tsx
 components/topology/TopologyEntry.tsx

@@ -36,7 +36,7 @@ import { parseListHash, type ListHashOptions } from './useListHashState';
 import { useListData, type ListData } from './useListData';
 import { useListFocus } from './useListFocus';
 import { useListPreferences } from './useListPreferences';
-import { useListSelection } from './useListSelection';
+import { useListSelection, type SettledRows } from './useListSelection';
 import { useListState } from './useListState';
 import { useRovingRows } from './useRovingRows';
 import { chooserItemsForVisit, useVisitColumns } from './visitColumns';
@@ -159,6 +159,12 @@ export interface ObjectListProps<Row, Q = unknown> {
    * page, ticks and scroll stay, and a failed read leaves the rows as they are.
    */
   refreshToken?: number;
+  /**
+   * The rows an action of the page was carried out on: each new object unticks
+   * them, on whatever page they are, and leaves every other tick. For an action
+   * whose answer can come after other rows were ticked, or refuse some rows.
+   */
+  settledRows?: SettledRows<Q> | null;
   /**
    * The page's own narrowing of the list, kept outside its filter (a review
    * state). A change goes back to page one and clears the selection.
@@ -294,6 +300,7 @@ export function ObjectList<Row, Q = unknown>(props: ObjectListProps<Row, Q>) {
     filterState,
     narrowKey = '',
     refreshToken = 0,
+    settledRows,
     selectionKey = '',
     onMatchingPreflight,
     renderBody,
@@ -503,7 +510,10 @@ export function ObjectList<Row, Q = unknown>(props: ObjectListProps<Row, Q>) {
     return pageRows.filter((row) => !layoutById.has(getRowIdRef.current(row)));
   }, [pageRows, layoutById]);
   const leftOutKey = leftOut.map((row) => getRowIdRef.current(row)).join('\u0000');
-  const untickRows = selection.untickRows;
+  const { untickRows, settle } = selection;
+  useEffect(() => {
+    if (settledRows) settle(settledRows);
+  }, [settledRows, settle]);
   useIsomorphicLayoutEffect(() => {
     if (leftOut.length > 0) untickRows(leftOut);
     // `leftOutKey` stands in for the rows: a new array of the same rows changes nothing.
