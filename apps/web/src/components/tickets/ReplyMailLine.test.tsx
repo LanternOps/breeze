@@ -41,7 +41,8 @@ describe('how the customer is told about a reply', () => {
     ['no provider and no mailbox', false, { connectedMailboxCount: 0 }, 'Nothing is sent: no mail provider is set up.'],
     ['no provider, but a mailbox', false, { connectedMailboxCount: 1 }, 'No mail provider is set up: Pat gets a notice only through a connected Microsoft 365 mailbox. It does not contain your text.'],
     ['no provider, mailboxes not known', false, 'refused', 'No mail provider is set up: Pat gets a notice only through a connected Microsoft 365 mailbox. It does not contain your text.'],
-    ['the whole text goes by email', true, { connectedMailboxCount: 0, fullMessageReply: true }, 'Reply to Pat · via email'],
+    ['the whole text goes by email', true, { connectedMailboxCount: 0, fullMessageReply: true }, 'Pat gets your text by email.'],
+    ['the whole text, but a mailbox of a kind not known may send a notice only', true, { connectedMailboxCount: 1, fullMessageReply: true }, 'Pat gets an email about your reply.'],
   ] as const)('%s', async (_name, configured, inbound, words) => {
     server(configured, inbound);
     open();
@@ -69,5 +70,15 @@ describe('how the customer is told about a reply', () => {
     open({ draftKey: 'other' });
     await act(async () => {});
     expect(fetchWithAuth.mock.calls.map(([url]) => url).sort()).toEqual(['/partner/me', '/ticket-config']);
+  });
+
+  it.each([[500, 2], [403, 1]])('a read that failed with %s is sent %s time(s) for two tickets', async (status, times) => {
+    fetchWithAuth.mockImplementation(async (url: string) => (url === '/partner/me' ? json({ emailConfigured: true }) : json({}, status)));
+    const first = open();
+    await act(async () => {});
+    first.unmount();
+    open({ draftKey: 'other' });
+    await act(async () => {});
+    expect(fetchWithAuth.mock.calls.filter(([url]) => url === '/ticket-config')).toHaveLength(times);
   });
 });

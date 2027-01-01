@@ -11,18 +11,23 @@ interface ReplyMail {
   mailboxes: number;
 }
 
-// One read per page and account, also for an answer that says no: a technician
-// without the right to read the setting does not ask again at every ticket.
-let cached: { account: string | undefined; answer: Promise<ReplyMail | undefined> } | null = null;
+// One read for several tickets, also when the answer is no: a technician without the
+// right to read the setting does not ask again at every ticket. Any other failure is
+// asked again, and after five minutes everything is: a mailbox may be connected meanwhile.
+const KEPT_MS = 5 * 60_000;
+let cached: { account: string | undefined; at: number; answer: Promise<ReplyMail | undefined> } | null = null;
 
 function loadReplyMail(): Promise<ReplyMail | undefined> {
   const account = useAuthStore.getState().user?.id;
-  if (cached?.account !== account || !cached) {
-    const answer = fetchInboundConfig().then(
+  if (!cached || cached.account !== account || Date.now() - cached.at > KEPT_MS) {
+    const answer: Promise<ReplyMail | undefined> = fetchInboundConfig().then(
       (inbound) => ({ wholeText: inbound.fullMessageReply === true, mailboxes: inbound.connectedMailboxCount ?? 0 }),
-      () => undefined,
+      (err: unknown) => {
+        if ((err as { status?: number }).status !== 403 && cached?.answer === answer) cached = null;
+        return undefined;
+      },
     );
-    cached = { account, answer };
+    cached = { account, at: Date.now(), answer };
   }
   return cached.answer;
 }
@@ -53,7 +58,10 @@ export default function ReplyMailLine({ name, hasPortalLogin = false }: { name: 
       ? t('ticketComposer.replyMail.nothingSent')
       : t('ticketComposer.replyMail.mailboxOnly', { name })
     : mail?.wholeText
-      ? t('ticketComposer.replyVia.email', { name })
+      // The count does not say the kind: a Microsoft 365 mailbox sends the notice, a Google one the text.
+      ? mail.mailboxes === 0
+        ? t('ticketComposer.replyMail.wholeText', { name })
+        : t('ticketComposer.replyMail.someEmail', { name })
       : t('ticketComposer.replyMail.notice', { name });
   return <>{told}{hasPortalLogin && ` ${t('ticketComposer.replyMail.inPortal', { name })}`}</>;
 }

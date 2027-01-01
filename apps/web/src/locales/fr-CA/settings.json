@@ -2009,10 +2009,10 @@
     "changeAddress": "Modifier l’adresse",
     "changeAddressStops": "Les courriels envoyés à {{current}} ne vous parviennent plus dès que vous modifiez l’adresse. Prévenez d’abord les clients qui l’utilisent. {{permanent}} fonctionne toujours. Les nouvelles réponses seront envoyées depuis {{next}}.",
     "off": {
-      "address": "La conversion des courriels en billets est désactivée. Les courriels envoyés à cette adresse ne deviennent pas des billets et ne sont pas conservés.",
-      "mailboxes": "La conversion des courriels en billets est désactivée. Les courriels de vos boîtes aux lettres connectées ne deviennent pas des billets, et Breeze ne les conserve pas.",
-      "m365": "La conversion des courriels en billets est désactivée. Les nouveaux courriels de cette boîte aux lettres sont marqués comme lus, mais ne deviennent pas des billets, et Breeze ne les conserve pas.",
-      "gmail": "La conversion des courriels en billets est désactivée. Les nouveaux courriels de cette boîte aux lettres ne deviennent pas des billets, et Breeze ne les conserve pas.",
+      "address": "La conversion des courriels en billets est désactivée. Les courriels envoyés à cette adresse ne deviennent pas des billets, et l’activer plus tard ne les récupère pas.",
+      "mailboxes": "La conversion des courriels en billets est désactivée. Les courriels de vos boîtes aux lettres connectées ne deviennent pas des billets, et l’activer plus tard ne les récupère pas.",
+      "m365": "La conversion des courriels en billets est désactivée. Les nouveaux courriels de cette boîte aux lettres sont marqués comme lus, mais ne deviennent pas des billets, et l’activer plus tard n’y change rien.",
+      "gmail": "La conversion des courriels en billets est désactivée. Les nouveaux courriels de cette boîte aux lettres ne deviennent pas des billets, et l’activer plus tard n’y change rien.",
       "turnOn": "Activer la conversion des courriels en billets",
       "turnedOn": "La conversion des courriels en billets est activée",
       "askSomebody": "Demandez à une personne autorisée à modifier ces paramètres de l’activer."

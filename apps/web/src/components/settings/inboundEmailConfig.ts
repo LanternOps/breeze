@@ -83,11 +83,11 @@ export function useInboundSwitch(): InboundSwitch {
   );
 }
 
-/** GET /ticket-config -> the inbound block. Throws when the response is not OK. */
+/** GET /ticket-config -> the inbound block. Throws, with the `status`, when the response is not OK. */
 export async function fetchInboundConfig(): Promise<InboundConfig> {
   const savesBefore = saves;
   const res = await fetchWithAuth('/ticket-config');
-  if (!res.ok) throw new Error(`ticket-config load failed: ${res.status}`);
+  if (!res.ok) throw Object.assign(new Error(`ticket-config load failed: ${res.status}`), { status: res.status });
   const body = (await res.json()) as { data: { inbound: InboundConfig } };
   // A read that was sent before a save answers with the setting of before it.
   if (savesBefore === saves) publish({ enabled: body.data.inbound.enabled });

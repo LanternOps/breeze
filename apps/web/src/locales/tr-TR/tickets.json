@@ -145,8 +145,7 @@
   },
   "ticketComposer": {
     "replyVia": {
-      "assist": "{{name}} adlı kişiye yanıt ver · Breeze Assist üzerinden",
-      "email": "{{name}} adlı kişiye yanıt ver · e-posta ile"
+      "assist": "{{name}} adlı kişiye yanıt ver · Breeze Assist üzerinden"
     },
     "pendingSend": "Gönderiliyor…",
     "failedSend": "Gönderilemedi: {{error}}",
@@ -190,7 +189,9 @@
       "notice": "{{name}} e-postayla bir bildirim alır. Bildirim sizin metninizi içermez.",
       "inPortal": "{{name}} metninizi portalda okuyabilir.",
       "nothingSent": "Hiçbir şey gönderilmez: yapılandırılmış bir e-posta sağlayıcısı yok.",
-      "mailboxOnly": "Yapılandırılmış bir e-posta sağlayıcısı yok: {{name}} yalnızca bağlı bir Microsoft 365 posta kutusu üzerinden bildirim alır. Bildirim sizin metninizi içermez."
+      "mailboxOnly": "Yapılandırılmış bir e-posta sağlayıcısı yok: {{name}} yalnızca bağlı bir Microsoft 365 posta kutusu üzerinden bildirim alır. Bildirim sizin metninizi içermez.",
+      "wholeText": "{{name}} metninizi e-postayla alır.",
+      "someEmail": "{{name}} yanıtınızla ilgili bir e-posta alır."
     }
   },
   "ticketFeed": {

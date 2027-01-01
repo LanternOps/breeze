@@ -145,8 +145,7 @@
   },
   "ticketComposer": {
     "replyVia": {
-      "assist": "Reply to {{name}} · via Breeze Assist",
-      "email": "Reply to {{name}} · via email"
+      "assist": "Reply to {{name}} · via Breeze Assist"
     },
     "pendingSend": "Sending…",
     "failedSend": "Not sent: {{error}}",
@@ -190,7 +189,9 @@
       "notice": "{{name}} gets a notice by email. It does not contain your text.",
       "inPortal": "{{name}} can read your text in the portal.",
       "nothingSent": "Nothing is sent: no mail provider is set up.",
-      "mailboxOnly": "No mail provider is set up: {{name}} gets a notice only through a connected Microsoft 365 mailbox. It does not contain your text."
+      "mailboxOnly": "No mail provider is set up: {{name}} gets a notice only through a connected Microsoft 365 mailbox. It does not contain your text.",
+      "wholeText": "{{name}} gets your text by email.",
+      "someEmail": "{{name}} gets an email about your reply."
     }
   },
   "ticketFeed": {

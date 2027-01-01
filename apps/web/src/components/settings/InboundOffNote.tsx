@@ -8,8 +8,8 @@ import { turnOnInbound, useInboundSwitch } from './inboundEmailConfig';
 import { useMayChange } from './PermissionFieldset';
 
 /**
- * While email-to-ticket is off the server takes the mail and drops it, and turning
- * it on later brings none of it back. Nothing is shown while that is not known.
+ * While email-to-ticket is off the server takes the mail and makes no ticket of it,
+ * and turning it on later brings none of it back. Nothing is shown while that is not known.
  */
 export default function InboundOffNote({ where, className = '' }: {
   where: 'address' | 'mailboxes' | 'm365' | 'gmail';

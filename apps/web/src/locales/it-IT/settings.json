@@ -2009,10 +2009,10 @@
     "changeAddress": "Cambia indirizzo",
     "changeAddressStops": "Le e-mail inviate a {{current}} non ti raggiungono più non appena cambi l’indirizzo. Avvisa prima i clienti che lo usano. {{permanent}} continua sempre a funzionare. Le nuove risposte verranno inviate da {{next}}.",
     "off": {
-      "address": "Email-to-ticket è disattivato. Le email inviate a questo indirizzo non diventano ticket e non vengono conservate.",
-      "mailboxes": "Email-to-ticket è disattivato. Le email delle caselle di posta collegate non diventano ticket e Breeze non le conserva.",
-      "m365": "Email-to-ticket è disattivato. Le nuove email in questa casella vengono segnate come lette, ma non diventano ticket e Breeze non le conserva.",
-      "gmail": "Email-to-ticket è disattivato. Le nuove email in questa casella non diventano ticket e Breeze non le conserva.",
+      "address": "Email-to-ticket è disattivato. Le email inviate a questo indirizzo non diventano ticket, e attivarlo più tardi non le recupera.",
+      "mailboxes": "Email-to-ticket è disattivato. Le email delle caselle di posta collegate non diventano ticket, e attivarlo più tardi non le recupera.",
+      "m365": "Email-to-ticket è disattivato. Le nuove email in questa casella vengono segnate come lette, ma non diventano ticket, e attivarlo più tardi non cambia nulla.",
+      "gmail": "Email-to-ticket è disattivato. Le nuove email in questa casella non diventano ticket, e attivarlo più tardi non cambia nulla.",
       "turnOn": "Attiva email-to-ticket",
       "turnedOn": "Email-to-ticket è attivo",
       "askSomebody": "Chieda a chi può modificare queste impostazioni di attivarlo."

@@ -145,8 +145,7 @@
   },
   "ticketComposer": {
     "replyVia": {
-      "assist": "Répondre à {{name}} · via Breeze Assist",
-      "email": "Répondre à {{name}} · par courriel"
+      "assist": "Répondre à {{name}} · via Breeze Assist"
     },
     "pendingSend": "Envoi en cours…",
     "failedSend": "Échec de l’envoi : {{error}}",
@@ -190,7 +189,9 @@
       "notice": "{{name}} reçoit un avis par courriel. Il ne contient pas votre texte.",
       "inPortal": "{{name}} peut lire votre texte dans le portail.",
       "nothingSent": "Rien n’est envoyé : aucun fournisseur de courriel n’est configuré.",
-      "mailboxOnly": "Aucun fournisseur de courriel n’est configuré : {{name}} ne reçoit un avis que par une boîte aux lettres Microsoft 365 connectée. Il ne contient pas votre texte."
+      "mailboxOnly": "Aucun fournisseur de courriel n’est configuré : {{name}} ne reçoit un avis que par une boîte aux lettres Microsoft 365 connectée. Il ne contient pas votre texte.",
+      "wholeText": "{{name}} reçoit votre texte par courriel.",
+      "someEmail": "{{name}} reçoit un courriel au sujet de votre réponse."
     }
   },
   "ticketFeed": {

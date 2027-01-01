@@ -2009,10 +2009,10 @@
     "changeAddress": "Adresi değiştir",
     "changeAddressStops": "Adresi değiştirdiğiniz anda {{current}} adresine gönderilen e-postalar size ulaşmaz. Önce bu adresi kullanan müşterilere haber verin. {{permanent}} her zaman çalışmaya devam eder. Yeni yanıtlar {{next}} adresinden gönderilecek.",
     "off": {
-      "address": "E-postaların bilete dönüştürülmesi kapalı. Bu adrese gelen e-postalar bilete dönüşmez ve saklanmaz.",
-      "mailboxes": "E-postaların bilete dönüştürülmesi kapalı. Bağlı posta kutularınızdaki e-postalar bilete dönüşmez ve Breeze bunları saklamaz.",
-      "m365": "E-postaların bilete dönüştürülmesi kapalı. Bu posta kutusundaki yeni e-postalar okundu olarak işaretlenir, ancak bilete dönüşmez ve Breeze bunları saklamaz.",
-      "gmail": "E-postaların bilete dönüştürülmesi kapalı. Bu posta kutusundaki yeni e-postalar bilete dönüşmez ve Breeze bunları saklamaz.",
+      "address": "E-postaların bilete dönüştürülmesi kapalı. Bu adrese gelen e-postalar bilete dönüşmez; daha sonra açmak onları geri getirmez.",
+      "mailboxes": "E-postaların bilete dönüştürülmesi kapalı. Bağlı posta kutularınızdaki e-postalar bilete dönüşmez; daha sonra açmak onları geri getirmez.",
+      "m365": "E-postaların bilete dönüştürülmesi kapalı. Bu posta kutusundaki yeni e-postalar okundu olarak işaretlenir ancak bilete dönüşmez; daha sonra açmak bunu değiştirmez.",
+      "gmail": "E-postaların bilete dönüştürülmesi kapalı. Bu posta kutusundaki yeni e-postalar bilete dönüşmez; daha sonra açmak bunu değiştirmez.",
       "turnOn": "E-postaları bilete dönüştürmeyi aç",
       "turnedOn": "E-postaların bilete dönüştürülmesi açık",
       "askSomebody": "Bu ayarları değiştirebilen birinden açmasını isteyin."

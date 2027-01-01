@@ -2009,10 +2009,10 @@
     "changeAddress": "Modifier l’adresse",
     "changeAddressStops": "Les e-mails envoyés à {{current}} ne vous parviennent plus dès que vous modifiez l’adresse. Prévenez d’abord les clients qui l’utilisent. {{permanent}} fonctionne toujours. Les nouvelles réponses seront envoyées depuis {{next}}.",
     "off": {
-      "address": "L’e-mail-to-ticket est désactivé. Les e-mails envoyés à cette adresse ne deviennent pas des tickets et ne sont pas conservés.",
-      "mailboxes": "L’e-mail-to-ticket est désactivé. Les e-mails de vos boîtes aux lettres connectées ne deviennent pas des tickets, et Breeze ne les conserve pas.",
-      "m365": "L’e-mail-to-ticket est désactivé. Les nouveaux e-mails de cette boîte aux lettres sont marqués comme lus, mais ne deviennent pas des tickets, et Breeze ne les conserve pas.",
-      "gmail": "L’e-mail-to-ticket est désactivé. Les nouveaux e-mails de cette boîte aux lettres ne deviennent pas des tickets, et Breeze ne les conserve pas.",
+      "address": "L’e-mail-to-ticket est désactivé. Les e-mails envoyés à cette adresse ne deviennent pas des tickets, et l’activer plus tard ne les récupère pas.",
+      "mailboxes": "L’e-mail-to-ticket est désactivé. Les e-mails de vos boîtes aux lettres connectées ne deviennent pas des tickets, et l’activer plus tard ne les récupère pas.",
+      "m365": "L’e-mail-to-ticket est désactivé. Les nouveaux e-mails de cette boîte aux lettres sont marqués comme lus, mais ne deviennent pas des tickets, et l’activer plus tard n’y change rien.",
+      "gmail": "L’e-mail-to-ticket est désactivé. Les nouveaux e-mails de cette boîte aux lettres ne deviennent pas des tickets, et l’activer plus tard n’y change rien.",
       "turnOn": "Activer l’e-mail-to-ticket",
       "turnedOn": "L’e-mail-to-ticket est activé",
       "askSomebody": "Demandez à une personne autorisée à modifier ces paramètres de l’activer."

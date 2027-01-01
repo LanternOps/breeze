@@ -2009,10 +2009,10 @@
     "changeAddress": "Alterar endereço",
     "changeAddressStops": "Os e-mails para {{current}} deixam de chegar a você assim que o endereço for alterado. Avise antes os clientes que o usam. {{permanent}} sempre continua funcionando. As novas respostas serão enviadas de {{next}}.",
     "off": {
-      "address": "A conversão de e-mail em chamado está desativada. Os e-mails enviados a este endereço não viram chamados e não são guardados.",
-      "mailboxes": "A conversão de e-mail em chamado está desativada. Os e-mails das suas caixas de correio conectadas não viram chamados, e o Breeze não os guarda.",
-      "m365": "A conversão de e-mail em chamado está desativada. Os novos e-mails desta caixa de correio são marcados como lidos, mas não viram chamados, e o Breeze não os guarda.",
-      "gmail": "A conversão de e-mail em chamado está desativada. Os novos e-mails desta caixa de correio não viram chamados, e o Breeze não os guarda.",
+      "address": "A conversão de e-mail em chamado está desativada. Os e-mails enviados a este endereço não viram chamados, e ativá-la mais tarde não os recupera.",
+      "mailboxes": "A conversão de e-mail em chamado está desativada. Os e-mails das suas caixas de correio conectadas não viram chamados, e ativá-la mais tarde não os recupera.",
+      "m365": "A conversão de e-mail em chamado está desativada. Os novos e-mails desta caixa de correio são marcados como lidos, mas não viram chamados, e ativá-la mais tarde não muda isso.",
+      "gmail": "A conversão de e-mail em chamado está desativada. Os novos e-mails desta caixa de correio não viram chamados, e ativá-la mais tarde não muda isso.",
       "turnOn": "Ativar e-mail para chamado",
       "turnedOn": "A conversão de e-mail em chamado está ativada",
       "askSomebody": "Peça a alguém que possa alterar estas configurações para ativá-la."

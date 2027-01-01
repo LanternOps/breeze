@@ -531,7 +531,7 @@ async function collectAssignmentPushover(
  * `ticket.status_changed` 'Resolved' email) there are no headers and no anchor
  * stamp — that keeps Resolved from emitting a bare-anchor Message-ID that would
  * collide with the autoresponse. Its Reply-To is the ticket address all the
- * same: the number in the subject files the reply.
+ * same: the number in the default subject files the reply.
  *
  * `beforeSend` is only for side effects (resolved freshness guard).
  * Customer html/subject come from renderPartnerEmail. `subjectOverride` replaces

@@ -18,9 +18,9 @@ vi.mock('../../stores/ticketSessionStore', async () => {
   const { create } = await import('zustand');
   return { useTicketSessionStore: create(() => ({ repliesRead: null, carried: null, pageTicketId: null })) };
 });
-const auth = vi.hoisted(() => ({ permissions: [] as Array<{ resource: string; action: string }> | undefined, scope: 'partner' }));
+const auth = vi.hoisted(() => ({ permissions: [] as Array<{ resource: string; action: string }> | undefined, scope: 'partner', canManagePartnerWide: true }));
 vi.mock('../../stores/auth', () => {
-  const state = () => ({ user: { id: 'user-1', permissions: auth.permissions } });
+  const state = () => ({ user: { id: 'user-1', permissions: auth.permissions, canManagePartnerWide: auth.canManagePartnerWide } });
   return {
     fetchWithAuth: vi.fn(),
     registerOrgIdProvider: vi.fn(),
@@ -79,6 +79,7 @@ beforeEach(() => {
   history.pushState(null, '', '/tickets');
   auth.permissions = [{ resource: 'tickets', action: 'write' }, { resource: 'tickets', action: 'manage' }];
   auth.scope = 'partner';
+  auth.canManagePartnerWide = true;
   list = () => json({ data: [ticket(1), ticket(2)], pagination: { total: 2 } });
   probe = () => json({ pagination: { total: 0 } });
   fetchMock.mockImplementation(async (input) => {
@@ -911,10 +912,12 @@ describe('what an empty or failed queue says (F16, F17)', () => {
   });
 
   it.each([
-    ['partner', true],
-    ['organization', false],
-  ])('an empty queue names email as a way in; %s scope gets the link to its settings: %s', async (scope, offered) => {
-    auth.scope = scope as typeof auth.scope;
+    ['partner', true, true],
+    ['partner', false, false],
+    ['organization', true, false],
+  ])('an empty queue names email as a way in; %s scope, all organizations %s: link to its settings %s', async (scope, allOrganizations, offered) => {
+    auth.scope = scope;
+    auth.canManagePartnerWide = allOrganizations;
     list = () => json({ data: [] });
     open('/tickets');
     const empty = await screen.findByTestId('tickets-empty');

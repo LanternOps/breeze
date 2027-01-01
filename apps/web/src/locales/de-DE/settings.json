@@ -2009,10 +2009,10 @@
     "changeAddress": "Adresse ändern",
     "changeAddressStops": "E-Mails an {{current}} erreichen Sie nicht mehr, sobald Sie die Adresse ändern. Informieren Sie vorher die Kunden, die sie verwenden. {{permanent}} funktioniert immer weiter. Neue Antworten werden von {{next}} gesendet.",
     "off": {
-      "address": "E-Mail-zu-Ticket ist ausgeschaltet. E-Mails an diese Adresse werden nicht zu Tickets und werden nicht aufbewahrt.",
-      "mailboxes": "E-Mail-zu-Ticket ist ausgeschaltet. E-Mails aus Ihren verbundenen Postfächern werden nicht zu Tickets, und Breeze bewahrt sie nicht auf.",
-      "m365": "E-Mail-zu-Ticket ist ausgeschaltet. Neue E-Mails in diesem Postfach werden als gelesen markiert, aber nicht zu Tickets, und Breeze bewahrt sie nicht auf.",
-      "gmail": "E-Mail-zu-Ticket ist ausgeschaltet. Neue E-Mails in diesem Postfach werden nicht zu Tickets, und Breeze bewahrt sie nicht auf.",
+      "address": "E-Mail-zu-Ticket ist ausgeschaltet. E-Mails an diese Adresse werden nicht zu Tickets, auch nicht nachträglich nach dem Einschalten.",
+      "mailboxes": "E-Mail-zu-Ticket ist ausgeschaltet. E-Mails aus Ihren verbundenen Postfächern werden nicht zu Tickets, auch nicht nachträglich nach dem Einschalten.",
+      "m365": "E-Mail-zu-Ticket ist ausgeschaltet. Neue E-Mails in diesem Postfach werden als gelesen markiert, aber nicht zu Tickets, auch nicht nachträglich nach dem Einschalten.",
+      "gmail": "E-Mail-zu-Ticket ist ausgeschaltet. Neue E-Mails in diesem Postfach werden nicht zu Tickets, auch nicht nachträglich nach dem Einschalten.",
       "turnOn": "E-Mail-zu-Ticket einschalten",
       "turnedOn": "E-Mail-zu-Ticket ist eingeschaltet",
       "askSomebody": "Bitten Sie jemanden, der diese Einstellungen ändern darf, es einzuschalten."

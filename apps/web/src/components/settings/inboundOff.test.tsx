@@ -75,7 +75,7 @@ describe('email-to-ticket is off', () => {
   it('says so at the address and on each connected mailbox, and the address can still be copied', async () => {
     page();
     expect((await inAddress()).getByTestId('inbound-off')).toHaveTextContent(
-      'Email-to-ticket is off. Mail to this address does not become a ticket and is not kept.',
+      'Email-to-ticket is off. Mail to this address does not become a ticket, and turning it on later does not bring it back.',
     );
     const m365 = within(await screen.findByTestId('m365-connection'));
     expect(m365.getByTestId('inbound-off')).toHaveTextContent('marked as read');

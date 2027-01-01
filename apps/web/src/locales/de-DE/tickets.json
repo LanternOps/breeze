@@ -145,8 +145,7 @@
   },
   "ticketComposer": {
     "replyVia": {
-      "assist": "Antwort an {{name}} · über Breeze Assist",
-      "email": "Antwort an {{name}} · per E-Mail"
+      "assist": "Antwort an {{name}} · über Breeze Assist"
     },
     "pendingSend": "Wird gesendet…",
     "failedSend": "Nicht gesendet: {{error}}",
@@ -190,7 +189,9 @@
       "notice": "{{name}} bekommt eine Benachrichtigung per E-Mail. Ihr Text steht nicht darin.",
       "inPortal": "{{name}} kann Ihren Text im Portal lesen.",
       "nothingSent": "Es wird nichts gesendet: Es ist kein E-Mail-Anbieter eingerichtet.",
-      "mailboxOnly": "Es ist kein E-Mail-Anbieter eingerichtet: {{name}} bekommt nur über ein verbundenes Microsoft 365-Postfach eine Benachrichtigung. Ihr Text steht nicht darin."
+      "mailboxOnly": "Es ist kein E-Mail-Anbieter eingerichtet: {{name}} bekommt nur über ein verbundenes Microsoft 365-Postfach eine Benachrichtigung. Ihr Text steht nicht darin.",
+      "wholeText": "{{name}} bekommt Ihren Text per E-Mail.",
+      "someEmail": "{{name}} bekommt eine E-Mail zu Ihrer Antwort."
     }
   },
   "ticketFeed": {
