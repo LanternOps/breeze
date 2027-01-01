@@ -257,6 +257,7 @@ describe('GET /backup/health/devices', () => {
         data: {
           rows: [{ key: KEY, stale: true }], summary: emptySummary, nextCursor: 'next', stale: true, unmappedDevices: 0,
           orderedBy: { sort: 'status', order: 'desc' },
+          barFilters: true,
         },
       });
       expect(orderedMock).toHaveBeenCalledWith(
@@ -345,6 +346,12 @@ describe('GET /backup/health/devices', () => {
       authState.allowedSiteIds = [SITE_A];
       await app.request('/backup/health/devices?sort=errors');
       expect(orderedMock.mock.calls[0]![0]).toEqual({ orgIds: [ORG_A, ORG_B], siteIds: [SITE_A] });
+    });
+
+    it('says that it knows the filters of the bars, also to a caller without a site', async () => {
+      expect((await (await app.request('/backup/health/devices?sort=device')).json()).data.barFilters).toBe(true);
+      authState.allowedSiteIds = [];
+      expect((await (await app.request('/backup/health/devices?sort=device')).json()).data.barFilters).toBe(true);
     });
 
     it('reads nothing for a caller without a site, and still names the order', async () => {

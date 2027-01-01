@@ -590,7 +590,11 @@ export async function listBackupHealthRows(
     for (const r of breezeRaw) if (r.largeBackups?.length) largeBackups.set(r.key, r.largeBackups);
     const providerRows = providerRaw.map((r) => toProviderHealthRow(r, { now, labels }));
     const merged = mergeSortedRows(breezeRows, providerRows, batchSize);
-    if (merged.length === 0) break;
+    if (merged.length === 0) {
+      // The batch before ended with the last row: there is no next page.
+      exhausted = true;
+      break;
+    }
 
     // Both legs short AND nothing was dropped by the merge's own limit => the
     // scan reached the end of the feed.

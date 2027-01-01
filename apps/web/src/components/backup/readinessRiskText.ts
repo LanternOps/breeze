@@ -1,4 +1,5 @@
 import type { TFunction } from 'i18next';
+import { i18n } from '@/lib/i18n';
 
 type RiskFactor = { code: string; severity: string; message?: string | null };
 
@@ -18,7 +19,12 @@ const TEXT: ReadonlyMap<string, (t: TFunction<'backup'>, severity: string) => st
   ['bare_metal_rto_above_target', (t) => t('backup:backupVerificationTab.riskBareMetalRtoAboveTarget')],
 ]);
 
-/** A risk in the language of the person; the sentence of the server, which is English, for a code that is not known here. */
+/**
+ * A risk in the language of the person. The sentence of the server is English and holds a number
+ * that stands nowhere else: a person who reads English gets it, and everybody does for a code that is not known here.
+ */
 export function readinessRiskText({ code, severity, message }: RiskFactor, t: TFunction<'backup'>): string {
-  return TEXT.get(code)?.(t, severity) ?? (message?.trim() || code.replace(/_/g, ' '));
+  const sentence = message?.trim();
+  if (sentence && i18n.language.startsWith('en')) return sentence;
+  return TEXT.get(code)?.(t, severity) ?? (sentence || code.replace(/_/g, ' '));
 }

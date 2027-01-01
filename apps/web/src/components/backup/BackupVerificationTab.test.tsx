@@ -208,8 +208,16 @@ describe('BackupVerificationTab', () => {
     }
   });
 
+  it('keeps the sentence of the server, with its number, for a person who reads English', async () => {
+    fetchMock.mockImplementation(async (input) => makeJsonResponse(String(input).includes('/backup/recovery-readiness')
+      ? { data: { devices: [{ deviceId, readinessScore: 20, riskFactors: [{ code: 'stale_verification', severity: 'high', message: 'Last verification is 45 day(s) old.' }] }] } }
+      : { data: mockVerifications }));
+    render(<BackupVerificationTab deviceId={deviceId} />);
+    expect(await screen.findByText('Last verification is 45 day(s) old.')).toBeInTheDocument();
+  });
+
   it('says whether the latest bare-metal rebuild failed or an earlier one', async () => {
-    const failed = (severity: string) => ({ code: 'bare_metal_recovery_failed', severity, message: 'x' });
+    const failed = (severity: string) => ({ code: 'bare_metal_recovery_failed', severity });
     for (const [severity, text] of [['high', 'The most recent bare-metal rebuild failed.'], ['medium', 'Bare-metal rebuilds failed before the latest success.']] as const) {
       fetchMock.mockImplementation(async (input) => makeJsonResponse(String(input).includes('/backup/recovery-readiness')
         ? { data: { devices: [{ deviceId, readinessScore: 20, riskFactors: [failed(severity)] }] } }

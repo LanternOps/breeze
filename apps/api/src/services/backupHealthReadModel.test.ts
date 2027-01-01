@@ -228,6 +228,16 @@ describe('listBackupHealthRows — last test restore', () => {
   });
 });
 
+describe('listBackupHealthRows — the end of a filtered list', () => {
+  it('gives no cursor when the rows end exactly with a full batch', async () => {
+    // A limit of 1 reads 8 rows at a time; the next read has none.
+    const full = Array.from({ length: 8 }, (_, i) => breezeRow({ key: `breeze:${i}`, deviceId: `d-${i}`, name: `PC-${i}`, sortName: `pc-${i}` }));
+    queue(full, []);
+    const out = await listBackupHealthRows({ orgIds: [ORG_A] }, { page: { limit: 1 }, filter: { recency: ['never'] }, now: NOW });
+    expect(out).toEqual({ rows: [], nextCursor: null });
+  });
+});
+
 describe('listBackupHealthRows — scope', () => {
   it('returns nothing without querying when the org scope is empty', async () => {
     const out = await listBackupHealthRows({ orgIds: [] }, { page: { limit: 10 }, now: NOW });

@@ -94,6 +94,11 @@ const SOURCE: ListSource<SLAEvent, string> = {
       await readBody<unknown>(await fetchWithAuth(`/backup/sla/events?${query}`, { signal })),
     );
     if (answer === null) throw new Error('The answer has no list of breach events');
+    // An older server leaves the state out of account and gives every event.
+    const state = new URLSearchParams(query).get('state');
+    if (state && answer.data.some((event) => (state === 'open') === Boolean(event.resolvedAt))) {
+      throw new Error('The answer holds events of another state');
+    }
     return { rows: answer.data, total: answer.pagination.total };
   },
 };

@@ -1,12 +1,12 @@
 import { useEffect, useState } from 'react';
 import {
-  BACKUP_HEALTH_SORTS, EXTERNAL_BACKUP_STATUSES, type BackupHealth, type BackupHealthOrder, type BackupRecency, type ExternalBackupStatus,
+  BACKUP_HEALTH_SORTS, EXTERNAL_BACKUP_STATUSES, type BackupHealth, type BackupHealthOrder, type BackupRecency, type BackupStatusBucketId, type ExternalBackupStatus,
 } from '@breeze/shared';
 
 import { parseHashGrammar, writeHashKeys } from '@/lib/hashParams';
 import { URL_CHANGE_EVENT } from '@/lib/replaceUrl';
 import { parseListHash } from '../shared/list/useListHashState';
-import { RECENCY_BUCKETS, type BarPart } from './backupHealthBuckets';
+import { partOfStatusBucket, RECENCY_BUCKETS, STATUS_BUCKETS, type BarPart } from './backupHealthBuckets';
 
 /** The prefix of everything the health list keeps in the address; the list's own keys (sort, page, size) stand under it too. */
 export const HEALTH_HASH_PREFIX = 'health';
@@ -73,6 +73,16 @@ export function narrowToPart(filters: HealthFilters, part: BarPart): HealthFilte
   const next = { ...filters, lastStatus: within(filters.lastStatus, part.lastStatus), recency: within(filters.recency, part.recency) };
   const same = next.lastStatus.length === filters.lastStatus.length && next.recency.length === filters.recency.length;
   return same ? null : next;
+}
+
+/** The part of the status bar that the filters are, if they are one; `withAge` when the age belongs to it. */
+export function statusPartOf({ lastStatus, recency }: HealthFilters): { id: BackupStatusBucketId; withAge: boolean } | null {
+  const sameSet = <T,>(a: readonly T[], b: readonly T[]) => a.length === b.length && a.every((value) => b.includes(value));
+  for (const { id } of STATUS_BUCKETS) {
+    const part = partOfStatusBucket(id);
+    if (sameSet(lastStatus, part.lastStatus ?? []) && (!part.recency || sameSet(recency, part.recency))) return { id, withAge: Boolean(part.recency) };
+  }
+  return null;
 }
 
 /** How many rows must be there for the page of the list that the address names. */

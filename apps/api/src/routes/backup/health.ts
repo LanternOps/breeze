@@ -89,6 +89,9 @@ backupHealthRoutes.get(
     };
     const orderedBy: BackupHealthOrder | undefined = query.sort && { sort: query.sort, order: query.order ?? 'asc' };
 
+    // The sign for the page that this server knows `lastStatus` and `recency`. An answer without `sort` stays as it was.
+    const barFilters = orderedBy && { barFilters: true };
+
     // A cursor is a place in one order of the rows of one bar filter. In another one it would skip rows.
     const mismatch = () => c.json({
       code: BACKUP_HEALTH_CURSOR_MISMATCH,
@@ -108,7 +111,7 @@ backupHealthRoutes.get(
       const nothing: BackupHealthDevicesPage = {
         rows: [], summary, nextCursor: null, stale: false, unmappedDevices: 0, ...(orderedBy && { orderedBy }),
       };
-      return c.json({ data: nothing });
+      return c.json({ data: { ...nothing, ...barFilters } });
     }
 
     const opts: Omit<BackupHealthListOptions, 'page' | 'labels'> = {
@@ -156,7 +159,7 @@ backupHealthRoutes.get(
       // The sign for the page that this server sorts.
       ...(page.orderedBy && { orderedBy: page.orderedBy }),
     };
-    return c.json({ data });
+    return c.json({ data: { ...data, ...barFilters } });
   },
 );
 

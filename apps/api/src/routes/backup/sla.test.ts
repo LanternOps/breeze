@@ -609,6 +609,19 @@ describe('sla routes', () => {
       expect(await res.json()).toEqual({ data: [], pagination: { limit: 10, offset: 0, count: 0, total: 0 } });
     });
 
+    it('takes the sites of the sign-in before those of the role', async () => {
+      authState.allowedSiteIds = [SITE_A];
+      permissionsState = { allowedSiteIds: [SITE_A, SITE_B] };
+      const rows = chainMock([]);
+      selectMock
+        .mockReturnValueOnce(chainMock([{ id: DEVICE_ID, siteId: SITE_A }, { id: OTHER_DEVICE_ID, siteId: SITE_B }]))
+        .mockReturnValueOnce(rows).mockReturnValueOnce(chainMock([{ total: 0 }]));
+      await read('/events?state=open');
+      const asked = JSON.stringify(whereOf(rows));
+      expect(asked).toContain(DEVICE_ID);
+      expect(asked).not.toContain(OTHER_DEVICE_ID);
+    });
+
     it('reads the organization of the person, and refuses a foreign one', async () => {
       authState.accessibleOrgIds = [ORG_ID];
       const rows = chainMock([]);

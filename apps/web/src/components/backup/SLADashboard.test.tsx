@@ -472,6 +472,16 @@ describe('SLADashboard breach event pages (F34)', () => {
       await waitFor(() => expect(range()).toBe('1–44 of 44'));
     });
 
+    it('shows an error, and not every event as an active one, when an older server leaves the filter out', async () => {
+      const answer = fetchMock.getMockImplementation()!;
+      fetchMock.mockImplementation((input, init) => answer(String(input).replace(/&state=\w+/, ''), init));
+      render(<SLADashboard />);
+      await shown('PC 0');
+      fireEvent.click(screen.getByRole('link', { name: '86 active breaches: show them' }));
+      expect(await screen.findByTestId('sla-events-state-error')).toBeInTheDocument();
+      expect(screen.queryByText('PC 0')).toBeNull();
+    });
+
     it('does not say that nothing was ever recorded when only the filter finds nothing', async () => {
       const answer = fetchMock.getMockImplementation()!;
       fetchMock.mockImplementation(async (input, init) => (String(input).includes('state=') ? eventPage([]) : answer(input, init)));

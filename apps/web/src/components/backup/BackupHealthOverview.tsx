@@ -16,7 +16,7 @@ import { fetchWithAuth, useAuthStore } from '../../stores/auth';
 import HashLink from '../shared/HashLink';
 import { ErrorState } from '../shared/states/ErrorState';
 import BackupHealthDeviceTable from './BackupHealthDeviceTable';
-import { HEALTH_HASH_PREFIX, HEALTH_STATES, healthFiltersOfHash, healthListHash, healthOrderOfHash, healthRowsNeeded, narrowToPart, NO_HEALTH_FILTERS, useHealthAddress, writeHealthFilters, type HealthFilters } from './backupHealthAddress';
+import { HEALTH_HASH_PREFIX, HEALTH_STATES, healthFiltersOfHash, healthListHash, healthOrderOfHash, healthRowsNeeded, narrowToPart, statusPartOf, NO_HEALTH_FILTERS, useHealthAddress, writeHealthFilters, type HealthFilters } from './backupHealthAddress';
 import { partOfStatusBucket, recencyBuckets, statusBuckets, type BarPart } from './backupHealthBuckets';
 import '../../lib/i18n';
 
@@ -120,6 +120,8 @@ export default function BackupHealthOverview({ orgId, readAgain }: {
   const [rows, setRows] = useState<BackupHealthRow[]>([]);
   const [summary, setSummary] = useState<BackupHealthSummary | null>(null);
   const [nextCursor, setNextCursor] = useState<string | null>(null);
+  // Whether the server can list what a part of a bar counts.
+  const [barFilters, setBarFilters] = useState(false);
   const [stale, setStale] = useState(false);
   const [unmappedDevices, setUnmappedDevices] = useState(0);
   const [filters, setFilters] = useHashState<HealthFilters>(NO_HEALTH_FILTERS, healthFiltersOfHash);
@@ -204,6 +206,8 @@ export default function BackupHealthOverview({ orgId, readAgain }: {
           const payload = await response.json();
           if (mine !== latest.current) return false;
           data = payload?.data ?? {};
+          // An older server leaves these filters out of account: its rows are not the ones the address names.
+          if ((lastStatus || recency) && !data.barFilters) throw new Error('The server does not know the filters of the bars');
           read.push(...(data.rows ?? []));
           if (data.nextCursor) params.set('cursor', data.nextCursor);
           anyStale ||= Boolean(data.stale);
@@ -225,6 +229,7 @@ export default function BackupHealthOverview({ orgId, readAgain }: {
         setAnswerOf(list);
         setRows((current) => mergeRows(added ? current : [], read));
         setSummary(data.summary ?? null);
+        setBarFilters(Boolean(data.barFilters));
         setNextCursor(data.nextCursor ?? null);
         // One page of old data is enough for the notice.
         setStale((before) => anyStale || (added && before));
@@ -296,8 +301,7 @@ export default function BackupHealthOverview({ orgId, readAgain }: {
     replaceUrl(window.location.pathname + window.location.search + writeHealthFilters(window.location.hash, next));
   };
 
-  // A server without the bucket counts knows no filter for them either: it would list every device.
-  const filtersOfPart = (part: BarPart) => (shownSummary?.byStatusBucket ? narrowToPart(filters, part) : null);
+  const filtersOfPart = (part: BarPart) => (barFilters ? narrowToPart(filters, part) : null);
   const filtersRef = useRef<HTMLDivElement>(null);
   const firstFilterRef = useRef<HTMLSelectElement>(null);
   const openPart = (event: MouseEvent, next: HealthFilters) => {
@@ -307,21 +311,29 @@ export default function BackupHealthOverview({ orgId, readAgain }: {
     // Beside what else the address holds, and as a step that Back takes back.
     window.location.hash = healthListHash(window.location.hash, next);
     seedRouterHistoryState();
+    // The link goes while the list is read.
+    filtersRef.current?.focus({ preventScroll: true });
     if (filtersRef.current) scrollWithinNearest(filtersRef.current, { block: 'start' });
   };
+  // A part is one chip with its own words: "No recent backup" is a completed run and an age.
+  const openedPart = statusPartOf(filters);
   const chips = [
     {
       key: 'lastStatus' as const, field: t('backupHealth.statusTitle'),
-      values: filters.lastStatus.map((value) => t(/* i18n-dynamic */ `backupHealth.status.${value}`)),
+      values: openedPart
+        ? [t(/* i18n-dynamic */ `backupHealth.status.${openedPart.id}`)]
+        : filters.lastStatus.map((value) => t(/* i18n-dynamic */ `backupHealth.status.${value}`)),
+      without: openedPart?.withAge ? { lastStatus: [], recency: [] } : { lastStatus: [] },
     },
     {
       key: 'recency' as const, field: t('backupHealth.recencyTitle'),
-      values: filters.recency.map((value) => t(/* i18n-dynamic */ `backupHealth.recency.${value}`)),
+      values: openedPart?.withAge ? [] : filters.recency.map((value) => t(/* i18n-dynamic */ `backupHealth.recency.${value}`)),
+      without: { recency: [] },
     },
   ].filter(({ values }) => values.length > 0)
-    .map(({ key, field, values }) => ({ key, text: t('backupHealth.filterChip', { field, values: values.join(', ') }) }));
-  const removeChip = (key: 'lastStatus' | 'recency') => {
-    patchFilters({ [key]: [] });
+    .map(({ key, field, values, without }) => ({ key, without, text: t('backupHealth.filterChip', { field, values: values.join(', ') }) }));
+  const removeChip = (without: Partial<HealthFilters>) => {
+    patchFilters(without);
     firstFilterRef.current?.focus();
   };
 
@@ -392,7 +404,7 @@ export default function BackupHealthOverview({ orgId, readAgain }: {
         </>
       )}
 
-      <div ref={filtersRef} className="flex flex-wrap items-center gap-3">
+      <div ref={filtersRef} tabIndex={-1} data-testid="backup-health-filters" className="flex flex-wrap items-center gap-3">
         <select
           ref={firstFilterRef}
           data-testid="backup-health-filter-health"
@@ -441,7 +453,7 @@ export default function BackupHealthOverview({ orgId, readAgain }: {
 
       {chips.length > 0 && (
         <div data-testid="backup-health-chips" className="flex flex-wrap items-center gap-2">
-          {chips.map(({ key, text }) => (
+          {chips.map(({ key, text, without }) => (
             <span
               key={key}
               data-testid={`backup-health-chip-${key}`}
@@ -450,7 +462,7 @@ export default function BackupHealthOverview({ orgId, readAgain }: {
               <span className="min-w-0 break-words">{text}</span>
               <button
                 type="button"
-                onClick={() => removeChip(key)}
+                onClick={() => removeChip(without)}
                 aria-label={t('common:filterBar.remove', { filter: text })}
                 className="inline-flex h-6 w-6 shrink-0 items-center justify-center rounded-full hover:bg-muted hover:text-destructive max-sm:h-10 max-sm:w-10"
               >
