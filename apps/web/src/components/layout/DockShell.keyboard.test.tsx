@@ -201,6 +201,36 @@ describe('the dock and the keyboard', () => {
     expect(button('AI')).toHaveFocus();
   });
 
+  describe('on a phone, where the header has no button of a tool', () => {
+    function phone() {
+      render(<header><button type="button" data-testid="account-menu-button">Account</button></header>);
+      render(<main tabIndex={-1}><button type="button">on the page</button></main>);
+      render(<DockShell />);
+      return userEvent.setup();
+    }
+
+    it('gives the focus to the account menu when the button that opened the tool is gone', async () => {
+      const user = phone();
+      const { unmount } = render(<button type="button" onClick={() => useHelpStore.getState().open()}>opener</button>);
+      button('opener').focus();
+      await user.keyboard('{Enter}');
+      expect(dock()).toHaveFocus();
+      unmount();
+      screen.getByRole('button', { name: /^Close/ }).focus();
+      await user.keyboard('{Enter}');
+      expect(button('Account')).toHaveFocus();
+    });
+
+    it('never gives it back to the whole page part, which holds it only for a moment', () => {
+      phone();
+      screen.getByRole('main').focus();
+      act(() => useHelpStore.getState().open());
+      expect(dock()).toHaveFocus();
+      act(() => useHelpStore.getState().close());
+      expect(button('Account')).toHaveFocus();
+    });
+  });
+
   describe('a conversation that is read first', () => {
     let answer!: (value: unknown) => void;
     beforeEach(() => {
