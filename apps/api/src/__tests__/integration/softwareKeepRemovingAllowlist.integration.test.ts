@@ -500,6 +500,53 @@ describe('two default lists', () => {
     expect(await work()).toEqual({ removed: ['Toolbar'], on: [f.onBlock], installs: [] });
   });
 
+  describe('one site follows an open Default Allowlist, the other the Default Blocklist', () => {
+    const states: Array<[string, typeof servers.answers]> = [['not ready', [OLD]], ['not ready at the second check', [READY, OLD]]];
+    const routes = (id: string) => [() => keep(), () => post('/remove', { ...APP, deviceIds: [id], keepRemoving: true })];
+
+    it('ready: the flag on the blocklist, denied on the allowlist, and removed at the one site only', async () => {
+      const f = await both();
+      expect(await keep()).toMatchObject({ status: 200, body: { policyId: f.block } });
+      expect([await listed(f.block, 'software'), await listed(f.allow, 'denied')]).toEqual([['Toolbar (kept removed)'], ['Toolbar']]);
+      expect(await work()).toEqual({ removed: ['Toolbar'], on: [f.onBlock], installs: [] });
+    });
+
+    it.each(states)('%s: refused whole, nothing stored', async (_name, answers) => {
+      const f = await both();
+      for (const act of routes(f.onBlock)) {
+        say(...answers);
+        expect(await storesNothing(act)).toMatchObject({ status: 409, body: { code: 'SOFTWARE_LIST_ANSWERS_NOT_READY' } });
+      }
+      expect(checks.policies).toEqual([]);
+    });
+
+    it.each([['ready', [READY]], ...states] as typeof states)('the allowlist permits the title, %s: refused as approved, nothing stored', async (_name, answers) => {
+      const f = await both({ ...OPEN, software: [{ ...APP, permittedOnly: true }] });
+      for (const act of routes(f.onBlock)) {
+        say(...answers);
+        expect(await storesNothing(act)).toMatchObject({ status: 409, body: { code: 'KEEP_REMOVING_APPROVED' } });
+      }
+    });
+
+    it('the question about other vendors names the list that gets the flag', async () => {
+      await both();
+      await device([{ ...APP, vendor: 'Vendor B' }]);
+      const { status, body } = await storesNothing(() => post('/keep-removing', { titles: [{ name: APP.name }] }));
+      expect({ status, body }).toMatchObject({ status: 409, body: { code: 'SOFTWARE_DENY_OTHER_VENDORS', policyName: 'Default Blocklist' } });
+    });
+  });
+
+  it('an active blocklist that decides nothing: the allowlist gets the flag, and the question names it', async () => {
+    await device([{ ...APP, vendor: 'Vendor B' }]);
+    const [allow, block] = [await list('Allowlist', OPEN, atSite()), await list('Blocklist', {}, atOrg())];
+    const ask = (over: Body = {}) => post('/keep-removing', { titles: [{ name: APP.name }], ...over });
+    const question = await storesNothing(() => ask());
+    expect(question).toMatchObject({ status: 409, body: { code: 'SOFTWARE_DENY_OTHER_VENDORS', policyName: 'Default Allowlist' } });
+    expect(await ask({ confirm: { otherVendors: question.body.confirmCode } })).toMatchObject({ status: 200, body: { policyId: allow, lists: ['Default Allowlist'] } });
+    expect([await listed(allow, 'denied'), await listed(block, 'software')]).toEqual([['Toolbar (kept removed)'], ['Toolbar']]);
+    expect([(await row(allow)).enforceMode, (await row(block)).enforceMode]).toEqual([true, false]);
+  });
+
   it('where only the allowlist decides, its devices are counted and it is named', async () => {
     await device();
     await list('Allowlist', OPEN, atSite());

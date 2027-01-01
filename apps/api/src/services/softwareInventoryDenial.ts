@@ -240,7 +240,8 @@ async function readOtherVendors(orgId: string, titles: readonly SoftwareTitleKey
  * the Blocklist that it creates (`creates`), a denial that is not there yet, or
  * with "keep removing" a removal by the list that gets the flag: the allowlist
  * `flagged`, or without one the Blocklist. And the name of the list that it
- * starts on, the Blocklist before the Allowlist.
+ * starts on: with "keep removing" the one that gets the flag, otherwise the
+ * Blocklist before the Allowlist.
  */
 function startsForEveryVendor(
   lists: readonly DefaultListRow[], creates: boolean, action: DenialAction, titles: readonly SoftwareTitleKey[], flagged: string | null,
@@ -252,7 +253,8 @@ function startsForEveryVendor(
   };
   const asked = titles.filter((title) => !title.vendor?.trim() && (creates || lists.some((row) => startsOn(row, title))));
   const onBlocklist = creates || lists.some((row) => row.mode === 'blocklist' && asked.some((title) => startsOn(row, title)));
-  return { titles: asked, policyName: onBlocklist ? DEFAULT_BLOCKLIST_NAME : DEFAULT_ALLOWLIST_NAME };
+  const startsFlagged = action === 'keep_removing' && lists.some((row) => row.id === flagged && asked.some((title) => startsOn(row, title)));
+  return { titles: asked, policyName: onBlocklist && !startsFlagged ? DEFAULT_BLOCKLIST_NAME : DEFAULT_ALLOWLIST_NAME };
 }
 
 interface OtherVendors {
