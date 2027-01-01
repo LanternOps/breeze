@@ -12,6 +12,7 @@ vi.mock('../../shared/Toast', () => ({ showToast }));
 
 import { useAuthStore } from '@/stores/auth';
 import RuleSetEditor, { type EditorTab } from './RuleSetEditor';
+import { giveTabsRoom } from '../../../testUtils/tabWidths';
 
 const json = (status: number, payload: unknown) =>
   ({
@@ -99,6 +100,8 @@ async function editAndSave() {
 
 const successToasts = () => showToast.mock.calls.filter(([t]) => t.type === 'success');
 const warningToasts = () => showToast.mock.calls.filter(([t]) => t.type === 'warning');
+
+giveTabsRoom();
 
 describe('RuleSetEditor publish outcome (W04-3, Review Focus #1)', () => {
   beforeEach(() => {
@@ -511,5 +514,23 @@ describe('The name and the description of a rule set', () => {
     await settle();
     expect(screen.getByTestId('rule-set-tab-rules')).toHaveAttribute('aria-selected', 'true');
     expect(screen.getByText('bad_rule')).toBeInTheDocument();
+  });
+});
+
+describe('The tab strip of a rule set', () => {
+  it('moves with the keyboard, and the panel carries the name of its tab', async () => {
+    vi.clearAllMocks();
+    current = setDetail();
+    routeFetch();
+    const onTabChange = vi.fn();
+    render(<RuleSetEditor setId={current.id} tab="rules" onTabChange={onTabChange} onImported={() => {}} onChanged={noop} onDeleted={noop} />);
+    await settle();
+    expect(screen.getByRole('tablist', { name: current.name })).toBeInTheDocument();
+    expect(screen.getByRole('tabpanel', { name: 'Rules' })).toContainElement(screen.getByTestId('rule-add'));
+    fireEvent.keyDown(screen.getByTestId('rule-set-tab-rules'), { key: 'ArrowRight' });
+    expect(onTabChange).toHaveBeenLastCalledWith('import');
+    expect(screen.getByTestId('rule-set-tab-import')).toHaveFocus();
+    fireEvent.keyDown(screen.getByTestId('rule-set-tab-rules'), { key: 'End' });
+    expect(onTabChange).toHaveBeenLastCalledWith('test');
   });
 });

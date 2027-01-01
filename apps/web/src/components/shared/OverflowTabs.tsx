@@ -333,6 +333,8 @@ export function OverflowTabs({ tabs, activeTab, onTabChange, testIdPrefix, mobil
         case 'End': next = items.length - 1; break;
         case 'Escape':
           event.preventDefault();
+          // The menu takes this Escape: a dialog around the strip stays open.
+          event.stopPropagation();
           closeMenu(true);
           return;
         case 'Tab':
@@ -459,7 +461,7 @@ export function OverflowTabs({ tabs, activeTab, onTabChange, testIdPrefix, mobil
               onClick={() => (moreOpen ? closeMenu(false) : openMenu())}
               onKeyDown={(e) => {
                 if (e.key === 'ArrowDown' && !moreOpen) { e.preventDefault(); openMenu(); }
-                if (e.key === 'Escape' && moreOpen) { e.preventDefault(); closeMenu(true); }
+                if (e.key === 'Escape' && moreOpen) { e.preventDefault(); e.stopPropagation(); closeMenu(true); }
               }}
               className={`${tabClass(activeInOverflow)} focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring`}
             >

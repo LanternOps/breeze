@@ -203,6 +203,7 @@ vi.mock("../../stores/helpStore", () => ({
 
 import IntegrationsPage from "./IntegrationsPage";
 import { orgSwitchKeptHash } from "../../lib/orgSwitch";
+import { giveTabsRoom } from "../../testUtils/tabWidths";
 
 // Entries in the page's navigation list (desktop). The select that replaces it
 // below md carries the same entries.
@@ -236,6 +237,8 @@ const PUBLIC_RESULTS = [
   // W03: the identity callback parks at the confirm-tenant interstitial.
   "confirm-tenant",
 ] as const;
+
+giveTabsRoom();
 
 describe("IntegrationsPage — M365 coexistence", () => {
   beforeEach(() => {

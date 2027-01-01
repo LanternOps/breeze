@@ -441,6 +441,15 @@ export default function ScriptProposalApprovalCard({
         {t(/* i18n-dynamic */ runState.key)}
       </p>
 
+      {/* The page reads what this card read: who got here may open it. */}
+      <a
+        data-testid="script-proposal-open-page"
+        href={`/ai-script-proposals/${proposalId}`}
+        className="mt-1 inline-block text-sm font-medium text-primary hover:underline"
+      >
+        {t('ai:scriptProposal.openPage')}
+      </a>
+
       {/* #10954: the failure, next to what a person may do about it. Not gated
           on readOnly: the deep link is exactly where such a proposal is opened,
           and with no intent there is no other surface to decide it on. */}

@@ -610,6 +610,7 @@
     "unavailable": "Bu öneri artık kullanılamıyor. Karara bağlanmış, süresi dolmuş veya başka bir kuruluşa ait olabilir.",
     "loadFailed": "Bu öneri yüklenemedi. Biraz sonra tekrar deneyin.",
     "title": "Yapay zekâ tarafından yazılan betik",
+    "openPage": "Öneriyi aç",
     "goal": "Amaç",
     "expectedEffect": "Beklenen etki",
     "verificationClaim": "Bunun nasıl doğrulanacağı",

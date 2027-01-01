@@ -466,3 +466,19 @@ describe('ScriptProposalApprovalCard', () => {
     expect(screen.queryByTestId('script-proposal-review-verdict')).not.toBeInTheDocument();
   });
 });
+
+describe('ScriptProposalApprovalCard — link to the page of the proposal', () => {
+  it('opens the page, for a decider and on the read-only card', () => {
+    const { rerender } = render(<ScriptProposalApprovalCard proposalId="p1" />);
+    expect(screen.getByRole('link', { name: 'Open the proposal' })).toHaveAttribute('href', '/ai-script-proposals/p1');
+    rerender(<ScriptProposalApprovalCard proposalId="p1" readOnly />);
+    expect(screen.getByRole('link', { name: 'Open the proposal' })).toHaveAttribute('href', '/ai-script-proposals/p1');
+  });
+
+  it('offers no page to a person whom the server refuses the proposal', () => {
+    useScriptProposal.mockReturnValue({ data: null, loading: false, error: 'forbidden', errorStatus: 403, reload: vi.fn() });
+    render(<ScriptProposalApprovalCard proposalId="p1" />);
+    expect(screen.getByTestId('script-proposal-error')).toBeInTheDocument();
+    expect(screen.queryByRole('link')).toBeNull();
+  });
+});

@@ -1,6 +1,7 @@
 import { describe, it, expect, vi, beforeEach } from "vitest";
 import { render, screen, fireEvent, waitFor, within, act } from "@testing-library/react";
 import AccountingMappingWorkbench from "./AccountingMappingWorkbench";
+import { giveTabsRoom } from "../../testUtils/tabWidths";
 
 // Every mutating control here is gated on
 // `accounting:manage`. This suite covers the workbench's own behaviour, so it
@@ -100,6 +101,8 @@ beforeEach(() => {
   fetchWithAuthMock.mockReset();
   window.location.hash = "";
 });
+
+giveTabsRoom();
 
 describe("AccountingMappingWorkbench", () => {
   it("loads customer proposals and marks ambiguous rows for manual selection", async () => {
@@ -1786,5 +1789,39 @@ describe("AccountingMappingWorkbench — decision racing the worker's sync (#738
     } finally {
       vi.useRealTimers();
     }
+  });
+});
+
+describe("AccountingMappingWorkbench tab strip", () => {
+  const show = () =>
+    render(<AccountingMappingWorkbench provider="quickbooks" onUnauthorized={vi.fn()} defaultIncomeAccountRef={null} />);
+  const tabOf = (id: "customers" | "items") => screen.getByTestId(`quickbooks-mapping-tab-${id}`);
+
+  beforeEach(() => {
+    fetchWithAuthMock.mockReset();
+    window.location.hash = "";
+  });
+
+  it("moves with the arrow keys, Home and End, and each panel carries the name of its tab", () => {
+    show();
+    expect(screen.getByRole("tablist", { name: "Customer and item mapping" })).toBeInTheDocument();
+    expect(screen.getByRole("tabpanel", { name: tabOf("customers").textContent! })).toBeInTheDocument();
+    fireEvent.keyDown(tabOf("customers"), { key: "ArrowRight" });
+    expect(tabOf("items")).toHaveFocus();
+    expect(window.location.hash).toBe("#quickbooks-items");
+    expect(screen.getByRole("tabpanel", { name: tabOf("items").textContent! })).toBeInTheDocument();
+    fireEvent.keyDown(tabOf("items"), { key: "Home" });
+    expect(tabOf("customers")).toHaveFocus();
+    fireEvent.keyDown(tabOf("customers"), { key: "End" });
+    expect(tabOf("items")).toHaveAttribute("aria-selected", "true");
+  });
+
+  it("keeps the loaded mappings when Home is pressed on the open tab", async () => {
+    fetchWithAuthMock.mockResolvedValue(jsonResponse({ data: [] }));
+    show();
+    fireEvent.click(screen.getByTestId("quickbooks-mapping-load"));
+    await screen.findByTestId("quickbooks-mapping-empty");
+    fireEvent.keyDown(tabOf("customers"), { key: "Home" });
+    expect(screen.getByTestId("quickbooks-mapping-empty")).toBeInTheDocument();
   });
 });

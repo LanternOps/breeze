@@ -19,6 +19,7 @@ import { useAuthStore } from '@/stores/auth';
 import { useOrgStore } from '@/stores/orgStore';
 import { encodeListFilter } from '../../shared/list/useListHashState';
 import DetectionRulesPage from './DetectionRulesPage';
+import { giveTabsRoom } from '../../../testUtils/tabWidths';
 
 const json = (status: number, payload: unknown) =>
   ({
@@ -93,6 +94,8 @@ const names = () =>
   within(screen.getByTestId('rule-set-list-table')).getAllByRole('link').filter((a) => a.getAttribute('href')?.startsWith('#')).map((a) => a.textContent);
 const filterHash = (field: string, operator: string, value: unknown) =>
   `#filters=${encodeURIComponent(encodeListFilter({ operator: 'AND', conditions: [{ field, operator, value }] } as never))}`;
+
+giveTabsRoom();
 
 describe('DetectionRulesPage', () => {
   beforeEach(() => {
