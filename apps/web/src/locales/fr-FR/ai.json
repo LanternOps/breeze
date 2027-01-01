@@ -647,6 +647,7 @@
     "reviewVerdictApprove": "Le relecteur recommande d’approuver",
     "reviewVerdictChanges": "Le relecteur recommande des modifications",
     "reviewVerdictReject": "Le relecteur recommande de rejeter",
+    "reviewVerdictOther": "Le relecteur recommande : {{verdict}}",
     "promoteDescription": "Description (facultative)",
     "ownerScopeOrganization": "Cette organisation uniquement",
     "ownerScopePartner": "Toutes les organisations de ce partenaire",

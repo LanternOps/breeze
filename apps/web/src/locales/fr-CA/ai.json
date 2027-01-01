@@ -647,6 +647,7 @@
     "reviewVerdictApprove": "Le réviseur recommande d’approuver",
     "reviewVerdictChanges": "Le réviseur recommande des modifications",
     "reviewVerdictReject": "Le réviseur recommande de refuser",
+    "reviewVerdictOther": "Le réviseur recommande : {{verdict}}",
     "promoteDescription": "Description (facultative)",
     "ownerScopeOrganization": "Cette organisation seulement",
     "ownerScopePartner": "Toutes les organisations de ce partenaire",
