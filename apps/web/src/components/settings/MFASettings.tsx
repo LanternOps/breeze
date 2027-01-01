@@ -228,6 +228,10 @@ export default function MFASettings({
   /** The card of the view that is open, and its heading. */
   const cardRef = useRef<HTMLDivElement>(null);
   const headingRef = useRef<HTMLHeadingElement>(null);
+  /** The field that a refusal empties. */
+  const emptiedFieldRef = useRef<HTMLInputElement>(null);
+  /** Counts them, so that two in a row are two. */
+  const [refusals, setRefusals] = useState(0);
   const phoneFieldId = useId();
   const codeHelpId = useId();
   const errorId = useId();
@@ -283,13 +287,21 @@ export default function MFASettings({
 
   // One rule for every step that opens another view: its heading takes the focus,
   // because what was pressed is gone. Not when the person is elsewhere by then.
+  const putFocus = (element: HTMLElement | null) => {
+    const active = document.activeElement;
+    if (!active || active === document.body || cardRef.current?.contains(active)) element?.focus();
+  };
   const shownView = useRef(view);
   useEffect(() => {
     if (shownView.current === view) return;
     shownView.current = view;
-    const active = document.activeElement;
-    if (!active || active === document.body || cardRef.current?.contains(active)) headingRef.current?.focus();
+    putFocus(headingRef.current);
   }, [view]);
+
+  // A refusal that empties a field switches the pressed button off: the person goes on in that field.
+  useEffect(() => {
+    if (refusals > 0) putFocus(emptiedFieldRef.current);
+  }, [refusals]);
 
   const resetDigits = () => {
     setDigits(emptyCode());
@@ -442,6 +454,8 @@ export default function MFASettings({
       if (succeeded) {
         resetRemoveTotpView();
         setView('status');
+      } else if (proof.method === 'totp') {
+        setRefusals((n) => n + 1);
       }
     }
   };
@@ -468,9 +482,12 @@ export default function MFASettings({
         : await onGenerateRecoveryCodes?.(recoveryPassword, recoveryFactorCode);
       if (verdict !== false) {
         setView({ kind: 'recovery-issued' });
+      } else {
+        setRefusals((n) => n + 1);
       }
     } catch {
       // Parent handler surfaces errors via the errorMessage prop.
+      setRefusals((n) => n + 1);
     } finally {
       setIsSubmitting(false);
       // The field is on this same screen, so re-typing costs one action —
@@ -1349,6 +1366,7 @@ export default function MFASettings({
                 {t('stepUpPrompt.authenticatorCode')}
               </label>
               <input
+                ref={emptiedFieldRef}
                 id="mfa-totp-remove-code"
                 data-testid="mfa-totp-remove-code"
                 inputMode="numeric"
@@ -1442,6 +1460,7 @@ export default function MFASettings({
           </label>
           {recoveryNeedsCode && (
             <input
+              ref={emptiedFieldRef}
               id="mfa-recovery-factor-code"
               data-testid="mfa-recovery-factor-code"
               inputMode="numeric"
@@ -1472,6 +1491,7 @@ export default function MFASettings({
             <label className="text-sm font-medium" htmlFor="mfa-recovery-password">
               {t('mFASettings.currentPassword')}</label>
             <input
+              ref={recoveryNeedsCode ? undefined : emptiedFieldRef}
               id="mfa-recovery-password"
               type="password"
               autoComplete="current-password"

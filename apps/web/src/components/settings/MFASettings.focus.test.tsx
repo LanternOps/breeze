@@ -219,3 +219,63 @@ describe('MFASettings: what waits keeps the focus and does nothing', () => {
     Object.values(noop).forEach((fn) => expect(fn).not.toHaveBeenCalled());
   });
 });
+
+describe('MFASettings: a refusal that empties a field puts the focus into it', () => {
+  const refuse = async () => false as const;
+
+  it.each<[string, Props, string]>([
+    ['with a code of the app', totp, 'mfa-recovery-factor-code'],
+    ['with a passkey', { ...backup, totpEnrolled: false }, 'mfa-recovery-password'],
+    ['with a code and without a password', { ...totp, hasPassword: false }, 'mfa-recovery-factor-code'],
+  ])('new recovery codes %s', async (_what, props, id) => {
+    const user = userEvent.setup();
+    render(<Page {...props} onGenerateRecoveryCodes={refuse} />);
+    await user.click(screen.getByTestId('mfa-recovery-regenerate-start'));
+    const code = document.getElementById('mfa-recovery-factor-code');
+    const password = document.getElementById('mfa-recovery-password');
+    if (code) await user.type(code, '123456');
+    if (password) await user.type(password, 'Secret1x');
+    await user.click(screen.getByTestId('mfa-recovery-regenerate'));
+    await user.click(screen.getByTestId('confirm-regenerate-recovery-codes'));
+    await act(async () => { await new Promise((resolve) => requestAnimationFrame(resolve)); });
+    const field = document.getElementById(id);
+    expect(field).toHaveValue('');
+    expect(field).toHaveFocus();
+  });
+
+  it('removing the app with a code', async () => {
+    const user = userEvent.setup();
+    render(<Page {...backup} onRemoveTotp={refuse} />);
+    await user.click(screen.getByTestId('mfa-totp-backup-remove-start'));
+    await user.click(screen.getByTestId('mfa-totp-remove-use-code'));
+    await user.type(screen.getByTestId('mfa-totp-remove-code'), '123456');
+    await user.type(screen.getByLabelText('Current password'), 'Secret1x');
+    await user.click(screen.getByTestId('mfa-totp-remove-submit'));
+    expect(screen.getByTestId('mfa-totp-remove-code')).toHaveValue('');
+    expect(screen.getByTestId('mfa-totp-remove-code')).toHaveFocus();
+  });
+
+  it('removing the app with the passkey empties nothing, and the button keeps the focus', async () => {
+    const user = userEvent.setup();
+    render(<Page {...backup} onRemoveTotp={refuse} />);
+    await user.click(screen.getByTestId('mfa-totp-backup-remove-start'));
+    await user.type(screen.getByLabelText('Current password'), 'Secret1x');
+    await user.click(screen.getByTestId('mfa-totp-remove-submit'));
+    expect(screen.getByTestId('mfa-totp-remove-submit')).toHaveFocus();
+  });
+
+  it('leaves the person who went on meanwhile', async () => {
+    const user = userEvent.setup();
+    const answer = later<false>();
+    render(<><Page {...backup} onRemoveTotp={() => answer.promise} /><input aria-label="Elsewhere" /></>);
+    await user.click(screen.getByTestId('mfa-totp-backup-remove-start'));
+    await user.click(screen.getByTestId('mfa-totp-remove-use-code'));
+    await user.type(screen.getByTestId('mfa-totp-remove-code'), '123456');
+    await user.type(screen.getByLabelText('Current password'), 'Secret1x');
+    await user.click(screen.getByTestId('mfa-totp-remove-submit'));
+    await user.click(screen.getByLabelText('Elsewhere'));
+    await answer.answer(false);
+    expect(screen.getByTestId('mfa-totp-remove-code')).toHaveValue('');
+    expect(screen.getByLabelText('Elsewhere')).toHaveFocus();
+  });
+});
