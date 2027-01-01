@@ -208,3 +208,127 @@ Review run: in-session reviewer subagent. Its two layout and dialog findings are
 
 https://claude.ai/code/session_01Pmtbuqu3HJAymKGNq91o6a
 ```
+
+## Round 2
+
+All seven points are on `fix/record-pages-layout`, tip `288f72a32e`, in four commits. `main` was not merged, no pull request was opened. Only files of the five pages changed, and `RecordHeader.tsx` with two new test files.
+
+| Point | Result | What changed | Seen red on the code of round 1 |
+|---|---|---|---|
+| 1. A refused flow run comes back | fixed | `useFlowRunPolling`: a 403 or 404 throws the run away and ends the updates; neither a return to the tab nor the read after a Cancel starts them again, only Retry. The page closes the question. | 4 tests of the hook, 2 of the page (404 and 403, then faults of the server): the page showed something else than the refusal |
+| 2. Tool source after a refusal | fixed | `ToolSourceDetail`: a refusal from any read closes the edit form and the test drawer and ends the wait for a discovery, also one that is only being queued. A late answer of a save or of a switch of a tool changes nothing and reads nothing. | 6 tests: form and drawer stayed open, reads went on, the button stayed busy after Retry |
+| 3. Agent run, slow answers | fixed | `RunDetailPage`: a tick does nothing while a read is under way. The read after a Stop goes at once and wins. | 4 tests: 3 reads in place of 1, and no answer shown |
+| 4. The Stop question | fixed | `useStopRun` takes the present run as an option (`current`). The page passes it; the list does not and keeps what it does. | 2 tests: the question stayed open at the end of the run, and had no sentence about the approver |
+| 5. People limited to certain sites | fixed with what exists | See below. | 2 tests: Cancel and Start again were offered |
+| 6. The organization of a flow run | fixed | The header passes the name, or the id when the lookup does not know it, as the page did before. The sentence "another organization" stays away while only the id is known. | 1 test |
+| 7. A change of state is read out | fixed | Once, in `RecordHeader`: a hidden live line, empty at first, also for the next record and for another language. The agent run's own line is gone. | 5 tests of the header (one rendered on the server), 1 on each of agent run, AI task, flow run and tool source |
+
+### Point 5: how the web learns about the limit
+
+- `components/aiAgents/useSiteLimit.ts` exists, and the impact page of the AI agents uses it. The flow run page uses it too.
+- **It sends one `GET /users/me`**, because the signed-in person in the store does not carry the limit. So this page now sends one request more. It does so only for a person with `automations:write`, and only for a run that has Cancel or Start again. If no request at all was meant, take out the `useSiteLimit` line and its tests in `FlowRunPage`.
+- Until the answer is there, or when it cannot be read, the actions are offered and the server decides, as before.
+
+### To know
+
+- **Retry after a 404 of a flow run** works in the hook and is tested there, but no button leads to it: the shared "not found" state has no Retry, on all record pages. It may not be changed here, so the page offers the way back to the flows. Reloading the page reads the run again.
+- **After a 403 the flow run page no longer asks by itself.** It has no Retry either, as decided, so a person whose access comes back has to reload the page. This changes the ground for decision 3 of the first round.
+- Point 7 holds for every page with the shared header (devices, tickets, sites and others). A change that the person makes there is read out as well, beside the message that it was saved.
+- The line has no test id but `data-status-change`: a test of the header demands that a page can name every test id in it.
+- The old test "discards a stale poll response" made two updates overlap, which no longer happens. It is replaced by the one in which the read after a Stop wins over an update that is under way.
+
+### Checks, all on `288f72a32e`
+
+| Check | Result |
+|---|---|
+| `aiAgents`, `aiOperator`, `toolSources`, `src/lib/__tests__` | 105 files passed, 2066 tests passed, 1 todo |
+| `flows`, `scripts`, `src/lib/i18n`, `src/locales` | 160 files, 3327 tests passed |
+| `src/components/shared` | 116 files, 1785 tests passed |
+| the remaining tests that read source from disk | 114 files, 2556 tests passed |
+| tests of the other pages with the shared record header (not asked for; 7 of these files are also in the row above) | 117 files, 2121 tests passed |
+| Together | 605 of 3326 web test files; all 200 files that read source from disk are among them |
+| `pnpm pre-pr`, complete, with the web type check | 62 passed, 0 failed, 0 skipped |
+
+### NOT verified in this round
+
+- Nothing was looked at in a browser, and no screen reader was used. Nothing visible in the layout changed.
+- No run against a real API; no Playwright spec was run.
+- No second reviewer subagent ran.
+
+### Pull request text, round 2 (replaces the one above)
+
+fix(web): agent runs, AI tasks, script proposals, tool sources and flow runs use the shared record page
+
+```markdown
+## Summary
+
+- The pages of an agent run, an AI task, a script proposal, a tool source and a flow run are drawn by the shared `RecordPage`: breadcrumbs, name with state, organization, actions, notices and content stand where they do on every other record page.
+- "Gone", "no access" and "could not be read" are three different answers on each of them, each with a way on. A failed update keeps what is on the screen and says so.
+- At 390 px the actions stay reachable and long names or paths no longer push the page sideways.
+
+## Linked Issues
+
+Refs #15008, #14905
+
+Five of the record pages that had a layout of their own. Account deletion request, invoice, quote, contract and network device are still in the baseline.
+
+## Merge Danger
+
+**Door:** two-way
+
+**Blast radius:** five record pages of the web app; one hidden line in the header of all record pages
+
+## Type of Change
+
+- [x] Bug fix
+
+## What changed for a person
+
+- **Stop** (agent run), **Cancel run** (flow run), **Edit** and **Delete** (tool source) are under **More actions**. **Re-discover tools** and **Review in Approvals** are the button in front.
+- The way back is the breadcrumb. The organization is a badge beside the title.
+- On an AI task, Operations and Linked runs stand in the Steps tab. `#panel=` in the address works as before.
+- On a tool source, Re-discover, Edit and Delete are offered to people who may change the source.
+- When a later read says that the record is gone or closed, it goes from the screen with its open question or form, and the polling ends. A late answer does not bring it back.
+- A state that changes while a record is open is read out by screen readers, on every page with the shared header. The first state is not.
+- **Agent run:** an answer that takes longer than the time between two updates is shown. The question before Stop follows the run: it closes when the run ends, and speaks of the approver once the run waits for an approval.
+- **Flow run:** Cancel run and Start again are offered to people who are not limited to certain sites. An organization whose name is not known is shown by its id.
+
+Polling intervals, address keys and anchors are the same as before. Two things differ in the requests: an update of an agent run waits for the read before it, and the flow run page asks once whether the person is limited to certain sites (`useSiteLimit`, as the AI agents impact page does), only where it has an action to offer.
+
+**Page type and shared parts** (`docs/agents/ui-coherence.md`, section 6): record pages; `RecordPage`, `RecordFacts`, `ReadFailed`, `StateRegion`. Hand-written tables, overlays, tab strips, search boxes and formatters added: 0.
+
+## Testing
+
+- [x] Added new tests
+- [x] Manual testing (below)
+
+On the last commit:
+
+- Folders `aiAgents`, `aiOperator`, `toolSources` and `src/lib/__tests__`: 105 files, 2066 tests passed, 1 todo.
+- Folders `flows`, `scripts`, `src/lib/i18n`, `src/locales`: 160 files, 3327 tests passed.
+- `src/components/shared` and every other web test that reads source from disk: 230 files, 4341 tests passed.
+- The tests of the other pages with the shared record header: 110 more files, all passed.
+- Together 605 of 3326 web test files. The rest of the web suite and the API suites are left to CI.
+- `pnpm pre-pr`: 62 passed, 0 failed, 0 skipped (with `astro check` for web and docs, and eslint).
+- Seen red first: the guard `record-pages-use-record-layout` after each baseline line was taken out, and the new tests of each page on the old page.
+- In a browser, before the last four commits, with made-up answers of the API, at 390, 1024 and 1280 px: no sideways overflow, the actions and the open menu inside the window, one `h1` on each page.
+
+Review run: in-session reviewer subagent. Its two layout and dialog findings are fixed.
+
+### Not verified
+
+- No run against a real API, and none with a screen reader.
+- Playwright specs were not run. None uses a control that moved.
+- The states gone, no access and failed are covered by tests, not looked at in a browser.
+
+## Checklist
+
+- [x] My code follows the project's code style
+- [x] I have reviewed my own changes
+- [x] No secrets, credentials, or personal data included
+- [x] If this PR adds or changes a page, list, table, filter, tab strip or overlay in `apps/web`: see "Page type and shared parts"
+
+🤖 Generated with [Claude Code](https://claude.com/claude-code)
+
+https://claude.ai/code/session_01Pmtbuqu3HJAymKGNq91o6a
+```
