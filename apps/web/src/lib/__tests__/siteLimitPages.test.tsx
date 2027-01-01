@@ -93,6 +93,11 @@ const readProfile = (connected: boolean, onboarding = true) => ({
 });
 const actionsProfile = (connected: boolean, onboarding = true) => consent('customer-graph-actions', 'Customer Graph Actions', ACTIONS_GRANTS, connected, onboarding);
 
+/** The same connection after Breeze asks for more permissions than the tenant has granted. */
+const stale = <T extends ReturnType<typeof consent>>(profile: T): T => ({
+  ...profile, connection: { ...profile.connection, grantHealth: 'manifest-stale', manifestVersion: 2, lastErrorCode: 'manifest_stale' },
+});
+
 /** The card as the settings of an organization show it: locked there without the permission. */
 function AiDataPolicy() {
   return <PermissionFieldset allowed={useMayChange('ai_agents', 'write')}><OrgAiDataPolicyCard orgId={ORG} /></PermissionFieldset>;
@@ -326,6 +331,23 @@ const PAGES: PageCase[] = [
     page: 'Microsoft 365: not connected', draw: <M365TenantSection />, hash: '', ready: 'Read-only access granted by a customer administrator', notice: 'The Microsoft 365 connection holds',
     answers: { '/m365/connection': { connected: false }, '/m365/connections': readProfile(false), '/m365/customer-graph-actions/connections': actionsProfile(false) },
     refused: [button('Connect tenant'), button('Grant admin actions…')], kept: [control('m365-legacy-disclosure')],
+  },
+  {
+    page: 'Microsoft 365: new permissions wait for approval', draw: <M365TenantSection />, hash: '', ready: '128', notice: 'The Microsoft 365 connection holds',
+    answers: { '/m365/connections': stale(readProfile(true)), '/m365/customer-graph-actions/connections': stale(actionsProfile(true)) },
+    refused: [control('m365-read-approve-new-permissions'), button('Review and approve new permissions')],
+    kept: [shown('that they are missing', 'm365-read-manifest-stale-banner'), shown('what is new', 'm365-actions-upgrade-notice')],
+  },
+  {
+    page: 'Microsoft 365: a tenant to confirm', draw: <M365TenantSection readCallbackResult="confirm-tenant" actionsCallbackResult="confirm-tenant" />, hash: '',
+    ready: 'Read-only access granted by a customer administrator', notice: 'The Microsoft 365 connection holds',
+    answers: Object.fromEntries(['/m365/connections/customer-graph-read/consent/pending', '/m365/customer-graph-actions/connections/consent/pending']
+      .map((url) => [url, { tenantId: '44444444-4444-4444-8444-444444444444', administratorUsername: 'tech@msp.example', expiresAt: AT }])),
+    refused: ['read', 'actions'].flatMap((step) => ['Continue to Microsoft consent', 'Cancel, wrong tenant'].map((name): Offer => [`${step}: ${name}`, () => {
+      const panel = screen.queryByTestId(`m365-${step}-confirm-tenant`);
+      return panel !== null && usable(within(panel).queryAllByRole('button', { name }));
+    }])),
+    kept: [],
   },
   {
     page: 'Microsoft 365: only the older connection', draw: <M365TenantSection />, hash: '', ready: 'Northwind Direct', notice: 'The Microsoft 365 connection holds',
