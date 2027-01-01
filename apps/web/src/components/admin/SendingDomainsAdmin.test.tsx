@@ -233,7 +233,8 @@ function serveMany(count: number, make: (n: number) => Record<string, unknown> =
         all = all.filter((d) => d.id !== id);
         return jsonResponse({ success: true });
       }
-      all = all.map((d) => (d.id === id ? { ...d, ...AFTER[action!] } : d));
+      // The state that changed last comes first.
+      all = [...all.filter((d) => d.id === id).map((d) => ({ ...d, ...AFTER[action!] })), ...all.filter((d) => d.id !== id)];
       return jsonResponse({ success: true, ...AFTER[action!] });
     }
     const params = new URL(url, 'http://x').searchParams;
@@ -242,12 +243,12 @@ function serveMany(count: number, make: (n: number) => Record<string, unknown> =
     const found = all.filter((d) => `${d.domain} ${d.partnerName}`.toLowerCase().includes((params.get('search') ?? '').toLowerCase()));
     const value = SORT_VALUE[params.get('sort') ?? ''];
     const sign = params.get('order') === 'desc' ? -1 : 1;
-    // Equal ones keep the order of the list, as the last keys of the server do.
+    // Equal ones, and all without a sort, stand by their last change of state.
     if (value) found.sort((a, b) => sign * (value(a) < value(b) ? -1 : value(a) > value(b) ? 1 : 0));
     return jsonResponse({ data: found.slice(offset, offset + limit), total: found.length, limit, offset });
   });
 }
-/** The server before this page had pages: the newest domains up to `limit`, and nothing about how many there are. */
+/** The server before this page had pages: up to `limit` domains by their last change of state, and nothing about how many there are. */
 function serveOlder(count: number) {
   const all = Array.from({ length: count }, (_, i) => sendingDomain({ id: `d${i + 1}`, domain: `d${i + 1}.example.test` }));
   fetchWithAuth.mockImplementation(async (url: string) =>
@@ -357,6 +358,22 @@ describe('a sending domain after an action', () => {
     await waitFor(() => expect(domainsShown()).toEqual(['d52', 'd53', 'd54', 'd55', 'd56', 'd57', 'd58', 'd59', 'd60', 'd3']));
   });
 
+  it('without a sort goes to the top of the first page, as on the server, and none is missing or twice', async () => {
+    serveMany(60);
+    window.history.replaceState(null, '', `${PATH}#page=2&size=50`);
+    render(<SendingDomainsAdmin />);
+    await press('Suspend', 'd52.example.test');
+    fireEvent.click(await screen.findByTestId('sending-domains-admin-confirm'));
+    await adminRow('d50.example.test');
+    const second = domainsShown();
+    expect(second).toEqual(['d50', 'd51', 'd53', 'd54', 'd55', 'd56', 'd57', 'd58', 'd59', 'd60']);
+    await waitFor(() => expect(screen.getByTestId('sending-domains-admin-table')).toContainElement(document.activeElement as HTMLElement));
+    fireEvent.click(screen.getByTestId('sending-domains-admin-pager-prev'));
+    await adminRow('d52.example.test');
+    expect(domainsShown()[0]).toBe('d52');
+    expect(new Set([...domainsShown(), ...second]).size).toBe(60);
+  });
+
   it.each([
     ['the answer is there', async (read: HeldRead) => read.answer({ data: [sendingDomain({ id: 'd1', domain: 'd1.example.test', status: 'suspended', statusReason: 'platform_suspended' })], total: 1 })],
     ['the read failed', async (read: HeldRead) => read.fail()],
@@ -441,11 +458,11 @@ describe('a sending domain on a phone', () => {
 describe('a server that is one version older and has no pages', () => {
   const NOTE = 'sending-domains-admin-older-server';
 
-  it('says that only the newest are listed, reads as many as it gives, and turns their pages', async () => {
+  it('says which domains are listed, reads as many as it gives, and turns their pages', async () => {
     serveOlder(230);
     render(<SendingDomainsAdmin />);
     await adminRow('d1.example.test');
-    expect(screen.getByTestId(NOTE)).toHaveTextContent('The server is older than this page. It lists at most the newest 200 domains, and they cannot be searched or sorted.');
+    expect(screen.getByTestId(NOTE)).toHaveTextContent('The server is older than this page. It lists at most 200 domains, those whose status changed last, and they cannot be searched or sorted.');
     expect(range()).toBe('1–50 of 200');
     fireEvent.click(screen.getByTestId('sending-domains-admin-pager-next'));
     await adminRow('d51.example.test');
@@ -467,6 +484,15 @@ describe('a server that is one version older and has no pages', () => {
       expect(screen.queryByTestId(`sending-domains-admin-table-sort-${key}`)).toBeNull();
       expect(screen.getByTestId(`sending-domains-admin-table-sort-disabled-${key}`)).toHaveTextContent('older');
     }
+  });
+
+  it('says so as well when it has no domain', async () => {
+    serveOlder(0);
+    window.history.replaceState(null, '', `${PATH}#q=d2`);
+    render(<SendingDomainsAdmin />);
+    expect(await screen.findByTestId('sending-domains-admin-empty')).toBeInTheDocument();
+    expect(screen.getByTestId(NOTE)).toBeInTheDocument();
+    expect(screen.queryByRole('textbox')).toBeNull();
   });
 
   it('offers both again once the server has pages', async () => {

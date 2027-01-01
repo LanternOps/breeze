@@ -941,7 +941,7 @@
         "show": "{{name}} için kanıtları göster",
         "hide": "{{name}} için kanıtları gizle",
         "missing": "Kanıtlar mevcut değil.",
-        "userName": "Kullanıcı adı",
+        "userName": "Kullanıcının adı",
         "cardholderName": "Kart sahibinin adı",
         "namesMatch": "Adlar eşleşiyor",
         "billingRegion": "Fatura bölgesi",
@@ -1014,7 +1014,7 @@
       },
       "sortNotHere": "Bir iş ortağının sayıları sıralanamaz. İş ortağı, alan adı veya duruma göre sıralayın.",
       "olderServer": {
-        "note": "Sunucu bu sayfadan daha eski. En fazla en yeni {{limit}} alan adını listeler; bunlar aranamaz ve sıralanamaz.",
+        "note": "Sunucu bu sayfadan daha eski. Durumu en son değişen en fazla {{limit}} alan adını listeler; bunlar aranamaz ve sıralanamaz.",
         "noSort": "Sunucu bu sayfadan daha eski ve alan adlarını sıralayamaz."
       },
       "suspended": "{{domain}} askıya alındı",

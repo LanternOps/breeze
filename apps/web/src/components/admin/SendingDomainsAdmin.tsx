@@ -210,7 +210,7 @@ export default function SendingDomainsAdmin() {
       // These rows know every change that was made before they were asked for.
       if (!signal.aborted) {
         setChanges((known) => new Map([...known].filter(([, change]) => change.at > startedAt)));
-        setOlder(page.older && page.total > 0);
+        setOlder(page.older);
       }
       return page;
     } catch (error) {

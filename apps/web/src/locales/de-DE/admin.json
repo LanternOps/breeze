@@ -1014,7 +1014,7 @@
       },
       "sortNotHere": "Die Zahlen eines Partners können nicht sortiert werden. Sortieren Sie nach Partner, Domain oder Status.",
       "olderServer": {
-        "note": "Der Server ist älter als diese Seite. Er listet höchstens die neuesten {{limit}} Domains auf, und sie können weder durchsucht noch sortiert werden.",
+        "note": "Der Server ist älter als diese Seite. Er listet höchstens {{limit}} Domains auf, nämlich die mit der jüngsten Statusänderung, und sie können weder durchsucht noch sortiert werden.",
         "noSort": "Der Server ist älter als diese Seite und kann die Domains nicht sortieren."
       },
       "suspended": "{{domain}} wurde gesperrt",

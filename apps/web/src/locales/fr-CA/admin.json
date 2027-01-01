@@ -880,7 +880,7 @@
       "loadingMore": "Chargement…",
       "columns": {
         "partner": "Partenaire",
-        "plan": "Forfait",
+        "plan": "Offre",
         "trustState": "État de confiance",
         "reason": "Motif",
         "changed": "Modifié",
@@ -1014,7 +1014,7 @@
       },
       "sortNotHere": "Les chiffres d’un partenaire ne peuvent pas être triés. Triez par partenaire, domaine ou statut.",
       "olderServer": {
-        "note": "Le serveur est plus ancien que cette page. Il affiche au plus les {{limit}} domaines les plus récents, sans recherche ni tri possibles.",
+        "note": "Le serveur est plus ancien que cette page. Il affiche au plus {{limit}} domaines, ceux dont le statut a changé en dernier, sans recherche ni tri possibles.",
         "noSort": "Le serveur est plus ancien que cette page et ne peut pas trier les domaines."
       },
       "suspended": "{{domain}} a été suspendu",

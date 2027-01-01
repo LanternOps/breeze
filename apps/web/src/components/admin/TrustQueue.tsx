@@ -73,6 +73,11 @@ export default function TrustQueue() {
     setQuestion(null);
     setLoadState('unauthorized');
   }, []);
+  /** What stands as an error in the open window. */
+  const errorInWindow = useRef<string | null>(null);
+  useEffect(() => {
+    errorInWindow.current = question ? questionError : null;
+  }, [question, questionError]);
   /** A refusal is shown in its window. Once the page has ended there is none, so a toast says why. */
   const inWindow = (options: DialogActionOptions, endsPage: (status: number) => boolean): DialogActionOptions => ({
     suppressErrorToast: (status, ...rest) =>
@@ -94,6 +99,8 @@ export default function TrustQueue() {
       const response = await fetchWithAuth(url);
       if (lostAccess.current) return;
       if (response.status === 401 || response.status === 403) {
+        // The window goes with the page, and nobody may have read it yet.
+        if (errorInWindow.current) showToast({ type: 'error', message: errorInWindow.current });
         endPage();
         return;
       }
@@ -250,7 +257,7 @@ export default function TrustQueue() {
   };
 
   if (loadState === 'unauthorized') {
-    return <p className="rounded-lg border bg-card p-6" data-testid="trust-queue-requires-platform-admin">{t('admin.trustQueue.requiresPlatformAdmin')}</p>;
+    return <p role="alert" className="rounded-lg border bg-card p-6" data-testid="trust-queue-requires-platform-admin">{t('admin.trustQueue.requiresPlatformAdmin')}</p>;
   }
 
   return (

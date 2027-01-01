@@ -308,6 +308,24 @@ describe('TrustQueue', () => {
       expect(isThere('Beta IT')).toBe(false);
     });
 
+    it('a failure that stands in a window is told in a toast when the page ends under it', async () => {
+      let refuse: (answer: Response) => void = () => {};
+      fetchWithAuth.mockImplementation((url: string, options?: RequestInit) => {
+        if (options?.method === 'POST') return Promise.resolve(jsonResponse({ error: 'It did not work' }, 500));
+        return url === FIRST ? Promise.resolve(queueResponse([row], 'c2')) : new Promise<Response>((resolve) => { refuse = resolve; });
+      });
+      render(<TrustQueue />);
+      await adminRow('Acme MSP');
+      fireEvent.click(screen.getByText('Load more'));
+      await send('Restrict', 'needs a closer look');
+      expect(await within(screen.getByRole('dialog')).findByRole('alert')).toHaveTextContent('It did not work');
+      expect(showToast).not.toHaveBeenCalled();
+      await act(async () => refuse(jsonResponse({ error: 'forbidden' }, 403)));
+      expect(screen.queryByRole('dialog')).toBeNull();
+      expect(screen.getByRole('alert')).toHaveTextContent('Sign in as a platform admin');
+      expect(showToast.mock.calls).toEqual([[{ message: 'It did not work', type: 'error' }]]);
+    });
+
     it('an action that fails after the page ended is told in a toast, for its window is gone', async () => {
       let refuse: (answer: Response) => void = () => {};
       fetchWithAuth.mockImplementation((url: string, options?: RequestInit) => {

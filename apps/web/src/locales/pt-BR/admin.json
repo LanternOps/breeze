@@ -1014,7 +1014,7 @@
       },
       "sortNotHere": "Os números de um parceiro não podem ser ordenados. Ordene por parceiro, domínio ou status.",
       "olderServer": {
-        "note": "O servidor é mais antigo que esta página. Ele lista no máximo os {{limit}} domínios mais recentes, que não podem ser pesquisados nem ordenados.",
+        "note": "O servidor é mais antigo que esta página. Ele lista no máximo {{limit}} domínios, os que mudaram de status por último, e eles não podem ser pesquisados nem ordenados.",
         "noSort": "O servidor é mais antigo que esta página e não pode ordenar os domínios."
       },
       "suspended": "{{domain}} foi suspenso",
