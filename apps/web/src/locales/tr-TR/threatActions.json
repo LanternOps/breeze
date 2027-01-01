@@ -1,3 +1,52 @@
 {
-  "quarantine": "Karantinaya al"
+  "notForSource": "Breeze bunu {{source}} bulguları için yapamaz",
+  "notForBreeze": "Bu, Breeze taramalarının bulguları için yapılamaz",
+  "openInVendor": "{{source}} içinde aç",
+  "noneLeft": "Bu eylem artık bu tehditlerin hiçbiri için mümkün değil",
+  "send": {
+    "failed": "İstek başarısız oldu",
+    "noAnswer": "Yanıt gelmedi",
+    "unclear": "{{reason}} – istek gönderilmiş olabilir",
+    "notStarted": "İstek gönderilemedi. Biraz sonra yeniden deneyin.",
+    "unmatched": "Breeze bu tehdidi bağlı SentinelOne hesabında bulamadı",
+    "changed": "Size sorulduktan sonra değişti. Yeniden bakın."
+  },
+  "held": {
+    "sent": "Zaten gönderildi. Cihazda bir şey değişmezse yeniden göndermek için sayfayı yenileyin.",
+    "unclear": "Bu isteğe net bir yanıt gelmedi, bu yüzden gönderilmiş olabilir. Cihazı kontrol edin, ardından yeniden göndermek için sayfayı yenileyin."
+  },
+  "result": {
+    "sent_one": "{{action}}: istek {{count}} tehdit için gönderildi",
+    "sent_other": "{{action}}: istek {{count}} tehdit için gönderildi",
+    "some": "{{action}}: istek {{total}} tehditten {{sent}} tanesi için kabul edildi",
+    "none_one": "{{action}}: istek {{count}} tehdit için onaylanmadı",
+    "none_other": "{{action}}: istek {{count}} tehdit için onaylanmadı",
+    "showAll": "Tümünü göster"
+  },
+  "question": {
+    "kill": {
+      "titleMany_one": "{{count}} tehdit sonlandırılsın mı?",
+      "titleMany_other": "{{count}} tehdit sonlandırılsın mı?",
+      "messageMany": "SentinelOne bu tehditlerin çalışan işlemlerini durdurur. Bu işlemlerdeki kaydedilmemiş çalışmalar kaybolur."
+    },
+    "rollback": {
+      "titleMany_one": "{{count}} tehdidin değişiklikleri geri alınsın mı?",
+      "titleMany_other": "{{count}} tehdidin değişiklikleri geri alınsın mı?",
+      "messageMany": "SentinelOne, bu tehditlerin değiştirdiği dosyaların önceki kopyalarını geri yükler. O zamandan beri bu dosyalarda yapılan değişiklikler kaybolabilir."
+    },
+    "restore": {
+      "titleMany_one": "{{count}} dosya geri yüklensin mi?",
+      "titleMany_other": "{{count}} dosya geri yüklensin mi?",
+      "messageMany": "Breeze her cihazdan dosyasını bulunduğu yere geri koymasını ister. Geri konan bir dosya zararlı olsa bile orada açılabilir ve yeniden çalışabilir. Geri konamayan bir dosya karantinada kalır."
+    },
+    "quarantine": {
+      "byBreeze_one": "Breeze: {{count}} tehdit. Cihaz, isteği aldığında dosyayı karantinaya taşır.",
+      "byBreeze_other": "Breeze: {{count}} tehdit. Her cihaz, isteği aldığında kendi dosyasını karantinaya taşır.",
+      "byS1_one": "SentinelOne: {{count}} tehdit. SentinelOne dosyayı karantinaya taşır.",
+      "byS1_other": "SentinelOne: {{count}} tehdit. SentinelOne dosyaları karantinaya taşır.",
+      "effect": "Orada dosyaları kimse açamaz ve bunlara ihtiyaç duyan programlar çalışmaz olur."
+    },
+    "leftOut": "Bu, seçili {{selected}} tehditten {{count}} tanesi içindir. Diğerleri dışarıda kalır."
+  },
+  "openVendor": "Sağlayıcıda aç"
 }

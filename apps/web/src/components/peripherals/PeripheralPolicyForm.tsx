@@ -4,7 +4,9 @@ import { fetchWithAuth } from "../../stores/auth";
 import { useFleetOrgOwner } from "@/hooks/useFleetOrgOwner";
 import { useDefaultOwnerScope } from "@/hooks/useDefaultOwnerScope";
 import { runAction, ActionError } from "@/lib/runAction";
-import type { PeripheralPolicy } from "./peripheralView";
+import { allowedBy, type PeripheralIdentity, type PeripheralPolicy } from "./peripheralView";
+import PeripheralPolicyTargets, { NO_TARGETS, storedTargets, targetBody, targetSummary, type PolicyTargets } from "./PeripheralPolicyTargets";
+import { useOrgStore } from "../../stores/orgStore";
 import { useTranslation } from "react-i18next";
 import { surfaceSyncWarning } from "../dnsSecurity/syncWarning";
 import { useUnsavedForm } from "../settings/unsavedForms";
@@ -18,34 +20,18 @@ type ExceptionRule = {
   allow: boolean;
   reason: string;
   expiresAt: string;
+  /** Filled in from an event; never sent. */
+  fromEvent?: true;
 };
 
 type PeripheralPolicyFormProps = {
   policy?: PeripheralPolicy | null;
+  /** A peripheral to fill in as a new exception that allows it, unless the policy allows it already. */
+  allow?: PeripheralIdentity;
+  /** Said beside what was filled in. */
+  allowNote?: string;
   onClose: (refresh?: boolean) => void;
 };
-
-// The form has no target picker (#9620). On edit it shows the current target
-// read-only and leaves targetType/targetIds out of the body, which the API
-// treats as "unchanged".
-export function targetSummary(
-  policy: PeripheralPolicy,
-  t: (key: string, opts?: Record<string, unknown>) => string,
-): string | null {
-  const ids = policy.targetIds ?? {};
-  switch (policy.targetType) {
-    case "organization":
-      return t("peripheralPolicyForm.targets.organization");
-    case "site":
-      return t("peripheralPolicyForm.targets.site", { total: ids.siteIds?.length ?? 0 });
-    case "group":
-      return t("peripheralPolicyForm.targets.group", { total: ids.groupIds?.length ?? 0 });
-    case "device":
-      return t("peripheralPolicyForm.targets.device", { total: ids.deviceIds?.length ?? 0 });
-    default:
-      return null;
-  }
-}
 
 const pad2 = (n: number) => String(n).padStart(2, "0");
 
@@ -75,6 +61,8 @@ const emptyException = (): ExceptionRule => ({
 
 export default function PeripheralPolicyForm({
   policy,
+  allow,
+  allowNote,
   onClose,
 }: PeripheralPolicyFormProps) {
   const { t } = useTranslation("peripherals");
@@ -99,28 +87,69 @@ export default function PeripheralPolicyForm({
   );
   const [action, setAction] = useState(policy?.action ?? "block");
   const [isActive, setIsActive] = useState(policy?.isActive ?? true);
-  const [exceptions, setExceptions] = useState<ExceptionRule[]>(() => {
-    if (!policy?.exceptions?.length) return [];
-    return policy.exceptions.map((e) => ({
+  const [storedExceptions] = useState<ExceptionRule[]>(() =>
+    (policy?.exceptions ?? []).map((e) => ({
       vendor: String(e.vendor ?? ""),
       product: String(e.product ?? ""),
       serialNumber: String(e.serialNumber ?? ""),
-      allow: e.allow !== false,
+      // The agent wants an outright `true`: without one the exception allows nothing.
+      allow: e.allow === true,
       reason: String(e.reason ?? ""),
       expiresAt: e.expiresAt ? String(e.expiresAt) : "",
-    }));
-  });
+    })));
+  const [allowed] = useState(() => (allow ? allowedBy(policy?.exceptions, allow) : -1));
+  const [exceptions, setExceptions] = useState<ExceptionRule[]>(() => (allow && allowed === -1
+    ? [...storedExceptions, { ...emptyException(), vendor: allow.vendor ?? "", product: allow.product ?? "", serialNumber: allow.serialNumber ?? "", fromEvent: true }]
+    : storedExceptions));
 
-  const entered = JSON.stringify([ownerScope, fleet.orgId, name, deviceClass, action, isActive, exceptions]);
-  const [opened] = useState(entered);
+  // What the exceptions do for the peripheral of the event, told from what the fields hold now.
+  const eventNote = (): string[] => {
+    if (!allow) return [];
+    // As they would be saved: a field of blanks only is not sent.
+    const now = exceptions.map((ex) => ({
+      ...ex, vendor: ex.vendor.trim() && ex.vendor, product: ex.product.trim() && ex.product, serialNumber: ex.serialNumber.trim() && ex.serialNumber,
+    }));
+    const allows = allowedBy(now, allow);
+    const filled = now.findIndex((ex) => ex.fromEvent);
+    const lines = filled === -1 ? [] : [t("peripheralPolicyForm.fromEvent.filled", { number: filled + 1 })];
+    if (allows === -1) return [...lines, t("peripheralPolicyForm.fromEvent.noMatch")];
+    // Said of the exception that was there, and only while nobody changed it.
+    if (allowed !== -1 && JSON.stringify(exceptions[allows]) === JSON.stringify(storedExceptions[allowed])) {
+      return [t("peripheralPolicyForm.fromEvent.already", { number: allows + 1 })];
+    }
+    const by = filled !== -1 && allowedBy([now[filled]!], allow) !== -1 ? filled : allows;
+    if (by !== filled) lines.push(t("peripheralPolicyForm.fromEvent.matches", { number: by + 1 }));
+    const { vendor, product, serialNumber } = now[by]!;
+    const reach = serialNumber ? "one" : vendor && product ? "vendorProduct" : product ? "product" : "vendor";
+    return [...lines, t(/* i18n-dynamic */ `peripheralPolicyForm.fromEvent.allows.${reach}`, { vendor, product })];
+  };
+
+  // Only a policy of one organization is aimed here; one for all organizations keeps its targets.
+  const organizations = useOrgStore((s) => s.organizations);
+  const targetOrgId = isEdit ? policy?.orgId ?? null : ownerScope === "organization" ? fleet.orgId || null : null;
+  const [openedTargets] = useState<PolicyTargets>(() => (policy ? storedTargets(policy) : NO_TARGETS));
+  // With the organization they are of: another organization has other sites, groups and devices.
+  const [aimed, setAimed] = useState({ orgId: targetOrgId, targets: openedTargets });
+  const targets = aimed.orgId === targetOrgId ? aimed.targets
+    // The kind stays chosen: falling back to all devices would aim the policy wider than was asked for.
+    : { ...NO_TARGETS, type: targetOrgId && aimed.orgId ? aimed.targets.type : NO_TARGETS.type };
+  const enteredTargets = JSON.stringify(targetBody(targets));
+  const targetsChanged = enteredTargets !== JSON.stringify(targetBody(openedTargets));
+
+  const entered = JSON.stringify([ownerScope, fleet.orgId, name, deviceClass, action, isActive, exceptions, enteredTargets]);
+  // What was filled in from an event is not stored yet: it counts as entered.
+  const [opened] = useState(() => JSON.stringify([ownerScope, fleet.orgId, name, deviceClass, action, isActive, storedExceptions, enteredTargets]));
   const enteredExceptions = JSON.stringify(exceptions);
-  const [openedExceptions] = useState(enteredExceptions);
+  const [openedExceptions] = useState(() => JSON.stringify(storedExceptions));
   // The server keeps the stored list when none is sent: a colleague may have changed it since.
   const sendExceptions = !isEdit || enteredExceptions !== openedExceptions;
   useUnsavedForm(entered !== opened);
   const guard = useDiscardGuard({ dirty: entered !== opened, busy: saving, onClose: () => onClose() });
 
-  const targetLabel = isEdit && policy ? targetSummary(policy, t) : null;
+  // Targets that are shown but not chosen here.
+  const targetLabel = targetOrgId ? null
+    : isEdit && policy ? targetSummary(policy, t)
+      : ownerScope === "partner" ? t("peripheralPolicyForm.targets.everyOrganization") : null;
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -128,6 +157,11 @@ export default function PeripheralPolicyForm({
     const blank = !sendExceptions ? -1 : exceptions.findIndex((ex) => !ex.vendor.trim() && !ex.product.trim() && !ex.serialNumber.trim());
     if (blank !== -1) {
       setError(t("peripheralPolicyForm.exceptionBlank", { number: blank + 1 }));
+      return;
+    }
+    // Aimed at nothing, the policy would be saved and apply to no device.
+    if ((!isEdit || targetsChanged) && targets.type !== "organization" && targets[targets.type].length === 0) {
+      setError(t("peripheralPolicyForm.targetMissing"));
       return;
     }
     setSaving(true);
@@ -149,13 +183,10 @@ export default function PeripheralPolicyForm({
     };
 
     if (isEdit) {
-      // Targeting is not editable here: omit it so the API keeps the stored
-      // targetType/targetIds rather than widening the policy to the org (#9620).
       body.id = policy!.id;
-    } else {
-      body.targetType = "organization";
-      body.targetIds = {};
     }
+    // Unchanged targets are left out: the API keeps the stored ones (#9620).
+    if (!isEdit || targetsChanged) Object.assign(body, targetBody(targets));
     if (!isEdit && isPartnerScope) {
       // Create-only: updates never move a policy between ownership axes.
       body.ownerScope = ownerScope;
@@ -222,7 +253,7 @@ export default function PeripheralPolicyForm({
         closeDisabled={saving}
         yieldEscapeToModalsAbove
       >
-        <form onSubmit={handleSubmit} className="space-y-4">
+        <form onSubmit={handleSubmit} className="min-h-0 flex-1 space-y-4 overflow-y-auto px-5 py-4">
           {error && (
             <div role="alert" className="rounded-md border border-destructive/40 bg-destructive/10 px-3 py-2 text-sm text-destructive-ink">
               {error}
@@ -302,6 +333,16 @@ export default function PeripheralPolicyForm({
             />
           </div>
 
+          {targetOrgId && (
+            <PeripheralPolicyTargets
+              key={targetOrgId}
+              orgId={targetOrgId}
+              orgName={organizations.find((org) => org.id === targetOrgId)?.name ?? null}
+              targets={targets}
+              onChange={(next) => setAimed({ orgId: targetOrgId, targets: next })}
+              disabled={saving}
+            />
+          )}
           {targetLabel && (
             <div data-testid="peripheral-policy-target-section">
               <span className="text-sm font-medium">
@@ -410,6 +451,14 @@ export default function PeripheralPolicyForm({
               <p className="mt-1 text-xs text-muted-foreground">
                 {t("peripheralPolicyForm.noExceptions")}
               </p>
+            )}
+            {allow && (
+              <p role="status" className="mt-2 rounded-md border bg-muted/30 px-3 py-2 text-sm">
+                {eventNote().join(" ")}
+              </p>
+            )}
+            {allowNote && (
+              <p className="mt-2 rounded-md border border-warning/40 bg-warning/10 px-3 py-2 text-sm">{allowNote}</p>
             )}
             <div className="mt-2 space-y-3">
               {exceptions.map((ex, idx) => (

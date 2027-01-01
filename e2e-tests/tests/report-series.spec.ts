@@ -74,7 +74,7 @@ test.describe('Multi-org report series', () => {
       const deleteResponse = page.waitForResponse(
         (res) => res.request().method() === 'DELETE' && new URL(res.url()).pathname.endsWith(`/reports/series/${seriesId}`),
       );
-      await reports.seriesDelete(seriesId).click();
+      await reports.seriesDelete(seriesId);
       await reports.confirmDelete().click();
       const deleted = await deleteResponse;
       expect(deleted.ok(), await deleted.text()).toBeTruthy();

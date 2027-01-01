@@ -204,7 +204,7 @@ export default function PatchList({
   loadPatchDevices
 }: PatchListProps) {
   const { t } = useTranslation('patches');
-  const { filter, unreadableFilter, search, supports, held, sortKey, sortDir, update } = view;
+  const { filter, unreadableFilter, search, supports, held, neededOnly, setNeededOnly, sortKey, sortDir, update } = view;
   const { patches, total, busy, outdated, error, scope: listKey } = catalog;
   // A page after the last one has no rows: the pager is on its way to the last page.
   const pastEnd = !error && patches.length === 0 && (total ?? 0) > 0;
@@ -247,7 +247,7 @@ export default function PatchList({
   const question = running ?? asked;
 
   // The ticks and an open question belong to the rows that the filter and the search showed.
-  const viewKey = JSON.stringify([listKey, filter, unreadableFilter, search]);
+  const viewKey = JSON.stringify([listKey, filter, unreadableFilter, search, neededOnly]);
   const [lastView, setLastView] = useState(viewKey);
   if (lastView !== viewKey) {
     setLastView(viewKey);
@@ -581,6 +581,18 @@ export default function PatchList({
     </div>
   );
 
+  // The list has patches that this view leaves out: a search or an empty list says how to see them.
+  const showAll = neededOnly && (catalog.catalogTotal ?? 0) > 0 ? (
+    <button
+      type="button"
+      onClick={() => setNeededOnly(false)}
+      data-testid="patches-show-all"
+      className="inline-flex items-center rounded-md border bg-background px-3 py-1.5 text-sm font-medium hover:bg-muted"
+    >
+      {t('patchList.needed.showAll')}
+    </button>
+  ) : null;
+
   const focusRoot = useRef<HTMLDivElement>(null);
   useListFocus(focusRoot, t('patchList.title'));
 
@@ -601,6 +613,16 @@ export default function PatchList({
           counts={held ? null : catalog.counts}
           presetChip={hostFilter && { label: hostFilter.label, testId: hostFilter.testId, onRemove: hostFilter.clear, clearedWithFilters: true }}
         />
+        <label className="flex items-center gap-2 text-sm">
+          <input
+            type="checkbox"
+            checked={neededOnly}
+            onChange={(e) => setNeededOnly(e.target.checked)}
+            data-testid="patches-needed-only"
+            className="h-4 w-4 rounded border"
+          />
+          {t('patchList.needed.only')}
+        </label>
       </div>
 
       {/* Bulk action toolbar */}
@@ -734,7 +756,9 @@ export default function PatchList({
           <LoadErrorState error={error} onRetry={catalog.reload} title={t('patchList.errors.loadFailed')} testId="patch-list-failed" />
         </div>
       ) : patches.length === 0 && filtered ? (
-        <div className="mt-6"><NoMatchState object={t('patchList.object')} onClearFilters={clearFilters} testId="patch-list-no-match" /></div>
+        <div className="mt-6"><NoMatchState object={t('patchList.object')} onClearFilters={clearFilters} testId="patch-list-no-match" />{showAll && <div className="mt-3 text-center">{showAll}</div>}</div>
+      ) : patches.length === 0 && showAll ? (
+        <div className="mt-6"><EmptyState title={t('patchList.needed.emptyTitle')} description={t('patchList.needed.emptyDescription')} testId="patch-list-none-needed" action={showAll} /></div>
       ) : patches.length === 0 ? (
         <div className="mt-6">
           <EmptyState

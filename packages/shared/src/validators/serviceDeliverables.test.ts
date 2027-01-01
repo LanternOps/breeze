@@ -20,6 +20,18 @@ describe('serviceDeliverables validators', () => {
     expect(r.completionMode).toBe('on_ticket_resolve');
     expect(r.portalVisible).toBe(true);
   });
+  it('takes an evidence report type or a report id, never both (#11566)', () => {
+    const type = 'ticket_sla_performance';
+    const id = '55555555-5555-4555-8555-555555555555';
+    expect(createDeliverableSchema.parse({ ...base, autoEvidenceReportType: type }).autoEvidenceReportType).toBe(type);
+    expect(updateDeliverableSchema.parse({ autoEvidenceReportType: type })).toEqual({ autoEvidenceReportType: type });
+    for (const other of [id, null]) {
+      expect(createDeliverableSchema.safeParse({ ...base, autoEvidenceReportType: type, autoEvidenceReportId: other }).success).toBe(false);
+      expect(updateDeliverableSchema.safeParse({ autoEvidenceReportType: type, autoEvidenceReportId: other }).success).toBe(false);
+    }
+    // Only a managed type can be provisioned.
+    expect(createDeliverableSchema.safeParse({ ...base, autoEvidenceReportType: 'device_inventory' }).success).toBe(false);
+  });
   it('rejects effectiveUntil before effectiveFrom', () =>
     expect(createDeliverableSchema.safeParse({ ...base, effectiveUntil: '2026-09-01' }).success).toBe(false));
   it('rejects unknown cadence and negative days', () => {

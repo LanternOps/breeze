@@ -135,6 +135,7 @@ const LEAVE: readonly string[] = [
   'manage_startup_item',
   'apply_audit_policy_baseline',
   'force_reboot',
+  'cancel_reboot',
   'oem_update_run',
   'oem_update_release',
   'oem_observe',

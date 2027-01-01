@@ -2260,7 +2260,22 @@
     "unsavedHint": "“{{field}}” kaydedilmemiş bir değişiklik içeriyor — Kaydedildiğinde sorunun kilidi açılıyor.",
     "unsavedTitle": "“{{field}}” kaydedilmemiş bir değişiklik içeriyor — Sorun kaydedildiğinde kilidi açılıyor.",
     "staleHint": "Bu fatura yeniden okunana kadar beklemede: zaten düzenlenmiş veya gönderilmiş ya da değişmiş olabilir.",
-    "sentMeanwhile": "Bu fatura bu sırada gönderildi. Mesaj kapatıldı ve hiçbir şey yeniden gönderilmedi."
+    "sentMeanwhile": "Bu fatura bu sırada gönderildi. Mesaj kapatıldı ve hiçbir şey yeniden gönderilmedi.",
+    "timeChanges": {
+      "title": "Bu taslak oluşturulduktan sonra zaman kayıtları değişti",
+      "intro": "Bu satırlar, zaman çizelgesinin şimdi gösterdiğinden farklı saat faturalıyor. Zaman çizelgesi düzeltildi ya da miktar burada değiştirildi. Zaman çizelgesindeki saatleri alacak satırları işaretleyin.",
+      "line": "Satır",
+      "onInvoice": "Faturada",
+      "onTimesheet": "Zaman çizelgesinde",
+      "hours": "{{hours}} sa ({{amount}})",
+      "takeOver": "Zaman çizelgesindeki saatleri kullan",
+      "keep": "Faturadaki saatleri koru",
+      "takenOver_one": "{{count}} satır artık zaman çizelgesindeki saatleri faturalıyor",
+      "takenOver": "{{count}} satır artık zaman çizelgesindeki saatleri faturalıyor",
+      "error": "Saatler alınamadı",
+      "changedAgain": "Bir zaman kaydı yine değişti. Şu anki saatler bunlar.",
+      "notChecked": "Bu taslak oluşturulduktan sonra zaman kayıtlarının değişip değişmediği kontrol edilemedi."
+    }
   },
   "invoiceDetail": {
     "currency": {

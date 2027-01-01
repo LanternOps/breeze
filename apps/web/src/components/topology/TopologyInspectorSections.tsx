@@ -58,6 +58,21 @@ export function NodeIdentity({ graph, node, onSelectNode, sharedAddressCount = 0
   </div>;
 }
 
+/** Devices only the observers' neighbour caches know (#7842): text rows, never selectable, because there is no node behind them. */
+function CacheOnlyDevices({ cacheOnly }: { cacheOnly: NonNullable<NonNullable<PresentationNode['group']>['cacheOnly']> }) {
+  const { t } = useTranslation('topology');
+  const limited = cacheOnly.coverage === 'limited';
+  return <div data-testid="topology-cache-only"><p className="font-medium">{limited ? t('grouped.cacheOnlyAtLeast', { count: cacheOnly.deviceCount }) : t('grouped.cacheOnly', { count: cacheOnly.deviceCount })}</p>
+    <p className="text-xs text-muted-foreground">{t('grouped.cacheOnlyNote')}</p>
+    {limited && <p className="text-xs text-muted-foreground">{t('grouped.cacheOnlyLimited')}</p>}
+    <ul className="mt-1 max-h-72 space-y-1 overflow-auto">{cacheOnly.rows.map((row) => <li key={row.mac} data-testid="topology-cache-only-row">
+      <span className="break-words">{row.addresses.join(', ')}{row.addressCount > row.addresses.length ? ` ${t('grouped.cacheOnlyMoreAddresses', { count: row.addressCount - row.addresses.length })}` : ''} · {row.mac}</span>
+      <span className="block text-xs text-muted-foreground">{t('grouped.cacheOnlySeenBy', { observer: row.observerLabel, when: when(row.confirmedAt) })}
+        {row.state === 'permanent' ? ` ${t('grouped.neighborState.permanent')}` : row.state === 'unknown' ? ` ${t('grouped.neighborState.unknown')}` : ''}</span></li>)}</ul>
+    {cacheOnly.deviceCount > cacheOnly.rows.length && <p className="mt-1 text-xs text-muted-foreground">{t('grouped.cacheOnlyNotListed', { count: cacheOnly.deviceCount - cacheOnly.rows.length })}</p>}
+  </div>;
+}
+
 /** A grouped card or gateway tile: what it is, how it was grouped, who reported it, and its members. */
 export function GroupSummary({ graph, group, onSelectNode, siteName }: { graph: GraphResponse; group: PresentationNode; onSelectNode?: (id: string) => void; siteName?: string }) {
   const { t } = useTranslation('topology');
@@ -111,5 +126,6 @@ export function GroupSummary({ graph, group, onSelectNode, siteName }: { graph: 
           {member.stale && <span className="ml-2 text-xs text-muted-foreground">{t('grouped.stale')}</span>}</li>)}</ul>
       {group.memberCount > g.members.length && <p className="mt-1 text-xs text-muted-foreground">{t('grouped.moreOutside', { count: group.memberCount - g.members.length })}</p>}
     </div>
+    {g.cacheOnly && <CacheOnlyDevices cacheOnly={g.cacheOnly} />}
   </div>;
 }

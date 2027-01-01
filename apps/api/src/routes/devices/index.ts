@@ -7,6 +7,7 @@ import { processSamplesRoutes } from './processSamples';
 import { softwareRoutes } from './software';
 import { commandsRoutes } from './commands';
 import { networkIsolationRoutes } from './networkIsolation';
+import { cancelRestartRoutes } from './cancelRestart';
 import { forceRebootRoutes } from './forceReboot';
 import { reattachRoutes } from './reattach';
 import { tpmBaselineRoutes } from './tpmBaseline';
@@ -119,6 +120,7 @@ deviceRoutes.route('/', filesystemRoutes);
 deviceRoutes.route('/', moveOrgRoutes);
 // #8729: POST /:id/force-reboot, the only (step-up) way to force-reboot a device.
 deviceRoutes.route('/', forceRebootRoutes);
+deviceRoutes.route('/', cancelRestartRoutes);
 // #8318 wave 2-2: GET /:id/reinstall-candidates and POST /:id/reattach.
 deviceRoutes.route('/', reattachRoutes);
 // #8318 wave T2: GET /:id/tpm-baseline and POST /:id/tpm-baseline/mismatch.

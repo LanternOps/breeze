@@ -191,6 +191,22 @@ describe('TicketCategoriesPage', () => {
       const p1Row = screen.getByTestId(`ticket-category-row-${CAT_PARENT.id}`);
       expect(p1Row.getAttribute('data-depth')).toBe('0');
     });
+
+    // Compact and Dense density override left padding on the cell's px-4 with
+    // !important, so the indent must live on an element of its own (#16108).
+    it('indents and marks a child on the name wrapper, not on the cell', async () => {
+      mockGetCategories([CAT_CHILD, CAT_PARENT]);
+      render(<TicketCategoriesPage />);
+
+      const childName = await screen.findByTestId(`ticket-category-name-${CAT_CHILD.id}`);
+      expect(childName).toHaveClass('pl-6');
+      expect(childName).toHaveTextContent('└');
+      expect(childName.closest('td')).not.toHaveClass('pl-10');
+
+      const parentName = screen.getByTestId(`ticket-category-name-${CAT_PARENT.id}`);
+      expect(parentName).not.toHaveClass('pl-6');
+      expect(parentName).not.toHaveTextContent('└');
+    });
   });
 
   describe('create with parent', () => {

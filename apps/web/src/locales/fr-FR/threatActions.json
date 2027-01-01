@@ -1,3 +1,52 @@
 {
-  "quarantine": "Mettre en quarantaine"
+  "notForSource": "Breeze ne peut pas faire cela pour les détections de {{source}}",
+  "notForBreeze": "Cela n’est pas possible pour les détections des analyses de Breeze",
+  "openInVendor": "Ouvrir dans {{source}}",
+  "noneLeft": "Cette action n’est plus possible pour aucune de ces menaces",
+  "send": {
+    "failed": "La demande a échoué",
+    "noAnswer": "Aucune réponse n’est arrivée",
+    "unclear": "{{reason}} – la demande a peut-être été envoyée",
+    "notStarted": "La demande n’a pas pu être envoyée. Réessayez dans un instant.",
+    "unmatched": "Breeze n’a pas trouvé cette menace dans le compte SentinelOne connecté",
+    "changed": "Elle a changé après la question. Vérifiez-la de nouveau."
+  },
+  "held": {
+    "sent": "Déjà envoyé. Si rien ne change sur l’appareil, rechargez la page pour renvoyer la demande.",
+    "unclear": "Aucune réponse claire n’est arrivée pour cette demande : elle a peut-être été envoyée. Vérifiez l’appareil, puis rechargez la page pour la renvoyer."
+  },
+  "result": {
+    "sent_one": "{{action}} : demande envoyée pour {{count}} menace",
+    "sent_other": "{{action}} : demande envoyée pour {{count}} menaces",
+    "some": "{{action}} : demande acceptée pour {{sent}} sur {{total}} menaces",
+    "none_one": "{{action}} : demande non confirmée pour {{count}} menace",
+    "none_other": "{{action}} : demande non confirmée pour {{count}} menaces",
+    "showAll": "Tout afficher"
+  },
+  "question": {
+    "kill": {
+      "titleMany_one": "Arrêter {{count}} menace ?",
+      "titleMany_other": "Arrêter {{count}} menaces ?",
+      "messageMany": "SentinelOne arrête les processus en cours de ces menaces. Le travail non enregistré dans ces processus est perdu."
+    },
+    "rollback": {
+      "titleMany_one": "Restaurer l’état précédent pour {{count}} menace ?",
+      "titleMany_other": "Restaurer l’état précédent pour {{count}} menaces ?",
+      "messageMany": "SentinelOne restaure des copies antérieures des fichiers que ces menaces ont modifiés. Les modifications apportées depuis à ces fichiers peuvent être perdues."
+    },
+    "restore": {
+      "titleMany_one": "Restaurer {{count}} fichier ?",
+      "titleMany_other": "Restaurer {{count}} fichiers ?",
+      "messageMany": "Breeze demande à chaque appareil de remettre son fichier là où il a été trouvé. Un fichier remis en place peut y être ouvert et s’exécuter de nouveau, même s’il est nuisible. Un fichier qui ne peut pas être remis en place reste en quarantaine."
+    },
+    "quarantine": {
+      "byBreeze_one": "Breeze : {{count}} menace. L’appareil déplace le fichier en quarantaine lorsqu’il reçoit la demande.",
+      "byBreeze_other": "Breeze : {{count}} menaces. Chaque appareil déplace son fichier en quarantaine lorsqu’il reçoit la demande.",
+      "byS1_one": "SentinelOne : {{count}} menace. SentinelOne déplace le fichier en quarantaine.",
+      "byS1_other": "SentinelOne : {{count}} menaces. SentinelOne déplace les fichiers en quarantaine.",
+      "effect": "Personne ne peut y ouvrir les fichiers, et les programmes qui en ont besoin cessent de fonctionner."
+    },
+    "leftOut": "Cela concerne {{count}} des {{selected}} menaces sélectionnées. Les autres sont laissées de côté."
+  },
+  "openVendor": "Ouvrir chez le fournisseur"
 }

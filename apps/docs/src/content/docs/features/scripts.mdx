@@ -905,7 +905,7 @@ All script endpoints require authentication and the appropriate permission scope
 
 | Method | Path | Permission | Description |
 |--------|------|------------|-------------|
-| GET | `/scripts` | `scripts:read` | List scripts with filters (`?orgId=&category=&osType=&language=&search=&includeSystem=true&page=&limit=`) |
+| GET | `/scripts` | `scripts:read` | List scripts with filters (`?orgId=&category=&osType=&language=&search=&includeSystem=true&includeContent=false&page=&limit=`) |
 | GET | `/scripts/system-library` | `scripts:read` | List all system scripts available for import |
 | POST | `/scripts/import/:id` | `scripts:write` | Clone a system script into the caller's organization |
 | GET | `/scripts/:id` | `scripts:read` | Get a single script by ID |

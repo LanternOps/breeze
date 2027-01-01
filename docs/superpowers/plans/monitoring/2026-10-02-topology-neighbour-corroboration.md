@@ -78,6 +78,15 @@ Observers with missing or ambiguous evidence keep the base candidate: missing ev
 or bridges, and equal MACs never prove a common LAN. Gateway groups list corroborated MACs with
 observer counts. Nothing merges or splits canonical gateway identities.
 
+**Cache-only devices (#7842):** the same read returns, from the same documents, the rows whose
+address and MAC are both absent from the site's inventory (assets and devices, also those the view
+hides), at most 256 per source and 16,384 per site (shared by the sources). They pass the same row qualification and freshness rules and go to
+the LAN card their observer reports on that interface, context and prefix. The card carries a count
+and up to 50 rows (500 per response), one row per MAC. Reported next hops, their MACs and the
+observers' own interfaces are left out. No node, member, binding or relationship is made, and
+`memberCount` does not change. The rows have their own index: a cut there marks only this list
+`limited` (the count is then a lower bound) and never blocks a placement or a gateway split.
+
 **Read surfaces:** web only. AI/MCP graph reads pass `presentationGroups: false` and allowlist their
 fields, so no presentation data — and no neighbour read — reaches them.
 
@@ -91,8 +100,8 @@ third category).
 ## Known limits
 
 - Presentation only: impact, diagnostics and AI do not see corroboration.
-- Cache-only devices that match no inventory endpoint get no node and no count (the read is narrowed
-  to inventory and next-hop addresses to keep it bounded).
+- Cache-only devices are display rows: they get no node. One that randomises its MAC shows once per MAC
+  while the caches hold it, and an inventory asset stored without a MAC can also show as an IPv6 row.
 - Proxy ARP/NDP, spoofing, static entries, DHCP reuse and overwritten inventory MACs can still
   produce a misleading match; copy never says "verified".
 - Existing ingestion churn is unchanged (cache state changes already change digests); confirmation and

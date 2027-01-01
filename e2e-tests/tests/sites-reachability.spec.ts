@@ -290,7 +290,7 @@ test.describe('Sites reachability', () => {
     test('network assets open filtered to the site from All organizations; removing the chip and Back', async () => {
       const assetsRead = page.waitForResponse((r) => {
         const url = new URL(r.url());
-        return url.pathname.endsWith('/discovery/assets') && url.searchParams.get('siteId') === seed.siteBId;
+        return url.pathname.endsWith('/network/assets') && url.searchParams.get('siteId') === seed.siteBId;
       });
       await page.goto(`/discovery#assets/site/${seed.siteBId}`);
       expect((await assetsRead).status()).toBe(200);
@@ -299,11 +299,12 @@ test.describe('Sites reachability', () => {
 
       await page.getByTestId('site-scope-chip-remove').click();
       await expect(page.getByTestId('site-scope-chip')).toHaveCount(0);
-      expect(new URL(page.url()).hash).toBe('#assets');
+      // The list adds its own order and size after the tab and the site.
+      expect(new URL(page.url()).hash).toMatch(/^#assets(&|$)/);
 
       await page.goBack();
       await expect(page.getByTestId('site-scope-chip')).toHaveAttribute('data-status', 'resolved', { timeout: 15_000 });
-      expect(new URL(page.url()).hash).toBe(`#assets/site/${seed.siteBId}`);
+      expect(new URL(page.url()).hash.split('&')[0]).toBe(`#assets/site/${seed.siteBId}`);
     });
 
     test('network changes open filtered to the site from All organizations', async () => {
@@ -321,7 +322,7 @@ test.describe('Sites reachability', () => {
       const listReads: string[] = [];
       page.on('request', (req) => {
         const p = new URL(req.url()).pathname;
-        if (p.endsWith('/discovery/assets') || p.endsWith('/discovery/profiles')) listReads.push(p);
+        if (/\/(network|discovery)\/assets(\/summary)?$/.test(p) || p.endsWith('/discovery/profiles')) listReads.push(p);
       });
       await page.goto('/discovery#assets/site/00000000-0000-4000-8000-000000000000');
       await expect(page.getByTestId('site-scope-chip')).toHaveAttribute('data-status', 'notFound', { timeout: 20_000 });
