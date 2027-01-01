@@ -3,7 +3,7 @@
     "analyticsPage": {
       "actions": {
         "refresh": "Yenile",
-        "retry": "Tekrar dene"
+        "retry": "Yeniden dene"
       },
       "alertSeverity": {
         "acknowledged": "Onaylandı",
@@ -15,8 +15,8 @@
       "customRangeIncomplete": "Özel bir aralık uygulamak için bir başlangıç ve bitiş tarihi seçin (önce başlangıç, en fazla 366 gün arayla).",
       "dashboardOptions": {
         "capacity": "Kapasite Planlama",
-        "operations": "İşlemlere Genel Bakış",
-        "sla": "SLA Uyumluluk"
+        "operations": "Operasyonlara Genel Bakış",
+        "sla": "SLA Uyumluluğu"
       },
       "dateRanges": {
         "customRange": "Özel aralık",
@@ -38,7 +38,7 @@
         "sla": "Hizmet düzeyleri",
         "devices": "Cihazlar"
       },
-      "lastUpdated": "Güncellendi {{time}}",
+      "lastUpdated": "Güncellendi: {{time}}",
       "subtitle": "Filonuz ve hizmetleriniz hakkında bilgiler",
       "tilesAsOfNow": "Yalnızca uzaktan oturumlar tarih aralığını izler. Diğer sayılar şu anki durumu gösterir.",
       "title": "Analitik",
@@ -50,17 +50,17 @@
       "widgets": {
         "alertTable": {
           "asOfNow": "Şu anda açık olan uyarılar. Tarih aralığı bu sayıları değiştirmez.",
-          "count": "Sayım",
-          "severity": "Önem",
+          "count": "Sayı",
+          "severity": "Önem derecesi",
           "title": "Uyarı İstatistikleri"
         },
         "complianceGauge": {
-          "policiesEvaluated": "{{count}} politikaları değerlendirildi",
+          "policiesEvaluated": "{{count}} politika değerlendirildi",
           "title": "Politika Uyumluluğu"
         },
         "osBreakdown": {
-          "subtitle": "Yönetilen cihazların paylaşımı",
-          "title": "İşletim Sistemi Dağıtımı"
+          "subtitle": "Yönetilen cihazlar içindeki pay",
+          "title": "İşletim Sistemi Dağılımı"
         },
         "performance": {
           "cpu": "CPU",
@@ -90,13 +90,13 @@
       "errors": {
         "failedToLoadDashboard": "Kontrol paneli yüklenemedi"
       },
-      "retry": "Tekrar dene"
+      "retry": "Yeniden dene"
     },
     "executiveSummary": {
       "alertSummary": "Uyarı Özeti",
       "critical": "Kritik",
-      "criticalAndWarningAlerts": "Kritik ve uyarı uyarıları",
-      "deviceOverview": "Cihaza Genel Bakış",
+      "criticalAndWarningAlerts": "Kritik düzeydeki ve uyarı düzeyindeki uyarılar",
+      "deviceOverview": "Cihazlara Genel Bakış",
       "fleetAvailabilitySummary": "Filo kullanılabilirliği özeti",
       "last12Weeks": "Son 12 hafta",
       "offline": "Çevrimdışı",
@@ -110,7 +110,7 @@
       "criticalBelow": "{{value}} altında kritik",
       "criticalValue": "Kritik {{value}}",
       "loadFailed": "Uyumluluk değeri yüklenemedi",
-      "noData": "Değerlendirilecek uyumluluk denetimi yok",
+      "noData": "Değerlendirilecek uyumluluk kontrolü yok",
       "warnBelow": "{{value}} altında uyarı",
       "warnValue": "Uyarı {{value}}"
     },
@@ -127,7 +127,7 @@
       "coverageOnline_one": "Sorgu, şu anda çevrimiçi olan {{count}} cihazı kapsar. Çevrimdışı cihazlar dahil değildir.",
       "coverageOnline_other": "Sorgu, şu anda çevrimiçi olan {{count}} cihazı kapsar. Çevrimdışı cihazlar dahil değildir.",
       "customRangeIncomplete": "Sorguyu çalıştırmak için önce başlangıç olmak üzere bir başlangıç ve bitiş tarihi seçin.",
-      "description": "Çevrimiçi cihazlarınızı sorgulamak için bir ölçüm ve toplama seçin",
+      "description": "Çevrimiçi cihazlarınızı sorgulamak için bir metrik ve toplama türü seçin",
       "errors": {
         "failedToExecuteQuery": "Sorgu çalıştırılamadı",
         "noDevicesSelected": "Sorgu için seçili cihaz yok"
@@ -177,15 +177,15 @@
         "title": "Hariç tutulanlar",
         "weekends": "Hafta sonları hariç"
       },
-      "incidents": "{{count}} olaylar",
+      "incidents": "{{count}} güvenlik olayı",
       "noDevices": "Henüz ölçülen cihaz yok",
       "status": {
         "atRisk": "Risk altında",
         "breach": "İhlal",
         "compliant": "Uyumlu"
       },
-      "targetUptime": "%{{target}} kesintisiz çalışma süresini hedefleyin",
-      "title": "SLA Uyumluluk"
+      "targetUptime": "Hedef: %{{target}} çalışma süresi",
+      "title": "SLA Uyumluluğu"
     },
     "slaEmptyState": {
       "create": "SLA tanımı oluştur",
@@ -216,7 +216,7 @@
       "title": "Henüz SLA tanımı yok"
     },
     "storageRunway": {
-      "title": "Depolama ömrü",
+      "title": "Depolama doluluk öngörüsü",
       "description": "Dolması öngörülen birimler, en yakını önce",
       "windowLabel": "Dolma süresi",
       "windowDays_one": "{{count}} gün",
@@ -231,7 +231,7 @@
         "projected": "Öngörülen dolma"
       },
       "pacePerMonth": "{{pace}}/ay",
-      "dueNow": "{{date}} (şimdi dolu)",
+      "dueNow": "{{date}} (şimdi bekleniyor)",
       "inDays_one": "{{date}} ({{count}} gün içinde)",
       "inDays_other": "{{date}} ({{count}} gün içinde)",
       "asOf": "{{date}} itibarıyla",
@@ -243,7 +243,7 @@
       "range": "{{from}}–{{to}} / {{total}}",
       "previous": "Önceki",
       "next": "Sonraki",
-      "loadError": "Depolama ömrü yüklenemedi."
+      "loadError": "Depolama doluluk öngörüsü yüklenemedi."
     },
     "tableWidget": {
       "filterPlaceholder": "Filtre",
@@ -265,16 +265,16 @@
       "errors": {
         "loadDashboardData": "Kontrol paneli verileri yüklenemedi"
       },
-      "issueCount": "{{count}} sorunu",
-      "issueCount_one": "{{count}} sorunu",
-      "issueCount_other": "{{count}} sorunlar",
+      "issueCount": "{{count}} sorun",
+      "issueCount_one": "{{count}} sorun",
+      "issueCount_other": "{{count}} sorun",
       "lastUpdated": "Son güncelleme: {{time}}",
       "memory": "Bellek",
       "onlinePercent": "{{percent}} çevrimiçi",
       "refresh": "Yenile",
-      "retry": "Tekrar dene",
-      "topCpuUsage": "En İyi CPU Kullanımı",
-      "topDiskUsage": "En İyi Disk Kullanımı",
+      "retry": "Yeniden dene",
+      "topCpuUsage": "En Yüksek CPU Kullanımı",
+      "topDiskUsage": "En Yüksek Disk Kullanımı",
       "topMemoryUsage": "En Yüksek Bellek Kullanımı",
       "totalDevices": "Toplam Cihaz Sayısı"
     },
@@ -291,16 +291,16 @@
       "includeManualAssetsHelp": "Satın alma veya garanti tarihi olan manuel varlıklar aracılı cihazların yanında görünür.",
       "includeOtherEquipment": "Diğer ekipmanları listele",
       "includeOtherEquipmentHelp": "Yazıcılar, ağ ve IoT donanımı değiştirme takvimi olmadan listelenir.",
-      "replaceAgeYears": "Değiştirmeyi planla (yıl sonra)",
-      "replaceAgeYearsHelp": "Bir cihaz satın alımdan bu kadar yıl sonra, veya daha geçse aktif garanti bittiğinde değiştirilmelidir.",
-      "serverReplaceAgeYears": "Sunucu değişimini planla (yıl sonra)",
+      "replaceAgeYears": "Değişimin planlanacağı yaş (yıl)",
+      "replaceAgeYearsHelp": "Bir bilgisayarın, satın alındıktan bu kadar yıl sonra değiştirilmesi gerekir; garantisi sürüyorsa ve daha geç bitiyorsa, garantinin bittiği tarih geçerlidir.",
+      "serverReplaceAgeYears": "Sunucu değişiminin planlanacağı yaş (yıl)",
       "serverReplaceAgeYearsHelp": "Sunucular kendi zaman çizelgesini izler ve raporun ayrı bir bölümünde listelenir."
     },
     "backupStatusOptions": {
       "cancel": "İptal",
       "createReport": "Rapor oluştur",
       "includeDevicesWithoutBackup": "Hiç yedeklemesi olmayan cihazları dahil et",
-      "includeDevicesWithoutBackupHelp": "Kapalıyken rapor yalnızca sağlayıcının kendi özet e-postasında olduğu gibi bir miktar yedekleme kanıtı olan cihazları listeler.",
+      "includeDevicesWithoutBackupHelp": "Kapalıyken rapor, sağlayıcının kendi özet e-postası gibi yalnızca herhangi bir yedekleme kanıtı olan cihazları listeler.",
       "sources": "Yedekleme kaynakları",
       "sourcesHelp": "Rapora hangi yedekleme kaynaklarının dahil edileceğini seçin.",
       "sourceBreeze": "Breeze yedeklemesi",
@@ -310,7 +310,7 @@
       "cancel": "İptal",
       "createReport": "Rapor oluştur",
       "includeAccepted": "Kabul edilen riskleri ve istisnaları dahil et",
-      "includeAcceptedHelp": "Kabul edilen ve azaltılan bulguları listeler; kabulü sonraki dönemde sona erenleri işaretler.",
+      "includeAcceptedHelp": "Kabul edilen ve riski azaltılan bulguları listeler; kabulü sonraki dönemde sona erenleri işaretler.",
       "severity": {
         "critical": "Kritik",
         "high": "Yüksek",
@@ -318,9 +318,9 @@
         "medium": "Orta"
       },
       "severityFloor": "Listelenecek en düşük önem derecesi",
-      "severityFloorHelp": "Bu önem derecesinin altındaki bulgular tablolara alınmaz. Etkin olarak sömürülen (KEV) veya EPSS değeri yüksek bir bulguyu asla gizlemez; bunlar her zaman sayılır ve listelenir.",
-      "topN": "Giderme listesi uzunluğu",
-      "topNHelp": "«Önce gider» tablosunun kaç yamalanabilir bulgu içereceği. Rapor, sessizce kesmek yerine kaç bulgunun dışarıda kaldığını belirtir."
+      "severityFloorHelp": "Bu önem derecesinin altındaki bulgular tablolara alınmaz. Etkin olarak istismar edilen (KEV) veya EPSS değeri yüksek bir bulguyu asla gizlemez; bunlar her zaman sayılır ve listelenir.",
+      "topN": "Düzeltme listesi uzunluğu",
+      "topNHelp": "«Önce düzelt» tablosunun kaç yamalanabilir bulgu içereceği. Rapor, sessizce kesmek yerine kaç bulgunun dışarıda kaldığını belirtir."
     },
     "reportBuilderPage": {
       "configurationTitle": "Rapor Yapılandırması",
@@ -330,7 +330,7 @@
         "generatePreview": "Önizleme oluşturulamadı",
         "generateReportPreview": "Rapor önizlemesi oluşturulamadı"
       },
-      "title": "Geçici Rapor Oluşturucu"
+      "title": "Tek Seferlik Rapor Oluşturucu"
     },
     "reportEditPage": {
       "backToReports": "Raporlara Geri Dön",
@@ -390,8 +390,8 @@
         "complianceScore": "Uyumluluk Puanı",
         "offline": "Çevrimdışı",
         "online": "Çevrimiçi",
-        "topAlertingRules": "En Önemli Uyarı Kuralları",
-        "topCpuConsumers": "En İyi CPU Tüketicileri",
+        "topAlertingRules": "En Çok Uyarı Üreten Kurallar",
+        "topCpuConsumers": "En Çok CPU Kullananlar",
         "totalDevices": "Toplam Cihaz Sayısı"
       },
       "emptyDescription": "Rapor ayarlarınızı yapılandırın ve verileri görmek için Önizleme'ye tıklayın.",
@@ -401,8 +401,8 @@
         "excel": "Excel",
         "pdf": "PDF"
       },
-      "generated": "Oluşturuldu {{date}}",
-      "generatedWithRecords": "{{date}} - {{count}} kayıt oluşturuldu",
+      "generated": "Oluşturulma: {{date}}",
+      "generatedWithRecords": "Oluşturulma: {{date}} - {{count}} kayıt",
       "generating": "Rapor önizlemesi oluşturuluyor...",
       "noDataMatches": "Mevcut filtrelerle eşleşen veri yok.",
       "pagination": {
@@ -433,7 +433,7 @@
           "within180": "91 ila 180 gün içinde dolması öngörülen",
           "within90": "90 gün içinde dolması öngörülen"
         },
-        "unknownAge": "Yaş bilinmiyor"
+        "unknownAge": "Satın alma tarihi bilinmiyor"
       },
       "backupStatus": {
         "healthy": "Sağlıklı",
@@ -446,8 +446,8 @@
         "critical": "Açık kritik",
         "expiringExceptions": "Sonraki dönemde sona eren istisnalar",
         "high": "Açık yüksek",
-        "highEpss": "Sömürülme olasılığı yüksek",
-        "knownExploited": "Etkin olarak sömürülen (KEV)",
+        "highEpss": "İstismar edilme olasılığı yüksek",
+        "knownExploited": "Etkin olarak istismar edilen (KEV)",
         "notMeasured": "Yok"
       },
       "reportTypes": {
@@ -463,7 +463,7 @@
         "performance": "Performans Raporu",
         "security_compliance_posture": "Güvenlik ve Uyumluluk Duruşu",
         "software_inventory": "Yazılım Envanteri",
-        "threat_detection_review": "Tehdit Tespiti İncelemesi",
+        "threat_detection_review": "Tehdit Algılama İncelemesi",
         "endpoint_management_review": "Uç Nokta Yönetimi İncelemesi",
         "ticket_sla_attainment": "Bilet SLA Başarımı",
         "technician_time_billability": "Teknisyen Zamanı ve Faturalandırılabilirlik",
@@ -471,7 +471,7 @@
         "ai_usage_by_client": "Müşteri Bazında Yapay Zeka Kullanımı",
         "mrr_renewals": "MRR ve Yenilemeler",
         "quote_win_rate": "Teklif kazanma oranı",
-        "client_profitability": "Müşteri karlılığı",
+        "client_profitability": "Müşteri kârlılığı",
         "ticket_sla_performance": "SLA performansı",
         "backup_status": "Yedekleme Durumu"
       },
@@ -479,33 +479,33 @@
         "breezeDevices": "Breeze'in yönettiği cihazlar",
         "carriedIn": "Devreden, hâlâ açık",
         "coverage": "Bu raporun sınırları",
-        "devicesWithAgent": "Tespit aracısı olan yönetilen cihazlar",
-        "devicesWithoutAgent": "Tespit aracısı olmayan yönetilen cihazlar",
+        "devicesWithAgent": "Algılama aracısı olan yönetilen cihazlar",
+        "devicesWithoutAgent": "Algılama aracısı olmayan yönetilen cihazlar",
         "notMeasured": "Yok",
-        "opened": "Bildirilen tespitler",
-        "resolved": "Çözülen tespitler"
+        "opened": "Bildirilen algılamalar",
+        "resolved": "Çözülen algılamalar"
       },
-      "tryAgain": "Tekrar deneyin",
+      "tryAgain": "Yeniden dene",
       "values": {
         "no": "Hayır",
         "yes": "Evet"
       },
       "viewModes": {
         "chart": "Grafik",
-        "table": "Masa"
+        "table": "Tablo"
       },
       "endpointManagement": {
-        "breezeWithoutIntune": "Kaydı olmayan Breeze cihazları",
+        "breezeWithoutIntune": "Intune'a kayıtlı olmayan Breeze cihazları",
         "dataGaps": "Ölçemediklerimiz",
         "intuneDevices": "Intune'a kayıtlı",
         "intuneWithoutBreezeLink": "Eşleşmemiş Intune kayıtları",
         "noncompliant": "Uyumlu değil",
         "notMeasured": "Yok",
-        "staleEnrolments": "Eskimiş kayıtlar"
+        "staleEnrolments": "Güncel olmayan kayıtlar"
       },
       "slaPerformance": {
         "priority": "Öncelik",
-        "ticketsOpened": "Açılan talepler",
+        "ticketsOpened": "Açılan biletler",
         "firstResponse": "İlk yanıt",
         "resolution": "Çözüm",
         "target": "Hedef",
@@ -548,9 +548,9 @@
         "edit": "Düzenle",
         "generateNow": "Şimdi oluştur"
       },
-      "adhocReport": "Özel Rapor",
+      "adhocReport": "Tek Seferlik Rapor",
       "aiNarrative": {
-        "managedBySchedule": "Yapay zeka programı tarafından yönetiliyor",
+        "managedBySchedule": "Yapay zeka zamanlaması tarafından yönetiliyor",
         "openLatest": "En sonuncuyu aç"
       },
       "createReport": "Rapor Oluştur",
@@ -605,7 +605,7 @@
         "performance": "Performans Raporu",
         "security_compliance_posture": "Güvenlik ve Uyumluluk Duruşu",
         "software_inventory": "Yazılım Envanteri",
-        "threat_detection_review": "Tehdit Tespiti İncelemesi",
+        "threat_detection_review": "Tehdit Algılama İncelemesi",
         "endpoint_management_review": "Uç Nokta Yönetimi İncelemesi",
         "ticket_sla_attainment": "Bilet SLA Başarımı",
         "technician_time_billability": "Teknisyen Zamanı ve Faturalandırılabilirlik",
@@ -613,15 +613,15 @@
         "ai_usage_by_client": "Müşteri Bazında Yapay Zeka Kullanımı",
         "mrr_renewals": "MRR ve Yenilemeler",
         "quote_win_rate": "Teklif kazanma oranı",
-        "client_profitability": "Müşteri karlılığı",
+        "client_profitability": "Müşteri kârlılığı",
         "ticket_sla_performance": "SLA performansı",
         "backup_status": "Yedekleme Durumu"
       },
       "runsTable": {
         "actions": "Eylemler",
-        "completed": "Tamamlandı",
-        "report": "Rapor Et",
-        "started": "Başlatıldı",
+        "completed": "Tamamlanma",
+        "report": "Rapor",
+        "started": "Başlangıç",
         "status": "Durum",
         "organization": "Kuruluş"
       },
@@ -639,10 +639,10 @@
       },
       "table": {
         "actions": "Eylemler",
-        "format": "Biçimi",
-        "lastGenerated": "Son Oluşturulan",
-        "name": "İsim",
-        "schedule": "Program",
+        "format": "Biçim",
+        "lastGenerated": "Son Oluşturulma",
+        "name": "Ad",
+        "schedule": "Zamanlama",
         "type": "Tür",
         "covers": "Kapsam"
       },
@@ -652,7 +652,7 @@
       },
       "templates": "Şablonlar",
       "title": "Raporlar",
-      "tryAgain": "Tekrar deneyin",
+      "tryAgain": "Yeniden dene",
       "unknownReport": "Bilinmeyen Rapor",
       "partnerWideIncomplete": "Tüm kuruluşları kapsayan bazı raporlar yüklenemedi, bu nedenle bu liste eksik olabilir. Tüm raporları görmek için Tüm kuruluşlar görünümüne geçin.",
       "covers": {
@@ -738,10 +738,10 @@
         "alerts": {
           "alert_id": "Uyarı Kimliği",
           "device": "Cihaz",
-          "duration_minutes": "Süre (dak)",
-          "resolved_at": "Çözümlenme tarihi:",
+          "duration_minutes": "Süre (dk)",
+          "resolved_at": "Çözülme zamanı",
           "rule": "Kural",
-          "severity": "Önem",
+          "severity": "Önem derecesi",
           "source": "Kaynak",
           "status": "Durum",
           "triggered_at": "Tetiklenme zamanı"
@@ -765,20 +765,20 @@
           "owner": "Sahip",
           "patch_level": "Yama düzeyi",
           "product_number": "Ürün Numarası",
-          "serial": "Seri",
-          "site": "Sitesi",
+          "serial": "Seri numarası",
+          "site": "Site",
           "status": "Durum"
         },
         "patches": {
-          "approved_at": "Onaylanma tarihi:",
+          "approved_at": "Onaylanma zamanı",
           "device_count": "Cihazlar",
           "missing_count": "Eksik",
           "patch_id": "Yama Kimliği",
           "release_date": "Yayın tarihi",
-          "severity": "Önem",
+          "severity": "Önem derecesi",
           "status": "Durum",
           "title": "Başlık",
-          "vendor": "Satıcı"
+          "vendor": "Üretici"
         }
       },
       "fieldsShared": {
@@ -798,7 +798,7 @@
         "storedScope": "Bu rapor, sizin görebildiğiniz sitelerle aynı olmayan kendi siteleriyle kaydedildi; önizleme kayıtlı siteleri kullanır."
       },
       "placeholders": {
-        "email": "isim@şirket.com",
+        "email": "ad@sirket.com",
         "reportName": "Aylık Güvenliğe Genel Bakış"
       },
       "recipients": {
@@ -833,7 +833,7 @@
         },
         "compliance": {
           "label": "Uyumluluk",
-          "description": "Son 7 günde iletişim kuran cihazlar. Hiçbir politika denetlenmez."
+          "description": "Son 7 günde iletişim kuran cihazlar. Hiçbir politika kontrol edilmez."
         },
         "performance": {
           "label": "Performans",
@@ -842,14 +842,14 @@
       },
       "runTime": "Çalıştırma zamanı",
       "runTimeZone": {
-        "org": "Çalışma saati kuruluşun saat dilimindedir. Kuruluşun saat dilimi yoksa şirketinizinki, o da yoksa UTC geçerlidir.",
-        "series": "Çalışma saati her kuruluşun kendi saat dilimindedir. Kuruluşun saat dilimi yoksa şirketinizinki, o da yoksa UTC geçerlidir.",
-        "partner": "Çalışma saati şirketinizin saat dilimindedir. Şirketinizin saat dilimi yoksa UTC geçerlidir."
+        "org": "Çalıştırma zamanı kuruluşun saat dilimindedir. Kuruluşun saat dilimi yoksa şirketinizinki, o da yoksa UTC geçerlidir.",
+        "series": "Çalıştırma zamanı her kuruluşun kendi saat dilimindedir. Kuruluşun saat dilimi yoksa şirketinizinki, o da yoksa UTC geçerlidir.",
+        "partner": "Çalıştırma zamanı şirketinizin saat dilimindedir. Şirketinizin saat dilimi yoksa UTC geçerlidir."
       },
       "storedTime": "Kayıtlı değer: \"{{value}}\". Siz bir saat belirleyene kadar rapor 09:00'da çalışır.",
-      "schedule": "Program",
+      "schedule": "Zamanlama",
       "scheduleDetail": {
-        "day": "Gün {{date}}",
+        "day": "Ayın {{date}}. günü",
         "everyDay": "Her gün"
       },
       "scheduleOptions": {
@@ -869,7 +869,7 @@
       "sections": {
         "delivery": {
           "description": "Sıklığı, biçimi ve alıcıları ayarlayın.",
-          "title": "Program ve teslimat"
+          "title": "Zamanlama ve teslimat"
         },
         "reportDetails": {
           "description": "Rapora bir ad verin.",
@@ -896,7 +896,7 @@
       },
       "deviceScope": {
         "description": "Bu raporu bir veya daha fazla cihaz grubunun üyeleriyle sınırlayın. Raporun diğer filtreleriyle birleşir.",
-        "seriesDescription": "Yalnızca iş ortağı genelindeki cihaz grupları. Her kuruluşun raporu, grubun o kuruluştaki üyelerini kapsar.",
+        "seriesDescription": "Yalnızca iş ortağı çapındaki cihaz grupları. Her kuruluşun raporu, grubun o kuruluştaki üyelerini kapsar.",
         "title": "Cihaz grubu"
       },
       "period": {
@@ -966,7 +966,7 @@
       "copyLimited_one": "Bu kopya yalnızca kayıtlı raporun kapsadığı {{count}} siteyi kapsar.",
       "copyLimited_other": "Bu kopya yalnızca kayıtlı raporun kapsadığı {{count}} siteyi kapsar.",
       "custom": "Özel",
-      "description": "Seçilen şablonlardan başlayın ve yayınlamadan önce ayrıntıları uyarlayın.",
+      "description": "Özenle hazırlanmış şablonlardan başlayın ve yayımlamadan önce ayrıntıları uyarlayın.",
       "errors": {
         "createReport": "Rapor oluşturulamadı",
         "fetchTemplates": "Rapor şablonları getirilemedi",
@@ -977,7 +977,7 @@
         "excel": "Excel",
         "pdf": "PDF"
       },
-      "previewAlt": "{{name}} önizleme",
+      "previewAlt": "{{name}} önizlemesi",
       "reportTypes": {
         "ai_fleet_design": "Filo Tasarımı",
         "ai_org_narrative": "Haftalık Yapay Zeka Operasyon Anlatısı",
@@ -991,7 +991,7 @@
         "performance": "Performans Raporu",
         "security_compliance_posture": "Güvenlik ve Uyumluluk Duruşu",
         "software_inventory": "Yazılım Envanteri",
-        "threat_detection_review": "Tehdit Tespiti İncelemesi",
+        "threat_detection_review": "Tehdit Algılama İncelemesi",
         "endpoint_management_review": "Uç Nokta Yönetimi İncelemesi",
         "ticket_sla_attainment": "Bilet SLA Başarımı",
         "technician_time_billability": "Teknisyen Zamanı ve Faturalandırılabilirlik",
@@ -999,7 +999,7 @@
         "ai_usage_by_client": "Müşteri Bazında Yapay Zeka Kullanımı",
         "mrr_renewals": "MRR ve Yenilemeler",
         "quote_win_rate": "Teklif kazanma oranı",
-        "client_profitability": "Müşteri karlılığı",
+        "client_profitability": "Müşteri kârlılığı",
         "ticket_sla_performance": "SLA performansı",
         "backup_status": "Yedekleme Durumu"
       },
@@ -1010,11 +1010,11 @@
         "weekly": "Haftalık"
       },
       "spec": {
-        "cadence": "Ritim",
+        "cadence": "Sıklık",
         "defaultRange": "Varsayılan aralık",
         "lastFullMonth": "Son tam ay",
         "asOfRunDate": "Çalıştırma tarihi itibarıyla",
-        "format": "Biçimi"
+        "format": "Biçim"
       },
       "syncing": "Şablonlar eşitleniyor...",
       "search": "Şablonlarda ve kayıtlı raporlarda ara",
@@ -1028,10 +1028,10 @@
         },
         "device_health": {
           "description": "Dönemde cihaz başına ortalama ve en yüksek CPU, bellek ve disk kullanımı.",
-          "name": "Cihaz Sağlık Raporu"
+          "name": "Cihaz Sağlığı Raporu"
         },
         "executive_summary": {
-          "description": "Liderliğe yönelik üst düzey KPI'lar, risk duruşu ve stratejik eğilimler.",
+          "description": "Yönetime yönelik üst düzey KPI'lar, risk duruşu ve stratejik eğilimler.",
           "name": "Yönetici Özeti"
         },
         "hardware_lifecycle": {
@@ -1039,7 +1039,7 @@
           "name": "Donanım Yaşam Döngüsü Raporu"
         },
         "vulnerability_management": {
-          "description": "Önem derecesine göre açık bulgular; etkin olarak sömürülenler (KEV) ve EPSS değeri yüksek olanlar ayrıca belirtilir, önce giderilecek yamalanabilir bulgular ve sonraki dönemde süresi dolan kabul edilmiş risk istisnaları listelenir.",
+          "description": "Önem derecesine göre açık bulgular; etkin olarak istismar edilenler (KEV) ve EPSS değeri yüksek olanlar ayrıca belirtilir, önce düzeltilecek yamalanabilir bulgular ve sonraki dönemde süresi dolan kabul edilmiş risk istisnaları listelenir.",
           "name": "Güvenlik Açığı Yönetimi Raporu"
         },
         "identity_access_review": {
@@ -1047,20 +1047,20 @@
           "description": "Bir döneme ait etkileşimli Microsoft 365 oturum açmaları; kimlik envanteri, atıl hesaplar, koşullu erişim durumu ve uzaktan erişim istemcilerinin varlığıyla birlikte — gerçekte kapsanan zaman aralığı raporun kendisinde belirtilir."
         },
         "security_compliance_posture": {
-          "description": "Sigortaya/incelemeye hazır kanıtlar: EDR kapsamı, şifreleme, güvenlik duvarı, yama uygulama, güvenlik açıkları, ayrıcalıklı erişim ve yüzde uygulanan toplamalarla güvenlik entegrasyonları.",
+          "description": "Sigorta başvurusuna/incelemeye hazır kanıtlar: EDR kapsamı, şifreleme, güvenlik duvarı, yama uygulama, güvenlik açıkları, ayrıcalıklı erişim ve güvenlik entegrasyonları; uygulanma yüzdesi özetleriyle birlikte.",
           "name": "Güvenlik ve Uyumluluk Duruşu (Sigorta)"
         },
         "threat_detection_review": {
-          "description": "Bir dönem için elde tutulan tehdit tespitleri; gerçekte kapsanan zaman aralığı raporun kendisinde belirtilir — bağlı olmayan bir kaynak için asla sıfır yazılmaz.",
-          "name": "Tehdit Tespiti İncelemesi"
+          "description": "Bir dönem için elde tutulan tehdit algılamaları; gerçekte kapsanan zaman aralığı raporun kendisinde belirtilir — bağlı olmayan bir kaynak için asla sıfır yazılmaz.",
+          "name": "Tehdit Algılama İncelemesi"
         },
         "endpoint_management_review": {
-          "description": "Microsoft Intune kanıtı: kayıt kapsamı, 30 günlük eğilimle uyumluluk dağılımı, eskimiş kayıtlar ve lisans koltukları; her eşitlemenin güncelliği belirtilir.",
+          "description": "Microsoft Intune kanıtı: kayıt kapsamı, 30 günlük eğilimle uyumluluk dağılımı, güncel olmayan kayıtlar ve lisans hakları; her eşitlemenin güncelliği belirtilir.",
           "name": "Intune Uç Nokta Yönetimi İncelemesi"
         },
         "ticket_sla_attainment": {
           "name": "Bilet SLA Başarımı",
-          "description": "Dönem için yanıt ve çözüm başarımı, ihlal damgalarından okunmak yerine bilet zaman damgalarından yeniden hesaplanır — böylece geç ama sonunda yanıtlanan bir bilet yine de kaçırılmış sayılır. Kuruma, önceliğe, teknisyene veya kategoriye göre gruplandırılır."
+          "description": "Dönem için yanıt ve çözüm başarımı, ihlal damgalarından okunmak yerine bilet zaman damgalarından yeniden hesaplanır — böylece geç ama sonunda yanıtlanan bir bilet yine de kaçırılmış sayılır. Kuruluşa, önceliğe, teknisyene veya kategoriye göre gruplandırılır."
         },
         "technician_time_billability": {
           "name": "Teknisyen Zamanı ve Faturalandırılabilirlik",
@@ -1072,11 +1072,11 @@
         },
         "ai_usage_by_client": {
           "name": "Müşteri Bazında Yapay Zeka Kullanımı",
-          "description": "Dönem için müşteri başına platform yapay zeka kullanımı: istek sayısı, token, Breeze maliyeti, müşterinin faturalandırma profiline göre tahsil edilecek tutar ve halihazırda faturalanan kısım. Kapsama dahil kullanım ve fiyatı olmayan modeller ayrı gösterilir, asla karıştırılmaz."
+          "description": "Dönem için müşteri başına platform yapay zeka kullanımı: istek sayısı, belirteç sayısı, Breeze maliyeti, müşterinin faturalandırma profiline göre tahsil edilecek tutar ve halihazırda faturalanan kısım. Kapsama dahil kullanım ve fiyatı olmayan modeller ayrı gösterilir, asla karıştırılmaz."
         },
         "mrr_renewals": {
           "name": "MRR ve Yenilemeler",
-          "description": "Etkin sözleşmelerden aylık ve yıllık yinelenen gelir; rapor çalıştırıldığı gün ölçülür. Seçilen ufuk içinde yenilenen sözleşmeler ve yinelenen olarak gerçekten faturalanan tutar da yer alır. Para birimi başına bir toplam kümesi, dönüştürme yapılmaz."
+          "description": "Etkin sözleşmelerden aylık ve yıllık yinelenen gelir; raporun çalıştırıldığı gün ölçülür. Seçilen süre içinde yenilenen sözleşmeler ve yinelenen olarak gerçekten faturalanan tutar da yer alır. Para birimi başına bir toplam kümesi, dönüştürme yapılmaz."
         },
         "quote_win_rate": {
           "name": "Teklif kazanma oranı",
@@ -1087,7 +1087,7 @@
           "description": "Müşteriye hazır, önceliğe göre SLA karşısında yanıt ve çözüm süreleri ile ihlaller."
         },
         "client_profitability": {
-          "name": "Müşteri karlılığı",
+          "name": "Müşteri kârlılığı",
           "description": "Dönem için müşteri başına faturalanan gelir; kaynağa göre (yinelenen, iş gücü, ürünler, yapay zeka, diğer), bunlara karşılık kaydedilen saatler ve tek bir ortak saatlik ücretten isteğe bağlı iş gücü maliyeti tahmini ile. Bu ücreti kullanan rakamlar tahmin olarak etiketlenir. Para birimi başına bir toplam kümesi, asla dönüştürülmez."
         },
         "backup_status": {
@@ -1097,7 +1097,7 @@
       },
       "title": "Rapor Şablonları",
       "useTemplate": "Şablonu kullan",
-      "useTemplateTitle": "{{name}} kullanın",
+      "useTemplateTitle": "{{name}} şablonunu kullan",
       "savedReport": "Kayıtlı rapor",
       "linkGone": "Bu bağlantıdaki şablon açılamadı. Silinmiş, başka bir kuruluşa ait veya sizin için kullanılamıyor olabilir.",
       "groups": {
@@ -1117,27 +1117,27 @@
     },
     "threatDetectionOptions": {
       "cancel": "İptal",
-      "coverageNote": "Rapor, gerçekte kapsadığı zaman aralığını yazar. Tespit kaynağı dönemin bir bölümünde bağlı değilse, sıfır bildirmek yerine bunu açıkça belirtir.",
+      "coverageNote": "Rapor, gerçekte kapsadığı zaman aralığını yazar. Algılama kaynağı dönemin bir bölümünde bağlı değilse, sıfır bildirmek yerine bunu açıkça belirtir.",
       "createReport": "Rapor oluştur",
-      "includeCarriedIn": "Devreden tespitleri dahil et",
-      "includeCarriedInHelp": "Bu dönemden önce açılmış ve hâlâ çözülmemiş tespitler, dönemin kendi tespitleriyle birlikte listelenir.",
-      "topIncidents": "En fazla listele (tespit)",
-      "topIncidentsHelp": "Yoğun bir ayın yüz sayfalık PDF üretmemesi için tespit tablosunu sınırlar. Rapor, sessizce kesmek yerine kaç tanesinin dışarıda bırakıldığını belirtir."
+      "includeCarriedIn": "Devreden algılamaları dahil et",
+      "includeCarriedInHelp": "Bu dönemden önce açılmış ve hâlâ çözülmemiş algılamalar, dönemin kendi algılamalarıyla birlikte listelenir.",
+      "topIncidents": "Listelenecek en fazla algılama sayısı",
+      "topIncidentsHelp": "Yoğun bir ayın yüz sayfalık PDF üretmemesi için algılama tablosunu sınırlar. Rapor, sessizce kesmek yerine kaç tanesinin dışarıda bırakıldığını belirtir."
     },
     "endpointManagementOptions": {
-      "cancel": "Vazgeç",
+      "cancel": "İptal",
       "createReport": "Rapor oluştur",
-      "includeLicences": "Lisans koltuklarını dahil et",
-      "includeLicencesHelp": "Her Microsoft 365 ürünü için kullanılan koltukları satın alınan koltuklarla karşılaştırarak gösterir.",
-      "staleEnrolmentDays": "Şu kadar gündür sessiz kayıtları işaretle (gün)",
-      "staleEnrolmentDaysHelp": "Bu kadar gündür Intune ile iletişim kurmayan bir cihaz eskimiş kayıt sayılır. Ölçüt, rapor dönemi değil Intune eşitleme sıklığıdır.",
+      "includeLicences": "Lisans haklarını dahil et",
+      "includeLicencesHelp": "Her Microsoft 365 ürünü için kullanılan lisans haklarını satın alınanlarla karşılaştırarak gösterir.",
+      "staleEnrolmentDays": "Şu kadar gündür iletişim kurmayan kayıtları işaretle (gün)",
+      "staleEnrolmentDaysHelp": "Bu kadar gündür Intune ile iletişim kurmayan bir cihazın kaydı güncel değil sayılır. Ölçüt, rapor dönemi değil Intune eşitleme sıklığıdır.",
       "trendDays": "Uyumluluk eğilimi penceresi (gün)",
       "trendDaysHelp": "Günlük uyumluluk eğiliminin Microsoft 365 durum özetlerinde ne kadar geriye gittiği."
     },
     "identityAccessOptions": {
       "cancel": "İptal",
       "createReport": "Rapor oluştur",
-      "orgWideNote": "Bu rapor kuruluşun tamamını kapsar. Microsoft 365 kimlik verisinde lokasyon boyutu yoktur; bu nedenle belirli lokasyonlara daraltılamaz ve yalnızca belirli lokasyonlara yetkili bir hesap bu raporu hiç üretemez.",
+      "orgWideNote": "Bu rapor kuruluşun tamamını kapsar. Microsoft 365 kimlik verisinde site boyutu yoktur; bu nedenle belirli sitelere daraltılamaz ve yalnızca belirli sitelere yetkili bir hesap bu raporu hiç üretemez.",
       "dormantDays": "Hesabı atıl say (gün)",
       "dormantDaysHelp": "Bu kadar gün içinde kayıtlı başarılı oturum açması bulunmayan etkin hesaplar listelenir. Hiç oturum açarken görülmemiş bir hesap “hiç gözlenmedi” olarak geçer; bu, uzun bir aradan farklıdır.",
       "homeCountries": "Beklenen oturum açma ülkeleri (ISO kodları)",
@@ -1164,7 +1164,7 @@
       }
     },
     "ticketSlaOptions": {
-      "approximationNote": "Uyum, ihlal işaretlerinden okunmak yerine talep zaman damgalarından yeniden hesaplanır; bu nedenle geç yanıtlanan bir talep yine ihlal sayılır. Duraklatma süresi toplam olarak saklanır, bu yüzden ilk yanıttan sonraki duraklamalar yanıt uyumunu biraz olduğundan iyi gösterir.",
+      "approximationNote": "Başarım, ihlal işaretlerinden okunmak yerine bilet zaman damgalarından yeniden hesaplanır; bu nedenle geç yanıtlanan bir bilet yine ihlal sayılır. Duraklatma süresi toplam olarak saklanır, bu yüzden ilk yanıttan sonraki duraklamalar yanıt başarımını biraz olduğundan iyi gösterir.",
       "groupBy": "Gruplama ölçütü",
       "groupByAutomatic": "Otomatik: tüm kuruluşlar için kuruluşa, tek bir kuruluş için önceliğe göre",
       "groupByValues": {
@@ -1173,9 +1173,9 @@
         "technician": "Teknisyen (mevcut atanan)",
         "category": "Kategori"
       },
-      "technicianNote": "Talepler mevcut atanan kişiye göre gruplanır. Yeniden atama geçmişi tutulmaz; bu nedenle yanıt veren teknisyen olmayabilir.",
-      "includeNoSla": "SLA hedefi olmayan talepleri listele",
-      "includeNoSlaHelp": "SLA hedefi olmayan talepler her zaman ayrı sayılır ve uyumu asla etkilemez. Bu seçenek yalnızca ayrıntı satırlarında görünüp görünmeyeceklerini belirler.",
+      "technicianNote": "Biletler mevcut atanan kişiye göre gruplanır. Yeniden atama geçmişi tutulmaz; bu nedenle bu kişi yanıt veren teknisyen olmayabilir.",
+      "includeNoSla": "SLA hedefi olmayan biletleri listele",
+      "includeNoSlaHelp": "SLA hedefi olmayan biletler her zaman ayrı sayılır ve başarımı asla etkilemez. Bu seçenek yalnızca ayrıntı satırlarında görünüp görünmeyeceklerini belirler.",
       "cancel": "İptal",
       "createReport": "Rapor oluştur"
     },
@@ -1186,7 +1186,7 @@
         "organization": "Kuruluş",
         "work_type": "İş türü"
       },
-      "orgAxisNote": "Bir kuruluşa bağlı olmayan zaman kayıtları kendi \"Kuruluş yok\" satırında görünür. Tek bir kuruluşa ait rapor yalnızca o kuruluşun taleplerine girilen süreyi görür.",
+      "orgAxisNote": "Bir kuruluşa bağlı olmayan zaman kayıtları kendi \"Kuruluş yok\" satırında görünür. Tek bir kuruluşa ait rapor yalnızca o kuruluşun biletlerine girilen süreyi görür.",
       "capacityHours": "Teknisyen başına haftalık kapasite (saat)",
       "capacityHoursHelp": "Kullanım oranı her teknisyen için aynı kapasiteyi varsayar ve iş günlerine orantılar. İzinler ve yarı zamanlı çalışma hesaba katılmaz.",
       "cancel": "İptal",
@@ -1221,7 +1221,7 @@
     },
     "mrrRenewalsOptions": {
       "runTimeNote": "Bu rapor her zaman çalıştırıldığı gün ölçülür. Ayarlanacak bir dönem ya da referans tarihi yoktur.",
-      "groupBy": "Gruplandırma",
+      "groupBy": "Gruplama ölçütü",
       "groupByValues": {
         "organization": "Kuruluş",
         "contract": "Sözleşme"
@@ -1233,7 +1233,7 @@
       "createReport": "Rapor oluştur"
     },
     "quoteWinRateOptions": {
-      "groupBy": "Gruplandırma",
+      "groupBy": "Gruplama ölçütü",
       "groupByAutomatic": "Otomatik: tüm kuruluşlar için kuruluşa göre, tek bir kuruluş için yazara göre",
       "groupByValues": {
         "organization": "Kuruluş",
@@ -1245,13 +1245,13 @@
       "createReport": "Rapor oluştur"
     },
     "ticketSlaPerformanceOptions": {
-      "includeSubjects": "Talep konularını dahil et",
-      "includeSubjectsHelp": "Teslim edilen raporlar bu kuruluşun tüm portal kullanıcılarına görünür. Her kullanıcı her talebin konusunu göremeyecekse kapalı bırakın.",
+      "includeSubjects": "Bilet konularını dahil et",
+      "includeSubjectsHelp": "Teslim edilen raporlar bu kuruluşun tüm portal kullanıcılarına görünür. Her kullanıcının her biletin konusunu görmesi uygun değilse kapalı bırakın.",
       "cancel": "İptal",
       "createReport": "Rapor oluştur"
     },
     "clientProfitabilityOptions": {
-      "groupBy": "Gruplandırma",
+      "groupBy": "Gruplama ölçütü",
       "groupByDefault": "Raporun kapsamına göre varsayılan",
       "groupByValues": {
         "organization": "Kuruluş",
@@ -1451,7 +1451,7 @@
         "recipients": {
           "title": "Bu kuruluşun alıcıları",
           "description": "Çok kuruluşlu raporun kuralına ek olarak bu kuruluşun kopyasını kimin alacağını seçin.",
-          "default": "Kuralı izle",
+          "default": "Kurala uy",
           "add": "Her zaman gönder",
           "remove": "Asla gönderme",
           "byRule": "Kuralla dahil",
@@ -1486,7 +1486,7 @@
         "seriesNotFound": "Bu çok kuruluşlu rapor artık yok.",
         "seriesWriteDenied": "Çok kuruluşlu raporları yalnızca tüm kuruluşlara erişimi olan iş ortağı kullanıcıları değiştirebilir.",
         "seriesTargetOrgInaccessible": "Seçilen kuruluşlardan biri sizin için kullanılamıyor.",
-        "seriesTargetOrgHidden": "Quick Support ve atanmamış cihazların bekleme kuruluşu çok kuruluşlu bir rapora dahil edilemez.",
+        "seriesTargetOrgHidden": "Hızlı Destek ve atanmamış cihazların bekleme kuruluşu çok kuruluşlu bir rapora dahil edilemez.",
         "reportNotSeriesChild": "Bu rapor artık bir çok kuruluşlu raporun parçası değil.",
         "recipientModeRequiresSeries": "\"Asla gönderme\" yalnızca çok kuruluşlu raporun bir kopyası için geçerlidir.",
         "recipientsNeedExportAndMfa": "Raporları alıcılara göndermek için dışa aktarma izni ve çok faktörlü oturum açma gerekir.",

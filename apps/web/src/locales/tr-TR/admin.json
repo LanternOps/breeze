@@ -1,17 +1,17 @@
 {
   "admin": {
     "accountDeletionRequestDetail": {
-      "back": "Silme isteklerine geri dön",
+      "back": "Silme taleplerine geri dön",
       "object": "hesap silme talebi",
       "toast": {
         "actionFailed": "İşlem başarısız oldu",
-        "approved": "İstek onaylandı ve işlenmek üzere sıraya alındı.",
-        "rejected": "İstek reddedildi. Kullanıcıya bilgi verildi.",
+        "approved": "Talep onaylandı ve işlenmek üzere sıraya alındı.",
+        "rejected": "Talep reddedildi. Kullanıcıya bilgi verildi.",
         "notWaiting": "Kararınız kaydedilmedi: bu talep artık bir karar beklemiyor. Durum: {{status}}.",
         "gone": "Kararınız kaydedilmedi: bu talep artık mevcut değil."
       },
       "unauthorized": {
-        "description": "Bu isteği inceleme izniniz yok."
+        "description": "Bu talebi inceleme izniniz yok."
       },
       "header": {
         "title": "Hesap silme talebi",
@@ -21,14 +21,14 @@
         "title": "Talep eden kullanıcı",
         "name": "Ad",
         "email": "E-posta",
-        "joined": "Katıldım",
+        "joined": "Katılma tarihi",
         "userId": "Kullanıcı Kimliği"
       },
       "request": {
-        "title": "Ayrıntıları isteyin",
-        "requested": "İstendi",
-        "processBy": "İşlemi yapan:",
-        "processed": "İşlendi",
+        "title": "Talep ayrıntıları",
+        "requested": "Talep tarihi",
+        "processBy": "En geç işlenme tarihi",
+        "processed": "İşlenme tarihi",
         "reasonFromUser": "Kullanıcının nedeni",
         "noReasonGiven": "Neden belirtilmedi",
         "adminNote": "Yönetici notu"
@@ -41,14 +41,14 @@
       },
       "actions": {
         "reject": "Reddet",
-        "approveAndQueue": "Onaylayın ve işlenmek üzere sıraya alın",
+        "approveAndQueue": "Onayla ve işlenmek üzere sıraya al",
         "noUser": "Bu talebin kullanıcısı artık mevcut değil."
       },
       "processedNotice": {
         "processing": "Onaylandı ve işlenmek üzere sıraya alındı.",
         "cancelled": "Reddedildi. Kullanıcı bilgilendirildi.",
         "completed": "Tamamlandı.",
-        "processed": "İşlendi {{time}}."
+        "processed": "{{time}} tarihinde işlendi."
       },
       "confirm": {
         "approveTitle": "Silme işlemi onaylansın mı?",
