@@ -3301,20 +3301,25 @@ func (h *Heartbeat) DrainAndWait(ctx context.Context) {
 	}
 }
 
+// StopTimeout bounds the waits in Stop. The stage it runs in has the same
+// (agent/internal/agentapp/shutdown_budget.go).
+const StopTimeout = 5 * time.Second
+
 func (h *Heartbeat) Stop() {
 	h.stopOnce.Do(func() {
 		if h.pamUnableStop != nil {
 			close(h.pamUnableStop)
 		}
+		shutdownTimeout := h.shutdownTimeout
+		if shutdownTimeout <= 0 {
+			shutdownTimeout = StopTimeout
+		}
+		stageEnd := time.Now().Add(shutdownTimeout)
 		h.stopHardwareHealth()
 		h.stopTimeSync()
 		h.stopWorkloads()
 		h.stopWake()
 		h.stopHpWarrantyObserve()
-		shutdownTimeout := h.shutdownTimeout
-		if shutdownTimeout <= 0 {
-			shutdownTimeout = 5 * time.Second
-		}
 		ctx, cancel := context.WithTimeout(context.Background(), shutdownTimeout)
 		defer cancel()
 
@@ -3365,7 +3370,7 @@ func (h *Heartbeat) Stop() {
 		}
 
 		if h.sessionBroker != nil {
-			h.sessionBroker.StopBackupHelper()
+			h.sessionBroker.StopBackupHelperBefore(stageEnd)
 		}
 		if h.closeSessionBroker != nil {
 			h.closeSessionBroker()

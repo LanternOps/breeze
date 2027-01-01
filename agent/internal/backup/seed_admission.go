@@ -22,6 +22,7 @@ type seedAdmission struct {
 	mu                  sync.Mutex
 	started             time.Time
 	admitted, dedicated bool
+	shared              bool // other files took a part of this session
 
 	priorRate, transferred, largeRate float64
 	deferred, skipped, skipReason     string
@@ -135,18 +136,33 @@ func (a *seedAdmission) observe(size int64, elapsed time.Duration) {
 // each file as max(size / byteRate, per-file worker cost / concurrency).
 // Active seconds / committed files already includes that division.
 func (a *seedAdmission) cost(size int64) float64 {
-	var seconds float64
-	rate := a.rate()
-	if size > uploadStagedBytesBudget && a.largeRate > 0 {
-		rate = a.largeRate
-	}
-	if rate > 0 {
-		seconds = float64(max(size, 0)) / rate
-	}
+	seconds := a.transfer(size)
 	if a.files > 0 {
 		seconds = max(seconds, a.elapsed.Seconds()/float64(a.files))
 	}
 	return seconds
+}
+
+// transfer is the time for the bytes alone, 0 before a rate is known.
+func (a *seedAdmission) transfer(size int64) float64 {
+	rate := a.rate()
+	if size > uploadStagedBytesBudget && a.largeRate > 0 {
+		rate = a.largeRate
+	}
+	if rate <= 0 {
+		return 0
+	}
+	return float64(max(size, 0)) / rate
+}
+
+// tooShort reports whether the bytes alone, with those in flight, need all the
+// time that is left. An average time per file says nothing about a large one.
+func (a *seedAdmission) tooShort(size int64) bool {
+	need := a.transfer(size)
+	for _, n := range a.inFlight {
+		need += a.transfer(n)
+	}
+	return need >= a.deadline().Sub(a.now()).Seconds()
 }
 
 func (a *seedAdmission) launch(size int64) {
@@ -251,11 +267,8 @@ func (a *seedAdmission) decide(size int64, check, deferred bool) string {
 	dedicated := !check && !a.admitted && (deferred || a.needsDedicated(size, now))
 	if dedicated {
 		a.dedicatedStart = now
-		a.dedicatedBudget = session.Sub(now)
-		a.fullSession = a.window.IsZero() || !a.window.Before(session)
-		if !a.window.IsZero() {
-			a.dedicatedBudget = min(a.dedicatedBudget, a.window.Sub(now))
-		}
+		a.dedicatedBudget = a.allowance(now, session)
+		a.fullSession = !a.shared && (a.window.IsZero() || !a.window.Before(session))
 	} else if !a.autoSlice && (a.rate() > 0 || a.files > 0) {
 		// Only an open series can skip ahead on an estimate. For an
 		// incremental, slow samples and in-flight charges cannot prove
@@ -279,6 +292,33 @@ func (a *seedAdmission) decide(size int64, check, deferred bool) string {
 		a.dedicated = dedicated
 	}
 	return ""
+}
+
+// allowance is the time for a file that gets the rest of the session.
+func (a *seedAdmission) allowance(now, session time.Time) time.Duration {
+	left := session.Sub(now)
+	if !a.window.IsZero() {
+		left = min(left, a.window.Sub(now))
+	}
+	return left
+}
+
+func (a *seedAdmission) available() time.Duration {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	now := a.now()
+	_, session := a.limits(now)
+	return a.allowance(now, session)
+}
+
+// beginAlone is for a file at the end of a slice, with nothing else in flight
+// and nothing after it. It may take the rest of the session, like the first
+// file of a slice. What is left then proves nothing about a full session.
+func (a *seedAdmission) beginAlone() {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	a.shared = a.shared || a.admitted
+	a.admitted = false
 }
 
 func (a *seedAdmission) finishDedicated() {

@@ -3353,12 +3353,17 @@ func createStreamingSnapshot(ctx context.Context, workspace *fileSpool, pass str
 					}
 				}
 				if !s.done {
+					// The worker may need longer to end than the process has.
+					seed.cutOff(pending[head])
 					return errBackupStopped
 				}
 			}
 		}
 		out := s.outcome
 		if ctx.Err() != nil && (s.kind != slotUpload || out.writerStillActive != nil || out.endRun != nil || out.sourceGone != nil || out.stopped || out.err != nil) {
+			if s.kind == slotUpload && out.stopped {
+				seed.cutOff(pending[head])
+			}
 			return errBackupStopped
 		}
 		file := pending[head]
@@ -3561,7 +3566,7 @@ func createStreamingSnapshot(ctx context.Context, workspace *fileSpool, pass str
 	if slice != nil {
 		decisions.recoveryContext = slice.work
 	}
-	err = decisions.emit(ctx, func(d fileDecision) error {
+	visit := func(d fileDecision) error {
 		file := d.file
 		charge := max(file.size, 0)
 		for auto && slice.dedicated && head < next || next-head >= window || uploadsInFlight >= workers || runEnding || d.kind == slotUpload && stagedBytes > 0 && charge > uploadStagedBytesBudget-stagedBytes {
@@ -3605,7 +3610,7 @@ func createStreamingSnapshot(ctx context.Context, workspace *fileSpool, pass str
 					failedSources = append(failedSources, seedReportPath(journalLookupKey(file)))
 				}
 				if len(errs) < maxUploadFailureDetails {
-					errs = append(errs, fmt.Errorf("outstanding seed file %q", journalLookupKey(file)))
+					errs = append(errs, seed.outstandingError(file))
 				}
 			}
 			if !ok {
@@ -3652,9 +3657,13 @@ func createStreamingSnapshot(ctx context.Context, workspace *fileSpool, pass str
 		}
 		next++
 		return nil
-	})
+	}
+	err = decisions.emit(ctx, visit)
 	if err == nil {
 		err = flush()
+	}
+	if err == nil && slice != nil && !auto {
+		err = seed.uploadHeld(ctx, decisions.planner, visit, flush)
 	}
 	if slice != nil && decisions.recoverer != nil && err != nil {
 		if seedBudgetStop(err) {
@@ -3686,7 +3695,7 @@ func createStreamingSnapshot(ctx context.Context, workspace *fileSpool, pass str
 				slice.reason = "calls"
 			case errors.Is(seed.stop, providers.ErrSeedObjectsLimit):
 				slice.reason = "objects"
-			case slice.interrupted() != "":
+			case slice.interrupted() != "" && (slice.interrupted() != "slice_time" || !seed.allStored()):
 				slice.reason = slice.interrupted()
 				seed.stop = errSliceEnd
 			case slice.reason == "" && slice.skipReason != "":
@@ -3708,6 +3717,7 @@ func createStreamingSnapshot(ctx context.Context, workspace *fileSpool, pass str
 	}
 	if seed != nil && err == nil {
 		drainUploads()
+		seed.pendHeld()
 		// Retire the last file window before metadata lookahead can
 		// charge any of its keys against the publish reserve.
 		if !auto && decisions.planner != nil {
@@ -3733,8 +3743,10 @@ func createStreamingSnapshot(ctx context.Context, workspace *fileSpool, pass str
 							// but references require no more transfer bytes.
 							seed.budgetDeferred++
 						}
-					} else if seed.reconcile == nil || d.kind == slotUpload {
+					} else if seed.reconcile == nil {
 						seed.pending(d.file)
+					} else if d.kind == slotUpload {
+						return seed.unvisited(d.file)
 					}
 				}
 				return nil
@@ -3778,6 +3790,14 @@ func createStreamingSnapshot(ctx context.Context, workspace *fileSpool, pass str
 		}
 	}
 	if !ordinary && err == nil {
+		if slice != nil {
+			if err := seed.keepMoving(ctx, decisions); err != nil {
+				if auto {
+					err = errors.Join(errTrialUnavailable, err)
+				}
+				return nil, err
+			}
+		}
 		snapshot.Junctions = options.junctions
 		ended := snapshot.Timestamp
 		if slice != nil {

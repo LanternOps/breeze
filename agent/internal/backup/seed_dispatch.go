@@ -206,10 +206,21 @@ func seedReportPath(key string) string {
 
 func (c *seedCheckpoint) outstanding(file backupFile, reason string) error {
 	key := journalLookupKey(file)
+	prior, err := c.crashes.lookup(key)
+	if err != nil {
+		return err
+	}
+	if prior.LongestWindow > 0 {
+		if c.named == nil {
+			c.named = map[string]bool{}
+		}
+		c.named[key] = true
+	}
 	if err := c.crashes.record(key, reason); err != nil {
 		return err
 	}
 	c.outstandingCount++
+	c.outstandingWhy = reason
 	if len(c.coverage.Outstanding) < coverageSampleLimit {
 		c.coverage.Outstanding = append(c.coverage.Outstanding, SeedOutstanding{Path: seedReportPath(key), Reason: reason})
 	}
@@ -242,15 +253,26 @@ func (d *seedDispatch) canLookAhead() bool {
 	return false
 }
 
-func (c *seedCheckpoint) uploadReason(key string) (string, error) {
-	reason, err := c.crashes.reason(key)
+// uploadVerdict is why a file is not uploaded in this series, or whether it
+// was put off.
+func (c *seedCheckpoint) uploadVerdict(key string) (reason string, putOff bool, err error) {
+	item, err := c.crashes.lookup(key)
 	// A storage-side permission error or missing directory must never retire
 	// source files for the remainder of a series.
 	// Retry unreadable files against the fresh view at reconciliation.
-	if c.reconcile != nil && reason == "unreadable" {
-		return "", err
+	if c.reconcile != nil && item.Reason == "unreadable" {
+		item.Reason = ""
 	}
-	return reason, err
+	return item.Reason, item.Reason == "" && item.putOff(), err
+}
+
+func (c *seedCheckpoint) outstandingError(file backupFile) error {
+	why := map[string]string{
+		"set_aside_after_crashes": "the backup was interrupted repeatedly while this file was being uploaded",
+		"too_large_for_session":   "it takes longer to upload than one run allows",
+		"unreadable":              "it could not be read or uploaded",
+	}[c.outstandingWhy]
+	return fmt.Errorf("%s was left out: %s", seedReportPath(journalLookupKey(file)), why)
 }
 
 func (c *seedCheckpoint) selectFile(d fileDecision) (bool, error) {
@@ -289,12 +311,15 @@ func (c *seedCheckpoint) selectFile(d fileDecision) (bool, error) {
 		}
 		return true, nil
 	}
-	reason, err := c.uploadReason(key)
+	reason, putOff, err := c.uploadVerdict(key)
 	if err != nil {
 		return false, err
 	}
 	if reason != "" {
 		return false, c.outstanding(f, reason)
+	}
+	if putOff && !c.lastTries && key != c.lead {
+		return false, c.hold(d)
 	}
 	if key == run.skipped && key == run.deferred {
 		if run.admitted {
@@ -304,11 +329,18 @@ func (c *seedCheckpoint) selectFile(d fileDecision) (bool, error) {
 		}
 		run.skipped = ""
 	}
-	switch why := run.decide(f.size, false, key == run.deferred); why {
+	// A last try starts even if the time looks too short. A file that takes
+	// the helper down does it there, after everything else is stored.
+	switch why := run.decide(f.size, false, key == run.deferred || c.lastTries); why {
 	case "too_large_for_session":
 		return false, c.outstanding(f, why)
 	case "":
 	case "slice_time", "session_time":
+		if late, err := c.missedTurn(f); err != nil {
+			return false, err
+		} else if late {
+			return false, c.hold(d)
+		}
 		if run.skipped == "" {
 			run.skipped, run.skipReason = key, why
 		}
@@ -334,7 +366,12 @@ func (c *seedCheckpoint) settle(f backupFile, out fileUploadOutcome) error {
 	if run.dedicated {
 		defer run.finishDedicated()
 	}
+	leads := c.lead != "" && journalLookupKey(f) == c.lead
 	if out.committed() {
+		c.lastStored = c.lastTries || leads
+		if !c.lastStored {
+			return c.crashes.forget(journalLookupKey(f))
+		}
 		return nil
 	}
 	// Ordinary workers mark a cancelled request as stopped. An independent
@@ -344,14 +381,23 @@ func (c *seedCheckpoint) settle(f backupFile, out fileUploadOutcome) error {
 	}
 	if reason := run.interrupted(); reason != "" && (out.stopped || run.work.Err() != nil) && out.writerStillActive == nil && out.sourceGone == nil && out.endRun == nil {
 		run.reason = reason
-		c.deferFile(f)
-		if run.dedicated {
-			if reason != "stop_requested" && run.now().Sub(run.dedicatedStart) >= run.dedicatedBudget {
-				return c.exhaustedAllowance(f)
+		stopped := reason == "stop_requested"
+		if run.dedicated && !stopped && run.now().Sub(run.dedicatedStart) >= run.dedicatedBudget ||
+			run.dedicated && stopped && c.reconcile != nil && (c.lastTries || leads) {
+			before := c.outstandingCount
+			if err := c.exhaustedAllowance(f, stopped); err != nil {
+				return err
 			}
-			run.skipped = journalLookupKey(f)
+			// A file that is given up is no work for the next slice. The end
+			// of the allowance keeps this one from closing the series.
+			if run.autoSlice || c.outstandingCount == before {
+				c.deferFile(f)
+			}
+			return nil
 		}
-		if reason != "stop_requested" && run.skipped == "" {
+		c.deferFile(f)
+		// One that went first lets the others go first in the next slice.
+		if !leads && (run.dedicated || !stopped && run.skipped == "") {
 			run.skipped = journalLookupKey(f)
 		}
 		if reason == "hard_stop" && run.rate() == 0 && f.size > 0 {
@@ -401,9 +447,16 @@ func (c *seedCheckpoint) settle(f backupFile, out fileUploadOutcome) error {
 // A full session settles the file immediately. Shorter window or slice
 // limits count only after the entire allowance was used. Three such attempts
 // settle it, restarting at one if the new allowance exceeds 1.5x the longest.
-func (c *seedCheckpoint) exhaustedAllowance(f backupFile) error {
+// What other files left of a window is no such attempt. It only shows that the
+// file needs longer than that. A clean stop shows the same. It counts as an
+// attempt if the file had about as long as ever before, so a planned restart
+// at the same hour ends this, and one early stop costs nothing.
+func (c *seedCheckpoint) exhaustedAllowance(f backupFile, stopped bool) error {
 	run := c.dispatch
-	if run.fullSession {
+	had := run.dedicatedBudget
+	if stopped {
+		had = max(1, run.now().Sub(run.dedicatedStart))
+	} else if run.fullSession {
 		return c.outstanding(f, "too_large_for_session")
 	}
 	key := journalLookupKey(f)
@@ -411,18 +464,28 @@ func (c *seedCheckpoint) exhaustedAllowance(f backupFile) error {
 	if err != nil {
 		return err
 	}
-	run.skipped = key
-	if run.dedicatedBudget-prior.LongestWindow > prior.LongestWindow/2 {
-		prior.Windows = 0
+	prior = prior.at(f.size)
+	if key != c.lead {
+		run.skipped = key
 	}
-	prior.Windows++
-	if prior.Windows >= 3 {
-		run.skipped = ""
-		return c.outstanding(f, "too_large_for_session")
+	if !run.shared && (!stopped || nearly(had, prior.LongestWindow)) {
+		if had-prior.LongestWindow > prior.LongestWindow/2 {
+			prior.Windows = 0
+		}
+		prior.Windows++
+	}
+	if stopped {
+		prior.Stops++
 	}
 	prior.Path = []byte(key)
-	prior.WindowOrdinal = c.coverage.Ordinal
-	prior.LongestWindow = max(prior.LongestWindow, run.dedicatedBudget)
+	prior = c.hadTurn(prior, stopped)
+	if prior.Windows >= 3 || prior.Turns >= maxTurns {
+		run.skipped = ""
+		return c.outstanding(f, prior.givenUp())
+	}
+	if had > prior.LongestWindow || prior.Size == 0 {
+		prior.LongestWindow, prior.Size = max(prior.LongestWindow, had), f.size
+	}
 	return c.crashes.appendRecord(prior)
 }
 
@@ -490,11 +553,11 @@ func (c *seedCheckpoint) nextSeedPlan(batch []fileDecision, planner providers.Up
 	for _, d := range batch {
 		if d.kind == slotUpload {
 			key := journalLookupKey(d.file)
-			reason, err := c.uploadReason(key)
+			reason, putOff, err := c.uploadVerdict(key)
 			if err != nil {
 				return 0, nil, err
 			}
-			if reason != "" || !utf8.ValidString(key) || !utf8.ValidString(d.file.snapshotPath) {
+			if reason != "" || putOff && key != c.lead || !utf8.ValidString(key) || !utf8.ValidString(d.file.snapshotPath) {
 				if n == 0 {
 					n++
 				}
@@ -579,6 +642,19 @@ func (c *seedCheckpoint) runFlight(ctx context.Context, part []fileDecision, mar
 	if len(keys) > 0 {
 		if endErr := c.crashes.end(); endErr != nil {
 			return endErr
+		}
+		// Only without the marker. Ending in between must not count as a crash
+		// on top of the stop.
+		if c.cut != nil {
+			if cutErr := c.countCutOff(); cutErr != nil {
+				log.Warn("Breeze could not save that the last try of a file was stopped. The file may be tried more often than usual.", "error", cutErr.Error())
+			}
+		}
+	}
+	if err == nil && len(keys) == 1 && (c.lastTries || keys[0] == c.lead) {
+		c.lead = ""
+		if c.lastStored {
+			return c.crashes.forget(keys[0])
 		}
 	}
 	return err

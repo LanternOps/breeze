@@ -19,20 +19,31 @@ import (
 // survives until the next slice was in flight at an abnormal end. Consume the
 // marker on open so an intervening clean slice (even an empty one) breaks the
 // streak. Keep paths as bytes, including names JSON strings cannot represent.
+//
+// A crash says nothing about its cause: the machine may have been switched off.
+// So a file gets three tries. After the first abnormal end it goes alone, and
+// after the second it is put off until the series has nothing else to upload.
+// Only a third one, again alone, sets it aside for the rest of the series.
 type seedCrashes struct {
 	dir       *os.Root
 	previous  map[string]bool
 	rate      float64
 	largeRate float64
 	deferred  string
+	progress  *seedProgress
 	log       *os.File
 	size      int64
 	heads     [1 << 16]int64
 }
 
+// Final marks the last try. Repeated alone cannot tell it from the second
+// one when the process ends between the record of that one and the removal of
+// its marker. A helper that does not know Final gives the file up here, which
+// it always does after two.
 type seedFlight struct {
 	Path     []byte
 	Repeated bool
+	Final    bool `json:",omitempty"`
 }
 
 func openSeedCrashes(dir *os.Root) (*seedCrashes, error) {
@@ -67,6 +78,7 @@ func (c *seedCrashes) close() error { return c.log.Close() }
 type seedRates struct {
 	Rate, LargeRate float64
 	Deferred        []byte
+	Progress        *seedProgress `json:",omitempty"`
 }
 
 var errDamagedOutstanding = errors.New("invalid seed outstanding record")
@@ -122,7 +134,7 @@ func (c *seedCrashes) restore(replay *journalSpool) error {
 			if err := json.Unmarshal(data, &hints); err != nil {
 				return err
 			}
-			c.rate, c.largeRate, c.deferred = hints.Rate, hints.LargeRate, string(hints.Deferred)
+			c.rate, c.largeRate, c.deferred, c.progress = hints.Rate, hints.LargeRate, string(hints.Deferred), hints.Progress
 			return nil
 		}
 		return json.Unmarshal(data, &c.rate)
@@ -174,15 +186,21 @@ func (c *seedCrashes) restore(replay *journalSpool) error {
 		if committed[string(item.Path)] {
 			continue
 		}
-		if item.Repeated {
-			if err := c.record(string(item.Path), "set_aside_after_crashes"); err != nil {
-				return err
-			}
-			if err := c.log.Sync(); err != nil {
-				return err
-			}
-		} else {
+		if !item.Repeated {
 			c.previous[string(item.Path)] = true
+			continue
+		}
+		var err error
+		if item.Final {
+			err = c.record(string(item.Path), "set_aside_after_crashes")
+		} else {
+			err = c.putOff(string(item.Path))
+		}
+		if err != nil {
+			return err
+		}
+		if err := c.log.Sync(); err != nil {
+			return err
 		}
 	}
 	return c.end()
@@ -198,11 +216,16 @@ func (c *seedCrashes) begin(paths ...string) error {
 	}
 	batch := make([]seedFlight, len(paths))
 	for i, path := range paths {
-		repeated := c.suspect(path)
+		item, err := c.lookup(path)
+		if err != nil {
+			return err
+		}
+		final := item.Crashes >= crashesBeforeLastTry
+		repeated := final || c.suspect(path)
 		if repeated && len(paths) != 1 {
 			return errors.New("seed crash suspect requires isolated upload")
 		}
-		batch[i] = seedFlight{[]byte(path), repeated}
+		batch[i] = seedFlight{[]byte(path), repeated, final}
 	}
 	return c.replace("flight", batch)
 }
@@ -223,7 +246,7 @@ func (c *seedCrashes) end() error {
 }
 
 func (c *seedCrashes) saveRate(rate float64) error {
-	if err := c.replace("rate", seedRates{rate, c.largeRate, []byte(c.deferred)}); err != nil {
+	if err := c.replace("rate", seedRates{rate, c.largeRate, []byte(c.deferred), c.progress}); err != nil {
 		return err
 	}
 	c.rate = rate
@@ -262,10 +285,65 @@ type outstandingRecord struct {
 	Windows       int           `json:",omitempty"`
 	WindowOrdinal int           `json:",omitempty"`
 	LongestWindow time.Duration `json:",omitempty"`
+	Crashes       int           `json:",omitempty"` // consecutive abnormal ends, once they put the file off
+	Size          int64         `json:",omitempty"` // of the file in the longest window
+	Stops         int           `json:",omitempty"` // tries that a clean stop ended
+	Turns         int           `json:",omitempty"` // closing parts that ended without the file although it had its turn
+	Skipped       int           `json:",omitempty"` // the last closing part that had too little time left for it
+	Late          bool          `json:",omitempty"` // it was skipped in two parts in a row
+}
+
+const crashesBeforeLastTry = 2
+
+// putOff reports whether the file waits until everything else is stored, after
+// two crashes or because it never got a turn.
+func (r outstandingRecord) putOff() bool {
+	return (r.Crashes >= crashesBeforeLastTry || r.Late) && r.open()
+}
+
+func (r outstandingRecord) open() bool { return r.Reason == "" || r.Reason == "unreadable" }
+
+// inert gives a record without a reason or a count one that means nothing. A
+// helper before this rule takes it for damage otherwise and forgets all others.
+// No slice has an ordinal below one, so this failure adds to none.
+func (r outstandingRecord) inert() outstandingRecord {
+	if r.Reason == "" && r.Failures == 0 && r.Windows == 0 {
+		r.Ordinal, r.Failures = -1, 1
+	}
+	return r
+}
+
+// at is the record for a file that has another size now. An upload takes in
+// proportion to the size: a time that was too short for more bytes says less
+// about fewer of them. It says nothing new about more of them. The time may
+// have been a slow night, and a larger file gets the same chance after it.
+func (r outstandingRecord) at(size int64) outstandingRecord {
+	if size < r.Size {
+		r.LongestWindow = time.Duration(float64(r.LongestWindow) * float64(size) / float64(r.Size))
+		r.Size = size
+	}
+	return r
+}
+
+// givenUp is the reason for a file that did not get through in time.
+func (r outstandingRecord) givenUp() string {
+	if r.Stops > 1 && r.Stops >= r.Windows {
+		return "set_aside_after_crashes"
+	}
+	return "too_large_for_session"
+}
+
+func nearly(d, whole time.Duration) bool { return d >= whole/20*19 }
+
+// worthTrying reports whether an upload that may take this long can end better
+// than the ones that ran out of time. A window of the same length gets another
+// chance, for a slower night, unless longer ones are known to come.
+func (r outstandingRecord) worthTrying(available, longest time.Duration) bool {
+	return available > r.LongestWindow || r.Windows > 0 && nearly(available, r.LongestWindow) && nearly(available, longest)
 }
 
 func (r outstandingRecord) valid() bool {
-	if len(r.Path) == 0 || r.Failures < 0 || r.Failures > 2 || r.Windows < 0 || r.Windows > 2 {
+	if len(r.Path) == 0 || r.Crashes < 0 || r.Crashes > crashesBeforeLastTry || r.Failures < 0 || r.Failures > 2 || r.Windows < 0 || r.Windows > 2 {
 		return false
 	}
 	if r.Windows > 0 && r.LongestWindow <= 0 {
@@ -323,13 +401,33 @@ func (c *seedCrashes) lookup(path string) (outstandingRecord, error) {
 }
 
 func (c *seedCrashes) record(path, reason string) error {
-	// Reconciliation retries unreadable files. A retry that crashes twice
+	// Reconciliation retries unreadable files. A retry that keeps crashing
 	// or exhausts its allowance must replace that retryable verdict.
-	prior, err := c.reason(path)
-	if err != nil || prior != "" && (prior != "unreadable" || prior == reason) {
+	prior, err := c.lookup(path)
+	if err != nil || prior.Reason != "" && (prior.Reason != "unreadable" || prior.Reason == reason) {
 		return err
 	}
-	return c.appendRecord(outstandingRecord{Path: []byte(path), Reason: reason})
+	return c.appendRecord(outstandingRecord{Path: []byte(path), Reason: reason, Crashes: prior.Crashes})
+}
+
+// putOff keeps a file for the end of the series. Repeating it changes nothing.
+func (c *seedCrashes) putOff(path string) error {
+	item, err := c.lookup(path)
+	if err != nil || !item.open() || item.Crashes >= crashesBeforeLastTry {
+		return err
+	}
+	item.Path, item.Crashes = []byte(path), crashesBeforeLastTry
+	return c.appendRecord(item.inert())
+}
+
+// forget lets a stored file start from zero. It may change and be uploaded
+// again before the series closes.
+func (c *seedCrashes) forget(path string) error {
+	item, err := c.lookup(path)
+	if err != nil || !item.putOff() && (!item.open() || item.LongestWindow == 0) {
+		return err
+	}
+	return c.appendRecord(outstandingRecord{Path: []byte(path), Reason: item.Reason}.inert())
 }
 
 func (c *seedCrashes) appendRecord(item outstandingRecord) error {

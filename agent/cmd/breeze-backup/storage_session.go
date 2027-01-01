@@ -55,10 +55,10 @@ const backupManifestProtocolVersion = 1
 // single JSON object (breeze-backup --protocol-info). The main agent reads it
 // from the installed binary and reports it in its heartbeat.
 func printProtocolInfo(w io.Writer) error {
-	return json.NewEncoder(w).Encode(protocolInfoFor(backupSeedProtocolVersion, backup.SeedAutoSliceEnabled))
+	return json.NewEncoder(w).Encode(protocolInfoFor(backupSeedProtocolVersion))
 }
 
-func protocolInfoFor(seedVersion int, autoEnabled bool) backupipc.ProtocolInfo {
+func protocolInfoFor(seedVersion int) backupipc.ProtocolInfo {
 	return backupipc.ProtocolInfo{
 		BackupReadProtocolVersion:      storagesession.ProtocolVersion,
 		BackupIntegrityProtocolVersion: backup.IntegrityProtocolVersion,
@@ -67,7 +67,9 @@ func protocolInfoFor(seedVersion int, autoEnabled bool) backupipc.ProtocolInfo {
 		BackupHypervCheckpointProtocolVersion: hypervCheckpointProtocolVersion,
 		BackupManifestProtocolVersion:         backupManifestProtocolVersion,
 		BackupSeedProtocolVersion:             seedVersion,
-		BackupSeedAutoSlice:                   seedVersion == 1 && autoEnabled,
+		// Any helper that saves parts can do so for a later backup. Older
+		// servers do not know this field and never ask for one.
+		BackupSeedAutoSlice: seedVersion == 1,
 	}
 }
 

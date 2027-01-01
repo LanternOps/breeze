@@ -43,6 +43,9 @@ type writeEnv struct {
 	busyResolves int
 	// storageHook answers a storage request itself when it returns true.
 	storageHook func(w http.ResponseWriter, r *http.Request) bool
+	// controlHook answers a control-plane call itself when it returns true. It
+	// runs with mu held.
+	controlHook func(op string, body map[string]any, reply func(status int, v any)) bool
 }
 
 func newWriteEnv(t *testing.T) *writeEnv {
@@ -100,6 +103,9 @@ func newWriteEnv(t *testing.T) *writeEnv {
 			w.Header().Set("Content-Type", "application/json")
 			w.WriteHeader(status)
 			_ = json.NewEncoder(w).Encode(v)
+		}
+		if e.controlHook != nil && e.controlHook(op, body, reply) {
+			return
 		}
 		switch op {
 		case "renew":

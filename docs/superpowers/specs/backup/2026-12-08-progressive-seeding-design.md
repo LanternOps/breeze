@@ -331,8 +331,35 @@ records the view and shows it.
   never existed.
 - **Unreadable.** Recorded with a reason and retried only by reconciliation. It does not
   block a checkpoint or the close. Opening files with backup intent is a separate change.
-- **In flight at two abnormal slice ends in a row.** Set aside for this series with a
-  reason, and reported. One bad file must not stop every slice at the same place.
+- **In flight at two abnormal slice ends in a row.** Put off until the series has nothing
+  else to upload, then tried once more, alone. A switched-off machine must not cost a
+  healthy file. A third abnormal end sets it aside for this series with a reason, and it
+  is reported. One bad file must not stop every slice at the same place. If only the time
+  ends that try, the file goes first in the next closing part that is longer than any it
+  has failed in. Cut off there, it lets the other files go first in the part after that. It is
+  given up as too large after three whole windows, or in the part in which the server
+  would otherwise stop the series for making no progress. If the file became smaller, the
+  time it failed in is scaled down, so it is tried again. A clean stop during the try counts
+  as a window only if the file had about as long as ever before. After ten turns a file is
+  given up in any case. A turn is a closing part in which it was tried, or which was too
+  short for it as a whole. If the service stops, the computer shuts down or the agent
+  is gone during the try, no part is published and the same one runs again, so each stopped
+  try is a turn as well. A part that other files filled is none. Once a file is stored, all of
+  this starts from zero.
+- **Never reached in time.** Other files change every day and come first in the walk, so a
+  large file finds too little time left in two closing parts in a row. It is put off in the
+  same way, from then on by the rule above, but this is no interruption: three abnormal
+  ends still count from zero. A file is large if its bytes take a hundredth of the part or
+  more. A file that gets its turn by itself, but fits no window, is given up by the same
+  rule before the server stops the series.
+- **Stored by the backup after that.** Every backup in parts would leave out a file that
+  fits no window. So the first later backup that starts from such a closing part is an
+  ordinary one, which no window ends. This is one turn: whatever comes of it, the next one
+  may go in parts again. Only a job that ended before it started gives the turn back. The
+  closing job keeps the number of such files and the job that has the turn. Unreadable
+  files and files that were set aside do not cause it. If the ordinary backup ends partial
+  because of another file, it stores the large file in its own restore point but is no base,
+  so the next backup starts from the closing part again.
 
 ## 3. Schema and protocol
 

@@ -143,6 +143,7 @@ export const INTERNAL_ENV_VARS: Readonly<Record<string, string>> = {
   BACKUP_LOCAL_ROOT: 'filesystem path (operator root for API-side local backup storage)',
   BACKUP_PROGRESSIVE_SEEDING: 'Progressive backup seeding rollout switch: off (default) | canary | on',
   BACKUP_PROGRESSIVE_SEEDING_ORG_IDS: 'comma-separated org UUIDs allowed to seed backups when BACKUP_PROGRESSIVE_SEEDING=canary',
+  BACKUP_PROGRESSIVE_SEEDING_LATER: 'later backups in parts, within BACKUP_PROGRESSIVE_SEEDING: off (default) | canary (same org list) | on',
   BACKUP_PUBLISH_MARGIN_MS: 'timing knob',
   BACKUP_RESTORE_PIN_LINGER_MS: 'timing knob',
   BACKUP_STORAGE_SESSION_MAX_OBJECTS_PER_SECOND: 'storage session object refill ceiling',

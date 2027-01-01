@@ -266,7 +266,7 @@ func TestAutoSliceVanishedFolder(t *testing.T) {
 
 func TestAutoSliceEmptySelectedRootSeries(t *testing.T) {
 	defer SetUploadRetryDelaysForTest(0)()
-	for _, mode := range []string{"off", "on", "adopt", "full error sample"} {
+	for _, mode := range []string{"on", "adopt", "full error sample"} {
 		t.Run(mode, func(t *testing.T) {
 			s := newSeriesServer(t, 20)
 			series := s.next.SeriesID
@@ -290,7 +290,6 @@ func TestAutoSliceEmptySelectedRootSeries(t *testing.T) {
 				t.Fatal("missing previous file in checkpoint")
 			}
 			s.next.AutoSlice, s.next.SeriesID = false, series
-			s.autoEnabled = mode != "off"
 			for _, other := range s.extraRoots[1:] {
 				if err := os.Remove(other); err != nil {
 					t.Fatal(err)
@@ -305,12 +304,6 @@ func TestAutoSliceEmptySelectedRootSeries(t *testing.T) {
 			closed := autoManifest(t, s, j, err)
 			if closed.CoverageKind != selectionComplete || !slices.Contains(autoNames(closed), ":"+child) || j.ErrorCount != len(s.extraRoots) {
 				t.Fatalf("closing snapshot %v, errors %d", autoNames(closed), j.ErrorCount)
-			}
-			if !SeedAutoSliceEnabled && !s.autoEnabled {
-				if j.Status != jobStatusCompleted || !strings.Contains(j.Warning, "empty listing for previously populated backup root") {
-					t.Fatalf("disabled behavior changed: %+v", j)
-				}
-				return
 			}
 			if j.Status != jobStatusPartial || !strings.Contains(j.Warning, "was empty") || !strings.Contains(j.Warning, "kept") || !strings.Contains(j.Warning, "previous backup") || !strings.Contains(j.Warning, root) {
 				t.Errorf("status %s warning %q", j.Status, j.Warning)

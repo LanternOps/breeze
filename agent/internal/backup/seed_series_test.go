@@ -33,7 +33,6 @@ type seriesServer struct {
 	readDir                   func(*os.File, int) ([]os.DirEntry, error)
 	root, stage, base         string
 	defaultState              bool
-	autoEnabled               bool
 	overlap                   bool // selected folders overlap, so names repeat
 	behindLink                bool // a selected item lies behind a link, which ordinary backups hold too
 	extraRoots                []string
@@ -41,6 +40,11 @@ type seriesServer struct {
 	vss                       *fakeVSSProvider // nil reads the live volume
 	storage                   func(map[string]string) (map[string]vss.ShadowStorage, error)
 	progress                  ProgressFn
+	onUpload                  func(ctx context.Context, name string) error // before each file is stored
+	stoppable                 bool
+	requestStop               func() // asks the running part to stop, as a planned restart does
+	cutOff                    func() // ends the running part at once, as a stop of the service does
+	onPublish                 func() // before the manifest of a part is stored
 	store                     *mockProvider
 	att                       *BaseAttestation
 	next                      SeedBlock
@@ -49,6 +53,9 @@ type seriesServer struct {
 	restart                   func()
 	promoted                  map[int]string
 	baseCount                 int64
+	remaining                 int64 // work left after the last closing part
+	withoutLess               int   // closing parts in a row in which it did not shrink
+	counted                   bool
 	writes                    map[string]int
 	partWrites                map[string]int
 }
@@ -82,6 +89,8 @@ type seriesWriter struct {
 	pace         time.Duration
 	part         func(context.Context, int) error
 	parts        int
+	onUpload     func(ctx context.Context, name string) error
+	onPublish    func()
 }
 
 type seriesReceiptKey struct{}
@@ -119,6 +128,11 @@ func (p *seriesWriter) SeedAdmissionError() error {
 
 func (p *seriesWriter) UploadWithDigest(ctx context.Context, local, key string) (providers.UploadDigest, error) {
 	if strings.Contains(key, "/files/") {
+		if p.onUpload != nil {
+			if err := p.onUpload(ctx, strings.TrimSuffix(path.Base(key), ".gz")); err != nil {
+				return providers.UploadDigest{}, err
+			}
+		}
 		if p.deadline && path.Base(key) == "f001.gz" {
 			return providers.UploadDigest{}, context.DeadlineExceeded
 		}
@@ -139,6 +153,12 @@ func (p *seriesWriter) UploadWithDigest(ctx context.Context, local, key string) 
 		}
 		if p.remaining.Add(-1) < 0 {
 			return providers.UploadDigest{}, providers.ErrSeedObjectsLimit
+		}
+	}
+	if path.Base(key) == snapshotManifestKey && p.onPublish != nil {
+		p.onPublish()
+		if err := ctx.Err(); err != nil {
+			return providers.UploadDigest{}, err
 		}
 	}
 	d, err := p.checkpointSession.UploadWithDigest(ctx, local, key)
@@ -184,6 +204,7 @@ func (s *seriesServer) run(t *testing.T, limit int32, mode string) (*BackupJob, 
 			return nil
 		}
 	}
+	p.onUpload, p.onPublish = s.onUpload, s.onPublish
 	b := s.next
 	ctx := t.Context()
 	if s.ctx != nil {
@@ -275,7 +296,15 @@ func (s *seriesServer) run(t *testing.T, limit int32, mode string) (*BackupJob, 
 	if mode == "ordinary" || s.plain {
 		m.config.Seed.Block = nil
 	}
-	job, err := m.runWithPass(ctx, s.excludes, &streamRun{resumePlain: s.autoEnabled, result: streamResult{limits: s.limits}, budget: 1024, seedNow: s.seedNow, mountStat: s.mountStat, nameStat: s.nameStat, readDir: s.readDir})
+	if mode == "ordinary without config" {
+		m.config.Seed = nil // a server from before backups in parts
+	}
+	if s.stoppable {
+		ctx = WithSeedStop(ctx, func(request func()) func() { s.requestStop = request; return func() {} })
+	}
+	ctx, s.cutOff = context.WithCancel(ctx)
+	defer s.cutOff()
+	job, err := m.runWithPass(ctx, s.excludes, &streamRun{result: streamResult{limits: s.limits}, budget: 1024, seedNow: s.seedNow, mountStat: s.mountStat, nameStat: s.nameStat, readDir: s.readDir})
 	if mode == "missing" && b.Ordinal > 1 && p.DigestsEnabled() {
 		t.Fatal("missing base reached destination preparation")
 	}
@@ -370,6 +399,14 @@ func (s *seriesServer) promote(t *testing.T, j *BackupJob) *Snapshot {
 	}
 	s.promoted[s.next.Ordinal] = id
 	s.baseCount = int64(len(wire.Files))
+	if s.next.SliceKind == "reconcile" && kind == checkpointKind {
+		// As promotionFields in backupSeedPromotion.ts counts. The server
+		// stops a series at three.
+		if s.withoutLess++; !s.counted || r.BytesRemaining < s.remaining {
+			s.withoutLess = 0
+		}
+		s.remaining, s.counted = r.BytesRemaining, true
+	}
 	s.base, s.att = id, att
 	s.next.BaseSnapshotID = &id
 	s.next.BaseManifestSHA256 = &att.ManifestSHA256

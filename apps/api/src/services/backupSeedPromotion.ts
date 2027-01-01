@@ -23,7 +23,7 @@ export const seedPublishSchema = seedResultSchema.omit({
   seedCutoffAt: seedResultSchema.shape.seedCutoffAt,
   seedBytesRemaining: seedResultSchema.shape.seedBytesRemaining,
 });
-export type SeedPublish = ReturnType<typeof seedPublishSchema.parse> & {warning?: string};
+export type SeedPublish = ReturnType<typeof seedPublishSchema.parse> & {warning?: string; seedTooLargeFiles?: number};
 
 export function checkSeedResult(job: Stamp & {baseSnapshotId?: string | null}, result: SeedResult, hasSnapshot = false) {
   if (result.seedDeclinedReason && !result.seedCoverageKind) {

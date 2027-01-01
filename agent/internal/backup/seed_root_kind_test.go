@@ -15,11 +15,11 @@ import (
 
 // kindSeries is a series over s.root and one more selected item. The first
 // part is promoted, and the next one compares the whole selection.
-func kindSeries(t *testing.T, selected string, auto, overlap bool) *seriesServer {
+func kindSeries(t *testing.T, selected string, overlap bool) *seriesServer {
 	t.Helper()
 	// Many healthy files, so that a single error does not make a run partial.
 	s := newSeriesServer(t, 24)
-	s.autoEnabled, s.overlap = auto, overlap
+	s.overlap = overlap
 	s.extraRoots = []string{selected}
 	return s
 }
@@ -176,7 +176,7 @@ func TestSeedRootFileReplaced(t *testing.T) {
 				}
 				t.Run(kind+"/"+when, func(t *testing.T) {
 					name := settledFile(t, t.TempDir(), "selected", "one file")
-					s := kindSeries(t, name, auto, false)
+					s := kindSeries(t, name, false)
 					s.startKind(t, auto)
 					for _, part := range []string{"first part", "middle part"} {
 						if part == when {
@@ -203,7 +203,7 @@ func TestSeedRootFileReplaced(t *testing.T) {
 func TestSeedRootFileReplacedDuringSeed(t *testing.T) {
 	name := settledFile(t, t.TempDir(), "selected", "one file")
 	for _, seeded := range []int32{1, 25} {
-		s := kindSeries(t, name, false, false)
+		s := kindSeries(t, name, false)
 		s.slice(t, seeded, "", "")
 		mustKind(t, os.Remove(name))
 		newFolder(t, name, "important", "content")
@@ -222,7 +222,7 @@ func TestSeedRootLinkReplaced(t *testing.T) {
 			t.Run(kind, func(t *testing.T) {
 				name := filepath.Join(t.TempDir(), "selected")
 				linkKind(t, settledFile(t, t.TempDir(), "target", "old target"), name)
-				s := kindSeries(t, name, auto, false)
+				s := kindSeries(t, name, false)
 				s.startKind(t, auto)
 				mustKind(t, os.Remove(name))
 				if kind == "file" {
@@ -242,7 +242,7 @@ func TestSeedRootLinkVolumeGone(t *testing.T) {
 	eachSeries(t, func(t *testing.T, auto bool) {
 		volume, name := t.TempDir(), filepath.Join(t.TempDir(), "selected")
 		linkKind(t, settledFile(t, volume, "data", "on the volume"), name)
-		s := kindSeries(t, name, auto, false)
+		s := kindSeries(t, name, false)
 		s.startKind(t, auto)
 		mustKind(t, os.RemoveAll(volume))
 		check := func(j *BackupJob, m *Snapshot) {
@@ -267,7 +267,7 @@ func TestSeedRootFileReplacedNested(t *testing.T) {
 	eachSeries(t, func(t *testing.T, auto bool) {
 		for _, kind := range []string{"folder", "empty folder"} {
 			t.Run(kind, func(t *testing.T) {
-				s := kindSeries(t, "", auto, true)
+				s := kindSeries(t, "", true)
 				name := settledFile(t, s.root, "selected", "one file")
 				s.extraRoots = []string{name}
 				s.startKind(t, auto)
@@ -288,7 +288,7 @@ func TestSeedRootFileReplacedInterrupted(t *testing.T) {
 		for _, mode := range []string{"window during scan", "killed", "lost result", "fresh helper"} {
 			test := func(t *testing.T) {
 				name := settledFile(t, t.TempDir(), "selected", "one file")
-				s := kindSeries(t, name, auto, false)
+				s := kindSeries(t, name, false)
 				s.startKind(t, auto)
 				mustKind(t, os.Remove(name))
 				for i := range 3 {
@@ -347,7 +347,7 @@ func TestSeedRootFolderReplaced(t *testing.T) {
 		for _, mode := range []string{"file", "link", "nested", "nested, fresh helper", "lost result", "fresh helper"} {
 			t.Run(mode, func(t *testing.T) {
 				nested := strings.HasPrefix(mode, "nested")
-				s := kindSeries(t, "", auto, nested)
+				s := kindSeries(t, "", nested)
 				name := filepath.Join(t.TempDir(), "selected")
 				if nested {
 					// The only entry of its parent, which must not count as empty.
@@ -405,7 +405,7 @@ func TestSeedRootFolderReplaced(t *testing.T) {
 
 // More errors than the bounded sample holds must not hide the reason.
 func TestSeedRootFolderReplacedWarning(t *testing.T) {
-	s := kindSeries(t, t.TempDir(), false, false)
+	s := kindSeries(t, t.TempDir(), false)
 	name := s.extraRoots[0]
 	settledFile(t, name, "child", "data")
 	for range maxUploadFailureDetails {
@@ -429,7 +429,7 @@ func TestSeedRootFolderReplacedNothingKept(t *testing.T) {
 	eachSeries(t, func(t *testing.T, auto bool) {
 		for _, mode := range []string{"empty", "nested", "excluded", "link", "fresh helper"} {
 			t.Run(mode, func(t *testing.T) {
-				s := kindSeries(t, t.TempDir(), auto, mode == "nested")
+				s := kindSeries(t, t.TempDir(), mode == "nested")
 				if mode == "nested" {
 					// The folder around it holds an entry for the empty one.
 					s.extraRoots[0] = filepath.Join(s.root, "selected")
@@ -472,7 +472,7 @@ func TestSeedRootFolderAboveReplaced(t *testing.T) {
 					continue
 				}
 				t.Run(item+"/first part "+first, func(t *testing.T) {
-					s := kindSeries(t, "", auto, true)
+					s := kindSeries(t, "", true)
 					outer := filepath.Join(s.root, "outer")
 					inner := filepath.Join(outer, "inner")
 					s.extraRoots = []string{inner}
@@ -547,7 +547,7 @@ func TestSeedRootFolderAboveReplaced(t *testing.T) {
 func TestSeedRootFileBelowReplacedFolder(t *testing.T) {
 	for _, mode := range []string{"", "excluded", "fresh helper"} {
 		excluded := mode == "excluded"
-		s := kindSeries(t, "", false, false)
+		s := kindSeries(t, "", false)
 		outer := filepath.Join(t.TempDir(), "outer")
 		if excluded {
 			outer = filepath.Join(s.root, "outer")
@@ -577,7 +577,7 @@ func TestSeedRootFileBelowFileNotTaken(t *testing.T) {
 	eachSeries(t, func(t *testing.T, auto bool) {
 		for _, mode := range []string{"taken", "behind a link", "behind a selected link", "excluded there", "folder on the way excluded", "left out for a folder"} {
 			t.Run(mode, func(t *testing.T) {
-				s := kindSeries(t, "", auto, true)
+				s := kindSeries(t, "", true)
 				volume := t.TempDir()
 				folder := filepath.Join(volume, "sub", "deep", "outer")
 				newFolder(t, folder, "selected", "data")
@@ -638,7 +638,7 @@ func TestSeedRootFileBelowFileNotTaken(t *testing.T) {
 // A link above the selected folder can lead to a volume that is not
 // available. An ordinary backup holds the link and the content behind it.
 func TestSeedRootBehindLink(t *testing.T) {
-	s := kindSeries(t, "", false, true)
+	s := kindSeries(t, "", true)
 	target := t.TempDir()
 	newFolder(t, filepath.Join(target, "inner"), "child", "data")
 	link := filepath.Join(s.root, "outer")
@@ -655,7 +655,7 @@ func TestSeedRootBehindLink(t *testing.T) {
 
 // The folder can come back during the scan. Its walk then counts.
 func TestSeedRootFolderReturnsDuringScan(t *testing.T) {
-	s := kindSeries(t, "", true, true)
+	s := kindSeries(t, "", true)
 	outer := filepath.Join(s.root, "outer")
 	child := newFolder(t, filepath.Join(outer, "inner"), "child", "data")
 	other := settledFile(t, outer, "other", "beside")
@@ -694,7 +694,7 @@ func TestSeedRootFolderReturnsDuringScan(t *testing.T) {
 // The selection can be typed in another case than on disk. Where case
 // matters, a file that only looks alike is backed up as usual.
 func TestSeedRootFolderReplacedOtherCase(t *testing.T) {
-	s := kindSeries(t, "", false, true)
+	s := kindSeries(t, "", true)
 	disk, typed := filepath.Join(s.root, "selected"), filepath.Join(s.root, "SELECTED")
 	child := newFolder(t, disk, "child", "data")
 	sameCase := false
@@ -729,7 +729,7 @@ func TestSeedUnansweredFolderClosing(t *testing.T) {
 			name, old := filepath.Join(dir, "Data"), filepath.Join(dir, "DATA")
 			gone := newFolder(t, name, "gone", "data")
 			settledFile(t, name, "same", "same")
-			s := kindSeries(t, name, true, false)
+			s := kindSeries(t, name, false)
 			series := s.next.SeriesID
 			autoTrial(t, s)
 			// The previous backup has the folder in another spelling. Its
@@ -781,7 +781,7 @@ func TestSeedRootHeldForOuterFolder(t *testing.T) {
 		for _, mode := range []string{"folder, above it a file", "folder is a file", "file, above it a file", "file is a link"} {
 			for _, early := range []bool{true, false} {
 				t.Run(fmt.Sprintf("%s/early=%t", mode, early), func(t *testing.T) {
-					s := kindSeries(t, "", auto, true)
+					s := kindSeries(t, "", true)
 					outer := filepath.Join(s.root, "a")
 					inner := filepath.Join(outer, "inner")
 					s.extraRoots = []string{inner}
@@ -860,7 +860,7 @@ func TestSeedRootHeldForOuterFolderEmpty(t *testing.T) {
 	eachSeries(t, func(t *testing.T, auto bool) {
 		for _, excluded := range []bool{false, true} {
 			t.Run(fmt.Sprintf("excluded=%t", excluded), func(t *testing.T) {
-				s := kindSeries(t, "", auto, true)
+				s := kindSeries(t, "", true)
 				inner := filepath.Join(s.root, "a", "inner")
 				s.extraRoots = []string{inner}
 				if excluded {
@@ -902,7 +902,7 @@ func TestSeedRootInsideKeptFolder(t *testing.T) {
 		for _, gap := range []string{"not listed", "link"} {
 			for _, mode := range []string{"file is a folder", "folder is a file", "selected file is a folder"} {
 				t.Run(gap+"/"+mode, func(t *testing.T) {
-					s := kindSeries(t, "", auto, true)
+					s := kindSeries(t, "", true)
 					outer := filepath.Join(t.TempDir(), "outer")
 					other := newFolder(t, outer, "other", "kept")
 					inner := filepath.Join(outer, "inner")
@@ -961,7 +961,7 @@ func TestSeedRootInsideKeptFolder(t *testing.T) {
 // The folder has an entry of its own beside its files, which a helper without
 // local state must not take for a file.
 func TestSeedRootFolderEntryIsNoFile(t *testing.T) {
-	s := kindSeries(t, "", false, true)
+	s := kindSeries(t, "", true)
 	name := filepath.Join(t.TempDir(), "outer", "inner")
 	child := newFolder(t, name, "child", "old")
 	mustKind(t, os.Chmod(name, 0700))
@@ -980,7 +980,7 @@ func TestSeedRootFolderEntryIsNoFile(t *testing.T) {
 
 // The result names a few of the replaced folders and counts the others.
 func TestSeedRootFoldersReplaced(t *testing.T) {
-	s := kindSeries(t, "", false, false)
+	s := kindSeries(t, "", false)
 	s.extraRoots = nil
 	for range 5 {
 		name := filepath.Join(t.TempDir(), "selected")

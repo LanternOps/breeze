@@ -16,7 +16,7 @@ func TestSeedRootEmptyInsideAnother(t *testing.T) {
 	if os.Geteuid() == 0 {
 		t.Skip("requires unprivileged listing")
 	}
-	s := kindSeries(t, "", true, true)
+	s := kindSeries(t, "", true)
 	parent := filepath.Join(s.root, "parent")
 	empty := filepath.Join(parent, "empty")
 	mustKind(t, os.MkdirAll(empty, 0755))
@@ -37,7 +37,7 @@ func TestSeedRootEmptyInsideAnother(t *testing.T) {
 // still had content.
 func TestSeedRootFolderOfJunctionsReplaced(t *testing.T) {
 	for _, fresh := range []bool{false, true} {
-		s := kindSeries(t, t.TempDir(), false, false)
+		s := kindSeries(t, t.TempDir(), false)
 		name := s.extraRoots[0]
 		stubJunctionClassifier(t, `C:\Users\a\Music`)
 		mustKind(t, syscall.Mkfifo(filepath.Join(name, "link"), 0600))
@@ -58,7 +58,7 @@ func TestSeedRootFolderOfJunctionsReplaced(t *testing.T) {
 // old files. What it finds there does not decide over them.
 func TestSeedRootVolumeChangedKinds(t *testing.T) {
 	for _, mount := range []string{"", "mount"} {
-		s := kindSeries(t, "", false, true)
+		s := kindSeries(t, "", true)
 		root := filepath.Join(t.TempDir(), "outer", "inner")
 		item := filepath.Join(root, mount, "item")
 		child := newFolder(t, item, "child", "old")
@@ -82,7 +82,7 @@ func TestSeedRootVolumeChangedKinds(t *testing.T) {
 func TestSeedRootInnerGoneDuringScan(t *testing.T) {
 	for _, selected := range []string{"folder", "file"} {
 		t.Run(selected, func(t *testing.T) {
-			s := kindSeries(t, "", false, true)
+			s := kindSeries(t, "", true)
 			outer := filepath.Join(t.TempDir(), "outer")
 			inner := filepath.Join(outer, "inner")
 			item := filepath.Join(inner, "item")

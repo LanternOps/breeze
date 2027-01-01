@@ -336,12 +336,14 @@ describe('the preview of a manual run decides as the run does', () => {
 
   // A later backup in parts that cannot go on lets an ordinary backup start.
   it.each([
-    ['goes on', {}, 2, 'active'],
-    ['is paused', { hold: 'paused', holdReason: 'operator' }, 2, 'starts'],
-    ['failed three times', { reconcileAttempts: 3 }, 2, 'starts'],
-    ['needs a newer helper', {}, 1, 'starts'],
-  ] as const)('for a waiting job while a later backup in parts %s', async (_name, state, version, expected) => {
+    ['goes on', {}, 2, 'active', 'on'],
+    ['is paused', { hold: 'paused', holdReason: 'operator' }, 2, 'starts', 'on'],
+    ['failed three times', { reconcileAttempts: 3 }, 2, 'starts', 'on'],
+    ['needs a newer helper', {}, 1, 'starts', 'on'],
+    ['is switched off', {}, 2, 'starts', 'off'],
+  ] as const)('for a waiting job while a later backup in parts %s', async (_name, state, version, expected, later) => {
     vi.stubEnv('BACKUP_PROGRESSIVE_SEEDING', 'on');
+    vi.stubEnv('BACKUP_PROGRESSIVE_SEEDING_LATER', later);
     const t = await seedSelection();
     const db = getTestDb();
     const [done] = await db.insert(backupJobs).values({

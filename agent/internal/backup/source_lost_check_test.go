@@ -413,7 +413,7 @@ func TestShadowCopyLostInASlice(t *testing.T) {
 	})
 	t.Cleanup(func() { _ = os.RemoveAll(shadowRoot + ".gone") })
 	logs := captureBackupLog(t)
-	job, err := m.runWithPass(t.Context(), nil, &streamRun{budget: 1024, resumePlain: true})
+	job, err := m.runWithPass(t.Context(), nil, &streamRun{budget: 1024})
 	if !lost.Load() || !errors.Is(err, errSourceSnapshotGone) || job.Status != jobStatusFailed || p.puts.Load() != 0 || p.storedDigests != 0 {
 		t.Fatalf("lost=%v status=%s uploads=%d reads=%d: %v", lost.Load(), job.Status, p.puts.Load(), p.storedDigests, err)
 	}

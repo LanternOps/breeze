@@ -142,7 +142,7 @@ func TestRunPhaseIsLogged(t *testing.T) {
 			}
 			if trial {
 				p := autoSlicePayload(t)
-				seed, err := p.seedConfigFor(1, true)
+				seed, err := p.seedConfig(1)
 				if err != nil {
 					t.Fatal(err)
 				}

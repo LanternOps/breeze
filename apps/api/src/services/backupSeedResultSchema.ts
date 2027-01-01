@@ -43,9 +43,29 @@ export const seedSnapshotShape = {
   coverage: z.object({
     seriesId: seedResultShape.seedSeriesId,
     ordinal: seedResultShape.seedOrdinal,
-  }).optional(),
+    tooLargeFiles: seedCount,
+    listedFiles: seedCount,
+    outstanding: z.array(z.object({ reason: z.string() })).optional().catch(undefined),
+  }).transform(({ outstanding, ...coverage }) => outstanding ? {
+    ...coverage, listedFiles: outstanding.length,
+    tooLargeFiles: outstanding.filter(file => file.reason === 'too_large_for_session').length,
+  } : coverage).optional(),
   seedExcludeFingerprint: z.string().max(64).optional(),
 };
+
+/**
+ * How many files a closing part left out because they take longer than one run
+ * allows. The next backup asks for it (`takesOrdinaryTurn`). The agent names only
+ * the first ones, and a result that was too long arrives without any. If the
+ * reason of a file is not known, every file that was left out counts.
+ */
+export function tooLargeFiles(result: SeedResult & { snapshot?: { coverage?: { tooLargeFiles?: number; listedFiles?: number } } }) {
+  if (result.seedCoverageKind !== 'selection_complete') return {};
+  const left = result.seedOutstandingFiles ?? 0;
+  const { tooLargeFiles: known, listedFiles = 0 } = result.snapshot?.coverage ?? {};
+  const count = known || (listedFiles < left ? left : 0);
+  return count ? { seedTooLargeFiles: count } : {};
+}
 
 export const seedResultSchema = z.object(seedResultShape);
 export type SeedResult = z.infer<typeof seedResultSchema>;

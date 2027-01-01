@@ -243,7 +243,6 @@ func TestAutoSliceVolumeBoundary(t *testing.T) {
 
 func TestAutoSliceEmptyRootChangedVolume(t *testing.T) {
 	s := newSeriesServer(t, 24)
-	s.autoEnabled = true
 	series := s.next.SeriesID
 	root := t.TempDir()
 	s.extraRoots = []string{root}

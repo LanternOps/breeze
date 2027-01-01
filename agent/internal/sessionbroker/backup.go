@@ -24,12 +24,28 @@ import (
 // var, not a const, so tests can shrink it; production leaves it at 15s.
 var backupHelperSpawnTimeout = 15 * time.Second
 
+const (
+	backupHelperDrainTime = 3 * time.Second
+	backupHelperExitTime  = 1500 * time.Millisecond
+	// backupHelperStopRoom is what must remain of the shutdown stage once the
+	// helper is killed, for the rest of the teardown and for a slow timer.
+	backupHelperStopRoom = 500 * time.Millisecond
+
+	// BackupHelperStopTime is what StopBackupHelper needs of its stage, the
+	// heartbeat stop (agent/internal/agentapp/shutdown_budget.go).
+	BackupHelperStopTime = backupHelperDrainTime + backupHelperExitTime + backupHelperStopRoom
+)
+
 // backupHelperStopGrace bounds how long StopBackupHelper waits for in-flight
-// backup runs to drain before killing the helper anyway (D3). It is a
-// package var, not a const, so tests can shrink it; production leaves it at
-// its full 5s, comfortably inside the 20s whole-agent shutdown budget
-// (agent/internal/agentapp/shutdown_budget.go).
-var backupHelperStopGrace = 5 * time.Second
+// backup runs to drain before it ends the helper's connection (D3).
+// backupHelperStopExitGrace then bounds how long the helper has to end by
+// itself before it is killed. On real Windows a helper with a large upload in
+// flight and a shadow copy to release needed 0.4s. Package vars, not consts, so
+// tests can shrink them.
+var (
+	backupHelperStopGrace     = backupHelperDrainTime
+	backupHelperStopExitGrace = backupHelperExitTime
+)
 
 // backupHelperExitGrace bounds how long a helper whose IPC session dropped is
 // given to finish exiting on its own before it is killed (see reapExiting).
@@ -603,20 +619,32 @@ func (b *Broker) ClearBackupSession(session *Session) bool {
 	return true
 }
 
-// StopBackupHelper kills the backup helper process. It is the SCM/graceful-
+// StopBackupHelper ends the backup helper process. It is the SCM/graceful-
 // stop path (agent shutdown), distinct from StopBackupHelperIfIdle (binary
 // swap, which defers instead of killing).
 //
 // If a backup run is still in flight it waits up to backupHelperStopGrace
 // for activeRuns to drain -- most runs finish and report their own terminal
-// result (noteBackupRunResult) well inside that window -- then kills the
-// process anyway so agent shutdown still completes inside its own budget
-// (agent/internal/agentapp/shutdown_budget.go). Before this, StopBackupHelper
-// killed unconditionally: on a real Windows Server 2022 host mid-10k-file
-// backup, that silently failed the job at 9,751/10,046 files with nothing
-// warning that runs were still active (D3). A run still active when the
-// grace expires is logged at WARN with its count.
+// result (noteBackupRunResult) well inside that window. Before this,
+// StopBackupHelper killed unconditionally: on a real Windows Server 2022 host
+// mid-10k-file backup, that silently failed the job at 9,751/10,046 files with
+// nothing warning that runs were still active (D3).
+//
+// A run still active then is logged at WARN and loses its connection. That is
+// what the helper takes for the end of the agent: it cancels its runs, puts
+// their state on disk and exits. A kill looks like a crash to the next run, and
+// a backup in parts sets a file aside after three of those. So only a helper
+// that is still there after backupHelperStopExitGrace is killed. The end of the
+// session reports the run (reportBackupHelperDeath), as it does after a kill.
 func (b *Broker) StopBackupHelper() {
+	b.StopBackupHelperBefore(time.Time{})
+}
+
+// StopBackupHelperBefore is StopBackupHelper inside a shutdown stage that is
+// over at end. What came before in the stage shortens the wait for the runs,
+// not the time in which the helper can end by itself: a kill that comes too
+// early costs a file its try, and a helper without an agent ends anyway.
+func (b *Broker) StopBackupHelperBefore(end time.Time) {
 	b.mu.Lock()
 	bh := b.backup
 	b.mu.Unlock()
@@ -629,23 +657,53 @@ func (b *Broker) StopBackupHelper() {
 	bh.mu.Unlock()
 
 	deadline := time.Now().Add(backupHelperStopGrace)
+	if !end.IsZero() {
+		if latest := end.Add(-backupHelperStopRoom - backupHelperStopExitGrace); latest.Before(deadline) {
+			deadline = latest
+		}
+	}
 	for {
 		bh.mu.Lock()
 		active := len(bh.activeRuns)
 		if active == 0 || !time.Now().Before(deadline) {
-			if active > 0 {
-				log.Warn("stopping backup helper with runs in flight", "count", active)
-			}
-			if bh.process != nil {
-				log.Info("stopping backup helper", "pid", bh.process.Pid)
-				bh.killAndReapLocked()
-			}
-			bh.session = nil
-			bh.mu.Unlock()
-			return
+			break
 		}
 		bh.mu.Unlock()
 		time.Sleep(backupHelperStopPollInterval)
+	}
+
+	active, session := len(bh.activeRuns), bh.session
+	if active > 0 {
+		log.Warn("stopping backup helper with runs in flight", "count", active)
+	}
+	if active == 0 || session == nil {
+		// No tracked run has state to put away, or the helper is not even
+		// connected. Commands that are not tracked end here as they always did.
+		if bh.process != nil {
+			log.Info("stopping backup helper", "pid", bh.process.Pid)
+			bh.killAndReapLocked()
+		}
+		bh.session = nil
+		bh.mu.Unlock()
+		return
+	}
+	// Take the process before the connection ends. The disconnect then finds a
+	// session that is no longer the broker's and leaves the reap to this call.
+	proc, cmd, once := bh.takeProcessLocked()
+	bh.session = nil
+	bh.mu.Unlock()
+
+	// Not under bh.mu: the disconnect needs it to report the runs. The reaper
+	// goes first, so a slow close cannot put off the kill.
+	exited := reapExiting(once, cmd, proc, backupHelperStopExitGrace)
+	if err := session.Close(); err != nil {
+		log.Debug("closing the backup helper session failed", "error", err.Error())
+	}
+	select {
+	case <-exited:
+	case <-time.After(backupHelperStopExitGrace + backupHelperStopRoom/2):
+		// Killed, but the OS has not let go of it.
+		log.Warn("backup helper has not exited yet")
 	}
 }
 

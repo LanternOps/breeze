@@ -161,13 +161,11 @@ func TestStopBackupHelper_NoActiveRuns_KillsImmediately(t *testing.T) {
 // TestStopBackupHelper_ActiveRun_WaitsThenKillsAnyway proves change B (D3):
 // a run still active when StopBackupHelper is called (the SCM/graceful-stop
 // path) must not be silently dropped by an unconditional kill. It waits up
-// to backupHelperStopGrace for the run to drain, then kills the process
-// anyway so agent shutdown still completes inside its own budget
-// (agentapp/shutdown_budget.go).
+// to backupHelperStopGrace for the run to drain, ends the connection, and kills
+// a process that is still there after backupHelperStopExitGrace, so agent
+// shutdown still completes inside its own budget (agentapp/shutdown_budget.go).
 func TestStopBackupHelper_ActiveRun_WaitsThenKillsAnyway(t *testing.T) {
-	orig := backupHelperStopGrace
-	backupHelperStopGrace = 150 * time.Millisecond
-	defer func() { backupHelperStopGrace = orig }()
+	setStopTimes(t, 150*time.Millisecond, 150*time.Millisecond)
 
 	cmd := exec.Command(os.Args[0], "-test.run=TestHelperProcess")
 	cmd.Env = append(os.Environ(), "GO_WANT_HELPER_PROCESS=1")
@@ -192,8 +190,8 @@ func TestStopBackupHelper_ActiveRun_WaitsThenKillsAnyway(t *testing.T) {
 	b.StopBackupHelper()
 	elapsed := time.Since(start)
 
-	if elapsed < backupHelperStopGrace {
-		t.Fatalf("expected StopBackupHelper to wait out the grace (%v) before killing, only waited %v", backupHelperStopGrace, elapsed)
+	if both := backupHelperStopGrace + backupHelperStopExitGrace; elapsed < both {
+		t.Fatalf("expected StopBackupHelper to wait %v before killing, only waited %v", both, elapsed)
 	}
 	if b.backup.process != nil {
 		t.Fatalf("expected process to be killed once the grace expired, got %+v", b.backup.process)

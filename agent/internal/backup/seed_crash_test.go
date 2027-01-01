@@ -16,10 +16,13 @@ import (
 )
 
 func TestSeedCrashes(t *testing.T) {
-	for _, test := range []struct{ name, second, want string }{
-		{"twice", "a", "set_aside_after_crashes"},
-		{"different", "b", ""},
-		{"clean", "", ""},
+	for _, test := range []struct {
+		name, second string
+		want         bool
+	}{
+		{"twice", "a", true},
+		{"different", "b", false},
+		{"clean", "", false},
 	} {
 		t.Run(test.name, func(t *testing.T) {
 			root, err := os.OpenRoot(t.TempDir())
@@ -32,9 +35,10 @@ func TestSeedCrashes(t *testing.T) {
 				if err != nil {
 					t.Fatal(err)
 				}
-				got, err := c.reason("a")
-				if err != nil || (i < 2 && got != "") || (i == 2 && got != test.want) {
-					t.Fatalf("slice %d reason %q err %v", i, got, err)
+				// Two abnormal ends put a file off. They never give it up.
+				got, err := c.lookup("a")
+				if err != nil || got.Reason != "" || got.putOff() != (i == 2 && test.want) {
+					t.Fatalf("slice %d record %+v err %v", i, got, err)
 				}
 				if path != "" {
 					if err := c.begin(path); err != nil {
@@ -218,9 +222,14 @@ func TestSeedPoisonBatch(t *testing.T) {
 	if err != nil || job.Snapshot == nil || job.FilesBackedUp != 7 {
 		t.Fatalf("healthy neighbours failed to commit: %+v %v", job, err)
 	}
-	want := SeedOutstanding{Path: filepath.Join(root, "a"), Reason: "set_aside_after_crashes"}
-	if got := job.Snapshot.Coverage.Outstanding; len(got) != 1 || got[0] != want {
-		t.Fatalf("want only poison file set aside, got %+v", got)
+	for _, f := range job.Snapshot.Files {
+		if f.SourcePath == filepath.Join(root, "a") {
+			t.Fatal("the poison file was not put off")
+		}
+	}
+	// Its last try belongs to the end of the series, not to this slice.
+	if c := job.SeedResult; len(job.Snapshot.Coverage.Outstanding) != 0 || c.StopReason != "inventory_exhausted" || len(c.Coverage.PendingRoots) != 1 {
+		t.Fatalf("poison file not pending: %+v", c)
 	}
 }
 

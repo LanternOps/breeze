@@ -137,7 +137,6 @@ func testSeedReservedNames(t *testing.T, source func(*seriesServer)) {
 				checkReservedName(t, s.store, reservedPath(selected, name), reservedNames[name], m)
 			}
 		}
-		s.autoEnabled = auto
 		if !auto {
 			if first := s.slice(t, 3, "", "objects"); len(first.Coverage.UnknownSubtrees) != 0 || first.Size == 0 {
 				t.Fatalf("first part of %d bytes, unknown %q", first.Size, first.Coverage.UnknownSubtrees)

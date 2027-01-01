@@ -6,6 +6,9 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/breeze-rmm/agent/internal/heartbeat"
+	"github.com/breeze-rmm/agent/internal/sessionbroker"
 )
 
 // unitTimeoutStopSec reads the TimeoutStopSec directive out of the embedded
@@ -53,6 +56,18 @@ func TestShutdownStageBudgetsFitShutdownBudget(t *testing.T) {
 			"(heartbeat stop) would be clamped toward zero. Either lower a stage budget or "+
 			"raise shutdownBudget — and if you raise it, TimeoutStopSec must move too.",
 			sum, shutdownBudget)
+	}
+}
+
+// The backup helper ends inside the heartbeat stop: runs may finish, then the
+// helper loses its connection and ends by itself, then it is killed. If the
+// stage were over first, the agent could exit before the kill of a hung one.
+func TestBackupHelperStopFitsHeartbeatStop(t *testing.T) {
+	if sessionbroker.BackupHelperStopTime > heartbeatStopBudget {
+		t.Fatalf("ending the backup helper needs %v, the heartbeat stop has %v", sessionbroker.BackupHelperStopTime, heartbeatStopBudget)
+	}
+	if heartbeat.StopTimeout != heartbeatStopBudget {
+		t.Fatalf("the heartbeat plans its stop for %v, its stage has %v", heartbeat.StopTimeout, heartbeatStopBudget)
 	}
 }
 

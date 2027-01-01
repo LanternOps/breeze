@@ -56,11 +56,12 @@ async function fixture(capability: number | null, withBase: boolean) {
   return {...t, base: base!};
 }
 
-async function dispatch({jobId, configId, deviceId, orgId}: WriteTenant, enabled?: boolean) {
+async function dispatch({jobId, configId, deviceId, orgId}: WriteTenant, later: string | undefined = 'on') {
+  vi.stubEnv('BACKUP_PROGRESSIVE_SEEDING_LATER', later);
   const db = getTestDb();
   const [config] = await db.select().from(backupConfigs).where(eq(backupConfigs.id, configId));
   const result = await withSystemDbAccessContext(() => __testOnly.prepareBackupDispatchTargets(
-    {type: 'dispatch-backup', jobId, configId, orgId, deviceId}, config!, 1, null, enabled,
+    {type: 'dispatch-backup', jobId, configId, orgId, deviceId}, config!, 1, null,
   ));
   expect(result.status).toBe('ok');
   if (result.status !== 'ok') throw new Error('Dispatch did not produce a command');
@@ -81,7 +82,7 @@ for (const flag of ['on', 'off']) for (const base of [true, false]) {
   it.each([null, 0, 1, 2, 3])(`dispatches with flag ${flag}, verified base ${base}, capability %s`, async capability => {
     vi.stubEnv('BACKUP_PROGRESSIVE_SEEDING', flag);
     const t = await fixture(capability, base);
-    const {payload, job, series} = await dispatch(t, true);
+    const {payload, job, series} = await dispatch(t);
     expect(payload.baseSnapshotId).toBe(t.base?.snapshotId ?? '');
     expect(job?.baseSnapshotId).toBe(t.base?.snapshotId ?? null);
     if (flag === 'on' && capability === 2 && t.base) {
@@ -102,10 +103,10 @@ for (const flag of ['on', 'off']) for (const base of [true, false]) {
   });
 }
 
-it('leaves automatic slicing off by default', async () => {
+it.each(['', 'off', 'yes', 'canary'])('leaves later backups in one piece for the setting %p', async later => {
   vi.stubEnv('BACKUP_PROGRESSIVE_SEEDING', 'on');
   const t = await fixture(2, true);
-  const {payload, job} = await dispatch(t);
+  const {payload, job} = await dispatch(t, later);
   expect(payload.seed).toBeUndefined();
   expect(job).toMatchObject({...ordinary, baseSnapshotId: t.base!.snapshotId});
 });
@@ -115,7 +116,7 @@ async function retry() {
   const db = getTestDb();
   const t = await fixture(2, true);
   const {orgId, configId, deviceId} = t;
-  const {payload} = await dispatch(t, true);
+  const {payload} = await dispatch(t);
   const {layoutFingerprint, filterFingerprint} = payload.seed!;
   const [series] = await db.insert(backupSeedSeries).values({
     orgId, configId, deviceId, backupMode: 'file', storageIdentity: WRITE_IDENTITY, phase: 'reconciling',
@@ -131,7 +132,7 @@ it.each([false, true])('retries from the protected complete snapshot (expired %s
   const t = await retry();
   if (expired) await getTestDb().update(backupSnapshots).set({expiresAt: new Date(Date.now() - 60_000)})
     .where(eq(backupSnapshots.id, t.base!.id));
-  const {payload, job, series} = await dispatch(t, true);
+  const {payload, job, series} = await dispatch(t);
   expect(payload.seed).toMatchObject({...auto, baseSnapshotId: t.base!.snapshotId});
   expect(job).toMatchObject({seedSeriesId: t.seriesId, seedResult: {dispatch: {retrySeriesId: t.seriesId}}});
   expect(series).toMatchObject([{id: t.seriesId, closedAt: null, epoch: 0, baseSnapshotDbId: t.base!.id}]);
@@ -142,7 +143,7 @@ it.each(['server switch', 'organization flag', 'helper downgrade'])('sends an or
   if (change === 'organization flag') vi.stubEnv('BACKUP_PROGRESSIVE_SEEDING', 'off');
   if (change === 'helper downgrade') await getTestDb().update(devices).set({backupSeedProtocolVersion: 1})
     .where(eq(devices.id, t.deviceId));
-  const {payload, job, series} = await dispatch(t, change !== 'server switch');
+  const {payload, job, series} = await dispatch(t, change === 'server switch' ? 'off' : 'on');
   expect(payload.seed).toBeUndefined();
   expect(job).toMatchObject({...ordinary, baseSnapshotId: t.base!.snapshotId, status: 'pending'});
   expect(series).toMatchObject([{id: t.seriesId, closedAt: null, epoch: 0, baseSnapshotDbId: t.base!.id}]);
@@ -207,7 +208,7 @@ it.each([0, 1])('reuses the protected complete base after adding a folder at epo
   await db.update(backupSeedSeries).set({epoch, nextOrdinal: epoch + 1, baseSnapshotDbId: epoch ? part!.id : t.base!.id})
     .where(eq(backupSeedSeries.id, seriesId));
   await db.update(backupJobs).set({modeTargets: {paths: ['data', 'additional']}}).where(eq(backupJobs.id, t.jobId));
-  const {payload, series} = await dispatch(t, true);
+  const {payload, series} = await dispatch(t);
   expect(payload.seed).toMatchObject({...auto, baseSnapshotId: t.base!.snapshotId});
   expect(series.find(s => s.id === seriesId)?.closedAt).toBeInstanceOf(Date);
   expect(series.some(s => s.phase === 'inventorying')).toBe(false);
@@ -217,7 +218,7 @@ it('uses ordinary full dispatch when the new bucket has no compatible base', asy
   const t = await retry();
   await getTestDb().update(backupConfigs).set({providerConfig: {...WRITE_DESTINATION, bucket: 'replacement'}})
     .where(eq(backupConfigs.id, t.configId));
-  const {payload, job, series} = await dispatch(t, true);
+  const {payload, job, series} = await dispatch(t);
   expect(payload.seed).toBeUndefined();
   expect(payload.baseSnapshotId).toBe('');
   expect(job).toMatchObject({...ordinary, baseSnapshotId: null});
@@ -244,7 +245,7 @@ it.each(['backoff', 'pending', 'skipped', 'first backup'])('checks a manual star
   expect(manual).toMatchObject({created: true, job: {seedSeriesId: null}});
   const jobId = manual!.job!.id;
   expect(await start()).toMatchObject({created: false, job: {id: jobId}});
-  expect((await dispatch({...t, jobId}, true)).payload.seed).toBeUndefined();
+  expect((await dispatch({...t, jobId})).payload.seed).toBeUndefined();
 });
 
 it.each([true, false])('keeps an inactive assignment open and handles its removal (later %s)', async later => {
@@ -323,7 +324,7 @@ it.each(['stalled', 'attempts used up', 'manual during backoff', 'helper downgra
       await db.update(devices).set({backupSeedProtocolVersion: state === 'helper downgrade' ? 1 : 0})
         .where(eq(devices.id, deviceId));
     }
-    const {payload, job} = await dispatch(t, state !== 'switch off');
+    const {payload, job} = await dispatch(t, state === 'switch off' ? 'off' : 'on');
     const eligible = !['closed', 'other policy', 'other mode', 'other bucket', 'other parent', 'first backup'].includes(state);
     expect(payload.seed).toBeUndefined();
     expect(payload.baseSnapshotId).toBe(eligible ? base.snapshotId : '');

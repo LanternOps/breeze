@@ -120,7 +120,6 @@ func TestAutoSliceFolderSelection(t *testing.T) {
 
 func TestAutoSliceSelectionCheckpoint(t *testing.T) {
 	s := newSeriesServer(t, 1)
-	s.autoEnabled = true
 	series := s.next.SeriesID
 	gone, empty := t.TempDir(), t.TempDir()
 	settledFile(t, gone, "removed", "gone")
