@@ -1,10 +1,9 @@
-import { useState, useMemo, useCallback } from 'react';
+import { Fragment, useState, useMemo, useCallback } from 'react';
 import {
   Search,
   RefreshCw,
   Play,
   Square,
-  ChevronDown,
   ChevronRight,
   AlertCircle,
   Loader2,
@@ -13,7 +12,8 @@ import {
   ChevronLeft
 } from 'lucide-react';
 import { cn } from '@/lib/utils';
-import { Dialog } from '../shared/Dialog';
+import { SortableTh } from '../shared/SortableTh';
+import { useDeviceQuestion } from './useDeviceQuestion';
 import { useTranslation } from 'react-i18next';
 import '@/lib/i18n';
 
@@ -47,9 +47,10 @@ export type ServicesManagerProps = {
   /** The device has more services than it listed. */
   cut?: boolean;
   onRefresh?: () => void;
-  onStartService?: (name: string) => Promise<void>;
-  onStopService?: (name: string) => Promise<void>;
-  onRestartService?: (name: string) => Promise<void>;
+  /** These end once the list was read again. */
+  onStartService?: (name: string, displayName: string) => Promise<void>;
+  onStopService?: (name: string, displayName: string) => Promise<void>;
+  onRestartService?: (name: string, displayName: string) => Promise<void>;
   onChangeStartupType?: (name: string, startupType: string) => Promise<void>;
 };
 
@@ -153,11 +154,7 @@ export default function ServicesManager({
   const [sortDirection, setSortDirection] = useState<SortDirection>('asc');
   const [expandedService, setExpandedService] = useState<string | null>(null);
   const [actionLoading, setActionLoading] = useState<string | null>(null);
-  const [confirmAction, setConfirmAction] = useState<{
-    type: 'start' | 'stop' | 'restart';
-    serviceName: string;
-    serviceDisplayName: string;
-  } | null>(null);
+  const { ask, dialog: question } = useDeviceQuestion();
   const [currentPage, setCurrentPage] = useState(1);
   const pageSize = 10;
 
@@ -207,27 +204,35 @@ export default function ServicesManager({
     }
   };
 
-  const handleAction = useCallback(
-    async (type: 'start' | 'stop' | 'restart', serviceName: string) => {
-      setActionLoading(serviceName);
-      setConfirmAction(null);
+  // Starting does no harm, so it does not ask. The page tells what came of it.
+  const handleStart = async (service: WindowsService) => {
+    setActionLoading(service.name);
+    try {
+      await onStartService?.(service.name, service.displayName);
+    } catch (error) {
+      console.error('Failed to start service:', error);
+    } finally {
+      setActionLoading(null);
+    }
+  };
 
-      try {
-        if (type === 'start' && onStartService) {
-          await onStartService(serviceName);
-        } else if (type === 'stop' && onStopService) {
-          await onStopService(serviceName);
-        } else if (type === 'restart' && onRestartService) {
-          await onRestartService(serviceName);
-        }
-      } catch (error) {
-        console.error(`Failed to ${type} service:`, error);
-      } finally {
-        setActionLoading(null);
-      }
-    },
-    [onStartService, onStopService, onRestartService]
-  );
+  const askStop = (service: WindowsService) => ask({
+    title: t('servicesManager.question.stopTitle'),
+    message: t('servicesManager.question.stopBody', { service: service.displayName, device: deviceName }),
+    confirmLabel: t('servicesManager.stopService'),
+    variant: 'destructive',
+    run: async () => { await onStopService?.(service.name, service.displayName); },
+  });
+
+  const askRestart = (service: WindowsService) => ask({
+    title: t('servicesManager.question.restartTitle'),
+    message: isAgentService(service.name)
+      ? t('servicesManager.agentRestartConfirm', { device: deviceName })
+      : t('servicesManager.question.restartBody', { service: service.displayName, device: deviceName }),
+    confirmLabel: t('servicesManager.restartService'),
+    variant: 'warning',
+    run: async () => { await onRestartService?.(service.name, service.displayName); },
+  });
 
   const handleStartupTypeChange = useCallback(
     async (serviceName: string, newStartupType: string) => {
@@ -249,27 +254,7 @@ export default function ServicesManager({
     setExpandedService(prev => (prev === serviceName ? null : serviceName));
   };
 
-  const SortableHeader = ({
-    field,
-    children
-  }: {
-    field: SortField;
-    children: React.ReactNode;
-  }) => (
-    <th
-      className="px-4 py-3 cursor-pointer hover:bg-muted/60 select-none"
-      onClick={() => handleSort(field)}
-    >
-      <div className="flex items-center gap-1">
-        {children}
-        {sortField === field && (
-          <ChevronDown
-            className={cn('h-4 w-4 transition-transform', sortDirection === 'desc' && 'rotate-180')}
-          />
-        )}
-      </div>
-    </th>
-  );
+  const sortHead = { activeSort: sortField, direction: sortDirection, onSort: handleSort, namespace: 'common', className: 'px-4' };
 
   return (
     <div className="rounded-lg border bg-card p-6 shadow-xs">
@@ -342,81 +327,7 @@ export default function ServicesManager({
         </div>
       </div>
 
-      {/* Confirmation Dialog */}
-      {confirmAction && isAgentService(confirmAction.serviceName) && confirmAction.type === 'stop' && (
-        <Dialog open onClose={() => setConfirmAction(null)} title={t('servicesManager.actionBlocked')} maxWidth="md" className="p-6">
-            <h3 className="text-lg font-semibold">{t('servicesManager.actionBlocked')}</h3>
-            <p className="mt-2 text-sm text-muted-foreground">
-              {t('servicesManager.agentStopBlocked')}
-            </p>
-            <div className="mt-4 flex justify-end gap-3">
-              <button
-                type="button"
-                onClick={() => setConfirmAction(null)}
-                className="rounded-md border px-4 py-2 text-sm font-medium hover:bg-muted"
-              >
-                {t('servicesManager.ok')}
-              </button>
-            </div>
-        </Dialog>
-      )}
-      {confirmAction && isAgentService(confirmAction.serviceName) && confirmAction.type === 'restart' && (
-        <Dialog open onClose={() => setConfirmAction(null)} title={t('servicesManager.confirmAction')} maxWidth="md" className="p-6">
-            <h3 className="text-lg font-semibold">{t('servicesManager.confirmAction')}</h3>
-            <p className="mt-2 text-sm text-muted-foreground">
-              {t('servicesManager.agentRestartConfirm')}
-            </p>
-            <div className="mt-4 flex justify-end gap-3">
-              <button
-                type="button"
-                onClick={() => setConfirmAction(null)}
-                className="rounded-md border px-4 py-2 text-sm font-medium hover:bg-muted"
-              >
-                {t('common:actions.cancel')}
-              </button>
-              <button
-                type="button"
-                onClick={() => handleAction(confirmAction.type, confirmAction.serviceName)}
-                className="rounded-md bg-blue-600 px-4 py-2 text-sm font-medium text-white hover:bg-blue-700"
-              >
-                {t('servicesManager.restartService')}
-              </button>
-            </div>
-        </Dialog>
-      )}
-      {confirmAction && !isAgentService(confirmAction.serviceName) && (
-        <Dialog open onClose={() => setConfirmAction(null)} title={t('servicesManager.confirmAction')} maxWidth="md" className="p-6">
-            <h3 className="text-lg font-semibold">{t('servicesManager.confirmAction')}</h3>
-            <p className="mt-2 text-sm text-muted-foreground">
-              {t('servicesManager.serviceConfirm', { action: t(/* i18n-dynamic */ `servicesManager.action.${confirmAction.type}`), service: confirmAction.serviceDisplayName })}
-            </p>
-            <div className="mt-4 flex justify-end gap-3">
-              <button
-                type="button"
-                onClick={() => setConfirmAction(null)}
-                className="rounded-md border px-4 py-2 text-sm font-medium hover:bg-muted"
-              >
-                {t('common:actions.cancel')}
-              </button>
-              <button
-                type="button"
-                onClick={() => handleAction(confirmAction.type, confirmAction.serviceName)}
-                className={cn(
-                  'rounded-md px-4 py-2 text-sm font-medium text-white',
-                  confirmAction.type === 'stop'
-                    ? 'bg-red-600 hover:bg-red-700'
-                    : 'bg-blue-600 hover:bg-blue-700'
-                )}
-              >
-                {confirmAction.type === 'start'
-                  ? t('servicesManager.startService')
-                  : confirmAction.type === 'stop'
-                    ? t('servicesManager.stopService')
-                    : t('servicesManager.restartService')}
-              </button>
-            </div>
-        </Dialog>
-      )}
+      {question}
 
       {/* Table */}
       <div className="mt-6 overflow-x-auto rounded-md border">
@@ -424,16 +335,16 @@ export default function ServicesManager({
           <thead className="bg-muted/40">
             <tr className="text-left text-xs font-semibold uppercase tracking-wide text-muted-foreground">
               <th className="w-8 px-4 py-3"></th>
-              <SortableHeader field="name">{t('common:labels.name')}</SortableHeader>
-              <SortableHeader field="displayName">{t('servicesManager.displayName')}</SortableHeader>
-              <SortableHeader field="status">{t('common:labels.status')}</SortableHeader>
-              <SortableHeader field="startupType">{t('servicesManager.startup')}</SortableHeader>
-              <SortableHeader field="account">{t('servicesManager.account')}</SortableHeader>
-              <th className="px-4 py-3">{t('common:labels.actions')}</th>
+              <SortableTh label={t('common:labels.name')} sortKey="name" {...sortHead} />
+              <SortableTh label={t('servicesManager.displayName')} sortKey="displayName" {...sortHead} />
+              <SortableTh label={t('common:labels.status')} sortKey="status" {...sortHead} />
+              <SortableTh label={t('servicesManager.startup')} sortKey="startupType" {...sortHead} />
+              <SortableTh label={t('servicesManager.account')} sortKey="account" {...sortHead} />
+              <th className="px-4 py-3 max-lg:sticky max-lg:right-0 max-lg:bg-muted">{t('common:labels.actions')}</th>
             </tr>
           </thead>
           <tbody className="divide-y">
-            {loading ? (
+            {loading && services.length === 0 ? (
               <tr>
                 <td colSpan={7} className="px-4 py-12 text-center">
                   <Loader2 className="mx-auto h-6 w-6 animate-spin text-muted-foreground" />
@@ -478,9 +389,8 @@ export default function ServicesManager({
               </tr>
             ) : (
               paginatedServices.map(service => (
-                <>
+                <Fragment key={service.name}>
                   <tr
-                    key={service.name}
                     onClick={() => toggleExpanded(service.name)}
                     className="cursor-pointer transition hover:bg-muted/40"
                   >
@@ -493,7 +403,19 @@ export default function ServicesManager({
                       />
                     </td>
                     <td className="px-4 py-3 text-sm font-mono">{service.name}</td>
-                    <td className="px-4 py-3 text-sm font-medium">{service.displayName}</td>
+                    <td className="px-4 py-3 text-sm font-medium">
+                      <button
+                        type="button"
+                        aria-expanded={expandedService === service.name}
+                        onClick={e => {
+                          e.stopPropagation();
+                          toggleExpanded(service.name);
+                        }}
+                        className="rounded-sm text-left hover:underline focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring"
+                      >
+                        {service.displayName}
+                      </button>
+                    </td>
                     <td className="px-4 py-3 text-sm">
                       <span
                         className={cn(
@@ -515,7 +437,7 @@ export default function ServicesManager({
                       </span>
                     </td>
                     <td className="px-4 py-3 text-sm text-muted-foreground">{service.account}</td>
-                    <td className="px-4 py-3" onClick={e => e.stopPropagation()}>
+                    <td className="px-4 py-3 max-lg:sticky max-lg:right-0 max-lg:bg-card" onClick={e => e.stopPropagation()}>
                       <div className="flex items-center gap-1">
                         {actionLoading === service.name ? (
                           <Loader2 className="h-4 w-4 animate-spin text-muted-foreground" />
@@ -534,13 +456,7 @@ export default function ServicesManager({
                             {/* Start Button */}
                             <button
                               type="button"
-                              onClick={() =>
-                                setConfirmAction({
-                                  type: 'start',
-                                  serviceName: service.name,
-                                  serviceDisplayName: service.displayName
-                                })
-                              }
+                              onClick={() => void handleStart(service)}
                               disabled={service.status === 'Running' || startBlocked(service)}
                               title={startTitle(service, t('servicesManager.startService'))}
                               className="flex h-8 w-8 items-center justify-center rounded-md hover:bg-muted disabled:cursor-not-allowed disabled:opacity-30"
@@ -551,13 +467,7 @@ export default function ServicesManager({
                             {/* Stop Button */}
                             <button
                               type="button"
-                              onClick={() =>
-                                setConfirmAction({
-                                  type: 'stop',
-                                  serviceName: service.name,
-                                  serviceDisplayName: service.displayName
-                                })
-                              }
+                              onClick={() => askStop(service)}
                               disabled={
                                 service.status === 'Stopped' ||
                                 isAgentService(service.name) ||
@@ -565,7 +475,7 @@ export default function ServicesManager({
                               }
                               title={
                                 isAgentService(service.name)
-                                  ? t('servicesManager.cannotStopAgent')
+                                  ? t('servicesManager.agentStopBlocked')
                                   : isStopProtectedWatchdog(service.name, deviceOs)
                                     ? t('servicesManager.cannotStopWatchdog')
                                     : t('servicesManager.stopService')
@@ -578,13 +488,7 @@ export default function ServicesManager({
                             {/* Restart Button */}
                             <button
                               type="button"
-                              onClick={() =>
-                                setConfirmAction({
-                                  type: 'restart',
-                                  serviceName: service.name,
-                                  serviceDisplayName: service.displayName
-                                })
-                              }
+                              onClick={() => askRestart(service)}
                               disabled={service.status === 'Stopped' || startBlocked(service)}
                               title={startTitle(service, t('servicesManager.restartService'))}
                               className="flex h-8 w-8 items-center justify-center rounded-md hover:bg-muted disabled:cursor-not-allowed disabled:opacity-30"
@@ -599,7 +503,7 @@ export default function ServicesManager({
 
                   {/* Expanded Details Panel */}
                   {expandedService === service.name && (
-                    <tr key={`${service.name}-details`} className="bg-muted/20">
+                    <tr className="bg-muted/20">
                       <td colSpan={7} className="px-4 py-4">
                         <div className="grid gap-4 sm:grid-cols-2">
                           {/* Description */}
@@ -682,7 +586,7 @@ export default function ServicesManager({
                       </td>
                     </tr>
                   )}
-                </>
+                </Fragment>
               ))
             )}
           </tbody>

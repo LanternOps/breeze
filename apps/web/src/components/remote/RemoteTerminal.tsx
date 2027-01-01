@@ -67,6 +67,10 @@ export type RemoteTerminalProps = {
   onSessionCreated?: (sessionId: string) => void;
   onDisconnect?: () => void;
   onError?: (error: string) => void;
+  /** False while the page keeps the terminal behind another tab: it is then neither measured nor focused. */
+  shown?: boolean;
+  /** Says when a session starts to run and when it has ended. */
+  onRunningChange?: (running: boolean) => void;
   className?: string;
 };
 
@@ -119,6 +123,8 @@ export default function RemoteTerminal({
   onSessionCreated,
   onDisconnect,
   onError,
+  shown = true,
+  onRunningChange,
   className
 }: RemoteTerminalProps) {
   const { t } = useTranslation('remote');
@@ -127,6 +133,11 @@ export default function RemoteTerminal({
   const terminalRef = useRef<XTermInstance | null>(null);
   const fitAddonRef = useRef<FitAddonInstance | null>(null);
   const webSocketRef = useRef<WebSocket | null>(null);
+  const shownRef = useRef(shown);
+  shownRef.current = shown;
+  // Hidden it has no size: a measure would cut the screen of a running program to nothing.
+  const fitIfShown = useCallback(() => { if (shownRef.current) fitAddonRef.current?.fit(); }, []);
+  const focusIfShown = useCallback(() => { if (shownRef.current) terminalRef.current?.focus(); }, []);
   const resizeObserverRef = useRef<ResizeObserver | null>(null);
   const disconnectFiredRef = useRef(false);
   // Each connect() owns a generation. A ws-ticket is single use and is spent by
@@ -283,17 +294,12 @@ export default function RemoteTerminal({
       terminal.loadAddon(webLinksAddon);
 
       terminal.open(terminalContainerRef.current);
-      fitAddon.fit();
-
       terminalRef.current = terminal as unknown as XTermInstance;
       fitAddonRef.current = fitAddon as unknown as FitAddonInstance;
+      fitIfShown();
 
       // Handle window resize
-      resizeObserverRef.current = new ResizeObserver(() => {
-        if (fitAddonRef.current) {
-          fitAddonRef.current.fit();
-        }
-      });
+      resizeObserverRef.current = new ResizeObserver(fitIfShown);
       resizeObserverRef.current.observe(terminalContainerRef.current);
 
       // Display welcome message. Read the hostname/translator via refs so
@@ -321,7 +327,7 @@ export default function RemoteTerminal({
       setStatus('failed');
       onErrorRef.current?.(tRef.current('remoteTerminal.errors.initialize'));
     }
-  }, []);
+  }, [fitIfShown]);
 
   // Connect to remote session
   const connect = useCallback(async (restart?: RestartAttempt) => {
@@ -491,7 +497,7 @@ export default function RemoteTerminal({
           setStatus('connecting');
           // "Connected!" waits for the server's ready frame: the agent-offline
           // error arrives after the socket opens.
-          terminalRef.current?.focus();
+          focusIfShown();
         }
 
         lastServerFrameAt = Date.now();
@@ -571,7 +577,7 @@ export default function RemoteTerminal({
                 setBytesTransferred({ sent: 0, received: 0 });
                 restart.settle();
               }
-              terminalRef.current.focus();
+              focusIfShown();
 
               // Send initial resize to match actual terminal dimensions
               if (terminalRef.current && ws.readyState === WebSocket.OPEN) {
@@ -719,7 +725,7 @@ export default function RemoteTerminal({
       terminalRef.current?.writeln(`\x1b[1;31m${stableT('remoteTerminal.errorMessage', { message })}\x1b[0m`);
       onError?.(message);
     }
-  }, [deviceId, sessionId, onSessionCreated, onDisconnect, onError, stableT]);
+  }, [deviceId, sessionId, onSessionCreated, onDisconnect, onError, stableT, focusIfShown]);
 
   // The agent moved and the API ended the session: start a new one on the
   // schedule of agentMoved.ts, through the ordinary connect flow.
@@ -852,10 +858,21 @@ export default function RemoteTerminal({
   const toggleFullscreen = useCallback(() => {
     setIsFullscreen(prev => !prev);
     // Fit terminal after state change
-    setTimeout(() => {
-      fitAddonRef.current?.fit();
-    }, 100);
-  }, []);
+    setTimeout(fitIfShown, 100);
+  }, [fitIfShown]);
+
+  // Its tab is shown again. A terminal that started hidden learns the size of its
+  // letters only after the next frame, so it is measured once more.
+  useEffect(() => {
+    if (!shown) return;
+    fitIfShown();
+    focusIfShown();
+    const timer = setTimeout(fitIfShown, 100);
+    return () => clearTimeout(timer);
+  }, [shown, fitIfShown, focusIfShown]);
+
+  const running = status === 'waiting' || status === 'connected' || status === 'reconnecting';
+  useEffect(() => { onRunningChange?.(running); }, [running, onRunningChange]);
 
   // Initialize terminal on mount. initTerminal has no deps (see above), so
   // this effect's identity never changes across renders and it runs exactly

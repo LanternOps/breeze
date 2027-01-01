@@ -1,0 +1,271 @@
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+
+import RemoteToolsPage from './RemoteToolsPage';
+import { fetchWithAuth } from '@/stores/auth';
+import { showToast } from '@/components/shared/Toast';
+
+/** What Remote Tools asks before an action on the device, and what it says after it. */
+
+vi.mock('@/stores/auth', () => ({
+  fetchWithAuth: vi.fn(),
+  handleSessionExpired: vi.fn(),
+  registerOrgIdProvider: vi.fn(),
+  useAuthStore: (select: (state: unknown) => unknown) => select({ user: null }),
+}));
+vi.mock('@/hooks/useEventStream', () => ({
+  useEventStream: () => ({ connected: false, subscribe: vi.fn(), send: vi.fn() }),
+}));
+vi.mock('./ConnectDesktopButton', () => ({ default: () => <button type="button">connect</button> }));
+vi.mock('./RemoteTerminal', () => ({ default: () => <div /> }));
+vi.mock('@/components/shared/Toast', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('@/components/shared/Toast')>()),
+  showToast: vi.fn(),
+}));
+
+const fetchMock = vi.mocked(fetchWithAuth);
+const answer = (payload: unknown, status = 200): Response =>
+  new Response(JSON.stringify(payload), { status, headers: { 'Content-Type': 'application/json' } });
+const pathOf = (url: unknown) => decodeURIComponent(new URL(String(url), 'http://x').pathname);
+const posts = () => fetchMock.mock.calls.filter(([, init]) => init?.method === 'POST').map(([url]) => pathOf(url));
+const reads = (end: string) => fetchMock.mock.calls.filter(([url, init]) => !init?.method && pathOf(url).endsWith(end)).length;
+const toasts = () => vi.mocked(showToast).mock.calls.map(([toast]) => toast);
+
+const calc = { pid: 7, name: 'calc.exe', user: 'sam', cpuPercent: 1, memoryMb: 1 };
+const spooler = { name: 'Spooler', displayName: 'Print Spooler', status: 'running', startType: 'auto', account: 'x' };
+const backup = { path: '\\Backup', name: 'Backup', state: 'ready', triggers: [], actions: [] };
+
+/** What the device holds now, and how it answers a change. */
+let device: { processes: unknown[]; services: unknown[]; tasks: unknown[] };
+let onPost: (path: string) => Response | Promise<Response>;
+
+beforeEach(() => {
+  vi.spyOn(console, 'error').mockImplementation(() => {});
+  vi.mocked(showToast).mockClear();
+  device = { processes: [calc], services: [spooler], tasks: [backup] };
+  onPost = () => answer({ success: true });
+  fetchMock.mockReset();
+  fetchMock.mockImplementation(async (url, init) => {
+    const path = pathOf(url);
+    if (init?.method === 'POST') return onPost(path);
+    if (path === '/devices/device-1') return answer({ hostname: 'host-1', osType: 'windows' });
+    const list = (['processes', 'services', 'tasks'] as const).find((name) => path.endsWith(`/${name}`));
+    if (list) return answer({ data: device[list], meta: { total: device[list].length } });
+    if (path.endsWith('/tasks/\\Backup')) return answer({ data: device.tasks[0] });
+    return answer({ data: [] });
+  });
+});
+
+afterEach(() => {
+  cleanup();
+  window.location.hash = '';
+  vi.useRealTimers();
+  vi.restoreAllMocks();
+});
+
+const open = async (tab: string, text: string) => {
+  window.location.hash = `#${tab}`;
+  render(<RemoteToolsPage deviceId="device-1" deviceName="host-1" deviceOs="windows" />);
+  await screen.findByTestId('remote-device-line');
+  return (await screen.findByText(text)).closest('tr')!;
+};
+const confirm = (dialog: HTMLElement) => fireEvent.click(within(dialog).getByTestId('device-question-confirm'));
+
+const asking = [
+  {
+    what: 'ending a process', tab: 'processes', text: 'calc.exe', button: 'Kill Process', list: '/processes',
+    title: 'Kill this process?', says: [/calc\.exe/, /PID 7/, /host-1/, /unsaved work/i], sent: '/processes/7/kill',
+    after: () => { device.processes = []; }, told: /calc\.exe \(PID 7\) was told to end/,
+  },
+  {
+    what: 'stopping a service', tab: 'services', text: 'Print Spooler', button: 'Stop Service', list: '/services',
+    title: 'Stop this service?', says: [/Print Spooler/, /host-1/, /until it is started again/], sent: '/services/Spooler/stop',
+    after: () => { device.services = [{ ...spooler, status: 'stopped' }]; }, told: /Print Spooler was stopped/,
+  },
+  {
+    what: 'restarting a service', tab: 'services', text: 'Print Spooler', button: 'Restart Service', list: '/services',
+    title: 'Restart this service?', says: [/Print Spooler/, /host-1/, /interrupted/], sent: '/services/Spooler/restart',
+    after: () => {}, told: /Print Spooler was restarted/,
+  },
+  {
+    what: 'running a task', tab: 'tasks', text: 'Backup', button: 'Run now', list: '/tasks',
+    title: 'Run this task now?', says: [/Backup/, /host-1/, /outside its schedule/], sent: '/tasks/\\Backup/run',
+    after: () => { device.tasks = [{ ...backup, state: 'running' }]; }, told: /Backup was started/,
+  },
+  {
+    what: 'disabling a task', tab: 'tasks', text: 'Backup', button: 'Disable', list: '/tasks',
+    title: 'Disable this task?', says: [/Backup/, /host-1/, /until it is enabled again/], sent: '/tasks/\\Backup/disable',
+    after: () => { device.tasks = [{ ...backup, state: 'disabled' }]; }, told: /Backup was disabled/,
+  },
+];
+
+describe('RemoteToolsPage asks before a risky action', () => {
+  it.each(asking)('$what: names the object and the device, and says what will happen', async ({ tab, text, button, title, says, sent }) => {
+    const row = await open(tab, text);
+    fireEvent.click(within(row).getByTitle(button));
+    const dialog = await screen.findByRole('dialog', { name: title });
+    for (const part of says) expect(dialog).toHaveTextContent(part);
+    expect(posts()).toEqual([]);
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Cancel' }));
+    expect(screen.queryByRole('dialog')).toBeNull();
+    expect(posts()).toEqual([]);
+    fireEvent.click(within(row).getByTitle(button));
+    confirm(await screen.findByRole('dialog', { name: title }));
+    await waitFor(() => expect(posts()).toHaveLength(1));
+    expect(posts()[0]).toMatch(new RegExp(`${sent.replace(/\\/g, '\\\\')}$`));
+  });
+
+  it.each(asking)('$what: says that it worked, and the question stays until the list is read again', async ({ tab, text, button, title, list, after, told }) => {
+    const row = await open(tab, text);
+    let release: () => void = () => {};
+    onPost = () => { after(); return answer({ success: true }); };
+    const serve = fetchMock.getMockImplementation()!;
+    const before = reads(list);
+    fetchMock.mockImplementation(async (url, init) => {
+      const reply = await serve(url, init);
+      if (!init?.method && pathOf(url).endsWith(list)) await new Promise<void>((resolve) => { release = resolve; });
+      return reply;
+    });
+    fireEvent.click(within(row).getByTitle(button));
+    confirm(await screen.findByRole('dialog', { name: title }));
+    await waitFor(() => expect(reads(list)).toBe(before + 1));
+    expect(screen.getByRole('dialog', { name: title })).toBeInTheDocument();
+    await act(async () => { release(); });
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+    expect(toasts()).toHaveLength(1);
+    expect(toasts()[0]).toMatchObject({ type: 'success', message: expect.stringMatching(told) });
+    expect(reads(list)).toBe(before + 1);
+  });
+
+  it.each(asking)('$what: a refusal shows the reason of the device in the question', async ({ tab, text, button, title }) => {
+    onPost = () => answer({ error: 'Blocked by local rule 12.', code: 'AGENT_EXECUTION_FAILED' }, 500);
+    const row = await open(tab, text);
+    fireEvent.click(within(row).getByTitle(button));
+    const dialog = await screen.findByRole('dialog', { name: title });
+    confirm(dialog);
+    expect(await within(dialog).findByRole('alert')).toHaveTextContent('Blocked by local rule 12.');
+    expect(toasts()).toEqual([expect.objectContaining({ type: 'error', message: 'Blocked by local rule 12.' })]);
+    // It can be tried again from here, or left.
+    onPost = () => answer({ success: true });
+    confirm(dialog);
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+  });
+
+  it('a second press sends nothing twice', async () => {
+    let release: (response: Response) => void = () => {};
+    onPost = () => new Promise((resolve) => { release = resolve; });
+    const row = await open('services', 'Print Spooler');
+    fireEvent.click(within(row).getByTitle('Stop Service'));
+    const dialog = await screen.findByRole('dialog', { name: 'Stop this service?' });
+    confirm(dialog);
+    confirm(dialog);
+    fireEvent.keyDown(dialog, { key: 'Escape' });
+    expect(screen.getByRole('dialog')).toBeInTheDocument();
+    await waitFor(() => expect(posts()).toHaveLength(1));
+    await act(async () => { release(answer({ success: true })); });
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+    expect(posts()).toHaveLength(1);
+  });
+
+  it('says what a restart of the Breeze agent does to the device', async () => {
+    device.services = [{ ...spooler, name: 'BreezeAgent', displayName: 'Breeze Agent' }];
+    const row = await open('services', 'Breeze Agent');
+    fireEvent.click(within(row).getByTitle('Restart Service'));
+    const dialog = await screen.findByRole('dialog', { name: 'Restart this service?' });
+    expect(dialog).toHaveTextContent(/host-1/);
+    expect(dialog).toHaveTextContent(/disconnected from Breeze for a short time/);
+    confirm(dialog);
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+    expect(toasts()).toEqual([expect.objectContaining({ type: 'success', message: expect.stringMatching(/agent is restarting/) })]);
+  });
+});
+
+describe('RemoteToolsPage does not ask before a harmless action', () => {
+  it('starting a service: at once, and says so', async () => {
+    device.services = [{ ...spooler, status: 'stopped' }];
+    const row = await open('services', 'Print Spooler');
+    fireEvent.click(within(row).getByTitle('Start Service'));
+    expect(screen.queryByRole('dialog')).toBeNull();
+    await waitFor(() => expect(toasts()).toEqual([{ type: 'success', message: 'Print Spooler was started.' }]));
+    expect(posts()).toHaveLength(1);
+  });
+
+  it('enabling a task: at once, and says so', async () => {
+    device.tasks = [{ ...backup, state: 'disabled' }];
+    const row = await open('tasks', 'Backup');
+    fireEvent.click(within(row).getByTitle('Enable'));
+    expect(screen.queryByRole('dialog')).toBeNull();
+    await waitFor(() => expect(toasts()).toEqual([{ type: 'success', message: 'Backup was enabled.' }]));
+    expect(posts()).toHaveLength(1);
+  });
+});
+
+describe('RemoteToolsPage and a process that is gone', () => {
+  // What the API answers when the agent says "process not found: process does not exist".
+  it.each([
+    ['process not found: process does not exist', 'PATH_NOT_FOUND', 404],
+    ['failed to terminate process 7 (calc.exe): os: process already finished', 'AGENT_EXECUTION_FAILED', 500],
+    ['failed to terminate process 7 (calc.exe): no such process', 'AGENT_EXECUTION_FAILED', 500],
+  ])('"%s" is not an error', async (error, code, status) => {
+    onPost = () => { device.processes = []; return answer({ error, code }, status); };
+    const row = await open('processes', 'calc.exe');
+    fireEvent.click(within(row).getByTitle('Kill Process'));
+    confirm(await screen.findByRole('dialog', { name: 'Kill this process?' }));
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+    expect(toasts()).toEqual([{ type: 'success', message: 'calc.exe (PID 7) had already ended.' }]);
+    expect(screen.queryByText('calc.exe')).toBeNull();
+  });
+
+  it('a device that is not found stays an error', async () => {
+    onPost = () => answer({ error: 'Device not found or access denied' }, 404);
+    const row = await open('processes', 'calc.exe');
+    fireEvent.click(within(row).getByTitle('Kill Process'));
+    confirm(await screen.findByRole('dialog', { name: 'Kill this process?' }));
+    await waitFor(() => expect(toasts()).toEqual([expect.objectContaining({ type: 'error' })]));
+    expect(screen.getByRole('dialog')).toBeInTheDocument();
+  });
+
+  const refreshWith = async (processes: unknown[]) => {
+    device.processes = processes;
+    const before = reads('/processes');
+    fireEvent.click(screen.getByRole('button', { name: 'Refresh', hidden: true }));
+    await waitFor(() => expect(reads('/processes')).toBe(before + 1));
+    await act(async () => {});
+  };
+
+  it('the question keeps the process it was opened for when the list is read again without it', async () => {
+    const row = await open('processes', 'calc.exe');
+    fireEvent.click(within(row).getByTitle('Kill Process'));
+    await refreshWith([]);
+    expect(screen.getByRole('dialog')).toHaveTextContent(/calc\.exe.*PID 7/);
+  });
+
+  it('never ends another process that has the same number by now', async () => {
+    const row = await open('processes', 'calc.exe');
+    fireEvent.click(within(row).getByTitle('Kill Process'));
+    await refreshWith([{ ...calc, name: 'lsass.exe' }]);
+    confirm(screen.getByRole('dialog'));
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+    expect(posts()).toEqual([]);
+    expect(toasts()).toEqual([{ type: 'success', message: 'calc.exe (PID 7) had already ended.' }]);
+  });
+});
+
+it('an older answer for a list never replaces a newer one', async () => {
+  const waiting: Array<(response: Response) => void> = [];
+  const serve = fetchMock.getMockImplementation()!;
+  fetchMock.mockImplementation((url, init) => (pathOf(url).endsWith('/processes')
+    ? new Promise<Response>((resolve) => { waiting.push(resolve); }) : serve(url, init)));
+  window.location.hash = '#processes';
+  render(<RemoteToolsPage deviceId="device-1" deviceName="host-1" deviceOs="windows" />);
+  await waitFor(() => expect(waiting).toHaveLength(1));
+  await screen.findByTestId('remote-device-line');
+  fireEvent.click(screen.getByRole('button', { name: 'Services' }));
+  fireEvent.click(screen.getByRole('button', { name: 'Processes' }));
+  await waitFor(() => expect(waiting).toHaveLength(2));
+  await act(async () => { waiting[1]!(answer({ data: [{ ...calc, name: 'newer.exe' }] })); });
+  await screen.findByText('newer.exe');
+  await act(async () => { waiting[0]!(answer({ data: [{ ...calc, name: 'older.exe' }] })); });
+  expect(screen.queryByText('older.exe')).toBeNull();
+  expect(screen.getByText('newer.exe')).toBeInTheDocument();
+});
