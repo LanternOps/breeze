@@ -363,7 +363,7 @@
       }
     },
     "reportActions": {
-      "menu": "{{name}} için işlemler",
+      "menu": "{{name}} için eylemler",
       "scopeDenied": "Erişiminiz bu rapordaki her şeyi kapsamıyor.",
       "deleteTitle": "Rapor silinsin mi?",
       "deleteMessage": "\"{{name}}\" tüm çalıştırmalarıyla birlikte silinir. Bu işlem geri alınamaz.",

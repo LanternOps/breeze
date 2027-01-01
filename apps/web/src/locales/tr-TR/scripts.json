@@ -1359,7 +1359,7 @@
     },
     "library": {
       "target": "İçe aktarma hedefi",
-      "allOrgs": "Tüm kuruluşlar (iş ortağı genelinde)",
+      "allOrgs": "Tüm kuruluşlar (iş ortağı çapında)",
       "chooseOrg": "Bir kuruluş seçin",
       "partnerPermission": "Tüm kuruluşlar için betik içe aktaramazsınız. Bunun yerine bir kuruluş seçin.",
       "importSuccess": "“{{name}}” içe aktarıldı",

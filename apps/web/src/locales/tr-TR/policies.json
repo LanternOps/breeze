@@ -112,7 +112,7 @@
       "check": "Kontrol et",
       "lastChecked": "Son Kontrol Edildi",
       "notCollectedProbeLimit": "Toplanmadı (yoklama sınırı)",
-      "notCollectedProbeLimitHint": "Bu kuruluşun uyumluluk yoklama listesi dolu, bu nedenle buradaki en az bir denetim toplanmıyor. Listede yer açılana kadar değerlendirilmez, uyarı oluşturmaz ve düzeltilmez."
+      "notCollectedProbeLimitHint": "Bu kuruluşun uyumluluk yoklama listesi dolu, bu nedenle buradaki en az bir kontrol toplanmıyor. Listede yer açılana kadar değerlendirilmez, uyarı oluşturmaz ve düzeltilmez."
     },
     "configPolicyDetailPage": {
       "archived": "Arşivlendi",
@@ -149,7 +149,7 @@
     "configPolicyList": {
       "archived": "Arşivlendi",
       "configurationPolicies": "Yapılandırma Politikaları",
-      "of": "arasında",
+      "of": "· toplam",
       "policies": "politikaları",
       "searchPolicies": "Arama politikaları...",
       "allStatus": "Tüm Durumlar",
@@ -174,7 +174,7 @@
       "managedByHeader": "Yöneten",
       "managedByYourMsp": "MSP’niz",
       "notAppliedChip": "Uygulanmıyor",
-      "moreActionsFor": "{{name}} için diğer işlemler",
+      "moreActionsFor": "{{name}} için diğer eylemler",
       "openToActivate": "Etkinleştirmek için aç",
       "openToActivateHint": "Henüz hiçbir yere uygulanmıyor. Sayfasında nereye uygulanacağını seçin, ardından etkinleştirin.",
       "inUseChip_one": "{{count}} politika aracılığıyla kullanımda",
@@ -2361,7 +2361,7 @@
       "failed": "Başarısız",
       "liveUpdatesEnabled": "Canlı güncellemeler etkin",
       "overallProgress": "Genel ilerleme",
-      "of": "arasında",
+      "of": "· toplam",
       "devicesCompleted": "cihazlar tamamlandı",
       "completed2": "Tamamlandı",
       "running2": "Çalışıyor",
@@ -2780,7 +2780,7 @@
       "clearStatus": "Durumu Temizle",
       "createPolicy": "Politika Oluştur",
       "showing": "Gösteriliyor",
-      "of": "arasında",
+      "of": "· toplam",
       "name": "isim",
       "vendor2": "satıcı",
       "deviceCount": "cihazSayısı",

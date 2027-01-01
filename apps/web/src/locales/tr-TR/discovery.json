@@ -143,7 +143,7 @@
       "editTitle": "Discovery Profilini Düzenle",
       "newTitle": "Yeni Keşif Profili",
       "unsaved": {
-        "title": "Kaydedilmemiş değişiklikler silinsin mi?",
+        "title": "Kaydedilmemiş değişiklikler atılsın mı?",
         "message": "“{{name}}” keşif profilindeki değişiklikler kaydedilmedi. Formu kapatırsanız silinir.",
         "messageNew": "Yeni keşif profili kaydedilmedi. Formu kapatırsanız silinir.",
         "discard": "Değişiklikleri sil",

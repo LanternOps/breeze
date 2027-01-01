@@ -21,10 +21,10 @@
     "columns": {
       "name": "Ad",
       "kind": "Tür",
-      "severity": "Önem",
+      "severity": "Önem derecesi",
       "deployedTo": "Dağıtıldığı yer",
       "enabled": "Etkin",
-      "owner": "Sorumlu"
+      "owner": "Sahip"
     },
     "allOrgs": "Tüm kuruluşlar",
     "policiesCount_one": "{{count}} yapılandırma politikası",
@@ -33,15 +33,15 @@
     "policiesHidden": "Burada listelenmeyen: {{total}}",
     "notDeployed": "Dağıtılmadı",
     "toggleEnabled": "Etkin: {{name}}",
-    "switchedOn": "{{name}} izleyiciyi etkinleştirildi",
-    "switchedOff": "{{name}} izleyiciyi devre dışı bırakıldı",
-    "deleted": "{{name}} izleyiciyi silindi",
+    "switchedOn": "{{name}} izleyicisi etkinleştirildi",
+    "switchedOff": "{{name}} izleyicisi devre dışı bırakıldı",
+    "deleted": "{{name}} izleyicisi silindi",
     "errors": {
       "fetch": "İzleyiciler yüklenemedi",
       "delete": "İzleyici silinemedi",
       "toggle": "İzleyici güncellenemedi"
     },
-    "deleteConfirm": "{{name}} izleyiciyi silinsin mi? Uyarı kuralı ve yanıt otomasyonu da kaldırılır.",
+    "deleteConfirm": "{{name}} izleyicisi silinsin mi? Uyarı kuralı ve yanıt otomasyonu da kaldırılır.",
     "bulk": {
       "codeNotFound": "Artık mevcut değil veya erişiminiz dışında",
       "codeOwnershipForbidden": "Erişiminiz bunu değiştirmeye izin vermiyor",
@@ -70,7 +70,7 @@
     "attachedOne": "{{formatted}} yapılandırma politikasına bağlı: uyarıları bu politikaların cihazlarında durur."
   },
   "monitorFilters": {
-    "searchScope": "İzleyicileri ada, türe, öneme, dağıtıma veya sorumluya göre ara",
+    "searchScope": "İzleyicileri ada, türe, önem derecesine, dağıtıma veya sahibe göre ara",
     "disabled": "Devre dışı",
     "notHere": "İzleyiciler listesi buna göre filtrelenemez",
     "ownerNotKnown": "Kuruluş bilinmiyor",
@@ -87,12 +87,12 @@
   "lifecycle": {
     "autoResolveOn": "Açık",
     "autoResolveOff": "Kapalı",
-    "rearmLabel": "Yeniden etkinleştirme",
+    "rearmLabel": "Yeniden devreye girme",
     "rearmNewEvidence": "Yeni kanıt",
     "rearmAfterDelay": "N dakika sonra",
     "rearmAfterMinutes_one": "{{count}} dakika sonra",
     "rearmAfterMinutes_other": "{{count}} dakika sonra",
-    "rearmDelayLabel": "Şu süre sonra yeniden etkinleştir (dakika)",
+    "rearmDelayLabel": "Şu süre sonra yeniden devreye gir (dakika)",
     "rearmHelp": "Yeni kanıt: kapatılmış uyarıyı yalnızca onun henüz görmediği bir olay yeniden açar. N dakika sonra: kapanmasından itibaren N dakika geçtikten sonra daha eski olaylar da onu yeniden açabilir.",
     "inheritOption": "Devral ({{value}}, {{source}})",
     "inheritOptionPlain": "Devral",
@@ -159,25 +159,25 @@
       "name": "Ad",
       "description": "Açıklama",
       "kind": "Tür",
-      "severity": "Önem",
+      "severity": "Önem derecesi",
       "cooldownMinutes": "Bekleme Süresi (dakika)",
-      "autoResolve": "Koşul normale döndüğünde otomatik olarak çözümle",
+      "autoResolve": "Koşul normale döndüğünde otomatik olarak çöz",
       "deliveryMode": "Teslimat",
       "channels": "Kanallar",
       "escalationPolicy": "Yükseltme politikası",
-      "recurrenceThreshold": "Şu kadar sonra yükselt",
-      "recurrenceWindowDays": "olay, şu gün içinde (gün)",
+      "recurrenceThreshold": "Şu kadar olaydan sonra yükselt",
+      "recurrenceWindowDays": "Şu süre içinde (gün)",
       "pauseResponses": "Bir kişi sıfırlayana kadar otomatik yanıtları duraklat",
       "aiAgent": "Yapay zeka aracısı (yapay zeka triyaj yanıtlarını etkinleştirir)",
-      "psaBoard": "Uyarı ticket’ları için PSA panosu"
+      "psaBoard": "Uyarı biletleri için PSA panosu"
     },
     "deliveryModes": {
       "inherit": "Yönlendirme kurallarını kullan",
       "channels": "Yönlendirme kuralları ve bu kanallar",
-      "none": "Bildirim gönderme"
+      "none": "Bildirim gönderilmesin"
     },
     "responsesHint": "Yanıtlar, ihlalin gerçekleştiği cihazda sırayla çalışır.",
-    "recurrenceHint": "İhlal olaylarında sayılır: yeni bir olay yalnızca koşul düzeldikten sonra başlar.",
+    "recurrenceHint": "Sayım ihlal olaylarına göre yapılır: yeni bir olay yalnızca koşul düzeldikten sonra başlar.",
     "ownerScope": {
       "legend": "Sahip",
       "partner": "Tüm kuruluşlar (iş ortağı çapında)",
@@ -219,9 +219,9 @@
     "deliveryPreview": {
       "selectOrg": "Teslimatı önizlemek için bir kuruluş seçin.",
       "failed": "Teslimat önizlenemedi.",
-      "loading": "Teslimat çözümleniyor…",
+      "loading": "Teslimat belirleniyor…",
       "disabled": "{{name}} (devre dışı)",
-      "unavailable": "Kanal kullanılamıyor",
+      "unavailable": "Kullanılamayan kanal",
       "destination": "{{severity}} için teslimat: {{channels}}",
       "partnerRule": "İş ortağı kuralı: {{name}}",
       "orgRule": "Kuruluş kuralı: {{name}}",
@@ -235,13 +235,13 @@
       "testRules": "Bu kural kümesini test et",
       "kind": "İzleyici türü",
       "noKind": "İzleyici türü yok",
-      "site": "Konum",
+      "site": "Site",
       "noSite": "Site yok",
       "sitesFailed": "Siteler yüklenemedi.",
       "noSiteToTest": "Bu kuruluşta siteniz yok, bu nedenle test edilecek bir uyarı da yok.",
       "manage": "Teslimatı yönet",
       "draft": "Önizleme düzenleyicideki güncel değerleri kullanır.",
-      "skipped": "Atlandı {{name}}: {{reason}}",
+      "skipped": "{{name}} atlandı: {{reason}}",
       "skippedUnknown": "Bu listede olmayan bir kanal atlandı: {{reason}}",
       "skipReasons": {
         "disabled": "devre dışı",
@@ -266,20 +266,20 @@
       "pingName": "{{label}} için ping"
     },
     "psaBoardDefault": "Bağlantının varsayılan panosunu kullan",
-    "psaBoardHelp": "Bu izleyicinin uyarı ticket’ları, bağlantının varsayılan panosu yerine bu panoda oluşturulur.",
-    "psaBoardReadOnly": "Uyarı ticket’ları PSA panosu #{{id}} içine gider",
+    "psaBoardHelp": "Bu izleyicinin uyarı biletleri, bağlantının varsayılan panosu yerine bu panoda oluşturulur.",
+    "psaBoardReadOnly": "Uyarı biletleri PSA panosu #{{id}} içine gider",
     "psaBoardUnavailable": "PSA panoları yüklenemedi, bu nedenle pano geçersiz kılma şu anda kullanılamıyor.",
     "clearsWhen": {
       "title": "Şu durumda temizlenir",
       "hint": "Yalnızca uyarıyı tetikleyen olaydan sonra kaydedilen bir olayla temizlenir.",
-      "noneHint": "Kurtarma koşulu ayarlanmadı; tetikleyici eşleşmeyi bıraktığında uyarı temizlenir.",
-      "add": "Kurtarma koşulu ekle",
+      "noneHint": "Düzelme koşulu ayarlanmadı; tetikleyici eşleşmeyi bıraktığında uyarı temizlenir.",
+      "add": "Düzelme koşulu ekle",
       "removeCondition": "Kaldır",
       "keepCustom": "Özel koşulu koru",
-      "customTitle": "Özel kurtarma koşulu (API)",
+      "customTitle": "Özel düzelme koşulu (API)",
       "customHint": "Bu koşul API üzerinden ayarlandı ve burada düzenlenemez. Kaydetmek onu olduğu gibi korur.",
       "replaceCustom": "Değiştir",
-      "invalid": "Kurtarma koşulunun değerlerinden biri geçerli değil.",
+      "invalid": "Düzelme koşulunun değerlerinden biri geçerli değil.",
       "customUnusable": "Bu koşul değerlendirilemiyor, bu nedenle bu izleyicinin uyarıları otomatik olarak çözülmeyecek. Düzeltmek için koşulu değiştirin."
     },
     "load": {
@@ -304,18 +304,18 @@
     "offline": "Cihaz Çevrimdışı",
     "event_log": "Olay Günlüğü",
     "patch_compliance": "Yama uyumluluğu",
-    "service": "Servis durdu",
-    "process": "Süreç durdu",
-    "process_resource": "Süreç kaynağı",
-    "cert_expiry": "Sertifika süresinin dolması",
+    "service": "Hizmet durdu",
+    "process": "İşlem durdu",
+    "process_resource": "İşlem kaynağı",
+    "cert_expiry": "Aracı mTLS sertifikasının süresinin dolması",
     "bandwidth": "Bant genişliği",
     "disk_io": "Disk G/Ç",
     "network_errors": "Ağ hataları",
     "antivirus": "Antivirüs",
-    "software_presence": "Yazılım varlığı",
+    "software_presence": "Yazılımın yüklü olma durumu",
     "backup_continuity": "Yedekleme sürekliliği",
-    "script": "Betik denetimi",
-    "network_check": "Ağ denetimi",
+    "script": "Betik kontrolü",
+    "network_check": "Ağ kontrolü",
     "hardware_health": "Donanım sağlığı",
     "time_sync": "Saat eşitleme",
     "container_image_currency": "Kapsayıcı imajı güncelliği",
@@ -326,30 +326,30 @@
     "value": "Değer",
     "durationMinutes": "En az (dakika) boyunca",
     "category": "Kategori",
-    "level": "Seviye",
+    "level": "Düzey",
     "sourcePattern": "Kaynak eşleşmesi",
     "messagePattern": "Mesaj eşleşmesi",
     "eventIds": "Windows olay kimlikleri",
     "eventIdsHint": "İsteğe bağlı. Virgülle ayrılmış, örneğin 4625, 4740. Yalnızca bu kimliklere sahip Windows olayları sayılır; tüm olayları saymak için boş bırakın.",
     "eventIdsInvalid": "0 ile 65535 arasında, virgülle ayrılmış tam sayılar girin.",
-    "countThreshold": "Olaylar",
+    "countThreshold": "Gerçekleşme sayısı",
     "windowMinutes": "Şu süre içinde (dakika)",
-    "serviceName": "Servis adı",
-    "processName": "Süreç adı",
+    "serviceName": "Hizmet adı",
+    "processName": "İşlem adı",
     "consecutiveFailures": "Ardışık hatalar",
     "resource": "Kaynak",
-    "withinDays": "Şu gün içinde sona eriyor (gün)",
+    "withinDays": "Şu süre içinde sona eriyor (gün)",
     "direction": "Yön",
     "errorType": "Hata yönü",
     "interfaceName": "Arabirim (isteğe bağlı)",
-    "check": "Denetim",
-    "staleAfterDays": "Şu gün sonra eski sayılır (gün)",
+    "check": "Kontrol",
+    "staleAfterDays": "Şu süreden sonra güncel sayılmaz (gün)",
     "minThreatCount": "Asgari tehdit sayısı",
     "softwareName": "Yazılım adı",
-    "vendor": "Sağlayıcı (isteğe bağlı)",
-    "presence": "Varlık",
+    "vendor": "Üretici (isteğe bağlı)",
+    "presence": "Yüklü olma durumu",
     "version": "Sürüm",
-    "backupCheck": "Denetim",
+    "backupCheck": "Kontrol",
     "maxAgeHours": "Azami yaş (saat)",
     "failureCount": "Hata sayısı",
     "script": "Çalıştırılacak betik",
@@ -359,7 +359,7 @@
     "timeoutSeconds": "Zaman aşımı (saniye)",
     "breachOnNonZeroExit": "Çıkış kodu sıfır değilse ihlal say",
     "scriptDurationHint": "İsteğe bağlı. Yalnızca betik, ilk başarısız çalıştırmadan sonuncusuna kadar bu süre boyunca başarısız olmaya devam ederse uyarır. Çalıştırma aralığından kısa bir süre, art arda iki başarısızlık anlamına gelir.",
-    "checkType": "Denetim türü",
+    "checkType": "Kontrol türü",
     "target": "Hedef",
     "port": "Bağlantı noktası",
     "expectStatus": "Beklenen durum kodu",
@@ -374,7 +374,7 @@
     "recordType": "Kayıt türü",
     "expectedValue": "Beklenen değer",
     "nameserver": "Ad sunucusu",
-    "degradedIsFailure": "Bozulmuşu hata say",
+    "degradedIsFailure": "Performansı düşük durumunu hata say",
     "maxResponseMs": "Şundan yavaşsa başarısız (ms)",
     "eventLogCollectionNoSource": "Bilgi ve Uyarı düzeyindeki Uygulama olayları yalnızca {{providers}} sağlayıcılarından toplanır. Diğer kaynakların olayları, kaynak bir Olay Günlükleri yapılandırma politikasında listelenmedikçe yalnızca Hata veya Kritik düzeyinde bu kuralla eşleşir (Yapılandırma politikası → Olay Günlükleri → Uygulama sağlayıcıları).",
     "eventLogCollectionSourceNotCollected": "Aracı, \"{{source}}\" kaynağından Bilgi veya Uyarı düzeyindeki Uygulama olaylarını, kaynak bir Olay Günlükleri yapılandırma politikasında listelenmedikçe toplamaz (Yapılandırma politikası → Olay Günlükleri → Uygulama sağlayıcıları). Aksi takdirde bu kural yalnızca kaynağın Hata veya Kritik olaylarıyla eşleşir. Yerleşik sağlayıcılar: {{providers}}."
@@ -397,7 +397,7 @@
   "eventCategories": {
     "security": "Güvenlik",
     "hardware": "Donanım",
-    "application": "Başvuru",
+    "application": "Uygulama",
     "system": "Sistem"
   },
   "eventLevels": {
@@ -423,7 +423,7 @@
   },
   "antivirusChecks": {
     "not_protected": "Korumasız",
-    "definitions_stale": "Tanımlar eski",
+    "definitions_stale": "Tanımlar güncel değil",
     "realtime_disabled": "Gerçek zamanlı koruma devre dışı",
     "threats_present": "Tehdit mevcut"
   },
@@ -440,8 +440,8 @@
   "checkTypes": {
     "icmp_ping": "ICMP ping testi",
     "tcp_port": "TCP bağlantı noktası",
-    "http_check": "HTTP denetimi",
-    "dns_check": "DNS denetimi"
+    "http_check": "HTTP kontrolü",
+    "dns_check": "DNS kontrolü"
   },
   "deploy": {
     "title": "Yapılandırma politikasına ekle",
@@ -449,9 +449,9 @@
     "monitorCount_one": "{{formatted}} izleyici",
     "monitorCount_other": "{{formatted}} izleyici",
     "selectMonitor": "Bir izleyici seçin",
-    "noMonitorsForPartnerGroup": "Bu grubu hiçbir izleyici izleyemez. İş ortağı genelindeki bir grup yalnızca iş ortağı genelindeki izleyicileri kabul eder ve hiç yok.",
-    "noMonitorsForOrganizationGroup": "Bu grubu hiçbir izleyici izleyemez. Bir kuruluş grubu yalnızca o kuruluşun izleyicilerini ve iş ortağı genelindeki izleyicileri kabul eder ve hiç yok.",
-    "partnerWideMonitorsHidden": "İş ortağı genelindeki izleyiciler listelenmez: Birini eklemek için tam iş ortağı erişimi gerekir.",
+    "noMonitorsForPartnerGroup": "Bu grubu hiçbir izleyici izleyemez. İş ortağı çapındaki bir grup yalnızca iş ortağı çapındaki izleyicileri kabul eder ve böyle bir izleyici yok.",
+    "noMonitorsForOrganizationGroup": "Bu grubu hiçbir izleyici izleyemez. Bir kuruluş grubu yalnızca o kuruluşun izleyicilerini ve iş ortağı çapındaki izleyicileri kabul eder ve böyle bir izleyici yok.",
+    "partnerWideMonitorsHidden": "İş ortağı çapındaki izleyiciler listelenmez: Birini eklemek için tam iş ortağı erişimi gerekir.",
     "partnerWidePoliciesRefused": "Tüm kuruluşlara yönelik yapılandırma politikalarını değiştiremezsiniz; bu nedenle burada hiçbiri seçilemez veya oluşturulamaz.",
     "noPolicyFits": "Hiçbir yapılandırma politikası bunu kabul edemez. Aşağıda bir tane oluşturun.",
     "existingPolicy": "Mevcut bir yapılandırma politikasına ekle",
@@ -489,20 +489,20 @@
     "detachConfirm": "{{policy}} politikasından kaldırılsın mı?",
     "detach": "Kaldır",
     "detachFrom": "{{policy}} politikasından kaldır",
-    "detachMessage": "“{{name}}” izleyiciyi, onu “{{policy}}” üzerinden alan cihazları artık izlemez: başka bir yapılandırma politikası onu hâlâ eklemiyorsa uyarıları orada durur.",
+    "detachMessage": "“{{name}}” izleyicisi, onu “{{policy}}” üzerinden alan cihazları artık izlemez: başka bir yapılandırma politikası onu hâlâ eklemiyorsa uyarıları orada durur.",
     "errors": {
       "loadGroups": "Cihaz grupları yüklenemedi.",
-      "loadSites": "Konumlar yüklenemedi.",
+      "loadSites": "Siteler yüklenemedi.",
       "attach": "İzleyici eklenemedi",
       "detach": "İzleyici kaldırılamadı",
       "linkedFeature": "Bu politikanın izleyicileri paylaşılan bir özellik politikasından geliyor. O politikayı düzenleyin veya başka bir politika seçin.",
-      "notAttachable": "Bu izleyici o yapılandırma politikasına eklenemez. Tüm kuruluşlara yönelik bir politika yalnızca tüm kuruluşlara yönelik izleyicileri, bir kuruluşun politikası ise başka bir kuruluşun izleyicisini kabul etmez.",
+      "notAttachable": "Bu izleyici o yapılandırma politikasına eklenemez. Tüm kuruluşlara yönelik bir politika yalnızca tüm kuruluşlara yönelik izleyicileri kabul eder; bir kuruluşun politikası ise başka bir kuruluşun izleyicisini kabul etmez.",
       "notAttachableShort": "Bu yapılandırma politikası başka bir kuruluşa veya tüm kuruluşlara ait olduğu için bunları kabul etmiyor",
       "mixedOwners": "Bu izleyiciler farklı kuruluşlara ait ve tek bir yapılandırma politikası hepsini içeremez. Her kuruluşun izleyicilerini ayrı ayrı ekleyin.",
       "loadMonitors": "İzleyiciler yüklenemedi.",
       "loadPolicies": "Yapılandırma politikaları yüklenemedi."
     },
-    "partnerWideGroups": "Tüm kuruluşlar (iş ortağı genelinde)",
+    "partnerWideGroups": "Tüm kuruluşlar (iş ortağı çapında)",
     "organizationGroups": "Kuruluş grupları"
   },
   "policyTab": {
@@ -538,7 +538,7 @@
       "name": "Ad",
       "template": "Şablon",
       "target": "Hedef",
-      "owner": "Sorumlu",
+      "owner": "Sahip",
       "active": "Etkin"
     },
     "targets": {
@@ -560,7 +560,7 @@
     "truncated": "Tüm kurallar listelenmiyor. Burada gösterilen kuralları dönüştürün, ardından kalanları görmek için bu listeyi yeniden açın."
   },
   "ruleLists": {
-    "filterNotHere": "Bu liste aynı anda yalnızca bir öneme ve bir duruma göre filtrelenebilir.",
+    "filterNotHere": "Bu liste aynı anda yalnızca bir önem derecesine ve bir duruma göre filtrelenebilir.",
     "cut": "Yerleşik uyarıların tümü listelenmiyor. Bir kuruluşun tüm uyarılarını görmek için onu seçin.",
     "noneInPart": "Okunan kuralların hiçbiri eşleşmiyor. Kuralların tümü okunmadı.",
     "sortCut": "Kuralların yalnızca bir kısmı okunduğu için sıralanamazlar."
@@ -591,7 +591,7 @@
     "title": "Cihazlar",
     "count": "Cihazlar ({{formatted}})",
     "countAtLeast": "Cihazlar ({{formatted}} veya daha fazla)",
-    "limit": "Bu liste eksik olabilir: bir izleyici için en fazla {{formatted}} cihaz denetlenir ve kapsayabileceği başka cihazlar da vardır. Buradaki sayılar yalnızca listelenen cihazlara aittir.",
+    "limit": "Bu liste eksik olabilir: bir izleyici için en fazla {{formatted}} cihaz kontrol edilir ve kapsayabileceği başka cihazlar da vardır. Buradaki sayılar yalnızca listelenen cihazlara aittir.",
     "unavailable": "Kaldırıldı veya kullanılamıyor",
     "unavailableTitle": "Kaldırılan veya kullanılamayan ({{formatted}})",
     "unavailableHint": "İzleyicide bu cihazlar için hâlâ bir durum var. Üzerlerinde hiçbir işlem çalıştırılamaz.",
@@ -602,7 +602,7 @@
       "source": "Kaynak politika"
     },
     "empty": "Bu izleyici tarafından henüz kapsanan bir cihaz yok.",
-    "noneOfFirst": "İlk {{formatted}} cihazın hiçbiri bu izleyici tarafından kapsanmıyor. Denetlenmeyen başka cihazlar da var.",
+    "noneOfFirst": "İlk {{formatted}} cihazın hiçbiri bu izleyici tarafından kapsanmıyor. Kontrol edilmeyen başka cihazlar da var.",
     "openPolicy": "Politikayı aç",
     "errors": {
       "fetch": "Cihazlar yüklenemedi"
@@ -650,10 +650,10 @@
       "noAlert": "Uyarı yok",
       "endReason": {
         "recovered": "Düzeldi",
-        "monitorDetached": "İzleyici ayrıldı"
+        "monitorDetached": "İzleyici kaldırıldı"
       },
       "outcome": {
-        "queued": "Kuyrukta",
+        "queued": "Sırada",
         "completed": "Tamamlandı",
         "failed": "Başarısız",
         "skippedPaused": "Atlandı (yanıtlar duraklatıldı)",
@@ -667,13 +667,13 @@
       "rowsCount_other": "{{count}} eski kural",
       "policiesCount_one": "{{count}} yapılandırma politikası",
       "policiesCount_other": "{{count}} yapılandırma politikası",
-      "text": "{{policies}}deki {{rows}} henüz izleyiciye dönüştürülmedi.",
+      "text": "{{rows}} ({{policies}}) henüz izleyiciye dönüştürülmedi.",
       "review": "İncele",
       "convertEverything": "Tümünü dönüştür…",
       "confirmTitle": "Tüm yapılandırma politikalarınızdaki her eski kural, izleme ve uyarıyla tetiklenen otomasyon dönüştürülsün mü?",
-      "confirmBody": "İş ortağının tümünde {{policies}}de {{rows}}. Dönüştürülen satırlar yerinde emekliye ayrılır. Diğerleri şimdi inceleme veya elle emekliye ayırma için kalır; gelecekteki bir sürüm kalanları dönüştürür ve dönüştürülemeyenleri emekliye ayırır.",
+      "confirmBody": "İş ortağının tümünde: {{rows}} ({{policies}}). Dönüştürülen satırlar yerinde emekliye ayrılır. Dönüştürülemeyen satırlar şimdi inceleme veya manuel olarak emekliye ayırma için kalır; gelecekteki bir sürüm kalanları dönüştürür ve dönüştüremediklerini emekliye ayırır.",
       "confirmRun": "Tümünü dönüştür",
-      "convertedAll": "{{policies}}de {{rows}} dönüştürüldü; {{unconvertible}} dönüştürülemedi.",
+      "convertedAll": "{{rows}} dönüştürüldü ({{policies}}); {{unconvertible}} dönüştürülemedi.",
       "errors": {
         "convertAll": "Tümü dönüştürülemedi"
       }
@@ -685,7 +685,7 @@
       "error": "Eski kurallara sahip politikalar yüklenemedi."
     },
     "title": "Dönüştürme gerekiyor",
-    "description": "Bu politikadaki satır içi uyarı kuralları, hizmet/süreç izlemeleri ve uyarıyla tetiklenen otomasyonlar henüz izleyiciye dönüştürülmedi. Dönüştürme, kaynak satırı yerinde emekliye ayırır; hiçbir şey silinmez.",
+    "description": "Bu politikadaki satır içi uyarı kuralları, hizmet/işlem izlemeleri ve uyarıyla tetiklenen otomasyonlar henüz izleyiciye dönüştürülmedi. Dönüştürme, kaynak satırı yerinde emekliye ayırır; hiçbir şey silinmez.",
     "checking": "Cihazlar kontrol ediliyor…",
     "devicesChecked_one": "{{count}} cihaz aynı davranış için kontrol edildi.",
     "devicesChecked_other": "{{count}} cihaz aynı davranış için kontrol edildi.",

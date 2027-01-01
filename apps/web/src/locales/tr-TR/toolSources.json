@@ -14,7 +14,7 @@
     "lastDiscovered": "Son keşif",
     "never": "Hiçbir zaman",
     "toolCount": "{{total}} üzerinden {{enabled}} etkin",
-    "actionsFor": "{{name}} için diğer işlemler",
+    "actionsFor": "{{name}} için diğer eylemler",
     "deleteTitle": "“{{name}}” araç kaynağı silinsin mi?",
     "loadFailed": "Araç kaynakları yüklenemedi."
   },

@@ -79,7 +79,7 @@
       "noReportId": "Rapor sıraya alındı ancak rapor kimliği döndürülmedi"
     },
     "summary": {
-      "compliantPercent": "{{percent}}% uyumlu",
+      "compliantPercent": "%{{percent}} uyumlu",
       "devices": "Taranan {{total}} cihazdan {{compliant}}",
       "pendingDevices": "{{count}} bekleyen yamalar var",
       "approved": "{{count}} onaylandı",
@@ -88,8 +88,8 @@
       "failedInstalls_other": "{{count}} başarısız kurulum",
       "critical": "{{count}} kritik",
       "reboot": "{{count}} yeniden başlat",
-      "imagesNotChecked_one": "{{count}} kapsayıcı imajı denetlenmedi",
-      "imagesNotChecked_other": "{{count}} kapsayıcı imajı denetlenmedi",
+      "imagesNotChecked_one": "{{count}} kapsayıcı imajı kontrol edilmedi",
+      "imagesNotChecked_other": "{{count}} kapsayıcı imajı kontrol edilmedi",
       "noneScanned": "Henüz hiçbir cihaz yamalar için taranmadı",
       "notScanned_one": "{{count}} cihaz taranmadı",
       "notScanned_other": "{{count}} cihaz taranmadı"

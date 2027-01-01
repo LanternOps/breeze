@@ -3714,7 +3714,7 @@
           "empty": "Bağlantılı onay yok.",
           "viewAll": "Eylem Onayları'nda incele"
         },
-        "anomalyLink": "Açık cihaz anomalileri",
+        "anomalyLink": "Cihaz anomalilerini aç",
         "budget": {
           "title": "Eylem bütçesi",
           "caption": "Kaydedilen maruziyet — son {{hours}} saat",
@@ -6400,7 +6400,7 @@
   },
   "roleManager": {
     "roles": "Roller",
-    "of": "arasında",
+    "of": "· toplam",
     "object": "roller",
     "searchRoles": "Rolleri arayın",
     "allTypes": "Tüm türler",
@@ -6632,7 +6632,7 @@
     "yourClientId": "müşteri kimliğiniz",
     "clientSecret": "Müşteri Sırrı",
     "yourClientSecret": "istemci-sirriniz",
-    "leaveBlankToKeepExisting": "(mevcut tutmak için boş bırakın)",
+    "leaveBlankToKeepExisting": "(mevcut değeri korumak için boş bırakın)",
     "scopes": "Kapsamlar",
     "openidProfileEmail": "openid profil e-postası",
     "spaceSeparatedListOfOAuthScopesToRequest": "Talep edilecek OAuth kapsamlarının boşluklarla ayrılmış listesi",
@@ -7697,7 +7697,7 @@
       "close": "Kapat",
       "preview": "{{count}} satırın önizlemesini yapın",
       "previewing": "Önizleme yapılıyor…",
-      "import": "İçe aktar {{count}} seçildi",
+      "import": "Seçilen {{count}} şirketi içe aktar",
       "importing": "İçe aktarılıyor…",
       "downloadSample": "Örnek CSV indir"
     },
@@ -9068,7 +9068,7 @@
     }
   },
   "ticketingHubPage": {
-    "heading": "Bilet Ayarları",
+    "heading": "Bilet Yönetimi Ayarları",
     "description": "Tüm kuruluşlarınıza uygulanan durumlar, SLA'lar, kategoriler, giriş formları, e-posta, şablonlar ve zaman kaydı."
   },
   "catalogDefaultsCard": {

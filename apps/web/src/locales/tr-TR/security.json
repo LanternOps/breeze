@@ -325,7 +325,7 @@
     "connectProvider": "{{provider}} bağlantısı kur",
     "notConnectedTitle": "{{provider}} bağlı değil",
     "notConnectedDescription": "Algılamalarını burada görmek için Entegrasyonlar altında {{provider}} bağlantısını kurun.",
-    "huntressIncidents": "Huntress Olaylar",
+    "huntressIncidents": "Huntress Olayları",
     "sentineloneThreats": "SentinelOne Tehditleri",
     "description": "Bağladığınız EDR sağlayıcılarının cihazlarınızda bulduğu tehditler ve olaylar.",
     "iocScansLink": "Breeze IOC taramalarını mı arıyorsunuz? →"
@@ -412,7 +412,7 @@
     "openOnly": "Kapatılan tespitler gösterilmiyor. Görmek için bir durum seçin.",
     "noneOpen": "Açık tespit yok.",
     "detectionCount_one": "{{count}} tespit",
-    "detectionCount_other": "{{count}} tespit",
+    "detectionCount_other": "{{count}} algılama",
     "showOpen_one": "{{provider}} için {{count}} açık tespiti göster",
     "showOpen_other": "{{provider}} için {{count}} açık tespiti göster",
     "onlyActive": "Yalnızca bağlı bir entegrasyonun etkin tehdidi karantinaya alınabilir",
@@ -504,7 +504,7 @@
     "disconnectedIntegration": "Bağlantısı kesilmiş entegrasyon",
     "disconnectedIntegrationTooltip": "Artık bağlı olmayan bir entegrasyondan eşitlendi",
     "category": "Kategori",
-    "huntressIncidents": "Huntress Olaylar",
+    "huntressIncidents": "Huntress Olayları",
     "incidentsMatchYourFilters": "{{count}} olay filtrelerinizle eşleşiyor",
     "noHuntressIncidentsFound": "Huntress olay bulunamadı.",
     "reported": "Rapor edildi",
@@ -1183,7 +1183,7 @@
     "noThreatsFound": "Tehdit bulunamadı.",
     "notCountedForDevice": "Tek bir cihaz için sayılmaz",
     "openThreat": "Tehdidi aç",
-    "pageOfTotal": "Sayfa {{page}} / {{totalPages}} ({{total}} toplam)",
+    "pageOfTotal": "Sayfa {{page}} / {{totalPages}} (toplam {{total}})",
     "previous": "Önceki",
     "pup": "PUP",
     "quarantined": "Karantinaya alındı",
@@ -2741,7 +2741,7 @@
     }
   },
   "auditBaselinesAuditBaselinesPage": {
-    "title": "Uyumluluk Esasları",
+    "title": "Uyumluluk Taban Çizgileri",
     "description": "Uyumluluk temellerini tanımlayın, cihaz sapmasını değerlendirin ve onaya dayalı iş akışlarıyla sorunu düzeltin.",
     "tabs": {
       "dashboard": "Kontrol Paneli",
