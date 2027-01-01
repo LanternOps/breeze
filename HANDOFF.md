@@ -197,3 +197,75 @@ https://claude.ai/code/session_01JTrnXFMBuoB74uCsrZG4pb
 - T-short 4: **closed**
 - T-short 5: **open**: all texts use one name and none promises retention, but the search keyword `retention` for the partner tab remains in `lib/paletteIndex.ts`.
 - T-short 9: **open**: an opinion was asked for and given; the card is unchanged.
+
+## Round 2
+
+| point | result | what changed |
+|---|---|---|
+| 1. `/effective-settings` without any answer | fixed | Only an answer that was read counts as read. A refused or timed-out request, an error status and an unreadable body all end in the error with Retry (`OrgSettingsPage.tsx`, `partnerUnread={!partnerSettingsRead}`). While it is being read, Retry included, the tab shows the loading state. A later read that fails keeps what is already known, so a save does not replace the form. |
+| 2. Words of the menu | fixed | `SettingsCatalog.tsx` uses the addresses in `.pages` too: "customers" and "clients" find Organizations, "offices" finds Sites. |
+| 3. "You can view these settings but not change them" | fixed | Not shown on the Security tab to a role that can change the approval rule. The status line names that role's unsaved rule. |
+| 4. Event Logs for a person of the organization | fixed | They see the title and one sentence: "Your service provider forwards the event logs of this organization. There is nothing to set here." Partner and platform sessions see the destination, as before. |
+| 5. The two lines outside the list | done | `paletteIndex.ts` (keywords of `event-logs`) and the root `.env.example`. |
+
+T-short 5 is now **closed**: the keyword `retention` is gone. T-short 2 and T-short 9 stay open, as you decided.
+
+**Small additions to what was asked**
+
+- Point 2: `.pages` also holds hits for a tab of a record ("audit retention" finds Organizations). The card then says how to get there ("Open the settings of an organization, then Audit Retention"), as Cmd+K does, in place of its usual description.
+- Point 3: the other fields of that tab stay locked for this role, so one sentence says why: "On this tab you can change only Approval Security." The other tabs still show the read-only sentence.
+- Point 4: while the session is not known yet, the short sentence shows, never the destination.
+- The docs page on event log forwarding says what a person of the organization sees.
+
+**For the orchestrator**
+
+- `deploy/.env.example`, about line 523, has the same old path "Settings > Organization > Approval Security". It was not in the permission, so it is unchanged. The line to use: `# approval-security enforcement setting (Settings > Partner > Security >` and `# Approval Security left on "Platform default") require a registered approver device`.
+- One private note for the orchestrator: `apps/api/src/routes/orgs.ts`.
+
+**Seen red first**
+
+14 tests failed before the fixes, for the expected reasons: the three ways of not reading the partner's settings and the loading state on Retry; the loading state and the one sentence in the tab; "customers", "clients", "offices" and the way to a tab of a record; "siem", "log forwarding" and "retention" in the palette; the sentence and the unsaved rule for the role with only the approval rule. The case "answers with an error" was red only for the new loading property; the error itself was handled in round 1. Not seen red: the checks that hold what must stay (the read-only sentence on other tabs, a role that may not change the rule, a person without rights over the whole partner) and the check of which sessions see the destination.
+
+One test of round 1 was removed: it expected the destination without a link for a person who cannot open Partner settings. Point 4 replaces that state.
+
+**Checks, after the last code change**
+
+| check | result |
+|---|---|
+| Web tests of the changed folders, `components/shared`, `lib/__tests__`, `lib/i18n`, `locales`, palette, Cmd+K, and every web test that reads the source from disk | 686 of 686 files, 12,551 tests passed, 1 todo, 0 failed |
+| `pnpm pre-pr`, complete | 68 passed, 0 failed, 0 skipped |
+
+Not verified: still nothing opened in a browser; no Playwright spec was run; the full web suite and the API suites are left to CI. No second reviewer ran on round 2.
+
+**Look at in a browser, in addition**
+
+1. Step 3 of the list above, with the request blocked (no answer at all), then Retry.
+2. Event Logs as a user of an organization whose partner forwards: title and one sentence, nothing else.
+3. Partner settings, Security, as a role with `organizations:read`, `users:read` and `users:write` and access to the whole partner: the card can be changed, the other fields are locked, and a change is named at the top.
+
+**Corrected sentences for the pull request text**
+
+Replace the first and the third point of the summary, and the last sentence of the point "Texts":
+
+```markdown
+- **Event Logs of an organization:** while the partner's log destination is the one in use, partner and platform sessions see it there, read-only, with a link to Partner settings; a user of the organization sees that the service provider forwards the logs and that there is nothing to set. Whenever the partner's settings could not be read, also without any answer, the tab says so and offers Retry.
+- **The search on `/settings`** uses the same index as Cmd+K, words of the menu included, so "udf", "tax rate", "installer", "mcp", "mfa", "customers" and "offices" find their page. Tabs inside a page are listed with the name of that page.
+- **Texts:** business hours are no longer promised under Partner; log forwarding is called Event Logs everywhere, and neither its menu entry nor the search promises retention. Eight languages.
+```
+
+Add to the summary:
+
+```markdown
+- **Partner settings, Security:** a role that can change only the approval rule is told so, and its unsaved rule is named in the status line.
+```
+
+Replace "Web and docs only." with "Web and docs, and one comment in `.env.example`." Replace the first two lines of "Testing":
+
+```markdown
+- Web tests of the changed folders, `components/shared`, `lib/__tests__`, `lib/i18n`, `locales` and every web test that reads the source from disk: 686 of 686 files, 12,551 tests passed, 1 todo, 0 failed.
+- `pnpm pre-pr`: 68 passed, 0 failed, 0 skipped.
+```
+
+**Corrected release note**
+
+Approval Security is now edited in Partner settings, on the Security tab; each organization shows the rule in force. While the partner forwards the event logs, an organization's Event Logs tab shows the destination to technicians and tells the organization's own users that there is nothing to set. The search on the Settings page finds the same words as Cmd+K.
