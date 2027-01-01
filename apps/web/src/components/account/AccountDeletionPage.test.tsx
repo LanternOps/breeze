@@ -1,5 +1,6 @@
 import '@/lib/i18n';
 import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 const session = vi.hoisted(() => ({ hasPassword: undefined as boolean | undefined }));
@@ -108,7 +109,7 @@ describe('AccountDeletionPage', () => {
     serve(null, () => answer({ error: 'Cannot cancel a request in status "cancelled"' }, 409));
     fireEvent.click(screen.getByRole('button', { name: 'Cancel deletion request' }));
     expect(await screen.findByLabelText('Confirm your password')).toHaveValue('');
-    expect(screen.queryByRole('alert')).toBeNull();
+    expect(screen.queryAllByRole('alert').map((el) => el.textContent).join('')).toBe('');
   });
 
   it('a status read before the request was sent does not take the request away again', async () => {
@@ -205,5 +206,42 @@ describe('AccountDeletionPage for an account without a password', () => {
     render(<AccountDeletionPage />);
     expect(await screen.findByLabelText('Confirm your password')).toBeInTheDocument();
     expect(screen.queryByText(WHOM)).toBeNull();
+  });
+});
+
+describe('AccountDeletionPage says its result by focus', () => {
+  it('on the request that was received', async () => {
+    serve(null, () => {
+      serve(request);
+      return answer(request, 201);
+    });
+    const user = userEvent.setup();
+    render(<AccountDeletionPage />);
+    await user.type(await screen.findByLabelText('Confirm your password'), 'secret');
+    await user.type(screen.getByLabelText(/to confirm/), 'DELETE');
+    screen.getByRole('button', { name: 'Request account deletion' }).focus();
+    await user.keyboard('{Enter}');
+    expect(await screen.findByRole('heading', { name: 'Deletion request received' })).toHaveFocus();
+  });
+
+  it('not on a request that was there when the page opened', async () => {
+    serve(request);
+    render(<AccountDeletionPage />);
+    expect(await screen.findByRole('heading', { name: 'Deletion request received' })).not.toHaveFocus();
+  });
+
+  it.each([
+    ['cancelled', () => answer({ ...request, status: 'cancelled' }), 'Delete your account'],
+    ['approved meanwhile', () => answer({ error: 'Cannot cancel a request in status "processing"' }, 409), 'Deletion request approved'],
+  ])('on a heading when the request was %s', async (_what, reply, title) => {
+    serve(request, () => {
+      serve(null);
+      return reply();
+    });
+    const user = userEvent.setup();
+    render(<AccountDeletionPage />);
+    (await screen.findByRole('button', { name: 'Cancel deletion request' })).focus();
+    await user.keyboard('{Enter}');
+    await waitFor(() => expect(screen.getByRole('heading', { name: title })).toHaveFocus());
   });
 });
