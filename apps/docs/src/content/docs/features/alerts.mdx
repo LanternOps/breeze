@@ -1,22 +1,40 @@
 ---
 title: Alerts
-description: Use the inbox to act on problems, monitors to define conditions and responses, and delivery to decide who is notified.
+description: Use the alerts list to act on problems, monitors to define conditions and responses, and delivery to decide who is notified.
 ---
 
-Alerts is one domain with three facets: **Inbox**, **Monitors**, and **Delivery**.
+Alerts has four tabs: **Alerts** (the list of problems, also called the inbox),
+**Correlations**, **Monitors** and **Delivery**.
 Alerts are raised by **monitors** you define. Configuration policies select the
 devices a monitor reaches.
 
 ## Inbox
 
 Open **Alerts** to review active problems. Filter by severity, device, status or
-time, then open an alert to see its context and history. Acknowledge an alert
-when someone takes responsibility; resolve it when the problem is fixed.
+time, then open an alert to see its context and history. Each row has these actions:
+
+- **Ack**: someone takes responsibility. Escalation stops and the alert stays open.
+- **Resolve**: the problem is fixed. You can add a note. A resolved alert cannot be
+  opened again.
+- **Suppress**: no notifications for **1 hour**, **8 hours**, **24 hours** (the
+  default), **7 days** or **Forever**. **End suppression** opens the alert again.
+- **Dismiss**: takes the alert off the list for good. Breeze asks first. Dismissed
+  alerts are hidden; filter by **Status** to see them.
+- **Create ticket**: opens a form for a ticket linked to the alert. When
+  tickets are kept in the PSA, it requests a PSA ticket at once, and only for an
+  active or acknowledged alert. Needs the `tickets:write` permission.
+
+To act on several alerts, select the rows and open **Bulk Actions**. One action
+takes at most 100 alerts.
+
 With **All organizations** selected, the **Organization** filter narrows the
 list and its counts to one organization, including alerts that are not about a
 device.
 Suppression and maintenance windows affect notification/evaluation behavior
-according to their configured scope. Correlations remain available when enabled.
+according to their configured scope. **Correlations** shows alerts that are grouped
+because they likely share one cause. When alert correlation is off for the organization,
+the tab reads **Correlations disabled**. See
+[Alert Correlation](/features/ml-insights/#alert-correlation-and-root-cause-analysis).
 
 Condition-based alerts trace to a monitor. Feature engines such as compliance,
 warranty, security, patching and backup also raise alerts; their configuration
@@ -51,7 +69,7 @@ these alerts, but delivery routing still notifies your channels.
 Most monitors read values that the device sends, and are checked only while it
 is online. When a device goes offline, its open alerts stay open but get no new
 readings. The inbox marks them: the row, the alert panel and the alert page show
-**Device offline** and the time the device was last seen. The mark goes away when
+**Device offline**, with the time the device was last seen. The mark goes away when
 the device is back online.
 
 These alerts are not marked, because they do not depend on readings from the
@@ -71,7 +89,7 @@ do not change.
 The summary at the top of the inbox shows how many open alerts are on offline
 devices. Select that number, or the **Not checked while offline** filter, to list
 them. To close several at once, select the rows and choose
-**Bulk actions → Resolve**. While that filter is on, Breeze checks each alert again when it resolves it:
+**Bulk Actions → Resolve**. While that filter is on, Breeze checks each alert again when it resolves it:
 an alert whose device came back in the meantime stays open, and the result says
 how many were left.
 
