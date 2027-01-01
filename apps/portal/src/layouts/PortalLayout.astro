@@ -9,6 +9,8 @@ import { buildDocAccentCss } from '../lib/docAccent';
 import { isPortalChromeAccent, PORTAL_CHROME_ACCENT_DEFAULT } from '@breeze/shared';
 import { buildPortalCustomCss } from '../lib/customCss';
 import { landingWelcomeMessage } from '../lib/welcomeMessage';
+import { arrivedFromDisabledPage, DISABLED_PAGE_NOTICE } from '../lib/visibilityGate';
+import { Notice } from '../components/portal/ui';
 
 interface Props {
   title: string;
@@ -56,6 +58,9 @@ const navItems = buildPortalNavItems(branding, paymentMethods.statusCode === 200
 // The org's welcome message (#9675): saved in Settings > Organization >
 // Customer portal, greeted with on the landing page only (null elsewhere).
 const welcomeMessage = landingWelcomeMessage(branding, pathname);
+
+// A switched-off page sends the customer here (lib/visibilityGate.ts); one line says so.
+const pageOff = arrivedFromDisabledPage(Astro.url);
 
 const accentCss = buildDocAccentCss(docAccent ?? branding.primaryColor);
 // Org-authored portal styling (#5940) — saved via the branding editor and
@@ -180,10 +185,15 @@ const isActive = (href: string) => {
         <header class="portal-header border-b border-border/70">
           <div class="flex h-16 w-full max-w-6xl items-center justify-between gap-3 px-4 sm:h-20 sm:px-8">
           <div class="flex min-w-0 items-center gap-3">
-            <details class="relative shrink-0 lg:hidden">
-              <summary class="cursor-pointer list-none rounded-md border border-border bg-card px-3 py-2 text-sm font-medium text-foreground transition-colors hover:bg-accent">
+            <details data-portal-menu class="relative shrink-0 lg:hidden">
+              {/* The button stays above the backdrop, so it closes the menu too. */}
+              <summary class="relative z-30 cursor-pointer list-none rounded-md border border-border bg-card px-3 py-2 text-sm font-medium text-foreground transition-colors hover:bg-accent">
                 Menu
               </summary>
+              {/* Takes the tap beside the open menu. A surface of its own, not a
+                  listener on the document: iOS Safari sends no click for a tap on
+                  plain text, and the tap must not also open what lies under it. */}
+              <div data-portal-menu-backdrop aria-hidden="true" class="fixed inset-0 z-20"></div>
               <nav class="absolute left-0 top-12 z-30 w-56 rounded-lg border border-border bg-card p-2 shadow-lg shadow-foreground/5">
                 {navItems.map((item) => (
                   <a
@@ -286,6 +296,9 @@ const isActive = (href: string) => {
               sheet && 'rounded-lg border border-border/70 bg-card px-4 py-6 sm:px-9 sm:py-8',
             ]}
           >
+            {pageOff && (
+              <Notice tone="neutral" className="mb-6" data-testid="portal-page-off" data-portal-page-off>{DISABLED_PAGE_NOTICE}</Notice>
+            )}
             {/* Plain text the MSP typed: an escaped text node, line breaks kept
                 by pre-line. Never set:html (lib/welcomeMessage.ts). */}
             {welcomeMessage && (
@@ -333,6 +346,45 @@ const isActive = (href: string) => {
       than via define:vars (which would force is:inline again).
     */}
     <script>
+      import { withoutDisabledPageMark } from '../lib/visibilityGate';
+
+      function closePortalMenu(menu: HTMLDetailsElement) {
+        menu.open = false;
+        menu.querySelector('summary')?.focus({ preventScroll: true });
+      }
+
+      function bindPortalMenu() {
+        const menu = document.querySelector('[data-portal-menu]');
+        if (!(menu instanceof HTMLDetailsElement) || menu.dataset.menuBound === 'true') {
+          return;
+        }
+        menu.dataset.menuBound = 'true';
+        menu.addEventListener('click', (event) => {
+          const target = event.target;
+          if (target instanceof Element && target.closest('[data-portal-menu-backdrop], nav a')) {
+            closePortalMenu(menu);
+          }
+        });
+      }
+
+      // On the document, because the focus can be anywhere while the menu is open.
+      document.addEventListener('keydown', (event) => {
+        if (event.key !== 'Escape') return;
+        const menu = document.querySelector('[data-portal-menu][open]');
+        if (menu instanceof HTMLDetailsElement) closePortalMenu(menu);
+      });
+
+      // The "not switched on" line is for this one arrival. replaceState keeps
+      // the router's own history state.
+      function settlePageOffNotice() {
+        const clean = withoutDisabledPageMark(new URL(window.location.href));
+        if (clean === null) return;
+        window.history.replaceState(window.history.state, '', clean);
+        // Screen readers announce a status only when it changes after loading.
+        const line = document.querySelector('[data-portal-page-off]');
+        line?.replaceChildren(...line.childNodes);
+      }
+
       function bindPortalLogout() {
         const btn = document.querySelector('[data-portal-logout]');
         if (!(btn instanceof HTMLButtonElement) || btn.dataset.logoutBound === 'true') {
@@ -378,8 +430,14 @@ const isActive = (href: string) => {
         });
       }
 
-      bindPortalLogout();
-      document.addEventListener('astro:page-load', bindPortalLogout);
+      function bindPortalShell() {
+        bindPortalMenu();
+        settlePageOffNotice();
+        bindPortalLogout();
+      }
+
+      bindPortalShell();
+      document.addEventListener('astro:page-load', bindPortalShell);
     </script>
   </body>
 </html>

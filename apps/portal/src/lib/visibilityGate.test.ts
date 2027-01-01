@@ -6,7 +6,10 @@ import {
   PORTAL_GATED_PAGES,
   PORTAL_UNGATED_HOME,
   isPortalPageDisabled,
+  DISABLED_PAGE_NOTICE,
+  arrivedFromDisabledPage,
   redirectToPortalHomeAfterDisabled,
+  withoutDisabledPageMark,
 } from './visibilityGate';
 
 // vitest runs without Astro's BASE_URL, so BASE_PATH is '' here and '/portal' in
@@ -78,8 +81,16 @@ describe('redirectToPortalHomeAfterDisabled', () => {
   it('bounces to the ungated home, based and a 302', () => {
     const redirect = vi.fn((p: string) => new Response(null, { status: 302, headers: { location: p } }));
     const response = redirectToPortalHomeAfterDisabled({ redirect });
-    expect(redirect).toHaveBeenCalledWith(withBase(PORTAL_UNGATED_HOME), 302);
-    expect(response.headers.get('location')).toBe(`${BASE_PATH}${PORTAL_UNGATED_HOME}`);
+    expect(redirect).toHaveBeenCalledWith(expect.any(String), 302);
+    const target = new URL(response.headers.get('location')!, 'https://portal.example.com');
+    expect(target.pathname).toBe(`${BASE_PATH}${PORTAL_UNGATED_HOME}`);
+    expect(target.pathname).toBe(withBase(PORTAL_UNGATED_HOME));
+  });
+
+  it('marks the arrival, so the page it lands on can say why the customer is there', () => {
+    const redirect = vi.fn((p: string) => new Response(null, { status: 302, headers: { location: p } }));
+    const location = redirectToPortalHomeAfterDisabled({ redirect }).headers.get('location')!;
+    expect(arrivedFromDisabledPage(new URL(location, 'https://portal.example.com'))).toBe(true);
   });
 
   it('never targets a page a visibility flag can switch off', () => {
@@ -91,6 +102,31 @@ describe('redirectToPortalHomeAfterDisabled', () => {
 
   it('lists /approvals as gated (it rides the tickets flag, #8200)', () => {
     expect(PORTAL_GATED_PAGES).toContain('/approvals');
+  });
+});
+
+describe('the notice on arrival', () => {
+  const url = (path: string) => new URL(path, 'https://portal.example.com');
+
+  it('is one line that says the page is not switched on, and never why', () => {
+    expect(DISABLED_PAGE_NOTICE).toBe("That page isn't switched on for your company. Ask your IT team.");
+  });
+
+  it('shows only on a marked arrival', () => {
+    expect(arrivedFromDisabledPage(url('/quotes'))).toBe(false);
+    expect(arrivedFromDisabledPage(url('/quotes?notice=something-else'))).toBe(false);
+  });
+
+  it('takes the mark off the address and nothing else, so a reload or a bookmark does not repeat it', () => {
+    const marked = vi.fn((p: string) => new Response(null, { status: 302, headers: { location: p } }));
+    const location = redirectToPortalHomeAfterDisabled({ redirect: marked }).headers.get('location')!;
+    expect(withoutDisabledPageMark(url(location))).toBe(withBase(PORTAL_UNGATED_HOME));
+    expect(withoutDisabledPageMark(url('/quotes?page=2&notice=page-off#q1'))).toBe('/quotes?page=2#q1');
+  });
+
+  it('leaves an address without the mark alone', () => {
+    expect(withoutDisabledPageMark(url('/quotes?page=2'))).toBeNull();
+    expect(withoutDisabledPageMark(url('/quotes?notice=something-else'))).toBeNull();
   });
 });
 

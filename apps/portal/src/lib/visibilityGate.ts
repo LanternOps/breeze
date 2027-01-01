@@ -75,6 +75,31 @@ export const PORTAL_GATED_PAGES = [
  */
 export const PORTAL_UNGATED_HOME = '/quotes';
 
+/**
+ * The one line the customer reads on arrival (layouts/PortalLayout.astro). It
+ * says that the page is not switched on and who to ask, never why.
+ */
+export const DISABLED_PAGE_NOTICE =
+  "That page isn't switched on for your company. Ask your IT team.";
+
+/** The mark the bounce leaves on the address. The layout's script takes it off
+ *  again once the line is on screen, so a reload or a bookmark stays quiet. */
+const NOTICE_PARAM = 'notice';
+const PAGE_OFF = 'page-off';
+
+/** True when the customer was just sent here from a switched-off page. */
+export function arrivedFromDisabledPage(url: URL): boolean {
+  return url.searchParams.get(NOTICE_PARAM) === PAGE_OFF;
+}
+
+/** The same address without the mark, or null when it carries none. */
+export function withoutDisabledPageMark(url: URL): string | null {
+  if (!arrivedFromDisabledPage(url)) return null;
+  const clean = new URL(url);
+  clean.searchParams.delete(NOTICE_PARAM);
+  return `${clean.pathname}${clean.search}${clean.hash}`;
+}
+
 /** The shape of a portalApi response this module reads. */
 interface PortalResponseState {
   statusCode?: number;
@@ -113,7 +138,8 @@ export function isPortalPageDisabled(...responses: PortalResponseState[]): boole
 /**
  * The one way a gated portal page answers a visibility 403: bounce to
  * PORTAL_UNGATED_HOME rather than render a shell whose every block is an error
- * notice about a load that was never attempted.
+ * notice about a load that was never attempted. The mark makes the page it lands
+ * on say so: a silent bounce from a bookmark reads as a fault.
  *
  * Every page fed by a gated portalApi method must call this (or name its gate
  * code and render its own "not available" state); disabledPageCoverage.test.ts
@@ -121,5 +147,5 @@ export function isPortalPageDisabled(...responses: PortalResponseState[]): boole
  * redirectToLoginAfter401.
  */
 export function redirectToPortalHomeAfterDisabled(ctx: RedirectContext): Response {
-  return ctx.redirect(withBase(PORTAL_UNGATED_HOME), 302);
+  return ctx.redirect(withBase(`${PORTAL_UNGATED_HOME}?${NOTICE_PARAM}=${PAGE_OFF}`), 302);
 }
