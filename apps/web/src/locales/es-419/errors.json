@@ -10,6 +10,7 @@
   "EXPIRED": "Vencido",
   "AGENT_EXECUTION_FAILED": "No se pudo comunicar con el agente del dispositivo",
   "DEVICE_UNREACHABLE": "El agente no está conectado en este momento",
+  "PAX8_NOT_CONNECTED": "Pax8 no está conectado. Conéctelo primero en Integraciones.",
   "DEVICE_OFFLINE": "El dispositivo está sin conexión",
   "AGENT_TIMEOUT": "El dispositivo no respondió a tiempo",
   "PATH_NOT_FOUND": "Ruta no encontrada",
