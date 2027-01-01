@@ -14,7 +14,9 @@ import {
 import { usePermissions } from '@/lib/permissions';
 import { useHashState } from '@/lib/useHashState';
 import { deviceScriptsViewHash, scriptsViewFromHash, type ScriptsView } from '@/lib/deviceScriptsLink';
-import { groupExecutionsByScript, outputExcerpt } from './scriptLatestResults';
+import { pollWhileVisible } from '@/lib/pollWhileVisible';
+import { groupExecutionsByScript } from './scriptLatestResults';
+import { useRunOutput } from './useRunOutput';
 import { UnknownOutcomeError } from '@/lib/unknownOutcome';
 import { showToast } from '../shared/Toast';
 import { ConfirmDialog } from '../shared/ConfirmDialog';
@@ -22,16 +24,18 @@ import { Dialog } from '../shared/Dialog';
 import { EntityLink } from '../shared/EntityLink';
 import { ScopeBadge } from '../shared/ScopeBadge';
 import ScriptExecutionModal from '../scripts/ScriptExecutionModal';
+import { ExecutionOutputNotice } from '../scripts/ExecutionDetails';
 import {
   executionRowStatusConfig,
   executionDetailStatusConfig,
   resolveExecutionStatusDescription,
   resolveExecutionStatusLabel,
   resolveEffectiveExecutionStatus,
+  isExecutionFinished,
 } from '../scripts/executionStatus';
 import type { Script } from '../scripts/ScriptList';
 import type { ScriptParameter } from '../scripts/ScriptForm';
-import { isCancelledBeforeDelivery, type CancelState, type ExecutionStatus } from '@breeze/shared';
+import { isCancelledBeforeDelivery, outputExcerpt, type CancelState, type ExecutionStatus } from '@breeze/shared';
 import { RunContextChip, type RunContextValue } from '../common/RunContext';
 import { AiInitiatorChip } from '../common/AiInitiatorChip';
 import type { AiInitiatorKind, AiOriginSummaryDto } from '@breeze/shared';
@@ -49,6 +53,8 @@ type ScriptExecution = {
   name?: string;
   status?: string;
   exitCode?: number;
+  // The last output line, in place of stdout/stderr. An older API sends those two instead.
+  excerpt?: string;
   stdout?: string;
   stderr?: string;
   // #4342 W2 — set once the retention job removed stdout/stderr (ISO).
@@ -380,6 +386,11 @@ export default function DeviceScriptHistory({ deviceId, orgId, timezone, highlig
   const selectedExecution = selectedExecutionSnapshot && (
     executions.find(item => item.id && item.id === selectedExecutionSnapshot.id) ?? selectedExecutionSnapshot
   );
+  const selectedOutput = useRunOutput(
+    executions,
+    selectedExecution?.id,
+    isExecutionFinished(toExecutionStatus(selectedExecution?.status) ?? 'pending'),
+  );
   // #4885 "Run again" — the fetched script definition (parameters, OS types,
   // runAs) needed to open ScriptExecutionModal, plus the loading/error state
   // for that fetch. Cleared on close so a stale script never lingers across
@@ -446,7 +457,7 @@ export default function DeviceScriptHistory({ deviceId, orgId, timezone, highlig
     if (!silent) setLoading(true);
     setError(undefined);
     try {
-      const response = await fetchWithAuth(`/devices/${deviceId}/scripts`);
+      const response = await fetchWithAuth(`/devices/${deviceId}/scripts?output=excerpt`);
       if (!response.ok) throw new Error('Failed to fetch script history');
       const json = await response.json();
       const payload = json?.data ?? json;
@@ -477,10 +488,10 @@ export default function DeviceScriptHistory({ deviceId, orgId, timezone, highlig
     fetchHistory();
   }, [fetchHistory]);
 
-  useEffect(() => {
-    const interval = setInterval(() => fetchHistory(true), hasActiveExecutions ? 2000 : 10000);
-    return () => clearInterval(interval);
-  }, [fetchHistory, hasActiveExecutions]);
+  useEffect(
+    () => pollWhileVisible(() => void fetchHistory(true), hasActiveExecutions ? 2000 : 10000),
+    [fetchHistory, hasActiveExecutions],
+  );
 
   const rows = useMemo(() => {
     return executions.map((item, index) => {
@@ -508,7 +519,7 @@ export default function DeviceScriptHistory({ deviceId, orgId, timezone, highlig
     return groupExecutionsByScript(executions).flatMap(group => {
       const groupRows = group.runs.flatMap(run => rowByRaw.get(run) ?? []);
       const latest = groupRows[0];
-      return latest ? [{ key: group.key, name: latest.name, latest, runs: groupRows, excerpt: outputExcerpt(latest.raw) }] : [];
+      return latest ? [{ key: group.key, name: latest.name, latest, runs: groupRows, excerpt: latest.raw.excerpt ?? outputExcerpt(latest.raw) }] : [];
     });
   }, [executions, rows]);
 
@@ -886,11 +897,16 @@ export default function DeviceScriptHistory({ deviceId, orgId, timezone, highlig
       {selectedExecution && (() => {
         const selectedStatus = toExecutionStatus(selectedExecution.status) ?? 'pending';
         const neverRan = isCancelledBeforeDelivery(selectedStatus, selectedExecution.cancelPrevStatus);
-        const purgedNote = selectedExecution.outputPurgedAt
-          ? tScripts('executionDetails.output.purged', { date: formatDateTime(selectedExecution.outputPurgedAt, effectiveTimezone, t('recordWords.notReported')) })
+        const { stdout, stderr } = selectedOutput;
+        const outputPurgedAt = selectedOutput.outputPurgedAt ?? selectedExecution.outputPurgedAt;
+        const purgedNote = outputPurgedAt
+          ? tScripts('executionDetails.output.purged', { date: formatDateTime(outputPurgedAt, effectiveTimezone, t('recordWords.notReported')) })
           : undefined;
         // #14316 — a queued run past its delivery deadline reads as the reaped (failed) run.
         const shownStatus = resolveEffectiveExecutionStatus(selectedStatus, selectedExecution.deliverBy);
+        const outputNotice = selectedOutput.state !== 'ready'
+          ? selectedOutput.state
+          : selectedOutput.ended || isExecutionFinished(shownStatus) ? null : 'waiting';
         const config = executionDetailStatusConfig[shownStatus];
         const StatusIcon = config.icon;
         const showStop = canRun && !!selectedExecution.id
@@ -1016,21 +1032,26 @@ export default function DeviceScriptHistory({ deviceId, orgId, timezone, highlig
               {/* Output Sections */}
               <div className="space-y-4">
                 <h3 className="text-sm font-semibold">{t('deviceScriptHistory.output')}</h3>
-                <OutputSection
-                  title={t('deviceScriptHistory.stdout')}
-                  content={selectedExecution.stdout}
-                  icon={Terminal}
-                  defaultOpen={true}
-                  purgedNote={purgedNote}
-                />
-                <OutputSection
-                  title={t('deviceScriptHistory.stderr')}
-                  content={selectedExecution.stderr}
-                  icon={AlertOctagon}
-                  defaultOpen={!!selectedExecution.stderr}
-                  variant="error"
-                  purgedNote={purgedNote}
-                />
+                <ExecutionOutputNotice notice={outputNotice} onRetry={selectedOutput.retry} />
+                {(!outputNotice || stdout) && (
+                  <OutputSection
+                    title={t('deviceScriptHistory.stdout')}
+                    content={stdout}
+                    icon={Terminal}
+                    defaultOpen={true}
+                    purgedNote={purgedNote}
+                  />
+                )}
+                {(!outputNotice || stderr) && (
+                  <OutputSection
+                    title={t('deviceScriptHistory.stderr')}
+                    content={stderr}
+                    icon={AlertOctagon}
+                    defaultOpen={!!stderr}
+                    variant="error"
+                    purgedNote={purgedNote}
+                  />
+                )}
               </div>
             </div>
 

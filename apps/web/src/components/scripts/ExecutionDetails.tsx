@@ -181,6 +181,41 @@ export function OutputSection({
   );
 }
 
+export function ExecutionOutputNotice({ notice, onRetry }: {
+  notice: 'loading' | 'waiting' | 'error' | null;
+  onRetry?: () => void;
+}) {
+  const { t } = useTranslation('scripts');
+  if (notice === 'loading') {
+    return (
+      <p role="status" className="flex items-center gap-2 rounded-md border p-4 text-sm text-muted-foreground" data-testid="execution-output-loading">
+        <Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" />
+        {t('executionDetails.output.loading')}
+      </p>
+    );
+  }
+  if (notice === 'waiting') {
+    return (
+      <p className="rounded-md border p-4 text-sm text-muted-foreground" data-testid="execution-output-waiting">
+        {t('executionDetails.output.waiting')}
+      </p>
+    );
+  }
+  if (notice === 'error') {
+    return (
+      <div role="alert" className="flex flex-wrap items-center gap-3 rounded-md border border-destructive/40 bg-destructive/10 p-4 text-sm text-destructive" data-testid="execution-output-error">
+        <span>{t('executionDetails.output.loadFailed')}</span>
+        {onRetry && (
+          <button type="button" onClick={onRetry} className="rounded-md border border-current px-3 py-1 font-medium hover:bg-destructive/10">
+            {t('common:actions.retry')}
+          </button>
+        )}
+      </div>
+    );
+  }
+  return null;
+}
+
 /**
  * #2698 — the per-run outcome of the script custom-field write-back. Renders
  * nothing when the execution emitted no `::breeze:custom-fields::` marker
@@ -449,27 +484,7 @@ export default function ExecutionDetails({
           <div className="space-y-4">
             <h3 className="text-sm font-semibold">{t('executionDetails.output.title')}</h3>
 
-            {outputNotice === 'loading' && (
-              <p role="status" className="flex items-center gap-2 rounded-md border p-4 text-sm text-muted-foreground" data-testid="execution-output-loading">
-                <Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" />
-                {t('executionDetails.output.loading')}
-              </p>
-            )}
-            {outputNotice === 'waiting' && (
-              <p className="rounded-md border p-4 text-sm text-muted-foreground" data-testid="execution-output-waiting">
-                {t('executionDetails.output.waiting')}
-              </p>
-            )}
-            {outputNotice === 'error' && (
-              <div role="alert" className="flex flex-wrap items-center gap-3 rounded-md border border-destructive/40 bg-destructive/10 p-4 text-sm text-destructive" data-testid="execution-output-error">
-                <span>{t('executionDetails.output.loadFailed')}</span>
-                {onRetryOutput && (
-                  <button type="button" onClick={onRetryOutput} className="rounded-md border border-current px-3 py-1 font-medium hover:bg-destructive/10">
-                    {t('common:actions.retry')}
-                  </button>
-                )}
-              </div>
-            )}
+            <ExecutionOutputNotice notice={outputNotice} onRetry={onRetryOutput} />
             {(outputNotice === null || execution.stdout) && (
               <OutputSection
                 title={t('executionDetails.output.stdout')}

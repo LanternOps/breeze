@@ -38,8 +38,9 @@ const rows = [
 
 function mockHistory(data: Array<Record<string, unknown>> = rows) {
   fetchWithAuthMock.mockImplementation(async (input: string) => {
-    if (String(input) === `/devices/${DEVICE_ID}/scripts`) return jsonResponse({ data });
-    return jsonResponse({}, 404);
+    if (String(input) === `/devices/${DEVICE_ID}/scripts?output=excerpt`) return jsonResponse({ data });
+    const opened = data.find((row) => String(input) === `/scripts/executions/${row.id}`);
+    return opened ? jsonResponse(opened) : jsonResponse({}, 404);
   });
 }
 
