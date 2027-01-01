@@ -332,7 +332,7 @@ export async function readRemovableDevices(
       .from(softwareComplianceStatus)
       .innerJoin(devices, eq(softwareComplianceStatus.deviceId, devices.id))
       .where(and(...base!, hasUninstallWork()))
-      .orderBy(devices.hostname, softwareComplianceStatus.deviceId)
+      .orderBy(devices.hostname, softwareComplianceStatus.deviceId, softwareComplianceStatus.id)
       .limit(MAX_REMEDIATION_DEVICES)
       .offset(read);
     const managed = await managedSoftwareOnDevices(page.map((row) => ({ deviceId: row.deviceId, rows: readRemediationTitles(row.violations) })));
