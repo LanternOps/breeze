@@ -161,4 +161,11 @@ describe('mintWispGrantStepUp in another language', () => {
     vi.mocked(fetchWithAuth).mockResolvedValue({ ok: false, status: 500, json: async () => ({}) } as Response);
     await expect(mintWispGrantStepUp({ partnerId: 'p1', orgId: null } as never)).rejects.toThrow('Die Wisp-Berechtigung konnte nicht vorbereitet werden.');
   });
+
+  it('says in that language that the thread could not be opened', async () => {
+    const { fetchWithAuth } = await import('@/stores/auth');
+    const { fetchWispThread } = await import('./wispGrant');
+    vi.mocked(fetchWithAuth).mockResolvedValue({ ok: false, status: 500, json: async () => ({}) } as Response);
+    await expect(fetchWispThread(null)).rejects.toThrow('Der Wisp-Verlauf konnte nicht geöffnet werden.');
+  });
 });

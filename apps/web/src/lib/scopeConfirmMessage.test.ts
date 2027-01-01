@@ -21,12 +21,14 @@ describe('scopeConfirmMessage in another language', () => {
   });
   afterEach(async () => { await i18n.changeLanguage('en'); });
 
+  const action = () => i18n.t('devices:devicesPage.confirmRunAction', { script: 'Inventur' });
+
   it('asks in that language, for one device, for several and for several organizations', () => {
-    expect(scopeConfirmMessage({ action: 'Skript ausführen', deviceCount: 1, orgNames: ['Acme Corp'] }))
-      .toBe('Skript ausführen auf 1 Gerät in Acme Corp?');
-    expect(scopeConfirmMessage({ action: 'Skript ausführen', deviceCount: 3, orgNames: [] }))
-      .toBe('Skript ausführen auf 3 Geräten in der ausgewählten Organisation?');
-    expect(scopeConfirmMessage({ action: 'Skript ausführen', deviceCount: 3, orgNames: ['Acme Corp', 'R&D <x>'] }))
-      .toBe('Skript ausführen auf 3 Geräten in 2 Organisationen (Acme Corp, R&D <x>)?');
+    expect(scopeConfirmMessage({ action: action(), deviceCount: 1, orgNames: ['Acme Corp'] }))
+      .toBe('Inventur ausführen auf 1 Gerät in Acme Corp?');
+    expect(scopeConfirmMessage({ action: action(), deviceCount: 3, orgNames: [] }))
+      .toBe('Inventur ausführen auf 3 Geräten in der ausgewählten Organisation?');
+    expect(scopeConfirmMessage({ action: action(), deviceCount: 3, orgNames: ['Acme Corp', 'R&D <x>'] }))
+      .toBe('Inventur ausführen auf 3 Geräten in 2 Organisationen (Acme Corp, R&D <x>)?');
   });
 });

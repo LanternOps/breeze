@@ -3071,7 +3071,7 @@
       "title_one": "¿Eliminar definitivamente {{count}} dispositivo?",
       "title_other": "¿Eliminar definitivamente {{count}} dispositivos?"
     },
-    "confirmRunAction": "Ejecute {{script}}",
+    "confirmRunAction": "Ejecutar {{script}}",
     "confirmRunOffline_one": "{{count}} dispositivo está sin conexión y lo ejecuta solo si vuelve a estar en línea a tiempo; después la ejecución caduca.",
     "confirmRunOffline_other": "{{count}} dispositivos están sin conexión y lo ejecutan solo si vuelven a estar en línea a tiempo; después la ejecución caduca.",
     "confirmRunOfflineAtLeast_one": "Al menos {{count}} dispositivo está sin conexión. Un dispositivo sin conexión lo ejecuta solo si vuelve a estar en línea a tiempo; después la ejecución caduca.",

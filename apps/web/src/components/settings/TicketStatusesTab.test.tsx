@@ -1,4 +1,4 @@
-import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { i18n, loadLocale } from '@/lib/i18n';
 
@@ -584,5 +584,16 @@ describe('TicketStatusesTab: a change that broke on this side, in another langua
     } finally {
       invalidateTicketConfig.mockReset();
     }
+  });
+
+  it('says so in that language when it came after the page was drawn', async () => {
+    await i18n.changeLanguage('en');
+    mockGetStatuses([STATUS_NEW_SYSTEM, STATUS_OPEN_SYSTEM, STATUS_CUSTOM_OPEN]);
+    render(<TicketStatusesTab />);
+    const toggle = await screen.findByTestId('status-toggle-s-custom');
+    await act(async () => { await i18n.changeLanguage('de-DE'); });
+    invalidateTicketConfig.mockImplementationOnce(() => { throw new TypeError('broken'); });
+    fireEvent.click(toggle);
+    await waitFor(() => expect(showToast).toHaveBeenCalledWith({ type: 'error', message: i18n.t('settings:ticketStatusesTab.updateFailedRetry') }));
   });
 });

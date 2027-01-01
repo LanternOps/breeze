@@ -1,5 +1,6 @@
 import { i18n } from '@/lib/i18n';
 import { useTranslation } from 'react-i18next';
+import { useStableT } from '@/lib/i18n/useStableT';
 import { Fragment, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { fetchWithAuth } from '../../stores/auth';
 import { ReadOnlyNote, useMayChangeTicketSetup } from './PermissionFieldset';
@@ -65,9 +66,10 @@ const draftOf = (s: StatusRow): EditDraft => ({ name: s.name, coreStatus: s.core
 
 export default function TicketStatusesTab() {
   const { t } = useTranslation('settings');
+  const stableT = useStableT(t); // #3632: effect-safe translator; JSX keeps `t`
   const mayChange = useMayChangeTicketSetup();
   const friendlyCode = (code: string): string | undefined =>
-    FRIENDLY_CODE_KEYS[code] ? t(/* i18n-dynamic */ FRIENDLY_CODE_KEYS[code]) : undefined;
+    FRIENDLY_CODE_KEYS[code] ? stableT(/* i18n-dynamic */ FRIENDLY_CODE_KEYS[code]) : undefined;
   const [statuses, setStatuses] = useState<StatusRow[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState(false);
@@ -142,8 +144,8 @@ export default function TicketStatusesTab() {
       await runAction({
         request: () =>
           fetchWithAuth('/ticket-config/statuses', { method: 'POST', body: JSON.stringify(body) }),
-        errorFallback: t('ticketStatusesTab.statusCreationFailedRetry'),
-        successMessage: t('ticketStatusesTab.statusCreated', { name: addName.trim() }),
+        errorFallback: stableT('ticketStatusesTab.statusCreationFailedRetry'),
+        successMessage: stableT('ticketStatusesTab.statusCreated', { name: addName.trim() }),
         friendly: friendlyCode,
         onUnauthorized: UNAUTHORIZED,
       });
@@ -151,11 +153,11 @@ export default function TicketStatusesTab() {
       invalidateTicketConfig();
       void load();
     } catch (err) {
-      handleActionError(err, t('ticketStatusesTab.statusCreationFailedRetry'));
+      handleActionError(err, stableT('ticketStatusesTab.statusCreationFailedRetry'));
     } finally {
       setAdding(false);
     }
-  }, [addName, addCore, addColor, adding, closeAdd, load]);
+  }, [addName, addCore, addColor, adding, closeAdd, load, stableT]);
 
   const saveEdit = useCallback(async (id: string, isSystem: boolean) => {
     if (!draft.name.trim()) return;
@@ -165,8 +167,8 @@ export default function TicketStatusesTab() {
       await runAction({
         request: () =>
           fetchWithAuth(`/ticket-config/statuses/${id}`, { method: 'PATCH', body: JSON.stringify(payload) }),
-        errorFallback: t('ticketStatusesTab.updateFailedRetry'),
-        successMessage: t('ticketStatusesTab.statusUpdated'),
+        errorFallback: stableT('ticketStatusesTab.updateFailedRetry'),
+        successMessage: stableT('ticketStatusesTab.statusUpdated'),
         friendly: friendlyCode,
         onUnauthorized: UNAUTHORIZED,
       });
@@ -174,9 +176,9 @@ export default function TicketStatusesTab() {
       invalidateTicketConfig();
       void load();
     } catch (err) {
-      handleActionError(err, t('ticketStatusesTab.updateFailedRetry'));
+      handleActionError(err, stableT('ticketStatusesTab.updateFailedRetry'));
     }
-  }, [draft, load]);
+  }, [draft, load, stableT]);
 
   const toggleActive = useCallback(async (s: StatusRow) => {
     try {
@@ -186,19 +188,19 @@ export default function TicketStatusesTab() {
             method: 'PATCH',
             body: JSON.stringify({ isActive: !s.isActive }),
           }),
-        errorFallback: t('ticketStatusesTab.updateFailedRetry'),
+        errorFallback: stableT('ticketStatusesTab.updateFailedRetry'),
         successMessage: s.isActive
-          ? t('ticketStatusesTab.statusDeactivated', { name: s.name })
-          : t('ticketStatusesTab.statusActivated', { name: s.name }),
+          ? stableT('ticketStatusesTab.statusDeactivated', { name: s.name })
+          : stableT('ticketStatusesTab.statusActivated', { name: s.name }),
         friendly: friendlyCode,
         onUnauthorized: UNAUTHORIZED,
       });
       invalidateTicketConfig();
       void load();
     } catch (err) {
-      handleActionError(err, t('ticketStatusesTab.updateFailedRetry'));
+      handleActionError(err, stableT('ticketStatusesTab.updateFailedRetry'));
     }
-  }, [load]);
+  }, [load, stableT]);
 
   const move = useCallback(async (s: StatusRow, dir: -1 | 1) => {
     const order = moveWithinGroup(statuses, s.id, dir);
@@ -213,16 +215,16 @@ export default function TicketStatusesTab() {
             method: 'POST',
             body: JSON.stringify({ ids: order }),
           }),
-        errorFallback: t('ticketStatusesTab.reorderFailedRetry'),
-        successMessage: t('ticketStatusesTab.orderSaved'),
+        errorFallback: stableT('ticketStatusesTab.reorderFailedRetry'),
+        successMessage: stableT('ticketStatusesTab.orderSaved'),
         onUnauthorized: UNAUTHORIZED,
       });
       invalidateTicketConfig();
     } catch (err) {
       void load();
-      handleActionError(err, t('ticketStatusesTab.reorderFailedRetry'));
+      handleActionError(err, stableT('ticketStatusesTab.reorderFailedRetry'));
     }
-  }, [statuses, load]);
+  }, [statuses, load, stableT]);
 
   // Group statuses by coreStatus in canonical order; within each group sort by rank.
   const groups = useMemo(() => {

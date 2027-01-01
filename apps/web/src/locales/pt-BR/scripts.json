@@ -1537,7 +1537,7 @@
       "powershell_download_string": "Obtém uma string de uma URL remota, geralmente como a primeira parte de uma cadeia de download e execução.",
       "credential_dumping_tool": "Faz referência a uma ferramenta conhecida de despejo de credenciais. Reconheça apenas para um exercício de segurança deliberado e autorizado: ela extrai senhas e hashes da memória.",
       "credential_extraction": "Faz referência a uma técnica conhecida de extração de credenciais. Reconheça apenas para um exercício de segurança deliberado e autorizado.",
-      "lsa_secrets": "Despeja o repositório de segredos LSA do Windows, que guarda credenciais em cache e senhas de contas de serviço.",
+      "lsa_secrets": "Extrai o conteúdo do repositório de segredos LSA do Windows, que guarda credenciais em cache e senhas de contas de serviço.",
       "powershell_credential_prompt": "Solicita credenciais. Em uma execução autônoma do agente não há ninguém para responder, então geralmente fica parado até o tempo limite.",
       "powershell_secure_string": "Cria um SecureString, geralmente a partir de uma senha em texto simples incluída no script. Prefira um parâmetro secreto a uma credencial escrita no corpo do script.",
       "scheduled_task_create": "Cria uma tarefa agendada do Windows, que continua em execução depois que este script termina e sobrevive a reinicializações.",

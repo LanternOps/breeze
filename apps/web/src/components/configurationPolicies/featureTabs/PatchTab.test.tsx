@@ -1126,4 +1126,15 @@ describe('PatchTab: a ring that could not be saved', () => {
     fireEvent.submit(dialog.querySelector('form')!);
     expect(await screen.findByText('Der Update-Ring konnte nicht erstellt werden')).toBeInTheDocument();
   });
+
+  it('says so for a ring that was open for editing', async () => {
+    const ring = { id: 'ring-1', name: 'Pilot', enabled: true, ringOrder: 1, deferralDays: 0, gracePeriodHours: 4 };
+    fetchMock.mockImplementation(async (_url, init) => (init?.method === 'PATCH'
+      ? new Response('{}', { status: 500 })
+      : new Response(JSON.stringify({ data: [ring] }))));
+    render(<PatchTab {...baseProps} existingLink={{ id: 'link-1', featureType: 'patch', featurePolicyId: 'ring-1', inlineSettings: { sources: ['os'] } }} />);
+    fireEvent.click(await screen.findByTestId('patch-edit-ring'));
+    fireEvent.submit((await screen.findByRole('dialog')).querySelector('form')!);
+    expect(await screen.findByText('Der Update-Ring konnte nicht aktualisiert werden')).toBeInTheDocument();
+  });
 });

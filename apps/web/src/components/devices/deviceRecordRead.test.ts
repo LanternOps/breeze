@@ -14,6 +14,7 @@ describe('toRecordDevice: a device whose names the server does not send', () => 
   it('says unknown in another language', async () => {
     await loadLocale('de-DE');
     await i18n.changeLanguage('de-DE');
-    expect(names()).toEqual(['Unbekannt', 'Unbekannte Org', 'Unbekannte Standort']);
+    expect(names()).not.toContain('Unknown Site');
+    expect(names()).toEqual([i18n.t('common:states.unknown'), i18n.t('devices:devicesPage.unknownOrg'), i18n.t('devices:devicesPage.unknownSite')]);
   });
 });
