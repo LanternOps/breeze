@@ -23,7 +23,7 @@ import {
   type LinkEmailResponse,
 } from './api';
 import type { EmailIdentity } from './emailIdentity';
-import { describeError, isOutcomeUnknown, linkedElsewhereText, ticketName } from './messages';
+import { describeError, FOLLOW_UP_VISIBLE, isOutcomeUnknown, linkedElsewhereText, ticketName } from './messages';
 import { cutNote, firstCharacters, fitEmail, LINK_BODY_MAX, SUBJECT_MAX, ticketDescription } from './ticketText';
 
 /** The subset of ticket fields this action needs — satisfied by both
@@ -148,7 +148,8 @@ export function LinkEmailAction({
         if (err.code === 'ticket_closed' && body) {
           if (!mountedRef.current) {
             onBanner(
-              `${ticketName(ticket)} is closed, so the email was not linked. Choose the ticket and link the email again to create a follow-up.`,
+              `${ticketName(ticket)} is closed, so the email was not linked. Choose the ticket and link the email again to create a follow-up.` +
+                (visibility === 'internal' ? ` ${FOLLOW_UP_VISIBLE}` : ''),
             );
             return;
           }
@@ -275,12 +276,18 @@ export function LinkEmailAction({
           <button
             type="button"
             data-testid="create-followup-button"
+            aria-describedby={visibility === 'internal' ? 'followup-visible' : undefined}
             onClick={() => void handleCreateFollowUp(conflict.ticket)}
             disabled={submitting}
             className="w-fit rounded-md border border-amber-300 bg-amber-50 px-2 py-1 hover:bg-amber-100 disabled:opacity-50"
           >
             Create linked follow-up
           </button>
+          {visibility === 'internal' && (
+            <span id="followup-visible" data-testid="followup-visible">
+              {FOLLOW_UP_VISIBLE}
+            </span>
+          )}
         </div>
       )}
 

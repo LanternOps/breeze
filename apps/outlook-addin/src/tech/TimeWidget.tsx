@@ -54,6 +54,7 @@ import {
 } from './api';
 import type { LinkableTicket } from './LinkEmailAction';
 import { describeError, isOutcomeUnknown, ticketName } from './messages';
+import { useSignedOutGone } from './useSignedOutGone';
 import { EMPTY_TIME_DRAFT, timeWindow, type TimeDraft } from './timeDraft';
 
 export interface TimeWidgetProps {
@@ -104,6 +105,7 @@ export function TimeWidget({
   const [running, setRunning] = useState<RunningTimerEntry | null>(null);
   const [loaded, setLoaded] = useState(false);
   const [readError, setReadError] = useState<string | null>(null);
+  useSignedOutGone(setReadError);
   // Counts starts and stops, so that a read which began before one of them
   // cannot put the earlier timer back.
   const timerChanges = useRef(0);

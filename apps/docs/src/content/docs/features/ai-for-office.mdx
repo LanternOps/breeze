@@ -119,7 +119,7 @@ Manage the links at **Settings → Outlook Add-in Bindings**. The list shows eac
 ### Limits worth knowing
 
 - **One ticket per email message.** Linking the same message again returns the ticket it already created; a message attached to a different ticket reports the conflict rather than duplicating.
-- **A closed ticket cannot be appended to.** The pane offers a linked follow-up instead, which must stay in the same organization.
+- **A closed ticket cannot be appended to.** The pane offers a linked follow-up instead, which must stay in the same organization. The email becomes the description of that follow-up, which the requester can see in the portal, also when **Internal note** was chosen.
 - **The technician's own permissions still apply.** No ticket-write access means no create or link; no time-entry access hides the time widget; organization and site restrictions are unchanged.
 - **Very long emails are cut.** A ticket description holds 100,000 characters and a linked comment slightly less. The form says so beforehand, and the text in the ticket says where the email was cut.
 - **The AI draft is optional.** It needs the partner's AI for Office entitlement, and it is skipped when a data-protection policy blocks the email content or the model is unavailable -- the form then falls back to a plain prefill from the subject and body. Ticket creation never waits on AI, and the AI never chooses the organization, contact, or ticket for you.

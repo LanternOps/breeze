@@ -72,6 +72,30 @@ describe('typed text', () => {
     expect((screen.getByTestId('create-ticket-description') as HTMLTextAreaElement).value).toBe('My long analysis');
   });
 
+  it('is not called "not added" after an outcome that was not known, also after another look', async () => {
+    const create = vi.spyOn(api, 'createTicketFromEmail').mockRejectedValueOnce(new TypeError('Failed to fetch'));
+    create.mockResolvedValue({ ticket: ticket('T-9'), alreadyExisted: true });
+    await openPane();
+    click('create-ticket-button');
+    type('create-ticket-description', 'My long analysis');
+    click('create-ticket-submit');
+    await screen.findByTestId('tech-banner');
+    await goTo(EMAIL_B);
+    await goTo(EMAIL_A);
+
+    for (let press = 1; press <= 2; press += 1) {
+      click('create-ticket-submit');
+      await waitFor(() => expect(create).toHaveBeenCalledTimes(press + 1));
+      await waitFor(() =>
+        expect(screen.getByTestId('tech-result').textContent).toContain(
+          'This email already has a ticket. Compare it with your text, which is kept in the form.',
+        ),
+      );
+    }
+    expect(screen.getByTestId('tech-result').textContent).not.toContain('not added');
+    expect((screen.getByTestId('create-ticket-description') as HTMLTextAreaElement).value).toBe('My long analysis');
+  });
+
   it('cannot be typed into a ticket or time entry that is already on its way', async () => {
     vi.spyOn(api, 'createTicketFromEmail').mockImplementation(() => new Promise(() => {}));
     vi.spyOn(api, 'logTime').mockImplementation(() => new Promise(() => {}));
@@ -119,6 +143,20 @@ describe('an answer that finds its form gone', () => {
     expect(screen.queryByTestId('tech-banner')).toBeNull();
     await goTo(EMAIL_A);
     expect(screen.getByTestId('tech-banner').textContent).toContain(text);
+  });
+
+  it('an internal note on a closed ticket: the sentence about the follow-up comes along', async () => {
+    const pending = deferred<never>();
+    vi.spyOn(api, 'linkEmail').mockReturnValue(pending.promise);
+    await openPane();
+    click('ticket-row-t-1');
+    click('link-visibility-internal');
+    click('link-email-submit');
+    await goTo(EMAIL_B);
+    pending.reject(closed());
+    await settle();
+    await goTo(EMAIL_A);
+    expect(screen.getByTestId('tech-banner').textContent).toContain('the requester can see in the portal');
   });
 
   it('the list is read again also when the technician left and came back meanwhile', async () => {

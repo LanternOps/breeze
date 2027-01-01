@@ -11,6 +11,7 @@ import { useEffect, useRef, useState } from 'react';
 import { searchOrgs, type ContactCandidate, type OrgSummary } from './api';
 import { samePerson } from './contactChoice';
 import { describeError } from './messages';
+import { useSignedOutGone } from './useSignedOutGone';
 
 export interface ContextCardProps {
   org: { id: string; name: string } | null;
@@ -38,6 +39,7 @@ function OrgSearch({
   const [query, setQuery] = useState('');
   const [results, setResults] = useState<Array<{ id: string; name: string }>>([]);
   const [error, setError] = useState<string | null>(null);
+  useSignedOutGone(setError);
   const [foundNone, setFoundNone] = useState(false);
   const inputRef = useRef<HTMLInputElement>(null);
   const timerRef = useRef<ReturnType<typeof setTimeout> | null>(null);

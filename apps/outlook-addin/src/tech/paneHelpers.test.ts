@@ -30,7 +30,7 @@ describe('describeError', () => {
   it('an ended sign-in is no doubt about the outcome', () => {
     const err = new ApiError(401, 'expired');
     expect(isOutcomeUnknown(err)).toBe(false);
-    expect(describeError(err, say)).toContain('sign-in has ended');
+    expect(describeError(err, say)).toBe('You were signed out, so nothing was sent. Sign in again, then repeat.');
   });
 
   it('a refused field shows neither its path nor the rule', () => {

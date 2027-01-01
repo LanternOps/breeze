@@ -23,16 +23,17 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import type { TechPersonaSession } from '@breeze/office-addin-core';
 import { readEmailIdentity, type EmailIdentity } from './emailIdentity';
 import { createItemGenerationStore } from './itemGeneration';
-import { fetchEmailContext, type EmailContextResponse } from './api';
+import { fetchEmailContext, onRequestWorked, type EmailContextResponse } from './api';
 import { contactInEffect, peopleOf } from './contactChoice';
 import { ContextCard } from './ContextCard';
 import { TicketList } from './TicketList';
 import { LinkEmailAction, MessageLinkedElsewhereNotice } from './LinkEmailAction';
 import { CreateTicketForm } from './CreateTicketForm';
 import { TimeWidget } from './TimeWidget';
-import { describeError, ticketName } from './messages';
+import { describeError, SIGNED_OUT, ticketName } from './messages';
 import { PaneNoticeBar } from './PaneNoticeBar';
 import {
+  dropNotice,
   EMPTY_EMAIL_UI,
   leaveEmail,
   updateEmail,
@@ -232,6 +233,8 @@ export function TechPane({ session: _session }: TechPaneProps) {
       observer.disconnect();
     };
   }, []);
+
+  useEffect(() => onRequestWorked(() => setMemory((current) => dropNotice(current, SIGNED_OUT))), []);
 
   /** Reads the lists again for the same email; forms and choices stay. */
   async function refreshContext(identity: EmailIdentity, key: string): Promise<void> {
@@ -553,21 +556,35 @@ export function TechPane({ session: _session }: TechPaneProps) {
             onStartOver={() => update((current) => ({ ...current, ticketRestored: false }))}
             busy={ui.busy}
             onBusyChange={setBusy}
-            onOutcomeUnknown={refresh}
+            onOutcomeUnknown={() => {
+              update((current) => ({ ...current, createUnknown: true }));
+              refresh();
+            }}
             onDone={(result) => {
               const name = ticketName(result.ticket);
               // The server returned the older ticket and took nothing of this
-              // form, so what was typed here must not go with it.
+              // press, so what was typed here must not go with it.
               const typed = ui.ticketDraft?.subjectDirty || ui.ticketDraft?.descriptionDirty;
               const textNotTaken = result.alreadyExisted && typed;
               if (!textNotTaken) {
-                update((current) => ({ ...current, formOpen: false, ticketDraft: null, ticketRestored: false }));
+                update((current) => ({
+                  ...current,
+                  formOpen: false,
+                  ticketDraft: null,
+                  ticketRestored: false,
+                  createUnknown: false,
+                }));
               }
               const existed = `This email already has a ticket: ${name}.`;
+              // An earlier press without an answer may have made that ticket,
+              // with this text in it.
+              const keptText = ui.createUnknown
+                ? 'This email already has a ticket. Compare it with your text, which is kept in the form.'
+                : `${existed} Your text was not added to it. It is kept in the form.`;
               markLinked(
                 result.ticket,
                 textNotTaken
-                  ? `${existed} Your text was not added to it. It is kept in the form.`
+                  ? keptText
                   : result.alreadyExisted
                     ? existed
                     : `Ticket ${name} created.`,

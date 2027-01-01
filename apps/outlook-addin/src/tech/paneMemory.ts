@@ -30,6 +30,9 @@ export interface EmailUi {
   notice: PaneNotice | null;
   /** A create or link is on its way; a second one must wait for its answer. */
   busy: boolean;
+  /** A create of this email got no answer, so a ticket that turns up later may
+   *  well be the one with the text from the form. */
+  createUnknown: boolean;
   /** "Continue without body" after a failed read of the message. */
   bodyWarningAcked: boolean;
   suggestedDurationMinutes: number | undefined;
@@ -47,6 +50,7 @@ export const EMPTY_EMAIL_UI: EmailUi = {
   timeRestored: false,
   notice: null,
   busy: false,
+  createUnknown: false,
   bodyWarningAcked: false,
   suggestedDurationMinutes: undefined,
 };
@@ -59,6 +63,13 @@ export function updateEmail(
   change: (ui: EmailUi) => EmailUi,
 ): PaneMemory {
   return { ...memory, [key]: change(memory[key] ?? EMPTY_EMAIL_UI) };
+}
+
+/** Takes one sentence away wherever it is shown. */
+export function dropNotice(memory: PaneMemory, text: string): PaneMemory {
+  const shown = Object.entries(memory).filter(([, ui]) => ui.notice?.text === text);
+  if (shown.length === 0) return memory;
+  return { ...memory, ...Object.fromEntries(shown.map(([key, ui]) => [key, { ...ui, notice: null }])) };
 }
 
 /**

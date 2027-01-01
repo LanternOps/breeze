@@ -16,7 +16,13 @@ export interface ActionSentences {
   forbidden?: string;
 }
 
-const SIGN_IN_ENDED = 'Your Breeze sign-in has ended. Close this pane and open it again to sign in.';
+/** After any 401. The sign-in screen lies over the pane, which keeps its text. */
+export const SIGNED_OUT = 'You were signed out, so nothing was sent. Sign in again, then repeat.';
+
+/** "Internal note" cannot carry over to a follow-up: the email becomes the
+ *  description of a new ticket. */
+export const FOLLOW_UP_VISIBLE =
+  'A follow-up is not an internal note: the email becomes its description, which the requester can see in the portal.';
 
 const CODE_SENTENCES: Record<string, string> = {
   not_found: 'This ticket or organization is not available to you any more.',
@@ -75,7 +81,7 @@ function asSentence(text: string): string {
 
 /** The one sentence (or two) for a request that did not succeed. */
 export function describeError(err: unknown, say: ActionSentences): string {
-  if (signInEnded(err)) return SIGN_IN_ENDED;
+  if (signInEnded(err)) return SIGNED_OUT;
   console.warn(
     `[outlook-addin] ${say.failed}`,
     err instanceof TechApiError ? `${err.status} ${err.code}` : err,
