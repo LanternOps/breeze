@@ -506,7 +506,7 @@
       "newest": "Les dernières premières",
       "oldest": "Les plus anciens d’abord",
       "updated": "Mis à jour récemment",
-      "due": "Date d’accouchement"
+      "due": "Date d’échéance"
     },
     "priority": {
       "urgent": "Urgent",
@@ -636,7 +636,7 @@
     "assigneeValue": "Responsable : {{assignee}}",
     "unassignPerson": "Retirer l’attribution à {{assignee}}",
     "source": "Source",
-    "dueDate": "Date d’accouchement",
+    "dueDate": "Date d’échéance",
     "dueDateRefused": "Saisissez une date complète avec une année comprise entre 2000 et 9999.",
     "waitingOn": "En attente",
     "resolution": "Résolution",

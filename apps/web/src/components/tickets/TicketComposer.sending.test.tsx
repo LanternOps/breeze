@@ -150,6 +150,62 @@ describe('writing on while a reply is being sent', () => {
     expect(box()).toHaveValue(text);
   });
 
+  it('left twice before the answer: what was sent does not come back as an unsent text', async () => {
+    const user = userEvent.setup();
+    const first = render(<TicketComposer {...props} />);
+    await user.type(box(), 'First{Control>}{Enter}{/Control}');
+    first.unmount();
+    const second = render(<TicketComposer {...props} />);
+    await user.type(box(), 'Second');
+    second.unmount();
+    await succeed();
+    render(<TicketComposer {...props} />);
+    expect(box()).toHaveValue('Second');
+  });
+
+  it('a reply sent from the dock does not stay in the internal note that the page kept', async () => {
+    const user = userEvent.setup();
+    setTicketComposerDraft(id, { content: 'Private', mode: 'internal' });
+    const dock = render(<TicketComposer {...props} compact />);
+    await user.type(box(), 'Hello{Control>}{Enter}{/Control}');
+    dock.unmount();
+    const page = render(<TicketComposer {...props} />);
+    expect(box()).toHaveValue('Private');
+    page.unmount();
+    await succeed();
+    expect(getTicketComposerDraft(id)).toEqual({ content: 'Private', mode: 'internal' });
+  });
+
+  it('a text written after an internal note is not overwritten from the dock', async () => {
+    const user = userEvent.setup();
+    setTicketComposerDraft(id, { content: 'Private', mode: 'internal' });
+    const page = render(<TicketComposer {...props} />);
+    await user.click(box());
+    await user.keyboard('{Control>}{Enter}{/Control}');
+    await user.click(screen.getByTestId('ticket-composer-tab-reply'));
+    await user.type(box(), 'Next');
+    page.unmount();
+    const dock = render(<TicketComposer {...props} compact />);
+    expect(box()).toHaveValue('');
+    await succeed();
+    await user.type(box(), 'Other');
+    dock.unmount();
+    render(<TicketComposer {...props} />);
+    expect(box()).toHaveValue('Next');
+  });
+
+  it('a reply from the dock that failed after it was closed is there when it opens again', async () => {
+    const user = userEvent.setup();
+    setTicketComposerDraft(id, { content: 'Private', mode: 'internal' });
+    const dock = render(<TicketComposer {...props} compact />);
+    await user.type(box(), 'Hello{Control>}{Enter}{/Control}');
+    dock.unmount();
+    await fail();
+    render(<TicketComposer {...props} compact />);
+    expect(box()).toHaveValue('Hello');
+    expect(getTicketComposerDraft(id)).toEqual({ content: 'Private', mode: 'internal' });
+  });
+
   it('the box is named by what is written in it', async () => {
     const user = userEvent.setup();
     render(<TicketComposer {...props} />);

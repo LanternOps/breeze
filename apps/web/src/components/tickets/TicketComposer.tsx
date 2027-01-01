@@ -59,6 +59,23 @@ function typedAfter(sent: string, draft: string): string {
   return draft.startsWith(sent + PARAGRAPH) ? draft.slice(sent.length + PARAGRAPH.length) : draft;
 }
 
+/**
+ * The send has ended well: its text leaves the kept draft, whoever wrote that.
+ * The composer that sent can be gone by then, and a later one of this ticket too.
+ * The mode stays: what was kept as internal is never made public here.
+ * `separate`: the draft is the page's internal note and not what the dock sent.
+ */
+function forgetSent(key: string, sent: string, separate: boolean): void {
+  const draft = getTicketComposerDraft(key);
+  if (!draft) return;
+  if (separate && !(sent && draft.content.startsWith(sent + PARAGRAPH))) return;
+  const rest = typedAfter(sent, draft.content);
+  if (separate) setTicketComposerDraft(key, { ...draft, content: rest });
+  else if (rest.trim()) {
+    if (rest !== draft.content) setTicketComposerDraft(key, { content: rest, mode: draft.mode });
+  } else deleteTicketComposerDraft(key);
+}
+
 /** Two texts in one: internal if either is, so that no note reaches the requester by itself. */
 const jointMode = (a: ComposerMode, b: ComposerMode): ComposerMode =>
   a === 'internal' || b === 'internal' ? 'internal' : 'reply';
@@ -129,7 +146,11 @@ function Composer({ compact, requesterName, requesterEmail, replyChannel = reque
   const [outgoing, setOutgoing] = useState<Outgoing | null>(() => inFlight && (!compact || inFlight.isPublic)
     ? { content: inFlight.content, mode: inFlight.isPublic ? 'reply' : 'internal', key: inFlight.key }
     : null);
-  const [content, setContent] = useState(() => typedAfter(outgoing?.content ?? '', draft?.content ?? ''));
+  const [content, setContent] = useState(() => {
+    // A dock reply beside an internal note has no draft: one that failed is only in its send.
+    if (separateReply) return pending?.find(item => item.status === 'error' && item.isPublic)?.content ?? '';
+    return typedAfter(outgoing?.content ?? '', draft?.content ?? '');
+  });
   // #11710: a reload can lose files, but their names survive. Only ask for files
   // absent from the session, so removing a restored chip never brings it back.
   const chipNames = chips.map(c => c.name);
@@ -359,14 +380,7 @@ function Composer({ compact, requesterName, requesterEmail, replyChannel = reque
       // composer unmounted while the POST was in flight (j/k, the next-ticket
       // offer), that effect never runs again and the reply would come back as
       // an unsent draft. Only the text that was sent is forgotten.
-      if (draftKey) {
-        const current = getTicketComposerDraft(draftKey);
-        const typed = latest.current;
-        if (current?.mode === jointMode(mode, typed.mode) && current.content === rejoin(sent.content, typed.content)) {
-          if (typed.content.trim()) setTicketComposerDraft(draftKey, typed);
-          else deleteTicketComposerDraft(draftKey);
-        }
-      }
+      if (draftKey) forgetSent(draftKey, sent.content, separateReply);
       // A chip still sitting in 'error' (a transient failure: network, 429, 5xx) never made
       // it into attachmentIds, so the comment above just posted WITHOUT it.
       // Keep that chip — clearing it here would silently discard the user's
@@ -393,7 +407,7 @@ function Composer({ compact, requesterName, requesterEmail, replyChannel = reque
       sendLatch.current = false;
       setSending(false);
     }
-  }, [chips, content, draftKey, giveBack, messageText, mode, isPublic, onSend, readyIds, sendBlocked, t]);
+  }, [chips, content, draftKey, giveBack, messageText, mode, isPublic, onSend, readyIds, sendBlocked, separateReply, t]);
 
   return (
     <div
