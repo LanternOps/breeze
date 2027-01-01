@@ -188,3 +188,69 @@ https://claude.ai/code/session_01JTrnXFvyQPy5Zip4sepNwy
 
 - S6: open. An error on the Activities tab still takes the place of the filters, in `DeviceEventLogViewer.tsx`.
 - S22: closed.
+
+## Round 2
+
+Work branch `fix/device-history-answers`, new tip `f14a1f1a1f`. All seven points were true in the code.
+
+| Point | What changed | Seen red before the fix |
+|---|---|---|
+| 1. Words of another search | `DeviceIpHistoryTab.tsx`: the sentence of an empty list goes by the search that the rows were asked with. From the first letter until the request the old rows are marked as being read (`aria-busy`, dimmed), then the loading state stands there until the new rows come. "Load more" is off meanwhile. Refresh marks the rows in the same way. | yes |
+| 2. Two words in one search | `hardware.ts`: each word must be found in one of the fields, in any order; `%` and `_` stay literal. | yes, unit and integration |
+| 3. "Active only" without any history | The first page already names the interfaces of the whole unfiltered history; none means no history, so no new field was needed. Then the tab says "No IP history reported yet.", with any filter. | yes |
+| 4. More than 200 interfaces | The answer has `interfacesTruncated`. The filter also offers the interfaces of the rows on screen, and a line below the filters says that the list is cut and points to the search (new key `interfaceListIsCut`, 8 locales). | yes, web and API |
+| 5. Correction without its original | `deviceEventFeed.ts`: one SQL condition, the same as `asCorrection` in `auditCorrections.ts` (both values are text). It is used for the category, the action filter and the search. Without both values the entry stands for itself and is called `system`. TypeScript already used `correctsOf`. | yes, two of five cases (no id, an id that is no text); the other three guard |
+| 6. "Load more" refused | 403 and 404 show the state of a refused first read, without the old rows, the count or a retry. **Refresh** reads from the start. Other failures keep the rows and the retry, as before. | yes, both |
+| 7. Missing tests | Integration tests: a category paged over both parts of the feed with three entries at each time, one of which names the device twice (each once, total right); codes with upper case letters. | no: the behaviour was right already |
+
+`services/deviceEventFeed.corrections.test.ts` expected the old form of the SQL condition; it now expects the new one. The docs page of the IP history is updated (words of a search, `interfacesTruncated`).
+
+Not changed: paging by offset, and `DeviceEventLogViewer.tsx`. Besides the lines above, that file needs: drop the answer of a request that is not the newest one (an `AbortController` or a request number per read, also for the change of category on a later page). `useRead` does this by itself.
+
+**Checks**
+
+| Check | Result |
+|---|---|
+| Web: `components/devices`, `components/shared`, `src/lib/__tests__`, `src/lib/i18n`, `src/locales`, every test that reads the source from disk | 790 of 790 files, 14110 passed, 1 todo |
+| API: `routes/devices`, the feed, its categories, corrections, every unit test that names these routes | 126 of 127 files, 4358 passed, 1 failed (below) |
+| API: `devices.test.ts`, `devices.endpoints.test.ts`, device AI tools, audit read scope, run with `index.test.ts` again | 30 of 31 files, 384 passed, the same 1 failed |
+| API contract tests (`npx vitest run contract`) | 296 of 296 files, 9716 passed, 3 skipped |
+| Integration: `deviceHistoryReads` (15 tests) and 11 existing suites of the feed, the corrections, the device routes and device groups | 12 of 12 files, 108 passed |
+| API typecheck, `tsconfig.src.json`, then `tsconfig.tests.json` | both passed |
+| `astro check` | 0 errors, 0 warnings (the first run ended for lack of Node heap; repeated with a larger one) |
+| `pnpm pre-pr`, after the last code change | 68 passed, 0 failed, 0 skipped |
+
+The one failure: `routes/devices/index.test.ts`, "does not answer an unmatched /devices/:id/* path with the PAM 403", reaches the 5 second limit of a test here while it loads its modules. It does the same on the commit before round 2, and passes on both commits with a longer limit (`--testTimeout=30000`). It loads none of the files changed in round 2. Not changed; CI has to show it green.
+
+Not verified: no browser and no Playwright run; no second independent review of round 2; the complete unit suites and the other integration suites are left to CI.
+
+**To look at in a browser, in addition**
+
+1. IP history of a device with some addresses: type a word without a match, wait for "No IP assignments match your filters.", clear the box. "No IP history reported yet." must not appear in between.
+2. Search for `ipv4 dhcp`: only addresses that are both.
+3. A device that never reported an address, "Active only" on: "No IP history reported yet."
+4. A device with more than 200 interface names (seeded): the line about the cut list, and the interfaces of the rows in the filter.
+
+**Pull request text, corrected sentences**
+
+Replace the first point of the Summary with:
+
+> - **Device record, IP history:** the filters (search, interface, assignment, type, active only, since, until) are part of the request, so they also find addresses that are not on the screen yet. Each word of a search must occur in one of the fields, so `ipv4 dhcp` finds the addresses that are both. The list shows the 50 addresses first seen most recently; **Load more** adds the next ones. The note "most recent 500 … Narrow filters" is gone. "Active only" counts as a filter: when a device has earlier addresses but no active one, the list says so. While a search is being typed, the rows are marked as being read. A device with more than 200 interfaces says that the interface list is cut. An error stands below the filters, and a refused "Load more" shows the refusal.
+
+In the second point, after "so a row that a filter finds also carries its name.", add:
+
+> A correcting entry counts under the entry it corrects when it names that entry, else under its own code, in the filter and in the name.
+
+In the third point, replace "and on the first page `interfaces`" with:
+
+> and on the first page `interfaces` (up to 200) and `interfacesTruncated`
+
+Replace the rows of the Testing table with the table under "Checks" above, and add under "Not verified":
+
+> - `routes/devices/index.test.ts` has one test that reached its time limit locally while loading modules, also without the last commit; it passes with a longer limit.
+
+**Release note, corrected**
+
+On a device, the IP history filters now search the whole history, also for several words at once, **Load more** shows older addresses, and "Active only" says when no address is active at the moment. In Activities, the Policy and Monitoring filters work, and Patch, Software and Maintenance also show what was started on the device itself.
+
+**Points after round 2:** S6 open (the error still takes the place of the filters in `DeviceEventLogViewer.tsx`), S22 closed.
