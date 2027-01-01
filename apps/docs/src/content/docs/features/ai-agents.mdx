@@ -59,6 +59,8 @@ Runs are triggered by an **alert**, an **anomaly**, a **schedule**, a **ticket**
 | `expired` | Exceeded its wall-clock budget. |
 | `skipped` | A run record was created but stopped before executing, for example when the agent's policy was revoked between admission and start. |
 
+You can filter the runs list by agent, status, trigger, verdict, device and the time a run was queued, and by organization while all organizations are in view. The filter is part of the page's address, so you can share it as a link.
+
 Admission checks happen before Breeze creates a run. If an agent policy filters out a trigger, no `skipped` run appears in the runs list. See [Why nothing happened](#why-nothing-happened) for the skip signals that are recorded instead.
 
 ### Stopping a run

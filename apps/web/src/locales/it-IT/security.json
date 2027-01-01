@@ -2591,7 +2591,7 @@
     "title": "Richiedere la correzione di {{checkId}}?",
     "message_one": "Viene salvata una richiesta di correzione di questo controllo per {{count}} dispositivo:",
     "message_other": "Viene salvata una richiesta di correzione di questo controllo per {{count}} dispositivi:",
-    "approval": "Nulla cambia su un dispositivo finché un'altra persona non approva la richiesta nella scheda Remediation.",
+    "approval": "Nulla cambia su un dispositivo finché la richiesta non viene approvata nella scheda Remediation.",
     "devices": "Dispositivi della richiesta",
     "leftOut": "Esclusi dalla richiesta:",
     "alreadyWaits": "Una richiesta per questo controllo è già in attesa di approvazione.",
@@ -2668,8 +2668,7 @@
       "approveFailed": "Impossibile approvare la correzione",
       "rejectFailed": "Impossibile rifiutare la correzione",
       "queueFailed": "L'approvazione è stata registrata, ma non è stato possibile mettere in coda la correzione. È di nuovo in attesa di approvazione; riprova.",
-      "mfaRequired": "Per approvare o rifiutare una correzione serve una sessione avviata con l'autenticazione a più fattori. Esci e accedi di nuovo con l'MFA.",
-      "ownRequest": "Hai richiesto tu questa correzione, quindi deve approvarla un altro utente."
+      "mfaRequired": "Per approvare o rifiutare una correzione serve una sessione avviata con l'autenticazione a più fattori. Esci e accedi di nuovo con l'MFA."
     },
     "detail": {
       "toggle": "Mostra/nascondi dettagli",
@@ -2951,7 +2950,7 @@
     },
     "approvalRequired": {
       "title": "Approvazione richiesta",
-      "description": "L'applicazione di una baseline richiede l'approvazione di un altro utente prima dell'esecuzione."
+      "description": "La richiesta di applicazione deve essere approvata prima di poter applicare la baseline."
     },
     "emptyApprovals": {
       "title": "Nessuna richiesta di approvazione",
@@ -2985,7 +2984,6 @@
       "you": "Tu",
       "requesterLoading": "Caricamento del nome...",
       "requesterUnnamed": "Altro utente (nome non disponibile)",
-      "ownRequest": "Un'altra persona deve approvare la tua richiesta.",
       "namesLoading": "Caricamento dei nomi dei dispositivi...",
       "unnamedDevices_one": "{{count}} altro dispositivo il cui nome non può essere mostrato",
       "unnamedDevices_other": "{{count}} altri dispositivi i cui nomi non possono essere mostrati"

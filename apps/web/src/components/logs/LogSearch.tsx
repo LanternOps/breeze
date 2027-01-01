@@ -16,6 +16,7 @@ import { useStableT } from '@/lib/i18n/useStableT';
 import { keepHashAcrossOrgSwitch } from '../../lib/orgSwitch';
 import { replaceUrl } from '../../lib/replaceUrl';
 import { ActionError, runAction } from '../../lib/runAction';
+import { EntityLink } from '../shared/EntityLink';
 import { DeviceCell } from '../shared/list';
 import { PageHeader } from '../shared/PageHeader';
 import { showToast } from '../shared/Toast';
@@ -339,6 +340,10 @@ export default function LogSearch() {
   const offeredCategories = LOG_CATEGORIES.filter((category) =>
     category !== 'security' || can('devices', 'execute') || filters.categories.includes(category));
 
+  // The table and the file say them in the same words; one that is not known reads as itself.
+  const levelText = (level: string) => t(/* i18n-dynamic */ `longTail.logs.LogSearch.levels.${level}`, { defaultValue: level });
+  const categoryText = (category: string) => t(/* i18n-dynamic */ `longTail.logs.LogSearch.categories.${category}`, { defaultValue: category });
+
   const exportCsv = () => {
     if (results.length === 0) {
       setError(t('longTail.logs.LogSearch.errors.noRowsExport'));
@@ -346,20 +351,20 @@ export default function LogSearch() {
     }
 
     const header = [
-      'Timestamp',
-      'Level',
-      'Category',
-      'Source',
-      'Event ID',
-      'Message',
-      'Device',
-      'Site',
+      t('longTail.logs.LogSearch.table.timestamp'),
+      t('longTail.logs.LogSearch.table.level'),
+      t('longTail.logs.LogSearch.table.category'),
+      t('longTail.logs.LogSearch.source'),
+      t('longTail.logs.LogSearch.table.eventId'),
+      t('longTail.logs.LogSearch.table.message'),
+      t('common:labels.device'),
+      t('common:labels.site'),
     ];
 
     const rows = results.map((row) => [
       row.log.timestamp,
-      row.log.level,
-      row.log.category,
+      levelText(row.log.level),
+      categoryText(row.log.category),
       row.log.source,
       row.log.eventId ?? '',
       row.log.message,
@@ -623,10 +628,10 @@ export default function LogSearch() {
                   </td>
                   <td className="px-3 py-2">
                     <span className="rounded px-2 py-0.5 text-xs font-medium bg-muted">
-                      {t(/* i18n-dynamic */ `longTail.logs.LogSearch.levels.${row.log.level}`, { defaultValue: row.log.level })}
+                      {levelText(row.log.level)}
                     </span>
                   </td>
-                  <td className="px-3 py-2">{t(/* i18n-dynamic */ `longTail.logs.LogSearch.categories.${row.log.category}`, { defaultValue: row.log.category })}</td>
+                  <td className="px-3 py-2">{categoryText(row.log.category)}</td>
                   <td className="px-3 py-2">{row.log.source}</td>
                   <td className="max-w-[640px] px-3 py-2 text-xs leading-relaxed">{row.log.message}</td>
                   <td className="px-3 py-2 text-xs">
@@ -640,7 +645,11 @@ export default function LogSearch() {
                       }}
                       className="[&_a]:text-xs"
                     />
-                    <div className="text-muted-foreground">{row.site?.name ?? t('longTail.logs.LogSearch.unknownSite')}</div>
+                    <div className="text-muted-foreground">
+                      {row.site
+                        ? <EntityLink kind="site" id={can('sites', 'read') ? row.site.id : ''} name={row.site.name} tone="muted" />
+                        : t('longTail.logs.LogSearch.unknownSite')}
+                    </div>
                   </td>
                 </tr>
               ))}
