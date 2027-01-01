@@ -238,8 +238,8 @@ that belongs to this object missing from its record?
   something already on screen, or an action available only there.
 - A window that can hold typed text takes its `onClose` from `useDiscardGuard`
   (`apps/web/src/components/settings/useDiscardGuard.tsx`). While there is typed
-  text, it also holds the page by itself: a link, Back, a switch of the
-  organization and a reload ask the same question. Add no second guard.
+  text, it also holds the page by itself: a link, Back and a switch of the
+  organization ask the same question, and a reload brings the browser's own.
   - A window that goes to another page after a save calls `release()` first.
   - A window inside a page that already holds the same text passes
     `holdsPage: false`.
