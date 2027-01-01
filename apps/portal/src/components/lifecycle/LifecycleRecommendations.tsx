@@ -17,8 +17,9 @@ export function LifecycleRecommendations({
   return (
     <>
       {recommendations.length > 0 && (
-        <section data-testid="lifecycle-recommendations">
-          <ul className="list-disc space-y-1.5 pl-5 text-sm text-foreground">
+        <section data-testid="lifecycle-recommendations" className="mt-8">
+          <h3 className="font-display text-lg font-semibold text-foreground">What we recommend</h3>
+          <ul className="mt-3 list-disc space-y-1.5 pl-5 text-sm text-foreground">
             {recommendations.map((text, index) => (
               <li key={index}>{text}</li>
             ))}

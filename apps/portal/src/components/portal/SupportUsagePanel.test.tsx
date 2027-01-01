@@ -77,6 +77,11 @@ it('labels every minute column so no figure is unexplained', () => {
   ]);
 });
 
+it('says in plain words that the support time could not be loaded, never in the server\'s', () => {
+  render(<SupportUsagePanel usage={null} error="relation ticket_time does not exist" />);
+  expect(screen.getByRole('alert').textContent).toBe("We couldn't load your support time just now. Your IT team can help.");
+});
+
 it('renders honest no-data copy', () => {
   render(<SupportUsagePanel usage={{
     asOf: '2026-09-02T12:00:00.000Z',

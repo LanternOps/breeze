@@ -15,18 +15,6 @@ import { readerLeaves } from './readerLeaves';
  */
 export const PAGE_SIZE = 100;
 
-/**
- * Request config for pages read by the browser. The API lets browsers keep list
- * answers for 15 seconds and reuse them for 90 more, so an invoice paid a moment
- * ago would still be listed as owed. By the fetch standard a request that brings
- * its own If-None-Match goes past the browser cache; this value matches no answer.
- * With PUBLIC_API_URL set (local development) the API can stand on another origin,
- * and its CORS list does not allow this header: every page would fail, so it stays out.
- */
-export const PAST_CACHE: { headers?: HeadersInit } = import.meta.env.PUBLIC_API_URL
-  ? {}
-  : { headers: { 'If-None-Match': '""' } };
-
 /** The first page as a list component gets it from its Astro page. */
 export interface FirstPage {
   /** The server's count of all rows; absent means the rows given are all there are. */

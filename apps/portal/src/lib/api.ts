@@ -303,6 +303,14 @@ export async function apiRequest<T>(
   }
 }
 
+/**
+ * A list, past the browser's cache: the API lets a browser keep these answers and
+ * reuse them for up to 105 seconds, so an invoice just paid would still be owed.
+ */
+function getList<T>(endpoint: string, config: ApiRequestConfig): Promise<ApiResponse<T>> {
+  return apiRequest<T>(endpoint, { method: 'GET', cache: 'no-store' }, config);
+}
+
 export async function apiGet<T>(
   endpoint: string,
   config: ApiRequestConfig = {}
@@ -1234,7 +1242,7 @@ export const portalApi = {
   ): Promise<PaginatedResult<EnrichedPortalDevice>> => {
     const query = buildQueryString({ page: params.page ?? 1, limit: params.limit ?? 50 });
     return mapPaginatedData(
-      await apiGet<{
+      await getList<{
         data: EnrichedPortalDevice[];
         pagination: Pagination;
       }>(`/portal/devices${query}`, config)
@@ -1246,7 +1254,7 @@ export const portalApi = {
     options: { pendingOnly?: boolean } = {}
   ): Promise<ApiResponse<{ data: PortalApproval[] }>> => {
     const query = buildQueryString({ status: options.pendingOnly ? 'pending' : undefined });
-    return apiGet<{ data: PortalApproval[] }>(`/portal/approvals${query}`, config);
+    return getList<{ data: PortalApproval[] }>(`/portal/approvals${query}`, config);
   },
 
   approveApproval: async (
@@ -1278,7 +1286,7 @@ export const portalApi = {
     config: ApiRequestConfig = {}
   ): Promise<PaginatedResult<TicketSummary>> => {
     const query = buildQueryString({ page: params.page ?? 1, limit: params.limit ?? 50 });
-    const response = await apiGet<{ data: TicketSummary[]; pagination: Pagination }>(
+    const response = await getList<{ data: TicketSummary[]; pagination: Pagination }>(
       `/portal/tickets${query}`,
       config
     );
@@ -1404,7 +1412,7 @@ export const portalApi = {
     config: ApiRequestConfig = {}
   ): Promise<PaginatedResult<Asset>> => {
     const query = buildQueryString({ page: params.page ?? 1, limit: params.limit ?? 50 });
-    const response = await apiGet<{ data: Asset[]; pagination: Pagination }>(
+    const response = await getList<{ data: Asset[]; pagination: Pagination }>(
       `/portal/assets${query}`,
       config
     );
@@ -1416,7 +1424,7 @@ export const portalApi = {
     config: ApiRequestConfig = {}
   ): Promise<PaginatedResult<InvoiceSummary>> => {
     const query = buildQueryString({ page: params.page ?? 1, limit: params.limit ?? 50 });
-    const response = await apiGet<{ data: InvoiceSummary[]; pagination: Pagination }>(
+    const response = await getList<{ data: InvoiceSummary[]; pagination: Pagination }>(
       `/portal/invoices${query}`,
       config
     );
@@ -1548,7 +1556,7 @@ export const portalApi = {
     config: ApiRequestConfig = {}
   ): Promise<PaginatedResult<QuoteSummary>> => {
     const query = buildQueryString({ page: params.page ?? 1, limit: params.limit ?? 200 });
-    const response = await apiGet<{ data: QuoteSummary[]; pagination: Pagination }>(
+    const response = await getList<{ data: QuoteSummary[]; pagination: Pagination }>(
       `/portal/quotes${query}`,
       config
     );
@@ -1825,7 +1833,7 @@ export const portalApi = {
     params: NetworkAssetsParams = {},
     config: ApiRequestConfig = {}
   ): Promise<ApiResponse<NetworkAssetsDto>> =>
-    apiGet<NetworkAssetsDto>(
+    getList<NetworkAssetsDto>(
       `/portal/network/assets${buildQueryString({
         page: params.page ?? 1,
         limit: params.limit ?? 50,
@@ -1864,7 +1872,7 @@ export const portalApi = {
       page: params.page ?? 1,
       limit: params.limit ?? 20,
     });
-    const response = await apiGet<PortalRunsDto>(
+    const response = await getList<PortalRunsDto>(
       `/portal/reports/runs${query}`,
       config,
     );

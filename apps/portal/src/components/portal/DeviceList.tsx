@@ -14,7 +14,7 @@ import {
   LoadFailed,
   Pager,
 } from './ui';
-import { PAGE_SIZE, PAST_CACHE, useMounted, usePagedList, type FirstPage, type Search } from './usePagedList';
+import { PAGE_SIZE, useMounted, usePagedList, type FirstPage, type Search } from './usePagedList';
 
 interface DeviceListProps extends FirstPage {
   devices: Device[];
@@ -159,7 +159,7 @@ export function DeviceList({
   embedded = false,
 }: DeviceListProps) {
   const list = usePagedList('Devices', { rows: firstRows, total, error }, (page) =>
-    portalApi.getDevices({ page, limit: PAGE_SIZE }, PAST_CACHE),
+    portalApi.getDevices({ page, limit: PAGE_SIZE }),
   );
   const { rows: devices } = list;
   const [highlightedId, setHighlightedId] = useState<string | null>(null);

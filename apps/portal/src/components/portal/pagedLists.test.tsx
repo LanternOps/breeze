@@ -303,28 +303,6 @@ describe('paging corners', () => {
     });
   });
 
-  // The API lets a browser keep these answers for 15 s and reuse them for 90 more:
-  // an invoice paid a moment ago would still be listed as owed.
-  it.each(LISTS)('$name: asks past the browser cache', async (list) => {
-    serve(list, 220);
-    render(list.ui({ rows: span(list.make, 1, 100), total: 220 }));
-    fireEvent.click(next());
-    await screen.findByText('Row 101');
-    expect(api[list.method].mock.calls[0][1]).toEqual({ headers: { 'If-None-Match': '""' } });
-  });
-
-  // The API's CORS list does not allow the header, so each page would fail.
-  it('leaves that header out where the API can stand on another origin', async () => {
-    vi.stubEnv('PUBLIC_API_URL', 'http://localhost:3001');
-    vi.resetModules();
-    try {
-      expect((await import('./usePagedList')).PAST_CACHE).toEqual({});
-    } finally {
-      vi.unstubAllEnvs();
-      vi.resetModules();
-    }
-  });
-
   // The view-transition router ignores "back" to an entry whose state is null.
   it("keeps the router's history state, so Back from an invoice still works", async () => {
     window.history.replaceState({ index: 4, scrollX: 0, scrollY: 0 }, '', '/');

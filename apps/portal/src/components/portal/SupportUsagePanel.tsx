@@ -105,7 +105,7 @@ export function SupportUsagePanel({
   hourBlockStartsOn?: string | null;
   hourBlockError?: string;
 }) {
-  if (error) return <ErrorNotice>{error}</ErrorNotice>;
+  if (error) return <ErrorNotice>We couldn&apos;t load your support time just now. Your IT team can help.</ErrorNotice>;
   if (!usage) return null;
 
   const showBlock = usage.totals.coveredByBlock !== undefined;

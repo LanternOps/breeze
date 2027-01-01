@@ -20,6 +20,8 @@ describe('LifecycleRecommendations', () => {
     const section = screen.getByTestId('lifecycle-recommendations');
     expect(section).toBeInTheDocument();
     expect(container.querySelectorAll('li')).toHaveLength(2);
+    // The level of the plan's other sections (LifecyclePlanTable).
+    expect(screen.getByRole('heading', { level: 3, name: 'What we recommend' })).toBeInTheDocument();
     expect(section).toHaveTextContent('Replace SAM4 before the school year starts');
     expect(section).toHaveTextContent('Renew warranty on LAW-SRV');
   });
@@ -37,6 +39,7 @@ describe('LifecycleRecommendations', () => {
     expect(equipment).toHaveTextContent('Brother MFC-0');
     expect(equipment).toHaveTextContent('2 more');
     expect(screen.queryByTestId('lifecycle-recommendations')).toBeNull();
+    expect(screen.queryByRole('heading')).toBeNull();
   });
 
   it('falls back to the item name when manufacturer and model are missing', () => {

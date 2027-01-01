@@ -457,6 +457,17 @@ describe('ReportRunList — hardware lifecycle link', () => {
   });
 });
 
+describe('ReportRunList — order of headings', () => {
+  it('names the list under the page title, and leaves it to the empty notice when there is none', () => {
+    const levels = () => screen.getAllByRole('heading').map((h) => `${h.tagName} ${h.textContent}`);
+    const { unmount } = render(<ReportRunList initialRuns={[run]} timezone="UTC" />);
+    expect(levels()).toEqual(['H1 Reports', 'H2 Your reports']);
+    unmount();
+    render(<ReportRunList initialRuns={[]} timezone="UTC" />);
+    expect(levels()).toEqual(['H1 Reports', 'H2 No reports yet']);
+  });
+});
+
 describe('ReportRunList — lifecycle row padding', () => {
   it('gives the hover wash side padding while keeping the text on the column edge', () => {
     render(<ReportRunList initialRuns={[]} timezone="UTC" lifecycleHref="/portal/devices#lifecycle" />);

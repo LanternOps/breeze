@@ -14,7 +14,7 @@ import {
   PageHeader,
   Pager,
 } from './ui';
-import { PAGE_SIZE, PAST_CACHE, usePagedList } from './usePagedList';
+import { PAGE_SIZE, usePagedList } from './usePagedList';
 import { readerLeaves } from './readerLeaves';
 
 /**
@@ -149,7 +149,7 @@ export function ReportRunList({
   lifecycleHref?: string | null;
 }) {
   const list = usePagedList('Reports', { rows: initialRuns, total, error }, (page) =>
-    portalApi.getReportRuns({ page, limit: PAGE_SIZE }, PAST_CACHE),
+    portalApi.getReportRuns({ page, limit: PAGE_SIZE }),
   );
   const runs = list.rows;
   // Derived on every render (not just on init) so a later refresh
@@ -287,6 +287,7 @@ export function ReportRunList({
         </EmptyState>
       ) : (
         <div className={cn('overflow-x-auto', list.busy && 'opacity-60')}>
+          <h2 className="mb-4 font-display text-lg font-semibold text-foreground">Your reports</h2>
           <table
             className="block w-full sm:table sm:min-w-[36rem]"
             data-testid="portal-report-runs-table"
