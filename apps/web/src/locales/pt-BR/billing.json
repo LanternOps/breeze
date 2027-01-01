@@ -1426,6 +1426,7 @@
         "title": "Linhas não atribuídas"
       },
       "unsavedField": {
+        "line": "Item {{line}}: {{field}}",
         "lines": "Itens"
       },
       "callout": {
@@ -1958,6 +1959,7 @@
       "backLabel": "Cotações",
       "backToQuotes": "Voltar para cotações",
       "draftTitle": "Cotação em rascunho",
+      "unsavedConfirm": "Esta cotação tem uma alteração não salva. Sair desta página e descartá-la?",
       "errors": {
         "loadFailed": "Falha ao carregar cotação",
         "missingId": "ID da cotação ausente"
@@ -2145,6 +2147,7 @@
     },
     "linesScrollAria": "Linhas da fatura — role para os lados para ver mais colunas",
     "unsavedField": {
+      "line": "Item {{line}}: {{field}}",
       "lines": "Itens"
     },
     "lineDetail": {
@@ -2494,6 +2497,7 @@
     "backLabel": "Faturas",
     "backToInvoices": "Voltar para faturas",
     "draftTitle": "Fatura em rascunho",
+    "unsavedConfirm": "Esta fatura tem uma alteração não salva. Sair desta página e descartá-la?",
     "errors": {
       "loadFailed": "Falha ao carregar fatura",
       "missingId": "ID da fatura ausente"

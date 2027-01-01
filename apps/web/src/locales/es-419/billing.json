@@ -1426,6 +1426,7 @@
         "title": "Líneas sin asignar"
       },
       "unsavedField": {
+        "line": "Línea {{line}}: {{field}}",
         "lines": "Líneas"
       },
       "callout": {
@@ -1968,6 +1969,7 @@
       "backLabel": "Cotizaciones",
       "backToQuotes": "Volver a cotizaciones",
       "draftTitle": "Borrador de cotización",
+      "unsavedConfirm": "Esta cotización tiene un cambio sin guardar. ¿Salir de esta página y descartarlo?",
       "errors": {
         "loadFailed": "No se pudo cargar la cotización",
         "missingId": "Falta el ID de la cotización"
@@ -2145,6 +2147,7 @@
     },
     "linesScrollAria": "Líneas de la factura: desplácese hacia los lados para ver más columnas",
     "unsavedField": {
+      "line": "Línea {{line}}: {{field}}",
       "lines": "Líneas"
     },
     "lineDetail": {
@@ -2494,6 +2497,7 @@
     "backLabel": "Facturas",
     "backToInvoices": "Volver a facturas",
     "draftTitle": "Borrador de factura",
+    "unsavedConfirm": "Esta factura tiene un cambio sin guardar. ¿Salir de esta página y descartarlo?",
     "errors": {
       "loadFailed": "No se pudo cargar la factura",
       "missingId": "Falta el ID de la factura"

@@ -1426,6 +1426,7 @@
         "title": "Nicht zugeordnete Positionen"
       },
       "unsavedField": {
+        "line": "Position {{line}}: {{field}}",
         "lines": "Positionen"
       },
       "callout": {
@@ -1968,6 +1969,7 @@
       "backLabel": "Angebote",
       "backToQuotes": "Zurück zu Angeboten",
       "draftTitle": "Angebotsentwurf",
+      "unsavedConfirm": "Dieses Angebot enthält eine nicht gespeicherte Änderung. Diese Seite verlassen und die Änderung verwerfen?",
       "errors": {
         "loadFailed": "Das Angebot konnte nicht geladen werden",
         "missingId": "Fehlende Angebots-ID"
@@ -2145,6 +2147,7 @@
     },
     "linesScrollAria": "Rechnungspositionen – scrollen Sie seitwärts für weitere Spalten",
     "unsavedField": {
+      "line": "Position {{line}}: {{field}}",
       "lines": "Positionen"
     },
     "lineDetail": {
@@ -2494,6 +2497,7 @@
     "backLabel": "Rechnungen",
     "backToInvoices": "Zurück zu Rechnungen",
     "draftTitle": "Rechnungsentwurf",
+    "unsavedConfirm": "Diese Rechnung enthält eine nicht gespeicherte Änderung. Diese Seite verlassen und die Änderung verwerfen?",
     "errors": {
       "loadFailed": "Rechnung konnte nicht geladen werden",
       "missingId": "Fehlende Rechnungs-ID"

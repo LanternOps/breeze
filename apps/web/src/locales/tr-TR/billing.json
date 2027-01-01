@@ -1434,6 +1434,7 @@
         "title": "Atanmamış satırlar"
       },
       "unsavedField": {
+        "line": "{{line}} satırı: {{field}}",
         "lines": "Satır öğeleri"
       },
       "warnings": {
@@ -1968,6 +1969,7 @@
       "backLabel": "Alıntılar",
       "backToQuotes": "Alıntılara geri dön",
       "draftTitle": "Taslak alıntı",
+      "unsavedConfirm": "Bu teklifte kaydedilmemiş bir değişiklik var. Bu sayfadan çıkıp değişikliği silmek istiyor musunuz?",
       "errors": {
         "loadFailed": "Teklif yüklenemedi",
         "missingId": "Eksik teklif kimliği"
@@ -2145,6 +2147,7 @@
     },
     "linesScrollAria": "Fatura satırları — daha fazla sütun için yana doğru kaydırın",
     "unsavedField": {
+      "line": "{{line}} satırı: {{field}}",
       "lines": "Satır öğeleri"
     },
     "lineDetail": {
@@ -2494,6 +2497,7 @@
     "backLabel": "Faturalar",
     "backToInvoices": "Faturalara geri dön",
     "draftTitle": "Taslak fatura",
+    "unsavedConfirm": "Bu faturada kaydedilmemiş bir değişiklik var. Bu sayfadan çıkıp değişikliği silmek istiyor musunuz?",
     "errors": {
       "loadFailed": "Fatura yüklenemedi",
       "missingId": "Eksik fatura kimliği"

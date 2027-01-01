@@ -15,6 +15,7 @@ import InvoiceActions from './InvoiceActions';
 import { useStaleRead } from './shared/useStaleRead';
 import { type InvoiceDetail as InvoiceDetailData, type InvoiceReload, STATUS_ROLES } from './invoiceTypes';
 import { useStableT } from '@/lib/i18n/useStableT';
+import { UnsavedDraft, type DraftState } from './shared/draftWork';
 import { loadErrorFromStatus, loadErrorFromThrown } from '../shared/states/loadError';
 import { useHashState } from '@/lib/useHashState';
 import WispTalkButton from '@/components/wisp/WispTalkButton';
@@ -50,10 +51,15 @@ function tabInHash(hash: string): Tab | null {
 
 /** Another id is another page: nothing typed, open or still under way passes to it. */
 export default function InvoiceWorkspace({ id }: Props) {
-  return <InvoiceRecord key={id} id={id} />;
+  const { t } = useTranslation('billing');
+  return (
+    <UnsavedDraft key={id} question={t('invoiceWorkspace.unsavedConfirm')}>
+      {(draft) => <InvoiceRecord id={id} draft={draft} />}
+    </UnsavedDraft>
+  );
 }
 
-function InvoiceRecord({ id }: Props) {
+function InvoiceRecord({ id, draft }: Props & { draft: DraftState }) {
   const { t } = useTranslation('billing');
   const stableT = useStableT(t); // #3632: effect-safe translator; JSX keeps `t`
   const [detail, setDetail] = useState<InvoiceDetailData | null>(null);
@@ -67,7 +73,6 @@ function InvoiceRecord({ id }: Props) {
   // Label of a field left dirty with nothing in flight (its save failed, or
   // never fired). Kept separate from editorSavePending because the two need
   // opposite handling: one is worth waiting for, the other never resolves.
-  const [editorUnsavedField, setEditorUnsavedField] = useState<string | null>(null);
   // Monotonic count of editor save FAILURES. A failed save can still produce
   // "quiescence" (a failed delete-flush restores its rows; a failed line
   // blur-save clears its in-flight key), so InvoiceActions must cancel a
@@ -157,6 +162,12 @@ function InvoiceRecord({ id }: Props) {
   // edit" message. A stale #editor hash on an issued invoice falls back to Detail.
   const activeTab: Tab = hashTab === 'editor' && !isDraft ? 'detail' : hashTab ?? (isDraft ? 'editor' : 'detail');
 
+  // Every field of an invoice stands on the Editor tab.
+  const showRefused = () => {
+    if (activeTab !== 'editor') selectTab('editor');
+    draft.showRefused();
+  };
+
   const titleOf = ({ invoice }: InvoiceDetailData) => invoice.invoiceNumber ?? t('invoiceWorkspace.draftTitle');
   const notices = (detail?.unappliedCount ?? 0) > 0 || stale ? (
     // In the panel, not in the pinned block: read once, they may scroll away.
@@ -232,9 +243,11 @@ function InvoiceRecord({ id }: Props) {
                 <InvoiceActions
                   detail={d}
                   onChanged={reload}
+                  onDocumentDone={draft.documentDone}
                   variant="header"
                   savePending={editorSavePending || readingSaved}
-                  unsavedFieldLabel={editorUnsavedField}
+                  unsavedFieldLabel={draft.refused?.name ?? null}
+                  onShowUnsaved={showRefused}
                   saveFailureNonce={saveFailureNonce}
                   onIssueWhilePending={flushEditorPendingDeletes}
                   stale={stale !== null}
@@ -262,7 +275,6 @@ function InvoiceRecord({ id }: Props) {
                   detail={d}
                   onChanged={() => void reloadSaved()}
                   onPendingEditsChange={setEditorSavePending}
-                  onUnsavedEditsChange={setEditorUnsavedField}
                   onSaveFailure={reportSaveFailure}
                   onRegisterPendingDeleteFlush={registerPendingDeleteFlush}
                   showMargin={showMargin}

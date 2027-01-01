@@ -71,6 +71,8 @@ interface Props {
   /** Called after a successful accept, so the workspace can reload and switch
    *  to the converted view. Never called on failure. */
   onAccepted: () => void;
+  /** Called as soon as the acceptance is recorded, before the notice about other contracts. */
+  onDocumentDone?: () => void;
 }
 
 /** Records a customer's acceptance that arrived outside the portal — verbally,
@@ -86,7 +88,7 @@ interface Props {
  *
  *  Its own file: QuoteActions.tsx is already 1551 lines, and this surface has a
  *  fetch, a form and five conditional consequences of its own. */
-export default function AcceptOnBehalfDialog({ open, onClose, quote, lines, recipients, autoEmailInvoiceOnAccept, emailConfigured, refused, onAccepted }: Props) {
+export default function AcceptOnBehalfDialog({ open, onClose, quote, lines, recipients, autoEmailInvoiceOnAccept, emailConfigured, refused, onAccepted, onDocumentDone }: Props) {
   const { t } = useTranslation('billing');
   const [method, setMethod] = useState<QuoteAcceptOnBehalfMethod>('verbal');
   const [reference, setReference] = useState('');
@@ -204,6 +206,7 @@ export default function AcceptOnBehalfDialog({ open, onClose, quote, lines, reci
         },
         onUnauthorized: UNAUTHORIZED,
       });
+      onDocumentDone?.();
       // The accept succeeded — an evidence upload failure past this point must
       // never undo it or block the caller's reload. Best-effort, own toast.
       if (evidenceFile) {
@@ -232,7 +235,7 @@ export default function AcceptOnBehalfDialog({ open, onClose, quote, lines, reci
     } finally {
       setSubmitting(false);
     }
-  }, [submitting, ready, quote.id, method, reference, signerName, signerEmail, evidenceFile, refused, onAccepted, autoEmail, hasRecipients, t]);
+  }, [submitting, ready, quote.id, method, reference, signerName, signerEmail, evidenceFile, refused, onAccepted, onDocumentDone, autoEmail, hasRecipients, t]);
 
   if (overlapNotice) {
     // The accept already happened: every way out of this view must run
