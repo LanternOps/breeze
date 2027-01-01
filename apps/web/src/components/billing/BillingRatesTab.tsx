@@ -62,7 +62,9 @@ export default function BillingRatesTab({ currencyCode = 'USD' }: { currencyCode
   const canWrite = hasWriteGrant && canManagePartnerWide;
   const [profiles, setProfiles] = useState<Profile[]>([]);
   const [workTypes, setWorkTypes] = useState<WorkTypeOption[]>([]);
+  /** No work types were ever read, so the table has no columns for them. */
   const [workTypesFailed, setWorkTypesFailed] = useState(false);
+  const workTypesRead = useRef(false);
   const [loading, setLoading] = useState(true);
   const [failed, setFailed] = useState(false);
   const [busy, setBusy] = useState(false);
@@ -113,8 +115,8 @@ export default function BillingRatesTab({ currencyCode = 'USD' }: { currencyCode
     } catch { setFailed(true); } finally { setLoading(false); }
   }, []);
   useEffect(() => { void load(); }, [load]);
-  const acceptWorkTypes = useCallback((types: WorkTypeOption[]) => { setWorkTypes(types); setWorkTypesFailed(false); }, []);
-  const workTypesUnread = useCallback(() => setWorkTypesFailed(true), []);
+  const acceptWorkTypes = useCallback((types: WorkTypeOption[]) => { workTypesRead.current = true; setWorkTypes(types); setWorkTypesFailed(false); }, []);
+  const workTypesUnread = useCallback(() => setWorkTypesFailed(!workTypesRead.current), []);
   const openForm = (source: Profile | null, form: Profile) => {
     setOriginal(source); setDraft(form); setOpened(formKey(form));
   };

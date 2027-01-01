@@ -7,6 +7,7 @@ import { loginPathWithNext } from '../../lib/authScope';
 import { navigateTo } from '@/lib/navigation';
 import { useDialogReturnFocus } from '@/hooks/useDialogReturnFocus';
 import { ConfirmDialog } from '../shared/ConfirmDialog';
+import ReadFailed from '../shared/ReadFailed';
 import { showToast } from '../shared/Toast';
 import { resetWorkTypeCache, type WorkTypeOption } from '../shared/WorkTypeSelect';
 import { useUnsavedForm } from './unsavedForms';
@@ -28,6 +29,8 @@ export default function WorkTypesCard({ onLoad, onLoadFailed, ref, readOnly = fa
   const [workTypes, setWorkTypes] = useState<WorkTypeOption[]>([]);
   const [loading, setLoading] = useState(true);
   const [failed, setFailed] = useState(false);
+  /** The list was read at least once: a later read that fails takes no rows away. */
+  const [everRead, setEverRead] = useState(false);
   const [busy, setBusy] = useState(false);
   const [name, setName] = useState('');
   const [editingId, setEditingId] = useState<string | null>(null);
@@ -67,8 +70,7 @@ export default function WorkTypesCard({ onLoad, onLoadFailed, ref, readOnly = fa
   const readRef = useRef(0);
   const load = useCallback(async ({ quiet = false }: { quiet?: boolean } = {}) => {
     const read = ++readRef.current;
-    if (!quiet) setLoading(true);
-    setFailed(false);
+    if (!quiet) { setLoading(true); setFailed(false); }
     try {
       const response = await fetchWithAuth(`${endpoint}?includeInactive=true`);
       if (read !== readRef.current) return;
@@ -84,6 +86,8 @@ export default function WorkTypesCard({ onLoad, onLoadFailed, ref, readOnly = fa
       if (!Array.isArray(data?.workTypes)) throw new Error('Invalid work type list: missing workTypes array');
       if (read !== readRef.current) return;
       setWorkTypes(data.workTypes);
+      setFailed(false);
+      setEverRead(true);
       onLoad?.(data.workTypes);
     } catch (err) {
       if (read !== readRef.current) return;
@@ -184,8 +188,11 @@ export default function WorkTypesCard({ onLoad, onLoadFailed, ref, readOnly = fa
         </label>
         <button type="submit" data-testid="work-type-create" className={buttonClass} disabled={busy || !name.trim()}>{t('workTypes.create')}</button>
       </form>}
+      {!loading && failed && everRead && <div className="mt-4">
+        <ReadFailed variant="warning" message={t('common:stateParts.error.refreshFailed')} onRetry={() => load({ quiet: true })} testId="work-types-load-error" retryTestId="work-types-load-error-retry" />
+      </div>}
       {loading ? <p className="mt-4 text-sm text-muted-foreground" role="status">{t('ticketCategoriesPage.loading')}</p>
-        : failed ? <div className="mt-4 flex flex-wrap items-center gap-2 text-sm" role="alert" data-testid="work-types-load-error">
+        : failed && !everRead ? <div className="mt-4 flex flex-wrap items-center gap-2 text-sm" role="alert" data-testid="work-types-load-error">
           {t('workTypes.loadError')}
           <button type="button" className={buttonClass} onClick={() => void load()}>{t('ticketCategoriesPage.retry')}</button>
         </div>
