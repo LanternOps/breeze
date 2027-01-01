@@ -207,3 +207,137 @@ Refs #14941, #14905
 
 https://claude.ai/code/session_013fj5MgwcQidiW3SMrhKra7
 ````
+
+## Round 2
+
+Branch: `fix/shared-selection-and-windows`, five more commits. `main` was not merged, and no pull request was opened.
+
+| point | page | result | what changed | seen red first |
+|---|---|---|---|---|
+| 1 | Import of definitions | fixed | A change of the owner, the organization or the source throws the preview and its ticks away; an answer under way is dropped. So does a name or type changed while a preview is under way. The owner cannot be changed while an import is written. | 7 tests: three changes after the preview, four during it |
+| 2 | Import of values | fixed | The preview remembers what it was made with. When that differs, Import is off and the line above it says why. Going back to the former choice turns it on again. Also for the two options beside the date format (replace set values, replace warranty data), because the preview depends on them. | 10 tests: five changes after the preview, five during it |
+| 3 | Import of values, rows that are done | fixed | A row with a result is grey and says why, for one tick, Shift and the tick for all, until the next preview. | 1 test |
+| 4 | Fix picker, late failure | fixed | Same guard as on success. The failure itself is still reported. Each finding gets a picker of its own on the page, so that the guard also holds when another one is open. | 2 tests in the picker, 1 on the page |
+| 5 | Network changes | fixed | Until the answer is there: no ticks, and Acknowledge Selected, Ack and Link are off. Details still opens. | 1 test |
+| 6 | Disk clean-up | fixed | The question stays until the answer. After it nothing can be ticked, and a line asks for a new preview. The same after a refusal that only a new preview can solve. | 5 tests |
+| 7 | Timesheet | fixed | Each button shows the number of entries it sends: "Approve selected (2)", "Unapprove (1)". A button with nothing to send is not shown. Without the right to approve there are no ticks and no bar. | 2 tests |
+| 8 | Script export | fixed | The limit of 200 is passed on; the other boxes are grey and say why. | 2 tests |
+| 9 | Entries not approved yet | fixed | Uses the shared ticks, with Shift. `SelectAll` and the text `selectEntry` are removed. | 2 tests |
+
+33 test cases failed on the former code.
+
+### To know
+
+- Point 7: this page asks no question before approving, so the number and the request are what has to agree. With approved and open entries ticked together, "3 selected" counts both kinds and each button shows its own part.
+- Point 7: after an approval, ticks on other entries now stay when the week is read again. Before, that read dropped them.
+- Point 6: after a network failure, a server error without a result, or a request to update the agent, the ticks stay, because the same preview may still be used.
+- Two tests of the first round were changed because the behaviour did: the export no longer lets 201 scripts be ticked, and Unapprove is no longer offered for entries that are not approved.
+- A test found one fault in my own fix: after a preview whose rows had all been sent, the next one started without ticks. Corrected before the commit.
+- Docs: `features/scripts.mdx` now says that a bundle holds at most 200 scripts.
+- Size: 464 lines added and 145 removed in this round without locale files; 2,923 and 1,016 for the branch.
+- No second reviewer subagent ran in this round.
+
+### Decisions of the first round
+
+- The fix picker drops the unseen ticks too: decided, kept. The topology map keeps its line: decided, kept.
+- `ScriptTagManager` and `ScriptCategoryTree`: still open, left as they are.
+- Ticks in the timesheet for people who cannot approve: done with point 7.
+
+### Checks, after the last code change
+
+| check | result |
+|---|---|
+| `src/components/devices` | 427 files, 7,435 tests passed |
+| `fleet`, `discovery`, `scripts`, `time`, `aiAgents`, `automations`, `src/components/shared`, `src/lib/i18n`, `src/locales` | 356 files, 6,623 tests passed |
+| every web test that reads the source from disk | 200 of 200 files, 4,490 tests passed, 1 todo |
+| web type check (`astro check`, part of `pre-pr`) and lint | passed |
+| `pnpm pre-pr`, complete | 62 passed, 0 failed, 0 skipped |
+
+Not verified: nothing was looked at in a browser, the Playwright specs were not run (none uses a control changed here), and the whole web suite is left to CI.
+
+### To look at in a browser
+
+1. **Custom field import, values**: preview, then change the date format. Import is off, with the reason above it; change it back and it is on.
+2. **Custom field import, definitions**, as a person who may choose the owner: preview, then choose the other owner. The preview goes.
+3. **Device > Filesystem > clean-up**: delete one file, press Escape while it runs. The question stays; afterwards all boxes are grey and a line asks for a new preview.
+4. **Discovery > Changes** on a slow connection: change the filter. Until the rows change, boxes and buttons are grey.
+5. **Timesheet** as an approver: tick two open entries and an approved one, and read the two buttons. At 390 px the bar wraps. Then open it as a person who cannot approve: no boxes.
+6. **Scripts > export** with more than 200 scripts: the tick for all stops at 200.
+
+### Release note, round 2 (replaces the one above)
+
+Lists with ticks in the device clean-up, the fleet fix picker, network changes, script export, custom field import, timesheets and Wisp's paused fixes now have one tick for all rows, and Shift ticks a range. The custom field import asks for a new preview after a change, and the timesheet shows how many entries each button approves or unapproves.
+
+### Pull request text, round 2 (replaces the one above)
+
+fix(web): ticks and windows that were still written by hand use the shared parts
+
+````markdown
+## Summary
+
+**Ticks.** Eleven lists that kept a selection of their own now use `useListSelection`: custom field import (definitions and values), disk clean-up, system clean-up, the fleet fix picker, network changes, script export, script tags, the timesheet, its entries that are not approved yet, and Wisp's paused fixes. Each has one tick for all rows that can be ticked, with its mixed state, and Shift for a range. A list whose action takes only so many rows stops ticking there (200 files, 200 scripts, 50 attempts).
+
+**Windows.** The custom field import, the run history and the delete question of jobs, and the windows of script categories and tags use `Dialog` or `ConfirmDialog`. Escape closes them, the focus goes in and comes back, and typed text or a loaded file is asked about before it is lost.
+
+**What is sent.** For each list, tests written first and green on the old code say which ids an action sends. For both clean-up panels and the fix picker the number in the question, the ticked rows and the ids in the request are compared in one helper.
+
+Also:
+- Custom field import: a preview holds only for the file, owner, mapping and options it was made with. After a change, definitions need a new preview, and the import of values is off and says why. A row that has its result cannot be ticked again before the next preview. A late preview never replaces a newer one.
+- Disk clean-up: the question stays until the answer is there, and a preview is used once.
+- The fix picker stays open until the server has answered, and a late failure opens no run once its picker is gone.
+- Network changes: until the answer for the present filter is there, its rows cannot be ticked, acknowledged or linked.
+- Timesheet: Approve and Unapprove each show the number of entries they send. Ticks and the bar are there for people who can approve.
+- The question about cancelling a run stays until the answer is there.
+- A new small helper, `components/shared/list/rowSelection.ts`, gives the hook to the shared boxes, with an optional limit.
+
+Left: the full-screen mode of the topology map keeps its line in the baseline. It is not a window over the page, and the shared dialog would build the map again.
+
+## Linked Issues
+
+Refs #14941, #14905
+
+## Merge Danger
+
+**Door:** two-way
+
+**Blast radius:** the lists and windows named above, on the web only. The clean-up panels delete files and the fix picker starts scripts, so their requests have tests of their own.
+
+## Type of Change
+
+- [x] Bug fix
+- [ ] New feature
+- [ ] Refactor (no behavior change)
+- [ ] Documentation
+- [ ] CI / build / tooling
+- [ ] Other
+
+## Testing
+
+- [ ] Existing tests pass (`pnpm test` / `make test`): the changed folders and the shared ones, see below; the whole suite is left to CI
+- [x] Added new tests
+- [ ] Manual testing
+
+- Changed folders: `npx vitest run src/components/devices`: 427 files, 7,435 tests passed. `fleet`, `discovery`, `scripts`, `time`, `aiAgents`, `automations`, `src/components/shared`, `src/lib/i18n` and `src/locales`: 356 files, 6,623 tests passed.
+- All 200 web tests that read the source from disk: 4,490 tests passed, 1 todo.
+- `pnpm pre-pr`, with lint and the web type check: 62 passed, 0 failed.
+- Both guards were seen to fail with the lines taken out of the baselines and the old code. 15 lines fewer in the baselines.
+- Review run: in-session reviewer subagent. Its findings were fixed, each with a test that failed first.
+
+## Not verified
+
+- Not looked at in a browser; layout at 390, 1024 and 1280 px not measured.
+- Playwright specs not run; none was found that uses a renamed control.
+- The whole web suite and all API suites are left to CI.
+
+## Checklist
+
+- [x] My code follows the project's code style
+- [x] I have reviewed my own changes
+- [ ] I have tested on the relevant platforms
+- [x] No secrets, credentials, or personal data included
+- [x] If this PR adds or changes a page, list, table, filter, tab strip or overlay in `apps/web`: lists, clean-up panels and dialogs on existing pages; shared parts `useListSelection`, `SelectPageBox`, `SelectRowBox`, `Dialog`, `ConfirmDialog`; hand-written tables, overlays, tab strips, search boxes and formatters added: 0.
+
+🤖 Generated with [Claude Code](https://claude.com/claude-code)
+
+https://claude.ai/code/session_013fj5MgwcQidiW3SMrhKra7
+````
