@@ -644,3 +644,36 @@ describe('DeviceListView: defaultColumns', () => {
     expect(screen.getByTestId(`${LIST}-table-sort-status`)).toBeInTheDocument();
   });
 });
+
+describe('DeviceListView: ticks that come back (#15675)', () => {
+  const store = (value: unknown) => ({ read: vi.fn(() => value), ref: { current: null as (() => unknown) | null }, onRestored: vi.fn(), onChanged: vi.fn() });
+  const pageOf = (q: DeviceListQuery) => ({ rows: q.page === 1 ? [summary(1), summary(2)] : [summary(3)], total: 3 });
+  const tick = (n: number) => fireEvent.click(screen.getByTestId(`${LIST}-table-select-agent:${uuid(n)}`));
+
+  it('an action takes restored rows that no page showed, and the page is told of them first', async () => {
+    window.history.replaceState(null, '', '/devices#size=10');
+    serve(pageOf);
+    const first = store(null);
+    const view = renderView({ handlers: { 'run-script': vi.fn() }, selectionStore: first });
+    await findRow('host-1');
+    tick(2);
+    const kept = JSON.parse(JSON.stringify(first.ref.current!())) as { rows: Array<{ row: DeviceSummary }> };
+    // As a tick on another page is kept.
+    kept.rows.push({ ...kept.rows[0]!, row: summary(3) });
+    view.unmount();
+
+    const runScript = vi.fn();
+    const onRowsLoaded = vi.fn();
+    const again = store(kept);
+    // Device 2 has another name by now: the row of the server wins.
+    serve(() => ({ rows: [summary(1), summary(2, { hostname: 'renamed-2' })], total: 3 }));
+    renderView({ handlers: { 'run-script': runScript }, selectionStore: again, onRowsLoaded });
+    await findRow('renamed-2');
+    await waitFor(() => expect(screen.getByTestId(`${LIST}-bulk-count`)).toHaveTextContent('2 selected'));
+    expect(onRowsLoaded.mock.calls.map(([rows]) => rows.map((r: DeviceRow) => r.hostname))).toEqual([['host-1', 'renamed-2'], ['host-3']]);
+    fireEvent.click(screen.getByTestId(`${LIST}-bulk-action-run-script`));
+    await waitFor(() => expect(runScript).toHaveBeenCalledTimes(1));
+    expect(runScript.mock.calls[0]![0].map((r: DeviceRow) => r.hostname)).toEqual(['renamed-2', 'host-3']);
+    expect(showToast).not.toHaveBeenCalled();
+  });
+});

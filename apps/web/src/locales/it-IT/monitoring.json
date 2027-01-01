@@ -885,21 +885,12 @@
     },
     "filters": {
       "allSites": "Tutte le sedi",
-      "allStates": "Tutte le stampanti",
-      "search": "Cerca stampanti",
       "clear": "Cancella filtri",
-      "site": "Filtra per sede",
-      "state": "Filtra per stato"
+      "site": "Filtra per sede"
     },
     "columns": {
       "printer": "Stampante",
-      "organization": "Organizzazione",
-      "site": "Sede",
-      "supplies": "Materiali di consumo",
-      "lowest": "Più basso",
-      "runsOut": "Esaurimento",
-      "pages30d": "Pagine, 30 giorni",
-      "lastReading": "Ultima lettura"
+      "site": "Sede"
     },
     "state": {
       "notMonitored": "Non monitorata",

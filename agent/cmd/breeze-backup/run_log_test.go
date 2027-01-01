@@ -2,13 +2,16 @@ package main
 
 import (
 	"encoding/json"
+	"fmt"
 	"net"
 	"os"
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/breeze-rmm/agent/internal/backup"
+	"github.com/breeze-rmm/agent/internal/backup/providers"
 	"github.com/breeze-rmm/agent/internal/backupipc"
 	"github.com/breeze-rmm/agent/internal/config"
 	"github.com/breeze-rmm/agent/internal/ipc"
@@ -76,7 +79,7 @@ func TestFailedRunIsLogged(t *testing.T) {
 			if result.Success || result.Stderr == "" {
 				t.Fatalf("%s did not fail: %+v", command, result)
 			}
-			if len(lines) != 1 || !strings.Contains(lines[0], "Backup run ended with an error") || !strings.Contains(lines[0], "WARN") || !strings.Contains(lines[0], "job-1") || !strings.Contains(lines[0], command) || !strings.Contains(lines[0], result.Stderr) {
+			if len(lines) != 1 || !strings.Contains(lines[0], "Backup run ended with an error") || !strings.Contains(lines[0], "ERROR") || !strings.Contains(lines[0], "elapsedMs=") || !strings.Contains(lines[0], "job-1") || !strings.Contains(lines[0], command) || !strings.Contains(lines[0], result.Stderr) {
 				t.Errorf("%s: %q, reason %q", command, lines, result.Stderr)
 			}
 		}
@@ -108,10 +111,57 @@ func TestStoppedRunIsNoError(t *testing.T) {
 			})
 			level, message := "INFO", "Backup run was stopped on request"
 			if name == "connection lost" {
-				level, message = "WARN", "Backup run ended with an error"
+				level, message = "ERROR", "Backup run ended with an error"
 			}
-			if result.Success || len(lines) != 1 || !strings.Contains(lines[0], level) || !strings.Contains(lines[0], message) || !strings.Contains(lines[0], "job-1") {
+			if result.Success || len(lines) != 1 || !strings.Contains(lines[0], level) || !strings.Contains(lines[0], message) || !strings.Contains(lines[0], "job-1") ||
+				!strings.Contains(lines[0], "phase=uploading") || !strings.Contains(lines[0], "elapsedMs=") {
 				t.Errorf("%s, queued %v: %q, result %+v", name, queued, lines, result)
+			}
+		}
+	}
+}
+
+type refusingStore struct{ providers.BackupProvider }
+
+func (refusingStore) Upload(_, key string) error {
+	return fmt.Errorf("put https://store.example/%s?X-Amz-Signature=secret: refused", key)
+}
+
+// The line has the phase and the reason the server gets. A completed run has
+// none, and a trial of a backup in parts has none for its discarded attempt.
+func TestRunPhaseIsLogged(t *testing.T) {
+	for _, trial := range []bool{false, true} {
+		for _, refuse := range []bool{false, true} {
+			root := t.TempDir()
+			if err := os.WriteFile(filepath.Join(root, "file"), []byte("x"), 0600); err != nil {
+				t.Fatal(err)
+			}
+			cfg := backup.BackupConfig{Provider: privateTestLocalProvider(t, t.TempDir()), Paths: []string{root}, StagingDir: t.TempDir(), AgentID: "device"}
+			if refuse {
+				cfg.Provider = refusingStore{cfg.Provider}
+			}
+			if trial {
+				p := autoSlicePayload(t)
+				seed, err := p.seedConfigFor(1, true)
+				if err != nil {
+					t.Fatal(err)
+				}
+				base := "base"
+				cfg.Seed, cfg.BaseSnapshotID, cfg.BaseAttestation, cfg.PublishLeaseExpiresAt = seed, &base, p.BaseAttestation, time.Now().Add(24*time.Hour)
+			}
+			t.Cleanup(backup.SetUploadRetryDelaysForTest(0))
+			result, lines := loggedRun(t, backupipc.BackupCommandRequest{CommandID: "job-1", CommandType: "backup_run", Async: true}, backup.NewBackupManager(cfg), false, nil)
+			if result.Success == refuse || strings.Contains(result.Stdout, "seedDeclinedReason") != trial {
+				t.Fatalf("trial %v, refuse %v: %+v", trial, refuse, result)
+			}
+			if !refuse {
+				if len(lines) != 0 {
+					t.Errorf("trial %v: completed run logged as unfinished: %q", trial, lines)
+				}
+				continue
+			}
+			if len(lines) != 1 || !strings.Contains(lines[0], "ERROR") || !strings.Contains(lines[0], "phase=publishing") || !strings.Contains(lines[0], "runId=job-") || !strings.Contains(lines[0], "refused") || strings.Contains(lines[0], "secret") {
+				t.Errorf("trial %v: %q", trial, lines)
 			}
 		}
 	}
@@ -132,7 +182,7 @@ func TestStoppedRunWithResult(t *testing.T) {
 		buf := &syncBuffer{}
 		logging.Init("text", "info", buf)
 		t.Cleanup(func() { logging.Init("text", "info", os.Stderr) })
-		logUnfinishedRun(backupipc.BackupCommandRequest{CommandID: "job-1", CommandType: "backup_run"}, tc.result, true)
+		logUnfinishedRun(backupipc.BackupCommandRequest{CommandID: "job-1", CommandType: "backup_run"}, tc.result, true, nil, time.Second)
 		if got := buf.String(); tc.want == "" && got != "" || !strings.Contains(got, tc.want) {
 			t.Errorf("%+v: %q", tc.result, got)
 		}

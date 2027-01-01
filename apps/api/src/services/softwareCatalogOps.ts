@@ -483,6 +483,26 @@ export async function duplicateVersionRefusal(
 }
 
 /**
+ * `duplicateVersionRefusal` for the transaction that writes the version (#13408):
+ * the writers of one package take turns, so the second one sees the row of the
+ * first, and two new versions do not both become the latest one. The lock lasts
+ * until that transaction ends, so an upload asks this only after its bytes are
+ * stored.
+ *
+ * Not a unique index: packages may already hold such pairs, which deployments
+ * point at, and an index cannot be built over them.
+ */
+export async function claimVersionOrRefuse(
+  catalogId: string,
+  version: string,
+  architecture: string | null | undefined,
+  excludeId?: string,
+): Promise<SoftwareVersionWriteRefusal | null> {
+  await db.execute(sql`SELECT pg_advisory_xact_lock(hashtextextended(${`software-versions:${catalogId}`}, 0))`);
+  return duplicateVersionRefusal(catalogId, version, architecture, excludeId);
+}
+
+/**
  * Why a version write asks for devices:execute: a non-blank install script
  * (#6958), or a change to what runs (a new installer, a download URL or
  * silent-args edit, a promote; services/softwareInstallerChange.ts).
@@ -533,7 +553,7 @@ export async function prepareSoftwareVersionCreate<D>(params: {
     return { ok: false, status: 403, body: { error: BUILTIN_PACKAGE_IMMUTABLE } };
   }
 
-  const duplicate = await duplicateVersionRefusal(catalogItem.id, payload.version, payload.architecture);
+  const duplicate = await claimVersionOrRefuse(catalogItem.id, payload.version, payload.architecture);
   if (duplicate) return duplicate;
 
   // #6958: de-duplicate supportedOs BEFORE the single-OS rule runs.
@@ -651,7 +671,7 @@ export async function prepareSoftwareVersionUpdate<D>(params: {
   if (!existingVersion) return { ok: false, status: 404, body: { error: 'Version not found' } };
 
   if (payload.version !== undefined || payload.architecture !== undefined) {
-    const duplicate = await duplicateVersionRefusal(
+    const duplicate = await claimVersionOrRefuse(
       id,
       payload.version ?? existingVersion.version,
       payload.architecture ?? existingVersion.architecture,

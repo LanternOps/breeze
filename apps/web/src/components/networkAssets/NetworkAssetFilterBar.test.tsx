@@ -143,7 +143,7 @@ describe('a condition from a link', () => {
   it('one the list cannot apply holds it, with the reason, until Clear', () => {
     open([where('type', 'equals', 'toaster')]);
     expect(screen.getByTestId('held')).toHaveTextContent('true');
-    expect(byId('reasons')).toHaveTextContent('Filter cannot be read');
+    expect(byId('reasons')).toHaveTextContent('This list cannot be filtered by that.');
     fireEvent.click(byId('clear'));
     expect(screen.getByTestId('held')).toHaveTextContent('false');
   });

@@ -51,7 +51,7 @@ import type {
 import { Download } from 'lucide-react';
 import { ActionMenu, type ActionMenuItem } from '../../shared/ActionMenu';
 import { cn } from '@/lib/utils';
-import { ObjectList, type ListToolbarApi } from '../../shared/list/ObjectList';
+import { ObjectList, type ListSelectionStore, type ListToolbarApi } from '../../shared/list/ObjectList';
 import { TICKED_CARD_CLASS, type BodyRowSelection } from '../../shared/list/parts';
 import type { ActionTargets, ListColumn, ListQueryState, ListSource, MatchingResolution, ObjectAction } from '../../shared/list/types';
 import { EMPTY_LIST_HASH_STATE, parseListHash, writeListHash } from '../../shared/list/useListHashState';
@@ -310,12 +310,14 @@ export interface DeviceListViewProps {
    * page (#14585); elsewhere a fixed filter leaves most guests out.
    */
   multibootGroups?: boolean;
-  /** Each page of rows as it arrives, so the page's handlers know the rows they act on. */
+  /** Each page of rows as it arrives, and rows ticked again from pages not read (`selectionStore`), so the page's handlers know the rows they act on. */
   onRowsLoaded?: (rows: DeviceRow[]) => void;
   /** Columns drawn until the account chooses its own; defaults to the Devices page set. */
   defaultColumns?: readonly string[];
   /** The list is, or stops being, a permission denial (the page drops its own actions meanwhile). */
   onAccessDenied?: (denied: boolean) => void;
+  /** Ticks devices again when the person comes back to the list (the Devices page, #15675). */
+  selectionStore?: ListSelectionStore<DeviceRow, DeviceListQuery>;
   testId?: string;
 }
 
@@ -501,6 +503,7 @@ export function DeviceListView(props: DeviceListViewProps) {
     liveEvents,
     defaultColumns = DEVICE_LIST_DEFAULT_COLUMNS,
     onAccessDenied,
+    selectionStore,
     testId = 'devices-list-v2',
   } = props;
   const { t } = useTranslation('devices');
@@ -646,6 +649,18 @@ export function DeviceListView(props: DeviceListViewProps) {
   // Stable across renders while the ids are the same, so the source is not rebuilt.
   const scopeGroupKey = scopeGroupIds?.join(',') ?? '';
   const fixedGroupIds = useMemo(() => (scopeGroupKey ? scopeGroupKey.split(',') : undefined), [scopeGroupKey]);
+
+  // Ticks that come back can be of pages not read now: an action finds their rows here, and the page
+  // is told of them as of any row. A row that was read meanwhile is newer and stays.
+  const listSelectionStore = useMemo<typeof selectionStore>(() => selectionStore && {
+    ...selectionStore,
+    onRestored: (snapshot) => {
+      const unread = snapshot.mode === 'ids' ? snapshot.rows.map(({ row }) => row).filter((row) => !seenRows.current.has(row.rowId)) : [];
+      for (const row of unread) seenRows.current.set(row.rowId, row);
+      if (unread.length > 0) onRowsLoadedRef.current?.(unread);
+      selectionStore.onRestored?.(snapshot);
+    },
+  }, [selectionStore]);
 
   // Static rows are every row the list holds: the page's handlers and actions read them as loaded.
   useEffect(() => {
@@ -1292,6 +1307,7 @@ export function DeviceListView(props: DeviceListViewProps) {
       sourceKey={sourceKey}
       onMatchingPreflight={onMatchingPreflight}
       onForbiddenChange={onAccessDenied}
+      selectionStore={listSelectionStore}
       liveRow={liveRow}
       // Enter on a row opens the device, as clicking its name does (#13863), on every class (#14531).
       openRowOnEnter

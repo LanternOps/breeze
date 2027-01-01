@@ -166,7 +166,7 @@ const { keepReadableMock } = vi.hoisted(() => ({ keepReadableMock: vi.fn() }));
 vi.mock('../services/configPolicyReadable', () => ({ keepReadablePolicies: keepReadableMock }));
 
 vi.mock('../db', () => ({
-  db: { select: selectMock },
+  db: { select: selectMock, transaction: async (fn: () => Promise<unknown>) => fn() },
   hasDbAccessContext: () => true,
   withDbTransaction: async (fn: () => Promise<unknown>) => fn(),
 }));
@@ -729,6 +729,52 @@ describe('POST /monitor-definitions/:id/attachments', () => {
     expect(await res.json()).toEqual({ error: PARTNER_WIDE_WRITE_DENIED_MESSAGE });
     expect(createConfigPolicyMock).not.toHaveBeenCalled();
     expect(assignPolicyMock).not.toHaveBeenCalled();
+  });
+
+  describe('createPolicyFor writes the entries of the policy routes (#15859)', () => {
+    const SITE_ID = '99999999-9999-4999-8999-999999999999';
+    const entries = () => writeRouteAuditMock.mock.calls.map(([, entry]) => entry);
+
+    it('a partner-wide monitor: policy created by the partner, assigned in the target organization', async () => {
+      getMonitorDefinitionMock.mockResolvedValue(monitorRow({ orgId: null, partnerId: PARTNER_ID }));
+      vi.mocked(createConfigPolicyMock).mockResolvedValue({ id: POLICY_ID, orgId: null, partnerId: PARTNER_ID, name: 'New policy', parentPolicyId: null } as never);
+      const partner = buildApp({ scope: 'partner', orgId: null, partnerId: PARTNER_ID, partnerOrgAccess: 'all' });
+      const attach = (level: string, targetId: string) =>
+        jsonRequest(partner, 'POST', `/${MONITOR_ID}/attachments`, { createPolicyFor: { level, targetId, name: 'New policy' } });
+
+      expect((await attach('organization', OTHER_ORG_ID)).status).toBe(201);
+      const policy = { resourceType: 'configuration_policy', resourceId: POLICY_ID, resourceName: 'New policy' };
+      expect(entries()).toEqual([
+        { ...policy, orgId: null, action: 'config_policy.create', details: { ownerScope: 'partner', partnerId: PARTNER_ID, parentPolicyId: null, monitorId: MONITOR_ID } },
+        { ...policy, orgId: OTHER_ORG_ID, action: 'config_policy.assign', details: { level: 'organization', targetId: OTHER_ORG_ID, priority: 0 } },
+        expect.objectContaining({ action: 'monitor.attach' }),
+      ]);
+
+      // A site or a group is looked up; a group of the partner has no organization.
+      for (const [level, found, orgId] of [['site', [{ orgId: OTHER_ORG_ID }], OTHER_ORG_ID], ['device_group', [{ orgId: null }], null]] as const) {
+        writeRouteAuditMock.mockClear();
+        selectMock.mockReturnValueOnce(selectChain(found));
+        expect((await attach(level, SITE_ID)).status).toBe(201);
+        expect(entries()[1]).toMatchObject({ action: 'config_policy.assign', orgId, details: { level, targetId: SITE_ID } });
+      }
+    });
+
+    it('a monitor of an organization: both entries name it', async () => {
+      getMonitorDefinitionMock.mockResolvedValue(monitorRow());
+      vi.mocked(createConfigPolicyMock).mockResolvedValue({ id: POLICY_ID, orgId: ORG_ID, partnerId: null, name: 'Monitor: High CPU', parentPolicyId: null } as never);
+      const res = await jsonRequest(buildApp(), 'POST', `/${MONITOR_ID}/attachments`, { createPolicyFor: { level: 'site', targetId: SITE_ID } });
+      expect(res.status).toBe(201);
+      expect(entries().map(({ action, orgId }) => [action, orgId])).toEqual([
+        ['config_policy.create', ORG_ID], ['config_policy.assign', ORG_ID], ['monitor.attach', ORG_ID],
+      ]);
+    });
+
+    it('an existing policy gets neither', async () => {
+      getMonitorDefinitionMock.mockResolvedValue(monitorRow());
+      vi.mocked(getConfigPolicyMock).mockResolvedValue({ id: POLICY_ID, orgId: ORG_ID, partnerId: null } as never);
+      expect((await jsonRequest(buildApp(), 'POST', `/${MONITOR_ID}/attachments`, { configPolicyId: POLICY_ID })).status).toBe(201);
+      expect(entries().map(({ action }) => action)).toEqual(['monitor.attach']);
+    });
   });
 
   it('returns 400 MONITOR_NOT_ATTACHABLE when the pre-check refuses, and never writes the feature link (#5289 review fix)', async () => {

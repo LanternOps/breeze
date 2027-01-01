@@ -11,6 +11,7 @@ import { useSoftwareNameOptions } from './useSoftwareNameOptions';
 import { type Device } from './deviceTypes';
 import DeviceCard from './DeviceCard';
 import { useScriptRun } from './useScriptRun';
+import { useTicksForReturn } from './useTicksForReturn';
 import { useRemovedDeviceSkip } from './useRemovedDeviceSkip';
 import SendMessageDialog from '../endpointMessages/SendMessageDialog';
 import RemoveDeviceDialog from './RemoveDeviceDialog';
@@ -539,12 +540,15 @@ function DevicesPageContent({ pinned, hosted }: DevicesPageContentProps) {
   const canActOnDevices = (targets: ReadonlyArray<Pick<Device, 'id'>>) =>
     targets.length > 0 && targets.every(target =>
       listV2MatchingIds.current.has(target.id) || devices.some(device => device.id === target.id));
+  // Back from the flow editor ticks the devices again (#15675); inside another page the address is the host's.
+  const ticksForReturn = useTicksForReturn(!inHost);
   const scriptRun = useScriptRun({
     scopeKey: orgScopeKey,
     orgId: pinnedOrgId ?? undefined,
     canAct: canActOnDevices,
     busy: actionInProgress,
     setBusy: setActionInProgress,
+    leaving: ticksForReturn.leaving,
   });
   const removedSkip = useRemovedDeviceSkip<Device>({
     scopeKey: orgScopeKey,
@@ -2257,6 +2261,7 @@ function DevicesPageContent({ pinned, hosted }: DevicesPageContentProps) {
         effectiveAgentVersionByOrgId={effectiveAgentVersionByOrgId}
         refreshKey={listV2RefreshKey + (hosted?.list.refreshKey ?? 0)}
         onAccessDenied={handleListV2AccessDenied}
+        selectionStore={ticksForReturn.store}
         onOpenManualRow={(row: DeviceRow) => handleSelectDevice(deviceRowToLegacyDevice(row))}
         gridCard={
           viewMode === 'grid'
