@@ -316,8 +316,8 @@
       "thisUser": "Dieser Benutzer",
       "blockThisDevice": "Dieses Gerät sperren",
       "empty": "Dieser Benutzer hat keine gekoppelten Geräte.",
-      "auditLink": "Zugehörige Auditereignisse anzeigen",
-      "auditSuffix": "für einen vollständigen Verlauf der Genehmigungen, Anmeldungen und Sperren.",
+      "auditLink": "Auditereignisse dieser Person anzeigen",
+      "auditSuffix": "wie Genehmigungen und Anmeldungen. Eine Sperre durch einen Administrator steht bei diesem Administrator.",
       "errors": {
         "missingUserId": "Benutzer-ID fehlt",
         "requestFailed": "Anfrage fehlgeschlagen ({{status}})",
@@ -706,6 +706,10 @@
         "never": "nie",
         "errors": {
           "load": "Der Status der Hintergrundaufgaben konnte nicht geladen werden."
+        },
+        "platformAdmin": {
+          "title": "Plattform-Administratorzugriff erforderlich",
+          "description": "Die Hintergrundverarbeitung betrifft die gesamte Bereitstellung, daher können nur Plattformadministratoren sie einsehen."
         },
         "status": {
           "operational": "Betriebsbereit",

@@ -3717,6 +3717,7 @@
           "decisionsToday": "{{count}} di {{max}} decisioni di policy oggi",
           "partialNote": "Contabilizzazione parziale finché l'autorizzazione delle policy non presidiate è disattivata — l'esposizione reale potrebbe essere sottostimata.",
           "unavailable": "Nessuna policy agente attiva per l'organizzazione di questa esecuzione.",
+          "loadFailed": "Impossibile caricare il budget.",
           "loading": "Caricamento del budget…"
         },
         "scope": {

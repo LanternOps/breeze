@@ -23,7 +23,8 @@ interface TrustActionDialogProps {
   onConfirm: (reason: string, confirmEmail: string | null) => void;
 }
 
-function whatHappens(action: TrustAction, { name, deviceCount }: { name: string; deviceCount: number }, asksAgain: boolean): string {
+/** What an action does, in the words of the queue's question; the page of the trust mail says the same. */
+export function whatHappens(action: TrustAction, { name, deviceCount }: { name: string; deviceCount: number }, asksAgain: boolean): string {
   if (action === 'suspend') {
     return `${name} is suspended at once. Its users are signed out and disabled, its API keys are revoked, and its billing subscription, if it has one, is canceled. An uninstall is queued for its devices (${deviceCount}). One that does not collect it right away, such as one that is offline, keeps the agent but can no longer connect. A device that was uninstalled has to be enrolled again.`;
   }

@@ -316,8 +316,8 @@
       "thisUser": "este usuario",
       "blockThisDevice": "Bloquear este dispositivo",
       "empty": "Este usuario no tiene dispositivos emparejados.",
-      "auditLink": "Ver eventos de auditoría relacionados",
-      "auditSuffix": "para obtener un historial completo de aprobaciones, inicios de sesión y bloqueos.",
+      "auditLink": "Ver los eventos de auditoría de esta persona",
+      "auditSuffix": "como aprobaciones e inicios de sesión. Un bloqueo hecho por un administrador aparece en los eventos de ese administrador.",
       "errors": {
         "missingUserId": "Falta identificación de usuario",
         "requestFailed": "Solicitud fallida ({{status}})",
@@ -706,6 +706,10 @@
         "never": "nunca",
         "errors": {
           "load": "No se pudo cargar el estado del trabajo en segundo plano."
+        },
+        "platformAdmin": {
+          "title": "Se requiere acceso de administrador de plataforma",
+          "description": "El procesamiento en segundo plano abarca toda la implementación, por lo que solo los administradores de plataforma pueden verlo."
         },
         "status": {
           "operational": "Operativo",

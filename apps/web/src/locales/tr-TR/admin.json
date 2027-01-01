@@ -316,8 +316,8 @@
       "thisUser": "bu kullanıcı",
       "blockThisDevice": "Bu cihazı engelle",
       "empty": "Bu kullanıcının eşleştirilmiş cihazı yok.",
-      "auditLink": "İlgili denetim etkinliklerine bakın\nOnayların, oturum açma işlemlerinin ve engellemelerin tam geçmişi için ",
-      "auditSuffix": ".",
+      "auditLink": "Bu kişinin denetim etkinliklerine bakın",
+      "auditSuffix": "(onaylar ve oturum açma işlemleri gibi). Bir yöneticinin yaptığı engelleme, o yöneticinin etkinliklerinde listelenir.",
       "errors": {
         "missingUserId": "Kullanıcı kimliği eksik",
         "requestFailed": "İstek başarısız oldu ({{status}})",
@@ -706,6 +706,10 @@
         "never": "hiçbir zaman",
         "errors": {
           "load": "Arka plan işi durumu yüklenemedi."
+        },
+        "platformAdmin": {
+          "title": "Platform yöneticisi erişimi gerekli",
+          "description": "Arka plan işleme tüm dağıtımı kapsar; bu nedenle yalnızca platform yöneticileri görüntüleyebilir."
         },
         "status": {
           "operational": "Çalışıyor",

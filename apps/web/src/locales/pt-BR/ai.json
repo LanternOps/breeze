@@ -387,11 +387,11 @@
     "keepForever": "Manter para sempre",
     "retentionScope": "Aplica-se às conversas da IA do cliente (AI for Office). Em branco, elas são mantidas para sempre. As conversas da IA dos técnicos têm seu próprio período.",
     "retentionTechnicianLink": "Configurações de retenção da IA dos técnicos",
-    "brandingDescription": "Exibido no rodapé do suplemento: \"Governado pelo seu provedor de TI\" — o recurso de marca branca (especificação §11).",
+    "brandingDescription": "Exibido no rodapé do suplemento: \"Governado pelo seu provedor de TI\" — o recurso de marca branca.",
     "displayName": "Nome de exibição",
     "mspNamePlaceholder": "Nome do seu MSP",
     "logoUrl": "URL do logotipo",
-    "dlpDescription": "Cada carga enviada do Breeze para o modelo é verificada (especificação §6). Os valores redigidos são armazenados assim — a trilha de auditoria nunca mantém a forma confidencial.",
+    "dlpDescription": "Cada carga enviada do Breeze para o modelo é verificada. Os valores redigidos são armazenados assim — a trilha de auditoria nunca mantém a forma confidencial.",
     "builtins": {
       "creditCard": "Números de cartão de crédito (validados por Luhn)",
       "ssn": "SSN / documentos nacionais",

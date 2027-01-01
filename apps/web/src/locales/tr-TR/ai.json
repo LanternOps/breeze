@@ -387,11 +387,11 @@
     "keepForever": "Sonsuza kadar sakla",
     "retentionScope": "İstemci yapay zeka (AI for Office) görüşmelerine uygulanır. Boş bırakılırsa süresiz saklanır. Teknisyen yapay zeka görüşmelerinin kendi süresi vardır.",
     "retentionTechnicianLink": "Teknisyen yapay zeka saklama ayarları",
-    "brandingDescription": "Eklenti altbilgisinde gösterilir: \"BT sağlayıcınız tarafından yönetilir\" — beyaz etiket kancası (özellik §11).",
+    "brandingDescription": "Eklenti altbilgisinde gösterilir: \"BT sağlayıcınız tarafından yönetilir\" — beyaz etiket kancası.",
     "displayName": "Görünen ad",
     "mspNamePlaceholder": "MSP adınız",
     "logoUrl": "Logo URL'si",
-    "dlpDescription": "Model için Breeze'den ayrılan her yük taranır (spec §6). Düzeltilmiş değerler, düzenlenmiş olarak saklanır; denetim takibi hiçbir zaman hassas formu saklamaz.",
+    "dlpDescription": "Model için Breeze'den ayrılan her yük taranır. Düzeltilmiş değerler, düzenlenmiş olarak saklanır; denetim takibi hiçbir zaman hassas formu saklamaz.",
     "builtins": {
       "creditCard": "Kredi kartı numaraları (Luhn onaylı)",
       "ssn": "SSN / ulusal kimlikler",

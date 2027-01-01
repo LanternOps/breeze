@@ -15,6 +15,14 @@ describe('FlowUsageMeter', () => {
     expect(screen.getByTestId('flow-usage-limits-link').getAttribute('href')).toBe('/settings/flow-limits');
   });
 
+  it("opens the limits of the customer whose flow it is, and the partner's for a partner-wide flow", () => {
+    const usage = { periodKey: '2026-10', flowRuns: 1, flowCap: 5, ownerRuns: 1, ownerCap: 5 };
+    const { rerender } = render(<FlowUsageMeter usage={usage} orgId="org-1" />);
+    expect(screen.getByRole('link', { name: 'Flow limits' })).toHaveAttribute('href', '/settings/flow-limits#org=org-1');
+    rerender(<FlowUsageMeter usage={usage} orgId={null} />);
+    expect(screen.getByRole('link', { name: 'Flow limits' })).toHaveAttribute('href', '/settings/flow-limits');
+  });
+
   it('a cap that is reached reads as full', () => {
     render(<FlowUsageMeter usage={{ periodKey: '2026-10', flowRuns: 5, flowCap: 5, ownerRuns: 5, ownerCap: 100 }} />);
     expect(screen.getByTestId('flow-usage-flow-bar').getAttribute('data-level')).toBe('full');

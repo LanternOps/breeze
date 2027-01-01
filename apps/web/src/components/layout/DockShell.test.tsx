@@ -222,4 +222,32 @@ describe('Ticket reply slot', () => {
     expect(useTicketSessionStore.getState().carried).toBe(carried);
     expect(opener).toHaveFocus();
   });
+
+  it.each([
+    ['ai', () => useAiStore.getState().open()],
+    ['help', () => useHelpStore.getState().open()],
+    ['ticketReply', () => { useTicketSessionStore.setState({ carried }); claimDock('ticketReply'); }],
+  ] as const)('tells the pages that the dock is open while it shows %s, and only then', (tool, open) => {
+    const view = render(<DockShell />);
+    expect(useDockStore.getState().shown).toBeNull();
+    act(open);
+    expect(screen.getByTestId('right-dock')).not.toHaveAttribute('inert');
+    expect(useDockStore.getState().shown).toBe(tool);
+    view.unmount();
+    expect(useDockStore.getState().shown).toBeNull();
+  });
+
+  it('does not count a tool that the dock does not show', () => {
+    permState.canUseAi = false;
+    render(<DockShell />);
+    act(() => useAiStore.getState().open());
+    expect(useDockStore.getState().shown).toBeNull();
+
+    act(() => {
+      useTicketSessionStore.setState({ carried, pageTicketId: 't2' });
+      claimDock('ticketReply');
+    });
+    expect(screen.getByTestId('right-dock')).toHaveAttribute('inert');
+    expect(useDockStore.getState().shown).toBeNull();
+  });
 });
