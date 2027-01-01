@@ -565,7 +565,8 @@ export default function SessionHistory({ onViewDetails, onExport, exporting = fa
                   <tr
                     key={session.id}
                     className="transition hover:bg-muted/40 cursor-pointer"
-                    onClick={() => onViewDetails?.(session)}
+                    // The menu's own clicks are not the row's. They go on to the document, where the page's router takes a link.
+                    onClick={(e) => { if (!(e.target as Element).closest('[data-row-menu], [role="menu"]')) onViewDetails?.(session); }}
                   >
                     <td className="px-4 py-3">
                       <div className={cn(
@@ -628,7 +629,7 @@ export default function SessionHistory({ onViewDetails, onExport, exporting = fa
                         >
                           <Eye className="h-4 w-4" />
                         </button>
-                        <span role="presentation" onClick={(e) => e.stopPropagation()}>
+                        <span data-row-menu="">
                           <RowActions
                             row={session}
                             rowId={session.id}

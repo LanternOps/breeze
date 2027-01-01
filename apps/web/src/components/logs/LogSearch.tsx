@@ -398,7 +398,8 @@ export default function LogSearch() {
   ];
   // Newest first, or as the saved search has it: each order is by one of these columns.
   const order = filters.order ?? { by: 'timestamp', direction: 'desc' as const };
-  const columns = allColumns.map((column) => (column.id === order.by ? { ...column, fixedOrder: order.direction } : column));
+  // The order of a saved search that is not known here is not guessed.
+  const columns = allColumns.map((column) => (column.id === order.by && !filtersUnknown ? { ...column, fixedOrder: order.direction } : column));
 
   const exportCsv = () => {
     if (results.length === 0) {

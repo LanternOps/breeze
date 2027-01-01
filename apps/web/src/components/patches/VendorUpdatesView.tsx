@@ -189,10 +189,7 @@ function ScopedVendorUpdatesView({ context }: { context: DeviceListContext }) {
     return () => { triggerSeq.current += 1; };
   }, [runTrigger, listReady]);
 
-  // Every row the list has shown, by row id: what a row action acts on.
-  const seenRows = useRef(new Map<string, DeviceRow>());
   const handleRowsLoaded = useCallback((rows: DeviceRow[]) => {
-    for (const row of rows) seenRows.current.set(row.rowId, row);
     // The list has written its filter, search and class to the URL by the time a page arrives.
     const view = fleetCountsView(window.location.hash);
     setCountsView((prev) => (prev.apply === view.apply && prev.lane === view.lane ? prev : view));

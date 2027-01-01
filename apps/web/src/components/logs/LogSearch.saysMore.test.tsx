@@ -198,6 +198,15 @@ describe('the order of a saved search', () => {
     expect(searches()).toEqual([expect.objectContaining({ level: ['error'], sortBy: 'level', sortOrder: 'asc' })]);
   });
 
+  it('is not claimed while the saved search of a link is not known', async () => {
+    saved = [];
+    window.history.replaceState(null, '', `/logs#saved=${SAVED_ID}`);
+    render(<LogSearch />);
+    await found();
+    expect(searches().at(-1)).toMatchObject({ savedQueryId: SAVED_ID });
+    expect(screen.getAllByRole('columnheader').filter((th) => th.hasAttribute('aria-sort'))).toEqual([]);
+  });
+
   it('can be set back to newest first', async () => {
     render(<LogSearch />);
     await pick();
