@@ -272,8 +272,9 @@ it('surfaces settlement request failures on checkout return', async () => {
   vi.spyOn(portalApi, 'settleInvoice').mockRejectedValue(new Error('offline'));
   window.history.replaceState({}, '', '/?paid=1&session_id=cs_test');
   render(<InvoiceDetailView detail={detail([])} />);
-  expect(await screen.findByTestId('invoice-pay-error')).toHaveTextContent('Could not confirm payment. Please try again.');
-  expect(screen.getByTestId('invoice-settle-failed')).toBeInTheDocument();
+  expect(await screen.findByTestId('invoice-settle-failed')).toHaveTextContent("We couldn't confirm your payment just now.");
+  // "Please try again" beside a Pay button read as "pay again".
+  expect(screen.queryByTestId('invoice-pay-error')).toBeNull();
 });
 
 it('mounts bank pay only when the server offers it', () => {

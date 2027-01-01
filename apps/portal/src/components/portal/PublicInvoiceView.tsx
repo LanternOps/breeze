@@ -1,4 +1,5 @@
 import { InvoicePaymentPanel } from './autopay/InvoicePaymentPanel';
+import { StatePanel } from './autopay/StatePanel';
 import { Notice } from './ui';
 import { runAction } from '@/lib/runAction';
 import { invoiceAutopayInput } from '@/lib/api';
@@ -25,7 +26,8 @@ import { BTN_PRIMARY, BTN_SECONDARY } from './ui';
  * States (spec §4): payable (deposit-aware Pay CTA) · paid (calm confirmation)
  * · overdue (amber banner, still payable) · void (no amounts, contact line) ·
  * online-payment-unavailable (view + PDF only). ?paid=1 / ?pending=1 arrive
- * from the checkout-return page (InvoiceReturn) after settle.
+ * from the checkout-return page (InvoiceReturn) after settle; this page adds
+ * &before=<amount paid on arrival> so a reload can tell the payment has shown up.
  */
 
 interface PublicInvoiceViewProps {
@@ -33,16 +35,33 @@ interface PublicInvoiceViewProps {
   /** Test seam — production always fetches client-side (see [token].astro:
    *  SSR fetches would share one rate-limit slot for every customer). */
   initial?: PublicInvoiceDetail | null;
-  error?: string | null;
 }
 
+/** The card every "no invoice to show" state sits on (the sheet of AutopayShell). */
+const PANEL = 'mx-auto w-full max-w-xl rounded-xl border border-border bg-card p-5 sm:p-8';
+const CLOSED = new Set(['paid', 'refunded', 'void']);
+const cents = (value: string | null | undefined) => Math.round(Number(value ?? 0) * 100);
 
+/** dead: a link the API doesn't know or no longer honours (it answers both the same).
+ *  gone: the invoice was taken away. retry: a failure that may pass, never called expired. */
+type LoadFailure = 'dead' | 'gone' | 'retry';
+function loadFailure(statusCode: number | undefined): LoadFailure {
+  if (statusCode === 400 || statusCode === 401) return 'dead';
+  return statusCode === 404 || statusCode === 410 ? 'gone' : 'retry';
+}
 
-
-export function PublicInvoiceView({ token, initial = null, error }: PublicInvoiceViewProps) {
+export function PublicInvoiceView({ token, initial = null }: PublicInvoiceViewProps) {
   const [detail, setDetail] = useState<PublicInvoiceDetail | null>(initial);
-  const [loadError, setLoadError] = useState<string | null>(error ?? null);
-  const [loading, setLoading] = useState(initial == null && !error);
+  const [failure, setFailure] = useState<LoadFailure | null>(null);
+  const [loading, setLoading] = useState(initial == null);
+  const [attempt, setAttempt] = useState(0);
+  // Check again, after a return from the payment page that isn't confirmed yet.
+  const [checking, setChecking] = useState(false);
+  const [checked, setChecked] = useState<{ at: Date; failed: boolean } | null>(null);
+  const [paidBefore, setPaidBefore] = useState<string | null>(() => {
+    const before = typeof window !== 'undefined' ? new URLSearchParams(window.location.search).get('before') : null;
+    return before && /^\d+(\.\d+)?$/.test(before) ? before : null;
+  });
   const [paying, setPaying] = useState(false);
   const [payError, setPayError] = useState<string | null>(null);
   const [downloading, setDownloading] = useState(false);
@@ -59,33 +78,60 @@ export function PublicInvoiceView({ token, initial = null, error }: PublicInvoic
   // Client-side fetch (see [token].astro). A 401 gets ONE generic message —
   // never a login redirect for an anonymous customer.
   useEffect(() => {
-    if (detail || loadError) return;
+    if (detail) return;
     let cancelled = false;
     void portalApi.getPublicInvoice(token, { redirectOnUnauthorized: false })
       .then((res) => {
         if (cancelled) return;
         if (res.data?.data) setDetail(res.data.data);
-        else setLoadError(res.statusCode === 401 ? '' : (res.error || ''));
+        else setFailure(loadFailure(res.statusCode));
         setLoading(false);
       })
-      .catch(() => { if (!cancelled) { setLoadError(''); setLoading(false); } });
+      .catch(() => { if (!cancelled) { setFailure('retry'); setLoading(false); } });
     return () => { cancelled = true; };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [token]);
+  }, [token, attempt]);
+
+  // Remember what was paid when the client came back, in the address of this one return:
+  // only an amount that grew since then shows that this payment arrived (a deposit leaves
+  // the invoice open), and a reload must still know it.
+  const paidNow = detail?.invoice.amountPaid;
+  useEffect(() => {
+    if (paidNow == null || paidBefore != null) return;
+    const url = new URL(window.location.href);
+    if (url.searchParams.get('paid') !== '1' && url.searchParams.get('pending') !== '1') return;
+    url.searchParams.set('before', paidNow);
+    window.history.replaceState(window.history.state, '', url.pathname + url.search + url.hash);
+    setPaidBefore(paidNow);
+  }, [paidNow, paidBefore]);
 
   if (loading) {
     return (
-      <div data-testid="public-invoice-loading" className="mx-auto max-w-lg p-8 text-center text-sm text-muted-foreground">
+      <div data-testid="public-invoice-loading" role="status" className="mx-auto max-w-lg p-8 text-center text-sm text-muted-foreground">
         Loading invoice…
       </div>
     );
   }
-  if (loadError != null || !detail) {
+  if (!detail) {
+    const tryAgain = () => { setFailure(null); setLoading(true); setAttempt((n) => n + 1); };
     return (
-      <div data-testid="public-invoice-error" className="mx-auto max-w-lg p-8 text-center">
-        <p className="text-sm text-destructive">
-          {loadError || 'This invoice link is invalid or has expired. Please contact the sender for a new one.'}
-        </p>
+      <div className={PANEL}>
+        {failure === 'retry' ? (
+          <StatePanel title="We couldn't open this invoice" testId="public-invoice-error"
+            primary={{ label: 'Try again', onClick: tryAgain, testId: 'public-invoice-retry' }}>
+            <p>Something went wrong on our side or with the connection. Nothing about your invoice has changed.</p>
+            <p>Try again in a moment. If it keeps happening, let the company that sent it know.</p>
+          </StatePanel>
+        ) : failure === 'gone' ? (
+          <StatePanel title="This invoice is no longer available" testId="public-invoice-error">
+            <p>Ask the company that sent it if you have questions about this invoice.</p>
+          </StatePanel>
+        ) : (
+          <StatePanel title="This invoice link doesn't work" testId="public-invoice-error">
+            <p>It may have expired, or part of the address may be missing. Check that you opened the whole link from your email.</p>
+            <p>If it still doesn&apos;t work, ask the company that sent it for a new one.</p>
+          </StatePanel>
+        )}
       </div>
     );
   }
@@ -96,9 +142,9 @@ export function PublicInvoiceView({ token, initial = null, error }: PublicInvoic
     const response = await portalApi.releasePublicAutopayConfirmation(token);
     return { ...response, data: response.data?.data };
   };
-  // After a released 3DS payment: re-read the invoice. False (not a throw) when that
-  // fails, so the panel keeps the released state and says to refresh (PR #7983 review).
-  const reloadAfterRelease = async (): Promise<boolean> => {
+  // Re-read the invoice, after a released 3DS payment or on Check again. False (not a
+  // throw) when that fails, so the page keeps its state and says so (PR #7983 review).
+  const reloadInvoice = async (): Promise<boolean> => {
     try {
       const res = await portalApi.getPublicInvoice(token, { redirectOnUnauthorized: false });
       if (!res.data?.data) return false;
@@ -154,7 +200,18 @@ export function PublicInvoiceView({ token, initial = null, error }: PublicInvoic
   const currency = invoice.currencyCode ?? 'USD';
   const isPaid = invoice.status === 'paid';
   const isRefunded = invoice.status === 'refunded';
-  const canPay = payable && !isRefunded && chargeNow != null && !justPaid && !paymentPending;
+  // Back from the payment page: Pay stays away until the invoice shows that payment.
+  const returned = (justPaid || paymentPending) && !CLOSED.has(invoice.status);
+  const arrived = returned && paidBefore != null && cents(invoice.amountPaid) > cents(paidBefore);
+  const confirming = returned && !arrived;
+  const canPay = payable && !isRefunded && chargeNow != null && !confirming;
+  const checkAgain = async () => {
+    if (checking) return;
+    setChecking(true);
+    const ok = await reloadInvoice();
+    setChecked({ at: new Date(), failed: !ok });
+    setChecking(false);
+  };
 
   const pay = async (saveForAutopay: boolean) => {
     if (paying) return; setPaying(true); setPayError(null);
@@ -190,6 +247,23 @@ export function PublicInvoiceView({ token, initial = null, error }: PublicInvoic
     }
   };
 
+  // aria-disabled, not disabled: the button keeps the keyboard focus while it checks.
+  const checkButton = (
+    <button type="button" className={cn(BTN_SECONDARY, 'aria-disabled:opacity-50')} aria-disabled={checking}
+      data-testid="public-invoice-check-again" onClick={() => void checkAgain()}>
+      {checking ? 'Checking…' : 'Check again'}
+    </button>
+  );
+  const checkedAt = checked?.at.toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' });
+  const checkResult = checked && (
+    <div className="space-y-1.5" data-testid="public-invoice-check-result">
+      {checked.failed
+        ? <p>{`We couldn't check just now (${checkedAt}). Please check again in a moment.`}</p>
+        : <p>{`Last checked at ${checkedAt}: ${paymentPending ? 'not confirmed yet' : 'not on the invoice yet'}.`}</p>}
+      {paymentPending && <p>If you didn&apos;t finish paying, open the invoice again from your email and pay it there.</p>}
+    </div>
+  );
+
   const notices = (
     <>
       {isPaid && !detail.autopayStatus && (
@@ -202,14 +276,18 @@ export function PublicInvoiceView({ token, initial = null, error }: PublicInvoic
           <p>Nothing is due. You can download a copy for your records.</p>
         </Notice>
       )}
-      {justPaid && !isPaid && !isRefunded && (
-        <Notice tone="success" title="Payment received. Thank you!" data-testid="public-invoice-paid-banner">
-          <p>It may take a moment to show on the invoice.</p>
+      {(arrived || (justPaid && confirming)) && (
+        <Notice tone="success" title="Payment received. Thank you!" data-testid="public-invoice-paid-banner"
+          action={confirming && cents(invoice.amountPaid) === 0 ? checkButton : undefined}>
+          <p>{arrived ? 'It is on your invoice now.' : 'It may take a moment to show on the invoice.'}</p>
+          {confirming && checkResult}
         </Notice>
       )}
-      {paymentPending && !isPaid && !isRefunded && (
-        <Notice tone="primary" title="Thanks! We're still confirming your payment." data-testid="public-invoice-pending-banner">
-          <p>This can take a moment. Refresh shortly to see it applied.</p>
+      {paymentPending && confirming && (
+        <Notice tone="primary" title="Thanks! We're still confirming your payment." data-testid="public-invoice-pending-banner"
+          action={checkButton}>
+          <p>This usually takes a minute or two. You can&apos;t pay again while we confirm it, so that you don&apos;t pay twice.</p>
+          {checkResult}
         </Notice>
       )}
       {payError && <Notice tone="destructive" title={payError} data-testid="public-invoice-pay-error" />}
@@ -224,17 +302,18 @@ export function PublicInvoiceView({ token, initial = null, error }: PublicInvoic
       <div className={RAIL}>
         <InvoicePaymentPanel
           currency={currency} balance={invoice.balance ?? '0'} dueDate={invoice.dueDate ?? null} status={invoice.status}
-          paidAt={invoice.paidAt ?? null} canPay={canPay} onlinePaymentUnavailable={!payable && !isPaid && !isRefunded}
+          paidAt={invoice.paidAt ?? null} canPay={canPay} onlinePaymentUnavailable={!payable && !isPaid && !isRefunded && !confirming}
           charge={chargeNow ?? { amount: invoice.balance ?? '0', isDeposit: false }}
-          autopayStatus={detail.autopayStatus ?? null} autopayEnrolled={detail.autopayEnrolled === true}
+          // Not "please pay it below" while the payment that was just made is being confirmed.
+          autopayStatus={confirming ? null : detail.autopayStatus ?? null} autopayEnrolled={detail.autopayEnrolled === true}
           saveOffer={detail.autopay} bankTarget={{ invoiceId: invoice.id, publicToken: token }} bankOffer={detail.bankAutopay}
           collectionInProgress={collectionInProgress} partnerName={branding.partnerName}
           paying={paying} onPay={save => void pay(save)} payTestId="public-invoice-pay" processingTestId="public-invoice-collection-processing"
-          release={releaseConfirmation} reload={reloadAfterRelease} notices={notices}
+          release={releaseConfirmation} reload={reloadInvoice} notices={notices}
           releasedOnArrival={typeof window !== 'undefined' && window.location.hash === '#autopay-released'}
           download={(
             <button type="button" onClick={() => void downloadPdf()} disabled={downloading} data-testid="public-invoice-download"
-              className={cn(canPay ? BTN_SECONDARY : BTN_PRIMARY, 'w-full')}>
+              className={cn(canPay || confirming ? BTN_SECONDARY : BTN_PRIMARY, 'w-full')}>
               <Download className="h-4 w-4" aria-hidden="true" />
               {downloading ? 'Preparing…' : 'Download PDF'}
             </button>
