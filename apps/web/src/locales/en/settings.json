@@ -2319,54 +2319,6 @@
       "save": "Failed to save settings"
     }
   },
-  "orgNotificationSettings": {
-    "title": "Notifications",
-    "description": "Configure messaging channels and alert routing for your teams.",
-    "save": "Save settings",
-    "managedByPartner": "Managed by partner",
-    "email": {
-      "title": "Email settings",
-      "fromAddress": "From address",
-      "replyTo": "Reply-to address",
-      "useCustomSmtp": "Use custom SMTP server",
-      "smtpHost": "SMTP host",
-      "port": "Port",
-      "username": "Username",
-      "encryption": "Encryption",
-      "tls": "TLS",
-      "ssl": "SSL",
-      "managedSmtp": "Using Breeze managed SMTP for faster deliverability."
-    },
-    "slack": {
-      "title": "Slack integration",
-      "webhookUrl": "Webhook URL",
-      "defaultChannel": "Default channel"
-    },
-    "webhooks": {
-      "title": "Webhook notifications",
-      "placeholder": "https://api.example.com/alerts",
-      "empty": "No webhooks configured.",
-      "savedEntry": "Saved webhook (URL hidden)"
-    },
-    "preferences": {
-      "title": "Notification preferences",
-      "alertType": "Alert type",
-      "description": "Choose which channels are used for each alert type.",
-      "channels": {
-        "email": "Email",
-        "slack": "Slack",
-        "webhook": "Webhook"
-      },
-      "alertTypes": {
-        "critical": "Critical incidents",
-        "policy": "Policy violations",
-        "device": "Device offline",
-        "updates": "Agent updates",
-        "billing": "Billing notices"
-      }
-    },
-    "notSet": "Not set"
-  },
   "orgPortalSettingsEditor": {
     "preview": {
       "title": "Customer view",
@@ -7243,8 +7195,6 @@
       "auditRetention": "Audit Retention",
       "auditRetentionDescription": "How long audit logs are kept",
       "communications": "Communications",
-      "notifications": "Notifications",
-      "notificationsDescription": "Email, Slack, webhooks",
       "ticketing": "Ticketing",
       "ticketingDescription": "SLA and billing overrides",
       "ai": "AI",
@@ -10014,7 +9964,7 @@
     }
   },
   "notificationSettingsUnused": {
-    "text": "These settings are saved but not used yet: Breeze sends nothing with the sender, mail server, Slack, webhook and alert type settings here. Alerts go out through the notification channels.",
+    "text": "The notification settings that used to be here were never used: Breeze sent nothing with them. Alerts are sent through the notification channels.",
     "link": "Open alert delivery",
     "partnerText": "Alerts are sent through the notification channels.",
     "senderText": "The sender of emails is set under"

@@ -366,7 +366,6 @@ const ORG_SETTINGS_TABS: readonly PaletteRecordTab[] = [
   orgSetting('remote-access', 'remoteAccess', 'Remote Access', undefined, { onRecordOnly: true }),
   orgSetting('event-logs', 'eventLogs', 'Event Logs', undefined, { onRecordOnly: true }),
   orgSetting('audit-retention', 'auditRetention', 'Audit Retention', ['retention', 'log retention']),
-  orgSetting('notifications', 'notifications', 'Notifications', undefined, { onRecordOnly: true }),
   orgSetting('ticketing', 'ticketing', 'Ticketing', undefined, { onRecordOnly: true }),
 ];
 

@@ -42,7 +42,6 @@ vi.mock('./OrgDefaultsEditor', () => ({ default: (props: Record<string, unknown>
   defaultsEditorProps.push(props);
   return <div data-testid="defaults-editor" />;
 } }));
-vi.mock('./OrgNotificationSettings', () => ({ default: () => <div data-testid="notifications" /> }));
 // Keeps a draft of its own, as the real cards do, so a remount is visible.
 vi.mock('./OrgAiProcessingToggle', async () => {
   const { useState } = await import('react');
@@ -633,6 +632,48 @@ describe('OrgSettingsPage sidebar nav & save-state honesty', () => {
     const link = await screen.findByRole('link', { name: /^remote access$/i });
     expect(link.getAttribute('aria-current')).toBe('page');
     expect(screen.getByTestId('remote-access')).not.toBeNull();
+  });
+
+  describe('the retired notifications section', () => {
+    it('is not among the sections', async () => {
+      render(<OrgSettingsPage orgId="org-1" />);
+      await screen.findByTestId('org-name-input');
+      expect(screen.queryByTestId('org-settings-tab-notifications')).toBeNull();
+      expect(screen.getByTestId('org-settings-tab-ticketing')).toBeInTheDocument();
+      expect(screen.queryByTestId('org-notifications-retired')).toBeNull();
+    });
+
+    it('an old #notifications address opens the first section and says where alerts are sent from', async () => {
+      window.location.hash = '#notifications';
+      render(<OrgSettingsPage orgId="org-1" />);
+
+      expect(await screen.findByTestId('org-name-input')).toBeInTheDocument();
+      expect(screen.getByTestId('org-settings-tab-general')).toHaveAttribute('aria-current', 'page');
+      const note = screen.getByTestId('org-notifications-retired');
+      expect(note).toHaveTextContent('were never used');
+      expect(within(note).getByRole('link', { name: 'Open alert delivery' })).toHaveAttribute('href', '/alerts/delivery');
+      expect(screen.queryByText(/unsaved changes/i)).toBeNull();
+    });
+
+    it('the line goes when a section is opened, General included', async () => {
+      window.location.hash = '#notifications';
+      render(<OrgSettingsPage orgId="org-1" />);
+      await screen.findByTestId('org-notifications-retired');
+
+      await userEvent.click(screen.getByTestId('org-settings-tab-general'));
+      await waitFor(() => expect(screen.queryByTestId('org-notifications-retired')).toBeNull());
+      expect(screen.getByTestId('org-name-input')).toBeInTheDocument();
+    });
+
+    it('opens the first section also from another one on the same page', async () => {
+      window.location.hash = '#branding';
+      render(<OrgSettingsPage orgId="org-1" />);
+      await screen.findByTestId('branding-editor');
+
+      act(() => { window.location.hash = '#notifications'; });
+      expect(await screen.findByTestId('org-notifications-retired')).toBeInTheDocument();
+      expect(screen.getByTestId('org-name-input')).toBeInTheDocument();
+    });
   });
 
   it('redirects an old #contracts deep link to the organization record\'s Contracts & Billing tab (#5075 W03)', async () => {
@@ -1520,6 +1561,20 @@ describe('OrgSettingsPage: saving one card keeps the drafts of the others', () =
       expect(window.location.hash).toBe('#ai');
       expect(unsaved()).toBe(false);
       expect(screen.queryByTestId('org-settings-leave-tab-dialog')).not.toBeInTheDocument();
+    });
+
+    it('an old #notifications address asks before it drops an edit, and says the line only once it opened', async () => {
+      const user = userEvent.setup();
+      await openSecurity();
+      act(() => security().onDirty(true));
+      await openTab('notifications');
+      expect(screen.getByTestId('org-settings-leave-tab-dialog')).toBeInTheDocument();
+      expect(screen.getByTestId('security')).toBeInTheDocument();
+      expect(screen.queryByTestId('org-notifications-retired')).toBeNull();
+      await user.click(screen.getByTestId('org-settings-leave-tab-confirm'));
+      expect(await screen.findByTestId('org-notifications-retired')).toBeInTheDocument();
+      expect(screen.getByTestId('org-name-input')).toBeInTheDocument();
+      expect(unsaved()).toBe(false);
     });
 
     it('asks before edits on Approval Security are lost to another tab', async () => {

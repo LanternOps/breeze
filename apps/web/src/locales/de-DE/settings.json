@@ -2319,54 +2319,6 @@
       "save": "Einstellungen konnten nicht gespeichert werden"
     }
   },
-  "orgNotificationSettings": {
-    "title": "Benachrichtigungen",
-    "description": "Konfigurieren Sie Messaging-Kanäle und Alarmweiterleitung für Ihre Teams.",
-    "save": "Einstellungen speichern",
-    "managedByPartner": "Verwaltet durch Partner",
-    "email": {
-      "title": "E-Mail-Einstellungen",
-      "fromAddress": "Absenderadresse",
-      "replyTo": "Antwortadresse",
-      "useCustomSmtp": "Benutzerdefinierten SMTP-Server verwenden",
-      "smtpHost": "SMTP-Host",
-      "port": "Port",
-      "username": "Benutzername",
-      "encryption": "Verschlüsselung",
-      "tls": "TLS",
-      "ssl": "SSL",
-      "managedSmtp": "Durch die Verwendung von Breeze wurden SMTP für eine schnellere Zustellbarkeit verwaltet."
-    },
-    "slack": {
-      "title": "Slack-Integration",
-      "webhookUrl": "Webhook URL",
-      "defaultChannel": "Standardkanal"
-    },
-    "webhooks": {
-      "title": "Webhook-Benachrichtigungen",
-      "placeholder": "https://api.example.com/alerts",
-      "empty": "Keine Webhooks konfiguriert.",
-      "savedEntry": "Gespeicherter Webhook (URL verborgen)"
-    },
-    "preferences": {
-      "title": "Benachrichtigungseinstellungen",
-      "alertType": "Alarmtyp",
-      "description": "Wählen Sie aus, welche Kanäle für jeden Alarmtyp verwendet werden sollen.",
-      "channels": {
-        "email": "E-Mail",
-        "slack": "Slack",
-        "webhook": "Webhook"
-      },
-      "alertTypes": {
-        "critical": "Kritische Vorfälle",
-        "policy": "Richtlinienverstöße",
-        "device": "Gerät offline",
-        "updates": "Agentenaktualisierungen",
-        "billing": "Rechnungshinweise"
-      }
-    },
-    "notSet": "Nicht festgelegt"
-  },
   "orgPortalSettingsEditor": {
     "preview": {
       "title": "Kundenansicht",
@@ -7182,8 +7134,6 @@
       "auditRetention": "Audit-Aufbewahrung",
       "auditRetentionDescription": "Wie lange Audit-Protokolle aufbewahrt werden",
       "communications": "Kommunikation",
-      "notifications": "Benachrichtigungen",
-      "notificationsDescription": "E-Mail, Slack, Webhooks",
       "ticketing": "Ticketverkauf",
       "ticketingDescription": "SLA und Abrechnungsüberschreibungen",
       "ai": "KI",
@@ -10014,7 +9964,7 @@
     }
   },
   "notificationSettingsUnused": {
-    "text": "Diese Einstellungen werden gespeichert, aber noch nicht verwendet: Breeze versendet nichts mit den hier angegebenen Einstellungen für Absender, Mailserver, Slack, Webhooks und Warnungstypen. Warnungen werden über die Benachrichtigungskanäle versendet.",
+    "text": "Die Benachrichtigungseinstellungen, die hier standen, wurden nie verwendet: Breeze hat damit nichts versendet. Warnungen werden über die Benachrichtigungskanäle versendet.",
     "link": "Warnungszustellung öffnen",
     "partnerText": "Warnungen werden über die Benachrichtigungskanäle versendet.",
     "senderText": "Den Absender von E-Mails legen Sie hier fest:"

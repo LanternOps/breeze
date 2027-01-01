@@ -2319,54 +2319,6 @@
       "save": "Falha ao salvar as configurações"
     }
   },
-  "orgNotificationSettings": {
-    "title": "Notificações",
-    "description": "Configure canais de mensagens e o direcionamento de alertas para suas equipes.",
-    "save": "Salvar configurações",
-    "managedByPartner": "Gerenciado pelo parceiro",
-    "email": {
-      "title": "Configurações de e-mail",
-      "fromAddress": "Endereço do remetente",
-      "replyTo": "Endereço para resposta",
-      "useCustomSmtp": "Usar servidor SMTP personalizado",
-      "smtpHost": "Host SMTP",
-      "port": "Porta",
-      "username": "Usuário",
-      "encryption": "Criptografia",
-      "tls": "TLS",
-      "ssl": "SSL",
-      "managedSmtp": "Usando o SMTP gerenciado pelo Breeze para uma entrega mais rápida."
-    },
-    "slack": {
-      "title": "Integração com Slack",
-      "webhookUrl": "URL do webhook",
-      "defaultChannel": "Canal padrão"
-    },
-    "webhooks": {
-      "title": "Notificações por webhook",
-      "placeholder": "https://api.example.com/alerts",
-      "empty": "Nenhum webhook configurado.",
-      "savedEntry": "Webhook salvo (URL oculta)"
-    },
-    "preferences": {
-      "title": "Preferências de notificação",
-      "alertType": "Tipo de alerta",
-      "description": "Escolha quais canais serão usados para cada tipo de alerta.",
-      "channels": {
-        "email": "E-mail",
-        "slack": "Slack",
-        "webhook": "Webhook"
-      },
-      "alertTypes": {
-        "critical": "Incidentes críticos",
-        "policy": "Violações de política",
-        "device": "Dispositivo offline",
-        "updates": "Atualizações do agente",
-        "billing": "Avisos de cobrança"
-      }
-    },
-    "notSet": "Não definido"
-  },
   "orgPortalSettingsEditor": {
     "preview": {
       "title": "Visão do cliente",
@@ -7248,8 +7200,6 @@
       "auditRetention": "Retenção de Auditoria",
       "auditRetentionDescription": "Por quanto tempo os logs de auditoria são mantidos",
       "communications": "Comunicações",
-      "notifications": "Notificações",
-      "notificationsDescription": "E-mail, Slack, webhooks",
       "ticketing": "Chamados",
       "ticketingDescription": "SLA e substituições de faturamento",
       "ai": "IA",
@@ -10014,7 +9964,7 @@
     }
   },
   "notificationSettingsUnused": {
-    "text": "Estas configurações são salvas, mas ainda não são usadas: o Breeze não envia nada com o remetente, o servidor de e-mail, o Slack, os webhooks e os tipos de alerta definidos aqui. Os alertas saem pelos canais de notificação.",
+    "text": "As configurações de notificação que ficavam aqui nunca foram usadas: o Breeze não enviava nada com elas. Os alertas saem pelos canais de notificação.",
     "link": "Abrir a entrega de alertas",
     "partnerText": "Os alertas saem pelos canais de notificação.",
     "senderText": "O remetente dos e-mails é definido em"

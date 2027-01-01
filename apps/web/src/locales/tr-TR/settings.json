@@ -2319,54 +2319,6 @@
       "save": "Ayarlar kaydedilemedi"
     }
   },
-  "orgNotificationSettings": {
-    "title": "Bildirimler",
-    "description": "Ekipleriniz için mesajlaşma kanallarını ve uyarı yönlendirmesini yapılandırın.",
-    "save": "Ayarları kaydet",
-    "managedByPartner": "İş ortağı tarafından yönetiliyor",
-    "email": {
-      "title": "E-posta ayarları",
-      "fromAddress": "Gönderen adres",
-      "replyTo": "Yanıt adresi",
-      "useCustomSmtp": "Özel SMTP sunucusunu kullan",
-      "smtpHost": "SMTP ana bilgisayarı",
-      "port": "Bağlantı noktası",
-      "username": "Kullanıcı adı",
-      "encryption": "Şifreleme",
-      "tls": "TLS",
-      "ssl": "SSL",
-      "managedSmtp": "Daha hızlı teslimat için Breeze yönetilen SMTP'yi kullanma."
-    },
-    "slack": {
-      "title": "Slack entegrasyonu",
-      "webhookUrl": "Web kancası URL'si",
-      "defaultChannel": "Varsayılan kanal"
-    },
-    "webhooks": {
-      "title": "Web kancası bildirimleri",
-      "placeholder": "https://api.example.com/alerts",
-      "empty": "Yapılandırılmış web kancası yok.",
-      "savedEntry": "Kaydedilmiş webhook (URL gizli)"
-    },
-    "preferences": {
-      "title": "Bildirim tercihleri",
-      "alertType": "Uyarı türü",
-      "description": "Her uyarı türü için hangi kanalların kullanılacağını seçin.",
-      "channels": {
-        "email": "E-posta",
-        "slack": "Slack",
-        "webhook": "Web kancası"
-      },
-      "alertTypes": {
-        "critical": "Kritik olaylar",
-        "policy": "Politika ihlalleri",
-        "device": "Cihaz çevrimdışı",
-        "updates": "Temsilci güncellemeleri",
-        "billing": "Faturalandırma bildirimleri"
-      }
-    },
-    "notSet": "Ayarlanmadı"
-  },
   "orgPortalSettingsEditor": {
     "preview": {
       "title": "Müşteri görünümü",
@@ -7248,8 +7200,6 @@
       "auditRetention": "Denetim Saklama",
       "auditRetentionDescription": "Denetim günlüklerinin ne kadar süreyle saklanacağı",
       "communications": "İletişim",
-      "notifications": "Bildirimler",
-      "notificationsDescription": "E-posta, Slack, web kancaları",
       "ticketing": "Biletleme",
       "ticketingDescription": "SLA ve faturalandırmayı geçersiz kılma",
       "ai": "Yapay Zeka",
@@ -10014,7 +9964,7 @@
     }
   },
   "notificationSettingsUnused": {
-    "text": "Bu ayarlar kaydedilir ancak henüz kullanılmaz: Breeze, buradaki gönderen, posta sunucusu, Slack, webhook ve uyarı türü ayarlarıyla hiçbir şey göndermez. Uyarılar bildirim kanalları üzerinden gönderilir.",
+    "text": "Burada bulunan bildirim ayarları hiç kullanılmadı: Breeze bunlarla hiçbir şey göndermedi. Uyarılar bildirim kanalları üzerinden gönderilir.",
     "link": "Uyarı teslimatını aç",
     "partnerText": "Uyarılar bildirim kanalları üzerinden gönderilir.",
     "senderText": "E-postaların göndereni şurada ayarlanır:"
