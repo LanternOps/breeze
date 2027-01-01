@@ -1,5 +1,6 @@
 import { useState, useEffect, useRef, type ComponentRef } from 'react';
 import {
+  AccessibilityInfo,
   Keyboard,
   KeyboardAvoidingView,
   Platform,
@@ -20,6 +21,7 @@ import { getServerUrl } from '../../services/serverConfig';
 import { useApprovalTheme, palette, radii, spacing, type } from '../../theme';
 import { Spinner } from '../../components/Spinner';
 import { haptic } from '../../lib/motion';
+import { signInNoticeText } from './signInNotice';
 import type { AuthStackParamList } from '../../navigation/AuthNavigator';
 
 type Props = NativeStackScreenProps<AuthStackParamList, 'Login'>;
@@ -62,9 +64,10 @@ function EyeGlyph({ color, hidden }: { color: string; hidden: boolean }) {
 export function LoginScreen({ navigation }: Props) {
   const theme = useApprovalTheme('dark');
   const dispatch = useAppDispatch();
-  const { isLoading, error } = useAppSelector((state) => state.auth);
+  const { isLoading, error, signInNotice, signInEmail } = useAppSelector((state) => state.auth);
+  const notice = signInNoticeText(signInNotice);
 
-  const [email, setEmail] = useState('');
+  const [email, setEmail] = useState(signInEmail ?? '');
   const [password, setPassword] = useState('');
   const [showPassword, setShowPassword] = useState(false);
   const [serverUrl, setServerUrlState] = useState<string | null>(null);
@@ -76,6 +79,17 @@ export function LoginScreen({ navigation }: Props) {
     });
     return unsubscribe;
   }, [navigation]);
+
+  useEffect(() => {
+    if (error) AccessibilityInfo.announceForAccessibility(error);
+  }, [error]);
+
+  // After the change of screen, which would otherwise cut the sentence off.
+  useEffect(() => {
+    if (!notice) return;
+    const t = setTimeout(() => AccessibilityInfo.announceForAccessibility(notice), 600);
+    return () => clearTimeout(t);
+  }, [notice]);
 
   async function handleLogin() {
     if (!email.trim() || !password.trim()) return;
@@ -121,6 +135,15 @@ export function LoginScreen({ navigation }: Props) {
           >
             <Text style={[type.title, { color: theme.textHi }]}>Sign in</Text>
 
+            {notice ? (
+              <Text
+                testID="sign-in-notice"
+                style={[type.body, { color: theme.textHi, marginTop: spacing[3] }]}
+              >
+                {notice}
+              </Text>
+            ) : null}
+
             <View style={{ marginTop: spacing[4] }}>
               <Text style={[type.metaCaps, { color: theme.textLo }]}>EMAIL</Text>
               <View
@@ -133,6 +156,7 @@ export function LoginScreen({ navigation }: Props) {
                 ]}
               >
                 <TextInput
+                  accessibilityLabel="Email"
                   value={email}
                   onChangeText={setEmail}
                   keyboardType="email-address"
@@ -177,6 +201,7 @@ export function LoginScreen({ navigation }: Props) {
               >
                 <TextInput
                   ref={passwordRef}
+                  accessibilityLabel="Password"
                   value={password}
                   onChangeText={setPassword}
                   secureTextEntry={!showPassword}

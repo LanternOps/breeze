@@ -202,7 +202,8 @@ function App() {
       <ReduxProvider store={store}>
         <PaperProvider theme={theme}>
           <SafeAreaProvider>
-            <StatusBar style={colorScheme === 'dark' ? 'light' : 'dark'} />
+            {/* Every screen is dark, also on a phone in light mode. */}
+            <StatusBar style="light" />
             <PushRegistrationGate />
             {/* AppLockGate wraps the navigator so the privacy overlay and the
                 locked screen cover EVERY authenticated surface, including the

@@ -67,6 +67,65 @@ function notifyDeviceBlocked(reason: string | null): void {
   }
 }
 
+/** Why the app goes to the sign-in page although nobody signed out. */
+export type SessionEndReason = 'session_ended' | 'password_changed';
+
+type SessionEndedListener = (reason: SessionEndReason) => void;
+const sessionEndedListeners = new Set<SessionEndedListener>();
+
+/**
+ * Subscribe to "the server ended this session". Raised only by a refresh that
+ * the server refused with a 401 or 403, and by a password change, which ends
+ * every session. Any other failure keeps the session. The app should sign out
+ * and say why.
+ */
+export function onSessionEnded(listener: SessionEndedListener): () => void {
+  sessionEndedListeners.add(listener);
+  return () => {
+    sessionEndedListeners.delete(listener);
+  };
+}
+
+function notifySessionEnded(reason: SessionEndReason): void {
+  for (const listener of sessionEndedListeners) {
+    try {
+      listener(reason);
+    } catch (err) {
+      console.error('[api] session-ended listener threw', err);
+    }
+  }
+}
+
+/**
+ * While a password change is on its way, the server may already refuse the old
+ * session. A refusal that arrives then is held, so the person reads that the
+ * password was changed rather than that the session ended.
+ */
+let passwordChangesInFlight = 0;
+let heldRefusalGeneration: number | null = null;
+
+function noteSessionRefused(generation: number): void {
+  // An old refusal never ends a session that started later.
+  if (generation !== currentSessionGeneration()) return;
+  if (passwordChangesInFlight > 0) {
+    heldRefusalGeneration = generation;
+    return;
+  }
+  notifySessionEnded('session_ended');
+}
+
+/**
+ * Whether the server refused this session: a 401 or 403 about the session
+ * itself. A blocked device has its own signal, and `ip_not_allowed` refuses
+ * the address while the session stays valid on the server.
+ */
+function isSessionRefusal(error: unknown): boolean {
+  return error instanceof ApiError
+    && (error.statusCode === 401 || error.statusCode === 403)
+    && error.code !== DEVICE_BLOCKED_CODE
+    && error.code !== 'ip_not_allowed';
+}
+
 // Types
 export interface Alert {
   id: string;
@@ -824,13 +883,25 @@ async function endServerSession(invalidation: SessionInvalidation): Promise<void
 
 export async function refreshToken(): Promise<{ token: string }> {
   const generation = currentSessionGeneration();
-  const response = await requestWithPrefix<{ tokens?: AuthTokensPayload; accessToken?: string }>(
-    '/auth/refresh',
-    API_CORE_PREFIX,
-    {
+  let response: { tokens?: AuthTokensPayload; accessToken?: string };
+  try {
+    response = await requestWithPrefix('/auth/refresh', API_CORE_PREFIX, {
       method: 'POST',
-      body: JSON.stringify({})
+      body: JSON.stringify({}),
     });
+  } catch (error) {
+    // `refresh_raced` is a 401 that asks for a retry: another refresh of this
+    // session was faster. It is no verdict on the session.
+    if (error instanceof ApiError && error.body?.reason === 'refresh_raced') {
+      throw new ApiError({
+        message: REFRESH_UNAVAILABLE_MESSAGE,
+        code: REFRESH_UNAVAILABLE_CODE,
+        statusCode: 503,
+      });
+    }
+    if (isSessionRefusal(error)) noteSessionRefused(generation);
+    throw error;
+  }
   const token = response.tokens?.accessToken || response.accessToken;
   if (!token) {
     throw new ApiError({ message: 'Failed to refresh token' });
@@ -861,10 +932,24 @@ export async function refreshAccessToken(): Promise<string | null> {
 }
 
 export async function changePassword(currentPassword: string, newPassword: string): Promise<void> {
-  await requestWithPrefix('/auth/change-password', API_CORE_PREFIX, {
-    method: 'POST',
-    body: JSON.stringify({ currentPassword, newPassword }),
-  });
+  const generation = currentSessionGeneration();
+  let changed = false;
+  passwordChangesInFlight += 1;
+  try {
+    await requestWithPrefix('/auth/change-password', API_CORE_PREFIX, {
+      method: 'POST',
+      body: JSON.stringify({ currentPassword, newPassword }),
+    });
+    changed = true;
+  } finally {
+    passwordChangesInFlight -= 1;
+    const held = heldRefusalGeneration;
+    heldRefusalGeneration = null;
+    if (!changed && held !== null) noteSessionRefused(held);
+  }
+  // The server ended every session of the account, this one included, and
+  // issued no new token.
+  if (generation === currentSessionGeneration()) notifySessionEnded('password_changed');
 }
 
 // Alerts API

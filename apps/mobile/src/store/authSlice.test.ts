@@ -46,6 +46,8 @@ import authReducer, {
   setApproverRegistration,
   setCredentials,
   clearAuthenticatorRegisterGrant,
+  clearMfaChallenge,
+  mfaSessionExpired,
 } from './authSlice';
 import type { User } from '../services/api';
 
@@ -486,5 +488,86 @@ describe('authenticatorRegisterGrantId (#2707)', () => {
   it('setCredentials (cold-start restore) does NOT set a grant', () => {
     const state = authReducer(undefined, setCredentials({ token: 't', user: fakeUser }));
     expect(state.authenticatorRegisterGrantId).toBeNull();
+  });
+});
+
+describe('the sign-in page knows why it is there', () => {
+  const challenge = { tempToken: 'tmp', mfaMethod: 'totp', methods: ['totp'] } as any;
+  const args = { code: '123456', tempToken: 'tmp', method: 'totp' } as const;
+  const expired = { message: 'Invalid or expired MFA session', statusCode: 401 };
+
+  async function challenged() {
+    api.login.mockResolvedValue({ kind: 'mfaRequired', challenge });
+    const store = makeStore();
+    await store.dispatch(loginAsync({ email: 'tech@example.com', password: 'pw' }));
+    expect(store.getState().auth.mfaChallenge).toEqual(challenge);
+    return store;
+  }
+
+  it('logout with a notice keeps the reason and the address, and wipes as an involuntary sign-out', async () => {
+    const store = makeStore();
+    store.dispatch(setCredentials({ token: 't', user: fakeUser }));
+    store.dispatch(logout({ notice: 'session_ended', email: fakeUser.email }));
+    expect(store.getState().auth).toMatchObject({
+      token: null, user: null, signInNotice: 'session_ended', signInEmail: fakeUser.email,
+    });
+    await vi.waitFor(() => expect(auth.clearAuthData).toHaveBeenCalledWith({}));
+  });
+
+  it('a chosen sign-out leaves neither', async () => {
+    const store = makeStore();
+    store.dispatch(logout({ notice: 'session_ended', email: fakeUser.email }));
+    await store.dispatch(logoutAsync({ deliberate: true }));
+    expect(store.getState().auth).toMatchObject({ signInNotice: null, signInEmail: null });
+  });
+
+  it('the notice goes with the next attempt, and both with a sign-in', async () => {
+    const store = makeStore();
+    store.dispatch(logout({ notice: 'session_ended', email: fakeUser.email }));
+    api.login.mockRejectedValueOnce(new Error('Invalid email or password'));
+    await store.dispatch(loginAsync({ email: 'tech@example.com', password: 'pw' }));
+    expect(store.getState().auth).toMatchObject({ signInNotice: null, signInEmail: 'tech@example.com', error: 'Invalid email or password' });
+    api.login.mockResolvedValueOnce({ kind: 'success', token: 't', user: fakeUser, registerGrant: null });
+    await store.dispatch(loginAsync({ email: 'tech@example.com', password: 'pw' }));
+    expect(store.getState().auth).toMatchObject({ token: 't', signInEmail: null });
+  });
+
+  it.each([401, 409])('an expired second factor (%i) goes back to the start with the address', async (statusCode) => {
+    const store = await challenged();
+    api.verifyMfa.mockRejectedValue({ ...expired, statusCode });
+    await store.dispatch(verifyMfaAsync(args));
+    expect(store.getState().auth).toMatchObject({
+      mfaChallenge: null, isLoading: false, error: null, signInNotice: 'mfa_expired', signInEmail: 'tech@example.com',
+    });
+  });
+
+  it.each([
+    ['a wrong code', { message: 'Invalid MFA code', statusCode: 400 }],
+    ['too many attempts', { message: 'Too many MFA attempts', statusCode: 429 }],
+    ['an outage', { message: 'MFA verification unavailable. Please try again later.', statusCode: 503 }],
+  ])('%s keeps the challenge and shows the error', async (_label, error) => {
+    const store = await challenged();
+    api.verifyMfa.mockRejectedValue(error);
+    await store.dispatch(verifyMfaAsync(args));
+    expect(store.getState().auth).toMatchObject({ mfaChallenge: challenge, error: error.message, signInNotice: null });
+  });
+
+  it('a late expiry of an old challenge does not end the new one', async () => {
+    const store = await challenged();
+    store.dispatch(mfaSessionExpired({ tempToken: 'older' }));
+    expect(store.getState().auth).toMatchObject({ mfaChallenge: challenge, signInNotice: null });
+  });
+
+  it('"Sign in with a different account" forgets the address', async () => {
+    const store = await challenged();
+    store.dispatch(clearMfaChallenge());
+    expect(store.getState().auth).toMatchObject({ mfaChallenge: null, signInEmail: null, signInNotice: null });
+  });
+
+  it('a sign-in that was superseded meanwhile shows no technical error', async () => {
+    const store = makeStore();
+    api.login.mockRejectedValue({ message: 'Response belongs to a superseded session', code: 'session_superseded' });
+    await store.dispatch(loginAsync({ email: 'tech@example.com', password: 'pw' }));
+    expect(store.getState().auth).toMatchObject({ isLoading: false, error: null });
   });
 });

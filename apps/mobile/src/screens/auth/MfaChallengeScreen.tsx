@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useRef, useState, type ComponentRef } from 'react';
 import {
+  AccessibilityInfo,
   Keyboard,
   KeyboardAvoidingView,
   Platform,
@@ -13,7 +14,12 @@ import {
 import { SafeAreaView } from 'react-native-safe-area-context';
 
 import { useAppDispatch, useAppSelector } from '../../store';
-import { clearMfaChallenge, verifyMfaAsync } from '../../store/authSlice';
+import {
+  clearMfaChallenge,
+  isMfaSessionExpired,
+  mfaSessionExpired,
+  verifyMfaAsync,
+} from '../../store/authSlice';
 import { sendMfaSms } from '../../services/api';
 import { useApprovalTheme, palette, radii, spacing, type } from '../../theme';
 import { Spinner } from '../../components/Spinner';
@@ -26,8 +32,13 @@ import {
   shouldAutoSubmitMfa,
   type NativeMfaMethod,
 } from './mfaChallengePresentation';
-
-const RESEND_COOLDOWN_SECONDS = 30;
+import {
+  createSmsCodeSender,
+  initialSmsCodeState,
+  resendLabel,
+  resendWaitSeconds,
+  smsSubtitle,
+} from './smsCodeSender';
 
 export function MfaChallengeScreen() {
   const theme = useApprovalTheme('dark');
@@ -35,9 +46,20 @@ export function MfaChallengeScreen() {
   const { isLoading, error, mfaChallenge } = useAppSelector((state) => state.auth);
 
   const [code, setCode] = useState('');
-  const [smsSent, setSmsSent] = useState(false);
-  const [smsError, setSmsError] = useState<string | null>(null);
-  const [cooldown, setCooldown] = useState(0);
+  const [sms, setSms] = useState(initialSmsCodeState);
+  const [now, setNow] = useState(() => Date.now());
+  const [smsSender] = useState(() =>
+    createSmsCodeSender({
+      send: sendMfaSms,
+      now: Date.now,
+      onState: (next) => {
+        setNow(Date.now());
+        setSms(next);
+      },
+      isExpired: isMfaSessionExpired,
+      onExpired: (tempToken) => dispatch(mfaSessionExpired({ tempToken })),
+    }),
+  );
   const supportedMethods = useMemo(
     () => getSupportedNativeMfaMethods(mfaChallenge),
     [mfaChallenge],
@@ -59,21 +81,21 @@ export function MfaChallengeScreen() {
   }, [mfaChallenge, supportedMethods]);
 
   useEffect(() => {
-    if (!isSms || !mfaChallenge?.tempToken || smsSent) return;
-    setSmsSent(true);
-    setCooldown(RESEND_COOLDOWN_SECONDS);
-    sendMfaSms(mfaChallenge.tempToken).catch((err: { message?: string }) => {
-      setSmsError(err?.message || 'Could not send SMS code.');
-      setSmsSent(false);
-      setCooldown(0);
-    });
-  }, [isSms, mfaChallenge?.tempToken, smsSent]);
+    if (isSms && mfaChallenge?.tempToken) smsSender.sendFirst(mfaChallenge.tempToken);
+  }, [isSms, mfaChallenge?.tempToken, smsSender]);
 
+  const resendWait = resendWaitSeconds(sms, now);
+  const waiting = resendWait > 0;
   useEffect(() => {
-    if (cooldown <= 0) return;
-    const timer = setTimeout(() => setCooldown((c) => c - 1), 1000);
-    return () => clearTimeout(timer);
-  }, [cooldown]);
+    if (!waiting) return;
+    const timer = setInterval(() => setNow(Date.now()), 1000);
+    return () => clearInterval(timer);
+  }, [waiting]);
+
+  const smsError = isSms ? sms.error : null;
+  useEffect(() => {
+    if (smsError) AccessibilityInfo.announceForAccessibility(smsError);
+  }, [smsError]);
 
   useEffect(() => {
     const t = setTimeout(() => inputRef.current?.focus(), 250);
@@ -139,18 +161,10 @@ export function MfaChallengeScreen() {
     dispatch(verifyMfaAsync({ code: submittedCode, tempToken: mfaChallenge.tempToken, method: selectedMethod }));
   }
 
-  async function handleResend() {
-    if (!mfaChallenge || cooldown > 0) return;
+  function handleResend() {
+    if (!mfaChallenge) return;
     haptic.tap();
-    setSmsError(null);
-    setCooldown(RESEND_COOLDOWN_SECONDS);
-    try {
-      await sendMfaSms(mfaChallenge.tempToken);
-    } catch (err) {
-      const apiError = err as { message?: string };
-      setSmsError(apiError.message || 'Could not resend SMS code.');
-      setCooldown(0);
-    }
+    smsSender.resend(mfaChallenge.tempToken);
   }
 
   function handleCancel() {
@@ -159,12 +173,11 @@ export function MfaChallengeScreen() {
   }
 
   const canSubmit = (isRecovery ? code.trim().length > 0 : code.length === 6) && !isLoading;
+  const resendDisabled = waiting || sms.phase === 'sending' || isLoading;
   const subtitle = isRecovery
     ? 'Enter one of your recovery codes.'
     : isSms
-    ? mfaChallenge.phoneLast4
-      ? `We sent a 6-digit code to the phone ending in ${mfaChallenge.phoneLast4}.`
-      : 'We sent a 6-digit code to your phone.'
+    ? smsSubtitle(sms, mfaChallenge.phoneLast4)
     : 'Enter the 6-digit code from your authenticator app.';
 
   return (
@@ -210,7 +223,7 @@ export function MfaChallengeScreen() {
                   <Pressable
                     key={method}
                     testID={`mfa-method-${method}`}
-                    onPress={() => { setSelectedMethod(method); setCode(''); setSmsError(null); }}
+                    onPress={() => { setSelectedMethod(method); setCode(''); }}
                     style={{
                       borderWidth: 1,
                       borderColor: selectedMethod === method ? theme.brand : theme.border,
@@ -320,18 +333,20 @@ export function MfaChallengeScreen() {
             {isSms && (
               <Pressable
                 onPress={handleResend}
-                disabled={cooldown > 0 || isLoading}
+                disabled={resendDisabled}
+                accessibilityRole="button"
+                accessibilityState={{ disabled: resendDisabled }}
                 style={({ pressed }) => [
                   styles.secondaryButton,
                   {
                     backgroundColor: theme.bg2,
                     opacity:
-                      cooldown > 0 || isLoading ? 0.5 : pressed ? 0.85 : 1,
+                      resendDisabled ? 0.5 : pressed ? 0.85 : 1,
                   },
                 ]}
               >
                 <Text style={[type.bodyMd, { color: theme.textHi }]}>
-                  {cooldown > 0 ? `Resend code in ${cooldown}s` : 'Resend code'}
+                  {resendLabel(sms, now)}
                 </Text>
               </Pressable>
             )}
