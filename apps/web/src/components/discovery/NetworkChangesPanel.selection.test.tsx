@@ -157,11 +157,11 @@ it('until the answer for the present filter is there, nothing of the former one 
   fireEvent.click(box(1));
   fireEvent.click(all());
   expect(ticked()).toBeNull();
-  for (const name of ['Ack', 'Link']) expect(rowAction(name)).toHaveAttribute('aria-disabled', 'true');
+  for (const name of ['Acknowledge', 'Link']) expect(rowAction(name)).toHaveAttribute('aria-disabled', 'true');
   fireEvent.keyDown(screen.getByRole('menu'), { key: 'Escape' });
   await act(async () => { answer(); await held; });
   await waitFor(() => expect(box(1)).toBeEnabled());
-  expect(rowAction('Ack')).not.toHaveAttribute('aria-disabled', 'true');
+  expect(rowAction('Acknowledge')).not.toHaveAttribute('aria-disabled', 'true');
   fireEvent.keyDown(screen.getByRole('menu'), { key: 'Escape' });
   fireEvent.click(box(1));
   await press();

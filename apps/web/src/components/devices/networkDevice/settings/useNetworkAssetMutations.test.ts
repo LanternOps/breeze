@@ -132,23 +132,14 @@ describe('useNetworkAssetMutations — request shapes', () => {
     expect(lastBody()).toEqual({ isActive: false });
   });
 
-  it('disableMonitoring PATCHes SNMP only and returns the checked response', async () => {
-    fetchMock.mockResolvedValueOnce(ok({ snmpDevice: { id: 'snmp-1', templateId: null } }));
-    const result = await mutations().disableMonitoring(ASSET);
-    expect(lastCall()[0]).toBe(`/monitoring/assets/${ASSET}/snmp`);
-    expect(lastInit().method).toBe('PATCH');
-    expect(lastBody()).toEqual({ isActive: false });
-    expect(result).toEqual({ snmpDevice: { id: 'snmp-1', templateId: null } });
-  });
-
   it('does not expose legacy check creation or deletion', () => {
     expect('createCheck' in mutations()).toBe(false);
     expect('deleteCheck' in mutations()).toBe(false);
   });
 
-  it('does not report success when disabling SNMP fails in an HTTP-200 body', async () => {
+  it('does not report success when pausing fails in an HTTP-200 body', async () => {
     fetchMock.mockResolvedValueOnce(ok({ success: false, error: 'Cannot pause SNMP' }));
-    await expect(mutations().disableMonitoring(ASSET)).rejects.toBeInstanceOf(ActionError);
+    await expect(mutations().patchSnmp(ASSET, { isActive: false })).rejects.toBeInstanceOf(ActionError);
     expect(toastMock).not.toHaveBeenCalledWith(expect.objectContaining({ type: 'success' }));
   });
 });

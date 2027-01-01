@@ -151,19 +151,13 @@ describe('MonitoringSection — SNMP configuration', () => {
     expect(lastWriteBody()).toHaveProperty('templateId', null);
   });
 
-  it('disables SNMP monitoring behind an explicit confirm', async () => {
+  it('has one way to stop polling: no second button, and no question', async () => {
     wire({ snmpDevice: { id: 'snmp-1', snmpVersion: 'v2c', templateId: null, pollingInterval: 300, port: 161, isActive: true, lastPolled: null, lastStatus: 'online' } });
     render(<MonitoringSection {...props} />);
-
-    expect(await screen.findByTestId('network-settings-monitoring-disable')).toHaveTextContent('Disable SNMP monitoring');
-    fireEvent.click(screen.getByTestId('network-settings-monitoring-disable'));
-    expect(await screen.findByRole('dialog')).toHaveTextContent('Stop SNMP polling for core-sw-01 (10.0.0.2)? Network checks remain managed under Monitors.');
-    fireEvent.click(await screen.findByTestId('network-settings-monitoring-disable-confirm'));
-
+    fireEvent.click(await screen.findByRole('button', { name: 'Pause polling' }));
     await waitFor(() => expect(writeCalls()).toHaveLength(1));
-    expect(writeCalls()[0]![0]).toBe('/monitoring/assets/asset-1/snmp');
-    expect((writeCalls()[0]![1] as RequestInit).method).toBe('PATCH');
-    expect(lastWriteBody()).toEqual({ isActive: false });
+    expect(screen.queryByRole('dialog')).toBeNull();
+    expect(screen.queryByRole('button', { name: /disable/i })).toBeNull();
   });
 });
 
@@ -210,12 +204,12 @@ describe('MonitoringSection — network checks', () => {
     expect(row.textContent).not.toMatch(/\bOnline\b/);
   });
 
-  it('hands new checks to the editor and offers no check deletion or SNMP disable without SNMP', async () => {
+  it('hands new checks to the editor and offers no check deletion and no pause without SNMP', async () => {
     wire({ monitors: [{ id: 'mon-1', name: 'Ping', monitorType: 'icmp_ping', isActive: true }] });
     render(<MonitoringSection {...props} />);
     await screen.findByTestId('network-settings-check-mon-1');
     expect(screen.queryByTestId('network-settings-check-remove-mon-1')).not.toBeInTheDocument();
-    expect(screen.queryByTestId('network-settings-monitoring-disable')).not.toBeInTheDocument();
+    expect(screen.queryByTestId('network-settings-snmp-pause')).not.toBeInTheDocument();
     fireEvent.click(screen.getByTestId('network-settings-check-add'));
     expect(navigateTo).toHaveBeenCalledWith('/alerts/monitors/new#kind=network_check&assetId=asset-1');
     expect(writeCalls()).toHaveLength(0);
@@ -360,11 +354,11 @@ describe('MonitoringSection — recovery and credential validation', () => {
     expect(fetchMock.mock.calls.filter(([url, init]) => url === '/monitoring/assets/asset-1' && !init?.method)).toHaveLength(2);
   });
 
-  it('hides Disable monitoring when the row and all checks are inactive', async () => {
+  it('offers Resume and no Pause when polling is paused', async () => {
     wire({ snmpDevice: { ...storedV2, isActive: false }, monitors: [{ id: 'mon-1', name: 'Ping', monitorType: 'icmp_ping', isActive: false }] });
     render(<MonitoringSection {...props} />);
     await screen.findByTestId('network-settings-snmp-version');
-    expect(screen.queryByTestId('network-settings-monitoring-disable')).not.toBeInTheDocument();
+    expect(screen.queryByTestId('network-settings-snmp-pause')).not.toBeInTheDocument();
     expect(screen.getByTestId('network-settings-snmp-resume')).toBeInTheDocument();
   });
 });

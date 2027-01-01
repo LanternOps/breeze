@@ -406,11 +406,11 @@ Network monitors also surface through the `/api/v1/monitoring/assets` endpoint, 
 }
 ```
 
-The device action is **Disable SNMP monitoring** and uses the existing SNMP PATCH endpoint. It does not disable network checks.
+The asset's actions are **Pause polling** and **Resume polling**. Both act at once, use the existing SNMP PATCH endpoint and leave network checks as they are.
 
 `DELETE /api/v1/monitoring/assets/:id` returns **409** `network_checks_active` before changing anything when checks are active. Its `checks` list identifies managed checks by `monitorId` (disable in Monitors); unmanaged checks must be converted or retired.
 
-`DELETE /api/v1/discovery/assets/:id` returns **409** `asset_has_retained_network_checks` while any retained check is bound to the asset, including retired checks. Retained history is not silently deleted.
+`DELETE /api/v1/discovery/assets/:id` returns **409** `asset_has_retained_network_checks` while any retained check is bound to the asset, including retired checks. Retained history is not silently deleted. On the asset's page, **Delete asset** names these checks before you type the asset's name.
 
 ## Troubleshooting
 

@@ -509,6 +509,7 @@
       "selectDevice": "Seleccionar dispositivo"
     },
     "openAlert": "Abrir alerta",
+    "openDevice": "Abrir dispositivo",
     "placeholders": {
       "ackNotes": "Notas de reconocimiento opcionales"
     },
@@ -536,7 +537,6 @@
   },
   "networkChangesPanel": {
     "actions": {
-      "ack": "Reconocer",
       "acknowledging": "Reconociendo...",
       "details": "Detalles",
       "goToProfiles": "Ir a perfiles",

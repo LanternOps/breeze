@@ -509,6 +509,7 @@
       "selectDevice": "Seleziona dispositivo"
     },
     "openAlert": "Apri avviso",
+    "openDevice": "Apri dispositivo",
     "placeholders": {
       "ackNotes": "Note di conferma facoltative"
     },
@@ -536,7 +537,6 @@
   },
   "networkChangesPanel": {
     "actions": {
-      "ack": "Conferma",
       "acknowledging": "Conferma in corso...",
       "details": "Dettagli",
       "goToProfiles": "Vai ai profili",

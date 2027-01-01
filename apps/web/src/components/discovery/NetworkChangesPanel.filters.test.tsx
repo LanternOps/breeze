@@ -114,7 +114,7 @@ describe('NetworkChangesPanel: filters live in the address', () => {
     let answer: (response: Response) => void = () => {};
     fetchMock.mockImplementation((url, init) => (init?.method === 'POST' ? new Promise((resolve) => { answer = resolve; }) : route(url, init)));
     await show();
-    fireEvent.click(rowAction('Ack'));
+    fireEvent.click(rowAction('Acknowledge'));
     act(() => { window.location.hash = address(['profile', 'p-1']); });
     await waitFor(() => expect(reads().at(-1)).toMatchObject({ profileId: 'p-1' }));
     const before = reads().length;

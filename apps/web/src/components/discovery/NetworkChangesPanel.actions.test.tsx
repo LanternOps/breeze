@@ -103,7 +103,7 @@ describe('the question about the ticked changes', () => {
     fetchMock.mockImplementation((input, init) => (String(input).endsWith('/evt-1/acknowledge')
       ? new Promise<Response>((done) => { answer = done; })
       : usual(input, init)));
-    fireEvent.click(rowAction('Ack', 'host-1'));
+    fireEvent.click(rowAction('Acknowledge', 'host-1'));
     await waitFor(() => expect(posts()).toHaveLength(1));
     const dialog = await ask();
     await act(async () => { answer(res({ success: true })); });
@@ -115,7 +115,7 @@ describe('the question about the ticked changes', () => {
 
 describe('a change that is acknowledged by itself', () => {
   it('leaves the list of the unacknowledged ones, and that is said', async () => {
-    fireEvent.click(rowAction('Ack', 'host-1'));
+    fireEvent.click(rowAction('Acknowledge', 'host-1'));
     await waitFor(() => expect(names()).toEqual(['host-2']));
     expect(posts()).toEqual(['/network/changes/evt-1/acknowledge']);
     expect(showToast).toHaveBeenCalledTimes(1);
@@ -124,12 +124,12 @@ describe('a change that is acknowledged by itself', () => {
 
   it('a refusal is said once, and switches acknowledging off with the reason', async () => {
     refuse = 403;
-    fireEvent.click(rowAction('Ack', 'host-1'));
+    fireEvent.click(rowAction('Acknowledge', 'host-1'));
     const reason = /^The server refused the last acknowledgement/;
     expect(await screen.findByRole('alert')).toHaveTextContent(reason);
     expect(showToast).toHaveBeenCalledTimes(1);
     expect(names()).toEqual(['host-1', 'host-2']);
-    const off = rowAction('Ack', 'host-1');
+    const off = rowAction('Acknowledge', 'host-1');
     expect(off).toHaveAttribute('aria-disabled', 'true');
     expect(off).toHaveTextContent('so acknowledging is switched off here');
     fireEvent.keyDown(screen.getByRole('menu'), { key: 'Escape' });

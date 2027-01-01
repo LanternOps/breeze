@@ -430,12 +430,11 @@ describe('the actions of a row of the second customer', () => {
     asksForNoOrganization();
   });
 
-  it('disable asks first, and then goes by the asset', async () => {
+  it('pause acts at once and goes by the asset; there is no second entry that stops polling', async () => {
     open();
     await openMenu('b1');
-    press('network-row-disable-b1');
-    expect(writes()).toEqual([]);
-    fireEvent.click(await screen.findByTestId('network-row-disable-confirm'));
+    expect(screen.queryByRole('menuitem', { name: /disable/i })).toBeNull();
+    press('network-row-pause-b1');
     await waitFor(() => expect(writes()).toHaveLength(1));
     expect(writes()[0]).toEqual({ method: 'PATCH', url: '/monitoring/assets/b1/snmp', body: { isActive: false } });
     await settle();
@@ -467,6 +466,6 @@ describe('the actions of a row of the second customer', () => {
     signIn(null, [{ resource: 'devices', action: 'read' }]);
     open();
     await openMenu('b1');
-    for (const action of ['pause', 'disable']) expect(screen.queryByTestId(`network-row-${action}-b1`)).toBeNull();
+    expect(screen.queryByTestId('network-row-pause-b1')).toBeNull();
   });
 });

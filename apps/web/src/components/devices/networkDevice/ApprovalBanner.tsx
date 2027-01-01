@@ -2,12 +2,14 @@
 // reachable from a list, and on the pending/dismissed assets Discovery
 // deep-links it was the ONLY signal and carried no action. The badge is now
 // hidden when approved (see networkAssetHeader) and the two states that
-// actually block monitoring get a banner that says what is not happening and
-// offers the decision inline.
+// keep an asset off the device lists get a banner that says so and offers the
+// decision inline, to a person who may take it. Polling does not ask for the
+// approval, so the banner says nothing about monitoring.
 
 import { AlertTriangle, EyeOff } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 import type { DiscoveredAssetApprovalStatus } from '../../networkAssets/assetTypes';
+import { usePermissions } from '@/lib/permissions';
 
 export type ApprovalBannerProps = {
   approvalStatus: DiscoveredAssetApprovalStatus;
@@ -23,6 +25,7 @@ export function ApprovalBanner({
   busy,
 }: ApprovalBannerProps) {
   const { t } = useTranslation('devices');
+  const { can } = usePermissions();
   if (approvalStatus !== 'pending' && approvalStatus !== 'dismissed') return null;
 
   const pending = approvalStatus === 'pending';
@@ -46,7 +49,8 @@ export function ApprovalBanner({
             : t('networkDeviceDetailPage.approval.dismissedBanner')}
         </span>
       </p>
-      <div className="flex shrink-0 items-center gap-2">
+      {/* As PATCH …/approve and …/dismiss ask; anybody else reads what is waiting. */}
+      {can('devices', 'write') && <div className="flex shrink-0 items-center gap-2">
         <button
           type="button"
           data-testid="network-detail-approve"
@@ -67,7 +71,7 @@ export function ApprovalBanner({
             {t('networkDeviceDetailPage.approval.dismiss')}
           </button>
         )}
-      </div>
+      </div>}
     </div>
   );
 }
