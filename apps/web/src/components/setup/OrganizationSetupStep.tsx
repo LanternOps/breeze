@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react';
-import { Building2, MapPin, Loader2 } from 'lucide-react';
+import { Briefcase, Building2, MapPin, Loader2 } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 import { fetchWithAuth, type FetchWithAuthOptions } from '../../stores/auth';
 import { fetchAllSites } from '@/lib/fetchAllSites';
@@ -11,7 +11,7 @@ import { STATE_BUTTON } from '@/components/shared/states/stateButton';
 import { useStateRegion } from '@/components/shared/states/StateRegion';
 
 interface OrgData {
-  partner?: { id: string; name: string; slug: string };
+  partner?: { name: string };
   organization?: { id: string; name: string };
   site?: { id: string; name: string };
 }
@@ -32,7 +32,14 @@ interface Kept {
 class UnconfirmedCreateError extends Error {}
 
 /** The server refused the request: nothing was written. */
-class RefusedError extends Error {}
+class RefusedError extends Error {
+  constructor(message: string, readonly status?: number) {
+    super(message);
+  }
+}
+
+/** The name a new self-hosted server gives its company (`db/seed.ts`). It stands for "not asked yet" and is never offered. */
+const PLACEHOLDER_COMPANY = 'Default Partner';
 
 /** This step names its organization itself: the one selected in the header is not added to any request. */
 const OWN_SCOPE: FetchWithAuthOptions = { skipOrgIdInjection: true };
@@ -92,6 +99,13 @@ export default function OrganizationSetupStep({ orgId, siteId, onNext }: Organiz
   const savingRef = useRef(false);
   const keptRef = useRef<Kept>(orgId ? { orgId, siteId } : {});
 
+  const [companyName, setCompanyName] = useState('');
+  // A typed company name stays when the records are read again.
+  const companyTypedRef = useRef(false);
+  const companyInputRef = useRef<HTMLInputElement>(null);
+  const [companyMissing, setCompanyMissing] = useState(false);
+  /** The server answered 403 to the company's name: the next Save goes on without it. */
+  const [companyDenied, setCompanyDenied] = useState(false);
   const [orgName, setOrgName] = useState('');
   const [siteName, setSiteName] = useState('');
 
@@ -101,12 +115,15 @@ export default function OrganizationSetupStep({ orgId, siteId, onNext }: Organiz
     setBlocked(null);
     setError(undefined);
 
-    // The partner only gives a default name, so the step works without it.
+    // Without the partner the step still works: only the stored name is not known then.
     let partner: OrgData['partner'];
+    let storedCompany = '';
     try {
       const partnerRes = await fetchWithAuth('/partner/me', OWN_SCOPE);
       if (!partnerRes.ok) throw new Error(`partner/me answered ${partnerRes.status}`);
       partner = await partnerRes.json();
+      storedCompany = partner && partner.name !== PLACEHOLDER_COMPANY ? partner.name : '';
+      if (!companyTypedRef.current) setCompanyName(storedCompany);
     } catch (err) {
       console.warn('[OrganizationSetupStep] the partner could not be read', err);
       setError(stableT('setup.organization.warnings.someDataUnavailable', {
@@ -136,7 +153,7 @@ export default function OrganizationSetupStep({ orgId, siteId, onNext }: Organiz
       }
       setOrgData({ partner, organization, site });
       // A typed name stays only for the record it was typed for, or for one still to be created.
-      if (!typed || (organization && !kept.orgId)) setOrgName(organization?.name ?? partner?.name ?? '');
+      if (!typed || (organization && !kept.orgId)) setOrgName(organization?.name ?? storedCompany);
       if (!typed || (site && !kept.siteId)) setSiteName(site?.name ?? '');
       keptRef.current = { orgId: organization?.id, siteId: site?.id };
     } catch (err) {
@@ -154,7 +171,7 @@ export default function OrganizationSetupStep({ orgId, siteId, onNext }: Organiz
 
   const renameRecord = async (path: string, name: string, fallback: string) => {
     const res = await fetchWithAuth(path, { ...OWN_SCOPE, method: 'PATCH', body: JSON.stringify({ name }) });
-    if (!res.ok) throw new RefusedError(extractApiError(await res.json().catch(() => null), fallback));
+    if (!res.ok) throw new RefusedError(extractApiError(await res.json().catch(() => null), fallback), res.status);
   };
 
   const createRecord = async (path: string, body: Record<string, string>, fallback: string): Promise<string> => {
@@ -172,6 +189,14 @@ export default function OrganizationSetupStep({ orgId, siteId, onNext }: Organiz
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     if (savingRef.current) return;
+    const typedCompany = companyName.trim();
+    // Going on with an empty field would leave the placeholder on every document.
+    if (orgData.partner && !typedCompany && !companyDenied) {
+      setError(undefined);
+      setCompanyMissing(true);
+      companyInputRef.current?.focus();
+      return;
+    }
     savingRef.current = true;
     setError(undefined);
     setSaving(true);
@@ -179,6 +204,18 @@ export default function OrganizationSetupStep({ orgId, siteId, onNext }: Organiz
     try {
       let written = false;
       let { organization, site } = orgData;
+
+      if (typedCompany && typedCompany !== orgData.partner?.name && !companyDenied) {
+        try {
+          await renameRecord('/orgs/partners/me', typedCompany, t('setup.organization.errors.updateCompanyFailed'));
+        } catch (err) {
+          if (err instanceof RefusedError && err.status === 403) setCompanyDenied(true);
+          throw err;
+        }
+        // Kept, so that a later part that fails does not write it a second time.
+        setOrgData((prev) => ({ ...prev, partner: { ...prev.partner, name: typedCompany } }));
+        written = true;
+      }
 
       const typedOrgName = orgName.trim();
       if (organization) {
@@ -235,6 +272,39 @@ export default function OrganizationSetupStep({ orgId, siteId, onNext }: Organiz
   const renderForm = () => (
       <form onSubmit={handleSubmit} className="space-y-4">
         <div className="space-y-1.5">
+          <label htmlFor="setup-company" className="flex items-center gap-2 text-sm font-medium">
+            <Briefcase className="h-4 w-4 text-muted-foreground" />
+            {t('setup.organization.companyName')}
+          </label>
+          <input
+            id="setup-company"
+            ref={companyInputRef}
+            type="text"
+            autoComplete="organization"
+            maxLength={255}
+            value={companyName}
+            onChange={(e) => {
+              companyTypedRef.current = true;
+              setCompanyName(e.target.value);
+              setCompanyMissing(false);
+            }}
+            disabled={companyDenied}
+            aria-invalid={companyMissing || undefined}
+            aria-describedby={companyMissing ? 'setup-company-missing setup-company-hint' : 'setup-company-hint'}
+            placeholder={t('setup.organization.companyPlaceholder')}
+            className="mt-1 block w-full rounded-md border border-input bg-background px-3 py-2 text-sm shadow-xs placeholder:text-muted-foreground focus:border-primary focus:outline-hidden focus:ring-1 focus:ring-primary disabled:opacity-50"
+          />
+          {companyMissing && (
+            <p id="setup-company-missing" role="alert" className="text-xs text-destructive">
+              {t('setup.organization.errors.companyMissing')}
+            </p>
+          )}
+          <p id="setup-company-hint" className="text-xs text-muted-foreground">
+            {t('setup.organization.companyHint')}
+          </p>
+        </div>
+
+        <div className="space-y-1.5">
           <label htmlFor="setup-org" className="flex items-center gap-2 text-sm font-medium">
             <Building2 className="h-4 w-4 text-muted-foreground" />
             {t('setup.organization.organizationName')}
@@ -248,9 +318,7 @@ export default function OrganizationSetupStep({ orgId, siteId, onNext }: Organiz
             className="mt-1 block w-full rounded-md border border-input bg-background px-3 py-2 text-sm shadow-xs placeholder:text-muted-foreground focus:border-primary focus:outline-hidden focus:ring-1 focus:ring-primary"
           />
           <p className="text-xs text-muted-foreground">
-            {t('setup.organization.organizationHint', {
-              partnerName: orgData.partner?.name || t('setup.organization.yourMsp')
-            })}
+            {t('setup.organization.organizationHint')}
           </p>
         </div>
 
@@ -273,13 +341,14 @@ export default function OrganizationSetupStep({ orgId, siteId, onNext }: Organiz
         </div>
 
         {error && (
-          <div className="rounded-md border border-destructive/50 bg-destructive/10 px-3 py-2 text-sm text-destructive">
-            {error}
+          <div role="alert" className="space-y-1 rounded-md border border-destructive/50 bg-destructive/10 px-3 py-2 text-sm text-destructive">
+            <p>{error}</p>
+            {companyDenied && <p>{t('setup.organization.errors.companyDenied')}</p>}
           </div>
         )}
 
         {success && (
-          <div className="rounded-md border border-emerald-500/50 bg-emerald-500/10 px-3 py-2 text-sm text-emerald-700 dark:text-emerald-400">
+          <div role="status" className="rounded-md border border-emerald-500/50 bg-emerald-500/10 px-3 py-2 text-sm text-emerald-700 dark:text-emerald-400">
             {success}
           </div>
         )}
