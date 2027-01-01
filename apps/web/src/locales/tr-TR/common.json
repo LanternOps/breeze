@@ -2168,6 +2168,8 @@
         },
         "ticketFallback": "bilet",
         "stopTimer": "Zamanlayıcıyı durdur",
+        "stoppedElsewhere": "Bu zamanlayıcı zaten durdurulmuş, bu yüzden metin kaydedilmedi. Zaman girişi için gerekiyorsa kopyalayın.",
+        "stoppedUnanswered": "Zamanlayıcı durdu. Bu metin zaten kaydedilmiş olabilir: önce zaman girişini kontrol edin, metin orada yoksa kopyalayın.",
         "longTimer": "Zaman girişi kaydedildi. Zamanlayıcı {{duration}} çalıştı. Çalışmayı daha önce bıraktıysanız bitişi düzeltin.",
         "openEntry": "Girişi aç",
         "descriptionPlaceholder": "Ne üzerinde çalıştınız?",
