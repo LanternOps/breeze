@@ -43,7 +43,7 @@ vi.mock('./remote/helpers', () => ({
 }));
 
 vi.mock('../services/viewerTokenRevocation', () => ({
-  isViewerSessionRevoked: vi.fn().mockResolvedValue(false),
+  lookupViewerSessionRevocation: vi.fn().mockResolvedValue('clear'),
 }));
 
 vi.mock('../services/remoteWsAuthorization', () => ({

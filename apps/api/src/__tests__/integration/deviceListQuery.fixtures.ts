@@ -27,6 +27,7 @@ export type NetworkAssetRow = typeof discoveredAssets.$inferInsert;
 export type ManualAssetRow = typeof manualAssets.$inferInsert;
 
 export interface Caller {
+  token: string;
   /** POST to `/devices/query`, or to `path` under `/devices` (W3a1: `/query/targets`, `/query/export`). */
   post(body: unknown, path?: string): Promise<Response>;
 }
@@ -52,6 +53,7 @@ async function tokenFor(opts: {
 
 function caller(token: string): Caller {
   return {
+    token,
     post: async (body: unknown, path = '/query') => app.request(`/devices${path}`, {
       method: 'POST',
       headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' },

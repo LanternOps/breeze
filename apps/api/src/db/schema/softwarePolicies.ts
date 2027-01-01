@@ -35,6 +35,10 @@ export type SoftwarePolicyExecutableRule = {
 
 export type SoftwarePolicyRulesDefinition = {
   software: SoftwarePolicyRuleDefinition[];
+  /** On a blocklist: titles a person looked at and approved. */
+  approved?: SoftwarePolicyRuleDefinition[];
+  /** On an allowlist: titles that are denied, whatever else the list says. */
+  denied?: SoftwarePolicyRuleDefinition[];
   allowUnknown?: boolean;
   executable?: SoftwarePolicyExecutableRule[];
 };
@@ -51,9 +55,21 @@ export type SoftwarePolicyViolation = {
     name: string;
     version?: string | null;
     vendor?: string | null;
+    /** Null: no catalog item. Absent: stored before findings named their rule. */
+    catalogId?: string | null;
   };
+  /**
+   * The rule behind the finding. On an `unauthorized` one, the denial that made
+   * it, with everything that decides what it matches; none for a title that a
+   * strict allowlist does not name.
+   */
   rule?: {
     name: string;
+    /** The list that holds the denial. Absent on an audit finding, and on one stored before findings named their rule. */
+    list?: 'software' | 'denied';
+    vendor?: string;
+    literalName?: boolean;
+    since?: string;
     minVersion?: string;
     maxVersion?: string;
     reason?: string;

@@ -774,7 +774,7 @@ API requests are rate-limited to ensure fair usage. Rate limit headers are inclu
           executionId: { type: 'string', format: 'uuid' },
           commandId: { type: 'string', format: 'uuid' },
           batchId: { type: 'string', format: 'uuid' },
-          delivery: { type: 'string', enum: ['delivered', 'queued_offline'] }
+          delivery: { type: 'string', enum: ['delivered', 'indeterminate', 'queued_offline'] }
         }
       },
       ScriptRunGroupTarget: {
@@ -1298,7 +1298,20 @@ API requests are rate-limited to ensure fair usage. Rate limit headers are inclu
         operationId: 'logout',
         tags: ['Auth'],
         summary: 'Logout',
-        description: 'Invalidate the current session and revoke all tokens. Clears the refresh token cookie.',
+        description: 'Invalidate the current session and revoke all tokens. Clears the refresh token cookie. With `trigger` `user_request` the direct remote desktops of the user end too; without it, or with `inactivity`, they go on.',
+        requestBody: {
+          required: false,
+          content: {
+            'application/json': {
+              schema: {
+                type: 'object',
+                properties: {
+                  trigger: { type: 'string', enum: ['user_request', 'inactivity'], description: 'Who started the sign-out.' }
+                }
+              }
+            }
+          }
+        },
         responses: {
           '200': {
             description: 'Logout successful',
@@ -1308,6 +1321,32 @@ API requests are rate-limited to ensure fair usage. Rate limit headers are inclu
               }
             }
           }
+        }
+      }
+    },
+    '/auth/native/logout': {
+      post: {
+        operationId: 'nativeLogout',
+        tags: ['Auth'],
+        summary: 'Sign out the mobile app',
+        description: 'End the mobile session identified by the x-breeze-native-auth-binding header, end older sessions of the same user on the same phone, and stop push notifications to that phone unless a newer session is signed in there. Sessions of the same user elsewhere stay signed in.',
+        security: [],
+        parameters: [
+          {
+            name: 'x-breeze-native-auth-binding',
+            in: 'header',
+            required: true,
+            description: 'The signed binding of this phone, from the response header of the same name that the sign-in request returned. It is the only credential of this request.',
+            schema: { type: 'string' }
+          }
+        ],
+        responses: {
+          '200': {
+            description: 'Session ended',
+            content: { 'application/json': { schema: { $ref: '#/components/schemas/Success' } } }
+          },
+          '401': { description: 'The binding is missing or not valid' },
+          '403': { description: 'The request came from a browser' }
         }
       }
     },
@@ -1976,7 +2015,26 @@ API requests are rate-limited to ensure fair usage. Rate limit headers are inclu
             description: 'Current user profile',
             content: {
               'application/json': {
-                schema: { $ref: '#/components/schemas/User' }
+                schema: {
+                  allOf: [
+                    { $ref: '#/components/schemas/User' },
+                    {
+                      type: 'object',
+                      required: ['siteRestricted'],
+                      properties: {
+                        siteRestricted: {
+                          type: 'boolean',
+                          description: 'Whether this person is limited to a set of sites'
+                        },
+                        serviceManagementMode: {
+                          type: 'string',
+                          enum: ['native', 'external', 'off'],
+                          description: "The Service Management mode of this person's partner. Absent for a session without a partner"
+                        }
+                      }
+                    }
+                  ]
+                }
               }
             }
           },
@@ -4104,7 +4162,8 @@ API requests are rate-limited to ensure fair usage. Rate limit headers are inclu
           { name: 'osType', in: 'query', schema: { type: 'string', enum: ['windows', 'macos', 'linux'] } },
           { name: 'language', in: 'query', schema: { type: 'string', enum: ['powershell', 'bash', 'python', 'cmd'] } },
           { name: 'search', in: 'query', schema: { type: 'string' } },
-          { name: 'includeSystem', in: 'query', schema: { type: 'string', enum: ['true', 'false'] } }
+          { name: 'includeSystem', in: 'query', schema: { type: 'string', enum: ['true', 'false'] } },
+          { name: 'includeContent', in: 'query', description: 'Set to false to leave `content` out of each script.', schema: { type: 'string', enum: ['true', 'false'], default: 'true' } }
         ],
         responses: {
           '200': {

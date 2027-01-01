@@ -2,7 +2,7 @@ import { isPrivateCheckpoint, PRIVATE_CHECKPOINT } from '../../services/backupSe
 import { and, desc, eq, gte, inArray, lte, sql, type SQL } from 'drizzle-orm';
 import { alias } from 'drizzle-orm/pg-core';
 import { isDeepStrictEqual } from 'node:util';
-import { db, withSystemDbAccessContext, withSystemDbAccessContextIsolated } from '../../db';
+import { db, hasDbAccessContext, withSystemDbAccessContext, withSystemDbAccessContextIsolated } from '../../db';
 import { reportBackupDbFallback } from './dbFallbackReport';
 import {
   backupJobs as backupJobsTable,
@@ -775,6 +775,8 @@ export async function runScheduledBackupVerification(
 ): Promise<{
   verification: BackupVerification;
   readiness: RecoveryReadiness | null;
+  /** Sends the command of a check that was written in a held transaction. Call it after the commit. */
+  send?: () => Promise<void>;
 }> {
   const subject = await captureRecoveryAuthorizationSubject(
     scheduledVerificationAuth(input.orgId),
@@ -801,6 +803,8 @@ async function runBackupVerificationInternal(
 ): Promise<{
   verification: BackupVerification;
   readiness: RecoveryReadiness | null;
+  /** Sends the command of a check that was written in a held transaction. Call it after the commit. */
+  send?: () => Promise<void>;
 }> {
   let snapshot: VerificationSnapshot | null = null;
   if (input.snapshotId) {
@@ -931,6 +935,10 @@ async function runBackupVerificationInternal(
     fileCount: positiveOrNull(snapshot?.fileCount) ?? positiveOrNull(backupJob.fileCount),
     sizeBytes: positiveOrNull(snapshot?.sizeBytes) ?? positiveOrNull(backupJob.totalSize),
   });
+  // A scheduled check is written in the transaction that also decides whether it
+  // is still needed. The caller sends its command after the commit (`send`), so a
+  // pass that fails sends nothing and the next one does not send a second check.
+  const sendAfterCommit = scheduledSubject !== null && hasDbAccessContext();
   const dispatchResult = await deps.queueCommand(
     input.deviceId,
     commandType,
@@ -946,6 +954,7 @@ async function runBackupVerificationInternal(
       userId: input.requestedBy || undefined,
       expectedOrgId: input.orgId,
       ...(input.aiOrigin ? { aiOrigin: input.aiOrigin } : {}),
+      ...(sendAfterCommit ? { deferDelivery: true } : {}),
     }
   );
 
@@ -1027,7 +1036,16 @@ async function runBackupVerificationInternal(
   }, input.orgId);
 
   await persistVerificationToDb(verification);
-  return { verification, readiness: null };
+  const { deliver } = dispatchResult;
+  if (!deliver) return { verification, readiness: null };
+  const send = async () => {
+    const sent = await deliver();
+    if (!sent.ok || sent.command.status !== 'sent') return;
+    if (verification.status === 'pending') verification.status = 'running';
+    await withSystemDbAccessContext(() => db.update(backupVerificationsTable).set({ status: 'running' })
+      .where(and(eq(backupVerificationsTable.id, verification.id), eq(backupVerificationsTable.status, 'pending'))));
+  };
+  return { verification, readiness: null, send };
 }
 
 // Re-export for callers that import from this file

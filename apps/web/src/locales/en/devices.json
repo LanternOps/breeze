@@ -232,6 +232,7 @@
       "offline": "Queued offline — expires after 1 hour",
       "delivered": "Delivered — awaiting execution",
       "noExpected": "Skipped — no expected timezone",
+      "otherOrganization": "Not sent: the device is no longer in the organization of this report.",
       "outcomes": "Command outcomes",
       "checking": "Checking current expected timezone"
     },
@@ -896,6 +897,8 @@
     "refresh": "Refresh",
     "howThisDeviceFaresAcrossEvery": "How this device fares across every Configuration Policy compliance rule assigned to it.",
     "check": "Check",
+    "policy": "Policy",
+    "policyNotNamed": "The policy of this check could not be named here.",
     "status": "Status",
     "remediation": "Remediation",
     "lastChecked": "Last Checked",
@@ -961,7 +964,7 @@
     "scriptExecutionHistory": "Script execution history",
     "management": "Management",
     "agentSettingsAndDeviceManagement": "Agent settings and device management",
-    "config": "Configuration",
+    "config": "Applied policies",
     "resolvedConfigurationFromAllAssignedPolicies": "Resolved configuration from all assigned policies",
     "security": "Security",
     "playbooks": "Playbooks",
@@ -1108,6 +1111,7 @@
         "enableProxy": "Network proxy",
         "clipboardHostToViewer": "Clipboard from the device",
         "clipboardViewerToHost": "Clipboard to the device",
+        "blankWallpaper": "Black out wallpaper",
         "sessionPromptMode": "Session prompt",
         "consentUnavailableBehavior": "When nobody answers",
         "requireSignedReleaseToken": "Signed release token required",
@@ -1532,6 +1536,12 @@
     "reportUsageMore": "and {{count}} more",
     "reportUsageNextRun": "You can still delete it. Each of these fails its next run until another group is chosen.",
     "reportUsageUnavailable": "Could not check which reports use this group.",
+    "policiesUsingGroup": "Policies assigned to this group ({{count}}):",
+    "automationsUsingGroup": "Automations that use this group ({{count}}):",
+    "groupRulesUsingGroup": "Other groups with a rule that uses this group ({{count}}):",
+    "usagePolicyRemoved": "Deleting the group removes it from these policies.",
+    "usageKeepsGroup": "The automations and group rules keep pointing at the deleted group until you change them.",
+    "usageUnavailable": "Could not check which policies, automations and groups use this group.",
     "failedToRunScriptOnGroups": "Failed to run script on groups",
     "bulkScriptNoDevices": "The selected groups have no devices you can run a script on.",
     "bulkScriptTooManyDevices": "The selected groups contain {{count}} devices; a script can run on at most {{max}} at once. Select fewer groups.",
@@ -2293,6 +2303,10 @@
   "devicePatchStatusTab": {
     "released": "Released {{date}}",
     "compliance": {
+      "excluded_one": "{{count}} excluded",
+      "excluded_other": "{{count}} excluded",
+      "excludedHidden_one": "{{count}} excluded (hidden)",
+      "excludedHidden_other": "{{count}} excluded (hidden)",
       "compliant": "{{percent}}% compliant",
       "description": "Pending vs installed updates",
       "installed": "{{count}} installed",
@@ -2313,6 +2327,7 @@
       "message_other": "Queue installation of {{count}} patches on this device? This may require a reboot."
     },
     "controls": {
+      "hideExcluded": "Hide excluded",
       "description": "Queue scans and installs for this device",
       "installOsPatches": "Install pending OS patches ({{count}})",
       "installThirdPartyPatches": "Install 3rd-party patches ({{count}})",
@@ -3192,6 +3207,7 @@
       "bulkWakeAllBlockedByPolicy": "No wake sent: {{count}} blocked by Wake-on-LAN policy",
       "bulkWakeLookupFailedSkipped": "{{count}} could not be checked, try again",
       "bulkWakeAllLookupFailed": "No wake sent: {{count}} could not be checked, try again",
+      "scriptDeliveryUnknownOne": "The connection broke while the script was sent to {{hostname}}. It is not known whether it runs there, and it is not sent again",
       "scriptQueuedOneOffline": "Script \"{{script}}\" queued for {{hostname}} — runs if the device reconnects before the run expires",
       "matchingOrgUnknown": "The organization of the matching devices could not be determined. Tick the devices on the page instead.",
       "matchingBusy": "Another action is still running. Try again when it finishes."
@@ -4019,6 +4035,7 @@
       }
     },
     "thresholds": {
+      "useCheck": "A network check can raise an alert when the asset stops answering.",
       "emptyTitle": "No SNMP threshold alerts are armed",
       "emptyDescription": "Nothing on this asset will raise an alert from a polled value yet."
     },
@@ -4401,6 +4418,8 @@
     "addTitle": "Add manual asset",
     "editTitle": "Edit manual asset",
     "cancel": "Cancel",
+    "viewTitle": "Manual asset",
+    "close": "Close",
     "create": "Create",
     "save": "Save",
     "unlink": "Unlink",
@@ -5919,9 +5938,9 @@
     "listShowsGroup": "The list shows a group. To start a new group from it, edit the group's rule first.",
     "waitForList": "Wait until the list shows this filter, then save it to a group.",
     "notSaved": {
-      "search": "Search text",
+      "maintenance": "Maintenance: the group can also hold devices that this list shows as in maintenance",
+      "acknowledgedAlerts": "Acknowledged critical alerts: the group counts only active ones",
       "vpn": "VPN filter",
-      "deviceClass": "Device class",
       "sort": "Sort order",
       "columns": "Column choice",
       "pageSize": "Page size"
@@ -5945,7 +5964,11 @@
     "updateConfirm": "Update group",
     "updated": "Updated the rule of \"{{name}}\"",
     "updateFailed": "Could not update the group",
-    "saveAsGroupPageFields": "This filter uses fields that only this list can read, so it cannot be a device group"
+    "saveAsGroupPageFields": "This filter uses fields that only this list can read, so it cannot be a device group",
+    "saveAsGroupPageFilter": "This page's own filter \"{{name}}\" cannot be saved in a group.",
+    "saveAsGroupSearch": "Remove the search text to save this filter as a group.",
+    "saveAsGroupClass": "A group holds agent devices only. Switch the device class from \"{{name}}\" to Agent or All to save this filter as a group.",
+    "updateGroupPageFilter": "This page also filters by \"{{name}}\". Save as a new group, or update the group's rule on the Devices page."
   },
   "deviceListV2": {
     "label": "Devices",

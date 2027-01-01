@@ -1219,6 +1219,34 @@ describe('device filesystem routes', () => {
       );
     });
 
+    it.each([
+      ['a complete scan at 90 %, 94 % now', 90, 94, 'baseline'],
+      ['a complete scan at 90 %, 92 % now', 90, 92, 'incremental'],
+      // Stored by a short scan before #15467; kept until the next complete one.
+      ['a figure of 92 % from a short scan of an earlier release, 94 % now', 92, 94, 'incremental'],
+      ['a figure of 92 % from a short scan of an earlier release, 96 % now', 92, 96, 'baseline'],
+    ])('auto compares with the stored figure: %s', async (_label, stored, now, scanMode) => {
+      vi.mocked(getDeviceWithOrgAndSiteCheck).mockResolvedValue(windowsDevice as never);
+      vi.mocked(listFilesystemVolumes).mockResolvedValue(twoWindowsVolumes(now, 5) as never);
+      vi.mocked(getFilesystemScanState).mockResolvedValue({
+        lastRunMode: 'incremental', lastBaselineCompletedAt: new Date('2026-09-18T00:00:00Z'),
+        lastDiskUsedPercent: stored, checkpoint: {}, hotDirectories: ['C:\\Users'],
+      } as never);
+      vi.mocked(readHotDirectories).mockReturnValue(['C:\\Users']);
+      vi.mocked(readCheckpointPendingDirectories).mockReturnValue([]);
+      vi.mocked(queueCommandForExecution).mockResolvedValue({
+        command: { id: 'cmd-auto', status: 'sent', createdAt: new Date() },
+      } as never);
+      await app.request(`/devices/${deviceId}/filesystem/scan`, {
+        method: 'POST',
+        headers: { Authorization: 'Bearer token', 'Content-Type': 'application/json' },
+        body: JSON.stringify({ path: 'C:\\', strategy: 'auto' }),
+      });
+      expect(queueCommandForExecution).toHaveBeenCalledWith(
+        deviceId, 'filesystem_analysis', expect.objectContaining({ scanMode }), expect.anything(),
+      );
+    });
+
     it('records the queued command as this volume\u2019s scan generation', async () => {
       // Amendment 18 / spec §13 #18 — without this the result handler has
       // nothing to claim and two concurrent scans of one volume race.

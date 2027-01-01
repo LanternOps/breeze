@@ -8,8 +8,13 @@ import { useHashState } from './useHashState';
 /** The longest search the list routes take. */
 export const LIST_SEARCH_MAX = 100;
 
-type FilterValues = Record<string, readonly string[]>;
-type Chosen<F extends FilterValues> = { [K in keyof F]?: F[K][number] };
+/** The values a filter can have: a list of them, or a test for ids that only the server can list. */
+type KnownValues = readonly string[] | ((value: string) => boolean);
+export type FilterValues = Record<string, KnownValues>;
+type ValueOf<V extends KnownValues> = V extends readonly string[] ? V[number] : string;
+type Chosen<F extends FilterValues> = { [K in keyof F]?: ValueOf<F[K]> };
+
+const isKnown = (known: KnownValues, value: string) => (typeof known === 'function' ? known(value) : known.includes(value));
 
 interface UrlState<F extends FilterValues> {
   search: string;
@@ -22,7 +27,7 @@ export interface ListUrlState<F extends FilterValues> extends UrlState<F> {
   /** False until the link was read: the first request waits for it. */
   ready: boolean;
   setSearch(search: string): void;
-  setFilter<K extends keyof F>(name: K, value: F[K][number] | undefined): void;
+  setFilter<K extends keyof F>(name: K, value: ValueOf<F[K]> | undefined): void;
   setPage(page: number): void;
   setPageSize(size: ListPageSize): void;
   /** Search and filters off. */
@@ -51,7 +56,7 @@ function parse<F extends FilterValues>(hash: string, { tabs, filters: known, pag
   const filters: Chosen<F> = {};
   for (const name of Object.keys(known) as (keyof F & string)[]) {
     const value = params[name]?.[0];
-    if (value !== undefined && known[name]!.includes(value)) filters[name] = value;
+    if (value !== undefined && isKnown(known[name]!, value)) filters[name] = value as ValueOf<F[typeof name]>;
   }
   const list = parseListHash(hash, { knownTabs: tabs });
   return {
@@ -73,7 +78,7 @@ function write<F extends FilterValues>(hash: string, state: UrlState<F>, { tabs,
     opts,
   );
   const owned = Object.fromEntries(
-    Object.keys(known).map((name): [string, string[] | null] => [name, state.filters[name] ? [state.filters[name]] : null]),
+    Object.keys(known).map((name): [string, string[] | null] => [name, state.filters[name] ? [state.filters[name] as string] : null]),
   );
   return writeHashKeys(list, owned, tabs);
 }

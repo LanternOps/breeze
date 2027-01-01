@@ -12,11 +12,8 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { and, eq } from 'drizzle-orm';
 
 const published = vi.hoisted(() => [] as Array<{ type: string; orgId: string; payload: Record<string, unknown> }>);
-vi.mock('../../services/eventBus', async (importOriginal) => ({
-  ...(await importOriginal<typeof import('../../services/eventBus')>()),
-  publishEvent: vi.fn(async (type: string, orgId: string, payload: Record<string, unknown>) => {
-    published.push({ type, orgId, payload });
-  }),
+vi.mock('../../services/eventOutbox', () => ({
+  stageEvents: vi.fn(async (events: typeof published) => { published.push(...events); }),
 }));
 
 import { devices, huntressAgents, huntressIncidents, huntressIntegrations, huntressOrgMappings } from '../../db/schema';

@@ -6,8 +6,8 @@ import type { ScriptParameter } from '../scripts/ScriptFormSchema';
 
 export type Site = { id: string; name: string; orgId?: string | null };
 export type Group = { id: string; name: string; orgId?: string | null };
-// `runAs` (#4888): `GET /scripts` selects whole rows, so the saved run
-// context is already on the wire — surfaced on the type so the run_script
+// `runAs` (#4888): `GET /scripts` returns the saved run
+// context — surfaced on the type so the run_script
 // action's control can name the default it inherits ("Script default
 // (System)") the way the other launch surfaces do.
 export type Script = {
@@ -36,8 +36,8 @@ const NONE: Rows = { sites: [], groups: [], scripts: [], softwareCatalog: [] };
 type Paged = 'scripts' | 'softwareCatalog';
 export type PagedState = { status: 'loading' | 'error' | 'success'; truncated: boolean; changed?: boolean; total?: number };
 const PAGED = {
-  scripts: { path: '/scripts', aliasKey: 'scripts' },
-  softwareCatalog: { path: '/software/catalog', aliasKey: 'catalog' },
+  scripts: { path: '/scripts', query: '&includeContent=false', aliasKey: 'scripts' },
+  softwareCatalog: { path: '/software/catalog', query: '', aliasKey: 'catalog' },
 } as const;
 const LOADING: Record<Paged, PagedState> = {
   scripts: { status: 'loading', truncated: false },
@@ -57,9 +57,9 @@ async function readPages<T extends { id: string }>(
   wanted: () => boolean,
   onPage: (rows: T[], total: number | undefined) => void,
 ) {
-  const { path, aliasKey } = PAGED[key];
+  const { path, query, aliasKey } = PAGED[key];
   return readWholeList<T>(async (page, limit) => {
-    const response = await fetchWithAuth(`${path}?page=${page}&limit=${limit}`, { orgIdOverride });
+    const response = await fetchWithAuth(`${path}?page=${page}&limit=${limit}${query}`, { orgIdOverride });
     if (!response.ok) throw new Error(`${path} answered ${response.status}`);
     return response.json();
   }, { id: (row) => row.id, aliasKeys: [aliasKey], wanted, onPage });

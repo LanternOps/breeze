@@ -136,6 +136,10 @@ vi.mock('../services/tenantWorkEligibility', async (importOriginal) => {
   return {
     ...actual,
     deviceTenantAcceptsCommand: accepts,
+    devicesOfTenantsRefusingCommand: async ({ deviceIds, commandType }: { deviceIds: readonly string[]; commandType: string }) => {
+      const answers = await Promise.all(deviceIds.map(async (deviceId) => ({ deviceId, ok: await accepts({ deviceId, commandType }) })));
+      return new Set(answers.filter(({ ok }) => !ok).map(({ deviceId }) => deviceId));
+    },
     assertDeviceTenantAcceptsCommand: async (input: { deviceId: string; commandType: string }) => {
       if (!(await accepts(input))) throw new actual.TenantInactiveCommandRefusedError(input.deviceId, input.commandType);
     },

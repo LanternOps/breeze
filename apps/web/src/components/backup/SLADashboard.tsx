@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import {
   AlertTriangle,
   CheckCircle2,
@@ -12,6 +12,7 @@ import { cn } from '@/lib/utils';
 import { fetchWithAuth } from '../../stores/auth';
 import { formatTime } from './backupDashboardHelpers';
 import SLAConfigDialog from './SLAConfigDialog';
+import { NAMED_TARGETS, useSlaTargetNames } from './useSlaTargetNames';
 import AccessDenied from '../shared/AccessDenied';
 import { LoadErrorState } from '../shared/states/LoadErrorState';
 import { loadErrorFromStatus, type LoadError } from '../shared/states/loadError';
@@ -22,7 +23,11 @@ import { formatPercent } from '@/lib/i18n/format';
 import { useTranslation } from 'react-i18next';
 import { asList } from '@/lib/asList';
 import '../../lib/i18n';
-import { DeviceCell } from '../shared/list';
+import type { ListPageSize } from '@breeze/shared';
+import { DeviceCell, ListPager } from '../shared/list';
+import { parsePagedAnswer, shownPage, usePagedRead, type PagedAnswer } from '../shared/list/usePagedRead';
+import { useKnownTotal } from '../shared/list/useKnownTotal';
+import { LoadingState } from '../shared/states/LoadingState';
 
 // ── Types ──────────────────────────────────────────────────────────
 
@@ -75,10 +80,11 @@ const eventTypes = {
   missed: 'missed',
 } as const;
 
-/** The parts of the tab, each read on its own. A part that failed is unknown, not empty. */
-type Part = 'figures' | 'configs' | 'events';
-const NONE_FAILED: Record<Part, LoadError | null> = { figures: null, configs: null, events: null };
+/** The parts of the tab, each read on its own. A part that failed is unknown, not empty. The events are read page by page. */
+type Part = 'figures' | 'configs';
+const NONE_FAILED: Record<Part, LoadError | null> = { figures: null, configs: null };
 const FAILED: LoadError = { kind: 'error', retryable: true };
+const EVENT_PAGE_SIZES: readonly ListPageSize[] = [25, 50, 100];
 
 // ── Component ─────────────────────────────────────────────────────
 
@@ -91,13 +97,33 @@ export default function SLADashboard() {
   };
   const [dashboard, setDashboard] = useState<SLADashboardData>({});
   const [configs, setConfigs] = useState<SLAConfig[]>([]);
-  const [events, setEvents] = useState<SLAEvent[]>([]);
+  const [eventView, setEventView] = useState<{ page: number; size: ListPageSize }>({ page: 1, size: 25 });
+  const eventRead = usePagedRead<PagedAnswer<SLAEvent>>(
+    `/backup/sla/events?limit=${eventView.size}&offset=${(eventView.page - 1) * eventView.size}`,
+    { scope: 'sla-events', parse: parsePagedAnswer },
+  );
+  const { reload: reloadEvents } = eventRead;
+  const events = eventRead.answer?.data ?? [];
+  // The pager stays while a page is read and after that failed.
+  const eventTotal = useKnownTotal('sla-events', eventRead.answer?.pagination.total ?? null);
+  // The page lost its rows since it was counted: that is no empty list, also while the page before it is read.
+  const eventsGone = eventRead.answer !== null && events.length === 0
+    && eventRead.answer.pagination.total > 0 && (eventView.page > 1 || eventRead.loading);
+  const noneLeft = !eventRead.loading && eventRead.answer?.pagination.total === 0;
+  useEffect(() => {
+    // The pager, which goes to the last page by itself, is not there for an empty list.
+    if (noneLeft) setEventView((view) => (view.page === 1 ? view : { ...view, page: 1 }));
+  }, [noneLeft]);
+  // The tab opens once every part has its first answer; later reads of the events change their part only.
+  const eventsSettled = useRef(false);
+  if (!eventRead.loading) eventsSettled.current = true;
   const [loading, setLoading] = useState(true);
   const [failed, setFailed] = useState(NONE_FAILED);
   // False when the server refuses this user's changes whatever the role allows
   // (a user limited to sites). Absent on an older API: the role alone decides.
   const [writable, setWritable] = useState(true);
   const canWrite = usePermissions().can('organizations', 'write') && writable;
+  const names = useSlaTargetNames(configs);
   const [dialogOpen, setDialogOpen] = useState(false);
   const [editingConfig, setEditingConfig] = useState<SLAConfig | null>(null);
 
@@ -115,7 +141,7 @@ export default function SLADashboard() {
         return FAILED;
       }
     };
-    const [figures, configList, eventList] = await Promise.all([
+    const [figures, configList] = await Promise.all([
       read('/backup/sla/dashboard', (payload) => {
         const body = payload as { data?: SLADashboardData } | null;
         setDashboard(body?.data ?? (body as SLADashboardData | null) ?? {});
@@ -125,12 +151,8 @@ export default function SLADashboard() {
         setConfigs(Array.isArray(data) ? data : []);
         setWritable((payload as { canWrite?: boolean } | null)?.canWrite !== false);
       }),
-      read('/backup/sla/events', (payload) => {
-        const data = asList<SLAEvent>(payload);
-        setEvents(Array.isArray(data) ? data : []);
-      }),
     ]);
-    setFailed({ figures, configs: configList, events: eventList });
+    setFailed({ figures, configs: configList });
     setLoading(false);
   }, []);
 
@@ -147,11 +169,12 @@ export default function SLADashboard() {
         }),
         errorFallback: t('sLADashboard.updateFailed'),
       });
+      reloadEvents();
       await fetchData();
     } catch (err) {
       handleActionError(err, t('sLADashboard.updateFailed'));
     }
-  }, [fetchData, t]);
+  }, [fetchData, reloadEvents, t]);
 
   const handleAdd = useCallback(() => {
     setEditingConfig(null);
@@ -166,8 +189,10 @@ export default function SLADashboard() {
   const handleDialogClose = useCallback((saved?: boolean) => {
     setDialogOpen(false);
     setEditingConfig(null);
-    if (saved) fetchData();
-  }, [fetchData]);
+    if (!saved) return;
+    reloadEvents();
+    fetchData();
+  }, [fetchData, reloadEvents]);
 
   // null means "nothing measured": render that, never a 100% / 0 min figure (#12095).
   const compliance = !failed.figures && typeof dashboard.compliancePercent === 'number' ? dashboard.compliancePercent : null;
@@ -187,7 +212,25 @@ export default function SLADashboard() {
         ? t('sLADashboard.noTargetedConfigsPrompt')
         : null;
 
-  if (loading) {
+  /** Both halves of a scope: a config can cover devices and groups at once. */
+  const targetTexts = ({ targetDevices, targetGroups }: SLAConfig): string[] => {
+    /** The first names, "and N more" for the rest; null when none is known. */
+    const named = (ids: string[], known: ReadonlyMap<string, string>): string | null => {
+      const shown = ids.slice(0, NAMED_TARGETS).flatMap((id) => known.get(id) ?? []);
+      if (shown.length === 0) return null;
+      const rest = ids.length - shown.length;
+      return rest > 0 ? t('sLADashboard.namesAndMore', { names: shown.join(', '), count: rest }) : shown.join(', ');
+    };
+    const [devices, groups] = [targetDevices ?? [], targetGroups ?? []];
+    const deviceNames = named(devices, names.devices);
+    const groupNames = named(groups, names.groups);
+    return [
+      ...(devices.length > 0 ? [deviceNames ? t('sLADashboard.devicesNamed', { names: deviceNames }) : t('sLADashboard.targetDevices', { count: devices.length })] : []),
+      ...(groups.length > 0 ? [groupNames ? t('sLADashboard.groupsNamed', { names: groupNames }) : t('sLADashboard.targetGroups', { count: groups.length })] : []),
+    ];
+  };
+
+  if (loading || !eventsSettled.current) {
     return (
       <div className="flex items-center justify-center py-16">
         <div className="text-center">
@@ -198,7 +241,7 @@ export default function SLADashboard() {
     );
   }
 
-  if ([failed.figures, failed.configs, failed.events].every((error) => error?.kind === 'forbidden')) {
+  if ([failed.figures, failed.configs, eventRead.error].every((error) => error?.kind === 'forbidden')) {
     return <AccessDenied testId="sla-access-denied" />;
   }
 
@@ -301,7 +344,7 @@ export default function SLADashboard() {
                   <th className="pb-2 pr-4 font-medium">{t('sLADashboard.name')}</th>
                   <th className="pb-2 pr-4 font-medium">{t('sLADashboard.rpoTarget')}</th>
                   <th className="pb-2 pr-4 font-medium">{t('sLADashboard.rtoTarget')}</th>
-                  <th className="pb-2 pr-4 font-medium">{t('sLADashboard.devices')}</th>
+                  <th className="pb-2 pr-4 font-medium">{t('sLAConfigDialog.targetScope')}</th>
                   <th className="pb-2 pr-4 font-medium">{t('sLADashboard.active')}</th>
                   {canWrite && <th className="pb-2 font-medium">{t('sLADashboard.actions')}</th>}
                 </tr>
@@ -312,12 +355,10 @@ export default function SLADashboard() {
                     <td className="py-2.5 pr-4 font-medium text-foreground">{cfg.name}</td>
                     <td className="py-2.5 pr-4 text-muted-foreground">{cfg.rpoTargetMinutes} {t('sLADashboard.min')}</td>
                     <td className="py-2.5 pr-4 text-muted-foreground">{cfg.rtoTargetMinutes} {t('sLADashboard.min')}</td>
-                    <td className="py-2.5 pr-4 text-muted-foreground">
-                      {(cfg.targetDevices?.length ?? 0) + (cfg.targetGroups?.length ?? 0) === 0
-                        ? <span className="text-warning-ink">{t('sLADashboard.noTargets')}</span>
-                        : (cfg.targetDevices?.length ?? 0) > 0
-                          ? cfg.targetDevices!.length
-                          : `${cfg.targetGroups!.length} ${t('sLAConfigDialog.deviceGroups')}`}
+                    <td className="py-2.5 pr-4 text-muted-foreground" data-testid="sla-config-targets">
+                      {targetTexts(cfg).length > 0
+                        ? targetTexts(cfg).map((text) => <p key={text} className="break-words">{text}</p>)
+                        : <span className="text-warning-ink">{t('sLADashboard.noTargets')}</span>}
                     </td>
                     <td className="py-2.5 pr-4" data-testid="sla-config-active">
                       {!canWrite ? (
@@ -360,16 +401,23 @@ export default function SLADashboard() {
       {/* Breach Events */}
       <div className="rounded-lg border bg-card p-5 shadow-xs">
         <h3 className="font-semibold">{t('sLADashboard.breachEvents')}</h3>
-        {failed.events ? (
+        {eventRead.error ? (
           <div className="mt-4">
-            <LoadErrorState error={failed.events} testId="sla-events-error" title={t('sLADashboard.eventsFailed')} onRetry={fetchData} />
+            <LoadErrorState
+              error={eventRead.error}
+              testId="sla-events-error"
+              title={eventTotal === null ? t('sLADashboard.eventsFailed') : t('sLADashboard.eventsPageFailed')}
+              onRetry={reloadEvents}
+            />
           </div>
+        ) : eventRead.answer === null || eventsGone ? (
+          <LoadingState layout="rows" testId="sla-events-loading" />
         ) : events.length === 0 ? (
           <div className="mt-4 flex items-center gap-2 text-sm text-muted-foreground">
             <CheckCircle2 className="h-4 w-4 text-success" />
             {t('sLADashboard.noBreachEventsRecorded')} </div>
         ) : (
-          <div className="mt-4 overflow-x-auto">
+          <div className="mt-4 overflow-x-auto" aria-busy={eventRead.loading}>
             <table className="w-full text-sm">
               <thead>
                 <tr className="border-b text-left text-xs text-muted-foreground">
@@ -422,6 +470,21 @@ export default function SLADashboard() {
                 })}
               </tbody>
             </table>
+          </div>
+        )}
+        {eventTotal !== null && eventTotal > 0 && (
+          <div className="mt-4">
+            <ListPager
+              testId="sla-events-pager"
+              page={shownPage(eventView.page, eventView.size, eventTotal, eventRead.loading)}
+              pageSize={eventView.size}
+              total={eventTotal}
+              pageRowCount={events.length}
+              pageSizes={EVENT_PAGE_SIZES}
+              busy={eventRead.loading}
+              onPageChange={(page) => setEventView((view) => ({ ...view, page }))}
+              onPageSizeChange={(size) => setEventView({ page: 1, size })}
+            />
           </div>
         )}
       </div>

@@ -25,6 +25,7 @@ import { Drawer } from '../shared/Drawer';
 import AlertNotificationHistory, { type NotificationHistory } from './AlertNotificationHistory';
 import AlertPlace from './AlertPlace';
 import AlertSuppressedUntil from './AlertSuppressedUntil';
+import AlertStaleNote from './AlertStaleNote';
 import ResolveButton from './ResolveButton';
 import CreateTicketFromAlertDialog from './CreateTicketFromAlertDialog';
 import { anomalyDeepLinkHash, formatAnomalyConfidence, formatAnomalyType, formatAnomalyValue } from './alertMlContext';
@@ -157,6 +158,7 @@ export default function AlertDetails({
               <ExternalLink className="h-3 w-3" aria-hidden="true" />
             </a>
             <AlertSuppressedUntil status={alert.status} suppressedUntil={alert.suppressedUntil} className="mt-1.5" />
+            <AlertStaleNote explain status={alert.status} stale={alert.stale} deviceOfflineSince={alert.deviceOfflineSince} className="mt-1.5" />
             {alert.aiVerdict && (
               <p className="mt-1.5 text-sm text-muted-foreground">{alert.aiVerdict.rationale}</p>
             )}
@@ -326,15 +328,15 @@ export default function AlertDetails({
             {t('alertDetails.createTicket')}
           </button>
           )}
-          {canWrite && alert.status !== 'suppressed' && alert.status !== 'resolved' && alert.status !== 'dismissed' && (
+          {canWrite && alert.status !== 'resolved' && alert.status !== 'dismissed' && (
             <button
               type="button"
               onClick={() => onSuppress?.(alert)}
               disabled={submitting}
-              title={t('alertDetails.silenceThisAlertStopsNotificationsWithoutResolving')}
+              title={alert.status === 'suppressed' ? t('alertActions.changeSuppressionHint') : t('alertDetails.silenceThisAlertStopsNotificationsWithoutResolving')}
               className="h-9 whitespace-nowrap rounded-md border px-4 text-sm font-medium text-muted-foreground hover:bg-muted hover:text-foreground disabled:opacity-50"
             >
-              {t('alertDetails.suppress')}
+              {alert.status === 'suppressed' ? t('alertActions.changeSuppression') : t('alertDetails.suppress')}
             </button>
           )}
           {canWrite && alert.status === 'suppressed' && (
@@ -380,7 +382,7 @@ export default function AlertDetails({
               )}
             </button>
           )}
-          {canWrite && (alert.status === 'active' || alert.status === 'acknowledged') && (
+          {canWrite && alert.status !== 'resolved' && alert.status !== 'dismissed' && (
             <ResolveButton
               alertTitle={alert.title}
               look="bar"

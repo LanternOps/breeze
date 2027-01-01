@@ -17,7 +17,7 @@ import { cn } from '@/lib/utils';
 import { fetchWithAuth } from '../../stores/auth';
 import AuditLogDetail, { type AuditLogEntry } from './AuditLogDetail';
 import AuditFilters from './AuditFilters';
-import { AuditCorrectionMark, useAuditCorrectionText } from './AuditCorrectionMark';
+import { AuditCorrectionMark, AuditCorrectsNote, useAuditCorrectionText } from './AuditCorrectionMark';
 import { AuditResultChip } from './AuditResultChip';
 import {
   appendFilterParams,
@@ -51,7 +51,7 @@ import '../../lib/i18n';
 import { replaceUrl } from '@/lib/replaceUrl';
 import { useHashState } from '@/lib/useHashState';
 import { useStableT } from '@/lib/i18n/useStableT';
-import { actionBadgeClass } from './auditPresentation';
+import { ACTION_BADGE_CLASS } from './auditPresentation';
 import { auditResourceLink } from './auditResourceLink';
 import { EntityLink } from '../shared/EntityLink';
 import { UserLink } from '../remote/UserLink';
@@ -551,7 +551,6 @@ export default function AuditLogViewer({ timezone, orgId }: AuditLogViewerProps)
             ) : (
               entries.map(entry => {
                 const isExpanded = expandedRows.has(entry.id);
-                const badgeClass = actionBadgeClass(entry.action);
                 const resourceLink = auditResourceLink(entry, can);
                 return (
                   <Fragment key={entry.id}>
@@ -598,7 +597,7 @@ export default function AuditLogViewer({ timezone, orgId }: AuditLogViewerProps)
                           data-testid="audit-action-badge"
                           className={cn(
                             'inline-flex items-center gap-1 rounded-full border px-2.5 py-1 text-xs font-medium',
-                            badgeClass
+                            ACTION_BADGE_CLASS
                           )}
                         >
                           <ShieldCheck className="h-3.5 w-3.5" />
@@ -613,7 +612,12 @@ export default function AuditLogViewer({ timezone, orgId }: AuditLogViewerProps)
                         )}
                       </td>
                       <td className="px-4 py-4 text-sm">
-                        <AuditResultChip result={entry.result} />
+                        {/* The stored `failure` of a correcting entry is about the entry it corrects. */}
+                        {entry.corrects ? (
+                          <AuditCorrectsNote corrects={entry.corrects} className="max-w-32" />
+                        ) : (
+                          <AuditResultChip result={entry.result} />
+                        )}
                       </td>
                       <td className="px-4 py-4 text-sm">
                         <div className="flex items-center gap-2">

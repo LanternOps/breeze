@@ -9,11 +9,13 @@ import {
   pgEnum,
   integer,
   date,
+  bigint,
+  foreignKey,
   uniqueIndex,
   index,
   check
 } from 'drizzle-orm/pg-core';
-import type { HoldReasonCode, PatchProvider } from '@breeze/shared';
+import type { HoldReasonCode, PatchIneligibleReason, PatchProvider } from '@breeze/shared';
 import { sql } from 'drizzle-orm';
 import { organizations } from './orgs';
 import { partners } from './orgs';
@@ -331,6 +333,12 @@ export const devicePatches = pgTable('device_patches', {
   reportedVendor: varchar('reported_vendor', { length: 255 }),
   reportedPackageId: varchar('reported_package_id', { length: 256 }),
   reportedReleaseDate: date('reported_release_date'),
+  // Since when the update has been outstanding on this device (#15191). NULL while
+  // it is installed. Kept while the row is 'missing', because every scan marks the
+  // pending rows missing before it writes the reported ones back. Equal to
+  // `created_at` when the row has been pending since it was created; later when the
+  // clock restarted. See `upsertPendingPatches` and `upsertInstalledPatches`.
+  pendingSince: timestamp('pending_since'),
   createdAt: timestamp('created_at').defaultNow().notNull(),
   updatedAt: timestamp('updated_at').defaultNow().notNull()
 }, (table) => ({
@@ -347,6 +355,56 @@ export const devicePatches = pgTable('device_patches', {
     .on(table.patchId, table.lastCheckedAt.desc().nullsLast(), table.id.desc())
     .where(sql`reported_category IS NOT NULL`)
 }));
+
+/** Pending patches of one device that no job may install now, by the evaluator's reason. */
+export type PatchComplianceExceptions = Record<'os' | 'third_party', Partial<Record<PatchIneligibleReason, number>>>;
+
+/**
+ * One row per device: its pending patches judged against its update ring's rules and
+ * deadline (#15191). Device state, so `org_id` is the device's org, restamped by the
+ * composite FK's ON UPDATE CASCADE, which also marks the row (a trigger on this table).
+ *
+ * Dates and counts, not a state: "overdue" and "no recent data" follow from the dates
+ * and the current time. Written through services/patchCompliance/store.ts only.
+ */
+export const devicePatchCompliance = pgTable('device_patch_compliance', {
+  deviceId: uuid('device_id').primaryKey(),
+  orgId: uuid('org_id').notNull().references(() => organizations.id, { onDelete: 'cascade' }),
+  // Bare uuid: a derived pointer, recomputed on every evaluation. NULL = no usable ring.
+  ringId: uuid('ring_id'),
+  osScannedAt: timestamp('os_scanned_at', { withTimezone: true }),
+  thirdPartyScannedAt: timestamp('third_party_scanned_at', { withTimezone: true }),
+  osCovered: boolean('os_covered').notNull().default(false),
+  thirdPartyCovered: boolean('third_party_covered').notNull().default(false),
+  osExpected: integer('os_expected').notNull().default(0),
+  thirdPartyExpected: integer('third_party_expected').notNull().default(0),
+  osDueAt: timestamp('os_due_at', { withTimezone: true }),
+  thirdPartyDueAt: timestamp('third_party_due_at', { withTimezone: true }),
+  osAwaiting: integer('os_awaiting').notNull().default(0),
+  thirdPartyAwaiting: integer('third_party_awaiting').notNull().default(0),
+  exceptions: jsonb('exceptions').$type<PatchComplianceExceptions>().notNull().default({ os: {}, third_party: {} }),
+  // NULL until the device is judged for the first time.
+  evaluatedAt: timestamp('evaluated_at', { withTimezone: true }),
+  nextEvaluationAt: timestamp('next_evaluation_at', { withTimezone: true }),
+  // A change waits to be judged since then; in the future while a worker has the row,
+  // and after a failure.
+  dirtyAt: timestamp('dirty_at', { withTimezone: true }),
+  dirtySeq: bigint('dirty_seq', { mode: 'number' }).notNull().default(0),
+}, (table) => [
+  foreignKey({
+    columns: [table.deviceId, table.orgId],
+    foreignColumns: [devices.id, devices.orgId],
+    name: 'device_patch_compliance_device_org_fk',
+  }).onUpdate('cascade').onDelete('cascade'),
+  index('device_patch_compliance_org_idx').on(table.orgId),
+  index('device_patch_compliance_ring_idx').on(table.ringId).where(sql`${table.ringId} IS NOT NULL`),
+  index('device_patch_compliance_dirty_idx').on(table.dirtyAt).where(sql`${table.dirtyAt} IS NOT NULL`),
+  index('device_patch_compliance_next_idx').on(table.nextEvaluationAt).where(sql`${table.dirtyAt} IS NULL`),
+  check(
+    'device_patch_compliance_due_chk',
+    sql`(${table.osDueAt} IS NULL) = (${table.osExpected} = 0) AND (${table.thirdPartyDueAt} IS NULL) = (${table.thirdPartyExpected} = 0)`,
+  ),
+]);
 
 export const patchJobs = pgTable('patch_jobs', {
   id: uuid('id').primaryKey().defaultRandom(),
@@ -365,11 +423,14 @@ export const patchJobs = pgTable('patch_jobs', {
   devicesCompleted: integer('devices_completed').notNull().default(0),
   devicesFailed: integer('devices_failed').notNull().default(0),
   devicesPending: integer('devices_pending').notNull().default(0),
-  // #5128 W3: devices whose install_patches command is queued for an offline
-  // device. The job stays non-terminal while this is > 0 (OD-9) — the
+  // #5128 W3: devices that have their install_patches command, at work on it or
+  // still to receive it. The job stays non-terminal while this is > 0 (OD-9) — the
   // completion checker only terminalises when devicesPending AND devicesQueued
   // are both zero, so unfinished patching is never reported as completed.
   devicesQueued: integer('devices_queued').notNull().default(0),
+  // When the scheduler last looked after the devices that wait for their turn
+  // (jobs/patchRunTurns.ts). NULL: started by a version that had no turns.
+  turnsCheckedAt: timestamp('turns_checked_at', { withTimezone: true }),
   createdBy: uuid('created_by').references(() => users.id),
   createdAt: timestamp('created_at').defaultNow().notNull()
 });
