@@ -171,6 +171,8 @@ export default function FleetScans({ view, onViewChange, scans, failedOfSweep = 
     // The button goes; whoever used it by keyboard goes on from the lists.
     listsRef.current?.focus({ preventScroll: true });
   };
+  const emptyOfSweep = view.device ? t("securitySecurityScanManager.noFailedOfSweepOnDevice") : t("securitySecurityScanManager.noFailedOfSweep");
+  const emptyOfAll = view.device ? t("securitySecurityScanManager.noScanHistoryOnDevice") : t("securitySecurityScanManager.noScanHistoryYet");
   // A scan that failed has ended.
   const state = failedOfSweep ? "ended" : view.state;
   useIsomorphicLayoutEffect(() => {
@@ -309,7 +311,7 @@ export default function FleetScans({ view, onViewChange, scans, failedOfSweep = 
             scans={scans.history}
             name="history"
             errorTitle={t("securitySecurityScanManager.scanHistoryUnavailable")}
-            empty={failedOfSweep ? t(view.device ? "securitySecurityScanManager.noFailedOfSweepOnDevice" : "securitySecurityScanManager.noFailedOfSweep") : view.device ? t("securitySecurityScanManager.noScanHistoryOnDevice") : t("securitySecurityScanManager.noScanHistoryYet")}
+            empty={failedOfSweep ? emptyOfSweep : emptyOfAll}
             className={cn(!state && "xl:col-span-2")}
           >
             {(rows) => (
