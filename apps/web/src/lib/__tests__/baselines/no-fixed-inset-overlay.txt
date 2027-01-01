@@ -1,9 +1,3 @@
-components/admin/AccountDeletionRequestDetail.tsx
-components/admin/AiKillSwitch.tsx
-components/admin/LlmProviderCatalog.tsx
-components/admin/OrgConnectedAppsPage.tsx
-components/admin/ThirdPartyCatalogEditor.tsx
-components/admin/UserDevicesPage.tsx
 components/auth/AuthOverlay.tsx
 components/auth/IdleWarningDialog.tsx
 components/devices/DeviceEdrPanel.tsx

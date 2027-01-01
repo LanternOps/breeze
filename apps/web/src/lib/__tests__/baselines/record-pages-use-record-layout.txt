@@ -1,4 +1,3 @@
-components/admin/AccountDeletionRequestDetail.tsx
 components/billing/InvoiceWorkspace.tsx
 components/billing/quotes/QuoteWorkspace.tsx
 components/contracts/ContractWorkspace.tsx
