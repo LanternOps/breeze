@@ -3,7 +3,7 @@
  * policy installs by itself, so changing it is asked first and answered after.
  * Adding and editing a version say that they worked.
  */
-import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import SoftwareVersionManager from './SoftwareVersionManager';
@@ -116,6 +116,50 @@ describe('Set as latest', () => {
     const button = within(row('1.0.0')).getByRole('button', { name: /set as latest/i });
     expect(button).toBeDisabled();
     expect(button).toHaveAttribute('title', expect.stringContaining('full-access partner admin'));
+  });
+});
+
+describe('Delete a version (#13702)', () => {
+  const removals = () => fetchMock.mock.calls.filter(([, init]) => init?.method === 'DELETE').map(([url]) => String(url));
+
+  it('is offered for every version but the latest', async () => {
+    await renderLoaded();
+    expect(screen.queryByTestId('version-delete-v-new')).toBeNull();
+    expect(screen.getByTestId('version-delete-v-old')).toBeEnabled();
+    expect(screen.getByTestId('version-delete-v-older')).toBeEnabled();
+  });
+
+  it('asks first, then removes the row and says so', async () => {
+    write = () => { versions = [NEW, OLDER]; return json({ success: true, id: 'v-old' }); };
+    await renderLoaded();
+    fireEvent.click(screen.getByTestId('version-delete-v-old'));
+    expect(await screen.findByTestId('version-delete-confirm')).toHaveTextContent('Version 1.0.0 of Acme Reader is removed');
+    expect(removals()).toEqual([]);
+    fireEvent.click(screen.getByTestId('version-delete-confirm-submit'));
+    await waitFor(() => expect(toastMock).toHaveBeenCalledWith(
+      expect.objectContaining({ type: 'success', message: 'Version 1.0.0 was deleted' }),
+    ));
+    expect(removals()).toEqual(['/software/catalog/cat-1/versions/v-old']);
+    expect(screen.queryByRole('button', { name: 'v1.0.0' })).toBeNull();
+    expect(screen.queryByTestId('version-delete-confirm')).toBeNull();
+  });
+
+  it('shows the deployments that keep the version, and leaves the row', async () => {
+    const error = 'This version is kept for the history of 1 deployment: Rollout';
+    write = () => json({ error, code: 'VERSION_HAS_DEPLOYMENTS' }, 409);
+    await renderLoaded();
+    fireEvent.click(screen.getByTestId('version-delete-v-old'));
+    fireEvent.click(await screen.findByTestId('version-delete-confirm-submit'));
+    await waitFor(() => expect(toastMock).toHaveBeenCalledWith(expect.objectContaining({ type: 'error', message: error })));
+    expect(row('1.0.0')).toBeInTheDocument();
+  });
+
+  it('is not offered to a person who may not deploy, and is disabled without full partner access', async () => {
+    await renderLoaded({ canDeploy: false });
+    expect(screen.queryByTestId('version-delete-v-old')).toBeNull();
+    cleanup();
+    await renderLoaded({ ownerScope: 'partner', canManagePartnerWide: false });
+    expect(screen.getByTestId('version-delete-v-old')).toBeDisabled();
   });
 });
 

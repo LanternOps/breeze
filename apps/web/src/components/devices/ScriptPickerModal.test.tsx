@@ -1043,3 +1043,333 @@ describe('ScriptPickerModal: the line that names the devices', () => {
     }
   });
 });
+
+describe('ScriptPickerModal: Schedule… (#15666)', () => {
+  type ScheduleProp = NonNullable<React.ComponentProps<typeof ScriptPickerModal>['schedule']>;
+  const PERMISSION = 'Scheduling needs the permission to change automations.';
+
+  beforeEach(() => {
+    vi.clearAllMocks();
+    fetchWithAuthMock.mockResolvedValue(makeJsonResponse(SCRIPTS_DATA));
+  });
+
+  const open = async (
+    change: Partial<ScheduleProp> = {},
+    props: Partial<React.ComponentProps<typeof ScriptPickerModal>> = {},
+  ) => {
+    const schedule = { blockFor: vi.fn(() => null), onSchedule: vi.fn(), busy: false, message: null, ...change };
+    const onSelect = vi.fn();
+    const onClose = vi.fn();
+    const ui = (next: Partial<ScheduleProp> = {}, isOpen = true) => (
+      <ScriptPickerModal isOpen={isOpen} onClose={onClose} onSelect={onSelect} schedule={{ ...schedule, ...next }} {...props} />
+    );
+    const { rerender } = render(ui());
+    await screen.findByTestId('script-picker-row-p1');
+    return { ...schedule, onSelect, onClose, again: (next?: Partial<ScheduleProp>, isOpen?: boolean) => rerender(ui(next, isOpen)) };
+  };
+  const row = (id: string) => screen.getByTestId(`script-picker-row-${id}`);
+  const rowSchedule = (id: string) => screen.getByTestId(`script-picker-schedule-${id}`);
+
+  it('a click on the row still runs, with the same arguments', async () => {
+    const { onSelect, onClose, onSchedule } = await open();
+    fireEvent.click(row('p1'));
+    expect(onSelect).toHaveBeenCalledWith(expect.objectContaining({ id: 'p1' }), 'system', undefined, undefined);
+    expect(onClose).toHaveBeenCalledTimes(1);
+    expect(onSchedule).not.toHaveBeenCalled();
+  });
+
+  it('without schedule no button is drawn, in neither step', async () => {
+    await open({}, { schedule: undefined });
+    expect(screen.queryAllByTestId(/^script-picker-schedule/)).toEqual([]);
+    fireEvent.click(row('p2'));
+    expect(screen.getByText('Run Script')).toBeInTheDocument();
+    expect(screen.queryAllByTestId(/^script-picker-schedule/)).toEqual([]);
+  });
+
+  it('Schedule… hands the script over, runs nothing and leaves the dialog open', async () => {
+    const { onSchedule, onSelect, onClose } = await open();
+    expect(rowSchedule('p1')).toHaveAccessibleName('Schedule No Params…');
+    expect(rowSchedule('p1').closest('button[data-testid^="script-picker-row"]')).toBeNull();
+    fireEvent.click(rowSchedule('p1'));
+    expect(onSchedule).toHaveBeenCalledTimes(1);
+    expect(onSchedule).toHaveBeenCalledWith(expect.objectContaining({ id: 'p1' }), 'system', undefined);
+    expect(onSelect).not.toHaveBeenCalled();
+    expect(onClose).not.toHaveBeenCalled();
+  });
+
+  it('hands over the identity chosen in the list', async () => {
+    perms.granted.add('scripts:write');
+    try {
+      const { onSchedule } = await open();
+      fireEvent.change(screen.getByTestId('script-run-as'), { target: { value: 'user' } });
+      fireEvent.click(rowSchedule('p1'));
+      expect(onSchedule).toHaveBeenCalledWith(expect.objectContaining({ id: 'p1' }), 'user', undefined);
+    } finally {
+      perms.granted.delete('scripts:write');
+    }
+  });
+
+  it('Schedule… on a script with parameters opens the parameter step', async () => {
+    const { onSchedule } = await open();
+    fireEvent.click(rowSchedule('p2'));
+    expect(onSchedule).not.toHaveBeenCalled();
+    expect(screen.getByText('Configure Parameters')).toBeInTheDocument();
+    expect(screen.getByTestId('script-picker-schedule')).toHaveAccessibleName('Schedule…');
+  });
+
+  it('Schedule… there checks the parameters first', async () => {
+    const { onSchedule, onSelect, onClose } = await open();
+    fireEvent.click(rowSchedule('p2'));
+    fireEvent.click(screen.getByTestId('script-picker-schedule'));
+    expect(screen.getByText(/"message" is required/)).toBeInTheDocument();
+    expect(onSchedule).not.toHaveBeenCalled();
+
+    fireEvent.change(screen.getAllByRole('textbox')[0]!, { target: { value: 'hello' } });
+    fireEvent.click(screen.getByTestId('script-picker-schedule'));
+    expect(onSchedule).toHaveBeenCalledWith(expect.objectContaining({ id: 'p2' }), 'system', { message: 'hello', count: 5 });
+    expect(screen.queryByText(/"message" is required/)).toBeNull();
+    expect(onSelect).not.toHaveBeenCalled();
+    // The page may refuse the store: what was typed is still there.
+    expect(onClose).not.toHaveBeenCalled();
+    expect(screen.getAllByRole('textbox')[0]).toHaveValue('hello');
+  });
+
+  it('never puts a value that the server fills in into the choice', async () => {
+    const { onSchedule } = await open();
+    fireEvent.click(rowSchedule('p4'));
+    fireEvent.click(screen.getByTestId('script-picker-schedule'));
+    expect(onSchedule).toHaveBeenCalledWith(expect.objectContaining({ id: 'p4' }), 'system', {});
+  });
+
+  it('the chosen session is not handed over', async () => {
+    fetchWithAuthMock.mockImplementation(async (url: string) =>
+      url.startsWith('/devices/')
+        ? makeJsonResponse(SESSIONS_RESPONSE)
+        : makeJsonResponse(SCRIPTS_DATA.map((script) => ({ ...script, runAs: 'user' }))));
+    const { onSchedule, onSelect } = await open({}, { deviceId: 'dev-1', helperLifecycleMode: 'on-demand' });
+    fireEvent.change(await screen.findByTestId('script-session-target'), { target: { value: '5' } });
+    fireEvent.click(rowSchedule('p1'));
+    expect(vi.mocked(onSchedule).mock.calls[0]).toEqual([expect.objectContaining({ id: 'p1' }), 'user', undefined]);
+    // The session was chosen: a run takes it.
+    fireEvent.click(row('p1'));
+    expect(onSelect.mock.calls[0]![3]).toBe(5);
+  });
+
+  it('runBlocked disables every run control and not Schedule…', async () => {
+    const reason = '1200 devices, at most 500.';
+    const { onSelect, onSchedule } = await open({ note: 'Counts per organization.' }, { runBlocked: reason });
+    expect(screen.getAllByText(reason)).toHaveLength(1);
+    expect(screen.getAllByText('Counts per organization.')).toHaveLength(1);
+    for (const id of ['p1', 'p2', 'p3', 'p4']) {
+      expect(row(id)).toBeDisabled();
+      expect(row(id)).toHaveAccessibleDescription(reason);
+      expect(rowSchedule(id)).toBeEnabled();
+    }
+    fireEvent.click(rowSchedule('p4'));
+    const run = screen.getByText('Run Script').closest('button')!;
+    expect(run).toBeDisabled();
+    expect(run).toHaveAccessibleDescription(reason);
+    fireEvent.click(screen.getByTestId('script-picker-schedule'));
+    expect(onSchedule).toHaveBeenCalledTimes(1);
+    expect(onSelect).not.toHaveBeenCalled();
+  });
+
+  it('a reason that holds for every script stands once and describes every button', async () => {
+    await open({ blockFor: () => 'no_permission' });
+    expect(screen.getAllByText(PERMISSION)).toHaveLength(1);
+    for (const id of ['p1', 'p2']) {
+      expect(rowSchedule(id)).toBeDisabled();
+      expect(rowSchedule(id)).toHaveAccessibleDescription(PERMISSION);
+      expect(row(id)).toBeEnabled();
+    }
+    fireEvent.click(row('p2'));
+    expect(screen.getByTestId('script-picker-schedule')).toBeDisabled();
+    expect(screen.getByTestId('script-picker-schedule')).toHaveAccessibleDescription(PERMISSION);
+  });
+
+  it('a reason of one script stands in its row, and in its parameter step', async () => {
+    await open({ blockFor: (script) => (script.id === 'p2' ? 'elevated' : null) });
+    const text = 'A schedule cannot run a script elevated. Choose another identity.';
+    expect(rowSchedule('p1')).toBeEnabled();
+    expect(rowSchedule('p1')).not.toHaveAccessibleDescription();
+    expect(rowSchedule('p2')).toBeDisabled();
+    expect(rowSchedule('p2')).toHaveAccessibleDescription(text);
+    fireEvent.click(row('p2'));
+    expect(screen.getByTestId('script-picker-schedule')).toHaveAccessibleDescription(text);
+  });
+
+  it('while the page reads, says so once and starts nothing', async () => {
+    const { again, onSelect, onSchedule } = await open();
+    fireEvent.click(rowSchedule('p1'));
+    again({ busy: true, message: 'Reading the organization of the devices…' });
+    expect(screen.getAllByText('Reading the organization of the devices…')).toHaveLength(1);
+    fireEvent.click(rowSchedule('p3'));
+    fireEvent.click(row('p1'));
+    expect(onSchedule).toHaveBeenCalledTimes(1);
+    expect(onSelect).not.toHaveBeenCalled();
+  });
+
+  it('a press of a closed dialog that the page still works on holds nothing in the next one', async () => {
+    const { again, onSelect } = await open();
+    fireEvent.click(rowSchedule('p1'));
+    again({ busy: true, message: 'Reading' }, false);
+    again({ busy: true, message: 'Reading' }, true);
+    await screen.findByTestId('script-picker-row-p1');
+    expect(screen.queryByText('Reading')).toBeNull();
+    fireEvent.click(row('p1'));
+    expect(onSelect).toHaveBeenCalledTimes(1);
+  });
+
+  it('cannot go back to the list while the page works on a press', async () => {
+    const { again } = await open();
+    fireEvent.click(rowSchedule('p4'));
+    fireEvent.click(screen.getByTestId('script-picker-schedule'));
+    again({ busy: true });
+    expect(screen.getByLabelText('Back to script list')).toBeDisabled();
+    expect(screen.getByText('Run Script').closest('button')).toBeDisabled();
+  });
+
+  const press = (el: HTMLElement, detail: number, at = { clientX: 100, clientY: 100 }) => {
+    fireEvent.mouseDown(el, { detail, ...at });
+    fireEvent.mouseUp(el, { detail, ...at });
+    fireEvent.click(el, { detail, ...at });
+  };
+  const runButton = () => screen.getByText('Run Script').closest('button')!;
+
+  it.each([['Schedule…', rowSchedule], ['the row', row]])(
+    'the second half of a double click on %s does not run the script; the next press does', async (_name, control) => {
+      const { onSelect, onSchedule } = await open();
+      press(control('p4'), 1);
+      // The parameter step stands there now, and all its values are valid.
+      press(runButton(), 2);
+      expect(onSelect).not.toHaveBeenCalled();
+      expect(onSchedule).not.toHaveBeenCalled();
+      press(runButton(), 1);
+      expect(onSelect).toHaveBeenCalledTimes(1);
+    });
+
+  it('the second half of a double tap does not run the script, although it counts as a new press', async () => {
+    const { onSelect } = await open();
+    vi.stubGlobal('matchMedia', (query: string) => ({ matches: query === '(pointer: coarse)' }));
+    vi.useFakeTimers();
+    try {
+      press(rowSchedule('p4'), 1);
+      press(runButton(), 1, { clientX: 108, clientY: 95 });
+      expect(onSelect).not.toHaveBeenCalled();
+      vi.advanceTimersByTime(600);
+      press(runButton(), 1, { clientX: 108, clientY: 95 });
+      expect(onSelect).toHaveBeenCalledTimes(1);
+    } finally {
+      vi.useRealTimers();
+      vi.unstubAllGlobals();
+    }
+  });
+
+  it('a key press on Run Script works at once', async () => {
+    const { onSelect } = await open();
+    press(rowSchedule('p4'), 1);
+    fireEvent.click(runButton(), { detail: 0 });
+    expect(onSelect).toHaveBeenCalledTimes(1);
+  });
+
+  it('holds what is typed while the page works on a press, and gives it back after a failure', async () => {
+    perms.granted.add('scripts:write');
+    try {
+      const { again } = await open();
+      fireEvent.click(rowSchedule('p2'));
+      const text = screen.getAllByRole('textbox')[0]!;
+      fireEvent.change(text, { target: { value: 'hello' } });
+      fireEvent.change(screen.getByTestId('script-param-run-as'), { target: { value: 'user' } });
+      const held = () => [text, screen.getByRole('spinbutton'), screen.getByTestId('script-param-run-as')];
+      for (const control of held()) expect(control).toBeEnabled();
+      fireEvent.click(screen.getByTestId('script-picker-schedule'));
+      again({ busy: true });
+      for (const control of held()) expect(control).toBeDisabled();
+      again({ busy: false, message: 'Try again.' });
+      for (const control of held()) expect(control).toBeEnabled();
+      expect(text).toHaveValue('hello');
+      expect(screen.getByTestId('script-param-run-as')).toHaveValue('user');
+    } finally {
+      perms.granted.delete('scripts:write');
+    }
+  });
+
+  it('holds the identity and the session of the list as well', async () => {
+    fetchWithAuthMock.mockImplementation(async (url: string) =>
+      url.startsWith('/devices/')
+        ? makeJsonResponse(SESSIONS_RESPONSE)
+        : makeJsonResponse(SCRIPTS_DATA.map((script) => ({ ...script, runAs: 'user' }))));
+    const { again } = await open({}, { deviceId: 'dev-1', helperLifecycleMode: 'on-demand' });
+    fireEvent.change(await screen.findByTestId('script-session-target'), { target: { value: '5' } });
+    fireEvent.click(rowSchedule('p1'));
+    again({ busy: true });
+    expect(screen.getByTestId('script-run-as')).toBeDisabled();
+    expect(screen.getByTestId('script-session-target')).toBeDisabled();
+    again({ busy: false });
+    expect(screen.getByTestId('script-session-target')).toBeEnabled();
+    expect(screen.getByTestId('script-session-target')).toHaveValue('5');
+  });
+
+  it('says in the language of the reader what is wrong with a parameter, for both buttons', async () => {
+    await loadLocale('de-DE');
+    await i18n.changeLanguage('de-DE');
+    try {
+      await open();
+      const text = i18n.t('scripts:scriptParametersForm.validation.required', { name: 'message' });
+      expect(text).not.toMatch(/is required/);
+      fireEvent.click(rowSchedule('p2'));
+      fireEvent.click(screen.getByTestId('script-picker-schedule'));
+      expect(screen.getByText(text)).toBeInTheDocument();
+      fireEvent.click(screen.getByLabelText(i18n.t('devices:scriptPickerModal.backToList')));
+      fireEvent.click(row('p2'));
+      expect(screen.queryByText(text)).toBeNull();
+      fireEvent.click(screen.getByText(i18n.t('devices:scriptPickerModal.runScript')));
+      expect(screen.getByText(text)).toBeInTheDocument();
+    } finally {
+      await i18n.changeLanguage('en');
+    }
+  });
+
+  it('does not show the message of one script beside another', async () => {
+    const message = 'The browser did not store the choice';
+    await open({ message });
+    fireEvent.click(rowSchedule('p1'));
+    expect(screen.getByText(message)).toBeInTheDocument();
+    fireEvent.click(rowSchedule('p4'));
+    expect(screen.queryByText(message)).toBeNull();
+  });
+
+  it('says why a press did not leave the page, and not in the next dialog', async () => {
+    const message = 'The organization of the devices could not be read. Try again.';
+    const { again } = await open({ message });
+    // Left from an earlier dialog of the same page.
+    expect(screen.queryByText(message)).toBeNull();
+    fireEvent.click(rowSchedule('p1'));
+    expect(screen.getAllByText(message)).toHaveLength(1);
+    expect(screen.getByText(message).closest('[role="status"]')).not.toBeNull();
+    again({}, false);
+    again({}, true);
+    await screen.findByTestId('script-picker-row-p1');
+    expect(screen.queryByText(message)).toBeNull();
+  });
+});
+
+describe('ScriptPickerModal: a default that is not among the options', () => {
+  it('shows what the run gets, until another one is chosen', async () => {
+    fetchWithAuthMock.mockResolvedValue(makeJsonResponse({ data: [{
+      id: 'sel', name: 'With Mode', language: 'bash', category: 'General', osTypes: ['linux'],
+      parameters: [{ name: 'mode', type: 'select', options: 'safe,fast', defaultValue: 'legacy' }],
+    }] }));
+    const onSelect = vi.fn().mockReturnValue(false);
+    render(<ScriptPickerModal isOpen onClose={vi.fn()} onSelect={onSelect} deviceHostname="pc" deviceOs="linux" />);
+    fireEvent.click(await screen.findByText('With Mode'));
+    const field = screen.getByLabelText('mode') as HTMLSelectElement;
+    expect(field.selectedOptions[0]!.text).toBe('legacy (not in the list)');
+    fireEvent.click(screen.getByText('Run Script'));
+    expect(onSelect.mock.calls[0]![2]).toEqual({ mode: 'legacy' });
+    fireEvent.change(field, { target: { value: 'safe' } });
+    expect([...field.options].map((option) => option.value)).toEqual(['', 'safe', 'fast']);
+    fireEvent.click(screen.getByText('Run Script'));
+    expect(onSelect.mock.calls[1]![2]).toEqual({ mode: 'safe' });
+  });
+});

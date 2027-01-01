@@ -90,6 +90,7 @@ export function ConditionRow({
             onChange={handleOperatorChange}
             operators={selectedField?.operators || []}
             fieldType={selectedField?.type || 'string'}
+            fieldKey={value.field}
           />
 
           <div className="flex-1">
@@ -151,8 +152,6 @@ export function getDefaultValue(type: string, operator: FilterOperator, enumValu
   }
 
   switch (type) {
-    case 'number':
-      return 0;
     case 'boolean':
       return true;
     case 'date':

@@ -14,7 +14,7 @@ import { postScriptExecute } from '@/lib/scriptExecute';
 import type { ScriptAdmissionResult } from '@breeze/shared';
 
 // The group picker reads the signed-in user's partner-wide access; none here.
-vi.mock('../../stores/auth', () => ({ fetchWithAuth: vi.fn(), useAuthStore: (selector: (s: { user: null }) => unknown) => selector({ user: null }) }));
+vi.mock('../../stores/auth', () => ({ registerOrgIdProvider: vi.fn(), getAmbientOrgId: () => null, fetchWithAuth: vi.fn(), useAuthStore: (selector: (s: { user: null }) => unknown) => selector({ user: null }) }));
 vi.mock('../shared/Toast', () => ({ showToast: vi.fn() }));
 
 const fetchWithAuthMock = vi.mocked(fetchWithAuth);
@@ -921,6 +921,18 @@ it('says for how many of the devices the run waits', async () => {
   await waitFor(() => expect(showToastMock).toHaveBeenCalledWith(expect.objectContaining({
     message: '1 of 4 devices is not online: the script runs there when it is',
   })));
+});
+
+it('says that a send could not be confirmed, never that it runs later (#14831)', async () => {
+  vi.clearAllMocks();
+  renderModal([], vi.fn().mockResolvedValue({
+    ...admittedResult, targets: [{ ...admittedResult.targets[0]!, delivery: 'indeterminate' }],
+  } satisfies ScriptAdmissionResult));
+  await execute();
+  await waitFor(() => expect(showToastMock).toHaveBeenCalledWith({
+    type: 'warning', message: 'For 1 device it is not known whether the script arrived, and it is not sent again',
+  }));
+  expect(showToastMock).toHaveBeenCalledTimes(1);
 });
 
 describe('ScriptExecutionModal says what its list leaves out', () => {

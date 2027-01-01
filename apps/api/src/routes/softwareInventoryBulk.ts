@@ -25,6 +25,7 @@ import {
 import type {
   BulkItemsResult,
   SoftwareTitleApprovalCounts, SoftwareTitleStillCovered,
+  SoftwareTitleApproveSkipCode,
   SoftwareTitleBulkCode,
   SoftwareTitleKey,
 } from '@breeze/shared/types';
@@ -37,7 +38,7 @@ import { canMutateOrgWideGovernance, SITE_CEILING_WRITE_DENIED_MESSAGE } from '.
 import { writeInventoryDefaultLists } from '../services/softwareInventoryPolicy';
 import { findInventoryTitlesInOrg, resolveSoftwareTitleTargets } from '../services/softwareInventoryTargets';
 
-export type SoftwareTitleBulkResult = BulkItemsResult<SoftwareTitleKey, SoftwareTitleBulkCode>;
+export type SoftwareTitleBulkResult = BulkItemsResult<SoftwareTitleKey, SoftwareTitleBulkCode | SoftwareTitleApproveSkipCode>;
 
 type BulkRouteDeps = {
   requireRead: MiddlewareHandler;
@@ -89,7 +90,7 @@ export function registerSoftwareInventoryBulkRoutes(routes: Hono, deps: BulkRout
       .map((title) => inInventory.get(titleKeyIdentity(title)))
       .filter((title): title is SoftwareTitleKey => title !== undefined);
 
-    let writeResults = new Map<string, { outcome: 'succeeded' | 'unchanged' | 'skipped'; code?: SoftwareTitleBulkCode }>();
+    let writeResults = new Map<string, { outcome: 'succeeded' | 'unchanged' | 'skipped'; code?: SoftwareTitleBulkCode | SoftwareTitleApproveSkipCode }>();
     const extra: Record<string, unknown> = {};
     if (toWrite.length > 0) {
       const outcome = await writeInventoryDefaultLists({
@@ -106,7 +107,7 @@ export function registerSoftwareInventoryBulkRoutes(routes: Hono, deps: BulkRout
         titleKeyIdentity(r.title),
         r.code ? { outcome: r.outcome, code: r.code } : { outcome: r.outcome },
       ]));
-      const writtenTo = outcome.target ?? outcome.takenOff;
+      const writtenTo = outcome.target ?? outcome.blocklist;
       if (writtenTo) extra.policyId = writtenTo.id;
       if (action === 'approve') {
         const changed = outcome.results.filter((r) => r.outcome === 'succeeded');
@@ -115,6 +116,7 @@ export function registerSoftwareInventoryBulkRoutes(routes: Hono, deps: BulkRout
         const stillCovered = outcome.results.flatMap((r): SoftwareTitleStillCovered[] => (
           r.stillCoveredBy ? [{ title: r.title, rules: r.stillCoveredBy }] : []));
         if (stillCovered.length > 0) extra.stillCovered = stillCovered;
+        Object.assign(extra, outcome.facts);
       }
       if (outcome.overrides.length > 0) extra.overrides = outcome.overrides;
       if (outcome.link && !outcome.link.linked) extra.defaultConfigPolicyLink = outcome.link;

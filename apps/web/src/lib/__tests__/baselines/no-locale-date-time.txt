@@ -1,5 +1,3 @@
-components/account/AccountDeletionPage.tsx
-components/account/relativeTime.ts
 components/ai/AiConversationList.tsx
 components/analytics/ChartWidget.tsx
 components/automations/AutomationList.tsx
@@ -9,13 +7,11 @@ components/callerVerification/TicketVerificationBadge.tsx
 components/callerVerification/VerificationStatus.tsx
 components/devices/CustomFieldImportPreviewTable.tsx
 components/devices/DevicePatchStatusTab.tsx
-components/devices/DeviceSoftwareInventory.tsx
 components/devices/DeviceWarrantyCard.tsx
 components/psa/PsaTicketList.tsx
 components/restorePoints/RestorePointBadge.tsx
 components/settings/ArchiveOrgModal.tsx
 components/settings/OrgPortalUsersEditor.tsx
-components/settings/SsoProviderList.tsx
 components/settings/partnerSettings/PartnerSettingsStatus.tsx
 components/settings/portalAccess/EntraTenantPanel.tsx
 components/settings/portalAccess/PortalAccessRequestsList.tsx

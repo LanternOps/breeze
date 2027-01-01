@@ -411,6 +411,8 @@ export async function releaseClaimedCommandDelivery(
    * has such a command all the same.
    */
   note?: string | { sentOnce: true },
+  /** No sender may take the row after this. Left as it is without one. */
+  deliverBy?: Date,
 ): Promise<void> {
   await withSystemDbAccessContext(async () => {
     const claim = and(
@@ -426,13 +428,12 @@ export async function releaseClaimedCommandDelivery(
     const released = await db
       .update(deviceCommands)
       .set(
-        note === undefined
-          ? { status: 'pending', executedAt: null }
-          : {
-              status: 'pending',
-              executedAt: null,
-              result: withReleaseNote(typeof note === 'string' ? { deliveryDeferred: note } : note),
-            },
+        {
+          status: 'pending',
+          executedAt: null,
+          ...(note === undefined ? {} : { result: withReleaseNote(typeof note === 'string' ? { deliveryDeferred: note } : note) }),
+          ...(deliverBy ? { deliverBy } : {}),
+        },
       )
       .where(claim)
       .returning({ type: deviceCommands.type, deviceId: deviceCommands.deviceId, payload: deviceCommands.payload });

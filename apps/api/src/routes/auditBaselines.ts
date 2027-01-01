@@ -873,14 +873,11 @@ auditBaselineRoutes.post(
       return c.json({ error: 'Apply request has expired' }, 409);
     }
 
-    if (body.decision === 'approved' && approval.requestedBy === auth.user.id) {
-      return c.json({ error: 'Requester cannot approve their own apply request' }, 400);
-    }
-
     // Approval is a decision about a specific device set, so every requested
     // device must still resolve within the request's org; a target removed
     // (decommissioned or deleted) or moved away since the request was made
-    // fails closed. Separation-of-duties: a site-restricted approver may only
+    // fails closed. The person who made the request may approve it (#15922); the
+    // audit entry below says when they did. A site-restricted approver may only
     // approve a request whose target devices fall entirely within their site
     // scope. (A reject is site-bound above, like the list; it is not
     // target-gated, since denying grants nothing.)
@@ -962,6 +959,8 @@ auditBaselineRoutes.post(
       details: {
         baselineId: updated.baselineId,
         decision: body.decision,
+        requestedBy: updated.requestedBy,
+        ownRequest: updated.requestedBy === auth.user.id,
       },
     });
 

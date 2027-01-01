@@ -686,7 +686,7 @@ export async function dispatchWake(
       // The command may have reached the relay agent. Not a failure: a caller
       // told to try again would send a second one. The claim is kept (no
       // second delivery) and the attempt stays `pending`; the relay's result
-      // or the attempt sweep resolves both. Never with one API process.
+      // or the attempt sweep resolves both.
       return { ...success, delivery: 'unconfirmed' };
     }
     if (result !== 'delivered') {

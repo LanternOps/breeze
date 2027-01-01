@@ -80,6 +80,7 @@
     "networkOfOrg": "{{range}}, {{organization}}",
     "printerState": "Estado da impressora",
     "runsOutWithin": "Acaba dentro de (dias)",
+    "notHere": "Esta lista não pode ser filtrada por isso.",
     "searchPlaceholder": "Buscar por nome, nome do host, IP, MAC, fabricante ou modelo",
     "searchPrintersPlaceholder": "Buscar por nome, organização, local, modelo, número de série ou IP"
   },

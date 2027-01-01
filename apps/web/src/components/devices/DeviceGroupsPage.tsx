@@ -14,6 +14,7 @@ import { GroupEvaluationStatus, useGroupRefresh, type GroupEvaluation } from "./
 import { usePartnerGroupCapabilities, groupApiErrorMessage, type GroupOwnerScope } from "./partnerGroups";
 import { DeviceGroupFormDialog } from "./DeviceGroupFormDialog";
 import { DeviceGroupReportUsage } from "./DeviceGroupReportUsage";
+import { DeviceGroupUsage } from "./DeviceGroupUsage";
 import { UnconvertedSavedFilters } from "./UnconvertedSavedFilters";
 import { ActionMenu } from "../shared/ActionMenu";
 import { ConfirmDialog } from "../shared/ConfirmDialog";
@@ -234,9 +235,6 @@ function GroupDashboardToggle({ dashboard, groupId }: { dashboard: DashboardGrou
 export default function DeviceGroupsPage() {
   const { t } = useTranslation("devices");
   const dashboard = useDashboardGroups();
-  // Static catalog + org/partner custom fields (#8843): the rule builder's
-  // field picker and the card's condition chips both draw from it.
-  const filterFields = useDeviceFilterFields();
   const { canCreatePartnerGroup, canWritePartnerGroups } = usePartnerGroupCapabilities();
   const [ownerFilter, setOwnerFilter] = useHashState<GroupOwnerScope | "all">("all", (hash) => {
     const owner = new URLSearchParams(hash).get("owner");
@@ -260,6 +258,13 @@ export default function DeviceGroupsPage() {
     replaceUrl(`${window.location.pathname}${window.location.search}${hash.size ? `#${hash}` : ""}`);
   };
   const [groups, setGroups] = useState<DeviceGroup[]>([]);
+  // Static catalog + org/partner custom fields (#8843), and the names of the device
+  // facts the cards' rules hold (#15690): the condition chips draw from it.
+  const cardRules = useMemo<FilterConditionGroup>(
+    () => ({ operator: "AND", conditions: groups.flatMap((group) => group.filterConditions ?? []) }),
+    [groups],
+  );
+  const filterFields = useDeviceFilterFields(null, { alsoName: cardRules });
   const visibleGroups = useMemo(
     () => groups.filter((group) =>
       (ownerFilter === "all" || (group.ownerScope ?? "organization") === ownerFilter) &&
@@ -815,6 +820,7 @@ export default function DeviceGroupsPage() {
                         name: group.name,
                         owner: ownerName(group),
                         partnerWide: group.ownerScope === "partner",
+                        orgId: group.orgId,
                       })),
                   )
                 }
@@ -1194,6 +1200,7 @@ export default function DeviceGroupsPage() {
               ))}
             </select>
           </div>}
+          <DeviceGroupUsage groupId={selectedGroup.id} />
           <DeviceGroupReportUsage groupId={selectedGroup.id} />
           {formError && (
             <div role="alert" className="mt-4 rounded-md border border-destructive/40 bg-destructive/10 px-3 py-2 text-sm text-destructive">

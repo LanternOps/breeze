@@ -6,6 +6,7 @@ import { CIS_TABS } from '../components/cisHardening/useCisList';
 import { DISCOVERY_TABS } from '../components/discovery/discoveryHash';
 import { DNS_TABS } from '../components/dnsSecurity/dnsView';
 import { MONITORING_TABS } from '../components/monitoring/monitoringHash';
+import { PAM_TABS } from '../components/pam/pamTabs';
 import { PATCHES_TABS } from '../components/patches/patchesHash';
 import { allPaletteEntries, type PaletteEntry } from './paletteIndex';
 import { PAGE_NAME_KEYS, PALETTE_RECORDS, PALETTE_VIEWS, SETTINGS_KEYWORDS } from './palettePages';
@@ -40,7 +41,7 @@ const PAGE_TAB_KEYS: Readonly<Record<string, readonly string[]>> = {
   '/discovery': DISCOVERY_TABS,
   '/cis-hardening': CIS_TABS,
   '/dns-security': DNS_TABS,
-  '/pam': quoted(declared('components/pam/PamPage.tsx', 'VALID_TABS')),
+  '/pam': PAM_TABS,
   '/sensitive-data': ids(declared('components/sensitiveData/SensitiveDataPage.tsx', 'TABS')),
   '/audit-baselines': ids(declared('components/auditBaselines/AuditBaselinesPage.tsx', 'tabs')),
   '/backup': quoted(declared('components/backup/BackupTabStrip.tsx', 'ALL_TABS')),
@@ -142,7 +143,7 @@ describe('every address the palette can open', () => {
     ['a tab that the page does not read', { href: '/patches#approvals', parent: '/patches', gate: {} }, 'reads no tab'],
     ['a tab in a form that the page does not read', { href: '/operator#library', parent: '/operator', gate: {} }, 'reads no tab'],
     ['a page behind a feature flag', { href: '/devices/compare', parent: '/devices', gate: {} }, 'behind device_compare'],
-    ['a page whose area has a gate', { href: '/reports/builder', gate: {} }, 'has a gate'],
+    ['a page whose area has a gate', { href: '/reports/new', gate: {} }, 'has a gate'],
     ['a platform admin page', { href: '/admin/trust-queue', gate: {} }, 'platform admin'],
     ['an old address', { href: '/alerts/rules', parent: '/alerts', gate: {} }, 'only redirects'],
   ])('is refused for %s', (_what, entry, problem) => {

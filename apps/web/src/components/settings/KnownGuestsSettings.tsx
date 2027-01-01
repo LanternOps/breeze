@@ -1,13 +1,17 @@
-import { useCallback, useEffect, useState, type FormEvent } from 'react';
+import { useCallback, useEffect, useRef, useState, type FormEvent } from 'react';
 import { useTranslation } from 'react-i18next';
 import '@/lib/i18n';
 import { Plus, Trash2 } from 'lucide-react';
 import { fetchWithAuth } from '../../stores/auth';
-import { useStableT } from '@/lib/i18n/useStableT';
 import { ActionError, runAction } from '@/lib/runAction';
 import { navigateTo } from '@/lib/navigation';
+import { ListPager } from '../shared/list/ListPager';
+import ReadFailed from '../shared/ReadFailed';
+import { SortableTh } from '../shared/SortableTh';
+import { MissingValue } from '../shared/states';
 import { showToast } from '../shared/Toast';
 import { ConfirmDialog } from '../shared/ConfirmDialog';
+import { useSortedPages } from './useSortedPages';
 
 type KnownGuest = {
   id: string;
@@ -18,6 +22,9 @@ type KnownGuest = {
 };
 
 const macRegex = /^([0-9a-fA-F]{2}:){5}[0-9a-fA-F]{2}$/;
+const NONE: KnownGuest[] = [];
+/** An empty list that may be old is not known: nobody may read "there are none" from it. */
+const unlessEmpty = (guests: KnownGuest[] | null) => (guests?.length ? guests : null);
 const toLogin = () => { void navigateTo('/login', { replace: true }); };
 
 /**
@@ -27,9 +34,9 @@ const toLogin = () => { void navigateTo('/login', { replace: true }); };
  */
 export default function KnownGuestsSettings() {
   const { t } = useTranslation('settings');
-  const stableT = useStableT(t); // #3632: effect-safe translator; JSX keeps `t`
-  const [guests, setGuests] = useState<KnownGuest[]>([]);
-  const [loading, setLoading] = useState(true);
+  /** Null until the list was read once; it stays on screen while it is read again. */
+  const [guests, setGuests] = useState<KnownGuest[] | null>(null);
+  const [loadFailed, setLoadFailed] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [mac, setMac] = useState('');
   const [label, setLabel] = useState('');
@@ -38,22 +45,30 @@ export default function KnownGuestsSettings() {
   const [pendingRemove, setPendingRemove] = useState<KnownGuest | null>(null);
   const [removing, setRemoving] = useState(false);
 
+  const readRef = useRef(0);
   const fetchGuests = useCallback(async () => {
-    setLoading(true);
+    const read = ++readRef.current;
     try {
       const response = await fetchWithAuth('/partner/known-guests');
-      if (!response.ok) {
-        setError(stableT('knownGuestsSettings.errors.load'));
-        return;
-      }
+      if (!response.ok) throw new Error(`GET /partner/known-guests failed (${response.status})`);
       const data = await response.json();
+      if (read !== readRef.current) return;
       setGuests(data.data ?? []);
+      setLoadFailed(false);
     } catch {
-      setError(stableT('knownGuestsSettings.errors.load'));
-    } finally {
-      setLoading(false);
+      if (read !== readRef.current) return;
+      setLoadFailed(true);
+      setGuests(unlessEmpty);
     }
-  }, [stableT]);
+  }, []);
+
+  const list = useSortedPages({
+    rows: guests ?? NONE,
+    testId: 'known-guests',
+    // The address of Partner settings names the open tab and nothing else.
+    inAddress: false,
+    valueOf: { mac: (guest) => guest.macAddress, label: (guest) => guest.label, notes: (guest) => guest.notes },
+  });
 
   useEffect(() => { fetchGuests(); }, [fetchGuests]);
 
@@ -74,6 +89,7 @@ export default function KnownGuestsSettings() {
         onUnauthorized: toLogin,
       });
       setMac(''); setLabel(''); setNotes('');
+      setGuests(unlessEmpty);
       await fetchGuests();
     } catch (err) {
       if (err instanceof ActionError && err.status === 401) return;
@@ -97,6 +113,7 @@ export default function KnownGuestsSettings() {
         onUnauthorized: toLogin,
       });
       setPendingRemove(null);
+      setGuests((prev) => prev && prev.filter((row) => row.id !== guest.id));
       await fetchGuests();
     } catch (err) {
       if (err instanceof ActionError && err.status === 401) return;
@@ -154,27 +171,38 @@ export default function KnownGuestsSettings() {
         </button>
       </form>
 
-      <div className="mt-4 overflow-x-auto rounded-md border">
+      {loadFailed && (
+        <div className="mt-4">
+          <ReadFailed
+            variant={guests ? 'warning' : 'inline'}
+            message={guests ? t('common:stateParts.error.refreshFailed') : t('knownGuestsSettings.errors.load')}
+            onRetry={fetchGuests}
+          />
+        </div>
+      )}
+
+      <div className="mt-4 rounded-md border">
+      <div className="overflow-x-auto">
         <table className="min-w-full divide-y">
           <thead className="bg-muted/40">
-            <tr className="text-left text-xs font-semibold uppercase tracking-wide text-muted-foreground">
-              <th className="px-4 py-3">{t('knownGuestsSettings.columns.macAddress')}</th>
-              <th className="px-4 py-3">{t('knownGuestsSettings.columns.label')}</th>
-              <th className="px-4 py-3">{t('knownGuestsSettings.columns.notes')}</th>
-              <th className="px-4 py-3 text-right">{t('common:labels.actions')}</th>
+            <tr className="text-left text-xs text-muted-foreground">
+              <SortableTh {...list.column('mac', t('knownGuestsSettings.columns.macAddress'))} className="px-4 py-3" />
+              <SortableTh {...list.column('label', t('knownGuestsSettings.columns.label'))} className="px-4 py-3" />
+              <SortableTh {...list.column('notes', t('knownGuestsSettings.columns.notes'))} className="px-4 py-3" />
+              <th className="sticky right-0 bg-muted px-4 py-3 text-right font-medium">{t('common:labels.actions')}</th>
             </tr>
           </thead>
           <tbody className="divide-y">
-            {loading ? (
-              <tr><td colSpan={4} className="px-4 py-6 text-center text-sm text-muted-foreground">{t('common:states.loading')}</td></tr>
+            {guests === null ? (
+              !loadFailed && <tr><td colSpan={4} className="px-4 py-6 text-center text-sm text-muted-foreground">{t('common:states.loading')}</td></tr>
             ) : guests.length === 0 ? (
               <tr><td colSpan={4} className="px-4 py-6 text-center text-sm text-muted-foreground">{t('knownGuestsSettings.empty')}</td></tr>
-            ) : guests.map(guest => (
+            ) : list.pageRows.map(guest => (
               <tr key={guest.id} className="hover:bg-muted/40" data-testid={`known-guests-row-${guest.macAddress}`}>
                 <td className="px-4 py-3 font-mono text-sm">{guest.macAddress}</td>
                 <td className="px-4 py-3 text-sm">{guest.label}</td>
-                <td className="px-4 py-3 text-sm text-muted-foreground">{guest.notes ?? '\u2014'}</td>
-                <td className="px-4 py-3 text-right">
+                <td className="px-4 py-3 text-sm text-muted-foreground">{guest.notes ?? <MissingValue reason="none" />}</td>
+                <td className="sticky right-0 bg-card px-4 py-3 text-right">
                   <button
                     type="button"
                     onClick={() => setPendingRemove(guest)}
@@ -189,6 +217,8 @@ export default function KnownGuestsSettings() {
             ))}
           </tbody>
         </table>
+      </div>
+      {list.pager && <ListPager {...list.pager} />}
       </div>
 
       <ConfirmDialog

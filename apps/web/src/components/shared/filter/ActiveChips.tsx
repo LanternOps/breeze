@@ -7,8 +7,9 @@ import { formatNumber } from '../../../lib/i18n/format';
 import { ConditionEditor } from './ConditionEditor';
 import { conditionIsReady } from './conditionIsReady';
 import { conditionText } from './conditionText';
+import { enterInValue } from '../../filters/enterKey';
 import { fieldAt, fieldForNew, type FieldLookup } from './fieldLookup';
-import { editRefusals, isAnyOf, isGroup, refusals, removeAt, replaceAt, withCondition } from './filterGroup';
+import { editRefusals, isAnyOf, isGroup, ownConditions, refusals, removeAt, replaceAt, withCondition } from './filterGroup';
 import type { PartId } from './partId';
 import type { ConditionEditorSlot, FilterSupports, PresetChip } from './types';
 
@@ -21,6 +22,8 @@ export interface ActiveChipsProps {
   filterKey: string;
   lookup: FieldLookup;
   supports?: FilterSupports;
+  /** What the list starts with: such a condition's chip says so. */
+  impliedConditions?: readonly FilterCondition[];
   /** A field just added whose condition has no value yet; drawn last, with its editor open. */
   draft: FilterCondition | null;
   presetChip?: PresetChip;
@@ -84,6 +87,8 @@ export function ActiveChips(props: ActiveChipsProps) {
   const refused = refusals(supports, filter);
   const reasons = [...new Set(refused.map((r) => r.reason))];
   const reasonsAt = (index: number) => [...new Set(refused.filter((r) => r.path[0] === index).map((r) => r.reason))];
+
+  const own = ownConditions(filter, props.impliedConditions);
 
   const remove = (index: number) => {
     if (!filter) return;
@@ -154,6 +159,7 @@ export function ActiveChips(props: ActiveChipsProps) {
                   {...shared}
                   filterKey={filterKey}
                   condition={entry}
+                  implied={!own.includes(entry)}
                   field={lookup.get(entry.field)}
                   label={labelFor?.(entry)}
                   editorField={(field, condition) => fieldAt(field, condition, filter, [index], supports)}
@@ -290,6 +296,8 @@ interface ConditionChipProps extends SharedChipProps {
   index?: number;
   filterKey: string;
   condition: FilterCondition;
+  /** The list starts with it. */
+  implied?: boolean;
   /** Undefined: a field this list does not know; the chip can only be removed. */
   field: FilterFieldDefinition | undefined;
   label?: string;
@@ -303,15 +311,17 @@ interface ConditionChipProps extends SharedChipProps {
   onDone(next: FilterCondition | null, byKeyboard: boolean): void;
 }
 
-function ConditionChip({ index, filterKey, condition, field, label, reason, reasonId, editorField, refusedWhy, valueFooter, startOpen = false, conditionEditor, onRemove, onDone, part, idOf }: ConditionChipProps) {
+function ConditionChip({ index, filterKey, condition, implied = false, field, label, reason, reasonId, editorField, refusedWhy, valueFooter, startOpen = false, conditionEditor, onRemove, onDone, part, idOf }: ConditionChipProps) {
   const { t } = useTranslation('common');
   const [open, setOpen] = useState(startOpen);
   const [openedOn, setOpenedOn] = useState(filterKey);
   if (open && openedOn !== filterKey) setOpen(false);
   const [edited, setEdited] = useState(condition);
   const [alignRight, setAlignRight] = useState(false);
+  const [atBottom, setAtBottom] = useState(false);
   const ref = useRef<HTMLSpanElement>(null);
   const editorRef = useRef<HTMLDivElement>(null);
+  const impliedId = useId();
 
   // One without a value yet is not refused, it is not ready.
   const ready = conditionIsReady(edited, field);
@@ -336,13 +346,18 @@ function ConditionChip({ index, filterKey, condition, field, label, reason, reas
   );
   useClickOutside(open, ref, () => close('outside'));
 
-  // Before paint: near the right edge of the window the editor opens to the left.
+  // Before paint: near the right edge of the window the editor opens to the left. Below `sm` it does not
+  // scroll with the page, so one that would end below the window is held at its lower edge.
   useIsomorphicLayoutEffect(() => {
+    setAtBottom(open && (editorRef.current?.getBoundingClientRect().bottom ?? 0) > window.innerHeight);
     if (!open || !ref.current) return;
     setAlignRight(ref.current.getBoundingClientRect().left + EDITOR_WIDTH > window.innerWidth);
   }, [open]);
   useEffect(() => {
-    if (open) editorRef.current?.querySelector<HTMLElement>('select, input')?.focus();
+    if (!open) return;
+    // A number or text field just added waits for its value, so typing goes there at once.
+    const box = startOpen ? editorRef.current?.querySelector<HTMLElement>('[data-single-value]') : null;
+    (box ?? editorRef.current?.querySelector<HTMLElement>('select, input'))?.focus();
   }, [open]);
 
   const text = field ? (label ?? conditionText(field, condition)) : t('filterBar.unknownField', { field: condition.field });
@@ -352,6 +367,11 @@ function ConditionChip({ index, filterKey, condition, field, label, reason, reas
   const editing = open && field ? editorField(field, edited) : null;
 
   const onKeyDown = (event: KeyboardEvent) => {
+    if (enterInValue(event)) {
+      // Unlike Apply on a field just added, it does not take away one that has no value yet.
+      if (mayApply) close('apply');
+      return;
+    }
     if (event.key !== 'Escape') return;
     event.preventDefault();
     event.stopPropagation();
@@ -360,7 +380,7 @@ function ConditionChip({ index, filterKey, condition, field, label, reason, reas
 
   return (
     <span ref={ref} className="relative inline-block max-w-full">
-      <span className={`${CHIP} max-w-full pr-1 ${toneOf(reason, applied)}`} title={reason ?? undefined}>
+      <span className={`${CHIP} max-w-full pr-1 ${implied && reason === null ? 'bg-muted' : toneOf(reason, applied)}`} title={reason ?? (implied ? t('filterBar.implied') : undefined)}>
         <RefusedMark reason={reason} />
         {field ? (
           <button
@@ -368,7 +388,7 @@ function ConditionChip({ index, filterKey, condition, field, label, reason, reas
             onClick={() => (open ? close('apply') : start())}
             aria-expanded={open}
             aria-haspopup="dialog"
-            aria-describedby={reason ? reasonId : undefined}
+            aria-describedby={[reason && reasonId, implied && impliedId].filter(Boolean).join(' ') || undefined}
             data-chip={index ?? 'draft'}
             data-applied={applied}
             data-testid={idOf(part)}
@@ -392,6 +412,7 @@ function ConditionChip({ index, filterKey, condition, field, label, reason, reas
         >
           <X className="h-3 w-3" aria-hidden="true" />
         </button>
+        {implied && <span id={impliedId} className="sr-only">{t('filterBar.implied')}</span>}
       </span>
       {editing && (
         <div
@@ -400,7 +421,7 @@ function ConditionChip({ index, filterKey, condition, field, label, reason, reas
           aria-label={editing.label}
           onKeyDown={onKeyDown}
           data-testid={idOf(`${part}-editor`)}
-          className={`absolute top-full z-30 mt-1 w-72 rounded-md border bg-popover p-3 shadow-lg max-sm:fixed max-sm:inset-x-4 max-sm:top-auto max-sm:w-auto ${alignRight ? 'right-0' : 'left-0'}`}
+          className={`absolute top-full z-30 mt-1 w-72 rounded-md border bg-popover p-3 shadow-lg max-sm:fixed max-sm:inset-x-4 max-sm:top-auto max-sm:w-auto ${atBottom ? 'max-sm:bottom-4' : ''} ${alignRight ? 'right-0' : 'left-0'}`}
         >
           <ConditionEditor
             field={editing}

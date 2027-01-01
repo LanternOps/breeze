@@ -1,5 +1,5 @@
 import '@/lib/i18n';
-import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 const { fetchWithAuth } = vi.hoisted(() => ({ fetchWithAuth: vi.fn() }));
@@ -105,7 +105,10 @@ describe('Recommendations', () => {
     serve(fetchWithAuth, routes);
     render(<RecommendationsPage />);
     await screen.findByTestId('recommendation-card-r1');
-    fireEvent.change(screen.getByRole('combobox', { name: 'Priority' }), { target: { value: 'low' } });
+    act(() => {
+      window.location.hash = '#priority=low';
+      window.dispatchEvent(new HashChangeEvent('hashchange'));
+    });
     expect(await screen.findByTestId('recommendations-no-match')).toBeInTheDocument();
     expect(screen.queryByTestId('recommendations-none')).toBeNull();
     fireEvent.click(screen.getByTestId('recommendations-no-match-clear-filters'));
@@ -137,7 +140,10 @@ describe('Recommendations', () => {
     serve(fetchWithAuth, routes);
     render(<RecommendationsPage />);
     await screen.findByTestId('recommendation-card-r1');
-    fireEvent.change(screen.getByRole('combobox', { name: 'Priority' }), { target: { value: 'low' } });
+    act(() => {
+      window.location.hash = '#priority=low';
+      window.dispatchEvent(new HashChangeEvent('hashchange'));
+    });
     expect(await screen.findByTestId('recommendations-error')).toBeInTheDocument();
     expect(screen.queryByTestId('recommendation-card-r1')).toBeNull();
   });

@@ -11,6 +11,7 @@ import { tightenLockTimeout } from '../db/lockTimeout';
 import { deviceCommands, devices } from '../db/schema';
 import { deviceRestorePointAttempts } from '../db/schema/deviceRestorePointAttempts';
 import type { DeliveryRefreshContext } from './commandDeliveryRefusal';
+import type { DevicePolicySetOpts } from './devicePolicySet';
 import { resolveSystemProtectionForDevice } from './featureConfigResolver';
 import { captureException } from './sentry';
 import { readInSystemContext } from './systemReadContext';
@@ -122,11 +123,14 @@ function buildAndRecord(
  * The decision alone: the block to stamp, or null. Writes nothing. In a held
  * system context it reads on that transaction; a caller holding a narrower one
  * must call it before that transaction takes locks (systemReadContext.ts).
+ * With `opts.policySet` (read for `system_protection`) it reads nothing.
  */
 export async function resolveRestorePointRequest(
   input: ResolveRestorePointRequestInput,
+  opts?: DevicePolicySetOpts,
 ): Promise<RestorePointRequestBlock | null> {
   if (!isWindowsOsType(input.osType)) return null;
+  if (opts?.policySet) return decideRestorePointBlock(input, opts);
   return readInSystemContext(() => decideRestorePointBlock(input));
 }
 
@@ -147,8 +151,9 @@ export async function recordRestorePointRequest(
 
 async function decideRestorePointBlock(
   input: ResolveRestorePointRequestInput,
+  opts?: DevicePolicySetOpts,
 ): Promise<RestorePointRequestBlock | null> {
-  const resolved = await resolveSystemProtectionForDevice(input.deviceId);
+  const resolved = await resolveSystemProtectionForDevice(input.deviceId, opts);
 
   // No policy anywhere, or a winning policy whose stored settings failed
   // the schema (the resolver already warned): behave exactly as before

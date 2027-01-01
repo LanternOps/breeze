@@ -1119,6 +1119,11 @@ function createDesktopWsHandlers(
         }
         const streamPrompt = streamPromptDecision.prompt;
 
+        // The policy's wallpaper choice rides this start too.
+        const { blankWallpaper } = await withSystemDbAccessContext(() =>
+          resolveDesktopSessionPolicy(device.id)
+        );
+
         // Update only a still-open row, under the same row-locked start-intent
         // commit the WebRTC paths use. A prior owner may have made
         // the row terminal after validation but before this exact lease was
@@ -1211,6 +1216,7 @@ function createDesktopWsHandlers(
             quality: 60,
             scaleFactor: 1.0,
             maxFps: 15,
+            blankWallpaper,
             revocationLease: streamLease.lease,
             ...(streamPrompt ? { prompt: streamPrompt } : {})
           }
@@ -1725,6 +1731,13 @@ function createDesktopInputQueue(
         message: reason === 'paused'
           ? 'The remote device cannot be reached at the moment. Some input was not delivered.'
           : 'Input is arriving faster than it can be sent to the remote device. Some of it was not delivered.',
+      });
+    },
+    onLateClick: () => {
+      tellViewer({
+        type: 'notice',
+        code: 'INPUT_CLICK_LATE',
+        message: 'A click waited too long to be sent to the remote device and was skipped.',
       });
     },
     onError: (error) => {
@@ -2420,6 +2433,7 @@ export function createDesktopWsRoutes(
             iceServers: icePlan.iceServers,
             ...(icePlan.relayOnly ? { relayOnly: true } : {}),
             clipboard: desktopPolicy.clipboard,
+            blankWallpaper: desktopPolicy.blankWallpaper,
             idleTimeoutMinutes: desktopPolicy.idleTimeoutMinutes,
             maxSessionDurationHours: desktopPolicy.maxSessionDurationHours,
             revocationLease: offerLease.lease,

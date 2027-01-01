@@ -256,6 +256,22 @@ describe('a destination that does not take the events', () => {
     expect(delivered()).toEqual(names(2));
   });
 
+  it('an error text with line breaks stays one line in the log', async () => {
+    await start(10);
+    await store(names(2));
+    sink.during = () => Promise.reject(new Error('refused\r\n[logForwarding] a second line'));
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    try {
+      expect(await forwardOrganization(f.orgId)).toMatchObject({ outcome: 'failed' });
+      const lines = warn.mock.calls.map((call) => String(call[0])).filter((line) => line.includes('not forwarded'));
+      expect(lines).toHaveLength(1);
+      expect(lines[0]).toContain('a second line');
+      expect(lines[0]).not.toMatch(/[\r\n]/);
+    } finally {
+      warn.mockRestore();
+    }
+  });
+
   it.each([400, 413])('one event it cannot take (%s) does not hold up the others', async (status) => {
     await start(10);
     await store([...names(300), 'poison', ...names(300, 'z')]);

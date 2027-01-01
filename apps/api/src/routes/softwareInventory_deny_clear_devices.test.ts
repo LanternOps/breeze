@@ -35,6 +35,7 @@ vi.mock('../db/schema', () => ({
     id: 'devices.id',
     orgId: 'devices.orgId',
   },
+  deviceSoftwareInventoryState: { deviceId: 'deviceSoftwareInventoryState.deviceId', confirmedAt: 'deviceSoftwareInventoryState.confirmedAt' },
   softwareInventory: {
     deviceId: 'softwareInventory.deviceId',
     name: 'softwareInventory.name',
@@ -191,17 +192,19 @@ function mockSelectFromInnerJoinWhere(rows: any[]) {
 }
 
 /**
- * Mock helper: db.select().from().innerJoin().where().orderBy().limit().offset()
+ * Mock helper: db.select().from().innerJoin().leftJoin().where().orderBy().limit().offset()
  * Used by: /:name/devices data query
  */
 function mockSelectFromInnerJoinWhereOrderByLimitOffset(rows: any[]) {
   vi.mocked(db.select).mockReturnValueOnce({
     from: vi.fn().mockReturnValue({
       innerJoin: vi.fn().mockReturnValue({
-        where: vi.fn().mockReturnValue({
-          orderBy: vi.fn().mockReturnValue({
-            limit: vi.fn().mockReturnValue({
-              offset: vi.fn().mockResolvedValue(rows),
+        leftJoin: vi.fn().mockReturnValue({
+          where: vi.fn().mockReturnValue({
+            orderBy: vi.fn().mockReturnValue({
+              limit: vi.fn().mockReturnValue({
+                offset: vi.fn().mockResolvedValue(rows),
+              }),
             }),
           }),
         }),
@@ -309,7 +312,7 @@ describe('software inventory routes', () => {
       // Site-ceiling gate contract §3/finding 2.
       const denySetArg = (denySetSpy.mock.calls as any[])[0][0];
       expect(denySetArg.approvalGeneration).toBeDefined();
-      expect(denySetArg.rules.software).toEqual([{ name: 'BadApp' }, { name: 'AnotherBadApp' }]);
+      expect(denySetArg.rules.software).toEqual([{ name: 'BadApp' }, { name: 'AnotherBadApp', since: expect.any(String) }]);
     });
 
     it('deny keeps its response shape and takes the title off the Default Allowlist', async () => {
@@ -341,7 +344,7 @@ describe('software inventory routes', () => {
       const allowRules = (allowSetSpy.mock.calls as any[])[0][0].rules;
       expect(allowRules.software).toEqual([{ name: 'Firefox' }]);
       const blockRules = (blockSetSpy.mock.calls as any[])[0][0].rules;
-      expect(blockRules.software).toEqual([{ name: 'BadApp' }, { name: 'Chrome', vendor: 'Google' }]);
+      expect(blockRules.software).toEqual([{ name: 'BadApp' }, { name: 'Chrome', vendor: 'Google', since: expect.any(String) }]);
     });
 
     it('rejects missing softwareName', async () => {

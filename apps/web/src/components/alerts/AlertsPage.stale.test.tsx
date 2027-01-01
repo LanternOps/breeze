@@ -4,7 +4,7 @@ import { fireEvent, render, screen, waitFor, within } from '@testing-library/rea
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import AlertsPage from './AlertsPage';
-import { parseAlertsHash } from './alertsHash';
+import { encodeAlertsHash, parseAlertsHash } from './alertsHash';
 import { fetchWithAuth } from '../../stores/auth';
 
 const showToast = vi.fn();
@@ -130,6 +130,20 @@ describe('AlertsPage: alerts of offline devices', () => {
     await waitFor(() => expect(listCalls().at(-1)!.has('stale')).toBe(false));
   });
 
+  it('a press on the count replaces a status that hides them, and leaves the open ones when it is undone', async () => {
+    window.location.hash = encodeAlertsHash({ status: ['resolved'] });
+    render(<AlertsPage />);
+    const count = await screen.findByTestId('alerts-summary-stale');
+    await waitFor(() => expect(listCalls().at(-1)!.get('status')).toBe('resolved'));
+    fireEvent.click(count);
+    await waitFor(() => expect(listCalls().at(-1)!.get('stale')).toBe('true'));
+    expect(listCalls().at(-1)!.get('status')).toBe('active,acknowledged');
+    expect(screen.getByTestId('alerts-summary-stale')).toHaveAttribute('aria-pressed', 'true');
+    fireEvent.click(screen.getByTestId('alerts-summary-stale'));
+    await waitFor(() => expect(listCalls().at(-1)!.has('stale')).toBe(false));
+    expect(listCalls().at(-1)!.get('status')).toBe('active,acknowledged');
+  });
+
   it.each([['none', { stale: 0 }], ['a server that does not count them', { stale: undefined }]])('the strip shows no count for %s', async (_, over) => {
     summary = { ...summary, ...over };
     render(<AlertsPage />);
@@ -190,5 +204,44 @@ describe('AlertsPage: alerts of offline devices', () => {
     await chooseResolve(2, 3);
     fireEvent.click(await screen.findByTestId('bulk-confirm'));
     await waitFor(() => expect(bulkBodies()).toEqual([{ action: 'resolve', alertIds: [make(2).id, make(3).id] }]));
+  });
+
+  it('an alert whose device came back after it was chosen is still sent: the server leaves it open and says so', async () => {
+    rows = [make(1, offline), make(3, offline)];
+    render(<AlertsPage />);
+    await filterStale();
+    await chooseResolve(1, 3);
+    rows = [make(1, offline), make(3)];
+    onBulk = () => json({ updated: 1, skipped: 1, failed: 0, failedIds: [], notStaleIds: [make(3).id] });
+    fireEvent.click(await screen.findByTestId('bulk-confirm'));
+    await waitFor(() => expect(bulkBodies()).toEqual([{ action: 'resolve', alertIds: [make(1).id, make(3).id], onlyIfStale: true }]));
+    await waitFor(() => expect(showToast).toHaveBeenCalledWith(expect.objectContaining({ message: '1 alert resolved (1 left open because the device is no longer offline)' })));
+  });
+
+  it('"Select all matching" reads only the alerts of offline devices, and resolves them only while they are offline', async () => {
+    const many = [make(1, offline), ...Array.from({ length: 29 }, (_, i) => ({ ...make(1, offline), id: `5d4c3b2a-1111-4222-8333-4444555577${String(i).padStart(2, '0')}` })), make(2)];
+    const answer = fetchMock.getMockImplementation()!;
+    fetchMock.mockImplementation(async (input, init) => {
+      const url = String(input);
+      if (!url.startsWith('/alerts?')) return answer(input, init);
+      const params = new URLSearchParams(url.slice(8));
+      const found = many.filter((r) => params.get('stale') !== 'true' || r.stale);
+      const [page, limit] = [Number(params.get('page')), Number(params.get('limit'))];
+      return json({ data: found.slice((page - 1) * limit, page * limit), pagination: { total: found.length } });
+    });
+    window.location.hash = '#size=25';
+    render(<AlertsPage />);
+    await row(1);
+    fireEvent.click(await screen.findByTestId('alert-filter-quick-stale'));
+    fireEvent.click(await screen.findByRole('checkbox', { name: /select all/i }));
+    fireEvent.click(await screen.findByRole('button', { name: 'Select all 30 matching' }));
+    await screen.findByText('30 selected');
+    fireEvent.click(screen.getByRole('button', { name: /Bulk/ }));
+    fireEvent.click(screen.getByRole('menuitem', { name: 'Resolve' }));
+    expect(await screen.findByTestId('bulk-stale-note')).toBeInTheDocument();
+    fireEvent.click(screen.getByTestId('bulk-confirm'));
+    await waitFor(() => expect(bulkBodies()).toEqual([
+      { action: 'resolve', alertIds: many.filter((r) => r.stale).map((r) => r.id), onlyIfStale: true },
+    ]));
   });
 });

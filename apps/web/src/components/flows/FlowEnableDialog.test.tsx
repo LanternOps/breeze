@@ -6,6 +6,11 @@ import userEvent from '@testing-library/user-event';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 const api = vi.hoisted(() => ({ enableFlow: vi.fn() }));
+const lookup = vi.hoisted(() => ({ scripts: new Map<string, string>() }));
+vi.mock('./useFlowStepNames', () => ({
+  SCRIPT_TOOLS: new Set(['run_script_on_targets', 'run_script']),
+  useFlowStepNames: () => ({ scripts: lookup.scripts, channels: new Map(), scriptsRead: true }),
+}));
 vi.mock('./api', () => api);
 vi.mock('../../stores/auth', () => ({ fetchWithAuth: vi.fn() }));
 
@@ -443,8 +448,67 @@ describe('FlowEnableDialog — a document with several triggers (#13824)', () =>
     expect(screen.queryByTestId('flow-enable-webhook-no-preapproval')).not.toBeInTheDocument();
   });
 
+  it('opens for a flow with an unknown kind, does not take it for a webhook flow, and shows the refusal', async () => {
+    const user = userEvent.setup();
+    api.enableFlow.mockRejectedValueOnce(
+      new ActionError('x', 422, undefined, {
+        error: 'invalid',
+        validation: { valid: false, issues: [{ code: 'schema', severity: 'error', message: 'Invalid discriminator value', pointer: '/triggers/0/kind' }] },
+      }),
+    );
+    render(<FlowEnableDialog open flow={withTriggers('once')} validation={validation} onClose={vi.fn()} onEnabled={vi.fn()} />);
+    expect(screen.queryByTestId('flow-enable-webhook-no-preapproval')).not.toBeInTheDocument();
+    expect(screen.queryByTestId('flow-enable-event-scope')).not.toBeInTheDocument();
+    expect(screen.getByTestId('flow-enable-preapprove-run_a')).toBeEnabled();
+    await user.click(screen.getByTestId('flow-enable-confirm'));
+    expect((await screen.findByTestId('flow-enable-validation')).querySelectorAll('li')).toHaveLength(1);
+  });
+
+  it('is not a webhook-only flow when an unknown kind stands beside the webhook', () => {
+    render(<FlowEnableDialog open flow={withTriggers('webhook', 'once')} validation={validation} onClose={vi.fn()} onEnabled={vi.fn()} />);
+    expect(screen.queryByTestId('flow-enable-webhook-no-preapproval')).not.toBeInTheDocument();
+  });
+
   it('offers none when the webhook is the only trigger', () => {
     render(<FlowEnableDialog open flow={withTriggers('webhook')} validation={validation} onClose={vi.fn()} onEnabled={vi.fn()} />);
     expect(screen.getByTestId('flow-enable-webhook-no-preapproval')).toBeInTheDocument();
+  });
+});
+
+describe('FlowEnableDialog height', () => {
+  it('scrolls inside the window, so a long step list cannot push the buttons out of reach', () => {
+    setup();
+    const panel = screen.getByRole('dialog');
+    expect(panel).toHaveClass('max-h-[calc(100vh-4rem)]', 'overflow-y-auto');
+  });
+});
+
+describe('FlowEnableDialog script names', () => {
+  const withScripts = (trigger: 'schedule' | 'webhook') => {
+    const f = flow(trigger) as unknown as { definition: { steps: unknown[] } };
+    f.definition.steps = [
+      { id: 'run_a', tool: 'run_script', input: { scriptId: 's1' } },
+      { id: 'fleet_a', tool: 'run_script_on_targets', input: { scriptId: 's2' } },
+    ];
+    return f as never;
+  };
+
+  beforeEach(() => {
+    lookup.scripts = new Map([['s1', 'Disable Windows Recall'], ['s2', 'Install a module']]);
+  });
+
+  it.each(['schedule', 'webhook'] as const)('names the script of each script step (%s)', (trigger) => {
+    setup(withScripts(trigger));
+    expect(within(screen.getByTestId('flow-enable-step-run_a')).getByText('Disable Windows Recall')).toBeInTheDocument();
+    expect(within(screen.getByTestId('flow-enable-step-fleet_a')).getByText('Install a module')).toBeInTheDocument();
+  });
+
+  it('keeps the step id and tool when the script name is not known', () => {
+    lookup.scripts = new Map();
+    setup(withScripts('schedule'));
+    const step = screen.getByTestId('flow-enable-step-run_a');
+    expect(step).toHaveTextContent('run_a');
+    expect(step).toHaveTextContent('run_script');
+    expect(step).not.toHaveTextContent('Disable Windows Recall');
   });
 });

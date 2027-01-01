@@ -91,6 +91,30 @@ describe('HelperTab', () => {
     expect(checkboxes.every((c) => !c.disabled)).toBe(true);
   });
 
+  // #13137: a stored off wins over a broader policy, and branding is the only part that inherits.
+  it('says what Deploy off does, and only while it is off', () => {
+    const { unmount } = render(<HelperTab {...baseProps} existingLink={helperLink(false)} />);
+    expect(screen.getByTestId('helper-deploy-off-note').textContent).toMatch(/even where a parent or broader policy deploys it/);
+    fireEvent.click(screen.getByTestId('helper-deploy'));
+    expect(screen.queryByTestId('helper-deploy-off-note')).toBeNull();
+    unmount();
+    render(<HelperTab {...baseProps} parentLink={helperLink(false)} />);
+    expect(screen.getByTestId('helper-deploy-off-note')).toBeTruthy();
+  });
+
+  it('warns about Endpoint messaging while Deploy is off, and still lets it be turned off', () => {
+    render(<HelperTab {...baseProps} existingLink={{ ...helperLink(false), inlineSettings: { enabled: false, endpointMessaging: { enabled: true } } }} />);
+    expect(screen.getByTestId('helper-messaging-note').textContent).toMatch(/Start chat does not work/);
+    fireEvent.click(screen.getByTestId('helper-endpoint-messaging'));
+    expect(screen.queryByTestId('helper-messaging-note')).toBeNull();
+  });
+
+  it('has no messaging warning while Deploy is on, and says that only branding inherits', () => {
+    render(<HelperTab {...baseProps} existingLink={{ ...helperLink(true), inlineSettings: { enabled: true, endpointMessaging: { enabled: true } } }} />);
+    expect(screen.queryByTestId('helper-messaging-note')).toBeNull();
+    expect(screen.getByTestId('helper-branding').textContent).toMatch(/Only branding inherits field by field/);
+  });
+
   it('has no tray-icon toggle — the tray icon is always shown (#8138)', () => {
     render(<HelperTab {...baseProps} existingLink={helperLink(true)} />);
     expect(screen.queryByTestId('helper-show-tray-icon')).toBeNull();

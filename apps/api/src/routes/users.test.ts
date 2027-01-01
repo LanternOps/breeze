@@ -167,6 +167,7 @@ vi.mock('../db', () => ({
 
 vi.mock('../db/schema', () => ({
   users: {},
+  emailVerificationTokens: {},
   userPasskeys: {
     id: { __column: 'user_passkeys.id' },
     userId: { __column: 'user_passkeys.user_id' },
@@ -1936,6 +1937,50 @@ describe('user routes', () => {
       expect(JSON.stringify(body)).not.toContain('argon2id');
     });
 
+    describe('pending email change', () => {
+      const requestedAt = new Date('2026-12-01T10:00:00Z');
+      // The account row, the partner row, then the lookup of the open link.
+      const mockReads = (row: Record<string, unknown>, openLinks: unknown[]) => {
+        const joined = vi.fn();
+        vi.mocked(db.select).mockReturnValue({
+          from: vi.fn().mockReturnValue({
+            where: vi.fn().mockReturnValue({ limit: vi.fn().mockResolvedValue([row]) }),
+            innerJoin: joined.mockReturnValue({
+              where: vi.fn().mockReturnValue({ limit: vi.fn().mockResolvedValue(openLinks) })
+            })
+          })
+        } as any);
+        return joined;
+      };
+      const readMe = async () => {
+        const res = await app.request('/users/me', { headers: { Authorization: 'Bearer token' } });
+        expect(res.status).toBe(200);
+        return await res.json() as Record<string, unknown>;
+      };
+
+      it('answers the address that waits for its link, and since when', async () => {
+        mockReads(meRow({ pendingEmail: 'new@example.com', pendingEmailRequestedAt: requestedAt }), [{ id: 'link-1' }]);
+        expect(await readMe()).toMatchObject({
+          email: 'admin@example.com',
+          pendingEmail: 'new@example.com',
+          pendingEmailRequestedAt: requestedAt.toISOString()
+        });
+      });
+
+      it('answers null for both when the link can no longer be opened', async () => {
+        mockReads(meRow({ pendingEmail: 'new@example.com', pendingEmailRequestedAt: requestedAt }), []);
+        const body = await readMe();
+        expect(body).toMatchObject({ pendingEmail: null, pendingEmailRequestedAt: null });
+        expect(JSON.stringify(body)).not.toContain('new@example.com');
+      });
+
+      it('answers null for both, without looking for a link, when nothing is pending', async () => {
+        const joined = mockReads(meRow({ pendingEmail: null, pendingEmailRequestedAt: null }), []);
+        expect(await readMe()).toMatchObject({ pendingEmail: null, pendingEmailRequestedAt: null });
+        expect(joined).not.toHaveBeenCalled();
+      });
+    });
+
     // #11621: the list /me returns must be resolved exactly as requirePermission
     // resolves it, or the web gates a control (Connect Desktop) differently from
     // the route behind it. requirePermission passes the token scope, which is
@@ -2086,6 +2131,64 @@ describe('user routes', () => {
       });
       expect(eq).toHaveBeenCalledWith({ __column: 'partners.id' }, 'partner-123');
       expect(eq).not.toHaveBeenCalledWith({ __column: 'partners.id' }, 'other-partner');
+    });
+
+    // The web learns the partner's Service Management mode from here for
+    // organization users: GET /orgs/partners/me is for partner users.
+    describe('serviceManagementMode', () => {
+      const selectAnswer = (rows: unknown[]) => ({
+        from: vi.fn().mockReturnValue({
+          where: vi.fn().mockReturnValue({ limit: vi.fn().mockResolvedValue(rows) }),
+        }),
+      }) as any;
+      const as = (shape: Record<string, unknown>) =>
+        vi.mocked(authMiddleware).mockImplementation((c: any, next: any) => {
+          c.set('auth', { ...shape, user: { id: 'user-123', email: 'admin@example.com' } });
+          return next();
+        });
+      const readMe = async (partnerRow: Record<string, unknown> | null, query = '') => {
+        vi.mocked(db.select).mockReset()
+          .mockReturnValueOnce(selectAnswer([meRow()]))
+          .mockReturnValue(selectAnswer(partnerRow ? [partnerRow] : []));
+        const res = await app.request(`/users/me${query}`, { headers: { Authorization: 'Bearer token' } });
+        expect(res.status).toBe(200);
+        return await res.json() as Record<string, unknown>;
+      };
+
+      it.each(['native', 'external', 'off'])('answers %s to an organization user', async (mode) => {
+        as({ scope: 'organization', partnerId: 'partner-123', orgId: 'org-9' });
+        expect((await readMe({ serviceManagementMode: mode })).serviceManagementMode).toBe(mode);
+      });
+
+      it('answers it to a partner user too', async () => {
+        expect((await readMe({ serviceManagementMode: 'off' })).serviceManagementMode).toBe('off');
+      });
+
+      it.each([
+        ['a value it does not know', { serviceManagementMode: 'brand_new' }],
+        ['no partner row', null],
+      ])('answers native for %s', async (_case, row) => {
+        as({ scope: 'organization', partnerId: 'partner-123', orgId: 'org-9' });
+        expect((await readMe(row)).serviceManagementMode).toBe('native');
+      });
+
+      it('takes the partner from the session, never from the request, and answers nothing else of it', async () => {
+        as({ scope: 'organization', partnerId: 'partner-123', orgId: 'org-9' });
+        vi.mocked(eq).mockClear();
+        const body = await readMe(
+          { serviceManagementMode: 'off', serviceManagementPsaConnectionId: 'conn-1', name: 'Acme MSP' },
+          '?partnerId=other-partner',
+        );
+        expect(body.serviceManagementMode).toBe('off');
+        expect(vi.mocked(eq).mock.calls.flat()).toContain('partner-123');
+        expect(vi.mocked(eq).mock.calls.flat()).not.toContain('other-partner');
+        expect(JSON.stringify(body)).not.toMatch(/conn-1|Acme MSP/);
+      });
+
+      it('leaves the field out for a session without a partner', async () => {
+        as({ scope: 'system', partnerId: null, orgId: null });
+        expect(await readMe({ serviceManagementMode: 'off' })).not.toHaveProperty('serviceManagementMode');
+      });
     });
 
     it.each([
@@ -3071,7 +3174,8 @@ describe('user routes', () => {
       try {
         const res = await patchMe({ email: 'new@example.com', currentPassword: 'pw' });
         expect(res.status).toBe(200);
-        expect((await res.json()).pendingEmail).toBe('new@example.com');
+        // The change is recorded, and the answer does not claim that a mail left.
+        expect(await res.json()).toMatchObject({ pendingEmail: 'new@example.com', verificationSent: false });
         expect(sendVerificationEmailMock).not.toHaveBeenCalled();
         expect(sendEmailChangedMock).not.toHaveBeenCalled();
         expect(warnSpy).toHaveBeenCalledWith(
@@ -3079,6 +3183,38 @@ describe('user routes', () => {
         );
       } finally {
         warnSpy.mockRestore();
+      }
+    });
+
+    it('says verificationSent false when the mail to the NEW address was refused, still 200 and pending', async () => {
+      orgScopeAuth();
+      mockSelf({ email: 'old@example.com', passwordHash: 'hash' });
+      mockUpdate(updatedRow());
+      sendVerificationEmailMock.mockRejectedValueOnce(new Error('smtp down'));
+      const errorSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+      try {
+        const res = await patchMe({ email: 'new@example.com', currentPassword: 'pw' });
+        expect(res.status).toBe(200);
+        expect(await res.json()).toMatchObject({ pendingEmail: 'new@example.com', verificationSent: false });
+        // The old address is still told.
+        expect(sendEmailChangedMock).toHaveBeenCalledTimes(1);
+      } finally {
+        errorSpy.mockRestore();
+      }
+    });
+
+    it('says verificationSent true when only the notice to the OLD address failed', async () => {
+      orgScopeAuth();
+      mockSelf({ email: 'old@example.com', passwordHash: 'hash' });
+      mockUpdate(updatedRow());
+      sendEmailChangedMock.mockRejectedValueOnce(new Error('mailbox full'));
+      const errorSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+      try {
+        const res = await patchMe({ email: 'new@example.com', currentPassword: 'pw' });
+        expect(res.status).toBe(200);
+        expect((await res.json()).verificationSent).toBe(true);
+      } finally {
+        errorSpy.mockRestore();
       }
     });
 

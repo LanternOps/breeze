@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
+import { useLive } from '../../hooks/useLive';
 import { fetchWithAuth } from '../../stores/auth';
 import { ActionError, runAction } from '../../lib/runAction';
 import { showToast } from '../shared/Toast';
@@ -20,7 +21,9 @@ export default function NetworkCheckConversionBanner({ orgId, onConverted }: { o
   const generation = useRef(0);
   const acting = useRef(false);
 
+  const live = useLive();
   const load = useCallback(async () => {
+    if (!live.current) return;
     const current = ++generation.current;
     setError(false);
     setPreview(null);
@@ -32,7 +35,7 @@ export default function NetworkCheckConversionBanner({ orgId, onConverted }: { o
     } catch {
       if (current === generation.current) setError(true);
     }
-  }, [orgId]);
+  }, [orgId, live]);
   useEffect(() => {
     setOpen(false);
     void load();

@@ -198,6 +198,7 @@ describe('isSelfManagedDbContextRoute', () => {
 
     // LLM provider catalog fidelity verification — runs a full tool-use
     // round-trip against the provider AND spawns an Agent SDK subprocess.
+    ['GET', '/api/v1/admin/tenant-export/11111111-1111-4111-8111-111111111111'],
     ['POST', '/api/v1/admin/llm-provider-catalog/revisions/rev-1/verify'],
     ['POST', '/api/v1/admin/llm-provider-catalog/revisions/rev-1/verify/'],
     ['post', '/api/v1/admin/llm-provider-catalog/revisions/rev-1/verify'],
@@ -290,6 +291,9 @@ describe('isSelfManagedDbContextRoute', () => {
     // connection idle-in-transaction for up to 200 jobs.
     ['POST', '/api/v1/backup/jobs/bulk'],
     ['POST', '/api/v1/backup/jobs/bulk/'],
+    // #14784 — the stop leaves for the device after the cancel has committed.
+    ['POST', '/api/v1/backup/jobs/job-1/cancel'],
+    ['POST', '/api/v1/backup/jobs/job-1/cancel/'],
     // On-demand MSSQL / Hyper-V backups create a backup_jobs row and dispatch
     // a backup write whose write session is minted at delivery, on another
     // connection, only for a job that connection can see — so the row must
@@ -320,7 +324,6 @@ describe('isSelfManagedDbContextRoute', () => {
     ['POST', '/api/v1/patches/scan', 'scan keeps the ambient tx'],
     ['POST', '/api/v1/devices/device-1/patches/install', 'the device install keeps the ambient tx'],
     ['GET', '/api/v1/backup/jobs/run-all/preview', 'read-only preview keeps the ambient tx'],
-    ['POST', '/api/v1/backup/jobs/job-1/cancel', 'cancel enqueues nothing'],
     ['GET', '/api/v1/backup/jobs/bulk', 'only the POST is the bulk cancel'],
     ['POST', '/api/v1/backup/jobs/bulk/extra', 'deeper path is not the bulk route'],
     ['POST', '/api/v1/backup/jobs/run/device-1/extra', 'deeper path is not the run route'],
@@ -525,6 +528,7 @@ describe('isSelfManagedDbContextRoute', () => {
     ['POST', '/api/v1/devices/bulk/permanent-delete', 'bulk purge only enqueues; the worker does the work'],
 
     // The other catalog mutations are DB-only and MUST keep the ambient tx.
+    ['POST', '/api/v1/admin/tenant-export/11111111-1111-4111-8111-111111111111', 'the export is GET-only'],
     ['GET', '/api/v1/admin/llm-provider-catalog', 'catalog listing is DB-only'],
     ['POST', '/api/v1/admin/llm-provider-catalog/entry-1/activate', 'activation is DB-only'],
     ['GET', '/api/v1/admin/llm-provider-catalog/entry-1/revisions', 'revision create is POST-only'],

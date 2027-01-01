@@ -26,7 +26,7 @@ vi.mock('../../stores/orgStore', () => ({
 vi.mock('../../lib/navigation', () => ({ navigateTo: vi.fn(async () => 'soft') }));
 vi.mock('../shared/Toast', () => ({ showToast: vi.fn() }));
 vi.mock('./DiscoveryJobList', () => ({ default: () => null }));
-vi.mock('./DiscoveredAssetList', () => ({ default: () => null, mapAsset: vi.fn(), toDetail: vi.fn() }));
+vi.mock('./DiscoveryAssetsTab', () => ({ default: () => null }));
 vi.mock('./NetworkTopologyMap', () => ({ default: () => null }));
 vi.mock('../topology/TopologyEntry', () => ({ default: () => null }));
 vi.mock('./NetworkChangesPanel', () => ({ default: () => null }));

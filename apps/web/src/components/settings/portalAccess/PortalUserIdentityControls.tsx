@@ -121,6 +121,11 @@ export function DisabledIdentityBadge({
   );
 }
 
+/** Why a question that is still open was not carried out. */
+export function QuestionError({ message }: { message: string }) {
+  return <p role="alert" className="text-sm text-destructive [&:not(:first-child)]:mt-3">{message}</p>;
+}
+
 /**
  * Restore (D9): clears every blocker. With "Also re-enable the account" the
  * account is reactivated too. Checked by default only when the directory
@@ -130,11 +135,14 @@ export function DisabledIdentityBadge({
 export function RestoreIdentityDialog({
   target,
   busy,
+  error,
   onCancel,
   onConfirm,
 }: {
   target: IdentityTarget | null;
   busy: boolean;
+  /** Why the last try failed. */
+  error: string | null;
   onCancel: () => void;
   onConfirm: (choice: RestoreChoice) => void;
 }) {
@@ -199,6 +207,7 @@ export function RestoreIdentityDialog({
           <span>{t('portalDirectory.restore.confirmMsp')}</span>
         </label>
       )}
+      {error === null ? null : <QuestionError message={error} />}
     </ConfirmDialog>
   );
 }
@@ -207,11 +216,14 @@ export function RestoreIdentityDialog({
 export function RemoveIdentityDialog({
   target,
   busy,
+  error,
   onCancel,
   onConfirm,
 }: {
   target: IdentityTarget | null;
   busy: boolean;
+  /** Why the last try failed. */
+  error: string | null;
   onCancel: () => void;
   onConfirm: () => void;
 }) {
@@ -233,6 +245,8 @@ export function RemoveIdentityDialog({
       isLoading={busy}
       confirmTestId="portal-user-identity-remove-confirm"
       dialogTestId="portal-user-identity-remove-dialog"
-    />
+    >
+      {error === null ? null : <QuestionError message={error} />}
+    </ConfirmDialog>
   );
 }

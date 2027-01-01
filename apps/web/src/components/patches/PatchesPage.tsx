@@ -52,6 +52,7 @@ import {
 import { titlesApart } from './patchTellApart';
 import { usePatchCatalog, usePatchListView, type PatchDecision, type TickedPatch } from './usePatchCatalog';
 import { usePatchListLinks } from './usePatchListLinks';
+import RingWithoutPolicyNote from './RingWithoutPolicyNote';
 
 type TabKey = PatchesTab;
 
@@ -835,7 +836,7 @@ export default function PatchesPage() {
             }),
           }),
         errorFallback: isEditing ? t('patchesPage.errors.updateRing') : t('patchesPage.errors.createRing'),
-        successMessage: isEditing ? t('patchesPage.toast.ringSaved') : t('patchesPage.toast.ringCreated'),
+        successMessage: isEditing ? t('patchesPage.toast.ringSaved') : t('patchesPage.toast.ringCreatedNoPolicy'),
         onUnauthorized: () => void navigateTo('/login', { replace: true }),
       });
     } catch (err) {
@@ -1125,6 +1126,7 @@ export default function PatchesPage() {
               className="mt-4 rounded-md border border-border bg-muted/40 px-4 py-2 text-sm text-muted-foreground"
             >
               {t('patchesPage.emptyRingSeverityNotice')}
+              {rings.find((r) => r.id === selectedRingId)?.usedByPolicy === false && <RingWithoutPolicyNote className="mt-1" />}
             </div>
           )}
           <PatchList
