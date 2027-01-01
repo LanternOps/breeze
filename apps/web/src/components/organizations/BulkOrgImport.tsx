@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react';
+import { useMemo, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import '@/lib/i18n';
 import { fetchWithAuth } from '../../stores/auth';
@@ -100,6 +100,8 @@ export default function BulkOrgImport({ onImported, onUnauthorized, onClose }: P
   const [selected, setSelected] = useState<Set<number>>(new Set());
   const [mode, setMode] = useState<'skip' | 'update'>('skip');
   const [previewing, setPreviewing] = useState(false);
+  /** Another file or column makes the preview under way worthless. */
+  const previewSeq = useRef(0);
   const [importing, setImporting] = useState(false);
   const [failures, setFailures] = useState<OrgImportSummary['errors']>([]);
   const [lastSummary, setLastSummary] = useState<string | null>(null);
@@ -144,6 +146,7 @@ export default function BulkOrgImport({ onImported, onUnauthorized, onClose }: P
 
   function loadFile(text: string, file: File) {
     const parsed = parseCsv(text);
+    previewSeq.current += 1;
     setFileName(file.name);
     setCsv(parsed);
     setMapping(guessMapping(parsed.headers));
@@ -154,6 +157,7 @@ export default function BulkOrgImport({ onImported, onUnauthorized, onClose }: P
   }
 
   async function preview() {
+    const seq = ++previewSeq.current;
     setPreviewing(true);
     setFailures([]);
     setLastSummary(null);
@@ -167,6 +171,7 @@ export default function BulkOrgImport({ onImported, onUnauthorized, onClose }: P
         errorFallback: t('bulkOrgImport.errors.previewFailed'),
         onUnauthorized,
       });
+      if (seq !== previewSeq.current) return;
       setPreviewRows(res.rows);
       // create + link-match preselected; name-match must be ticked
       // deliberately; matched-soft-deleted selection IS the reactivate opt-in;
@@ -270,7 +275,6 @@ export default function BulkOrgImport({ onImported, onUnauthorized, onClose }: P
         hint={t('bulkOrgImport.dropzoneHint')}
         fileName={fileName}
         onText={loadFile}
-        // What is under way belongs to the file on screen.
         disabled={previewing || importing}
         testIdPrefix="bulk-org-import"
       />
@@ -294,6 +298,7 @@ export default function BulkOrgImport({ onImported, onUnauthorized, onClose }: P
                   onChange={(e) => {
                     const value = e.target.value || undefined;
                     setMapping((prev) => ({ ...prev, [field]: value }));
+                    previewSeq.current += 1;
                     setPreviewRows(null);
                     setSelected(new Set());
                   }}

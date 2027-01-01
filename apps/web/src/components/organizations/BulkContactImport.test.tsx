@@ -596,3 +596,34 @@ describe('BulkContactImport partly done', () => {
     await waitFor(() => expect(showToastMock).toHaveBeenCalledWith({ type: 'warning', message: '1 added, 1 left alone.' }));
   });
 });
+
+describe('BulkContactImport while a preview is under way', () => {
+  it('drops the answer when another column was chosen meanwhile', async () => {
+    render(<BulkContactImport orgId={ORG_ID} />);
+    await uploadCsv();
+    let answer!: (res: Response) => void;
+    fetchWithAuthMock.mockReturnValueOnce(new Promise<Response>((resolve) => { answer = resolve; }));
+    fireEvent.click(screen.getByTestId('bulk-contact-import-preview'));
+    fireEvent.change(screen.getByTestId('bulk-contact-import-map-phone'), { target: { value: '' } });
+    answer(await jsonResponse({ rows: PREVIEW_ROWS }));
+    await waitFor(() => expect(screen.getByTestId('bulk-contact-import-preview')).toBeEnabled());
+    expect(screen.queryByTestId('bulk-contact-import-table')).not.toBeInTheDocument();
+  });
+
+  it('drops the answer when a file that was still being read arrives meanwhile', async () => {
+    render(<BulkContactImport orgId={ORG_ID} />);
+    await uploadCsv();
+    let read!: (text: string) => void;
+    const slow = new File(['x'], 'slow.csv');
+    Object.defineProperty(slow, 'text', { value: () => new Promise<string>((resolve) => { read = resolve; }) });
+    fireEvent.drop(screen.getByTestId('bulk-contact-import-dropzone'), { dataTransfer: { files: [slow] } });
+    let answer!: (res: Response) => void;
+    fetchWithAuthMock.mockReturnValueOnce(new Promise<Response>((resolve) => { answer = resolve; }));
+    fireEvent.click(screen.getByTestId('bulk-contact-import-preview'));
+    read(CSV);
+    expect(await screen.findByText('slow.csv')).toBeInTheDocument();
+    answer(await jsonResponse({ rows: PREVIEW_ROWS }));
+    await waitFor(() => expect(screen.getByTestId('bulk-contact-import-preview')).toBeEnabled());
+    expect(screen.queryByTestId('bulk-contact-import-table')).not.toBeInTheDocument();
+  });
+});

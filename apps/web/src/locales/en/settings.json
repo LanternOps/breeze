@@ -7728,6 +7728,7 @@
       "updated": "{{count}} updated",
       "skipped": "{{count}} skipped",
       "failed": "{{count}} failed",
+      "allFailed": "Import failed — {{summary}}.",
       "nothingImported": "Nothing was imported: {{summary}}.",
       "nothingImportedEmpty": "Nothing was imported."
     },

@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react';
+import { useMemo, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import '@/lib/i18n';
 import { fetchWithAuth } from '../../stores/auth';
@@ -123,6 +123,8 @@ export default function BulkContactImport({ orgId, onImported, onUnauthorized, o
   const [selected, setSelected] = useState<Set<number>>(new Set());
   const [mode, setMode] = useState<'skip' | 'update'>('skip');
   const [previewing, setPreviewing] = useState(false);
+  /** Another file or column makes the preview under way worthless. */
+  const previewSeq = useRef(0);
   const [importing, setImporting] = useState(false);
   const [failures, setFailures] = useState<ContactImportSummary['errors']>([]);
   const [skipped, setSkipped] = useState<ContactImportSummary['skipped']>([]);
@@ -192,6 +194,7 @@ export default function BulkContactImport({ orgId, onImported, onUnauthorized, o
 
   function loadFile(text: string, file: File) {
     const parsed = parseCsv(text);
+    previewSeq.current += 1;
     setFileName(file.name);
     setCsv(parsed);
     setMapping(guessMapping(parsed.headers));
@@ -200,6 +203,7 @@ export default function BulkContactImport({ orgId, onImported, onUnauthorized, o
   }
 
   async function preview() {
+    const seq = ++previewSeq.current;
     setPreviewing(true);
     clearOutcome();
     try {
@@ -212,6 +216,7 @@ export default function BulkContactImport({ orgId, onImported, onUnauthorized, o
         errorFallback: t('bulkContactImport.errors.previewFailed'),
         onUnauthorized,
       });
+      if (seq !== previewSeq.current) return;
       setPreviewRows(res.rows);
       // create + link-match pre-checked; an email/name hint is a per-person
       // judgement and must be ticked deliberately; conflict and org-not-found
@@ -336,7 +341,6 @@ export default function BulkContactImport({ orgId, onImported, onUnauthorized, o
         hint={t('bulkContactImport.dropzoneHint')}
         fileName={fileName}
         onText={loadFile}
-        // What is under way belongs to the file on screen.
         disabled={previewing || importing}
         testIdPrefix="bulk-contact-import"
       />
@@ -368,6 +372,7 @@ export default function BulkContactImport({ orgId, onImported, onUnauthorized, o
                   onChange={(e) => {
                     const value = e.target.value || undefined;
                     setMapping((prev) => ({ ...prev, [field]: value }));
+                    previewSeq.current += 1;
                     resetPreview();
                   }}
                   className="mt-1 h-8 w-full rounded-md border bg-background px-2 text-sm"
