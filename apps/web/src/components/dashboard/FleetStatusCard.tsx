@@ -5,6 +5,7 @@ import { useTranslation } from 'react-i18next';
 import { formatDateTime } from '@/lib/dateTimeFormat';
 import { deviceDisplayLabel } from '@/lib/deviceDisplayLabel';
 import { EntityLink } from '@/components/shared/EntityLink';
+import { useOpensRecords } from '../../hooks/useOpensRecords';
 import { useOrgStore } from '../../stores/orgStore';
 import { DeviceMenuOnDemand } from '../devices/DeviceMenu';
 import type { Device } from '../devices/deviceTypes';
@@ -38,6 +39,7 @@ export default function FleetStatusCard({
 }) {
   const { t } = useTranslation('common');
   const organizations = useOrgStore((s) => s.organizations);
+  const opens = useOpensRecords();
 
   if (devices.isLoading) {
     return (
@@ -145,7 +147,7 @@ export default function FleetStatusCard({
                   </div>
                   {orgName && (
                     <div className="truncate text-xs">
-                      <EntityLink kind="org" id={device.orgId!} name={orgName} tone="muted" />
+                      <EntityLink kind="org" id={opens.org ? device.orgId! : ''} name={orgName} tone="muted" />
                     </div>
                   )}
                 </div>

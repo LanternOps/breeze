@@ -254,6 +254,20 @@
       "message": "You don't have permission to view this.",
       "contactAdmin": "If you believe you should have access, contact your administrator."
     },
+    "loadFailure": {
+      "reconnectingTitle": "Reconnecting",
+      "reconnecting": "Couldn't reach the server to renew your session. You're still signed in; try again in a moment.",
+      "connectionTitle": "Connection error",
+      "connection": "Unable to reach the server. Check your connection and try again.",
+      "sessionTitle": "Session expired",
+      "session": "Your session has expired. Please sign in again.",
+      "waitTitle": "Please wait",
+      "wait": "Too many requests right now. Please try again in a moment.",
+      "serverTitle": "Server error",
+      "server": "Something went wrong on our end. We're looking into it.",
+      "otherTitle": "Failed to load",
+      "other": "Couldn't load data. Try refreshing the page."
+    },
     "help": "Help",
     "more": "More",
     "mcp": {

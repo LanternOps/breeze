@@ -182,6 +182,8 @@ export interface RecentEntry {
   href: string;
   label: string;
   at: number;
+  /** Known for a device; a page is remembered without its organization. */
+  orgId?: string;
 }
 
 export const DEFAULT_RECENT_ENTRY_LIMIT = 10;
@@ -211,7 +213,7 @@ export function selectRecentEntries(
   const current = currentPath.split('?')[0];
   const entries: RecentEntry[] = [];
   for (const d of state.devices) {
-    entries.push({ kind: 'device', href: `/devices/${d.id}`, label: d.name, at: d.openedAt });
+    entries.push({ kind: 'device', href: `/devices/${d.id}`, label: d.name, at: d.openedAt, ...(d.orgId ? { orgId: d.orgId } : {}) });
   }
   for (const p of state.pages) {
     const label = p.name?.trim();

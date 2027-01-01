@@ -4176,7 +4176,7 @@
     "csvMetric": "Métrica",
     "csvFresh": "Verificações recentes (nos últimos {{days}} dias)",
     "loading": "Carregando postura da frota…",
-    "retry": "Tentar novamente",
+    "loadFailed": "Não foi possível carregar o relatório de postura",
     "totalDevices": "Dispositivos inscritos",
     "detected": "Produto concorrente detectado",
     "cleanFresh": "Verificado, nada detectado",

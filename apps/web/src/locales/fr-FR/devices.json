@@ -4176,7 +4176,7 @@
     "csvMetric": "Mesure",
     "csvFresh": "Analyses récentes (depuis {{days}} jours au plus)",
     "loading": "Chargement de la posture du parc…",
-    "retry": "Réessayer",
+    "loadFailed": "Impossible de charger le rapport de posture",
     "totalDevices": "Appareils inscrits",
     "detected": "Produit concurrent détecté",
     "cleanFresh": "Analysé, rien détecté",

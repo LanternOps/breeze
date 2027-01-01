@@ -4176,7 +4176,7 @@
     "csvMetric": "Métrica",
     "csvFresh": "Escaneos vigentes (en los últimos {{days}} días)",
     "loading": "Cargando postura de la flota…",
-    "retry": "Reintentar",
+    "loadFailed": "No se pudo cargar el informe de postura",
     "totalDevices": "Dispositivos inscritos",
     "detected": "Producto de la competencia detectado",
     "cleanFresh": "Escaneado, nada detectado",

@@ -254,6 +254,20 @@
       "message": "No tiene permiso para ver esto.",
       "contactAdmin": "Si cree que debería tener acceso, comuníquese con su administrador."
     },
+    "loadFailure": {
+      "reconnectingTitle": "Reconectando",
+      "reconnecting": "No se pudo contactar al servidor para renovar su sesión. Usted sigue con la sesión iniciada; vuelva a intentarlo en un momento.",
+      "connectionTitle": "Error de conexión",
+      "connection": "No se puede contactar al servidor. Revise su conexión y vuelva a intentarlo.",
+      "sessionTitle": "Sesión vencida",
+      "session": "Su sesión venció. Vuelva a iniciar sesión.",
+      "waitTitle": "Espere un momento",
+      "wait": "Hay demasiadas solicitudes en este momento. Vuelva a intentarlo en un momento.",
+      "serverTitle": "Error del servidor",
+      "server": "Algo salió mal de nuestro lado. Lo estamos revisando.",
+      "otherTitle": "No se pudo cargar",
+      "other": "No se pudieron cargar los datos. Actualice la página."
+    },
     "help": "Ayuda",
     "more": "Más",
     "mcp": {

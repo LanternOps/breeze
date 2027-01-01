@@ -254,6 +254,20 @@
       "message": "Vous n’avez pas l’autorisation de consulter cet élément.",
       "contactAdmin": "Si vous pensez devoir avoir accès, contactez votre administrateur."
     },
+    "loadFailure": {
+      "reconnectingTitle": "Reconnexion en cours",
+      "reconnecting": "Impossible de joindre le serveur pour renouveler votre session. Vous êtes toujours connecté; réessayez dans un instant.",
+      "connectionTitle": "Erreur de connexion",
+      "connection": "Impossible de joindre le serveur. Vérifiez votre connexion et réessayez.",
+      "sessionTitle": "Session expirée",
+      "session": "Votre session a expiré. Veuillez vous reconnecter.",
+      "waitTitle": "Veuillez patienter",
+      "wait": "Trop de demandes en ce moment. Veuillez réessayer dans un instant.",
+      "serverTitle": "Erreur du serveur",
+      "server": "Un problème est survenu de notre côté. Nous nous en occupons.",
+      "otherTitle": "Échec du chargement",
+      "other": "Impossible de charger les données. Actualisez la page."
+    },
     "help": "À l’aide",
     "more": "Plus",
     "mcp": {

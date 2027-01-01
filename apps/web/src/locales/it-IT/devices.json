@@ -4176,7 +4176,7 @@
     "csvMetric": "Metrica",
     "csvFresh": "Scansioni recenti (entro {{days}} giorni)",
     "loading": "Caricamento postura della flotta…",
-    "retry": "Riprova",
+    "loadFailed": "Impossibile caricare il report della postura",
     "totalDevices": "Dispositivi registrati",
     "detected": "Prodotto concorrente rilevato",
     "cleanFresh": "Scansionato, nulla rilevato",
