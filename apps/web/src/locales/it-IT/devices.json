@@ -5482,7 +5482,7 @@
       "invalid_allowlist_server_url_invalid": "L’URL del server agente di questo dispositivo non è un URL http(s) valido. Controlla l’URL del server del dispositivo o AGENT_SERVER_URL.",
       "invalid_allowlist_backup_url_invalid": "AGENT_BACKUP_SERVER_URL non è un URL http(s) valido. Correggila e riprova.",
       "invalid_allowlist_relay_config_invalid": "Le impostazioni del relay TURN (TURN_HOST, TURN_TLS_HOST, TURN_PORT, TURN_TLS_PORT) non sono valide. Correggile o disattiva l’opzione relay.",
-      "invalid_allowlist_policy_invalid": "Il criterio di contenimento salvato contiene una voce della allowlist non valida o troppo grande. Controlla le destinazioni consentite del criterio.",
+      "invalid_allowlist_policy_invalid": "Il criterio di contenimento salvato contiene una voce dell’allowlist non valida o troppo grande. Controlla le destinazioni consentite del criterio.",
       "isolation_conflict": "L’episodio di isolamento è cambiato. Aggiorna lo stato e riprova.",
       "isolation_secret_unavailable": "I codici di ripristino sono temporaneamente indisponibili. Contatta l’amministratore.",
       "approval_mismatch": "L’approvazione non corrisponde a questa richiesta di isolamento.",
