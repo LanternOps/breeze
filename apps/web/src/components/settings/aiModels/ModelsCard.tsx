@@ -93,7 +93,8 @@ export default function ModelsCard({
   onPoll,
 }: {
   snapshot: AiModelsSnapshotDto;
-  onChanged: () => void | Promise<void>;
+  /** Reads the snapshot again. `false`: it failed, which the page says. */
+  onChanged: () => void | Promise<void | boolean>;
   /** Quiet re-read used while a queued job is pending (never replaces the tab with an error). Defaults to onChanged. */
   onPoll?: () => void | Promise<void>;
 }) {
@@ -144,6 +145,7 @@ export default function ModelsCard({
   };
 
   const onToggle = (o: AiOfferingDto, next: boolean) => {
+    openAfterRead(null, () => {}); // a drawer that waits to open gives way to this
     if (!next && o.defaultFor.length > 0) { setConfirm({ offering: o, inUse: o.defaultFor }); return; }
     void sendEnable(o, next, false);
   };

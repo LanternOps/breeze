@@ -75,7 +75,8 @@ export default function ConnectionsCard({
   onPoll,
 }: {
   snapshot: AiModelsSnapshotDto;
-  onChanged: () => void | Promise<void>;
+  /** Reads the snapshot again. `false`: it failed, which the page says. */
+  onChanged: () => void | Promise<void | boolean>;
   /** Quiet re-read used while a queued job is pending (never replaces the tab with an error). Defaults to onChanged. */
   onPoll?: () => void | Promise<void>;
 }) {

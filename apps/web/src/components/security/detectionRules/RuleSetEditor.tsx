@@ -107,32 +107,35 @@ export default function RuleSetEditor({
   // As last read: a click that waited for the read still holds the row from before it.
   const latestSet = useRef<YaraRuleSetDetail | null>(null);
   const { savedThenRead, openAfterRead } = useOpenAfterRead();
-  const load = useCallback(async () => {
+  /** False when it failed: the page says so. */
+  const load = useCallback(async (): Promise<boolean> => {
     const seq = ++readSeq.current;
     try {
       const read = await getRuleSet(setId);
-      if (seq !== readSeq.current) return;
+      if (seq !== readSeq.current) return true;
       latestSet.current = read;
       setSet(read);
       loadedRef.current = true;
       setErrorKind("none");
       setLoadError(undefined);
       setRefreshFailed(false);
+      return true;
     } catch (err) {
-      if (seq !== readSeq.current) return;
+      if (seq !== readSeq.current) return true;
       console.error("[RuleSetEditor] load:", err);
       // Deleted, or an address that names no set: also when it was on screen before.
       if (err instanceof HttpError && err.status === 404) {
         setErrorKind("notFound");
-        return;
+        return false;
       }
       if (loadedRef.current && errorKindOf(err) === "other") {
         setRefreshFailed(true);
-        return;
+        return false;
       }
       const kind = errorKindOf(err);
       setErrorKind(kind);
       if (kind === "other") setLoadError(friendlyFetchError(err));
+      return false;
     }
   }, [setId]);
 
@@ -243,7 +246,9 @@ export default function RuleSetEditor({
       closeForm?.();
       saySaved(ruleSetPatchSuccessMessage(body));
       const enabled = body.data?.enabled ?? set.enabled;
-      await applyOutcome(describePublishOutcome(body.publish, { enabled }), closeForm ? set.id : null);
+      const read = applyOutcome(describePublishOutcome(body.publish, { enabled }), closeForm ? set.id : null);
+      // A switch stays busy until it shows what was saved; the form is closed and holds nothing up.
+      if (!closeForm) await read;
     } catch (err) {
       handleMutationError(err, t("common:states.error"));
     } finally {
@@ -373,7 +378,7 @@ export default function RuleSetEditor({
                 data-testid="rule-set-sweep-now"
                 disabled={sweepDisabledReason !== null}
                 aria-describedby={sweepDisabledReason ? SWEEP_DISABLED_REASON_ID : undefined}
-                onClick={() => setSweeping(true)}
+                onClick={() => openAfterRead(null, () => setSweeping(true))}
                 className="inline-flex items-center gap-2 rounded-md border px-3 py-1.5 text-sm font-medium hover:bg-muted disabled:cursor-not-allowed disabled:opacity-50"
               >
                 {t("sweeps.sweepNow")}
@@ -443,7 +448,7 @@ export default function RuleSetEditor({
           <button
             type="button"
             data-testid="rule-set-refresh-retry"
-            onClick={() => void load()}
+            onClick={() => void savedThenRead(null, load())}
             className="rounded-md border border-destructive/40 bg-background px-3 py-1 text-xs font-medium"
           >
             {t("common:actions.retry")}

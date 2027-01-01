@@ -588,9 +588,18 @@ describe('A saved change, before the set was read again', () => {
 
   it('a read that fails says so on the page, and the window stays closed', async () => {
     await saveRule();
+    expect(source()).toBeNull();
+    // Also when it waited to be opened again: the list still has the old text.
+    fireEvent.click(screen.getByTestId('rule-edit-r1'));
     await answerRead(json(500, { error: 'boom' }));
     expect(screen.getByTestId('rule-set-refresh-error')).toBeInTheDocument();
     expect(source()).toBeNull();
+    // Retry brings the saved text, and the window waits for that too.
+    fireEvent.click(screen.getByTestId('rule-set-refresh-retry'));
+    fireEvent.click(screen.getByTestId('rule-edit-r1'));
+    expect(source()).toBeNull();
+    await answerRead(withSaved());
+    expect(source()).toHaveValue(SAVED);
   });
 
   it('the same rule, opened again, waits for the read and shows what was saved', async () => {
@@ -600,6 +609,14 @@ describe('A saved change, before the set was read again', () => {
     expect(source()).toBeNull();
     await answerRead(withSaved());
     expect(source()).toHaveValue(SAVED);
+  });
+
+  it('a sweep that is started meanwhile is not covered by the window that waited', async () => {
+    await saveRule();
+    fireEvent.click(screen.getByTestId('rule-edit-r1'));
+    fireEvent.click(screen.getByTestId('rule-set-sweep-now'));
+    await answerRead(withSaved());
+    expect(source()).toBeNull();
   });
 
   it('another rule opens at once and keeps its window when the read comes', async () => {
@@ -631,6 +648,7 @@ describe('A saved change, before the set was read again', () => {
     await settle();
     expect(screen.queryByTestId('rule-set-name-input')).toBeNull();
     expect(successToasts()).toHaveLength(1);
+    expect(screen.getByTestId('rule-set-toggle-enabled')).toBeEnabled();
     fireEvent.click(screen.getByTestId('rule-set-edit-details'));
     await settle();
     expect(screen.queryByTestId('rule-set-name-input')).toBeNull();
