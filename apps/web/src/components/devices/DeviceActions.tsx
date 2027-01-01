@@ -728,7 +728,7 @@ function DeviceRecordActions({
     <DelegateToOperatorButton
       orgId={device.orgId}
       deviceId={device.id}
-      deviceLabel={device.displayName || device.hostname}
+      deviceLabel={deviceName}
       orgLabel={device.orgName}
       source={{ kind: "device", id: device.id }}
       className={OUTLINE_BUTTON}
