@@ -653,7 +653,7 @@
     "hyperVBackup": "Backup Hyper-V",
     "manageVmsCheckpointsRestoreAsVmAndInstant": "Gerencie VMs, checkpoints, restauração como VM e operações de instant boot.",
     "manageVmsCheckpointsAndRestoreAsVm": "Gerencie VMs, pontos de verificação e operações de restauração como VM.",
-    "discoverHyperVHost": "Descobrir host Hyper-V",
+    "discoverHyperVHost": "Host Hyper-V para descoberta",
     "selectProtectedHost": "Selecionar host protegido",
     "noProtectedHyperVHosts": "Nenhum host Hyper-V protegido",
     "noTargetsTitle": "Nenhum host Hyper-V disponível para a descoberta",

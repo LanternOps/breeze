@@ -6,6 +6,7 @@ const fetchWithAuth = vi.fn();
 vi.mock('../../../stores/auth', () => ({ fetchWithAuth: (...a: unknown[]) => fetchWithAuth(...a) }));
 
 import ConnectionsTab from './ConnectionsTab';
+import { expectReady, expectWaiting, held } from '../../../testUtils/waitingButton';
 
 function jsonRes(body: unknown, status = 200) {
   return { ok: status >= 200 && status < 300, status, json: async () => body } as unknown as Response;
@@ -409,6 +410,86 @@ describe('ConnectionsTab', () => {
         await act(async () => answers[1]!(jsonRes({ error: 'boom' }, 500)));
         expect(regionOf('m365-graph-read')).toBeEmptyDOMElement();
         expect(button).toHaveFocus();
+      });
+
+      it('names each button with its connection, the visible word first', async () => {
+        const { promise } = held<Response>();
+        const { user, button } = await open(() => promise);
+        expect(button).toHaveAccessibleName('Check now: Customer Graph read (executor)');
+        expect(screen.getByTestId('connection-probe-m365-graph-actions')).toHaveAccessibleName('Check now: Customer Graph actions (write executor)');
+        await user.keyboard('{Enter}');
+        expect(button).toHaveAccessibleName('Checking…: Customer Graph read (executor)');
+      });
+
+      /** The list as the server has it now; the next read of it waits for the test. */
+      const holdList = () => {
+        const waiting = held<Response>();
+        const base = fetchWithAuth.getMockImplementation()!;
+        fetchWithAuth.mockImplementation((url: string, init?: RequestInit) =>
+          (url === '/admin/system/connections' ? waiting.promise : base(url, init)));
+        return waiting.answer;
+      };
+      const listReads = () => fetchWithAuth.mock.calls.filter(([url]) => url === '/admin/system/connections');
+
+      it('Refresh while a check runs keeps the cards, so that the result comes into the region that was there', async () => {
+        const probe = held<Response>();
+        const { user } = await open(() => probe.promise);
+        await user.keyboard('{Enter}');
+        const region = regionOf('m365-graph-read');
+        const answerList = holdList();
+        const refresh = screen.getByTestId('connections-refresh');
+        act(() => refresh.focus());
+        fireEvent.click(refresh);
+        fireEvent.click(refresh);
+        expectWaiting(refresh);
+        expect(regionOf('m365-graph-read')).toBe(region);
+        await act(async () => probe.answer(jsonRes(probeBody)));
+        expect(region).toHaveTextContent('42 ms');
+        await act(async () => answerList(ok({ groups: m365Groups })));
+        expectReady(refresh);
+        expect(refresh).toHaveFocus();
+        expect(regionOf('m365-graph-read')).toBe(region);
+        expect(region).toHaveTextContent('42 ms');
+        expect(listReads()).toHaveLength(2);
+      });
+
+      it('a second read that fails is said, and the cards stay', async () => {
+        const spy = vi.spyOn(console, 'error').mockImplementation(() => {});
+        await open(() => jsonRes(probeBody));
+        const region = regionOf('m365-graph-read');
+        const answerList = holdList();
+        fireEvent.click(screen.getByTestId('connections-refresh'));
+        await act(async () => answerList(jsonRes({ error: 'boom' }, 500)));
+        expect(screen.getByTestId('connections-error')).toHaveAttribute('role', 'alert');
+        expect(regionOf('m365-graph-read')).toBe(region);
+        spy.mockRestore();
+      });
+
+      it('a second read that is not allowed any more takes the cards away', async () => {
+        await open(() => jsonRes(probeBody));
+        const answerList = holdList();
+        fireEvent.click(screen.getByTestId('connections-refresh'));
+        await act(async () => answerList(jsonRes({ error: 'no' }, 403)));
+        expect(screen.getByTestId('connections-requires-platform-admin')).toBeTruthy();
+        expect(screen.queryByTestId('connection-card-m365-graph-read')).toBeNull();
+      });
+
+      it('a result that came while the filter hid the card is put into the region after it is there', async () => {
+        const probe = held<Response>();
+        const { user } = await open(() => probe.promise);
+        await user.keyboard('{Enter}');
+        const filter = screen.getByTestId('connections-problems-only');
+        fireEvent.click(filter);
+        expect(screen.queryByTestId('connection-card-m365-graph-read')).toBeNull();
+        await act(async () => probe.answer(jsonRes(structuredClone(probeBody))));
+        fireEvent.click(filter);
+        const region = regionOf('m365-graph-read');
+        expect(region).toBeEmptyDOMElement();
+        await waitFor(() => expect(region).toHaveTextContent('42 ms'));
+        // It was read: drawn once more, it is there at once and not a second time news.
+        fireEvent.click(filter);
+        fireEvent.click(filter);
+        expect(regionOf('m365-graph-read')).toHaveTextContent('42 ms');
       });
     });
   });

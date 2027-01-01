@@ -8,6 +8,7 @@ import { fetchWithAuth } from '../../stores/auth';
 import { clearUnansweredActions } from '../../lib/unansweredActions';
 import { useFeaturesStore } from '../../stores/featuresStore';
 import { showToast } from '../shared/Toast';
+import { expectReady, expectWaiting, held } from '../../testUtils/waitingButton';
 
 const session = vi.hoisted(() => ({ user: { id: 'u1', permissions: [{ resource: '*', action: '*' }] as object[] | undefined } }));
 vi.mock('../../stores/auth', () => ({
@@ -368,6 +369,14 @@ describe('VMRestoreWizard', () => {
       fireEvent.click(screen.getByRole('button', { name: /6\. Review/i }));
     };
 
+    /** Off for as long as nobody knows whether the first one runs: a press sends nothing. */
+    const expectOff = () => {
+      const before = posts().length;
+      expect(start()).toHaveAttribute('aria-disabled', 'true');
+      fireEvent.click(start());
+      expect(posts()).toHaveLength(before);
+    };
+
     it.each(lost)('is not called a failure when %s, and Start comes back only after a yes', async (_name, response) => {
       answer = response;
       await review();
@@ -376,13 +385,13 @@ describe('VMRestoreWizard', () => {
       expect(notice).toHaveTextContent('it is not known whether it started');
       expect(showToastMock.mock.calls.map(([toast]) => toast.message)).toEqual([expect.stringContaining('not known whether the restore started')]);
       expect(screen.queryByText('Failed to start restore')).toBeNull();
-      expect(start()).toBeDisabled();
+      expectOff();
       expect(screen.getByTestId('restore-start-unknown-history')).toHaveAttribute('href', '#restore');
       fireEvent.click(screen.getByTestId('restore-start-unknown-allow'));
       expect(screen.getByTestId('restore-start-unknown-dialog')).toHaveTextContent('can overwrite what the first one wrote');
-      expect(start()).toBeDisabled();
+      expectOff();
       fireEvent.click(screen.getByTestId('restore-start-unknown-confirm'));
-      expect(start()).toBeEnabled();
+      expectReady(start());
       expect(posts()).toHaveLength(1);
     });
 
@@ -393,11 +402,54 @@ describe('VMRestoreWizard', () => {
       await screen.findByTestId('restore-start-unknown');
       cleanup();
       await review('org-2');
-      expect(start()).toBeEnabled();
+      expectReady(start());
       cleanup();
       await review();
       expect(screen.getByTestId('restore-start-unknown')).toBeTruthy();
-      expect(start()).toBeDisabled();
+      expectOff();
+    });
+
+    it('sends one request for two presses in one moment', async () => {
+      const post = held<Response>();
+      answer = () => post.promise;
+      await review();
+      fireEvent.click(start());
+      fireEvent.click(screen.getByRole('button', { name: /Starting/i }));
+      expect(posts()).toHaveLength(1);
+      await act(async () => post.answer(makeJsonResponse({ data: { id: 'restore-1' } })));
+      expect(posts()).toHaveLength(1);
+    });
+
+    it.each([
+      ['started', () => makeJsonResponse({ data: { id: 'restore-1' } })],
+      ['was refused', () => makeJsonResponse({ error: 'Device is offline' }, false, 409)],
+    ])('keeps the focus while it starts and when it %s', async (_name, response) => {
+      const post = held<Response>();
+      answer = () => post.promise;
+      await review();
+      start().focus();
+      fireEvent.click(start());
+      expectWaiting(screen.getByRole('button', { name: /Starting/i }));
+      await act(async () => post.answer(response()));
+      expectReady(start());
+      expect(start()).toHaveFocus();
+    });
+
+    it('does not start again while Enter is held down', async () => {
+      await review();
+      // `fireEvent` answers false when the browser would not press the button.
+      expect(fireEvent.keyDown(start(), { key: 'Enter' })).toBe(true);
+      expect(fireEvent.keyDown(start(), { key: 'Enter', repeat: true })).toBe(false);
+      expect(fireEvent.keyDown(start(), { key: 'Tab', repeat: true })).toBe(true);
+    });
+
+    it('keeps the focus, and stays off, when the answer is lost', async () => {
+      answer = lost[0]![1];
+      await review();
+      start().focus();
+      fireEvent.click(start());
+      await screen.findByTestId('restore-start-unknown');
+      expectWaiting(start());
     });
 
     it('stays a failure when the API says so', async () => {
