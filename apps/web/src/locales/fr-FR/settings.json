@@ -7675,7 +7675,6 @@
       "updated": "{{count}} mises à jour",
       "skipped": "{{count}} ignorées",
       "failed": "{{count}} en échec",
-      "allFailed": "Échec de l’import — {{summary}}.",
       "nothingImported": "Rien n’a été importé : {{summary}}.",
       "nothingImportedEmpty": "Rien n’a été importé."
     },

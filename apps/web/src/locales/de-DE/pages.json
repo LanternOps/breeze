@@ -80,8 +80,6 @@
     "incidents": "Sicherheitsreaktion",
     "dashboard": "Dashboard",
     "integrations": "Integrationen",
-    "integrationsPsa": "PSA-Integrationen",
-    "integrationsWebhooks": "Webhooks",
     "login": "Anmelden",
     "logs": "Protokolle",
     "monitoring": "Netzwerk",

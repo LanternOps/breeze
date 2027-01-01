@@ -7675,7 +7675,6 @@
       "updated": "{{count}} aktualisiert",
       "skipped": "{{count}} übersprungen",
       "failed": "{{count}} fehlgeschlagen",
-      "allFailed": "Import fehlgeschlagen — {{summary}}.",
       "nothingImported": "Es wurde nichts importiert: {{summary}}.",
       "nothingImportedEmpty": "Es wurde nichts importiert."
     },

@@ -80,8 +80,6 @@
     "incidents": "Réponse de sécurité",
     "dashboard": "Tableau de bord",
     "integrations": "Intégrations",
-    "integrationsPsa": "Intégrations PSA",
-    "integrationsWebhooks": "Webhooks",
     "login": "Se connecter",
     "logs": "Journaux",
     "monitoring": "Réseau",
