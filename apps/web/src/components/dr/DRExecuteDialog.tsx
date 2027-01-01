@@ -10,7 +10,7 @@ import { fetchWithAuth } from '../../stores/auth';
 import { ConfirmDialog } from '../shared/ConfirmDialog';
 import { Dialog } from '../shared/Dialog';
 import { showToast } from '../shared/Toast';
-import { gotNoAnswer, isAnswerLost, suppressLostAnswerToast } from './drAnswer';
+import { gotNoAnswer, isAnswerLost, sameOrganization, suppressLostAnswerToast } from './drAnswer';
 import { isActiveExecution } from './drExecutionProgress';
 import { drTypeLabel } from './drLabels';
 import type { DRExecution, DRPlanSize } from './useDrDashboardData';
@@ -174,7 +174,9 @@ export function DRExecuteDialog({ plan, size, onClose, onStarted }: DRExecuteDia
 
   /** Looks for the run of a start without an answer. `refused`: what to say when there is none. */
   const findRun = async (before: ReadonlySet<string> | null, refused: string) => {
+    const stillShown = sameOrganization();
     const runs = await readPlanRuns(plan.id);
+    if (!stillShown()) return;
     const own = before && runs?.find((run) => !before.has(run.id) && run.executionType === executionType);
     // Two runs of one plan are never under way together, so one that is there is the one to look at.
     const run = own || runs?.find(({ status }) => isActiveExecution(status));
@@ -202,6 +204,7 @@ export function DRExecuteDialog({ plan, size, onClose, onStarted }: DRExecuteDia
   const start = async () => {
     setStarting(true);
     setRefusal(undefined);
+    const stillShown = sameOrganization();
     const before = runsBefore.current;
     try {
       const executionId = await runAction<string>({
@@ -211,8 +214,7 @@ export function DRExecuteDialog({ plan, size, onClose, onStarted }: DRExecuteDia
             body: JSON.stringify({ executionType, ...(toConfirm && { updatedAt: toConfirm.updatedAt }) }),
           }),
         errorFallback: t('dRDashboard.executeErrorFallback'),
-        successMessage: startedMessage(),
-        suppressErrorToast: suppressLostAnswerToast,
+        suppressErrorToast: (...failure) => !stillShown() || suppressLostAnswerToast(...failure),
         parseSuccess: (payload) => {
           const body = payload as { data?: { id?: unknown }; id?: unknown } | null;
           const id = body?.data?.id ?? body?.id;
@@ -228,8 +230,11 @@ export function DRExecuteDialog({ plan, size, onClose, onStarted }: DRExecuteDia
           return /^[a-z]+(_[a-z]+)+$/.test(code) ? `${t('dRDashboard.executeErrorFallback')} (${code})` : undefined;
         },
       });
+      if (!stillShown()) return;
+      showToast({ type: 'success', message: startedMessage() });
       onStarted(executionId);
     } catch (err) {
+      if (!stillShown()) return;
       if (isAnswerLost(err)) {
         await findRun(before, gotNoAnswer(err) ? t('dRDashboard.startNotDone') : (err as ActionError).message);
         return;

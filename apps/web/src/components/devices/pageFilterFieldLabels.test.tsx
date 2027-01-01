@@ -16,6 +16,8 @@ import { alertFilterFields } from '../alerts/alertFilterCatalog';
 import { alertGroupFilterFields } from '../alerts/alertGroupFilter';
 import { backupJobFilterFields } from '../backup/backupJobFilterCatalog';
 import { hypervVmFilterFields } from '../backup/hypervVmFilter';
+import { instanceFilterFields } from '../backup/mssqlInstances';
+import { vaultFilterFields } from '../backup/vaultRows';
 import { monitorDeviceFilterFields } from '../monitoring/monitorDeviceFilter';
 import { monitorFilterFields } from '../monitoring/monitorFilterCatalog';
 import { encryptionFilterFields } from '../security/EncryptionPage';
@@ -66,6 +68,8 @@ const FACTORIES: Record<string, { factory: Factory; ns: string }> = {
   alertFilterFields: { factory: alertFilterFields, ns: 'alerts' },
   backupJobFilterFields: { factory: backupJobFilterFields, ns: 'backup' },
   hypervVmFilterFields: { factory: hypervVmFilterFields, ns: 'backup' },
+  instanceFilterFields: { factory: instanceFilterFields, ns: 'backup' },
+  vaultFilterFields: { factory: vaultFilterFields, ns: 'backup' },
   monitorDeviceFilterFields: { factory: monitorDeviceFilterFields, ns: 'monitoring' },
   monitorFilterFields: { factory: monitorFilterFields, ns: 'monitoring' },
   encryptionFilterFields: { factory: encryptionFilterFields, ns: 'security' },

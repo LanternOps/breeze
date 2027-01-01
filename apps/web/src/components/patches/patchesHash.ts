@@ -13,7 +13,7 @@
 // `#rings/<ring id>` and `#rings/new` open the ring editor in place of the tabs.
 // `job` is the patch job open over the tab, and `jobs.page` the page of the job list.
 // The patches list keeps its filter, search, sort, page and page size in `patches.filters`, `patches.q`,
-// `patches.sort`, `patches.page` and `patches.size`. `#patches&q=<text>` is the old form of its search:
+// `patches.sort`, `patches.page` and `patches.size`; `patches.class=all` also lists the patches no device needs. `#patches&q=<text>` is the old form of its search:
 // `adoptPatchListLink` turns it into `patches.q`.
 // Built on the shared parser/writer in lib/hashParams.ts; writers preserve keys
 // they don't own and parsers ignore unknown keys and invalid values.

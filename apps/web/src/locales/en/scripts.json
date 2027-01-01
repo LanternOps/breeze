@@ -469,6 +469,7 @@
     },
     "run": {
       "started": "Run of “{{name}}” started.",
+      "noDevices": "“{{name}}” ran on no device: its target has none right now.",
       "starting": "Starting…",
       "view": "View run",
       "noAnswer": "No answer came back for the run of “{{name}}”. It may have started: check its run history before you run it again.",
@@ -772,6 +773,8 @@
       "sitesForbidden": "You do not have access to the sites, so the devices cannot be narrowed to one."
     },
     "toasts": {
+      "deliveryUnknown_one": "For {{formatted}} device it is not known whether the script arrived, and it is not sent again",
+      "deliveryUnknown_other": "For {{formatted}} devices it is not known whether the script arrived, and it is not sent again",
       "runsWhenOnline": "Runs when the device is online",
       "someRunWhenOnline": "{{formatted}} of {{total}} devices are not online: the script runs there when they are",
       "someRunWhenOnline_one": "{{formatted}} of {{total}} devices is not online: the script runs there when it is",

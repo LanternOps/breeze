@@ -191,8 +191,8 @@ vi.mock('./RmmCustomFieldImport', () => ({
   default: () => <div data-testid="rmm-import-stub" />,
 }));
 vi.mock('./ManualAssetModal', () => ({
-  default: ({ isOpen, existing }: { isOpen: boolean; existing?: { notes?: string | null } | null }) =>
-    isOpen ? <div data-testid="manual-asset-modal-stub" data-notes={existing?.notes ?? ''} /> : null,
+  default: ({ isOpen, existing, readOnly }: { isOpen: boolean; existing?: { notes?: string | null } | null; readOnly?: boolean }) =>
+    isOpen ? <div data-testid="manual-asset-modal-stub" data-notes={existing?.notes ?? ''} data-read-only={String(readOnly)} /> : null,
 }));
 vi.mock('./DeviceFilterToolbar', () => ({
   DeviceFilterToolbar: ({ deviceClass }: { deviceClass?: string }) => (
@@ -491,10 +491,27 @@ describe('DevicesPage — device_list_v2 on', () => {
       act(() => listView.props!.onOpenManualRow!(manualRow()));
       const modal = await screen.findByTestId('manual-asset-modal-stub');
       expect(modal).toHaveAttribute('data-notes', 'battery swapped');
+      expect(modal).toHaveAttribute('data-read-only', 'false');
       const read = urlsFetched().find((url) => url.startsWith('/devices/manual?'))!;
       const params = new URL(read, 'http://x').searchParams;
       expect(params.get('orgId')).toBe('org-1');
       expect(params.get('search')).toBe('UPS closet');
+    });
+
+    it('opens it read-only without devices:write (#14340)', async () => {
+      const allGrants = permState.grants;
+      permState.grants = new Set(['devices:read']);
+      try {
+        setPreview('on');
+        vi.mocked(fetchWithAuth).mockImplementation(async (url: string) =>
+          jsonResponse({ data: url.startsWith('/devices/manual?') ? [{ id: MANUAL }] : [] }));
+        render(<DevicesPage />);
+        await screen.findByTestId('device-list-v2-stub');
+        act(() => listView.props!.onOpenManualRow!(manualRow()));
+        expect(await screen.findByTestId('manual-asset-modal-stub')).toHaveAttribute('data-read-only', 'true');
+      } finally {
+        permState.grants = allGrants;
+      }
     });
 
     it('when the record cannot be read, says so and opens nothing', async () => {
@@ -570,6 +587,14 @@ describe('DevicesPage — device_list_v2 on', () => {
       expect(screen.getByTestId('devices-page-add-menu-add-manual-asset')).toBeInTheDocument();
       expect(screen.getByTestId('devices-page-add-menu-network-asset')).toBeInTheDocument();
       expect(screen.queryByTestId('devices-page-add-menu-install-agent')).toBeNull();
+    });
+
+    it('#add-device opens nothing without organizations:write (#14340)', async () => {
+      permState.grants = new Set(['devices:write']);
+      history.replaceState(null, '', '/devices#add-device');
+      render(<DevicesPage />);
+      expect(await screen.findByTestId('device-list-v2-stub')).toBeInTheDocument();
+      expect(screen.queryByTestId('add-device-modal-stub')).toBeNull();
     });
 
     it('organizations:write alone offers only Install agent', async () => {

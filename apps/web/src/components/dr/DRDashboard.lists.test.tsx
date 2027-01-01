@@ -4,6 +4,7 @@ import { act, fireEvent, render, screen, waitFor, within } from '@testing-librar
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import DRDashboard from './DRDashboard';
 import { fetchWithAuth } from '../../stores/auth';
+import { showToast } from '../shared/Toast';
 
 const state = vi.hoisted(() => ({
   orgId: 'org-1',
@@ -16,8 +17,11 @@ vi.mock('@/hooks/useOrgScope', () => {
 vi.mock('../../stores/auth', () => ({
   registerOrgIdProvider: vi.fn(),
   fetchWithAuth: vi.fn(),
-  useAuthStore: (select: (s: unknown) => unknown) => select({ user: { id: 'user-me', permissions: state.permissions } }),
+  useAuthStore: Object.assign((select: (s: unknown) => unknown) => select({ user: { id: 'user-me', permissions: state.permissions } }), {
+    getState: () => ({ user: { id: 'user-me', permissions: state.permissions }, updateUser: () => {} }),
+  }),
 }));
+vi.mock('../shared/Toast', () => ({ showToast: vi.fn() }));
 vi.mock('./DRPlanEditor', () => ({
   default: ({ open, planId }: { open: boolean; planId: string | null }) => (open ? <div>Editing {planId}</div> : null),
 }));
@@ -55,11 +59,20 @@ const calls = (url: string, method = 'GET') =>
   fetchMock.mock.calls.filter(([input, init]) => String(input) === url && ((init as RequestInit)?.method ?? 'GET') === method).length;
 const plansTable = () => within(screen.getByRole('table', { name: 'Plans' }));
 const executionsTable = () => within(screen.getByRole('table', { name: 'Executions' }));
+const executionsTableOnceDrawn = async (text: string) => {
+  await waitFor(() => expect(executionsTable().getByText(text)).toBeInTheDocument());
+  return executionsTable().getByText(text);
+};
 const planRow = (name: string) => within(plansTable().getByText(name).closest('tr')!);
 const openTab = async (name: string) => fireEvent.click(await screen.findByRole('tab', { name }));
 const menuOf = (name: string) => {
   fireEvent.click(planRow(name).getByRole('button', { name: new RegExp(`${name}`) }));
   return within(screen.getByRole('menu'));
+};
+/** The address without the order, page and size that the lists keep beside the keys of the page. */
+const ownHash = () => {
+  const rest = window.location.hash.slice(1).split('&').filter((part) => !/^(plans|runs)\./.test(part)).join('&');
+  return rest && `#${rest}`;
 };
 /** An address as a link or a bookmark opens it. */
 const go = (hash: string) => act(async () => {
@@ -101,7 +114,7 @@ describe('status and type in words (F19)', () => {
 });
 
 describe('who started an execution (F14)', () => {
-  const startedBy = (id: string) => within(executionsTable().getByTestId(`dr-executions-row-${id}`));
+  const startedBy = (id: string) => within(executionsTable().getByTestId(`dr-executions-table-row-${id}`));
   beforeEach(() => {
     answers[LIST] = list(
       execution('e-1', HQ, { initiatedBy: 'user-ann' }),
@@ -217,11 +230,11 @@ describe('finding a plan or an execution (F16)', () => {
     fireEvent.change(screen.getByRole('combobox', { name: 'Status' }), { target: { value: 'archived' } });
     expect(screen.queryByRole('table')).toBeNull();
     expect(screen.queryByText(/No recovery plans yet/)).toBeNull();
-    expect(window.location.hash).toBe('#q=MAIN%20site&status=archived');
+    expect(ownHash()).toBe('#q=MAIN%20site&status=archived');
     fireEvent.click(screen.getByRole('button', { name: /Clear filters/ }));
     expect(plansTable().getByText('Lab')).toBeInTheDocument();
     expect(plansTable().getByText('Head office')).toBeInTheDocument();
-    expect(window.location.hash).toBe('');
+    expect(ownHash()).toBe('');
   });
 
   it('asks the server for the executions of one plan and one status, also for older ones', async () => {
@@ -232,12 +245,12 @@ describe('finding a plan or an execution (F16)', () => {
     render(<DRDashboard />);
     await openTab('Executions');
     fireEvent.change(screen.getByRole('combobox', { name: 'Plan' }), { target: { value: HQ } });
-    await waitFor(() => expect(executionsTable().queryByTestId('dr-executions-row-e-2')).toBeNull());
+    await waitFor(() => expect(executionsTable().queryByTestId('dr-executions-table-row-e-2')).toBeNull());
     fireEvent.change(screen.getByRole('combobox', { name: 'Status' }), { target: { value: 'failed' } });
     expect(await screen.findAllByText('Failed')).not.toHaveLength(0);
     fireEvent.click(await screen.findByRole('button', { name: 'Load more' }));
-    expect(await screen.findByTestId('dr-executions-row-e-7')).toBeInTheDocument();
-    expect(window.location.hash).toBe(`#executions&plan=${HQ}&status=failed`);
+    expect(await screen.findByTestId('dr-executions-table-row-e-7')).toBeInTheDocument();
+    expect(ownHash()).toBe(`#executions&plan=${HQ}&status=failed`);
     // A filter does not read every plan again.
     expect(calls('/dr/plans')).toBe(1);
   });
@@ -253,9 +266,9 @@ describe('finding a plan or an execution (F16)', () => {
     answers[LIST] = () => new Promise<Response>((resolve) => { present = resolve; });
     fireEvent.change(screen.getByRole('combobox', { name: 'Status' }), { target: { value: '' } });
     await act(async () => late(list(execution('e-9', HQ, { status: 'failed' }))()));
-    expect(screen.queryByTestId('dr-executions-row-e-9')).toBeNull();
+    expect(screen.queryByTestId('dr-executions-table-row-e-9')).toBeNull();
     await act(async () => present(list(execution('e-1', HQ))()));
-    expect(screen.getByTestId('dr-executions-row-e-1')).toBeInTheDocument();
+    expect(screen.getByTestId('dr-executions-table-row-e-1')).toBeInTheDocument();
   });
 
   it('says that no execution matches, not that none was ever launched', async () => {
@@ -264,7 +277,7 @@ describe('finding a plan or an execution (F16)', () => {
     await openTab('Executions');
     fireEvent.change(screen.getByRole('combobox', { name: 'Status' }), { target: { value: 'failed' } });
     fireEvent.click(await screen.findByRole('button', { name: /Clear filters/ }));
-    expect(await screen.findByTestId('dr-executions-row-e-1')).toBeInTheDocument();
+    expect(await screen.findByTestId('dr-executions-table-row-e-1')).toBeInTheDocument();
   });
 
   it('opens the executions of a plan from its row', async () => {
@@ -272,9 +285,9 @@ describe('finding a plan or an execution (F16)', () => {
     render(<DRDashboard />);
     await screen.findByRole('table', { name: 'Plans' });
     fireEvent.click(menuOf('Head office').getByRole('menuitem', { name: 'Show executions' }));
-    expect(await screen.findByTestId('dr-executions-row-e-1')).toBeInTheDocument();
+    expect(await screen.findByTestId('dr-executions-table-row-e-1')).toBeInTheDocument();
     expect(screen.getByRole('combobox', { name: 'Plan' })).toHaveValue(HQ);
-    expect(screen.queryByTestId('dr-executions-row-e-2')).toBeNull();
+    expect(screen.queryByTestId('dr-executions-table-row-e-2')).toBeNull();
   });
 });
 
@@ -285,8 +298,8 @@ describe('on a phone', () => {
     expect(card.getByRole('button', { name: 'Execute' })).toBeInTheDocument();
     expect(card.getByRole('button', { name: /Head office/ })).toBeInTheDocument();
     await openTab('Executions');
-    fireEvent.click(within(await screen.findByTestId('dr-executions-cards-card-e-1')).getByRole('button', { name: 'View' }));
-    expect(screen.getByText('Viewing e-1')).toBeInTheDocument();
+    fireEvent.click(within(await screen.findByTestId('dr-executions-cards-card-e-1')).getByRole('button', { name: /^View/ }));
+    expect(await screen.findByText('Viewing e-1')).toBeInTheDocument();
   });
 });
 
@@ -299,7 +312,7 @@ describe('two reads of the same list', () => {
   it('never lets the older answer of the executions replace the newer one', async () => {
     render(<DRDashboard />);
     await openTab('Executions');
-    await screen.findByTestId('dr-executions-row-e-1');
+    await screen.findByTestId('dr-executions-table-row-e-1');
     const [older, newer] = [deferred(), deferred()];
     for (const read of [older, newer]) {
       answers[LIST] = () => read.response;
@@ -342,11 +355,11 @@ describe('the address', () => {
     answers[`${LIST}&planId=${HQ}`] = list(execution('e-1', HQ));
     window.history.replaceState(null, '', `/dr#executions&plan=${HQ}`);
     render(<DRDashboard />);
-    fireEvent.click(within(await screen.findByTestId('dr-executions-row-e-1')).getByRole('button', { name: 'View' }));
-    expect(window.location.hash).toBe(`#executions/e-1&plan=${HQ}`);
+    fireEvent.click(within(await screen.findByTestId('dr-executions-table-row-e-1')).getByRole('button', { name: /^View/ }));
+    await waitFor(() => expect(ownHash()).toBe(`#executions/e-1&plan=${HQ}`));
     act(() => window.history.back());
     await waitFor(() => expect(screen.queryByText('Viewing e-1')).toBeNull());
-    expect(window.location.hash).toBe(`#executions&plan=${HQ}`);
+    expect(ownHash()).toBe(`#executions&plan=${HQ}`);
     expect(screen.getByRole('combobox', { name: 'Plan' })).toHaveValue(HQ);
   });
 
@@ -356,11 +369,11 @@ describe('the address', () => {
     expect(await screen.findByText('Viewing e-1')).toBeInTheDocument();
     fireEvent.click(screen.getByRole('button', { name: 'Close view' }));
     expect(screen.queryByText('Viewing e-1')).toBeNull();
-    expect(window.location.hash).toBe('#executions');
+    expect(ownHash()).toBe('#executions');
 
-    fireEvent.click(within(executionsTable().getByTestId('dr-executions-row-e-2')).getByRole('button', { name: 'View' }));
-    expect(screen.getByText('Viewing e-2')).toBeInTheDocument();
-    expect(window.location.hash).toBe('#executions/e-2');
+    fireEvent.click(within(executionsTable().getByTestId('dr-executions-table-row-e-2')).getByRole('button', { name: /^View/ }));
+    expect(await screen.findByText('Viewing e-2')).toBeInTheDocument();
+    expect(ownHash()).toBe('#executions/e-2');
     await go('executions');
     expect(screen.queryByText('Viewing e-2')).toBeNull();
   });
@@ -369,7 +382,7 @@ describe('the address', () => {
     answers[`${LIST}&planId=${HQ}`] = list(execution('e-1', HQ));
     window.history.replaceState(null, '', `/dr#executions&plan=${HQ}`);
     render(<DRDashboard />);
-    await screen.findByTestId('dr-executions-row-e-1');
+    await screen.findByTestId('dr-executions-table-row-e-1');
     expect(calls(LIST)).toBe(0);
     expect(calls(`${LIST}&planId=${HQ}`)).toBe(1);
   });
@@ -377,13 +390,109 @@ describe('the address', () => {
   it('asks nothing of the server that it would refuse', async () => {
     window.history.replaceState(null, '', '/dr#executions/..%2Fplans%2Fx&plan=nonsense&status=nonsense');
     render(<DRDashboard />);
-    await screen.findByTestId('dr-executions-row-e-1');
+    await screen.findByTestId('dr-executions-table-row-e-1');
     expect(calls(LIST)).toBe(1);
     expect(screen.queryByText(/^Viewing/)).toBeNull();
   });
 });
 
+describe('the plan an execution names', () => {
+  it('leads from the list to exactly that plan, and Back returns', async () => {
+    answers['/dr/plans'] = () => json({ data: [plan(HQ, 'Head office'), plan(LAB, 'Head office annex')] });
+    render(<DRDashboard />);
+    await openTab('Executions');
+    const row = within(await screen.findByTestId('dr-executions-table-row-e-1'));
+    const link = await row.findByRole('link', { name: 'Head office' });
+    expect(link).toHaveAttribute('href', `#plan=${HQ}`);
+    fireEvent.click(link);
+    await screen.findByRole('table', { name: 'Plans' });
+    expect(plansTable().getByText('Head office')).toBeInTheDocument();
+    expect(plansTable().queryByText('Head office annex')).toBeNull();
+    fireEvent.change(screen.getByRole('combobox', { name: 'Plan' }), { target: { value: '' } });
+    expect(plansTable().getByText('Head office annex')).toBeInTheDocument();
+    expect(screen.queryByRole('combobox', { name: 'Plan' })).toBeNull();
+    act(() => window.history.back());
+    expect(await screen.findByRole('table', { name: 'Executions' })).toBeInTheDocument();
+  });
+
+  it('is text for an archived plan and for one that is gone, each saying so', async () => {
+    const GONE = '33333333-3333-4333-8333-333333333333';
+    answers[LIST] = list(execution('e-1', LAB), execution('e-2', GONE));
+    render(<DRDashboard />);
+    await openTab('Executions');
+    expect(await executionsTable().findByText('Lab (archived)')).toBeInTheDocument();
+    expect(executionsTable().getByText('33333333 (no longer available)')).toBeInTheDocument();
+    expect(executionsTable().queryAllByRole('link')).toHaveLength(0);
+  });
+
+  it('is looked for once more before it is called gone: the plan may be newer than the list', async () => {
+    const NEW = '44444444-4444-4444-8444-444444444444';
+    let created = false;
+    answers['/dr/plans'] = () => json({ data: created ? [plan(HQ, 'Head office'), plan(NEW, 'New site')] : [plan(HQ, 'Head office')] });
+    render(<DRDashboard />);
+    await openTab('Executions');
+    created = true;
+    answers[LIST] = list(execution('e-9', NEW));
+    // The list alone is read again, as after a start or by itself.
+    fireEvent.change(screen.getByRole('combobox', { name: 'Status' }), { target: { value: 'failed' } });
+    fireEvent.change(screen.getByRole('combobox', { name: 'Status' }), { target: { value: '' } });
+    expect(await executionsTableOnceDrawn('New site')).toBeInTheDocument();
+    expect(calls('/dr/plans')).toBeLessThanOrEqual(3);
+  });
+
+  it('is not called gone when the plans could not be read', async () => {
+    answers['/dr/plans'] = () => json({}, 500);
+    render(<DRDashboard />);
+    await openTab('Executions');
+    expect(await executionsTable().findAllByText(/Name could not be loaded/)).toHaveLength(2);
+  });
+
+  it('shows every plan for a link that names none of them', async () => {
+    window.history.replaceState(null, '', '/dr#plan=33333333-3333-4333-8333-333333333333');
+    render(<DRDashboard />);
+    await screen.findByRole('table', { name: 'Plans' });
+    expect(plansTable().getByText('Head office')).toBeInTheDocument();
+    expect(plansTable().getByText('Lab')).toBeInTheDocument();
+  });
+});
+
+describe('a word this page does not know', () => {
+  it('is called unknown, not shown as if it were one of its own', async () => {
+    answers[LIST] = list(execution('e-1', HQ, { status: 'paused', executionType: 'drill' }));
+    render(<DRDashboard />);
+    await openTab('Executions');
+    expect(executionsTable().getByText('Unknown (paused)')).toBeInTheDocument();
+    expect(executionsTable().getByText('Unknown (drill)')).toBeInTheDocument();
+  });
+});
+
 describe('another organization', () => {
+  it.each([
+    ['done', () => json({ data: {} })],
+    ['refused', () => json({ error: 'server words' }, 409)],
+    ['without an answer', () => Promise.reject(new TypeError('Failed to fetch'))],
+  ])('is told nothing of an archival that ends after it was chosen: %s', async (_case, end) => {
+    let settle!: (response: Response | Promise<Response>) => void;
+    const view = render(<DRDashboard />);
+    await screen.findByRole('table', { name: 'Plans' });
+    fireEvent.click(menuOf('Head office').getByRole('menuitem', { name: 'Archive' }));
+    const question = within(await screen.findByRole('dialog', { name: 'Archive this plan?' }));
+    fetchMock.mockImplementation(async (input, init) => {
+      if ((init as RequestInit)?.method === 'DELETE') return new Promise<Response>((resolve) => { settle = resolve; });
+      return answers[String(input)]?.() ?? json({}, 404);
+    });
+    fireEvent.click(question.getByRole('button', { name: 'Archive' }));
+    await waitFor(() => expect(settle).toBeDefined());
+    answers['/dr/plans'] = () => json({ data: [plan(LAB, 'Other customer')] });
+    state.orgId = 'org-2';
+    view.rerender(<DRDashboard />);
+    await waitFor(() => expect(plansTable().getByText('Other customer')).toBeInTheDocument());
+    const asked = calls(`/dr/plans/${HQ}`);
+    await act(async () => settle(end()));
+    expect(showToast).not.toHaveBeenCalled();
+    expect(calls(`/dr/plans/${HQ}`)).toBe(asked);
+  });
+
   it('keeps nothing of the former one: no rows, no filter, no late answer, no open question', async () => {
     let late!: (response: Response) => void;
     const view = render(<DRDashboard />);
@@ -397,7 +506,7 @@ describe('another organization', () => {
     answers[LIST] = list();
     state.orgId = 'org-2';
     view.rerender(<DRDashboard />);
-    await waitFor(() => expect(window.location.hash).toBe('#executions'));
+    await waitFor(() => expect(ownHash()).toBe('#executions'));
     await act(async () => late(json({ data: [plan(HQ, 'Head office')] })));
     await openTab('Plans');
     expect(plansTable().getByText('Other customer')).toBeInTheDocument();

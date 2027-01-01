@@ -774,7 +774,7 @@ API requests are rate-limited to ensure fair usage. Rate limit headers are inclu
           executionId: { type: 'string', format: 'uuid' },
           commandId: { type: 'string', format: 'uuid' },
           batchId: { type: 'string', format: 'uuid' },
-          delivery: { type: 'string', enum: ['delivered', 'queued_offline'] }
+          delivery: { type: 'string', enum: ['delivered', 'indeterminate', 'queued_offline'] }
         }
       },
       ScriptRunGroupTarget: {

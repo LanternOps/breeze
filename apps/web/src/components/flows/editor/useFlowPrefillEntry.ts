@@ -9,14 +9,15 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { canonicalizeTimezone } from '@breeze/shared';
 import { useJwtClaims } from '@/lib/authScope';
+import { browserTimezone, getPartnerTimezone } from '@/lib/defaultTimezone';
 import { flowPrefillKeyOf, readFlowPrefill, updateFlowPrefill, type FlowPrefill, type FlowPrefillDraft } from '@/lib/flowPrefill';
 import { keepHashAcrossOrgSwitch } from '@/lib/orgSwitch';
 import { replaceUrl } from '@/lib/replaceUrl';
 import { confirmLeave } from '@/lib/unsavedWork';
 import { fetchWithAuth, useAuthStore } from '../../../stores/auth';
 
-/** The form waits for this read, so it does not wait long. */
-const SITE_READ_TIMEOUT_MS = 8000;
+/** The form waits for each of these reads, so it does not wait long. */
+const ZONE_READ_TIMEOUT_MS = 8000;
 
 export interface OpenedFlowPrefill {
   key: string;
@@ -39,24 +40,22 @@ export type FlowPrefillView =
 /** `saving`: the create is on its way. `stored`: there is a flow, and the page is about that one. */
 export type NewFlowPhase = 'open' | 'saving' | 'stored';
 
-export function browserTimezone(): string {
-  try {
-    return Intl.DateTimeFormat().resolvedOptions().timeZone || 'UTC';
-  } catch {
-    return 'UTC';
-  }
+/** The zone of a new schedule when no site says one (#15049): the partner's, else the browser's. */
+async function defaultTimezone(): Promise<string> {
+  const late = new Promise<null>((resolve) => { setTimeout(() => resolve(null), ZONE_READ_TIMEOUT_MS); });
+  return (await Promise.race([getPartnerTimezone(), late])) ?? browserTimezone();
 }
 
 async function siteTimezone(siteId: string, orgId: string | undefined): Promise<string | null> {
   try {
     const res = await fetchWithAuth(`/orgs/sites/${encodeURIComponent(siteId)}`, {
       orgIdOverride: orgId,
-      signal: AbortSignal.timeout(SITE_READ_TIMEOUT_MS),
+      signal: AbortSignal.timeout(ZONE_READ_TIMEOUT_MS),
     });
     if (!res.ok) throw new Error(`the site answered ${res.status}`);
     return canonicalizeTimezone(((await res.json()) as { timezone?: unknown } | null)?.timezone);
   } catch (err) {
-    console.warn('[flowPrefill] could not read the time zone of the site; the one of the browser is filled in', err);
+    console.warn('[flowPrefill] could not read the time zone of the site; the default one is filled in', err);
     return null;
   }
 }
@@ -130,9 +129,9 @@ export function useFlowPrefillEntry(isNew: boolean): {
     }
     let current = true;
     const orgId = prefill.owner.scope === 'organization' ? prefill.owner.orgId : undefined;
-    void (prefill.siteId ? siteTimezone(prefill.siteId, orgId) : Promise.resolve(null)).then((found) => {
+    void (prefill.siteId ? siteTimezone(prefill.siteId, orgId) : Promise.resolve(null)).then(async (found) => {
+      const timezone = found ?? await defaultTimezone();
       if (!current) return;
-      const timezone = found ?? browserTimezone();
       // A reload shows the same one; a site that could not be read is asked again.
       if (found !== null || !prefill.siteId) updateFlowPrefill(key, userId, { timezone });
       open(timezone);

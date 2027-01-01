@@ -98,3 +98,48 @@ describe('disarmedUninstallNames (#14736)', () => {
     )).toEqual(['A']);
   });
 });
+
+describe('disarmedUninstallNames and the denied titles of an allowlist', () => {
+  const list = (denied: Array<Record<string, unknown>>, over: { software?: Array<Record<string, unknown>>; allowUnknown?: boolean } & Record<string, unknown> = {}) => {
+    const { software = [{ name: 'Example Notes' }], allowUnknown = true, ...state } = over;
+    return armed([], { mode: 'allowlist', remediationOptions: { autoUninstall: true }, rules: { software, denied, allowUnknown }, ...state });
+  };
+  const denial = { name: 'Example Toolbar' };
+
+  it('a title that leaves denied is disarmed', () => {
+    expect(disarmedUninstallNames(list([denial]), list([]), [queued('Example Toolbar'), queued('Other')])).toEqual(['Example Toolbar']);
+  });
+
+  it('one that a strict list still removes, because nothing allows it, is not', () => {
+    const strict = { allowUnknown: false };
+    expect(disarmedUninstallNames(list([denial], strict), list([], strict), [queued('Example Toolbar')])).toEqual([]);
+    // Something allows it now.
+    const allowed = { ...strict, software: [{ name: 'Example Toolbar', vendor: 'Example', permittedOnly: true }] };
+    expect(disarmedUninstallNames(list([denial], strict), list([], allowed), [queued('Example Toolbar')])).toEqual(['Example Toolbar']);
+  });
+
+  it('a strict list that no longer removes by itself disarms it', () => {
+    const strict = { allowUnknown: false };
+    for (const over of [{ enforceMode: false }, { isActive: false }, { remediationOptions: null }]) {
+      expect(disarmedUninstallNames(list([denial], strict), list([denial], { ...strict, ...over }), [queued('Example Toolbar')]))
+        .toEqual(['Example Toolbar']);
+    }
+  });
+
+  it('a title that another denial still covers is not', () => {
+    expect(disarmedUninstallNames(list([denial, { name: 'Example*' }]), list([{ name: 'Example*' }]), [queued('Example Toolbar')])).toEqual([]);
+  });
+
+  it('reads a name with blanks around it as the workers do', () => {
+    const padded = { name: ' Example Toolbar ' };
+    expect(disarmedUninstallNames(list([denial, { name: 'Example Game' }]), list([padded]), [queued('Example Toolbar'), queued('Example Game')]))
+      .toEqual(['Example Game']);
+    expect(disarmedUninstallNames(list([denial], { allowUnknown: false }), list([], { allowUnknown: false, software: [padded] }), [queued('Example Toolbar')]))
+      .toEqual(['Example Toolbar']);
+  });
+
+  it('a list that becomes a strict allowlist disarms the titles of the blocklist it was', () => {
+    const before = armed([{ name: 'Example Toolbar', autoRemove: true }]);
+    expect(disarmedUninstallNames(before, list([], { allowUnknown: false }), [queued('Example Toolbar')])).toEqual(['Example Toolbar']);
+  });
+});

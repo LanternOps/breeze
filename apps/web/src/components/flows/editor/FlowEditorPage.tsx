@@ -24,6 +24,7 @@ import { useHashState } from '@/lib/useHashState';
 import { useAuthStore } from '../../../stores/auth';
 import { useFlowsGate } from '../../../stores/featuresStore';
 import { useNewRecordOrg, type NewRecordOrg } from '../../../hooks/useNewRecordOrg';
+import { useDefaultTimezone } from '../../../hooks/useDefaultTimezone';
 import { useOrgStore } from '../../../stores/orgStore';
 import { ConfirmDialog } from '../../shared/ConfirmDialog';
 import { OverflowTabs, overflowPanelId, overflowTabId } from '../../shared/OverflowTabs';
@@ -69,7 +70,7 @@ import {
   type EditorTab,
 } from './editorState';
 import type { TypedNames } from './scriptParameterNames';
-import { browserTimezone, useFlowPrefillEntry, type NewFlowPhase, type OpenedFlowPrefill } from './useFlowPrefillEntry';
+import { useFlowPrefillEntry, type NewFlowPhase, type OpenedFlowPrefill } from './useFlowPrefillEntry';
 import { useFlowValidation } from './useFlowValidation';
 
 const isRecord = (v: unknown): v is Record<string, unknown> => typeof v === 'object' && v !== null && !Array.isArray(v);
@@ -257,12 +258,13 @@ function FlowEditor({ flowId: initialFlowId, entry, entryGone, onPhase }: FlowEd
   // Set once a new flow is created in place (Save and enable), so a later save updates it.
   const [flowId, setFlowId] = useState<string | undefined>(initialFlowId);
   const isNew = flowId === undefined;
+  const defaultTimezone = useDefaultTimezone(isNew && !entry);
   const [status, setStatus] = useState<'loading' | 'ready' | LoadError>(isNew ? 'ready' : 'loading');
   const [loadedState, setLoadedState] = useState<Loaded>({ flow: null, baseline: null, version: null, validation: null });
   const [editor, setEditor] = useState<EditorState | null>(() => {
     if (!isNew) return null;
     if (entry?.draft) return editorFromText(entry.draft.text);
-    return editorFromValues(entry ? flowValuesFromPrefill(entry.prefill, entry.timezone) : newFlowValues(browserTimezone()));
+    return editorFromValues(entry ? flowValuesFromPrefill(entry.prefill, entry.timezone) : newFlowValues(defaultTimezone));
   });
   const [reloadSeq, setReloadSeq] = useState(0);
   const [tab, setTab] = useHashState<EditorTab>('form', tabOf);
@@ -415,7 +417,16 @@ function FlowEditor({ flowId: initialFlowId, entry, entryGone, onPhase }: FlowEd
   const live = useFlowValidation(ownerUnset ? null : parsedDoc, ownerBody, flowId);
 
   // A new flow is unsaved work once it differs from the form it opened with, or did so before a reload.
-  const [openedText] = useState(editor?.text);
+  const [openedText, setOpenedText] = useState(editor?.text);
+  // The partner's zone is read after the form opened: only a form nobody has edited takes it.
+  // A filled-in one has its zone already.
+  useEffect(() => {
+    if (!isNew || entry || edited || editor?.text !== openedText) return;
+    const next = editorFromValues(newFlowValues(defaultTimezone));
+    if (next.text === openedText) return;
+    setEditor(next);
+    setOpenedText(next.text);
+  }, [defaultTimezone]);
   const unsaved = isNew
     ? entry?.draft?.edited === true || (edited && editor?.text !== openedText)
       || (chosenOwner !== initialOwner && !(chosenOwner === 'organization' && newOrg.openedForOrg)) || newOrg.chosen
