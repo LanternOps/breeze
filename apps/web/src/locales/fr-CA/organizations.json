@@ -401,7 +401,7 @@
           "hiddenDefault": "Valeur par défaut de Breeze (afficher tous les contrôles)",
           "hiddenCustom": "Masquer les contrôles que je choisis",
           "frameworksLabel": "Vue par cadre de référence",
-          "frameworksCustom": "Afficher les référentiels que je choisis",
+          "frameworksCustom": "Afficher les cadres de référence que je choisis",
           "showHistoryLabel": "Afficher l'historique sur 90 jours",
           "showHistoryDescription": "Un graphique du nombre de contrôles respectés au cours des 90 derniers jours.",
           "save": "Enregistrer les valeurs",
