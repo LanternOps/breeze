@@ -50,11 +50,15 @@ export function withLocalTimes(sentence: string): string {
   });
 }
 
-/** The server's own sentence, when the error carries one: beside its code, or in its place. */
+/**
+ * The server's own sentence, when the error carries one: beside its code, or in its place. An
+ * internal error has words of its own in that place ("Internal Server Error"), so from 500 on only
+ * a sentence beside a code of Breeze counts.
+ */
 function serverSentence(err: ApiError): string | null {
-  const { sentence } = err as { sentence?: unknown };
-  if (typeof sentence === 'string' && sentence.trim()) return sentence.trim();
-  return isSentence(err.code.trim()) ? err.code.trim() : null;
+  const code = err.code.trim();
+  if (err.status >= 500 && (/\s/.test(code) || code.startsWith('http_'))) return null;
+  return [err.sentence?.trim() ?? '', code].find(isSentence) ?? null;
 }
 
 /** Not a code, and not the words of a check on the input ("content: Too big: expected …"). */

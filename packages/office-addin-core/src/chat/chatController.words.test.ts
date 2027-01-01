@@ -79,6 +79,27 @@ describe('a refusal is a sentence', () => {
     expect(text).toMatch(/^[A-Z].*\.$/);
   });
 
+  // As the request layer builds them: it puts every `error` with a space into `sentence`.
+  it.each([
+    [400, 'workbookContext.address: Too big: expected string to have <=100 characters'],
+    [400, 'Unrecognized key: "x"'],
+    [500, 'Internal Server Error'],
+    [500, 'Internal server error'],
+    [503, 'Service Unavailable'],
+    [502, 'Cannot read properties of undefined'],
+  ])('never shows raw words that came without a code: %s %s', async (status, words) => {
+    const text = await refusedWith(new ApiError(status, words, words));
+    expect(text).not.toContain(words);
+    expect(text).toMatch(/^[A-Z].*\.$/);
+  });
+
+  it('shows the sentence that comes beside a code, also of a 5xx', async () => {
+    const sentence = 'The assistant is being updated. Try again at 10:00.';
+    expect(await refusedWith(new ApiError(503, 'ai_unavailable', sentence))).toBe(sentence);
+    // …and no raw words beside one.
+    expect(await refusedWith(new ApiError(400, 'invalid_request', 'content: Too small: expected string'))).not.toContain('Too small');
+  });
+
   it('a lost connection is told as one', async () => {
     const text = await refusedWith(new TypeError('Failed to fetch'));
     expect(text).not.toContain('fetch');
