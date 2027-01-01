@@ -867,9 +867,30 @@
       "loadMoreFailed": "Impossibile caricare altri partner"
     },
     "sendingDomainsAdmin": {
+      "title": "Domini di invio dei partner",
+      "object": "domini di invio",
+      "search": "Cerca per dominio o partner",
+      "empty": "Nessun partner ha ancora aggiunto un dominio di invio.",
+      "requiresPlatformAdmin": "Accedi come amministratore della piattaforma",
+      "columns": {
+        "partner": "Partner",
+        "domain": "Dominio",
+        "status": "Stato",
+        "messages": "Messaggi in 7 giorni",
+        "bounceRate": "Tasso di rimbalzo",
+        "complaints": "Segnalazioni"
+      },
+      "sortNotHere": "I numeri di un partner non si possono ordinare. Ordina per partner, dominio o stato.",
       "suspended": "{{domain}} è stato sospeso",
       "unsuspended": "La sospensione di {{domain}} è stata revocata",
       "forceReleased": "{{domain}} è stato rilasciato forzatamente",
+      "unsuspend": "Revoca sospensione",
+      "running": "Un’azione per questo dominio è ancora in corso.",
+      "errors": {
+        "suspend": "Impossibile sospendere {{domain}}",
+        "unsuspend": "Impossibile revocare la sospensione di {{domain}}",
+        "forceRelease": "Impossibile forzare il rilascio di {{domain}}"
+      },
       "suspendConfirm": {
         "title": "Sospendere {{domain}}?",
         "message": "Le e-mail che {{partner}} invia da {{domain}} vengono trattenute da subito e non partono. Potranno ripartire dopo la revoca della sospensione del dominio.",

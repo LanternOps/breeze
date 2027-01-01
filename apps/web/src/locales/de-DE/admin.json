@@ -867,9 +867,30 @@
       "loadMoreFailed": "Weitere Partner konnten nicht geladen werden"
     },
     "sendingDomainsAdmin": {
+      "title": "Versanddomains der Partner",
+      "object": "Versanddomains",
+      "search": "Nach Domain oder Partner suchen",
+      "empty": "Noch kein Partner hat eine Versanddomain hinzugefügt.",
+      "requiresPlatformAdmin": "Melden Sie sich als Plattformadministrator an",
+      "columns": {
+        "partner": "Partner",
+        "domain": "Domain",
+        "status": "Status",
+        "messages": "Nachrichten (7 Tage)",
+        "bounceRate": "Bounce-Rate",
+        "complaints": "Beschwerden"
+      },
+      "sortNotHere": "Die Zahlen eines Partners können nicht sortiert werden. Sortieren Sie nach Partner, Domain oder Status.",
       "suspended": "{{domain}} wurde gesperrt",
       "unsuspended": "Die Sperre von {{domain}} wurde aufgehoben",
       "forceReleased": "{{domain}} wurde zwangsweise freigegeben",
+      "unsuspend": "Sperre aufheben",
+      "running": "Für diese Domain läuft noch eine Aktion.",
+      "errors": {
+        "suspend": "{{domain}} konnte nicht gesperrt werden",
+        "unsuspend": "Die Sperre von {{domain}} konnte nicht aufgehoben werden",
+        "forceRelease": "{{domain}} konnte nicht zwangsweise freigegeben werden"
+      },
       "suspendConfirm": {
         "title": "{{domain}} sperren?",
         "message": "E-Mails, die {{partner}} über {{domain}} sendet, werden ab sofort zurückgehalten und nicht versendet. Sie können erst wieder versendet werden, wenn Sie die Sperre der Domain aufheben.",

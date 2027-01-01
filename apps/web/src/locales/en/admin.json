@@ -867,9 +867,30 @@
       "loadMoreFailed": "More partners could not be loaded"
     },
     "sendingDomainsAdmin": {
+      "title": "Partner sending domains",
+      "object": "sending domains",
+      "search": "Search by domain or partner",
+      "empty": "No partner has added a sending domain yet.",
+      "requiresPlatformAdmin": "Sign in as a platform admin",
+      "columns": {
+        "partner": "Partner",
+        "domain": "Domain",
+        "status": "Status",
+        "messages": "7-day messages",
+        "bounceRate": "Bounce rate",
+        "complaints": "Complaints"
+      },
+      "sortNotHere": "The numbers of a partner cannot be sorted. Sort by partner, domain or status.",
       "suspended": "Suspended {{domain}}",
       "unsuspended": "Unsuspended {{domain}}",
       "forceReleased": "Force released {{domain}}",
+      "unsuspend": "Unsuspend",
+      "running": "An action for this domain is still running.",
+      "errors": {
+        "suspend": "Unable to suspend {{domain}}",
+        "unsuspend": "Unable to unsuspend {{domain}}",
+        "forceRelease": "Unable to force release {{domain}}"
+      },
       "suspendConfirm": {
         "title": "Suspend {{domain}}?",
         "message": "Mail that {{partner}} sends from {{domain}} is held from now on and does not go out. It can go out again after you unsuspend the domain.",

@@ -867,9 +867,30 @@
       "loadMoreFailed": "Impossible de charger plus de partenaires"
     },
     "sendingDomainsAdmin": {
+      "title": "Domaines d’envoi des partenaires",
+      "object": "domaines d’envoi",
+      "search": "Rechercher par domaine ou partenaire",
+      "empty": "Aucun partenaire n’a encore ajouté de domaine d’envoi.",
+      "requiresPlatformAdmin": "Connectez-vous en tant qu’administrateur de la plateforme",
+      "columns": {
+        "partner": "Partenaire",
+        "domain": "Domaine",
+        "status": "Statut",
+        "messages": "Messages sur 7 jours",
+        "bounceRate": "Taux de rebond",
+        "complaints": "Plaintes"
+      },
+      "sortNotHere": "Les chiffres d’un partenaire ne peuvent pas être triés. Triez par partenaire, domaine ou statut.",
       "suspended": "{{domain}} a été suspendu",
       "unsuspended": "La suspension de {{domain}} a été levée",
       "forceReleased": "{{domain}} a été libéré de force",
+      "unsuspend": "Lever la suspension",
+      "running": "Une action est encore en cours pour ce domaine.",
+      "errors": {
+        "suspend": "Impossible de suspendre {{domain}}",
+        "unsuspend": "Impossible de lever la suspension de {{domain}}",
+        "forceRelease": "Impossible de forcer la libération de {{domain}}"
+      },
       "suspendConfirm": {
         "title": "Suspendre {{domain}} ?",
         "message": "Les courriels que {{partner}} envoie depuis {{domain}} sont retenus dès maintenant et ne partent pas. Ils pourront repartir une fois la suspension du domaine levée.",

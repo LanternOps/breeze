@@ -11,9 +11,10 @@ import { OrgNameLink } from '../aiAgents/OrgNameLink';
 import { CHIP_TONE } from '../shared/chipTones';
 import { ENTITY_LINK_CLASS } from '../shared/EntityLink';
 import { FilterSelect } from '../shared/FilterSelect';
-import { ObjectList, type ListColumn, type ListQueryState, type Page } from '../shared/list';
+import { ObjectList, type ListColumn, type ListQueryState } from '../shared/list';
 import { PageHeader } from '../shared/PageHeader';
 import { EmptyState, MissingValue, readBody } from '../shared/states';
+import { readOffsetPage } from './offsetPage';
 // Initializes the shared i18next singleton. Islands hydrate independently, so
 // an island that hydrates before whichever other island happens to pull i18n in
 // would otherwise render raw keys (and mismatch the SSR markup).
@@ -61,24 +62,17 @@ const statusLabels = (t: T): Record<RequestStatus, string> => ({
 const requestHref = (request: AdminDeletionRequest) => `/admin/account-deletion-requests/${encodeURIComponent(request.requestId)}`;
 const getRowId = (request: AdminDeletionRequest) => request.requestId;
 
-const urlOf = (status: string, limit: number, offset: number) =>
-  `/admin/account-deletion-requests?status=${status}&limit=${limit}&offset=${offset}`;
-const toServerQuery = ({ cls, page, pageSize }: ListQueryState): string => urlOf(statusOf(cls), pageSize, (page - 1) * pageSize);
+interface RequestsQuery { status: RequestStatus; limit: number; offset: number }
 
-async function readRequests(url: string, signal: AbortSignal): Promise<Page<AdminDeletionRequest> & { total: number }> {
+const toServerQuery = ({ cls, page, pageSize }: ListQueryState): RequestsQuery =>
+  ({ status: statusOf(cls), limit: pageSize, offset: (page - 1) * pageSize });
+
+const loadRequests = ({ status, limit, offset }: RequestsQuery, signal: AbortSignal) => readOffsetPage<AdminDeletionRequest>(async (from) => {
+  const url = `/admin/account-deletion-requests?status=${status}&limit=${limit}&offset=${from}`;
   const body = await readBody<{ requests?: AdminDeletionRequest[]; total?: number }>(await fetchWithAuth(url, { signal }));
   const rows = body.requests ?? [];
-  return { rows, total: body.total ?? rows.length };
-}
-
-/** One page of requests. The last one of this page is gone: then the last page that has one, which the pager moves to. */
-async function loadRequests(url: string, signal: AbortSignal): Promise<Page<AdminDeletionRequest>> {
-  const answer = await readRequests(url, signal);
-  if (answer.rows.length > 0 || answer.total === 0 || signal.aborted) return answer;
-  const asked = new URLSearchParams(url.slice(url.indexOf('?')));
-  const limit = Number(asked.get('limit'));
-  return readRequests(urlOf(asked.get('status') ?? 'pending', limit, Math.floor((answer.total - 1) / limit) * limit), signal);
-}
+  return { rows, total: body.total ?? from + rows.length };
+}, { limit, offset, signal });
 
 function columnsOf(t: T, severalOrgs: boolean): ListColumn<AdminDeletionRequest>[] {
   const labels = statusLabels(t);
@@ -138,14 +132,14 @@ export default function AccountDeletionRequestsList() {
   const newestRead = useRef<AbortSignal | null>(null);
   const failed = useRef(false);
 
-  const load = useCallback(async (url: string, signal: AbortSignal) => {
+  const load = useCallback(async (query: RequestsQuery, signal: AbortSignal) => {
     newestRead.current = signal;
     setReading(true);
     let ok = false;
     try {
-      const page = await loadRequests(url, signal);
+      const page = await loadRequests(query, signal);
       ok = true;
-      if (!signal.aborted) setShownStatus(statusOf(new URLSearchParams(url.slice(url.indexOf('?'))).get('status')));
+      if (!signal.aborted) setShownStatus(query.status);
       return page;
     } finally {
       if (newestRead.current === signal) {
@@ -186,7 +180,7 @@ export default function AccountDeletionRequestsList() {
           </button>
         )}
       />
-      <ObjectList<AdminDeletionRequest, string>
+      <ObjectList<AdminDeletionRequest, RequestsQuery>
         key={attempt}
         listId="admin-deletion-requests"
         label={t('admin.accountDeletionRequestsList.title')}

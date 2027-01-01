@@ -7,6 +7,7 @@ import AccountDeletionRequestsList from './AccountDeletionRequestsList';
 import AiKillSwitch from './AiKillSwitch';
 import LlmProviderCatalog from './LlmProviderCatalog';
 import OrgConnectedAppsPage from './OrgConnectedAppsPage';
+import SendingDomainsAdmin from './SendingDomainsAdmin';
 import SystemPage from './system/SystemPage';
 import ThirdPartyCatalog from './ThirdPartyCatalog';
 import TrustQueue from './TrustQueue';
@@ -18,6 +19,7 @@ const PAGES: Array<[string, ReactElement]> = [
   ['the AI kill switch', <AiKillSwitch />],
   ['the provider catalog', <LlmProviderCatalog />],
   ['the connected apps', <OrgConnectedAppsPage />],
+  ['the sending domains', <SendingDomainsAdmin />],
   ['the system page', <SystemPage />],
   ['the package catalog', <ThirdPartyCatalog />],
   ['the trust queue', <TrustQueue />],

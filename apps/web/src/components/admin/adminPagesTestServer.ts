@@ -47,6 +47,13 @@ export const partner = {
     flags: [{ id: 'f1', kind: 'k', stripeObjectId: 'o1', outcome: 'restricted' }, { id: 'f2', kind: 'k', stripeObjectId: 'o2', outcome: 'restricted' }],
   },
 };
+export const sendingDomain = (over: Record<string, unknown> = {}) => ({
+  id: 'd1', partnerId: 'p1', partnerName: 'Acme MSP', domain: 'mail.acme.test',
+  provider: 'resend', status: 'verified', statusReason: null, providerManaged: true,
+  verifiedAt: '2026-09-01T00:00:00.000Z', createdAt: '2026-08-01T00:00:00.000Z', lastSendError: null, lastSendErrorAt: null,
+  metrics: { windowDays: 7, messages: 1000, delivered: 900, bounced: 90, complained: 4, failed: 10, suppressed: 0, bounceRate: 0.09 },
+  ...over,
+});
 
 /** What the pages read, by address. */
 export const READS: Record<string, unknown> = {

@@ -867,9 +867,30 @@
       "loadMoreFailed": "Não foi possível carregar mais parceiros"
     },
     "sendingDomainsAdmin": {
+      "title": "Domínios de envio dos parceiros",
+      "object": "domínios de envio",
+      "search": "Pesquisar por domínio ou parceiro",
+      "empty": "Nenhum parceiro adicionou um domínio de envio ainda.",
+      "requiresPlatformAdmin": "Entre como administrador da plataforma",
+      "columns": {
+        "partner": "Parceiro",
+        "domain": "Domínio",
+        "status": "Status",
+        "messages": "Mensagens em 7 dias",
+        "bounceRate": "Taxa de rejeição",
+        "complaints": "Reclamações"
+      },
+      "sortNotHere": "Os números de um parceiro não podem ser ordenados. Ordene por parceiro, domínio ou status.",
       "suspended": "{{domain}} foi suspenso",
       "unsuspended": "A suspensão de {{domain}} foi removida",
       "forceReleased": "{{domain}} foi liberado à força",
+      "unsuspend": "Remover suspensão",
+      "running": "Uma ação para este domínio ainda está em andamento.",
+      "errors": {
+        "suspend": "Não foi possível suspender {{domain}}",
+        "unsuspend": "Não foi possível remover a suspensão de {{domain}}",
+        "forceRelease": "Não foi possível forçar a liberação de {{domain}}"
+      },
       "suspendConfirm": {
         "title": "Suspender {{domain}}?",
         "message": "Os e-mails que {{partner}} envia de {{domain}} ficam retidos a partir de agora e não são enviados. Poderão ser enviados novamente depois que você remover a suspensão do domínio.",

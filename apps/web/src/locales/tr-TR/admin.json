@@ -867,9 +867,30 @@
       "loadMoreFailed": "Daha fazla iş ortağı yüklenemedi"
     },
     "sendingDomainsAdmin": {
+      "title": "İş ortaklarının gönderim alan adları",
+      "object": "gönderim alan adları",
+      "search": "Alan adı veya iş ortağına göre ara",
+      "empty": "Henüz hiçbir iş ortağı gönderim alan adı eklemedi.",
+      "requiresPlatformAdmin": "Platform yöneticisi olarak oturum açın",
+      "columns": {
+        "partner": "İş ortağı",
+        "domain": "Alan adı",
+        "status": "Durum",
+        "messages": "7 günlük iletiler",
+        "bounceRate": "Geri dönme oranı",
+        "complaints": "Şikâyetler"
+      },
+      "sortNotHere": "Bir iş ortağının sayıları sıralanamaz. İş ortağı, alan adı veya duruma göre sıralayın.",
       "suspended": "{{domain}} askıya alındı",
       "unsuspended": "{{domain}} için askıya alma kaldırıldı",
       "forceReleased": "{{domain}} zorla serbest bırakıldı",
+      "unsuspend": "Askıyı kaldır",
+      "running": "Bu alan adı için bir işlem hâlâ sürüyor.",
+      "errors": {
+        "suspend": "{{domain}} askıya alınamadı",
+        "unsuspend": "{{domain}} için askı kaldırılamadı",
+        "forceRelease": "{{domain}} zorla serbest bırakılamadı"
+      },
       "suspendConfirm": {
         "title": "{{domain}} askıya alınsın mı?",
         "message": "{{partner}} tarafından {{domain}} üzerinden gönderilen e-postalar şu andan itibaren bekletilir ve gönderilmez. Alan adının askıya alınmasını kaldırdığınızda yeniden gönderilebilir.",
