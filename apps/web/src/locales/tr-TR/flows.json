@@ -99,6 +99,7 @@
     "slug": "Kısa ad"
   },
   "step": {
+    "numbered": "Adım {{n}}: {{what}}",
     "tool": "Araç",
     "tier": "Düzey {{tier}}",
     "approval": "Onay",
