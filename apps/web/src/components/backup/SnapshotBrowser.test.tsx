@@ -842,6 +842,52 @@ describe('SnapshotBrowser', () => {
       expect(screen.queryByText(/Choose a complete backup/)).toBeNull();
     });
 
+    it('drops what was said of a refused snapshot when the address opens another one', async () => {
+      refused = 'b-new';
+      window.location.hash = '#snapshots&snapshot=b-new';
+      render(<SnapshotBrowser />);
+      expect(await screen.findByText(/Choose a complete backup/)).toBeVisible();
+      act(() => { window.location.hash = '#snapshots&snapshot=a-old'; window.dispatchEvent(new HashChangeEvent('hashchange')); });
+      await waitFor(() => expect(snapshot()).toHaveValue('a-old'));
+      expect(screen.queryByText(/Choose a complete backup/)).toBeNull();
+    });
+
+    describe('after Refresh', () => {
+      const refresh = () => fireEvent.click(screen.getByRole('button', { name: 'Refresh' }));
+
+      it('opens the newest that is left of the one device', async () => {
+        list = LIST.slice(1);
+        render(<SnapshotBrowser />);
+        await waitFor(() => expect(snapshot()).toHaveValue('a-new'));
+        list = LIST.slice(2);
+        refresh();
+        await waitFor(() => expect(snapshot()).toHaveValue('a-old'));
+        await waitFor(() => expect(opened().some((url) => url.includes('/a-old/'))).toBe(true));
+      });
+
+      it('asks for the device when the open snapshot is gone and several devices are left', async () => {
+        render(<SnapshotBrowser />);
+        await choose('dev-a');
+        await waitFor(() => expect(snapshot()).toHaveValue('a-new'));
+        list = [LIST[0]!, LIST[2]!];
+        refresh();
+        await waitFor(() => expect(snapshot()).toBeNull());
+        expect(await device()).toHaveValue('');
+        expect(opened().some((url) => url.includes('/b-new/'))).toBe(false);
+      });
+
+      it('keeps the open snapshot when a second device appears', async () => {
+        list = LIST.slice(1);
+        render(<SnapshotBrowser />);
+        await waitFor(() => expect(snapshot()).toHaveValue('a-new'));
+        list = LIST;
+        refresh();
+        await waitFor(async () => expect((await device()).options).toHaveLength(3));
+        expect(snapshot()).toHaveValue('a-new');
+        expect(await device()).toHaveValue('dev-a');
+      });
+    });
+
     it('needs no step when all snapshots are of one device', async () => {
       list = LIST.slice(1);
       render(<SnapshotBrowser />);

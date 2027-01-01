@@ -287,6 +287,7 @@ export default function SnapshotBrowser() {
   const wasLinked = useRef(false);
   useEffect(() => {
     if (linked) {
+      if (needsSelection) setError(undefined);
       setRefusedOn(null);
       setSelectedSnapshotId(linked.id);
     } else if (!needsSelection && !linkedSnapshot && (wasLinked.current || !snapshots.some(({ id }) => id === selectedSnapshotId))) {
@@ -303,8 +304,6 @@ export default function SnapshotBrowser() {
   openDevice.current = deviceKey;
   const asksDevice = snapshots.length > 0 && deviceKey === null;
   const openLinked = (id: string) => {
-    if (needsSelection) setError(undefined);
-    setRefusedOn(null);
     setLinkedFolder('');
     setLinkedSnapshot(id);
   };

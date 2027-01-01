@@ -135,7 +135,7 @@ export default function HypervVMActions({
   const [checkpointName, setCheckpointName] = useState('');
   const choices = useCheckpointChoices(checkpoints);
   const [chosenCheckpoint, setChosenCheckpoint] = useState('');
-  const chosenName = choices.some(({ name }) => name === chosenCheckpoint) ? chosenCheckpoint : '';
+  const chosenName = choices.some(({ name, count }) => name === chosenCheckpoint && count === 1) ? chosenCheckpoint : '';
   // For good: a later discovery that lists the name again can mean another checkpoint.
   useEffect(() => {
     if (chosenCheckpoint !== chosenName) setChosenCheckpoint('');

@@ -126,7 +126,6 @@ describe('HypervVMActions', () => {
     it.each([
       ['an unreadable time on the', [at('PrePatch', 'soon')]],
       ['no', [] as never[]],
-      ['more than one', [at('PrePatch', '2026-03-14T12:00:00Z'), at('PrePatch', '2026-03-15T12:00:00Z')]],
     ])('says that the time is not known when %s checkpoint has the name', (_name, checkpoints) => {
       const dialog = open(checkpoints);
       expect(dialog).toHaveTextContent('The time of this checkpoint is not known');
@@ -178,9 +177,25 @@ describe('HypervVMActions', () => {
       expect(list()).toHaveValue('Base');
     });
 
-    it('offers one line for checkpoints that share a name, which the host compares in any case', () => {
-      render(panel([at('Nightly', '2026-01-01T12:00:00Z'), at('nightly', '2026-01-02T12:00:00Z')]));
-      expect([...list()!.options].map((option) => option.textContent)).toEqual(['Choose a checkpoint', 'Nightly — 2 checkpoints with this name']);
+    it('offers one line for checkpoints that share a name in any case, and no action on them: the host refuses it', () => {
+      const { rerender } = render(panel([at('Nightly'), at('Base')]));
+      choose('Nightly');
+      expect(button('Delete')).toBeEnabled();
+      rerender(panel([at('Nightly'), at('Base'), at('nightly', '2026-01-02T12:00:00Z')]));
+      const line = screen.getByRole('option', { name: 'Nightly — 2 checkpoints with this name, which the host cannot tell apart' });
+      expect(line).toBeDisabled();
+      expect(list()!.options).toHaveLength(3);
+      expect(list()).toHaveValue('');
+      expect(button('Apply')).toBeDisabled();
+      expect(button('Delete')).toBeDisabled();
+    });
+
+    it('keeps names apart that the host keeps apart: one with a space at its end', async () => {
+      render(panel([at('Base'), at('Base ')]));
+      choose('Base ');
+      fireEvent.click(button('Delete'));
+      fireEvent.click(screen.getByTestId('hyperv-action-confirm'));
+      await waitFor(() => expect(sent()).toEqual([{ action: 'delete', checkpointName: 'Base ' }]));
     });
 
     it('forgets a choice that a new discovery no longer lists', () => {

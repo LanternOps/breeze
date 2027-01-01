@@ -3,7 +3,7 @@ import { Loader2, Plus, RotateCcw, Trash2 } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 import { formatDateTime } from '@/lib/dateTimeFormat';
 import { cn } from '@/lib/utils';
-import { type CheckpointAction, flattenCheckpoints, isCheckpointNamed, type VmActionKey } from '@/lib/unansweredActions';
+import { type CheckpointAction, flattenCheckpoints, type VmActionKey } from '@/lib/unansweredActions';
 import type { HypervCheckpoint } from './HypervDashboard';
 import '../../lib/i18n';
 
@@ -13,7 +13,8 @@ const ACTION_ICONS = { create: Plus, apply: RotateCcw, delete: Trash2 } as const
 export type CheckpointChoice = { name: string; createdAt: string | null; count: number };
 
 /**
- * The checkpoints to choose from, one entry per name as the host compares them.
+ * The checkpoints to choose from, one entry per name as the host compares them:
+ * in any case, spaces included. It acts on a name only when one checkpoint has it.
  * Empty when the list names none: the host sends the same for a machine without
  * checkpoints and for a list it could not read, so the name is typed then.
  */
@@ -22,7 +23,7 @@ export function useCheckpointChoices(checkpoints: HypervCheckpoint[] | undefined
     const choices: CheckpointChoice[] = [];
     for (const { name, createdAt } of flattenCheckpoints(checkpoints) ?? []) {
       if (name.trim() === '') continue;
-      const same = choices.find(isCheckpointNamed(name));
+      const same = choices.find((choice) => choice.name.toLowerCase() === name.toLowerCase());
       if (same) same.count += 1;
       else choices.push({ name, createdAt, count: 1 });
     }
@@ -79,7 +80,7 @@ export default function HypervCheckpointControls({ vmId, choices, typedName, onT
             <label htmlFor={`cp-list-${vmId}`} className="sr-only">{t('hypervVMActions.checkpoint')}</label>
             <select id={`cp-list-${vmId}`} className={FIELD_CLASS} value={chosenName} onChange={(event) => onChosenName(event.target.value)}>
               <option value="" disabled>{t('hypervVMActions.chooseACheckpoint')}</option>
-              {choices.map((choice) => <option key={choice.name} value={choice.name}>{choiceText(choice)}</option>)}
+              {choices.map((choice) => <option key={choice.name} value={choice.name} disabled={choice.count > 1}>{choiceText(choice)}</option>)}
             </select>
           </div>
           {onChosen}
