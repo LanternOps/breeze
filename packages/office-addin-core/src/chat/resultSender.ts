@@ -14,8 +14,12 @@ export function isNoLongerWanted(err: unknown): boolean {
   return err instanceof ApiError && err.status === 404 && err.code === 'unknown_tool_request';
 }
 
+/**
+ * 401: the sign-in was lost, and the same person may be back in time. The request itself checks whose
+ * conversation it is, so the session of another person never sends it.
+ */
 function canPass(err: unknown): boolean {
-  return !(err instanceof ApiError) || err.status >= 500 || err.status === 408 || err.status === 429;
+  return !(err instanceof ApiError) || err.status >= 500 || [401, 408, 429].includes(err.status);
 }
 
 export type ResultSenderHooks = {

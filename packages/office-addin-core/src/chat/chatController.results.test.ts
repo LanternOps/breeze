@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { ApiError } from '../api/client';
+import { AuthBlockedError } from '../auth/session';
 import { completed, deferred, historyOf, historyRow, setup, write } from './chatTestStubs';
 
 beforeEach(() => {
@@ -153,6 +154,34 @@ describe('a change that was made, but Breeze was not told', () => {
     const calls = postToolResult.mock.calls.length;
     await vi.advanceTimersByTimeAsync(10 * 60_000);
     expect(postToolResult).toHaveBeenCalledTimes(calls);
+  });
+
+  it.each([
+    ['the sign-in was lost', new ApiError(401, 'no_session')],
+    ['there was no connection to renew it', new ApiError(401, 'reconnecting', 'There was no connection to Breeze. Try again.')],
+    ['the access is switched off for a while', new AuthBlockedError('disabled', 'disabled')],
+  ])('goes again when %s, for 5 minutes and not longer', async (_name, err) => {
+    const { controller, api, execute } = setup();
+    await controller.send('q');
+    vi.mocked(api.postToolResult).mockRejectedValue(err);
+    controller.handleEvent(write('w1'));
+    await flush();
+    await controller.approvals.apply('w1');
+    expect(controller.getState().banner?.text).toBe('The change is in your document. Breeze was not told. Sending it again…');
+    vi.mocked(api.postToolResult).mockResolvedValueOnce(undefined);
+    await vi.advanceTimersByTimeAsync(2_000);
+    expect(api.postToolResult).toHaveBeenCalledTimes(2);
+    expect(controller.getState().banner).toBeNull();
+
+    controller.handleEvent(write('w2'));
+    await flush();
+    await controller.approvals.apply('w2');
+    await vi.advanceTimersByTimeAsync(360_000);
+    const calls = vi.mocked(api.postToolResult).mock.calls.length;
+    expect(controller.getState().banner?.text).toBe('The change is in your document. Breeze was not told.');
+    await vi.advanceTimersByTimeAsync(360_000);
+    expect(api.postToolResult).toHaveBeenCalledTimes(calls);
+    expect(execute).toHaveBeenCalledTimes(2);
   });
 
   it('a refusal that cannot pass is not sent again', async () => {
