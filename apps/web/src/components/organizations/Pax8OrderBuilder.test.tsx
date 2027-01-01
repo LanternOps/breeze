@@ -399,6 +399,13 @@ describe('the question before an order is placed', () => {
     expect(screen.getByTestId('pax8-submit-check')).toHaveTextContent('Pax8 checked the new subscriptions and found no errors.');
   });
 
+  it('shows a billing term it has no word for as it came', async () => {
+    const bundle = orderBundle();
+    show({ ...bundle, lines: [{ ...bundle.lines[0]!, billingTerm: 'Biennial' }] });
+    await ask();
+    expect(screen.getByTestId('pax8-submit-lines')).toHaveTextContent('New subscription · Biennial · Quantity: 1');
+  });
+
   it('places one order for two clicks', async () => {
     let done: (res: Response) => void = () => {};
     vi.mocked(submitPax8Order).mockImplementation(() => new Promise((resolve) => { done = resolve; }));

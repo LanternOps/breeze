@@ -255,6 +255,12 @@ export default function Pax8OrderBuilder({
     if (result) setPreflightErrors({ byLine: new Map(), order: [] });
   };
 
+  // The server can send a term that this page has no word for: it is shown as it came.
+  const billingTermLabel = (term: string): string => {
+    const known = PAX8_BILLING_TERMS.find((candidate) => candidate === term);
+    return known ? t(/* i18n-dynamic */ PAX8_BILLING_TERM_I18N_KEYS[known]) : term;
+  };
+
   /**
    * The server orders what it holds, and the draft of an organization is shared:
    * somebody else can have added to it since this page read it. True when what
@@ -494,7 +500,7 @@ export default function Pax8OrderBuilder({
                 <span className="min-w-0 break-words font-medium">{target?.productName || lineLabel(line, products, t('pax8.order.unknownItem'))}</span>{' '}
                 <span className="text-xs text-muted-foreground">
                   {t(/* i18n-dynamic */ PAX8_ORDER_ACTION_I18N_KEYS[line.action])}
-                  {line.action === 'new_subscription' && line.billingTerm && ` · ${t(/* i18n-dynamic */ PAX8_BILLING_TERM_I18N_KEYS[line.billingTerm])}`}
+                  {line.action === 'new_subscription' && line.billingTerm && ` · ${billingTermLabel(line.billingTerm)}`}
                   {line.action !== 'cancel' && ` · ${t('pax8.submitQuestion.quantity', { quantity: displayQuantity(line.quantity) })}`}
                   {line.action !== 'cancel' && target?.unitCost && target.currencyCode
                     && ` · ${t('integrations:pax8Integration.unitCost')}: ${formatMoney(target.unitCost, target.currencyCode)}`}
