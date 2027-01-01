@@ -4,9 +4,14 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import NetworkBaselinesPanel from './NetworkBaselinesPanel';
 import { fetchWithAuth } from '../../stores/auth';
+import { rowAction, tableRows } from './rowActionsTestKit';
 
 vi.mock('../../lib/permissions', () => ({ usePermissions: () => ({ permissions: [], can: () => true }) }));
-vi.mock('../../stores/auth', () => ({ fetchWithAuth: vi.fn(), handleSessionExpired: vi.fn(), registerOrgIdProvider: vi.fn() }));
+vi.mock('../../stores/auth', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('../../stores/auth')>()),
+  fetchWithAuth: vi.fn(),
+  handleSessionExpired: vi.fn(),
+}));
 vi.mock('../shared/Toast', () => ({ showToast: vi.fn() }));
 vi.setConfig({ testTimeout: 20_000 });
 
@@ -39,11 +44,16 @@ const show = async (siteId: string | null = null) => {
   render(<NetworkBaselinesPanel currentOrgId="org-1" currentSiteId={siteId} siteOptions={[{ id: 'site-1', name: 'HQ' }]} />);
   await screen.findByTestId('responsive-table-desktop');
 };
+/** Narrows the list to one row, so what it holds can be asked without turning its pages. */
+const search = async (text: string) => {
+  fireEvent.change(screen.getByRole('textbox', { name: 'Search by subnet or site' }), { target: { value: text } });
+  await waitFor(() => expect(screen.queryAllByText(text.startsWith('10.0.0.') ? '10.0.1.0/24' : '10.0.0.0/24')).toHaveLength(0));
+};
 const table = () => within(screen.getByTestId('responsive-table-desktop'));
 
 it('links the site of a baseline', async () => {
   await show();
-  expect(table().getByRole('link', { name: 'HQ' })).toHaveAttribute('href', '/settings/sites/site-1');
+  expect(table().getByRole('link', { name: 'HQ' })).toHaveAttribute('href', '/sites/site-1');
 });
 
 describe('NetworkBaselinesPanel: more than one page', () => {
@@ -54,6 +64,7 @@ describe('NetworkBaselinesPanel: more than one page', () => {
     expect(screen.getByText('200 of 205 baselines shown')).toBeInTheDocument();
     fireEvent.click(screen.getByTestId('baselines-load-more'));
     expect(await screen.findByText('205 baselines configured')).toBeInTheDocument();
+    await search('10.0.204.');
     expect(table().getByText('10.0.204.0/24')).toBeInTheDocument();
     expect(screen.queryByTestId('baselines-load-more')).not.toBeInTheDocument();
   });
@@ -64,8 +75,10 @@ describe('NetworkBaselinesPanel: more than one page', () => {
     stored = stored.slice(1);
     fireEvent.click(screen.getByTestId('baselines-load-more'));
     expect(await screen.findByText('204 baselines configured')).toBeInTheDocument();
+    await search('10.0.200.');
     expect(table().getByText('10.0.200.0/24')).toBeInTheDocument();
-    expect(table().queryByText('10.0.0.0/24')).not.toBeInTheDocument();
+    await search('10.0.0.');
+    expect(await screen.findByText('No network baselines match')).toBeInTheDocument();
   });
 
   it('waits with the next page while the list is read again', async () => {
@@ -85,6 +98,56 @@ describe('NetworkBaselinesPanel: more than one page', () => {
     fireEvent.click(screen.getByTestId('baselines-load-more'));
     expect(await screen.findByTestId('baselines-load-more-error')).toHaveTextContent('The next baselines could not be loaded');
     expect(screen.getByText('200 of 205 baselines shown')).toBeInTheDocument();
+  });
+});
+
+describe('NetworkBaselinesPanel: search and order', () => {
+  const subnets = () => tableRows().map((row) => /^[\d.]+\/\d+/.exec(row.textContent ?? '')?.[0]);
+
+  it('sorts and searches when every baseline is loaded', async () => {
+    stored = [baseline(3), baseline(1), baseline(2, { siteId: 'site-2' })];
+    await show();
+    fireEvent.click(screen.getByTestId('network-baselines-table-sort-subnet'));
+    await waitFor(() => expect(subnets()).toEqual(['10.0.1.0/24', '10.0.2.0/24', '10.0.3.0/24']));
+    fireEvent.change(screen.getByRole('textbox', { name: 'Search by subnet or site' }), { target: { value: 'hq' } });
+    await waitFor(() => expect(subnets()).toEqual(['10.0.1.0/24', '10.0.3.0/24']));
+  });
+
+  it('while some are not loaded it offers no order, and says what the search covers', async () => {
+    stored = Array.from({ length: 205 }, (_, n) => baseline(n));
+    await show();
+    expect(screen.queryByTestId('network-baselines-table-sort-subnet')).toBeNull();
+    expect(screen.getByText('This list is not complete. The search only covers the baselines loaded so far.')).toBeInTheDocument();
+    expect(screen.getByText('Page numbers and totals count only the loaded baselines.')).toBeInTheDocument();
+    const search = screen.getByRole('textbox', { name: 'Search by subnet or site' });
+    fireEvent.change(search, { target: { value: '10.0.204' } });
+    expect(await screen.findByText('None of the loaded baselines match')).toBeInTheDocument();
+    fireEvent.change(search, { target: { value: '' } });
+    fireEvent.click(screen.getByTestId('baselines-load-more'));
+    expect(await screen.findByTestId('network-baselines-table-sort-subnet')).toBeInTheDocument();
+    expect(screen.queryByTestId('network-baselines-cut')).toBeNull();
+  });
+});
+
+describe('NetworkBaselinesPanel: the form', () => {
+  it('keeps what is typed, and the baseline it is for, while the list is read again and no longer holds it', async () => {
+    await show();
+    fireEvent.click(rowAction('Edit'));
+    fireEvent.change(await screen.findByRole('spinbutton'), { target: { value: '12' } });
+    stored = [];
+    fireEvent.click(screen.getByRole('button', { name: 'Refresh' }));
+    expect(await screen.findByText(/No network baselines yet/)).toBeInTheDocument();
+    expect(screen.getByRole('spinbutton')).toHaveValue(12);
+    expect(screen.getByText('Edit Baseline')).toBeInTheDocument();
+  });
+
+  it('after a refusal the actions of a row stay, off, and say why', async () => {
+    await show();
+    fireEvent.click(rowAction('Run now'));
+    await screen.findByText(/Your role may not be allowed to change devices/);
+    const item = rowAction('Delete').closest('[role=menuitem]');
+    expect(item).toHaveAttribute('aria-disabled', 'true');
+    expect(item).toHaveTextContent('Switched off: the server refused the last change');
   });
 });
 
@@ -116,7 +179,7 @@ describe('NetworkBaselinesPanel: one baseline', () => {
 
   it('a refused action names no internal permission', async () => {
     await show();
-    fireEvent.click(table().getByTitle('Run now'));
+    fireEvent.click(rowAction('Run now'));
     expect(await screen.findByText(/Your role may not be allowed to change devices/)).toBeInTheDocument();
     await waitFor(() => expect(document.body.textContent).not.toMatch(/devices:write/));
   });
@@ -146,7 +209,7 @@ describe('NetworkBaselinesPanel: answers that come late', () => {
       stored = [baseline(2)];
       return res({ success: true });
     });
-    fireEvent.click(table().getAllByTitle('Delete')[0]!);
+    fireEvent.click(rowAction('Delete'));
     fireEvent.click(within(await screen.findByRole('dialog')).getByRole('button', { name: /^Delete/ }));
     await waitFor(() => expect(table().queryByText('10.0.1.0/24')).not.toBeInTheDocument());
     held.answer(old);

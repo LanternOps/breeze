@@ -81,9 +81,9 @@ describe('GET /search — sites as results (#14526)', () => {
       title: 'Harbor Branch',
       orgId: orgA,
       orgName: client.env.organization.name,
-      href: `/settings/sites/${siteA.id}`,
+      href: `/sites/${siteA.id}`,
     });
-    expect(byId.get(siteB.id)).toMatchObject({ orgId: orgB, orgName: 'Vega Corp', href: `/settings/sites/${siteB.id}` });
+    expect(byId.get(siteB.id)).toMatchObject({ orgId: orgB, orgName: 'Vega Corp', href: `/sites/${siteB.id}` });
 
     // Exact match first; the header's organization ranks first when given.
     expect(rows.map((r) => r.id)).toEqual([siteA.id, siteB.id]);

@@ -16,7 +16,7 @@
  * The control never marks the run as stopped on the strength of the click:
  * the caller re-reads it and shows what the server says.
  */
-import { useCallback, useState } from 'react';
+import { useCallback, useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import '@/lib/i18n';
 import type { AiAgentRunStatus } from '@breeze/shared';
@@ -70,14 +70,27 @@ export interface UseStopRunOptions {
    * caller re-reads the run either way.
    */
   onSettled: (runId: string, status: AiAgentRunStatus | null) => void;
+  /**
+   * The run as a page of one run has it now, null when it is gone. The open
+   * question then follows it: its words are those of the present state, and it
+   * closes once there is nothing left to stop. Left out by the list, whose
+   * question stays as it was asked.
+   */
+  current?: StopRunTarget | null;
 }
 
-export function useStopRun({ onSettled }: UseStopRunOptions) {
+export function useStopRun({ onSettled, current }: UseStopRunOptions) {
   const { t } = useTranslation('settings');
   const { can } = usePermissions();
   const canStop = can('ai_agents', 'write');
   const [target, setTarget] = useState<StopRunTarget | null>(null);
   const [stoppingId, setStoppingId] = useState<string | null>(null);
+  const over = target !== null && current !== undefined
+    && (current === null || current.id !== target.id || !isStoppableRunStatus(current.status));
+  // For good: a run that comes back does not bring the question with it.
+  useEffect(() => {
+    if (over) setTarget(null);
+  }, [over]);
 
   const requestStop = useCallback((run: StopRunTarget) => setTarget({ id: run.id, status: run.status }), []);
   const closeDialog = useCallback(() => setTarget(null), []);
@@ -125,14 +138,14 @@ export function useStopRun({ onSettled }: UseStopRunOptions) {
 
   const dialog = (
     <ConfirmDialog
-      open={target !== null}
+      open={target !== null && !over}
       onClose={closeDialog}
       onConfirm={() => void confirmStop()}
       title={t('aiAgentsRuns.stop.confirmTitle')}
       message={
         <>
           {t('aiAgentsRuns.stop.confirmBody')}
-          {target?.status === 'awaiting_approval' && <> {t('aiAgentsRuns.stop.confirmBodyAwaitingApproval')}</>}
+          {(current ?? target)?.status === 'awaiting_approval' && <> {t('aiAgentsRuns.stop.confirmBodyAwaitingApproval')}</>}
         </>
       }
       confirmLabel={t('aiAgentsRuns.stop.confirm')}

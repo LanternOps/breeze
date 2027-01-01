@@ -26,7 +26,7 @@ function collisionNames(err: unknown): string[] | null {
   return Array.isArray(names) ? names.filter((n): n is string => typeof n === 'string') : null;
 }
 
-function useMove({ fetcher, orgId, onMoved }: Pick<BaseProps, 'fetcher' | 'orgId' | 'onMoved'>) {
+function useMove({ fetcher, orgId, onClose, onMoved }: BaseProps) {
   const { t } = useTranslation('deliverables');
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -50,7 +50,9 @@ function useMove({ fetcher, orgId, onMoved }: Pick<BaseProps, 'fetcher' | 'orgId
       setBusy(false);
     }
   };
-  return { busy, error, run };
+  // Once sent it runs to its end: closing would look like a cancellation.
+  const close = () => { if (!busy) onClose(); };
+  return { busy, error, run, close };
 }
 
 /** Move the already-selected deliverables to a contract chosen here (or to "no contract"). */
@@ -71,10 +73,10 @@ export function MoveToContractDialog({
     : null;
   const options = sharedSource ? allOptions.filter((c) => c.id !== sharedSource) : allOptions;
   const [target, setTarget] = useState('');
-  const { busy, error, run } = useMove(props);
+  const { busy, error, run, close } = useMove(props);
 
   return (
-    <Dialog open onClose={props.onClose} title={t('move.toTitle')} maxWidth="md" className="p-5">
+    <Dialog open onClose={close} title={t('move.toTitle')} maxWidth="md" className="p-5">
       <h3 className="mb-1 text-base font-semibold">{t('move.toTitle')}</h3>
       <p className="mb-3 text-xs text-muted-foreground">{t('move.selected', { count: deliverableIds.length })}</p>
       <label htmlFor="move-target" className="block text-xs font-medium text-muted-foreground">{t('move.target')}</label>
@@ -96,7 +98,7 @@ export function MoveToContractDialog({
       )}
       {error && <p className="mt-2 text-sm text-destructive" role="alert" data-testid="move-error">{error}</p>}
       <div className="mt-4 flex justify-end gap-2">
-        <button type="button" onClick={props.onClose} className="rounded-md border px-3 py-1.5 text-sm hover:bg-muted">
+        <button type="button" onClick={close} disabled={busy} className="rounded-md border px-3 py-1.5 text-sm hover:bg-muted disabled:opacity-50">
           {t('actions.cancel')}
         </button>
         <button
@@ -121,7 +123,7 @@ export function MoveHereDialog({
   const { t } = useTranslation('deliverables');
   const [rows, setRows] = useState<Deliverable[] | 'failed' | null>(null);
   const [picked, setPicked] = useState<Set<string>>(new Set());
-  const { busy, error, run } = useMove(props);
+  const { busy, error, run, close } = useMove(props);
 
   useEffect(() => {
     let cancelled = false;
@@ -154,7 +156,7 @@ export function MoveHereDialog({
     });
 
   return (
-    <Dialog open onClose={props.onClose} title={t('move.hereTitle')} maxWidth="lg" className="p-5">
+    <Dialog open onClose={close} title={t('move.hereTitle')} maxWidth="lg" className="p-5">
       <h3 className="mb-1 text-base font-semibold">{t('move.hereTitle')}</h3>
       <p className="mb-3 text-xs text-muted-foreground">{t('move.hereHelp')}</p>
       <div className="max-h-80 overflow-y-auto rounded-md border" data-testid="move-here-list">
@@ -185,7 +187,7 @@ export function MoveHereDialog({
       </div>
       {error && <p className="mt-2 text-sm text-destructive" role="alert" data-testid="move-error">{error}</p>}
       <div className="mt-4 flex justify-end gap-2">
-        <button type="button" onClick={props.onClose} className="rounded-md border px-3 py-1.5 text-sm hover:bg-muted">
+        <button type="button" onClick={close} disabled={busy} className="rounded-md border px-3 py-1.5 text-sm hover:bg-muted disabled:opacity-50">
           {t('actions.cancel')}
         </button>
         <button

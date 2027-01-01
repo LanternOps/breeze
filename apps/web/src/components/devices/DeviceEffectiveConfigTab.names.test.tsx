@@ -6,7 +6,9 @@ import { RecordOrgProvider } from '@/hooks/useRecordOrg';
 
 const auth = vi.hoisted(() => ({ fetchWithAuth: vi.fn() }));
 vi.mock('../../lib/authScope', () => ({ useJwtClaims: () => ({ status: 'unresolved' as const }) }));
-vi.mock('../../stores/auth', () => ({ fetchWithAuth: auth.fetchWithAuth }));
+vi.mock('../../stores/auth', async (importOriginal) => ({
+  ...await importOriginal<typeof import('../../stores/auth')>(),
+  fetchWithAuth: auth.fetchWithAuth }));
 
 import DeviceEffectiveConfigTab from './DeviceEffectiveConfigTab';
 import { FEATURE_META } from '../configurationPolicies/featureTabs/types';

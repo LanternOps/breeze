@@ -1,7 +1,12 @@
 import { render, screen, waitFor, within } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
-vi.mock('../../stores/auth', () => ({ registerOrgIdProvider: vi.fn(), fetchWithAuth: vi.fn() }));
+vi.mock('../../stores/auth', () => ({
+  registerOrgIdProvider: vi.fn(),
+  fetchWithAuth: vi.fn(),
+  useAuthStore: (select: (state: unknown) => unknown) => select({ user: { id: 'u1' }, tokens: null }),
+}));
+vi.mock('@/lib/permissions', () => ({ usePermissions: () => ({ permissions: [], can: () => false }) }));
 import type { ScriptProposalDetailDto } from '@breeze/shared';
 import '@/lib/i18n';
 import { fetchWithAuth } from '../../stores/auth';
@@ -47,7 +52,7 @@ describe('ScriptProposalDetail', () => {
 
     await waitFor(() => expect(screen.getByText('Restart the print spooler')).toBeTruthy());
     expect(screen.getByText('Restarts spooler.service via systemctl.')).toBeTruthy();
-    expect(fetchWithAuthMock).toHaveBeenCalledWith('/ai/script-proposals/proposal-1');
+    expect(fetchWithAuthMock.mock.calls).toEqual([['/ai/script-proposals/proposal-1']]);
   });
 
   it('links the script that was saved from the proposal, and shows no link before that', async () => {
@@ -71,25 +76,31 @@ describe('ScriptProposalDetail', () => {
     render(<ScriptProposalDetail proposalId="proposal-2" />);
 
     await waitFor(() => expect(screen.getByTestId('script-proposal-evidence-erased')).toBeTruthy());
-    expect(screen.getByRole('link', { name: 'Scripts' })).toHaveAttribute('href', '/scripts');
+    expect(screen.getByTestId('script-proposal-not-found')).toHaveTextContent('review evidence has been erased');
+    expect(screen.getByRole('link', { name: 'Back to Scripts' })).toHaveAttribute('href', '/scripts');
   });
 
   it('proposals switched off are a load error, without the code of the server', async () => {
     fetchWithAuthMock.mockResolvedValueOnce(jsonResponse({ error: 'feature_disabled' }, 404));
     render(<ScriptProposalDetail proposalId="proposal-4" />);
-    expect(await screen.findByTestId('script-proposal-failed')).not.toHaveTextContent('feature_disabled');
-    expect(screen.queryByTestId('script-proposal-evidence-erased')).toBeNull();
+    expect(await screen.findByTestId('script-proposal-error')).not.toHaveTextContent('feature_disabled');
+    expect(screen.queryByTestId('script-proposal-not-found')).toBeNull();
+    // The same request would fail again, so the way on is the list.
+    expect(screen.queryByTestId('script-proposal-error-action')).toBeNull();
+    expect(screen.getByTestId('script-proposal-error-home')).toHaveAttribute('href', '/scripts');
   });
 
-  it('a refusal says that access is missing, without Retry, and is no load error', async () => {
-    fetchWithAuthMock.mockResolvedValueOnce(jsonResponse({ error: 'forbidden' }, 403));
+  it('a refusal says that access is missing, with a way back and Retry, and is no load error', async () => {
+    fetchWithAuthMock.mockResolvedValueOnce(jsonResponse({ error: 'forbidden' }, 403)).mockResolvedValueOnce(jsonResponse(detail()));
 
     render(<ScriptProposalDetail proposalId="proposal-3" />);
 
-    expect(await screen.findByTestId('script-proposal-failed')).toHaveTextContent(/access/i);
+    expect(await screen.findByTestId('script-proposal-forbidden')).toHaveTextContent(/access/i);
     expect(screen.queryByText(/couldn't load/i)).toBeNull();
-    expect(screen.queryByRole('button')).toBeNull();
     expect(screen.queryByTestId('script-proposal-evidence-erased')).toBeNull();
+    expect(screen.getByTestId('script-proposal-forbidden-action')).toHaveAttribute('href', '/scripts');
+    screen.getByTestId('script-proposal-forbidden-retry').click();
+    expect(await screen.findByText('Restart the print spooler')).toBeTruthy();
   });
 
   it.each([
@@ -99,16 +110,16 @@ describe('ScriptProposalDetail', () => {
   ])('%s is a load error whose Retry reads the proposal again', async (_name, failure) => {
     fetchWithAuthMock.mockImplementationOnce(failure).mockResolvedValueOnce(jsonResponse(detail()));
     render(<ScriptProposalDetail proposalId="proposal-1" />);
-    expect(await screen.findByTestId('script-proposal-failed')).toHaveTextContent("Couldn't load this proposal.");
-    screen.getByTestId('script-proposal-failed-retry').click();
+    expect(await screen.findByTestId('script-proposal-error')).toHaveTextContent("Couldn't load this proposal.");
+    screen.getByTestId('script-proposal-error-action').click();
     expect(await screen.findByText('Restart the print spooler')).toBeTruthy();
-    expect(screen.queryByTestId('script-proposal-failed')).toBeNull();
+    expect(screen.queryByTestId('script-proposal-error')).toBeNull();
   });
 
   it('draws the shape of the proposal while it loads', async () => {
     fetchWithAuthMock.mockReturnValueOnce(new Promise(() => {}));
     render(<ScriptProposalDetail proposalId="proposal-1" />);
-    expect(await screen.findByTestId('script-proposal-loading')).toHaveAttribute('data-state-loading');
+    expect(await screen.findByTestId('script-proposal-loading')).toHaveAttribute('aria-busy', 'true');
   });
 
   it('renders a load error, not "evidence erased", when the 404 is feature_disabled', async () => {
@@ -134,6 +145,25 @@ describe('ScriptProposalDetail', () => {
     expect(screen.getByText('AI review failed')).toBeTruthy();
     const link = screen.getByRole('link', { name: 'Review in Approvals' });
     expect(link.getAttribute('href')).toBe('/approvals#proposal-proposal-9');
+  });
+
+  it('says the status beside the goal, in the header of the record', async () => {
+    fetchWithAuthMock.mockResolvedValueOnce(jsonResponse(detail({ proposal: { status: 'approved' } })));
+    render(<ScriptProposalDetail proposalId="proposal-1" />);
+    const header = await screen.findByTestId('script-proposal-header');
+    expect(within(header).getByRole('heading', { level: 1 })).toHaveTextContent('Restart the print spooler');
+    expect(within(header).getByTestId('script-proposal-status')).toHaveTextContent('Approved');
+    expect(within(header).getByRole('link', { name: 'Review in Approvals' })).toHaveAttribute('href', '/approvals#proposal-proposal-1');
+  });
+
+  it('a long goal stays readable as a whole', async () => {
+    const goal = `Restart ${'x'.repeat(300)} now`;
+    fetchWithAuthMock.mockResolvedValueOnce(jsonResponse(detail({ proposal: { goal } })));
+    render(<ScriptProposalDetail proposalId="proposal-1" />);
+    const title = await screen.findByTestId('script-proposal-title');
+    expect(title).toHaveTextContent(goal);
+    expect(title.className).toContain('break-words');
+    expect(title.className).not.toContain('line-clamp');
   });
 
   it('offers no Approvals link once a proposal is past review (executed)', async () => {

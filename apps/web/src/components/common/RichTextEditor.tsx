@@ -6,6 +6,7 @@ import Underline from '@tiptap/extension-underline';
 import Link from '@tiptap/extension-link';
 import { Table, TableCell, TableHeader, TableRow } from '@tiptap/extension-table';
 import { canonicalizeHrefForSchemeCheck } from '@breeze/shared';
+import { useLinkDialog } from './useLinkDialog';
 
 export interface RichTextEditorProps {
   /** Current HTML value (already constrained to the sanitizer subset). */
@@ -175,7 +176,7 @@ function ToolbarButton({ testId, label, isActive, onClick }: ToolbarButtonProps)
   );
 }
 
-function Toolbar({ editor }: { editor: Editor }) {
+function Toolbar({ editor, onLink }: { editor: Editor; onLink: () => void }) {
   const { t } = useTranslation('common');
   // `useEditor` does not re-render on every transaction in TipTap 3, so reading
   // `editor.isActive(...)` straight in the render body leaves the toolbar
@@ -196,23 +197,6 @@ function Toolbar({ editor }: { editor: Editor }) {
     }),
   });
   const inTable = active.table;
-  const setLink = () => {
-    const previous = editor.getAttributes('link').href as string | undefined;
-    const input = window.prompt(t('richTextEditor.linkPrompt'), previous ?? 'https://');
-    if (input === null) return; // cancelled
-    const url = input.trim();
-    if (url === '') {
-      editor.chain().focus().extendMarkRange('link').unsetLink().run();
-      return;
-    }
-    // Reject anything the sanitizer would strip (mailto:/tel:/ftp:/javascript:…)
-    // with a clear message instead of silently dropping the link server-side.
-    if (!isHttpOrHttpsUri(url)) {
-      window.alert(t('richTextEditor.linkInvalid'));
-      return;
-    }
-    editor.chain().focus().extendMarkRange('link').setLink({ href: url }).run();
-  };
 
   return (
     <div
@@ -269,7 +253,7 @@ function Toolbar({ editor }: { editor: Editor }) {
         testId="rte-link"
         label={t('richTextEditor.link')}
         isActive={active.link}
-        onClick={setLink}
+        onClick={onLink}
       />
       <span className="mx-1 h-4 w-px bg-border" aria-hidden="true" />
       <ToolbarButton
@@ -342,20 +326,24 @@ export default function RichTextEditor({ value, onChange, ariaLabel, testId }: R
     },
   });
 
+  const { open: linkOpen, openLink, holdBlur, linkDialog } = useLinkDialog(editor, { isAllowed: isHttpOrHttpsUri });
+
   // Keep the editor in sync when the value prop changes from outside (e.g. a
   // server refresh resets the persisted HTML). Skip when the incoming value
   // already matches to avoid clobbering the user's cursor mid-edit.
   useEffect(() => {
-    if (!editor) return;
+    // A new text would take the marked words from under the open link window; it waits.
+    if (!editor || linkOpen) return;
     if (value !== editor.getHTML()) {
       editor.commands.setContent(value, { emitUpdate: false });
     }
-  }, [value, editor]);
+  }, [value, editor, linkOpen]);
 
   return (
-    <div className="rounded-md border bg-background focus-within:ring-2 focus-within:ring-ring">
-      {editor && <Toolbar editor={editor} />}
+    <div onBlur={holdBlur} className="rounded-md border bg-background focus-within:ring-2 focus-within:ring-ring">
+      {editor && <Toolbar editor={editor} onLink={openLink} />}
       <EditorContent editor={editor} />
+      {linkDialog}
     </div>
   );
 }

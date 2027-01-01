@@ -420,7 +420,7 @@ describe('the list of devices', () => {
     const line = within(await screen.findByTestId('time-row-Member'));
     expect(line.getByRole('link', { name: 'Member' })).toHaveAttribute('href', '/devices/Member');
     expect(line.getByRole('link', { name: 'Customer' })).toHaveAttribute('href', `/organizations/${org}`);
-    expect(line.getByRole('link', { name: 'Main office' })).toHaveAttribute('href', `/settings/sites/${site}`);
+    expect(line.getByRole('link', { name: 'Main office' })).toHaveAttribute('href', `/sites/${site}`);
   });
 
   it('names the organization and the site as text for a reader who may not open them', async () => {

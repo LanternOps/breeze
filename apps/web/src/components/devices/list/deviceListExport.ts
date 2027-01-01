@@ -36,11 +36,14 @@ type PlannedColumn = { id: string; label: string; exportProjection?: { projectio
  * What the file holds for the columns the user sees: the standard device
  * columns, then the page's own columns that name a projection value, each under
  * the header the page shows. A page column with neither is `omitted` (by label),
- * so the export can say so instead of dropping it silently.
+ * so the export can say so instead of dropping it silently. So is one above the
+ * most page columns the server takes, and one whose projection the query, given
+ * by `limits.projections`, does not read: the server would refuse the file.
  */
 export function exportPlan(
   visible: readonly string[],
   pageColumns: readonly PlannedColumn[] | undefined,
+  limits: { projectionColumns?: number; projections?: ReadonlySet<string> } = {},
 ): { columns: string[]; projectionColumns: ExportProjectionColumn[]; omitted: string[] } {
   const own = new Map((pageColumns ?? []).filter((col) => !COLUMN_IDS.has(col.id)).map((col) => [col.id, col]));
   const projectionColumns: ExportProjectionColumn[] = [];
@@ -48,7 +51,8 @@ export function exportPlan(
   for (const id of visible) {
     const col = own.get(id);
     if (!col) continue;
-    if (col.exportProjection) projectionColumns.push({ header: col.label, ...col.exportProjection });
+    const read = col.exportProjection && (limits.projections?.has(col.exportProjection.projection) ?? true);
+    if (col.exportProjection && read && projectionColumns.length < (limits.projectionColumns ?? Infinity)) projectionColumns.push({ header: col.label, ...col.exportProjection });
     else omitted.push(col.label);
   }
   return { columns: exportColumns(visible), projectionColumns, omitted };

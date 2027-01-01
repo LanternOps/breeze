@@ -277,7 +277,8 @@ describe('a draft in the bar', () => {
     // Its chip goes with it.
     expect(screen.queryByTestId('filter-chip-hostname')).toBeNull();
     fireEvent.mouseDown(document.body);
-    expect(window.location.hash).toBe(hash);
+    // The list names its page size again; the draft is not written.
+    expect(window.location.hash.replace(/[#&]size=50$/, '')).toBe(hash);
   });
 
   it('does not come back with the filter it was started on', async () => {

@@ -10,6 +10,10 @@ import { showToast } from '../shared/Toast';
 import { topologyGraphFixture, topologySettingsFixture, SITE, NODE } from '../topology/topologyFixtures';
 
 const scrollWithinNearest = vi.hoisted(() => vi.fn<typeof import('@/lib/scrollWithin').scrollWithinNearest>(() => true));
+vi.mock('@/lib/authScope', () => ({
+  useJwtClaims: () => ({ status: 'resolved', claims: { scope: 'partner', orgId: null, partnerId: null } }),
+  getJwtClaims: () => ({ scope: 'partner', orgId: null, partnerId: null }),
+}));
 vi.mock('@/lib/scrollWithin', () => ({ scrollWithinNearest }));
 
 // Keep legacy discovery/action queues separate from the new parallel reads.
@@ -486,7 +490,7 @@ describe('NetworkDeviceDetailPage', () => {
     ).toBeTruthy();
   });
 
-  it('shows a recovery message and a "Try again" action that re-fetches the asset on a load failure', async () => {
+  it('shows a recovery message and a Retry action that re-fetches the asset on a load failure', async () => {
     fetchWithAuthMock
       .mockResolvedValueOnce(makeJsonResponse({}, false, 500))
       .mockResolvedValueOnce(makeJsonResponse({ data: baseAsset }))
@@ -499,7 +503,7 @@ describe('NetworkDeviceDetailPage', () => {
       screen.getByText("Couldn't load this network asset. Check your connection and try again."),
     ).toBeTruthy();
 
-    fireEvent.click(screen.getByTestId('network-detail-retry'));
+    fireEvent.click(screen.getByRole('button', { name: 'Retry' }));
 
     await screen.findByTestId('network-device-detail');
     expect(fetchWithAuthMock.mock.calls[1][0]).toBe(`/discovery/assets/${ASSET_ID}`);
@@ -547,14 +551,15 @@ describe('NetworkDeviceDetailPage', () => {
     await screen.findByTestId('network-device-detail');
 
     const overviewTab = screen.getByTestId('network-detail-tab-overview');
-    const overviewPanel = screen.getByTestId('network-detail-overview');
+    const panelOf = (content: HTMLElement) => content.closest<HTMLElement>('[role="tabpanel"]')!;
+    const overviewPanel = panelOf(screen.getByTestId('network-detail-overview'));
     expect(overviewTab.getAttribute('aria-controls')).toBe(overviewPanel.id);
     expect(overviewPanel.getAttribute('aria-labelledby')).toBe(overviewTab.id);
     expect(overviewPanel).toHaveAccessibleName('Overview');
     expect(overviewPanel).not.toHaveAttribute('aria-label');
 
     openMonitoringTab();
-    const monitoringPanel = await screen.findByTestId('network-detail-monitoring');
+    const monitoringPanel = panelOf(await screen.findByTestId('network-detail-monitoring'));
     expect(monitoringPanel.getAttribute('aria-labelledby')).toBe('network-detail-tab-monitoring');
     expect(monitoringPanel).toHaveAccessibleName('Monitoring');
     expect(monitoringPanel).not.toHaveAttribute('aria-label');
@@ -680,23 +685,14 @@ describe('NetworkDeviceDetailPage', () => {
     expect(screen.queryByTestId('network-device-detail-loading')).toBeNull();
   });
 
-  it('shows a not-found error for a 404 response', async () => {
+  it('says that the asset is gone for a 404 response, with the way to the list', async () => {
     fetchWithAuthMock.mockResolvedValueOnce(makeJsonResponse({}, false, 404));
 
     render(<NetworkDeviceDetailPage assetId={ASSET_ID} />);
 
-    await screen.findByTestId('network-device-detail-error');
-    expect(screen.getByText('Network asset not found')).toBeTruthy();
-  });
-
-  it('navigates back to /devices from the error state', async () => {
-    fetchWithAuthMock.mockResolvedValueOnce(makeJsonResponse({}, false, 500));
-
-    render(<NetworkDeviceDetailPage assetId={ASSET_ID} />);
-    await screen.findByTestId('network-device-detail-error');
-
-    fireEvent.click(screen.getByText('Go back'));
-    expect(vi.mocked(navigateTo)).toHaveBeenCalledWith('/devices');
+    expect(await screen.findByText('This network asset was not found')).toBeTruthy();
+    expect(screen.getByRole('link', { name: 'Back to Devices & Assets' })).toHaveAttribute('href', '/devices#class=network');
+    expect(screen.queryByRole('button', { name: 'Retry' })).toBeNull();
   });
 
   it('does not flash the loading skeleton or unmount the page while Save reloads the asset', async () => {
@@ -945,36 +941,24 @@ describe('NetworkDeviceDetailPage', () => {
   });
 
   describe('site name in the header', () => {
-    it('renders the site name before the IP address when the asset endpoint returns one', async () => {
-      fetchWithAuthMock.mockResolvedValueOnce(
-        makeJsonResponse({ data: { ...baseAsset, siteName: 'HQ Office' } }),
-      );
-
-      render(<NetworkDeviceDetailPage assetId={ASSET_ID} />);
-      await screen.findByTestId('network-device-detail');
-
-      const site = screen.getByTestId('network-detail-site');
-      expect(site.textContent).toContain('HQ Office');
-
-      const subtitle = site.parentElement!.parentElement as HTMLElement;
-      expect(subtitle.textContent).toContain(`HQ Office·${baseAsset.ipAddress}`);
-    });
+    const header = () => within(screen.getByTestId('network-device-detail-header'));
 
     it('links the site name to the record of the site', async () => {
       fetchWithAuthMock.mockResolvedValueOnce(
         makeJsonResponse({ data: { ...baseAsset, siteId: 'site-7', siteName: 'HQ Office' } }),
       );
       render(<NetworkDeviceDetailPage assetId={ASSET_ID} />);
-      expect(within(await screen.findByTestId('network-detail-site')).getByRole('link', { name: 'HQ Office' })).toHaveAttribute('href', '/settings/sites/site-7');
+      await screen.findByTestId('network-device-detail');
+      expect(header().getByRole('link', { name: 'HQ Office' })).toHaveAttribute('href', '/sites/site-7');
     });
 
-    it('omits the site element when the asset endpoint returns no site name', async () => {
-      fetchWithAuthMock.mockResolvedValueOnce(makeJsonResponse({ data: baseAsset }));
+    it('omits the site when the asset endpoint returns no site name', async () => {
+      fetchWithAuthMock.mockResolvedValueOnce(makeJsonResponse({ data: { ...baseAsset, siteId: 'site-7', siteName: null } }));
 
       render(<NetworkDeviceDetailPage assetId={ASSET_ID} />);
       await screen.findByTestId('network-device-detail');
 
-      expect(screen.queryByTestId('network-detail-site')).toBeNull();
+      expect(header().queryByRole('link', { name: /site|HQ/i })).toBeNull();
     });
   });
 
@@ -2040,7 +2024,7 @@ describe('NetworkDeviceDetailPage', () => {
 
       const label = screen.getByText('OS fingerprint');
       const dd = label.parentElement?.querySelector('dd');
-      expect(dd?.textContent).toBe('—');
+      expect(dd?.textContent).toBe('—Not reported');
     });
 
     it('re-fetches the asset in place (no skeleton) after the tab is hidden 60+ seconds and becomes visible again', async () => {
