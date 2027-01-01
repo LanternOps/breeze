@@ -156,6 +156,9 @@ function RecordView<T>({
   );
 }
 
+/** Under a pinned block: room for the focus ring, and for a line that grows while it has the focus. */
+const FOCUS_ROOM = 8;
+
 /**
  * What stands above the content: nothing around it, or one block that stays in view.
  * The negative margins bleed over the padding of `<main>` (p-4, md:p-6), so that the
@@ -171,6 +174,22 @@ function Top({ pinned, activeTab, testId, children }: { pinned: boolean; activeT
     // Without this the place in a long tab carries over into the next one.
     if (pinned) (ref.current?.closest('main') ?? window).scrollTo?.({ top: 0 });
   }, [pinned, activeTab]);
+  // The browser brings a focused element into view, and under this block is not view:
+  // the scroller leaves out as much as the block covers. Measured, because the block
+  // wraps to two and three times its height on a narrow screen and with a hint.
+  useEffect(() => {
+    const block = ref.current;
+    const scroller = block?.closest('main');
+    if (!pinned || !block || !scroller) return;
+    const measure = () => { scroller.style.scrollPaddingTop = `${block.offsetHeight + FOCUS_ROOM}px`; };
+    measure();
+    const observer = typeof ResizeObserver === 'undefined' ? null : new ResizeObserver(measure);
+    observer?.observe(block, { box: 'border-box' });
+    return () => {
+      observer?.disconnect();
+      scroller.style.scrollPaddingTop = '';
+    };
+  }, [pinned]);
   if (!pinned) return <>{children}</>;
   return (
     <div

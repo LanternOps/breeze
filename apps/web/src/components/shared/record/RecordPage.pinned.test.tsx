@@ -1,7 +1,7 @@
 /** What a document (invoice, quote) needs of the layout: a header that stays in view, and an editor that outlives its tab. */
 import { useEffect, useState } from 'react';
-import { fireEvent, render, screen } from '@testing-library/react';
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { act, fireEvent, render, screen } from '@testing-library/react';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { RecordPage } from './RecordPage';
 import type { RecordTab } from './types';
 
@@ -99,6 +99,51 @@ describe('a pinned header', () => {
     expect(scrollTo).not.toHaveBeenCalled();
     fireEvent.click(screen.getByTestId('doc-tab-preview'));
     expect(scrollTo).toHaveBeenCalledExactlyOnceWith({ top: 0 });
+  });
+});
+
+describe('the keyboard under a pinned header', () => {
+  /** The browser brings a focused element into view inside the scroll-padding: what the header covers is not view.
+   *  8 px more leave room for the focus ring. */
+  let height = 0;
+  let observers: { callback: () => void; of?: Element }[] = [];
+  const resized = (testId: string) => observers.filter((o) => o.of === screen.getByTestId(testId)).forEach((o) => o.callback());
+  beforeEach(() => {
+    height = 240;
+    observers = [];
+    vi.spyOn(HTMLElement.prototype, 'offsetHeight', 'get').mockImplementation(function (this: HTMLElement) {
+      return this.dataset.testid === 'doc-pinned' ? height : 0;
+    });
+    vi.stubGlobal('ResizeObserver', class {
+      entry: (typeof observers)[number];
+      constructor(callback: () => void) { observers.push(this.entry = { callback }); }
+      observe(element: Element) { this.entry.of ??= element; }
+      disconnect() {}
+    });
+  });
+  afterEach(() => { vi.unstubAllGlobals(); });
+
+  it('keeps what gets the focus below the header, also when the header grows', () => {
+    render(page({ pinned: true }));
+    const main = screen.getByRole('main');
+    expect(main.style.scrollPaddingTop).toBe('248px');
+    height = 320;
+    act(() => resized('doc-pinned'));
+    expect(main.style.scrollPaddingTop).toBe('328px');
+  });
+
+  it('gives the place back when the page goes', () => {
+    const view = render(<main><div>{null}</div></main>);
+    view.rerender(page({ pinned: true }));
+    const main = screen.getByRole('main');
+    expect(main.style.scrollPaddingTop).toBe('248px');
+    view.rerender(<main><p>Another page</p></main>);
+    expect(main.style.scrollPaddingTop).toBe('');
+  });
+
+  it('leaves the page alone without a pinned header', () => {
+    render(page());
+    expect(screen.getByRole('main').style.scrollPaddingTop).toBe('');
   });
 });
 
