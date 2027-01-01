@@ -566,17 +566,32 @@ function maskSpacedBlocks(value: string, allRuns: TextRun[]): void {
 }
 
 /**
+ * Whether the mask would take away a credential word whose value stays. The
+ * checks of the masked record look for that word, so without it they would let
+ * the value out. Inside a flagged run the value goes with the word, except when
+ * the run ends in the assignment.
+ */
+function masksCredentialLabel(runs: TextRun[], flagged: ReadonlySet<TextRun>): boolean {
+  return runs.some((run) => run.masked && (flagged.has(run)
+    ? isSecretSemanticIdentifier(/([A-Za-z][A-Za-z0-9_.-]*)['*_]*[:=]['*_]*$/u.exec(run.text.slice(-200))?.[1] ?? '')
+    : inspectScriptCredentialIdentifiers(run.text).secretLike));
+}
+
+/**
  * Replace every run of text that the structural check flags (#15102). The
  * whole run up to the next space, quote or angle bracket goes, not only the
  * flagged characters, so no piece of a secret with other characters in it
  * stays behind. Of a link, a readable host stays: it says where the link led.
+ * A text in which the mask would hide the label of a password comes back as it
+ * is, so its record stays withheld.
  */
 export function maskSecretLikeText(value: string): string {
   if (value.length > PARTNER_EXPORT_MAX_INSPECTABLE_STRING_LENGTH) return value;
   const runs: TextRun[] = [...value.matchAll(/[^\s<>"`]+/gu)].map((match) => ({
     text: match[0], start: match.index, end: match.index + match[0].length, masked: windowContainsHighEntropyToken(match[0]),
   }));
-  if (!runs.some((run) => run.masked)) return value;
+  const flagged = new Set(runs.filter((run) => run.masked));
+  if (flagged.size === 0) return value;
   maskSpacedBlocks(value, runs);
   maskNeighbouringLines(value, runs);
   // The list markers between two masked pieces go with them, so that one mask stands for the block.
@@ -588,6 +603,7 @@ export function maskSecretLikeText(value: string): string {
     }
     previous = run.masked ? index : null;
   }
+  if (masksCredentialLabel(runs, flagged)) return value;
 
   let result = '';
   let position = 0;

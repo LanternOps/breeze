@@ -581,6 +581,21 @@ describe('masked export (#15102)', () => {
     if (!result.safe) expect(result.blocked.fieldPaths).toEqual(['description']);
   });
 
+  it.each([
+    ['below the link, a blank line before the password', `${REWRITTEN}\nPassword:\n\nSummer2026!`],
+    ['below the link, the password in a sentence', `${REWRITTEN}\nPassword:\nhunter2 is the login`],
+    ['below the link, without a colon', `${REWRITTEN}\nPassword\n\nSummer2026!`],
+    ['above the key', `Summer2026!\n\nPassword:\n${SECRET}`],
+    ['in a list', `- ${SECRET}\n- db_password:\n\n- Summer2026!`],
+    ['at the end of the flagged run', `${SECRET};Password:\n\nSummer2026!`],
+  ])('withholds the record when the mask would hide the word in front of a password: %s', (_name, text) => {
+    for (const field of ['description', 'content']) {
+      const result = run({ [field]: text });
+      expect(result.safe, field).toBe(false);
+      if (!result.safe) expect(result.blocked.fieldPaths).toEqual([field]);
+    }
+  });
+
   it('withholds the record when a field that may not be masked matches', () => {
     expect(run({ description: REWRITTEN, externalTicketUrl: `https://example.com/${SECRET}` }).safe).toBe(false);
   });
