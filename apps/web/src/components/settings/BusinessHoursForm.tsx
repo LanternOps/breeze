@@ -19,11 +19,13 @@ type Props = {
   orgs: OrgOption[];
   /** Org-scoped callers can only create calendars for their own org; no owner selector. */
   forcedOrgId: string | null;
+  /** False: this person may not own a calendar for every organization. */
+  mayOwnPartnerWide?: boolean;
   onSaved: (id: string | null) => void;
   onCancel: () => void;
 };
 
-export default function BusinessHoursForm({ calendar, orgs, forcedOrgId, onSaved, onCancel }: Props) {
+export default function BusinessHoursForm({ calendar, orgs, forcedOrgId, mayOwnPartnerWide = true, onSaved, onCancel }: Props) {
   const { t } = useTranslation('settings');
   const editing = calendar !== null;
   const [name, setName] = useState(calendar?.name ?? '');
@@ -32,7 +34,7 @@ export default function BusinessHoursForm({ calendar, orgs, forcedOrgId, onSaved
   const timezone = chosenTimezone ?? defaultTimezone;
   const [week, setWeek] = useState<WeekDraft>(() => (calendar ? weekFromCalendar(calendar) : defaultWeek()));
   // Owner scope is chosen once, at creation — never editable afterwards.
-  const [ownerScope, setOwnerScope] = useState<'partner' | 'organization'>(forcedOrgId ? 'organization' : 'partner');
+  const [ownerScope, setOwnerScope] = useState<'partner' | 'organization'>(forcedOrgId || !mayOwnPartnerWide ? 'organization' : 'partner');
   const [orgId, setOrgId] = useState(forcedOrgId ?? '');
   const [error, setError] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
@@ -119,7 +121,7 @@ export default function BusinessHoursForm({ calendar, orgs, forcedOrgId, onSaved
                 className="h-10 w-full rounded-md border bg-background px-3 text-sm"
                 data-testid="business-hours-owner-scope"
               >
-                <option value="partner">{t('businessHoursCard.ownerPartner')}</option>
+                <option value="partner" disabled={!mayOwnPartnerWide}>{t('businessHoursCard.ownerPartner')}</option>
                 <option value="organization">{t('businessHoursCard.ownerOrg')}</option>
               </select>
             </div>

@@ -2697,7 +2697,9 @@
       "title": "Siteler",
       "empty": "(Bu kuruluşta site yok)",
       "activeCount": "{{count}} aktif",
-      "search": "Sitelerde ara"
+      "search": "Sitelerde ara",
+      "open": "Siteyi aç",
+      "openNamed": "{{name}} sitesini aç"
     },
     "allowlist": {
       "title": "Hedef İzin Verilenler Listesi",
@@ -2727,6 +2729,7 @@
       "title": "Aktif Tüneller",
       "refreshing": "Yenileniyor...",
       "empty": "(Etkin tünel yok)",
+      "newestOnly": "Burada yalnızca bu kuruluşun en yeni {{count}} tüneli listelenir. Bu sitede daha fazlası olabilir.",
       "close": "Tüneli kapat",
       "durationHoursMinutes": "{{hours}}h {{minutes}}m",
       "durationMinutesSeconds": "{{minutes}}m {{seconds}}s",
@@ -7277,6 +7280,9 @@
     "title": "Yapay Zeka bütçesi ve sınırları",
     "description": "Bu kuruluşta Breeze AI için harcama sınırları, uyarılar ve hız sınırları. İş ortağınızın ayarladığı alanlar burada gösterilir ancak yalnızca iş ortağı sekmesinden değiştirilebilir.",
     "selectOrganization": "Yapay zeka bütçesini yapılandırmak için bir kuruluş seçin."
+  },
+  "permissionFieldset": {
+    "readOnly": "Bu ayarları görebilirsiniz ancak değiştiremezsiniz."
   },
   "orgSettingsPage": {
     "loading": "Organizasyon ayarları yükleniyor...",

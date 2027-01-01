@@ -34,6 +34,8 @@ type SsoProviderListProps = {
   onDelete?: (provider: SsoProvider) => void;
   /** One activation or deactivation is under way. */
   statusBusy?: boolean;
+  /** Whether this person may change that provider; without it, every one. */
+  mayChange?: (provider: SsoProvider) => boolean;
 };
 
 const typeLabels: Record<SsoProvider['type'], string> = {
@@ -63,7 +65,8 @@ export default function SsoProviderList({
   onTest,
   onToggleStatus,
   onDelete,
-  statusBusy = false
+  statusBusy = false,
+  mayChange = () => true
 }: SsoProviderListProps) {
   const { t } = useTranslation('settings');
   const [query, setQuery] = useState('');
@@ -235,7 +238,7 @@ export default function SsoProviderList({
                       {formatDate(provider.createdAt)}
                     </td>
                     <td className="sticky right-0 bg-card px-4 py-3 text-right">
-                      <div className="flex flex-col items-end gap-1 sm:flex-row sm:justify-end sm:gap-2">
+                      {mayChange(provider) && <div className="flex flex-col items-end gap-1 sm:flex-row sm:justify-end sm:gap-2">
                         <button
                           type="button"
                           onClick={() => onEdit?.(provider)}
@@ -265,7 +268,7 @@ export default function SsoProviderList({
                           className="rounded-md border border-destructive/40 px-3 py-1 text-xs font-medium text-destructive hover:bg-destructive/10"
                         >
                           {t('ssoProviderList.delete')}</button>
-                      </div>
+                      </div>}
                     </td>
                   </tr>
                 );

@@ -2697,7 +2697,9 @@
       "title": "Sites",
       "empty": "(No sites in this organization)",
       "activeCount": "{{count}} active",
-      "search": "Search sites"
+      "search": "Search sites",
+      "open": "Open site",
+      "openNamed": "Open site {{name}}"
     },
     "allowlist": {
       "title": "Destination Allowlist",
@@ -2727,6 +2729,7 @@
       "title": "Active Tunnels",
       "refreshing": "Refreshing...",
       "empty": "(No active tunnels)",
+      "newestOnly": "Only the {{count}} newest tunnels of this organization are listed here. This site may have more.",
       "close": "Close tunnel",
       "durationHoursMinutes": "{{hours}}h {{minutes}}m",
       "durationMinutesSeconds": "{{minutes}}m {{seconds}}s",
@@ -7272,6 +7275,9 @@
       }
     },
     "notSet": "Not set"
+  },
+  "permissionFieldset": {
+    "readOnly": "You can view these settings but not change them."
   },
   "orgSettingsPage": {
     "loading": "Loading organization settings...",

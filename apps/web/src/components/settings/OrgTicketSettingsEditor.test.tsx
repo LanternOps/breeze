@@ -7,6 +7,7 @@ import { __resetTicketConfigCacheForTests } from '@/lib/ticketConfigApi';
 import { applyLocale } from '@/lib/i18n';
 
 vi.mock('../../stores/auth', () => ({
+  useAuthStore: (select: (state: unknown) => unknown) => select({ user: null }),
   fetchWithAuth: vi.fn(),
   registerOrgIdProvider: vi.fn(),
 }));

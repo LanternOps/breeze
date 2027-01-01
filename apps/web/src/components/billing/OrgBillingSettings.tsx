@@ -11,6 +11,7 @@ import { usePaymentSettings } from './PaymentsSettingsTab';
 import OrgPaymentsSettingsSection from './OrgPaymentsSettingsSection';
 import OrgAutopayCard from './OrgAutopayCard';
 import { usePermissions } from '../../lib/permissions';
+import PermissionFieldset, { ReadOnlyNote, useMayChange } from '../settings/PermissionFieldset';
 import InheritedField from '../shared/InheritedField';
 import { useReportDirty } from '../settings/useReportDirty';
 import { useDiscardGuard } from '../settings/useDiscardGuard';
@@ -99,7 +100,9 @@ interface Props {
 export default function OrgBillingSettings({ orgId, onDirty }: Props) {
   const paymentSettings = usePaymentSettings(orgId);
   const { can } = usePermissions();
-  const canManageAutopay = can('billing', 'manage');
+  const mayChange = useMayChange('invoices', 'write');
+  // Save sends the billing settings with the payment ones, so these need both rights.
+  const canManageAutopay = can('billing', 'manage') && mayChange;
   const { t, i18n } = useTranslation('billing');
   const [loading, setLoading] = useState(true);
   const [loadError, setLoadError] = useState(false);
@@ -360,6 +363,7 @@ export default function OrgBillingSettings({ orgId, onDirty }: Props) {
 
   return (
     <div className="space-y-6" data-testid="org-billing-settings">
+      <ReadOnlyNote allowed={mayChange} className="" />
       {/* Multi-currency wave 6 (#3778). Selecting a code previews; only the
           confirmation panel below mutates, with a currency-ONLY payload. */}
       <section className="rounded-lg border bg-card p-6 shadow-xs">
@@ -374,7 +378,7 @@ export default function OrgBillingSettings({ orgId, onDirty }: Props) {
             id="ob-currency" value={selectedCurrency}
             onChange={(e) => onSelectCurrency(e.target.value)}
             data-testid="org-billing-currency"
-            disabled={changingCurrency}
+            disabled={!mayChange || changingCurrency}
             aria-describedby={partnerDefaultCurrency ? 'ob-currency-partner-default' : undefined}
             className={inputCls}
           >
@@ -509,7 +513,7 @@ export default function OrgBillingSettings({ orgId, onDirty }: Props) {
                 {t('orgBillingSettings.currency.cancel')}
               </button>
               <button
-                type="button" onClick={requestCurrencyChange} disabled={changingCurrency || !(impact || impactError)}
+                type="button" onClick={requestCurrencyChange} disabled={!mayChange || changingCurrency || !(impact || impactError)}
                 data-testid="org-billing-currency-confirm"
                 className="rounded-md bg-primary px-3 py-1.5 text-sm font-medium text-primary-foreground hover:opacity-90 disabled:opacity-50"
               >
@@ -520,6 +524,7 @@ export default function OrgBillingSettings({ orgId, onDirty }: Props) {
         )}
       </section>
 
+      <PermissionFieldset allowed={mayChange} note={false} className="space-y-6">
       <section className="rounded-lg border bg-card p-6 shadow-xs">
         <h2 className="text-lg font-semibold">{t('orgBillingSettings.tax.title')}</h2>
         <div className="mt-4 grid gap-4 sm:grid-cols-2">
@@ -578,6 +583,7 @@ export default function OrgBillingSettings({ orgId, onDirty }: Props) {
           </div>
         </div>
       </section>
+      </PermissionFieldset>
 
       <section className="rounded-lg border bg-card p-6 shadow-xs" data-testid="org-billing-contact">
         <h2 className="text-lg font-semibold">{t('orgBillingSettings.contact.title')}</h2>
@@ -614,6 +620,7 @@ export default function OrgBillingSettings({ orgId, onDirty }: Props) {
         </a>
       </section>
 
+      <PermissionFieldset allowed={mayChange} note={false} className="space-y-6">
       <section className="rounded-lg border bg-card p-6 shadow-xs">
         <h2 className="text-lg font-semibold">{t('orgBillingSettings.address.title')}</h2>
         <div className="mt-4 grid gap-4 sm:grid-cols-2">
@@ -643,6 +650,7 @@ export default function OrgBillingSettings({ orgId, onDirty }: Props) {
           </div>
         </div>
       </section>
+      </PermissionFieldset>
 
       {paymentSettings.view && paymentSettings.reminders && <div data-testid="autopay-org-fee-settings-page">
         <OrgPaymentsSettingsSection view={paymentSettings.view} setValues={paymentSettings.setValues}
@@ -662,7 +670,7 @@ export default function OrgBillingSettings({ orgId, onDirty }: Props) {
 
       <div className="flex justify-end">
         <button
-          type="button" onClick={() => void save()} disabled={saving || termsDaysInvalid || paymentSettingsBlockSave}
+          type="button" onClick={() => void save()} disabled={!mayChange || saving || termsDaysInvalid || paymentSettingsBlockSave}
           data-testid="org-billing-save"
           className="rounded-md bg-primary px-4 py-2 text-sm font-medium text-primary-foreground hover:opacity-90 disabled:opacity-50"
         >

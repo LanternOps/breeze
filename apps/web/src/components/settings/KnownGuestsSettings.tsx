@@ -12,6 +12,7 @@ import { MissingValue } from '../shared/states';
 import { showToast } from '../shared/Toast';
 import { ConfirmDialog } from '../shared/ConfirmDialog';
 import { useSortedPages } from './useSortedPages';
+import { ReadOnlyNote, useMayChange } from './PermissionFieldset';
 
 type KnownGuest = {
   id: string;
@@ -62,6 +63,7 @@ export default function KnownGuestsSettings() {
     }
   }, []);
 
+  const mayChange = useMayChange('organizations', 'write', { partnerWide: true });
   const list = useSortedPages({
     rows: guests ?? NONE,
     testId: 'known-guests',
@@ -133,7 +135,8 @@ export default function KnownGuestsSettings() {
         <div className="mt-4 rounded-md border border-destructive/40 bg-destructive/10 px-3 py-2 text-sm text-destructive">{error}</div>
       )}
 
-      <form onSubmit={(e) => void handleAdd(e)} className="mt-4 flex flex-wrap gap-3">
+      <ReadOnlyNote allowed={mayChange} className="mt-4" />
+      {mayChange && <form onSubmit={(e) => void handleAdd(e)} className="mt-4 flex flex-wrap gap-3">
         <input
           type="text"
           aria-label={t('knownGuestsSettings.columns.macAddress')}
@@ -169,7 +172,7 @@ export default function KnownGuestsSettings() {
           <Plus className="h-4 w-4" />
           {t('common:actions.add')}
         </button>
-      </form>
+      </form>}
 
       {loadFailed && (
         <div className="mt-4">
@@ -203,7 +206,7 @@ export default function KnownGuestsSettings() {
                 <td className="px-4 py-3 text-sm">{guest.label}</td>
                 <td className="px-4 py-3 text-sm text-muted-foreground">{guest.notes ?? <MissingValue reason="none" />}</td>
                 <td className="sticky right-0 bg-card px-4 py-3 text-right">
-                  <button
+                  {mayChange && <button
                     type="button"
                     onClick={() => setPendingRemove(guest)}
                     data-testid={`known-guests-remove-${guest.macAddress}`}
@@ -211,7 +214,7 @@ export default function KnownGuestsSettings() {
                     title={t('common:actions.remove')}
                   >
                     <Trash2 className="h-4 w-4" />
-                  </button>
+                  </button>}
                 </td>
               </tr>
             ))}

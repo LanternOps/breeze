@@ -2697,7 +2697,9 @@
       "title": "Standorte",
       "empty": "(Keine Standorte in dieser Organisation)",
       "activeCount": "{{count}} aktiv",
-      "search": "Standorte suchen"
+      "search": "Standorte suchen",
+      "open": "Standort öffnen",
+      "openNamed": "Standort {{name}} öffnen"
     },
     "allowlist": {
       "title": "Ziel-Zulassungsliste",
@@ -2727,6 +2729,7 @@
       "title": "Aktive Tunnel",
       "refreshing": "Wird aktualisiert...",
       "empty": "(Keine aktiven Tunnel)",
+      "newestOnly": "Hier sind nur die {{count}} neuesten Tunnel dieser Organisation aufgeführt. Dieser Standort kann weitere haben.",
       "close": "Tunnel schließen",
       "durationHoursMinutes": "{{hours}}h {{minutes}}m",
       "durationMinutesSeconds": "{{minutes}}m {{seconds}}s",
@@ -7211,6 +7214,9 @@
     "title": "KI-Budget & Limits",
     "description": "Ausgabenlimits, Warnungen und Ratenlimits für Breeze AI in dieser Organisation. Felder, die Ihr Partner festgelegt hat, werden hier angezeigt, können aber nur im Partner-Tab geändert werden.",
     "selectOrganization": "Wählen Sie eine Organisation aus, um ihr KI-Budget zu konfigurieren."
+  },
+  "permissionFieldset": {
+    "readOnly": "Sie können diese Einstellungen ansehen, aber nicht ändern."
   },
   "orgSettingsPage": {
     "loading": "Organisationseinstellungen werden geladen...",

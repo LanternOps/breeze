@@ -2697,7 +2697,9 @@
       "title": "Sitios",
       "empty": "(No hay sitios en esta organización)",
       "activeCount": "{{count}} activo",
-      "search": "Buscar sitios"
+      "search": "Buscar sitios",
+      "open": "Abrir sitio",
+      "openNamed": "Abrir el sitio {{name}}"
     },
     "allowlist": {
       "title": "Lista de destino permitido",
@@ -2727,6 +2729,7 @@
       "title": "Túneles activos",
       "refreshing": "Actualizando...",
       "empty": "(No hay túneles activos)",
+      "newestOnly": "Aquí solo se muestran los {{count}} túneles más recientes de esta organización. Este sitio puede tener más.",
       "close": "Cerrar túnel",
       "durationHoursMinutes": "{{hours}}h {{minutes}}m",
       "durationMinutesSeconds": "{{minutes}}m {{seconds}}s",
@@ -7211,6 +7214,9 @@
     "title": "Presupuesto y límites de IA",
     "description": "Límites de gasto, alertas y límites de frecuencia de Breeze AI en esta organización. Los campos que definió su partner se muestran aquí, pero solo se pueden cambiar en la pestaña del partner.",
     "selectOrganization": "Seleccione una organización para configurar su presupuesto de IA."
+  },
+  "permissionFieldset": {
+    "readOnly": "Puede ver esta configuración, pero no cambiarla."
   },
   "orgSettingsPage": {
     "loading": "Cargando configuración de la organización...",
