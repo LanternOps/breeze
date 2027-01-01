@@ -379,14 +379,13 @@ export default function ToastContainer() {
     // the stack moves clear of the dock's composer.
     <div
       ref={stack}
-      className="fixed z-70 flex flex-col gap-2"
+      // Many that wait for Undo: the oldest stay within reach. Not for a few, whose shadow it would cut.
+      className={`fixed z-70 flex flex-col gap-2 ${toasts.length > 4 ? 'max-h-[calc(100dvh-8rem)] overflow-y-auto' : ''}`}
       style={{
         bottom: 'var(--breeze-toast-bottom, 1.5rem)',
         right: 'var(--breeze-toast-right, 1.5rem)',
         top: 'var(--breeze-toast-top, auto)',
         left: 'var(--breeze-toast-left, auto)',
-        // Many that wait for Undo: the oldest stay within reach. Not for a few, whose shadow it would cut.
-        ...(toasts.length > 4 ? { maxHeight: 'calc(100dvh - 8rem)', overflowY: 'auto' } : {}),
       }}
       data-testid="toast-container"
       onFocus={(event) => { if (cameFrom.current === undefined) cameFrom.current = event.relatedTarget; }}

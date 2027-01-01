@@ -309,8 +309,11 @@ describe('a late answer to a bulk request', () => {
     press('script-bulk-action-bulkDelete');
     const dialog = await screen.findByTestId('script-bulk-delete-dialog');
     expect(dialog).toBeInTheDocument();
+    vi.useFakeTimers();
     press('script-bulk-delete-confirm');
-    await waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(1));
+    await act(async () => { await vi.advanceTimersByTimeAsync(20_000); });
+    vi.useRealTimers();
+    expect(fetchMock).toHaveBeenCalledTimes(1);
     follow('#os=windows');
     await waitFor(() => expect(screen.queryByTestId('script-bulk-delete-dialog')).toBeNull());
     press('script-table-select-windows');

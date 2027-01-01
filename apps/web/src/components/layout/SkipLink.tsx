@@ -12,6 +12,7 @@ export default function SkipLink() {
   const { t } = useTranslation('common');
   useEffect(focusMainAfterPageChange, []);
   return (
+    // bare-hash-anchor-exempt: its own click moves the focus and leaves the hash alone
     <a
       href={`#${MAIN_ID}`}
       onClick={(event) => {
