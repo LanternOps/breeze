@@ -1,6 +1,5 @@
 import '@/lib/i18n';
 import { useTranslation } from 'react-i18next';
-import { useHashParam } from '@/lib/useHashParam';
 import { fetchWithAuth } from '../../stores/auth';
 import { rowsIn } from '../security/readListBody';
 import HashLink from '../shared/HashLink';
@@ -12,9 +11,8 @@ import { EmptyState, NoMatchState, ReadRegion, readBody, useRead } from '../shar
 const SCANS_URL = '/sensitive-data/scans?limit=200';
 
 /** The search found nothing: what was searched for and where, and one way out of the search and the filters. */
-export function FindingsNoMatch({ onClearFilters }: { onClearFilters: () => void }) {
+export function FindingsNoMatch({ search, onClearFilters }: { search: string; onClearFilters: () => void }) {
   const { t } = useTranslation('security');
-  const search = useHashParam('q')[0].trim();
   if (!search) return <FindingsEmpty filtered onClearFilters={onClearFilters} />;
   return (
     <EmptyState

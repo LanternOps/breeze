@@ -1802,8 +1802,8 @@
     },
     "actions": {
       "remediate": "Assainissement",
-      "acceptRiskTitle": "Acceptez le risque",
-      "markFalsePositiveTitle": "Marque faux positif"
+      "acceptRiskTitle": "Accepter le risque",
+      "markFalsePositiveTitle": "Marquer comme faux positif"
     },
     "mayNotRun": "Vous n’avez pas l’autorisation d’exécuter des actions sur les dispositifs et ne pouvez donc ni lancer d’analyse ni modifier des constats.",
     "table": {
@@ -1859,7 +1859,7 @@
     "access": {
       "noPermission": "Vous n’avez pas l’autorisation de modifier les dispositifs et ne pouvez donc ni créer, ni modifier, ni supprimer de politiques de balayage.",
       "partnerWide": "Cette politique s’applique à toutes les organisations. Seule une personne disposant d’un accès partenaire complet peut la modifier.",
-      "schedule": "Pour activer une politique planifiée, il faut l’autorisation d’exécuter des actions sur les dispositifs."
+      "schedule": "Une politique planifiée lance des analyses. Pour l’activer, ou la modifier pendant qu’elle est active, il faut l’autorisation d’exécuter des actions sur les dispositifs."
     },
     "form": {
       "editPolicy": "Modifier la politique",

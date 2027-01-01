@@ -1859,7 +1859,7 @@
     "access": {
       "noPermission": "No tiene permiso para modificar dispositivos, por lo que no puede crear, cambiar ni eliminar políticas de escaneo.",
       "partnerWide": "Esta política se aplica a todas las organizaciones. Solo alguien con acceso completo de socio puede cambiarla.",
-      "schedule": "Para activar una política con programación se necesita permiso para ejecutar acciones en los dispositivos."
+      "schedule": "Una política con programación inicia escaneos. Para activarla, o cambiarla mientras está activa, se necesita permiso para ejecutar acciones en los dispositivos."
     },
     "form": {
       "editPolicy": "Editar política",

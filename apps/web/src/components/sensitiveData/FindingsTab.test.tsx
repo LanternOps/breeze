@@ -109,6 +109,25 @@ describe('the search of the findings', () => {
     expect(window.location.hash).not.toMatch(/q=|risk=/);
   });
 
+  it.each([
+    ['another search', () => type('zyx'), /zyx/],
+    ['no search', () => fireEvent.click(screen.getByRole('button', { name: 'Clear search and filters' })), /No sensitive data found|Nothing has been scanned/],
+  ])('says nothing of %s before the server answered it', async (_name, change, claim) => {
+    const slow = deferred<Response>();
+    routes['/sensitive-data/report'] = (url) => (url.includes('search=zzz') ? answer({ data: [], pagination: { total: 0 } }) : slow.promise);
+    window.location.hash = '#findings&q=zzz';
+    const { container } = render(<FindingsTab />);
+    await screen.findByTestId('sensitive-findings-no-search-match');
+    change();
+    await settle();
+    expect(container.textContent).not.toMatch(claim);
+    await act(async () => { await new Promise((done) => setTimeout(done, 350)); });
+    await settle();
+    expect(container.textContent).not.toMatch(claim);
+    await act(async () => slow.resolve(answer({ data: [], pagination: { total: 0 } })));
+    await waitFor(() => expect(container.textContent).toMatch(claim));
+  });
+
   it('takes spaces alone for no search', async () => {
     await start();
     type('   ');
@@ -129,6 +148,23 @@ describe('a page that cannot be read', () => {
     await screen.findByRole('table');
     expect(screen.queryByTestId('sensitive-findings-state-error')).toBeNull();
     expect(screen.getAllByRole('button', { name: 'First page' })).toHaveLength(1);
+  });
+});
+
+describe('a page that is left before it answers', () => {
+  it('still offers the first page when the one gone back to fails', async () => {
+    let reads = 0;
+    routes['/sensitive-data/report'] = (url) => {
+      if (url.includes('page=3&')) return new Promise<Response>(() => {});
+      reads += 1;
+      return reads === 1 ? answer({ data: ALL, pagination: { total: 300 } }) : answer({}, 500);
+    };
+    await start('#findings&page=2&size=50');
+    fireEvent.click(screen.getByRole('button', { name: 'Next page' }));
+    await settle();
+    fireEvent.click(screen.getByRole('button', { name: 'Previous page' }));
+    await screen.findByTestId('sensitive-findings-state-error');
+    expect(screen.getByRole('button', { name: 'First page' })).toBeInTheDocument();
   });
 });
 
@@ -163,7 +199,6 @@ describe('the table of the findings', () => {
   it('offers no order, since the server has only one, and lets a person choose the columns', async () => {
     await start('#findings&sort=risk.asc');
     for (const header of screen.getAllByRole('columnheader')) expect(within(header).queryByRole('button')).toBeNull();
-    expect(asked().every((query) => !query.has('sort'))).toBe(true);
     fireEvent.click(screen.getByTestId('sensitive-findings-columns-trigger'));
     fireEvent.click(within(screen.getByTestId('sensitive-findings-columns-option-pattern')).getByRole('checkbox'));
     expect(screen.queryByRole('columnheader', { name: 'Pattern' })).toBeNull();

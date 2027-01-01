@@ -1859,7 +1859,7 @@
     "access": {
       "noPermission": "Non si dispone dell’autorizzazione per modificare i dispositivi, quindi non è possibile creare, modificare o eliminare criteri di scansione.",
       "partnerWide": "Questo criterio vale per tutte le organizzazioni. Solo chi ha accesso partner completo può modificarlo.",
-      "schedule": "Per attivare un criterio con una pianificazione serve l’autorizzazione a eseguire azioni sui dispositivi."
+      "schedule": "Un criterio con una pianificazione avvia scansioni. Per attivarlo, o modificarlo mentre è attivo, serve l’autorizzazione a eseguire azioni sui dispositivi."
     },
     "form": {
       "editPolicy": "Modifica criterio",

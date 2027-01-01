@@ -21,7 +21,7 @@ export type Policy = {
   updatedAt: string | null;
 };
 
-const recurs = ({ schedule }: Policy): boolean => schedule?.type === 'interval' || schedule?.type === 'cron';
+const recurs = ({ schedule }: Pick<Policy, 'schedule'>): boolean => schedule?.type === 'interval' || schedule?.type === 'cron';
 const isPaused = (policy: Policy): boolean => recurs(policy) && policy.schedule?.enabled === false;
 
 /** What the person may do with a policy, as `/sensitive-data/policies` asks for it. */
@@ -33,14 +33,16 @@ export function usePolicyAccess() {
   const partnerWideRefused = useAuthStore((s) => s.user?.canManagePartnerWide) === false;
   const changeable = (policy: Policy): true | { reason: string } =>
     policy.orgId === null && partnerWideRefused ? { reason: t('sensitiveDataPoliciesTab.access.partnerWide') } : true;
+  /** Why a policy with this schedule cannot be on, or null when it can: one that starts scans by itself needs someone who may start them. */
+  const scheduleRefusal = (schedule: Policy['schedule']): string | null =>
+    recurs({ schedule }) && schedule?.enabled !== false && !mayRun ? t('sensitiveDataPoliciesTab.access.schedule') : null;
   /** Why this policy cannot be switched on or off, or null when it can. */
   const toggleRefusal = (policy: Policy): string | null => {
     const verdict = changeable(policy);
     if (verdict !== true) return verdict.reason;
-    // A policy that starts scans by itself is switched on by someone who may start them.
-    return !policy.isActive && recurs(policy) && !isPaused(policy) && !mayRun ? t('sensitiveDataPoliciesTab.access.schedule') : null;
+    return policy.isActive ? null : scheduleRefusal(policy.schedule);
   };
-  return { mayWrite, /** Known not to be allowed: not merely still being read. */ refused: permissions !== undefined && !mayWrite, changeable, toggleRefusal };
+  return { mayWrite, /** Known not to be allowed: not merely still being read. */ refused: permissions !== undefined && !mayWrite, changeable, toggleRefusal, scheduleRefusal };
 }
 
 interface PolicyColumnsProps {

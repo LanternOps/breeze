@@ -1859,7 +1859,7 @@
     "access": {
       "noPermission": "Cihazları değiştirme izniniz yok, bu yüzden tarama politikası oluşturamaz, değiştiremez veya silemezsiniz.",
       "partnerWide": "Bu politika tüm kuruluşlar için geçerlidir. Yalnızca tam iş ortağı erişimi olan biri değiştirebilir.",
-      "schedule": "Zamanlaması olan bir politikayı açmak için cihazlarda eylem çalıştırma izni gerekir."
+      "schedule": "Zamanlaması olan bir politika tarama başlatır. Açmak veya açıkken değiştirmek için cihazlarda eylem çalıştırma izni gerekir."
     },
     "form": {
       "editPolicy": "Politikayı Düzenle",

@@ -106,8 +106,8 @@ describe('the choice of rows for a removal', () => {
     await startAt();
     fireEvent.click(screen.getByRole('button', { name: 'Next page' }));
     await settle();
-    const old = screen.queryByRole('table') && within(screen.getByRole('table')).queryByText('/tmp/a1.txt');
-    if (old) fireEvent.click(box('a1'));
+    fireEvent.click(box('a1'));
+    expect(box('a1')).toBeChecked();
     await act(async () => slow.resolve(page(['b1', 'b2'])));
     await shows('b1');
     await settle();
@@ -129,6 +129,20 @@ describe('the choice of rows for a removal', () => {
     expect(box('a2')).toBeChecked();
     quarantine();
     await waitFor(() => expect(sent()).toEqual([['a1', 'a2'], ['a2']]));
+  });
+
+  it('is kept when it is made again on the page it was lost on, and the dialog is closed without a removal', async () => {
+    await startAt();
+    fireEvent.click(box('a1'));
+    fireEvent.click(screen.getByRole('button', { name: 'Next page' }));
+    await shows('b1');
+    fireEvent.click(screen.getByRole('button', { name: 'Previous page' }));
+    await shows('a1');
+    fireEvent.click(box('a1'));
+    fireEvent.click(remediate()!);
+    fireEvent.click(screen.getByRole('button', { name: 'Close' }));
+    await settle();
+    expect(box('a1')).toBeChecked();
   });
 
   it('offers no "all matching": the page is the most that one press ticks', async () => {

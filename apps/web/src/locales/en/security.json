@@ -1859,7 +1859,7 @@
     "access": {
       "noPermission": "You do not have permission to change devices, so you cannot create, change or delete scan policies.",
       "partnerWide": "This policy applies to every organization. Only someone with full partner access can change it.",
-      "schedule": "Switching on a policy with a schedule needs permission to run actions on devices."
+      "schedule": "A policy with a schedule starts scans. Switching it on, or changing it while it is on, needs permission to run actions on devices."
     },
     "form": {
       "editPolicy": "Edit Policy",

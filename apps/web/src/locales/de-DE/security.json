@@ -1802,7 +1802,7 @@
     },
     "actions": {
       "remediate": "Beheben",
-      "acceptRiskTitle": "Akzeptieren Sie das Risiko",
+      "acceptRiskTitle": "Risiko akzeptieren",
       "markFalsePositiveTitle": "Als falsch positiv markieren"
     },
     "mayNotRun": "Sie sind nicht berechtigt, Aktionen auf Geräten auszuführen, und können daher keine Scans starten oder Befunde ändern.",
@@ -1859,7 +1859,7 @@
     "access": {
       "noPermission": "Sie haben keine Berechtigung, Geräte zu ändern, und können daher keine Scan-Richtlinien erstellen, ändern oder löschen.",
       "partnerWide": "Diese Richtlinie gilt für alle Organisationen. Nur Personen mit vollem Partnerzugriff können sie ändern.",
-      "schedule": "Zum Einschalten einer Richtlinie mit Zeitplan ist die Berechtigung nötig, Aktionen auf Geräten auszuführen."
+      "schedule": "Eine Richtlinie mit Zeitplan startet Scans. Um sie einzuschalten oder im eingeschalteten Zustand zu ändern, ist die Berechtigung nötig, Aktionen auf Geräten auszuführen."
     },
     "form": {
       "editPolicy": "Richtlinie bearbeiten",

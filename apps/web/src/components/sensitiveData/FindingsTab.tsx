@@ -27,6 +27,7 @@ const useIsomorphicLayoutEffect = typeof window === 'undefined' ? useEffect : us
 const DATA_TYPES = DETECTION_CLASSES.map((c) => c.value);
 const NO_FINDINGS: Finding[] = [];
 const always = () => true as const;
+const idOf = (finding: Finding) => finding.id;
 
 export default function FindingsTab() {
   const { t } = useTranslation('security');
@@ -48,7 +49,8 @@ export default function FindingsTab() {
   const scanId = readId(params, 'scan') ?? '';
   const filterKey = new URLSearchParams(Object.entries({ dataType, risk, status, scanId }).filter(([, value]) => value)).toString();
 
-  const { source, answer, failed, forbidden } = useFindingsSource(filterKey);
+  const [search] = useHashParam('q');
+  const { source, answer, current, failed, forbidden } = useFindingsSource(filterKey, search);
   const [refreshToken, setRefreshToken] = useState(0);
   const readAgain = () => setRefreshToken((n) => n + 1);
   const findings = answer?.rows ?? NO_FINDINGS;
@@ -128,6 +130,8 @@ export default function FindingsTab() {
   ];
 
   if (forbidden) return <SensitiveDataAccessDenied />;
+  // "There are none" is said only of what was asked for now.
+  const reading = <LoadingState layout="rows" columns={6} testId="sensitive-findings-searching" />;
   const columns = findingColumns({ t, labels, showOrg, factsOf, onConnect: connect.open });
 
   return (
@@ -158,7 +162,7 @@ export default function FindingsTab() {
           source={source}
           narrowKey={filterKey}
           sortAllowed={() => false}
-          getRowId={(f) => f.id}
+          getRowId={idOf}
           getRowLabel={(f) => f.filePath}
           actions={actions}
           rowSelection={mayRun}
@@ -196,8 +200,8 @@ export default function FindingsTab() {
             );
           }}
           states={{
-            empty: <FindingsEmpty filtered={filterKey !== ''} onClearFilters={clearAll} />,
-            noMatch: <FindingsNoMatch onClearFilters={clearAll} />,
+            empty: current ? <FindingsEmpty filtered={filterKey !== ''} onClearFilters={clearAll} /> : reading,
+            noMatch: current ? <FindingsNoMatch search={search.trim()} onClearFilters={clearAll} /> : reading,
           }}
           testId="sensitive-findings"
         />

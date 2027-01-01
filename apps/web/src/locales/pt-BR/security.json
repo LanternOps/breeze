@@ -1859,7 +1859,7 @@
     "access": {
       "noPermission": "Você não tem permissão para alterar dispositivos, por isso não pode criar, alterar nem excluir políticas de varredura.",
       "partnerWide": "Esta política vale para todas as organizações. Somente alguém com acesso total de parceiro pode alterá-la.",
-      "schedule": "Para ativar uma política com agendamento, é necessária a permissão para executar ações em dispositivos."
+      "schedule": "Uma política com agendamento inicia varreduras. Para ativá-la, ou alterá-la enquanto está ativa, é necessária a permissão para executar ações em dispositivos."
     },
     "form": {
       "editPolicy": "Editar política",

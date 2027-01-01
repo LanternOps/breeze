@@ -193,8 +193,8 @@ export default function ScansTab() {
         )}
       </ReadRegion>
 
-      {/* One layer at a time: a scan that Back opens waits for the dialog of a new one. */}
-      {openId && !showCreateModal && <ScanDrawer key={openId} scanId={openId} onClose={closeScan} />}
+      {/* One layer at a time: a scan that Back opens waits for the dialog that is open. */}
+      {openId && !showCreateModal && !connect.dialog && <ScanDrawer key={openId} scanId={openId} onClose={closeScan} />}
       {connect.dialog}
       {showCreateModal && (
         <CreateScanModal

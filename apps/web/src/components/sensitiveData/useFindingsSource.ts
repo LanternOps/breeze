@@ -12,11 +12,21 @@ export const SEARCH_MAX = 200;
 
 interface Answer { query: string; rows: Finding[] }
 
+/** What a query asks for, without its page. */
+const setOf = (query: string): string => {
+  const params = new URLSearchParams(query);
+  params.delete('page');
+  params.delete('limit');
+  return params.toString();
+};
+
 /** Reads `GET /sensitive-data/report` for the shared list. `filters` are the page's own, as the route names them. */
-export function useFindingsSource(filters: string): {
+export function useFindingsSource(filters: string, search: string): {
   source: ListSource<Finding, string>;
   /** The last answer, or null when the page asked for since could not be read. */
   answer: Answer | null;
+  /** The last answer is of these filters and this search: while the next one is on its way, it says nothing of them. */
+  current: boolean;
   /** The list shows a failure in place of its rows. */
   failed: boolean;
   /** The server refused the read, also one that was to refresh rows on screen. */
@@ -33,14 +43,18 @@ export function useFindingsSource(filters: string): {
     setFailed(next === null);
   };
 
+  const asked = (words: string): string => {
+    const query = new URLSearchParams(filters);
+    if (words.trim()) query.set('search', words.trim());
+    return query.toString();
+  };
   const source: ListSource<Finding, string> = {
     kind: 'server',
-    toServerQuery: ({ page, pageSize, search }) => {
-      const query = new URLSearchParams([['page', String(page)], ['limit', String(pageSize)], ...new URLSearchParams(filters)]);
-      if (search.trim()) query.set('search', search.trim());
-      return query.toString();
-    },
+    toServerQuery: ({ page, pageSize, search: words }) =>
+      new URLSearchParams([['page', String(page)], ['limit', String(pageSize)], ...new URLSearchParams(asked(words))]).toString(),
     async load(query, signal) {
+      // Another page than the one shown: if it fails, the failure takes the place of the rows.
+      if (shown.current !== query) shown.current = null;
       try {
         const body = await readBody<{ data?: Finding[]; pagination?: { total?: number } }>(
           await fetchWithAuth(`/sensitive-data/report?${query}`, { signal }),
@@ -62,5 +76,5 @@ export function useFindingsSource(filters: string): {
       }
     },
   };
-  return { source, answer, failed, forbidden };
+  return { source, answer, current: answer !== null && setOf(answer.query) === asked(search), failed, forbidden };
 }

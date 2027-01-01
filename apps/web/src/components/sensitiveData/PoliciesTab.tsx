@@ -259,13 +259,15 @@ export default function PoliciesTab() {
 
   if (read.error?.kind === 'forbidden') return <SensitiveDataAccessDenied />;
 
+  // The server takes no change that leaves such a policy on.
+  const formRefusal = form.isActive ? access.scheduleRefusal({ type: form.scheduleType, enabled: form.scheduleEnabled }) : null;
   const cronZone = editingId ? form.scheduleTimezone || 'UTC' : defaultTimezone;
   const formCronNextRun = form.scheduleType === 'cron' ? nextCronRunLabel(form.cron, cronZone) : null;
 
   return (
     <>
     <div className="space-y-4">
-      <div className="flex flex-wrap items-center justify-between gap-2">
+      <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2 sm:flex-nowrap">
         <div>
           <h2 className="text-lg font-semibold">
             {t('sensitiveDataPoliciesTab.heading', { defaultValue: 'Scan Policies' })}
@@ -278,7 +280,7 @@ export default function PoliciesTab() {
           <button
             type="button"
             onClick={openCreate}
-            className="inline-flex h-9 items-center gap-2 rounded-md bg-primary px-4 text-sm font-medium text-primary-foreground hover:opacity-90"
+            className="inline-flex h-9 shrink-0 items-center gap-2 whitespace-nowrap rounded-md bg-primary px-4 text-sm font-medium text-primary-foreground hover:opacity-90"
           >
             <Plus className="h-4 w-4" /> {t('sensitiveDataPoliciesTab.actions.newPolicy', { defaultValue: 'New Policy' })}
           </button>
@@ -432,6 +434,7 @@ export default function PoliciesTab() {
               )}
             </div>
           </div>
+          {formRefusal && <p className="mt-4 text-sm text-muted-foreground" role="status">{formRefusal}</p>}
           <div className="mt-4 flex justify-end gap-2">
             <button type="button" onClick={() => setShowForm(false)} className="h-9 rounded-md border px-4 text-sm font-medium hover:bg-muted">
               {t('common:actions.cancel', { defaultValue: 'Cancel' })}
@@ -439,7 +442,7 @@ export default function PoliciesTab() {
             <button
               type="button"
               onClick={handleSave}
-              disabled={saving || !form.name.trim()}
+              disabled={saving || !form.name.trim() || formRefusal !== null}
               className="h-9 rounded-md bg-primary px-4 text-sm font-medium text-primary-foreground hover:opacity-90 disabled:opacity-50"
             >
               {saving

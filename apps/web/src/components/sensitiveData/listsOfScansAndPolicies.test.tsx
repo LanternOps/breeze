@@ -151,4 +151,15 @@ describe('Policies', () => {
     expect(rows.getByRole('switch', { name: 'Active: Beta' })).toBeEnabled();
     expect(rows.getByRole('switch', { name: 'Active: Gamma' })).toBeEnabled();
   });
+
+  it('tells a person without device actions in the form why a policy that starts scans cannot be saved', async () => {
+    signIn(['devices:write']);
+    list(policy('Beta', { schedule: { type: 'interval', intervalMinutes: 60 } }));
+    render(<PoliciesTab />);
+    fireEvent.click((await table()).getByRole('button', { name: 'Edit policy Beta' }));
+    expect(await screen.findByRole('button', { name: 'Update' })).toBeDisabled();
+    expect(screen.getByText(/needs permission to run actions on devices/)).toBeInTheDocument();
+    fireEvent.change(screen.getByDisplayValue('Interval'), { target: { value: 'manual' } });
+    expect(screen.getByRole('button', { name: 'Update' })).toBeEnabled();
+  });
 });
