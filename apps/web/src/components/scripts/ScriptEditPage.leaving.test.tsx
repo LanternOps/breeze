@@ -88,6 +88,54 @@ describe('leaving the script editor through a link of the page', () => {
     expect(navigateTo).toHaveBeenCalledTimes(1);
   });
 
+  it('a link that was clicked while a copy is made is followed once, and not the copy too', async () => {
+    let answer: (r: Response) => void = () => {};
+    await show('s1');
+    fetchWithAuth.mockImplementation((_url: string, init?: RequestInit) => (init?.method === 'POST'
+      ? new Promise<Response>((resolve) => { answer = resolve; }) : Promise.resolve(new Response('{}', { status: 404 }))));
+    edit();
+    fireEvent.click(screen.getByRole('button', { name: 'Duplicate' }));
+    fireEvent.click(screen.getByTestId('settings-discard-confirm'));
+    await waitFor(() => expect(fetchWithAuth).toHaveBeenCalledWith('/scripts/s1/clone', expect.anything()));
+    fireEvent.click(screen.getByRole('link', { name: 'Scripts' }));
+    await act(async () => answer(new Response(JSON.stringify({ id: 's9' }), { status: 201 })));
+    await waitFor(() => expect(question()).toBeNull());
+    expect(vi.mocked(navigateTo).mock.calls.map(([to]) => to)).toEqual(['/scripts']);
+  });
+
+  it.each([
+    ['Ctrl click', () => fireEvent.click(screen.getByRole('link', { name: 'Scripts' }), { ctrlKey: true })],
+    ['Cmd click', () => fireEvent.click(screen.getByRole('link', { name: 'Scripts' }), { metaKey: true })],
+  ])('with unsaved edits %s opens a new tab: nothing is asked and the browser gets the click', async (_what, click) => {
+    await show('s1');
+    edit();
+    click();
+    expect(left).toHaveBeenCalledWith('/scripts');
+    expect(question()).toBeNull();
+    expect(navigateTo).not.toHaveBeenCalled();
+  });
+
+  it('with unsaved edits the middle button opens a new tab: nothing is asked and the browser gets the press', async () => {
+    await show('s1');
+    edit();
+    // What browsers send for it: not a `click`.
+    const press = new MouseEvent('auxclick', { bubbles: true, cancelable: true, button: 1 });
+    fireEvent(screen.getByRole('link', { name: 'Scripts' }), press);
+    expect(press.defaultPrevented).toBe(false);
+    expect(question()).toBeNull();
+    expect(window.confirm).not.toHaveBeenCalled();
+  });
+
+  it('with unsaved edits a link to a place on the same page is followed without a question', async () => {
+    window.history.replaceState(null, '', '/devices/d1');
+    await show('s1');
+    edit();
+    fireEvent.click(screen.getByRole('link', { name: 'Run' }));
+    expect(left).toHaveBeenCalledWith('/devices/d1#scripts/e1');
+    expect(question()).toBeNull();
+    window.history.replaceState(null, '', '/');
+  });
+
   it('without edits, and into a new tab, the link works as it always does', async () => {
     await show('s1');
     fireEvent.click(screen.getByRole('link', { name: 'Scripts' }));

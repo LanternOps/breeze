@@ -649,6 +649,7 @@
     "reviewVerdictApprove": "Reviewer recommends approving",
     "reviewVerdictChanges": "Reviewer recommends changes",
     "reviewVerdictReject": "Reviewer recommends rejecting",
+    "reviewVerdictOther": "Reviewer recommends: {{verdict}}",
     "promoteDescription": "Description (optional)",
     "ownerScopeOrganization": "This organization only",
     "ownerScopePartner": "All organizations under this partner",

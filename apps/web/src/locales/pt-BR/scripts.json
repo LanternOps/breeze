@@ -851,6 +851,10 @@
         "suppressed": "Ignorado",
         "denied": "Recusado"
       },
+      "judged": {
+        "excluded": "O servidor deixou este dispositivo fora da execução",
+        "suppressed": "O servidor ignorou este dispositivo"
+      },
       "reasons": {
         "not_found_or_inaccessible": "Dispositivo não encontrado ou inacessível",
         "site_access_denied": "Você não tem acesso ao site deste dispositivo",

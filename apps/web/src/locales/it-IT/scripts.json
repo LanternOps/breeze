@@ -851,6 +851,10 @@
         "suppressed": "Saltato",
         "denied": "Rifiutato"
       },
+      "judged": {
+        "excluded": "Il server ha escluso questo dispositivo dall'esecuzione",
+        "suppressed": "Il server ha saltato questo dispositivo"
+      },
       "reasons": {
         "not_found_or_inaccessible": "Dispositivo non trovato o non accessibile",
         "site_access_denied": "Non hai accesso al sito di questo dispositivo",

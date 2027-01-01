@@ -31,12 +31,13 @@ export function OrgName({ orgId, name }: { orgId: string; name: string }) {
   return useOpensOrganizations() ? <EntityLink kind="org" id={orgId} name={name} /> : <>{name}</>;
 }
 
-/** Whose script or flow it is. The badge of one organization leads to its record. */
+/** Whose script or flow it is. The badge of one organization leads to its record, once its name is known: a link says where it goes. */
 export function ScriptScope({ orgId, partnerId, isSystem, orgName, testId }: ScriptScopeProps) {
-  const knownName = useOrgName(orgId);
+  const storedName = useOrgName(orgId);
+  const name = orgName || storedName;
   const opensOrgs = useOpensOrganizations();
-  const badge = <ScopeBadge orgId={orgId} partnerId={partnerId} isSystem={isSystem} orgName={orgName ?? knownName} testId={testId} />;
-  if (isSystem || !orgId || !opensOrgs) return badge;
+  const badge = <ScopeBadge orgId={orgId} partnerId={partnerId} isSystem={isSystem} orgName={name} testId={testId} />;
+  if (isSystem || !orgId || !name || !opensOrgs) return badge;
   return (
     <a
       href={entityHref('org', orgId)}

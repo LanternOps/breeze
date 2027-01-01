@@ -13,7 +13,7 @@ import { RunContextSelect, RunContextChip, type RunContextChoice, type RunContex
 import ReadFailed from '../shared/ReadFailed';
 import { fetchLiveSessions, scriptTargetSessions, type LiveSession } from '@/services/deviceActions';
 import { usePermissions } from '@/lib/permissions';
-import { admissionReasonMessage } from './admissionReason';
+import { refusedTargetMessage } from './admissionReason';
 import { OutputSection, CustomFieldWriteSummarySection } from './ExecutionDetails';
 import type { ScriptCustomFieldWriteResult } from './scriptRun';
 import type { OSType } from './ScriptList';
@@ -458,7 +458,7 @@ export default function ScriptTestRunner({
       const executionId = target?.admission === 'admitted' ? target.executionId : undefined;
       if (!executionId) {
         setPhase('idle');
-        setRunError(target?.reasonCode ? admissionReasonMessage(t, target.reasonCode) : t('testRunner.errors.notStarted'));
+        setRunError(target && target.admission !== 'admitted' ? refusedTargetMessage(t, target) : t('testRunner.errors.notStarted'));
         return;
       }
 

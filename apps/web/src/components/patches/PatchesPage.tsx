@@ -84,10 +84,8 @@ function parsePatchIdFromHash(hash: string): string | null {
 
 function setTabInHash(tab: TabKey, ringId: string | null) {
   if (typeof window === 'undefined') return;
-  // Already there: keep the hash, which holds the compliance list's filter, sort and page.
-  if (tab === 'compliance' && getTabFromHash() === 'compliance') return;
-  // Likewise the patches tab's held filter.
-  if (tab === 'patches' && getTabFromHash() === 'patches') return;
+  // Already there: keep the hash, which holds the search, filter, sort and page of the tab's list.
+  if (tab === getTabFromHash()) return;
   writeHash(withPatchesTab(window.location.hash, tab, ringId));
 }
 

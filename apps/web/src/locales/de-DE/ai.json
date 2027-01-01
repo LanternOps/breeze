@@ -649,6 +649,7 @@
     "reviewVerdictApprove": "Prüfer empfiehlt Genehmigung",
     "reviewVerdictChanges": "Prüfer empfiehlt Änderungen",
     "reviewVerdictReject": "Prüfer empfiehlt Ablehnung",
+    "reviewVerdictOther": "Prüfer empfiehlt: {{verdict}}",
     "promoteDescription": "Beschreibung (optional)",
     "ownerScopeOrganization": "Nur diese Organisation",
     "ownerScopePartner": "Alle Organisationen dieses Partners",

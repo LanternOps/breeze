@@ -119,6 +119,25 @@ describe.each(VIEWS)('the %s of a script proposal', (view, element) => {
     expect(screen.getByTestId('script-proposal-verification-state')).toHaveTextContent('Not run');
   });
 
+  it('shows a risk, a recommendation and a severity that it does not know as they were sent, as a warning', async () => {
+    const base = proposal();
+    const review = {
+      ...base.review!, riskTier: 'extreme', recommendedAction: 'escalate',
+      findings: [{ severity: 'catastrophic', text: 'Wipes the disk', lineRef: 2 }, { severity: undefined, text: 'Came without a severity' }],
+    } as unknown as Dto['review'];
+    await show(proposal({ riskTier: 'extreme' as never }, { review }));
+    const warns = /bg-amber|text-amber/;
+    expect(screen.getByTestId('script-proposal-risk-extreme')).toHaveTextContent(/^Risk tier: extreme$/);
+    expect(screen.getByTestId('script-proposal-risk-extreme').className).toMatch(warns);
+    expect(screen.getByTestId('script-proposal-review-verdict')).toHaveTextContent('Reviewer recommends: escalate');
+    expect(screen.getByTestId('script-proposal-review-verdict').className).toMatch(warns);
+    const finding = screen.getByTestId('script-proposal-finding-0');
+    expect(finding).toHaveTextContent('catastrophic Wipes the disk (line 2)');
+    expect(within(finding).getByText('catastrophic').className).toMatch(warns);
+    expect(screen.getByTestId('script-proposal-finding-1')).toHaveTextContent('Warning Came without a severity');
+    expect(screen.queryByText('Info')).toBeNull();
+  });
+
   if (view === 'card') {
     it('opens its links beside the card: a note typed there is not lost', async () => {
       await show(proposal({ status: 'promoted', promotedScriptId: 's9' }));

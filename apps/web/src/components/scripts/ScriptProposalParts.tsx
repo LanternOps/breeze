@@ -5,6 +5,7 @@ import type { ScriptProposalDetailDto, ScriptVerificationClaim } from '@breeze/s
 import { useRunContextLabel, type RunContextValue } from '@/components/common/RunContext';
 import { formatDateTime } from '@/lib/dateTimeFormat';
 import { formatNumber } from '@/lib/i18n/format';
+import { cn } from '@/lib/utils';
 import { formatOsLabel } from '../devices/formatOsLabel';
 import { ENTITY_LINK_CLASS, EntityLink, entityHref, type EntityKind } from '../shared/EntityLink';
 import { MissingValue } from '../shared/states/MissingValue';
@@ -74,20 +75,24 @@ const RISK_CLASS: Record<string, string> = {
   critical: 'bg-red-100 text-red-800 dark:bg-red-900/40 dark:text-red-200',
 };
 
+// A value of the review that the web does not know: shown as it was sent, never left out, since a person decides by it.
+const UNKNOWN_CLASS = 'text-amber-700 dark:text-amber-300';
+
 /** A review that failed has no risk and no summary to go by. A tier that nobody gave is null. */
 export function readProposalReview(detail: Detail) {
   const failure =
     detail.reviewFailure ?? (detail.proposal.status === 'review_failed' && !detail.review ? { reason: null, humanApproved: false } : null);
   const review = failure ? null : detail.review;
   const riskTier = failure ? null : (review?.riskTier ?? detail.proposal.riskTier);
-  return { failure, review, riskTier: riskTier && Object.hasOwn(RISK_CLASS, riskTier) ? riskTier : null };
+  return { failure, review, riskTier: riskTier || null };
 }
 
 export function ProposalRisk({ tier }: { tier: string }) {
-  const { t } = useTranslation('approvals');
+  const { t } = useTranslation(['approvals', 'scripts']);
+  const known = Object.hasOwn(RISK_CLASS, tier);
   return (
-    <span data-testid={`script-proposal-risk-${tier}`} className={`inline-flex rounded-full px-2 py-0.5 text-xs font-semibold ${RISK_CLASS[tier] ?? ''}`}>
-      {t(/* i18n-dynamic */ `approvals:risk.${tier}`)}
+    <span data-testid={`script-proposal-risk-${tier}`} className={`inline-flex rounded-full px-2 py-0.5 text-xs font-semibold ${known ? RISK_CLASS[tier] : RISK_CLASS.medium}`}>
+      {known ? t(/* i18n-dynamic */ `approvals:risk.${tier}`) : `${t('scripts:scriptProposalDetail.riskTierLabel')}: ${tier}`}
     </span>
   );
 }
@@ -101,8 +106,13 @@ const VERDICT_KEYS: Record<string, string> = {
 /** The reviewer's recommendation in words (#10399), or nothing when the review has none. */
 export function ProposalVerdict({ verdict }: { verdict: string | null | undefined }) {
   const { t } = useTranslation('ai');
-  if (!verdict || !Object.hasOwn(VERDICT_KEYS, verdict)) return null;
-  return <p className="text-sm font-medium" data-testid="script-proposal-review-verdict" data-verdict={verdict}>{t(/* i18n-dynamic */ VERDICT_KEYS[verdict]!)}</p>;
+  if (!verdict) return null;
+  const known = Object.hasOwn(VERDICT_KEYS, verdict);
+  return (
+    <p className={cn('text-sm font-medium', !known && UNKNOWN_CLASS)} data-testid="script-proposal-review-verdict" data-verdict={verdict}>
+      {known ? t(/* i18n-dynamic */ VERDICT_KEYS[verdict]!) : t('ai:scriptProposal.reviewVerdictOther', { verdict })}
+    </p>
+  );
 }
 
 /** Without it the missing findings would read as "nothing was found". */
@@ -193,11 +203,22 @@ export function ProposalAcknowledgeRequirement({ viewer }: { viewer: Detail['vie
 /** On a proposal that is decided there is nothing left to acknowledge. */
 export const canStillDecide = (proposal: Proposal): boolean => UNDECIDED_STATUSES.has(proposal.status);
 
-const SEVERITY_KEYS = {
+const SEVERITY_KEYS: Record<string, string> = {
   info: 'ai:scriptProposal.severityInfo',
   warning: 'ai:scriptProposal.severityWarning',
   blocking: 'ai:scriptProposal.severityBlocking',
-} as const;
+};
+
+/** How grave a finding is. One without a severity is a warning. */
+function Severity({ severity }: { severity: string | undefined }) {
+  const { t } = useTranslation('ai');
+  const known = severity !== undefined && Object.hasOwn(SEVERITY_KEYS, severity);
+  return (
+    <span className={cn('font-medium', !known && UNKNOWN_CLASS)}>
+      {known ? t(/* i18n-dynamic */ SEVERITY_KEYS[severity]!) : severity || t('ai:scriptProposal.severityWarning')}
+    </span>
+  );
+}
 
 export function ProposalFindings({ review }: { review: Detail['review'] }) {
   const { t } = useTranslation(['scripts', 'ai']);
@@ -208,7 +229,7 @@ export function ProposalFindings({ review }: { review: Detail['review'] }) {
       <ul className="mt-1 space-y-1">
         {review.findings.map((finding, i) => (
           <li key={i} className="break-words" data-testid={`script-proposal-finding-${i}`} data-severity={finding.severity}>
-            <span className="font-medium">{t(/* i18n-dynamic */ SEVERITY_KEYS[finding.severity] ?? SEVERITY_KEYS.info)}</span>{' '}
+            <Severity severity={finding.severity} />{' '}
             {finding.text}
             {typeof finding.lineRef === 'number' && ` ${t('scriptProposalDetail.findingLine', { line: finding.lineRef })}`}
           </li>

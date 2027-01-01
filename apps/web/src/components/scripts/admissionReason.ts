@@ -39,6 +39,24 @@ export function admissionReasonMessage(t: TFunction, code: string): string {
   return t(/* i18n-dynamic */ `scripts:scriptExecutionModal.admission.reasons.${key}`);
 }
 
+const JUDGED_KEYS: Record<string, string> = {
+  excluded: 'scripts:scriptExecutionModal.admission.judged.excluded',
+  suppressed: 'scripts:scriptExecutionModal.admission.judged.suppressed',
+  denied: 'scripts:scriptExecutionModal.admission.reasons.unknown',
+};
+
+/**
+ * Why the one target of a run did not get the script. Without a reason that the web knows it says how the
+ * device was judged; a code it does not know stays visible behind that, so that it can be looked up.
+ */
+export function refusedTargetMessage(t: TFunction, { admission, reasonCode }: { admission: string; reasonCode?: string | null }): string {
+  if (reasonCode && KNOWN.has(reasonCode)) return admissionReasonMessage(t, reasonCode);
+  const judged = Object.hasOwn(JUDGED_KEYS, admission);
+  const sentence = t(/* i18n-dynamic */ JUDGED_KEYS[judged ? admission : 'denied']!);
+  const code = reasonCode || (judged ? null : admission);
+  return code ? `${sentence} (${code})` : sentence;
+}
+
 /** Distinct sentences for the refused targets of a bulk run, joined for a toast. */
 export function admissionReasonsSummary(
   t: TFunction,

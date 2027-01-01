@@ -36,6 +36,9 @@ import Breadcrumbs from '../layout/Breadcrumbs';
 import '../../lib/i18n';
 import { usePageItemName } from '../layout/usePageItemName';
 
+/** How long a confirmed departure has before the page counts as still here; as in `lib/unsavedWork.ts`. */
+const LEAVING_GRACE_MS = 1000;
+
 type ScriptEditPageProps = {
   scriptId?: string;
 };
@@ -84,7 +87,21 @@ function ScriptEditor({ scriptId: openedId }: ScriptEditPageProps) {
   const [saves, setSaves] = useState(0);
   // Where the page goes once the form holds nothing more to ask about.
   const [leaving, setLeaving] = useState<{ to: string } | null>(null);
-  useEffect(() => { if (leaving) void navigateTo(leaving.to); }, [leaving]);
+  // A departure that was given up leaves the page here with its edits: they are guarded again.
+  useEffect(() => {
+    if (!leaving) return;
+    let over = false;
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const stay = () => { if (!over) setLeaving(null); };
+    void (async () => {
+      const mode = await navigateTo(leaving.to);
+      if (over) return;
+      if (mode === 'stayed') stay();
+      // The browser may be loading the next page by itself: guarded at once, it would ask a second time.
+      else timer = setTimeout(stay, LEAVING_GRACE_MS);
+    })();
+    return () => { over = true; clearTimeout(timer); };
+  }, [leaving]);
   // The name as it is stored: a save before a test run stays on this page.
   const [storedName, setStoredName] = useState<string>();
   const { can } = usePermissions(); // UX gates; the API enforces them
@@ -249,7 +266,7 @@ function ScriptEditor({ scriptId: openedId }: ScriptEditPageProps) {
   };
 
   const cancel = useDiscardGuard({ dirty, busy: submitting || duplicating, onClose: () => setLeaving({ to: '/scripts' }) });
-  const links = useAskedLinks(dirty, (to) => setLeaving({ to }));
+  const links = useAskedLinks(dirty, (to, saved) => (saved ? void navigateTo(to) : setLeaving({ to })));
 
   const duplicatingRef = useRef(false);
   // #4887: duplicate the script being edited and land on the new copy — the
@@ -276,7 +293,8 @@ function ScriptEditor({ scriptId: openedId }: ScriptEditPageProps) {
         const typedSince = dirtyRef.current && (!gaveUp || edits.current !== editsGivenUp);
         showToast({ message: typedSince ? t('scriptEditPage.toast.copyMade') : t('scriptEditPage.toast.duplicated'), type: 'success' });
         if (typedSince) links.ask(`/scripts/${cloned.id}`);
-        else setLeaving({ to: `/scripts/${cloned.id}` });
+        // A link that was clicked meanwhile is the later wish, and its edits were given up already.
+        else setLeaving({ to: links.take() ?? `/scripts/${cloned.id}` });
       } else showToast({ message: t('scriptEditPage.errors.duplicate'), type: 'error' });
     } catch (err) {
       handleActionError(err, t('scriptEditPage.errors.duplicate'));
@@ -453,7 +471,8 @@ function ScriptEditor({ scriptId: openedId }: ScriptEditPageProps) {
         // The form takes its defaults when it mounts: a draft gets a form of its own.
         key={draft ? 'draft' : 'form'}
         onSubmit={handleSubmit}
-        onSaved={() => void navigateTo('/scripts')}
+        // Not where the person is already on the way to another page.
+        onSaved={() => { if (!leaving) void navigateTo(links.take() ?? '/scripts'); }}
         onSavedWithMore={goOnWithCreated}
         onEdit={noteEdit}
         onCancel={cancel.requestClose}
