@@ -24,19 +24,52 @@ export function deviceStatusTone(status: DeviceStatus): DeviceStatusTone {
   return status === 'decommissioned' || status === 'unknown' ? 'none' : 'attention';
 }
 
+/** After this long without a sign of life the server calls a device offline. */
+const OFFLINE_AFTER_MS = 5 * 60 * 1000;
+
 /**
- * Which actions the device page offers in a status. Shut down follows the web:
- * only for a device that is connected, so that it never waits for one that is
- * not. Without a known status nothing is offered.
+ * Whether the device is connected, by the web's rule (its `deviceConnection.ts`):
+ * maintenance writes its own status over the connection until the next
+ * heartbeat, and until then the time it was last seen decides.
+ */
+export function connectionStatus(
+  device: Pick<Device, 'status' | 'lastSeen'>,
+  now: number = Date.now()
+): DeviceStatus {
+  if (device.status !== 'maintenance') return device.status;
+  const seen = device.lastSeen ? new Date(device.lastSeen).getTime() : NaN;
+  return now - seen <= OFFLINE_AFTER_MS ? 'online' : 'offline';
+}
+
+/**
+ * The sentence about maintenance, for beside the connection, or null. A
+ * heartbeat writes `online` all through the window, so the window's end decides.
+ */
+export function maintenanceText(
+  device: Pick<Device, 'status' | 'maintenanceUntil'>,
+  now: number = Date.now()
+): string | null {
+  // As on the web: what these say matters more than the maintenance.
+  if (device.status === 'decommissioned' || device.status === 'quarantined') return null;
+  const until = device.maintenanceUntil ? new Date(device.maintenanceUntil).getTime() : NaN;
+  if (until > now) return `In maintenance until ${new Date(until).toLocaleString()}.`;
+  return device.status === 'maintenance' ? 'In maintenance.' : null;
+}
+
+/**
+ * Which actions the device page offers. Shut down follows the web: only for a
+ * device that is connected, so that it does not go off when it comes back hours
+ * later. Without a known status nothing is offered.
  */
 export function deviceActionsFor(
-  device: Pick<Device, 'status' | 'wakeAvailability'>
+  device: Pick<Device, 'status' | 'lastSeen' | 'wakeAvailability'>,
+  now: number = Date.now()
 ): { reboot: boolean; shutdown: boolean; wake: boolean } {
   const { status } = device;
   const reachable = status !== 'offline' && status !== 'decommissioned' && status !== 'unknown';
   return {
     reboot: reachable,
-    shutdown: reachable && status !== 'quarantined' && status !== 'pending',
+    shutdown: connectionStatus(device, now) === 'online',
     wake:
       status !== 'online'
       && status !== 'decommissioned'

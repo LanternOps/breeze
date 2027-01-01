@@ -191,3 +191,22 @@ describe('getDevices, one page of the device list', () => {
     expect(page.total).toBe(1);
   });
 });
+
+describe('sendDeviceAction', () => {
+  it('gives back what became of the command', async () => {
+    const sent = { delivery: 'queued_offline', deliverBy: '2026-08-25T00:00:00Z' };
+    answer({ id: 'c1', ...sent }, 201);
+    expect(await api.sendDeviceAction('d1', 'shutdown')).toMatchObject({ id: 'c1', type: 'shutdown', ...sent });
+    answer({ id: 'c2', delivery: 'cancelled', cancelReason: 'requester_access' }, 201);
+    expect(await api.sendDeviceAction('d1', 'reboot')).toMatchObject({ delivery: 'cancelled', cancelReason: 'requester_access' });
+  });
+});
+
+describe('the end of maintenance', () => {
+  it('comes with the single read, and an ended one replaces what was known', async () => {
+    answer({ id: 'd1', hostname: 'pc-1', status: 'online', maintenanceUntil: '2026-08-25T00:00:00Z' });
+    expect((await api.getDevice('d1')).maintenanceUntil).toBe('2026-08-25T00:00:00Z');
+    answer({ id: 'd1', hostname: 'pc-1', status: 'online', maintenanceUntil: null });
+    expect((await api.getDevice('d1')).maintenanceUntil).toBeNull();
+  });
+});

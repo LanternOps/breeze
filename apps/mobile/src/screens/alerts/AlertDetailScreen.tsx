@@ -16,6 +16,8 @@ import {
 import { markAlertsChanged } from '../systems/alertsRefreshSignal';
 import { RefreshNotice } from '../systems/components/RefreshNotice';
 import { useFreshRecord } from '../systems/useFreshRecord';
+import { getAlertWritePermission } from '../../services/alertWritePermission';
+import { deviceActionFailed, deviceActionResult, type ActionResult } from '../devices/deviceActionCopy';
 import { rebootPlan, resolveCreatedAt } from './alertActions';
 import {
   actionDone,
@@ -204,14 +206,14 @@ export function AlertDetailScreen({ route }: Props) {
   // the mounted screen with a different alert, and an open question or a sent
   // restart for the previous alert must not carry over to it.
   const [resolvingFor, setResolvingFor] = useState<string | null>(null);
-  const [rebootSentFor, setRebootSentFor] = useState<string | null>(null);
+  const [rebootSentFor, setRebootSentFor] = useState<{ id: string; state: 'sent' | 'waiting' } | null>(null);
   const [rebooting, setRebooting] = useState(false);
   const rebootingNow = useRef(false);
   // The alert can outlive the restart it asked for, so the button also needs
   // the device to still report a pending restart. Holds the alert's copy that
   // was checked.
   const [restartNeededFor, setRestartNeededFor] = useState<AlertModel | null>(null);
-  const rebootSent = rebootSentFor === row.id;
+  const rebootSent = rebootSentFor?.id === row.id ? rebootSentFor.state : null;
   const currentAlertId = useRef(row.id);
   currentAlertId.current = row.id;
   // Reboot now is decided on, and aimed at, the fetched copy alone: it has
@@ -225,7 +227,11 @@ export function AlertDetailScreen({ route }: Props) {
       : null;
   const showReboot = plan !== null && !problem?.gone;
   const showAcknowledge = canAcknowledge(status) && !problem?.gone;
-  const showResolve = canResolve(status) && !problem?.gone;
+  // The route asks for `alerts:write`, which not everybody who may acknowledge
+  // has. Keyed to the person, and null until the server has said.
+  const permission = useFreshRecord(userId ?? '', getAlertWritePermission, 'alert-permission');
+  const mayResolve = permission.record;
+  const showResolve = canResolve(status) && !problem?.gone && mayResolve !== false;
 
   useEffect(() => {
     const target = rebootPlan(record);
@@ -296,7 +302,8 @@ export function AlertDetailScreen({ route }: Props) {
       // resolved, or the screen moved to another alert, since the prompt
       // opened. Send only if the same alert still asks for the same device.
       if (currentAlertId.current !== alertId) return;
-      const now = rebootPlan(await getAlert(alertId));
+      const read = await getAlert(alertId);
+      const now = rebootPlan(read);
       if (currentAlertId.current !== alertId) return;
       if (!now || now.deviceId !== deviceId || !(await deviceNeedsRestart(deviceId))) {
         Alert.alert('Not sent', 'This device no longer needs a restart, so nothing was sent.');
@@ -305,17 +312,27 @@ export function AlertDetailScreen({ route }: Props) {
       // The alert stays open after a restart is sent, so reopening it would
       // otherwise offer the same restart again.
       if (await hasQueuedReboot(deviceId)) {
-        if (currentAlertId.current === alertId) setRebootSentFor(alertId);
+        if (currentAlertId.current === alertId) setRebootSentFor({ id: alertId, state: 'waiting' });
         Alert.alert('Already queued', 'A restart is already waiting for this device, so nothing new was sent.');
         return;
       }
       if (currentAlertId.current !== alertId) return;
-      await sendDeviceAction(deviceId, 'reboot');
-      setRebootSentFor(alertId);
-      Alert.alert(
-        'Restart sent',
-        'The device restarts when its agent picks up the command. This alert stays open; acknowledge it once the device is back.',
+      const name = read.deviceName ?? 'this device';
+      // Only the sending itself can end without anybody knowing; a read that
+      // failed before it sent nothing.
+      const result = await sendDeviceAction(deviceId, 'reboot').then(
+        (answer): ActionResult => deviceActionResult('reboot', name, answer),
+        (reason: unknown) => deviceActionFailed('reboot', name, reason),
       );
+      if (result.state === 'sent' || result.state === 'waiting') {
+        setRebootSentFor({ id: alertId, state: result.state });
+        Alert.alert(
+          result.title,
+          `${result.message} This alert stays open; acknowledge it once the device is back.`,
+        );
+      } else {
+        Alert.alert(result.title, result.message);
+      }
     } catch (err) {
       const msg = (err as { message?: string })?.message || 'Could not send the restart.';
       Alert.alert('Failed', msg);
@@ -454,19 +471,29 @@ export function AlertDetailScreen({ route }: Props) {
           first={!showAcknowledge}
           label="Resolve"
           onPress={() => setResolvingFor(row.id)}
-          disabled={acting !== null}
+          disabled={acting !== null || mayResolve !== true}
+          busy={mayResolve === null && permission.reading}
           bg="transparent"
           pressedBg={theme.bg2}
           fg={theme.textHi}
           border={theme.border}
         />
       ) : null}
+      {showResolve && mayResolve === null && permission.failure ? (
+        <View style={{ marginTop: spacing[3] }}>
+          <RefreshNotice
+            text="Could not check whether you may resolve alerts."
+            onRetry={() => void permission.refresh()}
+            busy={permission.reading}
+          />
+        </View>
+      ) : null}
       {showReboot ? (
         <PageButton
           first={!showAcknowledge && !showResolve}
-          label={rebootSent ? 'Restart sent' : rebooting ? 'Sending restart' : 'Reboot now'}
+          label={rebootSent === 'sent' ? 'Restart sent' : rebootSent ? 'Restart waiting' : rebooting ? 'Sending restart' : 'Reboot now'}
           onPress={handleReboot}
-          disabled={rebooting || rebootSent}
+          disabled={rebooting || rebootSent !== null}
           busy={rebooting}
           bg={palette.warning.base}
           pressedBg={palette.warning.base}
@@ -485,7 +512,7 @@ export function AlertDetailScreen({ route }: Props) {
       ) : null}
 
       <ResolveAlertSheet
-        visible={resolvingFor === row.id}
+        visible={resolvingFor === row.id && mayResolve === true}
         title={alert.title}
         busy={acting !== null}
         onCancel={() => setResolvingFor(null)}

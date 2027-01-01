@@ -24,7 +24,7 @@ import { relativeTime } from '../../lib/relativeTime';
 import { RefreshNotice } from '../systems/components/RefreshNotice';
 import { useFreshRecord } from '../systems/useFreshRecord';
 import { StartChatSheet } from './StartChatSheet';
-import { deviceActionQuestion, deviceActionSent } from './deviceActionCopy';
+import { deviceActionFailed, deviceActionQuestion, deviceActionResult, type PageAction } from './deviceActionCopy';
 import {
   deviceReadFailure,
   formatCountLabel,
@@ -35,7 +35,14 @@ import {
   mergeDevice,
   type ReadPhase,
 } from './deviceDetailFields';
-import { deviceActionsFor, deviceStatusTone, deviceStatusWord, type DeviceStatusTone } from './deviceStatus';
+import {
+  connectionStatus,
+  deviceActionsFor,
+  deviceStatusTone,
+  deviceStatusWord,
+  maintenanceText,
+  type DeviceStatusTone,
+} from './deviceStatus';
 
 interface Props {
   route: { params: { device: Device } };
@@ -150,8 +157,12 @@ function MetricTile({
   );
 }
 
+/** The longest wait a timer holds; a longer one would fire at once. */
+const MAX_TIMER_MS = 2 ** 31 - 1;
+
 function ActionButton({
   label,
+  spoken,
   onPress,
   loading,
   disabled,
@@ -161,6 +172,8 @@ function ActionButton({
   brand,
 }: {
   label: string;
+  /** For a screen reader, where the label alone does not say which button it is. */
+  spoken?: string;
   onPress: () => void;
   loading: boolean;
   disabled: boolean;
@@ -174,6 +187,7 @@ function ActionButton({
       onPress={onPress}
       disabled={disabled || loading}
       accessibilityRole="button"
+      accessibilityLabel={spoken}
       accessibilityState={{ disabled: disabled || loading, busy: loading }}
       style={({ pressed }) => ({
         flex: 1,
@@ -195,8 +209,6 @@ function ActionButton({
     </Pressable>
   );
 }
-
-type PageAction = 'reboot' | 'shutdown' | 'wake';
 
 export function DeviceDetailScreen({ route }: Props) {
   const theme = useApprovalTheme('dark');
@@ -221,11 +233,29 @@ export function DeviceDetailScreen({ route }: Props) {
   const metricsError = ownMetricsState && metricsState.failed;
   const phase: ReadPhase = record ? 'read' : failure ? 'failed' : 'reading';
   const problem = deviceReadFailure(failure);
+  // Reboot and Shut down go by what the server said just now. On an older copy
+  // the device may be gone, and the command would wait and run hours later.
+  const justRead = record !== null && !reading && !failure;
+  const checking = !justRead && !problem?.gone;
+  const offered = deviceActionsFor(device);
   const actions = problem?.gone
     ? { reboot: false, shutdown: false, wake: false }
-    : deviceActionsFor(device);
+    : { ...offered, reboot: justRead && offered.reboot, shutdown: justRead && offered.shutdown };
+  const connection = connectionStatus(device);
   const statusText =
-    device.status === 'unknown' && phase === 'reading' ? 'Checking' : deviceStatusWord(device.status);
+    connection === 'unknown' && phase === 'reading' ? 'Checking' : deviceStatusWord(connection);
+  const maintenance = maintenanceText(device);
+
+  // The page does not read the device again by itself, so without this it would
+  // show maintenance for as long as it stays open.
+  const [, redraw] = useState(0);
+  const { maintenanceUntil } = device;
+  useEffect(() => {
+    const left = maintenanceUntil ? new Date(maintenanceUntil).getTime() - Date.now() : NaN;
+    if (!(left > 0)) return;
+    const timer = setTimeout(() => redraw((n) => n + 1), Math.min(left + 100, MAX_TIMER_MS));
+    return () => clearTimeout(timer);
+  }, [maintenanceUntil]);
 
   // The open counts are in no answer about a single device, so they are asked
   // for once the device itself was read, and again after each later read.
@@ -285,16 +315,13 @@ export function DeviceDetailScreen({ route }: Props) {
           `Magic packet for ${target.name} sent to ${wake.broadcast} via ${wake.relay.hostname}. Wait up to 5 min for the device to come online.`,
         );
       } else {
-        await sendDeviceAction(target.id, action);
-        const sent = deviceActionSent(action, target);
-        Alert.alert(sent.title, sent.message);
+        const result = deviceActionResult(action, target.name, await sendDeviceAction(target.id, action));
+        Alert.alert(result.title, result.message);
       }
     } catch (err) {
-      const apiErr = err as { message?: string; code?: WakeFailureCode | string };
-      const msg = (action === 'wake' ? wakeFriendlyMessage(apiErr.code) : null)
-        || apiErr?.message
-        || 'Could not send command.';
-      Alert.alert('Failed', `${target.name}: ${msg}`);
+      const friendly = action === 'wake' ? wakeFriendlyMessage((err as { code?: string } | null)?.code) : null;
+      const result = deviceActionFailed(action, target.name, err, friendly);
+      Alert.alert(result.title, result.message);
     } finally {
       actionOpen.current = false;
       setActionLoading(null);
@@ -303,6 +330,11 @@ export function DeviceDetailScreen({ route }: Props) {
 
   function handleAction(action: PageAction) {
     if (actionOpen.current) return;
+    // A device in maintenance can have fallen silent since this page was drawn.
+    if (action === 'shutdown' && !deviceActionsFor(device).shutdown) {
+      void refresh();
+      return;
+    }
     actionOpen.current = true;
     if (action === 'wake') {
       void send(action, device);
@@ -381,13 +413,16 @@ export function DeviceDetailScreen({ route }: Props) {
             width: 8,
             height: 8,
             borderRadius: 4,
-            backgroundColor: TONE_COLOR[deviceStatusTone(device.status)],
+            backgroundColor: TONE_COLOR[deviceStatusTone(connection)],
           }}
         />
         <Text style={[type.metaCaps, { color: theme.textLo }]}>
           {statusText.toUpperCase()}
         </Text>
       </View>
+      {maintenance ? (
+        <Text style={[type.meta, { color: palette.warning.base, marginTop: spacing[1] }]}>{maintenance}</Text>
+      ) : null}
 
       <Text style={[type.title, { color: theme.textHi, marginTop: spacing[3] }]}>
         {device.name}
@@ -544,7 +579,8 @@ export function DeviceDetailScreen({ route }: Props) {
         }}
       >
         <ActionButton
-          label="Reboot"
+          label={checking ? 'Checking' : 'Reboot'}
+          spoken={checking ? 'Reboot, checking the device' : undefined}
           onPress={() => handleAction('reboot')}
           loading={actionLoading === 'reboot'}
           disabled={!actions.reboot || actionLoading !== null}
@@ -554,7 +590,8 @@ export function DeviceDetailScreen({ route }: Props) {
           brand={theme.brand}
         />
         <ActionButton
-          label="Shut down"
+          label={checking ? 'Checking' : 'Shut down'}
+          spoken={checking ? 'Shut down, checking the device' : undefined}
           onPress={() => handleAction('shutdown')}
           loading={actionLoading === 'shutdown'}
           disabled={!actions.shutdown || actionLoading !== null}

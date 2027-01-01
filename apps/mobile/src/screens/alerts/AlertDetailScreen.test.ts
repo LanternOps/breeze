@@ -9,6 +9,10 @@ const h = vi.hoisted(() => ({
   dispatch: vi.fn(),
   useFreshRecord: vi.fn(),
   setters: [] as Array<(value: unknown) => void>,
+  // A state of the screen by its order, where an effect would have set it.
+  preset: {} as Record<number, unknown>,
+  send: vi.fn(), queued: vi.fn(), needed: vi.fn(),
+  permission: { record: true as boolean | null, reading: false, failure: null as unknown, refresh: vi.fn() },
   record: { id: 'a1', record: null as unknown, reading: false, failure: null as unknown, refresh: vi.fn(), amend: vi.fn() },
 }));
 vi.mock('react', async original => ({
@@ -18,8 +22,9 @@ vi.mock('react', async original => ({
   useRef: (current: unknown) => ({ current }),
   useState: (initial: unknown) => {
     const set = vi.fn();
+    const value = h.preset[h.setters.length] ?? initial;
     h.setters.push(set);
-    return [initial, set];
+    return [value, set];
   },
 }));
 vi.mock('react-native', () => ({
@@ -35,13 +40,14 @@ vi.mock('../../store/alertsSlice', () => ({
   resolveAlertAsync: (arg: unknown) => ({ act: 'resolve', arg }),
 }));
 vi.mock('../../services/api', () => ({
-  getAlert: vi.fn(), deviceNeedsRestart: vi.fn(), hasQueuedReboot: vi.fn(), sendDeviceAction: vi.fn(),
+  getAlert: vi.fn(), deviceNeedsRestart: h.needed, hasQueuedReboot: h.queued, sendDeviceAction: h.send,
 }));
-vi.mock('../systems/useFreshRecord', () => ({ useFreshRecord: (...args: unknown[]) => { h.useFreshRecord(...args); return h.record; } }));
+vi.mock('../systems/useFreshRecord', () => ({ useFreshRecord: (...args: unknown[]) => { h.useFreshRecord(...args); return args[2] === 'alert-permission' ? h.permission : h.record; } }));
 vi.mock('../../theme', async original => ({
   ...await original<typeof import('../../theme')>(),
   useApprovalTheme: () => ({}),
 }));
+vi.mock('../../services/alertWritePermission', () => ({ getAlertWritePermission: vi.fn() }));
 vi.mock('./ResolveAlertSheet', () => ({ ResolveAlertSheet: 'ResolveAlertSheet' }));
 
 import { getAlert, type Alert } from '../../services/api';
@@ -74,6 +80,8 @@ const answering = (answer: Promise<unknown>) => h.dispatch.mockReturnValue({ unw
 beforeEach(() => {
   vi.clearAllMocks();
   h.setters.length = 0;
+  h.preset = {};
+  Object.assign(h.permission, { record: true, reading: false, failure: null });
   Object.assign(h.record, { record: null, reading: false, failure: null });
   h.record.refresh.mockResolvedValue(null);
 });
@@ -178,5 +186,66 @@ describe('Acknowledge and Resolve', () => {
     sheet.props.onSubmit('done');
     expect(h.dispatch.mock.calls).toEqual([[{ act: 'resolve', arg: { alertId: 'a1', note: 'done' } }]]);
     await vi.waitFor(() => expect(h.say).toHaveBeenCalledWith('Resolved', expect.any(String)));
+  });
+});
+
+describe('Resolve needs the permission', () => {
+  const sheet = (tree: Element[]) => tree.find(n => n.type === ('ResolveAlertSheet' as unknown));
+
+  it('is not there without it, and Acknowledge stays', () => {
+    h.permission.record = false;
+    const tree = draw(alert());
+    expect(button(tree, 'Resolve')).toBeUndefined();
+    expect(button(tree, 'Acknowledge')).toBeDefined();
+  });
+
+  it('waits while it is not known', () => {
+    Object.assign(h.permission, { record: null, reading: true });
+    expect(button(draw(alert()), 'Resolve')!.props.disabled).toBe(true);
+  });
+
+  it('can be asked for again when the question failed', () => {
+    Object.assign(h.permission, { record: null, failure: new Error('down') });
+    const tree = draw(alert());
+    expect(button(tree, 'Resolve')!.props.disabled).toBe(true);
+    expect(words(tree)).toContain('Could not check whether you may resolve alerts.');
+    button(tree, 'Try again')!.props.onPress();
+    expect(h.permission.refresh).toHaveBeenCalledTimes(1);
+  });
+
+  it('opens no note for somebody who may not resolve', () => {
+    h.permission.record = false;
+    h.preset[1] = 'a1';
+    expect(sheet(draw(alert()))!.props.visible).toBe(false);
+  });
+});
+
+describe('Reboot now tells what became of the restart', () => {
+  const pending = alert({ source: 'maintenance-reboot-sweep', metadata: { status: 'active' } });
+  const restart = async () => {
+    h.record.record = pending;
+    h.preset[4] = pending;
+    vi.mocked(getAlert).mockResolvedValue(pending);
+    h.needed.mockResolvedValue(true);
+    h.queued.mockResolvedValue(false);
+    button(draw(pending), 'Reboot now')!.props.onPress();
+    h.say.mock.calls[0][2][1].onPress();
+    await vi.waitFor(() => expect(h.say).toHaveBeenCalledTimes(2));
+    return h.say.mock.calls[1].slice(0, 2).join(': ');
+  };
+
+  it.each([
+    ['delivered', /sent: Reboot command sent to Front desk/],
+    ['queued_offline', /waits: The reboot has not reached Front desk yet/],
+    ['indeterminate', /whether the reboot reached Front desk/],
+    ['cancelled', /cancelled: The reboot was not sent to Front desk/],
+  ])('%s', async (delivery, words) => {
+    h.send.mockResolvedValue({ id: 'c1', delivery });
+    expect(await restart()).toMatch(words);
+  });
+
+  it('a send without an answer is not called failed', async () => {
+    h.send.mockRejectedValue(new TypeError('Network request failed'));
+    expect(await restart()).toContain('Look at the device before you send it again');
   });
 });

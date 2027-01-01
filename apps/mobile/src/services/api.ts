@@ -153,6 +153,12 @@ export interface Device {
   openTicketCount?: number;
   /** Server-decided Wake button availability (#10838); absent = show it. */
   wakeAvailability?: { show: boolean; mode: string; state: string; testWakeAllowed: boolean; flaggedTimeouts: boolean };
+  /**
+   * End of the maintenance window. The status does not say it: each heartbeat
+   * writes `online` again. Null when none runs, absent when the answer has no
+   * such field.
+   */
+  maintenanceUntil?: string | null;
 }
 
 export interface User {
@@ -404,6 +410,7 @@ type MobileDeviceRecord = {
   agentVersion?: string | null;
   /** The core routes' names for the public address: the detail's, the list's. */
   lastSeenIp?: string | null;
+  maintenanceUntil?: string | null;
   wanIp?: string | null;
   /** Sent by the core detail route only, which has no ready-made `lanIp`. */
   networkInterfaces?: DeviceInterfaceRecord[] | null;
@@ -773,7 +780,9 @@ function mapDevice(device: MobileDeviceRecord): Device {
     openAlertCount: device.openAlertCount ?? undefined,
     openTicketCount: device.openTicketCount ?? undefined,
     // Without this the screen's Wake gate never sees the server's decision.
-    wakeAvailability: device.wakeAvailability ?? undefined
+    wakeAvailability: device.wakeAvailability ?? undefined,
+    // Null stays null: it ends what an older answer said.
+    maintenanceUntil: device.maintenanceUntil
   };
 }
 
@@ -1402,11 +1411,31 @@ export async function getDeviceMetrics(id: string): Promise<Device['metrics']> {
   };
 }
 
+export interface DeviceActionAnswer {
+  id: string;
+  type: DeviceAction;
+  /**
+   * How the server handed the command over: `delivered`, `queued_live` (the
+   * next check-in, seconds away, takes it), `queued_offline`, `indeterminate`
+   * or `cancelled`. Absent on an older server.
+   */
+  delivery?: string;
+  /** When a waiting command expires. */
+  deliverBy?: string;
+  cancelReason?: string;
+}
+
 export async function sendDeviceAction(
   deviceId: string,
   action: DeviceAction
-): Promise<{ id: string; type: DeviceAction }> {
-  const response = await requestWithPrefix<{ id?: string; commandId?: string }>(
+): Promise<DeviceActionAnswer> {
+  const response = await requestWithPrefix<{
+    id?: string;
+    commandId?: string;
+    delivery?: string;
+    deliverBy?: string | null;
+    cancelReason?: string;
+  }>(
     `/devices/${deviceId}/commands`,
     API_CORE_PREFIX,
     {
@@ -1415,7 +1444,10 @@ export async function sendDeviceAction(
   });
   return {
     id: response.id || response.commandId || '',
-    type: action
+    type: action,
+    delivery: response.delivery,
+    deliverBy: response.deliverBy ?? undefined,
+    cancelReason: response.cancelReason
   };
 }
 
