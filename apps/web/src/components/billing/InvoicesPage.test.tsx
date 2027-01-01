@@ -128,23 +128,23 @@ describe('InvoicesPage', () => {
     expect(cardLink).toHaveAttribute('href', '/billing/invoices/inv-1');
   });
 
-  it('unnumbered draft rows show an em-dash link (no redundant DRAFT chip) with an accessible name', async () => {
+  it('an unnumbered draft row has a link that says what it is, without a second DRAFT chip', async () => {
     wireDefault();
     render(<InvoicesPage />);
     await waitFor(() => expect(screen.getByTestId('invoices-table')).toBeInTheDocument());
 
     // inv-2 has invoiceNumber === null. The Status column already carries the Draft
-    // pill, so the Number column shows a plain em-dash rather than a second chip…
+    // pill, so the Number column has plain words rather than a second chip. They are
+    // the one link to the record: a dash would be too small to hit.
     const link = within(screen.getByTestId('invoices-table')).getByTestId('invoices-row-link-inv-2');
-    expect(link).toHaveTextContent('—');
+    expect(link).toHaveTextContent(/^Draft invoice$/);
     expect(within(link).queryByText('Draft')).not.toBeInTheDocument();
-    // …but the link keeps an accessible name so it doesn't read as just a dash.
-    expect(link).toHaveAttribute('aria-label', 'Draft invoice');
+    expect(link).toHaveAccessibleName('Draft invoice');
     // The Status column still communicates draft state.
     expect(within(screen.getByTestId('invoices-table')).getByTestId('invoices-status-inv-2')).toHaveTextContent('Draft');
   });
 
-  it('mobile card mirrors the em-dash draft link and its accessible name', async () => {
+  it('the phone card has the same link for a draft without a number', async () => {
     // The stacked mobile card renders its own anchor with
     // the same unnumbered-draft treatment as the desktop row — assert it here so
     // the two surfaces can't drift.
@@ -155,12 +155,12 @@ describe('InvoicesPage', () => {
     const cardLink = within(screen.getByTestId('invoices-cards')).getByTestId('invoices-row-link-inv-2');
     expect(cardLink.tagName).toBe('A');
     expect(cardLink).toHaveAttribute('href', '/billing/invoices/inv-2');
-    expect(cardLink).toHaveTextContent('—');
+    expect(cardLink).toHaveTextContent(/^Draft invoice$/);
     expect(within(cardLink).queryByText('Draft')).not.toBeInTheDocument();
-    expect(cardLink).toHaveAttribute('aria-label', 'Draft invoice');
-    // A numbered invoice's card link carries NO draft aria-label (its number is
-    // its accessible name).
-    expect(within(screen.getByTestId('invoices-cards')).getByTestId('invoices-row-link-inv-1')).not.toHaveAttribute('aria-label');
+    // The number names the link of an issued invoice.
+    const numbered = within(screen.getByTestId('invoices-cards')).getByTestId('invoices-row-link-inv-1');
+    expect(numbered).not.toHaveTextContent('Draft');
+    expect(numbered).not.toHaveAttribute('aria-label');
   });
 
   it('writes filter selections to the URL hash (no org filter — the header switcher owns org scoping)', async () => {

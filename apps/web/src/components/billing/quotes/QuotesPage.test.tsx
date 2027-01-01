@@ -172,7 +172,7 @@ describe('QuotesPage', () => {
     expect(link.getAttribute('tabindex')).not.toBe('-1');
   });
 
-  it('unnumbered draft rows show an em-dash link (no redundant DRAFT chip) with an accessible name', async () => {
+  it('an unnumbered draft row has a link that says what it is, without a second DRAFT chip', async () => {
     const draft = { ...QUOTES[0], id: 'q-draft', quoteNumber: null };
     fetchMock.mockImplementation(async (input: string) => {
       if (input.startsWith('/orgs/organizations')) return json({ data: ORGS });
@@ -184,11 +184,11 @@ describe('QuotesPage', () => {
 
     const link = within(screen.getByTestId('quotes-table')).getByTestId('quotes-row-link-q-draft');
     // The Status column already carries the Draft pill, so the Number column shows
-    // a plain em-dash rather than a second "DRAFT" chip…
-    expect(link).toHaveTextContent('—');
+    // plain words rather than a second "DRAFT" chip. They are the one link to the
+    // record: a dash would be too small to hit.
+    expect(link).toHaveTextContent(/^Draft quote$/);
     expect(within(link).queryByText('Draft')).not.toBeInTheDocument();
-    // …but the link keeps an accessible name so it doesn't read as just a dash.
-    expect(link).toHaveAttribute('aria-label', 'Draft quote');
+    expect(link).toHaveAccessibleName('Draft quote');
     // The Status column still communicates draft state.
     expect(within(screen.getByTestId('quotes-table')).getByTestId('quotes-status-q-draft')).toHaveTextContent('Draft');
   });
