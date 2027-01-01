@@ -1388,7 +1388,10 @@
     "diskGb": "Disco (GB)",
     "configureResourcesForTheVirtualMachine": "Configure os recursos da máquina virtual.",
     "readingHardware": "Lendo o hardware da máquina do backup…",
-    "suggestedNotMeasured": "Memória, CPU e disco são apenas uma sugestão, não os valores medidos da máquina do backup. Confira-os antes de iniciar."
+    "suggestedNotMeasured": "Memória, CPU e disco são apenas uma sugestão, não os valores medidos da máquina do backup. Confira-os antes de iniciar.",
+    "suggestedMemoryAndCpu": "Memória e CPU são apenas uma sugestão, não os valores medidos da máquina do backup. Confira-os antes de iniciar.",
+    "rebuiltDiskSize": "O novo disco terá o tamanho do disco do sistema da máquina do backup.",
+    "noVmToSize": "O Breeze grava uma imagem de disco e não cria nenhuma máquina virtual, portanto não há memória nem CPU para definir. Se você restaurar em um host Windows e informar um nome de VM na etapa {{step}}, elas são definidas aqui."
   },
   "vMRestoreWizard": {
     "loadingVmRestoreOptions": "Carregando opções de restauração de VM...",
@@ -1451,8 +1454,8 @@
     "waitingForEstimate": "A restauração pode começar assim que o tamanho da máquina do backup for lido.",
     "snapshotNotVmRestorable": "Este backup não pode se tornar uma máquina virtual. Escolha um backup de arquivos ou de imagem do sistema.",
     "noSuitableBackup": "Nenhum destes backups pode ser restaurado como máquina virtual.",
-    "unsuitableBackups_one": "{{formatted}} backup não está listado porque não pode se tornar uma máquina virtual aqui. Backups do SQL Server e do Hyper-V são restaurados em suas próprias guias.",
-    "unsuitableBackups_other": "{{formatted}} backups não estão listados porque não podem se tornar uma máquina virtual aqui. Backups do SQL Server e do Hyper-V são restaurados em suas próprias guias.",
+    "unsuitableBackups_one": "{{formatted}} backup não está listado porque não pode se tornar uma máquina virtual aqui.",
+    "unsuitableBackups_other": "{{formatted}} backups não estão listados porque não podem se tornar uma máquina virtual aqui.",
     "chooseASnapshotToContinue": "Escolha um snapshot para continuar.",
     "chooseATargetHostToContinue": "Escolha um host de destino para continuar.",
     "enterSpecsToContinue": "Informe pelo menos 512 MB de memória e 1 CPU, em números inteiros, para continuar.",
@@ -1464,7 +1467,9 @@
     "startFullRestore": "Iniciar restauração completa",
     "startInstantBoot": "Iniciar Instant Boot",
     "fullRestoreStarted": "A restauração da VM foi iniciada.",
-    "instantBootStarted": "Instant Boot iniciado. A VM estará disponível em breve."
+    "instantBootStarted": "Instant Boot iniciado. A VM estará disponível em breve.",
+    "restoredByApi": "Ainda não há uma página para isso: restaure os backups do SQL Server e do Hyper-V pela API.",
+    "apiDocumentation": "Documentação da API"
   },
   "vaultConfigDialog": {
     "device": "Dispositivo",

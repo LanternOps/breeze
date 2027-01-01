@@ -1388,7 +1388,10 @@
     "diskGb": "Disk (GB)",
     "configureResourcesForTheVirtualMachine": "Sanal makinenin kaynaklarını yapılandırın.",
     "readingHardware": "Yedeklenen makinenin donanımı okunuyor…",
-    "suggestedNotMeasured": "Bellek, CPU ve disk yalnızca öneridir, yedeklenen makinenin ölçülmüş değerleri değildir. Başlamadan önce bunları kontrol edin."
+    "suggestedNotMeasured": "Bellek, CPU ve disk yalnızca öneridir, yedeklenen makinenin ölçülmüş değerleri değildir. Başlamadan önce bunları kontrol edin.",
+    "suggestedMemoryAndCpu": "Bellek ve CPU yalnızca öneridir, yedeklenen makinenin ölçülmüş değerleri değildir. Başlamadan önce bunları kontrol edin.",
+    "rebuiltDiskSize": "Yeni disk, yedeklenen makinenin sistem diskinin boyutunda olur.",
+    "noVmToSize": "Breeze bir disk görüntüsü yazar ve sanal makine oluşturmaz; bu nedenle ayarlanacak bellek veya CPU yoktur. Bir Windows ana bilgisayarına geri yükler ve {{step}} adımında bir VM adı girerseniz bunları burada ayarlarsınız."
   },
   "vMRestoreWizard": {
     "loadingVmRestoreOptions": "VM geri yükleme seçenekleri yükleniyor...",
@@ -1451,8 +1454,8 @@
     "waitingForEstimate": "Geri yükleme, yedeklenen makinenin boyutu okunduktan sonra başlayabilir.",
     "snapshotNotVmRestorable": "Bu yedek sanal makineye dönüştürülemez. Bir dosya veya sistem görüntüsü yedeği seçin.",
     "noSuitableBackup": "Buradaki hiçbir yedek sanal makine olarak geri yüklenemez.",
-    "unsuitableBackups_one": "{{formatted}} yedek listelenmiyor çünkü burada sanal makineye dönüştürülemez. SQL Server ve Hyper-V yedekleri kendi sekmelerinde geri yüklenir.",
-    "unsuitableBackups_other": "{{formatted}} yedek listelenmiyor çünkü burada sanal makineye dönüştürülemez. SQL Server ve Hyper-V yedekleri kendi sekmelerinde geri yüklenir.",
+    "unsuitableBackups_one": "{{formatted}} yedek listelenmiyor çünkü burada sanal makineye dönüştürülemez.",
+    "unsuitableBackups_other": "{{formatted}} yedek listelenmiyor çünkü burada sanal makineye dönüştürülemez.",
     "chooseASnapshotToContinue": "Devam etmek için bir anlık görüntü seçin.",
     "chooseATargetHostToContinue": "Devam etmek için bir hedef ana bilgisayar seçin.",
     "enterSpecsToContinue": "Devam etmek için tam sayı olarak en az 512 MB bellek ve 1 CPU girin.",
@@ -1464,7 +1467,9 @@
     "startFullRestore": "Tam geri yüklemeyi başlat",
     "startInstantBoot": "Anında önyüklemeyi başlat",
     "fullRestoreStarted": "VM geri yükleme başlatıldı.",
-    "instantBootStarted": "Anında önyükleme başlatıldı. VM kısa süre içinde kullanılabilir olacak."
+    "instantBootStarted": "Anında önyükleme başlatıldı. VM kısa süre içinde kullanılabilir olacak.",
+    "restoredByApi": "Bunun için henüz bir sayfa yok: SQL Server ve Hyper-V yedeklerini API üzerinden geri yükleyin.",
+    "apiDocumentation": "API belgeleri"
   },
   "vaultConfigDialog": {
     "device": "Cihaz",

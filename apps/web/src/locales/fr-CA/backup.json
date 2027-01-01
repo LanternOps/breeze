@@ -1388,7 +1388,10 @@
     "diskGb": "Disque (GB)",
     "configureResourcesForTheVirtualMachine": "Configurez les ressources de la machine virtuelle.",
     "readingHardware": "Lecture du matériel de la machine sauvegardée…",
-    "suggestedNotMeasured": "La mémoire, le processeur et le disque sont une simple suggestion, pas les valeurs mesurées de la machine sauvegardée. Vérifiez-les avant de commencer."
+    "suggestedNotMeasured": "La mémoire, le processeur et le disque sont une simple suggestion, pas les valeurs mesurées de la machine sauvegardée. Vérifiez-les avant de commencer.",
+    "suggestedMemoryAndCpu": "La mémoire et le processeur sont une simple suggestion, pas les valeurs mesurées de la machine sauvegardée. Vérifiez-les avant de commencer.",
+    "rebuiltDiskSize": "Le nouveau disque prend la taille du disque système de la machine sauvegardée.",
+    "noVmToSize": "Breeze écrit une image de disque et ne crée aucune machine virtuelle : il n’y a donc ni mémoire ni processeur à régler. Si vous restaurez sur un hôte Windows et saisissez un nom de VM à l’étape {{step}}, vous les réglez ici."
   },
   "vMRestoreWizard": {
     "loadingVmRestoreOptions": "Chargement des options de restauration de la VM...",
@@ -1451,8 +1454,8 @@
     "waitingForEstimate": "La restauration pourra démarrer une fois la taille de la machine sauvegardée lue.",
     "snapshotNotVmRestorable": "Cette sauvegarde ne peut pas devenir une machine virtuelle. Choisissez une sauvegarde de fichiers ou d'image système.",
     "noSuitableBackup": "Aucune de ces sauvegardes ne peut être restaurée comme machine virtuelle.",
-    "unsuitableBackups_one": "{{formatted}} sauvegarde n'est pas affichée, car elle ne peut pas devenir une machine virtuelle ici. Les sauvegardes SQL Server et Hyper-V se restaurent dans leurs propres onglets.",
-    "unsuitableBackups_other": "{{formatted}} sauvegardes ne sont pas affichées, car elles ne peuvent pas devenir une machine virtuelle ici. Les sauvegardes SQL Server et Hyper-V se restaurent dans leurs propres onglets.",
+    "unsuitableBackups_one": "{{formatted}} sauvegarde n'est pas affichée, car elle ne peut pas devenir une machine virtuelle ici.",
+    "unsuitableBackups_other": "{{formatted}} sauvegardes ne sont pas affichées, car elles ne peuvent pas devenir une machine virtuelle ici.",
     "chooseASnapshotToContinue": "Choisissez un instantané pour continuer.",
     "chooseATargetHostToContinue": "Choisissez un hôte cible pour continuer.",
     "enterSpecsToContinue": "Entrez au moins 512 Mo de mémoire et 1 processeur, en nombres entiers, pour continuer.",
@@ -1464,7 +1467,9 @@
     "startFullRestore": "Lancer la restauration complète",
     "startInstantBoot": "Lancer le boot instantané",
     "fullRestoreStarted": "La restauration de la VM a été lancée.",
-    "instantBootStarted": "Boot instantané lancé. La VM sera disponible sous peu."
+    "instantBootStarted": "Boot instantané lancé. La VM sera disponible sous peu.",
+    "restoredByApi": "Il n’y a pas encore de page pour cela : restaurez les sauvegardes SQL Server et Hyper-V au moyen de l’API.",
+    "apiDocumentation": "Documentation de l’API"
   },
   "vaultConfigDialog": {
     "device": "Appareil",

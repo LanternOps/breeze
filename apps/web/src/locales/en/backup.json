@@ -1388,7 +1388,10 @@
     "diskGb": "Disk (GB)",
     "configureResourcesForTheVirtualMachine": "Configure resources for the virtual machine.",
     "readingHardware": "Reading the hardware of the backed-up machine…",
-    "suggestedNotMeasured": "Memory, CPU and disk are only a suggestion, not the measured values of the backed-up machine. Check them before you start."
+    "suggestedNotMeasured": "Memory, CPU and disk are only a suggestion, not the measured values of the backed-up machine. Check them before you start.",
+    "suggestedMemoryAndCpu": "Memory and CPU are only a suggestion, not the measured values of the backed-up machine. Check them before you start.",
+    "rebuiltDiskSize": "The new disk gets the size of the system disk of the backed-up machine.",
+    "noVmToSize": "Breeze writes a disk image and creates no virtual machine, so there is no memory or CPU to set. When you restore on a Windows host and enter a VM name in the {{step}} step, you set them here."
   },
   "vMRestoreWizard": {
     "loadingVmRestoreOptions": "Loading VM restore options...",
@@ -1451,8 +1454,8 @@
     "waitingForEstimate": "The restore can start once the size of the backed-up machine was read.",
     "snapshotNotVmRestorable": "This backup cannot become a virtual machine. Choose a file or system image backup.",
     "noSuitableBackup": "No backup here can be restored as a virtual machine.",
-    "unsuitableBackups_one": "{{formatted}} backup is not listed because it cannot become a virtual machine here. SQL Server and Hyper-V backups are restored on their own tabs.",
-    "unsuitableBackups_other": "{{formatted}} backups are not listed because they cannot become a virtual machine here. SQL Server and Hyper-V backups are restored on their own tabs.",
+    "unsuitableBackups_one": "{{formatted}} backup is not listed because it cannot become a virtual machine here.",
+    "unsuitableBackups_other": "{{formatted}} backups are not listed because they cannot become a virtual machine here.",
     "chooseASnapshotToContinue": "Choose a snapshot to continue.",
     "chooseATargetHostToContinue": "Choose a target host to continue.",
     "enterSpecsToContinue": "Enter at least 512 MB of memory and 1 CPU, in whole numbers, to continue.",
@@ -1464,7 +1467,9 @@
     "startFullRestore": "Start Full Restore",
     "startInstantBoot": "Start Instant Boot",
     "fullRestoreStarted": "VM restore started successfully.",
-    "instantBootStarted": "Instant boot initiated. The VM will be available shortly."
+    "instantBootStarted": "Instant boot initiated. The VM will be available shortly.",
+    "restoredByApi": "There is no page for that yet: restore SQL Server and Hyper-V backups through the API.",
+    "apiDocumentation": "API documentation"
   },
   "vaultConfigDialog": {
     "device": "Device",

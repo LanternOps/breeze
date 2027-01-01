@@ -1388,7 +1388,10 @@
     "diskGb": "Festplatte (GB)",
     "configureResourcesForTheVirtualMachine": "Konfigurieren Sie die Ressourcen der virtuellen Maschine.",
     "readingHardware": "Die Hardware des gesicherten Computers wird gelesen …",
-    "suggestedNotMeasured": "Arbeitsspeicher, CPU und Datenträger sind nur ein Vorschlag, nicht die gemessenen Werte des gesicherten Computers. Prüfen Sie sie vor dem Start."
+    "suggestedNotMeasured": "Arbeitsspeicher, CPU und Datenträger sind nur ein Vorschlag, nicht die gemessenen Werte des gesicherten Computers. Prüfen Sie sie vor dem Start.",
+    "suggestedMemoryAndCpu": "Arbeitsspeicher und CPU sind nur ein Vorschlag, nicht die gemessenen Werte des gesicherten Computers. Prüfen Sie sie vor dem Start.",
+    "rebuiltDiskSize": "Der neue Datenträger erhält die Größe des Systemdatenträgers des gesicherten Computers.",
+    "noVmToSize": "Breeze schreibt ein Datenträgerabbild und erstellt keine virtuelle Maschine. Arbeitsspeicher und CPU sind deshalb nicht einzustellen. Wenn Sie auf einem Windows-Host wiederherstellen und im Schritt {{step}} einen VM-Namen eingeben, stellen Sie sie hier ein."
   },
   "vMRestoreWizard": {
     "loadingVmRestoreOptions": "VM-Wiederherstellungsoptionen werden geladen...",
@@ -1451,8 +1454,8 @@
     "waitingForEstimate": "Die Wiederherstellung kann starten, sobald die Größe der gesicherten Maschine gelesen wurde.",
     "snapshotNotVmRestorable": "Aus dieser Sicherung kann keine virtuelle Maschine werden. Wählen Sie eine Datei- oder Systemabbildsicherung.",
     "noSuitableBackup": "Keine dieser Sicherungen kann als virtuelle Maschine wiederhergestellt werden.",
-    "unsuitableBackups_one": "{{formatted}} Sicherung ist nicht aufgeführt, weil aus ihr hier keine virtuelle Maschine werden kann. SQL-Server- und Hyper-V-Sicherungen werden auf ihren eigenen Registerkarten wiederhergestellt.",
-    "unsuitableBackups_other": "{{formatted}} Sicherungen sind nicht aufgeführt, weil aus ihnen hier keine virtuelle Maschine werden kann. SQL-Server- und Hyper-V-Sicherungen werden auf ihren eigenen Registerkarten wiederhergestellt.",
+    "unsuitableBackups_one": "{{formatted}} Sicherung ist nicht aufgeführt, weil aus ihr hier keine virtuelle Maschine werden kann.",
+    "unsuitableBackups_other": "{{formatted}} Sicherungen sind nicht aufgeführt, weil aus ihnen hier keine virtuelle Maschine werden kann.",
     "chooseASnapshotToContinue": "Wählen Sie einen Snapshot, um fortzufahren.",
     "chooseATargetHostToContinue": "Wählen Sie einen Zielhost, um fortzufahren.",
     "enterSpecsToContinue": "Geben Sie mindestens 512 MB Arbeitsspeicher und 1 CPU als ganze Zahlen ein, um fortzufahren.",
@@ -1464,7 +1467,9 @@
     "startFullRestore": "Vollständige Wiederherstellung starten",
     "startInstantBoot": "Sofortigen Start ausführen",
     "fullRestoreStarted": "Die VM-Wiederherstellung wurde gestartet.",
-    "instantBootStarted": "Der sofortige Start wurde angestoßen. Die VM ist in Kürze verfügbar."
+    "instantBootStarted": "Der sofortige Start wurde angestoßen. Die VM ist in Kürze verfügbar.",
+    "restoredByApi": "Dafür gibt es noch keine Seite: Stellen Sie SQL-Server- und Hyper-V-Sicherungen über die API wieder her.",
+    "apiDocumentation": "API-Dokumentation"
   },
   "vaultConfigDialog": {
     "device": "Gerät",

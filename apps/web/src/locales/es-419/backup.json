@@ -1388,7 +1388,10 @@
     "diskGb": "Disco (GB)",
     "configureResourcesForTheVirtualMachine": "Configure los recursos de la máquina virtual.",
     "readingHardware": "Leyendo el hardware del equipo respaldado…",
-    "suggestedNotMeasured": "La memoria, la CPU y el disco son solo una sugerencia, no los valores medidos del equipo respaldado. Compruébelos antes de empezar."
+    "suggestedNotMeasured": "La memoria, la CPU y el disco son solo una sugerencia, no los valores medidos del equipo respaldado. Compruébelos antes de empezar.",
+    "suggestedMemoryAndCpu": "La memoria y la CPU son solo una sugerencia, no los valores medidos del equipo respaldado. Compruébelos antes de empezar.",
+    "rebuiltDiskSize": "El disco nuevo tendrá el tamaño del disco del sistema del equipo respaldado.",
+    "noVmToSize": "Breeze escribe una imagen de disco y no crea ninguna máquina virtual, así que no hay memoria ni CPU que configurar. Si restaura en un host Windows e introduce un nombre de VM en el paso {{step}}, se configuran aquí."
   },
   "vMRestoreWizard": {
     "loadingVmRestoreOptions": "Cargando opciones de restauración de VM...",
@@ -1451,8 +1454,8 @@
     "waitingForEstimate": "La restauración puede iniciarse cuando se haya leído el tamaño de la máquina respaldada.",
     "snapshotNotVmRestorable": "Esta copia de seguridad no puede convertirse en una máquina virtual. Elige una copia de archivos o de imagen del sistema.",
     "noSuitableBackup": "Ninguna de estas copias de seguridad puede restaurarse como máquina virtual.",
-    "unsuitableBackups_one": "{{formatted}} copia de seguridad no aparece porque aquí no puede convertirse en una máquina virtual. Las copias de SQL Server y Hyper-V se restauran en sus propias pestañas.",
-    "unsuitableBackups_other": "{{formatted}} copias de seguridad no aparecen porque aquí no pueden convertirse en una máquina virtual. Las copias de SQL Server y Hyper-V se restauran en sus propias pestañas.",
+    "unsuitableBackups_one": "{{formatted}} copia de seguridad no aparece porque aquí no puede convertirse en una máquina virtual.",
+    "unsuitableBackups_other": "{{formatted}} copias de seguridad no aparecen porque aquí no pueden convertirse en una máquina virtual.",
     "chooseASnapshotToContinue": "Elige una instantánea para continuar.",
     "chooseATargetHostToContinue": "Elige un host de destino para continuar.",
     "enterSpecsToContinue": "Introduzca al menos 512 MB de memoria y 1 CPU, en números enteros, para continuar.",
@@ -1464,7 +1467,9 @@
     "startFullRestore": "Iniciar restauración completa",
     "startInstantBoot": "Iniciar arranque instantáneo",
     "fullRestoreStarted": "La restauración de la VM se inició.",
-    "instantBootStarted": "Arranque instantáneo iniciado. La VM estará disponible en breve."
+    "instantBootStarted": "Arranque instantáneo iniciado. La VM estará disponible en breve.",
+    "restoredByApi": "Todavía no hay una página para ello: restaure las copias de SQL Server y Hyper-V mediante la API.",
+    "apiDocumentation": "Documentación de la API"
   },
   "vaultConfigDialog": {
     "device": "Dispositivo",

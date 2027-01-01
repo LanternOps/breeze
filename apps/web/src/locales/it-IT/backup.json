@@ -1388,7 +1388,10 @@
     "diskGb": "Disco (GB)",
     "configureResourcesForTheVirtualMachine": "Configura le risorse della macchina virtuale.",
     "readingHardware": "Lettura dell'hardware del computer sottoposto a backup…",
-    "suggestedNotMeasured": "Memoria, CPU e disco sono solo un suggerimento, non i valori misurati del computer sottoposto a backup. Controllali prima di iniziare."
+    "suggestedNotMeasured": "Memoria, CPU e disco sono solo un suggerimento, non i valori misurati del computer sottoposto a backup. Controllali prima di iniziare.",
+    "suggestedMemoryAndCpu": "Memoria e CPU sono solo un suggerimento, non i valori misurati del computer sottoposto a backup. Controllali prima di iniziare.",
+    "rebuiltDiskSize": "Il nuovo disco avrà la dimensione del disco di sistema del computer sottoposto a backup.",
+    "noVmToSize": "Breeze scrive un’immagine disco e non crea alcuna macchina virtuale, quindi non ci sono memoria o CPU da impostare. Se ripristini su un host Windows e inserisci un nome VM nel passaggio {{step}}, le imposti qui."
   },
   "vMRestoreWizard": {
     "loadingVmRestoreOptions": "Caricamento opzioni di ripristino VM...",
@@ -1451,8 +1454,8 @@
     "waitingForEstimate": "Il ripristino può iniziare dopo la lettura delle dimensioni della macchina sottoposta a backup.",
     "snapshotNotVmRestorable": "Questo backup non può diventare una macchina virtuale. Scegli un backup di file o di immagine del sistema.",
     "noSuitableBackup": "Nessuno di questi backup può essere ripristinato come macchina virtuale.",
-    "unsuitableBackups_one": "{{formatted}} backup non è elencato perché qui non può diventare una macchina virtuale. I backup di SQL Server e Hyper-V si ripristinano nelle rispettive schede.",
-    "unsuitableBackups_other": "{{formatted}} backup non sono elencati perché qui non possono diventare una macchina virtuale. I backup di SQL Server e Hyper-V si ripristinano nelle rispettive schede.",
+    "unsuitableBackups_one": "{{formatted}} backup non è elencato perché qui non può diventare una macchina virtuale.",
+    "unsuitableBackups_other": "{{formatted}} backup non sono elencati perché qui non possono diventare una macchina virtuale.",
     "chooseASnapshotToContinue": "Scegli uno snapshot per continuare.",
     "chooseATargetHostToContinue": "Scegli un host di destinazione per continuare.",
     "enterSpecsToContinue": "Inserisci almeno 512 MB di memoria e 1 CPU, in numeri interi, per continuare.",
@@ -1464,7 +1467,9 @@
     "startFullRestore": "Avvia ripristino completo",
     "startInstantBoot": "Avvia l'avvio istantaneo",
     "fullRestoreStarted": "Ripristino della VM avviato.",
-    "instantBootStarted": "Avvio istantaneo in corso. La VM sarà disponibile a breve."
+    "instantBootStarted": "Avvio istantaneo in corso. La VM sarà disponibile a breve.",
+    "restoredByApi": "Non c’è ancora una pagina per questo: ripristina i backup di SQL Server e Hyper-V tramite l’API.",
+    "apiDocumentation": "Documentazione dell’API"
   },
   "vaultConfigDialog": {
     "device": "Dispositivo",
