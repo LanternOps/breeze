@@ -200,7 +200,10 @@ export default function DeviceActivityFeed({
         const [eventsRes, countsRes] = await Promise.all([
           fetchWithAuth(eventsUrl, { signal }),
           isFirst
-            ? fetchWithAuth(`/devices/${deviceId}/tab-counts`, { signal })
+            ? fetchWithAuth(`/devices/${deviceId}/tab-counts`, { signal }).catch((err) => {
+                if (!signal.aborted) console.error("[device-activity] open alerts could not be counted", err);
+                return null;
+              })
             : Promise.resolve(null),
         ]);
         if (signal.aborted) return;

@@ -1,6 +1,7 @@
 /** What is filtered on Activities, Change history and Event log stands in the address, so a reload and a sent link show the same rows. */
 import '@/lib/i18n';
 import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { useEffect, useMemo, useState } from 'react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { deviceEventLogHash, eventLogFilterFromHash } from '@/lib/deviceEventLogLink';
 import { fetchWithAuth } from '../../stores/auth';
@@ -25,6 +26,15 @@ beforeEach(() => {
 });
 
 describe('Activities', () => {
+  it('goes back from a page past the end to the last one', async () => {
+    answer(120);
+    window.location.hash = '#activities&actPage=80';
+    render(<DeviceEventLogViewer deviceId="d1" />);
+    fireEvent.click(await screen.findByRole('button', { name: 'Previous page' }));
+    await waitFor(() => expect(lastQuery().get('page')).toBe('3'));
+    expect(window.location.hash).toBe('#activities&actPage=3');
+  });
+
   it('keeps every filter and the search in the address, and opens with them again', async () => {
     render(<DeviceEventLogViewer deviceId="d1" />);
     fireEvent.change(screen.getByLabelText('Category'), { target: { value: 'script' } });
@@ -158,6 +168,36 @@ describe('Event log', () => {
 
     reopen();
     await waitFor(() => expect(lastQuery().toString()).toBe(sent));
+  });
+
+  it('returns to the link by one step back after several edits', async () => {
+    // Hands the filter over as the record does: read again whenever the address changes.
+    function Host() {
+      const [hash, setHash] = useState(window.location.hash);
+      useEffect(() => {
+        const read = () => setHash(window.location.hash);
+        window.addEventListener('hashchange', read);
+        return () => window.removeEventListener('hashchange', read);
+      }, []);
+      const linked = useMemo(() => eventLogFilterFromHash(hash), [hash]);
+      return <DeviceLogsTab deviceId="d1" linkedFilter={linked} />;
+    }
+    const link = `#${deviceEventLogHash({ sources: ['Ntfs'], from, to })}`;
+    window.location.hash = link;
+    render(<Host />);
+    await waitFor(() => expect(lastQuery().get('source')).toBe('Ntfs'));
+    const entries = window.history.length;
+    fireEvent.change(screen.getByTestId('device-logs-level-select'), { target: { value: 'critical' } });
+    await waitFor(() => expect(lastQuery().get('level')).toBe('critical'));
+    fireEvent.change(screen.getByTestId('device-logs-category-select'), { target: { value: 'system' } });
+    await waitFor(() => expect(lastQuery().get('category')).toBe('system'));
+    expect(screen.queryByTestId('device-logs-linked-filter')).toBeNull();
+    expect(window.history.length).toBe(entries + 1);
+
+    window.history.back();
+    expect(await screen.findByTestId('device-logs-linked-filter')).toBeInTheDocument();
+    expect(window.location.hash).toBe(link);
+    await waitFor(() => expect(Object.fromEntries(lastQuery())).toEqual({ page: '1', limit: '50', source: 'Ntfs', startDate: from, endDate: to }));
   });
 
   it('opens on the page of its address, and can leave a page that is not there any more', async () => {

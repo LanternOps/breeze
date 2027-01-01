@@ -777,7 +777,8 @@ export default function DeviceEventLogViewer({
             <div className="flex items-center gap-1">
               <button
                 type="button"
-                onClick={() => setPage(page - 1)}
+                // An address can name a page past the end; a total that is only a lower bound does not tell the end.
+                onClick={() => setPage(pagination.totalIsLowerBound ? page - 1 : Math.min(page - 1, totalPages))}
                 disabled={page <= 1}
                 aria-label={t("common:actions.previousPage")}
                 className="inline-flex h-7 w-7 items-center justify-center rounded-md border text-muted-foreground transition hover:bg-muted disabled:opacity-40"

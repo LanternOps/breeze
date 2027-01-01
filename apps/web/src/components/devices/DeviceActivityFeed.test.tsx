@@ -167,6 +167,16 @@ describe('DeviceActivityFeed', () => {
     expect(asked.some((url) => url.includes('/alerts'))).toBe(false);
   });
 
+  it('keeps the feed when the number of open alerts cannot be reached', async () => {
+    fetchWithAuthMock.mockImplementation(async (url: string) => {
+      if (url.includes('/tab-counts')) throw new TypeError('network');
+      return jsonResponse({ data: [evt('e1')] });
+    });
+    render(<DeviceActivityFeed deviceId="dev-1" />);
+    expect(await screen.findByText('Ran script')).toBeInTheDocument();
+    expect(screen.queryByText(/Couldn't load activity/)).toBeNull();
+  });
+
   it('shows no alerts of the device before when the number of the next one cannot be read', async () => {
     mockFeed([evt('e1')], 4);
     const { rerender } = render(<DeviceActivityFeed deviceId="dev-1" />);
