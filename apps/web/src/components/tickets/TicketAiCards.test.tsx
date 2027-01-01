@@ -1,5 +1,9 @@
 import { act, fireEvent, render, screen } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+
+const scrollWithinNearest = vi.hoisted(() => vi.fn());
+vi.mock('@/lib/scrollWithin', () => ({ scrollWithinNearest }));
+
 import TicketAiCards from './TicketAiCards';
 import type { TicketAiDraft, TicketReplyState } from './ticketWorkbenchTypes';
 
@@ -183,11 +187,19 @@ describe('TicketAiCards while the triage is read', () => {
 describe('"AI draft waiting" while the draft is out of sight', () => {
   const LINK = 'ticket-ai-draft-waiting';
   // jsdom has no layout: the thread shows 0 to 400, and the draft starts at `draftTop`.
+  // `composer`, where there is one, covers the thread from its top on.
   let draftTop = 0;
+  let composer = { top: 400, height: 100 };
   beforeEach(() => {
     draftTop = 900;
+    composer = { top: 400, height: 100 };
+    scrollWithinNearest.mockReset();
     vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockImplementation(function (this: HTMLElement) {
-      const [top, height] = this.dataset.testid?.startsWith('ticket-ai-draft-re') ? [draftTop, 150] : [400, 0];
+      const id = this.dataset.testid;
+      const [top, height] = id?.startsWith('ticket-ai-draft-re') ? [draftTop, 150]
+        : id === 'composer' ? [composer.top, composer.height]
+        // What sticks stands as far over the lower edge as it says itself.
+        : [400 - (parseFloat(this.style.bottom) || 0), 0];
       return { top, bottom: top + height, height } as DOMRect;
     });
   });
@@ -221,6 +233,26 @@ describe('"AI draft waiting" while the draft is out of sight', () => {
     const card = screen.getByTestId('ticket-ai-draft-reply');
     expect(card).toHaveFocus();
     expect(card).toHaveAccessibleName('AI-drafted reply');
+    expect(scrollWithinNearest.mock.calls).toEqual([[card, { block: 'start' }]]);
+  });
+
+  it.each([
+    ['a thread that scrolls by itself, by the part that the composer covers', 'auto', '60px', true],
+    ['a workbench that scrolls as a whole, by the height of the composer', 'visible', '100px', false],
+  ])('stands over the composer in %s', (_name, overflowY, bottom, bringsThread) => {
+    composer = { top: 340, height: 100 };
+    const draw = (top: number) => { draftTop = top; return <div>{thread()}<div data-testid="composer" /></div>; };
+    const { rerender } = render(draw(900));
+    const place = screen.getByTestId('thread');
+    place.style.overflowY = overflowY;
+    rerender(draw(900));
+    const link = screen.getByTestId(LINK);
+    expect(link.parentElement).toHaveStyle({ bottom });
+    // Under the composer a card is not in view.
+    scrollTo(350);
+    expect(screen.getByTestId(LINK)).toBeInTheDocument();
+    fireEvent.click(link);
+    expect(scrollWithinNearest.mock.calls.map(([node]) => node === place)).toEqual(bringsThread ? [false, true] : [false]);
   });
 
   it('is one link with one text for two drafts, and leads to the first', () => {

@@ -22,7 +22,7 @@ const NAME_KEYS = {
 
 /** The buttons in the header that show and hide a tool. They stay from page to page. */
 const TOGGLE = 'header [aria-pressed]';
-/** On a phone the tools are entries of the account menu, and the header has none of those buttons. */
+/** On a phone Breeze AI and Help are entries of the account menu: without a carried reply the header has none of those buttons. */
 const ACCOUNT_MENU = 'header [data-testid="account-menu-button"]';
 /** A tool marks what it is there to type into. One without a mark takes the focus as a whole. */
 const FIELD = ['textarea', 'input'].map((tag) => `[data-dock-field] ${tag}:not(:disabled)`).join(',');
@@ -99,7 +99,7 @@ export default function DockShell() {
       opener.current = null;
       return;
     }
-    // <main> holds the focus only for a moment ("Skip to content"): it opened nothing.
+    // <main> holds the focus only for a moment, as the target of a link to it: it opened nothing.
     if (element instanceof HTMLElement && !inDock && !element.matches('main')) {
       opener.current = element;
     }

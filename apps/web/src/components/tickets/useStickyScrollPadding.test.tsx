@@ -41,8 +41,6 @@ describe('useStickyScrollPadding (#14081)', () => {
     heights.bottom = 240;
     observed?.();
     expect(root.style.scrollPaddingBottom).toBe('240px');
-    // What sticks to the bottom inside the workbench stands over the composer.
-    expect(root.style.getPropertyValue('--pinned-bottom')).toBe('240px');
 
     view.unmount();
     expect(disconnect).toHaveBeenCalled();

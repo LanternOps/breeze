@@ -28,6 +28,16 @@ function replyDecision(draft: TicketAiDraft, ai: TicketAiAssist): 'approved' | '
 /** A card of which less than this is in view does not show yet what it is. */
 const CARD_HEAD_PX = 24;
 
+const scrollsItself = (thread: HTMLElement) => getComputedStyle(thread).overflowY !== 'visible';
+
+/** How far up the lower edge of what shows the thread is hidden by the composer, which comes
+ *  after it and sticks to the bottom of the workbench wherever that scrolls. */
+function coveredByComposer(thread: HTMLElement): number {
+  const composer = thread.nextElementSibling?.getBoundingClientRect();
+  if (!composer) return 0;
+  return scrollsItself(thread) ? Math.max(0, thread.getBoundingClientRect().bottom - composer.top) : composer.height;
+}
+
 /**
  * Says that a draft waits further down, over the composer, until its card is in view.
  * It takes no height, so nothing moves when it comes or goes. Draw it last in the thread:
@@ -38,19 +48,23 @@ function DraftWaiting({ card }: { card: RefObject<HTMLElement | null> }) {
   const edge = useRef<HTMLDivElement>(null);
   const [below, setBelow] = useState(false);
   useEffect(() => {
-    const thread = edge.current?.parentElement;
+    const line = edge.current;
+    const thread = line?.parentElement;
     if (!thread) return;
     const measure = () => {
-      const rect = card.current?.getBoundingClientRect();
-      const bottom = edge.current?.getBoundingClientRect().bottom ?? 0;
-      setBelow(!!rect && rect.bottom > bottom && rect.top > bottom - CARD_HEAD_PX);
+      if (!card.current) return;
+      line.style.bottom = `${coveredByComposer(thread)}px`;
+      const rect = card.current.getBoundingClientRect();
+      const bottom = line.getBoundingClientRect().bottom;
+      setBelow(rect.bottom > bottom && rect.top > bottom - CARD_HEAD_PX);
     };
     measure();
-    // The thread scrolls, or on a phone the whole workbench: heard for both.
+    // The thread scrolls, the whole workbench, or both: heard for each.
     document.addEventListener('scroll', measure, { capture: true, passive: true });
     // The window, the composer and every part of the thread can change their height.
     const sizes = typeof ResizeObserver === 'function' ? new ResizeObserver(measure) : null;
-    for (const node of [thread, thread.parentElement, ...thread.children]) if (node) sizes?.observe(node);
+    for (const node of [...thread.children, thread.nextElementSibling]) if (node) sizes?.observe(node);
+    for (let box: HTMLElement | null = thread; box; box = box.parentElement) sizes?.observe(box);
     return () => {
       document.removeEventListener('scroll', measure, { capture: true });
       sizes?.disconnect();
@@ -59,13 +73,16 @@ function DraftWaiting({ card }: { card: RefObject<HTMLElement | null> }) {
 
   const go = () => {
     const target = card.current;
-    if (!target) return;
+    const thread = edge.current?.parentElement;
+    if (!target || !thread) return;
     target.focus({ preventScroll: true });
     scrollWithinNearest(target, { block: 'start' });
+    // A thread that scrolls by itself can lie partly under the composer: then it comes out too.
+    if (scrollsItself(thread) && coveredByComposer(thread) > 0) scrollWithinNearest(thread);
   };
 
   return (
-    <div ref={edge} className="sticky bottom-0 z-10 h-0 max-w-[78ch] max-sm:bottom-(--pinned-bottom) [@media(max-height:719px)]:bottom-(--pinned-bottom)">
+    <div ref={edge} className="sticky z-10 h-0 max-w-[78ch]">
       {below && (
         <button
           type="button"
