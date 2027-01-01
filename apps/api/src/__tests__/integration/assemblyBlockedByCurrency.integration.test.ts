@@ -14,7 +14,7 @@ import type { InvoiceActor } from '../../services/invoiceTypes';
 
 const RUN = !!process.env.DATABASE_URL;
 
-interface Fixture { partnerId: string; orgId: string; userId: string; ticketId: string; entryId: string }
+interface Fixture { partnerId: string; orgId: string; userId: string; userName: string; ticketId: string; entryId: string }
 
 /**
  * Multi-currency wave 4 (#3776), spec §7/§14: a USD partner with an org that
@@ -51,7 +51,7 @@ async function seedFixture(): Promise<Fixture> {
     }).returning({ id: timeEntries.id });
     // Org currency change AFTER the snapshot: existing rows keep EUR.
     await db.update(organizations).set({ currencyCode: 'GBP' }).where(eq(organizations.id, orgId));
-    return { partnerId, orgId, userId, ticketId, entryId: te!.id };
+    return { partnerId, orgId, userId, userName: `Tech ${suffix}`, ticketId, entryId: te!.id };
   });
 }
 
@@ -208,7 +208,7 @@ describe.runIf(RUN)('assembly after an org currency change (spec §7/§14, #3776
     expect(out.invoice.total).toBe('80.00');
     expect(out.missingRate).toEqual([{
       timeEntryId: unratedId, ticketId: f.ticketId, description: 'Unrated', hours: '0.50',
-      isApproved: true, day: startedAt.toISOString().slice(0, 10), technicianId: f.userId
+      isApproved: true, day: startedAt.toISOString().slice(0, 10), technicianId: f.userId, technicianName: f.userName
     }]);
     expect(out.blockedByCurrency).toEqual([{ currencyCode: 'EUR', count: 1, amount: '100.00' }]);
     expect(await entryStatusById(unratedId)).toEqual({ billingStatus: 'not_billed', hourlyRate: null });
@@ -226,7 +226,7 @@ describe.runIf(RUN)('assembly after an org currency change (spec §7/§14, #3776
   it.each([
     ['an organization', (f: Fixture) => svc.assembleDraftFromOrg(range(f), actor(f))],
     ['a ticket', (f: Fixture) => svc.assembleDraftFromTicket(f.ticketId, actor(f))],
-  ])('(g) from %s: every entry without a rate says whether it is approved', async (_from, assemble) => {
+  ])('(g) from %s: every entry without a rate says whose it is and whether it is approved', async (_from, assemble) => {
     const f = await seedFixture();
     const approvedId = await addNullRateEntry(f, 'GBP', new Date(), true);
     const openId = await addNullRateEntry(f, 'GBP', new Date(), false);
@@ -236,5 +236,6 @@ describe.runIf(RUN)('assembly after an org currency change (spec §7/§14, #3776
     expect(out.lines.map((l) => l.sourceId)).toEqual([partId]);
     expect(out.invoice.total).toBe('80.00');
     expect(new Map(out.missingRate.map((m) => [m.timeEntryId, m.isApproved]))).toEqual(new Map([[approvedId, true], [openId, false]]));
+    expect(out.missingRate.map((m) => [m.technicianId, m.technicianName])).toEqual([[f.userId, f.userName], [f.userId, f.userName]]);
   });
 });

@@ -2150,10 +2150,10 @@ describe('assembly consumers — currency override + blocked-by-currency groups 
 
   it('(h2) a rate-less entry answers its day and technician when they are known, and nothing else', () => {
     expect(svc.summarizeMissingRate([
-      { ...gap('te-known'), isApproved: true, day: '2026-06-03', technicianId: 'u-tech' },
+      { ...gap('te-known'), isApproved: true, day: '2026-06-03', technicianId: 'u-tech', technicianName: 'Tech One' },
       gap('te-unknown')
     ])).toEqual([
-      { timeEntryId: 'te-known', ticketId: 'tk1', description: 'Work', hours: '1.50', isApproved: true, day: '2026-06-03', technicianId: 'u-tech' },
+      { timeEntryId: 'te-known', ticketId: 'tk1', description: 'Work', hours: '1.50', isApproved: true, day: '2026-06-03', technicianId: 'u-tech', technicianName: 'Tech One' },
       { timeEntryId: 'te-unknown', ticketId: 'tk1', description: 'Work', hours: '1.50', isApproved: false }
     ]);
     expect(svc.summarizeMissingRate([gap('te-unknown')])[0]).not.toHaveProperty('day');

@@ -13,7 +13,7 @@ export interface MissingRateEntry { timeEntryId: string; ticketId: string | null
   /** The timesheet day (`YYYY-MM-DD`) and technician of the entry; absent on an older API. */
   day?: string; technicianId?: string;
   /** Absent on an older API. */
-  isApproved?: boolean }
+  isApproved?: boolean; technicianName?: string }
 /** POST /tickets/:id/invoice success body. `blockedByCurrency` / `missingRate`
  *  are non-empty on a PARTIAL success: the draft exists but those rows were
  *  left out of it (review #3). */

@@ -1598,11 +1598,12 @@ export interface MissingRateEntry { timeEntryId: string; ticketId: string | null
   /** Whether the entry is approved: then only a person who may change every entry can set its rate. */
   isApproved: boolean;
   /** Timesheet day (`YYYY-MM-DD`) and technician of the entry, when known. */
-  day?: string; technicianId?: string }
+  day?: string; technicianId?: string; technicianName?: string }
 
 export function summarizeMissingRate(missing: MissingRateSpec[]): MissingRateEntry[] {
   return missing.map((m) => ({ timeEntryId: m.sourceId, ticketId: m.ticketId, description: m.description, hours: m.quantity, isApproved: m.isApproved,
-    ...(m.day ? { day: m.day } : {}), ...(m.technicianId ? { technicianId: m.technicianId } : {}) }));
+    ...(m.day ? { day: m.day } : {}), ...(m.technicianId ? { technicianId: m.technicianId } : {}),
+    ...(m.technicianName ? { technicianName: m.technicianName } : {}) }));
 }
 
 /** Shared tail of both assembly paths: materialize only the header-currency

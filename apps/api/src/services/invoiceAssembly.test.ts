@@ -179,9 +179,9 @@ describe('partitionTimeEntries — null rate is a structured gap, never zero (re
     // 23:30 on 3 July in New York is already 4 July on the timesheet, which
     // lists by the UTC day of the start. The partner zone must not change it.
     const startedAt = new Date('2026-07-04T03:30:00Z');
-    const result = partitionTimeEntries([{ ...row('b', null), startedAt, userId: 'u1' }], 'EUR', 'America/New_York');
+    const result = partitionTimeEntries([{ ...row('b', null), startedAt, userId: 'u1', technicianName: 'Tech One' }], 'EUR', 'America/New_York');
     expect(result.missingRate).toEqual([
-      { sourceType: 'time_entry', sourceId: 'b', ticketId: 'tk1', description: 'Work', quantity: '1.50', currencyCode: 'EUR', isApproved: true, day: '2026-07-04', technicianId: 'u1' }
+      { sourceType: 'time_entry', sourceId: 'b', ticketId: 'tk1', description: 'Work', quantity: '1.50', currencyCode: 'EUR', isApproved: true, day: '2026-07-04', technicianId: 'u1', technicianName: 'Tech One' }
     ]);
   });
 
@@ -194,6 +194,7 @@ describe('partitionTimeEntries — null rate is a structured gap, never zero (re
     const [gap] = partitionTimeEntries([row('b', null)], 'EUR').missingRate;
     expect(gap).not.toHaveProperty('day');
     expect(gap).not.toHaveProperty('technicianId');
+    expect(gap).not.toHaveProperty('technicianName');
   });
 
   it('a null-rate entry in another currency is still a missing-rate gap (there is no amount to block)', () => {

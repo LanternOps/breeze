@@ -170,6 +170,25 @@ describe('InvoicesPage — work that the draft left out', () => {
     expect(await screen.findByTestId('invoices-left-out')).toBeInTheDocument();
   });
 
+  describe('whose work it is', () => {
+    const named = () => ({ data: { ...DRAFT, missingRate: [{ ...MINE, technicianName: 'Tech Me' }, { ...THEIRS, technicianName: 'Tech Other' }] } });
+
+    it('stands in the line of each entry for a person who may see the time of others', async () => {
+      assembleAnswer = async () => json(named());
+      await openAndAssemble();
+      expect(await screen.findByTestId('invoices-left-out-missing-rate-te-1')).toHaveTextContent('Printer repair · Tech Me · ');
+      expect(screen.getByTestId('invoices-left-out-missing-rate-te-2')).toHaveTextContent('Server move · Tech Other · ');
+    });
+
+    it('is not said to anybody else', async () => {
+      state.user.permissions = ['read', 'write', 'manage_billing'].map((action) => ({ resource: 'time_entries', action }))
+        .concat({ resource: 'invoices', action: 'write' });
+      assembleAnswer = async () => json(named());
+      await openAndAssemble();
+      expect(await screen.findByTestId('invoices-left-out-missing-rate')).not.toHaveTextContent(/Tech (Me|Other)/);
+    });
+  });
+
   describe('a person who may not set a rate', () => {
     const INVOICES: Perm[] = [{ resource: 'invoices', action: 'read' }, { resource: 'invoices', action: 'write' }];
     const TIME: Perm[] = [{ resource: 'time_entries', action: 'read' }, { resource: 'time_entries', action: 'write' }];
