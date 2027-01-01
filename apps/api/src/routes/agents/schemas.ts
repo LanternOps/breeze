@@ -1520,11 +1520,11 @@ export const eventLogRowSchema = z.object({
   // The agent truncates every event message to 500 chars on all collector
   // paths (eventlogs_{windows,darwin,linux}.go), but that cap is agent-side
   // only — a compromised or older agent could POST arbitrarily large messages
-  // into device_event_logs, which carries a GIN trigram index (search) that
-  // bloats super-linearly in value size. Re-bound it server-side. 2000 (4x the
-  // agent truncation) leaves headroom for the one un-truncated darwin path
-  // (crash-report synthesized messages, eventlogs_darwin.go) and future
-  // collectors while still hard-bounding the abuse vector. (#2642)
+  // into device_event_logs, where every search reads the full text of the rows
+  // it filters. Re-bound it server-side. 2000 (4x the agent truncation) leaves
+  // headroom for the one un-truncated darwin path (crash-report synthesized
+  // messages, eventlogs_darwin.go) and future collectors while still
+  // hard-bounding the abuse vector. (#2642)
   message: z.preprocess(
     (value) => typeof value === 'string' && value.trim() === ''
       ? EVENT_LOG_EMPTY_MESSAGE_PLACEHOLDER
