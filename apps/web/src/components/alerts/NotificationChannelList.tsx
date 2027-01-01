@@ -426,7 +426,7 @@ export default function NotificationChannelList({
                     type="button"
                     onClick={() => handleTest(channel)}
                     disabled={isTesting}
-                    aria-label={t(isTesting ? 'notificationChannelList.testingNamed' : 'notificationChannelList.testNamed', { name: channel.name })}
+                    aria-label={isTesting ? t('notificationChannelList.testingNamed', { name: channel.name }) : t('notificationChannelList.testNamed', { name: channel.name })}
                     className="flex h-8 items-center gap-1 rounded-md border px-3 text-xs font-medium hover:bg-muted disabled:opacity-50"
                   >
                     {isTesting ? (
