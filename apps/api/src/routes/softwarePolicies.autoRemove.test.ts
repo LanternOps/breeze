@@ -52,7 +52,11 @@ vi.mock('../middleware/auth', () => ({
 vi.mock('../jobs/softwareComplianceWorker', () => ({ scheduleSoftwareComplianceCheck: vi.fn() }));
 vi.mock('../jobs/softwareRemediationWorker', () => ({ scheduleSoftwareRemediation: vi.fn(async () => 1) }));
 vi.mock('../services/softwarePolicyService', () => ({
-  normalizeSoftwarePolicyRules: (r: any) => ({ software: r.software ?? [], executable: r.executable, allowUnknown: r.allowUnknown }),
+  normalizeSoftwarePolicyRules: (r: any) => ({
+    software: r.software ?? [], executable: r.executable, allowUnknown: r.allowUnknown,
+    // As the real one: an opposite list is there only when it has a rule.
+    ...(r.denied?.length > 0 ? { denied: r.denied } : {}),
+  }),
   recordSoftwarePolicyAudit: vi.fn(async () => undefined),
   cleanupSoftwarePolicyElevations: vi.fn(async () => undefined),
   // Faithful copy of the real helper (softwarePolicyService.ts) — the
@@ -181,7 +185,7 @@ describe('#8959 autoRemove is a blocklist rule key', () => {
     mockInsertCapturing(captured);
     const res = await post(BLOCKLIST);
     expect(res.status, await res.clone().text()).toBe(201);
-    expect((captured.values?.rules as any).software[0]).toEqual({ name: 'Example Toolbar', vendor: 'Example', autoRemove: true });
+    expect((captured.values?.rules as any).software[0]).toEqual({ name: 'Example Toolbar', vendor: 'Example', autoRemove: true, since: expect.any(String) });
   });
 
   it('autoRemove survives update', async () => {
@@ -229,7 +233,7 @@ describe('#8959 autoRemove is a blocklist rule key', () => {
     mockInsertCapturing(captured);
     const res = await post({ ...BLOCKLIST, rules: { software: [{ name: 'Example*', autoRemove: true }] } });
     expect(res.status).toBe(201);
-    expect((captured.values?.rules as any).software[0]).toEqual({ name: 'Example*', autoRemove: true });
+    expect((captured.values?.rules as any).software[0]).toEqual({ name: 'Example*', autoRemove: true, since: expect.any(String) });
   });
 });
 
@@ -471,6 +475,86 @@ describe('an allowlist with the option on uninstalls everything it does not name
     mockUpdateTransaction();
     const res = await patch(body);
     expect(res.status, await res.clone().text()).toBe(200);
+  });
+});
+
+describe('the denied titles of an allowlist: each switch that makes them removed needs devices.execute and MFA', () => {
+  // The list allows unknown software, so without its denials it removes nothing.
+  const DENIAL = { name: 'Example Toolbar', vendor: 'Example', since: '2026-01-01T00:00:00.000Z' };
+  const FLAGGED = { ...DENIAL, autoRemove: true };
+  const list = (denied: unknown[], over: Record<string, unknown> = {}) =>
+    ({ software: [{ name: 'Second Title' }], denied, allowUnknown: true, ...over });
+  const AUTO = { autoUninstall: true, gracePeriod: 72 };
+  const STORED = { mode: 'allowlist', enforceMode: true, remediationOptions: AUTO, rules: list([DENIAL]) };
+  const denied = async (res: Response, code = 'ARM_REMOVE_EXECUTE_DENIED') => {
+    expect(res.status, await res.clone().text()).toBe(403);
+    expect((await res.json()).code).toBe(code);
+    expect(db.transaction).not.toHaveBeenCalled();
+    expect(scheduleSoftwareComplianceCheck).not.toHaveBeenCalled();
+  };
+
+  beforeEach(() => {
+    vi.clearAllMocks();
+    authRef.current = orgAuth() as unknown as Record<string, unknown>;
+    mfaRef.current = true;
+    executeRef.current = true;
+  });
+
+  it.each<[string, Record<string, unknown>, Record<string, unknown>]>([
+    ['turns enforcement on', { enforceMode: false }, { enforceMode: true }],
+    ['turns enforcement on beside a flagged denial', { enforceMode: false, remediationOptions: null, rules: list([FLAGGED]) }, { enforceMode: true }],
+    ['turns automatic uninstall on', { remediationOptions: null }, { remediationOptions: AUTO }],
+    ['keeps removing a denied title', { remediationOptions: null }, { rules: { denied: [FLAGGED] } }],
+    ['activates it', { isActive: false }, { isActive: true }],
+    ['stops allowing unknown software, although it removed something before', {}, { rules: { allowUnknown: false } }],
+    ['takes an allow rule away on a strict one', { rules: list([DENIAL], { allowUnknown: false, software: [{ name: 'Second Title' }, { name: 'Third Title' }] }) }, { rules: { software: [{ name: 'Second Title' }] } }],
+    ['shortens the grace period', {}, { remediationOptions: { ...AUTO, gracePeriod: 1 } }],
+  ])('an update that %s is refused without devices.execute and without MFA, and saved with both', async (_label, row, body) => {
+    mockStoredPolicy({ ...STORED, ...row });
+    mockUpdateTransaction();
+    executeRef.current = false;
+    await denied(await patch(body));
+    executeRef.current = true;
+    mfaRef.current = false;
+    await denied(await patch(body), 'MFA_REQUIRED');
+    mfaRef.current = true;
+    const res = await patch(body);
+    expect(res.status, await res.clone().text()).toBe(200);
+  });
+
+  it.each<[string, Record<string, unknown>]>([
+    ['renames it', { name: 'Renamed' }],
+    ['takes the denial away', { rules: { denied: [] } }],
+    ['saves its lists unchanged', { rules: STORED.rules }],
+    ['adds an allow rule', { rules: { software: [{ name: 'Second Title' }, { name: 'Third Title' }], allowUnknown: true } }],
+    ['turns automatic uninstall off', { remediationOptions: { autoUninstall: false } }],
+    ['deactivates it', { isActive: false }],
+  ])('an update that %s needs neither', async (_label, body) => {
+    executeRef.current = false;
+    mfaRef.current = false;
+    mockStoredPolicy(STORED);
+    mockUpdateTransaction();
+    const res = await patch(body);
+    expect(res.status, await res.clone().text()).toBe(200);
+  });
+
+  it('a save that takes a denial away cancels its queued uninstalls', async () => {
+    mockStoredPolicy(STORED);
+    mockUpdateTransaction();
+    expect((await patch({ rules: { denied: [] } })).status).toBe(200);
+    expect(cancelDisarmedPolicyUninstalls).toHaveBeenCalledWith(expect.objectContaining({ reason: 'policy_update' }));
+  });
+
+  it('"keep removing" on a denied Breeze Agent is refused, and a strict list with only denials stays refused', async () => {
+    mockStoredPolicy({ ...STORED, rules: list([{ name: 'Breeze Agent' }]) });
+    const agent = await patch({ rules: { denied: [{ name: 'Breeze Agent', autoRemove: true }] } });
+    expect(agent.status).toBe(400);
+    expect((await agent.json()).code).toBe('SOFTWARE_REMOVAL_PROTECTED_TITLE');
+    mockStoredPolicy({ ...STORED, rules: list([DENIAL], { software: [] }) });
+    const only = await patch({ rules: { allowUnknown: false } });
+    expect(only.status).toBe(400);
+    expect((await only.json()).code).toBe('SOFTWARE_ALLOWLIST_WOULD_BE_EMPTY');
+    expect(db.transaction).not.toHaveBeenCalled();
   });
 });
 

@@ -347,6 +347,7 @@ const AGENT_COMMAND_NAMES: Readonly<Record<string, string>> = {
   peripheral_policy_sync_v2: 'Sync peripheral policy',
   reboot: 'Reboot',
   schedule_reboot: 'Scheduled reboot',
+  cancel_reboot: 'Cancel scheduled reboot',
   reboot_safe_mode: 'Reboot into safe mode',
   lock: 'Lock signed-in session',
   self_uninstall: 'Uninstall agent',

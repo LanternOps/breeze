@@ -4,9 +4,12 @@
   "block": {
     "no_permission": "Zamanlamak için otomasyonları değiştirme izni gerekir.",
     "several_owners": "Bir zamanlama tek bir kuruluşa aittir. Tek bir kuruluşun cihazlarını veya iş ortağı genelinde bir cihaz grubunu seçin.",
+    "devices_unavailable": "Bazı cihazlar başka bir kuruluşa ait veya artık kullanılamıyor. Cihazları yeniden seçin.",
     "partner_forbidden": "Bu grupta yalnızca iş ortağı genelindeki öğeleri yönetenler zamanlama yapabilir.",
     "partner_script": "İş ortağı genelinde bir zamanlama yalnızca iş ortağı genelindeki ve yerleşik betikleri kabul eder.",
-    "elevated": "Bir zamanlama, betiği yükseltilmiş yetkiyle çalıştıramaz. Başka bir kimlik seçin."
+    "script_other_owner": "Bu betik, seçilen cihazların veya grupların kuruluşundan başka bir kuruluşa ait.",
+    "elevated": "Bir zamanlama, betiği yükseltilmiş yetkiyle çalıştıramaz. Başka bir kimlik seçin.",
+    "identity": "Kimliği artık seçemezsiniz. Betiğin kendi kimliğini kullanın."
   },
   "limitPerOrganization": "500 sınırı, çalıştırma sırasında her kuruluş için ayrı sayılır.",
   "checking": "Cihazların kuruluşu okunuyor…",

@@ -26,6 +26,7 @@ import { catalogSeveritySource, loadCatalogReportedSeverities } from '../../serv
 import {
   listOutstandingDevices,
   loadOutstandingDeviceCounts,
+  outstandingDeviceRow,
   resolveOutstandingDeviceScope
 } from '../../services/patchOutstandingDevices';
 import {
@@ -139,6 +140,8 @@ export type CatalogView = {
   source?: string;
   severity?: string;
   osPredicate?: SQL;
+  /** Only rows a device in the caller's scope still needs. */
+  needed?: 'true';
 };
 
 export type CatalogDecisions = { approved: string[]; rejected: string[]; deferred: string[] };
@@ -146,6 +149,8 @@ export type CatalogDecisions = { approved: string[]; rejected: string[]; deferre
 /** The values of one catalog row that the view searches, filters and sorts by: those the row shows. */
 export type CatalogViewValues = Pick<CatalogValues, 'title' | 'vendor' | 'packageId' | 'description' | 'releaseDate' | 'severity'> & {
   inferredOs: SQL<string | null>;
+  /** A device in the caller's scope still needs it: the rule of `outstandingDeviceCount`. */
+  needed: SQL;
 };
 
 const filterNames = (group: PatchFilterGroup, field: PatchFilterField): boolean =>
@@ -215,6 +220,7 @@ export function ringViewSource(ringDeviceIds: readonly string[], callerScope: SQ
       description: sql<string | null>`${latest(devicePatches.reportedDescription, inRing)}`,
       severity: sql<string>`COALESCE(${SHARED_PATCH_SEVERITY_SQL}, ${latest(sql`${devicePatches.reportedSeverity}::text`, inRing)}, 'unknown')::patch_severity`,
       inferredOs: sql<string | null>`(array_agg(${devices.osType} ORDER BY ${devicePatches.lastCheckedAt} DESC NULLS LAST, ${devicePatches.id} DESC) FILTER (WHERE ${inScope}))[1]`,
+      needed: sql`COALESCE(bool_or(${inScope} AND ${outstandingDeviceRow()}), false)`,
     },
   };
 }
@@ -262,6 +268,7 @@ export function catalogViewTerms(view: CatalogView, values: CatalogViewValues, d
   }
   if (view.severity) conditions.push(sql`${fields.severity} = ${view.severity}`);
   if (view.osPredicate) conditions.push(view.osPredicate);
+  if (view.needed) conditions.push(values.needed);
   if (view.search) {
     const pattern = `%${escapeLike(view.search)}%`;
     const texts = [values.title, values.vendor, values.packageId, sql`${patches.externalId}`, sql`array_to_string(${patches.cveIds}, ' ')`, values.description];
@@ -530,6 +537,13 @@ const systemViewValues = (deviceScope: SQL[] | null) => ({
   description: catalogEffectiveDescriptionSql(deviceScope),
   severity: catalogEffectivePatchSeveritySql(deviceScope),
   inferredOs: catalogLatestOsSql(deviceScope),
+  needed: deviceScope
+    ? sql`EXISTS (
+        SELECT 1 FROM ${devicePatches}
+        INNER JOIN ${devices} ON ${devices.id} = ${devicePatches.deviceId}
+        WHERE ${and(eq(devicePatches.patchId, patches.id), outstandingDeviceRow(), ...deviceScope)}
+      )`
+    : sql`false`,
 });
 
 /**
@@ -557,6 +571,7 @@ async function readVisibleCatalog(
     ...groupedCatalogEffectiveValuesSql(),
     severity: GROUPED_CATALOG_EFFECTIVE_PATCH_SEVERITY_SQL,
     inferredOs: groupedLatestOsSql(),
+    needed: sql`bool_or(${outstandingDeviceRow()})`,
   };
   const terms = catalogViewTerms(opts.view, values, opts.decisions);
   const visible = await db
@@ -703,13 +718,13 @@ listRoutes.get(
       ));
     };
 
-    // `view`, `search`, `filter` and the sort keys the route did not know
+    // `view`, `search`, `filter`, `needed` and the sort keys the route did not know
     // before ask for the catalog view. Every other request keeps its answer.
-    const asksView = query.view !== undefined || Boolean(query.search) || query.filter !== undefined
+    const asksView = query.view !== undefined || Boolean(query.search) || query.filter !== undefined || query.needed !== undefined
       || query.sortBy === 'os' || query.sortBy === 'approvalStatus';
     const view: CatalogView = {
       search: query.search, filter: query.filter, sortBy: query.sortBy, sortDir: query.sortDir,
-      source: query.source, severity: query.severity, osPredicate,
+      source: query.source, severity: query.severity, osPredicate, needed: query.needed,
     };
     // Read before the rows only where the view chooses or orders them by it.
     const decided = asksView && (query.rows !== undefined || catalogViewReadsDecisions(view)) ? await loadApprovals() : null;

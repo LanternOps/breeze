@@ -251,7 +251,7 @@ func TestStreamProjectionSplit(t *testing.T) {
 		// copy or the private publication file, fit within 5,000 bytes.
 		return reserve + 5000, 1 << 34, nil
 	}}
-	if err := s.checkProjection(1, 1, 0); err != nil || tempChecks != 1 {
+	if err := s.checkProjection(1, 1, 0, 0); err != nil || tempChecks != 1 {
 		t.Fatalf("temp checks %d: %v", tempChecks, err)
 	}
 }
@@ -285,7 +285,7 @@ func TestCombinedProjection(t *testing.T) {
 	const reserve = 1 << 30
 	workspace, temp := streamSpoolVolumes(1, 1, 0)
 	s := fileSpool{path: t.TempDir(), free: func(string) (uint64, uint64, error) { return reserve + workspace + temp - 1, 4 << 40, nil }}
-	if err := s.checkProjection(1, 1, 0); !errors.Is(err, extsort.ErrDiskFull) {
+	if err := s.checkProjection(1, 1, 0, 0); !errors.Is(err, extsort.ErrDiskFull) {
 		t.Fatalf("shared volume: %v", err)
 	}
 }

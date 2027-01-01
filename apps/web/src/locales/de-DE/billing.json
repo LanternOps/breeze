@@ -2260,7 +2260,22 @@
     "unsavedHint": "„{{field}}“ enthält eine nicht gespeicherte Änderung — Ausstellen wird freigegeben, sobald sie gespeichert ist.",
     "unsavedTitle": "„{{field}}“ enthält eine nicht gespeicherte Änderung — Ausstellen wird freigegeben, sobald sie gespeichert ist.",
     "staleHint": "Angehalten, bis diese Rechnung erneut gelesen werden kann: Sie wurde möglicherweise bereits ausgestellt, gesendet oder geändert.",
-    "sentMeanwhile": "Diese Rechnung wurde inzwischen gesendet. Die Nachricht wurde geschlossen und nichts erneut gesendet."
+    "sentMeanwhile": "Diese Rechnung wurde inzwischen gesendet. Die Nachricht wurde geschlossen und nichts erneut gesendet.",
+    "timeChanges": {
+      "title": "Zeiteinträge wurden seit der Erstellung dieses Entwurfs geändert",
+      "intro": "Diese Zeilen berechnen andere Stunden, als die Zeiterfassung jetzt zeigt. Die Zeiterfassung wurde korrigiert oder die Menge hier geändert. Haken Sie die Zeilen an, die die Stunden der Zeiterfassung übernehmen.",
+      "line": "Zeile",
+      "onInvoice": "Auf der Rechnung",
+      "onTimesheet": "In der Zeiterfassung",
+      "hours": "{{hours}} Std. ({{amount}})",
+      "takeOver": "Stunden der Zeiterfassung übernehmen",
+      "keep": "Stunden der Rechnung behalten",
+      "takenOver_one": "{{count}} Zeile berechnet jetzt die Stunden der Zeiterfassung",
+      "takenOver": "{{count}} Zeilen berechnen jetzt die Stunden der Zeiterfassung",
+      "error": "Die Stunden konnten nicht übernommen werden",
+      "changedAgain": "Ein Zeiteintrag wurde erneut geändert. Das sind die Stunden jetzt.",
+      "notChecked": "Es konnte nicht geprüft werden, ob Zeiteinträge seit der Erstellung dieses Entwurfs geändert wurden."
+    }
   },
   "invoiceDetail": {
     "currency": {

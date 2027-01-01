@@ -312,14 +312,9 @@ sanitized first/late `EXPLAIN (ANALYZE, BUFFERS)` evidence are retained in
 and its adjacent JSON file. No index was added: the changed incremental gate
 used about 1.2% of the cadence, no sort spilled to disk, and the slowest
 isolated predicate plan completed in 157.324 ms. Re-evaluate the following
-candidates with production-shaped data if tenant cardinality or change volume
+candidate with production-shaped data if tenant cardinality or change volume
 grows materially:
 
-- Site inventory exports approved `printer`, `router`, `switch`, `firewall`,
-  `access_point`, and `nas` assets. The existing
-  `discovered_assets_partner_export_site_idx` partial predicate omits
-  `printer`, so printer-heavy sites may not use it. Expand or replace that
-  partial index only if the representative plan shows material heap scanning.
 - Incremental devices order and filter by the effective
   `GREATEST(device.partner_export_updated_at,
   hardware.partner_export_updated_at)` timestamp. Inventory/software/
@@ -338,7 +333,7 @@ FROM discovered_assets AS a
 WHERE a.org_id = '<organization-uuid>'::uuid
   AND a.site_id = '<site-uuid>'::uuid
   AND a.approval_status = 'approved'
-  AND a.asset_type IN ('printer', 'router', 'switch', 'firewall', 'access_point', 'nas')
+  AND a.asset_type IN ('printer', 'router', 'switch', 'firewall', 'access_point', 'nas', 'website', 'service')
 ORDER BY a.id
 LIMIT 501;
 

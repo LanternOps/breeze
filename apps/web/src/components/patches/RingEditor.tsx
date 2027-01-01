@@ -155,7 +155,7 @@ export default function RingEditor({ target, rings, loading, failure, onRetry, m
             previewHeld={ring ? (values) => previewHeld(ring.id, values) : undefined}
             submitLabel={submitLabel}
             loading={saving}
-            usage={ring ? { deviceCount: ring.deviceCount } : undefined}
+            usage={ring ? { deviceCount: ring.deviceCount, usedByPolicy: ring.usedByPolicy } : undefined}
             defaultValues={ring ? {
               name: ring.name,
               description: ring.description ?? undefined,

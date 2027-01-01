@@ -26,12 +26,14 @@
 
 | Tab | Where it differs |
 |---|---|
-| Assets | Opens first. Selection and bulk actions, but no search, sort or paging (SF4, F12). Error with Try again. |
+| Assets | Opens first. The shared network asset list since #15709: search, filter bar, sort and pages (kept in the address), columns, bulk actions and row menu. The findings F6, F11, F12, F14 to F16 and F21 describe older tables. Since #15715 it lists the assets of every organization with All organizations (SF5 no longer applies to this tab). |
 | Profiles | A list. Error with Try again. Status and schedule can be wrong (F1, F2, F3, F10). Delete asks first and names the profile. |
 | Jobs | A log. Status and subnet filters; wrong progress (F7) and wrong empty text (F9). |
 | Network map | None of the four types: a drawing of one site. A failed read shows an error; without the explorer the older map is drawn. Rules 5, 6 and 13 do not apply to it. |
 | Network changes | A log cut at 200 (F4), with SF1. Filters are read by the server; the site is in the address, the other filters are not (F14). |
 | Baselines | A list beside an always open form, with SF1. Cut at 200 like the changes (F5). Delete asks first. |
+
+With All organizations the tabs are always shown. Every tab but Assets asks for an organization inside the tab and reads nothing; New Profile is disabled and says why (#15715).
 
 Shared faults (see [the area README](README.md#shared-faults)): SF1 (rule 15), SF2 (rule 3), SF3 (rule 2), SF4 (rule 1, 7), SF5 (rule 10), SF6 (rule 13), SF7 (rule 4), SF8 (rule 4), SF9 (rule 11).
 
@@ -76,7 +78,7 @@ Shared faults (see [the area README](README.md#shared-faults)): SF1 (rule 15), S
 - Rule: 5. Mark: Fail.
 - Evidence: `components/discovery/DiscoveredAssetList.tsx:305` and `:336-344`, drawn at `:644-657`. With two subnets in one profile each asset counts in both. A test by address exists: `components/discovery/topologySubnets.ts:72`, verified in code.
 - Cost: A. Size: S.
-- Fix: Count and filter by address. Filed: . Fixed: .
+- Fix: Count and filter by address. Filed: . Fixed: #15036.
 - Belongs to: this area.
 
 ### F7. A failed scan shows a full bar and "100%".
@@ -111,14 +113,14 @@ Shared faults (see [the area README](README.md#shared-faults)): SF1 (rule 15), S
 - Rule: 4. Mark: Partial.
 - Evidence: `components/discovery/DiscoveredAssetList.tsx:472`; the API says what the value is (`apps/api/src/routes/discovery.ts:1549-1551`); the dialog: `components/discovery/AssetDetailModal.tsx:80-86`, verified in code.
 - Cost: B. Size: S.
-- Fix: The reachability line of the dialog, on the row. Filed: . Fixed: .
+- Fix: The reachability line of the dialog, on the row. Filed: . Fixed: #15329.
 - Belongs to: this area.
 
 ### F12. The assets cannot be searched, and the list does not show the site of an asset.
 - Rule: 6. Mark: Partial.
 - Evidence: the filters are status, type, profile and subnet (`components/discovery/DiscoveredAssetList.tsx:270-273`); the columns are at `:724-728`; a search for a text filter in the file finds nothing, verified in code.
 - Cost: B. Size: S.
-- Fix: A search by name, address and MAC; a Site column. Filed: . Fixed: .
+- Fix: A search by name, address and MAC; a Site column. Filed: . Fixed: #15476 (the search), #15709 (the Site column).
 - Belongs to: this area.
 
 ### F13. "Assets" on a finished job opens all assets, the profile name on a job opens all profiles, and "Changes" on a baseline opens the changes of every baseline.
@@ -132,21 +134,21 @@ Shared faults (see [the area README](README.md#shared-faults)): SF1 (rule 15), S
 - Rule: 12. Mark: Partial.
 - Evidence: `components/discovery/DiscoveredAssetList.tsx:270-273`; `components/discovery/DiscoveryJobList.tsx:165-166`; `components/discovery/DiscoveryPage.tsx:370`; `components/discovery/NetworkChangesPanel.tsx:187-191` reads the filters from the component, verified in code.
 - Cost: B. Size: S.
-- Fix: `useHashState`, as the site already is. Filed: . Fixed: .
+- Fix: `useHashState`, as the site already is. Filed: . Fixed: #15329.
 - Belongs to: this area.
 
 ### F15. A click on an asset opens a dialog that can only be read; the record is one more click away.
 - Rule: 2. Mark: Fail.
 - Evidence: `components/discovery/DiscoveredAssetList.tsx:740-742`; `components/discovery/AssetDetailModal.tsx:300-307`, verified in code.
 - Cost: B. Size: S.
-- Fix: The name opens the record. Filed: . Fixed: .
+- Fix: The name opens the record. Filed: . Fixed: #15476.
 - Belongs to: this area.
 
 ### F16. Approving or dismissing the selected assets gives no message; the ticks just vanish.
 - Rule: 9. Mark: Fail.
 - Evidence: `components/discovery/DiscoveredAssetList.tsx:399-441`, without `runAction`, verified in code.
 - Cost: B. Size: S.
-- Fix: `runAction` with the number of assets in the message. Filed: . Fixed: .
+- Fix: `runAction` with the number of assets in the message. Filed: . Fixed: #15329.
 - Belongs to: this area.
 
 ### F17. Cancelling a running scan happens at once, without a question or a message.
@@ -181,7 +183,7 @@ Shared faults (see [the area README](README.md#shared-faults)): SF1 (rule 15), S
 - Rule: 15. Mark: Fail.
 - Evidence: `components/discovery/DiscoveredAssetList.tsx:179`, drawn at `:758`, verified in code.
 - Cost: C. Size: S.
-- Fix: `MissingValue`. Filed: . Fixed: .
+- Fix: `MissingValue`. Filed: . Fixed: #15329.
 - Belongs to: S1.
 
 ### F22. A user who may not act reads the internal names of permissions, such as `devices:write`.

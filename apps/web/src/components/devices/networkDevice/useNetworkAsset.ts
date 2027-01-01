@@ -12,7 +12,7 @@ import {
   mapAsset,
   type ApiDiscoveryAsset,
   type DiscoveredAsset,
-} from '../../discovery/DiscoveredAssetList';
+} from '../../networkAssets/assetTypes';
 import type { DeviceOption, AgentSearchResult, MoreAgents, NetworkAssetExtras } from './types';
 import { useStableT } from '@/lib/i18n/useStableT';
 

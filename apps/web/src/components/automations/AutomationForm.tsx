@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
-import { useForm, useFieldArray, Controller, FormProvider } from 'react-hook-form';
+import { useForm, useFieldArray, Controller, FormProvider, type Resolver } from 'react-hook-form';
 import { useTranslation } from 'react-i18next';
 import type { TFunction } from 'i18next';
 import { getEventTypeOptions } from './eventTypeOptions';
@@ -303,8 +303,16 @@ export default function AutomationForm({
   const onFailureOptions = useMemo(() => getOnFailureOptions(t), [t]);
   const resolvedSubmitLabel = submitLabel ?? t('automationForm.actions.saveAutomation');
 
+  // The rows of Simple mode stay in the form while Advanced mode hides them, and
+  // are not its target: an empty one must not hold the save back there.
+  const resolver: Resolver<AutomationFormValues> = (values, context, options) =>
+    zodResolver(automationSchema)(
+      conditionMode === 'advanced' ? { ...values, conditions: values.conditions?.filter((c) => c.value) } : values,
+      context,
+      options,
+    );
   const methods = useForm<AutomationFormValues>({
-    resolver: zodResolver(automationSchema),
+    resolver,
     defaultValues: {
       name: '',
       description: '',
@@ -530,6 +538,8 @@ export default function AutomationForm({
       }, (invalid) => {
         // The zone picker is not a native field, so it is focused by hand.
         if (invalid.scheduleTimezone) document.getElementById('automation-timezone')?.focus();
+        // A closed section would hide the message, and what is wrong.
+        if (invalid.conditions) setConditionsExpanded(true);
       })}
       className="rounded-lg border bg-card p-6 shadow-xs"
     >
@@ -880,8 +890,12 @@ export default function AutomationForm({
 
             {conditionMode === 'simple' ? (
               <div className="space-y-3">
-                {conditionFields.map((field, index) => (
-                  <div key={field.id} className="flex items-center gap-2 rounded-md border bg-background p-3">
+                {conditionFields.map((field, index) => {
+                  const valueError = errors.conditions?.[index]?.value?.message;
+                  const valueErrorId = `automation-condition-${index}-value-error`;
+                  return (
+                  <div key={field.id} className="rounded-md border bg-background p-3">
+                  <div className="flex items-center gap-2">
                     <GripVertical className="h-4 w-4 text-muted-foreground cursor-move" />
                     <select
                       className="h-9 rounded-md border bg-background px-2 text-sm focus:outline-hidden focus:ring-2 focus:ring-ring"
@@ -905,6 +919,10 @@ export default function AutomationForm({
                     </select>
                     <input
                       placeholder={t('automationForm.placeholders.value')}
+                      aria-label={t('automationForm.placeholders.value')}
+                      aria-invalid={valueError ? true : undefined}
+                      aria-describedby={valueError ? valueErrorId : undefined}
+                      data-testid={`automation-condition-${index}-value`}
                       className="h-9 flex-1 rounded-md border bg-background px-3 text-sm focus:outline-hidden focus:ring-2 focus:ring-ring"
                       {...register(`conditions.${index}.value`)}
                     />
@@ -916,7 +934,12 @@ export default function AutomationForm({
                       <Trash2 className="h-4 w-4" />
                     </button>
                   </div>
-                ))}
+                  {valueError && (
+                    <p id={valueErrorId} role="alert" data-testid={valueErrorId} className="mt-2 text-sm text-destructive">{valueError}</p>
+                  )}
+                  </div>
+                  );
+                })}
 
                 <button
                   type="button"

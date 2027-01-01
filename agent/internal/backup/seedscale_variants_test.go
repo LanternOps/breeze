@@ -30,7 +30,7 @@ func TestSeedScalePlanReplacement(t *testing.T) {
 
 func TestSeedScaleVariants(t *testing.T) {
 	for _, pass := range []string{"", "legacy"} {
-		for _, variant := range []string{"standard", "resumed", "unique-descriptor", "nearly-full-disk"} {
+		for _, variant := range []string{"standard", "resumed", "unique-descriptor", "shadow-paths", "nearly-full-disk"} {
 			if pass == "legacy" && variant == "nearly-full-disk" {
 				continue
 			}
@@ -121,5 +121,52 @@ func TestSeedScaleDirectoryEntries(t *testing.T) {
 				t.Fatalf("missing directory entries: %+v", r)
 			}
 		})
+	}
+}
+
+// The scale run through the real session writer, small, with every manifest
+// stored in parts. Later slices read the parts of the slice before them.
+func TestSeedScaleSegmented(t *testing.T) {
+	t.Setenv("BREEZE_BACKUP_ACCEPTANCE_THRESHOLD", "1")
+	for _, variant := range []string{"standard", "shadow-paths"} {
+		t.Run(variant, func(t *testing.T) {
+			t.Chdir(t.TempDir())
+			t.Setenv("BREEZE_BACKUP_ACCEPTANCE_VARIANT", variant)
+			r := measureSeedScale(t, 6, 6, 50)
+			r.evaluate(t)
+			if !r.Segmented || r.Parts != 1 || !r.ManifestPassed || r.GzipRatio <= 1 || r.PublishManifestSeconds <= 0 || r.ManifestBytes <= r.StoredManifestBytes || r.AfterSnapshot.PeakManifestCopyBytes != max(r.StoredManifestBytes, r.RootBytes) {
+				t.Fatalf("%+v", r)
+			}
+		})
+	}
+	t.Run("slices", func(t *testing.T) {
+		t.Chdir(t.TempDir())
+		var baseEntries int64
+		for ordinal := 1; ordinal <= closingSlice; ordinal++ {
+			t.Setenv("BREEZE_BACKUP_ACCEPTANCE_ORDINAL", strconv.Itoa(ordinal))
+			s := measureSeedSlice(t, 11).Slices[0]
+			s.checkEntries(t, baseEntries)
+			baseEntries = s.Entries
+			if !s.Segmented || !s.ManifestPassed || s.ManifestBytes <= s.StoredManifestBytes {
+				t.Fatalf("slice %d: %+v", ordinal, s)
+			}
+		}
+	})
+}
+
+func TestSeedScaleManifestVerdict(t *testing.T) {
+	good := seedScaleManifest{Segmented: true, RootBytes: 1 << 20, MaxPartBytes: 33 << 20, MaxPartDecodedBytes: 32 << 20}
+	for i, change := range []func(*seedScaleManifest){
+		func(*seedScaleManifest) {},
+		func(m *seedScaleManifest) { m.RootBytes++ },
+		func(m *seedScaleManifest) { m.MaxPartBytes++ },
+		func(m *seedScaleManifest) { m.MaxPartDecodedBytes++ },
+	} {
+		r := seedScaleResult{Files: 5_000_000, ManifestBytes: 4 << 30, seedScaleManifest: good}
+		change(&r.seedScaleManifest)
+		r.withinBudget()
+		if r.ManifestPassed != (i == 0) {
+			t.Fatal(i, r.ManifestPassed)
+		}
 	}
 }

@@ -2,6 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { CheckCircle2, Info, Link2, RefreshCw } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 import { usePermissions } from '@/lib/permissions';
+import { useLive } from '@/hooks/useLive';
 import { fetchWithAuth } from '../../stores/auth';
 import { DeviceCell } from '../shared/list';
 import { EntityLink } from '../shared/EntityLink';
@@ -219,7 +220,9 @@ export default function NetworkChangesPanel({
 
   const rowsScope = useRef(`${currentOrgId}|${siteFilter}`);
 
+  const live = useLive();
   const fetchChanges = useCallback(async () => {
+    if (!live.current) return;
     // Only the latest request may set rows: an answer for an earlier filter
     // (another site) must not land after the filter moved on.
     const request = ++changesRequest.current;
@@ -256,7 +259,7 @@ export default function NetworkChangesPanel({
     } finally {
       if (request === changesRequest.current) setLoading(false);
     }
-  }, [changesKey, currentOrgId, siteFilter, readsHeld, showChanges]);
+  }, [changesKey, currentOrgId, siteFilter, readsHeld, showChanges, live]);
 
   // The list as it is when an action ends, not as it was when it started.
   const refetchChanges = useRef(fetchChanges);

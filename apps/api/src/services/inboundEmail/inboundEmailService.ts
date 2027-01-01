@@ -13,7 +13,7 @@ import {
 } from '../../db/schema';
 import { changeTicketStatus, createTicket, type TicketActor } from '../ticketService';
 import { resolvePartnerByRecipient } from './resolvePartner';
-import { resolveOrgBySenderDomain, resolveEmailRequester, loadPartnerInboundPolicy } from './resolveOrg';
+import { resolveOrgBySenderContact, resolveOrgBySenderDomain, resolveEmailRequester, loadPartnerInboundPolicy } from './resolveOrg';
 import { extractForwardedSender, domainOf } from './forwardParse';
 import { addressDomain } from './authenticationResults';
 import { normalizeMailgunForm } from './mailgun';
@@ -721,7 +721,22 @@ export async function processInboundEmail(
       return;
     }
 
-    // (7) Unknown sender (no thread, no portal user, no mapped domain). The
+    // (6.5) The address belongs to a contact of exactly one org (#15065). After the
+    // domain rules, so it only decides mail that no rule covers. Only a verdict that
+    // NAMES the sender counts: the address is the whole evidence, and
+    // 'exchange-internal' mail passes the gate above without proving its From.
+    const contactOrgId = verdictNamesSender(n) ? await resolveOrgBySenderContact(n.from, partnerId) : null;
+    if (contactOrgId) {
+      const resolved = await resolveEmailRequester(contactOrgId, n.from, n.fromName ?? null);
+      const requester: EmailTicketRequester = resolved.kind === 'contact'
+        ? { kind: 'contact', contactId: resolved.contactId, created: resolved.created, trustedOrigin: resolved.trustedOrigin }
+        : null;
+      const t = await createTicketFromEmail(n, partnerId, contactOrgId, null, null, requester, true, policy.defaultAssigneeUserId);
+      await logCreated(n, partnerId, t, resolved.kind === 'contact' ? undefined : unlinkedRequesterNote(resolved.reason, n.from));
+      return;
+    }
+
+    // (7) Unknown sender (no thread, no portal user, no mapped domain, no known contact). The
     // partner's policy (settings.ticketing.inbound) decides the fate. No contact
     // is onboarded — the customer is unknown. Default-off: absent settings keep
     // the Phase 4 quarantine behavior. (`policy` was loaded at the master-switch
@@ -1139,6 +1154,7 @@ async function createFromEmail(
   //   known portal-user sender, fresh          -> true
   //   mapped domain, autoCreateContact true    -> true  (INCLUDING ambiguous)
   //   mapped domain, autoCreateContact false   -> false
+  //   contact of exactly one org               -> true  (INCLUDING ambiguous)
   //   closed-continuation (carries priorNumber)-> false
   //   triage org (unknown sender)              -> false
   //   quarantine / drop                        -> never reaches createFromEmail

@@ -1,8 +1,9 @@
-import { fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import TicketStatusesTab, { moveWithinGroup, type StatusRow } from './TicketStatusesTab';
 import { fetchWithAuth } from '../../stores/auth';
+import { asksBeforeLeaving, PageWithGuard } from './unsavedFormsFixture';
 
 vi.mock('../../stores/auth', () => ({
   fetchWithAuth: vi.fn()
@@ -460,6 +461,86 @@ describe('TicketStatusesTab', () => {
       await screen.findByTestId(`status-row-${STATUS_NEW_SYSTEM.id}`);
       expect(screen.queryByTestId('ticket-statuses-error')).toBeNull();
     });
+  });
+});
+
+describe('typed text is not dropped without a question (#15547)', () => {
+  const setup = async () => {
+    mockGetStatuses([STATUS_OPEN_SYSTEM, STATUS_CUSTOM_OPEN]);
+    render(<PageWithGuard><TicketStatusesTab /></PageWithGuard>);
+    await screen.findByTestId(`status-edit-${STATUS_CUSTOM_OPEN.id}`);
+  };
+  const type = (testId: string, value: string) => fireEvent.change(screen.getByTestId(testId), { target: { value } });
+  const answer = async (button: 'keep' | 'discard') => {
+    await screen.findByTestId('settings-discard-dialog');
+    if (button === 'discard') fireEvent.click(screen.getByTestId('settings-discard-confirm'));
+    else fireEvent.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'Cancel' }));
+    await waitFor(() => expect(screen.queryByTestId('settings-discard-dialog')).toBeNull());
+  };
+
+  it('a new status: the page asks before it is left, only while something is typed', async () => {
+    await setup();
+    fireEvent.click(screen.getByTestId('status-add-toggle'));
+    expect(asksBeforeLeaving()).toBe(false);
+    type('status-form-name', 'Waiting');
+    expect(asksBeforeLeaving()).toBe(true);
+    type('status-form-name', '');
+    expect(asksBeforeLeaving()).toBe(false);
+  });
+
+  it.each(['status-form-cancel', 'status-add-toggle'])('a new status: %s asks', async (button) => {
+    await setup();
+    fireEvent.click(screen.getByTestId('status-add-toggle'));
+    type('status-form-name', 'Waiting');
+    fireEvent.click(screen.getByTestId(button));
+    await answer('keep');
+    expect(screen.getByTestId('status-form-name')).toHaveValue('Waiting');
+    fireEvent.click(screen.getByTestId(button));
+    await answer('discard');
+    expect(screen.queryByTestId('status-form-name')).toBeNull();
+    expect(asksBeforeLeaving()).toBe(false);
+    fireEvent.click(screen.getByTestId('status-add-toggle'));
+    expect(screen.getByTestId('status-form-name')).toHaveValue('');
+  });
+
+  it('an empty form for a new status closes at once', async () => {
+    await setup();
+    fireEvent.click(screen.getByTestId('status-add-toggle'));
+    fireEvent.click(screen.getByTestId('status-form-cancel'));
+    expect(screen.queryByTestId('status-form-name')).toBeNull();
+    expect(screen.queryByTestId('settings-discard-dialog')).toBeNull();
+  });
+
+  it('Enter sends the new status once, and nothing is left to ask about', async () => {
+    await setup();
+    fireEvent.click(screen.getByTestId('status-add-toggle'));
+    type('status-form-name', 'Waiting');
+    expect(screen.getByTestId('status-form-submit')).toHaveAttribute('type', 'submit');
+    fireEvent.submit(screen.getByTestId('status-add-form'));
+    fireEvent.submit(screen.getByTestId('status-add-form'));
+    await waitFor(() => expect(screen.queryByTestId('status-add-form')).toBeNull());
+    expect(fetchMock.mock.calls.filter(([, init]) => init?.method === 'POST')).toHaveLength(1);
+    await waitFor(() => expect(asksBeforeLeaving()).toBe(false));
+  });
+
+  it('a changed status: the page, Cancel and Edit on another row ask', async () => {
+    await setup();
+    const name = `status-edit-name-${STATUS_CUSTOM_OPEN.id}`;
+    fireEvent.click(screen.getByTestId(`status-edit-${STATUS_CUSTOM_OPEN.id}`));
+    expect(asksBeforeLeaving()).toBe(false);
+    type(name, 'Working');
+    expect(asksBeforeLeaving()).toBe(true);
+    // Edit on the same row again changes nothing.
+    fireEvent.click(screen.getByTestId(`status-edit-${STATUS_CUSTOM_OPEN.id}`));
+    expect(screen.queryByTestId('settings-discard-dialog')).toBeNull();
+    fireEvent.click(screen.getByTestId(`status-cancel-${STATUS_CUSTOM_OPEN.id}`));
+    await answer('keep');
+    expect(screen.getByTestId(name)).toHaveValue('Working');
+    fireEvent.click(screen.getByTestId(`status-edit-${STATUS_OPEN_SYSTEM.id}`));
+    await answer('discard');
+    expect(screen.queryByTestId(name)).toBeNull();
+    expect(screen.getByTestId(`status-edit-name-${STATUS_OPEN_SYSTEM.id}`)).toHaveValue('Open');
+    expect(asksBeforeLeaving()).toBe(false);
   });
 });
 

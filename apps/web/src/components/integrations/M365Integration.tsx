@@ -145,7 +145,10 @@ function M365ConnectionCard({
           return;
         }
         setLoadError(
-          `Failed to load connection (${res.status}): ${(json as Record<string, unknown>).error ?? res.statusText}`,
+          t("m365Integration.loadConnectionFailedStatus", {
+            status: res.status,
+            reason: String((json as Record<string, unknown>).error ?? res.statusText),
+          }),
         );
         return;
       }
@@ -159,7 +162,9 @@ function M365ConnectionCard({
       }
     } catch (err) {
       setLoadError(
-        `Failed to load connection: ${err instanceof Error ? err.message : "Network error"}`,
+        t("m365Integration.loadConnectionFailed", {
+          reason: err instanceof Error ? err.message : t("m365Integration.networkError"),
+        }),
       );
     }
   }, []);
@@ -613,7 +618,7 @@ function M365ConnectionCard({
               <span className="text-foreground">
                 {connection?.lastVerifiedAt
                   ? formatDateTime(connection.lastVerifiedAt)
-                  : "Never"}
+                  : t("m365Integration.never")}
               </span>
             </div>
           </div>
