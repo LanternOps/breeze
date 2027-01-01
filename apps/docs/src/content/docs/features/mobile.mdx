@@ -186,14 +186,14 @@ The device detail screen exposes quick-action buttons that dispatch commands to 
 | `wake` | Sends a Wake-on-LAN packet via an online peer agent on the target's LAN | Devices that are not online; requires another online agent at the same site and subnet |
 | `run_script` | Executes a script on the device | Online devices only; requires `scriptId` |
 
-**Reboot** and **Shut down** ask before anything is sent. The question and the result both name the device. If the command will be queued, for example in maintenance, the question says so. Both buttons say **Checking** until the app has read the device's current state.
+**Reboot** and **Shut down** ask before anything is sent. The question and the result both name the device. **Wake** is sent without a question. If the command will be queued, for example in maintenance, the question says so. Both buttons say **Checking** until the app has read the device's current state.
 
 The result says what became of the command:
 
 - **Sent** -- the device has it, or takes it at its next check-in within seconds.
 - **Waits** -- the device does not have it yet. It runs when the device is back, unless it expires first.
 - **Not clear** -- it is not known whether the command reached the device, for example because no answer came back. Look at the device before you send it again.
-- **Cancelled** -- the server cancelled the command, and it will not run. **Wake** is sent without a question.
+- **Cancelled** -- the server cancelled the command, and it will not run.
 
 Actions are submitted via the mobile actions endpoint `POST /mobile/devices/:id/actions`, which supports `reboot`, `wake`, and `run_script`. For `run_script`, the API validates that the script exists, the user has organization access to it, and the script's supported OS types include the target device's OS. A `scriptExecution` record is created with `triggerType: 'manual'` and the script content, language, timeout, and `runAs` settings are included in the command payload.
 
