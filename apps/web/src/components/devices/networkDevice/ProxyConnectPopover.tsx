@@ -30,8 +30,9 @@ const PANEL_HEIGHT = 420;
 const EDGE = 8;
 
 /** Where the panel of a `row` trigger goes in the viewport: below it, or above it when there is more room there. */
-function panelStyle(trigger: DOMRect): CSSProperties {
-  const left = Math.max(EDGE, Math.min(trigger.right - PANEL_WIDTH, window.innerWidth - PANEL_WIDTH - EDGE));
+function panelStyle(trigger: DOMRect, align: 'left' | 'right'): CSSProperties {
+  const wanted = align === 'left' ? trigger.left : trigger.right - PANEL_WIDTH;
+  const left = Math.max(EDGE, Math.min(wanted, window.innerWidth - PANEL_WIDTH - EDGE));
   const below = window.innerHeight - trigger.bottom;
   return below < PANEL_HEIGHT && trigger.top > below
     ? { left, bottom: window.innerHeight - trigger.top + 4 }
@@ -138,9 +139,9 @@ export function ProxyConnectPopover({
   const triggerRef = useRef<HTMLButtonElement>(null);
   const [fixedStyle, setFixedStyle] = useState<CSSProperties>();
   useLayoutEffect(() => {
-    if (!open || variant !== 'row') return;
+    if (!open || variant === 'pill') return;
     const place = () => {
-      if (triggerRef.current) setFixedStyle(panelStyle(triggerRef.current.getBoundingClientRect()));
+      if (triggerRef.current) setFixedStyle(panelStyle(triggerRef.current.getBoundingClientRect(), variant === 'row' ? 'right' : 'left'));
     };
     place();
     window.addEventListener('scroll', place, true);
@@ -477,7 +478,7 @@ export function ProxyConnectPopover({
           tabIndex={-1}
           style={fixedStyle}
           className={`z-30 w-72 rounded-md border bg-popover p-3 text-left shadow-lg ${
-            variant === 'row' ? 'fixed' : `absolute top-full mt-1 ${variant === 'pill' ? 'left-0' : 'right-0'}`
+            variant === 'pill' ? 'absolute left-0 top-full mt-1' : 'fixed'
           }`}
           role="dialog"
           aria-modal="false"

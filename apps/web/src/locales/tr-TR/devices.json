@@ -3575,6 +3575,7 @@
       "approvedAnnouncement": "Varlık onaylandı",
       "dismissedAnnouncement": "Varlık yok sayıldı"
     },
+    "backToAssets": "Cihazlar ve Varlıklar sayfasına dön",
     "backToDevices": "Cihazlara geri dön",
     "confirmUnlink": "Bu cihazın bağlantısı kaldırılsın mı?",
     "confirmUnlinkMessage": "Keşfedilen varlık ile yönetilen cihaz ayrı öğeler olarak gösterilecek. Bu varlığı tekrar bağlayana kadar otomatik bağlama devre dışı kalacak.",
@@ -3623,14 +3624,13 @@
       "pollingInterval": "Sorgulama aralığı",
       "snmpTransport": "SNMP aktarımı"
     },
-    "goBack": "Geri dön",
     "live": {
       "webUiOpened": "Web arayüzü yeni bir sekmede açıldı",
       "refreshed": "Varlık ayrıntıları yenilendi"
     },
-    "loading": "Ağ varlığı yükleniyor...",
     "manuallySet": "Manüel olarak ayarlandı",
     "manuallySetWithDetected": "Manuel olarak ayarlandı · tarama algılandı {{type}}",
+    "object": "ağ varlığı",
     "networkDevice": "Ağ Varlığı",
     "notConfigured": "Yapılandırılmadı",
     "notLinked": "Henüz yönetilen bir cihaza bağlanmadı.",

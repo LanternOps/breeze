@@ -217,3 +217,24 @@ describe('ProxyConnectPopover: when the device was last seen', () => {
     expect(screen.queryByTestId('proxy-popover-last-seen')).toBeNull();
   });
 });
+
+it.each([
+  ['header', 'network-detail-open-web-ui'],
+  ['other', 'network-detail-other-port'],
+] as const)('the panel of the %s button starts under it, and stays inside the window', async (variant, trigger) => {
+  const at = (left: number, right: number) =>
+    vi.spyOn(Element.prototype, 'getBoundingClientRect').mockReturnValue({ left, right, top: 300, bottom: 336 } as DOMRect);
+  vi.stubGlobal('innerWidth', 390);
+  const rect = at(33, 165);
+  const view = await open({ variant, pages: [HTTPS] });
+  expect(screen.getByTestId('network-detail-proxy-popover')).toHaveStyle({ left: '33px' });
+  view.unmount();
+  rect.mockRestore();
+  at(260, 340);
+  await open({ variant, pages: [HTTPS] });
+  const left = parseInt(screen.getByTestId('network-detail-proxy-popover').style.left, 10);
+  expect(left + 288).toBeLessThanOrEqual(390);
+  expect(left).toBeGreaterThanOrEqual(0);
+  vi.restoreAllMocks();
+  vi.unstubAllGlobals();
+});

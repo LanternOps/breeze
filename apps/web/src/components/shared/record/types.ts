@@ -107,7 +107,7 @@ export interface RecordHeaderSpec<T> {
   /** What a technician copies: hostname, ticket number, slug. `testId` is on the value. */
   identity?: Array<{ label: string; value: string; mono?: boolean; testId?: string }>;
   /** Left out for an object with no lifecycle, and when it has nothing to say. */
-  status?: { label: string; role: StatusPillRole; testId?: string; className?: string };
+  status?: { label: string; role: StatusPillRole; testId?: string; className?: string; title?: string };
   /** Whose record this is. Without `orgName` the name comes from the organization store. */
   scope: { orgId: string | null; orgName?: string; siteId?: string; siteName?: string; partnerWide?: boolean; line?: RecordScopeLine };
   /** Chips under the title. */

@@ -3575,6 +3575,7 @@
       "approvedAnnouncement": "Ativo aprovado",
       "dismissedAnnouncement": "Ativo dispensado"
     },
+    "backToAssets": "Voltar para Dispositivos e ativos",
     "backToDevices": "Voltar para dispositivos",
     "confirmUnlink": "Desvincular este dispositivo?",
     "confirmUnlinkMessage": "O ativo descoberto e o dispositivo gerenciado serão exibidos como itens separados. A vinculação automática permanecerá desativada para este ativo até que você o vincule novamente.",
@@ -3623,14 +3624,13 @@
       "pollingInterval": "Intervalo de consulta",
       "snmpTransport": "Transporte SNMP"
     },
-    "goBack": "Voltar",
     "live": {
       "webUiOpened": "A interface da web foi aberta em uma nova guia",
       "refreshed": "Detalhes do ativo atualizados"
     },
-    "loading": "Carregando ativo de rede...",
     "manuallySet": "Definido manualmente",
     "manuallySetWithDetected": "Definido manualmente · a verificação detectou {{type}}",
+    "object": "ativo de rede",
     "networkDevice": "Ativo de rede",
     "notConfigured": "Não configurado",
     "notLinked": "Ainda não vinculado a um dispositivo gerenciado.",

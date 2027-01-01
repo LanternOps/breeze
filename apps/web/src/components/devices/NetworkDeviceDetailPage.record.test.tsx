@@ -2,7 +2,7 @@
  * What the page of a network asset promises whatever draws its frame: what it
  * reads, its controls, and its addresses.
  */
-import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 vi.mock('../../stores/auth', async (original) => ({ ...(await original<object>()), fetchWithAuth: vi.fn() }));
@@ -126,4 +126,61 @@ describe('what a network asset shows above its tabs', () => {
     expect(urls.filter((u) => u === `/monitoring/assets/${ID}`)).toHaveLength(1);
     expect(fetchMock.mock.calls.filter(([, init]) => init?.method && init.method !== 'GET')).toEqual([]);
   });
+});
+
+describe('a network asset that cannot be shown', () => {
+  const answer = (status: number, body: unknown = {}) => {
+    window.history.replaceState(null, '', `/devices/network/${ID}`);
+    fetchMock.mockImplementation(async (url: string) => (url === `/discovery/assets/${ID}` ? json(body, status) : json({ data: [] })));
+  };
+
+  it('no access: says so, and not that it failed or is gone', async () => {
+    answer(403);
+    render(<NetworkDeviceDetailPage assetId={ID} />);
+    expect(await screen.findByTestId('network-device-detail-forbidden')).toBeInTheDocument();
+    expect(screen.getByRole('link', { name: 'Back to Devices & Assets' })).toHaveAttribute('href', '/devices#class=network');
+    expect(screen.queryByText('This network asset was not found')).toBeNull();
+  });
+
+  it('a refresh that failed keeps the page and says so, until one succeeds', async () => {
+    open('', { approvalStatus: 'pending' });
+    await ready();
+    await settled();
+    fetchMock.mockImplementation(async (url: string, init?: RequestInit) =>
+      (url === `/discovery/assets/${ID}` && !init?.method ? json({}, 500) : json({ data: [] })));
+    await act(async () => { fireEvent.click(screen.getByTestId('network-detail-approve')); });
+    expect(await screen.findByTestId('network-device-detail-refresh-failed')).toBeInTheDocument();
+    expect(screen.getByTestId('network-device-name')).toHaveTextContent('Main Switch');
+
+    answer(200, { data: { ...asset, label: 'Renamed' } });
+    await act(async () => { fireEvent.click(screen.getByTestId('network-device-detail-refresh-retry')); });
+    await waitFor(() => expect(screen.getByTestId('network-device-name')).toHaveTextContent('Renamed'));
+    expect(screen.queryByTestId('network-device-detail-refresh-failed')).toBeNull();
+  });
+});
+
+it('a late answer for the asset before it never shows under the next one', async () => {
+  const other = '22222222-2222-2222-2222-222222222222';
+  let late!: (r: Response) => void;
+  fetchMock.mockImplementation((url: string) => {
+    if (url === `/discovery/assets/${ID}`) return new Promise<Response>((resolve) => { late = resolve; });
+    return Promise.resolve(json({ data: url === `/discovery/assets/${other}` ? { ...asset, id: other, label: 'The second' } : [] }));
+  });
+  const view = render(<NetworkDeviceDetailPage assetId={ID} />);
+  await waitFor(() => expect(late).toBeDefined());
+  view.rerender(<NetworkDeviceDetailPage assetId={other} />);
+  expect(await ready()).toHaveTextContent('The second');
+  await act(async () => { late(json({ data: asset })); });
+  expect(screen.getByTestId('network-device-name')).toHaveTextContent('The second');
+});
+
+it('shows its organization, its addresses by name, and its key figures on every tab', async () => {
+  open();
+  await ready();
+  expect(screen.getByTestId('network-device-detail-scope-badge')).toBeInTheDocument();
+  expect(within(screen.getByTestId('network-device-detail-identity')).getByText('10.0.0.2').parentElement).toHaveTextContent('IP address: 10.0.0.2');
+  for (const tab of ['monitoring', 'topology', 'overview']) {
+    fireEvent.click(screen.getByTestId(`network-detail-tab-${tab}`));
+    expect(screen.getByTestId('network-detail-stat-ports')).toBeInTheDocument();
+  }
 });
