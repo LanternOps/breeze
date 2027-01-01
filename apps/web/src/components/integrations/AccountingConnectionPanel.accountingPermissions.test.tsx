@@ -25,6 +25,7 @@ vi.mock("../../lib/permissions", () => ({
 }));
 vi.mock("../../stores/auth", () => ({
   fetchWithAuth: (...args: unknown[]) => fetchWithAuth(...args),
+  registerOrgIdProvider: vi.fn(),
 }));
 vi.mock("../shared/Toast", () => ({ showToast: vi.fn() }));
 vi.mock("@/lib/navigation", () => ({ navigateTo: vi.fn() }));

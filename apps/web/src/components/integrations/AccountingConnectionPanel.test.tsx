@@ -11,6 +11,7 @@ let canWriteInvoices = true;
 
 vi.mock("../../stores/auth", () => ({
   fetchWithAuth: (...args: unknown[]) => fetchWithAuth(...args),
+  registerOrgIdProvider: vi.fn(),
 }));
 vi.mock("../shared/Toast", () => ({
   showToast: (...args: unknown[]) => showToast(...args),

@@ -32,6 +32,7 @@ beforeEach(() => {
   vi.clearAllMocks();
   session.grants = ["accounting:read", "organizations:write", "sites:write"];
   session.org = true;
+  window.location.hash = "#quickbooks";
 });
 
 describe("AccountingCustomerImport", () => {
@@ -95,7 +96,7 @@ describe("AccountingCustomerImport", () => {
     expect(screen.queryByTestId("quickbooks-import-selected-elsewhere")).toBeNull();
     fireEvent.click(screen.getByTestId("quickbooks-customers-pager-next"));
     expect(shown()).toHaveLength(10);
-    expect(screen.getByTestId("quickbooks-import-selected-elsewhere")).toHaveTextContent("Selected on other pages: 1");
+    expect(screen.getByTestId("quickbooks-import-selected-elsewhere")).toHaveTextContent("Selected, not shown here: 1");
     fireEvent.click(screen.getByTestId("quickbooks-customers-sort-name"));
     expect(screen.getByTestId("quickbooks-import-select-c3")).toBeChecked();
     fetchWithAuthMock.mockReturnValue(jsonResponse({ data: { imported: [{ customerId: "c3" }], skipped: [], errors: [] } }));
@@ -175,6 +176,109 @@ describe("AccountingCustomerImport", () => {
     expect(screen.queryByTestId("quickbooks-import-submit")).toBeNull();
   });
 
+  describe("search, states and address", () => {
+    const customers = (n: number) => Array.from({ length: n }, (_, i) => open(`c${i}`, { displayName: `Customer ${String(i).padStart(2, "0")}` }));
+    const search = (text: string) => fireEvent.change(screen.getByTestId("quickbooks-customers-search"), { target: { value: text } });
+    const bodyOf = (call: number) => JSON.parse((fetchWithAuthMock.mock.calls[call]![1] as RequestInit).body as string);
+
+    it("finds a customer by name, company or email, and sends nothing for it", async () => {
+      await show([open("a", { displayName: "Alpha" }), open("b", { displayName: "Bravo", companyName: "Hidden Works" }), open("c", { displayName: "Charlie", email: "me@works.test" })]);
+      search("WORKS");
+      expect(shown()).toEqual(["b", "c"]);
+      search("alp");
+      expect(shown()).toEqual(["a"]);
+      expect(fetchWithAuthMock).toHaveBeenCalledTimes(1);
+    });
+
+    it("keeps what is ticked over a search, counts all of it on the button, and imports it", async () => {
+      await show(customers(60));
+      fireEvent.click(screen.getByTestId("quickbooks-import-select-c3"));
+      search("Customer 5");
+      expect(shown()).toHaveLength(10);
+      expect(screen.getByTestId("quickbooks-import-selected-elsewhere")).toHaveTextContent("Selected, not shown here: 1");
+      fireEvent.click(screen.getByTestId("quickbooks-import-select-c55"));
+      expect(screen.getByTestId("quickbooks-import-submit")).toHaveTextContent("Import 2 selected");
+      search("");
+      expect(screen.getByTestId("quickbooks-import-select-c3")).toBeChecked();
+      fetchWithAuthMock.mockReturnValue(jsonResponse({ data: { imported: [], skipped: [], errors: [] } }));
+      fireEvent.click(screen.getByTestId("quickbooks-import-submit"));
+      await waitFor(() => expect(fetchWithAuthMock.mock.calls.length).toBeGreaterThan(1));
+      expect(bodyOf(1)).toEqual({ customerIds: ["c3", "c55"] });
+    });
+
+    it("Select all ticks the customers that were found, and leaves the other ticks alone", async () => {
+      await show([open("a", { displayName: "Alpha" }), open("b", { displayName: "Bravo one" }), open("c", { displayName: "Bravo two" }), open("d", { displayName: "Bravo three", alreadyImported: true })]);
+      const all = screen.getByTestId("quickbooks-import-select-all");
+      fireEvent.click(screen.getByTestId("quickbooks-import-select-a"));
+      search("bravo");
+      expect(all).not.toBeChecked();
+      fireEvent.click(all);
+      expect(screen.getByTestId("quickbooks-import-submit")).toHaveTextContent("Import 3 selected");
+      expect(all).toBeChecked();
+      fireEvent.click(all);
+      expect(screen.getByTestId("quickbooks-import-submit")).toHaveTextContent("Import 1 selected");
+      search("");
+      expect(screen.getByTestId("quickbooks-import-select-a")).toBeChecked();
+    });
+
+    it("says that nothing matches, and Clear filters brings all back", async () => {
+      await show([open("a", { displayName: "Alpha" })]);
+      search("nobody");
+      expect(screen.getByText("No customers match")).toBeInTheDocument();
+      expect(screen.queryByTestId("quickbooks-import-empty")).toBeNull();
+      fireEvent.click(screen.getByTestId("quickbooks-import-no-match-clear-filters"));
+      expect(shown()).toEqual(["a"]);
+    });
+
+    it("keeps search, order and page in the address beside the open tab, and opens them from there", async () => {
+      const view = await show(customers(120));
+      fireEvent.click(screen.getByTestId("quickbooks-customers-sort-name"));
+      fireEvent.click(screen.getByTestId("quickbooks-customers-sort-name"));
+      fireEvent.click(screen.getByTestId("quickbooks-customers-pager-next"));
+      expect(window.location.hash).toMatch(/^#quickbooks&/);
+      const first = shown()[0];
+      expect(first).toBe("c69");
+      view.unmount();
+      await show(customers(120));
+      expect(shown()[0]).toBe(first);
+      search("Customer 11");
+      expect(window.location.hash).toContain("q=Customer%2011");
+      expect(window.location.hash).not.toContain("page=");
+    });
+
+    it("says that the customers could not be read, and reads them again", async () => {
+      fetchWithAuthMock.mockReturnValueOnce(jsonResponse({ error: "The provider did not answer" }, 502));
+      render(<AccountingCustomerImport provider="quickbooks" />);
+      fireEvent.click(screen.getByTestId("quickbooks-import-load"));
+      expect(await screen.findByTestId("quickbooks-import-error")).toHaveTextContent("The provider did not answer");
+      expect(screen.queryByTestId("quickbooks-import-empty")).toBeNull();
+      fetchWithAuthMock.mockReturnValueOnce(jsonResponse({ data: [open("a")] }));
+      fireEvent.click(screen.getByRole("button", { name: "Retry" }));
+      expect(await screen.findByTestId("quickbooks-import-row-a")).toBeInTheDocument();
+      expect(screen.queryByTestId("quickbooks-import-error")).toBeNull();
+    });
+
+    it("keeps the customers and the ticks when a refresh fails, and says so", async () => {
+      await show([open("a"), open("b")]);
+      fireEvent.click(screen.getByTestId("quickbooks-import-select-a"));
+      fetchWithAuthMock.mockReturnValueOnce(jsonResponse({ error: "down" }, 500));
+      fireEvent.click(screen.getByTestId("quickbooks-import-load"));
+      expect(await screen.findByTestId("quickbooks-import-refresh-failed")).toHaveTextContent("What is shown may be out of date.");
+      expect(shown()).toEqual(["a", "b"]);
+      expect(screen.getByTestId("quickbooks-import-select-a")).toBeChecked();
+    });
+
+    it("shows that the first read is on its way", async () => {
+      const calls = deferred();
+      render(<AccountingCustomerImport provider="quickbooks" />);
+      fireEvent.click(screen.getByTestId("quickbooks-import-load"));
+      expect(await screen.findByTestId("quickbooks-import-loading")).toBeInTheDocument();
+      await calls[0]!.answer({ data: [] });
+      expect(screen.queryByTestId("quickbooks-import-loading")).toBeNull();
+      expect(screen.getByTestId("quickbooks-import-empty")).toBeInTheDocument();
+    });
+  });
+
   it("imports selected customers and surfaces the summary via runAction", async () => {
     fetchWithAuthMock
       .mockReturnValueOnce(
@@ -237,17 +341,15 @@ describe("AccountingCustomerImport", () => {
     });
   });
 
-  it("shows an error toast when loading fails", async () => {
+  it("offers no Retry for a read that would fail again, and says why it failed", async () => {
     fetchWithAuthMock.mockReturnValueOnce(
       jsonResponse({ error: "not connected" }, 404),
     );
     render(<AccountingCustomerImport provider="quickbooks" />);
     fireEvent.click(screen.getByTestId("quickbooks-import-load"));
-    await waitFor(() =>
-      expect(showToastMock).toHaveBeenCalledWith(
-        expect.objectContaining({ type: "error" }),
-      ),
-    );
+    expect(await screen.findByTestId("quickbooks-import-error")).toHaveTextContent("not connected");
+    expect(screen.queryByRole("button", { name: "Retry" })).toBeNull();
+    expect(screen.getByTestId("quickbooks-import-load")).toBeEnabled();
   });
 
   it("shows an ERROR toast and lists failures when every selected customer fails", async () => {

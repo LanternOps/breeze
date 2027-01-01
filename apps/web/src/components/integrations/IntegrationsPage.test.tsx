@@ -934,6 +934,20 @@ describe("IntegrationsPage — accounting provider cards (Xero W01)", () => {
     expect(window.location.hash).toBe("#stripe");
   });
 
+  // The lists inside a panel keep their search, order and page behind the key of the entry.
+  it.each([
+    ["#quickbooks&q=acme&page=2", "stub-quickbooks"],
+    ["#xero&q=acme", "stub-xero"],
+    ["#accounting&sort=name", "stub-quickbooks"],
+    ["#pax8&companies.q=acme", "stub-pax8"],
+  ])("opens the panel of %s, as the link without the state of its lists does", async (hash, panel) => {
+    providersBody = PROVIDERS_BOTH;
+    window.history.replaceState({}, "", `/integrations${hash}`);
+    render(<IntegrationsPage />);
+    expect(await screen.findByTestId(panel)).toBeTruthy();
+    expect(window.location.hash).toBe(hash);
+  });
+
   it("does not open an unconfigured provider's panel through its hash", async () => {
     window.history.replaceState({}, "", "/integrations#xero");
     render(<IntegrationsPage />);
