@@ -6,7 +6,9 @@
     "addPlaceholder": "Add a step",
     "add": "Add",
     "internalOnly": "Internal — never shown to the customer",
-    "detailPlaceholder": "Optional note for this step"
+    "detailPlaceholder": "Optional note for this step",
+    "start": "Add checklist",
+    "createTemplate": "Create a checklist template to reuse steps"
   },
   "actions": {
     "moveUp": "Move up",
