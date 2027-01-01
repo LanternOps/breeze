@@ -148,14 +148,18 @@ export default function OrgMlFeaturesCard({
             {def.rows.map((row) => (
               <div key={row.key} className="flex items-start justify-between gap-4 rounded-md border bg-muted/30 p-3">
                 <span>
-                  <span className="block text-sm font-medium">{row.label}</span>
-                  <span className="block text-xs text-muted-foreground">{row.description}</span>
+                  <label htmlFor={row.testId} className="block text-sm font-medium">{row.label}</label>
+                  <span id={`${row.testId}-help`} className="block text-xs text-muted-foreground">{row.description}</span>
                 </span>
                 <select
+                  id={row.testId}
+                  aria-describedby={`${row.testId}-help`}
                   data-testid={row.testId}
-                  className="rounded-md border bg-background px-2 py-1 text-sm"
+                  className="rounded-md border bg-background px-2 py-1 text-sm aria-disabled:cursor-not-allowed aria-disabled:opacity-50"
                   value={shownChoice(def.section, row.key)}
-                  disabled={busy || locked}
+                  disabled={locked}
+                  // While a choice is saved the list keeps the focus; `change` takes no second one.
+                  aria-disabled={busy || undefined}
                   onChange={(e) => void change(def.section, row.key, e.target.value as Choice)}
                 >
                   <option value="inherit">{inheritLabel(row.flag)}</option>

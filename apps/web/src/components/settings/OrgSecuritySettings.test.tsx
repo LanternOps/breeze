@@ -1,4 +1,5 @@
-import { fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { i18n } from '../../lib/i18n';
 
@@ -38,7 +39,7 @@ describe('OrgSecuritySettings: session timeout ceiling (#6111)', () => {
     expect(onSave).toHaveBeenCalledWith({ sessionTimeout: 720 });
   });
 
-  it('removes the stored timeout when the input is cleared, and never submits 0', () => {
+  it('removes the stored timeout when the input is cleared, and never submits 0', async () => {
     const onSave = vi.fn();
     const { container } = render(<OrgSecuritySettings orgId={PAGE_ORG} security={{ sessionTimeout: 30 }} onSave={onSave} />);
     const input = container.querySelector('input[type="number"][max="720"]') as HTMLInputElement;
@@ -46,6 +47,7 @@ describe('OrgSecuritySettings: session timeout ceiling (#6111)', () => {
       fireEvent.change(input, { target: { value } });
       fireEvent.click(screen.getByRole('button', { name: /^save security$/i }));
       expect(onSave).toHaveBeenLastCalledWith({ sessionTimeout: null });
+      await act(async () => {});
     }
   });
 });
@@ -58,14 +60,14 @@ describe('OrgSecuritySettings: saves only what was edited', () => {
   it('has nothing to save until a field is edited, then sends that field alone', async () => {
     const onSave = vi.fn(async () => true);
     const { rerender } = render(<OrgSecuritySettings orgId={PAGE_ORG} security={stored} onSave={onSave} />);
-    expect(button()).toBeDisabled();
+    expect(button()).toHaveAttribute('aria-disabled', 'true');
     fireEvent.change(field('12'), { target: { value: '16' } });
     // Another person stored this one since the page was opened.
     rerender(<OrgSecuritySettings orgId={PAGE_ORG} security={{ ...stored, maxSessions: 7 }} onSave={onSave} />);
     expect(field('7')).toBeInTheDocument();
     fireEvent.click(button());
     expect(onSave).toHaveBeenCalledWith({ minLength: 16 });
-    await waitFor(() => expect(button()).toBeDisabled());
+    await waitFor(() => expect(button()).toHaveAttribute('aria-disabled', 'true'));
   });
 
   it('shows a field that is not stored as the server applies it, and a locked one as the partner set it', () => {
@@ -123,7 +125,7 @@ describe('OrgSecuritySettings: saves only what was edited', () => {
     );
     fireEvent.click(button());
     expect(onSave).toHaveBeenCalledWith({ minLength: 16 });
-    await waitFor(() => expect(button()).toBeDisabled());
+    await waitFor(() => expect(button()).toHaveAttribute('aria-disabled', 'true'));
   });
 
   it('reports an edit and a save of the certificate policy apart from the rest of the card', async () => {
@@ -146,7 +148,7 @@ describe('OrgSecuritySettings: saves only what was edited', () => {
     fireEvent.click(button());
     fireEvent.change(field('4'), { target: { value: '9' } });
     finish(true);
-    await waitFor(() => expect(button()).toBeEnabled());
+    await waitFor(() => expect(button()).not.toHaveAttribute('aria-disabled'));
     fireEvent.click(button());
     expect(onSave).toHaveBeenLastCalledWith({ maxSessions: 9 });
   });
@@ -275,5 +277,64 @@ describe('OrgSecuritySettings: limits nobody set', () => {
     expect(onMtlsDirty).toHaveBeenLastCalledWith(true);
     fireEvent.change(policy, { target: { value: 'auto_reissue' } });
     expect(onMtlsDirty).toHaveBeenLastCalledWith(false);
+  });
+});
+
+describe('OrgSecuritySettings: with a screen reader and the keyboard', () => {
+  it('names every field by the label beside it, and keeps "Not set" as the sample text', () => {
+    render(<OrgSecuritySettings orgId={PAGE_ORG} security={{}} onSave={vi.fn()} />);
+    const limits = ['Minimum length', 'Expiration (days)', 'Timeout (minutes)', 'Max sessions'];
+    for (const name of limits) expect(screen.getByLabelText(name, { selector: 'input' })).toHaveAttribute('placeholder', 'Not set');
+    expect(screen.getAllByRole('spinbutton', { name: /./ }).map((el) => (el as HTMLInputElement).labels?.[0]?.textContent))
+      .toEqual([...limits, 'Lifetime (days)']);
+    for (const name of ['Complexity', 'When a certificate expires']) expect(screen.getByLabelText(name, { selector: 'select' })).toBeInTheDocument();
+    const allowlist = screen.getByLabelText('IP allowlist', { selector: 'textarea' });
+    expect(allowlist).toHaveAccessibleDescription(/Leave blank to allow all IPs/);
+  });
+
+  it('keeps the focus on Save while and after it saves, and sends nothing without an edit', async () => {
+    const user = userEvent.setup();
+    const onSave = vi.fn(async () => true);
+    render(<OrgSecuritySettings orgId={PAGE_ORG} security={{ minLength: 12 }} onSave={onSave} />);
+    const save = screen.getByRole('button', { name: /^save security$/i });
+    await user.tab();
+    expect(save).toHaveFocus();
+    await user.keyboard('{Enter}');
+    expect(onSave).not.toHaveBeenCalled();
+
+    await user.tab();
+    expect(screen.getByLabelText('Minimum length')).toHaveFocus();
+    await user.keyboard('4');
+    await user.tab({ shift: true });
+    await user.keyboard('{Enter}');
+    expect(onSave).toHaveBeenCalledTimes(1);
+    await waitFor(() => expect(save).toHaveAttribute('aria-disabled', 'true'));
+    expect(save).not.toHaveAttribute('disabled');
+    expect(save).toHaveFocus();
+  });
+
+  it('reads out how the save of the certificate policy ended, and sends a second press nowhere', async () => {
+    const user = userEvent.setup();
+    let answer!: (response: unknown) => void;
+    fetchMock.mockReset();
+    fetchMock.mockImplementation(() => new Promise((resolve) => { answer = resolve as typeof answer; }));
+    render(<OrgSecuritySettings orgId={PAGE_ORG} onSave={vi.fn()} />);
+    // Both are in the page before their text comes.
+    const alert = screen.getByRole('alert');
+    const status = screen.getByRole('status');
+    const save = screen.getByRole('button', { name: /save mtls/i });
+    save.focus();
+    await user.keyboard('{Enter}');
+    await user.keyboard('{Enter}');
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+    expect(save).not.toHaveAttribute('disabled');
+    answer({ ok: false, status: 400, json: async () => ({ error: 'nope' }) });
+    await waitFor(() => expect(alert).toHaveTextContent('nope'));
+    expect(save).toHaveFocus();
+    await user.keyboard('{Enter}');
+    answer({ ok: true, status: 200, json: async () => ({}) });
+    await waitFor(() => expect(status).toHaveTextContent('mTLS settings saved successfully.'));
+    expect(alert).toBeEmptyDOMElement();
+    expect(save).toHaveFocus();
   });
 });
