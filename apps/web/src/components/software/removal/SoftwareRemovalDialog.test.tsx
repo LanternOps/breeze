@@ -1,4 +1,4 @@
-import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import '@/lib/i18n';
 
@@ -14,8 +14,9 @@ const showToast = vi.hoisted(() => vi.fn());
 vi.mock('../../shared/Toast', () => ({ showToast: (a: unknown) => showToast(a) }));
 
 import { fetchWithAuth } from '../../../stores/auth';
-import { decodeListFilter, parseListHash } from '../../shared/list/useListHashState';
-import { readDrawerHash } from '../softwareDeviceList';
+import { useOrgStore } from '../../../stores/orgStore';
+import { decodeListFilter, parseListHash, writeListHash } from '../../shared/list/useListHashState';
+import { readDrawerHash, SOFTWARE_APP_DEVICES_HASH_PREFIX } from '../softwareDeviceList';
 import SoftwareRemovalDialog, { type SoftwareRemovalDialogProps } from './SoftwareRemovalDialog';
 
 import { CODE_A, CODE_B, listOffRefusal, managedRefusal, requiredRefusal, takeoverQuestion, vendorsQuestion } from '../titles/listAnswers.fixture';
@@ -744,6 +745,52 @@ describe('keep removing (#14640 W4b)', () => {
     fireEvent.click(confirm());
     await waitFor(() => expect(question()).toBeTruthy());
     view.rerender(<SoftwareRemovalDialog open title={{ name: 'Slack', vendor: null }} orgId={ORG_A} onClose={vi.fn()} />);
+    expect(question()).toBeNull();
+  });
+
+  it.each([
+    ['organization in the header', () => useOrgStore.setState({ currentOrgId: ORG_B } as never)],
+    ['filter of the devices', () => {
+      window.location.hash = writeListHash(window.location.hash, { ...parseListHash('', { hashPrefix: SOFTWARE_APP_DEVICES_HASH_PREFIX }), search: 'x' }, { hashPrefix: SOFTWARE_APP_DEVICES_HASH_PREFIX });
+      window.dispatchEvent(new Event('hashchange'));
+    }],
+  ])('another %s drops the question', async (_what, change) => {
+    useOrgStore.setState({ currentOrgId: ORG_A } as never);
+    fetchMock.mockResolvedValue(json(preview([org(ORG_A, 'Acme', range(1, 2), { keepRemovingCoverage: coverage() })])));
+    renderDialog();
+    fireEvent.click(await screen.findByTestId('software-removal-keep-removing'));
+    fetchMock.mockResolvedValueOnce(json(takeoverQuestion(), 409));
+    fireEvent.click(confirm());
+    await waitFor(() => expect(question()).toBeTruthy());
+    act(() => change());
+    expect(question()).toBeNull();
+    expect(removeCalls()).toHaveLength(1);
+  });
+
+  it('a question that comes after the dialog was closed says that nothing was removed either', async () => {
+    useOrgStore.setState({ currentOrgId: ORG_A, organizations: [{ id: ORG_A, name: 'Acme' }] } as never);
+    fetchMock.mockResolvedValueOnce(json(preview([org(ORG_A, 'Acme', range(1, 2), { keepRemovingCoverage: coverage() })])));
+    const props = { title: { name: 'Zoom', vendor: null }, orgId: ORG_A, onClose: vi.fn() };
+    const view = render(<SoftwareRemovalDialog open {...props} />);
+    fireEvent.click(await screen.findByTestId('software-removal-keep-removing'));
+    let answer!: (r: Response) => void;
+    fetchMock.mockReturnValueOnce(new Promise<Response>((resolve) => { answer = resolve; }));
+    fireEvent.click(confirm());
+    view.rerender(<SoftwareRemovalDialog open={false} {...props} />);
+    await act(async () => answer(json(takeoverQuestion(), 409)));
+    await waitFor(() => expect(showToast.mock.calls).toEqual([[{
+      type: 'warning',
+      message: '"Zoom" was not removed in Acme, and nothing was saved: Breeze has a question first. Remove it from devices there again to see it.',
+    }]]));
+  });
+
+  it('a removal without keep removing is never asked about', async () => {
+    fetchMock.mockResolvedValueOnce(json(preview([org(ORG_A, 'Acme', range(1, 2), { keepRemovingCoverage: coverage() })])));
+    renderDialog();
+    await screen.findByTestId('software-removal-keep-removing');
+    fetchMock.mockResolvedValueOnce(json(takeoverQuestion(), 409));
+    fireEvent.click(confirm());
+    await waitFor(() => expect(showToast).toHaveBeenCalledWith(expect.objectContaining({ type: 'error' })));
     expect(question()).toBeNull();
   });
 

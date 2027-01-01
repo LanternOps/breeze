@@ -230,6 +230,7 @@ export function useTitleRemovalActions(ctx: SoftwareTitleActionContext): {
     // A question opens over this confirm: its Cancel comes back to the chosen titles.
     await startKeep({
       action: 'keep',
+      askable: true,
       titles,
       orgId: target,
       confirmLabel: t('software.titleRemoval.keepRemoving'),
@@ -259,7 +260,11 @@ export function useTitleRemovalActions(ctx: SoftwareTitleActionContext): {
       {pendingKeep && (
         <ConfirmDialog
           open
-          onClose={() => setPendingKeep(null)}
+          onClose={() => {
+            setPendingKeep(null);
+            // Closed while its request runs: a question does not come back over the page.
+            if (submitting) dropQuestion();
+          }}
           onConfirm={() => void confirmKeep()}
           title={
             pendingKeep.titles.length === 1

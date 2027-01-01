@@ -314,11 +314,20 @@ export function usePolicyListTitleActions(ctx: SoftwareTitleActionContext): {
     [t, siteId],
   );
 
+  const deniesSent = useRef(new Set<string>());
   /** A Deny, which the server may ask about first. What it sends is fixed here: one title by the row route, or `bulk`. */
   const deny = useCallback(
-    (titles: SoftwareTitleKey[], where: WrittenIn, bulk: boolean, onAnswer?: () => void) =>
-      startDeny({
+    async (titles: SoftwareTitleKey[], where: WrittenIn, bulk: boolean, onAnswer?: () => void) => {
+      // A second press on the same titles before the first answer: that answer speaks for both.
+      const sent = JSON.stringify([where.orgId, titles]);
+      if (deniesSent.current.has(sent)) {
+        onAnswer?.();
+        return;
+      }
+      deniesSent.current.add(sent);
+      await startDeny({
         action: 'deny',
+        askable: true,
         titles,
         orgId: where.orgId,
         confirmLabel: t('software.softwareInventory.deny'),
@@ -327,7 +336,11 @@ export function usePolicyListTitleActions(ctx: SoftwareTitleActionContext): {
           : writeDefaultList('deny', titles[0]!, where, t, confirm),
         onSaved: refresh,
         onFailed: (err) => toastUnlessToasted(err, failedText('deny', t)),
-      }, onAnswer),
+      }, () => {
+        deniesSent.current.delete(sent);
+        onAnswer?.();
+      });
+    },
     [t, refresh, startDeny],
   );
 
@@ -418,6 +431,8 @@ export function usePolicyListTitleActions(ctx: SoftwareTitleActionContext): {
   const close = () => {
     resolveSeq.current += 1;
     setPending(null);
+    // Closed while its request runs: a question does not come back over the page.
+    if (submitting) dropQuestion();
   };
 
   const confirm = async () => {

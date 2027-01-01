@@ -1524,6 +1524,94 @@ describe('the questions of a Deny', () => {
     })]]);
   });
 
+  it('the other order works too: first the takeover, then the other vendors', async () => {
+    const h = mountHarness(ctx({ orgId: ORG_A }));
+    fetchMock.mockResolvedValueOnce(json(takeoverQuestion(CODE_A), 409));
+    await deny(h, ZOOM);
+    fetchMock.mockResolvedValueOnce(json(vendorsQuestion(CODE_B), 409));
+    yes();
+    await waitFor(() => expect(question()).toHaveTextContent('from Zoom Video'));
+    fetchMock.mockResolvedValueOnce(json({ success: true }));
+    yes();
+    await waitFor(() => expect(question()).toBeNull());
+    expect(sent(2).confirm).toEqual({ takeover: CODE_A, otherVendors: CODE_B });
+  });
+
+  it('the second half of a double click neither answers nor closes a question that has just appeared', async () => {
+    const h = mountHarness(ctx({ orgId: ORG_A }));
+    fetchMock.mockResolvedValueOnce(json(takeoverQuestion(CODE_A), 409));
+    // No guard is left over from the dialog of another test.
+    fireEvent.mouseDown(document.body, { detail: 1 });
+    await deny(h, ZOOM);
+    fireEvent.click(screen.getByRole('dialog').parentElement!, { detail: 2 });
+    fireEvent.click(screen.getByTestId('software-list-question-confirm'), { detail: 2 });
+    expect(question()).toBeTruthy();
+    expect(writes()).toHaveLength(1);
+    fetchMock.mockResolvedValueOnce(json(takeoverQuestion(CODE_B, { gainedDeviceCount: 99 }), 409));
+    fireEvent.click(screen.getByTestId('software-list-question-confirm'), { detail: 1 });
+    // The answer takes longer than a dialog allows for a close that a click caused.
+    const now = Date.now();
+    const clock = vi.spyOn(Date, 'now').mockReturnValue(now + 400);
+    try {
+      await waitFor(() => expect(question()).toHaveTextContent('99 more devices'));
+      fireEvent.click(screen.getByTestId('software-list-question-confirm'), { detail: 2 });
+      expect(writes()).toHaveLength(2);
+    } finally {
+      clock.mockRestore();
+    }
+  });
+
+  it('a second press on Deny while the first is on its way sends nothing more', async () => {
+    const h = mountHarness(ctx({ orgId: ORG_A }));
+    let answer!: (r: Response) => void;
+    fetchMock.mockReturnValueOnce(new Promise<Response>((resolve) => { answer = resolve; }));
+    await act(async () => {
+      const first = h.action('deny').run(rowIds(ZOOM, SLACK));
+      await h.action('deny').run(rowIds(ZOOM, SLACK));
+      answer(json(takeoverQuestion(), 409));
+      await first;
+    });
+    expect(writes()).toHaveLength(1);
+    expect(question()).toBeTruthy();
+    expect(showToastMock).not.toHaveBeenCalled();
+    // Afterwards the same titles can be denied again.
+    fireEvent.click(screen.getByRole('button', { name: 'Cancel' }));
+    fetchMock.mockResolvedValueOnce(json(bulkResult()));
+    await deny(h, ZOOM, SLACK);
+    expect(writes()).toHaveLength(2);
+  });
+
+  it.each([
+    ['it is saved', { success: true }, 200, { type: 'success', message: '"Zoom" added to blocklist' }],
+    ['another question comes', takeoverQuestion(CODE_B), 409, expect.objectContaining({ type: 'warning', message: expect.stringContaining('Nothing was saved for "Zoom" in First Org') })],
+  ])('the page moves on while the yes is on its way: %s', async (_what, body, status, toast) => {
+    const h = mountHarness(ctx({ orgId: ORG_A }));
+    fetchMock.mockResolvedValueOnce(json(takeoverQuestion(), 409));
+    await deny(h, ZOOM);
+    let answer!: (r: Response) => void;
+    fetchMock.mockReturnValueOnce(new Promise<Response>((resolve) => { answer = resolve; }));
+    yes();
+    h.rerender(ctx({ orgId: ORG_A, siteId: 'site-2' }));
+    expect(question()).toBeNull();
+    await act(async () => answer(json(body, status)));
+    await waitFor(() => expect(showToastMock.mock.calls).toEqual([[toast]]));
+    expect(question()).toBeNull();
+  });
+
+  it('the confirm of all matching closed while its request runs: the question does not come back over the page', async () => {
+    const h = mountHarness(ctx({ orgId: ORG_A }));
+    fetchMock.mockResolvedValueOnce(json(resolution()));
+    await act(() => h.action('deny').run({ mode: 'matching', query: matchingQuery(), excluded: [] }));
+    let answer!: (r: Response) => void;
+    fetchMock.mockReturnValueOnce(new Promise<Response>((resolve) => { answer = resolve; }));
+    fireEvent.click(await screen.findByTestId('software-titles-bulk-confirm-submit'));
+    fireEvent.keyDown(screen.getByRole('dialog'), { key: 'Escape' });
+    await act(async () => answer(json(takeoverQuestion(), 409)));
+    await waitFor(() => expect(showToastMock).toHaveBeenCalledTimes(1));
+    expect(showToastMock.mock.calls[0]![0]).toMatchObject({ type: 'warning', message: expect.stringContaining('Nothing was saved for 2 applications in First Org') });
+    expect(question()).toBeNull();
+  });
+
   it('Cancel sends nothing', async () => {
     const c = ctx({ orgId: ORG_A });
     const h = mountHarness(c);
@@ -1580,6 +1668,8 @@ describe('the questions of a Deny', () => {
   it.each([
     ['no facts', { ...takeoverQuestion(), takeover: undefined }],
     ['facts without the rules that remove', { ...takeoverQuestion(), takeover: { ...takeoverQuestion().takeover, removing: undefined } }],
+    ['a rule without its wait', { ...takeoverQuestion(), takeover: { ...takeoverQuestion().takeover, removing: { count: 1, rules: [{ name: 'A', vendor: null }] } } }],
+    ['a policy without its devices', { ...takeoverQuestion(), takeover: { ...takeoverQuestion().takeover, displaced: [null] } }],
     ['no code', { ...takeoverQuestion(), confirmCode: undefined }],
     ['no titles', vendorsQuestion(CODE_A, [])],
   ])('a question that cannot be shown in full is not asked: %s', async (_what, body) => {
@@ -1602,6 +1692,7 @@ describe('the questions of a Deny', () => {
       'Nothing was saved. Breeze installs this application through a configuration policy. Change it under Configuration Policies first, then try again.'],
     ['servers still being updated', notReadyRefusal, 'Nothing was saved. Some servers are still being updated. Try again in a few minutes.'],
     ['a list that would not apply', wouldNotApplyRefusal, expect.stringContaining('"Baseline" in Configuration Policies')],
+    ['an answer that cannot be stored', { error: 'x', code: 'SOFTWARE_ANSWER_NOT_STORABLE' }, 'This version cannot store this answer yet. Nothing was saved.'],
     ['an unknown code', { error: 'The list is being repaired.', code: 'SOMETHING_NEW' }, 'The list is being repaired.'],
   ])('a refusal says what it is about and where to change it: %s', async (_what, body, message) => {
     for (const rows of [[ZOOM], [ZOOM, SLACK]]) {

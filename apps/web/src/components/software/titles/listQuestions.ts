@@ -19,14 +19,18 @@ export type ListQuestion =
   | { kind: 'otherVendors'; confirmCode: string; titles: SoftwareTitleKey[] };
 
 type Fields = Record<string, unknown>;
+const numbers = (fields: Fields, ...keys: string[]) => keys.every((key) => typeof fields[key] === 'number');
+const everyEntry = (list: unknown, holds: (entry: Fields) => boolean) =>
+  Array.isArray(list) && list.every((entry) => { const fields = fieldsOf(entry); return fields !== null && holds(fields); });
 const fieldsOf = (value: unknown): Fields | null => (value && typeof value === 'object' ? (value as Fields) : null);
 
 function readTakeover(value: unknown): SoftwareListTakeover | null {
   const facts = fieldsOf(value);
   const removing = fieldsOf(facts?.removing);
   const complete = facts && removing
-    && Array.isArray(facts.displaced) && typeof facts.gainedDeviceCount === 'number' && typeof facts.storedRuleCount === 'number'
-    && typeof facts.futureDevices === 'boolean' && typeof removing.count === 'number' && Array.isArray(removing.rules);
+    && numbers(facts, 'gainedDeviceCount', 'storedRuleCount') && typeof facts.futureDevices === 'boolean'
+    && everyEntry(facts.displaced, (policy) => numbers(policy, 'deviceCount'))
+    && numbers(removing, 'count') && everyEntry(removing.rules, (rule) => typeof rule.name === 'string' && numbers(rule, 'waitHours'));
   return complete ? (value as SoftwareListTakeover) : null;
 }
 

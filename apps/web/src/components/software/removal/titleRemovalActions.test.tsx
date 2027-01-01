@@ -489,9 +489,35 @@ describe('the questions of Keep removing', () => {
     expect(fetchMock).toHaveBeenCalledTimes(1);
   });
 
-  it('another organization drops the question', async () => {
+  it.each([
+    ['organization', (h: Awaited<ReturnType<typeof keep>>) => h.rerender(ctx({ orgId: 'org-2' }))],
+    ['site', (h: Awaited<ReturnType<typeof keep>>) => h.rerender(ctx({ siteId: 'site-2' }))],
+    ['filter', () => { window.location.hash = '#inventory&q=other'; window.dispatchEvent(new Event('hashchange')); }],
+  ])('another %s drops the question', async (_what, change) => {
+    window.history.replaceState(null, '', '/software-inventory');
     const h = await keep(ctx(), takeoverQuestion());
-    h.rerender(ctx({ orgId: 'org-2' }));
+    act(() => change(h));
+    expect(question()).toBeNull();
+  });
+
+  it('Escape on the question closes only the question', async () => {
+    await keep(ctx(), takeoverQuestion());
+    fireEvent.keyDown(screen.getByTestId('software-list-question').closest('[role="dialog"]')!, { key: 'Escape' });
+    expect(question()).toBeNull();
+    expect(keepDialog()).toBeTruthy();
+  });
+
+  it('closed while its request runs, the question is not put over the page', async () => {
+    let actions: ReturnType<typeof useTitleRemovalActions>['actions'] = [];
+    render(<Harness c={ctx()} onActions={(a) => { actions = a; }} />);
+    await act(async () => { await actions.find((a) => a.id === 'keep-removing')!.run({ mode: 'ids', ids: [titleRowId(row())], facts: [] }); });
+    let answer!: (r: Response) => void;
+    fetchMock.mockReturnValueOnce(new Promise<Response>((resolve) => { answer = resolve; }));
+    fireEvent.click(screen.getByTestId('software-keep-removing-confirm-submit'));
+    fireEvent.keyDown(screen.getByRole('dialog'), { key: 'Escape' });
+    await act(async () => answer(json(takeoverQuestion(), 409)));
+    await waitFor(() => expect(showToastMock).toHaveBeenCalledTimes(1));
+    expect(showToastMock.mock.calls[0]![0]).toMatchObject({ type: 'warning', message: expect.stringContaining('Choose Keep removing there again') });
     expect(question()).toBeNull();
   });
 

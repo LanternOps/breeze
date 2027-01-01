@@ -40,10 +40,12 @@ import { replaceUrl } from '@/lib/replaceUrl';
 import { formatNumber } from '@/lib/i18n/format';
 import { usePermissions } from '@/lib/permissions';
 import { fetchWithAuth } from '../../../stores/auth';
+import { useOrgStore } from '../../../stores/orgStore';
 import { ConfirmDialog } from '../../shared/ConfirmDialog';
+import { useListSetChange } from '../../shared/list/useListSetChange';
 import { showToast } from '../../shared/Toast';
 import { TypedCountConfirm, typedCountMatches } from '../../shared/TypedCountConfirm';
-import { removalProgressHash } from '../softwareDeviceList';
+import { removalProgressHash, SOFTWARE_APP_DEVICES_HASH_PREFIX } from '../softwareDeviceList';
 import { useListQuestion } from '../titles/ListTakeoverDialog';
 import { confirmField, isListQuestion, listRefusalMessage } from '../titles/listQuestions';
 import { keepRemovingState, showKeepRemovingOn } from './keepRemovingResult';
@@ -182,8 +184,11 @@ export default function SoftwareRemovalDialog({ open, title, orgId, selection, s
 
   // A count typed for one preview never arms the button for another.
   const selectionKey = selection ? selection.deviceIds.join(',') : '';
-  // Keep removing may come back with a question; it belongs to this title, scope and selection.
-  const { start, element: questionDialog } = useListQuestion(JSON.stringify([open, name, vendor, orgId, siteId, selectionKey]));
+  // Keep removing may come back with a question; it belongs to this title, scope and selection,
+  // and goes away with another organization in the header or another filter of the devices.
+  const shownOrg = useOrgStore((s) => s.currentOrgId);
+  const { start, drop, element: questionDialog } = useListQuestion(JSON.stringify([open, name, vendor, orgId, siteId, selectionKey, shownOrg]));
+  useListSetChange(drop, { hashPrefix: SOFTWARE_APP_DEVICES_HASH_PREFIX });
   useEffect(() => {
     setTypedCount('');
     setKeepRemoving(false);
@@ -280,8 +285,12 @@ export default function SoftwareRemovalDialog({ open, title, orgId, selection, s
     };
     await start({
       action: 'keep',
+      askable: keepPosted,
+      lateMessage: t('policies:software.softwareInventory.listQuestion.lateRemoval', {
+        name, organization: plan.orgs[0]?.orgName ?? '',
+      }),
       titles: [{ name, vendor }],
-      // Keep removing is posted only with one organization; without it there is no question.
+      // Only keep removing is asked about, and it needs one organization.
       orgId: orgId ?? '',
       confirmLabel: t('policies:software.removal.confirm', { count: deviceIds.length }),
       also: t('policies:software.softwareInventory.listQuestion.alsoRemoves', {

@@ -107,6 +107,19 @@ describe('ListTakeoverDialog', () => {
     expect(body()).toHaveTextContent('This also denies and keeps removing:');
   });
 
+  it('"keep removing" says that the chosen titles are uninstalled too, before the rules of the list', () => {
+    const { unmount } = show({}, { action: 'keep' });
+    const text = body().textContent ?? '';
+    expect(text).toContain('"Zoom" is then also uninstalled wherever the list applies.');
+    expect(text.indexOf('is then also uninstalled')).toBeLessThan(text.indexOf('Example Toolbar'));
+    unmount();
+    const many = show({}, { action: 'keep', titles: [ZOOM, { name: 'Slack', vendor: null }] });
+    expect(body()).toHaveTextContent('The 2 applications are then also uninstalled wherever the list applies.');
+    many.unmount();
+    show();
+    expect(body()).not.toHaveTextContent('then also uninstalled');
+  });
+
   it('puts no list inside a paragraph', () => {
     show();
     expect(body().querySelector('p ul, p ol, p div')).toBeNull();
