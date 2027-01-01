@@ -74,6 +74,7 @@ vi.mock('../db', () => {
   };
 });
 
+import { emailTemplateFieldDefaults } from '@breeze/shared';
 import { handleTicketEvent } from './ticketNotifyWorker';
 import { APPROVAL_NOTIFY_COOLDOWN_SECONDS } from './ticketApprovalNotify';
 
@@ -400,6 +401,20 @@ describe('ticket.approval_requested: an approver without a portal login', () => 
     } } } });
     await handleTicketEvent(requested());
     expect(approverMail().html).toMatch(/Own words\.[\s\S]*Call 555 0100[\s\S]*Kind regards/);
+  });
+
+  it('a saved copy of the default text loses its sign-in sentence, and only for those without a login', async () => {
+    const html = emailTemplateFieldDefaults('ticket_approval_requested_approver').html.replace('more work', 'extra work');
+    const partnerSettings = { emailTemplates: { ticket_approval_requested_approver: { subject: null, heading: null, buttonLabel: null, html } } };
+    seed({ logins: [], branding: support, partnerSettings });
+    await handleTicketEvent(requested());
+    expect(approverMail().html).toContain('extra work');
+    expect(approverMail().html).not.toMatch(/sign in/i);
+    expect(approverMail().html).toContain('Please decide by Dec 4, 2026');
+    h.sendEmail.mockClear();
+    seed({ branding: support, partnerSettings });
+    await handleTicketEvent(requested());
+    expect(approverMail().html).toContain('Sign in to the portal to approve or deny.');
   });
 
   it('escapes what staff typed as the support contact', async () => {

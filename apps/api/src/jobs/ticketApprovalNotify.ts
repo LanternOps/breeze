@@ -25,7 +25,7 @@
  * APPROVER WITHOUT A PORTAL LOGIN: approvers are billing contacts, and many
  * never got a login. They get no button and no request to sign in, but whom to
  * call or write to; staff record the decision on their behalf. The mail does
- * not offer a reply: it carries no Reply-To, and inbound mail only adds a reply
+ * not offer a reply: this sender sets no ticket Reply-To, and inbound mail only adds a reply
  * to a ticket for its requester or an earlier participant (threadMatcher.ts).
  *
  * THROTTLE. Approver/notify emails for a request are claimed with Redis
@@ -41,12 +41,12 @@
  * sent; staff get an in-app notice to record the decision on the customer's
  * behalf. A missing branding row is fail-open, like the portal gate (#2345).
  */
-import { and, eq, inArray, sql } from 'drizzle-orm';
+import { and, eq, inArray, isNotNull, isNull, or, sql } from 'drizzle-orm';
 import { customerTicketNumber, formatMoney, type EmailTemplateId } from '@breeze/shared';
 import { db } from '../db';
-import { organizations, partners, portalBranding, portalUsers, ticketApprovalRequests, tickets, type TicketApprovalRequest } from '../db/schema';
+import { organizations, partners, portalBranding, portalUserIdentities, portalUsers, ticketApprovalRequests, tickets, type TicketApprovalRequest } from '../db/schema';
 import { escapeHtml, renderParagraph } from '../services/emailLayout';
-import { partnerEmailCustomFromSettings, renderPartnerEmail } from '../services/emailTemplates/renderPartnerEmail';
+import { partnerEmailCustomFromSettings, renderPartnerEmail, type PartnerEmailCustom } from '../services/emailTemplates/renderPartnerEmail';
 import { resolvePartnerSupportContact } from '../services/partnerSupportContact';
 import { portalBase } from '../services/portalUrl';
 import { resolveOrgTimezone } from '../services/portal/timezone';
@@ -187,13 +187,20 @@ async function loadPortalSettings(orgId: string): Promise<PortalSettings> {
   };
 }
 
-/** Which of `emails` (normalized) can sign in to this org's portal: an active login with browser access. */
+/**
+ * Which of `emails` (normalized) can sign in to this org's portal: an active
+ * login with browser access, and a password or a linked identity that is not
+ * disabled. Old inbound mail left active logins that have neither.
+ */
 async function emailsWithPortalLogin(orgId: string, emails: string[]): Promise<Set<string>> {
   if (emails.length === 0) return new Set();
   const email = sql<string>`lower(trim(${portalUsers.email}))`;
-  const rows = await db.select({ email }).from(portalUsers).where(and(
+  const rows = await db.select({ email }).from(portalUsers).leftJoin(portalUserIdentities, and(
+    eq(portalUserIdentities.portalUserId, portalUsers.id), isNull(portalUserIdentities.disabledAt),
+  )).where(and(
     eq(portalUsers.orgId, orgId), inArray(email, emails),
     eq(portalUsers.status, 'active'), eq(portalUsers.browserAccess, 'granted'),
+    or(isNotNull(portalUsers.passwordHash), isNotNull(portalUserIdentities.id)),
   ));
   return new Set(rows.map((r) => r.email));
 }
@@ -251,9 +258,15 @@ function noLoginHint(ctx: LoadedContext, portal: PortalSettings, partner: { name
     + `and the ticket number ${ctx.customerLabel}, and someone will record your decision.`;
 }
 
+/** A saved text is usually an edited copy of the default: drop the default's sign-in sentence from it. */
+function withoutSignIn(settings: unknown): PartnerEmailCustom | null {
+  const custom = partnerEmailCustomFromSettings(settings, 'ticket_approval_requested_approver');
+  return custom && { ...custom, html: custom.html?.replace(/Sign in to the portal to approve or deny\.\s*/g, '') ?? null };
+}
+
 function composeMail(
   id: EmailTemplateId, ctx: LoadedContext, partner: { name: string; settings: unknown },
-  extraVars: Record<string, string>, ctaUrl?: string, layout: { variant?: string; bodyBeforeCta?: string } = {},
+  extraVars: Record<string, string>, ctaUrl?: string, layout: { variant?: string; bodyBeforeCta?: string; custom?: PartnerEmailCustom | null } = {},
 ): Omit<ApprovalMail, 'to'> {
   const rendered = renderPartnerEmail({
     id,
@@ -319,7 +332,8 @@ export async function collectApprovalRequested(event: RequestedEvent): Promise<A
     // No button, but a saved text that prints {{portal_url}} keeps its address.
     ...mailTo(req.approverEmails.filter((e) => !logins.has(e)),
       composeMail('ticket_approval_requested_approver', ctx, partner, { ...approverVars, portal_url: link ?? '' }, undefined,
-        { variant: 'no_login', bodyBeforeCta: renderParagraph(escapeHtml(noLoginHint(ctx, portal, partner))) })),
+        { variant: 'no_login', custom: withoutSignIn(partner.settings),
+          bodyBeforeCta: renderParagraph(escapeHtml(noLoginHint(ctx, portal, partner))) })),
     ...mailTo(req.notifyEmails.filter((e) => !req.approverEmails.includes(e)),
       composeMail('ticket_approval_requested_notify', ctx, partner, summary, link)),
   ];
