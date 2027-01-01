@@ -4475,6 +4475,14 @@
       "tagsPlaceholder": "Virgülle ayrılmış",
       "notes": "Notlar",
       "purchaseDate": "Satın alma tarihi"
+    },
+    "created": {
+      "title": "{{name}} oluşturuldu.",
+      "duplicate": "Bu kuruluştaki başka bir varlık zaten bu seri numarasına sahip.",
+      "duplicateNamed": "Başka bir varlık zaten bu seri numarasına sahip:",
+      "open": "Aç",
+      "openFailed": "{{name}} açılamadı. Tekrar deneyin.",
+      "unknown": "Yanıt gelmedi; {{name}} oluşturulmuş da olabilir, olmamış da. Yeniden Oluştur'u seçmeden önce listede arayın."
     }
   },
   "addNetworkAssetModal": {

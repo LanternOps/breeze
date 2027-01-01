@@ -4475,6 +4475,14 @@
       "tagsPlaceholder": "Comma-separated",
       "notes": "Notes",
       "purchaseDate": "Purchase date"
+    },
+    "created": {
+      "title": "{{name}} was created.",
+      "duplicate": "Another asset in this organization already has this serial number.",
+      "duplicateNamed": "Another asset already has this serial number:",
+      "open": "Open it",
+      "openFailed": "{{name}} could not be opened. Try again.",
+      "unknown": "No answer came back, so {{name}} may have been created or not. Look for it in the list before you choose Create again."
     }
   },
   "addNetworkAssetModal": {

@@ -4475,6 +4475,14 @@
       "tagsPlaceholder": "Durch Kommas getrennt",
       "notes": "Notizen",
       "purchaseDate": "Kaufdatum"
+    },
+    "created": {
+      "title": "{{name}} wurde angelegt.",
+      "duplicate": "Ein anderes Asset in dieser Organisation hat diese Seriennummer bereits.",
+      "duplicateNamed": "Ein anderes Asset hat diese Seriennummer bereits:",
+      "open": "Öffnen",
+      "openFailed": "{{name}} konnte nicht geöffnet werden. Versuchen Sie es noch einmal.",
+      "unknown": "Es kam keine Antwort. {{name}} wurde vielleicht angelegt, vielleicht nicht. Sehen Sie in der Liste nach, bevor Sie noch einmal auf „Erstellen“ klicken."
     }
   },
   "addNetworkAssetModal": {

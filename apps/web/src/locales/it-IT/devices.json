@@ -4475,6 +4475,14 @@
       "tagsPlaceholder": "Separati da virgole",
       "notes": "Note",
       "purchaseDate": "Data di acquisto"
+    },
+    "created": {
+      "title": "La risorsa {{name}} è stata creata.",
+      "duplicate": "Un'altra risorsa di questa organizzazione ha già questo numero di serie.",
+      "duplicateNamed": "Un'altra risorsa ha già questo numero di serie:",
+      "open": "Aprila",
+      "openFailed": "Impossibile aprire {{name}}. Riprova.",
+      "unknown": "Non è arrivata alcuna risposta: {{name}} potrebbe essere stata creata oppure no. Cercala nell'elenco prima di scegliere di nuovo Crea."
     }
   },
   "addNetworkAssetModal": {

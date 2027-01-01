@@ -207,7 +207,11 @@ On the **Devices & Assets** page, open the **Add** menu at the top and choose **
 - **Assigned to** — an organization contact (not a Breeze technician login) responsible for the asset.
 - **Tags** and **notes**.
 
-Serial numbers are not required to be unique — the same manufacturer's serial format can legitimately repeat across vendors. If you enter a serial that already exists in the organization, the asset is saved and the form stays open with a warning. Close it with **Cancel**; choosing **Create** again adds a second asset.
+Serial numbers are not required to be unique — the same manufacturer's serial format can legitimately repeat across vendors. If you enter a serial that another manual asset in the organization has already, the asset is still created. The window then says so and names the other asset, with a link to it, when you have access to its site. Choose **Open it** to edit the asset you just made, or **Close**.
+
+If no answer comes back after **Create**, for example because the connection dropped, the window says that the asset may or may not have been created. Look for it in the list before you choose **Create** again.
+
+Tags are stored in lowercase, as on the page of a device, so "VIP" and "vip" are one tag. Tags an asset already has are left as they are.
 
 ### Editing, linking, and deleting
 

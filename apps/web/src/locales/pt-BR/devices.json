@@ -4475,6 +4475,14 @@
       "tagsPlaceholder": "Separadas por vírgula",
       "notes": "Notas",
       "purchaseDate": "Data de compra"
+    },
+    "created": {
+      "title": "{{name}} foi criado.",
+      "duplicate": "Outro ativo desta organização já tem este número de série.",
+      "duplicateNamed": "Outro ativo já tem este número de série:",
+      "open": "Abrir",
+      "openFailed": "Não foi possível abrir {{name}}. Tente novamente.",
+      "unknown": "Nenhuma resposta chegou: {{name}} pode ter sido criado ou não. Procure-o na lista antes de escolher Criar novamente."
     }
   },
   "addNetworkAssetModal": {
