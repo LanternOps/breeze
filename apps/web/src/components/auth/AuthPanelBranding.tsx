@@ -86,7 +86,8 @@ export default function AuthPanelBranding({
 
       <div className="space-y-10">
         <div>
-          <h2 className="text-2xl font-bold leading-snug tracking-tight lg:text-3xl">
+          {/* Not a heading: it stands before the h1 of the page. */}
+          <p className="text-2xl font-bold leading-snug tracking-tight lg:text-3xl">
             {branding?.headline ?? (
               <>
                 {t('branding.headlineLine1', { defaultValue: 'Effortless endpoint' })}
@@ -94,7 +95,7 @@ export default function AuthPanelBranding({
                 {t('branding.headlineLine2', { defaultValue: 'management' })}
               </>
             )}
-          </h2>
+          </p>
           {!branding && (
             <p className="mt-3 text-sm leading-relaxed text-white/70">{tagline}</p>
           )}

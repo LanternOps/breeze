@@ -193,7 +193,11 @@ export default function ConnectSsoLoginPage() {
   };
 
   if (checking) {
-    return <div data-testid="connect-sso-checking" className="u-min-h-px-160" />;
+    return (
+      <div data-testid="connect-sso-checking" className="u-min-h-px-160">
+        <h1 className="sr-only">{t('connectSso.submit', { defaultValue: 'Connect and sign in' })}</h1>
+      </div>
+    );
   }
 
   if (unavailable) {
@@ -259,7 +263,10 @@ export default function ConnectSsoLoginPage() {
           loading={loading}
           mfaMethod={mfaMethod}
           methods={mfaChallenge?.methods}
-          onMethodChange={setMfaMethod}
+          onMethodChange={(method) => {
+            setMfaMethod(method);
+            setError(undefined);
+          }}
           passkeyAvailable={mfaChallenge?.allowedMethods.passkey}
           phoneLast4={mfaChallenge?.phoneLast4 ?? undefined}
           onSendSmsCode={handleSendSmsCode}
@@ -329,9 +336,10 @@ export default function ConnectSsoLoginPage() {
         )}
         <button
           type="submit"
-          disabled={loading || !password}
+          disabled={!password}
+          aria-disabled={loading || undefined}
           data-testid="connect-sso-submit"
-          className="w-full rounded-md bg-primary px-4 py-2 text-sm font-medium text-primary-foreground hover:bg-primary/90 disabled:opacity-50"
+          className="w-full rounded-md bg-primary px-4 py-2 text-sm font-medium text-primary-foreground hover:bg-primary/90 disabled:opacity-50 aria-disabled:cursor-not-allowed aria-disabled:opacity-50"
         >
           {loading
             ? t('connectSso.connecting', { defaultValue: 'Connecting…' })

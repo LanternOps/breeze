@@ -1,4 +1,4 @@
-import { readdirSync, readFileSync, statSync } from 'node:fs';
+import { existsSync, readdirSync, readFileSync, statSync } from 'node:fs';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 
@@ -40,5 +40,19 @@ describe('the layouts of the sign-in and set-up pages', () => {
     }).map((page) => page.match(/titleKey="([^"]+)"/)![1]).sort();
     expect(own).toEqual(withHeading);
     expect(withHeading).toHaveLength(2);
+  });
+});
+
+describe('Layout.astro', () => {
+  const withOwnMain = () => pagesOf('Layout ').filter((page) => {
+    const islands = [...page.matchAll(/import \w+ from '[./]*(components\/[^']+)'/g)].map((m) => join(src, `${m[1]}.tsx`));
+    return /<main\b/.test(page) || islands.some((path) => existsSync(path) && /<main\b/.test(readFileSync(path, 'utf8')));
+  }).map((page) => page.match(/titleKey="([^"]+)"/)![1]).sort();
+
+  it('puts the page into one main part, but for a page that draws its own', () => {
+    expect(markup('Layout.astro')).toMatch(/\{ownMain \? <slot \/> : <main><slot \/><\/main>\}/);
+    const own = [...layout('Layout.astro').match(/OWN_MAIN = new Set\(\[([^\]]*)\]\)/)![1].matchAll(/'([^']+)'/g)].map((m) => m[1]).sort();
+    expect(own).toEqual(withOwnMain());
+    expect(own).toEqual(['titles.remoteDesktopDevice']);
   });
 });
