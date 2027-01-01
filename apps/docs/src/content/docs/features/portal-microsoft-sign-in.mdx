@@ -17,17 +17,19 @@ Sign in with Microsoft lets people in a customer organization reach the [Custome
 
 Microsoft sign-in works for an organization only after its Microsoft tenant is **proven**. In **Organizations → [organization] → Settings → Customer Portal → Sign-in & registration**, the Microsoft row shows a tenant panel with two ways to prove it.
 
-**Use Microsoft 365 connection.** Available when the organization has a Microsoft 365 connection created by an administrator signing in (the identity-first connection) and that sign-in verified the tenant. One click records the tenant as proven.
+**Use Microsoft 365 connection (tenant …).** Shown when the organization has a Microsoft 365 connection created by an administrator signing in (the identity-first connection) and that sign-in verified the tenant. One click records the tenant as proven.
 
 **Create proof link.** Creates a link that is valid for 72 hours.
 
 <Steps>
-1. Choose **Create proof link**. Enter the tenant as a tenant ID or as a verified domain. The field is prefilled from the organization's mapped or connected tenant when there is one.
-2. Copy the link and send it to the customer's **Global Administrator** or **Privileged Role Administrator**.
+1. In **Tenant ID or domain**, enter the tenant ID or one of the tenant's verified domains. The field is prefilled from the organization's mapped or connected tenant when there is one. Choose **Create proof link**.
+2. Copy the **Proof link** and send it to the customer's **Global Administrator** or **Privileged Role Administrator**.
 3. The administrator signs in. Breeze checks their directory roles once and records the tenant as proven.
 </Steps>
 
 A failed sign-in does not use up the link; the administrator can try again until it expires. A completed proof is single-use. If the domain can't be looked up because Microsoft is unreachable, try again or enter the tenant ID instead.
+
+Once the tenant is proven, the panel shows an **Admin consent link**. An administrator of the tenant opens it once so that everyone in the organization can sign in. After a proof link the administrator is taken to this step automatically; after **Use Microsoft 365 connection**, send them the link.
 
 ### Moving a tenant between organizations
 
@@ -39,23 +41,25 @@ A tenant is proven for one organization at a time. Customer email domains are ve
 
 ### Remove the tenant link
 
-Removing the tenant link also removes the organization's **AI for Office** tenant mapping, because they are the same record. Breeze asks you to confirm. Microsoft sign-in turns off for the organization, and if Microsoft-only sign-in was on, password sign-in comes back (see below).
+**Remove tenant link** also removes the organization's **AI for Office** tenant mapping, because they are the same record, so AI for Office stops working there until a tenant is linked again. Breeze asks you to confirm. Microsoft sign-in turns off for the organization, its Microsoft sessions end, and if Microsoft-only sign-in was on, password sign-in comes back (see below).
 
 ### Turn Microsoft on
 
-Microsoft sign-in is a setting at two levels, like the rest of Sign-in & registration:
+**Microsoft sign-in** is a setting at two levels, like the rest of Sign-in & registration:
 
 - **Organization override.** Can be turned on only once the organization's tenant is proven.
 - **Partner default** (**Settings → Partner → Customer portal**). Applies to every organization where a tenant is proven, and has no effect on the others.
 
+Changes on the card take effect when you choose **Save sign-in settings**. The labels name the providers your deployment can run: with Microsoft only you see, for example, **First Microsoft sign-in** and **Off — Microsoft only**; with Google as well, **First Microsoft / Google sign-in** and **Off — Microsoft/Google only**.
+
 ### First sign-in
 
-When someone signs in with Microsoft for the first time and has no portal account, the first-sign-in setting decides what happens:
+When someone signs in with Microsoft for the first time and has no portal account, **First Microsoft / Google sign-in** decides what happens:
 
 | Mode | Result |
 |---|---|
-| **Invited only** | Only people you have already invited can sign in. Anyone else is turned away. |
-| **Approval** | The person lands in **Access requests** and you approve or deny them. |
+| **Invited people only** | Only people you have already invited can sign in. Anyone else is turned away. |
+| **Needs approval** | The person lands in [Access requests](/features/portal/#access-requests) and you approve or deny them. |
 | **Instant** | Anyone in the proven tenant gets an account straight away. |
 
 Whatever the mode, an invited person who signs in with Microsoft is linked to their invitation. Breeze never links a Microsoft sign-in to an existing account just because the email address matches.
@@ -73,9 +77,9 @@ When you save it, Breeze shows a confirmation dialog listing what will change:
 - **Passwords removed.** People who are already connected to Microsoft. Their password is cleared, they are signed out once, and from then on they sign in with Microsoft.
 - **Can't sign in yet.** People who have not connected a Microsoft account. They keep their password but can't use it, so they can't sign in until they accept a Microsoft sign-in invite. The dialog names them.
 
-Nothing changes until you confirm. If the numbers change while the dialog is open (for example someone connects Microsoft in the meantime), Breeze shows the new numbers and asks again.
+Nothing changes until you choose **Turn off password sign-in**. The option can be chosen only while Microsoft or Google sign-in is on. If the numbers change while the dialog is open (for example someone connects Microsoft in the meantime), Breeze shows the new numbers and asks again.
 
-To invite the people who can't sign in yet, tick **Send Microsoft sign-in invites to these accounts after saving** in the dialog, or use **Send Microsoft sign-in invite** (one person) or **Invite all** in the **Can't sign in yet** list that the card shows while password sign-in is off. The email links their Microsoft account to their existing portal login the first time they sign in. Sending it moves an active account that still has a password to *invited*.
+To invite the people who can't sign in yet, tick **Send Microsoft sign-in invites to these accounts after saving** in the dialog, or use **Send Microsoft sign-in invite** (one person) or **Invite all** in the **Can't sign in yet** list that the card shows while password sign-in is off. When Google sign-in is on too, these read **Send sign-in invites…** and **Send sign-in invite**. The email links their Microsoft account to their existing portal login the first time they sign in. Sending it moves an active account that still has a password to **Pending setup**.
 
 Saving the partner default shows the same confirmation, listing each organization it affects with a link to that organization's settings. Send invites from each organization's own page.
 
@@ -93,7 +97,7 @@ People who only use the AI for Office add-in don't have browser access to the po
 
 ### AI for Office add-in sessions
 
-AI for Office add-in sessions now end after 12 hours and re-authenticate silently. People using the add-in don't need to do anything.
+AI for Office add-in sessions end after 12 hours and re-authenticate silently. People using the add-in don't need to do anything.
 
 ## For the customer's admin
 

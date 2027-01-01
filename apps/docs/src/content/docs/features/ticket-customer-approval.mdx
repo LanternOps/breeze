@@ -10,15 +10,15 @@ import { Aside } from '@astrojs/starlight/components';
 Some customers want to know before a ticket costs more than planned, and some work types (an after-hours call-out, for example) carry a premium the customer has to agree to. Customer approval lets a technician keep working and recording time while the money question is settled in the open: time that crosses a budget or uses an after-hours work type is **held** until the customer approves, or until staff record the customer's consent.
 
 <Aside type="note">
-This feature is **off until a partner turns it on**. Nothing about timers, time entries or invoices changes for a partner whose **Customer approval** setting is not enabled.
+This feature is **off until a partner turns it on**. Nothing about timers, time entries or invoices changes for a partner whose **Require customer approval for work** setting is off.
 </Aside>
 
 ## How it works
 
 1. A ticket has a **budget** (hours, an amount, or both) and/or a work type marked **after-hours**.
-2. When a billable time entry would cross the budget, or uses an after-hours work type that has no consent covering it, Breeze records the entry and marks it **Awaiting approval**.
+2. When a billable time entry would cross the budget, or uses an after-hours work type that has no consent covering it, Breeze records the entry and marks it **Awaiting customer approval**.
 3. A **request** is created for the customer. Designated approvers decide it from the customer portal, or staff record the decision on the customer's behalf.
-4. On approval, the held entries are re-checked against the new ceiling and released to normal billing. On denial, expiry or cancellation they stay held until staff resolve them.
+4. On approval, the held entries are re-checked against the new ceiling and released to normal billing. On denial or expiry they stay held until staff resolve them. On cancellation they are checked again.
 
 Breeze never refuses to *record* work that already happened. The hold applies to billing, and the server enforces it: a held entry cannot be invoiced.
 
@@ -28,47 +28,47 @@ Customer approval resolves **partner default → organization override**, and th
 
 | Setting | Meaning | Default |
 |---|---|---|
-| **Enabled** | Master switch. Off means no gate, no requests, no holds. | Off |
-| **Budget trigger** | Raise requests when work crosses a ticket budget. | On |
-| **After-hours trigger** | Raise requests for after-hours work types. | On |
-| **Enforcement** | **Soft** records and holds. **Hard** also refuses to *start* a billable timer that would need approval. | Soft |
-| **Request lifetime** | Hours a request stays pending before it expires (1 to 720). | 72 |
+| **Require customer approval for work** | Master switch. Off means no gate and no new holds. Time that is already held stays held until it is approved, released or written off. | Off |
+| **Ask when a ticket budget would be exceeded** | Raise requests when work crosses a ticket budget. | On |
+| **Ask for after-hours work** | Raise requests for after-hours work types. | On |
+| **Enforcement** | **Soft (warn, allow logging)** records and holds. **Hard (block until approved)** also refuses to *start* a billable timer that would need approval. | Soft |
+| **Approval request expires after (hours)** | Hours a request stays pending before it expires (1 to 720). | 72 |
 
-Partner defaults live in the **Customer approval** section of the time tracking settings and need partner-wide rights to edit. Each organization can override any field in its ticketing settings; clearing an override returns that field to the partner default.
+Set the partner defaults under **Settings → Ticketing → Time capture**, in **Customer work approval**; this needs access to all organizations. To override them for one organization, open the organization, click **Settings** and open **Ticketing**: each field under **Customer work approval** has its own value or **Inherit**. **Clear override (inherit)** returns a field to the partner default.
 
 ## Ticket budgets
 
-Open a ticket and use the **Budget** card to set a budget in hours, an amount, or both. The card shows consumed time against the ceiling, with held time shaded separately. The ceiling is the budget plus any approved extensions.
+Open a ticket and, in its details, open the **Approvals** section. Under **Budget and approval**, enter **Budget (hours)**, **Budget amount**, or both, and click **Save budget**. Leave a field blank for no limit. The bars show used time and money against the ceiling, with held work shaded separately. The ceiling is the budget plus any approved extensions.
 
-The amount is expressed in the organization's currency, and Breeze rejects amounts that currency cannot represent (for example fractional units in a currency with none). Organization-scoped users can view the budget but not change it.
+The amount is expressed in the organization's currency, and Breeze rejects amounts that currency cannot represent (for example fractional units in a currency with none). Changing it needs ticket edit permission. Only partner staff see the **Approvals** section; organization users do not.
 
 ## After-hours work types
 
-In the **Work Types** card on the Billing **Rates** tab, tick **After-hours** on any work type that should need consent. Breeze does not read the clock: the flag belongs to the work type the technician (or the ticket category default) selects. An after-hours entry is covered when an approved after-hours request on the ticket has a coverage window that contains the entry's start, or when it was released by an approved request.
+Under **Settings → Billing → Rates**, in the **Work types** list, tick **After-hours (requires customer approval when enabled)** on any work type that should need consent. Breeze does not read the clock: the flag belongs to the work type the technician (or the ticket category default) selects. An after-hours entry is covered when an approved after-hours request on the ticket has a coverage window that contains the entry's start, or when it was released by an approved request.
 
 ## The gate and held time
 
 | Situation | Soft | Hard |
 |---|---|---|
 | Entry fits the budget and is not uncovered after-hours | Recorded normally | Same |
-| Finished entry (manual log, timer stop, edit) crosses the line | Recorded as **Awaiting approval**, linked to a pending request | Same -- past work is never refused |
-| Billable timer **start** at or over the ceiling, or on an uncovered after-hours work type | Allowed; held at stop | Refused with an **Approval required** message |
+| Finished entry (manual log, timer stop, edit) crosses the line | Recorded as **Awaiting customer approval**, linked to a pending request | Same -- past work is never refused |
+| Billable timer **start** at or over the ceiling, while a budget request is pending, or on an uncovered after-hours work type | Allowed; held at stop | Refused with a message that customer approval is needed |
 
-When a hard-mode start is refused, the technician can retry the start as **non-billable** (this needs the same billing permission as any change to an entry's billable flag; without it they are told to ask someone who has it) or ask for approval. Held entries stay editable; editing one re-runs the check and may release it.
+When a hard-mode start is refused, the technician can click **Start as non-billable** or request approval. That button is there only with the same billing permission (`time_entries:manage_billing`) as any change to an entry's billable flag. Held entries stay editable; editing one re-runs the check and may release it.
 
 One entry can need both kinds of consent. After-hours is evaluated first, and a release re-runs the budget check.
 
 ## The staff panel
 
-On a ticket, the **Approvals** panel lists every request with its status, the ask, and the figures it was based on. From it, staff can:
+In the ticket's **Approvals** section, **Customer approvals** lists every request with its status, what is asked, when it expires, the held entries, and who was asked. Staff with ticket edit permission can:
 
-- **Request approval** -- raise an ask yourself, optionally with an after-hours coverage window. A staff-raised amount is a floor: automatic recomputation never lowers it.
-- **Cancel** a pending request. Linked entries re-run the check; those that fit are released and the rest stay held on a new request.
-- **Ask again** -- after a denial or expiry, create a fresh request and move the held entries onto it.
-- **Record on behalf** -- capture the customer's decision when it came by another route. Pick the **method** (verbal, email, signed document or other), enter a **reference** (required, for example an email subject or document id) and the signer's name. This needs the *record approval* ticket permission, which is separate from general ticket write access.
-- **Write off** held time -- sets the entry to no charge, audited. This needs the billing management permission for time entries.
+- **Request approval** (under the budget) -- raise an ask yourself. Under **Reason**, choose **Over budget** and enter **Extra minutes**, **Extra amount** or both, or choose **After-hours work** and set **Covers from** and **Covers until**, at most 14 days apart. Add a message if you want, and click **Send request**. A ticket has at most one pending request per reason. A staff-raised amount is a floor: automatic recomputation never lowers it.
+- **Cancel request** -- withdraw a pending request. Linked entries re-run the check; those that fit are released and the rest stay held on a new request.
+- **Re-ask**, then **Send again** -- after a denial or expiry, create a fresh request and move the held entries onto it. The button is there while the request still has held entries.
+- **Record decision** -- capture the customer's decision when it came by another route. Choose **Approved** or **Denied**, answer **How was it given?** (verbal, email, signed document or other), and enter a **Reference** (required, for example an email subject or document number) and the **Customer name**. This needs the **Record Customer Approval** permission (`tickets:record_approval`) in addition to ticket edit permission.
+- **Write off** held time -- in the ticket's time list or the timesheet, once the request was denied or has expired. It sets the entry to no charge, audited. This needs the `time_entries:manage_billing` permission.
 
-Held entries show an **Awaiting approval** chip in the ticket time list and the timesheet. If no approver is on file, the panel says so and suggests adding a billing contact or recording the decision on behalf.
+Held entries show an **Awaiting customer approval** chip in the ticket time list and the timesheet. If no approver is on file, the panel says so and suggests adding a billing contact or recording the decision on behalf.
 
 Breeze has no "bill without consent" action: a held entry leaves the hold only by approval, by a write-off, or by being re-evaluated under a higher ceiling.
 
@@ -76,10 +76,10 @@ Breeze has no "bill without consent" action: a held entry leaves the hold only b
 
 Customers see an **Approvals** page in the portal, with a pending count in the navigation and a banner on the ticket when a request is waiting.
 
-- **Approvers** are active organization contacts with the **billing** role, frozen on the request when it is created. They can approve or deny.
-- **Notify-only** recipients -- the ticket requester and any after-hours contacts, minus the approvers -- can see the request but cannot decide it.
+- **Approvers** are contacts with an email address whose **Billing** role covers the whole organization, not one site or device group. The list is frozen on the request when it is created. They can approve or deny, and need an active portal login with that email address.
+- **Notify-only** recipients -- the ticket requester and, for an after-hours request, contacts with the **After hours** role, minus the approvers -- can see the request but cannot decide it.
 
-The page shows the ticket's T-number and subject, what is being asked, and the figures at request time, not the whole ticket. To decide, the approver types their **name** and chooses **Approve** or **Deny**, with an optional note. The decision records their address and browser details.
+The page shows the ticket's T-number and subject, what is being asked, and the figures at request time, not the whole ticket. To decide, the approver clicks the request, fills in **Type your full name**, adds a note if they want, and clicks **Approve** or **Deny**. The decision records their IP address and browser details.
 
 If staff change the request after the page was loaded (for example by adding more held time), the decision is refused with **"This request was updated, please review again"**, so a customer only ever approves the amount they saw. Deciding an already-decided request, or one that has expired, gets its own clear message too.
 
@@ -87,20 +87,21 @@ If staff change the request after the page was loaded (for example by adding mor
 
 | Email | Goes to | Contents |
 |---|---|---|
-| **Approval request (approver)** | Approvers | The ask and a link to approve or deny in the portal |
-| **Approval request (notify)** | Notify-only recipients | The same facts, with no decision link |
-| **Decision** | Approvers and notify-only recipients | Confirmation that the request was approved or denied |
+| **Work approval request (approver)** | Approvers | The ask, when it expires, and a link to approve or deny in the portal |
+| **Work approval request (for information)** | Notify-only recipients | The same facts and a link to see the request in the portal, where they cannot decide it |
+| **Work approval decision** | Approvers and notify-only recipients | Confirmation that the request was approved or denied |
 
-These send through the partner's normal email lane and can be overridden with partner email templates. Repeat sends for the same request are throttled. If ticketing is switched off for the customer, no request email is sent and staff get an in-app prompt to record the decision on behalf. Staff are also notified in-app when a request is decided.
+These send through the partner's normal email lane and can be changed under **Settings → Partner → Email templates**. The same request sends at most one request email per 15 minutes. If ticketing is switched off in the customer's portal, no request email is sent, and the ticket's assignee and the person who raised the request get an in-app prompt to record the decision. They are also notified in-app when a request is approved, denied, expired or cancelled.
 
 ## Expiry
 
-A pending request expires after the configured lifetime. Its entries stay held. Staff then **Ask again** or write the time off.
+A pending request expires after the configured lifetime. Its entries stay held. Staff then click **Re-ask** or write the time off.
 
 ## What a pending request blocks
 
-- **Invoicing.** An invoice cannot be issued while any of its source time is awaiting approval; the error names what is held.
+- **Invoicing.** An invoice cannot be issued while any of its source time is awaiting approval. Get it approved or write it off first.
 - **Moving the ticket to another organization.** A pending request must be resolved first, because it belongs to the original customer's billing contacts.
+- **Merging.** A ticket that has a budget or any approval request, also a decided one, cannot be merged with another ticket.
 
 ## Other places it appears
 

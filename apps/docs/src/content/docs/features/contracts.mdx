@@ -17,10 +17,12 @@ Contracts, along with the rest of the **Service & Billing** area, are only avail
 
 Two settings determine the rhythm:
 
-- **Billing timing** -- *in advance* (bill at the start of each period) or *in arrears* (bill at the end).
-- **Interval** -- monthly, quarterly, annually, or a custom number of months.
+- **Billing timing** -- **In advance** (bill at the start of each period) or **In arrears** (bill at the end).
+- **Billing cadence** -- **Monthly**, **Quarterly**, **Annual**, or **Custom…** with your own number of months (1 to 60).
 
-From these, Breeze computes the **next billing date**. When that date arrives, a billing period is created, line quantities are resolved, and -- if **auto-issue** is on -- an invoice is generated automatically.
+You can change both, and the start date, only while the contract is a draft.
+
+From these, Breeze computes the **next billing date**. When that date arrives, a billing period is created, line quantities are resolved, and an invoice is generated. It is a draft, unless **Auto-issue generated invoices** is on: then Breeze also issues it and emails it.
 
 ### Contract Statuses
 
@@ -38,24 +40,24 @@ Each line is one charge on the contract. Lines can resolve their quantity in dif
 
 | Line type | How quantity is determined |
 |-----------|----------------------------|
-| Flat | A fixed amount each period, regardless of count |
+| Flat fee | A fixed amount each period, regardless of count |
 | Per device | Counts the customer's devices at billing time × unit price |
 | Per device role | Counts the customer's devices whose role is in the line's set (for example switch + router + firewall, or workstation + server) at billing time × unit price |
 | Per device group | Counts the members of one device group at billing time × unit price. Static groups bill their current members; dynamic groups are evaluated from their filter when the estimate or invoice is computed |
 | Per seat | Counts the customer's seats/users at billing time × unit price |
-| Block hours | A prepaid bank of support hours for each billing period at a flat price. Technician time draws it down; hours beyond it bill at an overage rate. See [Block hours](#block-hours) |
-| Manual | A fixed quantity you set × unit price |
+| Block hours | A prepaid bank of support hours for each billing period at a flat price. Technician time draws it down; hours beyond it bill at a price per extra hour. See [Block hours](#block-hours) |
+| Manual quantity | A fixed quantity you set × unit price |
 
-Per-device and per-device-role lines can be scoped to a specific **site** so you bill only the devices at that location. A per-device-group line is not site-scoped: make the group itself site-bound instead. Per-seat lines always bill the organization's whole active-user count and cannot be site-scoped. A line can link to a [catalog item](/features/product-catalog/), which prefills its description and price.
+Per-device and per-device-role lines can be scoped to a specific **site** so you bill only the devices at that location. A per-device-group line is not site-scoped: make the group itself site-bound instead. Per-seat lines always bill the organization's whole active-user count and cannot be site-scoped. A line can link to a [catalog item](/features/product-catalog/), which fills in an empty description and sets the price. The price and the tax setting of a linked line come from the catalog and cannot be typed.
 
-**Editing a line.** On a draft or active contract you can edit a line in place -- its description, price, tax flag, quantity, site, device roles, device group and catalog link -- from the contract editor. The line keeps its identity, so invoices already generated from it stay linked to it and any allowance you set later is preserved. **The line type cannot be changed**: remove the line and add a new one instead. A catalog-linked line keeps the price it was given when it was added; use **Refresh price from catalog** to re-price it. Clearing a catalog link asks you for a unit price, because nothing re-prices the line afterwards. Edits apply from the next billing period onward; invoices that have already been generated are never rewritten. Adding, changing, or removing a line is recorded in the [Audit Trail](/reference/audit-logs/) against the contract — the entry names which fields changed, and the old and new unit price when the price moved. There is no per-line history on the contract page itself.
+**Editing a line.** On a draft or active contract you can edit a line in place -- its description, price, tax flag, quantity, site, device roles, device group and catalog link -- from the contract editor. A draft opens in the editor; on an active contract, click **Edit** at the top of the page first, and **Done editing** when you finish. Click **Edit** on the line, change it, and click **Save line**. The line keeps its identity, so invoices already generated from it stay linked to it and any allowance you set later is preserved. **The line type cannot be changed**: remove the line and add a new one instead. A catalog-linked line keeps the price it was given when it was added; use **Refresh price from catalog** to re-price it. Clearing a catalog link asks you for a unit price, because nothing re-prices the line afterwards. Edits apply from the next billing period onward; invoices that have already been generated are never rewritten. Adding, changing, or removing a line is recorded in the [Audit Trail](/reference/audit-logs/) against the contract — the entry names which fields changed, and the old and new unit price when the price moved. There is no per-line history on the contract page itself.
 
 ### Included quantity and overage
 
-Any line that counts something — per device, per device role, per device group or per seat — can carry an **included quantity**: "up to 25 devices included". With an included quantity set, the line bills that quantity **every period, even when fewer are counted** — it is a fixed inclusion, not a cap on a variable count. Anything above it is handled one of two ways:
+Any line that counts something — per device, per device role, per device group or per seat — can carry an **Included quantity**: "up to 25 devices included". Turn on **Include a fixed quantity, then handle extras** on the line to set it. With an included quantity set, the line bills that quantity **every period, even when fewer are counted** — it is a fixed inclusion, not a cap on a variable count. Anything above it is handled one of two ways:
 
-- **Bill extras.** A second, customer-visible line is added to the invoice for the units above the included quantity, at the overage price you set, directly under the line it belongs to. It is an ordinary line: it follows the base line's tax treatment, it counts toward margin, and you can edit or remove it on a draft invoice.
-- **Flag extras for review.** Nothing extra is invoiced. The excess is reported on the contract estimate, on the result of a manual **Generate now**, and in the nightly billing log, so somebody can decide whether to raise the included quantity or add a line.
+- **Bill extras.** A second, customer-visible line is added to the invoice for the units above the included quantity, at the **Price per extra unit** you set, directly under the line it belongs to. It is an ordinary line: it follows the base line's tax treatment, it counts toward margin, and you can edit or remove it on a draft invoice.
+- **Flag extras for review.** Nothing extra is invoiced. The excess is reported on the contract estimate, on the result of a manual **Generate invoice now**, and in the nightly billing log, so somebody can decide whether to raise the included quantity or add a line.
 
 The overage price must be valid in the contract's currency (a yen contract cannot have a ¥12.50 rate), and an overage price of zero is allowed — the extras are itemised on the customer's invoice at no charge. An included quantity must be a whole number greater than zero (a Block hours line takes fractional hours), and cannot go on a flat or manual line. While any line carries an overage price, the contract's currency cannot be restamped: clear the allowance (or the lines) first, because an overage price you typed by hand cannot be re-derived from a price book.
 
@@ -71,14 +73,17 @@ A contract is priced in the customer organization's billing currency, which the 
 
 <Steps>
 1. Go to **Service & Billing → Contracts** and click **New contract**.
-2. Select the customer organization, name the contract, and set the billing timing, interval, and start date.
-3. Add lines -- choose flat, per device, per device role, per device group, per seat, or manual, and set the price (and quantity, roles or group where applicable). Link a catalog item to prefill description and price. You can edit any line later from the same screen while the contract is a draft or active.
-4. Add any **terms** and notes.
-5. Review the **estimated value this period** -- per-device, per-device-role and per-seat lines resolve to live counts so the estimate is real, not a placeholder, and any devices no line bills are called out.
-6. **Activate** the contract to start billing.
+2. Select the **Organization**, name the contract, and set the **Billing timing**, **Billing cadence** and **Start date**.
+3. Optionally add an **Invoice note**, which is printed on every generated invoice, and **Internal notes**, which the customer never sees.
+4. Click **Create contract**. It is saved as a draft, and the lines appear. From here on, each field saves by itself when you leave it. Breeze asks before you leave the page with an edit that is not saved.
+5. Add lines -- choose the **Line type**, enter a description and the price (and quantity, roles, group or hours where applicable), and click **Add line**. Under **Link catalog item (optional)** you can take the price from your catalog. You can edit any line later from the same screen while the contract is a draft or active.
+6. Review **Estimated this period** -- per-device, per-device-role and per-seat lines resolve to live counts so the estimate is real, not a placeholder, and any devices no line bills are called out.
+7. Click **Activate contract** to start billing. The contract needs at least one line. If an edit is not saved, Breeze asks whether to activate without it. If the organization already has a contract on the same schedule over overlapping dates, Breeze asks before it activates, because the customer would be billed for both: **Activate anyway** goes ahead.
 </Steps>
 
-The contract list shows an **estimated monthly recurring** strip across active contracts (normalized for cadence) and a per-contract **estimate** column, so you can see recurring value at a glance.
+An existing contract of the same organization is listed at the top of the page. If one of them is a draft for the same services, **Fold into this contract** moves its deliverables and signed agreements here and deletes that draft. Its lines are not copied.
+
+The contract list shows **Est. monthly recurring** across active contracts (normalized for cadence) and an **Est. / period** column per contract, so you can see recurring value at a glance.
 
 ## From an Accepted Quote
 
@@ -103,20 +108,20 @@ A draft created this way stays linked to its quote, so it is easy to find and ac
 
 A contract line scoped to a site records the site's name as well as its id. If that site is deleted, the line **stops billing and says so**. The contract detail shows "site deleted," and generating an invoice refuses instead of quietly falling back to billing every device in the organization. Nothing is written — the whole generation run stops, so you never get a partial invoice. Re-scope the line to another site, or remove it, and generation resumes.
 
-The refusal currently surfaces as the raw message from the server, naming the internal line id and the deleted site — technical-looking, but it tells you exactly which line to fix.
+The refusal names the internal line id and the deleted site. Look for the line that shows "site deleted" with that site name.
 
-A line whose site was deleted *before* this behavior shipped cannot be recovered because its site name was never recorded. It stays organization-wide until a technician re-scopes it.
+A line with no recorded site name cannot be recognized this way. It counts the whole organization until a technician picks a site for it.
 
 ### Block hours
 
-A **Block hours** line sells a prepaid bank of support hours for each billing period -- for example "10 hours a month for a flat price". Your technicians' time draws the bank down, and hours beyond it bill at an overage rate you set on the line.
+A **Block hours** line sells a prepaid bank of support hours for each billing period -- for example "10 hours a month for a flat price". Your technicians' time draws the bank down, and hours beyond it bill at a price per extra hour that you set on the line.
 
 | Setting | Meaning |
 |---------|---------|
-| Included hours | Hours in the block each period. Fractions are allowed (for example 7.5) |
-| Overage rate | Price per hour beyond the block, in the contract's currency. Required, and overage is always billed on an invoice |
-| Rollover | **None**: unused hours expire when the period ends. **Carry forward**: unused hours join the next period, optionally capped at a number of hours |
-| Alert at | Optional percentage (1 to 100). Your team is notified once when the open period's usage reaches it |
+| Hours included per period | Hours in the block each period. Fractions are allowed (for example 7.5) |
+| Price per extra hour | Price per hour beyond the block, in the contract's currency. Required, and overage is always billed on an invoice |
+| Unused hours at period end | **Expire**: unused hours are lost when the period ends. **Carry forward**: unused hours join the next period, up to the **Carry-forward limit in hours** if you enter one |
+| Alert at % of block used | Optional percentage (1 to 100). Your team is notified once when the open period's usage reaches it |
 
 A customer can have **one live block at a time**, across all of their contracts, drafts included. To draft next term's contract with a block, retire the current block first.
 
@@ -138,7 +143,7 @@ A customer can have **one live block at a time**, across all of their contracts,
 
 **Moving time between customers.** Moving a ticket or a device to another organization is refused (`HOUR_BLOCK_DRAWN_TIME`) while it holds time a block has already drawn. The message names how many entries are affected.
 
-**Alerts.** With **Alert at** set, your team gets an in-app notification (event `contract.hour_block_threshold`) the first time the open period's usage reaches the percentage -- once per period and threshold, however many times the daily check runs. Recipients are the users who can read contracts and have access to the customer, or the contract's creator if none do. Changing the percentage mid-period can notify once more for the new level.
+**Alerts.** With **Alert at % of block used** set, your team gets an in-app notification (event `contract.hour_block_threshold`) the first time the open period's usage reaches the percentage -- once per period and threshold, however many times the daily check runs. Recipients are the users who can read contracts and have access to the customer, or the contract's creator if none do. Changing the percentage mid-period can notify once more for the new level.
 
 **Customer visibility.** The customer can see their balance in the portal. See [Support hours](/features/portal/#support-hours-block-hours).
 
@@ -148,13 +153,18 @@ A customer can have **one live block at a time**, across all of their contracts,
 |--------|--------|
 | Activate | Move a draft to active and set the next billing date |
 | Pause | Temporarily stop generating invoices |
-| Resume | Continue billing from a paused state |
-| Cancel | End the contract |
+| Resume | Continue billing with the current period. Periods that passed during the pause are not billed |
+| Cancel | End the contract. Breeze asks first, because this cannot be undone |
+| Delete draft | Delete a contract that was never activated |
 
-You can also **generate now** to create the current period's invoice immediately rather than waiting for the schedule.
+The actions of a contract depend on its status: **Pause** and **Cancel** on an active one, **Resume** and **Cancel** on a paused one.
+
+On an active contract, **Generate invoice now** bills the period that is due without waiting for the daily run. Breeze asks first and names the period, and says whether the invoice stays a draft or is issued and emailed. It does not bill ahead: before the **Next billing** date no invoice is made.
+
+The contract keeps its currency when the organization's currency changes. **Change currency** on an active contract restamps it for future invoices; you either remove all lines or reprice them from the catalog. To find contracts whose currency differs from their organization's, open the **More actions** menu on the **Contracts** page and choose **Currency mismatches**.
 
 <Aside>
-  When auto-issue is enabled, generated invoices can be emailed to the customer automatically if a billing email is configured. Otherwise they land as drafts for you to review and send.
+  When **Auto-issue generated invoices** is on, generated invoices can be emailed to the customer automatically if a billing email is configured. Otherwise they land as drafts for you to review and send.
 
   If the invoice cannot be issued or emailed at that moment, Breeze tries again by itself, for up to three days. The invoice carries the day on which it is really issued: its issue date, its due date and the year in its number count from that day, not from the day of the billing run.
 
@@ -181,8 +191,8 @@ A contract with an **end date** can be set to renew itself automatically instead
 
 To enable it, give the contract an end date, then turn on **Auto-renew at end of term** and set:
 
-- **Renewal term (months)** — how far each renewal extends the end date (for example, 12 to renew for another year).
-- **Advance notice (days)** — how many days before the end date Breeze warns you that a renewal is coming. Defaults to 30.
+- **Renewal term (months)** — how far each renewal extends the end date (1 to 120; for example, 12 to renew for another year).
+- **Advance notice (days)** — how many days before the end date Breeze warns you that a renewal is coming (0 to 365). Defaults to 30.
 
 On the contract's detail page, the **Renewal** summary shows the current setting (the renewal term, the current end date, and the notice lead time) or that the contract does not auto-renew.
 
@@ -196,7 +206,7 @@ Select contracts using the checkboxes in the contract list to reveal a bulk acti
 
 | Action | Permission required |
 |--------|---------------------|
-| **Cancel** | Contract management |
+| **Cancel contracts** | Contract management |
 | **Delete drafts** | Contract write |
 
 Actions run per-item in isolation, so partial success is possible.
@@ -216,20 +226,22 @@ The first two lists can be searched, filtered by status and sorted, and the addr
 <Steps>
 1. Open the organization's **Service** tab and click **Add deliverable**.
 2. Name it, describe it, and optionally pick the **Contract** it belongs to (or leave **Not tied to a contract**).
-3. Choose a **Cadence** — Monthly, Quarterly, Every six months, Annually or One time — and the **First due date**. **Effective from / until** bound the schedule; **Lead time** controls how many days before the due date the occurrence opens, and **Grace period** how long after it a late delivery still counts before it is **Missed**.
+3. Choose a **Cadence** — Monthly, Quarterly, Every six months, Annually or One time — and the **First due date**. **Effective from** and **Effective until** bound the schedule; **Lead time (days)** controls how many days before the due date the occurrence opens, and **Grace period (days)** how long after it a late delivery still counts before it is **Missed**.
 4. Decide how an occurrence completes: **Marked delivered by a technician**, or **Delivered when the linked ticket resolves**. Turn on **Evidence required before marking delivered** if a report, screenshot or PDF must be attached first; **Attach report runs as evidence** runs a report on each due day and attaches it. Pick a [report type](/features/reports/#scheduled-auto-evidence), and Breeze uses the organization's managed report of that type, creating it when you save if there is none yet, or pick one of the organization's own reports. Business reports, such as AR aging, are internal and cannot be picked.
-5. Optionally set an **Owner** and a **Ticket category** — the daily sweep opens a ticket for each occurrence that comes due, assigned and categorised from these — and **Show in customer portal**.
+5. Optionally write **Internal instructions** for the technician, pick a **Checklist template**, and choose whether to **Show in customer portal**. Click **Save**.
 </Steps>
 
-Each deliverable rolls up to a status of **On track**, **Due soon**, **Late**, **Missed** or **Inactive**. Each occurrence is **Scheduled**, **Open**, **Awaiting evidence**, **Delivered**, **Missed** or **Waived**; from an occurrence you can **Mark delivered**, **Waive**, **Reopen**, **Reschedule**, or **Add** / **Remove evidence**. Rescheduling a **Missed** occurrence to a date inside its grace period revives it: if it already has a ticket it becomes **Open** and the ticket's due date follows; if it never had one it goes back to **Scheduled**, and the daily sweep opens its ticket once the new date's lead time arrives. Evidence is a PDF, JPEG, PNG or WebP up to 10 MB and is filed in the organization's [document library](/features/portal/#documents) as it is attached.
+The daily sweep opens a ticket for each occurrence that comes due. The form has no field for the ticket's assignee or category; the API accepts both (`ownerUserId`, `ticketCategoryId`).
+
+Each deliverable rolls up to a status of **On track**, **Due soon**, **Late**, **Missed** or **Inactive**. Each occurrence is **Scheduled**, **Open**, **Awaiting evidence**, **Delivered**, **Missed** or **Waived**; click a deliverable's name to open its **Occurrences**. There you can **Mark delivered**, **Waive**, **Reopen** or **Reschedule** an occurrence, **Upload** a file as evidence, **Link existing document**, **Link signed agreement**, or remove evidence. To reschedule several deliverables at once, or to move them to a contract, select them in the list. Rescheduling a **Missed** occurrence to a date inside its grace period revives it: if it already has a ticket it becomes **Open** and the ticket's due date follows; if it never had one it goes back to **Scheduled**, and the daily sweep opens its ticket once the new date's lead time arrives. Evidence is a PDF, JPEG, PNG or WebP up to 10 MB and is filed in the organization's [document library](/features/portal/#documents) as it is attached.
 
 ### Key dates
 
-The **Service** tab also keeps the organization's **key dates** — insurance renewals, vendor contract ends, compliance deadlines, audits, or anything else. Give each one a label, a date, a **Remind (days before)** lead, and optionally an owner, notes, **Repeats every year** and **Show in customer portal**. When the reminder window opens, the daily sweep raises a ticket (once per date) for the owner; annual key dates roll forward to the next anniversary after they pass.
+The **Service** tab also keeps the organization's **key dates** — insurance renewals, vendor contract ends, compliance deadlines, audits, or anything else. Give each one a label, a date, a **Remind (days before)** lead, and optionally **Notes**, **Repeats every year** and **Show in customer portal**. When the reminder window opens, the daily sweep raises a ticket (once per date); annual key dates roll forward to the next anniversary after they pass.
 
 ### Template sets
 
-Define a service tier once and apply it to any customer. Under **Settings → Deliverable Templates**, create a **template set** — owned by **All organizations (partner-wide)** or **This organization only** — and add the deliverables it contains. From an organization's **Service** tab, **Apply template set** creates every deliverable in the set for that organization (optionally tied to a contract, with an effective-from date and an owner) and reports what it created and what it skipped because it was already present. Managing partner-wide sets requires full partner organization access.
+Define a service tier once and apply it to any customer. Under **Settings → Deliverable Templates**, create a **template set** — owned by **All organizations (partner-wide)** or **This organization only** — and add the deliverables it contains. From an organization's **Service** tab, **Apply template set** creates every deliverable in the set for that organization (optionally tied to a contract, with an **Effective from** date) and reports what it created and what it skipped because it was already present. Managing partner-wide sets requires full partner organization access.
 
 A template item's evidence source can also be set to one of the automated [evidence reports](/features/reports/#scheduled-auto-evidence) (identity & access review, vulnerability management, endpoint management review, threat detection review, [SLA performance](/features/reports/#sla-performance-report)). Every organization the template applies to then gets a period-correct evidence artifact generated automatically for that deliverable, instead of a technician needing to run and attach a report by hand each period.
 
@@ -243,7 +255,7 @@ The legal document a customer signs with a proposal -- your MSA or standard term
 
 ## Permissions
 
-Contract access is governed by role permissions: viewing requires contract read access, creating and editing requires contract write access, and lifecycle actions (activate, pause, resume, cancel) require contract management access. Service deliverables ride on the same contract permissions, and attaching evidence to a deliverable additionally needs the **Documents: write** permission (`documents:write`), because evidence is filed in the organization's document library.
+Contract access is governed by role permissions: viewing requires contract read access, creating and editing requires contract write access, and lifecycle actions (activate, pause, resume, cancel), generating an invoice, and changing the currency of an active contract require contract management access. Service deliverables ride on the same contract permissions, and attaching evidence to a deliverable additionally needs the **Documents: write** permission (`documents:write`), because evidence is filed in the organization's document library.
 
 Agreement templates and signed agreements have their **own** permissions (`agreements:read` / `agreements:write`), documented on the [Agreements](/features/agreements/#permissions) page. Splitting them lets you grant one without the other: a technician who needs a customer's signed MSA does not need contract billing authority, and a billing clerk who runs recurring contracts does not need to author legal terms.
 
