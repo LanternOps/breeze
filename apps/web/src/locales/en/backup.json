@@ -1985,7 +1985,7 @@
     "recency": {
       "never": "Never",
       "under_24h": "Less than 24 hours",
-      "under_48h": "Less than 48 hours",
+      "under_48h": "24 to 48 hours",
       "over_48h": "More than 48 hours"
     },
     "health": {

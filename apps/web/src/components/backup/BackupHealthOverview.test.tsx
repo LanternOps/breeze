@@ -532,8 +532,14 @@ describe('BackupHealthOverview', () => {
       expect(chip()).toBe('Status: No recent backup');
       fireEvent.click(part('recency-never'));
       await waitFor(() => expect(names()).toEqual(['old-2']));
-      expect(chip()).toBe('Status: CompletedLast successful backup: Never');
-      fireEvent.click(screen.getByRole('button', { name: 'Remove filter: Status: Completed' }));
+      // "Completed" would be said of a device that was never backed up.
+      expect(chip()).toBe('Status: No recent backupLast successful backup: Never');
+      fireEvent.click(screen.getByRole('button', { name: 'Remove filter: Last successful backup: Never' }));
+      await waitFor(() => expect(names()).toEqual(['old-1', 'old-2', 'old-3']));
+      expect(chip()).toBe('Status: No recent backup');
+      fireEvent.click(part('recency-never'));
+      await waitFor(() => expect(names()).toEqual(['old-2']));
+      fireEvent.click(screen.getByRole('button', { name: 'Remove filter: Status: No recent backup' }));
       await waitFor(() => expect(names()).toEqual(['bad-3', 'odd-1', 'old-2']));
       fireEvent.click(screen.getByRole('button', { name: 'Remove filter: Last successful backup: Never' }));
       await waitFor(() => expect(names()).toHaveLength(fleet.length));
@@ -545,6 +551,38 @@ describe('BackupHealthOverview', () => {
       expect(window.location.hash).not.toMatch(/lastStatus|recency/);
       expect(asked().has('lastStatus') || asked().has('recency')).toBe(false);
       expect(screen.getByTestId('backup-health-filter-health')).toHaveFocus();
+    });
+
+    it('names a part that is opened within the devices without a backup by its own words', async () => {
+      serveFleet();
+      window.history.replaceState(null, '', '/backup#health.recency=never');
+      render(<BackupHealthOverview orgId="org-1" />);
+      await waitFor(() => expect(names()).toEqual(['bad-3', 'odd-1', 'old-2']));
+      fireEvent.click(part('status-overdue'));
+      await waitFor(() => expect(names()).toEqual(['old-2']));
+      expect(screen.getByTestId('backup-health-chips')).toHaveTextContent('Status: No recent backup');
+      expect(screen.getByTestId('backup-health-chips')).not.toHaveTextContent('Completed');
+    });
+
+    it('opens no part that cannot have a device within the chosen filters, also when the numbers are lower limits', async () => {
+      respond({ rows: [], barFilters: true, summary: { ...summary({
+        byStatusBucket: { completed: 0, overdue: 1 }, byRecency: { under_24h: 0, under_48h: 0, over_48h: 0, never: 1 },
+      }), incomplete: true } });
+      window.history.replaceState(null, '', '/backup#health.recency=never');
+      render(<BackupHealthOverview orgId="org-1" />);
+      await screen.findByTestId('backup-health-at-least');
+      for (const id of ['status-completed', 'recency-under_24h']) {
+        expect(within(screen.getByTestId(`backup-health-${id}`)).queryByRole('link')).toBeNull();
+      }
+      expect(part('status-overdue')).toBeInTheDocument();
+    });
+
+    it('names the ages as the ranges they are', async () => {
+      render(<BackupHealthOverview orgId="org-1" />);
+      const label = async (id: string) => (await screen.findByTestId(`backup-health-recency-${id}`)).textContent;
+      expect(await label('under_24h')).toMatch(/^Less than 24 hours/);
+      expect(await label('under_48h')).toMatch(/^24 to 48 hours/);
+      expect(await label('over_48h')).toMatch(/^More than 48 hours/);
     });
 
     it('is a step that Back takes back', async () => {

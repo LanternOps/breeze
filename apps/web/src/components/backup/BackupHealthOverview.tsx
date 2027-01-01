@@ -354,19 +354,21 @@ export default function BackupHealthOverview({ orgId, readAgain }: {
     if (filtersRef.current) scrollWithinNearest(filtersRef.current, { block: 'start' });
   };
   // A part is one chip with its own words: "No recent backup" is a completed run and an age.
+  // Opened within another age it keeps these words ("Completed" would be said of devices that were never backed up), beside a chip for that age.
   const openedPart = statusPartOf(filters);
+  const wholePart = openedPart?.ages !== undefined && openedPart.ages.length === filters.recency.length;
   const chips = [
     {
       key: 'lastStatus' as const, field: t('backupHealth.statusTitle'),
       values: openedPart
         ? [t(/* i18n-dynamic */ `backupHealth.status.${openedPart.id}`)]
         : filters.lastStatus.map((value) => t(/* i18n-dynamic */ `backupHealth.status.${value}`)),
-      without: openedPart?.withAge ? { lastStatus: [], recency: [] } : { lastStatus: [] },
+      without: wholePart ? { lastStatus: [], recency: [] } : { lastStatus: [] },
     },
     {
       key: 'recency' as const, field: t('backupHealth.recencyTitle'),
-      values: openedPart?.withAge ? [] : filters.recency.map((value) => t(/* i18n-dynamic */ `backupHealth.recency.${value}`)),
-      without: { recency: [] },
+      values: wholePart ? [] : filters.recency.map((value) => t(/* i18n-dynamic */ `backupHealth.recency.${value}`)),
+      without: { recency: [...(openedPart?.ages ?? [])] },
     },
   ].filter(({ values }) => values.length > 0)
     .map(({ key, field, values, without }) => ({ key, without, text: t('backupHealth.filterChip', { field, values: values.join(', ') }) }));

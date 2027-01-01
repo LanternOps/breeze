@@ -1985,7 +1985,7 @@
     "recency": {
       "never": "Hiç",
       "under_24h": "24 saatten az",
-      "under_48h": "48 saatten az",
+      "under_48h": "24 ile 48 saat arası",
       "over_48h": "48 saatten fazla"
     },
     "health": {
