@@ -284,7 +284,6 @@ fix(web): settings and integration tables sort, page and name what they show
 - Organizations and people named in these tables open their own pages, for a person who may open them; for others they are text.
 - Ticks and open questions stay over a sort and a change of page. A note says how many ticks are on other pages.
 - Actions are offered only with the grant that their route asks for: contacts, portal users, access requests, EDR mapping, endpoint links and the customer import.
-
 - API keys, an organization's contacts and the AI conversations sort by their headers over every page. `GET /api-keys`, `GET /orgs/organizations/:id/contacts` and `GET /ai/admin/sessions` take `sort` and `order` from a fixed list of names; another name is a 400. Empty values come last in both directions, names sort without regard to case, and every order ends with the id. Without `sort` the order is the one the lists have today. No migration.
 - After a change, a list of portal users that could not be refreshed says so, with Retry, and offers no actions on the old rows. An invitation is sent once.
 - Lists show only the answer to what is asked now: unlinked EDR endpoints after a saved link, the accounting customers after an import, AI usage after a change of grouping or organization.
@@ -319,6 +318,7 @@ Evidence:
 - API, all unit and contract tests: 6421 of 6427 files that ran passed. The other 6 are not about this change: two pass with a clean environment, and the 5 tests that still fail in the other four fail in the same way on the commit before the API was touched.
 - API integration tests on a real database: `listSorting` (new, 13 tests), API keys, contacts, AI sessions and site scope: 9 of 9 files passed.
 - API type check, both halves: no errors. `pnpm pre-pr`: 64 passed, 0 failed, 0 skipped.
+
 **Not verified**
 
 - Nothing was looked at in a browser, so the layout at 390, 1024 and 1280 px is unchecked.
