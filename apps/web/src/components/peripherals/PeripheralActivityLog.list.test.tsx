@@ -28,6 +28,10 @@ const openAt = (hash: string) => {
   window.history.replaceState(null, '', `/peripherals${hash}`);
   return render(<PeripheralActivityLog />);
 };
+const openForm = async () => {
+  fireEvent.click(screen.getAllByRole('button', { name: 'Allow Stick' })[0]!);
+  return screen.findByTestId('peripheral-policy-form');
+};
 const addFilter = async (name: string) => {
   fireEvent.click(screen.getByTestId('peripheral-activity-filter-add'));
   fireEvent.click(within(await screen.findByTestId('peripheral-activity-filter-fields')).getByRole('button', { name }));
@@ -40,7 +44,12 @@ beforeEach(() => {
   activity = ({ searchParams }) => reply({ data: [event(searchParams.get('offset') === '0' ? 'A' : 'B')], pagination: { total: 120 } });
   fetchWithAuth.mockReset().mockImplementation(async (url: string) => {
     const parsed = new URL(url, 'http://x');
-    return parsed.pathname === '/peripherals/activity' ? activity(parsed) : reply({ data: [] });
+    if (parsed.pathname === '/peripherals/activity') return activity(parsed);
+    if (parsed.pathname.endsWith('/effective')) return reply({ data: [{ id: 'p1', name: 'Block sticks', source: 'organization', deviceClass: 'storage', action: 'block', targetType: 'site', priority: 100 }] });
+    if (parsed.pathname === '/peripherals/policies/p1') {
+      return reply({ data: { id: 'p1', orgId: 'org-1', name: 'Block sticks', deviceClass: 'storage', action: 'block', isActive: true, exceptions: [], targetType: 'organization', targetIds: {} } });
+    }
+    return reply({ data: [] });
   });
   vi.spyOn(console, 'error').mockImplementation(() => {});
 });
@@ -96,20 +105,27 @@ describe('the list of peripheral events', () => {
   it('keeps the rows, the page and an open form when the list is refreshed', async () => {
     openAt('#activity&page=2');
     await waitFor(() => expect(vendors()).toEqual(['Vendor B']));
+    await openForm();
     activity = () => reply({ data: [event('C')], pagination: { total: 121 } });
     fireEvent.click(screen.getByRole('button', { name: 'Refresh' }));
     await waitFor(() => expect(vendors()).toEqual(['Vendor C']));
+    expect(screen.getByTestId('peripheral-policy-form')).toBeInTheDocument();
     expect(last().offset).toBe('50');
     expect(screen.getByTestId('peripheral-activity-pager-range')).toHaveTextContent('51–100 of 121');
   });
 
   it('drops the rows, the form and a late answer of the organization before', async () => {
     let late!: (response: Response) => void;
-    activity = () => new Promise<Response>((resolve) => { late = resolve; });
     openAt('#activity');
-    await waitFor(() => expect(asked()).toHaveLength(1));
+    await waitFor(() => expect(vendors()).toEqual(['Vendor A']));
+    await openForm();
+    activity = () => new Promise<Response>((resolve) => { late = resolve; });
+    fireEvent.click(screen.getByRole('button', { name: 'Refresh' }));
+    await waitFor(() => expect(asked()).toHaveLength(2));
     activity = () => reply({ data: [event('Z', { orgId: 'org-2' })], pagination: { total: 1 } });
     act(() => scope('org-2'));
+    expect(vendors()).toEqual([]);
+    expect(screen.queryByTestId('peripheral-policy-form')).toBeNull();
     await waitFor(() => expect(vendors()).toEqual(['Vendor Z']));
     await act(async () => late(reply({ data: [event('A')], pagination: { total: 1 } })));
     expect(vendors()).toEqual(['Vendor Z']);
@@ -120,6 +136,44 @@ describe('the list of peripheral events', () => {
     openAt('#activity&page=3');
     await screen.findByTestId('peripheral-activity-error');
     fireEvent.click(screen.getByRole('button', { name: 'First page' }));
+    await waitFor(() => expect(vendors()).toEqual(['Vendor A']));
+  });
+
+  it.each(['Retry', 'Refresh'])('%s after a failed page reads that page again', async (name) => {
+    const works = activity;
+    activity = () => reply({ error: 'No' }, 500);
+    openAt('#activity&page=2');
+    await screen.findByTestId('peripheral-activity-error');
+    activity = works;
+    fireEvent.click(screen.getByRole('button', { name }));
+    await waitFor(() => expect(vendors()).toEqual(['Vendor B']));
+    expect(asked().map((query) => query.get('offset'))).toEqual(['50', '50']);
+    expect(window.location.hash).toContain('page=2');
+  });
+
+  it('says what failed when an empty list cannot be refreshed', async () => {
+    activity = () => reply({ data: [], pagination: { total: 0 } });
+    openAt('#activity');
+    await screen.findByTestId('peripheral-activity-none');
+    activity = () => reply({ error: 'No' }, 500);
+    fireEvent.click(screen.getByRole('button', { name: 'Refresh' }));
+    expect(await screen.findByTestId('peripheral-activity-error')).toHaveTextContent('Failed to fetch activity');
+  });
+
+  it('has one pager, and rows that can be used, on the way back from a failed page', async () => {
+    const works = activity;
+    openAt('#activity');
+    await waitFor(() => expect(vendors()).toEqual(['Vendor A']));
+    activity = () => reply({ error: 'No' }, 500);
+    fireEvent.click(screen.getByRole('button', { name: 'Next page' }));
+    await screen.findByTestId('peripheral-activity-error');
+    let answer!: () => void;
+    activity = (url) => new Promise<Response>((resolve) => { answer = () => resolve(works(url) as Response); });
+    fireEvent.click(screen.getByRole('button', { name: 'Previous page' }));
+    await waitFor(() => expect(asked()).toHaveLength(3));
+    expect(screen.queryByTestId('peripheral-activity-failed-pager-prev')).toBeNull();
+    if (vendors().length > 0) await openForm();
+    await act(async () => answer());
     await waitFor(() => expect(vendors()).toEqual(['Vendor A']));
   });
 });

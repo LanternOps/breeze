@@ -11,7 +11,7 @@ import { rowsIn } from "../security/readListBody";
 import { formatNumber } from "../../lib/i18n/format";
 import { navigateTo } from "../../lib/navigation";
 import { ActionError, runAction } from "../../lib/runAction";
-import { markHistoryEntry } from "../../lib/replaceUrl";
+import { markHistoryEntry, replaceUrl } from "../../lib/replaceUrl";
 import { readId, useHashParams } from "../../lib/useHashParams";
 import { surfaceSyncWarning } from "../dnsSecurity/syncWarning";
 import { oneValuePerField, valueOfField } from "../patches/oneValueFilter";
@@ -102,7 +102,15 @@ export default function PeripheralPoliciesList() {
       // At once: the form is gone before the step back is checked for unsaved ones.
       flushSync(() => setParams({ policy: null }));
       // The entry before this one is the list already: without this step the next Back would seem to do nothing.
-      if (openedHere) window.history.back();
+      if (openedHere) {
+        // That entry does not know the search, the filters and the order chosen beside the form. Before any other
+        // listener reads the address, it gets them.
+        const { pathname, search, hash } = window.location;
+        window.addEventListener("popstate", () => {
+          if (window.location.pathname === pathname) replaceUrl(`${pathname}${search}${hash}`);
+        }, { once: true, capture: true });
+        window.history.back();
+      }
     }
     if (refresh) read.reload();
   };
@@ -113,13 +121,15 @@ export default function PeripheralPoliciesList() {
     if (policy.isActive) return setSwitching(policy);
     if (asking.current) return;
     asking.current = true;
+    const askedFor = currentOrgId;
     try {
       const stored = await readStoredPolicy(storedPolicyUrl(policy.id));
+      if (useOrgStore.getState().currentOrgId !== askedFor) return;
       if (stored.isActive) read.reload();
       else setSwitching(stored);
     } catch (err) {
       // Null: the session ended, and the login page takes over.
-      if (loadErrorFromThrown(err)) showToast({ type: "error", message: t("peripheralPoliciesList.openFailed") });
+      if (loadErrorFromThrown(err) && useOrgStore.getState().currentOrgId === askedFor) showToast({ type: "error", message: t("peripheralPoliciesList.openFailed") });
     } finally {
       asking.current = false;
     }

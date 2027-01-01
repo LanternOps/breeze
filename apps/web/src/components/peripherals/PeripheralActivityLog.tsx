@@ -27,20 +27,12 @@ interface EventQuery extends EventFilterParams {
   vendor: string;
   limit: number;
   offset: number;
+  /** Not sent: another number asks the same question again, on the same page. */
+  attempt: number;
 }
 
-const toServerQuery = ({ filter, search, page, pageSize }: ListQueryState): EventQuery => ({
-  ...eventFilterParams(filter),
-  vendor: search.trim(),
-  limit: pageSize,
-  offset: (page - 1) * pageSize,
-});
-
-/** What is on screen: the rows, or the failure that took their place. */
-type Shown =
-  | { orgId: string | null; rows: PeripheralEvent[] }
-  /** `total`: what an earlier page said of the same events. */
-  | { orgId: string | null; failed: LoadError; query: EventQuery; total: number | null };
+/** A read that failed, and the question it was. `total`: what an earlier page said of the same events. */
+interface Failure { error: LoadError; query: EventQuery; total: number | null }
 
 const NO_EVENTS: PeripheralEvent[] = [];
 const PAGE_SIZES = [50] as const;
@@ -62,23 +54,37 @@ export default function PeripheralActivityLog() {
   const chosen = eventFilterParams(filterState.held ? null : filterState.filter);
   const { problem } = periodOf(chosen);
 
-  const [shown, setShown] = useState<Shown | null>(null);
-  const now = shown?.orgId === currentOrgId ? shown : null;
-  const rows = now && "rows" in now ? now.rows : NO_EVENTS;
-  const failure = now && "failed" in now ? now : null;
+  // The rows that the list holds, also while a page that failed stands in their place.
+  const [answer, setAnswer] = useState<{ orgId: string | null; rows: PeripheralEvent[] } | null>(null);
+  const rows = answer?.orgId === currentOrgId ? answer.rows : NO_EVENTS;
+  const [failure, setFailure] = useState<Failure | null>(null);
   // The question whose rows are on screen. The same one again is a refresh.
   const answered = useRef<string | null>(null);
   const counted = useRef<{ set: string; total: number } | null>(null);
   const [refreshToken, setRefreshToken] = useState(0);
-  // A read that starts over, without the rows that are there.
-  const [restarts, setRestarts] = useState(0);
-  const restart = () => setRestarts((n) => n + 1);
+  // A refused refresh takes the rows away: the list starts over without them.
+  const [refusals, setRefusals] = useState(0);
+  const [attempt, setAttempt] = useState(0);
+  const readPageAgain = () => {
+    answered.current = null;
+    setAttempt((n) => n + 1);
+  };
+  const toServerQuery = ({ filter, search, page, pageSize }: ListQueryState): EventQuery => ({
+    ...eventFilterParams(filter),
+    vendor: search.trim(),
+    limit: pageSize,
+    offset: (page - 1) * pageSize,
+    attempt,
+  });
 
   const load = useCallback(async (query: EventQuery, signal: AbortSignal): Promise<Page<PeripheralEvent>> => {
-    const question = JSON.stringify([currentOrgId, query]);
-    const sameEvents = JSON.stringify([currentOrgId, { ...query, offset: 0 }]);
+    const question = JSON.stringify([currentOrgId, { ...query, attempt: 0 }]);
+    const sameEvents = JSON.stringify([currentOrgId, { ...query, attempt: 0, offset: 0 }]);
     const isRefresh = answered.current === question;
-    if (!isRefresh) answered.current = null;
+    if (!isRefresh) {
+      answered.current = null;
+      setFailure(null);
+    }
     try {
       const period = periodOf(query);
       if (period.problem) throw { kind: "invalid", message: "", retryable: false };
@@ -98,7 +104,7 @@ export default function PeripheralActivityLog() {
       if (!signal.aborted) {
         answered.current = question;
         counted.current = { set: sameEvents, total };
-        setShown({ orgId: currentOrgId, rows: events });
+        setAnswer({ orgId: currentOrgId, rows: events });
       }
       return { rows: events, total };
     } catch (err) {
@@ -108,16 +114,17 @@ export default function PeripheralActivityLog() {
         // A failed refresh leaves the rows on screen; a refusal and any other failure take their place.
         if (error && (!isRefresh || refusal)) {
           answered.current = null;
-          setShown({ orgId: currentOrgId, failed: error, query, total: counted.current?.set === sameEvents ? counted.current.total : null });
+          setFailure({ error, query, total: counted.current?.set === sameEvents ? counted.current.total : null });
         }
-        if (isRefresh && refusal) setRestarts((n) => n + 1);
+        if (refusal) setAnswer(null);
+        if (isRefresh && refusal) setRefusals((n) => n + 1);
       }
       throw err;
     }
   }, [currentOrgId]);
 
   // "Nothing" cannot stay under a refresh that fails, so an empty list is read as a new one.
-  const refresh = () => (rows.length > 0 ? setRefreshToken((n) => n + 1) : restart());
+  const refresh = () => (rows.length > 0 && !failure ? setRefreshToken((n) => n + 1) : readPageAgain());
 
   // A peripheral to allow is one of the organization it was chosen in.
   useEffect(() => setAllowing(null), [currentOrgId]);
@@ -164,7 +171,7 @@ export default function PeripheralActivityLog() {
           {filterState.ready && !filterState.held && !problem && !chosen.from && (
             <p>{chosen.to ? t("peripheralActivityLog.period.oneDay") : t("peripheralActivityLog.period.lastDay")}</p>
           )}
-          {refused && rows.some(mayBeAllowed) && <p>{t("peripheralActivityLog.mayNotAllow")}</p>}
+          {refused && !failure && rows.some(mayBeAllowed) && <p>{t("peripheralActivityLog.mayNotAllow")}</p>}
         </div>
         <button
           type="button"
@@ -183,7 +190,7 @@ export default function PeripheralActivityLog() {
         columns={columns}
         defaultColumns={EVENT_COLUMNS}
         source={source}
-        sourceKey={String(restarts)}
+        sourceKey={String(refusals)}
         refreshToken={refreshToken}
         pageSizes={PAGE_SIZES}
         filterState={filterState}
@@ -212,14 +219,14 @@ export default function PeripheralActivityLog() {
               {t(/* i18n-dynamic */ `peripheralActivityLog.period.${problem}`, { days: MOST_DAYS })}
             </p>
           ) : failure && (
-            <LoadErrorState error={failure.failed} onRetry={restart} title={t("peripheralActivityLog.errors.fetch")} testId="peripheral-activity-error" />
+            <LoadErrorState error={failure.error} onRetry={readPageAgain} title={t("peripheralActivityLog.errors.fetch")} testId="peripheral-activity-error" />
           ),
           forbidden: <AccessDenied testId="peripheral-activity-denied" />,
         }}
         testId="peripheral-activity"
       />
       {/* The list draws no pager under a failure, and the pages before the one that failed can still be read. */}
-      {failure && !problem && failure.failed.kind !== "forbidden" && failure.query.offset > 0 && (
+      {failure && !problem && failure.error.kind !== "forbidden" && failure.query.offset > 0 && (
         <ListPager
           page={failure.query.offset / failure.query.limit + 1}
           pageSize={PAGE_SIZES[0]}

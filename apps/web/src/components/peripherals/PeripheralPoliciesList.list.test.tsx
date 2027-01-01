@@ -120,7 +120,43 @@ describe('switching a policy off', () => {
   });
 });
 
+describe('a policy that is opened from the list', () => {
+  it('leaves the search and the order chosen beside it as they are when it is closed', async () => {
+    const detail = fetchWithAuth.getMockImplementation()!;
+    fetchWithAuth.mockImplementation(async (url: string, init?: RequestInit) => (
+      url === `/peripherals/policies/${idOf(1)}` ? reply({ data: rows[1] }) : detail(url, init)));
+    render(<PeripheralPoliciesList />);
+    await waitFor(() => expect(names()).toHaveLength(3));
+    fireEvent.click(screen.getAllByRole('link', { name: 'Headsets' })[0]!);
+    const form = await screen.findByTestId('peripheral-policy-form');
+    fireEvent.change(screen.getByPlaceholderText('Search policies by name'), { target: { value: 's' } });
+    fireEvent.click(screen.getByTestId('peripheral-policies-table-sort-created'));
+    fireEvent.click(within(form).getByRole('button', { name: 'Close' }));
+    await waitFor(() => expect(screen.queryByTestId('peripheral-policy-form')).toBeNull());
+    await act(async () => { await new Promise((done) => setTimeout(done, 50)); });
+    expect(screen.getByPlaceholderText('Search policies by name')).toHaveValue('s');
+    expect(window.location.hash).toContain('policies.q=s');
+    expect(window.location.hash).toContain('policies.sort=created.asc');
+    expect(window.location.hash).not.toContain('policy=');
+    expect(names()).toEqual(['Headsets', 'Docks', 'Sticks']);
+  });
+});
+
 describe('another organization', () => {
+  it('asks nothing about a policy of the former one whose stored copy comes late', async () => {
+    let late!: (response: Response) => void;
+    const others = fetchWithAuth.getMockImplementation()!;
+    fetchWithAuth.mockImplementation((url: string, init?: RequestInit) => (
+      url === `/peripherals/policies/${idOf(2)}` ? new Promise<Response>((resolve) => { late = resolve; }) : others(url, init)));
+    render(<PeripheralPoliciesList />);
+    await waitFor(() => expect(names()).toHaveLength(3));
+    fireEvent.click(screen.getAllByTestId(`peripheral-policies-inline-switch-${idOf(2)}`)[0]!);
+    await waitFor(() => expect(late).toBeDefined());
+    act(() => scope('org-2'));
+    await act(async () => late(reply({ data: rows[2] })));
+    expect(screen.queryByRole('dialog')).toBeNull();
+  });
+
   it('leaves nothing of the former one: no row, no question, no late answer', async () => {
     render(<PeripheralPoliciesList />);
     await waitFor(() => expect(names()).toHaveLength(3));

@@ -82,6 +82,8 @@ export default function MonitoringPage() {
   const [templateDirty, setTemplateDirty] = useState(false);
   const [templateRefreshToken, setTemplateRefreshToken] = useState(0);
   const [initialAssetId, setInitialAssetId] = useState<string | null>(null);
+  // Without it the checks of every asset would be read first, and the page of a link be lost with the change.
+  const [assetRead, setAssetRead] = useState(false);
   // A just-added asset is unmonitored, so the default list would hide it:
   // remount the list (a fresh read) showing all assets (#11824).
   const [createdAssetId, setCreatedAssetId] = useState<string | null>(null);
@@ -111,6 +113,7 @@ export default function MonitoringPage() {
       const initialTab = parseTab(window.location.hash);
       if (activeTab !== initialTab) return;
       setInitialAssetId(new URLSearchParams(window.location.search).get('assetId'));
+      setAssetRead(true);
     } else if (assetTab.current !== activeTab) {
       setInitialAssetId(null);
     }
@@ -223,7 +226,7 @@ export default function MonitoringPage() {
         </div>
       )}
 
-      {activeTab === 'results' && canRead && (
+      {activeTab === 'results' && canRead && assetRead && (
         <div {...panel('results')}>
           <NetworkMonitorList assetId={initialAssetId} onClearAsset={clearAsset} siteId={siteId} onClearSite={removeSite} />
         </div>
@@ -233,13 +236,16 @@ export default function MonitoringPage() {
         <div {...panel('templates')} hidden={activeTab !== 'templates'}>
           {/* Keyed: both read on mount, and the editor's form belongs to one organization. */}
           <div key={templatesOrg} className="grid gap-6 *:min-w-0 2xl:grid-cols-[2fr_1fr]">
-            <SNMPTemplateList
-              selectedTemplateId={selectedTemplateId}
-              refreshToken={templateRefreshToken}
-              onSelectTemplate={setSelectedTemplateId}
-              onCreateTemplate={() => setSelectedTemplateId('')}
-              onTemplateDeleted={() => setTemplateRefreshToken((value) => value + 1)}
-            />
+            {/* Only the editor holds something unsaved. Hidden, the list would write its keys into the address of the other tab. */}
+            {activeTab === 'templates' && (
+              <SNMPTemplateList
+                selectedTemplateId={selectedTemplateId}
+                refreshToken={templateRefreshToken}
+                onSelectTemplate={setSelectedTemplateId}
+                onCreateTemplate={() => setSelectedTemplateId('')}
+                onTemplateDeleted={() => setTemplateRefreshToken((value) => value + 1)}
+              />
+            )}
             <SNMPTemplateEditor
               selectedTemplateId={selectedTemplateId}
               refreshToken={templateRefreshToken}

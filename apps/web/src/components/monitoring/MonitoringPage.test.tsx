@@ -112,7 +112,8 @@ describe('MonitoringPage', () => {
     fireEvent.change(screen.getByLabelText('Template name'), { target: { value: 'Half typed' } });
     fireEvent.click(screen.getByRole('tab', { name: 'Results' }));
     expect(screen.getByText('Checks tab')).toBeVisible();
-    expect(screen.getByText('Templates list')).not.toBeVisible();
+    expect(screen.queryByText('Templates list')).toBeNull();
+    expect(screen.getByLabelText('Template name')).not.toBeVisible();
     fireEvent.click(screen.getByRole('tab', { name: 'SNMP Templates' }));
     expect(screen.getByLabelText('Template name')).toHaveValue('Half typed');
   });

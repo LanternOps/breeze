@@ -47,7 +47,7 @@ export default function PeripheralPage() {
         testIdPrefix="peripheral-tab-"
       />
       <div role="tabpanel">
-        {tab === null && <LoadingState layout="rows" label={t("peripheralPage.title")} />}
+        {tab === null && <LoadingState layout="rows" testId="peripherals-loading" label={t("peripheralPage.title")} />}
         {tab === "policies" && <PeripheralPoliciesList />}
         {tab === "activity" && <PeripheralActivityLog />}
       </div>
