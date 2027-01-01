@@ -1,5 +1,5 @@
 import '@/lib/i18n';
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { AlertTriangle, ArrowLeft, CheckCircle2, Plus, RefreshCw, Send, Trash2 } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 import { PAX8_BILLING_TERMS } from '@breeze/shared';
@@ -35,6 +35,9 @@ import {
 } from './pax8OrderUi';
 import { useStableT } from '@/lib/i18n/useStableT';
 import { usePermissions } from '@/lib/permissions';
+import { watchOutcome } from '@/lib/billingWrite';
+import { useOrgStore } from '@/stores/orgStore';
+import { ConfirmDialog } from '../shared/ConfirmDialog';
 import { EntityLink } from '../shared/EntityLink';
 
 const onUnauthorized = () => void navigateTo('/login', { replace: true });
@@ -92,6 +95,13 @@ export default function Pax8OrderBuilder({
   const [metadataVersion, setMetadataVersion] = useState(0);
   const [busy, setBusy] = useState<string | null>(null);
   const [preflightErrors, setPreflightErrors] = useState<PreflightErrors>({ byLine: new Map(), order: [] });
+  // The question before the order is placed. It holds the order that was checked:
+  // when that was read again meanwhile, the question is about something else and closes.
+  const [asked, setAsked] = useState<{ bundle: Pax8OrderBundle; sentToPax8: boolean } | null>(null);
+  const question = asked?.bundle === bundle ? asked : null;
+  // A ref, because a second click can come before `busy` is drawn.
+  const placing = useRef(false);
+  const customer = useOrgStore((state) => state.organizations.find((org) => org.id === order.orgId)?.name);
   const [editingLineId, setEditingLineId] = useState<string | null>(null);
   const [editDetails, setEditDetails] = useState<ProvisioningValue[]>([]);
   const [editCommitmentId, setEditCommitmentId] = useState('');
@@ -210,33 +220,60 @@ export default function Pax8OrderBuilder({
     if (result) setPreflightErrors({ byLine: new Map(), order: [] });
   };
 
-  const preflightAndSubmit = async () => {
+  /** Has Pax8 check the order, which places nothing, and then asks. */
+  const checkAndAsk = async () => {
+    if (placing.current) return;
+    placing.current = true;
     setBusy('submit');
     setPreflightErrors({ byLine: new Map(), order: [] });
     try {
-      await runAction({
+      const check = await runAction<{ sentToPax8?: boolean }>({
         request: () => preflightPax8Order(order.id),
-        successMessage: t('pax8.toasts.preflightPassed'),
         errorFallback: t('pax8.errors.preflight'),
         onUnauthorized,
       });
-      const result = await runAction<{ status: string }>({
+      setAsked({ bundle, sentToPax8: check.sentToPax8 === true });
+    } catch (error) {
+      if (error instanceof ActionError && error.status === 422) {
+        setPreflightErrors(extractPax8PreflightErrors(error.body));
+      }
+      handleActionError(error, t('pax8.errors.preflight'));
+    } finally {
+      placing.current = false;
+      setBusy(null);
+    }
+  };
+
+  const placeOrder = async () => {
+    if (placing.current) return;
+    placing.current = true;
+    setBusy('submit');
+    const outcome = watchOutcome();
+    let signedOut = false;
+    try {
+      await runAction<{ status: string }>({
         request: () => submitPax8Order(order.id),
+        suppressErrorToast: outcome.suppressErrorToast,
         successMessage: (response) => response.status === 'completed'
           ? t('pax8.toasts.submitted')
           : t('pax8.toasts.submitNeedsAttention'),
         errorFallback: t('pax8.errors.submit'),
         onUnauthorized,
       });
-      await onReload();
-      return result;
     } catch (error) {
+      signedOut = error instanceof ActionError && error.status === 401;
       if (error instanceof ActionError && error.status === 422) {
         setPreflightErrors(extractPax8PreflightErrors(error.body));
       }
-      handleActionError(error, t('pax8.errors.submit'));
-      return null;
+      // Without an answer the order can be placed: it must not read as failed.
+      if (!outcome.saidNotKnown(t('pax8.errors.submitNotKnown'))) handleActionError(error, t('pax8.errors.submit'));
+    }
+    setAsked(null);
+    try {
+      // After a refusal too: the order can have moved on in the meantime.
+      if (!signedOut) await onReload();
     } finally {
+      placing.current = false;
       setBusy(null);
     }
   };
@@ -361,9 +398,44 @@ export default function Pax8OrderBuilder({
       {preflightErrors.order.length > 0 && <div role="alert" className="rounded-md border border-destructive/40 bg-destructive/10 p-3 text-sm text-destructive" data-testid="pax8-order-errors">{preflightErrors.order.map((message) => <p key={message}>{message}</p>)}</div>}
 
       <div className="flex flex-wrap justify-end gap-2 border-t pt-4">
-        {canReconcile ? <button type="button" data-testid="pax8-reconcile" onClick={() => void reconcile()} disabled={busy !== null} className="inline-flex items-center gap-2 rounded-md bg-amber-800 px-4 py-2 text-sm font-medium text-white hover:bg-amber-900 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 disabled:opacity-50"><RefreshCw className="h-4 w-4" />{t('pax8.order.reconcile')}</button> : canSubmit && <button type="button" data-testid="pax8-submit" onClick={() => void preflightAndSubmit()} disabled={busy !== null || lines.length === 0} className="inline-flex items-center gap-2 rounded-md bg-primary px-4 py-2 text-sm font-medium text-primary-foreground disabled:opacity-50">{busy === 'submit' ? <RefreshCw className="h-4 w-4 animate-spin" /> : <Send className="h-4 w-4" />}{t('pax8.order.reviewSubmit')}</button>}
+        {canReconcile ? <button type="button" data-testid="pax8-reconcile" onClick={() => void reconcile()} disabled={busy !== null} className="inline-flex items-center gap-2 rounded-md bg-amber-800 px-4 py-2 text-sm font-medium text-white hover:bg-amber-900 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 disabled:opacity-50"><RefreshCw className="h-4 w-4" />{t('pax8.order.reconcile')}</button> : canSubmit && <button type="button" data-testid="pax8-submit" onClick={() => void checkAndAsk()} disabled={busy !== null || lines.length === 0} className="inline-flex items-center gap-2 rounded-md bg-primary px-4 py-2 text-sm font-medium text-primary-foreground disabled:opacity-50">{busy === 'submit' ? <RefreshCw className="h-4 w-4 animate-spin" /> : <Send className="h-4 w-4" />}{t('pax8.order.reviewSubmit')}</button>}
         {order.status === 'completed' && <span className="inline-flex items-center gap-2 text-sm text-emerald-700 dark:text-emerald-300"><CheckCircle2 className="h-4 w-4" />{t('pax8.order.completed')}</span>}
       </div>
+
+      <ConfirmDialog
+        open={question !== null}
+        onClose={() => setAsked(null)}
+        onConfirm={() => void placeOrder()}
+        title={t('pax8.submitQuestion.title')}
+        message={customer
+          ? t('pax8.submitQuestion.message', { customer })
+          : t('pax8.submitQuestion.messageNoName')}
+        confirmLabel={t('pax8.submitQuestion.confirm')}
+        variant="warning"
+        isLoading={busy === 'submit'}
+        confirmTestId="pax8-submit-confirm"
+        dialogTestId="pax8-submit-dialog"
+        scrollBody
+        startOnCancel
+      >
+        <ul className="mt-3 divide-y rounded-md border text-sm" data-testid="pax8-submit-lines">
+          {lines.map((line) => (
+            <li key={line.id} className="flex flex-wrap items-baseline justify-between gap-x-3 px-3 py-2">
+              <span className="min-w-0 break-words font-medium">{lineLabel(line, products, t('pax8.order.unknownItem'))}</span>{' '}
+              <span className="text-xs text-muted-foreground">
+                {t(/* i18n-dynamic */ PAX8_ORDER_ACTION_I18N_KEYS[line.action])}
+                {line.action === 'new_subscription' && line.billingTerm && ` · ${t(/* i18n-dynamic */ PAX8_BILLING_TERM_I18N_KEYS[line.billingTerm])}`}
+                {line.action !== 'cancel' && ` · ${t('pax8.submitQuestion.quantity', { quantity: displayQuantity(line.quantity) })}`}
+              </span>
+            </li>
+          ))}
+        </ul>
+        <p className="mt-3 text-sm" data-testid="pax8-submit-check">
+          {question?.sentToPax8 && t('pax8.submitQuestion.checked')}{' '}
+          {lines.some((line) => line.action !== 'new_subscription') && t('pax8.submitQuestion.notChecked')}
+        </p>
+        <p className="mt-2 text-sm text-muted-foreground">{t('pax8.submitQuestion.noPrice')}</p>
+      </ConfirmDialog>
     </section>
   );
 }

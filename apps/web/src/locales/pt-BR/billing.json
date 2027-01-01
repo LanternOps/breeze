@@ -1611,7 +1611,8 @@
           "newContract": "Novo rascunho desta proposta",
           "existingContract": "Contrato existente",
           "done": "Concluído"
-        }
+        },
+        "signerNameHelp": "O nome da pessoa da {{company}} que concordou."
       },
       "declineOnBehalf": {
         "button": "Recusar em nome do cliente",
@@ -3218,7 +3219,11 @@
       "message_other": "{{count}} organizações receberão um e-mail que solicita o pagamento automático:",
       "linkEnds": "Qualquer link enviado antes deixa de funcionar."
     },
-    "selectFirst": "Selecione pelo menos uma organização."
+    "selectFirst": "Selecione pelo menos uma organização.",
+    "stripePermission": {
+      "write": "{{resource}} (gravação)",
+      "read": "{{resource}} (leitura)"
+    }
   },
   "reminders": {
     "title": "Lembretes de pagamento",

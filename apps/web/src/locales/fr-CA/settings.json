@@ -7622,7 +7622,7 @@
       "editProvisioning": "Détails de provisionnement",
       "saveDetails": "Enregistrer",
       "cancelEdit": "Annuler",
-      "reviewSubmit": "Prévalider et envoyer",
+      "reviewSubmit": "Vérifier et envoyer",
       "reconcile": "Rapprocher",
       "completed": "Commande terminée"
     },
@@ -7641,7 +7641,6 @@
       "lineAdded": "Produit ajouté à la commande",
       "lineUpdated": "Détails de provisionnement enregistrés",
       "lineRemoved": "Ligne de commande supprimée",
-      "preflightPassed": "Prévalidation Pax8 réussie",
       "submitted": "Commande Pax8 envoyée",
       "submitNeedsAttention": "Certains éléments nécessitent une intervention",
       "reconciled": "Commande Pax8 rapprochée"
@@ -7660,7 +7659,18 @@
       "removeLine": "Impossible de supprimer la ligne de commande.",
       "preflight": "La prévalidation Pax8 a échoué.",
       "submit": "Impossible d’envoyer la commande Pax8.",
-      "reconcile": "Impossible de rapprocher la commande Pax8."
+      "reconcile": "Impossible de rapprocher la commande Pax8.",
+      "submitNotKnown": "On ne sait pas si Pax8 a reçu cette commande. Consultez cette commande et les commandes dans Pax8 avant de l’envoyer de nouveau."
+    },
+    "submitQuestion": {
+      "title": "Passer cette commande auprès de Pax8?",
+      "message": "La commande pour {{customer}} part chez Pax8 dès que vous confirmez. Vous ne pouvez pas la retirer d’ici.",
+      "messageNoName": "La commande pour cette organisation part chez Pax8 dès que vous confirmez. Vous ne pouvez pas la retirer d’ici.",
+      "confirm": "Passer la commande",
+      "quantity": "Quantité : {{quantity}}",
+      "checked": "Pax8 a vérifié les nouveaux abonnements et n’a trouvé aucune erreur.",
+      "notChecked": "Pax8 ne vérifie que les nouveaux abonnements avant une commande. Les quantités modifiées et les résiliations n’ont pas été vérifiées.",
+      "noPrice": "Cette page ne connaît pas le prix. Vous le voyez dans Pax8."
     }
   },
   "orgTicketSettingsEditor": {

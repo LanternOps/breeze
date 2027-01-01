@@ -1611,7 +1611,8 @@
           "newContract": "Nuevo borrador de esta cotización",
           "existingContract": "Contrato existente",
           "done": "Listo"
-        }
+        },
+        "signerNameHelp": "El nombre de la persona de {{company}} que aceptó."
       },
       "declineOnBehalf": {
         "button": "Rechazar en nombre del cliente",
@@ -3218,7 +3219,11 @@
       "message_other": "{{count}} organizaciones recibirán un correo que solicita el pago automático:",
       "linkEnds": "Cualquier enlace enviado antes deja de funcionar."
     },
-    "selectFirst": "Seleccione al menos una organización."
+    "selectFirst": "Seleccione al menos una organización.",
+    "stripePermission": {
+      "write": "{{resource}} (escritura)",
+      "read": "{{resource}} (lectura)"
+    }
   },
   "reminders": {
     "title": "Recordatorios de pago",

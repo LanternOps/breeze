@@ -1611,7 +1611,8 @@
           "newContract": "Nouveau brouillon issu de cette soumission",
           "existingContract": "Contrat existant",
           "done": "Terminé"
-        }
+        },
+        "signerNameHelp": "Le nom de la personne de {{company}} qui a donné son accord."
       },
       "declineOnBehalf": {
         "button": "Refuser au nom du client",
@@ -3218,7 +3219,11 @@
       "message_other": "{{count}} organisations recevront un courriel leur demandant le paiement automatique :",
       "linkEnds": "Tout lien envoyé plus tôt ne fonctionnera plus."
     },
-    "selectFirst": "Sélectionnez au moins une organisation."
+    "selectFirst": "Sélectionnez au moins une organisation.",
+    "stripePermission": {
+      "write": "{{resource}} (écriture)",
+      "read": "{{resource}} (lecture)"
+    }
   },
   "reminders": {
     "title": "Rappels de paiement",

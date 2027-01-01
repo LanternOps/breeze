@@ -1611,7 +1611,8 @@
           "newContract": "Nuova bozza da questo preventivo",
           "existingContract": "Contratto esistente",
           "done": "Fatto"
-        }
+        },
+        "signerNameHelp": "Il nome della persona di {{company}} che ha accettato."
       },
       "declineOnBehalf": {
         "button": "Rifiuta per conto del cliente",
@@ -3218,7 +3219,11 @@
       "message_other": "{{count}} organizzazioni riceveranno un'e-mail con la richiesta di pagamento automatico:",
       "linkEnds": "Qualsiasi link inviato in precedenza smette di funzionare."
     },
-    "selectFirst": "Seleziona almeno un'organizzazione."
+    "selectFirst": "Seleziona almeno un'organizzazione.",
+    "stripePermission": {
+      "write": "{{resource}} (scrittura)",
+      "read": "{{resource}} (lettura)"
+    }
   },
   "reminders": {
     "title": "Promemoria di pagamento",

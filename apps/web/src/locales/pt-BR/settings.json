@@ -7632,7 +7632,7 @@
       "editProvisioning": "Detalhes de provisionamento",
       "saveDetails": "Salvar detalhes",
       "cancelEdit": "Cancelar",
-      "reviewSubmit": "Validar e enviar",
+      "reviewSubmit": "Revisar e enviar",
       "reconcile": "Reconciliar",
       "completed": "Pedido concluído"
     },
@@ -7651,7 +7651,6 @@
       "lineAdded": "Produto adicionado ao pedido",
       "lineUpdated": "Detalhes de provisionamento salvos",
       "lineRemoved": "Linha do pedido removida",
-      "preflightPassed": "Validação Pax8 aprovada",
       "submitted": "Pedido Pax8 enviado",
       "submitNeedsAttention": "Alguns itens precisam de atenção",
       "reconciled": "Pedido Pax8 reconciliado"
@@ -7670,7 +7669,18 @@
       "removeLine": "Não foi possível remover a linha do pedido.",
       "preflight": "A validação Pax8 falhou.",
       "submit": "Não foi possível enviar o pedido Pax8.",
-      "reconcile": "Não foi possível reconciliar o pedido Pax8."
+      "reconcile": "Não foi possível reconciliar o pedido Pax8.",
+      "submitNotKnown": "Não se sabe se o Pax8 recebeu este pedido. Veja este pedido e os pedidos no Pax8 antes de enviá-lo novamente."
+    },
+    "submitQuestion": {
+      "title": "Fazer este pedido no Pax8?",
+      "message": "O pedido para {{customer}} vai para o Pax8 assim que você confirmar. Não é possível retirá-lo por aqui.",
+      "messageNoName": "O pedido para esta organização vai para o Pax8 assim que você confirmar. Não é possível retirá-lo por aqui.",
+      "confirm": "Fazer pedido",
+      "quantity": "Quantidade: {{quantity}}",
+      "checked": "O Pax8 verificou as novas assinaturas e não encontrou erros.",
+      "notChecked": "O Pax8 verifica apenas novas assinaturas antes de um pedido. Quantidades alteradas e cancelamentos não foram verificados.",
+      "noPrice": "Esta página não conhece o preço. Você o vê no Pax8."
     }
   },
   "orgTicketSettingsEditor": {

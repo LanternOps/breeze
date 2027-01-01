@@ -70,7 +70,7 @@ Since v0.112.0 the QuickBooks integration is gated by two dedicated permissions 
 On the connected panel, choose how issued invoices reach QuickBooks:
 
 - **Automatic (on issue)** — an invoice pushes to QuickBooks the moment you issue it.
-- **Manual** — invoices are held so you push them on your own schedule.
+- **Manual** — invoices are held so you push them on your own schedule: with **Push to QuickBooks** on the invoice's own page, or for several ticked invoices at once on the invoice list.
 
 You can switch between the two at any time; the change is saved immediately.
 Changing the mode requires the **Invoices: write** permission.
@@ -159,9 +159,10 @@ currency or silently converting it.
 You'll see one of two errors on a blocked push:
 
 - **Home currency unavailable:** `QuickBooks home currency is unavailable, so
-  this invoice cannot be pushed safely. Reconnect QuickBooks to capture it,
-  then retry.` — QuickBooks' home currency was never captured (or the capture
-  failed). Reconnecting QuickBooks re-captures it.
+  this invoice cannot be pushed safely. Use "Refresh settings" on the QuickBooks
+  connection page to read it, then retry.` — QuickBooks' home currency was never
+  captured (or the capture failed). **Refresh settings** on the connected panel
+  reads it again; you do not have to reconnect.
 - **Currency mismatch:** `Invoice currency <code> does not match the connected QuickBooks home currency <code>. Cross-currency accounting pushes are not supported.`, followed by either `Enable multi-currency in QuickBooks or invoice in <home currency>.` (when your QuickBooks company
   isn't confirmed to have multi-currency turned on) or `QuickBooks foreign-currency invoice push is not yet supported.` (when it does — the
   seams to support it exist, but the push itself is a later release).

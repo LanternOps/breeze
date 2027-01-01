@@ -1611,7 +1611,8 @@
           "newContract": "New draft from this quote",
           "existingContract": "Existing contract",
           "done": "Done"
-        }
+        },
+        "signerNameHelp": "The name of the person at {{company}} who agreed."
       },
       "declineOnBehalf": {
         "button": "Decline on behalf",
@@ -3218,7 +3219,11 @@
       "message_other": "{{count}} organizations get an email that asks for automatic payment:",
       "linkEnds": "Any link sent earlier stops working."
     },
-    "selectFirst": "Select at least one organization."
+    "selectFirst": "Select at least one organization.",
+    "stripePermission": {
+      "write": "{{resource}} (write)",
+      "read": "{{resource}} (read)"
+    }
   },
   "reminders": {
     "title": "Payment reminders",

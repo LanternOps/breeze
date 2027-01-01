@@ -1611,7 +1611,8 @@
           "newContract": "Neuer Entwurf aus diesem Angebot",
           "existingContract": "Bestehender Vertrag",
           "done": "Fertig"
-        }
+        },
+        "signerNameHelp": "Der Name der Person bei {{company}}, die zugestimmt hat."
       },
       "declineOnBehalf": {
         "button": "Im Auftrag ablehnen",
@@ -3218,7 +3219,11 @@
       "message_other": "{{count}} Organisationen erhalten eine E-Mail mit der Bitte um automatische Zahlung:",
       "linkEnds": "Ein früher gesendeter Link funktioniert dann nicht mehr."
     },
-    "selectFirst": "Wählen Sie mindestens eine Organisation aus."
+    "selectFirst": "Wählen Sie mindestens eine Organisation aus.",
+    "stripePermission": {
+      "write": "{{resource}} (Schreiben)",
+      "read": "{{resource}} (Lesen)"
+    }
   },
   "reminders": {
     "title": "Zahlungserinnerungen",

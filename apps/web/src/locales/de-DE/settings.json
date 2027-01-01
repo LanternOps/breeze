@@ -7566,7 +7566,7 @@
       "editProvisioning": "Bereitstellungsdetails",
       "saveDetails": "Details speichern",
       "cancelEdit": "Abbrechen",
-      "reviewSubmit": "Vorprüfung und senden",
+      "reviewSubmit": "Prüfen und senden",
       "reconcile": "Abgleichen",
       "completed": "Bestellung abgeschlossen"
     },
@@ -7585,7 +7585,6 @@
       "lineAdded": "Produkt zur Bestellung hinzugefügt",
       "lineUpdated": "Bereitstellungsdetails gespeichert",
       "lineRemoved": "Bestellposition entfernt",
-      "preflightPassed": "Pax8-Vorprüfung bestanden",
       "submitted": "Pax8-Bestellung gesendet",
       "submitNeedsAttention": "Einige Positionen benötigen Aufmerksamkeit",
       "reconciled": "Pax8-Bestellung abgeglichen"
@@ -7604,7 +7603,18 @@
       "removeLine": "Die Bestellposition konnte nicht entfernt werden.",
       "preflight": "Pax8-Vorprüfung fehlgeschlagen.",
       "submit": "Die Pax8-Bestellung konnte nicht gesendet werden.",
-      "reconcile": "Die Pax8-Bestellung konnte nicht abgeglichen werden."
+      "reconcile": "Die Pax8-Bestellung konnte nicht abgeglichen werden.",
+      "submitNotKnown": "Es ist nicht bekannt, ob Pax8 diese Bestellung angenommen hat. Sehen Sie sich diese Bestellung und die Bestellungen in Pax8 an, bevor Sie sie erneut senden."
+    },
+    "submitQuestion": {
+      "title": "Diese Bestellung bei Pax8 aufgeben?",
+      "message": "Die Bestellung für {{customer}} geht an Pax8, sobald Sie bestätigen. Von hier aus können Sie sie nicht zurücknehmen.",
+      "messageNoName": "Die Bestellung für diese Organisation geht an Pax8, sobald Sie bestätigen. Von hier aus können Sie sie nicht zurücknehmen.",
+      "confirm": "Bestellung aufgeben",
+      "quantity": "Menge: {{quantity}}",
+      "checked": "Pax8 hat die neuen Abonnements geprüft und keine Fehler gefunden.",
+      "notChecked": "Pax8 prüft vor einer Bestellung nur neue Abonnements. Geänderte Mengen und Kündigungen wurden nicht geprüft.",
+      "noPrice": "Diese Seite kennt den Preis nicht. Sie sehen ihn in Pax8."
     }
   },
   "orgTicketSettingsEditor": {

@@ -7632,7 +7632,7 @@
       "editProvisioning": "Temel hazırlık ayrıntıları",
       "saveDetails": "Ayrıntıları kaydet",
       "cancelEdit": "İptal",
-      "reviewSubmit": "Ön kontrol ve gönderim",
+      "reviewSubmit": "Gözden geçir ve gönder",
       "reconcile": "Uzlaştır",
       "completed": "Sipariş tamamlandı"
     },
@@ -7651,7 +7651,6 @@
       "lineAdded": "Ürün siparişe eklendi",
       "lineUpdated": "Temel hazırlık ayrıntıları kaydedildi",
       "lineRemoved": "Sipariş satırı kaldırıldı",
-      "preflightPassed": "Pax8 ön kontrolü geçti",
       "submitted": "Pax8 siparişi gönderildi",
       "submitNeedsAttention": "Pax8 siparişi ilgilenilmesi gereken öğelerle tamamlandı",
       "reconciled": "Pax8 siparişi mutabakatı sağlandı"
@@ -7670,7 +7669,18 @@
       "removeLine": "Sipariş satırı kaldırılamadı.",
       "preflight": "Pax8 ön kontrolü başarısız oldu.",
       "submit": "Pax8 siparişi gönderilemedi.",
-      "reconcile": "Pax8 siparişi mutabakatı sağlanamadı."
+      "reconcile": "Pax8 siparişi mutabakatı sağlanamadı.",
+      "submitNotKnown": "Pax8'in bu siparişi alıp almadığı bilinmiyor. Yeniden göndermeden önce bu siparişe ve Pax8'deki siparişlere bakın."
+    },
+    "submitQuestion": {
+      "title": "Bu sipariş Pax8 üzerinden verilsin mi?",
+      "message": "{{customer}} için sipariş, onayladığınız anda Pax8'e gider. Buradan geri alamazsınız.",
+      "messageNoName": "Bu kuruluş için sipariş, onayladığınız anda Pax8'e gider. Buradan geri alamazsınız.",
+      "confirm": "Sipariş ver",
+      "quantity": "Adet: {{quantity}}",
+      "checked": "Pax8 yeni abonelikleri kontrol etti ve hata bulmadı.",
+      "notChecked": "Pax8 siparişten önce yalnızca yeni abonelikleri kontrol eder. Miktar değişiklikleri ve iptaller kontrol edilmedi.",
+      "noPrice": "Bu sayfa fiyatı bilmez. Fiyatı Pax8'de görürsünüz."
     }
   },
   "orgTicketSettingsEditor": {

@@ -7622,7 +7622,7 @@
       "editProvisioning": "Dettagli provisioning",
       "saveDetails": "Salva dettagli",
       "cancelEdit": "Annulla",
-      "reviewSubmit": "Preflight e invia",
+      "reviewSubmit": "Verifica e invia",
       "reconcile": "Riconcilia",
       "completed": "Ordine completato"
     },
@@ -7641,7 +7641,6 @@
       "lineAdded": "Prodotto aggiunto all'ordine",
       "lineUpdated": "Dettagli provisioning salvati",
       "lineRemoved": "Riga ordine rimossa",
-      "preflightPassed": "Preflight Pax8 superato",
       "submitted": "Ordine Pax8 inviato",
       "submitNeedsAttention": "Ordine Pax8 concluso con elementi che richiedono attenzione",
       "reconciled": "Ordine Pax8 riconciliato"
@@ -7660,7 +7659,18 @@
       "removeLine": "Impossibile rimuovere la riga ordine.",
       "preflight": "Preflight Pax8 non riuscito.",
       "submit": "Impossibile inviare l'ordine Pax8.",
-      "reconcile": "Impossibile riconciliare l'ordine Pax8."
+      "reconcile": "Impossibile riconciliare l'ordine Pax8.",
+      "submitNotKnown": "Non si sa se Pax8 ha ricevuto questo ordine. Controlla questo ordine e gli ordini in Pax8 prima di inviarlo di nuovo."
+    },
+    "submitQuestion": {
+      "title": "Effettuare questo ordine su Pax8?",
+      "message": "L'ordine per {{customer}} va a Pax8 appena confermi. Da qui non puoi ritirarlo.",
+      "messageNoName": "L'ordine per questa organizzazione va a Pax8 appena confermi. Da qui non puoi ritirarlo.",
+      "confirm": "Effettua ordine",
+      "quantity": "Quantità: {{quantity}}",
+      "checked": "Pax8 ha controllato i nuovi abbonamenti e non ha trovato errori.",
+      "notChecked": "Pax8 controlla solo i nuovi abbonamenti prima di un ordine. Le quantità modificate e gli annullamenti non sono stati controllati.",
+      "noPrice": "Questa pagina non conosce il prezzo. Lo vedi in Pax8."
     }
   },
   "orgTicketSettingsEditor": {

@@ -1,4 +1,4 @@
-import { act, render, screen } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { useState } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -15,9 +15,12 @@ import Pax8OrderBuilder from './Pax8OrderBuilder';
 import type { Pax8OrderBundle } from '../../lib/api/pax8Orders';
 import { addPax8OrderLine, getProductDependencies, getProvisionDetails, listPax8Products, preflightPax8Order, submitPax8Order } from '../../lib/api/pax8Orders';
 import { useAuthStore } from '../../stores/auth';
+import { useOrgStore } from '../../stores/orgStore';
+import { showToast } from '../shared/Toast';
 import es419 from '../../locales/es-419/settings.json';
 import { i18n, loadLocale } from '../../lib/i18n';
 
+vi.mock('../shared/Toast', () => ({ showToast: vi.fn() }));
 vi.mock('../../lib/api/pax8Orders', async (importOriginal) => {
   const actual = await importOriginal<typeof import('../../lib/api/pax8Orders')>();
   return {
@@ -322,6 +325,137 @@ describe('Pax8 order mutation affordances', () => {
 
     expect(screen.queryByTestId('pax8-reconcile')).not.toBeInTheDocument();
     expect(screen.queryByTestId('pax8-submit')).not.toBeInTheDocument();
+  });
+});
+
+describe('the question before an order is placed', () => {
+  const answer = (body: unknown, status = 200) => new Response(JSON.stringify(body), { status, headers: { 'content-type': 'application/json' } });
+  const checked = { ok: true, sentToPax8: true };
+  const mixed = (): Pax8OrderBundle => {
+    const bundle = orderBundle({ submitStates: ['pending', 'pending', 'pending'] });
+    const [first, second, third] = bundle.lines;
+    return { ...bundle, lines: [
+      { ...first!, quantity: '12.00' },
+      { ...second!, action: 'change_quantity', pax8ProductId: 'prod-2', billingTerm: null, targetSubscriptionId: 'sub-2', quantity: '5.00' },
+      { ...third!, action: 'cancel', pax8ProductId: null, billingTerm: null, targetSubscriptionId: 'sub-3', quantity: null },
+    ] as Pax8OrderBundle['lines'] };
+  };
+  const show = (bundle = orderBundle(), onReload = vi.fn().mockResolvedValue(undefined)) => {
+    const view = render(<Pax8OrderBuilder bundle={bundle} products={[product, { ...product, pax8ProductId: 'prod-2', catalogName: 'Backup seats' }]} onReload={onReload} onBack={vi.fn()} />);
+    return { ...view, onReload };
+  };
+  const ask = async () => {
+    await userEvent.click(screen.getByTestId('pax8-submit'));
+    return screen.findByTestId('pax8-submit-dialog');
+  };
+
+  beforeEach(() => {
+    vi.mocked(preflightPax8Order).mockImplementation(async () => answer(checked));
+    vi.mocked(submitPax8Order).mockImplementation(async () => answer({ status: 'completed', lines: [] }));
+    useOrgStore.setState({ organizations: [{ id: 'org-1', name: 'Example Dental' }] as never });
+  });
+  afterEach(() => useOrgStore.setState({ organizations: [] }));
+
+  it('checks first, then names the customer, every product and its number, and places nothing by itself', async () => {
+    show(mixed());
+    const dialog = await ask();
+    expect(preflightPax8Order).toHaveBeenCalledTimes(1);
+    expect(submitPax8Order).not.toHaveBeenCalled();
+    expect(dialog).toHaveTextContent('Example Dental');
+    const rows = within(screen.getByTestId('pax8-submit-lines')).getAllByRole('listitem');
+    expect(rows.map((row) => row.textContent)).toEqual([
+      expect.stringMatching(/Microsoft 365.*New subscription.*Monthly.*12/),
+      expect.stringMatching(/Backup seats.*5/),
+      expect.stringMatching(/sub-3/),
+    ]);
+    // The page has no price, and says so instead of leaving it out.
+    expect(dialog).toHaveTextContent('This page does not know the price.');
+    expect(screen.getByRole('button', { name: 'Cancel' })).toHaveFocus();
+    await userEvent.click(screen.getByRole('button', { name: 'Cancel' }));
+    expect(submitPax8Order).not.toHaveBeenCalled();
+  });
+
+  it('says what Pax8 did not check', async () => {
+    vi.mocked(preflightPax8Order).mockImplementation(async () => answer({ ok: true, sentToPax8: false, reason: 'NO_NEW_SUBSCRIPTIONS' }));
+    const bundle = mixed();
+    show({ ...bundle, lines: bundle.lines.slice(1) });
+    await ask();
+    expect(screen.getByTestId('pax8-submit-check')).toHaveTextContent('Pax8 checks only new subscriptions before an order. Changed quantities and cancellations were not checked.');
+  });
+
+  it('says that the check passed when all of it was checked', async () => {
+    show();
+    await ask();
+    expect(screen.getByTestId('pax8-submit-check')).toHaveTextContent('Pax8 checked the new subscriptions and found no errors.');
+  });
+
+  it('places one order for two clicks', async () => {
+    let done: (res: Response) => void = () => {};
+    vi.mocked(submitPax8Order).mockImplementation(() => new Promise((resolve) => { done = resolve; }));
+    const { onReload } = show();
+    await ask();
+    const confirm = screen.getByTestId('pax8-submit-confirm');
+    fireEvent.click(confirm);
+    fireEvent.click(confirm);
+    await act(async () => { done(answer({ status: 'completed', lines: [] })); });
+    await waitFor(() => expect(onReload).toHaveBeenCalledTimes(1));
+    expect(submitPax8Order).toHaveBeenCalledTimes(1);
+    expect(screen.queryByTestId('pax8-submit-dialog')).toBeNull();
+  });
+
+  it('asks once for two clicks on the button', async () => {
+    show();
+    const button = screen.getByTestId('pax8-submit');
+    fireEvent.click(button);
+    fireEvent.click(button);
+    await screen.findByTestId('pax8-submit-dialog');
+    expect(preflightPax8Order).toHaveBeenCalledTimes(1);
+  });
+
+  it.each([
+    ['the connection is lost', () => Promise.reject(new TypeError('Failed to fetch'))],
+    ['a gateway answers', () => Promise.resolve(new Response('<html>', { status: 504 }))],
+    ['the server breaks off', () => Promise.resolve(answer({ error: 'Internal Server Error' }, 500))],
+  ])('says that the result is not known when %s, and reads the order again', async (_name, submit) => {
+    vi.mocked(submitPax8Order).mockImplementation(submit);
+    const { onReload } = show();
+    await ask();
+    fireEvent.click(screen.getByTestId('pax8-submit-confirm'));
+    await waitFor(() => expect(onReload).toHaveBeenCalledTimes(1));
+    expect(showToast).toHaveBeenCalledTimes(1);
+    expect(showToast).toHaveBeenCalledWith({ type: 'warning', message: expect.stringMatching(/not known whether Pax8 took this order.*orders/) });
+    expect(screen.queryByTestId('pax8-submit-dialog')).toBeNull();
+  });
+
+  it('says why the server refused, and reads the order again', async () => {
+    vi.mocked(submitPax8Order).mockImplementation(async () => answer({ error: 'Order is already being submitted', code: 'ORDER_NOT_CLAIMABLE' }, 409));
+    const { onReload } = show();
+    await ask();
+    fireEvent.click(screen.getByTestId('pax8-submit-confirm'));
+    await waitFor(() => expect(onReload).toHaveBeenCalledTimes(1));
+    expect(showToast).toHaveBeenCalledWith(expect.objectContaining({ type: 'error' }));
+  });
+
+  it('closes the question when the order was read again meanwhile: what was checked is not what would be sent', async () => {
+    const { rerender } = show();
+    await ask();
+    rerender(<Pax8OrderBuilder bundle={orderBundle({ submitStates: ['pending', 'pending'] })} products={[product]} onReload={vi.fn()} onBack={vi.fn()} />);
+    expect(screen.queryByTestId('pax8-submit-dialog')).toBeNull();
+  });
+
+  it('asks nothing after a failed check', async () => {
+    vi.mocked(preflightPax8Order).mockImplementation(async () => answer({ error: 'Pax8 is not connected' }, 409));
+    show();
+    await userEvent.click(screen.getByTestId('pax8-submit'));
+    await waitFor(() => expect(showToast).toHaveBeenCalledWith(expect.objectContaining({ type: 'error' })));
+    expect(screen.queryByTestId('pax8-submit-dialog')).toBeNull();
+    expect(screen.getByTestId('pax8-submit')).toBeEnabled();
+  });
+
+  it('still asks, without a name, when the organization is not in the list', async () => {
+    useOrgStore.setState({ organizations: [] });
+    show();
+    expect(await ask()).toHaveTextContent('for this organization');
   });
 });
 
