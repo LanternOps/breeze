@@ -8,6 +8,7 @@ import { ListCards } from '../shared/list/ListCards';
 import { ListTable, resolveColumns } from '../shared/list/ListTable';
 import { RowActions } from '../shared/list/RowActions';
 import type { ListContext, RowLayout } from '../shared/list/types';
+import { codeLabel, domainStateLabel, trustReasonText } from './serverCodeLabels';
 import type { RecordedPromotionBlockers } from './TrustClassifierBanner';
 import type { TrustAction } from './TrustActionDialog';
 
@@ -75,13 +76,6 @@ export type FraudFlagRestore = {
 
 type T = TFunction<'admin'>;
 
-/** A code that this page does not know is shown as the server sent it. */
-export const trustStateLabel = (t: T, state: string): string => t(/* i18n-dynamic */ `admin.trustQueue.trustStates.${state}`, { defaultValue: state });
-const accountStateLabel = (t: T, status: string): string => t(/* i18n-dynamic */ `admin.trustQueue.accountStates.${status}`, { defaultValue: status });
-const ipClassLabel = (t: T, ipClass: string): string => t(/* i18n-dynamic */ `admin.trustQueue.ipClasses.${ipClass}`, { defaultValue: ipClass });
-const blockerLabel = (t: T, blocker: string): string => t(/* i18n-dynamic */ `admin.trustQueue.blockers.${blocker}`, { defaultValue: blocker });
-const axisLabel = (t: T, axis: string): string => t(/* i18n-dynamic */ `admin.trustQueue.evidence.axes.${axis}`, { defaultValue: axis });
-
 /** How the stored class of the signup address was found. */
 function ipSourceLabel(t: T, ipClass: string, source: string | null | undefined): string {
   if (!source) return t('admin.trustQueue.ipSources.notRecorded');
@@ -114,7 +108,7 @@ function EvidenceCardDetails({ card }: { card: EvidenceCard }) {
           <dt className="text-muted-foreground">{t('admin.trustQueue.evidence.matchedAxes')}</dt>
           <dd className="font-medium">
             {card.matchedSuspendedAxes.length
-              ? card.matchedSuspendedAxes.map((axis) => axisLabel(t, axis)).join(', ')
+              ? card.matchedSuspendedAxes.map((axis) => codeLabel(t, 'matchedAxis', axis)).join(', ')
               : t('admin.trustQueue.none')}
           </dd>
         </div>
@@ -122,7 +116,7 @@ function EvidenceCardDetails({ card }: { card: EvidenceCard }) {
           <dt className="text-muted-foreground">{t('admin.trustQueue.evidence.sendingDomains')}</dt>
           <dd className="font-medium">
             {card.sendingDomains.length
-              ? card.sendingDomains.map((d) => `${d.domain} (${d.status})`).join(', ')
+              ? card.sendingDomains.map((d) => `${d.domain} (${domainStateLabel(t, d.status)})`).join(', ')
               : t('admin.trustQueue.none')}
           </dd>
         </div>
@@ -146,7 +140,7 @@ function EvidenceCardDetails({ card }: { card: EvidenceCard }) {
                 {card.devices.map((device, index) => (
                   <tr key={`${device.hostname}-${index}`}>
                     <td className="px-3 py-2 font-medium">{device.hostname}</td>
-                    <td className="px-3 py-2">{ipClassLabel(t, device.enrollmentIpClass)}</td>
+                    <td className="px-3 py-2">{codeLabel(t, 'ipClass', device.enrollmentIpClass)}</td>
                     <td className="px-3 py-2">{displayBoolean(t, device.isVirtual)}</td>
                   </tr>
                 ))}
@@ -168,7 +162,7 @@ function BlockersCell({ row }: { row: TrustQueueRow }) {
   return (
     <>
       <ul className="space-y-0.5">
-        {row.promotionBlockers.blockers.map((blocker) => <li key={blocker}>{blockerLabel(t, blocker)}</li>)}
+        {row.promotionBlockers.blockers.map((blocker) => <li key={blocker}>{codeLabel(t, 'blocker', blocker)}</li>)}
       </ul>
       {asOf}
     </>
@@ -187,7 +181,7 @@ const columnsOf = (t: T): ListColumn<TrustQueueRow>[] => [
             className={`text-xs font-medium ${row.status === 'suspended' ? 'text-destructive-ink' : 'text-muted-foreground'}`}
             data-testid={`trust-queue-account-${row.id}`}
           >
-            {accountStateLabel(t, row.status)}
+            {codeLabel(t, 'accountState', row.status)}
           </div>
         )}
       </div>
@@ -198,10 +192,10 @@ const columnsOf = (t: T): ListColumn<TrustQueueRow>[] => [
     id: 'trustState', label: t('admin.trustQueue.columns.trustState'),
     cell: (row) => (
       <>
-        {trustStateLabel(t, row.trustState)}
+        {codeLabel(t, 'trustState', row.trustState)}
         {row.fraudFlagRestore && (
           <div className="text-xs text-muted-foreground" data-testid={`trust-queue-fraud-restore-${row.id}`}>
-            {t('admin.trustQueue.fraudFlag', { flags: row.fraudFlagRestore.flags.length, state: trustStateLabel(t, row.fraudFlagRestore.previousTrustState) })}
+            {t('admin.trustQueue.fraudFlag', { flags: row.fraudFlagRestore.flags.length, state: codeLabel(t, 'trustState', row.fraudFlagRestore.previousTrustState) })}
           </div>
         )}
       </>
@@ -209,14 +203,14 @@ const columnsOf = (t: T): ListColumn<TrustQueueRow>[] => [
   },
   {
     id: 'reason', label: t('admin.trustQueue.columns.reason'),
-    cell: (row) => <div className="min-w-32 max-w-56 text-muted-foreground [overflow-wrap:anywhere]">{row.trustReason ?? t('admin.trustQueue.notAvailable')}</div>,
+    cell: (row) => <div className="min-w-32 max-w-56 text-muted-foreground [overflow-wrap:anywhere]">{row.trustReason ? trustReasonText(t, row.trustReason) : t('admin.trustQueue.notAvailable')}</div>,
   },
   { id: 'changed', label: t('admin.trustQueue.columns.changed'), cell: (row) => <span className="text-muted-foreground">{dateText(t, row.trustChangedAt)}</span> },
   {
     id: 'signupIp', label: t('admin.trustQueue.columns.signupIp'),
     cell: (row) => (
       <>
-        <span>{ipClassLabel(t, row.signupIpClass)}</span>
+        <span>{codeLabel(t, 'ipClass', row.signupIpClass)}</span>
         <div className="text-xs text-muted-foreground">ASN {displayValue(t, row.signupIpAsn)}</div>
         <div className="text-xs text-muted-foreground" data-testid={`trust-queue-ip-source-${row.id}`}>{ipSourceLabel(t, row.signupIpClass, row.signupIpClassSource)}</div>
       </>

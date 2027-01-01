@@ -17,7 +17,7 @@ import {
   PARTNER_WIDE_WRITE_DENIED_MESSAGE,
 } from '../../services/partnerWideAccess';
 import { canMutateOrgWideGovernance, SITE_CEILING_WRITE_DENIED_MESSAGE } from '../../services/siteCeilingAccess';
-import { deleteNotificationChannel, previewChannelRemovalFromRoutingRules } from '../../services/delivery/routingRuleWrites';
+import { deleteNotificationChannel, escalationPoliciesUsingChannel, previewChannelRemovalFromRoutingRules } from '../../services/delivery/routingRuleWrites';
 import {
   decryptNotificationChannelConfig,
   encryptNotificationChannelConfig,
@@ -48,7 +48,7 @@ import {
   validateNotificationChannelConfig,
   validatePushoverChannelInheritance,
 } from './helpers';
-import { PERMISSIONS } from '../../services/permissions';
+import { hasPermission, PERMISSIONS } from '../../services/permissions';
 import { PG_UUID_REGEX } from '../../utils/uuid';
 import { webhookOriginChangeWouldRetainAuthorization } from '../../services/credentialOriginBinding';
 
@@ -425,7 +425,7 @@ channelsRoutes.put(
   }
 );
 
-// GET /alerts/channels/:id/routing-impact - Routing rules a DELETE by this caller would change
+// GET /alerts/channels/:id/routing-impact - Routing rules a DELETE by this caller would change, and the escalation policies with a step that uses the channel
 channelsRoutes.get(
   '/channels/:id/routing-impact',
   requireScope('organization', 'partner', 'system'),
@@ -446,7 +446,13 @@ channelsRoutes.get(
     if (channel.orgId === null && !canManagePartnerWidePolicies(auth)) {
       return c.json({ error: PARTNER_WIDE_WRITE_DENIED_MESSAGE }, 403);
     }
-    return c.json({ data: await previewChannelRemovalFromRoutingRules(db, channelId, auth) });
+    return c.json({ data: {
+      ...await previewChannelRemovalFromRoutingRules(db, channelId, auth),
+      // Named only to a person who may read the list of policies, as GET /alerts/policies asks for it.
+      escalation: await escalationPoliciesUsingChannel(channel, auth, {
+        mayReadPolicies: hasPermission(c.get('permissions'), PERMISSIONS.ALERTS_READ.resource, PERMISSIONS.ALERTS_READ.action),
+      }),
+    } });
   }
 );
 

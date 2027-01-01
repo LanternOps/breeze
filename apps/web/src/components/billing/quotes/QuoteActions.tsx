@@ -1544,7 +1544,7 @@ export default function QuoteActions({ detail, onChanged, onDocumentDone, varian
               <Trans
                 i18nKey="quotes.actions.sendConfirm.paymentWarningDeposit"
                 t={t}
-                components={{ integrationsLink: <a href="/integrations" className="underline hover:opacity-80" /> }}
+                components={{ integrationsLink: <a href="/integrations#stripe" className="underline hover:opacity-80" /> }}
               />
             </span>
           </div>
@@ -1554,7 +1554,7 @@ export default function QuoteActions({ detail, onChanged, onDocumentDone, varian
             <Trans
               i18nKey="quotes.actions.sendConfirm.paymentNoteNoStripe"
               t={t}
-              components={{ integrationsLink: <a href="/integrations" className="underline hover:text-foreground" /> }}
+              components={{ integrationsLink: <a href="/integrations#stripe" className="underline hover:text-foreground" /> }}
             />
           </p>
         )}

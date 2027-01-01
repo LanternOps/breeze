@@ -87,7 +87,6 @@
     "refreshFailed": "La liste n’a pas pu être actualisée.",
     "incomplete": "Des tickets ont changé pendant la lecture de la liste. Elle est peut-être incomplète.",
     "showMore": "Afficher plus",
-    "searchLabel": "Rechercher dans les tickets de cet appareil",
     "statusFilter": {
       "any": "Tous les statuts",
       "allOpen": "Tous les tickets ouverts",
@@ -506,7 +505,7 @@
       "newest": "Les dernières premières",
       "oldest": "Les plus anciens d’abord",
       "updated": "Mis à jour récemment",
-      "due": "Date d’accouchement"
+      "due": "Date d’échéance"
     },
     "priority": {
       "urgent": "Urgent",
@@ -636,7 +635,7 @@
     "assigneeValue": "Responsable : {{assignee}}",
     "unassignPerson": "Retirer l’attribution à {{assignee}}",
     "source": "Source",
-    "dueDate": "Date d’accouchement",
+    "dueDate": "Date d’échéance",
     "waitingOn": "En attente",
     "resolution": "Résolution",
     "linkedAlerts": "Alertes liées",

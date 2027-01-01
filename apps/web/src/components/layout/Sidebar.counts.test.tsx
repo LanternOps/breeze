@@ -60,7 +60,7 @@ describe('the counts on Alerts and Tickets', () => {
     await show();
     const alerts = await screen.findByRole('link', { name: named('Alerts', '3 active alerts') });
     expect(within(alerts).getByText('3').title).toBe('3 active alerts');
-    const tickets = screen.getByRole('link', { name: named('Tickets', '1 open ticket assigned to you') });
+    const tickets = screen.getByRole('link', { name: '1 open ticket assigned to you' });
     expect(within(tickets).getByText('1')).toBeTruthy();
   });
 
@@ -90,7 +90,7 @@ describe('the counts on Alerts and Tickets', () => {
     h.counts = { alerts: 100, tickets: 99 };
     await show();
     expect(await screen.findByRole('link', { name: named('Alerts', '99+ active alerts') })).toBeTruthy();
-    expect(screen.getByRole('link', { name: named('Tickets', '99 open tickets assigned to you') })).toBeTruthy();
+    expect(screen.getByRole('link', { name: '99 open tickets assigned to you' })).toBeTruthy();
   });
 
   it('puts the count in the tooltip and the name on the icon rail, without a dot', async () => {
@@ -118,7 +118,7 @@ describe('the counts on Alerts and Tickets', () => {
     await act(async () => { await vi.advanceTimersByTimeAsync(60_000); });
     vi.useRealTimers();
     expect(screen.getByRole('link', { name: named('Alerts', 'Could not check for alerts') })).toBeTruthy();
-    expect(screen.getByRole('link', { name: named('Tickets', '2 open tickets assigned to you') })).toBeTruthy();
+    expect(screen.getByRole('link', { name: '2 open tickets assigned to you' })).toBeTruthy();
   });
 
   it('does not ask for a user who can open neither page', async () => {

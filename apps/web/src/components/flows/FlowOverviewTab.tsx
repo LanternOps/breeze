@@ -13,7 +13,7 @@ export function FlowOverviewTab({ flow }: { flow: FlowRecord }) {
   const { definition, validation } = flow;
   return (
     <div className="space-y-6">
-      {flow.usage && <FlowUsageMeter usage={flow.usage} />}
+      {flow.usage && <FlowUsageMeter usage={flow.usage} orgId={flow.orgId} />}
 
       <section className="space-y-2">
         <h2 className="text-sm font-semibold">{t('detail.trigger')}</h2>

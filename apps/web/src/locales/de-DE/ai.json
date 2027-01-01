@@ -387,11 +387,11 @@
     "keepForever": "Unbegrenzt aufbewahren",
     "retentionScope": "Gilt für Client-KI-Unterhaltungen (AI for Office). Leer bewahrt sie unbegrenzt auf. Techniker-KI-Unterhaltungen haben einen eigenen Zeitraum.",
     "retentionTechnicianLink": "Aufbewahrungseinstellungen für Techniker-KI",
-    "brandingDescription": "Wird in der Fußzeile des Add-Ins angezeigt: „Verwaltet von Ihrem IT-Dienstleister“ – die White-Label-Option (Spezifikation §11).",
+    "brandingDescription": "Wird in der Fußzeile des Add-Ins angezeigt: „Verwaltet von Ihrem IT-Dienstleister“ – die White-Label-Option.",
     "displayName": "Anzeigename",
     "mspNamePlaceholder": "Name Ihres MSP",
     "logoUrl": "Logo-URL",
-    "dlpDescription": "Jede Nutzlast, die Breeze für das Modell verlässt, wird geprüft (Spezifikation §6). Geschwärzte Werte werden geschwärzt gespeichert – das Audit-Protokoll enthält niemals die vertrauliche Form.",
+    "dlpDescription": "Jede Nutzlast, die Breeze für das Modell verlässt, wird geprüft. Geschwärzte Werte werden geschwärzt gespeichert – das Audit-Protokoll enthält niemals die vertrauliche Form.",
     "builtins": {
       "creditCard": "Kreditkartennummern (Luhn-validiert)",
       "ssn": "SSN/nationale Identifikationsnummern",

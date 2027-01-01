@@ -1,5 +1,5 @@
 import '@/lib/i18n';
-import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import MonitorEditor from './MonitorEditor';
 import { fetchWithAuth } from '../../stores/auth';
@@ -124,7 +124,10 @@ describe('MonitorEditor alert lifecycle section', () => {
     fireEvent.change(screen.getByTestId('monitor-editor-auto-resolve'), { target: { value: 'false' } });
     expect((await saveAndGetBody()).autoResolve).toBe(false);
 
+    // A saved monitor is left, so the next change starts from a fresh page.
+    cleanup();
     fetchMock.mockClear();
+    await renderLoaded();
     fireEvent.change(screen.getByTestId('monitor-editor-auto-resolve'), { target: { value: 'true' } });
     expect((await saveAndGetBody()).autoResolve).toBe(true);
   });

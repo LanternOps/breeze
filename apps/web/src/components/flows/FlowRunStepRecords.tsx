@@ -2,6 +2,7 @@ import type { ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
 import '@/lib/i18n';
 import { IncidentDeviceLink } from '../incidents/IncidentDeviceLink';
+import { scriptExecutionsHref } from '@/lib/deviceScriptsLink';
 import { useDeviceNames } from '../incidents/useDeviceNames';
 import { EntityLink } from '../shared/EntityLink';
 import { isDenied, useFlowLookup } from './flowLookups';
@@ -89,6 +90,9 @@ export function FlowRunStepRecords({ rowId, tool, orgId, input, output, deviceRo
   const deviceName = useDeviceNames(groups.flatMap(([, list]) => list.slice(0, MAX_LINKS)), orgId);
   if (scriptId === null && groups.length === 0) return null;
   const scriptName = scripts.rows.find((script) => script.id === scriptId)?.name;
+  // The server notes only that the script was sent; a link for the time of this run does not exist.
+  const sentScript = tool === 'run_script_on_targets' && scriptId !== null
+    && groups.some(([group, list]) => (group === 'sent' || group === 'sentOrLeftOut') && list.length > 0);
   return (
     <dl className="space-y-1 text-xs" data-testid={`flow-run-step-records-${rowId}`}>
       {scriptId !== null && (
@@ -105,6 +109,16 @@ export function FlowRunStepRecords({ rowId, tool, orgId, input, output, deviceRo
           {list.length > MAX_LINKS && <span className="text-muted-foreground">{t('runDetail.step.records.more', { number: list.length - MAX_LINKS })}</span>}
         </Line>
       ))}
+      {sentScript && (
+        <Line label={t('runDetail.step.records.result.label')} testId="flow-run-step-script-result">
+          <span className="min-w-0">{t('runDetail.step.records.result.withScript')}</span>
+          {scriptName !== undefined && (
+            <a href={scriptExecutionsHref(scriptId)} className="text-primary-ink underline underline-offset-2">
+              {t('runDetail.step.records.result.open')}
+            </a>
+          )}
+        </Line>
+      )}
     </dl>
   );
 }

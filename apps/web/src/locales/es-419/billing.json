@@ -318,7 +318,10 @@
       "actions": {
         "createContract": "Crear contrato",
         "activateContract": "Activar contrato",
-        "activateHint": "Agregue al menos una línea para activar."
+        "activateHint": "Agregue al menos una línea para activar.",
+        "activateUnsaved": "Este contrato tiene un cambio sin guardar. ¿Activar el contrato sin ese cambio?",
+        "activateUnread": "El contrato no se activó: no se pudo leer después del último cambio. Inténtelo de nuevo.",
+        "activeUnread": "Este contrato está activo, pero la página no pudo volver a leerlo."
       },
       "removeLineConfirm": {
         "title": "Quitar línea",
@@ -328,6 +331,7 @@
       }
     },
     "contractWorkspace": {
+      "unsavedConfirm": "Este contrato tiene un cambio sin guardar. ¿Salir de esta página y descartarlo?",
       "errors": {
         "missingContractId": "Falta la identificación del contrato",
         "notFound": "Contrato no encontrado.",
@@ -603,6 +607,11 @@
         "version": "Este texto parte del texto de la versión {{number}}. Al guardar se crea una versión nueva a partir de él.",
         "new": "Este es un texto nuevo. Al guardar se crea una versión nueva a partir de él.",
         "empty": "El editor contiene un texto vacío. Escriba aquí y guarde para crear una versión nueva."
+      },
+      "reading": {
+        "source": "Este es el texto de la versión {{number}}.",
+        "empty": "Esta plantilla no tiene texto escrito.",
+        "showText": "Mostrar texto"
       },
       "previewExamples": "Los nombres, las fechas y los importes de esta vista previa son ejemplos. Una cotización pone los suyos.",
       "preview": "Vista previa",
@@ -1068,6 +1077,7 @@
       "addSection": {
         "captionPlaceholder": "Título (opcional)",
         "headingPlaceholder": "Texto del encabezado",
+        "imageFileLabel": "Archivo de imagen",
         "imageHelp": "PNG o JPEG, hasta 5 MB.",
         "imageUrlPlaceholder": "https://example.com/photo.png",
         "insertHere": "Agregar sección",
@@ -2540,7 +2550,23 @@
       "title": "¿Emitir las facturas seleccionadas?",
       "message_one": "Hay {{count}} factura seleccionada. Un borrador recibe su número de factura y ya no se puede editar, salvo la fecha de vencimiento. Después solo se puede anular. Esto no envía la factura por correo electrónico, pero un cliente con pago automático recibe el aviso del próximo cargo. Una factura que no es borrador o que no se puede emitir se omite.",
       "message_other": "Hay {{count}} facturas seleccionadas. Cada borrador recibe su número de factura y ya no se puede editar, salvo la fecha de vencimiento. Después solo se pueden anular. Esto no envía las facturas por correo electrónico, pero los clientes con pago automático reciben el aviso del próximo cargo. Las facturas que no son borradores o que no se pueden emitir se omiten.",
-      "confirm": "Emitir facturas"
+      "confirm": "Emitir facturas",
+      "notIssuedNamed": "No se emitieron: {{names}}",
+      "hours": {
+        "title_one": "Las horas de {{count}} borrador se corrigieron desde que se creó",
+        "title_other": "Las horas de {{count}} borradores se corrigieron desde que se crearon",
+        "intro": "Elige para cada borrador qué horas factura. Un borrador sin elección se deja fuera y sigue siendo un borrador.",
+        "forAll": "Para todos:",
+        "choiceFor": "Horas para {{name}}",
+        "leaveOut": "Dejar fuera, no emitir ahora",
+        "tickHint": "Las líneas marcadas toman las horas de la hoja de horas. Las demás mantienen las horas de la factura.",
+        "checking": "Comprobando si los registros de tiempo cambiaron desde que se crearon estos borradores…",
+        "leftOut_one": "{{count}} borrador se deja fuera y no se emite.",
+        "leftOut_other": "{{count}} borradores se dejan fuera y no se emiten.",
+        "notChecked": "No se pudo comprobar si los registros de tiempo cambiaron desde que se crearon estos borradores. No se puede emitir nada antes de esa comprobación.",
+        "takenNotIssued": "Estos borradores ahora facturan las horas de la hoja de horas, pero no se pudieron emitir: {{names}}",
+        "leftOutNamed": "Se dejaron fuera y no se emitieron porque las horas se corrigieron: {{names}}"
+      }
     },
     "bulkVoid": {
       "contractNote": "El período de facturación de un contrato sigue facturado. Para volver a facturarlo, abre la factura y anúlala allí con «{{reissue}}».",
@@ -2589,7 +2615,8 @@
       "loadSites": "No se pudieron cargar los sitios."
     },
     "filters": {
-      "searchPlaceholder": "Buscar número u organización"
+      "searchPlaceholder": "Buscar número u organización",
+      "issuedNotSent": "Emitido, no enviado"
     },
     "newInvoice": "Nueva factura",
     "stats": {
@@ -2802,8 +2829,13 @@
   "billingConnectionsTab": {
     "accounting": {
       "title": "Contabilidad",
-      "description": "Stripe, QuickBooks y Xero se conectan en Integraciones — adminístralos allí.",
+      "description": "QuickBooks y Xero se conectan en Integraciones — adminístralos allí.",
       "cta": "Administrar conexiones contables →"
+    },
+    "payments": {
+      "title": "Pagos en línea",
+      "description": "Stripe recibe pagos con tarjeta de facturas y anticipos de cotizaciones. Se conecta en Integraciones.",
+      "cta": "Abrir la conexión de Stripe →"
     },
     "catalog": {
       "title": "Catálogo y distribuidores",
@@ -3179,10 +3211,12 @@
     "invalidAttestation": "Marca las dos declaraciones o ninguna.",
     "listUnread": "No se pudo leer la lista.",
     "listStale": "No se pudo volver a leer la lista. Es posible que los estados que siguen estén desactualizados.",
+    "sendUnknown": "No llegó ninguna respuesta, así que no se sabe si la solicitud se envió a {{names}}. Revisa el estado en la lista antes de volver a enviarla.",
     "sendNowConfirm": {
       "title": "¿Enviar las solicitudes ahora?",
       "message_one": "{{count}} organización recibirá un correo que solicita el pago automático:",
-      "message_other": "{{count}} organizaciones recibirán un correo que solicita el pago automático:"
+      "message_other": "{{count}} organizaciones recibirán un correo que solicita el pago automático:",
+      "linkEnds": "Cualquier enlace enviado antes deja de funcionar."
     },
     "selectFirst": "Seleccione al menos una organización."
   },

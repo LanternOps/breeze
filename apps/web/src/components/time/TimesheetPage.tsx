@@ -404,6 +404,9 @@ function WeekTimesheet({ active }: { active: boolean }) {
     scrollWithinNearest(el, { block: 'center' });
   }, [sheet, linkedEntry]);
 
+  // The latest `leaveEntry` (below): an answer calls it long after its render.
+  const leaveEntryRef = useRef<(change: () => void) => void>((change) => change());
+
   // Show the week and day an entry stands on. Not when the person has moved on
   // to somebody else's sheet meanwhile.
   // Not when the person has left the page either: the hash is another page's.
@@ -413,48 +416,46 @@ function WeekTimesheet({ active }: { active: boolean }) {
     if (!onPage.current || !isMine(now.tech)) return;
     const day = timesheetDayOf(logged.startedAt);
     const entryWeek = timesheetWeekOf(day);
-    setLoggedDay(saved ? day : null);
-    dayToShow.current = day;
+    const show = () => {
+      setLoggedDay(saved ? day : null);
+      dayToShow.current = day;
+    };
     if (entryWeek === now.week) {
+      show();
       void loadSheet(now.week, now.tech);
     } else {
-      setWeek(entryWeek);
-      writeHash(entryWeek, now.tech);
+      leaveEntryRef.current(() => {
+        show();
+        setWeek(entryWeek);
+        writeHash(entryWeek, now.tech);
+      });
     }
   }, [isMine, loadSheet]);
 
   // Navigation helpers
   const leaveLoggedDay = () => { setLoggedDay(null); dayToShow.current = null; setLinkedEntry(null); };
-  const goToPrevWeek = useCallback(() => {
-    leaveLoggedDay();
-    const newWeek = shiftWeek(week, -1);
-    setWeek(newWeek);
-    writeHash(newWeek, tech);
-  }, [week, tech]);
+  const goToWeek = (newWeek: string) => {
+    const go = () => {
+      leaveLoggedDay();
+      setWeek(newWeek);
+      writeHash(newWeek, tech);
+    };
+    // The week on screen closes no form.
+    if (newWeek === week) go(); else leaveEntryRef.current(go);
+  };
+  const goToPrevWeek = () => goToWeek(shiftWeek(week, -1));
+  const goToNextWeek = () => goToWeek(shiftWeek(week, 1));
+  // mondayUtc(new Date()) buckets by UTC — late-Sunday users west of UTC may land on "next" week; matches the API's UTC day-bucketing.
+  const goToThisWeek = () => goToWeek(mondayUtc(new Date()));
 
-  const goToNextWeek = useCallback(() => {
-    leaveLoggedDay();
-    const newWeek = shiftWeek(week, 1);
-    setWeek(newWeek);
-    writeHash(newWeek, tech);
-  }, [week, tech]);
-
-  const goToThisWeek = useCallback(() => {
-    leaveLoggedDay();
-    // mondayUtc(new Date()) buckets by UTC — late-Sunday users west of UTC may land on "next" week; matches the API's UTC day-bucketing.
-    const newWeek = mondayUtc(new Date());
-    setWeek(newWeek);
-    writeHash(newWeek, tech);
-  }, [tech]);
-
-  const handleTechChange = useCallback((userId: string) => {
+  const handleTechChange = (userId: string) => leaveEntryRef.current(() => {
     leaveLoggedDay();
     setLogOpen(false);
     const newTech = userId || null;
     setTech(newTech);
     setAdminDenied(false);
     writeHash(week, newTech);
-  }, [week]);
+  });
 
   // What Select all covers: finished, not approved yet, and ticked by a box on
   // the page (a row being edited shows none).
@@ -490,9 +491,9 @@ function WeekTimesheet({ active }: { active: boolean }) {
   const openedForm = useRef(editForm);
   const editDirty = editingId !== null && (JSON.stringify(editForm) !== JSON.stringify(openedForm.current)
     || (timesEdit?.entryId === editingId && timesTyped(timesEdit)));
-  // Another week or technician that the address asks for (Open in week, Back)
-  // closes the form: asked first.
-  const { register: registerForm, leaveViewDialog } = useUnsavedForms({
+  // Another week or technician closes the form, whether a control or the
+  // address (Open in week, Back) asks for it: asked first.
+  const { register: registerForm, leaveView, leaveViewDialog } = useUnsavedForms({
     view: viewKey,
     viewOf: (hash) => {
       const next = parseHash(hash);
@@ -500,6 +501,28 @@ function WeekTimesheet({ active }: { active: boolean }) {
     },
   });
   useEffect(() => { registerForm('entry', editDirty); }, [registerForm, editDirty]);
+  // The entry whose change is being sent.
+  const savingEdit = useRef<string | null>(null);
+  const [saving, setSaving] = useState(false);
+  // What the person asked for while the form's own change was being sent. That
+  // change is not lost, so nothing is asked; but it may be refused, so the form
+  // stays until the answer is there.
+  const afterSave = useRef<{ week: string; tech: string | null; change: () => void } | null>(null);
+  const [moveWaiting, setMoveWaiting] = useState(false);
+  // Going anywhere else is a later wish: coming back does not bring the move back.
+  useEffect(() => () => {
+    afterSave.current = null;
+    setMoveWaiting(false);
+  }, [active, viewKey]);
+  const leaveEntry = (change: () => void) => {
+    if (editDirty && savingEdit.current !== null && savingEdit.current === editingId) {
+      afterSave.current = { week, tech, change };
+      setMoveWaiting(true);
+    } else {
+      leaveView(change);
+    }
+  };
+  leaveEntryRef.current = leaveEntry;
   const startEdit = useCallback((entry: TsEntry) => {
     // Its box goes while it is edited; a tick nobody sees must not be approved.
     selectionRef.current.untickRows([entry]);
@@ -521,10 +544,8 @@ function WeekTimesheet({ active }: { active: boolean }) {
   const editingRef = useRef<string | null>(null);
   editingRef.current = editingId;
 
-  const savingEdit = useRef(false);
-  const [saving, setSaving] = useState(false);
   const saveEdit = useCallback(async (entry: TsEntry) => {
-    if (savingEdit.current) return;
+    if (savingEdit.current !== null) return;
     // Offered when the form was opened. If the entry was invoiced since, the
     // server says so; new times are never dropped in silence. If it was
     // approved since, they are refused below, so the approval stands.
@@ -548,7 +569,8 @@ function WeekTimesheet({ active }: { active: boolean }) {
     // The person may have gone to the entry's new week meanwhile.
     const readAgain = () => void loadSheet(viewRef.current.week === newWeek ? newWeek : week, tech, true);
     const session = editSession.current;
-    savingEdit.current = true;
+    savingEdit.current = entry.id;
+    let isSaved = false;
     setSaving(true);
     const outcome = watchOutcome();
     // Billed rows (#3776 review #5): the API rejects the PATCH when a locked
@@ -601,6 +623,7 @@ function WeekTimesheet({ active }: { active: boolean }) {
           return refusedInForm;
         },
       });
+      isSaved = true;
       setEditingId((cur) => (cur === entry.id ? null : cur));
       if (timesSent) {
         // Until the sheet is read again, Edit must open with what was saved.
@@ -634,8 +657,18 @@ function WeekTimesheet({ active }: { active: boolean }) {
         void loadSheet(week, tech, true);
       }
     } finally {
-      savingEdit.current = false;
+      savingEdit.current = null;
       setSaving(false);
+      const asked = afterSave.current;
+      afterSave.current = null;
+      setMoveWaiting(false);
+      // Not when the address or another page of the product was quicker.
+      const now = viewRef.current;
+      if (isSaved && asked && onPage.current && asked.week === now.week && asked.tech === now.tech) {
+        // Another form may have been opened meanwhile, with text of its own.
+        if (editingRef.current === null || editingRef.current === entry.id) asked.change();
+        else leaveEntryRef.current(asked.change);
+      }
     }
   }, [editForm, timesEdit, canEditTimes, week, tech, loadSheet, canManageBilling, friendly, t]);
 
@@ -734,6 +767,7 @@ function WeekTimesheet({ active }: { active: boolean }) {
           >
             {t('longTail.time.TimesheetPage.thisWeek')}
           </button>
+          <span role="status" className="px-1 text-sm text-muted-foreground empty:hidden" data-testid="timesheet-move-waiting">{moveWaiting ? t('common:states.saving') : ''}</span>
         </div>
         {canLogTime && (
           <button
@@ -1015,7 +1049,7 @@ function WeekTimesheet({ active }: { active: boolean }) {
                                 in "h × rate = amount"; a bare rate after the amount read as money. */}
                             <button
                               type="button"
-                              onClick={() => startEdit(entry)}
+                              onClick={() => leaveEntry(() => startEdit(entry))}
                               disabled={entry.isApproved && !canApprove}
                               title={entry.isApproved && !canApprove ? t('longTail.time.TimesheetPage.friendly.approvedImmutable') : undefined}
                               data-focus-first=""

@@ -292,6 +292,15 @@ describe('AiUsagePage effective budget panel (#6004)', () => {
     expect((await findByTestId('ai-effective-budget-value-monthlyBudgetCents')).textContent).toContain('99');
   });
 
+  it('opens the approvals tab of the partner from the source of Approval mode', async () => {
+    mockOrg({ ...EFFECTIVE_DEFAULTS, approvalMode: 'action_plan' }, ['aiBudgets.approvalMode']);
+    const { findByTestId } = renderPage();
+
+    const chip = await findByTestId('ai-effective-budget-source-approvalMode');
+    expect(chip.textContent).toContain('Set by partner');
+    expect(chip.getAttribute('href')).toBe('/settings/partner#ai-approvals');
+  });
+
   it('marks an org-set field as organization-sourced and links to the org AI tab', async () => {
     mockOrg({ ...EFFECTIVE_DEFAULTS, maxTurnsPerSession: 12 });
     const { findByTestId } = renderPage();

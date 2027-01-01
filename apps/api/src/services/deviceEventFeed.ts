@@ -2,6 +2,7 @@ import { neverAutoPrepare } from '../db/autoPrepare';
 import { eq, desc, and, ilike, sql, or, gte, lte, SQL, type Column } from 'drizzle-orm';
 import { db } from '../db';
 import { auditLogs, users } from '../db/schema';
+import { categoryOfAction, resolveEventCategory, startsToRead } from './deviceEventCategories';
 import { redactPersistedToolInput } from './aiToolOutput';
 import { AUDIT_CORRECTION_ACTION, correctsOf, loadCorrections, type AuditCorrection } from './auditCorrections';
 
@@ -17,13 +18,30 @@ export function likePrefixPattern(prefix: string): string {
   return prefix.replace(/[%_\\]/g, '\\$&') + '%';
 }
 
+// What `correctsOf` takes for a correcting entry, so that a filter and the name
+// of a row agree: one that does not say which entry it corrects stands for itself.
+const IS_CORRECTION = sql`(${auditLogs.action} = ${AUDIT_CORRECTION_ACTION} AND jsonb_typeof(${auditLogs.details}->'correctsEntryId') = 'string' AND jsonb_typeof(${auditLogs.details}->'correctsAction') = 'string')`;
+
 // A correcting entry (#14783) belongs to the views of the entry it corrects, so a
 // filter on the action also tests the action it corrects. Like every action
 // filter here this is evaluated on the rows an arm has read, never as an index
 // condition (see the feed predicate comment below).
 function matchesAction(test: (action: Column | SQL) => SQL): SQL {
   const correctsAction = sql`${auditLogs.details}->>'correctsAction'`;
-  return sql`(${test(auditLogs.action)} OR (${auditLogs.action} = ${AUDIT_CORRECTION_ACTION} AND ${test(correctsAction)}))`;
+  return sql`(${test(auditLogs.action)} OR (${IS_CORRECTION} AND ${test(correctsAction)}))`;
+}
+
+// The rows that `categoryOfAction` calls by this name. A correcting entry counts
+// as the action it corrects, as its name does, and never as its own `audit.` code.
+function categoryCondition(name: string): SQL {
+  const category = resolveEventCategory(name);
+  if (!category) return sql`false`;
+  const { any, none } = startsToRead(category);
+  const oneOf = (action: SQL, starts: string[]) =>
+    sql`(${sql.join(starts.map((start) => sql`${action} LIKE ${likePrefixPattern(start)}`), sql` OR `)})`;
+  const named = sql`(CASE WHEN ${IS_CORRECTION} THEN ${auditLogs.details}->>'correctsAction' ELSE ${auditLogs.action} END)`;
+  if (any === null) return sql`NOT ${oneOf(named, none)}`;
+  return none.length > 0 ? sql`(${oneOf(named, any)} AND NOT ${oneOf(named, none)})` : oneOf(named, any);
 }
 
 // Build the OR-group of action conditions for the deliberate-action filter:
@@ -118,6 +136,7 @@ export function mergeFeedPage<T extends { sortKey: string; id: string }>(
 
 export interface DeviceEventFeedFilters {
   search?: string;
+  /** A name of `deviceEventCategories.ts`; one it does not know finds nothing. */
   category?: string;
   result?: (typeof auditLogs.result.enumValues)[number];
   initiatedBy?: (typeof auditLogs.initiatedBy.enumValues)[number];
@@ -235,8 +254,7 @@ export async function queryDeviceEventFeed(
   }
 
   if (category) {
-    // Filter by action prefix category
-    commonConditions.push(matchesAction((action) => ilike(action, `${category}.%`)));
+    commonConditions.push(categoryCondition(category));
   }
 
   // The overview "deliberate action" filter: any supplied action prefix, plus
@@ -367,7 +385,7 @@ export async function queryDeviceEventFeed(
       timestamp: row.timestamp.toISOString(),
       action: row.action,
       message: formatActionMessage(row.action, row.resourceName, row.result) + (correction ? CORRECTION_SUFFIX[correction.outcome] : ''),
-      category: deriveCategory(corrects?.action ?? row.action),
+      category: categoryOfAction(corrects?.action ?? row.action),
       result: row.result,
       actor: {
         type: row.actorType,
@@ -438,25 +456,6 @@ export function resolveActorLabel(actorType: string, actorId: string): string {
   if (actorType === 'api_key') return 'API Key';
   if (actorType === 'system') return 'System';
   return 'Unknown';
-}
-
-function deriveCategory(action: string): string {
-  if (action.startsWith('device.')) return 'device';
-  if (action.startsWith('agent.')) return 'agent';
-  if (action.startsWith('script.')) return 'script';
-  if (action.startsWith('patch.') || action.startsWith('device.patch.')) return 'patch';
-  if (action.startsWith('alert.')) return 'alert';
-  if (action.startsWith('config_policy.')) return 'policy';
-  if (action.startsWith('deployment.') || action.startsWith('software.deployment.')) return 'deployment';
-  if (action.startsWith('backup.')) return 'backup';
-  if (action.startsWith('discovery.')) return 'discovery';
-  if (action.startsWith('automation.')) return 'automation';
-  if (action.startsWith('update_ring.')) return 'patch';
-  if (action.startsWith('maintenance_')) return 'maintenance';
-  if (action.startsWith('monitor.')) return 'monitoring';
-  if (action.startsWith('ai.')) return 'ai';
-  if (action.startsWith('software.') || action.startsWith('software_policy.')) return 'software';
-  return 'system';
 }
 
 const CORRECTION_SUFFIX: Record<AuditCorrection['outcome'], string> = {

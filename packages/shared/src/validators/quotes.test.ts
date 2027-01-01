@@ -104,6 +104,10 @@ describe('quote validators', () => {
   it('defaults list limit to 50', () => {
     expect(listQuotesQuerySchema.parse({}).limit).toBe(50);
   });
+  it('takes the quotes that wait for the customer as one list value, and no unknown one', () => {
+    expect(listQuotesQuerySchema.parse({ status: 'awaiting' }).status).toBe('awaiting');
+    expect(listQuotesQuerySchema.safeParse({ status: 'open' }).success).toBe(false);
+  });
 });
 
 describe('acceptQuoteSchema', () => {

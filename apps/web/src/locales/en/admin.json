@@ -316,8 +316,8 @@
       "thisUser": "this user",
       "blockThisDevice": "Block this device",
       "empty": "This user has no paired devices.",
-      "auditLink": "See related audit events",
-      "auditSuffix": "for a full history of approvals, sign-ins, and blocks.",
+      "auditLink": "See this person's audit events",
+      "auditSuffix": "for the organizations selected in the header. A block by an administrator is listed under that administrator.",
       "errors": {
         "missingUserId": "Missing user id",
         "requestFailed": "Request failed ({{status}})",
@@ -708,6 +708,10 @@
         "errors": {
           "load": "Could not load background-work status."
         },
+        "platformAdmin": {
+          "title": "Platform admin access required",
+          "description": "Background processing serves the whole deployment, so only platform administrators can view it."
+        },
         "status": {
           "operational": "Operational",
           "degraded": "Degraded",
@@ -895,6 +899,13 @@
         "trusted": "trusted",
         "restricted": "restricted"
       },
+      "autoReasons": {
+        "tor_signup": "Automatic: signed up through Tor",
+        "fraud_identity_match": "Automatic: matches an identity known for fraud",
+        "corroborated_suspended_network": "Automatic: shares a network with a suspended partner",
+        "recidivist_endpoint": "Automatic: has a device of a suspended partner",
+        "card_testing": "Automatic: card testing suspected"
+      },
       "accountStates": {
         "pending": "Account pending",
         "suspended": "Account suspended",
@@ -915,6 +926,35 @@
         "baseline": "offline baseline",
         "torOnly": "offline: Tor list only",
         "privateAddress": "private address, not checked"
+      },
+      "classifier": {
+        "provider": "IP classification: provider <strong>{{provider}}</strong>",
+        "offline": "IP classification: <strong>Offline baseline</strong> (Tor exits and hosting ASNs; no provider configured)",
+        "noRun": "No classification has run since the worker started, so no data status is available yet.",
+        "names": {
+          "tor": "Tor exit list",
+          "hosting": "Hosting ASNs",
+          "asn": "ASN database"
+        },
+        "entries": {
+          "tor": "{{entries}} addresses",
+          "hosting": "{{entries}} ASNs",
+          "asn": "{{entries}} ranges"
+        },
+        "loaded": "{{source}}: {{entries}} ({{state}})",
+        "unavailable": "{{source}}: unavailable",
+        "origins": {
+          "snapshot": "bundled snapshot",
+          "disk": "cached download",
+          "download": "downloaded"
+        },
+        "dated": "{{origin}}, {{date}}",
+        "refreshFailed": "{{state}}; last refresh failed: {{error}}",
+        "degraded": {
+          "noStatus": "No status from the classifying worker. Until it reports fresh data, signup IPs stay unclassified and block auto-promotion.",
+          "noAsn": "The ASN database is unavailable, so only Tor exits are detected. Other signup IPs stay unclassified and block auto-promotion until it loads.",
+          "notCurrent": "Offline data is not current (a bundled snapshot or a download past its maximum age). Signup IPs stay unclassified and block auto-promotion until every source refreshes."
+        }
       },
       "notAvailable": "Not available",
       "notRequested": "Not requested",
@@ -968,6 +1008,24 @@
         "suspend": "Suspend",
         "restore": "Restore"
       },
+      "dialog": {
+        "title": {
+          "approve": "Approve {{name}}?",
+          "restrict": "Restrict {{name}}?",
+          "suspend": "Suspend {{name}}?"
+        },
+        "happens": {
+          "approve": "{{name}} becomes trusted and leaves the queue. The limits for new partners no longer apply to it.",
+          "approveAsksAgain": "{{name}} is restricted. You are asked once more before it is approved.",
+          "restrict": "{{name}} stays in the queue as restricted. Where partner trust is enforced, it can enroll no devices and run nothing on them until it is approved, and its open checkouts are closed.",
+          "suspend": "{{name}} is suspended at once. Its users are signed out and disabled, its API keys are revoked, and its billing subscription, if it has one, is canceled. An uninstall is queued for its devices ({{devices}}). One that does not collect it right away, such as one that is offline, keeps the agent but can no longer connect. A device that was uninstalled has to be enrolled again."
+        },
+        "reason": "Reason",
+        "least": "At least {{least}} characters.",
+        "email": "Your own account email",
+        "emailWhy": "The email you are signed in with, to confirm the suspension.",
+        "continue": "Continue"
+      },
       "done": {
         "approve": "Partner approved",
         "restrict": "Partner restricted",
@@ -999,6 +1057,7 @@
         "message": "{{name}} goes back to {{state}}. The billing objects behind this restriction will not restrict it again. Checkouts closed by the restriction are not reopened."
       }
     },
+    "secondFactorNeeded": "This requires a session signed in with two-factor authentication. Sign in again with your second factor.",
     "sendingDomainsAdmin": {
       "title": "Partner sending domains",
       "object": "sending domains",
@@ -1012,6 +1071,27 @@
         "messages": "7-day messages",
         "bounceRate": "Bounce rate",
         "complaints": "Complaints"
+      },
+      "statuses": {
+        "provisioning": "provisioning",
+        "pending": "pending",
+        "verified": "verified",
+        "at_risk": "at risk",
+        "failed": "failed",
+        "suspended": "suspended",
+        "removing": "removing"
+      },
+      "statusReasons": {
+        "provider_conflict": "already registered with Breeze or the email provider",
+        "provider_rejected": "refused by the email provider",
+        "quota_exhausted": "domain limit of the email provider reached",
+        "dns_not_detected": "DNS records not found in time",
+        "dns_removed": "DNS records were removed",
+        "platform_suspended": "by an administrator",
+        "abuse_auto": "automatically, after a deliverability problem",
+        "failed_expired": "not verified in time",
+        "user_removed": "removed by the partner",
+        "partner_released": "the partner account is being closed"
       },
       "sortNotHere": "The numbers of a partner cannot be sorted. Sort by partner, domain or status.",
       "olderServer": {
@@ -1550,6 +1630,9 @@
       "searchUsers": "Search users",
       "loadingUsers": "Loading users...",
       "noUsersFound": "No users found",
+      "allUsers": "All users",
+      "usersFailed": "The users could not be loaded.",
+      "usersDenied": "You do not have access to the list of users.",
       "filteringBy": "Filtering by",
       "clear": "Clear",
       "actionTypes": "Action Types",

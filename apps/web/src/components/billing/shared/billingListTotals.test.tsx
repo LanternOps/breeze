@@ -21,23 +21,23 @@ const MIXED = [{ currencyCode: 'USD', amount: '12300.00' }, { currencyCode: 'EUR
 const SHOWN = '$12,300.00 + €4,100.50';
 const LISTS = [
   {
-    name: 'invoices', Page: InvoicesPage, card: 'invoices-outstanding-card', hint: '61 open', amounts: 'outstanding',
+    name: 'invoices', Page: InvoicesPage, card: 'invoices-outstanding-card', hint: '61 open', amounts: 'outstanding', opens: 'open',
     row: { ...common, invoiceNumber: 'N-1', status: 'draft', total: '7.00', balance: '7.00', issueDate: null, dueDate: null },
     totals: { totalCount: 73, openCount: 61, overdueCount: 9, draftCount: 4 },
   },
   {
-    name: 'quotes', Page: QuotesPage, card: 'quotes-signature-card', hint: '61', amounts: 'outForSignature',
+    name: 'quotes', Page: QuotesPage, card: 'quotes-signature-card', hint: '61', amounts: 'outForSignature', opens: 'awaiting',
     row: { ...common, quoteNumber: 'N-1', title: null, status: 'draft', total: '7.00' },
     totals: { totalCount: 73, awaitingCount: 61, draftCount: 4 },
   },
   {
-    name: 'contracts', Page: ContractsList, card: 'contracts-mrr-strip', hint: '61', amounts: 'monthlyRecurring',
+    name: 'contracts', Page: ContractsList, card: 'contracts-mrr-strip', hint: '61', amounts: 'monthlyRecurring', opens: null,
     row: { ...common, name: 'N-1', status: 'draft', intervalMonths: 1, startDate: '2026-01-01', nextBillingAt: null, estimatedPeriodValue: '7.00' },
     totals: { totalCount: 73, activeCount: 61, excludedCount: 3 },
   },
 ];
 
-describe.each(LISTS)('$name totals', ({ name, Page, card, hint, amounts, row, totals }) => {
+describe.each(LISTS)('$name totals', ({ name, Page, card, hint, amounts, opens, row, totals }) => {
   let answer: () => Promise<Response> | Response;
   let rows: unknown[];
   const totalsCalls = () => fetchWithAuth.mock.calls.map(([u]) => String(u)).filter((u) => u.startsWith(`/${name}/totals`));
@@ -61,6 +61,37 @@ describe.each(LISTS)('$name totals', ({ name, Page, card, hint, amounts, row, to
     expect(strip).toHaveTextContent(SHOWN);
     expect(strip).toHaveTextContent(hint);
     expect(strip.textContent).not.toContain('£');
+  });
+
+  it.runIf(opens)('the figure opens its own rows, and a link to them opens them too', async () => {
+    const lists = () => fetchWithAuth.mock.calls.map(([u]) => String(u)).filter((u) => u.startsWith(`/${name}?`));
+    const page = render(<Page />);
+    const figure = await screen.findByTestId(card);
+    expect(figure).toHaveAttribute('aria-pressed', 'false');
+    fireEvent.click(figure);
+    await waitFor(() => expect(lists().at(-1)).toContain(`status=${opens}`));
+    expect(screen.getByTestId(card)).toHaveAttribute('aria-pressed', 'true');
+    // A search left in the box would hide rows that the figure counts.
+    fireEvent.change(screen.getByTestId(`${name}-search`), { target: { value: 'north' } });
+    await waitFor(() => expect(lists().at(-1)).toContain('search=north'));
+    expect(screen.getByTestId(card)).toHaveAttribute('aria-pressed', 'false');
+    fireEvent.click(screen.getByTestId(card));
+    await waitFor(() => expect(lists().at(-1)).not.toContain('search='));
+    expect(lists().at(-1)).toContain(`status=${opens}`);
+    expect(screen.getByTestId(`${name}-search`)).toHaveValue('');
+    // Figures and rows are of the same moment: each press read both once.
+    await waitFor(() => expect(totalsCalls()).toHaveLength(3));
+    expect(lists().filter((u) => u.includes(`status=${opens}`) && !u.includes('search='))).toHaveLength(2);
+    // Pressed once more, with its rows already open: both are read again.
+    fireEvent.click(screen.getByTestId(card));
+    await waitFor(() => expect(lists().filter((u) => u.includes(`status=${opens}`) && !u.includes('search='))).toHaveLength(3));
+    expect(totalsCalls()).toHaveLength(4);
+    page.unmount();
+    window.location.hash = `#status=${opens}`;
+    fetchWithAuth.mockClear();
+    render(<Page />);
+    await waitFor(() => expect(lists().length).toBeGreaterThan(0));
+    expect(lists().every((u) => u.includes(`status=${opens}`))).toBe(true);
   });
 
   it('do not follow the status filter or the search, also when nothing matches', async () => {

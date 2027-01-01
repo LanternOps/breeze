@@ -44,6 +44,7 @@ vi.mock('../../lib/permissions', () => ({
   usePermissions: () => ({ can: (r: string, a: string) => canFn(r, a) }),
 }));
 
+import { useOrgStore } from '../../stores/orgStore';
 import { InvoicesPage } from './InvoicesPage';
 
 const json = (payload: unknown, status = 200) =>
@@ -70,10 +71,14 @@ const QBO_CONNECTED = {
 };
 let providersBody: unknown = QBO_CONNECTED;
 
+/** GET /invoices/bulk-time-changes, read when the issue question opens. */
+let hoursAnswer: () => Promise<Response>;
+
 function wireDefault() {
   fetchWithAuth.mockImplementation((url: string) => {
     if (String(url) === '/accounting/providers') return Promise.resolve(json(providersBody));
     if (String(url).includes('/orgs/organizations')) return Promise.resolve(json({ data: [] }));
+    if (String(url).startsWith('/invoices/bulk-time-changes')) return hoursAnswer();
     if (String(url).startsWith('/invoices')) return Promise.resolve(json({ data: INVOICES }));
     return Promise.resolve(json({}, 404));
   });
@@ -109,6 +114,7 @@ describe('InvoicesPage bulk actions', () => {
     canFn = () => true;
     authTokens = null;
     providersBody = QBO_CONNECTED;
+    hoursAnswer = async () => json({ data: [] });
     wireDefault();
   });
 
@@ -118,9 +124,10 @@ describe('InvoicesPage bulk actions', () => {
       if (String(url).includes('/bulk-issue')) return issue();
       if (String(url) === '/accounting/providers') return Promise.resolve(json(providersBody));
       if (String(url).includes('/orgs/organizations')) return Promise.resolve(json({ data: [] }));
+      if (String(url).startsWith('/invoices/bulk-time-changes')) return hoursAnswer();
       return Promise.resolve(json({ data: INVOICES }));
     });
-    const ask = async () => {
+    const open = async () => {
       render(<InvoicesPage />);
       await screen.findByTestId(`invoices-table-row-${I1}`);
       fireEvent.click(screen.getByTestId(`invoices-table-select-${I1}`));
@@ -128,6 +135,178 @@ describe('InvoicesPage bulk actions', () => {
       fireEvent.click(screen.getByTestId('invoices-bulk-action-issue'));
       return screen.findByTestId('invoices-bulk-issue-question');
     };
+    const confirmButton = () => screen.getByTestId('invoices-bulk-issue-confirm');
+    const ask = async () => {
+      const question = await open();
+      await waitFor(() => expect(confirmButton()).not.toHaveAttribute('aria-disabled', 'true'));
+      return question;
+    };
+    const click = (id: string) => fireEvent.click(screen.getByTestId(id));
+    const sent = () => JSON.parse(posts().at(-1)![1].body);
+    const issued = (over: object = {}) => async () => json({ data: { total: 1, succeeded: 1, skipped: 0, failed: 0, skippedReasons: {}, leftOutForHours: [], notIssued: [], ...over } });
+    const line = (lineId: string) => ({
+      lineId, timeEntryId: `t-${lineId}`, description: `Work ${lineId}`, workDate: null,
+      lineQuantity: '2.00', lineTotal: '200.00', entryQuantity: '1.50', entryTotal: '150.00',
+    });
+    const shownHours = (lineId: string) => ({ lineId, lineQuantity: '2.00', lineTotal: '200.00', entryQuantity: '1.50', entryTotal: '150.00' });
+    const corrected = (...drafts: Array<[string, string[]]>) => {
+      hoursAnswer = async () => json({ data: drafts.map(([invoiceId, lines]) => ({ invoiceId, lines: lines.map(line) })) });
+    };
+
+    it('reads the corrected hours of the ticked invoices once, and waits for them before it can issue', async () => {
+      let late!: (r: Response) => void;
+      hoursAnswer = () => new Promise((resolve) => { late = resolve; });
+      await open();
+      const reads = fetchWithAuth.mock.calls.map(([u]) => String(u)).filter((u) => u.startsWith('/invoices/bulk-time-changes'));
+      expect(reads).toHaveLength(1);
+      expect(new URLSearchParams(reads[0]!.split('?')[1]).get('ids')!.split(',').sort()).toEqual([I1, I2]);
+      expect(confirmButton()).toHaveAttribute('aria-disabled', 'true');
+      await act(async () => late(json({ data: [] })));
+      expect(confirmButton()).not.toHaveAttribute('aria-disabled', 'true');
+      expect(screen.queryByTestId('invoices-bulk-issue-hours')).toBeNull();
+    });
+
+    it('names the draft with corrected hours, leaves it out unless someone answers, and issues the other', async () => {
+      corrected([I1, ['a']]);
+      const question = await ask();
+      const draft = screen.getByTestId(`invoices-bulk-issue-hours-${I1}`);
+      expect(draft).toHaveTextContent('Work a');
+      expect(draft).toHaveTextContent('On the invoice: 2 h ($200.00)');
+      expect(draft).toHaveTextContent('On the timesheet: 1.5 h ($150.00)');
+      expect(screen.queryByTestId(`invoices-bulk-issue-hours-${I2}`)).toBeNull();
+      expect(screen.getByTestId(`invoices-bulk-issue-leaveOut-${I1}`)).toBeChecked();
+      expect(question).toHaveTextContent('1 draft is left out and not issued.');
+      answer(issued());
+      fireEvent.click(confirmButton());
+      await waitFor(() => expect(posts()).toHaveLength(1));
+      expect(sent()).toEqual({ ids: [I2] });
+      // It was not issued, so it stays ticked.
+      await waitFor(() => expect(screen.getByTestId(`invoices-table-select-${I2}`)).not.toBeChecked());
+      expect(screen.getByTestId(`invoices-table-select-${I1}`)).toBeChecked();
+    });
+
+    it('cannot issue when every ticked draft is left out', async () => {
+      corrected([I1, ['a']], [I2, ['b']]);
+      await open();
+      await screen.findByTestId('invoices-bulk-issue-hours');
+      expect(confirmButton()).toHaveAttribute('aria-disabled', 'true');
+      click(`invoices-bulk-issue-keep-${I2}`);
+      expect(confirmButton()).not.toHaveAttribute('aria-disabled', 'true');
+    });
+
+    it('sends the answer of each draft with the hours and amounts that were shown', async () => {
+      corrected([I1, ['a', 'b']], [I2, ['c']]);
+      await open();
+      await screen.findByTestId('invoices-bulk-issue-hours');
+      click(`invoices-bulk-issue-take-${I1}`);
+      click('invoices-bulk-issue-line-b');
+      click(`invoices-bulk-issue-keep-${I2}`);
+      answer(issued({ succeeded: 2 }));
+      fireEvent.click(confirmButton());
+      await waitFor(() => expect(posts()).toHaveLength(1));
+      const body = sent();
+      expect(body.ids.sort()).toEqual([I1, I2]);
+      expect(body.timeChanges).toEqual([
+        { invoiceId: I1, take: [shownHours('a')], keep: [shownHours('b')] },
+        { invoiceId: I2, take: [], keep: [shownHours('c')] },
+      ]);
+    });
+
+    it('answers for all drafts at once', async () => {
+      corrected([I1, ['a']], [I2, ['c']]);
+      await open();
+      await screen.findByTestId('invoices-bulk-issue-hours');
+      click('invoices-bulk-issue-all-take');
+      answer(issued({ succeeded: 2 }));
+      fireEvent.click(confirmButton());
+      await waitFor(() => expect(posts()).toHaveLength(1));
+      expect(sent().timeChanges.map((c: { take: unknown[] }) => c.take)).toEqual([[shownHours('a')], [shownHours('c')]]);
+    });
+
+    it('does not offer the timesheet hours to someone who may not change invoices', async () => {
+      canFn = (r, a) => `${r}:${a}` !== 'invoices:write';
+      corrected([I1, ['a']]);
+      await ask();
+      expect(screen.getByTestId(`invoices-bulk-issue-keep-${I1}`)).toBeInTheDocument();
+      expect(screen.queryByTestId(`invoices-bulk-issue-take-${I1}`)).toBeNull();
+    });
+
+    it.each([
+      ['a refusal', async () => json({ error: 'x' }, 500)],
+      ['a lost connection', async () => { throw new TypeError('offline'); }],
+      ['an answer without a list', async () => json({})],
+    ])('says that the hours could not be checked after %s, and cannot issue until Retry could', async (_what, failed) => {
+      hoursAnswer = failed as () => Promise<Response>;
+      await open();
+      const notice = await screen.findByTestId('invoices-bulk-issue-hours-failed');
+      expect(notice).toHaveTextContent('Could not check whether time entries changed');
+      expect(notice).not.toHaveTextContent(/can issue now/i);
+      expect(confirmButton()).toHaveAttribute('aria-disabled', 'true');
+      fireEvent.click(confirmButton());
+      expect(posts()).toHaveLength(0);
+      expect(screen.getByRole('button', { name: 'Cancel' })).toBeEnabled();
+      corrected([I1, ['a']]);
+      click('invoices-bulk-issue-hours-retry');
+      expect(await screen.findByTestId(`invoices-bulk-issue-hours-${I1}`)).toBeInTheDocument();
+      expect(screen.queryByTestId('invoices-bulk-issue-hours-failed')).toBeNull();
+      expect(confirmButton()).not.toHaveAttribute('aria-disabled', 'true');
+    });
+
+    it('asks again for the drafts that the server left out, by name', async () => {
+      await ask();
+      answer(issued({ total: 2, skipped: 1, leftOutForHours: [I1], notIssued: [I1] }));
+      corrected([I1, ['a']]);
+      fireEvent.click(confirmButton());
+      expect(await screen.findByTestId(`invoices-bulk-issue-hours-${I1}`)).toBeInTheDocument();
+      expect(screen.getByTestId('invoices-bulk-issue-question')).toHaveTextContent('1 invoice is selected');
+      await waitFor(() => expect(screen.getByTestId(`invoices-table-select-${I2}`)).not.toBeChecked());
+      expect(screen.getByTestId(`invoices-table-select-${I1}`)).toBeChecked();
+    });
+
+    it('names the invoices that were refused, and keeps exactly those ticked', async () => {
+      await ask();
+      answer(issued({ total: 2, skipped: 1, skippedReasons: { NO_VISIBLE_LINES: 1 }, notIssued: [I2] }));
+      fireEvent.click(confirmButton());
+      await waitFor(() => expect(showToast).toHaveBeenCalledWith(expect.objectContaining({
+        type: 'warning', message: expect.stringMatching(/not issued: .*22222222/i),
+      })));
+      expect(showToast).not.toHaveBeenCalledWith(expect.objectContaining({ message: expect.stringContaining('11111111') }));
+      await waitFor(() => expect(screen.getByTestId(`invoices-table-select-${I1}`)).not.toBeChecked());
+      expect(screen.getByTestId(`invoices-table-select-${I2}`)).toBeChecked();
+      expect(screen.queryByTestId('invoices-bulk-issue-question')).toBeNull();
+    });
+
+    it('says which drafts took the timesheet hours over but could not be issued', async () => {
+      corrected([I1, ['a']]);
+      await open();
+      await screen.findByTestId('invoices-bulk-issue-hours');
+      click(`invoices-bulk-issue-take-${I1}`);
+      answer(issued({ total: 2, skipped: 1, hoursTakenNotIssued: [I1], notIssued: [I1] }));
+      fireEvent.click(confirmButton());
+      await waitFor(() => expect(showToast).toHaveBeenCalledWith(expect.objectContaining({
+        type: 'warning', message: expect.stringMatching(/bill the hours of the timesheet, but could not be issued.*11111111/i),
+      })));
+      // Named once, and still ticked.
+      expect(showToast.mock.calls.filter(([toast]) => String(toast.message).includes('11111111'))).toHaveLength(1);
+      await waitFor(() => expect(screen.getByTestId(`invoices-table-select-${I2}`)).not.toBeChecked());
+      expect(screen.getByTestId(`invoices-table-select-${I1}`)).toBeChecked();
+    });
+
+    it('names the invoices also when another organization came into view before the answer', async () => {
+      await ask();
+      let late!: (r: Response) => void;
+      answer(() => new Promise((resolve) => { late = resolve; }));
+      fireEvent.click(confirmButton());
+      await waitFor(() => expect(posts()).toHaveLength(1));
+      act(() => useOrgStore.setState({ currentOrgId: 'org-b' }));
+      const reply = await issued({ total: 2, leftOutForHours: [I1], notIssued: [I1, I2] })();
+      await act(async () => late(reply));
+      await waitFor(() => expect(showToast).toHaveBeenCalledWith(expect.objectContaining({ message: expect.stringMatching(/not issued: .*22222222/i) })));
+      expect(showToast).toHaveBeenCalledWith(expect.objectContaining({ type: 'warning', message: expect.stringMatching(/left out and not issued.*11111111/i) }));
+      expect(screen.queryByTestId('invoices-bulk-issue-question')).toBeNull();
+      act(() => useOrgStore.setState({ currentOrgId: null }));
+      expect(screen.queryByTestId('invoices-bulk-issue-question')).toBeNull();
+    });
 
     it('asks first and says what becomes of the invoices', async () => {
       const question = await ask();

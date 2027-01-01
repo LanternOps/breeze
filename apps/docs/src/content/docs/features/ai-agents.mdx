@@ -22,7 +22,7 @@ Select **New agent** to create one. The steps are **Purpose and posture**, **Wha
 
 An agent has a **kind**: `triage` (**Alert triage**), `patch` (**Patching**), `helpdesk` (**Help desk**), or (from v0.113.0) `designer` (**Fleet designer**). Two more kinds are built in and can appear in the list: **Fix research** and **Device troubleshooting**. The kind decides what the agent is for and what triggers it. Triage agents accept alerts and opted-in anomaly incidents. Helpdesk agents accept newly created tickets. A [Fleet designer](#fleet-designer) reads the fleet and writes a monitoring design for you to approve.
 
-Each agent carries its own limits — devices per run, concurrent runs, runs per hour, turns per run, spend per run and per day, wall-clock time, and a ceiling on the percentage of your fleet it may touch in a day. These are enforced per run, not advisory. The form shows five of them under **Limits**: **Max runs per hour**, **Daily budget (cents)**, **Max fleet share per day (%)**, **Max run duration (seconds)** and **Per-device cooldown (seconds)**. The others are set through the API.
+Each agent carries its own limits — devices per run, concurrent runs, runs per hour, turns per run, spend per run and per day, wall-clock time, and a ceiling on the percentage of your fleet it may touch in a day. These are enforced per run, not advisory. The form shows five of them under **Limits**: **Max runs per hour**, **Daily budget ($)**, **Max fleet share per day (%)**, **Max run duration (seconds)** and **Per-device cooldown (seconds)**. The others are set through the API.
 
 <Aside>
   An organization can have one live agent of each kind. If you need to change an agent's configuration, edit it — you cannot create a second agent of the same kind alongside it.
@@ -432,7 +432,7 @@ Confirm that `triggers.anomalyEnabled` is `true` in the response.
 
 ## Why nothing happened
 
-When admission is refused, Breeze does not create a run row, so nothing new appears in the runs list. The API always writes a `run skipped` log line carrying the reason, organization, agent, trigger kind, and device.
+When admission is refused, Breeze does not create a run row, so nothing new appears in the runs list. While agents are switched off for the whole server, the notice at the top of **AI → Agents** counts the recent skips and gives each reason in words. The API always writes a `run skipped` log line carrying the reason, organization, agent, trigger kind, and device.
 
 | Skip reason | Meaning | Also published as an event |
 |---|---|---|

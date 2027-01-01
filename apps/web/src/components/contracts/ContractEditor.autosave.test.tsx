@@ -296,7 +296,7 @@ describe('ContractEditor — failed PATCH rolls optimistic controls back', () =>
     await waitFor(() => expect(box).toBeChecked());
   });
 
-  it('reverts the deferred auto-renew flip when the term commit fails', async () => {
+  it('keeps the box and the typed term when the term commit fails (they are what the person typed)', async () => {
     const withEnd: ContractDetail = {
       ...draftDetail,
       contract: { ...draftDetail.contract, endDate: '2027-06-01' },
@@ -309,9 +309,9 @@ describe('ContractEditor — failed PATCH rolls optimistic controls back', () =>
     fireEvent.blur(term);
 
     await waitFor(() => expect(api.updateContract).toHaveBeenCalled());
-    // The combined { autoRenew: true, renewalTermMonths } PATCH failed — the
-    // toggle must not keep showing "on" for a contract the server left "off".
-    await waitFor(() => expect(box).not.toBeChecked());
+    expect(await screen.findByTestId('contract-renewal-term-error')).toBeInTheDocument();
+    expect(box).toBeChecked();
+    expect(screen.getByTestId('contract-renewal-term')).toHaveValue(12);
   });
 
   it('resyncs the cascaded auto-renew flip when clearing the end date fails', async () => {

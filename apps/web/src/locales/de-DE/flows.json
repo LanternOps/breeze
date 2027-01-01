@@ -396,6 +396,11 @@
       "output": "Ausgabe",
       "records": {
         "script": "Skript:",
+        "result": {
+          "label": "Ergebnis:",
+          "withScript": "Dieser Schritt sagt nur, dass das Skript gesendet wurde. Wie es geendet hat, steht beim Skript.",
+          "open": "Alle Ausführungen dieses Skripts ansehen"
+        },
         "devices": {
           "all": "Geräte:",
           "sent": "Gesendet an:",

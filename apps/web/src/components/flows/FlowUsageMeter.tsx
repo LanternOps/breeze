@@ -3,6 +3,7 @@ import '@/lib/i18n';
 import type { FlowAdmissionRefusal, FlowUsageDto } from '@breeze/shared';
 import { formatDate, formatDateTime, formatRelativeTime } from '@/lib/dateTimeFormat';
 import { formatNumber } from '@/lib/i18n/format';
+import { claimSamePageHashClick } from '@/lib/samePageHashClick';
 import { cn } from '@/lib/utils';
 
 type Level = 'ok' | 'high' | 'full';
@@ -42,9 +43,10 @@ function Bar({ id, label, used, cap }: { id: string; label: string; used: number
 /**
  * This month's run counts against the effective caps (Tool Catalog W05 #5220,
  * Decision 15). Counts are exact (charged with the run insert); the caps come
- * from `resolveFlowLimits` and are edited on the Flow limits settings page.
+ * from `resolveFlowLimits` and are edited on the Flow limits settings page: on
+ * the level of `orgId`, the organization whose flow it is, none for a partner-wide one.
  */
-export function FlowUsageMeter({ usage }: { usage: FlowUsageDto }) {
+export function FlowUsageMeter({ usage, orgId }: { usage: FlowUsageDto; orgId?: string | null }) {
   const { t } = useTranslation('flows');
   return (
     <section className="max-w-md space-y-2" data-testid="flow-usage">
@@ -54,7 +56,12 @@ export function FlowUsageMeter({ usage }: { usage: FlowUsageDto }) {
       </div>
       <Bar id="flow" label={t('usage.flowCap')} used={usage.flowRuns} cap={usage.flowCap} />
       <Bar id="owner" label={t('usage.ownerCap')} used={usage.ownerRuns} cap={usage.ownerCap} />
-      <a className="text-xs text-primary hover:underline" href="/settings/flow-limits" data-testid="flow-usage-limits-link">
+      <a
+        className="text-xs text-primary hover:underline"
+        href={`/settings/flow-limits${orgId ? `#org=${encodeURIComponent(orgId)}` : ''}`}
+        onClick={(event) => claimSamePageHashClick(event)}
+        data-testid="flow-usage-limits-link"
+      >
         {t('usage.limitsLink')}
       </a>
     </section>

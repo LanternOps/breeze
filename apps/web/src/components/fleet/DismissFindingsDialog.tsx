@@ -5,15 +5,17 @@ import { ConfirmDialog } from '../shared/ConfirmDialog';
 
 interface Props {
   count: number;
-  /** False for findings of several organizations: the one reason is stored on the findings of each, and the dialog says so. */
-  canNote: boolean;
+  /** How many findings the question was asked for and is not about any more: they left the list or were closed meanwhile. */
+  gone: number;
+  /** The one reason is stored on the findings of each of them, and the dialog says so. */
+  severalOrganizations: boolean;
   running: boolean;
   onConfirm(note: string): void;
   onClose(): void;
 }
 
 /** The one question before several findings are dismissed, with the reason, as for a single one. */
-export default function DismissFindingsDialog({ count, canNote, running, onConfirm, onClose }: Props) {
+export default function DismissFindingsDialog({ count, gone, severalOrganizations, running, onConfirm, onClose }: Props) {
   const { t } = useTranslation('common');
   const [note, setNote] = useState('');
   const noteId = useId();
@@ -32,6 +34,9 @@ export default function DismissFindingsDialog({ count, canNote, running, onConfi
       confirmTestId="findings-dismiss-confirm"
       dialogTestId="findings-dismiss-dialog"
     >
+      <p role="status" data-testid="findings-dismiss-gone" className={gone > 0 ? 'mb-3 text-sm text-foreground' : undefined}>
+        {gone > 0 && t('fleetFindingFilters.dismiss.someGone', { count: gone, formatted: formatNumber(gone) })}
+      </p>
       <label htmlFor={noteId} className="mb-1 block text-sm font-medium">{t('longTail.fleet.FindingDrawer.dismiss.notesLabel')}</label>
       <textarea
         id={noteId}
@@ -47,7 +52,7 @@ export default function DismissFindingsDialog({ count, canNote, running, onConfi
         className="w-full rounded-md border bg-background p-2 text-sm text-foreground focus:outline-none focus:ring-2 focus:ring-ring"
       />
       <p id={`${noteId}-hint`} className="mt-1 text-xs text-muted-foreground">
-        {canNote ? t('fleetFindingFilters.dismiss.reasonOnEach') : t('fleetFindingFilters.dismiss.reasonSeveralOrganizations')}
+        {severalOrganizations ? t('fleetFindingFilters.dismiss.reasonSeveralOrganizations') : t('fleetFindingFilters.dismiss.reasonOnEach')}
       </p>
     </ConfirmDialog>
   );

@@ -3,15 +3,16 @@
  * Invoices page, so a filter or an access rule can never apply to one of them
  * and not to another.
  */
-import { and, count, eq, gte, ilike, inArray, lte, or, sql, type SQL } from 'drizzle-orm';
+import { and, count, eq, exists, gte, ilike, inArray, lte, or, sql, type SQL } from 'drizzle-orm';
 import { db } from '../db';
-import { invoices } from '../db/schema';
+import { invoiceLines, invoices } from '../db/schema';
 import { containsPattern, orgNameMatches, type ListSortDirection, type ListSortSpec } from './billingListSql';
 import { newestFirst, type CurrencyAmount } from './billingListTotals';
 import { requireOrgAccess, type InvoiceActor } from './invoiceTypes';
 
 export interface InvoiceListFilter {
   orgId?: string;
+  /** One of INVOICE_LIST_STATUSES. */
   status?: string;
   /** Issue date range, YYYY-MM-DD, both ends included. */
   from?: string;
@@ -36,10 +37,24 @@ export function invoiceAccessConditions(query: { orgId?: string }, actor: Invoic
   return conds;
 }
 
+/**
+ * The invoices that a list value stands for. The ONE condition of a figure above
+ * the list and of the list that the figure opens, so the two cannot disagree.
+ */
+export function invoiceStatusCondition(status: string): SQL {
+  switch (status) {
+    case 'open': return sql`(${invoices.status} NOT IN ('void', 'refunded', 'draft') AND ${invoices.balance} > 0)`;
+    // As the list names a row: "Issued" without an email, "Sent" with one.
+    case 'issued_not_emailed': return sql`(${invoices.status} = 'sent' AND ${invoices.sentAt} IS NULL)`;
+    case 'issued_emailed': return sql`(${invoices.status} = 'sent' AND ${invoices.sentAt} IS NOT NULL)`;
+    default: return eq(invoices.status, status as never);
+  }
+}
+
 /** Access plus the filters of the page. */
 export function invoiceListConditions(filter: InvoiceListFilter, actor: InvoiceActor): SQL[] {
   const conds = invoiceAccessConditions(filter, actor);
-  if (filter.status) conds.push(eq(invoices.status, filter.status as never));
+  if (filter.status) conds.push(invoiceStatusCondition(filter.status));
   // issue_date is a calendar date, compared as stamped at issue and as shown on
   // the invoice; no time zone conversion. NULL (a draft) fails both comparisons.
   if (filter.from) conds.push(gte(invoices.issueDate, filter.from));
@@ -66,6 +81,17 @@ export async function countInvoices(filter: InvoiceListFilter, actor: InvoiceAct
   return Number(row?.n ?? 0);
 }
 
+/** The drafts among `ids` that the caller may see and that bill time: only their hours can differ from a timesheet. */
+export async function draftsWithTimeLines(ids: readonly string[], actor: InvoiceActor): Promise<string[]> {
+  const rows = await db.select({ id: invoices.id }).from(invoices).where(and(
+    ...invoiceAccessConditions({}, actor), inArray(invoices.id, [...ids]), invoiceStatusCondition('draft'),
+    exists(db.select({ one: sql`1` }).from(invoiceLines).where(and(
+      eq(invoiceLines.invoiceId, invoices.id), eq(invoiceLines.sourceType, 'time_entry'), eq(invoiceLines.customerVisible, true),
+    ))),
+  )).orderBy(invoices.createdAt, invoices.id);
+  return rows.map((row) => row.id);
+}
+
 export interface InvoiceTotals {
   totalCount: number;
   /** Issued, not void or refunded, with a balance left. */
@@ -80,13 +106,13 @@ export interface InvoiceTotals {
 
 /** Totals over every invoice the caller may see in the organization in view; the list's filters do not apply. */
 export async function getInvoiceTotals(query: { orgId?: string }, actor: InvoiceActor): Promise<InvoiceTotals> {
-  const open = sql`${invoices.status} NOT IN ('void', 'refunded', 'draft') AND ${invoices.balance} > 0`;
+  const open = invoiceStatusCondition('open');
   const groups = await db.select({
     currencyCode: invoices.currencyCode,
     totalCount: sql<number>`count(*)::int`,
     openCount: sql<number>`(count(*) FILTER (WHERE ${open}))::int`,
-    overdueCount: sql<number>`(count(*) FILTER (WHERE ${invoices.status} = 'overdue'))::int`,
-    draftCount: sql<number>`(count(*) FILTER (WHERE ${invoices.status} = 'draft'))::int`,
+    overdueCount: sql<number>`(count(*) FILTER (WHERE ${invoiceStatusCondition('overdue')}))::int`,
+    draftCount: sql<number>`(count(*) FILTER (WHERE ${invoiceStatusCondition('draft')}))::int`,
     outstanding: sql<string>`COALESCE(sum(${invoices.balance}) FILTER (WHERE ${open}), 0)::numeric(20, 2)::text`,
     newest: sql<string>`max(${invoices.createdAt})::text`,
     newestOpen: sql<string | null>`(max(${invoices.createdAt}) FILTER (WHERE ${open}))::text`,

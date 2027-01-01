@@ -60,32 +60,6 @@
       "passwordLength": "Le mot de passe doit faire au moins 8 caractères"
     }
   },
-  "passwordReset": {
-    "confirm": {
-      "code": "Code de réinitialisation",
-      "codePlaceholder": "123456",
-      "confirmPassword": "Confirmer le mot de passe",
-      "confirmPasswordPlaceholder": "Saisissez à nouveau votre nouveau mot de passe",
-      "newPassword": "Nouveau mot de passe",
-      "newPasswordPlaceholder": "Saisissez un nouveau mot de passe",
-      "resetting": "Réinitialisation du mot de passe...",
-      "submit": "Réinitialiser le mot de passe"
-    },
-    "email": "E-mail",
-    "emailPlaceholder": "you@company.com",
-    "rememberedPassword": "Vous vous souvenez de votre mot de passe ?",
-    "request": {
-      "sending": "Envoi d’un email de réinitialisation...",
-      "submit": "Envoyer le lien de réinitialisation"
-    },
-    "signIn": "Connexion",
-    "validation": {
-      "code": "Entrez le code de réinitialisation à 6 chiffres",
-      "email": "Saisissez une adresse e-mail valide",
-      "passwordLength": "Le mot de passe doit faire au moins 8 caractères",
-      "passwordsMatch": "Les mots de passe ne correspondent pas"
-    }
-  },
   "sidebar": {
     "collapse": "Réduire la navigation du portail",
     "expand": "Étendre la navigation du portail",

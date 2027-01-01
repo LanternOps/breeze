@@ -12,7 +12,9 @@ import {
   Sparkles,
   TrendingUp,
   User,
+  type LucideIcon,
 } from "lucide-react";
+import type { FilterCondition } from "@breeze/shared";
 import { formatTime } from "@/lib/dateTimeFormat";
 import {
   CartesianGrid,
@@ -27,7 +29,13 @@ import { cn, formatNumber, widthPercentClass } from "@/lib/utils";
 import { fetchWithAuth } from "@/stores/auth";
 import { useOrgStore } from "@/stores/orgStore";
 import { useDeviceOrganizations } from "./useDeviceOrganizations";
+import { loadDeviceListCounts, toDeviceListQuery } from "../../lib/deviceList/deviceListClient";
+import { claimSamePageHashClick } from "../../lib/samePageHashClick";
+import ReadFailed from "../shared/ReadFailed";
+import { useRead, type Read } from "../shared/states";
 import { MissingValue } from "../shared/states/MissingValue";
+import { scoreBand, scoreWord } from "./scoreBand";
+import { securityListHref } from "./securityListHref";
 import { adminIssueLabel, severityLabel } from "./securityLabels";
 import { errorKindOf, throwIfNotOk, type LoadErrorKind } from "@/lib/httpError";
 import AccessDenied from "../shared/AccessDenied";
@@ -57,18 +65,6 @@ type AdminDevice = {
 type SecurityOverview = {
   /** `null` when no device was measured, which is not a score of 0. */
   securityScore: number | null;
-  // `unknown` = devices whose agent collector failed or never reported (#8252);
-  // counted on their own, never folded into unprotected / disabled.
-  antivirus: {
-    protected: number;
-    unprotected: number;
-    unknown: number;
-  };
-  firewall: {
-    enabled: number;
-    disabled: number;
-    unknown: number;
-  };
   encryption: { total: number };
   /** How many devices comply, as the Password Policy page counts them; null when the answer does not say it. */
   passwordPolicy: PasswordPolicyShare | null;
@@ -88,6 +84,7 @@ type SecurityOverview = {
 };
 type PasswordPolicyShare = {
   compliant: number;
+  nonCompliant: number;
   /** Compliant and non-compliant devices: the ones whose policy is known. */
   measured: number;
   /** Devices that sent a report without a readable password policy. */
@@ -112,12 +109,6 @@ type VulnerabilitySummary = {
   low: number;
   total: number;
 };
-type ScoreMeta = {
-  labelKey: string;
-  text: string;
-  bar: string;
-  badge: string;
-};
 const priorityOrder: Record<Priority, number> = {
   critical: 0,
   high: 1,
@@ -138,8 +129,6 @@ const severityStyles: Record<Priority, string> = {
 };
 const defaultOverview: SecurityOverview = {
   securityScore: null,
-  antivirus: { protected: 0, unprotected: 0, unknown: 0 },
-  firewall: { enabled: 0, disabled: 0, unknown: 0 },
   encryption: { total: 0 },
   passwordPolicy: null,
   totalDevices: null,
@@ -184,30 +173,6 @@ const clamp = (value: number, min = 0, max = 100) =>
   Math.min(Math.max(value, min), max);
 const clampScore = (value: number | undefined): number | null =>
   value === undefined ? null : clamp(value);
-const getScoreMeta = (score: number): ScoreMeta => {
-  if (score >= 80) {
-    return {
-      labelKey: "securitySecurityDashboard.strong",
-      text: "text-success-ink",
-      bar: "bg-emerald-500",
-      badge: "bg-success/10 text-success-ink border-success/30",
-    };
-  }
-  if (score >= 60) {
-    return {
-      labelKey: "securitySecurityDashboard.elevated",
-      text: "text-warning-ink",
-      bar: "bg-amber-500",
-      badge: "bg-warning/10 text-warning-ink border-warning/30",
-    };
-  }
-  return {
-    labelKey: "securitySecurityDashboard.highRisk",
-    text: "text-destructive-ink",
-    bar: "bg-red-500",
-    badge: "bg-destructive/10 text-destructive-ink border-destructive/30",
-  };
-};
 /** The sentence of `/security/score` for a score no device was measured for. */
 function NotMeasured({ testId }: { testId: string }) {
   const { t } = useTranslation("security");
@@ -386,7 +351,7 @@ const normalizePasswordPolicy = (raw: unknown): PasswordPolicyShare | null => {
   const [compliant, nonCompliant, unknown, notReported] = [record.compliant, record.nonCompliant, record.unknown, record.notReported].map(parseNumber);
   if (compliant === undefined || nonCompliant === undefined || unknown === undefined || notReported === undefined) return null;
   const measured = compliant + nonCompliant;
-  return { compliant, measured, unknown, notReported, percent: measured > 0 ? Math.round((compliant / measured) * 100) : null };
+  return { compliant, nonCompliant, measured, unknown, notReported, percent: measured > 0 ? Math.round((compliant / measured) * 100) : null };
 };
 const normalizeOverview = (raw: unknown): SecurityOverview => {
   const record = getRecord(raw);
@@ -400,42 +365,6 @@ const normalizeOverview = (raw: unknown): SecurityOverview => {
       data.rating,
     ),
   );
-  const antivirusRecord = getRecord(
-    data.antivirus ??
-      data.av ??
-      data.endpointProtection ??
-      data.protection ??
-      data.antivirusStatus,
-  );
-  const antivirusProtected = pickNumber(
-    antivirusRecord.protected,
-    antivirusRecord.enabled,
-    antivirusRecord.active,
-    data.protectedDevices,
-    data.protectedEndpoints,
-  );
-  const antivirusUnprotected = pickNumber(
-    antivirusRecord.unprotected,
-    antivirusRecord.disabled,
-    antivirusRecord.inactive,
-    data.unprotectedDevices,
-    data.unprotectedEndpoints,
-  );
-  const antivirusUnknown = pickNumber(antivirusRecord.unknown);
-  const firewallRecord = getRecord(data.firewall ?? data.firewallStatus);
-  const firewallEnabled = pickNumber(
-    firewallRecord.enabled,
-    firewallRecord.active,
-    firewallRecord.on,
-    data.firewallEnabled,
-  );
-  const firewallDisabled = pickNumber(
-    firewallRecord.disabled,
-    firewallRecord.inactive,
-    firewallRecord.off,
-    data.firewallDisabled,
-  );
-  const firewallUnknown = pickNumber(firewallRecord.unknown);
   const encryptionRecord = getRecord(
     data.encryption ?? data.diskEncryption ?? data.encryptionStatus,
   );
@@ -467,16 +396,6 @@ const normalizeOverview = (raw: unknown): SecurityOverview => {
   );
   return {
     securityScore,
-    antivirus: {
-      protected: antivirusProtected,
-      unprotected: antivirusUnprotected,
-      unknown: antivirusUnknown,
-    },
-    firewall: {
-      enabled: firewallEnabled,
-      disabled: firewallDisabled,
-      unknown: firewallUnknown,
-    },
     encryption: { total: encryptionTotal ?? 0 },
     passwordPolicy,
     totalDevices: parseNumber(data.totalDevices) ?? null,
@@ -526,47 +445,194 @@ const fetchJson = async (url: string) => {
     throw new Error(`Invalid JSON response from ${url}`);
   }
 };
+// Each card counts as the page it opens: the devices of that page's list, under
+// the conditions of its tiles. Those pages are not loaded here; the test compares
+// the two. The password card's numbers come with the overview, counted the same way.
+const reads = (field: string, value: string | boolean): FilterCondition => ({ field: `securityStatus.${field}`, operator: "equals", value });
+const unread = (field: string): FilterCondition => ({ field: `securityStatus.${field}`, operator: "isNull", value: "" });
+const NOT_REPORTED = reads("reported", false);
+export const ANTIVIRUS_COUNTS = {
+  protected: reads("antivirusStatus", "protected"),
+  unprotected: reads("antivirusStatus", "unprotected"),
+  unknown: reads("antivirusStatus", "unknown"),
+  notReported: NOT_REPORTED,
+};
+export const FIREWALL_COUNTS = {
+  enabled: reads("firewallEnabled", true),
+  disabled: reads("firewallEnabled", false),
+  unknown: unread("firewallEnabled"),
+  notReported: NOT_REPORTED,
+};
+export const PASSWORD_COUNTS = {
+  compliant: reads("passwordPolicyCompliant", true),
+  nonCompliant: reads("passwordPolicyCompliant", false),
+  unknown: unread("passwordPolicyCompliant"),
+  notReported: NOT_REPORTED,
+};
+/** The card shows the open recommendations only. */
+const OPEN_RECOMMENDATIONS = securityListHref("/security/recommendations", { field: "status", operator: "equals", value: "open" });
+
+type CountConditions<K extends string> = Readonly<Record<K, FilterCondition>>;
+
+/** The devices of the page's list in view under each condition. */
+function useDeviceCounts<K extends string>(name: string, conditions: CountConditions<K>): Read<Record<K, number>> {
+  const orgId = useOrgStore((state) => state.currentOrgId);
+  return useRead<Record<K, number>>(`security-overview-${name}|${orgId ?? ""}`, async (_key, signal) => {
+    const query = toDeviceListQuery(
+      { filter: null, search: "", sort: null, page: 1, pageSize: 25, cls: "agent" },
+      orgId ? { scope: "org", orgId } : { scope: "all" },
+      { include: [{ name: "securityStatus", args: {} }] },
+    );
+    const counts = (Object.keys(conditions) as K[]).map((key) => ({ key, filter: { operator: "AND" as const, conditions: [conditions[key]] } }));
+    return (await loadDeviceListCounts({ query, counts }, signal)) as Record<K, number>;
+  }, { keepOnFailure: () => true });
+}
+
+interface CountRow {
+  key: string;
+  label: string;
+  count: number;
+  condition: FilterCondition;
+  /** Of the devices that sent a report. */
+  percent?: number;
+  /** Shown at 0 too. */
+  always?: boolean;
+}
+
+/** Numbers of devices, each a link to exactly those devices. */
+function DeviceCountLinks({ path, rows }: { path: string; rows: CountRow[] }) {
+  return rows.filter((row) => row.always || row.count > 0).map((row) => (
+    <a
+      key={row.key}
+      href={securityListHref(path, row.condition)}
+      onClick={(event) => claimSamePageHashClick(event)}
+      className="-mx-2 flex items-center justify-between gap-2 rounded-md px-2 py-1 text-sm hover:bg-muted/50"
+    >
+      <span className="text-muted-foreground">{row.label}</span>{" "}
+      <span className="inline-flex items-center gap-1 font-medium">
+        {formatNumber(row.count)}
+        {row.percent !== undefined && ` (${row.percent}%)`}
+        <ChevronRight className="h-3 w-3 text-muted-foreground" aria-hidden="true" />
+      </span>
+    </a>
+  ));
+}
+
+interface DeviceCountsCardProps<K extends string> {
+  testId: string;
+  title: string;
+  /** Says how many devices sent a report: the percentages are of those. */
+  caption: (reporting: number) => string;
+  icon: LucideIcon;
+  read: Read<Record<K | "notReported", number>>;
+  path: string;
+  conditions: CountConditions<K | "notReported">;
+  labels: Record<K | "notReported", string>;
+  /** The state the bar shows the share of. */
+  covered: NoInfer<K>;
+  bar: string;
+  footer: string;
+}
+
+/** The states of the devices of one security page, as `EncryptionOverviewCard` shows those of the Encryption page. */
+function DeviceCountsCard<K extends string>({ testId, title, caption, icon: Icon, read, path, conditions, labels, covered, bar, footer }: DeviceCountsCardProps<K>) {
+  const { t } = useTranslation("security");
+  const counts = read.data;
+  const keys = Object.keys(conditions) as Array<K | "notReported">;
+  const reporting = counts ? keys.reduce((sum, key) => (key === "notReported" ? sum : sum + counts[key]), 0) : 0;
+  const percentOf = (count: number) => (reporting > 0 ? Math.round((count / reporting) * 100) : 0);
+  return (
+    <div data-testid={testId} className="rounded-lg border bg-card p-6 shadow-xs lg:col-span-4">
+      <div className="flex items-start justify-between">
+        <div>
+          <p className="text-sm font-semibold">{title}</p>
+          {counts && <p className="text-xs text-muted-foreground">{caption(reporting)}</p>}
+        </div>
+        <div className="rounded-full border bg-muted/30 p-2.5">
+          <Icon className="h-4 w-4 text-muted-foreground" />
+        </div>
+      </div>
+      <div className="mt-4 space-y-3">
+        {counts ? (
+          <>
+            {read.error && (
+              <ReadFailed message={t("common:stateParts.error.refreshFailed")} onRetry={read.reload} retrying={read.loading} />
+            )}
+            <DeviceCountLinks
+              path={path}
+              rows={keys.map((key) => ({
+                key,
+                label: labels[key],
+                count: counts[key],
+                condition: conditions[key],
+                percent: key === "notReported" || reporting === 0 ? undefined : percentOf(counts[key]),
+                always: key !== "notReported" && key !== "unknown",
+              }))}
+            />
+            <div className="h-2 w-full rounded-full bg-muted" aria-hidden="true">
+              <div className={cn("h-2 rounded-full", bar, widthPercentClass(percentOf(counts[covered])))} />
+            </div>
+          </>
+        ) : (
+          <p className="text-xs text-muted-foreground">
+            {read.loading ? t("common:states.loading") : t("securitySecurityDashboard.dataUnavailable")}
+          </p>
+        )}
+      </div>
+      <div className="mt-4 flex items-center justify-between text-xs">
+        <span className="text-muted-foreground">{footer}</span>
+        <a href={path} className="inline-flex items-center gap-1 text-primary hover:underline">
+          {t("securitySecurityDashboard.viewDetails")}
+          <ChevronRight className="h-3 w-3" />
+        </a>
+      </div>
+    </div>
+  );
+}
 interface SecurityDashboardProps {
   timezone?: string;
 }
+type LoadFailures = { overview: LoadErrorKind; vulnerabilities: LoadErrorKind };
+const NO_FAILURES: LoadFailures = { overview: "none", vulnerabilities: "none" };
+
+/** What a read said, with the organization it was about. */
+type Answer<T> = { orgId: string | null; value: T } | null;
+const answerFor = <T,>(answer: Answer<T>, orgId: string | null): T | null =>
+  answer && answer.orgId === orgId ? answer.value : null;
+
 export default function SecurityDashboard({
   timezone,
 }: SecurityDashboardProps) {
   const { t } = useTranslation("security");
-  const [overview, setOverview] = useState<SecurityOverview | null>(null);
-  const [vulnerabilities, setVulnerabilities] =
-    useState<VulnerabilitySummary | null>(null);
-  // Each answer keeps the organization it is about: a failed overview read keeps
-  // the earlier one on screen, and the counts must not be another organization's.
-  const [overviewOrgId, setOverviewOrgId] = useState<string | null>(null);
-  const [adminAnswer, setAdminAnswer] = useState<{
-    orgId: string | null;
-    reporting: AdminReporting;
-  } | null>(null);
-  const adminReporting =
-    adminAnswer?.orgId === overviewOrgId ? (adminAnswer?.reporting ?? null) : null;
-  // The admin counts are a read of their own: only their card waits for it.
-  const [adminPending, setAdminPending] = useState(true);
-  const [loading, setLoading] = useState(true);
-  // Also while the devices on screen are still those of another organization.
-  const adminLoading =
-    !adminReporting &&
-    (adminPending || (loading && adminAnswer?.orgId !== overviewOrgId));
+  const currentOrgId = useOrgStore((s) => s.currentOrgId) ?? null;
+  // Every answer keeps the organization it is about, and only that of the
+  // organization in view is shown: after a switch nothing of the former one
+  // stays, also when the next read fails. A failed refresh keeps the numbers.
+  const [overviewAnswer, setOverviewAnswer] = useState<Answer<SecurityOverview>>(null);
+  const [vulnerabilityAnswer, setVulnerabilityAnswer] = useState<Answer<VulnerabilitySummary>>(null);
+  const [adminAnswer, setAdminAnswer] = useState<Answer<AdminReporting>>(null);
+  // When everything on screen was last read: a refresh that failed, also in
+  // part, leaves older numbers there, and the time with them. The cards that
+  // count devices by a read of their own say their own failure.
+  const [updatedAnswer, setUpdatedAnswer] = useState<Answer<Date>>(null);
   // Per-axis load outcome. Was a pair of booleans, which collapsed a 403 into
   // the same "failed" bit as a 500 and offered a Retry that could never
   // succeed (#2429).
-  const [loadFailures, setLoadFailures] = useState<{
-    overview: LoadErrorKind;
-    vulnerabilities: LoadErrorKind;
-  }>({
-    overview: "none",
-    vulnerabilities: "none",
-  });
-  // When everything on screen was last read: a refresh that failed, also in
-  // part, leaves older numbers there, and the time with them. The encryption
-  // card says its own failure.
-  const [lastUpdated, setLastUpdated] = useState<Date | null>(null);
-  const [settled, setSettled] = useState(false);
+  const [failuresAnswer, setFailuresAnswer] = useState<Answer<LoadFailures>>(null);
+  const overview = answerFor(overviewAnswer, currentOrgId);
+  const vulnerabilities = answerFor(vulnerabilityAnswer, currentOrgId);
+  const adminReporting = answerFor(adminAnswer, currentOrgId);
+  const lastUpdated = answerFor(updatedAnswer, currentOrgId);
+  // No outcome yet for this organization: its first read is still running.
+  const outcome = answerFor(failuresAnswer, currentOrgId);
+  const isInitialLoading = outcome === null;
+  const loadFailures = outcome ?? NO_FAILURES;
+  // The admin counts are a read of their own: only their card waits for it.
+  const [adminPending, setAdminPending] = useState(true);
+  const adminLoading = !adminReporting && adminPending;
+  const [loading, setLoading] = useState(true);
+  const antivirus = useDeviceCounts("antivirus", ANTIVIRUS_COUNTS);
+  const firewall = useDeviceCounts("firewall", FIREWALL_COUNTS);
   const encryption = useEncryptionCounts();
   // Monotonic request id: a slow response for the previous org must not
   // overwrite the data for the org just switched to.
@@ -590,19 +656,16 @@ export default function SecurityDashboard({
         console.warn("[SecurityDashboard] admin audit counts failed:", err);
       }
       if (!isCurrent()) return;
-      setAdminAnswer(reporting && { orgId, reporting });
+      setAdminAnswer(reporting && { orgId, value: reporting });
       setAdminPending(false);
     })();
-    const failures: { overview: LoadErrorKind; vulnerabilities: LoadErrorKind } =
-      { overview: "none", vulnerabilities: "none" };
+    const failures: LoadFailures = { ...NO_FAILURES };
     await Promise.all([
       (async () => {
         try {
           const overviewData = await fetchJson("/security/dashboard");
-          if (isCurrent()) {
-            setOverview(normalizeOverview(overviewData));
-            setOverviewOrgId(orgId);
-          }
+          if (isCurrent())
+            setOverviewAnswer({ orgId, value: normalizeOverview(overviewData) });
         } catch (err) {
           // Keep any previously loaded data on refresh failure rather than
           // clobbering the dashboard with fabricated zeros.
@@ -613,66 +676,48 @@ export default function SecurityDashboard({
         try {
           const vulnerabilityData = await fetchJson("/vulnerabilities/stats");
           if (isCurrent())
-            setVulnerabilities(normalizeVulnerabilities(vulnerabilityData));
+            setVulnerabilityAnswer({ orgId, value: normalizeVulnerabilities(vulnerabilityData) });
         } catch (err) {
           failures.vulnerabilities = errorKindOf(err);
         }
       })(),
     ]);
     if (!isCurrent()) return;
-    setLoadFailures(failures);
+    setFailuresAnswer({ orgId, value: failures });
     const outcomes = Object.values(failures);
-    if (outcomes.includes("none") && !outcomes.includes("other")) setLastUpdated(new Date());
-    setSettled(true);
+    if (outcomes.includes("none") && !outcomes.includes("other")) setUpdatedAnswer({ orgId, value: new Date() });
     setLoading(false);
   }, []);
   // Refetch when the header switcher changes org (#9642). fetchWithAuth reads the
   // selected org at call time, so currentOrgId only needs to drive the effect.
-  const currentOrgId = useOrgStore((s) => s.currentOrgId);
   useEffect(() => {
     fetchSecurityData();
   }, [fetchSecurityData, currentOrgId]);
-  const reloadEncryption = encryption.reload;
+  const { reload: reloadAntivirus } = antivirus;
+  const { reload: reloadFirewall } = firewall;
+  const { reload: reloadEncryption } = encryption;
   const refreshAll = useCallback(() => {
     void fetchSecurityData();
+    reloadAntivirus();
+    reloadFirewall();
     reloadEncryption();
-  }, [fetchSecurityData, reloadEncryption]);
+  }, [fetchSecurityData, reloadAntivirus, reloadFirewall, reloadEncryption]);
   const score = overview?.securityScore ?? null;
-  const scoreMeta = useMemo(
-    () => (score === null ? null : getScoreMeta(score)),
-    [score],
-  );
+  const band = score === null ? null : scoreBand(score);
   const ovData = overview ?? defaultOverview;
   const adminDevices = ovData.adminAudit.devices.slice(0, 3);
   const organizationOf = useDeviceOrganizations(adminDevices.map(({ id, name, hostname }) => ({ id, hostname: hostname ?? name })));
   const vulnData = vulnerabilities ?? defaultVulnerabilities;
-  const antivirusTotal =
-    ovData.antivirus.protected +
-    ovData.antivirus.unprotected +
-    ovData.antivirus.unknown;
-  const antivirusProtectedPercent = antivirusTotal
-    ? Math.round((ovData.antivirus.protected / antivirusTotal) * 100)
-    : 0;
-  const antivirusUnprotectedPercent = antivirusTotal
-    ? Math.round((ovData.antivirus.unprotected / antivirusTotal) * 100)
-    : 0;
-  const antivirusUnknownPercent = antivirusTotal
-    ? Math.round((ovData.antivirus.unknown / antivirusTotal) * 100)
-    : 0;
-  const firewallTotal =
-    ovData.firewall.enabled +
-    ovData.firewall.disabled +
-    ovData.firewall.unknown;
-  const firewallEnabledPercent = firewallTotal
-    ? Math.round((ovData.firewall.enabled / firewallTotal) * 100)
-    : 0;
-  const firewallDisabledPercent = firewallTotal
-    ? Math.round((ovData.firewall.disabled / firewallTotal) * 100)
-    : 0;
-  const firewallUnknownPercent = firewallTotal
-    ? Math.round((ovData.firewall.unknown / firewallTotal) * 100)
-    : 0;
   const { passwordPolicy } = ovData;
+  // The percentage above them is of the measured devices, so the rows have none.
+  const passwordRows: CountRow[] = passwordPolicy
+    ? [
+        { key: "compliant", label: t("securityPasswordPolicyPage.compliant"), count: passwordPolicy.compliant, always: passwordPolicy.measured > 0 },
+        { key: "nonCompliant", label: t("securityPasswordPolicyPage.nonCompliant"), count: passwordPolicy.nonCompliant, always: passwordPolicy.measured > 0 },
+        { key: "unknown", label: t("securityPasswordPolicyPage.unknown"), count: passwordPolicy.unknown },
+        { key: "notReported", label: t("securityDeviceList.notReported"), count: passwordPolicy.notReported },
+      ].map((row) => ({ ...row, condition: PASSWORD_COUNTS[row.key as keyof typeof PASSWORD_COUNTS] }))
+    : [];
   const sortedRecommendations = useMemo(
     () =>
       [...ovData.recommendations].sort(
@@ -680,7 +725,6 @@ export default function SecurityDashboard({
       ),
     [ovData.recommendations],
   );
-  const isInitialLoading = loading && !settled;
   // NB: these are LoadErrorKind strings now, so they must be compared against
   // 'none' — a bare truthiness check would treat "none" as a failure.
   const anyLoadFailed =
@@ -702,8 +746,6 @@ export default function SecurityDashboard({
   const isEmptyTenant =
     overview !== null &&
     !anyLoadFailed &&
-    antivirusTotal === 0 &&
-    firewallTotal === 0 &&
     ovData.encryption.total === 0 &&
     ovData.adminAudit.deviceCount === 0 &&
     ovData.trend.length === 0 &&
@@ -901,7 +943,7 @@ export default function SecurityDashboard({
                     <span
                       className={cn(
                         "text-3xl font-semibold",
-                        scoreMeta ? scoreMeta.text : "text-muted-foreground",
+                        band ? band.text : "text-muted-foreground",
                       )}
                     >
                       {score === null ? "—" : Math.round(score)}
@@ -914,28 +956,28 @@ export default function SecurityDashboard({
                 <div
                   className={cn(
                     "rounded-full border p-2.5",
-                    scoreMeta?.badge ?? "bg-muted/30 text-muted-foreground",
+                    band?.chip ?? "bg-muted/30 text-muted-foreground",
                   )}
                 >
                   <ShieldCheck className="h-4 w-4" />
                 </div>
               </div>
               <div className="mt-4 space-y-2">
-                {score !== null && scoreMeta ? (
+                {score !== null && band ? (
                   <>
                     <div
                       className={cn(
                         "inline-flex items-center rounded-full border px-2.5 py-1 text-xs font-medium",
-                        scoreMeta.badge,
+                        band.chip,
                       )}
                     >
-                      {t(/* i18n-dynamic */ scoreMeta.labelKey)}
+                      {scoreWord(score, t)}
                     </div>
                     <div className="h-2 w-full rounded-full bg-muted">
                       <div
                         className={cn(
                           "h-2 rounded-full",
-                          scoreMeta.bar,
+                          band.mark,
                           widthPercentClass(score),
                         )}
                       />
@@ -1016,7 +1058,7 @@ export default function SecurityDashboard({
                         type="monotone"
                         dataKey="score"
                         name={t("securitySecurityDashboard.securityScore")}
-                        stroke="#22c55e"
+                        stroke={band?.line ?? "hsl(var(--muted-foreground))"}
                         strokeWidth={2}
                         dot={false}
                       />
@@ -1100,169 +1142,43 @@ export default function SecurityDashboard({
               </div>
             </div>
 
-            <div data-testid="security-overview-antivirus-card" className="rounded-lg border bg-card p-6 shadow-xs lg:col-span-4">
-              <div className="flex items-start justify-between">
-                <div>
-                  <p className="text-sm font-semibold">
-                    {t("securitySecurityDashboard.antivirusCoverage")}
-                  </p>
-                  {overview && (
-                    <p className="text-xs text-muted-foreground">
-                      {t("securitySecurityDashboard.devicesTracked", {
-                        count: formatNumber(antivirusTotal),
-                      })}
-                    </p>
-                  )}
-                </div>
-                <div className="rounded-full border bg-muted/30 p-2.5">
-                  <ShieldCheck className="h-4 w-4 text-muted-foreground" />
-                </div>
-              </div>
-              <div className="mt-4 space-y-3">
-                {overview ? (
-                  <>
-                    <div className="flex items-center justify-between text-sm">
-                      <span className="text-muted-foreground">
-                        {t("securitySecurityDashboard.protected")}
-                      </span>
-                      <span className="font-medium">
-                        {formatNumber(overview.antivirus.protected)} (
-                        {antivirusProtectedPercent}%)
-                      </span>
-                    </div>
-                    <div className="flex items-center justify-between text-sm">
-                      <span className="text-muted-foreground">
-                        {t("securitySecurityDashboard.unprotected")}
-                      </span>
-                      <span className="font-medium">
-                        {formatNumber(overview.antivirus.unprotected)} (
-                        {antivirusUnprotectedPercent}%)
-                      </span>
-                    </div>
-                    {overview.antivirus.unknown > 0 && (
-                      <div
-                        className="flex items-center justify-between text-sm"
-                        data-testid="security-av-unknown"
-                      >
-                        <span className="text-muted-foreground">
-                          {t("securitySecurityDashboard.unknown")}
-                        </span>
-                        <span className="font-medium">
-                          {formatNumber(overview.antivirus.unknown)} (
-                          {antivirusUnknownPercent}%)
-                        </span>
-                      </div>
-                    )}
-                    <div className="h-2 w-full rounded-full bg-muted">
-                      <div
-                        className={cn(
-                          "h-2 rounded-full bg-emerald-500",
-                          widthPercentClass(antivirusProtectedPercent),
-                        )}
-                      />
-                    </div>
-                  </>
-                ) : (
-                  <p className="text-xs text-muted-foreground">
-                    {t("securitySecurityDashboard.dataUnavailable")}
-                  </p>
-                )}
-              </div>
-              <div className="mt-4 flex items-center justify-between text-xs">
-                <span className="text-muted-foreground">
-                  {t("securitySecurityDashboard.realTimeProtection")}
-                </span>
-                <a
-                  href="/security/antivirus"
-                  className="inline-flex items-center gap-1 text-primary hover:underline"
-                >
-                  {t("securitySecurityDashboard.viewDetails")}
-                  <ChevronRight className="h-3 w-3" />
-                </a>
-              </div>
-            </div>
+            <DeviceCountsCard
+              testId="security-overview-antivirus-card"
+              title={t("securitySecurityDashboard.antivirusCoverage")}
+              caption={(count) => t("securitySecurityDashboard.devicesTracked", { count, countLabel: formatNumber(count) })}
+              icon={ShieldCheck}
+              read={antivirus}
+              path="/security/antivirus"
+              conditions={ANTIVIRUS_COUNTS}
+              labels={{
+                protected: t("securityAntivirusPage.protected"),
+                unprotected: t("securityAntivirusPage.unprotected"),
+                unknown: t("securityAntivirusPage.statusUnknown"),
+                notReported: t("securityDeviceList.notReported"),
+              }}
+              covered="protected"
+              bar="bg-emerald-500"
+              footer={t("securitySecurityDashboard.realTimeProtection")}
+            />
 
-            <div data-testid="security-overview-firewall-card" className="rounded-lg border bg-card p-6 shadow-xs lg:col-span-4">
-              <div className="flex items-start justify-between">
-                <div>
-                  <p className="text-sm font-semibold">
-                    {t("securitySecurityDashboard.firewallStatus")}
-                  </p>
-                  {overview && (
-                    <p className="text-xs text-muted-foreground">
-                      {t("securitySecurityDashboard.devicesAudited", {
-                        count: formatNumber(firewallTotal),
-                      })}
-                    </p>
-                  )}
-                </div>
-                <div className="rounded-full border bg-muted/30 p-2.5">
-                  <Shield className="h-4 w-4 text-muted-foreground" />
-                </div>
-              </div>
-              <div className="mt-4 space-y-3">
-                {overview ? (
-                  <>
-                    <div className="flex items-center justify-between text-sm">
-                      <span className="text-muted-foreground">
-                        {t("securitySecurityDashboard.enabled")}
-                      </span>
-                      <span className="font-medium">
-                        {formatNumber(overview.firewall.enabled)} (
-                        {firewallEnabledPercent}%)
-                      </span>
-                    </div>
-                    <div className="flex items-center justify-between text-sm">
-                      <span className="text-muted-foreground">
-                        {t("securitySecurityDashboard.disabled")}
-                      </span>
-                      <span className="font-medium">
-                        {formatNumber(overview.firewall.disabled)} (
-                        {firewallDisabledPercent}%)
-                      </span>
-                    </div>
-                    {overview.firewall.unknown > 0 && (
-                      <div
-                        className="flex items-center justify-between text-sm"
-                        data-testid="security-firewall-unknown"
-                      >
-                        <span className="text-muted-foreground">
-                          {t("securitySecurityDashboard.unknown")}
-                        </span>
-                        <span className="font-medium">
-                          {formatNumber(overview.firewall.unknown)} (
-                          {firewallUnknownPercent}%)
-                        </span>
-                      </div>
-                    )}
-                    <div className="h-2 w-full rounded-full bg-muted">
-                      <div
-                        className={cn(
-                          "h-2 rounded-full bg-sky-500",
-                          widthPercentClass(firewallEnabledPercent),
-                        )}
-                      />
-                    </div>
-                  </>
-                ) : (
-                  <p className="text-xs text-muted-foreground">
-                    {t("securitySecurityDashboard.dataUnavailable")}
-                  </p>
-                )}
-              </div>
-              <div className="mt-4 flex items-center justify-between text-xs">
-                <span className="text-muted-foreground">
-                  {t("securitySecurityDashboard.networkDefense")}
-                </span>
-                <a
-                  href="/security/firewall"
-                  className="inline-flex items-center gap-1 text-primary hover:underline"
-                >
-                  {t("securitySecurityDashboard.viewDetails")}
-                  <ChevronRight className="h-3 w-3" />
-                </a>
-              </div>
-            </div>
+            <DeviceCountsCard
+              testId="security-overview-firewall-card"
+              title={t("securitySecurityDashboard.firewallStatus")}
+              caption={(count) => t("securitySecurityDashboard.devicesAudited", { count, countLabel: formatNumber(count) })}
+              icon={Shield}
+              read={firewall}
+              path="/security/firewall"
+              conditions={FIREWALL_COUNTS}
+              labels={{
+                enabled: t("factsSecurity:values.on"),
+                disabled: t("factsSecurity:values.off"),
+                unknown: t("securityFirewallPage.unknown"),
+                notReported: t("securityDeviceList.notReported"),
+              }}
+              covered="enabled"
+              bar="bg-sky-500"
+              footer={t("securitySecurityDashboard.networkDefense")}
+            />
 
             <EncryptionOverviewCard read={encryption} />
 
@@ -1311,22 +1227,7 @@ export default function SecurityDashboard({
                         </div>
                       </>
                     )}
-                    {passwordPolicy.notReported > 0 && (
-                      <p className="text-xs text-muted-foreground" data-testid="security-overview-password-not-reported">
-                        {t("securitySecurityDashboard.passwordNotReported", {
-                          count: passwordPolicy.notReported,
-                          countLabel: formatNumber(passwordPolicy.notReported),
-                        })}
-                      </p>
-                    )}
-                    {passwordPolicy.unknown > 0 && (
-                      <p className="text-xs text-muted-foreground" data-testid="security-overview-password-unknown">
-                        {t("securitySecurityDashboard.passwordUnknown", {
-                          count: passwordPolicy.unknown,
-                          countLabel: formatNumber(passwordPolicy.unknown),
-                        })}
-                      </p>
-                    )}
+                    <DeviceCountLinks path="/security/password-policy" rows={passwordRows} />
                   </>
                 ) : (
                   <p className="text-xs text-muted-foreground">
@@ -1426,17 +1327,13 @@ export default function SecurityDashboard({
                             <ChevronRight className="h-3 w-3 shrink-0 text-muted-foreground" />
                           </a>
                         ))}
-                        {flaggedDevices > adminDevices.length && (
-                          <a
-                            href="/security/admin-audit"
-                            className="block py-2 text-xs text-primary hover:underline"
-                          >
-                            {flaggedCountIsMinimum
-                              ? t("securitySecurityDashboard.viewAllFlagged")
-                              : t("securitySecurityDashboard.moreDevices", {
-                                  count: flaggedDevices - adminDevices.length,
-                                })}
-                          </a>
+                        {/* No address of the audit page lists only the flagged devices, so the rest is text. */}
+                        {flaggedDevices > adminDevices.length && !flaggedCountIsMinimum && (
+                          <p className="py-2 text-xs text-muted-foreground">
+                            {t("securitySecurityDashboard.moreDevices", {
+                              count: flaggedDevices - adminDevices.length,
+                            })}
+                          </p>
                         )}
                       </div>
                     ) : (
@@ -1558,7 +1455,7 @@ export default function SecurityDashboard({
                   {t("securitySecurityDashboard.remediationGuidance")}
                 </span>
                 <a
-                  href="/security/recommendations"
+                  href={OPEN_RECOMMENDATIONS}
                   className="inline-flex items-center gap-1 text-primary hover:underline"
                 >
                   {t("securitySecurityDashboard.viewDetails")}

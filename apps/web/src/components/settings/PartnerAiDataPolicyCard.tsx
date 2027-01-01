@@ -8,6 +8,10 @@ import {
 import TranscriptRetentionPreview, { previewDays } from '../ai/TranscriptRetentionPreview';
 import { ReadOnlyNote, useMayChange } from './PermissionFieldset';
 import { useFormLocked } from './partnerSettings/formLock';
+import { LoadErrorState } from '../shared/states/LoadErrorState';
+import { LoadingState } from '../shared/states/LoadingState';
+import { StateRegion } from '../shared/states/StateRegion';
+import type { LoadError } from '../shared/states/loadError';
 
 /**
  * Partner-wide AI data policy defaults (device file reads, tool output
@@ -16,6 +20,9 @@ import { useFormLocked } from './partnerSettings/formLock';
  * tighten these on their own AI tab (OrgAiDataPolicyCard) but never loosen
  * them. Read-only when the caller cannot manage partner-wide policies.
  */
+/** The loader says only that the read failed, not why: reading again may help. */
+const READ_FAILED: LoadError = { kind: 'error', retryable: true };
+
 const LEVELS: Level[] = ['off', 'no_user_profiles', 'any_with_approval'];
 
 function levelText(t: TFunction): Record<Level, { label: string; help: string }> {
@@ -29,13 +36,20 @@ function levelText(t: TFunction): Record<Level, { label: string; help: string }>
 export default function PartnerAiDataPolicyCard() {
   const { t } = useTranslation('settings');
   const levelTexts = levelText(t);
-  const { slice, setDraft } = useAiDataPolicyDraft();
+  const { slice, setDraft, retry } = useAiDataPolicyDraft();
   const mayChange = useMayChange('ai_agents', 'write');
   const formLocked = useFormLocked();
   const value = slice.draft;
 
-  // The card stays hidden until (and unless) the policy loads.
-  if (!value) return null;
+  if (!value || slice.status === 'error') {
+    return (
+      <StateRegion key="region" label={t('aiDataPolicy.title')} className="mb-6">
+        {slice.status === 'error'
+          ? <LoadErrorState error={READ_FAILED} onRetry={retry} title={t('aiDataPolicy.failedToLoad')} testId="partner-ai-data-policy-error" />
+          : <LoadingState layout="block" testId="partner-ai-data-policy-loading" />}
+      </StateRegion>
+    );
+  }
   const { defaults, canManage } = value;
   const locked = formLocked || !canManage || !mayChange;
   const set = (patch: Partial<AiDataPolicyValue>) => { if (!locked) setDraft(prev => ({ ...prev, ...patch })); };
@@ -49,7 +63,8 @@ export default function PartnerAiDataPolicyCard() {
   const transcriptPreview = transcriptForever ? null : previewDays(value.transcriptDaysText);
 
   return (
-    <div className="mb-6" data-testid="partner-ai-data-policy-card">
+    <StateRegion key="region" label={t('aiDataPolicy.title')} className="mb-6">
+    <div data-testid="partner-ai-data-policy-card">
       <div className="flex items-center gap-2">
         <ShieldCheck className="h-5 w-5" />
         <h3 className="text-base font-semibold">{t('aiDataPolicy.title')}</h3>
@@ -159,5 +174,6 @@ export default function PartnerAiDataPolicyCard() {
         </p>
       </fieldset>
     </div>
+    </StateRegion>
   );
 }

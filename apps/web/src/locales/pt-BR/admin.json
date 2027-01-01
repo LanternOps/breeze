@@ -316,8 +316,8 @@
       "thisUser": "este usuário",
       "blockThisDevice": "Bloquear este dispositivo",
       "empty": "Este usuário não tem dispositivos pareados.",
-      "auditLink": "Ver eventos de auditoria relacionados",
-      "auditSuffix": "para um histórico completo de aprovações, entradas e bloqueios.",
+      "auditLink": "Ver os eventos de auditoria desta pessoa",
+      "auditSuffix": "das organizações selecionadas no cabeçalho. Um bloqueio feito por um administrador aparece entre os eventos desse administrador.",
       "errors": {
         "missingUserId": "ID do usuário ausente",
         "requestFailed": "A solicitação falhou ({{status}})",
@@ -708,6 +708,10 @@
         "errors": {
           "load": "Não foi possível carregar o status do trabalho em segundo plano."
         },
+        "platformAdmin": {
+          "title": "Acesso de administrador de plataforma necessário",
+          "description": "O processamento em segundo plano abrange toda a implantação, portanto somente administradores de plataforma podem visualizá-lo."
+        },
         "status": {
           "operational": "Operacional",
           "degraded": "Degradado",
@@ -895,6 +899,13 @@
         "trusted": "confiável",
         "restricted": "restrito"
       },
+      "autoReasons": {
+        "tor_signup": "Automático: cadastro feito pelo Tor",
+        "fraud_identity_match": "Automático: corresponde a uma identidade conhecida por fraude",
+        "corroborated_suspended_network": "Automático: compartilha uma rede com um parceiro suspenso",
+        "recidivist_endpoint": "Automático: tem um dispositivo de um parceiro suspenso",
+        "card_testing": "Automático: suspeita de teste de cartões"
+      },
       "accountStates": {
         "pending": "Conta pendente",
         "suspended": "Conta suspensa",
@@ -915,6 +926,35 @@
         "baseline": "dados básicos offline",
         "torOnly": "offline: somente lista do Tor",
         "privateAddress": "endereço privado, não verificado"
+      },
+      "classifier": {
+        "provider": "Classificação de IP: provedor <strong>{{provider}}</strong>",
+        "offline": "Classificação de IP: <strong>dados básicos offline</strong> (saídas do Tor e ASNs de hospedagem; nenhum provedor configurado)",
+        "noRun": "Nenhuma classificação foi executada desde o início do processo, portanto o estado dos dados ainda não está disponível.",
+        "names": {
+          "tor": "Lista de saídas do Tor",
+          "hosting": "ASNs de hospedagem",
+          "asn": "Banco de dados de ASN"
+        },
+        "entries": {
+          "tor": "{{entries}} endereços",
+          "hosting": "{{entries}} ASNs",
+          "asn": "{{entries}} intervalos"
+        },
+        "loaded": "{{source}}: {{entries}} ({{state}})",
+        "unavailable": "{{source}}: indisponível",
+        "origins": {
+          "snapshot": "cópia incluída",
+          "disk": "download em cache",
+          "download": "baixado"
+        },
+        "dated": "{{origin}}, {{date}}",
+        "refreshFailed": "{{state}}; a última atualização falhou: {{error}}",
+        "degraded": {
+          "noStatus": "O processo de classificação não informa nenhum estado. Até que informe dados recentes, os IPs de cadastro ficam sem classificação e impedem a aprovação automática.",
+          "noAsn": "O banco de dados de ASN está indisponível, portanto só as saídas do Tor são detectadas. Os outros IPs de cadastro ficam sem classificação e impedem a aprovação automática até que ele seja carregado.",
+          "notCurrent": "Os dados offline não estão atualizados (uma cópia incluída ou um download antigo demais). Os IPs de cadastro ficam sem classificação e impedem a aprovação automática até que todas as fontes sejam atualizadas."
+        }
       },
       "notAvailable": "Não disponível",
       "notRequested": "Não solicitada",
@@ -968,6 +1008,24 @@
         "suspend": "Suspender",
         "restore": "Restaurar"
       },
+      "dialog": {
+        "title": {
+          "approve": "Aprovar {{name}}?",
+          "restrict": "Restringir {{name}}?",
+          "suspend": "Suspender {{name}}?"
+        },
+        "happens": {
+          "approve": "{{name}} passa a ser confiável e sai da fila. Os limites para novos parceiros deixam de se aplicar.",
+          "approveAsksAgain": "{{name}} está restrito. Você será perguntado mais uma vez antes da aprovação.",
+          "restrict": "{{name}} permanece na fila como restrito. Onde a confiança de parceiros é aplicada, ele não pode registrar dispositivos nem executar nada neles até ser aprovado, e seus pagamentos em aberto são fechados.",
+          "suspend": "{{name}} é suspenso imediatamente. Seus usuários são desconectados e desativados, suas chaves de API são revogadas e sua assinatura, se houver, é cancelada. Uma desinstalação é colocada na fila para seus dispositivos ({{devices}}). Um dispositivo que não a receba logo, por exemplo por estar offline, mantém o agente, mas não pode mais se conectar. Um dispositivo desinstalado precisa ser registrado novamente."
+        },
+        "reason": "Motivo",
+        "least": "Pelo menos {{least}} caracteres.",
+        "email": "E-mail da sua própria conta",
+        "emailWhy": "O e-mail com o qual você entrou, para confirmar a suspensão.",
+        "continue": "Continuar"
+      },
       "done": {
         "approve": "Parceiro aprovado",
         "restrict": "Parceiro restrito",
@@ -999,6 +1057,7 @@
         "message": "{{name}} volta ao estado “{{state}}”. Os objetos de cobrança que causaram esta restrição não o restringirão novamente. Os pagamentos fechados pela restrição não são reabertos."
       }
     },
+    "secondFactorNeeded": "Isto exige uma sessão iniciada com autenticação de dois fatores. Entre novamente com o segundo fator.",
     "sendingDomainsAdmin": {
       "title": "Domínios de envio dos parceiros",
       "object": "domínios de envio",
@@ -1012,6 +1071,27 @@
         "messages": "Mensagens em 7 dias",
         "bounceRate": "Taxa de rejeição",
         "complaints": "Reclamações"
+      },
+      "statuses": {
+        "provisioning": "em preparação",
+        "pending": "pendente",
+        "verified": "verificado",
+        "at_risk": "em risco",
+        "failed": "com falha",
+        "suspended": "suspenso",
+        "removing": "em remoção"
+      },
+      "statusReasons": {
+        "provider_conflict": "já registrado no Breeze ou no provedor de e-mail",
+        "provider_rejected": "recusado pelo provedor de e-mail",
+        "quota_exhausted": "limite de domínios do provedor de e-mail atingido",
+        "dns_not_detected": "registros DNS não encontrados a tempo",
+        "dns_removed": "registros DNS removidos",
+        "platform_suspended": "por um administrador",
+        "abuse_auto": "automaticamente, após um problema de entrega",
+        "failed_expired": "não verificado a tempo",
+        "user_removed": "removido pelo parceiro",
+        "partner_released": "a conta do parceiro está em encerramento"
       },
       "sortNotHere": "Os números de um parceiro não podem ser ordenados. Ordene por parceiro, domínio ou status.",
       "olderServer": {
@@ -1550,6 +1630,9 @@
       "searchUsers": "Pesquisar usuários",
       "loadingUsers": "Carregando usuários...",
       "noUsersFound": "Nenhum usuário encontrado",
+      "allUsers": "Todos os usuários",
+      "usersFailed": "Não foi possível carregar os usuários.",
+      "usersDenied": "Você não tem acesso à lista de usuários.",
       "filteringBy": "Filtrando por",
       "clear": "Limpar",
       "actionTypes": "Tipos de ação",

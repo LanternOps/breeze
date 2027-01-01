@@ -247,6 +247,28 @@ describe('GET /devices/:id/events validation', () => {
     expect(res.status).toBe(400);
   });
 
+  /** The plain values in a condition, however deep. */
+  const boundStrings = (node: unknown): string[] =>
+    typeof node === 'string' ? [node] : ((node as { queryChunks?: unknown[] })?.queryChunks ?? []).flatMap(boundStrings);
+
+  it.each([
+    ['policy', 'config\\_policy.%'],
+    ['config_policy', 'config\\_policy.%'],
+    ['monitoring', 'monitor.%'],
+    ['monitor', 'monitor.%'],
+    ['patch', 'device.patch.%'],
+    ['maintenance', 'maintenance\\_%'],
+  ])('the category %s reads the codes that start with %s', async (category, pattern) => {
+    feedWhereArgs.length = 0;
+    const res = await app.request(`/devices/11111111-1111-1111-1111-111111111111/events?category=${category}`, {
+      method: 'GET',
+      headers: { Authorization: 'Bearer token' }
+    });
+    expect(res.status).toBe(200);
+    expect(feedWhereArgs).toHaveLength(2);
+    for (const where of feedWhereArgs) expect(boundStrings(where)).toContain(pattern);
+  });
+
   it('rejects limit over 200 with 400', async () => {
     const res = await app.request('/devices/11111111-1111-1111-1111-111111111111/events?limit=9999', {
       method: 'GET',
