@@ -2129,9 +2129,15 @@
   },
   "dnsSecurityDnsSecurityOverviewTab": {
     "messages": {
+      "connectionFailed": "Could not read whether DNS filtering is connected.",
       "countsFailed": "Could not load the query counts.",
       "loadFailed": "Failed to load overview",
       "topBlockedFailed": "Could not load the top blocked domains."
+    },
+    "notConnected": {
+      "title": "No DNS filtering is connected for this organization",
+      "description": "Breeze receives DNS queries only through an active DNS integration.",
+      "open": "Open Integrations"
     },
     "stats": {
       "totalQueries": "Total queries",
@@ -2192,6 +2198,7 @@
       "provider": "Provider",
       "lastSync": "Last sync",
       "events": "Events",
+      "eventsTotal": "{{total}} in total",
       "actions": "Actions"
     },
     "lastSyncFailedSuffix": " — failed",

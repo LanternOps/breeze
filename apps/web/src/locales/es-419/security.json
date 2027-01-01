@@ -2129,9 +2129,15 @@
   },
   "dnsSecurityDnsSecurityOverviewTab": {
     "messages": {
+      "connectionFailed": "No se pudo leer si hay un filtrado DNS conectado.",
       "countsFailed": "No se pudieron cargar los recuentos de consultas.",
       "loadFailed": "No se pudo cargar la descripción general",
       "topBlockedFailed": "No se pudieron cargar los principales dominios bloqueados."
+    },
+    "notConnected": {
+      "title": "No hay ningún filtrado DNS conectado para esta organización",
+      "description": "Breeze recibe consultas DNS solo a través de una integración DNS activa.",
+      "open": "Abrir Integraciones"
     },
     "stats": {
       "totalQueries": "Consultas totales",
@@ -2192,6 +2198,7 @@
       "provider": "Proveedor",
       "lastSync": "Última sincronización",
       "events": "Eventos",
+      "eventsTotal": "{{total}} en total",
       "actions": "Acciones"
     },
     "lastSyncFailedSuffix": "- fallido",

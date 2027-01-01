@@ -2129,9 +2129,15 @@
   },
   "dnsSecurityDnsSecurityOverviewTab": {
     "messages": {
+      "connectionFailed": "Es konnte nicht gelesen werden, ob eine DNS-Filterung verbunden ist.",
       "countsFailed": "Die Abfragezahlen konnten nicht geladen werden.",
       "loadFailed": "Die Übersicht konnte nicht geladen werden",
       "topBlockedFailed": "Die am häufigsten blockierten Domains konnten nicht geladen werden."
+    },
+    "notConnected": {
+      "title": "Für diese Organisation ist keine DNS-Filterung verbunden",
+      "description": "Breeze erhält DNS-Abfragen nur über eine aktive DNS-Integration.",
+      "open": "Integrationen öffnen"
     },
     "stats": {
       "totalQueries": "Gesamtzahl der Abfragen",
@@ -2192,6 +2198,7 @@
       "provider": "Anbieter",
       "lastSync": "Letzte Synchronisierung",
       "events": "Ereignisse",
+      "eventsTotal": "{{total}} insgesamt",
       "actions": "Aktionen"
     },
     "lastSyncFailedSuffix": "– gescheitert",

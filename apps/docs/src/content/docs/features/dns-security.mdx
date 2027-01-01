@@ -199,6 +199,8 @@ When no active integration in scope stores allowed traffic, `GET /dns-security/s
 
 If the Overview tab cannot load the query counts or the top blocked domains, it names the part that failed, offers **Retry** and shows a dash for each number it could not read.
 
+For an organization without an active DNS integration, the Overview tab says that no DNS filtering is connected instead of showing zeros. The **Events** column of the Integrations tab counts everything an integration has delivered **in total**, not only the events of the selected period.
+
 The coverage follows the integrations' current setting, not the history of the rows in the window. After you turn **Store allowed traffic** off, allowed rows that are still stored no longer appear in the totals, which show **Not stored**. After you turn it on, the allowed count covers only the time since then.
 
 #### Removing allowed queries stored before this change

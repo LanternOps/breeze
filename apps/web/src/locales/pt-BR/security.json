@@ -2129,9 +2129,15 @@
   },
   "dnsSecurityDnsSecurityOverviewTab": {
     "messages": {
+      "connectionFailed": "Não foi possível ler se há uma filtragem DNS conectada.",
       "countsFailed": "Não foi possível carregar as contagens de consultas.",
       "loadFailed": "Falha ao carregar visão geral",
       "topBlockedFailed": "Não foi possível carregar os principais domínios bloqueados."
+    },
+    "notConnected": {
+      "title": "Nenhuma filtragem DNS está conectada para esta organização",
+      "description": "O Breeze recebe consultas DNS somente por meio de uma integração DNS ativa.",
+      "open": "Abrir Integrações"
     },
     "stats": {
       "totalQueries": "Total de consultas",
@@ -2192,6 +2198,7 @@
       "provider": "Provedor",
       "lastSync": "Última sincronização",
       "events": "Eventos",
+      "eventsTotal": "{{total}} no total",
       "actions": "Ações"
     },
     "lastSyncFailedSuffix": " — falhou",

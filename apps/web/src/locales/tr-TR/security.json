@@ -2129,9 +2129,15 @@
   },
   "dnsSecurityDnsSecurityOverviewTab": {
     "messages": {
+      "connectionFailed": "DNS filtrelemesinin bağlı olup olmadığı okunamadı.",
       "countsFailed": "Sorgu sayıları yüklenemedi.",
       "loadFailed": "Genel bakış yüklenemedi",
       "topBlockedFailed": "En çok engellenen alan adları yüklenemedi."
+    },
+    "notConnected": {
+      "title": "Bu kuruluş için bağlı bir DNS filtrelemesi yok",
+      "description": "Breeze, DNS sorgularını yalnızca etkin bir DNS entegrasyonu üzerinden alır.",
+      "open": "Entegrasyonları aç"
     },
     "stats": {
       "totalQueries": "Toplam sorgu",
@@ -2192,6 +2198,7 @@
       "provider": "Sağlayıcı",
       "lastSync": "Son senkronizasyon",
       "events": "Etkinlikler",
+      "eventsTotal": "Toplam {{total}}",
       "actions": "Eylemler"
     },
     "lastSyncFailedSuffix": "— başarısız oldu",
