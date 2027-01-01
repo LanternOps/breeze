@@ -446,7 +446,12 @@
     "size": "Tamanho",
     "simulated": "simulado",
     "historyNotRead": "Não foi possível ler o histórico de verificações",
-    "readinessNotRead": "Não foi possível ler a prontidão para recuperação"
+    "readinessNotRead": "Não foi possível ler a prontidão para recuperação",
+    "severity": {
+      "high": "Risco alto:",
+      "medium": "Risco médio:",
+      "low": "Risco baixo:"
+    }
   },
   "deviceBackupTab": {
     "loadingBackupData": "Carregando dados de backup...",

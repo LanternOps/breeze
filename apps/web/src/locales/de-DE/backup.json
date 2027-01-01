@@ -446,7 +446,12 @@
     "size": "Größe",
     "simulated": "simuliert",
     "historyNotRead": "Der Prüfverlauf konnte nicht gelesen werden",
-    "readinessNotRead": "Die Wiederherstellungsbereitschaft konnte nicht gelesen werden"
+    "readinessNotRead": "Die Wiederherstellungsbereitschaft konnte nicht gelesen werden",
+    "severity": {
+      "high": "Hohes Risiko:",
+      "medium": "Mittleres Risiko:",
+      "low": "Geringes Risiko:"
+    }
   },
   "deviceBackupTab": {
     "loadingBackupData": "Sicherungsdaten werden geladen...",

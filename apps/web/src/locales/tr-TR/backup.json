@@ -446,7 +446,12 @@
     "size": "Boyut",
     "simulated": "simüle edildi",
     "historyNotRead": "Doğrulama geçmişi okunamadı",
-    "readinessNotRead": "Kurtarma hazırlığı okunamadı"
+    "readinessNotRead": "Kurtarma hazırlığı okunamadı",
+    "severity": {
+      "high": "Yüksek risk:",
+      "medium": "Orta risk:",
+      "low": "Düşük risk:"
+    }
   },
   "deviceBackupTab": {
     "loadingBackupData": "Yedekleme verileri yükleniyor...",

@@ -446,7 +446,12 @@
     "size": "Size",
     "simulated": "simulated",
     "historyNotRead": "The verification history could not be read",
-    "readinessNotRead": "The recovery readiness could not be read"
+    "readinessNotRead": "The recovery readiness could not be read",
+    "severity": {
+      "high": "High risk:",
+      "medium": "Medium risk:",
+      "low": "Low risk:"
+    }
   },
   "deviceBackupTab": {
     "loadingBackupData": "Loading backup data...",

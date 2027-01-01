@@ -446,7 +446,12 @@
     "size": "Taille",
     "simulated": "simulé",
     "historyNotRead": "L’historique des vérifications n’a pas pu être lu",
-    "readinessNotRead": "L’état de préparation à la récupération n’a pas pu être lu"
+    "readinessNotRead": "L’état de préparation à la récupération n’a pas pu être lu",
+    "severity": {
+      "high": "Risque élevé :",
+      "medium": "Risque moyen :",
+      "low": "Risque faible :"
+    }
   },
   "deviceBackupTab": {
     "loadingBackupData": "Chargement des données de sauvegarde...",

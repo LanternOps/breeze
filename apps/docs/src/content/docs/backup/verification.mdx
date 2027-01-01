@@ -105,15 +105,15 @@ The score is calculated from:
 
 ### Risk Factors
 
-The Verification tab lists specific risk factors for each device, color-coded by severity:
+The Verification tab lists specific risk factors for each device. Each one starts with its severity in words and has the color of that severity:
 
 | Risk factor | Severity | What to do |
 |-------------|----------|------------|
-| No recent backups | High (red) | Check policy assignment and agent connectivity |
-| Verification failures | High (red) | Investigate the failed verification — storage may be unreachable |
-| SLA breaches | Medium (orange) | Review SLA targets or increase backup frequency |
-| Data change accumulation | Medium (orange) | Large volume of unprotected changes — run a backup |
-| Immutable backup gaps | Low (yellow) | Consider enabling immutability on your storage configuration |
+| No recent backups | High (orange) | Check policy assignment and agent connectivity |
+| Verification failures | High (orange) | Investigate the failed verification — storage may be unreachable |
+| SLA breaches | Medium (yellow) | Review SLA targets or increase backup frequency |
+| Data change accumulation | Medium (yellow) | Large volume of unprotected changes — run a backup |
+| Immutable backup gaps | Low (blue) | Consider enabling immutability on your storage configuration |
 
 ### Bare-metal rebuild evidence
 
@@ -124,10 +124,10 @@ When a device has been through a real [bare-metal rebuild](/backup/bare-metal-re
 
 | Risk factor | Severity | When it appears |
 |-------------|----------|-----------------|
-| Latest bare-metal rebuild failed | High (red) | The most recent settled rebuild failed. The score also drops by 10 points. |
-| Earlier bare-metal rebuilds failed | Medium (orange) | A rebuild failed, but a later one succeeded. |
-| Last successful rebuild is old | Medium (orange) | The last successful rebuild is more than 90 days old. |
-| Rebuild slower than 60 minutes | Medium (orange) | The slowest recent successful rebuild exceeded 60 minutes. |
+| Latest bare-metal rebuild failed | High (orange) | The most recent settled rebuild failed. The score also drops by 10 points. |
+| Earlier bare-metal rebuilds failed | Medium (yellow) | A rebuild failed, but a later one succeeded. |
+| Last successful rebuild is old | Medium (yellow) | The last successful rebuild is more than 90 days old. |
+| Rebuild slower than 60 minutes | Medium (yellow) | The slowest recent successful rebuild exceeded 60 minutes. |
 
 A rebuild that finishes (or checks in) or fails refreshes the device's readiness straight away; you do not have to wait for the daily recalculation. A device with no rebuild history is not penalized: rebuild evidence only adds information, it never replaces the verification-based score. If the rebuild history cannot be read when readiness is calculated, the score reflects verification only and shows a low-severity "evidence unavailable" risk factor until the next recalculation.
 

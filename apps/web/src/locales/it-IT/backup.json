@@ -446,7 +446,12 @@
     "size": "Dimensione",
     "simulated": "simulato",
     "historyNotRead": "Impossibile leggere la cronologia delle verifiche",
-    "readinessNotRead": "Impossibile leggere la preparazione al ripristino"
+    "readinessNotRead": "Impossibile leggere la preparazione al ripristino",
+    "severity": {
+      "high": "Rischio alto:",
+      "medium": "Rischio medio:",
+      "low": "Rischio basso:"
+    }
   },
   "deviceBackupTab": {
     "loadingBackupData": "Caricamento dati di backup...",
