@@ -486,7 +486,7 @@ async function denyAndArm(
   if ('refusal' in denied) {
     return { refusal: { ok: false, status: denied.refusal.status as 400 | 403 | 409 | 500 | 503, body: denied.refusal.body } };
   }
-  if (!denied.target) return { refusal: { ok: false, status: 500, body: { error: 'The Default Blocklist was not written' } } };
+  if (!denied.target) return { refusal: { ok: false, status: 500, body: { error: 'The default list was not written' } } };
   const target = denied.target;
   const mode = modeOf(target.mode);
   // The Deny placed it again, with the configuration policies locked.
