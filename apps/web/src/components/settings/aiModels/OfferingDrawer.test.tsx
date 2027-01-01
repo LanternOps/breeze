@@ -18,6 +18,17 @@ const body = () => JSON.parse(fetchWithAuth.mock.calls[0][1].body);
 
 beforeEach(() => { fetchWithAuth.mockReset(); showToast.mockReset(); });
 
+/** What happened, in order; the read of the list never ends. */
+const inOrder = () => {
+  const steps: string[] = [];
+  showToast.mockImplementation((toast: { type: string }) => { steps.push(toast.type); });
+  return {
+    steps,
+    onClose: vi.fn(() => { steps.push('closed'); }),
+    onSaved: vi.fn(() => { steps.push('read'); return new Promise<void>(() => {}); }),
+  };
+};
+
 describe('OfferingDrawer', () => {
   describe('failed verification reason (#14453)', () => {
     const failed = (summary: string) => row({ id: OFF, connectionId: CONN, funding: 'partner_key',
@@ -405,5 +416,30 @@ describe('OfferingDrawer', () => {
     const footer = screen.getByTestId('ai-offering-drawer-footer');
     expect(body.contains(footer)).toBe(false);
     expect(footer.contains(screen.getByTestId('ai-offering-save'))).toBe(true);
+  });
+});
+
+describe('the drawer does not wait for the list', () => {
+  const save = () => {
+    fireEvent.click(screen.getByTestId('ai-offering-premium'));
+    fireEvent.click(screen.getByTestId('ai-offering-save'));
+  };
+  const remove = () => {
+    fireEvent.click(screen.getByTestId('ai-offering-remove'));
+    fireEvent.click(screen.getByTestId('ai-offering-remove-confirm'));
+  };
+  // A refusal is said by runAction, which the drawer hears of afterwards.
+  it.each([
+    ['saved', save, jsonRes({ id: OFF }), ['closed', 'success', 'read']],
+    ['removed', remove, jsonRes({ deleted: true, id: OFF }), ['closed', 'success', 'read']],
+    ['changed by someone else', save, jsonRes({ error: 'stale', code: 'stale_write' }, 409), ['error', 'closed', 'read']],
+    ['removed by someone else', remove, jsonRes({ error: 'gone', code: 'not_found' }, 404), ['error', 'closed', 'read']],
+  ])('%s', async (_what, act, answer, order) => {
+    fetchWithAuth.mockResolvedValueOnce(answer);
+    const { steps, onClose, onSaved } = inOrder();
+    render(<OfferingDrawer offering={row({ id: OFF, connectionId: CONN, funding: 'partner_key', source: 'manual' })} offerings={[]} onClose={onClose} onSaved={onSaved} />);
+    act();
+    await waitFor(() => expect(onSaved).toHaveBeenCalled());
+    await waitFor(() => expect(steps).toEqual(order));
   });
 });

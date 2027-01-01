@@ -1,12 +1,14 @@
 import { describe, it, expect, vi } from 'vitest';
-import { render, screen, fireEvent } from '@testing-library/react';
-import { SNAPSHOT, GATEWAY_CONNECTION, GW } from './testFixtures';
+import { act, render, screen, fireEvent, waitFor } from '@testing-library/react';
+import { SNAPSHOT, GATEWAY_CONNECTION, CONN, GW, jsonRes } from './testFixtures';
 import { offeringRow, snapWith } from './offeringFixtures';
 
 vi.mock('../../../stores/auth', () => ({ fetchWithAuth: vi.fn() }));
 vi.mock('../../shared/Toast', () => ({ showToast: vi.fn() }));
 vi.mock('@/lib/navigation', () => ({ navigateTo: vi.fn() }));
 
+import { fetchWithAuth } from '../../../stores/auth';
+import { confirmLeave } from '@/lib/unsavedWork';
 import ConnectionsCard from './ConnectionsCard';
 
 describe('ConnectionsCard', () => {
@@ -59,5 +61,55 @@ describe('ConnectionsCard', () => {
     expect(screen.getByTestId(`ai-connection-env-managed-${GW}`)).toBeTruthy();
     fireEvent.click(screen.getByTestId(`ai-connection-edit-${GW}`));
     expect((screen.getByTestId('ai-connection-openai-base-url') as HTMLInputElement).disabled).toBe(true);
+  });
+});
+
+describe('a saved connection, before the list was read again', () => {
+  const OTHER = { ...SNAPSHOT.connections[1]!, id: '55555555-5555-4555-8555-555555555555', name: 'Second' };
+  const before = { ...SNAPSHOT, connections: [...SNAPSHOT.connections, OTHER] };
+  const after = { ...before, connections: before.connections.map((c) => (c.id === CONN ? { ...c, name: 'Prod' } : c)) };
+  const drawer = () => screen.queryByTestId('ai-connection-drawer');
+  const edit = (id: string) => fireEvent.click(screen.getByTestId(`ai-connection-edit-${id}`));
+
+  const saveAndHoldTheRead = async () => {
+    vi.mocked(fetchWithAuth).mockResolvedValue(jsonRes({ id: CONN }));
+    let finish!: () => void;
+    const onChanged = vi.fn(() => new Promise<void>((resolve) => { finish = resolve; }));
+    const view = render(<ConnectionsCard snapshot={before} onChanged={onChanged} />);
+    edit(CONN);
+    fireEvent.change(screen.getByTestId('ai-connection-name'), { target: { value: 'Prod' } });
+    fireEvent.click(screen.getByTestId('ai-connection-save'));
+    await waitFor(() => expect(onChanged).toHaveBeenCalled());
+    return async () => {
+      view.rerender(<ConnectionsCard snapshot={after} onChanged={onChanged} />);
+      await act(async () => finish());
+    };
+  };
+
+  it('the drawer is gone, and a link asks nothing', async () => {
+    await saveAndHoldTheRead();
+    expect(drawer()).toBeNull();
+    const ask = vi.spyOn(window, 'confirm');
+    expect(confirmLeave()).toBe(true);
+    expect(ask).not.toHaveBeenCalled();
+  });
+
+  it('opened again, it waits for the read and shows what was saved', async () => {
+    const finish = await saveAndHoldTheRead();
+    edit(CONN);
+    await act(async () => {});
+    expect(drawer()).toBeNull();
+    await finish();
+    expect(screen.getByTestId('ai-connection-name')).toHaveValue('Prod');
+    expect(screen.getByTestId('ai-connection-save')).toBeDisabled();
+  });
+
+  it('another connection opens at once, and the one that waited does not take its place', async () => {
+    const finish = await saveAndHoldTheRead();
+    edit(CONN);
+    edit(OTHER.id);
+    expect(screen.getByTestId('ai-connection-name')).toHaveValue('Second');
+    await finish();
+    expect(screen.getByTestId('ai-connection-name')).toHaveValue('Second');
   });
 });
