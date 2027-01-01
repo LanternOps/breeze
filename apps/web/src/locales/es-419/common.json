@@ -914,7 +914,6 @@
       "opening": "Abriendo…",
       "billing": "Facturación",
       "contactSupport": "Contactar con soporte",
-      "activityLog": "Registro de actividad",
       "signingOut": "Cerrando sesión...",
       "signOut": "desconectar",
       "billingErrors": {
@@ -1002,6 +1001,10 @@
       "clearAll": "Borrar todo",
       "loading": "Cargando notificaciones…",
       "empty": "Aún no hay notificaciones.",
+      "loadFailed": "No se pudieron cargar las notificaciones",
+      "unknown": "No se pudieron consultar las notificaciones",
+      "changeFailed": "No se pudieron modificar las notificaciones",
+      "clearFailed": "No se pudieron borrar las notificaciones",
       "recently": "Recientemente",
       "markUnread": "Marcar como no leído",
       "markRead": "marcar leído",

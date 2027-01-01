@@ -735,17 +735,17 @@ export default function Header() {
                 </div>
               )}
 
-              {/* Activity Section */}
-              <div className="border-t p-1">
+              {/* Audit trail, for those the page opens for */}
+              {can('audit', 'read') && <div className="border-t p-1">
                 <a
                   href="/audit"
                   className="flex w-full items-center gap-3 rounded-md px-3 py-2 text-sm transition hover:bg-muted"
                   onClick={() => setShowUserMenu(false)}
                 >
                   <Activity className="h-4 w-4 text-muted-foreground" />
-                  <span>{t('layout.header.activityLog')}</span>
+                  <span>{t('nav.auditTrail')}</span>
                 </a>
-              </div>
+              </div>}
 
               {/* Sign Out */}
               <div className="border-t p-1">

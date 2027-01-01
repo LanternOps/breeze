@@ -914,7 +914,6 @@
       "opening": "Wird geöffnet…",
       "billing": "Abrechnung",
       "contactSupport": "Support kontaktieren",
-      "activityLog": "Aktivitätsprotokoll",
       "signingOut": "Wird abgemeldet…",
       "signOut": "Abmelden",
       "billingErrors": {
@@ -1002,6 +1001,10 @@
       "clearAll": "Alle löschen",
       "loading": "Benachrichtigungen werden geladen…",
       "empty": "Noch keine Benachrichtigungen.",
+      "loadFailed": "Die Benachrichtigungen konnten nicht geladen werden",
+      "unknown": "Benachrichtigungen konnten nicht geprüft werden",
+      "changeFailed": "Die Benachrichtigungen konnten nicht geändert werden",
+      "clearFailed": "Die Benachrichtigungen konnten nicht gelöscht werden",
       "recently": "Kürzlich",
       "markUnread": "Als ungelesen markieren",
       "markRead": "Als gelesen markieren",
