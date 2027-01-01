@@ -13,10 +13,11 @@ import {
 } from "lucide-react";
 import { fetchWithAuth } from "../../stores/auth";
 import { fetchAllOrganizationsFrom } from "../../lib/fetchAllOrganizations";
-import { runAction, handleActionError, ActionError } from "../../lib/runAction";
+import { HttpError } from "../../lib/httpError";
+import { runAction, handleActionError, mayHaveHappened, ActionError } from "../../lib/runAction";
 import { showToast } from "../shared/Toast";
 import ReadFailed from "../shared/ReadFailed";
-import { StateRegion, loadErrorFromStatus, loadErrorFromThrown, type LoadError } from "../shared/states";
+import { LoadErrorState, StateRegion, loadErrorFromStatus, loadErrorFromThrown, type LoadError } from "../shared/states";
 import { navigateTo } from "@/lib/navigation";
 import { replaceUrl } from "@/lib/replaceUrl";
 import { loginPathWithNext, useJwtClaims } from "../../lib/authScope";
@@ -82,7 +83,11 @@ function forgetListViews(): void {
 export default function Pax8Integration() {
   const { t } = useTranslation("integrations");
   const [loading, setLoading] = useState(true);
-  const [loadError, setLoadError] = useState<string | null>(null);
+  // False until the connection was read: then nothing says whether there is one.
+  const [read, setRead] = useState(false);
+  const [loadError, setLoadError] = useState<LoadError | null>(null);
+  const [mfaNeeded, setMfaNeeded] = useState(false);
+  const [orgOptionsFailed, setOrgOptionsFailed] = useState(false);
   const [integration, setIntegration] = useState<Pax8Integration | null>(null);
   // Set while Pax8 is disconnected but was connected before.
   const [kept, setKept] = useState<Pax8KeptSoFar | null>(null);
@@ -130,12 +135,15 @@ export default function Pax8Integration() {
   const isConfigured = !!integration;
   // A fresh integration needs both credentials; an existing one may save with
   // either field blank to keep the stored secret (the API keeps existing if omitted).
+  // The test uses the stored credentials, so its answer would not be about these.
+  const credentialsTyped = clientId.trim() !== "" || clientSecret.trim() !== "";
   const canSave =
     name.trim().length > 0 &&
     (isConfigured ||
       (clientId.trim().length > 0 && clientSecret.trim().length > 0));
 
-  const fetchIntegration = useCallback(async () => {
+  // `fill` writes the stored name into the form; every later read leaves what was typed.
+  const fetchIntegration = useCallback(async (fill = false) => {
     const connection = connectionRef.current;
     const res = await fetchWithAuth("/pax8/integration");
     if (res.status === 401) {
@@ -143,19 +151,19 @@ export default function Pax8Integration() {
       return null;
     }
     const json = await res.json().catch(() => ({}));
-    if (!res.ok) {
-      throw new Error(
-        t("pax8Integration.failedToLoadStatus", {
-          status: res.status,
-          reason: String((json as Record<string, unknown>).error ?? res.statusText),
-        }),
-      );
-    }
+    // Saved or disconnected meanwhile: what this read says, or that it failed, is past.
     if (connection !== connectionRef.current) return null;
+    if (!res.ok) {
+      throw Object.assign(new HttpError(res.status, res.statusText), { body: json });
+    }
     const { data, disconnected } = json as { data: Pax8Integration | null; disconnected?: Pax8Kept };
+    setRead(true);
+    setLoadError(null);
     setIntegration(data);
     setKept(data ? null : (disconnected ?? null));
-    if (data) setName(data.name);
+    if (data) {
+      if (fill) setName(data.name);
+    }
     // The form goes on with the name from before, unless another was typed.
     else if (disconnected) setName((typed) => (typed === "Pax8" ? disconnected.name : typed));
     return data;
@@ -195,19 +203,28 @@ export default function Pax8Integration() {
     return loaded;
   }, []);
 
+  const orgOptionsSeq = useRef(0);
+  const fetchOrgOptions = useCallback(async () => {
+    const mine = ++orgOptionsSeq.current;
+    try {
+      const orgs = await fetchAllOrganizationsFrom<OrgOption>("/orgs/organizations");
+      if (mine !== orgOptionsSeq.current) return;
+      setOrgOptions(orgs);
+      setOrgOptionsFailed(false);
+    } catch (err) {
+      console.error("[pax8] organizations fetch failed:", err);
+      if (mine === orgOptionsSeq.current) setOrgOptionsFailed(true);
+    }
+  }, []);
+
   const fetchCompaniesAndSubs = useCallback(async () => {
     const connection = connectionRef.current;
     reloadSubscriptions();
     const loadedCompanies = await fetchCompanies();
     if (connection !== connectionRef.current) return loadedCompanies;
-    try {
-      const orgs = await fetchAllOrganizationsFrom<OrgOption>("/orgs/organizations");
-      setOrgOptions(orgs);
-    } catch {
-      // Preserve prior behavior: a failed org fetch leaves orgOptions as-is.
-    }
+    await fetchOrgOptions();
     return loadedCompanies;
-  }, [fetchCompanies, reloadSubscriptions]);
+  }, [fetchCompanies, fetchOrgOptions, reloadSubscriptions]);
 
   /**
    * Re-read companies after a mutation that already succeeded. A failed or
@@ -225,16 +242,11 @@ export default function Pax8Integration() {
 
   const load = useCallback(async () => {
     setLoading(true);
-    setLoadError(null);
     try {
-      const data = await fetchIntegration();
+      const data = await fetchIntegration(true);
       if (data) await fetchCompaniesAndSubs();
     } catch (err) {
-      setLoadError(
-        err instanceof Error
-          ? err.message
-          : t("pax8Integration.failedToLoadPax8Integration"),
-      );
+      setLoadError(loadErrorFromThrown(err));
     } finally {
       setLoading(false);
     }
@@ -250,6 +262,7 @@ export default function Pax8Integration() {
 
   const handleSave = useCallback(async () => {
     setSaving(true);
+    setMfaNeeded(false);
     setTestResult(null);
     try {
       // Only include secrets the user actually entered so an update keeps the
@@ -274,6 +287,7 @@ export default function Pax8Integration() {
         onUnauthorized: UNAUTHORIZED,
       });
       connectionRef.current += 1;
+      setLoadError(null);
       setIntegration(result);
       setKept(null);
       setName(result.name);
@@ -282,7 +296,7 @@ export default function Pax8Integration() {
       setWebhookSecret("");
       await fetchCompaniesAndSubs();
     } catch (err) {
-      if (isMfaError(err)) setLoadError(t("pax8Integration.mfaRequiredHint"));
+      setMfaNeeded(isMfaError(err));
       handleActionError(
         err,
         t("pax8Integration.failedToSaveThePax8Integration"),
@@ -335,6 +349,7 @@ export default function Pax8Integration() {
     const controller = new AbortController();
     syncAbortRef.current = controller;
     setSyncing(true);
+    setMfaNeeded(false);
     setNewSinceSync(0);
     // Snapshot first: the worker can finish before the enqueue response lands.
     const before = {
@@ -373,7 +388,8 @@ export default function Pax8Integration() {
           message: t("pax8Integration.syncStillRunning"),
         });
       }
-      await fetchIntegration();
+      // The sync is over whatever this read says; a failure is said above the card.
+      await fetchIntegration().catch((err) => setLoadError(loadErrorFromThrown(err)));
       const loaded = await fetchCompaniesAndSubs();
       if (controller.signal.aborted) return;
       if (finished && loaded) {
@@ -382,7 +398,7 @@ export default function Pax8Integration() {
         );
       }
     } catch (err) {
-      if (isMfaError(err)) setLoadError(t("pax8Integration.mfaRequiredHint"));
+      setMfaNeeded(isMfaError(err));
       handleActionError(err, t("pax8Integration.failedToScheduleAPax8Sync"));
     } finally {
       if (syncAbortRef.current === controller) syncAbortRef.current = null;
@@ -406,6 +422,7 @@ export default function Pax8Integration() {
     setNewSinceSync(0);
     setTestResult(null);
     setLoadError(null);
+    setMfaNeeded(false);
     setReviewOpen(false);
     setLinkingSub(null);
     setIntegration(null);
@@ -437,8 +454,8 @@ export default function Pax8Integration() {
       company: Pax8Company,
       orgId: string | null,
       source?: "manual" | "suggestion",
-    ) => {
-      if (!integration) return;
+    ): Promise<boolean> => {
+      if (!integration) return false;
       const savingEnds = () => setMappingCompanyIds((ids) => new Set([...ids].filter((id) => id !== company.pax8CompanyId)));
       setMappingCompanyIds((ids) => new Set([...ids, company.pax8CompanyId]));
       try {
@@ -461,8 +478,10 @@ export default function Pax8Integration() {
         });
       } catch (err) {
         handleActionError(err, t("pax8Integration.failedToMapThePax8Company"));
+        // No clear answer: the list says whether it was changed.
+        if (mayHaveHappened(err)) await fetchCompanies();
         savingEnds();
-        return;
+        return false;
       }
       // Re-read: the server decides the row's final shape (mappedOrgId,
       // suggestion, summary), so never merge the POST response locally.
@@ -471,8 +490,9 @@ export default function Pax8Integration() {
       } finally {
         savingEnds();
       }
+      return true;
     },
-    [integration, refreshAfterMutation],
+    [integration, refreshAfterMutation, fetchCompanies],
   );
 
   const { items: reviewItems, blocked: reviewBlocked } = useMemo(
@@ -624,14 +644,31 @@ export default function Pax8Integration() {
     );
   }
 
-  if (loading) {
+  if (!read) {
     return (
-      <div
-        className="flex items-center justify-center py-20"
-        data-testid="pax8-loading"
-      >
-        <Loader2 className="h-6 w-6 animate-spin text-muted-foreground" />
-      </div>
+      <StateRegion label={t("pax8Integration.pax8")} className="space-y-6">
+        <IntegrationPanelHeader
+          icon={<Boxes className="h-4 w-4" />}
+          title={t("pax8Integration.pax8")}
+          description={t("pax8Integration.connectPax8ToSyncCompaniesAndLicenseSubscriptions")}
+        />
+        {loadError && !loading ? (
+          <LoadErrorState
+            error={loadError}
+            title={t("pax8Integration.failedToLoadPax8Integration")}
+            onRetry={() => void load()}
+            testId="pax8-load-error"
+          />
+        ) : (
+          <div
+            className="flex items-center justify-center py-20"
+            data-state-loading=""
+            data-testid="pax8-loading"
+          >
+            <Loader2 className="h-6 w-6 animate-spin text-muted-foreground" />
+          </div>
+        )}
+      </StateRegion>
     );
   }
 
@@ -654,6 +691,7 @@ export default function Pax8Integration() {
   })();
 
   return (
+    <StateRegion label={t("pax8Integration.pax8")}>
     <div className="space-y-6" data-testid="pax8-panel">
       {/* Header */}
       <IntegrationPanelHeader
@@ -683,18 +721,27 @@ export default function Pax8Integration() {
               className="inline-flex items-center gap-1.5 rounded-full border border-slate-200 bg-slate-50 px-3 py-1 text-xs text-slate-600"
               data-testid="pax8-status-disconnected"
             >
-              <Unplug className="h-3.5 w-3.5" /> {t("common:states.inactive")}
+              <Unplug className="h-3.5 w-3.5" /> {t("connectionCard.notConnected")}
             </span>
           )
         }
       />
 
       {loadError && (
+        <ReadFailed
+          variant="warning"
+          message={t("connectionCard.refreshFailed", { name: "Pax8" })}
+          onRetry={() => fetchIntegration().then(() => undefined, (err) => setLoadError(loadErrorFromThrown(err)))}
+          testId="pax8-refresh-failed"
+        />
+      )}
+      {mfaNeeded && (
         <div
+          role="alert"
           className="rounded-md border border-destructive/40 bg-destructive/10 p-3 text-sm text-destructive"
-          data-testid="pax8-load-error"
+          data-testid="pax8-mfa-hint"
         >
-          {loadError}
+          {t("pax8Integration.mfaRequiredHint")}
         </div>
       )}
 
@@ -848,7 +895,8 @@ export default function Pax8Integration() {
               <button
                 type="button"
                 onClick={() => void handleTest()}
-                disabled={testing}
+                disabled={testing || credentialsTyped}
+                aria-describedby={credentialsTyped ? "pax8-test-needs-save" : undefined}
                 className="inline-flex h-10 items-center gap-2 rounded-md border px-4 text-sm font-medium hover:bg-muted disabled:opacity-50"
                 data-testid="pax8-test"
               >
@@ -879,6 +927,11 @@ export default function Pax8Integration() {
                 onDisconnected={handleDisconnected}
                 onUncertain={checkDisconnected}
               />
+              {credentialsTyped && (
+                <p id="pax8-test-needs-save" className="text-xs text-muted-foreground" data-testid="pax8-test-needs-save">
+                  {t("connectionCard.testNeedsSave")}
+                </p>
+              )}
             </>
           )}
           {testResult && (
@@ -1013,11 +1066,20 @@ export default function Pax8Integration() {
                 testId="pax8-companies-refresh-failed"
               />
             )}
+            {orgOptionsFailed && (
+              <ReadFailed
+                variant="warning"
+                message={t("connectionCard.organizationsFailed")}
+                onRetry={fetchOrgOptions}
+                testId="pax8-org-options-failed"
+              />
+            )}
             <Pax8CompanyList
               companies={companies}
               loading={companiesLoading && companies.length === 0}
               error={companies.length === 0 ? companiesError : null}
               onRetry={() => void fetchCompanies()}
+              onRead={fetchCompanies}
               organizations={orgOptions}
               savingIds={mappingCompanyIds}
               onMap={mapCompany}
@@ -1067,5 +1129,6 @@ export default function Pax8Integration() {
         </div>
       )}
     </div>
+    </StateRegion>
   );
 }

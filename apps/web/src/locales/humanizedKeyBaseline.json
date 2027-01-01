@@ -1737,7 +1737,6 @@
   "integrations.unifiIntegration.hostsSeen",
   "integrations.unifiIntegration.lastSync",
   "integrations.unifiIntegration.lastSyncStatus",
-  "integrations.unifiIntegration.notConnected",
   "integrations.unifiIntegration.reconnectRequired",
   "integrations.unifiIntegration.registerController",
   "integrations.unifiIntegration.saveMappings",
