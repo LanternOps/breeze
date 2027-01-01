@@ -173,9 +173,7 @@
     "quarantinedDevices": {
       "title": "Quarantined Devices",
       "description": "Devices quarantined due to expired or invalid mTLS certificates. Approve to re-issue certificates or deny to decommission.",
-      "loading": "Loading quarantined devices...",
       "refresh": "Refresh",
-      "retry": "Try again",
       "success": {
         "approve": "Approved {{hostname}}.",
         "approveNoName": "Device approved.",
@@ -183,8 +181,6 @@
         "denyNoName": "Device denied."
       },
       "errors": {
-        "fetch": "Failed to fetch quarantined devices",
-        "generic": "An error occurred",
         "approve": "Failed to approve device",
         "deny": "Failed to deny device"
       },
@@ -193,20 +189,14 @@
         "description": "All devices have valid mTLS certificates. Devices with expired or revoked certificates will appear here for review."
       },
       "table": {
-        "hostname": "Hostname",
         "agentId": "Agent ID",
-        "os": "OS",
         "quarantinedAt": "Quarantined At",
-        "reason": "Reason",
-        "actions": "Actions"
+        "reason": "Reason"
       },
       "actions": {
         "approve": "Approve",
         "deny": "Deny"
       },
-      "count": "{{count}} quarantined device",
-      "count_one": "{{count}} quarantined device",
-      "count_other": "{{count}} quarantined devices",
       "denyDialog": {
         "title": "Deny Device",
         "descriptionPrefix": "Are you sure you want to deny",

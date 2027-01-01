@@ -173,9 +173,7 @@
     "quarantinedDevices": {
       "title": "Karantinaya Alınmış Cihazlar",
       "description": "Süresi dolmuş veya geçersiz mTLS sertifikaları nedeniyle karantinaya alınan cihazlar. Sertifikaların yeniden verilmesini onaylayın veya kullanımdan kaldırmayı reddedin.",
-      "loading": "Karantinaya alınmış cihazlar yükleniyor...",
       "refresh": "Yenile",
-      "retry": "Tekrar deneyin",
       "success": {
         "approve": "{{hostname}} onaylandı.",
         "approveNoName": "Cihaz onaylandı.",
@@ -183,8 +181,6 @@
         "denyNoName": "Cihaz reddedildi."
       },
       "errors": {
-        "fetch": "Karantinaya alınan cihazlar getirilemedi",
-        "generic": "Bir hata oluştu",
         "approve": "Cihaz onaylanamadı",
         "deny": "Cihaz reddedilemedi"
       },
@@ -193,20 +189,14 @@
         "description": "Tüm cihazların geçerli mTLS sertifikaları vardır. Süresi dolmuş veya iptal edilmiş sertifikalara sahip cihazlar incelenmek üzere burada görünecektir."
       },
       "table": {
-        "hostname": "Ana Bilgisayar Adı",
         "agentId": "Ajan Kimliği",
-        "os": "İşletim Sistemi",
         "quarantinedAt": "Karantinaya Alındı",
-        "reason": "Sebep",
-        "actions": "Eylemler"
+        "reason": "Sebep"
       },
       "actions": {
         "approve": "Onayla",
         "deny": "Reddet"
       },
-      "count": "{{count}} karantinaya alınmış cihaz",
-      "count_one": "{{count}} karantinaya alınmış cihaz",
-      "count_other": "{{count}} karantinaya alınmış cihazlar",
       "denyDialog": {
         "title": "Cihazı Reddet",
         "descriptionPrefix": "Reddetmek istediğinizden emin misiniz?",

@@ -173,9 +173,7 @@
     "quarantinedDevices": {
       "title": "Dispositivos en cuarentena",
       "description": "Dispositivos en cuarentena debido a certificados mTLS caducados o no válidos. Aprobar la reemisión de certificados o denegar el desmantelamiento.",
-      "loading": "Cargando dispositivos en cuarentena...",
       "refresh": "Actualizar",
-      "retry": "Intentar otra vez",
       "success": {
         "approve": "Se aprobó {{hostname}}.",
         "approveNoName": "Dispositivo aprobado.",
@@ -183,8 +181,6 @@
         "denyNoName": "Dispositivo denegado."
       },
       "errors": {
-        "fetch": "No se pudieron recuperar los dispositivos en cuarentena",
-        "generic": "Se produjo un error",
         "approve": "No se pudo aprobar el dispositivo",
         "deny": "No se pudo denegar el dispositivo"
       },
@@ -193,20 +189,14 @@
         "description": "Todos los dispositivos tienen certificados mTLS válidos. Los dispositivos con certificados caducados o revocados aparecerán aquí para su revisión."
       },
       "table": {
-        "hostname": "Nombre de host",
         "agentId": "ID del agente",
-        "os": "OS",
         "quarantinedAt": "En cuarentena en",
-        "reason": "Razón",
-        "actions": "Acciones"
+        "reason": "Razón"
       },
       "actions": {
         "approve": "Aprobar",
         "deny": "Denegar"
       },
-      "count": "dispositivo en cuarentena {{count}}",
-      "count_one": "dispositivo en cuarentena {{count}}",
-      "count_other": "dispositivos en cuarentena {{count}}",
       "denyDialog": {
         "title": "Denegar dispositivo",
         "descriptionPrefix": "¿Está seguro de que desea negarlo?",

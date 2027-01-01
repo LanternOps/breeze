@@ -173,9 +173,7 @@
     "quarantinedDevices": {
       "title": "Geräte in Quarantäne",
       "description": "Geräte, die aufgrund abgelaufener oder ungültiger mTLS-Zertifikate unter Quarantäne gestellt wurden. Genehmigen Sie sie, um Zertifikate neu auszustellen, oder lehnen Sie sie zur Außerbetriebnahme ab.",
-      "loading": "Geräte in Quarantäne werden geladen...",
       "refresh": "Aktualisieren",
-      "retry": "Erneut versuchen",
       "success": {
         "approve": "{{hostname}} genehmigt.",
         "approveNoName": "Gerät genehmigt.",
@@ -183,8 +181,6 @@
         "denyNoName": "Gerät abgelehnt."
       },
       "errors": {
-        "fetch": "Geräte in Quarantäne konnten nicht abgerufen werden",
-        "generic": "Ein Fehler ist aufgetreten",
         "approve": "Gerät konnte nicht genehmigt werden",
         "deny": "Gerät konnte nicht abgelehnt werden"
       },
@@ -193,20 +189,14 @@
         "description": "Alle Geräte verfügen über gültige mTLS-Zertifikate. Geräte mit abgelaufenen oder widerrufenen Zertifikaten werden hier zur Prüfung angezeigt."
       },
       "table": {
-        "hostname": "Hostname",
         "agentId": "Agent-ID",
-        "os": "Betriebssystem",
         "quarantinedAt": "Unter Quarantäne gestellt am",
-        "reason": "Begründung",
-        "actions": "Aktionen"
+        "reason": "Begründung"
       },
       "actions": {
         "approve": "Genehmigen",
         "deny": "Ablehnen"
       },
-      "count": "{{count}} Gerät in Quarantäne",
-      "count_one": "{{count}} Gerät in Quarantäne",
-      "count_other": "{{count}} Geräte in Quarantäne",
       "denyDialog": {
         "title": "Gerät ablehnen",
         "descriptionPrefix": "Soll dieses Gerät wirklich abgelehnt werden:",

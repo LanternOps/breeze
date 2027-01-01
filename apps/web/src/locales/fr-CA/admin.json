@@ -173,9 +173,7 @@
     "quarantinedDevices": {
       "title": "Dispositifs en quarantaine",
       "description": "Appareils mis en quarantaine en raison de certificats mTLS expirés ou non valides. Approuvez la réémission des certificats ou refusez la mise hors service.",
-      "loading": "Chargement des dispositifs en quarantaine...",
       "refresh": "Actualiser",
-      "retry": "Réessayer",
       "success": {
         "approve": "{{hostname}} approuvé.",
         "approveNoName": "Appareil approuvé.",
@@ -183,8 +181,6 @@
         "denyNoName": "Appareil refusé."
       },
       "errors": {
-        "fetch": "Impossible de récupérer les appareils en quarantaine",
-        "generic": "Une erreur s’est produite",
         "approve": "Impossible d’approuver l’appareil",
         "deny": "Impossible de refuser l’appareil"
       },
@@ -193,20 +189,14 @@
         "description": "Tous les appareils possèdent des certificats mTLS valides. Les appareils dont les certificats sont expirés ou révoqués apparaîtront ici pour examen."
       },
       "table": {
-        "hostname": "Nom d’hôte",
         "agentId": "ID de l'agent",
-        "os": "OS",
         "quarantinedAt": "Mise en quarantaine à",
-        "reason": "Raison",
-        "actions": "Actions"
+        "reason": "Raison"
       },
       "actions": {
         "approve": "Approuver",
         "deny": "Refuser"
       },
-      "count": "{{count}} dispositif de quarantaine",
-      "count_one": "{{count}} dispositif en quarantaine",
-      "count_other": "{{count}} dispositifs en quarantaine",
       "denyDialog": {
         "title": "Refuser l’appareil",
         "descriptionPrefix": "Êtes-vous sûr de vouloir refuser",
