@@ -116,12 +116,12 @@ export default function EscalationPoliciesSection({ policies, channels, siteLimi
                 </p>
               </div>
               {siteLimited && opens(p) && (
-                <button type="button" onClick={() => form.open(p.id)} data-testid="escalation-row-view" className="rounded-md px-2 py-1 text-xs font-medium hover:bg-muted">{t('common:actions.view')}</button>
+                <button type="button" onClick={() => form.open(p.id)} data-testid="escalation-row-view" aria-label={t('deliveryPage.actions.viewNamed', { name: p.name })} className="rounded-md px-2 py-1 text-xs font-medium hover:bg-muted">{t('common:actions.view')}</button>
               )}
               {!siteLimited && opens(p) && (
                 <div className="flex items-center gap-1">
-                  <button type="button" onClick={() => form.open(p.id)} data-testid="escalation-row-edit" className="rounded-md px-2 py-1 text-xs font-medium hover:bg-muted">{t('common:actions.edit')}</button>
-                  <button type="button" onClick={() => setDeleting(p)} data-testid="escalation-row-delete" aria-label={t('common:actions.delete')} className="rounded-md p-1 text-destructive hover:bg-muted"><Trash2 className="h-3.5 w-3.5" /></button>
+                  <button type="button" onClick={() => form.open(p.id)} data-testid="escalation-row-edit" aria-label={t('deliveryPage.actions.editNamed', { name: p.name })} className="rounded-md px-2 py-1 text-xs font-medium hover:bg-muted">{t('common:actions.edit')}</button>
+                  <button type="button" onClick={() => setDeleting(p)} data-testid="escalation-row-delete" aria-label={t('deliveryPage.actions.deleteNamed', { name: p.name })} className="rounded-md p-1 text-destructive hover:bg-muted"><Trash2 className="h-3.5 w-3.5" /></button>
                 </div>
               )}
             </li>

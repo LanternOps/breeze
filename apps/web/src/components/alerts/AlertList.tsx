@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import '../../lib/i18n';
 import {
@@ -31,6 +31,7 @@ import AlertSubjectChip, { isDeviceAlert, type AlertSubjectFields } from './Aler
 import { EntityLink } from '@/components/shared/EntityLink';
 import { DeviceCell } from '@/components/shared/list';
 import { ListPager } from '@/components/shared/list/ListPager';
+import { useListFocus } from '@/components/shared/list/useListFocus';
 import { ActionMenu, type ActionMenuItem } from '@/components/shared/ActionMenu';
 import AlertSuppressedUntil from './AlertSuppressedUntil';
 import AlertStaleNote, { type AlertStaleFields } from './AlertStaleNote';
@@ -115,7 +116,7 @@ type AlertListProps = {
   actionsBlocked?: boolean;
   /** A bulk action is running; a second one would not be sent. */
   bulkSubmitting?: boolean;
-  /** Alerts with a request in flight; their rows show a spinner in place of the actions. */
+  /** Alerts with a request in flight; their rows show a spinner, and their actions wait. */
   submittingIds?: ReadonlySet<string>;
   /** Matching alerts on every page (`pagination.total`); null while not known. */
   total: number | null;
@@ -134,7 +135,7 @@ type AlertListProps = {
 };
 
 const BULK_TRIGGER = 'flex items-center gap-1 rounded-md border bg-background px-3 py-1.5 text-sm font-medium hover:bg-muted';
-const ROW_BUTTON = 'inline-flex items-center gap-1 whitespace-nowrap rounded-md px-2 py-1 text-xs font-medium text-muted-foreground hover:bg-muted hover:text-foreground disabled:opacity-50';
+const ROW_BUTTON = 'inline-flex items-center gap-1 whitespace-nowrap rounded-md px-2 py-1 text-xs font-medium text-muted-foreground hover:bg-muted hover:text-foreground disabled:opacity-50 aria-disabled:cursor-not-allowed';
 /** What GET /alerts gives at most for one page is 100. */
 const ALERT_PAGE_SIZES = LIST_PAGE_SIZES.filter((size) => size <= 100);
 // The actions stay at the right edge while a wide table scrolls, as in the shared list.
@@ -175,6 +176,9 @@ export default function AlertList({
   const { t } = useTranslation('alerts');
   const [selectedIds, setSelectedIds] = useState<Set<string>>(new Set());
   const { can } = usePermissions();
+  // An action changes its row or takes it out of the list, and the pressed button with it.
+  const listRef = useRef<HTMLDivElement>(null);
+  useListFocus(listRef, t('alertsPage.alerts'));
   // UX gate only — mirrors requirePermission on the /alerts/:id/* routes.
   const canAck = can('alerts', 'acknowledge');
   const canWrite = can('alerts', 'write');
@@ -275,7 +279,7 @@ export default function AlertList({
   const offersMatching = !!onSelectMatching && allSelected && !actionsBlocked && !bulkSubmitting && matchingOffered > selectedIds.size;
 
   return (
-    <div className="rounded-lg border bg-card shadow-xs">
+    <div ref={listRef} className="rounded-lg border bg-card shadow-xs">
       {/* Always here, so a list that comes up empty is read out. */}
       <div role="status" aria-live="polite" className="sr-only" data-testid="alert-list-live">
         {rowsCurrent && alerts.length === 0 ? t('common:stateParts.noMatch.titleFor', { object: t('common:stateParts.objects.alerts') }) : ''}
@@ -390,6 +394,7 @@ export default function AlertList({
                   <tr
                     key={alert.id}
                     data-testid={`alert-row-${alert.id}`}
+                    data-focus-row={alert.id}
                     onClick={() => onSelect?.(alert)}
                     className={cn(
                       'cursor-pointer transition hover:bg-muted/40',
@@ -420,7 +425,7 @@ export default function AlertList({
                         </span>
                       </td>
                     )}
-                    <td className={cn('max-w-[280px] px-3 py-3', CARD_CELL, 'max-sm:order-1 max-sm:w-[calc(100%-1.75rem)]')}>
+                    <td data-name-cell="" className={cn('max-w-[280px] px-3 py-3', CARD_CELL, 'max-sm:order-1 max-sm:w-[calc(100%-1.75rem)]')}>
                       <div className="min-w-0">
                         <p className="flex min-w-0 text-sm font-medium" title={alert.title}>
                           <EntityLink kind="alert" id={alert.id} name={alert.title} />
@@ -517,38 +522,37 @@ export default function AlertList({
                     {/* A press on a button that is disabled just now does not open the row either. */}
                     <td className={cn('px-3 py-3', STICKY_END, CARD_CELL, 'max-sm:order-8 max-sm:w-full max-sm:[&_button]:min-h-11 max-sm:[&_button]:min-w-11')} onClick={e => e.stopPropagation()}>
                       <div className="flex items-center justify-end gap-1.5">
-                        {isSubmitting ? (
-                          <Loader2 className="h-4 w-4 animate-spin text-muted-foreground" />
-                        ) : (
-                          <>
-                            {canAck && alert.status === 'active' ? (
-                              <button
-                                type="button"
-                                disabled={actionsBlocked}
-                                onClick={() => onAcknowledge?.(alert)}
-                                title={t('alertList.markAsSeenStopsEscalationButKeeps')}
-                                aria-label={t('alertList.acknowledgeAlert', { title: alert.title })}
-                                className={ROW_BUTTON}
-                              >
-                                <CheckCircle className="h-3.5 w-3.5" aria-hidden="true" />
-                                {t('alertList.ack')}
-                              </button>
-                            ) : canWrite && (alert.status === 'active' || alert.status === 'acknowledged') ? (
-                              <ResolveButton
-                                alertTitle={alert.title}
-                                look="row"
-                                disabled={actionsBlocked}
-                                onResolve={() => onResolve?.(alert)}
-                              />
-                            ) : null}
-                            <ActionMenu
-                              label={t('common:list.row.menuLabel', { name: alert.title })}
-                              items={menuItems(alert).map((item) => ({ ...item, disabled: actionsBlocked }))}
-                              testId={`alert-menu-${alert.id}`}
-                              triggerClassName="inline-flex h-8 w-8 items-center justify-center rounded-md text-muted-foreground transition hover:bg-muted hover:text-foreground"
-                            />
-                          </>
-                        )}
+                        {isSubmitting && <Loader2 className="h-4 w-4 animate-spin text-muted-foreground" aria-hidden="true" />}
+                        {canAck && alert.status === 'active' ? (
+                          <button
+                            type="button"
+                            disabled={actionsBlocked}
+                            // Not `disabled` while it saves, which would drop the focus.
+                            aria-disabled={isSubmitting || undefined}
+                            onClick={isSubmitting ? undefined : () => onAcknowledge?.(alert)}
+                            title={t('alertList.markAsSeenStopsEscalationButKeeps')}
+                            aria-label={t('alertList.acknowledgeAlert', { title: alert.title })}
+                            className={ROW_BUTTON}
+                          >
+                            <CheckCircle className="h-3.5 w-3.5" aria-hidden="true" />
+                            {t('alertList.ack')}
+                          </button>
+                        ) : canWrite && (alert.status === 'active' || alert.status === 'acknowledged') ? (
+                          <ResolveButton
+                            alertTitle={alert.title}
+                            look="row"
+                            disabled={actionsBlocked || isSubmitting}
+                            onResolve={() => onResolve?.(alert)}
+                          />
+                        ) : null}
+                        <ActionMenu
+                          // An open menu closes when the alert changes: the entry with the focus may not be in it any more.
+                          key={alert.status}
+                          label={t('common:list.row.menuLabel', { name: alert.title })}
+                          items={menuItems(alert).map((item) => ({ ...item, disabled: actionsBlocked || isSubmitting }))}
+                          testId={`alert-menu-${alert.id}`}
+                          triggerClassName="inline-flex h-8 w-8 items-center justify-center rounded-md text-muted-foreground transition hover:bg-muted hover:text-foreground"
+                        />
                       </div>
                     </td>
                   </tr>
