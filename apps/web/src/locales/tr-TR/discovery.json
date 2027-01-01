@@ -452,6 +452,7 @@
     "shownMore": "{{shown}} taban çizgisi gösteriliyor, daha fazlası var",
     "sortNeedsAll": "Sıralamak için tüm taban çizgilerini yükleyin.",
     "listIsCut": "Bu liste tam değil. Arama yalnızca şimdiye kadar yüklenen taban çizgilerini kapsar.",
+    "noLoadedMatch": "Yüklenen taban çizgilerinin hiçbiri eşleşmiyor",
     "pagerCountsLoaded": "Sayfa numaraları ve toplamlar yalnızca yüklenen taban çizgilerini sayar.",
     "options": {
       "selectSite": "Siteyi seçin"

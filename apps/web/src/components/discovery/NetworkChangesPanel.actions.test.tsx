@@ -24,11 +24,14 @@ const change = (n: number, over: object = {}) => ({
 
 let rows: Array<ReturnType<typeof change>>;
 let refuse: number | null;
+/** What a read of the changes ends with instead of its rows. */
+let readEnds: (() => Response) | null;
 beforeEach(async () => {
   vi.clearAllMocks();
   window.history.replaceState(null, '', '/discovery#changes');
   rows = [change(1), change(2)];
   refuse = null;
+  readEnds = null;
   fetchMock.mockImplementation(async (input, init) => {
     const url = String(input);
     if (init?.method === 'POST') {
@@ -38,6 +41,7 @@ beforeEach(async () => {
       if (url.endsWith('/link-device')) rows = rows.map((row) => (row.id === id ? { ...row, linkedDeviceId: DEVICE } : row));
       return res({ success: true });
     }
+    if (url.startsWith('/network/changes') && readEnds) return readEnds();
     if (url.startsWith('/network/changes')) return res({ data: rows, pagination: { total: rows.length } });
     if (url.startsWith('/devices/options')) {
       return res({
@@ -53,6 +57,61 @@ beforeEach(async () => {
 
 const posts = () => fetchMock.mock.calls.filter(([, init]) => init?.method === 'POST').map(([url]) => String(url));
 const names = () => tableRows().map((row) => /host-\d/.exec(row.textContent!)?.[0]);
+
+describe('a read that does not end with rows', () => {
+  const withType = async () => {
+    await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'New asset' })); });
+  };
+
+  it('that took too long is asked again by Retry', async () => {
+    readEnds = () => res({ error: 'timeout' }, 504);
+    await withType();
+    const retry = await screen.findByRole('button', { name: /retry|try again/i });
+    readEnds = null;
+    fireEvent.click(retry);
+    await waitFor(() => expect(names()).toEqual(['host-1', 'host-2']));
+  });
+
+  it('because the session has ended never says that there are no changes', async () => {
+    readEnds = () => { throw Object.assign(new Error('Session expired'), { name: 'AuthSessionExpiredError' }); };
+    await withType();
+    expect(await screen.findByTestId('network-changes-state-loading')).toBeInTheDocument();
+    expect(screen.queryByText(/No unacknowledged change events/)).toBeNull();
+  });
+});
+
+describe('the question about the ticked changes', () => {
+  const ask = async () => {
+    for (const row of tableRows()) fireEvent.click(within(row).getByRole('checkbox'));
+    fireEvent.click(screen.getByTestId('network-changes-bulk-action-acknowledge'));
+    return within(await screen.findByRole('dialog'));
+  };
+
+  it('closes when the list behind it is asked with another filter', async () => {
+    await ask();
+    await act(async () => {
+      window.history.replaceState(null, '', '/discovery#changes&changes.type=rogue_device');
+      window.dispatchEvent(new HashChangeEvent('hashchange'));
+    });
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+    expect(posts()).toEqual([]);
+  });
+
+  it('does not send one that was acknowledged by itself in the meantime', async () => {
+    let answer = (_: Response) => undefined as void;
+    const usual = fetchMock.getMockImplementation()!;
+    fetchMock.mockImplementation((input, init) => (String(input).endsWith('/evt-1/acknowledge')
+      ? new Promise<Response>((done) => { answer = done; })
+      : usual(input, init)));
+    fireEvent.click(rowAction('Ack', 'host-1'));
+    await waitFor(() => expect(posts()).toHaveLength(1));
+    const dialog = await ask();
+    await act(async () => { answer(res({ success: true })); });
+    await act(async () => { fireEvent.click(dialog.getByRole('button', { name: 'Acknowledge' })); });
+    const bulk = fetchMock.mock.calls.find(([url]) => String(url).endsWith('/bulk-acknowledge'));
+    expect(JSON.parse(String(bulk?.[1]?.body))).toEqual({ eventIds: ['evt-2'] });
+  });
+});
 
 describe('a change that is acknowledged by itself', () => {
   it('leaves the list of the unacknowledged ones, and that is said', async () => {
@@ -101,6 +160,26 @@ describe('the details of a change', () => {
     await waitFor(() => expect(showToast).toHaveBeenCalledWith({ type: 'success', message: 'Device linked.' }));
     await waitFor(() => expect(within(screen.getByTestId('responsive-table-desktop')).getByText('reception-pc')).toBeInTheDocument());
     expect(dialog.getByPlaceholderText('Optional acknowledgement notes')).toHaveValue('asked reception');
+  });
+
+  it('keep the note when the list that is read again no longer holds the change', async () => {
+    const dialog = await open('Link');
+    fireEvent.change(dialog.getByPlaceholderText('Optional acknowledgement notes'), { target: { value: 'asked reception' } });
+    fireEvent.click(await dialog.findByRole('radio'));
+    readEnds = () => res({ data: [change(2)], pagination: { total: 1 } });
+    await act(async () => { fireEvent.click(dialog.getByRole('button', { name: 'Link Device' })); });
+    await waitFor(() => expect(names()).toEqual(['host-2']));
+    expect(within(screen.getByRole('dialog')).getByPlaceholderText('Optional acknowledgement notes')).toHaveValue('asked reception');
+  });
+
+  it('close with the acknowledged change, and do not open again when it is back in the list', async () => {
+    const dialog = await open();
+    await act(async () => { fireEvent.click(dialog.getByRole('button', { name: 'Acknowledge' })); });
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+    rows = [change(1, { acknowledged: true }), change(2)];
+    await act(async () => { fireEvent.click(screen.getByTestId('network-changes-show-acknowledged')); });
+    await waitFor(() => expect(names()).toEqual(['host-1', 'host-2']));
+    expect(screen.queryByRole('dialog')).toBeNull();
   });
 
   it('of the next change start empty', async () => {

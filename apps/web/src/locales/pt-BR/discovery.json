@@ -452,6 +452,7 @@
     "shownMore": "{{shown}} linhas de base exibidas, há mais",
     "sortNeedsAll": "Carregue todas as linhas de base para ordená-las.",
     "listIsCut": "Esta lista não está completa. A pesquisa abrange apenas as linhas de base já carregadas.",
+    "noLoadedMatch": "Nenhuma das linhas de base carregadas corresponde",
     "pagerCountsLoaded": "Os números de página e os totais contam apenas as linhas de base carregadas.",
     "options": {
       "selectSite": "Selecione o local"

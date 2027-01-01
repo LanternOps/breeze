@@ -731,6 +731,7 @@ export default function DiscoveryPage() {
 
       {activeTab === 'changes' && (readsAllowed || keepViewWhileResolving) && (
         <NetworkChangesPanel
+          key={currentOrgId}
           currentOrgId={currentOrgId}
           siteOptions={siteOptions}
           siteId={siteFromHash.scope.status === 'pending' ? siteFromHash.scope.siteId : siteFromHash.siteId}

@@ -15,6 +15,7 @@ vi.mock('../../stores/auth', async (importOriginal) => ({ ...(await importOrigin
 
 const SITE = '11111111-1111-4111-8111-111111111111';
 const PROFILE = '33333333-3333-4333-8333-333333333333';
+const OTHER_PROFILE = '66666666-6666-4666-8666-666666666666';
 const BASELINE = '44444444-4444-4444-8444-444444444444';
 const DEVICE = '55555555-5555-4555-8555-555555555555';
 const orgStoreState = {
@@ -46,7 +47,7 @@ const job = (id: string, status: string, over: Record<string, unknown> = {}) => 
 const jobs = [
   job('waiting', 'pending'), job('planned', 'scheduled'), job('going', 'running'),
   job('done', 'completed', { hostsDiscovered: 3, hostsTargeted: 254 }), job('none', 'completed', { hostsDiscovered: 0, hostsTargeted: 254 }),
-  job('broken', 'failed'), job('stopped', 'cancelled'),
+  job('broken', 'failed'), job('stopped', 'cancelled'), job('lab', 'failed', { profileId: OTHER_PROFILE }),
 ];
 const baseline = {
   id: BASELINE, orgId: 'org-1', siteId: SITE, subnet: '10.0.0.0/24', lastScanAt: null, knownDevices: [],
@@ -73,7 +74,7 @@ beforeEach(() => {
     const path = String(url);
     if (init?.method) return res({ data: {}, acknowledgedCount: 1 });
     if (path === `/discovery/profiles/${PROFILE}`) return res({ data: profile });
-    if (path.startsWith('/discovery/profiles')) return res({ data: [profile] });
+    if (path.startsWith('/discovery/profiles')) return res({ data: [profile, { ...profile, id: OTHER_PROFILE, name: 'Lab sweep', subnets: ['10.9.0.0/24'] }] });
     if (path === '/discovery/jobs') return res({ data: jobs });
     if (path.startsWith('/network/baselines')) return res({ data: [baseline], pagination: { total: 1 } });
     if (path.startsWith('/network/changes')) return res({ data: [change('new'), change('seen', { acknowledged: true })], pagination: { total: 2 } });
@@ -115,6 +116,9 @@ describe('Discovery profiles', () => {
   it('Run now starts the scan and opens the jobs of the profile', async () => {
     fireEvent.click(actionIn(await open('/discovery#profiles', 'HQ sweep'), 'Run now')!);
     await waitFor(() => expect(window.location.hash).toMatch(/^#jobs&/));
+    await waitFor(() => expect(desktop().queryAllByText(/^Scan /)).toHaveLength(7));
+    expect(rowOf('Scan going')).toBeInTheDocument();
+    expect(desktop().queryByText('Scan lab')).toBeNull();
     expect(sent()).toContain('POST /discovery/scan');
     expect(bodyOf('/discovery/scan')).toEqual({ profileId: PROFILE });
   });
@@ -145,7 +149,7 @@ describe('Discovery jobs', () => {
   it('offers Cancel while a scan is waiting for its agent or running, and the assets of a scan that found some', async () => {
     await open('/discovery#jobs', 'Scan done');
     expect(Object.fromEntries(jobs.map(({ id, profileName }) => [id, offered(rowOf(profileName), ACTIONS)]))).toEqual({
-      waiting: [], planned: ['Cancel job'], going: ['Cancel job'], done: ['Assets'], none: [], broken: [], stopped: [],
+      waiting: [], planned: ['Cancel job'], going: ['Cancel job'], done: ['Assets'], none: [], broken: [], stopped: [], lab: [],
     });
   });
 
@@ -274,7 +278,7 @@ describe('The addresses that lead to the lists', () => {
   });
 
   it.each([
-    ['#jobs', 7], ['#jobs&jobs.status=completed', 2], ['#jobs&jobs.status=nonsense', 7],
+    ['#jobs', 8], ['#jobs&jobs.status=completed', 2], ['#jobs&jobs.status=nonsense', 8],
     [`#jobs&jobs.profile=${PROFILE}`, 7], ['#jobs&jobs.subnet=10.0.0.0/24', 7], ['#jobs&jobs.subnet=10.0.0.0/24&jobs.status=failed', 1],
   ])('%s shows %i jobs', async (hash, count) => {
     window.history.replaceState(null, '', `/discovery${hash}`);
@@ -304,5 +308,27 @@ describe('The addresses that lead to the lists', () => {
       : route(url, init)));
     const row = await open('/discovery#changes', 'host-new');
     expect([...row.querySelectorAll('a')].map((a) => a.getAttribute('href'))).toEqual(['/devices/network/asset-1', `/devices/${DEVICE}`]);
+  });
+});
+
+describe('Another organization', () => {
+  afterEach(() => { orgStoreState.currentOrgId = 'org-1'; });
+
+  it('does not find the note that was written for the changes of the former one', async () => {
+    const ask = async () => {
+      fireEvent.click(within(rowOf('host-new')).getByRole('checkbox'));
+      fireEvent.click(screen.getByTestId('network-changes-bulk-action-acknowledge'));
+      return within(await screen.findByRole('dialog')).getByRole('textbox');
+    };
+    window.history.replaceState(null, '', '/discovery#changes');
+    const { rerender } = render(<DiscoveryPage />);
+    await waitFor(() => expect(desktop().getAllByText(starting('host-new')).length).toBeGreaterThan(0));
+    fireEvent.change(await ask(), { target: { value: 'for the first one' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Cancel' }));
+    orgStoreState.currentOrgId = 'org-2';
+    rerender(<DiscoveryPage />);
+    await waitFor(() => expect(readsOf('/network/changes').at(-1)?.get('orgId')).toBe('org-2'));
+    await waitFor(() => expect(desktop().getAllByText(starting('host-new')).length).toBeGreaterThan(0));
+    expect(await ask()).toHaveValue('');
   });
 });

@@ -452,6 +452,7 @@
     "shownMore": "{{shown}} bases affichées, il y en a d’autres",
     "sortNeedsAll": "Chargez toutes les bases pour les trier.",
     "listIsCut": "Cette liste n’est pas complète. La recherche ne porte que sur les bases déjà chargées.",
+    "noLoadedMatch": "Aucune des bases chargées ne correspond",
     "pagerCountsLoaded": "Les numéros de page et les totaux ne comptent que les bases chargées.",
     "options": {
       "selectSite": "Site sélectionné"

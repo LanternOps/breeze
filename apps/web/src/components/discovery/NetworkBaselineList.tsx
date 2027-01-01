@@ -178,7 +178,12 @@ export default function NetworkBaselineList({
           {cut && <p className="text-xs text-muted-foreground" data-testid="network-baselines-cut">{t('discovery:networkBaselinesPanel.listIsCut')}</p>}
         </div>
       )}
-      states={{ empty: <EmptyState title={t('discovery:networkBaselinesPanel.empty')} testId="network-baselines-empty" /> }}
+      states={{
+        empty: <EmptyState title={t('discovery:networkBaselinesPanel.empty')} testId="network-baselines-empty" />,
+        noMatch: cut
+          ? <EmptyState title={t('discovery:networkBaselinesPanel.noLoadedMatch')} description={t('discovery:networkBaselinesPanel.listIsCut')} testId="network-baselines-no-match" />
+          : undefined,
+      }}
       testId="network-baselines"
     />
   );

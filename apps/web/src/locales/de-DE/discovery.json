@@ -452,6 +452,7 @@
     "shownMore": "{{shown}} Baselines angezeigt, es gibt weitere",
     "sortNeedsAll": "Laden Sie alle Baselines, um sie zu sortieren.",
     "listIsCut": "Diese Liste ist nicht vollständig. Die Suche erfasst nur die bisher geladenen Baselines.",
+    "noLoadedMatch": "Keine der geladenen Baselines passt zur Suche",
     "pagerCountsLoaded": "Seitenzahlen und Summen zählen nur die geladenen Baselines.",
     "options": {
       "selectSite": "Standort auswählen"

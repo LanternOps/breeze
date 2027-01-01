@@ -1,4 +1,4 @@
-import { useCallback, useMemo, useState } from 'react';
+import { useCallback, useMemo, useRef, useState } from 'react';
 import { RefreshCw } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 import { formatNumber } from '@/lib/i18n/format';
@@ -90,8 +90,9 @@ export default function NetworkChangesPanel({
     id, { name: deviceDisplayLabel(displayName, hostname, id), hostname },
   ])), [deviceOptions]);
 
-  const [opened, setOpened] = useState<{ id: string; atLink: boolean } | null>(null);
-  const openedChange = changes.find(({ id }) => id === opened?.id) ?? null;
+  // As it was opened, for when a read no longer holds it: the note typed in its dialog is still being written.
+  const [opened, setOpened] = useState<{ change: NetworkChangeEvent; atLink: boolean; scope: string } | null>(null);
+  const openedChange = opened?.scope === scope ? changes.find(({ id }) => id === opened.change.id) ?? opened.change : null;
 
   /** `inDialog`: the dialog shows the failure itself, so no toast says it too. */
   const acknowledge = async (id: string, notes?: string, inDialog = false) => {
@@ -107,7 +108,10 @@ export default function NetworkChangesPanel({
       if (failure instanceof ActionError && failure.status === 403) setAckRefused(true);
       throw failure;
     }
+    settled.current.add(id);
     markAcknowledged([id]);
+    // It leaves the list of the unacknowledged ones, and its dialog goes with it.
+    if (inDialog && asked.state === 'unacknowledged') setOpened(null);
     await readAgain();
   };
 
@@ -124,6 +128,7 @@ export default function NetworkChangesPanel({
       if (failure instanceof ActionError && failure.status === 403) setLinkRefused(true);
       throw failure;
     }
+    setOpened((now) => (now?.change.id === id ? { ...now, change: { ...now.change, linkedDeviceId: deviceId } } : now));
     await readAgain();
   };
 
@@ -131,14 +136,23 @@ export default function NetworkChangesPanel({
     (ids: readonly string[]) => changes.filter((change) => !change.acknowledged && ids.includes(change.id)),
     [changes],
   );
-  const { asked: question, ask, close } = useAskedRows<'acknowledge', NetworkChangeEvent>(scope, rowsOf);
+  // A question is about the list it was asked in: another filter, site or organization closes it.
+  const questionScope = `${scope}|${query}`;
+  const currentScope = useRef(questionScope);
+  currentScope.current = questionScope;
+  const { asked: question, ask, close } = useAskedRows<'acknowledge', NetworkChangeEvent>(questionScope, rowsOf);
+  // One that was acknowledged by itself meanwhile is neither named nor sent, also when it has left the list.
+  const settled = useRef(new Set<string>());
+  const toAcknowledge = question
+    ? question.rows.filter(({ id }) => !settled.current.has(id) && !changes.some((change) => change.id === id && change.acknowledged))
+    : [];
   // Kept when the question is closed without an answer, as the text in it is the person's.
   const [note, setNote] = useState('');
   const [acknowledging, setAcknowledging] = useState(false);
 
   const acknowledgeTicked = async () => {
     if (!question || acknowledging) return;
-    const ids = question.rows.map(({ id }) => id);
+    const ids = toAcknowledge.map(({ id }) => id);
     const notes = note.trim();
     const errorFallback = t('networkChangesPanel.errors.acknowledgeSelected');
     setAcknowledging(true);
@@ -169,7 +183,7 @@ export default function NetworkChangesPanel({
       if (failure instanceof ActionError && failure.status === 403) {
         setAckRefused(true);
         close();
-      } else {
+      } else if (currentScope.current === questionScope) {
         // The question stays, about those that are left.
         ask('acknowledge', ids.slice(sent));
       }
@@ -234,9 +248,11 @@ export default function NetworkChangesPanel({
           more={loaded?.more ?? false}
           countText={countText}
           // An organization without profiles is told how to start, so "no events" waits for both answers.
-          loading={loading || (changes.length === 0 && profilesState === 'loading')}
+          // Neither rows nor a failure to tell of: the session has ended, and the sign-in is on its way.
+          loading={loading || (!loaded && !loadError) || (changes.length === 0 && profilesState === 'loading')}
           error={loaded || loading ? null : loadError}
           errorState={errorState}
+          onRetry={() => void readAgain()}
           outdated={loaded !== null && loaded.key !== query}
           listKey={scope}
           filterState={filterState}
@@ -254,8 +270,8 @@ export default function NetworkChangesPanel({
           mayLink={mayLink}
           acknowledgeOff={ackRefused ? t('networkChangesPanel.permissionAcknowledge') : undefined}
           linkOff={linkRefused ? t('networkChangesPanel.permissionLink') : undefined}
-          onDetails={({ id }) => setOpened({ id, atLink: false })}
-          onLink={({ id }) => setOpened({ id, atLink: true })}
+          onDetails={(change) => setOpened({ change, atLink: false, scope })}
+          onLink={(change) => setOpened({ change, atLink: true, scope })}
           onAcknowledge={({ id }) => acknowledge(id).catch((failure) => handleActionError(failure, t('networkChangesPanel.errors.acknowledgeEvent')))}
           onAcknowledgeTicked={(ids) => ask('acknowledge', ids)}
           empty={(
@@ -283,7 +299,7 @@ export default function NetworkChangesPanel({
       </div>
 
       <AcknowledgeChangesDialog
-        changes={question?.rows ?? null}
+        changes={toAcknowledge.length > 0 ? toAcknowledge : null}
         note={note}
         onNote={setNote}
         busy={acknowledging}

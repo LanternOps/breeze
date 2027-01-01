@@ -452,6 +452,7 @@
     "shownMore": "{{shown}} baseline mostrate, ce ne sono altre",
     "sortNeedsAll": "Carica tutte le baseline per ordinarle.",
     "listIsCut": "Questo elenco non è completo. La ricerca riguarda solo le baseline caricate finora.",
+    "noLoadedMatch": "Nessuna delle baseline caricate corrisponde",
     "pagerCountsLoaded": "I numeri di pagina e i totali contano solo le baseline caricate.",
     "options": {
       "selectSite": "Seleziona sito"

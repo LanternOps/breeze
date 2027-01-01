@@ -27,6 +27,7 @@ interface NetworkChangeListProps {
   /** Nothing could be read. */
   error: LoadError | null;
   errorState: ReactNode;
+  onRetry: () => void;
   /** The rows are still those of the former filter: to be looked at only. */
   outdated: boolean;
   /** Which organization and site are listed: another one starts at its first page. */
@@ -127,7 +128,7 @@ const stateLabels = (t: TFunction): Record<(typeof CHANGE_STATES)[number], strin
 
 /** The network changes that are loaded, newest first as the server gives them. */
 export default function NetworkChangeList({
-  changes, more, countText, loading, error, errorState, outdated, listKey, filterState, supports, asked, onClearFilters,
+  changes, more, countText, loading, error, errorState, onRetry, outdated, listKey, filterState, supports, asked, onClearFilters,
   siteId, siteOptions, onSite, profiles, profileNamesState, devices, timezone, mayAcknowledge, mayLink, acknowledgeOff, linkOff,
   onDetails, onAcknowledge, onLink, onAcknowledgeTicked, empty,
 }: NetworkChangeListProps) {
@@ -207,7 +208,7 @@ export default function NetworkChangeList({
       columns={columns}
       defaultColumns={DEFAULT_COLUMNS}
       source={{
-        kind: 'static', rows: changes, ...(more ? {} : { whole: true as const }), supports, loading, error,
+        kind: 'static', rows: changes, ...(more ? {} : { whole: true as const }), supports, loading, error, onRetry,
         // The server has filtered them, and put the newest first.
         matches: () => true,
       }}

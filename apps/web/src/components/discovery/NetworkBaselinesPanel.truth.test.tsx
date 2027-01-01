@@ -119,6 +119,10 @@ describe('NetworkBaselinesPanel: search and order', () => {
     expect(screen.queryByTestId('network-baselines-table-sort-subnet')).toBeNull();
     expect(screen.getByText('This list is not complete. The search only covers the baselines loaded so far.')).toBeInTheDocument();
     expect(screen.getByText('Page numbers and totals count only the loaded baselines.')).toBeInTheDocument();
+    const search = screen.getByRole('textbox', { name: 'Search by subnet or site' });
+    fireEvent.change(search, { target: { value: '10.0.204' } });
+    expect(await screen.findByText('None of the loaded baselines match')).toBeInTheDocument();
+    fireEvent.change(search, { target: { value: '' } });
     fireEvent.click(screen.getByTestId('baselines-load-more'));
     expect(await screen.findByTestId('network-baselines-table-sort-subnet')).toBeInTheDocument();
     expect(screen.queryByTestId('network-baselines-cut')).toBeNull();

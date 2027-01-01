@@ -452,6 +452,7 @@
     "shownMore": "Se muestran {{shown}} líneas base, hay más",
     "sortNeedsAll": "Cargue todas las líneas base para ordenarlas.",
     "listIsCut": "Esta lista no está completa. La búsqueda solo abarca las líneas base cargadas hasta ahora.",
+    "noLoadedMatch": "Ninguna de las líneas base cargadas coincide",
     "pagerCountsLoaded": "Los números de página y los totales solo cuentan las líneas base cargadas.",
     "options": {
       "selectSite": "Seleccionar sitio"
