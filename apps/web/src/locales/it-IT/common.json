@@ -1184,10 +1184,13 @@
       "NetworkMonitorList": {
         "actions": {
           "runCheckNow": "Esegui il controllo adesso",
+          "runCheckNowNamed": "Esegui il controllo adesso: {{name}}",
           "viewDetails": "Visualizza i dettagli",
           "newCheck": "Nuovo controllo"
         },
         "assetFilter": "Filtraggio dei monitor in base alla risorsa selezionata.",
+        "searchPlaceholder": "Cerca per nome, obiettivo o risorsa",
+        "filterNotHere": "Questo elenco può essere filtrato solo per un tipo e uno stato alla volta.",
         "empty": {
           "action": "Crea un monitor.",
           "prefix": "Nessun controllo di rete."
@@ -1200,10 +1203,6 @@
         "errors": {
           "fetchMonitors": "Impossibile recuperare i monitor",
           "triggerCheck": "Impossibile attivare il controllo"
-        },
-        "filters": {
-          "allStatus": "Tutti gli stati",
-          "allTypes": "Tutti i tipi"
         },
         "headers": {
           "interval": "Intervallo",

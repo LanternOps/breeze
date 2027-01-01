@@ -1184,10 +1184,13 @@
       "NetworkMonitorList": {
         "actions": {
           "runCheckNow": "Prüfung jetzt ausführen",
+          "runCheckNowNamed": "Prüfung jetzt ausführen: {{name}}",
           "viewDetails": "Details anzeigen",
           "newCheck": "Neue Prüfung"
         },
         "assetFilter": "Monitore werden nach dem ausgewählten Asset gefiltert.",
+        "searchPlaceholder": "Nach Name, Ziel oder Asset suchen",
+        "filterNotHere": "Diese Liste lässt sich nur nach jeweils einem Typ und einem Status filtern.",
         "empty": {
           "action": "Monitor erstellen.",
           "prefix": "Noch keine Netzwerkprüfungen."
@@ -1200,10 +1203,6 @@
         "errors": {
           "fetchMonitors": "Monitore konnten nicht abgerufen werden",
           "triggerCheck": "Prüfung konnte nicht ausgelöst werden"
-        },
-        "filters": {
-          "allStatus": "Alle Status",
-          "allTypes": "Alle Typen"
         },
         "headers": {
           "interval": "Intervall",

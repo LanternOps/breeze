@@ -4,6 +4,7 @@ import { useTranslation } from 'react-i18next';
 import { Activity, FileText, Network, Plus } from 'lucide-react';
 import { useHashState } from '@/lib/useHashState';
 import { navigateTo } from '@/lib/navigation';
+import { usePermissions } from '@/lib/permissions';
 import { useOrgScope } from '@/hooks/useOrgScope';
 import { useSiteFromHash, type SiteFromHashOptions } from '@/hooks/useSiteFromHash';
 import { useOrgStore } from '@/stores/orgStore';
@@ -71,6 +72,7 @@ export default function MonitoringPage() {
   // SSR-safe hash tab (#2421): starts at the default, adopts the hash post-mount.
   const [activeTab, setActiveTab] = useHashState<MonitoringTab>('assets', parseTab);
   const currentOrgId = useOrgStore((state) => state.currentOrgId);
+  const mayCreateCheck = usePermissions().can('alerts', 'write');
   const orgScope = useOrgScope();
   // An asset is added to one organization: with none chosen the button says so.
   const addNeedsOrg = orgScope.scope === 'all' || orgScope.status === 'empty';
@@ -171,7 +173,7 @@ export default function MonitoringPage() {
                 {addNeedsOrg && <span id={addReasonId} hidden>{t('networkAssets:pages.chooseOrgToAdd')}</span>}
               </button>
             )}
-            {activeTab === 'results' && (
+            {activeTab === 'results' && mayCreateCheck && (
               <button
                 type="button"
                 data-testid="monitoring-page-new-check"

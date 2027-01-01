@@ -62,14 +62,17 @@ describe('Assets and Results in one address', () => {
     const assets = window.location.hash;
 
     tab('Results');
-    expect(await screen.findByText('HQ ping')).toBeInTheDocument();
+    expect(await screen.findAllByText('HQ ping')).not.toHaveLength(0);
     const [checks] = reads(/^\/monitors/);
     expect(checks).toContain('icmp_ping');
     expect(checks).not.toMatch(/router|cut|filter|sort|page/);
 
     tab('Assets');
     await waitFor(() => expect(rowIds()).toEqual(['cut']));
-    expect(window.location.hash).toBe(assets);
+    // Results wrote its own keys; those of Assets are as they were.
+    const withoutChecks = (hash: string) => hash.replace(/&(checkType=|checks\.)[^&]*/g, '');
+    expect(withoutChecks(window.location.hash)).toBe(withoutChecks(assets));
+    expect(window.location.hash).toContain('&checks.filters=');
     expect(listReads()).toHaveLength(2);
     expect(listReads()[1]).toBe(listReads()[0]);
     expect(listReads()[0]).not.toMatch(/check|icmp/);
@@ -77,7 +80,7 @@ describe('Assets and Results in one address', () => {
 
   it('an old link to Results keeps its asset keys, read once Assets opens', async () => {
     open('#checks&state=paused');
-    await screen.findByText('HQ ping');
+    await screen.findAllByText('HQ ping');
     tab('Assets');
     await waitFor(() => expect(rowIds()).toEqual(['off']));
     expect(listReads()).toHaveLength(1);
@@ -118,7 +121,7 @@ describe('a server without the new reads', () => {
     expect(await screen.findByTestId('network-assets-state-error')).toBeInTheDocument();
     expect(screen.getByTestId('network-assets-state-retry')).toBeInTheDocument();
     tab('Results');
-    expect(await screen.findByText('HQ ping')).toBeInTheDocument();
+    expect(await screen.findAllByText('HQ ping')).not.toHaveLength(0);
     tab('SNMP Templates');
     expect(screen.getByTestId('templates-tab')).toBeInTheDocument();
   });

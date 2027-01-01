@@ -1184,10 +1184,13 @@
       "NetworkMonitorList": {
         "actions": {
           "runCheckNow": "Executar verificação agora",
+          "runCheckNowNamed": "Executar verificação agora: {{name}}",
           "viewDetails": "Ver detalhes",
           "newCheck": "Nova verificação"
         },
         "assetFilter": "Filtrando monitores para o ativo selecionado.",
+        "searchPlaceholder": "Pesquisar por nome, destino ou ativo",
+        "filterNotHere": "Esta lista só pode ser filtrada por um tipo e um status de cada vez.",
         "empty": {
           "action": "Criar um monitor.",
           "prefix": "Nenhuma verificação de rede."
@@ -1200,10 +1203,6 @@
         "errors": {
           "fetchMonitors": "Falha ao buscar monitores",
           "triggerCheck": "Falha ao acionar verificação"
-        },
-        "filters": {
-          "allStatus": "Todos os status",
-          "allTypes": "Todos os tipos"
         },
         "headers": {
           "interval": "Intervalo",

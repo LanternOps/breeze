@@ -1184,10 +1184,13 @@
       "NetworkMonitorList": {
         "actions": {
           "runCheckNow": "Run check now",
+          "runCheckNowNamed": "Run check now: {{name}}",
           "viewDetails": "View details",
           "newCheck": "New check"
         },
         "assetFilter": "Filtering monitors to the selected asset.",
+        "searchPlaceholder": "Search by name, target or asset",
+        "filterNotHere": "This list can only be filtered by one type and one status at a time.",
         "empty": {
           "action": "Create a monitor.",
           "prefix": "No network checks yet."
@@ -1200,10 +1203,6 @@
         "errors": {
           "fetchMonitors": "Failed to fetch monitors",
           "triggerCheck": "Failed to trigger check"
-        },
-        "filters": {
-          "allStatus": "All Status",
-          "allTypes": "All Types"
         },
         "headers": {
           "interval": "Interval",

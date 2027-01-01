@@ -235,7 +235,7 @@ describe('a switch from the header or the prompt, which draws the page anew', ()
 
   it.each(['cleared', 'not cleared'])('an asset that was %s does not come back with the organization', async (how) => {
     const view = open('/monitoring?assetId=b1#checks');
-    await screen.findByText('Check m1');
+    await screen.findAllByText('Check m1');
     if (how === 'cleared') fireEvent.click(screen.getByRole('button', { name: 'Clear' }));
     await redraw(view, ORG);
     await settle();
@@ -252,17 +252,17 @@ describe('a switch from the header or the prompt, which draws the page anew', ()
     await act(async () => signIn(ORG_B));
     await settle();
     expect(window.location.search).toBe('?assetId=b1');
-    expect(screen.getByText('Check m1')).toBeInTheDocument();
+    expect(screen.getAllByText('Check m1')).not.toHaveLength(0);
   });
 
   it('a check started before the switch reads nothing after it', async () => {
     signIn(ORG);
     more = ({ url }) => (url.startsWith('/monitors?') ? { body: { data: [check('m1', ORG, 'a1')] } } : undefined);
     const view = open('/monitoring#results');
-    await screen.findByText('Check m1');
+    await screen.findAllByText('Check m1');
     vi.useFakeTimers();
     try {
-      await act(async () => { fireEvent.click(screen.getByTitle('Run check now')); });
+      await act(async () => { fireEvent.click(screen.getAllByText('Run check now')[0]!); });
       view.unmount();
       useOrgStore.setState({ currentOrgId: null, allOrgs: true } as never);
       await act(async () => { await vi.advanceTimersByTimeAsync(3000); });
@@ -298,10 +298,10 @@ describe('a switch from the header or the prompt, which draws the page anew', ()
 describe('the results of one asset', () => {
   it('lists its checks without an organization; clearing the asset asks for one, and New check forgets it', async () => {
     open('/monitoring?assetId=b1#checks');
-    expect(await screen.findByText('Check m1')).toBeInTheDocument();
+    expect(await screen.findAllByText('Check m1')).not.toHaveLength(0);
     await settle();
     expect(server.urls()).toEqual(['/monitors?assetId=b1']);
-    expect(screen.getByRole('link', { name: 'Open network asset' })).toHaveAttribute('href', '/devices/network/b1');
+    expect(screen.getAllByRole('link', { name: 'Open network asset' })[0]).toHaveAttribute('href', '/devices/network/b1');
 
     fireEvent.click(screen.getByRole('button', { name: 'Clear' }));
     await showsTab('results');
@@ -314,10 +314,10 @@ describe('the results of one asset', () => {
 
   it('a refresh that a check started before the asset was cleared reads nothing', async () => {
     open('/monitoring?assetId=b1#checks');
-    await screen.findByText('Check m1');
+    await screen.findAllByText('Check m1');
     vi.useFakeTimers();
     try {
-      await act(async () => { fireEvent.click(screen.getByTitle('Run check now')); });
+      await act(async () => { fireEvent.click(screen.getAllByText('Run check now')[0]!); });
       fireEvent.click(screen.getByRole('button', { name: 'Clear' }));
       await act(async () => { await vi.advanceTimersByTimeAsync(3000); });
     } finally {

@@ -2,6 +2,7 @@ import { fireEvent, render, screen } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import MonitoringPage from './MonitoringPage';
+import { useAuthStore } from '@/stores/auth';
 import { useOrgStore } from '@/stores/orgStore';
 import { giveTabsRoom } from '@/testUtils/tabWidths';
 
@@ -29,6 +30,7 @@ giveTabsRoom();
 describe('MonitoringPage', () => {
   beforeEach(() => {
     navigateToMock.mockClear();
+    useAuthStore.setState({ user: { permissions: [{ resource: '*', action: '*' }] } as never });
     window.history.pushState({}, '', '/monitoring');
   });
 
@@ -46,6 +48,14 @@ describe('MonitoringPage', () => {
     render(<MonitoringPage />);
     fireEvent.click(screen.getByTestId('monitoring-page-new-check'));
     expect(navigateToMock).toHaveBeenCalledWith('/alerts/monitors/new#kind=network_check');
+  });
+
+  it('offers New check only to a person who may create a monitor', () => {
+    useAuthStore.setState({ user: { permissions: [{ resource: 'devices', action: 'read' }] } as never });
+    window.history.pushState({}, '', '/monitoring#results');
+    render(<MonitoringPage />);
+    expect(screen.getByText('Checks tab')).toBeInTheDocument();
+    expect(screen.queryByTestId('monitoring-page-new-check')).toBeNull();
   });
 
   it('preserves the initial asset when opening the monitor editor', () => {
