@@ -177,7 +177,7 @@ describe('App (core, host-parameterized)', () => {
       expect(screen.getByTestId('tech-signin-extra')).toBeTruthy();
     });
 
-    it('does NOT render on the access_revoked blocked screen for user_inactive', async () => {
+    it('renders on the access_revoked blocked screen for user_inactive', async () => {
       stubOfficeSso();
       stubExchangeResponse(403, { error: 'binding_denied', reason: 'user_inactive' });
       render(
@@ -188,10 +188,10 @@ describe('App (core, host-parameterized)', () => {
         />,
       );
       await waitFor(() => expect(screen.getByTestId('blocked-access_revoked')).toBeTruthy());
-      expect(screen.queryByTestId('tech-signin-extra')).toBeNull();
+      expect(screen.getByTestId('tech-signin-extra')).toBeTruthy();
     });
 
-    it('does NOT render on the access_revoked blocked screen for membership_revoked', async () => {
+    it('renders on the access_revoked blocked screen for membership_revoked', async () => {
       stubOfficeSso();
       stubExchangeResponse(403, { error: 'binding_denied', reason: 'membership_revoked' });
       render(
@@ -202,7 +202,7 @@ describe('App (core, host-parameterized)', () => {
         />,
       );
       await waitFor(() => expect(screen.getByTestId('blocked-access_revoked')).toBeTruthy());
-      expect(screen.queryByTestId('tech-signin-extra')).toBeNull();
+      expect(screen.getByTestId('tech-signin-extra')).toBeTruthy();
     });
   });
 });

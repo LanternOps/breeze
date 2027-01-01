@@ -155,13 +155,17 @@ export function TimeWidget({ linkedTicket, suggestedDurationMinutes, onBanner }:
     try {
       const res = await fetchRunningTimer();
       setRunning(res.running);
+      setLoaded(true);
     } catch (err) {
       if (err instanceof TechApiError && err.status === 403) {
         setForbidden(true);
+        setLoaded(true);
         return;
       }
+      // The sign-in screen is over the pane, and its banner would outlive it.
+      // Whether a timer runs stays open until the next poll.
+      if ((err instanceof ApiError && err.status === 401) || err instanceof AuthBlockedError) return;
       onBanner(errorMessage(err, 'Failed to load timer'));
-    } finally {
       setLoaded(true);
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps -- onBanner is a stable setter passed from TechPane

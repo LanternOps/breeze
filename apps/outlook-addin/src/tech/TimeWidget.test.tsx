@@ -490,6 +490,20 @@ describe('TimeWidget work-type picker (#4628 W04)', () => {
     }
   });
 
+  it.each([
+    ['a 401', new ApiError(401, 'no_session')],
+    ['access switched off', new AuthBlockedError('disabled', 'disabled')],
+  ])('the 30 s poll behind the sign-in screen leaves no banner: %s', async (_name, err) => {
+    const timer = vi.spyOn(api, 'fetchRunningTimer').mockRejectedValue(err);
+    vi.spyOn(api, 'fetchWorkTypes').mockResolvedValue({ workTypes: [] });
+    const props = baseProps();
+    render(<TimeWidget {...props} />);
+    await waitFor(() => expect(timer).toHaveBeenCalled());
+    await new Promise((r) => setTimeout(r, 0));
+    expect(props.onBanner).not.toHaveBeenCalled();
+    expect(screen.queryByTestId('time-idle')).toBeNull(); // it does not know whether a timer runs
+  });
+
   it('a partner with no work types gets no select at all', async () => {
     vi.spyOn(api, 'fetchRunningTimer').mockResolvedValue({ running: null });
     const wtSpy = vi.spyOn(api, 'fetchWorkTypes').mockResolvedValue({ workTypes: [] });
