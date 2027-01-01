@@ -338,7 +338,7 @@ describe('/admin/patch-advisories (#14135)', () => {
       ['c', '3.0', 'fails_to_install', 'expired', 10],
     ] as const).map(([name, version, severity, state, expires], i) => ({
       origin: 'instance' as const, source: 'winget' as const, packageId: `${mark}${name}`, version, severity, state,
-      firstFlaggedAt: day(-1 - i), expiresAt: day(expires),
+      firstFlaggedAt: day(-1 - i), expiresAt: day(expires), activatedAt: state === 'candidate' ? null : day(-1),
     })));
     const sorted = async (query: string) =>
       (await read(`?search=${mark}&${query}`)).data.map((row) => row.packageId.slice(mark.length)).join('');
