@@ -15,7 +15,7 @@ This feature is designed for security auditing, license compliance, and helpdesk
 
 Session data does not have a dedicated console page today; it surfaces in these places:
 
-- **Overview** tab of a device -- **User Idle**, next to **Logged-in User**, reads the device's active sessions and shows the console session's idle time (or the least-idle active session if there is no console login). It shows **Active** below one minute and a dash when the idle time is not known. Hover it to see every active session on the device and when the data was last updated.
+- **Overview** tab of a device -- **User Idle**, next to **Logged-in User**, reads the device's active sessions and shows the console session's idle time (or the least-idle session if there is no console login). A disconnected session counts only when there is no other. It shows **Active** below one minute and a dash when the idle time is not known. Hover it to see every active session on the device and when the data was last updated.
 - **Session choice on an RD Session Host** -- on a device whose Assist lifecycle is on demand, **Connect Desktop** asks you to **Select a session to view**, and **Run script** as the signed-in user offers the sessions to run in. Both lists come directly from the agent, not from the stored history. A disconnected session cannot be viewed, but a script can run in it.
 
 Full session history and the aggregate "experience" metrics (average duration, login performance, idle time across a date range) are available via the API below but are not yet rendered as a console report.
