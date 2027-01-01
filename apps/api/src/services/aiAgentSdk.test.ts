@@ -177,6 +177,7 @@ vi.mock('./aiAgentSdkTools', () => ({
     run_script: 3,
     // #14795: `remove` reaches Tier 3 via its action (stubbed through checkGuardrails); the card lists its devices.
     manage_software_inventory: 1,
+    manage_software_deployments: 1,
     // Network-isolation W13 (#10101): four-eyes release.
     release_containment: 3,
     // W16 PR A (#6786): the launch tools, and a control that also names an org.
@@ -2377,7 +2378,7 @@ describe('createSessionPreToolUse', () => {
         set: vi.fn(() => ({ where: vi.fn().mockResolvedValue(undefined) })),
       } as any);
       const session = makeActiveSession({ approvalMode: 'auto_approve' });
-      const input = { action: 'create', scheduleType: 'policy_window', softwareVersionId: 'v', deviceIds: ['d1', 'd2'] };
+      const input = { action: 'create', scheduleType: 'policy_window', orgId: session.orgId, softwareVersionId: '8f14580d-1111-4222-8333-444455556670', deviceIds: ['8f14580d-1111-4222-8333-444455556671', '8f14580d-1111-4222-8333-444455556672'] };
 
       await createSessionPreToolUse(session)('manage_software_deployments', input);
 

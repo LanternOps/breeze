@@ -289,10 +289,8 @@ describe('manage_software_deployments and the maintenance window of each device 
     await siteAHasAWindow();
     const out = await preview(f.auth.partnerAll, [f.devA, f.devB, f.devOther], { orgId: f.orgA });
     // A partner reaches both organizations; the deployment would be in one of them.
-    if (!out.body.error) {
-      expect(out.body.organizations[0].counts).toMatchObject({ devices: 2, withWindow: 1, withoutWindow: { none: 1, opensTooLate: 0 } });
-      expect(out.body.devicesWithoutWindow.map((d: { deviceId: string }) => d.deviceId)).toEqual([f.devB]);
-    }
+    expect(out.body.organizations?.[0]?.counts, out.raw).toMatchObject({ devices: 2, withWindow: 1, withoutWindow: { none: 1, opensTooLate: 0 } });
+    expect(out.body.devicesWithoutWindow.map((d: { deviceId: string }) => d.deviceId)).toEqual([f.devB]);
     const both = await preview(f.auth.orgAdmin, [f.devA, f.devB]);
     expect(both.body.devicesWithoutWindow, both.raw).toEqual([{ deviceId: f.devB, hostname: expect.stringMatching(/^w12d-/), reason: 'none' }]);
     expect(both.body.moreDevicesWithoutWindow).toBe(0);

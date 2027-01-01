@@ -11,7 +11,7 @@
 import { and, eq, isNull, or } from 'drizzle-orm';
 import type { PolicyWindowPreview } from '@breeze/shared';
 import { db, runOutsideDbContext, withDbAccessContext } from '../../db';
-import { softwareCatalog, softwareVersions } from '../../db/schema';
+import { softwareCatalog, softwareVersions } from '../../db/schema/software';
 import { dbAccessContextFromAuth, type AuthContext } from '../../middleware/auth';
 import { softwareToolSchemas } from '../aiToolSchemasSoftware';
 import type { UserPermissions } from '../permissions';

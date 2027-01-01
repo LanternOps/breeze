@@ -31,6 +31,7 @@ import { and, asc, eq, inArray } from 'drizzle-orm';
 import type { PolicyWindowPreview } from '@breeze/shared';
 import { db, hasDbAccessContext, withDbAccessContext } from '../db';
 import { deploymentResults, devices, maintenanceWindows } from '../db/schema';
+import { siteScopeCondition } from './aiToolsSiteScope';
 import { dbAccessContextFromAuth, type AuthContext } from '../middleware/auth';
 import type { UserPermissions } from './permissions';
 import type { RouteAuditInput } from './auditEvents';
@@ -76,7 +77,7 @@ function requestedDevices(input: Record<string, unknown>, auth: AuthContext): { 
 }
 
 /** The first devices without a window by host name. The preview has checked that the caller reaches every one of `deviceIds`. */
-async function devicesWithoutWindow(orgId: string, deviceIds: string[], now: Date) {
+async function devicesWithoutWindow(auth: AuthContext, orgId: string, deviceIds: string[], now: Date) {
   const windows = await readDeviceWindows(deviceIds, now);
   const reasons = new Map<string, 'none' | 'opens_too_late'>();
   for (const [id, window] of windows) {
@@ -86,7 +87,7 @@ async function devicesWithoutWindow(orgId: string, deviceIds: string[], now: Dat
   }
   if (reasons.size === 0) return [];
   const rows = await db.select({ id: devices.id, hostname: devices.hostname }).from(devices)
-    .where(and(eq(devices.orgId, orgId), inArray(devices.id, [...reasons.keys()])))
+    .where(and(eq(devices.orgId, orgId), inArray(devices.id, [...reasons.keys()]), siteScopeCondition(auth, devices.siteId)))
     .orderBy(asc(devices.hostname), asc(devices.id)).limit(MAX_NAMED_DEVICES);
   return rows.map((row) => ({ deviceId: row.id, hostname: row.hostname, reason: reasons.get(row.id) }));
 }
@@ -194,7 +195,7 @@ export function registerSoftwareDeploymentTools(aiTools: Map<string, AiTool>): v
             if (result.status !== 200) return httpResult(result);
             const preview = result.body as unknown as PolicyWindowPreview;
             const { none, opensTooLate } = preview.organizations[0]!.counts.withoutWindow;
-            const named = none + opensTooLate > 0 ? await devicesWithoutWindow(orgId, deviceIds, now) : [];
+            const named = none + opensTooLate > 0 ? await devicesWithoutWindow(auth, orgId, deviceIds, now) : [];
             return bounded({ ...preview, devicesWithoutWindow: named, moreDevicesWithoutWindow: Math.max(0, none + opensTooLate - named.length) });
           });
         }
