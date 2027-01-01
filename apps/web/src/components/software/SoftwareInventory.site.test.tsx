@@ -315,9 +315,7 @@ describe('SoftwareInventory on one site (#14521)', () => {
     route({});
     render(<SoftwareInventory />);
     fireEvent.click(await screen.findByTestId('site-scope-chip-remove'));
-    expect(navigateMock).toHaveBeenCalledTimes(1);
-    expect(String(navigateMock.mock.calls[0]![0])).toMatch(/^\/software-inventory#inventory/);
-    expect(String(navigateMock.mock.calls[0]![0])).not.toMatch(/page=|site=/);
+    expect(navigateMock).toHaveBeenCalledWith('/software-inventory#inventory&sort=deviceCount.desc&size=50');
   });
 
   it('removing the chip with the drawer open keeps the drawer', async () => {
