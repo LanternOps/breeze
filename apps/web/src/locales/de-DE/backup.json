@@ -343,6 +343,7 @@
     "openSnapshots_one": "{{count}} Snapshot: Liste öffnen",
     "openSnapshots_other": "{{count}} Snapshots: Liste öffnen",
     "nothingBackedUpYet": "Es ist noch nichts gesichert.",
+    "firstBackupUnfinished": "Die erste Sicherung ist noch nicht abgeschlossen.",
     "setUpBackup": "Backup einrichten",
     "success": "Erfolgreich",
     "failing": {

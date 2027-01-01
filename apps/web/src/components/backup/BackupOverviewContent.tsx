@@ -153,14 +153,14 @@ function UsageHistoryChart({ points }: { points: UsageHistoryPoint[] }) {
 
 const STAT_IDS: readonly string[] = ['total_backups', 'snapshots', 'success_rate', 'devices_covered', 'storage_used'];
 
-function NothingBackedUp() {
+function NothingBackedUp({ firstUnfinished }: { firstUnfinished: boolean }) {
   const { t } = useTranslation('backup');
   const { permissions, can } = usePermissions();
   const maySetUp = !permissions || can('backup', 'write');
   return (
     <div data-testid="backup-nothing-yet" className="rounded-md border border-dashed p-4 text-sm text-muted-foreground md:col-span-2">
-      <p>{t('backupOverviewContent.nothingBackedUpYet')}</p>
-      {maySetUp && (
+      <p>{firstUnfinished ? t('backupOverviewContent.firstBackupUnfinished') : t('backupOverviewContent.nothingBackedUpYet')}</p>
+      {maySetUp && !firstUnfinished && (
         <a
           href="/backup#profiles"
           onClick={(event) => claimSamePageHashClick(event, '/backup#profiles')}
@@ -184,8 +184,8 @@ export type BackupOverviewContentProps = {
   /** The list could not be worked out, so an empty one says nothing. */
   overdueUnknown: boolean;
   attentionUnknown: boolean;
-  /** Known to have no restore point at all, so an empty list is no all-clear. */
-  nothingBackedUp: boolean;
+  /** Known to have no complete restore point, so an empty list is no all-clear; `firstUnfinished`: there is a part of a first backup. */
+  nothingBackedUp: 'nothing' | 'firstUnfinished' | null;
   showAllJobs: boolean;
   setShowAllJobs: (value: boolean) => void;
   /** Called with the card of the full list once that list was read and has its height. */
@@ -572,7 +572,7 @@ export default function BackupOverviewContent(props: BackupOverviewContentProps)
                 onRetry={fetchOverview}
               />
             )}
-            {overdueDevices.length === 0 ? overdueUnknown ? null : nothingBackedUp ? <NothingBackedUp /> : (
+            {overdueDevices.length === 0 ? overdueUnknown ? null : nothingBackedUp ? <NothingBackedUp firstUnfinished={nothingBackedUp === 'firstUnfinished'} /> : (
               <div className="rounded-md border border-dashed p-4 text-sm text-muted-foreground">
                 {t('backupOverviewContent.allDevicesAreOnScheduleNothingOverdue')} </div>
             ) : (
@@ -617,7 +617,7 @@ export default function BackupOverviewContent(props: BackupOverviewContentProps)
             </div>
           )}
           <div data-testid="backup-attention-list" className="mt-4 grid gap-3 md:grid-cols-2">
-            {attentionItems.length === 0 ? attentionUnknown ? null : nothingBackedUp ? <NothingBackedUp /> : (
+            {attentionItems.length === 0 ? attentionUnknown ? null : nothingBackedUp ? <NothingBackedUp firstUnfinished={nothingBackedUp === 'firstUnfinished'} /> : (
               <div className="rounded-md border border-dashed p-4 text-sm text-muted-foreground md:col-span-2">
                 {t('backupOverviewContent.noActiveAlertsBackupHealthLooksGood')} </div>
             ) : (

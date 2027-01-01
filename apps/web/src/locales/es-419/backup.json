@@ -343,6 +343,7 @@
     "openSnapshots_one": "{{count}} instantánea: abrir la lista",
     "openSnapshots_other": "{{count}} instantáneas: abrir la lista",
     "nothingBackedUpYet": "Todavía no hay ninguna copia de seguridad.",
+    "firstBackupUnfinished": "La primera copia de seguridad aún no ha terminado.",
     "setUpBackup": "Configurar copias de seguridad",
     "success": "Correcto",
     "failing": {

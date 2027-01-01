@@ -719,7 +719,7 @@ dashboardRoutes.get('/dashboard', requireOrgReadOrOwnOrgRead(BACKUP_OWN_ORG_READ
 
   // Run the required aggregation queries in parallel. A failure in any of them
   // is a 500. The optional reads that degrade instead run after this block.
-  const [configCount, jobCount, { count: snapshotCount, deviceIds: devicesWithRestorePoint }, last24hStats, storageStats, recentJobsRaw, storageProviders] =
+  const [configCount, jobCount, { count: snapshotCount, deviceIds: devicesWithRestorePoint, firstBackupUnfinished }, last24hStats, storageStats, recentJobsRaw, storageProviders] =
     await Promise.all([
       db
         .select({ count: sql<number>`count(*)::int` })
@@ -731,7 +731,7 @@ dashboardRoutes.get('/dashboard', requireOrgReadOrOwnOrgRead(BACKUP_OWN_ORG_READ
         .from(backupJobs)
         .where(and(eq(backupJobs.orgId, orgId), jobDeviceScope))
         .then((r) => r[0]?.count ?? 0),
-      noSiteAllowedDevices ? Promise.resolve({ count: 0, deviceIds: [] as string[] }) : readRestorePoints(orgId, snapshotDeviceScope),
+      noSiteAllowedDevices ? Promise.resolve({ count: 0, deviceIds: [] as string[], firstBackupUnfinished: false }) : readRestorePoints(orgId, snapshotDeviceScope),
       noSiteAllowedDevices ? Promise.resolve({ completed: 0, completedWithErrors: 0, failed: 0, partial: 0, checkpointed: 0, running: 0, pending: 0 }) : db
         .select({
           completed: sql<number>`count(*) filter (where ${backupJobs.status} = 'completed')::int`,
@@ -834,6 +834,10 @@ dashboardRoutes.get('/dashboard', requireOrgReadOrOwnOrgRead(BACKUP_OWN_ORG_READ
   // the device (spec D4). A policy alone has stored nothing yet.
   const protectedDevices = new Set([...devicesWithRestorePoint, ...providerBackups.deviceIds]);
 
+  // No device with a restore point, and nothing at a vendor either, which
+  // may keep backups of machines and mailboxes that are no device here.
+  const nothingBackedUp = !providerError && protectedDevices.size === 0 && !providerBackups.hasBackup;
+
   const attentionItems = [...withLargeBackupAttention(attention.items, largeBackups), ...providerAttention];
 
   const latestJobs = recentJobs.map((r) => ({
@@ -886,9 +890,9 @@ dashboardRoutes.get('/dashboard', requireOrgReadOrOwnOrgRead(BACKUP_OWN_ORG_READ
       },
       coverage: {
         protectedDevices: protectedDevices.size,
-        // No device with a restore point, and nothing at a vendor either, which
-        // may keep backups of machines and mailboxes that are no device here.
-        nothingBackedUp: !providerError && protectedDevices.size === 0 && !providerBackups.hasBackup,
+        nothingBackedUp,
+        // Sent only then: the snapshots counted above hold a part of a first backup that is not finished yet.
+        ...(nothingBackedUp && firstBackupUnfinished && { firstBackupUnfinished }),
       },
       latestJobs,
       // #2562: the Overview "Storage by Provider" panel read this key from the

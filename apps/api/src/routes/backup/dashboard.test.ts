@@ -2046,6 +2046,19 @@ describe('backup dashboard routes', () => {
       expect(body.data.coverage).toEqual(coverage);
     });
 
+    it.each([
+      ['a part of a first backup', [], true, { protectedDevices: 0, nothingBackedUp: true, firstBackupUnfinished: true }],
+      ['a part of one beside a device that is backed up', [DEVICE_ID], true, { protectedDevices: 1, nothingBackedUp: false }],
+      ['no part', [], false, { protectedDevices: 0, nothingBackedUp: true }],
+    ])('says with %s whether the first backup is not finished yet', async (_label, deviceIds, firstBackupUnfinished, coverage) => {
+      selectMock
+        .mockReturnValueOnce(chainMock([{ count: 1 }]))
+        .mockReturnValueOnce(chainMock([{ count: 3 }]))
+        .mockReturnValueOnce(chainMock([{ count: 1, deviceIds, firstBackupUnfinished }]));
+      const { data } = await (await app.request('/backup/dashboard')).json();
+      expect(data.coverage).toEqual(coverage);
+    });
+
     it('appends critical provider rows to attentionItems with a provider: id', async () => {
       resolveAllBackupAssignedDevicesMock.mockResolvedValueOnce([]);
       getProviderAttentionItemsMock.mockResolvedValueOnce([

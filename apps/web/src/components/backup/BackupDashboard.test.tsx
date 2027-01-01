@@ -995,6 +995,30 @@ describe('BackupDashboard usage history chart', () => {
     expect(screen.getByTestId('backup-stat-devices_covered')).toHaveTextContent('Devices with a restore point');
   });
 
+  it('says that the first backup is not finished yet beside the snapshot that the tile counts', async () => {
+    const only = (coverage: object) => serveOverview({
+      overdueDevices: [], overdueError: false, attentionItems: [], attentionError: false,
+      coverage: { protectedDevices: 0, nothingBackedUp: true, ...coverage }, totals: { jobs: 1, snapshots: 1 },
+    });
+    only({ firstBackupUnfinished: true });
+    const { unmount } = render(<BackupDashboard />);
+    const notes = await screen.findAllByTestId('backup-nothing-yet');
+    expect(notes).toHaveLength(2);
+    for (const note of notes) {
+      expect(note).toHaveTextContent('The first backup is not finished yet.');
+      expect(note).not.toHaveTextContent('Nothing is backed up yet');
+      // It is set up already.
+      expect(within(note).queryByRole('link')).toBeNull();
+    }
+    expect(screen.getByTestId('backup-stat-snapshots')).toHaveTextContent('1');
+    unmount();
+
+    // An older server does not say so.
+    only({});
+    render(<BackupDashboard />);
+    expect((await screen.findAllByTestId('backup-nothing-yet'))[0]).toHaveTextContent('Nothing is backed up yet');
+  });
+
   it('opens the profiles when the link to set up a backup is clicked', async () => {
     serveOverview({
       overdueDevices: [], overdueError: false, attentionItems: [], attentionError: false,
