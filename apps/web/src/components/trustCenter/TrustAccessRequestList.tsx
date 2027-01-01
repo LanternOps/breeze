@@ -107,6 +107,15 @@ function requestColumns(t: TFunction): ListColumn<TrustAccessRequestItem>[] {
   ];
 }
 
+/** The filter takes one status. */
+export function trustAccessFilterFields(t: TFunction): FilterFieldDefinition[] {
+  return [{
+    key: 'status', label: t('orgRecord.trust.access.columns.status'), category: 'access', categoryLabel: t('orgRecord.trust.access.requestsHeading'),
+    type: 'enum', operators: ['equals'], enumValues: [...STATUSES],
+    enumLabels: Object.fromEntries(STATUSES.map((s) => [s, t(/* i18n-dynamic */ `orgRecord.trust.access.status.${s}`)])),
+  }];
+}
+
 export interface TrustAccessRequestListProps {
   orgId: string;
   orgFetch: OrgFetch;
@@ -122,11 +131,7 @@ export interface TrustAccessRequestListProps {
 export default function TrustAccessRequestList({ orgId, orgFetch, canWrite, acting, onAct, refreshToken }: TrustAccessRequestListProps) {
   const { t } = useTranslation('organizations');
   const supports = useMemo(() => oneValuePerField({ status: STATUSES }, t('orgRecord.trust.access.oneStatus')), [t]);
-  const fields = useMemo<FilterFieldDefinition[]>(() => [{
-    key: 'status', label: t('orgRecord.trust.access.columns.status'), category: 'access', categoryLabel: t('orgRecord.trust.access.requestsHeading'),
-    type: 'enum', operators: ['equals'], enumValues: [...STATUSES],
-    enumLabels: Object.fromEntries(STATUSES.map((s) => [s, t(/* i18n-dynamic */ `orgRecord.trust.access.status.${s}`)])),
-  }], [t]);
+  const fields = useMemo(() => trustAccessFilterFields(t), [t]);
   const quickFilters = useMemo(() => [{
     id: 'pending_approval', label: t('orgRecord.trust.access.status.pending_approval'),
     condition: { field: 'status', operator: 'equals' as const, value: 'pending_approval' },

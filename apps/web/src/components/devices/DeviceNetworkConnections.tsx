@@ -1,4 +1,4 @@
-import { useMemo } from 'react';
+import { useCallback, useMemo } from 'react';
 import { Network, RefreshCw } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 import type { TFunction } from 'i18next';
@@ -133,6 +133,22 @@ function reportedAt(connections: readonly ReportedConnection[]): string | null {
 }
 
 /** The network connections a device reported last: the route sends every one, so the list searches, sorts and pages here. */
+/** The protocols and states of the connections shown; before there are any, the usual ones. Both read as the device names them. */
+export function connectionFilterFields(t: TFunction, rows: ReadonlyArray<{ protocol: string | null; state?: string | null }> = []): FilterFieldDefinition[] {
+  const field = (key: 'protocol' | 'state', label: string, usual: string[]): FilterFieldDefinition => {
+    const shown = present(rows.map((row) => row[key]));
+    const values = shown.length > 0 ? shown : usual;
+    return {
+      key, label, category: 'connection', categoryLabel: t('deviceNetworkConnections.title'), type: 'enum', operators: ['equals'],
+      enumValues: values, enumLabels: Object.fromEntries(values.map((value) => [value, value])),
+    };
+  };
+  return [
+    field('protocol', t('deviceNetworkConnections.table.protocol'), PROTOCOLS),
+    field('state', t('deviceNetworkConnections.table.state'), STATES),
+  ];
+}
+
 export default function DeviceNetworkConnections({ deviceId }: DeviceNetworkConnectionsProps) {
   const { t } = useTranslation('devices');
   const read = useRead<ReportedConnection[]>(`/devices/${deviceId}/connections`, async (url, signal) => {
@@ -157,24 +173,12 @@ export default function DeviceNetworkConnections({ deviceId }: DeviceNetworkConn
   const asOf = useMemo(() => reportedAt(reported), [reported]);
 
   const columns = useMemo(() => connectionColumns(t), [t]);
-  const { fields, supports } = useMemo(() => {
-    // Each system names its states itself. One that no connection is in any more finds nothing; it is no unknown filter.
-    const supports: FilterSupports = (filter) => {
-      const asked = filter.conditions.flatMap((c) => (!isGroup(c) && typeof c.value === 'string' && c.value ? [c.value] : []));
-      return oneValuePerField({ protocol: asked, state: asked }, t('deviceNetworkConnections.oneValue'))(filter);
-    };
-    const protocols = present(rows.map((row) => row.protocol));
-    const states = present(rows.map((row) => row.state));
-    const category = { category: 'connection', categoryLabel: t('deviceNetworkConnections.title'), type: 'enum' as const, operators: ['equals' as const] };
-    const offered: FilterFieldDefinition[] = [
-      { key: 'protocol', label: t('deviceNetworkConnections.table.protocol'), ...category, enumValues: protocols.length > 0 ? protocols : PROTOCOLS },
-      { key: 'state', label: t('deviceNetworkConnections.table.state'), ...category, enumValues: states.length > 0 ? states : STATES },
-    ];
-    return {
-      fields: offered,
-      supports,
-    };
-  }, [rows, t]);
+  const fields = useMemo(() => connectionFilterFields(t, rows), [t, rows]);
+  // Each system names its states itself. One that no connection is in any more finds nothing; it is no unknown filter.
+  const supports = useCallback<FilterSupports>((filter) => {
+    const asked = filter.conditions.flatMap((c) => (!isGroup(c) && typeof c.value === 'string' && c.value ? [c.value] : []));
+    return oneValuePerField({ protocol: asked, state: asked }, t('deviceNetworkConnections.oneValue'))(filter);
+  }, [t]);
 
   return (
     <div className="rounded-lg border bg-card p-6 shadow-xs max-sm:p-4" data-testid="device-connections-card">

@@ -37,6 +37,9 @@ import { networkAssetFilterFields } from '../networkAssets/networkAssetFilters';
 import { printerFilterFields } from '../networkAssets/printerFilters';
 import { invoiceFilterFields } from '../billing/invoiceListFilter';
 import { quoteFilterFields } from '../billing/quotes/quoteColumns';
+import { catalogItemFilterFields } from '../settings/CatalogItemsTab';
+import { deliverableFilterFields } from '../deliverables/DeliverableTable';
+import { trustAccessFilterFields } from '../trustCenter/TrustAccessRequestList';
 import { contractFilterFields } from '../contracts/contractColumns';
 import { onedriveFilterFields } from '../onedrive/onedriveDeviceList';
 import { organizationFilterFields } from '../organizations/board/organizationFilterCatalog';
@@ -56,6 +59,7 @@ import { scriptFilterFields } from '../scripts/scriptFilterCatalog';
 import { softwareRemovalFilterFields } from '../software/removal/removalColumn';
 import { softwareTitleFilterFields } from '../software/titles/titleFilterCatalog';
 import { ticketFilterFields } from '../tickets/ticketFilterCatalog';
+import { connectionFilterFields } from './DeviceNetworkConnections';
 import { DeviceFilterToolbar, type DeviceFilterToolbarProps } from './DeviceFilterToolbar';
 import { summarizeCondition } from './FilterValueEditor';
 import { PageFilterFieldsContext } from './pageFilterFields';
@@ -89,6 +93,10 @@ const FACTORIES: Record<string, { factory: Factory; ns: string }> = {
   instanceFilterFields: { factory: instanceFilterFields, ns: 'backup' },
   vaultFilterFields: { factory: vaultFilterFields, ns: 'backup' },
   packageCatalogFilterFields: { factory: packageCatalogFilterFields, ns: 'admin' },
+  catalogItemFilterFields: { factory: catalogItemFilterFields, ns: 'settings' },
+  connectionFilterFields: { factory: (t) => connectionFilterFields(t), ns: 'devices' },
+  deliverableFilterFields: { factory: deliverableFilterFields, ns: 'deliverables' },
+  trustAccessFilterFields: { factory: trustAccessFilterFields, ns: 'organizations' },
   monitorDeviceFilterFields: { factory: monitorDeviceFilterFields, ns: 'monitoring' },
   monitorFilterFields: { factory: monitorFilterFields, ns: 'monitoring' },
   applicationDeviceFilterFields: { factory: applicationDeviceFilterFields, ns: 'policies' },

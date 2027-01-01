@@ -60,6 +60,14 @@ const MAX_MOVE = 200;
 const NO_ROWS: Deliverable[] = [];
 const deliverableId = (row: Deliverable) => row.id;
 
+/** The filter takes one status. */
+export function deliverableFilterFields(t: TFunction): FilterFieldDefinition[] {
+  return [{
+    key: 'status', label: t('table.status'), category: 'deliverable', categoryLabel: t('section.title'), type: 'enum', operators: ['equals'],
+    enumValues: [...STATUSES], enumLabels: Object.fromEntries(STATUSES.map((status) => [status, t(/* i18n-dynamic */ `status.${status}`)])),
+  }];
+}
+
 function matches(row: Deliverable, { filter, search }: ListQueryState, byContract: boolean): boolean {
   const status = valueOfField(filter, 'status');
   if (status !== null && row.status !== status) return false;
@@ -303,10 +311,7 @@ export default function DeliverableTable({
   const columns = deliverableColumns({
     t, byContract: groupByContract, canWrite, canOpenContract: can('contracts', 'read'), busyId, onSelect, onTogglePortal: (row) => void togglePortal(row),
   });
-  const fields = useMemo<FilterFieldDefinition[]>(() => [{
-    key: 'status', label: t('table.status'), category: 'deliverable', categoryLabel: t('section.title'), type: 'enum', operators: ['equals'],
-    enumValues: [...STATUSES], enumLabels: Object.fromEntries(STATUSES.map((status) => [status, t(/* i18n-dynamic */ `status.${status}`)])),
-  }], [t]);
+  const fields = useMemo(() => deliverableFilterFields(t), [t]);
   const supports = useMemo(() => oneValuePerField({ status: STATUSES }, t('table.oneStatus')), [t]);
 
   return (

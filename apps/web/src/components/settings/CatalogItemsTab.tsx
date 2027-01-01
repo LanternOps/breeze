@@ -40,6 +40,18 @@ const TAG = 'rounded border border-border bg-muted px-1.5 py-0.5 text-[10px] fon
 const ACTION = 'inline-flex h-9 items-center justify-center rounded-md border px-4 text-sm font-medium transition hover:bg-muted';
 const PRIMARY = 'inline-flex h-9 items-center justify-center rounded-md bg-primary px-4 text-sm font-medium text-primary-foreground transition hover:opacity-90';
 
+/** One type, and the archived items in place of the active ones. */
+export function catalogItemFilterFields(t: TFunction): FilterFieldDefinition[] {
+  const shared = { category: 'catalog', categoryLabel: t('catalogItemsTab.listLabel'), type: 'enum' as const, operators: ['equals' as const] };
+  return [
+    {
+      key: 'type', label: t('catalogItemsTab.type'), ...shared, enumValues: [...CATALOG_TYPE_ORDER],
+      enumLabels: Object.fromEntries(CATALOG_TYPE_ORDER.map((type) => [type, t(/* i18n-dynamic */ `catalogItemsTab.typeLabel.${type}`)])),
+    },
+    { key: 'state', label: t('common:labels.status'), ...shared, enumValues: ['archived'], enumLabels: { archived: t('catalogItemsTab.viewArchived') } },
+  ];
+}
+
 type CatalogQuery = ListCatalogQuery & { page: number; limit: number };
 
 const getRowId = (item: CatalogItem) => item.id;
@@ -261,22 +273,11 @@ export default function CatalogItemsTab() {
     () => catalogColumns({ t, currency: partnerCurrency, refreshToken, nameOf, onOpen: openEdit }),
     [t, partnerCurrency, refreshToken, nameOf, openEdit],
   );
-  const { fields, quickFilters } = useMemo(() => {
-    const category = { category: 'catalog', categoryLabel: t('catalogItemsTab.listLabel'), type: 'enum' as const, operators: ['equals' as const] };
-    const typeLabels = Object.fromEntries(CATALOG_TYPE_ORDER.map((type) => [type, t(/* i18n-dynamic */ `catalogItemsTab.typeLabel.${type}`)]));
-    const offered: FilterFieldDefinition[] = [
-      { key: 'type', label: t('catalogItemsTab.type'), ...category, enumValues: [...CATALOG_TYPE_ORDER], enumLabels: typeLabels },
-      { key: 'state', label: t('common:labels.status'), ...category, enumValues: ['archived'], enumLabels: { archived: t('catalogItemsTab.viewArchived') } },
-    ];
-    const chip = (field: string, value: string, label: string) => ({ id: value, label, condition: { field, operator: 'equals' as const, value } });
-    return {
-      fields: offered,
-      quickFilters: [
-        ...CATALOG_TYPE_ORDER.map((type) => chip('type', type, typeLabels[type]!)),
-        chip('state', 'archived', t('catalogItemsTab.viewArchived')),
-      ],
-    };
-  }, [t]);
+  const fields = useMemo(() => catalogItemFilterFields(t), [t]);
+  // Each value is one press away.
+  const quickFilters = useMemo(() => fields.flatMap((field) => (field.enumValues ?? []).map((value) => ({
+    id: value, label: field.enumLabels?.[value] ?? value, condition: { field: field.key, operator: 'equals' as const, value },
+  }))), [fields]);
   const supports = useMemo(() => oneValuePerField(FILTER_VALUES, t('catalogItemsTab.oneValue')), [t]);
 
   // ---- gated state --------------------------------------------------------
