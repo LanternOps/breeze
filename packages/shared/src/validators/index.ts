@@ -1324,6 +1324,7 @@ export {
   type WaiveOccurrenceInput,
   type RescheduleOccurrenceInput,
   type BulkRescheduleOccurrencesInput,
+  type ListOccurrencesQuery,
   type AddEvidenceInput,
   type EvidenceRef,
 } from './serviceDeliverables';
