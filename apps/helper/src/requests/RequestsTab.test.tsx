@@ -164,12 +164,69 @@ describe('Send a request', () => {
     expect(screen.getByLabelText('What do you need help with?')).toHaveValue('Printer');
   });
 
-  it('Cancel discards the draft and shows the list', async () => {
+  const text = () => screen.getByLabelText('What do you need help with?');
+  const image = { bytes: new Uint8Array([1]), contentType: 'image/png', filename: 'shot.png' } as never;
+
+  it('Cancel keeps the draft and the screenshot, as "All requests" does', async () => {
     await openForm();
-    fireEvent.change(screen.getByLabelText('What do you need help with?'), { target: { value: 'Printer' } });
+    fireEvent.change(text(), { target: { value: 'Printer' } });
+    act(() => useRequestsStore.getState().setDraftImage(image));
     fireEvent.click(screen.getByRole('button', { name: 'Cancel' }));
     expect(useRequestsStore.getState().view).toEqual({ kind: 'list' });
+    expect(useRequestsStore.getState().draftImage).toBe(image);
+    expect(screen.getByRole('button', { name: 'New request' })).toHaveFocus();
+    fireEvent.click(screen.getByRole('button', { name: 'New request' }));
+    expect(text()).toHaveValue('Printer');
+  });
+
+  it('Delete draft asks first; Keep draft and Esc change nothing', async () => {
+    await openForm();
+    expect(screen.queryByRole('button', { name: 'Delete draft' })).toBeNull(); // nothing to delete
+    fireEvent.change(text(), { target: { value: 'Printer' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Delete draft' }));
+    const ask = screen.getByRole('group', { name: "Delete this draft? You can't get it back." });
+    expect(useRequestsStore.getState().draft.text).toBe('Printer');
+    expect(within(ask).getByRole('button', { name: 'Keep draft' })).toHaveFocus();
+    fireEvent.click(within(ask).getByRole('button', { name: 'Keep draft' }));
+    expect(screen.queryByRole('group')).toBeNull();
+    expect(screen.getByRole('button', { name: 'Delete draft' })).toHaveFocus();
+    fireEvent.click(screen.getByRole('button', { name: 'Delete draft' }));
+    fireEvent.keyDown(screen.getByRole('button', { name: 'Keep draft' }), { key: 'Escape' });
+    expect(screen.queryByRole('group')).toBeNull();
+    expect(text()).toHaveValue('Printer');
+
+    fireEvent.click(screen.getByRole('button', { name: 'Delete draft' }));
+    fireEvent.click(within(screen.getByRole('group')).getByRole('button', { name: 'Delete draft' }));
+    expect(useRequestsStore.getState().view).toEqual({ kind: 'list' });
+    expect(useRequestsStore.getState().draft.text).toBe('');
     expect(sessionStorage.getItem(REQUEST_DRAFT_KEY)).toBeNull();
+  });
+
+  it('a draft that is being sent cannot be deleted', async () => {
+    await openForm();
+    let answer!: (v: unknown) => void;
+    vi.mocked(helperRequest).mockReturnValue(new Promise((r) => (answer = r as never)) as never);
+    fireEvent.change(text(), { target: { value: 'Printer' } });
+    fireEvent.click(screen.getByRole('radio', { name: 'No' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Delete draft' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Send to Northwind IT' }));
+    expect(screen.queryByRole('group')).toBeNull();
+    expect(screen.getByRole('button', { name: 'Delete draft' })).toBeDisabled();
+    await act(async () => answer(res(429)));
+    expect(screen.getByRole('button', { name: 'Delete draft' })).toBeEnabled();
+    expect(screen.queryByRole('group')).toBeNull();
+  });
+
+  it('Send says what is missing', async () => {
+    await openForm();
+    const send = screen.getByRole('button', { name: 'Send to Northwind IT' });
+    expect(send).toHaveAccessibleDescription('Say what you need help with before you send.');
+    fireEvent.change(text(), { target: { value: 'Printer' } });
+    expect(send).toHaveAccessibleDescription('Choose Yes or No before you send.');
+    expect(screen.getByText('Choose Yes or No before you send.')).toBeVisible();
+    fireEvent.click(screen.getByRole('radio', { name: 'No' }));
+    expect(send).not.toHaveAccessibleDescription();
+    expect(send).toBeEnabled();
   });
 });
 
@@ -205,6 +262,28 @@ describe('the list', () => {
     const subject = screen.getByText(long);
     expect(subject).toHaveAttribute('title', long);
     expect(subject).toHaveAttribute('dir', 'auto');
+  });
+
+  it('a failed refresh keeps the lines, says so, and Try again brings them up to date', async () => {
+    let answer: unknown = res(200, { requests: [summary()] });
+    api({ 'GET /': () => answer });
+    render(wrap(<RequestsTab />));
+    await act(async () => {});
+    answer = new Error('offline');
+    await act(async () => useRequestsStore.getState().load());
+    const list = screen.getByRole('navigation', { name: 'Your requests' });
+    expect(within(list).getByText('Printer offline')).toBeInTheDocument();
+    expect(within(list).getByRole('status')).toHaveTextContent('Your requests could not be refreshed.');
+
+    const retry = within(list).getByRole('button', { name: 'Try again' });
+    retry.focus();
+    await act(async () => fireEvent.click(retry));
+    expect(within(list).getByRole('button', { name: 'Try again' })).toHaveFocus(); // failed again
+    answer = res(200, { requests: [summary({ state: 'done' })] });
+    await act(async () => fireEvent.click(within(list).getByRole('button', { name: 'Try again' })));
+    expect(within(list).getByText('Done')).toBeInTheDocument();
+    expect(within(list).queryByRole('button', { name: 'Try again' })).toBeNull();
+    expect(within(list).getByRole('button', { name: 'New request' })).toHaveFocus();
   });
 
   it('says reconnecting when the per-person credential is missing', async () => {
@@ -346,6 +425,27 @@ describe('a thread', () => {
     expect(sent).toHaveLength(2);
     expect(sent[0]!.body).toEqual(sent[1]!.body);
     expect(screen.getByRole('textbox', { name: 'Your reply' })).toHaveValue('');
+  });
+
+  it('Enter adds a line and Ctrl+Enter sends, and the box says so', async () => {
+    await openThread();
+    const box = screen.getByRole('textbox', { name: 'Your reply' });
+    expect(box).toHaveAccessibleDescription('Enter starts a new line. Ctrl+Enter sends.');
+    fireEvent.change(box, { target: { value: 'Hi' } });
+    fireEvent.keyDown(box, { key: 'Enter' });
+    await act(async () => {});
+    expect(posts().filter((p) => p.url.endsWith('/replies'))).toHaveLength(0);
+    await act(async () => {
+      fireEvent.keyDown(box, { key: 'Enter', ctrlKey: true });
+    });
+    expect(posts().filter((p) => p.url.endsWith('/replies'))).toHaveLength(1);
+  });
+
+  it('the hint names the Mac key on a Mac', async () => {
+    const platform = vi.spyOn(navigator, 'platform', 'get').mockReturnValue('MacIntel');
+    await openThread();
+    expect(screen.getByRole('textbox', { name: 'Your reply' })).toHaveAccessibleDescription('Return starts a new line. ⌘ Return sends.');
+    platform.mockRestore();
   });
 
   it('a folded reply preserves the draft and retries the same body and nonce on the head', async () => {

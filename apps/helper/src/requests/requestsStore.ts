@@ -382,6 +382,8 @@ export interface RequestsState {
   thread: RequestThreadView | null;
   threadLoading: boolean;
   threadError: RequestErrorKind | null;
+  /** The last refresh of the thread shown did not succeed: what is shown, `live` included, may be out of date. */
+  threadStale: boolean;
   /** The thread view is mounted and the page is visible (set by RequestThread). */
   threadOnScreen: boolean;
   draft: RequestDraft;
@@ -475,6 +477,11 @@ export function liveName(live: { name: string } | null | undefined): string | nu
   return name || null;
 }
 
+/** The request on screen is gone, or requests are turned off: nothing more arrives and nothing can be sent. */
+export function threadEnded(error: RequestErrorKind | null): error is 'gone' | 'unavailable' {
+  return error === 'gone' || error === 'unavailable';
+}
+
 function sameFields(a: object, b: object): boolean {
   const ka = Object.keys(a);
   const kb = Object.keys(b);
@@ -563,20 +570,36 @@ export const useRequestsStore = create<RequestsState>((set, get) => {
   /**
    * Fetch a thread and, if `wanted()` still holds when it arrives, display
    * it. The view follows the request the server returned (the head of a
-   * moved request).
+   * moved request). A thread already shown stays when the fetch fails, marked
+   * stale; that it has ended stays said until an answer says otherwise.
    */
   const fetchThread = async (id: string, wanted: () => boolean): Promise<RequestThreadView | null> => {
-    set({ threadLoading: true, threadError: null });
+    const shownError = () => {
+      const { thread, threadError } = get();
+      return thread && thread.request.id === viewingId() && threadEnded(threadError) ? threadError : null;
+    };
+    set({ threadLoading: true, threadError: shownError() });
     const res = await call<unknown>(`/${encodeURIComponent(id)}`, 'GET');
     if (!wanted()) return null;
     if (!res.ok || !isThread(res.body)) {
-      set({ threadLoading: false, threadError: res.ok ? 'failed' : res.error });
+      const error = res.ok ? 'failed' : res.error;
+      set({
+        threadLoading: false,
+        threadError: threadEnded(error) ? error : (shownError() ?? error),
+        // A 429 is an answer: the server is there, and asks for a pause.
+        ...(error === 'rate_limited' ? {} : { threadStale: true }),
+      });
       return null;
     }
     const thread = res.body;
-    set({ thread, threadLoading: false, view: { kind: 'thread', id: thread.request.id } });
+    set({ thread, threadLoading: false, threadError: null, threadStale: false, view: { kind: 'thread', id: thread.request.id } });
     syncListLine(thread);
     return thread;
+  };
+
+  /** Written only when it changes: an unchanged tick writes nothing. */
+  const setStale = (threadStale: boolean) => {
+    if (get().threadStale !== threadStale) set({ threadStale });
   };
 
   /** Keep the list's line for this request in step without reordering it. */
@@ -800,6 +823,7 @@ export const useRequestsStore = create<RequestsState>((set, get) => {
     thread: null,
     threadLoading: false,
     threadError: null,
+    threadStale: false,
     threadOnScreen: false,
     draft: readDraft(),
     formFocus: false,
@@ -833,7 +857,7 @@ export const useRequestsStore = create<RequestsState>((set, get) => {
       forgetFailedThumbnails();
       const token = ++viewToken;
       set({ view: { kind: 'thread', id } });
-      if (get().thread?.request.id !== id) set({ thread: null });
+      if (get().thread?.request.id !== id) set({ thread: null, threadStale: false });
       await fetchThread(id, () => token === viewToken && viewingId() === id);
     },
 
@@ -1123,19 +1147,24 @@ export const useRequestsStore = create<RequestsState>((set, get) => {
       const stillShown = now?.request.id === shown?.request.id && now?.cursor === shown?.cursor;
       if (token !== viewToken || viewingId() !== id || !stillShown || get().threadLoading) return { kind: 'ok' };
       if (!res.ok) {
-        if (res.error === 'gone' || res.error === 'unavailable') {
+        if (threadEnded(res.error)) {
           set({ threadError: res.error });
           return { kind: 'stop' };
         }
+        setStale(true);
         return { kind: 'failed' };
       }
-      if (!isThread(res.body)) return { kind: 'failed' };
+      if (!isThread(res.body)) {
+        setStale(true);
+        return { kind: 'failed' };
+      }
       // Another request answered (this one continues as a new request): its
       // messages follow another cursor, so show its whole window instead.
       if (res.body.request.id !== id) {
         await refreshShown(id, res.body.request.id);
         return { kind: 'ok' };
       }
+      setStale(false);
       if (now && unchanged(now, res.body)) return { kind: 'ok' };
       const thread = mergeThread(now, res.body);
       set({ thread, ...(now ? {} : { threadError: null }) });
@@ -1221,6 +1250,7 @@ export function resetRequestsForTests({ keepStorage = false }: { keepStorage?: b
     thread: null,
     threadLoading: false,
     threadError: null,
+    threadStale: false,
     threadOnScreen: false,
     draft: readDraft(),
     formFocus: false,

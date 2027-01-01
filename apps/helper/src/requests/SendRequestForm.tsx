@@ -1,4 +1,4 @@
-import { useId, type FormEvent } from 'react';
+import { useEffect, useId, useRef, useState, type FormEvent } from 'react';
 
 import { useThisComputer } from '../computer/useThisComputer';
 import { useOsAccount } from '../home/osAccount';
@@ -7,13 +7,15 @@ import { usePartnerName } from '../shell/identity';
 import { RequestError } from './RequestError';
 import { CONTACT_HINT_MAX, REQUEST_TEXT_MAX, canSend, useRequestsStore } from './requestsStore';
 import { ScreenshotPicker } from './ScreenshotPicker';
+import './requests.css';
 
 /**
  * Send a request (spec §3.3): one text box, "Is this stopping you from
  * working?" as a Yes/No radio group, an optional contact line, and a strip
  * that says what goes with it. No subject or category: the server takes the
  * subject from the first line. The draft is the store's (sessionStorage), so
- * a failed send, a tab switch or a reload keeps it.
+ * a failed send, a tab switch, a reload or Cancel keeps it; only Delete draft
+ * removes it, after a question. While Send waits, a line says what for.
  */
 export function SendRequestForm() {
   const t = useT();
@@ -31,10 +33,25 @@ export function SendRequestForm() {
     (part): part is string => !!part,
   );
   const ready = canSend(draft) && !sending;
+  const missing = !draft.text.trim() ? 'requests.form.needText' : draft.blocking === null ? 'requests.form.needAnswer' : null;
+  const hasDraft = !!draft.text || draft.blocking !== null || !!draft.contactHint || !!draftImage;
+
+  const [asking, setAsking] = useState(false);
+  const keepButton = useRef<HTMLButtonElement>(null);
+  const deleteButton = useRef<HTMLButtonElement>(null);
+  useEffect(() => {
+    if (asking) keepButton.current?.focus();
+  }, [asking]);
+  const keep = () => {
+    setAsking(false);
+    deleteButton.current?.focus();
+  };
 
   const submit = (e: FormEvent) => {
     e.preventDefault();
-    if (ready) void send();
+    if (!ready) return;
+    setAsking(false);
+    void send();
   };
 
   return (
@@ -105,25 +122,64 @@ export function SendRequestForm() {
 
       <RequestError kind={error} />
 
+      <p id={`${id}-missing`} className="ws-request-hint" role="status">
+        {missing && t(missing)}
+      </p>
       <div className="ws-request-actions">
-        <button type="submit" className="ws-button-primary" disabled={!ready} aria-busy={sending || undefined}>
+        <button
+          type="submit"
+          className="ws-button-primary"
+          disabled={!ready}
+          aria-busy={sending || undefined}
+          aria-describedby={missing ? `${id}-missing` : undefined}
+        >
           {sending
             ? t('requests.form.sending')
             : partner
               ? t('requests.form.send', { partnerName: partner })
               : t('requests.form.sendGeneric')}
         </button>
-        <button
-          type="button"
-          className="ws-button-ghost"
-          onClick={() => {
-            discardDraft();
-            show({ kind: 'list' });
-          }}
-        >
+        <button type="button" className="ws-button-ghost" onClick={() => show({ kind: 'list' })}>
           {t('requests.form.cancel')}
         </button>
+        {hasDraft && (
+          <button
+            ref={deleteButton}
+            type="button"
+            className="ws-button-ghost"
+            aria-expanded={asking}
+            disabled={sending}
+            onClick={() => setAsking(true)}
+          >
+            {t('requests.form.deleteDraft')}
+          </button>
+        )}
       </div>
+      {asking && hasDraft && (
+        <div
+          className="ws-request-delete"
+          role="group"
+          aria-labelledby={`${id}-delete`}
+          onKeyDown={(e) => {
+            if (e.key === 'Escape') keep();
+          }}
+        >
+          <p id={`${id}-delete`}>{t('requests.form.deleteAsk')}</p>
+          <button
+            type="button"
+            className="ws-button-ghost"
+            onClick={() => {
+              discardDraft();
+              show({ kind: 'list' });
+            }}
+          >
+            {t('requests.form.deleteDraft')}
+          </button>
+          <button ref={keepButton} type="button" className="ws-button-ghost" onClick={keep}>
+            {t('requests.form.keepDraft')}
+          </button>
+        </div>
+      )}
     </form>
   );
 }

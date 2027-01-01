@@ -104,7 +104,12 @@ afterEach(() => {
 });
 
 async function showThread(t: RequestThreadView = thread()) {
-  api({ 'GET /': json(200, { requests: [summary()] }), [`GET /${A}`]: json(200, t) });
+  api({
+    'GET /': json(200, { requests: [summary()] }),
+    [`GET /${A}`]: json(200, t),
+    // The poll's answer: nothing new (an unknown path would end the thread as gone).
+    [`GET /${A}?since=${t.cursor}`]: json(200, { ...t, messages: [] }),
+  });
   const view = render(wrap(<RequestsTab />));
   await act(async () => useRequestsStore.getState().show({ kind: 'thread', id: A }));
   await act(async () => {});

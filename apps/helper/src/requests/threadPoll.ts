@@ -20,7 +20,7 @@ import { onWindowShown, windowShowing } from './windowShowing';
  * thread to the poll (`syncFromUnread`). A `429` waits for `Retry-After`
  * (at most 60 s) and shows nothing; the wait holds every thread poll in this
  * window, including one started for another request meanwhile; transport failures keep what is shown
- * and, after three in a row, wait 20 s between tries until one succeeds. A
+ * (the store marks it stale, and the thread says so) and, after three in a row, wait 20 s between tries until one succeeds. A
  * gone request or requests turned off end the poll.
  */
 
@@ -174,7 +174,7 @@ export function startThreadPoll(id: string): () => void {
   };
 }
 
-/** Poll thread `id` while the calling view is mounted. */
-export function useThreadPoll(id: string): void {
-  useEffect(() => startThreadPoll(id), [id]);
+/** Poll thread `id` while the calling view is mounted and the thread has not ended (`threadEnded`). */
+export function useThreadPoll(id: string, ended: boolean): void {
+  useEffect(() => (ended ? undefined : startThreadPoll(id)), [id, ended]);
 }
