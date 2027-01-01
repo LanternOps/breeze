@@ -421,7 +421,7 @@
       "load": "Ağ taban çizgileri yüklenemedi",
       "loadMore": "Sonraki taban çizgileri yüklenemedi",
       "run": "Temel tarama tetiklenemedi",
-      "save": "Temel kaydedilemedi",
+      "save": "Taban çizgisi kaydedilemedi",
       "update": "Taban çizgisi güncellenemedi"
     },
     "everyHoursShort": "Her {{count}}h",

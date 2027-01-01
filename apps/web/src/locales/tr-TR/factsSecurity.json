@@ -44,7 +44,7 @@
     "filevault": "FileVault",
     "luks": "LUKS",
     "zfs": "ZFS",
-    "none": "Hiçbiri",
+    "none": "Yok",
     "windows_defender": "Microsoft Defender",
     "bitdefender": "Bitdefender",
     "sophos": "Sophos",

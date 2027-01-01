@@ -707,11 +707,11 @@
     "openAlerts_other": "{{count}} açık uyarı izleyiciye taşınıyor",
     "sourceTables": {
       "config_policy_alert_rules": "Satır içi uyarı kuralı",
-      "config_policy_monitoring_watches": "Hizmet/süreç izleme",
+      "config_policy_monitoring_watches": "Hizmet/işlem izleme",
       "alert_templates": "Uyarı şablonu",
       "automations": "Uyarıyla tetiklenen otomasyon",
       "config_policy_automations": "Politika otomasyonu",
-      "network_monitors": "Ağ denetimi"
+      "network_monitors": "Ağ kontrolü"
     },
     "outcomes": {
       "convertible": "Dönüştürülebilir",
@@ -719,17 +719,17 @@
     },
     "roles": {
       "primary": "İzleyici",
-      "resource_cpu": "CPU izleyiciyi",
-      "resource_memory": "Bellek izleyiciyi",
+      "resource_cpu": "CPU izleyicisi",
+      "resource_memory": "Bellek izleyicisi",
       "response": "Yanıt"
     },
     "reasons": {
       "unknown": "Dönüştürülemez ({{code}}).",
       "nested_group": "Kural, koşul gruplarını iç içe kullanıyor; bileşik bir izleyici tek bir düz gruptur.",
       "no_condition": "Şablonun değerlendirilebilir bir koşulu yok ve hiç tetiklenmedi.",
-      "escalation_policy_axis": "Yükseltme politikası bir kuruluşa ait ancak politika iş ortağı genelinde.",
+      "escalation_policy_axis": "Yükseltme politikası bir kuruluşa ait ancak politika iş ortağı çapında.",
       "custom": "Özel koşulların izleyici türü yok.",
-      "process_count": "Süreç sayısı koşullarının izleyici türü yok."
+      "process_count": "İşlem sayısı koşullarının izleyici türü yok."
     },
     "errors": {
       "preview": "Dönüştürme ön izlemesi yüklenemedi",
@@ -756,7 +756,7 @@
       "CONVERSION_PREREQUISITE_MISSING": "Gerekli bir platform güncellemesi henüz dağıtılmadığı için dönüştürme yapılamıyor.",
       "blocked": "Bu dönüştürme engellendi. Önce üst politikayı dönüştürün, ardından yeniden deneyin.",
       "already_converted": "Bu kurallar zaten dönüştürüldü. Güncel durumu görmek için yenileyin.",
-      "partner_wide_denied": "İş ortağı genelindeki politikaları dönüştürmek için tam iş ortağı erişimi gerekir.",
+      "partner_wide_denied": "İş ortağı çapındaki politikaları dönüştürmek için tam iş ortağı erişimi gerekir.",
       "policy_not_found": "Politika bulunamadı. Silinmiş olabilir.",
       "source_not_found": "Eski kural bulunamadı. Zaten dönüştürülmüş veya silinmiş olabilir.",
       "conversion_not_found": "Bu dönüştürme bulunamadı.",
@@ -786,14 +786,14 @@
         "auto_resolve_conditions": "özel çözüm koşulları korunamıyor",
         "target_unconvertible": "yanıt hedefi dönüştürülemiyor",
         "already_managed": "zaten bir izleyici tarafından yönetiliyor",
-        "no_org": "denetim hiçbir kuruluşa ait değil",
+        "no_org": "kontrol hiçbir kuruluşa ait değil",
         "asset_missing": "bağlı keşfedilen varlık artık mevcut değil",
-        "condition_invalid": "denetim ayarları geçerli bir izleyici koşulu oluşturmuyor",
-        "no_active_rules": "denetimin etkin bir uyarı kuralı yok",
-        "multiple_network_rules": "denetimin birden fazla etkin uyarı kuralı var",
+        "condition_invalid": "kontrol ayarları geçerli bir izleyici koşulu oluşturmuyor",
+        "no_active_rules": "kontrolün etkin bir uyarı kuralı yok",
+        "multiple_network_rules": "kontrolün birden fazla etkin uyarı kuralı var",
         "network_predicate_unsupported": "uyarı koşulunun izleyicilerde karşılığı yok",
         "network_threshold_out_of_range": "hata eşiği aralık dışında (en fazla 100 ardışık hata)",
-        "site_binding_unrepresentable": "konuma bağlı denetim hiçbir keşfedilen varlığa bağlı değil",
+        "site_binding_unrepresentable": "siteye bağlı kontrol hiçbir keşfedilen varlığa bağlı değil",
         "config_override_unrepresentable": "özel hedef veya zaman aşımı korunamıyor",
         "built_in": "yerleşik sistem kuralı; kendi başına uyarı vermeye devam eder",
         "no_rules": "şablonda dönüştürülecek kural yok",
@@ -806,9 +806,9 @@
     }
   },
   "device": {
-    "title": "Etkin izleyiciler",
+    "title": "Geçerli izleyiciler",
     "empty": "Bu cihaza uygulanan izleyici yok.",
-    "error": "Etkin izleyiciler yüklenemedi.",
+    "error": "Geçerli izleyiciler yüklenemedi.",
     "resetConfirm": "{{device}} cihazındaki “{{monitor}}” izleyicisinin yükseltmesi sıfırlansın mı? Bu, tekrarlama sayacını sıfırlar ve otomatik yanıtları devam ettirir. Açık olayı kapatmaz veya uyarıyı çözmez.",
     "monitor": "İzleyici",
     "kind": "Tür",
@@ -898,13 +898,13 @@
       "usage": "Kullanım"
     },
     "filters": {
-      "allSites": "Tüm konumlar",
+      "allSites": "Tüm siteler",
       "clear": "Filtreleri temizle",
-      "site": "Konuma göre filtrele"
+      "site": "Siteye göre filtrele"
     },
     "columns": {
       "printer": "Yazıcı",
-      "site": "Konum"
+      "site": "Site"
     },
     "state": {
       "notMonitored": "İzlenmiyor",
@@ -943,7 +943,7 @@
     "actions": {
       "setUp": "İzlemeyi ayarla",
       "exportCsv": "CSV olarak dışa aktar",
-      "retry": "Tekrar dene"
+      "retry": "Yeniden dene"
     },
     "empty": {
       "noPrinters": "Henüz yazıcı bulunamadı",
@@ -953,15 +953,15 @@
     },
     "truncated": "İlk {{count}} yazıcı gösteriliyor ve yukarıdaki sayılar yalnızca bunları kapsıyor.",
     "narrow": {
-      "orgOrSite": "Tümünü görmek için bir kuruluş veya konum seçin.",
-      "site": "Tümünü görmek için bir konum seçin."
+      "orgOrSite": "Tümünü görmek için bir kuruluş veya site seçin.",
+      "site": "Tümünü görmek için bir site seçin."
     },
     "error": "Yazıcılar yüklenemedi",
     "errors": {
       "forbidden": "Bu kapsamdaki yazıcılara erişim izniniz yok."
     },
     "export": {
-      "truncated": "Bu dışa aktarma yalnızca ilk {{count}} yazıcıyı içerir. Kalanını dışa aktarmak için kuruluşu veya konumu daraltın.",
+      "truncated": "Bu dışa aktarma yalnızca ilk {{count}} yazıcıyı içerir. Kalanını dışa aktarmak için kuruluşu veya siteyi daraltın.",
       "noEstimates": "Bu dışa aktarmada bitiş tahmini yok: sarf malzemesi geçmişi okunamayacak kadar uzun."
     },
     "usage": {
@@ -1000,8 +1000,8 @@
       "coverage": "{{days}} günün {{covered}} günü",
       "partial": "Okumalar {{date}} tarihinde başlıyor",
       "withoutReadings_one": "{{count}} yazıcının bu dönemde okuması yok ve listede yer almıyor.",
-      "withoutReadings_other": "{{count}} yazıcının bu dönemde okuması yok ve listede yer almıyorlar.",
-      "withoutReadings_many": "{{count}} yazıcının bu dönemde okuması yok ve listede yer almıyorlar.",
+      "withoutReadings_other": "{{count}} yazıcının bu dönemde okuması yok ve listede yer almıyor.",
+      "withoutReadings_many": "{{count}} yazıcının bu dönemde okuması yok ve listede yer almıyor.",
       "break": {
         "reset": "Sayaç {{date}} tarihinde sıfırlandı",
         "implausibleJump": "Sayaç {{date}} tarihinde sıçradı, sayılmadı"
@@ -1009,11 +1009,11 @@
       "empty": "Bu dönemde okuma yok",
       "truncated": "Bu raporun bir kısmı gösteriliyor.",
       "error": "Kullanım raporu yüklenemedi",
-      "tooLarge": "Bu rapor çok büyük. Daha kısa bir dönem seçin (en fazla 366 gün) veya raporu tek bir kuruluş ya da konumla sınırlayın."
+      "tooLarge": "Bu rapor çok büyük. Daha kısa bir dönem seçin (en fazla 366 gün) veya raporu tek bir kuruluş ya da siteyle sınırlayın."
     },
     "csv": {
       "organization": "Kuruluş",
-      "site": "Konum",
+      "site": "Site",
       "printer": "Yazıcı",
       "model": "Cihaz modeli",
       "serial": "Seri numarası",

@@ -953,7 +953,7 @@
         "or": "veya {{rule}}"
       },
       "unsaved": {
-        "leave": "Kaydedilmemiş değişiklikleriniz var. Bu sayfadan çıkıp değişiklikleri silmek istiyor musunuz?",
+        "leave": "Kaydedilmemiş değişiklikleriniz var. Bu sayfadan çıkıp değişiklikleri atmak istiyor musunuz?",
         "title": "Değişiklikler atılsın mı?",
         "message": "Bu raporda kaydedilmemiş değişiklikler var. Ayrılırsanız kaybolur.",
         "discard": "Değişiklikleri at",

@@ -3,7 +3,7 @@
   "subtitle": "Araçları birbirine zincirleyen çok adımlı otomasyonlar.",
   "empty": {
     "title": "Henüz akış yok",
-    "body": "Akış, Breeze'in her çalıştırmada aynı şekilde izlediği kayıtlı bir adım listesidir. Bir zamanlamayla, bir olayda, bir webhook'tan veya siz başlattığınızda çalışabilir. Görev birden fazla adım içeriyorsa, onay gerektiriyorsa veya başka araçları çağırıyorsa akış kullanın. Bir adım istemedikçe yapay zeka kullanmaz. Bir betiği zamanlamayla çalıştırmak için iş daha basittir.",
+    "body": "Akış, Breeze'in her çalıştırmada aynı şekilde izlediği kayıtlı bir adım listesidir. Bir zamanlamayla, bir olayda, bir web kancasıyla veya siz başlattığınızda çalışabilir. Görev birden fazla adım içeriyorsa, onay gerektiriyorsa veya başka araçları çağırıyorsa akış kullanın. Bir adım istemedikçe yapay zeka kullanmaz. Bir betiği zamanlamayla çalıştırmak için iş daha basittir.",
     "how": "Yeni akış ile bir akış oluşturun, Breeze AI'dan taslağını hazırlamasını isteyin veya İşler sayfasından mevcut bir işi taşıyın.",
     "jobsLink": "İşler'e git"
   },
@@ -35,15 +35,15 @@
     "enableWaiting_one": "Seçilen {{total}} akıştan {{waiting}} tanesinde onay gerektiren bir adım var. Her çalıştırmada o adımda bir kişiyi bekler. Adımları önceden onaylamak için akışı tek başına etkinleştirin.",
     "enableWaiting_other": "Seçilen {{total}} akıştan {{waiting}} tanesinde onay gerektiren bir adım var. Her çalıştırmada o adımda bir kişiyi beklerler. Adımları önceden onaylamak için her akışı tek başına etkinleştirin.",
     "enableNoneWaiting": "Seçilen {{total}} akışın hiçbirinde onay gerektiren bir adım yok.",
-    "webhookSecretCleared": "Etkinleştirme, aşağıdaki akışların webhook gizli anahtarını sildi. Yeni bir anahtar oluşturup göndericiye verene kadar bu akışlara gelen her istek reddedilir.",
-    "webhookSecretUnread": "Aşağıdaki akışlar etkinleştirildi, ancak bunun webhook gizli anahtarlarını silip silmediği okunamadı. Sildiyse, yeni bir anahtar oluşturana kadar bu akışlara gelen istekler reddedilir.",
+    "webhookSecretCleared": "Etkinleştirme, aşağıdaki akışların web kancası gizli anahtarını sildi. Yeni bir anahtar oluşturup göndericiye verene kadar bu akışlara gelen her istek reddedilir.",
+    "webhookSecretUnread": "Aşağıdaki akışlar etkinleştirildi, ancak bunun web kancası gizli anahtarlarını silip silmediği okunamadı. Sildiyse, yeni bir anahtar oluşturana kadar bu akışlara gelen istekler reddedilir.",
     "alreadyEnabled": "Zaten etkin",
     "notEnabled": "Etkin değil",
     "notDraft": "Yalnızca hiç yayımlanmamış bir taslak silinebilir",
     "failed": "Toplu işlem tamamlanamadı.",
     "codes": {
       "NOT_FOUND": "Bulunamadı",
-      "PARTNER_WIDE_FORBIDDEN": "Değiştiremeyeceğiniz iş ortağı genelinde akış",
+      "PARTNER_WIDE_FORBIDDEN": "Değiştiremeyeceğiniz iş ortağı çapında akış",
       "VERSION_CONFLICT": "Liste yüklendiğinden beri değişti",
       "ALREADY_ENABLED": "Zaten etkin",
       "NOT_ENABLED": "Etkin değil",
@@ -70,7 +70,7 @@
   "trigger": {
     "schedule": "Zamanlama",
     "event": "Olay",
-    "webhook": "Webhook",
+    "webhook": "Web kancası",
     "manual": "Manuel",
     "unknown": "Bu sürümün bilmediği bir başlatma"
   },
@@ -162,8 +162,8 @@
         "dispatched": "{{stepId}} tarafından ulaşılan cihazlar",
         "failed": "{{stepId}} içinde başarısız olan cihazlar"
       },
-      "offlineQueue": "Çevrimdışı cihazlar: kuyruğa alındı",
-      "offlineSkip": "Çevrimdışı cihazlar: atlandı",
+      "offlineQueue": "Çevrimdışı cihazlar: sıraya alınır",
+      "offlineSkip": "Çevrimdışı cihazlar: atlanır",
       "alert": "Önem derecesi {{severity}}",
       "scriptUnknown": "Silinmiş veya göremediğiniz bir betik"
     }
@@ -192,7 +192,7 @@
   "tabs": {
     "overview": "Genel bakış",
     "runs": "Çalıştırmalar",
-    "webhook": "Webhook"
+    "webhook": "Web kancası"
   },
   "actions": {
     "enable": "Etkinleştir",
@@ -237,10 +237,10 @@
     "interactiveRequired": "Akışlar yalnızca oturum açılmış bir tarayıcı oturumundan etkinleştirilebilir.",
     "slugUnavailable": "Bu kapsamdaki başka bir akış zaten bu tanımlayıcıyı kullanıyor.",
     "generic": "Akış etkinleştirilemedi.",
-    "webhookSecretMissing": "Bu akışı etkinleştirmeden önce bir webhook gizli anahtarı oluşturun.",
+    "webhookSecretMissing": "Bu akışı etkinleştirmeden önce bir web kancası gizli anahtarı oluşturun.",
     "aiBudgetUnavailable": "Bu kuruluşun harcayabileceği bir yapay zeka bütçesi yok, bu nedenle yapay zeka adımı olan bir akış etkinleştirilemez.",
     "conversionNotSwitched": "Bu akış bir işin gölgesinde çalışıyor; bu yüzden buradan değil, işin kendisinden geçiş yaptığınızda canlıya alınır.",
-    "webhookSecretInvalidated": "Bu sürümü etkinleştirmek, daha eski bir taslak için oluşturulduğundan webhook gizli anahtarını temizledi. Yeni bir gizli anahtar oluşturup göndericiye verene kadar tüm istekler reddedilir."
+    "webhookSecretInvalidated": "Bu sürümü etkinleştirmek, daha eski bir taslak için oluşturulduğundan web kancası gizli anahtarını temizledi. Yeni bir gizli anahtar oluşturup göndericiye verene kadar tüm istekler reddedilir."
   },
   "run": {
     "title": "Akışı çalıştır",
@@ -279,10 +279,10 @@
       "expired": "Süresi doldu"
     },
     "trigger": {
-      "manual": "Elle",
+      "manual": "Manuel",
       "schedule": "Zamanlama",
       "event": "Olay",
-      "webhook": "Webhook çağrısı",
+      "webhook": "Web kancası çağrısı",
       "tool": "Araç çağrısı"
     },
     "via": {
@@ -291,7 +291,7 @@
       "ai_tool": "Breeze AI üzerinden",
       "scheduler": "Zamanlayıcı tarafından",
       "event": "Bir olay tarafından",
-      "webhook": "Webhook ile",
+      "webhook": "Web kancası ile",
       "mcp": "MCP ile",
       "ai_agent": "Bir yapay zeka aracısı tarafından"
     },
@@ -312,7 +312,7 @@
       "limitedUnnamed": "Yalnızca seçili kuruluşun çalıştırmaları gösteriliyor.",
       "all": "Tüm kuruluşlarınızın çalıştırmaları gösteriliyor.",
       "showAll": "Tüm kuruluşları göster",
-      "showOne": "Yalnızca {{org}} göster",
+      "showOne": "Yalnızca {{org}} kuruluşunu göster",
       "showOneUnnamed": "Yalnızca seçili kuruluşu göster"
     },
     "loadFailed": "Çalıştırmalar yüklenemedi.",
@@ -356,7 +356,7 @@
       "reference_not_owned": "Bir adım, başka bir kuruluşa ait bir öğeye başvurdu.",
       "tool_unavailable": "Bu akışın kullandığı bir araç artık kullanılamıyor.",
       "tool_blocked": "Bu akışın kullandığı bir araç engellenmiş.",
-      "too_many_items": "Bir adım izin verilenden fazla öğeyi tekrarlayacaktı.",
+      "too_many_items": "Bir adım, izin verilenden fazla öğe için tekrarlanacaktı.",
       "render_failed": "Bir adımın girdisi önceki sonuçlardan oluşturulamadı.",
       "no_eligible_approvers": "Onay gerektiren bir adımı onaylayabilecek kimse yok.",
       "worker_lost": "Çalıştırma kesintiye uğradı ve devam edemedi.",
@@ -421,7 +421,7 @@
       "loadFailed": "Adım ayrıntıları yüklenemedi.",
       "pruned": "Ayrıntılar saklama politikası nedeniyle kaldırıldı.",
       "redacted": "Adım ayrıntıları erişiminizle görüntülenemiyor.",
-      "aiUsage": "Yapay zeka: {{input}} giriş, {{output}} çıkış token'ı, {{cost}}",
+      "aiUsage": "Yapay zeka: {{input}} giriş, {{output}} çıkış belirteci, {{cost}}",
       "costBelow": "{{amount}} altında",
       "httpStatus": "HTTP {{status}}"
     },
@@ -436,7 +436,7 @@
     "timeline": "Adımlar",
     "agentRun": "Bir yapay zeka aracısı çalıştırması tarafından başlatıldı",
     "openAgentRun": "Aracı çalıştırmasını aç",
-    "aiTokensUsed": "Kullanılan yapay zeka token'ı: {{count}}",
+    "aiTokensUsed": "Kullanılan yapay zeka belirteci: {{count}}",
     "parallel": "{{count}} öğe paralel çalıştırıldı"
   },
   "toast": {
@@ -460,8 +460,8 @@
     "none": "Seçilen akışların hiçbiri etkin değil, bu nedenle devre dışı bırakılacak bir şey yok."
   },
   "webhook": {
-    "title": "Webhook",
-    "url": "Webhook URL'si",
+    "title": "Web kancası",
+    "url": "Web kancası URL'si",
     "copy": "Kopyala",
     "copied": "Kopyalandı",
     "copyFailed": "Otomatik olarak kopyalanamadı. Değeri seçip elle kopyalayın.",
@@ -471,7 +471,7 @@
       "token": "Başlıkta gizli anahtar"
     },
     "authHelp": {
-      "hmac": "Gönderici her isteği gizli anahtarla imzalar. Breeze; imzasız, hatalı imzalı veya beş dakikadan eski istekleri reddeder ve yeniden oynatılan bir isteği yalnızca bir kez çalıştırır.",
+      "hmac": "Gönderici her isteği gizli anahtarla imzalar. Breeze; imzasız, hatalı imzalı veya beş dakikadan eski istekleri reddeder ve yeniden gönderilen bir isteği yalnızca bir kez çalıştırır.",
       "token": "Gönderici gizli anahtarın kendisini bir başlığa koyar. Bu, imzalamaktan daha zayıftır: bir isteği gören herkes yenilerini gönderebilir. Yalnızca imzalayamayan göndericiler için kullanın."
     },
     "signing": {
@@ -487,14 +487,14 @@
       "none": "Henüz gizli anahtar yok. Bir tane oluşturana kadar tüm istekler reddedilir.",
       "fingerprint": "Parmak izi",
       "rotatedAt": "Oluşturulma",
-      "dialogTitle": "Webhook gizli anahtarı",
+      "dialogTitle": "Web kancası gizli anahtarı",
       "warning": "Bu gizli anahtarı şimdi kopyalayın. Bir daha gösterilmeyecek.",
       "done": "Bitti",
-      "rotateTitle": "Webhook gizli anahtarı yenilensin mi?",
+      "rotateTitle": "Web kancası gizli anahtarı yenilensin mi?",
       "rotateMessage": "Geçerli gizli anahtar hemen çalışmayı bırakır. Gönderici, yeni gizli anahtarı kullanana kadar reddedilir.",
-      "failed": "Webhook gizli anahtarı oluşturulamadı.",
+      "failed": "Web kancası gizli anahtarı oluşturulamadı.",
       "draftUnresolvable": "Taslağın adımları artık çözümlenemiyor, bu nedenle taslak için gizli anahtar oluşturulamaz. Önce taslağı düzeltin.",
-      "notWebhook": "Bu akış bir webhook ile başlatılmıyor."
+      "notWebhook": "Bu akış bir web kancası ile başlatılmıyor."
     },
     "lastFailure": {
       "label": "Son reddedilen istek",
@@ -508,7 +508,7 @@
     },
     "orgResolver": {
       "label": "Kuruluş",
-      "externalId": "{{path}} ile {{system}} türündeki harici kimliklerle eşleştirilir",
+      "externalId": "{{path}} değeri, {{system}} türündeki harici kimliklerle eşleştirilir",
       "breezeOrgId": "{{path}} içinden Breeze kuruluş kimliği olarak okunur",
       "orgFlow": "Bu akışın kuruluşunda çalışır"
     }
@@ -553,7 +553,7 @@
   },
   "limits": {
     "title": "Akış sınırları",
-    "subtitle": "Aylık çalıştırma sınırları ve her çalıştırma için yapay zeka token sınırı. İş ortağınız için bir varsayılan belirleyin ve gerektiğinde bir kuruluş için düşürün.",
+    "subtitle": "Aylık çalıştırma sınırları ve her çalıştırma için yapay zeka belirteci sınırı. İş ortağınız için bir varsayılan belirleyin ve gerektiğinde bir kuruluş için düşürün.",
     "level": {
       "label": "Düzey",
       "partner": "İş ortağı varsayılanı",
@@ -570,8 +570,8 @@
         "help": "Bir akışın bir takvim ayında (UTC) başlatabileceği en fazla çalıştırma sayısı. Bir akış kendi için daha düşük bir sınır belirleyebilir."
       },
       "aiTokensPerRun": {
-        "label": "Çalıştırma başına yapay zeka token'ı",
-        "help": "Bir çalıştırmanın yapay zeka adımlarının kullanabileceği en fazla yapay zeka token sayısı."
+        "label": "Çalıştırma başına yapay zeka belirteci",
+        "help": "Bir çalıştırmanın yapay zeka adımlarının kullanabileceği en fazla yapay zeka belirteci sayısı."
       }
     },
     "inherited": "Devralındı: {{value}} ({{source}})",
@@ -644,7 +644,7 @@
         "line": "Filtre listeler, nesneler, çok fazla anahtar veya akışların eşleştiremediği bir anahtar kullanıyor."
       },
       "event_filter_null": {
-        "title": "Olay filtresi boş değerleri denetliyor",
+        "title": "Olay filtresi boş değerleri kontrol ediyor",
         "line": "İşler boş değer ile eksik değeri ayırır; akışlar ayıramaz."
       },
       "cron_semantics_differ": {
@@ -668,8 +668,8 @@
         "line": "Bu iş 400'den fazla cihazı hedefliyor; bir akış adımı en fazla 500 cihazda çalışır."
       },
       "run_as_elevated": {
-        "title": "Yükseltilmiş olarak çalışıyor",
-        "line": "Taşınan bir betik, biri izlemeden asla yükseltilmiş olarak çalışmaz."
+        "title": "Yükseltilmiş yetkiyle çalışıyor",
+        "line": "Taşınan bir betik, biri izlemeden asla yükseltilmiş yetkiyle çalışmaz."
       },
       "restart_service_monitor_only": {
         "title": "Bir hizmeti yeniden başlatıyor",
@@ -700,7 +700,7 @@
         "line": "Bir betik, kanal veya grup başka bir sahibe ait."
       },
       "partner_wide_webhook": {
-        "title": "Tüm kuruluşlar web kancası işi",
+        "title": "Tüm kuruluşlar için web kancası işi",
         "line": "Akış web kancasının çalışacağı bir kuruluşa ihtiyacı var."
       },
       "text_template_unsupported": {
@@ -737,7 +737,7 @@
       },
       "site_ceiling_removed": {
         "title": "Daha geniş cihaz kapsamı",
-        "line": "İş, oluşturanın sitelerine sınırlıydı; akış sınırlı değil."
+        "line": "İş, oluşturanın siteleriyle sınırlıydı; akış sınırlı değil."
       },
       "webhook_body_shape": {
         "title": "Web kancası gövdesi bir JSON nesnesi olmalı",
@@ -760,8 +760,8 @@
         "line": "Kesintiden sonra akış kaçırılan son zamanı bir kez çalıştırır; iş hiç çalıştırmazdı."
       },
       "queued_is_success": {
-        "title": "Kuyruğa alma tamamlandı sayılır",
-        "line": "Eskisi gibi, çevrimdışı bir cihaz için kuyruğa alınan betik gönderilmiş sayılır."
+        "title": "Sıraya alınan tamamlanmış sayılır",
+        "line": "Eskisi gibi, çevrimdışı bir cihaz için sıraya alınan betik gönderilmiş sayılır."
       },
       "severity_mapped": {
         "title": "Önem derecesi eşlendi",
@@ -789,7 +789,7 @@
       "title": "\"{{name}}\" işini Akışlar'a taşı",
       "subtitle": "Nelerin aktarıldığını görün, akışı işin yanında gölgede izleyin, sonra geçin.",
       "close": "Kapat",
-      "loading": "Bu iş denetleniyor…",
+      "loading": "Bu iş kontrol ediliyor…",
       "openFlow": "Akışı aç",
       "findingsHeading": "Nelerin aktarıldığı",
       "stepsHeading": "Akış adımları",
@@ -800,8 +800,8 @@
     },
     "shadow": {
       "heading": "Gölge",
-      "explain": "Akış, hiçbir şey çalıştırmadan işin her çalıştırmasını denetler.",
-      "runs": "Denetlenen çalıştırmalar",
+      "explain": "Akış, hiçbir şey çalıştırmadan işin her çalıştırmasını kontrol eder.",
+      "runs": "Kontrol edilen çalıştırmalar",
       "divergences": "Farklar",
       "startedAt": "Başlangıç",
       "divergence": {
@@ -816,14 +816,14 @@
       "body": "Geçişten bir dakika sonra akış her tekrarı çalıştırır ve iş durur. Hiçbir şey iki kez çalışmaz.",
       "blocked": {
         "shadow_too_new": "Gölge 10 dakikalık olunca geçiş açılır.",
-        "shadow_too_short": "Gölge 3'ten az çalıştırmayı denetledi veya 7 günden yeni.",
+        "shadow_too_short": "Gölge 3'ten az çalıştırmayı kontrol etti veya 7 günden yeni.",
         "shadow_divergent": "Gölge akış ile iş arasında farklar gördü.",
         "source_changed": "İş dönüştürüldüğünden beri değişti. Yeni bir gölge başlatın.",
         "unconvertible": "Bu iş henüz taşınamaz."
       },
       "acknowledge": "Yine de geç; gösterilen kanıtları kabul ediyorum.",
       "preApprovalsHeading": "Onay beklemeden çalıştır",
-      "preApprovalsHelp": "Varsayılan olarak kapalıdır. Olmadan, bir betik adımının her çalıştırması bir kişinin onayını bekler.",
+      "preApprovalsHelp": "Varsayılan olarak kapalıdır. Açık olmadığında, bir betik adımının her çalıştırması bir kişinin onayını bekler.",
       "noPreApprovals": "Hiçbir betik adımı onaysız çalışamaz.",
       "preApprove": "Betik adımını önceden onayla",
       "currentTargets_one": "Bugün {{count}} cihazı hedefliyor.",
@@ -831,13 +831,13 @@
       "maxTargets": "Çalıştırma başına en fazla cihaz (1–{{max}})",
       "maxTargetsInvalid": "1 ile {{max}} arasında bir tam sayı girin.",
       "liveMembership": "Cihazlar her çalıştırmada yeniden hesaplanır. Bir grubun üyelerini değiştirebilen herkes bunun nerede çalışacağını değiştirebilir; sınırı aşan bir çalıştırma akışı duraklatır.",
-      "frozenDevices": "Bir çalıştırma onay beklerse onaylayan tam cihazları görür ve yalnızca onlar çalışır.",
+      "frozenDevices": "Bir çalıştırma onay beklerse onaylayan kişi cihazların tam listesini görür ve çalıştırma yalnızca bu cihazlarda yapılır.",
       "perOrgMultiplies": "Bu, tüm kuruluşlar için bir akıştır: sınır her kuruluşta geçerlidir, bu yüzden toplam bu sayının kuruluş sayısı katı olabilir.",
       "webhookApprovalEachRun": "Web kancası çalıştırmaları ön onayla bile her zaman onay bekler.",
       "generatedScriptsHeading": "Geçişte oluşturulan betikler",
       "generatedScriptsHelp": "Her komut, iş ile aynı sahibe ait bir kitaplık betiği olur.",
       "acceptScripts": "Bu betikleri inceledim.",
-      "acceptScopeWidening": "Akışın, işi oluşturanın sitelerine sınırlı olmadığını kabul ediyorum.",
+      "acceptScopeWidening": "Akışın, işi oluşturanın siteleriyle sınırlı olmadığını kabul ediyorum.",
       "webhookChange": "Göndericiler eski web kancası adresini korur; adres akışa yönlendirir. Akış yalnızca JSON nesnelerini kabul eder ve düz gizli anahtarı gönderenler X-Breeze-Webhook-Token kullanmalıdır.",
       "acceptDelegatorLifecycle": "Akış benim adıma çalışır. Hesabım kapatılırsa veya erişimini kaybederse akış duraklar (iş duraklamazdı).",
       "confirm": "Geç",
@@ -868,7 +868,7 @@
       "source_changed": "İş, açtığınızdan beri değişti. Yeniden yükleyip tekrar deneyin.",
       "unconvertible": "Bu iş henüz taşınamaz.",
       "draft_rejected": "Akış taslağı kabul edilmedi.",
-      "partner_wide_forbidden": "Tüm kuruluşlar işlerini taşımak için tam iş ortağı erişimi gerekir.",
+      "partner_wide_forbidden": "Tüm kuruluşlar için olan işleri taşımak için tam iş ortağı erişimi gerekir.",
       "owner_forbidden": "Önce bir kuruluş seçin.",
       "interactive_session_required": "Bunu yapmak için bir kişi olarak oturum açın.",
       "delegation_scope_restricted": "Erişiminiz bazı sitelerle sınırlı, bu yüzden geçemez veya geri taşıyamazsınız.",
@@ -900,7 +900,7 @@
         "r1": "İşler Akışlar'a taşınıyor.",
         "r1Body": "İşleri burada oluşturmaya ve düzenlemeye devam edebilirsiniz. Gölgesi eşleşince bir işi taşıyın; geri de taşıyabilirsiniz."
       },
-      "convertAll": "Dönüştürülebilir tümü için gölge başlat",
+      "convertAll": "Dönüştürülebilir tüm işler için gölge başlat",
       "converting": "Başlatılıyor…",
       "bulkSummary": "{{created}} başlatıldı, {{skipped}} atlandı.",
       "bulkFailedJobs_one": "{{count}} iş başarısız oldu. Tekrar deneyin.",
@@ -912,7 +912,7 @@
   },
   "flowEditor": {
     "titleNew": "Yeni akış",
-    "titleEdit": "{{name}} düzenle",
+    "titleEdit": "{{name}} akışını düzenle",
     "subtitle": "Akışı form ile oluşturun veya belgesini doğrudan düzenleyin. Her iki sekme de aynı belgeyi düzenler.",
     "backToFlow": "Akışa dön",
     "tabs": {
@@ -932,7 +932,7 @@
     "disableMessage": "Devre dışı bırakmak sıradaki ve bekleyen çalıştırmaları ile bekleyen onayları iptal eder. Hâlihazırda devam eden çalıştırmalar bir sonraki kontrol noktasında durur. Düzenledikten sonra akışı yeniden etkinleştirebilirsiniz.",
     "notFormShaped": "Form bu belgedeki her şeyi gösteremediği için burada salt okunurdur. Bunun yerine belgeyi düzenleyin.",
     "openDocument": "Belgeyi aç",
-    "validateFailed": "Belge denetlenemedi: {{message}}",
+    "validateFailed": "Belge kontrol edilemedi: {{message}}",
     "validateNoReason": "sunucu bir neden bildirmedi",
     "conflict": "Siz düzenlerken başka biri bu akışı kaydetti. Değişiklikleriniz hâlâ burada. En son sürümü almak için yeniden yükleyin; yeniden yüklemek değişikliklerinizi siler.",
     "reload": "Yeniden yükle",
@@ -940,8 +940,8 @@
     "parameterNames": "Bir parametre adı kabul edilmediği için hiçbir işlem yapılmadı. Önce işaretli adı düzeltin.",
     "parameterNamesDocument": "Form görünümü sekmesindeki bir parametre adı kabul edilmedi. Önce orada düzeltin; o zamana kadar bu belge değiştirilemez.",
     "notDraft": "Bu akış etkin olduğundan kaydedilemez. Önce devre dışı bırakın.",
-    "webhookNext": "Kaydedildi. Webhook akışları akış sayfasından etkinleştirilir: webhook gizli anahtarını orada oluşturun, göndericiye verin, ardından akışı etkinleştirin.",
-    "webhookTabLink": "Webhook sekmesini aç",
+    "webhookNext": "Kaydedildi. Web kancası akışları akış sayfasından etkinleştirilir: web kancası gizli anahtarını orada oluşturun, göndericiye verin, ardından akışı etkinleştirin.",
+    "webhookTabLink": "Web kancası sekmesini aç",
     "limits": "Her çalıştırma en fazla {{devices}} cihaza ulaşır ve en fazla {{notices}} bildirim gönderir. Bir akışta en fazla {{steps}} adım olabilir.",
     "save": "Kaydet",
     "saveAndEnable": "Kaydet ve etkinleştir",
@@ -1048,17 +1048,17 @@
         "triggersHelp": "Akış, tetikleyicilerinden herhangi biri devreye girdiğinde çalışır. Tetikleyici yoksa yalnızca biri başlattığında çalışır.",
         "addSchedule": "Zamanlama ekle",
         "addEvent": "Olay ekle",
-        "addWebhook": "Webhook ekle",
+        "addWebhook": "Web kancası ekle",
         "noTriggers": "Tetikleyici yok. Bu akış yalnızca biri başlattığında çalışır.",
         "schedule": "Zamanlama",
         "event": "Olay",
-        "webhook": "Webhook",
+        "webhook": "Web kancası",
         "removeTrigger": "{{number}}. tetikleyiciyi kaldır",
         "cronExpression": "Cron ifadesi",
         "timezone": "Saat dilimi",
         "eventType": "Olay",
         "selectEvent": "Bir olay seçin",
-        "webhookHelp": "Akışı kaydedin, ardından Webhook sekmesinde webhook gizli anahtarını oluşturup akışı etkinleştirin.",
+        "webhookHelp": "Akışı kaydedin, ardından Web kancası sekmesinde web kancası gizli anahtarını oluşturup akışı etkinleştirin.",
         "devicePath": "İstek gövdesindeki cihazlar (isteğe bağlı)",
         "devicePathHelp": "Cihazları adlandıran gövde alanı, örneğin body.deviceIds. Cihaz adlandıran bir istek her eylemi yalnızca hedefe ait olan cihazlarda çalıştırır; hiçbir zaman cihaz eklemez. Hedefin tamamında çalıştırmak için boş bırakın.",
         "rateLimitNote": "Olay tetikleyicilerinde hız sınırı vardır. Sınırı aşan olaylar atılır; bir zamanlama tetikleyicisi kaçırılan cihazları kapsayabilir.",
@@ -1070,7 +1070,7 @@
         "removeLastConfirm": "Tetikleyiciyi kaldır",
         "errTriggerLimit": "Bir akışta en fazla {{max}} tetikleyici olabilir.",
         "errScheduleLimit": "Bir akışta en fazla {{max}} zamanlama tetikleyicisi olabilir.",
-        "errWebhookLimit": "Bir akışta yalnızca bir webhook tetikleyicisi olabilir.",
+        "errWebhookLimit": "Bir akışta yalnızca bir web kancası tetikleyicisi olabilir.",
         "errCron": "Beş alanlı bir cron ifadesi girin, örneğin 0 2 * * *.",
         "errTimezone": "Bir saat dilimi seçin.",
         "errEventRequired": "Bir olay seçin.",
@@ -1090,8 +1090,8 @@
         "quietPeriodSetZero": "Bekleme süresini 0 yap"
       }
     },
-    "disableWebhookNote": "Bu akışın tetikleyicisi bir webhook. Düzenledikten sonra yeniden etkinleştirmek webhook gizli anahtarını temizler ve gönderici yeni anahtara ihtiyaç duyar.",
-    "shadowLine": "Bu akış bir işi gölge modunda izliyor. Buradan değil, işin Geçiş düğmesinden canlıya alınır.",
+    "disableWebhookNote": "Bu akışın bir web kancası tetikleyicisi var. Düzenledikten sonra yeniden etkinleştirmek web kancası gizli anahtarını temizler ve gönderici yeni anahtara ihtiyaç duyar.",
+    "shadowLine": "Bu akış bir işi gölge modunda izliyor. Buradan değil, işin Geç düğmesinden canlıya alınır.",
     "triggersInvalid": "Kaydetmeden önce yukarıda işaretlenen tetikleyicileri düzeltin.",
     "targetUnset": "Kaydetmeden önce Cihazlar bölümünde cihazları seçin.",
     "orgUnset": "Kaydetmeden önce bu akışın ait olduğu kuruluşu seçin.",
@@ -1112,12 +1112,12 @@
       "referenceNotOwned": "Bu, bu akışın sahibine ait olmayan bir şeye başvuruyor.",
       "deviceNotOwned": "Bu cihaz bu akışın kuruluşuna ait değil.",
       "resolverRequired": "Tüm kuruluşlar için bir akışta, müşteri kuruluşunu belirten gövde alanı gerekir.",
-      "resolverNotAllowed": "Bir kuruluşun webhook akışı her zaman o kuruluşta çalışır. Kuruluş aramasını kaldırın.",
+      "resolverNotAllowed": "Bir kuruluşun web kancası akışı her zaman o kuruluşta çalışır. Kuruluş aramasını kaldırın.",
       "documentTooLarge": "Belge çok büyük. Bazı eylemleri veya metni kaldırın.",
       "secretInDocument": "Belge, gizli anahtara benzeyen bir şey içeriyor. Belgeden kaldırın.",
       "event": "Bu akışı başlatan olayı seçin.",
       "eventFilter": "Bir olay filtresi alan adı geçerli değil. Harf, rakam, nokta ve alt çizgi kullanın ve bir harfle başlayın.",
-      "orgResolver": "Kuruluş araması geçerli değil. Gövde alanını body.ad biçiminde, harici bir sistem için de onun adını girin.",
+      "orgResolver": "Kuruluş araması geçerli değil. Gövde alanını body.name biçiminde, harici bir sistem için de onun adını girin.",
       "title": "Bu eyleme bir başlık verin (en fazla 200 karakter).",
       "message": "Bu eylem için bir ileti yazın (en fazla 4000 karakter).",
       "parameters": "Bir betik parametresi geçerli değil. Her parametreye bir ad verin.",

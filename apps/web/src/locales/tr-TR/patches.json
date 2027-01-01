@@ -5,7 +5,7 @@
     "unapproveSummary": "Bu işlem bu yamanın onayını kaldırır. Yeniden onaylanana kadar dağıtılmaz.",
     "close": "Kapat",
     "cancel": "İptal",
-    "deferUntil": "Ertele",
+    "deferUntil": "Erteleme bitişi",
     "actions": {
       "approve": {
         "label": "Onayla",
@@ -81,13 +81,13 @@
     "summary": {
       "compliantPercent": "%{{percent}} uyumlu",
       "devices": "Taranan {{total}} cihazdan {{compliant}}",
-      "pendingDevices": "{{count}} bekleyen yamalar var",
+      "pendingDevices": "{{count}} cihazda bekleyen yama var",
       "approved": "{{count}} onaylandı",
-      "pendingApproval": "{{count}} onay bekleniyor",
+      "pendingApproval": "{{count}} onay bekliyor",
       "failedInstalls_one": "{{count}} başarısız kurulum",
       "failedInstalls_other": "{{count}} başarısız kurulum",
       "critical": "{{count}} kritik",
-      "reboot": "{{count}} yeniden başlat",
+      "reboot": "{{count}} yeniden başlatma",
       "imagesNotChecked_one": "{{count}} kapsayıcı imajı kontrol edilmedi",
       "imagesNotChecked_other": "{{count}} kapsayıcı imajı kontrol edilmedi",
       "noneScanned": "Henüz hiçbir cihaz yamalar için taranmadı",
@@ -97,14 +97,14 @@
     "table": {
       "status": "Durum",
       "approved": "Onaylandı",
-      "pendingApproval": "Onay Bekleniyor",
+      "pendingApproval": "Onay bekliyor",
       "failed": "Başarısız",
       "osPatches": "İşletim Sistemi Yamaları",
       "thirdParty": "3. Taraf",
       "critical": "Kritik",
       "lastActivity": "Son Etkinlik",
       "lastInstalled": "Son yama kurulumu",
-      "reboot": "Yeniden başlat"
+      "reboot": "Yeniden başlatma"
     },
     "status": {
       "ok": "Tamam",
@@ -114,34 +114,34 @@
       "notScanned": "Taranmadı"
     },
     "reboot": {
-      "offlineTitle": "Cihaz çevrimdışı — bu, son check-in sırasındaki işletim sistemi durumunu yansıtır ve eski olabilir.",
+      "offlineTitle": "Cihaz çevrimdışı — bu, son bağlantısı sırasındaki işletim sistemi durumunu yansıtır ve güncel olmayabilir.",
       "yes": "Evet",
       "yesAsOf": "Evet · {{time}} itibarıyla"
     },
     "relative": {
       "justNow": "az önce",
-      "minutesAgo": "{{count}}m önce",
-      "hoursAgo": "{{count}}h önce",
-      "daysAgo": "{{count}}d önce"
+      "minutesAgo": "{{count}} dk önce",
+      "hoursAgo": "{{count}} sa önce",
+      "daysAgo": "{{count}} gün önce"
     },
     "activity": {
       "never": "Hiçbir zaman",
       "neverHint": "Tarihi olan bir yama kurulumu kaydı yok",
-      "noActivity": "Hiçbir aktivite kaydedilmedi",
+      "noActivity": "Etkinlik kaydedilmedi",
       "installed": "Yüklendi {{time}}",
       "scanned": "Tarandı {{time}}",
-      "lastScanned": "Son taranan tarih {{time}}",
+      "lastScanned": "Son tarama {{time}}",
       "lastInstalled": "Son yükleme {{time}}",
       "noScan": "Tarama kaydedilmedi",
       "noInstall": "Kurulum kaydedilmedi"
     },
     "confirm": {
       "title": "Filo işlemini onaylayın",
-      "scanAction": "Yamaları tarayın",
-      "installAction": "Yamaları yükleyin",
+      "scanAction": "Yamaları tara",
+      "installAction": "Yamaları yükle",
       "messageOne": "{{action}}: {{org}} içindeki {{count}} cihazda uygulansın mı?",
       "messageMany": "{{action}}: {{org}} içindeki {{count}} cihazda uygulansın mı?",
-      "messageMultiOrg": "{{action}}, {{orgNames}} dahil {{orgCount}} kuruluşta bulunan {{count}} cihazda uygulansın mı?",
+      "messageMultiOrg": "{{action}}: {{orgCount}} kuruluştaki ({{orgNames}}) {{count}} cihazda uygulansın mı?",
       "chosen": "Yamalar sekmesinde seçilenler: {{patches}}",
       "leftOut_one": "İşaretlenen {{ticked}} cihazdan {{count}} tanesi dışarıda bırakılıyor: {{reason}}.",
       "leftOut_other": "İşaretlenen {{ticked}} cihazdan {{count}} tanesi dışarıda bırakılıyor: {{reason}}."
@@ -151,7 +151,7 @@
       "critical": "Kritik",
       "failed": "Başarısız Kurulumlar",
       "reboot": "Yeniden Başlatma Bekleniyor",
-      "thirdParty": "3. Taraf Beklemede",
+      "thirdParty": "Bekleyen 3. Taraf Yamaları",
       "compliant": "Uyumlu",
       "notScanned": "Taranmadı"
     },
@@ -193,8 +193,8 @@
       "item_other": "{{title}} ({{count}} cihazda)",
       "more_one": "ve {{count}} tane daha",
       "more_other": "ve {{count}} tane daha",
-      "checking": "Bekletilen sürümler ve ertelenen yamalar denetleniyor...",
-      "failed": "Bekletilen sürümler ve ertelenen yamalar denetlenemedi. İş bunları dışarıda bırakır ve hangileri olduğunu belirtir.",
+      "checking": "Bekletilen sürümler ve ertelenen yamalar kontrol ediliyor...",
+      "failed": "Bekletilen sürümler ve ertelenen yamalar kontrol edilemedi. İş bunları dışarıda bırakır ve hangileri olduğunu belirtir.",
       "matching": "Bekletilen sürümler ve ertelenen yamalar yüklenmez. İş, dışarıda bıraktığı her birini belirtir."
     }
   },
@@ -215,10 +215,10 @@
       "refreshing": "Yenileniyor..."
     },
     "operationTypes": {
-      "install": "Yükle",
-      "scan": "Tara",
+      "install": "Yükleme",
+      "scan": "Tarama",
       "rollback": "Geri alma",
-      "download": "İndir"
+      "download": "İndirme"
     },
     "status": {
       "completed": "Tamamlandı",
@@ -237,11 +237,11 @@
       "already_current": "En yeni sürüm zaten yüklüydü.",
       "already_installed": "Güncelleme zaten yüklüydü.",
       "not_offered": "Güncelleme artık cihaza sunulmuyordu. Yerini başkası aldı veya geri çekildi.",
-      "version_held": "Cihaza sunulan sürüm tutuluyor, bu yüzden yüklenmedi.",
-      "version_unreadable": "Bu paketin tutulan sürümleri var ve cihaz kendisine hangi sürümün sunulduğunu okuyamadı, bu yüzden hiçbir şey yüklemedi."
+      "version_held": "Cihaza sunulan sürüm bekletiliyor, bu yüzden yüklenmedi.",
+      "version_unreadable": "Bu paketin bekletilen sürümleri var ve cihaz kendisine hangi sürümün sunulduğunu okuyamadı, bu yüzden hiçbir şey yüklemedi."
     },
     "table": {
-      "operation": "Çalıştırma",
+      "operation": "İşlem",
       "status": "Durum",
       "patches": "Yamalar",
       "duration": "Süre",
@@ -269,10 +269,10 @@
       "scanned": "Tarandı",
       "rebootRequired": "Yeniden Başlatma Gerekli",
       "yes": "Evet",
-      "started": "Başlatıldı",
-      "completed": "Tamamlandı",
+      "started": "Başlangıç",
+      "completed": "Tamamlanma",
       "error": "Hata",
-      "reboot": "Yeniden Başlat",
+      "reboot": "Yeniden başlatma",
       "empty": "Ayrıntılı yama sonucu mevcut değil.",
       "table": {
         "patch": "Yama",
@@ -289,8 +289,8 @@
     "emptyTitle": "Henüz yama yok",
     "emptyDescription": "Bir cihaz güncellemeler için tarandığında yamalar burada görünür.",
     "object": "yamalar",
-    "vendorBy": "yazan: {{vendor}}",
-    "moreCves": "+{{count}} daha fazla",
+    "vendorBy": "Üretici: {{vendor}}",
+    "moreCves": "+{{count}} daha",
     "sortBy": "Şuna göre sırala: {{label}}",
     "errors": {
       "approvePatches": "Yamalar onaylanamadı",
@@ -300,8 +300,8 @@
       "loadFailed": "Yamalar yüklenemedi.",
       "selectAllMatching": "Eşleşen yamalar seçilemedi. Seçiminiz değiştirilmedi.",
       "tooManyToSelect": "Eşleşen yama sayısı tek seferde seçilemeyecek kadar fazla. Listeyi bir arama veya filtreyle daraltın.",
-      "checkFailed": "Seçili yamalar denetlenemedi, bu nedenle hiçbir şey değiştirilmedi. Yeniden deneyin.",
-      "tooManyToCheck": "Liste, seçili yamaları denetlemek için çok uzun; bu nedenle hiçbir şey değiştirilmedi. Listeyi bir arama veya filtreyle daraltıp yamaları yeniden seçin.",
+      "checkFailed": "Seçili yamalar kontrol edilemedi, bu nedenle hiçbir şey değiştirilmedi. Yeniden deneyin.",
+      "tooManyToCheck": "Liste, seçili yamaları kontrol etmek için çok uzun; bu nedenle hiçbir şey değiştirilmedi. Listeyi bir arama veya filtreyle daraltıp yamaları yeniden seçin.",
       "staleList": "{{message}} Daha önce yüklenen, eski olabilecek liste gösteriliyor."
     },
     "severity": {
@@ -312,7 +312,7 @@
       "unrated": "Derecelendirilmemiş",
       "unratedNote": "Otomatik onaylanmayacak",
       "derivedNote": "Türetilmiş derecelendirme",
-      "derivedTooltip": "Satıcı bu güncelleme için bir derecelendirme yayımlamadı. Bu önem derecesi, sınıflandırmasından ve başlığından türetildi."
+      "derivedTooltip": "Üretici bu güncelleme için bir derecelendirme yayımlamadı. Bu önem derecesi, sınıflandırmasından ve başlığından türetildi."
     },
     "needed": {
       "only": "Yalnızca bir cihazın ihtiyaç duyduğu yamalar",
@@ -332,13 +332,13 @@
     },
     "actions": {
       "chooseDevices": "Yama yüklenecek cihazları seç",
-      "review": "İnceleme",
+      "review": "İncele",
       "unapprove": "Onayı kaldır",
       "details": "Ayrıntılar",
-      "approveCount": "Onayla {{count}}",
-      "declineCount": "Reddet {{count}}",
+      "approveCount": "{{count}} yamayı onayla",
+      "declineCount": "{{count}} yamayı reddet",
       "clearSelection": "Seçimi temizle",
-      "tryAgain": "Tekrar deneyin",
+      "tryAgain": "Yeniden dene",
       "change": "Değiştir"
     },
     "selection": {
@@ -346,17 +346,17 @@
       "selectAll": "Tümünü seç",
       "deselectAll": "Tümünün seçimini kaldır",
       "selectAllPatches": "Tüm yamaları seç",
-      "deselectAllPatches": "Tüm yamaların seçimini kaldırın",
-      "selectPatch": "{{title}} seçeneğini seçin",
-      "deselectPatch": "{{title}} seçimini kaldır",
-      "selectAllMatching": "Tüm {{count}} eşleşenleri seç"
+      "deselectAllPatches": "Tüm yamaların seçimini kaldır",
+      "selectPatch": "{{title}} yamasını seç",
+      "deselectPatch": "{{title}} yamasının seçimini kaldır",
+      "selectAllMatching": "Eşleşen {{count}} yamanın tümünü seç"
     },
     "table": {
       "patch": "Yama",
-      "severity": "Önem",
+      "severity": "Önem derecesi",
       "source": "Kaynak",
       "os": "İşletim Sistemi",
-      "release": "Yayınla",
+      "release": "Yayın tarihi",
       "approval": "Onay",
       "devices": "Cihazlar",
       "actions": "Eylemler"
@@ -378,7 +378,7 @@
       "error": "Cihaz listesi yüklenemedi.",
       "showing": "{{total}} cihazdan {{shown}} tanesi gösteriliyor",
       "loadMore": "Daha fazla yükle",
-      "lastChecked": "Son denetim: {{when}}",
+      "lastChecked": "Son kontrol: {{when}}",
       "openAsList": "Liste olarak aç"
     },
     "disambiguator": {
@@ -456,35 +456,35 @@
       "patches": "Yamalar",
       "vendorUpdates": "Üretici güncellemeleri",
       "jobs": "İşler",
-      "updateRings": "Zilleri Güncelle",
+      "updateRings": "Güncelleme Halkaları",
       "missingApps": "Eksik uygulamalar",
       "heldVersions": "Bekletilen sürümler"
     },
     "actions": {
       "runScan": "Taramayı Çalıştır",
       "scanning": "Taranıyor...",
-      "newRing": "Yeni Yüzük",
+      "newRing": "Yeni Halka",
       "scan": "Tara",
       "saving": "Kaydediliyor...",
       "creating": "Oluşturuluyor...",
       "saveChanges": "Değişiklikleri Kaydet",
-      "createRing": "Yüzük Oluştur"
+      "createRing": "Halka Oluştur"
     },
     "errors": {
       "fetchRingsSentence": "Güncelleme halkaları yüklenemedi.",
       "fetchJobs": "Yama işleri alınamadı",
       "partnerLevel": "Yama onayları iş ortağı düzeyinde yönetilir",
       "approvePatches": "Yamalar onaylanamadı",
-      "approveCountOne": "{{count}} yaması onaylanamadı",
-      "approveCountMany": "{{count}} yaması onaylanamadı",
+      "approveCountOne": "{{count}} yama onaylanamadı",
+      "approveCountMany": "{{count}} yama onaylanamadı",
       "loadDevicesForScan": "Cihazlar tarama için yüklenemedi",
       "noDevicesForScan": "Tarama için uygun cihaz yok",
-      "updateRing": "Zil güncellenemedi",
+      "updateRing": "Halka güncellenemedi",
       "createRing": "Güncelleme halkası oluşturulamadı",
-      "deleteRing": "Zil silinemedi",
-      "approveUnknown": "Onay durumu bilinmiyor — sunucu yanıtı okunamadı. Hangi yamaların onaylandığını onaylamak için yenileyin.",
-      "approveAbortedWithFailures": "{{message}} ({{count}} yamaları da bundan önce sunucu tarafından reddedilmişti.)",
-      "checkRingLinks": "Bu halkayı hangi politikaların kullandığı denetlenemedi; hiçbir şey silinmedi",
+      "deleteRing": "Halka silinemedi",
+      "approveUnknown": "Onay durumu bilinmiyor — sunucu yanıtı okunamadı. Hangi yamaların onaylandığını görmek için yenileyin.",
+      "approveAbortedWithFailures": "{{message}} ({{count}} yama da bundan önce sunucu tarafından reddedilmişti.)",
+      "checkRingLinks": "Bu halkayı hangi politikaların kullandığı kontrol edilemedi; hiçbir şey silinmedi",
       "declineResult": "Reddedilen: {{declined}}. Başarısız: {{failed}}.",
       "declineStopped": "Gönderilmeyen: {{notSent}}. Sunucu art arda birkaç kez yanıt vermediği için durduruldu.",
       "declineNotKnown": "Yanıt yok, bu nedenle sonucu bilinmeyen: {{unknown}}."
@@ -502,19 +502,19 @@
     "scan": {
       "confirmTitle": "Yama taramasını onaylayın",
       "selectedOrganization": "seçilen kuruluş",
-      "confirmMessageOne": "{{count}} cihazındaki yamalar {{org}}'de taransın mı?",
-      "confirmMessageMany": "{{count}} cihazlarda {{org}} içindeki yamalar taransın mı?",
-      "confirmMessageMultiOrg": "{{orgCount}} kuruluşlardaki ({{orgNames}}) {{count}} cihazlarda yamalar taransın mı?",
+      "confirmMessageOne": "{{org}} içindeki {{count}} cihazda yamalar taransın mı?",
+      "confirmMessageMany": "{{org}} içindeki {{count}} cihazda yamalar taransın mı?",
+      "confirmMessageMultiOrg": "{{orgCount}} kuruluştaki ({{orgNames}}) {{count}} cihazda yamalar taransın mı?",
       "failedFallback": "Yama taraması başarısız oldu",
       "deviceOne": "cihaz",
-      "deviceMany": "cihazlar",
-      "failedToQueue": "{{count}} sıraya giremedi",
+      "deviceMany": "cihaz",
+      "failedToQueue": "{{count}} sıraya alınamadı",
       "skipped": "{{count}} atlandı (erişim yok / bulunamadı)",
-      "failedZero": "Yama taraması başarısız oldu: {{requested}} {{noun}}'den 0 tanesi sıraya alındı.",
-      "failedZeroWithShortfall": "Yama taraması başarısız oldu: 0/{{requested}} {{noun}} sıraya alındı ​​({{shortfall}}).",
-      "queuedPartial": "Yama taraması {{queued}} / {{requested}} {{noun}} — {{shortfall}} için sıraya alındı.",
+      "failedZero": "Yama taraması başarısız oldu: 0/{{requested}} {{noun}} sıraya alındı.",
+      "failedZeroWithShortfall": "Yama taraması başarısız oldu: 0/{{requested}} {{noun}} sıraya alındı ({{shortfall}}).",
+      "queuedPartial": "Yama taraması {{queued}} / {{requested}} {{noun}} için sıraya alındı — {{shortfall}}.",
       "dispatchedSuffix": ", {{count}} hemen gönderildi",
-      "queuedSuccess": "Yama taraması {{queued}} {{noun}}{{dispatchSuffix}} için sıraya alındı."
+      "queuedSuccess": "Yama taraması {{queued}} {{noun}} için sıraya alındı{{dispatchSuffix}}."
     },
     "ringModal": {
       "editTitle": "Güncelleme halkasını düzenle",
@@ -598,7 +598,7 @@
     "noSinglePatch": "Belirli bir yama yok",
     "states": {
       "failed": "Başarısız",
-      "restartHeld": "Yeniden başlatma tutuldu",
+      "restartHeld": "Yeniden başlatma bekletildi",
       "restartNeeded": "Tamamlandı, yeniden başlatma gerekli",
       "other": "Bilinmiyor",
       "otherNamed": "Bilinmiyor ({{status}})",
@@ -612,7 +612,7 @@
     "skipReasonNone": "Bir neden kaydedilmedi.",
     "skipReasonUnknown": "Burada henüz metni olmayan bir nedenle atlandı: {{code}}",
     "skipReasons": {
-      "no_approved_patches": "Yüklenecek bir şey yok: bu cihazda bekleyen güncelleme yoktu ya da onaylar ile halkanın veya politikanın kuralları hiçbirine izin vermedi. Bekleyen güncellemeleri ve onayları denetleyin.",
+      "no_approved_patches": "Yüklenecek bir şey yok: bu cihazda bekleyen güncelleme yoktu ya da onaylar ile halkanın veya politikanın kuralları hiçbirine izin vermedi. Bekleyen güncellemeleri ve onayları kontrol edin.",
       "ring_deleted": "Cihaza gönderilmedi: güncelleme halkası silindi.",
       "ring_disabled": "Cihaza gönderilmedi: güncelleme halkası devre dışı bırakıldı. Halkayı yeniden etkinleştirmek bu yüklemeyi geri getirmez; yeniden çalıştırın.",
       "ring_unavailable": "Cihaza gönderilmedi: güncelleme halkası silinmiş veya devre dışı bırakılmıştı.",
@@ -620,10 +620,10 @@
       "requested_patches_not_eligible": "Bu iş için seçilen güncellemelerin hiçbiri yüklenemedi: zaten yüklüydüler, yerlerini daha yenileri almıştı veya geçerli onaylar ve kurallar izin vermiyordu.",
       "invalid_patch_ids": "Bu işle kaydedilen güncelleme listesi okunamadı, bu yüzden hiçbir şey yüklenmedi. Yeni bir iş oluşturun.",
       "requested_patches_no_longer_eligible": "Cihaza gönderilmedi: bu yüklemedeki en az bir güncelleme zaten yüklüydü, yerini başkası almıştı veya artık izinli değildi. Hâlâ gereken güncellemeler için yüklemeyi yeniden çalıştırın.",
-      "held_version": "Bu cihaza sunulan sürüm tutuluyor, bu yüzden yüklenmedi. Tutma sona erdiğinde veya daha yeni bir sürüm sunulduğunda sonraki bir çalıştırma güncellemeyi yükleyebilir.",
-      "agent_too_old_for_held_package": "Bu paketin tutulan bir sürümü var ve cihazın aracısı hangi sürümü yükleyeceğini denetleyemiyor: aracı çok eski veya sürümü bilinmiyor. Aracıyı güncelleyin veya tutmayı sona erdirin.",
-      "all_patches_held": "Bu işin bu cihaza yükleyeceği tüm güncellemeler tutuluyor veya tutulan sürümleri denetlemek için daha yeni bir aracı gerektiriyor. Tutmayı sona erdirin veya aracıyı güncelleyin.",
-      "held_versions_changed": "Cihaza gönderilmedi: bu yükleme şu anda tutulan sürümlerle uyuşmuyordu. Tutulan sürümleri denetleyin, ardından yüklemeyi yeniden çalıştırın.",
+      "held_version": "Bu cihaza sunulan sürüm bekletiliyor, bu yüzden yüklenmedi. Bekletme sona erdiğinde veya daha yeni bir sürüm sunulduğunda sonraki bir çalıştırma güncellemeyi yükleyebilir.",
+      "agent_too_old_for_held_package": "Bu paketin bekletilen bir sürümü var ve cihazın aracısı hangi sürümü yükleyeceğini kontrol edemiyor: aracı çok eski veya sürümü bilinmiyor. Aracıyı güncelleyin veya bekletmeyi sona erdirin.",
+      "all_patches_held": "Bu işin bu cihaza yükleyeceği tüm güncellemeler bekletiliyor veya bekletilen sürümleri kontrol etmek için daha yeni bir aracı gerektiriyor. Bekletmeyi sona erdirin veya aracıyı güncelleyin.",
+      "held_versions_changed": "Cihaza gönderilmedi: bu yükleme şu anda bekletilen sürümlerle uyuşmuyordu. Bekletilen sürümleri kontrol edin, ardından yüklemeyi yeniden çalıştırın.",
       "deferred_by_decision": "Bu güncelleme ertelendi. Erteleme sona erene veya biri yeniden karar verene kadar bekler.",
       "declined": "Bu güncelleme reddedildi. Biri onaylamadıkça yüklenmez.",
       "all_patches_left_out_by_decision": "Yüklenecek tüm güncellemeler reddedildi veya ertelendi, bu yüzden hiçbir şey yüklenmedi.",
@@ -631,13 +631,13 @@
       "run_stopped_before_device": "Gönderilmedi: çalıştırma, sıra bu cihaza gelmeden sona erdi veya kesintiye uğradı. Bir çalıştırma en fazla 6 saat boyunca veya bir sonraki planlı çalıştırmaya kadar, her sitede aynı anda 10 olmak üzere yükleme başlatır.",
       "maintenance_window": "Çalıştırma geç başladı ve bir bakım penceresi bu cihazda yamaları bekletiyordu.",
       "policy_no_longer_applies": "Sıra bu cihaza geldiğinde çalıştırmanın yama politikası artık bu cihaz için geçerli değildi.",
-      "invalid_patch_sources": "Bu işle kaydedilen güncelleme kaynakları okunamadı, bu yüzden hiçbir şey yüklenmedi. Yama politikasındaki kaynakları denetleyin, ardından işi yeniden çalıştırın.",
-      "invalid_patch_app_rules": "Bu işle kaydedilen uygulama kuralları okunamadı, bu yüzden hiçbir şey yüklenmedi. Güncelleme halkasının ve yama politikasının uygulama kurallarını denetleyin, ardından işi yeniden çalıştırın.",
-      "invalid_patch_categories": "Bu işle kaydedilen güncelleme kategorileri okunamadı, bu yüzden hiçbir şey yüklenmedi. Güncelleme halkasının kategorilerini denetleyin, ardından işi yeniden çalıştırın.",
+      "invalid_patch_sources": "Bu işle kaydedilen güncelleme kaynakları okunamadı, bu yüzden hiçbir şey yüklenmedi. Yama politikasındaki kaynakları kontrol edin, ardından işi yeniden çalıştırın.",
+      "invalid_patch_app_rules": "Bu işle kaydedilen uygulama kuralları okunamadı, bu yüzden hiçbir şey yüklenmedi. Güncelleme halkasının ve yama politikasının uygulama kurallarını kontrol edin, ardından işi yeniden çalıştırın.",
+      "invalid_patch_categories": "Bu işle kaydedilen güncelleme kategorileri okunamadı, bu yüzden hiçbir şey yüklenmedi. Güncelleme halkasının kategorilerini kontrol edin, ardından işi yeniden çalıştırın.",
       "superseded_by_next_occurrence": "Cihaza gönderilmedi: cihaz bu yüklemeyi almadan önce sonraki planlı çalıştırma devraldı. Yapılacak bir şey yok.",
       "job_timed_out_device": "Cihaza gönderilmedi: bu çalıştırma daha önce kapatıldı.",
       "error_resolving_patches": "Breeze bu cihaza hangi güncellemelerin yükleneceğini belirleyemedi. İşi yeniden çalıştırın.",
-      "error_resolving_restore_point": "Breeze önce bir geri yükleme noktası gerekip gerekmediğini denetleyemedi, bu yüzden hiçbir şey yüklenmedi. İşi yeniden çalıştırın.",
+      "error_resolving_restore_point": "Breeze önce bir geri yükleme noktası gerekip gerekmediğini kontrol edemedi, bu yüzden hiçbir şey yüklenmedi. İşi yeniden çalıştırın.",
       "command_creation_failed": "Gönderilmedi: Breeze bu cihaz için yüklemeyi oluşturamadı. İşi yeniden çalıştırın.",
       "device_offline": "Cihaz çevrimiçi değildi ve bu iş onu beklemez. Cihaz çevrimiçi olduğunda işi yeniden çalıştırın.",
       "device_offline_deadline_stale": "Cihaz çevrimiçi değildi ve sonraki planlı çalıştırmanın zamanı gelmişti, bu yüzden bu çalıştırma onu beklemedi.",
@@ -656,14 +656,14 @@
       "authorization_revoked": "Gönderilmedi: bunu isteyen kişinin bu cihazda artık izni yoktu. Bu izne sahip biri yeniden çalıştırabilir.",
       "submitter_org_erased": "Gönderilmedi: bunun istendiği kuruluş silindi.",
       "scope_changed": "Gönderilmedi: bunu isteyen kişi artık bu cihazda çalıştıramıyordu. Bu izne sahip biri yeniden çalıştırabilir.",
-      "authority_unavailable": "Gönderilmedi: Breeze buna hâlâ izin verilip verilmediğini denetleyemedi. Yeniden çalıştırın.",
-      "superseded_by_reattach": "İptal edildi: aracı bu cihaza yeniden yüklendi. Cihaz bunu zaten almışsa ne yaptığı bilinmiyor. Güncellemelerini denetleyin, ardından yeniden çalıştırın."
+      "authority_unavailable": "Gönderilmedi: Breeze buna hâlâ izin verilip verilmediğini kontrol edemedi. Yeniden çalıştırın.",
+      "superseded_by_reattach": "İptal edildi: aracı bu cihaza yeniden yüklendi. Cihaz bunu zaten almışsa ne yaptığı bilinmiyor. Güncellemelerini kontrol edin, ardından yeniden çalıştırın."
     },
     "restartHold": {
-      "bitlocker_agent_too_old": "Yeniden başlatma tutuldu: aracı, BitLocker’ı askıya almak için çok eski. Aracıyı güncelleyin veya cihazı BitLocker’ı askıya almadan yeniden başlatın.",
-      "bitlocker_suspend_failed": "Yeniden başlatma tutuldu: BitLocker askıya alınamadı, bu nedenle cihaz yeniden başlatılmadı.",
-      "install_recorded_late": "Yeniden başlatma tutuldu: yükleme, sonucu kaydedilmeden 15 dakikadan daha önce bittiği için cihaz geç yeniden başlatılmadı. Uygun olduğunda yeniden başlatın.",
-      "unknown": "Yeniden başlatma tutuldu."
+      "bitlocker_agent_too_old": "Yeniden başlatma bekletildi: aracı, BitLocker’ı askıya almak için çok eski. Aracıyı güncelleyin veya cihazı BitLocker’ı askıya almadan yeniden başlatın.",
+      "bitlocker_suspend_failed": "Yeniden başlatma bekletildi: BitLocker askıya alınamadı, bu nedenle cihaz yeniden başlatılmadı.",
+      "install_recorded_late": "Yeniden başlatma bekletildi: yüklemenin bitişi ile sonucunun kaydedilmesi arasında 15 dakikadan fazla geçtiği için cihaz geç yeniden başlatılmadı. Uygun olduğunda yeniden başlatın.",
+      "unknown": "Yeniden başlatma bekletildi."
     },
     "errors": {
       "load": "Yama işi yüklenemedi"
@@ -671,9 +671,9 @@
     "object": "yama işi"
   },
   "ringSelector": {
-    "label": "Güncelleme Zil Sesi:",
-    "allRings": "Tüm Yüzükler",
-    "ringOption": "{{name}} (Sipariş {{order}}, +{{days}}d)",
+    "label": "Güncelleme Halkası:",
+    "allRings": "Tüm Halkalar",
+    "ringOption": "{{name}} (Sıra {{order}}, +{{days}} gün)",
     "unknownRing": "Seçili halka (adı yüklenemedi)"
   },
   "ringWithoutPolicy": {
@@ -690,12 +690,12 @@
       "selectCategory": "Bir kategori seçin",
       "selectSeverity": "Otomatik onay için en az bir önem derecesi seçin.",
       "selectSeverityOrThirdParty": "En az bir önem derecesi seçin veya üçüncü taraf uygulamalarının otomatik onayını etkinleştirin.",
-      "nameRequired": "Zil adı gerekli"
+      "nameRequired": "Halka adı gerekli"
     },
     "categories": {
       "security": "Güvenlik Güncellemeleri",
       "feature": "Özellik Güncellemeleri",
-      "firmware": "Firmware",
+      "firmware": "Donanım Yazılımı",
       "driver": "Sürücüler",
       "definitions": "Tanım Güncellemeleri"
     },
@@ -708,30 +708,30 @@
     "approveToggle": {
       "ariaLabel": "Yamaları otomatik olarak onaylama",
       "autoApprove": "Otomatik onaylama",
-      "manual": "Kılavuz"
+      "manual": "Manuel"
     },
-    "holdAfterRelease": "Serbest bırakıldıktan sonra basılı tutun",
+    "holdAfterRelease": "Yayınlandıktan sonra beklet",
     "days": "gün",
     "fields": {
       "name": "Ad",
       "rolloutOrder": "Kullanıma sunma sırası",
       "description": "Açıklama",
       "deadlineDays": "Son tarih (gün)",
-      "rebootGraceHours": "Yeniden başlatma yetkisiz süresi (saat)",
-      "autoApproveSeverities": "Otomatik onaylama önem dereceleri",
+      "rebootGraceHours": "Yeniden başlatma ek süresi (saat)",
+      "autoApproveSeverities": "Otomatik onaylanacak önem dereceleri",
       "category": "Kategori"
     },
     "placeholders": {
       "name": "ör. Pilot, Geniş",
-      "description": "İsteğe bağlı — bu yüzük ne işe yarar?",
+      "description": "İsteğe bağlı — bu halkanın ne için olduğu",
       "noDeadline": "Son tarih yok"
     },
     "help": {
-      "rolloutOrder": "Önce düşük sayılar ortaya çıkar."
+      "rolloutOrder": "Küçük numaralı halkalar önce dağıtılır."
     },
     "installEnforcement": {
-      "title": "Yaptırımı yükle",
-      "description": "Cihazların onaylı yamaları ne kadar süreyle yüklemesi gerektiği ve kullanıcının yeniden başlatmayı ne kadar süreyle erteleyebileceği. Yeniden başlatma davranışının kendisi, Yama sekmesindeki politikaya göre ayarlanır."
+      "title": "Yükleme zorunluluğu",
+      "description": "Cihazların onaylı yamaları ne kadar süre içinde yüklemesi gerektiği ve kullanıcının yeniden başlatmayı ne kadar süreyle erteleyebileceği. Yeniden başlatma davranışının kendisi, her politika için Yama sekmesinde ayarlanır."
     },
     "featureUpdates": {
       "title": "Windows özellik güncellemeleri",
@@ -752,10 +752,10 @@
     },
     "approvalPolicy": {
       "title": "Onay politikası",
-      "description": "Bu ringde nelerin otomatik olarak onaylandığı ve satıcı tarafından yayınlandıktan sonra bir yamanın ne kadar süreyle tutulacağı. Varsayılan her kategori için geçerlidir; birini farklı şekilde ele almak için geçersiz kılma ekleyin.",
+      "description": "Bu halkada nelerin otomatik olarak onaylandığı ve üretici tarafından yayınlandıktan sonra bir yamanın ne kadar süreyle bekletileceği. Varsayılan her kategori için geçerlidir; birini farklı şekilde ele almak için geçersiz kılma ekleyin.",
       "allCategories": "Tüm kategoriler",
       "default": "Varsayılan",
-      "severityNote": "Önem dereceleri yalnızca işletim sistemi güncellemeleri için geçerlidir. Üçüncü taraf uygulama güncellemeleri aşağıdaki geçişle kontrol edilir; ciddiyet kontrollü değildir.",
+      "severityNote": "Önem dereceleri yalnızca işletim sistemi güncellemeleri için geçerlidir. Üçüncü taraf uygulama güncellemeleri aşağıdaki geçişle kontrol edilir; önem derecesine bağlı değildir.",
       "unratedSeverityNote": "Derecesiz yamalar (önem derecesi olmayan) bu önem derecesi seçiminin dışında tutulur ve aşağıdaki geçişi açmadığınız sürece, tüm önem dereceleri işaretli olsa bile otomatik olarak onaylanmaz.",
       "autoApproveUnratedLabel": "Derecesiz yamaları da otomatik onayla",
       "manualDefault": "Bu halkadaki her yamanın manuel olarak onaylanması gerekiyor.",
@@ -765,19 +765,19 @@
     "thirdParty": {
       "title": "Üçüncü taraf uygulamaları",
       "description": "winget, Chocolatey ve Homebrew'den gelen uygulama güncellemelerini otomatik olarak onaylayın. Uygulama engelleme/sabitleme kuralları hâlâ geçerlidir; bekletme, her cihazın güncellemeyi ilk bildirdiği andan itibaren ölçülür.",
-      "policyNote": "Yalnızca yapılandırma politikası üçüncü taraf yazılım güncellemelerini (politika Yaması ayarları) içeren cihazlar için geçerlidir.",
-      "holdNote": "Yüzüğün otomatik onaylama bekletme özelliğinden önceden doldurulmuştur. Kaydedildikten sonra bu bekletme bağımsızdır ve artık onu takip etmez."
+      "policyNote": "Yalnızca yapılandırma politikası üçüncü taraf yazılım güncellemelerini içeren cihazlar için geçerlidir (politikanın Yama ayarları).",
+      "holdNote": "Halkanın otomatik onay bekletme süresinden önceden doldurulmuştur. Kaydedildikten sonra bu bekletme süresi bağımsızdır ve artık onu takip etmez."
     },
     "usage": {
-      "messageOne": "Bu zil sesi {{count}} cihazı için geçerlidir. Değişiklikler bir sonraki check-in işleminde geçerli olacaktır.",
-      "messageMany": "Bu zil sesi {{count}} cihazlar için geçerlidir. Değişiklikler bir sonraki check-in işleminde geçerli olacaktır."
+      "messageOne": "Bu halka {{count}} cihaz için geçerlidir. Değişiklikler cihazın bir sonraki bağlantısında geçerli olur.",
+      "messageMany": "Bu halka {{count}} cihaz için geçerlidir. Değişiklikler cihazların bir sonraki bağlantısında geçerli olur."
     },
     "actions": {
       "addOverride": "Geçersiz kılma ekle",
       "removeOverride": "Geçersiz kılmayı kaldır",
       "cancel": "İptal",
       "saving": "Kaydediliyor...",
-      "saveRing": "Zil Sesini Kaydet"
+      "saveRing": "Halkayı Kaydet"
     },
     "outcomeSwitches": {
       "holdFailing": {
@@ -798,11 +798,11 @@
   "updateRingList": {
     "title": "Güncelleme halkaları",
     "searchPlaceholder": "Halka ara...",
-    "empty": "Güncelleme zil sesi bulunamadı.",
-    "none": "Hiçbiri",
+    "empty": "Güncelleme halkası bulunamadı.",
+    "none": "Yok",
     "days": "{{count}} gün",
-    "editRing": "Düzenle {{name}}",
-    "deleteRing": "Sil {{name}}",
+    "editRing": "{{name}} halkasını düzenle",
+    "deleteRing": "{{name}} halkasını sil",
     "table": {
       "order": "Sıra",
       "ring": "Halka",
@@ -827,8 +827,8 @@
     "heldIndefinitelyFailed": "Süresiz bekletilen yamaların sayısı yüklenemedi."
   },
   "ringAppRules": {
-    "applicationRules": "Başvuru Kuralları",
-    "blockSpecificApplicationsFromAutomatedPatchingOr": "Belirli uygulamaların otomatik yama uygulanmasını engelleyin veya bunları maksimum sürüme sabitleyin.",
+    "applicationRules": "Uygulama Kuralları",
+    "blockSpecificApplicationsFromAutomatedPatchingOr": "Belirli uygulamalara otomatik yama uygulanmasını engelleyin veya bunları bir maksimum sürüme sabitleyin.",
     "blocked": "Engellendi",
     "pinned": "Sabitlendi",
     "maxVersion": "Maksimum sürüm",
@@ -837,7 +837,7 @@
     "searchCatalogAndDetectedApplications": "Katalogda ve algılanan uygulamalarda arama yapın...",
     "searching": "Aranıyor...",
     "catalog": "katalog",
-    "couldnTLoadApplicationsYouCanStill": "Uygulamalar yüklenemedi — hâlâ aşağıdaki paket kimliğine göre ekleyebilirsiniz.",
+    "couldnTLoadApplicationsYouCanStill": "Uygulamalar yüklenemedi — yine de aşağıda paket kimliğiyle ekleyebilirsiniz.",
     "noMatches": "Eşleşme yok.",
     "orEnterAPackageIDManually": "Veya manuel olarak bir paket kimliği girin",
     "removeRuleFor": "{{application}} kuralını kaldır",
@@ -867,13 +867,13 @@
       "immediate": "Hemen otomatik onaylanır",
       "needsDate": "Bekletiliyor — {{count}} günlük pencereyi başlatacak yayın tarihi yok",
       "autoApproves": "{{date}} tarihinde otomatik onaylanır",
-      "hold_one": "{{count}} gün erteleme",
-      "hold_other": "{{count}} gün erteleme"
+      "hold_one": "{{count}} gün bekletme",
+      "hold_other": "{{count}} gün bekletme"
     }
   },
   "vendorUpdates": {
     "description": "Her üreticinin kendi güncelleme aracı, bir Yapılandırma Politikası ile zamanlanmış şekilde çalışır durumda tutulur. Böyle bir politikanın ulaşmadığı cihazlar Yönetilmiyor olarak görünür.",
-    "retry": "Tekrar dene",
+    "retry": "Yeniden dene",
     "empty": "Bu filtreyle eşleşen cihaz yok.",
     "state": {
       "upToDate": "Güncel",
@@ -919,10 +919,10 @@
     "confirm": {
       "reinstall_one": "{{apps}}, {{count}} cihazda yeniden yüklensin mi?",
       "reinstall_other": "{{apps}}, {{count}} cihazda yeniden yüklensin mi?",
-      "recheck_one": "{{apps}}, {{count}} cihazda yeniden denetlensin mi?",
-      "recheck_other": "{{apps}}, {{count}} cihazda yeniden denetlensin mi?",
-      "dismiss_one": "{{count}} cihazdaki {{apps}} uyarısı yoksayılsın mı?",
-      "dismiss_other": "{{count}} cihazdaki {{apps}} uyarıları yoksayılsın mı?",
+      "recheck_one": "{{apps}}, {{count}} cihazda yeniden kontrol edilsin mi?",
+      "recheck_other": "{{apps}}, {{count}} cihazda yeniden kontrol edilsin mi?",
+      "dismiss_one": "{{count}} cihazdaki {{apps}} uyarısı yok sayılsın mı?",
+      "dismiss_other": "{{count}} cihazdaki {{apps}} uyarıları yok sayılsın mı?",
       "reinstallNote": "Her cihaz, güncellemeden önceki sürümünü geri alır. Uygulama arka planda yüklenir; çevrimdışı bir cihazda, cihaz yeniden çevrimiçi olduğunda.",
       "choose": "Seçilen bir cihazda birden fazla uygulama eksik. Uygulamaları seçin:",
       "chooseFirst": "En az bir uygulama seçin.",
@@ -940,12 +940,12 @@
     "result": {
       "reinstall_one": "Yeniden yükleme {{count}} cihazda sıraya alındı. Cihaz sonucu bildirecek.",
       "reinstall_other": "Yeniden yükleme {{count}} cihazda sıraya alındı. Cihazlar sonuçları bildirecek.",
-      "recheck_one": "Yeniden denetleme {{count}} cihazda sıraya alındı. Cihaz sonucu bildirecek.",
-      "recheck_other": "Yeniden denetleme {{count}} cihazda sıraya alındı. Cihazlar sonuçları bildirecek.",
-      "dismiss_one": "{{count}} cihazda yoksayıldı.",
-      "dismiss_other": "{{count}} cihazda yoksayıldı.",
+      "recheck_one": "Yeniden kontrol {{count}} cihazda sıraya alındı. Cihaz sonucu bildirecek.",
+      "recheck_other": "Yeniden kontrol {{count}} cihazda sıraya alındı. Cihazlar sonuçları bildirecek.",
+      "dismiss_one": "{{count}} cihazda yok sayıldı.",
+      "dismiss_other": "{{count}} cihazda yok sayıldı.",
       "failed": "Şunlarda yapılmadı: {{names}}",
-      "unknown": "Bunlar için yanıt gelmedi. İşlem zaten yapılmış olabilir, bu nedenle hiçbir şey yeniden gönderilmedi. Önce cihazları denetleyin:",
+      "unknown": "Bunlar için yanıt gelmedi. İşlem zaten yapılmış olabilir, bu nedenle hiçbir şey yeniden gönderilmedi. Önce cihazları kontrol edin:",
       "busy": "Son işlem hâlâ gönderiliyor. Bitmesini bekleyin.",
       "left_one": "Eksik uygulamalarla ilgili {{count}} işlem başarısız oldu veya yanıt alamadı. Hangi uygulamaların hâlâ eksik olduğunu görmek için “{{tab}}” sekmesini açın.",
       "left_other": "Eksik uygulamalarla ilgili {{count}} işlem başarısız oldu veya yanıt alamadı. Hangi uygulamaların hâlâ eksik olduğunu görmek için “{{tab}}” sekmesini açın."
@@ -955,31 +955,31 @@
     "title": "{{name}}, {{failedVersion}} sürümüne güncellemeden sonra eksik (önceki sürüm {{fromVersion}}).",
     "titleNoPrevious": "{{name}}, {{failedVersion}} sürümüne güncellemeden sonra eksik.",
     "restoreFailed": "Breeze {{fromVersion}} sürümünü geri yüklemeyi denedi ve başaramadı.",
-    "loadFailed": "Bu cihazda eksik uygulamalar denetlenemedi.",
+    "loadFailed": "Bu cihazda eksik uygulamalar kontrol edilemedi.",
     "actions": {
       "reinstall": "{{fromVersion}} sürümünü yeniden yükle",
       "latest": "En son sürümü yükle",
-      "recheck": "Yeniden denetle",
-      "dismiss": "Yoksay"
+      "recheck": "Yeniden kontrol et",
+      "dismiss": "Yok say"
     },
     "dismissConfirm": {
-      "title": "Bu uyarı yoksayılsın mı?",
+      "title": "Bu uyarı yok sayılsın mı?",
       "message": "Uygulamanın kaldırılması amaçlanmıştı."
     },
     "toasts": {
       "repairQueued": "Yeniden yükleme sıraya alındı. Cihaz sonucu bildirecek.",
       "latestQueued": "En son sürüm sıraya alındı. Cihaz sonucu bildirecek.",
-      "recheckQueued": "Yeniden denetleme sıraya alındı. Cihaz sonucu bildirecek.",
-      "dismissed": "Yoksayıldı."
+      "recheckQueued": "Yeniden kontrol sıraya alındı. Cihaz sonucu bildirecek.",
+      "dismissed": "Yok sayıldı."
     },
     "errors": {
       "agentTooOld": "Buradan onarmak için bu cihazdaki Breeze aracısını güncelleyin.",
-      "mfaRequired": "Yeniden yükleme veya yeniden denetleme, iki adımlı doğrulamayla açılmış bir oturum gerektirir. İkinci faktörünüzle yeniden oturum açın.",
+      "mfaRequired": "Yeniden yükleme veya yeniden kontrol, iki faktörlü kimlik doğrulamayla açılmış bir oturum gerektirir. İkinci faktörünüzle yeniden oturum açın.",
       "notOpen": "Bu uyarı zaten kapatıldı.",
       "previousVersionUnknown": "Cihazın güncellemeden önceki sürümü bilinmiyor. Bunun yerine en son sürümü yükleyin.",
       "failed": "İşlem başarısız oldu. Yeniden deneyin.",
-      "unknown": "Yanıt gelmedi; işlem zaten yapılmış olabilir. Yeniden denemeden önce cihazı denetleyin.",
-      "alreadyQueued": "Bu uygulamanın önceki yeniden yükleme veya yeniden denetleme işlemi cihazda henüz bitmedi. Sonucu bekleyin.",
+      "unknown": "Yanıt gelmedi; işlem zaten yapılmış olabilir. Yeniden denemeden önce cihazı kontrol edin.",
+      "alreadyQueued": "Bu uygulamanın önceki yeniden yükleme veya yeniden kontrol işlemi cihazda henüz bitmedi. Sonucu bekleyin.",
       "notSent": "Oturumunuz şu anda yenilenemediği için gönderilmedi. Oturumunuz hâlâ açık: Biraz sonra yeniden deneyin."
     },
     "refreshFailed": "Bu liste yenilenemedi. Gösterilenler güncel olmayabilir."
@@ -1027,7 +1027,7 @@
       "held": "{{packageId}} {{version}} bekletiliyor"
     },
     "errors": {
-      "mfaRequired": "Bir sürümü bekletmek veya serbest bırakmak, iki adımlı doğrulamayla açılmış bir oturum gerektirir. İkinci faktörünüzle yeniden oturum açın.",
+      "mfaRequired": "Bir sürümü bekletmek veya serbest bırakmak, iki faktörlü kimlik doğrulamayla açılmış bir oturum gerektirir. İkinci faktörünüzle yeniden oturum açın.",
       "releaseFailed": "Sürüm serbest bırakılamadı",
       "holdFailed": "Sürüm bekletilemedi"
     },
@@ -1047,7 +1047,7 @@
     "releaseRow": "{{packageId}} {{version}} sürümünü serbest bırak",
     "type": {
       "auto": "Otomatik",
-      "manual": "Elle",
+      "manual": "Manuel",
       "advisory": "Breeze bildirimi"
     }
   },

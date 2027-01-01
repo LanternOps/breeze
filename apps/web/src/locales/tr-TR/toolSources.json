@@ -146,7 +146,7 @@
     "test": "Test et",
     "tier1": "Seviye 1 — Okuma",
     "tier2": "Seviye 2 — Eylem ve kayıt (politikaya göre onay)",
-    "tier3": "Seviye 3 — Önce sorar"
+    "tier3": "Düzey 3 — Önce sorar"
   },
   "test": {
     "title": "{{tool}} test et",

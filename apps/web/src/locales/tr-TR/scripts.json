@@ -59,7 +59,7 @@
         "everyHour": "Her saat",
         "dailyNine": "Her gün 09.00",
         "weekdaysNine": "Hafta içi sabah 9'da",
-        "weeklySunday": "Haftalık Pazar"
+        "weeklySunday": "Her hafta Pazar"
       }
     },
     "alertWorkflow": {
@@ -70,16 +70,16 @@
     "validation": {
       "valueRequired": "Değer gerekli",
       "nameRequired": "İş adı gereklidir",
-      "actionRequired": "En az bir işlem gerekli",
+      "actionRequired": "En az bir eylem gerekli",
       "failureChannelRequired": "“Durdur ve Bildir” için bir kanal gerekir. Bir kanal seçin veya yukarıdan başka bir seçenek belirleyin."
     },
     "triggerTypes": {
       "schedule": {
-        "label": "Program",
-        "description": "Bir cron planına göre çalıştır"
+        "label": "Zamanlama",
+        "description": "Bir cron zamanlamasına göre çalıştır"
       },
       "event": {
-        "label": "Etkinlik",
+        "label": "Olay",
         "description": "Bir olay meydana geldiğinde çalıştır"
       },
       "webhook": {
@@ -87,7 +87,7 @@
         "description": "HTTP web kancası aracılığıyla çalıştır"
       },
       "manual": {
-        "label": "Kılavuz",
+        "label": "Manuel",
         "description": "Yalnızca manuel olarak çalıştır"
       }
     },
@@ -96,15 +96,15 @@
       "deviceOffline": "Cihaz Çevrimdışı",
       "deviceEnrolled": "Cihaz kaydedildi",
       "alertTriggered": "Uyarı Tetiklendi",
-      "alertResolved": "Uyarı Çözümlendi",
+      "alertResolved": "Uyarı Çözüldü",
       "scriptCompleted": "Betik Tamamlandı",
       "scriptFailed": "Betik Başarısız",
       "policyViolation": "Politika İhlali",
-      "huntressIncidentCreated": "Huntress Olay Oluşturuldu",
-      "huntressIncidentUpdated": "Huntress Olay Güncellendi",
-      "huntressAgentOffline": "Huntress Aracı Çevrimdışı",
+      "huntressIncidentCreated": "Huntress Güvenlik Olayı Oluşturuldu",
+      "huntressIncidentUpdated": "Huntress Güvenlik Olayı Güncellendi",
+      "huntressAgentOffline": "Huntress Aracısı Çevrimdışı",
       "sentinelOneThreatDetected": "SentinelOne Tehdidi Algılandı",
-      "sentinelOneDeviceIsolated": "SentinelOne Cihazı İzole Edildi",
+      "sentinelOneDeviceIsolated": "SentinelOne Cihazı Yalıtıldı",
       "sentinelOneThreatActionCompleted": "SentinelOne Tehdit Eylemi Tamamlandı"
     },
     "conditionTypes": {
@@ -113,17 +113,17 @@
       "tag": "Etiket"
     },
     "operators": {
-      "is": "",
-      "isNot": "Değil",
+      "is": "Şudur",
+      "isNot": "Şu değildir",
       "contains": "İçerir",
-      "doesNotContain": "içermez"
+      "doesNotContain": "İçermez"
     },
     "actionTypes": {
       "runScript": "Betiği Çalıştır",
       "sendNotification": "Bildirim Gönder",
       "createAlert": "Uyarı Oluştur",
       "executeCommand": "Komutu Çalıştır",
-      "deploySoftware": "Yazılımı Dağıtın",
+      "deploySoftware": "Yazılım Dağıt",
       "aiTriage": "Yapay Zeka Triyajı"
     },
     "severity": {
@@ -136,19 +136,19 @@
     "failure": {
       "stop": {
         "label": "Çalıştırmayı Durdur",
-        "description": "Bir işlem bir cihazda başlatılamazsa kalan işlemler o cihazda çalışmaz."
+        "description": "Bir eylem bir cihazda başlatılamazsa kalan eylemler o cihazda çalışmaz."
       },
       "continue": {
         "label": "Devam et",
-        "description": "Bir işlem bir cihazda başlatılamazsa kalan işlemler o cihazda yine de çalışır."
+        "description": "Bir eylem bir cihazda başlatılamazsa kalan eylemler o cihazda yine de çalışır."
       },
       "notify": {
         "label": "Durdur ve Bildir",
-        "description": "Bir işlem bir cihazda başlatılamazsa kalan işlemler o cihazda çalışmaz ve aşağıdaki kanala haber verilir.",
+        "description": "Bir eylem bir cihazda başlatılamazsa kalan eylemler o cihazda çalışmaz ve aşağıdaki kanala haber verilir.",
         "alsoNotified": "Ayrıca bildirim gönderilenler:",
         "removeChannel": "{{name}} kanalına bildirimi durdur"
       },
-      "meaning": "Yalnızca başlatılamayan veya gönderilemeyen bir işlem başarısız sayılır; çevrimdışı cihaz (Atla seçiliyken), bakım penceresi, desteklenmeyen sistem veya zaten güncel sürüm nedeniyle atlanan bir işlem sayılmaz ve bir işlemin sonrasında cihazda yaptıkları hiçbir şeyi durdurmaz, kimseye bildirim göndermez. Çevrimdışı bir cihaz Atla seçeneğiyle dışarıda bırakıldığında, kalan işlemler o cihazda yalnızca Devam et seçiliyken çalışır."
+      "meaning": "Yalnızca başlatılamayan veya gönderilemeyen bir eylem başarısız sayılır; çevrimdışı cihaz (Atla seçiliyken), bakım penceresi, desteklenmeyen sistem veya zaten güncel sürüm nedeniyle atlanan bir eylem sayılmaz ve bir eylemin sonrasında cihazda yaptıkları hiçbir şeyi durdurmaz, kimseye bildirim göndermez. Çevrimdışı bir cihaz Atla seçeneğiyle dışarıda bırakıldığında, kalan eylemler o cihazda yalnızca Devam et seçiliyken çalışır."
     },
     "actions": {
       "saveAutomation": "İşi kaydet",
@@ -160,27 +160,27 @@
     "scope": {
       "title": "Kapsam",
       "allOrganizations": "Tüm kuruluşlar",
-      "partnerWide": "(iş ortağı genelinde iş)",
+      "partnerWide": "(iş ortağı çapında iş)",
       "organizationOnly": "Yalnızca bu kuruluş",
       "orgUnset": "Kaydetmeden önce bu işin ait olduğu kuruluşu seçin."
     },
     "fields": {
       "name": "İş adı",
       "cronExpression": "Cron İfadesi",
-      "eventType": "Etkinlik Türü",
+      "eventType": "Olay Türü",
       "webhookUrl": "Web kancası URL'si",
-      "webhookSecret": "Webhook Sırrı (isteğe bağlı)",
-      "mode": "Modu",
+      "webhookSecret": "Web Kancası Gizli Anahtarı (isteğe bağlı)",
+      "mode": "Mod",
       "script": "Betik",
       "runAs": "Farklı Çalıştır",
       "notificationChannel": "Bildirim Kanalı",
-      "severity": "Önem",
+      "severity": "Önem derecesi",
       "message": "Mesaj",
       "command": "Komut",
       "whenOffline": "Cihaz çevrimdışıysa",
       "software": "Yazılım",
       "scheduleTimezone": "Saat dilimi",
-      "failureNotificationChannel": "Arıza Bildirim Kanalı",
+      "failureNotificationChannel": "Başarısızlık Bildirim Kanalı",
       "actionType": "Eylem türü"
     },
     "options": {
@@ -190,7 +190,7 @@
       }
     },
     "hints": {
-      "whenOffline": "Kuyruğa alınan iş cihazı bekler ve bir sonraki bağlantısında çalışır ya da 7 gün sonra sona erer. Atla cihazı dışarıda bırakır: adım başarısız değil, atlandı olarak kaydedilir. Çalıştırmayı Durdur veya Durdur ve Bildir seçiliyken sonraki işlemler de bu cihazda atlanır; Devam et seçiliyken yine de çalışır."
+      "whenOffline": "Kuyruğa alınan iş cihazı bekler ve bir sonraki bağlantısında çalışır ya da 7 gün sonra sona erer. Atla cihazı dışarıda bırakır: adım başarısız değil, atlandı olarak kaydedilir. Çalıştırmayı Durdur veya Durdur ve Bildir seçiliyken sonraki eylemler de bu cihazda atlanır; Devam et seçiliyken yine de çalışır."
     },
     "placeholders": {
       "name": "Günlük bakım kontrolü",
@@ -208,10 +208,10 @@
       "deviceTargetingDescription": "Bu otomasyonun hangi cihazlara uygulanacağını filtreleyin",
       "actions": "Eylemler",
       "actionsDescription": "Bu otomasyon çalıştırıldığında ne olacağını tanımlayın",
-      "onFailure": "Başarısızlık Davranışı Üzerine"
+      "onFailure": "Başarısızlık Durumunda Davranış"
     },
     "webhook": {
-      "generatedAfterSaving": "Kaydedildikten sonra bir webhook URL'si oluşturulacaktır.",
+      "generatedAfterSaving": "Kaydedildikten sonra bir web kancası URL'si oluşturulacaktır.",
       "postHint": "Otomasyonu tetiklemek için bu URL'ye bir POST isteği gönderin"
     },
     "manual": {
@@ -227,7 +227,7 @@
     "empty": {
       "noActions": "Tanımlanmış eylem yok. Bir tane oluşturmak için \"Eylem Ekle\"yi tıklayın."
     },
-    "partnerTargetBlocked": "Bu ortak geneli otomasyon belirli cihazları veya bir kuruluşun cihaz gruplarını hedefliyor; bu desteklenmez. Kaydetmeden önce bunları kaldırın ya da hedefi Tüm Cihazlar, ortağın cihaz grupları veya Gelişmiş Filtre olarak değiştirin.",
+    "partnerTargetBlocked": "Bu iş ortağı çapındaki otomasyon belirli cihazları veya bir kuruluşun cihaz gruplarını hedefliyor; bu desteklenmez. Kaydetmeden önce bunları kaldırın ya da hedefi Tüm Cihazlar, iş ortağının cihaz grupları veya Gelişmiş Filtre olarak değiştirin.",
     "groupsTargetEmpty": "Kaydetmeden önce en az bir cihaz grubu seçin ya da hedefi Tüm Cihazlar veya Gelişmiş Filtre olarak değiştirin.",
     "channels": {
       "loadFailed": "Bildirim kanalları yüklenemedi.",
@@ -246,9 +246,9 @@
     "elevated": "Yükseltilmiş yetkiler",
     "relativeTime": {
       "justNow": "Az önce",
-      "minutesAgo": "{{count}}m önce",
-      "hoursAgo": "{{count}}h önce",
-      "daysAgo": "{{count}}d önce"
+      "minutesAgo": "{{count}} dk önce",
+      "hoursAgo": "{{count}} sa önce",
+      "daysAgo": "{{count}} gün önce"
     },
     "title": "İşler",
     "summary": "{{total}} işten {{shown}} tanesi",
@@ -262,10 +262,10 @@
       "notHere": "Bu liste aynı anda yalnızca bir duruma göre filtrelenebilir."
     },
     "trigger": {
-      "schedule": "Program",
-      "event": "Etkinlik",
+      "schedule": "Zamanlama",
+      "event": "Olay",
       "webhook": "Web kancası",
-      "manual": "Kılavuz"
+      "manual": "Manuel"
     },
     "headers": {
       "trigger": "Tetikleyici",
@@ -283,7 +283,7 @@
       "emptySoFar": "Şu ana kadar okunan {{read}} işte eşleşme yok. Kalanı hâlâ okunuyor.",
       "emptyPart": "Okunan {{read}} işte eşleşme yok. Diğerlerinde olabilir."
     },
-    "partnerWideTitle": "İş ortağı genelinde iş: her kuruluş için geçerlidir",
+    "partnerWideTitle": "İş ortağı çapında iş: her kuruluş için geçerlidir",
     "partnerWideLocked": "Bu iş her kuruluş için geçerlidir. Yalnızca hepsine erişimi olan bir kişi onu değiştirebilir veya çalıştırabilir.",
     "allOrgs": "İş ortağı çapında",
     "managedByAgent": "Yapay zeka aracısı tarafından yönetiliyor",
@@ -305,18 +305,18 @@
   "automationRunHistory": {
     "relativeTime": {
       "justNow": "Az önce",
-      "minutesAgo": "{{count}}m önce",
-      "hoursAgo": "{{count}}h önce",
-      "daysAgo": "{{count}}d önce"
+      "minutesAgo": "{{count}} dk önce",
+      "hoursAgo": "{{count}} sa önce",
+      "daysAgo": "{{count}} gün önce"
     },
-    "deviceCount": "{{count}} cihazlar",
+    "deviceCount": "{{count}} cihaz",
     "resultCount": {
-      "passed": "{{count}} geçti",
+      "passed": "{{count}} başarılı",
       "failed": "{{count}} başarısız oldu",
       "skipped": "{{count}} atlandı",
       "cancelled": "{{count}} iptal edildi"
     },
-    "duration": "Süre: {{duration}}\n__BREEZE_TOKEN_1__ cihazdan ",
+    "duration": "Süre: {{duration}}",
     "progress": {
       "finished": "{{total}} cihazın {{finished}} tanesi tamamlandı"
     },
@@ -332,7 +332,7 @@
       "cancelRun": "Çalıştırmayı iptal et",
       "partnerScopeTooltip": "Bu çalıştırma, iş ortağı hesabınızdaki tüm kuruluşlar için geçerlidir. İptal etmesi için tam yetkili bir iş ortağı yöneticisinden isteyin veya bunun yerine kendi cihazlarınızdaki tek tek çalıştırmaları durdurun.",
       "confirmCancelRunTitle": "Bu çalıştırma iptal edilsin mi?",
-      "confirmCancelRunMessage": "Breeze, bu çalıştırmanın hâlâ beklediği her komut dosyası çalıştırmasını durduracak. Zaten devam etmekte olan işlemler durdurulmadan önce tamamlanabilir.",
+      "confirmCancelRunMessage": "Breeze, bu çalıştırmanın hâlâ beklediği tüm betik çalıştırmalarını durduracak. Zaten devam etmekte olan işlemler durdurulmadan önce tamamlanabilir.",
       "uncancellableActions_one": "{{count}} eylem durdurulamadı ve kendi başına çalışmaya devam ediyor olabilir.",
       "uncancellableActions_other": "{{count}} eylem durdurulamadı ve kendi başına çalışmaya devam ediyor olabilir.",
       "cancelRunSuccess_one": "İptal edildi — {{count}} çalıştırma durduruldu.",
@@ -362,19 +362,19 @@
     },
     "empty": "Çalıştırma geçmişi yok.",
     "triggeredBy": {
-      "scheduled": "Planlandı",
-      "event": "Olay Tetiklendi",
+      "scheduled": "Zamanlanmış",
+      "event": "Olayla Tetiklendi",
       "webhook": "Web kancası",
       "manual": "Manuel",
-      "api": "API Ara"
+      "api": "API Çağrısı"
     },
     "scriptOutput": {
-      "show_one": "Komut çıktısını göster",
+      "show_one": "Betik çıktısını göster",
       "show_other": "Betik çıktısını göster ({{count}})",
       "hide_one": "Betik çıktısını gizle",
       "hide_other": "Betik çıktısını gizle ({{count}})",
       "exitCode": "Çıkış kodu {{code}}",
-      "empty": "Çıkış yok",
+      "empty": "Çıktı yok",
       "stderr": "stderr",
       "untitled": "Betik",
       "awaiting": "Aracının rapor vermesi bekleniyor…",
@@ -411,7 +411,7 @@
       "schedule": "Zamanlama, {{when}}",
       "scheduleBare": "Zamanlama",
       "event": "Olay",
-      "webhook": "Webhook",
+      "webhook": "Web kancası",
       "manual": "Manuel",
       "unknown": "Bilinmeyen tetikleyici",
       "eventType": {
@@ -423,7 +423,7 @@
       }
     },
     "counters": "Son 7 günde {{covered}} olay karşılandı, {{dropped}} olay düşürüldü",
-    "countersUnavailable": "Atılan olay sayıları şu anda kullanılamıyor.",
+    "countersUnavailable": "Düşürülen olay sayıları şu anda kullanılamıyor.",
     "rateLimitWarning": "Son bir günde hız sınırı nedeniyle olaylar düşürüldü",
     "rateLimitNote": "Olay tetikleyicileri hız sınırına tabidir. Sınırı aşan olaylar düşürülür ve çalıştırma geçmişinde sayılır."
   },
@@ -446,7 +446,7 @@
       "failed": "Bu bağlantıdaki iş okunamadı."
     },
     "title": "İşler",
-    "description": "Zamanlanmış, isteğe bağlı, webhook ve olay tabanlı işler.",
+    "description": "Zamanlanmış, isteğe bağlı, web kancası ve olay tabanlı işler.",
     "actions": {
       "new": "Yeni iş"
     },
@@ -459,7 +459,7 @@
       "all": "Tümü",
       "scheduled": "Zamanlanmış",
       "on-demand": "İsteğe bağlı",
-      "webhooks": "Webhook'lar",
+      "webhooks": "Web kancaları",
       "event-rules": "Uyarı iş akışları"
     },
     "run": {
@@ -481,13 +481,13 @@
   "executionDetails": {
     "output": {
       "emptyMarker": "(boş)",
-      "noOutput": "Çıkış yok",
+      "noOutput": "Çıktı yok",
       "loading": "Çıktı yükleniyor…",
       "loadFailed": "Çıktı yüklenemedi.",
       "waiting": "Bu çalıştırma henüz bitmedi. Bittiğinde çıktısı burada görünür.",
       "purged": "Çıktı saklama süresi sonrasında kaldırıldı ({{date}})",
-      "title": "Çıkış",
-      "stdout": "Standart Çıkış (stdout)",
+      "title": "Çıktı",
+      "stdout": "Standart Çıktı (stdout)",
       "stderr": "Standart Hata (stderr)"
     },
     "customFields": {
@@ -496,8 +496,8 @@
       "rejected": "Reddedilen",
       "none": "Yok",
       "reasons": {
-        "unknown_field": "Eşleşen alan tanımı yok",
-        "not_script_writable": "Alan betikle yazılabilir değil",
+        "unknown_field": "Bu anahtara sahip bir özel alan yok — yazımı Ayarlar → Özel Alanlar bölümündeki alan anahtarıyla karşılaştırın",
+        "not_script_writable": "Alana betikler yazamaz — Ayarlar → Özel Alanlar bölümünde \"Betiklerin bu alana yazmasına izin ver\" seçeneğini açın",
         "not_applicable_to_device": "Alan bu cihaz türü için geçerli değil",
         "device_not_found": "Cihaz bulunamadı",
         "invalid_type": "Değer yanlış türde",
@@ -519,7 +519,7 @@
     },
     "actions": {
       "copyToClipboard": "Panoya kopyala",
-      "runAgain": "Tekrar çalıştır"
+      "runAgain": "Yeniden çalıştır"
     },
     "title": "Çalıştırma Ayrıntıları",
     "partial": "Bu çalıştırmanın bazı ayrıntıları yüklenemedi.",
@@ -530,7 +530,7 @@
       "timeout": "Betik çalıştırma zaman aşımına uğradı",
       "pending": "Betik çalıştırılmayı bekliyor",
       "queued": "Betik cihaza gönderilmek üzere sırada",
-      "queuedAwaitingPickup": "Henüz etkin bir aracı oturumu bunu almadı. Betik, cihazın aracıyı bir sonraki bağlantısında teslim edilir.",
+      "queuedAwaitingPickup": "Henüz etkin bir aracı oturumu bunu almadı. Betik, cihazın aracısı bir sonraki kez bağlandığında teslim edilir.",
       "deviceOffline": "Cihaz çevrimdışı. Betik, cihaz yeniden bağlandığında teslim edilir.",
       "notPickedUp": "Cihaz bu çalıştırmayı zamanında almadı.",
       "cancelling": "Durdurma istendi — cihazdan onay bekleniyor.",
@@ -561,7 +561,7 @@
       "timeoutCancelTooLate": "Zaman aşımına uğradı — durdurma isteğiniz çok geç geldi",
       "cancelFailed": "Durdurma başarısız — cihaz işlemi durduramadı",
       "queuedOffline": "Sırada — cihaz çevrimdışı",
-      "queuedAwaitingPickup": "Kuyrukta — cihazın almasını bekliyor"
+      "queuedAwaitingPickup": "Sırada — cihazın almasını bekliyor"
     }
   },
   "executionHistory": {
@@ -593,7 +593,7 @@
       "timeoutCancelTooLate": "Zaman aşımına uğradı — durdurma isteğiniz çok geç geldi",
       "cancelFailed": "Durdurma başarısız — cihaz işlemi durduramadı",
       "queuedOffline": "Sırada — cihaz çevrimdışı",
-      "queuedAwaitingPickup": "Kuyrukta — alınmayı bekliyor"
+      "queuedAwaitingPickup": "Sırada — alınmayı bekliyor"
     },
     "headers": {
       "script": "Betik",
@@ -607,7 +607,7 @@
     "noneYet": "Bu betik henüz çalıştırılmadı.",
     "object": "betik çalıştırmaları",
     "requested": "İstendi: {{time}}",
-    "expires": "Sona erme: {{when}}",
+    "expires": "Bitiş: {{when}}",
     "pageOnly": {
       "note": "Arama, dönem, sıralama ve “Durduruluyor” yalnızca bu sayfadaki {{count}} çalıştırmaya bakar: {{shown}} gösteriliyor. Diğer durumlar tüm çalıştırmalarda aranır.",
       "empty": "Bu sayfada eşleşen çalıştırma yok. Diğer sayfalarda olabilir."
@@ -617,7 +617,7 @@
       "stop": "Durdur",
       "forceStop": "Hemen durdur",
       "confirmStopTitle": "Bu çalıştırma durdurulsun mu?",
-      "confirmStopOnDevice": "{{script}} işlemini {{device}} cihazında durdurmak üzeresiniz.",
+      "confirmStopOnDevice": "{{script}} betiğini {{device}} cihazında durdurmak üzeresiniz.",
       "stopRules": "Cihazın henüz almadığı bir çalıştırma çalıştırılmaz. Aksi halde Breeze cihazdan onu durdurmasını ister; bu birkaç saniye sürebilir. Çevrimdışı bir cihaza istek, 2 saat içinde yeniden çevrimiçi olursa iletilir. “Hemen durdur” bekleme süresini atlar: cihaz, isteği alır almaz işlemi sonlandırır."
     },
     "errors": {
@@ -628,7 +628,7 @@
       "action": "Çalıştırmaları durdur",
       "title_one": "{{count}} çalıştırma durdurulsun mu?",
       "title_other": "{{count}} çalıştırma durdurulsun mu?",
-      "message": "{{script}} işlemini bu cihazlarda durdurmak üzeresiniz.",
+      "message": "{{script}} betiğini bu cihazlarda durdurmak üzeresiniz.",
       "messageOnDevice": "Bu betikleri {{device}} cihazında durdurmak üzeresiniz.",
       "states": "Çalışan: {{running}}. Cihazı bekleyen: {{waiting}}. Cihaz çevrimdışı: {{offline}}.",
       "hasEnded": "Bu çalıştırma sona erdi.",
@@ -636,18 +636,18 @@
       "resultOnDevice": "{{device}} cihazındaki çalıştırmalar durduruluyor: {{result}}",
       "asked_one": "{{count}} çalıştırma için durdurma istendi.",
       "asked_other": "{{count}} çalıştırma için durdurma istendi.",
-      "stopped_one": "{{count}} yürütme durduruldu.",
-      "stopped_other": "{{count}} yürütme durduruldu.",
-      "alreadyStopping_one": "{{count}} yürütme zaten durduruluyordu.",
-      "alreadyStopping_other": "{{count}} yürütme zaten durduruluyordu.",
-      "ended_one": "{{count}} yürütme zaten sona ermişti.",
-      "ended_other": "{{count}} yürütme zaten sona ermişti.",
-      "unconfirmed_one": "{{count}} yürütmenin durduğu doğrulanmadı.",
-      "unconfirmed_other": "{{count}} yürütmenin durduğu doğrulanmadı.",
-      "failed_one": "{{count}} yürütme durdurulamadı: {{reason}}",
-      "failed_other": "{{count}} yürütme durdurulamadı: {{reason}}",
-      "noAnswer_one": "{{count}} yürütme için yanıt gelmedi: durdurma istenmiş olabilir. Durumunu kontrol edin.",
-      "noAnswer_other": "{{count}} yürütme için yanıt gelmedi: durdurma istenmiş olabilir. Durumlarını kontrol edin."
+      "stopped_one": "{{count}} çalıştırma durduruldu.",
+      "stopped_other": "{{count}} çalıştırma durduruldu.",
+      "alreadyStopping_one": "{{count}} çalıştırma zaten durduruluyordu.",
+      "alreadyStopping_other": "{{count}} çalıştırma zaten durduruluyordu.",
+      "ended_one": "{{count}} çalıştırma zaten sona ermişti.",
+      "ended_other": "{{count}} çalıştırma zaten sona ermişti.",
+      "unconfirmed_one": "{{count}} çalıştırmanın durduğu doğrulanmadı.",
+      "unconfirmed_other": "{{count}} çalıştırmanın durduğu doğrulanmadı.",
+      "failed_one": "{{count}} çalıştırma durdurulamadı: {{reason}}",
+      "failed_other": "{{count}} çalıştırma durdurulamadı: {{reason}}",
+      "noAnswer_one": "{{count}} çalıştırma için yanıt gelmedi: durdurma istenmiş olabilir. Durumunu kontrol edin.",
+      "noAnswer_other": "{{count}} çalıştırma için yanıt gelmedi: durdurma istenmiş olabilir. Durumlarını kontrol edin."
     }
   },
   "scriptAiInput": {
@@ -662,7 +662,7 @@
   },
   "scriptAiMessages": {
     "tool": {
-      "applyFailed": "Editöre başvuru yapılamadı",
+      "applyFailed": "Editöre uygulanamadı",
       "applied": "Editöre uygulandı",
       "call": "Araç çağrısı"
     },
@@ -681,9 +681,9 @@
   "scriptAiPanel": {
     "title": "Breeze AI",
     "actions": {
-      "redoTitle": "AI değişikliğini yeniden uygulayın",
+      "redoTitle": "Yapay zeka değişikliğini yeniden uygula",
       "redo": "Yinele",
-      "revertTitle": "Son AI değişikliğini geri al",
+      "revertTitle": "Son yapay zeka değişikliğini geri al",
       "revert": "Geri al",
       "dismiss": "Kapat"
     }
@@ -756,7 +756,7 @@
     "duplicateUnsaved": {
       "title": "Değişiklikleriniz olmadan çoğaltılsın mı?",
       "message": "Kopya, bu betiğin kaydedilmiş sürümünü alır. Sayfa kopyaya geçtiği için kaydedilmemiş değişiklikleriniz kaybolur.",
-      "confirm": "Vazgeç ve çoğalt"
+      "confirm": "Değişiklikleri at ve çoğalt"
     },
     "breadcrumb": {
       "scripts": "Betikler",
@@ -792,7 +792,7 @@
       "selectDevices": "Cihazları Seçin"
     },
     "actions": {
-      "selectAllOnline": "Tümünü çevrimiçi seç",
+      "selectAllOnline": "Çevrimiçi olanların tümünü seç",
       "clear": "Temizle ({{count}})",
       "advancedFilters": "Gelişmiş Filtreler",
       "executing": "Çalıştırılıyor...",
@@ -822,11 +822,11 @@
       "removedOutside_other": "Filtrelerin dışındaki {{count}} seçili cihaz seçimden kaldırıldı.",
       "tooManyConditions": "Gelişmiş Filtreler burada en fazla {{left}} koşul içerebilir. Bir filtrede en fazla {{max}} koşul olur; kalanını arama, durum ve işletim sistemi kullanır. Bazı koşulları kaldırın."
     },
-    "matchCount": "{{count}} eşleşmesi",
+    "matchCount": "{{count}} eşleşme",
     "empty": {
       "noCompatibleDevices": "Uyumlu cihaz bulunamadı. Bu betik {{os}} gerektirir.",
-      "offlineFiltered_one": "Hiçbir {{status}} cihaz eşleşmiyor. {{count}} uyumlu cihaz durum filtresi tarafından gizleniyor — dahil etmek için tüm cihazları göster.",
-      "offlineFiltered_other": "Hiçbir {{status}} cihaz eşleşmiyor. {{count}} uyumlu cihaz durum filtresi tarafından gizleniyor — dahil etmek için tüm cihazları göster.",
+      "offlineFiltered_one": "{{status}} durumunda eşleşen cihaz yok. {{count}} uyumlu cihaz durum filtresi tarafından gizleniyor — dahil etmek için tüm cihazları gösterin.",
+      "offlineFiltered_other": "{{status}} durumunda eşleşen cihaz yok. {{count}} uyumlu cihaz durum filtresi tarafından gizleniyor — dahil etmek için tüm cihazları gösterin.",
       "showAllDevices": "Tüm cihazları göster"
     },
     "leftOut": {
@@ -834,10 +834,10 @@
       "counted_one": "Yalnızca “{{status}}” durumundaki cihazlar listeleniyor. {{formatted}} cihaz daha bu betiği çalıştırabilir.",
       "counted_other": "Yalnızca “{{status}}” durumundaki cihazlar listeleniyor. {{formatted}} cihaz daha bu betiği çalıştırabilir."
     },
-    "orSeparator": "veya ",
+    "orSeparator": " veya ",
     "progress": {
-      "submitting": "{{count}} cihazlara gönderiliyor...",
-      "submitted": "{{count}} cihazlara gönderildi",
+      "submitting": "{{count}} cihaza gönderiliyor...",
+      "submitted": "{{count}} cihaza gönderildi",
       "admitted": "{{count}} cihazdan {{admitted}} tanesi kuyruğa kabul edildi",
       "submittingTarget": "Gönderiliyor"
     },
@@ -845,7 +845,7 @@
       "allAdmitted": "Seçilen tüm cihazlar kabul edildi ve kuyruğa alındı.",
       "partiallyAdmitted": "Bazı cihazlar kabul edildi ve kuyruğa alındı. Kalan hedefleri inceleyin.",
       "rejected": "Hiçbir cihaz kabul edilmedi. Aşağıdaki nedenleri inceleyin.",
-      "queued": "Kuyruğa alındı",
+      "queued": "Sırada",
       "notQueued": {
         "excluded": "Dışarıda bırakıldı",
         "suppressed": "Atlandı",
@@ -872,7 +872,7 @@
         "unknown": "Sunucu bu betiği bu cihazda çalıştırmayı reddetti",
         "device_offline": "Cihaz çevrimdışı; betik sıraya alınmadı",
         "device_pending_assignment": "Cihaz bir kuruluşa atanmayı bekliyor; betik sıraya alınmadı",
-        "maintenance_check_failed": "Sunucu bu cihazın bakım pencerelerini denetleyemedi; betik sıraya alınmadı",
+        "maintenance_check_failed": "Sunucu bu cihazın bakım pencerelerini kontrol edemedi; betik sıraya alınmadı",
         "insert_failed": "Sunucu bu betik çalıştırmasını kaydedemedi; betik sıraya alınmadı",
         "delivery_cancelled_recorded": "Cihaz artık bu betiği almaya uygun değil; çalıştırma iptal edildi",
         "requester_no_authority": "Hesabınızın bu cihazda betik çalıştırmasına izin veren bir iş ortağı veya kuruluş üyeliği yok"
@@ -880,7 +880,7 @@
     },
     "confirm": {
       "title": "Çalıştırmayı Onayla",
-      "description": "{{count}} cihaz(lar)ında {{runAs}} olarak “{{name}}” komutunu çalıştırın. Betikler sıraya alınır ve hemen çalıştırılmaya başlar.",
+      "description": "“{{name}}” betiğini {{count}} cihazda {{runAs}} olarak çalıştırın. Betikler sıraya alınır ve hemen çalışmaya başlar.",
       "descriptionOffline": "“{{name}}” betiğini {{count}} cihazda {{runAs}} olarak çalıştırın. Betikler şimdi sıraya alınır: çevrimiçi cihazlar hemen başlar, {{offline}} çevrimdışı cihaz tekrar çevrimiçi olduğunda çalışır."
     },
     "selectedCount": "{{count}} cihaz seçildi",
@@ -921,7 +921,7 @@
       "empty": "Cihaz grubu bulunamadı.",
       "tooManyGroups": "Bir çalıştırma en fazla {{max}} grubu hedefleyebilir.",
       "countingMembers": "Üyeler sayılıyor...",
-      "countFailed": "Seçilen grupların üyeleri sayılamadı. Sunucu, çalıştırma sırasında sınırı denetler.",
+      "countFailed": "Seçilen grupların üyeleri sayılamadı. Sunucu, çalıştırma sırasında sınırı kontrol eder.",
       "detailsFailed": "Bu cihazlardan hangilerinin betiğin işletim sistemiyle uyumlu, hangilerinin çevrimdışı olduğu okunamadı.",
       "summaryUnique": "Seçilen gruplarda {{count}} benzersiz cihaz",
       "summaryCompatible": "{{count}} cihaz bu betiği çalıştırabilir (uyumlu işletim sistemi)",
@@ -1000,16 +1000,16 @@
       "removeParameter": "Parametreyi kaldır",
       "addParameter": "Parametre ekle",
       "removeMapping": "Eşlemeyi kaldır",
-      "addExitCode": "Çıkış kodunu ekleyin"
+      "addExitCode": "Çıkış kodu ekle"
     },
     "availability": {
-      "title": "Kullanılabilir",
+      "title": "Kimler kullanabilir",
       "description": "Bu betiği hangi kuruluşların görebileceğini ve çalıştırabileceğini değiştirin. \"Tüm kuruluşlarım\" bunu iş ortağı çapında yapar.",
       "partner": "Tüm kuruluşlarım",
       "organization": "Belirli bir kuruluş",
       "selectOrganization": "Bir kuruluş seçin",
-      "requiresFullPartnerAccess": "Tam iş ortağı kuruluş erişimi gerektirir. Tüm kuruluşlara erişimi olan bir iş ortağı yöneticisine sorun.",
-      "partnerWideReadOnly": "Bu betik tüm kuruluşlarınız için geçerlidir. Düzenlemek için tam iş ortağı kuruluşu erişimi gerekir."
+      "requiresFullPartnerAccess": "İş ortağının tüm kuruluşlarına tam erişim gerektirir. Tüm kuruluşlara erişimi olan bir iş ortağı yöneticisinden isteyin.",
+      "partnerWideReadOnly": "Bu betik tüm kuruluşlarınız için geçerlidir. Düzenlemek için iş ortağının tüm kuruluşlarına tam erişim gerekir."
     },
     "fields": {
       "name": "Betik adı",
@@ -1021,7 +1021,7 @@
       "timeoutSeconds": "Zaman aşımı (saniye)",
       "runAs": "Farklı Çalıştır",
       "exitCode": "Çıkış kodu",
-      "severity": "Önem",
+      "severity": "Önem derecesi",
       "source": "Kaynak",
       "fallbackValue": "Yedek değer"
     },
@@ -1041,7 +1041,7 @@
     "placeholders": {
       "name": "Geçici Dosyaları Temizle",
       "description": "Bu betiğin ne yaptığını açıklayın...",
-      "parameterName": "parametreAdı",
+      "parameterName": "paramName",
       "defaultValue": "Varsayılan",
       "options": "seçenek1, seçenek2, seçenek3",
       "exitCode": "ör. 1"
@@ -1067,13 +1067,13 @@
       "variablePlaceholder": "ör. vendor_token",
       "fieldLabel": "Özel alan anahtarı",
       "fieldPlaceholder": "ör. asset_tag",
-      "fieldHelp": "Ayarlar → Özel Alanlar bölümünde gösterilen Alan Anahtarını girin (büyük/küçük harfe duyarlıdır). Okuma: çözümlenen değer betiğe BREEZE_PARAM_<KEY> ortam değişkeni (parametre adı büyük harf ve alt çizgiyle) ve {{paramName}} yer tutucusu olarak iletilir — herhangi bir istem gösterilmez. Yazma: \"Betiklerin bu alanı yazmasına izin ver\" etkin olan bir alan için stdout’a ::breeze:custom-fields:: {\"key\": \"value\"} yazdırın. Örnek için düzenleyicinin altındaki \"Özel alanları okuma ve yazma\" bölümüne bakın.",
+      "fieldHelp": "Ayarlar → Özel Alanlar bölümünde gösterilen Alan Anahtarını girin (büyük/küçük harfe duyarlıdır). Okuma: çözümlenen değer betiğe BREEZE_PARAM_<KEY> ortam değişkeni (parametre adı büyük harf ve alt çizgiyle) ve {{paramName}} yer tutucusu olarak iletilir — herhangi bir istem gösterilmez. Yazma: \"Betiklerin bu alana yazmasına izin ver\" etkin olan bir alan için stdout’a ::breeze:custom-fields:: {\"key\": \"value\"} yazdırın. Örnek için düzenleyicinin altındaki \"Özel alanları okuma ve yazma\" bölümüne bakın.",
       "fieldHelpAriaLabel": "Cihaz özel alan bağlaması hakkında",
       "builtinLabel": "Özellik",
       "chooseTitle": "Bir değişken seçin",
       "secretRejected": "\"{{key}}\" bir gizli bilgidir — kaydetme reddedilir. Gizli olmayan bir değişken seçin.",
       "notSecret": "\"{{key}}\" gizli değil. Gizli bir değişken seçin veya kaynağı \"Bir değişkenden\" olarak değiştirin.",
-      "notSecretRow": "Gizli değil — \"Bir değişkenden\" kullanın",
+      "notSecretRow": "Gizli değil — \"Bir değişkenden\" seçeneğini kullanın",
       "secretHint": "Yalnızca {{env}} ortam değişkeni olarak iletilir; betiğe asla yazılmaz. Sistem bağlamında çalıştırma ve güvenli gizli bilgi iletimini destekleyen bir aracı gerektirir.",
       "secretRequiredHelp": "İşaretli değilse: bu gizli değişken cihazın kuruluşu için tanımlanmamışsa betik yine de çalışır ve {{env}} ayarlanmaz. Var olan ancak okunamayan bir gizli değişken çalıştırmayı yine de başarısız kılar.",
       "hint": "Betik çalıştığında her hedef cihaz için çözülür; kimseden istenmez."
@@ -1081,7 +1081,7 @@
     "securityReview": {
       "title": "Güvenlik incelemesi",
       "blockedHint_one": "Bu betik, aracının onay olmadan çalıştırmayı reddettiği 1 desenle eşleşiyor.",
-      "blockedHint_other": "Bu betik, aracının onay olmadan çalıştırmayı reddettiği {{count}} desenle eşleşiyor. Kabul etmek istediğiniz her birini onaylayın.",
+      "blockedHint_other": "Bu betik, aracının onay olmadan çalıştırmayı reddettiği {{count}} desenle eşleşiyor. Bilerek kullandığınız her birini onaylayın.",
       "clearedHint": "Algılanan tüm desenler onaylandı.",
       "willBlock": "Onaylanmadı — aracı bu betiği çalıştırmayı reddedecek.",
       "footnote": "Bir onay yalnızca bu betik için geçerlidir ve yalnızca burada listelenen desenleri kapsar. Daha sonra farklı riskli bir işlem eklerseniz, onu da onaylayana kadar engellenir."
@@ -1094,22 +1094,22 @@
       "tenantSecret": "Gizli bir değişkenden (ortam değişkeni)"
     },
     "execution": {
-      "timeoutHint": "Betik bu sürenin sonunda sonlandırılır. Varsayılan 300 saniye (5 dakika) çoğu görev için uygundur. Maksimum 3600s (1 saat).",
-      "elevatedHint": "macOS/Linux'ta sudo'yu, Windows'de runas'ı kullanır."
+      "timeoutHint": "Betik bu sürenin sonunda sonlandırılır. Varsayılan 300 saniye (5 dakika) çoğu görev için uygundur. En fazla 3600 saniye (1 saat).",
+      "elevatedHint": "macOS/Linux'ta sudo'yu, Windows'ta runas'ı kullanır."
     },
     "exitCodeSeverity": {
       "emptyPrefix": "Çıkış kodlarını uyarı önem derecelerine eşleyin. Gözetimsiz bir çalıştırma (zamanlanmış, otomasyon, politika veya uyarı tetiklemeli) bu kodlardan birini döndürdüğünde, yapılandırılan önem derecesinde bir uyarı oluşturulur; el ile çalıştırmalar hiçbir zaman uyarı oluşturmaz. Daha sonra başarıyla biten bir çalıştırma uyarıyı çözer. Bir kodu bilgi amaçlı işaretlemek için",
       "suppressAlert": "Uyarıyı bastır",
       "emptySuffix": "seçeneğini seçin (uyarı oluşturulmaz). Listelemediğiniz sıfır dışı bir kod, listelenen en yakın düşük kodun önem derecesini veya orta derecesini kullanır.",
-      "suppressHint": "Uyarıyı gizle — çıkış kodu bilgi amaçlı olarak değerlendirilir, herhangi bir olay ortaya çıkmaz."
+      "suppressHint": "Uyarıyı bastır — çıkış kodu bilgi amaçlı olarak değerlendirilir, herhangi bir olay oluşturulmaz."
     },
-    "keyboardSave": "{{shortcut}} kaydetmek için",
+    "keyboardSave": "Kaydetmek için {{shortcut}}",
     "savedWithMore": "Kaydedildi. Kaydetme sırasında yaptığınız değişiklikler henüz kaydedilmedi.",
     "languages": {
       "powershell": "PowerShell",
       "bash": "Bash",
       "python": "Python",
-      "cmd": "CMD (Toplu)"
+      "cmd": "CMD (Toplu iş)"
     },
     "runAs": {
       "system": {
@@ -1122,14 +1122,14 @@
       },
       "elevated": {
         "label": "Yükseltilmiş",
-        "description": "Yönetici ayrıcalıklarıyla çalıştırın"
+        "description": "Yönetici ayrıcalıklarıyla çalıştır"
       }
     },
     "parameterTypes": {
       "string": "Metin",
-      "number": "Numara",
+      "number": "Sayı",
       "boolean": "Boolean",
-      "select": "Seç"
+      "select": "Seçim"
     },
     "severity": {
       "critical": "Kritik",
@@ -1160,7 +1160,7 @@
       "readPlaceholders": "ve şu yer tutucu olarak:",
       "writeLabel": "Yazma:",
       "write": "stdout’a şu biçimde bir satır yazdırın:",
-      "writeGate": "Alanın Ayarlar → Özel Alanlar bölümünde \"Betiklerin bu alanı yazmasına izin ver\" seçeneği etkin olmalıdır. Değerler alan türüne göre doğrulanır; reddedilen anahtarlar çalıştırma ayrıntılarında listelenir.",
+      "writeGate": "Alanın Ayarlar → Özel Alanlar bölümünde \"Betiklerin bu alana yazmasına izin ver\" seçeneği etkin olmalıdır. Değerler alan türüne göre doğrulanır; reddedilen anahtarlar çalıştırma ayrıntılarında listelenir.",
       "secretCaveat": "Yazılan değer betiğin kaydedilen çıktısında da görünür — bu yolla asla bir gizli değer yazmayın. Bunun yerine gizli bir değişken kullanın.",
       "insertExample": "Örnek ekle",
       "docsLink": "Özel alanlar belgeleri"
@@ -1180,9 +1180,9 @@
     "never": "Hiçbir zaman",
     "relativeTime": {
       "justNow": "Az önce",
-      "minutesAgo": "{{count}}m önce",
-      "hoursAgo": "{{count}}h önce",
-      "daysAgo": "{{count}}d önce"
+      "minutesAgo": "{{count}} dk önce",
+      "hoursAgo": "{{count}} sa önce",
+      "daysAgo": "{{count}} gün önce"
     },
     "filters": {
       "allCategories": "Tüm Kategoriler",
@@ -1218,8 +1218,8 @@
       "failed": "Betikler değiştirilemedi",
       "codes": {
         "NOT_FOUND": "Bulunamadı",
-        "SYSTEM_SCRIPT_READ_ONLY": "Sistem betikler salt okunurdur",
-        "PARTNER_WIDE_FORBIDDEN": "Partner genelindeki betikler için izin gerekir",
+        "SYSTEM_SCRIPT_READ_ONLY": "Sistem betikleri salt okunurdur",
+        "PARTNER_WIDE_FORBIDDEN": "İş ortağı çapındaki betikler için izin gerekir",
         "ACTIVE_EXECUTIONS": "Etkin çalıştırmaları var"
       }
     },
@@ -1253,7 +1253,7 @@
       "assign": "Etiketler atanamadı"
     },
     "loading": "Etiketler yükleniyor...",
-    "title": "Betik Etiketleri\n__BREEZE_TOKEN_1__ betiklerde ",
+    "title": "Betik Etiketleri",
     "summary": "{{scriptCount}} betikte {{tagCount}} etiket",
     "description": "Yeniden kullanılabilir etiketleri yönetin",
     "sections": {
@@ -1265,10 +1265,10 @@
       "tags": "Etiket bulunamadı. Aşağıda bir tane oluşturun.",
       "scripts": "Betik bulunamadı."
     },
-    "usedOn": "{{count}} betiklerde kullanılır",
+    "usedOn": "{{count}} betikte kullanılıyor",
     "actions": {
       "deleteTag": "Etiketi sil",
-      "applyTags": "Seçili betiklere etiket uygulama"
+      "applyTags": "Etiketleri seçili betiklere uygula"
     },
     "placeholders": {
       "tagName": "Etiket adı"
@@ -1286,7 +1286,7 @@
     },
     "title": "Şablon Galerisi",
     "description": "Yeniden kullanılabilir betik şablonlarına göz atın.",
-    "searchPlaceholder": "Arama şablonları",
+    "searchPlaceholder": "Şablonlarda ara",
     "languages": {
       "powershell": "PowerShell",
       "bash": "Bash",
@@ -1294,7 +1294,7 @@
       "cmd": "CMD"
     },
     "empty": "Kriterlerinizle eşleşen şablon bulunamadı.",
-    "downloadCount": "{{count}} indirmeler",
+    "downloadCount": "{{count}} indirme",
     "actions": {
       "useTemplate": "Şablonu Kullan"
     }
@@ -1311,7 +1311,7 @@
     "sameText": "Betik metni güncel sürümle aynı",
     "differentText": "Betik metni güncel sürümden farklı",
     "openProposal": "Öneriyi aç",
-    "nameUnavailable": "Ad kullanılamıyor",
+    "nameUnavailable": "Ad bilgisi yok",
     "approvalMethod": {
       "supervised_self": "isteyen kişi tarafından onaylandı",
       "four_eyes": "ikinci bir kişi tarafından onaylandı",
@@ -1343,7 +1343,7 @@
     "title": "Betik Kitaplığı",
     "description": "Betikleri cihazlarınız arasında yönetin ve çalıştırın.",
     "actions": {
-      "importFromLibrary": "Kütüphaneden İçe Aktar",
+      "importFromLibrary": "Kitaplıktan İçe Aktar",
       "newScript": "Yeni Betik",
       "createScript": "Betik oluştur",
       "deleting": "Siliniyor..."
@@ -1366,12 +1366,12 @@
       "title": "Sistem Betik Kitaplığı",
       "description": "Betikleri kuruluşunuza aktarın",
       "searchPlaceholder": "Sistem betikleri arayın...",
-      "empty": "Sistem betik yok",
+      "empty": "Sistem betiği yok",
       "loadFailed": "Betik kitaplığı yüklenemedi",
       "noMatches": "Aramanızla eşleşen betik yok",
       "imported": "İçe aktarıldı",
       "import": "İçe Aktar",
-      "availableCount": "{{count}} betikler mevcut"
+      "availableCount": "{{count}} betik mevcut"
     }
   },
   "bundle": {
@@ -1379,36 +1379,36 @@
     "importButton": "Paketi içe aktar",
     "exportTitle": "Betik paketini dışa aktar",
     "exportDescription": "Taşınabilir bir JSON paketi olarak indirilecek betikleri seçin.",
-    "exportSelected": "Dışa aktarma {{count}} seçildi",
+    "exportSelected": "Seçilen {{count}} betiği dışa aktar",
     "exportEmpty": "Dışa aktarılacak betik yok.",
     "incomplete": "Bu liste eksik: {{shown}} betik gösteriyor ve daha fazlası var. “Tümünü seç” yalnızca gösterilen betikleri alır.",
     "loadFailed": "Betikler yüklenemedi",
     "exportFailed": "Betikler dışa aktarılamadı",
     "importTitle": "Betik paketini içe aktar",
-    "importDescription": "Bir paket (.json) veya gevşek betikler (.ps1, .sh, .py, .bat) yükleyin.",
-    "systemWarning": "İçe aktarılan betikler, yönetilen cihazlarda SİSTEM olarak çalıştırılabilir. Paketleri yalnızca güvendiğiniz bir kaynaktan içe aktarın.",
+    "importDescription": "Bir paket (.json) veya tek tek betik dosyaları (.ps1, .sh, .py, .bat) yükleyin.",
+    "systemWarning": "İçe aktarılan betikler, yönetilen cihazlarda SYSTEM olarak çalıştırılabilir. Paketleri yalnızca güvendiğiniz bir kaynaktan içe aktarın.",
     "chooseFiles": "Dosyaları seç",
     "chooseFolder": "Klasör seç",
     "parseErrors": "Bazı dosyalar okunamadı",
     "previewFailed": "Paketin önizlemesi başarısız oldu",
     "importFailed": "Paket içe aktarılamadı",
-    "nameColumn": "İsim",
+    "nameColumn": "Ad",
     "previewTitle": "Durum",
     "statusNew": "Yeni",
     "statusConflict": "Ad çakışması",
-    "statusConflictPartnerWide": "İş ortağı genelinde mevcut",
-    "partnerWideConflictHint": "İş ortağı genelinde paylaşılan bir betik bu adı zaten kullanıyor. Burada salt okunurdur — atlayın veya yeniden adlandırın.",
+    "statusConflictPartnerWide": "İş ortağı çapında mevcut",
+    "partnerWideConflictHint": "İş ortağı çapında paylaşılan bir betik bu adı zaten kullanıyor. Burada salt okunurdur — atlayın veya yeniden adlandırın.",
     "modeLabel": "Aynı adda bir betik zaten mevcut olduğunda",
     "modeSkip": "Atla",
-    "modeRename": "Yeni bir adla içe aktarın",
+    "modeRename": "Yeni bir adla içe aktar",
     "modeNewVersion": "Mevcut betiğin yeni bir sürümü olarak ekle",
     "tagLegacy": "Eski içe aktarma olarak etiketle",
     "tagLegacyHint": "Bir Fleet Design'ın bu betiklerin ne için olduğunu envantere alabilmesi için legacy-import etiketini ekler.",
-    "partnerWide": "Tüm kuruluşların kullanımına sunun (iş ortağı çapında)",
+    "partnerWide": "Tüm kuruluşların kullanımına sun (iş ortağı çapında)",
     "importCommit_one": "{{count}} betiği içe aktar",
-    "importCommit_other": "{{count}} betikleri içe aktar",
-    "resultSummary": "{{imported}} içe aktarıldı, {{renamed}} yeniden adlandırıldı, {{versioned}} sürümü oluşturuldu, {{skipped}} atlandı, {{failed}} başarısız oldu",
-    "scriptCount": "{{count}} betikler pakette",
+    "importCommit_other": "{{count}} betiği içe aktar",
+    "resultSummary": "{{imported}} içe aktarıldı, {{renamed}} yeniden adlandırıldı, {{versioned}} yeni sürüm olarak eklendi, {{skipped}} atlandı, {{failed}} başarısız oldu",
+    "scriptCount": "Pakette {{count}} betik var",
     "statusInvalid": "Geçersiz",
     "exportLimit": "Paket başına en fazla {{max}} betiği dışa aktarabilirsiniz.",
     "importDoneTitle": "İçe aktarma tamamlandı",
@@ -1438,15 +1438,15 @@
     "sessionsUnread": "Bu cihazın oturumları yüklenemedi, bu nedenle hiçbiri seçilemiyor.",
     "exitCode": "çıkış {{code}}",
     "viewHistory": "Geçmişi görüntüle",
-    "runAgain": "Tekrar çalıştır",
+    "runAgain": "Yeniden çalıştır",
     "viewOnDevice": "Cihazda görüntüle",
     "status": {
-      "pending": "Kuyrukta",
+      "pending": "Sırada",
       "running": "Çalışıyor",
       "completed": "Tamamlandı",
       "failed": "Başarısız",
       "timeout": "Zaman aşımına uğradı",
-      "queued": "Kuyrukta",
+      "queued": "Sırada",
       "cancelled": "İptal edildi",
       "cancelling": "Durduruluyor…"
     },
@@ -1510,11 +1510,11 @@
       "rejected": "Reddedildi",
       "changes_requested": "Değişiklik istendi",
       "expired": "Süresi doldu",
-      "superseded": "Yerine yenisi geçti",
+      "superseded": "Yerini yenisi aldı",
       "executed": "Çalıştırıldı",
       "verified": "Doğrulandı",
       "verification_failed": "Doğrulama başarısız",
-      "promoted": "Kütüphaneye kaydedildi"
+      "promoted": "Kitaplığa kaydedildi"
     }
   }
 }

@@ -29,7 +29,7 @@
       "archive": "Arşivle",
       "merge": "Birleştir",
       "restore": "Geri yükle",
-      "retry": "Tekrar dene",
+      "retry": "Yeniden dene",
       "sendMessage": "Mesaj gönder"
     },
     "tabs": {
@@ -69,11 +69,11 @@
       "refusals": {
         "partnerMember": "Bu kişi kendi ekibinizde yer alıyor ve bir ekip üyesi aynı zamanda bir kuruluşun üyesi olamaz. Onu buraya getirmek için aşağıda veya Ayarlar > Kullanıcılar bölümünde kişinin satırında sunulan “Kuruluşa taşı…” seçeneğini kullanın. Bunun için tüm kuruluşlara erişim ile kullanıcı davet etme ve kaldırma izni gerekir.",
         "partnerSelf": "Bu sizin kendi hesabınız. Ekibinizin bir üyesi aynı zamanda bir kuruluşun üyesi olamaz. Kendinizi taşıyamazsınız: bunu ekibinizdeki başka bir yöneticiden isteyin veya farklı bir e-posta adresi davet edin.",
-        "otherOrgMember": "Bu kişi zaten kuruluşlarınızdan bir diğerinin üyesi. Bir hesap yalnızca bir kuruluşa ait olabilir: önce oradan kaldırın veya farklı bir e-posta adresi davet edin.",
+        "otherOrgMember": "Bu kişi zaten kuruluşlarınızdan bir diğerinin üyesi. Bir hesap yalnızca bir kuruluşa ait olabilir: önce oradan çıkarın veya farklı bir e-posta adresi davet edin.",
         "alreadyMember": "Bu kişi zaten bu kuruluşun üyesi.",
         "outsideAccess": "Bu kişinin bu kuruluş dışında da erişimi var; örneğin ekibinizde veya başka bir kuruluşta. Değişiklik hesabın tamamını etkilediği için buradan yapılamaz. Destek ekibiyle iletişime geçin.",
         "mfaRequired": "Bu işlem çok faktörlü kimlik doğrulama gerektirir. Lütfen tekrar giriş yapın.",
-        "fullAccessRequired": "Bu kullanıcıları yalnızca tüm kuruluşlara erişimi olan partner üyeleri yönetebilir. Erişiminiz değişmiş olabilir.",
+        "fullAccessRequired": "Bu kullanıcıları yalnızca tüm kuruluşlara erişimi olan iş ortağı üyeleri yönetebilir. Erişiminiz değişmiş olabilir.",
         "accessChanged": "İşlem sırasında kendi erişiminiz değişti, bu yüzden hiçbir şey kaydedilmedi. Tekrar deneyin.",
         "memberChanged": "İşlem sırasında bu kullanıcı değişti, bu yüzden hiçbir şey kaydedilmedi. Listeyi kontrol edip tekrar deneyin.",
         "inviteChanged": "Davet işlenirken bu hesap değişti. Tekrar deneyin.",
@@ -175,8 +175,8 @@
     },
     "unavailable": {
       "title": "Bu çalışma alanında kullanılamıyor",
-      "description": "Kuruluş kayıtları partner düzeyinde bir görünümdür. Oturumunuz tek bir kuruluşla sınırlı, bu yüzden burada geçiş yapılacak bir şey yok.",
-      "action": "Panele git"
+      "description": "Kuruluş kayıtları iş ortağı düzeyinde bir görünümdür. Oturumunuz tek bir kuruluşla sınırlı, bu yüzden burada geçiş yapılacak bir şey yok.",
+      "action": "Kontrol paneline git"
     },
     "error": {
       "title": "Bu kuruluş yüklenemedi"
@@ -195,7 +195,7 @@
       "sections": {
         "contracts": "Sözleşmeler",
         "invoices": "Faturalar",
-        "quotes": "Alıntılar",
+        "quotes": "Teklifler",
         "agreements": "Anlaşmalar"
       }
     },
@@ -234,7 +234,7 @@
         "evidenceUnavailable": "Bu kanıt belgesi artık kullanılamıyor. Güncel bir belge seçin.",
         "mfaRequired": "Kontrol beyan etmek çok faktörlü kimlik doğrulama gerektirir. Profilinizin güvenlik ayarlarından MFA'yı etkinleştirip tekrar deneyin.",
         "historyTitle": "Önceki beyanlar",
-        "historySuperseded": "{{date}} tarihinde değiştirildi",
+        "historySuperseded": "{{date}} tarihinde yerini yenisi aldı",
         "historyWithdrawn": "{{date}} tarihinde geri çekildi",
         "title": "Beyan edilen kontroller"
       },
@@ -257,7 +257,7 @@
       "subprocessors": {
         "description": "Müşterinizin adına veri işleyen üçüncü taraflar. Algılanan araçlar yalnızca öneridir; siz sayfayı yayımlayana kadar hiçbir şey yayımlanmaz.",
         "addDetected": "Algılanan araçlardan ekle",
-        "addManual": "El ile ekle",
+        "addManual": "Manuel ekle",
         "noSuggestions": "Eklenecek başka algılanmış araç kalmadı.",
         "empty": "Henüz alt veri işleyen listelenmedi.",
         "name": "Ad",
@@ -275,7 +275,7 @@
         "suggestionsFailed": "Algılanan araçlar yüklenemedi. Yeniden denemek için kapatıp tekrar açın.",
         "duplicate": "Aynı algılanan araç birden fazla kez yer alıyor.",
         "limit": "En fazla {{max}} alt veri işleyen sınırına ulaşıldı.",
-        "title": "Alt işleyiciler"
+        "title": "Alt veri işleyenler"
       },
       "faq": {
         "description": "Alıcıların ve denetçilerin en sık sorduğu soruların yanıtları. Sayfayla birlikte yayımlanır.",
@@ -314,7 +314,7 @@
         "ndaLabel": "Gizlilik koşulları (isteğe bağlı)",
         "ndaHelp": "Talep sahipleri talep göndermeden önce bu koşulları kabul etmelidir. Düz metin olarak gösterilir ve her talep ile birlikte kaydedilir. Değişiklikler yayımladığınızda herkese açık sayfaya yansır.",
         "ndaCount": "{{count}} / {{max}} karakter",
-        "ticketLabel": "Onaylanan her talep için bir bilet oluştur",
+        "ticketLabel": "E-postası doğrulanan her talep için bir bilet oluştur",
         "save": "Erişim ayarlarını kaydet",
         "saved": "Erişim ayarları kaydedildi.",
         "saveFailed": "Erişim ayarları kaydedilemedi.",
@@ -337,20 +337,20 @@
         },
         "columns": {
           "status": "Durum",
-          "requester": "Talep sahibi",
+          "requester": "Talep eden",
           "company": "Şirket",
           "purpose": "Amaç",
           "requested": "Talep tarihi",
           "expires": "Bitiş tarihi"
         },
         "approve": "Onayla",
-        "approved": "Talep onaylandı. Talep sahibine e-posta ile bir indirme bağlantısı gönderildi.",
-        "approvedNoEmail": "Erişim onaylandı. Yapılandırılmış bir e-posta hizmeti yok, bu nedenle talep sahibine e-posta gönderilmedi.",
+        "approved": "Talep onaylandı. Talep edene e-posta ile bir indirme bağlantısı gönderildi.",
+        "approvedNoEmail": "Erişim onaylandı. Yapılandırılmış bir e-posta hizmeti yok, bu nedenle talep edene e-posta gönderilmedi.",
         "approveFailed": "Talep onaylanamadı.",
         "deny": "Reddet",
         "denyTitle": "Bu talep reddedilsin mi?",
         "denyMessage": "{{name}} kişisine ({{company}}) talebin reddedildiği bildirilecek; not eklerseniz o da iletilecek.",
-        "denyNoteLabel": "Talep sahibine not (isteğe bağlı)",
+        "denyNoteLabel": "Talep edene not (isteğe bağlı)",
         "denyConfirm": "Talebi reddet",
         "denied": "Talep reddedildi.",
         "denyFailed": "Talep reddedilemedi.",
@@ -369,7 +369,7 @@
           "invalidState": "Bu talep, yüklediğinizden beri değişti. Listeyi yenileyin.",
           "noGatedDocuments": "Yayımlanan sayfada talep üzerine sunulan belge yok. Birini \"Talep üzerine erişilebilir\" yapıp yayımlayın.",
           "pageNotPublished": "Talepleri onaylamadan önce Güven Merkezi sayfasını yayımlayın.",
-          "grantExpired": "Bu erişim hakkının süresi doldu. Talep sahibinden yeni bir talep göndermesini isteyin."
+          "grantExpired": "Bu erişim hakkının süresi doldu. Talep edenden yeni bir talep göndermesini isteyin."
         },
         "title": "Belge erişim talepleri"
       },
@@ -419,7 +419,7 @@
       "subtitle": "Bu kuruluşun güvenlik duruşunu gösteren, Breeze'in canlı telemetrisinden oluşturulan herkese açık bir sayfa.",
       "loading": "Güven Merkezi yükleniyor…",
       "loadFailed": "Güven Merkezi sayfası yüklenemedi.",
-      "retry": "Tekrar dene",
+      "retry": "Yeniden dene",
       "status": {
         "unpublished": "Yayımlanmadı",
         "published": "{{date}} tarihinde yayımlandı",
@@ -489,14 +489,14 @@
       },
       "errors": {
         "revisionMismatch": "Bu sayfa siz yükledikten sonra değişti. Yenileyip tekrar deneyin.",
-        "templateChanged": "Partnerinizin Güven Merkezi şablonu siz bu sayfayı yükledikten sonra değişti. Yenileyip yeniden yayımlayın.",
+        "templateChanged": "İş ortağınızın Güven Merkezi şablonu siz bu sayfayı yükledikten sonra değişti. Yenileyip yeniden yayımlayın.",
         "authorizationRequired": "Yayımlamayı kimin yetkilendirdiğini kaydedin.",
         "mfaRequired": "Yayımlamak için çok faktörlü kimlik doğrulama gerekir. Profilinizin güvenlik ayarlarında MFA'yı etkinleştirin ve tekrar deneyin.",
         "trustProbation": "Hesabınız güvenilir hâle geldiğinde yayımlama açılır.",
         "trustRestricted": "Hesabınız güvenilir hâle geldiğinde yayımlama açılır.",
         "slugInvalid": "Sayfa adresi geçerli değil. Slug değerini kuruluş ayarlarında düzeltin.",
         "introTooLong": "Giriş metni çok uzun.",
-        "partnerWideRequired": "İş ortağı sayfasını yalnızca iş ortağı genelindeki yöneticiler değiştirebilir.",
+        "partnerWideRequired": "İş ortağı sayfasını yalnızca iş ortağı çapındaki yöneticiler değiştirebilir.",
         "partnerHomeInternalOnly": "Yalnızca kendi (dahili) kuruluşunuz iş ortağı sayfası olabilir.",
         "partnerHomeUnpublishFirst": "Bu sayfa kayıtlı bir müşteri yetkisi olmadan yayında. İş ortağı sayfası ayarını kapatmadan önce yayından kaldırın."
       },
@@ -543,8 +543,8 @@
         "reconfirm": "Onayla",
         "reconfirmNeeded": "Kaydetmeden önce yeni görünürlük için ifşa onayını verin.",
         "disclosureTitleGated": "Bu belge talep üzerine sunulsun mu?",
-        "disclosureMessageGated": "\"{{title}}\" herkese açık sayfada listelenecek. Yalnızca onayladığınız talep sahipleri indirebilir.",
-        "disclosureCheckboxGated": "Bu belgenin onaylı talep sahipleriyle paylaşılması için onaylandığını doğruluyorum",
+        "disclosureMessageGated": "\"{{title}}\" herkese açık sayfada listelenecek. Yalnızca onayladığınız talep edenler indirebilir.",
+        "disclosureCheckboxGated": "Bu belgenin onaylı talep edenlerle paylaşılması için onaylandığını doğruluyorum",
         "disclosureConfirmChange": "Değişikliği onayla",
         "description": "Herkese açık sayfada paylaşmayı seçtiğiniz belgeler. Yalnızca açıkça onayladığınız belgeler gösterilir.",
         "upload": "Belge yükle",
@@ -557,7 +557,7 @@
         "remove": "Kaldır",
         "moveUp": "Yukarı taşı",
         "moveDown": "Aşağı taşı",
-        "superseded": "Yerine yenisi geçti — daha yeni sürümü yeniden bağlayın",
+        "superseded": "Yerini yenisi aldı — daha yeni sürümü yeniden bağlayın",
         "save": "Belgeleri kaydet",
         "saved": "Belgeler kaydedildi.",
         "saveFailed": "Belgeler kaydedilemedi.",
@@ -578,13 +578,13 @@
         "unpublishedNote": "Rozet, sayfa yayımlandığında görünür.",
         "snippet": "Rozet HTML'si",
         "alt": "Güvenlik duruşu rozeti",
-        "copy": "Parçayı kopyala",
-        "copied": "Parça kopyalandı",
-        "copyFailed": "Parça kopyalanamadı."
+        "copy": "Kodu kopyala",
+        "copied": "Kod kopyalandı",
+        "copyFailed": "Kod kopyalanamadı."
       },
       "embed": {
         "title": "Web sitenize yerleştirin",
-        "description": "Kendi web sitenizde bir iframe içinde kompakt, güncel bir güvenlik durumu kartı gösterin. Bunu yalnızca burada listelenen web siteleri görüntüleyebilir; tam güven sayfasının kendisi hiçbir zaman yerleştirilemez.",
+        "description": "Kendi web sitenizde bir iframe içinde kompakt, güncel bir güvenlik duruşu kartı gösterin. Bunu yalnızca burada listelenen web siteleri görüntüleyebilir; tam güven sayfasının kendisi hiçbir zaman yerleştirilemez.",
         "liveNote": "Değişiklikler, yerleştirilen kart bir sonraki yüklendiğinde geçerli olur; yeniden yayımlamaya gerek yoktur.",
         "unpublishedNote": "Yerleştirilen kart, sayfa yayımlandıktan sonra görünür.",
         "originLabel": "Web sitesi adresi (yalnızca https, yol olmadan)",
@@ -598,7 +598,7 @@
         "maxReached": "En fazla {{max}} web sitesine izin verebilirsiniz.",
         "preview": "Şu şekilde kaydedilecek:",
         "snippetLabel": "Yerleştirme HTML kodu",
-        "frameTitle": "Güvenlik durumu kartı",
+        "frameTitle": "Güvenlik duruşu kartı",
         "copy": "Kodu kopyala",
         "copied": "Kod kopyalandı",
         "copyFailed": "Kod kopyalanamadı.",
@@ -608,9 +608,9 @@
     },
     "documents": {
       "title": "Belgeler",
-      "subtitle": "Bu kuruluşa ait runbook'lar, taban çizgileri, politikalar ve teslimat kanıtları.",
-      "empty": "Henüz belge yok. Kitaplığı başlatmak için bir runbook, taban çizgisi veya imzalı bir politika yükleyin.",
-      "emptyPortalHint": "Müşteriniz, portalda Görünür olarak işaretlenen belgeleri görür. İmzalı bir teklif veya sözleşme ile bir güvenlik taban çizgisi iyi ilk belgelerdir.",
+      "subtitle": "Bu kuruluşa ait işletim kılavuzları, taban çizgileri, politikalar ve teslimat kanıtları.",
+      "empty": "Henüz belge yok. Kitaplığı başlatmak için bir işletim kılavuzu, taban çizgisi veya imzalı bir politika yükleyin.",
+      "emptyPortalHint": "Müşteriniz, portalda görünür olarak işaretlenen belgeleri görür. İmzalı bir teklif veya anlaşma ile bir güvenlik taban çizgisi iyi ilk belgelerdir.",
       "upload": "Belge yükle",
       "uploading": "Yükleniyor…",
       "replace": "Değiştir",
@@ -716,7 +716,7 @@
     "description": "Her müşteri, hâlâ neye ihtiyacı olduğu ve neyin açık olduğu.",
     "actions": {
       "addOrganization": "Kuruluş ekle",
-      "tryAgain": "Tekrar deneyin",
+      "tryAgain": "Yeniden dene",
       "openRecord": "Kaydı aç",
       "contact": "{{name}} ile iletişime geç",
       "newTicket": "Yeni bilet",
@@ -747,17 +747,17 @@
       "openTickets": "Açık bileti olanlar",
       "openTicketsSub": "Biletler: {{open}} açık, {{breached}} SLA ihlali",
       "denied": "Bu kuruluşların hazırlık durumuna erişiminiz yok.",
-      "pending": "Kuruluşlar denetleniyor…",
-      "partial": "Bazı kuruluşlar denetlenemedi.",
+      "pending": "Kuruluşlar kontrol ediliyor…",
+      "partial": "Bazı kuruluşlar kontrol edilemedi.",
       "unlinked": "Bağlı olmayan",
       "partialMark": "+ işaretli sayılara bunlar dahil değildir."
     },
     "chips": {
       "noSite": "Site yok",
       "noDevices": "Kayıtlı cihaz yok",
-      "noCheckIn": "Hiçbir agent bağlanmadı",
-      "staleCheckIn_one": "{{count}} gündür agent bağlanmadı",
-      "staleCheckIn_other": "{{count}} gündür agent bağlanmadı",
+      "noCheckIn": "Hiçbir aracı bağlanmadı",
+      "staleCheckIn_one": "{{count}} gündür hiçbir aracı bağlanmadı",
+      "staleCheckIn_other": "{{count}} gündür hiçbir aracı bağlanmadı",
       "noPolicy": "Atanmış politika yok",
       "primaryContact": "Birincil kişi",
       "contactEmail": "Kişi e-postası",
@@ -768,7 +768,7 @@
       "overdueInvoices_other": "{{count}} gecikmiş fatura",
       "invitation_one": "{{count}} davet kabul edilmedi · kişileri aç",
       "invitation_other": "{{count}} davet kabul edilmedi · kişileri aç",
-      "complete": "Tamam",
+      "complete": "Tamamlandı",
       "notApplicable": "Uygulanamaz",
       "unavailable": "Kullanılamıyor",
       "link": "{{orgName}} için {{chip}}",
@@ -780,7 +780,7 @@
       "devices": "{{orgName}} için Cihazlar sekmesini aç",
       "policies": "{{orgName}} yapılandırma politikalarını aç",
       "contacts": "{{orgName}} için Kişiler sekmesini aç",
-      "overdueInvoices": "{{orgName}} için vadesi geçmiş faturaları aç",
+      "overdueInvoices": "{{orgName}} için gecikmiş faturaları aç",
       "billingSettings": "{{orgName}} faturalandırma ayarlarını aç",
       "billing": "{{orgName}} için Faturalandırma sekmesini aç",
       "backup": "{{orgName}} yedeklemesini aç"
@@ -793,7 +793,7 @@
         "sync_error": "Son eşitleme başarısız oldu",
         "consent_pending": "Microsoft onayı bekleniyor",
         "expired": "Bağlantının süresi doldu",
-        "degraded": "Bağlantı bozulmuş",
+        "degraded": "Bağlantının performansı düşük",
         "suspended": "Bağlantı askıya alındı",
         "error": "Bağlantı bir hata bildirdi",
         "never_synced": "Hiç eşitlenmedi",
@@ -840,7 +840,7 @@
     "footer": {
       "summary": "{{organizations}} etkin kuruluş · {{devices}} cihaz",
       "summaryWithTickets": "{{organizations}} etkin kuruluş · {{devices}} cihaz · {{tickets}} açık bilet",
-      "manualHint": "Elle sıralama: bir satırı kendi sayfası içinde sürükleyin veya tutamacında ok tuşlarını kullanın; başka bir sayfaya da böyle geçirebilirsiniz."
+      "manualHint": "Manuel sıralama: bir satırı kendi sayfası içinde sürükleyin veya tutamacında ok tuşlarını kullanın; başka bir sayfaya da böyle geçirebilirsiniz."
     },
     "empty": {
       "title": "Henüz kuruluş yok",
@@ -853,7 +853,7 @@
     "restore": {
       "success": "{{name}} geri yüklendi — durum: {{status}}.",
       "recreateRequiredNote": "Tekrar tam olarak kullanılabilir olmadan önce: {{items}}",
-      "suspendedNote": "Arşivlenmeden önce askıya alınmıştı, bu nedenle askıya alınmış olarak geri yüklendi — normal erişimi sürdürmeden önce bunu çözün.",
+      "suspendedNote": "Arşivlenmeden önce askıya alınmıştı, bu nedenle askıya alınmış olarak geri yüklendi — normal erişime dönmeden önce bunu çözün.",
       "erasureWithdrawnNote": "Bu kuruluş için kalıcı silme onaylanmıştı ve henüz başlamamıştı. Geri çekildi ve hiçbir şey silinmedi. Hâlâ isteniyorsa yeniden talep edilmelidir.",
       "notKnown": "Yanıt gelmedi, bu nedenle {{name}} kuruluşunun geri yüklenip yüklenmediği bilinmiyor. Geçerli durumu okunuyor.",
       "errors": {
@@ -877,21 +877,21 @@
       "saveOrganization": "Kuruluş kaydedilemedi"
     },
     "unchecked": {
-      "title_one": "{{count}} kuruluş denetlenemedi",
-      "title_other": "{{count}} kuruluş denetlenemedi",
+      "title_one": "{{count}} kuruluş kontrol edilemedi",
+      "title_other": "{{count}} kuruluş kontrol edilemedi",
       "hint": "Bu listeye ait olabilecekleri hâlde burada gösterilmiyorlar.",
-      "object": "denetlenen kuruluşlar"
+      "object": "kontrol edilen kuruluşlar"
     },
     "mergeNotice": {
       "dismiss": "Kapat",
-      "unknown": "{{loser}} kuruluşunun {{survivor}} ile birleştirilmesinin ilerlemesi okunamadı. Birleştirme sürüyor; ne zaman bittiğini görmek için yeniden denetleyin.",
+      "unknown": "{{loser}} kuruluşunun {{survivor}} ile birleştirilmesinin ilerlemesi okunamadı. Birleştirme sürüyor; ne zaman bittiğini görmek için yeniden kontrol edin.",
       "running": "{{loser}} hâlâ {{survivor}} ile birleştiriliyor.",
       "done": "{{loser}}, {{survivor}} ile birleştirildi.",
       "failed": "{{loser}}, {{survivor}} ile birleştirilmedi.",
       "back": "{{loser}} yeniden kuruluş listesinde.",
       "selectionMoved": "Birleştirme sürerken seçiminiz {{name}} olarak değişti.",
-      "check": "Yeniden denetle",
-      "notFound": "{{loser}} kuruluşunun {{survivor}} ile birleştirilmesinin sonucu bilinmiyor: sunucuda artık kaydı yok. Aşağıdaki kuruluş listesini denetleyin."
+      "check": "Yeniden kontrol et",
+      "notFound": "{{loser}} kuruluşunun {{survivor}} ile birleştirilmesinin sonucu bilinmiyor: sunucuda artık kaydı yok. Aşağıdaki kuruluş listesini kontrol edin."
     }
   },
   "shared": {

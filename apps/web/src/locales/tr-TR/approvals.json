@@ -56,11 +56,11 @@
     "orgOption": "{{name}} ({{count}} bekliyor)",
     "orgOptionLoaded": "{{name}} ({{formatted}} yüklendi)",
     "everyOrganization": "Yalnızca {{name}} değil, tüm kuruluşların istekleri listeleniyor.",
-    "onlyOrganization": "Yalnızca {{name}} göster",
+    "onlyOrganization": "Yalnızca {{name}} kuruluşunu göster",
     "searchLabel": "Ara",
     "searchPlaceholder": "Eylem, cihaz veya aracıya göre ara…",
     "sortLabel": "Sıralama",
-    "sortExpiringSoonest": "Süresi yakında doluyor",
+    "sortExpiringSoonest": "Süresi en erken dolacak",
     "sortNewest": "En yeni",
     "showingLoaded": "Yüklenen {{loaded}} kayıttan {{shown}} tanesi gösteriliyor",
     "loadedOnly": "Yalnızca yüklenen {{loaded}} istekte arama yapılır. Bekleyen başka istekler var.",
@@ -78,10 +78,10 @@
     "critical": "Kritik risk"
   },
   "denyPrompt": "Bu isteği neden reddediyorsunuz? Gerekçe isteğe bağlıdır.",
-  "denyReasonPlaceholder": "İsteğe bağlı — isteği yapan kişiyle paylaşılır",
+  "denyReasonPlaceholder": "İsteğe bağlı — talep edenle paylaşılır",
   "denyReasonShownToUserHint": "Son kullanıcı bunu bildiriminde görür (ilk 500 karakter).",
   "confirmDeny": "Reddi onayla",
-  "cancel": "Vazgeç",
+  "cancel": "İptal",
   "deny": "Reddet",
   "approve": "Onayla",
   "deciding": "Gönderiliyor…",
@@ -104,7 +104,7 @@
   "errors": {
     "noApproverDevice": "Profilinizde bir onay cihazı kaydedip yeniden deneyin.",
     "notSoleApprover": "Bu isteğe başka bir yetkili onaylayıcı karar vermelidir.",
-    "siteCeiling": "Bu onay, kuruluş genelinde yetki verir. Erişiminiz belirli sitelerle sınırlı olduğundan, bu isteğe başka bir yetkili onaylayıcı karar vermelidir.",
+    "siteCeiling": "Bu onay, kuruluş çapında yetki verir. Erişiminiz belirli sitelerle sınırlı olduğundan, bu isteğe başka bir yetkili onaylayıcı karar vermelidir.",
     "siteAccessDenied": "Erişiminiz bu isteğin sitesini kapsamıyor, bu nedenle başka bir onaylayıcı karar vermelidir.",
     "selfApprovalForbidden": "Bu isteği siz oluşturdunuz, bu nedenle başka bir onaylayıcı onaylamalıdır.",
     "mfaRequired": "Bu isteği onaylamak için ikinci faktör gerekir: çok faktörlü kimlik doğrulamayla açılmış bir oturum veya kimlik doğrulayıcı uygulamanızdaki bir kod. Kodu aşağıya girip yeniden onaylayın ya da oturumu kapatıp ikinci faktörünüzle yeniden oturum açın.",
@@ -152,14 +152,14 @@
     "button": "Onayla ve her zaman izin ver",
     "confirm": {
       "title": "Onayla ve ön yetkilendirme iste",
-      "message": "Bu, şu anda görüntülediğiniz isteği onaylar. Ayrıca ikinci bir onaylayıcıdan bu kuruluşun aracısı için {{opKey}} işlemini ön yetkilendirmesini ister; bu yalnızca gelecekteki çalıştırmalar için geçerlidir ve bu isteği veya karar bekleyen başka herhangi bir isteği geçmişe dönük olarak yetkilendirmez.",
+      "message": "Bu, şu anda görüntülediğiniz isteği onaylar. Ayrıca ikinci bir onaylayıcıdan bu kuruluşun yapay zeka aracısı için {{opKey}} işlemini ön yetkilendirmesini ister; bu yalnızca gelecekteki çalıştırmalar için geçerlidir ve bu isteği veya karar bekleyen başka herhangi bir isteği hiçbir zaman yetkilendirmez.",
       "action": "Onayla ve iste"
     },
     "toasts": {
       "requested": "Onaylandı. Bu işlem gözetimsiz çalıştırılmadan önce ikinci bir onaylayıcının ön yetkilendirmeyi onaylaması gerekir ve bu yalnızca gelecekteki çalıştırmalar için geçerlidir."
     },
     "errors": {
-      "approvedPromoteFailed": "Onaylandı, ancak ön yetkilendirme isteği gönderilemedi. Aracı ayarlarından yeniden deneyin.",
+      "approvedPromoteFailed": "Onaylandı, ancak ön yetkilendirme isteği gönderilemedi. Yapay zeka aracısının ayarlarından yeniden deneyin.",
       "policyDecideDisabled": "Onaylandı. Bu dağıtım için kapalı olduğundan ön yetkilendirme istenemedi."
     }
   },
@@ -215,7 +215,7 @@
     "opList": "listeleme",
     "opRead": "okuma",
     "classes": {
-      "browser_secrets": "Tarayıcı şifreleri, çerezleri ve anahtarları",
+      "browser_secrets": "Tarayıcı şifreleri, çerezleri ve bunların şifreleme anahtarları",
       "credential_store": "İşletim sistemi kimlik bilgisi depoları",
       "private_keys": "Özel anahtarlar (SSH, GnuPG, TLS)",
       "session_tokens": "Kayıtlı oturum belirteçleri ve bulut kimlik bilgileri"
@@ -248,6 +248,6 @@
       "cancelled": "İptal edildi"
     }
   },
-  "ticketLink": "Talep {{number}}",
+  "ticketLink": "Bilet {{number}}",
   "linkedLoadError": "Bu bağlantıdaki istek yüklenemedi"
 }
