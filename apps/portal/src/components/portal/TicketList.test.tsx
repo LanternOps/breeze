@@ -6,7 +6,13 @@ import { render, screen } from '@testing-library/react';
 // in astro:transitions/client (via lib/navigation), which vitest can't load.
 vi.mock('@/lib/api', () => ({}));
 
+vi.mock('./ticketMarks', async (original) => {
+  const real = await original<typeof import('./ticketMarks')>();
+  return { ...real, ticketSlaLabel: vi.fn(real.ticketSlaLabel) };
+});
+
 import { TicketList } from './TicketList';
+import { ticketSlaLabel } from './ticketMarks';
 import type { TicketSummary, TicketStatus } from '@/lib/api';
 
 const ticket = (over: Partial<TicketSummary> = {}): TicketSummary => ({
@@ -39,6 +45,14 @@ describe('TicketList — every API status renders (SSR must never throw)', () =>
 
   it('renders a row when an older API response has no SLA payload', () => {
     render(<TicketList tickets={[ticket({ sla: undefined })]} />);
+    expect(screen.getByText('Printer offline')).toBeTruthy();
+    expect(screen.queryByTestId('portal-ticket-sla-t1')).toBeNull();
+  });
+
+  it('leaves no empty line for a target state that has no words', () => {
+    vi.mocked(ticketSlaLabel).mockReturnValueOnce('');
+    render(<TicketList tickets={[ticket()]} enableSupportUsage />);
+    expect(ticketSlaLabel).toHaveBeenCalled();
     expect(screen.getByText('Printer offline')).toBeTruthy();
     expect(screen.queryByTestId('portal-ticket-sla-t1')).toBeNull();
   });

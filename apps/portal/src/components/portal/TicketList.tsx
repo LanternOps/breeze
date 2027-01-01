@@ -36,12 +36,14 @@ export function TicketSlaBadge({
   testId: string;
   className?: string;
 }) {
+  const label = ticketSlaLabel(sla.status);
+  if (!label) return null;
   return (
     <span
       data-testid={testId}
       className={cn('text-xs font-medium', ticketSlaTextClass(sla.status), className)}
     >
-      {ticketSlaLabel(sla.status)}
+      {label}
     </span>
   );
 }
