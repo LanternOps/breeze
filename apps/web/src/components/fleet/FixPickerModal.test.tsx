@@ -1,4 +1,4 @@
-import { fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 const { remediateFindingMock, fetchWithAuthMock, handleActionErrorMock } = vi.hoisted(() => ({
@@ -266,6 +266,21 @@ describe('FixPickerModal — the devices a fix is sent to', () => {
     expect(screen.getByTestId('fix-picker-next')).toBeDisabled();
   });
 
+  it('cannot be closed or stepped back while the fix is being sent', async () => {
+    let answer!: (r: unknown) => void;
+    remediateFindingMock.mockImplementation(() => new Promise((done) => { answer = done; }));
+    openTargets();
+    await restartTicked();
+    const dialog = screen.getByRole('dialog');
+    fireEvent.keyDown(dialog, { key: 'Escape' });
+    fireEvent.click(dialog.parentElement!);
+    expect(props.onClose).not.toHaveBeenCalled();
+    expect(screen.getByTestId('fix-picker-cancel')).toBeDisabled();
+    expect(screen.getByTestId('fix-picker-back')).toBeDisabled();
+    await act(async () => answer({ runId: 'run-9', targetCount: 3, skipped: [] }));
+    expect(props.onRunStarted).toHaveBeenCalledWith('run-9');
+  });
+
   it('a click on the name of a device unticks it too', async () => {
     openTargets();
     fireEvent.click(screen.getByText('WS-ACME-02'));
@@ -353,6 +368,22 @@ describe('FixPickerModal — OS compatibility (scripts)', () => {
     goToTargets();
 
     expect((screen.getByTestId(`fix-picker-target-${DEVICE_A}`) as HTMLInputElement).checked).toBe(false);
+  });
+
+  it('after the box for all took every tick away, none comes back with another fix', async () => {
+    renderPicker({ finding: findingWithMacDevice() });
+
+    await chooseWindowsOnlyScript();
+    goToTargets();
+    expect(screen.getByTestId('fix-picker-target-count')).toHaveAttribute('role', 'status');
+    fireEvent.click(screen.getByTestId('fix-picker-select-all'));
+    expect(screen.getByTestId('fix-picker-target-count')).toHaveTextContent('0 of 3');
+
+    fireEvent.click(screen.getByTestId('fix-picker-back'));
+    fireEvent.click(screen.getByTestId('fix-picker-action-reboot'));
+    goToTargets();
+    expect(screen.getByTestId('fix-picker-target-count')).toHaveTextContent('0 of 3');
+    expect(screen.getByTestId('fix-picker-next')).toBeDisabled();
   });
 
   it('does not let a click re-check the disabled incompatible device', async () => {

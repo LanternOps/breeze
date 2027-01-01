@@ -114,6 +114,8 @@ export default function FixPickerModal({ finding, onClose, onRunStarted }: FixPi
   const ticks = {
     ...memberTicks,
     isSelected: (id: string) => selection.isSelected(id) && !osIncompatibility.deviceIds.has(id),
+    // "None" is none: the unseen ticks go too, or a reboot chosen next would start with them.
+    onTogglePage: () => (memberTicks.pageState === 'all' ? selection.clear() : memberTicks.onTogglePage()),
   };
   // The count, the question and the request all speak of these devices.
   const chosen = finding.members.filter((m) => ticks.isSelected(m.deviceId));
@@ -190,6 +192,9 @@ export default function FixPickerModal({ finding, onClose, onRunStarted }: FixPi
     return { actionKind: 'command', commandType: 'reboot', parameters: {}, deviceIds };
   };
 
+  // The answer names the run and the devices left out: it is waited for.
+  const close = () => { if (!submitting) onClose(); };
+
   const submit = async () => {
     setSubmitting(true);
     try {
@@ -222,7 +227,7 @@ export default function FixPickerModal({ finding, onClose, onRunStarted }: FixPi
     <>
       <Dialog
         open
-        onClose={onClose}
+        onClose={close}
         title={t('longTail.fleet.FixPicker.title')}
         maxWidth="2xl"
         className="flex max-h-[85vh] flex-col"
@@ -343,10 +348,9 @@ export default function FixPickerModal({ finding, onClose, onRunStarted }: FixPi
                     label={t('list.selection.selectAll')}
                     disabled={finding.members.every((m) => osIncompatibility.deviceIds.has(m.deviceId))}
                   />
-                  <span role="status" className="sr-only">{selection.announcement}</span>
                 </div>
 
-                <p data-testid="fix-picker-target-count" className="text-xs text-muted-foreground">
+                <p role="status" data-testid="fix-picker-target-count" className="text-xs text-muted-foreground">
                   {t('longTail.fleet.FixPicker.selectedCount', {
                     selected: formatNumber(selectedCount),
                     total: formatNumber(finding.members.length),
@@ -493,8 +497,9 @@ export default function FixPickerModal({ finding, onClose, onRunStarted }: FixPi
             <button
               type="button"
               data-testid="fix-picker-cancel"
-              onClick={onClose}
-              className="rounded-md border px-3 py-2 text-sm transition-colors hover:bg-muted"
+              onClick={close}
+              disabled={submitting}
+              className="rounded-md border px-3 py-2 text-sm transition-colors hover:bg-muted disabled:opacity-50"
             >
               {step === 'result' ? t('actions.close') : t('actions.cancel')}
             </button>
@@ -504,8 +509,9 @@ export default function FixPickerModal({ finding, onClose, onRunStarted }: FixPi
                 <button
                   type="button"
                   data-testid="fix-picker-back"
+                  disabled={submitting}
                   onClick={() => setStep(step === 'confirm' ? 'targets' : 'action')}
-                  className="flex items-center gap-1 rounded-md border px-3 py-2 text-sm transition-colors hover:bg-muted"
+                  className="flex items-center gap-1 rounded-md border px-3 py-2 text-sm transition-colors hover:bg-muted disabled:opacity-50"
                 >
                   <ChevronLeft className="h-4 w-4" />
                   {t('actions.back')}
