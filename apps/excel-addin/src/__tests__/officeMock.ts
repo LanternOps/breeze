@@ -9,9 +9,16 @@
  *  - property writes (range.values = ...) are queued and applied at sync()
  *  - *OrNullObject lookups expose isNullObject; null objects propagate
  *  - Excel.run() performs one trailing sync after the callback returns
+ *  - what is written to `values` or `formulas` is taken as if it were typed: a
+ *    text beginning with "=" becomes a formula, "5" a number, an ISO date a
+ *    number with a date format; a leading apostrophe or a cell formatted as
+ *    text ("@") keeps it text; null leaves the cell alone, '' empties it
+ *  - `formulas` reads the formula text, or a constant with its own type
  * Documented leniencies (do NOT rely on these in src/ production code):
  *  - Worksheet.name and Worksheet.id are always readable without load()
  *  - worksheets.getItem() throws immediately instead of at sync
+ *  - a formula's result is calculated once, on entry, and only for SUM(range);
+ *    any other formula results in 0
  */
 import { vi } from 'vitest';
 import { parseAddress, rangeAddress, stripSheet } from '@breeze/office-addin-core';
@@ -64,8 +71,56 @@ export class MockSheetState {
   setValues(anchor: string, values: CellValue[][]): void {
     const { startRow, startCol } = parseAddress(stripSheet(anchor));
     values.forEach((row, r) =>
-      row.forEach((value, c) => this.cells.set(key(startRow + r, startCol + c), value)),
+      row.forEach((value, c) => {
+        this.cells.set(key(startRow + r, startCol + c), value);
+        this.formulas.delete(key(startRow + r, startCol + c));
+      }),
     );
+  }
+
+  /** Seam helper: a cell that holds a formula with the given result. */
+  setFormula(cellAddress: string, formula: string, result: CellValue): void {
+    const p = parseAddress(stripSheet(cellAddress));
+    this.formulas.set(key(p.startRow, p.startCol), formula);
+    this.cells.set(key(p.startRow, p.startCol), result);
+  }
+
+  /** What Excel does with a value assigned to a cell: as if it were typed in. */
+  enter(row: number, col: number, value: CellValue): void {
+    if (value === null) return;
+    const k = key(row, col);
+    this.formulas.delete(k);
+    this.valueTypes.delete(k);
+    if (value === '') {
+      this.cells.delete(k);
+      return;
+    }
+    if (typeof value !== 'string' || this.formats.get(k)?.numberFormat === '@') {
+      this.cells.set(k, value);
+    } else if (value.startsWith("'")) {
+      this.cells.set(k, value.slice(1));
+    } else if (value.startsWith('=')) {
+      this.formulas.set(k, value);
+      this.cells.set(k, this.calculate(value));
+    } else if (/^\d{4}-\d\d-\d\d$/.test(value)) {
+      this.cells.set(k, Date.parse(value) / 86_400_000 + 25_569); // Excel's day number
+      if ((this.formats.get(k)?.numberFormat ?? 'General') === 'General')
+        this.formats.set(k, { ...this.formats.get(k), numberFormat: 'yyyy-mm-dd' });
+    } else if (value.trim() !== '' && !Number.isNaN(Number(value))) {
+      this.cells.set(k, Number(value));
+    } else if (/^(true|false)$/i.test(value)) {
+      this.cells.set(k, value.toLowerCase() === 'true');
+    } else {
+      this.cells.set(k, value);
+    }
+  }
+
+  private calculate(formula: string): number {
+    const sum = /^=SUM\(([A-Z]+\d+(?::[A-Z]+\d+)?)\)$/i.exec(formula);
+    if (!sum) return 0;
+    return this.getValues(rectOf(sum[1]!))
+      .flat()
+      .reduce<number>((total, v) => total + (typeof v === 'number' ? v : 0), 0);
   }
 
   getValues(rect: Rect): CellValue[][] {
@@ -77,11 +132,11 @@ export class MockSheetState {
     );
   }
 
-  getFormulas(rect: Rect): string[][] {
+  getFormulas(rect: Rect): CellValue[][] {
     return Array.from({ length: rect.rows }, (_, r) =>
       Array.from({ length: rect.cols }, (_, c) => {
         const k = key(rect.startRow + r, rect.startCol + c);
-        return this.formulas.get(k) ?? String(this.cells.get(k) ?? '');
+        return this.formulas.get(k) ?? this.cells.get(k) ?? '';
       }),
     );
   }
@@ -100,10 +155,13 @@ export class MockSheetState {
   /** Per-cell Office.js value types (mirror of Range.valueTypes reads). */
   getValueTypes(rect: Rect): string[][] {
     return Array.from({ length: rect.rows }, (_, r) =>
-      Array.from(
-        { length: rect.cols },
-        (_, c) => this.valueTypes.get(key(rect.startRow + r, rect.startCol + c)) ?? 'Empty',
-      ),
+      Array.from({ length: rect.cols }, (_, c) => {
+        const k = key(rect.startRow + r, rect.startCol + c);
+        const value = this.cells.get(k) ?? '';
+        const byValue =
+          typeof value === 'number' ? 'Double' : typeof value === 'boolean' ? 'Boolean' : value === '' ? 'Empty' : 'String';
+        return this.valueTypes.get(k) ?? byValue;
+      }),
     );
   }
 
@@ -392,15 +450,15 @@ class MockRange implements Syncable {
   readonly conditionalFormats: { add(type: string): MockConditionalFormat };
   private hydrated = false;
   private pendingValues: CellValue[][] | null = null;
-  private pendingFormulas: string[][] | null = null;
-  private pendingNumberFormat: string[][] | null = null;
+  private pendingFormulas: CellValue[][] | null = null;
+  private pendingNumberFormat: (string | null)[][] | null = null;
   private pendingFormat: Record<string, unknown> = {};
   private pendingBorders: Record<string, Partial<MockBorder>> = {};
   private pendingClear: 'contents' | 'formats' | 'all' | null = null;
   private pendingSort: { fields: Array<{ key: number; ascending: boolean }>; hasHeaders: boolean } | null = null;
   private pendingConditional: MockConditionalFormat[] = [];
   private _values: CellValue[][] | null = [];
-  private _formulas: string[][] | null = [];
+  private _formulas: CellValue[][] | null = [];
   private _numberFormat: string[][] | null = [];
   private _valueTypes: string[][] | null = [];
   /** Props named by load(); null until a load names them (no load, or load() of everything). */
@@ -539,17 +597,17 @@ class MockRange implements Syncable {
     this.pendingValues = v;
   }
 
-  get formulas(): string[][] {
+  get formulas(): CellValue[][] {
     return this.read('formulas', this._formulas);
   }
-  set formulas(v: string[][]) {
+  set formulas(v: CellValue[][]) {
     this.pendingFormulas = v;
   }
 
-  get numberFormat(): string[][] {
+  get numberFormat(): (string | null)[][] {
     return this.read('numberFormat', this._numberFormat);
   }
-  set numberFormat(v: string[][]) {
+  set numberFormat(v: (string | null)[][]) {
     this.pendingNumberFormat = v;
   }
 
@@ -584,26 +642,23 @@ class MockRange implements Syncable {
         );
       }
       this.pendingValues.forEach((row, r) =>
-        row.forEach((v, c) => {
-          const k = key(rect.startRow + r, rect.startCol + c);
-          sheet.cells.set(k, v);
-          sheet.formulas.delete(k);
-        }),
+        row.forEach((v, c) => sheet.enter(rect.startRow + r, rect.startCol + c, v)),
       );
       this.pendingValues = null;
     }
     if (this.pendingFormulas) {
       this.pendingFormulas.forEach((row, r) =>
-        row.forEach((f, c) => {
-          const k = key(rect.startRow + r, rect.startCol + c);
-          sheet.formulas.set(k, f);
-          sheet.cells.set(k, f); // mock: the "calculated value" mirrors the formula text
-        }),
+        row.forEach((f, c) => sheet.enter(rect.startRow + r, rect.startCol + c, f)),
       );
       this.pendingFormulas = null;
     }
     if (this.pendingNumberFormat) {
-      sheet.mergeFormat(rect, { numberFormat: this.pendingNumberFormat[0]?.[0] ?? '' });
+      this.pendingNumberFormat.forEach((row, r) =>
+        row.forEach((numberFormat, c) => {
+          if (numberFormat === null) return; // null leaves the cell's format alone
+          sheet.mergeFormat({ startRow: rect.startRow + r, startCol: rect.startCol + c, rows: 1, cols: 1 }, { numberFormat });
+        }),
+      );
       this.pendingNumberFormat = null;
     }
     if (Object.keys(this.pendingFormat).length > 0) {
