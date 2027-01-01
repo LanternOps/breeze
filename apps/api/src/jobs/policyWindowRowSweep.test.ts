@@ -5,7 +5,7 @@ import {
 } from './policyWindowRowSweep';
 
 const row = (command: SweptRow['command'], more: Partial<SweptRow> = {}): SweptRow =>
-  ({ waiting: false, cancelRequested: false, silent: false, notSentAgain: false, command, ...more });
+  ({ waiting: false, cancelRequested: false, earlierSuccess: false, silent: false, notSentAgain: false, command, ...more });
 const closed = (result: unknown, { status = 'failed', handedOver = false } = {}) => ({ status, result, handedOver });
 const givenUp = (more: Record<string, unknown>) => ({ status: 'timeout', timedOutBy: 'server', error: 'text', ...more });
 const NEVER_TAKEN = givenUp({ clock: 'delivery', reason: 'not_delivered_before_deadline' });
@@ -66,6 +66,11 @@ describe('endOfRow', () => {
       closed({ status: 'failed', error: 'window_passed' }, { handedOver: true }),
       closed({ ...passed, status: 'completed' }, { status: 'completed', handedOver: true }),
     ]) expect(endOfRow(row(command))).toEqual({ kind: 'answer' });
+  });
+
+  it('takes the success of an earlier attempt, also while it waits', () => {
+    expect(endOfRow(row(null, { earlierSuccess: true }))).toEqual({ kind: 'answer' });
+    expect(endOfRow(row(null, { earlierSuccess: true, waiting: true }))).toEqual({ kind: 'answer' });
   });
 
   it('does not read a message', () => {

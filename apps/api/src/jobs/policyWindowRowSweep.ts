@@ -13,13 +13,14 @@
  * install: a second one must never start by itself. Where nobody can know, the
  * row fails as "outcome unknown", and a late success still completes it.
  *
- * Row before command, and it waits for neither: what another transaction holds
- * is left for the next run. All times are compared by the clock of the database.
+ * Each row has a transaction of its own, row before command, and it waits for
+ * neither: what another transaction holds is left for the next run. All times are compared by the clock of the database.
  */
+import { isDeepStrictEqual } from 'node:util';
 import { SOFTWARE_INSTALL_SERVER_TIMEOUT_MS } from '@breeze/shared';
 import { and, eq, inArray, isNotNull, sql, type SQL } from 'drizzle-orm';
 import { Counter } from 'prom-client';
-import { db, runAfterDbContextCommit, withDbTransaction } from '../db';
+import { db, withSystemDbAccessContext } from '../db';
 import { deploymentResults, deviceCommands, softwareDeployments } from '../db/schema';
 import type { ClaimCancelReason } from '../services/commandClaimEligibility';
 import { cancelledMessage } from '../services/commandCancelPropagation';
@@ -42,7 +43,7 @@ export const ANSWER_NOT_PROCESSED =
 export const CANCELLED_TOO_LATE =
   'The install was already with the device when the deployment was cancelled, and the device did not answer. The software may be installed.';
 
-/** Rows tried per run, each in a savepoint. The reaper runs every two minutes. */
+/** Rows tried per run. The reaper runs every two minutes. */
 export const POLICY_WINDOW_SWEEP_BATCH = 500;
 /** How long after `window_wait_until` a row can still be open. Every other end comes before. */
 const LAST_LIMIT_MS = 24 * 60 * 60 * 1000;
@@ -62,9 +63,14 @@ const longerAgoThan = (time: SQL, ms: number): SQL => sql`${time} < clock_timest
 /** `device_commands.executed_at` and `completed_at` have no time zone and hold UTC. */
 const utc = (time: SQL): SQL => sql`(${time} AT TIME ZONE 'UTC')`;
 
+const ATTEMPT = sql`CASE WHEN jsonb_typeof(${deviceCommands.payload}->'retryCount') = 'number' THEN (${deviceCommands.payload}->>'retryCount')::numeric ELSE 0 END`;
 /** The link of the row, only while it names the command of the attempt the row is at. */
-const COMMAND_OF_ATTEMPT = sql`${deviceCommands.id} = ${deploymentResults.deviceCommandId} AND ${deploymentResults.retryCount} =
-  CASE WHEN jsonb_typeof(${deviceCommands.payload}->'retryCount') = 'number' THEN (${deviceCommands.payload}->>'retryCount')::numeric ELSE 0 END`;
+const COMMAND_OF_ATTEMPT = sql`${deviceCommands.id} = ${deploymentResults.deviceCommandId} AND ${deploymentResults.retryCount} = ${ATTEMPT}`;
+/** The row names the command of an earlier attempt, and that one installed the software. */
+const EARLIER_SUCCESS = sql`EXISTS (SELECT 1 FROM ${deviceCommands}
+  WHERE ${deviceCommands.id} = ${deploymentResults.deviceCommandId} AND ${deviceCommands.status} = 'completed'
+    AND ${deviceCommands.result}->>'status' = 'completed' AND COALESCE(${deviceCommands.result}->>'exitCode', '0') = '0'
+    AND ${ATTEMPT} < ${deploymentResults.retryCount})`;
 /** One install timeout since the handover, else since the start of the device, else since the one of the deployment. */
 const SILENT = longerAgoThan(
   sql`COALESCE(${utc(sql`${deviceCommands.executedAt}`)}, ${deploymentResults.dispatchedAt}, ${softwareDeployments.dispatchedAt})`,
@@ -92,7 +98,7 @@ export function rowsToSweep(after: string | null, limit: number): SQL {
         WHERE ${softwareDeployments.scheduleType} = ${POLICY_WINDOW_SCHEDULE_TYPE}
           AND ${deploymentResults.status} = 'pending' AND ${deploymentResults.windowNextCheckAt} IS NULL
           AND ${deploymentResults.windowWaitUntil} IS NOT NULL
-          AND (${PAST_LIMIT} OR CASE
+          AND (${PAST_LIMIT} OR ${EARLIER_SUCCESS} OR CASE
             WHEN ${deviceCommands.id} IS NULL OR ${deviceCommands.status} = 'sent' THEN ${SILENT}
             WHEN ${deviceCommands.status} = 'pending' THEN false
             WHEN ${deviceCommands.result} IS NULL AND ${deviceCommands.status} <> 'cancelled' AND ${deviceCommands.executedAt} IS NOT NULL THEN ${SILENT}
@@ -104,7 +110,8 @@ export function rowsToSweep(after: string | null, limit: number): SQL {
       (SELECT ${deploymentResults.id} AS id
          FROM ${deploymentResults}
         WHERE ${deploymentResults.status} = 'pending' AND ${deploymentResults.windowNextCheckAt} IS NOT NULL
-          AND ${PAST_LIMIT}
+          AND ${deploymentResults.windowWaitUntil} IS NOT NULL
+          AND (${PAST_LIMIT} OR ${EARLIER_SUCCESS})
           ${behind}
         ORDER BY ${deploymentResults.id} LIMIT ${limit})
     ) AS found
@@ -118,6 +125,8 @@ export interface SweptRow {
   cancelRequested: boolean;
   /** The command of this attempt; null when it is gone, or the row names an earlier one. */
   command: { status: string; result: unknown; handedOver: boolean } | null;
+  /** {@link EARLIER_SUCCESS} Everything else of an earlier attempt says nothing about the row. */
+  earlierSuccess: boolean;
   /** {@link SILENT} */
   silent: boolean;
   /** {@link NOT_SENT_AGAIN} */
@@ -129,7 +138,7 @@ export type RowEnd =
   | { kind: 'leave' }
   /** The device cannot have begun: waits again, or ends by the rules of {@link returnRowToWaiting}. */
   | { kind: 'return' }
-  /** The command holds the answer of the device. */
+  /** The command that the row names holds the answer of the device. */
   | { kind: 'answer' }
   | { kind: 'fail' | 'cancel'; message: string };
 
@@ -138,6 +147,8 @@ const fail = (message: string): RowEnd => ({ kind: 'fail', message });
 
 /** Reads fields only, never a message. A command it does not know ends as unknown and never waits again. */
 export function endOfRow(row: SweptRow): RowEnd {
+  // Before any wait: the software is on the device, so nothing may start it again.
+  if (row.earlierSuccess) return { kind: 'answer' };
   if (row.waiting) return LEAVE;
   const { command } = row;
   if (command === null) return row.silent ? fail(OUTCOME_UNKNOWN) : LEAVE;
@@ -225,6 +236,7 @@ async function take(id: string): Promise<Taken | null> {
   const [times] = await db
     .select({
       ofAttempt: sql<boolean>`${deviceCommands.id} IS NOT NULL`,
+      earlierSuccess: sql<boolean>`${EARLIER_SUCCESS}`,
       silent: sql<boolean>`COALESCE(${SILENT}, false)`,
       notSentAgain: sql<boolean>`COALESCE(${NOT_SENT_AGAIN}, false)`,
       pastLimit: sql<boolean>`${PAST_LIMIT}`,
@@ -244,6 +256,7 @@ async function take(id: string): Promise<Taken | null> {
       command: linked && times.ofAttempt
         ? { status: linked.status, result: linked.result, handedOver: linked.executedAt !== null }
         : null,
+      earlierSuccess: times.earlierSuccess,
       silent: times.silent,
       notSentAgain: times.notSentAgain,
     },
@@ -317,43 +330,60 @@ async function applyEnd(taken: Taken, end: Exclude<RowEnd, { kind: 'leave' }>): 
 /** What was done with the row: ended by its own rule, or by the last limit in this state. Null: nothing. */
 type Done = 'by_its_rule' | OpenState | null;
 
-/** Thrown to undo a savepoint, never seen outside {@link inSavepoint}. */
-const ROW_LEFT = new Error('row left for the next run');
-
-/** A row that is left is given back at once: the run goes on, and must not hold what it does not end. */
-async function inSavepoint(id: string, step: (taken: Taken) => Promise<Done>): Promise<Done> {
-  try {
-    return await withDbTransaction(async () => {
-      const taken = await take(id);
-      const done = taken && await step(taken);
-      if (!done) throw ROW_LEFT;
-      return done;
-    });
-  } catch (err) {
-    if (err === ROW_LEFT) return null;
-    throw err;
-  }
-}
-
 const stateOf = ({ swept: { waiting, command } }: Taken): OpenState => {
   if (waiting) return 'waiting';
   if (!command) return 'missing';
   return command.status === 'pending' ? 'queued' : command.status === 'sent' ? 'handed_over' : 'ended';
 };
 
-const endByItsOwnRule = async (taken: Taken): Promise<Done> => {
-  const end = endOfRow(taken.swept);
-  if (end.kind === 'leave') return null;
-  await applyEnd(taken, end);
-  return 'by_its_rule';
-};
-
 /** Ends whatever is still open a day after the end of its wait. */
-const endByTheLastLimit = async (taken: Taken): Promise<Done> => {
+async function endByTheLastLimit(taken: Taken): Promise<Done> {
   if (!taken.pastLimit) return null;
   await endRow(taken, 'failed', OUTCOME_UNKNOWN);
   return stateOf(taken);
-};
+}
+
+/** A transaction of its own in the system context. Null, and nothing held any more, when the row is left for the next run. */
+const withRow = (id: string, decide: (taken: Taken) => Promise<Done>): Promise<Done> =>
+  withSystemDbAccessContext(async () => {
+    const taken = await take(id);
+    return taken && decide(taken);
+  }, 'policyWindowRowSweep.row');
+
+/**
+ * Its own rule first, and the last limit only when that says "leave", under one
+ * lock. Only when its own rule failed, a second transaction tries the last
+ * limit, and only if the rule still says the same: an answer can have come since.
+ * `readable`: false when the row could not even be read.
+ */
+async function endOne(id: string): Promise<{ done: Done; errors: unknown[]; readable: boolean }> {
+  const errors: unknown[] = [];
+  let readable = false;
+  let failedEnd: RowEnd = LEAVE;
+  try {
+    const done = await withRow(id, async (taken) => {
+      readable = true;
+      const end = endOfRow(taken.swept);
+      if (end.kind === 'leave') return endByTheLastLimit(taken);
+      failedEnd = end;
+      await applyEnd(taken, end);
+      return 'by_its_rule';
+    });
+    return { done, errors, readable: true };
+  } catch (err) {
+    errors.push(err);
+  }
+  if (failedEnd !== LEAVE) {
+    try {
+      const done = await withRow(id, async (taken) =>
+        (isDeepStrictEqual(endOfRow(taken.swept), failedEnd) ? endByTheLastLimit(taken) : null));
+      return { done, errors, readable };
+    } catch (err) {
+      errors.push(err);
+    }
+  }
+  return { done: null, errors, readable };
+}
 
 /**
  * Where the next run goes on, null for the start. A run that has not reached the
@@ -378,40 +408,42 @@ function reportFailures(failures: ReadonlyArray<{ id: string; cause: string }>):
   captureException(new Error(`Policy window row sweep: rows could not be ended (${causes})`));
 }
 
-/** One run. Runs in the system context of the reaper. Returns how many rows it ended or gave back to waiting. */
+/**
+ * One run. Opens its own transactions, so the caller holds none: one for the
+ * list, then one for each row. Returns how many rows it ended or gave back to
+ * waiting.
+ */
 export async function sweepPolicyWindowRows(options: { limit?: number } = {}): Promise<number> {
   const limit = options.limit ?? POLICY_WINDOW_SWEEP_BATCH;
-  const ids = Array.from(await db.execute<{ id: string }>(rowsToSweep(resumeAfter, limit)), ({ id }) => id);
+  const ids = Array.from(
+    await withSystemDbAccessContext(() => db.execute<{ id: string }>(rowsToSweep(resumeAfter, limit)), 'policyWindowRowSweep.list'),
+    ({ id }) => id,
+  );
   const pastLimit = new Map<OpenState, number>();
   const failures: Array<{ id: string; cause: string }> = [];
   let ended = 0;
+  let stopped = false;
   for (const id of ids) {
     resumeAfter = id;
-    for (const step of [endByItsOwnRule, endByTheLastLimit]) {
-      let done: Done = null;
-      try {
-        done = await inSavepoint(id, step);
-      } catch (err) {
-        // The savepoint undid this row only. The last limit still gets its turn.
-        failures.push({ id, cause: causeOf(err) });
-      }
-      if (done === null) continue;
-      ended++;
-      if (done !== 'by_its_rule') pastLimit.set(done, (pastLimit.get(done) ?? 0) + 1);
+    const { done, errors, readable } = await endOne(id);
+    for (const err of errors) failures.push({ id, cause: causeOf(err) });
+    if (done !== null) ended++;
+    if (done !== null && done !== 'by_its_rule') pastLimit.set(done, (pastLimit.get(done) ?? 0) + 1);
+    if (!readable) {
+      // The database, not this row: the others would each wait for the same error.
+      stopped = true;
       break;
     }
   }
-  if (ids.length < limit) resumeAfter = null;
+  if (ids.length < limit && !stopped) resumeAfter = null;
 
   if (failures.length > 0) reportFailures(failures);
   if (pastLimit.size > 0) {
-    runAfterDbContextCommit('policyWindowRowSweep.pastLimit', () => {
-      for (const [state, count] of pastLimit) pastLimitTotal.inc({ state }, count);
-      console.warn(
-        '[PolicyWindowRowSweep] Rows were still open a day after the end of their wait and were ended as unknown: '
-        + [...pastLimit].map(([state, count]) => `${state}=${count}`).join(', '),
-      );
-    });
+    for (const [state, count] of pastLimit) pastLimitTotal.inc({ state }, count);
+    console.warn(
+      '[PolicyWindowRowSweep] Rows were still open a day after the end of their wait and were ended as unknown: '
+      + [...pastLimit].map(([state, count]) => `${state}=${count}`).join(', '),
+    );
   }
   return ended;
 }

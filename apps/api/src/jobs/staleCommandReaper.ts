@@ -2324,7 +2324,9 @@ export const REAPER_DOMAINS = [
 ] as const;
 
 /** Domains that open their own, shorter transactions. The cycle must not hold one around them. */
-const SELF_CONTEXTED_DOMAINS: ReadonlySet<string> = new Set<(typeof REAPER_DOMAINS)[number][0]>(['settledPatchInstalls']);
+const SELF_CONTEXTED_DOMAINS: ReadonlySet<string> = new Set<(typeof REAPER_DOMAINS)[number][0]>([
+  'settledPatchInstalls', 'policyWindowRows',
+]);
 
 /**
  * One reaper pass over every domain. Shared by the BullMQ worker and the
