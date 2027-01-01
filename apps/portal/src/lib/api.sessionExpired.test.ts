@@ -34,6 +34,24 @@ describe('a 401 in the browser', () => {
     expect(signInTarget().next).toBe(place);
   });
 
+  it.each(['/invoices#page=3', '/tickets?status=open#page=2', '/quotes#page=2', '/devices#q=50%25&page=2'])(
+    'takes the part after # along: %s',
+    async (place) => {
+      window.history.replaceState({}, '', withBase(place));
+      await portalApi.getProfile();
+      const { path, next } = signInTarget();
+      // Built like the path and the query: encoded once, in `next` itself.
+      expect(path).toBe(withBase(`/login?next=${encodeURIComponent(place)}`));
+      expect(next).toBe(decodeURIComponent(place));
+    }
+  );
+
+  it('leaves out a part after # that the sign-in page would refuse together with its page', async () => {
+    window.history.replaceState({}, '', withBase('/invoices?paid=1#q=two%20words'));
+    await portalApi.getProfile();
+    expect(signInTarget().next).toBe('/invoices?paid=1');
+  });
+
   it('goes to the plain sign-in page from the landing page', async () => {
     window.history.replaceState({}, '', withBase('/quotes'));
     await portalApi.getProfile();
@@ -41,7 +59,7 @@ describe('a 401 in the browser', () => {
   });
 
   it('never carries a page that is not a signed-in one, whose address can be a secret', async () => {
-    window.history.replaceState({}, '', withBase('/invoice/secret-token'));
+    window.history.replaceState({}, '', withBase('/invoice/secret-token#autopay-released'));
     await portalApi.getProfile();
     expect(signInTarget().path).toBe('/login');
   });

@@ -3,8 +3,9 @@
  * Handles all API requests for the customer portal
  */
 
-import { stripBase } from './basePath';
+import { stripBase, withBase } from './basePath';
 import { navigateTo } from './navigation';
+import { safeNextPath } from './nextPath';
 import { isProtectedPath } from './protectedPaths';
 import { redirectToLoginAfter401 } from './session';
 import { ssrClientHeaders } from './ssrClient';
@@ -196,6 +197,9 @@ function clearAuth(): void {
  * A dead session in the browser: to the sign-in page, carrying the signed-in
  * page the customer was on. The same rule the server applies, so both write one
  * `?next=` form; the cookie is HttpOnly and the API cleared it with the 401.
+ * Only the browser knows the part after `#` (a list's page, a chosen entry), so
+ * it is added here. The sign-in page refuses a `next` as a whole, so a part it
+ * would not take is left out rather than costing the customer the page too.
  * Any other page goes to the plain sign-in page: its address can hold a token
  * (/invoice/<token>). A late 401 that lands on the sign-in page itself must not
  * replace the destination that page already carries.
@@ -207,11 +211,14 @@ function goToSignIn(): void {
     void navigateTo('/login', { replace: true });
     return;
   }
+  const { search, hash } = window.location;
+  const withHash = `${here}${search}${hash}`;
   redirectToLoginAfter401({
     cookies: { delete: () => {} },
     url: new URL(window.location.href),
     redirect: (path) => {
-      void navigateTo(path, { replace: true });
+      const target = hash && safeNextPath(withHash) ? withBase(`/login?next=${encodeURIComponent(withHash)}`) : path;
+      void navigateTo(target, { replace: true });
       return new Response(null);
     }
   });
