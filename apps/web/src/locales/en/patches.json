@@ -488,7 +488,7 @@
     },
     "toast": {
       "ringSaved": "Update ring saved",
-      "ringCreated": "Update ring created",
+      "ringCreatedNoPolicy": "Update ring created. It installs nothing until a configuration policy uses it as its Approval Ring.",
       "ringDeleted": "Update ring deleted",
       "chooseDevicesForInstall": "Choose the devices for this installation.",
       "bulkApproved_one": "{{count}} patch approved",
@@ -672,6 +672,10 @@
     "allRings": "All Rings",
     "ringOption": "{{name}} (Order {{order}}, +{{days}}d)",
     "unknownRing": "Selected ring (name not loaded)"
+  },
+  "ringWithoutPolicy": {
+    "message": "No policy uses this ring, so it does not install anything.",
+    "link": "Choose a policy"
   },
   "updateRingForm": {
     "discardChanges": {
