@@ -354,13 +354,10 @@
       "newContract": "New contract",
       "accessDenied": "You don't have permission to view contracts.",
       "errors": {
-        "loadOrganizations": "Failed to load organizations.",
-        "loadContracts": "Failed to load contracts"
+        "loadOrganizations": "Failed to load organizations."
       },
       "filters": {
-        "allStatuses": "All statuses",
-        "searchPlaceholder": "Search name or org",
-        "searchAria": "Search contracts"
+        "searchPlaceholder": "Search name or org"
       },
       "stats": {
         "estimatedMonthlyRecurring": "Est. monthly recurring",
@@ -368,23 +365,16 @@
         "activeContractCount_one": "{{count}} active contract",
         "activeContractCount_other": "{{count}} active contracts"
       },
-      "actions": {
-        "tryAgain": "Try again",
-        "clearFilters": "Clear filters"
-      },
       "empty": {
-        "noMatches": "No contracts match these filters.",
         "title": "No contracts yet",
         "description": "Contracts bill an organization on a repeating cadence and auto-generate the invoices for you.",
         "createFirst": "Create your first contract"
       },
       "table": {
-        "selectAllAria": "Select all contracts",
         "startDate": "Start date",
         "cadence": "Cadence",
         "nextBill": "Next bill",
-        "estimatedPerPeriod": "Est. / period",
-        "selectContractAria": "Select contract {{name}}"
+        "estimatedPerPeriod": "Est. / period"
       },
       "bulk": {
         "deleteDrafts": "Delete drafts",

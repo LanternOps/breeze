@@ -354,13 +354,10 @@
       "newContract": "Neuer Vertrag",
       "accessDenied": "Sie sind nicht berechtigt, Verträge anzuzeigen.",
       "errors": {
-        "loadOrganizations": "Die Organisationen konnten nicht geladen werden.",
-        "loadContracts": "Verträge konnten nicht geladen werden"
+        "loadOrganizations": "Die Organisationen konnten nicht geladen werden."
       },
       "filters": {
-        "allStatuses": "Alle Status",
-        "searchPlaceholder": "Nach Name oder Organisation suchen",
-        "searchAria": "Verträge suchen"
+        "searchPlaceholder": "Nach Name oder Organisation suchen"
       },
       "stats": {
         "estimatedMonthlyRecurring": "Schätzung: monatlich wiederkehrend",
@@ -368,23 +365,16 @@
         "activeContractCount_one": "{{count}} aktiver Vertrag",
         "activeContractCount_other": "{{count}} aktive Verträge"
       },
-      "actions": {
-        "tryAgain": "Versuchen Sie es erneut",
-        "clearFilters": "Filter zurücksetzen"
-      },
       "empty": {
-        "noMatches": "Keine Verträge entsprechen diesen Filtern.",
         "title": "Noch keine Verträge",
         "description": "Verträge rechnen einer Organisation in einem sich wiederholenden Rhythmus ab und erstellen die Rechnungen automatisch für Sie.",
         "createFirst": "Erstellen Sie Ihren ersten Vertrag"
       },
       "table": {
-        "selectAllAria": "Wählen Sie alle Verträge aus",
         "startDate": "Startdatum",
         "cadence": "Abrechnungsintervall",
         "nextBill": "Nächste Rechnung",
-        "estimatedPerPeriod": "Geschätzt / Zeitraum",
-        "selectContractAria": "Wählen Sie Vertrag {{name}}"
+        "estimatedPerPeriod": "Geschätzt / Zeitraum"
       },
       "bulk": {
         "deleteDrafts": "Entwürfe löschen",

@@ -11,6 +11,7 @@ vi.mock('../../../lib/permissions', () => ({ usePermissions: () => ({ can: () =>
 
 import { useAuthStore } from '../../../stores/auth';
 import { useOrgStore } from '../../../stores/orgStore';
+import { ContractsList } from '../../contracts/ContractsList';
 import { InvoicesPage } from '../InvoicesPage';
 import { QuotesPage } from '../quotes/QuotesPage';
 
@@ -21,6 +22,7 @@ const common = { orgId: 'o1', currencyCode: 'USD', createdAt: '2026-01-01T00:00:
 const PAGES = [
   { name: 'invoices', Page: InvoicesPage, sort: 'total', card: 'invoices-drafts-card', row: (i: number): Row => ({ ...common, id: `r${i}`, invoiceNumber: `N-${i}`, balance: '10.00', issueDate: null, dueDate: null }) },
   { name: 'quotes', Page: QuotesPage, sort: 'total', card: 'quotes-drafts-card', row: (i: number): Row => ({ ...common, id: `r${i}`, quoteNumber: `N-${i}`, title: null }) },
+  { name: 'contracts', Page: ContractsList, sort: 'name', card: 'contracts-mrr-strip', row: (i: number): Row => ({ ...common, id: `r${i}`, name: `N-${i}`, intervalMonths: 1, startDate: '2026-01-01', nextBillingAt: null, estimatedPeriodValue: '10.00' }) },
 ];
 
 describe.each(PAGES)('$name list', ({ name, Page, sort, card, row }) => {

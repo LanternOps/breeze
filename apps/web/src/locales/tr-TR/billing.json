@@ -354,13 +354,10 @@
       "newContract": "Yeni sözleşme",
       "accessDenied": "Sözleşmeleri görüntüleme izniniz yok.",
       "errors": {
-        "loadOrganizations": "Kuruluşlar yüklenemedi.",
-        "loadContracts": "Sözleşmeler yüklenemedi"
+        "loadOrganizations": "Kuruluşlar yüklenemedi."
       },
       "filters": {
-        "allStatuses": "Tüm durumlar",
-        "searchPlaceholder": "Adı veya kuruluşu arayın",
-        "searchAria": "Arama sözleşmeleri"
+        "searchPlaceholder": "Adı veya kuruluşu arayın"
       },
       "stats": {
         "estimatedMonthlyRecurring": "Tah. aylık yinelenen",
@@ -368,23 +365,16 @@
         "activeContractCount_one": "{{count}} aktif sözleşme",
         "activeContractCount_other": "{{count}} aktif sözleşmeler"
       },
-      "actions": {
-        "tryAgain": "Tekrar deneyin",
-        "clearFilters": "Filtreleri temizle"
-      },
       "empty": {
-        "noMatches": "Bu filtrelerle eşleşen sözleşme yok.",
         "title": "Henüz sözleşme yok",
         "description": "Sözleşmeler, bir kuruluşa tekrarlanan bir ritimle fatura keser ve faturaları sizin için otomatik olarak oluşturur.",
         "createFirst": "İlk sözleşmenizi oluşturun"
       },
       "table": {
-        "selectAllAria": "Tüm sözleşmeleri seçin",
         "startDate": "Başlangıç tarihi",
         "cadence": "Ritim",
         "nextBill": "Sonraki fatura",
-        "estimatedPerPeriod": "Tah. / dönem",
-        "selectContractAria": "Sözleşmeyi seçin {{name}}"
+        "estimatedPerPeriod": "Tah. / dönem"
       },
       "bulk": {
         "deleteDrafts": "Taslakları sil",

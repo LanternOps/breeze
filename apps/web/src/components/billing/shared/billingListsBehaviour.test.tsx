@@ -61,7 +61,7 @@ const LISTS = [
   },
   {
     name: 'contracts', Page: ContractsList,
-    table: 'contracts-list', row: (id: string) => `contract-row-${id}`, select: (id: string) => `contract-select-${id}`, link: (id: string) => `contract-row-link-${id}`,
+    table: 'contracts-table', row: (id: string) => `contracts-table-row-${id}`, select: (id: string) => `contracts-table-select-${id}`, link: (id: string) => `contract-row-link-${id}`,
     record: '/contracts/',
     statuses: ['draft', 'active', 'paused', 'cancelled', 'expired'],
     columns: ['Name', 'Organization', 'Status', 'Start date', 'Cadence', 'Next bill', 'Est. / period'],

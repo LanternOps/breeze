@@ -285,7 +285,7 @@ describe('InvoicesPage bulk actions', () => {
     render(<InvoicesPage />);
     await screen.findByTestId(`invoices-table-row-${I1}`);
 
-    // Hidden until something is selected (BulkActionBar only renders with a count).
+    // Hidden until something is selected (the bar only renders with a count).
     expect(screen.queryByTestId('invoices-bulk-action-quickbooks')).toBeNull();
 
     fireEvent.click(screen.getByTestId(`invoices-table-select-${I1}`));

@@ -6,9 +6,12 @@ vi.mock('../../../stores/auth', async (original) => ({
   ...await original<object>(), fetchWithAuth: (...a: unknown[]) => fetchWithAuth(...a),
 }));
 vi.mock('@/lib/navigation', () => ({ navigateTo: vi.fn() }));
+vi.mock('../../shared/Toast', () => ({ showToast: vi.fn() }));
 vi.mock('../../../lib/permissions', () => ({ usePermissions: () => ({ can: () => true }) }));
 
 import { ContractsList } from '../../contracts/ContractsList';
+import { InvoicesPage } from '../InvoicesPage';
+import { QuotesPage } from '../quotes/QuotesPage';
 
 const json = (payload: unknown, status = 200) =>
   ({ ok: status < 400, status, json: async () => payload }) as unknown as Response;
@@ -17,6 +20,16 @@ const common = { id: 'r1', orgId: 'o1', currencyCode: 'GBP', createdAt: '2026-01
 const MIXED = [{ currencyCode: 'USD', amount: '12300.00' }, { currencyCode: 'EUR', amount: '4100.50' }];
 const SHOWN = '$12,300.00 + €4,100.50';
 const LISTS = [
+  {
+    name: 'invoices', Page: InvoicesPage, card: 'invoices-outstanding-card', hint: '61 open', amounts: 'outstanding',
+    row: { ...common, invoiceNumber: 'N-1', status: 'draft', total: '7.00', balance: '7.00', issueDate: null, dueDate: null },
+    totals: { totalCount: 73, openCount: 61, overdueCount: 9, draftCount: 4 },
+  },
+  {
+    name: 'quotes', Page: QuotesPage, card: 'quotes-signature-card', hint: '61', amounts: 'outForSignature',
+    row: { ...common, quoteNumber: 'N-1', title: null, status: 'draft', total: '7.00' },
+    totals: { totalCount: 73, awaitingCount: 61, draftCount: 4 },
+  },
   {
     name: 'contracts', Page: ContractsList, card: 'contracts-mrr-strip', hint: '61', amounts: 'monthlyRecurring',
     row: { ...common, name: 'N-1', status: 'draft', intervalMonths: 1, startDate: '2026-01-01', nextBillingAt: null, estimatedPeriodValue: '7.00' },
@@ -54,7 +67,7 @@ describe.each(LISTS)('$name totals', ({ name, Page, card, hint, amounts, row, to
     render(<Page />);
     await screen.findByTestId(card);
     rows = [];
-    fireEvent.change(screen.getByTestId(`${name}-filter-status`), { target: { value: 'draft' } });
+    fireEvent.click(await screen.findByTestId(`${name}-filter-quick-draft`));
     fireEvent.change(screen.getByTestId(`${name}-search`), { target: { value: 'nothing' } });
     await waitFor(() => expect(fetchWithAuth.mock.calls.some(([u]) => String(u).includes('search=nothing'))).toBe(true));
     expect(screen.getByTestId(card)).toHaveTextContent(SHOWN);
@@ -74,7 +87,7 @@ describe.each(LISTS)('$name totals', ({ name, Page, card, hint, amounts, row, to
     expect(failed.textContent).not.toMatch(/\d/);
     expect(screen.queryByTestId(card)).not.toBeInTheDocument();
     // The list itself is unharmed.
-    await waitFor(() => expect(screen.getByTestId(`${name}-shown`)).toHaveTextContent('Showing 1 of 1'));
+    expect(await screen.findByTestId(`${name}-table-row-r1`)).toBeInTheDocument();
 
     answer = () => ok();
     screen.getByTestId(`${name}-totals-error-retry`).focus();
@@ -88,7 +101,7 @@ describe.each(LISTS)('$name totals', ({ name, Page, card, hint, amounts, row, to
   it('are read again after a bulk action; a failed second read leaves no old amount', async () => {
     render(<Page />);
     await screen.findByTestId(card);
-    fireEvent.click(await screen.findByTestId(name === 'contracts' ? 'contract-select-r1' : `${name}-select-r1`));
+    fireEvent.click(await screen.findByTestId(`${name}-table-select-r1`));
     answer = () => json({ error: 'x' }, 500);
     fetchWithAuth.mockImplementationOnce(async () => json({ data: { total: 1, succeeded: 1, skipped: 0, failed: 0, skippedReasons: {} } }));
     fireEvent.click(screen.getByTestId(`${name}-bulk-action-delete`));

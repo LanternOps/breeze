@@ -1,4 +1,5 @@
 import type { TFunction } from 'i18next';
+import { cn } from '@/lib/utils';
 import type { ListColumn } from '../../shared/list';
 import { EntityLink } from '../../shared/EntityLink';
 import { type Quote, STATUS_ROLES, formatDate, formatMoney } from './quoteTypes';
@@ -51,7 +52,7 @@ export function quoteColumns(t: TFunction<'billing'>, orgName: (id: string) => s
             data-testid={`quotes-row-link-${quote.id}`}
             // A draft without a number shows a dash; the Status column says Draft. The link still needs a name.
             aria-label={quote.quoteNumber ? undefined : t('quotes.page.table.draftQuote')}
-            className={ROW_LINK_CLASS}
+            className={cn(ROW_LINK_CLASS, 'whitespace-nowrap')}
           >
             {quote.quoteNumber ?? <span aria-hidden="true" className="text-muted-foreground">—</span>}
           </a>

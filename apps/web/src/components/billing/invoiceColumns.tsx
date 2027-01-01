@@ -40,7 +40,7 @@ export function invoiceColumns(t: TFunction<'billing'>, orgName: (id: string) =>
             data-testid={`invoices-row-link-${inv.id}`}
             // A draft without a number shows a dash; the Status column says Draft. The link still needs a name.
             aria-label={inv.invoiceNumber ? undefined : t('invoicesPage.table.draftInvoice')}
-            className={ROW_LINK_CLASS}
+            className={cn(ROW_LINK_CLASS, 'whitespace-nowrap')}
           >
             {inv.invoiceNumber ?? <span aria-hidden="true" className="text-muted-foreground">—</span>}
           </a>

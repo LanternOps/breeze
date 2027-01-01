@@ -354,13 +354,10 @@
       "newContract": "Nouveau contrat",
       "accessDenied": "Vous n'avez pas l'autorisation de consulter les contrats.",
       "errors": {
-        "loadOrganizations": "Impossible de charger les organisations.",
-        "loadContracts": "Impossible de charger des contrats"
+        "loadOrganizations": "Impossible de charger les organisations."
       },
       "filters": {
-        "allStatuses": "Tous les statuts",
-        "searchPlaceholder": "Rechercher par nom ou org.",
-        "searchAria": "Rechercher des contrats"
+        "searchPlaceholder": "Rechercher par nom ou org."
       },
       "stats": {
         "estimatedMonthlyRecurring": "Mensuel récurrent estimé",
@@ -368,23 +365,16 @@
         "activeContractCount_one": "{{count}} contrat actif",
         "activeContractCount_other": "{{count}} contrats actifs"
       },
-      "actions": {
-        "tryAgain": "Réessayer",
-        "clearFilters": "Effacer les filtres"
-      },
       "empty": {
-        "noMatches": "Aucun contrat ne correspond à ces filtres.",
         "title": "Aucun contrat pour le moment",
         "description": "Les contrats facturent une organisation de façon récurrente et génèrent automatiquement les factures pour vous.",
         "createFirst": "Créer votre premier contrat"
       },
       "table": {
-        "selectAllAria": "Sélectionner tous les contrats",
         "startDate": "Date de début",
         "cadence": "Périodicité",
         "nextBill": "Prochaine facture",
-        "estimatedPerPeriod": "Est. / période",
-        "selectContractAria": "Sélectionner le contrat {{name}}"
+        "estimatedPerPeriod": "Est. / période"
       },
       "bulk": {
         "deleteDrafts": "Supprimer les brouillons",
