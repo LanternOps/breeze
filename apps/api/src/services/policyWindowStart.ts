@@ -133,9 +133,9 @@ export interface NextCheck {
 /**
  * Writes the window and the next check of these locked rows. The next check is
  * the earliest of the next opening, 10 to 15 minutes from now (for a row with
- * `notBefore` see there), and the end of the wait, and never in the past. Only this function says in the two window columns
- * of a waiting row what a check found; a retry empties them, and
- * {@link windowReasonOf} reads them.
+ * `notBefore` see there), and the end of the wait, and never in the past. Only
+ * this function says in the two window columns of a waiting row what a check
+ * found; a retry empties them, and {@link windowReasonOf} reads them.
  */
 export async function setNextChecks(checks: readonly NextCheck[]): Promise<void> {
   if (checks.length === 0) return;
