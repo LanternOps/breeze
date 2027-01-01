@@ -50,6 +50,8 @@ To change the currency of a draft, open its **Detail** tab and click **Change cu
 
 Tracked time and parts keep the currency they were priced in when they were logged. Assembling only pulls in work whose currency matches the draft's currency; nothing is ever converted. If some unbilled work in the range is priced in another currency, the draft is still created and a notice tells you how many items were left out and in which currency -- assemble a separate draft in that currency to bill them. If *all* the unbilled work is in another currency, nothing is assembled and the dialog offers an **Assemble in …** button for each currency found (with the item count and total); clicking it creates a draft in that currency containing exactly those items. The same **Assemble in** shortcut appears on a ticket's **Create invoice** action when its unbilled work is in a different currency than the organization now bills in.
 
+Time entries without an hourly rate are never billed at zero. They stay off the draft, and Breeze lists them with a link to set the rate. Afterwards, delete the draft and assemble again, or issue it and assemble the rest as a second invoice.
+
 Once an invoice is issued, the time entries and parts it billed are locked: their hours, rates, quantities, and prices can no longer be edited (descriptions and notes still can). Void and reissue the invoice if an amount needs to change.
 
 ### Adding Line Items
@@ -101,7 +103,7 @@ On a draft, group headings show the ticket's current subject and category. From 
 3. On an issued invoice, click **Send invoice** to email it to the customer.
 </Steps>
 
-**Issue & Send** and **Send invoice** open a message with the organization's billing contact filled in under **To**. You can also set **Cc**, **Subject**, **Message (optional)**, and **Attach the invoice PDF**. After issue only the due date can still be changed, by clicking it on the **Detail** tab. When you accept online payments, the email button reads **View & pay invoice** and the PDF carries a **Pay online** link. Otherwise the button reads **View invoice** and the PDF has no link.
+**Issue & Send** and **Send invoice** open a message with the organization's billing contact filled in under **To**. You can also set **Cc**, **Subject**, **Message (optional)**, and **Attach the invoice PDF**. After issue only the due date can still be changed, by clicking it on the **Detail** tab. The email carries a secure link to the invoice, where your customer can view and download it without signing in. Once you have connected Stripe under **Settings → Integrations**, they can also pay there, the email button reads **View & pay invoice** instead of **View invoice**, and the PDF carries a **Pay online** link. Until then the dialog shows where to connect it.
 
 Partners edit the invoice email under **Settings → Partner → Email templates** (Invoice) -- subject, heading, button label, and HTML body. Merge variables: `{{invoice_number}}`, `{{partner_name}}`, `{{total}}`, `{{due_date}}`, `{{portal_url}}`, and `{{cta_button}}` (places the button). The pay/view button always uses the server invoice link; partners cannot point it somewhere else. A personal message, the PDF note, amount due, and your email signature still appear around that body. Leave it on the default to keep the built-in wording. This does not change the email card's accent bar or pull colors from the Branding tab.
 
