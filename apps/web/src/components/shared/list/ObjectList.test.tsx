@@ -818,6 +818,28 @@ describe('ObjectList: selection and the bulk bar', () => {
     expect(within(table()).getByTestId('fruit-list-table-select-f1')).toBeChecked();
   });
 
+  it('on a phone the whole page is ticked above the cards, which offers all matching', async () => {
+    const { source, calls } = serverSource();
+    renderList({ source, actions: [action({ id: 'Export' })] });
+    await settle(calls[0]!, { rows: fruits(50), total: 120 });
+    const cards = within(screen.getByTestId('fruit-list-cards'));
+    fireEvent.click(cards.getByRole('checkbox', { name: 'Select all on this page' }));
+    expect(screen.getByTestId('fruit-list-bulk-count')).toHaveTextContent('50 selected');
+    expect(screen.getByTestId('fruit-list-table-select-page')).toBeChecked();
+    fireEvent.click(screen.getByTestId('fruit-list-cards-card-select-f1'));
+    expect((cards.getByRole('checkbox', { name: 'Select all on this page' }) as HTMLInputElement).indeterminate).toBe(true);
+    fireEvent.click(screen.getByTestId('fruit-list-cards-card-select-f1'));
+    expect(screen.getByTestId('fruit-list-select-all-matching')).toBeInTheDocument();
+    expect(calls).toHaveLength(1);
+  });
+
+  it('a list without row selection has no box for the page on its cards', async () => {
+    const { source, calls } = serverSource();
+    renderList({ source, rowSelection: false });
+    await settle(calls[0]!, { rows: fruits(3), total: 3 });
+    expect(within(screen.getByTestId('fruit-list-cards')).queryByRole('checkbox')).toBeNull();
+  });
+
   it('a filter change clears the selection and announces it', async () => {
     const { source, calls } = serverSource();
     let api: ListToolbarApi | null = null;
