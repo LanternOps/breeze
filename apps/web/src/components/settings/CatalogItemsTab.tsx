@@ -156,6 +156,11 @@ export default function CatalogItemsTab({ reloadKey = 0 }: { reloadKey?: number 
     }
   }, [view, typeFilter, term, sort, page, pageSize]);
 
+  // For a request that ends later than the render it was sent from: the search,
+  // type, page and view are those of now.
+  const latestLoad = useRef(load);
+  useEffect(() => { latestLoad.current = load; }, [load]);
+
   useEffect(() => { void load(); }, [load, reloadKey]);
 
   const changeView = (next: View) => {
@@ -208,13 +213,13 @@ export default function CatalogItemsTab({ reloadKey = 0 }: { reloadKey?: number 
         successMessage: t('catalogItemsTab.itemArchived'),
         onUnauthorized: UNAUTHORIZED,
       });
-      void load();
+      void latestLoad.current();
     } catch (err) {
       handleActionError(err, t('catalogItemsTab.archiveFailedRetry'));
     } finally {
       setArchivingId(null);
     }
-  }, [load, archivingId, t]);
+  }, [archivingId, t]);
 
   const restore = useCallback(async (id: string) => {
     if (archivingId) return;
@@ -226,13 +231,13 @@ export default function CatalogItemsTab({ reloadKey = 0 }: { reloadKey?: number 
         successMessage: t('catalogItemsTab.itemRestored'),
         onUnauthorized: UNAUTHORIZED,
       });
-      void load();
+      void latestLoad.current();
     } catch (err) {
       handleActionError(err, t('catalogItemsTab.restoreFailedRetry'));
     } finally {
       setArchivingId(null);
     }
-  }, [load, archivingId, t]);
+  }, [archivingId, t]);
 
   const toggleExpand = useCallback((it: CatalogItem) => {
     setExpanded((prev) => {
