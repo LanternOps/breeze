@@ -3722,6 +3722,7 @@
           "decisionsToday": "{{count}} von {{max}} Richtlinienentscheidungen heute",
           "partialNote": "Teilweise Erfassung, solange die unbeaufsichtigte Richtlinienautorisierung deaktiviert ist — die tatsächliche Nutzung kann höher sein.",
           "unavailable": "Keine aktive Agentenrichtlinie für die Organisation dieses Laufs.",
+          "loadFailed": "Das Budget konnte nicht geladen werden.",
           "loading": "Budget wird geladen…"
         },
         "scope": {

@@ -316,8 +316,8 @@
       "thisUser": "questo utente",
       "blockThisDevice": "Blocca questo dispositivo",
       "empty": "Questo utente non ha dispositivi associati.",
-      "auditLink": "Vedi eventi di audit correlati",
-      "auditSuffix": "per la cronologia completa di approvazioni, accessi e blocchi.",
+      "auditLink": "Vedi gli eventi di audit di questa persona",
+      "auditSuffix": "per le organizzazioni selezionate nell'intestazione. Un blocco eseguito da un amministratore è elencato tra gli eventi di quell'amministratore.",
       "errors": {
         "missingUserId": "ID utente mancante",
         "requestFailed": "Richiesta non riuscita ({{status}})",
@@ -707,6 +707,10 @@
         "never": "mai",
         "errors": {
           "load": "Impossibile caricare lo stato del lavoro di background."
+        },
+        "platformAdmin": {
+          "title": "È richiesto l'accesso come amministratore di piattaforma",
+          "description": "L'elaborazione in background riguarda l'intera installazione, quindi solo gli amministratori di piattaforma possono visualizzarla."
         },
         "status": {
           "operational": "Operativo",

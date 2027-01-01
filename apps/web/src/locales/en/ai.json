@@ -387,11 +387,11 @@
     "keepForever": "Keep forever",
     "retentionScope": "Applies to client AI (AI for Office) conversations. Blank keeps them forever. Technician AI conversations have their own window.",
     "retentionTechnicianLink": "Technician AI retention settings",
-    "brandingDescription": "Shown in the add-in footer: \"Governed by your IT provider\" — the white-label hook (spec §11).",
+    "brandingDescription": "Shown in the add-in footer: \"Governed by your IT provider\" — the white-label hook.",
     "displayName": "Display name",
     "mspNamePlaceholder": "Your MSP name",
     "logoUrl": "Logo URL",
-    "dlpDescription": "Every payload leaving Breeze for the model is scanned (spec §6). Redacted values are stored redacted — the audit trail never keeps the sensitive form.",
+    "dlpDescription": "Every payload leaving Breeze for the model is scanned. Redacted values are stored redacted — the audit trail never keeps the sensitive form.",
     "builtins": {
       "creditCard": "Credit card numbers (Luhn-validated)",
       "ssn": "SSN / national IDs",

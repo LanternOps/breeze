@@ -20,6 +20,7 @@ const showToast = vi.fn();
 vi.mock('../shared/Toast', () => ({ showToast: (...args: unknown[]) => showToast(...args) }));
 
 import AccountDeletionRequestDetail from './AccountDeletionRequestDetail';
+import { parseAuditHash } from '../audit/auditFilterParams';
 import AiKillSwitch from './AiKillSwitch';
 import LlmProviderCatalog from './LlmProviderCatalog';
 import OrgConnectedAppsPage from './OrgConnectedAppsPage';
@@ -368,4 +369,13 @@ it('the verification window names the provider, the revision and the endpoint it
   fireEvent.click(screen.getByTestId('llm-catalog-revision-rev-2-model-a-verify'));
   const facts = [...(await screen.findByTestId('llm-catalog-verify-modal')).querySelectorAll('dt')].map((dt) => [dt.textContent, dt.nextElementSibling?.textContent]);
   expect(facts).toEqual([['Name', 'Example AI'], ['Revision', '2'], ['Base URL', 'https://second.example.com']]);
+});
+
+it("the page of a person's phones opens that person's audit events, not the whole log", async () => {
+  serve(fetchWithAuth, { '/admin/users/user%2F1/mobile-devices': { devices: [phone] } }, noContent);
+  render(<UserDevicesPage userId="user/1" />);
+  const href = (await screen.findByRole('link', { name: "See this person's audit events" })).getAttribute('href')!;
+  const [path, hash] = href.split('#');
+  expect(path).toBe('/audit');
+  expect(parseAuditHash(hash!)).toMatchObject({ filters: { userId: 'user/1', datePreset: 'any' }, page: 1 });
 });

@@ -316,8 +316,8 @@
       "thisUser": "cet utilisateur",
       "blockThisDevice": "Bloquer cet appareil",
       "empty": "Cet utilisateur n’a pas d’appareils appariés.",
-      "auditLink": "Voir les événements d’audit associés",
-      "auditSuffix": "Pour un historique complet des approbations, des inscriptions et des blocages.",
+      "auditLink": "Voir les événements d’audit de cette personne",
+      "auditSuffix": "pour les organisations sélectionnées dans l’en-tête. Un blocage effectué par un administrateur figure parmi les événements de cet administrateur.",
       "errors": {
         "missingUserId": "Identifiant utilisateur manquant",
         "requestFailed": "Demande échouée ({{status}})",
@@ -707,6 +707,10 @@
         "never": "jamais",
         "errors": {
           "load": "Impossible de charger l’état des travaux de fond."
+        },
+        "platformAdmin": {
+          "title": "Accès administrateur de plateforme requis",
+          "description": "Le traitement en arrière-plan couvre l'ensemble du déploiement ; seuls les administrateurs de plateforme peuvent le consulter."
         },
         "status": {
           "operational": "Opérationnel",

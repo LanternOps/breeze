@@ -3722,6 +3722,7 @@
           "decisionsToday": "{{count}} de {{max}} decisiones de política hoy",
           "partialNote": "Contabilización parcial mientras la autorización de política desatendida está deshabilitada — esto puede subestimar la exposición real.",
           "unavailable": "No hay una política de agente activa para la organización de esta ejecución.",
+          "loadFailed": "No se pudo cargar el presupuesto.",
           "loading": "Cargando presupuesto…"
         },
         "scope": {

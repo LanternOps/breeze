@@ -3722,6 +3722,7 @@
           "decisionsToday": "{{count}} of {{max}} policy decisions today",
           "partialNote": "Partial accounting while unattended policy authorization is disabled — this may understate actual exposure.",
           "unavailable": "No active agent policy for this run's organization.",
+          "loadFailed": "The budget could not be loaded.",
           "loading": "Loading budget…"
         },
         "scope": {

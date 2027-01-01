@@ -3722,6 +3722,7 @@
           "decisionsToday": "{{count}} de {{max}} decisões de política hoje",
           "partialNote": "Contabilização parcial enquanto a autorização de política não supervisionada está desativada — isso pode subestimar a exposição real.",
           "unavailable": "Nenhuma política de agente ativa para a organização desta execução.",
+          "loadFailed": "Não foi possível carregar o orçamento.",
           "loading": "Carregando orçamento…"
         },
         "scope": {

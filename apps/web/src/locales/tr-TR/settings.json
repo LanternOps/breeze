@@ -3722,6 +3722,7 @@
           "decisionsToday": "Bugün {{max}} politika kararından {{count}}",
           "partialNote": "Gözetimsiz politika yetkilendirmesi devre dışıyken kısmi muhasebeleştirme yapılır — bu, gerçek maruziyeti olduğundan az gösterebilir.",
           "unavailable": "Bu çalıştırmanın organizasyonu için etkin bir aracı politikası yok.",
+          "loadFailed": "Bütçe yüklenemedi.",
           "loading": "Bütçe yükleniyor…"
         },
         "scope": {

@@ -316,8 +316,8 @@
       "thisUser": "this user",
       "blockThisDevice": "Block this device",
       "empty": "This user has no paired devices.",
-      "auditLink": "See related audit events",
-      "auditSuffix": "for a full history of approvals, sign-ins, and blocks.",
+      "auditLink": "See this person's audit events",
+      "auditSuffix": "for the organizations selected in the header. A block by an administrator is listed under that administrator.",
       "errors": {
         "missingUserId": "Missing user id",
         "requestFailed": "Request failed ({{status}})",
@@ -707,6 +707,10 @@
         "never": "never",
         "errors": {
           "load": "Could not load background-work status."
+        },
+        "platformAdmin": {
+          "title": "Platform admin access required",
+          "description": "Background processing serves the whole deployment, so only platform administrators can view it."
         },
         "status": {
           "operational": "Operational",

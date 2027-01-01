@@ -3722,6 +3722,7 @@
           "decisionsToday": "{{count}} sur {{max}} décisions de politique aujourd'hui",
           "partialNote": "Comptabilisation partielle tant que l'autorisation de politique sans surveillance est désactivée — l'exposition réelle peut être sous-estimée.",
           "unavailable": "Aucune politique d'agent active pour l'organisation de cette exécution.",
+          "loadFailed": "Le budget n'a pas pu être chargé.",
           "loading": "Chargement du budget…"
         },
         "scope": {
