@@ -123,7 +123,7 @@ export default function TicketInvoiceAction({ ticketId, billingRead }: {
       >
         {creatingInvoice ? t('ticketWorkbench.invoice.creating') : t('ticketWorkbench.invoice.create')}
       </button>
-      <Dialog open={blockedOpen} onClose={() => setDismissed(true)} title={t('ticketFocus.invoiceDialogTitle')} labelledBy={TITLE_ID} maxWidth="md" className="p-5">
+      <Dialog open={blockedOpen} onClose={() => setDismissed(true)} title={t('ticketFocus.invoiceDialogTitle')} labelledBy={TITLE_ID} maxWidth="md" className="max-h-[90vh] overflow-y-auto p-5">
         <div className="space-y-3 text-sm" data-testid="ticket-invoice-blocked" role="status">
           <h2 id={TITLE_ID} className="text-base font-semibold">{t('ticketFocus.invoiceDialogTitle')}</h2>
           {partialInvoiceId ? (
