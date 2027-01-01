@@ -3425,6 +3425,7 @@
     "selection": {
       "selectAll": "Tümünü seç",
       "selectPage": "Bu sayfadaki tümünü seç",
+      "noneSelectable": "Bu sayfada seçilebilecek satır yok",
       "selectRow": "{{name}} öğesini seç",
       "selectAllMatching": "Eşleşen {{formatted}} satırın tümünü seç",
       "selectAllMatching_one": "Eşleşen {{formatted}} satırı seç",
@@ -3466,6 +3467,7 @@
       "showColumn": "{{column}} sütununu göster",
       "hideColumn": "{{column}} sütununu gizle",
       "alwaysShown": "Her zaman gösterilir",
+      "about": "{{column}} hakkında",
       "moveUp": "{{column}} sütununu yukarı taşı",
       "moveDown": "{{column}} sütununu aşağı taşı",
       "reset": "Varsayılanlara sıfırla"

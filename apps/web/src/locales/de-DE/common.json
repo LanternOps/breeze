@@ -3425,6 +3425,7 @@
     "selection": {
       "selectAll": "Alle auswählen",
       "selectPage": "Alle auf dieser Seite auswählen",
+      "noneSelectable": "Auf dieser Seite kann keine Zeile ausgewählt werden",
       "selectRow": "{{name}} auswählen",
       "selectAllMatching": "Alle {{formatted}} Treffer auswählen",
       "selectAllMatching_one": "Die {{formatted}} passende Zeile auswählen",
@@ -3466,6 +3467,7 @@
       "showColumn": "{{column}} anzeigen",
       "hideColumn": "{{column}} ausblenden",
       "alwaysShown": "Immer angezeigt",
+      "about": "Über {{column}}",
       "moveUp": "{{column}} nach oben verschieben",
       "moveDown": "{{column}} nach unten verschieben",
       "reset": "Auf Standard zurücksetzen"

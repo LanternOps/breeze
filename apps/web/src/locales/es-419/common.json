@@ -3425,6 +3425,7 @@
     "selection": {
       "selectAll": "Seleccionar todo",
       "selectPage": "Seleccionar todo en esta página",
+      "noneSelectable": "No se puede seleccionar ninguna fila de esta página",
       "selectRow": "Seleccionar {{name}}",
       "selectAllMatching": "Seleccionar las {{formatted}} coincidencias",
       "selectAllMatching_one": "Seleccionar la fila coincidente ({{formatted}})",
@@ -3466,6 +3467,7 @@
       "showColumn": "Mostrar {{column}}",
       "hideColumn": "Ocultar {{column}}",
       "alwaysShown": "Siempre visible",
+      "about": "Acerca de {{column}}",
       "moveUp": "Subir {{column}}",
       "moveDown": "Bajar {{column}}",
       "reset": "Restablecer valores predeterminados"

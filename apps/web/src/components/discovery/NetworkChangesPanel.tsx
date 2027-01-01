@@ -239,7 +239,6 @@ export default function NetworkChangesPanel({
             />
           </div>
         )}
-        {loaded && errorState && <div className="mt-4">{errorState}</div>}
       </StateRegion>
 
       <div className="mt-4">
@@ -251,8 +250,9 @@ export default function NetworkChangesPanel({
           // Neither rows nor a failure to tell of: the session has ended, and the sign-in is on its way.
           loading={loading || (!loaded && !loadError) || (changes.length === 0 && profilesState === 'loading')}
           error={loaded || loading ? null : loadError}
+          staleError={loaded ? loadError : null}
           errorState={errorState}
-          onRetry={() => void readAgain()}
+          onRetry={readAgain}
           outdated={loaded !== null && loaded.key !== query}
           listKey={scope}
           filterState={filterState}

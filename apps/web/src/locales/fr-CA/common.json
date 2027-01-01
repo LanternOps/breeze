@@ -3425,6 +3425,7 @@
     "selection": {
       "selectAll": "Tout sélectionner",
       "selectPage": "Tout sélectionner sur cette page",
+      "noneSelectable": "Aucune ligne de cette page ne peut être sélectionnée",
       "selectRow": "Sélectionner {{name}}",
       "selectAllMatching": "Sélectionner les {{formatted}} résultats correspondants",
       "selectAllMatching_one": "Sélectionner la ligne correspondante ({{formatted}})",
@@ -3466,6 +3467,7 @@
       "showColumn": "Afficher {{column}}",
       "hideColumn": "Masquer {{column}}",
       "alwaysShown": "Toujours affichée",
+      "about": "À propos de {{column}}",
       "moveUp": "Déplacer {{column}} vers le haut",
       "moveDown": "Déplacer {{column}} vers le bas",
       "reset": "Rétablir les valeurs par défaut"
