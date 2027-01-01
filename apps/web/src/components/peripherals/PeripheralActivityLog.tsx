@@ -225,13 +225,13 @@ export default function PeripheralActivityLog() {
         }}
         testId="peripheral-activity"
       />
-      {/* The list draws no pager under a failure, and the pages before the one that failed can still be read. */}
-      {failure && !problem && failure.error.kind !== "forbidden" && failure.query.offset > 0 && (
+      {/* The list keeps its pager when it has counted these events. A link to a later page that fails has no count yet. */}
+      {failure && !problem && failure.total === null && failure.error.kind !== "forbidden" && failure.query.offset > 0 && (
         <ListPager
           page={failure.query.offset / failure.query.limit + 1}
           pageSize={PAGE_SIZES[0]}
           pageSizes={PAGE_SIZES}
-          total={failure.total}
+          total={null}
           pageRowCount={0}
           onPageChange={(page) => setParams({ page: page > 1 ? String(page) : null })}
           onPageSizeChange={() => {}}

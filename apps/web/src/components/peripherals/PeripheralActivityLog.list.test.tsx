@@ -160,6 +160,13 @@ describe('the list of peripheral events', () => {
     expect(await screen.findByTestId('peripheral-activity-error')).toHaveTextContent('Failed to fetch activity');
   });
 
+  it('has one pager when a link to a later page fails, before anything was counted', async () => {
+    activity = () => reply({ error: 'No' }, 500);
+    openAt('#activity&page=2');
+    await screen.findByTestId('peripheral-activity-error');
+    expect(screen.getAllByRole('button', { name: 'Previous page' })).toHaveLength(1);
+  });
+
   it('has one pager, and rows that can be used, on the way back from a failed page', async () => {
     const works = activity;
     openAt('#activity');
@@ -167,6 +174,7 @@ describe('the list of peripheral events', () => {
     activity = () => reply({ error: 'No' }, 500);
     fireEvent.click(screen.getByRole('button', { name: 'Next page' }));
     await screen.findByTestId('peripheral-activity-error');
+    expect(screen.getAllByRole('button', { name: 'Previous page' })).toHaveLength(1);
     let answer!: () => void;
     activity = (url) => new Promise<Response>((resolve) => { answer = () => resolve(works(url) as Response); });
     fireEvent.click(screen.getByRole('button', { name: 'Previous page' }));

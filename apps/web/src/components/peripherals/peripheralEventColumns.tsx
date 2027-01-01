@@ -42,10 +42,10 @@ export function peripheralEventColumns(t: TFunction<'peripherals'>, device: (eve
       cell: (event) => <span className="text-muted-foreground">{peripheralTypeLabel(t, event.peripheralType)}</span>,
     },
     { id: 'vendor', label: t('peripherals:peripheralActivityLog.vendor'), cell: (event) => reported(event.vendor) },
-    { id: 'product', label: t('peripherals:peripheralActivityLog.columns.product'), cell: (event) => reported(event.product) },
+    { id: 'product', label: t('peripherals:peripheralActivityLog.columns.product'), cell: (event) => reported(event.product, 'md:block md:min-w-28 text-muted-foreground') },
     {
       id: 'serialNumber', label: t('peripherals:peripheralActivityLog.columns.serialNumber'),
-      cell: (event) => reported(event.serialNumber, 'break-all font-mono text-xs text-muted-foreground'),
+      cell: (event) => reported(event.serialNumber, 'break-all font-mono text-xs text-muted-foreground md:block md:min-w-40'),
     },
     {
       id: 'organization', label: t('common:labels.organization'), available: ({ scope }) => scope === 'all',
