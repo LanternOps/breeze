@@ -85,8 +85,8 @@ export type WindowReason = 'none' | 'opens_too_late' | 'earlier_install_may_run'
  *   time of the check, and never a date to show;
  * - opens too late: `window_opens_at` is after `window_wait_until`. Without a
  *   `window_closes_at` it is a mark, and never a date to show.
- * A retry keeps both, so until the next check, within a minute, they say what
- * the last one found.
+ * A retry empties both, so the device counts as not looked up until its next
+ * check, within a minute.
  *
  * `command` is the one that the row names, null when it is gone.
  */
@@ -129,8 +129,9 @@ export interface NextCheck {
 /**
  * Writes the window and the next check of these locked rows. The next check is
  * the earliest of the next opening, 10 to 15 minutes from now, and the end of the
- * wait, and never in the past. Only this function writes the two window columns
- * of a waiting row; {@link windowReasonOf} reads them.
+ * wait, and never in the past. Only this function says in the two window columns
+ * of a waiting row what a check found; a retry empties them, and
+ * {@link windowReasonOf} reads them.
  */
 export async function setNextChecks(checks: readonly NextCheck[]): Promise<void> {
   if (checks.length === 0) return;

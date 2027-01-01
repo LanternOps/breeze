@@ -712,6 +712,9 @@ function retryPolicyWindowDeployment(params: Parameters<typeof retrySoftwareDepl
         // The clock that the scheduler's read and the deadline of a command compare with.
         windowNextCheckAt: sql`clock_timestamp()`,
         windowWaitUntil: sql`clock_timestamp() + make_interval(secs => ${POLICY_WINDOW_WAIT_MS / 1000})`,
+        // What the last check found belongs to the wait that is over: not looked up yet.
+        windowOpensAt: null,
+        windowClosesAt: null,
         dispatchedAt: null,
         cancelRequestedAt: null,
         startedAt: null,
