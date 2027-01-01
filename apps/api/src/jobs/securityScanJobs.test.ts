@@ -86,6 +86,7 @@ import {
   enqueueSweepPump,
   initializeSecurityScanWorkers,
   processDispatchScan,
+  processSchedulePolicies,
   shouldScheduleSecurityScan,
   schedulePolicyScans,
   shutdownSecurityScanWorkers,
@@ -353,6 +354,46 @@ describe('schedule-policies repeatable tick evaluates cron on the wall clock (#1
     expect(addBulkMock).toHaveBeenCalledWith([
       expect.objectContaining({ data: expect.objectContaining({ occurrenceIso: '2026-09-18T02:00:00.000Z' }) }),
     ]);
+  });
+});
+
+describe('the due filter of processSchedulePolicies', () => {
+  const NOW = new Date('2026-09-20T02:00:30.000Z');
+  const settings = { ...SECURITY_SCAN_SETTINGS_DEFAULTS }; // 02:00 every day
+
+  beforeEach(async () => {
+    vi.clearAllMocks();
+    const actual = await vi.importActual<typeof import('../services/cronDue')>('../services/cronDue');
+    vi.mocked(isCronDue).mockImplementation(actual.isCronDue);
+    vi.mocked(resolveAllSecurityScanScheduledDevices).mockResolvedValue([]);
+  });
+
+  afterEach(() => { vi.mocked(isCronDue).mockReset(); });
+
+  it.each([
+    ['due in UTC without a partner time zone', settings, null, true],
+    ['not due in the partner time zone', settings, 'Asia/Kathmandu', false],
+    ['due in the partner time zone', { ...settings, scanHour: '7', scanMinute: '45' }, 'Asia/Kathmandu', true],
+    ['not due at this time', { ...settings, scanHour: '6' }, null, false],
+    ['an unknown partner time zone', { ...settings, scanHour: '6' }, 'Not/A_Zone', true],
+    ['a malformed schedule', { ...settings, scanHour: '99' }, null, true],
+  ])('%s', async (_name, policySettings, partnerTimezone, expected) => {
+    await processSchedulePolicies(NOW);
+    const couldBeDue = vi.mocked(resolveAllSecurityScanScheduledDevices).mock.calls[0]![0]!;
+    expect(couldBeDue({ configPolicyId: 'p', settings: policySettings as typeof settings, partnerTimezone })).toBe(expected);
+  });
+
+  it('asks for the minutes of that policy, the late ones too', async () => {
+    const late = new Date('2026-09-20T02:10:30.000Z');
+    await processSchedulePolicies(late, (id) => (id === 'owed' ? [late, NOW] : [late]));
+    const couldBeDue = vi.mocked(resolveAllSecurityScanScheduledDevices).mock.calls[0]![0]!;
+    expect(couldBeDue({ configPolicyId: 'owed', settings, partnerTimezone: null })).toBe(true);
+    expect(couldBeDue({ configPolicyId: 'other', settings, partnerTimezone: null })).toBe(false);
+  });
+
+  it('fails the run when the policies cannot be read', async () => {
+    vi.mocked(resolveAllSecurityScanScheduledDevices).mockRejectedValue(new Error('read failed'));
+    await expect(processSchedulePolicies(NOW)).rejects.toThrow('read failed');
   });
 });
 

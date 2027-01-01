@@ -3877,6 +3877,14 @@ export interface SecurityScanSchedulable {
   deviceIds: string[];
 }
 
+/** A policy with scheduled scans, before its devices are looked up. */
+export interface SecurityScanScheduledPolicy {
+  configPolicyId: string;
+  settings: SecurityScanSettings;
+  /** Of the owning org's partner, as {@link resolvePartnerTimezoneForOrg} reads it; null for a partner-wide policy. */
+  partnerTimezone: string | null;
+}
+
 /**
  * Every device whose WINNING `security` link has `scheduledScans: true`,
  * grouped by the config policy that won.
@@ -3889,14 +3897,21 @@ export interface SecurityScanSchedulable {
  * Partner-wide policies (`org_id NULL`) reach devices only through their
  * assignments, which is why the fan-out below never filters on the policy's own
  * org. Run inside `withSystemDbAccessContext` — config-policy tables are RLS-scoped.
+ *
+ * `couldBeDue` leaves policies out before their devices are looked up. It never
+ * changes a winner: those are picked from every link of a device.
  */
-export async function resolveAllSecurityScanScheduledDevices(): Promise<SecurityScanSchedulable[]> {
+export async function resolveAllSecurityScanScheduledDevices(
+  couldBeDue: (policy: SecurityScanScheduledPolicy) => boolean = () => true,
+): Promise<SecurityScanSchedulable[]> {
   const links = await db
     .select({
       configPolicyId: configPolicyEffectiveFeatureLinks.configPolicyId,
       inlineSettings: configPolicyEffectiveFeatureLinks.inlineSettings,
       orgId: configurationPolicies.orgId,
       partnerId: configurationPolicies.partnerId,
+      timezoneColumn: partners.timezone,
+      timezoneSetting: sql<string | null>`${partners.settings}->>'timezone'`,
     })
     .from(configPolicyEffectiveFeatureLinks)
     .innerJoin(
@@ -3906,11 +3921,17 @@ export async function resolveAllSecurityScanScheduledDevices(): Promise<Security
         eq(configurationPolicies.status, 'active'),
       ),
     )
+    .leftJoin(organizations, eq(organizations.id, configurationPolicies.orgId))
+    .leftJoin(partners, eq(partners.id, organizations.partnerId))
     .where(eq(configPolicyEffectiveFeatureLinks.featureType, 'security'));
 
   const scheduled = links
     .map((l) => ({ ...l, settings: parseSecurityScanSettings(l.inlineSettings) }))
-    .filter((l) => l.settings.scheduledScans);
+    .filter((l) => l.settings.scheduledScans && couldBeDue({
+      configPolicyId: l.configPolicyId,
+      settings: l.settings,
+      partnerTimezone: partnerTimezoneFrom(l.timezoneColumn, { timezone: l.timezoneSetting }),
+    }));
   if (scheduled.length === 0) return [];
 
   const assignments = await db

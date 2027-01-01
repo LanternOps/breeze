@@ -3,7 +3,7 @@ import { and, eq, inArray, isNull, ne, sql } from 'drizzle-orm';
 
 import * as dbModule from '../db';
 import { devices, securityScans } from '../db/schema';
-import { isCronDue } from '../services/cronDue';
+import { cronScheduleFault, isCronDue } from '../services/cronDue';
 import { reportUnevaluableSchedule, scheduleIsEvaluable } from '../services/unevaluableScheduleReport';
 import { getBullMQConnection } from '../services/redis';
 import { isReusableState } from '../services/bullmqUtils';
@@ -342,7 +342,17 @@ export async function processSchedulePolicies(
   // minutes it answers for were read before the lock.
   await db.execute(sql`SELECT pg_advisory_xact_lock(hashtext('security-scan-schedule-policies'))`);
 
-  const entries = await resolveAllSecurityScanScheduledDevices();
+  const dueMinute = (configPolicyId: string, settings: SecurityScanSettings, timezone: string) =>
+    minutes(configPolicyId).find((minute) => shouldScheduleSecurityScan(settings, timezone, minute));
+
+  // Only a policy that could be due has its devices looked up. One that cannot
+  // be evaluated goes on, so that `scheduleEntry` reports it.
+  const entries = await resolveAllSecurityScanScheduledDevices(({ configPolicyId, settings, partnerTimezone }) => {
+    const timezone = partnerTimezone ?? 'UTC';
+    const cron = securityScanCron(settings);
+    return !cron || !isValidIanaTimezone(timezone) || cronScheduleFault(cron, timezone) !== null
+      || dueMinute(configPolicyId, settings, timezone) !== undefined;
+  });
   let scheduledPolicies = 0;
   let scansQueued = 0;
   const timezoneByOrg = new Map<string, string>();
@@ -368,7 +378,7 @@ export async function processSchedulePolicies(
     }
     const cron = securityScanCron(entry.settings);
     if (cron && !scheduleIsEvaluable(row, cron, timezone)) return 0;
-    const slot = minutes(entry.configPolicyId).find((minute) => shouldScheduleSecurityScan(entry.settings, timezone, minute));
+    const slot = dueMinute(entry.configPolicyId, entry.settings, timezone);
     if (!slot) return 0;
     if (isLateSlot(slot, now)) {
       const changedAt = await policyFeatureChangedAt(entry.configPolicyId, 'security');
