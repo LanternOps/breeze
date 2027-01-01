@@ -10113,5 +10113,9 @@
     "savedToolGone": "Your saved tool is no longer available, so sessions use the organization default.",
     "saved": "Preferred remote tool saved.",
     "saveFailed": "Failed to save your preferred remote tool"
+  },
+  "orgRecordControls": {
+    "named": "{{action}}: {{name}}",
+    "deleteKeyDateTitle": "Delete key date?"
   }
 }

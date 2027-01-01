@@ -10113,5 +10113,9 @@
     "savedToolGone": "La herramienta que guardó ya no está disponible, por lo que las sesiones usan la opción predeterminada de la organización.",
     "saved": "Se guardó la herramienta remota preferida.",
     "saveFailed": "No se pudo guardar su herramienta remota preferida"
+  },
+  "orgRecordControls": {
+    "named": "{{action}}: {{name}}",
+    "deleteKeyDateTitle": "¿Eliminar la fecha clave?"
   }
 }

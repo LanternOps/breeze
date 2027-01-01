@@ -10113,5 +10113,9 @@
     "savedToolGone": "Kaydettiğiniz araç artık kullanılamıyor; bu nedenle oturumlar kuruluş varsayılanını kullanıyor.",
     "saved": "Tercih edilen uzak araç kaydedildi.",
     "saveFailed": "Tercih ettiğiniz uzak araç kaydedilemedi"
+  },
+  "orgRecordControls": {
+    "named": "{{action}}: {{name}}",
+    "deleteKeyDateTitle": "Önemli tarih silinsin mi?"
   }
 }

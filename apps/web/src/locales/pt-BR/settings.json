@@ -10113,5 +10113,9 @@
     "savedToolGone": "A ferramenta salva não está mais disponível, por isso as sessões usam o padrão da organização.",
     "saved": "Ferramenta remota preferida salva.",
     "saveFailed": "Não foi possível salvar a sua ferramenta remota preferida"
+  },
+  "orgRecordControls": {
+    "named": "{{action}}: {{name}}",
+    "deleteKeyDateTitle": "Excluir a data-chave?"
   }
 }

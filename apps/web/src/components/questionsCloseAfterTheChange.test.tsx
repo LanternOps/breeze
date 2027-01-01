@@ -210,7 +210,7 @@ const CASES: Case[] = [
     reads: { [`${PORTAL}/contacts`]: { data: [contact(ID, 'Ada Byron'), contact(KEPT, 'Alan Turing')], pagination: { page: 1, limit: 25, total: 2 } } },
     reread: `${PORTAL}/contacts`,
     change: ['DELETE', `/orgs/contacts/${ID}`],
-    ask: () => rowAction('Ada Byron', 'Delete'),
+    ask: () => rowAction('Ada Byron', 'Delete: Ada Byron'),
     confirm: /delete/i,
     gone: noText('Ada Byron'),
     cannotRead: () => screen.findByTestId('org-contacts-load-error'),
