@@ -1,8 +1,8 @@
 /**
  * PowerPoint write-preview builder. PowerPoint edits (a new slide, a text box, a
- * font change on the selection) aren't a revertible grid, so every mutating tool
- * collapses to the `summary` WritePreview variant (a one-line description on the
- * Apply/Reject card). No before/after grid read is possible.
+ * font change on the selection) aren't a revertible grid. insert_text_box uses
+ * the `text` WritePreview variant with the full text; the others are a `summary`
+ * with the values that will be set.
  *
  * insert_text_box and format_selection write to an implicit target (the
  * selected slide, the selected shapes). Their target is captured HERE, when the
@@ -73,6 +73,18 @@ function describeShapes(shapes: Array<{ name: string }>): string {
   return `${shapes.length} selected shapes (${shapes.map((s) => `"${s.name}"`).join(', ')})`;
 }
 
+/** The formatting format_selection will apply, as values: "bold, font color #FF0000". */
+function describeFormat(raw: unknown): string {
+  const format = raw && typeof raw === 'object' ? (raw as Record<string, unknown>) : {};
+  const parts: string[] = [];
+  if (typeof format.bold === 'boolean') parts.push(format.bold ? 'bold' : 'not bold');
+  if (typeof format.italic === 'boolean') parts.push(format.italic ? 'italic' : 'not italic');
+  if (typeof format.underline === 'boolean') parts.push(format.underline ? 'underlined' : 'not underlined');
+  if (typeof format.fontColor === 'string') parts.push(`font color ${format.fontColor}`);
+  if (typeof format.fontSize === 'number') parts.push(`font size ${format.fontSize}`);
+  return parts.join(', ') || 'nothing that can be applied';
+}
+
 export async function buildPptPreview(
   toolName: string,
   input: Record<string, unknown>,
@@ -91,35 +103,30 @@ export async function buildPptPreview(
     case 'insert_text_box': {
       const text = requireString(input, 'text');
       const slideIndex = optionalNonNegativeInt(input, 'slideIndex');
-      const snippet = text.length > 60 ? `${text.slice(0, 60)}…` : text;
       if (!isPowerPointApiSupported(POWERPOINT_WRITE_API_SET)) {
         // The tool reports the missing capability itself; nothing to pin.
         const where = slideIndex !== undefined ? `slide ${slideIndex + 1}` : 'the selected slide';
-        return { kind: 'summary', toolName, target: where, description: `Insert a text box "${snippet}" on ${where}` };
+        return { kind: 'text', toolName, target: where, after: text };
       }
       const slide = await captureSlide(slideIndex);
       const where = `slide ${slide.index + 1}`;
       return {
-        kind: 'summary',
+        kind: 'text',
         toolName,
         target: where,
-        description: `Insert a text box "${snippet}" on ${where}`,
+        after: text,
         targetInput: { slideId: slide.id },
         targetCheck: slideStillExists(slide.id, slide.index + 1),
       };
     }
     case 'format_selection': {
-      const format = input.format;
-      const keys =
-        format && typeof format === 'object' && !Array.isArray(format)
-          ? Object.keys(format as object).join(', ')
-          : '';
+      const values = describeFormat(input.format);
       if (!isPowerPointApiSupported(POWERPOINT_WRITE_API_SET))
         return {
           kind: 'summary',
           toolName,
           target: 'selection',
-          description: `Apply formatting (${keys || 'none'}) to the selected shapes`,
+          description: `Format the selected shapes: ${values}`,
         };
       const shapes = await readSelectedShapes();
       const shapeIds = shapes.map((shape) => shape.id);
@@ -128,7 +135,7 @@ export async function buildPptPreview(
         kind: 'summary',
         toolName,
         target,
-        description: `Apply formatting (${keys || 'none'}) to the ${target}`,
+        description: `Format the ${target}: ${values}`,
         targetInput: { shapeIds },
         targetCheck: async () => {
           const now = await readSelectedShapes();

@@ -1,15 +1,66 @@
 /**
- * Word write-preview builder. Word edits are linear text, not a grid, so every
- * mutating tool collapses to the `summary` WritePreview variant (a one-line
- * description on the Apply/Reject card). No before/after grid read is possible.
+ * Word write-preview builder. Word edits are linear text, not a grid: cards for
+ * insert_text and find_replace use the `text` WritePreview variant, with the
+ * full text that goes and the full text that comes; format_text is a `summary`
+ * with the values that will be set.
  *
  * insert_text and format_text act on the current selection, so their cards
  * carry a targetCheck captured here, at proposal time: Apply is refused if the
- * selection has moved since (selectionCheck.ts). find_replace is document-wide.
+ * selection has moved since (selectionCheck.ts). find_replace is document-wide;
+ * its card says how many places there are, and Apply is refused when that
+ * number is no longer true.
  */
 import type { WritePreview } from '@breeze/office-addin-core';
-import { optionalString, requireString } from '../tools/helpers';
+import {
+  INSERT_LOCATIONS,
+  optionalString,
+  requireString,
+  ToolInputError,
+  type InsertLocationName,
+} from '../tools/helpers';
 import { captureSelectionCheck } from './selectionCheck';
+
+const WHERE: Record<InsertLocationName, string> = {
+  Replace: 'At the cursor',
+  Start: 'At the start of the selection',
+  End: 'At the end of the selection',
+  Before: 'Before the selection',
+  After: 'After the selection',
+};
+
+/** The selected text as the card can show it (Word ends a paragraph with \r). */
+async function readSelectedText(): Promise<string> {
+  return Word.run(async (context) => {
+    const selection = context.document.getSelection();
+    selection.load('text');
+    await context.sync();
+    return selection.text.replace(/\r\n?|\v/g, '\n');
+  });
+}
+
+/** How often find_replace will replace: the same search as the tool does. */
+async function countPlaces(query: string, options: { matchCase: boolean; matchWholeWord: boolean }): Promise<number> {
+  return Word.run(async (context) => {
+    const results = context.document.body.search(query, options);
+    results.load('items');
+    await context.sync();
+    return results.items.length;
+  });
+}
+
+const places = (count: number): string => (count === 1 ? '1 place' : `${count} places`);
+
+/** The formatting format_text will apply, as values: "bold, font color #FF0000". */
+function describeFormat(raw: unknown): string {
+  const format = raw && typeof raw === 'object' ? (raw as Record<string, unknown>) : {};
+  const parts: string[] = [];
+  if (typeof format.bold === 'boolean') parts.push(format.bold ? 'bold' : 'not bold');
+  if (typeof format.italic === 'boolean') parts.push(format.italic ? 'italic' : 'not italic');
+  if (typeof format.underline === 'boolean') parts.push(format.underline ? 'underlined' : 'not underlined');
+  if (typeof format.fontColor === 'string') parts.push(`font color ${format.fontColor}`);
+  if (typeof format.fontSize === 'number') parts.push(`font size ${format.fontSize}`);
+  return parts.join(', ') || 'nothing that can be applied';
+}
 
 export async function buildWordPreview(
   toolName: string,
@@ -18,39 +69,49 @@ export async function buildWordPreview(
   switch (toolName) {
     case 'insert_text': {
       const text = requireString(input, 'text');
-      const location = requireString(input, 'location');
-      const snippet = text.length > 60 ? `${text.slice(0, 60)}…` : text;
+      const location = requireString(input, 'location') as InsertLocationName;
+      if (!INSERT_LOCATIONS.includes(location))
+        throw new ToolInputError(`location must be one of ${INSERT_LOCATIONS.join(', ')} (got "${location}")`);
+      // The check first: a selection that moves while its text is read is refused.
+      const targetCheck = await captureSelectionCheck();
+      const replaced = location === 'Replace' ? await readSelectedText() : '';
       return {
-        kind: 'summary',
+        kind: 'text',
         toolName,
-        target: location,
-        description: `Insert "${snippet}" at ${location} of the selection`,
-        // Writes at the selection: bind the card to the one seen now.
-        targetCheck: await captureSelectionCheck(),
+        target: replaced === '' ? WHERE[location] : 'Replaces the selected text',
+        ...(replaced === '' ? {} : { before: replaced }),
+        after: text,
+        targetCheck,
       };
     }
-    case 'format_text': {
-      const format = input.format;
-      const keys =
-        format && typeof format === 'object' && !Array.isArray(format)
-          ? Object.keys(format as object).join(', ')
-          : '';
+    case 'format_text':
       return {
         kind: 'summary',
         toolName,
         target: 'selection',
-        description: `Apply formatting (${keys || 'none'}) to the selection`,
+        description: `Format the selected text: ${describeFormat(input.format)}`,
         targetCheck: await captureSelectionCheck(),
       };
-    }
     case 'find_replace': {
       const query = requireString(input, 'query');
-      const replace = optionalString(input, 'replace') ?? '';
+      const options = { matchCase: input.matchCase === true, matchWholeWord: input.matchWholeWord === true };
+      const count = await countPlaces(query, options);
+      const only = [
+        ...(options.matchCase ? ['same upper and lower case'] : []),
+        ...(options.matchWholeWord ? ['whole words only'] : []),
+      ];
       return {
-        kind: 'summary',
+        kind: 'text',
         toolName,
-        target: query,
-        description: `Replace all "${query}" with "${replace}"`,
+        target: `${count === 0 ? 'No place' : places(count)} in the document${only.length ? ` (${only.join(', ')})` : ''}`,
+        before: query,
+        after: optionalString(input, 'replace') ?? '',
+        targetCheck: async () => {
+          const now = await countPlaces(query, options);
+          return now === count
+            ? null
+            : `The text was in ${places(count)} when this change was proposed and is in ${places(now)} now.`;
+        },
       };
     }
     default:
