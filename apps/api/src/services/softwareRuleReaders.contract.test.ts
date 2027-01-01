@@ -70,6 +70,7 @@ const READERS: Record<string, Reader> = {
 
   // The policy page. A save without the lists keeps them.
   'apps/web/src/components/software/ComplianceDashboard.tsx': one('the form edits software and does not send the lists it does not show', 'W1'),
+  'apps/web/src/components/software/policyRuleRows.ts': ALL,
   'apps/web/src/components/software/softwarePolicyChanges.ts': one('what a policy uninstalls by itself, in the words of the page', 'W4'),
   'apps/web/src/components/configurationPolicies/featureTabs/SoftwarePolicyTab.tsx': one('the summary of the linked policy lists software', 'W4'),
 };
