@@ -152,7 +152,92 @@ export default function ToastContainer() {
     setToasts(prev => prev.filter(t => t.id !== id));
   };
 
-  if (toasts.length === 0) return null;
+  // `order`: the two regions are `display: contents`, so on screen the toasts
+  // stay one stack in the order in which they came.
+  const draw = (toast: ToastData, order: number) => {
+    const isError = toast.type === 'error';
+    const isWarning = toast.type === 'warning';
+    const actionButton = toast.action && (
+      <button
+        type="button"
+        data-testid="toast-action"
+        onClick={() => { toast.action?.onClick(); dismiss(toast.id); }}
+        className={`shrink-0 rounded px-2 py-1 text-xs font-medium transition-colors ${
+          isError ? 'text-destructive-foreground underline hover:bg-destructive-foreground/10' : 'text-primary hover:bg-muted'
+        }`}
+      >
+        {toast.action.label}
+      </button>
+    );
+    // Beside a detail the button would leave the text a narrow column.
+    const actionUnderText = Boolean(toast.detail);
+    return (
+      <div
+        key={toast.id}
+        aria-atomic="true"
+        data-testid="toast"
+        data-toast-type={toast.type}
+        className={`flex items-center gap-3 rounded-lg border px-4 py-3 shadow-lg animate-in ${
+          isError
+            ? 'bg-destructive text-destructive-foreground border-destructive/40'
+            : isWarning
+              ? 'bg-card border-warning/50'
+              : 'bg-card'
+        }`}
+        // 280px, or what the screen leaves beside the stack's right edge (a
+        // phone-width dock moves that edge in). Not a percentage: the
+        // shrink-wrapped stack would resolve it against itself.
+        style={{ minWidth: 'min(280px, calc(100vw - var(--breeze-toast-right, 1.5rem) - 1rem))', maxWidth: 400, order }}
+      >
+        {isError ? (
+          <XCircle className="h-4 w-4 shrink-0" />
+        ) : isWarning ? (
+          <AlertTriangle className="h-4 w-4 shrink-0 text-warning" />
+        ) : toast.type === 'info' ? (
+          <MessageSquare className="h-4 w-4 shrink-0 text-muted-foreground" />
+        ) : (
+          <CheckCircle className="h-4 w-4 shrink-0 text-success" />
+        )}
+        <span className={`flex-1 text-sm ${isError ? '' : 'text-foreground'}`}>
+          {toast.message}
+          {toast.detail && (
+            <span className="mt-0.5 block text-xs opacity-80">{toast.detail}</span>
+          )}
+          {toast.copyValue && (
+            <CopyField value={toast.copyValue} label={toast.copyLabel} copiedLabel={toast.copiedLabel} />
+          )}
+          {actionUnderText && actionButton && (
+            // -ml-2 takes back the button's own padding: its label lines up with the text.
+            <span className="-ml-2 mt-1 flex justify-start">{actionButton}</span>
+          )}
+        </span>
+        {toast.type === 'undo' && toast.onUndo && (
+          <button
+            type="button"
+            onClick={() => { toast.onUndo?.(); dismiss(toast.id); }}
+            className="flex items-center gap-1 rounded px-2 py-1 text-xs font-medium text-primary hover:bg-muted transition-colors"
+          >
+            <Undo2 className="h-3 w-3" />
+            {t('shared.toast.undo')}
+          </button>
+        )}
+        {!actionUnderText && actionButton}
+        <button
+          type="button"
+          onClick={() => dismiss(toast.id)}
+          aria-label={t('shared.toast.dismiss')}
+          className={`rounded p-0.5 transition-colors ${
+            isError
+              ? 'text-destructive-foreground/70 hover:text-destructive-foreground'
+              : 'text-muted-foreground hover:text-foreground'
+          }`}
+        >
+          <X className="h-3.5 w-3.5" />
+        </button>
+      </div>
+    );
+  };
+  const inOrder = toasts.map((toast, order) => ({ toast, order }));
 
   return (
     // Bottom-right. The offset is a variable so a page with a sticky right rail
@@ -176,89 +261,15 @@ export default function ToastContainer() {
       }}
       data-testid="toast-container"
     >
-      {toasts.map(toast => {
-        const isError = toast.type === 'error';
-        const isWarning = toast.type === 'warning';
-        const actionButton = toast.action && (
-          <button
-            type="button"
-            data-testid="toast-action"
-            onClick={() => { toast.action?.onClick(); dismiss(toast.id); }}
-            className="shrink-0 rounded px-2 py-1 text-xs font-medium text-primary hover:bg-muted transition-colors"
-          >
-            {toast.action.label}
-          </button>
-        );
-        // Beside a detail the button would leave the text a narrow column.
-        const actionUnderText = Boolean(toast.detail);
-        return (
-          <div
-            key={toast.id}
-            role={isError ? 'alert' : 'status'}
-            aria-live={isError ? 'assertive' : 'polite'}
-            aria-atomic="true"
-            data-testid="toast"
-            data-toast-type={toast.type}
-            className={`flex items-center gap-3 rounded-lg border px-4 py-3 shadow-lg animate-in ${
-              isError
-                ? 'bg-destructive text-destructive-foreground border-destructive/40'
-                : isWarning
-                  ? 'bg-card border-warning/50'
-                  : 'bg-card'
-            }`}
-            // 280px, or what the screen leaves beside the stack's right edge (a
-            // phone-width dock moves that edge in). Not a percentage: the
-            // shrink-wrapped stack would resolve it against itself.
-            style={{ minWidth: 'min(280px, calc(100vw - var(--breeze-toast-right, 1.5rem) - 1rem))', maxWidth: 400 }}
-          >
-            {isError ? (
-              <XCircle className="h-4 w-4 shrink-0" />
-            ) : isWarning ? (
-              <AlertTriangle className="h-4 w-4 shrink-0 text-warning" />
-            ) : toast.type === 'info' ? (
-              <MessageSquare className="h-4 w-4 shrink-0 text-muted-foreground" />
-            ) : (
-              <CheckCircle className="h-4 w-4 shrink-0 text-success" />
-            )}
-            <span className={`flex-1 text-sm ${isError ? '' : 'text-foreground'}`}>
-              {toast.message}
-              {toast.detail && (
-                <span className="mt-0.5 block text-xs opacity-80">{toast.detail}</span>
-              )}
-              {toast.copyValue && (
-                <CopyField value={toast.copyValue} label={toast.copyLabel} copiedLabel={toast.copiedLabel} />
-              )}
-              {actionUnderText && actionButton && (
-                // -ml-2 takes back the button's own padding: its label lines up with the text.
-                <span className="-ml-2 mt-1 flex justify-start">{actionButton}</span>
-              )}
-            </span>
-            {toast.type === 'undo' && toast.onUndo && (
-              <button
-                type="button"
-                onClick={() => { toast.onUndo?.(); dismiss(toast.id); }}
-                className="flex items-center gap-1 rounded px-2 py-1 text-xs font-medium text-primary hover:bg-muted transition-colors"
-              >
-                <Undo2 className="h-3 w-3" />
-                {t('shared.toast.undo')}
-              </button>
-            )}
-            {!actionUnderText && actionButton}
-            <button
-              type="button"
-              onClick={() => dismiss(toast.id)}
-              aria-label={t('shared.toast.dismiss')}
-              className={`rounded p-0.5 transition-colors ${
-                isError
-                  ? 'text-destructive-foreground/70 hover:text-destructive-foreground'
-                  : 'text-muted-foreground hover:text-foreground'
-              }`}
-            >
-              <X className="h-3.5 w-3.5" />
-            </button>
-          </div>
-        );
-      })}
+      {/* A screen reader reads what is added to a region that was there before, so both stay
+          mounted while they are empty. `aria-atomic` is on each toast: one is read whole, not the
+          others with it. */}
+      <div role="alert" aria-live="assertive" aria-atomic="false" className="contents">
+        {inOrder.filter(({ toast }) => toast.type === 'error').map(({ toast, order }) => draw(toast, order))}
+      </div>
+      <div role="status" aria-live="polite" aria-atomic="false" className="contents">
+        {inOrder.filter(({ toast }) => toast.type !== 'error').map(({ toast, order }) => draw(toast, order))}
+      </div>
     </div>
   );
 }
