@@ -731,6 +731,7 @@ export const PROCESS_LOCAL_STATE: Record<string, StateClass> = {
   // ── apps/api/src/middleware ───────────────────────────────────────────────────
   'apps/api/src/middleware/aiProcessPin.ts#lastWarnAt': LOG_DEDUPE,
   'apps/api/src/middleware/bearerTokenAuth.ts#LEGACY_MCP_WRITE_WARNED_CLIENT_IDS': LOG_DEDUPE,
+  'apps/api/src/middleware/bodyLimitGate.ts#largeInProgress': { kind: 'per-process-ok', reason: 'the addresses of the large requests this process is reading now, per rule; it bounds this process\'s own memory, so N processes read at most N times as many' },
   'apps/api/src/middleware/orgReadOrOwnOrgRead.ts#ownOrgOnlyReads': { kind: 'per-process-ok', reason: 'request-scoped WeakSet keyed by the request context; dies with the request' },
   'apps/api/src/middleware/poolLane.ts#storeResponse': { kind: 'per-process-ok', reason: 'request-scoped WeakMap keyed by the request lane store; dies with the request' },
   'apps/api/src/middleware/provenSecondFactor.ts#pendingProofs': { kind: 'per-process-ok', reason: 'request-scoped WeakMap keyed by the request context; dies with the request' },

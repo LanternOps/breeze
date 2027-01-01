@@ -654,8 +654,14 @@ jobs:
       # declarations (tsconfig.tests.json), instead of one program holding
       # both (#6270). Together the two cover every file the old
       # `tsc --noEmit -p apps/api/tsconfig.json` did.
+      #
+      # One process each: a single one keeps about 2 GB of the first half while
+      # it checks the second and ran out of its 14 GB heap. The second command
+      # finds the first half up to date. --diagnostics shows the room left.
       - name: Run TypeScript type check
-        run: pnpm exec tsc --build apps/api/tsconfig.tests.json
+        run: |
+          pnpm exec tsc --build apps/api/tsconfig.src.json --diagnostics
+          pnpm exec tsc --build apps/api/tsconfig.tests.json --diagnostics
 
       # packages/shared is consumed through source imports, so apps/api's tsc
       # only reaches the files it happens to import; its own test files were

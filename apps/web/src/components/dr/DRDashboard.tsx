@@ -16,12 +16,13 @@ import { ErrorState, LoadingState, NoMatchState, StateRegion } from '../shared/s
 import { DRArchivePlanDialog } from './DRArchivePlanDialog';
 import { DRExecuteDialog } from './DRExecuteDialog';
 import DRExecutionView from './DRExecutionView';
-import { DRExecutionsTable } from './DRExecutionsTable';
+import { DRExecutionsTable, isInPart } from './DRExecutionsTable';
 import DRPlanEditor from './DRPlanEditor';
 import { DRPlansTable } from './DRPlansTable';
 import { drStatusLabel, EXECUTION_STATUSES, formatDrDate, PLAN_STATUSES } from './drLabels';
 import { forgetOrganizationInAddress, useDrAddress, type DrTab } from './useDrAddress';
 import { useDrDashboardData, type DRPlan } from './useDrDashboardData';
+import { useWaitingOrder } from './useWaitingOrder';
 import '../../lib/i18n';
 
 const TAB_PREFIX = 'dr-tab-';
@@ -36,11 +37,12 @@ function DRDashboardInner() {
   const { search = '', status = '', planId = '' } = address ?? {};
   // On the plans tab the status is one of a plan; the executions stay unfiltered then.
   const {
-    plans: planRead, planSizes, executions: executionRead, more,
+    plans: planRead, planSizes, soughtPlans, executions: executionRead, more, gaveUp,
     fetchPlans, fetchExecutions, refreshAll, loadMoreExecutions,
   } = useDrDashboardData(address && (activeTab === 'executions' ? { planId, status } : { planId: '', status: '' }));
   const plans = planRead.data;
   const executions = executionRead.data;
+  const waitingOrder = useWaitingOrder(address, isInPart(executions));
   const [planEditorOpen, setPlanEditorOpen] = useState(false);
   const [editingPlanId, setEditingPlanId] = useState<string | null>(null);
   const [executionPlan, setExecutionPlan] = useState<DRPlan | null>(null);
@@ -52,13 +54,15 @@ function DRDashboardInner() {
     void fetchPlans();
   }, [fetchExecutions, fetchPlans]);
 
-  const planNames = useMemo(() => Object.fromEntries((plans ?? []).map((plan) => [plan.id, plan.name])), [plans]);
+  // The one plan a link to the plans asks for; an id that is none of them narrows nothing.
+  const onePlan = plans?.some(({ id }) => id === planId) ? planId : '';
   const shownPlans = useMemo(() => {
     const wanted = search.trim().toLowerCase();
     return (plans ?? []).filter((plan) =>
-      (!status || plan.status === status)
+      (!onePlan || plan.id === onePlan)
+      && (!status || plan.status === status)
       && (!wanted || plan.name.toLowerCase().includes(wanted) || !!plan.description?.toLowerCase().includes(wanted)));
-  }, [plans, search, status]);
+  }, [plans, onePlan, search, status]);
 
   const editPlan = (id: string | null) => {
     setEditingPlanId(id);
@@ -69,6 +73,20 @@ function DRDashboardInner() {
     <FilterSelect label={t('dRDashboard.status')} value={status} onChange={(event) => setFilter({ status: event.target.value })}>
       <option value="">{t('dRDashboard.allStatuses')}</option>
       {statuses.map((entry) => <option key={entry} value={entry}>{drStatusLabel(t, entry)}</option>)}
+    </FilterSelect>
+  );
+
+  const planFilter = (
+    <FilterSelect
+      label={t('dRExecutionView.plan')}
+      value={planId}
+      onChange={(event) => setFilter({ plan: event.target.value })}
+      className="max-w-full sm:max-w-80"
+    >
+      <option value="">{t('dRDashboard.allPlans')}</option>
+      {/* The address may name a plan that is not in the list, or not read yet. */}
+      {planId && !plans?.some(({ id }) => id === planId) && <option value={planId}>{planId.slice(0, 8)}</option>}
+      {(plans ?? []).map((plan) => <option key={plan.id} value={plan.id}>{plan.name}</option>)}
     </FilterSelect>
   );
 
@@ -137,33 +155,33 @@ function DRDashboardInner() {
               <EmptyState title={t('dRDashboard.noPlansTitle')} description={canWrite ? t('dRDashboard.noPlansHint') : undefined} />
             )}
             {!!plans?.length && (
-              <>
-                <div className="flex flex-wrap items-center gap-3">
-                  <SearchBox value={search} onChange={(q) => setFilter({ q })} scope={t('dRDashboard.searchPlans')} maxLength={200} testId="dr-plans-search" />
-                  {statusFilter(PLAN_STATUSES)}
-                </div>
-                {shownPlans.length === 0 ? (
-                  <NoMatchState object={t('dRDashboard.plansObject')} onClearFilters={() => setFilter({ q: '', status: '' })} />
-                ) : (
-                  <DRPlansTable
-                    plans={shownPlans}
-                    sizes={planSizes}
-                    onExecute={(plan) => {
-                      setExecutionPlan(plan);
-                      // The question states the devices of the plan as they are now.
-                      void fetchPlans();
-                    }}
-                    onEdit={(plan) => editPlan(plan.id)}
-                    onArchive={setArchivingPlan}
-                    onShowExecutions={(plan) => openPlanExecutions(plan.id)}
-                  />
+              <DRPlansTable
+                key={address?.arrival}
+                plans={shownPlans}
+                sizes={planSizes}
+                toolbar={(
+                  <>
+                    <SearchBox value={search} onChange={(q) => setFilter({ q })} scope={t('dRDashboard.searchPlans')} maxLength={200} testId="dr-plans-search" />
+                    {statusFilter(PLAN_STATUSES)}
+                    {onePlan && planFilter}
+                  </>
                 )}
-              </>
+                empty={<NoMatchState object={t('dRDashboard.plansObject')} onClearFilters={() => setFilter({ q: '', status: '', plan: '' })} />}
+                narrowKey={JSON.stringify([onePlan, search, status])}
+                onExecute={(plan) => {
+                  setExecutionPlan(plan);
+                  // The question states the devices of the plan as they are now.
+                  void fetchPlans();
+                }}
+                onEdit={(plan) => editPlan(plan.id)}
+                onArchive={setArchivingPlan}
+                onShowExecutions={(plan) => openPlanExecutions(plan.id)}
+              />
             )}
           </StateRegion>
         ) : (
           <StateRegion label={t('dRDashboard.executionsTab')} className="space-y-6">
-            {executionRead.error && (
+            {(executionRead.error || gaveUp) && (
               <ErrorState
                 testId={executions ? 'dr-executions-stale' : 'dr-executions-load-failed'}
                 title={
@@ -171,46 +189,51 @@ function DRDashboardInner() {
                     ? t('dRDashboard.executionsStale', { time: formatDrDate(executionRead.readAt) })
                     : t('dRDashboard.executionsLoadFailed')
                 }
-                message={executionRead.error.message}
-                onRetry={executionRead.error.retryable ? () => void fetchExecutions() : undefined}
+                hint={gaveUp ? t('dRExecutionView.autoRefreshStopped') : undefined}
+                message={executionRead.error?.message}
+                onRetry={executionRead.error?.retryable !== false ? () => void fetchExecutions() : undefined}
               />
             )}
-            <div className="flex flex-wrap items-center gap-3">
-              <FilterSelect
-                label={t('dRExecutionView.plan')}
-                value={planId}
-                onChange={(event) => setFilter({ plan: event.target.value })}
-                className="max-w-full sm:max-w-80"
-              >
-                <option value="">{t('dRDashboard.allPlans')}</option>
-                {/* The address may name a plan that is not in the list, or not read yet. */}
-                {planId && !planNames[planId] && <option value={planId}>{planId.slice(0, 8)}</option>}
-                {(plans ?? []).map((plan) => <option key={plan.id} value={plan.id}>{plan.name}</option>)}
-              </FilterSelect>
-              {statusFilter(EXECUTION_STATUSES)}
-            </div>
-            {!executions && !executionRead.error && (
-              <LoadingState testId="dr-executions-loading" layout="rows" columns={6} label={t('dRDashboard.loadingDisasterRecovery')} />
-            )}
-            {executions?.rows.length === 0 && (executions.hasMore ? (
-              <EmptyState title={t('dRDashboard.executionsSearchedInPart')} />
-            ) : planId || status ? (
-              <NoMatchState object={t('dRDashboard.executionsObject')} onClearFilters={() => setFilter({ plan: '', status: '' })} />
-            ) : (
-              <EmptyState title={t('dRDashboard.noDrExecutionsHaveBeenLaunchedYet')} />
-            ))}
-            {!!executions?.rows.length && (
-              <DRExecutionsTable
-                executions={executions.rows}
-                hasMore={executions.hasMore}
-                planNames={planNames}
-                onView={(execution) => openExecution(execution.id)}
-              />
-            )}
+            <DRExecutionsTable
+              // A list goes to its first page when its filter changes; one that a link brought opens at the page of the link.
+              key={address?.arrival}
+              list={executions}
+              failed={!!executionRead.error}
+              more={more}
+              plans={plans}
+              plansFailed={!!planRead.error}
+              soughtPlans={soughtPlans}
+              filterKey={JSON.stringify([planId, status])}
+              toolbar={(
+                <>
+                  {planFilter}
+                  {statusFilter(EXECUTION_STATUSES)}
+                </>
+              )}
+              empty={executions?.hasMore ? (
+                <EmptyState title={t('dRDashboard.executionsSearchedInPart')} />
+              ) : planId || status ? (
+                <NoMatchState object={t('dRDashboard.executionsObject')} onClearFilters={() => setFilter({ plan: '', status: '' })} />
+              ) : (
+                <EmptyState title={t('dRDashboard.noDrExecutionsHaveBeenLaunchedYet')} />
+              )}
+              onView={(execution) => openExecution(execution.id)}
+              onLoadMore={loadMoreExecutions}
+            />
             {executions?.hasMore && (
               <div className="space-y-3 text-sm text-muted-foreground">
                 <div className="flex flex-wrap items-center justify-between gap-3">
-                  <p>{executions.rows.length > 0 && t('dRDashboard.newestExecutions', { count: executions.rows.length })}</p>
+                  <p>
+                    {executions.rows.length > 0 && (
+                      <>
+                        {t('dRDashboard.newestExecutions', { count: executions.rows.length })}{' '}
+                        <span data-testid="dr-executions-sort-hint">
+                          {t('backupHealth.sortNeedsAll')}
+                          {waitingOrder && ` ${t('dRDashboard.orderWaits')}`}
+                        </span>
+                      </>
+                    )}
+                  </p>
                   <button
                     type="button"
                     onClick={() => void loadMoreExecutions()}

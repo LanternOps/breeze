@@ -52,7 +52,7 @@ Templates are named collections of OIDs that define what to poll on a device. Th
 | Type | Description |
 |------|-------------|
 | **Builtin** | Ship with the platform. Cannot be modified or deleted. Cover common device types and major vendors. |
-| **Custom** | Created by users. Fully editable. Scoped globally (not per-org). |
+| **Custom** | Created by users. Fully editable. Each one belongs to one organization and is available only for the devices of that organization. |
 
 Built-in templates now cover a broad range of common network gear so you can monitor most devices without writing your own template. Browse the full list with `GET /snmp/templates?source=builtin`. The library includes:
 
@@ -124,6 +124,7 @@ POST /snmp/templates
 Content-Type: application/json
 
 {
+  "orgId": "uuid-of-organization",
   "name": "Ubiquiti EdgeSwitch",
   "description": "Standard OIDs for Ubiquiti EdgeSwitch series",
   "vendor": "Ubiquiti",
@@ -150,6 +151,8 @@ Content-Type: application/json
   ]
 }
 ```
+
+`orgId` is the organization that the template belongs to. It is required, except for a user of a single organization, whose own organization is used. To use the same template in another organization, create it there too.
 
 The response includes the created template with its generated `id` and a `source` of `"custom"`.
 
