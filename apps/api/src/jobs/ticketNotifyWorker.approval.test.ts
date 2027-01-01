@@ -356,7 +356,7 @@ describe('ticket.approval_requested: an approver without a portal login', () => 
   it('an approver with a login keeps the button and gets no hint', async () => {
     seed({ branding: support });
     await handleTicketEvent(requested());
-    expect(approverMail().html).toContain('Sign in to the portal to approve or deny. Please decide by Dec 4, 2026');
+    expect(approverMail().html).toContain('Sign in to the portal to approve or decline. Please decide by Dec 4, 2026');
     expect(approverMail().html).toContain('/approvals#');
     expect(approverMail().html).not.toContain(HINT);
   });
@@ -403,8 +403,10 @@ describe('ticket.approval_requested: an approver without a portal login', () => 
     expect(approverMail().html).toMatch(/Own words\.[\s\S]*Call 555 0100[\s\S]*Kind regards/);
   });
 
-  it('a saved copy of the default text loses its sign-in sentence, and only for those without a login', async () => {
-    const html = emailTemplateFieldDefaults('ticket_approval_requested_approver').html.replace('more work', 'extra work');
+  // Copies saved before the wording changed still say "deny".
+  it.each(['decline', 'deny'])('a saved copy of the default text ("%s") loses its sign-in sentence, and only for those without a login', async (word) => {
+    const html = emailTemplateFieldDefaults('ticket_approval_requested_approver').html
+      .replace('more work', 'extra work').replace('approve or decline', `approve or ${word}`);
     const partnerSettings = { emailTemplates: { ticket_approval_requested_approver: { subject: null, heading: null, buttonLabel: null, html } } };
     seed({ logins: [], branding: support, partnerSettings });
     await handleTicketEvent(requested());
@@ -414,7 +416,7 @@ describe('ticket.approval_requested: an approver without a portal login', () => 
     h.sendEmail.mockClear();
     seed({ branding: support, partnerSettings });
     await handleTicketEvent(requested());
-    expect(approverMail().html).toContain('Sign in to the portal to approve or deny.');
+    expect(approverMail().html).toContain(`Sign in to the portal to approve or ${word}.`);
   });
 
   it('escapes what staff typed as the support contact', async () => {
@@ -444,6 +446,22 @@ describe('ticket.approval_decided', () => {
     const mails = sent();
     expect(mails.map((m) => m.to).sort()).toEqual(['approver@customer.example', 'requester@customer.example']);
     expect(mails[0]!.subject).toBe('[T-1042] Work approval approved: Server migration');
+  });
+
+  it('tells the customer "declined", the word of the portal pages, and staff "denied" as before', async () => {
+    seed({ request: { status: 'denied', decidedAt: new Date() } });
+    await handleTicketEvent(decided('denied'));
+    const mails = sent();
+    expect(mails).toHaveLength(2);
+    for (const m of mails) {
+      expect(m.subject).toBe('[T-1042] Work approval declined: Server migration');
+      expect(m.html).toContain('>Work approval declined</h1>');
+      expect(m.html).toContain('was declined.');
+      expect(m.html).not.toMatch(/den(y|ied)/i);
+    }
+    expect((h.createNotification.mock.calls[0]![0] as { title: string }).title).toBe('Customer denied more work: T-1042');
+    // The stored status still names the claim, so a decision is confirmed once.
+    expect(h.redisSet).toHaveBeenCalledWith(`ticket-approval-notify:${REQ}:decided:denied`, 'evt-d-denied', 'EX', 7 * 24 * 3600, 'NX');
   });
 
   it('does not notify the staff member who recorded the decision themselves', async () => {

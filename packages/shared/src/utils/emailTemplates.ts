@@ -21,7 +21,7 @@ export const EMAIL_TEMPLATE_IDS = [
   'payment_reminder',
   'payment_overdue',
   'payment_receipt', 'payment_failed',
-  // Customer work approval (#4617): the approver's Approve/Deny ask, the
+  // Customer work approval (#4617): the approver's Approve/Decline ask, the
   // requester's informational copy, and the decision confirmation. Only the
   // approval summary is mergeable — never ticket comments or time detail.
   'ticket_approval_requested_approver',
@@ -424,7 +424,7 @@ const FIELD_DEFAULTS_BY_ID: Record<EmailTemplateId, EmailTemplateFieldDefaults> 
 <p><strong>{{approval_ask}}</strong></p>
 <p>{{approval_snapshot}}</p>
 <p>{{cta_button}}</p>
-<p>Sign in to the portal to approve or deny. Please decide by {{approval_expires}}.</p>`,
+<p>Sign in to the portal to approve or decline. Please decide by {{approval_expires}}.</p>`,
   },
   ticket_approval_requested_notify: {
     subject: '[{{ticket_number}}] Approval requested: {{ticket_subject}}',

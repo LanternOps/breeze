@@ -59,8 +59,8 @@ describe('email template catalog', () => {
     expect(EMAIL_TEMPLATE_VARIANTS.ticket_approval_requested_approver).toEqual(['no_login']);
     const base = emailTemplateFieldDefaults('ticket_approval_requested_approver');
     const noLogin = emailTemplateFieldDefaults('ticket_approval_requested_approver', 'no_login');
-    expect(base.html).toContain('Sign in to the portal to approve or deny. Please decide by {{approval_expires}}.');
-    expect(noLogin).toEqual({ ...base, html: base.html.replace('Sign in to the portal to approve or deny. ', '') });
+    expect(base.html).toContain('Sign in to the portal to approve or decline. Please decide by {{approval_expires}}.');
+    expect(noLogin).toEqual({ ...base, html: base.html.replace('Sign in to the portal to approve or decline. ', '') });
     expect(noLogin.html).not.toBe(base.html);
   });
 

@@ -258,10 +258,10 @@ function noLoginHint(ctx: LoadedContext, portal: PortalSettings, partner: { name
     + `and the ticket number ${ctx.customerLabel}, and someone will record your decision.`;
 }
 
-/** A saved text is usually an edited copy of the default: drop the default's sign-in sentence from it. */
+/** A saved text is usually an edited copy of the default: drop the default's sign-in sentence (also its older "deny" wording) from it. */
 function withoutSignIn(settings: unknown): PartnerEmailCustom | null {
   const custom = partnerEmailCustomFromSettings(settings, 'ticket_approval_requested_approver');
-  return custom && { ...custom, html: custom.html?.replace(/Sign in to the portal to approve or deny\.\s*/g, '') ?? null };
+  return custom && { ...custom, html: custom.html?.replace(/Sign in to the portal to approve or (?:decline|deny)\.\s*/g, '') ?? null };
 }
 
 function composeMail(
@@ -372,7 +372,9 @@ export async function collectApprovalDecided(event: DecidedEvent): Promise<Appro
   const timeZone = await resolveOrgTimezone(req.orgId);
   const recipients = [...new Set([...req.approverEmails, ...req.notifyEmails])];
   const mail = composeMail('ticket_approval_decided', ctx, partner, {
-    approval_ask: approvalAskText(req, timeZone), approval_snapshot: approvalSnapshotText(req), approval_status: status,
+    approval_ask: approvalAskText(req, timeZone), approval_snapshot: approvalSnapshotText(req),
+    // The portal pages say "declined"; the stored status stays 'denied'.
+    approval_status: status === 'denied' ? 'declined' : status,
   });
   return {
     emails: mailTo(recipients, mail),
