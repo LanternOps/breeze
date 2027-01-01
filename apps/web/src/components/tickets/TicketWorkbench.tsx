@@ -1011,7 +1011,7 @@ export default function TicketWorkbench({ ticketId, focusCommentId, onChanged, o
               canManageAnyComment={canManage}
               mergedFromNumbers={mergedFromNumbers}
             />
-            {canEdit && <TicketAiCards config={config} categories={categories} ai={ai} />}
+            {canEdit && <TicketAiCards key={ticket.id} config={config} categories={categories} ai={ai} />}
           </div>
           <TicketComposerZone
             zoneRef={composerZoneRef}

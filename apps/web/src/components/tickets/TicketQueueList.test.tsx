@@ -153,7 +153,9 @@ describe('TicketQueueList on a tablet', () => {
     row();
     const box = screen.getByTestId('ticket-select-tk-t');
     expect(box).toHaveClass('opacity-0', '[@media(hover:none)]:opacity-100');
+    // The whole gutter takes the tap; with a mouse it still opens the ticket.
     expect(box.parentElement!.tagName).toBe('LABEL');
+    expect(box.parentElement).toHaveClass('w-9', 'inset-y-0', 'pointer-events-none', '[@media(hover:none)]:pointer-events-auto');
   });
 
   it('a tap beside the tick box, in its gutter, ticks the ticket and does not open it', () => {

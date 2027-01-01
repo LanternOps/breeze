@@ -1,4 +1,4 @@
-import { render, screen, within } from '@testing-library/react';
+import { act, render, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import TicketWorkbench from './TicketWorkbench';
@@ -8,11 +8,13 @@ import type { TicketDetail } from './ticketConfig';
 // A ticket in a window that is not very tall: the customer's text comes first,
 // and the AI cards wait at the end of the conversation, not over it.
 
+const WRITE = [{ resource: 'tickets', action: 'write' }];
+const permissions = vi.hoisted(() => ({ list: [] as Array<{ resource: string; action: string }> }));
 vi.mock('../../stores/auth', () => ({
   fetchWithAuth: vi.fn(),
   registerOrgIdProvider: vi.fn(),
   useAuthStore: Object.assign((selector: (s: unknown) => unknown) => selector({
-    user: { id: 'user-1', name: 'Test Agent', permissions: [{ resource: 'tickets', action: 'write' }] },
+    user: { id: 'user-1', name: 'Test Agent', permissions: permissions.list },
   }), { subscribe: vi.fn(), getState: () => ({ sessionGeneration: 1 }) }),
 }));
 vi.mock('./TicketSituationColumn', () => ({ default: () => null }));
@@ -52,6 +54,7 @@ function mockApi(ticket: TicketDetail = TICKET) {
 const originalMatchMedia = window.matchMedia;
 beforeEach(() => {
   fetchMock.mockReset();
+  permissions.list = WRITE;
   window.matchMedia = ((query: string) => ({ matches: query.includes('min-width: 1024px'), media: query, addEventListener: vi.fn(), removeEventListener: vi.fn() })) as never;
 });
 afterEach(() => { window.matchMedia = originalMatchMedia; });
@@ -77,16 +80,19 @@ describe('the AI cards of a ticket', () => {
     for (let i = 1; i < order.length; i++) expect(follows(order[i - 1]!, order[i]!), `step ${i}`).toBe(true);
   });
 
-  it('are not offered on a merged ticket', async () => {
-    mockApi({ ...TICKET, mergedIntoTicketId: 'tk-9' } as TicketDetail);
+  it('are not offered without the right to write to the ticket', async () => {
+    permissions.list = [{ resource: 'tickets', action: 'read' }];
+    mockApi();
     render(<TicketWorkbench ticketId="tk-1" />);
-    await screen.findByTestId('ticket-merged-readonly');
+    await screen.findByTestId('ticket-comment-c-1');
+    await waitFor(() => expect(fetchMock).toHaveBeenCalledWith('/tickets/tk-1/ai-drafts'));
+    await act(async () => {});
     expect(screen.queryByTestId('ticket-triage-suggestion')).toBeNull();
     expect(screen.queryByTestId('ticket-ai-draft-reply')).toBeNull();
   });
 });
 
-describe('the conversation keeps a height (measured in a browser: see the class comments)', () => {
+describe('the conversation keeps a height (jsdom has no layout: the classes that were measured in a browser)', () => {
   it('has a minimum height, and in a low window the whole page scrolls as on a phone', async () => {
     mockApi();
     render(<TicketWorkbench ticketId="tk-1" />);

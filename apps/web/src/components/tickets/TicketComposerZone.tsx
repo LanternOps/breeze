@@ -52,7 +52,7 @@ interface Props {
   /** Join live on an Assist ticket (#13240 W08); null when the user cannot
    *  write to the ticket, so the control is never offered. */
   live?: AssistLive | null;
-  /** The zone's root: pinned to the bottom of the scrolling workbench on a phone. */
+  /** The zone's root: pinned to the bottom of the workbench where that scrolls. */
   zoneRef?: Ref<HTMLDivElement>;
 }
 

@@ -34,7 +34,7 @@ interface Props {
   hideOrg?: boolean;
 }
 
-/** Draw it inside an `@container`: a narrow list wraps the chips. */
+/** Draw it inside an `@container`: in a wide list the chips follow the subject. */
 export default function TicketRowSummary({ ticket, config, hideOrg = false }: Props) {
   const { t } = useTranslation('tickets');
   const sortedByDue = useContext(SortedByDueDate);

@@ -1,3 +1,4 @@
+import { useEffect, useRef, useState } from 'react';
 import '@/lib/i18n';
 import { useTranslation } from 'react-i18next';
 import { Sparkles } from 'lucide-react';
@@ -24,6 +25,16 @@ const PANEL = 'rounded-md border bg-muted/30 p-2';
 export default function TicketAiCards({ config, categories, ai }: Props) {
   const { t } = useTranslation('tickets');
   const { triageSuggestion, triageLoading, applyingTriage, rejectingTriage, aiDrafts, draftContent, setDraftContent, sendingDraftId, discardingDraftId } = ai;
+  // The triage is read again after every change of the ticket. Only the first time
+  // does a line stand for it, and the cards under it wait for the answer: later the
+  // last answer stays until the new one, so that no card moves under the person's hands.
+  const [answered, setAnswered] = useState(false);
+  const asked = useRef(false);
+  useEffect(() => {
+    if (triageLoading) asked.current = true;
+    else if (asked.current) setAnswered(true);
+  }, [triageLoading]);
+  const checking = triageLoading && !answered;
   const suggestedCategoryName = triageSuggestion?.categoryId
     ? (categories.find((category) => category.id === triageSuggestion.categoryId)?.name ?? triageSuggestion.categoryName ?? t('ticketWorkbench.triage.suggestedCategory'))
     : null;
@@ -31,7 +42,7 @@ export default function TicketAiCards({ config, categories, ai }: Props) {
 
   return (
     <div className="max-w-[78ch] space-y-2 px-4 pb-4 empty:hidden" data-testid="ticket-ai-cards">
-      {(triageSuggestion || triageLoading) && (
+      {(triageSuggestion || checking) && (
         <div className={PANEL} data-testid="ticket-triage-suggestion">
           <div className="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
             <div className="min-w-0">
@@ -39,7 +50,7 @@ export default function TicketAiCards({ config, categories, ai }: Props) {
                 <Sparkles className="h-3.5 w-3.5 text-primary" aria-hidden="true" />
                 {t('ticketWorkbench.triage.title')}
               </div>
-              {triageLoading ? (
+              {checking ? (
                 <p className="mt-1 text-xs text-muted-foreground">{t('ticketWorkbench.triage.checking')}</p>
               ) : triageSuggestion ? (
                 <>
@@ -60,7 +71,7 @@ export default function TicketAiCards({ config, categories, ai }: Props) {
                 </>
               ) : null}
             </div>
-            {triageSuggestion && (
+            {triageSuggestion && !checking && (
               <div className="flex shrink-0 items-center gap-2">
                 <button
                   type="button"
@@ -85,10 +96,10 @@ export default function TicketAiCards({ config, categories, ai }: Props) {
           </div>
         </div>
       )}
-      {ai.aiProposal && (
+      {!checking && ai.aiProposal && (
         <TicketProposalCard proposal={ai.aiProposal.proposal} t={t} onPostNote={ai.postAiProposalNote} posting={ai.postingProposal} />
       )}
-      {aiDrafts.map((draft) => {
+      {!checking && aiDrafts.map((draft) => {
         const reviewState = draft.kind === 'reply' && draft.replyState?.mode === 'review' ? draft.replyState : null;
         const sendOutcome = ai.aiSendOutcome[draft.id];
         const heldCode = reviewState ? (sendOutcome?.kind === 'hold' ? sendOutcome.code : reviewState.lastHold) : null;

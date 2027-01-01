@@ -144,3 +144,37 @@ describe('TicketAiCards reply card', () => {
     expect(screen.getByTestId('ticket-ai-draft-reply-send')).toBeEnabled();
   });
 });
+
+// The cards end what the person reads and writes in: nothing may come or go over a draft.
+describe('TicketAiCards while the triage is read', () => {
+  const suggestion = { modelVersion: 'm', confidence: 0.8, priority: 'high', categoryId: null, categoryName: null, reasons: [] };
+  const cards = (over: Record<string, unknown>) => {
+    const ai = {
+      triageSuggestion: null, triageLoading: false, applyingTriage: false, rejectingTriage: false, aiDrafts: [draftWith()], draftContent: {},
+      setDraftContent: vi.fn(), sendingDraftId: null, discardingDraftId: null, sendingAsAiId: null, aiSendOutcome: {}, aiProposal: null, postingProposal: false, ...over,
+    };
+    return <TicketAiCards config={null} categories={[]} ai={ai as never} />;
+  };
+
+  it('the first time, a draft waits for the card that stands over it', () => {
+    const { rerender } = render(cards({ triageLoading: true }));
+    expect(screen.getByTestId('ticket-triage-suggestion')).toHaveTextContent('Checking');
+    expect(screen.queryByTestId('ticket-ai-draft-reply')).toBeNull();
+    rerender(cards({ triageLoading: false, triageSuggestion: suggestion }));
+    expect(screen.getByTestId('ticket-triage-apply')).toBeInTheDocument();
+    expect(screen.getByTestId('ticket-ai-draft-reply')).toBeInTheDocument();
+  });
+
+  it('read again after a change of the ticket, no card comes, goes or folds', () => {
+    const { rerender } = render(cards({ triageLoading: true }));
+    rerender(cards({}));
+    rerender(cards({ triageLoading: true }));
+    expect(screen.queryByTestId('ticket-triage-suggestion')).toBeNull();
+    expect(screen.getByTestId('ticket-ai-draft-reply')).toBeInTheDocument();
+
+    rerender(cards({ triageSuggestion: suggestion }));
+    const apply = screen.getByTestId('ticket-triage-apply');
+    rerender(cards({ triageSuggestion: suggestion, triageLoading: true }));
+    expect(screen.getByTestId('ticket-triage-apply')).toBe(apply);
+  });
+});
