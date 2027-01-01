@@ -139,8 +139,7 @@ function occurrencePath(orgId: string, occurrenceId: string): string {
   return `${base(orgId)}/occurrences/${encodeURIComponent(occurrenceId)}`;
 }
 
-/** Unwrap the `{ data }` envelope, or throw an `ActionError` carrying the
- *  API's flat `{ error, code? }` message so `runAction` can toast it. */
+/** The whole `{ data, … }` answer, for a caller that also needs what stands beside `data`. */
 async function unwrapEnvelope(res: Response): Promise<{ data: unknown; applied?: unknown } | undefined> {
   if (!res.ok) {
     let body: unknown;
@@ -171,6 +170,8 @@ async function unwrapEnvelope(res: Response): Promise<{ data: unknown; applied?:
   return json as { data: unknown; applied?: unknown };
 }
 
+/** Unwrap the `{ data }` envelope, or throw an `ActionError` carrying the
+ *  API's flat `{ error, code? }` message so `runAction` can toast it. */
 export async function unwrapData<T>(res: Response): Promise<T> {
   return (await unwrapEnvelope(res))?.data as T;
 }

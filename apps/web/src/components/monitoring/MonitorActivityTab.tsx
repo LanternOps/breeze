@@ -23,10 +23,9 @@ type MonitorLastState = 'ok' | 'breach' | 'unknown';
 export interface MonitorActivityRow {
   deviceId: string;
   deviceName: string;
-  /** Whose device it is, its site and its status; an older server does not say them. */
+  /** Whose device it is and its site; an older server does not say them. */
   orgId?: string;
   siteId?: string | null;
-  status?: string;
   /** False where the policy that wins on the device switches the monitor off. */
   enabled: boolean;
   sourcePolicyId: string | null;

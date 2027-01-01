@@ -907,6 +907,15 @@ describe('a device that changes while it is ticked', () => {
       await count(3);
     });
 
+    it('lose the tick both when they are gone and when they moved, in one answer', async () => {
+      await leave((q) => page(asked(q).filter((id) => id !== 'Bravo').map((id) => (id === 'Carol' ? { ...row(id), orgId: other } : row(id)))));
+      await count(2);
+      await waitFor(() => expect(screen.getByTestId('time-sync-resync')).toBeEnabled());
+      fireEvent.click(screen.getByTestId('time-sync-resync'));
+      await screen.findByTestId('time-sync-outcome-Stays');
+      expect(commanded().sort()).toEqual(['Alpha', 'Stays']);
+    });
+
     it('are asked about in groups of 100', async () => {
       const many = Array.from({ length: 205 }, (_, i) => `D${i}`);
       await leave((q) => page(asked(q).map((id) => row(id))), many);

@@ -151,8 +151,8 @@ ticketsBulkRoutes.post(
 
       try {
         // In a savepoint: a statement that fails for one ticket is caught below,
-        // takes only that ticket back, and the changes of the others stay. What
-        // the services write for after the commit (outbox rows) goes with it.
+        // takes only that ticket back, and the changes of the others stay. The
+        // outbox rows and the after-commit work of that ticket go with it.
         await withDbTransactionAndItsCommitWork(async () => {
           if (body.action === 'assign') {
             // Schema refine guarantees assigneeId is present (null = unassign).
