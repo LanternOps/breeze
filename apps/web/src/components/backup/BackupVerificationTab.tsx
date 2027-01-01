@@ -275,8 +275,8 @@ export default function BackupVerificationTab({
                     const level = riskLevel(rf.severity);
                     return (
                       <li key={rf.code} className={`rounded-md border px-2 py-1 text-xs font-medium ${level?.chip ?? ''}`}>
-                        {level && <>{level.word(t)} </>}
-                        {readinessRiskText(rf, t)}
+                        {level && <span>{level.word(t)} </span>}
+                        <span>{readinessRiskText(rf, t)}</span>
                       </li>
                     );
                   })}

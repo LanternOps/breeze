@@ -1277,7 +1277,19 @@
     "switchedOff": "\"{{name}}\" SLA yapılandırması devre dışı. Artık ölçülmüyor.",
     "configsObject": "SLA yapılandırmaları",
     "eventsObject": "ihlal olayları",
-    "earlyAccess": "Yedekleme SLA izleme erken erişimdedir. RPO/RTO uyumluluk takibi ve ihlal uyarıları çalışır, ancak eşiklerin ve algılama zamanlamasının ayarlanması gerekebilir."
+    "earlyAccess": "Yedekleme SLA izleme erken erişimdedir. RPO/RTO uyumluluk takibi ve ihlal uyarıları çalışır, ancak eşiklerin ve algılama zamanlamasının ayarlanması gerekebilir.",
+    "removal": {
+      "title": "\"{{name}}\" SLA yapılandırması kaldırılsın mı?",
+      "loses": "Bu yapılandırma artık şu hedeflerin yedeklerini ölçmez ve ihlallerini bildirmez:",
+      "noTargets": "Hedeflediği cihaz veya cihaz grubu yok.",
+      "events": "Etkin ve çözülmüş ihlal olayları da onunla birlikte silinir. Bu geri alınamaz.",
+      "stays": "Yedekler, cihazlar ve cihaz grupları kalır. Diğer SLA yapılandırmaları ölçmeye devam eder.",
+      "switchOffInstead": "Ölçmeyi durdurup olayları korumak için bunun yerine yapılandırmayı kapatın.",
+      "done": "\"{{name}}\" SLA yapılandırması kaldırıldı.",
+      "failed": "SLA yapılandırması kaldırılamadı. Lütfen yeniden deneyin.",
+      "gone": "SLA yapılandırması zaten kaldırılmıştı.",
+      "notKnown": "SLA yapılandırmasının kaldırılıp kaldırılmadığı bilinmiyor. Aşağıdaki liste yeniden okundu."
+    }
   },
   "snapshotBrowser": {
     "loadingSnapshots": "Anlık görüntüler yükleniyor...",
@@ -1816,7 +1828,7 @@
       "vmInstantBoot": "Anında VM önyüklemesi",
       "hypervRestore": "Hyper-V geri yükleme",
       "mssqlRestore": "SQL Server geri yükleme",
-      "bmrRecover": "Bare-metal kurtarma (önyükleme ortamı)",
+      "bmrRecover": "Bare-metal kurtarma (çalışan cihazda)",
       "bareMetalRebuild": "Bare-metal yeniden oluşturma (yeniden oluşturma motoru)"
     },
     "rebuildHost": "Yeniden oluşturma ana bilgisayarı",

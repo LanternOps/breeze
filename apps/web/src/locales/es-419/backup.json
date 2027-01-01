@@ -1277,7 +1277,19 @@
     "switchedOff": "La configuración de SLA «{{name}}» está inactiva. Ya no se mide.",
     "configsObject": "configuraciones de SLA",
     "eventsObject": "incumplimientos",
-    "earlyAccess": "La supervisión de SLA de copias de seguridad está en acceso anticipado. El seguimiento del cumplimiento de RPO/RTO y las alertas de incumplimiento funcionan, pero puede ser necesario ajustar los umbrales y los tiempos de detección."
+    "earlyAccess": "La supervisión de SLA de copias de seguridad está en acceso anticipado. El seguimiento del cumplimiento de RPO/RTO y las alertas de incumplimiento funcionan, pero puede ser necesario ajustar los umbrales y los tiempos de detección.",
+    "removal": {
+      "title": "¿Eliminar la configuración de SLA «{{name}}»?",
+      "loses": "Esta configuración deja de medir las copias de seguridad de estos destinos y de notificar sus incumplimientos:",
+      "noTargets": "No tiene dispositivos ni grupos de dispositivos como destino.",
+      "events": "Sus eventos de incumplimiento, activos y resueltos, se eliminan con ella. Esto no se puede deshacer.",
+      "stays": "Las copias de seguridad, los dispositivos y los grupos de dispositivos se conservan. Las demás configuraciones de SLA siguen midiendo.",
+      "switchOffInstead": "Para dejar de medir y conservar los eventos, desactive la configuración en su lugar.",
+      "done": "Se eliminó la configuración de SLA «{{name}}».",
+      "failed": "No se pudo eliminar la configuración de SLA. Inténtelo de nuevo.",
+      "gone": "La configuración de SLA ya se había eliminado.",
+      "notKnown": "No se sabe si la configuración de SLA se eliminó. La lista de abajo se volvió a leer."
+    }
   },
   "snapshotBrowser": {
     "loadingSnapshots": "Cargando instantáneas...",
@@ -1816,7 +1828,7 @@
       "vmInstantBoot": "Arranque instantáneo de VM",
       "hypervRestore": "Restauración de Hyper-V",
       "mssqlRestore": "Restauración de SQL Server",
-      "bmrRecover": "Recuperación bare-metal (medio de arranque)",
+      "bmrRecover": "Recuperación bare-metal (en el dispositivo encendido)",
       "bareMetalRebuild": "Reconstrucción bare-metal (motor de reconstrucción)"
     },
     "rebuildHost": "Host de reconstrucción",

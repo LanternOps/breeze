@@ -1277,7 +1277,19 @@
     "switchedOff": "SLA configuration \"{{name}}\" is inactive. It is no longer measured.",
     "configsObject": "SLA configurations",
     "eventsObject": "breach events",
-    "earlyAccess": "Backup SLA monitoring is in early access. RPO/RTO compliance tracking and breach alerts are functional but thresholds and detection timing may need tuning."
+    "earlyAccess": "Backup SLA monitoring is in early access. RPO/RTO compliance tracking and breach alerts are functional but thresholds and detection timing may need tuning.",
+    "removal": {
+      "title": "Remove the SLA configuration \"{{name}}\"?",
+      "loses": "This configuration no longer measures the backups of these targets, and no longer reports their breaches:",
+      "noTargets": "It targets no devices and no device groups.",
+      "events": "Its breach events, active and resolved, are deleted with it. This cannot be undone.",
+      "stays": "The backups, the devices and the device groups stay. Other SLA configurations go on measuring.",
+      "switchOffInstead": "To stop measuring and keep the events, switch the configuration off instead.",
+      "done": "SLA configuration \"{{name}}\" was removed.",
+      "failed": "Could not remove the SLA configuration. Please try again.",
+      "gone": "The SLA configuration was already removed.",
+      "notKnown": "It is not known whether the SLA configuration was removed. The list below was read again."
+    }
   },
   "snapshotBrowser": {
     "loadingSnapshots": "Loading snapshots...",
@@ -1816,7 +1828,7 @@
       "vmInstantBoot": "VM instant boot",
       "hypervRestore": "Hyper-V restore",
       "mssqlRestore": "SQL Server restore",
-      "bmrRecover": "Bare-metal recover (boot media)",
+      "bmrRecover": "Bare-metal recover (on the running device)",
       "bareMetalRebuild": "Bare-metal rebuild (rebuild engine)"
     },
     "rebuildHost": "Rebuild host",

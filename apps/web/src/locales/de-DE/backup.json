@@ -1277,7 +1277,19 @@
     "switchedOff": "Die SLA-Konfiguration „{{name}}“ ist inaktiv. Sie wird nicht mehr gemessen.",
     "configsObject": "SLA-Konfigurationen",
     "eventsObject": "Verstöße",
-    "earlyAccess": "Die Backup-SLA-Überwachung ist im frühen Zugriff. Die Verfolgung der RPO-/RTO-Einhaltung und Warnungen bei Verstößen funktionieren, Schwellenwerte und Erkennungszeiten müssen aber möglicherweise angepasst werden."
+    "earlyAccess": "Die Backup-SLA-Überwachung ist im frühen Zugriff. Die Verfolgung der RPO-/RTO-Einhaltung und Warnungen bei Verstößen funktionieren, Schwellenwerte und Erkennungszeiten müssen aber möglicherweise angepasst werden.",
+    "removal": {
+      "title": "SLA-Konfiguration „{{name}}“ entfernen?",
+      "loses": "Diese Konfiguration misst die Sicherungen dieser Ziele nicht mehr und meldet ihre Verstöße nicht mehr:",
+      "noTargets": "Sie hat keine Geräte und keine Gerätegruppen als Ziel.",
+      "events": "Ihre Verstoßereignisse, aktive und behobene, werden mit ihr gelöscht. Das lässt sich nicht rückgängig machen.",
+      "stays": "Die Sicherungen, die Geräte und die Gerätegruppen bleiben. Andere SLA-Konfigurationen messen weiter.",
+      "switchOffInstead": "Um nicht mehr zu messen und die Ereignisse zu behalten, schalten Sie die Konfiguration stattdessen aus.",
+      "done": "Die SLA-Konfiguration „{{name}}“ wurde entfernt.",
+      "failed": "Die SLA-Konfiguration konnte nicht entfernt werden. Versuchen Sie es erneut.",
+      "gone": "Die SLA-Konfiguration war bereits entfernt.",
+      "notKnown": "Es ist nicht bekannt, ob die SLA-Konfiguration entfernt wurde. Die Liste unten wurde neu gelesen."
+    }
   },
   "snapshotBrowser": {
     "loadingSnapshots": "Snapshots werden geladen...",
@@ -1816,7 +1828,7 @@
       "vmInstantBoot": "VM-Sofortstart",
       "hypervRestore": "Hyper-V-Wiederherstellung",
       "mssqlRestore": "SQL-Server-Wiederherstellung",
-      "bmrRecover": "Bare-Metal-Wiederherstellung (Startmedium)",
+      "bmrRecover": "Bare-Metal-Wiederherstellung (auf dem laufenden Gerät)",
       "bareMetalRebuild": "Bare-Metal-Neuaufbau (Rebuild-Engine)"
     },
     "rebuildHost": "Rebuild-Host",

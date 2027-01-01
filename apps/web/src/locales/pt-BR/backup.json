@@ -1277,7 +1277,19 @@
     "switchedOff": "A configuração de SLA \"{{name}}\" está inativa. Ela não é mais medida.",
     "configsObject": "configurações de SLA",
     "eventsObject": "violações",
-    "earlyAccess": "O monitoramento de SLA de backup está em acesso antecipado. O acompanhamento da conformidade de RPO/RTO e os alertas de violação funcionam, mas os limites e os tempos de detecção podem precisar de ajustes."
+    "earlyAccess": "O monitoramento de SLA de backup está em acesso antecipado. O acompanhamento da conformidade de RPO/RTO e os alertas de violação funcionam, mas os limites e os tempos de detecção podem precisar de ajustes.",
+    "removal": {
+      "title": "Remover a configuração de SLA \"{{name}}\"?",
+      "loses": "Esta configuração deixa de medir os backups destes alvos e de relatar as violações deles:",
+      "noTargets": "Ela não tem dispositivos nem grupos de dispositivos como alvo.",
+      "events": "Os eventos de violação dela, ativos e resolvidos, são excluídos junto. Isso não pode ser desfeito.",
+      "stays": "Os backups, os dispositivos e os grupos de dispositivos permanecem. As outras configurações de SLA continuam medindo.",
+      "switchOffInstead": "Para parar de medir e manter os eventos, desative a configuração em vez disso.",
+      "done": "A configuração de SLA \"{{name}}\" foi removida.",
+      "failed": "Não foi possível remover a configuração de SLA. Tente novamente.",
+      "gone": "A configuração de SLA já havia sido removida.",
+      "notKnown": "Não se sabe se a configuração de SLA foi removida. A lista abaixo foi lida novamente."
+    }
   },
   "snapshotBrowser": {
     "loadingSnapshots": "Carregando snapshots...",
@@ -1816,7 +1828,7 @@
       "vmInstantBoot": "Inicialização instantânea de VM",
       "hypervRestore": "Restauração do Hyper-V",
       "mssqlRestore": "Restauração do SQL Server",
-      "bmrRecover": "Recuperação bare-metal (mídia de inicialização)",
+      "bmrRecover": "Recuperação bare-metal (no dispositivo ligado)",
       "bareMetalRebuild": "Reconstrução bare-metal (mecanismo de reconstrução)"
     },
     "rebuildHost": "Host de reconstrução",
