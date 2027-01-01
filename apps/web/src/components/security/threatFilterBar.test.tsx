@@ -1,4 +1,4 @@
-// The shared filter bar on the two threat lists: what a press asks the server
+// The shared filter bar on the old Threats page: what a press asks the server
 // for, what an address opens, and what a filter that cannot be sent does.
 import '@/lib/i18n';
 import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
@@ -20,12 +20,10 @@ import { useAuthStore } from '@/stores/auth';
 import { useOrgStore } from '@/stores/orgStore';
 import { encodeListFilter, parseListHash } from '../shared/list/useListHashState';
 import { answer, deferred, refuse, serve, settle, type Handler } from './readStatesTestKit';
-import SecurityScansPage from './SecurityScansPage';
 import VulnerabilitiesPage from './VulnerabilitiesPage';
 
 const DEVICE = '3f2b8c1e-5a47-4d0e-9c1a-0b7e6d5f4a32';
 const OTHER = '4f2b8c1e-5a47-4d0e-9c1a-0b7e6d5f4a32';
-const THREAT = '5f2b8c1e-5a47-4d0e-9c1a-0b7e6d5f4a32';
 const LIST = '/security/threats';
 const row = (name: string, extra: Record<string, unknown> = {}) => ({
   id: name, deviceId: DEVICE, deviceName: 'pc-02', deviceDisplayName: 'Kiosk', name, category: 'trojan', severity: 'critical',
@@ -45,7 +43,6 @@ const and = (...conditions: FilterConditionGroup['conditions']): FilterCondition
 
 const MOUNTS = [
   { name: 'Threats page', Page: VulnerabilitiesPage, id: 'security-vulnerabilities', head: '', prefix: '', denied: 'security-vulnerabilities-denied' },
-  { name: 'Threats tab', Page: SecurityScansPage, id: 'security-threat-list', head: 'threats', prefix: 'threats.', denied: 'security-threat-list-denied' },
 ];
 const linkOf = (mount: { head: string; prefix: string }, filter: FilterConditionGroup | string | null, q = '') =>
   `#${[
@@ -452,94 +449,5 @@ describe('Threats page: the four numbers', () => {
     quick('high');
     await screen.findByTestId('security-vulnerabilities-denied');
     expect(numbers()).toEqual([undefined, undefined, undefined, undefined]);
-  });
-});
-
-describe('Threats tab: the address', () => {
-  const tab = MOUNTS[1]!;
-  const details: Handler = () => answer({ data: { threat: row('Emotet', { id: THREAT }), rule: null } });
-  const start = async (hash: string) => {
-    routes = { '/devices/options': devices, [`${LIST}/${THREAT}/details`]: details, [LIST]: (url) => {
-      const page = Number(new URL(url, 'http://x').searchParams.get('page') ?? 1);
-      return answer({ data: [row(`On page ${page}`, { id: THREAT })], pagination: { page, limit: 100, total: 135, totalPages: 2 } });
-    } };
-    serve(fetchWithAuth, routes);
-    window.history.replaceState(null, '', hash);
-    const view = render(<SecurityScansPage />);
-    await settle();
-    return view;
-  };
-  const high = linkOf(tab, and(is('severity', 'high')), 'emo');
-
-  it('keeps the filter, the search and the page while a threat is open, and on a reload', async () => {
-    const first = await start(high);
-    fireEvent.click(screen.getByTestId('security-threat-list-pager-next'));
-    await settle();
-    expect(lastParams()).toEqual({ page: '2', severity: 'high', search: 'emo' });
-    fireEvent.click(screen.getAllByTestId(`threat-open-${THREAT}`)[0]!);
-    expect(await screen.findByTestId('security-threat-detail')).toBeInTheDocument();
-    expect(inAddress(tab)).toEqual({ conditions: [is('severity', 'high')], search: 'emo' });
-    first.unmount();
-    render(<SecurityScansPage />);
-    fireEvent.click(await screen.findByTestId('security-threat-detail-close'));
-    await settle();
-    expect(lastParams()).toEqual({ page: '2', severity: 'high', search: 'emo' });
-    expect(window.location.hash).toContain('page=2');
-  });
-
-  it('a change of the filter starts at page 1 in one read, and adds no step to Back', async () => {
-    await start('#threats&page=2');
-    expect(lastParams()).toEqual({ page: '2' });
-    const [reads, steps] = [asked().length, window.history.length];
-    quick('high');
-    await settle();
-    expect(asked()).toHaveLength(reads + 1);
-    expect(lastParams()).toEqual({ severity: 'high' });
-    expect(window.location.hash).not.toContain('page=');
-    expect(window.history.length).toBe(steps);
-  });
-
-  it('a link to one threat over a filtered list keeps the list: one, then another, then the same', async () => {
-    await start(`${high}&page=2`);
-    for (const id of [THREAT, OTHER, OTHER]) {
-      follow(`#threats&threat=${id}`);
-      expect(await screen.findByTestId('security-threat-detail')).toBeInTheDocument();
-      await settle();
-    }
-    fireEvent.click(screen.getByTestId('security-threat-detail-close'));
-    await settle();
-    expect(lastParams()).toEqual({ page: '2', severity: 'high', search: 'emo' });
-  });
-
-  it('other tabs leave the filter alone, and take nothing of it for their own', async () => {
-    await start(high);
-    fireEvent.click(screen.getByTestId('security-scans-tab-sweeps'));
-    await settle();
-    follow(`#sweeps&group=${DEVICE}`);
-    await settle();
-    expect(window.location.hash).toContain(`group=${DEVICE}`);
-    fireEvent.click(screen.getByTestId('security-scans-tab-threats'));
-    await settle();
-    expect(lastParams()).toEqual({ severity: 'high', search: 'emo' });
-    expect(window.location.hash).not.toContain('group=');
-  });
-
-  it('keeps keys it does not know', async () => {
-    await start('#threats&other=1');
-    fireEvent.click(screen.getAllByTestId(`threat-open-${THREAT}`)[0]!);
-    await settle();
-    expect(window.location.hash).toContain('other=1');
-  });
-
-  it('#threats alone shows every threat', async () => {
-    await start(high);
-    follow('#threats');
-    await settle();
-    expect(lastParams()).toEqual({});
-  });
-
-  it('keeps its place after a switch of the organization only on this tab', async () => {
-    await start('#scans');
-    expect(orgSwitchKeptHash()).toBeNull();
   });
 });

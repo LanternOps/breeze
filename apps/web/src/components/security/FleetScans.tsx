@@ -24,6 +24,8 @@ import { scanStatusLabel, scanTypeLabel } from "./securityLabels";
 import { writeScansHash, type ScansView } from "./scansHash";
 import { getSweep } from "./sweeps/sweepsApi";
 import { useHeldUntilRead } from "./useHeldUntilRead";
+import { ALL_STATES, filterOf } from "./threats/findingFilters";
+import { findingsHref } from "./threats/findingLinks";
 import { SCANS_PAGE_SIZE, type FleetScansRead, type ScanRecord, type ScansPage } from "./useFleetScans";
 
 const PAGE_SIZES = [SCANS_PAGE_SIZE] as const;
@@ -33,6 +35,9 @@ const BUTTON =
 
 /** A scan of the list; the endpoint also says which sweep it belongs to. */
 type ListedScan = ScanRecord & { sweepId?: string | null };
+
+/** Scans that ended without a result; `ScanOutcome` names no threats for them either. */
+const WITHOUT_VERDICT: ReadonlySet<string> = new Set(["failed", "cancelled", "expired"]);
 
 /** The device has not started it: it waits for its turn, or for the device to fetch it. */
 const isWaiting = (scan: ScanRecord) => scan.status === "queued" || scan.waitingForDevice === true;
@@ -132,7 +137,7 @@ interface FleetScansProps {
 
 /** The running scans and the history of all devices the user may see, with their filters. */
 export default function FleetScans({ view, onViewChange, scans }: FleetScansProps) {
-  const { t } = useTranslation(["security", "devices"]);
+  const { t } = useTranslation(["security", "devices", "deviceThreats"]);
   // What POST /security/scans/:scanId/cancel asks for.
   const canCancel = usePermissions().can("devices", "execute");
   // The scan the question was opened for, whatever the list shows meanwhile.
@@ -228,6 +233,22 @@ export default function FleetScans({ view, onViewChange, scans }: FleetScansProp
     onViewChange({ state: view.state, device: view.device, ...change });
   const started = (scan: ScanRecord) =>
     formatDateTime(scan.startedAt, { fallback: "" }) || <MissingValue reason="notReported" />;
+  // Every state: by now a hit can be in quarantine or removed. The link counts
+  // nothing, for the device can have threats of other scans and products too.
+  const outcome = (scan: ScanRecord) => (
+    <div className="space-y-1">
+      <ScanOutcome scan={scan} />
+      {scan.threatsFound > 0 && !WITHOUT_VERDICT.has(scan.status) && (
+        <a
+          href={findingsHref(filterOf({ deviceId: scan.deviceId, state: ALL_STATES }))}
+          data-testid={`scan-threats-${scan.id}`}
+          className="block text-xs text-primary hover:underline"
+        >
+          {t("deviceThreats:title")}
+        </a>
+      )}
+    </div>
+  );
   const asOf = view.page && view.page > 1 ? (view.asOf ?? scans.history.read.data?.asOf) : null;
 
   return (
@@ -317,7 +338,7 @@ export default function FleetScans({ view, onViewChange, scans }: FleetScansProp
                           <tr key={scan.id} className="text-sm">
                             <td className="max-w-72 px-4 py-3 font-medium"><ScanDevice scan={scan} /></td>
                             <td className="whitespace-nowrap px-4 py-3 text-muted-foreground">{scanTypeLabel(scan.scanType, t)}</td>
-                            <td className="px-4 py-3"><ScanOutcome scan={scan} /></td>
+                            <td className="px-4 py-3">{outcome(scan)}</td>
                             <td className="px-4 py-3 text-muted-foreground">{started(scan)}</td>
                             <td className="px-4 py-3 text-muted-foreground">{formatDuration(scan.durationSeconds)}</td>
                           </tr>
@@ -329,7 +350,7 @@ export default function FleetScans({ view, onViewChange, scans }: FleetScansProp
                     <DataCard key={scan.id} className="space-y-2">
                       <ScanDevice scan={scan} />
                       <CardField label={t("securitySecurityScanManager.type")}>{scanTypeLabel(scan.scanType, t)}</CardField>
-                      <CardField label={t("securitySecurityScanManager.status2")}><ScanOutcome scan={scan} /></CardField>
+                      <CardField label={t("securitySecurityScanManager.status2")}>{outcome(scan)}</CardField>
                       <CardField label={t("securitySecurityScanManager.startedColumn")}>{started(scan)}</CardField>
                       <CardField label={t("securitySecurityScanManager.duration")}>{formatDuration(scan.durationSeconds)}</CardField>
                     </DataCard>
