@@ -83,6 +83,7 @@
     "createPsaTicket": "Criar ticket PSA",
     "psaTicketRequested": "Ticket PSA solicitado",
     "failedToCreatePsaTicket": "Não foi possível solicitar o ticket PSA",
+    "psaTicketOnlyOpen": "Um ticket PSA só pode ser criado para um alerta ativo ou reconhecido.",
     "lifecycleLine": {
       "text": "{{rearm}} · resfriamento {{minutes}} min ({{source}})",
       "rearmNewEvidence": "Rearma com novas evidências",

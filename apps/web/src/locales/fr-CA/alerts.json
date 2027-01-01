@@ -83,6 +83,7 @@
     "createPsaTicket": "Créer un billet PSA",
     "psaTicketRequested": "Billet PSA demandé",
     "failedToCreatePsaTicket": "Impossible de demander le billet PSA",
+    "psaTicketOnlyOpen": "Un billet PSA ne peut être créé que pour une alerte active ou acquittée.",
     "lifecycleLine": {
       "text": "{{rearm}} · temps de récupération {{minutes}} min ({{source}})",
       "rearmNewEvidence": "Se réarme sur de nouvelles preuves",

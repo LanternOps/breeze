@@ -83,6 +83,7 @@
     "createPsaTicket": "PSA-Ticket erstellen",
     "psaTicketRequested": "PSA-Ticket angefordert",
     "failedToCreatePsaTicket": "PSA-Ticket konnte nicht angefordert werden",
+    "psaTicketOnlyOpen": "Ein PSA-Ticket kann nur für einen aktiven oder anerkannten Alarm erstellt werden.",
     "lifecycleLine": {
       "text": "{{rearm}} · Abklingzeit {{minutes}} Min. ({{source}})",
       "rearmNewEvidence": "Wird bei neuen Nachweisen wieder scharf",

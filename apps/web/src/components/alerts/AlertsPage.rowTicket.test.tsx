@@ -95,7 +95,8 @@ describe('AlertsPage: create a ticket from the row', () => {
 
   it.each([
     ['without the permission for tickets', 'native', ['tickets:write']],
-    ['when tickets are kept in another system', 'external', []],
+    ['without the permission for tickets kept in another system', 'external', ['tickets:write']],
+    ['when no ticket system is chosen', 'off', []],
   ])('is not offered %s', async (_case, mode, denied) => {
     h.mode = mode;
     h.denied = new Set(denied);
@@ -103,6 +104,37 @@ describe('AlertsPage: create a ticket from the row', () => {
     await openMenu(1);
     expect(screen.getByRole('menuitem', { name: 'Dismiss' })).toBeInTheDocument();
     expect(screen.queryByRole('menuitem', { name: 'Create ticket' })).toBeNull();
+  });
+});
+
+describe('AlertsPage: tickets kept in the PSA', () => {
+  beforeEach(() => { h.mode = 'external'; });
+
+  it('the row requests the PSA ticket of that alert, as its own page does, and says so', async () => {
+    render(<AlertsPage />);
+    await openMenu(2);
+    fireEvent.click(screen.getByRole('menuitem', { name: 'Create ticket' }));
+    await waitFor(() => expect(vi.mocked(showToast)).toHaveBeenCalledWith(expect.objectContaining({ type: 'success', message: 'PSA ticket requested' })));
+    expect(posts().map(([url]) => url)).toEqual([`/alerts/${make(2).id}/psa-ticket`]);
+    // The form is the one for a ticket in Breeze.
+    expect(screen.queryByTestId('alert-ticket-dialog')).toBeNull();
+  });
+
+  it('for an alert that is no longer open it says why there is no ticket, and sends nothing', async () => {
+    rows = [make(1, { status: 'resolved' })];
+    render(<AlertsPage />);
+    await openMenu(1);
+    fireEvent.click(screen.getByRole('menuitem', { name: 'Create ticket' }));
+    await waitFor(() => expect(vi.mocked(showToast)).toHaveBeenCalledWith(expect.objectContaining({ message: 'A PSA ticket can only be created for an active or acknowledged alert.' })));
+    expect(posts()).toHaveLength(0);
+  });
+
+  it('the panel of an alert requests it too', async () => {
+    render(<AlertsPage />);
+    fireEvent.click(await rowEl(1));
+    const drawer = await screen.findByRole('dialog', { name: 'Alert 1' });
+    fireEvent.click(within(drawer).getByRole('button', { name: 'Create PSA ticket' }));
+    await waitFor(() => expect(posts().map(([url]) => url)).toEqual([`/alerts/${make(1).id}/psa-ticket`]));
   });
 });
 

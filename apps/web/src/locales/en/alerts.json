@@ -83,6 +83,7 @@
     "createPsaTicket": "Create PSA ticket",
     "psaTicketRequested": "PSA ticket requested",
     "failedToCreatePsaTicket": "Failed to request PSA ticket",
+    "psaTicketOnlyOpen": "A PSA ticket can only be created for an active or acknowledged alert.",
     "lifecycleLine": {
       "text": "{{rearm}} · cooldown {{minutes}} min ({{source}})",
       "rearmNewEvidence": "Re-arms on new evidence",

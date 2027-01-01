@@ -83,6 +83,7 @@
     "createPsaTicket": "PSA bileti oluştur",
     "psaTicketRequested": "PSA bileti istendi",
     "failedToCreatePsaTicket": "PSA bileti istenemedi",
+    "psaTicketOnlyOpen": "PSA bileti yalnızca etkin veya onaylanmış bir uyarı için oluşturulabilir.",
     "lifecycleLine": {
       "text": "{{rearm}} · bekleme süresi {{minutes}} dk ({{source}})",
       "rearmNewEvidence": "Yeni kanıtla yeniden devreye girer",
