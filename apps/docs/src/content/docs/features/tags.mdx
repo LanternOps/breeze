@@ -257,7 +257,7 @@ The `search` parameter on `GET /api/v1/tags` performs a case-insensitive substri
 
 ### Tags not matching policy targets
 
-When a policy uses `targetType: "tags"`, the `targetIds` array must contain the exact tag strings (case-sensitive). A policy targeting `["Production"]` will not match devices tagged `"production"`. Tags added on the device page are always lowercase; tags set through the API keep their casing. Use a consistent casing convention across your fleet to avoid mismatches.
+When a policy uses `targetType: "tags"`, the `targetIds` array must contain the exact tag strings (case-sensitive). A policy targeting `["Production"]` will not match devices tagged `"production"`. Tags added on the device's **Details** tab are always lowercase; tags set through the API keep their casing. Use a consistent casing convention across your fleet to avoid mismatches.
 
 ### Updating tags removes existing ones
 

@@ -59,7 +59,7 @@ Attach a monitor to a configuration policy to enable its evaluation for that pol
 | Time sync stale or disabled | `time_sync_stale` | Medium | Stale synchronization or synchronization disabled |
 | Timezone mismatch | `timezone_mismatch` | Low | Reported timezone differs from the expected timezone while automatic timezone is not on |
 
-The `clock_offset` finding is not part of a built-in monitor. To be alerted, create a monitor of the kind **Time synchronization** under **Alerts → Monitors** and select **Device clock is wrong** under **Findings**.
+The `clock_offset` finding is not part of a built-in monitor. To be alerted, create a monitor of the kind **Time synchronization** under **Alerts → Monitors**, select **Device clock is wrong** under **Findings**, and attach the monitor to a configuration policy.
 
 Each default requires two consecutive accepted snapshots. Alert sweeps do not count as
 new observations. A rejected duplicate does not advance the counters. You can change
