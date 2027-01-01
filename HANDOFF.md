@@ -1,3 +1,3 @@
 ## State
 
-Working: reading done, tests first for T6 and T8.
+Working: T6 and T8 are built and pushed on `fix/keys-remote-tools`; the wider checks and the review are running.
