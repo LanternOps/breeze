@@ -235,7 +235,7 @@ export function useListData<Row, Q>({
         setFailure(null);
         if (page.total !== null) totalCache.current = { key: totalKey, total: page.total, at: Date.now() };
         setResult((shown) => ({
-          rows: page.rows, total: page.total ?? shown?.total ?? null, query, state: settled, dataKey, setKey: settledKey,
+          rows: page.rows, total: page.total ?? (shown?.dataKey === dataKey ? shown.total : null), query, state: settled, dataKey, setKey: settledKey,
         }));
       },
       (err: unknown) => {

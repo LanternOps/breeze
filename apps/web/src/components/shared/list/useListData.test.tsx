@@ -17,15 +17,17 @@ function start() {
     load: () => new Promise<Page<string>>((resolve, reject) => { calls.push({ resolve, reject }); }),
   };
   const hook = renderHook(
-    ({ refreshToken, state }) => useListData<string, ListQueryState>({ source, state, columns: [], dataKey: 'all', enabled: true, refreshToken }),
-    { initialProps: { refreshToken: 0, state: STATE } },
+    ({ refreshToken, state, dataKey }) => useListData<string, ListQueryState>({ source, state, columns: [], dataKey, enabled: true, refreshToken }),
+    { initialProps: { refreshToken: 0, state: STATE, dataKey: 'north' } },
   );
   let token = 0;
+  let dataKey = 'north';
   return {
     calls,
     data: () => hook.result.current,
-    readAgain: () => hook.rerender({ refreshToken: (token += 1), state: STATE }),
-    turnTo: (page: number) => hook.rerender({ refreshToken: token, state: { ...STATE, page } }),
+    readAgain: () => hook.rerender({ refreshToken: (token += 1), state: STATE, dataKey }),
+    turnTo: (page: number) => hook.rerender({ refreshToken: token, state: { ...STATE, page }, dataKey }),
+    switchTo: (next: string) => { dataKey = next; hook.rerender({ refreshToken: token, state: STATE, dataKey }); },
   };
 }
 const answer = (call: Call, rows: string[]) => act(async () => { call.resolve({ rows, total: rows.length }); });
@@ -105,6 +107,16 @@ describe('useListData: a quiet re-read that fails', () => {
     act(() => data().stale!.retry());
     await fail(calls[2]!, REFUSAL);
     expect(data()).toMatchObject({ rows: [], error: REFUSAL, stale: null });
+  });
+
+  it('takes no total from another organization when the answer after a refusal has none', async () => {
+    const { calls, data, readAgain, switchTo } = start();
+    await answer(calls[0]!, ['conference', 'williams']);
+    switchTo('south');
+    await fail(calls[1]!, REFUSAL);
+    readAgain();
+    await act(async () => { calls[2]!.resolve({ rows: ['bosc'], total: null }); });
+    expect(data()).toMatchObject({ rows: ['bosc'], total: null, error: null });
   });
 
   it('drops a refusal that comes after another page was asked for', async () => {
