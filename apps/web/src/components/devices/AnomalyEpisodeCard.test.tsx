@@ -99,7 +99,7 @@ describe('AnomalyEpisodeCard', () => {
     });
 
     render(<AnomalyEpisodeCard deviceId="dev-1" episode={baseEpisode()} onChanged={onChanged} onStale={onStale} />);
-    fireEvent.click(await screen.findByRole('button', { name: /^resolve$/i }));
+    fireEvent.click(await screen.findByRole('button', { name: /^resolve:/i }));
 
     await waitFor(() => expect(onStale).toHaveBeenCalledTimes(1));
     expect(onChanged).not.toHaveBeenCalled();

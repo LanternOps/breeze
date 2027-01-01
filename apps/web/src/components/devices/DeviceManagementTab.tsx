@@ -1,11 +1,10 @@
-import { useCallback, useEffect, useState } from "react";
+import { useRef } from "react";
 import {
   Building2,
   CheckCircle2,
   Clock,
   Globe,
   HelpCircle,
-  Loader2,
   Monitor,
   RefreshCw,
   Server,
@@ -14,7 +13,8 @@ import {
   Wifi,
 } from "lucide-react";
 
-import { friendlyFetchError } from "../../lib/utils";
+import { useListFocus } from "../shared/list/useListFocus";
+import { ReadRegion, readBody, useRead } from "../shared/states";
 import { formatDateTime as formatUserDateTime } from "@/lib/dateTimeFormat";
 import { fetchWithAuth } from "../../stores/auth";
 import { useTranslation } from "react-i18next";
@@ -151,81 +151,62 @@ export default function DeviceManagementTab({
   deviceId,
 }: DeviceManagementTabProps) {
   const { t } = useTranslation("devices");
-  const [data, setData] = useState<PostureResponse | null>(null);
-  const [loading, setLoading] = useState(true);
-  const [error, setError] = useState<string>();
+  const read = useRead<PostureResponse>(
+    `/devices/${deviceId}/management-posture`,
+    async (url, signal) => readBody(await fetchWithAuth(url, { signal })),
+    { keepOnFailure: (data) => data.collected },
+  );
+  const label = t("deviceManagementTab.managementData");
+  const rootRef = useRef<HTMLDivElement>(null);
+  useListFocus(rootRef, label);
 
-  const fetchPosture = useCallback(async () => {
-    setLoading(true);
-    setError(undefined);
-    try {
-      const response = await fetchWithAuth(
-        `/devices/${deviceId}/management-posture`,
-      );
-      if (!response.ok) {
-        throw new Error(`${response.status} ${response.statusText}`);
-      }
-      setData(await response.json());
-    } catch (err) {
-      setError(friendlyFetchError(err));
-    } finally {
-      setLoading(false);
-    }
-  }, [deviceId]);
+  return (
+    <div ref={rootRef} data-testid="device-management">
+      <ReadRegion
+        read={read}
+        label={label}
+        errorTitle={t("deviceManagementTab.loadFailed")}
+        layout="cards"
+        testId="device-management"
+      >
+        {(data) =>
+          data.collected && data.posture ? (
+            <PostureReport
+              posture={data.posture}
+              refreshing={read.loading}
+              onRefresh={read.reload}
+            />
+          ) : (
+            <div
+              data-testid="device-management-empty"
+              className="rounded-lg border bg-card p-8 text-center shadow-xs"
+            >
+              <Monitor className="mx-auto h-10 w-10 text-muted-foreground/50" />
+              <h3 className="mt-4 font-semibold">
+                {t("deviceManagementTab.noManagementData")}
+              </h3>
+              <p className="mt-1 text-sm text-muted-foreground">
+                {t("deviceManagementTab.theAgentHasnTReportedManagement")}
+              </p>
+            </div>
+          )
+        }
+      </ReadRegion>
+    </div>
+  );
+}
 
-  useEffect(() => {
-    fetchPosture();
-  }, [fetchPosture]);
-
-  // ── Loading state ──────────────────────────────────────────────────
-
-  if (loading) {
-    return (
-      <div className="flex items-center justify-center rounded-lg border bg-card py-12 shadow-xs">
-        <div className="text-center">
-          <div className="mx-auto h-8 w-8 animate-spin rounded-full border-4 border-primary border-t-transparent" />
-          <p className="mt-3 text-sm text-muted-foreground">
-            {t("deviceManagementTab.loadingManagementPosture")}
-          </p>
-        </div>
-      </div>
-    );
-  }
-
-  // ── Error state ────────────────────────────────────────────────────
-
-  if (error) {
-    return (
-      <div className="rounded-lg border border-destructive/40 bg-destructive/10 p-6 text-center">
-        <p className="text-sm text-destructive">{error}</p>
-        <button
-          type="button"
-          onClick={fetchPosture}
-          className="mt-4 rounded-md bg-primary px-4 py-2 text-sm font-medium text-primary-foreground hover:opacity-90"
-        >
-          {t("deviceManagementTab.retry")}{" "}
-        </button>
-      </div>
-    );
-  }
-
-  // ── Empty / not collected ──────────────────────────────────────────
-
-  if (!data?.collected || !data.posture) {
-    return (
-      <div className="rounded-lg border bg-card p-8 text-center shadow-xs">
-        <Monitor className="mx-auto h-10 w-10 text-muted-foreground/50" />
-        <h3 className="mt-4 font-semibold">
-          {t("deviceManagementTab.noManagementData")}
-        </h3>
-        <p className="mt-1 text-sm text-muted-foreground">
-          {t("deviceManagementTab.theAgentHasnTReportedManagement")}{" "}
-        </p>
-      </div>
-    );
-  }
-
-  const { posture } = data;
+/** What the agent found on the device. */
+function PostureReport({
+  posture,
+  refreshing,
+  onRefresh,
+}: {
+  posture: ManagementPosture;
+  refreshing: boolean;
+  onRefresh: () => void;
+}) {
+  const { t } = useTranslation("devices");
   const { identity, categories } = posture;
 
   // The agent never probed join state on this platform, so the join type and
@@ -256,10 +237,15 @@ export default function DeviceManagementTab({
           </div>
           <button
             type="button"
-            onClick={fetchPosture}
-            className="inline-flex items-center gap-2 rounded-md border bg-background px-3 py-1.5 text-xs font-medium hover:bg-muted"
+            aria-disabled={refreshing}
+            onClick={() => {
+              if (!refreshing) onRefresh();
+            }}
+            className="aria-disabled:cursor-not-allowed aria-disabled:opacity-60 inline-flex items-center gap-2 rounded-md border bg-background px-3 py-1.5 text-xs font-medium hover:bg-muted"
           >
-            <RefreshCw className="h-3.5 w-3.5" />
+            <RefreshCw
+              className={`h-3.5 w-3.5 ${refreshing ? "animate-spin" : ""}`}
+            />
             {t("deviceManagementTab.refresh")}{" "}
           </button>
         </div>
