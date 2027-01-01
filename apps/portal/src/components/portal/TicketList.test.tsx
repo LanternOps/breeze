@@ -78,13 +78,13 @@ describe('TicketList — every API status renders (SSR must never throw)', () =>
 });
 
 it.each([
-  ['breached', 'SLA breached'],
-  ['at_risk', 'SLA at risk'],
-  ['paused', 'SLA paused'],
-  ['on_track', 'SLA on track'],
-  ['met', 'SLA met'],
-  ['not_configured', 'No SLA configured'],
-] as const)('renders %s SLA status', (status, copy) => {
+  ['breached', 'Reply time missed'],
+  ['at_risk', 'Due soon'],
+  ['paused', 'Time paused'],
+  ['on_track', 'On time'],
+  ['met', 'On time'],
+  ['not_configured', ''],
+] as const)('says the %s target in plain words', (status, copy) => {
   render(<TicketList enableSupportUsage tickets={[ticket({
     id: status,
     sla: {
@@ -95,7 +95,8 @@ it.each([
       status,
     },
   })]} />);
-  expect(screen.getByTestId(`portal-ticket-sla-${status}`).textContent).toContain(copy);
+  // Nothing at all without a target, whether or not the empty line is drawn.
+  expect(screen.queryByTestId(`portal-ticket-sla-${status}`)?.textContent ?? '').toBe(copy);
 });
 
 it('hides SLA status unless support usage is enabled', () => {
@@ -174,10 +175,10 @@ describe('TicketList — phone card first line', () => {
 
 describe('TicketList — ticket type (#8596)', () => {
   it.each([
-    ['incident', 'Incident'],
-    ['service_request', 'Service request'],
-    ['problem', 'Problem'],
-    ['change', 'Change'],
+    ['incident', 'Something is broken'],
+    ['service_request', 'A question or request'],
+    ['problem', 'A recurring problem'],
+    ['change', 'A planned change'],
   ] as const)('shows %s as the quiet label "%s" beside the number', (ticketType, label) => {
     render(<TicketList tickets={[ticket({ ticketType })]} />);
     const badge = screen.getByTestId('portal-ticket-type-t1');

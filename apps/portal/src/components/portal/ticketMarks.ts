@@ -53,10 +53,10 @@ export function ticketStatusLabel(status: TicketStatus): string {
 }
 
 const TICKET_TYPE_LABELS: Record<TicketType, string> = {
-  incident: 'Incident',
-  service_request: 'Service request',
-  problem: 'Problem',
-  change: 'Change',
+  incident: 'Something is broken',
+  service_request: 'A question or request',
+  problem: 'A recurring problem',
+  change: 'A planned change',
 };
 
 /**
@@ -82,21 +82,24 @@ export function isTicketOpen(status: TicketStatus): boolean {
  * they can (see DESIGN.md, "One mark per row").
  *
  * Wording is shared with the ticket detail header so the same datum never
- * wears two voices.
+ * wears two voices, and it never says "SLA": the reader runs an office. A
+ * request without a target says nothing at all, because "none configured" reads
+ * as something missing or broken.
  */
 export type SlaStatus = SlaDto['status'];
 
-const SLA_LABELS: Record<SlaStatus, string> = {
-  breached: 'SLA breached',
-  at_risk: 'SLA at risk',
-  paused: 'SLA paused',
-  on_track: 'SLA on track',
-  met: 'SLA met',
-  not_configured: 'No SLA configured',
+const SLA_LABELS: Record<SlaStatus, string | null> = {
+  breached: 'Reply time missed',
+  at_risk: 'Due soon',
+  paused: 'Time paused',
+  on_track: 'On time',
+  met: 'On time',
+  not_configured: null,
 };
 
-export function ticketSlaLabel(status: SlaStatus): string {
-  return SLA_LABELS[status] ?? String(status);
+/** Null when there is nothing to say: no target, or a state this build does not know. */
+export function ticketSlaLabel(status: SlaStatus): string | null {
+  return SLA_LABELS[status] ?? null;
 }
 
 export function ticketSlaTextClass(status: SlaStatus): string {
