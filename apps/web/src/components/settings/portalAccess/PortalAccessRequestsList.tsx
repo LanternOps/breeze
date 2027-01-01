@@ -108,6 +108,7 @@ export function PortalAccessRequestsList({ orgId, onChanged }: { orgId: string; 
     setRequests(null);
     setRowErrors({});
     setLoadError(false);
+    setDenyTarget(null);
     void load();
   }, [load]);
 
