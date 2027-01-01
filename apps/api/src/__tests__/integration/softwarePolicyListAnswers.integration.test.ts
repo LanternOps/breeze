@@ -11,6 +11,12 @@ import { asc, sql } from 'drizzle-orm';
 import { Hono } from 'hono';
 import { describe, expect, it, vi } from 'vitest';
 
+// Every running server knows `approved` and `denied`; softwareSideBySide has the other answers.
+vi.mock('../../services/serverFeatures', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('../../services/serverFeatures')>()),
+  serverFeatureReady: vi.fn(async () => ({ ok: true })),
+}));
+
 // The compliance check the save queues is a BullMQ job; not under test.
 vi.mock('../../jobs/softwareComplianceWorker', async (importOriginal) => ({
   ...(await importOriginal<typeof import('../../jobs/softwareComplianceWorker')>()),
@@ -21,6 +27,7 @@ import { softwarePolicies, type SoftwarePolicyRulesDefinition } from '../../db/s
 import { softwarePoliciesRoutes } from '../../routes/softwarePolicies';
 import { registerComplianceTools } from '../../services/aiToolsCompliance';
 import { registerPolicyPrereqTools } from '../../services/aiToolsPolicyPrereqs';
+import { serverFeatureReady } from '../../services/serverFeatures';
 import { SITE_CEILING_WRITE_DENIED_MESSAGE } from '../../services/siteCeilingAccess';
 import type { TestEnvironment } from './db-utils';
 import { inToolContext, insertListPolicy, seedListAnswersWorld, toolAuth } from './softwareListAnswers.fixtures';
@@ -126,16 +133,24 @@ describe.each(WRITERS)('%s and a policy with both kinds of entry', (_name, save)
     expect(await storedRules(policyId)).toEqual({ ...ALLOWLIST, denied: [ALLOWLIST.denied![0]] });
   });
 
-  it('a new answer is refused, and the policy stays as it was', async () => {
+  it('a new answer is stored, and refused while an older server runs: the policy stays as it was', async () => {
     const { a } = await seedListAnswersWorld();
     const policyId = await insertListPolicy({ orgId: a.organization.id }, { mode: 'blocklist', rules: BLOCKLIST });
     const before = await rowTexts();
+    const add = () => save(a, policyId, { approved: [...BLOCKLIST.approved!, { name: 'Example Editor' }] });
+    const old = { ok: false as const, reason: 'old_process' as const };
 
-    const outcome = await save(a, policyId, { approved: [...BLOCKLIST.approved!, { name: 'Example Editor' }] });
+    // At the first check, before the lock, and at the second, right before the write.
+    for (const answers of [[old], [{ ok: true as const }, old]]) {
+      for (const answer of answers) vi.mocked(serverFeatureReady).mockResolvedValueOnce(answer);
+      const outcome = await add();
+      expect(outcome.ok).toBe(false);
+      expect(outcome.body).toMatchObject({ code: 'SOFTWARE_LIST_ANSWERS_NOT_READY' });
+      expect(await rowTexts()).toEqual(before);
+    }
 
-    expect(outcome.ok).toBe(false);
-    expect(outcome.body).toMatchObject({ code: 'SOFTWARE_ANSWER_NOT_STORABLE' });
-    expect(await rowTexts()).toEqual(before);
+    expect((await add()).ok).toBe(true);
+    expect(await storedRules(policyId)).toEqual({ ...BLOCKLIST, approved: [...BLOCKLIST.approved!, { name: 'Example Editor' }] });
   });
 });
 

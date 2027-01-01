@@ -1,6 +1,15 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 // The holding-org refusal reads the org; the db mocks below do not model it.
+// The read before the lock, and the running servers: softwareSideBySide.integration.test.ts.
+vi.mock('../services/softwareInventoryDefaultLists', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('../services/softwareInventoryDefaultLists')>()),
+  previewDefaultListChange: vi.fn(async () => ({ fills: false, onAllowlist: false })),
+}));
+vi.mock('../services/softwareListAnswersReady', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('../services/softwareListAnswersReady')>()),
+  listAnswersNotReady: vi.fn(async () => null), listAnswersNotReadyUnderLock: vi.fn(async () => null),
+}));
 vi.mock('../services/unassignedPool/protectedOrg', () => ({ managedOrgRefusal: vi.fn(async () => null) }));
 // #9635 placement guard: its resolver-backed reads are covered on real
 // Postgres by softwarePolicyTie.integration.test.ts.

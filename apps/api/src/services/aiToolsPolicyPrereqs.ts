@@ -793,6 +793,9 @@ export function registerPolicyPrereqTools(aiTools: Map<string, AiTool>): void {
         if (input.remediationOptions) updates.remediationOptions = input.remediationOptions;
         if (typeof input.isActive === 'boolean') updates.isActive = input.isActive;
 
+        const notReady = nextRules ? await saveListAnswersNotReadyUnderLock(existing.rules, nextRules) : null;
+        if (notReady) return JSON.stringify(notReady.body);
+
         // Compare-and-set on the generation of the row the gates above judged
         // (#8959 W4a), as the REST PATCH does.
         const written = await db.update(softwarePolicies).set(updates)

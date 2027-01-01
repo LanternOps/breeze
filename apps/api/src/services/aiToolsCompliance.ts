@@ -547,6 +547,9 @@ registerTool({
         updates.rules = rulesToStore(existing, {}, nextMode) as unknown as SoftwarePolicyRulesDefinition;
       }
 
+      const notReady = updates.rules === undefined ? null : await saveListAnswersNotReadyUnderLock(existing.rules, updates.rules);
+      if (notReady) return JSON.stringify(notReady.body);
+
       // Same transaction shape as REST PATCH: the write and the PAM elevation
       // cleanup (W04-D15) commit or roll back together.
       // Compare-and-set on the generation of the row the gates above judged

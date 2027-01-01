@@ -8,6 +8,7 @@ import { describe, expect, it, vi } from 'vitest';
 const mocks = vi.hoisted(() => ({
   db: { select: vi.fn(), transaction: vi.fn() },
   writeInventoryDefaultLists: vi.fn(),
+  checkListAnswers: vi.fn(async (): Promise<unknown> => null),
   schedule: vi.fn(),
   audit: vi.fn(),
 }));
@@ -20,7 +21,9 @@ vi.mock('../db', () => ({
   withDbAccessContext: vi.fn(async (_c: unknown, fn: () => Promise<unknown>) => fn()),
 }));
 vi.mock('../jobs/softwareComplianceWorker', () => ({ scheduleSoftwareComplianceCheck: mocks.schedule }));
-vi.mock('./softwareInventoryPolicy', () => ({ writeInventoryDefaultLists: mocks.writeInventoryDefaultLists }));
+vi.mock('./softwareInventoryPolicy', () => ({
+  writeInventoryDefaultLists: mocks.writeInventoryDefaultLists, checkKeepRemovingListAnswers: mocks.checkListAnswers,
+}));
 vi.mock('./commandCancelPropagation', () => ({ cancelDeviceCommands: vi.fn() }));
 vi.mock('./softwarePolicyService', async (orig) => ({
   ...(await orig<typeof import('./softwarePolicyService')>()),
@@ -177,6 +180,25 @@ describe('keepRemovingTitles writes only the row it judged (compare-and-set on a
     // A denial on the blocklist is no approval.
     mocks.writeInventoryDefaultLists.mockResolvedValue({ refusal: { status: 403, body: { code: 'STOP' } } });
     expect(await ask('Other')).toMatchObject({ body: { code: 'STOP' } });
+  });
+
+  it('asks for the running servers before its first lock, and the Deny inside it never goes to the allowlist', async () => {
+    const order: string[] = [];
+    const notReady = { status: 409, body: { error: 'x', code: 'SOFTWARE_LIST_ANSWERS_NOT_READY' } };
+    mocks.checkListAnswers.mockImplementationOnce(async () => { order.push('servers'); return notReady; });
+    const tx = { execute: vi.fn(async () => { order.push('lock'); return []; }), select: vi.fn(() => chain([])), update: vi.fn() };
+    mocks.db.transaction.mockImplementation(async (fn: (t: unknown) => unknown) => fn(tx));
+    mocks.db.select.mockImplementation(() => chain([]));
+    const refusal = { status: 409, body: { code: 'SOFTWARE_POLICY_WOULD_NOT_APPLY' } };
+    mocks.writeInventoryDefaultLists.mockClear();
+    mocks.writeInventoryDefaultLists.mockResolvedValue({ refusal });
+    const outcome = await keepRemovingTitles({
+      auth: {} as AuthContext, orgId: 'org-1', titles: [{ name: 'Example Toolbar', vendor: null }], actorUserId: 'user-1', audit: vi.fn(),
+    });
+    expect(outcome).toMatchObject({ ok: false, ...refusal });
+    expect(order.slice(0, 2)).toEqual(['servers', 'lock']);
+    expect(mocks.writeInventoryDefaultLists).toHaveBeenCalledWith(expect.objectContaining({ denial: 'keep_removing', notReady }));
+    expect(tx.update).not.toHaveBeenCalled();
   });
 
   it('a list saved under that name after the check, with other titles set to be removed: 409, nothing written', async () => {

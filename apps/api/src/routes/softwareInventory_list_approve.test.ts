@@ -1,6 +1,15 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 // The holding-org refusal reads the org; the db mocks below do not model it.
+// The read before the lock, and the running servers: softwareSideBySide.integration.test.ts.
+vi.mock('../services/softwareInventoryDefaultLists', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('../services/softwareInventoryDefaultLists')>()),
+  previewDefaultListChange: vi.fn(async () => ({ fills: false, onAllowlist: false })),
+}));
+vi.mock('../services/softwareListAnswersReady', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('../services/softwareListAnswersReady')>()),
+  listAnswersNotReady: vi.fn(async () => null), listAnswersNotReadyUnderLock: vi.fn(async () => null),
+}));
 vi.mock('../services/unassignedPool/protectedOrg', () => ({ managedOrgRefusal: vi.fn(async () => null) }));
 // #9635 placement guard: its resolver-backed reads are covered on real
 // Postgres by softwarePolicyTie.integration.test.ts.
@@ -380,9 +389,8 @@ describe('software inventory routes', () => {
   // POST /approve
   // ============================================
   describe('POST /software-inventory/approve', () => {
-    it('creates no allowlist if none exists: 409, nothing written or recorded', async () => {
-      // Locked read of both defaults: neither exists.
-      mockLockedDefaults([]);
+    it('a switched-off allowlist alone: 409, nothing written or recorded', async () => {
+      mockLockedDefaults([{ ...ALLOW, isActive: false, rules: { software: [] } }]);
       const res = await app.request('/software-inventory/approve', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json', Authorization: 'Bearer token' },
@@ -390,7 +398,7 @@ describe('software inventory routes', () => {
       });
 
       expect(res.status).toBe(409);
-      expect(await res.json()).toEqual({ error: expect.stringContaining('has no "Default Allowlist"'), code: 'SOFTWARE_ANSWER_NOT_STORABLE' });
+      expect(await res.json()).toMatchObject({ code: 'SOFTWARE_DEFAULT_LIST_OFF', lists: ['Default Allowlist'] });
       for (const spy of [db.insert, db.update, writeRouteAudit, recordSoftwarePolicyAudit]) expect(spy).not.toHaveBeenCalled();
     });
 
@@ -437,7 +445,7 @@ describe('software inventory routes', () => {
       ]);
     });
 
-    it('approve keeps its response shape and takes the title off the Default Blocklist', async () => {
+    it('approve keeps its response shape and moves the title from denied to approved on the Default Blocklist', async () => {
       mockLockedDefaults([
         { ...ALLOW, rules: { software: [{ name: 'Firefox', vendor: 'Mozilla' }], allowUnknown: false } },
         { ...BLOCK, rules: { software: [{ name: 'Chrome', vendor: 'Google' }, { name: 'Other' }] } },
@@ -459,7 +467,7 @@ describe('software inventory routes', () => {
       const allowRules = (allowSetSpy.mock.calls as any[])[0][0].rules;
       expect(allowRules.software).toContainEqual({ name: 'Chrome', vendor: 'Google', permittedOnly: true });
       const blockRules = (blockSetSpy.mock.calls as any[])[0][0].rules;
-      expect(blockRules.software).toEqual([{ name: 'Other' }]);
+      expect(blockRules).toEqual({ software: [{ name: 'Other' }], approved: [{ name: 'Chrome', vendor: 'Google' }] });
     });
 
     it('returns 400 when org context missing', async () => {

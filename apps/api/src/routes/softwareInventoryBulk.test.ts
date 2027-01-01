@@ -272,21 +272,19 @@ describe('POST /software-inventory/bulk', () => {
     expect(body).toMatchObject({ succeeded: 0, skipped: 1, skippedReasons: { SOFTWARE_TITLE_REQUIRED: 1 } });
   });
 
-  // #14797: Approve says how many titles were allowed and how many only left the blocklist.
-  it('approve counts the titles allowed and the titles taken off the blocklist', async () => {
+  it('approve counts the titles allowed, and names the list it wrote', async () => {
     inventoryHolds([{ name: 'A', vendor: null }, { name: 'B', vendor: null }]);
     vi.mocked(writeInventoryDefaultLists).mockResolvedValue({
-      action: 'approve', target: null, blocklist: { id: 'block-1', name: 'Default Blocklist' }, created: false, overrides: [],
+      action: 'approve', target: { id: 'block-1', name: 'Default Blocklist', mode: 'blocklist' }, created: false, overrides: [],
       results: [
-        { title: { name: 'A', vendor: null }, outcome: 'succeeded', code: 'TAKEN_OFF_BLOCKLIST' },
-        { title: { name: 'B', vendor: null }, outcome: 'skipped', code: 'SOFTWARE_ANSWER_NOT_STORABLE' },
+        { title: { name: 'A', vendor: null }, outcome: 'succeeded' },
+        { title: { name: 'B', vendor: null }, outcome: 'unchanged' },
       ],
       gainedDeviceIds: [], uninstallsCancelled: 0,
     });
     const body = await (await post('/bulk', { action: 'approve', titles: [{ name: 'A' }, { name: 'B' }] })).json();
     expect(body).toMatchObject({
-      succeeded: 1, skipped: 1, failed: 0, skippedReasons: { SOFTWARE_ANSWER_NOT_STORABLE: 1 },
-      approval: { allowed: 0, takenOffBlocklist: 1 }, policyId: 'block-1',
+      succeeded: 1, unchanged: 1, skipped: 0, failed: 0, approval: { allowed: 1, takenOffBlocklist: 0 }, policyId: 'block-1',
     });
 
     wrote([
@@ -309,7 +307,7 @@ describe('POST /software-inventory/bulk', () => {
       alsoAllows: [{ title: { name: 'A', vendor: null }, vendors: ['Acme'] }],
     };
     const outcome = {
-      action: 'approve' as const, target: { id: 'allow-1', name: 'Default Allowlist' }, created: false, overrides: [], gainedDeviceIds: [],
+      action: 'approve' as const, target: { id: 'allow-1', name: 'Default Allowlist', mode: 'allowlist' as const }, created: false, overrides: [], gainedDeviceIds: [],
       results: [
         { title: { name: 'A', vendor: null }, outcome: 'succeeded' as const, code: 'MOVED_FROM_OTHER_LIST' as const, stillCoveredBy: rules },
         { title: { name: 'B', vendor: null }, outcome: 'unchanged' as const, alreadyRequired: true as const },

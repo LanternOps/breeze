@@ -14,6 +14,12 @@
  */
 import './setup';
 import { afterEach, describe, expect, it, vi } from 'vitest';
+
+// Every running server knows `approved` and `denied`; softwareSideBySide has the other answers.
+vi.mock('../../services/serverFeatures', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('../../services/serverFeatures')>()),
+  serverFeatureReady: vi.fn(async () => ({ ok: true })),
+}));
 import { and, eq, inArray, isNull, or } from 'drizzle-orm';
 import type { PgColumn } from 'drizzle-orm/pg-core';
 import { db, withDbAccessContext, withSystemDbAccessContext, type DbAccessContext } from '../../db';
@@ -301,13 +307,15 @@ describe('#9635 software policy tie — live Postgres', () => {
     expect(again.body.overrides).toBeUndefined();
   });
 
-  it('approve feeds no dead policy: it creates none, and says which policy decides the devices', async () => {
+  it('approve links no policy of its own, and says which policy decides the devices', async () => {
     const f = await seed();
     const ctx = orgContext(f.orgId, f.partnerId);
     await seedLinkedPolicy({ orgId: f.orgId, partnerId: null, name: 'Approved Apps', mode: 'allowlist', level: 'organization', targetId: f.orgId });
-    const refused = await withDbAccessContext(ctx, () => approveInventorySoftware(writeParams(f.orgId, 'Zoom')));
-    expect(refused).toMatchObject({ status: 409, body: { code: 'SOFTWARE_ANSWER_NOT_STORABLE' } });
+    const first = await withDbAccessContext(ctx, () => approveInventorySoftware(writeParams(f.orgId, 'Zoom')));
+    const reach = { decidedElsewhere: 2, by: [{ name: 'Approved Apps', deviceCount: 2 }] };
+    expect(first).toMatchObject({ status: 201, body: { approval: 'allowed', reach } });
     expect(await defaultPolicy(f, 'Default Allowlist')).toBeNull();
+    expect(await defaultPolicy(f, 'Default Blocklist')).not.toBeNull();
 
     // A stored default list that decides no device takes the answer.
     const stored = await seedLinkedPolicy({ orgId: f.orgId, partnerId: null, name: 'Default Allowlist', mode: 'allowlist', level: 'organization', targetId: f.orgId, priority: 5 });

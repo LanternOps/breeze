@@ -5,10 +5,11 @@
  * it. The route runs with the real rule services; only the database, the
  * session, the permission lookup and the audit writers are mocked.
  */
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { Hono } from 'hono';
 import type { AuthContext } from '../middleware/auth';
 
+vi.mock('../services/serverFeatures', () => ({ serverFeatureReady: vi.fn(async () => ({ ok: true })) }));
 vi.mock('../db', () => ({
   db: {
     select: vi.fn(),
@@ -65,6 +66,7 @@ import { softwarePoliciesRoutes } from './softwarePolicies';
 import { recordSoftwarePolicyAudit } from '../services/softwarePolicyService';
 import { writeRouteAudit } from '../services/auditEvents';
 import { db } from '../db';
+import { serverFeatureReady } from '../services/serverFeatures';
 
 function orgAuth(): AuthContext {
   return {
@@ -589,7 +591,15 @@ describe('the approved and denied lists of a software policy', () => {
   const BLOCK: Rules & { approved: unknown[] } = {
     software: [{ name: 'Bad Tool', since: SINCE }], approved: [{ name: 'Example Notes', laterKey: 'kept' }], allowUnknown: false,
   };
-  const NOT_STORABLE = { error: 'This version cannot store this answer yet.', code: 'SOFTWARE_ANSWER_NOT_STORABLE' };
+  const NOT_READY = { error: 'Some servers are still being updated. Try again in a few minutes.', code: 'SOFTWARE_LIST_ANSWERS_NOT_READY' };
+  const OLD = { ok: false as const, reason: 'old_process' as const };
+  /** At the first check, before the lock, and at the second, before the write. */
+  const olderServer = (at: 'first' | 'second') => {
+    vi.mocked(serverFeatureReady).mockReset().mockResolvedValue({ ok: true });
+    if (at === 'second') vi.mocked(serverFeatureReady).mockResolvedValueOnce({ ok: true });
+    vi.mocked(serverFeatureReady).mockResolvedValueOnce(OLD);
+  };
+  afterEach(() => { vi.mocked(serverFeatureReady).mockReset().mockResolvedValue({ ok: true }); });
   const block = (rules: Rules = BLOCK) => policyRow({ mode: 'blocklist', rules });
   const accepted = async (row: Record<string, unknown>, body: unknown) => {
     const written = storePolicy(row);
@@ -613,9 +623,23 @@ describe('the approved and denied lists of a software policy', () => {
     ['a changed denial', () => policyRow({ rules: ALLOW }), { rules: { denied: [READER, { name: 'Example Toolbar', vendor: 'Example' }] } }],
     ['a new approval', () => block(), { rules: { approved: [{ name: 'Example Notes' }, { name: 'New Tool' }] } }],
     ['a first approval', () => block({ software: [{ name: 'Bad Tool' }] }), { rules: { approved: [{ name: 'New Tool' }] } }],
-  ])('a save that adds an entry to an array is refused with SOFTWARE_ANSWER_NOT_STORABLE: %s', async (_label, row, body) => {
-    storePolicy(row());
-    await expectNothingWritten(await patch(body), 409, NOT_STORABLE);
+  ])('a save that adds an entry to an array is stored, and refused while an older server runs: %s', async (_label, row, body) => {
+    const set = await accepted(row(), body);
+    const [list, entries] = Object.entries(body.rules)[0]!;
+    expect((set.rules as Record<string, unknown[]>)[list]).toHaveLength(entries.length);
+    for (const at of ['first', 'second'] as const) {
+      olderServer(at);
+      vi.mocked(db.transaction).mockClear();
+      storePolicy(row());
+      await expectNothingWritten(await patch(body), 409, NOT_READY);
+    }
+  });
+
+  it('a save that takes one out, sends them again as they are or leaves them alone is stored while an older server runs', async () => {
+    vi.mocked(serverFeatureReady).mockResolvedValue(OLD);
+    for (const rules of [{ denied: [{ name: 'Example Toolbar' }] }, { denied: [] }, { denied: ALLOW.denied }, { software: [{ name: 'Other Tool' }] }]) {
+      await accepted(policyRow({ rules: ALLOW }), { rules });
+    }
   });
 
   it.each([
@@ -623,10 +647,13 @@ describe('the approved and denied lists of a software policy', () => {
     ['blocklist', { approved: [{ name: 'New Tool' }] }],
     ['blocklist', { software: [{ name: 'Bad Tool' }], approved: [{ name: 'New Tool' }] }],
   ])('a new %s with an array is refused the same way', async (mode, rules) => {
-    const res = await request('POST', { name: 'New', mode, rules });
-    expect(res.status, await res.clone().text()).toBe(409);
-    expect(await res.json()).toEqual(NOT_STORABLE);
-    expect(db.insert).not.toHaveBeenCalled();
+    for (const at of ['first', 'second'] as const) {
+      olderServer(at);
+      const res = await request('POST', { name: 'New', mode, rules });
+      expect(res.status, await res.clone().text()).toBe(409);
+      expect(await res.json()).toEqual(NOT_READY);
+      expect(db.insert).not.toHaveBeenCalled();
+    }
   });
 
   it('a save that takes one out is accepted', async () => {

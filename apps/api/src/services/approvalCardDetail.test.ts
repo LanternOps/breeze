@@ -76,7 +76,7 @@ describe('the approval card names the policies, the devices and the rules that w
     + ' It also decides devices that are added later. 4 rules already stored on it come into force there.'
     + ' 3 rules remove software from these devices: "Old Tool" (vendor "Old Corp") after 24 hours, "Toolbar" without a wait and 1 more.'
     + ' The entry has no vendor, so it also covers the application from 2 vendors: "Vendor B" and 1 more.';
-  const DENY = 'Denies "Zoom" in "Acme Dental": it is added to the Default Blocklist, and every rule of its own that allows or requires it leaves the default lists.';
+  const DENY = 'Denies "Zoom" in "Acme Dental": it is added to the Default Blocklist, and to the Default Allowlist as denied if the organization uses one. Every rule of its own that allows or requires it leaves the default lists.';
   const deny = { action: 'deny', orgId: 'o1', softwareName: 'Zoom' };
   const remove = { action: 'remove', orgId: 'o1', softwareName: 'Zoom', deviceIds: ['d1'], keepRemoving: true };
   const card = (input: Record<string, unknown>, denial: DenialForApproval = { takeover, otherVendors }) =>
@@ -85,6 +85,18 @@ describe('the approval card names the policies, the devices and the rules that w
   it('deny', () => {
     expect(card({ ...deny, confirm })).toBe(DENY + FACTS);
     expect(card(deny, null)).toBe(DENY);
+  });
+
+  it('a deny where the allowlist decides says that the title goes on it as denied', () => {
+    const text = card(deny, { takeover: null, otherVendors: null, deniedOn: 'Default Allowlist' })!;
+    expect(text).toContain('it goes on the Default Allowlist as denied, because that list decides the devices.');
+    expect(text).not.toContain('Default Blocklist');
+  });
+
+  it('approve says where the answer is recorded and that nothing else changes', () => {
+    const text = card({ ...deny, action: 'approve' })!;
+    expect(text).toMatch(/^Approves "Zoom" in "Acme Dental": it is allowed on the Default Allowlist if the organization uses one, and recorded as approved on the Default Blocklist, beside the denied applications\./);
+    expect(text).toMatch(/Nothing is installed or uninstalled\.$/);
   });
 
   it('remove with keepRemoving, and never a removal without it', () => {

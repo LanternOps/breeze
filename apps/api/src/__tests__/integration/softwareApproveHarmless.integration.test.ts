@@ -2,12 +2,9 @@
  * Section 3 of the spec (vuln-patch/2026-12-27-approve-and-deny-side-by-side)
  * on real rows, through the production routes and the real compliance pass: an
  * inventory Approve, for one title or many, records its answer and does
- * nothing else. It creates no list, link or assignment, changes no deciding
- * policy, queues and removes nothing, and no pass after it finds anything that
- * the pass before it did not.
- *
- * Release 1 cannot store `approved` or `denied`, so the worlds whose only place
- * for the answer would be such an entry end in a refusal, and in the same rows.
+ * nothing else. It creates no link or assignment, and a list only where there
+ * is none, for the record. It changes no deciding policy, queues and removes
+ * nothing, and no pass after it finds anything that the pass before it did not.
  */
 import './setup';
 
@@ -15,6 +12,12 @@ import { randomUUID } from 'node:crypto';
 import { asc, eq, sql } from 'drizzle-orm';
 import { Hono } from 'hono';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
+
+// Every running server knows `approved` and `denied`; softwareSideBySide has the other answers.
+vi.mock('../../services/serverFeatures', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('../../services/serverFeatures')>()),
+  serverFeatureReady: vi.fn(async () => ({ ok: true })),
+}));
 
 const queued = vi.hoisted(() => ({ uninstalls: [] as string[], installs: [] as string[] }));
 vi.mock('../../jobs/softwareRemediationWorker', async (importOriginal) => ({
@@ -178,34 +181,31 @@ async function seed(followers = true): Promise<Seeded> {
 const REMOVES = { enforceMode: true, remediationOptions: { autoUninstall: true } };
 const DENIED: SoftwarePolicyRulesDefinition = { software: [APP, SECOND] };
 
-/** The worlds of section 3: what is stored, and how release 1 answers an Approve of APP there. */
+/** The worlds of section 3: what is stored. */
 const WORLDS: Array<{
   name: string;
   followers?: false;
   lists: (seeded: Seeded) => Promise<unknown>;
-  answer: 'allowed' | 'taken_off_blocklist' | 'refused';
+  /** The Approve makes the list that holds the answer. */
+  creates?: true;
 }> = [
   {
     name: 'only denied titles',
     lists: ({ orgId }) => insertList({ orgId }, 'blocklist', DENIED, { assigned: { level: 'organization', targetId: orgId } }),
-    answer: 'taken_off_blocklist',
   },
   {
     name: 'only denied titles, on a list that removes by itself',
     lists: ({ orgId }) => insertList({ orgId }, 'blocklist', DENIED, { ...REMOVES, assigned: { level: 'organization', targetId: orgId } }),
-    answer: 'taken_off_blocklist',
   },
-  { name: 'no list at all', lists: async () => undefined, answer: 'refused' },
+  { name: 'no list at all', lists: async () => undefined, creates: true },
   {
     name: 'a blocklist on some devices only',
     lists: ({ orgId, world }) => insertList({ orgId }, 'blocklist', DENIED, { ...REMOVES, assigned: { level: 'site', targetId: world.siteA1.id } }),
-    answer: 'taken_off_blocklist',
   },
   {
     name: 'a blocklist that no device follows yet',
     followers: false,
     lists: ({ orgId, world }) => insertList({ orgId }, 'blocklist', DENIED, { ...REMOVES, assigned: { level: 'site', targetId: world.siteA2.id } }),
-    answer: 'taken_off_blocklist',
   },
   {
     name: 'a blocklist of the partner decides',
@@ -214,7 +214,6 @@ const WORLDS: Array<{
       await insertList({ partnerId }, 'blocklist', DENIED, { name: 'Partner list', ...REMOVES, assigned: { level: 'partner', targetId: partnerId } });
       await insertList({ orgId }, 'blocklist', DENIED);
     },
-    answer: 'taken_off_blocklist',
   },
   {
     name: 'a stored strict allowlist that is not in force beside a blocklist that is',
@@ -222,12 +221,10 @@ const WORLDS: Array<{
       await insertList({ orgId }, 'blocklist', DENIED, { ...REMOVES, assigned: { level: 'organization', targetId: orgId } });
       await insertList({ orgId }, 'allowlist', { software: [SECOND] }, REMOVES);
     },
-    answer: 'allowed',
   },
   {
     name: 'a strict allowlist in force that removes by itself',
     lists: ({ orgId }) => insertList({ orgId }, 'allowlist', { software: [SECOND] }, { ...REMOVES, assigned: { level: 'organization', targetId: orgId } }),
-    answer: 'allowed',
   },
 ];
 
@@ -240,21 +237,18 @@ describe.each(KINDS)('Approve does nothing but record its answer: %s', (kind) =>
     const seeded = await seed(world.followers !== false);
     await world.lists(seeded);
     const before = await pass();
-    const [rows, deciding, texts] = [await everythingElse(), await winners(seeded.deviceIds), await policyTexts()];
+    const [rows, deciding] = [await everythingElse(), await winners(seeded.deviceIds)];
 
     const res = await APPROVES[kind](seeded.world.a);
 
     const body = await res.json() as Record<string, unknown>;
-    if (world.answer === 'refused') {
-      expect(res.status, JSON.stringify(body)).toBe(409);
-      expect(body.code).toBe('SOFTWARE_ANSWER_NOT_STORABLE');
-      expect(await policyTexts()).toEqual(texts);
-    } else {
-      expect(res.status, JSON.stringify(body)).toBe(200);
-      expect(body.approval).toEqual(kind === 'single' ? world.answer
-        : { allowed: world.answer === 'allowed' ? 1 : 0, takenOffBlocklist: world.answer === 'allowed' ? 0 : 1 });
-    }
-    expect(await everythingElse()).toEqual(rows);
+    expect(res.status, JSON.stringify(body)).toBe(world.creates && kind === 'single' ? 201 : 200);
+    expect(body.approval).toEqual(kind === 'single' ? 'allowed' : { allowed: 1, takenOffBlocklist: 0 });
+    const { policies, ...rest } = await everythingElse();
+    const { policies: policiesBefore, ...restBefore } = rows;
+    expect(rest).toEqual(restBefore);
+    expect(policies.filter((row) => !policiesBefore.includes(row))).toHaveLength(world.creates ? 1 : 0);
+    expect(policiesBefore.filter((row) => !policies.includes(row))).toEqual([]);
     expect(await winners(seeded.deviceIds)).toEqual(deciding);
 
     const after = await pass();
