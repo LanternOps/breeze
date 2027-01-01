@@ -425,6 +425,7 @@
       "update": "Impossible de mettre à jour la base"
     },
     "everyHoursShort": "Chaque {{count}}h",
+    "filterNotHere": "Les bases réseau ne peuvent pas être filtrées ainsi",
     "fields": {
       "alertSettings": "Paramètres d’alerte",
       "enableScheduledScans": "Activez les scans programmés",
@@ -438,7 +439,6 @@
       "editTitle": "Modifier la base",
       "immutableHint": "Le site et le sous-réseau sont immuables après la création."
     },
-    "loading": "Chargement des bases réseau...",
     "messages": {
       "created": "Référence établie.",
       "deleted": "Ligne de base supprimée {{subnet}}.",
@@ -447,14 +447,20 @@
       "updated": "Paramètres de base mis à jour."
     },
     "next": "À suivre : {{time}}",
+    "object": "bases réseau",
     "shownOf": "{{shown}} bases affichées sur {{total}}",
     "shownMore": "{{shown}} bases affichées, il y en a d’autres",
+    "sortNeedsAll": "Chargez toutes les bases pour les trier.",
+    "listIsCut": "Cette liste n’est pas complète. La recherche ne porte que sur les bases déjà chargées.",
+    "pagerCountsLoaded": "Les numéros de page et les totaux ne comptent que les bases chargées.",
     "options": {
       "selectSite": "Site sélectionné"
     },
     "paused": "En pause",
     "scheduleBlocked": "Analyse récurrente en pause : nouvelle approbation requise",
+    "search": "Rechercher par sous-réseau ou site",
     "permissionManage": "Le serveur a refusé la dernière modification : la création, la modification, l’exécution et la suppression des bases sont donc désactivées ici. Votre rôle ne permet peut-être pas de modifier les appareils.",
+    "switchedOff": "Désactivé : le serveur a refusé la dernière modification",
     "placeholders": {
       "subnet": "192.168.1.0/24"
     },

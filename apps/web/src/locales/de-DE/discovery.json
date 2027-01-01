@@ -425,6 +425,7 @@
       "update": "Die Baseline konnte nicht aktualisiert werden"
     },
     "everyHoursShort": "Alle {{count}}h",
+    "filterNotHere": "Die Netzwerk-Baselines können hiernach nicht gefiltert werden",
     "fields": {
       "alertSettings": "Alarmeinstellungen",
       "enableScheduledScans": "Aktivieren Sie geplante Scans",
@@ -438,7 +439,6 @@
       "editTitle": "Baseline bearbeiten",
       "immutableHint": "Standort und Subnetz sind nach der Erstellung unveränderlich."
     },
-    "loading": "Netzwerk-Baselines werden geladen...",
     "messages": {
       "created": "Baseline erstellt.",
       "deleted": "Baseline {{subnet}} gelöscht.",
@@ -447,14 +447,20 @@
       "updated": "Grundeinstellungen aktualisiert."
     },
     "next": "Weiter: {{time}}",
+    "object": "Netzwerk-Baselines",
     "shownOf": "{{shown}} von {{total}} Baselines angezeigt",
     "shownMore": "{{shown}} Baselines angezeigt, es gibt weitere",
+    "sortNeedsAll": "Laden Sie alle Baselines, um sie zu sortieren.",
+    "listIsCut": "Diese Liste ist nicht vollständig. Die Suche erfasst nur die bisher geladenen Baselines.",
+    "pagerCountsLoaded": "Seitenzahlen und Summen zählen nur die geladenen Baselines.",
     "options": {
       "selectSite": "Standort auswählen"
     },
     "paused": "Angehalten",
     "scheduleBlocked": "Wiederkehrender Scan pausiert: erneute Genehmigung erforderlich",
+    "search": "Nach Subnetz oder Standort suchen",
     "permissionManage": "Der Server hat die letzte Änderung abgelehnt. Das Erstellen, Bearbeiten, Ausführen und Löschen von Baselines ist hier deshalb ausgeschaltet. Ihre Rolle darf möglicherweise keine Geräte ändern.",
+    "switchedOff": "Ausgeschaltet: Der Server hat die letzte Änderung abgelehnt",
     "placeholders": {
       "subnet": "192.168.1.0/24"
     },

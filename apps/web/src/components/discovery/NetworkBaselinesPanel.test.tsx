@@ -13,6 +13,7 @@ vi.mock('../shared/Toast', () => ({ showToast: vi.fn() }));
 import NetworkBaselinesPanel from './NetworkBaselinesPanel';
 import { fetchWithAuth } from '../../stores/auth';
 import { showToast } from '../shared/Toast';
+import { rowAction } from './rowActionsTestKit';
 
 const fetchMock = vi.mocked(fetchWithAuth);
 const toastMock = vi.mocked(showToast);
@@ -58,7 +59,7 @@ async function openDeleteDialog() {
     />,
   );
   await screen.findAllByText('192.0.2.0/24');
-  fireEvent.click(screen.getAllByTitle('Delete')[0]);
+  fireEvent.click(rowAction('Delete'));
   return screen.findByRole('button', { name: 'Delete Baseline' });
 }
 

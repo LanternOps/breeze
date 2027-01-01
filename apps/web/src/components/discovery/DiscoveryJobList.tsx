@@ -415,7 +415,7 @@ export default function DiscoveryJobList({ timezone, profileSubnets, profilesLoa
     appliesTo: () => true,
     primary: true,
     surfaces: ['row'],
-    run: (targets) => { if (targets.mode === 'ids') setPendingCancel(jobs.find(({ id }) => id === targets.ids[0]) ?? null); },
+    run: async (targets) => { if (targets.mode === 'ids') setPendingCancel(jobs.find(({ id }) => id === targets.ids[0]) ?? null); },
   };
   // A job offers one thing at most: to stop it, or to see what it found.
   const renderRowActions = (job: DiscoveryJob) => {

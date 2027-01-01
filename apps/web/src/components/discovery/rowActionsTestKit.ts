@@ -4,7 +4,7 @@ import { fireEvent, screen, within } from '@testing-library/react';
 /** An action of a row, as a button or link in it or as an item of its menu (which it opens); null when it is not offered. */
 export function actionIn(row: HTMLElement, name: string): HTMLElement | null {
   const says = (el: HTMLElement) =>
-    [el.title, el.getAttribute('aria-label'), el.textContent?.trim()].includes(name) || el.querySelector('span')?.textContent?.trim() === name;
+    [el.title, el.getAttribute('aria-label'), el.textContent?.trim()].includes(name) || [...el.querySelectorAll('span')].some((part) => part.textContent?.trim() === name);
   const inline = [...row.querySelectorAll<HTMLElement>('button, a')].find(says);
   if (inline) return inline;
   if (!screen.queryByRole('menu')) {

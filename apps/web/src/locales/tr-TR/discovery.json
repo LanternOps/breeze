@@ -425,6 +425,7 @@
       "update": "Taban çizgisi güncellenemedi"
     },
     "everyHoursShort": "Her {{count}}h",
+    "filterNotHere": "Ağ taban çizgileri buna göre filtrelenemez",
     "fields": {
       "alertSettings": "Uyarı Ayarları",
       "enableScheduledScans": "Zamanlanmış taramaları etkinleştir",
@@ -438,7 +439,6 @@
       "editTitle": "Temel Çizgiyi Düzenle",
       "immutableHint": "Site ve alt ağ oluşturulduktan sonra değiştirilemez."
     },
-    "loading": "Ağ taban çizgileri yükleniyor...",
     "messages": {
       "created": "Temel oluşturuldu.",
       "deleted": "Temel çizgi silindi {{subnet}}.",
@@ -447,14 +447,20 @@
       "updated": "Temel ayarlar güncellendi."
     },
     "next": "Sonraki: {{time}}",
+    "object": "ağ taban çizgileri",
     "shownOf": "{{total}} taban çizgisinden {{shown}} tanesi gösteriliyor",
     "shownMore": "{{shown}} taban çizgisi gösteriliyor, daha fazlası var",
+    "sortNeedsAll": "Sıralamak için tüm taban çizgilerini yükleyin.",
+    "listIsCut": "Bu liste tam değil. Arama yalnızca şimdiye kadar yüklenen taban çizgilerini kapsar.",
+    "pagerCountsLoaded": "Sayfa numaraları ve toplamlar yalnızca yüklenen taban çizgilerini sayar.",
     "options": {
       "selectSite": "Siteyi seçin"
     },
     "paused": "Duraklatıldı",
     "scheduleBlocked": "Yinelenen tarama duraklatıldı: yeniden onay gerekiyor",
+    "search": "Alt ağa veya siteye göre ara",
     "permissionManage": "Sunucu son değişikliği reddetti; bu nedenle taban çizgisi oluşturma, düzenleme, çalıştırma ve silme burada kapatıldı. Rolünüzün cihazları değiştirme izni olmayabilir.",
+    "switchedOff": "Kapalı: sunucu son değişikliği reddetti",
     "placeholders": {
       "subnet": "192.168.1.0/24"
     },

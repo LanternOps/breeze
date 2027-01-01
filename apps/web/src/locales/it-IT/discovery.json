@@ -425,6 +425,7 @@
       "update": "Impossibile aggiornare la baseline"
     },
     "everyHoursShort": "Ogni {{count}} h",
+    "filterNotHere": "Le baseline di rete non possono essere filtrate in base a questo",
     "fields": {
       "alertSettings": "Impostazioni avvisi",
       "enableScheduledScans": "Abilita scansioni pianificate",
@@ -438,7 +439,6 @@
       "editTitle": "Modifica baseline",
       "immutableHint": "Il sito e la subnet non possono essere modificati dopo la creazione."
     },
-    "loading": "Caricamento delle baseline di rete...",
     "messages": {
       "created": "Baseline creata.",
       "deleted": "Baseline {{subnet}} eliminata.",
@@ -447,14 +447,20 @@
       "updated": "Impostazioni della baseline aggiornate."
     },
     "next": "Prossima: {{time}}",
+    "object": "baseline di rete",
     "shownOf": "{{shown}} baseline mostrate su {{total}}",
     "shownMore": "{{shown}} baseline mostrate, ce ne sono altre",
+    "sortNeedsAll": "Carica tutte le baseline per ordinarle.",
+    "listIsCut": "Questo elenco non è completo. La ricerca riguarda solo le baseline caricate finora.",
+    "pagerCountsLoaded": "I numeri di pagina e i totali contano solo le baseline caricate.",
     "options": {
       "selectSite": "Seleziona sito"
     },
     "paused": "In pausa",
     "scheduleBlocked": "Scansione ricorrente in pausa: è necessaria una nuova approvazione",
+    "search": "Cerca per subnet o sito",
     "permissionManage": "Il server ha rifiutato l’ultima modifica, quindi qui non è possibile creare, modificare, eseguire o eliminare le baseline. Il tuo ruolo potrebbe non consentire di modificare i dispositivi.",
+    "switchedOff": "Disattivato: il server ha rifiutato l’ultima modifica",
     "placeholders": {
       "subnet": "192.168.1.0/24"
     },

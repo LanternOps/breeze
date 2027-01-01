@@ -425,6 +425,7 @@
       "update": "No se pudo actualizar la línea base"
     },
     "everyHoursShort": "Cada {{count}}h",
+    "filterNotHere": "Las líneas base de red no se pueden filtrar por esto",
     "fields": {
       "alertSettings": "Configuración de alerta",
       "enableScheduledScans": "Habilitar análisis programados",
@@ -438,7 +439,6 @@
       "editTitle": "Editar línea base",
       "immutableHint": "El sitio y la subred son inmutables después de su creación."
     },
-    "loading": "Cargando líneas base de red...",
     "messages": {
       "created": "Línea base creada.",
       "deleted": "Línea base eliminada {{subnet}}.",
@@ -447,14 +447,20 @@
       "updated": "Configuración de referencia actualizada."
     },
     "next": "Siguiente: {{time}}",
+    "object": "líneas base de red",
     "shownOf": "Se muestran {{shown}} de {{total}} líneas base",
     "shownMore": "Se muestran {{shown}} líneas base, hay más",
+    "sortNeedsAll": "Cargue todas las líneas base para ordenarlas.",
+    "listIsCut": "Esta lista no está completa. La búsqueda solo abarca las líneas base cargadas hasta ahora.",
+    "pagerCountsLoaded": "Los números de página y los totales solo cuentan las líneas base cargadas.",
     "options": {
       "selectSite": "Seleccionar sitio"
     },
     "paused": "En pausa",
     "scheduleBlocked": "Escaneo recurrente en pausa: se requiere nueva aprobación",
+    "search": "Buscar por subred o sitio",
     "permissionManage": "El servidor rechazó el último cambio, por lo que aquí no se pueden crear, editar, ejecutar ni eliminar líneas base. Es posible que tu rol no permita modificar dispositivos.",
+    "switchedOff": "Desactivado: el servidor rechazó el último cambio",
     "placeholders": {
       "subnet": "192.168.1.0/24"
     },

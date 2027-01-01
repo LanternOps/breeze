@@ -425,6 +425,7 @@
       "update": "Falha ao atualizar a linha de base"
     },
     "everyHoursShort": "A cada {{count}}h",
+    "filterNotHere": "As linhas de base de rede não podem ser filtradas por isto",
     "fields": {
       "alertSettings": "Configurações de alerta",
       "enableScheduledScans": "Habilitar varreduras agendadas",
@@ -438,7 +439,6 @@
       "editTitle": "Editar linha de base",
       "immutableHint": "O local e a sub-rede não podem ser alterados após a criação."
     },
-    "loading": "Carregando linhas de base de rede...",
     "messages": {
       "created": "Linha de base criada.",
       "deleted": "Linha de base {{subnet}} excluída.",
@@ -447,14 +447,20 @@
       "updated": "Configurações da linha de base atualizadas."
     },
     "next": "Próxima: {{time}}",
+    "object": "linhas de base de rede",
     "shownOf": "{{shown}} de {{total}} linhas de base exibidas",
     "shownMore": "{{shown}} linhas de base exibidas, há mais",
+    "sortNeedsAll": "Carregue todas as linhas de base para ordená-las.",
+    "listIsCut": "Esta lista não está completa. A pesquisa abrange apenas as linhas de base já carregadas.",
+    "pagerCountsLoaded": "Os números de página e os totais contam apenas as linhas de base carregadas.",
     "options": {
       "selectSite": "Selecione o local"
     },
     "paused": "Pausado",
     "scheduleBlocked": "Verificação recorrente pausada: nova aprovação necessária",
+    "search": "Pesquisar por sub-rede ou site",
     "permissionManage": "O servidor recusou a última alteração, por isso criar, editar, executar e excluir linhas de base está desativado aqui. Talvez sua função não permita alterar dispositivos.",
+    "switchedOff": "Desativado: o servidor recusou a última alteração",
     "placeholders": {
       "subnet": "192.168.1.0/24"
     },

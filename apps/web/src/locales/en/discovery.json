@@ -425,6 +425,7 @@
       "update": "Failed to update baseline"
     },
     "everyHoursShort": "Every {{count}}h",
+    "filterNotHere": "The network baselines cannot be filtered by this",
     "fields": {
       "alertSettings": "Alert Settings",
       "enableScheduledScans": "Enable scheduled scans",
@@ -438,7 +439,6 @@
       "editTitle": "Edit Baseline",
       "immutableHint": "Site and subnet are immutable after creation."
     },
-    "loading": "Loading network baselines...",
     "messages": {
       "created": "Baseline created.",
       "deleted": "Deleted baseline {{subnet}}.",
@@ -447,14 +447,20 @@
       "updated": "Baseline settings updated."
     },
     "next": "Next: {{time}}",
+    "object": "network baselines",
     "shownOf": "{{shown}} of {{total}} baselines shown",
     "shownMore": "{{shown}} baselines shown, there are more",
+    "sortNeedsAll": "Load all baselines to sort them.",
+    "listIsCut": "This list is not complete. The search only covers the baselines loaded so far.",
+    "pagerCountsLoaded": "Page numbers and totals count only the loaded baselines.",
     "options": {
       "selectSite": "Select site"
     },
     "paused": "Paused",
     "scheduleBlocked": "Recurring scan paused: re-approval required",
+    "search": "Search by subnet or site",
     "permissionManage": "The server refused the last change, so creating, editing, running and deleting baselines is switched off here. Your role may not be allowed to change devices.",
+    "switchedOff": "Switched off: the server refused the last change",
     "placeholders": {
       "subnet": "192.168.1.0/24"
     },

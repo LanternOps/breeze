@@ -743,6 +743,7 @@ export default function DiscoveryPage() {
         // own site dropdown still lets a user pick one when creating a baseline.
         // "Changes" of a baseline opens the Changes tab on that baseline, on the same site when one is set.
         <NetworkBaselinesPanel
+          key={currentOrgId}
           currentOrgId={currentOrgId}
           currentSiteId={siteFromHash.siteId ?? null}
           siteOptions={siteOptions}
