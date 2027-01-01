@@ -4,8 +4,10 @@ import { Plus, Trash2 } from 'lucide-react';
 import { ConfirmDialog } from '../../shared/ConfirmDialog';
 import { ENTITY_LINK_CLASS, EntityLink } from '../../shared/EntityLink';
 import { ScopeBadge } from '../../shared/ScopeBadge';
+import { MissingValue } from '../../shared/states/MissingValue';
 import { NoMatchState } from '../../shared/states/NoMatchState';
 import { ActionError } from '../../../lib/runAction';
+import { useCloseWhenSiteLimited } from '../../../lib/siteLimit';
 import { fetchAllSites } from '@/lib/fetchAllSites';
 import { DeliverySearch, useDeliverySearch } from './DeliverySearch';
 import { DiscardQuestion, LinkFailed } from './RecordFormParts';
@@ -22,12 +24,14 @@ type DrawerState =
   | { kind: 'rule'; rule: EditableRoutingRule | null }
   | { kind: 'default'; ownerScope: 'organization' | 'partner'; row: EditableRoutingRule | null; prefillFrom: RoutingRule | null };
 
-export default function RoutingSection({ rules, channels, policies, siteLimited = false, currentOrgId, isPartnerScope, defaultOwnerScope, onChanged, onUnauthorized }: {
+export default function RoutingSection({ rules, channels, policies, siteLimited = false, siteLimitUnknown = false, currentOrgId, isPartnerScope, defaultOwnerScope, onChanged, onUnauthorized }: {
   rules: RoutingRule[];
   channels: ChannelChoice[];
   policies: EscalationPolicy[];
   /** The person is limited to some sites: they change the rules of their own sites, and not the one for everything else. */
   siteLimited?: boolean;
+  /** Nobody knows (yet) whether they are: a rule for everything else that is not there may have been kept back. */
+  siteLimitUnknown?: boolean;
   currentOrgId: string | null;
   isPartnerScope: boolean;
   defaultOwnerScope: 'organization' | 'partner';
@@ -54,6 +58,12 @@ export default function RoutingSection({ rules, channels, policies, siteLimited 
   const [saving, setSaving] = useState(false);
   const [deleting, setDeleting] = useState<EditableRoutingRule | null>(null);
   const [error, setError] = useState<string>();
+  // Hidden only, the form would still count as the open one, and no rule could be opened.
+  const defaultOpen = localDrawer.kind === 'default';
+  useCloseWhenSiteLimited(siteLimited, defaultOpen || deleting?.isDefault === true, () => {
+    if (defaultOpen) { setAskingDiscard(false); setDrawer({ kind: 'closed' }); setDirty(false); }
+    if (deleting?.isDefault) setDeleting(null);
+  });
 
   const ordered = useMemo(() => orderRoutingRules(rules.filter((r) => !r.isDefault)), [rules]);
   const orgDefault = rules.find((r): r is EditableRoutingRule => isEditableRoutingRule(r) && r.isDefault && r.orgId === currentOrgId && r.orgId !== null) ?? null;
@@ -73,7 +83,7 @@ export default function RoutingSection({ rules, channels, policies, siteLimited 
   ]);
   const policyLink = (id: string) => {
     const policy = policies.find((p) => p.id === id);
-    return <RecordName hashKey="escalation" id={id} name={policyName(id) ?? ''} opens={!siteLimited && !!policy && canEditEscalationPolicy(policy, { currentOrgId, isPartnerScope })} />;
+    return <RecordName hashKey="escalation" id={id} name={policyName(id) ?? ''} opens={!!policy && canEditEscalationPolicy(policy, { currentOrgId, isPartnerScope })} />;
   };
 
   const run = async (fn: () => Promise<void>, fallback: string) => {
@@ -182,7 +192,7 @@ export default function RoutingSection({ rules, channels, policies, siteLimited 
               {siteLimited && !effectiveDefault ? <span data-testid="routing-default-not-shown">{t('deliveryPage.routing.defaultNotShown')}</span> : <span>
                 {t('deliveryPage.routing.sendTo')}: {effectiveDefault && effectiveDefault.channelIds.length > 0
                   ? channelList(effectiveDefault.channelIds)
-                  : <span>{t('deliveryPage.routing.inboxOnly')}</span>}
+                  : siteLimitUnknown && !effectiveDefault ? <MissingValue reason="unknown" /> : <span>{t('deliveryPage.routing.inboxOnly')}</span>}
               </span>}
               {effectiveDefault?.escalationPolicyId && <span>{t('deliveryPage.routing.escalateVia')}: {policyLink(effectiveDefault.escalationPolicyId)}</span>}
             </div>
@@ -224,7 +234,7 @@ export default function RoutingSection({ rules, channels, policies, siteLimited 
       />
       <ConfirmDialog
         confirmTestId="routing-delete-confirm" dialogTestId="routing-delete-dialog"
-        open={deleting !== null} onClose={() => setDeleting(null)} isLoading={saving} variant="destructive"
+        open={deleting !== null && !(siteLimited && deleting.isDefault)} onClose={() => setDeleting(null)} isLoading={saving} variant="destructive"
         title={deleting?.isDefault ? t('deliveryPage.routing.usePartnerDefault') : t('common:actions.delete')}
         confirmLabel={deleting?.isDefault ? t('deliveryPage.routing.usePartnerDefault') : undefined}
         message={deleting?.isDefault

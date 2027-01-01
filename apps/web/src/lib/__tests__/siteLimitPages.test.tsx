@@ -3,9 +3,9 @@
 // A page that gets such a setting belongs in this table.
 import '@/lib/i18n';
 import type { ReactElement } from 'react';
-import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { rowOffers, tableRow } from '@/__tests__/listRowKit';
+import { rowAction, rowOffers, tableRow } from '@/__tests__/listRowKit';
 
 const fetchWithAuth = vi.hoisted(() => vi.fn());
 vi.mock('@/stores/auth', async (importOriginal) => ({
@@ -42,6 +42,7 @@ const yaraRule = { id: 'rule-1', name: 'Dropper', source: 'rule Dropper {}', sev
 const ANSWERS: Record<string, unknown> = {
   '/peripherals/policies': { data: [peripheralPolicy], pagination: { total: 1 } },
   [`/peripherals/policies/${POLICY}`]: { data: peripheralPolicy },
+  '/peripherals/devices/': { data: [{ id: POLICY, name: 'Block sticks', source: 'organization', deviceClass: 'storage', action: 'block' }] },
   '/peripherals/activity': {
     data: [{
       id: 'e1', orgId: ORG, eventType: 'blocked', peripheralType: 'usb', vendor: 'Kingston', product: 'Stick', serialNumber: 'SN-7',
@@ -69,6 +70,7 @@ const ANSWERS: Record<string, unknown> = {
     { id: 'r-0', orgId: ORG, partnerId: null, name: 'Default', priority: 100, enabled: true, isDefault: true, conditions: {}, channelIds: ['ch-1'], escalationPolicyId: null },
   ] },
   '/alerts/delivery/rails?rail=escalation': { data: [{ id: 'ep-1', orgId: ORG, partnerId: null, name: 'On-call', steps: [{ delayMinutes: 5, channelIds: ['ch-1'], userIds: [] }] }] },
+  '/alerts/channels/ch-1/routing-impact': { data: { emptied: [], reduced: [] } },
   '/orgs/sites': { data: [{ id: 's-1', name: 'Head office' }] },
   '/custom-fields': { data: [{ id: 'f1', orgId: ORG, name: 'Rack', fieldKey: 'rack', type: 'text', required: false, scriptWrite: false, defaultValue: null, deviceTypes: null, options: null, createdAt: AT, updatedAt: AT }] },
   '/client-ai/admin/orgs': { data: [{ orgId: ORG, orgName: 'Northwind', mapped: true, entraTenantId: 'tenant', suggestedEntraTenantId: null, consentStatus: 'granted', policyEnabled: true, currentMonthCostCents: 0, currentMonthMessages: 0 }] },
@@ -102,6 +104,8 @@ interface PageCase {
   refused: Offer[];
   /** What the server allows all the same. */
   kept: Offer[];
+  /** What takes the place of a refused form: the same one, to read. */
+  limitedOnly?: Offer[];
 }
 
 const PAGES: PageCase[] = [
@@ -144,9 +148,12 @@ const PAGES: PageCase[] = [
       control('delivery-new-channel'), button('Test'), button('Edit channel'), button('Delete channel'), control('routing-default-edit'), control('routing-default-use-partner'),
       control('escalation-new'), control('escalation-row-edit'), control('escalation-row-delete'),
       ['a link to the form of the channel', () => screen.queryAllByRole('link', { name: 'Ops mail' }).length > 0],
+    ],
+    kept: [
+      ...['routing-add-rule', 'routing-row-edit', 'routing-row-delete'].map(control),
       ['a link to the form of the escalation policy', () => screen.queryAllByRole('link', { name: 'On-call' }).length > 0],
     ],
-    kept: ['routing-add-rule', 'routing-row-edit', 'routing-row-delete'].map(control),
+    limitedOnly: [control('escalation-row-view')],
   },
   {
     page: 'alert delivery: a channel opened by a link', draw: <DeliveryPage />, hash: '#channel=ch-1', ready: 'Night shift', notice: 'Channels and escalation policies hold',
@@ -154,11 +161,12 @@ const PAGES: PageCase[] = [
   },
   {
     page: 'alert delivery: an escalation policy opened by a link', draw: <DeliveryPage />, hash: '#escalation=ep-1', ready: 'Night shift', notice: 'Channels and escalation policies hold',
-    refused: [shown('the form', 'escalation-policy-drawer')], kept: [],
+    refused: ['escalation-step-0-repeat', 'escalation-step-0-channel-ch-1', 'escalation-add-step', 'escalation-policy-drawer-save'].map(control),
+    kept: [shown('the form', 'escalation-policy-drawer')],
   },
   {
     page: 'custom fields', draw: <CustomFieldsPage />, hash: '', ready: 'Rack', notice: 'Custom fields hold',
-    refused: [control('custom-field-import-rmm'), control('custom-field-add'), row('Rack', 'Edit'), row('Rack', 'Delete')], kept: [],
+    refused: [control('custom-field-add'), row('Rack', 'Edit'), row('Rack', 'Delete')], kept: [control('custom-field-import-rmm')],
   },
   {
     page: 'AI for Office: organizations', draw: <AiForOfficePage />, hash: '#orgs', ready: 'Northwind', notice: 'The AI for Office settings hold',
@@ -174,7 +182,12 @@ const PAGES: PageCase[] = [
   },
   {
     page: 'AI for Office: templates', draw: <AiForOfficePage />, hash: '#templates', ready: 'Month end', notice: 'Prompt templates hold',
-    refused: [control('ai-office-template-create'), control('ai-office-template-name-t1'), row('Month end', 'Edit'), row('Month end', 'Delete')], kept: [],
+    refused: [control('ai-office-template-create'), row('Month end', 'Edit'), row('Month end', 'Delete')], kept: [control('ai-office-template-name-t1')],
+    limitedOnly: [row('Month end', 'View')],
+  },
+  {
+    page: 'AI for Office: a template opened by a link', draw: <AiForOfficePage />, hash: '#templates&template=t1', ready: 'Month end', notice: 'Prompt templates hold',
+    refused: ['host-excel', 'save'].map((id) => control(`ai-office-template-${id}`)), kept: [shown('the text', 'ai-office-template-body')],
   },
   {
     page: 'PAM: signer groups', draw: <PamSignerGroupsTab />, hash: '', ready: 'Vendors', notice: 'Signer groups hold',
@@ -243,7 +256,8 @@ describe.each(PAGES)('$page', (page) => {
     await open(page);
     await waitFor(() => expect(notices()).toHaveLength(1));
     expect(notices()[0]).toHaveTextContent(page.notice);
-    await waitFor(async () => expect(await offeredOf(page.kept)).toEqual(names(page.kept)));
+    const kept = [...page.kept, ...page.limitedOnly ?? []];
+    await waitFor(async () => expect(await offeredOf(kept)).toEqual(names(kept)));
     expect(await offeredOf(page.refused)).toEqual([]);
   });
 
@@ -255,6 +269,7 @@ describe.each(PAGES)('$page', (page) => {
     await open(page);
     const all = [...page.refused, ...page.kept];
     await waitFor(async () => expect(await offeredOf(all)).toEqual(names(all)));
+    expect(await offeredOf(page.limitedOnly ?? [])).toEqual([]);
     expect(notices()).toHaveLength(0);
   });
 });
@@ -277,6 +292,119 @@ describe('the limit becomes known after something was opened', () => {
     return async () => { await act(async () => { tell(); }); await waitFor(() => expect(notices()).toHaveLength(1)); };
   };
   const page = (name: RegExp) => PAGES.find((one) => name.test(one.page))!;
+
+  const click = (name: string) => () => { fireEvent.click(screen.getAllByRole('button', { name })[0]!); };
+  const press = (testId: string) => () => { fireEvent.click(screen.getAllByTestId(testId)[0]!); };
+  const choose = (text: string, action: string) => async () => { fireEvent.click(rowAction(await tableRow(text), action)); };
+  const isOpen = (testId?: string) => (testId ? screen.queryByTestId(testId) : screen.queryByRole('dialog')) !== null;
+
+  // Everything on these pages that was opened to be sent, and that the server refuses for the limit.
+  it.each<[what: string, on: RegExp, openIt: () => void | Promise<void>, testId?: string]>([
+    ['a new peripheral policy', /^peripherals: policies/, press('peripheral-policies-create')],
+    ['the question before a peripheral policy is switched', /^peripherals: policies/, choose('Block sticks', 'Switch off')],
+    ['the form that allows a peripheral', /^peripherals: activity/, click('Allow Stick')],
+    ['a new rule set', /^detection rules$/, press('rule-set-new'), 'rule-set-create-name'],
+    ['the name of a rule set', /a rule set$/, press('rule-set-edit-details'), 'rule-set-name-input'],
+    ['a new rule', /a rule set$/, press('rule-add')],
+    ['the form of a rule', /a rule set$/, press('rule-edit-rule-1')],
+    ['the question before a rule is deleted', /a rule set$/, press('rule-delete-rule-1')],
+    ['the question before a rule set is deleted', /a rule set$/, press('rule-set-delete')],
+    ['a new DNS integration', /^DNS security: integrations/, click('Add integration')],
+    ['the stored data of a DNS integration', /^DNS security: integrations/, click('Stored data')],
+    ['the question before a DNS integration is deleted', /^DNS security: integrations/, click('Delete integration')],
+    ['a new DNS policy', /^DNS security: policies/, click('New policy')],
+    ['the question before a domain is removed', /^DNS security: policies/, click('Remove bad.example')],
+    ['a rule for a domain', /^DNS security: events/, press('dns-event-rule-evt-1')],
+    ['a new channel', /^alert delivery$/, press('delivery-new-channel')],
+    ['the form of a channel', /^alert delivery$/, click('Edit channel')],
+    ['the question before a channel is deleted', /^alert delivery$/, click('Delete channel')],
+    ['the form of the rule for everything else', /^alert delivery$/, press('routing-default-edit')],
+    ['the question before the partner default is used', /^alert delivery$/, press('routing-default-use-partner')],
+    ['a new escalation policy', /^alert delivery$/, press('escalation-new')],
+    ['the question before an escalation policy is deleted', /^alert delivery$/, press('escalation-row-delete')],
+    ['a new custom field', /^custom fields/, press('custom-field-add')],
+    ['the form of a custom field', /^custom fields/, choose('Rack', 'Edit')],
+    ['the question before a custom field is deleted', /^custom fields/, choose('Rack', 'Delete')],
+    ['the question before a mapping is removed', /organizations$/, choose('Northwind', 'Unmap')],
+    ['a new template', /templates$/, press('ai-office-template-create')],
+    ['the question before a template is deleted', /templates$/, choose('Month end', 'Delete')],
+    ['a new signer group', /signer groups$/, press('pam-add-signer-group-btn')],
+    ['the form of a signer group', /signer groups$/, press('pam-signer-group-edit-g1')],
+    ['the question before a signer group is deleted', /signer groups$/, press('pam-signer-group-delete-g1')],
+  ])('%s closes, and does not open again by itself', async (_what, on, openIt, testId) => {
+    const tell = late();
+    await open(page(on));
+    await openIt();
+    await waitFor(() => expect(isOpen(testId)).toBe(true));
+    await tell();
+    expect(isOpen(testId)).toBe(false);
+    // Another answer, as after a new sign-in: what was open before stays closed.
+    act(() => runLogoutHooks());
+    await waitFor(() => expect(notices()).toHaveLength(0));
+    expect(isOpen(testId)).toBe(false);
+  });
+
+  const unsavedGuardAsks = () => !window.dispatchEvent(new Event('beforeunload', { cancelable: true }));
+
+  it('a rule of their own sites opens after the form of "everything else" was closed', async () => {
+    const tell = late();
+    await open(page(/^alert delivery$/));
+    press('routing-default-edit')();
+    fireEvent.click(within(await screen.findByTestId('routing-rule-drawer')).getAllByRole('checkbox')[0]!);
+    expect(unsavedGuardAsks()).toBe(true);
+    fireEvent.click(screen.getByRole('button', { name: 'Close' }));
+    expect(await screen.findByTestId('routing-discard-dialog')).toBeInTheDocument();
+    await tell();
+    expect(screen.queryByTestId('routing-discard-dialog')).toBeNull();
+    expect(unsavedGuardAsks()).toBe(false);
+    press('routing-row-edit')();
+    expect(await screen.findByTestId('routing-rule-drawer')).toBeInTheDocument();
+    expect(screen.getByDisplayValue('Night shift')).toBeInTheDocument();
+  });
+
+  it('a typed custom field is gone with its question, and leaving the page asks nothing', async () => {
+    const tell = late();
+    await open(page(/^custom fields/));
+    press('custom-field-add')();
+    fireEvent.change(await screen.findByTestId('custom-field-name'), { target: { value: 'Shelf' } });
+    expect(unsavedGuardAsks()).toBe(true);
+    fireEvent.click(screen.getByRole('button', { name: 'Cancel' }));
+    expect(await screen.findByTestId('settings-discard-dialog')).toBeInTheDocument();
+    await tell();
+    expect(screen.queryByTestId('settings-discard-dialog')).toBeNull();
+    expect(unsavedGuardAsks()).toBe(false);
+  });
+
+  it('a question about leaving the AI for Office policy goes with the edits it was about', async () => {
+    const tell = late();
+    await open(page(/the policy$/));
+    fireEvent.change(screen.getByTestId('ai-office-policy-daily-budget'), { target: { value: '77.00' } });
+    press('ai-office-tab-usage')();
+    expect(await screen.findByTestId('ai-office-policy-discard-confirm')).toBeInTheDocument();
+    await tell();
+    expect(screen.queryByTestId('ai-office-policy-discard-confirm')).toBeNull();
+  });
+
+  it('a typed escalation policy turns into the saved one, to read', async () => {
+    const tell = late();
+    await open(page(/^alert delivery$/));
+    press('escalation-row-edit')();
+    fireEvent.change(await screen.findByTestId('escalation-name'), { target: { value: 'Typed' } });
+    await tell();
+    expect(screen.getByTestId('escalation-name')).toHaveValue('On-call');
+    expect(screen.queryByTestId('escalation-policy-drawer-save')).toBeNull();
+    expect(unsavedGuardAsks()).toBe(false);
+  });
+
+  it('a typed template turns into the saved one, to read', async () => {
+    const tell = late();
+    await open(page(/templates$/));
+    press('ai-office-template-name-t1')();
+    fireEvent.change(await screen.findByTestId('ai-office-template-body'), { target: { value: 'Typed' } });
+    await tell();
+    expect(screen.getByTestId('ai-office-template-body')).toHaveValue('x');
+    expect(screen.queryByTestId('ai-office-template-save')).toBeNull();
+  });
 
   it('a typed value of the AI for Office policy goes back to the one that is saved', async () => {
     const tell = late();
@@ -315,4 +443,59 @@ it('alert delivery does not call the rule for everything else "inbox only" when 
   await open(PAGES.find((one) => /^alert delivery/.test(one.page))!);
   expect(await screen.findByTestId('routing-default-not-shown')).toHaveTextContent('Where these alerts go is shown only to people whose access is not limited to some sites.');
   expect(screen.getByTestId('routing-row-default')).not.toHaveTextContent('Inbox only');
+});
+
+it('alert delivery says "Unknown" for everything else while nobody knows whether the rule was kept back', async () => {
+  me = () => new Promise<Response>(() => {}); limited = true;
+  await open(PAGES.find((one) => /^alert delivery/.test(one.page))!);
+  expect(screen.getByTestId('routing-row-default')).toHaveTextContent('Send to: Unknown');
+  expect(screen.getByTestId('routing-row-default')).not.toHaveTextContent('Inbox only');
+});
+
+it('alert delivery says "Inbox only" to a person without the limit when there is no rule for everything else', async () => {
+  me = async () => reply({ siteRestricted: false }); limited = true;
+  await open(PAGES.find((one) => /^alert delivery/.test(one.page))!);
+  await waitFor(() => expect(screen.getByTestId('routing-row-default')).toHaveTextContent('Inbox only'));
+});
+
+describe('a person limited to some sites reads what they may not change', () => {
+  it('the steps and recipients of an escalation policy, from its row and with a way to close it', async () => {
+    me = limitedPerson; limited = true;
+    await open(PAGES.find((one) => /^alert delivery$/.test(one.page))!);
+    fireEvent.click(await screen.findByTestId('escalation-row-view'));
+    const form = await screen.findByRole('dialog', { name: 'View escalation policy' });
+    expect(within(form).getByTestId('escalation-name')).toHaveAttribute('readonly');
+    expect(within(form).getByTestId('escalation-step-0-delay')).toHaveValue(5);
+    expect(within(form).getByTestId('escalation-step-0-channel-ch-1')).toBeChecked();
+    fireEvent.click(within(form).getByTestId('escalation-policy-drawer-cancel'));
+    expect(screen.queryByTestId('escalation-policy-drawer')).toBeNull();
+  });
+
+  it('the text of a template, from its row and with a way to close it', async () => {
+    me = limitedPerson; limited = true;
+    await open(PAGES.find((one) => /templates$/.test(one.page))!);
+    fireEvent.click(rowAction(await tableRow('Month end'), 'View'));
+    const form = await screen.findByRole('dialog', { name: 'View template' });
+    for (const field of ['name', 'category', 'description', 'body']) expect(within(form).getByTestId(`ai-office-template-${field}`)).toHaveAttribute('readonly');
+    expect(within(form).getByTestId('ai-office-template-body')).toHaveValue('x');
+    expect(window.location.hash).toContain('template=t1');
+    fireEvent.click(within(form).getByTestId('ai-office-template-close'));
+    expect(screen.queryByRole('dialog')).toBeNull();
+    expect(window.location.hash).not.toContain('template=t1');
+  });
+
+  it('a link to a template that is not there says so', async () => {
+    me = limitedPerson; limited = true;
+    await open({ ...PAGES.find((one) => /templates$/.test(one.page))!, hash: '#templates&template=gone' });
+    expect(await screen.findByTestId('ai-office-template-link-failed')).toBeInTheDocument();
+  });
+
+  it('imports the values of custom fields: the step that creates fields is locked and says why', async () => {
+    me = limitedPerson; limited = true;
+    await open(PAGES.find((one) => one.page === 'custom fields')!);
+    fireEvent.click(screen.getByTestId('custom-field-import-rmm'));
+    expect(await screen.findByTestId('rmm-import-definitions-locked')).toHaveTextContent('Only people whose access is not limited to some sites can create fields here.');
+    fireEvent.click(screen.getByTestId('rmm-import-to-values'));
+    expect(await screen.findByTestId('cf-val-import-step')).toBeInTheDocument();
+  });
 });

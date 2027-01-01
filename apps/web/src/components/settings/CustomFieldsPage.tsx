@@ -13,7 +13,7 @@ import { EntityLink } from '../shared/EntityLink';
 import { ObjectList, type ListColumn, type ListSource } from '../shared/list';
 import type { ListQueryState, ObjectAction } from '../shared/list/types';
 import { usePermissions } from '@/lib/permissions';
-import { useSiteLimit } from '@/lib/siteLimit';
+import { useCloseWhenSiteLimited, useSiteLimit } from '@/lib/siteLimit';
 import { setDevicesDialogHash } from '../devices/devicesDialogHash';
 import { getJwtClaims } from '../../lib/authScope';
 import { useDefaultOwnerScope, type OwnerScope } from '../../hooks/useDefaultOwnerScope';
@@ -100,7 +100,8 @@ export default function CustomFieldsPage() {
   // attributable when several orgs' fields are listed together.
   const orgNameById = useMemo(() => new Map((organizations ?? []).map((o) => [o.id, o.name])), [organizations]);
   const { can } = usePermissions();
-  // What POST, PATCH and DELETE /custom-fields and both imports ask for.
+  // What POST, PATCH and DELETE /custom-fields and both imports ask for. The values of a
+  // field belong to a device, so importing them stays open to who is limited to some sites.
   const permitted = can('devices', 'write');
   // A field holds for the whole organization.
   const siteLimited = useSiteLimit() === 'limited' && permitted;
@@ -196,6 +197,8 @@ export default function CustomFieldsPage() {
     setSelectedField(null);
     resetForm();
   };
+
+  useCloseWhenSiteLimited(siteLimited, modalMode !== 'closed', handleCloseModal);
 
   // The form as it was opened, to tell whether closing it loses anything.
   const formState = JSON.stringify([formName, formFieldKey, formType, formRequired, formScriptWrite, formDefaultValue,
@@ -509,7 +512,7 @@ export default function CustomFieldsPage() {
       <PageHeader
         title={t('customFieldsPage.title')}
         description={t('customFieldsPage.description')}
-        actions={canWrite && (
+        actions={permitted && (
           <div className="flex flex-wrap items-center gap-2">
             <button
               type="button"
@@ -519,7 +522,7 @@ export default function CustomFieldsPage() {
             >
               {t('customFieldsPage.actions.importFromRmm')}
             </button>
-            <button
+            {canWrite && <button
               type="button"
               data-testid="custom-field-add"
               onClick={handleOpenCreate}
@@ -527,7 +530,7 @@ export default function CustomFieldsPage() {
             >
               <Plus className="h-4 w-4" />
               {t('customFieldsPage.actions.add')}
-            </button>
+            </button>}
           </div>
         )}
       />
@@ -967,7 +970,7 @@ export default function CustomFieldsPage() {
         {formError && <p role="alert" className="text-sm text-destructive">{formError}</p>}
       </ConfirmDialog>
 
-      {!siteLimited && showRmmImport && (
+      {showRmmImport && (
         <RmmCustomFieldImport
           organizationId={currentOrgId}
           onClose={() => {

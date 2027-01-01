@@ -11,7 +11,7 @@ import AddDnsIntegrationModal from './AddDnsIntegrationModal';
 import DnsCoverage from './DnsCoverage';
 import EditDnsRetentionModal from './EditDnsRetentionModal';
 import { usePermissions } from '@/lib/permissions';
-import { useSiteLimit } from '@/lib/siteLimit';
+import { useCloseWhenSiteLimited, useSiteLimit } from '@/lib/siteLimit';
 import { useHashParams } from '@/lib/useHashParams';
 import { scrollWithinNearest } from '@/lib/scrollWithin';
 import { ConfirmDialog } from '../shared/ConfirmDialog';
@@ -106,6 +106,11 @@ export default function DnsSecurityIntegrationsTab() {
   const [busyId, setBusyId] = useState<string | null>(null);
   const [showAddModal, setShowAddModal] = useState(false);
   const [retentionTarget, setRetentionTarget] = useState<Integration | null>(null);
+  useCloseWhenSiteLimited(siteLimited, showAddModal || retentionTarget !== null || deleteTarget !== null, () => {
+    setShowAddModal(false);
+    setRetentionTarget(null);
+    setDeleteTarget(null);
+  });
   // Integrations this tab asked to delete, by id → name, so their removal by
   // the background job can be announced. Rows deleted elsewhere drop silently.
   const deletesStartedHere = useRef(new Map<string, string>());

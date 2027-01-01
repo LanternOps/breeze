@@ -2,6 +2,7 @@ import { useEffect, useId, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import '@/lib/i18n';
 import { X } from 'lucide-react';
+import { useSiteLimit } from '../../lib/siteLimit';
 import { useHashState } from '../../lib/useHashState';
 import { UnsavedFormsContext, useUnsavedForms } from '../settings/unsavedForms';
 import { Dialog } from '../shared/Dialog';
@@ -40,6 +41,9 @@ export default function RmmCustomFieldImport({ organizationId, onClose }: Props)
   // The step is the Devices page's dialog token; the list's own hash keys stay beside it (#13862).
   const [step, setStep] = useHashState<WizardStep>('import-definitions', stepInHash);
   const [source, setSource] = useState<ImportSystem>('datto_rmm');
+
+  // A field holds for the whole organization; its values are those of a device.
+  const definitionsLocked = useSiteLimit() === 'limited';
 
   const titleId = useId();
 
@@ -116,7 +120,21 @@ export default function RmmCustomFieldImport({ organizationId, onClose }: Props)
                 ))}
               </select>
             </label>
-            <CustomFieldDefinitionImportStep
+            {definitionsLocked ? (
+              <>
+                <p data-testid="rmm-import-definitions-locked" className="rounded-md border bg-muted/30 px-3 py-2 text-sm">
+                  {t('rmmCustomFieldImport.definitionsLocked')}
+                </p>
+                <button
+                  type="button"
+                  data-testid="rmm-import-to-values"
+                  onClick={() => goToStep('import-values')}
+                  className="rounded-md bg-primary px-3 py-1.5 text-sm font-medium text-primary-foreground hover:opacity-90"
+                >
+                  {t('customFieldDefinitionImport.actions.skipToValues')}
+                </button>
+              </>
+            ) : <CustomFieldDefinitionImportStep
               source={source}
               organizationId={organizationId}
               onSkipToValues={() => goToStep('import-values')}
@@ -130,7 +148,7 @@ export default function RmmCustomFieldImport({ organizationId, onClose }: Props)
                   goToStep('import-values');
                 }
               }}
-            />
+            />}
           </div>
         )}
 

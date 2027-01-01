@@ -519,6 +519,8 @@
       "message": "\"{{name}}\" silinsin mi? Eklentinin şablon seçicisinden hemen kaybolur."
     },
     "editTemplate": "Şablonu düzenle",
+    "viewTemplate": "Şablonu görüntüle",
+    "linkFailed": "Bu bağlantıdaki şablon açılamadı. Şablon artık mevcut olmayabilir veya erişiminiz olmayabilir.",
     "categoryPlaceholder": "ör. finans",
     "promptBody": "Hızlı yanıt",
     "partnerWide": "Tüm kuruluşlar (iş ortağı çapında)",

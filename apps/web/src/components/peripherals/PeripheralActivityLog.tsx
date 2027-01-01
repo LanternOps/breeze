@@ -4,6 +4,7 @@ import { useTranslation } from "react-i18next";
 import { formatDateTime } from "@/lib/dateTimeFormat";
 import { fetchWithAuth } from "../../stores/auth";
 import { useOrgStore } from "../../stores/orgStore";
+import { useCloseWhenSiteLimited } from "../../lib/siteLimit";
 import { useHashParams } from "../../lib/useHashParams";
 import { useDeviceFacts } from "../incidents/useDeviceNames";
 import { useDeviceConnect } from "../remote/useDeviceConnect";
@@ -44,6 +45,7 @@ export default function PeripheralActivityLog() {
   // Allowing a blocked peripheral changes its policy, which asks for this permission.
   const { refused, siteLimited } = useMayChangePolicy();
   const [allowing, setAllowing] = useState<(BlockedPeripheral & { id: string }) | null>(null);
+  useCloseWhenSiteLimited(siteLimited, allowing !== null, () => setAllowing(null));
   const { register, leaveViewDialog } = useUnsavedForms({ view: "activity/", viewOf });
 
   // The page holds the filter: the period it chooses may be one that is not asked for.

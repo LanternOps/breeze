@@ -630,6 +630,7 @@
       "occurrenceLimit": "Eine Richtlinie darf höchstens 50 Benachrichtigungen senden.",
       "new": "Neue Eskalationsrichtlinie",
       "edit": "Eskalationsrichtlinie bearbeiten",
+      "view": "Eskalationsrichtlinie ansehen",
       "emptyTitle": "Noch keine Eskalationsrichtlinien",
       "emptyDescription": "Eine Richtlinie sendet Folgebenachrichtigungen, solange eine Warnung unbestätigt bleibt.",
       "steps": "Schritte",
