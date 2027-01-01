@@ -317,9 +317,9 @@ func TestRegisterSessionBackend_NilPanics(t *testing.T) {
 	RegisterSessionBackend(nil)
 }
 
-func TestWaylandBackendNotCompiledInW3(t *testing.T) {
-	if WaylandBackendCompiled {
-		t.Fatal("WaylandBackendCompiled must stay false until the Wayland backend ships with it")
+func TestWaylandBackendCompiled(t *testing.T) {
+	if !WaylandBackendCompiled {
+		t.Fatal("WaylandBackendCompiled must be true in the build that contains the Wayland backend")
 	}
 }
 

@@ -11,6 +11,8 @@ import (
 
 	"github.com/breeze-rmm/agent/internal/ipc"
 	"github.com/breeze-rmm/agent/internal/logging"
+	"github.com/breeze-rmm/agent/internal/remote/desktop"
+	"github.com/breeze-rmm/agent/internal/remote/desktop/wayland"
 	"github.com/breeze-rmm/agent/internal/userhelper"
 )
 
@@ -31,6 +33,9 @@ func runLinuxDesktopHelper() {
 		}
 		os.Exit(2)
 	}
+	// Register before connecting. The root agent never reaches this function
+	// (pinned by TestRootAgentNeverRegistersBackend).
+	desktop.RegisterSessionBackend(wayland.New())
 	runHelperProcessWith("desktop helper", desktopHelperRole(), desktopContext, ipc.HelperBinaryDesktopHelper, &env)
 }
 
