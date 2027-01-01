@@ -31,14 +31,14 @@ export function WindowDetails({ row, state }: { row: PolicyWindowResultFields & 
   const { t } = useTranslation("policies");
   if (state === "cancelled_too_late") {
     return (
-      <p className="mt-1 max-w-xs text-xs text-muted-foreground">
+      <p className="mt-1 min-w-56 max-w-xs text-xs text-muted-foreground">
         {t("software.deploymentProgress.policyWindow.alreadyHandedOver")}
       </p>
     );
   }
   const opening = state === "none" ? null : openingText(row);
   return (
-    <div className="mt-1 max-w-xs space-y-1 text-xs text-muted-foreground">
+    <div className="mt-1 min-w-56 max-w-xs space-y-1 text-xs text-muted-foreground">
       {opening && <p data-testid={`deployment-result-window-${row.id}`}>{opening}</p>}
       {state !== "starts" && row.waitUntil && (
         <p>{t("software.deploymentProgress.policyWindow.waitsUntil", { time: windowTime(row.waitUntil, null) })}</p>

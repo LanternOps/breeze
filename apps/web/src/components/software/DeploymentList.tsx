@@ -591,7 +591,7 @@ export default function DeploymentList({
                           </div>
                         </td>
                         <td className="px-4 py-3">
-                          <span className="rounded-full border px-2 py-1 text-xs font-medium text-muted-foreground">
+                          <span className="inline-block rounded-full border px-2 py-1 text-xs font-medium text-muted-foreground">
                             {scheduleTypeLabelKeys[item.scheduleType]
                               ? t(
                                   /* i18n-dynamic */ scheduleTypeLabelKeys[
