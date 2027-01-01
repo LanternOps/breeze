@@ -4,6 +4,7 @@ import '@/lib/i18n';
 import { Plus, Trash2, Settings, ChevronDown } from 'lucide-react';
 import { fetchWithAuth, useAuthStore } from '../../stores/auth';
 import { useOrgStore } from '../../stores/orgStore';
+import { useDialogReturnFocus } from '../../hooks/useDialogReturnFocus';
 import { useFleetOrgOwner } from '../../hooks/useFleetOrgOwner';
 import { ErrorState, LoadingState, StateRegion, loadErrorFromStatus, loadErrorFromThrown, type LoadError } from '../shared/states';
 import { FilterSelect } from '../shared/FilterSelect';
@@ -114,13 +115,17 @@ export default function CustomFieldsPage() {
   const canMutateField = (field: CustomField) =>
     canWrite && (field.orgId !== null || canManagePartnerWide);
 
+  // An older answer never replaces a newer one.
+  const readRef = useRef(0);
   const fetchFields = useCallback(async () => {
+    const read = ++readRef.current;
     try {
       setLoading(true);
       setError(null);
       // The server returns every field; search and type filter what is loaded.
       const response = await fetchWithAuth('/custom-fields');
       const data = await response.json().catch(() => null);
+      if (read !== readRef.current) return;
       if (!response.ok) {
         setError(loadErrorFromStatus(response.status, data));
         return;
@@ -128,9 +133,9 @@ export default function CustomFieldsPage() {
       setFields(asList(data));
       setLoaded(true);
     } catch (err) {
-      setError(loadErrorFromThrown(err));
+      if (read === readRef.current) setError(loadErrorFromThrown(err));
     } finally {
-      setLoading(false);
+      if (read === readRef.current) setLoading(false);
     }
   }, []);
 
@@ -409,8 +414,10 @@ export default function CustomFieldsPage() {
         successMessage: t('customFieldsPage.toasts.deleted'),
       });
 
-      await fetchFields();
+      // The question and the row go at once; the list is read behind them.
       handleCloseModal();
+      setFields((shown) => shown.filter((field) => field.id !== selectedField.id));
+      void fetchFields();
     } catch (err) {
       if (err instanceof ActionError && err.status === 401) return;
       if (!(err instanceof ActionError)) {
@@ -489,8 +496,11 @@ export default function CustomFieldsPage() {
     { id: 'delete', label: t('common:actions.delete'), confirm: 'destructive', visibleFor: canMutateField, appliesTo: () => true, run: on(handleOpenDelete), surfaces: ['row'] },
   ];
 
+  const asksDelete = modalMode === 'delete' && selectedField !== null;
+  const notePressed = useDialogReturnFocus(asksDelete, asksDelete);
+
   return (
-    <div className="space-y-6">
+    <div className="space-y-6" onClickCapture={notePressed}>
       <PageHeader
         title={t('customFieldsPage.title')}
         description={t('customFieldsPage.description')}
@@ -938,7 +948,7 @@ export default function CustomFieldsPage() {
       {discardDialog}
 
       <ConfirmDialog
-        open={modalMode === 'delete' && selectedField !== null}
+        open={asksDelete}
         onClose={() => { if (!submitting) handleCloseModal(); }}
         onConfirm={() => void handleDelete()}
         isLoading={submitting}

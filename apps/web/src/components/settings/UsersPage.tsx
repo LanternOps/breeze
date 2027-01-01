@@ -190,6 +190,7 @@ export default function UsersPage() {
   };
 
   const handleRemove = (user: User) => {
+    keepFocus();
     setSelectedUser(user);
     setModalMode('remove');
   };
@@ -219,8 +220,9 @@ export default function UsersPage() {
         onUnauthorized: handleSessionExpired,
       });
 
-      await fetchUsers(true);
+      // The server has answered: the question goes, and the list is read behind it.
       handleCloseModal();
+      void fetchUsers(true);
       showToast({ type: 'success', message: t('usersPage.toasts.mfaReset', { email: selectedUser.email }) });
     } catch (err) {
       // runAction toasted the failure; the confirmation modal stays open.
@@ -393,8 +395,10 @@ export default function UsersPage() {
         onUnauthorized: handleSessionExpired,
       });
 
-      await fetchUsers(true);
+      // The question and the row go at once; the list is read behind them.
       handleCloseModal();
+      setUsers(shown => shown.filter(user => user.id !== selectedUser.id));
+      void fetchUsers(true);
     } catch (err) {
       // The page `error` banner renders behind the remove modal's z-50 scrim
       // (#3531): runAction toasts instead, and the modal stays open to retry.

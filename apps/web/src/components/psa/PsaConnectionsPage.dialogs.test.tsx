@@ -330,18 +330,17 @@ describe('PsaConnectionsPage form opened while the former action still runs', ()
     expect(await screen.findByDisplayValue('Second')).toBeInTheDocument();
   });
 
-  it('opens after the deletion of the former one, whose question stays until that has finished', async () => {
+  it('opens after the deletion of the former one, whose question does not wait for the list', async () => {
     const page = await start();
     await page.user.click(psaRowAction(await psaRow('Primary'), 'Delete')!);
     page.state.holdList = true;
     await page.user.click(await screen.findByRole('button', { name: 'Delete connection' }));
     await waitFor(() => expect(page.waiting).toHaveLength(1));
-    await page.user.keyboard('{Escape}');
-    expect(screen.getByRole('dialog')).toBeInTheDocument();
+    expect(screen.queryByRole('dialog')).toBeNull();
+    expect(screen.queryByText('Primary')).toBeNull();
+    await page.edit(0);
     page.state.holdList = false;
     await act(async () => { page.waiting.forEach((answer) => answer()); });
-    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
-    await page.edit(1);
     expect(await screen.findByDisplayValue('Second')).toBeInTheDocument();
   });
 

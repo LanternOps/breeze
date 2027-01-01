@@ -53,6 +53,7 @@ import { GroupExecutionNotice } from "../filters/GroupExecutionNotice";
 import { useGroupExecutionVerdicts } from "@/lib/groupExecutionVerdicts";
 import { usePermissions } from "@/lib/permissions";
 import { useOrgStore } from "@/stores/orgStore";
+import { useDialogReturnFocus } from "@/hooks/useDialogReturnFocus";
 import { useScopeChange } from "@/hooks/useScopeChange";
 
 type OSType = "windows" | "macos" | "linux";
@@ -331,7 +332,10 @@ export default function DeviceGroupsPage() {
   }, [devices]);
 
 
+  // An older answer never replaces a newer one.
+  const groupsRead = useRef(0);
   const fetchGroups = useCallback(async () => {
+    const read = ++groupsRead.current;
     try {
       setLoading(true);
       setError(undefined);
@@ -346,10 +350,10 @@ export default function DeviceGroupsPage() {
       }
       const data = await response.json();
       const nextGroups = asList<DeviceGroup>(data, "groups").map(normalizeGroup);
-      setGroups(nextGroups);
+      if (read === groupsRead.current) setGroups(nextGroups);
       return nextGroups;
     } catch (err) {
-      setError(
+      if (read === groupsRead.current) setError(
         err instanceof Error
           ? err.message
           : t("deviceGroupsPage.failedToFetchDeviceGroups"),
@@ -362,14 +366,16 @@ export default function DeviceGroupsPage() {
   // A re-read that keeps the list on screen (no loading state): after a
   // Refresh finishes, or a save that wrote part of its change.
   const reloadGroupsQuietly = useCallback(async () => {
+    const read = ++groupsRead.current;
     try {
       const response = await fetchWithAuth("/device-groups?includeMemberships=true&ownerScope=all");
-      if (!response.ok) return false;
-      setGroups(asList<DeviceGroup>(await response.json(), "groups").map(normalizeGroup));
+      if (!response.ok) return read !== groupsRead.current;
+      const nextGroups = asList<DeviceGroup>(await response.json(), "groups").map(normalizeGroup);
+      if (read === groupsRead.current) setGroups(nextGroups);
       return true;
     } catch {
       // The list on screen stays; the next full load shows any error.
-      return false;
+      return read !== groupsRead.current;
     }
   }, []);
   const { refresh: refreshGroup, watch: watchGroup, refreshingIds, retryAfterSeconds, refreshOutcomes } = useGroupRefresh(() => void reloadGroupsQuietly());
@@ -531,8 +537,15 @@ export default function DeviceGroupsPage() {
    */
   const reassignTargets = selectedGroup ? otherStaticGroups(selectedGroup, groups) : [];
 
+  const asksDelete = modalMode === "delete" && selectedGroup !== null;
+  const notePressed = useDialogReturnFocus(asksDelete, asksDelete);
+  /** The group of the open question; none once the organization at the top changed. */
+  const askedGroup = useRef<DeviceGroup | null>(null);
+  askedGroup.current = asksDelete ? selectedGroup : null;
+
   const handleConfirmDelete = async () => {
     if (!selectedGroup) return;
+    const stillAsked = () => askedGroup.current === selectedGroup;
     const target = reassignTargets.find((group) => group.id === deleteReassignGroupId);
     setSubmitting(true);
     setFormError(undefined);
@@ -544,7 +557,9 @@ export default function DeviceGroupsPage() {
       if (target) {
         const added = await addDevicesToGroup({ ...selectedGroup, deviceCount: getGroupDeviceCount(selectedGroup) }, target);
         if (added.status === "stopped") {
-          setFormError(added.message);
+          // The question is another organization's by now: the reason is told apart from it.
+          if (stillAsked()) setFormError(added.message);
+          else if (added.message) showToast({ type: "error", message: added.message });
           if (added.changed) void reloadGroupsQuietly();
           return;
         }
@@ -586,12 +601,17 @@ export default function DeviceGroupsPage() {
         },
       });
 
-      await fetchGroups();
-      handleCloseModal();
+      // The question and the group go at once; the list is read behind them.
+      if (stillAsked()) handleCloseModal();
+      setGroups((shown) => shown.filter((group) => group.id !== selectedGroup.id));
+      const unread = t("deviceGroupsPage.failedToFetchDeviceGroups");
+      void reloadGroupsQuietly().then((read) => {
+        setError((shown) => (!read ? unread : shown === unread ? undefined : shown));
+      });
     } catch (err) {
       if (unknown) {
         showToast({ type: "warning", message: t("deviceGroupsPage.deleteNotKnown", { name: selectedGroup.name }) });
-        handleCloseModal();
+        if (stillAsked()) handleCloseModal();
         void reloadGroupsQuietly();
         return;
       }
@@ -600,7 +620,7 @@ export default function DeviceGroupsPage() {
       // ActionErrors, and the dialog keeps the reason beside the confirm.
       if (err instanceof ActionError && err.status === 401) return;
       const reason = err instanceof Error ? err.message : t("deviceGroupsPage.failedToDeleteGroup");
-      setFormError(target && reassigned > 0
+      if (stillAsked()) setFormError(target && reassigned > 0
         ? t("deviceGroupsPage.reassign.addedNotDeleted", { name: selectedGroup.name, target: target.name, reason: withoutFullStop(reason) })
         : reason);
     } finally {
@@ -756,7 +776,7 @@ export default function DeviceGroupsPage() {
   }
 
   return (
-    <div className="space-y-6">
+    <div className="space-y-6" onClickCapture={notePressed}>
       <PageHeader
         title={t("deviceGroupsPage.deviceGroups2")}
         description={t("deviceGroupsPage.organizeDevicesIntoStaticAndDynamic")}

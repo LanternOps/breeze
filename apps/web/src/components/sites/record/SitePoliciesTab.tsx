@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { AlertTriangle, Plus } from 'lucide-react';
 import { cn } from '@/lib/utils';
@@ -15,6 +15,7 @@ import { ObjectList, type ListColumn, type ObjectAction } from '@/components/sha
 import { ErrorState, StateRegion, loadErrorFromThrown, type LoadError } from '@/components/shared/states';
 import { useStableT } from '@/lib/i18n/useStableT';
 import SiteAppliedPoliciesList from './SiteAppliedPoliciesList';
+import { useDialogReturnFocus } from '@/hooks/useDialogReturnFocus';
 
 type PolicyAssignment = {
   assignment: {
@@ -67,22 +68,31 @@ export default function SitePoliciesTab({ site }: { site: { id: string; orgId: s
   const [removing, setRemoving] = useState<PolicyAssignment | null>(null);
   const [removeBusy, setRemoveBusy] = useState(false);
 
+  // An older answer, or one for another site, never replaces a newer one.
+  const readRef = useRef(0);
+  const shownSiteId = useRef(siteId);
+  shownSiteId.current = siteId;
   const fetchAssignments = useCallback(async () => {
+    if (siteId !== shownSiteId.current) return;
+    const read = ++readRef.current;
     try {
       setAssignmentsError(undefined);
       const res = await fetchWithAuth(`/configuration-policies/assignments/target?level=site&targetId=${siteId}`);
+      if (read !== readRef.current) return;
       if (!res.ok) {
         console.error('Failed to fetch policy assignments:', res.status);
         setAssignmentsError(stableT('siteDetailPage.errors.loadAssignments'));
         return;
       }
       const data = await res.json();
+      if (read !== readRef.current) return;
       setAssignments(Array.isArray(data.data) ? data.data : []);
     } catch (err) {
+      if (read !== readRef.current) return;
       console.error('Failed to fetch policy assignments:', err);
       setAssignmentsError(stableT('siteDetailPage.errors.loadAssignments'));
     } finally {
-      setLoaded(true);
+      if (read === readRef.current) setLoaded(true);
     }
   }, [siteId, stableT]);
 
@@ -161,12 +171,14 @@ export default function SitePoliciesTab({ site }: { site: { id: string; orgId: s
         errorFallback: t('siteDetailPage.errors.removeAssignment'),
         successMessage: t('siteDetailPage.policies.removedToast', { policy: a.policyName }),
       });
-      await fetchAssignments();
+      // The question and the row go at once; the list is read behind them.
+      setRemoving((open) => (open === a ? null : open));
+      setAssignments((shown) => shown.filter((row) => row.assignment.id !== a.assignment.id));
+      void fetchAssignments();
     } catch (err) {
       reportError(err);
     } finally {
       setRemoveBusy(false);
-      setRemoving(null);
     }
   };
 
@@ -237,8 +249,10 @@ export default function SitePoliciesTab({ site }: { site: { id: string; orgId: s
   );
   const allPoliciesHref = orgPolicies(site.orgId);
 
+  const notePressed = useDialogReturnFocus(removing !== null, removing !== null);
+
   return (
-    <div className="space-y-6">
+    <div className="space-y-6" onClickCapture={notePressed}>
       {error && (
         <div className="rounded-md border border-destructive/40 bg-destructive/10 px-3 py-2 text-sm text-destructive">
           {error}
