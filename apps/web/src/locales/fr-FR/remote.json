@@ -817,6 +817,7 @@
       "started": "Démarré"
     },
     "filters": {
+      "allStatuses": "Tous les statuts",
       "allTime": "Tous les temps",
       "allTypes": "Tous types",
       "allUsers": "Tous les utilisateurs",
@@ -891,6 +892,7 @@
     "unknownUser": "Utilisateur inconnu",
     "detailsTitle": "Détails de la session",
     "errors": {
+      "openLinked": "Impossible d'ouvrir cette session. Elle ne figure peut-être pas dans votre historique.",
       "exportFetch": "Impossible de récupérer les sessions pour l'exportation"
     },
     "fields": {

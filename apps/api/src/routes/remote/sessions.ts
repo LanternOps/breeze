@@ -568,6 +568,12 @@ const sessionHistoryQuerySchema = sessionHistorySchema.extend({
   endDate: readableDate,
   /** Part of the device's hostname or display name. */
   search: z.string().trim().max(200).optional(),
+  /** One session, for a link that opens it. */
+  sessionId: z.string().guid().optional(),
+  status: z.enum(['disconnected', 'failed']).optional(),
+  /** Without it the newest session comes first. */
+  sort: z.enum(['started', 'duration', 'device']).optional(),
+  dir: z.enum(['asc', 'desc']).default('desc'),
 });
 
 /** The VNC part of a desktop session; `endedAtMs` is null while it is open. */
@@ -670,9 +676,13 @@ sessionRoutes.get(
       conditions.push(or(ilike(devices.hostname, pattern), ilike(devices.displayName, pattern))!);
     }
 
+    if (query.sessionId) {
+      conditions.push(eq(remoteSessions.id, query.sessionId));
+    }
+
     // Only include completed sessions in history
     conditions.push(
-      inArray(remoteSessions.status, ['disconnected', 'failed'])
+      inArray(remoteSessions.status, query.status ? [query.status] : ['disconnected', 'failed'])
     );
 
     const whereCondition = conditions.length > 0 ? and(...conditions) : undefined;
@@ -707,11 +717,25 @@ sessionRoutes.get(
     const avgDurationSeconds = Number(countResult[0]?.avgDuration ?? 0);
     const totalBytes = countResult[0]?.totalBytes ?? null;
 
+    // What each column shows. The newest-first order after it keeps the pages stable.
+    const sortValue = query.sort && {
+      started: sql`COALESCE(${remoteSessions.startedAt}, ${remoteSessions.createdAt})`,
+      duration: wholeDuration,
+      device: sql`lower(COALESCE(NULLIF(${devices.displayName}, ''), ${devices.hostname}))`,
+    }[query.sort];
+    const order = [
+      ...(sortValue ? [query.dir === 'asc' ? sql`${sortValue} ASC NULLS LAST` : sql`${sortValue} DESC NULLS LAST`] : []),
+      desc(remoteSessions.createdAt),
+      desc(remoteSessions.id),
+    ];
+
     // Get sessions with device and user info
     const sessionsList = await db
       .select({
         id: remoteSessions.id,
         deviceId: remoteSessions.deviceId,
+        orgId: devices.orgId,
+        orgName: sql<string | null>`(SELECT ${organizations.name} FROM ${organizations} WHERE ${organizations.id} = ${devices.orgId})`,
         userId: remoteSessions.userId,
         type: remoteSessions.type,
         status: remoteSessions.status,
@@ -742,7 +766,7 @@ sessionRoutes.get(
       .innerJoin(devices, eq(remoteSessions.deviceId, devices.id))
       .leftJoin(users, eq(remoteSessions.userId, users.id))
       .where(whereCondition)
-      .orderBy(desc(remoteSessions.createdAt), desc(remoteSessions.id))
+      .orderBy(...order)
       .limit(limit)
       .offset(offset);
 
@@ -769,7 +793,9 @@ sessionRoutes.get(
         device: {
           hostname: s.deviceHostname,
           displayName: s.deviceDisplayName,
-          osType: s.deviceOsType
+          osType: s.deviceOsType,
+          orgId: s.orgId,
+          orgName: s.orgName ?? null
         },
         user: {
           name: s.userName,

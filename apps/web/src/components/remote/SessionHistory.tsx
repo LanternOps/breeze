@@ -10,6 +10,7 @@ import {
 } from 'lucide-react';
 import { cn } from '@/lib/utils';
 import { FilterSelect } from '../shared/FilterSelect';
+import { SortableTh } from '../shared/SortableTh';
 import { DeviceCell, ListPager } from '../shared/list';
 import { RowActions } from '../shared/list/RowActions';
 import {
@@ -60,6 +61,9 @@ export type RemoteSession = {
   /** The device's display name; null when it has none (the cell then shows the hostname). */
   deviceDisplayName: string | null;
   deviceOsType: string;
+  /** The device's organization. */
+  orgId?: string | null;
+  orgName?: string | null;
   userId: string;
   userName: string;
   userEmail: string;
@@ -95,7 +99,7 @@ export type RemoteSessionApi = Omit<
   userEmail?: string;
   bytesTransferred?: number | null;
   terminationPhase?: SessionTerminationPhase | null;
-  device?: { hostname?: string; displayName?: string | null; osType?: string };
+  device?: { hostname?: string; displayName?: string | null; osType?: string; orgId?: string | null; orgName?: string | null };
   user?: { name?: string; email?: string };
 };
 
@@ -193,20 +197,24 @@ type SessionStats = {
   totalBytesTransferred?: number | null;
 };
 
-type SessionFilters = { type: string; userId: string; date: string; search: string };
+type SessionFilters = { type: string; status: string; userId: string; date: string; search: string };
+type SessionSort = { key: 'started' | 'duration' | 'device'; dir: 'asc' | 'desc' };
 
 /** The longest search the route takes. */
 const SEARCH_MAX = 200;
-const NO_FILTERS: SessionFilters = { type: 'all', userId: 'all', date: 'all', search: '' };
+const NO_FILTERS: SessionFilters = { type: 'all', status: 'all', userId: 'all', date: 'all', search: '' };
 const SEARCH_DELAY_MS = 300;
 const useIsomorphicLayoutEffect = typeof window === 'undefined' ? useEffect : useLayoutEffect;
 
-type HistoryView = { filters: SessionFilters; page: number; pageSize: ListPageSize };
-const DEFAULT_VIEW: HistoryView = { filters: NO_FILTERS, page: 1, pageSize: 25 };
+type HistoryView = { filters: SessionFilters; sort: SessionSort | null; page: number; pageSize: ListPageSize };
+const DEFAULT_VIEW: HistoryView = { filters: NO_FILTERS, sort: null, page: 1, pageSize: 25 };
+const SORT_KEYS: readonly string[] = ['started', 'duration', 'device'] satisfies SessionSort['key'][];
+/** The statuses an ended session can have. */
+const ENDED_STATUSES = ['disconnected', 'failed'];
 const DATE_RANGES = ['today', 'yesterday', 'week', 'month'];
 const USER_ID = /^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i;
 
-/** `#q=…&page=…&type=…&user=…&date=…`; what no filter has is left out. */
+/** `#q=…&sort=…&page=…&type=…&status=…&user=…&date=…`; what no filter has is left out. */
 function parseHistoryHash(hash: string): HistoryView {
   const list = parseListHash(hash);
   const { params } = parseHashGrammar(hash, []);
@@ -217,29 +225,32 @@ function parseHistoryHash(hash: string): HistoryView {
   return {
     filters: {
       type: chosen('type', (value) => Object.hasOwn(sessionTypeConfig, value)),
+      status: chosen('status', (value) => ENDED_STATUSES.includes(value)),
       userId: chosen('user', (value) => USER_ID.test(value)),
       date: chosen('date', (value) => DATE_RANGES.includes(value)),
       search: list.search.slice(0, SEARCH_MAX).trim(),
     },
+    sort: list.sort && SORT_KEYS.includes(list.sort.key) ? (list.sort as SessionSort) : null,
     page: list.page,
     pageSize: list.pageSize ?? DEFAULT_VIEW.pageSize,
   };
 }
 
-function writeHistoryHash({ filters: { type, userId, date, search }, page, pageSize }: HistoryView): void {
+function writeHistoryHash({ filters: { type, status, userId, date, search }, sort, page, pageSize }: HistoryView): void {
   const current = window.location.hash;
   const list = writeListHash(current, {
-    ...parseListHash(current), search, page, pageSize: pageSize === DEFAULT_VIEW.pageSize ? null : pageSize,
+    ...parseListHash(current), search, sort, page, pageSize: pageSize === DEFAULT_VIEW.pageSize ? null : pageSize,
   });
   const own = (value: string) => (value === 'all' ? null : [value]);
-  const next = writeHashKeys(list, { type: own(type), user: own(userId), date: own(date) }, []);
+  const next = writeHashKeys(list, { type: own(type), status: own(status), user: own(userId), date: own(date) }, []);
   if (next !== current) replaceUrl(window.location.pathname + window.location.search + next);
 }
 
 /** The filters as the server takes them: every filter covers all sessions, not the rows on the page. */
-function filterQuery({ type, userId, date, search }: SessionFilters): URLSearchParams {
+function filterQuery({ type, status, userId, date, search }: SessionFilters): URLSearchParams {
   const params = new URLSearchParams();
   if (type !== 'all') params.set('type', type);
+  if (status !== 'all') params.set('status', status);
   if (userId !== 'all') params.set('userId', userId);
   if (search) params.set('search', search);
   if (date === 'today') params.set('startDate', localMidnight().toISOString());
@@ -261,6 +272,8 @@ export function normalizeRemoteSession(session: RemoteSessionApi): RemoteSession
     deviceHostname: session.deviceHostname ?? session.device?.hostname ?? FALLBACK_LABEL,
     deviceDisplayName: session.deviceDisplayName ?? session.device?.displayName ?? null,
     deviceOsType: session.deviceOsType ?? session.device?.osType ?? FALLBACK_LABEL,
+    orgId: session.orgId ?? session.device?.orgId ?? null,
+    orgName: session.orgName ?? session.device?.orgName ?? null,
     userId: session.userId,
     userName: session.userName ?? session.user?.name ?? FALLBACK_LABEL,
     userEmail: session.userEmail ?? session.user?.email ?? FALLBACK_LABEL,
@@ -293,12 +306,12 @@ export default function SessionHistory({ onViewDetails, onExport, exporting = fa
 
   // Filters and page live in the address, so that a reload or a link shows the same list.
   const shown = useRef(DEFAULT_VIEW);
-  const [{ filters, page, pageSize }, setView] = useHashState<HistoryView>(DEFAULT_VIEW, (hash) => {
+  const [{ filters, sort, page, pageSize }, setView] = useHashState<HistoryView>(DEFAULT_VIEW, (hash) => {
     // The same view stays the same object, so that it is not asked for again.
     const next = parseHistoryHash(hash);
     return JSON.stringify(next) === JSON.stringify(shown.current) ? shown.current : next;
   });
-  shown.current = { filters, page, pageSize };
+  shown.current = { filters, sort, page, pageSize };
   const [searchText, setSearchText] = useState('');
   // The first request waits until the address was read.
   const [ready, setReady] = useState(false);
@@ -325,17 +338,23 @@ export default function SessionHistory({ onViewDetails, onExport, exporting = fa
     setTotals(null);
     setUsers(new Map());
     // The first organization of a visit is the one the address was opened for: its page and user stay.
-    if (listOrgId) setView({ filters: { ...filters, userId: 'all' }, page: 1, pageSize });
+    if (listOrgId) setView({ filters: { ...filters, userId: 'all' }, sort, page: 1, pageSize });
   }
   useIsomorphicLayoutEffect(() => {
     if (ready) writeHistoryHash(shown.current);
   }, [listOrgId]);
 
   const changeView = (change: Partial<HistoryView>) => {
-    const next = { filters, page: 1, pageSize, ...change };
+    const next = { filters, sort, page: 1, pageSize, ...change };
     writeHistoryHash(next);
     setView(next);
   };
+  // The text column starts at A, the others with the largest or newest.
+  const changeSort = (key: SessionSort['key']) => changeView({
+    sort: sort?.key === key
+      ? { key, dir: sort.dir === 'asc' ? 'desc' : 'asc' }
+      : { key, dir: key === 'device' ? 'asc' : 'desc' },
+  });
   const changeFilters = (change: Partial<SessionFilters>) => changeView({ filters: { ...filters, ...change } });
 
   useEffect(() => {
@@ -344,7 +363,7 @@ export default function SessionHistory({ onViewDetails, onExport, exporting = fa
     const timer = setTimeout(() => changeFilters({ search }), SEARCH_DELAY_MS);
     return () => clearTimeout(timer);
   // `filters` holds everything `changeFilters` reads that can change meanwhile
-  }, [searchText, filters, pageSize]);
+  }, [searchText, filters, sort, pageSize]);
 
   useEffect(() => {
     if (!ready) return;
@@ -357,6 +376,10 @@ export default function SessionHistory({ onViewDetails, onExport, exporting = fa
       const params = filterQuery(filters);
       params.set('limit', String(pageSize));
       params.set('page', String(page));
+      if (sort) {
+        params.set('sort', sort.key);
+        params.set('dir', sort.dir);
+      }
       const response = await fetchWithAuth(`/remote/sessions/history?${params.toString()}`);
       const body = await response.json().catch(() => null);
       if (!response.ok) throw loadErrorFromStatus(response.status, body);
@@ -384,7 +407,15 @@ export default function SessionHistory({ onViewDetails, onExport, exporting = fa
     return () => {
       requestRef.current += 1;
     };
-  }, [ready, filters, page, pageSize, reload, listOrgId]);
+  }, [ready, filters, sort, page, pageSize, reload, listOrgId]);
+
+  const sorting = {
+    activeSort: sort?.key ?? null,
+    direction: sort?.dir ?? 'desc',
+    onSort: changeSort,
+    namespace: 'common',
+    className: 'px-4 font-semibold',
+  } as const;
 
   const stats = totals?.for === filters ? totals.stats : null;
   const total = totals?.for === filters ? totals.total : null;
@@ -482,6 +513,20 @@ export default function SessionHistory({ onViewDetails, onExport, exporting = fa
             <option value="file_transfer">{t('sessionHistory.types.fileTransfer')}</option>
           </FilterSelect>
 
+          <FilterSelect
+            label={t('common:labels.status')}
+            value={filters.status}
+            onChange={event => changeFilters({ status: event.target.value })}
+            className="h-10"
+          >
+            <option value="all">{t('sessionHistory.filters.allStatuses')}</option>
+            {ENDED_STATUSES.map((status) => (
+              <option key={status} value={status}>
+                {t(/* i18n-dynamic */ sessionStatusConfig[status as SessionStatus].labelKey)}
+              </option>
+            ))}
+          </FilterSelect>
+
           {ofAllUsers && (users.size > 1 || filters.userId !== 'all') && (
           <FilterSelect
             label={t('sessionHistory.filters.userFilterLabel')}
@@ -543,10 +588,10 @@ export default function SessionHistory({ onViewDetails, onExport, exporting = fa
           <thead className="bg-muted/40">
             <tr className="text-left text-xs font-semibold uppercase tracking-wide text-muted-foreground">
               <th className="px-4 py-3">{t('common:labels.type')}</th>
-              <th className="px-4 py-3">{t('common:labels.device')}</th>
+              <SortableTh sortKey="device" label={t('common:labels.device')} {...sorting} />
               <th className="px-4 py-3">{t('common:labels.user')}</th>
-              <th className="px-4 py-3">{t('sessionHistory.columns.started')}</th>
-              <th className="px-4 py-3">{t('sessionHistory.columns.duration')}</th>
+              <SortableTh sortKey="started" label={t('sessionHistory.columns.started')} {...sorting} />
+              <SortableTh sortKey="duration" label={t('sessionHistory.columns.duration')} {...sorting} />
               <th className="px-4 py-3">{t('sessionHistory.columns.data')}</th>
               <th className="px-4 py-3">{t('common:labels.status')}</th>
               <th className="px-4 py-3 text-right">{t('common:labels.actions')}</th>
@@ -580,7 +625,7 @@ export default function SessionHistory({ onViewDetails, onExport, exporting = fa
                     </td>
                     <td className="px-4 py-3">
                       <div>
-                        <DeviceCell device={{ id: session.deviceId, name: deviceDisplayLabel(session.deviceDisplayName, session.deviceHostname, session.deviceId), hostname: session.deviceHostname }} showOrg={false} />
+                        <DeviceCell device={{ id: session.deviceId, name: deviceDisplayLabel(session.deviceDisplayName, session.deviceHostname, session.deviceId), hostname: session.deviceHostname, orgId: session.orgId, orgName: session.orgName }} />
                         <p className="text-xs text-muted-foreground capitalize">{session.deviceOsType}</p>
                       </div>
                     </td>

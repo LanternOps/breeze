@@ -817,6 +817,7 @@
       "started": "Iniciado"
     },
     "filters": {
+      "allStatuses": "Todos los estados",
       "allTime": "Todo el tiempo",
       "allTypes": "Todos los tipos",
       "allUsers": "Todos los usuarios",
@@ -891,6 +892,7 @@
     "unknownUser": "Usuario desconocido",
     "detailsTitle": "Detalles de la sesión",
     "errors": {
+      "openLinked": "No se pudo abrir esta sesión. Es posible que no esté en su historial.",
       "exportFetch": "No se pudieron obtener las sesiones para exportar"
     },
     "fields": {

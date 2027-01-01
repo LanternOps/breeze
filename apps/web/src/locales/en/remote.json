@@ -817,6 +817,7 @@
       "started": "Started"
     },
     "filters": {
+      "allStatuses": "All Statuses",
       "allTime": "All Time",
       "allTypes": "All Types",
       "allUsers": "All Users",
@@ -891,6 +892,7 @@
     "unknownUser": "Unknown user",
     "detailsTitle": "Session details",
     "errors": {
+      "openLinked": "This session could not be opened. It may not be in your history.",
       "exportFetch": "Failed to fetch sessions for export"
     },
     "fields": {

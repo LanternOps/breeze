@@ -1,9 +1,12 @@
-import { useState, useCallback, useId } from 'react';
+import { useState, useCallback, useEffect, useId } from 'react';
 import { Dialog } from '../shared/Dialog';
 import { History, X } from 'lucide-react';
 import SessionHistory, { normalizeRemoteSession, sessionStatusConfig, sessionTypeConfig, type RemoteSession, type RemoteSessionApi } from './SessionHistory';
 import { fetchWithAuth } from '@/stores/auth';
 import { navigateTo } from '@/lib/navigation';
+import { parseHashGrammar, writeHashKeys } from '@/lib/hashParams';
+import { replaceUrl } from '@/lib/replaceUrl';
+import { useHashState } from '@/lib/useHashState';
 import { getSafeHttpHref } from '@/lib/safeHref';
 import { formatDateTime as formatUserDateTime } from '@/lib/dateTimeFormat';
 import { formatNumber } from '@/lib/i18n/format';
@@ -39,6 +42,12 @@ function RecordingSection({ href }: { href: string }) {
       </div>
     </FeatureGate>
   );
+}
+
+/** The open session in the address, beside the keys of the list. */
+function writeOpenSession(id: string | null): void {
+  const hash = writeHashKeys(window.location.hash, { session: id ? [id] : null }, []);
+  replaceUrl(window.location.pathname + window.location.search + hash);
 }
 
 const EXPORT_PAGE_SIZE = 100;
@@ -82,11 +91,40 @@ export default function SessionHistoryPage() {
   const { t } = useTranslation('remote');
   const detailsHeadingId = useId();
   const [exporting, setExporting] = useState(false);
-  const [selectedSession, setSelectedSession] = useState<RemoteSession | null>(null);
+  const [openId, setOpenId] = useHashState<string | null>(null, (hash) => parseHashGrammar(hash, []).params.session?.[0] ?? null);
+  const [session, setSession] = useState<RemoteSession | null>(null);
+  const selectedSession = session?.id === openId ? session : null;
 
-  const handleViewDetails = useCallback((session: RemoteSession) => {
-    setSelectedSession(session);
-  }, []);
+  const handleViewDetails = useCallback((next: RemoteSession) => {
+    setSession(next);
+    setOpenId(next.id);
+    writeOpenSession(next.id);
+  }, [setOpenId]);
+  const closeDetails = useCallback(() => {
+    setOpenId(null);
+    writeOpenSession(null);
+  }, [setOpenId]);
+
+  // A link names a session that need not be on the page of the list it opens.
+  const missing = openId !== null && session?.id !== openId;
+  useEffect(() => {
+    if (!missing) return;
+    let current = true;
+    const load = async () => {
+      const response = await fetchWithAuth(`/remote/sessions/history?${new URLSearchParams({ sessionId: openId! })}`);
+      const body = await readBody<{ data?: RemoteSessionApi[] }>(response);
+      if (!current) return;
+      if (!body.data?.[0]) throw new Error('the session is not in the history');
+      setSession(normalizeRemoteSession(body.data[0]));
+    };
+    load().catch((error: unknown) => {
+      if (!current || !loadErrorFromThrown(error)) return; // the session ended: the auth redirect handles it
+      console.error('Opening the linked session failed:', error);
+      showToast({ type: 'error', message: t('sessionHistoryPage.errors.openLinked') });
+      closeDetails();
+    });
+    return () => { current = false; };
+  }, [missing, openId, closeDetails, t]);
 
   const handleExport = useCallback(async (query: URLSearchParams) => {
     setExporting(true);
@@ -188,7 +226,7 @@ export default function SessionHistoryPage() {
       {selectedSession && (
         <Dialog
           open
-          onClose={() => setSelectedSession(null)}
+          onClose={() => closeDetails()}
           title={t('sessionHistoryPage.detailsTitle')}
           labelledBy={detailsHeadingId}
           maxWidth="2xl"
@@ -198,7 +236,7 @@ export default function SessionHistoryPage() {
               <h3 id={detailsHeadingId} className="text-lg font-semibold">{t('sessionHistoryPage.detailsTitle')}</h3>
               <button
                 type="button"
-                onClick={() => setSelectedSession(null)}
+                onClick={() => closeDetails()}
                 aria-label={t('common:actions.close')}
                 className="flex h-8 w-8 items-center justify-center rounded-md hover:bg-muted"
               >
@@ -267,6 +305,12 @@ export default function SessionHistoryPage() {
                       <EntityLink kind="device" id={selectedSession.deviceId} name={selectedSession.deviceHostname} />
                     </dd>
                   </div>
+                  {selectedSession.orgId && selectedSession.orgName && (
+                    <div>
+                      <dt className="text-sm text-muted-foreground">{t('common:labels.organization')}</dt>
+                      <dd className="text-sm"><EntityLink kind="org" id={selectedSession.orgId} name={selectedSession.orgName} /></dd>
+                    </div>
+                  )}
                   <div>
                     <dt className="text-sm text-muted-foreground">{t('sessionHistoryPage.fields.os')}</dt>
                     <dd className="text-sm capitalize">{selectedSession.deviceOsType}</dd>
@@ -341,7 +385,7 @@ export default function SessionHistoryPage() {
               </button>
               <button
                 type="button"
-                onClick={() => setSelectedSession(null)}
+                onClick={() => closeDetails()}
                 className="rounded-md bg-primary px-4 py-2 text-sm font-medium text-primary-foreground hover:opacity-90"
               >
                 {t('common:actions.close')}

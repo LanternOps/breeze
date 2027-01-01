@@ -817,6 +817,7 @@
       "started": "Başlatıldı"
     },
     "filters": {
+      "allStatuses": "Tüm Durumlar",
       "allTime": "Tüm Zamanlar",
       "allTypes": "Tüm Türler",
       "allUsers": "Tüm Kullanıcılar",
@@ -891,6 +892,7 @@
     "unknownUser": "Bilinmeyen kullanıcı",
     "detailsTitle": "Oturum ayrıntıları",
     "errors": {
+      "openLinked": "Bu oturum açılamadı. Geçmişinizde bulunmuyor olabilir.",
       "exportFetch": "Dışa aktarma için oturumlar alınamadı"
     },
     "fields": {

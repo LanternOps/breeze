@@ -40,12 +40,12 @@ async function seed() {
     getTestDb().insert(tunnelSessions).values({
       ...owner, type: 'vnc', status: 'disconnected', targetHost: '127.0.0.1', targetPort: 5900, remoteSessionId, ...values,
     });
-  const history = async () => {
-    const response = await client.get('/remote/sessions/history');
+  const history = async (query = '') => {
+    const response = await client.get(`/remote/sessions/history${query}`);
     expect(response.status).toBe(200);
     return await response.json() as { data: Row[]; stats: Record<string, number> };
   };
-  return { deviceId: device!.id, desktop, vnc, history };
+  return { deviceId: device!.id, organization, desktop, vnc, history };
 }
 
 describe('the session history of a session that went on over VNC (#15024)', () => {
@@ -79,6 +79,24 @@ describe('the session history of a session that went on over VNC (#15024)', () =
     expect(data.find((row) => row.id !== failed)).toMatchObject({ endReason: 'operator_ended', durationSeconds: 300, vncSeconds: null });
     expect(data.find((row) => row.id === failed)).toMatchObject({
       endReason: 'peer_disconnected', endedAt: at(5).toISOString(), durationSeconds: null, vncSeconds: null,
+    });
+  });
+
+  it('sorts by the whole duration, filters by status, and finds one session (#15037)', async () => {
+    const t = await seed();
+    const short = await t.desktop({ durationSeconds: 300 });
+    const long = await t.desktop();
+    await t.vnc(long, { startedAt: at(6), endedAt: at(20), endReason: 'viewer_closed' });
+    const none = await t.desktop({ status: 'failed', startedAt: null, endReason: 'never_connected' });
+    const ids = async (query: string) => (await t.history(query)).data.map((row) => row.id);
+    expect(await ids('?sort=duration&dir=desc')).toEqual([long, short, none]);
+    expect(await ids('?sort=duration&dir=asc')).toEqual([short, long, none]);
+    expect((await ids('?sort=started&dir=asc')).at(-1)).toBe(none);
+    expect(await ids('?sort=device&dir=asc')).toHaveLength(3);
+    expect(await ids('?status=failed')).toEqual([none]);
+    const one = await t.history(`?sessionId=${short}`);
+    expect(one).toMatchObject({
+      data: [{ id: short, device: { orgId: t.organization.id, orgName: t.organization.name } }], stats: { totalSessions: 1 },
     });
   });
 
