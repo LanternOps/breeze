@@ -4355,7 +4355,7 @@
         "warrantyEndDate": "Garanti bitiş tarihi",
         "manufacturer": "Üretici"
       },
-      "fieldKeyPlaceholder": "fieldKey",
+      "fieldKeyPlaceholder": "field_key",
       "droppedRows": "{{count}} satır atlandı — tanımlayıcı veya değer eşleşmedi",
       "droppedRows_other": "{{count}} satır atlandı — tanımlayıcı veya değer eşleşmedi"
     },

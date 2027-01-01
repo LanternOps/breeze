@@ -4375,7 +4375,7 @@
         "warrantyEndDate": "Warranty end date",
         "manufacturer": "Manufacturer"
       },
-      "fieldKeyPlaceholder": "fieldKey",
+      "fieldKeyPlaceholder": "field_key",
       "droppedRows": "{{count}} row skipped — no identifier or value mapped",
       "droppedRows_other": "{{count}} rows skipped — no identifier or value mapped"
     },

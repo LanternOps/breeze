@@ -4355,7 +4355,7 @@
         "warrantyEndDate": "Garantieende",
         "manufacturer": "Hersteller"
       },
-      "fieldKeyPlaceholder": "fieldKey",
+      "fieldKeyPlaceholder": "field_key",
       "droppedRows": "{{count}} Zeile übersprungen — keine Kennung oder kein Wert zugeordnet",
       "droppedRows_other": "{{count}} Zeilen übersprungen — keine Kennung oder kein Wert zugeordnet"
     },

@@ -4355,7 +4355,7 @@
         "warrantyEndDate": "Fecha de fin de garantía",
         "manufacturer": "Fabricante"
       },
-      "fieldKeyPlaceholder": "fieldKey",
+      "fieldKeyPlaceholder": "field_key",
       "droppedRows": "{{count}} fila omitida — no se asignó identificador ni valor",
       "droppedRows_other": "{{count}} filas omitidas — no se asignó identificador ni valor"
     },
