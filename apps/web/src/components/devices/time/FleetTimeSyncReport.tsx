@@ -159,6 +159,7 @@ export default function FleetTimeSyncReport() {
       params.set(group.length > 1 ? 'deviceIds' : 'deviceId', group.map(rowId).join(','));
       const asked = nextDeviceRead();
       let found: FleetTimeRow[] = [];
+      let answered = true;
       try {
         const response = await fetchWithAuth(`/time-status?${params}`);
         if (group.length > 1 && response.status === 400) return false;
@@ -166,7 +167,7 @@ export default function FleetTimeSyncReport() {
         const ids = new Set(group.map(rowId));
         found = ((await response.json()) as FleetTimeResult).data.filter((row) => ids.has(rowId(row)));
       } catch {
-        failed = true;
+        answered = false;
       }
       if (!current()) return true;
       if (found.length > 0) {
@@ -174,12 +175,16 @@ export default function FleetTimeSyncReport() {
         untickChanged();
       }
       const inList = new Set(found.map(rowId));
-      now.current.selection.untickRows(group.filter((row) => !inList.has(rowId(row))));
+      // One that a newer answer told about keeps its tick: that this one misses it is out of date.
+      const unknown = group.filter((row) => !inList.has(rowId(row)) && (knownNow.current.get(rowId(row))?.asked ?? 0) <= asked);
+      if (!answered && unknown.length > 0) failed = true;
+      now.current.selection.untickRows(unknown);
       return true;
     };
     setChecks((n) => n + 1);
     try {
-      let rest = rows;
+      // Each once: the server refuses a request that names a device twice.
+      let rest = [...new Map(rows.map((row) => [rowId(row), row])).values()];
       while (rest.length > 0 && !oneByOne.current && current()) {
         if (await check(rest.slice(0, IDS_AT_ONCE))) rest = rest.slice(IDS_AT_ONCE);
         else oneByOne.current = true;
