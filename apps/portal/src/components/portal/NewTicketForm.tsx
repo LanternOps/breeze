@@ -28,8 +28,7 @@ const inputCls = INPUT;
  * expired session: the API's 401 sends the customer to sign in, and this form
  * unmounts with their words in it. It belongs to one person at one company, ends
  * a day after the last keystroke (as long as a session lasts), and is removed
- * once sent and on Cancel. Sign-out has to remove this key too; that control
- * lives in layouts/PortalLayout.astro.
+ * once sent, on Cancel and by the Sign out button (layouts/PortalLayout.astro).
  */
 const DRAFT_KEY = 'portal:new-ticket-draft';
 const DRAFT_MAX_AGE_MS = 24 * 60 * 60 * 1000;

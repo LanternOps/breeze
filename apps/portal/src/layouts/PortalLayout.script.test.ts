@@ -101,6 +101,47 @@ describe('phone menu', () => {
   });
 });
 
+describe('sign out', () => {
+  const DRAFT = 'portal:new-ticket-draft';
+  beforeEach(() => {
+    sessionStorage.setItem(DRAFT, '{"draft":"mine"}');
+    sessionStorage.setItem('something-else', 'stays');
+    // The request never ends: what is asked here happens at the press itself.
+    vi.stubGlobal('fetch', vi.fn(() => new Promise(() => {})));
+    document.body.innerHTML = `${MENU}<button type="button" data-portal-logout data-login-path="/login">Sign out</button>`;
+    pageLoad();
+    return () => { vi.unstubAllGlobals(); sessionStorage.clear(); };
+  });
+
+  it('forgets the request that was being written, at the press and before the server answers', () => {
+    click(document.querySelector('[data-portal-logout]')!);
+    expect(sessionStorage.getItem(DRAFT)).toBeNull();
+    expect(sessionStorage.getItem('something-else')).toBe('stays');
+    expect(fetch).toHaveBeenCalledTimes(1);
+  });
+
+  it('keeps it until then: a page that loads, or a session that ends by itself, forgets nothing', () => {
+    pageLoad();
+    expect(sessionStorage.getItem(DRAFT)).toBe('{"draft":"mine"}');
+  });
+
+  it('signs out all the same when the storage is not available', () => {
+    const removeItem = vi.spyOn(Storage.prototype, 'removeItem').mockImplementation(() => { throw new Error('denied'); });
+    try {
+      click(document.querySelector('[data-portal-logout]')!);
+      expect(removeItem).toHaveBeenCalledWith(DRAFT);
+      expect(fetch).toHaveBeenCalledTimes(1);
+    } finally {
+      removeItem.mockRestore();
+    }
+  });
+
+  it('names the key that the form writes', () => {
+    const form = readFileSync(join(__dirname, '../components/portal/NewTicketForm.tsx'), 'utf8');
+    expect(form).toContain(`const DRAFT_KEY = '${DRAFT}';`);
+  });
+});
+
 describe('the "not switched on" line', () => {
   it('puts the text in again after loading, because a screen reader announces only a change', () => {
     vi.useFakeTimers();
