@@ -36,7 +36,14 @@ import {
 import { ApprovalExpiry } from './components/ApprovalExpiry';
 import { ApprovedWash } from './components/ApprovedWash';
 import { ApprovalNoticeLine } from './components/ApprovalNoticeLine';
-import { focusAnnouncement, noticeText, openingLine } from './queueMessages';
+import {
+  deviceListUnder,
+  focusAnnouncement,
+  noticeText,
+  openingLine,
+  organizationLine,
+  settledDecisionMessage,
+} from './queueMessages';
 import { RequesterAvatar } from './components/RequesterAvatar';
 import { RequesterRow } from './components/RequesterRow';
 import { ActionHeadline } from './components/ActionHeadline';
@@ -315,9 +322,8 @@ export function ApprovalScreen() {
   }
 
   function messageForDecisionError(code: string, verb: 'Approve' | 'Deny', secondFactor = false): string {
-    if (code === 'ALREADY_DECIDED') return 'Already decided elsewhere.';
-    if (code === 'EXPIRED') return 'This request expired.';
-    if (code === 'TARGET_REMOVED') return 'The device, session or request this approval was for has been removed.';
+    const settled = settledDecisionMessage(code);
+    if (settled) return settled;
     const reauthMessage = secondFactor ? secondFactorErrorMessage(code) : reauthErrorMessage(code);
     if (reauthMessage) return reauthMessage;
     return `${verb} failed. Try again.`;
@@ -400,6 +406,7 @@ export function ApprovalScreen() {
   // other flow keeps the existing actionLabel + generic JSON details.
   const flowType = resolveApprovalFlowType(focused);
   const copy = getApprovalCopy(focused);
+  const orgName = organizationLine(focused);
   const codeOnly = secondFactorFor === focused.id;
   const needsReauth = needsReauthEntry(focused.riskTier, codeOnly);
   const effectiveReauthMode: ReauthMode = codeOnly ? 'totp' : reauthMode;
@@ -505,7 +512,7 @@ export function ApprovalScreen() {
         >
           <RequesterRow
             clientLabel={focused.requestingClientLabel}
-            orgName={focused.orgName ?? null}
+            orgName={orgName}
             machineLabel={focused.requestingMachineLabel}
             createdAt={focused.createdAt}
           />
@@ -516,7 +523,7 @@ export function ApprovalScreen() {
           <RiskBand tier={focused.riskTier} summary={focused.riskSummary} />
           {/* #14843: the summary only counts a removal's devices. Keyed so
               "Show all" does not carry over to the next request. */}
-          <ApprovalDeviceList key={focused.id} list={focused.targetDeviceList} />
+          <ApprovalDeviceList key={focused.id} list={deviceListUnder(focused.targetDeviceList, orgName)} />
           {needsReauth ? (
             <CriticalReauthField
               mode={effectiveReauthMode}

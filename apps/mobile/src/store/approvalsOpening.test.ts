@@ -166,6 +166,26 @@ describe('opening an approval from a push', () => {
   });
 });
 
+describe('a 404: settled, but the server does not say how', () => {
+  it('a request that was in the queue is named, and the open one stays', async () => {
+    const { store, state, shown } = await storeShowing(row('b'), row('a'));
+    api.fetchApproval.mockRejectedValueOnce(new Error('NOT_FOUND'));
+    await store.dispatch(openApproval('a'));
+    expect(shown()).toBe('b');
+    expect(state().pending.map((x) => x.id)).toEqual(['b']);
+    expect(state().notice).toMatchObject({ outcome: 'gone', shownFor: 'b', approval: { id: 'a' } });
+    expect(state().opening).toBeNull();
+  });
+
+  it('the one on screen itself: the next one comes with a message', async () => {
+    const { store, state, shown } = await storeShowing(row('b'), row('c'));
+    api.fetchApproval.mockRejectedValueOnce(new Error('NOT_FOUND'));
+    await store.dispatch(openApproval('b'));
+    expect(shown()).toBe('c');
+    expect(state().notice).toMatchObject({ outcome: 'gone', shownFor: 'c', approval: { id: 'b' } });
+  });
+});
+
 describe('the organization comes from the list', () => {
   it.each(['list first', 'single first'])('%s', async (order) => {
     const { store, state } = await storeShowing(row('b'));

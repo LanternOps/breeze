@@ -1,11 +1,14 @@
 import { describe, expect, it } from 'vitest';
 import type { ApprovalRequest } from '../../services/approvals';
 import {
+  deviceListUnder,
   focusAnnouncement,
   noticeText,
+  organizationLine,
   openingLine,
   pushFailedBody,
   requesterSpokenLabel,
+  settledDecisionMessage,
   type NoticeOutcome,
 } from './queueMessages';
 
@@ -34,7 +37,7 @@ describe('openingLine', () => {
     expect(openingLine({ id: 'a', phase: 'loading' }, false)).toEqual({ text: 'Loading another request…', action: null });
     expect(openingLine({ id: 'a', phase: 'failed' }, false)).toEqual({ text: 'Couldn’t load another request.', action: 'retry' });
     expect(openingLine({ id: 'a', phase: 'failed' }, true)).toEqual({ text: 'Another request is waiting.', action: 'show' });
-    expect(openingLine({ id: 'a', phase: 'gone' }, false)).toEqual({ text: 'That request is no longer available.', action: null });
+    expect(openingLine({ id: 'a', phase: 'gone' }, false)).toEqual({ text: 'That request is no longer available. This is a different request.', action: null });
   });
 });
 
@@ -51,6 +54,33 @@ describe('requesterSpokenLabel', () => {
       .toBe('Requested by Example client, for Example Org, from WS-1, 3:12 AM');
     expect(requesterSpokenLabel('Example client', null, null, '3:12 AM'))
       .toBe('Requested by Example client, 3:12 AM');
+  });
+});
+
+describe('the organization is named once', () => {
+  const list = { orgName: 'Example Org', devices: [], total: 2, notViewable: 2, notFound: 0 };
+  it('beside the client, unless the customer tenant below has the same name', () => {
+    expect(organizationLine({ orgName: 'Example Org', customerTenant: null })).toBe('Example Org');
+    expect(organizationLine({ orgName: 'Example Org', customerTenant: 'Other tenant' })).toBe('Example Org');
+    expect(organizationLine({ orgName: 'Example Org', customerTenant: 'example org ' })).toBeNull();
+    expect(organizationLine({ orgName: null, customerTenant: null })).toBeNull();
+    expect(organizationLine({ customerTenant: null })).toBeNull();
+  });
+  it('the devices of a removal repeat it only when it is not beside the client', () => {
+    expect(deviceListUnder(list, 'Example Org')?.orgName).toBeNull();
+    expect(deviceListUnder(list, null)?.orgName).toBe('Example Org');
+    expect(deviceListUnder(list, 'Another Org')?.orgName).toBe('Example Org');
+    expect(deviceListUnder(null, 'Example Org')).toBeNull();
+    expect(deviceListUnder(undefined, 'Example Org')).toBeNull();
+  });
+});
+
+describe('settledDecisionMessage', () => {
+  it('does not say who decided: after a lost answer it may have been this person', () => {
+    expect(settledDecisionMessage('ALREADY_DECIDED')).toBe('This request was already decided.');
+    expect(settledDecisionMessage('EXPIRED')).toBe('This request expired.');
+    expect(settledDecisionMessage('TARGET_REMOVED')).toContain('has been removed');
+    expect(settledDecisionMessage('STEP_UP_FAILED')).toBeNull();
   });
 });
 

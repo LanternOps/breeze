@@ -480,7 +480,17 @@ const slice = createSlice({
       const opening = s.opening?.id === id ? s.opening : null;
       if (opening?.readId !== undefined && opening.readId !== a.meta.requestId) return;
       if (msg === 'NOT_FOUND') {
-        if (!s.decisionInFlight[id]) dropAndRefocus(s, id);
+        // Most settled requests answer this, so how it ended is not known. One
+        // that was in the queue can still be named.
+        const known = s.pending.find((x) => x.id === id && x.status === 'pending');
+        if (known && s.decisionInFlight[id]) return;
+        if (known) {
+          const shown = s.focusId === id;
+          if (opening) s.opening = null;
+          dropAndRefocus(s, id);
+          if (opening || shown) s.notice = { approval: known, outcome: 'gone', shownFor: s.focusId };
+          return;
+        }
       } else if (isLive(s, id) && !opening) {
         // On screen or in the queue from another read; nothing is missing.
         return;
@@ -510,7 +520,7 @@ const slice = createSlice({
       delete s.decisionInFlight[id];
       if (TERMINAL_DECISION_ERRORS.has(a.error.message ?? '')) {
         settle(s, id);
-        // ApprovalScreen already toasts "Already decided elsewhere." / "This
+        // ApprovalScreen already toasts "This request was already decided." / "This
         // request expired." — no banner needed for an outcome the user caused.
         return;
       }

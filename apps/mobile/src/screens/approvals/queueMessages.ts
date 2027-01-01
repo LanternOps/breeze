@@ -4,6 +4,7 @@
  * that the wording is tested without a React Native runtime.
  */
 import type { ApprovalNotice, ApprovalOpening, NoticeOutcome } from '../../store/approvalsSlice';
+import type { ApprovalDeviceListData, ApprovalRequest } from '../../services/approvals';
 import { getApprovalCopy } from './approvalCopy';
 
 export type { NoticeOutcome };
@@ -31,7 +32,9 @@ export interface OpeningLine {
 /** The line about the request being opened. `waiting`: it has come into the queue meanwhile. */
 export function openingLine(opening: Pick<ApprovalOpening, 'id' | 'phase'> | null, waiting: boolean): OpeningLine | null {
   if (!opening) return null;
-  if (opening.phase === 'gone') return { text: 'That request is no longer available.', action: null };
+  if (opening.phase === 'gone') {
+    return { text: 'That request is no longer available. This is a different request.', action: null };
+  }
   if (waiting) return { text: 'Another request is waiting.', action: 'show' };
   return opening.phase === 'loading'
     ? { text: 'Loading another request…', action: null }
@@ -41,6 +44,32 @@ export function openingLine(opening: Pick<ApprovalOpening, 'id' | 'phase'> | nul
 /** Spoken when another request comes on screen, or when a message appears over it. */
 export function focusAnnouncement(headline: string, notice: string | null): string {
   return `${notice ? `${notice} ` : ''}Now showing: ${headline}`;
+}
+
+const sameName = (a: string, b: string | null | undefined) =>
+  a.trim().toLowerCase() === (b ?? '').trim().toLowerCase();
+
+/** The organization beside the client. Not when the customer tenant below says the same name. */
+export function organizationLine(a: Pick<ApprovalRequest, 'orgName' | 'customerTenant'>): string | null {
+  return a.orgName && !sameName(a.orgName, a.customerTenant) ? a.orgName : null;
+}
+
+/** The devices of a software removal, without the organization when it stands beside the client already. */
+export function deviceListUnder(
+  list: ApprovalDeviceListData | null | undefined,
+  organization: string | null,
+): ApprovalDeviceListData | null {
+  if (!list) return null;
+  return organization && sameName(organization, list.orgName) ? { ...list, orgName: null } : list;
+}
+
+/** A decision that came too late. Null for any other error. */
+export function settledDecisionMessage(code: string): string | null {
+  // Not "elsewhere": after a lost answer it may have been this person's own decision.
+  if (code === 'ALREADY_DECIDED') return 'This request was already decided.';
+  if (code === 'EXPIRED') return 'This request expired.';
+  if (code === 'TARGET_REMOVED') return 'The device, session or request this approval was for has been removed.';
+  return null;
 }
 
 export function requesterSpokenLabel(
