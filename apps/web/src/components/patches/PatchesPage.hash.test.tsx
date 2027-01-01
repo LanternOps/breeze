@@ -92,6 +92,26 @@ describe('PatchesPage hash grammar (#9791 C)', () => {
     expect(window.location.hash).toBe(hash);
   });
 
+  it.each([
+    ['held-versions', 'held.q=acme&held.sort=version.desc'],
+    ['missing-apps', 'missing.q=acme'],
+    ['rings', 'rings.q=pilot&rings.sort=name.desc&rings.page=2'],
+    ['jobs', 'jobs.page=2&jobs.size=25'],
+    ['patches', 'patches.q=acme&patches.page=2'],
+    ['compliance', 'devices.sort=hostname.desc'],
+  ])('a click on the open tab %s leaves its list and the address as they are', async (tab, list) => {
+    window.history.replaceState({}, '', `/patches#${tab}&${list}`);
+    render(<PatchesPage />);
+    const open = await screen.findByTestId(`patch-tab-${tab}`);
+    await waitFor(() => expect(open).toHaveAttribute('aria-selected', 'true'));
+    await act(async () => {});
+    const before = window.location.hash;
+    for (const key of list.split('&')) expect(before).toContain(key.split('=')[0]);
+    fireEvent.click(open);
+    await act(async () => {});
+    expect(window.location.hash).toBe(before);
+  });
+
   it('an empty hash is the compliance tab', async () => {
     window.history.replaceState({}, '', '/patches');
     render(<PatchesPage />);
