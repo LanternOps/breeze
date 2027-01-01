@@ -7,6 +7,7 @@ export const TIME_FACT_SORT_KEYS = [] as const;
 export const TIME_FACTS: DeviceFactFamilyDefinition = {
   family: 'time',
   projection: 'time',
+  sortKeys: TIME_FACT_SORT_KEYS,
   groupUse: true,
   fields: [],
 };

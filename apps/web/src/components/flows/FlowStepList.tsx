@@ -7,20 +7,7 @@ import { useOrgStore } from '../../stores/orgStore';
 import { EntityLink } from '../shared/EntityLink';
 import { formatSeconds } from './flowRunFormat';
 import { hashWithStep, stepAnchor, stepOfHash } from './stepHash';
-import { useFlowStepNames, type FlowStepNames } from './useFlowStepNames';
-
-type BuiltinDisplayTool =
-  | 'notify' | 'http_request' | 'ai'
-  // W06 (#5221): the legacy-conversion built-ins.
-  | 'run_script_on_targets' | 'resolve_targets' | 'create_alert';
-
-const BUILTIN_DISPLAY_TOOLS: ReadonlySet<string> = new Set<BuiltinDisplayTool>([
-  'notify', 'http_request', 'ai', 'run_script_on_targets', 'resolve_targets', 'create_alert',
-]);
-
-function isBuiltinDisplayTool(tool: string): tool is BuiltinDisplayTool {
-  return BUILTIN_DISPLAY_TOOLS.has(tool);
-}
+import { isBuiltinDisplayTool, useFlowStepNames, type BuiltinDisplayTool, type FlowStepNames } from './useFlowStepNames';
 
 type FleetSelector =
   | { kind: 'target'; type: string }

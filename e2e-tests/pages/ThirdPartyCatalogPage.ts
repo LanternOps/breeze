@@ -9,6 +9,9 @@ export class ThirdPartyCatalogPage extends BasePage {
   addButton = () => this.page.getByTestId('catalog-add-button');
   testedFilter = () => this.page.getByTestId('catalog-filter-tested');
   editor = () => this.page.getByTestId('catalog-editor-modal');
+  /** The entries of the page on screen. The phone cards hold the same texts. */
+  table = () => this.page.getByTestId('catalog-table');
+  noMatch = () => this.page.getByTestId('catalog-state-no-match');
   empty = () => this.page.getByTestId('catalog-empty');
 
   async goto() {
@@ -17,6 +20,6 @@ export class ThirdPartyCatalogPage extends BasePage {
   }
 
   rowsLocator() {
-    return this.page.locator('[data-testid^="catalog-row-"]').locator('visible=true');
+    return this.page.locator('[data-testid^="catalog-table-row-"]').locator('visible=true');
   }
 }

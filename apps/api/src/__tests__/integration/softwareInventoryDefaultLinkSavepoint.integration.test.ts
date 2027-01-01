@@ -1,15 +1,13 @@
 /**
  * #14718 on real Postgres, through the production auth middleware and the
- * request transaction it holds: a database error in the default list's re-link
- * (services/softwareInventoryPolicy.ts relinkDefaultList) is caught, so the
- * saved Approve or Deny entry stands and the answer says the link was not
- * written. Without a savepoint around the link, postgres.js rethrows the caught
- * failure when the request transaction ends: the answer becomes a 500 and the
- * entry is rolled back.
+ * request transaction it holds: a database error in the default list's link is
+ * caught outside the transaction that holds the whole Deny, so the answer is a
+ * 503 that says nothing was saved, and nothing is (#15430). An Approve writes no
+ * link, so it never meets the failure.
  *
  * The failure is a trigger that refuses the auto-created default config policy
- * (caughtQueryFaults.ts), the first write of the link, which runs before the
- * link's own savepoint for the feature link and assignment.
+ * (caughtQueryFaults.ts), the first write of the link.
+ * softwareDenyUnit.integration.test.ts has the other writes of the link.
  */
 import './setup';
 
@@ -37,7 +35,7 @@ const PERMS = [
   { resource: 'devices', action: 'execute' },
 ];
 
-const LINK_FAILED = 'The entry was saved, but the organization\'s default configuration policy could not be linked to it.';
+const LINK_FAILED = 'The organization\'s default configuration policy could not be linked to the list, so nothing was saved. Try again.';
 
 type StoredRule = { name?: string; vendor?: string; autoRemove?: boolean };
 
@@ -95,86 +93,43 @@ async function configPolicyCount(orgId: string): Promise<number> {
     .where(eq(configurationPolicies.orgId, orgId))).length;
 }
 
-async function auditActions(policyId: string): Promise<string[]> {
-  const rows = await getTestDb().select({ action: softwarePolicyAudit.action }).from(softwarePolicyAudit)
-    .where(eq(softwarePolicyAudit.policyId, policyId));
-  return rows.map((row) => row.action);
-}
-
 afterEach(async () => {
   await clearStatementFaults();
 });
 
-describe('a failed default list link keeps the saved entry (#14718)', () => {
-  it.each([
-    ['approve', 'Default Allowlist'],
-    ['deny', 'Default Blocklist'],
-  ] as const)('POST /%s answers with the entry and linked: false', async (action, listName) => {
+describe('a default list link that cannot be written (#14718)', () => {
+  it.each<[string, (title: { name: string; vendor: string }) => Record<string, unknown>]>([
+    ['/deny', ({ name, vendor }) => ({ softwareName: name, vendor })],
+    ['/bulk', (title) => ({ action: 'deny', titles: [title] })],
+    ['/keep-removing', (title) => ({ titles: [title] })],
+  ])('POST %s answers 503, and nothing is saved', async (path, body) => {
     const { env, orgId, title } = await seed();
     await failDefaultConfigPolicyCreate();
 
-    const res = await post(env, `/${action}`, { softwareName: title, vendor: 'Example' });
+    const res = await post(env, path, body({ name: title, vendor: 'Example' }));
 
-    expect.soft(res.status).toBe(201);
-    const body = await jsonOf(res);
-    expect.soft(body).toMatchObject({ success: true, defaultConfigPolicyLink: { linked: false, error: LINK_FAILED } });
-    const list = await storedList(orgId, listName);
-    expect(list?.id).toBeDefined();
-    expect(list?.id).toBe(body.policyId);
-    expect(rulesOf(list).map((rule) => rule.name)).toEqual([title]);
-    expect(await auditActions(list!.id)).toContain(`inventory_${action}`);
+    expect(res.status).toBe(503);
+    expect(await jsonOf(res)).toEqual({ error: LINK_FAILED });
+    expect(await storedList(orgId, 'Default Blocklist')).toBeNull();
+    expect(await getTestDb().select().from(softwarePolicyAudit)).toEqual([]);
     expect(await configPolicyCount(orgId)).toBe(0);
   });
 
-  it('a failed link write inside the link\'s own savepoint keeps the entry and the existing config policy', async () => {
+  it.each(['/approve', '/bulk'])('POST %s of an approval writes no link, so a link that cannot be written is never met', async (path) => {
     const { env, orgId, title } = await seed();
-    await getTestDb().insert(configurationPolicies).values({ orgId, name: 'Default Allowlist Config', status: 'active' });
-    await failWritesOn('config_policy_feature_links', { ops: 'INSERT' });
-
-    const res = await post(env, '/approve', { softwareName: title, vendor: 'Example' });
-
-    expect.soft(res.status).toBe(201);
-    const body = await jsonOf(res);
-    expect.soft(body).toMatchObject({ success: true, defaultConfigPolicyLink: { linked: false, error: LINK_FAILED } });
-    const list = await storedList(orgId, 'Default Allowlist');
-    expect(list?.id).toBeDefined();
-    expect(list?.id).toBe(body.policyId);
-    expect(rulesOf(list).map((rule) => rule.name)).toEqual([title]);
-    expect(await configPolicyCount(orgId)).toBe(1);
-  });
-
-  it.each([
-    ['approve', 'Default Allowlist'],
-    ['deny', 'Default Blocklist'],
-  ] as const)('POST /bulk %s answers with the entry and linked: false', async (action, listName) => {
-    const { env, orgId, title } = await seed();
+    const [list] = await getTestDb().insert(softwarePolicies)
+      .values({ orgId, name: 'Default Allowlist', mode: 'allowlist', rules: { software: [] } }).returning({ id: softwarePolicies.id });
     await failDefaultConfigPolicyCreate();
 
-    const res = await post(env, '/bulk', { action, titles: [{ name: title, vendor: 'Example' }] });
+    const res = await post(env, path, path === '/bulk'
+      ? { action: 'approve', titles: [{ name: title, vendor: 'Example' }] }
+      : { softwareName: title, vendor: 'Example' });
 
-    expect.soft(res.status).toBe(200);
+    expect(res.status).toBe(200);
     const body = await jsonOf(res);
-    expect.soft(body).toMatchObject({ succeeded: 1, defaultConfigPolicyLink: { linked: false, error: LINK_FAILED } });
-    const list = await storedList(orgId, listName);
-    expect(list?.id).toBeDefined();
-    expect(list?.id).toBe(body.policyId);
-    expect(rulesOf(list).map((rule) => rule.name)).toEqual([title]);
-    expect(await configPolicyCount(orgId)).toBe(0);
-  });
-
-  it('POST /keep-removing answers with the flagged entry and linked: false', async () => {
-    const { env, orgId, title } = await seed();
-    await failDefaultConfigPolicyCreate();
-
-    const res = await post(env, '/keep-removing', { titles: [{ name: title, vendor: 'Example' }] });
-
-    expect.soft(res.status).toBe(200);
-    const body = await jsonOf(res);
-    expect.soft(body).toMatchObject({ enforcementTurnedOn: true, defaultConfigPolicyLink: { linked: false, error: LINK_FAILED } });
-    const list = await storedList(orgId, 'Default Blocklist');
-    expect(list?.id).toBeDefined();
-    expect(list?.id).toBe(body.policyId);
-    expect(rulesOf(list)).toEqual([expect.objectContaining({ name: title, autoRemove: true })]);
+    expect(body).toMatchObject({ policyId: list!.id });
+    expect(body).not.toHaveProperty('defaultConfigPolicyLink');
+    expect(rulesOf(await storedList(orgId, 'Default Allowlist')).map((rule) => rule.name)).toEqual([title]);
     expect(await configPolicyCount(orgId)).toBe(0);
   });
 });

@@ -185,11 +185,13 @@
     "failed": "Başarısız",
     "noRejectionsOrDenialsFound": "Görebildiğiniz çağrılar ve istekler arasında reddedilen, engellenen veya başarısız olan eylem bulunamadı.",
     "noMatch": "Aramanızla eşleşen giriş yok.",
+    "newestSearched": "Yalnızca en yeni girişlerde arama yapıldı.",
     "titlesIncomplete": "Tüm konuşma başlıkları bilinmiyor, bu yüzden burada bir giriş eksik olabilir.",
     "rejected": "Reddedildi",
     "rejectionsAndDenials": "Reddedilenler ve engellenenler",
     "stopped": "Durduruldu",
-    "search": "Ara...",
+    "search": "Araç, hata veya konuşma ara",
+    "searchNewest": "En yeni girişlerde araç, hata veya konuşma ara",
     "session": "Oturum",
     "status": "Durum",
     "timestamp": "Zaman Damgası",
@@ -316,7 +318,6 @@
     "notReported": "Bildirilmedi",
     "detailsNotListed": "Bu cihaz, bu bağlantının açtığı liste sayfasında değil.",
     "openDevice": "Cihazı aç",
-    "securityReport": "Güvenlik raporu alındı",
     "totalsFailed": "Toplamlar yüklenemedi."
   },
   "securityEdrPage": {
@@ -489,10 +490,7 @@
   },
   "securityFirewallPage": {
     "coverage": "Kapsam",
-    "disabled": "Devre Dışı",
     "unknown": "Bilinmiyor",
-    "unknownFilterChip": "Güvenlik Duvarı Bilinmiyor",
-    "enabled": "Etkin",
     "firewall": "Güvenlik Duvarı",
     "firewallStatus": "Güvenlik Duvarı Durumu",
     "linux": "Linux",
@@ -554,8 +552,7 @@
     "totalDevices": "Toplam Cihaz Sayısı",
     "windows": "Windows",
     "details": "Ayrıntılar",
-    "unknown": "Bilinmiyor",
-    "unknownFilterChip": "Uyumluluk Bilinmiyor"
+    "unknown": "Bilinmiyor"
   },
   "securityRecommendationsPage": {
     "actionFailed": "Öneri güncellenemedi.",
@@ -1796,16 +1793,14 @@
       "allTypes": "Tüm Türler",
       "allRisks": "Tüm Riskler",
       "allStatuses": "Tüm Durumlar",
-      "searchPage": "Bu sayfadaki dosya yollarında ara",
+      "searchAll": "Tüm bulguların dosya yollarında ve cihazlarında ara",
       "ofScan": "Yalnızca ilk olarak {{scan}} taramasının bulduğu bulgular",
       "allScans": "Tüm taramaların bulgularını göster"
     },
     "actions": {
-      "remediateSelected": "Düzelt ({{count}})",
+      "remediate": "Düzelt",
       "acceptRiskTitle": "Riski Kabul Et",
-      "accept": "Kabul et",
-      "markFalsePositiveTitle": "Yanlış Pozitif Olarak İşaretle",
-      "fp": "FP"
+      "markFalsePositiveTitle": "Yanlış Pozitif Olarak İşaretle"
     },
     "mayNotRun": "Cihazlarda eylem çalıştırma izniniz yok, bu yüzden tarama başlatamaz veya bulguları değiştiremezsiniz.",
     "table": {
@@ -1816,8 +1811,7 @@
       "confidence": "Güven",
       "status": "Durum",
       "device": "Cihaz",
-      "lastSeen": "Son görülme",
-      "actions": "Eylemler"
+      "lastSeen": "Son görülme"
     },
     "empty": {
       "neverScannedTitle": "Henüz hiçbir şey taranmadı",
@@ -1830,12 +1824,8 @@
       "cleanDescription": "Tamamlanan taramalar, algılama sınıflarıyla eşleşen bir şey bulmadı.",
       "scansUnknown": "Bulgu yok ve Breeze bir taramanın çalışıp çalışmadığını kontrol edemedi",
       "goToScans": "Taramalara git",
-      "noSearchMatches": "Bu sayfada aramanızla eşleşen hiçbir bulgu yok."
-    },
-    "pagination": {
-      "showingSearch": "Bu sayfada {{pageCount}} / {{visible}} gösteriliyor (toplam {{total}})",
-      "showingTotal": "{{total}} bulgulardan {{visible}} gösteriliyor",
-      "pageOf": "Sayfa {{page}} / {{totalPages}}"
+      "searched": "Hiçbir bulgunun dosya yolunda veya cihaz adında “{{search}}” geçmiyor. Ayarlı filtreler de uygulanır.",
+      "clearSearch": "Aramayı ve filtreleri temizle"
     },
     "toasts": {
       "riskAccepted": "Risk kabul edildi",
@@ -1863,12 +1853,18 @@
       "saving": "Kaydediliyor...",
       "update": "Güncelle"
     },
+    "access": {
+      "noPermission": "Cihazları değiştirme izniniz yok, bu yüzden tarama politikası oluşturamaz, değiştiremez veya silemezsiniz.",
+      "partnerWide": "Bu politika tüm kuruluşlar için geçerlidir. Yalnızca tam iş ortağı erişimi olan biri değiştirebilir.",
+      "schedule": "Zamanlaması olan bir politika tarama başlatır. Açmak veya açıkken değiştirmek için cihazlarda eylem çalıştırma izni gerekir."
+    },
     "form": {
       "editPolicy": "Politikayı Düzenle",
       "createPolicy": "Politika Oluştur",
       "scope": "Kapsam",
       "allOrganizations": "Tüm kuruluşlar",
       "partnerWidePolicyParenthetical": "(iş ortağı çapında politika)",
+      "chooseOrganization": "Bu politikanın ait olduğu kuruluşu seçin.",
       "thisOrganizationOnly": "Yalnızca bu kuruluş",
       "name": "Ad",
       "policyNamePlaceholder": "Politika adı",
@@ -1892,9 +1888,9 @@
       "name": "Ad",
       "detectionClasses": "Algılama Sınıfları",
       "schedule": "Program",
-      "active": "Aktif",
-      "actions": "Eylemler"
+      "active": "Aktif"
     },
+    "emptyNone": "Henüz politika yok.",
     "empty": "Henüz politika yok. Başlamak için bir tane oluşturun.",
     "badges": {
       "partnerWideTitle": "İş ortağı çapında politika — her kuruluştaki cihazları tarar",
@@ -1998,6 +1994,7 @@
       "showAll_other": "{{count}} bulgunun tümünü göster"
     },
     "newest": "En yeni {{shown}} tarama gösteriliyor. Daha eskileri listelenmez.",
+    "emptyNone": "Henüz tarama yok.",
     "empty": "Henüz tarama yok. Başlamak için yeni bir tarama oluşturun."
   },
   "sensitiveDataSensitiveDataPage": {
@@ -3435,7 +3432,6 @@
     },
     "a11y": {
       "editPolicy": "{{name}} ilkesini düzenle",
-      "deletePolicy": "{{name}} ilkesini sil",
       "togglePolicyActive": "Etkin: {{name}}"
     }
   },
