@@ -99,7 +99,8 @@ export function windowReasonOf(
   if (row.windowOpensAt === null) return row.windowClosesAt === null ? null : 'none';
   if (row.windowOpensAt > row.windowWaitUntil) return 'opens_too_late';
   const safe = earliestSafeStart(row, command);
-  return row.windowOpensAt <= now && safe !== null && safe > now ? 'earlier_install_may_run' : null;
+  const isOpen = row.windowOpensAt <= now && row.windowClosesAt !== null && row.windowClosesAt > now;
+  return isOpen && safe !== null && safe > now ? 'earlier_install_may_run' : null;
 }
 
 // ── Rows that wait ──────────────────────────────────────────────────────────
@@ -122,14 +123,17 @@ export function lockDueRows(rows: readonly DueRow[]): Promise<LockedRow[]> {
 export interface NextCheck {
   id: string;
   finding: WindowFinding;
-  /** Nothing may start before. The one next check that can be more than 15 minutes away. */
+  /**
+   * Only with an open window: nothing may start before. The next check is then, or at the end of that
+   * window when that is earlier, to find the next opening. Both can be more than 15 minutes away.
+   */
   notBefore?: Date;
 }
 
 /**
  * Writes the window and the next check of these locked rows. The next check is
- * the earliest of the next opening, 10 to 15 minutes from now, and the end of the
- * wait, and never in the past. Only this function says in the two window columns
+ * the earliest of the next opening, 10 to 15 minutes from now (for a row with
+ * `notBefore` see there), and the end of the wait, and never in the past. Only this function says in the two window columns
  * of a waiting row what a check found; a retry empties them, and
  * {@link windowReasonOf} reads them.
  */
@@ -148,7 +152,8 @@ export async function setNextChecks(checks: readonly NextCheck[]): Promise<void>
            window_closes_at = CASE c.found WHEN 'none' THEN clock_timestamp() ELSE c.closes_at END,
            window_next_check_at = GREATEST(clock_timestamp(), LEAST(
              r.window_wait_until,
-             COALESCE(c.not_before, clock_timestamp() + make_interval(secs => 600 + random() * 300)),
+             CASE WHEN c.not_before IS NULL THEN clock_timestamp() + make_interval(secs => 600 + random() * 300)
+                  ELSE LEAST(c.not_before, c.closes_at) END,
              CASE WHEN c.found = 'later' THEN c.opens_at END))
       FROM jsonb_to_recordset(${written}::jsonb)
         AS c(id uuid, found text, opens_at timestamptz, closes_at timestamptz, not_before timestamptz)

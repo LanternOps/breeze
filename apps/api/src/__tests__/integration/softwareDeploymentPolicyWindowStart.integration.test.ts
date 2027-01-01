@@ -756,6 +756,41 @@ describe('an earlier install', () => {
     await expectStarted(row, 1);
   });
 
+  runDb('when its window ends before the install may start, the check at the end finds the next opening and starts nothing', async () => {
+    const { rows } = await deploy('handed_over');
+    const row = rows[0]!;
+    await setCommand(row.commandId!, { status: 'failed', completedAt: new Date(), result: { status: 'timeout', timedOutBy: 'operator', reason: 'operator_marked_failed' }, executedAt: ago(MINUTE) });
+    await setRow(row.resultId, again);
+    const { earliestSafeStart } = await import('../../services/softwareDeploymentLifecycle');
+    const safe = earliestSafeStart(await result(row.resultId), await command(row.commandId!))!;
+    // Open for 30 minutes more, every day; the earlier install may run for longer.
+    await setWindow(daily(ago(30 * MINUTE), 1));
+    await runPolicyWindowStep();
+    const held = await result(row.resultId);
+    expectMinutes(held.windowClosesAt, 30);
+    expect(held.windowClosesAt! < safe).toBe(true);
+    expect(held.windowNextCheckAt).toEqual(held.windowClosesAt);
+    expect(await reasonOf(row)).toBe('earlier_install_may_run');
+
+    // That check, with the window over since a minute.
+    await setWindow(daily(ago(HOUR + MINUTE), 1));
+    await due(row);
+    expect(await runPolicyWindowStep()).toEqual({ read: 1, started: 0, ended: 0 });
+    expect(await commandsOf(row.deviceId)).toHaveLength(1);
+    const next = await result(row.resultId);
+    expect(next).toMatchObject({ status: 'pending', retryCount: 1 });
+    expectMinutes(next.windowOpensAt, 23 * 60 - 1);
+    expectMinutes(next.windowNextCheckAt, 10, 15);
+    expect(await reasonOf(row)).toBeNull();
+
+    // A window that opens before the safe start still starts nothing.
+    await setWindow(daily(ago(MINUTE), 3));
+    await due(row);
+    expect(await runPolicyWindowStep()).toEqual({ read: 1, started: 0, ended: 0 });
+    expect(await commandsOf(row.deviceId)).toHaveLength(1);
+    expect((await result(row.resultId)).windowNextCheckAt).toEqual(safe);
+  });
+
   runDb('a success of it is never followed by a second install: the sweep completes the row', async () => {
     const { rows } = await deploy('completed');
     const row = rows[0]!;
