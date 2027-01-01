@@ -3,9 +3,9 @@ title: Time synchronization
 description: Inspect Windows time sources, synchronization health, timezone expectations, and recent time events.
 ---
 
-The **Time** section in a device's Info tab shows the latest Windows time report. It appears after Operating System.
+The **Time** section on a device's **Details** tab shows the latest Windows time report. It stands below **Operating System**.
 
-This visibility release accepts reports but requires an agent update that includes time sync before data appears. Until then, Windows devices show "No time data yet — this needs an agent update that includes time sync". Other operating systems show "Not supported on this OS yet".
+The agent sends its first report 2 to 5 minutes after it starts. A Windows device without a report shows "No time data yet — agent update required for time sync". If it stays, update the agent. Other operating systems show "Not supported on this OS yet".
 
 ## What Breeze checks
 
@@ -23,22 +23,22 @@ Critical findings take precedence over warnings. Information findings, including
 
 ## Findings and fixes
 
-| Finding | Meaning and suggested fix |
+| Finding (code in exports and the API) | Meaning and suggested fix |
 | --- | --- |
-| `pdc_no_external_source` | A forest-root PDC is following the domain hierarchy or reports that it has no external source. Configure external NTP servers on that PDC; the domain follows it. |
-| `source_local_clock` | Windows is using its local or free-running clock. Configure an NTP source, or check the domain controller if this is a domain member. |
-| `dc_vm_host_sync` | A virtual domain controller has the VM host time provider enabled, or any domain controller is using the host as its source. Disable VM host time synchronization on that DC. Physical domain controllers are not flagged for the provider setting alone, because Windows enables it by default on all hardware. |
-| `ntp_server_unresolvable` | Windows reported a name-resolution failure or an NTP peer name has invalid syntax. Correct the configured peer or DNS. W32Time flag suffixes such as `,0x9` are recognized and are not treated as part of the name. |
-| `ntp_peer_unreachable` | A time peer did not respond. Check peer reachability and outbound UDP port 123. |
-| `domain_source_unavailable` | Windows cannot locate a domain time source. Check domain-controller reachability. |
-| `member_not_on_hierarchy` | A domain member or non-root DC is not using NT5DS or AllSync and the setting is not controlled by Group Policy. Restore domain-hierarchy synchronization. |
-| `sync_disabled` | Synchronization type is NoSync or the Windows Time service is disabled. Enable Windows Time and select a suitable source. |
-| `sync_stale` | The last successful synchronization exceeds the greater of three poll intervals or 24 hours, or Windows reports stale synchronization. Check the source and synchronize again. If no interval is reported, the fallback poll interval is seven days. |
-| `correction_refused` | Windows refused a time correction. Correct the large clock difference manually or resynchronize using the appropriate Windows administration tools. |
-| `clock_offset` | The device's clock is more than two minutes away from the Breeze server's. The finding shows the difference as hours, minutes and seconds: `+00:12:34` is ahead, `-00:12:34` is behind. A report can be up to a minute old when it arrives, so a clock that is behind is reported from three minutes on. Correct the date and time, then synchronize again. |
-| `timezone_mismatch` | The device's Windows timezone differs from its expected timezone and automatic timezone is not on. Review the site timezone and the device timezone. This is information, not a synchronization-health warning. |
+| **Forest root PDC has no external source** (`pdc_no_external_source`) | A forest-root PDC is following the domain hierarchy or reports that it has no external source. Configure external NTP servers on that PDC; the domain follows it. |
+| **Using the local clock** (`source_local_clock`) | Windows is using its local or free-running clock. Configure an NTP source, or check the domain controller if this is a domain member. |
+| **DC is syncing with the VM host** (`dc_vm_host_sync`) | A virtual domain controller has the VM host time provider enabled, or any domain controller is using the host as its source. Disable VM host time synchronization on that DC. Physical domain controllers are not flagged for the provider setting alone, because Windows enables it by default on all hardware. |
+| **NTP server name is invalid or unresolved** (`ntp_server_unresolvable`) | Windows reported a name-resolution failure or an NTP peer name has invalid syntax. Correct the configured peer or DNS. W32Time flag suffixes such as `,0x9` are recognized and are not treated as part of the name. |
+| **NTP peer is unreachable** (`ntp_peer_unreachable`) | A time peer did not respond. Check peer reachability and outbound UDP port 123. |
+| **Domain time source unavailable** (`domain_source_unavailable`) | Windows cannot locate a domain time source. Check domain-controller reachability. |
+| **Not using the domain hierarchy** (`member_not_on_hierarchy`) | A domain member or non-root DC is not using NT5DS or AllSync and the setting is not controlled by Group Policy. Restore domain-hierarchy synchronization. |
+| **Time synchronization is disabled** (`sync_disabled`) | Synchronization type is NoSync or the Windows Time service is disabled. Enable Windows Time and select a suitable source. |
+| **No recent successful synchronization** (`sync_stale`) | The last successful synchronization exceeds the greater of three poll intervals or 24 hours, or Windows reports stale synchronization. Check the source and synchronize again. If no interval is reported, the fallback poll interval is seven days. |
+| **Time correction was refused** (`correction_refused`) | Windows refused a time correction. Correct the large clock difference manually or resynchronize using the appropriate Windows administration tools. |
+| **Device clock is wrong** (`clock_offset`) | The device's clock is more than two minutes away from the Breeze server's. The finding shows the difference as hours, minutes and seconds: `+00:12:34` is ahead, `-00:12:34` is behind. A report can be up to a minute old when it arrives, so a clock that is behind is reported from three minutes on. Correct the date and time, then synchronize again. |
+| **Timezone differs from expected** (`timezone_mismatch`) | The device's Windows timezone differs from its expected timezone and automatic timezone is not on. Review the site timezone and the device timezone. This is information, not a synchronization-health warning. |
 
-A disabled service suppresses the separate stale-sync finding. Group Policy management suppresses the domain-hierarchy recommendation; this page does not change Group Policy or device configuration.
+A disabled service suppresses the separate stale-sync finding. Group Policy management suppresses the domain-hierarchy recommendation; Breeze does not change Group Policy.
 
 ## Expected timezone and the UTC default
 
@@ -59,11 +59,11 @@ Attach a monitor to a configuration policy to enable its evaluation for that pol
 | Time sync stale or disabled | `time_sync_stale` | Medium | Stale synchronization or synchronization disabled |
 | Timezone mismatch | `timezone_mismatch` | Low | Reported timezone differs from the expected timezone while automatic timezone is not on |
 
-The `clock_offset` finding is not part of a built-in monitor. To be alerted, create a time sync monitor and select **Device clock is wrong**.
+The `clock_offset` finding is not part of a built-in monitor. To be alerted, create a monitor of the kind **Time synchronization** under **Alerts → Monitors**, select **Device clock is wrong** under **Findings**, and attach the monitor to a configuration policy.
 
 Each default requires two consecutive accepted snapshots. Alert sweeps do not count as
-new observations. A rejected duplicate does not advance the counters. You can override
-the required count from 1 to 10 in the monitor attachment.
+new observations. A rejected duplicate does not advance the counters. You can change
+the required count with **Consecutive snapshots** in the monitor, from 1 to 10.
 
 Each finding is an independent subject. A device can have more than one time alert;
 acknowledging one does not acknowledge the others. Recovery requires the same number
@@ -77,8 +77,8 @@ alertable through its monitor.
 
 Open **Reports → Time Sync**, next to **Fleet Posture**, for the Windows fleet report. Filter by
 health, finding, role or site; the organization is the one chosen in the header. Search by
-display name or hostname, and select a column heading to sort by device, organization, health,
-role, time source or last report; select it again to turn the order round. Devices without a
+display name or hostname, and select the column heading **Device**, **Organization**, **Health**,
+**Role**, **Source** or **Last received** to sort; select it again to turn the order round. Devices without a
 value, and devices with unknown health, stand last in both directions.
 
 **Columns** chooses which columns the list shows and in which order; the choice is saved with your
@@ -90,7 +90,7 @@ Removed devices are left out of the list, the domains, the numbers and both expo
 **Show removed devices** to include them. They are marked **Removed** in the list, and you
 cannot select them, because a removed device takes no commands.
 
-**By AD domain** lists the domains of all
+Choose **By AD domain** under **View** to list the domains of all
 matching devices, not only of one page: worst health first, with the number of devices and
 the number for each health. Each number opens the list of exactly those devices. The devices
 of an organization that report no domain are one row, and the same domain name in two
@@ -110,7 +110,7 @@ which. `deviceId` takes one device, and the two cannot be sent together. The CSV
 **Export current CSV** includes all matching devices, not just the visible page,
 in the order of the list.
 Current expected timezone is recalculated from the site's current setting.
-**Export daily CSV** accepts an inclusive range of at most 400 UTC dates within the
+**Export daily CSV** covers the days from **From (UTC)** to **To (UTC)**, both included: at most 400 UTC dates within the
 retained window, ending no later than today. The search and the filters select the current device population;
 the export then lists every requested day for each selected device. Days without a
 row have `evidence_state=gap`, an empty health value and `snapshot_count=0`.
@@ -131,25 +131,26 @@ accepted observation that day. An unknown observation keeps a day from being lab
 entirely healthy. Site timezone edits do not rewrite past daily evidence.
 
 This is observational evidence, **not an attestation** that the clock was correct all
-day. Breeze does not measure an offset in this feature, and an agent's report is not
-independently verified. Exports are live reads; fleet membership may change during a
+day. The `clock_offset` finding is a rough comparison with the Breeze server's clock, not a
+measured offset, and an agent's report is not independently verified. Exports are live reads; fleet membership may change during a
 large download. Historical rows follow a device when it moves organizations and are
 deleted with the device. Downloaded CSVs are the durable artifact. Retention removes
 rows older than 400 days; the cutoff date itself remains eligible until the next day.
 
 ## Manage Windows time settings
 
-Open **Fleet → Config Policies → Time sync**. Configuration Policies can belong to one
+Open **Fleet → Config Policies**, open a policy and select **Time sync** under **Monitoring**. Configuration Policies can belong to one
 organization or be shared across all organizations in a partner. Assignment
-inheritance chooses the effective policy for each device. Use the policy tab's
-Save button to save changes; an inherited tab can be overridden or reverted.
+inheritance chooses the effective policy for each device. Select
+**Save** to save changes. If the settings come from a parent policy, select **Change for this policy** to set
+your own, or **Reset to parent** to go back to the parent's.
 
 Time synchronization enforcement and automatic timezone correction start off.
 Collection and findings continue independently of enforcement.
 
 ### Domain-aware NTP enforcement
 
-Enable **Enforce time synchronization**, enter up to five NTP hosts, and choose
+Enable **Enforce time synchronization**, enter one to five NTP hosts, and choose
 an integer poll interval from 15 to 1440 minutes. Enter one host per line,
 without ports, command flags or W32Time peer flags. Breeze adds the necessary
 peer flags on the device.
@@ -178,7 +179,7 @@ An unknown or unmapped expected zone is never guessed.
 
 ### Run a time action
 
-In a Windows device's **Info → Time** section:
+In the **Time** section on a Windows device's **Details** tab:
 
 - **Resync** starts W32Time if necessary and requests resynchronization.
 - **Set timezone to expected** uses the current server-resolved expected zone.
@@ -186,8 +187,9 @@ In a Windows device's **Info → Time** section:
 - **Apply time policy now** asks the agent to reconcile immediately, bypassing
   its normal rate limit. The agent still checks domain role and Group Policy.
 
-The fleet **Reports → Time Sync** page can resync selected devices or set each
-selected device to its own expected timezone. Tick the devices in the list; the
+The fleet **Reports → Time Sync** page has **Resync selected devices** and **Set selected devices to
+their expected timezone**, which sets each device to its own expected timezone. Both need the
+`devices:execute` permission. Tick the devices in the list (only devices with time data can be ticked); the
 selection holds over more than one page and is cleared when the search or a filter changes or
 when you select **Refresh**, because the list can then hold other devices. A device that is moved
 to another organization is unticked, and no command goes to it. Both
@@ -198,14 +200,13 @@ Offline commands expire after one hour. A delivered command has up to
 60 seconds to execute.
 
 **Queued is not applied.** Queue acceptance means the API accepted the command,
-not that Windows changed. The latest enforcement result shows the observed
+not that Windows changed. **Latest time policy result** in the **Time** section shows the observed
 outcome, its time, the reason, and before/after values. Each new result is
 recorded in the device audit trail. Wait for an updated observation to confirm
 the requested state.
 
-Management requires the agent update that includes time-sync reconciliation
-and handlers. The management API and policy editor can ship before that agent
-update; older agents do not apply these settings or execute the new actions.
+An agent without time sync support does not apply these settings and does not run
+the actions. Update the agent first.
 
 ### Removing enforcement
 
@@ -229,4 +230,4 @@ attach it to a configuration policy to enable alert evaluation. GPO conflicts
 remain separately visible as `policy_conflict_gpo`.
 
 Evidence remains observed synchronization reported by the agent. These controls
-do not measure clock offset against Breeze and do not set the clock directly.
+do not set the clock directly.

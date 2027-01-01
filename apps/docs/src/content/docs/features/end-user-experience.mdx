@@ -94,32 +94,32 @@ When a restart is scheduled, one card follows the whole restart, rather than a n
 - **After the restart**, a "Your computer restarted at *03:12* to finish installing updates" entry waits in the list for the next sign-in.
 - **Your text.** The patch policy's restart prompt **Title**, **Message** and **Restart button label** fill the title, body and the Restart now button. `{{countdown}}` becomes a live countdown on the Assist card. Your text never changes the identity header, the Postpone label, the consequence line or the budget line.
 
-Each answer is audited as **Restart postponed at the device** or **Restart now chosen at the device** on the device's activity feed and the Audit Log, with whether Assist, the native dialog or a headless prompt showed it. In the policy editor, the Patch tab previews the card your users will get.
+Each answer is audited as **Restart postponed at the device** or **Restart now chosen at the device** on the device's **Activities** tab (under **More**) and in **Reports → Audit Trail**, with whether Assist, the native dialog or a headless prompt showed it. In the policy editor, the **Patches** tab previews the card your users will get.
 
 ## Remote support
 
 *Controlled by: [Remote Access settings](/features/remote-access/#session-consent--end-user-notification). Needs the `remote.consent` and `remote.session` kinds and Breeze Assist 0.1.3 for the Assist card and pill.*
 
-**Consent.** In **Consent** mode the person is asked before the technician sees the screen.
+**Consent.** When **Session prompt** is **Require consent — the user must approve**, the person is asked before the technician sees the screen.
 
 | Part | What the person sees |
 |---|---|
 | Title | "Remote support request" |
-| Body | Names the technician and organization, to the level of **Technician identity shown** (name and email, name only, or "A technician") |
-| Countdown | "If no one answers, the session starts in 0:30." or "…is declined in 0:30.", matching **When consent can't be asked** (Proceed or Block) |
+| Body | Names the technician and organization, to the level of **Technician identity** (**Name and email**, **Name only** or **Generic ("A technician")**) |
+| Countdown | "If no one answers, the session starts in 0:30." or "…is declined in 0:30.", matching **If no one can respond** (**Proceed with the session** or **Block the session**) |
 | **Deny** | The default. Esc and the close box choose it. |
 | **Allow** | Starts the session. |
 
-The countdown (30 seconds by default) starts when the prompt is confirmed on screen. What an unanswered prompt means is the policy's decision, never the dialog's: **Deny** always blocks, a timeout follows the policy only where the prompt was seen, and a prompt that could not be shown is never turned into consent. On macOS and Linux an unanswered prompt is refused.
+The countdown (30 seconds) starts when the prompt is confirmed on screen. What an unanswered prompt means is the policy's decision, never the dialog's: **Deny** always blocks, a timeout follows the policy only where the prompt was seen, and a prompt that could not be shown is never turned into consent. On macOS and Linux an unanswered prompt is refused.
 
-**Session indicator.** While a session runs, a small pill shows who is connected ("*Jordan Lee* is connected") with a live timer.
+**Session indicator.** While a session runs, a small pill shows who is connected ("*Jordan Lee* is connected") with a live timer. The policy's **Active-session indicator** switches it on or off.
 
 - On Assist the pill expands to show the technician, their organization, your MSP name and when it started, with **End session** (when your policy allows it) and **Report a problem**.
 - **End session** always asks first ("End this remote session? The technician will be disconnected.") and its default is **Keep session**. Your policy's **Let the user end the session** controls whether it is offered; it is on by default. **Report a problem** opens Assist's request form where [requests are available](/agents/helper/#what-requests-need), and the Assistant tab otherwise.
 - On Windows without Assist, the pill is the native one. It lets clicks through unless End session is allowed, in which case a click asks the same confirmation.
 - **On macOS and Linux without Assist there is no indicator.** Assist does not connect to the agent on Linux yet ([#13233](https://github.com/LanternOps/breeze/issues/13233)), so on Linux this is the case in practice. The user still gets the start and end notices.
 
-When a session ends, a "Remote session ended" card with the duration stays in the list. Every consent outcome is audited with the renderer that drew it.
+When a session ends, a "Remote session ended" card with the duration stays in the list, if the policy's **Session-ended notice** is on. Every consent outcome is audited with the renderer that drew it.
 
 ## Elevation requests
 
@@ -132,7 +132,7 @@ When Breeze captures a UAC prompt that needs IT's approval, the person goes thro
    - If the secure desktop is turned off, Assist draws the question next to UAC.
 2. **Waiting** ("Waiting for *Northwind IT*"): after **Send request**, Breeze closes the Windows prompt and shows an Assist card with **Cancel request** and **Hide**. The card says the request stays open until a time, and the person can keep working. If Breeze cannot confirm that it closed the Windows prompt, the card says so: "You can close the Windows prompt; your request stays with *Northwind IT*." **Hide** only closes the card; the request stays with IT. **Cancel request** withdraws it, so a later approval cannot launch the program.
 3. **The outcome** card, which updates as soon as IT decides:
-   - **Request approved**: "*Northwind IT* approved *Program*. It is starting." The technician's name appears only when **Technician identity shown** allows it.
+   - **Request approved**: "*Northwind IT* approved *Program*. It is starting." The technician's name appears only when **Technician identity** allows it.
    - **Request denied**, with IT's reason when they gave one.
    - **Request expired**, if the request ran out before IT answered.
    - **The program couldn't start**, if it was approved but failed to launch.
@@ -166,11 +166,12 @@ Any program on a computer can draw a window that looks like a prompt. Tell users
 
 ## Breeze Assist health
 
-Assist is the required renderer for the branded experience, so an Assist that cannot run silently downgrades every prompt to the native fallback. The device page's **Breeze Assist** row and the device list's **Assist unavailable** pill say why:
+Assist is the required renderer for the branded experience, so an Assist that cannot run silently downgrades every prompt to the native fallback. The **Breeze Assist** row on the device page's **Details** tab says why. The device list shows **Assist unavailable**; hold the pointer over it to see the reason:
 
-- `webview2_outdated`: the Windows WebView2 runtime is older than the installed Assist needs.
-- `crash_loop`: Assist keeps closing right after it starts.
-- `unmanaged_install`: Assist was installed another way and the agent leaves it alone while deployment is off.
+- **WebView2 Runtime too old** (`webview2_outdated`): the Windows WebView2 runtime is older than the installed Assist needs.
+- **keeps closing** (`crash_loop`): Assist keeps closing right after it starts.
+- **not installed by Breeze** (`unmanaged_install`): Assist was installed another way and the agent leaves it alone while deployment is off.
+- **no desktop session** (`no_desktop_session`): on Linux, the agent found no desktop session to start Assist in.
 
 What each code means and how to clear it is on the [Breeze Assist page](/agents/helper/#enabling--disabling-helper-chat). A new Breeze Assist policy feature starts with **Deploy Breeze Assist to devices** on; devices with no helper policy are unchanged.
 

@@ -7,7 +7,7 @@ import { Steps, Aside, Tabs, TabItem } from '@astrojs/starlight/components';
 
 Device Reliability tracks the operational health of every managed device in your fleet by collecting crash events, application hangs, service failures, hardware errors, and uptime data. The system computes a reliability score from 0 to 100 for each device using a weighted formula, identifies trend direction over time using linear regression, and surfaces the top issues affecting each device. Scores are recomputed automatically each time new telemetry arrives from the agent.
 
-The Breeze agent collects reliability telemetry from platform-specific event sources: Windows Event Log, macOS system logs, and Linux journal/syslog. Each heartbeat cycle, the agent sends a snapshot of recent events to the API, which stores the raw history and then triggers an asynchronous score computation via BullMQ (with an inline fallback if the queue is unavailable).
+The Breeze agent collects reliability telemetry from platform-specific event sources: Windows Event Log, macOS system logs, and Linux journal/syslog. Once every 24 hours, the agent sends the events since its last collection to the API, which stores the raw history and then triggers an asynchronous score computation via BullMQ (with an inline fallback if the queue is unavailable).
 
 ---
 
@@ -22,7 +22,7 @@ The Breeze agent collects reliability telemetry from platform-specific event sou
 
 3. **API stores raw history** in the `device_reliability_history` table. Each submission creates a new row, preserving the full event timeline.
 
-4. **Score computation is enqueued** via BullMQ. If the queue is unavailable, the computation runs inline as a fallback.
+4. **Score computation is enqueued** via BullMQ. If the queue is unavailable, the computation runs inline as a fallback. Breeze also recomputes every device's score once a night.
 
 5. **The scoring service** reads up to 90 days of history, aggregates events into daily buckets, computes sub-scores for each reliability factor, applies weights, and persists the result to the `device_reliability` table.
 </Steps>
@@ -89,7 +89,7 @@ MTBF is calculated from the 90-day window as:
 mtbfHours = operatingHours / totalFailureCount
 ```
 
-Where total failures include crashes, hangs, service failures, and hardware errors over the 90-day window. MTBF is `null` when there are zero failures or zero operating hours.
+Where total failures include crashes, hangs, service failures, and hardware errors over the 90-day window. Failures of Breeze's own services are left out. MTBF is `null` when there are zero failures or zero operating hours, and while a score is provisional after a [baseline marker](#baseline-markers).
 
 ---
 
@@ -101,10 +101,11 @@ System-level crashes that indicate an unexpected shutdown or critical failure.
 
 | Crash Type | Description | Platforms |
 |------------|-------------|-----------|
-| `bsod` | Blue Screen of Death / bugcheck | Windows |
+| `bsod` | Blue Screen of Death / bugcheck, unexpected shutdown, or sudden power loss | Windows |
 | `kernel_panic` | Kernel panic or oops | Windows, macOS, Linux |
 | `system_crash` | Critical-level system shutdown event | macOS |
 | `oom_kill` | Out-of-memory kill | Linux |
+| `app_crash` | Crash report of a single application. Counts a quarter as much as the other types in the crash score | macOS |
 | `unknown` | Unclassified crash event | All |
 
 ### Application Hangs
@@ -130,7 +131,7 @@ Detected when system services terminate unexpectedly or fail to start.
 | `recovered` | boolean | Whether the service auto-recovered |
 
 <Aside type="note">
-  Failures of Breeze's own agent, watchdog, and helper services do **not** count against the reliability score. These are most commonly logged during agent auto-updates, when the operating system briefly reports the Breeze service as "terminated unexpectedly" — indistinguishable at the OS level from a real crash. The events are still recorded and remain visible in the failure counts and the offenders drill-down, annotated "from Breeze services, not scored" — they just don't lower the score.
+  Failures of Breeze's own agent, watchdog, and helper services do **not** count against the reliability score. These are most commonly logged during agent auto-updates, when the operating system briefly reports the Breeze service as "terminated unexpectedly" — indistinguishable at the OS level from a real crash. The events are still recorded and remain visible in the failure counts and in the list of top services. The **Service failures** row on the device's **Reliability** card says how many were "from Breeze services, not scored".
 </Aside>
 
 ### Hardware Errors
@@ -140,12 +141,13 @@ Hardware-level errors from WHEA (Windows), MCE, disk I/O, and memory subsystems.
 | Hardware Type | Classification Criteria |
 |---------------|------------------------|
 | `mce` | Machine Check Exception: WHEA source, "machine check", or "mce" keywords |
-| `memory` | Memory errors: EDAC or "memory" keyword; Event ID 13/50/51 only when the event comes from a hardware source |
-| `disk` | Disk errors: I/O errors or "disk"/"blk_update_request" keywords; Event ID 7/11/15 only when the event comes from a hardware source |
+| `memory` | Memory errors: phrases such as "memory error", "ecc", "uncorrectable", "dimm" or "edac"; Event ID 13/50/51 only when the event comes from a hardware source |
+| `disk` | Disk errors: phrases such as "disk error", "i/o error", "bad sector", "bad block", "smart error" or "blk_update_request"; Event ID 7/11/15 only when the event comes from a hardware source |
+| `thermal` | Overheating: "thermal" in the message |
 | `unknown` | Hardware error that does not match known patterns |
 
 <Aside type="note">
-  An event that matches a memory/disk **event ID** alone (13/50/51 or 7/11/15) is only counted as a hardware error when it was actually logged by a hardware-related source — a disk controller, storage or memory driver, WHEA, and the like. Software services reuse those same event IDs: Windows' Volume Shadow Copy service, for example, routinely logs its own event ID 13, which older versions miscounted as a memory error, unfairly dragging scores on healthy devices. Events whose message contains a hardware keyword ("machine check", "memory", "i/o error", etc.) are still classified as hardware regardless of source. Previously miscounted data self-heals automatically on the next score recompute — no reinstall or data migration needed.
+  An event that matches a memory/disk **event ID** alone (13/50/51 or 7/11/15) is only counted as a hardware error when it was actually logged by a hardware-related source — a disk controller, storage or memory driver, WHEA, and the like. Software services reuse those same event IDs: Windows' Volume Shadow Copy service, for example, routinely logs its own event ID 13, which older versions miscounted as a memory error, unfairly dragging scores on healthy devices. Events whose message contains a hardware phrase ("machine check", "memory error", "i/o error", etc.) are still classified as hardware regardless of source. Previously miscounted data self-heals automatically on the next score recompute — no reinstall or data migration needed.
 </Aside>
 
 Hardware errors are further classified by severity, and each severity carries a different relative weight when computing the hardware-error sub-score:
@@ -156,7 +158,7 @@ Hardware errors are further classified by severity, and each severity carries a 
 | `error` | 1 |
 | `warning` | 0.34 |
 
-These weights feed into the same rate-normalized, saturating curve described in [Score Calculation](#score-calculation) above -- they are not flat per-event point deductions. A single critical hardware error drops the hardware-error sub-score to roughly 51; two criticals to roughly 26.
+These weights feed into the same rate-normalized, saturating curve described in [Score Calculation](#score-calculation) above -- they are not flat per-event point deductions. On a device that reported on all of the last 30 days, a single critical hardware error drops the hardware-error sub-score to roughly 51; two criticals to roughly 26. With fewer reported days the drop is larger.
 
 ---
 
@@ -166,11 +168,10 @@ These weights feed into the same rate-normalized, saturating curve described in 
   <TabItem label="Windows">
     The Windows collector reads from the Windows Event Log via the `EventLogCollector`. Detected signals include:
 
-    - **BSOD/Bugcheck**: Event IDs 1001, 6008; messages containing "bugcheck", "blue screen", or "unexpected shutdown"
-    - **Service failures**: Service Control Manager event IDs 7000, 7022, 7023, 7024, 7026, 7031, or 7034; messages with "service terminated" or "service failed"
-    - **Application hangs**: Messages containing "hang" or "not responding"
-    - **Hardware errors**: WHEA events, disk errors, memory errors
-    - **System crashes**: Critical-level system events containing "crash"
+    - **BSOD/Bugcheck**: Event IDs 41 and 6008, and 1001 in the System log; messages containing "bugcheck", "blue screen", or "unexpected shutdown"
+    - **Service failures**: Service Control Manager event IDs 7000, 7022, 7023, 7024, 7026, 7031, or 7034; from other sources, messages about a service that "terminated" or "failed to start"
+    - **Application hangs**: Event ID 1002; messages containing "hang" or "not responding"
+    - **Hardware errors**: WHEA events, disk errors, memory errors, and warnings or errors from disk, storage and graphics drivers
 
     Windows provides the richest reliability telemetry due to the structured Event Log system.
   </TabItem>
@@ -182,14 +183,14 @@ These weights feed into the same rate-normalized, saturating curve described in 
     - **Application hangs**: Messages containing "hang" or "not responding"
     - **Service failures**: launchd messages containing "exited" or "failed"
     - **System crashes**: Critical-level system events containing "shutdown"
-    - **Hardware errors**: Messages with "i/o error" or "memory" keywords
+    - **Hardware errors**: Messages with phrases such as "i/o error", "memory error", "machine check" or "thermal"
   </TabItem>
   <TabItem label="Linux">
     The Linux collector reads from journald/syslog. Detected signals include:
 
     - **Kernel panics**: Messages containing "kernel panic", "oops", or "segfault"
     - **OOM kills**: Messages containing "oom" or "out of memory"
-    - **Service failures**: systemd messages containing "failed" or "failure"
+    - **Service failures**: systemd messages containing "failed"; from other sources, messages about a service containing "failed" or "failure"
     - **Process hangs**: Messages containing "hang", "not responding", or "blocked for more than"
     - **Hardware errors**: Messages with "i/o error", "edac", or "mce" keywords
   </TabItem>
@@ -205,18 +206,18 @@ These weights feed into the same rate-normalized, saturating curve described in 
 
 ### In the device list
 
-The **Devices** list includes a sortable **Reliability** column. Each device shows a colored score badge (0–100) with a trend arrow — improving, stable, or degrading — colored by band. Click the column header to sort the fleet worst-first or best-first. Devices that don't have a score yet (newly enrolled, or network devices) show a dash.
+The **Reliability** column of the **Devices & Assets** list is hidden at first. Click **Columns** above the list and tick **Reliability** under **Hidden**. Each device then shows a colored score badge (0–100) with a trend arrow — improving, stable, or degrading — colored by band. A provisional score (see [Baseline markers](#baseline-markers)) is gray and has no arrow. Click the column header to sort the fleet worst-first or best-first. Devices that don't have a score yet (newly enrolled, or network devices) show a dash.
 
 ### On the device detail page
 
-Open a device and find the **Reliability** card. It is designed to explain the score, not just display it:
+Open a device and find the **Reliability** card on the **Overview** tab. It is designed to explain the score, not just display it:
 
-- **All five factors as rows.** Every factor (uptime, crashes, application hangs, service failures, hardware errors) is shown as a row with its points earned out of points available (e.g. "18 / 36 pts"), so you can see how the rows sum to the total score. Rows are sorted worst-first; hovering a row shows the exact figures. A weight-segmented score bar above the rows shows each factor's share of the score at a glance.
-- **Humanized evidence per factor.** Problem factors show a plain-language evidence line (e.g. "24 in 30d · 11 in last 7d · 3 recovered"). Where per-event data exists (service failures, hardware errors, hangs), a **details** link expands a drill-down listing the top offending services, hardware components, and processes with event counts and last-occurrence dates. Service failures caused by Breeze's own agent/watchdog/helper services are annotated "from Breeze services, not scored."
-- **Headline stat.** Servers and always-on infrastructure show 30-day uptime as the headline stat. Workstations — where uptime carries no weight — instead show **Biggest drag**: the factor costing the most points and its 30-day event count, so the headline is always meaningful.
-- **Trend and MTBF** are shown alongside the score, and the "At risk" badge (score ≤ 70) names the biggest-drag factor in its tooltip.
+- **Score factors.** Every factor (uptime, crashes, application hangs, service failures, hardware errors) is shown as a row with its points earned out of points available (e.g. "18 / 36 pts"), so you can see how the rows sum to the total score. Rows are sorted worst-first; hovering a row shows the exact figures. On a workstation the uptime row reads **Not scored for this device type**. A weight-segmented score bar above the rows shows each factor's share of the score at a glance.
+- **Humanized evidence per factor.** Problem factors show a plain-language evidence line (e.g. "24 in 30d · 11 in last 7d · 3 recovered"). Where per-event data exists (service failures, hardware errors, hangs), the **details** link, or **Show offending services & components** below the rows, expands **Top services**, **Top hardware components** and **Top processes** with event counts and last-occurrence dates for the last 30 days. **View in event log** or **Open event log** on a row opens the **Event Log** tab for the scored period. Service failures caused by Breeze's own agent/watchdog/helper services are annotated "from Breeze services, not scored" in the **Service failures** row.
+- **Headline stat.** Servers and always-on infrastructure show 30-day uptime (**30d uptime**) as the headline stat. Workstations — where uptime carries no weight — instead show **Biggest drag**: the factor costing the most points and its 30-day event count. A workstation that loses no points shows **30d uptime** too.
+- **Trend and MTBF** are shown alongside the score, and the **At risk** badge (score ≤ 70) names the biggest-drag factor in its tooltip. While a score is provisional, trend and MTBF show a dash and there is no **At risk** badge.
 
-Two actions are available: **Ask AI about reliability** hands the device's reliability snapshot to the Breeze AI assistant for a plain-language diagnosis and suggested next steps, and **Mark work done** places a baseline marker (below).
+Two actions are available: **Ask AI about reliability** hands the device's reliability snapshot to the Breeze AI assistant for a plain-language diagnosis and suggested next steps, and **Mark work done** places a baseline marker (below). You see a button only if your role allows it: **AI Sessions** use for the first, `devices:write` for the second.
 
 ### Baseline markers
 
@@ -226,7 +227,7 @@ After you fix a device, its old crashes and failures would otherwise keep draggi
 
 1. On the device's **Reliability** card, click **Mark work done**.
 
-2. Under **What was done**, choose **Reimaged**, **Remediated** or **Hardware replaced**. **Remediated** needs a note describing what was fixed; for the others the note is optional.
+2. Under **What was done**, choose **Remediated**, **Reimaged** or **Hardware replaced**. **Remediated** needs a **Note** describing what was fixed; for the others the note is optional.
 
 3. Set **When the work finished**. It can be up to 30 days in the past, but not in the future.
 
@@ -234,13 +235,13 @@ After you fix a device, its old crashes and failures would otherwise keep draggi
 
 </Steps>
 
-The card then shows a banner such as *Scoring since Reimaged on (date) by (technician)*. The score is marked **Provisional** until 14 days of data have been reported since the marker. A **Before → since** comparison sets the score and the 30-day crash, hang, service-failure and hardware-error counts from before the marker against now, and **Marker history** lists every marker on the device. **Clear** removes a marker from scoring: the score falls back to the previous marker, or to the device's full history, and the marker stays in the history marked **Cleared**. When a bare-metal recovery of the device completes, Breeze places a **Reimaged** marker automatically (shown as by *Breeze (automatic)*).
+The card then shows a banner such as *Scoring since Reimaged on (date) by (technician)*. The score is marked **Provisional** until 14 days of data have been reported since the marker. A **Before → since** comparison sets the score and the 30-day crash, hang, service-failure and hardware-error counts from before the marker against now, and **Marker history** lists every marker on the device. Only the latest marker counts: if you backdate one before a marker that is still in use, it is saved but the score does not change. To undo a marker, open **Marker history**, click **Clear** beside it and confirm with **Clear marker**: the score falls back to the previous marker, or to the device's full history, and the marker stays in the history marked **Cleared**. When a bare-metal recovery of the device completes, Breeze places a **Reimaged** marker automatically (shown as by *Breeze (automatic)*).
 
 Placing or clearing a marker needs `devices:write` and is audit logged (`device.reliability.baseline_set`, `device.reliability.baseline_cleared`).
 
 ### Fleet Overview
 
-List reliability scores for all devices in your organization, sorted worst-first by default:
+List reliability scores for the devices you can access, sorted worst-first:
 
 ```bash
 GET /reliability?orgId=uuid&scoreRange=critical&trendDirection=degrading&page=1&limit=25
@@ -254,13 +255,13 @@ GET /reliability?orgId=uuid&scoreRange=critical&trendDirection=degrading&page=1&
 | `siteId` | UUID | Filter by site |
 | `scoreRange` | string | Filter by band: `critical`, `poor`, `fair`, `good` (also accepts legacy `0-50`, `51-70`, `71-85`, `86-100` format) |
 | `trendDirection` | string | Filter by trend: `improving`, `stable`, `degrading` |
-| `issueType` | string | Filter by issue type: `crashes`, `hangs`, `hardware`, `services`, `uptime` |
+| `issueType` | string | Devices with at least one such event in the last 30 days: `crashes`, `hangs`, `hardware`, `services`; `uptime` means a 30-day uptime of 95% or less |
 | `minScore` | integer | Minimum reliability score (0-100) |
 | `maxScore` | integer | Maximum reliability score (0-100) |
 | `page` | integer | Page number (default 1) |
 | `limit` | integer | Results per page (1-100, default 25) |
 
-The response includes a `summary` section with the average score, count of critical devices (score &le; 50), and count of degrading devices:
+The response includes a `summary` section with the average score, count of critical devices (score &le; 50), and count of degrading devices. It covers the devices on the returned page, not the whole fleet:
 
 ```json
 {
@@ -282,7 +283,7 @@ Get a high-level reliability overview for an organization, including the 10 wors
 GET /reliability/org/:orgId/summary
 ```
 
-The response includes:
+The response holds `worstDevices` and a `summary` object with the other fields:
 
 | Field | Description |
 |-------|-------------|
@@ -294,7 +295,7 @@ The response includes:
 | `goodDevices` | Devices with score 86-100 |
 | `degradingDevices` | Devices with a degrading trend |
 | `topIssues` | Ranked list of most common issue types across the org |
-| `worstDevices` | The 10 lowest-scoring devices with full reliability details |
+| `worstDevices` | The 10 lowest-scoring devices, in the same form as the list |
 
 ### Single Device Detail
 
@@ -306,7 +307,7 @@ GET /reliability/:deviceId
 
 The response contains two sections:
 
-- **`snapshot`** -- The current computed reliability state: overall score, all sub-scores, uptime percentages (7d/30d/90d), event counts, MTBF, trend direction and confidence, and top issues.
+- **`snapshot`** -- The current computed reliability state: overall score, 30-day uptime, 30-day event counts, MTBF, trend direction and confidence, top issues, the active baseline marker, and `drivers`: one entry per factor with its sub-score, weight, lost points and evidence. `null` if the device has no score yet.
 - **`history`** -- An array of daily data points for the last 30 days, each containing sample count, max uptime seconds, crash/hang/service failure/hardware error counts, and a daily reliability estimate.
 
 ### Device History
@@ -319,7 +320,7 @@ GET /reliability/:deviceId/history?days=90
 
 | Parameter | Type | Description |
 |-----------|------|-------------|
-| `days` | integer | Lookback window in days (1-365, default 90) |
+| `days` | integer | Lookback window in days (1-365, default 90). Raw history is kept for 120 days by default (`RELIABILITY_HISTORY_RETENTION_DAYS`), so a longer window returns no older days |
 
 Each data point in the response represents one day and includes:
 
@@ -333,14 +334,15 @@ Each data point in the response represents one day and includes:
 | `serviceFailureCount` | integer | Total service failures |
 | `hardwareErrorCount` | integer | Total hardware errors |
 | `reliabilityEstimate` | integer | Estimated reliability score for that day (0-100) |
+| `beforeBaseline` | boolean | Whether the day is before the active baseline marker |
 
 ---
 
 ## AI Integration
 
-The Breeze AI assistant can query device reliability data through its built-in tool system. The `query_device_reliability` tool allows natural language questions about fleet reliability to be answered with real data.
+The Breeze AI assistant can query device reliability data through its built-in tool system. The `get_fleet_health` tool allows natural language questions about fleet reliability to be answered with real data.
 
-The AI tool supports the same filters as the list API: organization, score range, trend direction, issue type, and score bounds. When invoked, it returns the same paginated results with a summary section, allowing the AI to answer questions like:
+The AI tool filters by organization, site, score range, trend direction and issue type. It returns paginated results with a summary of every matching device, allowing the AI to answer questions like:
 
 - "Which devices have the worst reliability scores?"
 - "How many devices are in a degrading trend?"
@@ -363,6 +365,7 @@ The AI tool supports the same filters as the list API: organization, score range
 | GET | `/reliability/org/:orgId/summary` | Organization-level reliability summary with worst devices |
 | GET | `/reliability/:deviceId` | Full reliability snapshot and 30-day history for a device |
 | GET | `/reliability/:deviceId/history` | Daily reliability history with configurable lookback (`?days=`) |
+| GET | `/reliability/:deviceId/offenders` | Top services, hardware components and processes behind the score (`?days=` 1-365, default 30; `?limit=` 1-20, default 5) |
 | GET | `/reliability/:deviceId/baselines` | List the device's baseline markers, including cleared ones |
 | POST | `/reliability/:deviceId/baselines` | Place a marker (body: `reason` = `reimaged`, `remediated` or `hardware_replaced`; optional `baselineAt`, at most 30 days back; `note`, required for `remediated`). Requires `devices:write` |
 | DELETE | `/reliability/:deviceId/baselines/:baselineId` | Clear a marker. Requires `devices:write` |
@@ -374,7 +377,7 @@ The AI tool supports the same filters as the list API: organization, score range
 | POST | `/agents/:id/reliability` | Submit reliability metrics from the agent (agent auth required) |
 
 <Aside>
-  All reliability query endpoints require authentication and one of these scopes: `organization`, `partner`, or `system`. Organization-scoped tokens are automatically restricted to their own organization's data. The agent ingestion endpoint uses agent bearer token authentication.
+  All reliability query endpoints require authentication, the `devices:read` permission and one of these scopes: `organization`, `partner`, or `system`. Organization-scoped tokens are automatically restricted to their own organization's data. The agent ingestion endpoint uses agent bearer token authentication.
 </Aside>
 
 ---
@@ -382,10 +385,10 @@ The AI tool supports the same filters as the list API: organization, score range
 ## Troubleshooting
 
 **No reliability data for a device.**
-Reliability data appears after the agent has submitted at least one telemetry payload via `POST /agents/:id/reliability`. Confirm the agent is online and the heartbeat cycle is running. The agent includes a 24-hour initial lookback on first collection, so the first submission should include recent events. If the device exists but has no reliability snapshot, the scoring computation may not have run yet -- check BullMQ worker status.
+Reliability data appears after the agent has submitted at least one telemetry payload via `POST /agents/:id/reliability`. Confirm the agent is online; it submits once every 24 hours. If the card says **Reliability scoring is disabled for this organization.**, scoring is switched off for it. The agent includes a 24-hour initial lookback on first collection, so the first submission should include recent events. If the device exists but has no reliability snapshot, the scoring computation may not have run yet -- check BullMQ worker status.
 
 **Reliability score seems too low despite no visible issues.**
-The score is a composite of five factors with different weights. A device can have a low score due to a single factor being severely penalized. Use `GET /reliability/:deviceId` to inspect the individual sub-scores (`uptimeScore`, `crashScore`, `hangScore`, `serviceFailureScore`, `hardwareErrorScore`) and identify which factor is dragging the score down. For example, a 90% uptime over 90 days produces an uptime sub-score of 0, which alone would reduce the overall score by up to 30 points.
+The score is a composite of five factors with different weights. A device can have a low score due to a single factor being severely penalized. Look at the **Score factors** rows on the device's **Reliability** card, sorted worst-first, or at `snapshot.drivers` in `GET /reliability/:deviceId`, to see which factor is dragging the score down. For example, a 90% uptime over 90 days produces an uptime sub-score of 0, which alone would reduce the overall score by up to 30 points.
 
 **A laptop's reliability score looks fine even though it's powered off a lot.**
 This is expected. Laptops and desktop workstations are not scored on uptime — they're expected to sleep and shut down — so normal power-off behavior does not lower their reliability score. Only servers and infrastructure are scored on uptime.
@@ -394,13 +397,13 @@ This is expected. Laptops and desktop workstations are not scored on uptime — 
 Trend computation requires at least 3 days of data and achieves full confidence at 14+ days. If the device was recently enrolled or has sparse telemetry, the trend will default to `stable` with `trendConfidence: 0`. Allow the device to accumulate more history before relying on trend data.
 
 **Agent event collection failing on specific platform.**
-On all platforms, if the event log collector encounters an error, the reliability collector gracefully falls back to base metrics (uptime and boot time only). Check agent logs for warnings like "reliability event log collection failed, returning base metrics only". Common causes include insufficient permissions to read system event logs, missing log sources, or the event log service being stopped.
+On all platforms, if the event log collector encounters an error, the reliability collector gracefully falls back to base metrics (uptime and boot time only). On Windows, check the agent log for "reliability event log collection failed, returning base metrics only"; on macOS and Linux the agent does not log this. Common causes include insufficient permissions to read system event logs, missing log sources, or the event log service being stopped.
 
 **MTBF showing `null`.**
-MTBF is only computed when there is at least one failure event (crash, hang, service failure, or hardware error) in the 90-day window AND the device has positive operating hours. A device with zero failures has no meaningful MTBF -- this is the ideal state. A device with zero uptime data also produces `null` MTBF.
+MTBF is only computed when there is at least one failure event (crash, hang, service failure, or hardware error) in the 90-day window AND the device has positive operating hours. A device with zero failures has no meaningful MTBF -- this is the ideal state. A device with zero uptime data, or with a provisional score, also produces `null` MTBF.
 
 **Score not updating after new events arrive.**
-Score computation is enqueued via BullMQ after each telemetry submission. If the queue worker is down, the system falls back to inline computation, but this fallback may fail silently if the database is under load. Check BullMQ dashboard for failed or stalled `device-reliability-computation` jobs. The `computedAt` timestamp on the reliability snapshot indicates when the score was last calculated.
+The agent submits telemetry once every 24 hours, so a new event can take a day to reach the score. Score computation is enqueued via BullMQ after each telemetry submission. If the queue worker is down, the system falls back to inline computation, but this fallback may fail silently if the database is under load. Check the BullMQ dashboard for failed or stalled `compute-device` and `compute-org` jobs in the `reliability-scoring` queue. The `computedAt` timestamp on the reliability snapshot indicates when the score was last calculated.
 
 **Organization summary showing stale data.**
-The org summary endpoint computes results in real time from the `device_reliability` table. If individual device scores have not been recomputed recently (check `computedAt`), the summary reflects outdated data. Trigger a fleet-wide recomputation by ensuring all agents are submitting telemetry and the reliability worker is processing jobs.
+The org summary endpoint computes results in real time from the `device_reliability` table. If individual device scores have not been recomputed recently (check `computedAt`), the summary reflects outdated data. All devices are recomputed once a night; check that the reliability worker is processing jobs.
