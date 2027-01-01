@@ -227,8 +227,8 @@ describe('FleetPostureReport drill-down on the shared device list', () => {
       formatDateTime(new Date(SCANNED), { year: 'numeric', month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit' }),
     );
     const two = within(within(t).getByText('host-2').closest('tr')!);
-    expect(two.getByTestId(`posture-${uuid(2)}-version`)).toHaveTextContent('—');
-    expect(two.getByTestId(`posture-${uuid(2)}-scanned`)).toHaveTextContent('—');
+    expect(two.getByTestId(`posture-${uuid(2)}-version`).textContent).toBe('—Not reported');
+    expect(two.getByTestId(`posture-${uuid(2)}-scanned`).textContent).toBe('—Not reported');
     // The host name still opens the device.
     expect(within(t).getByText('host-1').closest('a')).toHaveAttribute('href', `/devices/${uuid(1)}`);
 
