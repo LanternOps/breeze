@@ -580,7 +580,7 @@ export default function BackupOverviewContent(props: BackupOverviewContentProps)
             {t('backupOverviewContent.runOverdueBackups')} </button>}
         </div>
 
-        <div className="rounded-lg border bg-card p-5 shadow-xs lg:col-span-2">
+        <div className="min-w-0 rounded-lg border bg-card p-5 shadow-xs lg:col-span-2">
           <div className="flex items-center justify-between">
             <div>
               <h3 className="text-base font-semibold text-foreground">{t('backupOverviewContent.attentionNeeded')}</h3>
@@ -614,7 +614,7 @@ export default function BackupOverviewContent(props: BackupOverviewContentProps)
               />
             </div>
           )}
-          <div data-testid="backup-attention-list" className="mt-4 grid gap-3 md:grid-cols-2">
+          <div data-testid="backup-attention-list" className="mt-4 grid grid-cols-1 gap-3 md:grid-cols-2">
             {attentionItems.length === 0 ? attentionUnknown ? null : nothingBackedUp ? <NothingBackedUp firstUnfinished={nothingBackedUp === 'firstUnfinished'} /> : (
               <div className="rounded-md border border-dashed p-4 text-sm text-muted-foreground md:col-span-2">
                 {t('backupOverviewContent.noActiveAlertsBackupHealthLooksGood')} </div>

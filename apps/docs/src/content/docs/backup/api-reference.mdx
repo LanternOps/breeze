@@ -67,6 +67,7 @@ This page lists all backup API endpoints for teams building integrations or auto
 | Method | Path | Description |
 |--------|------|-------------|
 | GET | `/backup/dashboard` | Organization backup summary. `overdueDevices` and `attentionItems` hold up to 20 rows; `overdueTotal` and `attentionTotal` say how many there are (`attentionTotalIsMinimum: true` means there can be more) |
+| GET | `/backup/attention-items` | Everything that needs attention, one page at a time (query: `orgId`, `limit`, `offset`). `pagination.total` is exact unless `attentionTotalIsMinimum` is `true`; `attentionError: true` means that a part could not be read |
 | GET | `/backup/status/:deviceId` | Per-device backup status and next scheduled run |
 | GET | `/backup/usage-history` | Storage usage time series (query: `days`, 3–90) |
 
