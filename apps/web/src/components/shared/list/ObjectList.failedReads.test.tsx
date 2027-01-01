@@ -308,3 +308,42 @@ describe('a change while a page is being read', () => {
     expect([a.calls.length, b.calls.length]).toEqual([2, 1]);
   });
 });
+
+describe('the page size in the address', () => {
+  const size = () => new URLSearchParams(window.location.hash.slice(1)).get('size');
+  const UNSORTED: ListColumn<Pear>[] = [{ id: 'name', label: 'Name', cell: (row) => row.name, locked: true, card: 'title' }];
+
+  it('comes back in a list without a sort after something took it out, with no request', async () => {
+    const { source, calls } = serverSource();
+    renderList({ source, columns: UNSORTED });
+    await answer(calls[0]!, { rows: pears(50), total: 120 });
+    expect(size()).toBe('50');
+    // A link opened on the page.
+    await act(async () => {
+      window.history.replaceState(null, '', '/pears#tab=all');
+      window.dispatchEvent(new HashChangeEvent('hashchange'));
+    });
+    expect(size()).toBe('50');
+    expect(window.location.hash).toContain('tab=all');
+    expect(calls).toHaveLength(1);
+  });
+
+  it('a list with one page size still does not name it', async () => {
+    const { source, calls } = serverSource();
+    renderList({ source, pageSizes: [50], columns: UNSORTED });
+    await answer(calls[0]!, { rows: pears(50), total: 120 });
+    await act(async () => { window.dispatchEvent(new HashChangeEvent('hashchange')); });
+    expect(window.location.hash).toBe('');
+  });
+
+  it('a list with one page size names its own sort again', async () => {
+    const { source, calls } = serverSource();
+    renderList({ source, pageSizes: [50], defaultSort: { key: 'name', dir: 'asc' } });
+    await answer(calls[0]!, { rows: pears(50), total: 120 });
+    await act(async () => {
+      window.history.replaceState(null, '', '/pears');
+      window.dispatchEvent(new HashChangeEvent('hashchange'));
+    });
+    expect(window.location.hash).toContain('sort=name.asc');
+  });
+});

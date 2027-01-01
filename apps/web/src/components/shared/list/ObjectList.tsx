@@ -421,17 +421,19 @@ export function ObjectList<Row, Q = unknown>(props: ObjectListProps<Row, Q>) {
   const standIn = useRef<ListSort | null>(null);
   // A copied link carries the effective page size and sort even where they equal this user's defaults (spec §3.12),
   // also after something took them out of the address (a reset, a link opened on the page).
-  const hashNamesAll = hash.pageSize !== null && hash.sort !== null;
+  // All that this list can name: one without a sort, or with one page size, has less.
+  const namesSize = pageSizes?.length !== 1;
+  const hashNamesAll = (hash.pageSize !== null || !namesSize) && (hash.sort !== null || ownSort === null);
   // Not before the person's own are known: the address wins over them from then on.
   useEffect(() => {
     if (typeof window === 'undefined' || prefs.owner === null) return;
     const inUrl = parseListHash(window.location.hash, hashOptions);
     const patch: { pageSize?: ListPageSize; sort?: ListSort } = {};
-    if (inUrl.pageSize === null && pageSizes?.length !== 1) patch.pageSize = pageSize;
+    if (inUrl.pageSize === null && namesSize) patch.pageSize = pageSize;
     if (inUrl.sort === null && ownSort) patch.sort = ownSort;
     if (patch.sort && keptSort && !keptSortUsable) standIn.current = patch.sort;
     if (patch.pageSize !== undefined || patch.sort !== undefined) update(patch);
-  }, [hashOptions, prefs.owner, pageSize, pageSizes?.length, ownSort?.key, ownSort?.dir, hashNamesAll, update]);
+  }, [hashOptions, prefs.owner, pageSize, namesSize, ownSort?.key, ownSort?.dir, hashNamesAll, update]);
 
   // A sort in the URL the host cannot use leaves it (or gives way to the own
   // sort, so a copied link still carries the order shown). The query already
