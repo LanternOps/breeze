@@ -75,7 +75,7 @@ export interface AuditFilters {
 export const DEFAULT_AUDIT_FILTERS: AuditFilters = { status: '', flowType: '', from: '', to: '', page: 1 };
 
 /** A day that no calendar has, as one that is still being typed, counts as none. */
-const readDay = (value = ''): string => (endOfLocalDayIso(value) ? value : '');
+export const readDay = (value = ''): string => (endOfLocalDayIso(value) ? value : '');
 
 export function parseAuditHash(hash: string): AuditFilters {
   const { params } = parseHashGrammar(hash, PAM_TABS);

@@ -34,7 +34,7 @@ import {
   useSeveralOrganizations,
 } from './ui';
 import { RowOrganization } from '../security/RowOrganization';
-import { DEFAULT_AUDIT_FILTERS, parseAuditHash, writeAuditHash, type AuditFilters } from './requestsHash';
+import { DEFAULT_AUDIT_FILTERS, parseAuditHash, readDay, writeAuditHash, type AuditFilters } from './requestsHash';
 import { useHashState } from '@/lib/useHashState';
 import { pushUrl, replaceUrl } from '@/lib/replaceUrl';
 import ReadFailed from '../shared/ReadFailed';
@@ -145,11 +145,13 @@ export default function PamAuditTab({ liveTick, onRead }: { liveTick: number; on
     const all = { ...latest.current, page: 1, ...next };
     latest.current = all;
     setChosen(all);
-    const hash = writeAuditHash(window.location.hash, all);
+    const held = parseAuditHash(window.location.hash);
+    // While a year is typed the address keeps the last date that was one.
+    const day = (key: 'from' | 'to') => (all[key] && !readDay(all[key]) ? held[key] : all[key]);
+    const hash = writeAuditHash(window.location.hash, { ...all, from: day('from'), to: day('to') });
     if (hash === window.location.hash) return;
     // A date is one step, however often it changes while it is typed.
     const [key] = Object.keys(next);
-    const held = parseAuditHash(window.location.hash);
     const typing = (key === 'from' || key === 'to') && held[key] !== '' && all[key] !== '';
     (inPlace || typing ? replaceUrl : pushUrl)(`${window.location.pathname}${window.location.search}${hash}`);
   };

@@ -9,7 +9,11 @@ vi.mock('../../stores/auth', async (importOriginal) => ({
   registerOrgIdProvider: vi.fn(),
   fetchWithAuth,
 }));
-vi.mock('@/lib/siteLimit', () => ({ useSiteLimit: () => siteLimit.now, useCloseWhenSiteLimited: () => {} }));
+// With a state, as the real one has: React then notices a call that is left out.
+vi.mock('@/lib/siteLimit', async () => {
+  const { useState } = await import('react');
+  return { useSiteLimit: () => useState(siteLimit.now)[0], useCloseWhenSiteLimited: () => {} };
+});
 
 import { useAuthStore } from '../../stores/auth';
 import { useOrgStore } from '../../stores/orgStore';
@@ -61,6 +65,15 @@ describe('An organization without a DNS integration', () => {
     render(<DnsSecurityPage />);
     expect(await screen.findByText(TITLE)).toBeInTheDocument();
     expect(screen.queryByRole('link', { name: 'Open Integrations' })).toBeNull();
+  });
+
+  it('offers the link as soon as the permissions of the person are known', async () => {
+    useAuthStore.setState({ user: { id: 'u' } } as never);
+    render(<DnsSecurityPage />);
+    expect(await screen.findByText(TITLE)).toBeInTheDocument();
+    expect(screen.queryByRole('link', { name: 'Open Integrations' })).toBeNull();
+    act(() => mayDo(['organizations', 'write']));
+    expect(screen.getByRole('link', { name: 'Open Integrations' })).toBeInTheDocument();
   });
 
   it('counts an integration that is switched off as none, and keeps what was counted before', async () => {

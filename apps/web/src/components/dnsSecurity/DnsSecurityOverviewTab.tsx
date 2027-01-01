@@ -73,7 +73,8 @@ function Overview() {
   const scope = useOrgScope();
   const onlyOrgId = useOrgStore((s) => (s.organizationsLoaded && s.organizations.length === 1 ? s.organizations[0]!.id : null));
   const orgId = scope.orgId ?? (scope.scope === 'all' ? onlyOrgId : null);
-  const mayConnect = usePermissions().can('organizations', 'write') && useSiteLimit() !== 'limited';
+  const siteLimited = useSiteLimit() === 'limited';
+  const mayConnect = usePermissions().can('organizations', 'write') && !siteLimited;
 
   const fetchOverview = useCallback(async (period: DnsRange, signal: AbortSignal) => {
     setLoading(true);

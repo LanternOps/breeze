@@ -90,6 +90,20 @@ describe('The audit', () => {
     expect(field('status')).toHaveValue('denied');
   });
 
+  it('typing another year over a date is no step for Back, and never takes the date out of the address', async () => {
+    window.location.hash = '#audit&auditFrom=2026-06-01';
+    render(<PamPage />);
+    await screen.findByTestId('pam-audit-row-r1');
+    const before = window.history.length;
+    choose('from', '0002-06-01');
+    expect(window.location.hash).toBe('#audit&auditFrom=2026-06-01');
+    for (const year of ['0020', '0202', '2025']) choose('from', `${year}-06-01`);
+    expect(window.location.hash).toBe('#audit&auditFrom=2025-06-01');
+    expect(window.history.length).toBe(before);
+    choose('from', '');
+    expect(window.location.hash).toBe('#audit');
+  });
+
   it('does not take the filters of the Requests tab for its own', async () => {
     window.location.hash = '#audit&status=denied&page=4';
     render(<PamPage />);
