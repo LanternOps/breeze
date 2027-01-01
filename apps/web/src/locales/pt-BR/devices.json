@@ -765,7 +765,7 @@
     "loadingBootPerformanceData": "Carregando dados de desempenho de inicialização...",
     "retry": "Tentar novamente",
     "noBootPerformanceData": "Sem dados de desempenho de inicialização",
-    "nextRecord": "O agente registra uma inicialização uma única vez, de 2 a 10 minutos depois. O próximo registro chega após a próxima reinicialização do dispositivo.",
+    "nextRecord": "O agente registra cada inicialização uma única vez, de 2 a 10 minutos depois. O registro seguinte chega com a próxima reinicialização do dispositivo.",
     "bootPerformance": "Desempenho de inicialização",
     "bootTimeTrendsPhaseBreakdownAnd": "Tendências de tempo de inicialização, detalhamento por fase e análise de itens de inicialização.",
     "refresh": "Atualizar",

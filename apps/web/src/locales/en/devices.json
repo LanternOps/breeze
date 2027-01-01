@@ -765,7 +765,7 @@
     "loadingBootPerformanceData": "Loading boot performance data...",
     "retry": "Retry",
     "noBootPerformanceData": "No Boot Performance Data",
-    "nextRecord": "The agent records a boot once, 2 to 10 minutes after it. The next record comes after the next restart of the device.",
+    "nextRecord": "The agent records each boot once, 2 to 10 minutes after it. After that, the next record comes with the next restart of the device.",
     "bootPerformance": "Boot Performance",
     "bootTimeTrendsPhaseBreakdownAnd": "Boot time trends, phase breakdown, and startup item analysis.",
     "refresh": "Refresh",

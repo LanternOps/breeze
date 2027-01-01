@@ -139,7 +139,7 @@ describe('agent log receipt-time boundary', () => {
       rolePermissions: [{ resource: 'devices', action: 'read' }],
     });
     const device = await insertDevice(env.organization.id, env.site.id, 'forms');
-    // `watchdog` is written by the heartbeat, `watchdog.*` by the watchdog's own journal.
+    // `watchdog` is what the heartbeat and the watchdog's own journal write.
     await getTestDb().insert(agentLogs).values(['watchdog', 'watchdog.start', 'watchdogx', 'heartbeat'].map((component) => ({
       deviceId: device.id,
       orgId: env.organization.id,

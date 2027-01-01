@@ -765,7 +765,7 @@
     "loadingBootPerformanceData": "Boot-Leistungsdaten werden geladen...",
     "retry": "Versuchen Sie es noch einmal",
     "noBootPerformanceData": "Keine Boot-Leistungsdaten",
-    "nextRecord": "Der Agent erfasst einen Start einmal, 2 bis 10 Minuten danach. Der nächste Eintrag kommt nach dem nächsten Neustart des Geräts.",
+    "nextRecord": "Der Agent erfasst jeden Start einmal, 2 bis 10 Minuten danach. Der nächste Eintrag kommt dann mit dem nächsten Neustart des Geräts.",
     "bootPerformance": "Boot-Leistung",
     "bootTimeTrendsPhaseBreakdownAnd": "Startzeittrends, Phasenaufschlüsselung und Analyse von Startelementen.",
     "refresh": "Aktualisieren",

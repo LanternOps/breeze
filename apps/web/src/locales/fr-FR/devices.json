@@ -765,7 +765,7 @@
     "loadingBootPerformanceData": "Chargement des données de performance de démarrage...",
     "retry": "Réessayer",
     "noBootPerformanceData": "Aucune donnée de performance de démarrage",
-    "nextRecord": "L’agent enregistre un démarrage une seule fois, 2 à 10 minutes après celui-ci. Le prochain enregistrement arrive après le prochain redémarrage de l’appareil.",
+    "nextRecord": "L’agent enregistre chaque démarrage une seule fois, 2 à 10 minutes après celui-ci. L’enregistrement suivant arrive après le prochain redémarrage de l’appareil.",
     "bootPerformance": "Performance du démarrage",
     "bootTimeTrendsPhaseBreakdownAnd": "Tendances du temps de démarrage, décomposition de phase et analyse des éléments de démarrage.",
     "refresh": "Actualiser",

@@ -13,9 +13,9 @@ export const watchdogLogsRoutes = new Hono();
 watchdogLogsRoutes.use('*', authMiddleware);
 
 // GET /devices/:id/watchdog-logs — Query watchdog health journal logs
-// Two writers: the heartbeat stores what it notices about the watchdog under the
-// plain component 'watchdog', and the breeze-watchdog process ships its journal
-// via the agent logs endpoint as 'watchdog.<part>'.
+// Both writers use the plain component 'watchdog': the heartbeat (the restarts a
+// watchdog in failover reports) and the breeze-watchdog process (its journal, via
+// the agent logs endpoint). 'watchdog.<part>' counts as well.
 watchdogLogsRoutes.get(
   '/:id/watchdog-logs',
   requireScope('organization', 'partner', 'system'),
