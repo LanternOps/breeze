@@ -12,7 +12,7 @@ import (
 	"testing"
 )
 
-func TestRollback_UnlinksBeforeWrite(t *testing.T) {
+func TestRollback_NeverWritesToTheRunningBinary(t *testing.T) {
 	tmpDir := t.TempDir()
 	binaryPath := filepath.Join(tmpDir, "breeze-agent")
 	backupPath := filepath.Join(tmpDir, "breeze-agent.backup")
@@ -43,15 +43,15 @@ func TestRollback_UnlinksBeforeWrite(t *testing.T) {
 		t.Fatalf("rollback content mismatch: %s", string(content))
 	}
 
-	// Verify new inode (unlink happened)
+	// Verify new inode (the running file was not written to)
 	newInfo, _ := os.Stat(binaryPath)
 	newSys := newInfo.Sys().(*syscall.Stat_t)
 	if newSys.Ino == origIno {
-		t.Fatal("expected new inode after unlink+create in rollback")
+		t.Fatal("expected new inode after rollback")
 	}
 }
 
-func TestReplaceBinary_UnlinksBeforeWrite(t *testing.T) {
+func TestReplaceBinary_NeverWritesToTheRunningBinary(t *testing.T) {
 	// These tests use plain-text stand-in "binaries", which are not Mach-O and
 	// would always fail the real macOS code-signature gate added in #3458. The
 	// gate has its own coverage in replace_binary_signature_test.go.
@@ -88,11 +88,11 @@ func TestReplaceBinary_UnlinksBeforeWrite(t *testing.T) {
 		t.Fatalf("expected new content, got: %s", string(content))
 	}
 
-	// Verify it's a NEW inode (unlink created a new file, not truncated old one)
+	// Verify it's a NEW inode (the old file was not truncated and rewritten)
 	newInfo, _ := os.Stat(binaryPath)
 	newSys := newInfo.Sys().(*syscall.Stat_t)
 	if newSys.Ino == origIno {
-		t.Fatal("expected new inode after unlink+create, but got same inode")
+		t.Fatal("expected new inode after replace, but got same inode")
 	}
 
 	// Verify the held-open file descriptor still reads old content (kernel kept old inode)

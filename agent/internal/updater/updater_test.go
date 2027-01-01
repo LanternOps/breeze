@@ -885,7 +885,7 @@ func TestNormalizePreflightErr_PreservesTextBusy(t *testing.T) {
 	}
 }
 
-// TestRollback_UnlinksBeforeWrite and TestReplaceBinary_UnlinksBeforeWrite
+// TestRollback_NeverWritesToTheRunningBinary and TestReplaceBinary_NeverWritesToTheRunningBinary
 // live in updater_unix_test.go (build-tag !windows) because they use
 // syscall.Stat_t to inspect inodes, which doesn't exist on Windows. The
 // previous runtime-skip pattern still broke `go test -c` cross-compile.

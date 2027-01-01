@@ -11,8 +11,8 @@ import (
 // TestReplaceBinary_PreservesRootOwnershipWhenPrivileged proves that when
 // the updater is actually running as root (a privileged self-update),
 // replaceBinary explicitly (re-)asserts root:wheel/root ownership on the
-// installed binary rather than trusting whatever os.Create happened to
-// leave it as. It uses injected geteuidFn/chownBinaryFn seams so this is
+// installed binary rather than trusting whatever creating the file happened
+// to leave it as, and does so before the binary goes live. It uses injected geteuidFn/chownBinaryFn seams so this is
 // verifiable without real root.
 func TestReplaceBinary_PreservesRootOwnershipWhenPrivileged(t *testing.T) {
 	stubStagedSignatureCheck(t, func(string) error { return nil })
@@ -21,18 +21,23 @@ func TestReplaceBinary_PreservesRootOwnershipWhenPrivileged(t *testing.T) {
 	t.Cleanup(func() { geteuidFn, chownBinaryFn = prevGeteuid, prevChown })
 
 	geteuidFn = func() int { return 0 }
-	var gotPath string
+	tmpDir := t.TempDir()
+	binaryPath := filepath.Join(tmpDir, "breeze-agent")
+	newBinaryPath := filepath.Join(tmpDir, "new-binary")
+	var owned os.FileInfo
 	var gotUID, gotGID int
 	chownCalled := false
 	chownBinaryFn = func(path string, uid, gid int) error {
 		chownCalled = true
-		gotPath, gotUID, gotGID = path, uid, gid
-		return nil
+		gotUID, gotGID = uid, gid
+		if live, err := os.ReadFile(binaryPath); err != nil || string(live) != "old" {
+			t.Errorf("installed binary = %q, %v while the new one has no owner yet, want the old one", live, err)
+		}
+		var err error
+		owned, err = os.Stat(path)
+		return err
 	}
 
-	tmpDir := t.TempDir()
-	binaryPath := filepath.Join(tmpDir, "breeze-agent")
-	newBinaryPath := filepath.Join(tmpDir, "new-binary")
 	if err := os.WriteFile(binaryPath, []byte("old"), 0755); err != nil {
 		t.Fatal(err)
 	}
@@ -48,8 +53,12 @@ func TestReplaceBinary_PreservesRootOwnershipWhenPrivileged(t *testing.T) {
 	if !chownCalled {
 		t.Fatal("replaceBinary() did not call chownBinaryFn while running privileged (geteuidFn == 0)")
 	}
-	if gotPath != binaryPath {
-		t.Errorf("chown path = %q, want %q", gotPath, binaryPath)
+	installed, err := os.Stat(binaryPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !os.SameFile(owned, installed) {
+		t.Error("the file whose owner was set is not the one that was installed")
 	}
 	if gotUID != 0 || gotGID != 0 {
 		t.Errorf("chown owner = (%d,%d), want (0,0) — root:wheel/root", gotUID, gotGID)

@@ -285,7 +285,7 @@ func (u *Updater) serverURL() string {
 var ErrReadOnlyFS = fmt.Errorf("binary path is on a read-only filesystem")
 
 // ErrTextBusy is returned when the binary is currently executing (ETXTBSY).
-// This is transient — the unlink-before-write in replaceBinary handles it,
+// This is transient — installBinary renames over it and never writes to it,
 // but this sentinel prevents misclassification as ErrReadOnlyFS.
 var ErrTextBusy = fmt.Errorf("binary is currently executing")
 
@@ -1720,10 +1720,13 @@ func defaultStagedSignatureCheck(path string) error {
 }
 
 // geteuidFn and chownBinaryFn are package-level vars so tests can drive
-// replaceBinary's ownership-preservation branch without needing real root.
+// installBinary's ownership-preservation branch without needing real root.
+// syncBinaryFn and syncInstallDirFn let them see what reached the disk, and when.
 var (
-	geteuidFn     = os.Geteuid
-	chownBinaryFn = os.Chown
+	geteuidFn        = os.Geteuid
+	chownBinaryFn    = os.Chown
+	syncBinaryFn     = (*os.File).Sync
+	syncInstallDirFn = syncRollbackDir
 )
 
 // replaceBinary replaces the current binary with a new one.
@@ -1738,8 +1741,14 @@ func (u *Updater) replaceBinary(newPath string) error {
 		return err
 	}
 
-	// On Unix, we can rename over the existing file
-	// On Windows, we need to rename the existing file first
+	src, err := os.Open(newPath)
+	if err != nil {
+		return err
+	}
+	defer func() { _ = src.Close() }()
+
+	// Windows cannot rename over a running executable, so move it out of the
+	// way first. Updates there go through RestartWithHelper, not this function.
 	if runtime.GOOS == "windows" {
 		oldPath := u.config.BinaryPath + ".old"
 		removeCleanup(oldPath)
@@ -1748,45 +1757,63 @@ func (u *Updater) replaceBinary(newPath string) error {
 		}
 	}
 
-	// On Unix, unlink the old binary before creating the new file.
-	// The kernel keeps the old inode alive for the running process's
-	// memory-mapped text segment. The new file gets a fresh inode,
-	// avoiding ETXTBSY ("text file busy") errors.
-	if runtime.GOOS != "windows" {
-		os.Remove(u.config.BinaryPath)
-	}
+	return u.installBinary(src)
+}
 
-	// Copy new binary to target location
-	src, err := os.Open(newPath)
+// installBinary puts the bytes of src in place as the installed binary. They
+// are written to a new file beside it, which is then renamed over it, so the
+// installed binary is complete at every moment: a power cut or a full disk
+// partway through leaves the one that was there. It must be the same folder,
+// because a rename is atomic only within one file system.
+//
+// The rename also gives the binary a new inode. A process running the old one
+// keeps its own, and nothing opens a running executable for writing (ETXTBSY).
+func (u *Updater) installBinary(src io.Reader) error {
+	staged, err := os.CreateTemp(filepath.Dir(u.config.BinaryPath), ".breeze-agent-*.new")
 	if err != nil {
 		return err
 	}
-	defer src.Close()
+	stagedPath := staged.Name()
+	installed := false
+	defer func() {
+		_ = staged.Close()
+		if !installed {
+			removeCleanup(stagedPath)
+		}
+	}()
 
-	dst, err := os.Create(u.config.BinaryPath)
-	if err != nil {
+	if _, err := io.Copy(staged, src); err != nil {
 		return err
 	}
-	defer dst.Close()
-
-	if _, err := io.Copy(dst, src); err != nil {
-		return err
-	}
-
-	// Set executable permissions on Unix
 	if runtime.GOOS != "windows" {
-		if err := os.Chmod(u.config.BinaryPath, 0755); err != nil {
+		if err := staged.Chmod(0o755); err != nil {
 			return err
 		}
-		// See the identical block in replaceBinary for why this is explicit
-		// rather than assumed, and why it's skipped when unprivileged.
+		// The binary runs as root, so say who owns it rather than rely on who
+		// created the file. Without root the call would only fail.
 		if geteuidFn() == 0 {
-			if err := chownBinaryFn(u.config.BinaryPath, 0, 0); err != nil {
+			if err := chownBinaryFn(stagedPath, 0, 0); err != nil {
 				return fmt.Errorf("preserve root ownership of %s: %w", u.config.BinaryPath, err)
 			}
 		}
 	}
-
+	// Before the rename: it can reach the disk ahead of bytes that were not
+	// flushed, and a power cut would then leave an incomplete binary.
+	if err := syncBinaryFn(staged); err != nil {
+		return err
+	}
+	if err := staged.Close(); err != nil {
+		return err
+	}
+	if err := replaceRollbackFile(stagedPath, u.config.BinaryPath); err != nil {
+		return err
+	}
+	installed = true
+	// The new binary is live. If the rename does not survive a power cut the
+	// old one is back, also complete, so this is no reason to fail.
+	if err := syncInstallDirFn(u.config.BinaryPath); err != nil {
+		log.Warn("installed binary's folder could not be flushed", "path", u.config.BinaryPath, "error", err.Error())
+	}
 	return nil
 }
 
@@ -1995,9 +2022,10 @@ func (u *Updater) downloadFromURL(rawURL string) (string, error) {
 var ErrFileLocked = fmt.Errorf("binary is locked by another process")
 
 // checkWritable verifies we can write to the target binary path by opening
-// the existing file for writing without truncating it. This tests file-level
-// write permission, matching what replaceBinary (os.Create) does, and works
-// correctly with systemd's ReadWritePaths which grants per-file access.
+// the existing file for writing without truncating it. It finds a read-only
+// file system before the download. It does not prove that the folder can be
+// written, which installBinary needs and reports itself, with the installed
+// binary untouched.
 func checkWritable(binaryPath string) error {
 	f, err := os.OpenFile(binaryPath, os.O_WRONLY, 0)
 	if err != nil {
@@ -2005,8 +2033,8 @@ func checkWritable(binaryPath string) error {
 			return fmt.Errorf("%w: %v", ErrFileLocked, err)
 		}
 		// ETXTBSY means the binary is running but the filesystem is writable.
-		// replaceBinary handles this via unlink-before-write (fresh inode),
-		// so this is not a writability problem — let the update proceed.
+		// installBinary renames over it and never writes to it, so this is not
+		// a writability problem — let the update proceed.
 		if errors.Is(err, syscall.ETXTBSY) {
 			return nil
 		}
@@ -2045,35 +2073,5 @@ func (u *Updater) Rollback() error {
 	}
 	defer func() { _ = src.Close() }()
 
-	// On Unix, unlink the current binary before writing the backup.
-	// Same reason as replaceBinary: avoid ETXTBSY on a running executable.
-	if runtime.GOOS != "windows" {
-		os.Remove(u.config.BinaryPath)
-	}
-
-	dst, err := os.Create(u.config.BinaryPath)
-	if err != nil {
-		return err
-	}
-	defer dst.Close()
-
-	if _, err := io.Copy(dst, src); err != nil {
-		return err
-	}
-
-	// Set executable permissions on Unix
-	if runtime.GOOS != "windows" {
-		if err := os.Chmod(u.config.BinaryPath, 0755); err != nil {
-			return err
-		}
-		// See the identical block in replaceBinary for why this is explicit
-		// rather than assumed, and why it's skipped when unprivileged.
-		if geteuidFn() == 0 {
-			if err := chownBinaryFn(u.config.BinaryPath, 0, 0); err != nil {
-				return fmt.Errorf("preserve root ownership of %s: %w", u.config.BinaryPath, err)
-			}
-		}
-	}
-
-	return nil
+	return u.installBinary(src)
 }
