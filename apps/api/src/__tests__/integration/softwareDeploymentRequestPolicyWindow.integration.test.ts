@@ -286,6 +286,7 @@ describe('the preview of a request with policy_window', () => {
     const org = async (i: number) => {
       const orgId = (await createOrganization({ partnerId: f.partnerId, name: `Many ${i}` })).id;
       const { id } = await createDevice({ orgId, siteId: (await createSite({ orgId })).id });
+      await createWindowPolicy({ owner: { orgId }, target: { level: 'organization', id: orgId }, settings: i % 2 === 0 ? openWindowSettings() : once(ahead(DAY)) });
       return { orgId, id };
     };
     const few = await partnerGroup(f.partnerId);
@@ -312,7 +313,7 @@ describe('the preview of a request with policy_window', () => {
     expect([...windowReads.of[0]!.ids].sort()).toEqual(members.map(({ id }) => id).sort());
     expect(windowReads.of[0]!.at).toBe(Date.parse(thirty.answer.body.asOf));
     expect(thirty.answer.body.organizations).toHaveLength(30);
-    expect(thirty.answer.body.windows).toMatchObject({ devices: 30, withoutWindow: { none: 30 } });
+    expect(thirty.answer.body.windows).toMatchObject({ devices: 30, withWindow: 30, openNow: 15 });
     expect(thirty.statements, 'the same statements for 2 and for 30 organizations').toBe(two.statements);
   });
 
@@ -372,6 +373,17 @@ describe('a create with policy_window', () => {
     expect((await rowsOf(body.requestId)).map(({ id }) => id).sort()).toEqual(before);
     await runPolicyWindowStep();
     expect(await commands()).toHaveLength(1);
+  });
+
+  runDb('the ids count as the same in capital letters: two sends at the same time install once, and a later one finds all', async () => {
+    const body = request();
+    const capitals = { ...body, requestId: body.requestId.toUpperCase(), softwareVersionId: body.softwareVersionId.toUpperCase() };
+    const both = await Promise.all([create(body), create(capitals)]);
+    expect(both.map(({ status }) => status).sort()).toEqual([201, 409]);
+    expect(await rowsOf(body.requestId)).toHaveLength(3);
+    const again = await create(capitals);
+    expect(again).toMatchObject({ status: 201, body: { requestId: body.requestId } });
+    expect(outcomes(again).map(([, outcome]: string[]) => outcome)).toEqual(['existing', 'existing', 'existing']);
   });
 
   runDb('an organization that is refused does not stop the others, and the same request makes only that one', async () => {

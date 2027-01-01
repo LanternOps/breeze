@@ -4143,7 +4143,7 @@ API requests are rate-limited to ensure fair usage. Rate limit headers are inclu
         description: 'Newest first. Needs the devices:read permission, and a partner user with access to every organization. Counts and states cover the organizations that the caller can access.',
         parameters: [
           { $ref: '#/components/parameters/pageParam' },
-          { $ref: '#/components/parameters/limitParam' },
+          { name: 'limit', in: 'query', schema: { type: 'integer', minimum: 1, maximum: 100, default: 25 } },
           { name: 'status', in: 'query', schema: { type: 'string', enum: ['pending', 'in_progress', 'completed', 'completed_with_errors', 'failed', 'cancelled'] } },
           { name: 'createdFrom', in: 'query', schema: { type: 'string', format: 'date-time' }, description: 'Included.' },
           { name: 'createdBefore', in: 'query', schema: { type: 'string', format: 'date-time' }, description: 'Not included.' }

@@ -212,8 +212,16 @@ export async function createFleetDeploymentRequest(input: {
   createdBy: string | null;
   audit: (event: RouteAuditInput) => void;
 }): Promise<FleetServiceResult> {
-  const { requestId } = input.payload;
-  const locked = await withFleetRequestLock(input.partnerId, requestId, () => createUnderLock(input));
+  // As the database keeps them: the two locks and the reuse check compare text,
+  // and the same request in capital letters is the same request.
+  const payload: FleetDeploymentPayload = {
+    ...input.payload,
+    requestId: input.payload.requestId.toLowerCase(),
+    softwareVersionId: input.payload.softwareVersionId?.toLowerCase(),
+    catalogId: input.payload.catalogId?.toLowerCase(),
+  };
+  const { requestId } = payload;
+  const locked = await withFleetRequestLock(input.partnerId, requestId, () => createUnderLock({ ...input, payload }));
   if (locked.kind === 'busy') {
     return {
       status: 409,

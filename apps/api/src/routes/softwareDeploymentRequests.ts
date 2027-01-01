@@ -47,7 +47,7 @@ function callerPartner(c: Context): { partnerId: string } | Response {
   return { partnerId: access.partnerId };
 }
 
-const listQuerySchema = z.object({
+export const listQuerySchema = z.object({
   ...deploymentListFilterFields,
   page: z.coerce.number().int().min(1).default(1),
   limit: z.coerce.number().int().min(1).max(100).default(25),

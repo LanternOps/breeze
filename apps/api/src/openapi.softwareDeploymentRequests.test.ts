@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import type { PolicyWindowCounts } from '@breeze/shared';
 import { openApiSpec } from './openapi';
+import { listQuerySchema } from './routes/softwareDeploymentRequests';
 import { MAX_FLEET_DEPLOYMENT_GROUPS, fleetDeploymentPreviewSchema, fleetDeploymentRequestSchema } from './services/fleetDeploymentTargets';
 import { SOFTWARE_DEPLOYMENT_AGGREGATE_STATUSES } from './services/softwareDeploymentQueries';
 
@@ -35,6 +36,11 @@ describe('deployment requests for several organizations, in the OpenAPI document
     expect(json(create.responses['201']).properties.organizations.items.properties.outcome.enum).toEqual(['created', 'existing', 'failed', 'not_created']);
     expect(json(create.responses['409']).properties.code.enum).toEqual(['SERVERS_UPDATING', 'DEPLOYMENT_REQUEST_ID_REUSED', 'DEPLOYMENT_REQUEST_IN_PROGRESS']);
     expect(json(create.responses['200']).properties.code.enum).toEqual(['FLEET_DEPLOYMENT_NOT_CREATED']);
+  });
+
+  it('the list names the page size of the route', () => {
+    const limit = paths[BASE].get.parameters.find((param: any) => param.name === 'limit');
+    expect(limit.schema).toMatchObject({ default: listQuerySchema.parse({}).limit, maximum: 100 });
   });
 
   it('the reads say how many devices wait', () => {
