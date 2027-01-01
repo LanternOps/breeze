@@ -423,7 +423,7 @@ Monitor CRUD, attachments, device tests and activity live under
 escalation reset posts to `/monitor-definitions/:id/devices/:deviceId/reset`.
 
 `GET /monitor-definitions/:id/devices` answers `{ data, hasMore }`, ordered by device
-name. Each row names the device (`deviceId`, `deviceName`, `orgId`, `siteId`, `status`)
+name. Each row names the device and its organization (`deviceId`, `deviceName`, `orgId`)
 and gives the state of the monitor on it. The route looks at 1,000 devices at most and
 leaves out those that the monitor does not apply to, so `data` can be shorter. `hasMore`
 is `true` when there are devices that it did not look at.

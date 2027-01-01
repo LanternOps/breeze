@@ -87,7 +87,7 @@ export default function MonitorDevicesList({ monitorId, devices, hasMore, orgId,
     const byId = new Map(facts.options.map((option) => [option.id, option]));
     return [...devices].sort(byUrgency).map((state) => {
       const option = byId.get(state.deviceId);
-      const bySite = owners.bySite.get(option?.siteId ?? state.siteId ?? '');
+      const bySite = owners.bySite.get(option?.siteId ?? '');
       const own = state.orgId
         ? { orgId: state.orgId, orgName: orgNames.get(state.orgId) ?? (bySite?.orgId === state.orgId ? bySite.orgName : '') }
         : bySite;

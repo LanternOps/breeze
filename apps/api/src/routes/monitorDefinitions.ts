@@ -711,7 +711,7 @@ monitorDefinitionRoutes.get(
     const found = await db
       .select({
         id: devices.id, hostname: devices.hostname, displayName: devices.displayName,
-        orgId: devices.orgId, siteId: devices.siteId, status: devices.status,
+        orgId: devices.orgId,
       })
       .from(devices)
       .where(
@@ -751,8 +751,6 @@ monitorDefinitionRoutes.get(
         deviceId: device.id,
         deviceName: device.displayName || device.hostname,
         orgId: device.orgId,
-        siteId: device.siteId,
-        status: device.status,
         enabled: match.enabled,
         overrides: match.overrides,
         sourcePolicyId: match.sourcePolicyId,
