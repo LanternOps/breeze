@@ -195,6 +195,8 @@ export interface BackupHealthSummary {
   byStatusBucket: Record<BackupStatusBucketId, number>;
   byHealth: Record<BackupHealth, number>;
   byRecency: Record<BackupRecency, number>;
+  /** Sent only then: there were more rows than are counted at once, so each number is a lower limit. */
+  incomplete?: true;
 }
 
 /**

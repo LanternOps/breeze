@@ -33,12 +33,9 @@ function mergeRows(shown: BackupHealthRow[], read: BackupHealthRow[]): BackupHea
   return [...new Map([...shown, ...read].map((row) => [row.key, row])).values()];
 }
 
-/** `incomplete`, sent only then: there were more rows than the server counts at once, so each number is a lower limit. */
-type CountedSummary = BackupHealthSummary & { incomplete?: boolean };
-
 /** What the page reads of an answer; an older server leaves some of it out. */
 type HealthAnswer = {
-  rows?: BackupHealthRow[]; summary?: CountedSummary; nextCursor?: string | null; stale?: boolean; unmappedDevices?: number;
+  rows?: BackupHealthRow[]; summary?: BackupHealthSummary; nextCursor?: string | null; stale?: boolean; unmappedDevices?: number;
   orderedBy?: BackupHealthOrder; barFilters?: boolean;
 };
 
@@ -135,7 +132,7 @@ export default function BackupHealthOverview({ orgId, readAgain }: {
 }) {
   const { t } = useTranslation('backup');
   const [rows, setRows] = useState<BackupHealthRow[]>([]);
-  const [summary, setSummary] = useState<CountedSummary | null>(null);
+  const [summary, setSummary] = useState<BackupHealthSummary | null>(null);
   const [nextCursor, setNextCursor] = useState<string | null>(null);
   // Whether the server can list what a part of a bar counts.
   const [barFilters, setBarFilters] = useState(false);

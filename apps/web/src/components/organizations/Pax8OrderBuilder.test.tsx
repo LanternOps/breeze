@@ -14,6 +14,7 @@ import {
 import Pax8OrderBuilder from './Pax8OrderBuilder';
 import type { Pax8OrderBundle } from '../../lib/api/pax8Orders';
 import { addPax8OrderLine, getProductDependencies, getProvisionDetails, listPax8Products, preflightPax8Order, submitPax8Order } from '../../lib/api/pax8Orders';
+import { useAuthStore } from '../../stores/auth';
 import es419 from '../../locales/es-419/settings.json';
 import { i18n, loadLocale } from '../../lib/i18n';
 
@@ -71,6 +72,35 @@ function orderBundle({
     })),
   };
 }
+
+describe('an order that came from a quote', () => {
+  const signIn = (permissions: { resource: string; action: string }[]) =>
+    useAuthStore.setState({ user: { id: 'u1', permissions } as never });
+  const shown = (more: Partial<Pax8OrderBundle['order']> = {}) => {
+    const bundle = orderBundle({ source: 'quote' });
+    render(<Pax8OrderBuilder bundle={{ ...bundle, order: { ...bundle.order, ...more } }} products={[product]} onReload={vi.fn()} onBack={vi.fn()} />);
+  };
+  afterEach(() => useAuthStore.setState({ user: null }));
+
+  it('names the quote and leads to it', () => {
+    signIn([{ resource: 'quotes', action: 'read' }]);
+    shown({ sourceQuoteNumber: 'Q-2027-0042' });
+    expect(screen.getByRole('link', { name: 'Q-2027-0042' })).toHaveAttribute('href', '/billing/quotes/quote-1');
+  });
+
+  it('shows the number without a link to a person who may not read quotes', () => {
+    signIn([]);
+    shown({ sourceQuoteNumber: 'Q-2027-0042' });
+    expect(screen.getByText('Q-2027-0042')).toBeInTheDocument();
+    expect(screen.queryByRole('link', { name: 'Q-2027-0042' })).toBeNull();
+  });
+
+  it('says only where it came from when the server gives no number', () => {
+    signIn([{ resource: 'quotes', action: 'read' }]);
+    shown();
+    expect(screen.queryByRole('link')).toBeNull();
+  });
+});
 
 describe('Pax8 provisioning details', () => {
   it('renders Single-Value fields with exactly the Pax8 possible values', () => {

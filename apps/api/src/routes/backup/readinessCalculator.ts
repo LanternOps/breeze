@@ -28,7 +28,7 @@ import { listBackupVerifications } from './verificationService';
 import { isCriticalBackupDevice } from './criticality';
 import { evaluateLowReadinessInMemory, evaluateLowReadinessInRedis } from './readinessLowState';
 import { sharedStateUsesRedis } from '../../services/sharedStateBackend';
-import { loadBareMetalEvidence, type BareMetalEvidenceSummary, type NumberedRiskFactor } from '../../services/bareMetalReadinessEvidence';
+import { loadBareMetalEvidence, type BareMetalEvidenceSummary } from '../../services/bareMetalReadinessEvidence';
 
 const MINUTE_MS = 60 * 1000;
 const DAY_MS = 24 * 60 * 60 * 1000;
@@ -526,7 +526,7 @@ export async function recomputeRecoveryReadinessForDevice(
   const readinessScore = clamp(baseScore - (failureCount * 6) - (hasRecentRestoreTest ? 0 : MISSING_RESTORE_PROOF_PENALTY), 0, 100);
 
   // The number of a sentence also stands beside it, for the page that says it in another language.
-  const riskFactors: NumberedRiskFactor[] = [];
+  const riskFactors: RecoveryRiskFactor[] = [];
   if (failureCount > 0) {
     riskFactors.push({
       code: 'recent_verification_failure',

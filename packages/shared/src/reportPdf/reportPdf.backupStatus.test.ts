@@ -96,6 +96,13 @@ const data: BackupStatusReportData = {
 };
 
 describe('backup status report PDF', () => {
+  it('names the second day as the range it is', () => {
+    const recency = data.recencyBuckets.map((bucket) => (bucket.key === 'under_48h' ? { ...bucket, count: 1, pct: 33 } : bucket));
+    const text = pdfText(buildReportPdf([], { ...opts, summary: { ...data, recencyBuckets: recency } }));
+    expect(text).toContain('24 to 48 hours');
+    expect(text).not.toContain('Under 48 hours');
+  });
+
   it('renders the title, both bucket bars and the device table', () => {
     const doc = buildReportPdf([], { ...opts, summary: data });
     const text = pdfText(doc);
