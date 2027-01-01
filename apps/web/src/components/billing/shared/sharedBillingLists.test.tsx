@@ -12,6 +12,7 @@ vi.mock('../../../lib/permissions', () => ({ usePermissions: () => ({ can: () =>
 import { useAuthStore } from '../../../stores/auth';
 import { useOrgStore } from '../../../stores/orgStore';
 import { InvoicesPage } from '../InvoicesPage';
+import { QuotesPage } from '../quotes/QuotesPage';
 
 const json = (payload: unknown, status = 200) => new Response(JSON.stringify(payload), { status });
 
@@ -19,6 +20,7 @@ type Row = Record<string, unknown> & { id: string };
 const common = { orgId: 'o1', currencyCode: 'USD', createdAt: '2026-01-01T00:00:00Z', status: 'draft', total: '10.00' };
 const PAGES = [
   { name: 'invoices', Page: InvoicesPage, sort: 'total', card: 'invoices-drafts-card', row: (i: number): Row => ({ ...common, id: `r${i}`, invoiceNumber: `N-${i}`, balance: '10.00', issueDate: null, dueDate: null }) },
+  { name: 'quotes', Page: QuotesPage, sort: 'total', card: 'quotes-drafts-card', row: (i: number): Row => ({ ...common, id: `r${i}`, quoteNumber: `N-${i}`, title: null }) },
 ];
 
 describe.each(PAGES)('$name list', ({ name, Page, sort, card, row }) => {

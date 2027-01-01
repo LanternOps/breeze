@@ -1913,21 +1913,15 @@
       "duplicateAria": "Angebot {{quote}} duplizieren",
       "duplicateError": "Das Angebot konnte nicht dupliziert werden.",
       "empty": {
-        "clearFilters": "Filter zurücksetzen",
         "description": "Entwerfen Sie ein Angebot mit Überschriften, Rich-Text und einer Preistabelle und senden Sie es dann zur Annahme.",
-        "filtered": "Keine Angebote entsprechen diesen Filtern.",
         "title": "Noch keine Angebote"
       },
       "errors": {
         "loadOrganizations": "Die Organisationen konnten nicht geladen werden.",
-        "loadQuotes": "Angebote konnten nicht geladen werden",
         "loadSites": "Die Standorte konnten nicht geladen werden."
       },
       "filters": {
-        "allStatuses": "Alle Status",
-        "searchAria": "Angebote suchen",
-        "searchPlaceholder": "Nach Nummer oder Organisation suchen",
-        "statusAria": "Nach Status filtern"
+        "searchPlaceholder": "Nach Nummer oder Organisation suchen"
       },
       "newQuote": "Neues Angebot",
       "stats": {
@@ -1942,12 +1936,9 @@
         "draftQuote": "Angebotsentwurf",
         "firstPeriodSuffix": "erster Zeitraum",
         "number": "Nummer",
-        "selectAll": "Wählen Sie alle Angebote aus",
-        "selectQuote": "Angebot {{quote}} auswählen",
         "total": "Gesamt"
       },
-      "title": "Angebote",
-      "tryAgain": "Versuchen Sie es erneut"
+      "title": "Angebote"
     },
     "pax8ProductLookup": {
       "feedPriceCurrencyUnknown": "Währung des Feed-Preises unbekannt — bitte einen Preis in {{currency}} eingeben",

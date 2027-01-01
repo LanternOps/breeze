@@ -10,6 +10,7 @@ vi.mock('../../shared/Toast', () => ({ showToast: vi.fn() }));
 vi.mock('../../../lib/permissions', () => ({ usePermissions: () => ({ can: () => true }) }));
 
 import { InvoicesPage } from '../InvoicesPage';
+import { QuotesPage } from '../quotes/QuotesPage';
 
 const json = (payload: unknown, status = 200) =>
   ({ ok: status < 400, status, json: async () => payload }) as unknown as Response;
@@ -22,6 +23,11 @@ const LISTS = [
     name: 'invoices', Page: InvoicesPage, card: 'invoices-outstanding-card', hint: '61 open', amounts: 'outstanding',
     row: { ...common, invoiceNumber: 'N-1', status: 'draft', total: '7.00', balance: '7.00', issueDate: null, dueDate: null },
     totals: { totalCount: 73, openCount: 61, overdueCount: 9, draftCount: 4 },
+  },
+  {
+    name: 'quotes', Page: QuotesPage, card: 'quotes-signature-card', hint: '61', amounts: 'outForSignature',
+    row: { ...common, quoteNumber: 'N-1', title: null, status: 'draft', total: '7.00' },
+    totals: { totalCount: 73, awaitingCount: 61, draftCount: 4 },
   },
 ];
 

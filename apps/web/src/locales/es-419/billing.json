@@ -1913,21 +1913,15 @@
       "duplicateAria": "Duplicar cotización {{quote}}",
       "duplicateError": "No se pudo duplicar la cotización.",
       "empty": {
-        "clearFilters": "Limpiar filtros",
         "description": "Redacte una propuesta con títulos, texto enriquecido y una tabla de precios, luego envíela para su aceptación.",
-        "filtered": "Ninguna cotización coincide con estos filtros.",
         "title": "Aún no hay cotizaciones"
       },
       "errors": {
         "loadOrganizations": "No se pudieron cargar las organizaciones.",
-        "loadQuotes": "No se pudieron cargar las cotizaciones",
         "loadSites": "No se pudieron cargar los sitios."
       },
       "filters": {
-        "allStatuses": "Todos los estados",
-        "searchAria": "Buscar cotizaciones",
-        "searchPlaceholder": "Buscar número u organización",
-        "statusAria": "Filtrar por estado"
+        "searchPlaceholder": "Buscar número u organización"
       },
       "newQuote": "Nueva cotización",
       "stats": {
@@ -1942,12 +1936,9 @@
         "draftQuote": "Borrador de cotización",
         "firstPeriodSuffix": "primer período",
         "number": "Número",
-        "selectAll": "Seleccionar todas las cotizaciones",
-        "selectQuote": "Seleccionar cotización {{quote}}",
         "total": "Total"
       },
-      "title": "Cotizaciones",
-      "tryAgain": "Intentar otra vez"
+      "title": "Cotizaciones"
     },
     "pax8ProductLookup": {
       "feedPriceCurrencyUnknown": "Moneda del precio del feed desconocida — ingresa un precio en {{currency}}",

@@ -12,11 +12,13 @@ vi.mock('../../../lib/permissions', () => ({ usePermissions: () => ({ can: () =>
 import { useAuthStore } from '../../../stores/auth';
 import { parseListHash } from '../../shared/list';
 import { InvoicesPage } from '../InvoicesPage';
+import { QuotesPage } from '../quotes/QuotesPage';
 
 const json = (payload: unknown) => ({ ok: true, status: 200, json: async () => payload }) as unknown as Response;
 const common = { id: 'r1', orgId: 'org-9', currencyCode: 'GBP', createdAt: '2026-01-01T00:00:00Z', status: 'draft', total: '7.00' };
 const LISTS = [
   { name: 'invoices', Page: InvoicesPage, sort: 'due', first: 'asc', row: { ...common, invoiceNumber: 'N-1', balance: '7.00', issueDate: null, dueDate: null } },
+  { name: 'quotes', Page: QuotesPage, sort: 'total', first: 'asc', row: { ...common, quoteNumber: 'N-1', title: null } },
 ];
 
 describe.each(LISTS)("the $name of an organization's record", ({ name, Page, sort, first, row }) => {

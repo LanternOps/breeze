@@ -1913,21 +1913,15 @@
       "duplicateAria": "Dupliquer le devis {{quote}}",
       "duplicateError": "Impossible de dupliquer le devis.",
       "empty": {
-        "clearFilters": "Effacer les filtres",
         "description": "Rédigez une proposition avec des titres, du texte enrichi et un tableau de prix, puis envoyez-la pour acceptation.",
-        "filtered": "Aucun devis ne correspond à ces filtres.",
         "title": "Aucun devis pour le moment"
       },
       "errors": {
         "loadOrganizations": "Impossible de charger les organisations.",
-        "loadQuotes": "Impossible de charger des devis",
         "loadSites": "Impossible de charger les sites."
       },
       "filters": {
-        "allStatuses": "Tous les statuts",
-        "searchAria": "Rechercher des devis",
-        "searchPlaceholder": "Rechercher par numéro ou org.",
-        "statusAria": "Filtrer par statut"
+        "searchPlaceholder": "Rechercher par numéro ou org."
       },
       "newQuote": "Nouveau devis",
       "stats": {
@@ -1942,12 +1936,9 @@
         "draftQuote": "Devis brouillon",
         "firstPeriodSuffix": "première période",
         "number": "Numéro",
-        "selectAll": "Sélectionner tous les devis",
-        "selectQuote": "Sélectionner le devis {{quote}}",
         "total": "Total"
       },
-      "title": "Devis",
-      "tryAgain": "Réessayer"
+      "title": "Devis"
     },
     "pax8ProductLookup": {
       "feedPriceCurrencyUnknown": "Devise du prix du flux inconnue — saisissez un prix en {{currency}}",

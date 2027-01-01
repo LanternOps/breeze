@@ -46,7 +46,7 @@ const LISTS = [
   },
   {
     name: 'quotes', Page: QuotesPage,
-    table: 'quotes-table', row: (id: string) => `quotes-row-${id}`, select: (id: string) => `quotes-select-${id}`, link: (id: string) => `quotes-row-link-${id}`,
+    table: 'quotes-table', row: (id: string) => `quotes-table-row-${id}`, select: (id: string) => `quotes-table-select-${id}`, link: (id: string) => `quotes-row-link-${id}`,
     record: '/billing/quotes/',
     statuses: ['draft', 'sent', 'viewed', 'accepted', 'declined', 'expired', 'converted', 'superseded'],
     columns: ['Number', 'Organization', 'Status', 'Total', 'Created'],

@@ -9,12 +9,10 @@ vi.mock('@/lib/navigation', () => ({ navigateTo: vi.fn() }));
 vi.mock('../../../lib/permissions', () => ({ usePermissions: () => ({ can: () => true }) }));
 
 import { ContractsList } from '../../contracts/ContractsList';
-import { QuotesPage } from '../quotes/QuotesPage';
 
 const json = (payload: unknown) => ({ ok: true, status: 200, json: async () => payload }) as unknown as Response;
 const common = { id: 'r1', orgId: 'org-9', currencyCode: 'GBP', createdAt: '2026-01-01T00:00:00Z', status: 'draft', total: '7.00' };
 const LISTS = [
-  { name: 'quotes', Page: QuotesPage, sort: 'total', first: 'desc', row: { ...common, quoteNumber: 'N-1', title: null } },
   { name: 'contracts', Page: ContractsList, sort: 'status', first: 'asc', row: { ...common, name: 'N-1', intervalMonths: 1, startDate: '2026-01-01', nextBillingAt: null, estimatedPeriodValue: '7.00' } },
 ];
 

@@ -1913,21 +1913,15 @@
       "duplicateAria": "Duplica preventivo {{quote}}",
       "duplicateError": "Impossibile duplicare il preventivo.",
       "empty": {
-        "clearFilters": "Cancella filtri",
         "description": "Prepara una proposta con intestazioni, testo formattato e una tabella prezzi, poi inviala per l'accettazione.",
-        "filtered": "Nessun preventivo corrisponde a questi filtri.",
         "title": "Nessun preventivo"
       },
       "errors": {
         "loadOrganizations": "Impossibile caricare le organizzazioni.",
-        "loadQuotes": "Impossibile caricare i preventivi",
         "loadSites": "Impossibile caricare i siti."
       },
       "filters": {
-        "allStatuses": "Tutti gli stati",
-        "searchAria": "Cerca preventivi",
-        "searchPlaceholder": "Cerca numero o org",
-        "statusAria": "Filtra per stato"
+        "searchPlaceholder": "Cerca numero o org"
       },
       "newQuote": "Nuovo preventivo",
       "stats": {
@@ -1942,12 +1936,9 @@
         "draftQuote": "Preventivo in bozza",
         "firstPeriodSuffix": "primo periodo",
         "number": "Numero",
-        "selectAll": "Seleziona tutti i preventivi",
-        "selectQuote": "Seleziona preventivo {{quote}}",
         "total": "Totale"
       },
-      "title": "Preventivi",
-      "tryAgain": "Riprova"
+      "title": "Preventivi"
     },
     "pax8ProductLookup": {
       "feedPriceCurrencyUnknown": "Valuta del prezzo del feed sconosciuta — inserisci un prezzo in {{currency}}",

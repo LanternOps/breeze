@@ -1913,21 +1913,15 @@
       "duplicateAria": "Yinelenen alıntı {{quote}}",
       "duplicateError": "Alıntı kopyalanamadı.",
       "empty": {
-        "clearFilters": "Filtreleri temizle",
         "description": "Başlıklar, zengin metin ve fiyat tablosu içeren bir teklif taslağı hazırlayın ve ardından bunu kabul için gönderin.",
-        "filtered": "Bu filtrelerle eşleşen tırnak işareti yok.",
         "title": "Henüz alıntı yok"
       },
       "errors": {
         "loadOrganizations": "Kuruluşlar yüklenemedi.",
-        "loadQuotes": "Fiyat teklifleri yüklenemedi",
         "loadSites": "Siteler yüklenemedi."
       },
       "filters": {
-        "allStatuses": "Tüm durumlar",
-        "searchAria": "Fiyat tekliflerini ara",
-        "searchPlaceholder": "Numarayı veya kuruluşu arayın",
-        "statusAria": "Duruma göre filtrele"
+        "searchPlaceholder": "Numarayı veya kuruluşu arayın"
       },
       "newQuote": "Yeni teklif",
       "stats": {
@@ -1942,12 +1936,9 @@
         "draftQuote": "Taslak alıntı",
         "firstPeriodSuffix": "ilk dönem",
         "number": "Numara",
-        "selectAll": "Tüm alıntıları seç",
-        "selectQuote": "Teklifi seçin {{quote}}",
         "total": "Toplam"
       },
-      "title": "Alıntılar",
-      "tryAgain": "Tekrar deneyin"
+      "title": "Alıntılar"
     },
     "pax8ProductLookup": {
       "feedPriceCurrencyUnknown": "Akış fiyatının para birimi bilinmiyor — {{currency}} cinsinden bir fiyat girin",

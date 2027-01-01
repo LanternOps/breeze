@@ -1913,21 +1913,15 @@
       "duplicateAria": "Duplicar orçamento {{quote}}",
       "duplicateError": "Não foi possível duplicar o orçamento.",
       "empty": {
-        "clearFilters": "Limpar filtros",
         "description": "Crie uma proposta com títulos, texto rico e uma tabela de preços e envie-a para aceitação.",
-        "filtered": "Nenhuma cotação corresponde a estes filtros.",
         "title": "Nenhuma cotação ainda"
       },
       "errors": {
         "loadOrganizations": "Falha ao carregar organizações.",
-        "loadQuotes": "Falha ao carregar cotações",
         "loadSites": "Falha ao carregar sites."
       },
       "filters": {
-        "allStatuses": "Todos os status",
-        "searchAria": "Buscar cotações",
-        "searchPlaceholder": "Buscar número ou organização",
-        "statusAria": "Filtrar por status"
+        "searchPlaceholder": "Buscar número ou organização"
       },
       "newQuote": "Nova cotação",
       "stats": {
@@ -1942,12 +1936,9 @@
         "draftQuote": "Cotação em rascunho",
         "firstPeriodSuffix": "primeiro período",
         "number": "Número",
-        "selectAll": "Selecionar todas as cotações",
-        "selectQuote": "Selecionar cotação {{quote}}",
         "total": "Total"
       },
-      "title": "Cotações",
-      "tryAgain": "Tentar novamente"
+      "title": "Cotações"
     },
     "pax8ProductLookup": {
       "feedPriceCurrencyUnknown": "Moeda do preço do feed desconhecida — informe um preço em {{currency}}",

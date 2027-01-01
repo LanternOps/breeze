@@ -9,7 +9,6 @@ vi.mock('@/lib/navigation', () => ({ navigateTo: vi.fn() }));
 vi.mock('../../../lib/permissions', () => ({ usePermissions: () => ({ can: () => true }) }));
 
 import { ContractsList } from '../../contracts/ContractsList';
-import { QuotesPage } from '../quotes/QuotesPage';
 
 const json = (payload: unknown, status = 200) =>
   ({ ok: status < 400, status, json: async () => payload }) as unknown as Response;
@@ -17,10 +16,6 @@ const json = (payload: unknown, status = 200) =>
 type Row = Record<string, unknown> & { id: string };
 const common = { orgId: 'o1', currencyCode: 'USD', createdAt: '2026-01-01T00:00:00Z' };
 const PAGES = [
-  {
-    name: 'quotes', Page: QuotesPage, prefix: 'quotes', rowId: (id: string) => `quotes-row-${id}`, select: (id: string) => `quotes-select-${id}`, sort: 'total', firstDir: 'desc',
-    row: (i: number): Row => ({ ...common, id: `r${i}`, quoteNumber: `N-${i}`, title: null, status: 'sent', total: '10.00' }),
-  },
   {
     name: 'contracts', Page: ContractsList, prefix: 'contracts', rowId: (id: string) => `contract-row-${id}`, select: (id: string) => `contract-select-${id}`, sort: 'name', firstDir: 'asc',
     row: (i: number): Row => ({ ...common, id: `r${i}`, name: `N-${i}`, status: 'active', intervalMonths: 1, startDate: '2026-01-01', nextBillingAt: null, estimatedPeriodValue: '10.00' }),

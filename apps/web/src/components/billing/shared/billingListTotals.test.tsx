@@ -9,7 +9,6 @@ vi.mock('@/lib/navigation', () => ({ navigateTo: vi.fn() }));
 vi.mock('../../../lib/permissions', () => ({ usePermissions: () => ({ can: () => true }) }));
 
 import { ContractsList } from '../../contracts/ContractsList';
-import { QuotesPage } from '../quotes/QuotesPage';
 
 const json = (payload: unknown, status = 200) =>
   ({ ok: status < 400, status, json: async () => payload }) as unknown as Response;
@@ -18,11 +17,6 @@ const common = { id: 'r1', orgId: 'o1', currencyCode: 'GBP', createdAt: '2026-01
 const MIXED = [{ currencyCode: 'USD', amount: '12300.00' }, { currencyCode: 'EUR', amount: '4100.50' }];
 const SHOWN = '$12,300.00 + €4,100.50';
 const LISTS = [
-  {
-    name: 'quotes', Page: QuotesPage, card: 'quotes-signature-card', hint: '61', amounts: 'outForSignature',
-    row: { ...common, quoteNumber: 'N-1', title: null, status: 'draft', total: '7.00' },
-    totals: { totalCount: 73, awaitingCount: 61, draftCount: 4 },
-  },
   {
     name: 'contracts', Page: ContractsList, card: 'contracts-mrr-strip', hint: '61', amounts: 'monthlyRecurring',
     row: { ...common, name: 'N-1', status: 'draft', intervalMonths: 1, startDate: '2026-01-01', nextBillingAt: null, estimatedPeriodValue: '7.00' },

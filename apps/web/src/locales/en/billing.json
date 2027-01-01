@@ -1913,21 +1913,15 @@
       "duplicateAria": "Duplicate quote {{quote}}",
       "duplicateError": "Could not duplicate the quote.",
       "empty": {
-        "clearFilters": "Clear filters",
         "description": "Draft a proposal with headings, rich text, and a pricing table, then send it for acceptance.",
-        "filtered": "No quotes match these filters.",
         "title": "No quotes yet"
       },
       "errors": {
         "loadOrganizations": "Failed to load organizations.",
-        "loadQuotes": "Failed to load quotes",
         "loadSites": "Failed to load sites."
       },
       "filters": {
-        "allStatuses": "All statuses",
-        "searchAria": "Search quotes",
-        "searchPlaceholder": "Search number or org",
-        "statusAria": "Filter by status"
+        "searchPlaceholder": "Search number or org"
       },
       "newQuote": "New quote",
       "stats": {
@@ -1942,12 +1936,9 @@
         "draftQuote": "Draft quote",
         "firstPeriodSuffix": "first period",
         "number": "Number",
-        "selectAll": "Select all quotes",
-        "selectQuote": "Select quote {{quote}}",
         "total": "Total"
       },
-      "title": "Quotes",
-      "tryAgain": "Try again"
+      "title": "Quotes"
     },
     "pax8ProductLookup": {
       "feedPriceCurrencyUnknown": "Feed price currency unknown — enter a {{currency}} price",
