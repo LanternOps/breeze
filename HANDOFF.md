@@ -226,3 +226,122 @@ Review run: in-session reviewer subagent
 
 https://claude.ai/code/session_01JTrnXFLkrRfK4Q9wUHZfGF
 ````
+
+---
+
+# Round 2
+
+Four points of the review, all fixed on `feature/15430-software-approve-and-deny/wave-15443`, commit `ef4049f796`. **Where this section differs from the text above, this section holds**: deviation 4 and decision 1 are settled, and the pull request text below replaces the one above.
+
+| Point | What changed |
+|---|---|
+| 1. Not ready, and the allowlist decides some devices | `applyDefaultListChange`: a Deny on the Blocklist that the first check refused is refused whole when an active Default Allowlist that would get a new entry in `denied` decides at least one device (`devicesDecidedBy`). Before anything is written, and before the questions. An allowlist that decides none, or that denies the title already, does not stop it |
+| 2. The second check | Stands behind `onLocked`, `onChange` and `beforeWrite`, immediately before the first statement that writes. Not ready there refuses the request, also a Deny on the Blocklist. Still at most two questions per request. The comment of `applyDefaultListChange` says so |
+| 3. `alsoAllows` | `readAlsoAllowed` reads the default lists after the write and leaves out each vendor for which `blocklistRulesStillCovering` finds a denial. It does so before the limit of 50 names |
+| 4. Approval card of an Approve | "and recorded as approved on the Default Blocklist if there is one, beside the denied applications" |
+
+What follows from them:
+
+- "Keep removing" uses the same write, so it is refused as not ready in the state of point 1 too. Its other answers are unchanged.
+- In the table of states, "both, the blocklist decides" has two different results now: not ready at the first check is stored on the Blocklist, not ready only at the check before the write is refused.
+- A person can now answer a question (other vendors, takeover) and then get "not ready", if an older server starts in between. Nothing is stored, and the same request works later.
+- Point 3 follows `blocklistRulesStillCovering`, which looks at no version: a vendor whose denial covers only some versions is left out too.
+- Browser, step 7 above: with an older server running, a Deny on a blocklist works unless the Default Allowlist decides some devices. Then it says "Some servers are still being updated…".
+
+## Seen red
+
+Every new or changed case ran before the change and failed for the missing behaviour:
+
+- Point 1, real database: the new row "each decides a site, and the allowlist permits it" (2 cases); bulk, "keep removing" and a removal with "keep removing" (3, run again without the change after the cases were corrected). In each the lists were written instead of refused.
+- Point 2, real database: a server of the older version starts while a Deny waits for the locked configuration policy, on the Blocklist and on the Allowlist (2 cases: answered 200 instead of 409); not ready only before the write, beside an allowlist that decides nothing (2 rows). Unit: the order of the steps (1).
+- Point 3, real database: a vendor that the Blocklist, and one that the Allowlist, still denies (2).
+- Point 4, unit: the text of the card (1).
+
+Green from the start, as it should be: the allowlist that denies the title already (3 cases), and the allowlist without a device when the first check says not ready.
+
+## Checks
+
+| Check | Result |
+|---|---|
+| `softwareSideBySide.integration.test.ts` (new, real Postgres and Redis) | 104 passed |
+| all `software*` integration suites, `serverFeatures`, `aiToolsDeviceSoftwareScope`, `auditFallbackOrg`, `portalSoftwareInventory` | 77 files, 1,086 passed |
+| unit: `services/software*`, `routes/software*`, the assistant's software and policy tools, approval card, `serverFeatures`, `actionIntents` (software, approval, intent, impact) | 125 files, 3,735 passed |
+| `npx vitest run contract` | 295 files, 9,706 passed, 3 skipped |
+| `pnpm pre-pr` | exit 0, 64 checks passed: lint, `tsc` for api, web and shared, and the repository scripts |
+
+Files changed in this round: `softwareInventoryDefaultLists.ts`, `softwareApproveFacts.ts`, `actionIntents/softwareRemovalImpact.ts` and four test files.
+
+Not verified: as in round 1 (no browser, no two real server versions, the whole API and web suites are left to CI). No second reviewer ran in this session. Refused calls: none. Nothing was left running. Private notes for the orchestrator: none.
+
+## Pull request text (corrected)
+
+Title: `feat(software): Approve and Deny fill the approved and denied lists (#15443)`
+
+````markdown
+**Merge only after a release that carries wave A9 (#15439) is tagged. Tag: `v_____`**
+
+## Summary
+
+- An Approve in the software inventory is recorded in `approved` of the Default Blocklist, beside the denied titles, and a Deny in `denied` of the Default Allowlist. An organization can approve some applications and deny others, whatever list it uses. A denial wins.
+- A Deny goes to `denied` of the Default Allowlist alone where that list decides the devices. It asks the same questions and needs the same permissions as a Deny on the blocklist. "Keep removing" stays refused there (wave A11 opens it).
+- Nothing is added to the two arrays while a server of an older version may run: `SOFTWARE_LIST_ANSWERS_NOT_READY`, checked before any lock and again inside the transaction, immediately before the first write and after every step that can wait, there for at most one second. Taking an entry out always works.
+
+Details:
+
+- The first Approve of an organization without a default list makes a "Default Blocklist" for the record. It is linked to nothing and decides no device.
+- Not ready never makes an answer weaker: an Approve that needs an array is refused whole. A Deny on the blocklist is refused whole too when a Default Allowlist that would need the entry decides at least one device; beside an allowlist that decides none it is stored on the blocklist. Not ready at the check before the write refuses every request that fills an array.
+- The policy editor's saves and both assistant tools store new entries under the same two checks. `SOFTWARE_ANSWER_NOT_STORABLE` is no longer sent.
+- "All matching" counts a title as applied only when every active default list holds the answer.
+- The approval card of the assistant says that a title goes on the allowlist as denied, or is recorded as approved on the Default Blocklist if there is one.
+- An Approve without a vendor names the other vendors that it also allows, without those that a denial of an active default list still covers.
+- The vendor question names its list in the new optional field `policyName`. The refusal of a title that is required and denied carries `titles` and `rule`.
+
+The approval card's text is in `actionIntents/` (`softwareRemovalImpact.ts`, `intentService.ts`, `approvalOrgName.ts`) and `approvalCardDetail.ts`. Changed because a test of the repository asks for it: `impactSummaryCoverage.contract.test.ts` (Approve has an impact line now). `.github/scripts/integration-suites.txt` names the assistant's inventory tool for the software suites. Suites that approve or deny next to a default list answer the check of the servers with "ready".
+
+## Linked Issues
+
+Closes #15443
+Refs #15430
+
+## Merge Danger
+
+**Door:** two-way while `approved` and `denied` are only read by versions from wave A9 on; an older version than that drops the arrays when it saves a policy, hence the first line.
+
+**Blast radius:** software policies: a Deny can start automatic uninstalls on the devices of one organization.
+
+## Type of Change
+
+- [x] New feature
+
+## Testing
+
+- [x] Added new tests
+
+Evidence (from `apps/api`):
+
+| Check | Result |
+|---|---|
+| `softwareSideBySide.integration.test.ts` (new, real Postgres and Redis) | 104 passed |
+| all `software*` integration suites, `serverFeatures`, `aiToolsDeviceSoftwareScope`, `auditFallbackOrg`, `portalSoftwareInventory` | 77 files, 1,086 passed |
+| unit: `services/software*`, `routes/software*`, the assistant's software and policy tools, approval card, `serverFeatures`, `actionIntents` (software, approval, intent, impact) | 125 files, 3,735 passed |
+| `npx vitest run contract` | 295 files, 9,706 passed, 3 skipped |
+| `pnpm pre-pr` | exit 0, 64 checks passed: lint, `tsc` for api, web and shared, and the repository scripts |
+
+Seen red: the rewritten `softwareInventoryDefaultLists.test.ts` before the implementation (29 of 86 failed, for the missing behaviour). `softwareSideBySide.integration.test.ts` was written after it, so six faults were put into the code one at a time, and each made the cases meant for it fail: no second check (10 cases), no one-second limit (2), no comparison after the write (1), no removal permission (1), "keep removing" allowed on the allowlist (1), "all matching" without `approved` (4). After that, each change of behaviour had its test first: the refusal where the allowlist decides a site, the place of the check before the write, the vendors that stay denied, and the text of the card.
+
+**Not verified**
+
+- No browser and no running stack of two real server versions. The older version is simulated: its answer to the check, and the stored rules without the two arrays.
+- The whole API unit suite, the web suites and the other integration suites are left to CI.
+
+Review run: in-session reviewer subagent
+
+## Checklist
+
+- [x] I have reviewed my own changes
+- [x] No secrets, credentials, or personal data included
+
+🤖 Generated with [Claude Code](https://claude.com/claude-code)
+
+https://claude.ai/code/session_01JTrnXFLkrRfK4Q9wUHZfGF
+````
