@@ -594,6 +594,7 @@ export default function Header() {
             aria-expanded={showUserMenu}
             aria-haspopup="true"
             data-testid="account-menu-button"
+            data-tour={isPhone && canUseAi ? 'ai-assistant' : undefined}
           >
             {mounted && resolvedAvatarUrl ? (
               <img

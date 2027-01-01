@@ -32,8 +32,9 @@ export default function AssistMenuItems({ canUseAi, onChosen }: AssistMenuItemsP
           onClick={() => {
             onChosen();
             toggleAi();
-            // The dock takes the focus for Help by itself, but for the chat only when asked.
-            if (!isAiOpen) requestDockFocus();
+            // The dock takes the focus for Help by itself, but for the chat only when
+            // asked. Where the page has the same conversation, the chat does not open.
+            if (useAiStore.getState().isOpen) requestDockFocus();
           }}
         >
           <Sparkles className="h-4 w-4 text-muted-foreground" aria-hidden="true" />

@@ -12,7 +12,7 @@ vi.mock('../../stores/auth', () => {
   return { useAuthStore, fetchWithAuth: vi.fn(), registerOrgIdProvider: vi.fn(), apiLogout: vi.fn(), apiPrepareCfTerminalLogout: vi.fn() };
 });
 const tools = vi.hoisted(() => ({ ai: { isOpen: false, toggle: vi.fn() }, help: { isOpen: false, toggle: vi.fn() } }));
-vi.mock('../../stores/aiStore', () => ({ useAiStore: () => tools.ai }));
+vi.mock('../../stores/aiStore', () => ({ useAiStore: Object.assign(() => tools.ai, { getState: () => tools.ai }) }));
 vi.mock('../../stores/helpStore', () => ({ useHelpStore: () => tools.help }));
 vi.mock('./OrgSwitcher', () => ({ default: () => null }));
 vi.mock('./NotificationCenter', () => ({ default: () => null }));
@@ -39,6 +39,7 @@ describe('Header on a phone: Breeze AI and Help', () => {
     vi.clearAllMocks();
     session.permissions = [{ resource: 'ai_sessions', action: 'use' }];
     tools.ai.isOpen = false;
+    tools.ai.toggle.mockImplementation(() => { tools.ai.isOpen = !tools.ai.isOpen; });
   });
   afterEach(() => { window.matchMedia = original; });
 
@@ -77,6 +78,26 @@ describe('Header on a phone: Breeze AI and Help', () => {
     expect(tools.ai.toggle).toHaveBeenCalledTimes(1);
     expect(asked).not.toHaveBeenCalled();
     window.removeEventListener(DOCK_FOCUS_EVENT, asked);
+  });
+
+  it('does not ask for the focus when the chat did not open: the page has it, and the dock may show Help', () => {
+    windowIs(true);
+    tools.ai.toggle.mockImplementation(() => undefined);
+    render(<Header />);
+    openMenu();
+    const asked = vi.fn();
+    window.addEventListener(DOCK_FOCUS_EVENT, asked);
+    fireEvent.click(screen.getByRole('button', { name: 'Breeze AI' }));
+    expect(tools.ai.toggle).toHaveBeenCalledTimes(1);
+    expect(asked).not.toHaveBeenCalled();
+    window.removeEventListener(DOCK_FOCUS_EVENT, asked);
+  });
+
+  it('the tour finds Breeze AI where it is', () => {
+    windowIs(true);
+    render(<Header />);
+    expect(document.querySelectorAll('[data-tour="ai-assistant"]')).toHaveLength(1);
+    expect(screen.getByTestId('account-menu-button')).toHaveAttribute('data-tour', 'ai-assistant');
   });
 
   it('does not offer Breeze AI to someone the server refuses it to', () => {
