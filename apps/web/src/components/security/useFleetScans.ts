@@ -1,9 +1,11 @@
 import { useEffect, useRef } from 'react';
+import { parseHashGrammar, writeHashKeys } from '@/lib/hashParams';
 import { fetchWithAuth } from '@/stores/auth';
 import { useOnWindowReturn } from '../../hooks/useOnWindowReturn';
 import { readBody, type Read } from '../shared/states';
 import { rowsIn } from './readListBody';
-import type { ScansView } from './scansHash';
+import { SCANS_TABS, type ScansView } from './scansHash';
+import { isRecordId } from './useAddressKeys';
 import { useListPaging } from './useListPaging';
 import { useListRead } from './useListRead';
 
@@ -22,7 +24,25 @@ export type ScanRecord = {
   finishedAt: string | null;
   threatsFound: number;
   durationSeconds: number | null;
+  /** What the device said of a failed scan; null where it said nothing. */
+  failureReason?: string | null;
+  ruleSetErrors?: Array<{ code?: string }> | null;
 };
+
+/** The sweep whose failed scans are shown, in the address beside the keys of `scansHash.ts`, which leave it as it is. */
+const FAILED_OF_KEY = 'scans.failedOf';
+
+/** The address of the failed scans of a sweep. */
+export const failedScansHash = (sweepId: string): string => writeHashKeys('#scans', { [FAILED_OF_KEY]: [sweepId] }, SCANS_TABS);
+
+export const parseFailedOf = (hash: string): string | null => {
+  const id = parseHashGrammar(hash, SCANS_TABS).params[FAILED_OF_KEY]?.[0];
+  return isRecordId(id) ? id : null;
+};
+
+/** The address with all scans in place of those of a sweep; the pages were of that list. */
+export const allScansHash = (hash: string): string =>
+  writeHashKeys(hash, { [FAILED_OF_KEY]: null, state: null, page: null, asOf: null, active: null }, SCANS_TABS);
 
 export const SCANS_PAGE_SIZE = 25;
 /** The scans are read again this often while the page is open, as the sweeps are. */
@@ -98,11 +118,13 @@ export interface FleetScansRead {
  * The scans of all devices the user may see: the running ones, and the ended ones
  * by pages. Read again while the page is open and seen. A later page of the
  * history stays as it is: it is of the moment its first page was read.
+ * `failedOf` leaves only the failed scans of that sweep in the history; while it is
+ * undefined the address has not been read, and nothing is asked for.
  */
-export function useFleetScans(view: ScansView, onViewChange: ChangeScansView): FleetScansRead {
+export function useFleetScans(view: ScansView, onViewChange: ChangeScansView, failedOf: string | null | undefined): FleetScansRead {
   const { device, page = 1, asOf, active: activePage = 1 } = view;
   const list = (state: 'active' | 'ended') =>
-    `/security/scans?state=${state}&limit=${SCANS_PAGE_SIZE}${device ? `&deviceId=${encodeURIComponent(device)}` : ''}`;
+    `/security/scans?state=${state}&limit=${SCANS_PAGE_SIZE}${device ? `&deviceId=${encodeURIComponent(device)}` : ''}${failedOf ? `&sweepId=${failedOf}${state === 'ended' ? '&status=failed' : ''}` : ''}`;
   // Both lists may turn their page at the same time; the second must not undo the first.
   const latestView = useRef(view);
   latestView.current = view;
@@ -111,9 +133,9 @@ export function useFleetScans(view: ScansView, onViewChange: ChangeScansView): F
     onViewChange(latestView.current, { replace });
   };
   const active = useScansPage(list('active'), activePage, undefined, (next, _moment, replace) =>
-    change({ active: next > 1 ? next : undefined }, replace));
+    change({ active: next > 1 ? next : undefined }, replace), failedOf !== undefined);
   const history = useScansPage(list('ended'), page, page > 1 ? asOf : undefined, (next, moment, replace) =>
-    change({ page: next > 1 ? next : undefined, asOf: next > 1 && moment ? moment : undefined }, replace), view.state !== 'active');
+    change({ page: next > 1 ? next : undefined, asOf: next > 1 && moment ? moment : undefined }, replace), failedOf !== undefined && (Boolean(failedOf) || view.state !== 'active'));
 
   // A running scan that leaves the list has ended: then the history has a new row.
   const running = active.answer.data;

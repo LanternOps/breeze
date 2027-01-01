@@ -1,11 +1,12 @@
 import { useTranslation } from "react-i18next";
 import "@/lib/i18n";
-import { useEffect, useState } from "react";
+import { useEffect, useId, useRef, useState } from "react";
 import { Loader2, Play, RefreshCw } from "lucide-react";
 import { fetchWithAuth } from "@/stores/auth";
 import { friendlyFetchError } from "@/lib/utils";
 import { usePermissions } from "@/lib/permissions";
 import { runAction } from "@/lib/runAction";
+import { useHashState } from "@/lib/useHashState";
 import { showToast } from "../shared/Toast";
 import { useDeviceOptions } from "../../hooks/useDeviceOptions";
 import { DeviceOptionPicker } from "../filters/DeviceOptionPicker";
@@ -17,7 +18,7 @@ import ProgressBar, {
 import { deviceDisplayLabel } from "../../lib/deviceDisplayLabel";
 import FleetScans from "./FleetScans";
 import type { ScansView } from "./scansHash";
-import { useFleetScans, type ChangeScansView } from "./useFleetScans";
+import { allScansHash, parseFailedOf, useFleetScans, type ChangeScansView } from "./useFleetScans";
 const NO_FILTERS: ScansView = {};
 interface SecurityScanManagerProps {
   /** Filters and pages of the scans, when the address keeps them. */
@@ -39,10 +40,15 @@ export default function SecurityScanManager({ view: keptView, onViewChange }: Se
     "quick",
   );
   const [customPath, setCustomPath] = useState("");
+  const [folderMissing, setFolderMissing] = useState(false);
+  const folderRef = useRef<HTMLInputElement>(null);
+  const formId = useId();
   const [ownView, setOwnView] = useState<ScansView>(NO_FILTERS);
   const view = keptView ?? (onViewChange ? NO_FILTERS : ownView);
   const setView = onViewChange ?? setOwnView;
-  const scans = useFleetScans(view, setView);
+  // Undefined until the address is read, so that no other scans are asked for first.
+  const [failedOf] = useHashState<string | null | undefined>(undefined, parseFailedOf);
+  const scans = useFleetScans(view, setView, failedOf);
   const [runningScan, setRunningScan] = useState(false);
   const [scanProgress, setScanProgress] = useState<{
     completed: number;
@@ -64,6 +70,11 @@ export default function SecurityScanManager({ view: keptView, onViewChange }: Se
   const chosenIds = optionsKnown ? selectedIds.filter((id) => optionIds.has(id)) : selectedIds;
   const startScan = async () => {
     if (!optionsKnown || chosenIds.length === 0) return;
+    if (scanType === "custom" && customPath.trim() === "") {
+      setFolderMissing(true);
+      folderRef.current?.focus();
+      return;
+    }
     const deviceIds = chosenIds;
     const names = new Map(
       deviceOptions.options.map((device) => [device.id, deviceDisplayLabel(device.displayName, device.hostname)]),
@@ -267,16 +278,18 @@ export default function SecurityScanManager({ view: keptView, onViewChange }: Se
             <div className="rounded-md border bg-muted/20 p-4 lg:col-span-2">
               <div className="grid gap-4 sm:grid-cols-2">
                 <div>
-                  <label className="text-xs uppercase text-muted-foreground">
+                  <label htmlFor={`${formId}-type`} className="text-xs uppercase text-muted-foreground">
                     {t("securitySecurityScanManager.scanType")}
                   </label>
                   <select
+                    id={`${formId}-type`}
                     value={scanType}
-                    onChange={(event) =>
+                    onChange={(event) => {
                       setScanType(
                         event.target.value as "quick" | "full" | "custom",
-                      )
-                    }
+                      );
+                      setFolderMissing(false);
+                    }}
                     className="mt-2 h-10 w-full rounded-md border bg-background px-3 text-sm focus:outline-hidden focus:ring-2 focus:ring-ring"
                   >
                     <option value="quick">
@@ -292,16 +305,28 @@ export default function SecurityScanManager({ view: keptView, onViewChange }: Se
                 </div>
                 {scanType === "custom" && (
                   <div>
-                    <label className="text-xs uppercase text-muted-foreground">
+                    <label htmlFor={`${formId}-path`} className="text-xs uppercase text-muted-foreground">
                       {t("securitySecurityScanManager.customPath")}
                     </label>
                     <input
+                      ref={folderRef}
+                      id={`${formId}-path`}
                       type="text"
                       value={customPath}
-                      onChange={(event) => setCustomPath(event.target.value)}
+                      aria-invalid={folderMissing || undefined}
+                      aria-describedby={folderMissing ? `${formId}-path-error` : undefined}
+                      onChange={(event) => {
+                        setCustomPath(event.target.value);
+                        setFolderMissing(false);
+                      }}
                       placeholder={t("securitySecurityScanManager.cData")}
-                      className="mt-2 h-10 w-full rounded-md border bg-background px-3 text-sm focus:outline-hidden focus:ring-2 focus:ring-ring"
+                      className="mt-2 h-10 w-full rounded-md border bg-background px-3 text-sm focus:outline-hidden focus:ring-2 focus:ring-ring aria-invalid:border-destructive"
                     />
+                    {folderMissing && (
+                      <p id={`${formId}-path-error`} role="alert" className="mt-1 text-sm text-destructive-ink">
+                        {t("securitySecurityScanManager.folderNeeded")}
+                      </p>
+                    )}
                   </div>
                 )}
               </div>
@@ -360,7 +385,13 @@ export default function SecurityScanManager({ view: keptView, onViewChange }: Se
         </div>
       )}
 
-      <FleetScans view={view} onViewChange={setView} scans={scans} />
+      <FleetScans
+        view={view}
+        onViewChange={setView}
+        scans={scans}
+        failedOfSweep={Boolean(failedOf)}
+        onShowAll={() => { window.location.hash = allScansHash(window.location.hash); }}
+      />
     </div>
   );
 }
