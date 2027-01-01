@@ -81,6 +81,24 @@ function groupRows(rows: Deliverable[], byContract: boolean): Group[] {
   });
 }
 
+/** A bulk action that is being asked about, with the deliverables it was opened for. */
+interface BulkQuestion {
+  /** Names this opening of the window; the rows in it can become fewer. */
+  key: symbol;
+  kind: 'reschedule' | 'move';
+  /** The organization and contract its rows were read for. */
+  scope: string;
+  rows: Deliverable[];
+}
+
+/** The question without the deliverables that are gone; null in another organization or contract, or with none left. */
+function stillAbout(question: BulkQuestion, scope: string, presentIds: ReadonlySet<string>): BulkQuestion | null {
+  if (question.scope !== scope) return null;
+  const rows = question.rows.filter(({ id }) => presentIds.has(id));
+  if (rows.length === question.rows.length) return question;
+  return rows.length > 0 ? { ...question, rows } : null;
+}
+
 export default function DeliverableTable({
   fetcher,
   orgId,
@@ -99,18 +117,20 @@ export default function DeliverableTable({
   const [editing, setEditing] = useState<Deliverable | null>(null);
   const [confirmingId, setConfirmingId] = useState<string | null>(null);
   const [busyId, setBusyId] = useState<string | null>(null);
-  // The deliverables an open question is about, as they were ticked.
-  const [moving, setMoving] = useState<Deliverable[] | null>(null);
-  const [rescheduling, setRescheduling] = useState<Deliverable[] | null>(null);
+  const [asked, setAsked] = useState<BulkQuestion | null>(null);
   // What every route that changes a deliverable asks for.
   const canWrite = usePermissions().can('contracts', 'write');
+  const scope = JSON.stringify([orgId, contractId ?? null]);
   const presentIds = useMemo(() => new Set(rows.map(deliverableId)), [rows]);
   // One selection for both bulk actions: move to contract (#9302) and reschedule occurrences (#9314).
   const selection = useListSelection<Deliverable>({
     getRowId: deliverableId,
-    resetKey: JSON.stringify([orgId, contractId ?? null]),
+    resetKey: scope,
     presentIds,
   });
+  // While rendering, so that no frame shows the former rows beside another organization or contract.
+  const stillAsked = asked && stillAbout(asked, scope, presentIds);
+  if (stillAsked !== asked) setAsked(stillAsked);
   // Contract options are only needed once the edit dialog is open (#9302).
   const contractChoices = useContractOptions(fetcher, orgId, editing !== null);
 
@@ -182,20 +202,23 @@ export default function DeliverableTable({
     onTogglePage: () => selection.togglePage(drawnRows),
     rowLabel: (row) => row.name,
   } : undefined;
-  // As they are now: a selection keeps each row as it was when it was ticked.
-  const ticked = () => rows.filter(({ id }) => selection.isSelected(id));
+  const ask = (kind: BulkQuestion['kind']) =>
+    // The rows as they are now: a selection keeps each as it was when it was ticked.
+    setAsked({ key: Symbol(kind), kind, scope, rows: rows.filter(({ id }) => selection.isSelected(id)) });
   const bulkActions: ObjectAction<Deliverable, unknown>[] = [
     {
       id: 'reschedule', label: t('bulk.reschedule'), surfaces: ['bulk'], appliesTo: () => true, maxTargets: MAX_RESCHEDULE,
-      run: async () => setRescheduling(ticked()),
+      run: async () => ask('reschedule'),
     },
     {
       id: 'move', label: t('move.action'), surfaces: ['bulk'], appliesTo: () => true, maxTargets: MAX_MOVE,
-      run: async () => setMoving(ticked()),
+      run: async () => ask('move'),
     },
   ];
-  /** An action was carried out on these: they are unticked, and nothing that was ticked since. */
-  const settled = (done: readonly Deliverable[]) => {
+  /** The question was carried out on these: they are unticked, and nothing that was ticked since. */
+  const settled = (question: BulkQuestion, done: readonly Deliverable[]) => {
+    // A late answer leaves a window opened since.
+    setAsked((open) => (open?.key === question.key ? null : open));
     selection.settle({ rowIds: done.map(deliverableId) });
     reload();
   };
@@ -297,31 +320,24 @@ export default function DeliverableTable({
         )}
       </Dialog>
 
-      {rescheduling && (
+      {stillAsked?.kind === 'reschedule' && (
         <RescheduleDeliverablesDialog
           fetcher={fetcher}
           orgId={orgId}
-          deliverables={rescheduling}
-          onClose={() => setRescheduling(null)}
-          onDone={() => {
-            setRescheduling((open) => (open === rescheduling ? null : open));
-            settled(rescheduling);
-          }}
+          deliverables={stillAsked.rows}
+          onClose={() => setAsked(null)}
+          onDone={(moved) => settled(stillAsked, moved)}
         />
       )}
 
-      {moving && (
+      {stillAsked?.kind === 'move' && (
         <MoveToContractDialog
           fetcher={fetcher}
           orgId={orgId}
-          deliverableIds={moving.map(deliverableId)}
-          sourceContractIds={moving.map((r) => r.contractId)}
-          onClose={() => setMoving(null)}
-          onMoved={() => {
-            // A late answer leaves the window opened since.
-            setMoving((open) => (open === moving ? null : open));
-            settled(moving);
-          }}
+          deliverableIds={stillAsked.rows.map(deliverableId)}
+          sourceContractIds={stillAsked.rows.map((r) => r.contractId)}
+          onClose={() => setAsked(null)}
+          onMoved={() => settled(stillAsked, stillAsked.rows)}
         />
       )}
     </div>

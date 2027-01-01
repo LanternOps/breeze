@@ -33,7 +33,8 @@ export function RescheduleDeliverablesDialog({ fetcher, orgId, deliverables, onC
   /** The ones ticked when it was opened. */
   deliverables: readonly Deliverable[];
   onClose: () => void;
-  onDone: () => void;
+  /** The deliverables whose due date was moved; the others of the window were refused or had none to move. */
+  onDone: (moved: readonly Deliverable[]) => void;
 }) {
   const { t } = useTranslation('deliverables');
   const [date, setDate] = useState('');
@@ -45,24 +46,29 @@ export function RescheduleDeliverablesDialog({ fetcher, orgId, deliverables, onC
     if (busy || !date) return;
     setBusy(true);
     try {
-      const ids = await runClientAction(async () => {
+      // Which deliverable each occurrence belongs to: the answer names occurrences only.
+      const owners = await runClientAction(async () => {
         const lists = await Promise.all(deliverables.map(({ id }) => listOccurrences(fetcher, orgId, id, 100)));
-        return lists.map(oldestLive).filter((o): o is Occurrence => !!o).map((o) => o.id);
+        return lists.flatMap((list, i) => {
+          const occurrence = oldestLive(list);
+          return occurrence ? [{ occurrenceId: occurrence.id, deliverable: deliverables[i]! }] : [];
+        });
       }, { errorFallback: t('bulk.failed') });
-      if (ids.length === 0) {
+      if (owners.length === 0) {
         showToast({ type: 'warning', message: t('bulk.none') });
         return;
       }
       const results = await runClientAction(
-        () => bulkRescheduleOccurrences(fetcher, orgId, { occurrenceIds: ids, dueAt: date }),
+        () => bulkRescheduleOccurrences(fetcher, orgId, { occurrenceIds: owners.map((o) => o.occurrenceId), dueAt: date }),
         { errorFallback: t('bulk.failed') },
       );
-      const moved = results.filter((r) => r.ok).length;
-      const refused = results.length - moved + (count - ids.length); // refused, or nothing live to move
+      const done = new Set(results.filter((r) => r.ok).map((r) => r.occurrenceId));
+      const moved = owners.filter((o) => done.has(o.occurrenceId)).map((o) => o.deliverable);
+      const refused = count - moved.length; // refused, or nothing live to move
       showToast(refused === 0
-        ? { type: 'success', message: t('bulk.done', { count: moved }) }
-        : { type: 'warning', message: t('bulk.partial', { moved, refused }) });
-      onDone();
+        ? { type: 'success', message: t('bulk.done', { count: moved.length }) }
+        : { type: 'warning', message: t('bulk.partial', { moved: moved.length, refused }) });
+      onDone(moved);
     } catch (err) {
       handleActionError(err, t('bulk.failed'));
     } finally {

@@ -11,6 +11,7 @@ import { fetchWithAuth, useAuthStore } from '../../stores/auth';
 import { useDefaultOwnerScope } from '@/hooks/useDefaultOwnerScope';
 import { useOrgStore } from '../../stores/orgStore';
 import { runAction, ActionError } from '../../lib/runAction';
+import { useJwtClaims } from '@/lib/authScope';
 import { usePermissions } from '@/lib/permissions';
 import { showToast } from '../shared/Toast';
 import { ErrorState } from '../shared/states/ErrorState';
@@ -224,8 +225,13 @@ export default function PsaConnectionsPage({ embedded = false }: PsaConnectionsP
   const { isPartnerScope, defaultOwnerScope } = useDefaultOwnerScope();
   const { can } = usePermissions();
   const canManage = can('organizations', 'write');
-  // The company import creates organizations and their sites.
-  const canImport = canManage && can('sites', 'write');
+  // The company import creates organizations and their sites for the whole partner,
+  // so its routes take nobody of one organization, and ask for the right to manage
+  // for all organizations whoever owns the connection (`resolveImportConnection`).
+  const claims = useJwtClaims();
+  const isAboveOrganizations = claims.status === 'resolved' && (claims.claims.scope === 'partner' || claims.claims.scope === 'system');
+  const managesAllOrganizations = useAuthStore(s => s.user?.canManagePartnerWide === true);
+  const canImport = canManage && can('sites', 'write') && isAboveOrganizations && managesAllOrganizations;
   const showOwnerScope = isPartnerScope && canManagePartnerWide;
   const organizations = useOrgStore(s => s.organizations);
   const currentOrgId = useOrgStore(s => s.currentOrgId);

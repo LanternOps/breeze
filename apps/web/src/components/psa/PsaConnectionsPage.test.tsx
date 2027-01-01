@@ -24,6 +24,7 @@ vi.mock('../../stores/auth', async (importOriginal) => ({
 const jwtClaims: { scope?: string; partnerId?: string | null } = { scope: 'organization', partnerId: null };
 vi.mock('@/lib/authScope', () => ({
   getJwtClaims: () => jwtClaims,
+  useJwtClaims: () => ({ status: 'resolved', claims: jwtClaims }),
 }));
 
 // The page reads its create-time ownerScope default from the shared hook

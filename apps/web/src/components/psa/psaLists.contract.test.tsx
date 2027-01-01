@@ -9,7 +9,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { useAuthStore } from '@/stores/auth';
 import { useOrgStore } from '@/stores/orgStore';
 import PsaConnectionsPage from './PsaConnectionsPage';
-import { isOff, psaRow, psaRowAction } from './psaListTestKit';
+import { isOff, psaRow, psaRowAction, tokensOf } from './psaListTestKit';
 
 const fetchMock = vi.hoisted(() => vi.fn());
 vi.mock('@/stores/auth', async (importOriginal) => ({
@@ -30,6 +30,7 @@ const TICKETS = [
 const WRITER = ['organizations:read', 'organizations:write', 'sites:write'];
 
 const signIn = (permissions: readonly string[], canManagePartnerWide = true) => useAuthStore.setState({
+  tokens: tokensOf('partner'),
   user: {
     id: 'u1', canManagePartnerWide,
     permissions: permissions.map((key) => ({ resource: key.split(':')[0], action: key.split(':')[1] })),
@@ -128,7 +129,7 @@ describe('the actions of a connection', () => {
     signIn(WRITER, false);
     render(<PsaConnectionsPage />);
     const row = await psaRow('Shared desk');
-    for (const action of ['Import companies', 'Edit', 'Resume', 'Delete']) {
+    for (const action of ['Edit', 'Resume', 'Delete']) {
       const control = psaRowAction(row, action);
       expect(isOff(control), action).toBe(true);
       expect(`${control!.title} ${control!.textContent}`).toContain('requires full partner organization access to modify');

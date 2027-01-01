@@ -111,6 +111,34 @@ describe('PSA alert tickets with more than one page', () => {
     expect(await psaRow('CW-60')).toBeInTheDocument();
   });
 
+  it('says how many match only while the page that was counted is the one on screen', async () => {
+    open();
+    await psaRow('CW-1');
+    fireEvent.change(search(), { target: { value: 'CW-2' } });
+    expect(screen.getByTestId('psa-tickets-found')).toHaveTextContent('7 of 25 tickets on this page');
+    const base = fetchMock.getMockImplementation()!;
+    let answer!: () => void;
+    let status = 200;
+    fetchMock.mockImplementation(async (input, init) => {
+      if (!String(input).startsWith('/psa/tickets')) return base(input, init);
+      await new Promise<void>((resolve) => { answer = resolve; });
+      return status === 200 ? base(input, init) : json({ error: 'boom' }, status);
+    });
+    fireEvent.click(screen.getByTestId('psa-tickets-pager-next'));
+    await waitFor(() => expect(answer).toBeDefined());
+    expect(screen.queryByTestId('psa-tickets-found')).toBeNull();
+    await act(async () => { answer(); });
+    // CW-26 to CW-50: only CW-26 to CW-29 hold "CW-2".
+    await waitFor(() => expect(screen.getByTestId('psa-tickets-found')).toHaveTextContent('4 of 25 tickets on this page'));
+
+    status = 500;
+    fireEvent.click(screen.getByTestId('psa-tickets-pager-last'));
+    await waitFor(() => expect(ticketReads().at(-1)).toMatch(/page=3&/));
+    await act(async () => { answer(); });
+    expect(await screen.findByTestId('psa-tickets-state-retry')).toBeInTheDocument();
+    expect(screen.queryByTestId('psa-tickets-found')).toBeNull();
+  });
+
   it('offers no order, because it has one page only', async () => {
     open();
     await psaRow('CW-1');

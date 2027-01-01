@@ -229,6 +229,10 @@ describe('DeliverableTable', () => {
       const fetcher = bulkFetcher({ bulk: () => jsonResp(200, { data: { results } }) });
       await selectThreeAndSubmit(fetcher);
       await waitFor(() => expect(showToast).toHaveBeenCalledWith(expect.objectContaining({ type: 'warning', message: '2 rescheduled, 1 could not be moved' })));
+      // The refused one stays ticked, for another date.
+      await waitFor(() => expect(screen.getByTestId('deliverables-bulk-count')).toHaveTextContent('1 selected'));
+      expect(await screen.findByTestId('deliverable-select-d-2')).toBeChecked();
+      expect(screen.getByTestId('deliverable-select-d-1')).not.toBeChecked();
     });
 
     it('a failed request is toasted through runAction', async () => {
@@ -261,6 +265,19 @@ describe('DeliverableTable', () => {
         /\/d-3\/occurrences/.test(path) ? jsonResp(200, { data: [occ('z', 'waived', '2026-08-01')] }) : base2(path, init));
       await selectThreeAndSubmit(fetcher as unknown as ReturnType<typeof bulkFetcher>);
       await waitFor(() => expect(showToast).toHaveBeenCalledWith(expect.objectContaining({ type: 'warning', message: '2 rescheduled, 1 could not be moved' })));
+      await waitFor(() => expect(screen.getByTestId('deliverables-bulk-count')).toHaveTextContent('1 selected'));
+      expect(await screen.findByTestId('deliverable-select-d-3')).toBeChecked();
+    });
+
+    it('unticks by the deliverable an answer belongs to, in whatever order the answers come', async () => {
+      const results = [
+        { occurrenceId: 'd-3-old', ok: true },
+        { occurrenceId: 'd-1-old', ok: false, status: 404, code: 'NOT_FOUND', error: 'x' },
+        { occurrenceId: 'd-2-old', ok: false, status: 409, code: 'INVALID_OCCURRENCE_TRANSITION', error: 'x' },
+      ];
+      await selectThreeAndSubmit(bulkFetcher({ bulk: () => jsonResp(200, { data: { results } }) }));
+      await waitFor(() => expect(screen.getByTestId('deliverables-bulk-count')).toHaveTextContent('2 selected'));
+      expect(await screen.findByTestId('deliverable-select-d-3')).not.toBeChecked();
     });
 
     it('asks for the date in a window that names the deliverables, and sends nothing without one', async () => {
@@ -331,6 +348,59 @@ describe('DeliverableTable', () => {
       rerender(<DeliverableTable fetcher={fetcher} orgId="org-2" selectable />);
       await waitFor(() => expect(screen.getByTestId('deliverable-select-d-1')).not.toBeChecked());
       expect(screen.queryByTestId('deliverables-bulk')).toBeNull();
+    });
+
+    describe.each([
+      ['reschedule', 'Reschedule deliverables'],
+      ['move', 'Move deliverables to a contract'],
+    ])('an open %s window', (action, title) => {
+      const quarterly: Deliverable = { ...base, id: 'd-2', name: 'Quarterly review' };
+      const openWith = async (...ids: string[]) => {
+        let data = [base, quarterly];
+        const fetcher = vi.fn(async (path: string) => jsonResp(200, { data: path.startsWith('/contracts') ? [] : data }));
+        const table = (props: Partial<Parameters<typeof DeliverableTable>[0]> = {}) => (
+          <DeliverableTable fetcher={fetcher} orgId="org-1" contractId="ct-1" selectable {...props} />
+        );
+        const { rerender } = render(table());
+        for (const id of ids) fireEvent.click(await screen.findByTestId(`deliverable-select-${id}`));
+        fireEvent.click(screen.getByTestId(`deliverables-bulk-action-${action}`));
+        expect(await screen.findByRole('dialog', { name: title })).toBeInTheDocument();
+        return {
+          fetcher,
+          show: (props: Parameters<typeof table>[0]) => rerender(table(props)),
+          readAgain: async (next: Deliverable[]) => {
+            data = next;
+            const reads = fetcher.mock.calls.length;
+            rerender(table({ refreshKey: 1 }));
+            await waitFor(() => expect(fetcher.mock.calls.length).toBeGreaterThan(reads));
+            await screen.findByTestId(/^deliverable-row-|^deliverables-empty$/);
+          },
+        };
+      };
+
+      it.each([['organization', { orgId: 'org-2' }], ['contract', { contractId: 'ct-2' }]])(
+        'closes when the %s changes, and does not come back with the former one', async (_what, other) => {
+          const { show } = await openWith('d-1');
+          show(other);
+          expect(screen.queryByRole('dialog')).toBeNull();
+          show({});
+          await screen.findByTestId('deliverable-row-d-1');
+          expect(screen.queryByRole('dialog')).toBeNull();
+        });
+
+      it('drops a deliverable that is gone when the list was read again, and closes with the last one', async () => {
+        const { readAgain } = await openWith('d-1', 'd-2');
+        await readAgain([quarterly]);
+        const dialog = screen.getByRole('dialog', { name: title });
+        expect(dialog).toHaveTextContent(action === 'move' ? /Selected: 1/ : 'Quarterly review');
+        expect(dialog).not.toHaveTextContent('Monthly executive report');
+      });
+
+      it('closes when none of its deliverables is left', async () => {
+        const { readAgain } = await openWith('d-1');
+        await readAgain([quarterly]);
+        await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+      });
     });
 
     it('offers each action up to the number its request takes, and says so', async () => {

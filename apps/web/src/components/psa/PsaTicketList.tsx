@@ -291,7 +291,7 @@ export default function PsaTicketList({ connections = [], refresh = 0 }: {
               }}
               testId="psa-tickets-filter"
             />
-            {found !== null && page !== null && (
+            {found !== null && page !== null && list.rowsSettled && (
               <p className="w-full text-sm text-muted-foreground" role="status" data-testid="psa-tickets-found">
                 {isCut
                   ? t('longTail.psa.PsaTicketList.ticketCountOnPage', { filtered: formatNumber(found), shown: formatNumber(page.rows.length) })

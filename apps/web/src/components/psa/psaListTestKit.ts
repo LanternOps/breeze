@@ -27,3 +27,9 @@ export async function psaEdit(n = 0): Promise<HTMLElement> {
   const table = await screen.findByTestId('psa-connections-table');
   return within(table).getAllByRole('button', { name: 'Edit' })[n]!;
 }
+
+/** What a sign-in of this scope leaves in the auth store; the page reads the scope from the token. */
+export const tokensOf = (scope: 'partner' | 'organization' | 'system') => ({
+  accessToken: `x.${btoa(JSON.stringify({ scope, partnerId: scope === 'partner' ? 'p-1' : null, orgId: scope === 'organization' ? 'o-1' : null }))}.x`,
+  expiresInSeconds: 900,
+});

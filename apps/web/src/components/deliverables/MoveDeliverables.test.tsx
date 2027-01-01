@@ -45,6 +45,15 @@ beforeEach(() => {
   useAuthStore.setState({ user: { id: 'u1', permissions: [{ resource: 'contracts', action: 'write' }] } as never });
 });
 
+/** Cancel, Escape and a click outside. */
+const leaveEveryWay = () => {
+  fireEvent.click(screen.getByRole('button', { name: 'Cancel' }));
+  const dialog = screen.queryByRole('dialog');
+  if (dialog) fireEvent.keyDown(dialog, { key: 'Escape' });
+  const backdrop = document.querySelector('.dialog-backdrop');
+  if (backdrop) fireEvent.click(backdrop);
+};
+
 describe('bulk move from the table (#9302)', () => {
   it('multi-selects rows, picks a non-cancelled target and POSTs one batch', async () => {
     const fetcher = makeFetcher();
@@ -80,8 +89,8 @@ describe('bulk move from the table (#9302)', () => {
     expect(Array.from(target.options).map((o) => o.value)).toEqual(['', 'ct-1']);
   });
 
-  it('a late answer for the former move leaves the window for the next one open', async () => {
-    let answer!: (response: Response) => void;
+  it('cannot be left while it is being sent, and the next move holds its own deliverables only', async () => {
+    let answer: ((response: Response) => void) | undefined;
     const fetcher = makeFetcher(() => new Promise<Response>((resolve) => { answer = resolve; }) as never);
     render(<DeliverableTable fetcher={fetcher} orgId="org-1" selectable />);
     fireEvent.click(await screen.findByTestId('deliverable-select-d-1'));
@@ -89,14 +98,29 @@ describe('bulk move from the table (#9302)', () => {
     await waitFor(() => expect(screen.getByTestId('move-to-target')).not.toBeDisabled());
     fireEvent.click(screen.getByTestId('move-to-confirm'));
     await waitFor(() => expect(answer).toBeDefined());
-    fireEvent.keyDown(screen.getByRole('dialog'), { key: 'Escape' });
-    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
-    fireEvent.click(screen.getByTestId('deliverable-select-d-2'));
-    fireEvent.click(screen.getByTestId('deliverables-bulk-action-move'));
-    await screen.findByRole('dialog');
-    await act(async () => { answer(jsonResp(200, { data: { moved: 1 } })); });
-    await waitFor(() => expect(screen.getByTestId('deliverables-bulk-count')).toHaveTextContent('1 selected'));
+    leaveEveryWay();
     expect(screen.getByRole('dialog')).toBeInTheDocument();
+    await act(async () => { answer!(jsonResp(200, { data: { moved: 1 } })); });
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+
+    fireEvent.click(await screen.findByTestId('deliverable-select-d-2'));
+    fireEvent.click(screen.getByTestId('deliverables-bulk-action-move'));
+    await waitFor(() => expect(screen.getByTestId('move-to-target')).not.toBeDisabled());
+    fireEvent.click(screen.getByTestId('move-to-confirm'));
+    await waitFor(() => expect(moveCalls(fetcher)).toHaveLength(2));
+    expect(JSON.parse(String(moveCalls(fetcher)[1][1]?.body)).deliverableIds).toEqual(['d-2']);
+  });
+
+  it('can be left again after the server refused it', async () => {
+    const fetcher = makeFetcher(() => jsonResp(409, { error: 'dup', code: 'DUPLICATE_NAME', details: { names: ['Backups'] } }));
+    render(<DeliverableTable fetcher={fetcher} orgId="org-1" selectable />);
+    fireEvent.click(await screen.findByTestId('deliverable-select-d-1'));
+    fireEvent.click(screen.getByTestId('deliverables-bulk-action-move'));
+    await waitFor(() => expect(screen.getByTestId('move-to-target')).not.toBeDisabled());
+    fireEvent.click(screen.getByTestId('move-to-confirm'));
+    await screen.findByTestId('move-error');
+    fireEvent.click(screen.getByRole('button', { name: 'Cancel' }));
+    expect(screen.queryByRole('dialog')).toBeNull();
   });
 
   it('still offers the source contract when the selection spans several contracts', async () => {
@@ -143,6 +167,19 @@ describe('MoveHereDialog (#9302)', () => {
     await waitFor(() => expect(moveCalls(fetcher)).toHaveLength(1));
     expect(JSON.parse(String(moveCalls(fetcher)[0][1]?.body))).toEqual({ deliverableIds: ['d-1'], contractId: 'ct-2' });
     await waitFor(() => expect(onMoved).toHaveBeenCalled());
+  });
+
+  it('cannot be left while it is being sent', async () => {
+    let answer: ((response: Response) => void) | undefined;
+    const fetcher = makeFetcher(() => new Promise<Response>((resolve) => { answer = resolve; }) as never);
+    const onClose = vi.fn();
+    render(<MoveHereDialog fetcher={fetcher} orgId="org-1" targetContractId="ct-2" onClose={onClose} onMoved={vi.fn()} />);
+    fireEvent.click(await screen.findByTestId('move-here-pick-d-1'));
+    fireEvent.click(screen.getByTestId('move-here-confirm'));
+    await waitFor(() => expect(answer).toBeDefined());
+    leaveEveryWay();
+    expect(onClose).not.toHaveBeenCalled();
+    await act(async () => { answer!(jsonResp(200, { data: { moved: 1 } })); });
   });
 
   it('shows the empty state when everything already lives on this contract', async () => {

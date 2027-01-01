@@ -13,6 +13,7 @@ vi.mock('../../stores/auth', async (importOriginal) => ({
 }));
 vi.mock('@/lib/authScope', () => ({
   getJwtClaims: () => ({ scope: 'organization', partnerId: null }),
+  useJwtClaims: () => ({ status: 'resolved', claims: { scope: 'organization', orgId: null, partnerId: null } }),
 }));
 vi.mock('@/hooks/useDefaultOwnerScope', () => ({
   useDefaultOwnerScope: () => ({ isPartnerScope: false, defaultOwnerScope: 'organization' }),
