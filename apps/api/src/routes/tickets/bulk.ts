@@ -150,23 +150,26 @@ ticketsBulkRoutes.post(
       }
 
       try {
-        if (body.action === 'assign') {
-          // Schema refine guarantees assigneeId is present (null = unassign).
-          await assignTicket(ticketId, body.assigneeId ?? null, actor);
-        } else if (body.action === 'delete') {
-          // Soft-delete. Already-deleted ids can't reach here (getScopedTicketOr404
-          // excludes deleted rows → counted as OUT_OF_SCOPE skip above).
-          await softDeleteTicket(ticketId, actor);
-        } else if (fieldChange) {
-          // No device-link source, unlike PATCH /tickets/:id: it is only read
-          // for a new device, and a bulk change never sets one.
-          // In a savepoint: a statement that fails for one ticket is caught
-          // below, and the changes of the others stay.
-          await withDbTransactionAndItsCommitWork(() => updateTicketFields(ticketId, fieldChange, actor));
-        } else if (body.action === 'status') {
-          // Schema refine guarantees status is present and not 'resolved'.
-          await changeTicketStatus(ticketId, { status: body.status! }, {}, actor);
-        }
+        // In a savepoint: a statement that fails for one ticket is caught below,
+        // takes only that ticket back, and the changes of the others stay. What
+        // the services write for after the commit (outbox rows) goes with it.
+        await withDbTransactionAndItsCommitWork(async () => {
+          if (body.action === 'assign') {
+            // Schema refine guarantees assigneeId is present (null = unassign).
+            await assignTicket(ticketId, body.assigneeId ?? null, actor);
+          } else if (body.action === 'delete') {
+            // Soft-delete. Already-deleted ids can't reach here (getScopedTicketOr404
+            // excludes deleted rows → counted as OUT_OF_SCOPE skip above).
+            await softDeleteTicket(ticketId, actor);
+          } else if (fieldChange) {
+            // No device-link source, unlike PATCH /tickets/:id: it is only read
+            // for a new device, and a bulk change never sets one.
+            await updateTicketFields(ticketId, fieldChange, actor);
+          } else if (body.action === 'status') {
+            // Schema refine guarantees status is present and not 'resolved'.
+            await changeTicketStatus(ticketId, { status: body.status! }, {}, actor);
+          }
+        });
         results.updated++;
         tally.updated++;
         tally.updatedIds.push(ticketId);
