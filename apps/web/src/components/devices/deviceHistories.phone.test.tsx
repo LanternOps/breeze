@@ -1,4 +1,5 @@
 import { act, fireEvent, render, screen, within } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import '@/lib/i18n';
 import DeviceBootPerformanceTab from './DeviceBootPerformanceTab';
@@ -83,6 +84,9 @@ describe('the IP history', () => {
     expect(within(card).queryByText('IP Address')).toBeNull();
     fireEvent.click(screen.getByRole('button', { name: 'Next page' }));
     expect(cardIds('ip-history-cards')).toEqual(['ip-26']);
+    // The row says which one of all the lines it is; the head counts as the first row.
+    expect(screen.getByTestId('ip-history-table-row-ip-26')).toHaveAttribute('aria-rowindex', '27');
+    expect(screen.getByRole('table')).toHaveAttribute('aria-rowcount', '27');
   });
 
   it('shows a missing value as in the table, also for an entry without an id', async () => {
@@ -193,8 +197,11 @@ describe('the boot performance', () => {
     await act(async () => toggle.click());
     expect(toggle).toHaveAttribute('aria-expanded', 'true');
     expect(within(cards).getByText(/Startup Items by Impact/)).toBeInTheDocument();
-    await act(async () => toggle.click());
+    toggle.focus();
+    await userEvent.keyboard('{Enter}');
     expect(within(cards).queryByText(/Startup Items by Impact/)).toBeNull();
+    await userEvent.keyboard('{Enter}');
+    expect(toggle).toHaveAttribute('aria-expanded', 'true');
     for (const place of [screen.getByTestId('boot-history-cards-card-b1'), within(history!).getAllByRole('row')[1]!]) {
       expect(within(place).getByText('Not reported')).toBeInTheDocument();
     }

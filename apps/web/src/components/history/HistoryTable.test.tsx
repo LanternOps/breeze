@@ -52,6 +52,11 @@ describe('HistoryTable', () => {
     expect(screen.getByRole('table')).toHaveAttribute('aria-rowcount', '4');
   });
 
+  it('claims no number of rows while it is not known how many there are', () => {
+    show({ total: null, renderDetail: () => <p>More about it</p> });
+    expect(screen.getByRole('table')).toHaveAttribute('aria-rowcount', '-1');
+  });
+
   it('opens a row by a click anywhere on it or on its card', () => {
     const onRowClick = vi.fn();
     show({ onRowClick });
