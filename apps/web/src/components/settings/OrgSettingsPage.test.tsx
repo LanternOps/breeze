@@ -13,7 +13,6 @@ import { navigateTo } from '@/lib/navigation';
 // The portal users table asks for the write grant.
 vi.mock('@/lib/permissions', () => ({ usePermissions: () => ({ permissions: [], can: () => true }) }));
 vi.mock('../../stores/auth', () => ({
-  useAuthStore: (select: (state: unknown) => unknown) => select({ user: null }),
   fetchWithAuth: vi.fn(),
   waitForPendingRefresh: vi.fn().mockResolvedValue(undefined),
   registerOrgIdProvider: vi.fn(),
