@@ -109,6 +109,12 @@ export interface ObjectListProps<Row, Q = unknown> {
   listId: string;
   /** Prefix for the list's hash keys; set when two lists share a page. */
   hashPrefix?: string;
+  /**
+   * False for a list inside a dialog, or one of several parts of a page: its page, size, order, search and
+   * filter stay in the list and never reach the address, nor are they read from it. Fixed for the life of
+   * the list; not with `filterState`, which is in the address. Absent: true.
+   */
+  inAddress?: boolean;
   /** Accessible name of the table. */
   label: string;
   /** What the list holds, in the plural and translated ('scripts'), for "No scripts match". */
@@ -330,6 +336,7 @@ export function ObjectList<Row, Q = unknown>(props: ObjectListProps<Row, Q>) {
   const {
     listId,
     hashPrefix,
+    inAddress = true,
     label,
     object,
     columns,
@@ -379,8 +386,8 @@ export function ObjectList<Row, Q = unknown>(props: ObjectListProps<Row, Q>) {
   const rowLabel = props.getRowLabel ?? getRowId;
 
   const hashOptions = useMemo<ListHashOptions>(
-    () => ({ hashPrefix, legacyKeys: legacyFilterKeys, legacySortKeys }),
-    [hashPrefix, legacyFilterKeys, legacySortKeys],
+    () => ({ hashPrefix, legacyKeys: legacyFilterKeys, legacySortKeys, inAddress }),
+    [hashPrefix, legacyFilterKeys, legacySortKeys, inAddress],
   );
   const { state: hash, update, setFilter, setSearch, clearFilters, ready: filterReady, held: heldByPage } = useListState(hashOptions, filterState);
   // The hash is adopted in a layout effect after the first render (SSR-safe);
@@ -433,14 +440,14 @@ export function ObjectList<Row, Q = unknown>(props: ObjectListProps<Row, Q>) {
   const hashNamesAll = (hash.pageSize !== null || !namesSize) && (hash.sort !== null || ownSort === null);
   // Not before the person's own are known: the address wins over them from then on.
   useEffect(() => {
-    if (typeof window === 'undefined' || prefs.owner === null) return;
+    if (typeof window === 'undefined' || !inAddress || prefs.owner === null) return;
     const inUrl = parseListHash(window.location.hash, hashOptions);
     const patch: { pageSize?: ListPageSize; sort?: ListSort } = {};
     if (inUrl.pageSize === null && namesSize) patch.pageSize = pageSize;
     if (inUrl.sort === null && ownSort) patch.sort = ownSort;
     if (patch.sort && keptSort && !keptSortUsable) standIn.current = patch.sort;
     if (patch.pageSize !== undefined || patch.sort !== undefined) update(patch);
-  }, [hashOptions, prefs.owner, pageSize, namesSize, ownSort?.key, ownSort?.dir, hashNamesAll, update]);
+  }, [hashOptions, inAddress, prefs.owner, pageSize, namesSize, ownSort?.key, ownSort?.dir, hashNamesAll, update]);
 
   // A sort in the URL the host cannot use leaves it (or gives way to the own
   // sort, so a copied link still carries the order shown). The query already
@@ -495,7 +502,7 @@ export function ObjectList<Row, Q = unknown>(props: ObjectListProps<Row, Q>) {
 
   const scopeKey = `${ctx.scope}:${ctx.orgId ?? ''}`;
   // Another source or another narrowing is another set of rows.
-  const restarts = usePageOfSet(JSON.stringify([sourceKey, narrowKey]), orgScope.ready ? scopeKey : null, update);
+  const restarts = usePageOfSet(JSON.stringify([sourceKey, narrowKey]), orgScope.ready ? scopeKey : null, update, inAddress);
 
   const orgRequired = requiresOrg && ctx.scope === 'all';
   // A filter that cannot be read or sent is not an absent filter: nothing loads
