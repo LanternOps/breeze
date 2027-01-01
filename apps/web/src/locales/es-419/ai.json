@@ -492,7 +492,6 @@
     "org": "organización",
     "errors": {
       "delete": "No se pudo eliminar la plantilla",
-      "load": "No se pudieron cargar las plantillas.",
       "organizations": "No se pudieron cargar las organizaciones, por lo que aquí no se pueden elegir todas.",
       "update": "No se pudo actualizar la plantilla",
       "create": "No se pudo crear la plantilla"
@@ -505,6 +504,9 @@
     "title": "Plantillas de aviso",
     "description": "Se muestra en el selector de chat vacío del complemento. Las plantillas de \"Todas las organizaciones\" llegan a todas las organizaciones cliente; Plantillas de organización solo suyas.",
     "newTemplate": "Nueva plantilla",
+    "object": "plantillas",
+    "search": "Buscar por nombre, descripción, categoría u organización",
+    "none": "Aún no hay plantillas",
     "columns": {
       "scope": "Alcance",
       "apps": "Aplicaciones",

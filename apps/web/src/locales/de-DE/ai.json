@@ -492,7 +492,6 @@
     "org": "Organisation",
     "errors": {
       "delete": "Vorlage konnte nicht gelöscht werden",
-      "load": "Vorlagen konnten nicht geladen werden.",
       "organizations": "Die Organisationen konnten nicht geladen werden, daher stehen hier nicht alle zur Auswahl.",
       "update": "Vorlage konnte nicht aktualisiert werden",
       "create": "Vorlage konnte nicht erstellt werden"
@@ -505,6 +504,9 @@
     "title": "Prompt-Vorlagen",
     "description": "Wird in der Auswahl des leeren Add-In-Chats angezeigt. Vorlagen für „Alle Organisationen“ erreichen jede Kundenorganisation; Organisationsvorlagen nur die jeweilige Organisation.",
     "newTemplate": "Neue Vorlage",
+    "object": "Vorlagen",
+    "search": "Nach Name, Beschreibung, Kategorie oder Organisation suchen",
+    "none": "Noch keine Vorlagen",
     "columns": {
       "scope": "Geltungsbereich",
       "apps": "Apps",

@@ -492,7 +492,6 @@
     "org": "Organisation",
     "errors": {
       "delete": "Impossible de supprimer le modèle",
-      "load": "Impossible de charger les modèles.",
       "organizations": "Impossible de charger les organisations : elles ne peuvent donc pas toutes être choisies ici.",
       "update": "Impossible de mettre à jour le modèle",
       "create": "Impossible de créer un modèle"
@@ -505,6 +504,9 @@
     "title": "Modèles de prompts",
     "description": "Affiché dans le sélecteur de chat vide de l’add-in. Les modèles « Toutes les organisations » atteignent toutes les organisations clientes ; Les modèles d’organisation ne sont qu’à eux.",
     "newTemplate": "Nouveau modèle",
+    "object": "modèles",
+    "search": "Rechercher par nom, description, catégorie ou organisation",
+    "none": "Aucun modèle pour le moment",
     "columns": {
       "scope": "Portée",
       "apps": "Applications",

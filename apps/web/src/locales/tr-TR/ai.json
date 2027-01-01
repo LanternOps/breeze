@@ -492,7 +492,6 @@
     "org": "Kuruluş",
     "errors": {
       "delete": "Şablon silinemedi",
-      "load": "Şablonlar yüklenemedi.",
       "organizations": "Kuruluşlar yüklenemedi; bu nedenle burada hepsi seçilemiyor.",
       "update": "Şablon güncellenemedi",
       "create": "Şablon oluşturulamadı"
@@ -505,6 +504,9 @@
     "title": "Bilgi istemi şablonları",
     "description": "Eklentinin boş sohbet seçicisinde gösterilir. \"Tüm kuruluşlar\" şablonları her müşteri kuruluşuna ulaşır; org şablonları yalnızca kendilerine aittir.",
     "newTemplate": "Yeni şablon",
+    "object": "şablon",
+    "search": "Ada, açıklamaya, kategoriye veya kuruluşa göre arayın",
+    "none": "Henüz şablon yok",
     "columns": {
       "scope": "Kapsam",
       "apps": "Uygulamalar",

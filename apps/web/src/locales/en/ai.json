@@ -492,7 +492,6 @@
     "org": "Org",
     "errors": {
       "delete": "Failed to delete template",
-      "load": "Failed to load templates.",
       "organizations": "The organizations could not be loaded, so not all of them can be chosen here.",
       "update": "Failed to update template",
       "create": "Failed to create template"
@@ -505,6 +504,9 @@
     "title": "Prompt templates",
     "description": "Shown in the add-in's empty-chat picker. \"All orgs\" templates reach every client org; org templates only theirs.",
     "newTemplate": "New template",
+    "object": "templates",
+    "search": "Search by name, description, category or organization",
+    "none": "No templates yet",
     "columns": {
       "scope": "Scope",
       "apps": "Apps",

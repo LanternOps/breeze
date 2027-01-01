@@ -492,7 +492,6 @@
     "org": "Org",
     "errors": {
       "delete": "Impossibile eliminare il template",
-      "load": "Impossibile caricare i template.",
       "organizations": "Impossibile caricare le organizzazioni: qui non è quindi possibile sceglierle tutte.",
       "update": "Impossibile aggiornare il template",
       "create": "Impossibile creare il template"
@@ -505,6 +504,9 @@
     "title": "Template prompt",
     "description": "Mostrati nel selettore chat vuota dell'add-in. I template \"All orgs\" raggiungono tutte le organizzazioni clienti; i template org solo la propria.",
     "newTemplate": "Nuovo template",
+    "object": "template",
+    "search": "Cerca per nome, descrizione, categoria o organizzazione",
+    "none": "Ancora nessun template",
     "columns": {
       "scope": "Ambito",
       "apps": "App",

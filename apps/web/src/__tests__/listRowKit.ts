@@ -15,10 +15,10 @@ function openMenu(row: HTMLElement): HTMLElement | null {
   return screen.getByRole('menu');
 }
 
-/** What a person can press on the row: its buttons, then the entries of its menu. */
+/** What a person can do with the row: its buttons, then the entries of its menu. A name that opens the row (`…-name-<id>`) is not one of them. */
 export function rowOffers(row: HTMLElement): string[] {
   const buttons = within(row).queryAllByRole('button')
-    .filter((button) => !/^Actions for /.test(button.getAttribute('aria-label') ?? ''))
+    .filter((button) => !/^Actions for /.test(button.getAttribute('aria-label') ?? '') && !button.dataset.testid?.includes('-name-'))
     .map((button) => button.textContent?.trim() ?? '');
   const menu = openMenu(row);
   if (!menu) return buttons;

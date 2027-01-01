@@ -492,7 +492,6 @@
     "org": "Organização",
     "errors": {
       "delete": "Falha ao excluir o modelo",
-      "load": "Falha ao carregar os modelos.",
       "organizations": "Não foi possível carregar as organizações, por isso nem todas podem ser escolhidas aqui.",
       "update": "Falha ao atualizar o modelo",
       "create": "Falha ao criar o modelo"
@@ -505,6 +504,9 @@
     "title": "Modelos de prompt",
     "description": "Exibidos no seletor de chat vazio do suplemento. Modelos de \"Todas as organizações\" alcançam todos os clientes; modelos da organização alcançam somente ela.",
     "newTemplate": "Novo modelo",
+    "object": "modelos",
+    "search": "Pesquisar por nome, descrição, categoria ou organização",
+    "none": "Ainda não há modelos",
     "columns": {
       "scope": "Escopo",
       "apps": "Aplicativos",
