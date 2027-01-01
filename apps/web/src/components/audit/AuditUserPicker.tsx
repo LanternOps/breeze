@@ -94,6 +94,7 @@ export function AuditUserPicker({ read, selectedId, selectedFallback, typed, onT
           label={`${label}: ${shown}`}
           testId="audit-user-filter"
           onQueryChange={onTyped}
+          initialQuery={typed}
           searchPlaceholder={t('audit.auditFilters.searchUsers')}
           note={note}
           onRetry={failed ? read.reload : undefined}
