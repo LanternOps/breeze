@@ -216,6 +216,7 @@ export default function AlertsPage() {
   const { permissions, can } = usePermissions();
   const permissionsKnown = permissions !== undefined;
   const canReadDevices = can('devices', 'read');
+  const canAddDevice = can('organizations', 'write');
   const currentOrgId = useOrgStore((s) => s.currentOrgId);
   // One rule for what the bar offers and what the list is asked for.
   const supports = useMemo(
@@ -984,9 +985,10 @@ export default function AlertsPage() {
             icon={<HardDriveDownload className="h-7 w-7" />}
             title={t('alertsPage.noDevicesTitle')}
             headingLevel={2}
-            description={t('alertsPage.noDevicesInstallAgentToSeeAlerts')}
+            // The Add device dialog opens only with this permission. Until it is known, neither the button nor "ask an administrator".
+            description={canAddDevice ? t('alertsPage.noDevicesInstallAgentToSeeAlerts') : permissionsKnown ? t('devices:devicesPage.emptyNoAccess') : undefined}
             testId="alerts-empty-no-devices"
-            action={(
+            action={canAddDevice && (
               <a
                 href="/devices#add-device"
                 className="inline-flex items-center gap-1.5 rounded-md bg-primary px-4 py-2 text-sm font-medium text-primary-foreground hover:opacity-90 transition"
