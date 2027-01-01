@@ -85,6 +85,9 @@ export function toRecordDevice(data: Record<string, any>): Device {
       typeof data.maintenanceUntil === "string" ? data.maintenanceUntil : null,
     maintenanceReason:
       typeof data.maintenanceReason === "string" ? data.maintenanceReason : null,
+    // The reason and the time in QuarantineNotice.
+    quarantinedAt: typeof data.quarantinedAt === "string" ? data.quarantinedAt : null,
+    quarantinedReason: typeof data.quarantinedReason === "string" ? data.quarantinedReason : null,
     // Collision enrollment (#2764) — the ONLY input to the review banner.
     // The detail endpoint spreads the whole row (the column is not in
     // SENSITIVE_DEVICE_FIELDS), but this transform is an explicit

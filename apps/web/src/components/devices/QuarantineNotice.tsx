@@ -7,14 +7,8 @@ import { useQuarantineActions, useQuarantineReason, type QuarantineOutcome } fro
 import { useFocusAfterAction } from "../shared/record/useFocusAfterAction";
 import type { Device } from "./deviceTypes";
 
-/** What the record's answer says of a quarantine; each is left out where the device as read does not carry it. */
-export interface QuarantineFacts {
-  quarantinedAt?: string | null;
-  quarantinedReason?: string | null;
-}
-
 interface QuarantineNoticeProps {
-  device: Device & QuarantineFacts;
+  device: Device;
   /** Reads the device again: it was approved or denied, here or meanwhile by somebody else. */
   onDecided?: () => void;
 }
