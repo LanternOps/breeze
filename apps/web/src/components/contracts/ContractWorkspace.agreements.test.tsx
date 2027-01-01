@@ -73,7 +73,7 @@ describe.each(['active', 'draft'])('agreements in the page of a %s contract', (s
 
     fireEvent.click(screen.getByTestId('contract-send-agreement-open'));
     fireEvent.click(await screen.findByTestId('stub-sent'));
-    expect(await screen.findByTestId('agreement-request-row')).toHaveTextContent('MSA');
+    expect((await screen.findAllByTestId('agreement-request-row'))[0]).toHaveTextContent('MSA');
     expect(screen.getByTestId('agreements-status-pending')).toHaveAttribute('aria-pressed', 'true');
     expect(api.listAgreementRequests).toHaveBeenCalledWith(expect.objectContaining({ status: 'pending', contractId: 'ct-1' }));
 

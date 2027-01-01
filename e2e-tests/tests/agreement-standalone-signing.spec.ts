@@ -259,15 +259,16 @@ test.describe('standalone agreement signing', () => {
     await page.getByTestId('signed-agreements-tab').waitFor({ timeout: 20_000 });
     await waitForHydration(page, 'signed-agreements-tab');
     await expect(page.getByTestId('agreements-status-pending')).toHaveAttribute('aria-pressed', 'true');
-    const voidBtn = page.getByTestId(`agreement-request-void-${draft.id}`);
-    await voidBtn.waitFor({ timeout: 20_000 });
+    const requestRow = page.getByTestId(`agreement-requests-table-row-${draft.id}`);
+    await requestRow.waitFor({ timeout: 20_000 });
     // Remind (W3b): re-sends the SAME link. The stack may have no mail transport,
     // in which case the reminder is still recorded (200, emailed:false).
-    const remindBtn = page.getByTestId(`agreement-request-remind-${draft.id}`);
+    const remindBtn = requestRow.getByTestId(`agreement-requests-inline-remind-${draft.id}`);
     await expect(remindBtn).toBeVisible();
+    await remindBtn.click();
     const [reminded] = await Promise.all([
       page.waitForResponse((r) => r.request().method() === 'POST' && new URL(r.url()).pathname.endsWith(`/agreement-requests/${draft.id}/remind`)),
-      remindBtn.click(),
+      page.getByTestId('agreement-request-remind-confirm').click(),
     ]);
     expect(reminded.status()).toBe(200);
     const remindBody = (await reminded.json()) as { data: { request: { reminderCount: number }; link?: string } };
@@ -276,8 +277,10 @@ test.describe('standalone agreement signing', () => {
     // The link emailed at send time still works after the reminder (same jti).
     const stillLive = await page.request.fetch(`${s.origin}/api/v1/agreements/public/${encodeURIComponent(token)}`);
     expect(stillLive.status()).toBe(200);
-    await expect(page.getByTestId(`agreement-request-remind-${draft.id}`)).toBeEnabled();
-    await voidBtn.click();
+    // While the list reads the reminder, the actions of the row wait.
+    await expect(remindBtn).not.toHaveAttribute('aria-disabled', 'true');
+    await requestRow.getByTestId(`agreement-requests-menu-${draft.id}`).click();
+    await page.getByTestId(`agreement-requests-action-void-${draft.id}`).click();
     await page.getByTestId('agreement-request-void-dialog').waitFor();
     await page.getByTestId('agreement-request-void-reason').fill('Sent to the wrong contact');
     const [voided] = await Promise.all([

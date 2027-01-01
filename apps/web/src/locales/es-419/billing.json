@@ -851,6 +851,8 @@
         "expires": "Vence",
         "status": "Estado"
       },
+      "object": "solicitudes de acuerdo",
+      "search": "Buscar solicitudes por plantilla, etiqueta u organización",
       "status": {
         "draft": "Borrador",
         "sent": "Pendiente de firma",
@@ -870,7 +872,6 @@
           "description": "Las solicitudes rechazadas, anuladas o vencidas aparecen aquí."
         }
       },
-      "loadError": "No se pudieron cargar las solicitudes de acuerdo.",
       "recipientsMore": "+{{count}} más",
       "notSent": "No enviado",
       "declinedReason": "Rechazado: {{reason}}",

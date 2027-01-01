@@ -851,6 +851,8 @@
         "expires": "Scade",
         "status": "Stato"
       },
+      "object": "richieste di accordo",
+      "search": "Cerca richieste per modello, etichetta o organizzazione",
       "status": {
         "draft": "Bozza",
         "sent": "In attesa di firma",
@@ -870,7 +872,6 @@
           "description": "Le richieste rifiutate, annullate o scadute compaiono qui."
         }
       },
-      "loadError": "Impossibile caricare le richieste di accordo.",
       "recipientsMore": "+{{count}} altri",
       "notSent": "Non inviato",
       "declinedReason": "Rifiutato: {{reason}}",

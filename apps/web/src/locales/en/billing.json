@@ -851,6 +851,8 @@
         "expires": "Expires",
         "status": "Status"
       },
+      "object": "agreement requests",
+      "search": "Search requests by template, label or organization",
       "status": {
         "draft": "Draft",
         "sent": "Awaiting signature",
@@ -870,7 +872,6 @@
           "description": "Requests that were declined, voided or ran past their expiry show up here."
         }
       },
-      "loadError": "Couldn’t load agreement requests.",
       "recipientsMore": "+{{count}} more",
       "notSent": "Not sent",
       "declinedReason": "Declined: {{reason}}",

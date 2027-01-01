@@ -35,17 +35,18 @@ export function useWholeList<Row>(key: string, load: (signal: AbortSignal) => Pr
   const [scope, setScope] = useState(0);
   useScopeChange(() => setScope((n) => n + 1));
   const read = useRead<readonly Row[]>(`${scope} ${key}`, (_key, signal) => load(signal), { keepOnFailure: keepRows });
-  const { data, error, reload } = read;
+  const { data, error, loading, loadedAt, reload } = read;
 
   const running = useRef(new Set<string>());
   const waiting = useRef(new Set<string>());
   const [busy, setBusy] = useState<ReadonlySet<string>>(new Set());
   const show = useCallback(() => setBusy(new Set([...running.current, ...waiting.current])), []);
   useEffect(() => {
-    if (waiting.current.size === 0) return;
+    if (loading || waiting.current.size === 0) return;
     waiting.current.clear();
     show();
-  }, [data, error, show]);
+    // Each answer has a time or an error of its own, also when it brings the same rows.
+  }, [loading, loadedAt, error, show]);
 
   const once = useCallback(async (id: string, act: () => Promise<boolean>) => {
     if (running.current.has(id) || waiting.current.has(id)) return;
@@ -67,13 +68,13 @@ export function useWholeList<Row>(key: string, load: (signal: AbortSignal) => Pr
   const rows = (data ?? nothing) as Row[];
   return {
     read,
-    source: { kind: 'static', whole: true, rows, loading: read.loading, error: data === null ? error : null, onRetry: reload },
+    source: { kind: 'static', whole: true, rows, loading, error: data === null ? error : null, onRetry: reload },
     staleNotice: data !== null && error !== null ? (
       <ReadFailed
         variant="warning"
         message={t('stateParts.error.refreshFailed')}
         onRetry={reload}
-        retrying={read.loading}
+        retrying={loading}
         testId={`${testId}-stale`}
         retryTestId={`${testId}-stale-retry`}
       />

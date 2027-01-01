@@ -851,6 +851,8 @@
         "expires": "Expire",
         "status": "Statut"
       },
+      "object": "demandes de convention",
+      "search": "Rechercher une demande par modèle, libellé ou organisation",
       "status": {
         "draft": "Brouillon",
         "sent": "En attente de signature",
@@ -870,7 +872,6 @@
           "description": "Les demandes refusées, annulées ou expirées apparaissent ici."
         }
       },
-      "loadError": "Impossible de charger les demandes de convention.",
       "recipientsMore": "+{{count}} autres",
       "notSent": "Non envoyée",
       "declinedReason": "Refusée : {{reason}}",

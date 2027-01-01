@@ -851,6 +851,8 @@
         "expires": "Bitiş",
         "status": "Durum"
       },
+      "object": "anlaşma isteği",
+      "search": "İstekleri şablon, etiket veya kuruluşa göre arayın",
       "status": {
         "draft": "Taslak",
         "sent": "İmza bekliyor",
@@ -870,7 +872,6 @@
           "description": "Reddedilen, iptal edilen veya süresi dolan istekler burada görünür."
         }
       },
-      "loadError": "Anlaşma istekleri yüklenemedi.",
       "recipientsMore": "+{{count}} daha",
       "notSent": "Gönderilmedi",
       "declinedReason": "Reddedildi: {{reason}}",

@@ -851,6 +851,8 @@
         "expires": "Expira",
         "status": "Status"
       },
+      "object": "solicitações de acordo",
+      "search": "Pesquisar solicitações por modelo, rótulo ou organização",
       "status": {
         "draft": "Rascunho",
         "sent": "Aguardando assinatura",
@@ -870,7 +872,6 @@
           "description": "As solicitações recusadas, anuladas ou expiradas aparecem aqui."
         }
       },
-      "loadError": "Não foi possível carregar as solicitações de acordo.",
       "recipientsMore": "+{{count}} outros",
       "notSent": "Não enviado",
       "declinedReason": "Recusado: {{reason}}",

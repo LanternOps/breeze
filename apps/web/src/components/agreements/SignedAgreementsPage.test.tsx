@@ -417,7 +417,7 @@ describe('SignedAgreementsPage', () => {
       render(<SignedAgreementsPage />);
       await documentRows();
       fireEvent.click(screen.getByTestId('agreements-status-pending'));
-      expect(await screen.findAllByTestId('agreement-request-row')).toHaveLength(1);
+      expect(await rowsWith('agreement-request-row')).toHaveLength(1);
       expect(window.location.hash).toBe('#status=pending');
       expect(requestsApi.listAgreementRequests).toHaveBeenLastCalledWith({ status: 'pending', orgId: undefined, contractId: undefined });
       expect(screen.queryByTestId('signed-agreements-unlinked-filter')).not.toBeInTheDocument();
@@ -435,7 +435,7 @@ describe('SignedAgreementsPage', () => {
     it('loads the request list from a #status=pending deep link', async () => {
       window.location.hash = 'status=pending';
       render(<SignedAgreementsPage />);
-      expect(await screen.findAllByTestId('agreement-request-row')).toHaveLength(1);
+      expect(await rowsWith('agreement-request-row')).toHaveLength(1);
       expect(screen.getByTestId('agreements-status-pending')).toHaveAttribute('aria-pressed', 'true');
     });
 
@@ -454,12 +454,12 @@ describe('SignedAgreementsPage', () => {
       fireEvent.click(screen.getByTestId('signed-agreements-unlinked-filter'));
       await waitFor(() => expect(docsApi.listContractDocuments).toHaveBeenLastCalledWith({ orgId: 'org-1', linked: 'unlinked' }));
       fireEvent.click(screen.getByTestId('agreements-status-pending'));
-      await screen.findAllByTestId('agreement-request-row');
+      await rowsWith('agreement-request-row');
       expect(window.location.hash).toMatch(/^#billing&invoices\.status=sent&/);
       first.unmount();
 
       render(<SignedAgreementsPage lockedOrgId="org-1" />);
-      expect(await screen.findAllByTestId('agreement-request-row')).toHaveLength(1);
+      expect(await rowsWith('agreement-request-row')).toHaveLength(1);
       expect(requestsApi.listAgreementRequests).toHaveBeenLastCalledWith({ status: 'pending', orgId: 'org-1', contractId: undefined });
       fireEvent.click(screen.getByTestId('agreements-status-signed'));
       expect(await screen.findByTestId('signed-agreements-unlinked-filter')).toHaveAttribute('aria-pressed', 'true');
@@ -481,7 +481,7 @@ describe('SignedAgreementsPage', () => {
       await documentRows();
       expect(screen.getByTestId('agreements-status-signed')).toHaveAttribute('aria-pressed', 'true');
       fireEvent.click(screen.getByTestId('agreements-status-pending'));
-      await screen.findAllByTestId('agreement-request-row');
+      await rowsWith('agreement-request-row');
       expect(window.location.hash).toBe('#status=closed&agreements.status=closed');
     });
 
@@ -489,7 +489,7 @@ describe('SignedAgreementsPage', () => {
       render(<SignedAgreementsPage lockedContractId="ct-1" />);
       await documentRows();
       fireEvent.click(screen.getByTestId('agreements-status-pending'));
-      await screen.findAllByTestId('agreement-request-row');
+      await rowsWith('agreement-request-row');
       expect(requestsApi.listAgreementRequests).toHaveBeenLastCalledWith({ status: 'pending', orgId: undefined, contractId: 'ct-1' });
     });
   });
@@ -527,7 +527,7 @@ describe('SignedAgreementsPage', () => {
       render(<SignedAgreementsPage />);
       fireEvent.click(await screen.findByTestId('agreements-send-open'));
       fireEvent.click(await screen.findByTestId('stub-sent'));
-      expect(await screen.findAllByTestId('agreement-request-row')).toHaveLength(1);
+      expect(await rowsWith('agreement-request-row')).toHaveLength(1);
       expect(window.location.hash).toBe('#status=pending');
       expect(screen.queryByTestId('agreements-send-dialog')).not.toBeInTheDocument();
     });

@@ -851,6 +851,8 @@
         "expires": "Läuft ab",
         "status": "Bearbeitungsstand"
       },
+      "object": "Vereinbarungsanfragen",
+      "search": "Anfragen nach Vorlage, Bezeichnung oder Organisation suchen",
       "status": {
         "draft": "Entwurf",
         "sent": "Wartet auf Unterschrift",
@@ -870,7 +872,6 @@
           "description": "Anfragen, die abgelehnt oder annulliert wurden oder abgelaufen sind, erscheinen hier."
         }
       },
-      "loadError": "Vereinbarungsanfragen konnten nicht geladen werden.",
       "recipientsMore": "+{{count}} weitere",
       "notSent": "Nicht gesendet",
       "declinedReason": "Abgelehnt: {{reason}}",
