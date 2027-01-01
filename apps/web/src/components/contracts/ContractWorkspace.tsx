@@ -3,6 +3,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { navigateTo } from '@/lib/navigation';
 import { useHashState } from '@/lib/useHashState';
+import { setHashParams } from '@/lib/useHashParam';
 import { parseHashGrammar } from '@/lib/hashParams';
 import { writeHashFlag } from '@/lib/hashFlag';
 import '@/lib/i18n';
@@ -195,6 +196,8 @@ function ContractRecord({ contractId }: Props) {
     setAgreementsView(view);
     setRecordOpen(false);
     setSendOpen(false);
+    // The list opens anew; what the one before was narrowed to would hide the new row.
+    setHashParams({ 'agreements.q': '', 'agreements.page': '', 'agreements.sort': '' });
     setRecordedTick((n) => n + 1);
     void load();
   };

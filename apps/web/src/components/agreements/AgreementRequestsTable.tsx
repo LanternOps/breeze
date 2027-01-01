@@ -231,7 +231,7 @@ export default function AgreementRequestsTable({
           const more = row.recipients.length - shown.length;
           if (shown.length === 0) return <MissingValue reason="none" />;
           return (
-            <span className="text-muted-foreground">
+            <span className="text-muted-foreground [overflow-wrap:anywhere]">
               {shown.join(', ')}
               {more > 0 && <span className="ml-1">{t('agreements.requests.recipientsMore', { count: more })}</span>}
             </span>
@@ -311,7 +311,6 @@ export default function AgreementRequestsTable({
         columns={columns}
         defaultColumns={COLUMNS}
         source={{ ...list.source, matches }}
-        sourceKey={bucket}
         sortAllowed={(key) => COLUMNS.includes(key)}
         pageSizes={lockedContractId ? EMBEDDED_PAGE_SIZES : undefined}
         getRowId={(row) => row.id}

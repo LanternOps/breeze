@@ -1,9 +1,7 @@
 import { useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import '@/lib/i18n';
-import { writeHashKeys } from '@/lib/hashParams';
-import { pushUrl, replaceUrl } from '@/lib/replaceUrl';
-import { useHashParam } from '@/lib/useHashParam';
+import { setHashParams, useHashParam } from '@/lib/useHashParam';
 import { usePageHistory } from '@/lib/usePageHistory';
 import { fetchAllOrganizationsFrom } from '../../lib/fetchAllOrganizations';
 import type { AgreementRequestBucket } from '../../lib/api/agreementRequests';
@@ -78,21 +76,24 @@ export default function SignedAgreementsPage({
     return () => window.removeEventListener('hashchange', onHash);
   }, [lockedContractId]);
 
-  /** Shows a view; the one that is shown already is read again. */
-  const show = (nextStatus: StatusView, nextUnlinked: boolean) => {
-    if (nextStatus === status && nextUnlinked === unlinkedOnly) { setReloadKey((n) => n + 1); return; }
-    if (lockedContractId) setContractView(nextStatus);
-    const own: Record<string, string[] | null> = lockedContractId ? {} : {
-      [`${prefix}status`]: nextStatus === defaultStatus ? null : [nextStatus],
-      [`${prefix}unlinked`]: nextUnlinked ? ['1'] : null,
+  /** Shows a view; the one that is shown already is read again. `found`: a new row must be seen there, so no search or page hides it. */
+  const show = (nextStatus: StatusView, nextUnlinked: boolean, found = false) => {
+    if (nextStatus === status && nextUnlinked === unlinkedOnly) {
+      setReloadKey((n) => n + 1);
+      if (!found) return;
+    }
+    const own: Record<string, string> = lockedContractId ? {} : {
+      [`${prefix}status`]: nextStatus === defaultStatus ? '' : nextStatus,
+      [`${prefix}unlinked`]: nextUnlinked ? '1' : '',
     };
-    // The page, the order and the search are of the view that is left.
-    if (nextStatus !== status) for (const key of ['page', 'sort', 'q']) own[`${lockedContractId ? 'agreements.' : prefix}${key}`] = null;
-    const { pathname, search, hash } = window.location;
-    const next = writeHashKeys(hash, own, []);
-    if (next === hash) return;
+    // The page, the order and the search are of the view that is left. The list does
+    // not go to page 1 by itself: the address that Back or a reload brings has its own.
+    const left = nextStatus !== status ? ['page', 'sort', 'q'] : found ? ['page', 'q'] : ['page'];
+    for (const key of left) own[`${lockedContractId ? 'agreements.' : prefix}${key}`] = '';
     // On its own page each view is a step of the history, as it always was.
-    (locked ? replaceUrl : pushUrl)(`${pathname}${search}${next}`);
+    setHashParams(own, { push: !locked });
+    // After the address, whose anchor would name the signed view again.
+    if (lockedContractId) setContractView(nextStatus);
   };
   const toggleUnlinked = () => show(status, !unlinkedOnly);
   const selectStatus = (next: StatusView) => { if (next !== status) show(next, unlinkedOnly); };
@@ -116,7 +117,7 @@ export default function SignedAgreementsPage({
    *  the same view says whether it was recorded. */
   const showSigned = () => {
     setRecordOpen(false);
-    show('signed', false);
+    show('signed', false, true);
   };
 
   const headerActions = (
@@ -230,7 +231,7 @@ export default function SignedAgreementsPage({
           lockedContractId={lockedContractId}
           onSent={(view = 'pending') => {
             setSendOpen(false);
-            show(view, unlinkedOnly);
+            show(view, unlinkedOnly, true);
           }}
         />
       )}

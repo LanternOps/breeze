@@ -15,6 +15,8 @@ import { ConfirmDialog } from "../shared/ConfirmDialog";
 import ReadFailed from "../shared/ReadFailed";
 import { EmptyState, MissingValue, readBody, useRead } from "../shared/states";
 import { runAction, handleActionError } from "@/lib/runAction";
+import { reportActionError } from "@/lib/reportActionError";
+import { isUnknownOutcome, requireApiAnswer } from "@/lib/unknownOutcome";
 import { navigateTo } from "@/lib/navigation";
 import { formatDate } from "@/lib/dateTimeFormat";
 import { usePermissions } from "@/lib/permissions";
@@ -167,6 +169,7 @@ export default function TemplatesTab() {
     return (await readBody<{ data?: TemplateRow[] }>(res)).data ?? [];
   }, "ai-office-templates");
   const { rows } = list.source;
+  const { isBusy } = list;
 
   const remove = async (row: TemplateRow): Promise<boolean> => {
     setDeleteBusy(true);
@@ -180,13 +183,17 @@ export default function TemplatesTab() {
         successMessage: t("templatesTab.messages.deleted", {
           name: row.name,
         }),
+        suppressErrorToast: isUnknownOutcome,
+        parseSuccess: requireApiAnswer,
         onUnauthorized: () => void navigateTo("/login", { replace: true }),
       });
       setDeleting(null);
       return true;
     } catch (err) {
-      handleActionError(err, t("templatesTab.errors.delete"));
-      return false;
+      // Without an answer the list says whether it is gone.
+      if (!reportActionError(err, t("templatesTab.errors.delete"))) return false;
+      setDeleting(null);
+      return true;
     } finally {
       setDeleteBusy(false);
     }
@@ -201,6 +208,7 @@ export default function TemplatesTab() {
             <button
               type="button"
               onClick={() => setEditor({ mode: "edit", template: row })}
+              disabled={isBusy(row.id)}
               className={`${ENTITY_LINK_CLASS} max-w-full text-left font-medium`}
               data-testid={`ai-office-template-name-${row.id}`}
             >
@@ -231,7 +239,7 @@ export default function TemplatesTab() {
       id: "updated", label: t("templatesTab.columns.updated"), sortKey: "updated", exportValue: (row) => row.updatedAt,
       cell: (row) => <span className="whitespace-nowrap text-muted-foreground">{formatDate(row.updatedAt)}</span>,
     },
-  ], [t, mayChange]);
+  ], [t, mayChange, isBusy]);
 
   const actionOn = (id: string, label: string, act: (row: TemplateRow) => void): ObjectAction<TemplateRow, never> => ({
     id,
@@ -316,7 +324,9 @@ export default function TemplatesTab() {
           onClose={() => setEditor({ mode: "closed" })}
           onSaved={() => {
             setEditor({ mode: "closed" });
-            list.read.reload();
+            // The row waits for the new answer: until then it holds the old text.
+            if (editor.mode === "edit") void list.once(editor.template.id, async () => true);
+            else list.read.reload();
           }}
         />
       )}

@@ -144,12 +144,14 @@ const FIELD_HOOKS: Record<string, unknown> = { useDeviceFilterFields };
 /**
  * What a `<FilterBar>` in this source is given that cannot be checked here: its
  * fields must be a name, set from a listed factory (`useMemo(() => xFilterFields(t), …)`,
- * which may take more than `t`) or a listed hook.
+ * which may take more than `t`) or a listed hook. A list that is only searched
+ * gives its bar an empty list, which has no field to lack a label.
  */
 function uncheckedBarFields(source: string): string[] {
   return [...source.matchAll(/<FilterBar(?=\s)/g)].flatMap((m) => {
     const name = /\sfields=\{([^}]*)\}/.exec(source.slice(m.index))?.[1]!.trim() ?? 'no fields';
     if (!/^\w+$/.test(name)) return [name];
+    if (new RegExp(`const ${name}: FilterFieldDefinition\\[\\] = \\[\\];`).test(source)) return [];
     const set = new RegExp(`const ${name}(?::[^=]+)? = (?:useMemo(?:<[^(]*>)?\\(\\s*\\(\\)\\s*=>\\s*(\\w+)\\(t[,)]|(\\w+)\\(\\))`).exec(source);
     const known = set && ((set[1] && set[1] in FACTORIES) || (set[2] && set[2] in FIELD_HOOKS));
     return known ? [] : [name];
@@ -270,6 +272,11 @@ describe('every page builds its filter fields from a listed factory', () => {
     expect(uncheckedBarFields('const fields = useMemo(() => patchFilterFields(t), [t]);\n<FilterBar state={s} fields={fields} />')).toEqual([]);
     expect(uncheckedBarFields('const fields = useMemo(() => networkAssetFilterFields(t, choices, filter), [t]);\n<FilterBar state={s} fields={fields} />')).toEqual([]);
     expect(uncheckedBarFields('const fields = useDeviceFilterFields();\n<FilterBar state={s} fields={fields} />')).toEqual([]);
+  });
+
+  it('takes a bar with no fields at all: that list is only searched', () => {
+    expect(uncheckedBarFields('const NO_FIELDS: FilterFieldDefinition[] = [];\n<FilterBar state={s} fields={NO_FIELDS} />')).toEqual([]);
+    expect(uncheckedBarFields('const NO_FIELDS: FilterFieldDefinition[] = [{ key: "x", label: "x" }];\n<FilterBar state={s} fields={NO_FIELDS} />')).toHaveLength(1);
   });
 
   it('a listed factory that names a field without a label is found', () => {

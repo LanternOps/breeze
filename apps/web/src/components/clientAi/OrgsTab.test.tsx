@@ -171,12 +171,38 @@ describe('OrgsTab', () => {
       expect(within(await tableRow('Active Org')).getByRole('link', { name: 'Active Org' })).toHaveAttribute('href', `/organizations/${ORG_C}`);
     });
 
-    it('does not offer what organizations:write is asked for to who may only read', async () => {
+    it('to who may only read, it shows the consent link and the deployment, and offers nothing that changes an organization', async () => {
       mockApi();
+      const answer = fetchMock.getMockImplementation()!;
+      fetchMock.mockImplementation(async (input, init) => (
+        String(input) === `/client-ai/admin/orgs/${ORG_B}/consent-url` ? makeJsonResponse({ url: 'https://consent.example/b' }) : answer(input, init)
+      ));
       signIn('organizations:read');
       render(<OrgsTab onOpenPolicy={onOpenPolicy} />);
       expect(rowOffers(await tableRow('Unprovisioned Org'))).toEqual(['Policy']);
-      expect(rowOffers(await tableRow('Active Org'))).toEqual(['Policy']);
+      expect(rowOffers(await tableRow('Active Org'))).toEqual(['Manage', 'Policy']);
+      fireEvent.click(rowAction(await tableRow('Pending Org'), 'Manage'));
+      expect(await screen.findByTestId('ai-office-consent-url')).toHaveTextContent('https://consent.example/b');
+      fireEvent.click(screen.getByTestId('ai-office-wizard-consent-done'));
+      expect(await screen.findByTestId('ai-office-wizard-step-4')).toBeInTheDocument();
+      fireEvent.click(screen.getByTestId('ai-office-wizard-done'));
+      fireEvent.click(rowAction(await tableRow('Active Org'), 'Manage'));
+      expect(await screen.findByTestId('ai-office-wizard-step-4')).toBeInTheDocument();
+    });
+
+    it('says that the result of Unmap is not known when no answer came, and reads the list again', async () => {
+      mockApi();
+      const answer = fetchMock.getMockImplementation()!;
+      fetchMock.mockImplementation(async (input, init) => {
+        if (init?.method === 'DELETE') throw new TypeError('connection lost');
+        return answer(input, init);
+      });
+      render(<OrgsTab onOpenPolicy={onOpenPolicy} />);
+      fireEvent.click(rowAction(await tableRow('Active Org'), 'Unmap'));
+      fireEvent.click(await screen.findByTestId('ai-office-unmap-confirm'));
+      await waitFor(() => expect(fetchMock.mock.calls.filter(([url]) => String(url) === '/client-ai/admin/orgs')).toHaveLength(2));
+      expect(showToast.mock.calls.map(([toast]) => toast.type)).toEqual(['warning']);
+      await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
     });
 
     it('sorts the costs as amounts and searches the names, and keeps both beside the tab in the address', async () => {

@@ -114,3 +114,24 @@ it('the editor of an active contract stays open when the list behind "Under agre
   act(() => { window.dispatchEvent(new HashChangeEvent('hashchange')); });
   expect(screen.getByTestId('contract-editor')).toBeInTheDocument();
 });
+
+it('shows a request that was just sent, whatever was searched for among the signed ones', async () => {
+  show('active');
+  window.location.hash = '#agreements.q=nothing-like-it';
+  render(<ContractWorkspace contractId="ct-1" />);
+  await screen.findByTestId('contract-documents-state-no-match');
+  fireEvent.click(screen.getByTestId('contract-send-agreement-open'));
+  fireEvent.click(await screen.findByTestId('stub-sent'));
+  expect((await screen.findAllByTestId('agreement-request-row'))[0]).toHaveTextContent('MSA');
+  expect(window.location.hash).not.toContain('agreements.q');
+});
+
+it('leaves the signed view for another one, also while the address ends in its anchor and holds a search', async () => {
+  show('active');
+  window.location.hash = '#signed-agreements&agreements.q=msa';
+  render(<ContractWorkspace contractId="ct-1" />);
+  await screen.findAllByTestId('contract-document-row');
+  fireEvent.click(screen.getByTestId('agreements-status-pending'));
+  expect((await screen.findAllByTestId('agreement-request-row'))[0]).toHaveTextContent('MSA');
+  expect(screen.getByTestId('agreements-status-pending')).toHaveAttribute('aria-pressed', 'true');
+});

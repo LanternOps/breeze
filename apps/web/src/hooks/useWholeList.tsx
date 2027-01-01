@@ -65,6 +65,7 @@ export function useWholeList<Row>(key: string, load: (signal: AbortSignal) => Pr
     }
   }, [reload, show]);
 
+  const isBusy = useCallback((id: string) => busy.has(id), [busy]);
   const rows = (data ?? nothing) as Row[];
   return {
     read,
@@ -80,6 +81,6 @@ export function useWholeList<Row>(key: string, load: (signal: AbortSignal) => Pr
       />
     ) : null,
     once,
-    isBusy: (id) => busy.has(id),
+    isBusy,
   };
 }

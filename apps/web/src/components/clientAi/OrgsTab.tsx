@@ -22,6 +22,9 @@ import { showToast } from "../shared/Toast";
 import { Dialog } from "../shared/Dialog";
 import { ConfirmDialog } from "../shared/ConfirmDialog";
 import { runAction, handleActionError } from "@/lib/runAction";
+import { reportActionError } from "@/lib/reportActionError";
+import { isUnknownOutcome, requireApiAnswer } from "@/lib/unknownOutcome";
+import { usePermissions } from "@/lib/permissions";
 import { navigateTo } from "@/lib/navigation";
 import { formatCurrency, formatNumber } from "@/lib/i18n/format";
 import { Trans, useTranslation } from "react-i18next";
@@ -82,6 +85,7 @@ export default function OrgsTab({ onOpenPolicy }: OrgsTabProps) {
   const [wizardOrgId, setWizardOrgId] = useState<string | null>(null);
   const [unmapOrg, setUnmapOrg] = useState<OrgStatusRow | null>(null);
   const [unmapping, setUnmapping] = useState(false);
+  const canWrite = usePermissions().can("organizations", "write");
 
   const list = useWholeList<OrgStatusRow>("/client-ai/admin/orgs", async () => {
     const res = await fetchWithAuth("/client-ai/admin/orgs");
@@ -105,13 +109,17 @@ export default function OrgsTab({ onOpenPolicy }: OrgsTabProps) {
         successMessage: t("orgsTab.messages.mappingRemoved", {
           orgName: org.orgName,
         }),
+        suppressErrorToast: isUnknownOutcome,
+        parseSuccess: requireApiAnswer,
         onUnauthorized: () => void navigateTo("/login", { replace: true }),
       });
       setUnmapOrg(null);
       return true;
     } catch (err) {
-      handleActionError(err, t("orgsTab.errors.removeMapping"));
-      return false;
+      // Without an answer the list says whether the mapping is gone.
+      if (!reportActionError(err, t("orgsTab.errors.removeMapping"))) return false;
+      setUnmapOrg(null);
+      return true;
     } finally {
       setUnmapping(false);
     }
@@ -172,13 +180,13 @@ export default function OrgsTab({ onOpenPolicy }: OrgsTabProps) {
       if (row) await act(row);
     },
   });
-  // Every step of the set-up writes (the mapping, then the policy), which the
-  // server asks organizations:write for; the policy opens to who may read it.
+  // The mapping and the enabling ask for organizations:write. Who may only read
+  // opens a mapped one for its consent link and the deployment steps.
   const actions: ObjectAction<OrgStatusRow, never>[] = [
     {
       ...action("wizard", t("orgsTab.setUp"), (row) => setWizardOrgId(row.orgId)),
       rowLabel: (row) => (row.mapped ? t("orgsTab.manage") : t("orgsTab.setUp")),
-      permission: "organizations:write",
+      visibleFor: (row) => canWrite || row.mapped,
       primary: true,
     },
     action("policy", t("orgsTab.policy"), (row) => onOpenPolicy(row.orgId)),
@@ -264,6 +272,7 @@ export default function OrgsTab({ onOpenPolicy }: OrgsTabProps) {
       {wizardRow && (
         <OnboardingWizard
           row={wizardRow}
+          canWrite={canWrite}
           onClose={() => setWizardOrgId(null)}
           onChanged={list.read.reload}
           onOpenPolicy={onOpenPolicy}
@@ -292,7 +301,8 @@ export default function OrgsTab({ onOpenPolicy }: OrgsTabProps) {
 
 type WizardStep = 1 | 2 | 3 | 4;
 
-function initialStep(row: OrgStatusRow): WizardStep {
+function initialStep(row: OrgStatusRow, canWrite: boolean): WizardStep {
+  if (!canWrite) return row.consentStatus === "granted" ? 4 : 2;
   if (!row.mapped) return 1;
   if (row.consentStatus === "pending") return 2;
   if (!row.policyEnabled) return 3;
@@ -307,17 +317,20 @@ interface ConsentInfo {
 
 function OnboardingWizard({
   row,
+  canWrite,
   onClose,
   onChanged,
   onOpenPolicy,
 }: {
   row: OrgStatusRow;
+  /** False: only the steps that read, the consent link and the deployment. */
+  canWrite: boolean;
   onClose: () => void;
   onChanged: () => void;
   onOpenPolicy: (orgId: string) => void;
 }) {
   const { t } = useTranslation("ai");
-  const [step, setStep] = useState<WizardStep>(() => initialStep(row));
+  const [step, setStep] = useState<WizardStep>(() => initialStep(row, canWrite));
   const [tenantId, setTenantId] = useState(
     row.entraTenantId ?? row.suggestedEntraTenantId ?? "",
   );
@@ -418,12 +431,12 @@ function OnboardingWizard({
     }
   };
 
-  const steps: { n: WizardStep; label: string }[] = [
-    { n: 1, label: t("orgsTab.wizard.steps.tenant") },
-    { n: 2, label: t("orgsTab.wizard.steps.consent") },
-    { n: 3, label: t("orgsTab.wizard.steps.enable") },
-    { n: 4, label: t("orgsTab.wizard.steps.deploy") },
-  ];
+  const steps = ([
+    { n: 1, label: t("orgsTab.wizard.steps.tenant"), writes: true },
+    { n: 2, label: t("orgsTab.wizard.steps.consent"), writes: false },
+    { n: 3, label: t("orgsTab.wizard.steps.enable"), writes: true },
+    { n: 4, label: t("orgsTab.wizard.steps.deploy"), writes: false },
+  ] as const).filter((s) => canWrite || !s.writes);
 
   return (
     <>
@@ -453,7 +466,7 @@ function OnboardingWizard({
                     : "bg-muted text-muted-foreground"
               }`}
             >
-              {s.n}. {s.label}
+              {i + 1}. {s.label}
             </span>
           </div>
         ))}
@@ -560,14 +573,14 @@ function OnboardingWizard({
           <div className="flex justify-between gap-2">
             <button
               type="button"
-              onClick={() => setStep(1)}
+              onClick={canWrite ? () => setStep(1) : onClose}
               className="rounded-md border px-3 py-1.5 text-sm hover:bg-muted"
             >
-              {t("common:actions.back")}
+              {canWrite ? t("common:actions.back") : t("common:actions.close")}
             </button>
             <button
               type="button"
-              onClick={() => setStep(3)}
+              onClick={() => setStep(canWrite ? 3 : 4)}
               className="rounded-md bg-primary px-3 py-1.5 text-sm text-primary-foreground"
               data-testid="ai-office-wizard-consent-done"
             >

@@ -24,7 +24,7 @@ import {
 import ArchiveTemplateDialog from './ArchiveTemplateDialog';
 import { useAuthStore } from '../../stores/auth';
 import { usePermissions } from '@/lib/permissions';
-import { useHashParam } from '@/lib/useHashParam';
+import { setHashParams, useHashParam } from '@/lib/useHashParam';
 import { useWholeList } from '@/hooks/useWholeList';
 import { OrgName } from '../scripts/ScriptScope';
 import { useDiscardGuard } from '../settings/useDiscardGuard';
@@ -69,7 +69,7 @@ export default function TemplatesPage({ openCreate = false }: { openCreate?: boo
   // because there an organization must be picked.
   const [orgsStatus, setOrgsStatus] = useState<'loading' | 'ready' | 'error'>('loading');
   const [orgNames, setOrgNames] = useState<Record<string, string>>({});
-  const [archivedParam, setArchivedParam] = useHashParam('archived');
+  const [archivedParam] = useHashParam('archived');
   const includeArchived = archivedParam === '1';
 
   // The template that the archive question names; the request takes its id.
@@ -324,7 +324,6 @@ export default function TemplatesPage({ openCreate = false }: { openCreate?: boo
         defaultColumns={COLUMNS}
         source={{ ...list.source, matches }}
         sortAllowed={(key) => COLUMNS.includes(key)}
-        narrowKey={archivedParam}
         getRowId={(tpl) => tpl.id}
         getRowLabel={(tpl) => tpl.name}
         rowSelection={false}
@@ -343,7 +342,7 @@ export default function TemplatesPage({ openCreate = false }: { openCreate?: boo
                 type="checkbox"
                 className="h-4 w-4 rounded border-border"
                 checked={includeArchived}
-                onChange={(e) => setArchivedParam(e.target.checked ? '1' : '')}
+                onChange={(e) => setHashParams({ archived: e.target.checked ? '1' : '', page: '' })}
                 data-testid="contract-templates-include-archived"
               />
               {t('contracts.templatesTab.includeArchived')}

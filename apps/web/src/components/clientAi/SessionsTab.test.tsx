@@ -578,5 +578,40 @@ describe('SessionsTab', () => {
       fireEvent.click(retry);
       expect(await row()).toBeInTheDocument();
     });
+
+    it('Back to page 2 from a filtered list shows page 2 again', async () => {
+      window.history.replaceState(null, '', '/ai-for-office#sessions&sessions.page=2');
+      mockPages();
+      render(<SessionsTab />);
+      await row('Session 51');
+      window.history.pushState(null, '', '/ai-for-office#sessions&sessions.flagged=1');
+      act(() => { window.dispatchEvent(new HashChangeEvent('hashchange')); });
+      await row('Session 1');
+      act(() => window.history.back());
+      expect(await row('Session 51')).toBeInTheDocument();
+      expect(window.location.hash).toContain('sessions.page=2');
+    });
+
+    it('reads the list again after a flag that was set before the list was there', async () => {
+      mockPages();
+      const answer = fetchMock.getMockImplementation()!;
+      let release = () => {};
+      let first = true;
+      fetchMock.mockImplementation(async (input, init) => {
+        if (String(input).startsWith('/client-ai/admin/sessions?') && first) {
+          first = false;
+          await new Promise<void>((resolve) => { release = resolve; });
+        }
+        return answer(input, init);
+      });
+      window.history.replaceState(null, '', `/ai-for-office#sessions/${SESSION_ID}`);
+      render(<SessionsTab />);
+      fireEvent.click(await screen.findByTestId('ai-office-session-flag'));
+      fireEvent.click(screen.getByTestId('ai-office-flag-confirm'));
+      await waitFor(() => expect(showToast).toHaveBeenCalled());
+      expect(reads('sessions')).toHaveLength(1);
+      await act(async () => { release(); });
+      await waitFor(() => expect(reads('sessions')).toHaveLength(2));
+    });
   });
 });

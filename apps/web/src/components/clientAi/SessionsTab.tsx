@@ -19,7 +19,7 @@ import { parseDateOnly } from "@/lib/dateOnly";
 import { endOfLocalDayIso } from "@/lib/localDate";
 import { usePermissions } from "@/lib/permissions";
 import { pushUrl, replaceUrl } from "@/lib/replaceUrl";
-import { useHashParam } from "@/lib/useHashParam";
+import { setHashParams, useHashParam } from "@/lib/useHashParam";
 import { useHashState } from "@/lib/useHashState";
 import { formatCurrency, formatNumber } from "@/lib/i18n/format";
 import { useClientAiOrgs, useHeaderOrgFilter, useOrgFilterOptions } from "./useHeaderOrgFilter";
@@ -189,9 +189,9 @@ export default function SessionsTab() {
   // A person of the organization before is no filter for this one.
   const [userPick, setUserPick] = useState({ orgId: "", userId: "" });
   const userFilter = userPick.orgId === orgFilter ? userPick.userId : "";
-  const [fromDate, setFromDate] = useHashParam("sessions.from");
-  const [toDate, setToDate] = useHashParam("sessions.to");
-  const [flagged, setFlagged] = useHashParam("sessions.flagged");
+  const [fromDate] = useHashParam("sessions.from");
+  const [toDate] = useHashParam("sessions.to");
+  const [flagged] = useHashParam("sessions.flagged");
   const flaggedOnly = flagged === "1";
   const [refreshToken, setRefreshToken] = useState(0);
   // The open session is the one the address names (`#sessions/<id>`).
@@ -223,7 +223,7 @@ export default function SessionsTab() {
     const paging = new URLSearchParams({ limit: String(pageSize), offset: String((page - 1) * pageSize) });
     return filterQuery ? `${paging.toString()}&${filterQuery}` : paging.toString();
   }, [filterQuery]);
-  const load = useCallback(async (query: string, signal: AbortSignal) => {
+  const readSessions = useCallback(async (query: string, signal: AbortSignal) => {
     const res = await fetchWithAuth(`/client-ai/admin/sessions?${query}`, {
       signal,
       skipOrgIdInjection: !orgFilter,
@@ -232,6 +232,27 @@ export default function SessionsTab() {
     const body = await readBody<{ data?: SessionListRow[]; pagination?: { total: number } }>(res);
     return { rows: body.data ?? [], total: body.pagination?.total ?? 0 };
   }, [orgFilter]);
+  // The list passes over a request to read again while it is reading, so that
+  // one is made when the answer is there.
+  const reading = useRef(0);
+  const readOnceMore = useRef(false);
+  const readAgain = () => {
+    if (reading.current > 0) readOnceMore.current = true;
+    else setRefreshToken((n) => n + 1);
+  };
+  const load = useCallback(async (query: string, signal: AbortSignal) => {
+    reading.current += 1;
+    try {
+      return await readSessions(query, signal);
+    } finally {
+      reading.current -= 1;
+      if (reading.current === 0 && readOnceMore.current) {
+        readOnceMore.current = false;
+        // After the list has taken this answer.
+        setTimeout(() => setRefreshToken((n) => n + 1), 0);
+      }
+    }
+  }, [readSessions]);
 
   // Only the open session's answer is shown: a late one belongs to the session before.
   const detailSeq = useRef(0);
@@ -297,7 +318,7 @@ export default function SessionsTab() {
         closeFlag();
         void loadDetail(detailId);
       }
-      setRefreshToken((n) => n + 1);
+      readAgain();
     } catch (err) {
       handleActionError(err, t("sessionsTab.errors.flag"));
     } finally {
@@ -322,7 +343,7 @@ export default function SessionsTab() {
         setUnflagOpen(false);
         void loadDetail(detailId);
       }
-      setRefreshToken((n) => n + 1);
+      readAgain();
     } catch (err) {
       handleActionError(err, t("sessionsTab.errors.unflag"));
     } finally {
@@ -399,7 +420,10 @@ export default function SessionsTab() {
           {t("common:labels.user")}
           <select
             value={userFilter}
-            onChange={(e) => setUserPick({ orgId: orgFilter, userId: e.target.value })}
+            onChange={(e) => {
+              setUserPick({ orgId: orgFilter, userId: e.target.value });
+              setHashParams({ "sessions.page": "" });
+            }}
             disabled={!orgFilter}
             className="mt-0.5 block rounded-md border bg-background px-2 py-1.5 text-sm disabled:opacity-50"
             data-testid="ai-office-sessions-user"
@@ -417,7 +441,7 @@ export default function SessionsTab() {
           <input
             type="date"
             value={fromDate}
-            onChange={(e) => setFromDate(e.target.value)}
+            onChange={(e) => setHashParams({ "sessions.from": e.target.value, "sessions.page": "" })}
             className="mt-0.5 block rounded-md border bg-background px-2 py-1.5 text-sm"
             data-testid="ai-office-sessions-from"
           />
@@ -427,7 +451,7 @@ export default function SessionsTab() {
           <input
             type="date"
             value={toDate}
-            onChange={(e) => setToDate(e.target.value)}
+            onChange={(e) => setHashParams({ "sessions.to": e.target.value, "sessions.page": "" })}
             className="mt-0.5 block rounded-md border bg-background px-2 py-1.5 text-sm"
             data-testid="ai-office-sessions-to"
           />
@@ -436,7 +460,7 @@ export default function SessionsTab() {
           <input
             type="checkbox"
             checked={flaggedOnly}
-            onChange={(e) => setFlagged(e.target.checked ? "1" : "")}
+            onChange={(e) => setHashParams({ "sessions.flagged": e.target.checked ? "1" : "", "sessions.page": "" })}
             className="rounded border-border"
             data-testid="ai-office-sessions-flagged"
           />
@@ -470,9 +494,9 @@ export default function SessionsTab() {
         columns={columns}
         defaultColumns={COLUMNS}
         source={{ kind: "server", toServerQuery, load }}
-        // Nothing of the organization before stays on screen; another filter starts at page 1.
+        // Another organization starts at page 1, and nothing of the one before stays on screen.
+        // The filters go to page 1 where they are changed: an address that is read keeps its page.
         sourceKey={orgFilter}
-        narrowKey={filterQuery}
         refreshToken={refreshToken}
         pageSizes={PAGE_SIZES}
         getRowId={(s) => s.id}

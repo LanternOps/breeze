@@ -1,4 +1,4 @@
-import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import TemplatesTab from './TemplatesTab';
@@ -389,6 +389,46 @@ describe('TemplatesTab', () => {
       fireEvent.click(await screen.findByTestId('ai-office-template-delete-confirm'));
       expect(await screen.findByTestId('ai-office-templates-stale')).toHaveTextContent('could not be refreshed');
       expect(await tableRow(ORG_ROW.name)).toBeInTheDocument();
+    });
+
+    it('a template that was just saved is not opened again with its old text', async () => {
+      mockApi();
+      const answer = fetchMock.getMockImplementation()!;
+      render(<TemplatesTab />);
+      fireEvent.click(within(await tableRow(PARTNER_ROW.name)).getByRole('button', { name: PARTNER_ROW.name }));
+      fireEvent.change(await screen.findByTestId('ai-office-template-name'), { target: { value: 'Renamed' } });
+      let release = () => {};
+      fetchMock.mockImplementation(async (input, init) => {
+        if (String(input) === '/client-ai/admin/templates' && !init?.method) {
+          await new Promise<void>((resolve) => { release = resolve; });
+          return makeJsonResponse({ data: [{ ...PARTNER_ROW, name: 'Renamed' }, ORG_ROW] });
+        }
+        return answer(input, init);
+      });
+      fireEvent.click(screen.getByTestId('ai-office-template-save'));
+      await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+      const old = await tableRow(PARTNER_ROW.name);
+      fireEvent.click(within(old).getByRole('button', { name: PARTNER_ROW.name }));
+      fireEvent.click(rowAction(old, 'Edit'));
+      expect(screen.queryByRole('dialog')).toBeNull();
+      await act(async () => { release(); });
+      fireEvent.click(within(await tableRow('Renamed')).getByRole('button', { name: 'Renamed' }));
+      expect(await screen.findByTestId('ai-office-template-name')).toHaveValue('Renamed');
+    });
+
+    it('says that the result of a deletion is not known when no answer came, and reads the list again', async () => {
+      mockApi();
+      const answer = fetchMock.getMockImplementation()!;
+      fetchMock.mockImplementation(async (input, init) => {
+        if (init?.method === 'DELETE') throw new TypeError('connection lost');
+        return answer(input, init);
+      });
+      render(<TemplatesTab />);
+      fireEvent.click(rowAction(await tableRow(PARTNER_ROW.name), 'Delete'));
+      fireEvent.click(await screen.findByTestId('ai-office-template-delete-confirm'));
+      await waitFor(() => expect(fetchMock.mock.calls.filter(([url, init]) => String(url) === '/client-ai/admin/templates' && !init?.method)).toHaveLength(2));
+      expect(showToast.mock.calls.map(([toast]) => toast.type)).toEqual(['warning']);
+      await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
     });
   });
 });

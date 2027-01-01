@@ -287,7 +287,6 @@ export default function SignedAgreementsList({ unlinkedOnly, lockedOrgId, locked
         source={{ ...list.source, matches }}
         sortAllowed={(key) => COLUMNS.includes(key)}
         pageSizes={lockedContractId ? EMBEDDED_PAGE_SIZES : undefined}
-        narrowKey={String(unlinkedOnly)}
         getRowId={(doc) => doc.id}
         getRowLabel={templateLabel}
         rowSelection={false}
