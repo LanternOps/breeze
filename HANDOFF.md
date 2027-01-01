@@ -23,7 +23,7 @@ None of these was already fixed on the base branch.
 ## What changed
 
 - `useDeviceQuestion.tsx` (new) holds the one question for all five risky actions, on the shared `ConfirmDialog`. It keeps the object it was opened for and stays open until the list has been read again. A refusal shows the device's own reason in the question and in one toast. An outcome that nobody knows closes it, so that one more press cannot do the action twice.
-- If the PID of the question now belongs to a process with another name, nothing is sent.
+- Just before a process is ended, the page asks the device which process has this PID. If it is gone or has another name, nothing is sent and the page says that it had already ended. If the device cannot answer, nothing is sent either and the question stays. Between that read and the command there stays a short time in which the PID can still change hands.
 - Every success gives one toast.
 - After an action the focus goes on from the row's name, or from the search if the row is gone.
 - An older answer for processes, services or tasks never replaces a newer one.
@@ -104,7 +104,7 @@ Remote tools: ask before a risky action, keep the terminal, and serve the keyboa
 ```markdown
 ## Summary
 
-- Killing a process, stopping or restarting a service, and running or disabling a scheduled task ask first. The question names the target and the device, closes once the list shows the result, and shows the device's reason if it refuses. Starting a service and enabling a task run at once. Every success says so.
+- Killing a process, stopping or restarting a service, and running or disabling a scheduled task ask first. The question names the target and the device, closes once the list was read again, and shows the device's reason if it refuses. Starting a service and enabling a task run at once. Every success says so.
 - A terminal stays open while you use another tab, with one connection and a dot on its tab. Leaving the page ends the session.
 - Processes, services, tasks and registry work with the keyboard: sortable headers, a button per row, and a focus that stays in the list after an action. The registry and tasks panes stand one below the other on a phone, and row actions stay in view below 1280 px.
 
@@ -112,7 +112,7 @@ Remote tools: ask before a risky action, keep the terminal, and serve the keyboa
 
 Refs #14905
 
-Shipped here: W5, W12, and W25 for processes, services, tasks and registry. Not here: the folder rows of the File Browser (W25).
+Shipped here: W5, W12, and W25 for processes, services, tasks and registry.
 
 ## Merge Danger
 
@@ -131,7 +131,7 @@ Shipped here: W5, W12, and W25 for processes, services, tasks and registry. Not 
 
 ## Testing
 
-- [x] Existing tests pass: 426 web test files, 8329 tests (remote, shared, i18n, locales, and every test that reads source from disk); `astro check` 0 errors
+- [x] Existing tests pass: 268 web test files, 6020 tests (remote, and every test that reads source from disk); `astro check` 0 errors
 - [x] Added new tests: questions, terminal (connections counted), keyboard. Seen red first.
 - [x] Manual testing: `astro dev` in Chromium with a stubbed API and socket at 390, 1024 and 1280 px
 
@@ -151,3 +151,49 @@ Review run: in-session reviewer subagent
 
 https://claude.ai/code/session_013fj5Mj3ZPYc3tcMeSP8sbx
 ```
+
+## Round 2
+
+Work branch: `fix/remote-tools-ask-and-stay`, no other branch merged in, no PR opened. This section replaces what the text above says where they differ. The check table above is that of round 1.
+
+| # | point | result |
+|---|---|---|
+| 1 | A terminal started that nobody opened | fixed: it counts as opened only after the address was read |
+| 2 | The name of a process was compared only with the list in the browser | fixed: the page reads this one process from the device just before the command |
+| 3 | A question could name "Loading device..." | fixed: processes, services and tasks get the name only once the device was read, else the question says "this device" |
+| 4 | Keys could go to a hidden terminal | fixed: it gives the focus away when it is hidden |
+
+**1, tests.** With `initialTab="terminal"`: `#processes` never builds a terminal nor opens a connection; no address and `#terminal` do.
+
+**2, in detail.**
+- Gone, or another name: nothing is sent, the toast says that the process had already ended, and the list is read again.
+- The read fails, or names no process: nothing is sent, the question stays and says that the process could not be checked. A second try is possible.
+- An expired session goes to the sign-in, as before.
+- The time between the read and the command stays. Closing it needs the command itself to carry the expected name or start time and the agent to compare it, which is not web work.
+- Each kill now costs one more request to the device, so the question stays open a little longer.
+- The test "never ends another process that has the same number by now" promised too much. It is replaced by the group "reads the process from the device just before it sends the command".
+
+**3, also visible.** Without a device name the heading of the process list has no name line, and the services line says "on this device". Before, a failed read showed the placeholder there too.
+
+Docs: the sentence about ending a process in `system-tools.mdx` follows.
+
+### Corrected sentences of the pull request text
+
+Both are already corrected in the block "Pull request text" above.
+
+- "The question names the target and the device, closes once the list was read again, and shows the device's reason if it refuses."
+- The part that begins with "Not here" is removed. "Linked Issues" now reads: `Refs #14905`, then "Shipped here: W5, W12, and W25 for processes, services, tasks and registry."
+
+W25 itself stays **open**: the folder rows in `FileManager.tsx`.
+
+### Checks of round 2, on the final code
+
+| check | result |
+|---|---|
+| Seen red first | 16 tests: 8 for the check of a process, 1 for the expired session, 5 for "this device", 1 for the address, 1 for the focus. The cases "no address" and "`#terminal`" already held. |
+| `src/components/remote` and the 206 web test files that read source from disk | 268 of 268 files, 6020 tests passed, 1 todo |
+| `npx astro check` | 0 errors |
+| `pnpm pre-pr` | complete: 68 passed, 0 failed, 0 skipped |
+| Browser, `astro dev` with a stubbed API and socket, 390, 1024 and 1280 px | terminal address, Processes, reload: no second session and no second connection. With Back and Forward the terminal has the focus only while it is shown. |
+
+No second review was run. Not verified, as before: a real device or agent, a screen reader, the translations by native speakers, Playwright E2E.
