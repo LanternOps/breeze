@@ -885,21 +885,12 @@
     },
     "filters": {
       "allSites": "Alle Standorte",
-      "allStates": "Alle Drucker",
-      "search": "Drucker suchen",
       "clear": "Filter zurücksetzen",
-      "site": "Nach Standort filtern",
-      "state": "Nach Zustand filtern"
+      "site": "Nach Standort filtern"
     },
     "columns": {
       "printer": "Drucker",
-      "organization": "Organisation",
-      "site": "Standort",
-      "supplies": "Verbrauchsmaterial",
-      "lowest": "Niedrigster Stand",
-      "runsOut": "Leer in",
-      "pages30d": "Seiten, 30 Tage",
-      "lastReading": "Letzte Messung"
+      "site": "Standort"
     },
     "state": {
       "notMonitored": "Nicht überwacht",

@@ -158,6 +158,9 @@ describe('withHeldChoices', () => {
   });
 });
 
+const NOT_HERE = 'This list cannot be filtered by that.';
+const TOO_LARGE = 'This filter has too many conditions or is nested too deeply';
+
 describe('networkAssetFilterSupports', () => {
   const supports = networkAssetFilterSupports('api');
   const unsupported = (group: FilterConditionGroup) => {
@@ -178,9 +181,9 @@ describe('networkAssetFilterSupports', () => {
         where('site', 'in', []),
       )),
     ).toEqual([
-      { path: [0], reason: 'Filter cannot be read' },
+      { path: [0], reason: NOT_HERE },
       { path: [2, 0], reason: '"10.0.0.0/99": not a valid CIDR range or IP address' },
-      { path: [2, 1], reason: 'Filter cannot be read' },
+      { path: [2, 1], reason: NOT_HERE },
       { path: [3], reason: 'This condition has no value' },
     ]);
   });
@@ -193,13 +196,21 @@ describe('networkAssetFilterSupports', () => {
   it('refuses a filter that is larger than the API reads', () => {
     const many = (n: number) => and(...Array.from({ length: n }, () => where('manufacturer', 'contains', 'a')));
     expect(supports(many(MAX_LIST_FILTER_CONDITIONS))).toEqual({ ok: true });
-    expect(unsupported(many(MAX_LIST_FILTER_CONDITIONS + 1))).toEqual([{ path: [MAX_LIST_FILTER_CONDITIONS], reason: 'Filter cannot be read' }]);
+    expect(unsupported(many(MAX_LIST_FILTER_CONDITIONS + 1))).toEqual([{ path: [MAX_LIST_FILTER_CONDITIONS], reason: TOO_LARGE }]);
     const leaf = where('type', 'equals', 'nas');
-    expect(unsupported(and(or(and(or(leaf)))))).toEqual([{ path: [0, 0, 0], reason: 'Filter cannot be read' }]);
-    expect(unsupported(and(where('type', 'in', Array(501).fill('nas'))))).toEqual([{ path: [0], reason: 'Filter cannot be read' }]);
+    expect(unsupported(and(or(and(or(leaf)))))).toEqual([{ path: [0, 0, 0], reason: TOO_LARGE }]);
+    expect(unsupported(and(where('type', 'in', Array(501).fill('nas'))))).toEqual([{ path: [0], reason: TOO_LARGE }]);
+    // 300 ids are few enough by number, but longer than the 8,000 characters of the parameter.
+    expect(supports(and(where('site', 'in', Array(100).fill(SITE))))).toEqual({ ok: true });
+    expect(unsupported(and(where('site', 'in', Array(300).fill(SITE))))).toEqual([{ path: [], reason: TOO_LARGE }]);
+  });
+
+  it.each(['api', 'printers'] as const)('refuses an empty group inside the filter, not an empty filter (%s)', (side) => {
+    expect(networkAssetFilterSupports(side)(and())).toEqual({ ok: true });
+    expect(networkAssetFilterSupports(side)(and(or()))).toEqual({ ok: false, unsupported: [{ path: [0], reason: 'Filter cannot be read' }] });
   });
 
   it('a network with an operator it does not take is not called a bad range', () => {
-    expect(unsupported(and(where('network', 'notEquals', '10.0.0.0/24')))).toEqual([{ path: [0], reason: 'Filter cannot be read' }]);
+    expect(unsupported(and(where('network', 'notEquals', '10.0.0.0/24')))).toEqual([{ path: [0], reason: NOT_HERE }]);
   });
 });

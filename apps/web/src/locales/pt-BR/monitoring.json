@@ -885,21 +885,12 @@
     },
     "filters": {
       "allSites": "Todos os locais",
-      "allStates": "Todas as impressoras",
-      "search": "Pesquisar impressoras",
       "clear": "Limpar filtros",
-      "site": "Filtrar por local",
-      "state": "Filtrar por estado"
+      "site": "Filtrar por local"
     },
     "columns": {
       "printer": "Impressora",
-      "organization": "Organização",
-      "site": "Local",
-      "supplies": "Suprimentos",
-      "lowest": "Mais baixo",
-      "runsOut": "Acaba em",
-      "pages30d": "Páginas, 30 dias",
-      "lastReading": "Última leitura"
+      "site": "Local"
     },
     "state": {
       "notMonitored": "Não monitorada",

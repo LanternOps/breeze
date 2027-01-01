@@ -2,10 +2,11 @@ import { fireEvent, render, screen, waitFor, within } from '@testing-library/rea
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import DiscoveryPage from './DiscoveryPage';
+import { assetSummary } from './discoveryAssetFixtures';
 import { fetchWithAuth } from '../../stores/auth';
 import '@/lib/i18n';
 
-vi.mock('../../stores/auth', () => ({ fetchWithAuth: vi.fn(), registerOrgIdProvider: vi.fn() }));
+vi.mock('../../stores/auth', async (importOriginal) => ({ ...(await importOriginal<typeof import('../../stores/auth')>()), fetchWithAuth: vi.fn() }));
 
 const SITE_1 = '11111111-1111-4111-8111-111111111111';
 const SITE_2 = '22222222-2222-4222-8222-222222222222';
@@ -37,6 +38,7 @@ beforeEach(() => {
     if (path === '/discovery/profiles') return res({ data: profiles });
     if (path === `/orgs/sites/${SITE_1}`) return res({ id: SITE_1, name: 'HQ', orgId: 'org-1' });
     if (path === `/orgs/sites/${SITE_2}`) return res({ id: SITE_2, name: 'Branch', orgId: 'org-1' });
+    if (path.startsWith('/network/assets/summary')) return res({ data: assetSummary() });
     return res({ data: [] });
   });
 });
@@ -72,17 +74,20 @@ describe('DiscoveryPage: what the profile list says', () => {
     expect(table().getByText('Daily at 06:30 (Mars/Olympus)')).toBeInTheDocument();
   });
 
-  it.each(['assets', 'jobs'])('says on %s that the name of a profile is loading, then that it is not available', async (tab) => {
+  it.each([
+    ['assets', () => screen.getByTestId('network-assets-filter')],
+    ['jobs', () => document.body],
+  ])('says on %s that the name of a profile is loading, then that it is not available', async (tab, place) => {
     const route = vi.mocked(fetchWithAuth).getMockImplementation()!;
     let answer: (response: Response) => void = () => {};
     vi.mocked(fetchWithAuth).mockImplementation((url, init) =>
       (String(url) === '/discovery/profiles' ? new Promise((resolve) => { answer = resolve; }) : route(url, init)));
-    window.history.replaceState(null, '', `/discovery#${tab}&${tab}.profile=p-9`);
+    window.history.replaceState(null, '', `/discovery#${tab}&${tab}.profile=${SITE_2}`);
     render(<DiscoveryPage />);
-    expect((await screen.findAllByText('Loading…')).length).toBeGreaterThan(0);
-    expect(screen.queryByText('Unknown profile')).not.toBeInTheDocument();
+    await waitFor(() => expect(place()).toHaveTextContent('Loading…'));
+    expect(place()).not.toHaveTextContent('Unknown profile');
     answer(new Response('{}', { status: 500 }));
-    expect(await screen.findByText('Profile name not available')).toBeInTheDocument();
+    await waitFor(() => expect(place()).toHaveTextContent('Profile name not available'));
   });
 
   it('opens on one profile, says so, and shows all again', async () => {

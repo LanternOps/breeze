@@ -13,6 +13,7 @@ import { ListPager } from './ListPager';
 import { ListStates, useDelayedFlag, type ListStateOverrides, type ListViewState } from './ListStates';
 import { ListTable, resolveColumns } from './ListTable';
 import { SelectPageBox, SelectRowBox } from './SelectBoxes';
+import ReadFailed from '../ReadFailed';
 import { StateRegion } from '../states/StateRegion';
 import type { LegacyFilterKeys } from '../filter/legacyFilterKeys';
 import { ownConditions } from '../filter/filterGroup';
@@ -827,6 +828,18 @@ export function ObjectList<Row, Q = unknown>(props: ObjectListProps<Row, Q>) {
       )}
 
       <StateRegion label={label}>
+        {data.stale && !view && (
+          <div className="mb-3">
+            <ReadFailed
+              variant="warning"
+              message={t('stateParts.error.refreshFailed')}
+              onRetry={data.stale.retry}
+              retrying={data.stale.retrying}
+              testId={`${testId}-stale`}
+              retryTestId={`${testId}-stale-retry`}
+            />
+          </div>
+        )}
         {view ? (
           <ListStates
             state={view}

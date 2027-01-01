@@ -885,21 +885,12 @@
     },
     "filters": {
       "allSites": "Tous les emplacements",
-      "allStates": "Toutes les imprimantes",
-      "search": "Rechercher des imprimantes",
       "clear": "Effacer les filtres",
-      "site": "Filtrer par emplacement",
-      "state": "Filtrer par état"
+      "site": "Filtrer par emplacement"
     },
     "columns": {
       "printer": "Imprimante",
-      "organization": "Organisation",
-      "site": "Emplacement",
-      "supplies": "Consommables",
-      "lowest": "Plus bas",
-      "runsOut": "Épuisement",
-      "pages30d": "Pages, 30 jours",
-      "lastReading": "Dernier relevé"
+      "site": "Emplacement"
     },
     "state": {
       "notMonitored": "Non surveillée",

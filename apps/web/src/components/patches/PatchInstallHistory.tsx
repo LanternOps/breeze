@@ -85,15 +85,18 @@ export default function PatchInstallHistory({ deviceId }: PatchInstallHistoryPro
   const [refreshToken, setRefreshToken] = useState(0);
   // A refresh that is refused is read again as another set of rows, which takes the old ones away.
   const [refusals, setRefusals] = useState(0);
-  const refreshing = useRef(false);
+  // What the rows on screen were read with. The same read again is a refresh: by the button, the poll or the list's own Retry.
+  const shownRead = useRef<string | null>(null);
 
   const load = useCallback(async (query: HistoryQuery, signal: AbortSignal): Promise<Page<PatchHistoryEntry>> => {
-    const isRefresh = refreshing.current;
-    refreshing.current = false;
+    const read = JSON.stringify([deviceId, query]);
+    const isRefresh = shownRead.current === read;
+    if (!isRefresh) shownRead.current = null;
     setReading(true);
     try {
       const page = await readHistoryPage(deviceId, query, signal);
       if (!signal.aborted) {
+        shownRead.current = read;
         setShown({ deviceId, rows: page.rows, changed: page.changed });
         setStale(false);
         setFailed(false);
@@ -104,7 +107,10 @@ export default function PatchInstallHistory({ deviceId }: PatchInstallHistoryPro
         const refused = isRefresh && loadErrorFromThrown(err)?.kind === 'forbidden';
         if (refused) setRefusals((n) => n + 1);
         // A failed refresh leaves the rows on screen; any other failure takes their place.
-        if (!isRefresh || refused) setShown(null);
+        if (!isRefresh || refused) {
+          shownRead.current = null;
+          setShown(null);
+        }
         setFailed(!isRefresh);
         setStale(isRefresh && !refused);
       }
@@ -114,14 +120,7 @@ export default function PatchInstallHistory({ deviceId }: PatchInstallHistoryPro
     }
   }, [deviceId]);
 
-  const reload = useCallback(() => {
-    refreshing.current = true;
-    setRefreshToken((n) => n + 1);
-  }, []);
-  // The list has read the token by now (its effects run first). A refresh it did not send must not mark the next read.
-  useEffect(() => {
-    refreshing.current = false;
-  }, [refreshToken]);
+  const reload = useCallback(() => setRefreshToken((n) => n + 1), []);
 
   const rows = shown?.deviceId === deviceId ? shown.rows : null;
   const [openId, setOpenId] = useHashState<string | null>(null, openIn);
@@ -180,16 +179,6 @@ export default function PatchInstallHistory({ deviceId }: PatchInstallHistoryPro
           </button>
         )}
       </div>
-      {stale && (
-        <ReadFailed
-          variant="warning"
-          message={t('common:stateParts.error.refreshFailed')}
-          onRetry={reload}
-          retrying={reading}
-          testId="patch-history-stale"
-          retryTestId="patch-history-stale-retry"
-        />
-      )}
       {!stale && rows !== null && shown?.changed && (
         <p role="status" data-testid="patch-history-changed" className="text-sm text-warning-ink">{t('patchInstallHistory.changedWhileRead')}</p>
       )}

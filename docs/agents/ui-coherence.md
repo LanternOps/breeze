@@ -434,6 +434,10 @@ baseline and fails only on new ones:
 - no new component that renders its own table of devices (rule 1): every device
   list mounts `DeviceListView` (`apps/web/src/components/devices/list/DeviceListView.tsx`);
   enforced by `no-new-device-tables.test.ts` (and `no-new-fetch-all-devices.test.ts`);
+- no new component that renders its own table of network assets (rule 1): every
+  list of network assets mounts `NetworkAssetListView`
+  (`apps/web/src/components/networkAssets/NetworkAssetListView.tsx`);
+  enforced by `no-new-network-asset-tables.test.ts`;
 - no new local dash for a missing value (rule 15): use `MissingValue`; enforced by
   `no-local-missing-value.test.ts`;
 - every page is in the nav registry or redirects (rule 11).
