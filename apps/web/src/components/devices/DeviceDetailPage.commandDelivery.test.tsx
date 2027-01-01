@@ -191,7 +191,7 @@ describe('DeviceDetailPage single-command toast reads delivery, not device.statu
     });
 
     const success = toasts.find((t) => t.type === 'success');
-    expect(success?.message).toBe('Runs when the device is online');
+    expect(success?.message).toBe('Reboot queued for ws-detail-01. Runs when the device is online');
   });
 
   it('reports an ERROR toast with the reason — never "sent" — when the server cancelled the command before delivery', async () => {
