@@ -6164,6 +6164,15 @@
     "empty": "Aún no hay dispositivos en {{name}}",
     "addDevice": "Agregar dispositivo"
   },
+  "deployToDevice": {
+    "title": "Implementar software en {{hostname}}",
+    "summary": "{{name}} se instalará en {{hostname}}. La implementación comienza de inmediato.",
+    "hidden_one": "{{count}} paquete no se muestra porque no tiene nada que instalar en el sistema operativo de este dispositivo.",
+    "hidden_other": "{{count}} paquetes no se muestran porque no tienen nada que instalar en el sistema operativo de este dispositivo.",
+    "advanced": "Opciones avanzadas",
+    "deploy": "Implementar",
+    "started": "Se creó la implementación de {{name}} en {{hostname}}"
+  },
   "deviceRecord": {
     "object": "dispositivo",
     "hostname": "Nombre de host",

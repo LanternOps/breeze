@@ -6164,6 +6164,15 @@
     "empty": "Noch keine Geräte an {{name}}",
     "addDevice": "Gerät hinzufügen"
   },
+  "deployToDevice": {
+    "title": "Software auf {{hostname}} bereitstellen",
+    "summary": "{{name}} wird auf {{hostname}} installiert. Die Bereitstellung beginnt sofort.",
+    "hidden_one": "{{count}} Paket wird nicht angezeigt, weil es für das Betriebssystem dieses Geräts nichts zu installieren enthält.",
+    "hidden_other": "{{count}} Pakete werden nicht angezeigt, weil sie für das Betriebssystem dieses Geräts nichts zu installieren enthalten.",
+    "advanced": "Erweiterte Optionen",
+    "deploy": "Bereitstellen",
+    "started": "Bereitstellung von {{name}} auf {{hostname}} erstellt"
+  },
   "deviceRecord": {
     "object": "Gerät",
     "hostname": "Hostname",

@@ -25,7 +25,7 @@ For other changes, use the feature made for them:
 
 ### Software deployment wizard (UI)
 
-The only screen that creates deployments is the software deployment wizard. It creates a software install through `POST /software/deployments`, which is a different endpoint from `/deployments`. The wizard has no **Rollout Mode**, **Target Type**, batch, failure-threshold, **Respect Maintenance Windows** or **Retry Settings** fields; those exist only in the `/deployments` API below. Script, patch and configuration-policy rollouts have no screen.
+The software deployment wizard creates a software install through `POST /software/deployments`, which is a different endpoint from `/deployments`. The wizard has no **Rollout Mode**, **Target Type**, batch, failure-threshold, **Respect Maintenance Windows** or **Retry Settings** fields; those exist only in the `/deployments` API below. Script, patch and configuration-policy rollouts have no screen.
 
 <Steps>
 
@@ -44,6 +44,14 @@ The only screen that creates deployments is the software deployment wizard. It c
 </Steps>
 
 Deployments created this way appear on the **Deployments** tab of the same page. Click a number above the list to show the deployments it counts.
+
+### One device, from its own page
+
+**Deploy software** in a device's actions menu, or on one selected device in the device list, opens a small window over the page. It lists the packages that have something to install on the device's operating system and says how many it left out. Pick one and click **Deploy**. The deployment starts at once with the wizard's defaults, and the message that confirms it has a **View deployment** button.
+
+Each package shows the version that will be installed: the latest one, or the newest one that fits the device when the latest does not. For another version, a later start or a reinstall, open **Advanced options**, which is the wizard with this device selected.
+
+With more than one device selected, **Deploy software** opens the wizard.
 
 ---
 

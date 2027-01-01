@@ -673,6 +673,13 @@ describe('preview port: deploy software and compare navigate with the selection'
     await waitFor(() => expect(navigateTo).toHaveBeenCalledWith(`/software#deploy=${[DEV_1, DEV_2, DEV_3].join(',')}`));
   });
 
+  it('deploy-software for one device opens the package picker over the list', async () => {
+    await mount(fleet());
+    await bulk('deploy-software', [alpha()]);
+    expect(await screen.findByTestId('deploy-to-device')).toHaveTextContent('host-alpha');
+    expect(navigateTo).not.toHaveBeenCalled();
+  });
+
   it("handles 'compare': navigates to /devices/compare#ids= without any agent call", async () => {
     await mount(fleet(), { compare: true });
     await bulk('compare', fleet());
