@@ -38,6 +38,7 @@ import AsyncStorage from '@react-native-async-storage/async-storage';
 import { configureStore } from '@reduxjs/toolkit';
 import timeReducer, { pendingWritesChanged, runningTimerAdopted } from '../store/timeSlice';
 import ticketsReducer from '../store/ticketsSlice';
+import { readLocalTimer, writeLocalTimer, type LocalTimer } from '../services/localTimer';
 import { enqueue, readQueue } from '../services/timeEntryQueue';
 import { button, draw, mount, settle, tap, texts, unmount } from '../screens/tickets/miniReact.testkit';
 import { TimerBar } from './TimerBar';
@@ -45,6 +46,15 @@ import { TimerBar } from './TimerBar';
 const server = { id: 'B', ticketId: 'k2', startedAt: '2026-08-30T09:00:00.000Z', description: null };
 const noNetwork = () => new TypeError('Network request failed');
 const closeB = () => enqueue({ kind: 'closeEntry', payload: { id: 'B', endedAt: '2026-08-30T09:40:00.000Z' } });
+const END = '2026-08-30T09:40:00.000Z';
+const createB = () => enqueue({
+  kind: 'create',
+  payload: { ticketId: 'k2', startedAt: '2026-08-30T08:59:50.000Z', endedAt: END, unconfirmedStart: true },
+});
+const unconfirmed = {
+  localId: 'l1', ticketId: 'k2', serverEntryId: null, startedAtWall: '2026-08-30T08:59:50.000Z',
+  startedAtMono: null, monoEpochId: null, startConfirmed: false, description: null,
+} as unknown as LocalTimer;
 const waiting = async () => h.store.dispatch(pendingWritesChanged((await readQueue()).length));
 const later = async (ms: number) => {
   await vi.advanceTimersByTimeAsync(ms);
@@ -142,6 +152,122 @@ describe('TimerBar and what waits on the phone', () => {
     mount(TimerBar);
     await later(1);
     expect(h.store.getState().time.running).toMatchObject({ id: 'B' });
+  });
+
+  describe('after a start without network', () => {
+    it('finds the running timer when the network comes back', async () => {
+      h.connected = false;
+      h.api.getRunningTimer.mockRejectedValue(noNetwork());
+      mount(TimerBar);
+      await later(1);
+      expect(h.store.getState().time.running).toBeNull();
+      h.api.getRunningTimer.mockResolvedValue(server);
+      h.connected = true;
+      draw();
+      await later(1);
+      expect(h.store.getState().time.running).toMatchObject({ id: 'B' });
+    });
+
+    it('asks again when the phone counts as connected all the time', async () => {
+      h.api.getRunningTimer.mockRejectedValue(noNetwork());
+      mount(TimerBar);
+      await later(1);
+      h.api.getRunningTimer.mockResolvedValue(server);
+      await later(5_000);
+      expect(h.store.getState().time.running).toMatchObject({ id: 'B' });
+    });
+
+    it('confirms a start that had timed out', async () => {
+      h.connected = false;
+      h.api.getRunningTimer.mockRejectedValue(noNetwork());
+      await writeLocalTimer(unconfirmed);
+      mount(TimerBar);
+      await later(1);
+      expect(h.store.getState().time.running).toMatchObject({ id: null });
+      h.api.getRunningTimer.mockResolvedValue(server);
+      h.connected = true;
+      draw();
+      await later(1);
+      expect(h.store.getState().time.running).toMatchObject({ id: 'B' });
+      expect(await readLocalTimer()).toMatchObject({ serverEntryId: 'B', startConfirmed: true });
+    });
+  });
+
+  describe('a stopped timer whose start never got an answer', () => {
+    it('waits until the server has said whether it has that timer', async () => {
+      h.api.getRunningTimer.mockRejectedValue(noNetwork());
+      await createB();
+      mount(TimerBar);
+      await later(1);
+      await later(5_000);
+      expect(h.api.createTimeEntry).not.toHaveBeenCalled();
+      expect(await readQueue()).toHaveLength(1);
+      h.api.getRunningTimer.mockResolvedValue(server);
+      await later(15_000);
+      await later(30_000);
+      expect(h.api.createTimeEntry).not.toHaveBeenCalled();
+      expect(h.api.updateTimeEntry).toHaveBeenCalledExactlyOnceWith('B', { endedAt: END });
+      expect(await readQueue()).toEqual([]);
+    });
+
+    it('stays on the phone also when the question is refused', async () => {
+      h.api.getRunningTimer.mockRejectedValue(Object.assign(new Error('gone'), { status: 404 }));
+      await createB();
+      mount(TimerBar);
+      await later(1);
+      await later(5_000);
+      expect(h.api.createTimeEntry).not.toHaveBeenCalled();
+      expect(await readQueue()).toHaveLength(1);
+    });
+
+    it('is sent when the server does not have that timer', async () => {
+      h.api.createTimeEntry.mockResolvedValue({});
+      await createB();
+      mount(TimerBar);
+      await later(1);
+      await later(1);
+      expect(h.api.createTimeEntry).toHaveBeenCalledTimes(1);
+      expect(await readQueue()).toEqual([]);
+    });
+
+    it('is not posted after a lost answer to its end, as long as the week cannot be read', async () => {
+      h.api.getRunningTimer.mockResolvedValue(server);
+      h.api.updateTimeEntry.mockRejectedValue(noNetwork());
+      h.api.getTimesheet.mockRejectedValue(noNetwork());
+      await createB();
+      mount(TimerBar);
+      await later(1);
+      await later(1);
+      expect(h.api.updateTimeEntry).toHaveBeenCalledTimes(1);
+      // It had arrived: the server has no running timer any more.
+      h.api.getRunningTimer.mockResolvedValue(null);
+      await later(5_000);
+      expect(h.api.createTimeEntry).not.toHaveBeenCalled();
+      expect(await readQueue()).toHaveLength(1);
+    });
+
+    it('is not posted, nor shown again, when Stop is tapped during the question', async () => {
+      h.connected = false;
+      h.api.getRunningTimer.mockRejectedValue(noNetwork());
+      await writeLocalTimer(unconfirmed);
+      mount(TimerBar);
+      await later(1);
+      let answer: (timer: unknown) => void = () => undefined;
+      h.api.getRunningTimer.mockReturnValueOnce(new Promise((resolve) => { answer = resolve; }));
+      h.api.getRunningTimer.mockResolvedValue(server);
+      h.api.updateTimeEntry.mockImplementation(async () => { h.api.getRunningTimer.mockResolvedValue(null); });
+      h.connected = true;
+      draw();
+      await later(1);
+      await tap('Stop');
+      answer(server);
+      await later(1);
+      await later(5_000);
+      expect(h.api.createTimeEntry).not.toHaveBeenCalled();
+      expect(h.api.updateTimeEntry).toHaveBeenCalledWith('B', expect.objectContaining({ endedAt: expect.any(String) }));
+      expect(h.store.getState().time.running).toBeNull();
+      expect(await readQueue()).toEqual([]);
+    });
   });
 
   it('removes the typed texts at a deliberate sign-out only', async () => {

@@ -100,11 +100,63 @@ describe('isRunningTimerLong', () => {
   });
 });
 
+describe('when to replay', () => {
+  beforeEach(() => { vi.useFakeTimers(); });
+  afterEach(() => { vi.useRealTimers(); });
+  /** Feeds the reports in order and returns how many sends they caused at once. */
+  const sends = async (...reports: [pending: number, connected: boolean][]) => {
+    const send = vi.fn(async () => true);
+    const retry = createBacklogRetry(send);
+    for (const [pending, connected] of reports) {
+      send.mockClear();
+      retry.sync({ pending, connected });
+      await vi.advanceTimersByTimeAsync(0);
+    }
+    return send.mock.calls.length;
+  };
+
+  it('drains a backlog left by a previous launch when the app starts online', async () => {
+    expect(await sends([2, true])).toBe(1);
+  });
+  it('does not drain an empty queue on cold start', async () => {
+    expect(await sends([0, true])).toBe(0);
+  });
+  it('does not drain on cold start while offline', async () => {
+    expect(await sends([2, false])).toBe(0);
+  });
+  it('drains on a false -> true reconnection regardless of the known depth', async () => {
+    // The depth cached in the store can be stale (a storage read failed), a
+    // timer may run that this phone never heard of, and a start may still be
+    // unconfirmed. A reconnect is the one moment worth asking.
+    expect(await sends([0, true], [0, false], [0, true])).toBe(1);
+    expect(await sends([0, false], [0, true])).toBe(1);
+  });
+  it('does not re-drain on a true -> true report', async () => {
+    expect(await sends([0, false], [0, true], [0, true])).toBe(0);
+  });
+  it('does not drain on losing the connection', async () => {
+    expect(await sends([3, true], [3, false])).toBe(0);
+  });
+
+  it('asks again with pauses when the reconnect got no answer, and then stops', async () => {
+    const send = vi.fn(async () => false);
+    const retry = createBacklogRetry(send);
+    retry.sync({ pending: 0, connected: false });
+    retry.sync({ pending: 0, connected: true });
+    await vi.advanceTimersByTimeAsync(0);
+    send.mockResolvedValue(true);
+    await vi.advanceTimersByTimeAsync(sendRetryDelayMs(1));
+    expect(send).toHaveBeenCalledTimes(2);
+    await vi.advanceTimersByTimeAsync(3_600_000);
+    expect(send).toHaveBeenCalledTimes(2);
+  });
+});
+
 describe('createBacklogRetry', () => {
   beforeEach(() => { vi.useFakeTimers(); });
   afterEach(() => { vi.useRealTimers(); });
   const online = { pending: 1, connected: true };
-  const setup = (send = vi.fn(async () => undefined as void)) => ({ send, retry: createBacklogRetry(send) });
+  const setup = (send = vi.fn(async () => true)) => ({ send, retry: createBacklogRetry(send) });
 
   it('sends a stop that was stored while the phone counts as connected', async () => {
     const { send, retry } = setup();
@@ -160,7 +212,7 @@ describe('createBacklogRetry', () => {
 
   it('runs one send at a time, and sends what was stored during it next', async () => {
     let finish!: () => void;
-    const send = vi.fn(() => new Promise<void>((r) => { finish = r; }));
+    const send = vi.fn(() => new Promise<boolean>((r) => { finish = () => r(true); }));
     const retry = createBacklogRetry(send);
     retry.sync(online);
     await vi.advanceTimersByTimeAsync(0);

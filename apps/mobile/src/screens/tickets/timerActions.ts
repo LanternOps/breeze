@@ -455,8 +455,9 @@ async function closeServerTimer(
       }
     }
 
-    if (status === undefined) {
-      // Only a transport failure is safe to replay. Queued 4xx verdicts would
+    if (status === undefined || NO_ANSWER_STATUSES.has(status)) {
+      // Only a missing answer is safe to replay, the same rule as for a start:
+      // a proxy that gave up waiting is none. Queued 4xx verdicts would
       // be parked or wedge the queue head, while a technician's billable
       // minutes must survive a failed connection.
       return queueClose();

@@ -157,13 +157,16 @@ describe('initialCommentMode (#5366)', () => {
 });
 
 describe('autoReplyMode', () => {
+  it('keeps a note that holds only attachments', () => {
+    expect(autoReplyMode('internal', '', 1)).toBe('internal');
+  });
   it('keeps a typed internal note private on live join or a reply tap', () => {
-    expect(autoReplyMode('internal', '  private note  ')).toBe('internal');
+    expect(autoReplyMode('internal', '  private note  ', 0)).toBe('internal');
   });
 
   it('allows an empty composer or an existing reply', () => {
-    expect(autoReplyMode('internal', '')).toBe('reply');
-    expect(autoReplyMode('internal', '  \n ')).toBe('reply');
-    expect(autoReplyMode('reply', 'draft')).toBe('reply');
+    expect(autoReplyMode('internal', '', 0)).toBe('reply');
+    expect(autoReplyMode('internal', '  \n ', 0)).toBe('reply');
+    expect(autoReplyMode('reply', 'draft', 0)).toBe('reply');
   });
 });

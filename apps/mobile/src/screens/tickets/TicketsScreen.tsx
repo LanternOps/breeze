@@ -21,6 +21,7 @@ import {
   setAssignee,
   setQueue,
   setReplies,
+  clearNewestFirst,
 } from '../../store/ticketsSlice';
 import type { TicketSummary } from '../../services/tickets';
 import type { TicketsStackParamList } from '../../navigation/MainNavigator';
@@ -166,6 +167,10 @@ export function TicketsScreen() {
       </View>
 
       <View style={[styles.filters, styles.replyFilters]}>
+        {/* Only after "Open ticket list" of a new ticket; a tap ends it. */}
+        {params.sort === 'newest' ? (
+          <Chip label="Newest first" active onPress={() => dispatch(clearNewestFirst())} />
+        ) : null}
         {(['unread', 'waiting'] as const).map(filter => (
           <Chip
             key={filter}

@@ -127,6 +127,8 @@ export interface ListTicketsParams {
   /** Server-side grouping; omit to list every status. */
   statusGroup?: 'open' | 'closed';
   assignee?: TicketAssigneeFilter;
+  /** Created last first. Without it the server's own order. */
+  sort?: 'newest';
   page?: number;
   limit?: number;
 }
@@ -145,7 +147,7 @@ export function buildTicketListQuery(params: ListTicketsParams): string {
   if (params.statusGroup) search.set('statusGroup', params.statusGroup);
   // The server's own order puts the oldest first within a priority. Newest
   // means created last, the same order as the web's Closed tab.
-  if (params.statusGroup === 'closed') search.set('sort', 'newest');
+  if (params.statusGroup === 'closed' || params.sort === 'newest') search.set('sort', 'newest');
   if (params.assignee === 'me') search.set('assignee', 'me');
   if (params.replies === 'unread') search.set('unreadReplies', 'true');
   if (params.replies === 'waiting') search.set('waitingForTechnician', 'true');

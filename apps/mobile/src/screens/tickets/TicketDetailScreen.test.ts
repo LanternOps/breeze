@@ -11,6 +11,8 @@ const h = vi.hoisted(() => ({
   time: { startTimer: vi.fn(), stopTimer: vi.fn(), getRunningTimer: vi.fn() },
   store: null as any,
   userId: 'u1' as string | null,
+  live: null as any,
+  upload: vi.fn(),
 }));
 vi.mock('react', async (original) => ({
   ...(await original<object>()),
@@ -50,7 +52,12 @@ vi.mock('../../services/api', () => ({ coreRequest: vi.fn() }));
 vi.mock('../../services/tickets', async (original) => ({ ...(await original<object>()), ...h.tickets }));
 vi.mock('../../services/timeEntries', async (original) => ({ ...(await original<object>()), ...h.time }));
 vi.mock('../../services/workTypes', () => ({ fetchWorkTypes: async () => [], shouldReportWorkTypeLoadFailure: () => false }));
-vi.mock('../../services/ticketAttachments', () => ({ toAttachmentError: (e: unknown) => e }));
+vi.mock('../../services/ticketAttachments', () => ({
+  toAttachmentError: (e: unknown) => e,
+  pickFromCamera: async () => ({ ok: true, files: [{ uri: 'file:///p.jpg', name: 'p.jpg', mimeType: 'image/jpeg' }] }),
+  prepareImage: async (file: unknown) => file,
+  uploadTicketAttachment: h.upload,
+}));
 vi.mock('../../services/localTimer', () => ({
   clearLocalTimer: vi.fn(async () => undefined), readLocalTimer: vi.fn(async () => null), writeLocalTimer: vi.fn(async () => undefined),
   stampNow: () => ({ wallMs: Date.parse('2026-08-30T09:40:00.000Z'), monotonicMs: 1, bootId: 'b' }),
@@ -65,7 +72,7 @@ vi.mock('../../components/AttachmentChip', () => ({ AttachmentChip: 'AttachmentC
 vi.mock('../time/SitePinButton', () => ({ SitePinButton: 'SitePinButton' }));
 vi.mock('./components/AssistLiveBar', () => ({ AssistLiveBar: 'AssistLiveBar' }));
 vi.mock('./CommentAttachments', () => ({ CommentAttachments: 'CommentAttachments' }));
-vi.mock('./useTicketLive', () => ({ useTicketLive: () => null }));
+vi.mock('./useTicketLive', () => ({ useTicketLive: () => h.live }));
 
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { configureStore } from '@reduxjs/toolkit';
@@ -95,6 +102,13 @@ async function app(state: string) {
   for (const fn of [...h.appState.listeners]) fn(state);
   await settle();
 }
+const cover = (on: boolean) => {
+  h.store.dispatch({
+    type: 'cover',
+    state: on ? { pending: [{ id: 'a1', status: 'pending' }], focusId: 'a1' } : { pending: [], focusId: null },
+  });
+  draw();
+};
 const NOTE = 'Resolution note (visible to requester)';
 const COMPOSER = 'Add an internal note…';
 const type = (label: string, text: string) => { byLabel(label)!.props.onChangeText(text); draw(); };
@@ -109,6 +123,7 @@ beforeEach(async () => {
   await clearTicketDrafts();
   h.connected = true;
   h.userId = 'u1';
+  h.live = null;
   h.params = { ticketId: 'k1' };
   h.appState.current = 'active';
   h.tickets.getTicket.mockResolvedValue(ticket('c1'));
@@ -117,6 +132,8 @@ beforeEach(async () => {
     reducer: {
       time: timeReducer,
       tickets: ticketsReducer,
+      approvals: (state = { pending: [], focusId: null }, action: { type: string; state?: unknown }) =>
+        action.type === 'cover' ? action.state : state,
       auth: () => ({ user: h.userId === null ? null : { id: h.userId } }),
     },
   });
@@ -161,6 +178,34 @@ describe('replies count as read only once they are on the screen', () => {
     await settle();
     expect(h.tickets.markTicketRepliesRead).toHaveBeenCalledTimes(2);
     expect(texts().join()).not.toContain('new replies may be missing');
+  });
+
+  it('does not report them while an approval covers the page', async () => {
+    await open();
+    expect(h.tickets.markTicketRepliesRead).toHaveBeenCalledTimes(1);
+    cover(true);
+    await settle();
+    h.tickets.getTicket.mockResolvedValue(ticket('c1', 'c2'));
+    all().find((n) => n.type === 'ScrollView')!.props.refreshControl.props.onRefresh();
+    await settle();
+    expect(texts()).toContain('text c2');
+    await app('background');
+    await app('active');
+    expect(h.tickets.markTicketRepliesRead).toHaveBeenCalledTimes(1);
+    h.tickets.getTicket.mockResolvedValue(ticket('c1', 'c2', 'c3'));
+    cover(false);
+    await settle();
+    expect(texts()).toContain('text c3');
+    expect(h.tickets.markTicketRepliesRead).toHaveBeenCalledTimes(2);
+  });
+
+  it('does not report a ticket that was opened under an approval', async () => {
+    cover(true);
+    await open();
+    expect(h.tickets.markTicketRepliesRead).not.toHaveBeenCalled();
+    cover(false);
+    await settle();
+    expect(h.tickets.markTicketRepliesRead).toHaveBeenCalledTimes(1);
   });
 
   it('can be pulled to refresh', async () => {
@@ -224,6 +269,27 @@ describe('resolving', () => {
     await tap('Resolve ticket');
     expect(texts()).toContain('Checklist is not done.');
     expect(byLabel(NOTE)!.props.value).toBe('New toner.');
+  });
+});
+
+describe('live chat', () => {
+  it('does not turn an internal note that is only a photo into a reply', async () => {
+    h.upload.mockResolvedValue({ id: 'att1' });
+    await open();
+    await tap('Camera');
+    h.live = { state: { kind: 'live' }, actions: { join: vi.fn() } };
+    draw();
+    await settle();
+    expect(button('Add internal note')).toBeDefined();
+    expect(button('Send reply')).toBeUndefined();
+  });
+
+  it('still opens an empty composer for a reply', async () => {
+    await open();
+    h.live = { state: { kind: 'live' }, actions: { join: vi.fn() } };
+    draw();
+    await settle();
+    expect(button('Send reply')).toBeDefined();
   });
 });
 

@@ -20,8 +20,11 @@ interface Shown {
  * Coming back (to the screen, to the app, or to the network) reads the ticket
  * again first. Only what that read has drawn is reported as read, because the
  * server then marks every reply of the ticket.
+ *
+ * `covered`: something lies over the page, so nobody can read it. That counts
+ * like having left it.
  */
-export function useTicketRecord(ticketId: string, connected: boolean) {
+export function useTicketRecord(ticketId: string, connected: boolean, covered: boolean) {
   const dispatch = useAppDispatch();
   const [shown, setShown] = useState<Shown | null>(null);
   const [loading, setLoading] = useState(true);
@@ -97,6 +100,10 @@ export function useTicketRecord(ticketId: string, connected: boolean) {
       const show = () => {
         if (!gate.show(reader.current?.begun() ?? 0)) void reread();
       };
+      if (covered) {
+        gate.hide();
+        return;
+      }
       if (AppState.currentState === 'active') show();
       else gate.hide();
       const subscription = AppState.addEventListener('change', (next) => {
@@ -107,7 +114,7 @@ export function useTicketRecord(ticketId: string, connected: boolean) {
         subscription.remove();
         gate.hide();
       };
-    }, [gate, reread])
+    }, [covered, gate, reread])
   );
 
   const read = shown?.read ?? 0;

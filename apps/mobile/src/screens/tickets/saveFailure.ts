@@ -18,11 +18,16 @@ export const NO_ANSWER_STATUSES: ReadonlySet<number> = new Set([408, 502, 504, 5
 
 export function saveFailure(
   error: unknown,
-  copy: { maybeSaved: string; refused: string; offline: string },
+  copy: { maybeSaved: string; refused: string; offline: string; sessionEnded?: string },
   /** As it was when the request was sent, not when it failed. */
   connected: boolean
 ): SaveFailure {
-  const { statusCode, message } = (error ?? {}) as { statusCode?: unknown; message?: unknown };
+  const { statusCode, message, code } = (error ?? {}) as {
+    statusCode?: unknown; message?: unknown; code?: unknown;
+  };
+  if (code === 'session_superseded' && copy.sessionEnded !== undefined) {
+    return { maybeSaved: false, text: copy.sessionEnded };
+  }
   if (typeof statusCode === 'number' && !NO_ANSWER_STATUSES.has(statusCode)) {
     const sentence = typeof message === 'string' ? message.trim() : '';
     return { maybeSaved: false, text: sentence && sentence !== NO_SENTENCE ? sentence : copy.refused };
@@ -37,6 +42,7 @@ export function saveFailure(
 export const newTicketFailureCopy = {
   maybeSaved: 'It may already be saved. Check the list before you try again.',
   refused: 'The server did not accept the ticket.',
+  sessionEnded: 'You were signed out before the server answered.',
   offline: 'No connection. Your text is kept on this phone.',
 };
 

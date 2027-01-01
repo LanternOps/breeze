@@ -20,6 +20,8 @@ interface TicketsState {
   queue: TicketQueueFilter;
   replies: TicketReplyFilter | null;
   assignee: TicketAssigneeFilter;
+  /** The open queue by creation instead of triage order, to look for a new ticket. */
+  newestFirst: boolean;
   lastFetched: string | null;
   /**
    * requestId of the most recently STARTED fetch. Only that request may write
@@ -49,6 +51,7 @@ const initialState: TicketsState = {
   queue: 'open',
   replies: null,
   assignee: 'me',
+  newestFirst: false,
   lastFetched: null,
   currentRequestId: null,
   loaded: false,
@@ -61,6 +64,14 @@ const initialState: TicketsState = {
 
 const inTickets = (getState: () => unknown): TicketsState =>
   (getState() as { tickets: TicketsState }).tickets;
+
+type ListFilters = Pick<TicketsState, 'queue' | 'assignee' | 'replies' | 'newestFirst'>;
+const listParams = ({ queue, assignee, replies, newestFirst }: ListFilters) => ({
+  statusGroup: queue,
+  assignee,
+  ...(replies ? { replies } : {}),
+  ...(newestFirst ? { sort: 'newest' as const } : {}),
+});
 
 /** A short page is the last one, whatever the total says: the list may have moved. */
 function pageAfter(answer: TicketPage): number | null {
@@ -109,9 +120,7 @@ export const fetchMoreTickets = createAsyncThunk(
   async (_: void, { getState }) => {
     const state = inTickets(getState);
     const answer = await getTickets({
-      statusGroup: state.queue,
-      assignee: state.assignee,
-      ...(state.replies ? { replies: state.replies } : {}),
+      ...listParams(state),
       page: state.nextPage ?? 1,
     });
     return { answer, nextPage: pageAfter(answer) };
@@ -130,7 +139,8 @@ function matchesCurrentFilters(state: TicketsState, params: ListTicketsParams): 
   const forQueue = params.statusGroup ?? state.queue;
   const forAssignee = params.assignee ?? state.assignee;
   return forQueue === state.queue && forAssignee === state.assignee
-    && (params.replies ?? null) === state.replies;
+    && (params.replies ?? null) === state.replies
+    && (params.sort === 'newest') === state.newestFirst;
 }
 
 /** Rows of another filter are wrong rows: they go with the tap, not with the answer. */
@@ -157,6 +167,7 @@ const ticketsSlice = createSlice({
     setQueue: (state, action: PayloadAction<TicketQueueFilter>) => {
       if (state.queue === action.payload) return;
       state.queue = action.payload;
+      state.newestFirst = false;
       forgetRows(state);
     },
     setAssignee: (state, action: PayloadAction<TicketAssigneeFilter>) => {
@@ -167,6 +178,19 @@ const ticketsSlice = createSlice({
     setReplies: (state, action: PayloadAction<TicketReplyFilter | null>) => {
       if (state.replies === action.payload) return;
       state.replies = action.payload;
+      forgetRows(state);
+    },
+    /** Every open ticket, newest first: a ticket that was just made is at the top. */
+    showNewestTickets: (state) => {
+      state.queue = 'open';
+      state.assignee = 'all';
+      state.replies = null;
+      state.newestFirst = true;
+      forgetRows(state);
+    },
+    clearNewestFirst: (state) => {
+      if (!state.newestFirst) return;
+      state.newestFirst = false;
       forgetRows(state);
     },
     markRepliesRead: (state, action: PayloadAction<string>) => {
@@ -301,7 +325,7 @@ const ticketsSlice = createSlice({
 });
 
 export const {
-  setQueue, setAssignee, setReplies, markRepliesRead, clearError, applyStatusChange, syncTicketFromDetail,
+  setQueue, setAssignee, setReplies, showNewestTickets, clearNewestFirst, markRepliesRead, clearError, applyStatusChange, syncTicketFromDetail,
 } = ticketsSlice.actions;
 
 export default ticketsSlice.reducer;
@@ -313,8 +337,13 @@ export const selectTicketsError = (state: { tickets: TicketsState }) => state.ti
 export const selectTicketQueue = (state: { tickets: TicketsState }) => state.tickets.queue;
 export const selectTicketAssignee = (state: { tickets: TicketsState }) => state.tickets.assignee;
 export const selectTicketListParams = createSelector(
-  [selectTicketQueue, selectTicketAssignee, (state: { tickets: TicketsState }) => state.tickets.replies],
-  (statusGroup, assignee, replies) => ({ statusGroup, assignee, ...(replies ? { replies } : {}) })
+  [
+    selectTicketQueue,
+    selectTicketAssignee,
+    (state: { tickets: TicketsState }) => state.tickets.replies,
+    (state: { tickets: TicketsState }) => state.tickets.newestFirst,
+  ],
+  (queue, assignee, replies, newestFirst) => listParams({ queue, assignee, replies, newestFirst })
 );
 export const selectTicketsLoaded = (state: { tickets: TicketsState }) => state.tickets.loaded;
 export const selectHasMoreTickets = (state: { tickets: TicketsState }) => state.tickets.nextPage !== null;
