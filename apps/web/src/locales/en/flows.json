@@ -99,7 +99,7 @@
     "slug": "Slug"
   },
   "step": {
-    "numbered": "Action {{n}}: {{what}}",
+    "numbered": "Step {{n}}: {{what}}",
     "tool": "Tool",
     "tier": "Tier {{tier}}",
     "approval": "Approval",

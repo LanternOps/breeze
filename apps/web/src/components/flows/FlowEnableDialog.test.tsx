@@ -503,8 +503,8 @@ describe('FlowEnableDialog step rows', () => {
   it.each(['schedule', 'webhook'] as const)('a script step of a %s flow leads with its number in the flow and its script', async (type) => {
     names(both);
     open({ flow: stepFlow(type) });
-    await waitFor(() => expect(title('a1_run_script')).toBe('Action 2: Disable Windows Recall'));
-    expect(title('a2_run_script')).toBe('Action 3: Flush DNS');
+    await waitFor(() => expect(title('a1_run_script')).toBe('Step 2: Disable Windows Recall'));
+    expect(title('a2_run_script')).toBe('Step 3: Flush DNS');
     // Error messages name the id, so the row keeps it.
     expect(within(screen.getByTestId('flow-enable-step-a1_run_script')).getByText('a1_run_script')).toBeInTheDocument();
   });
@@ -512,21 +512,21 @@ describe('FlowEnableDialog step rows', () => {
   it('names the checkbox by what it pre-approves', async () => {
     names(both);
     open();
-    expect(await screen.findByRole('checkbox', { name: /Action 2: Disable Windows Recall.*a1_run_script/ })).toBeInTheDocument();
+    expect(await screen.findByRole('checkbox', { name: /Step 2: Disable Windows Recall.*a1_run_script/ })).toBeInTheDocument();
   });
 
   it('says the kind of any other step, and the tool where there is no word for it', () => {
     names(both);
     open();
-    expect(title('call')).toBe('Action 4: Call an outside API');
-    expect(title('custom')).toBe('Action 6: acme_reboot');
+    expect(title('call')).toBe('Step 4: Call an outside API');
+    expect(title('custom')).toBe('Step 6: acme_reboot');
   });
 
   it('says the kind while the names load', () => {
     fetchWithAuth.mockReturnValue(new Promise(() => {}));
     open();
-    expect(title('a1_run_script')).toBe('Action 2: Run a script on devices');
-    expect(title('a2_run_script')).toBe('Action 3: Run a script');
+    expect(title('a1_run_script')).toBe('Step 2: Run a script on devices');
+    expect(title('a2_run_script')).toBe('Step 3: Run a script');
   });
 
   it('keeps the kind for a script that is not listed, has a blank name, or is chosen by the run', async () => {
@@ -535,9 +535,9 @@ describe('FlowEnableDialog step rows', () => {
     await waitFor(() => expect(fetchWithAuth).toHaveBeenCalled());
     await fetchWithAuth.mock.results[0]!.value;
     await new Promise((r) => setTimeout(r, 0));
-    expect(title('a1_run_script')).toBe('Action 2: Run a script on devices');
-    expect(title('a2_run_script')).toBe('Action 3: Run a script');
-    expect(title('pick')).toBe('Action 5: Run a script');
+    expect(title('a1_run_script')).toBe('Step 2: Run a script on devices');
+    expect(title('a2_run_script')).toBe('Step 3: Run a script');
+    expect(title('pick')).toBe('Step 5: Run a script');
   });
 
   it('keeps the kind when the viewer may not read scripts', async () => {
@@ -545,7 +545,7 @@ describe('FlowEnableDialog step rows', () => {
     open();
     await waitFor(() => expect(fetchWithAuth).toHaveBeenCalled());
     await new Promise((r) => setTimeout(r, 0));
-    expect(title('a1_run_script')).toBe('Action 2: Run a script on devices');
+    expect(title('a1_run_script')).toBe('Step 2: Run a script on devices');
   });
 
   it('gives no number to a step that the definition does not hold', () => {
@@ -558,7 +558,7 @@ describe('FlowEnableDialog step rows', () => {
     names(both);
     const steps = [{ id: 'pick', tool: 'run_script', source: 'core', tier: 3, approval: 'default' }];
     open({ validation: { valid: true, effectiveTier: 3, issues: [], steps } as never });
-    expect(title('pick')).toBe('Action 5: Run a script');
+    expect(title('pick')).toBe('Step 5: Run a script');
     expect(fetchWithAuth).not.toHaveBeenCalled();
   });
 

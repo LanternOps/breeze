@@ -304,8 +304,8 @@ describe('SwitchDialog layout and step names', () => {
   it('leads each pre-approval with its number in the flow and its script, a generated one included', async () => {
     fetchWithAuth.mockResolvedValue({ ok: true, status: 200, json: async () => ({ data: [{ id: RECALL, name: 'Disable Windows Recall' }] }) });
     renderDialog(withSteps());
-    await waitFor(() => expect(title('a0_run_script')).toBe('Action 2: Disable Windows Recall'));
-    expect(title('a1_command')).toBe('Action 3: Moved from Job "Nightly" - command 1');
+    await waitFor(() => expect(title('a0_run_script')).toBe('Step 2: Disable Windows Recall'));
+    expect(title('a1_command')).toBe('Step 3: Moved from Job "Nightly" - command 1');
     expect(screen.getByTestId('conversion-switch-step-a0_run_script')).toHaveTextContent('a0_run_script');
   });
 
@@ -314,8 +314,8 @@ describe('SwitchDialog layout and step names', () => {
     const rows = [{ id: RECALL, name: 'Disable Windows Recall' }, { id: OTHER, name: 'Wipe temp files' }];
     fetchWithAuth.mockResolvedValue({ ok: true, status: 200, json: async () => ({ data: rows }) });
     renderDialog(withSteps([converted[0], { id: 'wait', tool: 'notify', input: {} }, script('a0_run_script', OTHER), script('a1_command', RECALL)]));
-    await waitFor(() => expect(title('a0_run_script')).toBe('Action 3: Wipe temp files'));
-    expect(title('a1_command')).toBe('Action 4: Disable Windows Recall');
+    await waitFor(() => expect(title('a0_run_script')).toBe('Step 3: Wipe temp files'));
+    expect(title('a1_command')).toBe('Step 4: Disable Windows Recall');
   });
 
   it('says the kind when the name cannot be read or the flow does not hold the step', async () => {
@@ -323,7 +323,7 @@ describe('SwitchDialog layout and step names', () => {
     renderDialog(withSteps());
     await waitFor(() => expect(fetchWithAuth).toHaveBeenCalled());
     await new Promise((r) => setTimeout(r, 0));
-    expect(title('a0_run_script')).toBe('Action 2: Run a script on devices');
+    expect(title('a0_run_script')).toBe('Step 2: Run a script on devices');
     cleanup();
     fetchWithAuth.mockClear();
     renderDialog();
