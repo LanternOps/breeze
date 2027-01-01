@@ -8,7 +8,7 @@
  */
 // TODO(W08): delegate/answer actions land in a later wave
 
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
 import type { TFunction } from 'i18next';
 import '@/lib/i18n';
@@ -163,6 +163,9 @@ function outcomeLabel(t: Translator, outcome: AiOperatorTaskOutcome): string {
   }
 }
 
+/** With its gaps, so that a banner is not drawn anew when one above it goes away; none at all when all are gaps. */
+const withBanners = (banners: ReactNode[]): ReactNode[] => (banners.some(Boolean) ? banners : []);
+
 export default function OperatorTaskDetail({ taskId }: OperatorTaskDetailProps) {
   // Keyed: nothing of one task passes to the next.
   return <OperatorTaskRecord key={taskId} taskId={taskId} />;
@@ -270,7 +273,7 @@ function OperatorTaskRecord({ taskId }: OperatorTaskDetailProps) {
         <RecordFacts facts={taskFacts(t, shown, can('tickets', 'read'))} />
       </div>,
     ],
-    banners: [
+    banners: withBanners([
       // Not the layout's own notice: this one says how old the task on screen is.
       refreshFailed && readAt && (
         <ReadFailed
@@ -282,7 +285,7 @@ function OperatorTaskRecord({ taskId }: OperatorTaskDetailProps) {
         />
       ),
       (shown.outcome || shown.handoffSummary) && <TaskOutcome task={shown} />,
-    ],
+    ]),
     actions: [],
   });
 

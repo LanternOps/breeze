@@ -47,7 +47,7 @@ export const RECORD_ROOTS: readonly RecordRoot[] = [
     route: 'admin/account-deletion-requests/[id]',
     root: 'components/admin/AccountDeletionRequestDetail.tsx',
   },
-  { object: 'AI agent run', route: 'ai-agents/runs/[id]', root: 'components/aiAgents/RunDetailPage.tsx' },
+  { object: 'AI agent run', route: 'ai-agents/runs/[id]', root: 'components/aiAgents/RunDetailPage.tsx', variant: 'its sections one below the other, none behind a tab' },
   { object: 'operator task', route: 'operator/tasks/[taskId]', root: 'components/aiOperator/OperatorTaskDetail.tsx' },
   { object: 'tool source', route: 'settings/tool-sources/[id]', root: 'components/toolSources/ToolSourceDetail.tsx', variant: 'its tools are the whole page, with no tabs' },
 ];
