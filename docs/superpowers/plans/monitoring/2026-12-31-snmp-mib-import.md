@@ -38,18 +38,36 @@ Time grows much faster than file size, and two of the three acceptance points wo
 
 The parser reads only what a template needs: `DEFINITIONS`, `IMPORTS`, `OBJECT IDENTIFIER`, `MODULE-IDENTITY`, `OBJECT-IDENTITY`, `OBJECT-TYPE` and `TEXTUAL-CONVENTION`. Other macros are skipped to their assignment. One pass tokenizes; a second resolves names with a visited set, so a cycle is reported instead of followed.
 
-Limits (starting values, to be checked against real vendor MIBs):
+Behaviour that real vendor files need:
+
+- A file that reuses a name keeps every object. Where the reused name is also a parent, the numbers under it can be ambiguous.
+- An import that only names a macro (`OBJECT-TYPE`, `TEXTUAL-CONVENTION` and so on) does not require that module.
+
+Limits:
 
 | Limit | Value |
 |---|---|
-| File size | 2 MB |
-| Objects per module | 20,000 |
+| File size | 16 MB |
+| Objects per file | 50,000 |
 | OID depth | 128 (the SNMP maximum) |
 | Description length | 4,000 characters, then cut |
 | Parse time | 5 s, then the worker is terminated |
 | Worker memory | capped with `resourceLimits` |
 
 The worker follows `services/scriptProposals/regexMatchTimeout.ts`. Uploads are rate limited, and the route needs its own rule in the body-limit gate.
+
+### Trial against vendor MIBs
+
+An unpublished prototype of the parser was run over the public MIB collections of LibreNMS and Netdisco (10,258 files, some of them not MIBs). 9,813 parsed and resolved; the other failures were not all examined.
+
+- Aruba, HP/HPE, Juniper, Lenovo, Supermicro, Ubiquiti and Dell: every module parsed.
+- Cisco and IBM: four files need `RFC1315-MIB`, which neither collection has.
+- OIDs were compared with the C `net-snmp` tool `snmptranslate`, up to 400 objects per file for the vendors above: about 215,000 agree and 8 differ, all in one Dell file that reuses a table name. It gave no answer for 40 IBM objects.
+- The largest file timed, 11.7 MB with 15,489 definitions, took about 0.3 s. One file of about 48 MB is over the size limit.
+- 20,000 damaged copies of one HP file caused no crashes.
+- EnGenius is in neither collection and was not tested.
+
+The vendor files were used for testing only and are not part of the repository.
 
 ## 2. Storage
 
