@@ -77,6 +77,12 @@ describe('CustomerDomainsCard (read-only summary)', () => {
     await waitFor(() => expect(screen.getByTestId('customer-domain-row-1')).toBeInTheDocument());
   });
 
+  it('a person who is no administrator gets no card, and no Retry that cannot help', async () => {
+    fetchWithAuth.mockResolvedValue(jsonRes({ error: 'admin' }, false, 403));
+    render(<CustomerDomainsCard />);
+    await waitFor(() => expect(screen.queryByTestId('customer-domains-card')).toBeNull());
+  });
+
   it('a malformed body lands in the error state, not an empty list', async () => {
     fetchWithAuth.mockResolvedValue(jsonRes({ data: { not: 'an array' } }));
     render(<CustomerDomainsCard />);

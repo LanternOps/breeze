@@ -287,7 +287,7 @@ describe('TimeTrackingSettingsCard', () => {
       mockPartner({});
       render(<TimeTrackingSettingsCard />);
       await screen.findByTestId('approval-enabled-source');
-      expect(screen.getByTestId('approval-readonly-note')).toBeInTheDocument();
+      expect(screen.getByTestId('settings-read-only')).toBeInTheDocument();
       expect((screen.getByTestId('approval-enabled') as HTMLInputElement).disabled).toBe(true);
       expect((screen.getByTestId('approval-ttl') as HTMLInputElement).disabled).toBe(true);
     });

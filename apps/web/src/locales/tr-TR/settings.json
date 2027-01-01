@@ -8752,7 +8752,6 @@
       "enforcementHard": "Katı (onaylanana kadar engelle)",
       "ttlLabel": "Onay isteği şu süre sonra sona erer (saat)",
       "ttlRange": "Sona erme süresi {{min}} ile {{max}} saat arasında olmalıdır",
-      "readOnly": "Bu ilkeyi değiştirmek için iş ortağı genelinde ayar yetkisine ihtiyacınız var. Geçerli değerler gösteriliyor.",
       "loadFailed": "Müşteri onayı ayarları yüklenemedi.",
       "source": {
         "org": "Kuruluş",

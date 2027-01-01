@@ -44,6 +44,7 @@ export function CustomerDomainsCard() {
   const [rows, setRows] = useState<DomainRow[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState(false);
+  const [denied, setDenied] = useState(false);
 
   const load = useCallback(async () => {
     setLoading(true);
@@ -52,6 +53,11 @@ export function CustomerDomainsCard() {
       const res = await fetchWithAuth('/ticket-config/inbound-domains');
       if (res.status === 401) {
         void navigateTo(loginPathWithNext(), { replace: true });
+        return;
+      }
+      // Only an administrator reads this list. Trying again would not help anybody else.
+      if (res.status === 403) {
+        setDenied(true);
         return;
       }
       if (!res.ok) throw new Error(`inbound domains load failed: ${res.status}`);
@@ -82,6 +88,8 @@ export function CustomerDomainsCard() {
       status: (row) => stateLabel(t, rowState(row)),
     },
   });
+
+  if (denied) return null;
 
   return (
     <section className="rounded-lg border p-4" data-testid="customer-domains-card">

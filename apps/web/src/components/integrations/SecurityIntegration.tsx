@@ -26,6 +26,7 @@ import { type Organization, useOrgStore } from "../../stores/orgStore";
 import { formatDateTime } from "@/lib/dateTimeFormat";
 import { useTranslation } from "react-i18next";
 import "@/lib/i18n";
+import { ReadOnlyNote, useMayChange } from "../settings/PermissionFieldset";
 import { IntegrationPanelHeader } from "./IntegrationPanelHeader";
 import { pollUntil, type SyncSnapshot } from "./pax8SyncPoll";
 
@@ -137,6 +138,7 @@ function syncStatusBadge(
 
 export default function SecurityIntegration() {
   const { t } = useTranslation("integrations");
+  const mayChange = useMayChange("organizations", "write", { partnerWide: true });
   const [loading, setLoading] = useState(true);
   const [loadError, setLoadError] = useState<string | null>(null);
 
@@ -611,6 +613,8 @@ export default function SecurityIntegration() {
             {syncStatusBadge(integration, t)}
           </div>
 
+          <ReadOnlyNote allowed={mayChange} className="mt-4" />
+          <fieldset disabled={!mayChange} className="m-0 min-w-0 border-0 p-0">
           <div className="mt-5 grid gap-4 md:grid-cols-2">
             <div>
               <label className="mb-1 block text-sm font-medium">
@@ -740,6 +744,7 @@ export default function SecurityIntegration() {
               </span>
             )}
           </div>
+          </fieldset>
         </div>
       )}
 
@@ -894,7 +899,7 @@ export default function SecurityIntegration() {
                         onChange={(e) =>
                           void handleMap(site.s1SiteId, e.target.value || null)
                         }
-                        disabled={mappingSaving[site.s1SiteId]}
+                        disabled={!mayChange || mappingSaving[site.s1SiteId]}
                         className="h-9 w-full max-w-xs rounded-md border bg-background px-2 text-sm outline-hidden focus:ring-2 focus:ring-primary/30 disabled:opacity-50"
                         data-testid={`s1-site-map-${site.s1SiteId}`}
                         aria-label={`Map ${site.s1SiteName || site.s1SiteId} to a Breeze organization`}

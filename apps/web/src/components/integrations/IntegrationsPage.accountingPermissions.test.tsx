@@ -36,6 +36,7 @@ vi.mock("../../stores/helpStore", () => ({
   rebaseDocsUrl: (url: string) => url,
 }));
 vi.mock("../../stores/auth", async (importActual) => ({
+  useAuthStore: (select: (state: unknown) => unknown) => select({ user: null }),
   ...(await importActual<typeof import("../../stores/auth")>()),
   fetchWithAuth: vi.fn(),
 }));

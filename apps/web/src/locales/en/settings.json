@@ -8747,7 +8747,6 @@
       "enforcementHard": "Hard (block until approved)",
       "ttlLabel": "Approval request expires after (hours)",
       "ttlRange": "Expiry must be between {{min}} and {{max}} hours",
-      "readOnly": "You need partner-wide settings rights to change this policy. Showing the current values.",
       "loadFailed": "Could not load the customer approval settings.",
       "source": {
         "org": "Organization",

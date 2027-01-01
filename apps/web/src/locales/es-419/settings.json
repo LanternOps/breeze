@@ -8752,7 +8752,6 @@
       "enforcementHard": "Estricta (bloquear hasta que se apruebe)",
       "ttlLabel": "La solicitud de aprobación vence después de (horas)",
       "ttlRange": "El vencimiento debe estar entre {{min}} y {{max}} horas",
-      "readOnly": "Necesitas permisos de configuración a nivel de socio para cambiar esta política. Se muestran los valores actuales.",
       "loadFailed": "No se pudo cargar la configuración de aprobación del cliente.",
       "source": {
         "org": "Organización",

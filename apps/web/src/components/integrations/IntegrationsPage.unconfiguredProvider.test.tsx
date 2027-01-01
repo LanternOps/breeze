@@ -37,6 +37,7 @@ vi.mock("../../stores/helpStore", () => ({
 }));
 const { fetchWithAuthMock } = vi.hoisted(() => ({ fetchWithAuthMock: vi.fn() }));
 vi.mock("../../stores/auth", async (importActual) => ({
+  useAuthStore: (select: (state: unknown) => unknown) => select({ user: null }),
   ...(await importActual<typeof import("../../stores/auth")>()),
   fetchWithAuth: (...args: unknown[]) => fetchWithAuthMock(...args),
 }));

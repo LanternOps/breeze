@@ -33,7 +33,7 @@ import { isTabVisible } from './sendingDomains/domainView';
 import { TAB_BY_KEY, tabFromHash, visibleTabGroups, type TabKey } from './partnerSettings/tabRegistry';
 import { isFeatureHiddenForViewer } from '../../lib/featureMaturity';
 import { usePartnersMeUnit } from './partnerSettings/usePartnersMeUnit';
-import { isUnitValid, type SaveUnit } from './partnerSettings/saveUnits';
+import { isUnitValid, type SaveUnit, type SaveUnitId } from './partnerSettings/saveUnits';
 import { usePartnerSettingsSave } from './partnerSettings/usePartnerSettingsSave';
 import { usePartnerSettingsDraftStore } from './partnerSettings/partnerSettingsDraftStore';
 import { useCallerVerificationUnit } from './partnerSettings/units/callerVerificationUnit';
@@ -50,6 +50,7 @@ import { PartnerSettingsSaveContext } from './partnerSettings/partnerSettingsSav
 import { UnsavedFormsContext, useUnsavedForms } from './unsavedForms';
 import { ConfirmDialog } from '../shared/ConfirmDialog';
 import { PageHeader } from '../shared/PageHeader';
+import { useMayChange } from './PermissionFieldset';
 import { useUnsavedGuard } from './partnerSettings/useUnsavedGuard';
 import BadgeLegend from './partnerSettings/BadgeLegend';
 import { PartnerInheritanceContext } from './partnerSettings/inheritanceContext';
@@ -77,6 +78,12 @@ export default function PartnerSettingsPage() {
   // A status-line link asks for a field to be focused once its tab has rendered.
   const [focusRequest, setFocusRequest] = useState<string | null>(null);
   const canManagePartnerWide = useAuthStore(s => s.user?.canManagePartnerWide) !== false;
+  // Each save unit is one route, and the routes ask for different permissions.
+  const mayWriteOrganizations = useMayChange('organizations', 'write');
+  const mayManageBilling = useMayChange('billing', 'manage');
+  const mayWriteAiAgents = useMayChange('ai_agents', 'write');
+  const maySaveUnit = (id: SaveUnitId) =>
+    id === 'aiFeatureDefaults' ? mayManageBilling : id === 'aiDataPolicy' ? mayWriteAiAgents : mayWriteOrganizations;
 
   // Drafts of the self-contained units are page-scoped: reset on unmount and on a partner switch.
   const setDraftPartner = usePartnerSettingsDraftStore(s => s.setPartner);
@@ -208,7 +215,9 @@ export default function PartnerSettingsPage() {
   }, [callerVerificationSettled, callerVerificationVisible, activeTab]);
 
   const { save, saving, failedUnits, otherUnitsSaved, savedAt } = usePartnerSettingsSave(units);
-  const canSave = canManagePartnerWide && !saving && isDirty && units.every(u => !u.isDirty() || isUnitValid(u));
+  const savesSomething = mayWriteOrganizations || mayManageBilling || mayWriteAiAgents;
+  const maySaveEdits = savesSomething && units.every(u => !u.isDirty() || maySaveUnit(u.id));
+  const canSave = canManagePartnerWide && maySaveEdits && !saving && isDirty && units.every(u => !u.isDirty() || isUnitValid(u));
   // The last outcome of an autosave control (ML switches, Modules), for the status line.
   const [autosave, setAutosave] = useState<AutosaveReport | null>(null);
 
@@ -216,7 +225,7 @@ export default function PartnerSettingsPage() {
     units,
     dirtyTabs,
     saving,
-    readOnly: !canManagePartnerWide,
+    readOnly: !canManagePartnerWide || !maySaveEdits,
     failedUnits,
     otherUnitsSaved,
     savedAt,
@@ -301,7 +310,7 @@ export default function PartnerSettingsPage() {
         title={t('partnerSettingsPage.title')}
         description={t('partnerSettingsPage.description', { name: partner.name || t('partnerSettingsPage.yourMsp') })}
         actions={<>
-          <PartnerSettingsStatus state={statusState} onOpenTab={openTab} />
+          <PartnerSettingsStatus state={statusState} onOpenTab={openTab} roleRefuses={!maySaveEdits} />
           <button type="button" data-testid="partner-settings-save" onClick={handleSave} disabled={!canSave}
             className="inline-flex items-center gap-2 rounded-md bg-primary px-4 py-2 text-sm font-medium text-primary-foreground transition hover:opacity-90 disabled:opacity-50">
             {saving ? <Loader2 className="h-4 w-4 animate-spin" /> : <Save className="h-4 w-4" />}

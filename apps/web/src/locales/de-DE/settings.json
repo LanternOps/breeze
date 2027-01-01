@@ -8752,7 +8752,6 @@
       "enforcementHard": "Hart (blockieren bis zur Freigabe)",
       "ttlLabel": "Freigabeanfrage läuft ab nach (Stunden)",
       "ttlRange": "Die Ablaufzeit muss zwischen {{min}} und {{max}} Stunden liegen",
-      "readOnly": "Zum Ändern dieser Richtlinie benötigen Sie partnerweite Einstellungsrechte. Es werden die aktuellen Werte angezeigt.",
       "loadFailed": "Die Einstellungen zur Kundenfreigabe konnten nicht geladen werden.",
       "source": {
         "org": "Organisation",

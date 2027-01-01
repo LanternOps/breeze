@@ -3,6 +3,7 @@ import { fireEvent, render, screen } from "@testing-library/react";
 
 const h = vi.hoisted(() => ({ fetch: vi.fn() }));
 vi.mock("../../stores/auth", async (original) => ({
+  useAuthStore: (select: (state: unknown) => unknown) => select({ user: null }),
   ...(await original<typeof import("../../stores/auth")>()),
   fetchWithAuth: h.fetch,
 }));

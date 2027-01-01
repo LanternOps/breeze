@@ -8,7 +8,7 @@ vi.mock("../../../stores/auth", () => ({ fetchWithAuth: vi.fn(), registerOrgIdPr
 import SiteMappingCard from "./SiteMappingCard";
 import { mapKey, type ControllerSite, type UnifiHostOption } from "./unifiTypes";
 
-const groups = [{ id: "o1", name: "Acme", sites: [{ id: "site-1", name: "Main office", orgId: "o1" }] }];
+const groups = [{ id: "o1", name: "Acme", isInternal: false, sites: [{ id: "site-1", name: "Main office", orgId: "o1" }] }];
 const common = { sitesByOrg: groups, onRefresh: vi.fn(), onRetryMappings: vi.fn(), mappingsState: "ready" as const };
 
 function Cloud({ hosts, onSave }: { hosts: UnifiHostOption[]; onSave: (selection: Record<string, string>) => void }) {

@@ -2,6 +2,7 @@ import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import '@/lib/i18n';
 import { fetchWithAuth } from '../../stores/auth';
+import { useMayChange } from '../settings/PermissionFieldset';
 import { handleActionError } from '../../lib/runAction';
 import { runClientAction } from '../../lib/runClientAction';
 import { ResponsiveTable, DataCard } from '../shared/ResponsiveTable';
@@ -45,6 +46,7 @@ export function DiscoveredToolsTable({
   onTest: (tool: ToolSourceToolDto) => void;
 }) {
   const { t } = useTranslation('toolSources');
+  const mayTest = useMayChange('external_tools', 'use');
   const [busyId, setBusyId] = useState<string | null>(null);
   const [confirmingEnableReads, setConfirmingEnableReads] = useState(false);
   const [bulkBusy, setBulkBusy] = useState(false);
@@ -167,7 +169,7 @@ export function DiscoveredToolsTable({
       aria-label={t('tools.tier')}
       className="h-8 rounded-md border bg-background px-1.5 text-sm"
       value={tool.tier}
-      disabled={tool.removedAt !== null || busyId === tool.id}
+      disabled={!canChange || tool.removedAt !== null || busyId === tool.id}
       onChange={(e) => void patch(tool, { tier: Number(e.target.value) as ToolTier })}
     >
       {TIERS.map((tier) => (
@@ -188,13 +190,13 @@ export function DiscoveredToolsTable({
       // bare { enabled: true }, which the API now refuses — the tier select
       // is the review (clears reviewNeeded server-side). Turning one OFF is
       // never gated. Mirrors the server contract in patchSourceTool.
-      disabled={isUnusable(tool) || busyId === tool.id || (tool.reviewNeeded && !tool.enabled)}
+      disabled={!canChange || isUnusable(tool) || busyId === tool.id || (tool.reviewNeeded && !tool.enabled)}
       onToggle={() => void patch(tool, { enabled: !tool.enabled })}
     />
   );
 
   const testButton = (tool: ToolSourceToolDto, surface: 'row' | 'card' = 'row') =>
-    tool.tier === 1 && !isUnusable(tool) ? (
+    mayTest && tool.tier === 1 && !isUnusable(tool) ? (
       <button
         type="button"
         data-testid={`tool-${surface}-${tool.id}-test`}
@@ -226,14 +228,14 @@ export function DiscoveredToolsTable({
 
   return (
     <div className={`space-y-3 ${canChange && bar ? 'pb-20 sm:pb-0' : ''}`}>
-      <div className="flex justify-end gap-2">
+      {canChange && <div className="flex justify-end gap-2">
         <button type="button" data-testid="tools-enable-reads" className="h-8 rounded-md border px-2 text-sm" onClick={() => setConfirmingEnableReads(true)}>
           {t('tools.enableReads')}
         </button>
         <button type="button" data-testid="tools-disable-all" className="h-8 rounded-md border px-2 text-sm" onClick={() => void runBulk('disable_all')}>
           {t('tools.disableAll')}
         </button>
-      </div>
+      </div>}
 
       <ConfirmDialog
         open={confirmingEnableReads}

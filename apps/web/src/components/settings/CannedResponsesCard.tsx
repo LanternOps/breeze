@@ -1,4 +1,5 @@
 import '@/lib/i18n';
+import { ReadOnlyNote, useMayChange } from './PermissionFieldset';
 import { useTranslation } from 'react-i18next';
 import { useCallback, useEffect, useState } from 'react';
 import { variablesForContext } from '@breeze/shared';
@@ -22,6 +23,7 @@ const EMPTY_FORM: FormState = { id: null, name: '', category: '', body: '' };
 
 export default function CannedResponsesCard() {
   const { t } = useTranslation('settings');
+  const mayChange = useMayChange('tickets', 'write', { partnerWide: true });
   const [items, setItems] = useState<CannedResponse[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState(false);
@@ -98,14 +100,15 @@ export default function CannedResponsesCard() {
             <p className="text-xs text-muted-foreground">
               {t('cannedResponsesCard.reusableReplyTemplatesWithMergeVariablesSharedAcrossAllO')}</p>
           </div>
-          <button
+          {mayChange && <button
             type="button"
             onClick={openNew}
             className="rounded-md bg-primary px-3 py-1.5 text-sm font-medium text-white"
             data-testid="canned-response-new"
           >
-            {t('cannedResponsesCard.new')}</button>
+            {t('cannedResponsesCard.new')}</button>}
         </div>
+        <ReadOnlyNote allowed={mayChange} />
 
         {form && (
           <div className="mb-4 rounded-md border bg-muted/20 p-3" data-testid="canned-response-form">
@@ -208,7 +211,7 @@ export default function CannedResponsesCard() {
                   </div>
                   <div className="truncate text-xs text-muted-foreground">{response.body}</div>
                 </div>
-                <div className="flex shrink-0 items-center gap-2 text-sm">
+                {mayChange && <div className="flex shrink-0 items-center gap-2 text-sm">
                   <button
                     type="button"
                     onClick={() => openEdit(response)}
@@ -223,7 +226,7 @@ export default function CannedResponsesCard() {
                     data-testid={`canned-response-delete-${response.id}`}
                   >
                     {t('cannedResponsesCard.delete')}</button>
-                </div>
+                </div>}
               </li>
             ))}
           </ul>

@@ -8752,7 +8752,6 @@
       "enforcementHard": "Rígida (bloquear até aprovar)",
       "ttlLabel": "A solicitação de aprovação expira após (horas)",
       "ttlRange": "A expiração deve ficar entre {{min}} e {{max}} horas",
-      "readOnly": "Você precisa de permissões de configuração em nível de parceiro para alterar esta política. Exibindo os valores atuais.",
       "loadFailed": "Não foi possível carregar as configurações de aprovação do cliente.",
       "source": {
         "org": "Organização",

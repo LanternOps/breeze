@@ -5,6 +5,7 @@ import { handleActionError, runAction } from '@/lib/runAction';
 import { fetchWithAuth, handleSessionExpired } from '@/stores/auth';
 import AutosaveSwitch from './partnerSettings/AutosaveSwitch';
 import { usePartnerSettingsSaveApi } from './partnerSettings/partnerSettingsSaveContext';
+import { ReadOnlyNote, useMayChange } from './PermissionFieldset';
 
 /**
  * Partner-wide defaults for the ML feature switches (`settings.ml`, read by
@@ -44,6 +45,7 @@ export default function PartnerMlFeaturesCard({
   onSaved: (ml: MlFeatureSettings) => void;
 }) {
   const { t } = useTranslation('settings');
+  const mayChange = useMayChange('organizations', 'write', { partnerWide: true });
   const [ml, setMl] = useState<MlState>(() => initialState(value));
   const [busy, setBusy] = useState(false);
   const { reportAutosave } = usePartnerSettingsSaveApi();
@@ -91,7 +93,7 @@ export default function PartnerMlFeaturesCard({
       </span>
       <AutosaveSwitch
         checked={ml[section][key] as boolean}
-        disabled={busy}
+        disabled={!mayChange || busy}
         onChange={(next) => void toggle(section, key, next)}
         labelledBy={`${testId}-label`}
         describedBy={`${testId}-description`}
@@ -102,6 +104,7 @@ export default function PartnerMlFeaturesCard({
 
   return (
     <div className="space-y-3" data-testid="partner-ml-features-card">
+      <ReadOnlyNote allowed={mayChange} className="" />
       <div>
         <h3 className="text-base font-semibold">{t('partnerSettingsPage.aiFeatures.anomalies.title')}</h3>
         <p className="text-sm text-muted-foreground">{t('partnerSettingsPage.aiFeatures.anomalies.description')}</p>

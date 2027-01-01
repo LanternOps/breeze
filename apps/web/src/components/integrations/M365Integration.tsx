@@ -17,6 +17,7 @@ import { useJwtClaims } from "../../lib/authScope";
 import { formatDateTime } from "@/lib/dateTimeFormat";
 import { useTranslation } from "react-i18next";
 import "@/lib/i18n";
+import PermissionFieldset, { useMayChange } from "../settings/PermissionFieldset";
 import { ErrorState } from "../shared/states/ErrorState";
 import { StateRegion } from "../shared/states/StateRegion";
 import type { M365LegacyStatus } from "./m365ConsentSummary";
@@ -77,6 +78,7 @@ function M365ConnectionCard({
   consentAvailable = false,
 }: M365IntegrationProps) {
   const { t } = useTranslation("integrations");
+  const mayChange = useMayChange("organizations", "write");
   const fieldId = useId();
   const currentOrgId = useOrgStore((value) => value.currentOrgId);
   const jwt = useJwtClaims();
@@ -448,6 +450,7 @@ function M365ConnectionCard({
           </ol>
         </details>
 
+        <PermissionFieldset allowed={mayChange}>
         <div className="grid gap-4 md:grid-cols-2">
           <div>
             <label htmlFor={`${fieldId}-tenant`} className="mb-1 block text-sm font-medium">
@@ -590,6 +593,7 @@ function M365ConnectionCard({
             </span>
           )}
         </div>
+        </PermissionFieldset>
       </div>
 
       {/* Status card */}

@@ -27,6 +27,7 @@ import SenderIdentitiesForm from './sendingDomains/SenderIdentitiesForm';
 import TestSendControl from './sendingDomains/TestSendControl';
 import { isTabVisible, isTrustLock, lockedCopySuffix, pollIntervalMs } from './sendingDomains/domainView';
 import '@/lib/i18n';
+import { ReadOnlyNote, useMayChange } from './PermissionFieldset';
 
 const UNAUTHORIZED = () => void navigateTo(loginPathWithNext(), { replace: true });
 
@@ -48,6 +49,7 @@ interface InboundState {
  */
 export default function PartnerSendingDomainTab() {
   const { t } = useTranslation('settings');
+  const mayChange = useMayChange('organizations', 'write', { partnerWide: true });
   const [data, setData] = useState<SendingDomainsListResponse | null>(null);
   const [unsupported, setUnsupported] = useState(false);
   const [loading, setLoading] = useState(true);
@@ -254,8 +256,9 @@ export default function PartnerSendingDomainTab() {
         </section>
       ) : (
         <>
+          <ReadOnlyNote allowed={mayChange} className="" />
           <AddDomainForm
-            disabled={busy || domains.length >= capability.maxDomains}
+            disabled={!mayChange || busy || domains.length >= capability.maxDomains}
             showRecommendation={domains.length === 0}
             onAdd={handleAdd}
           />
@@ -265,12 +268,12 @@ export default function PartnerSendingDomainTab() {
               key={d.id}
               domain={d}
               verifiesByDns={capability.verifiesByDns}
-              busy={busy}
+              busy={!mayChange || busy}
               nowMs={nowMs}
               onCheckNow={handleCheck}
               onRemove={handleRemove}
             >
-              <TestSendControl domain={d} busy={busy} onSend={handleTest} />
+              <TestSendControl domain={d} busy={!mayChange || busy} onSend={handleTest} />
             </DomainStatusPanel>
           ))}
 
@@ -278,7 +281,7 @@ export default function PartnerSendingDomainTab() {
             domains={domains}
             identities={identities}
             inbound={inbound}
-            busy={busy}
+            busy={!mayChange || busy}
             onSave={handleSaveIdentity}
             onClear={handleClearIdentity}
           />

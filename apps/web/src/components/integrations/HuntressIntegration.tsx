@@ -23,6 +23,7 @@ import { type Organization, useOrgStore } from "../../stores/orgStore";
 import { formatDateTime } from "@/lib/dateTimeFormat";
 import { Trans, useTranslation } from "react-i18next";
 import "@/lib/i18n";
+import { ReadOnlyNote, useMayChange } from "../settings/PermissionFieldset";
 import { ConfirmDialog } from "../shared/ConfirmDialog";
 import { ListPager } from "../shared/list/ListPager";
 import { SortableTh } from "../shared/SortableTh";
@@ -204,6 +205,7 @@ function syncStatusBadge(
 
 export default function HuntressIntegration() {
   const { t } = useTranslation("integrations");
+  const mayChange = useMayChange("organizations", "write", { partnerWide: true });
   const [loading, setLoading] = useState(true);
   const [loadError, setLoadError] = useState<string | null>(null);
   const [statusError, setStatusError] = useState<string | null>(null);
@@ -746,6 +748,8 @@ export default function HuntressIntegration() {
             {syncStatusBadge(integration, t)}
           </div>
 
+          <ReadOnlyNote allowed={mayChange} className="mt-4" />
+          <fieldset disabled={!mayChange} className="m-0 min-w-0 border-0 p-0">
           <div className="mt-5 grid gap-4 md:grid-cols-2">
             <div>
               <label htmlFor="huntress-connection-name" className="mb-1 block text-sm font-medium">
@@ -937,6 +941,7 @@ export default function HuntressIntegration() {
               </span>
             )}
           </div>
+          </fieldset>
         </div>
       )}
 
@@ -1234,7 +1239,7 @@ export default function HuntressIntegration() {
                               event.target.value || null,
                             )
                           }
-                          disabled={mappingSaving[row.huntressOrgId]}
+                          disabled={!mayChange || mappingSaving[row.huntressOrgId]}
                           className="h-9 w-full max-w-xs rounded-md border bg-background px-2 text-sm outline-hidden focus:ring-2 focus:ring-primary/30 disabled:opacity-50"
                         >
                           <option value="">
@@ -1252,7 +1257,7 @@ export default function HuntressIntegration() {
                             onClick={() =>
                               void handleMap(row.huntressOrgId, null)
                             }
-                            disabled={mappingSaving[row.huntressOrgId]}
+                            disabled={!mayChange || mappingSaving[row.huntressOrgId]}
                             className="inline-flex h-9 shrink-0 items-center gap-1 rounded-md border px-2 text-xs font-medium text-muted-foreground hover:bg-muted disabled:opacity-50"
                           >
                             <Unplug className="h-3.5 w-3.5" />{" "}

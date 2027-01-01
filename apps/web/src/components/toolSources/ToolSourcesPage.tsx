@@ -3,6 +3,7 @@ import { useTranslation } from 'react-i18next';
 import '@/lib/i18n';
 import { Plus } from 'lucide-react';
 import { fetchWithAuth } from '../../stores/auth';
+import { useMayChange } from '../settings/PermissionFieldset';
 import { Dialog } from '../shared/Dialog';
 import { PageHeader } from '../shared/PageHeader';
 import { ResponsiveTable, DataCard } from '../shared/ResponsiveTable';
@@ -27,6 +28,7 @@ const NONE: ToolSourceDto[] = [];
  * source; a source's tools live on its detail page.
  */
 export default function ToolSourcesPage() {
+  const mayAdd = useMayChange('tool_sources', 'write');
   const { t } = useTranslation('toolSources');
   const [sources, setSources] = useState<ToolSourceDto[] | null>(null);
   const [loadError, setLoadError] = useState<LoadError | null>(null);
@@ -80,7 +82,7 @@ export default function ToolSourcesPage() {
 
   return (
     <div className="space-y-4 p-4" data-testid="tool-sources-page">
-      <PageHeader title={t('title')} description={t('subtitle')} actions={(
+      <PageHeader title={t('title')} description={t('subtitle')} actions={mayAdd && (
         <button
           type="button"
           data-testid="tool-sources-add"

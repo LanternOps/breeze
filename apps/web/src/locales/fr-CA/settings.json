@@ -8752,7 +8752,6 @@
       "enforcementHard": "Stricte (bloquer jusqu’à l’approbation)",
       "ttlLabel": "La demande d’approbation expire après (heures)",
       "ttlRange": "L’expiration doit être comprise entre {{min}} et {{max}} heures",
-      "readOnly": "Vous avez besoin de droits de paramétrage à l’échelle du partenaire pour modifier cette politique. Les valeurs actuelles sont affichées.",
       "loadFailed": "Impossible de charger les paramètres d’approbation du client.",
       "source": {
         "org": "Organisation",

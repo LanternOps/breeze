@@ -3,7 +3,9 @@ import { useTranslation } from 'react-i18next';
 import '../../lib/i18n';
 import { fetchWithAuth } from '../../stores/auth';
 import { runAction, handleActionError } from '../../lib/runAction';
-import { usePermissions } from '../../lib/permissions';
+import { ReadOnlyNote, useMayChange } from '../settings/PermissionFieldset';
+import { EntityLink } from '../shared/EntityLink';
+import { useOpensRecords } from '@/hooks/useOpensRecords';
 import RemindersSettingsSection, { reminderDraft, reminderPatch, reminderDraftInvalid, type ReminderDraft } from './RemindersSettingsSection';
 import InheritedField from '../shared/InheritedField';
 import { useUnsavedForm } from '../settings/unsavedForms';
@@ -37,6 +39,7 @@ export function FeeFields({ view, setValues, disabled, scope, affirmations, setA
   scope: 'partner' | 'org'; affirmations?: FeeAffirmations; setAffirmations?: (value: FeeAffirmations) => void;
 }) {
   const { t } = useTranslation('billing');
+  const opens = useOpensRecords();
   // The card fee as typed: "1.0" on the way to "1.05" is the same number.
   const [cardText, setCardText] = useState('');
   const [requesting, setRequesting] = useState(false);
@@ -88,7 +91,7 @@ export function FeeFields({ view, setValues, disabled, scope, affirmations, setA
   const gapText = (client: FeeAuthorizationGap) => [feeLower(client) || !client.capGap ? feeText(client) : '', capText(client)]
     .filter(Boolean).join('. ');
   const gapRow = (client: FeeAuthorizationGap, action: string) => <li key={client.orgId} className="flex flex-wrap items-center justify-between gap-2 text-sm">
-    <span className="min-w-0 break-words">{scope === 'org' ? gapText(client) : <>{client.orgName} — {gapText(client)}</>}</span>
+    <span className="min-w-0 break-words">{scope === 'org' ? gapText(client) : <><EntityLink kind="org" id={opens.org ? client.orgId : ''} name={client.orgName} /> — {gapText(client)}</>}</span>
     <button type="button" data-testid={`autopay-reauthorize-${client.orgId}`} disabled={disabled || requesting}
       className={autopayButton.secondary} onClick={() => void requestAuthorization(client.orgId)}>{action}</button>
   </li>;
@@ -292,12 +295,14 @@ export function PaymentFields({ view, setValues, disabled = false }: {
 }
 export default function PaymentsSettingsTab({ orgId }: { orgId?: string }) {
   const model = usePaymentSettings(orgId); const { t } = useTranslation('billing');
-  const { can } = usePermissions(); const canManage = can('billing', 'manage');
+  // The partner's own values hold for every organization, so their route asks for the whole partner as well.
+  const canManage = useMayChange('billing', 'manage', { partnerWide: !orgId });
   useUnsavedForm(canManage && model.changed);
   if (model.loading) return <p data-testid="autopay-settings-loading">{t('autopay.loading')}</p>;
   if (model.error) return <p role="alert" data-testid="autopay-settings-error">{t('autopay.error')}</p>;
   if (!model.view || !model.reminders) return null;
   return <div className="space-y-6" data-testid="autopay-payments-shell">
+    <ReadOnlyNote allowed={canManage} className="" />
     <RemindersSettingsSection scope={orgId ? 'org' : 'partner'} value={model.reminders}
       inherited={model.view.inherited} onChange={model.setReminders} disabled={!canManage || model.saving} />
     {model.view.autopayEnabled && <section data-testid="autopay-settings-section" className="min-w-0 space-y-4 rounded-lg border bg-card p-6">

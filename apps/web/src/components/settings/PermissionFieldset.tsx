@@ -35,6 +35,14 @@ export function useMayChangeAgentRules(): boolean {
   return useMayChange('orgs' as PermissionResource, 'write');
 }
 
+/** Ticket statuses and priorities: their routes ask for an administrator of the whole partner as well. */
+export function useMayChangeTicketSetup(): boolean {
+  const granted = useMayChange('tickets', 'write', { partnerWide: true });
+  const everything = useMayChange('*' as PermissionResource, '*' as PermissionAction);
+  const platformAdmin = useAuthStore((s) => s.user?.isPlatformAdmin) === true;
+  return granted && (everything || platformAdmin);
+}
+
 /** Says above a form why nothing in it can be changed. */
 export function ReadOnlyNote({ allowed, className = 'mb-4' }: { allowed: boolean; className?: string }) {
   const { t } = useTranslation('settings');

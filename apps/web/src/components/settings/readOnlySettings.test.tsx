@@ -19,19 +19,32 @@ vi.mock('@/lib/authScope', async (importOriginal) => ({
   useJwtClaims: () => ({ status: 'resolved', claims }),
   getJwtClaims: () => claims,
 }));
-const orgState = vi.hoisted(() => ({ currentOrgId: 'org-1', organizations: [{ id: 'org-1', name: 'Acme' }], fetchOrganizations: () => Promise.resolve() }));
+const orgState = vi.hoisted(() => ({ currentOrgId: 'org-1', organizations: [{ id: 'org-1', name: 'Acme' }], fetchOrganizations: () => Promise.resolve(), setServiceManagementMode: () => {} }));
 vi.mock('../../stores/orgStore', () => ({
   useOrgStore: Object.assign((select?: (s: unknown) => unknown) => (select ? select(orgState) : orgState), { getState: () => orgState, subscribe: () => () => {} }),
 }));
 
 import { useAuthStore } from '../../stores/auth';
 import OrgBillingSettings from '../billing/OrgBillingSettings';
+import AiReplyDisclosureCard from './AiReplyDisclosureCard';
 import BusinessHoursCard from './BusinessHoursCard';
+import CannedResponsesCard from './CannedResponsesCard';
+import CatalogDefaultsCard from './CatalogDefaultsCard';
+import EmailTemplateEditor from './EmailTemplateEditor';
+import InboundEmailCard from './InboundEmailCard';
 import KnownGuestsSettings from './KnownGuestsSettings';
 import OrgPortalSettingsEditor from './OrgPortalSettingsEditor';
 import OrgSecuritySettings from './OrgSecuritySettings';
 import OrgTicketSettingsEditor from './OrgTicketSettingsEditor';
+import PartnerMlFeaturesCard from './PartnerMlFeaturesCard';
+import PartnerModulesCard from './PartnerModulesCard';
+import PartnerSendingDomainTab from './PartnerSendingDomainTab';
 import SsoProviderList from './SsoProviderList';
+import TicketCategoriesPage from './TicketCategoriesPage';
+import TicketFormsCard from './TicketFormsCard';
+import TicketPrioritiesTab from './TicketPrioritiesTab';
+import TicketStatusesTab from './TicketStatusesTab';
+import TimeTrackingSettingsCard from './TimeTrackingSettingsCard';
 
 const signIn = (grants: string[], canManagePartnerWide = true) => useAuthStore.setState({
   user: { id: 'u-1', canManagePartnerWide, permissions: grants.map((g) => ({ resource: g.split(':')[0], action: g.split(':')[1] })) } as never,
@@ -62,7 +75,7 @@ const expectUsable = (testId: string, usable: boolean) => {
 describe('organization settings without the right to change them', () => {
   it('portal: reads the switches, and the preview still works', async () => {
     answers = [['portal-settings', { data: { enableTickets: true } }], ['portal-users', { data: [] }], ['portal-preview', { data: {} }]];
-    await forBoth(() => render(<OrgPortalSettingsEditor orgId="org-1" />), 'organizations:write', async (mayChange) => {
+    await forBoth(() => render(<OrgPortalSettingsEditor orgId="org-1" onDirty={vi.fn()} onSave={vi.fn()} />), 'organizations:write', async (mayChange) => {
       await screen.findByTestId('org-portal-settings');
       expectUsable('org-portal-support-email', mayChange);
       expectUsable('org-portal-enable-all-visibility', mayChange);
@@ -76,7 +89,7 @@ describe('organization settings without the right to change them', () => {
     fetchWithAuth.mockImplementation(async (url: string) => url.includes('/business-calendars')
       ? new Response('{}', { status: 500 })
       : new Response(JSON.stringify({ data: {}, settings: {} }), { status: 200 }));
-    await forBoth(() => render(<OrgTicketSettingsEditor orgId="org-1" />), 'organizations:write', async (mayChange) => {
+    await forBoth(() => render(<OrgTicketSettingsEditor orgId="org-1" onDirty={vi.fn()} onSave={vi.fn()} />), 'organizations:write', async (mayChange) => {
       await screen.findByTestId('org-ticket-settings');
       expectUsable('org-ticket-save', mayChange);
       expectUsable('org-ticket-sla-urgent-response', mayChange);
@@ -173,3 +186,140 @@ describe('business hours', () => {
   });
 });
 
+
+describe('partner settings cards that save by themselves', () => {
+  it('service modules', async () => {
+    await forBoth(() => render(<PartnerModulesCard serviceManagementMode="native" topologyFeatureFlags={undefined} />), 'organizations:write', (mayChange) => {
+      expectUsable('partner-modules-mode-off', mayChange);
+      expectUsable('partner-modules-topology', mayChange);
+    });
+  });
+
+  it('machine learning switches', async () => {
+    await forBoth(() => render(<PartnerMlFeaturesCard value={undefined} onSaved={vi.fn()} />), 'organizations:write', (mayChange) => {
+      expectUsable('partner-ml-anomalies-enabled', mayChange);
+    });
+  });
+
+  it('e-mail templates: the text can be read, not saved or reset', async () => {
+    await forBoth(() => render(<EmailTemplateEditor templateId="ticket_comment_notification" value={undefined} onBack={vi.fn()} onSaved={vi.fn()} />), 'organizations:write', (mayChange) => {
+      for (const id of ['email-template-subject', 'email-template-save', 'email-template-reset']) expectUsable(id, mayChange);
+      expectUsable('email-template-back', true);
+    });
+  });
+
+  it('sending domains: nothing is added, checked, removed or sent', async () => {
+    answers = [['/partner/sending-domains', {
+      capability: { eligible: true, reason: null, verifiesByDns: true, maxDomains: 3, supported: true, provider: 'fake' },
+      domains: [{ id: 'd-1', domain: 'mail.example.com', provider: 'fake', status: 'verified', dnsRecords: [], providerManaged: true, createdAt: '2026-01-01T00:00:00Z', statusChangedAt: '2026-01-01T00:00:00Z' }],
+      identities: [],
+    }]];
+    await forBoth(() => render(<PartnerSendingDomainTab />), 'organizations:write', async (mayChange) => {
+      expectUsable((await screen.findByTestId('sending-domain-d-1-remove')).dataset.testid!, mayChange);
+      expectUsable('sending-domain-d-1-check', mayChange);
+      expect(screen.queryAllByTestId('settings-read-only')).toHaveLength(mayChange ? 0 : 1);
+    });
+  });
+});
+
+describe('ticketing and catalog settings', () => {
+  const offered = (testId: string, yes: boolean) => expect(screen.queryAllByTestId(testId)).toHaveLength(yes ? 1 : 0);
+
+  it('statuses: only an administrator is offered the changes, not everybody who may work on tickets', async () => {
+    answers = [['/ticket-config', { data: { statuses: [{ id: 's-1', name: 'Parts', coreStatus: 'open', color: '#111111', sortOrder: 1, isSystem: false, isActive: true }] } }]];
+    for (const [grants, wide, yes] of [[['tickets:read'], true, false], [['tickets:read', 'tickets:write'], true, false], [['*:*'], false, false], [['*:*'], true, true]] as const) {
+      cleanup();
+      signIn([...grants], wide);
+      render(<TicketStatusesTab />);
+      await screen.findByText('Parts');
+      for (const id of ['status-add-toggle', 'status-edit-s-1', 'status-toggle-s-1', 'status-up-s-1']) offered(id, yes);
+      offered('settings-read-only', !yes);
+    }
+  });
+
+  it('priorities: the labels and times can be read, only an administrator saves them', async () => {
+    answers = [['/ticket-config', { data: { priorities: Object.fromEntries(['urgent', 'high', 'normal', 'low'].map((p) => [p, { label: null, responseSlaMinutes: null, resolutionSlaMinutes: null }])) } }]];
+    for (const [grants, yes] of [[['tickets:read', 'tickets:write'], false], [['*:*'], true]] as const) {
+      cleanup();
+      signIn([...grants]);
+      render(<TicketPrioritiesTab />);
+      await screen.findByTestId('priorities-save');
+      expectUsable('priorities-save', yes);
+      expectUsable('priority-label-urgent', yes);
+    }
+  });
+
+  it('categories: a person of one organization, or without tickets:write, only reads them', async () => {
+    answers = [['/ticket-categories', { data: [{ id: 'c-1', name: 'Hardware', color: '#111111', parentId: null, isActive: true, sortOrder: 1 }] }]];
+    for (const [grants, scope, yes] of [[['tickets:read'], 'partner', false], [['tickets:write'], 'organization', false], [['tickets:write'], 'partner', true]] as const) {
+      cleanup();
+      claims.scope = scope;
+      signIn([...grants]);
+      render(<TicketCategoriesPage />);
+      await screen.findByTestId('ticket-category-row-c-1');
+      for (const id of ['ticket-categories-create-button', 'ticket-category-edit-c-1', 'ticket-category-toggle-c-1', 'ticket-category-move-up-c-1']) offered(id, yes);
+    }
+    claims.scope = 'partner';
+  });
+
+  const form = (id: string, orgId: string | null) => ({ id, orgId, name: id, fields: [], isActive: true, showInPortal: false, visibleOrgIds: null, categoryId: null });
+  it('intake forms: without tickets:write none can be made or changed', async () => {
+    answers = [['/ticket-forms', { data: [form('shared', null), form('own', 'org-1')] }]];
+    await forBoth(() => render(<TicketFormsCard />), 'tickets:write', async (mayChange) => {
+      await screen.findByTestId('ticket-form-row-own');
+      for (const id of ['ticket-form-create', 'ticket-form-edit-shared', 'ticket-form-delete-shared', 'ticket-form-edit-own']) offered(id, mayChange);
+    });
+  });
+
+  it('intake forms: with only some of the organizations, a shared form is read and a new one belongs to one organization', async () => {
+    answers = [['/ticket-forms', { data: [form('shared', null), form('own', 'org-1')] }]];
+    signIn(['tickets:write'], false);
+    render(<TicketFormsCard />);
+    await screen.findByTestId('ticket-form-row-own');
+    offered('ticket-form-edit-shared', false);
+    offered('ticket-form-delete-shared', false);
+    offered('ticket-form-edit-own', true);
+    fireEvent.click(screen.getByTestId('ticket-form-create'));
+    expectUsable('ticket-form-owner-partner', false);
+    expect(screen.getByTestId('ticket-form-owner-org')).toBeChecked();
+  });
+
+  it('canned responses', async () => {
+    answers = [['response-templates', { data: [{ id: 'r-1', name: 'Hello', body: 'Hi', category: null }] }]];
+    await forBoth(() => render(<CannedResponsesCard />), 'tickets:write', async (mayChange) => {
+      await screen.findByTestId('canned-response-row-r-1');
+      for (const id of ['canned-response-new', 'canned-response-edit-r-1', 'canned-response-delete-r-1']) offered(id, mayChange);
+    });
+  });
+
+  it('inbound e-mail: the address can still be copied', async () => {
+    answers = [['/ticket-config', { data: { inbound: { enabled: true, defaultTriageOrgId: null, unknownSenderMode: 'quarantine', autoresponderEnabled: false, domainConfigured: true, address: 'acme@mail.example.com', inboundLocalPart: 'acme' } } }]];
+    await forBoth(() => render(<InboundEmailCard />), 'organizations:write', async (mayChange) => {
+      await screen.findByTestId('inbound-email-card');
+      for (const id of ['inbound-enabled-toggle', 'inbound-triage-org', 'inbound-unknown-drop', 'inbound-autoresponder-toggle', 'inbound-localpart']) expectUsable(id, mayChange);
+      expectUsable('inbound-address-copy', true);
+    });
+  });
+
+  it('the line under AI replies', async () => {
+    await forBoth(() => render(<AiReplyDisclosureCard />), 'organizations:write', async (mayChange) => {
+      await screen.findByTestId('ai-reply-disclosure-card');
+      for (const id of ['ai-reply-disclosure-line', 'ai-reply-disclosure-save']) expectUsable(id, mayChange);
+    });
+  });
+
+  it('time tracking', async () => {
+    answers = [['/orgs/partners/me', { settings: { timeTracking: { sessionSuggestions: { enabled: true, minSessionSeconds: 777, mergeGapMinutes: 5 } } } }]];
+    await forBoth(() => render(<TimeTrackingSettingsCard />), 'organizations:write', async (mayChange) => {
+      await screen.findByDisplayValue('777');
+      for (const id of ['time-suggestions-enabled', 'time-suggestions-save']) expectUsable(id, mayChange);
+    });
+  });
+
+  it('catalog defaults need invoices:write', async () => {
+    await forBoth(() => render(<CatalogDefaultsCard />), 'invoices:write', async (mayChange) => {
+      await screen.findByTestId('catalog-defaults-card');
+      for (const id of ['catalog-defaults-markup', 'catalog-defaults-save']) expectUsable(id, mayChange);
+    });
+  });
+});

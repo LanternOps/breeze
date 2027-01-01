@@ -8752,7 +8752,6 @@
       "enforcementHard": "Rigida (blocca fino all’approvazione)",
       "ttlLabel": "La richiesta di approvazione scade dopo (ore)",
       "ttlRange": "La scadenza deve essere compresa tra {{min}} e {{max}} ore",
-      "readOnly": "Per modificare questa policy servono i diritti di configurazione a livello di partner. Vengono mostrati i valori attuali.",
       "loadFailed": "Impossibile caricare le impostazioni di approvazione del cliente.",
       "source": {
         "org": "Organizzazione",

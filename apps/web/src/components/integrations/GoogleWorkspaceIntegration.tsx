@@ -15,6 +15,7 @@ import { useOrgStore } from "../../stores/orgStore";
 import { formatDateTime } from "@/lib/dateTimeFormat";
 import { useTranslation } from "react-i18next";
 import "@/lib/i18n";
+import PermissionFieldset, { useMayChange } from "../settings/PermissionFieldset";
 import { ErrorState } from "../shared/states/ErrorState";
 import { StateRegion } from "../shared/states/StateRegion";
 import { IntegrationPanelHeader } from "./IntegrationPanelHeader";
@@ -55,6 +56,7 @@ export default function GoogleWorkspaceIntegration() {
 /** `orgId`: the organization the card was mounted for; every request names it. */
 function GoogleWorkspaceCard({ orgId }: { orgId: string | null }) {
   const { t } = useTranslation("integrations");
+  const mayChange = useMayChange("organizations", "write");
   const orgScope = useMemo(() => (orgId ? { orgIdOverride: orgId } : {}), [orgId]);
   const [loading, setLoading] = useState(true);
   const [loadError, setLoadError] = useState<string | null>(null);
@@ -379,6 +381,7 @@ function GoogleWorkspaceCard({ orgId }: { orgId: string | null }) {
           </pre>
         </details>
 
+        <PermissionFieldset allowed={mayChange}>
         <div className="grid gap-4 md:grid-cols-2">
           <div>
             <label className="mb-1 block text-sm font-medium">
@@ -490,6 +493,7 @@ function GoogleWorkspaceCard({ orgId }: { orgId: string | null }) {
             </span>
           )}
         </div>
+        </PermissionFieldset>
       </div>
 
       {/* Status card */}

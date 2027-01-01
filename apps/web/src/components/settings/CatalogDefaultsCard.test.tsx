@@ -6,7 +6,7 @@ import { i18n } from '../../lib/i18n';
 import CatalogDefaultsCard from './CatalogDefaultsCard';
 
 const fetchMock = vi.fn();
-vi.mock('../../stores/auth', () => ({ fetchWithAuth: (...args: unknown[]) => fetchMock(...args) }));
+vi.mock('../../stores/auth', () => ({ useAuthStore: (select: (state: unknown) => unknown) => select({ user: null }), fetchWithAuth: (...args: unknown[]) => fetchMock(...args) }));
 
 beforeEach(() => {
   fetchMock.mockReset();
