@@ -29,6 +29,7 @@ import { ConfirmDialog } from '@/components/shared/ConfirmDialog';
 import { Dialog } from '@/components/shared/Dialog';
 import { EmptyState } from '@/components/shared/EmptyState';
 import { navigateTo } from '@/lib/navigation';
+import { scrollWithinNearest } from '@/lib/scrollWithin';
 import { reviewListHref } from '@/components/devices/admissions/admissionHash';
 import { fetchRunDetail } from './automationRunData';
 import { useRunHistory, type RunHistorySource, type RunHistoryTrigger } from './useRunHistory';
@@ -858,7 +859,7 @@ export default function AutomationRunHistory({
   const [leftRunning, setLeftRunning] = useState<{ startedAt: string; count: number } | null>(null);
   const leftRunningRef = useRef<HTMLDivElement>(null);
   // The run can have been far down the list.
-  useEffect(() => { if (leftRunning) leftRunningRef.current?.scrollIntoView?.({ block: 'nearest' }); }, [leftRunning]);
+  useEffect(() => { if (leftRunning && leftRunningRef.current) scrollWithinNearest(leftRunningRef.current); }, [leftRunning]);
   const [statusFilter, setStatusFilter] = useState<string>('all');
   const [triggerFilter, setTriggerFilter] = useState<string>('all');
   const history = useRunHistory(isOpen ? source : undefined, automationName ?? '');
