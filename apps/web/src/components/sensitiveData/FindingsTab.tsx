@@ -50,7 +50,7 @@ export default function FindingsTab() {
   const filterKey = new URLSearchParams(Object.entries({ dataType, risk, status, scanId }).filter(([, value]) => value)).toString();
 
   const [search] = useHashParam('q');
-  const { source, answer, current, failed, forbidden } = useFindingsSource(filterKey, search);
+  const { source, answer, current, failed, readBefore, forbidden } = useFindingsSource(filterKey, search);
   const [refreshToken, setRefreshToken] = useState(0);
   const readAgain = () => setRefreshToken((n) => n + 1);
   const findings = answer?.rows ?? NO_FINDINGS;
@@ -213,8 +213,8 @@ export default function FindingsTab() {
         />
       )}
 
-      {/* The list draws no pages beside a failure, so a page that cannot be read would have no way back. */}
-      {failed && page !== '' && (
+      {/* The list draws no pages when its first read fails, so a link to such a page would have no way back. */}
+      {failed && !readBefore && page !== '' && (
         // A step of its own: the list follows a change of the address, not a rewrite of it.
         <button type="button" onClick={() => { window.location.hash = writeHashKeys(window.location.hash, { page: null }, SENSITIVE_TABS); }} className="h-9 rounded-md border px-3 text-sm font-medium hover:bg-muted">
           {t('common:list.pager.first')}
