@@ -8,7 +8,7 @@ import { requirePermission, requireScope } from '../../middleware/auth';
 import { siteScopeCondition } from '../../services/aiToolsSiteScope';
 import { notParkedDeviceCondition } from '../../services/unassignedPool/selectorPredicate';
 import { getPagination } from './helpers';
-import { toScanListItem, undeliveredCommandIds } from './scanListItem';
+import { scanFailureReasons, toScanListItem, undeliveredCommandIds } from './scanListItem';
 import { listFleetScansQuerySchema } from './schemas';
 
 const ACTIVE_STATUSES = ['queued', 'running'];
@@ -53,6 +53,8 @@ fleetScansRoutes.get(
       query.orgId ? eq(devices.orgId, query.orgId) : undefined,
       siteScopeCondition(auth, devices.siteId),
       query.deviceId ? eq(devices.id, query.deviceId) : undefined,
+      query.sweepId ? eq(securityScans.sweepId, query.sweepId) : undefined,
+      query.status ? eq(securityScans.status, query.status) : undefined,
       query.state === 'active' ? inArray(securityScans.status, ACTIVE_STATUSES) : undefined,
       query.state === 'ended' ? notInArray(securityScans.status, ACTIVE_STATUSES) : undefined,
       heldAt(asOf, query.state),
@@ -80,9 +82,14 @@ fleetScansRoutes.get(
       .offset(offset);
 
     const undelivered = await undeliveredCommandIds(rows.map((row) => row.scan));
+    const reasons = await scanFailureReasons(rows.map((row) => row.scan));
 
     return c.json({
-      data: rows.map((row) => ({ ...toScanListItem(row.scan, row.device, undelivered), orgName: row.orgName })),
+      data: rows.map((row) => ({
+        ...toScanListItem(row.scan, row.device, undelivered),
+        orgName: row.orgName,
+        failureReason: reasons.get(row.scan.id) ?? null,
+      })),
       pagination: { page, limit, total, totalPages: Math.max(1, Math.ceil(total / limit)) },
       asOf: asOf.toISOString(),
     });

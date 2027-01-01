@@ -38,6 +38,9 @@ export const complianceRoutes = new Hono();
 const encryptionStateOf = (device: { reported: boolean; encryptionStatus: ReturnType<typeof normalizeEncryption> }) =>
   device.reported ? device.encryptionStatus : 'not_reported' as const;
 
+/** What "With issues" counts on /admin-audit, and what `issue=any_issue` lists. */
+const hasAnyAdminIssue = (device: { hasIssues: boolean }) => device.hasIssues;
+
 complianceRoutes.get(
   '/trends',
   requireScope('organization', 'partner', 'system'),
@@ -355,8 +358,10 @@ complianceRoutes.get(
 
     if (query.issue) {
       const issue = query.issue;
-      if (issue === 'no_issues') {
-        rows = rows.filter((row) => row.reported && !row.hasIssues);
+      if (issue === 'any_issue') {
+        rows = rows.filter(hasAnyAdminIssue);
+      } else if (issue === 'no_issues') {
+        rows = rows.filter((row) => row.reported && !hasAnyAdminIssue(row));
       } else if (issue === 'not_reported') {
         rows = rows.filter((row) => !row.reported);
       } else {
@@ -375,7 +380,7 @@ complianceRoutes.get(
       });
     }
 
-    const devicesWithIssues = rows.filter((row) => row.hasIssues).length;
+    const devicesWithIssues = rows.filter(hasAnyAdminIssue).length;
     const totalAdmins = rows.reduce((sum, row) => sum + row.totalAdmins, 0);
     const defaultAccounts = rows.reduce((sum, row) => sum + row.issueCounts.defaultAccounts, 0);
     const weakPasswords = rows.reduce((sum, row) => sum + row.issueCounts.weakPasswords, 0);
