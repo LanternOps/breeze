@@ -251,6 +251,9 @@ export default function ContactsCard({ orgId, onContactsChanged }: ContactsCardP
    * without this the slower response wins and paints a list nobody asked for.
    */
   const loadSeq = useRef(0);
+  /** What the rows on screen answer: a later read of the same that fails leaves them there. */
+  const rowsOf = useRef('');
+  const [keptRows, setKeptRows] = useState(false);
   // Caller verification (#6354): the drawer is hash-addressed
   // (#contacts/<id>/verification) and never mounts while the flag is off.
   const callerVerificationEnabled = useCallerVerificationEnabled();
@@ -280,6 +283,7 @@ export default function ContactsCard({ orgId, onContactsChanged }: ContactsCardP
     const superseded = () => seq !== loadSeq.current;
     setLoading(true);
     setLoadError(false);
+    const asked = JSON.stringify([orgId, readPage, siteFilter, roleFilter, order]);
     const request = (page: number, limit: number) => {
       const params = new URLSearchParams({ page: String(page), limit: String(limit) });
       if (siteFilter) params.set('siteId', siteFilter);
@@ -314,6 +318,7 @@ export default function ContactsCard({ orgId, onContactsChanged }: ContactsCardP
         }, { pageSize: LIST_PAGE_SIZE, strictShape: true });
         if (tooMany) setList({ kind: 'tooMany', rows: [], total: tooMany });
         else if (all) setList({ kind: 'all', rows: all, total: all.length });
+        if (tooMany || all) rowsOf.current = asked;
         return;
       }
       const res = await request(readPage, PAGE_SIZE);
@@ -334,9 +339,11 @@ export default function ContactsCard({ orgId, onContactsChanged }: ContactsCardP
         return;
       }
       setList({ kind: 'page', rows, total: count });
+      rowsOf.current = asked;
     } catch (err) {
       if (superseded()) return;
       console.warn('[ContactsCard] contacts load failed', err);
+      setKeptRows(rowsOf.current === asked);
       setLoadError(true);
     } finally {
       if (!clamping && !superseded()) setLoading(false);
@@ -366,6 +373,7 @@ export default function ContactsCard({ orgId, onContactsChanged }: ContactsCardP
     () => (unread ? [] : list.kind === 'all' ? found.slice((page - 1) * PAGE_SIZE, page * PAGE_SIZE) : found),
     [unread, list.kind, found, page],
   );
+  const showKept = loadError && keptRows && contacts.length > 0;
   // Only what stands in the list: a contact that left it after a reload must not go into a request.
   const selected = useMemo(() => new Set(contacts.filter((c) => selectedIds.has(c.id)).map((c) => c.id)), [contacts, selectedIds]);
 
@@ -870,7 +878,7 @@ export default function ContactsCard({ orgId, onContactsChanged }: ContactsCardP
 
       {loadError && (
         <div className="rounded-lg border bg-card p-6 text-sm text-muted-foreground" data-testid="org-contacts-load-error">
-          {t('contactsCard.errors.load')}{' '}
+          {showKept ? t('common:stateParts.error.refreshFailed') : t('contactsCard.errors.load')}{' '}
           <button type="button" onClick={() => void loadContacts()} className="underline hover:text-foreground">
             {t('contactsCard.actions.retry')}
           </button>
@@ -930,7 +938,7 @@ export default function ContactsCard({ orgId, onContactsChanged }: ContactsCardP
         </div>
       )}
 
-      {!loadError && contacts.length > 0 && (
+      {(!loadError || showKept) && contacts.length > 0 && (
         <div className="overflow-x-auto rounded-lg border bg-card shadow-xs">
           <table className="w-full text-sm" data-testid="org-contacts-table">
             <thead>
@@ -1106,7 +1114,7 @@ export default function ContactsCard({ orgId, onContactsChanged }: ContactsCardP
         </div>
       )}
 
-      {!loadError && !tooManyToSearch && total > PAGE_SIZE && (
+      {(!loadError || showKept) && !tooManyToSearch && total > PAGE_SIZE && (
         <div className="flex items-center justify-between text-xs text-muted-foreground">
           <span data-testid="org-contacts-page">
             {t('contactsCard.pagination.summary', { from: rangeFrom, to: rangeTo, total })}

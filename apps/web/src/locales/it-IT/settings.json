@@ -1731,8 +1731,6 @@
     "darkAssetsPreview": "Anteprima asset scuri"
   },
   "enrollmentKeys": {
-    "fetchFailed": "Recupero chiavi di registrazione non riuscito",
-    "genericError": "Si è verificato un errore",
     "createFailed": "Creazione chiave di registrazione non riuscita",
     "expiresAtPast": "La scadenza deve essere nel futuro.",
     "expiresAtTooLate": "La scadenza può essere al massimo {{duration}} da adesso.",
@@ -1753,7 +1751,6 @@
       "exhausted": "Esaurita",
       "active": "Attiva"
     },
-    "loading": "Caricamento chiavi di registrazione...",
     "title": "Chiavi di registrazione",
     "description": "Crea e gestisci le chiavi per la registrazione degli agent. Usa queste chiavi con <code>breeze-agent enroll <key/></code>",
     "createKey": "Crea chiave",
@@ -1776,7 +1773,10 @@
     "copyShortCode": "Copia codice breve",
     "shortCodeCopyFailed": "Il codice breve non è stato copiato. Selezionalo nell'elenco e copialo a mano.",
     "never": "Mai",
-    "downloadInstaller": "Scarica programma di installazione preconfigurato",
+    "downloadWindows": "Scarica per Windows (.msi)",
+    "downloadMacos": "Scarica per macOS (.zip)",
+    "sortNotHere": "Sempre prima la chiave più recente: questo elenco non si può ordinare.",
+    "pageEmptied": "In questa pagina non ci sono più chiavi.",
     "downloading": "Download in corso...",
     "installerDialogTitle": "Scarica il programma di installazione per \"{{name}}\"",
     "installerDialogDescription": "Il programma di installazione viene creato per un numero fisso di dispositivi. Ogni dispositivo che lo esegue ne utilizza uno.",
@@ -1787,8 +1787,6 @@
     "installerDeviceCountUnlimited": "Questa chiave non ha limiti di utilizzo.",
     "installerDeviceCountRange": "Inserisci un numero intero da 1 a {{max}}.",
     "rotate": "Ruota",
-    "page": "Pagina {{current}} di {{total}}",
-    "previous": "Precedente",
     "createTitle": "Crea chiave di registrazione",
     "createDescription": "Genera una nuova chiave per la registrazione degli agent.",
     "namePlaceholder": "ad es. Server di produzione",

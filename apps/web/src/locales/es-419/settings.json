@@ -1731,8 +1731,6 @@
     "darkAssetsPreview": "Vista previa de activos oscuros"
   },
   "enrollmentKeys": {
-    "fetchFailed": "No se pudieron recuperar las claves de inscripción",
-    "genericError": "Se produjo un error",
     "createFailed": "No se pudo crear la clave de inscripción",
     "expiresAtPast": "La fecha de vencimiento debe estar en el futuro.",
     "expiresAtTooLate": "El vencimiento puede ser como máximo {{duration}} a partir de ahora.",
@@ -1753,7 +1751,6 @@
       "exhausted": "Agotado",
       "active": "Activo"
     },
-    "loading": "Cargando claves de inscripción...",
     "title": "Claves de inscripción",
     "description": "Cree y administre claves para inscribir agentes. Use estas claves con <code>breeze-agent enroll <key/></code>",
     "createKey": "Crear clave",
@@ -1776,7 +1773,10 @@
     "copyShortCode": "Copiar código corto",
     "shortCodeCopyFailed": "El código corto no se copió. Selecciónelo en la lista y cópielo a mano.",
     "never": "Nunca",
-    "downloadInstaller": "Descargar el instalador preconfigurado",
+    "downloadWindows": "Descargar para Windows (.msi)",
+    "downloadMacos": "Descargar para macOS (.zip)",
+    "sortNotHere": "Siempre la clave más reciente primero: esta lista no se puede ordenar.",
+    "pageEmptied": "Ya no quedan claves en esta página.",
     "downloading": "Descargando...",
     "installerDialogTitle": "Descargar instalador para \"{{name}}\"",
     "installerDialogDescription": "El instalador se genera para una cantidad fija de dispositivos. Cada dispositivo que lo ejecuta consume uno.",
@@ -1787,8 +1787,6 @@
     "installerDeviceCountUnlimited": "Esta clave no tiene límite de uso.",
     "installerDeviceCountRange": "Ingresa un número entero de 1 a {{max}}.",
     "rotate": "Rotar",
-    "page": "Página {{current}} de {{total}}",
-    "previous": "Anterior",
     "createTitle": "Crear clave de inscripción",
     "createDescription": "Genere una nueva clave para la inscripción de agentes.",
     "namePlaceholder": "por ejemplo, servidores de producción",
