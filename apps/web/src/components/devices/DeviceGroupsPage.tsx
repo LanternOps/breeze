@@ -559,7 +559,7 @@ export default function DeviceGroupsPage() {
         if (added.status === "stopped") {
           // The question is another organization's by now: the reason is told apart from it.
           if (stillAsked()) setFormError(added.message);
-          else showToast({ type: "error", message: added.message });
+          else if (added.message) showToast({ type: "error", message: added.message });
           if (added.changed) void reloadGroupsQuietly();
           return;
         }
