@@ -113,9 +113,9 @@ func DownloadSystemStateVerified(ctx context.Context, provider providers.BackupP
 			continue
 		}
 		remoteKey := path.Join(snapshotRootDir, snapshotID, systemStatePath, artifact.Path)
-		if dlErr := provider.Download(remoteKey, localPath); dlErr != nil {
+		if dlErr := integrity.DownloadUpTo(ctx, provider, remoteKey, localPath, artifact.SizeBytes, e); dlErr != nil {
 			_ = os.Remove(localPath)
-			return nil, nil, fmt.Errorf("artifact %s (%s): download: %w", artifact.Name, artifact.Path, dlErr)
+			return nil, nil, fmt.Errorf("artifact %s (%s): download: %w", artifact.Name, artifact.Path, artifactCheckError(dlErr, e))
 		}
 		if verifyErr := checkStagedArtifact(localPath, artifact, e); verifyErr != nil {
 			_ = os.Remove(localPath)
@@ -221,10 +221,15 @@ func checkStagedArtifact(localPath string, artifact systemstate.Artifact, e *int
 		return verifyArtifactIntegrity(localPath, artifact)
 	}
 	if _, err := integrity.CheckStoredBytes(localPath, integrity.Stored{Size: artifact.SizeBytes, SHA256: artifact.Checksum}, e); err != nil {
-		if code := integrity.FailureCode(err); code != "" {
-			return fmt.Errorf("%w (%s)", err, code)
-		}
-		return err
+		return artifactCheckError(err, e)
 	}
 	return nil
+}
+
+// artifactCheckError names the failure code of an attested artifact.
+func artifactCheckError(err error, e *integrity.Expectation) error {
+	if code := integrity.FailureCode(err); e.Attested() && code != "" {
+		return fmt.Errorf("%w (%s)", err, code)
+	}
+	return err
 }

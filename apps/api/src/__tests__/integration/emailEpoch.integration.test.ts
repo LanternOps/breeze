@@ -351,10 +351,11 @@ describe('PATCH /users/me email change — real route, real RLS (SR2-17, SR2-18)
     expect(res.status).toBe(200);
     const body = await res.json();
     // The response surfaces the OLD (still-authoritative) address, the requested
-    // address as pendingEmail, and verificationSent — never an optimistic swap.
+    // address as pendingEmail — never an optimistic swap. No mail service is set
+    // up in this suite, so no mail left (changeOwnEmail covers one that did).
     expect(body.email).toBe(oldEmail);
     expect(body.pendingEmail).toBe(newEmail);
-    expect(body.verificationSent).toBe(true);
+    expect(body.verificationSent).toBe(false);
 
     const after = await readUser(user.id);
     // users.email UNCHANGED; pending recorded; email_epoch advanced by exactly 1.

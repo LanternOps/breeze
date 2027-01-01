@@ -844,7 +844,7 @@
         "noneOnline": "nessuno online",
         "openCount": "{{count}} aperti",
         "criticalCount": "{{count}} critici",
-        "noCritical": "nessuno",
+        "noCritical": "nessuno critico",
         "hint": "Clicca un nome per cambiare · clicca una pagina per cambiare e aprirla"
       }
     },
@@ -2356,126 +2356,13 @@
     },
     "monitoring": {
       "MonitoringAssetsDashboard": {
-        "status": {
-          "online": "Online",
-          "warning": "Avviso",
-          "offline": "Offline",
-          "maintenance": "Manutenzione",
-          "unknown": "Sconosciuto"
-        },
-        "errors": {
-          "fetchAssets": "Impossibile recuperare le risorse di monitoraggio",
-          "loadDetails": "Impossibile caricare i dettagli del monitoraggio",
-          "update": "Impossibile aggiornare",
-          "disableMonitoring": "Impossibile disattivare il monitoraggio",
-          "communityRequired": "La stringa community è obbligatoria per SNMP v1/v2c",
-          "usernameRequired": "Il nome utente è richiesto per SNMP v3",
-          "saveSettings": "Impossibile salvare le impostazioni di monitoraggio"
-        },
-        "configuredPaused": "Configurato (in pausa)",
-        "notConfigured": "Non configurato",
-        "paused": "In pausa",
-        "everyInterval": "ogni {{interval}}",
-        "lastPolled": "Ultimo polling {{time}}",
-        "configureMonitoring": "Configura il monitoraggio",
         "needsOrgSelection": "Le risorse di monitoraggio della rete hanno come ambito una singola organizzazione.",
         "loadingAssets": "Caricamento delle risorse di monitoraggio...",
-        "showingAllDiscoveredAssets": "Visualizzazione di tutte le risorse scoperte",
-        "showingMonitoredAssets": "Visualizzazione delle risorse monitorate",
         "manageNetworkChecks": "Gestisci controlli di rete",
-        "summary": {
-          "configured": "Configurato",
-          "snmpWarnings": "Avvisi SNMP",
-          "shown": "Senza filtri"
-        },
-        "assets": "Risorse",
-        "assetsDescription": "Visualizzazione unificata del polling SNMP e dei controlli di rete per risorsa rilevata.",
-        "search": "Cerca per nome o indirizzo IP",
-        "allTypes": "Tutti i tipi",
-        "allStates": "Tutti gli stati",
-        "table": {
-          "asset": "Risorsa",
-          "overall": "Stato complessivo",
-          "reachability": "Raggiungibilità",
-          "collection": "Raccolta"
-        },
-        "ip": "IP",
-        "snmp": "SNMP",
-        "networkChecks": "Controlli di rete",
-        "emptyAssets": "Nessuna risorsa trovata.",
         "emptySite": {
           "allTitle": "Nessuna risorsa di rete in questa sede",
           "monitoredHint": "Le risorse trovate in questa sede ma non monitorate non sono incluse. Mostra tutte le risorse scoperte per vederle.",
           "monitoredTitle": "Nessuna risorsa monitorata in questa sede"
-        },
-        "lastSeen": "Visto l'ultima volta {{time}}",
-        "activeRatio": "{{active}}/{{total}} attivo",
-        "loadingDetails": "Caricamento dei dettagli del monitoraggio...",
-        "statusLine": "Stato: {{status}}",
-        "createManageChecks": "Crea e gestisci controlli per risorsa.",
-        "addNetworkCheck": "Aggiungi controllo di rete",
-        "openChecks": "Controlli aperti",
-        "snmpPolling": "SNMP Polling",
-        "snmpPollingDescription": "Configurare il polling SNMP per risorsa. I segreti non vengono mostrati; lasciare vuoto per mantenere i valori esistenti.",
-        "snmpVersion": "Versione SNMP",
-        "snmpVersions": {
-          "v1": "v1",
-          "v2c": "v2c",
-          "v3": "v3"
-        },
-        "pollingIntervalSeconds": "Intervallo di polling (secondi)",
-        "communityString": "Community string",
-        "leaveBlankToKeepCurrent": "(lascia vuoto per mantenere il valore corrente)",
-        "communityPlaceholder": "pubblico",
-        "username": "Nome utente",
-        "authProtocol": "Protocollo di autenticazione",
-        "authProtocols": {
-          "md5": "MD5",
-          "sha": "SHA",
-          "sha256": "SHA-256"
-        },
-        "authPassword": "Password di autenticazione",
-        "leaveBlankToKeep": "Lascia vuoto per mantenere",
-        "privacyProtocol": "Protocollo di privacy",
-        "privacyProtocols": {
-          "des": "DES",
-          "aes": "AES",
-          "aes256": "AES-256"
-        },
-        "privacyPassword": "Password privacy",
-        "template": "Modello",
-        "noTemplate": "Nessun modello",
-        "recentSnmpMetrics": "Metriche recenti SNMP",
-        "oid": "OID",
-        "value": "Valore",
-        "time": "Tempo",
-        "disableActiveMonitoring": "Disabilita il monitoraggio attivo",
-        "areYouSure": "Sei sicuro?",
-        "disabling": "Disabilitazione...",
-        "yesDisable": "Sì, disabilita",
-        "monitoringNotActive": "Il monitoraggio non è attivo per questa risorsa.",
-        "saving": "Salvataggio...",
-        "reachability": {
-          "responding": "Risponde",
-          "notResponding": "Non risponde",
-          "unverified": "Non verificato",
-          "sources": {
-            "networkCheck": "controllo di rete",
-            "probe": "controlla ora",
-            "scan": "scansione",
-            "unifi": "controller UniFi",
-            "snmp": "interrogazione SNMP"
-          }
-        },
-        "collectionState": {
-          "collecting": "Raccolta in corso",
-          "partial": "Parziale",
-          "no_template": "Nessun modello",
-          "no_agent": "Nessun agente nella sede",
-          "failing": "Non riuscita",
-          "paused": "In pausa",
-          "never_polled": "Mai interrogato",
-          "not_configured": "Non configurato"
         }
       },
       "MonitoringPage": {
@@ -2987,7 +2874,8 @@
           "timestamp": "Timestamp",
           "level": "Livello",
           "category": "Categoria",
-          "message": "Messaggio"
+          "message": "Messaggio",
+          "eventId": "ID evento"
         },
         "unknownSite": "Sito sconosciuto",
         "empty": "Nessun log corrispondeva ai filtri correnti.",
@@ -3602,7 +3490,8 @@
       "locked": "Questo filtro fa parte dell'elenco e non può essere rimosso."
     },
     "preferences": {
-      "saveFailed": "Non è stato possibile salvare le impostazioni dell'elenco. Vengono conservate in questo browser."
+      "saveFailed": "Non è stato possibile salvare le impostazioni dell'elenco. Vengono conservate in questo browser.",
+      "accountUnread": "Non è stato possibile leggere le impostazioni salvate dell'elenco. Questa modifica vale solo finché non lasci la pagina."
     },
     "actionFailed": "Impossibile completare l’azione.",
     "bulkResult": {
@@ -3734,6 +3623,7 @@
     "notApplied": "{{field}}: ancora nessun valore",
     "unknownField": "Campo sconosciuto: {{field}}",
     "noValue": "Questa condizione non ha un valore",
+    "implied": "L'elenco si apre con questo filtro.",
     "refused": "Non disponibile qui:",
     "announce": {
       "added": "Filtro aggiunto: {{filter}}",

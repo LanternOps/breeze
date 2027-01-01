@@ -96,6 +96,12 @@ vi.mock('../services/s3Storage', async (importOriginal) => {
   };
 });
 
+// The two duplicate checks have their own tests (softwareVersionRace.integration.test.ts); here they answer "free".
+vi.mock('../services/softwareCatalogOps', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('../services/softwareCatalogOps')>()),
+  claimVersionOrRefuse: vi.fn(async () => null),
+  duplicateVersionRefusal: vi.fn(async () => null),
+}));
 vi.mock('../services/softwareVersionShared', async (importOriginal) => {
   const actual = await importOriginal<typeof import('../services/softwareVersionShared')>();
   return { ...actual, insertLatestSoftwareVersion: vi.fn() };

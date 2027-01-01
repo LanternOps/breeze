@@ -469,6 +469,7 @@
     },
     "run": {
       "started": "Esecuzione di “{{name}}” avviata.",
+      "noDevices": "“{{name}}” non è stata eseguita su alcun dispositivo: al momento la destinazione non ne contiene.",
       "starting": "Avvio in corso…",
       "view": "Visualizza esecuzione",
       "noAnswer": "Nessuna risposta per l’esecuzione di “{{name}}”. Potrebbe essere stata avviata: controlla la cronologia delle esecuzioni prima di eseguirla di nuovo.",
@@ -884,6 +885,8 @@
       "linux": "Linux"
     },
     "toasts": {
+      "deliveryUnknown_one": "Per {{formatted}} dispositivo non si sa se lo script è arrivato e non viene inviato di nuovo",
+      "deliveryUnknown_other": "Per {{formatted}} dispositivi non si sa se lo script è arrivato e non viene inviato di nuovo",
       "runsWhenOnline": "Viene eseguito quando il dispositivo è online",
       "someRunWhenOnline": "{{formatted}} dispositivi su {{total}} non sono online: lo script verrà eseguito lì appena lo saranno",
       "someRunWhenOnline_one": "{{formatted}} dispositivo su {{total}} non è online: lo script verrà eseguito lì appena lo sarà",

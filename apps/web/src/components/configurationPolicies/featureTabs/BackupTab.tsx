@@ -2060,6 +2060,7 @@ export default function BackupTab({
                 <div className="mt-3">
                   <PathList
                     items={settings.paths}
+                    backupFolders
                     onAdd={(v) => {
                       clearFieldError("paths");
                       update("paths", [...settings.paths, v]);

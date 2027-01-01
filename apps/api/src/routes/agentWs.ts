@@ -468,6 +468,22 @@ interface ActiveAgentConnection {
 const activeConnections = new Map<string, ActiveAgentConnection>();
 
 /**
+ * Production sockets that are upgraded but not in `activeConnections` yet:
+ * onOpen still waits on a subscription or a trust read. Without a frame nothing
+ * else would check their credential, however long that wait is, so the periodic
+ * re-check covers them too (#14299).
+ */
+interface OpeningAgentSocket {
+  agentId: string;
+  ws: WSContext;
+  credentialTokenHash: string;
+  identity: ActiveAgentConnection['identity'];
+  /** Closes the socket for good: every later frame on it is refused too. May throw. */
+  end(decision: 'denied' | 'identity_changed'): void;
+}
+const openingSockets = new Set<OpeningAgentSocket>();
+
+/**
  * Sockets an operator drain closed (#14262, services/apiProcessDrain.ts). The
  * agent was told when to come back, so their close or error leaves the
  * offline flip to the offline detector, as admission does under load: the
@@ -1686,6 +1702,14 @@ function wsReasonForTerminalRejection(
 const TERMINAL_DEVICE_STATUSES = ['decommissioned', 'quarantined'] as const;
 
 /**
+ * How long after an `update_status` an open still keeps the status 'updating'.
+ * Normally the next heartbeat ends it. When heartbeats keep failing while the
+ * socket reconnects, each open refreshes last_seen_at, so the offline detector
+ * never expires it either (#14284).
+ */
+export const OPEN_KEEPS_UPDATING_MS = 15 * 60 * 1000;
+
+/**
  * Update device status when WebSocket connects/disconnects.
  *
  * Never overwrites terminal lifecycle statuses: decommission/quarantine are
@@ -1719,26 +1743,25 @@ async function updateDeviceStatus(
         agent,
         {
           // A repair changes only an offline status ('updating' stays). An
-          // open keeps 'updating' too: it runs after its lease answer, so an
-          // `update_status` the agent sent at once can commit before it.
+          // open keeps a recent 'updating' too: it runs after its lease answer,
+          // so an `update_status` the agent sent at once can commit before it.
           status: write === 'repair'
             ? sql`CASE WHEN ${devices.status} = 'offline' THEN 'online' ELSE ${devices.status} END`
             : write === 'open'
-              ? sql`CASE WHEN ${devices.status} = 'updating' THEN ${devices.status} ELSE 'online' END`
+              ? sql`CASE WHEN ${devices.status} = 'updating' AND ${devices.updateAttemptLastAt} > now() - ${OPEN_KEEPS_UPDATING_MS}::int * interval '1 millisecond' THEN ${devices.status} ELSE 'online' END`
               : status,
           lastSeenAt: new Date(),
           updatedAt: new Date(),
         },
         {
           where: notInArray(devices.status, [...TERMINAL_DEVICE_STATUSES]),
-          returning: { orgId: devices.orgId, previousStatus: previousDeviceStatus() },
+          returning: { orgId: devices.orgId, status: devices.status, previousStatus: previousDeviceStatus() },
         },
       );
     });
     // Groups whose rule uses `status`, after the caller's transaction commits;
     // nothing when the device already had this status.
-    const kept = (write === 'repair' && written?.previousStatus !== 'offline')
-      || (write === 'open' && written?.previousStatus === 'updating');
+    const kept = write !== 'heartbeat' && written?.status !== status;
     if (written && !kept) {
       requestStatusTransitionReevaluation({
         deviceId: agent.deviceId,
@@ -3484,6 +3507,7 @@ function buildAgentWsHandlers(
   // Set first thing by onClose, onError and a superseded close: from then on
   // this socket is never installed and starts no online write.
   let socketClosed = false;
+  let opening: OpeningAgentSocket | null = null;
   // #14621: absent while the switch is off for this organization, so nothing below reaches Redis.
   const sessionMarkers = agentSessionId !== null && commandReconcileEnabledForOrg(agentDb.orgId)
     ? trackAgentSessionConnection(agentId, agentSessionId, socket)
@@ -3727,6 +3751,19 @@ function buildAgentWsHandlers(
 
   return {
     onOpen: async (_event: unknown, ws: WSContext) => {
+      if (agentDb.credentialTokenHash !== undefined) {
+        opening = {
+          agentId,
+          ws,
+          credentialTokenHash: agentDb.credentialTokenHash,
+          identity: { deviceId: agentDb.deviceId, orgId: agentDb.orgId, siteId: agentDb.siteId, partnerId: agentDb.partnerId },
+          end: (decision) => {
+            if (decision === 'identity_changed') closeForIdentityChange(ws);
+            else failCredential(ws, AGENT_CREDENTIAL_DENIED_CLOSE_REASON, 'denied');
+          },
+        };
+        openingSockets.add(opening);
+      }
       // Healthy Redis closes revoked sockets immediately across API instances.
       // If subscription setup is unavailable, the DB lease below still bounds
       // stale authority to TTL + query timeout (32 seconds) while the DB
@@ -3798,6 +3835,7 @@ function buildAgentWsHandlers(
       }
 
       // Store connection and stamp this socket's delivery epoch.
+      if (opening) openingSockets.delete(opening);
       activeConnections.set(agentId, {
         ws,
         partnerId,
@@ -5186,6 +5224,7 @@ function buildAgentWsHandlers(
 
 onClose: async (_event: unknown, ws: WSContext) => {
       socketClosed = true;
+      if (opening) openingSockets.delete(opening);
       sessionMarkers?.closed();
       reconcile?.closed();
       // A heartbeat frame still waiting behind a running one must not mark
@@ -5232,6 +5271,7 @@ onClose: async (_event: unknown, ws: WSContext) => {
 
     onError: (event: unknown, ws: WSContext) => {
       socketClosed = true;
+      if (opening) openingSockets.delete(opening);
       sessionMarkers?.closed();
       reconcile?.closed();
       console.error(`WebSocket error for agent ${agentId}:`, event);
@@ -6286,7 +6326,7 @@ function writeAdmittedCommand(agentId: string, conn: ActiveAgentConnection, comm
  * credential close, a pong timeout), so the send paths treat it as the
  * disconnected agent it is about to be.
  */
-function isSocketOpen(conn: ActiveAgentConnection): boolean {
+function isSocketOpen(conn: Pick<ActiveAgentConnection, 'ws'>): boolean {
   return conn.ws.readyState === WS_READY_STATE_OPEN;
 }
 
@@ -6563,6 +6603,18 @@ registerConnectedAgentSource(getConnectedAgentCount);
 
 /** Sockets per query of the batched re-check. */
 export const AGENT_SOCKET_REVALIDATE_BATCH = 500;
+/**
+ * Batches of one pass that run side by side (#14299). Each holds one permit of
+ * the background lane; one that timed out can hold its connection for one more
+ * AGENT_CREDENTIAL_RECHECK_TIMEOUT_MS, so a pass uses at most twice this many
+ * connections of the pool, and only while Postgres does not answer.
+ *
+ * A batch ends within AGENT_CREDENTIAL_RECHECK_TIMEOUT_MS, so a pass over N
+ * batches ends within ceil(N / this) times that, plus one more for the read of
+ * the partners' trust: 14,000 sockets in one process fit into the 30 s between
+ * two passes even when every read times out.
+ */
+export const AGENT_SOCKET_REVALIDATE_CONCURRENCY = 2;
 
 export interface AgentSocketRevalidation {
   /** Sockets closed: a denial (4001) or an identity change (4040). */
@@ -6673,51 +6725,87 @@ async function refreshLocalPartnerTrust(): Promise<void> {
  * broadcast and this one missed). A denial closes 4001 and an identity change
  * 4040, as the per-frame re-check closes them. A batch the DB did not answer
  * in time closes nothing and does not hold up the next one. Only production
- * sockets (those that carry a credential hash) are checked. Run every 30 s by
- * services/agentSocketRecheck.ts, never on a request path. Never rejects.
+ * sockets (those that carry a credential hash) are checked, those still opening
+ * included. A socket that a denial could not close (its `close()` threw) is
+ * still open and is tried again. `stopped` ends the pass before its next batch.
+ * Run every 30 s by services/agentSocketRecheck.ts, never on a request path.
+ * Never rejects.
  */
-export async function revalidateLocalAgentSockets(): Promise<AgentSocketRevalidation> {
+export async function revalidateLocalAgentSockets(stopped: () => boolean = () => false): Promise<AgentSocketRevalidation> {
   await refreshLocalPartnerTrust();
-  const sockets = [...activeConnections].filter(([, conn]) =>
-    conn.credentialTokenHash !== undefined && !conn.credentialRevoked && isSocketOpen(conn));
+  const sockets = [
+    ...[...activeConnections]
+      .filter(([, conn]) => conn.credentialTokenHash !== undefined && isSocketOpen(conn))
+      .map(([agentId, conn]) => ({ agentId, conn, opening: null })),
+    ...[...openingSockets]
+      .filter((socket) => isSocketOpen(socket))
+      .map((socket) => ({ agentId: socket.agentId, conn: null, opening: socket })),
+  ];
   const outcome: AgentSocketRevalidation = { closed: 0, batches: { checked: 0, timeout: 0, failed: 0 } };
-  for (let i = 0; i < sockets.length; i += AGENT_SOCKET_REVALIDATE_BATCH) {
-    const batch = sockets.slice(i, i + AGENT_SOCKET_REVALIDATE_BATCH);
-    let rows: Awaited<ReturnType<typeof readAuthorizationBatch>>;
+  let next = 0;
+  const run = async (): Promise<void> => {
+    while (next < sockets.length && !stopped()) {
+      const batch = sockets.slice(next, next + AGENT_SOCKET_REVALIDATE_BATCH);
+      next += AGENT_SOCKET_REVALIDATE_BATCH;
+      await revalidateBatch(batch, outcome);
+    }
+  };
+  await Promise.all(Array.from({ length: AGENT_SOCKET_REVALIDATE_CONCURRENCY }, run));
+  return outcome;
+}
+
+type RevalidatedSocket = { agentId: string } & (
+  | { conn: ActiveAgentConnection; opening: null }
+  | { conn: null; opening: OpeningAgentSocket }
+);
+
+async function revalidateBatch(batch: RevalidatedSocket[], outcome: AgentSocketRevalidation): Promise<void> {
+  let rows: Awaited<ReturnType<typeof readAuthorizationBatch>>;
+  try {
+    rows = await readAuthorizationBatch(batch.map(({ agentId }) => agentId));
+  } catch (err) {
+    outcome.batches.failed += 1;
+    console.error(`[AgentWs] socket re-check of ${batch.length} socket(s) failed; none closed:`, err);
+    return;
+  }
+  if (rows === AGENT_SOCKET_BATCH_EXPIRED) {
+    outcome.batches.timeout += 1;
+    console.error(`[AgentWs] socket re-check of ${batch.length} socket(s) timed out; none closed`);
+    return;
+  }
+  outcome.batches.checked += 1;
+  const byAgent = new Map(rows.map((row) => [row.agentId, row]));
+  for (const { agentId, conn, opening } of batch) {
     try {
-      rows = await readAuthorizationBatch(batch.map(([agentId]) => agentId));
-    } catch (err) {
-      outcome.batches.failed += 1;
-      console.error(`[AgentWs] socket re-check of ${batch.length} socket(s) failed; none closed:`, err);
-      continue;
-    }
-    if (rows === AGENT_SOCKET_BATCH_EXPIRED) {
-      outcome.batches.timeout += 1;
-      console.error(`[AgentWs] socket re-check of ${batch.length} socket(s) timed out; none closed`);
-      continue;
-    }
-    outcome.batches.checked += 1;
-    const byAgent = new Map(rows.map((row) => [row.agentId, row]));
-    for (const [agentId, conn] of batch) {
+      if (opening) {
+        // Installed meanwhile: it is the same socket, and the answer holds for it.
+        if (!openingSockets.has(opening) && activeConnections.get(agentId)?.ws !== opening.ws) continue;
+        const decision = decideAgentAuthorization(byAgent.get(agentId), opening.credentialTokenHash, opening.identity);
+        if (decision !== 'denied' && decision !== 'identity_changed') continue;
+        opening.end(decision);
+        outcome.closed += 1;
+        continue;
+      }
       // Closed or replaced while the query ran: the new socket was admitted on its own.
-      if (activeConnections.get(agentId) !== conn || conn.credentialRevoked) continue;
-      const decision = decideAgentAuthorization(byAgent.get(agentId), conn.credentialTokenHash, conn.identity);
+      if (activeConnections.get(agentId) !== conn || !isSocketOpen(conn)) continue;
+      // Already revoked and still open: the close that should have ended it threw.
+      const decision = conn.credentialRevoked
+        ? 'denied'
+        : decideAgentAuthorization(byAgent.get(agentId), conn.credentialTokenHash, conn.identity);
       if (decision !== 'denied' && decision !== 'identity_changed') continue;
       const denied = decision === 'denied';
+      if (!conn.credentialRevoked) recordAgentWsCredentialClose(denied ? 'denied' : 'identity_changed');
+      // Before the close: a frame that still arrives is refused.
       if (denied) conn.credentialRevoked = true;
-      recordAgentWsCredentialClose(denied ? 'denied' : 'identity_changed');
-      try {
-        conn.ws.close(
-          denied ? AGENT_CREDENTIAL_DENIED_CLOSE_CODE : AGENT_IDENTITY_CHANGED_CLOSE_CODE,
-          denied ? AGENT_CREDENTIAL_DENIED_CLOSE_REASON : AGENT_IDENTITY_CHANGED_CLOSE_REASON,
-        );
-        outcome.closed += 1;
-      } catch (err) {
-        console.error(`[AgentWs] socket re-check close failed for ${agentId.slice(0, 12)}:`, err);
-      }
+      conn.ws.close(
+        denied ? AGENT_CREDENTIAL_DENIED_CLOSE_CODE : AGENT_IDENTITY_CHANGED_CLOSE_CODE,
+        denied ? AGENT_CREDENTIAL_DENIED_CLOSE_REASON : AGENT_IDENTITY_CHANGED_CLOSE_REASON,
+      );
+      outcome.closed += 1;
+    } catch (err) {
+      console.error(`[AgentWs] socket re-check close failed for ${agentId.slice(0, 12)}; the next pass tries again:`, err);
     }
   }
-  return outcome;
 }
 
 // #13656 W2c: services/agentRouting.ts closes this process's sockets, and

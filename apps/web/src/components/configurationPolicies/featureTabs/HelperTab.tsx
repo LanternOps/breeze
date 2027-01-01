@@ -191,6 +191,12 @@ export default function HelperTab({
                 "policies:configurationPolicies.featureTabs.helperTab.installAndRunTheBreezeAssistTray",
               )}
             </p>
+            {/* Off is a decision, not "nothing set": it wins over a broader policy (#13137). */}
+            {!settings.enabled && (
+              <p className="mt-1 text-xs text-warning-ink" data-testid="helper-deploy-off-note">
+                {i18n.t("policies:configurationPolicies.featureTabs.helperTab.deployOffWins")}
+              </p>
+            )}
           </div>
           <button
             type="button"
@@ -218,6 +224,11 @@ export default function HelperTab({
             <p className="text-xs text-muted-foreground">
               {i18n.t("policies:configurationPolicies.featureTabs.helperTab.endpointMessagingHelp")}
             </p>
+            {!settings.enabled && settings.endpointMessaging.enabled && (
+              <p className="mt-1 text-xs text-warning-ink" data-testid="helper-messaging-note">
+                {i18n.t("policies:configurationPolicies.featureTabs.helperTab.messagingWithoutAssist")}
+              </p>
+            )}
           </div>
           <button
             type="button"

@@ -57,6 +57,7 @@ const remoteToolsDeniedPolicy = {
   remoteTools: false,
   clipboardHostToViewer: false,
   clipboardViewerToHost: true,
+  blankWallpaper: true,
   enableProxy: false,
   policyName: 'Locked Down',
   policyId: 'policy-1',

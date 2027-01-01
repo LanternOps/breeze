@@ -757,7 +757,7 @@ officeAddinTicketRoutes.post(
         return respondToExistingLink(c, err.existing, auth, input.orgId, input.from.email);
       }
       if (err instanceof TicketServiceError) {
-        return c.json({ error: err.message }, err.status as 400);
+        return c.json({ error: err.message, ...(err.code ? { code: err.code } : {}) }, err.status as 400);
       }
       throw err;
     }
