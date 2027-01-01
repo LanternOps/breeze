@@ -3,6 +3,7 @@ import { cn } from '@/lib/utils';
 import { getErrorMessage, getErrorTitle } from '@/lib/errorMessages';
 import { useTranslation } from 'react-i18next';
 import { formatNumber } from '@/lib/i18n/format';
+import { usePermissions } from '../../lib/permissions';
 import type { DashboardQueryState } from '../../hooks/useDashboardQuery';
 import { DashboardMetric } from './DashboardMetric';
 import { patchDevicePercent } from './PatchComplianceCard';
@@ -52,6 +53,7 @@ export default function KpiStrip({
   onRetry: () => void;
 }) {
   const { t } = useTranslation('common');
+  const { permissions, can } = usePermissions();
 
   if (devices.isLoading || alerts.isLoading) {
     return (
@@ -87,6 +89,8 @@ export default function KpiStrip({
   if (!devices.data) return null;
 
   if (devices.data.total === 0) {
+    // The Add device dialog opens only with this permission (DevicesPage); the API enforces it.
+    const canAddDevice = can('organizations', 'write');
     return (
       <div
         className="flex items-center gap-4 rounded-lg border border-dashed border-primary/30 bg-primary/5 px-6 py-5"
@@ -96,16 +100,21 @@ export default function KpiStrip({
           <Monitor className="h-5 w-5 text-primary" />
         </div>
         <div className="flex-1">
-          <p className="text-sm font-medium text-foreground">{t('dashboard.emptyDevices.title')}</p>
-          <p className="text-xs text-muted-foreground">{t('dashboard.emptyDevices.description')}</p>
+          <p className="text-sm font-medium text-foreground">
+            {/* Until the permissions are known, neither the button nor "ask an administrator". */}
+            {permissions && !canAddDevice ? t('dashboard.emptyDevices.noneVisible') : t('dashboard.emptyDevices.title')}
+          </p>
+          {canAddDevice && <p className="text-xs text-muted-foreground">{t('dashboard.emptyDevices.description')}</p>}
         </div>
-        <a
-          href="/devices#add-device"
-          className="inline-flex items-center gap-1.5 rounded-md bg-primary px-3 py-1.5 text-xs font-medium text-primary-foreground transition-colors hover:bg-primary/90"
-        >
-          {t('dashboard.emptyDevices.add')}
-          <ArrowRight className="h-3.5 w-3.5" />
-        </a>
+        {canAddDevice && (
+          <a
+            href="/devices#add-device"
+            className="inline-flex items-center gap-1.5 rounded-md bg-primary px-3 py-1.5 text-xs font-medium text-primary-foreground transition-colors hover:bg-primary/90"
+          >
+            {t('dashboard.emptyDevices.add')}
+            <ArrowRight className="h-3.5 w-3.5" />
+          </a>
+        )}
       </div>
     );
   }

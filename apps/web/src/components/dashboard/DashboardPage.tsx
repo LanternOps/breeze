@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import type { DashboardGroup, DeviceListQuery } from '@breeze/shared';
-import { RefreshCw } from 'lucide-react';
+import { LayoutDashboard, RefreshCw } from 'lucide-react';
 import { cn } from '@/lib/utils';
 import { useAuthStore } from '../../stores/auth';
 import { hasPermission } from '../../lib/permissions';
@@ -13,6 +13,14 @@ import { useTranslation } from 'react-i18next';
 // would otherwise render raw keys (and mismatch the SSR markup).
 import '../../lib/i18n';
 import { useDashboardQuery } from '../../hooks/useDashboardQuery';
+import { useNavViewer } from '../../lib/navVisibility';
+import { navItemHref } from '../../lib/navGates';
+import { isNavEntryVisible } from '../../lib/paletteIndex';
+import { useKnownAutopayEnabled } from '../../lib/autopayVisibility';
+import { useWispEnabled } from '../../lib/wispVisibility';
+import { useAiOperatorTasksGate, useFlowsGate } from '../../stores/featuresStore';
+import { footerNav, navSections, topLevelNav } from '../layout/Sidebar';
+import { EmptyState } from '../shared/EmptyState';
 import { PageHeader } from '../shared/PageHeader';
 import KpiStrip from './KpiStrip';
 import AlertsFeed from './AlertsFeed';
@@ -70,6 +78,47 @@ const offlineDevicesQuery = (orgId: string | null): DeviceListQuery => ({
   includeTotal: false,
 });
 
+/** The pages of the left menu, in its order, without this page. */
+const MENU_PAGES = [...topLevelNav, ...navSections.flatMap((section) => section.items), ...footerNav].filter((item) => item.href !== '/');
+
+/**
+ * In place of the cards when the role may read none of them (Partner Billing):
+ * the pages of the left menu that this person can open.
+ */
+function NoCardsState() {
+  const { t } = useTranslation('common');
+  const viewer = useNavViewer();
+  const { enabled: flowsEnabled } = useFlowsGate();
+  const { enabled: aiOperatorTasksEnabled } = useAiOperatorTasksGate();
+  const autopayEnabled = useKnownAutopayEnabled();
+  const wispEnabled = useWispEnabled({ enabled: hasPermission(viewer.permissions, 'ai_sessions', 'use') });
+  const context = { ...viewer, flowsEnabled, aiOperatorTasksEnabled, autopayEnabled, wispEnabled };
+  return (
+    <EmptyState
+      testId="dashboard-no-cards"
+      headingLevel={2}
+      icon={<LayoutDashboard className="h-7 w-7" />}
+      title={t('dashboard.noCards.title')}
+      description={t('dashboard.noCards.description')}
+      action={
+        <ul className="flex max-w-2xl flex-wrap justify-center gap-2">
+          {MENU_PAGES.filter((item) => isNavEntryVisible(item.href, context)).map((item) => (
+            <li key={item.href}>
+              <a
+                href={navItemHref(item, flowsEnabled)}
+                className="inline-flex min-h-10 items-center gap-2 rounded-md border px-4 py-2 text-sm font-medium transition-colors hover:bg-muted"
+              >
+                <item.icon className="h-4 w-4 text-muted-foreground" aria-hidden="true" />
+                {t(/* i18n-dynamic */ item.labelKey ?? '', { defaultValue: item.name })}
+              </a>
+            </li>
+          ))}
+        </ul>
+      }
+    />
+  );
+}
+
 export default function DashboardPage() {
   const { t } = useTranslation('common');
   const { user } = useAuthStore();
@@ -117,11 +166,12 @@ export default function DashboardPage() {
   // GET /audit-logs/logs requires audit:read, which read-only roles such as
   // Partner Viewer lack — skip the request rather than 403 every tick (#10295).
   // Permissions still loading (undefined) also skip; the slot fetches once they land.
+  const canReadAudit = hasPermission(user?.permissions, 'audit', 'read');
   const activity = useDashboardQuery<AuditLogEntry[]>(
     AUDIT_PATH,
     tick,
     (j: any) => j.logs ?? j.auditLogs ?? j.data ?? [],
-    { enabled: hasPermission(user?.permissions, 'audit', 'read') }
+    { enabled: canReadAudit }
   );
   const patch = useDashboardQuery<PatchCompliance>('/patches/compliance', heavyTick, (j: any) => j.data);
   const security = useDashboardQuery<SecurityOverview>('/security/dashboard', heavyTick, (j: any) => j.data);
@@ -203,6 +253,14 @@ export default function DashboardPage() {
   const refreshFailed = allQueries.some((q) => q.error != null && q.data != null);
   const showPosture = !(security.unavailable && patch.unavailable && vulns.unavailable);
   const showSideColumn = !dashboardGroups.unavailable || showRecentlyViewed;
+  // Known only when every card's read was refused. The audit slot is also
+  // `unavailable` while it is off or has just been switched on, so a person who
+  // may read the audit log needs its refusal. Tickets have a tile, not a card.
+  const noCards =
+    user?.permissions !== undefined &&
+    [devices, alertsSummary, alerts, patch, security, vulns, dashboardGroups].every((q) => q.unavailable) &&
+    (canReadAudit ? activity.refusedStatus !== undefined : activity.unavailable) &&
+    !showRecentlyViewed;
 
   return (
     <div className="space-y-6">
@@ -233,53 +291,59 @@ export default function DashboardPage() {
         }
       />
 
-      <KpiStrip devices={devices} alerts={alertsSummary} tickets={tickets} patch={patch} onRetry={refresh} />
+      {noCards ? (
+        <NoCardsState />
+      ) : (
+        <>
+          <KpiStrip devices={devices} alerts={alertsSummary} tickets={tickets} patch={patch} onRetry={refresh} />
 
-      {/* `grid-cols-1` is minmax(0, 1fr): without it one long device name sets the width of the whole column. */}
-      <div className="grid grid-cols-1 items-start gap-6 lg:grid-cols-3">
-        <div className="min-w-0 lg:col-span-2">
-          <AlertsFeed
-            alerts={alerts}
-            summary={alertsSummary}
-            devices={devices}
-            showOrg={currentOrgId === null}
-            onRetry={refresh}
-          />
-        </div>
-        <FleetStatusCard
-          devices={devices}
-          offline={offline}
-          alerts={alertsSummary}
-          showOrg={currentOrgId === null}
-          onChanged={refresh}
-        />
-      </div>
-
-      {showPosture && (
-        <div className="grid grid-cols-1 items-start gap-6 md:grid-cols-2 xl:grid-cols-3">
-          <SecurityPostureCard security={security} />
-          <PatchComplianceCard patch={patch} />
-          <VulnerabilitiesCard vulns={vulns} devices={devices} />
-        </div>
-      )}
-
-      <div className={cn('grid grid-cols-1 items-start gap-6', showSideColumn && 'lg:grid-cols-3')}>
-        <div className={cn('min-w-0', showSideColumn && 'lg:col-span-2')}>
-          <RecentActivity activity={activity} onRetry={refresh} />
-        </div>
-        {showSideColumn && (
-          <div data-testid="dashboard-side-column" className="flex min-w-0 flex-col gap-6">
-            <DashboardGroupsCard
-              groups={dashboardGroups}
-              counts={groupCounts}
-              currentOrgId={currentOrgId}
-              onGroupsChanged={rereadGroups}
-              onRetry={refresh}
+          {/* `grid-cols-1` is minmax(0, 1fr): without it one long device name sets the width of the whole column. */}
+          <div className="grid grid-cols-1 items-start gap-6 lg:grid-cols-3">
+            <div className="min-w-0 lg:col-span-2">
+              <AlertsFeed
+                alerts={alerts}
+                summary={alertsSummary}
+                devices={devices}
+                showOrg={currentOrgId === null}
+                onRetry={refresh}
+              />
+            </div>
+            <FleetStatusCard
+              devices={devices}
+              offline={offline}
+              alerts={alertsSummary}
+              showOrg={currentOrgId === null}
+              onChanged={refresh}
             />
-            {showRecentlyViewed && <RecentlyViewedCard entries={recentEntries} />}
           </div>
-        )}
-      </div>
+
+          {showPosture && (
+            <div className="grid grid-cols-1 items-start gap-6 md:grid-cols-2 xl:grid-cols-3">
+              <SecurityPostureCard security={security} />
+              <PatchComplianceCard patch={patch} />
+              <VulnerabilitiesCard vulns={vulns} devices={devices} />
+            </div>
+          )}
+
+          <div className={cn('grid grid-cols-1 items-start gap-6', showSideColumn && 'lg:grid-cols-3')}>
+            <div className={cn('min-w-0', showSideColumn && 'lg:col-span-2')}>
+              <RecentActivity activity={activity} onRetry={refresh} />
+            </div>
+            {showSideColumn && (
+              <div data-testid="dashboard-side-column" className="flex min-w-0 flex-col gap-6">
+                <DashboardGroupsCard
+                  groups={dashboardGroups}
+                  counts={groupCounts}
+                  currentOrgId={currentOrgId}
+                  onGroupsChanged={rereadGroups}
+                  onRetry={refresh}
+                />
+                {showRecentlyViewed && <RecentlyViewedCard entries={recentEntries} />}
+              </div>
+            )}
+          </div>
+        </>
+      )}
     </div>
   );
 }

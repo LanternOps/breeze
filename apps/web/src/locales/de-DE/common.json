@@ -371,7 +371,12 @@
     "emptyDevices": {
       "title": "Noch keine Geräte registriert",
       "description": "Registrieren Sie Ihr erstes Gerät, um mit der Überwachung Ihres Gerätebestands zu beginnen.",
-      "add": "Gerät hinzufügen"
+      "add": "Gerät hinzufügen",
+      "noneVisible": "Noch keine Geräte, die Sie sehen können. Bitten Sie eine Administratorin oder einen Administrator, eines hinzuzufügen."
+    },
+    "noCards": {
+      "title": "Für Ihre Rolle gibt es auf dem Dashboard nichts",
+      "description": "Die Karten erfordern Berechtigungen, die Ihre Rolle nicht hat. Diese Seiten können Sie öffnen:"
     },
     "fleetStatus": {
       "title": "Status des Gerätebestands",
@@ -799,6 +804,10 @@
       "description": "Mobiltelefone und Tablets, die Sie mit der Breeze Mobile-App gekoppelt haben. Diese Geräte können in Ihrem Namen MCP-Anfragen mit hohem Risiko genehmigen. Widerrufen Sie nicht mehr verwendete Geräte.",
       "empty": "Keine gekoppelten Geräte",
       "emptyDescription": "Installieren Sie die Breeze Mobile-App und melden Sie sich an, um ein Gerät zu koppeln. Genehmigungen werden anschließend auf Ihrem Mobilgerät angezeigt.",
+      "appStore": "Breeze RMM aus dem App Store installieren",
+      "opensInNewTab": "(wird in einem neuen Tab geöffnet)",
+      "android": "Android: noch nicht bei Google Play veröffentlicht.",
+      "ownServer": "Wenn Breeze auf Ihrem eigenen Server läuft, wählen Sie in der App „Custom server“ und geben Sie diese Adresse ein:",
       "loadFailed": "Ihre vertrauenswürdigen Geräte konnten nicht geladen werden",
       "thisDevice": "Dieses Gerät",
       "unknownDevice": "Unbekanntes Gerät",

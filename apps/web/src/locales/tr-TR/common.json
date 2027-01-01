@@ -371,7 +371,12 @@
     "emptyDevices": {
       "title": "Henüz kayıtlı cihaz yok",
       "description": "Filonuzu izlemeye başlamak için ilk cihazınızı kaydedin.",
-      "add": "Cihaz Ekle"
+      "add": "Cihaz Ekle",
+      "noneVisible": "Henüz görebileceğiniz bir cihaz yok. Bir yöneticiden cihaz eklemesini isteyin."
+    },
+    "noCards": {
+      "title": "Kontrol panelinde rolünüze uygun bir şey yok",
+      "description": "Buradaki kartlar, rolünüzde olmayan izinler gerektirir. Şu sayfaları açabilirsiniz:"
     },
     "fleetStatus": {
       "title": "Filo Durumu",
@@ -799,6 +804,10 @@
       "description": "Breeze mobil uygulamasıyla eşleştirdiğiniz telefonlar ve tabletler. Bu cihazlar sizin adınıza yüksek riskli MCP isteklerini onaylayabilir. Artık kullanmadığınız tüm cihazları iptal edin.",
       "empty": "Eşleştirilmiş cihaz yok",
       "emptyDescription": "Breeze mobil uygulamasını yükleyin ve bir cihazı eşleştirmek için oturum açın. Onaylar daha sonra telefonunuzda görünecektir.",
+      "appStore": "Breeze RMM’i App Store’dan yükleyin",
+      "opensInNewTab": "(yeni sekmede açılır)",
+      "android": "Android: henüz Google Play’de yayımlanmadı.",
+      "ownServer": "Breeze kendi sunucunuzda çalışıyorsa uygulamada “Custom server” seçeneğini belirleyin ve şu adresi girin:",
       "loadFailed": "Güvenilir cihazlarınız yüklenemedi",
       "thisDevice": "Bu cihaz",
       "unknownDevice": "Bilinmeyen cihaz",

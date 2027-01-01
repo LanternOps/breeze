@@ -4,7 +4,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import DashboardPage from './DashboardPage';
 import { useRecentsStore } from '../../stores/recentsStore';
 
-vi.mock('../../stores/auth', () => ({ useAuthStore: (select = (s: any) => s) => select({ user: { name: 'Test' } }) }));
+vi.mock('../../stores/auth', () => ({ useAuthStore: Object.assign((select = (s: any) => s) => select({ user: { name: 'Test' } }), { getState: () => ({}), subscribe: () => () => {} }) }));
 vi.mock('../../stores/orgStore', () => ({ useOrgStore: (fn: any) => fn({ currentOrgId: 'org' }) }));
 vi.mock('@/stores/aiStore', () => ({ useAiStore: { getState: () => ({ setPageContext: vi.fn() }) } }));
 vi.mock('../../hooks/useDashboardQuery', () => ({
