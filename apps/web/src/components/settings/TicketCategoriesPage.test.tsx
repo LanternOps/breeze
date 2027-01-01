@@ -6,6 +6,7 @@ import { fetchWithAuth } from '../../stores/auth';
 import { resetWorkTypeCache } from '../shared/WorkTypeSelect';
 
 vi.mock('../../stores/auth', () => ({
+  useAuthStore: (select: (state: unknown) => unknown) => select({ user: null }),
   fetchWithAuth: vi.fn()
 }));
 
@@ -19,7 +20,8 @@ type Claims = { scope: 'system' | 'partner' | 'organization' | null; orgId: stri
 const jwtClaims = vi.fn<() => Claims>(() => ({ scope: 'partner', orgId: null, partnerId: 'partner-1' }));
 vi.mock('../../lib/authScope', () => ({
   loginPathWithNext: () => '/login?next=%2Fsettings%2Ftickets',
-  getJwtClaims: () => jwtClaims()
+  getJwtClaims: () => jwtClaims(),
+  useJwtClaims: () => ({ status: 'resolved', claims: jwtClaims() })
 }));
 
 const fetchMock = vi.mocked(fetchWithAuth);

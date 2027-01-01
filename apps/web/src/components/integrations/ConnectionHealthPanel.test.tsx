@@ -8,6 +8,7 @@ import { fetchWithAuth } from "../../stores/auth";
 import { installAstroClientRouterStandIn } from "../../__tests__/astroClientRouterStandIn";
 
 vi.mock("../../stores/auth", () => ({
+  useAuthStore: (select: (state: unknown) => unknown) => select({ user: null }),
   fetchWithAuth: vi.fn(),
   registerOrgIdProvider: vi.fn(),
   resolveApiOrigin: vi.fn(() => "https://us.2breeze.app"),

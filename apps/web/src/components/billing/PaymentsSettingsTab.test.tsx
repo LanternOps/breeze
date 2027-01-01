@@ -7,7 +7,9 @@ import { LOCALE_STORAGE_KEY } from '../../lib/appearance';
 import { fetchWithAuth } from '../../stores/auth';
 import PaymentsSettingsTab, { usePaymentSettings } from './PaymentsSettingsTab';
 import { PageWithGuard, asksBeforeLeaving } from '../settings/unsavedFormsFixture';
-vi.mock('../../stores/auth', () => ({ fetchWithAuth: vi.fn() }));
+const session = vi.hoisted(() => ({ user: { canManagePartnerWide: true }, scope: 'partner' }));
+vi.mock('../../stores/auth', () => ({ fetchWithAuth: vi.fn(), useAuthStore: (select: (s: unknown) => unknown) => select({ user: session.user }) }));
+vi.mock('@/lib/authScope', () => ({ useJwtClaims: () => ({ status: 'resolved', claims: { scope: session.scope } }), loginPathWithNext: () => '/login' }));
 const stepUpMint = vi.hoisted(() => vi.fn());
 vi.mock('../../lib/mfaStepUp', () => ({ mintStepUpGrant: stepUpMint }));
 vi.mock('../../lib/permissions', () => ({ usePermissions: () => ({ can: () => true }) }));
@@ -634,5 +636,27 @@ describe('the card fee', () => {
       show();
       expect(await screen.findByTestId('autopay-fee-percent')).toHaveTextContent('2,50 %');
     } finally { localStorage.removeItem(LOCALE_STORAGE_KEY); }
+  });
+});
+
+describe('the partner page for a person with only some of the organizations', () => {
+  const gap = { orgId: 'o-7', orgName: 'Northwind', cardFeeBps: 300, achFeeAmount: '1.00', authorizedCardFeeBps: null, authorizedAchFeeAmount: null, capGap: null };
+  const draw = async () => {
+    vi.mocked(fetchWithAuth).mockImplementation(async () => Response.json({ autopayEnabled: true, values, inherited, effective: inherited, feeAuthorizationGaps: [gap] }));
+    render(<I18nextProvider i18n={i18n}><PaymentsSettingsTab /></I18nextProvider>);
+    await screen.findByTestId('autopay-settings-section');
+  };
+  it('shows the values, says that they are only read, and offers no Save', async () => {
+    session.user = { canManagePartnerWide: false };
+    await draw();
+    expect(screen.getByTestId('settings-read-only')).toBeInTheDocument();
+    expect(screen.queryByTestId('autopay-settings-save')).toBeNull();
+    expect(screen.getByTestId('autopay-offset-days')).toBeDisabled();
+    session.user = { canManagePartnerWide: true };
+  });
+  it('the name of a customer without an authorization opens the organization', async () => {
+    await draw();
+    expect(screen.getByTestId('autopay-settings-save')).toBeInTheDocument();
+    expect(screen.getByRole('link', { name: 'Northwind' })).toHaveAttribute('href', expect.stringContaining('/organizations/o-7'));
   });
 });

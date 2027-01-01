@@ -22,6 +22,7 @@ import { useTranslation } from 'react-i18next';
 import { useDiscardGuard } from './useDiscardGuard';
 import { useUnsavedForm } from './unsavedForms';
 import '@/lib/i18n';
+import { ReadOnlyNote, useMayChange } from './PermissionFieldset';
 
 export type EmailTemplateOverride = {
   subject: string | null;
@@ -196,6 +197,7 @@ interface Props {
 
 export default function EmailTemplateEditor({ templateId, value, onBack, onSaved }: Props) {
   const { t } = useTranslation('settings');
+  const mayChange = useMayChange('organizations', 'write', { partnerWide: true });
   const hasCta = emailTemplateHasCta(templateId);
   const insertVariables = [...new Set([...varsForEmailTemplate(templateId), ...(hasCta ? ['cta_button'] : [])])];
   const initial = shownFields(templateId, value);
@@ -204,6 +206,7 @@ export default function EmailTemplateEditor({ templateId, value, onBack, onSaved
   const [buttonLabel, setButtonLabel] = useState(initial.buttonLabel);
   const [html, setHtml] = useState(initial.html);
   const [saving, setSaving] = useState(false);
+  const locked = saving || !mayChange;
   const [resetOpen, setResetOpen] = useState(false);
 
   const applyStored = (stored: EmailTemplateOverride | undefined) => {
@@ -281,6 +284,8 @@ export default function EmailTemplateEditor({ templateId, value, onBack, onSaved
         </button>
       </div>
 
+      <ReadOnlyNote allowed={mayChange} className="" />
+
       <label className="block text-xs font-medium" htmlFor="email-template-subject">
         {t('emailTemplates.subject')}
       </label>
@@ -289,7 +294,7 @@ export default function EmailTemplateEditor({ templateId, value, onBack, onSaved
         type="text"
         maxLength={200}
         value={subject}
-        disabled={saving}
+        disabled={locked}
         onChange={(e) => setSubject(e.target.value)}
         className="mt-0.5 block w-full rounded-md border bg-background px-2.5 py-1.5 text-sm"
         data-testid="email-template-subject"
@@ -303,7 +308,7 @@ export default function EmailTemplateEditor({ templateId, value, onBack, onSaved
         type="text"
         maxLength={200}
         value={heading}
-        disabled={saving}
+        disabled={locked}
         onChange={(e) => setHeading(e.target.value)}
         className="mt-0.5 block w-full rounded-md border bg-background px-2.5 py-1.5 text-sm"
         data-testid="email-template-heading"
@@ -319,7 +324,7 @@ export default function EmailTemplateEditor({ templateId, value, onBack, onSaved
             type="text"
             maxLength={80}
             value={buttonLabel}
-            disabled={saving}
+            disabled={locked}
             onChange={(e) => setButtonLabel(e.target.value)}
             className="mt-0.5 block w-full rounded-md border bg-background px-2.5 py-1.5 text-sm"
             data-testid="email-template-button-label"
@@ -341,7 +346,7 @@ export default function EmailTemplateEditor({ templateId, value, onBack, onSaved
           <button
             key={key}
             type="button"
-            disabled={saving}
+            disabled={locked}
             onClick={() => setHtml((current) => `${current}{{${key}}}`)}
             className="rounded border px-1.5 py-0.5 text-xs text-muted-foreground hover:text-foreground"
             data-testid={`email-template-var-${key}`}
@@ -363,7 +368,7 @@ export default function EmailTemplateEditor({ templateId, value, onBack, onSaved
       <div className="flex items-center gap-2">
         <button
           type="button"
-          disabled={saving}
+          disabled={locked}
           onClick={save}
           className="rounded-md bg-primary px-3 py-1.5 text-sm font-medium text-primary-foreground disabled:opacity-50"
           data-testid="email-template-save"
@@ -372,7 +377,7 @@ export default function EmailTemplateEditor({ templateId, value, onBack, onSaved
         </button>
         <button
           type="button"
-          disabled={saving}
+          disabled={locked}
           onClick={() => setResetOpen(true)}
           className="rounded-md border px-3 py-1.5 text-sm"
           data-testid="email-template-reset"

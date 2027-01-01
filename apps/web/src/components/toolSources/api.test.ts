@@ -53,7 +53,18 @@ describe('tool sources API client', () => {
   it('lists sources and unwraps the data envelope', async () => {
     fetcher.mockResolvedValueOnce(ok({ data: [{ id: 's-1' }], pagination: { total: 1, limit: 50, offset: 0 } }));
     await expect(listToolSources(fetcher)).resolves.toEqual([{ id: 's-1' }]);
-    expect(fetcher).toHaveBeenCalledWith('/tool-sources');
+    expect(fetcher).toHaveBeenCalledExactlyOnceWith('/tool-sources?limit=200&offset=0');
+  });
+
+  it('reads every page of the list, and keeps a source that moved between two pages once', async () => {
+    const rows = (from: number, count: number) => Array.from({ length: count }, (_, i) => ({ id: `s-${from + i}` }));
+    fetcher
+      .mockResolvedValueOnce(ok({ data: rows(0, 200), pagination: { total: 204, limit: 200, offset: 0 } }))
+      .mockResolvedValueOnce(ok({ data: rows(199, 5), pagination: { total: 204, limit: 200, offset: 200 } }));
+    const sources = await listToolSources(fetcher);
+    expect(sources).toHaveLength(204);
+    expect(sources.at(-1)).toEqual({ id: 's-203' });
+    expect(fetcher).toHaveBeenLastCalledWith('/tool-sources?limit=200&offset=200');
   });
 
   it('creates a PARTNER-wide source with ownerScope and no orgId', async () => {

@@ -5,6 +5,7 @@ import "@/lib/i18n";
 import { formatTimeAgo } from "../../lib/formatTime";
 import { claimSamePageHashClick } from "../../lib/samePageHashClick";
 import { useConnectionHealth, type ConnectionHealth } from "./useConnectionHealth";
+import { OrgName } from "../settings/OrgName";
 
 export const KNOWN_CONDITIONS = [
   "sync_failed",
@@ -145,7 +146,7 @@ export default function ConnectionHealthPanel({
                             data-testid="connection-health-row-scope"
                             className="text-xs text-muted-foreground"
                           >
-                            {scope}
+                            <OrgName id={inc.orgId} name={scope} tone="muted" />
                           </span>
                         ) : null}
                         <span
@@ -230,6 +231,7 @@ export default function ConnectionHealthPanel({
                       <span className="font-medium text-foreground">
                         {inc.displayName}
                       </span>
+                      {scopeLabel(inc.orgId) ? <OrgName id={inc.orgId} name={scopeLabel(inc.orgId) ?? ""} tone="muted" /> : null}
                       <span>
                         {inc.resolution === "retired"
                           ? t("connectionHealthPanel.resolution.retired")

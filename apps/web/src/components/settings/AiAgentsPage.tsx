@@ -26,6 +26,11 @@ import AgentCircuitNotice from './aiAgents/AgentCircuitNotice';
 import AgentSpendToday from './aiAgents/AgentSpendToday';
 import WispPartnerSettingsCard from './WispPartnerSettingsCard';
 import { replaceUrl } from '../../lib/replaceUrl';
+import { ReadOnlyNote, useMayChange } from './PermissionFieldset';
+import { OwnerOrgName } from './OrgName';
+import { useSortedPages } from './useSortedPages';
+import { ListPager } from '../shared/list/ListPager';
+import { ListSortSelect } from '../shared/list/ListSortSelect';
 
 // Task 13 (#5051): create no longer opens this drawer at all — it opens the
 // full-width `AgentCreateFlow` in place of the list instead (see `creating`
@@ -54,6 +59,9 @@ export default function AiAgentsPage() {
   const { isPartnerScope, defaultOwnerScope } = useDefaultOwnerScope();
   // AI patch agent W01 (#5747): which org a "Run now" would belong to.
   const orgScope = useOrgScope();
+  const mayChange = useMayChange('ai_agents', 'write');
+  const mayChangeForAll = useMayChange('ai_agents', 'write', { partnerWide: true });
+  const mayChangeAgent = (agent: AiAgentDto) => (agent.allOrgs ? mayChangeForAll : mayChange);
 
   const [agents, setAgents] = useState<AiAgentDto[]>([]);
   // #4170: which kinds already have an active partner-wide baseline for this
@@ -298,9 +306,27 @@ export default function AiAgentsPage() {
   const linkedDisabled = disabled.find((row) => row.id === hashAgentId) ?? null;
   const linkedGone = loaded && !error && !!hashAgentId && !agents.some((row) => row.id === hashAgentId);
   const linkedDisabledId = linkedDisabled?.id ?? null;
+  // The address of this page names the agent that is open, and nothing beside it.
+  const liveList = useSortedPages({
+    rows: live, testId: 'ai-agents', inAddress: false,
+    valueOf: { name: (row) => row.name, lastRun: (row) => row.lastRunAt, nextRun: (row) => row.nextOccurrenceAt },
+  });
+  const disabledList = useSortedPages({
+    rows: disabled, testId: 'ai-agents-disabled', inAddress: false,
+    valueOf: { name: (row) => row.name, disabled: (row) => row.disabledAt },
+  });
+  const { showRow: showDisabledRow } = disabledList;
   useEffect(() => {
-    if (linkedDisabledId) setDisabledOpen(true);
+    if (!linkedDisabledId) return;
+    setDisabledOpen(true);
+    showDisabledRow((row) => row.id === linkedDisabledId);
   }, [linkedDisabledId]);
+  // A new agent is marked in the list, on whichever page it stands.
+  const { showRow: showLiveRow } = liveList;
+  const highlightedIsLive = live.some((row) => row.id === highlightedAgentId);
+  useEffect(() => {
+    if (highlightedIsLive) showLiveRow((row) => row.id === highlightedAgentId);
+  }, [highlightedAgentId, highlightedIsLive]);
 
   // Single-fire latch, the same one ConfirmDialog carries (#3705). `enablingId`
   // and `disabled={enablingId !== null}` are both read from the render that
@@ -540,7 +566,7 @@ export default function AiAgentsPage() {
    *  reason in its tooltip — while the page is on "All organizations": a patch
    *  run belongs to exactly one org, and guessing one is worse than asking. */
   const runNowButton = (agent: AiAgentDto) => {
-    if (agent.kind !== 'patch' || !agent.enabled) return null;
+    if (agent.kind !== 'patch' || !agent.enabled || !mayChange) return null;
     const orgId = orgScope.scope === 'org' ? orgScope.orgId : null;
     return (
       <button
@@ -562,7 +588,7 @@ export default function AiAgentsPage() {
   // Disabled until the list has loaded: the create flow's first-render
   // defaults (free kind, partner-wide vs org-only) read `agents` and
   // `partnerBaselineKinds`, which are empty until then (#5064 review).
-  const createButton = (testId: string) => (
+  const createButton = (testId: string) => mayChange && (
     <button
       type="button"
       onClick={startCreate}
@@ -598,6 +624,8 @@ export default function AiAgentsPage() {
           </p>
         ) : null}
       </StateRegion>
+
+      <ReadOnlyNote allowed={mayChange} className="" />
 
       {(linkedDisabled || linkedGone) && (
         <p role="status" className="rounded-md border border-warning/40 bg-warning/10 px-4 py-3 text-sm" data-testid="ai-agents-linked-agent">
@@ -723,7 +751,7 @@ export default function AiAgentsPage() {
             </dl>
           }
           action={
-            <button
+            mayChange ? <button
               type="button"
               onClick={startCreate}
               className="inline-flex h-10 items-center gap-2 rounded-md bg-primary px-4 text-sm font-medium text-primary-foreground hover:opacity-90"
@@ -731,7 +759,7 @@ export default function AiAgentsPage() {
             >
               <Plus className="h-4 w-4" />
               {t('aiAgentsPage.emptyState.action')}
-            </button>
+            </button> : undefined
           }
         />
       )}
@@ -751,7 +779,7 @@ export default function AiAgentsPage() {
           title={t('aiAgentsPage.allDisabled.title')}
           description={t('aiAgentsPage.allDisabled.description')}
           action={
-            <button
+            disabled.some(mayChangeAgent) ? <button
               type="button"
               onClick={() => {
                 setDisabledOpen(true);
@@ -764,10 +792,10 @@ export default function AiAgentsPage() {
               data-testid="ai-agents-all-disabled-reenable"
             >
               {t('aiAgentsPage.allDisabled.reenableCta')}
-            </button>
+            </button> : undefined
           }
           secondary={
-            <button
+            mayChange ? <button
               type="button"
               onClick={startCreate}
               className="inline-flex h-9 items-center gap-1.5 rounded-md border px-3 text-sm font-medium hover:bg-muted"
@@ -775,7 +803,7 @@ export default function AiAgentsPage() {
             >
               <Plus className="h-4 w-4" />
               {t('aiAgentsPage.actions.add')}
-            </button>
+            </button> : undefined
           }
         />
       )}
@@ -795,8 +823,19 @@ export default function AiAgentsPage() {
         {live.some((agent) => !agent.allOrgs && agent.hasPartnerBaseline === false) && (
           <span id={inertHintId} className="sr-only">{t('aiAgentsPage.inertBadge.hint')}</span>
         )}
+        {live.length > 1 && (
+          <ListSortSelect
+            {...liveList.sortSelect}
+            options={[
+              { key: 'name', label: t('common:labels.name') },
+              { key: 'lastRun', label: t('aiAgentsPage.sortByLastRun') },
+              { key: 'nextRun', label: t('aiAgentsPage.sortByNextRun') },
+            ]}
+            className="max-w-sm"
+          />
+        )}
         <ul className="divide-y rounded-lg border" data-testid="ai-agents-list">
-          {live.map((agent) => (
+          {liveList.pageRows.map((agent) => (
             <li
               key={agent.id}
               className={`flex flex-wrap items-center gap-3 p-3 ${
@@ -821,6 +860,7 @@ export default function AiAgentsPage() {
                   {kindReportLink(agent.kind) && (
                     <span className="text-xs">{kindReportLink(agent.kind)}</span>
                   )}
+                  <OwnerOrgName orgId={agent.orgId} testId={`ai-agent-org-${agent.id}`} />
                   {agent.allOrgs && (
                     // `title=` alone is invisible to touch and to keyboard
                     // users, so the explanation is a real described-by node.
@@ -943,11 +983,12 @@ export default function AiAgentsPage() {
                 className="rounded-md border px-3 py-1.5 text-sm font-medium"
                 data-testid={`ai-agent-edit-${agent.id}`}
               >
-                {t('aiAgentsPage.actions.edit')}
+                {mayChangeAgent(agent) ? t('aiAgentsPage.actions.edit') : t('common:actions.view')}
               </button>
             </li>
           ))}
         </ul>
+        {liveList.pager && <ListPager {...liveList.pager} />}
         </>
       )}
 
@@ -971,8 +1012,18 @@ export default function AiAgentsPage() {
           <p className="px-3 pb-2 text-xs text-muted-foreground">
             {t('aiAgentsPage.disabledSection.hint')}
           </p>
+          {disabled.length > 1 && (
+            <ListSortSelect
+              {...disabledList.sortSelect}
+              options={[
+                { key: 'name', label: t('common:labels.name') },
+                { key: 'disabled', label: t('aiAgentsPage.disabledSection.title') },
+              ]}
+              className="max-w-sm px-3"
+            />
+          )}
           <ul className="divide-y border-t">
-            {disabled.map((agent, index) => (
+            {disabledList.pageRows.map((agent) => (
               <li
                 key={agent.id}
                 className="flex flex-wrap items-center gap-3 p-3"
@@ -987,6 +1038,7 @@ export default function AiAgentsPage() {
                     >
                       {t(/* i18n-dynamic */ `aiAgentsPage.kinds.${agent.kind}`)}
                     </span>
+                    <OwnerOrgName orgId={agent.orgId} testId={`ai-agent-org-${agent.id}`} />
                     {agent.allOrgs && (
                       <span
                         className={badgeClass('info', { size: 'sm' })}
@@ -1017,23 +1069,24 @@ export default function AiAgentsPage() {
                 >
                   {t('aiAgentsPage.actions.runs')}
                 </a>
-                <button
+                {mayChangeAgent(agent) && <button
                   type="button"
                   // The all-disabled empty state's primary CTA focuses THIS
                   // button on the first row (Finding 4) — only ever the first,
                   // so re-enabling agents one at a time never leaves the ref
                   // pointing at a row that has since left the list.
-                  ref={index === 0 ? firstDisabledReenableRef : undefined}
+                  ref={agent === disabledList.pageRows.find(mayChangeAgent) ? firstDisabledReenableRef : undefined}
                   onClick={() => void reenable(agent)}
                   disabled={enablingId !== null}
                   className="rounded-md border px-3 py-1.5 text-sm font-medium disabled:opacity-60"
                   data-testid={`ai-agent-reenable-${agent.id}`}
                 >
                   {t('aiAgentsPage.actions.reenable')}
-                </button>
+                </button>}
               </li>
             ))}
           </ul>
+          {disabledList.pager && <ListPager {...disabledList.pager} />}
         </details>
       )}
       </>

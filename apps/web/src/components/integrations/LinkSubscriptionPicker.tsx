@@ -11,6 +11,7 @@ import {
 } from "../../lib/api/contracts";
 import { useTranslation } from "react-i18next";
 import "@/lib/i18n";
+import { useMayChange } from "../settings/PermissionFieldset";
 
 const NEW_LINE = "__new__";
 const MONEY_RE = /^\d+(\.\d{1,2})?$/;
@@ -123,7 +124,8 @@ export default function LinkSubscriptionPicker({
     : !newQuantityValid
       ? t("linkSubscriptionPicker.billingQuantityInvalid")
       : null;
-  const canSubmit =
+  const mayLink = useMayChange("billing", "manage");
+  const canSubmit = mayLink &&
     !busy &&
     contractId !== "" &&
     lineId !== "" &&

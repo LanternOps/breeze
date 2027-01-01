@@ -5,6 +5,8 @@ import { PortalAccessPolicyForm } from '../portalAccess/PortalAccessPolicyForm';
 import { GoogleDomainsStatus } from '../portalAccess/GoogleDomainsStatus';
 import type { PortalAccessRequestSummary } from '../portalAccess/types';
 import { usePortalAccessPolicyDraft } from './units/portalAccessPolicyUnit';
+import { OrgName } from '../OrgName';
+import { SortedList } from '../SortedList';
 
 type SummaryState =
   | { status: 'loading' }
@@ -59,14 +61,17 @@ export function PortalAccessRequestsSummary() {
         </p>
       )}
       {state.status === 'ready' && state.summary.pendingTotal > 0 && (
-        <ul className="divide-y rounded-md border">
-          {state.summary.orgs.map((org) => (
+        <SortedList rows={state.summary.orgs} testId="partner-portal-requests" inAddress={false}
+          valueOf={{ organization: (org) => org.orgName, pending: (org) => org.pending }}
+          labels={{ organization: t('common:labels.organization'), pending: t('portalAccessRequests.summary.sortByPending') }}>
+        {(rows) => <ul className="divide-y rounded-md border">
+          {rows.map((org) => (
             <li
               key={org.orgId}
               data-testid={`partner-portal-requests-org-${org.orgId}`}
               className="flex items-center justify-between gap-3 px-3 py-2 text-sm"
             >
-              <span className="font-medium">{org.orgName}</span>
+              <span className="min-w-0 font-medium"><OrgName id={org.orgId} name={org.orgName} /></span>
               <span className="flex items-center gap-3">
                 <span className="text-muted-foreground">{t('portalAccessRequests.summary.orgPending', { count: org.pending })}</span>
                 <a href={`/settings/organizations/${org.orgId}#portal`} className="text-primary hover:underline">
@@ -75,7 +80,8 @@ export function PortalAccessRequestsSummary() {
               </span>
             </li>
           ))}
-        </ul>
+        </ul>}
+        </SortedList>
       )}
     </section>
   );

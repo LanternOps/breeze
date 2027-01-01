@@ -7,7 +7,7 @@ vi.mock('../shared/Toast', () => ({ showToast }));
 const patchSourceTool = vi.hoisted(() => vi.fn());
 const listSourceTools = vi.hoisted(() => vi.fn());
 vi.mock('./api', () => ({ patchSourceTool, listSourceTools, bulkTools: vi.fn() }));
-vi.mock('../../stores/auth', () => ({ fetchWithAuth: vi.fn(), registerOrgIdProvider: vi.fn() }));
+vi.mock('../../stores/auth', () => ({ useAuthStore: (select: (state: unknown) => unknown) => select({ user: null }), fetchWithAuth: vi.fn(), registerOrgIdProvider: vi.fn() }));
 
 import { DiscoveredToolsTable } from './DiscoveredToolsTable';
 import { ActionError } from '../../lib/runAction';

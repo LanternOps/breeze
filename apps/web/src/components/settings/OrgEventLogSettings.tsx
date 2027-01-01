@@ -11,6 +11,7 @@ import { StateRegion } from '../shared/states/StateRegion';
 import { useStableT } from '@/lib/i18n/useStableT';
 import { useReportDirty } from './useReportDirty';
 import { MASKED_SECRET, isMaskedSecret } from '@/lib/redactedSecret';
+import PermissionFieldset from './PermissionFieldset';
 
 type LogForwardingData = {
   enabled: boolean;
@@ -32,9 +33,11 @@ type OrgEventLogSettingsProps = {
   /** Fired after log forwarding saved through its own route. */
   onSaved?: () => void;
   locked?: string[];
+  /** False for a person who may only look: the fields are locked, Retry is not. */
+  allowed?: boolean;
 };
 
-export default function OrgEventLogSettings({ orgId, onDirty, onSaving, onSaved, locked }: OrgEventLogSettingsProps) {
+export default function OrgEventLogSettings({ orgId, onDirty, onSaving, onSaved, locked, allowed = true }: OrgEventLogSettingsProps) {
   const { t } = useTranslation('settings');
   // Effects use the stable translator so a locale change does not re-run them
   // (#3632); JSX keeps the plain `t` so rendered text still re-translates.
@@ -191,6 +194,7 @@ export default function OrgEventLogSettings({ orgId, onDirty, onSaving, onSaved,
 
   return (
     <StateRegion key="region" label={t('orgEventLogSettings.title')} className="space-y-6">
+    <PermissionFieldset allowed={allowed} className="space-y-6">
       {/* Log Forwarding Section */}
       <section className="space-y-6 rounded-lg border bg-card p-6 shadow-xs">
         <div className="flex flex-wrap items-start justify-between gap-4">
@@ -425,6 +429,7 @@ export default function OrgEventLogSettings({ orgId, onDirty, onSaving, onSaved,
           </div>
         </div>
       </section>
+    </PermissionFieldset>
     </StateRegion>
   );
 }

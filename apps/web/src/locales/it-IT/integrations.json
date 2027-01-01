@@ -487,8 +487,6 @@
     "unmap": "Rimuovi mappatura ",
     "noHuntressOrganizationsDiscoveredYetSaveCredentialsAnd": "Nessuna organizzazione Huntress ancora rilevata. Salva le credenziali ed esegui Sincronizza ora. ",
     "noOrganizationsMatchTheCurrentFilter": "Nessuna organizzazione corrisponde al filtro attuale. ",
-    "previous": "Precedente ",
-    "next": "Successiva ",
     "recentIncidents": "Incidenti recenti",
     "liveStatusError": "Impossibile caricare completamente lo stato in tempo reale di Huntress. I dati di copertura e incidenti di seguito potrebbero essere incompleti o non aggiornati.",
     "severity": {
@@ -535,9 +533,7 @@
     "update": "Aggiorna",
     "saveAndConnect": "Salva e connetti",
     "unknownTime": "Ora sconosciuta",
-    "askAdminToConnect": "Huntress è configurato una sola volta a livello partner è condiviso con ogni organizzazione. Chiedi al tuo amministratore MSP di connetterlo.",
-    "showingRange": "Visualizzazione {{start}}–{{end}} di {{total}}",
-    "pageOf": "Pagina {{current}} di {{total}}"
+    "askAdminToConnect": "Huntress è configurato una sola volta a livello partner è condiviso con ogni organizzazione. Chiedi al tuo amministratore MSP di connetterlo."
   },
   "integrationsPage": {
     "scope": {

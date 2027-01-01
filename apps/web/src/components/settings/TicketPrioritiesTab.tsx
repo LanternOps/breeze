@@ -2,6 +2,7 @@ import '@/lib/i18n';
 import { useTranslation } from 'react-i18next';
 import { useCallback, useEffect, useState } from 'react';
 import { fetchWithAuth } from '../../stores/auth';
+import PermissionFieldset, { useMayChangeTicketSetup } from './PermissionFieldset';
 import { runAction, handleActionError } from '../../lib/runAction';
 import { navigateTo } from '@/lib/navigation';
 import { loginPathWithNext } from '../../lib/authScope';
@@ -79,6 +80,7 @@ const EMPTY_PRIORITIES: PrioritiesState = Object.fromEntries(
 
 export default function TicketPrioritiesTab() {
   const { t } = useTranslation('settings');
+  const mayChange = useMayChangeTicketSetup();
   const [priorities, setPriorities] = useState<PrioritiesState>(EMPTY_PRIORITIES);
   const [draft, setDraft] = useState<DraftState>(buildDraft(EMPTY_PRIORITIES));
   const [loading, setLoading] = useState(true);
@@ -168,7 +170,7 @@ export default function TicketPrioritiesTab() {
               {t('ticketPrioritiesTab.retry')}</button>
           </p>
         ) : (
-          <>
+          <PermissionFieldset allowed={mayChange}>
             <table className="w-full text-sm">
               <thead>
                 <tr className="border-b">
@@ -238,7 +240,7 @@ export default function TicketPrioritiesTab() {
                 {saving ? t('ticketPrioritiesTab.saving') : t('ticketPrioritiesTab.save')}
               </button>
             </div>
-          </>
+          </PermissionFieldset>
         )}
       </div>
 

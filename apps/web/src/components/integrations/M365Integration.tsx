@@ -17,10 +17,12 @@ import { useJwtClaims } from "../../lib/authScope";
 import { formatDateTime } from "@/lib/dateTimeFormat";
 import { useTranslation } from "react-i18next";
 import "@/lib/i18n";
+import PermissionFieldset, { useMayChange } from "../settings/PermissionFieldset";
 import { ErrorState } from "../shared/states/ErrorState";
 import { StateRegion } from "../shared/states/StateRegion";
 import type { M365LegacyStatus } from "./m365ConsentSummary";
 import MaturityBadge from "../shared/MaturityBadge";
+import { OrgInText } from "../settings/OrgName";
 
 type Connection = {
   connected: boolean;
@@ -77,6 +79,7 @@ function M365ConnectionCard({
   consentAvailable = false,
 }: M365IntegrationProps) {
   const { t } = useTranslation("integrations");
+  const mayChange = useMayChange("organizations", "write");
   const fieldId = useId();
   const currentOrgId = useOrgStore((value) => value.currentOrgId);
   const jwt = useJwtClaims();
@@ -293,7 +296,7 @@ function M365ConnectionCard({
           <div className="flex flex-wrap items-center gap-2">
             <h2 className="text-lg font-semibold">
               {orgName
-                ? t("m365Integration.legacyHeadingForOrg", { orgName })
+                ? <OrgInText id={orgId} name={orgName}>{(org) => t("m365Integration.legacyHeadingForOrg", { orgName: org })}</OrgInText>
                 : t("m365Integration.legacyHeading")}
               <MaturityBadge feature="m365" className="ml-2 align-middle" />
             </h2>
@@ -448,6 +451,7 @@ function M365ConnectionCard({
           </ol>
         </details>
 
+        <PermissionFieldset allowed={mayChange}>
         <div className="grid gap-4 md:grid-cols-2">
           <div>
             <label htmlFor={`${fieldId}-tenant`} className="mb-1 block text-sm font-medium">
@@ -590,6 +594,7 @@ function M365ConnectionCard({
             </span>
           )}
         </div>
+        </PermissionFieldset>
       </div>
 
       {/* Status card */}

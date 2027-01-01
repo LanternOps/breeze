@@ -20,6 +20,7 @@ function setup(overrides: Partial<Draft> = {}, propOverrides: Partial<Parameters
     agents: [] as AiAgentDto[],
     orgId: 'org-1',
     showOwnerScope: false,
+    mayCreateForAll: true,
     partnerBaselineKinds: new Set<string>(),
     actSupported: true,
     actAck: false,

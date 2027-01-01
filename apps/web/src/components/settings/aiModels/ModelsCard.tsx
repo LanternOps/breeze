@@ -11,6 +11,7 @@ import { ConfirmDialog } from '../../shared/ConfirmDialog';
 import OfferingDrawer from './OfferingDrawer';
 import { jobFingerprint, useJobPoll } from './useJobPoll';
 import OrgNameList from './OrgNameList';
+import { SortedList } from '../SortedList';
 import ManualModelForm from './ManualModelForm';
 import { ENABLE_BLOCKER_KEYS, SURFACE_LABEL_KEYS, registryFriendly } from './surfaceLabels';
 
@@ -170,8 +171,10 @@ export default function ModelsCard({
             )}
           </div>
           {g.offerings.length === 0 && <p className="text-xs text-muted-foreground">{t('aiModels.models.manual.empty')}</p>}
-          {g.offerings.length > 0 && <ul className="divide-y rounded-md border">
-            {g.offerings.map((o) => {
+          {g.offerings.length > 0 && <SortedList rows={g.offerings} testId={`ai-models-${g.key}`} inAddress={false} minRows={10}
+            valueOf={{ name: (o) => o.displayName }} labels={{ name: t('common:labels.name') }}>
+          {(rows) => <ul className="divide-y rounded-md border">
+            {rows.map((o) => {
               const key = rowKey(o);
               const blocked = o.enableBlocker !== null && o.enableBlocker !== 'connection_unavailable';
               const switchDisabled = busyKey === key || (blocked && !o.enabled);
@@ -240,6 +243,7 @@ export default function ModelsCard({
               );
             })}
           </ul>}
+          </SortedList>}
         </div>
       ))}
 

@@ -487,8 +487,6 @@
     "unmap": "Haritayı kaldır ",
     "noHuntressOrganizationsDiscoveredYetSaveCredentialsAnd": "Henüz Huntress kuruluş keşfedilmedi. Kimlik bilgilerini kaydedin ve Şimdi Eşitle'yi çalıştırın. ",
     "noOrganizationsMatchTheCurrentFilter": "Mevcut filtreyle eşleşen kuruluş yok. ",
-    "previous": "Önceki ",
-    "next": "Sonraki ",
     "recentIncidents": "Son olaylar",
     "liveStatusError": "Canlı Huntress durumu tam olarak yüklenemedi. Aşağıdaki kapsam ve olay verileri eksik veya güncelliğini kaybetmiş olabilir.",
     "severity": {
@@ -535,9 +533,7 @@
     "update": "Güncelle",
     "saveAndConnect": "Kaydet ve Bağlan",
     "unknownTime": "Bilinmeyen zaman",
-    "askAdminToConnect": "Huntress iş ortağı düzeyinde bir kez yapılandırılır ve her kuruluşta paylaşılır. MSP yöneticinizden onu bağlamasını isteyin.",
-    "showingRange": "{{start}}–{{end}} / {{total}} gösteriliyor",
-    "pageOf": "Sayfa {{current}} / {{total}}"
+    "askAdminToConnect": "Huntress iş ortağı düzeyinde bir kez yapılandırılır ve her kuruluşta paylaşılır. MSP yöneticinizden onu bağlamasını isteyin."
   },
   "integrationsPage": {
     "scope": {

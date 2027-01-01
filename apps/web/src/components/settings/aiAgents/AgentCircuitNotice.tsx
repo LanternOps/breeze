@@ -6,6 +6,9 @@ import { formatDateTime } from '@/lib/dateTimeFormat';
 import { handleActionError, runAction } from '@/lib/runAction';
 import { badgeClass } from '../../aiAgents/statusBadge';
 import { ConfirmDialog } from '../../shared/ConfirmDialog';
+import { useMayChange } from '../PermissionFieldset';
+import { OrgInText } from '../OrgName';
+import { SortedList } from '../SortedList';
 
 /** The reset route's own bound (`reason: z.string().trim().min(3)`). */
 const MIN_REASON_LENGTH = 3;
@@ -37,8 +40,7 @@ type Props = {
  * `MFA_REQUIRED` otherwise), and — because an open circuit covers every site
  * in the org — a caller with no site or device ceiling (`assertAgentWriteAllowed`,
  * a 403 carrying the server's site-ceiling message). This page has no ceiling
- * data and its other write controls are not gated on it, so the button is
- * shown and a refusal is the server's own words in the toast. The route takes
+ * data, so the button is shown to everyone with `ai_agents:write` and a refusal is the server's own words in the toast. The route takes
  * no step-up grant, so there is no step-up prompt to show — the MFA refusal is
  * named in the toast instead. The route also requires a reason for its audit
  * row, which is why Reset opens a dialog rather than firing.
@@ -55,6 +57,7 @@ export default function AgentCircuitNotice({
   onReset,
 }: Props) {
   const { t } = useTranslation('settings');
+  const mayReset = useMayChange('ai_agents', 'write');
   const reasonId = useId();
   const [target, setTarget] = useState<AiAgentOpenCircuitDto | null>(null);
   const [reason, setReason] = useState('');
@@ -122,8 +125,10 @@ export default function AgentCircuitNotice({
 
   return (
     <>
-      <ul className="mt-2 space-y-1.5" data-testid={`ai-agent-circuits-${agentId}`}>
-        {shown.map((circuit) => (
+      <SortedList rows={shown} testId={`ai-agent-circuits-${agentId}`} inAddress={false} minRows={10}
+        valueOf={{ organization: (circuit) => circuit.orgName }} labels={{ organization: t('common:labels.organization') }}>
+      {(rows) => <ul className="mt-2 space-y-1.5" data-testid={`ai-agent-circuits-${agentId}`}>
+        {rows.map((circuit) => (
           <li
             key={circuit.orgId}
             className="flex flex-wrap items-start gap-2 rounded-md border border-destructive/30 bg-destructive/5 px-2.5 py-1.5 text-xs"
@@ -132,9 +137,11 @@ export default function AgentCircuitNotice({
             <span className={badgeClass('danger', { size: 'sm' })}>{t('aiAgentsPage.circuit.badge')}</span>
             <span className="min-w-0 flex-1">
               <span className="block text-foreground">
-                {circuit.openedAt
-                  ? t('aiAgentsPage.circuit.openedSince', { org: circuit.orgName, at: formatDateTime(circuit.openedAt) })
-                  : t('aiAgentsPage.circuit.opened', { org: circuit.orgName })}
+                <OrgInText id={circuit.orgId} name={circuit.orgName}>
+                  {(org) => (circuit.openedAt
+                    ? t('aiAgentsPage.circuit.openedSince', { org, at: formatDateTime(circuit.openedAt) })
+                    : t('aiAgentsPage.circuit.opened', { org }))}
+                </OrgInText>
               </span>
               {circuit.openedReason && (
                 <span className="block text-muted-foreground">
@@ -142,17 +149,18 @@ export default function AgentCircuitNotice({
                 </span>
               )}
             </span>
-            <button
+            {mayReset && <button
               type="button"
               onClick={() => { setReason(''); setTarget(circuit); }}
               className="rounded-md border px-2 py-1 text-xs font-medium hover:bg-muted"
               data-testid={`ai-agent-circuit-reset-${agentId}-${circuit.orgId}`}
             >
               {t('aiAgentsPage.circuit.reset')}
-            </button>
+            </button>}
           </li>
         ))}
-      </ul>
+      </ul>}
+      </SortedList>
       <ConfirmDialog
         open={targetShown}
         onClose={close}

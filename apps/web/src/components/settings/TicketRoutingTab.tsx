@@ -18,6 +18,7 @@ import TicketRoutingTestPanel from './TicketRoutingTestPanel';
 import InboundFallbackAssigneeEditor from './InboundFallbackAssigneeEditor';
 import { useTicketRoutingLookups } from './useTicketRoutingLookups';
 import { groupRules, hasActions, hasConditions, moveBefore, moveStep } from './ticketRoutingModel';
+import { OrgInText } from './OrgName';
 
 const HASH_PREFIX = 'routing/';
 const NEW_ID = 'new';
@@ -221,7 +222,11 @@ export default function TicketRoutingTab() {
               <div key={g.key} className="space-y-1" data-testid={`routing-group-${g.key}`}>
                 <h3 className="text-xs font-medium uppercase text-muted-foreground">
                   {g.orgId
-                    ? t('ticketRouting.groupOrg', { org: orgName.get(g.orgId) ?? t('ticketRouting.thisOrganization') })
+                    ? (
+                      <OrgInText id={orgName.has(g.orgId) ? g.orgId : null} name={orgName.get(g.orgId) ?? t('ticketRouting.thisOrganization')}>
+                        {(org) => t('ticketRouting.groupOrg', { org })}
+                      </OrgInText>
+                    )
                     : t('ticketRouting.groupPartner')}
                 </h3>
                 <ul className="divide-y rounded-md border">

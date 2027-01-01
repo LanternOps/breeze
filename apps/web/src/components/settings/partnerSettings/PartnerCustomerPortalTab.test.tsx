@@ -7,7 +7,7 @@ import PartnerCustomerPortalTab from './PartnerCustomerPortalTab';
 import type { PortalAccessPolicyUnitValue } from './units/portalAccessPolicyUnit';
 
 const fetchWithAuth = vi.fn();
-vi.mock('@/stores/auth', () => ({ fetchWithAuth: (...a: unknown[]) => fetchWithAuth(...a), handleSessionExpired: vi.fn() }));
+vi.mock('@/stores/auth', () => ({ registerOrgIdProvider: vi.fn(), useAuthStore: (select: (state: unknown) => unknown) => select({ user: null }), fetchWithAuth: (...a: unknown[]) => fetchWithAuth(...a), handleSessionExpired: vi.fn() }));
 vi.mock('../../shared/Toast', () => ({ showToast: vi.fn() }));
 
 const json = (status: number, body: unknown) => ({ ok: status < 400, status, json: async () => body }) as Response;

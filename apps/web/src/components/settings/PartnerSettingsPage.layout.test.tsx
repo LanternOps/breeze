@@ -10,7 +10,7 @@ import { PARTNERS_ME_FIXTURE } from './partnerSettings/partnersMeFixture';
 import { usePartnerSettingsDraftStore } from './partnerSettings/partnerSettingsDraftStore';
 import { invalidateInheritance, useInheritanceStore } from './partnerSettings/useTabInheritance';
 
-const authState = vi.hoisted(() => ({ user: { id: 'u-1', canManagePartnerWide: true as boolean } }));
+const authState = vi.hoisted(() => ({ user: { id: 'u-1', canManagePartnerWide: true as boolean, permissions: undefined as unknown } }));
 vi.mock('../../stores/auth', () => ({
   fetchWithAuth: vi.fn(),
   useAuthStore: (sel: (s: unknown) => unknown) => sel(authState),
@@ -49,6 +49,7 @@ beforeEach(() => {
   vi.clearAllMocks();
   wide = false;
   authState.user.canManagePartnerWide = true;
+  authState.user.permissions = undefined;
   window.matchMedia = vi.fn((query: string) => ({
     matches: query === '(min-width: 1920px)' && wide,
     media: query,
@@ -127,6 +128,22 @@ describe('PartnerSettingsPage drill-down layout (#9790 W4, spec §5.5, §6)', ()
     const panel = await screen.findByTestId('partner-settings-side-panel');
     expect(panel).toHaveTextContent('Org breakdown requires full partner access');
     expect(fetchMock.mock.calls.filter(([url]) => String(url).includes('settings-inheritance'))).toHaveLength(0);
+  });
+
+  it('a role that may not change organizations cannot save, and the page says so', async () => {
+    authState.user.permissions = [{ resource: 'organizations', action: 'read' }];
+    const user = await renderPage('#company');
+    const name = await screen.findByDisplayValue('Acme MSP');
+    await user.type(name, ' Ltd');
+    expect(screen.getByTestId('partner-settings-save')).toBeDisabled();
+    expect(screen.getByTestId('partner-settings-status')).toHaveTextContent('You can view these settings but not change them.');
+  });
+
+  it('with the right to change organizations the same edit can be saved', async () => {
+    authState.user.permissions = [{ resource: 'organizations', action: 'write' }];
+    const user = await renderPage('#company');
+    await user.type(await screen.findByDisplayValue('Acme MSP'), ' Ltd');
+    expect(screen.getByTestId('partner-settings-save')).toBeEnabled();
   });
 
   it('an open org list re-reads after a save instead of keeping pre-save rows', async () => {

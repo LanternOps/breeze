@@ -424,6 +424,37 @@ describe('ToolSourcesPage', () => {
     });
   });
 
+  describe('sorting and pages', () => {
+    beforeEach(() => window.history.replaceState({}, '', '/settings/tool-sources'));
+    const shown = () => screen.getAllByTestId(/^tool-source-row-/).map((row) => row.getAttribute('data-testid')!.replace('tool-source-row-', ''));
+
+    it('sorts by every column', async () => {
+      api.listToolSources.mockResolvedValue([
+        source({ id: 'b', name: 'Bravo', kind: 'openapi', toolCount: 10, lastDiscoveredAt: null }),
+        source({ id: 'a', name: 'Alpha', toolCount: 9, lastDiscoveredAt: '2026-10-16T00:00:00.000Z' }),
+        source({ id: 'c', name: 'Charlie', toolCount: 1, lastDiscoveredAt: '2026-10-15T00:00:00.000Z' }),
+      ]);
+      render(<ToolSourcesPage />);
+      fireEvent.click(await screen.findByTestId('tool-sources-sort-name'));
+      expect(shown()).toEqual(['a', 'b', 'c']);
+      expect(window.location.hash).toBe('#sort=name');
+      fireEvent.click(screen.getByTestId('tool-sources-sort-tools'));
+      expect(shown()).toEqual(['c', 'a', 'b']);
+      fireEvent.click(screen.getByTestId('tool-sources-sort-discovered'));
+      expect(shown()).toEqual(['c', 'a', 'b']);
+      // The cards of a narrow page have no headers.
+      fireEvent.change(screen.getByTestId('tool-sources-sort'), { target: { value: 'name:desc' } });
+      expect(shown()).toEqual(['c', 'b', 'a']);
+    });
+
+    it('has pages', async () => {
+      api.listToolSources.mockResolvedValue(Array.from({ length: 60 }, (_, i) => source({ id: `s${i}`, name: `Source ${i}` })));
+      render(<ToolSourcesPage />);
+      fireEvent.click(await screen.findByTestId('tool-sources-pager-next'));
+      expect(shown()).toHaveLength(10);
+    });
+  });
+
   it('creating a source navigates to its detail page, where discovery becomes visible', async () => {
     const user = userEvent.setup();
     const assign = vi.fn();

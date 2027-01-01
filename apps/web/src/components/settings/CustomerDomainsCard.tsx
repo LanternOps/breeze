@@ -89,6 +89,9 @@ export function CustomerDomainsCard() {
     </a>
   );
 
+  // Only an administrator reads this list: for anybody else there is nothing to show.
+  if (read.error?.kind === 'forbidden') return null;
+
   return (
     <section className="rounded-lg border p-4" data-testid="customer-domains-card">
       <h2 className="mb-1 text-sm font-semibold">{t('customerDomainsCard.title')}</h2>

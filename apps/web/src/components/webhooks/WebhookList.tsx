@@ -6,6 +6,9 @@ import { FilterSelect } from '../shared/FilterSelect';
 import { SearchBox } from '../shared/filter/SearchBox';
 import { formatDateTime } from '@/lib/dateTimeFormat';
 import { useTranslation } from 'react-i18next';
+import { ListPager } from '../shared/list/ListPager';
+import { SortableTh } from '../shared/SortableTh';
+import { useSortedPages } from '../settings/useSortedPages';
 import { webhookEventLabel } from './webhookEventLabel';
 
 // The API's status vocabulary (routes/webhooks.ts). PATCH takes the same
@@ -119,6 +122,19 @@ export default function WebhookList({
     });
   }, [webhooks, query, statusFilter, ownerFilter]);
 
+  const list = useSortedPages({
+    rows: filteredWebhooks,
+    testId: 'webhooks',
+    // The address holds the tab of the Integrations page and the owner filter.
+    inAddress: false,
+    valueOf: {
+      name: (webhook) => webhook.name,
+      url: (webhook) => webhook.url,
+      status: (webhook) => (getStatus(webhook) === 'active' ? t('common:states.active') : t('common:states.disabled')),
+      delivered: (webhook) => (webhook.lastDeliveryAt ? Date.parse(webhook.lastDeliveryAt) : null),
+    },
+  });
+
   // Write actions render only when their handler is supplied, so a read-only
   // caller gets the list without controls that would be refused.
   const hasRowActions = Boolean(onTest || onEdit || onDelete);
@@ -161,7 +177,7 @@ export default function WebhookList({
             {/* Every webhook is loaded: the list follows each key. */}
             <SearchBox
               value={query}
-              onChange={setQuery}
+              onChange={(value) => { setQuery(value); list.resetPage(); }}
               scope={t('longTail.webhooks.WebhookList.searchPlaceholder')}
               wait={false}
               testId="webhooks-search"
@@ -174,6 +190,7 @@ export default function WebhookList({
               const value = event.target.value as WebhookOwnerFilter;
               setLocalOwnerScope(value);
               onOwnerScopeChange?.(value);
+              list.resetPage();
             }}
             className="w-full sm:w-44"
           >
@@ -184,7 +201,10 @@ export default function WebhookList({
           <FilterSelect
             label={t('longTail.webhooks.WebhookList.filters.statusFilterLabel')}
             value={statusFilter}
-            onChange={event => setStatusFilter(event.target.value as DisplayStatus | 'all')}
+            onChange={event => {
+              setStatusFilter(event.target.value as DisplayStatus | 'all');
+              list.resetPage();
+            }}
             className="w-full sm:w-36"
           >
             <option value="all">{t('longTail.webhooks.WebhookList.filters.allStatuses')}</option>
@@ -198,11 +218,11 @@ export default function WebhookList({
         <table className="min-w-full divide-y">
           <thead className="bg-muted/40">
             <tr className="text-left text-xs font-semibold uppercase tracking-wide text-muted-foreground">
-              <th className="px-4 py-3">{t('common:labels.name')}</th>
-              <th className="px-4 py-3">{t('longTail.webhooks.WebhookList.headers.url')}</th>
+              <SortableTh {...list.column('name', t('common:labels.name'))} className="px-4 py-3 font-semibold" />
+              <SortableTh {...list.column('url', t('longTail.webhooks.WebhookList.headers.url'))} className="px-4 py-3 font-semibold" />
               <th className="px-4 py-3">{t('longTail.webhooks.WebhookList.headers.events')}</th>
-              <th className="px-4 py-3">{t('common:labels.status')}</th>
-              <th className="px-4 py-3">{t('longTail.webhooks.WebhookList.headers.lastTriggered')}</th>
+              <SortableTh {...list.column('status', t('common:labels.status'))} className="px-4 py-3 font-semibold" />
+              <SortableTh {...list.column('delivered', t('longTail.webhooks.WebhookList.headers.lastTriggered'))} className="px-4 py-3 font-semibold" />
               {hasRowActions && <th className="px-4 py-3 text-right">{t('common:labels.actions')}</th>}
             </tr>
           </thead>
@@ -214,7 +234,7 @@ export default function WebhookList({
                 </td>
               </tr>
             ) : (
-              filteredWebhooks.map(webhook => {
+              list.pageRows.map(webhook => {
                 const isTesting = testingId === webhook.id;
                 const isToggling = togglingId === webhook.id;
                 const eventsToShow = webhook.events.slice(0, 2);
@@ -370,6 +390,7 @@ export default function WebhookList({
           </tbody>
         </table>
       </div>
+      {list.pager && <ListPager {...list.pager} />}
     </div>
   );
 }
