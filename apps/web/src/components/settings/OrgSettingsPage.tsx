@@ -789,7 +789,7 @@ export default function OrgSettingsPage({ orgId: propOrgId }: OrgSettingsPagePro
               onSaving={() => markSaving('sign-in')}
               onSave={() => markSaved('sign-in')}
             />
-            <OrgPortalUsersEditor orgId={effectiveOrgId} />
+            <OrgPortalUsersEditor orgId={effectiveOrgId} onDirty={handleDirty('portal-users')} />
           </>
         ) : null;
       case 'notifications':
@@ -888,7 +888,7 @@ export default function OrgSettingsPage({ orgId: propOrgId }: OrgSettingsPagePro
               />
             </PermissionFieldset>
             <PermissionFieldset allowed={mayChangeAiPolicy}>
-              <OrgAiDataPolicyCard orgId={effectiveOrgId} />
+              <OrgAiDataPolicyCard orgId={effectiveOrgId} onDirty={handleDirty('ai-data-policy')} />
             </PermissionFieldset>
           </>
         );
