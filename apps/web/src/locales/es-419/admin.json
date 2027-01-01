@@ -1058,6 +1058,26 @@
       }
     },
     "secondFactorNeeded": "Esto requiere una sesión iniciada con autenticación de dos factores. Inicie sesión de nuevo con su segundo factor.",
+    "signInAgain": "Iniciar sesión de nuevo",
+    "trustAct": {
+      "loading": "Cargando la acción de confianza…",
+      "loadFailed": "No se pudo cargar esta acción de confianza",
+      "description": "Revise la evidencia del partner antes de confirmar esta acción.",
+      "summary": "Resumen del partner",
+      "identity": "Identidad y facturación",
+      "asn": "ASN de registro",
+      "ipSource": "IP de registro clasificada por",
+      "code": "Código de seis dígitos de su aplicación de autenticación",
+      "openQueue": "Abrir la cola de confianza de partners",
+      "refused": "No se aceptó. Es posible que el código sea incorrecto o ya se haya usado, o que este enlace ya no sea válido. Ingrese un código nuevo o decida en la cola de confianza de partners.",
+      "unclear": "No hubo una respuesta clara, así que es posible que la acción se haya realizado de todos modos. Consulte la cola de confianza de partners antes de intentarlo de nuevo.",
+      "invalid": {
+        "expired": "Este enlace venció",
+        "used": "Este enlace ya se usó",
+        "operator_mismatch": "Este enlace se emitió para otro administrador",
+        "bad_signature": "Este enlace no es válido"
+      }
+    },
     "sendingDomainsAdmin": {
       "title": "Dominios de envío de los partners",
       "object": "dominios de envío",
@@ -1106,7 +1126,8 @@
       "errors": {
         "suspend": "No se pudo suspender {{domain}}",
         "unsuspend": "No se pudo levantar la suspensión de {{domain}}",
-        "forceRelease": "No se pudo liberar {{domain}} de forma forzada"
+        "forceRelease": "No se pudo liberar {{domain}} de forma forzada",
+        "notFound": "Este dominio ya no está aquí. Es posible que ya se haya liberado."
       },
       "suspendConfirm": {
         "title": "¿Suspender {{domain}}?",

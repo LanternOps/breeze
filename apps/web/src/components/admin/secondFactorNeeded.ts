@@ -1,4 +1,6 @@
 import type { TFunction } from 'i18next';
+import { loginPathWithNext } from '../../lib/authNext';
+import { navigateTo } from '../../lib/navigation';
 
 /** The codes of a 403 that asks for a second factor: the account is allowed, its session is not enough. */
 const CODES: ReadonlySet<unknown> = new Set(['MFA_REQUIRED', 'MFA_STEP_UP_REQUIRED']);
@@ -12,6 +14,12 @@ export const endsAdminPage = (status: number, code: unknown): boolean =>
 /** For `friendly` of `runAction`: what is missing, in the language of the person. */
 export const secondFactorText = (t: TFunction<'admin'>, code: unknown): string | undefined =>
   CODES.has(code) ? t('admin:admin.secondFactorNeeded') : undefined;
+
+/**
+ * To the sign-in page, which asks for the second factor after the password and then opens this page again.
+ * Not for a page whose address holds a secret: the address becomes a part of the sign-in page's own.
+ */
+export const signInAgain = (): void => { void navigateTo(loginPathWithNext()); };
 
 /** The code of an answer that was refused. */
 export const codeOf = (body: unknown): unknown =>

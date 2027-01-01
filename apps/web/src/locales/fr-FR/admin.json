@@ -1058,6 +1058,26 @@
       }
     },
     "secondFactorNeeded": "Cela exige une session ouverte avec l’authentification à deux facteurs. Reconnectez-vous avec votre second facteur.",
+    "signInAgain": "Se reconnecter",
+    "trustAct": {
+      "loading": "Chargement de l’action de confiance…",
+      "loadFailed": "Impossible de charger cette action de confiance",
+      "description": "Examinez les preuves concernant le partenaire avant de confirmer cette action.",
+      "summary": "Résumé du partenaire",
+      "identity": "Identité et facturation",
+      "asn": "ASN d’inscription",
+      "ipSource": "IP d’inscription classée par",
+      "code": "Code à six chiffres de votre application d’authentification",
+      "openQueue": "Ouvrir la file d’attente de confiance des partenaires",
+      "refused": "Refusé. Le code est peut-être erroné ou déjà utilisé, ou ce lien n’est plus valide. Saisissez un nouveau code, ou décidez dans la file d’attente de confiance des partenaires.",
+      "unclear": "Il n’y a pas eu de réponse claire ; l’action a peut-être été effectuée malgré tout. Consultez la file d’attente de confiance des partenaires avant de réessayer.",
+      "invalid": {
+        "expired": "Ce lien a expiré",
+        "used": "Ce lien a déjà été utilisé",
+        "operator_mismatch": "Ce lien a été émis pour un autre administrateur",
+        "bad_signature": "Ce lien n’est pas valide"
+      }
+    },
     "sendingDomainsAdmin": {
       "title": "Domaines d’envoi des partenaires",
       "object": "domaines d’envoi",
@@ -1106,7 +1126,8 @@
       "errors": {
         "suspend": "Impossible de suspendre {{domain}}",
         "unsuspend": "Impossible de lever la suspension de {{domain}}",
-        "forceRelease": "Impossible de forcer la libération de {{domain}}"
+        "forceRelease": "Impossible de forcer la libération de {{domain}}",
+        "notFound": "Ce domaine n’est plus ici. Il a peut-être déjà été libéré."
       },
       "suspendConfirm": {
         "title": "Suspendre {{domain}} ?",

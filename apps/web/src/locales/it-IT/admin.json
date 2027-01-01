@@ -1058,6 +1058,26 @@
       }
     },
     "secondFactorNeeded": "Questa operazione richiede una sessione con autenticazione a due fattori. Accedi di nuovo con il secondo fattore.",
+    "signInAgain": "Accedi di nuovo",
+    "trustAct": {
+      "loading": "Caricamento dell’azione di fiducia…",
+      "loadFailed": "Impossibile caricare questa azione di fiducia",
+      "description": "Esamina le prove sul partner prima di confermare questa azione.",
+      "summary": "Riepilogo del partner",
+      "identity": "Identità e fatturazione",
+      "asn": "ASN di registrazione",
+      "ipSource": "IP di registrazione classificato da",
+      "code": "Codice di sei cifre della tua app di autenticazione",
+      "openQueue": "Apri la coda di fiducia dei partner",
+      "refused": "Non accettato. Il codice potrebbe essere errato o già usato, oppure questo link non è più valido. Inserisci un nuovo codice o decidi nella coda di fiducia dei partner.",
+      "unclear": "Non c’è stata una risposta chiara, quindi l’azione potrebbe essere stata eseguita comunque. Controlla la coda di fiducia dei partner prima di riprovare.",
+      "invalid": {
+        "expired": "Questo link è scaduto",
+        "used": "Questo link è già stato usato",
+        "operator_mismatch": "Questo link è stato emesso per un altro amministratore",
+        "bad_signature": "Questo link non è valido"
+      }
+    },
     "sendingDomainsAdmin": {
       "title": "Domini di invio dei partner",
       "object": "domini di invio",
@@ -1106,7 +1126,8 @@
       "errors": {
         "suspend": "Impossibile sospendere {{domain}}",
         "unsuspend": "Impossibile revocare la sospensione di {{domain}}",
-        "forceRelease": "Impossibile forzare il rilascio di {{domain}}"
+        "forceRelease": "Impossibile forzare il rilascio di {{domain}}",
+        "notFound": "Questo dominio non è più qui. Potrebbe essere già stato rilasciato."
       },
       "suspendConfirm": {
         "title": "Sospendere {{domain}}?",
