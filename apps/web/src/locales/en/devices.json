@@ -2473,7 +2473,17 @@
       "decisionDeferredUntil": "Deferred until {{date}}",
       "decisionDeferredUntilTitle": "Somebody deferred this patch. No scheduled run installs it before {{date}}; after that the update ring's own rules count again.",
       "decisionDeferredNoDate": "Deferred until somebody decides",
-      "decisionDeferredNoDateTitle": "Somebody deferred this patch without a date, so scheduled runs skip it until it is approved or declined."
+      "decisionDeferredNoDateTitle": "Somebody deferred this patch without a date, so scheduled runs skip it until it is approved or declined.",
+      "advisory": "Breeze advisory",
+      "advisoryUntil": "Breeze advisory until {{date}}",
+      "excludedAdvisoryTitle": "Breeze advises against this version, so scheduled installs skip it until the advisory expires or the version is released.",
+      "heldWhy": {
+        "removesApp": "Removed the app on devices",
+        "failsToInstall": "Failed to install on devices",
+        "manual": "Held manually",
+        "advisoryRemovesApp": "Reported to remove the app",
+        "advisoryFailsToInstall": "Reported to fail to install"
+      }
     },
     "installPatchRingManagedTitle": "{{name}} is handled by update ring {{ring}} and installs with the next scheduled patch run. Installing it now requires a manual approval.",
     "heldInstall": {
@@ -2486,8 +2496,11 @@
       "why": {
         "removesApp": "it removed the app on devices",
         "failsToInstall": "it failed to install on devices",
-        "manual": "it was held manually"
-      }
+        "manual": "it was held manually",
+        "advisoryRemovesApp": "a Breeze advisory reports that it removes the app",
+        "advisoryFailsToInstall": "a Breeze advisory reports that it fails to install"
+      },
+      "leftOut": "These are left out, because this device's agent is too old to check held versions for them. Update the agent to install them:"
     }
   },
   "devicePerformanceGraphs": {
@@ -2909,6 +2922,11 @@
       "noReason": "The device did not report a reason.",
       "running": "Uninstalling…",
       "succeeded": "Uninstalled"
+    },
+    "heldUpdate": {
+      "title": "Update a package with a held version?",
+      "confirm": "Update anyway",
+      "question": "The update installs the version the package manager offers, which can be a held one. Update on this device anyway?"
     }
   },
   "deviceUserIdleStat": {
