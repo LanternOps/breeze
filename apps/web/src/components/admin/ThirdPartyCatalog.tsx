@@ -280,7 +280,7 @@ export default function ThirdPartyCatalog() {
           <div>
             <div className="font-semibold mb-1">{t('admin.thirdPartyCatalog.platformAdmin.title')}</div>
             <div className="text-sm">
-              {t('admin.thirdPartyCatalog.platformAdmin.prefix')}
+              {t('admin.thirdPartyCatalog.platformAdmin.prefix')}{' '}
               ({/* role-aware text intentionally not surfaced — server-side identity is the source of truth */}
               {t('admin.thirdPartyCatalog.platformAdmin.role')}) {t('admin.thirdPartyCatalog.platformAdmin.suffix')}
             </div>

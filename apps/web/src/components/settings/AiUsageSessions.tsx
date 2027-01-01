@@ -183,9 +183,9 @@ export default function AiUsageSessions({ first, flaggedOnly, sort: firstSort, o
                 <td className="px-4 py-2.5 text-right">{formatCurrency(s.totalCostCents / 100)}</td>
                 <td className="px-4 py-2.5">
                   <span data-testid={`ai-usage-session-status-${s.id}`} className={`inline-block rounded-full px-2 py-0.5 text-xs ${
-                    s.status === 'active' ? 'bg-green-500/20 text-green-400' :
-                    s.status === 'closed' ? 'bg-gray-500/20 text-gray-400' :
-                    'bg-yellow-500/20 text-yellow-400'
+                    s.status === 'active' ? 'bg-success/15 text-success-ink' :
+                    s.status === 'closed' ? 'bg-muted text-muted-foreground' :
+                    'bg-warning/15 text-warning-ink'
                   }`}>
                     {t(/* i18n-dynamic */ `aiUsagePage.sessionStatus.${s.status}`, { defaultValue: s.status })}
                   </span>
@@ -193,7 +193,7 @@ export default function AiUsageSessions({ first, flaggedOnly, sort: firstSort, o
                 <td className="max-w-[200px] px-4 py-2.5">
                   {s.flaggedAt ? (
                     <span
-                      className="inline-flex items-center gap-1 rounded-full bg-amber-500/20 px-2 py-0.5 text-xs text-amber-400"
+                      className="inline-flex items-center gap-1 rounded-full bg-warning/15 px-2 py-0.5 text-xs text-warning-ink"
                       data-testid={`ai-usage-session-flag-${s.id}`}
                     >
                       <Flag className="h-3 w-3" />
