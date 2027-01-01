@@ -141,6 +141,8 @@ Draft quotes and invoices now ask before you leave the page with an edit that wa
 
 ## Pull request text
 
+**Replaced by the text in "Round 2" at the end of this file.**
+
 fix(web): quote and invoice editors keep unsaved work and follow the edit permission
 
 ```markdown
@@ -186,3 +188,115 @@ What Send and Issue wait for is unchanged. No database, API or settings change.
 
 https://claude.ai/code/session_01JTrnXEXsZeNPc2SEBug3wG
 ```
+
+## Round 2
+
+Branch `fix/billing-editors-unsaved-work`, four commits more. No pull request was opened and no branch merged. Decisions 1 and 3 above are done; decision 2 stays.
+
+| point | result | note |
+|---|---|---|
+| 1. Send waits for every refused field of a quote | fixed | One source: `useUnsavedForm(dirty, refused)` in `billing/shared/draftWork.tsx`. The hand-made list in `QuoteEditor.tsx` and the two states in the workspace are gone. |
+| 2. Issue, the same way | fixed | The line fields did hold Issue. Missing were: which line and field, bringing it into view, and that typing the old text back into the notes or the terms frees Issue. |
+| 3. A typed 0 in an empty cost field | fixed | Sent once, as 0. |
+
+### How it behaves
+
+- **Held and named:** title, cover title, "Prepared for", the three switches and the picture of the cover page, deposit percent, heading, rich text, name of a price table, table, callout, values of a contract, "Valid until", intro, terms, footer, and of a line its name, description, quantity, price, cost (with "No cost"), SKU, part number and allowance. Invoice: notes, terms, and the name, description, quantity and price of a line.
+- **Out of range:** quantity, price, cost, deposit percent (also emptied) and allowance hold Send. An invoice puts the stored number back instead, as before, so nothing is left to hold; tested.
+- **Switches of a line** (taxable, billing, deposit eligible) go back to the stored value when they are refused, so there is nothing to hold.
+- **Name:** a new key `unsavedField.line` in 8 locales, "Line Consulting: Unit price". A line without a name keeps "Line items".
+- **Into view:** `refuseForUnsaved` only showed the message, in both files. The message is unchanged; the scroll and the focus are new. Leaving the focused field sends it again, as round 1 built it.
+- With several refused fields the one refused first is named, then the next.
+- The sum below the table follows what stands in the rows, as before.
+
+### Seen red first
+
+- `billing/shared/refusedHolds.test.tsx`: 52 of 122 failed before any change. Among them: every one of the 24 fields, five numbers out of range, table, callout, contract, allowance, "No cost", three cover switches, the folded section, the Preview tab, "Accept on behalf", typing the old text back in (5 on the quote, 2 on the invoice), and the typed 0 (now in `zeroCost.test.tsx`). The others were green and pin what must stay.
+- "The costs are hidden: they are shown again": red with the new code taken out.
+- "Of an invoice, from the Preview tab": red with the new code taken out.
+- Three older tests read the removed props and now read the new source; what they ask for is the same.
+
+### Checks
+
+| check | result |
+|---|---|
+| `vitest run src/components/billing src/components/agreements` | 167 of 167 files, 2612 tests passed |
+| `src/locales` and every web test that reads the source from disk | 204 of 204 files, 4641 tests passed, 1 todo |
+| `pnpm pre-pr`, after the last code change | 66 passed, 0 failed, 0 skipped |
+
+- One test of round 1 (`QuoteEditor.permissions.test.tsx`) left an unhandled rejection in the run above, because its stand-in for the server answered nothing. Fixed after that run, and the file ran twice without it. Only this test file changed after the two runs; `pnpm pre-pr` ran after it.
+- Typecheck of the web: no error.
+- Chromium over a made-up API, Send or Issue refused: line price (390), title (390), footer (390), rich text (1280), line quantity 0 (1024), invoice terms (390), invoice price (1280). Each had the focus and was in view, and the click sent nothing more. At 390 px the error message of the failed save can lie over the lower half of the field for a few seconds.
+
+### Not verified
+
+- A full stack with a real API, a real screen reader, Firefox, Safari. No Playwright spec was run.
+- No second reviewer ran over this round.
+
+### What to look at in a browser
+
+1. Draft quote, requests to the API blocked: change a price, leave the field, press Send. The message names line and field, and the field has the focus. Allow the requests, leave the field, press Send: the composer opens.
+2. The same from the Preview tab, and with the section folded.
+3. Quantity 0, leave, Send: held. Type the old number: free.
+4. Draft invoice: the same with a price and Issue.
+
+### Decisions for the owner
+
+1. **Should Send also wait for a changed table, callout, contract value or allowance whose own Save was never pressed?** Leaving these does not send them, so the quote goes out without the change. Today they do not hold Send, because nothing was refused; only leaving the page asks. Recommended: hold Send for them too.
+2. **Should a deposit kind that was chosen but not completed hold Send** ("Percent" without a number, "Selected lines" with no line ticked)? Today it does not; the field shows its own hint. Recommended: leave it.
+
+### Release note
+
+Quotes and invoices: the page asks before unsaved work is lost, and Send, "Accept on behalf" and Issue now wait for every field that could not be saved, name it and take you to it. A cost of 0 typed on a quote line is saved as 0.
+
+### Pull request text
+
+Title: `fix(web): quote and invoice editors keep unsaved work, and Send waits for refused fields`
+
+````markdown
+Refs #14987, #14905
+
+## What changes
+
+- **Header of a draft quote:** the title field and the customer switcher are there for a person with `quotes:write`. Everyone else sees the title as the heading and the customer as text. The buttons of a new line that write to the catalog follow `catalog:write`.
+- **Leaving the page:** a draft quote or invoice asks once before an edit that was not saved is lost: at a link, Back, the organization switch and when the tab is closed. It asks for a field that could not be saved, a field with new text that still has the focus, and a new line or section that was typed and never added. It does not ask while a save is on its way, for a deletion in its undo time, or after the document was sent, issued, accepted, declined or deleted by a button of the page.
+- **Small screens:** a field that gets the focus is no longer hidden behind the bar with the totals. The scroll padding follows the measured height of the bar.
+- **Failed saves:** every field that saves when it is left shows the existing "Unsaved" mark, tied to the field where the field can carry it. Leaving the field again sends it again. A refused deposit percent stays in its field, and the totals show the stored deposit meanwhile.
+
+- **Send, "Accept on behalf" and Issue wait for every refused field.** They name the field by its label ("Line Consulting: Unit price"), and pressing Send or Issue brings it into view with the focus; a folded section, hidden costs or another tab open for it. A number out of range, which is never sent, counts too. Typing the old value back in, or a later save, frees the button. Text that is being typed, and a new line or section that was never added, do not hold it.
+- **Cost of a line:** a typed 0 in an empty cost field is saved as 0. An empty field still means that no cost is known.
+
+No database, API or settings change.
+
+## How
+
+- `billing/shared/draftWork.tsx` joins the existing `useUnsavedGuard` and `useUnsavedForm`, once per page. A field says there that it holds work, and whether that was refused and under which name. This is the one source for the question on leaving and for Send and Issue. `lib/unsavedWork.ts` is unchanged.
+- `billing/shared/useHeldEdits.ts` keeps "typed", "refused" and "on its way" apart.
+- `billing/shared/useBarScrollPadding.ts` measures the bar.
+
+## Evidence
+
+| check | result |
+|---|---|
+| `vitest run src/components/billing src/components/agreements` | 167 of 167 files, 2612 tests passed |
+| `src/locales` and every web test that reads the source from disk | 204 of 204 files, 4641 tests passed, 1 todo |
+| `pnpm pre-pr`, after the last code change | 66 passed, 0 failed, 0 skipped |
+
+- The guard is tested over the real `lib/unsavedWork.ts`. For each of the 24 fields that save when they are left, a test leaves the field by a click on a link and counts one request.
+- Chromium, real pages over a made-up API: with 60 times Tab at 390x780 nothing with the focus is behind the bar. Link and Back ask once each. No sideways scroll at 390, 1024 and 1280 px.
+- For each of the 24 fields, tests cover: refused (named, focused), old value typed back, saved at the second try, typed or on its way.
+- Chromium, 390, 1024 and 1280 px: a refused field gets the focus and is in view after Send or Issue, and the click sends nothing more.
+- Review run: in-session reviewer subagent. Five findings fixed; the others are left and described in the handoff. The part about refused fields came after that review.
+
+## Not verified
+
+- On a full stack with a real API.
+- The organization switch and the closing of the tab in a browser (tested in jsdom).
+- With a real screen reader, in Firefox and in Safari.
+- Playwright specs: none uses a changed control, none was run.
+- Left to CI: the complete web and API unit suites and the integration suites.
+
+🤖 Generated with [Claude Code](https://claude.com/claude-code)
+
+https://claude.ai/code/session_01JTrnXEXsZeNPc2SEBug3wG
+````
