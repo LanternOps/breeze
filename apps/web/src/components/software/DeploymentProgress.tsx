@@ -241,10 +241,16 @@ function resultsUrl(deploymentId: string, orgId: string | undefined, { status, p
   return `/software/deployments/${deploymentId}/results?${params}`;
 }
 
-/** Every device that has not ended was cancelled too late, as far as the whole list is on screen: nothing is left to cancel. */
-function allCancelledTooLate(rows: DeploymentResultRow[] | null, counts: SoftwareDeploymentCounts): boolean {
-  const open = (rows ?? []).filter((row) => row.status === "pending");
-  return open.length > 0 && open.length === counts.pending + counts.inProgress && open.every((row) => row.cancelRequested);
+/**
+ * How many devices are left that were all cancelled too late, so that nothing is
+ * left to cancel; 0 when that is not known. It is seen while all of them are on
+ * screen, and holds under another filter until one waits again or more are open.
+ */
+function nextCancelledTooLate(before: number, rows: DeploymentResultRow[], counts: SoftwareDeploymentCounts | undefined): number {
+  const left = (counts?.pending ?? 0) + (counts?.inProgress ?? 0);
+  const shown = rows.filter((row) => row.status === "pending");
+  if (counts?.waiting || shown.some((row) => !row.cancelRequested)) return 0;
+  return shown.length === left || left <= before ? left : 0;
 }
 
 /** Another deployment starts anew, at its first page and without a filter. */
@@ -267,8 +273,9 @@ function DeploymentProgressView({
   const [error, setError] = useState<LoadError | null>(null);
   const [retrying, setRetrying] = useState(false);
   const [cancelOpen, setCancelOpen] = useState(false);
-  // A deployment in windows keeps the numbers it was asked about while the page reads on.
+  // The numbers of the question are those of the page until the yes, and stay while the request runs.
   const [cancelAsked, setCancelAsked] = useState<{ toStart: number; onTheWay: number }>();
+  const [cancelledTooLate, setCancelledTooLate] = useState(0);
   const [retryOpen, setRetryOpen] = useState(false);
   const [cancelling, setCancelling] = useState(false);
 
@@ -294,6 +301,8 @@ function DeploymentProgressView({
       if (!detail?.data || !Array.isArray(rows)) throw new Error("deployment: malformed response");
       setDeployment(detail.data);
       setRead({ view: asked, rows, total: Number(results?.total ?? rows.length) });
+      const { counts } = detail.data;
+      setCancelledTooLate((before) => nextCancelledTooLate(before, rows, counts));
       setError(null);
     } catch (err) {
       if (id !== newestRead.current) return;
@@ -332,18 +341,22 @@ function DeploymentProgressView({
   // (completed / completed_with_errors / failed / cancelled) stop it, and
   // unmount ends it.
   const readAgain = useCallback(() => {
-    if (!reading.current) void fetchData();
+    if (reading.current) return false;
+    void fetchData();
+    return true;
   }, [fetchData]);
   useDeploymentPolling(
     !isPolling ? null : onlyWaiting ? WAITING_POLL_INTERVAL_MS : DEPLOYMENT_POLL_INTERVAL_MS,
     readAgain,
   );
 
+  const cancellable = canDeploy && isPolling
+    && !(windowed && (deployment.counts?.total === 0 || cancelledTooLate > 0));
   // A deployment that ended under the open question takes the question with it;
   // a retry must not bring it back.
   useEffect(() => {
-    if (!isPolling) setCancelOpen(false);
-  }, [isPolling]);
+    if (!cancellable) setCancelOpen(false);
+  }, [cancellable]);
 
   const mutationUrl = useCallback(
     (action: "retry" | "cancel") =>
@@ -378,6 +391,8 @@ function DeploymentProgressView({
     try {
       setRetrying(true);
       await retryInWindows(mutationUrl("retry"), deviceIds);
+      // What was sent back may be on its way again.
+      setCancelledTooLate(0);
       await fetchData();
     } finally {
       setRetrying(false);
@@ -463,9 +478,6 @@ function DeploymentProgressView({
   const morePages = results !== null && !pastEnd && total !== null && total > results.length;
   const percent =
     counts.total > 0 ? Math.round((finished / counts.total) * 100) : 0;
-  const cancellable =
-    canDeploy && (deployment.status === "pending" || deployment.status === "in_progress")
-    && !(windowed && (counts.total === 0 || allCancelledTooLate(results, counts)));
   const withoutWindow = (results ?? []).filter((row) => row.waiting && lacksWindow(row)).length;
   const progressVariant =
     counts.failed > 0 && counts.completed === 0
@@ -629,10 +641,7 @@ function DeploymentProgressView({
               type="button"
               data-testid="deployment-cancel"
               disabled={cancelling || (windowed && retrying)}
-              onClick={() => {
-                setCancelAsked(windowed ? open : undefined);
-                setCancelOpen(true);
-              }}
+              onClick={() => setCancelOpen(true)}
               className="inline-flex h-9 items-center justify-center rounded-md border px-4 text-sm font-medium text-destructive hover:bg-destructive/10 disabled:opacity-50"
             >
               {i18n.t("common:actions.cancel")}
@@ -710,7 +719,10 @@ function DeploymentProgressView({
           </div>
         )}
 
-        <WithoutWindowNotice count={withoutWindow}>
+        <WithoutWindowNotice
+          count={withoutWindow}
+          otherPages={morePages && open.toStart > 0 && [ALL, WAITING, "pending"].includes(view.status)}
+        >
           {morePages && <> {t("policies:software.deploymentProgress.countedOnThisPage")}</>}
         </WithoutWindowNotice>
 
@@ -929,10 +941,13 @@ function DeploymentProgressView({
           name={deployment.name}
           pendingCount={counts.pending}
           runningCount={counts.inProgress}
-          windows={cancelAsked}
+          windows={!windowed ? undefined : cancelling ? cancelAsked : open}
           isLoading={cancelling}
           onClose={() => setCancelOpen(false)}
-          onConfirm={() => void handleCancel()}
+          onConfirm={() => {
+            setCancelAsked(open);
+            void handleCancel();
+          }}
         />
       )}
       {retryOpen && canDeploy && (

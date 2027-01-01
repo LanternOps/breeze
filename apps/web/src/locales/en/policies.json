@@ -2376,6 +2376,7 @@
         "setWindow": "Set a window in Configuration Policies",
         "withoutWindow_one": "{{count}} device has no maintenance window in time. If no policy gives it one, its wait ends without an install.",
         "withoutWindow_other": "{{count}} devices have no maintenance window in time. If no policy gives them one, their wait ends without an install.",
+        "withoutWindowNoneOnPage": "No device on this page is without a maintenance window in time. The other pages are not counted.",
         "refreshedEveryMinute": "Devices are waiting: refreshed once a minute",
         "noDevicesLeft": "No devices are left in this deployment",
         "retryTitle": "Retry {{name}}?",

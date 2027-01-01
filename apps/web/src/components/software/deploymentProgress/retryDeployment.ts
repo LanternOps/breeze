@@ -47,10 +47,14 @@ export async function retryInWindows(url: string, deviceIds: string[]): Promise<
       request: () => fetchWithAuth(url, { method: "POST", body: JSON.stringify({ deviceIds }) }),
       errorFallback: failed,
       parseSuccess: (data) => {
-        if (!Array.isArray((data as RetryAnswer | null)?.retriedDeviceIds)) throw new Error("not an answer to a retry");
+        if (!Array.isArray((data as RetryAnswer | null)?.retriedDeviceIds)) {
+          // Accepted or not: the answer does not say.
+          unknown = true;
+          throw new Error("not an answer to a retry");
+        }
         return data as RetryAnswer;
       },
-      suppressErrorToast: (status, code, body) => (unknown = isUnknownOutcome(status, code, body)),
+      suppressErrorToast: (status, code, body) => (unknown ||= isUnknownOutcome(status, code, body)),
     });
     const retried = answer.retriedDeviceIds!.length;
     const skipped = answer.skippedDeviceIds?.length ?? 0;

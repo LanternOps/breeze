@@ -2376,6 +2376,7 @@
         "setWindow": "Definir uma janela em Políticas de Configuração",
         "withoutWindow_one": "{{count}} dispositivo não tem uma janela de manutenção a tempo. Se nenhuma política lhe der uma, a espera termina sem instalação.",
         "withoutWindow_other": "{{count}} dispositivos não têm uma janela de manutenção a tempo. Se nenhuma política lhes der uma, a espera termina sem instalação.",
+        "withoutWindowNoneOnPage": "Nenhum dispositivo desta página está sem uma janela de manutenção a tempo. As outras páginas não são contadas.",
         "refreshedEveryMinute": "Dispositivos aguardando: atualização uma vez por minuto",
         "noDevicesLeft": "Não restam dispositivos nesta implantação",
         "retryTitle": "Tentar {{name}} novamente?",

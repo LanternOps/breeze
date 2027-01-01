@@ -17,13 +17,12 @@ function windowsToast(answer: CancelAnswer): { type: "success" | "info"; message
   const cancelled = Number(answer.cancelledWaiting ?? 0) + Number(answer.cancelledQueued ?? 0);
   const handedOver = Number(answer.alreadyHandedOver ?? 0);
   if (cancelled + handedOver === 0) return null;
-  const of = (count: number) => ({ count, formatted: formatNumber(count) });
   const parts = [
     cancelled > 0
-      ? i18n.t("policies:software.cancelDeployment.policyWindow.cancelled", of(cancelled))
+      ? i18n.t("policies:software.cancelDeployment.policyWindow.cancelled", { count: cancelled, formatted: formatNumber(cancelled) })
       : i18n.t("policies:software.cancelDeployment.policyWindow.nothing"),
   ];
-  if (handedOver > 0) parts.push(i18n.t("policies:software.cancelDeployment.policyWindow.handedOver", of(handedOver)));
+  if (handedOver > 0) parts.push(i18n.t("policies:software.cancelDeployment.policyWindow.handedOver", { count: handedOver, formatted: formatNumber(handedOver) }));
   return { type: cancelled > 0 ? "success" : "info", message: parts.join(" ") };
 }
 
@@ -67,7 +66,8 @@ export async function cancelDeployment(
     showToast({
       type: "info",
       message:
-        counts.inProgress > 0
+        // In maintenance windows an install that began is still stored as pending.
+        counts.inProgress > 0 || (answer.alreadyHandedOver !== undefined && counts.pending > 0)
           ? i18n.t("policies:software.cancelDeployment.nothingAllStarted")
           : i18n.t("policies:software.cancelDeployment.nothingEnded"),
     });

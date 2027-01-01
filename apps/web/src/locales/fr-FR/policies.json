@@ -2376,6 +2376,7 @@
         "setWindow": "Définir une fenêtre dans Politiques de configuration",
         "withoutWindow_one": "{{count}} appareil n’a pas de fenêtre de maintenance à temps. Si aucune politique ne lui en donne une, son attente se termine sans installation.",
         "withoutWindow_other": "{{count}} appareils n’ont pas de fenêtre de maintenance à temps. Si aucune politique ne leur en donne une, leur attente se termine sans installation.",
+        "withoutWindowNoneOnPage": "Aucun appareil de cette page n’est sans fenêtre de maintenance à temps. Les autres pages ne sont pas comptées.",
         "refreshedEveryMinute": "Appareils en attente, actualisation une fois par minute",
         "noDevicesLeft": "Il ne reste aucun appareil dans ce déploiement",
         "retryTitle": "Réessayer {{name}} ?",

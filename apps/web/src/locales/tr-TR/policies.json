@@ -2376,6 +2376,7 @@
         "setWindow": "Yapılandırma Politikaları’nda bir pencere ayarla",
         "withoutWindow_one": "{{count}} cihazın zamanında açılan bir bakım penceresi yok. Hiçbir politika pencere vermezse bekleme kurulum yapılmadan sona erer.",
         "withoutWindow_other": "{{count}} cihazın zamanında açılan bir bakım penceresi yok. Hiçbir politika pencere vermezse beklemeleri kurulum yapılmadan sona erer.",
+        "withoutWindowNoneOnPage": "Bu sayfada zamanında açılan bir bakım penceresi olmayan cihaz yok. Diğer sayfalar sayılmadı.",
         "refreshedEveryMinute": "Cihazlar bekliyor: dakikada bir yenilenir",
         "noDevicesLeft": "Bu dağıtımda cihaz kalmadı",
         "retryTitle": "{{name}} yeniden denensin mi?",

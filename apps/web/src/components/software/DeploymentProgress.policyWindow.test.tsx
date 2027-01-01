@@ -150,6 +150,13 @@ describe("what a device of a policy window deployment says", () => {
     expect(screen.queryByTestId("deployment-result-silent-row-1")).toBeNull();
   });
 
+  it("a device that waits for its window is never called offline, also when the answer says both", async () => {
+    rows = [pwWaiting(1, { queuedOffline: true })];
+    await open();
+    expect(row(1)).toHaveTextContent("Starts in its maintenance window");
+    expect(row(1)).not.toHaveTextContent("offline");
+  });
+
   it("cancelled too late, until the outcome is known", async () => {
     rows = [pwHandedOver(1, { cancelRequested: true, agentStage: "installing", agentStageAt: PW_NOW })];
     await open();
@@ -223,6 +230,18 @@ describe("the page at a glance", () => {
     await waitFor(() => expect(screen.queryByTestId("deployment-without-window")).toBeNull());
   });
 
+  it("does not stay silent about devices without a window on another page", async () => {
+    detail = pwDeployment("pending", { pending: 250, waiting: 250 });
+    rows = Array.from({ length: 250 }, (_, i) => (i < 200 ? pwWaiting(i + 1) : pwWithoutWindow(i + 1)));
+    await open();
+    expect(screen.queryByTestId("deployment-without-window")).toBeNull();
+    expect(screen.getByTestId("deployment-without-window-not-counted")).toHaveTextContent(
+      "No device on this page is without a maintenance window in time. The other pages are not counted.");
+    fireEvent.change(screen.getByTestId("deployment-results-status-filter"), { target: { value: "completed" } });
+    await screen.findByTestId("deployment-results-no-match");
+    expect(screen.queryByTestId("deployment-without-window-not-counted")).toBeNull();
+  });
+
   it("says when no device is left, without a table and without Cancel", async () => {
     detail = pwDeployment("cancelled");
     rows = [];
@@ -275,6 +294,30 @@ describe("reading again", () => {
     expect(calls("detail")).toHaveLength(2);
   });
 
+  it("a read missed while hidden is not forgotten when the pace changes meanwhile", async () => {
+    await open();
+    let late: ((response: Response) => void) | undefined;
+    intercept = (url) => (url.includes("/results") || late ? undefined : new Promise<Response>((resolve) => { late = resolve; }));
+    await pass(DEPLOYMENT_POLL_INTERVAL_MS);
+    expect(calls("detail")).toHaveLength(2);
+    await setHidden(true);
+    await pass(DEPLOYMENT_POLL_INTERVAL_MS);
+    // The read from before answers: from now on once a minute.
+    await act(async () => late!(json({ data: pwDeployment("pending", { pending: 2, waiting: 2 }) })));
+    await setHidden(false);
+    expect(calls("detail")).toHaveLength(3);
+  });
+
+  it("a deployment of an older kind is not read while the tab is hidden either", async () => {
+    detail = { ...pwDeployment("in_progress", { pending: 1 }), scheduleType: "immediate" };
+    await open();
+    await setHidden(true);
+    await pass(5 * MINUTE);
+    expect(calls("detail")).toHaveLength(1);
+    await setHidden(false);
+    expect(calls("detail")).toHaveLength(2);
+  });
+
   it("a failed read keeps what is shown and says so once; the next good one takes it back", async () => {
     await open();
     intercept = () => json({}, 500);
@@ -307,7 +350,7 @@ describe("reading again", () => {
 });
 
 describe("cancel", () => {
-  it("names who waits and who may have the install, and keeps the question as it was asked", async () => {
+  it("names who waits and who may have the install, as it is until the yes, and then as it was asked", async () => {
     detail = pwDeployment("in_progress", { pending: 14, waiting: 12, completed: 1 });
     await open();
     fireEvent.click(screen.getByTestId("deployment-cancel"));
@@ -318,7 +361,56 @@ describe("cancel", () => {
     detail = pwDeployment("in_progress", { pending: 14, waiting: 3, completed: 1 });
     await pass(DEPLOYMENT_POLL_INTERVAL_MS);
     expect(screen.getByTestId("deployment-tile-to-start")).toHaveTextContent("3");
-    expect(dialog).toHaveTextContent("12 devices have not started and will not install.");
+    // What a cancel now does: the other nine are on their way.
+    expect(dialog).toHaveTextContent("3 devices have not started and will not install.");
+    expect(dialog).toHaveTextContent("11 installs may already be with their devices.");
+    let answer: ((response: Response) => void) | undefined;
+    post = () => new Promise<Response>((resolve) => { answer = resolve; });
+    fireEvent.click(screen.getByTestId("confirm-cancel-deployment"));
+    detail = pwDeployment("in_progress", { pending: 14, waiting: 1, completed: 1 });
+    await pass(DEPLOYMENT_POLL_INTERVAL_MS);
+    expect(screen.getByTestId("deployment-tile-to-start")).toHaveTextContent("1");
+    expect(dialog).toHaveTextContent("3 devices have not started and will not install.");
+    expect(JSON.parse(String(calls("post")[0]![1]!.body))).toEqual({});
+    await act(async () => answer!(json(pwCancelAnswer({ cancelledWaiting: 1, cancelledQueued: 0, alreadyHandedOver: 13 }))));
+  });
+
+  it("does not call a deployment ended whose installs still run", async () => {
+    post = () => json(pwCancelAnswer({ cancelledWaiting: 0, cancelledQueued: 0, alreadyHandedOver: 0 }, pwDeployment("in_progress", { pending: 1, completed: 3 })));
+    await open();
+    fireEvent.click(screen.getByTestId("deployment-cancel"));
+    fireEvent.click(await screen.findByTestId("confirm-cancel-deployment"));
+    await waitFor(() => expect(showToast).toHaveBeenCalledWith({ type: "info", message: "Nothing was cancelled: every install that is left has already started." }));
+  });
+
+  it("a question that lost its subject is gone for good, not only hidden", async () => {
+    detail = pwDeployment("in_progress", { pending: 1, waiting: 0 });
+    rows = [pwHandedOver(1)];
+    await open();
+    fireEvent.click(screen.getByTestId("deployment-cancel"));
+    await screen.findByRole("dialog");
+    rows = [pwHandedOver(1, { cancelRequested: true })];
+    await pass(DEPLOYMENT_POLL_INTERVAL_MS);
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+    detail = pwDeployment("in_progress", { pending: 1, waiting: 1 });
+    rows = [pwWaiting(1)];
+    await pass(DEPLOYMENT_POLL_INTERVAL_MS);
+    await screen.findByTestId("deployment-cancel");
+    expect(screen.queryByRole("dialog")).toBeNull();
+  });
+
+  it("stays away under another filter when every device that is left was cancelled too late", async () => {
+    detail = pwDeployment("in_progress", { pending: 1, waiting: 0, cancelled: 1 });
+    rows = [pwHandedOver(1, { cancelRequested: true }), pwRow(2, { status: "cancelled" })];
+    await open();
+    fireEvent.change(screen.getByTestId("deployment-results-status-filter"), { target: { value: "cancelled" } });
+    await waitFor(() => expect(screen.queryByTestId("deployment-result-row-row-1")).toBeNull());
+    await screen.findByTestId("deployment-result-row-row-2");
+    expect(screen.queryByTestId("deployment-cancel")).toBeNull();
+    // One goes back to waiting: there is something to cancel again.
+    detail = pwDeployment("in_progress", { pending: 2, waiting: 1 });
+    await pass(DEPLOYMENT_POLL_INTERVAL_MS);
+    expect(await screen.findByTestId("deployment-cancel")).toBeInTheDocument();
   });
 
   it.each([
@@ -432,9 +524,20 @@ describe("retry", () => {
     await screen.findByTestId("retry-deployment-error");
     fireEvent.click(screen.getByTestId("confirm-retry-deployment"));
     expect(calls("post")).toHaveLength(0);
-    intercept = undefined;
-    fireEvent.click(screen.getByTestId("retry-deployment-error-retry"));
+    let answer: (() => void) | undefined;
+    intercept = (url) => (url.includes("status=failed") ? new Promise<Response>((resolve) => {
+      answer = () => resolve(json({ data: [pwFailed(2), pwFailed(3)], total: 2 }));
+    }) : undefined);
+    const again = screen.getByTestId("retry-deployment-error-retry");
+    again.focus();
+    fireEvent.click(again);
+    await waitFor(() => expect(answer).toBeDefined());
+    // The press keeps its place while it is read, and the dialog keeps the focus after it.
+    expect(again).toHaveFocus();
+    await act(async () => answer!());
     await waitFor(() => expect(screen.getByRole("dialog")).toHaveTextContent("2 failed devices"));
+    expect(screen.getByRole("dialog")).toContainElement(document.activeElement as HTMLElement);
+    expect(screen.getByText(/2 failed devices/).closest('[role="status"]')).not.toBeNull();
     expect(screen.getByTestId("confirm-retry-deployment")).toHaveAttribute("aria-disabled", "false");
   });
 
@@ -457,6 +560,7 @@ describe("retry", () => {
   it.each([
     ["nothing was failed any more", () => json(pwRetryAnswer([], [deviceId(2), deviceId(3)])), { type: "info", message: "Nothing was retried: no chosen device is failed any more." }],
     ["the server was silent", () => { throw new TypeError("offline"); }, { type: "warning", message: "The server did not answer, so it is not known whether the retry was accepted. The deployment is read again." }],
+    ["the answer names no device", () => json({}), { type: "warning", message: "The server did not answer, so it is not known whether the retry was accepted. The deployment is read again." }],
     ["the answer is not the server's", () => json(null), { type: "warning", message: "The server did not answer, so it is not known whether the retry was accepted. The deployment is read again." }],
   ])("does not say that it was retried when %s", async (_name, answer, toast) => {
     withFailed();

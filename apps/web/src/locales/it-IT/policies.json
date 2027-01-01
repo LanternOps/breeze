@@ -2376,6 +2376,7 @@
         "setWindow": "Imposta una finestra in Criteri di configurazione",
         "withoutWindow_one": "{{count}} dispositivo non ha una finestra di manutenzione in tempo utile. Se nessun criterio gliene assegna una, l'attesa termina senza installazione.",
         "withoutWindow_other": "{{count}} dispositivi non hanno una finestra di manutenzione in tempo utile. Se nessun criterio ne assegna loro una, l'attesa termina senza installazione.",
+        "withoutWindowNoneOnPage": "A nessun dispositivo di questa pagina manca una finestra di manutenzione in tempo utile. Le altre pagine non sono conteggiate.",
         "refreshedEveryMinute": "Dispositivi in attesa: aggiornamento una volta al minuto",
         "noDevicesLeft": "In questa distribuzione non sono rimasti dispositivi",
         "retryTitle": "Riprovare {{name}}?",

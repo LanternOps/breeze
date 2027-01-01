@@ -52,10 +52,19 @@ export function WindowDetails({ row, state }: { row: PolicyWindowResultFields & 
   );
 }
 
-/** One problem in place of N rows: these devices end without an install unless a policy gives them a window. */
-export function WithoutWindowNotice({ count, children }: { count: number; children?: ReactNode }) {
+/**
+ * One problem in place of N rows: these devices end without an install unless a
+ * policy gives them a window. `otherPages`: devices on other pages may be meant too.
+ */
+export function WithoutWindowNotice({ count, otherPages, children }: { count: number; otherPages: boolean; children?: ReactNode }) {
   const { t } = useTranslation("policies");
-  if (count === 0) return null;
+  if (count === 0) {
+    return otherPages ? (
+      <p className="mt-4 text-sm text-muted-foreground" data-testid="deployment-without-window-not-counted">
+        {t("software.deploymentProgress.policyWindow.withoutWindowNoneOnPage")}
+      </p>
+    ) : null;
+  }
   return (
     <div
       className="mt-4 flex items-start gap-2 rounded-md border border-warning/40 bg-warning/10 p-3 text-sm text-warning-ink"

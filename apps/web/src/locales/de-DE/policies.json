@@ -2376,6 +2376,7 @@
         "setWindow": "Fenster in den Konfigurationsrichtlinien festlegen",
         "withoutWindow_one": "{{count}} Gerät hat kein rechtzeitiges Wartungsfenster. Gibt ihm keine Richtlinie eines, endet seine Wartezeit ohne Installation.",
         "withoutWindow_other": "{{count}} Geräte haben kein rechtzeitiges Wartungsfenster. Gibt ihnen keine Richtlinie eines, endet ihre Wartezeit ohne Installation.",
+        "withoutWindowNoneOnPage": "Auf dieser Seite fehlt keinem Gerät ein rechtzeitiges Wartungsfenster. Die anderen Seiten sind nicht mitgezählt.",
         "refreshedEveryMinute": "Geräte warten, Aktualisierung einmal pro Minute",
         "noDevicesLeft": "In dieser Bereitstellung sind keine Geräte mehr",
         "retryTitle": "{{name}} erneut versuchen?",

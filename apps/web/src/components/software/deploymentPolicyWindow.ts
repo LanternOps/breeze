@@ -61,12 +61,10 @@ export function policyWindowStatusText(deployment: { scheduleType?: string; stat
   if (!isPolicyWindow(deployment) || !deployment.counts) return null;
   const { counts, status } = deployment;
   if (status !== "pending" && !(status === "in_progress" && openDevices(counts).toStart > 0)) return null;
-  return i18n.t(
-    status === "pending"
-      ? "policies:software.deploymentList.policyWindow.starts"
-      : "policies:software.deploymentList.policyWindow.inProgress",
-    { toStart: formatNumber(openDevices(counts).toStart), total: formatNumber(counts.total) },
-  );
+  const numbers = { toStart: formatNumber(openDevices(counts).toStart), total: formatNumber(counts.total) };
+  return status === "pending"
+    ? i18n.t("policies:software.deploymentList.policyWindow.starts", numbers)
+    : i18n.t("policies:software.deploymentList.policyWindow.inProgress", numbers);
 }
 
 /** The list's address with the new type, which `parseDeploymentListView` takes for no type. */

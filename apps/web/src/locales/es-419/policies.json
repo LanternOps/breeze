@@ -2376,6 +2376,7 @@
         "setWindow": "Definir una ventana en Políticas de configuración",
         "withoutWindow_one": "{{count}} dispositivo no tiene una ventana de mantenimiento a tiempo. Si ninguna política le asigna una, su espera termina sin instalación.",
         "withoutWindow_other": "{{count}} dispositivos no tienen una ventana de mantenimiento a tiempo. Si ninguna política les asigna una, su espera termina sin instalación.",
+        "withoutWindowNoneOnPage": "A ningún dispositivo de esta página le falta una ventana de mantenimiento a tiempo. Las demás páginas no se cuentan.",
         "refreshedEveryMinute": "Hay dispositivos en espera: se actualiza una vez por minuto",
         "noDevicesLeft": "No quedan dispositivos en esta implementación",
         "retryTitle": "¿Reintentar {{name}}?",

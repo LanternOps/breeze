@@ -3,7 +3,7 @@ import { useTranslation } from "react-i18next";
 import { POLICY_WINDOW_WAIT_DAYS } from "@breeze/shared";
 import { formatNumber } from "@/lib/i18n/format";
 import { ConfirmDialog } from "../../shared/ConfirmDialog";
-import { ErrorState } from "../../shared/states";
+import { ErrorState, StateRegion } from "../../shared/states";
 import { readFailedDevices, type FailedDevices } from "./retryDeployment";
 
 /**
@@ -27,23 +27,26 @@ export function RetryDeploymentDialog({
   onConfirm: (deviceIds: string[]) => void;
 }) {
   const { t } = useTranslation("policies");
-  const [failed, setFailed] = useState<FailedDevices | "reading" | "error">("reading");
+  const [failed, setFailed] = useState<FailedDevices | "error" | null>(null);
+  const [reading, setReading] = useState(true);
   const newest = useRef(0);
   const read = useCallback(async () => {
     const mine = ++newest.current;
-    setFailed("reading");
+    setReading(true);
     const answer = await readFailedDevices(deploymentId, orgId).catch((err: unknown) => {
       console.error("[RetryDeploymentDialog] failed devices not read", err);
       return "error" as const;
     });
-    if (mine === newest.current) setFailed(answer);
+    if (mine !== newest.current) return;
+    setFailed(answer);
+    setReading(false);
   }, [deploymentId, orgId]);
   useEffect(() => {
     void read();
     return () => { newest.current += 1; };
   }, [read]);
 
-  const known = typeof failed === "object" ? failed : null;
+  const known = failed === "error" ? null : failed;
   const count = known?.deviceIds.length ?? 0;
   return (
     <ConfirmDialog
@@ -53,21 +56,26 @@ export function RetryDeploymentDialog({
       onConfirm={() => onConfirm(known?.deviceIds ?? [])}
       title={t("software.deploymentProgress.policyWindow.retryTitle", { name })}
       message={
-        failed === "reading"
-          ? t("software.deploymentProgress.policyWindow.retryReading")
-          : count > 0
-            ? t("software.deploymentProgress.policyWindow.retryDevices", { count, formatted: formatNumber(count) })
-            : known && t("software.deploymentProgress.policyWindow.retryNone")
+        <span role="status">
+          {reading
+            ? t("software.deploymentProgress.policyWindow.retryReading")
+            : count > 0
+              ? t("software.deploymentProgress.policyWindow.retryDevices", { count, formatted: formatNumber(count) })
+              : known && t("software.deploymentProgress.policyWindow.retryNone")}
+        </span>
       }
       confirmDisabled={count === 0}
       confirmLabel={t("software.deploymentProgress.policyWindow.retryConfirm")}
       confirmTestId="confirm-retry-deployment"
       isLoading={isLoading}
     >
+      <StateRegion label={t("software.deploymentProgress.policyWindow.retryTitle", { name })}>
       {failed === "error" ? (
         <ErrorState
           size="sm"
           title={t("software.deploymentProgress.policyWindow.retryReadFailed")}
+          // Stays while it is read again, so the press keeps its focus.
+          busy={reading}
           onRetry={() => void read()}
           testId="retry-deployment-error"
         />
@@ -80,6 +88,7 @@ export function RetryDeploymentDialog({
           )}
         </div>
       )}
+      </StateRegion>
     </ConfirmDialog>
   );
 }
