@@ -5610,7 +5610,8 @@
       "kindCard": {
         "runsWhenPrefix": "Läuft, wenn:",
         "recommendedPrefix": "Empfohlen:",
-        "taken": "Für diesen Eigentümer bereits vergeben"
+        "taken": "Für diesen Eigentümer bereits vergeben",
+        "replaced": "{{previous}} ist für diesen Eigentümer nicht verfügbar. Die Art ist jetzt {{current}}."
       }
     },
     "scripts": {

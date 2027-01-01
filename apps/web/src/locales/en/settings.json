@@ -5610,7 +5610,8 @@
       "kindCard": {
         "runsWhenPrefix": "Runs when:",
         "recommendedPrefix": "Recommended:",
-        "taken": "Already in use for this owner"
+        "taken": "Already in use for this owner",
+        "replaced": "{{previous}} is not available for this owner. Kind is now {{current}}."
       }
     },
     "scripts": {

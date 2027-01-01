@@ -5610,7 +5610,8 @@
       "kindCard": {
         "runsWhenPrefix": "Çalıştığı zaman:",
         "recommendedPrefix": "Önerilen:",
-        "taken": "Bu sahip için zaten kullanımda"
+        "taken": "Bu sahip için zaten kullanımda",
+        "replaced": "{{previous}} bu sahip için kullanılamıyor. Tür artık {{current}}."
       }
     },
     "scripts": {

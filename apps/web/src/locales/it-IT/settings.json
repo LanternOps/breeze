@@ -5610,7 +5610,8 @@
       "kindCard": {
         "runsWhenPrefix": "Si esegue quando:",
         "recommendedPrefix": "Consigliato:",
-        "taken": "Già in uso per questo proprietario"
+        "taken": "Già in uso per questo proprietario",
+        "replaced": "{{previous}} non è disponibile per questo proprietario. Il tipo ora è {{current}}."
       }
     },
     "scripts": {
