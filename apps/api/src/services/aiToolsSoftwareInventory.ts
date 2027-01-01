@@ -96,6 +96,8 @@ const MODEL_ERRORS: Record<string, string> = {
     `Nothing was saved: an entry without a vendor also denies the applications in "titles". ${ASK_THE_PERSON} `
     + 'confirm.otherVendors set to confirmCode, or name the vendor; it is approved again, by a person.',
   [ERROR_CODES.SOFTWARE_TITLE_REQUIRED]: 'Nothing was saved: another rule on the Default Allowlist ("rule") requires this application. A person has to remove or narrow it first.',
+  [SOFTWARE_MANAGED_BY_POLICY]: 'Nothing was saved: Breeze installs this application on devices of this organization, by a configuration policy ("configPolicy", when the person may see it). '
+    + 'A person has to change the security agents setting of that policy first.',
 };
 const forModel = (body: Record<string, unknown>): Record<string, unknown> => {
   const error = typeof body.code === 'string' ? MODEL_ERRORS[body.code] : undefined;

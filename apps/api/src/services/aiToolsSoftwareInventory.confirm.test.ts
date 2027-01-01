@@ -100,7 +100,7 @@ describe('a question of the service reaches the model', () => {
   it.each([
     ['SOFTWARE_DENY_OTHER_VENDORS', { titles: [{ name: 'Zoom', vendor: 'B' }], confirmCode: 'x' }],
     ['SOFTWARE_TITLE_REQUIRED', { titles: [{ name: 'Zoom', vendor: null }], rule: { name: 'Zo*' } }],
-    ['SOFTWARE_MANAGED_BY_POLICY', { titles: [{ name: 'Zoom', vendor: null }] }],
+    ['SOFTWARE_MANAGED_BY_POLICY', { titles: [{ name: 'Zoom', vendor: null }], configPolicy: { name: 'Security' } }],
     ['SOFTWARE_POLICY_CHANGED', {}],
   ])('the refusal keeps its code and its details: %s', async (code, details) => {
     h.deny.mockResolvedValue({ status: 409, body: { error: 'Nothing was saved.', code, ...details } });

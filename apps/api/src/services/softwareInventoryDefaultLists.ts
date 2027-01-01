@@ -438,6 +438,7 @@ function denySkipRefusal(results: DefaultListTitleResult[]): DefaultListRefusal 
       code: first.code,
       titles: results.filter((result) => result.code === first.code).map((result) => result.title),
       ...(first.requiredBy ? { rule: { name: first.requiredBy } } : {}),
+      ...(first.managedBy ? { configPolicy: { name: first.managedBy } } : {}),
     },
   };
 }
@@ -480,7 +481,9 @@ function pick(rows: DefaultListRow[], working: Map<string, ListRules>, touched: 
  *     "Keep removing" takes the Blocklist FOR UPDATE, every other writer FOR NO
  *     KEY UPDATE (the reason is at settlePolicyForce, softwarePolicyService.ts);
  *  3. the configuration policy rows in id order, then their links, then their
- *     assignments (lockJudgedConfiguration, softwareInventoryDenial.ts);
+ *     assignments (lockJudgedConfiguration, softwareInventoryDenial.ts). "Keep
+ *     removing" does not wait for them: an edit that holds one refers to the
+ *     list, which the FOR UPDATE of step 2 would keep from it;
  *  4. commands in id order;
  *  5. compliance rows in id order.
  *

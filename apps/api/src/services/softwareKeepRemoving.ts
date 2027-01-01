@@ -33,7 +33,7 @@ import {
   type SoftwareTitleKey,
 } from '@breeze/shared';
 import { titleKeyIdentity } from '@breeze/shared/validators';
-import { db, withDbTransaction } from '../db';
+import { db, withDbTransaction, withDbTransactionAndItsCommitWork } from '../db';
 import { devices, softwareComplianceStatus, softwarePolicies, type SoftwarePolicyRemediationOptions, type SoftwarePolicyRuleDefinition, type SoftwarePolicyRulesDefinition } from '../db/schema';
 import { scheduleSoftwareComplianceCheck } from '../jobs/softwareComplianceWorker';
 import type { AuthContext } from '../middleware/auth';
@@ -357,13 +357,14 @@ export class KeepRemovingHeldError extends Error {
 /**
  * Runs a removal that turns keep removing on with `deferFinish`, in a
  * transaction of its own: a KeepRemovingHeldError of its `finish` undoes the
- * Deny, the flag and the queued removals, and is answered as a refusal.
+ * Deny, the flag, the queued removals and their audits, and is answered as a
+ * refusal.
  */
 export async function undoneWhenHeld<T>(
   work: () => Promise<T>,
 ): Promise<T | { ok: false; reason: 'keep_removing_refused'; refusal: KeepRemovingHeldError['refusal'] }> {
   try {
-    return await withDbTransaction(work);
+    return await withDbTransactionAndItsCommitWork(work);
   } catch (error) {
     if (error instanceof KeepRemovingHeldError) return { ok: false, reason: 'keep_removing_refused', refusal: error.refusal };
     throw error;
@@ -539,7 +540,7 @@ export async function keepRemovingTitles(params: KeepRemovingParams): Promise<Ke
   const { denied, armed } = step;
 
   const startsRemoving = newlyArmedTitles(prechecked.before, titles).length > 0;
-  const finish = async (alreadyRestarted: number): Promise<number> => {
+  const finish = async (alreadyRestarted: number): Promise<{ devicesRestarted: number; warning?: string }> => {
     if (params.deferFinish && !(await startWaitsWithoutWaiting(armed.policy.id, denied.gainedDeviceIds))) throw new KeepRemovingHeldError();
     for (const event of events) params.audit(event);
     const restarted = alreadyRestarted + (startsRemoving ? await restartGivenUpDevices(armed.policy.id) : 0);
@@ -547,12 +548,13 @@ export async function keepRemovingTitles(params: KeepRemovingParams): Promise<Ke
       ...(armed.enforcementTurnedOn ? { enforcementTurnedOn: true } : {}),
       ...(restarted > 0 ? { devicesRestarted: restarted } : {}),
     });
-    return restarted;
+    // Last: a queued check cannot be taken back.
+    const warning = armed.changed.length > 0 || armed.enforcementTurnedOn
+      ? await queueComplianceCheck(armed.policy.id, armed.generation)
+      : undefined;
+    return { devicesRestarted: restarted, ...(warning ? { warning } : {}) };
   };
-  const devicesRestarted = params.deferFinish ? 0 : await finish(0);
-  const warning = armed.changed.length > 0 || armed.enforcementTurnedOn
-    ? await queueComplianceCheck(armed.policy.id, armed.generation)
-    : undefined;
+  const { devicesRestarted, warning } = params.deferFinish ? { devicesRestarted: 0, warning: undefined } : await finish(0);
 
   const changedIds = new Set(armed.changed.map((title) => titleKeyIdentity(title)));
   const extras: Record<string, unknown> = {};

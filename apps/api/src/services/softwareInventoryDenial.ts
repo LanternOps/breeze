@@ -60,6 +60,10 @@ export class DenialStateChangedError extends Error {
   }
 }
 
+/** How often, and how long apart, "keep removing" tries for a row that another writer holds. */
+const HELD_TRIES = 5;
+const HELD_WAIT_MS = 100;
+
 const rootConfig = (orgId: string) => and(
   eq(configurationPolicies.orgId, orgId),
   eq(configurationPolicies.name, DEFAULT_BLOCKLIST_CONFIG_NAME),
@@ -76,10 +80,12 @@ export async function denialPutsListInForce(orgId: string, listId: string | null
  * Locks the organization's configuration policies that the judgement reads, with
  * their links and assignments: the list's own, its children, and when the list
  * comes into force each other one with a software policy. Policies of the partner
- * are not locked. An edit takes the policy's row first, so it waits, or this
- * waits for it and reads what it left. Answers whether the list comes into force.
+ * are not locked. An edit then waits, or this waits for it and reads what it left.
+ * "Keep removing" holds the list FOR UPDATE, and an edit that holds one of these
+ * rows refers to the list, so it never waits long for a row: the state changed.
+ * Answers whether the list comes into force.
  */
-export async function lockJudgedConfiguration(orgId: string, listId: string | null): Promise<boolean> {
+export async function lockJudgedConfiguration(orgId: string, listId: string | null, action: DenialAction): Promise<boolean> {
   const comesIntoForce = await denialPutsListInForce(orgId, listId);
   const root = db.select({ id: configurationPolicies.id }).from(configurationPolicies).where(rootConfig(orgId));
   const policies = await db
@@ -99,14 +105,41 @@ export async function lockJudgedConfiguration(orgId: string, listId: string | nu
     ));
   const ids = policies.map((policy) => policy.id);
   if (ids.length === 0) return comesIntoForce;
-  await lockConfigPolicies(db, ids);
-  await db.select({ id: configPolicyFeatureLinks.id }).from(configPolicyFeatureLinks)
-    .where(inArray(configPolicyFeatureLinks.configPolicyId, ids)).orderBy(asc(configPolicyFeatureLinks.id)).for('no key update');
-  await db.select({ id: configPolicyAssignments.id }).from(configPolicyAssignments)
-    .where(inArray(configPolicyAssignments.configPolicyId, ids)).orderBy(asc(configPolicyAssignments.id)).for('no key update');
+  if (action === 'keep_removing') {
+    if (!(await lockWithoutWaiting(ids))) throw new DenialStateChangedError();
+  } else {
+    await lockConfigPolicies(db, ids);
+    await db.select({ id: configPolicyFeatureLinks.id }).from(configPolicyFeatureLinks)
+      .where(inArray(configPolicyFeatureLinks.configPolicyId, ids)).orderBy(asc(configPolicyFeatureLinks.id)).for('no key update');
+    await db.select({ id: configPolicyAssignments.id }).from(configPolicyAssignments)
+      .where(inArray(configPolicyAssignments.configPolicyId, ids)).orderBy(asc(configPolicyAssignments.id)).for('no key update');
+  }
   // An edit that this waited for took the list out of force: judged from the start, with every row locked.
   if (!comesIntoForce && await denialPutsListInForce(orgId, listId)) throw new DenialStateChangedError();
   return comesIntoForce;
+}
+
+/** The rows that lockJudgedConfiguration locks, in the same order. False when one is still held after the last try. */
+async function lockWithoutWaiting(ids: readonly string[]): Promise<boolean> {
+  const free = { skipLocked: true } as const;
+  for (let attempt = 1; ; attempt += 1) {
+    const all = (await Promise.all([
+      db.select({ id: configurationPolicies.id }).from(configurationPolicies).where(inArray(configurationPolicies.id, [...ids])),
+      db.select({ id: configPolicyFeatureLinks.id }).from(configPolicyFeatureLinks).where(inArray(configPolicyFeatureLinks.configPolicyId, [...ids])),
+      db.select({ id: configPolicyAssignments.id }).from(configPolicyAssignments).where(inArray(configPolicyAssignments.configPolicyId, [...ids])),
+    ])).flat();
+    const locked = new Set([
+      ...await db.select({ id: configurationPolicies.id }).from(configurationPolicies)
+        .where(inArray(configurationPolicies.id, [...ids])).orderBy(asc(configurationPolicies.id)).for('no key update', free),
+      ...await db.select({ id: configPolicyFeatureLinks.id }).from(configPolicyFeatureLinks)
+        .where(inArray(configPolicyFeatureLinks.configPolicyId, [...ids])).orderBy(asc(configPolicyFeatureLinks.id)).for('no key update', free),
+      ...await db.select({ id: configPolicyAssignments.id }).from(configPolicyAssignments)
+        .where(inArray(configPolicyAssignments.configPolicyId, [...ids])).orderBy(asc(configPolicyAssignments.id)).for('no key update', free),
+    ].map((row) => row.id));
+    if (all.every((row) => locked.has(row.id))) return true;
+    if (attempt >= HELD_TRIES) return false;
+    await new Promise((resolve) => setTimeout(resolve, HELD_WAIT_MS));
+  }
 }
 
 /** The devices of the organization that a software policy can decide, as readListTakeover counts them. */
@@ -320,9 +353,6 @@ export async function startWaits(policyId: string, deviceIds: readonly string[])
   const ids = await lockComplianceRows([], sql`(${statusRows(policyId, deviceIds)})`);
   if (ids.length > 0) await comesIntoForceNow(ids, new Date());
 }
-
-const HELD_TRIES = 5;
-const HELD_WAIT_MS = 100;
 
 /**
  * startWaits for "keep removing", which holds the policy FOR UPDATE: a result

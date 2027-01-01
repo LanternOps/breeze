@@ -36,9 +36,10 @@ vi.mock('../../services/softwareListTakeover', async (importOriginal) => {
 });
 
 import {
-  configPolicyAssignments, configPolicyFeatureLinks, configurationPolicies, deviceCommands, devices, softwareCatalog, softwareComplianceStatus,
+  auditLogs, configPolicyAssignments, configPolicyFeatureLinks, configurationPolicies, deviceCommands, devices, softwareCatalog, softwareComplianceStatus,
   softwareInventory, softwarePolicies, softwarePolicyAudit, softwareRemovalRuns, type SoftwarePolicyRulesDefinition,
 } from '../../db/schema';
+import { scheduleSoftwareComplianceCheck } from '../../jobs/softwareComplianceWorker';
 import { softwareInventoryRoutes } from '../../routes/softwareInventory';
 import { softwareInventoryRemovalRoutes } from '../../routes/softwareInventoryRemoval';
 import { clearStatementFaults, failWritesOn } from './caughtQueryFaults';
@@ -65,6 +66,7 @@ async function world(permissions: RolePermission[] = [...LIST_EDITOR, EXECUTE]) 
 beforeEach(async () => {
   vi.spyOn(console, 'warn').mockImplementation(() => {});
   h.afterJudging = null;
+  vi.mocked(scheduleSoftwareComplianceCheck).mockClear();
   await world();
 });
 afterEach(async () => { await clearStatementFaults(); });
@@ -411,6 +413,28 @@ describe('at the same time', () => {
   });
 });
 
+describe('"keep removing" while an edit holds a row of the configuration policy', () => {
+  it.each(['configuration_policies', 'config_policy_feature_links', 'config_policy_assignments'])(
+    'the edit, which then refers to the list, is stored, and nothing else is (%s)', async (table) => {
+      await installed(await device(), APP);
+      const listId = await list({}, [atOrg()]);
+      let answer!: Promise<{ status: number; body: Body }>;
+      await storesNothing(() => getTestDb().transaction(async (tx) => {
+        await tx.execute(sql`SELECT id FROM ${sql.identifier(table)} FOR NO KEY UPDATE`);
+        answer = keepRemoving();
+        // It holds the list now.
+        await vi.waitFor(async () => {
+          const held = await getTestDb().execute(sql`SELECT id FROM software_policies WHERE id = ${listId}::uuid FOR KEY SHARE SKIP LOCKED`);
+          expect(held).toHaveLength(0);
+        }, { timeout: 5_000, interval: 5 });
+        await tx.execute(sql`SELECT id FROM software_policies WHERE id = ${listId}::uuid FOR KEY SHARE`);
+      }));
+      expect(await answer).toMatchObject({ status: 409, body: { code: 'SOFTWARE_POLICY_CHANGED' } });
+      expect((await keepRemoving()).status).toBe(200);
+    },
+  );
+});
+
 describe('refusals', () => {
   it('a switched-off list is refused before anything is asked: the whole request', async () => {
     await installed(await device(), APP);
@@ -583,7 +607,16 @@ describe('a device that the list takes over is held by another writer', () => {
       return act(id, { takeover: body.confirmCode });
     }));
     expect(held).toMatchObject({ status: 409, body: { code: 'SOFTWARE_POLICY_CHANGED' } });
+    expect(scheduleSoftwareComplianceCheck).not.toHaveBeenCalled();
     expect((await act(id, { takeover: body.confirmCode })).status).toBe(200);
+    expect(scheduleSoftwareComplianceCheck).toHaveBeenCalledTimes(1);
+    // The command of the undone removal has no audit either; that of the stored one has.
+    const commands = await getTestDb().select({ id: deviceCommands.id }).from(deviceCommands);
+    const audited = async () => (await getTestDb().select({ details: auditLogs.details }).from(auditLogs)
+      .where(eq(auditLogs.action, 'agent.command.software_uninstall'))).map((row) => (row.details as Body).commandId);
+    const stillThere = commands.map((command) => command.id);
+    await vi.waitFor(async () => { expect(await audited()).toEqual(expect.arrayContaining(stillThere)); }, { timeout: 5_000 });
+    expect(await audited()).toHaveLength(stillThere.length);
     expect((await getTestDb().select().from(softwareComplianceStatus))[0]!.inForceSince!.getTime()).toBeGreaterThan(old.getTime());
   });
 });

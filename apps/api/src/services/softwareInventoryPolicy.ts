@@ -588,7 +588,7 @@ async function attemptDefaultListWrite(params: DefaultListWriteParams): Promise<
     skipTitles: params.batchId !== undefined,
     onLocked: linked
       ? async (target) => {
-        comesIntoForce = await lockJudgedConfiguration(orgId, target?.id ?? null);
+        comesIntoForce = await lockJudgedConfiguration(orgId, target?.id ?? null, denial);
         // Judged again on the locked rows: an edit that put the list's
         // executable rules in force after the first check (above) committed
         // before this lock, or waits on it until the re-link has been written.

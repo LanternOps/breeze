@@ -521,10 +521,12 @@ describe('AI deny: the facts, the code and the approval (#15430, real Postgres, 
   runDb('the facts are read only for a Deny or Keep removing in an organization that the caller can reach', async () => {
     await inForce({ orgId: f.orgId }, 'Front Office');
     const reach = authFor(f, f.full);
-    const read = (input: Record<string, unknown>, who: Pick<AuthContext, 'canAccessOrg'> = reach) => resolveInventoryDenialFacts(TOOL, input, f.orgId, who);
+    const read = (input: Record<string, unknown>, who: Parameters<typeof resolveInventoryDenialFacts>[3] = reach) => resolveInventoryDenialFacts(TOOL, input, f.orgId, who);
     for (const input of [denyInput(), removeInput(f, [f.d1], { keepRemoving: true })]) {
       expect(await read(input)).toMatchObject({ takeover: { gainedDeviceCount: 3 } });
       expect(await read(input, { canAccessOrg: () => false })).toBeNull();
+      expect(await read(input, { canAccessOrg: () => true, allowedSiteIds: [randomUUID()] })).toBeNull();
+      expect(await read(input, { canAccessOrg: () => true, allowedDeviceIds: [f.d1] })).toBeNull();
     }
     for (const input of [removeInput(f, [f.d1]), { ...denyInput(), action: 'approve' }]) expect(await read(input)).toBeNull();
     expect(await read(denyInput(), { canAccessOrg: () => { throw new Error('no reach'); } })).toBe('unreadable');
