@@ -75,6 +75,14 @@ func (p *userClipboardFallback) GetContent() (Content, error) {
 	// number on the next poll.
 	seq, seqOK := p.seq()
 	content, err := p.local.GetContent()
+	if err == nil && content.fromBitmap {
+		// SYSTEM sees the standard bitmap but not registered formats, so the
+		// user may hold a PNG (with transparency) of the same copy (#15142).
+		if userContent, userErr := p.readThroughUser(seq, seqOK, ErrNoSupportedFormat); userErr == nil {
+			return userContent, nil
+		}
+		return content, nil
+	}
 	if !errors.Is(err, ErrNoSupportedFormat) && !errors.Is(err, ErrFormatUnreadable) {
 		// SYSTEM read it, or failed to open the clipboard (which a read through
 		// the user helper would not explain). Either way the cached image, if
