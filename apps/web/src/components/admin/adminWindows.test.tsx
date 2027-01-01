@@ -154,7 +154,7 @@ const WINDOWS: AdminWindow[] = [
   },
   {
     title: 'suspend a partner', page: () => <TrustQueue />, reads: onProbation, opener: () => button('Suspend'),
-    name: 'Suspend Example MSP?', says: [/uninstalled from all of its devices \(3\)/, /cannot be undone/, /At least 10 characters/],
+    name: 'Suspend Example MSP?', says: [/uninstall is queued for its devices \(3\)/, /offline.*keeps the agent/, /At least 10 characters/],
     fill: (box) => {
       reason(box);
       type(within(box).getByLabelText('Your own account email'), 'admin@example.com');

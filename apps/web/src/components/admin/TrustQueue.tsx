@@ -2,8 +2,9 @@ import { Fragment, useCallback, useEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { ChevronDown, ChevronRight, ShieldCheck } from 'lucide-react';
 import { fetchWithAuth } from '../../stores/auth';
-import { runAction } from '../../lib/runAction';
+import { ActionError, runAction } from '../../lib/runAction';
 import { ErrorState, StateRegion, loadErrorFromStatus, loadErrorFromThrown, type LoadError } from '../shared/states';
+import { showToast } from '../shared/Toast';
 import { ConfirmDialog } from '../shared/ConfirmDialog';
 import { useFocusAfterAction } from '../shared/record/useFocusAfterAction';
 // Initializes the shared i18next singleton before the island renders translated text.
@@ -79,6 +80,19 @@ type FraudFlagRestore = {
   /** Exactly the restriction's flag rows; the restore must name all of them. */
   flags: Array<{ id: string; kind: string; stripeObjectId: string; outcome: string }>;
 };
+
+/** What a suspension could not end, with what to do about it. The server says it beside its yes. */
+type SuspendLeftovers = { billingCancelFailed?: boolean; billingCheckoutsCloseFailed?: boolean; remoteSessionTeardownFailures?: number };
+
+function leftoversText(name: string, left: SuspendLeftovers | null | undefined): string | null {
+  const sessions = left?.remoteSessionTeardownFailures ?? 0;
+  const parts = [
+    left?.billingCancelFailed && 'Its subscription could not be canceled and may still be charged. Cancel it in Stripe.',
+    left?.billingCheckoutsCloseFailed && 'Its open checkouts could not be closed. Close them in Stripe.',
+    sessions > 0 && `The remote sessions of ${sessions} ${sessions === 1 ? 'user' : 'users'} could not be ended. End them by hand.`,
+  ].filter(Boolean);
+  return parts.length > 0 ? `${name} is suspended, but not everything was ended. ${parts.join(' ')}` : null;
+}
 
 type QueueResponse = {
   partners: TrustQueueRow[];
@@ -293,7 +307,22 @@ export default function TrustQueue() {
       ? { reason, confirmEmail }
       : { reason, ...(override ? { override } : {}) };
 
-    await runAction({
+    const landed = () => setRows((current) => current.map((candidate) => candidate.id === row.id
+      ? {
+          ...candidate,
+          trustState: action === 'restrict' ? 'restricted' : candidate.trustState,
+          status: action === 'suspend' ? 'suspended' : candidate.status,
+          trustReason: reason,
+          trustChangedAt: new Date().toISOString(),
+        }
+      : candidate));
+    /** Stays until it is closed: somebody has to act on it. */
+    const sayLeftovers = (answer: unknown) => {
+      const message = action === 'suspend' ? leftoversText(row.name, answer as SuspendLeftovers | null) : null;
+      if (message) showToast({ type: 'warning', duration: 0, message });
+    };
+
+    const answer = await runAction<unknown>({
       ...options,
       request: () => fetchWithAuth(endpoint, {
         method: 'POST',
@@ -309,20 +338,20 @@ export default function TrustQueue() {
         : action === 'restrict'
           ? 'Partner restricted'
           : 'Partner suspended',
+    }).catch((err: unknown) => {
+      // The partner is suspended all the same.
+      if (err instanceof ActionError && (err.body as { error?: unknown } | undefined)?.error === 'partial_suspend') {
+        landed();
+        sayLeftovers(err.body);
+      }
+      throw err;
     });
+    sayLeftovers(answer);
 
     if (action === 'approve') {
       setRows((current) => current.filter((candidate) => candidate.id !== row.id));
     } else {
-      setRows((current) => current.map((candidate) => candidate.id === row.id
-        ? {
-            ...candidate,
-            trustState: action === 'restrict' ? 'restricted' : candidate.trustState,
-            status: action === 'suspend' ? 'suspended' : candidate.status,
-            trustReason: reason,
-            trustChangedAt: new Date().toISOString(),
-          }
-        : candidate));
+      landed();
     }
   };
 

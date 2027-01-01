@@ -25,7 +25,7 @@ interface TrustActionDialogProps {
 
 function whatHappens(action: TrustAction, { name, deviceCount }: { name: string; deviceCount: number }, asksAgain: boolean): string {
   if (action === 'suspend') {
-    return `${name} is suspended at once. Its users are signed out and disabled, its API keys are revoked, its billing subscription, if it has one, is canceled, and Breeze is uninstalled from all of its devices (${deviceCount}); one that is offline follows when it connects again. The uninstall cannot be undone: each device would have to be enrolled again.`;
+    return `${name} is suspended at once. Its users are signed out and disabled, its API keys are revoked, its billing subscription, if it has one, is canceled. An uninstall is queued for its devices (${deviceCount}): one that does not collect it right away, such as one that is offline, keeps the agent but can no longer connect. A device that was uninstalled has to be enrolled again.`;
   }
   if (action === 'restrict') {
     return `${name} stays in the queue as restricted. Where partner trust is enforced, it can enroll no devices and run nothing on them until it is approved, and its open checkouts are closed.`;

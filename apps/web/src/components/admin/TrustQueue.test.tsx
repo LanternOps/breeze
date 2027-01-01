@@ -374,13 +374,28 @@ describe('TrustQueue', () => {
     await waitFor(() => expect(scrollWithinNearest).toHaveBeenCalledTimes(2));
   });
 
-  it('a suspension that was not finished everywhere says that the partner is suspended', async () => {
+  it('a suspension that was not finished everywhere says that the partner is suspended, and the row shows it', async () => {
     fetchWithAuth.mockImplementation((_url: string, options?: RequestInit) =>
       Promise.resolve(options ? jsonResponse({ error: 'partial_suspend', status: 'suspended' }, 500) : queueResponse()));
     render(<TrustQueue />);
     await screen.findByText('Acme MSP');
     send('Suspend', 'Confirmed abusive activity', 'operator@example.com');
     expect(await within(screen.getByRole('dialog')).findByRole('alert')).toHaveTextContent(/is suspended, but/);
+    expect(within(screen.getByTestId('trust-queue-row-partner-1')).getByText('Confirmed abusive activity')).toBeInTheDocument();
+  });
+
+  it.each([
+    ['its subscription', { billingCancelFailed: true }, /could not be canceled.*Cancel it in Stripe/],
+    ['its open checkouts', { billingCheckoutsCloseFailed: true }, /checkouts could not be closed/],
+    ['remote sessions', { remoteSessionTeardownFailures: 2 }, /remote sessions of 2 users could not be ended/],
+  ])('a suspension that could not end %s says so, and the message stays', async (_what, left, text) => {
+    fetchWithAuth.mockImplementation((_url: string, options?: RequestInit) =>
+      Promise.resolve(options ? jsonResponse({ status: 'suspended', remoteSessionTeardownFailures: 0, ...left }) : queueResponse()));
+    render(<TrustQueue />);
+    await screen.findByText('Acme MSP');
+    send('Suspend', 'Confirmed abusive activity', 'operator@example.com');
+    await waitFor(() => expect(showToast).toHaveBeenCalledWith({ type: 'warning', duration: 0, message: expect.stringMatching(text) }));
+    expect(screen.queryByRole('dialog')).toBeNull();
   });
 
   it.each(['Approve', 'Restrict', 'Suspend'] as const)('Enter in a field of %s sends nothing', async (action) => {
