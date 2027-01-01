@@ -2205,7 +2205,6 @@
         "noEntries": "Aucune participation",
         "billable": "Facturable",
         "rate": "Taux",
-        "selectEntry": "Sélectionner l’entrée {{entry}}",
         "selectDay": "Tout sélectionner du {{day}}",
         "selectWeek": "Sélectionner toutes les entrées de la semaine qui peuvent être approuvées",
         "selectRunning": "Ce minuteur est encore en cours. Arrêtez-le pour approuver l’entrée.",
@@ -2543,8 +2542,6 @@
         "serviceNamePlaceholder": "p. ex. Spooler",
         "rebootWarning": "Les appareils sélectionnés redémarrent immédiatement dès que cette exécution est transmise. Les sessions actives prennent fin et le travail non enregistré est perdu.",
         "targetsHeading": "Appareils à corriger",
-        "selectAll": "Tout sélectionner",
-        "selectNone": "Vider la sélection",
         "selectedCount": "{{selected}} appareils sélectionnés sur {{total}}",
         "noTargets": "Sélectionnez au moins un appareil pour poursuivre.",
         "osIncompatibleNotice": "{{count}} appareils ne peuvent pas exécuter ce script et ont été exclus. Il ne prend en charge que {{os}}.",
@@ -3404,6 +3401,7 @@
   },
   "list": {
     "selection": {
+      "selectAll": "Tout sélectionner",
       "selectPage": "Tout sélectionner sur cette page",
       "selectRow": "Sélectionner {{name}}",
       "selectAllMatching": "Sélectionner les {{formatted}} résultats correspondants",

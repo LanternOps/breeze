@@ -2205,7 +2205,6 @@
         "noEntries": "Nenhuma entrada",
         "billable": "Faturável",
         "rate": "Taxa",
-        "selectEntry": "Selecionar entrada {{entry}}",
         "selectDay": "Selecionar tudo de {{day}}",
         "selectWeek": "Selecionar todas as entradas da semana que podem ser aprovadas",
         "selectRunning": "Este cronômetro ainda está em andamento. Pare-o para aprovar a entrada.",
@@ -2543,8 +2542,6 @@
         "serviceNamePlaceholder": "ex.: Spooler",
         "rebootWarning": "Os dispositivos selecionados reiniciam imediatamente assim que esta execução for despachada. As sessões ativas terminam e o trabalho não salvo é perdido.",
         "targetsHeading": "Dispositivos a remediar",
-        "selectAll": "Selecionar todos",
-        "selectNone": "Limpar seleção",
         "selectedCount": "{{selected}} de {{total}} dispositivos selecionados",
         "noTargets": "Selecione pelo menos um dispositivo para continuar.",
         "osIncompatibleNotice": "{{count}} dispositivos não podem executar este script e foram excluídos. Ele só é compatível com {{os}}.",
@@ -3404,6 +3401,7 @@
   },
   "list": {
     "selection": {
+      "selectAll": "Selecionar tudo",
       "selectPage": "Selecionar tudo nesta página",
       "selectRow": "Selecionar {{name}}",
       "selectAllMatching": "Selecionar todos os {{formatted}} resultados correspondentes",

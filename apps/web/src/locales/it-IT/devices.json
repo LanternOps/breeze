@@ -4379,11 +4379,12 @@
     "notAttempted": "{{count}} riga non tentata perché una parte precedente non è riuscita — correggi l'errore qui sotto e riesegui l'importazione per le righe rimanenti",
     "notAttempted_other": "{{count}} righe non tentate perché una parte precedente non è riuscita — correggi l'errore qui sotto e riesegui l'importazione per le righe rimanenti",
     "errorRow": "Riga {{index}}",
-    "previewStale": "La mappatura è cambiata da questa anteprima — riesegui l'anteprima prima di importare"
+    "previewStale": "La mappatura o un'opzione è cambiata da questa anteprima — riesegui l'anteprima prima di importare"
   },
   "customFieldImportPreview": {
     "selectAll": "Seleziona tutto",
     "unresolved": "Non risolto",
+    "alreadySent": "Già inviata. Riesegui l'anteprima per importare di nuovo questa riga.",
     "columns": {
       "device": "Dispositivo",
       "status": "Stato",

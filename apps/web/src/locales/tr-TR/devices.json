@@ -4379,11 +4379,12 @@
     "notAttempted": "{{count}} satır denenmedi çünkü önceki bir parça başarısız oldu — aşağıdaki hatayı düzeltin ve kalan satırlar için içe aktarmayı yeniden çalıştırın",
     "notAttempted_other": "{{count}} satır denenmedi çünkü önceki bir parça başarısız oldu — aşağıdaki hatayı düzeltin ve kalan satırlar için içe aktarmayı yeniden çalıştırın",
     "errorRow": "Satır {{index}}",
-    "previewStale": "Bu önizlemeden bu yana eşleme değişti — içe aktarmadan önce önizlemeyi yeniden çalıştırın"
+    "previewStale": "Bu önizlemeden bu yana eşleme veya bir seçenek değişti — içe aktarmadan önce önizlemeyi yeniden çalıştırın"
   },
   "customFieldImportPreview": {
     "selectAll": "Tümünü seç",
     "unresolved": "Çözümlenmedi",
+    "alreadySent": "Zaten gönderildi. Bu satırı bir kez daha içe aktarmak için önizlemeyi yeniden çalıştırın.",
     "columns": {
       "device": "Cihaz",
       "status": "Durum",

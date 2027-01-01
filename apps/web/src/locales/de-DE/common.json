@@ -2205,7 +2205,6 @@
         "noEntries": "Keine Einträge",
         "billable": "Abrechnungsfähig",
         "rate": "Bewerten",
-        "selectEntry": "Eintrag {{entry}} auswählen",
         "selectDay": "Alle vom {{day}} auswählen",
         "selectWeek": "Alle Einträge der Woche auswählen, die genehmigt werden können",
         "selectRunning": "Dieser Timer läuft noch. Stoppen Sie ihn, um den Eintrag zu genehmigen.",
@@ -2543,8 +2542,6 @@
         "serviceNamePlaceholder": "z. B. Spooler",
         "rebootWarning": "Die ausgewählten Geräte starten sofort neu, sobald dieser Lauf versendet wird. Aktive Sitzungen enden und nicht gespeicherte Arbeit geht verloren.",
         "targetsHeading": "Zu behebende Geräte",
-        "selectAll": "Alle auswählen",
-        "selectNone": "Auswahl aufheben",
         "selectedCount": "{{selected}} von {{total}} Geräten ausgewählt",
         "noTargets": "Wählen Sie mindestens ein Gerät aus, um fortzufahren.",
         "osIncompatibleNotice": "{{count}} Geräte können dieses Skript nicht ausführen und wurden ausgeschlossen. Es unterstützt nur {{os}}.",
@@ -3404,6 +3401,7 @@
   },
   "list": {
     "selection": {
+      "selectAll": "Alle auswählen",
       "selectPage": "Alle auf dieser Seite auswählen",
       "selectRow": "{{name}} auswählen",
       "selectAllMatching": "Alle {{formatted}} Treffer auswählen",

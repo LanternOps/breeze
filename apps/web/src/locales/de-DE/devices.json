@@ -4379,11 +4379,12 @@
     "notAttempted": "{{count}} Zeile wurde nicht versucht, weil ein früherer Teil fehlgeschlagen ist — beheben Sie den Fehler unten und führen Sie den Import für die verbleibenden Zeilen erneut aus",
     "notAttempted_other": "{{count}} Zeilen wurden nicht versucht, weil ein früherer Teil fehlgeschlagen ist — beheben Sie den Fehler unten und führen Sie den Import für die verbleibenden Zeilen erneut aus",
     "errorRow": "Zeile {{index}}",
-    "previewStale": "Die Zuordnung hat sich seit dieser Vorschau geändert — führen Sie die Vorschau erneut aus, bevor Sie importieren"
+    "previewStale": "Die Zuordnung oder eine Option hat sich seit dieser Vorschau geändert — führen Sie die Vorschau erneut aus, bevor Sie importieren"
   },
   "customFieldImportPreview": {
     "selectAll": "Alle auswählen",
     "unresolved": "Nicht aufgelöst",
+    "alreadySent": "Bereits gesendet. Führen Sie die Vorschau erneut aus, um diese Zeile noch einmal zu importieren.",
     "columns": {
       "device": "Gerät",
       "status": "Status",

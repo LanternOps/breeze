@@ -4399,11 +4399,12 @@
     "notAttempted": "{{count}} row was not attempted because an earlier chunk failed — fix the error below and re-run the import for the remaining rows",
     "notAttempted_other": "{{count}} rows were not attempted because an earlier chunk failed — fix the error below and re-run the import for the remaining rows",
     "errorRow": "Row {{index}}",
-    "previewStale": "The mapping changed since this preview — re-run preview before importing"
+    "previewStale": "The mapping or an option changed since this preview — re-run preview before importing"
   },
   "customFieldImportPreview": {
     "selectAll": "Select all",
     "unresolved": "Unresolved",
+    "alreadySent": "Already sent. Run the preview again to import this row once more.",
     "columns": {
       "device": "Device",
       "status": "Status",

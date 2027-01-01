@@ -4379,11 +4379,12 @@
     "notAttempted": "{{count}} ligne n'a pas été tentée car une partie précédente a échoué — corrigez l'erreur ci-dessous et relancez l'importation pour les lignes restantes",
     "notAttempted_other": "{{count}} lignes n'ont pas été tentées car une partie précédente a échoué — corrigez l'erreur ci-dessous et relancez l'importation pour les lignes restantes",
     "errorRow": "Ligne {{index}}",
-    "previewStale": "Le mappage a changé depuis cet aperçu — relancez l'aperçu avant d'importer"
+    "previewStale": "Le mappage ou une option a changé depuis cet aperçu — relancez l'aperçu avant d'importer"
   },
   "customFieldImportPreview": {
     "selectAll": "Tout sélectionner",
     "unresolved": "Non résolu",
+    "alreadySent": "Déjà envoyée. Relancez l'aperçu pour importer cette ligne de nouveau.",
     "columns": {
       "device": "Appareil",
       "status": "Statut",

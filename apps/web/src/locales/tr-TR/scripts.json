@@ -451,13 +451,11 @@
     "title": "İşler",
     "description": "Zamanlanmış, isteğe bağlı, webhook ve olay tabanlı işler.",
     "actions": {
-      "new": "Yeni iş",
-      "deleting": "Siliniyor..."
+      "new": "Yeni iş"
     },
     "deleteDialog": {
       "title": "İşi sil",
-      "confirmPrefix": "Silmek istediğinizden emin misiniz?",
-      "confirmSuffix": "Bu işlem geri alınamaz."
+      "message": "“{{name}}” silinsin mi? Bu işlem geri alınamaz."
     },
     "tabs": {
       "ariaLabel": "İş türleri",
@@ -720,7 +718,7 @@
     },
     "deleteDialog": {
       "title": "Kategoriyi Sil",
-      "description": "Bu, kategoriyi ve alt kategorilerini kaldıracaktır. Komut dosyaları kalacak ancak kategorize edilmeyecek."
+      "message": "\"{{name}}\" ve alt kategorileri silinsin mi? Komut dosyaları kalır ancak kategorisiz olur."
     },
     "status": {
       "active": "Aktif",
@@ -1266,8 +1264,7 @@
     "bulkDescription": "Komut dosyalarını seçin, ardından uygulanacak etiketleri seçin.",
     "deleteDialog": {
       "title": "Etiketi Sil",
-      "confirmPrefix": "Sil",
-      "confirmSuffix": "etiketi? Bu onu tüm komut dosyalarından kaldıracaktır."
+      "message": "\"{{name}}\" etiketi silinsin mi? Tüm komut dosyalarından kaldırılır."
     }
   },
   "scriptTemplateGallery": {
@@ -1370,8 +1367,6 @@
     "importButton": "Paketi içe aktar",
     "exportTitle": "Komut dosyası paketini dışa aktar",
     "exportDescription": "Taşınabilir bir JSON paketi olarak indirilecek komut dosyalarını seçin.",
-    "selectAll": "Tümünü seç",
-    "clearSelection": "Seçimi temizle",
     "exportSelected": "Dışa aktarma {{count}} seçildi",
     "exportEmpty": "Dışa aktarılacak komut dosyası yok.",
     "incomplete": "Bu liste eksik: {{shown}} komut dosyası gösteriyor ve daha fazlası var. “Tümünü seç” yalnızca gösterilen komut dosyalarını alır.",

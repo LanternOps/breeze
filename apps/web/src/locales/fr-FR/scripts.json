@@ -451,13 +451,11 @@
     "title": "Tâches",
     "description": "Tâches planifiées, à la demande, par webhook et par événement.",
     "actions": {
-      "new": "Nouvelle tâche",
-      "deleting": "Suppression…"
+      "new": "Nouvelle tâche"
     },
     "deleteDialog": {
       "title": "Supprimer la tâche",
-      "confirmPrefix": "Voulez-vous vraiment supprimer",
-      "confirmSuffix": "Cette action est irréversible."
+      "message": "Supprimer « {{name}} » ? Cette action est irréversible."
     },
     "tabs": {
       "ariaLabel": "Types de tâches",
@@ -720,7 +718,7 @@
     },
     "deleteDialog": {
       "title": "Supprimer la catégorie",
-      "description": "Cela supprimera la catégorie et ses sous-catégories. Les scripts resteront mais ne seront plus catégorisés."
+      "message": "Supprimer « {{name}} » et ses sous-catégories ? Les scripts sont conservés, mais n’ont plus de catégorie."
     },
     "status": {
       "active": "Actif",
@@ -1266,8 +1264,7 @@
     "bulkDescription": "Sélectionnez des scripts, puis choisissez les tags à appliquer.",
     "deleteDialog": {
       "title": "Supprimer le tag",
-      "confirmPrefix": "Supprimer le tag",
-      "confirmSuffix": "? Cela le retirera de tous les scripts."
+      "message": "Supprimer le tag « {{name}} » ? Il sera retiré de tous les scripts."
     }
   },
   "scriptTemplateGallery": {
@@ -1370,8 +1367,6 @@
     "importButton": "Importer un bundle",
     "exportTitle": "Exporter un bundle de scripts",
     "exportDescription": "Sélectionnez les scripts à télécharger sous forme de bundle JSON portable.",
-    "selectAll": "Tout sélectionner",
-    "clearSelection": "Effacer la sélection",
     "exportSelected": "Exporter {{count}} sélectionnés",
     "exportEmpty": "Aucun script disponible à exporter.",
     "incomplete": "Cette liste n’est pas complète : elle affiche {{shown}} scripts et il y en a d’autres. « Tout sélectionner » ne prend que les scripts affichés.",

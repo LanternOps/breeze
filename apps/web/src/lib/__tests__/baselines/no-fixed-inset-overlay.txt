@@ -6,10 +6,7 @@ components/admin/ThirdPartyCatalogEditor.tsx
 components/admin/UserDevicesPage.tsx
 components/auth/AuthOverlay.tsx
 components/auth/IdleWarningDialog.tsx
-components/automations/AutomationRunHistory.tsx
-components/automations/AutomationsPage.tsx
 components/devices/DeviceEdrPanel.tsx
-components/devices/RmmCustomFieldImport.tsx
 components/discovery/NetworkTopologyMap.tsx
 components/layout/CommandPalette.tsx
 components/layout/Header.tsx
@@ -17,7 +14,5 @@ components/layout/Sidebar.tsx
 components/onboarding/OnboardingTour.tsx
 components/remote/QuickSupportPage.tsx
 components/remote/RegistryEditor.tsx
-components/scripts/ScriptCategoryTree.tsx
-components/scripts/ScriptTagManager.tsx
 components/support/SupportModal.tsx
 components/topology/TopologyEntry.tsx
