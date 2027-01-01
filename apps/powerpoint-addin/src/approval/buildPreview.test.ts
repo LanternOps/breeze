@@ -24,6 +24,10 @@ describe('buildPptPreview', () => {
     await expect(buildPptPreview('insert_text_box', { text: 't', slideIndex: 5 })).rejects.toThrow(/slideIndex/);
   });
 
+  it('formatting that the tool would refuse gets no card', async () => {
+    await expect(buildPptPreview('format_selection', { format: { sparkle: 1 } })).rejects.toThrow(/format/);
+  });
+
   it('format_selection says the values, not the names of the fields', async () => {
     const preview = await buildPptPreview('format_selection', {
       format: { bold: true, italic: false, underline: true, fontColor: '#FF0000', fontSize: 12, sparkle: 1 },

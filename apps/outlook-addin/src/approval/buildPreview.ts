@@ -87,7 +87,7 @@ async function draftPreview(
     target: selected
       ? 'Replaces the text selected in your draft'
       : selected === null
-        ? 'Inserted in your draft at the cursor, in place of any selected text'
+        ? 'Inserted in your draft, at the cursor or at the top; selected text is replaced'
         : 'Inserted in your draft at the cursor',
     ...(selected ? { before: selected } : {}),
     after,

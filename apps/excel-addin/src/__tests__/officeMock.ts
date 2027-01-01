@@ -55,6 +55,8 @@ export class MockSheetState {
   formats = new Map<string, Record<string, unknown>>();
   /** Office.js Range.valueTypes, keyed like cells (e.g. 'Error', 'Double'). */
   valueTypes = new Map<string, string>();
+  /** Cells filled by a formula in another cell (=UNIQUE, …): cell key → anchor key. */
+  spilledFrom = new Map<string, string>();
   /** Conditional-format rules applied to sub-rects of this sheet. */
   conditionalFormats: Array<{ rect: Rect; type: string; detail: Record<string, unknown> }> = [];
   /** Stable worksheet id (Worksheet.id): survives a rename, unlike the name. */
@@ -91,11 +93,14 @@ export class MockSheetState {
     const k = key(row, col);
     this.formulas.delete(k);
     this.valueTypes.delete(k);
+    this.spilledFrom.delete(k);
     if (value === '') {
       this.cells.delete(k);
       return;
     }
-    if (typeof value !== 'string' || this.formats.get(k)?.numberFormat === '@') {
+    if (this.formats.get(k)?.numberFormat === '@') {
+      this.cells.set(k, String(value)); // a number entered into a text cell is a text
+    } else if (typeof value !== 'string') {
       this.cells.set(k, value);
     } else if (value.startsWith("'")) {
       this.cells.set(k, value.slice(1));
@@ -302,7 +307,7 @@ export class MockWorkbookState {
   charts: MockChart[] = [];
   pivotTables: MockPivotTable[] = [];
   /** ExcelApi requirement-set versions reported as supported (feature detect). */
-  supportedApiSets = new Set(['1.1', '1.4', '1.7', '1.8', '1.9']);
+  supportedApiSets = new Set(['1.1', '1.4', '1.7', '1.8', '1.9', '1.12']);
   loadCalls: Array<{ target: string; props: unknown }> = [];
   syncCount = 0;
   selectionHandlers: Array<() => void> = [];
@@ -571,6 +576,27 @@ class MockRange implements Syncable {
     return `${this.sheetState!.name}!${rangeAddress(this.rect!.startRow, this.rect!.startCol, this.rect!.rows, this.rect!.cols)}`;
   }
 
+  /** ExcelApi 1.12. null: some cells of the range are part of a spill, some are not. */
+  get hasSpill(): boolean | null {
+    const r = this.rect!;
+    const spilled = Array.from({ length: r.rows * r.cols }, (_, i) =>
+      this.sheetState!.spilledFrom.has(key(r.startRow + Math.floor(i / r.cols), r.startCol + (i % r.cols))),
+    );
+    return this.read('hasSpill', spilled.every(Boolean) ? true : spilled.some(Boolean) ? null : false, true);
+  }
+
+  getCell(row: number, col: number): MockRange {
+    const r = this.rect!;
+    return new MockRange(this.ctx, this.sheetState, { startRow: r.startRow + row, startCol: r.startCol + col, rows: 1, cols: 1 });
+  }
+
+  getSpillParentOrNullObject(): MockRange {
+    const anchor = this.sheetState!.spilledFrom.get(key(this.rect!.startRow, this.rect!.startCol));
+    if (!anchor) return new MockRange(this.ctx, null, null);
+    const [startRow, startCol] = anchor.split(',').map(Number) as [number, number];
+    return new MockRange(this.ctx, this.sheetState, { startRow, startCol, rows: 1, cols: 1 });
+  }
+
   getRow(index: number): MockRange {
     if (this.isNullObject) return new MockRange(this.ctx, null, null);
     const r = this.rect!;
@@ -583,10 +609,12 @@ class MockRange implements Syncable {
     });
   }
 
-  private read<T>(prop: string, value: T | null): T {
+  private read<T>(prop: string, value: T | null, nullable: true): T | null;
+  private read<T>(prop: string, value: T | null): T;
+  private read<T>(prop: string, value: T | null, nullable = false): T | null {
     if (!this.hydrated)
       throw new Error(`PropertyNotLoaded: Range.${prop} read before context.sync()`);
-    if (value === null) throw new Error(`PropertyNotLoaded: Range.${prop} was not in load()`);
+    if (value === null && !nullable) throw new Error(`PropertyNotLoaded: Range.${prop} was not in load()`);
     return value;
   }
 

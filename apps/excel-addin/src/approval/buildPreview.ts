@@ -36,7 +36,7 @@ import {
   resolveSheet,
   ToolInputError,
 } from '../tools/helpers';
-import { differingCells, enteredCells, nameCells, withUndoRecord } from '../tools/undo';
+import { differingCells, nameCells, readEnteredCells, withUndoRecord } from '../tools/undo';
 
 export type { WritePreview };
 
@@ -113,8 +113,6 @@ async function captureSheetTarget(input: Record<string, unknown>, address: strin
   });
 }
 
-const CELL_CONTENT = ['formulas', 'values', 'valueTypes', 'numberFormat'];
-
 /** captureSheetTarget plus the content of the cells, checked again at Apply. */
 async function readSheetTarget(
   input: Record<string, unknown>,
@@ -123,10 +121,8 @@ async function readSheetTarget(
 ): Promise<ReadTarget> {
   return Excel.run(async (context) => {
     const { sheet, range } = await resolveTarget(context, input, address, dims);
-    range.load(CELL_CONTENT);
-    await context.sync();
+    const before = await readEnteredCells(context, range);
     const target = pinTo(sheet, range);
-    const before = enteredCells(range);
     return {
       ...target,
       before,
@@ -140,9 +136,7 @@ function cellsUnchanged({ qualified, targetInput }: SheetTarget, before: CellVal
   return Excel.run(async (context) => {
     const sheet = await resolveSheet(context, targetInput.sheetName, undefined, targetInput.sheetId);
     const range = sheet.getRange(stripSheet(qualified));
-    range.load(CELL_CONTENT);
-    await context.sync();
-    const changed = differingCells(before, enteredCells(range));
+    const changed = differingCells(before, await readEnteredCells(context, range));
     return changed.length === 0
       ? null
       : `The content of ${nameCells(qualified, changed)} changed after this change was proposed.`;
@@ -272,7 +266,7 @@ function describeFormat(raw: unknown): string {
     const comparison = COMPARISON[String(rule.operator)] ?? String(rule.operator);
     parts.push(`for values ${comparison} ${String(rule.formula1)}${until}: ${describeFormat(rule.format)}`);
   }
-  return parts.join(', ') || 'nothing that can be applied';
+  return parts.join(', ');
 }
 
 /** "column B (ascending), then column D (descending)". */
@@ -293,11 +287,20 @@ export async function buildWritePreview(
   input: Record<string, unknown>,
 ): Promise<WritePreview> {
   switch (toolName) {
-    case 'write_range':
-      return contentPreview(toolName, input, requireString(input, 'address'), requireCellMatrix(input, 'cells'));
+    case 'write_range': {
+      const address = requireString(input, 'address');
+      const cells = requireCellMatrix(input, 'cells');
+      const { rows, cols } = addressDims(address);
+      if (rows * cols !== 1 && (rows !== cells.length || cols !== cells[0]!.length))
+        throw new ToolInputError(
+          `cells is ${cells.length}x${cells[0]!.length} but ${stripSheet(address)} is ${rows}x${cols}`,
+        );
+      return contentPreview(toolName, input, address, cells);
+    }
     case 'insert_formula': {
       const address = requireString(input, 'address');
       const formula = requireString(input, 'formula');
+      if (!isFormula(formula)) throw new ToolInputError('formula must start with "="');
       const { rows, cols } = addressDims(address);
       assertCellCap(rows, cols, `Formula fill of ${address}`);
       const written = Array.from({ length: rows }, () => Array.from({ length: cols }, () => formula));
@@ -309,12 +312,14 @@ export async function buildWritePreview(
     }
     case 'format_range': {
       const address = requireString(input, 'address');
+      const values = describeFormat(input.format);
+      if (!values) throw new ToolInputError('format contained nothing that can be applied');
       const { qualified, targetInput, targetCheck } = await captureSheetTarget(input, address);
       return {
         kind: 'summary',
         toolName,
         target: qualified,
-        description: `Format ${qualified}: ${describeFormat(input.format)}`,
+        description: `Format ${qualified}: ${values}`,
         targetInput,
         targetCheck,
       };
@@ -340,13 +345,13 @@ export async function buildWritePreview(
         ? (input.values as Array<{ field?: unknown; aggregation?: unknown }>).map((v) => {
             const field = typeof v?.field === 'string' ? v.field : '?';
             const agg = typeof v?.aggregation === 'string' ? v.aggregation : 'sum';
-            return `${agg}(${field})`;
+            return `${agg} of ${field}`;
           })
         : [];
       const parts = [
-        `rows=${rows.join(', ') || '—'}`,
-        ...(columns.length ? [`columns=${columns.join(', ')}`] : []),
-        `values=${values.join(', ') || '—'}`,
+        `Rows: ${rows.join(', ') || '—'}`,
+        ...(columns.length ? [`Columns: ${columns.join(', ')}`] : []),
+        `Values: ${values.join(', ') || '—'}`,
       ];
       // The executor puts the pivot on the SOURCE range's sheet.
       const source = await captureSheetTarget(input, sourceAddress);
@@ -355,7 +360,7 @@ export async function buildWritePreview(
         kind: 'summary',
         toolName,
         target: destination,
-        description: `PivotTable from ${source.qualified} → ${parts.join('; ')}`,
+        description: `PivotTable from ${source.qualified}. ${parts.join('. ')}.`,
         targetInput: source.targetInput,
         targetCheck: source.targetCheck,
       };
@@ -369,14 +374,17 @@ export async function buildWritePreview(
         kind: 'summary',
         toolName,
         target: qualified,
-        description: `Create a ${chartType} chart from ${qualified}${title ? ` titled "${title}"` : ''}`,
+        description: `Create a ${chartType === 'columnClustered' ? 'column' : chartType} chart from ${qualified}${title ? ` titled "${title}"` : ''}`,
         targetInput,
         targetCheck,
       };
     }
     case 'clear_range': {
       const address = requireString(input, 'address');
-      if (input.what === 'formats') {
+      const what = input.what ?? 'contents';
+      if (what !== 'contents' && what !== 'formats' && what !== 'all')
+        throw new ToolInputError('what must be one of "contents", "formats", or "all"');
+      if (what === 'formats') {
         const { qualified, targetInput, targetCheck } = await captureSheetTarget(input, address);
         return {
           kind: 'summary',
@@ -388,7 +396,7 @@ export async function buildWritePreview(
         };
       }
       const after =
-        input.what === 'all' ? 'Empty cells without formatting.' : 'Empty cells; the formatting stays.';
+        what === 'all' ? 'Empty cells without formatting.' : 'Empty cells; the formatting stays.';
       const dims = addressDims(address);
       const count = dims.rows * dims.cols;
       if (count > MAX_TOOL_CELLS) {
@@ -397,12 +405,14 @@ export async function buildWritePreview(
         return { kind: 'text', toolName, target: qualified, before, after, targetInput, targetCheck };
       }
       const { qualified, targetInput, targetCheck, before } = await readSheetTarget(input, address, dims);
+      const formulas = before.flat().filter(isFormula).length;
+      const removed = formulas === 0 ? '' : formulas === 1 ? ' 1 formula is removed.' : ` ${formulas} formulas are removed.`;
       return {
         kind: 'text',
         toolName,
         target: qualified,
         before: rowsText(before, parseAddress(qualified).startRow + 1),
-        after,
+        after: after + removed,
         targetInput,
         targetCheck,
       };

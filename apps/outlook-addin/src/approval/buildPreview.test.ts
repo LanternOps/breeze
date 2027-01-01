@@ -104,20 +104,19 @@ describe('buildOutlookPreview', () => {
     await expect(preview.targetCheck!()).resolves.toMatch(/selected in your draft changed/i);
   });
 
-  it('a selection in the subject line is not text of the draft', async () => {
-    const item = getOfficeMock().setItem({ body: 'mine' }, 'compose');
-    item.selectionSource = 'subject';
-    const preview = await buildOutlookPreview('draft_reply', { body: 'new' });
-    expect((preview as { before?: string }).before).toBeUndefined();
-  });
-
-  it('says so when the selection cannot be read', async () => {
-    const mock = getOfficeMock();
-    mock.setItem({ body: 'mine' }, 'compose');
-    mock.failSelectionGet = true;
-    const preview = await buildOutlookPreview('draft_reply', { body: 'new' });
-    expect((preview as { target: string }).target).toMatch(/in place of any selected text/);
-  });
+  it.each(['the cursor is in the subject line', 'the selection cannot be read'])(
+    'does not promise the cursor when %s',
+    async (why) => {
+      const mock = getOfficeMock();
+      const item = mock.setItem({ body: 'mine' }, 'compose');
+      if (why.includes('subject')) item.selectionSource = 'subject';
+      else mock.failSelectionGet = true;
+      const preview = await buildOutlookPreview('draft_reply', { body: 'new' });
+      expect((preview as { before?: string }).before).toBeUndefined();
+      expect((preview as { target: string }).target).toMatch(/at the cursor or at the top/);
+      expect((preview as { target: string }).target).toMatch(/selected text is replaced/);
+    },
+  );
 
   it('a rewrite shows the draft before and after, and is refused when the draft changed since', async () => {
     const item = getOfficeMock().setItem({ body: 'my own two paragraphs' }, 'compose');

@@ -59,11 +59,49 @@ function enteredAs(formula: CellValue, value: CellValue, valueType: string, numb
   return staysText ? formula : `'${formula}`;
 }
 
-export function enteredCells(range: Excel.Range): CellValue[][] {
+/** Looking up where a spilled cell comes from costs one call per cell. */
+const SPILL_LOOKUP_CAP = 200;
+
+/**
+ * Cells that a formula in ANOTHER cell fills (=UNIQUE, =FILTER, …). Nothing is
+ * entered in them, and a value put there would block that formula (#SPILL!).
+ */
+async function spilledCells(context: Excel.RequestContext, range: Excel.Range): Promise<boolean[][] | null> {
+  const rows = range.formulas.length;
+  const cols = range.formulas[0]!.length;
+  if (rows * cols > SPILL_LOOKUP_CAP || !Office.context.requirements.isSetSupported('ExcelApi', '1.12')) return null;
+  range.load('hasSpill');
+  await context.sync();
+  if (range.hasSpill === false) return null;
+  const { startRow, startCol } = parseAddress(range.address);
+  const parents = Array.from({ length: rows }, (_, r) =>
+    Array.from({ length: cols }, (_, c) => {
+      const parent = range.getCell(r, c).getSpillParentOrNullObject();
+      parent.load('address');
+      return parent;
+    }),
+  );
+  await context.sync();
+  return parents.map((row, r) =>
+    row.map((parent, c) => {
+      if (parent.isNullObject) return false;
+      const anchor = parseAddress(parent.address);
+      return anchor.startRow !== startRow + r || anchor.startCol !== startCol + c;
+    }),
+  );
+}
+
+/** Read what is entered in the cells of `range`; syncs. `numberFormat` and `address` are loaded too. */
+export async function readEnteredCells(context: Excel.RequestContext, range: Excel.Range): Promise<CellValue[][]> {
+  range.load(['address', 'formulas', 'values', 'valueTypes', 'numberFormat']);
+  await context.sync();
   const { formulas, values, valueTypes, numberFormat } = range;
+  const spilled = await spilledCells(context, range);
   return formulas.map((row, r) =>
     row.map((formula, c) =>
-      enteredAs(formula as CellValue, values[r]![c] as CellValue, String(valueTypes[r]![c]), String(numberFormat[r]![c])),
+      spilled?.[r]![c]
+        ? ''
+        : enteredAs(formula as CellValue, values[r]![c] as CellValue, String(valueTypes[r]![c]), String(numberFormat[r]![c])),
     ),
   );
 }
@@ -132,11 +170,13 @@ export async function undoWrite(
       format === written.numberFormats[r]?.[c] ? (record.formatsBefore[r]?.[c] ?? format) : format,
     ),
   );
-  // A formula entered into a cell formatted as text would stay a text.
+  // Anything entered into a cell formatted as text becomes a text; a formula,
+  // a number or TRUE has to go in before that format does.
   const whileEntering = formats.map((row, r) =>
     row.map((format, c) => {
       const cell = before[r]?.[c];
-      return format === '@' && typeof cell === 'string' && cell.startsWith('=') ? 'General' : format;
+      const isText = typeof cell === 'string' && !cell.startsWith('=');
+      return format === '@' && !isText ? 'General' : format;
     }),
   );
   const same = (a: string[][], b: string[][]) => differingCells(a, b).length === 0;

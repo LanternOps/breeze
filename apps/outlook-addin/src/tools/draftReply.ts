@@ -27,24 +27,31 @@ import { requireString } from './helpers';
 /** Body length cap mirrors the server registry inputSchema (1..100000). */
 const MAX_BODY = 100_000;
 
-/**
- * Text → HTML that reads the same: a blank line starts a paragraph, a single
- * line break stays one, spaces that HTML would swallow are kept. Not
- * renderMarkdown: that one reads tags and Markdown in the text.
- */
-export function textToHtml(text: string): string {
+/** The text with nothing in it that HTML would obey, and without the spaces that it would swallow. */
+function escapeText(text: string): string {
   return text
-    .replace(/\r\n?/g, '\n')
     .replace(/&/g, '&amp;')
     .replace(/</g, '&lt;')
     .replace(/>/g, '&gt;')
     .replace(/"/g, '&quot;')
-    .replace(/[ \t]+$/gm, '')
     .replace(/\t/g, '    ')
-    .replace(/^ +| {2,}/gm, (spaces) => '&nbsp;'.repeat(spaces.length))
+    .replace(/^ +| +$| {2,}/gm, (spaces) => '&nbsp;'.repeat(spaces.length));
+}
+
+/**
+ * Text → HTML that reads the same: a blank line starts a paragraph, a single
+ * line break stays one. Not renderMarkdown: that one reads tags and Markdown in
+ * the text. `inline`: a text without a blank line gets no paragraph of its own,
+ * so that it can go into the middle of a sentence.
+ */
+export function textToHtml(text: string, inline = false): string {
+  const lines = text.replace(/\r\n?/g, '\n').replace(/^\n+|\n+$/g, '');
+  if (inline && !/\n[ \t]*\n/.test(lines)) return escapeText(lines).replace(/\n/g, '<br>');
+  return lines
+    .replace(/[ \t]+$/gm, '')
     .split(/\n{2,}/)
     .filter((paragraph) => paragraph.trim() !== '')
-    .map((paragraph) => `<p>${paragraph.trim().replace(/\n/g, '<br>')}</p>`)
+    .map((paragraph) => `<p>${escapeText(paragraph).replace(/\n/g, '<br>')}</p>`)
     .join('');
 }
 
@@ -56,14 +63,16 @@ export async function draftReply(input: Record<string, unknown>): Promise<unknow
   const replyAll = input.replyAll === true;
   const item = getMailboxItem();
 
-  const html = textToHtml(body);
-
   if (isDraft(item)) {
     const replaceDraft = input.replaceDraft === true;
-    await writeDraft(item, replaceDraft ? 'replace' : 'insert', { text: body, html });
+    await writeDraft(item, replaceDraft ? 'replace' : 'insert', {
+      text: body,
+      html: textToHtml(body, !replaceDraft),
+    });
     return { mode: 'compose', replyAll: false, replacedDraft: replaceDraft };
   }
 
+  const html = textToHtml(body);
   // Read mode: stage a reply form (all-vs-single per replyAll).
   if (replyAll && typeof item.displayReplyAllForm === 'function') {
     item.displayReplyAllForm({ htmlBody: html });

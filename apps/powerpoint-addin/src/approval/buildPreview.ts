@@ -82,7 +82,8 @@ function describeFormat(raw: unknown): string {
   if (typeof format.underline === 'boolean') parts.push(format.underline ? 'underlined' : 'not underlined');
   if (typeof format.fontColor === 'string') parts.push(`font color ${format.fontColor}`);
   if (typeof format.fontSize === 'number') parts.push(`font size ${format.fontSize}`);
-  return parts.join(', ') || 'nothing that can be applied';
+  if (parts.length === 0) throw new ToolInputError('format contained nothing that can be applied');
+  return parts.join(', ');
 }
 
 export async function buildPptPreview(

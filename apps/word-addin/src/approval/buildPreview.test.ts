@@ -26,6 +26,16 @@ describe('buildWordPreview', () => {
     expect((preview as { before?: string }).before).toBeUndefined();
   });
 
+  it('insert_text with Replace over a selected picture says that it goes', async () => {
+    getOfficeMock().pictureSelected = true;
+    const preview = await buildWordPreview('insert_text', { text: 'x', location: 'Replace' });
+    expect(preview.target).toBe('Replaces the selected picture or object');
+  });
+
+  it('formatting that the tool would refuse gets no card', async () => {
+    await expect(buildWordPreview('format_text', { format: { sparkle: 1 } })).rejects.toThrow(/format/);
+  });
+
   it.each([
     ['Start', 'At the start of the selection'],
     ['End', 'At the end of the selection'],

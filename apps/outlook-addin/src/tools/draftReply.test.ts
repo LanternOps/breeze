@@ -58,6 +58,16 @@ describe('draft_reply — mode-dependent (mutating)', () => {
     expect(mock.composeSetBodies).toEqual([]);
   });
 
+  it('compose mode puts a text without paragraphs into the sentence, not into a paragraph of its own', async () => {
+    const mock = getOfficeMock();
+    const item = mock.setItem({ body: 'We meet on Monday.' }, 'compose');
+    selectInDraft(item, 11, 17);
+    await draftReply({ body: 'Tuesday <10:00> ' });
+    expect(mock.composeInserted).toEqual(['Tuesday &lt;10:00&gt;&nbsp;']);
+    await draftReply({ body: 'one\ntwo' });
+    expect(mock.composeInserted[1]).toBe('one<br>two');
+  });
+
   it('compose mode replaces the draft only when a rewrite was asked for', async () => {
     const mock = getOfficeMock();
     const item = mock.setItem({ body: 'my own two paragraphs' }, 'compose');

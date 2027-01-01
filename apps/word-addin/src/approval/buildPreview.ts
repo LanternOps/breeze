@@ -29,12 +29,12 @@ const WHERE: Record<InsertLocationName, string> = {
 };
 
 /** The selected text as the card can show it (Word ends a paragraph with \r). */
-async function readSelectedText(): Promise<string> {
+async function readSelected(): Promise<{ text: string; isEmpty: boolean }> {
   return Word.run(async (context) => {
     const selection = context.document.getSelection();
-    selection.load('text');
+    selection.load(['text', 'isEmpty']);
     await context.sync();
-    return selection.text.replace(/\r\n?|\v/g, '\n');
+    return { text: selection.text.replace(/\r\n?|\v/g, '\n'), isEmpty: selection.isEmpty };
   });
 }
 
@@ -59,7 +59,8 @@ function describeFormat(raw: unknown): string {
   if (typeof format.underline === 'boolean') parts.push(format.underline ? 'underlined' : 'not underlined');
   if (typeof format.fontColor === 'string') parts.push(`font color ${format.fontColor}`);
   if (typeof format.fontSize === 'number') parts.push(`font size ${format.fontSize}`);
-  return parts.join(', ') || 'nothing that can be applied';
+  if (parts.length === 0) throw new ToolInputError('format contained nothing that can be applied');
+  return parts.join(', ');
 }
 
 export async function buildWordPreview(
@@ -74,12 +75,17 @@ export async function buildWordPreview(
         throw new ToolInputError(`location must be one of ${INSERT_LOCATIONS.join(', ')} (got "${location}")`);
       // The check first: a selection that moves while its text is read is refused.
       const targetCheck = await captureSelectionCheck();
-      const replaced = location === 'Replace' ? await readSelectedText() : '';
+      const goes = location === 'Replace' ? await readSelected() : { text: '', isEmpty: true };
+      const target = goes.text
+        ? 'Replaces the selected text'
+        : goes.isEmpty
+          ? WHERE[location]
+          : 'Replaces the selected picture or object'; // selected, but no text in it
       return {
         kind: 'text',
         toolName,
-        target: replaced === '' ? WHERE[location] : 'Replaces the selected text',
-        ...(replaced === '' ? {} : { before: replaced }),
+        target,
+        ...(goes.text ? { before: goes.text } : {}),
         after: text,
         targetCheck,
       };

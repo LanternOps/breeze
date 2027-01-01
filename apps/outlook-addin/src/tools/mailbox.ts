@@ -106,15 +106,16 @@ export function isDraft(item: MailboxItem): boolean {
 }
 
 /**
- * The text selected in the body of the draft; '' when there is only a cursor
- * (or the selection is in the subject), null when the host cannot tell.
+ * The text selected in the body of the draft; '' when there is only a cursor.
+ * null when that is unknown: the host cannot tell, or the person is in the
+ * subject line, and the body may still have a selection of its own.
  */
 export function readSelectedDraftText(item: MailboxItem): Promise<string | null> {
   return new Promise((resolve) => {
     if (typeof item.getSelectedDataAsync !== 'function') return resolve(null);
     item.getSelectedDataAsync(textCoercionType(), (result) => {
       if (result.status !== 'succeeded') return resolve(null);
-      resolve(result.value?.sourceProperty === 'subject' ? '' : (result.value?.data ?? ''));
+      resolve(result.value?.sourceProperty === 'subject' ? null : (result.value?.data ?? ''));
     });
   });
 }

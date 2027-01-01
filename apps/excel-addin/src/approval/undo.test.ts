@@ -80,6 +80,36 @@ describe('Undo in Excel', () => {
     expect(sheet().formatAt('A1')).toMatchObject({ numberFormat: '@' });
   });
 
+  it('a number in a cell formatted as text stays a number', async () => {
+    sheet().setValues('A1', [[5]]);
+    sheet().mergeFormat({ startRow: 0, startCol: 0, rows: 1, cols: 1 }, { numberFormat: '@' });
+    const { store } = makeStore();
+    const id = await write(store, 'write_range', { address: 'A1', cells: [['x']] });
+    await store.revertChange(id);
+    expect(cells('A1')).toEqual([[5]]);
+    expect(sheet().formatAt('A1')).toMatchObject({ numberFormat: '@' });
+  });
+
+  it('leaves the cells that a formula fills from above empty, so that it can fill them again', async () => {
+    sheet().setFormula('A1', '=UNIQUE(C1:C9)', 'a');
+    sheet().setValues('A2', [['b'], ['c']]);
+    sheet().spilledFrom = new Map([['0,0', '0,0'], ['1,0', '0,0'], ['2,0', '0,0']]);
+    const { store } = makeStore();
+    const id = await write(store, 'write_range', { address: 'A1:A3', cells: [[1], [2], [3]] });
+    expect(cells('A1:A3')).toEqual([[1], [2], [3]]);
+    await store.revertChange(id);
+    expect(await entered('A1:A3')).toEqual([['=UNIQUE(C1:C9)'], [''], ['']]);
+  });
+
+  it('works in an Excel that knows no spilled formulas', async () => {
+    getOfficeMock().supportedApiSets.delete('1.12');
+    sheet().setValues('A1', [['a']]);
+    const { store } = makeStore();
+    const id = await write(store, 'write_range', { address: 'A1', cells: [['x']] });
+    await store.revertChange(id);
+    expect(cells('A1')).toEqual([['a']]);
+  });
+
   it('takes back the date format that the write gave the cell, and keeps a format the person chose', async () => {
     sheet().setValues('A1', [[5, 6]]);
     const { store } = makeStore();

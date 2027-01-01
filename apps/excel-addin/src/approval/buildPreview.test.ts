@@ -121,9 +121,14 @@ describe('buildWritePreview', () => {
     expect(description).not.toMatch(/fontColor|fillColor|fontSize|numberFormat|wrapText|conditionalFormat/);
   });
 
-  it('format_range does not promise a field that the tool ignores', async () => {
-    const preview = await buildWritePreview('format_range', { address: 'A1', format: { bold: 'yes', sparkle: 1 } });
-    expect((preview as { description: string }).description).toContain('nothing that can be applied');
+  it('a change that the tool would refuse gets no card', async () => {
+    const refused: Array<[string, Record<string, unknown>]> = [
+      ['format_range', { address: 'A1', format: { bold: 'yes', sparkle: 1 } }],
+      ['write_range', { address: 'A1:C3', cells: [[1, 2], [3, 4]] }],
+      ['insert_formula', { address: 'A1', formula: 'SUM(A1)' }],
+      ['clear_range', { address: 'A1', what: 'everything' }],
+    ];
+    for (const [tool, input] of refused) await expect(buildWritePreview(tool, input), tool).rejects.toThrow();
   });
 
   it('clear_range shows the contents that go', async () => {
@@ -134,6 +139,7 @@ describe('buildWritePreview', () => {
     expect(contents).toMatchObject({ kind: 'text', target: 'Sheet1!B2:C9' });
     expect((contents as { before: string }).before).toBe('Row 2: Total | 5\nRow 3:  | =C2*2\nRows 4–9: (empty)');
     expect((contents as { after: string }).after).toMatch(/formatting stays/);
+    expect((contents as { after: string }).after).toMatch(/1 formula is removed/);
     const all = await buildWritePreview('clear_range', { address: 'B2:C9', what: 'all' });
     expect((all as { after: string }).after).toMatch(/without formatting/);
   });
@@ -177,7 +183,8 @@ describe('buildWritePreview', () => {
     expect(desc).toContain('A1:F500');
     expect(desc).toContain('Region');
     expect(desc).toContain('Revenue');
-    expect(desc).toContain('Units');
+    expect(desc).toContain('sum of Revenue, sum of Units');
+    expect(desc).not.toMatch(/rows=|values=/);
   });
 
   it('summarizes create_chart with type, source, and title', async () => {
