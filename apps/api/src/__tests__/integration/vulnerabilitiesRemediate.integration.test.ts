@@ -307,7 +307,7 @@ async function seedOneCveOnTwoProducts() {
       .insert(patches)
       .values({
         source: 'third_party',
-        externalId: uniq(`Acme.${key}`),
+        externalId: `winget:${uniq(`Acme.${key}`)}`,
         title: name,
         packageId: `Acme.${key}`,
         version: '2.0',
@@ -317,7 +317,14 @@ async function seedOneCveOnTwoProducts() {
       .returning({ id: patches.id });
     patchIds[key] = patch!.id;
     await getTestDb().insert(devicePatches)
-      .values({ deviceId, orgId: env.organization.id, patchId: patch!.id, status: 'pending' });
+      .values({
+        deviceId,
+        orgId: env.organization.id,
+        patchId: patch!.id,
+        status: 'pending',
+        reportedPackageId: `Acme.${key}`,
+        availableVersion: '2.0',
+      });
     await getTestDb().insert(patchApprovals)
       .values({ partnerId: env.partner.id, patchId: patch!.id, status: 'approved' });
 
