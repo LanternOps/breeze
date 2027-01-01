@@ -5,6 +5,8 @@ import { showToast } from '../../shared/Toast';
 import { applyAssignments } from '../appliesTo/appliesToApi';
 import type { ApplyPayload } from '../appliesTo/appliesToDraft';
 import type { EnsurePolicyResult } from '../featureTabs/policyCreateContext';
+import type { AllowlistQuestion } from '../../software/useAllowlistConfirm';
+import { readAddedImpact, readDirectImpact, readPolicySoftwareLink } from '../../software/allowlistReach';
 import { changePolicyStatus } from './policyStatusApi';
 
 type Options = {
@@ -16,6 +18,8 @@ type Options = {
   onAppliedOnly: (policyId: string) => void;
   /** Don't apply yet: the policy exists, inactive and applied nowhere. */
   onLeftInactive: (policyId: string, created: boolean) => void;
+  /** #3381: asks before a default-deny software allowlist reaches devices. */
+  confirmAllowlist: (question: AllowlistQuestion) => Promise<boolean>;
 };
 
 const errorText = (err: unknown): string =>
@@ -29,7 +33,7 @@ const errorText = (err: unknown): string =>
  * activates the policy. Each call resolves to an error message, '' when the
  * login redirect handles it, or null on success.
  */
-export function usePolicyActivation({ ensurePolicy, onActivated, onAppliedOnly, onLeftInactive }: Options) {
+export function usePolicyActivation({ ensurePolicy, onActivated, onAppliedOnly, onLeftInactive, confirmAllowlist }: Options) {
   // The change last applied, per policy. When the targets were applied but the
   // activation was refused, a retry of the same change only activates: sending
   // the same targets again would be refused as already assigned.
@@ -41,6 +45,13 @@ export function usePolicyActivation({ ensurePolicy, onActivated, onAppliedOnly, 
       const policyId = ensured.id;
       const change = JSON.stringify(payload);
       const alreadyApplied = applied.current?.policyId === policyId && applied.current.change === change;
+      // After the create, so a policy that inherits its parent's allowlist is seen too.
+      const go = await confirmAllowlist({
+        softwarePolicyId: await readPolicySoftwareLink(policyId),
+        readImpact: () => (alreadyApplied ? readDirectImpact(policyId) : readAddedImpact(policyId, payload)),
+        confirmLabel: i18n.t('policies:configurationPolicies.policyStateActions.activateAction'),
+      });
+      if (!go) return '';
       try {
         if (!alreadyApplied) {
           await applyAssignments(policyId, payload, { silentSuccess: true, toastConflict: true });
@@ -66,7 +77,7 @@ export function usePolicyActivation({ ensurePolicy, onActivated, onAppliedOnly, 
       onActivated(policyId);
       return null;
     },
-    [ensurePolicy, onActivated, onAppliedOnly],
+    [ensurePolicy, onActivated, onAppliedOnly, confirmAllowlist],
   );
 
   const onDontApply = useCallback(async (): Promise<string | null> => {
