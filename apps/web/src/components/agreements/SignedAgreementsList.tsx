@@ -17,7 +17,7 @@ import { formatDate } from '../billing/invoiceTypes';
 import { OrgName } from '../scripts/ScriptScope';
 import { Dialog } from '../shared/Dialog';
 import { EntityLink } from '../shared/EntityLink';
-import { SearchBox } from '../shared/filter/SearchBox';
+import { FilterBar } from '../shared/filter';
 import { ObjectList, type ListColumn, type ListQueryState, type ObjectAction } from '../shared/list';
 import { EmptyState, loadErrorFromStatus, MissingValue } from '../shared/states';
 import { showToast } from '../shared/Toast';
@@ -291,9 +291,7 @@ export default function SignedAgreementsList({ unlinkedOnly, lockedOrgId, locked
         rowSelection={false}
         actions={actions}
         toolbar={(bar) => (
-          <div className="flex min-w-0 grow basis-64 items-center rounded-lg max-sm:flex-col max-sm:items-stretch sm:max-w-md border bg-background px-2 py-1.5 focus-within:ring-2 focus-within:ring-ring">
-            <SearchBox value={bar.search} onChange={bar.setSearch} scope={t('agreements.signedPage.search')} wait={false} testId="contract-documents-filter-search" />
-          </div>
+          <FilterBar state={bar} fields={[]} search={{ scope: t('agreements.signedPage.search'), wait: false }} testId="contract-documents-filter" />
         )}
         states={{
           empty: (

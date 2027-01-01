@@ -14,7 +14,7 @@ import { useWholeList } from "@/hooks/useWholeList";
 import { OrgName } from "../scripts/ScriptScope";
 import { useDiscardGuard } from "../settings/useDiscardGuard";
 import { CHIP_TONE } from "../shared/chipTones";
-import { SearchBox } from "../shared/filter/SearchBox";
+import { FilterBar } from "../shared/filter";
 import { ObjectList, type ListColumn, type ListQueryState, type ObjectAction } from "../shared/list";
 import { EmptyState, MissingValue, readBody } from "../shared/states";
 import { showToast } from "../shared/Toast";
@@ -247,9 +247,7 @@ export default function OrgsTab({ onOpenPolicy }: OrgsTabProps) {
         rowSelection={false}
         actions={actions}
         toolbar={(bar) => (
-          <div className="flex min-w-0 grow basis-64 items-center rounded-lg max-sm:flex-col max-sm:items-stretch sm:max-w-md border bg-background px-2 py-1.5 focus-within:ring-2 focus-within:ring-ring">
-            <SearchBox value={bar.search} onChange={bar.setSearch} scope={t("orgsTab.search")} wait={false} testId="ai-office-orgs-filter-search" />
-          </div>
+          <FilterBar state={bar} fields={[]} search={{ scope: t("orgsTab.search"), wait: false }} testId="ai-office-orgs-filter" />
         )}
         states={{
           empty: (
