@@ -90,6 +90,7 @@ export function ChatPane({
   const [changesOpen, setChangesOpen] = useState(false);
   const historyButton = useRef<HTMLButtonElement>(null);
   const changesButton = useRef<HTMLButtonElement>(null);
+  const threadArea = useRef<HTMLDivElement>(null);
   const noun = host.documentNoun ?? 'document';
 
   const state = useSyncExternalStore(
@@ -184,6 +185,7 @@ export function ChatPane({
         )}
         <ChatThread
           key={state.threadKey}
+          areaRef={threadArea}
           state={state}
           approvals={approvals}
           onApply={(id) => void controller.approvals.apply(id)}
@@ -194,8 +196,14 @@ export function ChatPane({
         />
         <PaneMessages
           state={state}
-          onDismiss={() => controller.dismissBanner()}
-          onAskAgain={() => void controller.askAgain()}
+          onDismiss={() => {
+            threadArea.current?.focus({ preventScroll: true });
+            controller.dismissBanner();
+          }}
+          onAskAgain={() => {
+            threadArea.current?.focus({ preventScroll: true });
+            void controller.askAgain();
+          }}
         />
         <Composer
           draft={state.draft}

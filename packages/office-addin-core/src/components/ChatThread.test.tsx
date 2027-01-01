@@ -1,3 +1,4 @@
+import { createRef } from 'react';
 import { describe, it, expect, afterEach, vi } from 'vitest';
 import { render, cleanup, fireEvent, screen } from '@testing-library/react';
 import { ChatThread } from './ChatThread';
@@ -34,6 +35,7 @@ function thread(state: ChatState, approvals = NO_APPROVALS, onRetry: (id: number
       onApply={() => {}}
       onReject={() => {}}
       onRetry={onRetry}
+      areaRef={createRef<HTMLDivElement>()}
       documentNoun="email"
       contextLabels={[{ value: 'selection', label: 'This email' }]}
     />

@@ -80,6 +80,20 @@ describe('ChatPane — messages stand above the text field', () => {
     expect(screen.queryByTestId('chat-banner')).toBeNull();
   });
 
+  it('keeps the focus in the chat when the pressed button goes away', () => {
+    const controller = mounted();
+    vi.spyOn(controller, 'askAgain').mockResolvedValue();
+    act(() => controller.handleEvent({ type: 'session_error', message: 'No budget left.' }));
+    screen.getByLabelText('Dismiss').focus();
+    fireEvent.click(screen.getByLabelText('Dismiss'));
+    expect(document.activeElement).toBe(screen.getByTestId('chat-scroll'));
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    act(() => (controller as any).update({ busy: true, waiting: 'unsure' }));
+    screen.getByTestId('ask-again').focus();
+    fireEvent.click(screen.getByTestId('ask-again'));
+    expect(document.activeElement).toBe(screen.getByTestId('chat-scroll'));
+  });
+
   it('offers "Ask again" only while it is unsure', () => {
     const controller = mounted();
     const askAgain = vi.spyOn(controller, 'askAgain').mockResolvedValue();

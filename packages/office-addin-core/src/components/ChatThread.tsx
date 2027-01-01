@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useRef, useState, type RefObject } from 'react';
 import type { ChatState, ThreadMessage } from '../chat/chatController';
 import type { PendingApproval } from '../approval/approvalStore';
 import type { WorkbookContextKind } from '../api/types';
@@ -103,6 +103,7 @@ export function ChatThread({
   onRetry,
   documentNoun,
   contextLabels,
+  areaRef,
 }: {
   state: ChatState;
   approvals: readonly PendingApproval[];
@@ -114,8 +115,9 @@ export function ChatThread({
   documentNoun: string;
   /** The names of the choices in the context picker, for the line under a question. */
   contextLabels: ContextLabels;
+  /** The scroll area. It takes the focus when a pressed button goes away. */
+  areaRef: RefObject<HTMLDivElement | null>;
 }) {
-  const areaRef = useRef<HTMLDivElement>(null);
   const contentRef = useRef<HTMLDivElement>(null);
   const cardRefs = useRef(new Map<string, HTMLDivElement>());
   const following = useRef(true);
@@ -127,7 +129,7 @@ export function ChatThread({
     if (!area) return;
     following.current = area.scrollHeight - area.scrollTop - area.clientHeight <= AT_END_PX;
     setAtEnd(following.current);
-  }, []);
+  }, [areaRef]);
 
   const goToEnd = useCallback(() => {
     const area = areaRef.current;
@@ -135,7 +137,7 @@ export function ChatThread({
     area.scrollTop = area.scrollHeight;
     following.current = true;
     setAtEnd(true);
-  }, []);
+  }, [areaRef]);
 
   // Before paint, so that the page does not jump. A new card and the person's
   // own new question count more than where the person had scrolled to.
@@ -151,7 +153,7 @@ export function ChatThread({
       area.scrollTop = Math.min(card.offsetTop - 8, area.scrollHeight - area.clientHeight);
       measure();
     } else if (asked || following.current) goToEnd();
-  }, [state.thread, state.streamingText, state.busy, approvals, goToEnd, measure]);
+  }, [state.thread, state.streamingText, state.busy, approvals, areaRef, goToEnd, measure]);
 
   // The room changes without a scroll: a message opens above the text field,
   // the person makes the pane narrower.
@@ -164,7 +166,7 @@ export function ChatThread({
     observer.observe(areaRef.current);
     observer.observe(contentRef.current);
     return () => observer.disconnect();
-  }, [goToEnd, measure]);
+  }, [areaRef, goToEnd, measure]);
 
   /** For a button that goes away with its press: the focus stays in the chat. */
   const keepFocus = () => areaRef.current?.focus({ preventScroll: true });
