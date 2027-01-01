@@ -150,6 +150,10 @@ export function useListData<Row, Q>({
   const [refreshing, setRefreshing] = useState(false);
   // Presses of the Retry above old rows: each is one more quiet re-read.
   const [rereads, setRereads] = useState(0);
+  // The change (`refreshToken`) that the newest read was started with or after. One that
+  // comes while a page is on its way is owed a read, which follows once that page is there.
+  const readChange = useRef(refreshToken);
+  const [pagesRead, setPagesRead] = useState(0);
   const totalCache = useRef<{ key: string; total: number; at: number } | null>(null);
   const sourceRef = useRef(source);
   sourceRef.current = source;
@@ -179,6 +183,7 @@ export function useListData<Row, Q>({
     const reuse = cached !== null && cached.key === totalKey && Date.now() - cached.at < TOTAL_REUSE_MS;
     const query = current.toServerQuery({ ...settled, includeTotal: !reuse });
     const controller = new AbortController();
+    readChange.current = refreshToken;
     setLoading(true);
     setFailure(null);
     current.load(query, controller.signal).then(
@@ -191,6 +196,7 @@ export function useListData<Row, Q>({
         setFailure(null);
         setRefreshFailed(false);
         setLoading(false);
+        setPagesRead((n) => n + 1);
       },
       (err: unknown) => {
         if (controller.signal.aborted || isAbort(err)) return;
@@ -202,17 +208,21 @@ export function useListData<Row, Q>({
     return () => controller.abort();
     // `settled` and `source` are left out on purpose: `queryKey` covers the part of
     // `settled` the server sees, and the source object may be rebuilt every render.
+    // `refreshToken` is only noted here; a change of it is the quiet re-read's.
   }, [enabled, queryKey, totalKey, dataKey, reloadToken]);
 
-  // The quiet re-read. Its request ends when the query changes: that load wins.
-  const quietKey = `${refreshToken}/${rereads}`;
-  const quietToken = useRef(quietKey);
+  // The quiet re-read. Its request ends when the query changes: that load wins. It runs after
+  // the effect above, so a load that starts in the same commit has the change already.
+  const readPress = useRef(rereads);
   const quietReady = result !== null && result.dataKey === dataKey && !loading && error === null;
   useEffect(() => {
-    if (quietToken.current === quietKey) return undefined;
-    quietToken.current = quietKey;
+    // A press during a load is answered by that load; a change is not, so it stays owed.
+    const pressed = readPress.current !== rereads;
+    readPress.current = rereads;
+    if (!pressed && readChange.current === refreshToken) return undefined;
     const current = sourceRef.current;
     if (!enabled || !quietReady || current.kind !== 'server') return undefined;
+    readChange.current = refreshToken;
     const query = current.toServerQuery({ ...settled, includeTotal: true });
     const controller = new AbortController();
     setRefreshing(true);
@@ -240,7 +250,8 @@ export function useListData<Row, Q>({
       setRefreshing(false);
     };
     // `quietReady` and `settled` are read at the time of the change only.
-  }, [quietKey, enabled, queryKey, totalKey, dataKey, reloadToken]);
+    // `pagesRead` counts the loads that ended well: after an error the change waits for Retry.
+  }, [refreshToken, rereads, pagesRead, enabled, queryKey, totalKey, dataKey, reloadToken]);
 
   const matches = source.kind === 'static' ? source.matches : undefined;
   const allRows = source.kind === 'static' ? source.rows : null;

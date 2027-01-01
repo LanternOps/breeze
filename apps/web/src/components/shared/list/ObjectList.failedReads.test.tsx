@@ -176,3 +176,135 @@ describe('a page that could not be read', () => {
     expect(screen.queryByTestId('pears-pager-prev')).toBeNull();
   });
 });
+
+describe('a change while a page is being read', () => {
+  it.each([['', false], [' (StrictMode)', true]])('reads the list once more, quietly, when that page has arrived%s', async (_name, strict) => {
+    const { source, calls } = serverSource();
+    const { change } = renderList({ source, refreshToken: 0 }, strict);
+    const first = calls.length;
+    await answer(calls[first - 1]!, { rows: pears(50), total: 120 });
+    fireEvent.click(screen.getByTestId('pears-pager-page-2'));
+    change({ refreshToken: 1 });
+    change({ refreshToken: 2 });
+    // The page on its way is not asked for twice.
+    expect(calls).toHaveLength(first + 1);
+    await answer(calls[first]!, { rows: pears(50, 50), total: null });
+    expect(calls).toHaveLength(first + 2);
+    expect(calls[first + 1]!.query.page).toBe(2);
+    expect(table()).not.toHaveAttribute('aria-busy');
+    expect(within(table()).getByText('Pear 50')).toBeInTheDocument();
+
+    await answer(calls[first + 1]!, { rows: [{ id: 'p50', name: 'Renamed' }], total: 101 });
+    expect(within(table()).getByText('Renamed')).toBeInTheDocument();
+    expect(calls).toHaveLength(first + 2);
+  });
+
+  it('also while the first page is being read', async () => {
+    const { source, calls } = serverSource();
+    const { change } = renderList({ source, refreshToken: 0 });
+    change({ refreshToken: 1 });
+    expect(calls).toHaveLength(1);
+    await answer(calls[0]!, { rows: pears(2), total: 2 });
+    expect(calls).toHaveLength(2);
+  });
+
+  it('a page asked for after the change has it: no further read', async () => {
+    const { source, calls } = serverSource();
+    const { change } = renderList({ source, refreshToken: 0 });
+    await answer(calls[0]!, { rows: pears(50), total: 120 });
+    fireEvent.click(screen.getByTestId('pears-pager-page-2'));
+    change({ refreshToken: 1 });
+    fireEvent.click(screen.getByTestId('pears-pager-page-3'));
+    expect(calls).toHaveLength(3);
+    await answer(calls[2]!, { rows: pears(20, 100), total: null });
+    expect(calls).toHaveLength(3);
+  });
+
+  it('a change that comes with another set of rows sends one request', async () => {
+    const { source, calls } = serverSource();
+    const { change } = renderList({ source, refreshToken: 0, sourceKey: 'a' });
+    await answer(calls[0]!, { rows: pears(2), total: 2 });
+    change({ refreshToken: 1, sourceKey: 'b' });
+    expect(calls).toHaveLength(2);
+    await answer(calls[1]!, { rows: pears(3), total: 3 });
+    expect(calls).toHaveLength(2);
+    expect(within(table()).getByText('Pear 2')).toBeInTheDocument();
+  });
+
+  it('a change that comes with another query of the same rows sends one request', async () => {
+    const { source, calls } = serverSource();
+    const { change } = renderList({ source, refreshToken: 0 });
+    await answer(calls[0]!, { rows: pears(2), total: 2 });
+    change({ refreshToken: 1, source: { ...source, toServerQuery: (s: ListQueryState) => ({ ...s, search: 'x' }) } });
+    expect(calls).toHaveLength(2);
+    await answer(calls[1]!, { rows: pears(3), total: 3 });
+    expect(calls).toHaveLength(2);
+  });
+
+  it('when the page fails, Retry has the change; no read follows it, nor a failed one', async () => {
+    const { source, calls } = serverSource();
+    const { change } = renderList({ source, refreshToken: 0 });
+    await answer(calls[0]!, { rows: pears(50), total: 120 });
+    fireEvent.click(screen.getByTestId('pears-pager-page-2'));
+    change({ refreshToken: 1 });
+    await fail(calls[1]!);
+    expect(calls).toHaveLength(2);
+    // A change while the error stands waits for Retry as well.
+    change({ refreshToken: 2 });
+    expect(calls).toHaveLength(2);
+    fireEvent.click(screen.getByTestId('pears-state-retry'));
+    await fail(calls[2]!);
+    expect(calls).toHaveLength(3);
+    fireEvent.click(screen.getByTestId('pears-state-retry'));
+    await answer(calls[3]!, { rows: pears(50, 50), total: 120 });
+    expect(calls).toHaveLength(4);
+  });
+
+  it('a re-read that fails is said, and is not sent again by itself', async () => {
+    const { source, calls } = serverSource();
+    const { change } = renderList({ source, refreshToken: 0 });
+    change({ refreshToken: 1 });
+    await answer(calls[0]!, { rows: pears(2), total: 2 });
+    await fail(calls[1]!);
+    expect(stale()).toBeInTheDocument();
+    change({ refreshToken: 1 });
+    expect(calls).toHaveLength(2);
+  });
+
+  it('nothing is read after a session that ended', async () => {
+    const { source, calls } = serverSource();
+    const { change } = renderList({ source, refreshToken: 0 });
+    await answer(calls[0]!, { rows: pears(50), total: 120 });
+    fireEvent.click(screen.getByTestId('pears-pager-page-2'));
+    change({ refreshToken: 1 });
+    await fail(calls[1]!, new AuthSessionExpiredError());
+    expect(calls).toHaveLength(2);
+  });
+
+  it('Retry above old rows pressed during a page turn is that page turn: one request', async () => {
+    const { source, calls } = serverSource();
+    const { change } = renderList({ source, refreshToken: 0 });
+    await answer(calls[0]!, { rows: pears(50), total: 120 });
+    change({ refreshToken: 1 });
+    await fail(calls[1]!);
+    fireEvent.click(screen.getByTestId('pears-pager-page-2'));
+    fireEvent.click(screen.getByTestId('pears-stale-retry'));
+    await answer(calls[2]!, { rows: pears(50, 50), total: null });
+    expect(calls).toHaveLength(3);
+    expect(stale()).toBeNull();
+  });
+
+  it('two lists on one page each read for their own change', async () => {
+    const a = serverSource();
+    const b = serverSource();
+    const one = (id: string, source: Props['source'], refreshToken: number) => (
+      <ObjectList listId={id} hashPrefix={id} label={id} object="pears" columns={COLUMNS} defaultColumns={['name']} source={source}
+        getRowId={(row: Pear) => row.id} testId={id} refreshToken={refreshToken} />
+    );
+    const view = render(<>{one('a', a.source, 0)}{one('b', b.source, 0)}</>);
+    view.rerender(<>{one('a', a.source, 1)}{one('b', b.source, 0)}</>);
+    await answer(a.calls[0]!, { rows: pears(2), total: 2 });
+    await answer(b.calls[0]!, { rows: pears(2), total: 2 });
+    expect([a.calls.length, b.calls.length]).toEqual([2, 1]);
+  });
+});
