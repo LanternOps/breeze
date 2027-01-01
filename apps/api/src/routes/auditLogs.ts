@@ -5,7 +5,7 @@ import { and, desc, eq, gte, lte, ilike, inArray, ne, not, or, sql, SQL } from '
 import { db, withDbTransaction } from '../db';
 import { lockTimeoutWasChanged, tightenStatementTimeout } from '../db/lockTimeout';
 import { dateFromSqlValue } from '../services/portal/sqlTimestamp';
-import { auditLogs as auditLogsTable, users, devices } from '../db/schema';
+import { auditLogs as auditLogsTable, users, devices, organizations } from '../db/schema';
 import { authMiddleware, requireMfa, requirePermission } from '../middleware/auth';
 import { writeRouteAudit } from '../services/auditEvents';
 import { AUDIT_CORRECTION_ACTION, correctsOf, loadCorrections, type AuditCorrection } from '../services/auditCorrections';
@@ -88,8 +88,10 @@ const auditExportColumns = [
   'ipAddress',
   'userAgent',
   'details',
-  // Last on purpose; see normalizeExportColumns.
-  'correction'
+  // After the others on purpose, in this order; see normalizeExportColumns.
+  'correction',
+  'orgId',
+  'orgName'
 ] as const;
 
 type AuditExportColumn = typeof auditExportColumns[number];
@@ -277,6 +279,7 @@ function flattenEntry(row: DbRow) {
   const details = redactedDetails(log);
   return {
     id: log.id,
+    orgId: log.orgId ?? null,
     timestamp: log.timestamp.toISOString(),
     action: log.action,
     resource: log.resourceName ?? log.resourceType,
@@ -308,6 +311,8 @@ function toFullEntry(row: DbRow, includeDetails = true) {
   const actorName = resolveActorName(row, details);
   const entry: Record<string, unknown> = {
     id: log.id,
+    // Null on an entry of the whole partner.
+    orgId: log.orgId ?? null,
     timestamp: log.timestamp.toISOString(),
     user: {
       id: log.actorId,
@@ -730,16 +735,36 @@ function countWithCorrected<K extends string>(name: K, rows: DbRow[], correction
 
 function normalizeExportColumns(columns: AuditExportColumn[] | undefined, includeDetails: boolean): AuditExportColumn[] {
   const requested = columns === undefined ? [...auditExportColumns] : columns;
-  const kept = requested.filter((column) => column !== 'correction' && (includeDetails || column !== 'details'));
+  const isOrganization = (column: AuditExportColumn) => column === 'orgId' || column === 'orgName';
+  const kept = requested.filter((column) => column !== 'correction' && !isOrganization(column) && (includeDetails || column !== 'details'));
   // Whoever exports what was done, or how it ended, is also told that it was
-  // corrected, even with columns of their own choice (#14783). Always last.
+  // corrected, even with columns of their own choice (#14783).
   const marked = requested.some((column) => column === 'correction' || column === 'action' || column === 'result');
-  return marked ? [...kept, 'correction'] : kept;
+  // The organization came later than all the others and stands last, so that a
+  // program that reads the file by position finds the others where they were.
+  return [...kept, ...(marked ? ['correction' as const] : []), ...auditExportColumns.filter((column) => isOrganization(column) && requested.includes(column))];
 }
 
-/** The corrections an export with these columns has to look up. */
-function exportCorrections(rows: DbRow[], columns: AuditExportColumn[]): Promise<Corrections> {
-  return columns.includes('correction') ? correctionsFor(rows) : Promise.resolve(new Map());
+/** What the lines of one export need beside their own rows. */
+type ExportLookups = { corrections: Corrections; orgNames: Map<string, string> };
+
+/** Reads only what an export with these columns shows, in the caller's own database context. */
+async function exportLookups(rows: DbRow[], columns: AuditExportColumn[]): Promise<ExportLookups> {
+  return {
+    corrections: columns.includes('correction') ? await correctionsFor(rows) : new Map(),
+    orgNames: columns.includes('orgName') ? await orgNamesFor(rows) : new Map(),
+  };
+}
+
+/** The names of the organizations of these rows. One that was deleted has none. */
+async function orgNamesFor(rows: DbRow[]): Promise<Map<string, string>> {
+  const orgIds = [...new Set(rows.map((row) => row.log.orgId).filter((id) => id !== null && id !== undefined))];
+  if (orgIds.length === 0) return new Map();
+  const found = await db
+    .select({ id: organizations.id, name: organizations.name })
+    .from(organizations)
+    .where(inArray(organizations.id, orgIds));
+  return new Map(found.map((org) => [org.id, org.name]));
 }
 
 function correctionCell(row: DbRow, corrections: Corrections): string {
@@ -747,7 +772,7 @@ function correctionCell(row: DbRow, corrections: Corrections): string {
   return corrects ? `corrects ${corrects.id}` : corrections.get(row.log.id)?.outcome ?? '';
 }
 
-function toExportRecord(row: DbRow, includeDetails: boolean, corrections: Corrections): Record<AuditExportColumn, string> {
+function toExportRecord(row: DbRow, includeDetails: boolean, { corrections, orgNames }: ExportLookups): Record<AuditExportColumn, string> {
   const log = row.log;
   const actorName = resolveActorName(row, log.details as Record<string, unknown> | null);
   return {
@@ -765,7 +790,9 @@ function toExportRecord(row: DbRow, includeDetails: boolean, corrections: Correc
     ipAddress: log.ipAddress ?? '',
     userAgent: log.userAgent ?? '',
     details: includeDetails ? JSON.stringify(redactedDetails(log) ?? {}) : '',
-    correction: correctionCell(row, corrections)
+    correction: correctionCell(row, corrections),
+    orgId: log.orgId ?? '',
+    orgName: (log.orgId && orgNames.get(log.orgId)) || ''
   };
 }
 
@@ -773,22 +800,22 @@ function pickExportColumns(
   row: DbRow,
   columns: AuditExportColumn[],
   includeDetails: boolean,
-  corrections: Corrections
+  lookups: ExportLookups
 ): Record<string, string> {
-  const record = toExportRecord(row, includeDetails, corrections);
+  const record = toExportRecord(row, includeDetails, lookups);
   return Object.fromEntries(columns.map((column) => [column, record[column]]));
 }
 
 function toCsv(
   rows: DbRow[],
-  corrections: Corrections,
+  lookups: ExportLookups,
   options: { columns?: AuditExportColumn[]; includeDetails?: boolean; cutOf?: number | null } = {}
 ): string {
   const includeDetails = options.includeDetails ?? true;
   const headers = normalizeExportColumns(options.columns, includeDetails);
 
   const csvRows = rows.map((row) => {
-    const record = toExportRecord(row, includeDetails, corrections);
+    const record = toExportRecord(row, includeDetails, lookups);
     return csvRow(headers.map((header) => record[header]));
   });
 
@@ -1053,7 +1080,9 @@ auditLogRoutes.post(
 
     const { rows, matched, cut } = await queryExportRows(where);
     const exportColumns = normalizeExportColumns(body.columns, body.includeDetails);
-    const corrections = await exportCorrections(rows, exportColumns);
+    // JSON without chosen columns has whole entries, which carry the id of the organization alone.
+    const wholeEntries = body.format === 'json' && body.columns === undefined;
+    const lookups = await exportLookups(rows, wholeEntries ? ['correction'] : exportColumns);
 
     writeRouteAudit(c, {
       orgId: auth.orgId,
@@ -1073,16 +1102,16 @@ auditLogRoutes.post(
     if (body.format === 'csv') {
       c.header('Content-Type', 'text/csv');
       c.header('Content-Disposition', 'attachment; filename="audit-logs.csv"');
-      return c.body(toCsv(rows, corrections, {
+      return c.body(toCsv(rows, lookups, {
         columns: exportColumns,
         includeDetails: body.includeDetails,
         cutOf: cut ? matched : undefined
       }));
     }
 
-    const data = body.columns === undefined
-      ? rows.map((row) => withCorrection(toFullEntry(row, body.includeDetails), row, corrections))
-      : rows.map((row) => pickExportColumns(row, exportColumns, body.includeDetails, corrections));
+    const data = wholeEntries
+      ? rows.map((row) => withCorrection(toFullEntry(row, body.includeDetails), row, lookups.corrections))
+      : rows.map((row) => pickExportColumns(row, exportColumns, body.includeDetails, lookups));
 
     return c.json({ data, total: rows.length, matched, truncated: cut });
   }
@@ -1128,7 +1157,7 @@ auditLogRoutes.get(
     const exportColumns = normalizeExportColumns(parsedColumns, includeDetails);
     const where = buildListWhere(scope.orgCond, query);
     const { rows, matched, cut } = await queryExportRows(where);
-    const corrections = await exportCorrections(rows, exportColumns);
+    const lookups = await exportLookups(rows, exportColumns);
 
     // #9672: record the export in the trail that was exported. A partner
     // technician has no orgId of their own, so a pinned (accessible - checked
@@ -1160,7 +1189,7 @@ auditLogRoutes.get(
 
     c.header('Content-Type', 'text/csv');
     c.header('Content-Disposition', 'attachment; filename="audit-logs.csv"');
-    return c.body(toCsv(rows, corrections, { columns: exportColumns, includeDetails, cutOf: cut ? matched : undefined }));
+    return c.body(toCsv(rows, lookups, { columns: exportColumns, includeDetails, cutOf: cut ? matched : undefined }));
   }
 );
 
