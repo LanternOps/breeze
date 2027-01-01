@@ -250,7 +250,10 @@
         "qty": "Qtd.",
         "tax": "Imposto",
         "empty": "Ainda não há linhas. Adicione uma linha recorrente abaixo.",
-        "edit": "Editar"
+        "edit": "Editar",
+        "editNamed": "Editar: {{item}}",
+        "removeNamed": "Remover: {{item}}",
+        "listName": "Linhas do contrato"
       },
       "addLine": {
         "integrationHint": "Adicione de uma integração — ela preenche uma linha.",

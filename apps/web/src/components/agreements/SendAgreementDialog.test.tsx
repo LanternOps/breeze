@@ -1,4 +1,5 @@
 import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 const showToast = vi.hoisted(() => vi.fn());
@@ -98,6 +99,69 @@ describe('SendAgreementDialog', () => {
     api.deleteAgreementRequest.mockResolvedValue(resp({ data: { id: 'r-1' } }));
     api.sendAgreementRequest.mockResolvedValue(resp({ data: sendResult() }));
     api.getAgreementRequestDefaults.mockResolvedValue(resp({ data: { defaultExpiryDays: 30, autoReminder: null } }));
+  });
+
+  describe('a refused field gets the focus, and its reason is tied to it', () => {
+    async function pressContinue(user: ReturnType<typeof userEvent.setup>) {
+      screen.getByTestId('agreements-send-create').focus();
+      await user.keyboard('{Enter}');
+    }
+    async function open() {
+      renderDialog();
+      const select = await screen.findByTestId('agreements-send-template');
+      await waitFor(() => expect(select.querySelectorAll('option').length).toBeGreaterThan(1));
+      fireEvent.change(select, { target: { value: 't-1' } });
+      await waitFor(() => expect(screen.getByTestId('agreements-send-recipients')).toHaveValue('billing@acme.test'));
+      await waitFor(() => expect(screen.getByTestId('agreements-send-expiry')).not.toHaveValue(''));
+    }
+
+    it('the recipients', async () => {
+      const user = userEvent.setup();
+      await open();
+      const field = screen.getByTestId('agreements-send-recipients');
+      // The region is there first, so that the reason is read out when it comes.
+      const region = screen.getByTestId('agreements-send-recipients-alert');
+      expect(region).toBeEmptyDOMElement();
+      expect(region).toHaveAttribute('role', 'alert');
+      await user.clear(field);
+      await user.type(field, 'one@example.com, wrong');
+      await pressContinue(user);
+      expect(document.activeElement).toBe(field);
+      expect(field).toHaveAttribute('aria-invalid', 'true');
+      expect(field).toHaveAccessibleDescription(/wrong/);
+      expect(field).toHaveAccessibleName('Recipients');
+      expect(region).toHaveTextContent(/wrong/);
+      expect(api.createAgreementRequest).not.toHaveBeenCalled();
+      // Not read out again at each key.
+      await user.type(field, 'x');
+      expect(region).toBeEmptyDOMElement();
+      await user.clear(field);
+      await user.type(field, 'one@example.com');
+      expect(field).not.toHaveAttribute('aria-invalid');
+      expect(screen.queryByTestId('agreements-send-recipients-error')).toBeNull();
+    });
+
+    it('the expiry, when the recipients are right', async () => {
+      const user = userEvent.setup();
+      await open();
+      const field = screen.getByTestId('agreements-send-expiry');
+      fireEvent.change(field, { target: { value: '2020-01-01' } });
+      await pressContinue(user);
+      expect(document.activeElement).toBe(field);
+      expect(field).toHaveAccessibleDescription(/future/i);
+      expect(screen.getByTestId('agreements-send-expiry-alert')).toHaveTextContent(/future/i);
+      expect(screen.getByTestId('agreements-send-recipients')).not.toHaveAttribute('aria-invalid');
+    });
+
+    it('both are wrong: the first one, and both say why', async () => {
+      const user = userEvent.setup();
+      await open();
+      await user.clear(screen.getByTestId('agreements-send-recipients'));
+      fireEvent.change(screen.getByTestId('agreements-send-expiry'), { target: { value: '2020-01-01' } });
+      await pressContinue(user);
+      expect(document.activeElement).toBe(screen.getByTestId('agreements-send-recipients'));
+      expect(screen.getByTestId('agreements-send-expiry')).toHaveAttribute('aria-invalid', 'true');
+    });
   });
 
   describe('#9075 W4a: expiry pre-filled from the partner default', () => {

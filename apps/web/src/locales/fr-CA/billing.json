@@ -250,7 +250,10 @@
         "qty": "Qté",
         "tax": "Taxe",
         "empty": "Aucune ligne pour le moment. Ajoutez une ligne récurrente ci-dessous.",
-        "edit": "Modifier"
+        "edit": "Modifier",
+        "editNamed": "Modifier : {{item}}",
+        "removeNamed": "Retirer : {{item}}",
+        "listName": "Lignes du contrat"
       },
       "addLine": {
         "integrationHint": "Ajouter depuis une intégration : une ligne sera préremplie.",

@@ -111,6 +111,10 @@ export default function SendAgreementDialog({ open, onClose, lockedOrgId, locked
   const [expiry, setExpiry] = useState('');
   const [label, setLabel] = useState('');
   const [touched, setTouched] = useState(false);
+  // What the last press was refused for, read out once: a change to the field empties it.
+  const [refused, setRefused] = useState<{ recipients?: string; expiry?: string }>({});
+  const recipientsRef = useRef<HTMLTextAreaElement>(null);
+  const expiryRef = useRef<HTMLInputElement>(null);
 
   const [draftId, setDraftId] = useState<string | null>(null);
   const [preview, setPreview] = useState<AgreementRequestPreview | null>(null);
@@ -143,7 +147,7 @@ export default function SendAgreementDialog({ open, onClose, lockedOrgId, locked
     setPickedOrgId(''); setContractOrgId(''); setTemplateId(''); setContractId(lockedContractId ?? '');
     prefilledExpiry.current = '';
     setDefaults(null);
-    setRecipientsText(''); setCover(''); setExpiry(''); setLabel(''); setTouched(false);
+    setRecipientsText(''); setCover(''); setExpiry(''); setLabel(''); setTouched(false); setRefused({});
     setDraftId(null); setPreview(null); setPreviewLoading(false); setPreviewError(null); setValues({});
     setLockedContractName(''); setOrgsFailed(false); setContractFailed(false); setContractsFailed(false);
     setBusy(false); setSendCheck(null);
@@ -340,8 +344,12 @@ export default function SendAgreementDialog({ open, onClose, lockedOrgId, locked
   }, [t]);
 
   const createDraft = async () => {
+    if (busy) return;
     setTouched(true);
-    if (!ready || busy) return;
+    setRefused({ recipients: recipientsError ?? undefined, expiry: expiryOk ? undefined : t('agreements.send.expiryPast') });
+    if (recipientsError) recipientsRef.current?.focus();
+    else if (!expiryOk) expiryRef.current?.focus();
+    if (!ready) return;
     setBusy(true);
     try {
       const id = await runAction({
@@ -586,14 +594,17 @@ export default function SendAgreementDialog({ open, onClose, lockedOrgId, locked
                 )}
               </label>
 
-              <label className="block">
-                <span className="mb-1 block text-sm font-medium text-foreground">{t('agreements.send.recipients')}</span>
+              <div>
+                <label htmlFor="agreements-send-recipients" className="mb-1 block text-sm font-medium text-foreground">{t('agreements.send.recipients')}</label>
                 <textarea
+                  id="agreements-send-recipients"
+                  ref={recipientsRef}
                   value={recipientsText}
                   rows={2}
-                  onChange={(e) => setRecipientsText(e.target.value)}
+                  onChange={(e) => { setRecipientsText(e.target.value); setRefused((r) => ({ ...r, recipients: undefined })); }}
                   disabled={busy}
-                  aria-describedby="agreements-send-recipients-help"
+                  aria-invalid={touched && recipientsError ? true : undefined}
+                  aria-describedby={`${touched && recipientsError ? 'agreements-send-recipients-error ' : ''}agreements-send-recipients-help`}
                   data-testid="agreements-send-recipients"
                   className={areaCls}
                 />
@@ -601,11 +612,12 @@ export default function SendAgreementDialog({ open, onClose, lockedOrgId, locked
                   {t('agreements.send.recipientsHelp')}
                 </span>
                 {touched && recipientsError && (
-                  <span className="mt-1 block text-xs text-destructive" data-testid="agreements-send-recipients-error">
+                  <span id="agreements-send-recipients-error" className="mt-1 block text-xs text-destructive" data-testid="agreements-send-recipients-error">
                     {recipientsError}
                   </span>
                 )}
-              </label>
+                <span role="alert" className="sr-only" data-testid="agreements-send-recipients-alert">{refused.recipients}</span>
+              </div>
 
               <label className="block">
                 <span className="mb-1 block text-sm font-medium text-foreground">{t('agreements.send.cover')}</span>
@@ -621,22 +633,28 @@ export default function SendAgreementDialog({ open, onClose, lockedOrgId, locked
               </label>
 
               <div className="grid gap-3 sm:grid-cols-2">
-                <label className="block">
-                  <span className="mb-1 block text-sm font-medium text-foreground">{t('agreements.send.expiry')}</span>
+                <div>
+                  <label htmlFor="agreements-send-expiry" className="mb-1 block text-sm font-medium text-foreground">{t('agreements.send.expiry')}</label>
                   <input
+                    id="agreements-send-expiry"
+                    ref={expiryRef}
                     type="date"
                     value={expiry}
                     min={localToday()}
-                    onChange={(e) => setExpiry(e.target.value)}
+                    onChange={(e) => { setExpiry(e.target.value); setRefused((r) => ({ ...r, expiry: undefined })); }}
                     disabled={busy}
+                    aria-invalid={touched && !expiryOk ? true : undefined}
+                    aria-describedby={`${touched && !expiryOk ? 'agreements-send-expiry-error ' : ''}agreements-send-expiry-hints`}
                     data-testid="agreements-send-expiry"
                     className={inputCls}
                   />
                   {touched && !expiryOk && (
-                    <span className="mt-1 block text-xs text-destructive" data-testid="agreements-send-expiry-error">
+                    <span id="agreements-send-expiry-error" className="mt-1 block text-xs text-destructive" data-testid="agreements-send-expiry-error">
                       {t('agreements.send.expiryPast')}
                     </span>
                   )}
+                  <span role="alert" className="sr-only" data-testid="agreements-send-expiry-alert">{refused.expiry}</span>
+                  <div id="agreements-send-expiry-hints">
                   {defaults && (
                     <span className="mt-1 block text-xs text-muted-foreground" data-testid="agreements-send-expiry-default">
                       {t('agreements.send.expiryDefaultHint', { count: defaults.defaultExpiryDays })}
@@ -659,7 +677,8 @@ export default function SendAgreementDialog({ open, onClose, lockedOrgId, locked
                       })}
                     </span>
                   )}
-                </label>
+                  </div>
+                </div>
                 <label className="block">
                   <span className="mb-1 block text-sm font-medium text-foreground">{t('agreements.send.label')}</span>
                   <input
