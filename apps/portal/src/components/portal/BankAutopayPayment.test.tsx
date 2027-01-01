@@ -309,3 +309,39 @@ it('a reload after the bank payment started still says it started, with the invo
   expect(document.body.textContent).not.toMatch(/finish paying|Open the invoice to continue/);
   expect(apiPost).toHaveBeenCalledTimes(1);
 });
+
+// P19: bank payment is withdrawn while the client is at their bank.
+it.each([
+  ['the signed-in page',{invoiceId:'invoice-1'},'/invoices/invoice-1'],
+  ['the emailed link',{invoiceId:'invoice-1',publicToken:'token-1'},'/invoice/token-1'],
+])('returning to an invoice that no longer offers bank payment has a title and the way back to %s',async(_label,target,href)=>{
+ sessionStorage.setItem('autopay-bank-return',JSON.stringify({...target,setupSessionId:'cs_bank_one'}));
+ const data={invoice:{id:'invoice-1',invoiceNumber:'INV-1'},bankAutopay:null,branding:{partnerName:'Example IT',contactEmail:'help@example.com'}};
+ vi.mocked(apiGet).mockResolvedValue({data:'publicToken' in target?{data}:data});
+ render(<BankAutopayPayment returning/>);
+ const panel=await screen.findByTestId('autopay-bank-unavailable');
+ expect(screen.getByRole('heading',{level:1,name:"Bank payment isn't available right now"})).toHaveFocus();
+ expect(panel).toHaveTextContent('pay it by card');
+ expect(screen.getByTestId('autopay-bank-view-invoice').getAttribute('href')).toMatch(new RegExp(`${href}$`));
+ expect(screen.getByText('Example IT')).toBeInTheDocument();
+ expect(screen.queryByTestId('autopay-bank-return-status')).toBeNull();
+ expect(apiPost).not.toHaveBeenCalled();
+});
+it('restarting after bank payment was withdrawn has a title and the way back to the invoice',async()=>{
+ sessionStorage.setItem('autopay-bank-return',JSON.stringify({invoiceId:'invoice-1',setupSessionId:'cs_bank_one'}));
+ vi.mocked(apiGet).mockResolvedValue({data:{invoice:{id:'invoice-1'},bankAutopay:{...offer,methodStatus:'active'}}});
+ vi.mocked(apiPost).mockResolvedValue({data:{outcome:'deferred',reason:'abandoned'}});
+ render(<BankAutopayPayment returning/>);await screen.findByTestId('autopay-bank-confirm-pay');
+ fireEvent.click(screen.getByTestId('autopay-bank-consent'));fireEvent.click(screen.getByTestId('autopay-bank-confirm-pay'));
+ vi.mocked(apiGet).mockResolvedValue({data:{invoice:{id:'invoice-1'},bankAutopay:null}});
+ fireEvent.click(await screen.findByTestId('autopay-bank-restart'));
+ expect(await screen.findByRole('heading',{level:1,name:"Bank payment isn't available right now"})).toHaveFocus();
+ expect(screen.getByTestId('autopay-bank-view-invoice')).toHaveAttribute('href',expect.stringMatching(/\/invoices\/invoice-1$/));
+});
+it('a return that could not read the invoice is not called unavailable',async()=>{
+ sessionStorage.setItem('autopay-bank-return',JSON.stringify({invoiceId:'invoice-1',setupSessionId:'cs_bank_one'}));
+ vi.mocked(apiGet).mockResolvedValue({error:'Network error'});
+ render(<BankAutopayPayment returning/>);
+ expect(await screen.findByText(/couldn't pick up where you left off/)).toBeInTheDocument();
+ expect(screen.queryByTestId('autopay-bank-unavailable')).toBeNull();
+});
