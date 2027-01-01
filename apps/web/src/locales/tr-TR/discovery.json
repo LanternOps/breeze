@@ -511,7 +511,7 @@
     "openAlert": "Uyarıyı aç",
     "openDevice": "Cihazı aç",
     "placeholders": {
-      "ackNotes": "İsteğe bağlı teşekkür notları"
+      "ackNotes": "İsteğe bağlı onay notları"
     },
     "previousState": "Önceki Durum",
     "stateColumns": {

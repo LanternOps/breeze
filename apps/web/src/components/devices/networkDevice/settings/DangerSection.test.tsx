@@ -186,6 +186,16 @@ describe('DangerSection — an asset with network checks', () => {
     expect(writes()).toEqual([]);
   });
 
+  it.each([['approved', true], ['pending', false], ['dismissed', false]] as const)('of a %s asset: advises to dismiss it instead: %s', async (approvalStatus, advised) => {
+    wire({ checks: [PING] });
+    render(<DangerSection {...props} asset={{ ...asset, approvalStatus }} />);
+    openConfirm();
+    await screen.findByTestId('network-settings-delete-checks');
+    // The answer is read out: it stands where "Loading" stood.
+    expect(screen.getByRole('status')).toHaveTextContent(/can't be deleted/);
+    expect(screen.queryByText('To take it off the device lists, dismiss it instead.') !== null).toBe(advised);
+  });
+
   it('names the checks without a link to a person who may not open monitors', async () => {
     can.mockImplementation((resource) => resource !== 'alerts');
     wire({ checks: [PING] });

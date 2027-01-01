@@ -3820,7 +3820,7 @@
         "approve": "Approva",
         "dismiss": "Ignora",
         "deleteTitle": "Elimina risorsa",
-        "deleteDescription": "Rimuove l’asset e tutti i dati raccolti per esso. Il rilevamento lo ricreerà alla prossima scansione se è ancora sulla rete. Una risorsa con controlli di rete non può essere eliminata.",
+        "deleteDescription": "Rimuove l’asset e tutti i dati raccolti per esso. Il rilevamento lo ricreerà alla prossima scansione se è ancora sulla rete. Un asset con controlli di rete non può essere eliminato.",
         "deleteAsset": "Elimina risorsa",
         "deleteConfirmTitle": "Eliminare questa risorsa?",
         "deleteConfirmMessage": "\"{{name}}\" e tutti gli elementi seguenti verranno rimossi. Questa operazione non può essere annullata.",

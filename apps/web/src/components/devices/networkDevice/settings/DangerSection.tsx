@@ -201,11 +201,16 @@ export function DangerSection({
         title={question?.state === 'kept'
           ? t('networkDeviceDetailPage.settings.danger.deleteKeptTitle')
           : t('networkDeviceDetailPage.settings.danger.deleteConfirmTitle')}
-        message={question?.state !== 'free'
-          ? question?.state === 'kept'
-            ? t('networkDeviceDetailPage.settings.danger.deleteKeptMessage', { name: displayName })
-            : <span role="status">{t('common:states.loading')}</span>
-          : t('networkDeviceDetailPage.settings.danger.deleteConfirmMessage', { name: displayName })}
+        message={
+          // One live region over all states, so that the answer is read out when it arrives.
+          <span role="status">
+            {question?.state === 'kept'
+              ? t('networkDeviceDetailPage.settings.danger.deleteKeptMessage', { name: displayName })
+              : question?.state === 'free'
+                ? t('networkDeviceDetailPage.settings.danger.deleteConfirmMessage', { name: displayName })
+                : t('common:states.loading')}
+          </span>
+        }
         confirmLabel={t('networkDeviceDetailPage.settings.danger.deleteAsset')}
         variant="destructive"
         isLoading={pending === 'delete'}
@@ -229,7 +234,8 @@ export function DangerSection({
                 })}
               </ul>
             )}
-            {asset.approvalStatus !== 'dismissed' && <p>{t('networkDeviceDetailPage.settings.danger.deleteKeptDismiss')}</p>}
+            {/* Only an approved asset is on those lists. */}
+            {asset.approvalStatus === 'approved' && <p>{t('networkDeviceDetailPage.settings.danger.deleteKeptDismiss')}</p>}
           </div>
         )}
         {question?.state === 'free' && <div className="space-y-3">

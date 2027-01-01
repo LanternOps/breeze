@@ -3829,7 +3829,7 @@
         "deleteKeptMessage": "\"{{name}}\", kendisine bağlı ağ kontrolleri olduğu sürece silinemez. Breeze, emekliye ayrılan kontrollerinkiler dahil, sonuçlarını saklar.",
         "deleteKeptDismiss": "Cihaz listelerinden çıkarmak için bunun yerine yok sayın.",
         "retiredCheck": "{{name}} (emekliye ayrıldı)",
-        "openMonitor": "İzleyiciyi aç",
+        "openMonitor": "Monitörü aç",
         "cascade": {
           "snmp": "SNMP sorgulama yapılandırması",
           "metrics": "Toplanan tüm metrikler",

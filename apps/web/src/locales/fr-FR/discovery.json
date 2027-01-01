@@ -488,7 +488,7 @@
     "alertRaised": "Une alerte a été déclenchée",
     "currentState": "État actuel",
     "errors": {
-      "acknowledge": "Impossible d’accuser réception de l’événement",
+      "acknowledge": "Impossible d’acquitter l’événement",
       "linkDevice": "Impossible de lier l’appareil",
       "selectDeviceBeforeLinking": "Sélectionnez un appareil avant de le lier."
     },
@@ -571,8 +571,8 @@
       "noneUnacknowledged": "Aucun événement de changement non reconnu."
     },
     "errors": {
-      "acknowledgeEvent": "Impossible d’accuser réception de l’événement",
-      "acknowledgeSelected": "Impossible d’accuser réception des événements sélectionnés",
+      "acknowledgeEvent": "Impossible d’acquitter l’événement",
+      "acknowledgeSelected": "Impossible d’acquitter les événements sélectionnés",
       "linkDevice": "Impossible de lier l’appareil",
       "loadChanges": "Impossible de charger les changements réseau",
       "loadProfileFilters": "Impossible de charger les filtres de profil",

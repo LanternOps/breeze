@@ -45,8 +45,10 @@ describe('NetworkChangeDetailModal', () => {
 
   it.each([true, false])('links the linked device by its name (may link devices: %s)', (canLinkDevice) => {
     devices([{ id: DEVICE, hostname: 'srv-01', displayName: 'File server' }]);
-    show({ linkedDeviceId: DEVICE }, { canLinkDevice });
+    show({ linkedDeviceId: DEVICE }, { canLinkDevice, currentOrgId: null });
     expect(screen.getByRole('link', { name: 'File server (srv-01)' })).toHaveAttribute('href', `/devices/${DEVICE}`);
+    // In the organization of the change, also where the page shows all of them.
+    expect(useDeviceOptions).toHaveBeenCalledWith(expect.objectContaining({ orgId: 'org-1', includeIds: [DEVICE], limit: 1, enabled: true }));
   });
 
   it('still links a linked device whose name is not known, without showing its id', () => {
