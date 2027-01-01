@@ -199,8 +199,9 @@ export default function ConnectDesktopButton({ deviceId, className = '', compact
   const sessionIdRef = useRef<string | null>(null);
   // The session whose viewer did not open in time, while it may still start.
   const [lateSessionId, setLateSessionId] = useState<string | null>(null);
-  // The card's download ended that session.
-  const [attemptEnded, setAttemptEnded] = useState(false);
+  // The session that the card's download ended.
+  const [endedSessionId, setEndedSessionId] = useState<string | null>(null);
+  const attemptEnded = endedSessionId !== null && endedSessionId === lateSessionId;
   // The hand-off came from "Built-in viewer" in the menu, not from the main click.
   const [pickedBuiltIn, setPickedBuiltIn] = useState(false);
   const triggerRef = useRef<HTMLButtonElement>(null);
@@ -320,7 +321,10 @@ export default function ConnectDesktopButton({ deviceId, className = '', compact
 
   // The viewer may open after the card has: it asks about a server it does not
   // know first. Leaving the card in any way stops this and drops its answer.
-  const waitsForLateStart = status === 'fallback' && lateSessionId !== null;
+  const cardSessionId = status === 'fallback' && !vncFallback ? lateSessionId : null;
+  const cardSessionIdRef = useRef(cardSessionId);
+  cardSessionIdRef.current = cardSessionId;
+  const waitsForLateStart = cardSessionId !== null && !attemptEnded;
   useEffect(() => {
     if (!waitsForLateStart) return;
     const until = Date.now() + LATE_START_WATCH_MS;
@@ -329,7 +333,7 @@ export default function ConnectDesktopButton({ deviceId, className = '', compact
     const look = async () => {
       if (Date.now() > until) return;
       try {
-        const res = await fetchWithAuth(`/remote/sessions/${lateSessionId}`);
+        const res = await fetchWithAuth(`/remote/sessions/${cardSessionId}`);
         const answer = res.ok ? await res.json() as SessionAnswer : null;
         if (left || (answer && applySessionAnswer(answer, true))) return;
       } catch { /* network error — keep polling */ }
@@ -340,7 +344,19 @@ export default function ConnectDesktopButton({ deviceId, className = '', compact
       left = true;
       clearTimeout(timer);
     };
-  }, [waitsForLateStart, lateSessionId, applySessionAnswer, fetchWithAuth]);
+  }, [waitsForLateStart, cardSessionId, applySessionAnswer, fetchWithAuth]);
+
+  // The button can change to another device while the card is open (Quick
+  // Support). "Connect Desktop again" would then name the wrong one.
+  const deviceIdRef = useRef(deviceId);
+  useEffect(() => {
+    if (deviceIdRef.current === deviceId) return;
+    deviceIdRef.current = deviceId;
+    sessionIdRef.current = null;
+    setLateSessionId(null);
+    setVncFallback(null);
+    setStatus((cur) => cur === 'fallback' ? 'idle' : cur);
+  }, [deviceId]);
 
   // Open a VNC Relay session through the existing tunnel plumbing: create the
   // tunnel, hand a one-time connect code to the Breeze Viewer, and fall back to
@@ -542,7 +558,6 @@ export default function ConnectDesktopButton({ deviceId, className = '', compact
     handOffTargetRef.current = targetSessionId;
     setPickedBuiltIn(choice?.kind === 'builtin');
     setLateSessionId(null);
-    setAttemptEnded(false);
     setStatus('creating');
     setError(null);
     setStartFailedReason(null);
@@ -727,7 +742,8 @@ export default function ConnectDesktopButton({ deviceId, className = '', compact
         if (pollCount >= maxPolls) {
           // Timed out still pending — viewer didn't open, show fallback
           setLateSessionId(pollSessionId);
-          setStatus((cur) => cur === 'launching' ? 'fallback' : cur);
+          const card = deviceIdRef.current === deviceId ? 'fallback' : 'idle';
+          setStatus((cur) => cur === 'launching' ? card : cur);
           return;
         }
 
@@ -826,13 +842,23 @@ export default function ConnectDesktopButton({ deviceId, className = '', compact
   // The viewer didn't open, so its session is ended: it would count against the
   // session limits until the server gives it up, and its link is no longer valid
   // once the viewer is installed. The card stays, with the steps, and says so.
-  const handleDownload = useCallback(() => {
-    if (!sessionIdRef.current) return;
-    endSession(sessionIdRef.current);
+  const handleDownload = useCallback(async () => {
+    const id = sessionIdRef.current;
+    if (!id) return;
     sessionIdRef.current = null;
-    setLateSessionId(null);
-    setAttemptEnded(true);
-  }, [endSession]);
+    // It may have started since the card last looked.
+    let answer: SessionAnswer | null = null;
+    try {
+      const res = await fetchWithAuth(`/remote/sessions/${id}`);
+      if (res.ok) answer = await res.json() as SessionAnswer;
+    } catch { /* not known: ended as one that waits */ }
+    const sessionStatus = answer?.status ?? answer?.data?.status ?? 'pending';
+    if (sessionStatus === 'pending') endSession(id);
+    // Closed meanwhile, or a new attempt: there is no card to tell it to.
+    if (cardSessionIdRef.current !== id) return;
+    if (sessionStatus === 'pending' || sessionStatus === 'disconnected') setEndedSessionId(id);
+    else if (answer) applySessionAnswer(answer, true);
+  }, [endSession, applySessionAnswer, fetchWithAuth]);
 
   // VNC-specific: open noVNC in the browser when the viewer didn't pick up
   const handleOpenInBrowser = useCallback(() => {
@@ -1199,7 +1225,7 @@ export default function ConnectDesktopButton({ deviceId, className = '', compact
                       href={dl.url}
                       target="_blank"
                       rel="noopener noreferrer"
-                      onClick={handleDownload}
+                      onClick={() => { void handleDownload(); }}
                       className="inline-flex items-center gap-1.5 rounded-md bg-primary px-3 py-1.5 font-medium text-primary-foreground transition hover:bg-primary/90"
                     >
                       <Download className="h-3.5 w-3.5" aria-hidden="true" />

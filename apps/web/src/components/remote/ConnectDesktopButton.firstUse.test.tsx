@@ -189,6 +189,7 @@ describe('Connect Desktop without a viewer: the download', () => {
     expect(screen.queryByText(/attempt has ended/i)).toBeNull();
     fireEvent.click(download());
     fireEvent.click(download());
+    await pass(0);
     expect(count(`${SESSION}/end`)).toBe(1);
     expect(title()).toBeInTheDocument();
     expect(screen.getByRole('status')).toHaveTextContent('This connection attempt has ended. The last step starts a new one.');
@@ -200,12 +201,85 @@ describe('Connect Desktop without a viewer: the download', () => {
 
   it('the next press of Connect Desktop starts a new attempt, whose card does not call it ended', async () => {
     await showCard();
+    // Its answer comes after the next press.
+    const late = Promise.withResolvers<Response>();
+    poll = () => late.promise;
     fireEvent.click(download());
     fireEvent.click(main());
+    poll = () => json({ status: 'pending' });
+    await act(async () => late.resolve(json({ status: 'pending' })));
     expect(title()).toBeNull();
     await pass(8_000);
     expect(count('/remote/sessions')).toBe(2);
     expect(title()).toBeInTheDocument();
     expect(screen.queryByText(/attempt has ended/i)).toBeNull();
+  });
+
+  it('ends nothing when the session started just before the press, and closes the card instead', async () => {
+    const connected = vi.fn();
+    await showCard({ onConnected: connected });
+    poll = () => json({ status: 'active' });
+    fireEvent.click(download());
+    await pass(0);
+    expect(count(`${SESSION}/end`)).toBe(0);
+    expect(title()).toBeNull();
+    expect(connected).toHaveBeenCalledTimes(1);
+  });
+
+  it('ends the attempt also when its state cannot be read', async () => {
+    await showCard();
+    poll = () => { throw new Error('offline'); };
+    fireEvent.click(download());
+    await pass(0);
+    expect(count(`${SESSION}/end`)).toBe(1);
+    expect(screen.getByRole('status')).toHaveTextContent('This connection attempt has ended.');
+  });
+});
+
+describe('Connect Desktop without a viewer: what stands beside it', () => {
+  it('asks nothing more when the button goes while the card is open', async () => {
+    const view = await showCard();
+    view.unmount();
+    const asked = count(SESSION);
+    await pass(30_000);
+    expect(count(SESSION)).toBe(asked);
+  });
+
+  it('the card goes when the button changes to another device', async () => {
+    const view = await showCard();
+    view.rerender(<ConnectDesktopButton deviceId="d-2" />);
+    expect(title()).toBeNull();
+    const asked = count(SESSION);
+    await pass(30_000);
+    expect(count(SESSION)).toBe(asked);
+    expect(count(`${SESSION}/end`)).toBe(0);
+  });
+
+  it('a hand-off that times out after the button changed to another device shows no card there', async () => {
+    const view = render(<ConnectDesktopButton deviceId="d-1" />);
+    fireEvent.click(main());
+    await pass(3_000);
+    view.rerender(<ConnectDesktopButton deviceId="d-2" />);
+    await pass(10_000);
+    expect(title()).toBeNull();
+    expect(main()).toBeEnabled();
+  });
+
+  it('a VNC hand-off from the login-window card keeps its own card', async () => {
+    await showCard({ remoteAccessPolicy: { webrtcDesktop: true, vncRelay: true } as never });
+    poll = () => json({ status: 'failed', errorMessage: 'refused (login_window): sign in first' });
+    await pass(3_000);
+    const answer = fetchMock.getMockImplementation()!;
+    fetchMock.mockImplementation(async (url, init) => {
+      if (url === '/tunnels') return json({ id: 't-1' });
+      if (url === '/tunnels/t-1/connect-code') return json({ code: 'v' });
+      if (url === '/tunnels/t-1') return json({ status: 'pending' });
+      return answer(url, init);
+    });
+    fireEvent.click(screen.getByRole('button', { name: /connect with VNC Relay/i }));
+    await pass(8_000);
+    expect(screen.getByRole('button', { name: 'Open in Browser' })).toBeInTheDocument();
+    await pass(10_000);
+    expect(screen.getByRole('button', { name: 'Open in Browser' })).toBeInTheDocument();
   });
 });

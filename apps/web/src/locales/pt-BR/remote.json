@@ -59,7 +59,7 @@
       "linuxFuse": "Se ele encerrar sem abrir nenhuma janela, é porque falta o FUSE 2: instale libfuse2t64 (Debian 13 / Ubuntu 24.04+) ou libfuse2 em versões anteriores, ou execute-o com --appimage-extract-and-run.",
       "title": "O visualizador não abriu?",
       "viewerDescription": "Se o visualizador abriu, você pode dispensar este aviso. Caso contrário, instale-o neste computador:",
-      "installWindows": "Abra o arquivo baixado e siga o instalador.",
+      "installWindows": "Abra o arquivo baixado e siga as instruções do instalador.",
       "installMacos": "Abra o arquivo baixado, arraste o Breeze Viewer para Aplicativos e abra-o uma vez.",
       "installOther": "No Windows e no macOS, abra o arquivo baixado e instale o visualizador.",
       "connectAgain": "Clique em “{{action}}” novamente.",

@@ -59,7 +59,7 @@
       "linuxFuse": "Si se cierra sin abrir ninguna ventana, necesita FUSE 2: instala libfuse2t64 (Debian 13 / Ubuntu 24.04+) o libfuse2 en versiones anteriores, o ejecútalo con --appimage-extract-and-run.",
       "title": "¿No se abrió el visor?",
       "viewerDescription": "Si el visor se abrió, puedes descartar esto. Si no, instálalo en esta computadora:",
-      "installWindows": "Abre el archivo descargado y sigue el instalador.",
+      "installWindows": "Abre el archivo descargado y sigue las instrucciones del instalador.",
       "installMacos": "Abre el archivo descargado, arrastra Breeze Viewer a Aplicaciones y ábrelo una vez.",
       "installOther": "En Windows y macOS, abre el archivo descargado e instala el visor.",
       "connectAgain": "Presiona “{{action}}” de nuevo.",

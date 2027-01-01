@@ -33,6 +33,7 @@ it('says what to do when the links could not be registered, with the technical t
   expect(next).toBeGreaterThanOrEqual(0);
   expect(paragraphs[next]).toMatch(/install it again/i);
   expect(paragraphs[next]).toContain('Connect Desktop');
+  expect(paragraphs[next]).toMatch(/send the text below to your administrator/i);
   expect(technical).toBeGreaterThan(next);
   close();
 });

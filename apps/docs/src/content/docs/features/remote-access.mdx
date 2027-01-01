@@ -922,7 +922,7 @@ To make either choice permanent, export the variable from your shell profile or 
 ## Troubleshooting
 
 **The viewer says "Breeze links aren't registered".**
-The viewer could not register itself for `breeze://` links on this computer, so **Connect Desktop** cannot open it. It tries again each time it starts: close the window and open Breeze Viewer again. If the message comes back, download the viewer from the console, install it again and open it once, then press **Connect Desktop** again. The small text at the bottom of the window is the technical reason; include it when you ask for help.
+The viewer could not register itself for `breeze://` links on this computer, so **Connect Desktop** cannot open it. It tries again each time it starts: close the window and open Breeze Viewer again. If the message comes back, download the viewer from the console, install it again and open it once, then press **Connect Desktop** again. If it still comes back, send the small text at the bottom of the window, which is the technical reason, to your administrator. A development build does not register itself, and its text says so.
 
 **Linux viewer does nothing when run.**
 The AppImage needs FUSE 2 to mount itself. On Debian 13 / Ubuntu 24.04+ the package is `libfuse2t64`, not `libfuse2`. See [Linux viewer (AppImage)](#linux-viewer-appimage) for the per-distribution package names and the `--appimage-extract-and-run` fallback.
