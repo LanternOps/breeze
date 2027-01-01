@@ -1,7 +1,7 @@
 /**
  * What an audit baseline apply request covers.
  *
- * An apply request is approved by a second person and later consumed by the
+ * An apply request is approved by a person and later consumed by the
  * apply step, which sends the baseline's settings to the target devices. The
  * request therefore records, at request time, everything that decides what the
  * devices receive (OS type, profile and settings) as a digest plus a readable
