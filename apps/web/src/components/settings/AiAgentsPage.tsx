@@ -694,7 +694,7 @@ export default function AiAgentsPage() {
       >
         {editing && (
           <>
-          {siteLimited && mayWrite && <div className="mb-4"><SiteLimitNotice about="aiAgents" /></div>}
+          {siteLimited && mayWrite && <div className="px-5 pt-4"><SiteLimitNotice about="aiAgents" /></div>}
           <AiAgentForm
             // The draft lives in the form's own state, seeded once at mount. With
             // the list still on screen, switching edit targets kept the previous
