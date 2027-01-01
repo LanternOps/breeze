@@ -101,12 +101,13 @@ describe('DeviceInfoTab — tags', () => {
     fireEvent.change(within(card).getByRole('textbox', { name: 'Add a tag' }), { target: { value: 'kiosk' } });
     fireEvent.click(within(card).getByRole('button', { name: 'Save: Tags' }));
 
-    expect(await within(card).findByRole('alert')).toHaveTextContent('Tag limit exceeded');
+    // Text and no alert: the toast has said it.
+    expect(await within(card).findByText('Tag limit exceeded')).not.toHaveAttribute('role');
     expect(within(card).getByRole('textbox', { name: 'Add a tag' })).toBeInTheDocument();
     expect(onSaved).not.toHaveBeenCalled();
 
     fireEvent.click(within(card).getByRole('button', { name: 'Cancel: Tags' }));
-    expect(within(card).queryByRole('alert')).toBeNull();
+    expect(within(card).queryByText('Tag limit exceeded')).toBeNull();
     expect(within(card).getByText('lab')).toBeInTheDocument();
     expect(within(card).queryByText('kiosk')).toBeNull();
   });
