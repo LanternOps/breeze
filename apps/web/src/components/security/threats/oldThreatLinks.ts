@@ -3,12 +3,12 @@
 //
 //   /security/vulnerabilities  #filters=&q=, and before the filter bar #status=&severity=&category=&search=
 //   /security/scans            #threats[&page=][&threat=<id>[&from=<hash of the page above>]][&threats.filters=][&threats.q=]
-//   /security/edr              #sentinelone | #huntress | #other-edr
+//   /security/edr              [#sentinelone | #huntress | #other-edr][&filters=][&q=][&page=][&size=][&open=<id>]
 //   /incidents                 #kind=finding[&page=]
 //
 // Their pages are being removed, so nothing of them is imported here. Nothing
 // here may reach `stores/auth` either (`linkImports.test.ts`).
-import { findingKey, type FilterCondition, type FilterConditionGroup, type ListPageSize } from '@breeze/shared';
+import { findingKey, type FilterCondition, type FilterConditionGroup, type FindingKind, type ListPageSize } from '@breeze/shared';
 import { parseHashGrammar, writeHashKeys } from '@/lib/hashParams';
 import { isAnyOf, isGroup } from '../../shared/filter/filterGroup';
 import type { LegacyFilterKey } from '../../shared/filter/legacyFilterKeys';
@@ -106,13 +106,120 @@ function fromScans(hash: string): string | null {
   return list === null ? openFindingHref(key) : THREATS_PATH + writeHashKeys(list, { [OPEN_KEY]: [key] }, []);
 }
 
+/** One tab of the EDR page: what its list showed, and the filter values that its route took. */
+interface EdrTab {
+  kind: FindingKind;
+  /** What every filter of the tab starts with; a chosen provider takes the place of the source. */
+  source: FilterCondition[];
+  /** What it showed while the filter named no status. */
+  states: FilterCondition[];
+  /** Its route also listed what an integration had found that was removed since. */
+  disconnected: FilterCondition[];
+  statuses: ReadonlyMap<unknown, FilterCondition[]>;
+  severities: readonly unknown[];
+  providers: readonly unknown[];
+  takesDays: boolean;
+  takesSearch: boolean;
+  size: ListPageSize;
+}
+
+const conditionsOf = (parts: Parameters<typeof filterOf>[0]) => filterOf(parts).conditions as FilterCondition[];
+const EDR_SIZES: readonly ListPageSize[] = [25, 50, 100];
+const SEVERITIES = ['critical', 'high', 'medium', 'low'];
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+// A status becomes a state only where the state holds the same rows; elsewhere it keeps its stored word.
+const EDR_TABS: ReadonlyMap<string, EdrTab> = new Map<string, EdrTab>([
+  ['sentinelone', {
+    kind: 's1', source: conditionsOf({ source: ['sentinelone'] }), states: conditionsOf({ state: ALL_STATES }), disconnected: conditionsOf({ disconnected: true }),
+    statuses: new Map([
+      ['active', conditionsOf({ state: ['open'] })],
+      ['in_progress', conditionsOf({ state: ['in_progress'] })],
+      ['quarantined', conditionsOf({ state: ['contained'] })],
+      ['resolved', conditionsOf({ state: ['closed'] })],
+    ]),
+    severities: SEVERITIES, providers: [], takesDays: true, takesSearch: true, size: 100,
+  }],
+  ['huntress', {
+    kind: 'huntress', source: conditionsOf({ source: ['huntress'] }), states: conditionsOf({ state: ALL_STATES }), disconnected: conditionsOf({ disconnected: true }),
+    statuses: new Map([
+      // Open also holds the words of Huntress that Breeze does not know.
+      ['open', conditionsOf({ status: ['open'] })],
+      ['in_progress', conditionsOf({ state: ['in_progress'] })],
+      ['resolved', conditionsOf({ status: ['resolved'] })],
+      ['dismissed', conditionsOf({ status: ['dismissed'] })],
+    ]),
+    severities: SEVERITIES, providers: [], takesDays: false, takesSearch: true, size: 100,
+  }],
+  ['other-edr', {
+    // It opened on what is open or in progress, as a filter without a state does. Removing a connection deletes its findings.
+    kind: 'edr', source: conditionsOf({ source: FRAMEWORK_SOURCES }), states: [], disconnected: [],
+    statuses: new Map([
+      ['all', conditionsOf({ state: ALL_STATES })],
+      ['open', []],
+      ['in_progress', conditionsOf({ state: ['in_progress'] })],
+      ['mitigated', conditionsOf({ state: ['contained'] })],
+      ...['resolved', 'false_positive', 'dismissed', 'unknown'].map((word) => [word, conditionsOf({ status: [word] })] as const),
+    ]),
+    severities: [...SEVERITIES, 'info', 'unknown'], providers: FRAMEWORK_SOURCES, takesDays: false, takesSearch: false, size: 50,
+  }],
+]);
+const EDR_KEYS = ['filters', 'q', 'page', 'size', OPEN_KEY];
+
+/** What a condition of the tab is in the combined list; undefined for one that the tab refused. */
+function edrCondition(tab: EdrTab, condition: FilterCondition): FilterCondition[] | undefined {
+  const { field, operator, value } = condition;
+  // The days read the same in both lists, and those that are none are refused in both.
+  if (field === 'detectedAt') return tab.takesDays ? [condition] : undefined;
+  if (operator !== 'equals') return undefined;
+  switch (field) {
+    case 'status': return tab.statuses.get(value);
+    case 'severity': return tab.severities.includes(value) ? [condition] : undefined;
+    case 'provider': return tab.providers.includes(value) ? [{ ...condition, field: 'source' }] : undefined;
+    case 'organization': return typeof value === 'string' && UUID.test(value) ? [{ ...condition, field: 'orgId' }] : undefined;
+    default: return undefined;
+  }
+}
+
+/** The filter that leaves the rows of the tab. As in `translated`, what the tab refused stays, and is refused. */
+function translatedEdr(tab: EdrTab, filter: FilterConditionGroup | null): FilterConditionGroup {
+  const entries = filter === null ? [] : isAnyOf(filter) ? [filter] : filter.conditions;
+  const on = (field: string) => entries.filter((entry) => !isGroup(entry) && entry.field === field).length;
+  const own = entries.flatMap((entry) => {
+    if (isGroup(entry)) return [entry];
+    // Two on one field were refused. Turned into a state and a stored word they would be taken.
+    const meant = on(entry.field) === 1 ? edrCondition(tab, entry) : undefined;
+    // Under a name the new list does not have: it knows words and fields that the tab did not.
+    return meant ?? [{ ...entry, field: `old${entry.field.charAt(0).toUpperCase()}${entry.field.slice(1)}` }];
+  });
+  const choseSource = own.some((entry) => !isGroup(entry) && entry.field === 'source');
+  return {
+    operator: 'AND',
+    conditions: [...(choseSource ? [] : tab.source), ...own, ...(on('status') > 0 ? [] : tab.states), ...tab.disconnected],
+  };
+}
+
 function fromEdr(hash: string): string {
-  const newest = { sort: `${NEWEST_FIRST.key}.${NEWEST_FIRST.dir}` };
-  const tab = hash.replace(/^#/, '');
-  if (tab === 'sentinelone' || tab === 'huntress') return findingsHref(filterOf({ source: [tab], state: ALL_STATES }), newest);
-  // It opened on what is open or in progress, as a filter without a state does.
-  if (tab === 'other-edr') return findingsHref(filterOf({ source: FRAMEWORK_SOURCES }), newest);
-  return findingsHref(filterOf({ source: OTHER_SOURCES }));
+  const { tab: named, params } = parseHashGrammar(hash, [...EDR_TABS.keys()]);
+  // The page opened on its first tab, and wrote that tab's keys without naming it.
+  const tab = EDR_TABS.get(named ?? (EDR_KEYS.some((key) => key in params) ? 'sentinelone' : ''));
+  if (!tab) return findingsHref(filterOf({ source: OTHER_SOURCES }));
+
+  const { filter, unreadableFilter, search: text } = parseListHash(hash, { knownTabs: [...EDR_TABS.keys()] });
+  const search = tab.takesSearch ? text : '';
+  const page = pageOf(params['page']?.[0]);
+  const size = EDR_SIZES.find((known) => String(known) === params['size']?.[0]);
+  const saysMore = filter !== null || unreadableFilter !== undefined || search !== '' || page > 1;
+  const list = writeListHash('', {
+    ...EMPTY_LIST_HASH_STATE,
+    ...(unreadableFilter === undefined ? { filter: translatedEdr(tab, filter) } : { unreadableFilter }),
+    search,
+    sort: NEWEST_FIRST,
+    page,
+    pageSize: size ?? (saysMore ? tab.size : null),
+  }, { hashPrefix: FINDINGS_PREFIX });
+  const open = params[OPEN_KEY]?.[0];
+  return THREATS_PATH + (open ? writeHashKeys(list, { [OPEN_KEY]: [findingKey(tab.kind, open)] }, []) : list);
 }
 
 function fromIncidents(hash: string): string | null {
@@ -130,6 +237,8 @@ function fromIncidents(hash: string): string | null {
  * keeps over the redirect, but only when the hash has a key of that page.
  */
 export function threatsHrefFromOld(path: string, hash: string): string | null {
+  // First: this page had an `open` of its own, and it never shows the new list.
+  if (path.replace(/\/+$/, '') === '/security/edr') return fromEdr(hash);
   const { params } = parseHashGrammar(hash, []);
   if (Object.keys(params).some((key) => key === OPEN_KEY || key.startsWith(`${FINDINGS_PREFIX}.`))) return null;
   switch (path.replace(/\/+$/, '')) {
@@ -139,8 +248,6 @@ export function threatsHrefFromOld(path: string, hash: string): string | null {
       return THREATS_PATH + (oldPageList(hash) ?? '');
     case '/security/scans':
       return fromScans(hash);
-    case '/security/edr':
-      return fromEdr(hash);
     case '/incidents':
       return fromIncidents(hash);
     default:

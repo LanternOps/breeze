@@ -34,12 +34,11 @@ const NEWEST = { sort: 'detectedAt.desc' };
 describe('an old address of the EDR page', () => {
   it.each([
     ['', 'the open threats of every product but Breeze', findingsHref(filterOf({ source: OTHER_SOURCES }))],
-    ['#sentinelone', 'all of SentinelOne, newest first', findingsHref(filterOf({ source: ['sentinelone'], state: ALL_STATES }), NEWEST)],
-    ['#huntress', 'all of Huntress, newest first', findingsHref(filterOf({ source: ['huntress'], state: ALL_STATES }), NEWEST)],
+    ['#sentinelone', 'all of SentinelOne, newest first', findingsHref(filterOf({ source: ['sentinelone'], state: ALL_STATES, disconnected: true }), NEWEST)],
+    ['#huntress', 'all of Huntress, newest first', findingsHref(filterOf({ source: ['huntress'], state: ALL_STATES, disconnected: true }), NEWEST)],
     ['#other-edr', 'the open ones of the other products, newest first', findingsHref(filterOf({ source: ['bitdefender', 'emsisoft'] }), NEWEST)],
     ['#main-content', 'a hash of no tab: as without one', findingsHref(filterOf({ source: OTHER_SOURCES }))],
-    // `threatsHrefFromOld` answers null for a hash with `open=`.
-    ['#open=1', 'a hash that is not read: as without one', findingsHref(filterOf({ source: OTHER_SOURCES }))],
+    ['#huntress&q=emo&page=2&size=25&open=1', 'what it said, with the finding open', `${findingsHref(filterOf({ source: ['huntress'], state: ALL_STATES, disconnected: true }))}&findings.q=emo&findings.sort=detectedAt.desc&findings.page=2&findings.size=25&open=huntress%3A1`],
   ])('%s moves on once, to %s', (hash, _what, href) => {
     openAt(hash);
     const { container, rerender } = render(<EdrRedirect />);

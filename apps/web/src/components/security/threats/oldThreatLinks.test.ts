@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import type { FilterCondition, FilterConditionGroup } from '@breeze/shared';
 import { parseHashGrammar } from '@/lib/hashParams';
 import { encodeListFilter, parseListHash } from '../../shared/list/useListHashState';
+import { edrHash } from '../edr/edrFilter';
 import { encodeScansHash, threatHref } from '../scansHash';
 import { encodeThreatsHash } from '../threatsHash';
 import { ALL_STATES, filterOf, findingFilterSupports } from './findingFilters';
@@ -145,16 +146,144 @@ describe('the Threats tab of IOC Scans', () => {
 
 describe('the EDR page', () => {
   const EDR = '/security/edr';
+  const ALL = { field: 'state', operator: 'in', value: ALL_STATES } as FilterCondition;
+  const FRAMEWORK = { field: 'source', operator: 'in', value: ['bitdefender', 'emsisoft'] } as FilterCondition;
+  /** What each tab adds to every filter. The first two also listed what a removed connection had found. */
+  const TABS: Record<string, FilterCondition[]> = {
+    sentinelone: [is('source', 'sentinelone'), is('disconnected', true)],
+    huntress: [is('source', 'huntress'), is('disconnected', true)],
+    'other-edr': [FRAMEWORK],
+  };
+
   it.each([
     ['', filterOf({ source: NOT_BREEZE }), {}],
     ['#main-content', filterOf({ source: NOT_BREEZE }), {}],
-    ['#sentinelone', filterOf({ source: ['sentinelone'], state: ALL_STATES }), NEWEST],
-    ['#huntress', filterOf({ source: ['huntress'], state: ALL_STATES }), NEWEST],
+    ['#sentinelone', filterOf({ source: ['sentinelone'], state: ALL_STATES, disconnected: true }), NEWEST],
+    ['#huntress', filterOf({ source: ['huntress'], state: ALL_STATES, disconnected: true }), NEWEST],
     // No state in the filter: open and in progress, which is what that tab showed first.
     ['#other-edr', filterOf({ source: ['bitdefender', 'emsisoft'] }), NEWEST],
   ])('%s', (hash, filter, opts) => {
     expect(threatsHrefFromOld(EDR, hash)).toBe(findingsHref(filter, opts));
     expect(shown(threatsHrefFromOld(EDR, hash)).held).toBe(false);
+  });
+
+  const words: Array<[string, string, FilterCondition[]]> = [
+    ['sentinelone', 'active', [is('state', 'open')]],
+    ['sentinelone', 'in_progress', [is('state', 'in_progress')]],
+    ['sentinelone', 'quarantined', [is('state', 'contained')]],
+    ['sentinelone', 'resolved', [is('state', 'closed')]],
+    // Open there takes in the words of Huntress that Breeze does not know, and Closed is three words.
+    ['huntress', 'open', [is('status', 'open')]],
+    ['huntress', 'in_progress', [is('state', 'in_progress')]],
+    ['huntress', 'resolved', [is('status', 'resolved')]],
+    ['huntress', 'dismissed', [is('status', 'dismissed')]],
+    ['other-edr', 'all', [ALL]],
+    // What the tab showed without a status: in progress and unknown as well.
+    ['other-edr', 'open', []],
+    ['other-edr', 'in_progress', [is('state', 'in_progress')]],
+    ['other-edr', 'mitigated', [is('state', 'contained')]],
+    ['other-edr', 'resolved', [is('status', 'resolved')]],
+    ['other-edr', 'false_positive', [is('status', 'false_positive')]],
+    ['other-edr', 'dismissed', [is('status', 'dismissed')]],
+    ['other-edr', 'unknown', [is('status', 'unknown')]],
+  ];
+  it.each(words)('#%s with the status %s', (tab, word, expected) => {
+    const href = threatsHrefFromOld(EDR, `#${tab}&filters=${coded(is('status', word))}`);
+    sameConditions(href, [...TABS[tab]!, ...expected]);
+    expect(shown(href)).toMatchObject({ sort: 'detectedAt.desc', page: 1, open: null });
+  });
+
+  it.each([
+    ...['critical', 'high', 'medium', 'low'].flatMap((v) => [['sentinelone', v], ['huntress', v]]),
+    ...['critical', 'high', 'medium', 'low', 'info', 'unknown'].map((v) => ['other-edr', v]),
+  ])('#%s with the severity %s', (tab, severity) => {
+    const states = tab === 'other-edr' ? [] : [ALL];
+    sameConditions(threatsHrefFromOld(EDR, `#${tab}&filters=${coded(is('severity', severity!))}`), [...TABS[tab!]!, is('severity', severity), ...states]);
+  });
+
+  it.each(['bitdefender', 'emsisoft'])('#other-edr with the provider %s is that source alone', (provider) => {
+    sameConditions(threatsHrefFromOld(EDR, `#other-edr&filters=${coded(is('provider', provider))}`), [is('source', provider)]);
+  });
+
+  it.each([['sentinelone', [ALL]], ['huntress', [ALL]], ['other-edr', []]])('#%s with an organization', (tab, states) => {
+    sameConditions(threatsHrefFromOld(EDR, `#${tab}&filters=${coded(is('organization', DEVICE))}`), [...TABS[tab]!, is('orgId', DEVICE), ...states]);
+  });
+
+  it.each([
+    { field: 'detectedAt', operator: 'greaterThanOrEquals', value: '2026-01-01' },
+    { field: 'detectedAt', operator: 'lessThanOrEquals', value: '2026-01-31' },
+    { field: 'detectedAt', operator: 'between', value: { from: '2026-01-01', to: '2026-01-31' } },
+  ] as FilterCondition[])('#sentinelone with days: $operator', (days) => {
+    sameConditions(threatsHrefFromOld(EDR, `#sentinelone&filters=${coded(days)}`), [...TABS.sentinelone!, days, ALL]);
+  });
+
+  it('the search of the two tabs that had one; the third did not look at it', () => {
+    for (const tab of ['sentinelone', 'huntress']) {
+      const href = threatsHrefFromOld(EDR, `#${tab}&q=a%2Cb%20%26%20c`);
+      sameConditions(href, [...TABS[tab]!, ALL]);
+      expect(shown(href).search, tab).toBe('a,b & c');
+    }
+    expect(shown(threatsHrefFromOld(EDR, '#other-edr&q=emo'))).toMatchObject({ search: '', held: false });
+  });
+
+  it('the page, with the size that it was counted in', () => {
+    expect(shown(threatsHrefFromOld(EDR, '#sentinelone&page=3'))).toMatchObject({ page: 3, size: 100 });
+    expect(shown(threatsHrefFromOld(EDR, '#huntress&page=3'))).toMatchObject({ page: 3, size: 100 });
+    expect(shown(threatsHrefFromOld(EDR, '#other-edr&page=3'))).toMatchObject({ page: 3, size: 50 });
+    for (const size of [25, 50, 100]) expect(shown(threatsHrefFromOld(EDR, `#huntress&page=2&size=${size}`))).toMatchObject({ page: 2, size });
+    // Not values of these keys: the page read them as not set.
+    expect(shown(threatsHrefFromOld(EDR, '#huntress&page=x&size=7&q=emo'))).toMatchObject({ page: 1, size: 100 });
+  });
+
+  it.each([['sentinelone', 's1'], ['huntress', 'huntress'], ['other-edr', 'edr']])('#%s with an open finding: the drawer of %s over the tab', (tab, kind) => {
+    const href = threatsHrefFromOld(EDR, `#${tab}&open=${ID}`);
+    expect(shown(href)).toEqual({ ...shown(threatsHrefFromOld(EDR, `#${tab}`)), open: `${kind}:${ID}` });
+  });
+
+  it('everything together', () => {
+    const filters = coded(is('status', 'resolved'), is('severity', 'high'), is('organization', DEVICE));
+    const href = threatsHrefFromOld(EDR, `#huntress&filters=${filters}&q=emo&page=2&size=25&open=${ID}`);
+    sameConditions(href, [...TABS.huntress!, is('status', 'resolved'), is('severity', 'high'), is('orgId', DEVICE)]);
+    expect(shown(href)).toMatchObject({ search: 'emo', sort: 'detectedAt.desc', page: 2, size: 25, open: `huntress:${ID}` });
+  });
+
+  it('without a tab, its keys are of the first one: the page opened there and wrote no tab', () => {
+    const rest = `filters=${coded(is('status', 'active'))}&q=emo&page=2&open=${ID}`;
+    expect(threatsHrefFromOld(EDR, `#${rest}`)).toBe(threatsHrefFromOld(EDR, `#sentinelone&${rest}`));
+    expect(shown(threatsHrefFromOld(EDR, `#open=${ID}`)).open).toBe(`s1:${ID}`);
+    expect(threatsHrefFromOld(EDR, '#other=1')).toBe(threatsHrefFromOld(EDR, ''));
+  });
+
+  it.each([
+    ['sentinelone', is('status', 'open'), 'oldStatus'],
+    // Words that the new list knows, and the tab did not.
+    ['sentinelone', is('status', 'mitigated'), 'oldStatus'],
+    ['huntress', is('status', 'closed'), 'oldStatus'],
+    ['huntress', is('severity', 'info'), 'oldSeverity'],
+    ['huntress', { field: 'detectedAt', operator: 'greaterThanOrEquals', value: '2026-01-01' } as FilterCondition, 'oldDetectedAt'],
+    ['sentinelone', is('provider', 'bitdefender'), 'oldProvider'],
+    ['other-edr', is('provider', 'sophos'), 'oldProvider'],
+    // Nothing of these came from that tab.
+    ['other-edr', is('provider', 'huntress'), 'oldProvider'],
+    ['huntress', is('organization', 'nope'), 'oldOrganization'],
+    ['huntress', { field: 'severity', operator: 'in', value: ['high', 'low'] } as FilterCondition, 'oldSeverity'],
+    // Fields of the new list.
+    ['huntress', is('state', 'open'), 'oldState'],
+    ['huntress', is('hasIncident', true), 'oldHasIncident'],
+  ])('#%s: a condition that the tab refused holds the list and names itself (%j)', (tab, condition, field) => {
+    const answer = shown(threatsHrefFromOld(EDR, `#${tab}&filters=${coded(condition)}&open=${ID}`));
+    expect(answer.held).toBe(true);
+    expect(answer.conditions).toContainEqual({ ...condition, field });
+    expect(answer.open).toContain(ID);
+  });
+
+  it.each([
+    ['two of one field', coded(is('status', 'open'), is('status', 'in_progress'))],
+    ['any of several', encodeListFilter({ operator: 'OR', conditions: [is('status', 'open'), is('severity', 'high')] })],
+    ['a group', coded(and(is('status', 'open')))],
+    ['a text that is no filter', 'broken'],
+  ])('%s holds the list', (_name, filters) => {
+    expect(shown(threatsHrefFromOld(EDR, `#huntress&filters=${filters}`)).held).toBe(true);
   });
 });
 
@@ -231,7 +360,7 @@ describe('a new address is never read as an old one', () => {
   });
 
   it('nor a new hash on an old path, nor another page', () => {
-    for (const path of [OLD, SCANS, '/security/edr', '/incidents']) expect(threatsHrefFromOld(path, '#findings.q=emo'), path).toBeNull();
+    for (const path of [OLD, SCANS, '/incidents']) expect(threatsHrefFromOld(path, '#findings.q=emo'), path).toBeNull();
     for (const path of ['/', '/security', '/vulnerabilities', `/incidents/${ID}`, '/security/threats/x']) expect(threatsHrefFromOld(path, '#status=active'), path).toBeNull();
   });
 });
@@ -248,6 +377,11 @@ describe('links that the app writes today', () => {
     expect(threatsHrefFromOld(SCANS, encodeScansHash({ tab: 'threats', group: null }))).toBe('/security/threats');
     const hash = encodeScansHash({ tab: 'threats', group: null, page: 2, threat: ID });
     expect(shown(threatsHrefFromOld(SCANS, hash))).toMatchObject({ page: 2, size: 100, open: `breeze:${ID}` });
+  });
+
+  it('the incident page: the finding behind an incident of an older server', () => {
+    const href = threatsHrefFromOld('/security/edr', `#${edrHash('huntress', { conditions: [is('organization', DEVICE)], search: 'a & b', open: ID })}`);
+    expect(shown(href)).toMatchObject({ search: 'a & b', open: `huntress:${ID}`, held: false });
   });
 
   it('with a slash at the end of the path, and a hash without its #', () => {
