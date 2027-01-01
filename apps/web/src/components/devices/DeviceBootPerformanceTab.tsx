@@ -21,7 +21,7 @@ import {
   Legend,
   ResponsiveContainer,
 } from "recharts";
-import { HistoryTable, type HistoryColumn } from "@/components/history/HistoryTable";
+import { HistoryTable, type HistoryColumn } from "@/components/shared/history/HistoryTable";
 import { MissingValue } from "@/components/shared/states/MissingValue";
 import { formatDate, formatDateTime } from "@/lib/dateTimeFormat";
 import { fetchWithAuth } from "../../stores/auth";

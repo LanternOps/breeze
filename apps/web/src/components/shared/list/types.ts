@@ -31,6 +31,8 @@ export interface ListColumn<Row> {
   sortKey?: string; // present only if the source can sort on it
   /** Set without `sortKey`: why the column cannot be sorted right now (shown on its header). */
   sortDisabledReason?: string;
+  /** Set without `sortKey`: the list has one order, and it is by this column. Its header says so and has no button. */
+  fixedOrder?: 'asc' | 'desc';
   defaultVisible?: boolean;
   locked?: boolean; // cannot be hidden
   available?: (ctx: ListContext) => boolean | { reason: string };

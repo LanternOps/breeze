@@ -40,7 +40,7 @@ import { showToast } from '../shared/Toast';
 import { EmptyState } from '../shared/EmptyState';
 import { PageHeader } from '../shared/PageHeader';
 import { ListShownFooter } from '../billing/shared/ListShownFooter';
-import { HistoryTable, type HistoryColumn } from '../history/HistoryTable';
+import { HistoryTable, type HistoryColumn } from '../shared/history/HistoryTable';
 import { MissingValue } from '../shared/states/MissingValue';
 import { ErrorState } from '../shared/states/ErrorState';
 import { NoMatchState } from '../shared/states/NoMatchState';
@@ -541,6 +541,7 @@ export default function AuditLogViewer({ timezone, orgId: ownOrgId }: AuditLogVi
       // Newest first is the order of the whole trail. The page holds the start of it,
       // so an order by another column would sort that part only and is not offered.
       sortDisabledReason: t('audit.auditLogViewer.newestFirst'),
+      fixedOrder: 'desc',
       card: 'subtitle',
       cell: (entry) => (
         <div className="flex items-center gap-2 py-2">

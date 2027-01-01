@@ -45,5 +45,6 @@ describe('DeviceIpHistoryTab pagination (#14188)', () => {
 
     expect(await screen.findByRole('button', { name: 'Previous page' })).toBeTruthy();
     expect(screen.getByRole('button', { name: 'Next page' })).toBeTruthy();
+    expect(screen.getByRole('columnheader', { name: 'First Seen' })).toHaveAttribute('aria-sort', 'descending');
   });
 });

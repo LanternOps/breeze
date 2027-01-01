@@ -13,7 +13,7 @@ import { fetchWithAuth } from "../../stores/auth";
 import type { TFunction } from "i18next";
 import { useTranslation } from "react-i18next";
 import "../../lib/i18n";
-import { HistoryTable, type HistoryColumn } from '@/components/history/HistoryTable';
+import { HistoryTable, type HistoryColumn } from '@/components/shared/history/HistoryTable';
 import { MissingValue } from '@/components/shared/states/MissingValue';
 
 type IPAssignmentType = "dhcp" | "static" | "vpn" | "link-local" | "unknown";
@@ -319,6 +319,7 @@ export default function DeviceIpHistoryTab({
     {
       id: "firstSeen",
       label: t("deviceIpHistoryTab.firstSeen"),
+      fixedOrder: "desc",
       cell: (row) => (
         <span className="text-muted-foreground">
           {row.firstSeen ? formatDateTime(row.firstSeen) : missing}

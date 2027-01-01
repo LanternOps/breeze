@@ -137,6 +137,7 @@ export function ListTable<Row>({
   const columnCount = columns.length + (selection ? 1 : 0) + (renderRowActions ? 1 : 0);
   // Every drawn body row takes the next index, a line after a row included.
   let drawnRows = 0;
+  const fixedOrderOf = (col: ListColumn<Row>) => col.fixedOrder && (col.fixedOrder === 'asc' ? 'ascending' : 'descending');
   const hintOf = (col: ListColumn<Row>) =>
     col.hint ? <HelpTooltip text={col.hint} ariaLabel={t('list.columns.about', { column: col.label })} className="ml-1 align-middle" /> : undefined;
 
@@ -190,6 +191,7 @@ export function ListTable<Row>({
               <th
                 key={col.id}
                 scope="col"
+                aria-sort={fixedOrderOf(col)}
                 title={col.sortDisabledReason}
                 className={cn('px-3 py-3 font-medium', col.align === 'right' && 'text-right')}
                 data-testid={`${testId}-sort-disabled-${col.id}`}
@@ -202,6 +204,7 @@ export function ListTable<Row>({
               <th
                 key={col.id}
                 scope="col"
+                aria-sort={fixedOrderOf(col)}
                 className={cn('px-3 py-3 font-medium', col.align === 'right' && 'text-right')}
               >
                 {col.label}

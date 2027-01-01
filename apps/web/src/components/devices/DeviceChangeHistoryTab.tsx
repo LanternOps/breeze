@@ -5,7 +5,7 @@ import { useRecordFetch } from "@/hooks/useRecordOrg";
 import { useTranslation } from "react-i18next";
 import "../../lib/i18n";
 import { useStableT } from '@/lib/i18n/useStableT';
-import { HistoryTable, type HistoryColumn } from '@/components/history/HistoryTable';
+import { HistoryTable, type HistoryColumn } from '@/components/shared/history/HistoryTable';
 import { MissingValue } from '@/components/shared/states/MissingValue';
 
 type ChangeItem = {
@@ -315,6 +315,7 @@ export default function DeviceChangeHistoryTab({
     {
       id: "when",
       label: t("deviceChangeHistoryTab.colWhen"),
+      fixedOrder: "desc",
       card: "subtitle",
       cell: (item) => (
         <span className="whitespace-nowrap text-muted-foreground">
