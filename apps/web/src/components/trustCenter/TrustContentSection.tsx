@@ -86,7 +86,7 @@ export default function TrustContentSection({ orgId, orgFetch, state, canWrite, 
   const [busy, setBusy] = useState(false);
   const saving = useRef(false);
   const [askedBySave, setAskedBySave] = useState(false);
-  const tellOutcome = useSaveOutcomeToast();
+  const tellOutcome = useSaveOutcomeToast(tr('sections.contentHeading'));
   const section = useRef<HTMLElement>(null);
 
   const emailTrim = email.trim();

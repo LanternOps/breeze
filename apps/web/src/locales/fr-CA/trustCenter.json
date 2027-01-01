@@ -20,7 +20,9 @@
     "switchSetBack": "Ce réglage a été modifié ailleurs entre-temps; votre interrupteur a donc été remis à sa position précédente. Vérifiez l'état actuel, puis recommencez.",
     "declarationChanged": "Cette déclaration a été modifiée ailleurs entre-temps et n'a pas été retirée. Vérifiez d'abord la déclaration actuelle.",
     "switchUnread": "La page a été modifiée entre-temps et n'a pas pu être relue; votre interrupteur a donc été remis à sa position précédente. Réessayez dans un instant.",
-    "switchChangedAgain": "La page a encore été modifiée pendant l'enregistrement de votre interrupteur; il a donc été remis à sa position précédente. Recommencez."
+    "switchChangedAgain": "La page a encore été modifiée pendant l'enregistrement de votre interrupteur; il a donc été remis à sa position précédente. Recommencez.",
+    "pageChanged": "La page a été modifiée ailleurs entre-temps; rien n'a donc été enregistré. Vérifiez l'état actuel, puis réessayez.",
+    "notSavedAway": "{{section}} : non enregistré. La page du Centre de confiance a été modifiée ailleurs entre-temps. Ouvrez le Centre de confiance et saisissez de nouveau votre modification."
   },
   "rereadFailed": "La page n'a pas pu être relue. L'affichage peut être périmé; votre texte non enregistré est conservé."
 }

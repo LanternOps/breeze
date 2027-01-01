@@ -51,7 +51,7 @@ export default function TrustSubprocessorsSection({ orgId, orgFetch, state, canW
   const changed = current !== null && changedFields(current, sameSubprocessors).length > 0;
   const saving = useRef(false);
   const [askedBySave, setAskedBySave] = useState(false);
-  const tellOutcome = useSaveOutcomeToast();
+  const tellOutcome = useSaveOutcomeToast(tr('title'));
   const addButton = useRef<HTMLButtonElement>(null);
   const [loadFailed, setLoadFailed] = useState(false);
   const [suggestions, setSuggestions] = useState<TrustSubprocessorRow[] | null>(null);

@@ -214,6 +214,45 @@ describe('TrustDocumentsSection', () => {
       expect(screen.getByTestId('trust-doc-reconfirm-d-pol')).toBeInTheDocument();
     });
 
+    /** Saved as gated; public confirmed here and sent, with `meanwhile` done while that save runs. */
+    const publicSavedWhile = async (meanwhile: () => void) => {
+      let release: (r: Response) => void = () => {};
+      api.updateTrustDocuments.mockReturnValueOnce(new Promise<Response>((r) => { release = r; }));
+      const gated = sd('d-pol', 'Security policy', 0, null, false, 'gated');
+      const run = sd('d-run', 'Runbook', 1);
+      mount({ documents: [gated, run], expectedRevision: 2 });
+      fireEvent.change(await screen.findByTestId('trust-doc-visibility-d-pol'), { target: { value: 'public' } });
+      fireEvent.click(screen.getByTestId('trust-doc-reconfirm-d-pol'));
+      fireEvent.click(screen.getByTestId('trust-doc-disclosure-checkbox'));
+      fireEvent.click(screen.getByTestId('trust-doc-disclosure-confirm'));
+      save();
+      meanwhile();
+      release(new Response(JSON.stringify({ data: { documents: [], publicationRevision: 3 } }), { status: 200 }));
+      await waitFor(() => expect(toast.showToast).toHaveBeenCalledWith(expect.objectContaining({ type: 'success' })));
+      return { gated, run };
+    };
+
+    it('"keep mine" does not reuse a confirmation that an earlier save already spent', async () => {
+      const { gated, run } = await publicSavedWhile(() => fireEvent.click(screen.getByTestId('trust-doc-down-d-pol')));
+      await waitFor(() => expect(screen.getByTestId('trust-docs-save')).toBeEnabled());
+      api.updateTrustDocuments.mockResolvedValueOnce(stale());
+      api.getTrustPage.mockResolvedValue(fresh([gated, run], 4));
+      save();
+      await waitFor(() => expect(screen.getByTestId('trust-docs-conflict-keep')).toBeEnabled());
+      fireEvent.click(screen.getByTestId('trust-docs-conflict-keep'));
+      expect(screen.getByTestId('trust-doc-visibility-d-pol')).toHaveValue('public');
+      expect(screen.getByTestId('trust-doc-reconfirm-d-pol')).toBeInTheDocument();
+      expect(screen.getByTestId('trust-docs-save')).toBeDisabled();
+      save();
+      expect(api.updateTrustDocuments).toHaveBeenCalledTimes(2);
+    });
+
+    it('back to gated while public is being saved is a new decision once public is saved', async () => {
+      await publicSavedWhile(() => fireEvent.change(screen.getByTestId('trust-doc-visibility-d-pol'), { target: { value: 'gated' } }));
+      expect(await screen.findByTestId('trust-doc-reconfirm-d-pol')).toBeInTheDocument();
+      expect(screen.getByTestId('trust-docs-save')).toBeDisabled();
+    });
+
     it('says so when the page cannot be read again, and keeps the list', async () => {
       const err = vi.spyOn(console, 'error').mockImplementation(() => {});
       api.updateTrustDocuments.mockResolvedValue(stale());

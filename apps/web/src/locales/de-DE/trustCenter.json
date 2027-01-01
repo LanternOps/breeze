@@ -20,7 +20,9 @@
     "switchSetBack": "Diese Einstellung wurde inzwischen an anderer Stelle geändert, daher wurde Ihr Schalter zurückgesetzt. Prüfen Sie den aktuellen Stand und schalten Sie erneut.",
     "declarationChanged": "Diese Erklärung wurde inzwischen an anderer Stelle geändert und nicht zurückgezogen. Prüfen Sie zuerst die aktuelle.",
     "switchUnread": "Die Seite wurde inzwischen geändert und konnte nicht erneut gelesen werden, daher wurde Ihr Schalter zurückgesetzt. Versuchen Sie es gleich noch einmal.",
-    "switchChangedAgain": "Die Seite wurde noch einmal geändert, während Ihr Schalter gespeichert wurde, daher wurde er zurückgesetzt. Schalten Sie erneut."
+    "switchChangedAgain": "Die Seite wurde noch einmal geändert, während Ihr Schalter gespeichert wurde, daher wurde er zurückgesetzt. Schalten Sie erneut.",
+    "pageChanged": "Die Seite wurde inzwischen an anderer Stelle geändert, daher wurde nichts gespeichert. Prüfen Sie den aktuellen Stand und versuchen Sie es erneut.",
+    "notSavedAway": "{{section}}: nicht gespeichert. Die Seite des Vertrauenszentrums wurde inzwischen an anderer Stelle geändert. Öffnen Sie das Vertrauenszentrum und geben Sie Ihre Änderung erneut ein."
   },
   "rereadFailed": "Die Seite konnte nicht erneut gelesen werden. Die Anzeige kann veraltet sein; Ihr nicht gespeicherter Text bleibt erhalten."
 }

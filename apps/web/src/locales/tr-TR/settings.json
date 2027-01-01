@@ -2520,7 +2520,7 @@
           "description": "Müşteriler portaldan destek bildirimleri açabilir ve takip edebilir."
         },
         "enableAssetCheckout": {
-          "label": "Varlık ödemesi",
+          "label": "Varlık ödünç alma",
           "description": "Oturum açan kişiye ödünç verilmiş cihazları listeleyen, salt okunur bir “Equipment” sayfası ekler. Portalda henüz cihaz ödünç almak veya iade etmek mümkün değildir."
         },
         "enableSelfService": {

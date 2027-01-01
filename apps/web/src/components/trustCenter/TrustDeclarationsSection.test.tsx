@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { describe, expect, it, vi, beforeEach } from 'vitest';
-import { render, screen, fireEvent, waitFor, within } from '@testing-library/react';
+import { cleanup, render, screen, fireEvent, waitFor, within } from '@testing-library/react';
 import '@/lib/i18n';
 import { DECLARED_CONTROL_CATALOG } from '@breeze/shared';
 const api = vi.hoisted(() => ({ getTrustDeclarations: vi.fn(), declareTrustControl: vi.fn(), withdrawTrustDeclaration: vi.fn() }));
@@ -191,6 +191,18 @@ describe('TrustDeclarationsSection', () => {
       rerender(el(9));
       await waitFor(() => expect(screen.getByTestId('trust-declare-statement')).toHaveValue('Their newer statement.'));
       expect(screen.getByTestId('trust-declare-evidence')).toHaveValue('doc1');
+    });
+
+    it('a statement refused after the tab was left says so, with the section', async () => {
+      let release: (r: Response) => void = () => {};
+      api.getTrustDeclarations.mockResolvedValueOnce(declState({ active: [decl()] }))
+        .mockResolvedValue(declState({ active: [decl({ id: 'd2' })], publicationRevision: 9 }));
+      api.declareTrustControl.mockReturnValueOnce(new Promise<Response>((r) => { release = r; }));
+      mount();
+      await openAndType('We test our IR plan every year.');
+      cleanup();
+      release(stale());
+      await waitFor(() => expect(toast.showToast).toHaveBeenCalledWith(expect.objectContaining({ type: 'error', message: expect.stringMatching(/^Declared controls: not saved/) })));
     });
 
     it('the choice shows the evidence of both sides too', async () => {

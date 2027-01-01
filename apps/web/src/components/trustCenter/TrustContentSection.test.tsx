@@ -254,6 +254,22 @@ describe('TrustContentSection: a change made elsewhere is not written over', () 
     expect(toast.showToast).not.toHaveBeenCalledWith(expect.objectContaining({ type: 'success' }));
   });
 
+  it.each(['conflict', 'unread'])('a save that ends with "%s" after the tab was left says so, with the section', async (end) => {
+    const err = vi.spyOn(console, 'error').mockImplementation(() => {});
+    let release: (r: Response) => void = () => {};
+    api.updateTrustPage.mockReturnValueOnce(new Promise<Response>((r) => { release = r; }));
+    if (end === 'conflict') api.getTrustPage.mockResolvedValue(stateOf({ ...own, securityContactEmail: 'theirs@example.com', publicationRevision: 4 }));
+    else api.getTrustPage.mockRejectedValue(new Error('offline'));
+    const { unmount } = render(el(own));
+    type('trust-content-contact', 'mine@example.com');
+    clickSave();
+    unmount();
+    release(stale());
+    await waitFor(() => expect(toast.showToast).toHaveBeenCalledWith(expect.objectContaining({ type: 'error', message: expect.stringMatching(/^Page content: not saved/) })));
+    expect(toast.showToast).toHaveBeenCalledTimes(1);
+    err.mockRestore();
+  });
+
   it('keeps the typed text and says so when the page cannot be read again', async () => {
     api.updateTrustPage.mockResolvedValueOnce(stale());
     api.getTrustPage.mockRejectedValue(new Error('offline'));

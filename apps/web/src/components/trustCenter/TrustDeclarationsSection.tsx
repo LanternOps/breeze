@@ -17,8 +17,8 @@ import {
   type TrustDeclaration, type TrustDeclarationsState,
 } from '@/lib/api/trustPageDeclarations';
 import { useTrustControlCopy } from './trustControlCopy';
-import { isStaleRevision, quietWhenStale } from './trustDraft';
-import { TrustConflictChoice, TrustTakenOver } from './TrustDraftNotices';
+import { isStaleRevision, quietWhenStale, type SaveOutcome } from './trustDraft';
+import { TrustConflictChoice, TrustTakenOver, useSaveOutcomeToast } from './TrustDraftNotices';
 
 const DAY_MS = 86_400_000;
 const STATEMENT_MIN = 10;
@@ -39,6 +39,7 @@ export default function TrustDeclarationsSection({ orgId, orgFetch, state, canWr
   const [busy, setBusy] = useState(false);
 
   const { t: tc } = useTranslation('trustCenter');
+  const tellOutcome = useSaveOutcomeToast(t('orgRecord.trust.declarations.title'));
   // Only the newest read may apply, and never one of an older page than what is shown.
   const readSeq = useRef(0);
   const shown = useRef<TrustDeclarationsState | null>(null);
@@ -91,12 +92,12 @@ export default function TrustDeclarationsSection({ orgId, orgFetch, state, canWr
 
   /**
    * Sends with the revision of the declarations on screen. When that is old, reads them again and sends once more
-   * only if this control's declaration is still the one the person acted on. True when it was saved.
+   * only if this control's declaration is still the one the person acted on.
    */
-  const sendOnCurrent = async (controlId: DeclaredControlId, seenId: string | null, send: (expectedRevision: number) => Promise<unknown>): Promise<boolean> => {
+  const sendOnCurrent = async (controlId: DeclaredControlId, seenId: string | null, send: (expectedRevision: number) => Promise<unknown>): Promise<SaveOutcome> => {
     try {
       await send(shown.current?.publicationRevision ?? state.page.publicationRevision);
-      return true;
+      return 'saved';
     } catch (err) {
       if (!isStaleRevision(err)) throw err;
     }
@@ -105,18 +106,16 @@ export default function TrustDeclarationsSection({ orgId, orgFetch, state, canWr
       fresh = await read();
     } catch (err) {
       console.error('[TrustDeclarationsSection] re-read after a stale revision failed', err);
-      showToast({ type: 'error', message: tc('conflict.unread') });
-      return false;
+      return 'unread';
     }
-    if (activeId(fresh, controlId) !== seenId) return false;
+    if (activeId(fresh, controlId) !== seenId) return 'conflict';
     try {
       await send(fresh.publicationRevision);
-      return true;
+      return 'saved';
     } catch (err) {
       if (!isStaleRevision(err)) throw err;
-      showToast({ type: 'error', message: tc('conflict.changedAgain') });
       await load();
-      return false;
+      return 'stale';
     }
   };
   const friendly = (code: string) => ({
@@ -130,7 +129,7 @@ export default function TrustDeclarationsSection({ orgId, orgFetch, state, canWr
     sending.current = true;
     setBusy(true);
     try {
-      const saved = await sendOnCurrent(input.controlId, seenId, (expectedRevision) => runAction({
+      const outcome = await sendOnCurrent(input.controlId, seenId, (expectedRevision) => runAction({
         request: () => declareTrustControl(orgFetch, orgId, { ...input, expectedRevision }),
         successMessage: t('orgRecord.trust.declarations.saved'),
         errorFallback: t('orgRecord.trust.declarations.saveFailed'),
@@ -138,7 +137,8 @@ export default function TrustDeclarationsSection({ orgId, orgFetch, state, canWr
         suppressErrorToast: quietWhenStale,
       }));
       // Not saved: the dialog stays with the typed statement, and shows the other one when there is one.
-      if (saved) {
+      tellOutcome(outcome, '');
+      if (outcome === 'saved') {
         setEditing(null);
         await afterMutation();
       } else {
@@ -158,14 +158,15 @@ export default function TrustDeclarationsSection({ orgId, orgFetch, state, canWr
     sending.current = true;
     setBusy(true);
     try {
-      const saved = await sendOnCurrent(target.controlId, target.id, (expectedRevision) => runAction({
+      const outcome = await sendOnCurrent(target.controlId, target.id, (expectedRevision) => runAction({
         request: () => withdrawTrustDeclaration(orgFetch, orgId, target.id, expectedRevision),
         successMessage: t('orgRecord.trust.declarations.withdrawn'),
         errorFallback: t('orgRecord.trust.declarations.withdrawFailed'),
         friendly,
         suppressErrorToast: quietWhenStale,
       }));
-      if (!saved && activeId(shown.current, target.controlId) !== target.id) {
+      if (outcome !== 'conflict') tellOutcome(outcome, '');
+      if (outcome !== 'saved' && activeId(shown.current, target.controlId) !== target.id) {
         showToast({ type: 'error', message: tc('conflict.declarationChanged') });
       }
       await afterMutation();

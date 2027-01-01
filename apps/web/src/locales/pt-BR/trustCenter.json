@@ -20,7 +20,9 @@
     "switchSetBack": "Esta configuração foi alterada em outro lugar nesse meio-tempo, então seu botão voltou à posição anterior. Confira o estado atual e altere de novo.",
     "declarationChanged": "Esta declaração foi alterada em outro lugar nesse meio-tempo e não foi retirada. Confira primeiro a atual.",
     "switchUnread": "A página foi alterada nesse meio-tempo e não pôde ser lida novamente, então seu botão voltou à posição anterior. Tente de novo em instantes.",
-    "switchChangedAgain": "A página foi alterada mais uma vez enquanto seu botão era salvo, então ele voltou à posição anterior. Altere de novo."
+    "switchChangedAgain": "A página foi alterada mais uma vez enquanto seu botão era salvo, então ele voltou à posição anterior. Altere de novo.",
+    "pageChanged": "A página foi alterada em outro lugar nesse meio-tempo, então nada foi salvo. Confira o estado atual e tente de novo.",
+    "notSavedAway": "{{section}}: não foi salvo. A página da Central de Confiança foi alterada em outro lugar nesse meio-tempo. Abra a Central de Confiança e insira sua alteração de novo."
   },
   "rereadFailed": "Não foi possível ler a página novamente. O que você vê pode estar desatualizado; seu texto não salvo foi mantido."
 }

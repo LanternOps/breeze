@@ -1,6 +1,6 @@
 // What a section shows when its page was changed elsewhere while the person was editing (see trustDraft.ts).
 // It never says WHO changed it: that can be the customer in the portal or a colleague.
-import { useCallback, useId, useRef, type ReactNode } from 'react';
+import { useCallback, useEffect, useId, useRef, type ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
 import { showToast } from '@/components/shared/Toast';
 import type { SaveOutcome } from './trustDraft';
@@ -62,12 +62,21 @@ export function TrustTakenOver({ fields, testId }: { fields: string[]; testId: s
   );
 }
 
-/** The toast for a save that ended without `runAction` having said so. A conflict speaks for itself in the form. */
-export function useSaveOutcomeToast(): (outcome: SaveOutcome, savedMessage: string) => void {
+/**
+ * The toast for a save that ended without `runAction` having said so. A conflict speaks for itself in the form; when
+ * the person has left the tab meanwhile there is no form, and no typed text either: then a toast names the section.
+ */
+export function useSaveOutcomeToast(section: string): (outcome: SaveOutcome, savedMessage: string) => void {
   const { t } = useTranslation('trustCenter');
+  const here = useRef(false);
+  useEffect(() => {
+    here.current = true;
+    return () => { here.current = false; };
+  }, []);
   return useCallback((outcome, savedMessage) => {
     if (outcome === 'settled') showToast({ type: 'success', message: savedMessage });
-    if (outcome === 'unread') showToast({ type: 'error', message: t('conflict.unread') });
-    if (outcome === 'stale') showToast({ type: 'error', message: t('conflict.changedAgain') });
-  }, [t]);
+    if (outcome !== 'conflict' && outcome !== 'unread' && outcome !== 'stale') return;
+    if (!here.current) showToast({ type: 'error', message: t('conflict.notSavedAway', { section }) });
+    else if (outcome !== 'conflict') showToast({ type: 'error', message: t(outcome === 'unread' ? 'conflict.unread' : 'conflict.changedAgain') });
+  }, [section, t]);
 }

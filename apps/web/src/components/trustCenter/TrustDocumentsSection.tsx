@@ -17,8 +17,8 @@ export interface LinkedTrustDocument {
   /** Public: anyone with the page link downloads it. Gated: only requesters the MSP approves (W02d). */
   visibility: TrustDocumentVisibility;
   disclosureConfirmed: boolean;
-  /** The visibility the server holds a confirmation for (absent for a link added in this session). */
-  savedVisibility?: TrustDocumentVisibility;
+  /** This person confirmed this visibility here, and no save has carried that confirmation yet. */
+  decidedHere?: boolean;
 }
 
 /** What the open disclosure dialog confirms: a new link, or a linked document whose visibility changed. */
@@ -33,7 +33,6 @@ const linksOf = (documents: TrustLinkedDocument[]): LinkedTrustDocument[] =>
     documentId: d.documentId,
     title: d.title,
     visibility: d.visibility ?? 'public',
-    savedVisibility: d.visibility ?? 'public',
     disclosureConfirmed: d.disclosureConfirmedAt !== null,
   }));
 // Replace-all on the server, so the whole list is ONE field: two different lists cannot be joined by guessing.
@@ -46,18 +45,31 @@ const sameLinks: SameField<DocumentValues> = (_key, a, b) => {
 /**
  * The own list on top of what is saved NOW. A confirmation the server no longer holds for this visibility does not
  * carry over: a link the other side removed or made gated is a new disclosure decision, unless this person made
- * that very decision here.
+ * that very decision here and no save has carried it yet.
  */
 function keepOwnLinks(own: LinkedTrustDocument[], saved: LinkedTrustDocument[]): LinkedTrustDocument[] {
   const savedById = new Map(saved.map((l) => [l.documentId, l]));
   return own.map((l) => {
     const now = savedById.get(l.documentId);
-    const decidedHere = l.disclosureConfirmed && l.savedVisibility !== l.visibility;
     return {
       ...l,
-      savedVisibility: now?.visibility,
-      disclosureConfirmed: decidedHere || (now?.visibility === l.visibility && (l.disclosureConfirmed || now.disclosureConfirmed)),
+      disclosureConfirmed: l.decidedHere === true || (now?.visibility === l.visibility && (l.disclosureConfirmed || now.disclosureConfirmed)),
     };
+  });
+}
+
+/**
+ * After an own save: what the list (edited on meanwhile, perhaps) still holds of the confirmations. Those that were
+ * sent are spent, and a visibility other than the one now saved needs one of its own.
+ */
+function spendConfirmations(links: LinkedTrustDocument[], sent: LinkedTrustDocument[]): LinkedTrustDocument[] {
+  const sentById = new Map(sent.map((l) => [l.documentId, l]));
+  return links.map((l) => {
+    const was = sentById.get(l.documentId);
+    if (!was) return l;
+    return was.visibility === l.visibility
+      ? { ...l, decidedHere: false }
+      : { ...l, disclosureConfirmed: l.disclosureConfirmed && l.decidedHere === true };
   });
 }
 
@@ -92,7 +104,7 @@ export default function TrustDocumentsSection({ orgId, orgFetch, canWrite, docum
   const changed = changedFields(current, sameLinks).length > 0;
   const saving = useRef(false);
   const [askedBySave, setAskedBySave] = useState(false);
-  const tellOutcome = useSaveOutcomeToast();
+  const tellOutcome = useSaveOutcomeToast(tr('sections.documentsHeading'));
   const heading = useRef<HTMLHeadingElement>(null);
   const [pending, setPending] = useState<PendingDisclosure | null>(null);
   const [checked, setChecked] = useState(false);
@@ -140,10 +152,10 @@ export default function TrustDocumentsSection({ orgId, orgFetch, canWrite, docum
     if (!pending || !checked) return;
     if (pending.kind === 'add') {
       const { doc, visibility } = pending;
-      setLinks((prev) => [...prev, { documentId: doc.id, title: doc.title, visibility, disclosureConfirmed: true }]);
+      setLinks((prev) => [...prev, { documentId: doc.id, title: doc.title, visibility, disclosureConfirmed: true, decidedHere: true }]);
     } else {
       const id = pending.documentId;
-      setLinks((prev) => prev.map((l) => (l.documentId === id ? { ...l, disclosureConfirmed: true } : l)));
+      setLinks((prev) => prev.map((l) => (l.documentId === id ? { ...l, disclosureConfirmed: true, decidedHere: true } : l)));
     }
     setPending(null);
   };
@@ -154,7 +166,7 @@ export default function TrustDocumentsSection({ orgId, orgFetch, canWrite, docum
   const setVisibility = (id: string, visibility: TrustDocumentVisibility) => setLinks((prev) => prev.map((l) => {
     if (l.documentId !== id) return l;
     const confirmedOnServer = savedLinks.some((d) => d.documentId === id && d.visibility === visibility && d.disclosureConfirmed);
-    return { ...l, visibility, disclosureConfirmed: confirmedOnServer };
+    return { ...l, visibility, disclosureConfirmed: confirmedOnServer, decidedHere: false };
   }));
   const move = (index: number, delta: -1 | 1) => setLinks((prev) => {
     const to = index + delta;
@@ -196,9 +208,10 @@ export default function TrustDocumentsSection({ orgId, orgFetch, canWrite, docum
               return msg;
             },
           });
+          setLinks((now) => spendConfirmations(now, sending));
           // The answer repeats the links it was sent; titles and availability come with the reload.
           return saved?.publicationRevision !== undefined
-            ? { values: { links: sending.map((l) => ({ ...l, savedVisibility: l.visibility })) }, revision: saved.publicationRevision }
+            ? { values: { links: spendConfirmations(sending, sending) }, revision: saved.publicationRevision }
             : null;
         },
         reread: async () => {

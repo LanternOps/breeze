@@ -38,7 +38,7 @@ export default function TrustFaqSection({ orgId, orgFetch, state, canWrite, onRe
   const changed = current !== null && changedFields(current, sameFaq).length > 0;
   const saving = useRef(false);
   const [askedBySave, setAskedBySave] = useState(false);
-  const tellOutcome = useSaveOutcomeToast();
+  const tellOutcome = useSaveOutcomeToast(tr('title'));
   const addButton = useRef<HTMLButtonElement>(null);
   const [loadFailed, setLoadFailed] = useState(false);
   const [busy, setBusy] = useState(false);

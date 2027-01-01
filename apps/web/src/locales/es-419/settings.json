@@ -2520,7 +2520,7 @@
           "description": "Los clientes pueden abrir y realizar un seguimiento de los tickets de soporte desde el portal."
         },
         "enableAssetCheckout": {
-          "label": "Pago de activos",
+          "label": "Préstamo de activos",
           "description": "Agrega una página de solo lectura, “Equipment”, con los dispositivos prestados a la persona que inició sesión. Todavía no es posible retirar ni devolver dispositivos en el portal."
         },
         "enableSelfService": {
