@@ -86,7 +86,7 @@ function inventoryHolds(titles: Array<{ name: string; vendor: string | null }>) 
 
 function wrote(results: Array<{ title: { name: string; vendor: string | null }; outcome: 'succeeded' | 'unchanged' | 'skipped'; code?: string }>) {
   vi.mocked(writeInventoryDefaultLists).mockResolvedValue({
-    action: 'approve', target: { id: 'allow-1', name: 'Default Allowlist' }, created: false, overrides: [],
+    action: 'approve', target: { id: 'allow-1', name: 'Default Allowlist', mode: 'allowlist' }, created: false, overrides: [],
     results: results as any, gainedDeviceIds: [], uninstallsCancelled: 0,
   });
 }
@@ -249,7 +249,7 @@ describe('POST /software-inventory/bulk', () => {
     inventoryHolds([{ name: 'Zoom', vendor: null }]);
     const overrides = [{ policyId: 'pw', name: 'MSP Blocklist' }];
     vi.mocked(writeInventoryDefaultLists).mockResolvedValue({
-      action: 'deny', target: { id: 'block-1', name: 'Default Blocklist' }, created: true, overrides: overrides as any,
+      action: 'deny', target: { id: 'block-1', name: 'Default Blocklist', mode: 'blocklist' }, created: true, overrides: overrides as any,
       results: [{ title: { name: 'Zoom', vendor: null }, outcome: 'succeeded', code: 'MOVED_FROM_OTHER_LIST' }],
       gainedDeviceIds: [], uninstallsCancelled: 0,
     });
