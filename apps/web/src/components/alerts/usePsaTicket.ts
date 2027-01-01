@@ -8,7 +8,7 @@ import { showToast } from '../shared/Toast';
 
 /** What POST /alerts/:id/psa-ticket answers. It requests a ticket only with `admitted`; otherwise the alert had a request before. */
 type PsaTicketAnswer = { result?: string; data?: { createState?: string; externalTicketNumber?: string | null } };
-/** The earlier request is on its way, or has its ticket. In every other state nothing more happens by itself. */
+/** The earlier request is on its way, or has its ticket. Every other state needs a person. */
 const GOES_ON = ['never_attempted', 'create_in_flight', 'create_outcome_unknown', 'created'];
 
 /** Tickets are kept in the PSA, and the route takes the alert: POST /alerts/:id/psa-ticket refuses one that is not open. */
