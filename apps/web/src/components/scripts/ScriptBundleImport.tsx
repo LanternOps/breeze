@@ -105,12 +105,11 @@ export function ScriptBundleExportModal({
   const scripts = listed ?? [];
   const presentIds = useMemo(() => listed && new Set(listed.map(scriptId)), [listed]);
   const selection = useListSelection<ExportableScript>({ getRowId: scriptId, resetKey: 'export', presentIds });
-  const ticks = listRowSelection(selection, { rows: scripts, getRowId: scriptId, rowLabel: scriptName });
+  const limit = { max: MAX_BUNDLE_SCRIPTS, reason: t('bundle.exportLimit', { max: MAX_BUNDLE_SCRIPTS }) };
+  const ticks = listRowSelection(selection, { rows: scripts, getRowId: scriptId, rowLabel: scriptName, limit });
   const chosen = scripts.filter(script => selection.isSelected(script.id));
 
   if (!isOpen) return null;
-
-  const overLimit = chosen.length > MAX_BUNDLE_SCRIPTS;
 
   const handleExport = async () => {
     if (chosen.length === 0) return;
@@ -199,11 +198,7 @@ export function ScriptBundleExportModal({
         </div>
 
         <div className="flex items-center justify-end gap-3 border-t px-6 py-4">
-          {overLimit && (
-            <p className="mr-auto text-sm text-destructive">
-              {t('bundle.exportLimit', { max: MAX_BUNDLE_SCRIPTS })}
-            </p>
-          )}
+          {scripts.length > MAX_BUNDLE_SCRIPTS && <p className="mr-auto text-sm text-muted-foreground">{limit.reason}</p>}
           <button
             type="button"
             onClick={onClose}
@@ -214,7 +209,7 @@ export function ScriptBundleExportModal({
           <button
             type="button"
             onClick={handleExport}
-            disabled={list.data === null || chosen.length === 0 || overLimit || exporting}
+            disabled={list.data === null || chosen.length === 0 || exporting}
             className="inline-flex h-10 items-center justify-center gap-2 rounded-md bg-primary px-4 text-sm font-medium text-primary-foreground transition hover:bg-primary/90 disabled:cursor-not-allowed disabled:opacity-60"
             data-testid="bundle-export-submit"
           >

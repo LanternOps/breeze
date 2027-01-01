@@ -414,12 +414,27 @@ describe('ScriptBundleExportModal: the scripts that are exported', () => {
     expect(await exportTicked()).toEqual(['s1', 's3', 's4', 's5']);
   });
 
-  it('refuses more scripts than one file holds', async () => {
-    await open(201);
+  it('one tick for all stops at as many scripts as one file holds, and then clears', async () => {
+    await open(203);
+    fireEvent.click(box(203));
+    fireEvent.click(all());
+    expect(submit()).toBeEnabled();
+    expect(all().indeterminate).toBe(true);
+    expect(box(201)).toBeDisabled();
+    expect(box(201)).toHaveAttribute('title', 'You can export up to 200 scripts per bundle.');
+    expect(screen.getByText('You can export up to 200 scripts per bundle.')).toBeInTheDocument();
+    const ids = (await exportTicked())!;
+    expect(ids).toHaveLength(200);
+    expect(ids).toContain('s203');
     fireEvent.click(all());
     expect(submit()).toBeDisabled();
+  });
+
+  it('a range with Shift stops there too', async () => {
+    await open(203);
     fireEvent.click(box(1));
-    expect(submit()).toBeEnabled();
+    fireEvent.click(box(203), { shiftKey: true });
+    expect(await exportTicked()).toHaveLength(200);
   });
 
   it('one tick for all shows the mixed state and clears', async () => {
