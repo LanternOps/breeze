@@ -34,7 +34,7 @@ export interface DashboardData {
   groupId?: string;
   /** The operating system an analytics row counts, as the API stores it. */
   os?: { osType: string; osVersion: string } | null;
-  /** The open threats of all sources; no number where the card counts only Breeze's own. */
+  /** The open threats of all sources. Without it, or with null, the card counts only Breeze's own. */
   openFindings?: number | null;
   /** The start (UTC) of the week an enrollment count covers. */
   week?: Date | null;
@@ -295,7 +295,11 @@ export const DASHBOARD_METRICS = {
   'security.threats': {
     kind: 'count',
     // The list as it opens is what `openFindings` counts. `activeThreats` counts Breeze's own.
-    href: (d) => (typeof d.openFindings === 'number' ? THREATS_PATH : findingsHref(filterOf({ source: ['breeze'] }))),
+    // Null: the person names no organization and has none, and the list refuses a request without one.
+    href: ({ openFindings }) => {
+      if (openFindings === null) return null;
+      return openFindings === undefined ? findingsHref(filterOf({ source: ['breeze'] })) : THREATS_PATH;
+    },
     visible: gatedBy('/security'),
     testId: 'dashboard-security-threats-link',
   },

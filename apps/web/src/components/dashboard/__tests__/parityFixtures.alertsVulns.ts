@@ -216,7 +216,7 @@ export const activeThreatsFor = (s: Session): number => findingsFor(s, { state: 
 export interface ThreatsParityCase {
   name: string;
   /** What the dashboard's read answers. */
-  answer: (s: Session) => { activeThreats: number; openFindings?: number | null };
+  answer: (s: Session) => { activeThreats: number; openFindings?: number };
   /** The number that the card shows for it. */
   tileCount: (s: Session) => number;
 }
@@ -225,6 +225,5 @@ export const THREATS_PARITY: Record<string, ThreatsParityCase[]> = {
   'security.threats': [
     { name: 'the open threats of all sources', answer: (s) => ({ activeThreats: activeThreatsFor(s), openFindings: openFindingsFor(s) }), tileCount: openFindingsFor },
     { name: 'a server without that number', answer: (s) => ({ activeThreats: activeThreatsFor(s) }), tileCount: activeThreatsFor },
-    { name: 'a caller who gets null for it', answer: (s) => ({ activeThreats: activeThreatsFor(s), openFindings: null }), tileCount: activeThreatsFor },
   ],
 };

@@ -167,10 +167,63 @@ describe('security posture card', () => {
     expect(threats()).toHaveAttribute('href', '/security/threats');
   });
 
-  it.each([['without the number', undefined], ['with null for it', null]])("%s it shows Breeze's own threats, and opens those", (_name, openFindings) => {
-    render(<SecurityPostureCard security={loaded({ ...security, openFindings })} />);
+  it("without the number it shows Breeze's own threats, and opens those", () => {
+    render(<SecurityPostureCard security={loaded(security)} />);
     expect(threats()).toHaveTextContent('dashboard.security.threatsCount:4');
     expect(threats()).toHaveAttribute('href', findingsHref(filterOf({ source: ['breeze'] })));
+  });
+
+  it('with null for it the number is text: that person has no organization to open the list for', () => {
+    render(<SecurityPostureCard security={loaded({ ...security, openFindings: null })} />);
+    expect(screen.getByText('dashboard.security.threatsCount:4').tagName).toBe('SPAN');
+    expect(screen.queryByTestId('dashboard-security-threats-link')).toBeNull();
+  });
+
+  it('no device is measured, but a product reports threats: the number and its link stand beside "no data yet"', () => {
+    const none = { ...security, totalDevices: 0, atRiskDevices: 0, activeThreats: 0, securityScore: null };
+    const { rerender } = render(<SecurityPostureCard security={loaded({ ...none, openFindings: 3 })} />);
+    expect(screen.getByText('dashboard.security.empty')).toBeInTheDocument();
+    expect(threats()).toHaveTextContent('dashboard.security.openThreatsCount:3');
+    expect(threats()).toHaveAttribute('href', '/security/threats');
+    // Without a threat there is nothing to add: no device was looked at.
+    for (const openFindings of [0, null, undefined]) {
+      rerender(<SecurityPostureCard security={loaded({ ...none, openFindings })} />);
+      expect(screen.getByText('dashboard.security.empty')).toBeInTheDocument();
+      expect(document.querySelector('[data-metric="security.threats"]')).toBeNull();
+    }
+  });
+
+  describe('while the numbers are of the organization just left', () => {
+    const left = { ...loaded({ ...security, openFindings: 7 }), staleScope: true };
+    const noNumber = () => {
+      expect(screen.getByTestId('dashboard-security-card')).toBeInTheDocument();
+      expect(document.querySelector('[data-metric="security.threats"]')).toBeNull();
+      expect(document.querySelector('[data-metric="security.score"]')).toBeNull();
+    };
+
+    it('the card waits, and then shows the new ones', () => {
+      const { rerender } = render(<SecurityPostureCard security={{ ...left, isFetching: true }} />);
+      noNumber();
+      expect(screen.getByTestId('dashboard-security-card').querySelector('.skeleton')).not.toBeNull();
+      // An error of the former organization is not one of this.
+      rerender(<SecurityPostureCard security={{ ...left, isFetching: true, error: new Error('boom') }} />);
+      noNumber();
+      expect(screen.queryByText('boom')).toBeNull();
+      rerender(<SecurityPostureCard security={loaded({ ...security, openFindings: 2 })} />);
+      expect(threats()).toHaveTextContent('dashboard.security.openThreatsCount:2');
+    });
+
+    it('a read that failed says so instead of them', () => {
+      render(<SecurityPostureCard security={{ ...left, error: new Error('boom') }} />);
+      noNumber();
+      expect(screen.getByTestId('dashboard-security-card').querySelector('.skeleton')).toBeNull();
+      expect(screen.getByTestId('dashboard-security-card').querySelector('p')).not.toBeEmptyDOMElement();
+    });
+  });
+
+  it('a later read that failed keeps the numbers of this organization', () => {
+    render(<SecurityPostureCard security={{ ...loaded({ ...security, openFindings: 7 }), error: new Error('boom') }} />);
+    expect(threats()).toHaveTextContent('dashboard.security.openThreatsCount:7');
   });
 
   it('0 is a number, not a missing one', () => {

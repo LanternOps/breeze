@@ -37,7 +37,10 @@ export default function SecurityPostureCard({
 
   if (security.unavailable) return null;
 
-  if (security.isLoading) {
+  // The numbers are of the organization just left, and their links would open
+  // the one chosen now: wait, as `fleetPresence` does.
+  const { staleScope, isFetching, error } = security;
+  if (security.isLoading || (staleScope && (isFetching || !error))) {
     return (
       <div className="rounded-lg border bg-card p-5 shadow-xs" data-testid="dashboard-security-card">
         <div className="skeleton mb-4 h-4 w-28 rounded" />
@@ -49,19 +52,31 @@ export default function SecurityPostureCard({
 
   // A failed load must stay visible — hiding the security card on a 500
   // would be indistinguishable from the deliberate permission-hide above.
-  if (security.error && !security.data) {
+  if (error && (!security.data || staleScope)) {
     return (
       <div className="rounded-lg border bg-card p-5 shadow-xs" data-testid="dashboard-security-card">
         <DashboardMetric metric="security.title" className="text-sm font-semibold no-underline transition-colors hover:text-primary">
           {t('dashboard.security.title')}
         </DashboardMetric>
-        <p className="mt-3 text-xs text-muted-foreground">{getErrorMessage(security.error)}</p>
+        <p className="mt-3 text-xs text-muted-foreground">{getErrorMessage(error)}</p>
       </div>
     );
   }
 
   const data = security.data;
   if (!data) return null;
+
+  const { securityScore, openFindings } = data;
+  // The number and its link go together (`security.threats`).
+  const allSources = typeof openFindings === 'number';
+  const threats = allSources ? openFindings : data.activeThreats;
+  const threatCount = (
+    <span className={cn(threats > 0 && 'font-medium text-destructive')}>
+      <DashboardMetric metric="security.threats" data={{ openFindings }}>
+        {allSources ? t('dashboard.security.openThreatsCount', { count: threats }) : t('dashboard.security.threatsCount', { count: threats })}
+      </DashboardMetric>
+    </span>
+  );
 
   if (data.totalDevices === 0) {
     return (
@@ -70,14 +85,12 @@ export default function SecurityPostureCard({
           {t('dashboard.security.title')}
         </DashboardMetric>
         <p className="mt-3 text-sm text-muted-foreground">{t('dashboard.security.empty')}</p>
+        {/* A product can report a threat where no device has a measured security state. */}
+        {allSources && threats > 0 && <p className="mt-2 text-xs">{threatCount}</p>}
       </div>
     );
   }
 
-  const { securityScore, openFindings } = data;
-  // The number and its link go together (`security.threats`).
-  const allSources = typeof openFindings === 'number';
-  const threats = allSources ? openFindings : data.activeThreats;
   const band = securityScore === null ? null : scoreBand(securityScore);
 
   return (
@@ -130,11 +143,7 @@ export default function SecurityPostureCard({
             </DashboardMetric>
           </span>
         )}
-        <span className={cn(threats > 0 && 'font-medium text-destructive')}>
-          <DashboardMetric metric="security.threats" data={{ openFindings }}>
-            {allSources ? t('dashboard.security.openThreatsCount', { count: threats }) : t('dashboard.security.threatsCount', { count: threats })}
-          </DashboardMetric>
-        </span>
+        {threatCount}
       </div>
     </div>
   );

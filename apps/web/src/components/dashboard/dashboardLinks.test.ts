@@ -333,7 +333,11 @@ describe('the threat number', () => {
     expect(metricHref('security.threats', { openFindings })).toBe(href);
   });
 
-  it.each([[null], [undefined]])('%s: the list of what Breeze itself found', (openFindings) => {
-    expect(metricHref('security.threats', { openFindings })).toBe(findingsHref(filterOf({ source: ['breeze'] })));
+  it('a server without that number: the list of what Breeze itself found', () => {
+    expect(metricHref('security.threats', {})).toBe(findingsHref(filterOf({ source: ['breeze'] })));
+  });
+
+  it('null, for a person without an organization: no link, for the list needs one', () => {
+    expect(metricHref('security.threats', { openFindings: null })).toBeNull();
   });
 });
