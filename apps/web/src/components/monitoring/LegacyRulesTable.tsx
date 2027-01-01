@@ -219,6 +219,7 @@ export default function LegacyRulesTable({ onConverted }: { onConverted?: () => 
           )}
           states={{
             empty: <EmptyState title={t('monitoring:legacy.empty')} testId="legacy-rules-empty" />,
+            ...(truncated && { noMatch: <EmptyState title={t('monitoring:ruleLists.noneInPart')} testId="legacy-alert-rules-state-no-match" /> }),
             ...(error && {
               error: <LoadErrorState error={error} onRetry={reload} title={t('monitoring:legacy.errors.fetch')} size="sm" testId="legacy-rules-error" />,
             }),

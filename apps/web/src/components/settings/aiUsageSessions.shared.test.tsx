@@ -107,7 +107,9 @@ describe('the AI sessions as a shared list', () => {
   });
 
   it('a page behind the last one never says that there are no sessions', async () => {
-    window.location.hash = '#sessions.page=9';
+    window.location.hash = '#usage-by-user&sessions.page=9';
+    // jsdom tells of the new address later, a page that loads does not: that event is over before the list is there.
+    await new Promise((resolve) => setTimeout(resolve, 20));
     serveSessions(many(3));
     render(<AiUsagePage />);
     await sessionRow('Chat 1');

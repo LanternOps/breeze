@@ -103,6 +103,23 @@ describe.each(LISTS)('$name', ({ draw, fill, prefix, id, scope }) => {
   });
 });
 
+describe('a list of which only a part was read', () => {
+  it.each(LISTS)('$name: says so, offers no order, and does not call a search without a hit complete', async ({ draw, prefix, id }) => {
+    // The server names more rules than the list reads.
+    let n = 0;
+    request.mockImplementation(async () => {
+      n += 1;
+      return json({ data: Array.from({ length: 100 }, (_, i) => ({ ...rule(n * 1000 + i), systemManaged: id === 'builtin-rules' })), pagination: { total: 1_000_000 } });
+    });
+    window.location.hash = `#${prefix}.q=nowhere`;
+    draw();
+    expect(await screen.findByText('None of the rules that were read match. Not every rule was read.')).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Clear filters' }));
+    await ruleRow('Rule 1000');
+    expect(screen.queryByTestId(`${id}-table-sort-name`)).toBeNull();
+  });
+});
+
 describe('two lists on one page', () => {
   it('never read each other\'s page or search, nor those of the list above', async () => {
     builtIn = many(60);

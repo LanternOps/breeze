@@ -33,6 +33,13 @@ describe('the deliveries of a webhook as a shared list', () => {
     expect(within(screen.getByTestId('webhook-deliveries-columns-option-event')).getByRole('checkbox')).toBeDisabled();
   });
 
+  it('a column moves past the one before it on screen, not past a hidden one', () => {
+    render(<WebhookDeliveryHistory deliveries={[delivery()]} />);
+    fireEvent.click(screen.getByRole('button', { name: 'Columns' }));
+    fireEvent.click(screen.getByTestId('webhook-deliveries-columns-move-up-status'));
+    expect(screen.getAllByRole('columnheader').map((header) => header.textContent)).toEqual(['Timestamp', 'Status', 'Event', 'Response']);
+  });
+
   it('offers no order: the server has one, the newest first', () => {
     render(<WebhookDeliveryHistory deliveries={[delivery()]} />);
     const table = screen.getByTestId('webhook-deliveries-table');

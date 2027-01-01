@@ -561,6 +561,7 @@
   "ruleLists": {
     "filterNotHere": "This list can only be filtered by one severity and one status at a time.",
     "cut": "Not every built-in alert is listed. Select an organization to see all of its own.",
+    "noneInPart": "None of the rules that were read match. Not every rule was read.",
     "sortCut": "Only a part of the rules was read, so they cannot be sorted."
   },
   "builtInRules": {

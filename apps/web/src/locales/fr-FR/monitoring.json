@@ -561,6 +561,7 @@
   "ruleLists": {
     "filterNotHere": "Cette liste ne peut être filtrée que par une gravité et un statut à la fois.",
     "cut": "Les alertes intégrées ne sont pas toutes affichées. Sélectionnez une organisation pour voir toutes les siennes.",
+    "noneInPart": "Aucune des règles lues ne correspond. Les règles n’ont pas toutes été lues.",
     "sortCut": "Seule une partie des règles a été lue ; elles ne peuvent donc pas être triées."
   },
   "builtInRules": {

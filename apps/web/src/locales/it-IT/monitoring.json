@@ -561,6 +561,7 @@
   "ruleLists": {
     "filterNotHere": "Questo elenco può essere filtrato solo per una gravità e uno stato alla volta.",
     "cut": "Non tutti gli avvisi integrati sono elencati. Seleziona un’organizzazione per vedere tutti i suoi.",
+    "noneInPart": "Nessuna delle regole lette corrisponde. Non tutte le regole sono state lette.",
     "sortCut": "È stata letta solo una parte delle regole, quindi non possono essere ordinate."
   },
   "builtInRules": {

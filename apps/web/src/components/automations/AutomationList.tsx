@@ -1,5 +1,6 @@
 import { useMemo } from 'react';
 import { useTranslation } from 'react-i18next';
+import { pageFromHash, useHashParam } from '@/lib/useHashParam';
 import type { TFunction } from 'i18next';
 import { Layers, Clock, Webhook, Zap, Hand, Calendar, ArrowRightLeft, Bot } from 'lucide-react';
 import type { FilterFieldDefinition, FlowConversionFidelity, FlowConversionFinding, FlowConversionState } from '@breeze/shared';
@@ -12,7 +13,7 @@ import { OrgName, useOrgName } from '../scripts/ScriptScope';
 import { ENTITY_LINK_CLASS } from '../shared/EntityLink';
 import { FilterBar } from '../shared/filter';
 import { FilterSelect } from '../shared/FilterSelect';
-import { ObjectList, type ListColumn, type ListQueryState, type ListSource, type ObjectAction } from '../shared/list';
+import { decodeListFilter, ObjectList, type ListColumn, type ListQueryState, type ListSource, type ObjectAction } from '../shared/list';
 import { useOrgStore } from '../../stores/orgStore';
 import { FidelityBadge } from './conversion/FidelityBadge';
 import { CHIP_TONE } from '../shared/chipTones';
@@ -140,6 +141,8 @@ const STATUS_VALUES = { status: ['enabled', 'disabled'] } as const;
 const DEFAULT_COLUMNS = ['name', 'organization', 'trigger', 'lastRun', 'enabled', 'move'];
 /** The keys of the list in the address are `jobs.…`: the tabs, a run history and the panel stand before them. */
 export const JOBS_HASH_PREFIX = 'jobs';
+
+const NO_JOBS: Automation[] = [];
 
 function matchesJob(automation: Automation, { filter, search }: Pick<ListQueryState, 'filter' | 'search'>): boolean {
   const status = valueOfField(filter, 'status');
@@ -411,7 +414,20 @@ export default function AutomationList({
     type: 'enum', operators: ['equals'], enumValues: [...STATUS_VALUES.status],
     enumLabels: { enabled: t('common:states.enabled'), disabled: t('common:states.disabled') },
   }], [t]);
-  const source: ListSource<Automation, never> = { kind: 'static', rows, whole: true, supports, matches: matchesJob };
+  // A link can name a page of jobs that are still on their way: the list waits for it, instead of going to the last page there is so far.
+  const [pageParam] = useHashParam(`${JOBS_HASH_PREFIX}.page`);
+  const [sizeParam] = useHashParam(`${JOBS_HASH_PREFIX}.size`);
+  const [searchParam] = useHashParam(`${JOBS_HASH_PREFIX}.q`);
+  const [filterParam] = useHashParam(`${JOBS_HASH_PREFIX}.filters`);
+  const awaitsPage = useMemo(() => {
+    const before = (pageFromHash(pageParam) - 1) * (Number(sizeParam) || 50);
+    if (read?.state !== 'reading' || before === 0) return false;
+    const state = { search: searchParam, filter: filterParam ? decodeListFilter(filterParam) : null };
+    return rows.filter((row) => matchesJob(row, state)).length <= before;
+  }, [read?.state, rows, pageParam, sizeParam, searchParam, filterParam]);
+  const source: ListSource<Automation, never> = {
+    kind: 'static', rows: awaitsPage ? NO_JOBS : rows, loading: awaitsPage, whole: true, supports, matches: matchesJob,
+  };
   // Of a part, "no jobs" says nothing about the others.
   const noneInPart = whole ? null : (
     <EmptyState

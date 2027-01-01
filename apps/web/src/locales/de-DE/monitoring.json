@@ -561,6 +561,7 @@
   "ruleLists": {
     "filterNotHere": "Diese Liste lässt sich nur nach jeweils einem Schweregrad und einem Status filtern.",
     "cut": "Nicht alle integrierten Alarme werden aufgeführt. Wählen Sie eine Organisation, um alle ihre Alarme zu sehen.",
+    "noneInPart": "Keine der gelesenen Regeln passt. Es wurden nicht alle Regeln gelesen.",
     "sortCut": "Es wurde nur ein Teil der Regeln gelesen, deshalb lassen sie sich nicht sortieren."
   },
   "builtInRules": {

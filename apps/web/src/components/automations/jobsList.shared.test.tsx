@@ -18,6 +18,8 @@ vi.mock('./AutomationRunHistory', () => ({
 }));
 
 import AutomationsPage from './AutomationsPage';
+import { navigateTo } from '@/lib/navigation';
+import { showToast } from '../shared/Toast';
 import { fetchWithAuth, useAuthStore } from '../../stores/auth';
 import { useOrgStore } from '../../stores/orgStore';
 import { isOff, jobAction, jobRow, jobsAddress, jobsPerson, jobSwitch, listsJob } from './jobsListTestKit';
@@ -171,5 +173,22 @@ describe('the Jobs list offers only what a person may do', () => {
     render(<AutomationsPage />);
     expect(within(await jobRow('Job 1')).getByText('Contoso')).toBeInTheDocument();
     expect(within(await table()).getByRole('columnheader', { name: 'Organization' })).toBeInTheDocument();
+  });
+});
+
+describe('"View run" in the message after a start', () => {
+  afterEach(() => window.history.replaceState(null, '', '/'));
+
+  it('opens the run over the list as it is', async () => {
+    window.history.replaceState(null, '', '/jobs#all&jobs.q=Job&jobs.page=2');
+    list = jobs(60);
+    render(<AutomationsPage />);
+    fireEvent.click(jobAction(await jobRow('Job 60'), 'run')!);
+    await waitFor(() => expect(showToast).toHaveBeenCalled());
+    act(() => vi.mocked(showToast).mock.calls.at(-1)![0].action!.onClick());
+    const address = vi.mocked(navigateTo).mock.calls.at(-1)![0];
+    expect(address).toMatch(/^\/jobs#runs-job-60&/);
+    expect(address).toContain('jobs.q=Job');
+    expect(address).toContain('jobs.page=2');
   });
 });

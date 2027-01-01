@@ -561,6 +561,7 @@
   "ruleLists": {
     "filterNotHere": "Bu liste aynı anda yalnızca bir öneme ve bir duruma göre filtrelenebilir.",
     "cut": "Yerleşik uyarıların tümü listelenmiyor. Bir kuruluşun tüm uyarılarını görmek için onu seçin.",
+    "noneInPart": "Okunan kuralların hiçbiri eşleşmiyor. Kuralların tümü okunmadı.",
     "sortCut": "Kuralların yalnızca bir kısmı okunduğu için sıralanamazlar."
   },
   "builtInRules": {

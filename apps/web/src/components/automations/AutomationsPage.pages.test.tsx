@@ -140,6 +140,20 @@ describe('AutomationsPage reads every job', () => {
     expect(screen.getByText('240 of 240 jobs')).toBeInTheDocument();
   });
 
+  it.each(['#all&jobs.page=4&jobs.size=50', '#all&jobs.page=2&jobs.size=50&jobs.q=Job%202'])('a link to a page of jobs that are not read yet opens that page (%s)', async (address) => {
+    list = jobs(240);
+    const slow = deferred();
+    gate = { 2: slow.wait };
+    window.location.hash = address;
+    render(<AutomationsPage />);
+    await screen.findByTestId('automations-reading');
+    await waitFor(() => expect(listReads()).toHaveLength(2));
+    await act(async () => { slow.open(); });
+    await waitFor(() => expect(screen.queryByTestId('automations-reading')).toBeNull());
+    expect(listsJob(address.includes('page=4') ? 'Job 151' : 'Job 239')).toBe(true);
+    expect(window.location.hash).toContain(address.slice(1, 16));
+  });
+
   it('does not open an automation that belongs to a monitor by its address', async () => {
     list = [...jobs(2), job(3, { managedByMonitorId: 'mon-1' })];
     window.location.hash = '#runs-job-3';

@@ -346,8 +346,11 @@ export default function AutomationsPage() {
     runningRef.current.add(automation.id);
     setRunning(new Set(runningRef.current));
     let neverSent = false;
-    // By address, not by state: the toast outlives this page when the person moves on.
-    const openRuns = (runId: string | null) => void navigateTo(`/jobs#${runsHash({ automationId: automation.id, runId })}`);
+    // By address, not by state: the toast outlives this page when the person moves on. On this page the list stays as it is.
+    const openRuns = (runId: string | null) => {
+      const part = runsHash({ automationId: automation.id, runId });
+      void navigateTo(`/jobs#${window.location.pathname === '/jobs' ? hashFor(part) : part}`);
+    };
     try {
       const answer = await runAction<{ run?: { id?: string; status?: string } } | null>({
         request: () =>

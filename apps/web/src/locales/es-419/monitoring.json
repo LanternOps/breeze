@@ -561,6 +561,7 @@
   "ruleLists": {
     "filterNotHere": "Esta lista solo se puede filtrar por una severidad y un estado a la vez.",
     "cut": "No se muestran todas las alertas integradas. Seleccione una organización para ver todas las suyas.",
+    "noneInPart": "Ninguna de las reglas leídas coincide. No se leyeron todas las reglas.",
     "sortCut": "Solo se leyó una parte de las reglas, por lo que no se pueden ordenar."
   },
   "builtInRules": {

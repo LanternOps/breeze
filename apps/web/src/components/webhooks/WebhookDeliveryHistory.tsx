@@ -258,7 +258,7 @@ export default function WebhookDeliveryHistory({
             items={chooserItems}
             visibleIds={visible}
             onToggle={prefs.toggleColumn}
-            onMove={prefs.moveColumn}
+            onMove={(id, direction) => prefs.moveColumn(id, direction, new Set(shown.map((column) => column.id)))}
             onReset={prefs.resetColumns}
             testId="webhook-deliveries-columns"
           />

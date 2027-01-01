@@ -5,7 +5,8 @@ import { Flag } from 'lucide-react';
 import { fetchWithAuth, useAuthStore } from '../../stores/auth';
 import { usePermissions } from '@/lib/permissions';
 import { asList } from '@/lib/asList';
-import { useHashParam } from '@/lib/useHashParam';
+import { writeHashKeys } from '@/lib/hashParams';
+import { navigateTo } from '@/lib/navigation';
 import { formatDateTime } from '@/lib/dateTimeFormat';
 import { formatCurrency, formatNumber } from '@/lib/i18n/format';
 import { ObjectList, type ListColumn, type ListQueryState, type ListSource } from '../shared/list';
@@ -48,6 +49,12 @@ const FLAGGED = 'flagged';
 /** The view of the figures above stands in front of these keys. */
 const HASH_PREFIX = 'sessions';
 
+/** Takes the page out of the address, and tells the list (a plain rewrite of the address does not). */
+function toFirstPage(): void {
+  const { pathname, search, hash } = window.location;
+  void navigateTo(`${pathname}${search}${writeHashKeys(hash, { [`${HASH_PREFIX}.page`]: null }, []) || '#'}`, { replace: true });
+}
+
 type SessionsQuery = { url: string; offset: number; size: number };
 
 /** One page. It asks for one session more, to know whether others follow: the route sends no total. */
@@ -73,7 +80,6 @@ export default function AiUsageSessions({ scope }: { scope: string }): JSX.Eleme
   /** The server lists sessions of one organization only, and none was chosen. */
   const [orgRequired, setOrgRequired] = useState(false);
   const [hasPeople, setHasPeople] = useState(false);
-  const [, setPage] = useHashParam(`${HASH_PREFIX}.page`);
   const source = useMemo<ListSource<SessionRow, SessionsQuery>>(() => ({
     kind: 'server',
     toServerQuery: toQuery,
@@ -84,11 +90,11 @@ export default function AiUsageSessions({ scope }: { scope: string }): JSX.Eleme
         setOrgRequired(organizationRequired);
         if (rows.some((row) => row.userId)) setHasPeople(true);
         // A link can name a page that is no longer there. How many there are is not known, so it leads to the first.
-        if (offset > 0 && rows.length === 0) setPage('');
+        if (offset > 0 && rows.length === 0) toFirstPage();
       }
       return { rows, total: data.length > size || (offset > 0 && rows.length === 0) ? null : offset + rows.length };
     },
-  }), [setPage]);
+  }), []);
 
   // The rows hold only the person's id.
   const viewer = useAuthStore((s) => s.user);

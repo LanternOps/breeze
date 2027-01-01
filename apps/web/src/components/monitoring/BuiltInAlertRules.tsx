@@ -12,6 +12,7 @@ import { ObjectList, type ListColumn, type ListSource } from '../shared/list';
 import { loadErrorFromStatus, loadErrorFromThrown, type LoadError } from '../shared/states/loadError';
 import { LoadErrorState } from '../shared/states/LoadErrorState';
 import { LoadingState } from '../shared/states/LoadingState';
+import { EmptyState } from '../shared/EmptyState';
 import { StateRegion } from '../shared/states/StateRegion';
 import { matchesRule, ruleFilterFields, ruleFilterSupports, severityLabel, severityRank, stateLabel, withoutSort } from './ruleListFilter';
 import { useRowWrites } from './useRowWrites';
@@ -229,6 +230,7 @@ export default function BuiltInAlertRules({ orgId }: { orgId?: string | null }) 
               testId="builtin-rules-filter"
             />
           )}
+          states={cut ? { noMatch: <EmptyState title={t('monitoring:ruleLists.noneInPart')} testId="builtin-rules-state-no-match" /> } : undefined}
           testId="builtin-rules"
         />
       )}
