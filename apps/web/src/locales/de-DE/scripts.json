@@ -720,7 +720,7 @@
     },
     "deleteDialog": {
       "title": "Kategorie löschen",
-      "description": "Dadurch werden die Kategorie und ihre Unterkategorien entfernt. Skripte bleiben bestehen, werden aber nicht kategorisiert."
+      "message": "„{{name}}“ und die Unterkategorien löschen? Die Skripte bleiben bestehen, haben dann aber keine Kategorie mehr."
     },
     "status": {
       "active": "Aktiv",
@@ -1266,8 +1266,7 @@
     "bulkDescription": "Wählen Sie Skripte und dann die anzuwendenden Tags aus.",
     "deleteDialog": {
       "title": "Tag löschen",
-      "confirmPrefix": "Löschen:",
-      "confirmSuffix": "Etikett? Dadurch wird es aus allen Skripten entfernt."
+      "message": "Das Tag „{{name}}“ löschen? Es wird aus allen Skripten entfernt."
     }
   },
   "scriptTemplateGallery": {
@@ -1370,8 +1369,6 @@
     "importButton": "Bundle importieren",
     "exportTitle": "Skript-Bundle exportieren",
     "exportDescription": "Skripte auswählen, um sie als portables JSON-Bundle herunterzuladen.",
-    "selectAll": "Alle auswählen",
-    "clearSelection": "Auswahl aufheben",
     "exportSelected": "{{count}} ausgewählte exportieren",
     "exportEmpty": "Keine Skripte zum Exportieren verfügbar.",
     "incomplete": "Diese Liste ist nicht vollständig: Sie zeigt {{shown}} Skripte, und es gibt weitere. „Alle auswählen“ umfasst nur die angezeigten Skripte.",

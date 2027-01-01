@@ -370,3 +370,72 @@ describe('the bundle windows are dialogs', () => {
     expect(onClose).toHaveBeenCalledOnce();
   });
 });
+
+describe('ScriptBundleExportModal: the scripts that are exported', () => {
+  let exported: string[][];
+  const box = (n: number) => screen.getByTestId(`bundle-export-check-s${n}`);
+  const all = () => screen.getByTestId('bundle-export-select-all') as HTMLInputElement;
+  const submit = () => screen.getByTestId('bundle-export-submit');
+
+  async function open(count = 5) {
+    const data = Array.from({ length: count }, (_, i) => ({ id: `s${i + 1}`, name: `Script ${i + 1}`, language: 'bash' }));
+    fetchWithAuthMock.mockImplementation(async (input) => {
+      const query = new URLSearchParams(String(input).split('?')[1]);
+      if (String(input).startsWith('/scripts/bundle/export')) {
+        exported.push(query.get('ids')!.split(','));
+        return jsonResponse({}, false);
+      }
+      const page = Number(query.get('page'));
+      return jsonResponse({ data: data.slice((page - 1) * 100, page * 100), pagination: { total: count } });
+    });
+    render(<ScriptBundleExportModal isOpen onClose={vi.fn()} />);
+    await screen.findByText(`Script ${count}`);
+  }
+
+  async function exportTicked() {
+    fireEvent.click(submit());
+    await waitFor(() => expect(exported).toHaveLength(1));
+    expect(submit()).toHaveTextContent(`Export ${exported[0]!.length} selected`);
+    return exported[0];
+  }
+
+  beforeEach(() => { exported = []; });
+
+  it('sends the one script that is ticked', async () => {
+    await open();
+    fireEvent.click(box(3));
+    expect(await exportTicked()).toEqual(['s3']);
+  });
+
+  it('sends all scripts, without one whose tick was taken away again', async () => {
+    await open();
+    fireEvent.click(all());
+    fireEvent.click(box(2));
+    expect(await exportTicked()).toEqual(['s1', 's3', 's4', 's5']);
+  });
+
+  it('refuses more scripts than one file holds', async () => {
+    await open(201);
+    fireEvent.click(all());
+    expect(submit()).toBeDisabled();
+    fireEvent.click(box(1));
+    expect(submit()).toBeEnabled();
+  });
+
+  it('one tick for all shows the mixed state and clears', async () => {
+    await open();
+    fireEvent.click(box(1));
+    expect(all().indeterminate).toBe(true);
+    fireEvent.click(all());
+    expect(all()).toBeChecked();
+    fireEvent.click(all());
+    expect(submit()).toBeDisabled();
+  });
+
+  it('ticks a range with Shift', async () => {
+    await open();
+    fireEvent.click(box(4));
+    fireEvent.click(box(2), { shiftKey: true });
+    expect([...(await exportTicked())!].sort()).toEqual(['s2', 's3', 's4']);
+  });
+});

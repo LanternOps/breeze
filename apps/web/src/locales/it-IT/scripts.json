@@ -720,7 +720,7 @@
     },
     "deleteDialog": {
       "title": "Elimina categoria",
-      "description": "La categoria e le relative sottocategorie verranno rimosse. Gli script resteranno disponibili ma senza categoria."
+      "message": "Eliminare \"{{name}}\" e le relative sottocategorie? Gli script restano, ma senza categoria."
     },
     "status": {
       "active": "Attivo",
@@ -1266,8 +1266,7 @@
     "bulkDescription": "Seleziona gli script, quindi scegli i tag da applicare.",
     "deleteDialog": {
       "title": "Elimina tag",
-      "confirmPrefix": "Eliminare il tag",
-      "confirmSuffix": "? Questo lo rimuoverà da tutti gli script."
+      "message": "Eliminare il tag \"{{name}}\"? Verrà rimosso da tutti gli script."
     }
   },
   "scriptTemplateGallery": {
@@ -1370,8 +1369,6 @@
     "importButton": "Importa bundle",
     "exportTitle": "Esporta bundle di script",
     "exportDescription": "Seleziona gli script da scaricare come bundle JSON portatile.",
-    "selectAll": "Seleziona tutto",
-    "clearSelection": "Annulla selezione",
     "exportSelected": "Esporta {{count}} selezionati",
     "exportEmpty": "Nessuno script disponibile per l'esportazione.",
     "incomplete": "Questo elenco non è completo: mostra {{shown}} script e ce ne sono altri. “Seleziona tutto” prende solo gli script mostrati.",
