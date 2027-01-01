@@ -63,7 +63,10 @@ vi.mock('../../middleware/auth', () => ({
   },
   // RBAC (ALERTS_WRITE) is covered elsewhere; always granted here so the
   // partner-wide capability gate is what's under test.
-  requirePermission: () => async (_c: any, next: any) => next(),
+  requirePermission: () => async (c: any, next: any) => {
+    c.set('permissions', { permissions: [{ resource: '*', action: '*' }] });
+    await next();
+  },
   requireMfa: () => async (_c: any, next: any) => next(),
   // Referenced (unused) by ./helpers' import of siteAccessCheck; not invoked
   // by any path these tests exercise.

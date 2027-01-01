@@ -48,7 +48,7 @@ import {
   validateNotificationChannelConfig,
   validatePushoverChannelInheritance,
 } from './helpers';
-import { PERMISSIONS } from '../../services/permissions';
+import { hasPermission, PERMISSIONS } from '../../services/permissions';
 import { PG_UUID_REGEX } from '../../utils/uuid';
 import { webhookOriginChangeWouldRetainAuthorization } from '../../services/credentialOriginBinding';
 
@@ -448,7 +448,10 @@ channelsRoutes.get(
     }
     return c.json({ data: {
       ...await previewChannelRemovalFromRoutingRules(db, channelId, auth),
-      escalation: await escalationPoliciesUsingChannel(channel, auth),
+      // Named only to a person who may read the list of policies, as GET /alerts/policies asks for it.
+      escalation: await escalationPoliciesUsingChannel(channel, auth, {
+        mayReadPolicies: hasPermission(c.get('permissions'), PERMISSIONS.ALERTS_READ.resource, PERMISSIONS.ALERTS_READ.action),
+      }),
     } });
   }
 );

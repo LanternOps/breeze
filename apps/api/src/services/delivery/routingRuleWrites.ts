@@ -284,11 +284,12 @@ export type EscalationUse = {
  * leaves those steps as they are, and they then no longer send through it. An organization's channel is
  * used by its own policies and those of its partner; a partner's channel by the policies of the partner
  * and of all its organizations. Read in system scope, so that a policy out of the caller's reach is
- * counted; only one the caller may read is named.
+ * counted; only one the caller may read is named, and none without `mayReadPolicies`.
  */
 export async function escalationPoliciesUsingChannel(
   channel: RoutingOwner & { id: string },
   auth: Pick<AuthContext, 'scope' | 'canAccessOrg'> & { partnerId?: string | null },
+  { mayReadPolicies }: { mayReadPolicies: boolean },
 ): Promise<EscalationUse> {
   const { orgId } = channel;
   const rows = await runOutsideDbContext(() => withSystemDbAccessContext(async () => {
@@ -309,7 +310,7 @@ export async function escalationPoliciesUsingChannel(
     return withOrgNames(db, found);
   }));
   const policies = rows
-    .filter((row) => (row.orgId !== null
+    .filter((row) => mayReadPolicies && (row.orgId !== null
       ? auth.canAccessOrg(row.orgId)
       : canReadPartnerWideRows({ scope: auth.scope, partnerId: auth.partnerId ?? null }, row.partnerId)))
     .map(({ partnerId: _partnerId, ...policy }) => policy);

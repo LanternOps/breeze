@@ -107,4 +107,18 @@ describe('GET /alerts/channels/:id/routing-impact', () => {
     expect((await impact(client, mine)).escalation).toMatchObject({ policies: [{ name: 'Partner wide', orgId: null }], hidden: 0 });
     expect((await client.get(`/alerts/channels/${theirs}/routing-impact`)).status).toBe(404);
   });
+
+  runDb('a person who may change alerts and not read them gets the number of the policies only', async () => {
+    const client = await createIntegrationTestClient(app, {
+      scope: 'partner', sessionWithSecondFactor: true, rolePermissions: [{ resource: 'alerts', action: 'write' }],
+    });
+    const { partner, organization } = client.env;
+    const channel = await addChannel({ partnerId: partner.id });
+    await addPolicy({ orgId: organization.id }, 'Night shift', [step(channel)]);
+    await addPolicy({ partnerId: partner.id }, 'Everywhere', [step(channel)]);
+
+    const data = await impact(client, channel);
+    expect(data.escalation).toEqual({ policies: [], hidden: 2 });
+    expect(JSON.stringify(data)).not.toMatch(/Night shift|Everywhere/);
+  });
 });
