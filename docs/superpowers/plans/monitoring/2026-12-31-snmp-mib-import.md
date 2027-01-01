@@ -1,6 +1,6 @@
 # Import MIB files to build SNMP templates (#16109)
 
-Status: plan only. Code waits until after 1.0.
+Status: plan, with a prototype of the parser for review (`apps/api/src/services/snmpMib/`). Nothing calls it yet. The rest of the code waits until after 1.0.
 
 ## Goal
 
@@ -58,7 +58,7 @@ The worker follows `services/scriptProposals/regexMatchTimeout.ts`. Uploads are 
 
 ### Trial against vendor MIBs
 
-An unpublished prototype of the parser was run over the public MIB collections of LibreNMS and Netdisco (10,258 files, some of them not MIBs). 9,813 parsed and resolved; the other failures were not all examined.
+The prototype parser was run over the public MIB collections of LibreNMS and Netdisco (10,258 files, some of them not MIBs). 9,813 parsed and resolved; the other failures were not all examined.
 
 - Aruba, HP/HPE, Juniper, Lenovo, Supermicro, Ubiquiti and Dell: every module parsed.
 - Cisco and IBM: four files need `RFC1315-MIB`, which neither collection has.
