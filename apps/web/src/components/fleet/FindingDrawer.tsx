@@ -18,6 +18,7 @@ import { FindingMembersList } from './FindingMembersList';
 import { clearFindingMembersHash } from './findingMembers';
 import ReadFailed from '../shared/ReadFailed';
 import { Drawer } from '../shared/Drawer';
+import { EntityLink } from '../shared/EntityLink';
 
 /** Spelled out in full: Tailwind only generates classes it finds literally. */
 const MEMBERS_SECTION =
@@ -201,7 +202,7 @@ export default function FindingDrawer({
           >
             {t(/* i18n-dynamic */ STATUS_LABEL_KEYS[finding.status])}
           </span>
-          {finding.orgName && <span>{finding.orgName}</span>}
+          {finding.orgName && <EntityLink kind="org" id={finding.orgId} name={finding.orgName} tone="muted" />}
           <span>
             {t('longTail.fleet.FindingDrawer.meta.firstSeen', {
               when: formatRelativeTime(new Date(finding.firstSeenAt)),

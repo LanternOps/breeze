@@ -2418,7 +2418,7 @@
         "partialWarning": "Einige Daten sind möglicherweise unvollständig. Fehler beim Laden: {{endpoints}}",
         "cards": {
           "policies": "Richtlinien",
-          "deployments": "Bereitstellungen",
+          "activeDeployments": "Aktive Bereitstellungen",
           "failedCount": "{{count}} fehlgeschlagen",
           "patches": "Patches",
           "alerts": "Warnungen",

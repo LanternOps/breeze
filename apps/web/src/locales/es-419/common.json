@@ -2418,7 +2418,7 @@
         "partialWarning": "Algunos datos pueden estar incompletos. No se pudo cargar: {{endpoints}}",
         "cards": {
           "policies": "Políticas",
-          "deployments": "Implementaciones",
+          "activeDeployments": "Implementaciones activas",
           "failedCount": "{{count}} falló",
           "patches": "Parches",
           "alerts": "Alertas",

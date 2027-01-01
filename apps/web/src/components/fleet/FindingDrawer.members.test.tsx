@@ -220,22 +220,26 @@ describe('FindingDrawer members on the shared device list', () => {
     expect(server.queries.filter((q) => findingOf(q) === FINDING_B && q.scope.orgIds?.[0] !== ORG_B)).toEqual([]);
   });
 
-  it('offers no row selection, no bulk action and no member action of its own: the drawer acts on the finding', async () => {
+  it("offers the device actions on ticked members, beside the finding's own actions in the drawer", async () => {
     serve();
     render(<FindingDrawer findingId={FINDING_A} onClose={vi.fn()} onRemediate={vi.fn()} />);
     await table();
-    // No bulk action applies to a finding's members, so no row checkboxes and no empty bar (#13852).
-    expect(screen.queryByTestId(`${LIST}-table-select-page`)).toBeNull();
-    expect(screen.queryAllByTestId(`${LIST}-table-select-agent:${uuid(1)}`)).toEqual([]);
-    expect(screen.queryByTestId(`${LIST}-bulk`)).toBeNull();
-    // The row menu holds only what every device list adds for a permitted user: Start chat.
-    const rowId = `agent:${uuid(1)}`;
-    fireEvent.click(within(await table()).getByTestId(`${LIST}-menu-${rowId}`));
-    const items = (await screen.findAllByRole('menuitem')).map((item) => item.getAttribute('data-testid'));
-    expect(items).toEqual([`${LIST}-action-start-chat-${rowId}`]);
-    // The finding's own actions stay.
+    fireEvent.click(screen.getByTestId(`${LIST}-table-select-agent:${uuid(1)}`));
+    const bar = within(await screen.findByTestId(`${LIST}-bulk`));
+    expect(bar.getByTestId(`${LIST}-bulk-action-run-script`)).toBeInTheDocument();
+    fireEvent.click(bar.getByTestId(`${LIST}-bulk-more`));
+    expect(await screen.findByTestId(`${LIST}-bulk-action-reboot`)).toBeInTheDocument();
     expect(screen.getByTestId('finding-remediate')).toBeInTheDocument();
     expect(screen.getByTestId('finding-ack')).toBeInTheDocument();
+  });
+});
+
+describe('the organization of a finding', () => {
+  it('is a link to its record', async () => {
+    serve();
+    render(<FindingDrawer findingId={FINDING_A} onClose={vi.fn()} />);
+    const meta = within(await screen.findByTestId('finding-drawer-meta'));
+    expect(meta.getByRole('link', { name: 'Alpha Org' })).toHaveAttribute('href', `/organizations/${ORG_A}`);
   });
 });
 
@@ -254,13 +258,26 @@ describe('FindingDrawer members inside the shared Drawer', () => {
     expect(screen.getByTestId('finding-drawer')).toContainElement(screen.getByTestId('finding-remediate'));
   });
 
-  it('a user without permissions gets no Start chat and so no row menu on a member row', async () => {
+  it('Escape closes the question about a device first, and the drawer stays', async () => {
+    const onClose = vi.fn();
+    serve();
+    render(<FindingDrawer findingId={FINDING_A} onClose={onClose} />);
+    const rowId = `agent:${uuid(1)}`;
+    fireEvent.click(within(await table()).getByTestId(`${LIST}-menu-${rowId}`));
+    fireEvent.click(await screen.findByTestId(`${LIST}-action-reboot-${rowId}`));
+    const confirm = await screen.findByTestId(/^confirm-(bulk-command|device-action)$/);
+    fireEvent.keyDown(confirm, { key: 'Escape' });
+    await waitFor(() => expect(screen.queryByTestId(/^confirm-(bulk-command|device-action)$/)).toBeNull());
+    expect(onClose).not.toHaveBeenCalled();
+    expect(await table()).toBeInTheDocument();
+  });
+
+  it('a user without permissions gets no row menu on a member row', async () => {
     useAuthStore.setState({ user: { id: 'u1', email: 'u@example.test', name: 'U', permissions: [] } } as never);
     serve();
     render(<FindingDrawer findingId={FINDING_A} onClose={vi.fn()} />);
     const t = await table();
     const rowId = `agent:${uuid(1)}`;
-    // Start chat lives in the row menu, and it is the menu's only item.
     expect(within(t).queryByTestId(`${LIST}-menu-${rowId}`)).toBeNull();
   });
 });

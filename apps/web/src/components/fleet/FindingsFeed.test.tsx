@@ -126,12 +126,23 @@ describe('FindingsFeed rendering', () => {
     render(<FindingsFeed />);
 
     await waitFor(() => expect(screen.getByTestId(`finding-row-${FINDING_A}`)).toBeTruthy());
+    // What opens the finding is named by all that its row says.
     const row = screen.getByTestId(`finding-row-${FINDING_A}`);
-    expect(row.textContent).toContain('Sustained CPU saturation across 6 devices');
-    expect(row.textContent).toContain('Acme Corp');
-    expect(row.textContent).toContain('6');
-    expect(row.textContent?.toLowerCase()).toContain('metric');
-    expect(row.textContent?.toLowerCase()).toContain('open');
+    expect(row).toHaveAccessibleName(/Sustained CPU saturation across 6 devices.*Metric.*Acme Corp.*6 devices.*Open/i);
+  });
+
+  it('names the organization of a finding with a link to its record, beside what opens the finding', async () => {
+    render(<FindingsFeed />);
+    const open = await screen.findByTestId(`finding-row-${FINDING_A}`);
+    const link = screen.getByRole('link', { name: 'Acme Corp' });
+    expect(link).toHaveAttribute('href', `/organizations/${ORG_A}`);
+    // No link inside a button: each is pressed for itself.
+    expect(open).not.toContainElement(link);
+    fireEvent.click(link);
+    expect(navigateToMock).toHaveBeenCalledWith(`/organizations/${ORG_A}`);
+    expect(screen.queryByTestId('finding-drawer')).toBeNull();
+    fireEvent.click(open);
+    expect(await screen.findByTestId('finding-drawer')).toBeInTheDocument();
   });
 
   it('defaults to the open + acknowledged status filter', async () => {
@@ -742,9 +753,7 @@ describe('FindingsFeed drawer wiring', () => {
     fireEvent.click(screen.getByTestId('finding-ack'));
 
     await waitFor(() =>
-      expect(screen.getByTestId(`finding-row-${FINDING_A}`).textContent?.toLowerCase()).toContain(
-        'acknowledged'
-      )
+      expect(screen.getByTestId(`finding-row-${FINDING_A}`)).toHaveAccessibleName(/acknowledged/i)
     );
     // Acknowledging stays within the "active" (open+acknowledged) filter, so
     // this is an in-place patch, not a refetch.
