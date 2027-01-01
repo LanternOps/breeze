@@ -444,8 +444,11 @@ for (const [type, reapStale] of [
   describe(`the reaper and a waiting ${type}`, () => {
     const reap = () => withSystemDbAccessContext(() => reapStale());
     const waiting = async (): Promise<string> => {
-      const { commandId } = await queued();
+      const { commandId, resultId } = await queued();
       await setCommand(commandId, { type });
+      // `afterClosed` stops the run where it settles an automation action. An
+      // install of a policy_window deployment settles none, so this is one of another schedule.
+      await getTestDb().update(deploymentResults).set({ windowWaitUntil: null }).where(eq(deploymentResults.id, resultId));
       return commandId;
     };
 

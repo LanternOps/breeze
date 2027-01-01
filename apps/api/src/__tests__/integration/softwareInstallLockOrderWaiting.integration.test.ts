@@ -641,9 +641,9 @@ describe('two paths on the same install', () => {
       const [running] = await startUntilItWaits(answer);
       await reaper.release();
       await running;
-      // A result after the server's timeout still opens the command again; the row keeps its end.
+      // A result after the server's timeout still opens the command again; its success completes the row.
       expect(await command(install.commandId)).toMatchObject({ status: 'completed', result: { stdout: 'late' } });
-      expect((await result(install.resultId)).status).toBe('failed');
+      expect(await result(install.resultId)).toMatchObject({ status: 'completed', output: 'late' });
     });
 
     runDb(`the reaper leaves a row whose success is being stored (${transport})`, async () => {
@@ -679,7 +679,8 @@ describe('two paths on the same install', () => {
       const [status] = await oneBeforeTheOther(install, await markFailed(install), await ANSWERS[transport](install, 'too late'));
       expect(status).toBe(200);
       expect(await command(install.commandId)).toMatchObject({ status: 'completed', result: { stdout: 'too late' } });
-      expect((await result(install.resultId)).status).toBe('failed');
+      // The software is on the device, so the success completes the row.
+      expect(await result(install.resultId)).toMatchObject({ status: 'completed', output: 'too late' });
     });
 
     runDb(`cancelling all commands of a tenant and an agent's answer (${transport}) finish, the answer first`, async () => {

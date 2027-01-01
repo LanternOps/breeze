@@ -8,7 +8,7 @@
  * Every function that writes expects the row locked, before any command
  * (softwareInstallRowLock.ts).
  */
-import { and, asc, eq, inArray, isNotNull, isNull, or, type SQL } from 'drizzle-orm';
+import { and, asc, eq, inArray, isNotNull, isNull, or, sql, type SQL } from 'drizzle-orm';
 import type { db } from '../db';
 import { deploymentResults, deviceCommands } from '../db/schema';
 import { SERVER_TIMEOUT_RESULT_STATUS } from './commandResultAcceptance';
@@ -151,8 +151,9 @@ export function closedAfterSending(cancel: Record<string, unknown>) {
 
 /**
  * A success of an earlier attempt completed the row: the command that the row
- * names is not needed any more. Waits for a claim that holds it. One that is with
- * the device stays; it cannot be called back.
+ * names is not needed any more. Waits for a claim that holds it. One that was
+ * handed over stays, as it cannot be called back; its delivery ends now, so if
+ * that send fails and is given back, nobody hands it over again.
  */
 export async function closeQueuedCommandOfRow(
   tx: Writer,
@@ -160,9 +161,18 @@ export async function closeQueuedCommandOfRow(
 ): Promise<void> {
   const commandId = input.row.deviceCommandId;
   if (commandId === null || commandId === input.answeredCommandId) return;
-  const queued = and(eq(deviceCommands.id, commandId), eq(deviceCommands.status, 'pending'));
-  const [command] = await tx.select({ result: deviceCommands.result }).from(deviceCommands).where(queued).for('update');
+  const [command] = await tx
+    .select({ status: deviceCommands.status, result: deviceCommands.result })
+    .from(deviceCommands)
+    .where(and(eq(deviceCommands.id, commandId), inArray(deviceCommands.status, ['pending', 'sent'])))
+    .for('update');
   if (!command) return;
+  const locked = and(eq(deviceCommands.id, commandId), eq(deviceCommands.status, command.status));
+  if (command.status === 'sent') {
+    // The clock that a claim compares with.
+    await tx.update(deviceCommands).set({ deliverBy: sql`clock_timestamp()` }).where(locked);
+    return;
+  }
   const cancel = {
     status: 'cancelled' as const,
     reason: 'earlier_attempt_succeeded',
@@ -175,7 +185,7 @@ export async function closeQueuedCommandOfRow(
       completedAt: input.now,
       ...terminalPayloadErasureSet(),
     })
-    .where(queued);
+    .where(locked);
 }
 
 /** Locks the pending `policy_window` rows of a device by id. */

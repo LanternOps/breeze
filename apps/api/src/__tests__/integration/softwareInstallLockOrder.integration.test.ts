@@ -366,7 +366,8 @@ describe('two paths on the same install', () => {
       .toEqual({ status: 'not_claimable', id: install.commandId });
     await reaper.release();
     expect((await command(install.commandId)).status).toBe('failed');
-    expect((await result(install.resultId)).status).toBe('failed');
+    // Never handed over, so the device waits for its next window.
+    expect(await result(install.resultId)).toMatchObject({ status: 'pending', retryCount: 1, windowNextCheckAt: expect.any(Date) });
   });
 });
 

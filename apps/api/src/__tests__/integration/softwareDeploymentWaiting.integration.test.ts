@@ -506,8 +506,11 @@ for (const transport of TRANSPORTS) {
         const closed = await command(next);
         if (state === 'queued') expect(closed).toMatchObject({ status: 'cancelled', result: { status: 'cancelled', reason: 'earlier_attempt_succeeded' } });
         if (state === 'sent_once') expect(closed).toMatchObject({ status: 'failed', result: { status: 'timeout', reason: 'earlier_attempt_succeeded', timedOutBy: 'server' } });
-        if (state === 'handed_over') expect(closed).toMatchObject({ status: 'sent', completedAt: null });
-        else {
+        if (state === 'handed_over') {
+          expect(closed).toMatchObject({ status: 'sent', completedAt: null });
+          // Its delivery is over: neither a claim nor the re-send after a reconnect takes it.
+          expect(closed.deliverBy!.getTime()).toBeLessThan(Date.now() + MINUTE);
+        } else {
           expect(closed.completedAt).not.toBeNull();
           expect(await push(next)).toMatchObject({ status: 'not_claimable' });
           expect(await heartbeat(install.deviceId)).toEqual([]);
@@ -825,6 +828,41 @@ describe('both arrivals', () => {
     await running;
     expect((await result(install.resultId)).status).toBe('completed');
     expect(await command(next)).toMatchObject({ status: 'cancelled' });
+  });
+
+  for (const transport of TRANSPORTS) {
+    runDb(`success of attempt 1 while the push of command 2 is under way, which then fails: no second install (${transport})`, async () => {
+      const { install, next } = await firstGivenUpSecondQueued();
+      const claim = await push(next);
+      if (claim.status !== 'claimed') throw new Error(claim.status);
+      await answer(transport, install, SUCCESS);
+      await withSystemDbAccessContext(() => releaseClaimedCommandDelivery(next, claim.executedAt, 'later', { sentOnce: true }));
+      expect(await push(next)).toMatchObject({ status: 'not_claimable' });
+      expect(await heartbeat(install.deviceId)).toEqual([]);
+      await leavesRowAlone(install, reap);
+      expect(await command(next)).toMatchObject({ status: 'failed', result: { status: 'timeout', timedOutBy: 'server' } });
+      expect((await result(install.resultId)).status).toBe('completed');
+    });
+
+    runDb(`success of attempt 1 and a cancel of command 2, the cancel first (${transport})`, async () => {
+      const { install, next } = await firstGivenUpSecondQueued();
+      const cancelling = await holdOpen(() => cancelCommands([next]));
+      const [running] = await startUntilItWaits(() => answer(transport, install, SUCCESS));
+      await cancelling.release();
+      await running;
+      expect(await command(next)).toMatchObject({ status: 'cancelled', result: CANCEL });
+      expect(await result(install.resultId)).toMatchObject({ status: 'completed', output: 'installed', errorMessage: null });
+    });
+  }
+
+  runDb('success of attempt 1 and a cancel of command 2, the success first', async () => {
+    const { install, next } = await firstGivenUpSecondQueued();
+    const release = await answerHeldOpen(install, SUCCESS);
+    const [cancelling] = await startUntilItWaits(() => cancel(next));
+    await release();
+    expect(await cancelling).toEqual([]);
+    expect(await command(next)).toMatchObject({ status: 'cancelled', result: { reason: 'earlier_attempt_succeeded' } });
+    expect((await result(install.resultId)).status).toBe('completed');
   });
 
   runDb('success of attempt 1 and claim of command 2, the success first: nothing is handed over', async () => {
