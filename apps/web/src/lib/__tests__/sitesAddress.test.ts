@@ -26,7 +26,7 @@ const ALLOWED = [
   'apps/web/src/lib/siteAddress.test.ts',
   'apps/web/src/stores/recentsStore.test.ts',
 ];
-// Built from the documentation by `docs:index`, not written here.
+// Built from the documentation by `scripts/build-docs-index.ts`, not written here.
 const GENERATED = ['apps/api/src/data/docsIndex.json'];
 
 function sourceFiles(dir: string): string[] {
