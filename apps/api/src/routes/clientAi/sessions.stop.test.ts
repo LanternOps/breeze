@@ -345,6 +345,20 @@ describe('POST /client-ai/sessions/:id/stop', () => {
     expect(writeAuditEventMock).not.toHaveBeenCalledWith(expect.anything(), expect.objectContaining({ result: 'success' }));
   });
 
+  it('a stop that failed leaves its entry too: the change that waited was closed all the same', async () => {
+    managerMock.get.mockReturnValue(makeLive());
+    managerMock.interrupt.mockImplementation(async () => ({ interrupted: false, reason: 'x' }));
+    failPendingMock.mockReturnValueOnce(1);
+    expect((await stop()).status).toBe(500);
+    expect(writeAuditEventMock).toHaveBeenCalledTimes(1);
+    expect(writeAuditEventMock).toHaveBeenCalledWith(expect.anything(), expect.objectContaining({
+      action: 'ai.client_session.stop',
+      resourceId: SESSION_ID,
+      result: 'failure',
+      details: expect.objectContaining({ outcome: 'failed', closedToolRequests: 1 }),
+    }));
+  });
+
   it('a change asked for AFTER the stop, before the turn has ended, is closed as well', async () => {
     const live = makeLive();
     managerMock.get.mockReturnValue(live);

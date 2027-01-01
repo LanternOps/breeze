@@ -147,7 +147,7 @@ function auditClient(
   event: {
     action: string;
     resourceId?: string | null;
-    result?: 'success' | 'denied';
+    result?: 'success' | 'denied' | 'failure';
     details?: Record<string, unknown>;
   },
 ): void {
@@ -547,13 +547,14 @@ clientAiSessionRoutes.post('/:id/stop', async (c) => {
   }
 
   const { outcome, closedToolRequests } = await stopClientTurn(active);
-  if (outcome === 'failed') return c.json({ error: 'stop_failed' }, 500);
-
+  // Also for a stop that failed: the change that waited for the person was closed all the same.
   auditClient(c, auth, {
     action: 'ai.client_session.stop',
     resourceId: sessionId,
+    result: outcome === 'failed' ? 'failure' : 'success',
     details: { outcome, closedToolRequests },
   });
+  if (outcome === 'failed') return c.json({ error: 'stop_failed' }, 500);
   return outcome === 'stopped' ? c.json({ stopped: true }) : notRunning();
 });
 
