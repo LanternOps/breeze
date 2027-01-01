@@ -111,7 +111,7 @@ describe('bulk_update: a statement that fails for one ticket', () => {
     const s = await seed();
     const ids = await s.three();
     await failWritesOn('ticket_outbox', { ops: 'INSERT', when: `NEW.ticket_id = '${ids[1]}'` });
-    expect(await s.bulk({ ticketIds: ids, ...input(s.user.id) })).toMatchObject({ updated: 2, failed: 1 });
+    expect(await s.bulk({ ticketIds: ids, ...input() })).toMatchObject({ updated: 2, failed: 1 });
     // In the order of the tickets: with the job of the last, that of the one in the middle would be there too.
     await vi.waitFor(async () => expect((await jobsOf(ids))[2]).toEqual([outbox]), { timeout: 5_000 });
     expect(await jobsOf(ids)).toEqual([[outbox], [], [outbox]]);
