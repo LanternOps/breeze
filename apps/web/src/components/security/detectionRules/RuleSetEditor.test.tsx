@@ -523,14 +523,21 @@ describe('The tab strip of a rule set', () => {
     current = setDetail();
     routeFetch();
     const onTabChange = vi.fn();
-    render(<RuleSetEditor setId={current.id} tab="rules" onTabChange={onTabChange} onImported={() => {}} onChanged={noop} onDeleted={noop} />);
+    const editor = (tab: 'rules' | 'import') => (
+      <RuleSetEditor setId={current.id} tab={tab} onTabChange={onTabChange} onImported={() => {}} onChanged={noop} onDeleted={noop} />
+    );
+    const { rerender } = render(editor('rules'));
     await settle();
     expect(screen.getByRole('tablist', { name: current.name })).toBeInTheDocument();
     expect(screen.getByRole('tabpanel', { name: 'Rules' })).toContainElement(screen.getByTestId('rule-add'));
+    screen.getByTestId('rule-set-tab-rules').focus();
     fireEvent.keyDown(screen.getByTestId('rule-set-tab-rules'), { key: 'ArrowRight' });
     expect(onTabChange).toHaveBeenLastCalledWith('import');
+    // The page decides: the focus moves with the tab that it shows.
+    expect(screen.getByTestId('rule-set-tab-rules')).toHaveFocus();
+    rerender(editor('import'));
     expect(screen.getByTestId('rule-set-tab-import')).toHaveFocus();
-    fireEvent.keyDown(screen.getByTestId('rule-set-tab-rules'), { key: 'End' });
+    fireEvent.keyDown(screen.getByTestId('rule-set-tab-import'), { key: 'End' });
     expect(onTabChange).toHaveBeenLastCalledWith('test');
   });
 });
