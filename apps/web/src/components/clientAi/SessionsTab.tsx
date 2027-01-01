@@ -400,12 +400,12 @@ export default function SessionsTab() {
     <div className="space-y-4">
       {/* Filter bar */}
       <div className="flex flex-wrap items-end gap-2">
-        <label className="text-xs">
+        <label className="min-w-0 max-w-full text-xs">
           {t("common:labels.organization")}
           <select
             value={orgFilter}
             onChange={(e) => setOrgFilter(e.target.value)}
-            className="mt-0.5 block rounded-md border bg-background px-2 py-1.5 text-sm"
+            className="mt-0.5 block max-w-full rounded-md border bg-background px-2 py-1.5 text-sm"
             data-testid="ai-office-sessions-org"
           >
             <option value="">{t("sessionsTab.allOrganizations")}</option>
@@ -416,7 +416,7 @@ export default function SessionsTab() {
             ))}
           </select>
         </label>
-        <label className="text-xs">
+        <label className="min-w-0 max-w-full text-xs">
           {t("common:labels.user")}
           <select
             value={userFilter}
@@ -425,7 +425,7 @@ export default function SessionsTab() {
               setHashParams({ "sessions.page": "" });
             }}
             disabled={!orgFilter}
-            className="mt-0.5 block rounded-md border bg-background px-2 py-1.5 text-sm disabled:opacity-50"
+            className="mt-0.5 block max-w-full rounded-md border bg-background px-2 py-1.5 text-sm disabled:opacity-50"
             data-testid="ai-office-sessions-user"
           >
             <option value="">{t("sessionsTab.allUsers")}</option>
