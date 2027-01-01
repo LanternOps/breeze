@@ -95,6 +95,13 @@ export default function PackageManagerPicker({
     setPlatform(next);
     setManualKind(KINDS_BY_PLATFORM[next][0]!);
     setManualError(null);
+    // The answer for the other platform goes at once: its rows would add a
+    // method for that one. Loading starts here too, or it would read "no match".
+    setResults([]);
+    setDegraded(false);
+    setIndexUpdatedAt(null);
+    setSearchError(null);
+    setLoading(query.trim().length >= MIN_QUERY);
   };
 
   useEffect(() => {
