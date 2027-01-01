@@ -43,14 +43,14 @@ test.describe('Held versions and ring outcome switches', () => {
     await authedPage.goto('/patches#held-versions');
     const tab = authedPage.getByTestId('held-versions-tab');
     await expect(tab).toBeVisible();
-    const row = tab.locator('[data-testid^="held-version-row-"]', { hasText: 'E2E.HeldApp' });
+    const row = tab.locator('[data-testid^="held-versions-table-row-"]', { hasText: 'E2E.HeldApp' });
     await expect(row).toHaveCount(1);
     await expect(row).toContainText('9.9.9');
     await expect(row).toContainText('E2E seeded hold');
 
-    await row.locator('[data-testid^="held-version-release-"]').first().click();
+    await row.locator('[data-testid^="held-versions-inline-release-"]').first().click();
     await authedPage.getByTestId('held-version-release-confirm').click();
-    await expect(tab.locator('[data-testid^="held-version-row-"]', { hasText: 'E2E.HeldApp' })).toHaveCount(0);
+    await expect(tab.locator('[data-testid^="held-versions-table-row-"]', { hasText: 'E2E.HeldApp' })).toHaveCount(0);
   });
 
   test('the ring editor saves both switches off and shows them off after a reload', async ({ authedPage }) => {
