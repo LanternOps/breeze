@@ -7,6 +7,7 @@ import { useOrgStore } from '@/stores/orgStore';
 import { parseListHash } from '../shared/list/useListHashState';
 import { referencedGroupId } from './deviceGroupMenuData';
 import DeviceEffectiveConfigTab from './DeviceEffectiveConfigTab';
+import { tableScreen } from '../history/tableScreen.testUtils';
 
 vi.mock('@/stores/auth', async (importOriginal) => ({
   ...await importOriginal<typeof import('@/stores/auth')>(),
@@ -199,7 +200,7 @@ describe('DeviceEffectiveConfigTab, other policies and groups in its sentences',
       inheritanceChain: [row('site', 'site-1', 'pol-s', 'Site policy', ['patch']), row('organization', 'org-1', 'pol-org', 'Standard', ['patch'])],
     });
     show();
-    const reason = await screen.findByTestId('chain-row-lost-reason');
+    const reason = await tableScreen.findByTestId('chain-row-lost-reason');
     expect(reason).toHaveTextContent('Replaced for Patches by Site policy: it is set at a more specific level.');
     expect(within(reason).getByRole('link', { name: 'Site policy' })).toHaveAttribute('href', '/configuration-policies/pol-s');
   });
