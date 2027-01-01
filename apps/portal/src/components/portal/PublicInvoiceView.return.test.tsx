@@ -74,12 +74,16 @@ describe('PublicInvoiceView — back from the payment page, not confirmed yet', 
     fireEvent.click(screen.getByTestId('public-invoice-check-again'));
     await waitFor(() => expect(screen.getByTestId('public-invoice-check-result')).toHaveTextContent(/Last checked at .*not confirmed yet/));
     // A payment that was never finished has a way back to Pay.
-    expect(screen.getByTestId('public-invoice-check-result')).toHaveTextContent("If you didn't finish paying, open the invoice again from your email");
+    expect(screen.getByTestId('public-invoice-check-result')).toHaveTextContent("If you didn't finish paying, or something is still left to pay, open the invoice again from your email");
+    expect(screen.getByTestId('public-invoice-check-result')).toHaveTextContent('contact Example IT');
     expect(screen.queryByTestId('public-invoice-pay')).toBeNull();
 
     get.mockResolvedValue(ok(paid()));
     fireEvent.click(screen.getByTestId('public-invoice-check-again'));
     expect(await screen.findByTestId('public-invoice-paid-banner')).toBeInTheDocument();
+    // The button is gone; the keyboard focus goes to what replaced it.
+    await waitFor(() => expect(screen.getByTestId('public-invoice-notices')).toHaveFocus());
+    expect(screen.getByTestId('public-invoice-notices')).toContainElement(screen.getByTestId('public-invoice-paid-banner'));
     expect(screen.queryByTestId('public-invoice-pending-banner')).toBeNull();
     expect(screen.queryByTestId('public-invoice-pay')).toBeNull();
   });
@@ -122,7 +126,7 @@ describe('PublicInvoiceView — back from the payment page, not confirmed yet', 
     expect(window.history.state).toEqual({ keep: 1 });
     fireEvent.click(screen.getByTestId('public-invoice-check-again'));
     expect(await screen.findByTestId('public-invoice-paid-banner')).toHaveTextContent('Payment received');
-    expect(screen.getByTestId('public-invoice-pay')).toHaveTextContent('Pay $60.00');
+    await waitFor(() => expect(screen.getByTestId('public-invoice-pay')).toHaveTextContent('Pay $60.00'));
     view.unmount();
     render(<PublicInvoiceView token="t" initial={depositPaid()} />);
     expect(screen.queryByTestId('public-invoice-pending-banner')).toBeNull();
@@ -166,5 +170,22 @@ describe('PublicInvoiceView — back from the payment page, not confirmed yet', 
     fireEvent.click(screen.getByTestId('public-invoice-check-again'));
     await waitFor(() => expect(screen.getByTestId('public-invoice-paid-banner')).toHaveTextContent('Paid'));
     expect(screen.queryByTestId('public-invoice-check-again')).toBeNull();
+  });
+
+  it('a received payment that never reaches the invoice names whom to contact', async () => {
+    returned('paid=1');
+    vi.spyOn(portalApi, 'getPublicInvoice').mockResolvedValue(ok(detail()));
+    render(<PublicInvoiceView token="t" initial={detail()} />);
+    fireEvent.click(screen.getByTestId('public-invoice-check-again'));
+    await waitFor(() => expect(screen.getByTestId('public-invoice-check-result')).toHaveTextContent('contact Example IT'));
+    expect(screen.queryByTestId('public-invoice-pay')).toBeNull();
+  });
+
+  it('a received deposit that is already on the invoice says how to pay the rest', () => {
+    returned('paid=1');
+    render(<PublicInvoiceView token="t" initial={depositPaid()} />);
+    const banner = screen.getByTestId('public-invoice-paid-banner');
+    expect(banner).toHaveTextContent('To pay the rest, open the invoice again from your email');
+    expect(banner).not.toHaveTextContent('It may take a moment');
   });
 });

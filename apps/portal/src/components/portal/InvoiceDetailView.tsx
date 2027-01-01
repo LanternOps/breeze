@@ -25,6 +25,9 @@ interface InvoiceDetailViewProps {
   error?: string | null;
   /** HTTP status of the failed load: 404 reads as \"not found\"; anything else is an outage. */
   statusCode?: number;
+  /** The address says the customer comes from the payment page (?paid=1). The page knows
+   *  before this component may read the address, so Pay isn't in the first render either. */
+  returned?: boolean;
 }
 
 /** The three fields the document shell actually needs, normalised from either
@@ -39,7 +42,7 @@ interface DocBranding {
  *  rounded to cents; non-taxable lines / a non-positive rate return null (shown
  *  as '—'). The header Tax stays invoice.taxTotal (authoritative). */
 
-export function InvoiceDetailView({ detail: detailProp = null, initial, error, statusCode }: InvoiceDetailViewProps) {
+export function InvoiceDetailView({ detail: detailProp = null, initial, error, statusCode, returned = false }: InvoiceDetailViewProps) {
   const detail = initial ?? detailProp;
   // Partner branding for the document shell. Invoices used to render unbranded
   // while proposals rendered branded, because only the quote payloads carried
@@ -86,7 +89,7 @@ export function InvoiceDetailView({ detail: detailProp = null, initial, error, s
   const [payError, setPayError] = useState<string | null>(null);
   const [payTerminal, setPayTerminal] = useState(false);
   // Verify-on-return settle state. 'idle' until we detect the post-Checkout return.
-  const [settleState, setSettleState] = useState<'idle' | 'settling' | 'pending' | 'failed'>('idle');
+  const [settleState, setSettleState] = useState<'idle' | 'settling' | 'pending' | 'failed'>(returned ? 'settling' : 'idle');
   const [checking, setChecking] = useState(false);
   const [checkedAt, setCheckedAt] = useState<Date | null>(null);
   /** Which question to the server is the current one; leaving the page retires it. */
@@ -124,8 +127,10 @@ export function InvoiceDetailView({ detail: detailProp = null, initial, error, s
   useEffect(() => () => { settleRun.current += 1; }, []);
 
   /** Ask the server whether the payment arrived; if so, open the invoice without the return
-   *  flags. `recheck` (Check again) also reads the invoice: the background sweep may have
-   *  booked the payment in the meantime, and a return without a session id has nothing else. */
+   *  flags. The invoice itself is read too: on Check again (`recheck`), because the background
+   *  sweep may have booked the payment and a return without a session id has nothing else;
+   *  and after "settled", which the server also says of a charge it could not book. Opening
+   *  such an invoice would offer Pay for money already taken. */
   async function confirmPayment(current: InvoiceDetail, recheck: boolean) {
     const run = ++settleRun.current;
     const { id, amountPaid } = current.invoice;
@@ -141,10 +146,13 @@ export function InvoiceDetailView({ detail: detailProp = null, initial, error, s
       });
       settled = result?.settled === true;
     }
-    if (recheck && !settled && !failed) {
+    if (recheck || settled) {
       const latest = (await portalApi.getInvoice(id).catch(() => null))?.data?.invoice;
-      settled = !!latest && (!PAYABLE_STATUSES.has(latest.status) || Number(latest.amountPaid) > Number(amountPaid));
-      failed = !latest;
+      const open = !!latest && PAYABLE_STATUSES.has(latest.status);
+      const nothingBooked = open && Number(latest.amountPaid) === 0;
+      const booked = !!latest && (!open || Number(latest.amountPaid) > Number(amountPaid));
+      settled = booked || (settled && !nothingBooked);
+      failed = failed || !latest;
     }
     if (run !== settleRun.current) return;
     if (settled) { replaceLocation(withBase(`/invoices/${id}`)); return; }
@@ -247,22 +255,29 @@ export function InvoiceDetailView({ detail: detailProp = null, initial, error, s
     <div className="space-y-1.5" data-testid="invoice-check-result">
       <p>{`Last checked at ${checkedAt.toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })}${settleState === 'failed' ? '.' : ': not confirmed yet.'}`}</p>
       <p>If you didn&apos;t finish paying, open this invoice again from your invoice list and pay it there.</p>
+      <p>{`If you did and it stays like this, contact ${branding?.partnerName ?? 'your IT team'}.`}</p>
     </div>
   );
 
   const notices = (
     <>
-      {confirming && settleState === 'settling' && <Notice tone="primary" title="Confirming your payment…" data-testid="invoice-settle-confirming" />}
-      {confirming && settleState === 'failed' && (
-        <Notice tone="destructive" title="We couldn't confirm your payment just now." data-testid="invoice-settle-failed" action={checkButton}>
-          <p>{`If your card was charged, it will be applied shortly, and ${branding?.partnerName ?? 'your IT team'} can confirm it for you. You can't pay again until we know, so that you don't pay twice.`}</p>
-          {checkResult}
-        </Notice>
-      )}
-      {confirming && settleState === 'pending' && (
-        <Notice tone="primary" title="Thanks! We're still confirming your payment." data-testid="invoice-settle-pending" action={checkButton}>
-          <p>This usually takes a minute or two. You can&apos;t pay again while we confirm it, so that you don&apos;t pay twice.</p>
-          {checkResult}
+      {/* One notice for every answer, so the button (and the keyboard focus on it) stays. */}
+      {confirming && (
+        <Notice tone={settleState === 'failed' ? 'destructive' : 'primary'}
+          title={settleState === 'settling' ? 'Confirming your payment…'
+            : settleState === 'failed' ? "We couldn't confirm your payment just now." : "Thanks! We're still confirming your payment."}
+          data-testid={settleState === 'settling' ? 'invoice-settle-confirming' : `invoice-settle-${settleState}`}
+          action={settleState === 'settling' ? undefined : checkButton}>
+          {settleState !== 'settling' && (
+            <>
+              <p>
+                {settleState === 'failed'
+                  ? `If your card was charged, it will be applied shortly, and ${branding?.partnerName ?? 'your IT team'} can confirm it for you. You can't pay again until we know, so that you don't pay twice.`
+                  : "This usually takes a minute or two. You can't pay again while we confirm it, so that you don't pay twice."}
+              </p>
+              {checkResult}
+            </>
+          )}
         </Notice>
       )}
       {invoice.status === 'paid' && !detail.autopayStatus && <Notice tone="success" title="Paid. Thank you." />}

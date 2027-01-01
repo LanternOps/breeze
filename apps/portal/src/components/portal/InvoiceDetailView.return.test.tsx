@@ -20,8 +20,12 @@ const detail = (invoice: Partial<InvoiceDetail['invoice']> = {}, over: Partial<I
   branding: { partnerName: 'Example IT', logoUrl: null, primaryColor: null, theme: 'classic', pageSize: 'letter' }, ...over,
 }) as InvoiceDetail;
 const clean = withBase('/invoices/inv-1');
+const paid = () => ({ data: detail({ status: 'paid', amountPaid: '100.00', balance: '0.00' }), statusCode: 200 });
 
-beforeEach(() => window.history.replaceState({}, '', '/?paid=1&session_id=cs_test'));
+beforeEach(() => {
+  window.history.replaceState({}, '', '/?paid=1&session_id=cs_test');
+  vi.spyOn(portalApi, 'getInvoice').mockResolvedValue(paid());
+});
 afterEach(() => { cleanup(); vi.restoreAllMocks(); vi.mocked(replaceLocation).mockClear(); window.history.replaceState({}, '', '/'); });
 
 describe('InvoiceDetailView — back from the payment page', () => {
@@ -52,8 +56,53 @@ describe('InvoiceDetailView — back from the payment page', () => {
     expect(screen.queryByTestId('invoice-pay-button')).toBeNull();
 
     settle.mockResolvedValue({ data: { settled: true }, statusCode: 200 });
+    get.mockResolvedValue(paid());
     fireEvent.click(screen.getByTestId('invoice-check-again'));
     await waitFor(() => expect(replaceLocation).toHaveBeenCalledExactlyOnceWith(clean));
+  });
+
+  it('a payment the server took but did not book never brings Pay back', async () => {
+    vi.spyOn(portalApi, 'settleInvoice').mockResolvedValue({ data: { settled: true }, statusCode: 200 });
+    vi.spyOn(portalApi, 'getInvoice').mockResolvedValue({ data: detail(), statusCode: 200 });
+    render(<InvoiceDetailView detail={detail()} />);
+    fireEvent.click(await screen.findByTestId('invoice-check-again'));
+    await waitFor(() => expect(screen.getByTestId('invoice-check-result')).toHaveTextContent('contact Example IT'));
+    expect(screen.queryByTestId('invoice-pay-button')).toBeNull();
+    expect(replaceLocation).not.toHaveBeenCalled();
+  });
+
+  it('a settled payment opens the invoice even when reading it fails', async () => {
+    vi.spyOn(portalApi, 'settleInvoice').mockResolvedValue({ data: { settled: true }, statusCode: 200 });
+    vi.spyOn(portalApi, 'getInvoice').mockRejectedValue(new Error('offline'));
+    render(<InvoiceDetailView detail={detail()} />);
+    await waitFor(() => expect(replaceLocation).toHaveBeenCalledExactlyOnceWith(clean));
+  });
+
+  it('a check finds a booked payment even when asking about the payment fails', async () => {
+    vi.spyOn(portalApi, 'settleInvoice').mockResolvedValue({ error: 'x', statusCode: 500 });
+    render(<InvoiceDetailView detail={detail()} />);
+    await screen.findByTestId('invoice-settle-failed');
+    expect(replaceLocation).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByTestId('invoice-check-again'));
+    await waitFor(() => expect(replaceLocation).toHaveBeenCalledExactlyOnceWith(clean));
+  });
+
+  it('the button keeps the focus when the answer changes from waiting to failed', async () => {
+    const settle = vi.spyOn(portalApi, 'settleInvoice').mockResolvedValue({ data: { settled: false }, statusCode: 200 });
+    vi.spyOn(portalApi, 'getInvoice').mockResolvedValue({ error: 'x', statusCode: 500 });
+    render(<InvoiceDetailView detail={detail()} />);
+    const button = await screen.findByTestId('invoice-check-again');
+    settle.mockResolvedValue({ error: 'x', statusCode: 500 });
+    button.focus(); fireEvent.click(button);
+    await screen.findByTestId('invoice-settle-failed');
+    expect(screen.getByTestId('invoice-check-again')).toHaveFocus();
+  });
+
+  it('with the page telling it about the return, Pay is not even in the first render', () => {
+    window.history.replaceState({}, '', '/');
+    render(<InvoiceDetailView detail={detail()} returned />);
+    expect(screen.queryByTestId('invoice-pay-button')).toBeNull();
+    expect(screen.getByTestId('invoice-settle-confirming')).toBeInTheDocument();
   });
 
   it.each([
@@ -69,6 +118,7 @@ describe('InvoiceDetailView — back from the payment page', () => {
 
   it('a failed confirmation is one message with a button, never an active Pay beside it', async () => {
     const settle = vi.spyOn(portalApi, 'settleInvoice').mockRejectedValue(new Error('offline'));
+    vi.spyOn(portalApi, 'getInvoice').mockRejectedValue(new Error('offline'));
     render(<InvoiceDetailView detail={detail()} />);
     const notice = await screen.findByTestId('invoice-settle-failed');
     expect(notice).toHaveAttribute('role', 'alert');

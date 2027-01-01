@@ -209,7 +209,7 @@ export default function BankAutopayPayment({target,offer,returning=false,partner
   const unavailable=()=>returning?frame(<StatePanel title="Bank payment isn't available right now" testId="autopay-bank-unavailable"
     primary={invoiceHref?{label:'Back to the invoice',href:invoiceHref,testId:'autopay-bank-view-invoice'}:null}>
     <p>This invoice can't be paid from a bank account at the moment.</p>
-    <p>{invoiceHref?'Open the invoice to see what is due. You can pay it by card.':'Open the invoice from your email to see what is due. You can pay it by card.'}</p>
+    <p>{`Open the invoice ${invoiceHref?'':'from your email '}to see its status and how to pay.`}</p>
   </StatePanel>):<p className="text-sm text-muted-foreground" data-testid="autopay-bank-unavailable">Bank payment isn't available for this invoice right now. You can pay it by card.</p>;
   if(withdrawn)return unavailable();
   if(!view){

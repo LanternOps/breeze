@@ -321,7 +321,9 @@ it.each([
  render(<BankAutopayPayment returning/>);
  const panel=await screen.findByTestId('autopay-bank-unavailable');
  expect(screen.getByRole('heading',{level:1,name:"Bank payment isn't available right now"})).toHaveFocus();
- expect(panel).toHaveTextContent('pay it by card');
+ // The offer is also withdrawn when the invoice is paid or a payment is under way.
+ expect(panel).toHaveTextContent('Open the invoice to see its status and how to pay');
+ expect(panel).not.toHaveTextContent('by card');
  expect(screen.getByTestId('autopay-bank-view-invoice').getAttribute('href')).toMatch(new RegExp(`${href}$`));
  expect(screen.getByText('Example IT')).toBeInTheDocument();
  expect(screen.queryByTestId('autopay-bank-return-status')).toBeNull();

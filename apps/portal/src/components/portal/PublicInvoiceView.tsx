@@ -69,6 +69,7 @@ export function PublicInvoiceView({ token, initial = null }: PublicInvoiceViewPr
   // D17: this page learns the partner accent after the client fetch, so the colour is set on
   // the host wrapper through CSSOM (the layout's nonced <style> cannot know it).
   const paperRef = useRef<HTMLDivElement>(null);
+  const noticesRef = useRef<HTMLDivElement>(null);
   useDocumentAccent(paperRef, detail?.branding.primaryColor);
   const model = useMemo(
     () => (detail && detail.invoice.status !== 'void' ? invoiceModelFor(detail) : null),
@@ -211,6 +212,10 @@ export function PublicInvoiceView({ token, initial = null }: PublicInvoiceViewPr
     const ok = await reloadInvoice();
     setChecked({ at: new Date(), failed: !ok });
     setChecking(false);
+    // The payment arrived: the button is gone, so the focus moves to the notice in its place.
+    requestAnimationFrame(() => {
+      if (document.activeElement === document.body) noticesRef.current?.focus({ preventScroll: true });
+    });
   };
 
   const pay = async (saveForAutopay: boolean) => {
@@ -260,12 +265,13 @@ export function PublicInvoiceView({ token, initial = null }: PublicInvoiceViewPr
       {checked.failed
         ? <p>{`We couldn't check just now (${checkedAt}). Please check again in a moment.`}</p>
         : <p>{`Last checked at ${checkedAt}: ${paymentPending ? 'not confirmed yet' : 'not on the invoice yet'}.`}</p>}
-      {paymentPending && <p>If you didn&apos;t finish paying, open the invoice again from your email and pay it there.</p>}
+      {paymentPending && <p>If you didn&apos;t finish paying, or something is still left to pay, open the invoice again from your email and pay it there.</p>}
+      <p>{`If it stays like this, contact ${branding.partnerName}.`}</p>
     </div>
   );
 
   const notices = (
-    <>
+    <div ref={noticesRef} tabIndex={-1} className="space-y-5 outline-none empty:hidden" data-testid="public-invoice-notices">
       {isPaid && !detail.autopayStatus && (
         <Notice tone="success" title={`Paid${invoice.paidAt ? ` on ${longDate(invoice.paidAt)}` : ''}. Thank you.`} data-testid="public-invoice-paid-banner">
           <p>You can download a copy for your records.</p>
@@ -279,7 +285,10 @@ export function PublicInvoiceView({ token, initial = null }: PublicInvoiceViewPr
       {(arrived || (justPaid && confirming)) && (
         <Notice tone="success" title="Payment received. Thank you!" data-testid="public-invoice-paid-banner"
           action={confirming && cents(invoice.amountPaid) === 0 ? checkButton : undefined}>
-          <p>{arrived ? 'It is on your invoice now.' : 'It may take a moment to show on the invoice.'}</p>
+          {/* A deposit is booked before this page opens: nothing here will change by waiting. */}
+          <p>{arrived ? 'It is on your invoice now.'
+            : cents(invoice.amountPaid) > 0 ? 'To pay the rest, open the invoice again from your email.'
+            : 'It may take a moment to show on the invoice.'}</p>
           {confirming && checkResult}
         </Notice>
       )}
@@ -292,7 +301,7 @@ export function PublicInvoiceView({ token, initial = null }: PublicInvoiceViewPr
       )}
       {payError && <Notice tone="destructive" title={payError} data-testid="public-invoice-pay-error" />}
       {downloadError && <Notice tone="destructive" title={downloadError} />}
-    </>
+    </div>
   );
 
   return (
