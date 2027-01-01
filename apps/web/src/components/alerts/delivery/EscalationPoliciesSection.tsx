@@ -45,6 +45,10 @@ export default function EscalationPoliciesSection({ policies, channels, siteLimi
   const [error, setError] = useState<string>();
   const search = useDeliverySearch('policyq', policies, (policy) => [policy.name]);
 
+  /** The numbers of the steps that send to a channel which is gone. An inherited policy comes without its steps. */
+  const stepsWithDeletedChannel = (p: EscalationPolicy) => p.inherited === true || !Array.isArray(p.steps) ? [] : p.steps.flatMap((step, i) =>
+    Array.isArray(step?.channelIds) && step.channelIds.some((id) => !channels.some((channel) => channel.id === id)) ? [i + 1] : []);
+
   const run = async (fn: () => Promise<void>, fallback: string) => {
     setSaving(true); setError(undefined);
     try { await fn(); await onChanged(); closeDrawer(); setDeleting(null); }
@@ -86,12 +90,17 @@ export default function EscalationPoliciesSection({ policies, channels, siteLimi
         <NoMatchState size="sm" object={t('deliveryPage.search.policyObjects')} onClearFilters={() => search.setSearch('')} testId="escalation-no-match" />
       ) : (
         <ul className="space-y-2">
-          {search.shown.map((p) => (
+          {search.shown.map((p) => {
+            const faulty = stepsWithDeletedChannel(p);
+            return (
             <li key={p.id} data-testid={`escalation-row-${p.id}`} className="flex items-center gap-3 rounded-md border bg-muted/20 px-4 py-3">
               <div className="min-w-0 flex-1">
-                <div className="flex items-center gap-2">
+                <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
                   <span className="text-sm font-medium">{p.name}</span>
                   {isPartnerRail(p) && <ScopeBadge orgId={null} partnerId="" isSystem={false} testId="escalation-partner-wide-badge" />}
+                  {faulty.length > 0 && <span data-testid="escalation-deleted-channel" className="inline-flex items-center rounded-full border border-warning/30 bg-warning/15 px-1.5 py-0.5 text-xs font-medium text-warning-ink">
+                    {t('deliveryPage.escalation.deletedChannelSteps', { count: faulty.length, steps: faulty.join(', ') })}
+                  </span>}
                 </div>
                 <p className="mt-0.5 text-xs text-muted-foreground">
                   {t('deliveryPage.escalation.stepCount', { count: p.inherited === true ? p.stepCount : Array.isArray(p.steps) ? p.steps.length : 0 })}
@@ -108,7 +117,8 @@ export default function EscalationPoliciesSection({ policies, channels, siteLimi
                 </div>
               )}
             </li>
-          ))}
+            );
+          })}
         </ul>
       )}
       {drawer.open && (

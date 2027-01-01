@@ -658,7 +658,9 @@
       "timesRange": "1–10 tekrar arasında bir tam sayı girin.",
       "targetRequired": "Her adım için en az bir kanal veya kullanıcı seçin.",
       "usersMissing": "Kullanıcı listesi henüz okunmadı.",
-      "stepsInvalid": "Kırmızı iletili adımları düzeltin: {{steps}}."
+      "stepsInvalid": "Kırmızı iletili adımları düzeltin: {{steps}}.",
+      "deletedChannelSteps_one": "Silinmiş kanal, adım: {{steps}}",
+      "deletedChannelSteps_other": "Silinmiş kanal, adımlar: {{steps}}"
     }
   },
   "correlatedAlertGroups": {
@@ -1081,7 +1083,11 @@
     "deleteEmptiesRoutingRules_other": "{{count}} yönlendirme kuralını kanalsız bırakır: {{names}}",
     "deleteReducesRoutingRules_one": "Ayrıca {{count}} yönlendirme kuralından kaldırılır: {{names}}",
     "deleteReducesRoutingRules_other": "Ayrıca {{count}} yönlendirme kuralından kaldırılır: {{names}}",
-    "deleteRoutingImpactFailed": "Bu kanalı hangi yönlendirme kurallarının kullandığı kontrol edilemedi. Silmek bazı kuralları kanalsız bırakabilir.",
+    "deleteStopsPolicies_one": "{{count}} yükseltme ilkesi artık bu kanaldan bildirim göndermez: {{names}}",
+    "deleteStopsPolicies_other": "{{count}} yükseltme ilkesi artık bu kanaldan bildirim göndermez: {{names}}",
+    "deleteHiddenPolicies_one": "Göremediğiniz {{count}} yükseltme ilkesinde de kullanılıyor.",
+    "deleteHiddenPolicies_other": "Göremediğiniz {{count}} yükseltme ilkesinde de kullanılıyor.",
+    "deleteRoutingImpactFailed": "Bu kanalı hangi yönlendirme kurallarının ve yükseltme ilkelerinin kullandığı kontrol edilemedi. Silmek bazılarını kanalsız bırakabilir.",
     "editRoutingRule": "Yönlendirme Kuralını Düzenle",
     "newRoutingRule": "Yeni Yönlendirme Kuralı",
     "saveRule": "Kuralı Kaydet",

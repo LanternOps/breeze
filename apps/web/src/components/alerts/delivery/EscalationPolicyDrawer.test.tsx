@@ -137,3 +137,15 @@ it('says beside Save what the policy still needs', async () => {
   expect(save).toBeDisabled();
   expect(save).toHaveAccessibleDescription('Enter a name. Correct the steps with a message in red: 1, 2.');
 });
+
+it('a deleted channel of a step is marked for a person who may edit, and can be taken out', async () => {
+  const onSave = mount([{ ...validStep, channelIds: ['ch', 'gone'] }]);
+  const deleted = screen.getByRole('checkbox', { name: 'Deleted channel' });
+  expect(deleted).toBeChecked();
+  expect(deleted).toBeEnabled();
+  await waitFor(() => expect(screen.getByTestId('escalation-policy-drawer-save')).toBeEnabled());
+  fireEvent.click(deleted);
+  expect(screen.queryByRole('checkbox', { name: 'Deleted channel' })).toBeNull();
+  fireEvent.click(screen.getByTestId('escalation-policy-drawer-save'));
+  expect(onSave).toHaveBeenCalledWith(expect.objectContaining({ steps: [validStep] }));
+});

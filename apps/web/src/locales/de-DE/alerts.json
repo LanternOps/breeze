@@ -658,7 +658,9 @@
       "timesRange": "Geben Sie eine ganze Zahl von 1–10 Wiederholungen ein.",
       "targetRequired": "Wählen Sie pro Schritt mindestens einen Kanal oder Benutzer aus.",
       "usersMissing": "Die Benutzerliste wurde noch nicht gelesen.",
-      "stepsInvalid": "Korrigieren Sie die Schritte mit roter Meldung: {{steps}}."
+      "stepsInvalid": "Korrigieren Sie die Schritte mit roter Meldung: {{steps}}.",
+      "deletedChannelSteps_one": "Gelöschter Kanal in Schritt {{steps}}",
+      "deletedChannelSteps_other": "Gelöschter Kanal in den Schritten {{steps}}"
     }
   },
   "correlatedAlertGroups": {
@@ -1081,7 +1083,11 @@
     "deleteEmptiesRoutingRules_other": "{{count}} Weiterleitungsregeln bleiben ohne Kanäle: {{names}}",
     "deleteReducesRoutingRules_one": "Außerdem aus {{count}} Weiterleitungsregel entfernt: {{names}}",
     "deleteReducesRoutingRules_other": "Außerdem aus {{count}} Weiterleitungsregeln entfernt: {{names}}",
-    "deleteRoutingImpactFailed": "Es konnte nicht geprüft werden, welche Weiterleitungsregeln diesen Kanal nutzen. Das Löschen kann Regeln ohne Kanäle zurücklassen.",
+    "deleteStopsPolicies_one": "{{count}} Eskalationsrichtlinie benachrichtigt nicht mehr darüber: {{names}}",
+    "deleteStopsPolicies_other": "{{count}} Eskalationsrichtlinien benachrichtigen nicht mehr darüber: {{names}}",
+    "deleteHiddenPolicies_one": "Wird auch in {{count}} Eskalationsrichtlinie verwendet, die Sie nicht sehen können.",
+    "deleteHiddenPolicies_other": "Wird auch in {{count}} Eskalationsrichtlinien verwendet, die Sie nicht sehen können.",
+    "deleteRoutingImpactFailed": "Es konnte nicht geprüft werden, welche Weiterleitungsregeln und Eskalationsrichtlinien diesen Kanal nutzen. Nach dem Löschen haben einige davon möglicherweise keinen Kanal mehr.",
     "editRoutingRule": "Routing-Regel bearbeiten",
     "newRoutingRule": "Neue Routing-Regel",
     "saveRule": "Regel speichern",

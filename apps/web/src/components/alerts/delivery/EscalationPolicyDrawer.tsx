@@ -86,7 +86,7 @@ export default function EscalationPolicyDrawer({ open, readOnly = false, policy,
     ...(users.status === 'success' ? [] : [t('deliveryPage.escalation.usersMissing')]),
   ];
   // A recipient without a name here is still one: the list of users or channels does not hold it.
-  const unnamed = (ids: string[], known: { id: string }[]) => (readOnly ? ids.filter(id => !known.some(one => one.id === id)) : []);
+  const unnamed = (ids: string[], known: { id: string }[]) => ids.filter(id => !known.some(one => one.id === id));
   const unnamedRecipient = (id: string, name: ReactNode) => (
     <label key={id} className="flex items-center gap-2 px-2 py-1 text-sm"><input type="checkbox" checked disabled readOnly className="h-4 w-4 rounded border-muted" />{name}</label>
   );
@@ -134,7 +134,13 @@ export default function EscalationPolicyDrawer({ open, readOnly = false, policy,
                   <span className="text-sm">{ch.name}</span><span className="text-xs text-muted-foreground">({ch.type})</span>
                 </label>
               ))}
-              {unnamed(step.channelIds, channels).map(id => unnamedRecipient(id, t('deliveryPage.routing.deletedChannel')))}
+              {unnamed(step.channelIds, channels).map(id => (
+                // It stays ticked until the person takes it out: the step is saved as they see it.
+                <label key={id} className={`flex items-center gap-2 rounded-md px-2 py-1 ${readOnly ? '' : 'cursor-pointer hover:bg-muted'}`}>
+                  <input type="checkbox" data-testid={`escalation-step-${i}-deleted-channel`} checked disabled={readOnly} onChange={() => toggleChannel(i, id)} className="h-4 w-4 rounded border-muted" />
+                  <span className="text-sm font-medium text-warning-ink">{t('deliveryPage.routing.deletedChannel')}</span>
+                </label>
+              ))}
               <StateRegion label={t('deliveryPage.escalation.notifyUsers')} className="space-y-2">
               <p>{t('deliveryPage.escalation.notifyUsers')}</p>
               {users.error?.kind === 'forbidden' && <p role="alert" data-testid={`escalation-step-${i}-users-refused`}>{t('common:shared.accessDenied.message')}</p>}
@@ -145,7 +151,7 @@ export default function EscalationPolicyDrawer({ open, readOnly = false, policy,
                   onChange={() => setStep(i, { userIds: step.userIds.includes(user.id)
                     ? step.userIds.filter(id => id !== user.id) : [...step.userIds, user.id] })} />{user.name}
               </label>)}
-              {users.status === 'success' && unnamed(step.userIds, users.data).map(id => unnamedRecipient(id, <MissingValue reason="unknown" />))}
+              {readOnly && users.status === 'success' && unnamed(step.userIds, users.data).map(id => unnamedRecipient(id, <MissingValue reason="unknown" />))}
               </StateRegion>
               {!readOnly && step.channelIds.length + step.userIds.length === 0 && <p id={`${validationId}-${i}-targets`} data-testid={`escalation-step-${i}-targets-error`} className="text-sm text-destructive">{t('deliveryPage.escalation.targetRequired')}</p>}
               <label className="flex gap-2"><input type="checkbox" disabled={readOnly} checked={!!step.renotify}

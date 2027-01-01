@@ -129,3 +129,11 @@ it.each([null, { length: 1 }, [null]])('opens malformed legacy steps from the li
   fireEvent.click(screen.getByTestId('escalation-row-edit'));
   expect(await screen.findByTestId('escalation-legacy-repaired')).toBeInTheDocument();
 });
+
+it('says in the list which steps send to a channel that is deleted', () => {
+  const policy = (id: string, channelIds: string[][]) => ({ id, orgId: 'org-1', partnerId: null, name: id, steps: channelIds.map(ids => ({ delayMinutes: 5, channelIds: ids })) });
+  renderSection([policy('whole', [['ch-1'], ['ch-1']]), policy('one', [['ch-1'], ['ch-1', 'gone']]), policy('two', [['gone'], ['ch-1'], ['gone']])]);
+  expect(within(screen.getByTestId('escalation-row-whole')).queryByTestId('escalation-deleted-channel')).toBeNull();
+  expect(within(screen.getByTestId('escalation-row-one')).getByTestId('escalation-deleted-channel')).toHaveTextContent('Deleted channel in step 2');
+  expect(within(screen.getByTestId('escalation-row-two')).getByTestId('escalation-deleted-channel')).toHaveTextContent('Deleted channel in steps 1, 3');
+});
