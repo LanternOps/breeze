@@ -539,6 +539,7 @@ export const PROCESS_LOCAL_STATE: Record<string, StateClass> = {
   'apps/api/src/jobs/policyEvaluationWorker.ts#policyEvaluationQueue': BULLMQ_QUEUE,
   'apps/api/src/jobs/policyEvaluationWorker.ts#policyEvaluationWorker': BULLMQ_WORKER,
   'apps/api/src/jobs/policyEvaluationWorker.ts#sweepCursor': { kind: 'per-process-ok', reason: 'reconcile cursor; a sweep on another worker starts elsewhere, which repeats devices and never skips them' },
+  'apps/api/src/jobs/policyWindowRowSweep.ts#resumeAfter': { kind: 'per-process-ok', reason: 'where this process goes on in its next run, so that rows that fail each time do not block the ones behind them; each of N processes has a round of its own, and the row lock with SKIP LOCKED ends a row once' },
   'apps/api/src/jobs/processSampleRetention.ts#retentionQueue': BULLMQ_QUEUE,
   'apps/api/src/jobs/processSampleRetention.ts#retentionWorker': BULLMQ_WORKER,
   'apps/api/src/jobs/processSampleRetention.ts#stopping': { kind: 'per-process-ok', reason: 'shutdown abort signal of this process\'s own retention run' },
