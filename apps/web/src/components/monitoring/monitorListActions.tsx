@@ -25,6 +25,7 @@ export type MonitorRow = {
   attachmentCount?: number;
 };
 
+type AskedDisable = { ids: string[]; monitors: AskedMonitor[] };
 type BulkAction = 'enable' | 'disable' | 'delete';
 
 const UNAUTHORIZED = () => void navigateTo('/login', { replace: true });
@@ -40,8 +41,8 @@ export type AskedMonitor = { name: string; attachmentCount?: number | null };
 /** Switching off asks only when a policy uses the monitor, or when that is not known. */
 export const asksBeforeDisable = (monitor: AskedMonitor): boolean => monitor.attachmentCount === null || (monitor.attachmentCount ?? 0) > 0;
 
-/** Clears a question, and leaves one that was asked since. Each question is an array of its own. */
-const unless = (asked: string[]) => (now: string[] | null) => (now === asked ? null : now);
+/** Clears a question, and leaves one that was asked since. Each question is an object of its own. */
+const unless = <T extends object>(asked: T) => (now: T | null) => (now === asked ? null : now);
 
 /** What the attachments of these monitors mean for a question about them, or null when none is attached. */
 function useAttachedNote(): (monitors: AskedMonitor[]) => string | null {
@@ -107,8 +108,9 @@ export function useMonitorListActions({ rows, refresh, listKey = '' }: {
   const [pendingDelete, setPendingDelete] = useState<string[] | null>(null);
   // Which question has its request under way: an answer that comes late is of a question closed by then.
   const [deleting, setDeleting] = useState<string[] | null>(null);
-  const [pendingDisable, setPendingDisable] = useState<string[] | null>(null);
-  const [disabling, setDisabling] = useState<string[] | null>(null);
+  // With the monitors as they were when it was asked: the list can be read again meanwhile.
+  const [pendingDisable, setPendingDisable] = useState<AskedDisable | null>(null);
+  const [disabling, setDisabling] = useState<AskedDisable | null>(null);
   // The switch of a row that waits for its answer; the row stays the one that was pressed.
   const [pendingSwitch, setPendingSwitch] = useState<{ row: MonitorRow; run: () => void } | null>(null);
   // Another filter, search or list: the monitors a question names may not be on screen any more.
@@ -123,9 +125,6 @@ export function useMonitorListActions({ rows, refresh, listKey = '' }: {
   useListSetChange(dropQuestions);
   useEffect(dropQuestions, [listKey]);
   const rowById = useMemo(() => new Map(rows.map((row) => [row.id, row])), [rows]);
-
-  // A row that is not in the list any more: what uses it is not known.
-  const monitorsOf = (ids: string[]): AskedMonitor[] => ids.map((id) => rowById.get(id) ?? { name: '', attachmentCount: null });
 
   const fallbackFor = (action: BulkAction) =>
     action === 'delete' ? t('monitoring:list.errors.delete') : t('monitoring:list.errors.toggle');
@@ -183,7 +182,7 @@ export function useMonitorListActions({ rows, refresh, listKey = '' }: {
     const asked = pendingDisable;
     if (!asked) return;
     setDisabling(asked);
-    await switchBulk('disable', asked);
+    await switchBulk('disable', asked.ids);
     setDisabling(unless(asked));
     setPendingDisable(unless(asked));
   };
@@ -204,7 +203,11 @@ export function useMonitorListActions({ rows, refresh, listKey = '' }: {
 
   const actions: ObjectAction<MonitorRow, never>[] = [
     toggle('enable', t('common:actions.enable'), (ids) => switchBulk('enable', ids)),
-    toggle('disable', t('common:actions.disable'), (ids) => (monitorsOf(ids).some(asksBeforeDisable) ? setPendingDisable(ids) : switchBulk('disable', ids))),
+    toggle('disable', t('common:actions.disable'), (ids) => {
+      // A row that is not in the list any more: what uses it is not known.
+      const monitors = ids.map((id) => rowById.get(id) ?? { name: '', attachmentCount: null });
+      return monitors.some(asksBeforeDisable) ? setPendingDisable({ ids, monitors }) : switchBulk('disable', ids);
+    }),
     {
       id: 'attach',
       label: t('monitoring:deploy.attachToPolicy'),
@@ -247,7 +250,7 @@ export function useMonitorListActions({ rows, refresh, listKey = '' }: {
         />
       )}
       <DisableMonitorsQuestion
-        monitors={pendingDisable && monitorsOf(pendingDisable)}
+        monitors={pendingDisable && pendingDisable.monitors}
         onClose={() => setPendingDisable(null)}
         onConfirm={() => void confirmDisable()}
         isLoading={disabling !== null && disabling === pendingDisable}

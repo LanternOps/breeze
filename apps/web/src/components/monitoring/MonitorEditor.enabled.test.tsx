@@ -111,10 +111,14 @@ describe('the switch on the page of a monitor', () => {
     let answer!: (r: Response) => void;
     patch = () => new Promise((resolve) => { answer = resolve; });
     const toggle = await open();
+    toggle.focus();
     fireEvent.click(toggle);
     await waitFor(() => expect(toggle).toBeDisabled());
+    // What a browser does to a focused control that becomes disabled.
+    toggle.blur();
     await act(async () => answer(json({ error: 'no' }, 403)));
     await waitFor(() => expect(toggle).toBeEnabled());
+    expect(toggle).toHaveFocus();
     expect(toggle).toHaveAttribute('aria-checked', 'true');
     expect(showToast).toHaveBeenCalledWith(expect.objectContaining({ type: 'error' }));
   });
@@ -137,6 +141,6 @@ describe('the switch on the page of a monitor', () => {
 
   it('a new monitor has no switch yet', () => {
     render(<MonitorEditor />);
-    expect(screen.queryByTestId('monitor-editor-enabled')).toBeNull();
+    expect(screen.queryByRole('switch', { name: /^Enabled:/ })).toBeNull();
   });
 });

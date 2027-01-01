@@ -74,6 +74,7 @@ import { usePermissions } from '@/lib/permissions';
 import { useUnsavedGuard } from '../settings/partnerSettings/useUnsavedGuard';
 import { Switch } from '../shared/Switch';
 import { asksBeforeDisable, DisableMonitorsQuestion, type AskedMonitor } from './monitorListActions';
+import { useSwitchFocus } from './useSwitchFocus';
 import { MONITORS_LIST, monitorsListAddress } from './monitorsListAddress';
 import { usePageItemName } from '../layout/usePageItemName';
 
@@ -422,6 +423,8 @@ export default function MonitorEditor({ monitorId }: MonitorEditorProps) {
   const [enabled, setEnabled] = useState(true);
   const [switching, setSwitching] = useState(false);
   const [askedOff, setAskedOff] = useState<AskedMonitor | null>(null);
+  const pageRef = useRef<HTMLDivElement>(null);
+  const holdSwitchFocus = useSwitchFocus(pageRef, 'monitor-editor', [enabled, null, switching]);
 
   const watchKind = watch('kind');
   const watchSeverity = watch('severity');
@@ -865,6 +868,7 @@ export default function MonitorEditor({ monitorId }: MonitorEditorProps) {
     }
   };
   const pressSwitch = () => {
+    holdSwitchFocus(monitorId!);
     const monitor = { name: loadedName ?? '', attachmentCount: attachmentsFailed ? null : attachments.length };
     if (enabled && asksBeforeDisable(monitor)) setAskedOff(monitor);
     else void handleSwitch(!enabled);
@@ -999,7 +1003,7 @@ export default function MonitorEditor({ monitorId }: MonitorEditorProps) {
 
   return (
     <FormProvider {...methods}>
-      <div className="space-y-6" data-testid="monitor-editor">
+      <div ref={pageRef} className="space-y-6" data-testid="monitor-editor">
         <Breadcrumbs
           items={[
             { label: t('monitoring:editor.breadcrumb.monitors'), href: listAddress },
@@ -1021,7 +1025,7 @@ export default function MonitorEditor({ monitorId }: MonitorEditorProps) {
                 <Switch
                   checked={enabled}
                   onToggle={pressSwitch}
-                  testId="monitor-editor-enabled"
+                  testId={`monitor-editor-enabled-${monitorId}`}
                   ariaLabel={t('monitoring:list.toggleEnabled', { name: loadedName ?? '' })}
                   disabled={switching || saving || !canWrite || (monitorPartnerId !== null && !canManagePartnerWide)}
                   title={!canWrite
@@ -1132,8 +1136,7 @@ export default function MonitorEditor({ monitorId }: MonitorEditorProps) {
         )}
 
         <form onSubmit={handleSubmit(onSubmit)} className="rounded-lg border bg-card p-6 shadow-xs">
-          {/* No input while a save runs: the reload that follows would overwrite it. */}
-          {/* Saved, and on the way to the list: what was typed now would be lost. */}
+          {/* No input while a save runs, nor on the way to the list after it: what was typed then would be lost. */}
           <fieldset disabled={saving || (!isNew && leaveTo !== null)} className="min-w-0 space-y-6">
           {isNew && hydrated && isPartnerScope && (
             <fieldset className="space-y-2 rounded-md border p-4" data-testid="monitor-editor-owner-scope">
