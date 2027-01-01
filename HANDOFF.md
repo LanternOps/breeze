@@ -1,6 +1,6 @@
 # Handoff: names, lists and refused buttons on the settings and integration pages
 
-Work branch: `fix/settings-faults-rest`, made from `origin/fix/shared-parts-joined-7`. **No pull request was opened** (as asked); its title and text are under "Pull request text". `origin/main` was not merged.
+Work branch: `fix/settings-faults-rest`, made from `origin/fix/shared-parts-joined-7`. A second round is in the section "Round 2" at the end; the table, the decisions and the pull request text are corrected for it. **No pull request was opened** (as asked); its title and text are under "Pull request text". `origin/main` was not merged.
 
 Point 1 = names are plain text, 2 = lists have no sorting and no pages, 3 = buttons the server always refuses. Paths are under `apps/web/src/components/`.
 
@@ -31,7 +31,7 @@ Point 1 = names are plain text, 2 = lists have no sorting and no pages, 3 = butt
 | 23 | Access reviews, people in a review | 2 | fixed | "Select all" and the bulk buttons act on the page that is shown |
 | 24 | SSO providers, known guests | 2 | SSO: fixed; known guests: was fixed already | `settings/KnownGuestsSettings.tsx:8` |
 | 25 | Organization settings, remote access | 2: sites, rules, tunnels | fixed | tunnels are cut by the server at 100: no order, and a notice |
-| 26 | Integrations: webhooks, SentinelOne sites, Huntress organizations, stale Microsoft 365 permissions, UniFi mapping and telemetry | 2 | fixed | |
+| 26 | Integrations: webhooks, SentinelOne sites, Huntress organizations, stale Microsoft 365 permissions, UniFi mapping and telemetry | 2 | fixed | round 2: the stale permissions are cut at 500 and then say so; UniFi hosts that could not all be read get no order |
 | 27 | Tool sources and discovered tools | 2 | fixed | the page now reads every page of sources |
 | 28 | Integrations: EDR mapping and endpoints, backup customers | 2 | was fixed already | `integrations/EdrTenantMapping.tsx:10`, `integrations/EdrUnlinkedEndpoints.tsx:58`, `integrations/BackupProviderCustomerMapping.tsx:307` |
 | 29 | Service principals; catalog, organization prices of an item | 2 | fixed | service principals had pages (they can now be sorted too); their keys were right already: `settings/PrincipalKeys.tsx:7` |
@@ -44,8 +44,8 @@ Point 1 = names are plain text, 2 = lists have no sorting and no pages, 3 = butt
 | 36 | Fixed short lists: connection cards, UniFi keys, sync history, Microsoft 365 permissions, holidays, week editor, priorities, sending domains and their DNS records, mailbox cards, e-mail templates, notification choices, flow limits, plan, settings catalog, SLA table, passkeys | 2 | left | a few fixed rows each |
 | 37 | Organization settings: general, branding, notifications, security, approval security, AI, portal, ticketing, billing, remote access, event logs | 3 | fixed | fields can be read and not changed, with one sentence that says so |
 | 38 | Organization settings: audit retention, domains, AI models | 3 | was fixed already | `settings/OrgAuditRetentionSettings.tsx:31`, `settings/orgDomains/OrgDomainsTab.tsx` |
-| 39 | SSO providers, known guests | 3 | fixed | |
-| 40 | Partner settings: cards that save by themselves, page Save, payments, customer domains, script reviewer | 3 | fixed | |
+| 39 | SSO providers, known guests | 3 | fixed | round 2: Test goes by the SSO permission alone |
+| 40 | Partner settings: cards that save by themselves, page Save, payments, customer domains, script reviewer | 3 | fixed | round 2: asking a client again for an authorization goes by `billing:manage` alone |
 | 41 | Ticketing, catalog defaults, time tracking | 3 | fixed | statuses and priorities: administrators only, as the route asks |
 | 42 | AI agents, script authoring, Wisp memory | 3 | fixed | an agent can still be opened to read it |
 | 43 | Integrations: SentinelOne, Huntress, backup, EDR, UniFi, Google Workspace, Microsoft 365, PSA alert tickets, TD SYNNEX, Pax8 link, tool sources | 3 | fixed | |
@@ -53,8 +53,8 @@ Point 1 = names are plain text, 2 = lists have no sorting and no pages, 3 = butt
 | 45 | Users, Roles, Access reviews, API keys, Service principals, Custom fields, Catalog, Deliverable templates, Billing rates | 3 | was fixed already | `settings/UsersPage.tsx:69`, `settings/RolesPage.tsx:40`, `settings/AccessReviewPage.tsx` (`canWrite`), `settings/ApiKeysPage.tsx:35`, `settings/PartnerServicePrincipalsPage.tsx:121`, `settings/CustomFieldsPage.tsx:102`, `settings/CatalogItemsTab.tsx:660`, `settings/DeliverableTemplatesPage.tsx:176`, `billing/BillingRatesTab.tsx:62` |
 | 46 | Script authoring | 3: wider limits for a lane that is already on | left | whether a change is refused depends on the values; the server's answer is shown |
 | 47 | Partner settings, AI models | 3: Save of the options of a model that the script reviewer uses | left | needs one more right in that one case; the server's answer is shown |
-| 48 | Partner settings | 3: Save of an edit without its right | left | the fields can be typed in; Save is then off and the status line says "read only". See the decisions |
-| 49 | Persons limited to some sites (webhooks, PSA connections, Microsoft 365 cards, circuit reset) | 3 | left | the page cannot know this limit |
+| 48 | Partner settings | 3: Save of an edit without its right | fixed (round 2) | each tab is locked by the right of the route that saves it |
+| 49 | Persons limited to some sites (webhooks, PSA connections, Microsoft 365 cards, circuit reset) | 3 | left | a shared way to know this limit was made on another branch; a later package uses it |
 | 50 | Wisp memory | 3: "From conversation" on shared memory | left | the page cannot know whose conversation it was |
 | 51 | Variables, enrollment keys, connected apps, the lists of users and API keys, portal users, contacts, work types, accounting, Pax8 integration | 1, 2, 3 | left | somebody else's files |
 
@@ -62,7 +62,7 @@ Pages that only redirect have nothing to fix: organization list, sites, security
 
 **Point 1: open.** What is left needs the API (rows 8, 12, 13, 14), the names in row 16, and the files of somebody else in row 51.
 **Point 2: open.** What is left needs the API (rows 30, 31, 32), the unnamed cut of the TD SYNNEX search in row 33, and the files in row 51.
-**Point 3: open.** What is left are rows 46 to 51.
+**Point 3: open.** What is left are rows 46, 47 and 49 to 51.
 
 ## What was asked for, and where it stands
 
@@ -86,7 +86,7 @@ Look at each at 390, 1024 and 1280 px. Nothing was looked at in a browser here.
 2. The same with the portal settings request failing (Branding): Retry works.
 3. Organization settings, Billing, as a person with `billing:manage` but not `invoices:write`: tax and address are locked, reminders can be changed, Save is on after such a change and asks for the second factor.
 4. AI agents with more than 50 agents: sort choice, pages, and a link `#agent=<id of a disabled agent>` opens the section and the page it is on.
-5. AI agents as a person without `ai_agents:write`: "View" in place of "Edit", no "Run now", no "New agent".
+5. AI agents as a person without `ai_agents:write`: "View" in place of "Edit", no "Run now", no "New agent". In the opened agent, capabilities open and the search works, and nothing can be ticked.
 6. AI usage, Quality, with two or more models: the sort choice. With 200 rows or more: the sentence about the cut.
 7. Access reviews, a review of more than 50 people: "Select all" counts only the page shown; the next page starts with none selected.
 8. Ticketing, Templates: more than 25 checklist templates, intake forms and canned responses have pages, and Back stays on the tab.
@@ -95,6 +95,7 @@ Look at each at 390, 1024 and 1280 px. Nothing was looked at in a browser here.
 11. Integrations with an open and a resolved connection problem of one organization: both rows name it.
 12. Integrations as a person without `organizations:write`: no Add, Sync or Save on SentinelOne, Huntress, backup and EDR.
 13. Organization settings, Remote access, with 100 or more open tunnels: the notice at every site, no sort headers.
+14. Partner settings as a person with `ai_agents:write` but not `organizations:write`: Company is locked and says so once, the counts and help on Security still open, and the data policy on AI Features can be changed and saved.
 
 ## Seen red
 
@@ -104,9 +105,9 @@ Look at each at 390, 1024 and 1280 px. Nothing was looked at in a browser here.
 
 ## Review
 
-Review run: in-session reviewer subagent. It reported 8 points. Fixed, each with a test: Retry for readers on two cards; payment settings of an organization by their own right; the tunnel notice; the focus target in the disabled agents; the scope of platform administrators; the right behind the channel link. Left: rows 46 and 48.
+Review run: in-session reviewer subagent. It reported 8 points. Fixed, each with a test: Retry for readers on two cards; payment settings of an organization by their own right; the tunnel notice; the focus target in the disabled agents; the scope of platform administrators; the right behind the channel link. Left: row 46; row 48 was fixed in round 2.
 
-## Checks
+## Checks (round 1; for round 2 see the end)
 
 | check | result |
 |---|---|
@@ -127,15 +128,16 @@ Review run: in-session reviewer subagent. It reported 8 points. Fixed, each with
 
 ## Decisions for the owner
 
-1. **Should Partner settings lock each tab for a person without its right, instead of only Save?** Recommendation: yes, in a change of its own; the page mixes four rights in one Save, and each tab must know its own.
-2. **Should the script authoring page ask for the approver's right for every wider limit?** Recommendation: leave it; the server's answer says which right is missing, and smaller limits stay possible.
-3. **Should the API send ids and a sort for the lists in rows 12 to 14 and 30 to 32?** Recommendation: yes, ids first; they are small additions.
+1. **Should Partner settings lock each tab for a person without its right, instead of only Save?** Decided: yes, done in round 2.
+2. **Should the script authoring page ask for the approver's right for every wider limit?** Decided: no, it stays; the server's answer says which right is missing, and smaller limits stay possible.
+3. **Should the API send ids and a sort for the lists in rows 12 to 14 and 30 to 32?** Decided: yes, ids first, in a later change.
 
 ## For the next waves
 
 - `settings/OrgName.tsx`: `OrgName`, `OwnerOrgName` (looks the name up) and `OrgInText` (a link inside a translated sentence).
 - `settings/SortedList.tsx`: sort choice and pages around a list without headers. `useSortedPages` is for tables. Use `inAddress={false}` on tabs that keep their name in the address.
-- `settings/PermissionFieldset.tsx`: keep Retry and pagers outside it.
+- `settings/PermissionFieldset.tsx`: keep outside it Retry, pagers, and every button that only opens, explains or searches.
+- `settings/partnerSettings/formLock.ts`: a new field on a Partner settings tab takes `disabled={useFormLocked()}`; `PartnerSettingsPage.locks.test.tsx` fails without it.
 - A web test that mocks `stores/auth` now also needs `useAuthStore` for these components, and a mock of `lib/authScope` needs `useJwtClaims`.
 
 ## Private notes
@@ -155,7 +157,7 @@ Title: `fix(web): names, lists and permissions on the settings and integration p
 
 - **Names open their record.** Organizations, sites, devices, users and notification channels on the settings and integration pages are links for a person who may open them, and text for others.
 - **Growing lists can be sorted and have pages.** AI agents, models, ticket forms, canned responses, templates, the people with a role or in an access review, webhooks, tool sources, and the mappings of SentinelOne, Huntress and UniFi. A list that the server cut says so and offers no order of a part.
-- **Controls follow the permission of their route.** Without it, fields can be read and not changed, and buttons are not offered. Retry, copy, search and pages stay usable.
+- **Controls follow the permission of their route.** Without it, fields can be read and not changed, and buttons are not offered. Retry, copy, search, help and pages stay usable. Each tab of the partner settings goes by the right of the route that saves it.
 
 ## Linked Issues
 
@@ -179,12 +181,11 @@ Still open on these points: what needs an id or a sort from the API, and the fil
 - [x] Added new tests
 - [ ] Manual testing
 
-- Web tests of the folders changed, the shared parts, the locales and every test that reads the source: 924 files, 15,979 tests passed, 1 todo.
-- After the last change, every test that reads the source, and the locales: 240 files, 5,056 tests passed, 1 todo.
+- Web tests of the folders changed, the shared parts, the locales and every test that reads the source: 977 files, 16,434 tests passed, 1 todo.
 - `pnpm pre-pr`: 66 passed, 0 failed, 0 skipped.
 - New tests were seen red before the change. Tests written after the code were checked against a changed version of it, except a few that are named in the handoff.
 
-Review run: in-session reviewer subagent. 8 points reported: 6 fixed with tests, 2 left as decisions.
+Review run: in-session reviewer subagent. 8 points reported: 7 fixed with tests, 1 left by decision. An independent review after it reported 9 points: all fixed with tests.
 
 **Not verified**
 
@@ -197,9 +198,66 @@ Review run: in-session reviewer subagent. 8 points reported: 6 fixed with tests,
 - [x] I have reviewed my own changes
 - [x] No secrets, credentials, or personal data included
 - [x] Settings: no setting is added or moved. Home, level and resolver stay as they are; places configured before and after: the same.
-- [x] UI coherence: page types are unchanged. Shared parts used: `EntityLink`, `UserLink`, `SortableTh`, `ListSortSelect`, `ListPager`, `ErrorState`. Hand-written tables, overlays, tab strips, search boxes and formatters added: 0. New parts in `components/settings`: `OrgName`, `SortedList`, `PermissionFieldset`.
+- [x] UI coherence: page types are unchanged. Shared parts used: `EntityLink`, `UserLink`, `SortableTh`, `ListSortSelect`, `ListPager`, `ErrorState`. Hand-written tables, overlays, tab strips, search boxes and formatters added: 0. New parts in `components/settings`: `OrgName`, `SortedList`, `PermissionFieldset`, `formLock`.
 
 🤖 Generated with [Claude Code](https://claude.com/claude-code)
 
 https://claude.ai/code/session_013fj5Mm9RvFX9yXXJy2T9Vi
 ````
+
+## Round 2
+
+Nine review points, each with a test first. Nothing was merged and no pull request was opened.
+
+| point | what changed | seen red before the change |
+|---|---|---|
+| 1. Payments, ask a client again | the button goes by `billing:manage` alone, on both pages; the form above keeps the stricter rule | the button was off for a person with only `billing:manage` |
+| 2. SSO, Test | shown by the SSO permission alone; Edit, the switch and Delete as before | no Test for a person without the right over the whole partner |
+| 3. AI agent form | a reader opens capabilities, searches them and the scripts, and changes nothing | the search was off for a reader |
+| 4. Partner settings | the fields of each tab are locked by the right of its own save unit. What explains a setting stays usable: counts of organizations, help, Retry, showing a password, the list of requests | in 14 of the 15 tabs a person who may not save could change a field (caller verification had its own lock) |
+| 5. Pax8, link a subscription | a new line is offered only with `contracts:write`; linking asks for the whole partner too | the new line was offered with `billing:manage` alone |
+| 6. Old Microsoft 365 permissions | at 500 rows: a sentence that there can be more, and no order | no sentence, sort headers were there |
+| 7. UniFi mapping | the page knows when hosts are missing and says so already; the list now gets no order then | sort headers were there |
+| 8. `listToolSources` | stops when a page brings no new source | the loop did not end |
+| 9. Business hours | an open form stays, locked, with its text when the permissions arrive late; Cancel works | the form was gone |
+
+Point 4 in detail:
+
+- The test opens 15 tabs as a person with the right and the whole partner, as one with the two other rights, as one with none, and as one with the right but not the whole partner. It also saves the allowed part as two different persons.
+- The tab AI models has no reader: its own read asks for the same right as its save. Its lock follows the same rule and has no test of its own.
+- If the permissions arrive only after something was typed, the text stays and its tab is locked; Save is then off until the page is loaded again.
+- Each field is locked by itself. A disabled `fieldset` around a tab would also turn off the counts, help and Retry.
+
+### The wrapped forms (point 3)
+
+Only the AI agent form had a button turned off that changes nothing. "Edits" means that everything inside writes, tests or syncs with the right that the lock asks for.
+
+| form | found |
+|---|---|
+| `settings/AiAgentForm.tsx` | fault, fixed: capabilities and scripts; the other parts are fields only |
+| `settings/BusinessHoursForm.tsx` | new in this round; Cancel is outside |
+| `settings/TicketPrioritiesTab.tsx`, `CatalogDefaultsCard.tsx`, `TimeTrackingSettingsCard.tsx`, `ScriptAuthoringPage.tsx` | edits; Retry is outside, links work |
+| `settings/aiModels/FeatureDefaultsCard.tsx` | edits; the list of organizations and Discard are outside |
+| `settings/PartnerAiDataPolicyCard.tsx`, `callerVerification/CallerVerificationPolicyForm.tsx` | fields only |
+| `settings/OrgSettingsPage.tsx` (notifications, AI, approvals, machine learning, data policy, defaults) | edits; links work |
+| `settings/OrgEventLogSettings.tsx`, `OrgSecuritySettings.tsx`, `OrgBrandingEditor.tsx` | edits; links work |
+| `settings/OrgTicketSettingsEditor.tsx`, `OrgPortalSettingsEditor.tsx` | edits; Retry is outside |
+| `billing/OrgBillingSettings.tsx`, `billing/PaymentsSettingsTab.tsx` | fields; lists, sorting and pages are outside |
+| `settings/TdSynnexSftpPanel.tsx`, `TdSynnexEcExpressPanel.tsx`, `TdSynnexCatalogPanel.tsx` | edits; Test and Sync ask for the same right |
+| `integrations/BackupProviderConnectionCard.tsx`, `SecurityIntegration.tsx` | edits; Test and Sync ask for the same right |
+| `integrations/HuntressIntegration.tsx` | edits; Copy exists only for a secret that the same person just generated |
+| `integrations/M365Integration.tsx`, `GoogleWorkspaceIntegration.tsx`, `unifi/ConnectionChooser.tsx` | edits; "show" concerns only what the person just typed |
+
+Decided, no change: the selection of discovered tools that is kept over pages, and the mapping form that saves the choices of all its pages.
+
+### Checks of round 2
+
+| check | result |
+|---|---|
+| Web tests: `components/{settings,integrations,billing,psa,toolSources,trustCenter,webhooks,callerVerification,shared,contracts}`, `src/lib/__tests__`, `src/lib/i18n`, `src/locales`, every web test that reads the source from disk, and the tests elsewhere that import these components | 977 files of 977 chosen passed (the web app has 3434); 16,434 tests passed, 1 todo |
+| `astro check` | 0 errors, 0 warnings |
+| eslint on the changed files | no findings |
+| `pnpm pre-pr`, complete, after the last code change | 66 passed, 0 failed, 0 skipped |
+| Refused calls | none |
+
+Not verified in round 2: nothing was looked at in a browser, and no Playwright spec was run.
