@@ -16,5 +16,11 @@ if (response.statusCode === 401) {
 ---
 
 <PortalLayout title="Invoice" sheet={false} docAccent={response.data?.branding?.primaryColor}>
-  <InvoiceDetailView detail={response.data ?? null} error={response.error} statusCode={response.statusCode} client:load />
+  <InvoiceDetailView
+    detail={response.data ?? null}
+    error={response.error}
+    statusCode={response.statusCode}
+    returned={Astro.url.searchParams.get('paid') === '1'}
+    client:load
+  />
 </PortalLayout>

@@ -29,10 +29,13 @@ const supersededBranding = response.statusCode === 410 && response.code === 'QUO
 // link to an already-converted quote — ask the payment route, which serves the
 // accepting link and nothing beyond that invoice's payment. Its own 401 (a
 // genuinely invalid link) leaves the page on the generic fallback.
-const accepted = response.statusCode === 401 || initial?.quote.status === 'converted'
-  ? ((await portalApi.getPublicQuotePayment(token!, buildServerApiConfig(Astro.request))).data?.data ?? null)
+const paymentResponse = response.statusCode === 401 || initial?.quote.status === 'converted'
+  ? await portalApi.getPublicQuotePayment(token!, buildServerApiConfig(Astro.request))
   : null;
-const error = response.statusCode === 401 || supersededBranding ? undefined : response.error;
+const accepted = paymentResponse?.data?.data ?? null;
+// A spent link answers 401; if its payment step then fails, that failure is the reason.
+const failed = response.statusCode === 401 && paymentResponse && !accepted ? paymentResponse : response;
+const error = failed.statusCode === 401 || supersededBranding ? undefined : failed.error;
 const partnerName = initial?.branding?.partnerName ?? supersededBranding?.partnerName ?? accepted?.partnerName ?? undefined;
 const title = partnerName ? `Proposal from ${partnerName}` : 'Proposal';
 ---
@@ -44,5 +47,5 @@ const title = partnerName ? `Proposal from ${partnerName}` : 'Proposal';
   supportPhone={initial?.branding?.supportPhone}
   partnerName={partnerName}
 >
-  <PublicQuoteView token={token!} initial={initial} error={error} superseded={supersededBranding} accepted={accepted} client:load />
+  <PublicQuoteView token={token!} initial={initial} error={error} statusCode={failed.statusCode} superseded={supersededBranding} accepted={accepted} client:load />
 </PublicDocumentLayout>
