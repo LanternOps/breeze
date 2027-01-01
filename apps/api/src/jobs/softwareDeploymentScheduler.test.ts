@@ -6,6 +6,7 @@ const {
   buildAndDispatchMock,
   captureExceptionMock,
   noteFeatureSupportMock,
+  runPolicyWindowStepMock,
   softwareDeploymentsTable,
   deploymentResultsTable,
   maintenanceWindowsTable,
@@ -18,6 +19,7 @@ const {
   buildAndDispatchMock: vi.fn(),
   captureExceptionMock: vi.fn(),
   noteFeatureSupportMock: vi.fn(),
+  runPolicyWindowStepMock: vi.fn(),
   softwareDeploymentsTable: {
     id: 'software_deployments.id',
     orgId: 'software_deployments.org_id',
@@ -89,6 +91,8 @@ vi.mock('../db/schema', () => ({
   softwareInstallMethods: softwareInstallMethodsTable,
 }));
 
+// The step for policy windows has its own tests, on a real database.
+vi.mock('./policyWindowStarts', () => ({ runPolicyWindowStep: (...args: unknown[]) => runPolicyWindowStepMock(...args) }));
 vi.mock('../services/redis', () => ({
   getBullMQConnection: vi.fn(() => ({ host: 'localhost', port: 6379 })),
 }));
@@ -223,6 +227,7 @@ beforeEach(() => {
   buildAndDispatchMock.mockReset();
   captureExceptionMock.mockReset();
   noteFeatureSupportMock.mockReset();
+  runPolicyWindowStepMock.mockReset();
   updateSetCalls = [];
   buildAndDispatchMock.mockResolvedValue({ status: 'pending', dispatchedDeviceIds: [] });
 });
@@ -528,6 +533,40 @@ describe('runSoftwareDeploymentSchedulerTick', () => {
     buildAndDispatchMock.mockResolvedValueOnce({ status: 'pending', dispatchedDeviceIds: ['dev-1'] });
     expect(await runSoftwareDeploymentSchedulerTick()).toEqual({ claimed: 1, skipped: 0, errors: 0 });
     expect(captureExceptionMock).toHaveBeenCalledWith(failure);
+  });
+
+  it('an error of the old step does not stop the new one, nor the other way round', async () => {
+    const old = new Error('old step');
+    selectMock.mockImplementationOnce(() => { throw old; });
+    await expect(runSoftwareDeploymentSchedulerTick()).rejects.toBe(old);
+    expect(runPolicyWindowStepMock).toHaveBeenCalledTimes(1);
+
+    const broken = new Error('new step');
+    runPolicyWindowStepMock.mockRejectedValueOnce(broken);
+    selectMock.mockReturnValueOnce(selectChain([scheduledCandidate()]));
+    updateMock.mockReturnValueOnce(updChain([{ id: 'dep-1' }]));
+    queueHappyPathSelects(['dev-1']);
+    buildAndDispatchMock.mockResolvedValueOnce({ status: 'pending', dispatchedDeviceIds: ['dev-1'] });
+    expect(await runSoftwareDeploymentSchedulerTick()).toEqual({ claimed: 1, skipped: 0, errors: 0 });
+    expect(captureExceptionMock).toHaveBeenCalledWith(broken);
+  });
+
+  it('a long tick notes the server features again between two deployments and two starts, at most once a minute', async () => {
+    let now = 1_000;
+    const clock = vi.spyOn(performance, 'now').mockImplementation(() => now);
+    selectMock.mockReturnValueOnce(selectChain([scheduledCandidate()]));
+    updateMock.mockImplementationOnce(() => { now += 61_000; return updChain([]); });
+    runPolicyWindowStepMock.mockImplementationOnce(async ({ between }: { between: () => Promise<void> }) => {
+      expect(noteFeatureSupportMock).toHaveBeenCalledTimes(2);
+      now += 59_000;
+      await between();
+      expect(noteFeatureSupportMock).toHaveBeenCalledTimes(2);
+      now += 1_000;
+      await between();
+    });
+    await runSoftwareDeploymentSchedulerTick();
+    expect(noteFeatureSupportMock).toHaveBeenCalledTimes(3);
+    clock.mockRestore();
   });
 
   it('claims a due scheduled deployment and dispatches its pending result rows exactly once', async () => {

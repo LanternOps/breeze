@@ -14,7 +14,7 @@ import { lockInstallRowsWhere, type InstallRow } from './softwareInstallRowLock'
 type RowLocker = Pick<typeof db, 'select'>;
 
 /** What a person reads on a row that was waiting for its maintenance window. */
-const ENDED_BECAUSE = {
+export const ENDED_BECAUSE = {
   moved_org: 'The device moved to another organization. The software was not installed.',
   decommissioned: 'The device was decommissioned. The software was not installed.',
 } as const;

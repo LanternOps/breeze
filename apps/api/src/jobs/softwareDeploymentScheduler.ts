@@ -24,6 +24,7 @@ import {
   fingerprintSoftwareVersionDependency,
 } from '../services/softwareDependencyIdentity';
 import { MAINTENANCE_SCHEDULE_TYPES, isMaintenanceScheduleType } from '../services/softwareDeploymentScheduleTypes';
+import { runPolicyWindowStep } from './policyWindowStarts';
 import { attachWorkerObservability } from './workerObservability';
 
 const QUEUE_NAME = 'software-deployment-scheduler';
@@ -413,24 +414,61 @@ async function admitDueDeployment(candidate: DueDeploymentCandidate): Promise<Du
 }
 
 /**
- * One scheduler tick: find due undispatched install deployments, claim each,
- * dispatch its pending result rows. One deployment failing never aborts the
- * tick — each is processed in its own system DB context (opened by
- * processDueDeployment) with its own try/catch (mirrors staleCommandReaper's per-domain isolation).
+ * Notes that every running server knows this version's features (#15431), at most
+ * once a minute: first in a tick and between its deployments, because a note that
+ * is older than 180 s starts again and a tick can take longer. Never throws.
+ */
+function featureNoter(): () => Promise<void> {
+  let notedAt: number | null = null;
+  return async () => {
+    // A monotonic clock, compared only with itself.
+    const now = performance.now();
+    if (notedAt !== null && now - notedAt < SCHEDULER_INTERVAL_MS) return;
+    notedAt = now;
+    try {
+      await noteFeatureSupport();
+    } catch (err) {
+      console.error('[SoftwareDeploymentScheduler] Noting the server features failed:', err);
+      captureException(err instanceof Error ? err : new Error(String(err)));
+    }
+  };
+}
+
+/**
+ * One scheduler tick: first the due deployments, then the devices that wait for
+ * a window of their own (`policy_window`). An error of one part never stops the
+ * other. The counts are those of the first part.
  */
 export async function runSoftwareDeploymentSchedulerTick(): Promise<{
   claimed: number;
   skipped: number;
   errors: number;
 }> {
-  // First, and on its own: whether every running server knows this version's features (#15431).
+  const noteFeatures = featureNoter();
+  await noteFeatures();
   try {
-    await noteFeatureSupport();
-  } catch (err) {
-    console.error('[SoftwareDeploymentScheduler] Noting the server features failed:', err);
-    captureException(err instanceof Error ? err : new Error(String(err)));
+    return await dispatchDueDeployments(noteFeatures);
+  } finally {
+    try {
+      await runPolicyWindowStep({ between: noteFeatures });
+    } catch (err) {
+      console.error('[SoftwareDeploymentScheduler] The step for policy windows failed:', err);
+      captureException(err instanceof Error ? err : new Error(String(err)));
+    }
   }
+}
 
+/**
+ * Find due undispatched install deployments, claim each, dispatch its pending
+ * result rows. One deployment failing never aborts the tick — each is processed
+ * in its own system DB context (opened by processDueDeployment) with its own
+ * try/catch (mirrors staleCommandReaper's per-domain isolation).
+ */
+async function dispatchDueDeployments(between: () => Promise<void>): Promise<{
+  claimed: number;
+  skipped: number;
+  errors: number;
+}> {
   const now = new Date();
   const { candidates, pageEnd } = await runWithSystemDbAccess(() => findDueCandidates(now, dueCursor));
 
@@ -453,6 +491,7 @@ export async function runSoftwareDeploymentSchedulerTick(): Promise<{
       );
       captureException(err instanceof Error ? err : new Error(String(err)));
     }
+    await between();
   }
 
   dueCursor = errors > 0 ? pageEnd : null;

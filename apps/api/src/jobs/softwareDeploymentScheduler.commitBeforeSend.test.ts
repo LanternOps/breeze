@@ -62,6 +62,8 @@ vi.mock('../db/schema', () => ({
   softwareInstallMethods: { id: 'sim.id' },
 }));
 
+// The step for policy windows has its own tests, on a real database.
+vi.mock('./policyWindowStarts', () => ({ runPolicyWindowStep: vi.fn() }));
 vi.mock('../services/redis', () => ({ getBullMQConnection: vi.fn(() => ({})) }));
 vi.mock('../services/sentry', () => ({ captureException: vi.fn() }));
 vi.mock('../services/softwareDeployment', () => ({
