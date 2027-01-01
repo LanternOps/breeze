@@ -827,3 +827,217 @@ describe('ConfigurationPoliciesPage for a person who is limited to some sites', 
     expect(detailReads()).toEqual([]);
   });
 });
+
+describe('ConfigurationPoliciesPage order and feature filter', () => {
+  const header = (name: string) => inTable.getByRole('columnheader', { name: new RegExp(name) });
+  const sortBy = (column: string) => inTable.getByTestId(`config-policies-table-sort-${column}`);
+  const sortOf = (q: URLSearchParams) => [q.get('sort'), q.get('order')];
+
+  beforeEach(() => {
+    vi.clearAllMocks();
+    window.location.hash = '';
+    orgState.value = { currentOrgId: null, organizations: [] };
+    authState.user = null;
+  });
+
+  it('a click on a head asks the server for that order, from page 1, and a second one turns it round', async () => {
+    const user = userEvent.setup();
+    window.location.hash = '#page=3';
+    routeFetch((q) => page(rows(25), 137, Number(q.get('page'))));
+    render(<ConfigurationPoliciesPage />);
+    await inTable.findAllByTestId(ROW);
+    expect(mainCalls().at(-1)!.has('sort')).toBe(false);
+
+    await user.click(sortBy('name'));
+    await waitFor(() => expect(sortOf(mainCalls().at(-1)!)).toEqual(['name', 'asc']));
+    expect(mainCalls().at(-1)!.get('page')).toBe('1');
+    expect(parseListHash(window.location.hash)).toMatchObject({ page: 1, sort: { key: 'name', dir: 'asc' } });
+    expect(header('common:labels.name')).toHaveAttribute('aria-sort', 'ascending');
+
+    await user.click(sortBy('name'));
+    await waitFor(() => expect(sortOf(mainCalls().at(-1)!)).toEqual(['name', 'desc']));
+    expect(header('common:labels.name')).toHaveAttribute('aria-sort', 'descending');
+  });
+
+  it('offers an order for the name, the status, who manages it and the last change, and for no other column', async () => {
+    const user = userEvent.setup();
+    routeFetch(() => page(rows(2), 2));
+    render(<ConfigurationPoliciesPage />);
+    await inTable.findAllByTestId(ROW);
+    const heads = inTable.getAllByTestId(/^config-policies-table-sort-/).map((head) => head.getAttribute('data-testid'));
+    expect(heads).toEqual(['name', 'status', 'managedBy', 'updated'].map((id) => `config-policies-table-sort-${id}`));
+    await user.click(sortBy('managedBy'));
+    await waitFor(() => expect(sortOf(mainCalls().at(-1)!)).toEqual(['owner', 'asc']));
+    await user.click(sortBy('updated'));
+    await waitFor(() => expect(sortOf(mainCalls().at(-1)!)).toEqual(['updatedAt', 'asc']));
+  });
+
+  it('on a phone the order is chosen above the cards, and can be taken back', async () => {
+    const user = userEvent.setup();
+    routeFetch(() => page(rows(2), 2));
+    render(<ConfigurationPoliciesPage />);
+    const select = await screen.findByTestId('config-policies-cards-sort');
+    await user.selectOptions(select, 'status:desc');
+    await waitFor(() => expect(sortOf(mainCalls().at(-1)!)).toEqual(['status', 'desc']));
+    await user.selectOptions(screen.getByTestId('config-policies-cards-sort'), '');
+    await waitFor(() => expect(mainCalls().at(-1)!.has('sort')).toBe(false));
+    expect(window.location.hash).not.toContain('sort');
+  });
+
+  it('keeps the head, the focus and the rows in place while the new order loads', async () => {
+    const user = userEvent.setup();
+    let answer: (r: RouteResult) => void = () => {};
+    routeFetch((q) => (q.has('sort') ? new Promise<RouteResult>((resolve) => { answer = resolve; }) : page(rows(2, 'Before'), 2)));
+    render(<ConfigurationPoliciesPage />);
+    await inTable.findByText('Before 1');
+    const head = sortBy('name');
+    await user.click(head);
+    expect(inTable.getByText('Before 1')).toBeInTheDocument();
+    expect(screen.getByTestId('config-policies-table')).toHaveAttribute('aria-busy', 'true');
+    expect(sortBy('name')).toBe(head);
+    expect(head).toHaveFocus();
+    answer(page(rows(2, 'After'), 2));
+    expect(await inTable.findByText('After 1')).toBeInTheDocument();
+    expect(screen.getByTestId('config-policies-table')).not.toHaveAttribute('aria-busy');
+  });
+
+  it('a late answer of the former order does not replace the newer one', async () => {
+    const user = userEvent.setup();
+    const answers: Record<string, (r: RouteResult) => void> = {};
+    routeFetch((q) => (q.has('sort') ? new Promise<RouteResult>((resolve) => { answers[q.get('order')!] = resolve; }) : page(rows(1, 'First'), 1)));
+    render(<ConfigurationPoliciesPage />);
+    await inTable.findByText('First 1');
+    await user.click(sortBy('name'));
+    await user.click(sortBy('name'));
+    await waitFor(() => expect(answers.desc).toBeDefined());
+    answers.desc!(page(rows(1, 'Down'), 1));
+    await inTable.findByText('Down 1');
+    answers.asc!(page(rows(1, 'Up'), 1));
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    expect(inTable.getByText('Down 1')).toBeInTheDocument();
+  });
+
+  it('the feature filter asks the server, from page 1, and the cards count the same policies', async () => {
+    const user = userEvent.setup();
+    window.location.hash = '#page=2&sort=name.desc';
+    routeFetch((q) => page(rows(25), 60, Number(q.get('page'))));
+    render(<ConfigurationPoliciesPage />);
+    await inTable.findAllByTestId(ROW);
+    await user.selectOptions(screen.getByTestId('config-policy-feature-filter'), 'patch');
+    await waitFor(() => expect(mainCalls().at(-1)!.get('featureType')).toBe('patch'));
+    expect(mainCalls().at(-1)!.get('page')).toBe('1');
+    expect(sortOf(mainCalls().at(-1)!)).toEqual(['name', 'desc']);
+    expect(countCalls().slice(-2).map((q) => [q.get('status'), q.get('featureType')])).toEqual([['active', 'patch'], ['inactive', 'patch']]);
+    // Which row comes first does not matter to a number.
+    expect(countCalls().every((q) => !q.has('sort'))).toBe(true);
+    expect(parseListHash(window.location.hash)).toMatchObject({ feature: 'patch', page: 1, sort: { key: 'name', dir: 'desc' } });
+    // A card keeps both.
+    const active = screen.getByTestId('config-policies-active-card') as HTMLAnchorElement;
+    expect(parseListHash(new URL(active.href).hash)).toMatchObject({ status: 'active', feature: 'patch', sort: { key: 'name', dir: 'desc' } });
+  });
+
+  it('opens an address with an order and a feature as it was left', async () => {
+    window.location.hash = '#feature=backup&sort=status.desc&page=2';
+    routeFetch((q) => page(rows(25), 60, Number(q.get('page'))));
+    render(<ConfigurationPoliciesPage />);
+    await inTable.findAllByTestId(ROW);
+    for (const q of mainCalls()) {
+      expect([q.get('featureType'), ...sortOf(q), q.get('page')]).toEqual(['backup', 'status', 'desc', '2']);
+    }
+    expect(screen.getByTestId('config-policy-feature-filter')).toHaveValue('backup');
+    expect(header('common:labels.status')).toHaveAttribute('aria-sort', 'descending');
+  });
+
+  it('an address with an unknown column and feature shows the normal list', async () => {
+    window.location.hash = '#feature=nonsense&sort=secret.asc';
+    routeFetch(() => page(rows(2), 2));
+    render(<ConfigurationPoliciesPage />);
+    expect(await inTable.findAllByTestId(ROW)).toHaveLength(2);
+    expect([...mainCalls().at(-1)!.keys()]).toEqual(['page', 'limit']);
+    expect(screen.getByTestId('config-policy-feature-filter')).toHaveValue('all');
+  });
+
+  it('no policy with the feature: says that none matches, and Clear filters keeps the order', async () => {
+    const user = userEvent.setup();
+    window.location.hash = '#feature=pam&sort=name.asc';
+    routeFetch((q) => (q.has('featureType') ? page([], 0) : page(rows(2), 2)));
+    render(<ConfigurationPoliciesPage />);
+    await user.click(await screen.findByTestId('config-policies-no-match-clear-filters'));
+    expect(await inTable.findAllByTestId(ROW)).toHaveLength(2);
+    expect(mainCalls().at(-1)!.has('featureType')).toBe(false);
+    expect(sortOf(mainCalls().at(-1)!)).toEqual(['name', 'asc']);
+  });
+});
+
+describe('ConfigurationPoliciesPage reads from the list who may change a policy', () => {
+  const MSP_REASON = 'policyHeader.readOnly.msp_managed_org_user.message';
+  const own = { ...POLICY, id: 'p-own', name: 'Own', orgId: ORG_A, access: { canEdit: true, reason: null } };
+  const msp = { ...POLICY, id: 'p-msp', name: 'From the MSP', orgId: null, access: { canEdit: false, reason: 'msp_managed_org_user' } };
+  const detailReads = () => fetchWithAuthMock.mock.calls.map(([url]) => String(url)).filter((url) => /^\/configuration-policies\/p-/.test(url));
+
+  beforeEach(() => {
+    vi.clearAllMocks();
+    window.location.hash = '';
+    orgState.value = { currentOrgId: ORG_A, organizations: [{ id: ORG_A, name: 'Org A' }] };
+    authState.user = { permissions: [{ resource: 'devices', action: 'write' }] };
+    viewer.claims = { scope: 'organization', orgId: ORG_A, partnerId: null };
+  });
+  afterEach(() => {
+    viewer.claims = { scope: 'partner', orgId: null, partnerId: 'partner-1' };
+    authState.user = null;
+  });
+
+  it('a policy they may not change offers no action that the server refuses, and says why', async () => {
+    const user = userEvent.setup();
+    routeFetch(() => page([msp, own], 2));
+    render(<ConfigurationPoliciesPage />);
+    const [mspRow, ownRow] = await inTable.findAllByTestId(ROW);
+    expect(await within(ownRow!).findByTestId('config-policy-edit-button')).toBeInTheDocument();
+    expect(within(ownRow!).queryByTestId('config-policy-view-only')).toBeNull();
+    for (const id of ['config-policy-edit-button', 'config-policy-delete-button', 'config-policy-row-more']) {
+      expect(within(mspRow!).queryByTestId(id), id).toBeNull();
+    }
+    await user.click(within(mspRow!).getByTestId('config-policy-view-only'));
+    const items = within(await screen.findByRole('menu')).getAllByRole('menuitem');
+    expect(items.map((item) => item.getAttribute('data-testid'))).toEqual(['edit', 'deactivate', 'delete'].map((id) => `config-policy-view-only-${id}`));
+    for (const item of items) {
+      expect(item).toHaveAttribute('aria-disabled', 'true');
+      expect(item).toHaveAccessibleDescription(expect.stringContaining(MSP_REASON));
+    }
+    await user.click(items[2]!);
+    expect(screen.queryByTestId('config-policy-delete-modal')).toBeNull();
+  });
+
+  it('believes the answer of the server over its own rule', async () => {
+    viewer.claims = { scope: 'partner', orgId: null, partnerId: 'partner-1' };
+    routeFetch(() => page([{ ...msp, access: { canEdit: false, reason: 'msp_managed_limited_access' } }], 1));
+    render(<ConfigurationPoliciesPage />);
+    expect(await inTable.findByTestId('config-policy-view-only')).toBeInTheDocument();
+    expect(screen.queryByTestId('config-policy-edit-button')).toBeNull();
+  });
+
+  it('a limit to some sites is read from the list, without asking for a policy', async () => {
+    routeFetch(() => page([msp, { ...own, access: { canEdit: false, reason: 'site_restricted' } }], 2));
+    render(<ConfigurationPoliciesPage />);
+    expect(await screen.findByTestId('config-policies-site-limited')).toBeInTheDocument();
+    expect(document.querySelectorAll('a[href="/configuration-policies/new"]')).toHaveLength(0);
+    expect(screen.queryByTestId('config-policy-edit-button')).toBeNull();
+    expect(detailReads()).toEqual([]);
+  });
+
+  it('asks for no policy either when the list says that there is no such limit', async () => {
+    routeFetch(() => page([msp, own], 2));
+    render(<ConfigurationPoliciesPage />);
+    expect(await inTable.findByTestId('config-policy-edit-button')).toBeInTheDocument();
+    expect(detailReads()).toEqual([]);
+  });
+
+  it('a role that may only view says so once, above the list', async () => {
+    authState.user = { permissions: [{ resource: 'devices', action: 'read' }] };
+    routeFetch(() => page([msp, own], 2));
+    render(<ConfigurationPoliciesPage />);
+    await inTable.findAllByTestId(ROW);
+    expect(screen.getByTestId('config-policies-view-only')).toHaveTextContent('policyHeader.readOnly.no_write_permission.message');
+    expect(screen.queryByTestId('config-policy-view-only')).toBeNull();
+  });
+});

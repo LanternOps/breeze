@@ -13,6 +13,7 @@ import {
   type ListHashState,
 } from "./policyListQuery";
 import { useHashState } from "@/lib/useHashState";
+import { usePageHistory } from "@/lib/usePageHistory";
 import { fetchWithAuth, useAuthStore } from "../../stores/auth";
 import { useJwtClaims } from "@/lib/authScope";
 import { hasPermission } from "@/lib/permissions";
@@ -23,7 +24,7 @@ import { navigateTo } from "@/lib/navigation";
 import HashLink from "../shared/HashLink";
 import { PageHeader } from "../shared/PageHeader";
 import DeletePolicyDialog from "./page/DeletePolicyDialog";
-import { resolveViewerAccess } from "./page/viewerAccess";
+import { parsePolicyAccess, resolveViewerAccess } from "./page/viewerAccess";
 import { useSiteLimit } from "./page/useSiteLimit";
 import { LoadErrorState, loadErrorFromThrown, readBody, type LoadError } from "../shared/states";
 import { useTranslation } from "react-i18next";
@@ -36,14 +37,15 @@ import { i18n } from "@/lib/i18n";
 // a dash. Neither is ever shown as 0.
 const formatCount = (count: number | null | undefined) =>
   count === undefined ? "\u2026" : count === null ? "\u2014" : count;
-/** The question without the page: what the total belongs to. */
-const withoutPage = (query: string) => {
+/** The question without some of its parts; without the page and the order it is what the total belongs to. */
+const without = (query: string, ...names: string[]) => {
   const params = new URLSearchParams(query);
-  params.delete("page");
+  for (const name of names) params.delete(name);
   return params.toString();
 };
 export default function ConfigurationPoliciesPage() {
   useTranslation("policies");
+  usePageHistory();
   const currentOrgId = useOrgStore((s) => s.currentOrgId);
   // The rows, and the question that they answer: they are shown for no other one.
   const [policies, setPolicies] = useState<ConfigPolicy[]>([]);
@@ -65,7 +67,12 @@ export default function ConfigurationPoliciesPage() {
   const jwtClaims = useJwtClaims();
   const permissions = useAuthStore((s) => s.user?.permissions);
   const canManagePartnerWide = useAuthStore((s) => s.user?.canManagePartnerWide);
-  const siteLimit = useSiteLimit(policies, answeredQuery !== null);
+  // A limit to some sites, as the rows say it: they are read anew, so what the last
+  // one of an organization said is kept. Only rows without `access` (an API a
+  // release behind) have to be asked for.
+  const [limitedByRows, setLimitedByRows] = useState(false);
+  const askedSiteLimit = useSiteLimit(policies.filter((policy) => policy.access === undefined), answeredQuery !== null);
+  const siteLimit = limitedByRows ? "limited" : askedSiteLimit;
   // UX only; the create and copy routes re-check. An unknown permission list is left to the server.
   const mayWrite = !permissions || hasPermission(permissions, "devices", "write");
   const canWrite = mayWrite && siteLimit === "none";
@@ -94,6 +101,7 @@ export default function ConfigurationPoliciesPage() {
 
   const orgValue = state.org ?? currentOrgId ?? "all";
   const appliesToOrgId = orgValue === "all" ? null : orgValue;
+  const featureType = state.feature === "all" ? undefined : state.feature;
   const statusParam = state.status === "all" ? undefined : state.status;
   const listQuery = buildPolicyListQuery({
     page: state.page,
@@ -102,6 +110,8 @@ export default function ConfigurationPoliciesPage() {
     status: statusParam,
     notApplied: state.notApplied,
     appliesToOrgId,
+    featureType,
+    sort: state.sort,
   });
   // The cards count the same policies: the filters without the status filter.
   // Active and Inactive are their own reads with one row asked for; Total is one
@@ -114,6 +124,7 @@ export default function ConfigurationPoliciesPage() {
       status,
       notApplied: state.notApplied,
       appliesToOrgId,
+      featureType,
     });
   const activeCountQuery = countQuery("active");
   const inactiveCountQuery = countQuery("inactive");
@@ -122,6 +133,7 @@ export default function ConfigurationPoliciesPage() {
     state.search.trim().length > 0 ||
     state.status !== "all" ||
     state.notApplied ||
+    featureType !== undefined ||
     appliesToOrgId !== null;
 
   // Only the newest request may set state: a slow earlier answer must never
@@ -187,6 +199,8 @@ export default function ConfigurationPoliciesPage() {
       if (!isNewest()) return;
       if (!parsed) throw new Error("configuration policies: malformed response");
       setPolicies(parsed.data);
+      const ofOrganization = parsed.data.find((policy) => policy.orgId !== null && policy.access !== undefined);
+      if (ofOrganization) setLimitedByRows(parsePolicyAccess(ofOrganization.access)?.reason === "site_restricted");
       setAnsweredQuery(listQuery);
       setTotal(parsed.total);
       setTotalUnknown(false);
@@ -218,14 +232,21 @@ export default function ConfigurationPoliciesPage() {
   fetchRef.current = fetchPolicies;
   const rereadList = useCallback(() => fetchRef.current(), []);
 
-  // The rows this person may change, as far as the list can know: its answer has
-  // no `access`, unlike that of the policy's own page. A refusal of the server is
-  // shown as a message and the row stays as it was. Copy makes a policy of their
-  // own, so it needs no more than canWrite.
-  const canChange = useCallback(
+  // Whether this person may change a row, and why not: what the list says of it, or
+  // the rule of the policy's own page where it says nothing. Copy makes a policy of
+  // their own, so it needs no more than canWrite.
+  const accessOf = useCallback(
     (policy: ConfigPolicy) =>
-      resolveViewerAccess({ access: undefined, policyOrgId: policy.orgId, claims: jwtClaims, permissions, canManagePartnerWide }).canEdit,
+      resolveViewerAccess({ access: policy.access, policyOrgId: policy.orgId, claims: jwtClaims, permissions, canManagePartnerWide }),
     [jwtClaims, permissions, canManagePartnerWide],
+  );
+  const canChange = useCallback((policy: ConfigPolicy) => accessOf(policy).canEdit, [accessOf]);
+  const readOnlyReason = useCallback(
+    (policy: ConfigPolicy) => {
+      const { reason } = accessOf(policy);
+      return reason && i18n.t(/* i18n-dynamic */ `policies:configurationPolicies.policyHeader.readOnly.${reason}.message`);
+    },
+    [accessOf],
   );
 
   const handleFiltersChange = useCallback(
@@ -242,7 +263,11 @@ export default function ConfigurationPoliciesPage() {
     void navigateTo(`/configuration-policies/${policy.id}`);
   };
   const outdated = answeredQuery !== listQuery;
-  const turningPage = outdated && answeredQuery !== null && withoutPage(answeredQuery) === withoutPage(listQuery);
+  const turningPage = outdated && answeredQuery !== null && without(answeredQuery, "page") === without(listQuery, "page");
+  // The same policies in another order: the rows on screen are still true, so they stay until the answer comes.
+  const reordering =
+    outdated && !turningPage && answeredQuery !== null && policies.length > 0 &&
+    without(answeredQuery, "page", "sort", "order") === without(listQuery, "page", "sort", "order");
   // Each card opens the list its number counts.
   const cards = [
     {
@@ -306,6 +331,11 @@ export default function ConfigurationPoliciesPage() {
         </div>
       )}
 
+      {!mayWrite && (
+        <p role="status" className="text-sm text-muted-foreground" data-testid="config-policies-view-only">
+          {i18n.t("policies:configurationPolicies.policyHeader.readOnly.no_write_permission.message")}
+        </p>
+      )}
       {mayWrite && siteLimit === "limited" && (
         <p role="status" className="text-sm text-muted-foreground" data-testid="config-policies-site-limited">
           {i18n.t("policies:configurationPolicies.configurationPoliciesPage.siteLimited")}
@@ -322,13 +352,17 @@ export default function ConfigurationPoliciesPage() {
           status: state.status,
           notApplied: state.notApplied,
           org: orgValue,
+          feature: state.feature,
         }}
+        sort={state.sort}
+        onSortChange={(sort) => updateState({ sort })}
+        reordering={reordering}
         orgOptions={orgOptions}
         onFiltersChange={handleFiltersChange}
         onPageChange={(next) => updateState({ page: next })}
         onPageSizeChange={(pageSize) => updateState({ pageSize })}
-        onClearFilters={() => updateState({ search: "", status: "all", notApplied: false, org: undefined })}
-        loading={outdated || (loading && policies.length === 0)}
+        onClearFilters={() => updateState({ search: "", status: "all", notApplied: false, org: undefined, feature: "all" })}
+        loading={(outdated && !reordering) || (loading && policies.length === 0)}
         turningPage={turningPage}
         failure={
           outdated ? null : orgFilterForbidden ? (
@@ -356,12 +390,14 @@ export default function ConfigurationPoliciesPage() {
           state.search.trim().length === 0 &&
           state.status === "all" &&
           !state.notApplied &&
+          state.feature === "all" &&
           (state.org === undefined || state.org === "all")
         }
         onEdit={canWrite ? handleEdit : undefined}
         onDelete={canWrite ? setToDelete : undefined}
         onStatusChanged={canWrite ? () => void rereadList() : undefined}
         canChange={canChange}
+        readOnlyReason={readOnlyReason}
         canCreate={canWrite}
         onCopy={canWrite ? setCopySource : undefined}
       />
