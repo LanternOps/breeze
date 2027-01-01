@@ -99,7 +99,7 @@ describe('AnomalyEpisodeCard', () => {
     });
 
     render(<AnomalyEpisodeCard deviceId="dev-1" episode={baseEpisode()} onChanged={onChanged} onStale={onStale} />);
-    fireEvent.click(await screen.findByRole('button', { name: /^resolve$/i }));
+    fireEvent.click(await screen.findByRole('button', { name: /^resolve:/i }));
 
     await waitFor(() => expect(onStale).toHaveBeenCalledTimes(1));
     expect(onChanged).not.toHaveBeenCalled();
@@ -146,7 +146,7 @@ describe('AnomalyEpisodeCard', () => {
       />,
     );
     expect(await screen.findByRole('button', { name: /stop snoozing/i })).toBeTruthy();
-    expect(screen.queryByRole('button', { name: /^dismiss for 7 days$/i })).toBeNull();
+    expect(screen.queryByRole('button', { name: /^dismiss for 7 days/i })).toBeNull();
     expect(screen.getByText(/Dismissed/)).toBeTruthy();
   });
 

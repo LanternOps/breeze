@@ -636,9 +636,9 @@ describe('DeviceInfoTab — display name inline edit', () => {
     });
     fireEvent.click(screen.getByTitle('Save'));
 
-    // The hoisted role="alert" container should render the message regardless
+    // The hoisted container should render the message regardless
     // of whether the Custom Fields section is present.
-    const alert = await screen.findByRole('alert');
+    const alert = await screen.findByTestId('device-info-save-error');
     expect(alert).toHaveTextContent('Conflict — name already used');
   });
 });
