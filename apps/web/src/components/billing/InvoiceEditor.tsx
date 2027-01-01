@@ -40,14 +40,8 @@ interface Props {
   /** Reports "is work actually IN FLIGHT?" — an open mutation or a deferred
    *  deletion whose DELETE hasn't fired yet. The header's Issue buttons wait on
    *  this, because it is the only state that resolves on its own. Deliberately
-   *  NOT true for a merely-dirty field: see onUnsavedEditsChange. */
+   *  NOT true for a merely-dirty field: the field says that itself (useUnsavedForm). */
   onPendingEditsChange?: (hasPendingEdits: boolean) => void;
-  /** Reports a field holding an edit that is dirty with NOTHING in flight —
-   *  i.e. its save failed, or never fired. Waiting cannot clear this, so the
-   *  header must refuse the Issue and name the field instead of promising the
-   *  user that a save is on its way. Null when everything is clean or genuinely
-   *  saving. The string is a translated field label. */
-  onUnsavedEditsChange?: (unsavedFieldLabel: string | null) => void;
   /** Reports every save FAILURE. Quiescence alone is not a safe Issue signal:
    *  a failed delete-flush restores its rows and a failed line blur-save
    *  clears its in-flight key, both of which read as "quiet" — the workspace
@@ -76,7 +70,7 @@ const UNDO_GRACE_MS = 6000;
  *  filed under a key that disagrees with it. */
 type PendingDelete = { memberIds: string[]; timer: ReturnType<typeof setTimeout> };
 
-export default function InvoiceEditor({ detail, onChanged, onPendingEditsChange, onUnsavedEditsChange, onSaveFailure, onRegisterPendingDeleteFlush, showMargin }: Props) {
+export default function InvoiceEditor({ detail, onChanged, onPendingEditsChange, onSaveFailure, onRegisterPendingDeleteFlush, showMargin }: Props) {
   const { t } = useTranslation('billing');
   const stableT = useStableT(t); // #3632: effect-safe translator; JSX keeps `t`
   const { can } = usePermissions();
@@ -250,7 +244,7 @@ export default function InvoiceEditor({ detail, onChanged, onPendingEditsChange,
   //   so a queued Issue may legitimately wait for it. Deferred deletions count:
   //   Issue must not snapshot an invoice the user has visibly already trimmed
   //   (clicking Issue also flushes them — see onRegisterPendingDeleteFlush).
-  // - unsavedFieldLabel: a field whose save FAILED and which is still dirty.
+  // - a refused field (useUnsavedForm): its save FAILED and it is still dirty.
   //   Waiting will never clear it, so the header refuses the Issue and names
   //   the field.
   //
@@ -264,23 +258,15 @@ export default function InvoiceEditor({ detail, onChanged, onPendingEditsChange,
   // A field that is mid-save is dirty AND in flight; `pending.size > 0` is
   // checked first so that reads as "saving", not as "stuck".
   const hasPendingEdits = pending.size > 0 || pendingDeletedLineIds.size > 0;
-  const unsavedFieldLabel = useMemo(() => {
-    if (pending.size > 0) return null; // something is genuinely on its way
-    if (failedKeys.has('notes') && notesDirty) return t('invoiceEditor.notes.title');
-    if (failedKeys.has('terms') && termsDirty) return t('invoiceEditor.terms.title');
-    for (const key of failedKeys) if (dirtyLineKeys.has(key)) return t('invoiceEditor.unsavedField.lines');
-    return null;
-  }, [pending.size, failedKeys, notesDirty, termsDirty, dirtyLineKeys, t]);
   // Unsaved input blocks the g/c chords and queue keys (see useRegisterDirtyForm).
   useRegisterDirtyForm(hasPendingEdits || notesDirty || termsDirty || dirtyLineKeys.size > 0);
   // What gets the focus stays clear of the bar at the lower edge.
   const barRef = useRef<HTMLDivElement>(null);
   useBarScrollPadding(barRef);
   useEffect(() => { onPendingEditsChange?.(hasPendingEdits); }, [hasPendingEdits, onPendingEditsChange]);
-  useEffect(() => { onUnsavedEditsChange?.(unsavedFieldLabel); }, [unsavedFieldLabel, onUnsavedEditsChange]);
   // Clear BOTH on unmount so a stale signal can't lock Issue after the editor is
   // gone (e.g. the invoice was just issued and the tab switched).
-  useEffect(() => () => { onPendingEditsChange?.(false); onUnsavedEditsChange?.(null); }, [onPendingEditsChange, onUnsavedEditsChange]);
+  useEffect(() => () => { onPendingEditsChange?.(false); }, [onPendingEditsChange]);
 
   // Add-line form
   const [addMode, setAddMode] = useState<AddMode>('catalog');
@@ -298,7 +284,10 @@ export default function InvoiceEditor({ detail, onChanged, onPendingEditsChange,
   // What the page would lose if it were left now (each line says it for itself). A field
   // whose save is on its way is not lost, and neither is a deletion in its undo time.
   const typed = (key: string, dirty: boolean, draft: string, stored: string) => dirty && !isPending(key) && draft !== stored;
-  useUnsavedForm(typed('notes', notesDirty, notes, serverNotes) || typed('terms', termsDirty, terms, serverTerms));
+  useUnsavedForm(typed('notes', notesDirty, notes, serverNotes),
+    failedKeys.has('notes') && { name: t('invoiceEditor.notes.title'), fieldId: 'invoice-notes' });
+  useUnsavedForm(typed('terms', termsDirty, terms, serverTerms),
+    failedKeys.has('terms') && { name: t('invoiceEditor.terms.title'), fieldId: 'invoice-terms' });
   // A new line counts from its first typed character; a picked item or "Taxable" alone does not.
   useUnsavedForm(!isPending('addLine') && (
     hasText(manualName, manualDesc) || isTyped(manualQty, 1) || isTyped(manualPrice, 0) || (picked !== null && isTyped(pickQty, 1))
@@ -938,6 +927,7 @@ export default function InvoiceEditor({ detail, onChanged, onPendingEditsChange,
               <UnsavedBadge show={notesDirty} />
             </div>
             <textarea
+              id="invoice-notes"
               value={notes}
               onChange={(e) => editNotes(e.target.value)}
               // Gate ENTRY, not save (disabled, like the qty/price inputs) — a
@@ -1046,6 +1036,7 @@ export default function InvoiceEditor({ detail, onChanged, onPendingEditsChange,
               <UnsavedBadge show={termsDirty} />
             </div>
             <textarea
+              id="invoice-terms"
               value={terms}
               onChange={(e) => editTerms(e.target.value)}
               onBlur={() => { if (canWrite) void saveTerms(); }}
@@ -1170,10 +1161,10 @@ function LineRow({
     return ok;
   }, [onPatch, line.id, flashSaved]);
   // The same for what was typed: until it is saved, leaving the page would lose it.
-  const { hold, release, isHeld } = useHeldEdits();
+  const { refuse, hold, release, isHeld, isRefused } = useHeldEdits();
   const editTyped = async (patch: Record<string, unknown>, key: string) => {
     release(key);
-    if (!(await edit(patch, key))) hold(key);
+    if (!(await edit(patch, key))) refuse(key);
   };
 
   // Per-field dirty cue (numeric compare for qty/price so re-typing "3.00" over
@@ -1182,7 +1173,17 @@ function LineRow({
   const descDirty = desc.trim() !== (line.description ?? '');
   const qtyDirty = Number(qty) !== Number(line.quantity);
   const priceDirty = Number(price) !== Number(line.unitPrice);
-  useUnsavedForm((isHeld(nameKey) && nameDirty) || (isHeld(descKey) && descDirty) || (isHeld(qtyKey) && qtyDirty) || (isHeld(priceKey) && priceDirty));
+  const unsaved = ([
+    [nameKey, nameDirty, 'name'], [descKey, descDirty, 'lineDescription'], [qtyKey, qtyDirty, 'quantity'], [priceKey, priceDirty, 'unitPrice'],
+  ] as const).filter(([key, dirty]) => dirty && isHeld(key));
+  const refusedField = unsaved.find(([key]) => isRefused(key));
+  const refusedLine = name.trim() || (line.name ?? '').trim() || (line.description ?? '').trim();
+  useUnsavedForm(unsaved.length > 0, refusedField && {
+    name: refusedLine
+      ? t('invoiceEditor.unsavedField.line', { line: refusedLine, field: t(/* i18n-dynamic */ `invoiceEditor.fields.${refusedField[2]}`) })
+      : t('invoiceEditor.unsavedField.lines'),
+    fieldId: `invoice-line-${refusedField[0]}`,
+  });
 
   // Report each field's dirty state up so the header's Issue gate can see it.
   // The unmount cleanup is load-bearing: a row that disappears (deleted, or
@@ -1284,6 +1285,7 @@ function LineRow({
             </div>
           )}
           <input
+            id={`invoice-line-${nameKey}`}
             type="text" value={name} disabled={!canWrite || isPending(nameKey)}
             aria-label={t('invoiceEditor.fields.lineName')} placeholder={t('invoiceEditor.fields.name')}
             aria-describedby={nameDirty ? unsavedHintId('invoice-line', line.id, 'name') : undefined}
@@ -1296,6 +1298,7 @@ function LineRow({
         </td>
         <td className="px-3 py-2 text-right">
           <input
+            id={`invoice-line-${qtyKey}`}
             type="number" min="0" step="0.01" value={qty} disabled={!canWrite || isPending(qtyKey)}
             aria-label={t('invoiceEditor.fields.quantityFor', { item: rowLabelItem })}
             aria-describedby={qtyDirty ? unsavedHintId('invoice-line', line.id, 'qty') : undefined}
@@ -1308,6 +1311,7 @@ function LineRow({
         </td>
         <td className="px-3 py-2 text-right">
           <input
+            id={`invoice-line-${priceKey}`}
             type="number" min="0" step="0.01" value={price} disabled={!canWrite || isPending(priceKey)}
             aria-label={t('invoiceEditor.fields.unitPriceFor', { item: rowLabelItem })}
             aria-describedby={priceDirty ? unsavedHintId('invoice-line', line.id, 'price') : undefined}
@@ -1360,6 +1364,7 @@ function LineRow({
         <td colSpan={7} className="px-3 pb-2 pt-0">
           <textarea
             ref={descRef}
+            id={`invoice-line-${descKey}`}
             value={desc}
             disabled={!canWrite || isPending(descKey)}
             aria-label={t('invoiceEditor.fields.lineDescription')}

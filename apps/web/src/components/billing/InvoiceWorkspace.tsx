@@ -73,7 +73,6 @@ function InvoiceRecord({ id, draft }: Props & { draft: DraftState }) {
   // Label of a field left dirty with nothing in flight (its save failed, or
   // never fired). Kept separate from editorSavePending because the two need
   // opposite handling: one is worth waiting for, the other never resolves.
-  const [editorUnsavedField, setEditorUnsavedField] = useState<string | null>(null);
   // Monotonic count of editor save FAILURES. A failed save can still produce
   // "quiescence" (a failed delete-flush restores its rows; a failed line
   // blur-save clears its in-flight key), so InvoiceActions must cancel a
@@ -163,6 +162,12 @@ function InvoiceRecord({ id, draft }: Props & { draft: DraftState }) {
   // edit" message. A stale #editor hash on an issued invoice falls back to Detail.
   const activeTab: Tab = hashTab === 'editor' && !isDraft ? 'detail' : hashTab ?? (isDraft ? 'editor' : 'detail');
 
+  // Every field of an invoice stands on the Editor tab.
+  const showRefused = () => {
+    if (activeTab !== 'editor') selectTab('editor');
+    draft.showRefused();
+  };
+
   const titleOf = ({ invoice }: InvoiceDetailData) => invoice.invoiceNumber ?? t('invoiceWorkspace.draftTitle');
   const notices = (detail?.unappliedCount ?? 0) > 0 || stale ? (
     // In the panel, not in the pinned block: read once, they may scroll away.
@@ -241,7 +246,8 @@ function InvoiceRecord({ id, draft }: Props & { draft: DraftState }) {
                   onDocumentDone={draft.documentDone}
                   variant="header"
                   savePending={editorSavePending || readingSaved}
-                  unsavedFieldLabel={editorUnsavedField}
+                  unsavedFieldLabel={draft.refused?.name ?? null}
+                  onShowUnsaved={showRefused}
                   saveFailureNonce={saveFailureNonce}
                   onIssueWhilePending={flushEditorPendingDeletes}
                   stale={stale !== null}
@@ -269,7 +275,6 @@ function InvoiceRecord({ id, draft }: Props & { draft: DraftState }) {
                   detail={d}
                   onChanged={() => void reloadSaved()}
                   onPendingEditsChange={setEditorSavePending}
-                  onUnsavedEditsChange={setEditorUnsavedField}
                   onSaveFailure={reportSaveFailure}
                   onRegisterPendingDeleteFlush={registerPendingDeleteFlush}
                   showMargin={showMargin}

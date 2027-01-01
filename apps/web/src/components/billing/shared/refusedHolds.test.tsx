@@ -50,7 +50,7 @@ const NAMES: Record<string, string> = {
   'quote-line-sku-l-1': 'Line Consulting: SKU',
   'quote-line-partnumber-l-1': 'Line Consulting: PN',
   'invoice-notes': 'Notes',
-  'invoice-terms': 'Terms & conditions',
+  'invoice-terms': 'Terms & Conditions',
   'invoice-line-name-l-1': 'Line Advice: Name',
   'invoice-line-desc-l-1': 'Line Consulting: Line description',
   'invoice-line-qty-l-1': 'Line Consulting: Quantity',
@@ -74,7 +74,7 @@ const expectFree = async (kind: Kind) => {
   await waitFor(() => expect(opened(kind)).not.toBeNull());
 };
 
-describe.each(BLUR_SAVED.filter(([kind]) => kind === 'quote'))('of a %s: %s', (kind, _name, testId, value) => {
+describe.each(BLUR_SAVED)('of a %s: %s', (kind, _name, testId, value) => {
   it('refused: the button names it and brings it into view', async () => {
     await openDraft(kind, fetchMock, { answer: 'refused' });
     type(testId, value);
@@ -127,6 +127,18 @@ describe('a number out of range is on the screen and not in the quote', () => {
     await leave(testId);
     await expectHeld('quote', name, () => field(testId));
     expect(page.sent()).toEqual([]);
+  });
+});
+
+describe('a number out of range in an invoice goes back to the stored one', () => {
+  it.each([['invoice-line-qty-l-1', '0'], ['invoice-line-price-l-1', '1.234']])('%s with "%s": nothing wrong stays on the screen, and Issue is free', async (testId, value) => {
+    const page = await openDraft('invoice', fetchMock);
+    const old = field(testId).value;
+    type(testId, value);
+    await leave(testId);
+    expect(field(testId).value).toBe(old);
+    expect(page.sent()).toEqual([]);
+    await expectFree('invoice');
   });
 });
 
@@ -256,6 +268,16 @@ describe('where the button is pressed', () => {
     await settle();
     await expectHeld('quote', NAMES['quote-line-price-l-1'], () => field('quote-line-price-l-1'));
     expect(screen.getByTestId('quote-tab-editor')).toHaveAttribute('aria-selected', 'true');
+  });
+
+  it('of an invoice, from the Preview tab: the Editor opens at the field', async () => {
+    await openDraft('invoice', fetchMock, { answer: 'refused' });
+    type('invoice-line-price-l-1', '120');
+    await leave('invoice-line-price-l-1');
+    fireEvent.click(screen.getByTestId('invoice-tab-preview'));
+    await settle();
+    await expectHeld('invoice', NAMES['invoice-line-price-l-1'], () => field('invoice-line-price-l-1'));
+    expect(screen.getByTestId('invoice-tab-editor')).toHaveAttribute('aria-selected', 'true');
   });
 
   it('the section of the field is folded: it opens', async () => {

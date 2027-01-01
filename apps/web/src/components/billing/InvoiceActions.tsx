@@ -52,6 +52,8 @@ interface Props {
    *  Issue refuses and names the field rather than queueing behind a save that
    *  is never coming. Null when everything is clean or genuinely saving. */
   unsavedFieldLabel?: string | null;
+  /** Brings that field into view. */
+  onShowUnsaved?: () => void;
   /** Bumped by the workspace on every editor save FAILURE. A failure can still
    *  produce "quiescence" (restored rows / cleared in-flight keys), so a
    *  queued Issue must cancel on this signal rather than fire. */
@@ -74,7 +76,7 @@ interface Props {
  * the detail view's busy state with the payment mutations and belongs with the
  * issued-lifecycle rail, not the header.
  */
-export default function InvoiceActions({ detail, onChanged, onDocumentDone, variant, savePending = false, unsavedFieldLabel = null, saveFailureNonce = 0, onIssueWhilePending, stale = false }: Props) {
+export default function InvoiceActions({ detail, onChanged, onDocumentDone, variant, savePending = false, unsavedFieldLabel = null, onShowUnsaved, saveFailureNonce = 0, onIssueWhilePending, stale = false }: Props) {
   const { t } = useTranslation('billing');
   const stableT = useStableT(t); // #3632: effect-safe translator; JSX keeps `t`
   const { can } = usePermissions();
@@ -217,7 +219,8 @@ export default function InvoiceActions({ detail, onChanged, onDocumentDone, vari
   // re-check share one toast/message.
   const refuseForUnsaved = useCallback(() => {
     showToast({ type: 'warning', message: t('invoiceActions.issueBlockedUnsaved', { field: unsavedFieldLabel }) });
-  }, [unsavedFieldLabel, t]);
+    onShowUnsaved?.();
+  }, [unsavedFieldLabel, onShowUnsaved, t]);
 
   const refuseForStale = useCallback(() => {
     showToast({ type: 'warning', message: stableT('invoiceActions.staleHint') });
