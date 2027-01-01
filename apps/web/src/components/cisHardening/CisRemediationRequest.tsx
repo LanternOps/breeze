@@ -23,8 +23,8 @@ const nameOf = (device: DeviceRow) => deviceDisplayLabel(device.displayName, dev
 
 /**
  * Asks for the fix of one failed check on these devices. It only asks:
- * `POST /cis/remediate` stores a request per device, and another person approves
- * it on the Remediations tab before anything is sent to a device.
+ * `POST /cis/remediate` stores a request per device, and it is approved on the
+ * Remediations tab before anything is sent to a device.
  */
 export default function CisRemediationRequest({ baselineId, check, devices, leftOut, refreshKey, onRequested, onClose }: CisRemediationRequestProps) {
   const { t } = useTranslation(['security', 'devices']);

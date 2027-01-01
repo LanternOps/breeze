@@ -2591,7 +2591,7 @@
     "title": "Solicitar a correção de {{checkId}}?",
     "message_one": "Uma solicitação para corrigir esta verificação é salva para {{count}} dispositivo:",
     "message_other": "Uma solicitação para corrigir esta verificação é salva para {{count}} dispositivos:",
-    "approval": "Nada muda em um dispositivo até que outra pessoa aprove a solicitação na guia Remediações.",
+    "approval": "Nada muda em um dispositivo até que a solicitação seja aprovada na guia Remediações.",
     "devices": "Dispositivos da solicitação",
     "leftOut": "Excluídos da solicitação:",
     "alreadyWaits": "Uma solicitação para esta verificação já aguarda aprovação.",
@@ -2668,8 +2668,7 @@
       "approveFailed": "Falha ao aprovar a correção",
       "rejectFailed": "Falha ao rejeitar a correção",
       "queueFailed": "A aprovação foi registrada, mas a correção não pôde ser colocada na fila. Ela voltou a aguardar aprovação; tente novamente.",
-      "mfaRequired": "Aprovar ou rejeitar uma correção exige uma sessão iniciada com autenticação multifator. Saia e entre novamente com MFA.",
-      "ownRequest": "Você solicitou esta correção, então outro usuário precisa aprová-la."
+      "mfaRequired": "Aprovar ou rejeitar uma correção exige uma sessão iniciada com autenticação multifator. Saia e entre novamente com MFA."
     },
     "detail": {
       "toggle": "Alternar detalhes",
@@ -2951,7 +2950,7 @@
     },
     "approvalRequired": {
       "title": "Aprovação necessária",
-      "description": "Aplicar uma linha de base requer aprovação de outro usuário antes da execução."
+      "description": "A solicitação de aplicação precisa ser aprovada antes que a linha de base possa ser aplicada."
     },
     "emptyApprovals": {
       "title": "Nenhuma solicitação de aprovação",
@@ -2985,7 +2984,6 @@
       "you": "Você",
       "requesterLoading": "Carregando o nome...",
       "requesterUnnamed": "Outro usuário (nome não disponível)",
-      "ownRequest": "Outra pessoa precisa aprovar sua solicitação.",
       "namesLoading": "Carregando os nomes dos dispositivos...",
       "unnamedDevices_one": "Mais {{count}} dispositivo cujo nome não pode ser exibido",
       "unnamedDevices_other": "Mais {{count}} dispositivos cujos nomes não podem ser exibidos"
