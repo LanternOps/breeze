@@ -7,6 +7,8 @@ export interface FragmentState {
   ready: boolean;
   token: string | null;
   locale: SupportedLocale;
+  /** Goes up with each link opened in this tab. The key of the view, so that nothing of the last link stays. */
+  visit: number;
 }
 
 /**
@@ -16,7 +18,7 @@ export interface FragmentState {
  * reload the page, so a later token is read the same way.
  */
 export function useFragmentToken(): FragmentState {
-  const [state, setState] = useState<FragmentState>({ ready: false, token: null, locale: 'en' });
+  const [state, setState] = useState<FragmentState>({ ready: false, token: null, locale: 'en', visit: 0 });
   useEffect(() => {
     function takeToken() {
       const raw = window.location.hash.replace(/^#/, '');
@@ -25,10 +27,10 @@ export function useFragmentToken(): FragmentState {
       }
       return raw || null;
     }
-    setState({ ready: true, token: takeToken(), locale: detectAccessLocale() });
+    setState({ ready: true, token: takeToken(), locale: detectAccessLocale(), visit: 1 });
     function onHashChange() {
       const token = takeToken();
-      if (token) setState((s) => ({ ...s, token }));
+      if (token) setState((s) => ({ ...s, token, visit: s.visit + 1 }));
     }
     window.addEventListener('hashchange', onHashChange);
     return () => window.removeEventListener('hashchange', onHashChange);

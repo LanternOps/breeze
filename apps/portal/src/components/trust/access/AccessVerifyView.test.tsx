@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { describe, expect, it, vi, beforeEach } from 'vitest';
-import { render, screen, fireEvent, waitFor } from '@testing-library/react';
+import { act, render, screen, fireEvent, waitFor } from '@testing-library/react';
 
 const verifyAccess = vi.hoisted(() => vi.fn());
 vi.mock('@/lib/trustAccessApi', () => ({ verifyAccess }));
@@ -67,6 +67,18 @@ describe('AccessVerifyView', () => {
     await screen.findByTestId('trust-access-verified');
     expect(verifyAccess).toHaveBeenLastCalledWith('tok456');
     expect(screen.queryByTestId('trust-access-invalid')).toBeNull();
+  });
+
+  it('a late answer for the first link says nothing about the second one', async () => {
+    let answer!: (value: null) => void;
+    verifyAccess.mockReturnValueOnce(new Promise((resolve) => { answer = resolve; }));
+    render(<AccessVerifyView />);
+    fireEvent.click(screen.getByTestId('trust-access-confirm'));
+    window.history.replaceState(null, '', '/trust/access/verify#tok456');
+    fireEvent(window, new HashChangeEvent('hashchange'));
+    await act(async () => { answer(null); });
+    expect(screen.queryByTestId('trust-access-invalid')).toBeNull();
+    expect(screen.getByTestId('trust-access-confirm')).toBeEnabled();
   });
 
   it('a transient failure (rate limit, outage) keeps Confirm so the requester can try again on this page', async () => {

@@ -61,6 +61,22 @@ describe('AccessGrantView', () => {
     expect(window.location.hash).toBe('');
   });
 
+  it('each opened link starts fresh: no old download error, and the same link is asked again after an outage', async () => {
+    fetchGrant.mockResolvedValueOnce(grant).mockResolvedValueOnce('retry').mockResolvedValueOnce(grant);
+    downloadGrantDocument.mockResolvedValue(null);
+    render(<AccessGrantView />);
+    fireEvent.click(await screen.findByTestId('trust-access-download-d1'));
+    await screen.findByTestId('trust-access-download-error');
+    window.history.replaceState(null, '', '/trust/access/download#tok777');
+    fireEvent(window, new HashChangeEvent('hashchange'));
+    await screen.findByTestId('trust-access-retry');
+    window.history.replaceState(null, '', '/trust/access/download#tok777');
+    fireEvent(window, new HashChangeEvent('hashchange'));
+    await screen.findByTestId('trust-access-doc-d1');
+    expect(screen.queryByTestId('trust-access-download-error')).toBeNull();
+    expect(fetchGrant.mock.calls).toEqual([['tok999'], ['tok777'], ['tok777']]);
+  });
+
   it('download saves via an object URL with the server filename, then revokes', async () => {
     fetchGrant.mockResolvedValue(grant);
     downloadGrantDocument.mockResolvedValue({ blob: new Blob(['x']), filename: 'soc2.pdf' });

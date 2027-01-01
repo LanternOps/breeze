@@ -1,22 +1,21 @@
 // Landing page for the emailed "confirm your request" link. Mail scanners prefetch links, so nothing is
 // POSTed on load: the requester must click Confirm.
-import { useEffect, useState } from 'react';
+import { useState } from 'react';
 import { verifyAccess } from '@/lib/trustAccessApi';
 import { pickTrustCopy } from '../trustCopy';
 import { accessCopy } from './accessCopy';
-import { useFragmentToken } from './useFragmentToken';
+import { useFragmentToken, type FragmentState } from './useFragmentToken';
 
 type Phase = { kind: 'idle' } | { kind: 'busy' } | { kind: 'ok'; orgName: string } | { kind: 'bad' } | { kind: 'retry' };
 
 export default function AccessVerifyView() {
-  const { ready, token, locale } = useFragmentToken();
+  const link = useFragmentToken();
+  return link.ready ? <ConfirmOfLink key={link.visit} token={link.token} locale={link.locale} /> : null;
+}
+
+function ConfirmOfLink({ token, locale }: Pick<FragmentState, 'token' | 'locale'>) {
   const t = pickTrustCopy(accessCopy, locale);
   const [phase, setPhase] = useState<Phase>({ kind: 'idle' });
-
-  // Another link opened in this tab starts over.
-  useEffect(() => { setPhase({ kind: 'idle' }); }, [token]);
-
-  if (!ready) return null;
 
   async function confirm() {
     if (!token) return;
