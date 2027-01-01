@@ -641,7 +641,6 @@
     "anomalyPromotedButNoAlertLink": "Anomalia promovida, mas nenhum link de alerta foi retornado",
     "v1ShadowComparison": "Comparação sombra da v1",
     "shadowModelDisabledForThisOrganization": "O modelo sombra está desativado para esta organização.",
-    "retry": "Tentar novamente",
     "noV1ShadowCandidatesInThe": "Nenhum candidato sombra da v1 nos últimos 30 dias.",
     "candidates": "Candidatos",
     "overlap": "Sobreposição",
@@ -748,8 +747,6 @@
     "failedToTriggerCollection": "Falha ao acionar a coleta",
     "desc": "desc",
     "asc": "asc",
-    "loadingBootPerformanceData": "Carregando dados de desempenho de inicialização...",
-    "retry": "Tentar novamente",
     "loadFailed": "Não foi possível carregar os dados de desempenho de inicialização",
     "noBootPerformanceData": "Sem dados de desempenho de inicialização",
     "bootMetricsWillAppearAfterThe": "As métricas de inicialização aparecerão depois que o agente as coletar durante um ciclo de reinicialização.",
@@ -2247,8 +2244,6 @@
     "clearLinkedFilter": "Limpar filtro do link"
   },
   "deviceManagementTab": {
-    "loadingManagementPosture": "Carregando postura de gerenciamento...",
-    "retry": "Tentar novamente",
     "managementData": "Dados de gerenciamento",
     "loadFailed": "Não foi possível carregar os dados de gerenciamento",
     "noManagementData": "Sem dados de gerenciamento",
@@ -2546,7 +2541,7 @@
     },
     "networkBandwidth": "Largura de banda da rede",
     "title": "Gráficos de desempenho",
-    "processesAt": "Processos no momento",
+    "processesAt": "Momento dos processos",
     "showProcesses": "Mostrar processos",
     "noSamples": {
       "24h": "Nenhuma amostra nas últimas 24 horas",

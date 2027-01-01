@@ -641,7 +641,6 @@
     "anomalyPromotedButNoAlertLink": "Anomalia promossa, ma non è stato restituito alcun link all'avviso",
     "v1ShadowComparison": "Confronto shadow v1",
     "shadowModelDisabledForThisOrganization": "Modello shadow disabilitato per questa organizzazione.",
-    "retry": "Riprova",
     "noV1ShadowCandidatesInThe": "Nessun candidato shadow v1 negli ultimi 30 giorni.",
     "candidates": "Candidati",
     "overlap": "Sovrapposizione",
@@ -748,8 +747,6 @@
     "failedToTriggerCollection": "Impossibile avviare la raccolta",
     "desc": "desc",
     "asc": "asc",
-    "loadingBootPerformanceData": "Caricamento dei dati sulle prestazioni di avvio...",
-    "retry": "Riprova",
     "loadFailed": "Impossibile caricare i dati sulle prestazioni di avvio",
     "noBootPerformanceData": "Nessun dato sulle prestazioni di avvio",
     "bootMetricsWillAppearAfterThe": "Le metriche di avvio verranno visualizzate dopo che l'agente le avrà raccolte durante un ciclo di riavvio.",
@@ -2247,8 +2244,6 @@
     "clearLinkedFilter": "Rimuovi il filtro del link"
   },
   "deviceManagementTab": {
-    "loadingManagementPosture": "Caricamento dello stato di gestione...",
-    "retry": "Riprova",
     "managementData": "Dati di gestione",
     "loadFailed": "Impossibile caricare i dati di gestione",
     "noManagementData": "Nessun dato di gestione",
@@ -2546,7 +2541,7 @@
     },
     "networkBandwidth": "Larghezza di banda di rete",
     "title": "Grafici delle prestazioni",
-    "processesAt": "Processi al momento",
+    "processesAt": "Momento dei processi",
     "showProcesses": "Mostra processi",
     "noSamples": {
       "24h": "Nessun campione nelle ultime 24 ore",

@@ -641,7 +641,6 @@
     "anomalyPromotedButNoAlertLink": "Anomaly promoted but no alert link returned",
     "v1ShadowComparison": "v1 Shadow Comparison",
     "shadowModelDisabledForThisOrganization": "Shadow model disabled for this organization.",
-    "retry": "Retry",
     "noV1ShadowCandidatesInThe": "No v1 shadow candidates in the last 30 days.",
     "candidates": "Candidates",
     "overlap": "Overlap",
@@ -748,8 +747,6 @@
     "failedToTriggerCollection": "Failed to trigger collection",
     "desc": "desc",
     "asc": "asc",
-    "loadingBootPerformanceData": "Loading boot performance data...",
-    "retry": "Retry",
     "loadFailed": "The boot performance data could not be loaded",
     "noBootPerformanceData": "No Boot Performance Data",
     "bootMetricsWillAppearAfterThe": "Boot metrics will appear after the agent collects them during a reboot cycle.",
@@ -2247,8 +2244,6 @@
     "clearLinkedFilter": "Clear link filter"
   },
   "deviceManagementTab": {
-    "loadingManagementPosture": "Loading management posture...",
-    "retry": "Retry",
     "managementData": "Management data",
     "loadFailed": "The management data could not be loaded",
     "noManagementData": "No Management Data",

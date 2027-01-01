@@ -1,4 +1,4 @@
-import { act, render, screen, waitFor, within } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
@@ -85,6 +85,39 @@ describe('the window of a manual asset with the keyboard', () => {
     await user.tab();
     expect(dialog.getByLabelText('Tags')).toHaveFocus();
     expect(screen.queryByTestId('manual-asset-contact-options')).toBeNull();
+  });
+
+  it('a contact can be chosen where a press focuses the window and not the button, and the field opens the list again', async () => {
+    const { user, dialog } = open();
+    const contact = dialog.getByLabelText('Assigned to');
+    await user.click(contact);
+    const option = await dialog.findByRole('button', { name: 'Front desk' });
+    // Safari: the press would give the focus to the panel, unless the list keeps it.
+    if (fireEvent.mouseDown(option)) act(() => screen.getByRole('dialog').focus());
+    fireEvent.click(dialog.getByRole('button', { name: 'Front desk' }));
+    expect(contact).toHaveValue('Front desk');
+    expect(screen.queryByTestId('manual-asset-contact-options')).toBeNull();
+    await user.click(contact);
+    expect(screen.getByTestId('manual-asset-contact-options')).toBeInTheDocument();
+    await user.keyboard('{Escape}');
+    await user.keyboard('{ArrowDown}');
+    expect(screen.getByTestId('manual-asset-contact-options')).toBeInTheDocument();
+  });
+
+  it('the window stays while it saves: a late answer could close the window of another asset', async () => {
+    let answer!: (r: Response) => void;
+    save = () => new Promise((resolve) => { answer = resolve; });
+    const { user, dialog, onClose } = open();
+    await user.type(dialog.getByLabelText('Name'), 'Spare phone');
+    screen.getByTestId('manual-asset-submit').focus();
+    await user.keyboard('{Enter}{Escape}');
+    const cancel = dialog.getByRole('button', { name: 'Cancel' });
+    expect(cancel).toHaveAttribute('aria-disabled', 'true');
+    await user.click(cancel);
+    expect(onClose).not.toHaveBeenCalled();
+    await act(async () => answer(json({ error: 'no' }, 400)));
+    await user.click(cancel);
+    expect(onClose).toHaveBeenCalledTimes(1);
   });
 
   it('Create keeps the focus while it runs and after a refusal, and takes no second press', async () => {

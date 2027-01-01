@@ -641,7 +641,6 @@
     "anomalyPromotedButNoAlertLink": "Anomalie promue mais aucun lien d’alerte renvoyé",
     "v1ShadowComparison": "v1 Comparaison des ombres",
     "shadowModelDisabledForThisOrganization": "Modèle fantôme désactivé pour cette organisation.",
-    "retry": "Réessayer",
     "noV1ShadowCandidatesInThe": "Aucun candidat fantôme v1 depuis 30 jours.",
     "candidates": "Candidats",
     "overlap": "Recoupement",
@@ -748,8 +747,6 @@
     "failedToTriggerCollection": "Impossible de déclencher la collecte",
     "desc": "desc",
     "asc": "ASC",
-    "loadingBootPerformanceData": "Chargement des données de performance de démarrage...",
-    "retry": "Réessayer",
     "loadFailed": "Impossible de charger les données de performance de démarrage",
     "noBootPerformanceData": "Aucune donnée de performance de démarrage",
     "bootMetricsWillAppearAfterThe": "Les métriques de démarrage apparaîtront après que l’agent les ait collectées lors d’un cycle de redémarrage.",
@@ -2247,8 +2244,6 @@
     "clearLinkedFilter": "Effacer le filtre du lien"
   },
   "deviceManagementTab": {
-    "loadingManagementPosture": "Posture de gestion de chargement...",
-    "retry": "Réessayer",
     "managementData": "Données de gestion",
     "loadFailed": "Impossible de charger les données de gestion",
     "noManagementData": "Aucune donnée de gestion",
@@ -2546,7 +2541,7 @@
     },
     "networkBandwidth": "Bande passante réseau",
     "title": "Graphiques de performance",
-    "processesAt": "Processus au moment",
+    "processesAt": "Moment des processus",
     "showProcesses": "Afficher les processus",
     "noSamples": {
       "24h": "Aucun échantillon sur les dernières 24 heures",

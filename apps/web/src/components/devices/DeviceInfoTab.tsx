@@ -668,7 +668,7 @@ export default function DeviceInfoTab({ deviceId, onSaved, onWarrantyChanged }: 
   const [error, setError] = useState<string>();
   const [editingField, setEditingField] = useState<string | null>(null);
   const [editValue, setEditValue] = useState<unknown>(null);
-  const [saving, setSaving] = useState(false);
+  const [savingField, setSavingField] = useState<string | null>(null);
   const [saveError, setSaveError] = useState<string | null>(null);
   const [editingRole, setEditingRole] = useState(false);
   const [selectedRole, setSelectedRole] = useState<string>("unknown");
@@ -820,8 +820,8 @@ export default function DeviceInfoTab({ deviceId, onSaved, onWarrantyChanged }: 
   });
 
   const handleSaveField = async (fieldKey: string) => {
-    if (saving) return;
-    setSaving(true);
+    if (savingField) return;
+    setSavingField(fieldKey);
     setSaveError(null);
     try {
       await runAction({
@@ -869,7 +869,7 @@ export default function DeviceInfoTab({ deviceId, onSaved, onWarrantyChanged }: 
         reportSaveError(t("recordWords.customField.saveFailed", { name: fieldDefs.find((d) => d.fieldKey === fieldKey)?.name ?? fieldKey }));
       }
     } finally {
-      setSaving(false);
+      setSavingField(null);
     }
   };
 
@@ -1748,7 +1748,7 @@ export default function DeviceInfoTab({ deviceId, onSaved, onWarrantyChanged }: 
                         <button
                           type="button"
                           onClick={() => handleSaveField(def.fieldKey)}
-                          aria-disabled={saving}
+                          aria-disabled={savingField !== null}
                           aria-label={t("deviceInfoTab.saveNamed", { name: def.name })}
                           className="inline-flex h-7 w-7 items-center justify-center rounded text-primary hover:bg-primary/10 aria-disabled:cursor-not-allowed aria-disabled:opacity-50"
                           title={t("deviceInfoTab.save")}
@@ -1757,8 +1757,8 @@ export default function DeviceInfoTab({ deviceId, onSaved, onWarrantyChanged }: 
                         </button>
                         <button
                           type="button"
-                          onClick={() => { if (!saving) setEditingField(null); }}
-                          aria-disabled={saving}
+                          onClick={() => { if (savingField !== def.fieldKey) setEditingField(null); }}
+                          aria-disabled={savingField === def.fieldKey}
                           aria-label={t("deviceInfoTab.cancelNamed", { name: def.name })}
                           className="inline-flex h-7 w-7 items-center justify-center rounded text-muted-foreground hover:bg-muted aria-disabled:cursor-not-allowed aria-disabled:opacity-50"
                           title={t("deviceInfoTab.cancel")}

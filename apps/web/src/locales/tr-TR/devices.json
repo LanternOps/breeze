@@ -641,7 +641,6 @@
     "anomalyPromotedButNoAlertLink": "Anormallik bildirildi ancak uyarı bağlantısı döndürülmedi",
     "v1ShadowComparison": "v1 Gölge Karşılaştırması",
     "shadowModelDisabledForThisOrganization": "Bu kuruluş için gölge modeli devre dışı bırakıldı.",
-    "retry": "Tekrar dene",
     "noV1ShadowCandidatesInThe": "Son 30 gün içinde v1 gölge adayı yok.",
     "candidates": "Adaylar",
     "overlap": "Örtüşme",
@@ -748,8 +747,6 @@
     "failedToTriggerCollection": "Toplama tetiklenemedi",
     "desc": "açıklama",
     "asc": "artan",
-    "loadingBootPerformanceData": "Önyükleme performansı verileri yükleniyor...",
-    "retry": "Tekrar dene",
     "loadFailed": "Önyükleme performansı verileri yüklenemedi",
     "noBootPerformanceData": "Önyükleme Performansı Verisi Yok",
     "bootMetricsWillAppearAfterThe": "Önyükleme ölçümleri, aracı yeniden başlatma döngüsü sırasında bunları topladıktan sonra görünecektir.",
@@ -2247,8 +2244,6 @@
     "clearLinkedFilter": "Bağlantı filtresini temizle"
   },
   "deviceManagementTab": {
-    "loadingManagementPosture": "Yönetim duruşu yükleniyor...",
-    "retry": "Tekrar dene",
     "managementData": "Yönetim verileri",
     "loadFailed": "Yönetim verileri yüklenemedi",
     "noManagementData": "Yönetim Verisi Yok",

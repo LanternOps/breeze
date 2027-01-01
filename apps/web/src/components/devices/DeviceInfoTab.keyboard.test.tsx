@@ -148,6 +148,22 @@ describe('the fields of the Details tab with the keyboard', () => {
     expect(screen.getByTestId('device-custom-field-value-owner')).toHaveTextContent('Lab');
   });
 
+  it('Cancel of one custom field works while another is saved', async () => {
+    let answer!: (r: Response) => void;
+    patch = () => new Promise((resolve) => { answer = resolve; });
+    const user = await ready();
+    button('Edit: Asset owner').focus();
+    await user.keyboard('{Enter}');
+    button('Save: Asset owner').focus();
+    await user.keyboard('{Enter}');
+    button('Edit: Desk').focus();
+    await user.keyboard('{Enter}');
+    button('Cancel: Desk').focus();
+    await user.keyboard('{Enter}');
+    await waitFor(() => expect(button('Edit: Desk')).toHaveFocus());
+    await act(async () => answer(json({ success: true })));
+  });
+
   it('a save under way is not cancelled by Escape or Cancel', async () => {
     let answer!: (r: Response) => void;
     patch = () => new Promise((resolve) => { answer = resolve; });

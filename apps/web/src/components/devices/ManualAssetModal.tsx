@@ -331,6 +331,11 @@ export default function ManualAssetModal({
     contactRef.current?.focus();
     setContactPickerOpen(false);
   };
+  /** Not while it saves: the late answer would close the window of the asset opened next. */
+  const busy = submitting || linkBusy;
+  const close = () => {
+    if (!busy) onClose();
+  };
   const contactOptionsShown = contactPickerOpen && filteredContacts.length > 0;
 
   if (!isOpen) return null;
@@ -349,7 +354,7 @@ export default function ManualAssetModal({
   return (
     <Dialog
       open={isOpen}
-      onClose={onClose}
+      onClose={close}
       title={title}
       maxWidth="lg"
       className="flex max-h-[90vh] flex-col p-6"
@@ -555,9 +560,10 @@ export default function ManualAssetModal({
 
           <div
             className="relative"
-            // A press on nothing names no target, and some browsers do not focus a pressed button.
+            // A press on nothing names no target.
             onBlur={(e) => { if (e.relatedTarget && !e.currentTarget.contains(e.relatedTarget)) setContactPickerOpen(false); }}
             onKeyDown={(e) => {
+              if (e.key === 'ArrowDown') setContactPickerOpen(true);
               if (e.key !== 'Escape' || !contactOptionsShown) return;
               // The list closes, not the window.
               e.stopPropagation();
@@ -577,12 +583,15 @@ export default function ManualAssetModal({
                 setForm((f) => ({ ...f, assignedContactId: '', assignedContactLabel: '' }));
               }}
               onFocus={() => setContactPickerOpen(true)}
+              onClick={() => setContactPickerOpen(true)}
               placeholder={t('manualAssetModal.fields.assignedContactPlaceholder')}
               className="w-full rounded-md border bg-background px-3 py-2 text-sm"
             />
             {contactOptionsShown && (
               <div
                 data-testid="manual-asset-contact-options"
+                // Safari focuses the window for a pressed button, which would close the list before the click.
+                onMouseDown={(e) => e.preventDefault()}
                 className="absolute z-10 mt-1 max-h-48 w-full overflow-y-auto rounded-md border bg-card shadow-lg"
               >
                 {filteredContacts.map((c) => (
@@ -634,8 +643,9 @@ export default function ManualAssetModal({
       <div className="mt-4 flex justify-end gap-2 border-t pt-4">
         <button
           type="button"
-          onClick={onClose}
-          className="rounded-md border px-4 py-2 text-sm font-medium hover:bg-muted"
+          onClick={close}
+          aria-disabled={busy || undefined}
+          className="rounded-md border px-4 py-2 text-sm font-medium hover:bg-muted aria-disabled:cursor-not-allowed aria-disabled:opacity-50"
         >
           {readOnly ? t('manualAssetModal.close') : t('manualAssetModal.cancel')}
         </button>

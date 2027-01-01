@@ -641,7 +641,6 @@
     "anomalyPromotedButNoAlertLink": "Die Anomalie wurde beworben, aber es wurde kein Warnungslink zurückgegeben",
     "v1ShadowComparison": "v1 Shadow-Vergleich",
     "shadowModelDisabledForThisOrganization": "Das Schattenmodell ist für diese Organisation deaktiviert.",
-    "retry": "Versuchen Sie es noch einmal",
     "noV1ShadowCandidatesInThe": "Keine v1-Shadow-Kandidaten in den letzten 30 Tagen.",
     "candidates": "Kandidaten",
     "overlap": "Überlappung",
@@ -748,8 +747,6 @@
     "failedToTriggerCollection": "Die Erfassung konnte nicht ausgelöst werden",
     "desc": "absteigend",
     "asc": "aufsteigend",
-    "loadingBootPerformanceData": "Boot-Leistungsdaten werden geladen...",
-    "retry": "Versuchen Sie es noch einmal",
     "loadFailed": "Die Boot-Leistungsdaten konnten nicht geladen werden",
     "noBootPerformanceData": "Keine Boot-Leistungsdaten",
     "bootMetricsWillAppearAfterThe": "Startmetriken werden angezeigt, nachdem der Agent sie während eines Neustartzyklus erfasst hat.",
@@ -2247,8 +2244,6 @@
     "clearLinkedFilter": "Link-Filter zurücksetzen"
   },
   "deviceManagementTab": {
-    "loadingManagementPosture": "Verwaltungsstatus wird geladen...",
-    "retry": "Versuchen Sie es noch einmal",
     "managementData": "Verwaltungsdaten",
     "loadFailed": "Die Verwaltungsdaten konnten nicht geladen werden",
     "noManagementData": "Keine Verwaltungsdaten",
