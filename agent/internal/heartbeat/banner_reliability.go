@@ -1,6 +1,7 @@
 package heartbeat
 
 import (
+	"maps"
 	"sync"
 	"time"
 
@@ -340,10 +341,7 @@ func (b *bannerTracker) forgetIndicator(sessionID string) {
 func (h *Heartbeat) sweepSessionIndicators() {
 	b := &h.banners
 	b.mu.Lock()
-	recs := make(map[string]*shownBanner, len(b.indicators))
-	for id, rec := range b.indicators {
-		recs[id] = rec
-	}
+	recs := maps.Clone(b.indicators)
 	b.mu.Unlock()
 
 	for id, rec := range recs {
