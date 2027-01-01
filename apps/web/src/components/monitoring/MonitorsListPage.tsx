@@ -227,7 +227,8 @@ export default function MonitorsListPage() {
   const pressSwitch = (row: MonitorRow) => {
     // Before the question: then the focus is in its dialog.
     holdSwitchFocus(row.id);
-    if (row.enabled && asksBeforeDisable(row)) askDisable(row, () => void handleToggleEnabled(row));
+    const asked = askedOf(row);
+    if (row.enabled && asksBeforeDisable(asked)) askDisable(asked, () => void handleToggleEnabled(row));
     else void handleToggleEnabled(row);
   };
 
@@ -263,7 +264,7 @@ export default function MonitorsListPage() {
   );
 
   const refresh = useCallback(() => void fetchMonitors(), [fetchMonitors]);
-  const { actions, element, askDisable } = useMonitorListActions({ rows, refresh, listKey: `${currentOrgId ?? ''}|${view}` });
+  const { actions, element, askDisable, askedOf, refreshAttached } = useMonitorListActions({ rows, refresh, listKey: `${currentOrgId ?? ''}|${view}` });
 
   const columns = useMemo<ListColumn<MonitorRow>[]>(
     () => [
@@ -315,8 +316,9 @@ export default function MonitorsListPage() {
       },
       { id: 'enabled', label: t('monitoring:list.columns.enabled'), cell: renderEnabledToggle },
     ],
-    // The cells close over `fetchMonitors`, which follows the organization, the translator and the busy rows.
-    [t, i18n.language, fetchMonitors, orgNames, matches, canWrite, canManagePartnerWide, busy],
+    // The cells close over `fetchMonitors`, which follows the organization, the translator and the busy rows,
+    // and over `askedOf`, which follows what was attached since the list was read.
+    [t, i18n.language, fetchMonitors, orgNames, matches, canWrite, canManagePartnerWide, busy, askedOf],
   );
   const source = useMemo<ListSource<MonitorRow, never>>(
     () => ({ kind: 'static', rows: awaitsNames ? NO_ROWS : rows, loading: loading || awaitsNames, error, onRetry: refresh, supports, matches }),
@@ -344,7 +346,7 @@ export default function MonitorsListPage() {
         <LifecycleDefaultsCard />
       </div>
 
-      <ConversionPendingBanner orgId={currentOrgId} onReview={() => showView('needs-conversion')} onConverted={() => void fetchMonitors()} revision={ledgerRevision} />
+      <ConversionPendingBanner orgId={currentOrgId} onReview={() => showView('needs-conversion')} onConverted={refreshAttached} revision={ledgerRevision} />
       <OverflowTabs
         tabs={[
           { id: 'all', label: t('monitoring:list.views.all'), icon: null },
@@ -362,7 +364,7 @@ export default function MonitorsListPage() {
             <h2 className="text-sm font-semibold">{t('monitoring:legacy.title')}</h2>
             <p className="mt-1 text-xs text-muted-foreground">{t('monitoring:legacy.description')}</p>
             <div className="mt-2">
-              <LegacyRulesTable onConverted={() => void fetchMonitors()} />
+              <LegacyRulesTable onConverted={refreshAttached} />
             </div>
           </div>
         </div>
@@ -377,7 +379,7 @@ export default function MonitorsListPage() {
               canAttach={canWrite}
               rows={rows}
               isShown={isShown}
-              onAttached={() => void fetchMonitors()}
+              onAttached={refreshAttached}
             />
           )}
 

@@ -108,6 +108,21 @@ describe('the switch on the page of a monitor', () => {
     expect(patches()).toEqual([]);
   });
 
+  it('Save waits while the switch is being written, and is free again after it', async () => {
+    let answer!: (r: Response) => void;
+    patch = () => new Promise((resolve) => { answer = resolve; });
+    const toggle = await open();
+    const save = screen.getByTestId('monitor-editor-save');
+    await waitFor(() => expect(save).toBeEnabled());
+    fireEvent.click(toggle);
+    await waitFor(() => expect(save).toBeDisabled());
+    fireEvent.submit(save.closest('form')!);
+    await act(async () => {});
+    expect(patches()).toEqual([{ enabled: false }]);
+    await act(async () => answer(json({ data: {} })));
+    await waitFor(() => expect(save).toBeEnabled());
+  });
+
   it('switching on asks nothing', async () => {
     monitor.enabled = false;
     monitor.attachments = [attachment(1)];

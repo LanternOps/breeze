@@ -12,7 +12,7 @@ import { DeliverySearch, useDeliverySearch } from './DeliverySearch';
 import { DiscardQuestion, LinkFailed } from './RecordFormParts';
 import { useUnlistedChannels, type UnlistedChannel } from './useUnlistedChannels';
 import { useRecordForm } from './useDeliveryHash';
-import EscalationPolicyDrawer, { type EscalationDrawerValues } from './EscalationPolicyDrawer';
+import EscalationPolicyDrawer, { type EscalationDrawerChange, type EscalationDrawerValues } from './EscalationPolicyDrawer';
 import { runEscalationPolicyDelete, runEscalationPolicySave, canEditEscalationPolicy, isPartnerRail, type EditableEscalationPolicy, type EscalationPolicy } from './deliveryActions';
 
 export default function EscalationPoliciesSection({ policies, channels, siteLimited = false, currentOrgId, isPartnerScope, defaultOwnerScope, onChanged, onUnauthorized }: {
@@ -46,13 +46,12 @@ export default function EscalationPoliciesSection({ policies, channels, siteLimi
   const [error, setError] = useState<string>();
   const search = useDeliverySearch('policyq', policies, (policy) => [policy.name]);
 
-  // An inherited policy comes without its steps. The channels of an organization's policy are all in the list.
-  const unlistedIn = (p: EscalationPolicy) => p.inherited === true || !Array.isArray(p.steps) ? [] : p.steps.map((step) =>
-    Array.isArray(step?.channelIds) ? step.channelIds.filter((id) => !channels.some((channel) => channel.id === id)) : []);
-  const lookUp = useUnlistedChannels(policies.filter((p) => p.inherited !== true && p.orgId === null).flatMap((p) => unlistedIn(p).flat()));
-  const unlistedOf = (p: EscalationPolicy | null) => (id: string): UnlistedChannel => (p && p.inherited !== true && p.orgId === null ? lookUp(id) : 'deleted');
-  /** The numbers of the steps that send to a channel which is gone. */
-  const stepsWithDeletedChannel = (p: EscalationPolicy) => unlistedIn(p).flatMap((ids, i) => (ids.some((id) => unlistedOf(p)(id) === 'deleted') ? [i + 1] : []));
+  // That a channel is deleted is the server's word. One that it does not name and that is not in the list is asked for its name.
+  const missingIds = (p: EscalationPolicy | null) => (p && p.inherited !== true ? p.missingChannelIds ?? [] : []);
+  const unlistedIn = (p: EscalationPolicy) => p.inherited === true || !Array.isArray(p.steps) ? [] : p.steps.flatMap((step) =>
+    Array.isArray(step?.channelIds) ? step.channelIds.filter((id) => typeof id === 'string' && !channels.some((channel) => channel.id === id) && !missingIds(p).includes(id)) : []);
+  const nameOf = useUnlistedChannels(policies.flatMap(unlistedIn));
+  const unlistedOf = (p: EscalationPolicy | null) => (id: string): UnlistedChannel => (missingIds(p).includes(id) ? 'deleted' : nameOf(id));
 
   const run = async (fn: () => Promise<void>, fallback: string) => {
     setSaving(true); setError(undefined);
@@ -62,11 +61,15 @@ export default function EscalationPoliciesSection({ policies, channels, siteLimi
       if (!(err instanceof ActionError)) setError(err instanceof Error ? err.message : fallback);
     } finally { setSaving(false); }
   };
-  const save = (values: EscalationDrawerValues) => run(() => runEscalationPolicySave({
-    ...(drawer.policy ? { id: drawer.policy.id } : {}),
-    name: values.name.trim(), steps: values.steps,
-    ...(!drawer.policy ? { ownerScope: isPartnerScope ? values.ownerScope : 'organization', orgId: currentOrgId } : {}),
-  }, { onUnauthorized }), t('deliveryPage.escalation.failedToSave'));
+  const save = (values: EscalationDrawerValues, changed: EscalationDrawerChange) => {
+    const { policy } = drawer;
+    // Nothing was changed, so there is nothing to send: another person's change stays.
+    if (policy && Object.keys(changed).length === 0) { closeDrawer(); return; }
+    void run(() => runEscalationPolicySave(policy
+      ? { id: policy.id, ...changed }
+      : { name: values.name.trim(), steps: values.steps, ownerScope: isPartnerScope ? values.ownerScope : 'organization', orgId: currentOrgId },
+    { onUnauthorized }), t('deliveryPage.escalation.failedToSave'));
+  };
 
   return (
     <section className="space-y-3" data-testid="delivery-escalation">
@@ -96,7 +99,7 @@ export default function EscalationPoliciesSection({ policies, channels, siteLimi
       ) : (
         <ul className="space-y-2">
           {search.shown.map((p) => {
-            const faulty = stepsWithDeletedChannel(p);
+            const faulty = p.missingChannelSteps ?? [];
             return (
             <li key={p.id} data-testid={`escalation-row-${p.id}`} className="flex items-center gap-3 rounded-md border bg-muted/20 px-4 py-3">
               <div className="min-w-0 flex-1">

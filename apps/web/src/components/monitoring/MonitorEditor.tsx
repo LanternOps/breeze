@@ -742,6 +742,8 @@ export default function MonitorEditor({ monitorId }: MonitorEditorProps) {
   };
 
   const onSubmit = async (values: MonitorFormValues) => {
+    // The switch writes the same record: Save waits for it, as it waits for Save.
+    if (switching) return;
     // Navigation can lag behind a successful create; never POST a second monitor.
     if (createdEditorUrl.current) {
       void navigateTo(createdEditorUrl.current);
@@ -1612,7 +1614,7 @@ export default function MonitorEditor({ monitorId }: MonitorEditorProps) {
             <button
               type="submit"
               data-testid="monitor-editor-save"
-              disabled={isLoading || !canWrite}
+              disabled={isLoading || switching || !canWrite}
               title={canWrite ? undefined : t('monitoring:list.readOnly')}
               className="flex h-11 items-center justify-center rounded-md bg-primary px-6 text-sm font-medium text-primary-foreground transition hover:opacity-90 disabled:cursor-not-allowed disabled:opacity-60"
             >

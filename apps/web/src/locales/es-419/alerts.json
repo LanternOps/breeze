@@ -82,6 +82,8 @@
     },
     "createPsaTicket": "Crear ticket PSA",
     "psaTicketRequested": "Ticket PSA solicitado",
+    "psaTicketExists": "Esta alerta ya tiene un ticket PSA: {{number}}.",
+    "psaTicketNotRequested": "No se solicitó un nuevo ticket PSA. Estado de la solicitud anterior de esta alerta: {{state}}.",
     "failedToCreatePsaTicket": "No se pudo solicitar el ticket PSA",
     "psaTicketOnlyOpen": "Solo se puede crear un ticket PSA para una alerta activa o reconocida.",
     "lifecycleLine": {

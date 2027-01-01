@@ -13,6 +13,9 @@ import type { EditableEscalationPolicy } from './deliveryActions';
 type Step = { delayMinutes: number; channelIds: string[]; userIds: string[]; renotify?: { everyMinutes: number; maxTimes: number } };
 export type EscalationDrawerValues = { name: string; steps: Step[]; ownerScope: 'organization' | 'partner' };
 
+/** The parts of a stored policy that were changed in the form, as it was opened. */
+export type EscalationDrawerChange = { name?: string; steps?: Step[] };
+
 const emptyStep = (): Step => ({ delayMinutes: 15, channelIds: [], userIds: [] });
 const positiveInteger = (value: unknown): number | undefined => {
   const number = typeof value === 'number' ? value : typeof value === 'string' && value.trim() ? Number(value) : NaN;
@@ -49,7 +52,7 @@ function normalizeSteps(raw: unknown): { steps: Step[]; repaired: boolean } {
   return { steps, repaired };
 }
 
-export default function EscalationPolicyDrawer({ open, readOnly = false, policy, channels, unlisted = () => 'deleted', orgId, ownerScope, showOwnerScope, saving, onSave, onCancel, onDirtyChange }: {
+export default function EscalationPolicyDrawer({ open, readOnly = false, policy, channels, unlisted = () => 'unknown', orgId, ownerScope, showOwnerScope, saving, onSave, onCancel, onDirtyChange }: {
   open: boolean;
   /** To read only: every field is locked, and there is no Save. */
   readOnly?: boolean;
@@ -57,7 +60,7 @@ export default function EscalationPolicyDrawer({ open, readOnly = false, policy,
   /** What a channel of a step is that `channels` does not hold. */
   unlisted?: (id: string) => UnlistedChannel;
   ownerScope: 'organization' | 'partner'; showOwnerScope: boolean; saving: boolean;
-  onSave: (values: EscalationDrawerValues) => void; onCancel: () => void;
+  onSave: (values: EscalationDrawerValues, changed: EscalationDrawerChange) => void; onCancel: () => void;
   /** Says whether something was changed that is not saved. */
   onDirtyChange: (dirty: boolean) => void;
 }) {
@@ -67,12 +70,19 @@ export default function EscalationPolicyDrawer({ open, readOnly = false, policy,
   const invalidDelay = (value: number) => !Number.isInteger(value) || value < 1 || value > 10080;
   const invalidTimes = (value: number) => !Number.isInteger(value) || value < 1 || value > 10;
   const [initial] = useState(() => policy ? normalizeSteps(policy.steps) : { steps: [emptyStep()], repaired: false });
+  // As it was opened: the list can be read again meanwhile, with another person's change.
+  const [initialName] = useState(policy?.name ?? '');
   const [values, setValues] = useState<EscalationDrawerValues>(() => ({
-    name: policy?.name ?? '',
+    name: initialName,
     steps: initial.steps,
     ownerScope,
   }));
-  const dirty = JSON.stringify(values) !== JSON.stringify({ name: policy?.name ?? '', steps: initial.steps, ownerScope });
+  const dirty = JSON.stringify(values) !== JSON.stringify({ name: initialName, steps: initial.steps, ownerScope });
+  // Steps that were adjusted to the current format differ from the stored ones, and the form says so.
+  const changed: EscalationDrawerChange = {
+    ...(values.name !== initialName ? { name: values.name.trim() } : {}),
+    ...(initial.repaired || JSON.stringify(values.steps) !== JSON.stringify(initial.steps) ? { steps: values.steps } : {}),
+  };
   useEffect(() => onDirtyChange(dirty), [dirty, onDirtyChange]);
   const targetQuery = new URLSearchParams({ rail: 'users', ownerScope: values.ownerScope });
   if (orgId && values.ownerScope !== 'partner') targetQuery.set('orgId', orgId);
@@ -194,7 +204,7 @@ export default function EscalationPolicyDrawer({ open, readOnly = false, policy,
         {!readOnly && occurrenceLimitExceeded && <p role="alert" id={`${validationId}-limit`} data-testid="escalation-policy-limit-error" className="min-w-0 flex-1 text-sm text-destructive">{t('deliveryPage.escalation.occurrenceLimit')}</p>}
         {!readOnly && missing.length > 0 && <p id={`${validationId}-missing`} data-testid="escalation-policy-missing" className="min-w-0 flex-1 text-sm text-muted-foreground">{missing.join(' ')}</p>}
         <button type="button" onClick={onCancel} data-testid="escalation-policy-drawer-cancel" disabled={saving} className="h-9 rounded-md border px-4 text-sm font-medium text-muted-foreground hover:text-foreground">{readOnly ? t('common:actions.close') : t('common:actions.cancel')}</button>
-        {!readOnly && <button type="button" onClick={() => onSave(values)} disabled={!canSave || saving} aria-describedby={reasonIds || undefined} data-testid="escalation-policy-drawer-save" className="h-9 rounded-md bg-primary px-4 text-sm font-medium text-primary-foreground hover:opacity-90 disabled:cursor-not-allowed disabled:opacity-60">{t('common:actions.save')}</button>}
+        {!readOnly && <button type="button" onClick={() => onSave(values, changed)} disabled={!canSave || saving} aria-describedby={reasonIds || undefined} data-testid="escalation-policy-drawer-save" className="h-9 rounded-md bg-primary px-4 text-sm font-medium text-primary-foreground hover:opacity-90 disabled:cursor-not-allowed disabled:opacity-60">{t('common:actions.save')}</button>}
       </div>
     </Drawer>
   );

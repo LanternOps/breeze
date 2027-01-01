@@ -82,6 +82,8 @@
     },
     "createPsaTicket": "PSA-Ticket erstellen",
     "psaTicketRequested": "PSA-Ticket angefordert",
+    "psaTicketExists": "Für diesen Alarm gibt es bereits ein PSA-Ticket: {{number}}.",
+    "psaTicketNotRequested": "Es wurde kein neues PSA-Ticket angefordert. Status der früheren Anforderung für diesen Alarm: {{state}}.",
     "failedToCreatePsaTicket": "PSA-Ticket konnte nicht angefordert werden",
     "psaTicketOnlyOpen": "Ein PSA-Ticket kann nur für einen aktiven oder anerkannten Alarm erstellt werden.",
     "lifecycleLine": {

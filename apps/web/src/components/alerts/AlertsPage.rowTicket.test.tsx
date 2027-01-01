@@ -39,6 +39,7 @@ const make = (n: number, over: Record<string, unknown> = {}) => ({
 
 let rows: ReturnType<typeof make>[];
 let tickets: (url: string) => Response | Promise<Response>;
+let psa: () => Response;
 const posts = () => fetchMock.mock.calls.filter(([, init]) => init?.method === 'POST');
 
 beforeEach(() => {
@@ -49,8 +50,10 @@ beforeEach(() => {
   h.denied = new Set();
   rows = [make(1), make(2), make(3)];
   tickets = () => json({ data: [] });
+  psa = () => json({ result: 'admitted', data: { createState: 'never_attempted', externalTicketNumber: null } }, 202);
   fetchMock.mockImplementation(async (input, init) => {
     const url = String(input);
+    if (url.endsWith('/psa-ticket')) return psa();
     if (init?.method === 'POST') return json({ updated: 2 });
     if (url.startsWith('/alerts?')) return json({ data: rows, pagination: { total: rows.length } });
     if (url.startsWith('/devices/options?')) return json({ data: [], page: { total: 1 } });
@@ -109,6 +112,24 @@ describe('AlertsPage: create a ticket from the row', () => {
 
 describe('AlertsPage: tickets kept in the PSA', () => {
   beforeEach(() => { h.mode = 'external'; });
+
+  // The route answers 200 and requests nothing when the alert had a request before.
+  it.each([
+    ['rejected', null, 'warning', 'No new PSA ticket was requested. The earlier request for this alert has the state: Rejected.'],
+    ['failed', null, 'warning', 'No new PSA ticket was requested. The earlier request for this alert has the state: Failed.'],
+    ['skipped_no_company', null, 'warning', 'No new PSA ticket was requested. The earlier request for this alert has the state: No company link.'],
+    ['never_attempted', null, 'info', 'No new PSA ticket was requested. The earlier request for this alert has the state: Queued.'],
+    ['created', '4711', 'info', 'This alert already has a PSA ticket: 4711.'],
+    ['created', null, 'info', 'No new PSA ticket was requested. The earlier request for this alert has the state: Created.'],
+    [undefined, null, 'warning', 'No new PSA ticket was requested. The earlier request for this alert has the state: Unknown.'],
+  ])('says what became of the earlier request: %s %s', async (createState, externalTicketNumber, type, message) => {
+    psa = () => json({ result: 'exists', data: { createState, externalTicketNumber } });
+    render(<AlertsPage />);
+    await openMenu(2);
+    fireEvent.click(screen.getByRole('menuitem', { name: 'Create ticket' }));
+    await waitFor(() => expect(vi.mocked(showToast)).toHaveBeenCalledWith({ type, message }));
+    expect(vi.mocked(showToast)).toHaveBeenCalledTimes(1);
+  });
 
   it('the row requests the PSA ticket of that alert, as its own page does, and says so', async () => {
     render(<AlertsPage />);

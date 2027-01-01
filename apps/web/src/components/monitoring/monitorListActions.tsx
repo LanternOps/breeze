@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState, type ReactNode } from 'react';
+import { useCallback, useEffect, useMemo, useState, type ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
 import { MONITOR_BULK_MAX, type BulkItemsResult, type MonitorBulkCode, type MonitorKind } from '@breeze/shared';
 import { fetchWithAuth } from '../../stores/auth';
@@ -102,7 +102,11 @@ export function useMonitorListActions({ rows, refresh, listKey = '' }: {
 }): {
   actions: ObjectAction<MonitorRow, never>[];
   element: ReactNode;
-  askDisable: (row: MonitorRow, run: () => void) => void;
+  askDisable: (monitor: AskedMonitor, run: () => void) => void;
+  /** The row as a question names it: without a number while it is not known. */
+  askedOf: (row: MonitorRow) => AskedMonitor;
+  /** Reads the list again after monitors were attached; until it answers, no row knows its number. */
+  refreshAttached: () => void;
 } {
   const { t } = useTranslation(['monitoring', 'common']);
   const [pendingDelete, setPendingDelete] = useState<string[] | null>(null);
@@ -112,7 +116,7 @@ export function useMonitorListActions({ rows, refresh, listKey = '' }: {
   const [pendingDisable, setPendingDisable] = useState<AskedDisable | null>(null);
   const [disabling, setDisabling] = useState<AskedDisable | null>(null);
   // The switch of a row that waits for its answer; the row stays the one that was pressed.
-  const [pendingSwitch, setPendingSwitch] = useState<{ row: MonitorRow; run: () => void } | null>(null);
+  const [pendingSwitch, setPendingSwitch] = useState<{ monitor: AskedMonitor; run: () => void } | null>(null);
   // Another filter, search or list: the monitors a question names may not be on screen any more.
   // The monitors whose Attach dialog is open.
   const [attaching, setAttaching] = useState<string[] | null>(null);
@@ -125,6 +129,21 @@ export function useMonitorListActions({ rows, refresh, listKey = '' }: {
   useListSetChange(dropQuestions);
   useEffect(dropQuestions, [listKey]);
   const rowById = useMemo(() => new Map(rows.map((row) => [row.id, row])), [rows]);
+  // Attached since the list was read, so the number in the row is an old one; 'all' when it is not known which.
+  const [outdated, setOutdated] = useState<readonly string[] | 'all'>([]);
+  // Every answer of the list is a new array.
+  useEffect(() => setOutdated([]), [rows]);
+  const askedOf = useCallback(
+    (row: MonitorRow): AskedMonitor => ({
+      name: row.name,
+      attachmentCount: outdated === 'all' || outdated.includes(row.id) ? null : row.attachmentCount,
+    }),
+    [outdated],
+  );
+  const refreshAttached = useCallback(() => {
+    setOutdated('all');
+    refresh();
+  }, [refresh]);
 
   const fallbackFor = (action: BulkAction) =>
     action === 'delete' ? t('monitoring:list.errors.delete') : t('monitoring:list.errors.toggle');
@@ -205,7 +224,10 @@ export function useMonitorListActions({ rows, refresh, listKey = '' }: {
     toggle('enable', t('common:actions.enable'), (ids) => switchBulk('enable', ids)),
     toggle('disable', t('common:actions.disable'), (ids) => {
       // A row that is not in the list any more: what uses it is not known.
-      const monitors = ids.map((id) => rowById.get(id) ?? { name: '', attachmentCount: null });
+      const monitors = ids.map((id) => {
+        const row = rowById.get(id);
+        return row ? askedOf(row) : { name: '', attachmentCount: null };
+      });
       return monitors.some(asksBeforeDisable) ? setPendingDisable({ ids, monitors }) : switchBulk('disable', ids);
     }),
     {
@@ -233,7 +255,10 @@ export function useMonitorListActions({ rows, refresh, listKey = '' }: {
 
   const attachedNote = useAttachedNote();
   // A monitor that is gone from the list has nothing left to say.
-  const deleteNote = attachedNote((pendingDelete ?? []).map((id) => rowById.get(id) ?? { name: '' }));
+  const deleteNote = attachedNote((pendingDelete ?? []).map((id) => {
+    const row = rowById.get(id);
+    return row ? askedOf(row) : { name: '' };
+  }));
 
   const attachRows = (attaching ?? []).flatMap((id) => rowById.get(id) ?? []);
   const element = (
@@ -245,6 +270,7 @@ export function useMonitorListActions({ rows, refresh, listKey = '' }: {
           onClose={() => setAttaching(null)}
           onDeployed={() => {
             setAttaching(unless(attaching!));
+            setOutdated((before) => (before === 'all' ? before : [...before, ...attaching!]));
             refresh();
           }}
         />
@@ -257,7 +283,7 @@ export function useMonitorListActions({ rows, refresh, listKey = '' }: {
         testId="monitors-list"
       />
       <DisableMonitorsQuestion
-        monitors={pendingSwitch && [pendingSwitch.row]}
+        monitors={pendingSwitch && [pendingSwitch.monitor]}
         onClose={() => setPendingSwitch(null)}
         onConfirm={() => {
           setPendingSwitch(null);
@@ -289,5 +315,5 @@ export function useMonitorListActions({ rows, refresh, listKey = '' }: {
     </>
   );
 
-  return { actions, element, askDisable: (row, run) => setPendingSwitch({ row, run }) };
+  return { actions, element, askDisable: (monitor, run) => setPendingSwitch({ monitor, run }), askedOf, refreshAttached };
 }

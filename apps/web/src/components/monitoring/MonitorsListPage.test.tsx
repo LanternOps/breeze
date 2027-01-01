@@ -441,6 +441,53 @@ describe('MonitorsListPage (#5289)', () => {
     expect(fetchMock.mock.calls.filter(([url]) => isList(url))).toHaveLength(1);
   });
 
+  describe('after an attach, until the list was read again', () => {
+    const fresh = { ...rows[0]!, id: 'm-new', name: 'New disk', attachmentCount: 0 };
+    let answer: (r: Response) => void;
+    const attach = async () => {
+      let reads = 0;
+      fetchMock.mockImplementation(async (input: string, init?: RequestInit) => {
+        if (init?.method) return json({ data: {} });
+        if (input.startsWith('/configuration-policies')) return json({ data: [{ id: 'cp1', name: 'Site policy', orgId: 'org-1' }] });
+        if (!isList(input)) return json({ data: [] });
+        reads += 1;
+        return reads === 1 ? json({ data: [fresh, rows[1]] }) : new Promise<Response>((resolve) => { answer = resolve; });
+      });
+      render(<MonitorsListPage />);
+      const row = await screen.findByTestId('monitors-list-table-row-m-new');
+      fireEvent.click(within(row).getByTestId('monitors-list-menu-m-new'));
+      fireEvent.click(await screen.findByRole('menuitem', { name: /Attach to configuration policy/ }));
+      await screen.findByRole('option', { name: /Site policy/ });
+      fireEvent.change(screen.getByTestId('deploy-monitor-existing-select'), { target: { value: 'cp1' } });
+      fireEvent.click(screen.getByTestId('deploy-monitor-submit'));
+      await waitFor(() => expect(reads).toBe(2));
+    };
+    const press = (id: string) => fireEvent.click(within(screen.getByTestId(`monitors-list-table-row-${id}`)).getByTestId(`monitors-list-enabled-${id}`));
+    const writes = () => fetchMock.mock.calls.filter(([, init]) => init?.method === 'PATCH');
+    const unknown = 'It could not be checked how many configuration policies it is attached to';
+
+    it('the switch of that monitor asks, without a number', async () => {
+      await attach();
+      press('m-new');
+      expect(await screen.findByTestId('monitors-list-disable-dialog')).toHaveTextContent(unknown);
+      expect(writes()).toEqual([]);
+    });
+
+    it('names the number once the list has answered', async () => {
+      await attach();
+      await act(async () => answer(json({ data: [{ ...fresh, attachmentCount: 1 }] })));
+      press('m-new');
+      expect(await screen.findByTestId('monitors-list-disable-dialog')).toHaveTextContent('It is attached to 1 configuration policy');
+    });
+
+    it('another monitor without a policy is still switched off at once', async () => {
+      await attach();
+      press('m-partner');
+      await waitFor(() => expect(writes()).toHaveLength(1));
+      expect(screen.queryByTestId('monitors-list-disable-dialog')).toBeNull();
+    });
+  });
+
   it('offers no selection and no delete to a viewer without alerts:write', async () => {
     auth.permissions = [{ resource: 'alerts', action: 'read' }];
     render(<MonitorsListPage />);
