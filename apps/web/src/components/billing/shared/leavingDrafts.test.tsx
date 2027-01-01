@@ -370,6 +370,77 @@ describe('the other editors of a draft quote', () => {
   });
 });
 
+describe('a choice that the server refused', () => {
+  it('"No cost" on a line without a cost: marked, asked about, and sent again when the field is left', async () => {
+    const detail = draftQuote();
+    const page = await openDraft('quote', fetchMock, { answer: 'refused', detail: { ...detail, lines: [{ ...detail.lines[0], unitCost: null }] } });
+    expect(closeTab()).toBe(false);
+    fireEvent.click(screen.getByTestId('quote-line-nocost-l-1'));
+    await settle();
+    expect(field('quote-line-cost-l-1')).toHaveAccessibleDescription(/unsaved/i);
+    expect(closeTab()).toBe(true);
+    page.server.answer = 'ok';
+    await leave('quote-line-cost-l-1');
+    expect(page.sent()).toHaveLength(2);
+    expect(page.sent()[1]).toContain('"unitCost":0');
+    expect(closeTab()).toBe(false);
+  });
+
+  it.each([
+    ['the cover page switched off', 'quote-cover-page-enabled'],
+    ['the contents list switched on', 'quote-contents-enabled'],
+  ])('%s: marked and asked about, until it is saved', async (_name, testId) => {
+    const page = await openDraft('quote', fetchMock, { answer: 'waits' });
+    fireEvent.click(screen.getByTestId(testId));
+    expect(closeTab()).toBe(false);
+    expect(screen.queryByTestId('quote-cover-page-unsaved')).toBeNull();
+    await page.answer('refused');
+    expect(screen.getByTestId('quote-cover-page-unsaved')).toBeInTheDocument();
+    expect(closeTab()).toBe(true);
+    fireEvent.click(screen.getByTestId(testId));
+    await page.answer('ok');
+    expect(screen.queryByTestId('quote-cover-page-unsaved')).toBeNull();
+    expect(closeTab()).toBe(false);
+  });
+
+  it('a refused deposit percent stays in its field, and the totals keep the deposit that is stored', async () => {
+    await openDraft('quote', fetchMock, { answer: 'refused' });
+    const due = () => screen.getByTestId('deposit-due-figure').textContent;
+    expect(due()).toContain('30.00');
+    type('deposit-percent-input', '50');
+    expect(due()).toContain('50.00');
+    await leave('deposit-percent-input');
+    expect(field('deposit-percent-input')).toHaveValue(50);
+    expect(due()).toContain('30.00');
+  });
+
+  it('a deposit percent that is sent again through the kind of deposit is not unsaved meanwhile', async () => {
+    const page = await openDraft('quote', fetchMock, { answer: 'refused', detail: draftQuote({ depositType: 'none', depositPercent: null }) });
+    fireEvent.change(screen.getByTestId('quote-deposit-type'), { target: { value: 'percent' } });
+    type('deposit-percent-input', '50');
+    await leave('deposit-percent-input');
+    expect(closeTab()).toBe(true);
+    page.server.answer = 'waits';
+    fireEvent.change(screen.getByTestId('quote-deposit-type'), { target: { value: 'none' } });
+    await page.answer('ok');
+    fireEvent.change(screen.getByTestId('quote-deposit-type'), { target: { value: 'percent' } });
+    expect(closeTab()).toBe(false);
+  });
+
+  it('the allowance of a line that could not be removed is asked about', async () => {
+    const detail = draftQuote();
+    await openDraft('quote', fetchMock, {
+      answer: 'refused',
+      detail: { ...detail, lines: [{ ...detail.lines[0], recurrence: 'monthly', contractLineType: 'per_device_role', deviceRoles: ['server'], includedQuantity: '25.00', overageMode: 'flag', overageUnitPrice: null }] },
+    });
+    const box = () => within(screen.getByTestId('quote-line-device-set-allowance-l-1')).getByRole('checkbox');
+    fireEvent.click(box());
+    await settle();
+    expect(box()).not.toBeChecked();
+    expect(closeTab()).toBe(true);
+  });
+});
+
 describe('a quote that leaves the page as something else than a draft', () => {
   const halfTyped = async () => {
     const page = await openDraft('quote', fetchMock);

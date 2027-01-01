@@ -56,7 +56,7 @@ export async function openDraft(kind: 'quote' | 'invoice', fetchMock: Mock, opti
   useAuthStore.setState({ user: { id: 'u1', permissions: [{ resource: '*', action: '*' }] } as never, preferencesUnread: false });
   const path = kind === 'quote' ? '/quotes/q-1' : '/invoices/inv-1';
   // Opened from the list: one step back is another page.
-  window.history.replaceState(null, '', kind === 'quote' ? '/billing/quotes' : '/billing/invoices');
+  window.history.replaceState(window.history.state, '', kind === 'quote' ? '/billing/quotes' : '/billing/invoices');
   window.history.pushState(null, '', `/billing${path}`);
   fetchMock.mockImplementation((url: string, init?: RequestInit) => {
     if (init?.method && init.method !== 'GET') {

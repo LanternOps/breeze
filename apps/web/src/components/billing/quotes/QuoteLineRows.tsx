@@ -290,8 +290,9 @@ function DeviceSetEditorSummary({ line, quoteId, editable, onEdit }: {
   const [overagePrice, setOveragePrice] = useState(line.overageUnitPrice ?? '');
   const { hold, release, isHeld } = useHeldEdits();
   const storedIncluded = line.includedQuantity == null ? '' : String(Number(line.includedQuantity));
-  useUnsavedForm(editable && allowanceOn && isHeld('allowance')
-    && (included !== storedIncluded || (mode === 'bill' && overagePrice !== (line.overageUnitPrice ?? ''))));
+  const allowanceDirty = allowanceOn !== (line.includedQuantity != null)
+    || (allowanceOn && (included !== storedIncluded || (mode === 'bill' && overagePrice !== (line.overageUnitPrice ?? ''))));
+  useUnsavedForm(editable && isHeld('allowance') && allowanceDirty);
   const saveAllowance = async (body: LineUpdate) => {
     release('allowance');
     if (await onEdit?.(body, 'allowance') === false) hold('allowance');
@@ -905,7 +906,9 @@ export function EditableLineRow({
   const { hold, release, isHeld } = useHeldEdits();
   const editTyped = async (body: LineUpdate, field: string, typed: string[] = [field]) => {
     typed.forEach(release);
-    if (!(await edit(body, field))) typed.forEach(hold);
+    const ok = await edit(body, field);
+    if (!ok) typed.forEach(hold);
+    return ok;
   };
 
   // Per-line product image: resolve an imageId from an uploaded file OR a pasted
@@ -1015,7 +1018,10 @@ export function EditableLineRow({
   const netCents = cost.trim() === ''
     ? null
     : toCents(computeLineTotal(effQty, effPrice, currency)) - toCents(computeLineTotal(effQty, cost, currency));
-  const costDirty = cost.trim() === '' ? line.unitCost !== null : Number(cost) !== Number(line.unitCost);
+  // A refused "No cost" over an unknown cost: both are 0 as numbers, and only this tells them apart.
+  const [noCostRefused, setNoCostRefused] = useState(false);
+  const costDirty = cost.trim() === '' ? line.unitCost !== null
+    : Number(cost) !== Number(line.unitCost) || (noCostRefused && line.unitCost === null);
   // Independent of `costDirty` (unsaved-vs-persisted): true whenever the FIELD
   // is currently empty, saved or not — drives the warning treatment (Task 2)
   // that flags a genuinely missing cost, as opposed to an in-flight edit.
@@ -1155,7 +1161,7 @@ export function EditableLineRow({
       return;
     }
     setFieldError('cost', null);
-    if (n !== Number(line.unitCost)) void editTyped({ unitCost: n }, 'cost');
+    if (costDirty) void editTyped({ unitCost: n }, 'cost').then((ok) => { if (ok) setNoCostRefused(false); });
   };
   // "No cost" (Task B1): an explicit shortcut for labor/service lines that
   // genuinely have no cost basis — sets unitCost to a literal 0 through the
@@ -1168,7 +1174,7 @@ export function EditableLineRow({
     setFieldError('cost', null);
     if (checked) {
       setCost('0');
-      if (line.unitCost === null || Number(line.unitCost) !== 0) void editTyped({ unitCost: 0 }, 'cost');
+      if (line.unitCost === null || Number(line.unitCost) !== 0) void editTyped({ unitCost: 0 }, 'cost').then((ok) => setNoCostRefused(!ok));
     } else {
       setCost('');
       if (line.unitCost !== null) void editTyped({ unitCost: null }, 'cost');

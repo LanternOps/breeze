@@ -693,12 +693,13 @@ export default function QuoteEditor({ detail, onChanged, onPendingEditsChange, o
       const { pct, error } = parseDepositPercent(depositPercentDraft);
       setDepositPctError(error);
       if (pct != null) {
+        release('deposit-percent');
         void saveDeposit({ depositType: 'percent', depositPercent: pct }).then((ok) => { if (!ok) revertDepositMirrors(); });
       }
     } else {
       void saveDeposit({ depositType: next }).then((ok) => { if (!ok) revertDepositMirrors(); });
     }
-  }, [depositPercentDraft, parseDepositPercent, saveDeposit, revertDepositMirrors]);
+  }, [depositPercentDraft, parseDepositPercent, saveDeposit, release, revertDepositMirrors]);
 
   const onDepositPercentBlur = useCallback(() => {
     if (depositType !== 'percent') return;
@@ -897,14 +898,19 @@ export default function QuoteEditor({ detail, onChanged, onPendingEditsChange, o
     }),
     [lines, lineDrafts],
   );
+  const depositRefused = depositPercentUnsaved && failedKeys.has('deposit');
   const depositConfig = useMemo<QuoteDepositConfig>(
     // A blank percent draft normalizes to NaN, which computeQuoteTotals treats
     // as "no deposit" — the live rail simply shows no deposit row mid-edit.
     // An OUT-OF-RANGE draft (kept in the field with its inline error) is fed
     // through as blank too, so the rail never computes a deposit from a value
     // that can't be saved (e.g. 150% showing 1.5× the due figure).
-    () => toQuoteDepositConfig(depositType, parseDepositPercent(depositPercentDraft).pct != null ? depositPercentDraft.trim() : ''),
-    [depositType, depositPercentDraft, parseDepositPercent],
+    // A REFUSED percent stays in its field, marked as unsaved; the customer would get the
+    // stored deposit, so that is the one the totals show.
+    () => (depositRefused
+      ? toQuoteDepositConfig(quote.depositType ?? 'none', quote.depositPercent ?? '')
+      : toQuoteDepositConfig(depositType, parseDepositPercent(depositPercentDraft).pct != null ? depositPercentDraft.trim() : '')),
+    [depositRefused, quote.depositType, quote.depositPercent, depositType, depositPercentDraft, parseDepositPercent],
   );
   const liveDepositTotals = useMemo(
     () => computeQuoteTotals(mergedLines, effectiveRate, depositConfig, quote.currencyCode),
@@ -1335,6 +1341,11 @@ export default function QuoteEditor({ detail, onChanged, onPendingEditsChange, o
   const coverUnsaved = (key: 'title' | 'preparedForName') => isHeld('cover') && (cover[key]?.trim() ?? '') !== (quote.coverPage?.[key]?.trim() ?? '');
   const coverTitleUnsaved = coverUnsaved('title');
   const coverForUnsaved = coverUnsaved('preparedForName');
+  // A refused switch or picture: shown as chosen, and the quote still has the other one.
+  const stored = coverFromQuote(quote.coverPage);
+  const coverChoiceUnsaved = isHeld('cover') && !isPending('cover-page') && (
+    cover.enabled !== stored.enabled || cover.showPreparedBy !== stored.showPreparedBy
+    || cover.showContents !== stored.showContents || (cover.coverImageId ?? null) !== (stored.coverImageId ?? null));
 
   // What the page would lose if it were left now (the header's title, each section and
   // each line say it for themselves). A field whose save is on its way is not lost, and
@@ -1343,7 +1354,7 @@ export default function QuoteEditor({ detail, onChanged, onPendingEditsChange, o
   useUnsavedForm(
     typed('terms', termsDirty, terms, quote.termsAndConditions ?? '') || typed('footer', footerDirty, footer, quote.terms ?? '')
     || typed('expiry', expiryDirty, expiry, (quote.expiryDate ?? '').slice(0, 10)) || typed('intro', introDirty, introNotes, quote.introNotes ?? '')
-    || (cover.enabled && (coverTitleUnsaved || coverForUnsaved)) || depositPercentUnsaved,
+    || coverTitleUnsaved || coverForUnsaved || coverChoiceUnsaved || depositPercentUnsaved,
   );
   // A new section counts from its first typed character or chosen picture, whichever kind
   // is shown: the other kinds keep what was typed. A kind, a place or a style alone does not.
@@ -2657,6 +2668,7 @@ export default function QuoteEditor({ detail, onChanged, onPendingEditsChange, o
             {t('quotes.editor.coverPage.enable')}
           </label>
         )}
+        {canWrite && <UnsavedBadge show={coverChoiceUnsaved} testId="quote-cover-page-unsaved" />}
         {canWrite && (
           <label className="inline-flex cursor-pointer items-center gap-1.5 text-xs text-muted-foreground" data-testid="quote-contents">
             <input
