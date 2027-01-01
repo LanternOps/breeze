@@ -37,7 +37,9 @@ function server(read: (url: string) => Response | Promise<Response>, write: () =
   fetchMock.mockImplementation(async (url: string, init?: RequestInit) => (init?.method === 'POST' ? write() : read(String(url))));
 }
 const writes = () => fetchMock.mock.calls.filter(([, init]) => init?.method === 'POST');
-const press = async (text: string, name: string) => fireEvent.click(adminRowAction(await adminRow(text), name)!);
+const press = async (text: string, name: string): Promise<void> => {
+  fireEvent.click(adminRowAction(await adminRow(text), name)!);
+};
 
 beforeEach(() => {
   fetchMock.mockReset();
