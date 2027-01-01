@@ -157,18 +157,33 @@ export default function ConfigurationPoliciesPage() {
     [],
   );
 
+  // The counts are read for their own question, which another page or another order
+  // does not change. Null: none were asked for, or one of them failed.
+  const countSeqRef = useRef(0);
+  const countedRef = useRef<string | null>(null);
+  const readCounts = useCallback(() => {
+    const seq = ++countSeqRef.current;
+    countedRef.current = [totalCountQuery, activeCountQuery, inactiveCountQuery].join("|");
+    const read = (query: string, set: (count: number | null | undefined) => void) => {
+      set(undefined);
+      void readCount(query).then((count) => {
+        if (seq !== countSeqRef.current) return;
+        set(count);
+        if (count === null) countedRef.current = null;
+      });
+    };
+    if (totalCountQuery) read(totalCountQuery, setAllStatusCount);
+    else setAllStatusCount(undefined);
+    read(activeCountQuery, setActiveCount);
+    read(inactiveCountQuery, setInactiveCount);
+  }, [totalCountQuery, activeCountQuery, inactiveCountQuery, readCount]);
+
   const fetchPolicies = useCallback(async () => {
     const seq = ++seqRef.current;
     const isNewest = () => seq === seqRef.current;
     setLoading(true);
     setError(null);
     setOrgFilterForbidden(false);
-    setActiveCount(undefined);
-    setInactiveCount(undefined);
-    setAllStatusCount(undefined);
-    if (totalCountQuery) void readCount(totalCountQuery).then((n) => isNewest() && setAllStatusCount(n));
-    void readCount(activeCountQuery).then((n) => isNewest() && setActiveCount(n));
-    void readCount(inactiveCountQuery).then((n) => isNewest() && setInactiveCount(n));
     try {
       const response = await fetchWithAuth(`/configuration-policies?${listQuery}`, { skipOrgIdInjection: true });
       if (!isNewest()) return;
@@ -222,14 +237,20 @@ export default function ConfigurationPoliciesPage() {
         setLoading(false);
       }
     }
-  }, [listQuery, totalCountQuery, activeCountQuery, inactiveCountQuery, readCount, updateState]);
+  }, [listQuery, updateState]);
+  const readAll = useCallback(() => {
+    readCounts();
+    return fetchPolicies();
+  }, [readCounts, fetchPolicies]);
   useEffect(() => {
-    if (hydrated) void fetchPolicies();
-  }, [hydrated, fetchPolicies]);
+    if (!hydrated) return;
+    if (countedRef.current !== [totalCountQuery, activeCountQuery, inactiveCountQuery].join("|")) readCounts();
+    void fetchPolicies();
+  }, [hydrated, fetchPolicies, readCounts, totalCountQuery, activeCountQuery, inactiveCountQuery]);
   // For what ends later than it began (a status change, a delete): the filters
   // of now, not those of the moment it was clicked.
-  const fetchRef = useRef(fetchPolicies);
-  fetchRef.current = fetchPolicies;
+  const fetchRef = useRef(readAll);
+  fetchRef.current = readAll;
   const rereadList = useCallback(() => fetchRef.current(), []);
 
   // Whether this person may change a row, and why not: what the list says of it, or
@@ -274,7 +295,7 @@ export default function ConfigurationPoliciesPage() {
       id: "total",
       status: "all" as const,
       label: i18n.t("policies:configurationPolicies.configurationPoliciesPage.totalPolicies"),
-      count: orgFilterForbidden ? "\u2014" : formatCount(totalCountQuery ? allStatusCount : loading || outdated ? undefined : totalUnknown ? null : total),
+      count: orgFilterForbidden ? "\u2014" : formatCount(totalCountQuery ? allStatusCount : (loading || outdated) && !reordering ? undefined : totalUnknown ? null : total),
     },
     { id: "active", status: "active" as const, label: i18n.t("common:states.active"), count: formatCount(activeCount) },
     { id: "inactive", status: "inactive" as const, label: i18n.t("common:states.inactive"), count: formatCount(inactiveCount) },
@@ -345,7 +366,7 @@ export default function ConfigurationPoliciesPage() {
       <ConfigPolicyList
         policies={policies}
         total={total}
-        page={state.page}
+        page={reordering ? Number(new URLSearchParams(answeredQuery).get("page")) : state.page}
         pageSize={state.pageSize}
         filters={{
           search: state.search,
@@ -378,7 +399,7 @@ export default function ConfigurationPoliciesPage() {
           ) : error ? (
             <LoadErrorState
               error={error}
-              onRetry={() => void fetchPolicies()}
+              onRetry={() => void readAll()}
               title={i18n.t(
                 "policies:configurationPolicies.configurationPoliciesPage.failedToFetchConfigurationPolicies",
               )}

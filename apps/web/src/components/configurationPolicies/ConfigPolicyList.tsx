@@ -488,15 +488,17 @@ export default function ConfigPolicyList({
         offset={(safePage - 1) * pageSize}
         renderRowActions={rowActions}
         cards={
-          <ListCards
-            columns={columns}
-            rows={policies}
-            getRowId={rowId}
-            sort={sort}
-            onSortChange={chooseSort}
-            renderRowActions={rowActions}
-            testId="config-policies-cards"
-          />
+          <div aria-busy={reordering || undefined} className={reordering ? "opacity-60" : undefined}>
+            <ListCards
+              columns={columns}
+              rows={policies}
+              getRowId={rowId}
+              sort={sort}
+              onSortChange={chooseSort}
+              renderRowActions={rowActions}
+              testId="config-policies-cards"
+            />
+          </div>
         }
         variant="flat"
         testId="config-policies-table"
@@ -515,7 +517,7 @@ export default function ConfigPolicyList({
             onPageChange={(next) => onPageChange?.(next)}
             onPageSizeChange={(size) => onPageSizeChange?.(size as PolicyListPageSize)}
             pageSizes={LIST_PAGE_SIZE_CHOICES}
-            busy={turningPage || undefined}
+            busy={turningPage || reordering || undefined}
             testId="config-policy-pager"
           />
         </div>

@@ -901,6 +901,68 @@ describe('ConfigurationPoliciesPage order and feature filter', () => {
     expect(screen.getByTestId('config-policies-table')).not.toHaveAttribute('aria-busy');
   });
 
+  it('until the new order is there, the numbers are those of the rows on screen, and nobody turns the page', async () => {
+    const user = userEvent.setup();
+    window.location.hash = '#page=3';
+    let answer: (r: RouteResult) => void = () => {};
+    routeFetch((q) => (q.has('sort') ? new Promise<RouteResult>((resolve) => { answer = resolve; }) : page(rows(5, 'Last'), 55, Number(q.get('page')))));
+    render(<ConfigurationPoliciesPage />);
+    await inTable.findByText('Last 1');
+    const range = screen.getByTestId('config-policy-range-summary').textContent;
+    expect(range).toContain('51 55 55');
+    await user.click(sortBy('name'));
+    expect(screen.getByTestId('config-policy-range-summary').textContent).toBe(range);
+    expect(screen.getByTestId('config-policies-cards').closest('[aria-busy="true"]')).not.toBeNull();
+    await user.click(screen.getByTestId('config-policy-pager-prev'));
+    expect(parseListHash(window.location.hash).page).toBe(1);
+    answer(page(rows(25, 'Sorted'), 55));
+    await inTable.findByText('Sorted 1');
+    expect(screen.getByTestId('config-policy-range-summary')).toHaveTextContent('1 25 55');
+    expect(screen.getByTestId('config-policies-cards').closest('[aria-busy="true"]')).toBeNull();
+  });
+
+  it('another order does not count the policies again; another filter does', async () => {
+    const user = userEvent.setup();
+    routeFetch((q) => page(rows(2), q.get('status') === 'active' ? 7 : 9));
+    render(<ConfigurationPoliciesPage />);
+    await waitFor(() => expect(screen.getByTestId('config-policies-active-count')).toHaveTextContent('7'));
+    const counted = countCalls().length;
+    await user.click(sortBy('name'));
+    expect(screen.getByTestId('config-policies-active-count')).toHaveTextContent('7');
+    expect(screen.getByTestId('config-policies-total-count')).toHaveTextContent('9');
+    await waitFor(() => expect(mainCalls().at(-1)!.has('sort')).toBe(true));
+    expect(countCalls()).toHaveLength(counted);
+    await user.selectOptions(screen.getByTestId('config-policy-feature-filter'), 'patch');
+    await waitFor(() => expect(countCalls()).toHaveLength(counted + 2));
+  });
+
+  it('a count that arrives after the order changed is still shown', async () => {
+    const user = userEvent.setup();
+    const counts: (() => void)[] = [];
+    routeFetch((q) => (q.get('limit') === '1' ? new Promise<RouteResult>((resolve) => { counts.push(() => resolve(page([], 4))); }) : page(rows(2), 2)));
+    render(<ConfigurationPoliciesPage />);
+    await inTable.findAllByTestId(ROW);
+    await user.click(sortBy('name'));
+    await waitFor(() => expect(mainCalls().at(-1)!.has('sort')).toBe(true));
+    counts.forEach((send) => send());
+    await waitFor(() => expect(screen.getByTestId('config-policies-active-count')).toHaveTextContent('4'));
+  });
+
+  it('an order that cannot be read says so in place of the old rows, and Retry asks for it again', async () => {
+    const user = userEvent.setup();
+    let fail = true;
+    routeFetch((q) => (q.has('sort') && fail ? { status: 500, body: {} } : page(rows(2, q.has('sort') ? 'Sorted' : 'Before'), 2)));
+    render(<ConfigurationPoliciesPage />);
+    await inTable.findByText('Before 1');
+    await user.click(sortBy('name'));
+    const failed = await screen.findByTestId('config-policies-failed');
+    expect(screen.queryByText('Before 1')).toBeNull();
+    fail = false;
+    await user.click(within(failed).getByRole('button'));
+    expect(await inTable.findByText('Sorted 1')).toBeInTheDocument();
+    expect(sortOf(mainCalls().at(-1)!)).toEqual(['name', 'asc']);
+  });
+
   it('a late answer of the former order does not replace the newer one', async () => {
     const user = userEvent.setup();
     const answers: Record<string, (r: RouteResult) => void> = {};
@@ -1023,6 +1085,22 @@ describe('ConfigurationPoliciesPage reads from the list who may change a policy'
     expect(document.querySelectorAll('a[href="/configuration-policies/new"]')).toHaveLength(0);
     expect(screen.queryByTestId('config-policy-edit-button')).toBeNull();
     expect(detailReads()).toEqual([]);
+  });
+
+  it('remembers the limit on a page that holds only policies of the MSP, and forgets it when the list says so', async () => {
+    const user = userEvent.setup();
+    let limited = true;
+    const ofOwn = () => ({ ...own, access: limited ? { canEdit: false, reason: 'site_restricted' } : { canEdit: true, reason: null } });
+    routeFetch((q) => page(q.get('status') === 'archived' ? [msp] : [msp, ofOwn()], 2));
+    render(<ConfigurationPoliciesPage />);
+    await screen.findByTestId('config-policies-site-limited');
+    await user.selectOptions(screen.getByTestId('config-policy-status-filter'), 'archived');
+    await waitFor(() => expect(inTable.getAllByTestId(ROW)).toHaveLength(1));
+    expect(screen.getByTestId('config-policies-site-limited')).toBeInTheDocument();
+    limited = false;
+    await user.selectOptions(screen.getByTestId('config-policy-status-filter'), 'all');
+    expect(await inTable.findByTestId('config-policy-edit-button')).toBeInTheDocument();
+    expect(screen.queryByTestId('config-policies-site-limited')).toBeNull();
   });
 
   it('asks for no policy either when the list says that there is no such limit', async () => {

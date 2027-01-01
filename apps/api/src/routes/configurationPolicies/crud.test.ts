@@ -381,6 +381,21 @@ describe('configurationPolicies CRUD routes', () => {
         { canEdit: false, reason: 'msp_managed_org_user' },
       ]);
     });
+
+    it('says for a person who is limited to some sites that the limit is the reason', async () => {
+      const limited = new Hono();
+      limited.use('*', async (c: any, next: any) => {
+        c.set('auth', makeAuth({ allowedSiteIds: ['site-1'] }));
+        await next();
+      });
+      limited.route('/', crudRoutes);
+      listConfigPoliciesMock.mockResolvedValue({
+        data: [{ id: POLICY_ID, name: 'Own', orgId: ORG_ID }],
+        pagination: { page: 1, limit: 25, total: 1 },
+      });
+      const json = await (await limited.request('/')).json();
+      expect(json.data[0].access).toEqual({ canEdit: false, reason: 'site_restricted' });
+    });
   });
 
   describe('POST /', () => {
