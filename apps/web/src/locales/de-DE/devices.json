@@ -318,6 +318,8 @@
     "selectOrganization": "Organisation auswählen…",
     "chooseOrganizationFirst": "Wählen Sie die Organisation aus, zu der das Gerät gehört. Danach erscheinen hier ihre Standorte.",
     "organizationsLoadFailed": "Ihre Organisationen konnten nicht geladen werden.",
+    "noOrganizations": "Es gibt keine aktive Organisation, zu der ein Gerät hinzugefügt werden kann.",
+    "openOrganizations": "Organisationen öffnen",
     "trustProbation": "Ihr Konto wird noch überprüft. Installationsprogramme und Installationsbefehle sind deshalb noch nicht verfügbar.",
     "trustRestricted": "Ihr Konto wird derzeit geprüft. Installationsprogramme und Installationsbefehle sind deshalb im Moment nicht verfügbar.",
     "trustSeeNotice": "Schließen Sie dieses Fenster, um die Einzelheiten zu sehen und eine Überprüfung anzufordern.",

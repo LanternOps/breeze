@@ -318,6 +318,8 @@
     "selectOrganization": "Selecione uma organização…",
     "chooseOrganizationFirst": "Escolha a organização à qual o dispositivo pertence. Os sites dela aparecerão aqui em seguida.",
     "organizationsLoadFailed": "Não foi possível carregar suas organizações.",
+    "noOrganizations": "Não há nenhuma organização ativa à qual adicionar um dispositivo.",
+    "openOrganizations": "Abrir Organizações",
     "trustProbation": "Sua conta ainda está sendo verificada, por isso os instaladores e os comandos de instalação ainda não estão disponíveis.",
     "trustRestricted": "Sua conta está em análise, por isso os instaladores e os comandos de instalação não estão disponíveis no momento.",
     "trustSeeNotice": "Feche esta janela para ver os detalhes e solicitar uma análise.",

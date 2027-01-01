@@ -193,6 +193,37 @@ describe('AddDeviceModal with "All organizations" chosen', () => {
     expect(orgSelect().value).toBe('');
   });
 
+  it('without an organization that can take devices it does not ask for a site', () => {
+    setStore({ organizations: [ORG_OFF] });
+    render(<AddDeviceModal isOpen onClose={vi.fn()} />);
+    expect(screen.queryByText(/No sites available/)).toBeNull();
+    expect(screen.getByText(/no active organization/)).toBeInTheDocument();
+    expect(screen.getByRole('link', { name: 'Open Organizations' })).toHaveAttribute('href', '/organizations');
+  });
+
+  it('organizations that could not be read are read again with Retry; a refusal offers none', () => {
+    const fetchOrganizations = vi.fn();
+    setStore({ organizations: [], organizationsLoaded: false, organizationsFailure: 'failed', fetchOrganizations });
+    const view = render(<AddDeviceModal isOpen onClose={vi.fn()} />);
+    expect(screen.getByText(/Couldn't load your organizations/)).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Retry' }));
+    expect(fetchOrganizations).toHaveBeenCalledTimes(1);
+    setStore({ organizations: [], organizationsLoaded: false, organizationsFailure: 'denied', fetchOrganizations });
+    view.rerender(<AddDeviceModal isOpen onClose={vi.fn()} />);
+    expect(screen.getByText(/Couldn't load your organizations/)).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Retry' })).toBeNull();
+  });
+
+  it('the number and expiry of a command wait for the site, so that its defaults overwrite nothing', async () => {
+    render(<AddDeviceModal isOpen onClose={vi.fn()} />);
+    fireEvent.click(screen.getByTestId('tab-cli'));
+    expect(screen.getByTestId('cli-device-count')).toBeDisabled();
+    expect(screen.getByTestId('cli-link-ttl')).toBeDisabled();
+    pickOrg('org-a');
+    await waitFor(() => expect(screen.getByTestId('cli-device-count')).toBeEnabled());
+    expect(screen.getByTestId('cli-link-ttl')).toBeEnabled();
+  });
+
   it('with one organization nothing is asked', async () => {
     setStore({ organizations: [ORG_A, ORG_OFF] });
     render(<AddDeviceModal isOpen onClose={vi.fn()} />);
@@ -304,6 +335,24 @@ describe('AddDeviceModal when a device arrives', () => {
     const hint = within(region()).getByTestId('add-device-nothing-yet');
     expect(hint).toHaveTextContent(/^Nothing yet\?/);
     expect(within(hint).getByRole('link')).toHaveAttribute('href', expect.stringMatching(/\/agents\/installation\/#verifying-installation$/));
+  });
+
+  it('a second download waits anew', async () => {
+    vi.useFakeTimers();
+    setStore(atOrgA);
+    routeFetch((url) => (url.includes('/installer/windows')
+      ? ({ ok: true, status: 200, headers: new Headers(), blob: async () => new Blob(['x']) } as unknown as Response)
+      : undefined));
+    global.URL.createObjectURL = vi.fn(() => 'blob:x');
+    render(<AddDeviceModal isOpen onClose={vi.fn()} liveEvents={liveSource().source} />);
+    fireEvent.click(screen.getAllByRole('button', { name: /Download Installer/ }).at(-1)!);
+    await wait(0);
+    await wait(5 * 60_000);
+    expect(screen.getByTestId('add-device-nothing-yet')).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: /Downloaded/ }));
+    await wait(0);
+    expect(screen.getByRole('button', { name: /Downloaded/ })).toBeInTheDocument();
+    expect(screen.queryByTestId('add-device-nothing-yet')).toBeNull();
   });
 
   it('a device that arrived takes the hint away and prevents it', async () => {

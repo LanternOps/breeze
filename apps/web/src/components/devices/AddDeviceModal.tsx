@@ -801,13 +801,25 @@ export default function AddDeviceModal({
         {target.organizationsFailed
           ? t("addDeviceModal.organizationsLoadFailed")
           : t("addDeviceModal.sitesLoadFailed")}{" "}
-        <button
-          type="button"
-          onClick={target.retry}
-          className="font-medium underline hover:no-underline"
+        {target.retry && (
+          <button
+            type="button"
+            onClick={target.retry}
+            className="font-medium underline hover:no-underline"
+          >
+            {t("addDeviceModal.retrySites")}
+          </button>
+        )}
+      </div>
+    ) : target.noOrganizations ? (
+      <div className="rounded-md border p-4 text-sm text-muted-foreground">
+        {t("addDeviceModal.noOrganizations")}{" "}
+        <a
+          href="/organizations"
+          className="font-medium text-foreground underline hover:no-underline"
         >
-          {t("addDeviceModal.retrySites")}
-        </button>
+          {t("addDeviceModal.openOrganizations")}
+        </a>
       </div>
     ) : orgSites.length === 0 ? (
       <div className="rounded-md border border-amber-500/40 bg-amber-500/10 p-4 text-sm text-amber-700">
@@ -1573,6 +1585,8 @@ export default function AddDeviceModal({
                           min={1}
                           max={1000}
                           value={cliDeviceCount}
+                          // Until the site is known its defaults may still replace the number.
+                          disabled={!selectedSiteId}
                           onChange={(e) =>
                             setCliDeviceCount(
                               Math.min(
@@ -1581,7 +1595,7 @@ export default function AddDeviceModal({
                               ),
                             )
                           }
-                          className="w-24 rounded-md border bg-background px-2 py-1 text-sm"
+                          className="w-24 rounded-md border bg-background px-2 py-1 text-sm disabled:opacity-50"
                         />
                       </div>
                       <div>
@@ -1595,11 +1609,12 @@ export default function AddDeviceModal({
                           id="cli-link-ttl"
                           data-testid="cli-link-ttl"
                           value={cliTtlMinutes}
+                          disabled={!selectedSiteId}
                           onChange={(e) => {
                             const n = Number(e.target.value);
                             if (Number.isFinite(n)) setCliTtlMinutes(n);
                           }}
-                          className="rounded-md border bg-background px-2 py-1 text-sm"
+                          className="rounded-md border bg-background px-2 py-1 text-sm disabled:opacity-50"
                         >
                           {cliTtlOptions.map((minutes) => (
                             <option key={minutes} value={minutes}>

@@ -47,7 +47,7 @@ export interface AddDeviceArrivalsProps {
 export default function AddDeviceArrivals({ liveEvents, orgId, siteId, installing }: AddDeviceArrivalsProps) {
   const { t } = useTranslation('devices');
   const [arrivals, setArrivals] = useState<Arrival[]>([]);
-  const [overdue, setOverdue] = useState('');
+  const [overdue, setOverdue] = useState(false);
 
   useEffect(() => liveEvents?.subscribe((event) => {
     const arrival = arrivalIn(event);
@@ -56,8 +56,9 @@ export default function AddDeviceArrivals({ liveEvents, orgId, siteId, installin
   }), [liveEvents]);
 
   useEffect(() => {
+    setOverdue(false);
     if (!installing) return;
-    const timer = setTimeout(() => setOverdue(installing), NOTHING_YET_AFTER_MS);
+    const timer = setTimeout(() => setOverdue(true), NOTHING_YET_AFTER_MS);
     return () => clearTimeout(timer);
   }, [installing]);
 
@@ -83,7 +84,7 @@ export default function AddDeviceArrivals({ liveEvents, orgId, siteId, installin
             </li>
           ))}
         </ul>
-      ) : installing !== '' && overdue === installing ? (
+      ) : overdue ? (
         <p className="mt-4 rounded-md border p-3 text-sm text-muted-foreground" data-testid="add-device-nothing-yet">
           {t('addDeviceModal.nothingYet')}{' '}
           <a

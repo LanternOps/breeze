@@ -318,6 +318,8 @@
     "selectOrganization": "Bir organizasyon seçin…",
     "chooseOrganizationFirst": "Cihazın ait olduğu organizasyonu seçin. Ardından siteleri burada görünür.",
     "organizationsLoadFailed": "Organizasyonlarınız yüklenemedi.",
+    "noOrganizations": "Cihaz eklenebilecek etkin bir organizasyon yok.",
+    "openOrganizations": "Organizasyonları aç",
     "trustProbation": "Hesabınız hâlâ doğrulanıyor; bu nedenle yükleyiciler ve kurulum komutları henüz kullanılamıyor.",
     "trustRestricted": "Hesabınız inceleniyor; bu nedenle yükleyiciler ve kurulum komutları şu anda kullanılamıyor.",
     "trustSeeNotice": "Ayrıntıları görmek ve inceleme istemek için bu pencereyi kapatın.",

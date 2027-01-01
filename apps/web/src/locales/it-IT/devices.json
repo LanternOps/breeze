@@ -318,6 +318,8 @@
     "selectOrganization": "Seleziona un'organizzazione…",
     "chooseOrganizationFirst": "Scegli l'organizzazione a cui appartiene il dispositivo. I suoi siti appariranno poi qui.",
     "organizationsLoadFailed": "Impossibile caricare le tue organizzazioni.",
+    "noOrganizations": "Non c'è nessuna organizzazione attiva a cui aggiungere un dispositivo.",
+    "openOrganizations": "Apri Organizzazioni",
     "trustProbation": "Il tuo account è ancora in fase di verifica, quindi i programmi e i comandi di installazione non sono ancora disponibili.",
     "trustRestricted": "Il tuo account è in fase di revisione, quindi i programmi e i comandi di installazione al momento non sono disponibili.",
     "trustSeeNotice": "Chiudi questa finestra per vedere i dettagli e richiedere una revisione.",

@@ -318,6 +318,8 @@
     "selectOrganization": "Select an organization…",
     "chooseOrganizationFirst": "Choose the organization the device belongs to. Its sites then appear here.",
     "organizationsLoadFailed": "Couldn't load your organizations.",
+    "noOrganizations": "There is no active organization to add a device to.",
+    "openOrganizations": "Open Organizations",
     "trustProbation": "Your account is still being verified, so installers and install commands are not available yet.",
     "trustRestricted": "Your account is under review, so installers and install commands are not available right now.",
     "trustSeeNotice": "Close this window to see the details and to request a review.",

@@ -87,6 +87,8 @@ export function useAddDeviceTarget(isOpen: boolean) {
   const sites = useMemo(() => listedSites.filter((site) => site.orgId === orgId), [listedSites, orgId]);
 
   const organizationsFailed = !orgId && !asks && !!store.organizationsFailure;
+  /** Reading again cannot help against a refusal. */
+  const organizationsDenied = organizationsFailed && store.organizationsFailure === 'denied';
   const organizationsPending = !orgId && !asks && !organizationsFailed && store.organizationsLoaded === false;
 
   const retry = useCallback(() => {
@@ -106,7 +108,10 @@ export function useAddDeviceTarget(isOpen: boolean) {
     loading: currentOrgId ? store.isLoading : organizationsPending || (!!ownOrgId && (!own || own.status === 'loading')),
     failed: currentOrgId ? !!store.error : own?.status === 'failed',
     organizationsFailed,
-    retry,
+    /** Read, and none of them can take a device. */
+    noOrganizations: !orgId && !asks && !organizationsFailed && !organizationsPending,
+    /** Absent when reading again cannot help. */
+    retry: organizationsDenied ? undefined : retry,
     enrollmentDefaults: currentOrgId ? store.enrollmentDefaults : (own?.enrollmentDefaults ?? null),
     /** The organization a request must name, or undefined when the header's is sent anyway. */
     orgIdOverride: currentOrgId ? undefined : (ownOrgId ?? undefined),
