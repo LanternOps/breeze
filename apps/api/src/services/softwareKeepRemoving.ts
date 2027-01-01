@@ -88,7 +88,7 @@ export type KeepRemovingOutcome =
     result: KeepRemovingResult;
     extras: Record<string, unknown>;
     /** Only with `deferFinish`; to be called once, in the same transaction, which a KeepRemovingHeldError has to undo. Takes the devices the caller already restarted; answers all of them. */
-    finish?: (alreadyRestarted: number) => Promise<number>;
+    finish?: (alreadyRestarted: number) => Promise<{ devicesRestarted: number; warning?: string }>;
   }
   | { ok: false; status: 400 | 403 | 409 | 500 | 503; body: Record<string, unknown> };
 
