@@ -57,7 +57,7 @@ import { partnerTrustMode } from '../config/partnerTrustMode';
 import { buildPathModeTicketUrl, buildTunnelEnterUrl, getTunnelOriginConfig } from '../config/tunnelOrigin';
 import { isTunnelOriginEnabledForOrg } from '../services/tunnelOriginOptIn';
 import { authorizeRemoteSessionContinuation } from '../services/remoteWsAuthorization';
-import { teardownDisconnectedSessions } from '../services/remoteSessionTeardown';
+import { ACTIVE_REMOTE_SESSION_STATUSES, teardownDisconnectedSessions } from '../services/remoteSessionTeardown';
 import {
   runTerminalWrite,
   terminalIntentSet,
@@ -1226,10 +1226,11 @@ tunnelRoutes.delete(
       });
     }
 
+    // A tunnel that has already ended keeps its end: the session history shows it (#15024).
     await db
       .update(tunnelSessions)
       .set({ status: 'disconnected', endedAt: new Date(), endReason: 'operator_ended' })
-      .where(eq(tunnelSessions.id, id));
+      .where(and(eq(tunnelSessions.id, id), inArray(tunnelSessions.status, [...ACTIVE_REMOTE_SESSION_STATUSES])));
     // Only once the row is ended for good: a rolled-back close keeps the
     // tunnel open, and its relay state with it.
     runAfterDbContextCommit('tunnels.close.releaseRelayState', () => releaseTunnelRelayState(id));

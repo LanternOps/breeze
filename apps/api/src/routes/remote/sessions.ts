@@ -76,7 +76,7 @@ import {
 } from '../../services/remoteRevocationLease';
 import { trustDenyBody } from '../../services/partnerTrust';
 import { canAccessSite, PERMISSIONS, type UserPermissions } from '../../services/permissions';
-import { remoteSessionStaleCondition } from '../../services/remoteSessionStaleness';
+import { remoteSessionStaleCondition, REMOTE_SESSION_ACTIVE_MAX_AGE_MS } from '../../services/remoteSessionStaleness';
 import {
   runTerminalWrite,
   terminalIntentSet,
@@ -570,8 +570,10 @@ const sessionHistoryQuerySchema = sessionHistorySchema.extend({
   search: z.string().trim().max(200).optional(),
 });
 
-/** The VNC part of a desktop session; `endedAtMs` is null while it is open. */
-type VncPart = { seconds: number | null; endedAtMs: number | null; endReason: string | null };
+/** The VNC part of a desktop session. Without `endedAtMs` it is open, or its end was never recorded. */
+type VncPart = {
+  open: boolean; seconds: number | null; endedAtMs: number | null; endReason: string | null; errorMessage: string | null;
+};
 
 // GET /remote/sessions/history - Session history with duration stats.
 // `stats` and `pagination.total` cover every session that matches, not the page.
@@ -683,11 +685,16 @@ sessionRoutes.get(
     const vncParts = sql`FROM ${tunnelSessions}
       WHERE ${tunnelSessions.remoteSessionId} = ${remoteSessions.id}
         AND ${tunnelSessions.type} = 'vnc' AND ${tunnelSessions.startedAt} IS NOT NULL`;
-    const wholeDuration = sql`COALESCE((
-      SELECT CASE WHEN bool_and(${tunnelSessions.endedAt} IS NOT NULL) THEN GREATEST(0, round(extract(epoch FROM
+    const allEnded = sql`bool_and(${tunnelSessions.endedAt} IS NOT NULL)`;
+    // Nothing ends the row of a tunnel whose API process and device both went away, so
+    // one this old counts as ended, at an unknown time, as in deviceActiveSessions.ts.
+    const recent = gte(tunnelSessions.createdAt, new Date(Date.now() - REMOTE_SESSION_ACTIVE_MAX_AGE_MS));
+    // No duration while the end is open or unknown: the WebRTC part alone is not it.
+    const wholeDuration = sql`(
+      SELECT CASE WHEN count(*) = 0 THEN ${remoteSessions.durationSeconds} WHEN ${allEnded} THEN GREATEST(0, round(extract(epoch FROM
         max(${tunnelSessions.endedAt}) - LEAST(${remoteSessions.startedAt}, min(${tunnelSessions.startedAt}))
       )))::int END ${vncParts}
-    ), ${remoteSessions.durationSeconds})`;
+    )`;
 
     // Get total count and stats
     const countResult = await db
@@ -723,10 +730,12 @@ sessionRoutes.get(
         durationSeconds: sql<number | null>`${wholeDuration}`,
         vnc: sql<VncPart | null>`(
           SELECT json_build_object(
-            'seconds', GREATEST(0, round(sum(extract(epoch FROM ${tunnelSessions.endedAt} - ${tunnelSessions.startedAt}))))::int,
-            'endedAtMs', CASE WHEN bool_and(${tunnelSessions.endedAt} IS NOT NULL)
-              THEN round(extract(epoch FROM max(${tunnelSessions.endedAt})) * 1000) END,
-            'endReason', (array_agg(${tunnelSessions.endReason} ORDER BY ${tunnelSessions.startedAt} DESC))[1]
+            'open', bool_or(${tunnelSessions.endedAt} IS NULL AND ${recent}),
+            'seconds', CASE WHEN ${allEnded}
+              THEN GREATEST(0, round(sum(extract(epoch FROM ${tunnelSessions.endedAt} - ${tunnelSessions.startedAt}))))::int END,
+            'endedAtMs', CASE WHEN ${allEnded} THEN round(extract(epoch FROM max(${tunnelSessions.endedAt})) * 1000) END,
+            'endReason', (array_agg(${tunnelSessions.endReason} ORDER BY ${tunnelSessions.startedAt} DESC))[1],
+            'errorMessage', (array_agg(${tunnelSessions.errorMessage} ORDER BY ${tunnelSessions.startedAt} DESC))[1]
           ) ${vncParts} HAVING count(*) > 0
         )`,
         bytesTransferred: remoteSessions.bytesTransferred,
@@ -753,16 +762,16 @@ sessionRoutes.get(
         userId: s.userId,
         type: s.type,
         // On VNC now: the WebRTC part has ended, the session has not.
-        status: s.vnc && s.vnc.endedAtMs === null ? 'active' : s.status,
+        status: s.vnc?.open ? 'active' : s.status,
         terminationPhase: s.terminationPhase ?? 'none',
         // Why it ended (#11839, REMOTE_SESSION_END_REASONS); null on rows that predate it.
         endReason: (s.vnc ? s.vnc.endReason : s.endReason) ?? null,
-        errorMessage: s.errorMessage ?? null,
+        errorMessage: (s.vnc ? s.vnc.errorMessage : s.errorMessage) ?? null,
         startedAt: s.startedAt,
         endedAt: s.vnc ? (s.vnc.endedAtMs === null ? null : new Date(s.vnc.endedAtMs)) : s.endedAt,
         durationSeconds: s.durationSeconds,
-        // Seconds of it on VNC; null when the viewer never switched.
-        vncSeconds: s.vnc ? s.vnc.seconds ?? 0 : null,
+        // Seconds of it on VNC; null when the viewer never switched, or the end is open or unknown.
+        vncSeconds: s.vnc?.seconds ?? null,
         bytesTransferred: s.bytesTransferred ? Number(s.bytesTransferred) : null,
         recordingUrl: s.recordingUrl,
         createdAt: s.createdAt,

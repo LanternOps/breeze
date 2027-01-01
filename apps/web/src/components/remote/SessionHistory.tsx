@@ -70,7 +70,7 @@ export type RemoteSession = {
   startedAt?: string;
   endedAt?: string;
   durationSeconds?: number;
-  /** Seconds of the duration on VNC (#15024); null when the viewer never switched. */
+  /** Seconds of the duration on VNC (#15024); null when the viewer never switched or the end is not known. */
   vncSeconds?: number | null;
   bytesTransferred?: number;
   recordingUrl?: string;
