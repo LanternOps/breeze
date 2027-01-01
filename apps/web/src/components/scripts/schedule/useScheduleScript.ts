@@ -33,6 +33,7 @@ export interface ScheduleOptions {
 export interface UseScheduleScript {
   /** False: draw no button. Flows are off, or that or the permissions are not known yet. */
   available: boolean;
+  /** Why the button is off. The identity of the dialog is judged on the press, and said in `message`. */
   blockFor(script: ScheduleScript, target: ScheduleTarget): ScheduleBlock | null;
   /** Stores the choice and opens the flow editor. False when the page was not left. */
   schedule(request: ScheduleRequest, opts: ScheduleOptions): Promise<boolean>;
@@ -58,6 +59,13 @@ function headerKey(): string | null {
   return scope.ready ? orgScopeKey(scope) : null;
 }
 
+/**
+ * A press has stored its choice and the page is on its way out. One for the whole
+ * page: a dialog that was closed and opened again, or another one, must not store
+ * a second choice. `navigateTo` always settles, also when the person stays.
+ */
+let leavingPage = false;
+
 /** **Schedule…** of a run dialog: whether it can be pressed, and the hand-off to the flow editor (#15666). */
 export function useScheduleScript(): UseScheduleScript {
   const { t } = useTranslation('scriptSchedule');
@@ -78,8 +86,8 @@ export function useScheduleScript(): UseScheduleScript {
   const press = useRef<{ isCurrent: () => boolean } | null>(null);
   useEffect(() => () => { press.current = null; }, []);
 
-  const blockFor = (script: ScheduleScript, target: ScheduleTarget) =>
-    scheduleBlock(script, target, { mayWrite, managesPartnerWide, mayChooseIdentity });
+  const blockFor = (script: ScheduleScript, target: ScheduleTarget, runAs?: ScheduleRequest['runAs']) =>
+    scheduleBlock(script, target, { mayWrite, managesPartnerWide, mayChooseIdentity }, runAs);
   // For the time after the read: the person and their rights can be others by then.
   const latest = useRef({ available, blockFor, userId });
   latest.current = { available, blockFor, userId };
@@ -99,7 +107,12 @@ export function useScheduleScript(): UseScheduleScript {
     setMessage(null);
     const header = headerKey();
     const moved = asked.header !== null && header !== null && asked.header !== header;
-    if (!mine.isCurrent() || moved || latest.current.userId !== asked.userId || !latest.current.available) return null;
+    if (!mine.isCurrent()) return null;
+    if (moved || latest.current.userId !== asked.userId || !latest.current.available) {
+      // The dialog is still open, so the press does not end without a word.
+      stay(t('checkFailed'));
+      return null;
+    }
     if (read.status === 'several' || read.status === 'unavailable') {
       stay(read.status === 'several' ? t('block.several_owners') : t('block.devices_unavailable'));
       return null;
@@ -108,17 +121,19 @@ export function useScheduleScript(): UseScheduleScript {
   };
 
   const handOff = async (asked: ScheduleRequest, opts: ScheduleOptions, mine: { isCurrent: () => boolean }): Promise<boolean> => {
-    const before = blockFor(asked.script, asked.target);
+    const before = blockFor(asked.script, asked.target, asked.runAs);
     if (before) return stay(t(/* i18n-dynamic */ `block.${before}`));
 
     const request = await withOwner(asked, mine);
     if (!request) return false;
-    const block = latest.current.blockFor(request.script, request.target);
+    const block = latest.current.blockFor(request.script, request.target, request.runAs);
     if (block) return stay(t(/* i18n-dynamic */ `block.${block}`));
     const owner = ownerOf(request.target);
     // Never the organization of the header in its place.
     if (typeof owner === 'string') return stay(t('checkFailed'));
 
+    // Another dialog was faster while this one read.
+    if (leavingPage) return false;
     let key: string;
     try {
       key = putFlowPrefill(
@@ -135,14 +150,19 @@ export function useScheduleScript(): UseScheduleScript {
       // Only the way back is poorer for it.
       console.warn('[useScheduleScript] the list did not keep the key', err);
     }
-    if (await navigateTo(flowPrefillPath(key)) !== 'stayed') return true;
+    leavingPage = true;
+    try {
+      if (await navigateTo(flowPrefillPath(key)) !== 'stayed') return true;
+    } finally {
+      leavingPage = false;
+    }
     // The page holds unsaved work and the person chose to stay.
     dropFlowPrefill(key);
     return false;
   };
 
   const schedule = async (request: ScheduleRequest, opts: ScheduleOptions): Promise<boolean> => {
-    if (!available || press.current?.isCurrent()) return false;
+    if (!available || leavingPage || press.current?.isCurrent()) return false;
     const mine = { isCurrent: opts.isCurrent };
     press.current = mine;
     setBusy(true);

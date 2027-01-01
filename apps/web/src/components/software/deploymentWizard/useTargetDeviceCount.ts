@@ -1,11 +1,14 @@
 import { useCallback, useEffect, useState } from 'react';
-import { MAX_GROUP_EXECUTION_VERDICT_IDS, type DeploymentTargetConfig } from '@breeze/shared';
+import { MAX_GROUP_EXECUTION_VERDICT_IDS, type DeploymentTargetConfig, type FilterPreviewResult } from '@breeze/shared';
 import { fetchWithAuth } from '../../../stores/auth';
 import { parseGroupVerdicts } from '@/lib/groupExecutionVerdicts';
+import { countOfPreview, type TargetCount } from '../../filters/useTargetCount';
 
 export type TargetDeviceCount =
   | { status: 'idle' | 'loading' | 'error' }
-  | ({ status: 'ready' } & Count);
+  | ({ status: 'ready' } & Count)
+  /** Create refuses this filter. */
+  | { status: 'refused'; count: TargetCount };
 
 async function readJson(url: string, init?: RequestInit): Promise<unknown> {
   const response = await fetchWithAuth(url, init);
@@ -41,7 +44,7 @@ async function countGroups(groupIds: string[]): Promise<number> {
   return total;
 }
 
-async function countDevices(target: DeploymentTargetConfig, orgId: string): Promise<Count> {
+async function countDevices(target: DeploymentTargetConfig, orgId: string): Promise<Count | { refused: TargetCount }> {
   const org = `orgId=${encodeURIComponent(orgId)}`;
   if (target.type === 'groups') {
     const groupIds = [...new Set(target.groupIds ?? [])];
@@ -52,10 +55,11 @@ async function countDevices(target: DeploymentTargetConfig, orgId: string): Prom
     // runaction-exempt: a read sent as POST for its conditions; the caller shows the failure.
     const body = await readJson(`/filters/preview?${org}`, {
       method: 'POST',
-      body: JSON.stringify({ conditions: target.filter, limit: 1 }),
-    }) as { data?: { totalCount?: unknown } } | null;
-    // The server refuses some fields for a deployment; the preview does not say so.
-    return { count: requireCount(body?.data?.totalCount), bound: 'upTo' };
+      body: JSON.stringify({ conditions: target.filter, limit: 1, forRun: true }),
+    }) as { data?: FilterPreviewResult } | null;
+    const count = requireCount(body?.data?.totalCount);
+    const preview = countOfPreview(body!.data!);
+    return preview.refused ? { refused: preview } : { count, bound: 'upTo' };
   }
   // The options leave out devices that "all devices" still covers, such as removed ones.
   const body = await readJson(`/devices/options?${org}&limit=1`) as { page?: { total?: unknown } } | null;
@@ -79,7 +83,9 @@ export function useTargetDeviceCount(target: DeploymentTargetConfig | null, orgI
     let live = true;
     setState({ status: 'loading' });
     countDevices(target, orgId).then(
-      (result) => { if (live) setState({ status: 'ready', ...result }); },
+      (result) => {
+        if (live) setState('refused' in result ? { status: 'refused', count: result.refused } : { status: 'ready', ...result });
+      },
       () => { if (live) setState({ status: 'error' }); },
     );
     return () => { live = false; };
