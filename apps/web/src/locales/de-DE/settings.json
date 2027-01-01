@@ -6976,7 +6976,6 @@
     "inactive": "Inaktiv",
     "deactivate": "Deaktivieren",
     "activate": "Aktivieren",
-    "slaMinutesMustBeNumbers": "SLA-Minuten müssen Zahlen sein.",
     "categorySlaOverridesOrgNote": "Dieses SLA hat Vorrang vor jeder organisationsweiten SLA-Überschreibung für Tickets in dieser Kategorie."
   },
   "ticketPrioritiesTab": {
@@ -7127,7 +7126,8 @@
     "categoryFallback": "Kategorie",
     "edit": "Bearbeiten",
     "delete": "Löschen",
-    "confirmDelete": "Löschen bestätigen",
+    "deleteTitle": "Aufnahmeformular löschen?",
+    "deleteMessage": "„{{name}}“ kann bei neuen Tickets nicht mehr ausgefüllt werden. Tickets, die schon Antworten daraus enthalten, behalten sie. Das kann nicht rückgängig gemacht werden.",
     "validation": {
       "nameRequired": "Name ist erforderlich.",
       "selectOrgRequired": "Wählen Sie eine Organisation für ein organisationsbezogenes Formular aus.",

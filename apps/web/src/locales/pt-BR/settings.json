@@ -7042,7 +7042,6 @@
     "inactive": "Inativo",
     "deactivate": "Desativar",
     "activate": "Ativar",
-    "slaMinutesMustBeNumbers": "Os minutos do SLA devem ser números.",
     "categorySlaOverridesOrgNote": "Este SLA tem prioridade sobre qualquer substituição de SLA em nível de organização para chamados nesta categoria."
   },
   "ticketPrioritiesTab": {
@@ -7193,7 +7192,8 @@
     "categoryFallback": "Categoria",
     "edit": "Editar",
     "delete": "Excluir",
-    "confirmDelete": "Confirmar exclusão",
+    "deleteTitle": "Excluir o formulário de abertura?",
+    "deleteMessage": "\"{{name}}\" não poderá mais ser preenchido em novos chamados. Os chamados que já têm as respostas dele continuam com elas. Não é possível restaurá-lo.",
     "validation": {
       "nameRequired": "O nome é obrigatório.",
       "selectOrgRequired": "Selecione uma organização para um formulário restrito a uma organização.",

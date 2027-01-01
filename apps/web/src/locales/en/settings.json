@@ -7042,7 +7042,6 @@
     "inactive": "Inactive",
     "deactivate": "Deactivate",
     "activate": "Activate",
-    "slaMinutesMustBeNumbers": "SLA minutes must be numbers.",
     "categorySlaOverridesOrgNote": "This SLA takes priority over any org-level SLA override for tickets in this category."
   },
   "ticketPrioritiesTab": {
@@ -7193,7 +7192,8 @@
     "categoryFallback": "Category",
     "edit": "Edit",
     "delete": "Delete",
-    "confirmDelete": "Confirm delete",
+    "deleteTitle": "Delete intake form?",
+    "deleteMessage": "\"{{name}}\" can no longer be filled in on new tickets. Tickets that already have its answers keep them. It can't be restored.",
     "validation": {
       "nameRequired": "Name is required.",
       "selectOrgRequired": "Select an organization for an organization-scoped form.",

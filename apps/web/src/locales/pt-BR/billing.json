@@ -318,7 +318,10 @@
       "actions": {
         "createContract": "Criar contrato",
         "activateContract": "Ativar contrato",
-        "activateHint": "Adicione pelo menos uma linha para ativar."
+        "activateHint": "Adicione pelo menos uma linha para ativar.",
+        "activateUnsaved": "Este contrato tem uma alteração não salva. Ativar o contrato sem ela?",
+        "activateUnread": "O contrato não foi ativado: não foi possível lê-lo após a última alteração. Tente novamente.",
+        "activeUnread": "Este contrato está ativo, mas a página não conseguiu lê-lo novamente."
       },
       "removeLineConfirm": {
         "title": "Remover linha",
@@ -328,6 +331,7 @@
       }
     },
     "contractWorkspace": {
+      "unsavedConfirm": "Este contrato tem uma alteração não salva. Sair desta página e descartá-la?",
       "errors": {
         "missingContractId": "ID do contrato ausente",
         "notFound": "Contrato não encontrado.",

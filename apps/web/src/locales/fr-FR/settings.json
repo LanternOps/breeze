@@ -6976,7 +6976,6 @@
     "inactive": "Inactif",
     "deactivate": "Désactiver",
     "activate": "Activez",
-    "slaMinutesMustBeNumbers": "Les minutes du SLA doivent être des nombres.",
     "categorySlaOverridesOrgNote": "Ce SLA est prioritaire sur toute surcharge de SLA au niveau de l'organisation pour les tickets de cette catégorie."
   },
   "ticketPrioritiesTab": {
@@ -7127,7 +7126,8 @@
     "categoryFallback": "Catégorie",
     "edit": "Modifier",
     "delete": "Supprimer",
-    "confirmDelete": "Confirmer supprimer",
+    "deleteTitle": "Supprimer le formulaire d’admission ?",
+    "deleteMessage": "« {{name}} » ne pourra plus être rempli pour les nouveaux tickets. Les tickets qui contiennent déjà ses réponses les conservent. Cette action est irréversible.",
     "validation": {
       "nameRequired": "Un nom est requis.",
       "selectOrgRequired": "Sélectionnez une organisation pour un formulaire à portée d’organisation.",

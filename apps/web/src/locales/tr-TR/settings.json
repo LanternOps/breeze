@@ -7042,7 +7042,6 @@
     "inactive": "Etkin değil",
     "deactivate": "Devre dışı bırak",
     "activate": "Etkinleştir",
-    "slaMinutesMustBeNumbers": "SLA dakikaları sayı olmalıdır.",
     "categorySlaOverridesOrgNote": "Bu SLA, bu kategorideki biletler için herhangi bir kuruluş düzeyi SLA geçersiz kılmasına göre önceliklidir."
   },
   "ticketPrioritiesTab": {
@@ -7193,7 +7192,8 @@
     "categoryFallback": "Kategori",
     "edit": "Düzenle",
     "delete": "Sil",
-    "confirmDelete": "Silmeyi onayla",
+    "deleteTitle": "Başvuru formu silinsin mi?",
+    "deleteMessage": "\"{{name}}\" artık yeni taleplerde doldurulamaz. Yanıtlarını zaten içeren talepler bu yanıtları korur. Geri yüklenemez.",
     "validation": {
       "nameRequired": "Ad gerekli.",
       "selectOrgRequired": "Kuruluş kapsamlı bir form için bir kuruluş seçin.",
