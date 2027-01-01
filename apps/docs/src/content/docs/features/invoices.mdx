@@ -15,14 +15,15 @@ The **Service & Billing** area, including Invoices, is only available when the *
 
 ## The Invoice List
 
-The list shows every invoice with its number, organization, status, issue and due dates, total, and outstanding balance. An **Outstanding** summary strip at the top totals what's still owed across all invoices. Search by number or organization, filter by status or issue date, and sort by issued date, due date, total, or balance. Use the organization switcher in the header to see one customer's invoices. The list is shown in pages, and **Columns** chooses what it shows; the filter, search, order, and page are part of the address, so you can share a link to exactly that view.
+The list shows every invoice with its number, organization, status, issue and due dates, total, and outstanding balance. An **Outstanding** summary strip at the top totals what's still owed across all invoices; click it to list exactly those invoices. Search by number or organization, filter by status or issue date, and sort by issued date, due date, total, or balance. Use the organization switcher in the header to see one customer's invoices. The list is shown in pages, and **Columns** chooses what it shows; the filter, search, order, and page are part of the address, so you can share a link to exactly that view.
 
 ### Invoice Statuses
 
 | Status | Meaning |
 |--------|---------|
 | Draft | Being assembled; not yet issued and not visible to the customer |
-| Sent | Issued and delivered to the customer |
+| Issued | Issued, but not sent to the customer. The filter calls it **Issued, not sent** |
+| Sent | Issued, and sent to the customer. If no email can go out (no billing contact, or no email service), Breeze says so when you send, and the invoice still reads **Sent** |
 | Partially paid | One or more payments recorded, but a balance remains |
 | Paid | Fully paid |
 | Overdue | Past its due date with a balance remaining |
@@ -120,7 +121,11 @@ If a technician corrects a time entry's note or start time after a draft invoice
 
 When you click **Issue** or **Issue & send**, Breeze compares the hours of each time-entry line with its time entry. If any differ, it lists them with the hours on the invoice and the hours on the timesheet. Take the timesheet hours over for the lines you tick, or keep the hours on the invoice. A line whose quantity you edited by hand is listed too. The usual question with the invoice total follows.
 
-An API client can read the differences with `GET /invoices/:id/time-changes` and take hours over with `POST /invoices/:id/time-changes`. `POST /invoices/:id/issue` never changes hours; it names the lines that differ in `timeEntryChanges`. Issuing several invoices from the list does not ask.
+An API client can read the differences with `GET /invoices/:id/time-changes` and take hours over with `POST /invoices/:id/time-changes`. `POST /invoices/:id/issue` never changes hours; it names the lines that differ in `timeEntryChanges`.
+
+**Issue** for several invoices in the list asks too. The question names each draft whose hours were corrected. For each one you choose: leave it out, keep the invoice hours, or use the timesheet hours for the lines you tick. A draft you do not answer for is left out and stays a draft; the others are issued. If the hours or amounts change after you were asked, that draft is not issued, and the question names it again. If the hours cannot be checked, nothing can be issued until **Retry** succeeds. Invoices that could not be issued are named afterwards and stay selected.
+
+An API client reads the differences of up to 50 invoices with `GET /invoices/bulk-time-changes?ids=…` and sends the answers as `timeChanges` with `POST /invoices/bulk-issue`. Drafts with differing hours and no answer are not issued; `leftOutForHours` names them. Each answered line carries the hours and amounts that were read (`lineQuantity`, `lineTotal`, `entryQuantity`, `entryTotal`); if they are different by then, the draft is not issued either. `notIssued` names every requested invoice that was not issued. `hoursTakenNotIssued` names drafts that took the timesheet hours over but could not be issued for another reason.
 
 When you upgrade to v0.123.0, time-entry lines already on draft invoices are treated as hand-edited, so a refresh never overwrites a description that existed before the upgrade.
 
@@ -188,7 +193,7 @@ Select invoices using the checkboxes in the invoice list to reveal a bulk action
 
 | Action | Permission required | Notes |
 |--------|---------------------|-------|
-| **Issue** | Invoice send | Issues all selected draft invoices |
+| **Issue** | Invoice send; also Invoice write to use the timesheet hours | Issues the selected draft invoices, and asks first about [hours corrected after a draft was created](#hours-corrected-after-the-draft-was-created) |
 | **Void** | Invoice send | Prompts for a void reason; applies to all selected issued invoices |
 | **Delete drafts** | Invoice write | Deletes all selected draft invoices |
 
