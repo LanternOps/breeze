@@ -61,6 +61,7 @@ import { UnassignedLines } from './QuoteUnassignedLines';
 import { QuoteIntroFields } from './QuoteIntroFields';
 import { UNAUTHORIZED, type LineUpdate, SrSaved, fieldRing, pendingKey, useSavedFlash, useShowInternalMargin } from './quoteEditorShared';
 import { useServerSyncedDraft } from '../shared/useServerSyncedDraft';
+import { BAR_CONTROLS, useBarScrollPadding } from '../shared/useBarScrollPadding';
 import { useMenuKeyboard } from '../shared/menuKeyboard';
 import { UnsavedBadge, RecurringBillingNote, MarginPanel } from '../billingUi';
 import { feedCurrencyCode } from '../../settings/marginMath';
@@ -378,6 +379,9 @@ export default function QuoteEditor({ detail, onChanged, onPendingEditsChange, o
   const [readDue, setReadDue] = useState(false);
   // Unsaved input blocks the g/c chords and queue keys (see useRegisterDirtyForm).
   useRegisterDirtyForm(hasPendingEdits || termsDirty || footerDirty || expiryDirty || introDirty);
+  // What gets the focus stays clear of the bar at the lower edge.
+  const barRef = useRef<HTMLDivElement>(null);
+  useBarScrollPadding(barRef);
   useEffect(() => { onPendingEditsChange?.(hasPendingEdits || readDue); }, [hasPendingEdits, readDue, onPendingEditsChange]);
   // Clear on unmount so a stale `true` can't lock Send after the editor is gone
   // (e.g. the quote was just issued and the tab switched).
@@ -3258,7 +3262,7 @@ export default function QuoteEditor({ detail, onChanged, onPendingEditsChange, o
           totals summary (below xl only). Stacking them in a single sticky
           wrapper is what keeps them from colliding: two independent sticky
           siblings would both pin to the same bottom offset and overlap. */}
-      <div className="sticky bottom-2 z-10 space-y-2">
+      <div ref={barRef} className={`sticky bottom-2 z-10 space-y-2 ${BAR_CONTROLS}`}>
         {canWrite && selectionActive && (
           <QuoteBulkBar
             count={selectedLineIds.size}

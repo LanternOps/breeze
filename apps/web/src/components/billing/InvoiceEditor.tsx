@@ -12,6 +12,7 @@ import { showToast } from '../shared/Toast';
 import { UnsavedBadge, MarginPanel, useShowMargin } from './billingUi';
 import { useSavedFlash, SrSaved, fieldRing, unsavedHintId, UnsavedFieldHint } from './shared/saveCues';
 import { useServerSyncedDraft } from './shared/useServerSyncedDraft';
+import { useBarScrollPadding } from './shared/useBarScrollPadding';
 import {
   type InvoiceDetail,
   type InvoiceLine,
@@ -270,6 +271,9 @@ export default function InvoiceEditor({ detail, onChanged, onPendingEditsChange,
   }, [pending.size, failedKeys, notesDirty, termsDirty, dirtyLineKeys, t]);
   // Unsaved input blocks the g/c chords and queue keys (see useRegisterDirtyForm).
   useRegisterDirtyForm(hasPendingEdits || notesDirty || termsDirty || dirtyLineKeys.size > 0);
+  // What gets the focus stays clear of the bar at the lower edge.
+  const barRef = useRef<HTMLDivElement>(null);
+  useBarScrollPadding(barRef);
   useEffect(() => { onPendingEditsChange?.(hasPendingEdits); }, [hasPendingEdits, onPendingEditsChange]);
   useEffect(() => { onUnsavedEditsChange?.(unsavedFieldLabel); }, [unsavedFieldLabel, onUnsavedEditsChange]);
   // Clear BOTH on unmount so a stale signal can't lock Issue after the editor is
@@ -1055,6 +1059,7 @@ export default function InvoiceEditor({ detail, onChanged, onPendingEditsChange,
           the real rail). aria-hidden: purely a visual affordance; the rail's
           figures are the canonical ones (mirrors the quote editor's sticky bar). */}
       <div
+        ref={barRef}
         aria-hidden="true"
         data-testid="invoice-totals-sticky"
         className="sticky bottom-2 z-10 flex flex-wrap items-baseline justify-between gap-x-4 gap-y-1 rounded-lg border bg-card px-4 py-2 text-sm shadow-md xl:hidden"
