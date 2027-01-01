@@ -1,4 +1,5 @@
 {
+  "rowAction": "{{action}}: {{name}}",
   "aiAgentsRuns": {
     "filters": {
       "category": "Ejecución",
@@ -5841,6 +5842,8 @@
     "ssoVerified": "Identidad verificada. Registra este dispositivo en los próximos 5 minutos."
   },
   "cannedResponsesCard": {
+    "newTitle": "Nueva respuesta enlatada",
+    "editTitle": "Editar respuesta enlatada",
     "cannedResponses": "Respuestas enlatadas",
     "reusableReplyTemplatesWithMergeVariablesSharedAcrossAllO": "Plantillas de respuesta reutilizables con variables de combinación. Compartido entre todos sus técnicos.",
     "new": "Nuevo",
@@ -6935,6 +6938,7 @@
     "languageLoadFailed": "La preferencia se guardó, pero el idioma no se pudo cargar: se muestra inglés. Compruebe su conexión y vuelva a intentarlo."
   },
   "ticketCategoriesPage": {
+    "defaultTimeEntryMinutesInvalid": "Escriba un número entero de minutos de 1 a 1440, o deje el campo vacío.",
     "defaultTimeEntryMinutes": "Registro de tiempo predeterminado (minutos)",
     "sLAMinutesAndHourlyRateMustBeNumbers": "SLA los minutos y la tarifa por hora deben ser números.",
     "categoryUpdated": "Categoría actualizada",
@@ -7051,6 +7055,7 @@
     "routing": "Enrutamiento"
   },
   "ticketFormsCard": {
+    "editTitle": "Editar formulario de admisión",
     "heading": "Formularios de admisión",
     "subheading": "Campos personalizados recopilados cuando se crea un ticket. Comparta un formulario entre todas las organizaciones o aplíquelo a una sola organización.",
     "newForm": "Nueva forma",

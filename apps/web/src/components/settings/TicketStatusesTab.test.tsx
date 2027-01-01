@@ -147,11 +147,13 @@ describe('TicketStatusesTab', () => {
       expect(screen.getByTestId('status-form-submit')).toBeInTheDocument();
     });
 
-    it('submit is disabled when name is empty', async () => {
+    it('submit sends nothing when name is empty', async () => {
       mockGetStatuses([]);
       render(<TicketStatusesTab />);
       fireEvent.click(screen.getByTestId('status-add-toggle'));
-      expect(screen.getByTestId('status-form-submit')).toBeDisabled();
+      expect(screen.getByTestId('status-form-submit')).toHaveAttribute('aria-disabled', 'true');
+      fireEvent.click(screen.getByTestId('status-form-submit'));
+      expect(fetchMock.mock.calls.some(([, init]) => init?.method === 'POST')).toBe(false);
     });
 
     it('POSTs correct body on add', async () => {
@@ -226,11 +228,11 @@ describe('TicketStatusesTab', () => {
       mockGetStatuses([STATUS_NEW_SYSTEM, STATUS_OPEN_SYSTEM, LATER]);
       render(<TicketStatusesTab />);
 
-      expect(await screen.findByTestId('status-up-s-new')).toBeDisabled();
-      expect(screen.getByTestId('status-down-s-new')).toBeDisabled();
-      expect(screen.getByTestId('status-up-s-open')).toBeDisabled();
-      expect(screen.getByTestId('status-down-s-open')).toBeEnabled();
-      expect(screen.getByTestId('status-down-s-custom')).toBeDisabled();
+      expect(await screen.findByTestId('status-up-s-new')).toHaveAttribute('aria-disabled', 'true');
+      expect(screen.getByTestId('status-down-s-new')).toHaveAttribute('aria-disabled', 'true');
+      expect(screen.getByTestId('status-up-s-open')).toHaveAttribute('aria-disabled', 'true');
+      expect(screen.getByTestId('status-down-s-open')).toHaveAttribute('aria-disabled', 'false');
+      expect(screen.getByTestId('status-down-s-custom')).toHaveAttribute('aria-disabled', 'true');
     });
   });
 

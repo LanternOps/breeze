@@ -16,6 +16,9 @@ import { loginPathWithNext } from '../../lib/authScope';
 import TicketFormFields from '../tickets/TicketFormFields';
 import { OwnerOrgName } from './OrgName';
 import { SortedList } from './SortedList';
+import Drawer from '../shared/Drawer';
+import ReadFailed from '../shared/ReadFailed';
+import { useListFocus } from '../shared/list/useListFocus';
 import { ConfirmDialog } from '../shared/ConfirmDialog';
 import { useDiscardGuard } from './useDiscardGuard';
 import { useUnsavedForm } from './unsavedForms';
@@ -213,12 +216,15 @@ export default function TicketFormsCard() {
   const [forms, setForms] = useState<TicketForm[]>([]);
   const [orgs, setOrgs] = useState<OrgOption[]>([]);
   const [categories, setCategories] = useState<CategoryOption[]>([]);
-  const [loading, setLoading] = useState(true);
+  // False until the first answer: a list that is read again stays on screen.
+  const [everRead, setEverRead] = useState(false);
   const [error, setError] = useState(false);
   const [orgsLoadFailed, setOrgsLoadFailed] = useState(false);
   const [editing, setEditing] = useState<Editing>(null);
   const [saving, setSaving] = useState(false);
-  const [issues, setIssues] = useState<string[]>([]);
+  // `key` is new for each refused Save: the same reason is said again.
+  const [issues, setIssueList] = useState<{ key: number; list: string[] }>({ key: 0, list: [] });
+  const setIssues = (list: string[]) => setIssueList((was) => ({ key: was.key + 1, list }));
   const [previewValues, setPreviewValues] = useState<Record<string, unknown>>({});
   const [deleting, setDeleting] = useState<TicketForm | null>(null);
   const [removing, setRemoving] = useState(false);
@@ -227,9 +233,7 @@ export default function TicketFormsCard() {
   const loadSeq = useRef(0);
   const load = useCallback(async () => {
     const seq = ++loadSeq.current;
-    setLoading(true);
-    setError(false);
-    setOrgsLoadFailed(false);
+    // What failed last time stays until the answer: its Retry keeps the focus.
     // allSettled so a REJECTED optional fetch (network error) degrades the same
     // as a non-ok response — only the forms list is allowed to hard-fail.
     const [formsR, catsR, orgsR] = await Promise.allSettled([
@@ -241,12 +245,13 @@ export default function TicketFormsCard() {
     // The forms list is the critical resource — a rejection OR non-ok is a hard error.
     if (formsR.status !== 'fulfilled' || !formsR.value.ok) {
       setError(true);
-      setLoading(false);
       return;
     }
     const formsBody = (await formsR.value.json()) as { data?: TicketForm[] };
     if (seq !== loadSeq.current) return;
     setForms(formsBody.data ?? []);
+    setError(false);
+    setEverRead(true);
     // Categories / orgs are editor option lists — degrade to empty on rejection
     // OR non-ok, never hard-failing the card.
     if (catsR.status === 'fulfilled' && catsR.value.ok) {
@@ -262,6 +267,7 @@ export default function TicketFormsCard() {
     }
     if (orgsR.status === 'fulfilled') {
       setOrgs(orgsR.value);
+      setOrgsLoadFailed(false);
     } else {
       console.warn(
         '[ticket-forms] organizations failed to load; org-scoped form creation is blocked',
@@ -270,7 +276,6 @@ export default function TicketFormsCard() {
       setOrgs([]);
       setOrgsLoadFailed(true);
     }
-    setLoading(false);
   }, []);
 
   useEffect(() => {
@@ -312,9 +317,17 @@ export default function TicketFormsCard() {
     );
   const addField = () =>
     setEditing((e) => (e ? { ...e, draft: { ...e.draft, fields: [...e.draft.fields, { ...EMPTY_FIELD }] } } : e));
-  const removeField = (i: number) =>
+  // Rows of fields are keyed by their place, so the focus is taken along by hand.
+  const fieldFocus = useRef<string | null>(null);
+  const removeField = (i: number) => {
+    const last = (editing?.draft.fields.length ?? 1) - 2;
+    // Not the next Remove: a second press would take that field too.
+    fieldFocus.current = last < 0 ? 'ticket-form-field-add' : `ticket-form-field-label-${Math.min(i, last)}`;
     setEditing((e) => (e ? { ...e, draft: { ...e.draft, fields: e.draft.fields.filter((_, idx) => idx !== i) } } : e));
-  const moveField = (i: number, dir: -1 | 1) =>
+  };
+  const moveField = (i: number, dir: -1 | 1) => {
+    if (!editing?.draft.fields[i + dir]) return;
+    fieldFocus.current = `ticket-form-field-${dir < 0 ? 'up' : 'down'}-${i + dir}`;
     setEditing((e) => {
       if (!e) return e;
       const j = i + dir;
@@ -323,6 +336,11 @@ export default function TicketFormsCard() {
       [next[i], next[j]] = [next[j], next[i]];
       return { ...e, draft: { ...e.draft, fields: next } };
     });
+  };
+  useEffect(() => {
+    if (fieldFocus.current) document.getElementById(fieldFocus.current)?.focus();
+    fieldFocus.current = null;
+  }, [editing?.draft.fields]);
   // Toggle an org in the partner-wide allowlist; preserves click order so the
   // saved array matches selection order.
   const toggleVisibleOrg = (id: string) =>
@@ -337,6 +355,7 @@ export default function TicketFormsCard() {
   // Field keys + built fields for the current draft (drives read-only key labels + preview).
   const draft = editing?.draft;
   const derivedKeys = useMemo(() => (draft ? fieldKeys(draft.fields) : []), [draft]);
+  const fieldName = (i: number) => draft?.fields[i]?.label.trim() || derivedKeys[i];
   const previewFields = useMemo(() => (draft ? buildFields(draft.fields) : []), [draft]);
 
   const save = useCallback(async () => {
@@ -446,6 +465,8 @@ export default function TicketFormsCard() {
         errorFallback: t('ticketFormsCard.saveFailed'),
         onUnauthorized: UNAUTHORIZED
       });
+      // In the list before the form closes: an edit that is opened now starts from it.
+      if (!isCreate) setForms((prev) => prev.map((f) => (f.id === editing.id ? { ...f, ...base } : f)));
       closeEditor();
       void load();
     } catch (err) {
@@ -466,6 +487,7 @@ export default function TicketFormsCard() {
         onUnauthorized: UNAUTHORIZED
       });
       setDeleting(null);
+      setForms((prev) => prev.filter((f) => f.id !== form.id));
       setEditing((open) => (open?.id === form.id ? null : open));
       void load();
     } catch (err) {
@@ -476,8 +498,12 @@ export default function TicketFormsCard() {
     }
   };
 
+  // After a delete the focus goes to the row that took the place.
+  const root = useRef<HTMLDivElement>(null);
+  useListFocus(root, t('ticketFormsCard.heading'));
+
   return (
-    <div className="max-w-4xl" data-testid="ticket-forms-card">
+    <div ref={root} className="max-w-4xl" data-testid="ticket-forms-card">
       <section className="rounded-lg border p-4">
         <div className="mb-3 flex items-center justify-between">
           <div>
@@ -496,7 +522,15 @@ export default function TicketFormsCard() {
         <ReadOnlyNote allowed={mayChange} />
 
         {editing && draft && (
-          <div className="mb-4 rounded-md border bg-muted/20 p-3" data-testid="ticket-form-editor">
+          <Drawer
+            open
+            onClose={cancelEdit}
+            closeDisabled={saving}
+            title={editing.id === undefined ? t('ticketFormsCard.newForm') : t('ticketFormsCard.editTitle')}
+            width="max-w-4xl"
+            dataTestId="ticket-form-editor"
+          >
+            <div className="flex-1 overflow-y-auto px-5 py-4">
             {/* The editor closes with the answer: text typed meanwhile would go with it. */}
             <fieldset disabled={saving} className="contents">
             <div className="grid gap-4 md:grid-cols-2">
@@ -532,6 +566,7 @@ export default function TicketFormsCard() {
                       <select
                         className={inputCls}
                         value={draft.orgId}
+                        aria-label={t('ticketRouting.drawer.organization')}
                         onChange={(e) => patchDraft({ orgId: e.target.value })}
                         data-testid="ticket-form-owner-org-select"
                       >
@@ -549,7 +584,7 @@ export default function TicketFormsCard() {
                         two owner-scope sections ever renders at a time — never
                         both `ticket-form-orgs-error` nodes simultaneously. */}
                     {draft.ownerScope === 'organization' && orgsLoadFailed && (
-                      <p className="text-xs text-destructive" data-testid="ticket-form-orgs-error">
+                      <p role="alert" className="text-xs text-destructive" data-testid="ticket-form-orgs-error">
                         {t('ticketFormsCard.orgsLoadFailedNotice')}{' '}
                         <button
                           type="button"
@@ -581,7 +616,7 @@ export default function TicketFormsCard() {
                     </label>
                     {draft.limitOrgs &&
                       (orgsLoadFailed ? (
-                        <p className="text-xs text-destructive" data-testid="ticket-form-orgs-error">
+                        <p role="alert" className="text-xs text-destructive" data-testid="ticket-form-orgs-error">
                           {t('ticketFormsCard.allowlistOrgsLoadFailedNotice')}{' '}
                           <button
                             type="button"
@@ -738,6 +773,7 @@ export default function TicketFormsCard() {
                       type="button"
                       onClick={addField}
                       className="rounded-md border px-2 py-1 text-xs"
+                      id="ticket-form-field-add"
                       data-testid="ticket-form-field-add"
                     >
                       {t('ticketFormsCard.addField')}
@@ -757,11 +793,12 @@ export default function TicketFormsCard() {
                           aria-label={t('ticketFormsCard.fieldLabelPlaceholder')}
                           value={f.label}
                           onChange={(e) => patchField(i, { label: e.target.value })}
+                          id={`ticket-form-field-label-${i}`}
                           data-testid={`ticket-form-field-label-${i}`}
                         />
                         <select
                           className="rounded-md border bg-background px-2 py-1.5 text-sm"
-                          aria-label={t('ticketFormsCard.fieldTypeAriaLabel')}
+                          aria-label={t('rowAction', { action: t('ticketFormsCard.fieldTypeAriaLabel'), name: fieldName(i) })}
                           value={f.type}
                           onChange={(e) => patchField(i, { type: e.target.value as TicketFormFieldType })}
                           data-testid={`ticket-form-field-type-${i}`}
@@ -783,6 +820,7 @@ export default function TicketFormsCard() {
                               type="checkbox"
                               className="h-3.5 w-3.5 rounded border"
                               checked={f.required}
+                              aria-label={t('rowAction', { action: t('ticketFormsCard.required'), name: fieldName(i) })}
                               onChange={(e) => patchField(i, { required: e.target.checked })}
                               data-testid={`ticket-form-field-required-${i}`}
                             />
@@ -791,26 +829,32 @@ export default function TicketFormsCard() {
                           <button
                             type="button"
                             onClick={() => moveField(i, -1)}
-                            disabled={i === 0}
-                            className="rounded border px-1.5 py-0.5 disabled:opacity-40"
+                            id={`ticket-form-field-up-${i}`}
+                            // Not `disabled`, which would drop the focus of the one that moved there.
+                            aria-disabled={i === 0}
+                            className="rounded border px-1.5 py-0.5 aria-disabled:cursor-not-allowed aria-disabled:opacity-40"
                             data-testid={`ticket-form-field-up-${i}`}
-                            aria-label={t('ticketFormsCard.moveFieldUp')}
+                            aria-label={t('rowAction', { action: t('ticketFormsCard.moveFieldUp'), name: fieldName(i) })}
                           >
                             ↑
                           </button>
                           <button
                             type="button"
                             onClick={() => moveField(i, 1)}
-                            disabled={i === draft.fields.length - 1}
-                            className="rounded border px-1.5 py-0.5 disabled:opacity-40"
+                            id={`ticket-form-field-down-${i}`}
+                            // Not `disabled`, which would drop the focus of the one that moved there.
+                            aria-disabled={i === draft.fields.length - 1}
+                            className="rounded border px-1.5 py-0.5 aria-disabled:cursor-not-allowed aria-disabled:opacity-40"
                             data-testid={`ticket-form-field-down-${i}`}
-                            aria-label={t('ticketFormsCard.moveFieldDown')}
+                            aria-label={t('rowAction', { action: t('ticketFormsCard.moveFieldDown'), name: fieldName(i) })}
                           >
                             ↓
                           </button>
                           <button
                             type="button"
                             onClick={() => patchField(i, { expanded: !f.expanded })}
+                            aria-expanded={f.expanded}
+                            aria-label={t('rowAction', { action: f.expanded ? t('ticketFormsCard.less') : t('ticketFormsCard.more'), name: fieldName(i) })}
                             className="rounded border px-1.5 py-0.5"
                             data-testid={`ticket-form-field-expand-${i}`}
                           >
@@ -819,6 +863,7 @@ export default function TicketFormsCard() {
                           <button
                             type="button"
                             onClick={() => removeField(i)}
+                            aria-label={t('rowAction', { action: t('ticketFormsCard.remove'), name: fieldName(i) })}
                             className="rounded border px-1.5 py-0.5 text-destructive"
                             data-testid={`ticket-form-field-remove-${i}`}
                           >
@@ -831,6 +876,7 @@ export default function TicketFormsCard() {
                           <input
                             className={inputCls}
                             placeholder={t('ticketFormsCard.helpTextPlaceholder')}
+                            aria-label={t('rowAction', { action: t('ticketFormsCard.helpTextPlaceholder'), name: fieldName(i) })}
                             value={f.helpText}
                             onChange={(e) => patchField(i, { helpText: e.target.value })}
                             data-testid={`ticket-form-field-help-${i}`}
@@ -838,6 +884,7 @@ export default function TicketFormsCard() {
                           <input
                             className={inputCls}
                             placeholder={t('ticketFormsCard.placeholderInputPlaceholder')}
+                            aria-label={t('rowAction', { action: t('ticketFormsCard.placeholderInputPlaceholder'), name: fieldName(i) })}
                             value={f.placeholder}
                             onChange={(e) => patchField(i, { placeholder: e.target.value })}
                             data-testid={`ticket-form-field-placeholder-${i}`}
@@ -847,6 +894,7 @@ export default function TicketFormsCard() {
                               className={inputCls}
                               rows={3}
                               placeholder={t('ticketFormsCard.optionsPlaceholder')}
+                              aria-label={t('rowAction', { action: t('ticketFormsCard.optionsPlaceholder'), name: fieldName(i) })}
                               value={f.optionsText}
                               onChange={(e) => patchField(i, { optionsText: e.target.value })}
                               data-testid={`ticket-form-field-options-${i}`}
@@ -877,21 +925,26 @@ export default function TicketFormsCard() {
               </div>
             </div>
             </fieldset>
+            </div>
 
-            {issues.length > 0 && (
-              <ul className="mt-3 list-inside list-disc text-xs text-destructive" data-testid="ticket-form-issues">
-                {issues.map((msg, i) => (
-                  <li key={i}>{msg}</li>
-                ))}
-              </ul>
-            )}
+            <div className="border-t px-5 py-4">
+            {/* Always there, so a screen reader says what appears in it. */}
+            <div role="alert" className="max-h-40 overflow-y-auto">
+              {issues.list.length > 0 && (
+                <ul key={issues.key} className="mb-3 list-inside list-disc text-xs text-destructive" data-testid="ticket-form-issues">
+                  {issues.list.map((msg, i) => (
+                    <li key={i}>{msg}</li>
+                  ))}
+                </ul>
+              )}
+            </div>
 
-            <div className="mt-3 flex items-center gap-2">
+            <div className="flex items-center gap-2">
               <button
                 type="button"
                 onClick={() => void save()}
-                disabled={saving}
-                className="rounded-md bg-primary px-3 py-1.5 text-sm font-medium text-white disabled:opacity-50"
+                aria-disabled={saving}
+                className="rounded-md bg-primary px-3 py-1.5 text-sm font-medium text-white aria-disabled:cursor-not-allowed aria-disabled:opacity-50"
                 data-testid="ticket-form-save"
               >
                 {saving ? t('ticketFormsCard.saving') : t('ticketFormsCard.save')}
@@ -899,22 +952,28 @@ export default function TicketFormsCard() {
               <button
                 type="button"
                 onClick={cancelEdit}
-                disabled={saving}
-                className="rounded-md border px-3 py-1.5 text-sm"
+                aria-disabled={saving}
+                className="rounded-md border px-3 py-1.5 text-sm aria-disabled:cursor-not-allowed aria-disabled:opacity-50"
                 data-testid="ticket-form-cancel"
               >
                 {t('ticketFormsCard.cancel')}
               </button>
             </div>
-          </div>
+            </div>
+          </Drawer>
         )}
 
-        {loading ? (
+        {everRead && error && (
+          <div className="mb-3">
+            <ReadFailed variant="warning" message={t('common:stateParts.error.refreshFailed')} onRetry={load} testId="ticket-forms-error" retryTestId="ticket-forms-retry" />
+          </div>
+        )}
+        {!everRead && !error ? (
           <p className="text-center text-sm text-muted-foreground" data-testid="ticket-forms-loading">
             {t('ticketFormsCard.loading')}
           </p>
-        ) : error ? (
-          <p className="text-center text-sm text-muted-foreground" data-testid="ticket-forms-error">
+        ) : !everRead ? (
+          <p role="alert" className="text-center text-sm text-muted-foreground" data-testid="ticket-forms-error">
             {t('ticketFormsCard.loadFailed')}{' '}
             <button
               type="button"
@@ -937,6 +996,7 @@ export default function TicketFormsCard() {
                 key={form.id}
                 className="flex items-start justify-between gap-3 py-2"
                 data-testid={`ticket-form-row-${form.id}`}
+                data-focus-row={form.id}
               >
                 <div className="min-w-0">
                   <div className="flex flex-wrap items-center gap-2 text-sm font-medium">
@@ -982,6 +1042,8 @@ export default function TicketFormsCard() {
                   <button
                     type="button"
                     onClick={() => openEdit(form)}
+                    data-focus-first=""
+                    aria-label={t('rowAction', { action: t('ticketFormsCard.edit'), name: form.name })}
                     className="text-muted-foreground hover:text-foreground"
                     data-testid={`ticket-form-edit-${form.id}`}
                   >
@@ -990,6 +1052,7 @@ export default function TicketFormsCard() {
                   <button
                     type="button"
                     onClick={() => setDeleting(form)}
+                    aria-label={t('rowAction', { action: t('ticketFormsCard.delete'), name: form.name })}
                     className="text-muted-foreground hover:text-foreground"
                     data-testid={`ticket-form-delete-${form.id}`}
                   >

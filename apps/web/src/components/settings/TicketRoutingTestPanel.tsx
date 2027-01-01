@@ -9,6 +9,7 @@ import { loginPathWithNext } from '../../lib/authScope';
 import type { OrgOption } from './TicketRoutingRuleDrawer';
 import type { RoutingLookups } from './useTicketRoutingLookups';
 import { ROUTING_PRIORITIES, ROUTING_SOURCES } from './ticketRoutingModel';
+import MissingFieldsHint from '../shared/MissingFieldsHint';
 import { UserLink } from '../remote/UserLink';
 
 const inputClass =
@@ -46,6 +47,8 @@ export default function TicketRoutingTestPanel({ orgs, defaultOrgId, lookups }: 
     e.preventDefault();
     if (!canRun) return;
     setRunning(true);
+    // Gone first: a result that reads the same as the last one is new to a screen reader.
+    setResult(null);
     try {
       const body: Record<string, unknown> = {
         orgId: effectiveOrgId,
@@ -62,7 +65,6 @@ export default function TicketRoutingTestPanel({ orgs, defaultOrgId, lookups }: 
       });
       setResult(out.data);
     } catch (err) {
-      setResult(null);
       if (!(err instanceof ActionError)) handleActionError(err, t('ticketRouting.test.failed'));
     } finally {
       setRunning(false);
@@ -199,24 +201,31 @@ export default function TicketRoutingTestPanel({ orgs, defaultOrgId, lookups }: 
             ))}
           </select>
         </div>
-        <div className="sm:col-span-2">
+        <div className="space-y-2 sm:col-span-2">
+          <MissingFieldsHint id="routing-test-missing" fields={subject.trim() ? [] : [t('ticketRouting.test.subject')]} />
           <button
             type="submit"
             data-testid="routing-test-run"
-            disabled={!canRun}
-            className="h-9 rounded-md border px-4 text-sm font-medium hover:bg-muted disabled:opacity-60"
+            aria-disabled={!canRun}
+            aria-describedby={subject.trim() ? undefined : 'routing-test-missing'}
+            className="h-9 rounded-md border px-4 text-sm font-medium hover:bg-muted aria-disabled:cursor-not-allowed aria-disabled:opacity-60"
           >
             {running ? t('ticketRouting.test.running') : t('ticketRouting.test.run')}
           </button>
         </div>
       </form>
 
-      {result && (
-        <div data-testid="routing-test-result" className="space-y-2 rounded-md bg-muted/50 p-3 text-sm">
-          <p className="font-medium">
+      {/* Both regions are always there, so a screen reader says what appears in them:
+          the result, and apart from it what could not be applied. A test that failed is said by the toast. */}
+      <div
+        data-testid={result ? 'routing-test-result' : undefined}
+        className={result ? 'space-y-2 rounded-md bg-muted/50 p-3 text-sm' : 'sr-only'}
+      >
+        <div role="status" className="space-y-2">
+          {result && <p className="font-medium">
             {result.ruleName ? t('ticketRouting.test.matched', { name: result.ruleName }) : t('ticketRouting.test.noMatch')}
-          </p>
-          {result.ruleName && (
+          </p>}
+          {result?.ruleName && (
             <div data-testid="routing-test-applied">
               <p className="text-xs font-medium text-muted-foreground">{t('ticketRouting.test.applied')}</p>
               {appliedLines.length > 0 ? (
@@ -230,7 +239,9 @@ export default function TicketRoutingTestPanel({ orgs, defaultOrgId, lookups }: 
               )}
             </div>
           )}
-          {result.skipped.length > 0 && (
+        </div>
+        <div role="alert">
+          {result && result.skipped.length > 0 && (
             <div data-testid="routing-test-skipped">
               <p className="text-xs font-medium text-muted-foreground">{t('ticketRouting.test.skipped')}</p>
               <ul className="list-disc pl-5">
@@ -245,7 +256,7 @@ export default function TicketRoutingTestPanel({ orgs, defaultOrgId, lookups }: 
             </div>
           )}
         </div>
-      )}
+      </div>
     </section>
   );
 }
