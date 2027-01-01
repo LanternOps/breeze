@@ -2,7 +2,7 @@ import { Hono } from 'hono';
 import { zValidator } from '../lib/validation';
 import { and, desc, eq, inArray, sql, type SQL } from 'drizzle-orm';
 import { z } from 'zod';
-import { ERROR_CODES, ruleKeyModeIssues, softwarePolicyRuleSchema, type SoftwarePolicyRuleMode } from '@breeze/shared';
+import { SOFTWARE_RULE_LISTS, oppositeListRuleSchema, softwarePolicyRuleSchema, type SoftwarePolicyRuleMode } from '@breeze/shared';
 import { db, runOnDbTransaction } from '../db';
 import {
   devices,
@@ -32,7 +32,8 @@ import {
 import { canManagePartnerWidePolicies, PARTNER_WIDE_WRITE_DENIED_MESSAGE } from '../services/partnerWideAccess';
 import { canMutateOrgWideGovernance, SITE_CEILING_WRITE_DENIED_MESSAGE } from '../services/siteCeilingAccess';
 import { assertMayArmInstall, assertMayArmRemoval, protectedAutoRemoveRefusal } from '../services/softwarePolicyAuthorization';
-import { disarmsRemoval, emptyAllowlistRefusal, SOFTWARE_POLICY_CHANGED_CODE, SOFTWARE_POLICY_CHANGED_MESSAGE } from '../services/softwarePolicyRemovalArming';
+import { carriedRuleListsRefusal, disarmsRemoval, emptyAllowlistRefusal, SOFTWARE_POLICY_CHANGED_CODE, SOFTWARE_POLICY_CHANGED_MESSAGE } from '../services/softwarePolicyRemovalArming';
+import { givenRuleLists, readRuleList, ruleListChanges, ruleListSaveRefusal, rulesToStore } from '../services/softwarePolicyRuleLists';
 import { assertMayManageExecutableRules } from '../services/softwarePolicyExecutableRulesAuthorization';
 import { cancelDisarmedPolicyUninstalls, type PolicySaveCancelReason } from '../services/softwarePolicyUninstallCancel';
 import { captureException } from '../services/sentry';
@@ -72,26 +73,37 @@ export const executableRuleSchema = z.object({
 
 const softwareRulesObjectSchema = z.object({
   software: z.array(softwarePolicyRuleSchema).optional(),
+  // The opposite answers: `approved` on a blocklist, `denied` on an allowlist.
+  // A save keeps them and may take entries out; it cannot add one yet
+  // (ruleListSaveRefusal).
+  approved: z.array(oppositeListRuleSchema).optional(),
+  denied: z.array(oppositeListRuleSchema).optional(),
   executable: z.array(executableRuleSchema).optional(),
   allowUnknown: z.boolean().optional(),
 });
 
 // The rules of an update. A list left out keeps its stored value, so whether
 // the policy still carries a rule is judged in the handler, on the result.
-// Unknown keys are stripped, so rules that name none of the three are refused
+// Unknown keys are stripped, so rules that name none of the keys are refused
 // here rather than saved as no change.
 const updateSoftwareRulesSchema = softwareRulesObjectSchema.refine(
-  (r) => r.software !== undefined || r.executable !== undefined || r.allowUnknown !== undefined,
-  { message: 'rules must include software, executable or allowUnknown' }
+  (r) => SOFTWARE_RULE_LISTS.some((list) => r[list] !== undefined) || r.executable !== undefined || r.allowUnknown !== undefined,
+  { message: 'rules must include software, approved, denied, executable or allowUnknown' }
 );
+
+/** At least one rule in any list. */
+function hasAnyRule(rules: { software?: unknown[]; approved?: unknown[]; denied?: unknown[]; executable?: unknown[] }): boolean {
+  return [rules.software, rules.approved, rules.denied, rules.executable].some((list) => (list?.length ?? 0) > 0);
+}
 
 // Both software[] and executable[] are optional, but the policy must carry
 // at least one rule in at least one of them. A PAM-only policy
 // (executable[] populated, software[] empty/absent) is valid; an inventory-
-// only policy (software[] populated, executable[] absent) is valid.
+// only policy (software[] populated, executable[] absent) is valid. So is one
+// that holds only approved[] or only denied[].
 export const softwareRulesSchema = softwareRulesObjectSchema.refine(
-  (r) => (r.software?.length ?? 0) > 0 || (r.executable?.length ?? 0) > 0,
-  { message: 'rules must include at least one software[] or executable[] entry' }
+  hasAnyRule,
+  { message: 'rules must include at least one software[], approved[], denied[] or executable[] entry' }
 );
 
 // NOTE: a non-strict z.object STRIPS unknown keys silently rather than
@@ -160,43 +172,23 @@ const optionalDeviceIdsSchema = z.object({
 });
 
 /**
- * #7947: a rule key that only one mode reads (e.g. allowlist `permittedOnly`)
- * is refused under any other mode, judged over the post-write state: the
- * resulting mode and the resulting rules. Returns the 400 body, or null.
- */
-function ruleKeyModeRefusal(
-  mode: SoftwarePolicyRuleMode,
-  software: ReadonlyArray<Record<string, unknown>>,
-): { error: string; code: string; issues: Array<{ index: number; key: string }> } | null {
-  const issues = ruleKeyModeIssues(mode, software);
-  if (issues.length === 0) return null;
-  const keys = Array.from(new Set(issues.map((issue) => issue.key))).join(', ');
-  return {
-    error: `Rule option ${keys} is not valid for a ${mode} policy`,
-    code: ERROR_CODES.SOFTWARE_RULE_KEY_MODE_MISMATCH,
-    issues,
-  };
-}
-
-/**
  * The rules an update stores. A list the request leaves out keeps its stored
  * value unchanged; a supplied one replaces it, and an empty one clears it.
  * `allowUnknown` left out keeps its stored value too, except beside new
  * software rules, where it means off (the editor relies on that).
  */
 function mergeRulesUpdate(
-  stored: unknown,
+  stored: { mode: string; rules: unknown },
   requested: z.infer<typeof updateSoftwareRulesSchema>,
+  mode: SoftwarePolicyRuleMode,
 ): SoftwarePolicyRulesDefinition {
-  const current = (stored ?? {}) as Partial<SoftwarePolicyRulesDefinition>;
+  const current = (stored.rules ?? {}) as Partial<SoftwarePolicyRulesDefinition>;
   const supplied = normalizeSoftwarePolicyRules(requested);
-  const software = requested.software === undefined ? current.software : supplied.software;
-  const executable = requested.executable === undefined ? current.executable : supplied.executable;
-  return {
-    software: Array.isArray(software) ? software : [],
+  return rulesToStore(stored, {
+    ...givenRuleLists(requested, supplied),
+    ...(requested.executable === undefined ? {} : { executable: supplied.executable ?? [] }),
     allowUnknown: requested.allowUnknown ?? (supplied.software.length === 0 && current.allowUnknown === true),
-    ...(Array.isArray(executable) && executable.length > 0 ? { executable } : {}),
-  };
+  }, mode) as unknown as SoftwarePolicyRulesDefinition;
 }
 
 /**
@@ -209,22 +201,20 @@ function ruleChanges(
   requested: z.infer<typeof updateSoftwareRulesSchema> | undefined,
   next: SoftwarePolicyRulesDefinition | undefined,
 ): {
-  ruleLists?: Partial<Record<'software' | 'executable', { before: number; after: number }>>;
+  ruleLists?: Partial<Record<'software' | 'approved' | 'denied' | 'executable', { before: number; after: number }>>;
   allowUnknown?: { before: boolean; after: boolean };
 } {
   const current = (stored ?? {}) as Partial<SoftwarePolicyRulesDefinition>;
-  const supplied = (['software', 'executable'] as const).filter((list) => requested?.[list] !== undefined);
   const before = current.allowUnknown === true;
   const after = next?.allowUnknown === true;
   const allowUnknown = next !== undefined && before !== after ? { allowUnknown: { before, after } } : {};
-  if (supplied.length === 0) return allowUnknown;
-  return {
-    ...allowUnknown,
-    ruleLists: Object.fromEntries(supplied.map((list) => [
-      list,
-      { before: current[list]?.length ?? 0, after: next?.[list]?.length ?? 0 },
-    ])),
+  const ruleLists = {
+    ...ruleListChanges(stored, requested, next),
+    ...(requested?.executable === undefined
+      ? {}
+      : { executable: { before: current.executable?.length ?? 0, after: next?.executable?.length ?? 0 } }),
   };
+  return Object.keys(ruleLists).length === 0 ? allowUnknown : { ...allowUnknown, ruleLists };
 }
 
 export function resolveOrgIdForWrite(
@@ -442,13 +432,13 @@ softwarePoliciesRoutes.post(
       owner = { orgId: resolvedOrg.orgId, partnerId: null };
     }
 
-    const rules = normalizeSoftwarePolicyRules(payload.rules);
-    if (rules.software.length === 0 && (rules.executable?.length ?? 0) === 0) {
+    const rules = rulesToStore(null, normalizeSoftwarePolicyRules(payload.rules), payload.mode) as unknown as SoftwarePolicyRulesDefinition;
+    if (!hasAnyRule(rules)) {
       return c.json({ error: 'At least one software or executable rule is required' }, 400);
     }
 
-    const keyModeRefusal = ruleKeyModeRefusal(payload.mode, rules.software);
-    if (keyModeRefusal) return c.json(keyModeRefusal, 400);
+    const listRefusal = ruleListSaveRefusal(null, rules, payload.mode);
+    if (listRefusal) return c.json(listRefusal.body, listRefusal.status);
 
     // #8959: the Breeze agent and Breeze Assist are never removed.
     const protectedRefusal = protectedAutoRemoveRefusal(rules);
@@ -465,7 +455,7 @@ softwarePoliciesRoutes.post(
     if (emptyRefusal) return c.json(emptyRefusal, 400);
 
     // #8959: a policy that uninstalls software by itself (autoRemove on a
-    // blocklist rule, or autoUninstall on either list) needs devices.execute + MFA.
+    // denying rule, or autoUninstall on either list) needs devices.execute + MFA.
     const armRemoveDenied = await assertMayArmRemoval(c, null, removalState);
     if (armRemoveDenied) return armRemoveDenied;
 
@@ -529,7 +519,7 @@ softwarePoliciesRoutes.post(
       details: {
         mode: policy.mode,
         enforceMode: policy.enforceMode,
-        rules: rules.software.length + (rules.executable?.length ?? 0),
+        rules: rules.software.length + (rules.approved?.length ?? 0) + (rules.denied?.length ?? 0) + (rules.executable?.length ?? 0),
         scheduleWarning,
       },
     });
@@ -810,11 +800,11 @@ softwarePoliciesRoutes.patch(
 
     // Merged up front (rather than inline below) so every rule check judges
     // the same rules the update will store.
+    const nextMode = payload.mode ?? policy.mode;
     let nextRules: SoftwarePolicyRulesDefinition | undefined;
     if (payload.rules !== undefined) {
-      nextRules = mergeRulesUpdate(policy.rules, payload.rules);
-      const resulting = normalizeSoftwarePolicyRules(nextRules);
-      if (resulting.software.length === 0 && (resulting.executable?.length ?? 0) === 0) {
+      nextRules = mergeRulesUpdate(policy, payload.rules, nextMode);
+      if (!hasAnyRule(normalizeSoftwarePolicyRules(nextRules))) {
         return c.json({ error: 'At least one software or executable rule is required' }, 400);
       }
     }
@@ -823,11 +813,10 @@ softwarePoliciesRoutes.patch(
     // the resulting pair (body value, else the stored one). An edit that
     // touches neither (rename, deactivate) is not refused for what is stored.
     if (payload.mode !== undefined || nextRules !== undefined) {
-      const keyModeRefusal = ruleKeyModeRefusal(
-        payload.mode ?? policy.mode,
-        normalizeSoftwarePolicyRules(nextRules ?? policy.rules).software,
-      );
-      if (keyModeRefusal) return c.json(keyModeRefusal, 400);
+      const carriedRefusal = carriedRuleListsRefusal(policy, payload.mode, payload.rules);
+      if (carriedRefusal) return c.json(carriedRefusal, 400);
+      const listRefusal = ruleListSaveRefusal(policy, normalizeSoftwarePolicyRules(nextRules ?? policy.rules), nextMode);
+      if (listRefusal) return c.json(listRefusal.body, listRefusal.status);
     }
 
     // #8959: the Breeze agent and Breeze Assist are never removed. Judged on
@@ -883,7 +872,13 @@ softwarePoliciesRoutes.patch(
     if (payload.enforceMode !== undefined) updates.enforceMode = payload.enforceMode;
     if (payload.remediationOptions !== undefined) updates.remediationOptions = payload.remediationOptions;
 
-    if (nextRules !== undefined) updates.rules = nextRules;
+    if (nextRules !== undefined) {
+      updates.rules = nextRules;
+    } else if (nextMode !== policy.mode && readRuleList(policy.rules, 'software').length > 0) {
+      // The kept rules mean something else now: `since` starts again on a
+      // blocklist and goes under any other mode.
+      updates.rules = mergeRulesUpdate(policy, {}, nextMode);
+    }
 
     let updated: typeof policy | undefined;
     let disarmCancel = { names: [] as string[], cancelled: 0 };
@@ -934,7 +929,8 @@ softwarePoliciesRoutes.patch(
     }
 
     const auditDetails = {
-      updatedFields: Object.keys(payload),
+      // A change of mode alone also writes the rules (see above).
+      updatedFields: Array.from(new Set([...Object.keys(payload), ...(updates.rules === undefined ? [] : ['rules'])])),
       ...ruleChanges(policy.rules, payload.rules, nextRules),
       scheduleWarning,
     };

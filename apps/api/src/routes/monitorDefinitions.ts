@@ -13,7 +13,9 @@ import {
   configurationPolicies,
   devices,
   deviceGroupMemberships,
+  deviceGroups,
   configPolicyMonitors,
+  sites,
 } from '../db/schema';
 import { authMiddleware, requireMfa, requirePermission, requireScope } from '../middleware/auth';
 import { PERMISSIONS } from '../services/permissions';
@@ -33,7 +35,7 @@ import {
 } from '../services/monitors/monitorService';
 import { buildCompiledCondition } from '../services/monitors/monitorCompiler';
 import { MONITOR_KIND_SPECS } from '../services/monitors/kinds';
-import { resolveMonitorsForDevice } from '../services/monitors/monitorResolver';
+import { resolveMonitorsForDevices } from '../services/monitors/monitorBatchResolver';
 import {
   monitorsLinkSettings,
   readMonitorsLink,
@@ -373,6 +375,17 @@ const attachSchema = z.union([
   }),
 ]);
 
+/** The organization of an assignment target; null for a device group of the partner. */
+async function organizationOfTarget(
+  level: 'organization' | 'site' | 'device_group',
+  targetId: string,
+): Promise<string | null> {
+  if (level === 'organization') return targetId;
+  const table = level === 'site' ? sites : deviceGroups;
+  const [target] = await db.select({ orgId: table.orgId }).from(table).where(eq(table.id, targetId)).limit(1);
+  return target?.orgId ?? null;
+}
+
 // POST /monitors/:id/attachments
 monitorDefinitionRoutes.post(
   '/:id/attachments',
@@ -463,6 +476,32 @@ monitorDefinitionRoutes.post(
         return policy;
       });
       configPolicyId = created.id;
+
+      // The entries POST /configuration-policies and its assignments route
+      // write (#15859). The assignment's entry names the organization that the
+      // policy now reaches, also when the policy itself belongs to the partner.
+      const { level, targetId } = body.createPolicyFor;
+      const policyEntry = {
+        resourceType: 'configuration_policy',
+        resourceId: created.id,
+        resourceName: created.name,
+      };
+      writeRouteAudit(c, {
+        ...policyEntry,
+        orgId: created.orgId,
+        action: 'config_policy.create',
+        details: {
+          ...(created.orgId ? {} : { ownerScope: 'partner', partnerId: created.partnerId }),
+          parentPolicyId: created.parentPolicyId ?? null,
+          monitorId: monitor.id,
+        },
+      });
+      writeRouteAudit(c, {
+        ...policyEntry,
+        orgId: created.orgId ?? await organizationOfTarget(level, targetId),
+        action: 'config_policy.assign',
+        details: { level, targetId, priority: 0 },
+      });
     }
 
     const { linkId, items, inheritance } = await readMonitorsLink(configPolicyId);
@@ -682,15 +721,16 @@ monitorDefinitionRoutes.get(
     const activity = await listMonitorDeviceActivity(monitor.id, auth);
     const activityByDevice = new Map(activity.map((row) => [row.deviceId, row]));
 
+    const resolutions = await resolveMonitorsForDevices(candidates.map((device) => device.id));
     const data: Array<Record<string, unknown>> = [];
     for (const device of candidates) {
       // A device that vanished between the candidate query above and here
       // (raced a delete) resolves as `device_missing`, not a fabricated
       // "zero monitors apply" — either way it drops out of this listing,
       // but the two must stay distinguishable at the resolver (#5677).
-      const resolution = await resolveMonitorsForDevice(device.id);
+      const resolution = resolutions.get(device.id);
       const match =
-        resolution.kind === 'resolved'
+        resolution?.kind === 'resolved'
           ? resolution.monitors.find((m) => m.monitorId === monitor.id)
           : undefined;
       if (!match) continue;

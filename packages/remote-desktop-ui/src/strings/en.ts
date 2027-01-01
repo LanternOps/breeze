@@ -208,6 +208,7 @@ export const en = {
   sasFailed: 'Ctrl+Alt+Del did not work on the remote.',
   lockFailed: 'The remote could not be locked.',
   inputNotDelivered: 'Input not delivered — the connection to the remote is down.',
+  clickTooLate: 'A click was too late and was not sent. Click again.',
   inputBackedUp: 'Input not delivered — the connection to the remote is backed up.',
   reliableInputClosed: 'Reliable input channel closed — using the standard input channel.',
   heldInputReleased: 'Held keys and mouse buttons were released on the remote.',

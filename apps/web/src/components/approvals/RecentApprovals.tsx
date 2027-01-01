@@ -10,7 +10,9 @@ import {
 } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 import { formatRelativeTime } from '@/lib/utils';
+import { formatNumber } from '@/lib/i18n/format';
 import { fetchWithAuth } from '../../stores/auth';
+import { EntityLink } from '../shared/EntityLink';
 import WispHandledLine, { approvalWispHandled } from './WispHandledLine';
 
 /**
@@ -38,7 +40,11 @@ export interface RecentApprovalRow {
   id: string;
   actionLabel: string;
   actionToolName: string;
+  orgId?: string | null;
   orgName: string | null;
+  /** The one device, and the ticket, that the action was about; null when there is none, or none this reader may see. */
+  targetDevice?: { id: string; hostname: string } | null;
+  ticket?: { id: string; number: string | null } | null;
   decidedAt: string | null;
   createdAt: string;
   /** Set when the approver approved but the server refused it; the row is
@@ -80,6 +86,23 @@ export function outcomeKind(row: RecentApprovalRow): 'success' | 'failure' | 'un
   if (SUCCESS_STATUSES.has(status)) return 'success';
   return 'unknown';
 }
+
+/** What the action was about: where to look whether it did what was approved. */
+function RecentTargets({ row }: { row: RecentApprovalRow }) {
+  const { t } = useTranslation('approvals');
+  if (!row.targetDevice && !row.ticket) return null;
+  return (
+    <p className="flex flex-wrap items-center gap-x-3 text-xs">
+      {row.targetDevice && <EntityLink kind="device" id={row.targetDevice.id} name={row.targetDevice.hostname} />}
+      {row.ticket && (
+        <EntityLink kind="ticket" id={row.ticket.id} name={t('ticketLink', { number: row.ticket.number ?? row.ticket.id.slice(0, 8) })} />
+      )}
+    </p>
+  );
+}
+
+const OrgName = ({ row }: { row: RecentApprovalRow }) =>
+  row.orgName ? <EntityLink kind="org" id={row.orgId ?? ''} name={row.orgName} tone="muted" /> : null;
 
 export default function RecentApprovals() {
   const { t } = useTranslation('approvals');
@@ -179,9 +202,10 @@ export default function RecentApprovals() {
                           <p className="truncate text-sm font-medium">{row.actionLabel}</p>
                           <WispHandledLine handled={wisp} testId={`approvals-recent-wisp-${row.id}`} />
                           <p className="text-xs text-muted-foreground">
-                            {row.orgName ?? ''}
+                            <OrgName row={row} />
                             {row.decidedAt ? `${row.orgName ? ' · ' : ''}${formatRelativeTime(new Date(row.decidedAt))}` : ''}
                           </p>
+                          <RecentTargets row={row} />
                         </div>
                       </div>
                     </li>
@@ -207,9 +231,10 @@ export default function RecentApprovals() {
                                 blank. */}
                             {t(/* i18n-dynamic */ `recent.status.${status}`, { defaultValue: status })}
                           </span>
-                          {row.orgName ? ` · ${row.orgName}` : ''}
+                          {row.orgName && <>{' · '}<OrgName row={row} /></>}
                           {row.decidedAt ? ` · ${formatRelativeTime(new Date(row.decidedAt))}` : ''}
                         </p>
+                        <RecentTargets row={row} />
                         {/* The reason the platform gave — the fact that was
                             invisible everywhere before this issue. */}
                         {row.intentOutcome?.reason && (
@@ -245,6 +270,11 @@ export default function RecentApprovals() {
                 );
               })}
             </ul>
+          )}
+          {!loading && !loadError && rows !== null && rows.length >= RECENT_LIMIT && (
+            <p className="mt-2 text-xs text-muted-foreground" data-testid="approvals-recent-newest">
+              {t('recent.newestOnly', { formatted: formatNumber(RECENT_LIMIT) })}
+            </p>
           )}
         </div>
       )}

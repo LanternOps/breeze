@@ -16,7 +16,7 @@ import { withDbAccessContext, type DbAccessContext } from '../../db';
 import {
   computeBillableMinutes, billableMinutesSql, BILLABLE_MINUTES_CHECK_NAME,
 } from '../../services/billableMinutes';
-import { BILLABLE_MINUTES_GRID } from '../../services/billableMinutes.test';
+import { BILLABLE_MINUTES_GRID } from '../../services/billableMinutes.fixtures';
 import {
   getTicketBillingSummary, readTimeEntryById, startTimer, stopTimer, updateTimeEntry,
   type TimeEntryActor,

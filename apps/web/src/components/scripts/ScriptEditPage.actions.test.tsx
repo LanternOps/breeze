@@ -53,7 +53,7 @@ beforeEach(() => {
   showToastMock.mockClear();
   answers = {
     'GET /scripts/s1': () => json(stored),
-    'GET /scripts?limit=100&page=1': () => json({ data: [stored, { ...stored, id: 's2', category: 'Printers' }], pagination: { total: 2 } }),
+    'GET /scripts?limit=100&page=1&includeContent=false': () => json({ data: [stored, { ...stored, id: 's2', category: 'Printers' }], pagination: { total: 2 } }),
   };
   fetchWithAuthMock.mockReset();
   fetchWithAuthMock.mockImplementation(async (url: string, init?: RequestInit) =>
@@ -334,11 +334,11 @@ describe('the categories the form offers', () => {
   });
 
   it('can be asked for again when they could not be read', async () => {
-    const works = answers['GET /scripts?limit=100&page=1']!;
-    answers['GET /scripts?limit=100&page=1'] = () => json({}, 500);
+    const works = answers['GET /scripts?limit=100&page=1&includeContent=false']!;
+    answers['GET /scripts?limit=100&page=1&includeContent=false'] = () => json({}, 500);
     await show();
     await waitFor(() => expect(form().categoriesUnread).toBeTypeOf('function'));
-    answers['GET /scripts?limit=100&page=1'] = works;
+    answers['GET /scripts?limit=100&page=1&includeContent=false'] = works;
     await act(async () => { await form().categoriesUnread!(); });
     expect(form().categories).toEqual(['Maintenance', 'Printers']);
     expect(form().categoriesUnread).toBeUndefined();

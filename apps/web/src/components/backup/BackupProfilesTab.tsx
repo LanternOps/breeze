@@ -997,6 +997,7 @@ export default function BackupProfilesTab() {
             <div className="mt-2">
               <PathList
                 items={draft.selections.file.paths}
+                backupFolders
                 onAdd={(value) =>
                   updateSelections("file", {
                     paths: [...draft.selections.file.paths, value],

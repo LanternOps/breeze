@@ -3,10 +3,14 @@
  * `POST /backup/jobs/bulk` (#7947 W8a), so the row route and the bulk route
  * apply the same checks and the same effects.
  *
- * The caller has already resolved the one organization the request acts in
- * and runs this inside a DB access context carrying the caller's own scope:
- * the row route inside its request transaction, the bulk route inside one
- * short transaction per job (lib/bulkOps.ts runBulkItems).
+ * Two steps, because what leaves for the queue and the device cannot be rolled
+ * back (#14784):
+ *   1. `cancelBackupJob` checks and writes, inside a DB access context that
+ *      carries the caller's own scope. The caller has already resolved the one
+ *      organization the request acts in.
+ *   2. `stopCancelledBackupJob` takes the dispatch off the queue, tells the
+ *      device to stop and audits. Call it only after the transaction of step 1
+ *      has committed.
  *
  * Every check reads the job and its device as they are now, never a stored
  * snapshot: the job must belong to `orgId`, and a caller limited to some sites
@@ -34,14 +38,19 @@ export type BackupJobCancelResult =
     ok: true;
     alreadyCancelled: false;
     row: BackupJobRow;
-    dispatchRemoved: boolean;
-    stopQueued: boolean;
-    /**
-     * The job was running and the stop signal did not reach the agent: it is
-     * marked cancelled, but the backup may still be running on the device.
-     */
-    stopSignalNotSent: boolean;
+    /** The status the cancel ended. */
+    previousStatus: 'pending' | 'running';
   };
+
+export type CancelledBackupJob = Extract<BackupJobCancelResult, { alreadyCancelled: false }>;
+
+export interface BackupJobStopResult {
+  /**
+   * The job was running and the stop signal did not reach the agent: it is
+   * marked cancelled, but the backup may still be running on the device.
+   */
+  stopSignalNotSent: boolean;
+}
 
 export const BACKUP_JOB_STOP_NOT_SENT_WARNING =
   'Job marked as cancelled but the stop signal could not be delivered to the agent. The backup may still be running on the device.';
@@ -65,16 +74,12 @@ export async function cancelBackupJob(params: {
   orgId: string;
   jobId: string;
   permissions: UserPermissions | undefined;
-  userId: string | null | undefined;
-  audit: (event: RouteAuditInput) => void;
   /**
    * When set, an already-cancelled job is reported as `alreadyCancelled`
    * instead of refused, so a repeated bulk request is unchanged rather than
    * skipped. The row route keeps its 409.
    */
   cancelledIsUnchanged?: boolean;
-  /** Merged into the audit row's details (bulk: `batchId`). */
-  auditDetails?: Record<string, unknown>;
 }): Promise<BackupJobCancelResult> {
   const { orgId, jobId, permissions } = params;
   const [current] = await db
@@ -112,6 +117,18 @@ export async function cancelBackupJob(params: {
     .returning();
 
   if (!row) return { ok: false, reason: 'not_cancelable' };
+  return { ok: true, alreadyCancelled: false, row, previousStatus: current.status };
+}
+
+/** Step 2 of a cancel, after its commit. Never throws for a queue or a device that cannot be reached. */
+export async function stopCancelledBackupJob(params: {
+  cancelled: CancelledBackupJob;
+  userId: string | null | undefined;
+  audit: (event: RouteAuditInput) => Promise<void> | void;
+  /** Merged into the audit row's details (bulk: `batchId`). */
+  auditDetails?: Record<string, unknown>;
+}): Promise<BackupJobStopResult> {
+  const { row, previousStatus } = params.cancelled;
 
   let dispatchRemoved = false;
   try {
@@ -122,11 +139,11 @@ export async function cancelBackupJob(params: {
 
   // A job still waiting for its device was never sent (#11013): there is nothing
   // to stop, and a pre-queue helper would apply the stop to the whole device.
-  // Read off the row the cancel itself settled, not `current`: a catch-up claim
-  // between that read and the cancel clears the window and sends the backup.
-  const neverSent = current.status === 'pending' && row.catchUpUntil != null;
+  // Read off the row the cancel itself settled, not the status before it: a
+  // catch-up claim between that read and the cancel clears the window and sends the backup.
+  const neverSent = previousStatus === 'pending' && row.catchUpUntil != null;
   let stopQueued = false;
-  if (current.status === 'running' || (current.status === 'pending' && !dispatchRemoved && !neverSent)) {
+  if (previousStatus === 'running' || (previousStatus === 'pending' && !dispatchRemoved && !neverSent)) {
     try {
       const { error } = await queueBackupStopCommand(row.deviceId, {
         userId: params.userId ?? undefined,
@@ -141,8 +158,8 @@ export async function cancelBackupJob(params: {
     }
   }
 
-  params.audit({
-    orgId,
+  await params.audit({
+    orgId: row.orgId,
     action: 'backup.job.cancel',
     resourceType: 'backup_job',
     resourceId: row.id,
@@ -154,12 +171,5 @@ export async function cancelBackupJob(params: {
     },
   });
 
-  return {
-    ok: true,
-    alreadyCancelled: false,
-    row,
-    dispatchRemoved,
-    stopQueued,
-    stopSignalNotSent: current.status === 'running' && !stopQueued,
-  };
+  return { stopSignalNotSent: previousStatus === 'running' && !stopQueued };
 }

@@ -1,4 +1,5 @@
-import type { Report } from '../ReportsList';
+import { REPORT_TYPES, type ReportType } from '@breeze/shared';
+import type { Report, ReportSchedule } from '../ReportsList';
 import type { SeriesDetail, SeriesOrgStatus, SeriesTargets } from './types';
 
 /** Name | Covers | Type | Schedule | Format | Last generated | Actions (W01's table). */
@@ -11,7 +12,23 @@ export type ReportsListEntry =
   | { kind: 'report'; report: Report }
   | { kind: 'series'; detail: SeriesDetail };
 
-export interface ReportsListView { filter: ReportsListFilter; seriesId: string | null }
+export type ReportsListSort = 'name' | 'type' | 'schedule' | 'lastGenerated';
+const SORTS: readonly ReportsListSort[] = ['name', 'type', 'schedule', 'lastGenerated'];
+/** In the order a schedule sorts by: how often it runs. */
+export const REPORT_SCHEDULES: readonly ReportSchedule[] = ['one_time', 'daily', 'weekly', 'monthly'];
+
+export interface ReportsListView {
+  filter: ReportsListFilter;
+  seriesId: string | null;
+  /** Recent runs in place of the reports. */
+  tab?: 'runs';
+  q?: string;
+  type?: ReportType;
+  schedule?: ReportSchedule;
+  /** Left out: the order of the server, the report changed last first. */
+  sort?: ReportsListSort;
+  dir?: 'desc';
+}
 export const DEFAULT_REPORTS_LIST_VIEW: ReportsListView = { filter: 'all', seriesId: null };
 
 /** What an entry covers, for the filter chips. A child row is "multi". */
@@ -40,24 +57,83 @@ export function filterListEntries(entries: ReportsListEntry[], filter: ReportsLi
   return filter === 'all' ? entries : entries.filter((entry) => entryCoverKind(entry) === filter);
 }
 
-// ---- hash: '' | <filter> | series/<uuid> | <filter>/series/<uuid> ----
+const entryOf = (entry: ReportsListEntry) =>
+  entry.kind === 'series'
+    ? { name: entry.detail.series.name, orgName: '', type: entry.detail.series.type, schedule: entry.detail.series.schedule, lastGenerated: summarizeSeriesDelivery(entry.detail.orgs).lastRunAt }
+    : { name: entry.report.name, orgName: entry.report.orgName ?? '', type: entry.report.type, schedule: entry.report.schedule, lastGenerated: entry.report.lastGeneratedAt };
+
+/** Search, type and schedule. The search looks at the name of the report and of its organization. */
+export function searchListEntries(entries: ReportsListEntry[], view: ReportsListView): ReportsListEntry[] {
+  const words = (view.q ?? '').trim().toLowerCase();
+  if (!words && !view.type && !view.schedule) return entries;
+  return entries.filter((entry) => {
+    const { name, orgName, type, schedule } = entryOf(entry);
+    return (!view.type || type === view.type)
+      && (!view.schedule || schedule === view.schedule)
+      && (!words || name.toLowerCase().includes(words) || orgName.toLowerCase().includes(words));
+  });
+}
+
+/** `typeLabel` because the types sort by what the person reads. What never ran comes last in both directions. */
+export function sortListEntries(entries: ReportsListEntry[], view: ReportsListView, typeLabel: (type: ReportType) => string): ReportsListEntry[] {
+  const { sort } = view;
+  if (!sort) return entries;
+  const sign = view.dir === 'desc' ? -1 : 1;
+  return entries
+    .map((entry) => ({ entry, of: entryOf(entry) }))
+    .sort(({ of: a }, { of: b }) => {
+      if (sort === 'lastGenerated') {
+        if (!a.lastGenerated || !b.lastGenerated) return Number(!a.lastGenerated) - Number(!b.lastGenerated);
+        return sign * (Date.parse(a.lastGenerated) - Date.parse(b.lastGenerated));
+      }
+      if (sort === 'schedule') return sign * (REPORT_SCHEDULES.indexOf(a.schedule as ReportSchedule) - REPORT_SCHEDULES.indexOf(b.schedule as ReportSchedule));
+      return sign * (sort === 'type' ? typeLabel(a.type as ReportType).localeCompare(typeLabel(b.type as ReportType)) : a.name.localeCompare(b.name));
+    })
+    .map(({ entry }) => entry);
+}
+
+/** A click on a column: that column (a date starts with the newest), then the other direction. */
+export function nextSort(view: ReportsListView, sort: ReportsListSort): ReportsListView {
+  const desc = view.sort === sort ? view.dir !== 'desc' : sort === 'lastGenerated';
+  return { ...view, sort, dir: desc ? 'desc' : undefined };
+}
+
+// ---- hash: '' | runs | <filter> | series/<uuid> | <filter>/series/<uuid>, then &q=&type=&schedule=&sort=&dir= ----
 const FILTER_TO_HASH: Record<ReportsListFilter, string> = { all: '', multi: 'multi-org', single: 'single-org', combined: 'combined' };
 const HASH_TO_FILTER: Record<string, ReportsListFilter> = { 'multi-org': 'multi', 'single-org': 'single', combined: 'combined' };
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 export function formatReportsListHash(view: ReportsListView): string {
-  const parts = [FILTER_TO_HASH[view.filter], view.seriesId ? `series/${view.seriesId}` : ''].filter(Boolean);
-  return parts.join('/');
+  const head = view.tab === 'runs'
+    ? 'runs'
+    : [FILTER_TO_HASH[view.filter], view.seriesId ? `series/${view.seriesId}` : ''].filter(Boolean).join('/');
+  const params = (['q', 'type', 'schedule', 'sort', 'dir'] as const).flatMap((key) => (view[key] ? [`${key}=${encodeURIComponent(view[key])}`] : []));
+  return [head, ...params].filter(Boolean).join('&');
 }
+
+const oneOf = <T extends string>(values: readonly T[], value: string | null): T | undefined => values.find((known) => known === value);
 
 export function parseReportsListHash(hash: string): ReportsListView | undefined {
   if (!hash) return undefined;
-  const segments = hash.split('/');
+  const parts = hash.split('&');
+  const head = parts[0]!.includes('=') ? '' : parts.shift()!;
+  const params = new URLSearchParams(parts.join('&'));
+  const sort = oneOf(SORTS, params.get('sort'));
+  const found: Partial<ReportsListView> = {
+    q: params.get('q') || undefined,
+    type: oneOf(REPORT_TYPES, params.get('type')),
+    schedule: oneOf(REPORT_SCHEDULES, params.get('schedule')),
+    sort,
+    dir: sort && params.get('dir') === 'desc' ? 'desc' : undefined,
+  };
+  for (const key of Object.keys(found) as (keyof typeof found)[]) if (found[key] === undefined) delete found[key];
+  if (head === 'runs') return { filter: 'all', seriesId: null, tab: 'runs', ...found };
+  const segments = head.split('/').filter(Boolean);
   let filter: ReportsListFilter = 'all';
   if (HASH_TO_FILTER[segments[0]!]) filter = HASH_TO_FILTER[segments.shift()!]!;
-  if (segments.length === 0) return { filter, seriesId: null };
+  if (segments.length === 0) return { filter, seriesId: null, ...found };
   if (segments.length === 2 && segments[0] === 'series' && UUID.test(segments[1]!)) {
-    return { filter, seriesId: segments[1]! };
+    return { filter, seriesId: segments[1]!, ...found };
   }
   return undefined;
 }

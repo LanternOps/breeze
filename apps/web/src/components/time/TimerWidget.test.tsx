@@ -1,4 +1,4 @@
-import { describe, expect, it, vi, beforeEach } from 'vitest';
+import { afterEach, describe, expect, it, vi, beforeEach } from 'vitest';
 import { render, screen, waitFor, fireEvent, act } from '@testing-library/react';
 
 let canManageBilling = true;
@@ -143,4 +143,58 @@ it('shows the manager billable draft in the stop outcome', async () => {
   fireEvent.click(await screen.findByTestId('timer-widget-stop'));
   fireEvent.click(screen.getByTestId('timer-stop-billable'));
   expect(screen.getByTestId('timer-stop-outcome')).toHaveTextContent('Non-billable');
+});
+
+describe('a hidden tab', () => {
+  let hidden = false;
+  const show = (visible: boolean) => act(async () => {
+    hidden = !visible;
+    document.dispatchEvent(new Event('visibilitychange'));
+  });
+  const wait = (ms: number) => act(async () => { await vi.advanceTimersByTimeAsync(ms); });
+
+  beforeEach(() => {
+    vi.useFakeTimers();
+    hidden = false;
+    vi.spyOn(document, 'hidden', 'get').mockImplementation(() => hidden);
+  });
+  afterEach(() => {
+    vi.useRealTimers();
+    vi.restoreAllMocks();
+  });
+
+  it('does not ask for the timer; shown again, it asks once and the elapsed time is right', async () => {
+    fetchWithAuth.mockResolvedValue(jsonRes(makeRunning()));
+    render(<TimerWidget />);
+    await wait(0);
+    await show(false);
+    await wait(10 * 60_000);
+    expect(fetchWithAuth).toHaveBeenCalledTimes(1);
+
+    await show(true);
+    expect(fetchWithAuth).toHaveBeenCalledTimes(2);
+    expect(screen.getByTestId('timer-widget-elapsed').textContent).toMatch(/11:3\d/);
+  });
+
+  it('still shows an answer that was on its way when the tab was hidden', async () => {
+    let answer!: (res: Response) => void;
+    fetchWithAuth.mockReturnValueOnce(new Promise<Response>((resolve) => { answer = resolve; }));
+    render(<TimerWidget />);
+    await show(false);
+    await act(async () => { answer(jsonRes(makeRunning())); });
+    expect(screen.getByTestId('timer-widget')).toBeTruthy();
+  });
+
+  it('shown while offline, it asks again on the next interval', async () => {
+    fetchWithAuth.mockResolvedValue(jsonRes(makeRunning()));
+    render(<TimerWidget />);
+    await wait(0);
+    await show(false);
+    await wait(5 * 60_000);
+    fetchWithAuth.mockRejectedValueOnce(new TypeError('Failed to fetch'));
+    await show(true);
+    await wait(60_000);
+    expect(fetchWithAuth).toHaveBeenCalledTimes(3);
+    expect(screen.getByTestId('timer-widget')).toBeTruthy();
+  });
 });

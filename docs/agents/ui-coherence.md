@@ -336,7 +336,7 @@ reading `main` at 607be48c40, not from a browser, unless it says otherwise.
 | S5 | apply a configuration policy to that group, then edit the rule and have the policy follow | 6 | Partly. An assignment takes a dynamic group, also a partner-wide one. Because the rule uses installed software, the group is accepted for patching, monitors and backup and refused for software policy, automation, remote access and maintenance (#9900). |
 | S6 | pin that group to the dashboard as a count that opens the list | 5, 6, 13 | Fails: the dashboard is a fixed layout (#13117, #6721) |
 | S7 | queue a script for an offline device from the device's own page and see it waiting | 8, 9 | Fails: the button is disabled there, though the list queues it (#13116) |
-| S8 | schedule the same script weekly from the dialog that runs it now | 8 | Fails: scheduling starts over in Automations |
+| S8 | schedule the same script weekly from the dialog that runs it now | 8 | Passes. Run in a browser on 2026-12-29 on a local stack at `eab7326f94` (#15676): **Schedule…** in the run dialog opens the flow editor with the script and its devices or group filled in, from the Devices list, a device's page, the devices of an application, Device groups, the Scripts list and "Run again". The weekly time is chosen in the editor, and Back returns to the list with the same devices ticked. `e2e-tests/tests/schedule-script.spec.ts` repeats it for the Devices list, Device groups and the Scripts list. |
 | S9 | from a printer row, open the printer's own web page through the proxy | 3 | Not checked; the printers page is in delivery (#13085) |
 | S10 | find custom fields by typing "UDF", and Automations by typing "jobs" | 4, 11 | Fails: no synonym support found in the palette (#12210) |
 | S11 | set up DNS security for some organizations and see on its page which organizations and sites it covers | 10 | Not checked. A customer could not tell how to scope it. |
@@ -434,6 +434,10 @@ baseline and fails only on new ones:
 - no new component that renders its own table of devices (rule 1): every device
   list mounts `DeviceListView` (`apps/web/src/components/devices/list/DeviceListView.tsx`);
   enforced by `no-new-device-tables.test.ts` (and `no-new-fetch-all-devices.test.ts`);
+- no new component that renders its own table of network assets (rule 1): every
+  list of network assets mounts `NetworkAssetListView`
+  (`apps/web/src/components/networkAssets/NetworkAssetListView.tsx`);
+  enforced by `no-new-network-asset-tables.test.ts`;
 - no new local dash for a missing value (rule 15): use `MissingValue`; enforced by
   `no-local-missing-value.test.ts`;
 - every page is in the nav registry or redirects (rule 11).

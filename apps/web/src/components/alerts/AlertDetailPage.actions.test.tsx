@@ -11,7 +11,8 @@ vi.mock('../../lib/permissions', () => ({
 vi.mock('../remediation/RemediationSuggestionsPanel', () => ({ default: () => null }));
 const fetchWithAuth = vi.fn();
 const showToast = vi.fn();
-vi.mock('../../stores/auth', () => ({
+vi.mock('../../stores/auth', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('../../stores/auth')>()),
   fetchWithAuth: (...args: unknown[]) => fetchWithAuth(...args),
   registerOrgIdProvider: vi.fn(),
 }));
@@ -20,7 +21,13 @@ vi.mock('../shared/Toast', async (importOriginal) => ({
   showToast: (a: unknown) => showToast(a),
 }));
 
+vi.mock('@/lib/authScope', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('@/lib/authScope')>()),
+  useJwtClaims: () => ({ status: 'resolved', claims: { scope: 'partner', orgId: null, partnerId: 'p-1' } }),
+}));
+
 import AlertDetailPage from './AlertDetailPage';
+import { recordAction } from './alertRecordActions.testHost';
 
 const ALERT = {
   id: 'a-1', title: 'CPU high', message: 'CPU over 90%', severity: 'critical', status: 'active',
@@ -54,7 +61,7 @@ const open = async () => {
   render(<AlertDetailPage alertId="a-1" />);
   await screen.findByRole('heading', { name: 'CPU high' });
 };
-const btn = (name: string | RegExp) => screen.queryByRole('button', { name });
+const btn = recordAction;
 
 describe('AlertDetailPage: the same actions as in the list', () => {
   it.each([
@@ -131,7 +138,7 @@ describe('AlertDetailPage: the same actions as in the list', () => {
     fireEvent.click(btn('Dismiss')!);
     fireEvent.click(await screen.findByTestId('alert-dismiss-confirm'));
     await waitFor(() => expect(showToast).toHaveBeenCalledWith(expect.objectContaining({ type: 'error', message: 'Refused by the server' })));
-    await waitFor(() => expect(btn('Dismiss')).toBeEnabled());
+    await waitFor(() => expect(btn('Dismiss')).not.toHaveAttribute('aria-disabled', 'true'));
     expect(screen.queryByText('Dismissed')).toBeNull();
   });
 
@@ -161,7 +168,7 @@ describe('AlertDetailPage: the same actions as in the list', () => {
     fetchWithAuth.mockImplementation(() => new Promise(() => {}));
     await act(async () => { answer(json({ status: 'resolved' })); });
     expect(screen.getByRole('heading', { name: 'Disk full' })).toBeInTheDocument();
-    expect(btn('Resolve')).toBeEnabled();
+    expect(btn('Resolve')).not.toHaveAttribute('aria-disabled', 'true');
   });
 });
 
