@@ -9,7 +9,7 @@ import {
   conversionFriendly, readPartnerConvertResult, readPartnerPreview, unconvertibleReasonKeys, type PartnerConversionPreview,
 } from '../monitoring/conversion/conversionApi';
 import { ConfirmDialog } from '../shared/ConfirmDialog';
-import { FilterBar } from '../shared/filter/FilterBar';
+import { SearchBox } from '../shared/filter/SearchBox';
 import { ObjectList, type ActionTargets, type ListColumn, type ListQueryState, type ListSource, type ObjectAction } from '../shared/list';
 import { PageHeader } from '../shared/PageHeader';
 import ReadFailed from '../shared/ReadFailed';
@@ -24,7 +24,6 @@ type Result = { converted: number; unconvertible: number };
 const ADDRESS = '/admin/monitor-conversion/partners';
 const DEFAULT_COLUMNS = ['partner', 'pendingRows', 'pendingPolicies', 'lastResult'];
 const NO_ROWS: Row[] = [];
-const NO_FIELDS: never[] = [];
 
 /** Every partner: the endpoint has no pages, so the list searches, sorts and pages them here. */
 async function readBacklog(address: string, signal: AbortSignal): Promise<Row[]> {
@@ -173,12 +172,13 @@ export default function MonitorConversionAdmin() {
         actions={actions}
         states={{ empty: <EmptyState title={t('monitorConversion.empty')} testId="monitor-conversion-empty" /> }}
         toolbar={(list) => (
-          <FilterBar
-            state={list}
-            fields={NO_FIELDS}
-            advanced={false}
-            search={{ scope: t('monitorConversion.search'), wait: false }}
-            testId="monitor-conversion-filter"
+          <SearchBox
+            framed
+            value={list.search}
+            onChange={list.setSearch}
+            scope={t('monitorConversion.search')}
+            wait={false}
+            testId="monitor-conversion-search"
           />
         )}
         testId="monitor-conversion"

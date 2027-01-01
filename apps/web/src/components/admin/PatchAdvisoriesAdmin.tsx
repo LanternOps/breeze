@@ -1,5 +1,4 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import type { FilterFieldDefinition } from '@breeze/shared';
 import { useTranslation } from 'react-i18next';
 import { ShieldAlert } from 'lucide-react';
 import { runAction, ActionError } from '@/lib/runAction';
@@ -17,6 +16,7 @@ import {
   type AdvisoryState,
 } from '@/lib/api/patchAdvisories';
 import { oneValuePerField, valueOfField } from '../patches/oneValueFilter';
+import { ADVISORY_STATES, patchAdvisoryFilterFields } from './patchAdvisoryFilter';
 import { showToast } from '../shared/Toast';
 import { ConfirmDialog } from '../shared/ConfirmDialog';
 import { Dialog } from '../shared/Dialog';
@@ -32,7 +32,6 @@ import '../../lib/i18n';
 const REASON_MIN = 3;
 const REASON_MAX = 500;
 const SEARCH_MAX = 255;
-const STATES: readonly AdvisoryState[] = ['candidate', 'active', 'withdrawn', 'expired'];
 const DEFAULT_COLUMNS = ['package', 'version', 'severity', 'state', 'partners', 'devices', 'expires'];
 
 const nameOf = (row: AdminPatchAdvisory) => `${row.packageId} ${row.version}`;
@@ -208,12 +207,8 @@ export default function PatchAdvisoriesAdmin() {
     ];
   }, [t]);
 
-  const fields = useMemo<FilterFieldDefinition[]>(() => [{
-    key: 'state', label: t('patchAdvisories.columns.state'), category: 'patchAdvisory', categoryLabel: t('patchAdvisories.title'),
-    type: 'enum', operators: ['equals'], enumValues: [...STATES],
-    enumLabels: Object.fromEntries(STATES.map((state) => [state, t(/* i18n-dynamic */ `patchAdvisories.state.${state}`)])),
-  }], [t]);
-  const supports = useMemo(() => oneValuePerField({ state: STATES }, t('patchAdvisories.filterNotHere')), [t]);
+  const fields = useMemo(() => patchAdvisoryFilterFields(t), [t]);
+  const supports = useMemo(() => oneValuePerField({ state: ADVISORY_STATES }, t('patchAdvisories.filterNotHere')), [t]);
 
   const onRow = (act: (row: AdminPatchAdvisory) => unknown) => async (targets: ActionTargets<AdvisoryQuery>) => {
     const row = targets.mode === 'ids' ? shown.current.get(targets.ids[0] ?? '') : undefined;

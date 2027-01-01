@@ -21,6 +21,7 @@ import { recoveryTokenFilterFields } from '../backup/recoveryTokenFilter';
 import { instanceFilterFields } from '../backup/mssqlInstances';
 import { vaultFilterFields } from '../backup/vaultRows';
 import { packageCatalogFilterFields } from '../admin/packageCatalogFilter';
+import { patchAdvisoryFilterFields } from '../admin/patchAdvisoryFilter';
 import { monitorDeviceFilterFields } from '../monitoring/monitorDeviceFilter';
 import { monitorFilterFields } from '../monitoring/monitorFilterCatalog';
 import { applicationDeviceFilterFields } from '../software/softwareDeviceList';
@@ -89,6 +90,7 @@ const FACTORIES: Record<string, { factory: Factory; ns: string }> = {
   instanceFilterFields: { factory: instanceFilterFields, ns: 'backup' },
   vaultFilterFields: { factory: vaultFilterFields, ns: 'backup' },
   packageCatalogFilterFields: { factory: packageCatalogFilterFields, ns: 'admin' },
+  patchAdvisoryFilterFields: { factory: patchAdvisoryFilterFields, ns: 'admin' },
   monitorDeviceFilterFields: { factory: monitorDeviceFilterFields, ns: 'monitoring' },
   monitorFilterFields: { factory: monitorFilterFields, ns: 'monitoring' },
   applicationDeviceFilterFields: { factory: applicationDeviceFilterFields, ns: 'policies' },
