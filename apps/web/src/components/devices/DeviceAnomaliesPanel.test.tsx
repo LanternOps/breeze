@@ -329,6 +329,25 @@ describe('DeviceAnomaliesPanel', () => {
     fireEvent.click(await screen.findByRole('button', { name: /^resolve$/i }));
     await waitFor(() => expect(screen.queryByTestId('anomaly-episode-episode-1')).toBeNull());
   });
+  it('brings the next older episode when one leaves a list that was cut', async () => {
+    let resolved = false;
+    const rows = Array.from({ length: 26 }, (_, i) => episode(`e${i}`));
+    fetchWithAuthMock.mockImplementation(async (input, init) => {
+      if (String(input) === '/config/ml-feature-flags') return flagsResponse;
+      if (init?.method === 'PATCH') {
+        resolved = true;
+        return makeJsonResponse({ data: { ...rows[0], status: 'resolved', closeReason: 'user', ongoing: false }, meta: { alertId: null, alertResolved: false, labelledMembers: 1 } });
+      }
+      return makeJsonResponse({ data: resolved ? rows.slice(1) : rows, focusedEpisodeId: null });
+    });
+    render(<DeviceAnomaliesPanel deviceId="dev-1" />);
+    await screen.findByText('The newest 25 anomalies are shown. There are more.');
+    fireEvent.click(screen.getAllByRole('button', { name: /^resolve$/i })[0]!);
+    expect(await screen.findByTestId('anomaly-episode-e25')).toBeInTheDocument();
+    expect(screen.queryByTestId('anomaly-episode-e0')).toBeNull();
+    expect(screen.queryByText(/There are more/)).toBeNull();
+  });
+
   it('refetches the list when a card action returns 409 (episode already closed elsewhere)', async () => {
     let listCalls = 0;
     fetchWithAuthMock.mockImplementation((input, init) => {

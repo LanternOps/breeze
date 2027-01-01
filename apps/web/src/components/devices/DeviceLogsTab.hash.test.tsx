@@ -9,7 +9,7 @@ import userEvent from '@testing-library/user-event';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import DeviceLogsTab from './DeviceLogsTab';
 import { fetchWithAuth } from '../../stores/auth';
-import { deviceEventLogHash } from '@/lib/deviceEventLogLink';
+import { deviceEventLogHash, eventLogFilterFromHash } from '@/lib/deviceEventLogLink';
 
 vi.mock('../../stores/auth', () => ({ fetchWithAuth: vi.fn() }));
 const fetchMock = vi.mocked(fetchWithAuth);
@@ -89,13 +89,17 @@ describe('DeviceLogsTab linked filter (#9791 F1)', () => {
     expect(screen.queryByTestId('device-logs-linked-filter')).not.toBeInTheDocument();
   });
 
-  it('a manual edit drops the linked state and the hash params', async () => {
+  it('a manual edit drops the linked state and keeps its filter under the keys of the tab', async () => {
     const user = userEvent.setup();
     window.location.hash = `#${deviceEventLogHash({ sources: ['disk'], from, to })}`;
     render(<DeviceLogsTab deviceId="d1" linkedFilter={{ sources: ['disk'], from, to }} />);
     await waitFor(() => expect(fetchMock).toHaveBeenCalled());
     await user.selectOptions(screen.getByTestId('device-logs-level-select'), 'error');
-    expect(window.location.hash).toBe('#eventlog');
+    expect(eventLogFilterFromHash(window.location.hash)).toBeUndefined();
+    expect(window.location.hash).toMatch(/^#eventlog&/);
+    for (const key of ['logLevel=error', 'logSource=disk', 'logFrom=', 'logTo=']) {
+      expect(window.location.hash).toContain(key);
+    }
     expect(screen.queryByTestId('device-logs-linked-filter')).not.toBeInTheDocument();
   });
 
@@ -108,15 +112,17 @@ describe('DeviceLogsTab linked filter (#9791 F1)', () => {
       fireEvent.change(screen.getByTestId('device-logs-start-date'), { target: { value: '2026-10-01T00:00' } })],
     ['end date', async () =>
       fireEvent.change(screen.getByTestId('device-logs-end-date'), { target: { value: '2026-10-02T00:00' } })],
-  ])('a manual edit of the %s drops the linked state and hash', async (_name, edit) => {
+  ])('a manual edit of the %s drops the linked state and keeps the rest of its filter', async (_name, edit) => {
     const user = userEvent.setup();
     window.location.hash = `#${deviceEventLogHash({ sources: ['disk'], from, to })}`;
     render(<DeviceLogsTab deviceId="d1" linkedFilter={{ sources: ['disk'], from, to }} />);
     await waitFor(() => expect(fetchMock).toHaveBeenCalled());
     await edit(user);
-    expect(window.location.hash).toBe('#eventlog');
-    expect(screen.queryByTestId('device-logs-linked-filter')).not.toBeInTheDocument();
-    // The other bound is still sent (as the input's own local value).
+    // Typed text is sent after a moment.
+    await waitFor(() => expect(screen.queryByTestId('device-logs-linked-filter')).not.toBeInTheDocument());
+    expect(eventLogFilterFromHash(window.location.hash)).toBeUndefined();
+    expect(window.location.hash).toMatch(/^#eventlog&/);
+    // The other bound is still sent.
     await waitFor(() => expect(lastParams().has('startDate')).toBe(true));
     expect(lastParams().has('endDate')).toBe(true);
   });
@@ -129,12 +135,13 @@ describe('DeviceLogsTab linked filter (#9791 F1)', () => {
     await waitFor(() => expect(fetchMock).toHaveBeenCalled());
     await user.selectOptions(screen.getByTestId('device-logs-level-select'), 'error');
     expect(screen.queryByTestId('device-logs-linked-filter')).not.toBeInTheDocument();
-    // hashchange to the bare tab, then the same link again
+    // hashchange to the keys of the tab, then the same link again
     await act(async () => rerender(<DeviceLogsTab deviceId="d1" linkedFilter={undefined} />));
+    window.location.hash = `#${deviceEventLogHash(filter)}`;
     await act(async () => rerender(<DeviceLogsTab deviceId="d1" linkedFilter={{ ...filter }} />));
     expect(screen.getByTestId('device-logs-linked-filter')).toBeInTheDocument();
     await waitFor(() => expect(lastParams().get('source')).toBe('disk'));
-    expect(lastParams().has('level')).toBe(false);
+    await waitFor(() => expect(lastParams().has('level')).toBe(false));
     expect(lastParams().get('page')).toBe('1');
   });
 
