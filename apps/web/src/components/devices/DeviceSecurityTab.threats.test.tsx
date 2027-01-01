@@ -28,7 +28,7 @@ const T = '2026-12-01T10:00:00.000Z';
 const BREEZE = exampleRow('breeze');
 
 type Reply = { status: number; body: unknown } | Promise<never>;
-const sent: Array<{ method: string; path: string; search: string }> = [];
+const sent: Array<{ method: string; path: string; search: string; body?: string }> = [];
 const server = {
   action: null as Promise<void> | null,
   findings: (): Reply => ({ status: 200, body: exampleAnswer([BREEZE]) }),
@@ -46,9 +46,9 @@ const ANSWERS: Record<string, unknown> = {
 };
 vi.mock('../../stores/auth', async (importOriginal) => ({
   ...(await importOriginal<typeof import('../../stores/auth')>()),
-  fetchWithAuth: async (path: string, init: { method?: string; beforeSend?(): void; onAnswer?(status: number): void } = {}) => {
+  fetchWithAuth: async (path: string, init: { method?: string; body?: string; beforeSend?(): void; onAnswer?(status: number): void } = {}) => {
     const url = new URL(path, 'http://x');
-    sent.push({ method: init.method ?? 'GET', path: url.pathname, search: url.search });
+    sent.push({ method: init.method ?? 'GET', path: url.pathname, search: url.search, body: init.body });
     init.beforeSend?.();
     await new Promise((resolve) => setTimeout(resolve, 1));
     if (init.method === 'POST') await server.action;
@@ -115,7 +115,8 @@ describe('what reads what again', () => {
     fireEvent.click(screen.getByTestId(`edr-${action}-btn`));
     fireEvent.click(screen.getByTestId(`edr-${action}-confirm`));
     await settle();
-    expect(count('/s1/isolate')).toBe(1);
+    expect(sent.filter(({ path }) => path === '/s1/isolate').map(({ body }) => JSON.parse(body!)))
+      .toEqual([{ orgId: ORG, deviceIds: [DEVICE], isolate: action === 'isolate' }]);
     expect(screen.queryByTestId(`edr-${action}-confirm`)).toBeNull();
     expect(count('/security/findings')).toBe(1);
   });
@@ -164,7 +165,7 @@ describe('a list that is opened while an action is sent reads again when it is a
   });
 });
 
-it('without devices:execute nothing on the tab starts a command', async () => {
+it('without devices:execute: no action of the list, no isolation, no full scan, no cancelled scan', async () => {
   signIn('devices:read');
   await show();
   expect(inTable().getByText(BREEZE.title)).toBeInTheDocument();
