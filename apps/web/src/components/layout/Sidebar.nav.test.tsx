@@ -95,6 +95,8 @@ describe('navSections structure (#1321, #1324)', () => {
       '/sites',
       // Parked devices awaiting assignment (full partner admins only).
       '/devices/unassigned',
+      // Everybody who may approve a device, not the platform administrator alone.
+      '/admin/quarantined',
       '/monitoring',
       '/discovery',
       '/monitoring/printers',
