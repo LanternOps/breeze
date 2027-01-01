@@ -9,15 +9,9 @@ import { loginPathWithNext } from '../../lib/authScope';
 import { showToast } from '../shared/Toast';
 import { Dialog } from '../shared/Dialog';
 import { formatMoney } from '../billing/shared/format';
-import { timesheetWeekOf } from '../time/timeEntryDay';
+import { MissingRateList } from '../billing/shared/MissingRateList';
 import type { BillingReadState } from './TicketTimeBilling';
 import type { AssembleInvoiceResponse, BlockedCurrencyGroup, MissingRateEntry } from './ticketWorkbenchTypes';
-
-/** The timesheet week and technician an entry stands on, or null when the answer did not say. */
-function timesheetHref(entry: MissingRateEntry): string | null {
-  if (!entry.day || !entry.technicianId) return null;
-  return `/timesheet#week=${timesheetWeekOf(entry.day)}&tech=${encodeURIComponent(entry.technicianId)}`;
-}
 
 const TITLE_ID = 'ticket-invoice-blocked-title';
 
@@ -162,28 +156,9 @@ export default function TicketInvoiceAction({ ticketId, billingRead }: {
             </div>
           )}
           {invoiceMissingRate.length > 0 && (
-            <div data-testid="ticket-invoice-missing-rate">
+            <div className="space-y-2">
               <p className="font-medium">{t('ticketWorkbench.invoice.missingRateHeading')}</p>
-              <ul className="mt-1 list-disc pl-4">
-                {invoiceMissingRate.map((m) => (
-                  <li key={m.timeEntryId} data-testid={`ticket-invoice-missing-rate-${m.timeEntryId}`}>
-                    {t('ticketWorkbench.invoice.missingRateEntry', { description: m.description, hours: m.hours })}
-                    {timesheetHref(m) && (
-                      <a
-                        href={timesheetHref(m)!}
-                        aria-label={t('ticketWorkbench.invoice.setRateFor', { description: m.description })}
-                        className="ml-2 font-medium text-primary-ink underline"
-                        data-testid={`ticket-invoice-set-rate-${m.timeEntryId}`}
-                      >
-                        {t('ticketWorkbench.invoice.setRate')}
-                      </a>
-                    )}
-                  </li>
-                ))}
-              </ul>
-              {invoiceMissingRate.some((m) => !timesheetHref(m)) && <a href="/timesheet" className="mt-1 inline-block font-medium text-primary-ink underline" data-testid="ticket-invoice-set-rate">
-                {t('ticketWorkbench.invoice.setRate')}
-              </a>}
+              <MissingRateList entries={invoiceMissingRate} testIdPrefix="ticket-invoice" />
             </div>
           )}
           <div className="flex justify-end">
