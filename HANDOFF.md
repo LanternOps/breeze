@@ -1,7 +1,3 @@
-## State
-
-Working: built, reviewed and pushed; `pnpm pre-pr` is running. The counts under "Checks" follow.
-
 # Office add-ins: the chat follows the answer, keeps the question and never stays grey
 
 Branch `fix/addins-chat-follows-and-keeps`, from `origin/main` e9c57f19c6. No pull request is open.
@@ -34,7 +30,18 @@ one private note for the orchestrator: `packages/office-addin-core/src/chat/chat
 
 ## Checks
 
-CHECKS
+| What | Files | Tests | Type check |
+|---|---|---|---|
+| `packages/office-addin-core` | 27 of 27 | 375 passed | clean |
+| `apps/excel-addin` | 19 of 19 | 106 passed | clean |
+| `apps/word-addin` | 13 of 13 | 70 passed | clean |
+| `apps/powerpoint-addin` | 13 of 13 | 62 passed | clean |
+| `apps/outlook-addin` | 23 of 23 | 184 passed | clean |
+| `apps/api`, `clientAiTools.contract.test.ts` (reads the core) | 1 of 1 | 4 passed | in `pre-pr` |
+
+`pnpm pre-pr`: 65 checks passed and the command itself **ended with exit 1**. Two contracts (`check-workflow-security`, `hide-lure-comments`) never started: an earlier run of mine, stopped half way, still held the slots, and they gave up after 480 seconds. Run alone afterwards they passed (189 and 36 tests). The whole command was not repeated.
+
+Not run: real Office, the integration suites (nothing under `apps/api` changed), the production builds of the add-ins.
 
 Review: one round by one reviewer, 11 findings. Nine fixed, all with a test seen red first. One is deviation 6. One is handed over.
 
