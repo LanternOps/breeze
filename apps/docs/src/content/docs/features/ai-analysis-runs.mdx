@@ -102,7 +102,7 @@ Spend is model cost plus sandbox compute. A run still in progress counts at its 
 
 ## Attaching a file to a ticket
 
-Open the run, find the file under **Files this run produced**, and choose **Attach as internal note**. Under **Ticket the file goes to**, choose the ticket, then choose **Attach as internal note** again. Breeze links the file to the ticket as an attachment and adds an internal comment — by reference, not by copy, so nothing is duplicated. The success message appears after both steps complete. Because it's a reference, the attachment expires along with the underlying file (see "Reading the run" above).
+Open the run, find the file under **Files this run produced**, and choose **Attach as internal note**. Under **Ticket the file goes to**, choose the ticket, then choose **Attach (file name) as internal note**. Breeze links the file to the ticket as an attachment and adds an internal comment — by reference, not by copy, so nothing is duplicated. The success message appears after both steps complete. Because it's a reference, the attachment expires along with the underlying file (see "Reading the run" above).
 
 A file can also be attached to a report run, by reference. This is done through the API only: `POST /reports/runs/:id/attachments/from-artifact`, which needs `reports:write`.
 
