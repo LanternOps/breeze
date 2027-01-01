@@ -1,13 +1,18 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { formatViewerString } from '../strings/types';
 import { useViewerStrings } from '../strings/StringsContext';
-import { formatDuration } from './ViewerToolbar';
+import { formatDuration } from './duration';
 
-/** The one place that tells a screen reader what state the session is in. It is there before its first text. */
-export function StateAnnouncer({ text }: { text: string }) {
+/**
+ * The one place that tells a screen reader what state the session is in. It is
+ * there before its first text. `onlyAfterAnother` is a text that is news only
+ * after some other state was said. `aria-live` and no role: a page around the
+ * viewer has a `status` of its own.
+ */
+export function StateAnnouncer({ text, onlyAfterAnother }: { text: string; onlyAfterAnother?: string }) {
   const [said, setSaid] = useState('');
-  useEffect(() => setSaid(text), [text]);
-  return <div role="status" data-testid="viewer-state" className="sr-only">{said}</div>;
+  useEffect(() => setSaid((before) => (text === onlyAfterAnother && !before ? '' : text)), [text, onlyAfterAnother]);
+  return <div aria-live="polite" aria-atomic="true" data-testid="viewer-state" className="sr-only">{said}</div>;
 }
 
 /** "Waiting for 1:05", counted from `since` or from when it appeared. Not read out every second. */

@@ -5,6 +5,7 @@ import type { TransportCapabilities } from '../transports/types';
 import { transportHasQualityControls } from '../transportTuning';
 import { webrtcSwitchUnavailableReason, shouldShowWebRTCSwitchPill } from '../transportAvailability';
 import { detectViewerOs, shortcutLabel } from '../inputSafety';
+import { formatDuration } from './duration';
 import { keepInWindow } from './menuInWindow';
 import { ClipboardChip } from './ClipboardChip';
 import type { ClipboardChipInput } from '../clipboardChip';
@@ -183,16 +184,6 @@ function UserIcon({ className }: { className?: string }) {
       <path d="M8 8a3 3 0 1 0 0-6 3 3 0 0 0 0 6ZM2 14s-1 0-1-1 1-4 7-4 7 3 7 4-1 1-1 1H2Z" />
     </svg>
   );
-}
-
-/** "1:05", and "1:00:05" from an hour on. */
-export function formatDuration(startDate: Date): string {
-  const seconds = Math.floor((Date.now() - startDate.getTime()) / 1000);
-  const h = Math.floor(seconds / 3600);
-  const m = Math.floor((seconds % 3600) / 60);
-  const s = seconds % 60;
-  if (h > 0) return `${h}:${String(m).padStart(2, '0')}:${String(s).padStart(2, '0')}`;
-  return `${m}:${String(s).padStart(2, '0')}`;
 }
 
 function monitorTitle(m: MonitorInfo, strings: ViewerStrings): string {

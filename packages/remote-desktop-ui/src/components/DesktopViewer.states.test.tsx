@@ -296,7 +296,7 @@ describe('a screen reader', () => {
   it('hears each state from one place that is always there', async () => {
     const s = await connecting();
     const region = screen.getByTestId('viewer-state');
-    expect(region.getAttribute('role')).toBe('status');
+    expect(region.getAttribute('aria-live')).toBe('polite');
     expect(state()).toBe(en.stateConnecting);
     await s.ask();
     expect(state()).toBe(en.stateAsking);
@@ -316,6 +316,17 @@ describe('a screen reader', () => {
     expect(state()).toBe(en.stateReconnecting);
     await advance(5_000);
     expect(state()).toBe(en.stateReconnecting);
+  });
+
+  it('on a page, which speaks too, hears only what the page does not know', async () => {
+    const s = await open({ kind: 'browser' });
+    expect(state()).toBe('');
+    await lose(s.peer);
+    expect(state()).toBe(en.stateReconnecting);
+    await connected(s.peers[1]);
+    expect(state()).toBe(en.stateConnected);
+    await act(async () => { s.peers[1].control.receive({ type: 'session_ending', reason: 'idle_timeout_exceeded' }); });
+    expect(state()).toBe('');
   });
 
   it('hears that the session is over, and why', async () => {

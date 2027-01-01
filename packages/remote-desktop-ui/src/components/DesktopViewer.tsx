@@ -3969,14 +3969,17 @@ function DesktopSession({ connection, host, onDisconnect, onError: onErrorProp, 
   const endedCardText = endedReason
     ? endedText(endedReason, strings)
     : shownError?.timedOut ? shownError.message : strings.disconnected;
+  // A page says by itself that it connects, is connected, has a problem, and is at the end.
+  const pageSpeaks = host.kind === 'browser';
   const stateText = () => {
+    if (pageSpeaks && (status === 'disconnected' || status === 'error')) return '';
     if (status === 'disconnected') return formatViewerString(strings.stateEnded, { message: endedCardText });
     if (status === 'error') {
       return formatViewerString(errorKind === 'error' ? strings.stateError : strings.stateEnded, { message: errorCardText ?? '' }).trim();
     }
     if (askingSince !== null) return strings.stateAsking;
     if (switchingSession || switchingTo) return strings.stateSwitching;
-    if (status === 'connecting') return strings.stateConnecting;
+    if (status === 'connecting') return pageSpeaks ? '' : strings.stateConnecting;
     return status === 'reconnecting' ? strings.stateReconnecting : strings.stateConnected;
   };
   // Without a connection only what was lost still matters.
@@ -4059,7 +4062,7 @@ function DesktopSession({ connection, host, onDisconnect, onError: onErrorProp, 
         // A page has a button of its own.
         onEndSession={host.kind === 'tauri' && !isOver ? handleEndSession : undefined}
       />
-      <StateAnnouncer text={stateText()} />
+      <StateAnnouncer text={stateText()} onlyAfterAnother={pageSpeaks ? strings.stateConnected : undefined} />
       <div className="flex-1 overflow-hidden flex items-center justify-center bg-black relative">
         {/* Holds the video/canvas; scrolls them at 100% (view scaling, #8241).
             Hidden for VNC so it never sits over noVNC's own container. */}
