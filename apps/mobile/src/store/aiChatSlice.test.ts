@@ -18,6 +18,10 @@ import reducer, {
   planProposed,
   planStreamEvent,
   setTurnModel,
+  catchUpFailed,
+  messageNotSent,
+  turnRerun,
+  userMessageStored,
   type AiChatState,
   type ChatMessage,
 } from './aiChatSlice';
@@ -25,6 +29,7 @@ import reducer, {
 const INITIAL: AiChatState = {
   sessionId: null,
   messages: [],
+  unsent: [],
   streamingMessageId: null,
   inFlightTool: null,
   status: 'idle',
@@ -210,6 +215,7 @@ describe('aiChatSlice', () => {
           isStreaming: true,
         },
       ],
+      unsent: [],
       streamingMessageId: 'a-old',
       inFlightTool: { toolUseId: 'tu', toolName: 'x' },
       status: 'streaming',
@@ -393,5 +399,118 @@ describe('aiChatSlice model provenance (W05)', () => {
     expect(s.inFlightTool).toBeNull();
     expect(s.status).toBe('idle');
     expect(s.error).toBeNull();
+  });
+});
+
+describe('a message is never lost', () => {
+  const say = (id: string, content = id) => addUserMessage({ id, content, sentAt: 't' });
+  const pulse = (id: string) => addPendingAssistantMessage({ id, sentAt: 't' });
+  const u = (id: string, content = id): ChatMessage => ({ id, role: 'user', content, sentAt: 't' });
+  const a = (id: string, content = id): ChatMessage =>
+    ({ id, role: 'assistant', content, toolEvents: [], sentAt: 't', isStreaming: false });
+  const play = (...actions: Parameters<typeof reducer>[1][]) => actions.reduce<AiChatState>(reducer, INITIAL);
+  const open = loadHistory({ sessionId: 's1', messages: [u('s-1', 'old'), a('a-1')] });
+  const read = (messages: ChatMessage[], complete: boolean) => reconcileHistory({ sessionId: 's1', messages, complete });
+
+  it('a message the server never got stays on screen as not sent', () => {
+    let s = play(open, say('m1', 'help'), pulse('m1a'), read([u('s-1', 'old'), a('a-1')], false));
+    expect(s.unsent).toMatchObject([{ id: 'm1', content: 'help', state: 'checking', sessionId: 's1' }]);
+    expect(s.status).toBe('streaming');
+    // The older answer is finished: it must not pulse while the check runs.
+    expect(s.messages.at(-1)).toMatchObject({ id: 'a-1', isStreaming: false });
+    s = reducer(s, read([u('s-1', 'old'), a('a-1')], true));
+    expect(s.unsent).toMatchObject([{ id: 'm1', state: 'not_sent', verify: true }]);
+    expect(s.status).toBe('idle');
+  });
+
+  it('a message that arrives a moment later joins the conversation', () => {
+    const s = play(
+      open, say('m1', 'help'), pulse('m1a'),
+      read([u('s-1', 'old'), a('a-1')], false),
+      read([u('s-1', 'old'), a('a-1'), u('s-2', 'help')], false),
+    );
+    expect(s.unsent).toEqual([]);
+    expect(s.messages.map((m) => m.id)).toEqual(['s-1', 'a-1', 's-2', 'pending-s-2']);
+    expect(s.streamingMessageId).toBe('pending-s-2');
+  });
+
+  it('a refused message leaves the conversation with its reason', () => {
+    const s = play(open, say('m1', 'help'), pulse('m1a'), messageNotSent({ id: 'm1', reason: 'Budget used up.' }));
+    expect(s.messages.map((m) => m.id)).toEqual(['s-1', 'a-1']);
+    expect(s.unsent).toMatchObject([{ id: 'm1', reason: 'Budget used up.', verify: false }]);
+    expect(s).toMatchObject({ status: 'idle', streamingMessageId: null, error: null });
+  });
+
+  it('a message without a conversation waits, then belongs to the one that is started next', () => {
+    let s = play(say('m1', 'help'), messageNotSent({ id: 'm1', reason: 'Could not start a session.' }));
+    expect(s.unsent).toMatchObject([{ id: 'm1', sessionId: null }]);
+    s = reducer(s, sessionCreated({ sessionId: 's9' }));
+    expect(s.unsent[0].sessionId).toBe('s9');
+  });
+
+  it('opening another conversation keeps what was on its way, and finds it again if it arrived', () => {
+    let s = play(open, say('m1', 'help'), pulse('m1a'), loadHistory({ sessionId: 's2', messages: [u('x', 'help')] }));
+    expect(s.unsent).toMatchObject([{ id: 'm1', sessionId: 's1', verify: true }]);
+    s = reducer(s, loadHistory({ sessionId: 's1', messages: [u('s-1', 'old'), a('a-1'), u('s-2', 'help'), a('a-2')] }));
+    expect(s.unsent).toEqual([]);
+  });
+
+  it('the server being out of reach is not "not sent"', () => {
+    const s = play(open, say('m1', 'help'), pulse('m1a'), catchUpFailed({ error: 'x' }));
+    expect(s.unsent).toMatchObject([{ id: 'm1', state: 'unknown', verify: true }]);
+    expect(s).toMatchObject({ status: 'idle', error: null, streamingMessageId: null });
+  });
+
+  it('a stored message whose answer broke off offers the retry on a row of its own', () => {
+    const s = play(open, say('m1', 'help'), pulse('m1a'), userMessageStored({ id: 'm1' }), catchUpFailed({ error: 'Lost.' }));
+    expect(s.unsent).toEqual([]);
+    expect(s.messages.at(-1)).toMatchObject({ id: 'm1a', failed: true, failureCode: 'disconnect', isStreaming: false });
+    expect(s).toMatchObject({ status: 'error', error: 'Lost.' });
+  });
+
+  it('"New chat" keeps a message of a real conversation and discards one that had none', () => {
+    const kept = play(open, say('m1'), messageNotSent({ id: 'm1', reason: null }), resetChat());
+    expect(kept).toMatchObject({ sessionId: null, messages: [], unsent: [{ id: 'm1', sessionId: 's1' }] });
+    const onItsWay = play(open, say('m1'), pulse('m1a'), resetChat());
+    expect(onItsWay).toMatchObject({ sessionId: null, messages: [], status: 'idle', unsent: [{ id: 'm1', verify: true }] });
+    const dropped = play(say('m1'), messageNotSent({ id: 'm1', reason: null }), resetChat());
+    expect(dropped.unsent).toEqual([]);
+  });
+});
+
+describe('the end of an answer', () => {
+  const turn = [
+    addUserMessage({ id: 'u', content: 'q', sentAt: 't' }),
+    addPendingAssistantMessage({ id: 'a', sentAt: 't' }),
+  ].reduce<AiChatState>(reducer, INITIAL);
+
+  it('a failure with a reason is not replaced by "No reply."', () => {
+    let s = reducer(turn, failAssistantMessage({ id: 'a', error: 'Monthly AI budget used up.', code: 'budget_exceeded' }));
+    s = reducer(s, finishAssistantMessage({ id: 'a', failIfEmpty: { error: 'No reply. Tap to retry.' } }));
+    expect(s.error).toBe('Monthly AI budget used up.');
+    expect(s.messages.at(-1)).toMatchObject({ failed: true, failureCode: 'budget_exceeded' });
+  });
+
+  it('Stop before the first word leaves the question and no error', () => {
+    const s = reducer(turn, finishAssistantMessage({ id: 'a', stopped: true, failIfEmpty: { error: 'No reply.' } }));
+    expect(s.messages.map((m) => m.id)).toEqual(['u']);
+    expect(s).toMatchObject({ status: 'idle', error: null, streamingMessageId: null });
+  });
+
+  it('Stop keeps what was written', () => {
+    let s = reducer(turn, appendDelta({ id: 'a', delta: 'half' }));
+    s = reducer(s, finishAssistantMessage({ id: 'a', stopped: true, failIfEmpty: { error: 'No reply.' } }));
+    expect(s.messages.at(-1)).toMatchObject({ content: 'half', isStreaming: false });
+    expect((s.messages.at(-1) as { failed?: boolean }).failed).toBeUndefined();
+  });
+
+  it('a second run clears the failure and keeps what the first one wrote', () => {
+    let s = reducer(turn, appendDelta({ id: 'a', delta: 'half' }));
+    s = reducer(s, failAssistantMessage({ id: 'a', error: 'x', code: 'timeout' }));
+    s = reducer(s, turnRerun({ userMessageId: 'u' }));
+    expect(s.messages).toMatchObject([{ id: 'u' }, { id: 'a', content: 'half' }]);
+    expect((s.messages[1] as { failed?: boolean }).failed).toBeUndefined();
+    const empty = reducer(reducer(turn, failAssistantMessage({ id: 'a', error: 'x' })), turnRerun({ userMessageId: 'u' }));
+    expect(empty.messages.map((m) => m.id)).toEqual(['u']);
   });
 });

@@ -212,6 +212,15 @@ export function abortAiPlan(sessionId: string): Promise<PlanCallResult> {
 }
 
 /**
+ * Stop the answer that is being written. What was written stays in the
+ * conversation, and the turn's own stream then ends with `done`. A 409 means
+ * no answer is being written for this conversation.
+ */
+export function interruptAiSession(sessionId: string): Promise<PlanCallResult> {
+  return planCall(`/ai/sessions/${sessionId}/interrupt`);
+}
+
+/**
  * The approval mode the server enforces for the caller's org, read from
  * `GET /ai/usage` (same `ai_sessions:use` gate as chat, same effective-budget
  * resolver as the approval gate). Null when there is no org budget to report.
@@ -301,8 +310,10 @@ export type AiStreamEvent =
   // W05: what actually ran this turn, and the alternatives after a refusal.
   | { type: 'turn_model'; turnModel: AiTurnModel | null }
   | { type: 'model_refusal'; category: string | null; alternatives: Array<{ offeringId: string; displayName: string }>; docsUrl?: string }
-  | { type: 'error'; message: string }
-  | { type: 'done' }
+  // `code` names the failure; absent on older servers (see turnState.ts).
+  | { type: 'error'; message: string; code?: string }
+  // `stopped`: the turn ended because someone pressed Stop.
+  | { type: 'done'; stopped?: boolean }
   | { type: 'unknown'; raw: { event: string; data: unknown } };
 
 export interface SseStreamHandle {
@@ -314,9 +325,21 @@ export interface SseStreamOptions {
   content: string;
   /** W05: the composer's pending model choice for THIS turn. */
   model?: ModelChoice;
+  /**
+   * Run the conversation's last user message again. The server reuses the
+   * stored row when its text is the same, so no second copy appears.
+   */
+  retry?: boolean;
   onEvent: (event: AiStreamEvent) => void;
+  /** Exactly one of `onError` and `onDone` is called, once. */
   onError: (err: Error) => void;
-  onDone: () => void;
+  /** `sawDone: false`: the connection closed before the server said the turn was over. */
+  onDone: (end: StreamEnd) => void;
+}
+
+export interface StreamEnd {
+  sawDone: boolean;
+  stopped: boolean;
 }
 
 const KNOWN_EVENT_TYPES = new Set([
@@ -349,7 +372,19 @@ const KNOWN_EVENT_TYPES = new Set([
 // token; a second 401 (or a failed refresh) surfaces to the caller.
 export function streamChat(opts: SseStreamOptions): SseStreamHandle {
   let aborted = false;
-  let didEmitDone = false;
+  // One outcome per stream. React Native reports a broken connection twice:
+  // readyState 4 first (with the status it already had), then `error`.
+  let settled = false;
+  const fail = (err: Error) => {
+    if (settled) return;
+    settled = true;
+    opts.onError(err);
+  };
+  const finish = (end: StreamEnd) => {
+    if (settled) return;
+    settled = true;
+    opts.onDone(end);
+  };
   let currentXhr: XMLHttpRequest | null = null;
 
   const handleSseBlock = (block: string) => {
@@ -370,8 +405,7 @@ export function streamChat(opts: SseStreamOptions): SseStreamHandle {
     if (KNOWN_EVENT_TYPES.has(event)) {
       opts.onEvent(parsed as AiStreamEvent);
       if (event === 'done') {
-        didEmitDone = true;
-        opts.onDone();
+        finish({ sawDone: true, stopped: (parsed as { stopped?: unknown }).stopped === true });
       }
     } else {
       opts.onEvent({ type: 'unknown', raw: { event, data: parsed } });
@@ -379,8 +413,13 @@ export function streamChat(opts: SseStreamOptions): SseStreamHandle {
   };
 
   const emitHttpError = (xhr: XMLHttpRequest) => {
+    // Status 0: no answer at all, not a refusal by the server.
+    if (xhr.status === 0) {
+      fail(new Error('Network error'));
+      return;
+    }
     const body = parseJsonText(xhr.responseText);
-    opts.onError(new StreamHttpError(httpErrorMessage(xhr.status, body), xhr.status, body));
+    fail(new StreamHttpError(httpErrorMessage(xhr.status, body), xhr.status, body));
   };
 
   // Opens one stream attempt. Parse state (cursor/buffered) is per-attempt so
@@ -425,7 +464,7 @@ export function streamChat(opts: SseStreamOptions): SseStreamHandle {
       }
       if (xhr.readyState === 4) {
         if (xhr.status >= 200 && xhr.status < 300) {
-          if (!didEmitDone) opts.onDone();
+          finish({ sawDone: false, stopped: false });
           return;
         }
         if (authRetryPending) {
@@ -445,7 +484,7 @@ export function streamChat(opts: SseStreamOptions): SseStreamHandle {
               }
               // No verdict (#13507): temporary, not the original 401.
               if (refreshed.kind === 'no_verdict') {
-                opts.onError(new StreamHttpError(REFRESH_UNAVAILABLE_MESSAGE, 503, {
+                fail(new StreamHttpError(REFRESH_UNAVAILABLE_MESSAGE, 503, {
                   error: REFRESH_UNAVAILABLE_MESSAGE,
                   code: REFRESH_UNAVAILABLE_CODE,
                 }));
@@ -454,7 +493,7 @@ export function streamChat(opts: SseStreamOptions): SseStreamHandle {
               emitHttpError(xhr);
             } catch (err) {
               if (aborted) return;
-              opts.onError(err instanceof Error ? err : new Error(String(err)));
+              fail(err instanceof Error ? err : new Error(String(err)));
             }
           })();
           return;
@@ -465,10 +504,14 @@ export function streamChat(opts: SseStreamOptions): SseStreamHandle {
 
     xhr.onerror = () => {
       if (aborted) return;
-      opts.onError(new Error('Network error'));
+      fail(new Error('Network error'));
     };
 
-    xhr.send(JSON.stringify({ content: opts.content, ...(opts.model ? { model: opts.model } : {}) }));
+    xhr.send(JSON.stringify({
+      content: opts.content,
+      ...(opts.model ? { model: opts.model } : {}),
+      ...(opts.retry ? { retry: true } : {}),
+    }));
   };
 
   (async () => {
@@ -480,7 +523,7 @@ export function streamChat(opts: SseStreamOptions): SseStreamHandle {
       openStream(url, token, true);
     } catch (err) {
       if (aborted) return;
-      opts.onError(err instanceof Error ? err : new Error(String(err)));
+      fail(err instanceof Error ? err : new Error(String(err)));
     }
   })();
 

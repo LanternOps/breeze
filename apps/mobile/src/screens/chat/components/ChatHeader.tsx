@@ -59,9 +59,12 @@ function PlusGlyph({ color }: { color: string }) {
 
 function IconButton({
   children,
+  label,
   onPress,
 }: {
   children: React.ReactNode;
+  /** What VoiceOver and TalkBack say: the button shows only an icon. */
+  label: string;
   onPress: () => void;
 }) {
   const theme = useApprovalTheme('dark');
@@ -72,6 +75,8 @@ function IconButton({
         onPress();
       }}
       hitSlop={6}
+      accessibilityRole="button"
+      accessibilityLabel={label}
       style={({ pressed }) => ({
         width: 40,
         height: 40,
@@ -103,12 +108,12 @@ export function ChatHeader({ userName, onOpenSettings, onOpenHistory, onNewChat 
       }}
     >
       <Avatar name={userName} onPress={onOpenSettings} />
-      <IconButton onPress={onOpenHistory}>
+      <IconButton label="History" onPress={onOpenHistory}>
         <HistoryGlyph color={theme.textMd} />
       </IconButton>
       <View style={{ flex: 1 }} />
       <StatusPill />
-      <IconButton onPress={onNewChat}>
+      <IconButton label="New chat" onPress={onNewChat}>
         <PlusGlyph color={theme.textMd} />
       </IconButton>
     </View>

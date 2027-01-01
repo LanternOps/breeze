@@ -1,6 +1,9 @@
 import { useCallback, useEffect, useReducer, useRef, useState } from 'react';
 import {
+  AccessibilityInfo,
   ActivityIndicator,
+  AppState,
+  type AppStateStatus,
   KeyboardAvoidingView,
   Platform,
   Pressable,
@@ -17,7 +20,14 @@ import { useToast } from '../../components/toast/ToastHost';
 import { safeReportInternalError as safeReport } from '../../lib/errorReporting';
 import type { HomeStackParamList } from '../../navigation/MainNavigator';
 import { navigateToTicket } from '../../navigation/navigationRef';
-import { createAiSession, streamChat, type AiStreamEvent, type SseStreamHandle } from '../../services/aiChat';
+import {
+  createAiSession,
+  getAiSessionMessages,
+  streamChat,
+  StreamHttpError,
+  type AiStreamEvent,
+  type SseStreamHandle,
+} from '../../services/aiChat';
 import {
   dismissWispConcern,
   getWispActivity,
@@ -37,6 +47,18 @@ import { fetchOne, refreshPending, setFocus } from '../../store/approvalsSlice';
 import { radii, spacing, type, useApprovalTheme } from '../../theme';
 import { Composer } from '../chat/components/Composer';
 import { ConversationList } from '../chat/components/ConversationList';
+import { UnsentMessages } from '../chat/components/UserMessage';
+import { historyToMessages } from '../chat/historyAdapter';
+import {
+  classifyRefusal,
+  failureToAnnounce,
+  isStreamLostError,
+  matchStored,
+  questionOf,
+  retryStep,
+  waitingMessages,
+} from '../chat/turnState';
+import type { ChatMessage } from '../../store/aiChatSlice';
 import { WispConcernSheet } from './WispConcernSheet';
 import { WispActivityTimeline, WispBriefCard, WispLinksList } from './WispHomePanels';
 import {
@@ -74,6 +96,8 @@ import {
   resolveApprovalFocus,
   shouldAutoOpenApproval,
   wispSessionReducer,
+  WISP_NO_ANSWER,
+  type WispSessionEvent,
 } from './wispThreadState';
 
 type Props = NativeStackScreenProps<HomeStackParamList, 'WispThread'>;
@@ -87,6 +111,7 @@ const LIVE_LINE_POLL_MS = 30_000;
 const ACTIVITY_PAGE = 20;
 
 const statusOf = errorStatus;
+const WISP_NOT_ACTIVE = 'Wisp is not active. Your reply is still here.';
 
 /**
  * Wisp W06 (spec §7.4, w00 "Nudges (W06)"). Where a `wisp_nudge` push lands:
@@ -134,6 +159,15 @@ export function WispThreadScreen({ route, navigation }: Props): React.JSX.Elemen
   /** Bumped on every thread switch: async work started for an older thread drops its result. */
   const generation = useRef(0);
   const streamRef = useRef<SseStreamHandle | null>(null);
+  /** Ends the running turn as broken off; set while one runs. */
+  const lostRef = useRef<(() => void) | null>(null);
+  /** A reply is on its way: a second tap does nothing. Read at once, unlike `session.status`. */
+  const busyRef = useRef(false);
+  /** Whether Wisp takes a reply now. Without it a retry would drop the text it holds. */
+  const activeRef = useRef(false);
+  activeRef.current = thread?.grant.status === 'active';
+  const sessionRef = useRef(session);
+  sessionRef.current = session;
   const mounted = useRef(true);
   /** The pushed approval card is opened at most once per (thread, intent). */
   const autoOpenedKey = useRef<string | null>(null);
@@ -159,6 +193,8 @@ export function WispThreadScreen({ route, navigation }: Props): React.JSX.Elemen
     generation.current += 1;
     streamRef.current?.abort();
     streamRef.current = null;
+    lostRef.current = null;
+    busyRef.current = false;
     sessionIdRef.current = null;
     dispatchSession({ type: 'reset' });
     // Never render (or reply under) the previous thread's grant while the new
@@ -419,45 +455,56 @@ export function WispThreadScreen({ route, navigation }: Props): React.JSX.Elemen
     [params.grantId, loadConcerns, showToast],
   );
 
-  const onSend = useCallback(
-    async (text: string) => {
-      if (!thread || !replyEnabled(thread.grant.status, session.status)) return;
-      const gen = generation.current;
-      let sessionId = sessionIdRef.current;
-      if (!sessionId) {
-        dispatchSession({ type: 'creating' });
-        try {
-          // orgId must be the grant's own org (or absent for a partner-wide
-          // grant): the API refuses an org-scoped grant whose session org
-          // differs (W04 grant_scope_mismatch).
-          const created = await createAiSession({
-            wispGrantId: params.grantId,
-            orgId: thread.grant.orgId ?? undefined,
-          });
-          sessionId = created.id;
-        } catch (err) {
-          if (!mounted.current) return;
-          dispatchSession({ type: 'failed', error: 'Could not start a Wisp conversation.' });
-          showToast({ kind: 'error', text: 'Could not start a Wisp conversation.' });
-          safeReport(err, 'wisp-session-create');
-          return;
-        }
-        // A thread switch during the create: this session belongs to the old grant.
-        if (!mounted.current || gen !== generation.current) return;
-        sessionIdRef.current = sessionId;
-        dispatchSession({ type: 'created', sessionId });
-      }
+  const say = useCallback(
+    (text: string) => {
+      showToast({ kind: 'error', text });
+      AccessibilityInfo.announceForAccessibility(text);
+    },
+    [showToast],
+  );
 
-      const stamp = Date.now();
-      const assistantId = `wisp-${stamp}-a`;
+  /** One turn of the open conversation: `rerun` runs a stored reply again instead of adding one. */
+  const runTurn = useCallback(
+    (sessionId: string, content: string, turn: { userMessageId: string; rerun?: boolean; rolled?: boolean }) => {
+      const gen = generation.current;
+      const assistantId = `wisp-${Date.now()}-a`;
       const now = () => new Date().toISOString();
-      dispatchSession({ type: 'userSent', id: `wisp-${stamp}-u`, content: text, sentAt: now() });
+      const sentAt = now();
+      const { userMessageId } = turn;
+      let accepted = false;
+      let failed = false;
+      const accept = () => {
+        if (accepted) return;
+        accepted = true;
+        dispatchSession({ type: 'accepted', id: userMessageId });
+      };
+      dispatchSession(
+        turn.rerun
+          ? { type: 'rerun', userMessageId, assistantId, sentAt }
+          : { type: 'userSent', id: userMessageId, content, sentAt, assistantId },
+      );
+      const lost = () => {
+        streamRef.current = null;
+        busyRef.current = false;
+        lostRef.current = null;
+        if (accepted || turn.rerun) {
+          dispatchSession({ type: 'failed', error: 'The connection was lost. Tap to retry.', code: 'disconnect' });
+        } else {
+          dispatchSession({
+            type: 'notSent', id: userMessageId, content, sentAt, reason: 'The server cannot be reached.', verify: true,
+          });
+        }
+      };
+      lostRef.current = lost;
+      const current = () => mounted.current && gen === generation.current;
 
       streamRef.current = streamChat({
         sessionId,
-        content: text,
+        content,
+        retry: turn.rerun,
         onEvent: (ev: AiStreamEvent) => {
-          if (!mounted.current) return;
+          if (!current()) return;
+          accept();
           switch (ev.type) {
             case 'content_delta':
               dispatchSession({ type: 'delta', id: assistantId, delta: ev.delta, sentAt: now() });
@@ -498,7 +545,14 @@ export function WispThreadScreen({ route, navigation }: Props): React.JSX.Elemen
               }
               break;
             case 'error':
-              dispatchSession({ type: 'failed', error: ev.message });
+              failed = true;
+              dispatchSession({
+                type: 'failed',
+                error: /\s/.test(ev.message ?? '') ? ev.message : WISP_NO_ANSWER,
+                code: ev.code,
+              });
+              // This conversation takes nothing more: the next reply starts a new one.
+              if (ev.code === 'session_expired' || ev.code === 'turn_limit_reached') sessionIdRef.current = null;
               // A server-sent stream error never reaches onError; report it here.
               safeReport(new Error(`wisp stream error event: ${ev.message}`), 'wisp-thread-stream-event');
               break;
@@ -507,22 +561,214 @@ export function WispThreadScreen({ route, navigation }: Props): React.JSX.Elemen
           }
         },
         onError: (err) => {
-          streamRef.current = null;
-          if (!mounted.current) return;
-          dispatchSession({ type: 'failed', error: err.message || 'Wisp could not answer.' });
+          if (!current()) return;
           safeReport(err, 'wisp-thread-stream');
-        },
-        onDone: () => {
+          if (isStreamLostError(err)) {
+            lost();
+            return;
+          }
           streamRef.current = null;
-          if (!mounted.current) return;
+          lostRef.current = null;
+          busyRef.current = false;
+          // A refusal: nothing ran, and nothing was stored.
+          const refusal = err instanceof StreamHttpError
+            ? classifyRefusal(err.status, err.body)
+            : classifyRefusal(0, null);
+          const notSent: WispSessionEvent = { type: 'notSent', id: userMessageId, content, sentAt, reason: refusal.reason };
+          if (refusal.kind === 'conversation_over') {
+            // The server ended this conversation (idle for hours, or full).
+            // The technician never chose it: the thread goes on in a new one
+            // and the same reply goes with it, once.
+            sessionIdRef.current = null;
+            if (!turn.rolled && activeRef.current) {
+              dispatchSession(notSent);
+              dispatchSession({ type: 'unsentRemoved', id: userMessageId });
+              void sendRef.current(content, { rolled: true });
+              return;
+            }
+          }
+          if (turn.rerun) dispatchSession({ type: 'failed', error: refusal.reason });
+          else dispatchSession(notSent);
+        },
+        onDone: (end) => {
+          if (!current()) return;
+          accept();
+          if (!end.sawDone && !failed) {
+            lost();
+            return;
+          }
+          streamRef.current = null;
+          lostRef.current = null;
+          busyRef.current = false;
           dispatchSession({ type: 'done' });
           // A turn may have resolved or snoozed a concern.
           void loadConcerns();
         },
       });
     },
-    [thread, session.status, params.grantId, dispatch, showToast, loadConcerns],
+    [dispatch, loadConcerns],
   );
+
+  const send = useCallback(
+    async (text: string, opts: { rolled?: boolean } = {}) => {
+      if (!thread || thread.grant.status !== 'active' || busyRef.current) return;
+      busyRef.current = true;
+      const gen = generation.current;
+      const userMessageId = `wisp-${Date.now()}-u`;
+      let sessionId = sessionIdRef.current;
+      if (!sessionId) {
+        dispatchSession({ type: 'creating' });
+        try {
+          // orgId must be the grant's own org (or absent for a partner-wide
+          // grant): the API refuses an org-scoped grant whose session org
+          // differs (W04 grant_scope_mismatch).
+          const created = await createAiSession({
+            wispGrantId: params.grantId,
+            orgId: thread.grant.orgId ?? undefined,
+          });
+          sessionId = created.id;
+        } catch (err) {
+          safeReport(err, 'wisp-session-create');
+          if (!mounted.current || gen !== generation.current) return;
+          busyRef.current = false;
+          dispatchSession({
+            type: 'notSent',
+            id: userMessageId,
+            content: text,
+            sentAt: new Date().toISOString(),
+            reason: 'Could not start a Wisp conversation.',
+          });
+          return;
+        }
+        // A thread switch during the create: this session belongs to the old grant.
+        if (!mounted.current || gen !== generation.current) return;
+        sessionIdRef.current = sessionId;
+        dispatchSession({ type: 'created', sessionId });
+      }
+      runTurn(sessionId, text, { userMessageId, rolled: opts.rolled });
+    },
+    [thread, params.grantId, runTurn],
+  );
+  const sendRef = useRef(send);
+  sendRef.current = send;
+
+  /**
+   * Read the open conversation before anything goes out again. Resolves to
+   * null when the screen has moved on, or when the read failed and was told.
+   */
+  const readConversation = useCallback(
+    async (sid: string): Promise<ChatMessage[] | null> => {
+      const gen = generation.current;
+      try {
+        const { messages: rows, lastTurnModel } = await getAiSessionMessages(sid);
+        if (!mounted.current || gen !== generation.current || sessionIdRef.current !== sid) return null;
+        return historyToMessages(rows, lastTurnModel);
+      } catch (err) {
+        safeReport(err, 'wisp-thread-retry');
+        if (mounted.current && gen === generation.current) say('Could not reach the server. Try again.');
+        return null;
+      }
+    },
+    [say],
+  );
+
+  /** "Tap to retry" on a failed answer: the same decision as in Home (`retryStep`). */
+  const onRetry = useCallback(
+    async (messageId: string) => {
+      const state = sessionRef.current;
+      const answer = state.messages.find((m) => m.id === messageId);
+      const question = questionOf(state.messages, messageId);
+      if (busyRef.current || !question || answer?.role !== 'assistant') return;
+      if (!activeRef.current) {
+        say(WISP_NOT_ACTIVE);
+        return;
+      }
+      const resend = () => {
+        dispatchSession({ type: 'resent', userMessageId: question.id });
+        void send(question.content);
+      };
+      const sid = sessionIdRef.current;
+      const inOpenConversation = state.messages.indexOf(answer) >= state.sessionFrom;
+      if (!sid || !inOpenConversation) {
+        resend();
+        return;
+      }
+      const gen = generation.current;
+      busyRef.current = true;
+      const server = await readConversation(sid);
+      // A thread switch released the box already, perhaps for a new reply.
+      if (gen === generation.current) busyRef.current = false;
+      if (!server) return;
+      const local = sessionRef.current.messages.slice(sessionRef.current.sessionFrom);
+      const step = retryStep({ local, server, userMessageId: question.id, code: answer.failureCode });
+      if (step === 'show') {
+        dispatchSession({ type: 'loaded', messages: server });
+      } else if (step === 'resend') {
+        resend();
+      } else {
+        busyRef.current = true;
+        runTurn(sid, question.content, { userMessageId: question.id, rerun: true });
+      }
+    },
+    [readConversation, runTurn, say, send],
+  );
+
+  /** Retry on a reply that did not go out. */
+  const onRetryUnsent = useCallback(
+    async (id: string) => {
+      const message = sessionRef.current.unsent.find((m) => m.id === id);
+      if (busyRef.current || !message) return;
+      if (!activeRef.current) {
+        say(WISP_NOT_ACTIVE);
+        return;
+      }
+      const sid = sessionIdRef.current;
+      if (message.verify && sid && message.sessionId === sid) {
+        const gen = generation.current;
+        busyRef.current = true;
+        dispatchSession({ type: 'unsentChanged', id, state: 'checking', reason: null });
+        const server = await readConversation(sid);
+        if (gen !== generation.current) return;
+        busyRef.current = false;
+        if (!server) {
+          dispatchSession({ type: 'unsentChanged', id, state: 'unknown', reason: 'The server cannot be reached.' });
+          return;
+        }
+        const now = sessionRef.current;
+        const local = { sessionId: sid, messages: now.messages.slice(now.sessionFrom), unsent: now.unsent };
+        if (matchStored(local.messages, waitingMessages(local, sid), server).has(id)) {
+          dispatchSession({ type: 'unsentRemoved', id });
+          dispatchSession({ type: 'loaded', messages: server });
+          return;
+        }
+      }
+      dispatchSession({ type: 'unsentRemoved', id });
+      void send(message.content);
+    },
+    [readConversation, say, send],
+  );
+
+  // iOS can drop the connection in the background without telling anyone.
+  // Coming back, a reply that was under way counts as broken off: its retry
+  // reads the conversation first, and the box takes the next reply.
+  useEffect(() => {
+    let previous: AppStateStatus = AppState.currentState ?? 'active';
+    const sub = AppState.addEventListener('change', (next) => {
+      const wasBackground = previous === 'background';
+      previous = next;
+      if (!wasBackground || next !== 'active' || !streamRef.current) return;
+      streamRef.current.abort();
+      lostRef.current?.();
+    });
+    return () => sub.remove();
+  }, []);
+
+  const announced = useRef<Pick<typeof session, 'error' | 'unsent'>>({ error: null, unsent: [] });
+  useEffect(() => {
+    const text = failureToAnnounce(announced.current, session);
+    announced.current = { error: session.error, unsent: session.unsent };
+    if (text) AccessibilityInfo.announceForAccessibility(text);
+  }, [session]);
 
   if (phase === 'loading') {
     return (
@@ -671,13 +917,24 @@ export function WispThreadScreen({ route, navigation }: Props): React.JSX.Elemen
 
       {hasMessages ? (
         <View style={{ flex: 0.55, borderTopWidth: 1, borderTopColor: theme.border }}>
-          <ConversationList messages={session.messages} inFlightTool={null} />
+          <ConversationList messages={session.messages} inFlightTool={null} onRetry={onRetry} />
         </View>
+      ) : null}
+
+      <UnsentMessages messages={session.unsent} onRetry={onRetryUnsent} />
+
+      {session.error && session.status === 'error' ? (
+        <Text
+          testID="wisp-thread-error"
+          style={[type.meta, { color: theme.deny, paddingHorizontal: spacing[6], paddingVertical: spacing[2] }]}
+        >
+          {session.error}
+        </Text>
       ) : null}
 
       <View style={{ paddingBottom: insets.bottom }}>
         <Composer
-          onSend={(text) => void onSend(text)}
+          onSend={(text) => void send(text)}
           disabled={!replyEnabled(thread.grant.status, session.status)}
           placeholder={thread.grant.status === 'active' ? 'Reply to Wisp…' : 'Wisp is not active'}
         />
