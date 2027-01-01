@@ -402,6 +402,56 @@ describe('WispTrustSection: paused fixes', () => {
     fireEvent.click(screen.getByTestId(`wisp-trust-attempt-select-${id(1)}`));
     expect(extra).not.toBeDisabled();
   });
+
+  describe('the ticks of one kind of fix', () => {
+    const box = (n: number) => screen.getByTestId(`wisp-trust-attempt-select-${id(n)}`);
+    const all = (group = 0) => screen.getByTestId(`wisp-trust-select-all-${group}`) as HTMLInputElement;
+    const asked = () => {
+      fireEvent.click(screen.getByTestId('wisp-trust-ack-0'));
+      return [1, 2, 3, 4, 5].filter((n) => within(screen.getByTestId('wisp-trust-ack-dialog')).queryByTestId(`wisp-trust-ack-attempt-${id(n)}`));
+    };
+    const five = (change: (n: number) => Record<string, unknown> = () => ({})) => {
+      route.pages = [() => json(200, { data: { items: [1, 2, 3, 4, 5].map((n) => attempt(n, change(n))), next: null } })];
+    };
+
+    it('asks about the ticked attempts, not one whose tick was taken away', async () => {
+      five();
+      await mount();
+      fireEvent.click(box(2));
+      expect(screen.getByTestId('wisp-trust-ack-0')).toHaveTextContent('4');
+      expect(asked()).toEqual([1, 3, 4, 5]);
+    });
+
+    it('one box ticks all of it and shows the mixed state', async () => {
+      five();
+      await mount();
+      expect(all()).toBeChecked();
+      fireEvent.click(box(2));
+      expect(all().indeterminate).toBe(true);
+      fireEvent.click(all());
+      expect(box(2)).toBeChecked();
+      fireEvent.click(all());
+      expect(screen.getByTestId('wisp-trust-ack-0')).toBeDisabled();
+    });
+
+    it('ticks a range with Shift', async () => {
+      five();
+      await mount();
+      fireEvent.click(all());
+      fireEvent.click(box(2));
+      fireEvent.click(box(4), { shiftKey: true });
+      expect(asked()).toEqual([2, 3, 4]);
+    });
+
+    it('leaves another kind of fix as it is', async () => {
+      five((n) => (n > 3 ? { opKey: 'other_tool:run' } : {}));
+      await mount();
+      fireEvent.click(all(0));
+      expect([1, 2, 3].map((n) => (box(n) as HTMLInputElement).checked)).toEqual([false, false, false]);
+      expect([4, 5].map((n) => (box(n) as HTMLInputElement).checked)).toEqual([true, true]);
+      expect(all(1)).toBeChecked();
+    });
+  });
 });
 
 describe('WispTrustSection: acknowledging failures', () => {

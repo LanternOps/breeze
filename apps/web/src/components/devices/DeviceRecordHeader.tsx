@@ -8,6 +8,7 @@ import DeviceBackupActivityBadge from "../backup/DeviceBackupActivityBadge";
 import { STATUS_PILL, type StatusPillRole } from "../billing/shared/statusPillRoles";
 import MacOSPermissionsBanner from "./MacOSPermissionsBanner";
 import PossibleReplacementBanner from "./PossibleReplacementBanner";
+import CancelRestartButton from "./CancelRestartButton";
 import RebootScheduledBadge from "./RebootScheduledBadge";
 import ReinstalledBadge from "./ReinstalledBadge";
 import UninstallStateBadge from "./UninstallStateBadge";
@@ -178,6 +179,7 @@ export function useDeviceHeader(
         rebootDeferralsUsed={device.rebootDeferralsUsed}
         rebootMaxDeferrals={device.rebootMaxDeferrals}
       />,
+      <CancelRestartButton device={device} name={name} />,
       // Model, serial, LAN IP, warranty, contact, placement and linked network
       // assets (see DeviceHeaderFacts for the test a fact must pass to be here).
       <div className="min-w-0 basis-full empty:hidden">{identityStrip}</div>,

@@ -1,14 +1,18 @@
-import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import DiscoveryPage from './DiscoveryPage';
 import { fetchWithAuth } from '../../stores/auth';
 import { showToast } from '../shared/Toast';
 import '@/lib/i18n';
+import { rowAction } from './rowActionsTestKit';
 
 // The SNMP login of a discovery profile, through the page with its real form: what a save sends, and what holds it.
 vi.mock('../../lib/permissions', () => ({ usePermissions: () => ({ permissions: [], can: () => true }) }));
-vi.mock('../../stores/auth', () => ({ fetchWithAuth: vi.fn(), registerOrgIdProvider: vi.fn() }));
+vi.mock('../../stores/auth', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('../../stores/auth')>()),
+  fetchWithAuth: vi.fn(),
+}));
 
 const orgStoreState = {
   currentOrgId: 'org-1',
@@ -26,7 +30,7 @@ vi.mock('../../stores/orgStore', () => ({
 vi.mock('../../lib/navigation', () => ({ navigateTo: vi.fn(async () => 'soft') }));
 vi.mock('../shared/Toast', () => ({ showToast: vi.fn() }));
 vi.mock('./DiscoveryJobList', () => ({ default: () => null }));
-vi.mock('./DiscoveredAssetList', () => ({ default: () => null, mapAsset: vi.fn(), toDetail: vi.fn() }));
+vi.mock('./DiscoveryAssetsTab', () => ({ default: () => null }));
 vi.mock('./NetworkTopologyMap', () => ({ default: () => null }));
 vi.mock('../topology/TopologyEntry', () => ({ default: () => null }));
 vi.mock('./NetworkChangesPanel', () => ({ default: () => null }));
@@ -71,7 +75,7 @@ async function openEditor(overrides: Body = {}) {
     pinnedDeviceId: null, updatedAt: READ_AT, ...overrides,
   };
   await openPage();
-  fireEvent.click(within(screen.getByTestId('responsive-table-desktop')).getByTitle('Edit profile'));
+  fireEvent.click(rowAction('Edit profile'));
   await screen.findByLabelText('Profile name');
   // The form fills its fields once more in an effect after it is drawn.
   await act(async () => {});

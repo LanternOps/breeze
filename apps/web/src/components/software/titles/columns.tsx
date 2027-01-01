@@ -1,13 +1,14 @@
-import type { ReactNode } from 'react';
+import { useState, type ReactNode } from 'react';
 import { i18n } from '../../../lib/i18n';
 import { formatNumber } from '../../../lib/i18n/format';
 import { formatDateTime } from '../../../lib/dateTimeFormat';
 import type { ListColumn } from '../../shared/list/types';
+import { versionsWithDeviceList } from '../softwareDeviceList';
 import { titleRowId, type PolicyStatus, type SoftwareTitleRow } from './types';
 
 export interface SoftwareTitleColumnOptions {
-  /** Opens the devices drawer for the title. */
-  onOpen(row: SoftwareTitleRow): void;
+  /** Opens the devices drawer for the title, or for one version of it. */
+  onOpen(row: SoftwareTitleRow, version?: string): void;
   /** Extra lines under the policy badge (the registry's SOFTWARE_TITLE_STATUS_LINES); null entries draw nothing. */
   statusLines: ReadonlyArray<(row: SoftwareTitleRow) => ReactNode | null>;
 }
@@ -37,6 +38,50 @@ function statusLabel(status: PolicyStatus, allowedRequired = false): string {
 
 function knownStatus(status: string): PolicyStatus {
   return status === 'allowed' || status === 'blocked' || status === 'audit' ? status : 'no_policy';
+}
+
+const VERSIONS_SHOWN = 3;
+const VERSION_CLASS = 'inline-flex items-center rounded-full border bg-muted/30 px-2 py-0.5 text-xs';
+
+/** The most frequent versions, and on request all of them; each opens the devices that have it. */
+function VersionsCell({ row, onOpen }: { row: SoftwareTitleRow; onOpen: SoftwareTitleColumnOptions['onOpen'] }) {
+  const [all, setAll] = useState(false);
+  const { versions } = row;
+  if (versions.length === 0) return <span className="text-xs text-muted-foreground">-</span>;
+  const withList = versionsWithDeviceList(versions);
+  return (
+    <div className="flex flex-wrap gap-1">
+      {(all ? versions : versions.slice(0, VERSIONS_SHOWN)).map(({ version, count }) => {
+        const formatted = formatNumber(count);
+        const text = <>{version}<span className="ml-1 text-muted-foreground">({formatted})</span></>;
+        return withList.has(version) ? (
+          <button
+            key={version}
+            type="button"
+            onClick={() => onOpen(row, version)}
+            aria-label={i18n.t('policies:software.softwareInventory.showVersionDevices', { version, formatted })}
+            className={`${VERSION_CLASS} hover:bg-muted`}
+          >
+            {text}
+          </button>
+        ) : (
+          <span key={version} className={VERSION_CLASS}>{text}</span>
+        );
+      })}
+      {versions.length > VERSIONS_SHOWN && (
+        <button
+          type="button"
+          aria-expanded={all}
+          onClick={() => setAll(!all)}
+          className="inline-flex items-center px-1 text-xs text-primary hover:underline"
+        >
+          {all
+            ? i18n.t('policies:software.softwareInventory.fewerVersions')
+            : i18n.t('policies:software.softwareInventory.moreVersions', { formatted: formatNumber(versions.length - VERSIONS_SHOWN) })}
+        </button>
+      )}
+    </div>
+  );
 }
 
 export function softwareTitleColumns(opts: SoftwareTitleColumnOptions): ListColumn<SoftwareTitleRow>[] {
@@ -90,26 +135,7 @@ export function softwareTitleColumns(opts: SoftwareTitleColumnOptions): ListColu
       label: i18n.t('policies:software.softwareInventory.versions'),
       card: 'field',
       exportValue: (row) => (row.versions.length > 0 ? row.versions.map((v) => v.version).join(', ') : null),
-      cell: (row) => (
-        <div className="flex flex-wrap gap-1">
-          {row.versions.slice(0, 3).map((v) => (
-            <span
-              key={v.version}
-              className="inline-flex items-center rounded-full border bg-muted/30 px-2 py-0.5 text-xs"
-            >
-              {v.version}
-              <span className="ml-1 text-muted-foreground">({v.count})</span>
-            </span>
-          ))}
-          {row.versions.length > 3 && (
-            <span className="inline-flex items-center text-xs text-muted-foreground">
-              +{row.versions.length - 3}
-              {i18n.t('policies:software.softwareInventory.more')}
-            </span>
-          )}
-          {row.versions.length === 0 && <span className="text-xs text-muted-foreground">-</span>}
-        </div>
-      ),
+      cell: (row) => <VersionsCell row={row} onOpen={onOpen} />,
     },
     {
       id: 'firstSeen',

@@ -1,12 +1,13 @@
 import { Hono } from 'hono';
 import { zValidator } from '../../lib/validation';
-import { and, eq, like, sql, asc } from 'drizzle-orm';
+import { and, eq, getTableColumns, like, sql, asc } from 'drizzle-orm';
 import { db, withDbTransaction } from '../../db';
-import { softwareInventory, patches, devicePatches } from '../../db/schema';
+import { deviceSoftwareInventoryState, softwareInventory, patches, devicePatches } from '../../db/schema';
 import { authMiddleware, requirePermission, requireScope } from '../../middleware/auth';
 import { PERMISSIONS } from '../../services/permissions';
 import { resolvePatchConfigForDevice } from '../../services/featureConfigResolver';
 import { captureException } from '../../services/sentry';
+import { inventoryStateJoin, softwareLastSeen } from '../../services/softwareInventoryFreshness';
 import { getPagination, getDeviceWithOrgAndSiteCheck, SITE_ACCESS_DENIED } from './helpers';
 import { softwareQuerySchema } from './schemas';
 import { buildUpdateIndex, annotateSoftwareRow } from './softwareUpdateMatch';
@@ -55,8 +56,9 @@ softwareRoutes.get(
     // The core software list is the load-bearing data and is fetched on its
     // own so it can never be taken down by the optional update annotation.
     const software = await db
-      .select()
+      .select({ ...getTableColumns(softwareInventory), lastSeen: softwareLastSeen() })
       .from(softwareInventory)
+      .leftJoin(deviceSoftwareInventoryState, inventoryStateJoin())
       .where(whereCondition)
       .orderBy(asc(softwareInventory.name), asc(softwareInventory.id))
       .limit(limit)

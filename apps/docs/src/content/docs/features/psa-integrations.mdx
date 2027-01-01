@@ -15,7 +15,7 @@ PSA (Professional Services Automation) integrations connect Breeze to the ticket
 You manage PSA connections from **Settings → Integrations → PSA**. The tab is deep-linkable at `/integrations#psa`.
 
 <Aside>
-  PSA connections are backed by a dedicated database table with encrypted credential storage. Credentials are encrypted at rest using AES-256-GCM before they are written to the database, and they are never returned in API responses — only a `hasCredentials` indicator is exposed.
+  PSA connections are backed by a dedicated database table with encrypted credential storage. Credentials are encrypted at rest using AES-256-GCM before they are written to the database, and stored secrets are never returned in API responses: the API only tells which ones exist. Fields that are not secret, such as the user name, are returned to users who can edit the connection.
 </Aside>
 
 ---
@@ -50,7 +50,7 @@ A partner-wide connection is visible to any partner-scope user — but the ticke
 
 2. Give the connection a **name** (for example, "ConnectWise — Contoso") and choose the **provider** from the dropdown. A short hint under the provider field describes the credentials that provider expects.
 
-3. Under **Connection details**, enter the **Instance URL** for your PSA platform and, optionally, a **Default queue** (the board, queue, or project that new tickets land in).
+3. Under **Connection details**, enter the **Instance URL** for your PSA platform. **Default project or queue** is optional and for your own reference: Breeze stores it but does not use it when it creates tickets. The board for ConnectWise Manage alert tickets is chosen in the [Alert tickets](#alert-tickets) card.
 
 4. Under **Credentials**, fill in the fields your provider requires — any combination of **Username**, **Password**, **API Token**, **Client ID**, and **Client Secret**. Secret fields are masked; use the eye toggle to reveal what you typed. Only the fields relevant to your provider need values.
 
@@ -70,7 +70,7 @@ A partner-wide connection is visible to any partner-scope user — but the ticke
 | Field | Used for |
 |-------|----------|
 | **Instance URL** | The base URL of your PSA platform |
-| **Default queue** | The board / queue / project new tickets are created in |
+| **Default project or queue** | A note for your own reference. Breeze does not use it when it creates tickets |
 | **Username** | Login or email for providers that authenticate with a user identity |
 | **Password** | Password for providers that authenticate with username + password |
 | **API Token** | Token-based authentication (e.g. Jira, Zendesk, Freshservice) |
@@ -78,14 +78,14 @@ A partner-wide connection is visible to any partner-scope user — but the ticke
 | **Client Secret** | OAuth / API client secret |
 
 <Aside>
-  When you edit an existing connection, credential fields are shown blank with a "keep existing" hint. Leave a secret field empty to keep the stored value unchanged; type a new value only when you want to rotate it. Credentials are replaced as a whole — partial credential updates are not supported.
+  When you edit an existing connection, the fields that are not secret, such as the user name or the client ID, show their stored values. Secret fields are empty: Breeze never shows a stored secret. Leave a secret field empty to keep the stored secret; type a new one only when you want to replace it. Only what you change is updated. The two exceptions are under **Edit** in the table below: another server, and another sign-in method.
 </Aside>
 
 ---
 
 ## Testing a Connection
 
-The **Test connection** button is available when you edit an existing connection. It sends a live request to the PSA platform using the stored credentials and reports the result in a dialog:
+The **Test connection** button is available when you edit an existing connection. It sends a live request to the PSA platform using the stored credentials and shows the result in the edit window:
 
 - On success, Breeze shows a confirmation and records the test outcome on the connection (a `lastTestedAt` timestamp and a `verified` status).
 - On failure, Breeze shows the error returned by the provider along with a prompt to re-check your credentials and instance URL.
@@ -98,13 +98,24 @@ The **Test connection** button is available when you edit an existing connection
 
 ## Managing Connections
 
-The PSA tab lists every connection with its provider, name, and status. You can search connections by name or provider and filter by status. Each row offers these actions:
+The PSA tab lists every connection with its provider, name, and status. You can search connections by name or provider, filter by status and sort the columns.
+
+If there are more than 50 connections, the page shows the first 50 and says how many there are in total. Search and the status filter then look only at the connections shown, and sorting is off.
+
+Each row shows **Edit**; the other actions are in the menu at the end of the row:
 
 | Action | What it does |
 |--------|--------------|
-| **Edit** | Open the connection to change its name or credentials, or to test it |
+| **Edit** | Open the connection to change its name or credentials, or to test it. An empty secret field keeps the stored secret, except when the instance URL moves to another server (all credentials must then be entered again) or when you enter the credentials of another sign-in method (they replace the former ones). Clearing another field, such as the user name, deletes the stored value; Breeze refuses that for a required field |
 | **Pause / Resume** | Stop or restart new alert tickets. While a connection is paused, tickets that already exist are still updated and closed, and the connection test and company import still work. After **Resume**, alerts from the pause get their tickets if they are still open and inside the look-back window (24 hours by default). A ticket that was already waiting when you paused gets a new 24-hour window for its retries |
+| **Import companies** | Create or update organizations from the PSA's company list (see [Importing Companies](#importing-companies)) |
 | **Delete** | Remove the connection permanently |
+
+Which actions you see depends on what you may do:
+
+- **Add connection**, **Edit** (with **Test connection**), **Pause / Resume** and **Delete** need the permission to write organizations. Without it, you see the list only.
+- A partner-wide connection can be changed only by a partner user with access to all organizations. For others its actions are visible but off.
+- **Import companies** needs the permissions to write organizations and sites, and a partner user with access to all organizations, also when the connection belongs to a single organization. For others the action is not shown.
 
 Connection status is one of:
 
@@ -123,11 +134,11 @@ Connection status is one of:
 
 Bring a PSA's company list into Breeze as organizations, one connection at a time. For alert tickets, these company links determine which customer receives each ticket.
 
-On the PSA tab, each connection for a provider with a company/account object shows an **Import companies** button. ConnectWise, Autotask, Freshservice, ServiceNow, and Zendesk support this; Jira does not, because it has no company object to map onto an organization, so the button is not shown for a Jira connection.
+On the PSA tab, each connection for a provider with a company/account object offers **Import companies** in the menu at the end of its row. ConnectWise, Autotask, Freshservice, ServiceNow, and Zendesk support this; Jira does not, because it has no company object to map onto an organization, so the action is not shown for a Jira connection. It is also shown only to people who may import; see [Managing Connections](#managing-connections).
 
 <Steps>
 
-1. Click **Import companies** on the connection you want to pull from.
+1. Open the row menu of the connection you want to pull from and click **Import companies**.
 
 2. Click **Fetch** to pull the company list from the PSA. This is a live request — up to 1,000 companies are fetched per import, and nothing is created yet.
 
@@ -168,6 +179,10 @@ The **Alert tickets** card lives at **Settings → Integrations → PSA**, on th
 <Aside type="caution">
   This integration is **not yet verified against a live ConnectWise Manage tenant**. The developer-instance lab gate (#10534) was waived on October 31, 2026 because no instance was available. Live create/close verification with the merged build remains owed under #10528; unit tests do not replace it.
 </Aside>
+
+### Ticket summary
+
+The summary is the severity, the alert's title and the device name, for example `[HIGH] Disk full — HOST01`. When the title already names the device, the name is not added again, for example `[HIGH] Pending reboot on HOST01`.
 
 ### Manual creation
 
@@ -219,7 +234,7 @@ Confirm the credentials are correct and that the PSA platform's API is reachable
 The `APP_ENCRYPTION_KEY` environment variable is not set or is invalid. This variable is required in every environment and the API will not start without it. On Breeze-hosted accounts this is already configured.
 
 **Editing a connection wiped my credentials.**
-Credentials are replaced as a whole, not merged. On the edit form, leave a secret field blank to keep its existing value — only type into it when you intend to rotate that credential.
+Breeze updates only what you change, with two exceptions: when the instance URL moves to another server, all credentials must be entered again, and when you enter the credentials of another sign-in method, they replace the former ones. An empty secret field keeps the stored secret.
 
 **No tickets are showing up.**
 For ConnectWise Manage, check external mode, the bound connection, the enabled Alert tickets card, company-link confirmation, and severity filters. Review the activity states for missing company links, failed creates, or an uncertain outcome. Other PSA providers need the webhook and Partner API middleware path.

@@ -322,10 +322,12 @@
         "saved": "Zugriffseinstellungen gespeichert.",
         "saveFailed": "Die Zugriffseinstellungen konnten nicht gespeichert werden.",
         "requestsHeading": "Anfragen",
-        "filterLabel": "Anzeigen",
-        "filterAll": "Alle Anfragen",
+        "object": "Zugriffsanfragen",
+        "search": "Nach Name, E-Mail-Adresse, Unternehmen oder Zweck suchen",
+        "oneStatus": "Diese Liste nimmt jeweils nur einen Zustand.",
+        "purposeMore": "Alles anzeigen",
+        "purposeLess": "Weniger anzeigen",
         "empty": "Noch keine Anfragen.",
-        "loadFailed": "Die Anfragen konnten nicht geladen werden.",
         "ndaAccepted": "Vertraulichkeitsbedingungen akzeptiert",
         "downloads": "Abrufe: {{count}}",
         "expired": "Abgelaufen",
@@ -342,8 +344,7 @@
           "company": "Unternehmen",
           "purpose": "Zweck",
           "requested": "Angefragt am",
-          "expires": "Läuft ab am",
-          "actions": "Aktionen"
+          "expires": "Läuft ab am"
         },
         "approve": "Genehmigen",
         "approved": "Anfrage genehmigt. Die anfragende Person hat einen Download-Link per E-Mail erhalten.",
@@ -855,10 +856,13 @@
       "success": "{{name}} wiederhergestellt — Status: {{status}}.",
       "recreateRequiredNote": "Bevor sie wieder vollständig nutzbar ist: {{items}}",
       "suspendedNote": "Sie war vor der Archivierung gesperrt, daher wurde sie als gesperrt wiederhergestellt — beheben Sie dies, bevor sie den normalen Zugriff wieder aufnimmt.",
+      "erasureWithdrawnNote": "Eine endgültige Löschung dieser Organisation war bestätigt und hatte noch nicht begonnen. Sie ist zurückgezogen, und es wurde nichts gelöscht. Wenn sie weiterhin gewünscht ist, muss sie erneut angefordert werden.",
       "errors": {
         "restore": "Die Organisation konnte nicht wiederhergestellt werden",
         "mfaRequired": "Das Wiederherstellen von Organisationen erfordert Multi-Faktor-Authentifizierung. Aktivieren Sie MFA in Ihren Profil-Sicherheitseinstellungen und versuchen Sie es erneut.",
-        "purging": "Diese Organisation wird bereits endgültig gelöscht und kann nicht mehr wiederhergestellt werden."
+        "purging": "Diese Organisation wird bereits endgültig gelöscht und kann nicht mehr wiederhergestellt werden.",
+        "erasureBegun": "{{name}} kann nicht wiederhergestellt werden: Die endgültige Löschung hat begonnen, und ein Teil der Daten ist möglicherweise bereits gelöscht.",
+        "partlyErased": "{{name}} kann nicht wiederhergestellt werden: Die endgültige Löschung wurde unterbrochen, und ein Teil der Daten ist möglicherweise bereits gelöscht."
       }
     },
     "add": {

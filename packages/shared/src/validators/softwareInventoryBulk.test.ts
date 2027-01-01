@@ -17,6 +17,15 @@ describe('softwareInventoryBulkSchema', () => {
   it('rejects 1001', () => {
     expect(softwareInventoryBulkSchema.safeParse({ action: 'approve', titles: titles(1001) }).success).toBe(false);
   });
+  it('carries the codes of the questions, each a short string', () => {
+    const base = { action: 'deny', titles: titles(1) };
+    const confirm = { takeover: 'a'.repeat(64), otherVendors: 'b' };
+    expect(softwareInventoryBulkSchema.parse({ ...base, confirm }).confirm).toEqual(confirm);
+    expect(softwareInventoryBulkSchema.parse(base)).not.toHaveProperty('confirm');
+    for (const bad of [true, { takeover: 1 }, { takeover: 'a'.repeat(129) }]) {
+      expect(softwareInventoryBulkSchema.safeParse({ ...base, confirm: bad }).success).toBe(false);
+    }
+  });
   it('rejects an empty titles array', () => {
     expect(softwareInventoryBulkSchema.safeParse({ action: 'deny', titles: [] }).success).toBe(false);
   });

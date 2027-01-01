@@ -1,6 +1,7 @@
+import { readAs } from '@/__tests__/readerSettings';
 import '@/lib/i18n';
 import { render, screen } from '@testing-library/react';
-import { expect, it } from 'vitest';
+import { describe, expect, it } from 'vitest';
 import { VerificationStatus } from './VerificationStatus';
 import { row, USER } from './testFixtures';
 
@@ -51,4 +52,18 @@ it('renders concrete terminal-state copy and never a raw code', () => {
 it('reports consumption with the consumed action', () => {
   render(<VerificationStatus row={{ ...row, status: 'verified', consumedAt: row.createdAt, consumedAction: 'reset_password' }} />);
   expect(screen.getByText('Already used for Reset password.')).toBeVisible();
+});
+
+describe('the end of a challenge', () => {
+  readAs({ clock: '24h', locale: 'en' });
+
+  it('follows the clock the person chose', () => {
+    render(<VerificationStatus row={{ ...row, expiresAt: '2026-09-19T21:05:00Z' }} userId={USER} />);
+    expect(screen.getByText('Challenge expires at 14:05:00')).toBeVisible();
+  });
+
+  it('says Unknown when it cannot be read', () => {
+    render(<VerificationStatus row={{ ...row, expiresAt: 'soon' }} userId={USER} />);
+    expect(screen.getByText('Challenge expires at Unknown')).toBeVisible();
+  });
 });

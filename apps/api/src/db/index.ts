@@ -204,6 +204,11 @@ const dbContextMetaStorage = new AsyncLocalStorage<DbAccessContext>();
 // contexts and savepoints share it.
 type AfterContextExitTask = { label: string; run: () => unknown; commitOnly?: boolean };
 const afterContextExitStorage = new AsyncLocalStorage<AfterContextExitTask[]>();
+// The transaction of the OUTERMOST context, for work that joins it
+// (joinHeldTransaction). `open` ends in the same turn in which COMMIT or
+// ROLLBACK is decided, so nothing can be sent on the connection after it.
+type HeldTransaction = { open: boolean; joined?: Set<Promise<unknown>> };
+const heldTransactionStorage = new AsyncLocalStorage<HeldTransaction>();
 // #8143. The pool permit of the OUTERMOST context in this async scope.
 // Deliberately NOT exited by runOutsideDbContext: a context opened from inside
 // runOutsideDbContext while this permit is still held is a NESTED acquisition
@@ -1048,7 +1053,7 @@ export function runAfterDbContextExit(label: string, work: () => unknown): void 
  *
  * Caveat: a savepoint that rolls back inside a transaction that still commits
  * does NOT drop work registered inside that savepoint; register after the
- * state change is final.
+ * state change is final, or open it with {@link withDbTransactionAndItsCommitWork}.
  */
 export function runAfterDbContextCommit(label: string, work: () => unknown): void {
   deferAfterContextExit({ label, run: work, commitOnly: true });
@@ -1195,10 +1200,13 @@ async function openDbAccessContext<T>(
       // one on a pooled connection, which only starts once the transaction owns
       // one. Time spent waiting for the pool is a different problem.
       const startedAt = warnMs > 0 ? Date.now() : 0;
+      const held: HeldTransaction = { open: true };
       try {
         const result = await dbContextStorage.run(tx as unknown as typeof baseDb, () =>
-          dbContextMetaStorage.run(context, fn),
+          dbContextMetaStorage.run(context, () => heldTransactionStorage.run(held, fn)),
         );
+        // Joined work is part of this transaction: it ends before the COMMIT.
+        while (held.joined?.size) await Promise.all(held.joined);
         // #8143: an abandoned transaction must never COMMIT. Its caller already
         // has a typed error; a caller that swallowed an inner timeout and
         // returned normally would otherwise commit work nobody is waiting for,
@@ -1207,6 +1215,7 @@ async function openDbAccessContext<T>(
         transactionScope.commitReached = true;
         return result;
       } finally {
+        held.open = false;
         reportHeldContextIfNeeded({
           scope: context.scope,
           label: context.label,
@@ -1697,6 +1706,27 @@ export function assertInTransaction(label: string): void {
   }
 }
 
+/**
+ * Run `fn` as a part of the transaction that the caller holds: it commits or
+ * rolls back with it, and the COMMIT waits for it. Undefined, and `fn` is not
+ * called, when no transaction is held, or when it has ended already. That
+ * happens in work that nobody awaited: `hasDbAccessContext()` still answers yes
+ * there, but the connection may belong to someone else by now.
+ *
+ * For a write that must go with the caller's change although the caller may not
+ * await it. `fn` must send its statement at once, and a statement that fails
+ * spoils the whole transaction, as any other does.
+ */
+export function joinHeldTransaction<T>(fn: () => Promise<T>): Promise<T> | undefined {
+  const held = dbContextStorage.getStore() ? heldTransactionStorage.getStore() : undefined;
+  if (!held?.open) return undefined;
+  const work = fn();
+  const joined = held.joined ??= new Set();
+  const settled: Promise<unknown> = work.then(() => undefined, () => undefined).then(() => { joined.delete(settled); });
+  joined.add(settled);
+  return work;
+}
+
 /** Compose ambient-db services inside a real driver-owned savepoint. Rebind
  * only the executor: the caller's RLS GUCs and access metadata are unchanged.
  * Using raw SQL SAVEPOINT here is insufficient: postgres.js also tracks errors
@@ -1714,6 +1744,26 @@ export async function withDbTransaction<T>(fn: () => Promise<T>): Promise<T> {
   // still roll the savepoint back after the callback returned.
   return runInSavepointFrame(() =>
     executor.transaction(tx => dbContextStorage.run(tx as unknown as typeof baseDb, fn)));
+}
+
+/**
+ * `withDbTransaction`, and a rollback of it also drops what was registered with
+ * {@link runAfterDbContextCommit} inside it: for work whose refusal is answered
+ * while the outer transaction still commits. Work of `runAfterDbContextExit`
+ * stays, as it runs after a rollback too.
+ */
+export async function withDbTransactionAndItsCommitWork<T>(fn: () => Promise<T>): Promise<T> {
+  const pending = dbContextStorage.getStore() ? afterContextExitStorage.getStore() : undefined;
+  const before = new Set(pending);
+  try {
+    return await withDbTransaction(fn);
+  } catch (error) {
+    if (pending) {
+      const kept = pending.filter((task) => before.has(task) || !task.commitOnly);
+      pending.splice(0, pending.length, ...kept);
+    }
+    throw error;
+  }
 }
 
 /**

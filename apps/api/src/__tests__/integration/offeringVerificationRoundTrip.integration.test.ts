@@ -58,7 +58,7 @@ describe('#12174 gateway verification round trip (real DB)', () => {
     const [row] = await fixtureSql<Array<{ capabilities: unknown }>>`SELECT capabilities FROM partner_ai_models WHERE id = ${off.id}`;
     expect(row!.capabilities).toMatchObject({ breeze_verification: { passed: true, toolUse: true, harnessVersion: FIDELITY_HARNESS_VERSION } });
 
-    const snap = await asPartner(partnerId, () => buildPartnerModelsSnapshot(partnerId, breezeToolProfileCatalog()));
+    const snap = await asPartner(partnerId, () => buildPartnerModelsSnapshot(partnerId, breezeToolProfileCatalog(), () => true));
     const dto = snap.offerings.find((o) => o.id === off.id);
     expect(dto?.verification?.state).toBe('verified');
     expect(dto?.supportsTools).toBe(true);
@@ -73,7 +73,7 @@ describe('#12174 gateway verification round trip (real DB)', () => {
     const off = await asPartner(partnerId, () => createManualOffering({ partnerId, connectionId: conn.id, modelId, prices: ZERO }));
     const r = await verifyConnectionOffering({ offeringId: off.id, partnerId }, { runHarness: async () => PASS });
     expect(r.state).toBe('verified');
-    const snap = await asPartner(partnerId, () => buildPartnerModelsSnapshot(partnerId, breezeToolProfileCatalog()));
+    const snap = await asPartner(partnerId, () => buildPartnerModelsSnapshot(partnerId, breezeToolProfileCatalog(), () => true));
     const dto = snap.offerings.find((o) => o.id === off.id);
     expect(dto?.verification?.state).toBe('verified');
     expect(dto?.supportsTools).toBe(true);

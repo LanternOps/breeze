@@ -37,6 +37,9 @@ const fakeDevice: StoredPasskeyCredential = {
   transports: ['internal'],
 };
 
+/** `{ fmt: 'none', attStmt: {}, authData: '' }`: all that is read before the mocked library. */
+const NO_ATTESTATION = 'o2NmbXRkbm9uZWdhdHRTdG10oGhhdXRoRGF0YUA';
+
 const savedEnv = { ...process.env };
 
 beforeEach(() => {
@@ -186,7 +189,7 @@ describe('verifyApproverRegistration', () => {
 
     const fields = await verifyApproverRegistration({
       userId: 'u1',
-      response: { response: { transports: ['internal'] } } as never,
+      response: { response: { attestationObject: NO_ATTESTATION, transports: ['internal'] } } as never,
     });
 
     expect(redisMock.getdel).toHaveBeenCalledWith('approver-reg:u1');
@@ -208,10 +211,20 @@ describe('verifyApproverRegistration', () => {
 
     const fields = await verifyApproverRegistration({
       userId: 'u1',
-      response: { response: {} } as never,
+      response: { response: { attestationObject: NO_ATTESTATION } } as never,
     });
 
     expect(fields.isPlatformBound).toBe(false);
+  });
+
+  it('refuses a registration it cannot decode without handing it to the library', async () => {
+    redisMock.getdel.mockResolvedValueOnce('reg-c');
+    webauthnMocks.verifyRegistrationResponse.mockResolvedValue({ verified: true });
+
+    await expect(
+      verifyApproverRegistration({ userId: 'u1', response: { response: { attestationObject: '_w' } } as never })
+    ).rejects.toThrow();
+    expect(webauthnMocks.verifyRegistrationResponse).not.toHaveBeenCalled();
   });
 
   it('throws when the registration challenge has expired', async () => {

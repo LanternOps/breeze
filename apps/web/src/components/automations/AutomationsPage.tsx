@@ -8,6 +8,7 @@ import AutomationRunHistory from './AutomationRunHistory';
 export { toDeviceCommandResults } from './automationRunData';
 import { fetchWithAuth, handleSessionExpired, useAuthStore } from '../../stores/auth';
 import { runAction, handleActionError, ActionError } from '@/lib/runAction';
+import { ConfirmDialog } from '../shared/ConfirmDialog';
 import { showToast } from '../shared/Toast';
 import { refusedJobFilterMessage } from '../filters/refusedTargetFilter';
 import { navigateTo } from '@/lib/navigation';
@@ -324,8 +325,8 @@ export default function AutomationsPage() {
   };
 
   // Run / toggle / delete go through runAction so every failure is toasted
-  // (#3531). The page-level `error` banner renders behind the delete modal's
-  // fixed z-50 scrim, so a failed delete used to be invisible.
+  // (#3531). The page-level `error` banner renders behind the delete question,
+  // so a failed delete used to be invisible.
   const handleRun = async (automation: Automation) => {
     // The ref, because a second click can come before the button is drawn as busy.
     if (runningRef.current.has(automation.id)) return;
@@ -335,7 +336,7 @@ export default function AutomationsPage() {
     // By address, not by state: the toast outlives this page when the person moves on.
     const openRuns = (runId: string | null) => void navigateTo(`/jobs#${runsHash({ automationId: automation.id, runId })}`);
     try {
-      const answer = await runAction<{ run?: { id?: string } } | null>({
+      const answer = await runAction<{ run?: { id?: string; status?: string } } | null>({
         request: () =>
           fetchWithAuth(`/automations/${automation.id}/trigger`, {
             method: 'POST'
@@ -350,9 +351,12 @@ export default function AutomationsPage() {
           : conversionErrorMessage(code)),
         suppressErrorToast: (status, _code, body) => !neverSent && gaveNoAnswer(status, body),
       });
+      const nothingToRun = answer?.run?.status === 'skipped';
       showToast({
-        type: 'success',
-        message: t('automationsPage.run.started', { name: automation.name }),
+        type: nothingToRun ? 'warning' : 'success',
+        message: nothingToRun
+          ? t('automationsPage.run.noDevices', { name: automation.name })
+          : t('automationsPage.run.started', { name: automation.name }),
         action: { label: t('automationsPage.run.view'), onClick: () => openRuns(answer?.run?.id ?? null) },
         duration: RUN_TOAST_MS,
       });
@@ -618,35 +622,16 @@ export default function AutomationsPage() {
       )}
 
       {/* Delete Confirmation Modal */}
-      {modalMode === 'delete' && selectedAutomation && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-background/80 px-4 py-8">
-          <div className="w-full max-w-md rounded-lg border bg-card p-6 shadow-xs">
-            <h2 className="text-lg font-semibold">{t('automationsPage.deleteDialog.title')}</h2>
-            <p className="mt-2 text-sm text-muted-foreground">
-              {t('automationsPage.deleteDialog.confirmPrefix')}{' '}
-              <span className="font-medium">{selectedAutomation.name}</span>?{' '}
-              {t('automationsPage.deleteDialog.confirmSuffix')}
-            </p>
-            <div className="mt-6 flex justify-end gap-3">
-              <button
-                type="button"
-                onClick={handleCloseModal}
-                className="h-10 rounded-md border px-4 text-sm font-medium text-muted-foreground transition hover:text-foreground"
-              >
-                {t('common:actions.cancel')}
-              </button>
-              <button
-                type="button"
-                onClick={handleConfirmDelete}
-                disabled={submitting}
-                className="inline-flex h-10 items-center justify-center rounded-md bg-destructive px-4 text-sm font-medium text-destructive-foreground transition hover:opacity-90 disabled:cursor-not-allowed disabled:opacity-60"
-              >
-                {submitting ? t('automationsPage.actions.deleting') : t('common:actions.delete')}
-              </button>
-            </div>
-          </div>
-        </div>
-      )}
+      <ConfirmDialog
+        open={modalMode === 'delete' && selectedAutomation !== null}
+        onClose={() => { if (!submitting) handleCloseModal(); }}
+        onConfirm={() => void handleConfirmDelete()}
+        title={t('automationsPage.deleteDialog.title')}
+        message={t('automationsPage.deleteDialog.message', { name: selectedAutomation?.name })}
+        confirmLabel={t('common:actions.delete')}
+        isLoading={submitting}
+        confirmTestId="automation-delete-confirm"
+      />
 
       {/* Run History Modal */}
       {history && historyAutomation && (

@@ -69,7 +69,7 @@ Current flags:
 | --- | --- | --- |
 | `ml.alert_correlation.enabled` | internal/dev on, production off | Alert correlation work |
 | `ml.rca.enabled` | off | RCA explanations |
-| `ml.metric_rollups.enabled` | on | Metric rollup buckets |
+| `ml.metric_rollups.enabled` | on | Metric rollup buckets (process sample buckets also need `ml.anomalies.enabled`) |
 | `ml.anomalies.enabled` | off | Metric anomaly rows |
 | `ml.anomalies.create_alerts` | off | Alert promotion from anomalies |
 | `ml.remediation_suggestions.enabled` | off | Suggested remediation rows |

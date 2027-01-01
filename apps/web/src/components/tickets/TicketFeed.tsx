@@ -188,6 +188,46 @@ function CompactFeed({ ticketId, focusCommentId, comments, mergedFromNumbers, em
   );
 }
 
+interface EditSession { id: string; content: string }
+
+/** Owns its draft, so a key typed here does not render the whole feed again. */
+function CommentEditor({ session, onCancel, onSave }: { session: EditSession; onCancel: () => void; onSave: (draft: string) => void }) {
+  const { t } = useTranslation('tickets');
+  const [draft, setDraft] = useState(session.content);
+  // Edit pressed again on the open comment starts over from its saved text.
+  useEffect(() => setDraft(session.content), [session]);
+  return (
+    <div className="space-y-2 mt-1">
+      <textarea
+        className="w-full rounded-md border bg-background px-2 py-1.5 text-sm"
+        rows={3}
+        value={draft}
+        onChange={(e) => setDraft(e.target.value)}
+        data-testid={`ticket-comment-edit-textarea-${session.id}`}
+        autoFocus
+      />
+      <div className="flex justify-end gap-2">
+        <button
+          type="button"
+          onClick={onCancel}
+          className="rounded-md border px-2 py-1 text-xs hover:bg-muted"
+          data-testid={`ticket-comment-edit-cancel-${session.id}`}
+        >
+          {t('common:actions.cancel')}
+        </button>
+        <button
+          type="button"
+          onClick={() => onSave(draft)}
+          className="rounded-md bg-primary px-2 py-1 text-xs font-medium text-white"
+          data-testid={`ticket-comment-edit-save-${session.id}`}
+        >
+          {t('common:actions.save')}
+        </button>
+      </div>
+    </div>
+  );
+}
+
 function FeedRows({
   focusCommentId,
   ticketId,
@@ -201,8 +241,7 @@ function FeedRows({
 }: FeedProps) {
   const { t } = useTranslation('tickets');
   const blocks = useMemo(() => groupFeed(comments), [comments]);
-  const [editingId, setEditingId] = useState<string | null>(null);
-  const [draft, setDraft] = useState('');
+  const [editing, setEditing] = useState<EditSession | null>(null);
   const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null);
 
   const target = useRef<HTMLDivElement>(null);
@@ -234,23 +273,9 @@ function FeedRows({
   const canManage = (c: TicketComment): boolean => !isSystemAuthored(c) && Boolean(canManageComment?.(c));
   const canEdit = (c: TicketComment): boolean => canManage(c) && !isRequesterAuthored(c) && !isCustomerSide(c);
 
-  const openEditor = (id: string, content: string) => {
-    setEditingId(id);
-    setDraft(content);
-  };
-
-  const closeEditor = () => {
-    setEditingId(null);
-    setDraft('');
-  };
-
-  const saveEdit = (id: string, originalContent: string) => {
-    if (!draft.trim() || draft === originalContent) {
-      closeEditor();
-      return;
-    }
-    onEditComment?.(id, draft);
-    closeEditor();
+  const saveEdit = (id: string, originalContent: string, draft: string) => {
+    if (draft.trim() && draft !== originalContent) onEditComment?.(id, draft);
+    setEditing(null);
   };
 
   return (
@@ -308,7 +333,7 @@ function FeedRows({
                     type="button"
                     className={cn('text-xs hover:text-foreground', ACTION_REVEAL)}
                     data-testid={`ticket-comment-edit-${b.item.id}`}
-                    onClick={() => openEditor(b.item.id, b.item.content)}
+                    onClick={() => setEditing({ id: b.item.id, content: b.item.content })}
                   >
                     {t('common:actions.edit')}
                   </button>
@@ -324,35 +349,12 @@ function FeedRows({
                   </button>
                 )}
               </div>
-              {editingId === b.item.id ? (
-                <div className="space-y-2 mt-1">
-                  <textarea
-                    className="w-full rounded-md border bg-background px-2 py-1.5 text-sm"
-                    rows={3}
-                    value={draft}
-                    onChange={(e) => setDraft(e.target.value)}
-                    data-testid={`ticket-comment-edit-textarea-${b.item.id}`}
-                    autoFocus
-                  />
-                  <div className="flex justify-end gap-2">
-                    <button
-                      type="button"
-                      onClick={closeEditor}
-                      className="rounded-md border px-2 py-1 text-xs hover:bg-muted"
-                      data-testid={`ticket-comment-edit-cancel-${b.item.id}`}
-                    >
-                      {t('common:actions.cancel')}
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => saveEdit(b.item.id, b.item.content)}
-                      className="rounded-md bg-primary px-2 py-1 text-xs font-medium text-white"
-                      data-testid={`ticket-comment-edit-save-${b.item.id}`}
-                    >
-                      {t('common:actions.save')}
-                    </button>
-                  </div>
-                </div>
+              {editing?.id === b.item.id ? (
+                <CommentEditor
+                  session={editing}
+                  onCancel={() => setEditing(null)}
+                  onSave={(draft) => saveEdit(b.item.id, b.item.content, draft)}
+                />
               ) : (
                 <p className="max-w-[72ch] whitespace-pre-wrap text-sm">{b.item.content}</p>
               )}

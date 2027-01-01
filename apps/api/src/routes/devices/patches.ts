@@ -464,8 +464,8 @@ patchesRoutes.get(
     // #7625: the ring-aware verdict — what the scheduled job would decide for
     // each outstanding patch (manual / ring auto-approved / deferred until a
     // date / needs approval / excluded by policy). Additive: `approvalStatus`
-    // keeps its manual-only meaning because the Install action below is still
-    // gated on it. The evaluator reads partner-axis tables (patch_policies,
+    // keeps its manual-only meaning; the Install action below takes a patch
+    // that either of the two approves. The evaluator reads partner-axis tables (patch_policies,
     // patch_approvals); #7647 gave both an own-partner SELECT branch, so it
     // runs in THIS request's connection — no second pooled connection, which
     // was the hold-and-wait shape behind the 09-22 pool deadlock.
@@ -744,7 +744,24 @@ patchesRoutes.post(
     const approvedPatchIds = partnerId
       ? await readManualInstallApprovedPatchIds(partnerId, data.patchIds)
       : new Set<string>();
-    const unapprovedPatchIds = data.patchIds.filter((patchId) => !approvedPatchIds.has(patchId));
+    // What nobody approved by hand still installs when the device's own update
+    // ring approves it now: the evaluation of the scheduled run, which keeps
+    // deferred, declined, held and excluded patches out (#15180).
+    let ringApprovedPatchIds: string[] = [];
+    const undecidedPatchIds = data.patchIds.filter((patchId) => !approvedPatchIds.has(patchId));
+    if (partnerId && undecidedPatchIds.length > 0) {
+      try {
+        const { byPatchId } = await withDbTransaction(() =>
+          readOwnPartnerAxisRows(partnerId, () => loadDevicePatchApprovalView(deviceId, device.orgId)));
+        ringApprovedPatchIds = undecidedPatchIds.filter((patchId) => byPatchId.get(patchId)?.state === 'auto_approved');
+      } catch (err) {
+        console.error(`[devices/patches] update ring evaluation failed for an install on device ${deviceId}:`, err);
+        captureException(err, c, { operation: 'devicePatchInstallApproval', deviceId, orgId: device.orgId });
+        return c.json({ error: 'Failed to evaluate the update ring of this device' }, 503);
+      }
+    }
+    const ringApproved = new Set(ringApprovedPatchIds);
+    const unapprovedPatchIds = undecidedPatchIds.filter((patchId) => !ringApproved.has(patchId));
     if (unapprovedPatchIds.length > 0) {
       return c.json({
         error: 'Only approved patches can be installed',
@@ -809,9 +826,12 @@ patchesRoutes.post(
         code,
         held: decision.refused.map((r) => ({
           patchId: r.patchId,
+          // #14627: only a `held_version` item can be confirmed.
+          reason: r.reason,
           packageId: r.packageId,
           version: r.version,
           reasonCode: r.reasonCode,
+          origin: r.origin,
           expiresAt: r.expiresAt,
         })),
       }, 409);
@@ -871,7 +891,8 @@ patchesRoutes.post(
         commandId: command.id,
         commandStatus: command.status,
         patchCount: data.patchIds.length,
-        patchNames
+        patchNames,
+        ...(ringApprovedPatchIds.length > 0 ? { ringApprovedPatchIds } : {})
       }
     });
 
