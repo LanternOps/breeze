@@ -209,7 +209,7 @@ describe('software title row actions', () => {
     // One answer, one toast: what still denies the title stands in the message, the removing rule first.
     expect(showToastMock.mock.calls).toEqual([[{
       type: 'warning',
-      message: '"Zoom" is no longer denied on "Default Blocklist". The approval itself was not recorded, because this organization has no active "Default Allowlist". '
+      message: 'The denial of "Zoom" itself was taken off "Default Blocklist". The approval itself was not recorded, because this organization has no active "Default Allowlist". '
         + 'Another rule that can uninstall it still denies "Zoom": Zoom*. Another rule still denies "Zoom": Zoom (Zoom Inc).',
       duration: 0,
     }]]);
@@ -758,7 +758,7 @@ describe('software title bulk actions', () => {
     })));
     await runTicked(ctx({ orgId: ORG_A }), 'approve', ids);
     expect(detail()).toBe(
-      '1 skipped: the Default Allowlist would apply to no devices · 1 no longer denied on "Default Blocklist", approval not recorded',
+      '1 skipped: "Default Allowlist" would apply to no devices · 1 no longer denied on "Default Blocklist", approval not recorded',
     );
   });
 
@@ -1129,7 +1129,8 @@ describe('what an Approve did', () => {
 
     it('one title that was only taken off the blocklist still says so', async () => {
       const { message } = await approveOne({ approval: 'taken_off_blocklist', stillCoveredBy: rules });
-      expect(message).toMatch(/^"Zoom" is no longer denied on "Default Blocklist"\. .*Another rule still denies "Zoom": Zoom\*\.$/);
+      expect(message).toBe('The denial of "Zoom" itself was taken off "Default Blocklist". The approval itself was not recorded, because this organization has no active "Default Allowlist". '
+        + 'Another rule still denies "Zoom": Zoom*.');
     });
 
     it('many titles: neither the sentence nor the count says so', async () => {
@@ -1137,7 +1138,25 @@ describe('what an Approve did', () => {
         approval: { allowed: 1, takenOffBlocklist: 1 }, stillCovered: [{ title: { name: 'Zoom', vendor: null }, rules }],
       });
       expect(message).toBe('2 changed. 1 title is still denied by another rule: Zoom*.');
-      expect(detail).toBe('Organization: First Org · 1 approved · 1 no longer denied on "Default Blocklist", approval not recorded');
+      // The answer does not say which title was taken off, so the words are true for either.
+      expect(detail).toBe('Organization: First Org · 1 approved · own denial taken off "Default Blocklist": 1, approval not recorded');
+    });
+
+    it.each([
+      ['MOVED_FROM_OTHER_LIST', undefined, 'own denial taken off "Default Blocklist": 1 · 1 no longer denied on "Default Blocklist"'],
+      ['TAKEN_OFF_BLOCKLIST', { allowed: 0, takenOffBlocklist: 2 },
+        'own denial taken off "Default Blocklist": 1, approval not recorded · 1 no longer denied on "Default Blocklist", approval not recorded'],
+    ])('many titles, each told apart: %s', async (code, approval, said) => {
+      const { detail } = await approveMany({
+        ...(approval ? { approval } : {}),
+        results: [
+          { id: { name: 'Zoom', vendor: 'Zoom Video' }, outcome: 'succeeded', code },
+          { id: { name: 'Slack', vendor: null }, outcome: 'succeeded', code },
+        ],
+        // A title of the answer with no rule left counts as free.
+        stillCovered: [{ title: { name: 'Zoom', vendor: 'Zoom Video' }, rules }, { title: { name: 'Slack', vendor: null }, rules: [] }],
+      });
+      expect(detail).toBe(`Organization: First Org · ${said}`);
     });
   });
 

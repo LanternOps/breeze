@@ -189,7 +189,7 @@ When a policy is created, a compliance check is automatically scheduled through 
 
 ## Defining Rules
 
-Each policy contains a `rules` object with a `software` array of individual rule definitions and an optional `allowUnknown` flag. A blocklist can also have an `approved` array, and an allowlist a `denied` array, whose entries use the fields in the table below ([Approved and denied titles](#approved-and-denied-titles)). A list that you leave out of an update keeps what is stored. An update that changes the `mode` must send every list the policy has; otherwise it is refused with `400` and the code `SOFTWARE_LIST_REQUIRED_FOR_MODE`.
+Each policy contains a `rules` object with a `software` array of individual rule definitions and an optional `allowUnknown` flag. A blocklist can also have an `approved` array, and an allowlist a `denied` array, whose entries use the fields in the table below ([Approved and denied titles](#approved-and-denied-titles)). A list that you leave out of an update keeps what is stored. If the policy holds approved or denied titles, an update that changes the `mode` must send every list the policy has; otherwise it is refused with `400` and the code `SOFTWARE_LIST_REQUIRED_FOR_MODE`.
 
 ### Rule Matching Criteria
 
@@ -332,7 +332,7 @@ A policy uninstalls software by itself when it is active, has `enforceMode` on, 
 - is a **blocklist** with `autoUninstall` on (everything on the list), or with **Uninstall when found** on one of its rules (that software); or
 - is an **allowlist** with `autoUninstall` on (its denied titles, and, if it does not allow unknown software, everything that is not on the list), or with **Uninstall when found** on one of its denied titles (that software).
 
-A change that makes a policy uninstall more software by itself needs the `devices:execute` permission, and MFA when your MFA policy requires it, in addition to `devices:write`:
+A change that makes a policy uninstall more software by itself needs the `devices:execute` permission, and MFA when your MFA policy requires it, in addition to `devices:write`. This holds only if the policy uninstalls software by itself after the change:
 
 | Change | Blocklist | Allowlist |
 |--------|-----------|-----------|
@@ -342,7 +342,7 @@ A change that makes a policy uninstall more software by itself needs the `device
 | A rule is added, or changed in the name, vendor, versions or catalog item it matches | Needed, also when the new match is narrower | Not needed for a rule that is added or matches more |
 | A rule is removed, or matches less than before | Not needed for a removed rule | Needed |
 | **Allow unknown** is turned off | -- | Needed |
-| The policy is linked to a configuration policy, or that policy is assigned, activated or copied so that it reaches more devices | Needed | Needed |
+| The policy uninstalls software by itself, and it is linked to a configuration policy, or that configuration policy is assigned, activated or copied so that it reaches more devices | Needed | Needed |
 
 In this table, a denied title of an allowlist counts like a rule of a blocklist. An approved title of a blocklist never uninstalls anything.
 

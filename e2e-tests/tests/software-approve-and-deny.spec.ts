@@ -20,9 +20,9 @@ import { clearRefreshState } from '../test-helpers';
 //   - the seeded admin, with access to every organization of the partner;
 //   - no software policy assigned to the whole partner: it would decide the
 //     device too, and the first Deny would then ask a question;
-//   - Redis, and API and worker of this version for two minutes or more. Until
-//     then an answer that goes on `approved` is refused ("Some servers are still
-//     being updated"), and `answer` below tries again.
+//   - Redis, and API and worker of this version. A fresh stack needs no wait. One
+//     that was just updated refuses an answer that goes on `approved` for some
+//     minutes ("Some servers are still being updated"), and `answer` below tries again.
 
 const directory = path.dirname(fileURLToPath(import.meta.url));
 const SEEDED_WINDOWS_DEVICE_ID = 'e65460f3-413c-4599-a9a6-90ee71bbc4ff';
@@ -84,8 +84,9 @@ function removePlace({ orgId, deviceId }: Place) {
     DELETE FROM software_inventory WHERE device_id = '${deviceId}';
     DELETE FROM devices WHERE id = '${deviceId}';
     DELETE FROM sites WHERE org_id = '${orgId}';
-    UPDATE organizations SET deleted_at = now() WHERE id = '${orgId}';
   `);
+  // On its own: the deletes hold the partner's export lock shared, and this needs it exclusive.
+  psqlSystem(`UPDATE organizations SET deleted_at = now() WHERE id = '${orgId}';`);
 }
 
 /** Names of the stored rules of the organization's Default Blocklist: what it denies, and what it holds as approved. */
@@ -96,6 +97,18 @@ function storedBlocklist(orgId: string): { denied: string; approved: string } {
     FROM software_policies WHERE org_id = '${orgId}' AND name = 'Default Blocklist';
   `).split('|');
   return { denied, approved };
+}
+
+/** What the configuration policies that link the organization's Default Blocklist are assigned to, one per line. */
+function blocklistAssignments(orgId: string): string {
+  return psqlSystem(`
+    SELECT c.name, c.status, a.level, a.target_id
+    FROM software_policies p
+    JOIN config_policy_feature_links l ON l.feature_type = 'software_policy' AND l.feature_policy_id = p.id
+    JOIN configuration_policies c ON c.id = l.config_policy_id
+    JOIN config_policy_assignments a ON a.config_policy_id = c.id
+    WHERE p.org_id = '${orgId}' AND p.name = 'Default Blocklist';
+  `);
 }
 
 /** Everything a Deny could write for the organization, as one text to compare. */
@@ -138,7 +151,7 @@ async function choose(page: Page, action: 'approve' | 'deny', title: string): Pr
   return response;
 }
 
-/** An answer that is saved. On a stack that has just started the server may refuse it for some minutes. */
+/** An answer that is saved. On a stack that was just updated the server may refuse it for some minutes. */
 async function answer(page: Page, action: 'approve' | 'deny', title: string) {
   const giveUpAt = Date.now() + 240_000;
   for (;;) {
@@ -176,6 +189,7 @@ test.describe('Software Inventory: approve and deny', () => {
       await expect(badge(page, approved)).toHaveText('Allowed', { timeout: 15_000 });
       await expect(badge(page, denied)).toHaveText('Blocked');
       expect(storedBlocklist(place.orgId)).toEqual({ denied, approved });
+      expect(blocklistAssignments(place.orgId)).toBe(`Default Blocklist Config|active|organization|${place.orgId}`);
     } finally {
       removePlace(place);
     }
@@ -231,6 +245,11 @@ test.describe('Software Inventory: approve and deny', () => {
 
       await openInventory(page, place);
       await expect(badge(page, title)).toHaveText('No Policy', { timeout: 15_000 });
+      const denials: string[] = [];
+      page.on('request', (request) => {
+        const { pathname } = new URL(request.url());
+        if (request.method() === 'POST' && /\/software-inventory\/(deny|bulk)$/.test(pathname)) denials.push(pathname);
+      });
       const response = await choose(page, 'deny', title);
       expect(response.status(), await response.text()).toBe(409);
 
@@ -244,6 +263,8 @@ test.describe('Software Inventory: approve and deny', () => {
       expect(storedPolicies(place.orgId)).toBe(before);
       await page.reload();
       await expect(badge(page, title)).toHaveText('No Policy', { timeout: 15_000 });
+      // Only the one that asked: none left the page after Cancel.
+      expect(denials).toHaveLength(1);
     } finally {
       removePlace(place);
     }
