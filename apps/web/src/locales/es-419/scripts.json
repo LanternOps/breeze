@@ -1219,8 +1219,6 @@
     },
     "bulk": {
       "changeCategory": "Cambiar categoría",
-      "deleteTitle": "Eliminar scripts",
-      "deleteMessage": "¿Eliminar los scripts seleccionados ({{formatted}})? Los scripts que no se pueden eliminar se omiten y se nombran después.",
       "categoryTitle": "Cambiar categoría",
       "categoryMessage": "Establece la categoría de los scripts seleccionados ({{formatted}}).",
       "categoryPlaceholder": "Elige o escribe una categoría",
@@ -1343,9 +1341,6 @@
       "linkForbidden": "No tiene el permiso que este enlace requiere."
     },
     "toast": {
-      "deleting": "Eliminando \"{{name}}\"...",
-      "deleteCancelled": "Eliminación del script cancelada",
-      "deleteTooLate": "Demasiado tarde para deshacer: “{{name}}” ya se está eliminando",
       "deleted": "\"{{name}}\" eliminado"
     },
     "loading": "Cargando scripts...",
@@ -1361,10 +1356,20 @@
       "title": "Aún no hay scripts",
       "description": "Cree su primer script para automatizar tareas en toda su flota."
     },
-    "deleteDialog": {
-      "title": "Eliminar script",
-      "confirmPrefix": "¿Está seguro de que desea eliminar?",
-      "confirmSuffix": "Esta acción no se puede deshacer."
+    "deletion": {
+      "title_one": "Eliminar script",
+      "title_other": "Eliminar {{formatted}} scripts",
+      "question_one": "¿Eliminar «{{name}}»?",
+      "question_other": "¿Eliminar estos {{formatted}} scripts?",
+      "consequence_one": "Los trabajos y flujos que lo usan ya no podrán ejecutarlo. Puedes deshacerlo durante 5 segundos después de confirmar.",
+      "consequence_other": "Los trabajos y flujos que los usan ya no podrán ejecutarlos. Puedes deshacerlo durante 5 segundos después de confirmar.",
+      "skipped": "Los scripts que no se pueden eliminar se omiten y se nombran después.",
+      "waiting_one": "Eliminando «{{name}}»…",
+      "waiting_other": "Eliminando {{formatted}} scripts…",
+      "undone_one": "«{{name}}» no se eliminó.",
+      "undone_other": "Los {{formatted}} scripts no se eliminaron.",
+      "tooLate_one": "Demasiado tarde para deshacer: «{{name}}» ya se está eliminando.",
+      "tooLate_other": "Demasiado tarde para deshacer: los {{formatted}} scripts ya se están eliminando."
     },
     "library": {
       "target": "Importar en",

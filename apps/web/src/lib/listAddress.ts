@@ -28,9 +28,9 @@ function forgetLists(): void {
 registerLogoutHook(forgetLists);
 
 function remember(name: ListName, orgId: string | null, hash: string): void {
-  const userId = useAuthStore.getState().user?.id;
-  if (!userId) return;
   try {
+    const userId = useAuthStore.getState().user?.id;
+    if (!userId) return;
     window.sessionStorage.setItem(keyOf(name), JSON.stringify({ userId, orgId, hash: hash.replace(/^#/, '') }));
   } catch {
     // Without storage the way back is the plain list.

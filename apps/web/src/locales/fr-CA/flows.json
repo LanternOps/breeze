@@ -396,6 +396,11 @@
       "output": "Sortie",
       "records": {
         "script": "Script exécuté :",
+        "result": {
+          "label": "Résultat :",
+          "withScript": "Cette étape indique seulement que le script a été envoyé. Son résultat se trouve avec le script.",
+          "open": "Voir toutes les exécutions de ce script"
+        },
         "devices": {
           "all": "Appareils :",
           "sent": "Envoyé à :",

@@ -1219,8 +1219,6 @@
     },
     "bulk": {
       "changeCategory": "Alterar categoria",
-      "deleteTitle": "Excluir scripts",
-      "deleteMessage": "Excluir os scripts selecionados ({{formatted}})? Os scripts que não podem ser excluídos são ignorados e citados depois.",
       "categoryTitle": "Alterar categoria",
       "categoryMessage": "Defina a categoria dos scripts selecionados ({{formatted}}).",
       "categoryPlaceholder": "Escolha ou digite uma categoria",
@@ -1343,9 +1341,6 @@
       "linkForbidden": "Você não tem a permissão que este link exige."
     },
     "toast": {
-      "deleting": "Excluindo \"{{name}}\"...",
-      "deleteCancelled": "Exclusão do script cancelada",
-      "deleteTooLate": "Tarde demais para desfazer: “{{name}}” já está sendo excluído",
       "deleted": "\"{{name}}\" excluído"
     },
     "loading": "Carregando scripts...",
@@ -1361,10 +1356,20 @@
       "title": "Ainda não há scripts",
       "description": "Crie seu primeiro script para automatizar tarefas na sua frota."
     },
-    "deleteDialog": {
-      "title": "Excluir script",
-      "confirmPrefix": "Tem certeza de que deseja excluir",
-      "confirmSuffix": "Esta ação não pode ser desfeita."
+    "deletion": {
+      "title_one": "Excluir script",
+      "title_other": "Excluir {{formatted}} scripts",
+      "question_one": "Excluir “{{name}}”?",
+      "question_other": "Excluir estes {{formatted}} scripts?",
+      "consequence_one": "Os jobs e fluxos que o usam não poderão mais executá-lo. Você pode desfazer por 5 segundos depois de confirmar.",
+      "consequence_other": "Os jobs e fluxos que os usam não poderão mais executá-los. Você pode desfazer por 5 segundos depois de confirmar.",
+      "skipped": "Os scripts que não podem ser excluídos são ignorados e informados depois.",
+      "waiting_one": "Excluindo “{{name}}”…",
+      "waiting_other": "Excluindo {{formatted}} scripts…",
+      "undone_one": "“{{name}}” não foi excluído.",
+      "undone_other": "Os {{formatted}} scripts não foram excluídos.",
+      "tooLate_one": "Tarde demais para desfazer: “{{name}}” já está sendo excluído.",
+      "tooLate_other": "Tarde demais para desfazer: os {{formatted}} scripts já estão sendo excluídos."
     },
     "library": {
       "target": "Importar em",

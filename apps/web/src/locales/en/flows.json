@@ -396,6 +396,11 @@
       "output": "Output",
       "records": {
         "script": "Script:",
+        "result": {
+          "label": "Result:",
+          "withScript": "This step only says that the script was sent. How it ended stands with the script.",
+          "open": "See all runs of this script"
+        },
         "devices": {
           "all": "Devices:",
           "sent": "Sent to:",
