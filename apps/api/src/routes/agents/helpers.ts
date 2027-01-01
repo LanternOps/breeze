@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import { and, asc, desc, eq, gt, gte, inArray, isNotNull, isNull, or, sql } from 'drizzle-orm';
+import { and, asc, desc, eq, gt, inArray, isNotNull, isNull, or, sql } from 'drizzle-orm';
 import { randomBytes } from 'crypto';
 import { db, withSystemDbAccessContext, getCurrentDbAccessContext, withDbTransaction, withDbTransactionIfHeld } from '../../db';
 import type { AgentAuthContext } from '../../middleware/agentAuth';
@@ -7,7 +7,6 @@ import {
   devices,
   deviceCommands,
   deviceDisks,
-  deviceFilesystemSnapshots,
   cisBaselines,
   cisBaselineResults,
   cisRemediationActions,
@@ -58,6 +57,11 @@ import {
   saveFilesystemSnapshot,
   upsertFilesystemScanState,
 } from '../../services/filesystemAnalysis';
+import {
+  AUTOMATIC_SCAN_WORKERS, decideAutomaticScan, loadAutomaticScanFacts, volumeUsedPercent,
+  type AutomaticScanDecision,
+} from '../../services/filesystemAutomaticScan';
+import { BoundedTtlMap } from '../../utils/boundedTtlMap';
 import { evaluateSoftwarePolicyArming, recordSoftwarePolicyAudit } from '../../services/softwarePolicyService';
 import { MAX_DERIVED_SERVICE_WATCHES, serviceObservationKey } from '../../services/softwarePolicyServiceRules';
 import {
@@ -103,7 +107,8 @@ import { recordIssuedCertificateForDevice, revokeInlineAfterContextExit } from '
 import { resolveMonitorsForDevice } from '../../services/monitors/monitorResolver';
 import { MONITOR_KIND_SPECS, applyOverrides } from '../../services/monitors/kinds';
 import { monitorDefinitions } from '../../db/schema/monitorDefinitions';
-import { PAM_DEFAULTS, parsePamSettings, type PamSettings } from './pamSettings';
+import { withSecurityFactChanges } from '../../services/deviceFacts/securityChanges';
+import { PAM_APPLICABILITY, PAM_DEFAULTS, parsePamSettings, type PamSettings } from './pamSettings';
 import {
   resolveAgentUpdateConfig,
   type AgentUpdateConfig,
@@ -426,7 +431,8 @@ export function getSecurityStatusFromResult(
 /**
  * Upsert the device's single security_status row. Returns the normalized
  * `provider` and `threatCount` it wrote so the ingest route can tell a real
- * change from a re-report (#4340).
+ * change from a re-report (#4340). The facts the write changed are announced
+ * to the device's groups once the caller's transaction has committed.
  */
 export async function upsertSecurityStatusForDevice(
   deviceId: string,
@@ -457,7 +463,7 @@ export async function upsertSecurityStatusForDevice(
       : normalizedProvider;
   const threatCount = payload.threatCount ?? 0;
 
-  await db
+  await withSecurityFactChanges(deviceId, orgId, () => db
     .insert(securityStatus)
     .values({
       deviceId,
@@ -499,7 +505,7 @@ export async function upsertSecurityStatusForDevice(
         gatekeeperEnabled: payload.gatekeeperEnabled ?? payload.guardianEnabled ?? null,
         updatedAt: new Date()
       }
-    });
+    }));
 
   return { provider, threatCount };
 }
@@ -1900,9 +1906,34 @@ const filesystemPolicySkipLoggedAt = new Map<string, number>();
 // never engages for that device. Remember the refusal briefly so a locked-down
 // device, or one whose organization or partner is not active, at >= threshold
 // does not repeat the cooldown selects, policy lookup and status read on every
-// heartbeat.
-const FILESYSTEM_POLICY_DENY_TTL_MS = 5 * 60 * 1000;
-const filesystemThresholdDeniedUntil = new Map<string, number>();
+// heartbeat. The answer "no scan is due" is remembered for the same time: it is
+// what almost every heartbeat of a nearly full device gets.
+const FILESYSTEM_THRESHOLD_ANSWER_TTL_MS = 5 * 60 * 1000;
+/** Bounded: a full map forgets its oldest answer, which costs that device one more check. */
+export const filesystemThresholdQuiet = new BoundedTtlMap<string, true>({
+  maxEntries: 10_000,
+  ttlMs: FILESYSTEM_THRESHOLD_ANSWER_TTL_MS,
+  now: () => Date.now(),
+});
+
+function rememberNoThresholdScan(deviceId: string): { queued: false } {
+  // Also the answers of devices that never came back.
+  filesystemThresholdQuiet.prune();
+  filesystemThresholdQuiet.set(deviceId, true);
+  return { queued: false };
+}
+
+async function decideThresholdScan(deviceId: string, osType: unknown, scanPath: string): Promise<AutomaticScanDecision> {
+  const facts = await loadAutomaticScanFacts(deviceId, osType, scanPath);
+  if (!facts) return { due: false };
+  return decideAutomaticScan(facts, {
+    osType,
+    scanPath,
+    now: Date.now(),
+    intervalMs: filesystemThresholdCooldownMinutes * 60 * 1000,
+    maxResumeRuns: filesystemAutoResumeMaxRuns,
+  });
+}
 
 /**
  * The automatic triggers (disk-threshold scan, auto-resume continuation) must
@@ -1935,65 +1966,72 @@ export async function maybeQueueThresholdFilesystemAnalysis(
   if (!Number.isFinite(diskPercent) || diskPercent < filesystemDiskThresholdPercent) {
     return { queued: false };
   }
-  if ((filesystemThresholdDeniedUntil.get(device.id) ?? 0) > Date.now()) {
+  if (filesystemThresholdQuiet.has(device.id)) {
     return { queued: false };
   }
   // A device parked in a holding org receives lifecycle removal only.
   if (await isParkedDevice(db, device.id)) {
     return { queued: false };
   }
-  const cooldownStart = new Date(Date.now() - filesystemThresholdCooldownMinutes * 60 * 1000);
-  const [recentSnapshot] = await db
-    .select({ id: deviceFilesystemSnapshots.id })
-    .from(deviceFilesystemSnapshots)
-    .where(
-      and(
-        eq(deviceFilesystemSnapshots.deviceId, device.id),
-        gte(deviceFilesystemSnapshots.capturedAt, cooldownStart)
-      )
-    )
-    .orderBy(desc(deviceFilesystemSnapshots.capturedAt))
-    .limit(1);
 
-  if (recentSnapshot) {
-    return { queued: false };
+  const path = getFilesystemThresholdScanPath(device.osType);
+  if (!(await decideThresholdScan(device.id, device.osType, path)).due) {
+    return rememberNoThresholdScan(device.id);
   }
 
-  const [recentCommand] = await db
-    .select({ id: deviceCommands.id })
-    .from(deviceCommands)
-    .where(
-      and(
-        eq(deviceCommands.deviceId, device.id),
-        eq(deviceCommands.type, filesystemAnalysisCommandType),
-        gte(deviceCommands.createdAt, cooldownStart)
-      )
-    )
-    .orderBy(desc(deviceCommands.createdAt))
-    .limit(1);
-
-  if (recentCommand) {
-    return { queued: false };
-  }
-
-  // Last, so an allowed device looks the policy up at most once per cooldown;
-  // a refused one is remembered for FILESYSTEM_POLICY_DENY_TTL_MS.
+  // After the interval check, so a device inside it never looks the policy up;
+  // a refused one is remembered for FILESYSTEM_THRESHOLD_ANSWER_TTL_MS.
   if (!(await automaticFilesystemScanAllowed(device.id, 'threshold'))) {
-    filesystemThresholdDeniedUntil.set(device.id, Date.now() + FILESYSTEM_POLICY_DENY_TTL_MS);
-    return { queued: false };
+    return rememberNoThresholdScan(device.id);
   }
-  filesystemThresholdDeniedUntil.delete(device.id);
+  filesystemThresholdQuiet.delete(device.id);
 
   // Nor does a device of a tenant that is not active get a new scan. Read
   // last, just before the insert, so a device inside its cooldown (almost
   // every heartbeat) pays no status read. A refusal is remembered like a
   // policy refusal, so the heartbeats that follow skip every read above.
   if (!(await deviceTenantAcceptsCommand({ deviceId: device.id, commandType: 'filesystem_analysis' }))) {
-    filesystemThresholdDeniedUntil.set(device.id, Date.now() + FILESYSTEM_POLICY_DENY_TTL_MS);
-    return { queued: false };
+    return rememberNoThresholdScan(device.id);
   }
 
-  const path = getFilesystemThresholdScanPath(device.osType);
+  // The caller catches: a failed statement in here must not take the rest of
+  // the heartbeat's transaction with it.
+  const queued = await withDbTransaction(() => queueThresholdFilesystemScan(device, path));
+  if (!queued) return { queued: false };
+
+  return {
+    queued: true,
+    path,
+    thresholdPercent: filesystemDiskThresholdPercent,
+  };
+}
+
+/**
+ * Decides again, because a person can have started a scan while the policy and
+ * the tenant were read, then writes the command and what goes with it. Two
+ * heartbeats of a device are never in here together: each one locks the row of
+ * the device with its first statement (`selectOwnDeviceRowForUpdate`) until it
+ * commits, and the next one then sees this command.
+ */
+async function queueThresholdFilesystemScan(
+  device: Pick<typeof devices.$inferSelect, 'id' | 'osType' | 'orgId'>,
+  path: string,
+): Promise<boolean> {
+  const decision = await decideThresholdScan(device.id, device.osType, path);
+  if (!decision.due) return false;
+
+  const pendingDirs = decision.resume
+    ? readCheckpointPendingDirectories((await getFilesystemScanState(device.id, path))?.checkpoint, 50_000)
+    : [];
+  const resume = pendingDirs.length > 0;
+  if (!resume) {
+    // A result is added to the stored aggregate. A scan that starts at the root
+    // must not count what a dropped checkpoint had already counted.
+    await upsertFilesystemScanState(device.id, device.orgId, path, { checkpoint: {}, aggregate: {} });
+  }
+
+  // The scan it continues may be a person's: same volume, same picture. Neither
+  // their name nor their options go with it.
   const [thresholdCommand] = await db.insert(deviceCommands).values({
     deviceId: device.id,
     type: filesystemAnalysisCommandType,
@@ -2005,11 +2043,14 @@ export async function maybeQueueThresholdFilesystemAnalysis(
       topFiles: 50,
       topDirs: 30,
       maxEntries: 10_000_000,
-      workers: 6,
+      workers: AUTOMATIC_SCAN_WORKERS,
       timeoutSeconds: 300,
+      // Never 'incremental': the page shows the newest snapshot, and a short
+      // scan of a few folders would replace the complete picture.
       scanMode: 'baseline',
+      ...(resume ? { checkpoint: { pendingDirs } } : {}),
       autoContinue: true,
-      resumeAttempt: 0,
+      resumeAttempt: resume ? decision.resumeAttempt : 0,
       followSymlinks: false,
     },
     status: 'pending',
@@ -2018,12 +2059,7 @@ export async function maybeQueueThresholdFilesystemAnalysis(
   if (thresholdCommand) {
     await setFilesystemScanGeneration(device.id, device.orgId, path, thresholdCommand.id);
   }
-
-  return {
-    queued: true,
-    path,
-    thresholdPercent: filesystemDiskThresholdPercent,
-  };
+  return true;
 }
 
 /**
@@ -2152,11 +2188,7 @@ export async function handleFilesystemAnalysisCommandResult(
     // baseline and every later `D:\` scan read a huge delta and forced a full
     // rescan. No match means no figure, which means the next scan takes a
     // baseline rather than comparing against an unrelated disk.
-    const matchedDisk = diskRows.find(
-      (disk) => normalizeScanPath(osType, disk.mountPoint) === scanPath
-    );
-    const currentDiskUsedPercent =
-      typeof matchedDisk?.usedPercent === 'number' ? matchedDisk.usedPercent : null;
+    const currentDiskUsedPercent = volumeUsedPercent(osType, scanPath, diskRows);
 
     const existingAggregate = isObject(currentState?.aggregate) ? currentState.aggregate : {};
     const mergedPayload = scanMode === 'baseline'
@@ -2200,7 +2232,11 @@ export async function handleFilesystemAnalysisCommandResult(
       lastBaselineCompletedAt: baselineCompleted
         ? new Date()
         : currentState?.lastBaselineCompletedAt ?? null,
-      lastDiskUsedPercent: currentDiskUsedPercent ?? currentState?.lastDiskUsedPercent ?? null,
+      // The figure belongs to the last COMPLETE scan, which is what later ones
+      // are compared with. A short or unfinished scan must not move it, or a
+      // disk that fills slowly never looks changed; a complete one without a
+      // figure stores none rather than keep an older scan's.
+      lastDiskUsedPercent: baselineCompleted ? currentDiskUsedPercent : currentState?.lastDiskUsedPercent ?? null,
       checkpoint: hasCheckpoint ? { pendingDirs } : {},
       aggregate: scanMode === 'baseline' && !baselineCompleted ? mergedPayload : {},
       hotDirectories: mergedHotDirectories,
@@ -2277,6 +2313,8 @@ export async function handleFilesystemAnalysisCommandResult(
     resumeAttempt: resumeAttempt + 1,
   };
   delete nextPayload.targetDirectories;
+  // Also for a chain an earlier release started with more.
+  if (trigger === 'threshold') nextPayload.workers = AUTOMATIC_SCAN_WORKERS;
 
   const queued = await queueCommandForExecution(
     command.deviceId,
@@ -3907,9 +3945,6 @@ export interface PamConfigUpdateOptions extends DevicePolicyCacheOpts {
   skipCacheWrite?: boolean;
 }
 
-/** #8142: PAM's own rules (raw partner, no role/OS filter). */
-const PAM_APPLICABILITY: ApplicabilityRule = { ownership: 'orgOrPartner', partnerTarget: 'partner', roleOs: 'none' };
-
 /** Level DESC, then assignment priority ASC. */
 function compareLevelThenPriority(a: { level: string; assignmentPriority: number }, b: { level: string; assignmentPriority: number }): number {
   const levelDiff = (LEVEL_PRIORITY[b.level] ?? 0) - (LEVEL_PRIORITY[a.level] ?? 0);
@@ -3936,9 +3971,9 @@ async function resolveDevicePamSettings(deviceId: string, opts?: PamConfigUpdate
   }
   // 1. Load device
   const [device] = passed
-    ? [{ orgId: passed.orgId, siteId: passed.siteId }]
+    ? [{ orgId: passed.orgId, siteId: passed.siteId, deviceRole: passed.deviceRole, osType: passed.osType }]
     : await db
-      .select({ orgId: devices.orgId, siteId: devices.siteId })
+      .select({ orgId: devices.orgId, siteId: devices.siteId, deviceRole: devices.deviceRole, osType: devices.osType })
       .from(devices)
       .where(eq(devices.id, deviceId))
       .limit(1);
@@ -3994,6 +4029,7 @@ async function resolveDevicePamSettings(deviceId: string, opts?: PamConfigUpdate
       eq(configurationPolicies.status, 'active'),
       policyOwnershipCondition({ orgId: device.orgId, partnerId: org?.partnerId ?? null }),
       or(...targetConditions),
+      ...buildRoleOsFilterConditions({ deviceRole: device.deviceRole, osType: device.osType }),
     ))
     .orderBy(asc(configPolicyAssignments.createdAt), asc(configPolicyAssignments.id));
 
@@ -4174,8 +4210,8 @@ export interface OnedriveConfigUpdate {
   }>;
 }
 
-/** #8142: OneDrive's own rules — ORG-ONLY ownership (ORG_SCOPED_ONLY_FEATURE_TYPES), raw partner target, no role/OS. */
-const ONEDRIVE_APPLICABILITY: ApplicabilityRule = { ownership: 'orgOnly', partnerTarget: 'partner', roleOs: 'none' };
+/** #8142: OneDrive's own rules — ORG-ONLY ownership (ORG_SCOPED_ONLY_FEATURE_TYPES), raw partner target, the assignment's role and OS filters. */
+const ONEDRIVE_APPLICABILITY: ApplicabilityRule = { ownership: 'orgOnly', partnerTarget: 'partner', roleOs: 'sql' };
 
 type OnedriveLibraryRow = typeof configPolicyOnedriveLibraries.$inferSelect;
 type OnedriveWinnerRow = {
@@ -4229,9 +4265,9 @@ async function selectOnedriveWinner(deviceId: string, opts?: DevicePolicySetOpts
   }
   // ---- read path: the former resolveDeviceOnedriveSettings steps 1–6, plus ORDER BY.
   const [device] = passed
-    ? [{ orgId: passed.orgId, siteId: passed.siteId }]
+    ? [{ orgId: passed.orgId, siteId: passed.siteId, deviceRole: passed.deviceRole, osType: passed.osType }]
     : await db
-      .select({ orgId: devices.orgId, siteId: devices.siteId })
+      .select({ orgId: devices.orgId, siteId: devices.siteId, deviceRole: devices.deviceRole, osType: devices.osType })
       .from(devices)
       .where(eq(devices.id, deviceId))
       .limit(1);
@@ -4297,6 +4333,7 @@ async function selectOnedriveWinner(deviceId: string, opts?: DevicePolicySetOpts
       eq(configurationPolicies.status, 'active'),
       eq(configurationPolicies.orgId, device.orgId),
       or(...targetConditions),
+      ...buildRoleOsFilterConditions({ deviceRole: device.deviceRole, osType: device.osType }),
     ))
     .orderBy(asc(configPolicyAssignments.createdAt), asc(configPolicyAssignments.id));
 

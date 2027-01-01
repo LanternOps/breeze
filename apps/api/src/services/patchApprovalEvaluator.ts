@@ -681,8 +681,7 @@ export function decidePatchApproval(
         return MANUAL;
       }
     }
-    const deferralDays = rule.deferralDaysOverride ?? ringConfig.deferralDays;
-    const hold = deferralHold(patch, deferralDays, now, 'category', opts);
+    const hold = deferralHold(patch, deferralDaysFor(patch, ringConfig, categoryRuleMap, ringAutoApprove), now, 'category', opts);
     if (hold.held) {
       return { denied: 'held_by_deferral', holdUntil: hold.until };
     }
@@ -712,7 +711,7 @@ export function decidePatchApproval(
       if (!ringAutoApprove.thirdPartyApps) {
         return MANUAL;
       }
-      const tpHold = deferralHold(patch, ringAutoApprove.thirdPartyDeferralDays ?? ringAutoApprove.deferralDays, now, 'ring', opts);
+      const tpHold = deferralHold(patch, deferralDaysFor(patch, ringConfig, categoryRuleMap, ringAutoApprove), now, 'ring', opts);
       if (tpHold.held) {
         return { denied: 'held_by_deferral', holdUntil: tpHold.until };
       }
@@ -732,7 +731,7 @@ export function decidePatchApproval(
     } else if (!ringAutoApprove.severities.includes(patch.severity as string)) {
       return MANUAL;
     }
-    const osHold = deferralHold(patch, ringAutoApprove.deferralDays, now, 'ring', opts);
+    const osHold = deferralHold(patch, deferralDaysFor(patch, ringConfig, categoryRuleMap, ringAutoApprove), now, 'ring', opts);
     if (osHold.held) {
       return { denied: 'held_by_deferral', holdUntil: osHold.until };
     }
@@ -740,6 +739,36 @@ export function decidePatchApproval(
   }
 
   return MANUAL;
+}
+
+/** A ring's category rules by canonical category; the last one of a category wins. */
+export function buildCategoryRuleMap(rules: CategoryRule[] | undefined): Map<string, CategoryRule> {
+  const map = new Map<string, CategoryRule>();
+  for (const rule of Array.isArray(rules) ? rules : []) {
+    if (rule.category) map.set(canonicalizePatchCategory(rule.category), rule);
+  }
+  return map;
+}
+
+/**
+ * How many days the ring holds this patch: the matching category rule's own value,
+ * else (no rule) the ring's auto-approve value, the third-party one where it is set,
+ * else the ring's `deferral_days`. The hold above and the due date of patch
+ * compliance (patchCompliance/evaluate.ts) both ask here, so they cannot drift
+ * apart. It also answers for a patch that is approved by hand and never held.
+ */
+export function deferralDaysFor(
+  patch: Pick<PatchCandidate, 'category' | 'source'>,
+  ringConfig: Pick<ApprovalEvaluationConfig, 'deferralDays'>,
+  categoryRuleMap: ReadonlyMap<string, CategoryRule>,
+  ringAutoApprove: RingAutoApproveConfig,
+): number {
+  const rule = patch.category ? categoryRuleMap.get(canonicalizePatchCategory(patch.category)) : undefined;
+  if (rule) return rule.deferralDaysOverride ?? ringConfig.deferralDays;
+  if (!ringAutoApprove.enabled) return ringConfig.deferralDays;
+  return isThirdPartyPatchSource(patch.source)
+    ? ringAutoApprove.thirdPartyDeferralDays ?? ringAutoApprove.deferralDays
+    : ringAutoApprove.deferralDays;
 }
 
 export function isHeldByDeferral(

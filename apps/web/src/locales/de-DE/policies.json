@@ -34,6 +34,7 @@
         "remoteTools": "Remote-Tools",
         "clipboardHostToViewer": "Zwischenablage vom Gerät zum Techniker",
         "clipboardViewerToHost": "Zwischenablage vom Techniker zum Gerät",
+        "blankWallpaper": "Hintergrundbild schwärzen",
         "enableProxy": "Netzwerk-Proxy",
         "defaultAllowedPorts": "Erlaubte Ports",
         "autoEnableProxy": "Proxy automatisch einschalten",
@@ -186,6 +187,7 @@
       "breezeDefaults": "Breeze-Standardeinstellungen",
       "newPolicy": "Neue Richtlinie",
       "totalPolicies": "Gesamtrichtlinien",
+      "siteLimited": "Ihr Zugriff ist auf einige Standorte beschränkt. Konfigurationsrichtlinien reichen darüber hinaus, daher können Sie sie ansehen, aber nicht ändern.",
       "deletePolicy": "Richtlinie löschen",
       "deleteBlockedByChildren": "Löschen Sie zuerst die Richtlinien, die von dieser erben:"
     },
@@ -635,7 +637,8 @@
           "certificate": "Das Zertifikat des Speicherservers konnte nicht überprüft werden.",
           "access_denied": "Der Speicher hat den Zugriffsschlüssel abgelehnt. Prüfen Sie den Schlüssel, das Geheimnis und die Rechte für den Bucket.",
           "bucket_not_found": "Der Bucket wurde nicht gefunden. Prüfen Sie Name und Region."
-        }
+        },
+        "pathCovered": "{{path}} liegt in {{outer}}, daher werden die Dateien darin für jeden der beiden Pfade einmal gelesen und hochgeladen. Behalten Sie beide nur, wenn {{outer}} einige davon auslässt."
       },
       "complianceTab": {
         "requiredSoftware": "Erforderliche Software",
@@ -849,7 +852,10 @@
         "brandingErrorTooLong": "Maximal {{max}} Zeichen verwenden.",
         "brandingErrorControl": "Steuerzeichen oder unsichtbare Formatierungszeichen entfernen.",
         "brandingErrorColor": "Eine Farbe im Format #RRGGBB verwenden, z. B. #1A3C8F.",
-        "brandingErrorContrast": "Diese Farbe ist auf dem Assist-Hintergrund schwer lesbar. Wählen Sie eine dunklere oder hellere Farbe."
+        "brandingErrorContrast": "Diese Farbe ist auf dem Assist-Hintergrund schwer lesbar. Wählen Sie eine dunklere oder hellere Farbe.",
+        "deployOffWins": "Breeze Assist ist auf den Geräten ausgeschaltet, für die diese Richtlinie entscheidet, auch wenn eine übergeordnete oder allgemeinere Richtlinie es bereitstellt. Ein von Breeze installiertes Assist wird entfernt.",
+        "messagingWithoutAssist": "Ohne Breeze Assist funktioniert „Chat starten“ nicht, und eine Nachricht erscheint höchstens als Systembenachrichtigung.",
+        "brandingOnlyInherits": "Nur das Branding wird Feld für Feld übernommen. Alle anderen Einstellungen auf dieser Registerkarte, auch die Bereitstellung, kommen aus der einen Richtlinie, die für das Gerät entscheidet."
       },
       "hardwareMonitoringTab": {
         "intro": "Fragt installierte RAID-Tools und Quellen für den Festplattenzustand ab. Die Erfassung ist standardmäßig aktiviert. Fügen Sie Hardware-Monitore gesondert hinzu, um Alarme zu erhalten.",
@@ -866,6 +872,9 @@
         "partial": "Hier sind die ersten {{shown}} von {{total}}. Die Suche durchsucht nur diese.",
         "shownOfAll": "Zeigt {{shown}} von {{total}}. Tippen Sie, um alle zu durchsuchen.",
         "shownOfMatches": "Zeigt {{shown}} von {{total}} Treffern.",
+        "caseAfterFirst": "Nach den ersten {{shown}} von {{total}} unterscheidet die Suche Groß- und Kleinschreibung.",
+        "caseNotLoaded": "Bei Einträgen, die noch nicht geladen sind, unterscheidet die Suche Groß- und Kleinschreibung.",
+        "notAllLoaded": "Noch sind nicht alle Einträge geladen.",
         "listMoved": "Die Liste hat sich beim Lesen geändert. Einige Einträge fehlen möglicherweise.",
         "showMore": "Mehr anzeigen"
       },
@@ -1161,6 +1170,8 @@
         "clipboardHostToViewer": "clipboardHostToViewer",
         "clipboardViewerRemotePasteToRemote": "Zwischenablage: Betrachter → Remote-Gerät (auf Remote-Gerät einfügen)",
         "allowTheOperatorToPasteTheirLocal": "Ermöglichen Sie dem Bediener, seine lokale Zwischenablage in den Remote-Computer einzufügen. Vom Bediener initiiert und geringeres Risiko.",
+        "blackOutWallpaper": "Hintergrundbild schwärzen",
+        "blackOutWallpaperDescription": "Ersetzt das Hintergrundbild des Geräts während Remotedesktop-Sitzungen durch einen schwarzen Hintergrund.",
         "clipboardViewerToHost": "clipboardViewerToHost",
         "maxConcurrentTunnels": "maxConcurrentTunnels",
         "idleTimeoutMinutes2": "IdleTimeoutMinuten",
@@ -1964,7 +1975,7 @@
       "line_other": "Auf {{count}} Geräten übersteuert",
       "detail": "Dort setzt sich eine spezifischere oder höher priorisierte Richtlinie für diese Funktion durch. Von den Geräten, die Sie sehen können, erreicht diese Richtlinie {{reached}}.",
       "capped": "Zu viele Geräte, um zu zählen, wo sich eine andere Richtlinie für diese Funktion durchsetzt.",
-      "openDevice": "Öffnen Sie auf einem Gerät den Tab „Konfiguration“, um zu sehen, welche Richtlinie dort gilt."
+      "openDevice": "Öffnen Sie auf einem Gerät den Tab „Angewendete Richtlinien“, um zu sehen, welche Richtlinie dort gilt."
     },
     "restricting": {
       "line_one": "Gilt als Einschränkung auf {{count}} Gerät",
@@ -2313,6 +2324,8 @@
       "pending": "ausstehend",
       "inProgress": "In Bearbeitung",
       "completedWithErrors": "Mit Fehlern abgeschlossen",
+      "createdLastDays_one": "Heute erstellt",
+      "createdLastDays_other": "In den letzten {{count}} Tagen erstellt",
       "immediate": "Sofort",
       "loadingDeployments": "Bereitstellungen werden geladen…",
       "failedToLoadDeployments": "Bereitstellungen konnten nicht geladen werden",
@@ -2376,10 +2389,10 @@
       "object": "Bereitstellung"
     },
     "deploymentWizard": {
-      "preselectedQuarantinedLeftOut_one": "{{count}} vorausgewähltes Gerät wurde ausgelassen: Es ist unter Quarantäne gestellt.",
-      "preselectedQuarantinedLeftOut_other": "{{count}} vorausgewählte Geräte wurden ausgelassen: Sie sind unter Quarantäne gestellt.",
-      "preselectedNotFoundLeftOut_one": "{{count}} vorausgewähltes Gerät wurde ausgelassen: Es wurde in dieser Organisation nicht gefunden.",
-      "preselectedNotFoundLeftOut_other": "{{count}} vorausgewählte Geräte wurden ausgelassen: Sie wurden in dieser Organisation nicht gefunden.",
+      "chosenQuarantinedLeftOut_one": "{{count}} ausgewähltes Gerät wurde ausgelassen: Es ist unter Quarantäne gestellt.",
+      "chosenQuarantinedLeftOut_other": "{{count}} ausgewählte Geräte wurden ausgelassen: Sie sind unter Quarantäne gestellt.",
+      "chosenNotFoundLeftOut_one": "{{count}} ausgewähltes Gerät wurde ausgelassen: Es wurde in dieser Organisation nicht gefunden.",
+      "chosenNotFoundLeftOut_other": "{{count}} ausgewählte Geräte wurden ausgelassen: Sie wurden in dieser Organisation nicht gefunden.",
       "selectSoftware": "Wählen Sie Software",
       "selectTargets": "Wählen Sie Ziele aus",
       "configure": "Konfigurieren",
@@ -2406,11 +2419,23 @@
       "thisPackageCannotBeDeployedUntilAt": "Dieses Paket kann erst bereitgestellt werden, wenn mindestens eine Version hinzugefügt wurde.",
       "selectASoftwarePackageToContinue": "Wählen Sie ein Softwarepaket aus, um fortzufahren.",
       "targetBy": "Targeting durch:",
-      "hierarchy": "Hierarchie",
       "advanced": "Erweitert",
-      "organizationTargets": "Organisationsziele",
       "noTargetsAvailable": "Keine Ziele verfügbar.",
       "selectedTargets": "Ausgewählte Ziele",
+      "deviceList": "Geräteliste",
+      "removeAllDevices": "Alle entfernen",
+      "removeDeviceNamed": "{{name}} entfernen",
+      "removeDevice": "Entfernen",
+      "canReceive": "Nicht in Quarantäne oder entfernt",
+      "addDevice": "Hinzufügen",
+      "addToDeployment": "Zur Bereitstellung hinzufügen",
+      "alreadyAdded": "Die ausgewählten Geräte sind bereits in der Bereitstellung.",
+      "ticksNotAdded_one": "{{count}} markiertes Gerät ist noch nicht in der Bereitstellung. Wählen Sie „Zur Bereitstellung hinzufügen“ oder heben Sie die Markierung auf.",
+      "ticksNotAdded_other": "{{count}} markierte Geräte sind noch nicht in der Bereitstellung. Wählen Sie „Zur Bereitstellung hinzufügen“ oder heben Sie die Markierung auf.",
+      "allMatchingNotAdded": "Die ausgewählten passenden Geräte wurden noch nicht hinzugefügt. Wählen Sie „Zur Bereitstellung hinzufügen“ oder heben Sie die Auswahl auf.",
+      "discardTitle": "Diese Bereitstellung verwerfen?",
+      "discardMessage": "Die Bereitstellung wurde nicht erstellt. Ihre Auswahl dafür geht verloren.",
+      "discardConfirm": "Verwerfen",
       "deploymentSchedule": "Bereitstellungsplan",
       "scheduledDateTime": "Geplantes Datum/Uhrzeit",
       "reinstallEvenIfAlreadyPresent": "Neu installieren, auch wenn es bereits vorhanden ist",
@@ -2423,7 +2448,7 @@
       "creatingDeployment": "Bereitstellung erstellen...",
       "deploymentWizard": "Bereitstellungsassistent",
       "guideADeploymentThroughSelectionTargetingAnd": "Führen Sie eine Bereitstellung durch Auswahl, Targeting und Überprüfung.",
-      "selectedDirectlyFromTheHierarchy": "Direkt aus der Hierarchie ausgewählt.",
+      "selectedInDeviceList": "In der Geräteliste ausgewählt.",
       "allDevices": "Alle Geräte",
       "deviceMembershipIsResolvedWhenTheDeployment": "Die Gerätemitgliedschaft wird aufgelöst, wenn die Bereitstellung erstellt wird.",
       "dynamicFilter": "Dynamischer Filter",
@@ -2522,7 +2547,6 @@
       "allOrgsDevicesChosen": "Eine Bereitstellung gilt für eine Organisation. Von den ausgewählten Geräten bleiben nur die dieser Organisation ausgewählt. Die Auswahl oben auf der Seite wechselt ebenfalls dorthin.",
       "organizationOwnsPackage": "{{name}} gehört zu {{organization}} und kann daher nur dort bereitgestellt werden. Die Auswahl oben auf der Seite wechselt ebenfalls dorthin.",
       "continueWithOrganization": "Weiter",
-      "selectDevicesForDeployment": "Wählen Sie Geräte für die Bereitstellung aus.",
       "tipGroupsInAdvanced": "Tipp: Um an eine Gruppe bereitzustellen, wählen Sie „Erweitert“.",
       "chosen": {
         "reading": "Die Namen werden gelesen…",
@@ -2693,8 +2717,6 @@
       "deploySoftware": "Software bereitstellen",
       "bulkSoftwareDeployment": "Massensoftwarebereitstellung",
       "catalogTab": "Katalog",
-      "summaryCompleted7d": "Abgeschlossen (7 Tage)",
-      "summaryFailed7d": "Fehlgeschlagen (7 Tage)",
       "summaryFailedToLoad": "Die Bereitstellungszahlen konnten nicht geladen werden.",
       "categoryFilterLabel": "Kategorie",
       "sourceFilterLabel": "Quelle",

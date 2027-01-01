@@ -258,6 +258,57 @@ describe('backup jobs bulk cancel outcomes', () => {
     // The failing job's audit would have been started before the next job's.
     const audits = await cancelAudits([failing, next], 1);
     expect(audits.map((row) => row.resourceId)).toEqual([next]);
+    // #14784: nothing left for the queue or the device on behalf of the job that stayed.
+    expect(sideEffects.removeQueuedBackupDispatch.mock.calls).toEqual([[next]]);
+  });
+
+  describe('#14784: the device is told to stop only once the cancel is committed', () => {
+    const cancelOne = (token: string, jobId: string) => app().request(`/api/v1/backup/jobs/${jobId}/cancel`, {
+      method: 'POST', headers: { Authorization: `Bearer ${token}` },
+    });
+    const running = async () => {
+      const env = await setupTestEnvironment({ scope: 'organization', rolePermissions: EXECUTE, sessionWithSecondFactor: true });
+      const device = await createDevice({ orgId: env.organization.id, siteId: env.site.id });
+      return { env, device, jobId: await createJob(env.organization.id, device.id, 'running') };
+    };
+
+    it.each(['one job', 'bulk'])('%s: the stop reads the job as cancelled on another connection', async (kind) => {
+      const { env, device, jobId } = await running();
+      const seen: string[] = [];
+      sideEffects.queueBackupStopCommand.mockImplementation(async () => {
+        seen.push((await statuses([jobId]))[jobId]!);
+        return {};
+      });
+      const res = kind === 'bulk' ? await bulkCancel(env.token, [jobId]) : await cancelOne(env.token, jobId);
+      expect(res.status, await res.clone().text()).toBe(200);
+      expect(seen).toEqual(['cancelled']);
+      expect(sideEffects.queueBackupStopCommand).toHaveBeenCalledWith(device.id, { userId: env.user.id, jobId });
+      expect(await cancelAudits([jobId], 1)).toMatchObject([{ resourceId: jobId, details: { stopQueued: true } }]);
+    });
+
+    it.each(['one job', 'bulk'])('%s: a cancel that fails at commit sends no stop and leaves the job and no audit row', async (kind) => {
+      const { env, jobId } = await running();
+      const res = await failItemAtCommit(
+        { table: 'backup_jobs', event: 'UPDATE', failingId: jobId },
+        async () => (kind === 'bulk' ? bulkCancel(env.token, [jobId]) : cancelOne(env.token, jobId)),
+      );
+      expect(res.status).toBe(kind === 'bulk' ? 200 : 500);
+      expect(await statuses([jobId])).toEqual({ [jobId]: 'running' });
+      expect(sideEffects.queueBackupStopCommand).not.toHaveBeenCalled();
+      expect(sideEffects.removeQueuedBackupDispatch).not.toHaveBeenCalled();
+      await new Promise((resolve) => setTimeout(resolve, 300));
+      expect(await cancelAudits([jobId], 0)).toEqual([]);
+    });
+
+    it('a stop that does not reach the device is said in both answers, and the job stays cancelled', async () => {
+      const { env, device, jobId } = await running();
+      const one = await cancelOne(env.token, jobId);
+      expect(await one.json()).toMatchObject({ status: 'cancelled', warning: expect.stringContaining('could not be delivered') });
+      const second = await createJob(env.organization.id, device.id, 'running');
+      const body = await okBody(await bulkCancel(env.token, [second]));
+      expect(body.results).toEqual([{ id: second, outcome: 'succeeded', code: 'STOP_SIGNAL_NOT_SENT' }]);
+      expect(await statuses([jobId, second])).toEqual({ [jobId]: 'cancelled', [second]: 'cancelled' });
+    });
   });
 
   it('#14729: while a later job is still running, the earlier committed job already has its audit row', async () => {

@@ -989,7 +989,13 @@ export const deviceCommands = pgTable('device_commands', {
   // Written by queueCommand, read by partitionClaimable. See
   // services/commandAuthorizationSubject.ts and
   // 2027-02-28-150000-device-commands-authorization-subject.sql.
-  authorizationSubject: jsonb('authorization_subject')
+  authorizationSubject: jsonb('authorization_subject'),
+  // #16022 -- the order of writing, for commands with the same `created_at` (all
+  // of one transaction). The database numbers every row; never set it. NULL on
+  // rows from before the column. Read by services/commandOlderInFlight.ts. Not
+  // for a client: it counts the commands of every tenant (stripped in
+  // services/commandAudit.ts). See 2027-03-05-150000-device-commands-queue-seq.sql.
+  queueSeq: bigint('queue_seq', { mode: 'number' }).default(sql`nextval('device_commands_queue_seq_seq'::regclass)`)
 }, (table) => ({
   // #4342 W1 retention (2027-01-23-101000, built CONCURRENTLY). The job's
   // terminal-age scan, and its keep-newest-per-reader probe
@@ -1007,6 +1013,15 @@ export const deviceCommands = pgTable('device_commands', {
   latestWinsIdx: index('idx_device_commands_latest_wins')
     .on(table.deviceId, table.type, sql`${table.createdAt} DESC`)
     .where(sql`${table.type} IN ('set_auto_update', 'apply_browser_policy', 'peripheral_policy_sync', 'peripheral_policy_sync_v2')`),
+  // All of a device's commands, whatever their type or status: the command list
+  // and patch history pages. See 2027-03-05-103000 (built CONCURRENTLY).
+  deviceIdx: index('idx_device_commands_device').on(table.deviceId),
+  // #15467: the disk scans of a device, by scanned volume
+  // (services/filesystemAutomaticScan.ts loadAutomaticScanFacts). See
+  // 2027-03-05-110000 (built CONCURRENTLY).
+  filesystemScanIdx: index('idx_device_commands_filesystem_scan')
+    .on(table.deviceId, sql`(left(coalesce(${table.payload} ->> 'path', ''), 200))`, sql`${table.createdAt} DESC`)
+    .where(sql`${table.type} = 'filesystem_analysis'`),
 }));
 
 export const connectionProtocolEnum = pgEnum('connection_protocol', ['tcp', 'tcp6', 'udp', 'udp6']);

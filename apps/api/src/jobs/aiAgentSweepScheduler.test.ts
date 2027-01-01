@@ -102,6 +102,9 @@ vi.mock('../services/aiAgents/sweepOccurrence', async (importOriginal) => {
   }
   return { ...actual, CronOccurrenceCache };
 });
+const recoverAgentRuns = vi.hoisted(() => vi.fn(async () => ({ requeued: 0, reaped: 0 })));
+vi.mock('./aiAgentRunRecovery', () => ({ recoverAgentRuns }));
+vi.mock('../services/sentry', () => ({ captureException: vi.fn(), captureMessage: vi.fn() }));
 
 import { db } from '../db';
 import {
@@ -1063,6 +1066,24 @@ describe('lifecycle', () => {
     queueSelect([]); // tick: no baselines
     await processor({ name: 'tick', data: {} });
     expect(db.select).toHaveBeenCalled();
+    expect(recoverAgentRuns).toHaveBeenCalledOnce();
+    expect(vi.mocked(db.select).mock.invocationCallOrder.at(-1)).toBeLessThan(recoverAgentRuns.mock.invocationCallOrder[0]!);
+
+    // The recovery pass can fail; the schedules still get their tick.
+    recoverAgentRuns.mockRejectedValueOnce(new Error('redis away'));
+    vi.mocked(db.select).mockClear();
+    queueSelect([]);
+    const logged = vi.spyOn(console, 'error').mockImplementation(() => {});
+    await expect(processor({ name: 'tick', data: {} })).resolves.toEqual({ scanned: 0, enqueued: 0 });
+    expect(db.select).toHaveBeenCalled();
+    expect(logged).toHaveBeenCalledOnce();
+    logged.mockClear();
+
+    // And the other way round.
+    recoverAgentRuns.mockClear();
+    vi.mocked(db.select).mockImplementationOnce(() => { throw new Error('the database was away'); });
+    await expect(processor({ name: 'tick', data: {} })).rejects.toThrow('the database was away');
+    expect(recoverAgentRuns).toHaveBeenCalledOnce();
 
     await expect(processor({ name: 'nope', data: {} })).rejects.toThrow(/nope/);
   });

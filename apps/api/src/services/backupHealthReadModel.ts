@@ -171,7 +171,6 @@ function latestJobSubquery(orgIds: string[]) {
       status: backupJobs.status,
       startedAt: backupJobs.startedAt,
       createdAt: backupJobs.createdAt,
-      totalSize: backupJobs.totalSize,
       errorCount: backupJobs.errorCount,
       rn: sql<number>`row_number() over (partition by ${backupJobs.deviceId} order by ${latestBackupRunWindowOrder})`.as('rn'),
     })
@@ -190,6 +189,7 @@ function latestSuccessSubquery(orgIds: string[]) {
       completedAt: backupJobs.completedAt,
       startedAt: backupJobs.startedAt,
       createdAt: backupJobs.createdAt,
+      totalSize: backupJobs.totalSize,
       // DEVIATION (forced by real Postgres, not caught by the mocked unit
       // test): named `successRn`, not `rn`. Drizzle renders a raw-`sql`
       // `.as()` column reference back out UNQUALIFIED (bare `"rn"`, no
@@ -350,7 +350,9 @@ function buildBreezeLeg(
       lastSessionAt: sql<Date | null>`coalesce(${latest.startedAt}, ${latest.createdAt})`.as('lastSessionAt'),
       // D-06: a restorable run that never stamped completed_at still happened.
       lastSuccessAt: sql<Date | null>`coalesce(${success.completedAt}, ${success.startedAt})`.as('lastSuccessAt'),
-      totalSize: latest.totalSize,
+      // Of the run that can be restored: a stopped, failed or running one carries
+      // the size it planned, which is not stored (#14381).
+      totalSize: success.totalSize,
       errorsCount: latest.errorCount,
       hasJobs: sql<boolean>`(${latest.deviceId} is not null)`.as('hasJobs'),
       // Newest REAL test restore (a simulated run proves nothing). Correlated

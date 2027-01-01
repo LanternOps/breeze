@@ -16,6 +16,7 @@ const NON_CONSUMERS = [
   'topologyMonitoringWorker',
   'topologyTelemetryMaintenance',
   'topologyPresenceWorker',
+  'patchComplianceWorker',
   'incidentCorrelationWorker',
   'incidentTimelineEnricher',
   'incidentSlaMonitor',

@@ -13,20 +13,25 @@
  * token. The fix is paired with the per-step-up flow on the roadmap;
  * until that ships, requireMfa() is the strongest signal we can enforce.
  *
- * Buffers the whole ZIP into memory; see note in tenantExport.ts.
+ * The ZIP is complete on disk before the response starts, so a failure is a
+ * JSON 500 and never a truncated download; see tenantExport.ts.
  */
 
+import { Readable } from 'node:stream';
 import { Hono } from 'hono';
 import { eq } from 'drizzle-orm';
 import { db, runOutsideDbContext, withSystemDbAccessContext } from '../../db';
 import { organizations } from '../../db/schema';
-import { buildOrgExportZip } from '../../services/tenantExport';
+import { spoolOrgExportZip } from '../../services/tenantExport';
 import { captureException } from '../../services/sentry';
 import { requireMfa } from '../../middleware/auth';
 
 export const tenantExportRoutes = new Hono();
 
 tenantExportRoutes.get('/:orgId', requireMfa(), async (c) => {
+  // Hono answers HEAD with this handler, which would build a whole export for nothing.
+  if (c.req.method === 'HEAD') return c.body(null, 405, { Allow: 'GET' });
+
   const orgId = c.req.param('orgId');
   // Cheap UUID guard before going to the DB.
   if (!orgId || !/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(orgId)) {
@@ -56,10 +61,11 @@ tenantExportRoutes.get('/:orgId', requireMfa(), async (c) => {
   }
 
   try {
-    const { zipBuffer } = await buildOrgExportZip(
+    const { size, stream } = await spoolOrgExportZip(
       orgId,
       auth.user.id,
       auth.user.email,
+      c.req.raw.signal,
     );
 
     c.header('Content-Type', 'application/zip');
@@ -67,11 +73,11 @@ tenantExportRoutes.get('/:orgId', requireMfa(), async (c) => {
       'Content-Disposition',
       `attachment; filename="breeze-org-${orgId}-export.zip"`,
     );
-    c.header('Content-Length', String(zipBuffer.length));
+    c.header('Content-Length', String(size));
     c.header('Cache-Control', 'no-store');
-    return c.body(zipBuffer as unknown as ArrayBuffer);
+    return c.body(Readable.toWeb(stream) as ReadableStream);
   } catch (err) {
-    captureException(err, c);
+    if (!c.req.raw.signal.aborted) captureException(err, c);
     // Raw err.message suppressed in production — even admin-gated endpoints
     // can leak DB constraint names or internal paths via err.message. Sentry
     // + audit trail keep the full diagnostic context.

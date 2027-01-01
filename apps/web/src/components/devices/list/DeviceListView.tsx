@@ -50,6 +50,7 @@ import { ObjectList, type ListToolbarApi } from '../../shared/list/ObjectList';
 import { TICKED_CARD_CLASS, type BodyRowSelection } from '../../shared/list/parts';
 import type { ActionTargets, ListColumn, ListQueryState, ListSource, MatchingResolution, ObjectAction } from '../../shared/list/types';
 import { EMPTY_LIST_HASH_STATE, parseListHash, writeListHash } from '../../shared/list/useListHashState';
+import type { ListToolbarSelection } from '../../shared/list/ObjectList';
 import { listPreferencesStorageKey } from '../../shared/list/useListPreferences';
 import { useListSetChange } from '../../shared/list/useListSetChange';
 import { completeConditionsOnly } from '../../shared/filter/completeConditionsOnly';
@@ -72,7 +73,8 @@ import { DeviceClassSegment } from '../DeviceClassSegment';
 import { ListOptionsOrgContext, listOptionsOrgId } from '../listOptionsOrg';
 import { useOrgStore } from '../../../stores/orgStore';
 import { useCustomFieldDefinitionsFor } from '../useListCustomFieldDefinitions';
-import { DeviceFilterToolbar, type DeviceFilterToolbarProps, type QuickFilter } from '../DeviceFilterToolbar';
+import { DeviceFilterToolbar, type DeviceFilterToolbarProps, type PageRule, type QuickFilter } from '../DeviceFilterToolbar';
+import { V2_FILTER_FIELDS } from '../filterFields';
 import { PageFilterFieldsContext } from '../pageFilterFields';
 import RestartBitLockerChoiceBox from '../RestartBitLockerChoiceBox';
 import { isRestartAction, restartBitLockerAnswer, restartReachesWindows } from '../restartBitLockerChoice';
@@ -241,6 +243,12 @@ export interface DeviceListViewProps {
    * actions and "export all matching" stay.
    */
   rowSelection?: boolean;
+  /**
+   * What is ticked, each time it changes, and null once the list is gone or shows
+   * no rows to tick (a denial). For a form around the list that must not leave
+   * ticked rows behind. Not told for `staticRows`.
+   */
+  onSelectionChange?: (selection: ListToolbarSelection | null) => void;
   /** Value pickers and the software search of the filter toolbar. */
   toolbarOptions?: Pick<DeviceFilterToolbarProps, 'orgs' | 'sites' | 'groups' | 'softwareOptions' | 'onSoftwareSearch'>;
   /** Review a reviewed device group the list is filtered to (the Devices page). */
@@ -309,13 +317,31 @@ export function presetPinnedFields(preset: FilterConditionGroup | null): string[
   return fields;
 }
 
+const CATALOG_KEYS: ReadonlySet<string> = new Set(V2_FILTER_FIELDS.map((field) => field.key));
+
+/**
+ * Whether a page's own filter can be part of a group's rule: every field in it, at
+ * any depth, is the device catalog's or a custom field. Not asked of the fields the
+ * page offers: a page can lock its list by a field that it does not offer.
+ */
+function canBeGroupRule(filter: FilterConditionGroup): boolean {
+  return filter.conditions.every((condition) =>
+    'conditions' in condition
+      ? canBeGroupRule(condition as FilterConditionGroup)
+      : CATALOG_KEYS.has(condition.field) || condition.field.startsWith('custom.'),
+  );
+}
+
 const NO_LIST_FILTER: ListGroupState = { filter: null, groupIds: [] };
 
 const LIST_CLASSES: readonly DeviceListClass[] = ['agent', 'network', 'manual', 'all'];
 
 /** The class the list shows: the URL's, else the host's default (the page opens on Agent, #5874). */
 export function listClassFromHash(hash: string, hashPrefix?: string, defaultClass: DeviceListClass = 'agent'): DeviceListClass {
-  const cls = parseListHash(hash, { hashPrefix }).cls;
+  return knownClass(parseListHash(hash, { hashPrefix }).cls, defaultClass);
+}
+
+function knownClass(cls: string | null, defaultClass: DeviceListClass): DeviceListClass {
   return cls && (LIST_CLASSES as readonly string[]).includes(cls) ? (cls as DeviceListClass) : defaultClass;
 }
 
@@ -359,6 +385,8 @@ function isRecord(value: unknown): value is Record<string, unknown> {
  */
 function seedLegacyPreferences(userId: string | undefined, listId: string): void {
   if (!userId || !LEGACY_LIST_IDS.has(listId) || typeof window === 'undefined') return;
+  // The account may hold newer ones: not before it was read (`seedWhenRead`).
+  if (useAuthStore.getState().preferencesUnread) return;
   const lists = (useAuthStore.getState().user?.preferences as { lists?: unknown } | undefined)?.lists;
   if (isRecord(lists) && lists[listId] !== undefined) return;
   const key = listPreferencesStorageKey(userId, listId);
@@ -389,6 +417,16 @@ export function openInDevicesHref(
   return `/devices${withRemovedInHash(hash, showRemoved)}`;
 }
 
+/** Tells the page what is ticked. Drawn in the toolbar, which is where the list hands its selection out. */
+function SelectionReport({ selection, onChange }: { selection: ListToolbarSelection; onChange: (selection: ListToolbarSelection | null) => void }) {
+  const latest = useRef({ selection, onChange });
+  latest.current = { selection, onChange };
+  const key = JSON.stringify(selection);
+  useEffect(() => latest.current.onChange(latest.current.selection), [key]);
+  useEffect(() => () => latest.current.onChange(null), []);
+  return null;
+}
+
 export function DeviceListView(props: DeviceListViewProps) {
   const {
     listId = DEVICES_LIST_ID,
@@ -404,6 +442,7 @@ export function DeviceListView(props: DeviceListViewProps) {
     agentOnly = false,
     defaultClass = 'agent',
     rowSelection = true,
+    onSelectionChange,
     include,
     extraColumns,
     defaultSort,
@@ -454,11 +493,18 @@ export function DeviceListView(props: DeviceListViewProps) {
     seedLegacyPreferences(useAuthStore.getState().user?.id, listId);
     setReady(true);
     if (!legacyList) return undefined;
+    // An account read later: the store tells this before it renders the list with the answer.
+    const seedWhenRead = useAuthStore.subscribe((s, before) => {
+      if (before.preferencesUnread && !s.preferencesUnread) seedLegacyPreferences(s.user?.id, listId);
+    });
     // An old link can also be followed while the list is open. In the capture
     // phase, so the keys are the new ones when the list's own listener reads them.
     const adopt = () => adoptLegacyDeviceHash({ prefix: hashPrefix });
     window.addEventListener('hashchange', adopt, true);
-    return () => window.removeEventListener('hashchange', adopt, true);
+    return () => {
+      seedWhenRead();
+      window.removeEventListener('hashchange', adopt, true);
+    };
   }, [legacyList, listId, hashPrefix]);
 
   // The class the list shows, read from the URL the list writes.
@@ -698,6 +744,8 @@ export function DeviceListView(props: DeviceListViewProps) {
     skipBitLockerSuspend: boolean;
   } | null>(null);
   const matchingSeq = useRef(0);
+  /** What is selected now, as the list last drew it. */
+  const selectionNow = useRef<ListToolbarApi['selection'] | null>(null);
   // A group decision is asked about the group on screen: it goes when the list moves to another.
   useEffect(() => setPendingMatching((prev) => (prev?.decision ? null : prev)), [review.selectionKey]);
   // Another organization, or other projection arguments: an answer still on its
@@ -743,6 +791,13 @@ export function DeviceListView(props: DeviceListViewProps) {
     if (seq !== matchingSeq.current) return;
     const decision = reviewRef.current.matchingDecision(action.id, query, resolution);
     if (decision === 'outdated' || listSet !== listSetSeq.current) return;
+    // Rows ticked or unticked meanwhile: these ids are of another selection, so it is resolved again.
+    const now = selectionNow.current;
+    if (now?.mode !== 'matching') return;
+    if ([...now.excluded].sort().join() !== [...excluded].sort().join()) {
+      await resolveMatchingRef.current(action, query, now.excluded);
+      return;
+    }
     let bitLockerBoxVisible = false;
     if (decision === null && isRestartAction(action.id)) {
       const osById = new Map<string, string | null>();
@@ -1020,8 +1075,27 @@ export function DeviceListView(props: DeviceListViewProps) {
   const showClassSegment =
     !agentOnly && classCounts !== null && (networkCount > 0 || classCounts.manual > 0 || listClass !== 'agent');
 
-  const toolbar = (api: ListToolbarApi) => staticRows ? toolbarEnd : (
+  // What narrows the list beside the person's filter, as part of the rule Save as
+  // group makes. Groups the list is fixed to, or that the address names, narrow it
+  // outside every filter, so such a list has no rule.
+  const pageRuleOf = (named: readonly string[]): PageRule | null => {
+    const own = preset && preset.filter.conditions.length > 0 ? preset : null;
+    if (own && !canBeGroupRule(own.filter)) return { label: own.label, filter: null };
+    const groupIds = fixedGroupIds ?? named;
+    if (groupIds.length > 0) {
+      const names = groupIds.map((id) => toolbarOptions?.groups?.find((group) => group.id === id)?.name ?? t('filterAddDropdown.fields.groupId'));
+      return { label: [...new Set(names)].join(', '), filter: null };
+    }
+    return own && { label: own.label, filter: own.filter };
+  };
+
+  const toolbar = (api: ListToolbarApi) => {
+    selectionNow.current = api.selection;
+    return staticRows ? toolbarEnd : filterToolbar(api);
+  };
+  const filterToolbar = (api: ListToolbarApi) => (
     <>
+      {onSelectionChange && <SelectionReport selection={api.selection} onChange={onSelectionChange} />}
       {showClassSegment && classCounts && !api.held && (
         <DeviceClassSegment
           value={listClass}
@@ -1046,6 +1120,8 @@ export function DeviceListView(props: DeviceListViewProps) {
           unreadable={api.unreadable}
           unreadableFilter={api.unreadableFilter}
           listKey={contextKey}
+          deviceClass={agentOnly ? 'agent' : knownClass(api.cls, defaultClass)}
+          pageRule={pageRuleOf(api.groupIds)}
           supports={supports}
           rowsCurrent={api.rowsCurrent && !api.held}
           presetChip={preset ? { label: preset.label, testId: `${testId}-preset`, onRemove: preset.onRemove } : undefined}

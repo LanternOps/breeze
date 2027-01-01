@@ -796,7 +796,10 @@ describe('a real connection', () => {
 
     const plan = await getTestDb().transaction(async (tx) => {
       await tx.execute(sql`SET LOCAL enable_seqscan = off`); // the test table is too small to prefer an index
-      return JSON.stringify(await tx.execute(sql`EXPLAIN (FORMAT JSON) ${query().getSQL()}`));
+      await tx.execute(sql`DROP INDEX idx_device_commands_device`); // ties with the partial index on a table this small
+      const explained = JSON.stringify(await tx.execute(sql`EXPLAIN (FORMAT JSON) ${query().getSQL()}`));
+      await tx.execute(sql`ROLLBACK AND CHAIN`); // the index is back
+      return explained;
     });
     expect(plan).toContain('idx_device_commands_device_open');
   });

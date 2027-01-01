@@ -56,6 +56,7 @@ vi.mock('../services/securityAgents/managedPolicyGenerator', () => ({
   repairManagedSoftwarePolicies: vi.fn(async () => ({ links: 0, changed: 0, failed: 0 })),
 }));
 vi.mock('./softwareRemediationWorker', () => ({
+  isSoftwareRemediationQueued: vi.fn(async () => true),
   scheduleSoftwareRemediation: scheduleUninstallMock,
   scheduleSoftwareInstallRemediation: vi.fn(async () => []),
 }));
@@ -180,6 +181,34 @@ describe('processCheckPolicy: the grace period of an automatic uninstall (#14840
     primePass({ policy: { ...ARMED_BLOCKLIST, remediationOptions: { gracePeriod: 24 }, rules: FLAGGED_RULES } });
     expect((await runPass()).remediationQueued).toBe(0);
     expect(scheduleUninstallMock).not.toHaveBeenCalled();
+  });
+});
+
+describe('processCheckPolicy: the pass writes a finding with its rule, and queues only for an armed one', () => {
+  const OLD_FINDING = [{ type: 'unauthorized', severity: 'critical', detectedAt: '2026-01-01T00:00:00.000Z', software: { name: 'Unwanted Game', version: '2.0', vendor: 'Acme' }, rule: { name: 'Unwanted Game' } }];
+
+  it('writes a finding from before this version again, with its time, and queues it', async () => {
+    primePass({ existing: { violations: OLD_FINDING } });
+    expect((await runPass()).remediationQueued).toBe(1);
+    expect(upserted().violations).toEqual([expect.objectContaining({
+      detectedAt: OLD_FINDING[0]!.detectedAt,
+      software: UNWANTED,
+      rule: expect.objectContaining({ list: 'software', name: 'Unwanted Game' }),
+    })]);
+  });
+
+  it('stores the armed rule beside an unarmed one that comes first', async () => {
+    primePass({ policy: { ...ARMED_BLOCKLIST, remediationOptions: null, rules: { software: [{ name: 'Unwanted*' }, { name: 'Unwanted Game', autoRemove: true }] } } });
+    expect((await runPass()).remediationQueued).toBe(1);
+    expect(upserted().violations).toEqual([expect.objectContaining({ rule: expect.objectContaining({ name: 'Unwanted Game' }) })]);
+  });
+
+  it('on an open allowlist queues a denied title with keep removing, and no other', async () => {
+    const policy = { ...ARMED_BLOCKLIST, mode: 'allowlist', remediationOptions: null, rules: { software: [], denied: [{ name: 'Unwanted Game', autoRemove: true }], allowUnknown: true } };
+    primePass({ policy, inventory: [{ ...UNWANTED, name: 'Unnamed' }] });
+    expect((await runPass()).remediationQueued).toBe(0);
+    primePass({ policy });
+    expect((await runPass()).remediationQueued).toBe(1);
   });
 });
 

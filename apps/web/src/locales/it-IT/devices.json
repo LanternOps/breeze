@@ -180,6 +180,10 @@
         "label": "La correzione dell’ora è stata rifiutata",
         "hint": "Lo scostamento dell’orologio è eccessivo perché Windows lo corregga automaticamente; risincronizza o correggi manualmente."
       },
+      "clock_offset": {
+        "label": "L’orologio del dispositivo è errato",
+        "hint": "L’orologio differisce dal server Breeze di {offset} (+ è avanti, - è indietro). Controlla data e ora su {device}, poi risincronizza."
+      },
       "timezone_mismatch": {
         "label": "Il fuso orario è diverso da quello previsto",
         "hint": "Il fuso orario è {actual}, ma è previsto {expected} (da {site or policy})."
@@ -232,6 +236,7 @@
       "offline": "In coda offline — scade dopo 1 ora",
       "delivered": "Consegnato — in attesa di esecuzione",
       "noExpected": "Ignorato — nessun fuso orario previsto",
+      "otherOrganization": "Non inviato: il dispositivo non fa più parte dell'organizzazione di questo report.",
       "outcomes": "Esiti dei comandi",
       "checking": "Verifica del fuso orario attualmente previsto"
     },
@@ -896,6 +901,8 @@
     "refresh": "Aggiorna",
     "howThisDeviceFaresAcrossEvery": "Stato di questo dispositivo per ogni regola di conformità Configuration Policy assegnata.",
     "check": "Controllo",
+    "policy": "Criterio",
+    "policyNotNamed": "Qui non è stato possibile indicare il criterio di questo controllo.",
     "status": "Stato",
     "remediation": "Correzione",
     "lastChecked": "Ultimo controllo",
@@ -961,7 +968,7 @@
     "scriptExecutionHistory": "Cronologia di esecuzione degli script",
     "management": "Gestione",
     "agentSettingsAndDeviceManagement": "Impostazioni dell'agente e gestione dei dispositivi",
-    "config": "Configurazione",
+    "config": "Criteri applicati",
     "resolvedConfigurationFromAllAssignedPolicies": "Configurazione risolta da tutte le policy assegnate",
     "security": "Sicurezza",
     "playbooks": "Playbook",
@@ -1019,6 +1026,15 @@
     "scopeCue": {
       "viewing": "Stai visualizzando un dispositivo di {{org}}",
       "switch": "Passa a {{org}}"
+    },
+    "cancelRestart": {
+      "action": "Annulla riavvio",
+      "keep": "Mantienilo",
+      "title": "Annullare il riavvio programmato?",
+      "message": "Il riavvio di {{device}} alle {{time}} non avverrà. Gli aggiornamenti che richiedono un riavvio continuano ad attenderlo, e Breeze può programmarne un altro più tardi, per esempio dopo la prossima esecuzione delle patch.",
+      "sent": "A {{device}} è stato chiesto di annullare il riavvio. L’indicazione sparisce con il suo prossimo rapporto.",
+      "offline": "Il dispositivo non è online, quindi il riavvio non può essere annullato ora.",
+      "error": "Impossibile annullare il riavvio"
     }
   },
   "deviceEdrPanel": {
@@ -1108,6 +1124,7 @@
         "enableProxy": "Proxy di rete",
         "clipboardHostToViewer": "Appunti dal dispositivo",
         "clipboardViewerToHost": "Appunti verso il dispositivo",
+        "blankWallpaper": "Oscura lo sfondo del desktop",
         "sessionPromptMode": "Avviso di sessione",
         "consentUnavailableBehavior": "Quando nessuno risponde",
         "requireSignedReleaseToken": "Token di rilascio firmato richiesto",
@@ -1532,6 +1549,12 @@
     "reportUsageMore": "e altri {{count}}",
     "reportUsageNextRun": "Puoi comunque eliminarlo. Ognuno di essi non riuscirà alla prossima esecuzione finché non verrà scelto un altro gruppo.",
     "reportUsageUnavailable": "Impossibile verificare quali report usano questo gruppo.",
+    "policiesUsingGroup": "Criteri assegnati a questo gruppo ({{count}}):",
+    "automationsUsingGroup": "Automazioni che usano questo gruppo ({{count}}):",
+    "groupRulesUsingGroup": "Altri gruppi con una regola che usa questo gruppo ({{count}}):",
+    "usagePolicyRemoved": "L'eliminazione del gruppo lo rimuove da questi criteri.",
+    "usageKeepsGroup": "Le automazioni e le regole dei gruppi continuano a puntare al gruppo eliminato finché non le modifichi.",
+    "usageUnavailable": "Impossibile verificare quali criteri, automazioni e gruppi usano questo gruppo.",
     "failedToRunScriptOnGroups": "Impossibile eseguire lo script sui gruppi",
     "bulkScriptNoDevices": "I gruppi selezionati non contengono dispositivi su cui puoi eseguire uno script.",
     "bulkScriptTooManyDevices": "I gruppi selezionati contengono {{count}} dispositivi; uno script può essere eseguito su al massimo {{max}} alla volta. Seleziona meno gruppi.",
@@ -2293,6 +2316,10 @@
   "devicePatchStatusTab": {
     "released": "Rilasciato il {{date}}",
     "compliance": {
+      "excluded_one": "{{count}} esclusa",
+      "excluded_other": "{{count}} escluse",
+      "excludedHidden_one": "{{count}} esclusa (nascosta)",
+      "excludedHidden_other": "{{count}} escluse (nascoste)",
       "compliant": "{{percent}}% conforme",
       "description": "Aggiornamenti in sospeso rispetto a quelli installati",
       "installed": "{{count}} installati",
@@ -2313,6 +2340,7 @@
       "message_other": "Mettere in coda l’installazione di {{count}} patch su questo dispositivo? Potrebbe essere necessario un riavvio."
     },
     "controls": {
+      "hideExcluded": "Nascondi escluse",
       "description": "Metti in coda scansioni e installazioni per questo dispositivo",
       "installOsPatches": "Installa patch OS in sospeso ({{count}})",
       "installThirdPartyPatches": "Installa patch di terze parti ({{count}})",
@@ -3191,6 +3219,7 @@
       "bulkWakeAllBlockedByPolicy": "Nessun wake inviato: {{count}} bloccati dalla policy Wake-on-LAN",
       "bulkWakeLookupFailedSkipped": "{{count}} non è stato possibile verificarli, riprova",
       "bulkWakeAllLookupFailed": "Nessun wake inviato: {{count}} non è stato possibile verificarli, riprova",
+      "scriptDeliveryUnknownOne": "La connessione si è interrotta durante l’invio dello script a {{hostname}}. Non si sa se viene eseguito lì e non viene inviato di nuovo",
       "scriptQueuedOneOffline": "Script \"{{script}}\" in coda per {{hostname}} — verrà eseguito se il dispositivo si riconnette prima che l'esecuzione scada",
       "matchingOrgUnknown": "Impossibile determinare l'organizzazione dei dispositivi corrispondenti. Seleziona invece i dispositivi della pagina.",
       "matchingBusy": "Un'altra azione è ancora in corso. Riprova quando sarà terminata."
@@ -4019,6 +4048,7 @@
       }
     },
     "thresholds": {
+      "useCheck": "Un controllo di rete può generare un avviso quando l’asset smette di rispondere.",
       "emptyTitle": "Nessun avviso di soglia SNMP configurato",
       "emptyDescription": "I valori rilevati su questo asset non genereranno ancora alcun avviso."
     },
@@ -4401,6 +4431,8 @@
     "addTitle": "Aggiungi risorsa manuale",
     "editTitle": "Modifica risorsa manuale",
     "cancel": "Annulla",
+    "viewTitle": "Risorsa manuale",
+    "close": "Chiudi",
     "create": "Crea",
     "save": "Salva",
     "unlink": "Scollega",
@@ -5919,9 +5951,9 @@
     "listShowsGroup": "L’elenco mostra un gruppo. Per creare un nuovo gruppo a partire da questo, modifica prima la regola del gruppo.",
     "waitForList": "Attendi che l'elenco mostri questo filtro, poi salvalo in un gruppo.",
     "notSaved": {
-      "search": "Testo di ricerca",
+      "maintenance": "Manutenzione: il gruppo può contenere anche dispositivi che questo elenco mostra in manutenzione",
+      "acknowledgedAlerts": "Avvisi critici confermati: il gruppo conta solo quelli attivi",
       "vpn": "Filtro VPN",
-      "deviceClass": "Classe di dispositivo",
       "sort": "Criterio di ordinamento",
       "columns": "Selezione delle colonne",
       "pageSize": "Dimensione della pagina"
@@ -5945,7 +5977,11 @@
     "updateConfirm": "Aggiorna gruppo",
     "updated": "La regola del gruppo «{{name}}» è stata aggiornata",
     "updateFailed": "Impossibile aggiornare il gruppo",
-    "saveAsGroupPageFields": "Questo filtro usa campi che solo questo elenco può leggere, quindi non può diventare un gruppo di dispositivi"
+    "saveAsGroupPageFields": "Questo filtro usa campi che solo questo elenco può leggere, quindi non può diventare un gruppo di dispositivi",
+    "saveAsGroupPageFilter": "Il filtro proprio di questa pagina «{{name}}» non può essere salvato in un gruppo.",
+    "saveAsGroupSearch": "Rimuovi il testo di ricerca per salvare questo filtro come gruppo.",
+    "saveAsGroupClass": "Un gruppo contiene solo dispositivi con agente. Cambia la classe di dispositivo da «{{name}}» ad Agente o Tutti per salvare questo filtro come gruppo.",
+    "updateGroupPageFilter": "Questa pagina filtra anche per «{{name}}». Salva un nuovo gruppo oppure aggiorna la regola del gruppo nella pagina Dispositivi."
   },
   "deviceListV2": {
     "label": "Dispositivi",

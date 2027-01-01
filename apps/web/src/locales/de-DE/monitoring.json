@@ -576,8 +576,14 @@
   },
   "devices": {
     "title": "Geräte",
+    "count": "Geräte ({{formatted}})",
+    "countAtLeast": "Geräte ({{formatted}} oder mehr)",
+    "limit": "Diese Liste ist möglicherweise nicht vollständig: Sie enthält höchstens {{formatted}} Geräte, und der Monitor kann mehr abdecken. Die Zahlen hier gelten nur für die aufgeführten Geräte.",
+    "unavailable": "Entfernt oder nicht verfügbar",
+    "unavailableTitle": "Entfernt oder nicht verfügbar ({{formatted}})",
+    "unavailableHint": "Der Monitor hat für diese Geräte noch einen Zustand. Auf ihnen kann keine Aktion ausgeführt werden.",
+    "orgUnknown": "Organisation nicht bekannt",
     "columns": {
-      "device": "Gerät",
       "enabled": "Aktiviert",
       "overrides": "Überschreibungen",
       "source": "Quellrichtlinie"
@@ -591,7 +597,6 @@
   "activity": {
     "title": "Aktivität",
     "columns": {
-      "device": "Gerät",
       "state": "Status",
       "openSince": "Offen seit",
       "episodesInWindow": "Episoden im Zeitfenster",
@@ -613,13 +618,18 @@
       "success": "Eskalation zurückgesetzt",
       "error": "Eskalation konnte nicht zurückgesetzt werden"
     },
-    "empty": {
-      "title": "Noch keine Aktivität",
-      "body": "Dieser Monitor hat noch kein Gerät ausgewertet."
+    "filters": {
+      "search": "Geräte nach Name oder Standort suchen",
+      "responsesPaused": "Reaktionen pausiert",
+      "notHere": "Die Geräte eines Monitors können hiernach nicht gefiltert werden"
     },
     "loadFailed": "Die Aktivität dieses Monitors konnte nicht geladen werden.",
+    "factsFailed": "Status, Betriebssystem und Standort der Geräte konnten nicht geladen werden. Bis dahin kann auf ihnen keine Aktion ausgeführt werden.",
+    "orgsFailed": "Die Organisationen der Geräte konnten nicht geladen werden.",
     "episodes": {
       "title": "Episoden",
+      "titleOf": "Episoden auf {{device}}",
+      "show": "Episoden anzeigen",
       "empty": "Noch keine Episoden auf diesem Gerät.",
       "loadFailed": "Die Episoden dieses Geräts konnten nicht geladen werden.",
       "openAlert": "Alarm öffnen",
@@ -827,6 +837,7 @@
           "sync_disabled": "Zeitsynchronisierung ist deaktiviert",
           "sync_stale": "Keine aktuelle erfolgreiche Synchronisierung",
           "correction_refused": "Zeitkorrektur wurde abgelehnt",
+          "clock_offset": "Die Geräteuhr geht falsch",
           "timezone_mismatch": "Zeitzone weicht von der erwarteten Zeitzone ab",
           "policy_not_applied": "Zeitrichtlinie wurde nicht angewendet",
           "policy_conflict_gpo": "Gruppenrichtlinie steuert die Zeiteinstellungen"

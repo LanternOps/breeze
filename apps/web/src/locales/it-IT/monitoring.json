@@ -576,8 +576,14 @@
   },
   "devices": {
     "title": "Dispositivi",
+    "count": "Dispositivi ({{formatted}})",
+    "countAtLeast": "Dispositivi ({{formatted}} o più)",
+    "limit": "Questo elenco potrebbe non essere completo: contiene al massimo {{formatted}} dispositivi e il monitor può coprirne di più. I numeri riguardano solo i dispositivi elencati.",
+    "unavailable": "Rimosso o non disponibile",
+    "unavailableTitle": "Rimossi o non disponibili ({{formatted}})",
+    "unavailableHint": "Il monitor ha ancora uno stato per questi dispositivi. Non è possibile eseguire azioni su di essi.",
+    "orgUnknown": "organizzazione sconosciuta",
     "columns": {
-      "device": "Dispositivo",
       "enabled": "Abilitato",
       "overrides": "Sovrascritture",
       "source": "Criterio di origine"
@@ -591,7 +597,6 @@
   "activity": {
     "title": "Attività",
     "columns": {
-      "device": "Dispositivo",
       "state": "Stato",
       "openSince": "Aperto da",
       "episodesInWindow": "Episodi nella finestra",
@@ -613,13 +618,18 @@
       "success": "Escalation reimpostata",
       "error": "Impossibile reimpostare l’escalation"
     },
-    "empty": {
-      "title": "Nessuna attività finora",
-      "body": "Questo monitor non ha ancora valutato alcun dispositivo."
+    "filters": {
+      "search": "Cerca dispositivi per nome o sede",
+      "responsesPaused": "Risposte sospese",
+      "notHere": "I dispositivi di un monitor non possono essere filtrati in base a questo"
     },
     "loadFailed": "Impossibile caricare l’attività di questo monitor.",
+    "factsFailed": "Impossibile caricare lo stato, il sistema operativo e la sede dei dispositivi. Fino ad allora non è possibile eseguire azioni su di essi.",
+    "orgsFailed": "Impossibile caricare le organizzazioni dei dispositivi.",
     "episodes": {
       "title": "Episodi",
+      "titleOf": "Episodi su {{device}}",
+      "show": "Mostra episodi",
       "empty": "Ancora nessun episodio su questo dispositivo.",
       "loadFailed": "Impossibile caricare gli episodi di questo dispositivo.",
       "openAlert": "Apri l’avviso",
@@ -827,6 +837,7 @@
           "sync_disabled": "La sincronizzazione dell’ora è disabilitata",
           "sync_stale": "Nessuna sincronizzazione recente riuscita",
           "correction_refused": "La correzione dell’ora è stata rifiutata",
+          "clock_offset": "L’orologio del dispositivo è errato",
           "timezone_mismatch": "Il fuso orario è diverso da quello previsto",
           "policy_not_applied": "Il criterio relativo all’ora non è stato applicato",
           "policy_conflict_gpo": "Criteri di gruppo controlla le impostazioni dell’ora"

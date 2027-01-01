@@ -34,6 +34,7 @@
         "remoteTools": "Uzak araçlar",
         "clipboardHostToViewer": "Cihazdan teknisyene pano",
         "clipboardViewerToHost": "Teknisyenden cihaza pano",
+        "blankWallpaper": "Duvar kağıdını karart",
         "enableProxy": "Ağ proxy’si",
         "defaultAllowedPorts": "İzin verilen bağlantı noktaları",
         "autoEnableProxy": "Proxy’yi otomatik aç",
@@ -186,6 +187,7 @@
       "breezeDefaults": "Breeze Varsayılanlar",
       "newPolicy": "Yeni Politika",
       "totalPolicies": "Toplam Politikalar",
+      "siteLimited": "Erişiminiz bazı sitelerle sınırlı. Yapılandırma politikaları bunların ötesine uzandığından onları görüntüleyebilir ancak değiştiremezsiniz.",
       "deletePolicy": "Politikayı Sil",
       "deleteBlockedByChildren": "Önce bundan devralan politikaları silin:"
     },
@@ -635,7 +637,8 @@
           "certificate": "Depolama sunucusunun sertifikası doğrulanamadı.",
           "access_denied": "Depolama, erişim anahtarını reddetti. Anahtarı, gizli anahtarını ve bucket üzerindeki izinlerini denetleyin.",
           "bucket_not_found": "Bucket bulunamadı. Adını ve bölgesini denetleyin."
-        }
+        },
+        "pathCovered": "{{path}}, {{outer}} içinde; bu yüzden dosyaları iki yolun her biri için bir kez okunup yüklenir. İkisini de yalnızca {{outer}} bazılarını dışarıda bırakıyorsa tutun."
       },
       "complianceTab": {
         "requiredSoftware": "Gerekli Yazılım",
@@ -849,7 +852,10 @@
         "brandingErrorTooLong": "En fazla {{max}} karakter kullanın.",
         "brandingErrorControl": "Kontrol veya görünmez biçimlendirme karakterlerini kaldırın.",
         "brandingErrorColor": "#RRGGBB biçiminde bir renk kullanın, örneğin #1A3C8F.",
-        "brandingErrorContrast": "Bu renk Assist arka planında zor okunuyor. Daha koyu veya daha açık bir renk seçin."
+        "brandingErrorContrast": "Bu renk Assist arka planında zor okunuyor. Daha koyu veya daha açık bir renk seçin.",
+        "deployOffWins": "Üst veya daha geniş bir politika dağıtsa bile Breeze Assist, bu politikanın karar verdiği cihazlarda kapalıdır. Breeze’in kurduğu Assist kaldırılır.",
+        "messagingWithoutAssist": "Breeze Assist olmadan “Sohbeti başlat” çalışmaz ve bir mesaj en fazla sistem bildirimi olarak görünür.",
+        "brandingOnlyInherits": "Yalnızca marka alanları tek tek devralınır. Dağıtım dahil bu sekmedeki diğer tüm ayarlar, cihaz için karar veren tek politikadan gelir."
       },
       "hardwareMonitoringTab": {
         "intro": "Kurulu RAID araçlarını ve disk durumu kaynaklarını sorgular. Toplama varsayılan olarak açıktır. Uyarı almak için donanım izleyicilerini ayrıca ekleyin.",
@@ -866,6 +872,9 @@
         "partial": "{{total}} öğenin ilk {{shown}} tanesi burada. Arama yalnızca bunlara bakar.",
         "shownOfAll": "{{total}} öğeden {{shown}} tanesi gösteriliyor. Tümünde aramak için yazın.",
         "shownOfMatches": "{{total}} eşleşmeden {{shown}} tanesi gösteriliyor.",
+        "caseAfterFirst": "Toplam {{total}} öğenin ilk {{shown}} tanesinden sonra arama büyük/küçük harfe duyarlıdır.",
+        "caseNotLoaded": "Henüz yüklenmeyen girdilerde arama büyük ve küçük harfi ayırt eder.",
+        "notAllLoaded": "Tüm girdiler henüz yüklenmedi.",
         "listMoved": "Liste okunurken değişti. Bazı öğeler eksik olabilir.",
         "showMore": "Daha fazla göster"
       },
@@ -1161,6 +1170,8 @@
         "clipboardHostToViewer": "ClipboardHostToViewer",
         "clipboardViewerRemotePasteToRemote": "Pano: görüntüleyici → uzak (uzaktan kumandaya yapıştır)",
         "allowTheOperatorToPasteTheirLocal": "Operatörün yerel panosunu uzaktaki makineye yapıştırmasına izin verin. Operatör tarafından başlatılan ve daha düşük risk.",
+        "blackOutWallpaper": "Duvar kağıdını karart",
+        "blackOutWallpaperDescription": "Uzak masaüstü oturumları sırasında cihazın duvar kağıdını siyah bir arka planla değiştirir.",
         "clipboardViewerToHost": "ClipboardViewerToHost",
         "maxConcurrentTunnels": "maxConcurrentTunnels",
         "idleTimeoutMinutes2": "boştaZaman AşımıDakika",
@@ -1964,7 +1975,7 @@
       "line_other": "{{count}} cihazda geçersiz kılındı",
       "detail": "Orada bu özellik için daha özel veya daha yüksek öncelikli bir politika geçerli olur. Görebildiğiniz cihazlardan bu politika {{reached}} cihaza ulaşıyor.",
       "capped": "Bu özellik için başka bir politikanın geçerli olduğu cihazları saymak için çok fazla cihaz var.",
-      "openDevice": "Hangi politikanın geçerli olduğunu görmek için bir cihazın Yapılandırma sekmesini açın."
+      "openDevice": "Hangi politikanın geçerli olduğunu görmek için bir cihazın Uygulanan ilkeler sekmesini açın."
     },
     "restricting": {
       "line_one": "{{count}} cihazda kısıtlama olarak uygulanır",
@@ -2313,6 +2324,8 @@
       "pending": "beklemede",
       "inProgress": "Devam ediyor",
       "completedWithErrors": "Hatalarla tamamlandı",
+      "createdLastDays_one": "Bugün oluşturuldu",
+      "createdLastDays_other": "Son {{count}} günde oluşturuldu",
       "immediate": "Hemen",
       "loadingDeployments": "Dağıtımlar yükleniyor…",
       "failedToLoadDeployments": "Dağıtımlar yüklenemedi",
@@ -2376,10 +2389,10 @@
       "object": "dağıtım"
     },
     "deploymentWizard": {
-      "preselectedQuarantinedLeftOut_one": "Önceden seçilen {{count}} cihaz dışarıda bırakıldı: karantinada.",
-      "preselectedQuarantinedLeftOut_other": "Önceden seçilen {{count}} cihaz dışarıda bırakıldı: karantinadalar.",
-      "preselectedNotFoundLeftOut_one": "Önceden seçilen {{count}} cihaz dışarıda bırakıldı: bu kuruluşta bulunamadı.",
-      "preselectedNotFoundLeftOut_other": "Önceden seçilen {{count}} cihaz dışarıda bırakıldı: bu kuruluşta bulunamadılar.",
+      "chosenQuarantinedLeftOut_one": "Seçilen {{count}} cihaz dışarıda bırakıldı: karantinada.",
+      "chosenQuarantinedLeftOut_other": "Seçilen {{count}} cihaz dışarıda bırakıldı: karantinadalar.",
+      "chosenNotFoundLeftOut_one": "Seçilen {{count}} cihaz dışarıda bırakıldı: bu kuruluşta bulunamadı.",
+      "chosenNotFoundLeftOut_other": "Seçilen {{count}} cihaz dışarıda bırakıldı: bu kuruluşta bulunamadılar.",
       "selectSoftware": "Yazılımı Seçin",
       "selectTargets": "Hedefleri Seçin",
       "configure": "Yapılandır",
@@ -2404,11 +2417,23 @@
       "thisPackageCannotBeDeployedUntilAt": "Bu paket, en az bir sürüm eklenene kadar dağıtılamaz.",
       "selectASoftwarePackageToContinue": "Devam etmek için bir yazılım paketi seçin.",
       "targetBy": "Hedefleme ölçütü:",
-      "hierarchy": "Hiyerarşi",
       "advanced": "Gelişmiş",
-      "organizationTargets": "Kuruluş hedefleri",
       "noTargetsAvailable": "Hedef yok.",
       "selectedTargets": "Seçilen hedefler",
+      "deviceList": "Cihaz listesi",
+      "removeAllDevices": "Tümünü kaldır",
+      "removeDeviceNamed": "{{name}} cihazını kaldır",
+      "removeDevice": "Kaldır",
+      "canReceive": "Karantinada veya kaldırılmış değil",
+      "addDevice": "Ekle",
+      "addToDeployment": "Dağıtıma ekle",
+      "alreadyAdded": "Seçilen cihazlar zaten dağıtımda.",
+      "ticksNotAdded_one": "İşaretlenen {{count}} cihaz henüz dağıtımda değil. “Dağıtıma ekle” seçeneğini kullanın veya işareti kaldırın.",
+      "ticksNotAdded_other": "İşaretlenen {{count}} cihaz henüz dağıtımda değil. “Dağıtıma ekle” seçeneğini kullanın veya işaretleri kaldırın.",
+      "allMatchingNotAdded": "Seçtiğiniz eşleşen cihazlar henüz eklenmedi. “Dağıtıma ekle” seçeneğini kullanın veya seçimi temizleyin.",
+      "discardTitle": "Bu dağıtımdan vazgeçilsin mi?",
+      "discardMessage": "Dağıtım oluşturulmadı. Yaptığınız seçimler kaybolacak.",
+      "discardConfirm": "Vazgeç",
       "deploymentSchedule": "Dağıtım planı",
       "scheduledDateTime": "Planlanan tarih/saat",
       "reinstallEvenIfAlreadyPresent": "Zaten mevcut olsa bile yeniden yükleyin",
@@ -2421,7 +2446,7 @@
       "creatingDeployment": "Dağıtım oluşturuluyor...",
       "deploymentWizard": "Dağıtım Sihirbazı",
       "guideADeploymentThroughSelectionTargetingAnd": "Seçim, hedefleme ve inceleme yoluyla dağıtıma rehberlik edin.",
-      "selectedDirectlyFromTheHierarchy": "Doğrudan hiyerarşiden seçilir.",
+      "selectedInDeviceList": "Cihaz listesinden seçildi.",
       "allDevices": "Tüm cihazlar",
       "deviceMembershipIsResolvedWhenTheDeployment": "Cihaz üyeliği, dağıtım oluşturulduğunda çözümlenir.",
       "dynamicFilter": "Dinamik filtre",
@@ -2522,7 +2547,6 @@
       "allOrgsDevicesChosen": "Bir dağıtım tek bir kuruluşa yapılır. Seçtiğiniz cihazlardan yalnızca bu kuruluşa ait olanlar seçili kalır. Sayfanın üst kısmı da bu kuruluşa geçer.",
       "organizationOwnsPackage": "{{name}}, {{organization}} kuruluşuna aittir; bu nedenle yalnızca orada dağıtılabilir. Sayfanın üst kısmı da bu kuruluşa geçer.",
       "continueWithOrganization": "Devam et",
-      "selectDevicesForDeployment": "Dağıtım için cihazları seçin.",
       "tipGroupsInAdvanced": "İpucu: Bir gruba dağıtmak için Gelişmiş seçeneğini kullanın.",
       "chosen": {
         "reading": "Adlar okunuyor…",
@@ -2693,8 +2717,6 @@
       "deploySoftware": "Yazılımı Dağıtın",
       "bulkSoftwareDeployment": "Toplu Yazılım Dağıtımı",
       "catalogTab": "Katalog",
-      "summaryCompleted7d": "Tamamlandı (7 gün)",
-      "summaryFailed7d": "Başarısız (7 gün)",
       "summaryFailedToLoad": "Dağıtım sayıları yüklenemedi.",
       "categoryFilterLabel": "Kategori",
       "sourceFilterLabel": "Kaynak",

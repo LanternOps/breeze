@@ -27,6 +27,7 @@ import { useConversations } from "./useConversations";
 import { parseHashGrammar } from "@/lib/hashParams";
 import { useHashState } from "@/lib/useHashState";
 import { formatTime } from "@/lib/dateTimeFormat";
+import { approvalEntryHref } from "./approvalEntryLink";
 import { keepHashAcrossOrgSwitch } from "../../lib/orgSwitch";
 type TimeRange = "24h" | "7d" | "30d";
 interface ToolExecSummary {
@@ -214,9 +215,28 @@ export default function AiRiskDashboard() {
   // Choosing an organization keeps the tab, and leaves an open conversation behind.
   const activeTabRef = useRef(activeTab);
   activeTabRef.current = activeTab;
-  useEffect(() => keepHashAcrossOrgSwitch(() => activeTabRef.current), []);
+  // The approval entry that the address names (`approvalEntryHref`), until it was opened once.
+  const [linkedIntentId] = useHashState<string | null>(null, (hash) => {
+    const { tab, params } = parseHashGrammar(hash, TAB_IDS);
+    return (tab === "approvals" && params.intent?.[0]) || null;
+  });
+  const [openedIntentId, setOpenedIntentId] = useState<string | null>(null);
+  // Another organization can be the one that has it; once opened, a switch leaves it behind.
+  const wantedIntent = useRef<string | null>(null);
+  wantedIntent.current = linkedIntentId === openedIntentId ? null : linkedIntentId;
+  useEffect(() => keepHashAcrossOrgSwitch(() =>
+    wantedIntent.current ? approvalEntryHref(wantedIntent.current).split("#")[1]! : activeTabRef.current), []);
   const [timeRange, setTimeRange] = useState<TimeRange>("7d");
   const [approvalStatus, setApprovalStatus] = useState<ApprovalStatusFilter>("all");
+  const [rangeFor, setRangeFor] = useState<string | null>(null);
+  if (rangeFor !== linkedIntentId) {
+    // The entry can be older than the usual period, and have any status.
+    setRangeFor(linkedIntentId);
+    if (linkedIntentId) {
+      setTimeRange("30d");
+      setApprovalStatus("all");
+    }
+  }
   const [denialStatus, setDenialStatus] = useState<DenialStatusFilter>("all");
   // Bumped by Refresh, so that every read moves to a fresh window.
   const [refreshCount, setRefreshCount] = useState(0);
@@ -486,6 +506,8 @@ export default function AiRiskDashboard() {
                 incomplete={incomplete}
                 completeSince={completeSince}
                 conversationOf={conversationOf}
+                linkedIntentId={wantedIntent.current}
+                onLinkedOpened={setOpenedIntentId}
               />
             ),
           )}

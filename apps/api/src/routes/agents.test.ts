@@ -52,6 +52,17 @@ vi.mock('../services/partnerDeviceCapacity', () => ({
   })),
   PartnerDeviceCapacityError: class PartnerDeviceCapacityError extends Error {},
 }));
+// What the automatic scan knows about the device. The one statement behind it is
+// proven on real Postgres (filesystemAutomaticScan.integration.test.ts); the decision is real.
+vi.mock('../services/filesystemAutomaticScan', async (importActual) => ({
+  ...(await importActual<typeof import('../services/filesystemAutomaticScan')>()),
+  loadAutomaticScanFacts: vi.fn(async () => ({
+    lastSnapshotAt: null, scanInFlight: false, lastCommandAt: null, lastCommandEndedAt: null,
+    volumeRuns: [], volumeSnapshotAt: null, hasCheckpoint: false, lastBaselineCompletedAt: null,
+    lastAppliedCommandId: null, lastDiskUsedPercent: null, disks: [],
+  })),
+}));
+
 vi.mock('../services/filesystemAnalysis', () => ({
   claimFilesystemScanGeneration: vi.fn(async () => 'claimed'),
   setFilesystemScanGeneration: vi.fn(),
@@ -136,7 +147,8 @@ vi.mock('../db', () => ({
     delete: vi.fn(() => ({
       where: vi.fn(() => Promise.resolve())
     })),
-    transaction: vi.fn()
+    transaction: vi.fn(),
+    execute: vi.fn()
   },
   withDbAccessContext: vi.fn(async (_ctx: any, fn: any) => fn()),
   withSystemDbAccessContext: vi.fn(async (fn: any) => fn()),
@@ -152,8 +164,8 @@ vi.mock('../db', () => ({
 }));
 
 // #9521: the enrollment transaction takes the org's partner-export lock via
-// tx.execute; the transaction mock here hands over the bare db mock, which has
-// no execute. The lock's own behaviour is covered by enrollment.test.ts and
+// tx.execute; the transaction mock here hands over the bare db mock, whose
+// execute does nothing. The lock's own behaviour is covered by enrollment.test.ts and
 // enrollmentDeadlock.integration.test.ts.
 vi.mock('../db/partnerExportLock', () => ({
   lockPartnerExportOrg: vi.fn(async () => undefined),
@@ -181,6 +193,7 @@ vi.mock('../db/schema', () => ({
   softwareInventory: {},
   patches: {},
   devicePatches: {},
+  devicePatchCompliance: {},
   deviceEventLogs: {},
   deviceChangeLog: {},
   securityStatus: {},
@@ -1113,24 +1126,6 @@ describe('agent routes', () => {
               }])
             })
           })
-        } as any)
-        .mockReturnValueOnce({
-          from: vi.fn().mockReturnValue({
-            where: vi.fn().mockReturnValue({
-              orderBy: vi.fn().mockReturnValue({
-                limit: lockableLimit([])
-              })
-            })
-          })
-        } as any)
-        .mockReturnValueOnce({
-          from: vi.fn().mockReturnValue({
-            where: vi.fn().mockReturnValue({
-              orderBy: vi.fn().mockReturnValue({
-                limit: lockableLimit([])
-              })
-            })
-          })
         } as any);
 
       vi.mocked(claimPendingCommandsForDevice).mockResolvedValueOnce([{
@@ -1566,12 +1561,14 @@ describe('agent routes', () => {
       vi.mocked(db.select).mockReturnValue({
         from: vi.fn().mockReturnValue({
           where: vi.fn().mockReturnValue(Object.assign(Promise.resolve([]), {
-            limit: vi.fn().mockResolvedValue([{
-              id: 'device-123',
-              agentId: 'agent-123',
-              osType: 'windows',
-              orgId: 'org-123'
-            }])
+            limit: vi.fn().mockReturnValue({
+              for: vi.fn().mockResolvedValue([{
+                id: 'device-123',
+                agentId: 'agent-123',
+                osType: 'windows',
+                orgId: 'org-123'
+              }])
+            })
           }))
         })
       } as any);
@@ -1634,11 +1631,11 @@ describe('agent routes', () => {
       });
 
       expect(res.status).toBe(200);
-      expect(devicePatchInsertValues).toHaveBeenCalledWith(
+      expect(devicePatchInsertValues).toHaveBeenCalledWith([
         expect.objectContaining({
           installedAt: null
         })
-      );
+      ]);
     });
   });
 

@@ -137,7 +137,7 @@ services:
       - breeze
 
   redis-exporter:
-    image: ${REDIS_EXPORTER_IMAGE_REF:-oliver006/redis_exporter:v1.100.0@sha256:726d1dfe7f19aba7118541081a4991e367f6e6fda012756ab3cea3a3a9852ea9}
+    image: ${REDIS_EXPORTER_IMAGE_REF:-oliver006/redis_exporter:v1.100.0-alpine@sha256:a6fbd5a676ba44e02261aec7796a8e3a8ac53868204133cbaf6d475bac73be77}
     container_name: breeze-redis-exporter
     restart: unless-stopped
     # Reads metrics only as the read-only `breeze-metrics` Redis user, whose
@@ -149,6 +149,11 @@ services:
     # fallback instead, add -f docker-compose.monitoring.legacy-redis.yml.
     # Passed as an environment variable with an empty default, not a Compose
     # secret, so an .env without it still starts (see the base redis service).
+    # The command is a shell script: the image must have a shell (the -alpine
+    # one does, the plain one does not; an image set with
+    # REDIS_EXPORTER_IMAGE_REF needs one too), and the image's own entrypoint,
+    # the exporter, must be cleared or it takes the script as its arguments.
+    entrypoint: []
     command: >
       sh -ec 'metrics_password="$${REDIS_METRICS_PASSWORD:-}"; unset REDIS_METRICS_PASSWORD;
       if [ -z "$$metrics_password" ]; then
