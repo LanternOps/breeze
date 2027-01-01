@@ -17,7 +17,7 @@ export function AccountRow() {
   if (!account) return null;
   const who = account.user.email || account.user.name || '';
   return (
-    <div className="max-h-[75vh] overflow-y-auto px-3 py-1 text-[11px] text-gray-500">
+    <div className="max-h-[50vh] overflow-y-auto px-3 py-1 text-[11px] text-gray-500">
       <div className="flex items-center justify-between gap-2">
         <span className="min-w-0 truncate" title={who} data-testid="signed-in-as">
           Signed in as {who}
