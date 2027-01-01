@@ -1,8 +1,9 @@
 import { Hono } from 'hono';
 import { zValidator } from '../../lib/validation';
-import { and, desc, eq, exists, isNull, sql } from 'drizzle-orm';
+import { and, eq, exists, isNull, sql } from 'drizzle-orm';
 import { db } from '../../db';
 import { assetCheckouts, devices } from '../../db/schema';
+import { byDeviceName } from '../../services/portal/deviceNameOrder';
 import {
   listSchema,
   assetParamSchema,
@@ -69,7 +70,7 @@ assetRoutes.get('/assets', zValidator('query', listSchema), async (c) => {
     })
     .from(devices)
     .where(assetWhere)
-    .orderBy(desc(devices.updatedAt), desc(devices.id))
+    .orderBy(...byDeviceName())
     .limit(limit)
     .offset(offset);
 

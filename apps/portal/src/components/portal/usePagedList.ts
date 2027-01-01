@@ -134,7 +134,7 @@ export function usePagedList<T>(
 
   /**
    * Looks for a row that is not on screen and shows its page. It starts at page 1, as rows
-   * move between pages (devices by when they were last online). The list stays in use
+   * move between pages (one was added, renamed or taken away). The list stays in use
    * meanwhile: asking for a page ends the search and its words, `search`.
    * Answers how it ended; null when the reader ended it.
    */

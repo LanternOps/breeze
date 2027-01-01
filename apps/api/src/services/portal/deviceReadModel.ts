@@ -1,6 +1,6 @@
 import { unpromotedPartSql } from '../backupSeedProtection';
 import { csvRow, type EnrichedPortalDevice } from '@breeze/shared';
-import { and, desc, eq, sql } from 'drizzle-orm';
+import { and, eq, sql } from 'drizzle-orm';
 import { db } from '../../db';
 import {
   backupJobs,
@@ -12,6 +12,7 @@ import {
   securityStatus,
   RESTORABLE_BACKUP_JOB_STATUSES,
 } from '../../db/schema';
+import { byDeviceName } from './deviceNameOrder';
 import { classifyDeviceProtection } from './protection';
 import { edrEndpointProtectedSql, isEdrVisibilityEnabled } from './edrVisibility';
 import { sqlTimestamp } from './sqlTimestamp';
@@ -99,7 +100,7 @@ export async function enrichedDevicesForOrg(
         ),
       )
       .where(and(eq(devices.orgId, orgId), eq(devices.isEphemeral, false)))
-      .orderBy(desc(devices.lastSeenAt), desc(devices.id))
+      .orderBy(...byDeviceName())
       .limit(args.limit)
       .offset(offset),
   ]);

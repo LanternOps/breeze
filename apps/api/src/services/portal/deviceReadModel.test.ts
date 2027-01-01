@@ -210,8 +210,8 @@ describe('deviceReadModel', () => {
     const orderBy = state.orderBys[0]!.map((expression) =>
       dialect.sqlToQuery(expression as SQL).sql,
     );
-    expect(orderBy[0]).toContain('"devices"."last_seen_at" desc');
-    expect(orderBy[1]).toContain('"devices"."id" desc');
+    expect(orderBy[0]).toContain('coalesce(nullif("devices"."display_name", \'\'), "devices"."hostname")');
+    expect(orderBy[1]).toContain('"devices"."id" asc');
   });
 
   // #8166: the devices list classifies protection exactly like the security page.
