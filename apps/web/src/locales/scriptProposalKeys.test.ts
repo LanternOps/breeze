@@ -24,7 +24,7 @@ const AI_KEYS = [
   // #12557: load failures shown instead of the raw API code.
   'unavailable','loadFailed',
   // The link from the card to the page of the proposal.
-  'openPage',
+  'openPage','opensInNewTab',
 ];
 const SCRIPT_KEYS = [
   'origin','originHuman','originAiProposal','originImported','originSystem','reviewed','editedSinceReview',

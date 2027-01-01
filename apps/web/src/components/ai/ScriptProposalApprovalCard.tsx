@@ -153,7 +153,12 @@ function ReadOnlyScript({ language, content }: { language: string; content: stri
   );
 }
 
-export default function ScriptProposalApprovalCard({
+/** One card per proposal: what was read, typed or acknowledged for one is never shown with another. */
+export default function ScriptProposalApprovalCard(props: ScriptProposalApprovalCardProps) {
+  return <ProposalCard key={props.proposalId} {...props} />;
+}
+
+function ProposalCard({
   proposalId,
   onApprove,
   onReject,
@@ -232,7 +237,8 @@ export default function ScriptProposalApprovalCard({
     }
   };
 
-  if (loading) return <div data-testid="script-proposal-loading">{t('common:states.loading')}</div>;
+  // Before the first read starts there is neither an answer nor an error.
+  if (loading || (!data && !error)) return <div data-testid="script-proposal-loading">{t('common:states.loading')}</div>;
   if (error || !data) {
     // Never surface the API's error code. 404 and 403 read the same on purpose:
     // the viewer is not told whether the proposal is missing or not theirs.
@@ -445,9 +451,13 @@ export default function ScriptProposalApprovalCard({
       <a
         data-testid="script-proposal-open-page"
         href={`/ai-script-proposals/${proposalId}`}
+        // Beside the card: a note typed here is not lost.
+        target="_blank"
+        rel="noopener"
         className="mt-1 inline-block text-sm font-medium text-primary hover:underline"
       >
-        {t('ai:scriptProposal.openPage')}
+        {t('ai:scriptProposal.openPage')}{' '}
+        <span className="sr-only">{t('ai:scriptProposal.opensInNewTab')}</span>
       </a>
 
       {/* #10954: the failure, next to what a person may do about it. Not gated

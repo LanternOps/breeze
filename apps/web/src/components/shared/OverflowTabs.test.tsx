@@ -1,6 +1,7 @@
 import '@/lib/i18n';
 
 import { act, render, screen, fireEvent } from '@testing-library/react';
+import { useState } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { OverflowTabs, overflowTabId, overflowPanelId, type OverflowTab } from './OverflowTabs';
 
@@ -38,6 +39,12 @@ function restoreLayout() {
   else delete (HTMLElement.prototype as any).offsetWidth;
   if (originalClientWidth) Object.defineProperty(HTMLElement.prototype, 'clientWidth', originalClientWidth);
   else delete (HTMLElement.prototype as any).clientWidth;
+}
+
+/** A host that accepts every change at once. */
+function Host({ start, onTabChange }: { start: string; onTabChange: (id: string) => void }) {
+  const [active, setActive] = useState(start);
+  return <OverflowTabs tabs={tabs} activeTab={active} onTabChange={(id) => { onTabChange(id); setActive(id); }} testIdPrefix="t-" />;
 }
 
 describe('OverflowTabs', () => {
@@ -187,7 +194,7 @@ describe('OverflowTabs', () => {
 
     it('ArrowRight moves focus to the next tab and selects it, wrapping past the last', () => {
       const onTabChange = vi.fn();
-      render(<OverflowTabs tabs={tabs} activeTab="a" onTabChange={onTabChange} testIdPrefix="t-" />);
+      render(<Host start="a" onTabChange={onTabChange} />);
 
       const first = screen.getByTestId('t-a');
       const second = screen.getByTestId('t-b');
@@ -207,7 +214,7 @@ describe('OverflowTabs', () => {
 
     it('ArrowLeft moves focus to the previous tab, wrapping past the first', () => {
       const onTabChange = vi.fn();
-      render(<OverflowTabs tabs={tabs} activeTab="b" onTabChange={onTabChange} testIdPrefix="t-" />);
+      render(<Host start="b" onTabChange={onTabChange} />);
 
       const second = screen.getByTestId('t-b');
       const first = screen.getByTestId('t-a');
@@ -226,7 +233,7 @@ describe('OverflowTabs', () => {
 
     it('Home moves focus/selection to the first tab; End to the last', () => {
       const onTabChange = vi.fn();
-      render(<OverflowTabs tabs={tabs} activeTab="b" onTabChange={onTabChange} testIdPrefix="t-" />);
+      render(<Host start="b" onTabChange={onTabChange} />);
 
       const second = screen.getByTestId('t-b');
       second.focus();
@@ -238,6 +245,39 @@ describe('OverflowTabs', () => {
       fireEvent.keyDown(screen.getByTestId('t-d'), { key: 'Home' });
       expect(onTabChange).toHaveBeenCalledWith('a');
       expect(document.activeElement).toBe(screen.getByTestId('t-a'));
+    });
+
+    it('a host that refuses the change keeps the focus on the open tab, by arrow and by click', () => {
+      const onTabChange = vi.fn();
+      render(<OverflowTabs tabs={tabs} activeTab="b" onTabChange={onTabChange} testIdPrefix="t-" />);
+      const open = screen.getByTestId('t-b');
+      open.focus();
+      fireEvent.keyDown(open, { key: 'ArrowRight' });
+      expect(onTabChange).toHaveBeenLastCalledWith('c');
+      expect(open).toHaveFocus();
+
+      // A browser moves the focus to a pressed button before its click.
+      screen.getByTestId('t-d').focus();
+      fireEvent.click(screen.getByTestId('t-d'));
+      expect(onTabChange).toHaveBeenLastCalledWith('d');
+      expect(open).toHaveFocus();
+    });
+
+    it('a host that accepts the change later moves the focus then, unless the person left the strip', () => {
+      const strip = (activeTab: string) => (
+        <><OverflowTabs tabs={tabs} activeTab={activeTab} onTabChange={vi.fn()} testIdPrefix="t-" /><input data-testid="elsewhere" /></>
+      );
+      const { rerender } = render(strip('a'));
+      screen.getByTestId('t-a').focus();
+      fireEvent.keyDown(screen.getByTestId('t-a'), { key: 'ArrowRight' });
+      expect(screen.getByTestId('t-a')).toHaveFocus();
+      rerender(strip('b'));
+      expect(screen.getByTestId('t-b')).toHaveFocus();
+
+      fireEvent.keyDown(screen.getByTestId('t-b'), { key: 'ArrowRight' });
+      screen.getByTestId('elsewhere').focus();
+      rerender(strip('c'));
+      expect(screen.getByTestId('elsewhere')).toHaveFocus();
     });
 
     it('does not react to other keys (e.g. Enter is left to the button default)', () => {

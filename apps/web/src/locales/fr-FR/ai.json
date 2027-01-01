@@ -611,6 +611,7 @@
     "loadFailed": "Impossible de charger cette proposition. Réessayez dans un instant.",
     "title": "Script rédigé par l'IA",
     "openPage": "Ouvrir la proposition",
+    "opensInNewTab": "(s’ouvre dans un nouvel onglet)",
     "goal": "Objectif",
     "expectedEffect": "Effet attendu",
     "verificationClaim": "Comment cela sera vérifié",

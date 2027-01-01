@@ -611,6 +611,7 @@
     "loadFailed": "Dieser Vorschlag konnte nicht geladen werden. Versuchen Sie es gleich noch einmal.",
     "title": "KI-erstelltes Skript",
     "openPage": "Vorschlag öffnen",
+    "opensInNewTab": "(öffnet in einem neuen Tab)",
     "goal": "Ziel",
     "expectedEffect": "Erwartete Wirkung",
     "verificationClaim": "Wie dies überprüft wird",

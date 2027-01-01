@@ -16,6 +16,10 @@ vi.mock("../../stores/auth", () => ({
   fetchWithAuth: (...a: unknown[]) => fetchWithAuthMock(...a),
 }));
 
+vi.mock("../../lib/authScope", () => ({
+  useJwtClaims: () => ({ status: "resolved", claims: { scope: "partner", orgId: null, partnerId: "partner-1" } }),
+}));
+
 // runAction surfaces success/error toasts via showToast from ../shared/Toast.
 const showToastMock = vi.fn();
 vi.mock("../shared/Toast", () => ({
@@ -1848,5 +1852,43 @@ describe("AccountingMappingWorkbench tab strip", () => {
     await act(async () => { answer(await jsonResponse({ data: [] })); });
     await waitFor(() => expect(screen.getByTestId("quickbooks-mapping-load")).toBeEnabled());
     expect(screen.queryByTestId("quickbooks-mapping-empty")).toBeNull();
+  });
+
+  it("there and back: the old answer writes no rows, and each tab can load meanwhile", async () => {
+    const asked: { url: string; answer: (r: Response) => void }[] = [];
+    fetchWithAuthMock.mockImplementation((url: string) =>
+      url.includes("income-accounts")
+        ? jsonResponse({ data: [] })
+        : new Promise<Response>((answer) => { asked.push({ url, answer }); }));
+    const load = () => screen.getByTestId("quickbooks-mapping-load");
+    const answer = async (i: number, data: unknown[], status = 200) => {
+      await act(async () => { asked[i]!.answer(await jsonResponse(status === 200 ? { data } : { error: "late" }, status)); });
+    };
+    show();
+    fireEvent.click(load());
+    expect(load()).toBeDisabled();
+
+    fireEvent.click(tabOf("items"));
+    expect(load()).toBeEnabled();
+    fireEvent.click(load());
+    await waitFor(() => expect(asked).toHaveLength(2));
+    expect(asked[1]!.url).toContain("entityType=catalog_item");
+
+    fireEvent.click(tabOf("customers"));
+    expect(load()).toBeEnabled();
+    await answer(0, [suggestedOrgProposal]);
+    expect(screen.queryByTestId("quickbooks-mapping-table")).toBeNull();
+
+    fireEvent.click(load());
+    expect(asked).toHaveLength(3);
+    // The late failure of Items neither ends the mark of this load nor speaks up.
+    showToastMock.mockClear();
+    await answer(1, [], 500);
+    expect(load()).toBeDisabled();
+    expect(showToastMock).not.toHaveBeenCalled();
+
+    await answer(2, [{ ...suggestedOrgProposal, breezeDisplayName: "Newest" }]);
+    expect(screen.getByText("Newest")).toBeInTheDocument();
+    expect(load()).toBeEnabled();
   });
 });
