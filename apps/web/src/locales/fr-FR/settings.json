@@ -885,6 +885,7 @@
       "system": "Système / agents",
       "loading": "Chargement de l'utilisation…",
       "empty": "Aucun appel de modèle sur cette période.",
+      "truncated": "Seules les {{count}} lignes dont le coût est le plus élevé sont affichées. Choisissez une période plus courte ou une seule organisation pour voir les autres.",
       "error": "Impossible de charger la répartition de l'utilisation.",
       "disconnected": "Déconnectée",
       "disconnectedHint": "La connexion qui a servi ces appels a depuis été déconnectée.",
@@ -3163,6 +3164,8 @@
       "at": "Dernière exécution {{at}}"
     },
     "nextOccurrence": "Prochaine exécution {{at}}",
+    "sortByLastRun": "Dernière exécution",
+    "sortByNextRun": "Prochaine exécution",
     "runNowNoOrg": "Sélectionnez une organisation pour exécuter un plan de correctifs.",
     "disableDialog": {
       "title": "Désactiver {{name}} ?",
@@ -9919,6 +9922,7 @@
       "orgPending_one": "{{count}} en attente",
       "orgPending_other": "{{count}} en attente",
       "review": "Examiner les demandes",
+      "sortByPending": "Demandes ouvertes",
       "loadError": "Impossible de charger les demandes d’accès en attente."
     },
     "refreshFailed": "Impossible d’actualiser les demandes d’accès : cette liste n’est peut-être plus à jour.",

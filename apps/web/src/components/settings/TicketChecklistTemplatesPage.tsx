@@ -31,6 +31,7 @@ import { loadErrorFromThrown, type LoadError } from '../shared/states/loadError'
 import { useDiscardGuard } from './useDiscardGuard';
 import { useUnsavedForm } from './unsavedForms';
 import { OwnerOrgName } from './OrgName';
+import { SortedList } from './SortedList';
 
 type ModalMode = 'closed' | 'create' | 'edit';
 
@@ -449,8 +450,9 @@ export default function TicketChecklistTemplatesPage() {
           <p className="mt-4 text-sm text-muted-foreground">{t('templates.empty')}</p>
         </div>
       ) : (
-        <div className="space-y-4">
-          {templates.map((tpl) => (
+        <SortedList rows={templates} testId="checklist-templates" valueOf={{ name: (row) => row.name }} labels={{ name: t('common:labels.name') }}>
+        {(rows) => <div className="space-y-4">
+          {rows.map((tpl) => (
             <div
               key={tpl.id}
               className="rounded-lg border bg-card"
@@ -562,7 +564,8 @@ export default function TicketChecklistTemplatesPage() {
               </div>
             </div>
           ))}
-        </div>
+        </div>}
+        </SortedList>
       )}
       </StateRegion>
 

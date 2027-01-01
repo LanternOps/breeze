@@ -9,6 +9,7 @@ import { useOpensRecords } from '@/hooks/useOpensRecords';
 import RemindersSettingsSection, { reminderDraft, reminderPatch, reminderDraftInvalid, type ReminderDraft } from './RemindersSettingsSection';
 import InheritedField from '../shared/InheritedField';
 import { useUnsavedForm } from '../settings/unsavedForms';
+import { SortedList } from '../settings/SortedList';
 import { formatPercent } from '../../lib/i18n/format';
 import { formatDateTime } from '../../lib/dateTimeFormat';
 import { autopayButton } from './autopayUi';
@@ -95,7 +96,8 @@ export function FeeFields({ view, setValues, disabled, scope, affirmations, setA
     <button type="button" data-testid={`autopay-reauthorize-${client.orgId}`} disabled={disabled || requesting}
       className={autopayButton.secondary} onClick={() => void requestAuthorization(client.orgId)}>{action}</button>
   </li>;
-  return <fieldset disabled={disabled} data-testid="autopay-fees" className="min-w-0 space-y-4 border-t pt-4">
+  return <div className="space-y-4">
+  <fieldset disabled={disabled} data-testid="autopay-fees" className="min-w-0 space-y-4 border-t pt-4">
     <legend className="pr-2 font-semibold">{t('autopay.fees.title')}</legend>
     <InheritedField id="autopay-card-fee-bps" data-testid="autopay-card-fee-bps"
       label={t('autopay.fees.cardBps')} value={cardValue}
@@ -126,17 +128,23 @@ export function FeeFields({ view, setValues, disabled, scope, affirmations, setA
         onChange={event => setAffirmations({ ...affirmations, cost: event.target.checked })} /><span className="min-w-0">{t('autopay.fees.cost')}</span></label>
       {affirmations.notified !== affirmations.cost && <p role="alert" data-testid="autopay-attest-error" className="text-xs text-destructive">{t('autopay.invalidAttestation')}</p>}
     </div>}
+    <p className="text-xs text-muted-foreground">{t('autopay.fees.rules')}</p>
+    <p className="text-xs text-muted-foreground">{t('autopay.fees.legal')}</p>
+  </fieldset>
+    {/* Outside the fieldset: a person who may only look turns the pages too. */}
     {missing.length > 0 && <div data-testid="autopay-fee-authorization-missing" className="space-y-3">
       <p className="text-sm">{scope === 'org' ? t('autopay.fees.missingAuthorizationOrg') : t('autopay.fees.missingAuthorization', { count: missing.length })}</p>
-      <ul className="space-y-3">{missing.map(client => gapRow(client, t('autopay.fees.requestMissingAuthorization')))}</ul>
+      <SortedList rows={missing} testId="autopay-missing" inAddress={false} valueOf={{ organization: client => client.orgName }} labels={{ organization: t('common:labels.organization') }}>
+        {rows => <ul className="space-y-3">{rows.map(client => gapRow(client, t('autopay.fees.requestMissingAuthorization')))}</ul>}
+      </SortedList>
     </div>}
     {lower.length > 0 && <div data-testid="autopay-fee-authorization-gaps" className="space-y-3">
       <p className="text-sm">{scope === 'org' ? t('autopay.fees.lowerAuthorizationOrg') : t('autopay.fees.lowerAuthorization', { count: lower.length })}</p>
-      <ul className="space-y-3">{lower.map(client => gapRow(client, t('autopay.fees.requestAuthorization')))}</ul>
+      <SortedList rows={lower} testId="autopay-lower" inAddress={false} valueOf={{ organization: client => client.orgName }} labels={{ organization: t('common:labels.organization') }}>
+        {rows => <ul className="space-y-3">{rows.map(client => gapRow(client, t('autopay.fees.requestAuthorization')))}</ul>}
+      </SortedList>
     </div>}
-    <p className="text-xs text-muted-foreground">{t('autopay.fees.rules')}</p>
-    <p className="text-xs text-muted-foreground">{t('autopay.fees.legal')}</p>
-  </fieldset>;
+  </div>;
 }
 
 /** The PUT body for a draft: payment values (with autopay on), reminders, and the partner's fee attestation. */

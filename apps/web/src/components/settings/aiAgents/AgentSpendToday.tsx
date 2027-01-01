@@ -3,6 +3,7 @@ import { AI_AGENT_DAILY_BUDGET_SHARE_PERCENT } from '@breeze/shared';
 import { formatCurrency } from '@/lib/i18n/format';
 import { parseSpendToday } from './spendTodayParser';
 import { OrgInText } from '../OrgName';
+import { SortedList } from '../SortedList';
 
 type Props = {
   agentId: string;
@@ -29,8 +30,11 @@ export default function AgentSpendToday({ agentId, spendToday, selectedOrgId }: 
 
   return (
     <div className="mt-1 text-xs text-muted-foreground" data-testid={`ai-agent-spend-today-${agentId}`}>
-      <ul className="space-y-0.5">
-        {shown.map((entry) => {
+      <SortedList rows={shown} testId={`ai-agent-spend-today-${agentId}`} inAddress={false} minRows={10}
+        valueOf={{ organization: (entry) => entry.orgName, spent: (entry) => entry.totalCents }}
+        labels={{ organization: t('common:labels.organization'), spent: t('aiModels.usage.cost') }}>
+      {(rows) => <ul className="space-y-0.5">
+        {rows.map((entry) => {
           const capped = entry.byShare.verdict + entry.byShare.alert_triage + entry.byShare.assessment > 0;
           return (
             <li key={entry.orgId} data-testid={`ai-agent-spend-today-${agentId}-${entry.orgId}`}>
@@ -49,7 +53,8 @@ export default function AgentSpendToday({ agentId, spendToday, selectedOrgId }: 
             </li>
           );
         })}
-      </ul>
+      </ul>}
+      </SortedList>
       {anyCapped && (
         <p>{t('aiAgentsPage.spendToday.shareRule', { percent: AI_AGENT_DAILY_BUDGET_SHARE_PERCENT })}</p>
       )}

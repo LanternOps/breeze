@@ -471,7 +471,7 @@ function GmailMailboxCardContent({ canAdminMailbox }: { canAdminMailbox: boolean
                   // rather than claiming the org cannot be viewed.
                   name={c.orgName
                     ?? orgs.find((o) => o.id === c.orgId)?.name
-                    ?? (orgsLoadError ? c.orgId : t('gmailMailbox.credentialOrgUnknown'))}
+                    ?? ((orgsLoadError && c.orgId) || t('gmailMailbox.credentialOrgUnknown'))}
                 >
                   {(org) => t('gmailMailbox.credentialOrg', { org })}
                 </OrgInText>

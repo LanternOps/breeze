@@ -15,6 +15,7 @@ import { navigateTo } from '@/lib/navigation';
 import { loginPathWithNext } from '../../lib/authScope';
 import TicketFormFields from '../tickets/TicketFormFields';
 import { OwnerOrgName } from './OrgName';
+import { SortedList } from './SortedList';
 
 interface TicketForm {
   id: string;
@@ -899,8 +900,9 @@ export default function TicketFormsCard() {
             {t('ticketFormsCard.emptyState')}
           </p>
         ) : (
-          <ul className="divide-y">
-            {forms.map((form) => (
+          <SortedList rows={forms} testId="ticket-forms" inAddress={false} valueOf={{ name: (form) => form.name }} labels={{ name: t('common:labels.name') }}>
+          {(rows) => <ul className="divide-y">
+            {rows.map((form) => (
               <li
                 key={form.id}
                 className="flex items-start justify-between gap-3 py-2"
@@ -966,7 +968,8 @@ export default function TicketFormsCard() {
                 </div>}
               </li>
             ))}
-          </ul>
+          </ul>}
+          </SortedList>
         )}
       </section>
     </div>

@@ -11,6 +11,7 @@ import {
   type CannedResponse,
 } from '../../lib/ticketResponseTemplatesApi';
 import { ConfirmDialog } from '../shared/ConfirmDialog';
+import { SortedList } from './SortedList';
 
 interface FormState {
   id: string | null; // null = creating a new one
@@ -201,8 +202,11 @@ export default function CannedResponsesCard() {
           <p className="text-sm text-muted-foreground" data-testid="canned-responses-empty">
             {t('cannedResponsesCard.noCannedResponsesYetCreateOneToSpeedUpReplies')}</p>
         ) : (
-          <ul className="divide-y">
-            {items.map((response) => (
+          <SortedList rows={items} testId="canned-responses" inAddress={false}
+            valueOf={{ name: (item) => item.name, category: (item) => item.category }}
+            labels={{ name: t('cannedResponsesCard.name'), category: t('cannedResponsesCard.category') }}>
+          {(rows) => <ul className="divide-y">
+            {rows.map((response) => (
               <li key={response.id} className="flex items-start justify-between gap-3 py-2" data-testid={`canned-response-row-${response.id}`}>
                 <div className="min-w-0">
                   <div className="text-sm font-medium">
@@ -229,7 +233,8 @@ export default function CannedResponsesCard() {
                 </div>}
               </li>
             ))}
-          </ul>
+          </ul>}
+          </SortedList>
         )}
       </section>
       <ConfirmDialog

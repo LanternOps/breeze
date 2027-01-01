@@ -885,6 +885,7 @@
       "system": "Sistema / agenti",
       "loading": "Caricamento dell'utilizzo…",
       "empty": "Nessuna chiamata ai modelli in questo periodo.",
+      "truncated": "Sono elencate solo le {{count}} righe con il costo più alto. Scegli un intervallo più breve o una sola organizzazione per vedere le altre.",
       "error": "Impossibile caricare il dettaglio dell'utilizzo.",
       "disconnected": "Disconnessa",
       "disconnectedHint": "La connessione che ha servito queste chiamate è stata nel frattempo disconnessa.",
@@ -3163,6 +3164,8 @@
       "at": "Ultima esecuzione {{at}}"
     },
     "nextOccurrence": "Prossima esecuzione {{at}}",
+    "sortByLastRun": "Ultima esecuzione",
+    "sortByNextRun": "Prossima esecuzione",
     "runNowNoOrg": "Seleziona un'organizzazione per eseguire un piano patch.",
     "disableDialog": {
       "title": "Disattivare {{name}}?",
@@ -9919,6 +9922,7 @@
       "orgPending_one": "{{count}} in sospeso",
       "orgPending_other": "{{count}} in sospeso",
       "review": "Esamina richieste",
+      "sortByPending": "Richieste aperte",
       "loadError": "Impossibile caricare le richieste di accesso in sospeso."
     },
     "refreshFailed": "Impossibile aggiornare le richieste di accesso: questo elenco potrebbe non essere aggiornato.",

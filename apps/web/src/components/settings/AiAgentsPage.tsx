@@ -28,6 +28,9 @@ import WispPartnerSettingsCard from './WispPartnerSettingsCard';
 import { replaceUrl } from '../../lib/replaceUrl';
 import { ReadOnlyNote, useMayChange } from './PermissionFieldset';
 import { OwnerOrgName } from './OrgName';
+import { useSortedPages } from './useSortedPages';
+import { ListPager } from '../shared/list/ListPager';
+import { ListSortSelect } from '../shared/list/ListSortSelect';
 
 // Task 13 (#5051): create no longer opens this drawer at all — it opens the
 // full-width `AgentCreateFlow` in place of the list instead (see `creating`
@@ -303,9 +306,27 @@ export default function AiAgentsPage() {
   const linkedDisabled = disabled.find((row) => row.id === hashAgentId) ?? null;
   const linkedGone = loaded && !error && !!hashAgentId && !agents.some((row) => row.id === hashAgentId);
   const linkedDisabledId = linkedDisabled?.id ?? null;
+  // The address of this page names the agent that is open, and nothing beside it.
+  const liveList = useSortedPages({
+    rows: live, testId: 'ai-agents', inAddress: false,
+    valueOf: { name: (row) => row.name, lastRun: (row) => row.lastRunAt, nextRun: (row) => row.nextOccurrenceAt },
+  });
+  const disabledList = useSortedPages({
+    rows: disabled, testId: 'ai-agents-disabled', inAddress: false,
+    valueOf: { name: (row) => row.name, disabled: (row) => row.disabledAt },
+  });
+  const { showRow: showDisabledRow } = disabledList;
   useEffect(() => {
-    if (linkedDisabledId) setDisabledOpen(true);
+    if (!linkedDisabledId) return;
+    setDisabledOpen(true);
+    showDisabledRow((row) => row.id === linkedDisabledId);
   }, [linkedDisabledId]);
+  // A new agent is marked in the list, on whichever page it stands.
+  const { showRow: showLiveRow } = liveList;
+  const highlightedIsLive = live.some((row) => row.id === highlightedAgentId);
+  useEffect(() => {
+    if (highlightedIsLive) showLiveRow((row) => row.id === highlightedAgentId);
+  }, [highlightedAgentId, highlightedIsLive]);
 
   // Single-fire latch, the same one ConfirmDialog carries (#3705). `enablingId`
   // and `disabled={enablingId !== null}` are both read from the render that
@@ -802,8 +823,19 @@ export default function AiAgentsPage() {
         {live.some((agent) => !agent.allOrgs && agent.hasPartnerBaseline === false) && (
           <span id={inertHintId} className="sr-only">{t('aiAgentsPage.inertBadge.hint')}</span>
         )}
+        {live.length > 1 && (
+          <ListSortSelect
+            {...liveList.sortSelect}
+            options={[
+              { key: 'name', label: t('common:labels.name') },
+              { key: 'lastRun', label: t('aiAgentsPage.sortByLastRun') },
+              { key: 'nextRun', label: t('aiAgentsPage.sortByNextRun') },
+            ]}
+            className="max-w-sm"
+          />
+        )}
         <ul className="divide-y rounded-lg border" data-testid="ai-agents-list">
-          {live.map((agent) => (
+          {liveList.pageRows.map((agent) => (
             <li
               key={agent.id}
               className={`flex flex-wrap items-center gap-3 p-3 ${
@@ -956,6 +988,7 @@ export default function AiAgentsPage() {
             </li>
           ))}
         </ul>
+        {liveList.pager && <ListPager {...liveList.pager} />}
         </>
       )}
 
@@ -979,8 +1012,18 @@ export default function AiAgentsPage() {
           <p className="px-3 pb-2 text-xs text-muted-foreground">
             {t('aiAgentsPage.disabledSection.hint')}
           </p>
+          {disabled.length > 1 && (
+            <ListSortSelect
+              {...disabledList.sortSelect}
+              options={[
+                { key: 'name', label: t('common:labels.name') },
+                { key: 'disabled', label: t('aiAgentsPage.disabledSection.title') },
+              ]}
+              className="max-w-sm px-3"
+            />
+          )}
           <ul className="divide-y border-t">
-            {disabled.map((agent) => (
+            {disabledList.pageRows.map((agent) => (
               <li
                 key={agent.id}
                 className="flex flex-wrap items-center gap-3 p-3"
@@ -1043,6 +1086,7 @@ export default function AiAgentsPage() {
               </li>
             ))}
           </ul>
+          {disabledList.pager && <ListPager {...disabledList.pager} />}
         </details>
       )}
       </>

@@ -885,6 +885,7 @@
       "system": "Sistema / agentes",
       "loading": "Carregando o uso…",
       "empty": "Nenhuma chamada de modelo neste período.",
+      "truncated": "Somente as {{count}} linhas com o maior custo são listadas. Escolha um período menor ou uma organização para ver as demais.",
       "error": "Não foi possível carregar o detalhamento de uso.",
       "disconnected": "Desconectada",
       "disconnectedHint": "A conexão que atendeu estas chamadas foi desconectada desde então.",
@@ -3163,6 +3164,8 @@
       "at": "Última execução {{at}}"
     },
     "nextOccurrence": "Próxima execução {{at}}",
+    "sortByLastRun": "Última execução",
+    "sortByNextRun": "Próxima execução",
     "runNowNoOrg": "Selecione uma organização para executar um plano de correções.",
     "disableDialog": {
       "title": "Desativar {{name}}?",
@@ -9919,6 +9922,7 @@
       "orgPending_one": "{{count}} pendente",
       "orgPending_other": "{{count}} pendentes",
       "review": "Revisar solicitações",
+      "sortByPending": "Solicitações abertas",
       "loadError": "Não foi possível carregar as solicitações de acesso pendentes."
     },
     "refreshFailed": "Não foi possível atualizar as solicitações de acesso, então esta lista pode estar desatualizada.",

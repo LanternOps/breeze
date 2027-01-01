@@ -274,6 +274,7 @@ export default function AiUsageBreakdown({ orgId }: { orgId: string | null }) {
         <p className="px-6 py-6 text-sm text-muted-foreground" data-testid="ai-usage-breakdown-empty">{t('aiModels.usage.empty')}</p>
       ) : (
         <>
+        {!complete && <p className="px-6 py-3 text-sm text-muted-foreground" data-testid="ai-usage-truncated">{t('aiModels.usage.truncated', { count: SERVER_MAX })}</p>}
         <div className="overflow-x-auto">
           <table className="w-full text-sm" data-testid="ai-usage-breakdown-table">
             <thead>

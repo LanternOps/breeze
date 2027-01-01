@@ -6,6 +6,7 @@ import { GoogleDomainsStatus } from '../portalAccess/GoogleDomainsStatus';
 import type { PortalAccessRequestSummary } from '../portalAccess/types';
 import { usePortalAccessPolicyDraft } from './units/portalAccessPolicyUnit';
 import { OrgName } from '../OrgName';
+import { SortedList } from '../SortedList';
 
 type SummaryState =
   | { status: 'loading' }
@@ -60,8 +61,11 @@ export function PortalAccessRequestsSummary() {
         </p>
       )}
       {state.status === 'ready' && state.summary.pendingTotal > 0 && (
-        <ul className="divide-y rounded-md border">
-          {state.summary.orgs.map((org) => (
+        <SortedList rows={state.summary.orgs} testId="partner-portal-requests" inAddress={false}
+          valueOf={{ organization: (org) => org.orgName, pending: (org) => org.pending }}
+          labels={{ organization: t('common:labels.organization'), pending: t('portalAccessRequests.summary.sortByPending') }}>
+        {(rows) => <ul className="divide-y rounded-md border">
+          {rows.map((org) => (
             <li
               key={org.orgId}
               data-testid={`partner-portal-requests-org-${org.orgId}`}
@@ -76,7 +80,8 @@ export function PortalAccessRequestsSummary() {
               </span>
             </li>
           ))}
-        </ul>
+        </ul>}
+        </SortedList>
       )}
     </section>
   );

@@ -885,6 +885,7 @@
       "system": "Sistema / agentes",
       "loading": "Cargando el uso…",
       "empty": "No hay llamadas a modelos en este período.",
+      "truncated": "Solo se muestran las {{count}} filas con el costo más alto. Elija un intervalo más corto o una organización para ver las demás.",
       "error": "No se pudo cargar el desglose de uso.",
       "disconnected": "Desconectada",
       "disconnectedHint": "La conexión que atendió estas llamadas ya se desconectó.",
@@ -3163,6 +3164,8 @@
       "at": "Última ejecución {{at}}"
     },
     "nextOccurrence": "Próxima ejecución {{at}}",
+    "sortByLastRun": "Última ejecución",
+    "sortByNextRun": "Próxima ejecución",
     "runNowNoOrg": "Seleccione una organización para ejecutar un plan de parches.",
     "disableDialog": {
       "title": "¿Deshabilitar {{name}}?",
@@ -9919,6 +9922,7 @@
       "orgPending_one": "{{count}} pendiente",
       "orgPending_other": "{{count}} pendientes",
       "review": "Revisar solicitudes",
+      "sortByPending": "Solicitudes abiertas",
       "loadError": "No se pudieron cargar las solicitudes de acceso pendientes."
     },
     "refreshFailed": "No se pudieron actualizar las solicitudes de acceso, por lo que esta lista puede estar desactualizada.",

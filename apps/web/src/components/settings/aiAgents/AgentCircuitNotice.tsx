@@ -8,6 +8,7 @@ import { badgeClass } from '../../aiAgents/statusBadge';
 import { ConfirmDialog } from '../../shared/ConfirmDialog';
 import { useMayChange } from '../PermissionFieldset';
 import { OrgInText } from '../OrgName';
+import { SortedList } from '../SortedList';
 
 /** The reset route's own bound (`reason: z.string().trim().min(3)`). */
 const MIN_REASON_LENGTH = 3;
@@ -124,8 +125,10 @@ export default function AgentCircuitNotice({
 
   return (
     <>
-      <ul className="mt-2 space-y-1.5" data-testid={`ai-agent-circuits-${agentId}`}>
-        {shown.map((circuit) => (
+      <SortedList rows={shown} testId={`ai-agent-circuits-${agentId}`} inAddress={false} minRows={10}
+        valueOf={{ organization: (circuit) => circuit.orgName }} labels={{ organization: t('common:labels.organization') }}>
+      {(rows) => <ul className="mt-2 space-y-1.5" data-testid={`ai-agent-circuits-${agentId}`}>
+        {rows.map((circuit) => (
           <li
             key={circuit.orgId}
             className="flex flex-wrap items-start gap-2 rounded-md border border-destructive/30 bg-destructive/5 px-2.5 py-1.5 text-xs"
@@ -156,7 +159,8 @@ export default function AgentCircuitNotice({
             </button>}
           </li>
         ))}
-      </ul>
+      </ul>}
+      </SortedList>
       <ConfirmDialog
         open={targetShown}
         onClose={close}
