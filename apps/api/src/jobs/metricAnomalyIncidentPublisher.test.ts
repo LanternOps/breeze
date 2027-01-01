@@ -70,6 +70,7 @@ vi.mock('../services/sentry', () => ({
 }));
 
 import { publishPendingIncidents } from './metricAnomalyIncidentPublisher';
+import { stableEventId } from '../services/eventIds';
 import { captureException } from '../services/sentry';
 import * as dbModule from '../db';
 import * as fs from 'node:fs';
@@ -121,6 +122,8 @@ describe('metricAnomalyIncidentPublisher.publishPendingIncidents', () => {
       'org-1',
       { incidentId: 'incident-1', deviceId: 'device-1' },
       'metric-anomaly-incident-publisher',
+      // The row's own id, so a repeat after a crash is the same event.
+      { eventId: stableEventId('anomaly.incident_opened', 'incident-1') },
     );
 
     expect(updateMock).toHaveBeenCalledTimes(1);
@@ -241,6 +244,7 @@ describe('metricAnomalyIncidentPublisher.publishPendingIncidents', () => {
     expect(publishEventMock).toHaveBeenCalledTimes(1);
     expect(publishEventMock).toHaveBeenCalledWith(
       'anomaly.incident_opened', 'org-1', { incidentId: 'incident-a', deviceId: 'device-1' }, 'metric-anomaly-incident-publisher',
+      { eventId: stableEventId('anomaly.incident_opened', 'incident-a') },
     );
     expect(updateMock).toHaveBeenCalledTimes(1); // mark-dispatched for incident-a only
   });

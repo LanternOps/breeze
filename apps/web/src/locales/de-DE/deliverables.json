@@ -10,7 +10,11 @@
     "nextDue": "Nächste Fälligkeit",
     "lastDelivered": "Zuletzt geliefert",
     "status": "Status",
-    "portal": "Portal"
+    "portal": "Portal",
+    "object": "Serviceleistungen",
+    "search": "Nach Name oder Beschreibung suchen",
+    "searchWithContract": "Nach Name, Beschreibung oder Vertrag suchen",
+    "oneStatus": "Diese Liste nimmt jeweils nur einen Status."
   },
   "cadence": {
     "monthly": "Monatlich",
@@ -73,6 +77,11 @@
     "autoEvidenceNone": "Keine",
     "autoEvidenceHelp": "Der Nachweis wird am Fälligkeitstag erstellt und für den Kunden sichtbar, sobald der Vorgang als geliefert markiert wird.",
     "autoEvidenceEmpty": "Es sind noch keine verwalteten Nachweisberichtstypen verfügbar.",
+    "autoEvidenceTypes": "Berichtstypen",
+    "autoEvidenceOwnReports": "Berichte dieser Organisation",
+    "autoEvidenceTarget": "Führt „{{name}}“ aus. Diesen Bericht hat die Organisation bereits.",
+    "autoEvidenceTargetNew": "Diese Organisation hat noch keinen Bericht dieses Typs. Er wird beim Speichern erstellt.",
+    "autoEvidenceLoadFailed": "Die Berichte dieser Organisation konnten nicht geladen werden. Sie können trotzdem einen Berichtstyp auswählen.",
     "owner": "Verantwortlich",
     "ticketCategory": "Ticket-Kategorie",
     "portalVisible": "Im Kundenportal anzeigen",
@@ -286,12 +295,10 @@
     "collision": "Es wurde nichts verschoben. Diese Namen existieren bereits im Zielvertrag: {{names}}"
   },
   "bulk": {
-    "select": "{{name}} auswählen",
-    "selectAll": "Alle Leistungen auswählen",
-    "count_one": "{{count}} ausgewählt",
-    "count_other": "{{count}} ausgewählt",
     "reschedule": "Auswahl verschieben",
-    "clear": "Zurücksetzen",
+    "dialogTitle": "Leistungen verschieben",
+    "explain_one": "Der älteste offene Termin dieser Leistung erhält das neue Fälligkeitsdatum:",
+    "explain_other": "Der älteste offene Termin jeder dieser {{count}} Leistungen erhält das neue Fälligkeitsdatum:",
     "newDate": "Neues Fälligkeitsdatum",
     "done_one": "{{count}} Termin verschoben",
     "done_other": "{{count}} Termine verschoben",

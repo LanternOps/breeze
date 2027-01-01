@@ -40,7 +40,7 @@ import {
   Bot,
 } from "lucide-react";
 import { formatPercent } from "@/lib/i18n/format";
-import { formatLastSeen } from "@/lib/formatTime";
+import { formatTimeAgo } from "@/lib/formatTime";
 import { formatUptime } from "../../lib/utils";
 import type { Device, DeviceStatus } from "./deviceTypes";
 import { formatDate, formatDateTime } from "@/lib/dateTimeFormat";
@@ -274,7 +274,8 @@ function anomalyIdFromHash(hash: string): string | undefined {
 // #13090 (contract C6) — `#performance/storage` selects the Performance tab
 // (tabFromHash reads only the first segment) and focuses its Storage card.
 export function performanceSectionFromHash(hash: string): "storage" | undefined {
-  const [tab, section] = hash.split("/");
+  // The ranges of the tab may follow (`#performance/storage&storageRange=1y`).
+  const [tab, section] = hash.split("&")[0]!.split("/");
   return tab === "performance" && section === "storage" ? "storage" : undefined;
 }
 
@@ -486,6 +487,7 @@ export default function DeviceDetails({
     // --- Monitoring ---
     {
       id: "performance",
+      hashKeys: TAB_FILTER_KEYS.performance,
       primary: true,
       group: groups.monitoring,
       label: t("deviceDetails.performance"),
@@ -516,7 +518,7 @@ export default function DeviceDetails({
     },
     {
       id: "tickets",
-      hashKeys: ["chat"],
+      hashKeys: ["chat", ...TAB_FILTER_KEYS.tickets],
       primary: promoted(tabCounts?.tickets),
       group: groups.monitoring,
       count: tabCounts?.tickets,
@@ -581,6 +583,7 @@ export default function DeviceDetails({
     },
     {
       id: "software",
+      hashKeys: TAB_FILTER_KEYS.software,
       primary: true,
       group: groups.inventory,
       label: t("deviceDetails.software"),
@@ -844,7 +847,8 @@ export default function DeviceDetails({
               <HeaderStat
                 icon={<Clock className="h-3.5 w-3.5" />}
                 label={t("deviceDetails.lastSeen")}
-                value={formatLastSeen(device.lastSeen, effectiveTimezone)}
+                value={lastSeenValid ? formatTimeAgo(device.lastSeen) : "—"}
+                testId="device-stat-last-seen"
                 title={lastSeenValid ? formatDateTime(device.lastSeen, { timeZone: effectiveTimezone }) : undefined}
               />
               <HeaderStat
@@ -905,6 +909,7 @@ export default function DeviceDetails({
       {tab === "software" && (
         <DeviceSoftwareInventory
           deviceId={device.id}
+          offline={offline}
           timezone={effectiveTimezone}
           osType={device.os}
         />
@@ -992,7 +997,7 @@ export default function DeviceDetails({
         />
       )}
 
-      {tab === "tickets" && <DeviceTicketsTab deviceId={device.id} orgId={device.orgId || undefined} />}
+      {tab === "tickets" && <DeviceTicketsTab deviceId={device.id} orgId={device.orgId || undefined} onChanged={refreshTabCounts} />}
 
       {tab === "operator-tasks" && (
         <OperatorTaskActivityFeed deviceId={device.id} />
@@ -1001,6 +1006,7 @@ export default function DeviceDetails({
       {tab === "scripts" && (
         <DeviceScriptHistory
           deviceId={device.id}
+          deviceName={device.displayName || device.hostname}
           orgId={device.orgId}
           timezone={effectiveTimezone}
           highlightExecutionId={highlightedExecutionId}

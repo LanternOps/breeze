@@ -2,7 +2,7 @@ import { Hono } from 'hono';
 import { zValidator } from '../lib/validation';
 import { z } from 'zod';
 import { and, eq, sql, gte, ne, inArray, isNull, or, desc, type SQL } from 'drizzle-orm';
-import { db } from '../db';
+import { db, runOutsideDbContext, withSystemDbAccessContext } from '../db';
 import {
   analyticsDashboards,
   dashboardWidgets,
@@ -22,8 +22,7 @@ import { captureException } from '../services/sentry';
 import { PERMISSIONS, canAccessSite, type UserPermissions } from '../services/permissions';
 import { normalizeSiteAllowlist } from '../services/siteAllowlist';
 import { slaDefinitionOutOfScope, slaScopeNarrowed, type SlaTargetShape } from '../services/slaSiteScope';
-import { isDeviceInMaintenance } from '../services/maintenanceService';
-import { createExecutionTargetScan } from '../services/executionTargetGating';
+import { checkDeviceMaintenanceWindows } from '../services/maintenanceWindowBatch';
 import { METRIC_ANOMALY_V1_SHADOW_VERSION } from '../services/metricAnomalies';
 import {
   dailyRollupAverage,
@@ -123,7 +122,7 @@ async function getOrgIdsForAuth(
 // site restriction (no narrowing needed). Site is an app-layer concept only —
 // Postgres RLS does NOT defend it — so a site-restricted user must not read
 // per-device metrics / capacity predictions for devices in other sites within
-// the same org. Mirrors browserSecurity.ts `resolveSiteAllowedDeviceIds`.
+// the same org. Mirrors sentinelOne.ts `resolveSiteAllowedDeviceIds`.
 async function resolveSiteAllowedDeviceIds(
   orgId: string,
   perms: UserPermissions | undefined,
@@ -1869,28 +1868,19 @@ analyticsRoutes.get(
         maintenanceWindows = 'skipped_too_many_devices';
       } else {
         maintenanceWindows = 'applied';
-        const inMaintenance = new Set<string>();
-        // One scan for this request: every device is in the definition's org and
-        // each check runs in system scope, so a group read whole for the
-        // device-group gate is read once, not once per device.
-        const scan = createExecutionTargetScan();
         try {
-          for (let i = 0; i < targetDevices.length; i += 10) {
-            const chunk = targetDevices.slice(i, i + 10);
-            const statuses = await Promise.all(chunk.map((d) => isDeviceInMaintenance(d.id, { scan })));
-            statuses.forEach((st, idx) => {
-              if (st.active && st.source === 'config_policy') inMaintenance.add(chunk[idx]!.id);
-            });
-          }
+          // System scope: the caller's own cannot see partner-wide policies (#2131).
+          const windows = await runOutsideDbContext(() => withSystemDbAccessContext(
+            () => checkDeviceMaintenanceWindows(targetDevices.map((d) => d.id), now),
+          ));
+          const measured = targetDevices.filter((d) => !windows.get(d.id)?.active);
+          excludedDevices = targetDevices.length - measured.length;
+          targetDevices = measured;
         } catch (err) {
-          // Report the exclusion as unavailable rather than failing the read or
-          // silently half-applying it.
+          // Report the exclusion as unavailable rather than failing the read.
           captureException(err);
-          inMaintenance.clear();
           maintenanceWindows = 'unavailable';
         }
-        excludedDevices = inMaintenance.size;
-        targetDevices = targetDevices.filter((d) => !inMaintenance.has(d.id));
       }
     }
 

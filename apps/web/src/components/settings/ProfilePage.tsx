@@ -8,6 +8,7 @@ import { z } from 'zod';
 import { isMfaRecoveryCode } from '@breeze/shared';
 import { zodResolver } from '@hookform/resolvers/zod';
 import ChangePasswordForm from './ChangePasswordForm';
+import EmailAddressField from './EmailAddressField';
 import ConnectSsoCard from './ConnectSsoCard';
 import MFASettings, { IssuedRecoveryCodes, type MfaEnableVerdict, type TotpRemovalProof } from './MFASettings';
 import RemoteToolSettings from './RemoteToolSettings';
@@ -110,6 +111,9 @@ type User = {
   totpEnrolled?: boolean;
   // Last digits of the number that receives the codes, when the factor is SMS.
   phoneLast4?: string | null;
+  // A change of the address that waits for its link. Absent or null = none.
+  pendingEmail?: string | null;
+  pendingEmailRequestedAt?: string | null;
   preferences?: UserPreferences;
 };
 
@@ -1449,7 +1453,7 @@ export default function ProfilePage({ initialUser }: ProfilePageProps) {
     setPasskeySuccess(undefined);
     try {
       setIsAddingPasskey(true);
-      const label = passkeyName.trim() || 'Passkey';
+      const label = passkeyName.trim() || t('profilePage.passkey');
 
       // SR2-20: mint the existing-factor step-up grant BEFORE the registration
       // round-trip, exactly once per submit. A fresh grant is minted only when
@@ -1967,19 +1971,14 @@ export default function ProfilePage({ initialUser }: ProfilePageProps) {
           {errors.name && <p className="text-sm text-destructive">{errors.name.message}</p>}
         </div>
 
-        <div className="space-y-2">
-          <label htmlFor="email" className="text-sm font-medium">
-            {t('profilePage.email')}</label>
-          <input
-            id="email"
-            type="email"
-            value={user?.email ?? ''}
-            disabled
-            className="h-10 w-full rounded-md border bg-muted px-3 text-sm text-muted-foreground"
+        {user && (
+          <EmailAddressField
+            account={user}
+            passkeyCount={passkeys.length > 0 ? passkeys.length : isLoadingPasskeys || passkeyError ? null : 0}
+            smsAllowed={smsAllowed}
+            onChange={(part) => setUser((prev) => prev && { ...prev, ...part })}
           />
-          <p className="text-xs text-muted-foreground">
-            {t('profilePage.emailCannotBeChangedHere')}</p>
-        </div>
+        )}
 
         {profileError && (
           <div role="alert" className="rounded-md border border-destructive/40 bg-destructive/10 px-3 py-2 text-sm text-destructive">
@@ -2144,7 +2143,7 @@ export default function ProfilePage({ initialUser }: ProfilePageProps) {
                           type="button"
                           onClick={() => {
                             setEditingPasskeyId(passkey.id);
-                            setEditingPasskeyName(passkey.name || 'Passkey');
+                            setEditingPasskeyName(passkey.name || t('profilePage.passkey'));
                             setPasskeyError(undefined);
                             setPasskeySuccess(undefined);
                           }}
@@ -2330,7 +2329,7 @@ export default function ProfilePage({ initialUser }: ProfilePageProps) {
           onClose={closePasskeyDialog}
           onConfirm={() => { void handleDeletePasskey(passkeyDialog.passkey.id); }}
           title={t('profilePage.deletePasskeyConfirmTitle')}
-          message={<Trans i18nKey="profilePage.deletePasskeyConfirmMessage" ns="settings" values={{ name: passkeyDialog.passkey.name || 'Passkey' }} components={{ strong: <strong className="font-semibold text-foreground" /> }} />}
+          message={<Trans i18nKey="profilePage.deletePasskeyConfirmMessage" ns="settings" values={{ name: passkeyDialog.passkey.name || t('profilePage.passkey') }} components={{ strong: <strong className="font-semibold text-foreground" /> }} />}
           confirmLabel={t('profilePage.delete')}
           confirmTestId="passkey-delete-confirm"
           isLoading={mutatingPasskeyId === passkeyDialog.passkey.id}

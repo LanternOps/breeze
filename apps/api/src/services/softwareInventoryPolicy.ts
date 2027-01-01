@@ -12,7 +12,7 @@
  */
 import type { ContentfulStatusCode } from 'hono/utils/http-status';
 import { and, eq, sql } from 'drizzle-orm';
-import type { SoftwareTitleApproval, SoftwareTitleBulkAction, SoftwareTitleKey } from '@breeze/shared/types';
+import type { SoftwareApproveFacts, SoftwareListConfirm, SoftwareTitleApproval, SoftwareTitleBulkAction, SoftwareTitleKey } from '@breeze/shared/types';
 import { db, withDbTransaction } from '../db';
 import {
   configPolicyAssignments,
@@ -23,25 +23,31 @@ import type { AuthContext } from '../middleware/auth';
 import {
   assertConfigPolicyCodeInEffectAllowed,
   codeAuthorityForToolCaller,
+  ConfigPolicyCodeAuthoringError,
   permissionsForToolCaller,
   type ConfigPolicyCodeAuthority,
 } from './configPolicyCodeAuthoring';
 import type { RouteAuditInput } from './auditEvents';
 import { captureException } from './sentry';
-import { aiCallerArmRemovalRefusal, aiCallerRemovalRefusal } from './softwarePolicyAuthorization';
-import { emptyAllowlistRefusal } from './softwarePolicyRemovalArming';
+import { readApproveFacts, readReachBeforeApprove } from './softwareApproveFacts';
+import { aiCallerArmRemovalRefusal, aiCallerDevicesExecuteRefusal } from './softwarePolicyAuthorization';
+import { emptyAllowlistRefusal, SOFTWARE_POLICY_CHANGED_CODE, SOFTWARE_POLICY_CHANGED_MESSAGE } from './softwarePolicyRemovalArming';
 import { recordSoftwarePolicyAudit } from './softwarePolicyService';
-import { cancelAutomaticPolicyUninstalls } from './softwarePolicyUninstallCancel';
+import { cancelAutomaticUninstallsOfPolicies } from './softwarePolicyUninstallCancel';
 import type { SoftwarePolicyCompetitor } from './softwarePolicyCoverage';
 import {
   applyDefaultListChange,
-  DEFAULT_ALLOWLIST_CONFIG_NAME,
-  DEFAULT_ALLOWLIST_NAME,
   DEFAULT_BLOCKLIST_CONFIG_NAME,
   DEFAULT_BLOCKLIST_NAME,
   type DefaultListTitleResult,
 } from './softwareInventoryDefaultLists';
-import { defaultListLinkBringsAutomaticUninstall, softwarePolicyUninstallsInForce } from './configPolicyAutomaticUninstall';
+import {
+  assertWrittenAsJudged, denialCanInstall, DenialManagedByWriteError, DenialStateChangedError, DenialStoppedError, judgeDenial,
+  lockJudgedConfiguration, startWaits,
+  type DenialAction, type JudgedDenial,
+} from './softwareInventoryDenial';
+import { managedTitlesInOrg } from './softwareManagedTitles';
+import { defaultListLinkSoftwareChange, softwarePolicyChangeInForce, type AutomaticSoftwareChange } from './configPolicyAutomaticSoftwareChange';
 import { defaultListLinkBringsExecutableRules, softwarePolicyExecutableRulesInForce } from './configPolicyExecutableRules';
 import {
   aiCallerPamManagePolicyRefusal,
@@ -131,10 +137,7 @@ export async function ensureDefaultConfigPolicyLink(
   // needs a person with the authority to author the code. One that carries
   // PAM settings (its own or its parent's) is put into effect only for a
   // person with pam.manage_policy and MFA (PamLinkWriteError otherwise).
-  if (configPolicy && await policyEffectivelyCarriesPamLink(configPolicy.id)) {
-    assertPamAuthority(await codeAuthorityForToolCaller(caller.auth));
-  }
-  if (configPolicy) await assertConfigPolicyCodeInEffectAllowed(db, configPolicy.id, null);
+  if (configPolicy) await assertContentAllowed(configPolicy.id, caller);
 
   if (!configPolicy) {
     [configPolicy] = await db
@@ -149,14 +152,14 @@ export async function ensureDefaultConfigPolicyLink(
       .returning();
   }
 
-  if (!configPolicy) return;
+  if (!configPolicy) throw new Error('The default configuration policy was not created');
   const policy = configPolicy;
   const configPolicyId = policy.id;
 
   // The link and the assignment are written, then judged on what the write
-  // did, inside one savepoint so a refusal rolls both back. (relinkDefaultList
-  // runs this whole function in an outer savepoint, so a config policy created
-  // above is rolled back with them.) The unique
+  // did, inside one savepoint so a refusal rolls both back. (A Deny runs this
+  // whole function in its own savepoint, so a refusal rolls back the rule and a
+  // config policy created above with them.) The unique
   // conflicts make "was missing" atomic, so an unassign or unlink that lands
   // after the caller's pre-write check (inventoryRelinkRefusal) is still
   // caught here.
@@ -198,15 +201,40 @@ export async function ensureDefaultConfigPolicyLink(
     if (await softwarePolicyExecutableRulesInForce(softwarePolicyId)) {
       assertRelinkAuthority(await codeAuthorityForToolCaller(caller.auth));
     }
-    if (await softwarePolicyUninstallsInForce(softwarePolicyId)) {
-      assertRelinkUninstallAuthority(await codeAuthorityForToolCaller(caller.auth));
-    }
+    const softwareChange = await softwarePolicyChangeInForce(softwarePolicyId);
+    if (softwareChange) assertRelinkSoftwareChangeAuthority(await codeAuthorityForToolCaller(caller.auth), softwareChange);
 
     // A new org-level assignment puts everything the policy carries into effect
     // across the organization. The software_policy link alone changes none of
     // its other settings, so an assignment already in place is not judged.
     if (assignmentWritten.length > 0) await assertAssignmentAllowed(policy, caller);
   });
+}
+
+async function assertContentAllowed(configPolicyId: string, caller: DefaultListCaller): Promise<void> {
+  if (await policyEffectivelyCarriesPamLink(configPolicyId)) assertPamAuthority(await codeAuthorityForToolCaller(caller.auth));
+  await assertConfigPolicyCodeInEffectAllowed(db, configPolicyId, null);
+}
+
+/**
+ * The checks of ensureDefaultConfigPolicyLink on what the default config policy
+ * carries, before anything is written or asked: a person is never asked about a
+ * change that they may not make.
+ */
+async function assertLinkWillBeAllowed(orgId: string, configPolicyName: string, caller: DefaultListCaller): Promise<void> {
+  const policy = await findDefaultConfigPolicy(orgId, configPolicyName);
+  if (!policy) return;
+  await assertContentAllowed(policy.id, caller);
+  const [assigned] = await db
+    .select({ id: configPolicyAssignments.id })
+    .from(configPolicyAssignments)
+    .where(and(
+      eq(configPolicyAssignments.configPolicyId, policy.id),
+      eq(configPolicyAssignments.level, 'organization'),
+      eq(configPolicyAssignments.targetId, orgId),
+    ))
+    .limit(1);
+  if (!assigned) await assertAssignmentAllowed(policy, caller);
 }
 
 /** The re-link newly assigned a policy the assignment checks refuse for this caller. */
@@ -243,7 +271,7 @@ async function assertAssignmentAllowed(
   if (!gate.ok) throw new DefaultListAssignmentRefusedError(gate.status, gate.body);
 }
 
-type RelinkRefusalCode = 'PAM_MANAGE_POLICY_REQUIRED' | 'ARM_REMOVE_EXECUTE_DENIED' | 'MFA_REQUIRED';
+type RelinkRefusalCode = 'PAM_MANAGE_POLICY_REQUIRED' | 'ARM_REMOVE_EXECUTE_DENIED' | 'DEVICES_EXECUTE_REQUIRED' | 'MFA_REQUIRED';
 
 /**
  * The re-link brought the list's executable rules, or its automatic
@@ -270,27 +298,37 @@ function assertRelinkAuthority(authority: ConfigPolicyCodeAuthority | null): voi
   }
 }
 
-/** devices.execute and MFA, as aiCallerRemovalRefusal judges them; an agent or flow run is refused. */
-function assertRelinkUninstallAuthority(authority: ConfigPolicyCodeAuthority | null): void {
+/** devices.execute and MFA, as aiCallerDevicesExecuteRefusal judges them; an agent or flow run is refused. */
+function assertRelinkSoftwareChangeAuthority(authority: ConfigPolicyCodeAuthority | null, change: AutomaticSoftwareChange): void {
   if (!authority || authority.automationRun || authority.devicesExecute !== true) {
-    throw new DefaultListRelinkRefusedError(INVENTORY_AUTOMATIC_UNINSTALL_MESSAGE, 'ARM_REMOVE_EXECUTE_DENIED');
+    const { error, code } = INVENTORY_SOFTWARE_CHANGE_REFUSALS[change];
+    throw new DefaultListRelinkRefusedError(error, code);
   }
   if (authority.mfaSatisfied !== true) throw new DefaultListRelinkRefusedError('MFA required', 'MFA_REQUIRED');
 }
 
-export const INVENTORY_AUTOMATIC_UNINSTALL_MESSAGE =
-  'This re-links the organization\'s default software list, which uninstalls software automatically from every device '
-  + 'in the organization. That requires the devices.execute permission.';
+export const INVENTORY_SOFTWARE_CHANGE_REFUSALS = {
+  uninstall: {
+    code: 'ARM_REMOVE_EXECUTE_DENIED',
+    error: 'This re-links the organization\'s default software list, which uninstalls software automatically from every device '
+      + 'in the organization. That requires the devices.execute permission.',
+  },
+  install: {
+    code: 'DEVICES_EXECUTE_REQUIRED',
+    error: 'This re-links the organization\'s default software list, which installs software automatically on every device '
+      + 'in the organization. That requires the devices.execute permission.',
+  },
+} as const satisfies Record<AutomaticSoftwareChange, { code: RelinkRefusalCode; error: string }>;
 
 export const INVENTORY_EXECUTABLE_RULES_MESSAGE =
   'This re-links the organization\'s default software list, whose executable allow/deny rules decide elevation '
   + 'requests on every device in the organization. That requires the pam.manage_policy permission.';
 
 /**
- * Approve/deny re-creates the default list's link and org-level assignment.
+ * Deny re-creates the default list's link and org-level assignment.
  * When that brings the list's executable rules back into force, the person
- * needs pam.manage_policy and MFA; when it brings a list that uninstalls
- * software by itself back, devices.execute and MFA. Checked before any write, so a refused
+ * needs pam.manage_policy and MFA; when it brings a list that uninstalls or
+ * installs software by itself back, devices.execute and MFA. Checked before any write, so a refused
  * person saves nothing; ensureDefaultConfigPolicyLink judges again from what
  * its write did, which a concurrent unassign or unlink cannot slip past.
  */
@@ -305,8 +343,9 @@ async function inventoryRelinkRefusal(
     const refusal = await aiCallerPamManagePolicyRefusal(auth, INVENTORY_EXECUTABLE_RULES_MESSAGE);
     if (refusal) return { status: 403, body: refusal };
   }
-  if (await defaultListLinkBringsAutomaticUninstall(orgId, mode, policyName, configName)) {
-    const refusal = await aiCallerRemovalRefusal(auth, INVENTORY_AUTOMATIC_UNINSTALL_MESSAGE);
+  const softwareChange = await defaultListLinkSoftwareChange(orgId, mode, policyName, configName);
+  if (softwareChange) {
+    const refusal = await aiCallerDevicesExecuteRefusal(auth, INVENTORY_SOFTWARE_CHANGE_REFUSALS[softwareChange]);
     if (refusal) return { status: 403, body: refusal };
   }
   return null;
@@ -381,10 +420,12 @@ type InventoryListWriteParams = InventoryPolicyWriteParams & {
  * The approve / deny success answer. `approval` (Approve only) says whether
  * the title is now allowed or only left the Default Blocklist (#14797), and
  * `uninstallsCancelled` how many queued automatic uninstalls that ended;
- * `stillCoveredBy` names the other Default Blocklist rules that still cover the
- * title, and whether each uninstalls it now. `overrides` (only when non-empty) names
- * the software policies a newly created org default now wins devices from —
- * e.g. a partner-wide policy (#9635), so the caller can say so.
+ * `stillCoveredBy` names the other denials of the active default lists that
+ * still cover the title, and whether each uninstalls it now. The rest of an
+ * Approve's answer is SoftwareApproveFacts, each field only when it has
+ * something to say. `overrides` (Deny, only when non-empty) names the software
+ * policies a newly created org default now wins devices from, e.g. a
+ * partner-wide policy (#9635), so the caller can say so.
  */
 function listWriteSuccess(
   outcome: Exclude<DefaultListWriteOutcome, { refusal: InventoryPolicyResult }>,
@@ -393,92 +434,55 @@ function listWriteSuccess(
   const { created, overrides, uninstallsCancelled } = outcome;
   const body: Record<string, unknown> = { success: true, policyId };
   if (outcome.action === 'approve') {
-    body.approval = (outcome.takenOff ? 'taken_off_blocklist' : 'allowed') satisfies SoftwareTitleApproval;
+    const takenOffOnly = outcome.results[0]?.code === 'TAKEN_OFF_BLOCKLIST';
+    body.approval = (takenOffOnly ? 'taken_off_blocklist' : 'allowed') satisfies SoftwareTitleApproval;
     if (uninstallsCancelled > 0) body.uninstallsCancelled = uninstallsCancelled;
     const stillCoveredBy = outcome.results[0]?.stillCoveredBy;
     if (stillCoveredBy) body.stillCoveredBy = stillCoveredBy;
+    Object.assign(body, outcome.facts);
   }
   if (overrides.length > 0) body.overrides = overrides;
   return { status: created ? 201 : 200, body };
 }
 
-/**
- * Re-links the org's default list (ensureDefaultConfigPolicyLink). A failure
- * never undoes the saved entry; the answer says the link was not written, and
- * why when the person lacks the authority for PAM settings the default config
- * policy carries. The link runs in its own savepoint with the catch outside
- * it, so a failed statement rolls back only the link (#14718): caught inside
- * the request transaction, it would fail the whole request at commit
- * (docs/agents/tenancy-rls.md).
- */
-async function relinkDefaultList(
-  params: Pick<InventoryPolicyWriteParams, 'auth' | 'orgId' | 'actorUserId' | 'actor'>,
-  softwarePolicyId: string,
-  configPolicyName: string,
-): Promise<{ linked: true } | { linked: false; error: string; code?: string }> {
-  try {
-    await withDbTransaction(() => ensureDefaultConfigPolicyLink(
-      params.orgId, softwarePolicyId, configPolicyName, params.actorUserId,
-      { auth: params.auth, viaAssistant: (params.actor ?? 'user') === 'ai' },
-    ));
-    return { linked: true };
-  } catch (err) {
-    console.warn(`[softwareInventory] Failed to auto-link config policy ${configPolicyName}:`, err);
-    if (
-      err instanceof PamLinkWriteError
-      || err instanceof DefaultListRelinkRefusedError
-      || err instanceof DefaultListAssignmentRefusedError
-    ) {
-      return { linked: false, ...err.body };
-    }
-    // Not a refusal: a fault the saved entry now survives, so report it.
-    captureException(err);
-    return { linked: false, error: DEFAULT_LINK_FAILED_MESSAGE };
+/** The refusal behind an error of ensureDefaultConfigPolicyLink; null for a fault. */
+function linkRefusal(err: unknown): InventoryPolicyResult | null {
+  if (
+    err instanceof PamLinkWriteError
+    || err instanceof DefaultListRelinkRefusedError
+    || err instanceof DefaultListAssignmentRefusedError
+    || err instanceof ConfigPolicyCodeAuthoringError
+  ) {
+    return { status: err.status, body: { ...err.body } };
+  }
+  return null;
+}
+
+/** A statement of the link failed. Thrown, so that the transaction around the write undoes the rule too. */
+class DefaultLinkFailedError extends Error {
+  constructor(cause: unknown) {
+    super('The default list could not be linked', { cause });
+    this.name = 'DefaultLinkFailedError';
   }
 }
 
 const DEFAULT_LINK_FAILED_MESSAGE =
-  'The entry was saved, but the organization\'s default configuration policy could not be linked to it.';
-
-/** The approve / deny answer when the re-link did not happen. */
-function linkNotWritten(
-  params: Pick<InventoryPolicyWriteParams, 'actor'>,
-  success: InventoryPolicyResult,
-  link: { linked: false; error: string; code?: string },
-  listName: string,
-  policyId: string,
-): InventoryPolicyResult {
-  if ((params.actor ?? 'user') !== 'ai') {
-    // REST keeps its success answer for the saved entry, and says what was not done.
-    return { status: success.status, body: { ...success.body, defaultConfigPolicyLink: link } };
-  }
-  // W12 review: the AI path must not report success when devices will never
-  // receive the policy (the entry and its audit rows are written; the org link
-  // is what failed).
-  if (link.code) {
-    return {
-      status: 403,
-      body: {
-        error: `The ${listName} entry was saved but not linked to the organization: ${link.error}`,
-        code: link.code,
-        policyId,
-      },
-    };
-  }
-  return { status: 503, body: { error: `The ${listName} entry was saved but could not be linked to the organization; retry the same request`, policyId } };
-}
+  'The organization\'s default configuration policy could not be linked to the list, so nothing was saved. Try again.';
 
 /** Who the default-list write is for, and how it answers. */
 type DefaultListWriteParams = Omit<InventoryListWriteParams, 'softwareName' | 'vendor'> & {
   action: SoftwareTitleBulkAction;
   titles: SoftwareTitleKey[];
-  /** Shared by every audit row of one bulk request (OD-6); omitted for a row action. */
+  /** Shared by every audit row of one bulk request (OD-6); omitted for a row action. With it, a Deny skips a title that it may not write. */
   batchId?: string;
+  /** Deny: the questions the person answered yes. Read after every permission check. */
+  confirm?: SoftwareListConfirm;
+  /** Deny: what is asked about. `keep_removing` when the caller arms the titles in the same transaction. Default 'deny'. */
+  denial?: DenialAction;
 };
 
-const LIST_NAMES = {
-  approve: { mode: 'allowlist', policyName: DEFAULT_ALLOWLIST_NAME, configName: DEFAULT_ALLOWLIST_CONFIG_NAME, listLabel: 'allowlist' },
-  deny: { mode: 'blocklist', policyName: DEFAULT_BLOCKLIST_NAME, configName: DEFAULT_BLOCKLIST_CONFIG_NAME, listLabel: 'blocklist' },
+const DENY_LIST = {
+  mode: 'blocklist', policyName: DEFAULT_BLOCKLIST_NAME, configName: DEFAULT_BLOCKLIST_CONFIG_NAME,
 } as const;
 
 /** The outcome of a default-list write, before it is turned into an answer. */
@@ -487,51 +491,126 @@ export type DefaultListWriteOutcome =
   | {
     action: SoftwareTitleBulkAction;
     target: { id: string; name: string } | null;
-    /** Approve where the allowlist would apply to no device: the blocklist the titles left. `target` is null. */
-    takenOff?: { id: string; name: string };
+    /** Approve without an active Default Allowlist: the blocklist that holds the answer. `target` is null. */
+    blocklist?: { id: string; name: string };
     created: boolean;
     overrides: SoftwarePolicyCompetitor[];
     results: DefaultListTitleResult[];
-    /** Approve / Deny: the re-link of the list (always attempted, once). */
-    link: { linked: true } | { linked: false; error: string; code?: string } | null;
+    /** Deny, after a confirmed takeover: the devices whose wait before an automatic uninstall starts now. Done here, except for keep removing. */
+    gainedDeviceIds: string[];
     /** Clear / Approve: the queued automatic uninstalls of the titles it cancelled (#14794). */
     uninstallsCancelled: number;
+    /** Approve: what the answer says beside the list. */
+    facts?: SoftwareApproveFacts;
   };
 
 /**
- * The shared body of Approve, Deny and Clear for one title or many: the
- * executable-rules check, the removal-arming check, the locked write
- * (services/softwareInventoryDefaultLists.ts), one re-link of the list written
- * to, and one audit row per changed title in software_policy_audit and in the
- * audit log.
+ * The shared body of Approve, Deny and Clear for one title or many: for Deny
+ * the executable-rules check and one re-link of the list written to, for Deny
+ * and Clear the removal-arming check, then the locked write
+ * (services/softwareInventoryDefaultLists.ts) and one audit row per changed
+ * title in software_policy_audit and in the audit log.
+ *
+ * A Deny is one unit (#15430): the rule, the link, the assignment and a policy
+ * it creates are stored together or not at all. It runs in a transaction of its
+ * own inside the request's, and whatever ends it is thrown there and turned into
+ * the answer out here. When someone changed what it judged, it is judged once
+ * more from the start, which brings the new question or the new refusal. When
+ * the write itself would have Breeze install a title of the request, it is
+ * judged again with that title as managed: refused, or in bulk skipped.
+ *
+ * An Approve records its answer and does nothing else: no list, link or
+ * assignment is created, so no placement and no removal permission is asked.
  */
 export async function writeInventoryDefaultLists(params: DefaultListWriteParams): Promise<DefaultListWriteOutcome> {
+  if (params.action !== 'deny') return attemptDefaultListWrite(params);
+  let managedByWrite: ManagedTitles = new Map();
+  for (let attempt = 1; ;) {
+    const events: RouteAuditInput[] = [];
+    try {
+      const outcome = await withDbTransaction(async () => {
+        const written = await attemptDefaultListWrite({ ...params, audit: (event) => { events.push(event); } }, managedByWrite);
+        if ('refusal' in written) throw new DenyRefusedError(written.refusal);
+        return written;
+      });
+      for (const event of events) params.audit(event);
+      return outcome;
+    } catch (err) {
+      if (err instanceof DenyRefusedError || err instanceof DenialStoppedError) return { refusal: err.refusal };
+      // Each time at least one more title of the request, so this ends.
+      if (err instanceof DenialManagedByWriteError) {
+        managedByWrite = new Map([...managedByWrite, ...err.managed]);
+        continue;
+      }
+      if (err instanceof DenialStateChangedError) {
+        attempt += 1;
+        managedByWrite = new Map();
+        if (attempt <= DENY_ATTEMPTS) continue;
+        return { refusal: { status: 409, body: { error: SOFTWARE_POLICY_CHANGED_MESSAGE, code: SOFTWARE_POLICY_CHANGED_CODE } } };
+      }
+      const refusal = linkRefusal(err);
+      if (refusal) return { refusal };
+      if (err instanceof DefaultLinkFailedError) {
+        console.error(`[softwareInventory] Failed to link config policy ${DENY_LIST.configName}:`, err.cause);
+        captureException(err.cause);
+        return { refusal: { status: 503, body: { error: DEFAULT_LINK_FAILED_MESSAGE } } };
+      }
+      throw err;
+    }
+  }
+}
+
+const DENY_ATTEMPTS = 2;
+type ManagedTitles = Awaited<ReturnType<typeof managedTitlesInOrg>>;
+
+/** A refusal found after the first lock of a Deny. */
+class DenyRefusedError extends Error {
+  constructor(readonly refusal: InventoryPolicyResult) {
+    super('The Deny was refused');
+    this.name = 'DenyRefusedError';
+  }
+}
+
+async function attemptDefaultListWrite(params: DefaultListWriteParams, managedByWrite: ManagedTitles = new Map()): Promise<DefaultListWriteOutcome> {
   const { orgId, action, actorUserId, audit } = params;
   const actor = params.actor ?? 'user';
-  const names = action === 'clear' ? null : LIST_NAMES[action];
+  const linked = action === 'deny' ? DENY_LIST : null;
+  const denial = params.denial ?? 'deny';
+  const caller: DefaultListCaller = { auth: params.auth, viaAssistant: actor === 'ai' };
+  let comesIntoForce = false;
+  let judged: JudgedDenial | null = null;
+  /** The question, held back until the write has shown which titles it brings under the management of Breeze. */
+  let question = null as DenialStoppedError | null;
 
-  // Asked of every Approve and Deny before anything is read under a lock, so
-  // also of an Approve that turns out to only take titles off the blocklist.
-  if (names) {
-    const relinkRefusal = await inventoryRelinkRefusal(params.auth, orgId, names.mode);
+  // Asked of every Deny before anything is read under a lock.
+  if (linked) {
+    const relinkRefusal = await inventoryRelinkRefusal(params.auth, orgId, linked.mode);
     if (relinkRefusal) return { refusal: relinkRefusal };
   }
+
+  const managed = linked ? new Map([...managedByWrite, ...await managedTitlesInOrg(orgId, params.titles)]) : undefined;
+
+  // Before the write locks a row: what decides a device is not what an Approve writes.
+  const reachBefore = action === 'approve' ? await readReachBeforeApprove(params.auth, orgId) : null;
 
   const change = await db.transaction((tx) => applyDefaultListChange(tx, {
     orgId,
     action,
     titles: params.titles,
     actorUserId,
-    onLocked: names
+    managed,
+    skipTitles: params.batchId !== undefined,
+    onLocked: linked
       ? async (target) => {
+        comesIntoForce = await lockJudgedConfiguration(orgId, target?.id ?? null, denial);
         // Judged again on the locked rows: an edit that put the list's
         // executable rules in force after the first check (above) committed
         // before this lock, or waits on it until the re-link has been written.
-        const lockedRefusal = await inventoryRelinkRefusal(params.auth, orgId, names.mode);
+        const lockedRefusal = await inventoryRelinkRefusal(params.auth, orgId, linked.mode);
         if (lockedRefusal) return { status: 403, body: lockedRefusal.body };
         if (
           params.refuseForeignConfigLink
-          && await defaultConfigPolicyHasForeignLinks(orgId, names.configName, target?.id ?? null)
+          && await defaultConfigPolicyHasForeignLinks(orgId, linked.configName, target?.id ?? null)
         ) {
           return { status: 409, body: { error: FOREIGN_DEFAULT_CONFIG_LINK_ERROR } };
         }
@@ -553,33 +632,46 @@ export async function writeInventoryDefaultLists(params: DefaultListWriteParams)
       }
       return null;
     },
+    beforeWrite: linked
+      ? async (list, titles) => {
+        // The last permission, then the questions.
+        if (comesIntoForce) await assertLinkWillBeAllowed(orgId, linked.configName, caller);
+        try {
+          judged = await judgeDenial({ orgId, action: denial, list, titles, comesIntoForce, confirm: params.confirm });
+        } catch (err) {
+          // Nobody is asked about a title that is refused or skipped after the yes.
+          if (!(err instanceof DenialStoppedError) || !comesIntoForce || !(await denialCanInstall(orgId))) throw err;
+          question = err;
+          judged = { gainedDeviceIds: [], decidedBefore: null };
+        }
+      }
+      : undefined,
   }));
 
   if ('refused' in change) return { refusal: change.refused };
-  const { target, created, overrides, results, changedRows, takenOffOnly } = change.applied;
-  const takenOff = takenOffOnly ? changedRows[0] : undefined;
+  const { target, created, overrides, results, changedRows, blocklist, activeListIds } = change.applied;
 
   // #8959 (owner ruling Q2): Clear ends keep removing with the rule, and the
   // blocklist's automatic uninstalls of the cleared titles that no agent has
   // claimed yet are cancelled, so nothing runs after the person undid the
-  // decision. Approve takes the title off the Default Blocklist the same way
-  // and cancels the same uninstalls: an approved title is never removed by a
-  // command queued before the approval. Nothing is reinstalled.
+  // decision. An Approve cancels them on every list it changed, so also on an
+  // allowlist that removes what it does not name: an approved title is never
+  // removed by a command a policy queued before the approval. A removal that a
+  // person ordered goes on, and the answer counts it. Nothing is reinstalled.
   let uninstallsCancelled = 0;
   if (action === 'clear' || action === 'approve') {
-    for (const row of changedRows) {
-      if (row.mode !== 'blocklist') continue;
-      const titleNames = results
-        .filter((result) => result.outcome === 'succeeded' && (result.changedRows ?? []).includes(row.id))
+    const ended = changedRows.flatMap((row) => {
+      const names = results
+        .filter((result) => result.outcome === 'succeeded' && (result.changedRows ?? []).includes(row.id)
+          && (action === 'approve' || row.mode === 'blocklist' || (result.leftDenied ?? []).includes(row.id)))
         .map((result) => result.title.name);
-      const cancelled = await cancelAutomaticPolicyUninstalls({
-        orgId,
-        policyId: row.id,
-        names: titleNames,
-        reason: action === 'clear'
-          ? 'The application was cleared from the Default Blocklist'
-          : 'The application was approved and taken off the Default Blocklist',
-      });
+      const reason = action === 'clear' ? `The application was cleared from the ${row.name}` : 'The application was approved';
+      return names.length > 0 ? [{ row, policyId: row.id, names, reason }] : [];
+    });
+    // One call for all lists, so their commands and compliance rows are locked in one order.
+    const counts = ended.length > 0 ? await cancelAutomaticUninstallsOfPolicies({ orgId }, ended) : [];
+    for (const [index, { row, names: titleNames }] of ended.entries()) {
+      const cancelled = counts[index]!;
       uninstallsCancelled += cancelled;
       if (cancelled > 0) {
         const details = { softwareNames: titleNames, cancelled, reason: `inventory_${action}`, ...(params.batchId ? { batchId: params.batchId } : {}) };
@@ -598,19 +690,35 @@ export async function writeInventoryDefaultLists(params: DefaultListWriteParams)
     }
   }
 
-  // Ensure the config policy link exists (auto-link a new list so devices
-  // receive it). Once per write, however many titles.
-  const link = names && target ? await relinkDefaultList(params, target.id, names.configName) : null;
+  // The list's link and its assignment, once per write, however many titles.
+  // Where both are there already, they are locked and nothing is written.
+  const answer = judged as JudgedDenial | null;
+  if (linked && target && answer) {
+    if (comesIntoForce) {
+      try {
+        await ensureDefaultConfigPolicyLink(orgId, target.id, linked.configName, actorUserId, caller);
+      } catch (err) {
+        throw linkRefusal(err) ? err : new DefaultLinkFailedError(err);
+      }
+      const denied = results.filter((result) => result.outcome !== 'skipped').map((result) => result.title);
+      // The assignment also brought the other settings of the configuration policy into force.
+      const installed = await managedTitlesInOrg(orgId, denied);
+      if (installed.size > 0) throw new DenialManagedByWriteError(installed);
+      if (question) throw question;
+      await assertWrittenAsJudged(orgId, denial, denied, answer);
+    }
+    if (denial === 'deny') await startWaits(target.id, answer.gainedDeviceIds);
+  }
 
   const batch = params.batchId ? { batchId: params.batchId } : {};
   for (const result of results) {
     if (result.outcome !== 'succeeded') continue;
     const base = { softwareName: result.title.name, vendor: result.title.vendor };
-    if (names && target) {
+    if (action !== 'clear' && target) {
       const details = {
         ...base,
-        mode: names.mode,
-        ...(action === 'approve' ? { permittedOnly: true } : {}),
+        mode: action === 'approve' ? 'allowlist' : DENY_LIST.mode,
+        ...(action === 'approve' && !result.alreadyRequired ? { permittedOnly: true } : {}),
         ...(created ? { created: true } : {}),
         ...(result.code === 'MOVED_FROM_OTHER_LIST' ? { movedFromOtherList: true } : {}),
         ...batch,
@@ -633,7 +741,7 @@ export async function writeInventoryDefaultLists(params: DefaultListWriteParams)
     for (const rowId of result.changedRows ?? []) {
       const row = changedRows.find((r) => r.id === rowId);
       if (!row) continue;
-      const details = { ...base, mode: row.mode, ...(takenOff ? { takenOffBlocklist: true } : {}), ...batch };
+      const details = { ...base, mode: row.mode, ...(action === 'approve' ? { takenOffBlocklist: true } : {}), ...batch };
       await recordSoftwarePolicyAudit({
         orgId, policyId: row.id, action: `inventory_${action}`, actor, actorId: actorUserId, details,
       });
@@ -648,41 +756,47 @@ export async function writeInventoryDefaultLists(params: DefaultListWriteParams)
     }
   }
 
+  const facts = reachBefore
+    ? await readApproveFacts({ auth: params.auth, orgId, reachBefore, activeListIds: activeListIds ?? [], allowlisted: target !== null, results })
+    : undefined;
   return {
-    action, target, ...(takenOff ? { takenOff: { id: takenOff.id, name: takenOff.name } } : {}),
-    created, overrides, results, link, uninstallsCancelled,
+    action, target, ...(blocklist ? { blocklist } : {}),
+    created, overrides, results, gainedDeviceIds: answer?.gainedDeviceIds ?? [], uninstallsCancelled, ...(facts ? { facts } : {}),
   };
 }
 
 /** The row action's answer for Approve / Deny, unchanged by the shared write path. */
-function listWriteAnswer(params: InventoryListWriteParams, outcome: DefaultListWriteOutcome): InventoryPolicyResult {
+function listWriteAnswer(outcome: DefaultListWriteOutcome): InventoryPolicyResult {
   if ('refusal' in outcome) return outcome.refusal;
-  const { link } = outcome;
-  const target = outcome.target ?? outcome.takenOff;
+  const target = outcome.target ?? outcome.blocklist;
   if (!target || outcome.action === 'clear') return { status: 500, body: { error: 'The default list was not written' } };
-  const success = listWriteSuccess(outcome, target.id);
-  if (!link || link.linked) return success;
-  return linkNotWritten(params, success, link, LIST_NAMES[outcome.action].listLabel, target.id);
+  return listWriteSuccess(outcome, target.id);
 }
 
 /**
- * POST /approve — permit the title: Default Allowlist (find or create), off
- * the Default Blocklist. Where the allowlist would apply to no device, a
- * denied title is only taken off the blocklist; any other title is refused.
+ * POST /approve — record that the title may stay: on the active Default
+ * Allowlist, and off every denial of its own on the active default lists. No
+ * list, link or assignment is created and nothing is removed or installed. An
+ * answer that no active list can hold is refused (409).
  */
 export async function approveInventorySoftware(params: InventoryListWriteParams): Promise<InventoryPolicyResult> {
   const outcome = await writeInventoryDefaultLists({
     ...params, action: 'approve', titles: [{ name: params.softwareName, vendor: params.vendor || null }],
   });
-  return listWriteAnswer(params, outcome);
+  return listWriteAnswer(outcome);
 }
 
-/** POST /deny — block the title: Default Blocklist (find or create), off the Default Allowlist. */
-export async function denyInventorySoftware(params: InventoryListWriteParams): Promise<InventoryPolicyResult> {
+/**
+ * POST /deny — block the title: Default Blocklist (find or create), off the
+ * Default Allowlist, and the list in force for the organization, as one unit. It
+ * asks first (409 with a code, softwareInventoryDenial.ts) when that would change
+ * which policy decides a device.
+ */
+export async function denyInventorySoftware(params: InventoryListWriteParams & { confirm?: SoftwareListConfirm }): Promise<InventoryPolicyResult> {
   const outcome = await writeInventoryDefaultLists({
     ...params, action: 'deny', titles: [{ name: params.softwareName, vendor: params.vendor || null }],
   });
-  return listWriteAnswer(params, outcome);
+  return listWriteAnswer(outcome);
 }
 
 /** POST /clear — remove the title from the org's Default Allowlist and Default Blocklist. */

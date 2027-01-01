@@ -1,3 +1,4 @@
+import { readAs } from '@/__tests__/readerSettings';
 import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
@@ -102,5 +103,13 @@ describe.each(ZONES)('Query Builder day buckets keep their calendar date (TZ=%s,
     expect(result.interval).toBe(interval);
     const data = (result.series[0] as { data: Array<{ timestamp: string }> }).data;
     expect(data[0].timestamp).toBe('2026-10-22T07:00:00.000Z');
+  });
+});
+
+describe('formatAxisLabel in the language of the console', () => {
+  readAs();
+
+  it('labels a plain day with that day, west of Greenwich', () => {
+    expect(formatAxisLabel('2026-10-22')).toBe('22. Okt.');
   });
 });

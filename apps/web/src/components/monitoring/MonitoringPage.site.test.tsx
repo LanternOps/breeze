@@ -5,11 +5,16 @@ import MonitoringPage from './MonitoringPage';
 import { fetchWithAuth } from '@/stores/auth';
 import { giveTabsRoom } from '@/testUtils/tabWidths';
 import { orgSwitchKeptHash } from '@/lib/orgSwitch';
+import { answerNetworkAssets, asset, BRANCH, HQ as SITE } from './networkAssetTestServer';
 
 // #14512 — the page follows the site in its hash: resolved before any read,
 // sent to both lists, kept by every tab and by the add dialog.
 vi.mock('@/lib/permissions', () => ({ usePermissions: () => ({ can: () => true }) }));
-vi.mock('@/stores/auth', () => ({ fetchWithAuth: vi.fn() }));
+vi.mock('@/stores/auth', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('@/stores/auth')>()),
+  fetchWithAuth: vi.fn(),
+}));
+vi.mock('@/lib/listPreferences', () => ({ saveListPreferences: vi.fn((_id: string, prefs: unknown) => Promise.resolve(prefs)) }));
 vi.mock('@/lib/navigation', () => ({
   navigateTo: vi.fn(async (href: string) => {
     window.location.hash = href.slice(href.indexOf('#'));
@@ -17,32 +22,26 @@ vi.mock('@/lib/navigation', () => ({
 }));
 const org = vi.hoisted(() => ({
   state: {
-    currentOrgId: 'org-1', allOrgs: false, organizations: [{ id: 'org-1', name: 'Org One' }],
+    currentOrgId: '11111111-1111-4111-8111-111111111111', allOrgs: false, organizations: [{ id: '11111111-1111-4111-8111-111111111111', name: 'Org One' }],
     organizationsLoaded: true, error: null, sites: [], fetchSites: () => {},
   } as Record<string, unknown>,
 }));
 vi.mock('@/stores/orgStore', () => ({
-  useOrgStore: (sel?: (s: unknown) => unknown) => (sel ? sel(org.state) : org.state),
+  useOrgStore: Object.assign((sel?: (s: unknown) => unknown) => (sel ? sel(org.state) : org.state), { subscribe: () => () => undefined }),
 }));
 vi.mock('@/hooks/useOrgScope', () => ({
-  useOrgScope: () => ({ ready: true, status: 'resolved', scope: 'org', orgId: 'org-1', org: null, error: null }),
+  useOrgScope: () => ({ ready: true, status: 'resolved', scope: 'org', orgId: '11111111-1111-4111-8111-111111111111', org: null, error: null }),
 }));
 vi.mock('../monitors/NetworkCheckConversionBanner', () => ({ default: () => null }));
 vi.mock('../snmp/SNMPTemplateList', () => ({ default: () => <div data-testid="templates-tab" /> }));
 vi.mock('../snmp/SNMPTemplateEditor', () => ({ default: () => null }));
 
 const fetchMock = vi.mocked(fetchWithAuth);
-const SITE = 'aaaaaaaa-bbbb-4ccc-8ddd-eeeeeeeeeeee';
 const res = (body: unknown, status = 200) => new Response(JSON.stringify(body), { status });
 
-const asset = (id: string, label: string) => ({
-  id, label, hostname: null, ipAddress: '10.0.0.1', assetType: 'switch', lastSeenAt: null,
-  monitoring: { configured: true, active: true },
-  snmp: { configured: false, deviceId: null, snmpVersion: null, templateId: null, pollingInterval: null, port: null, isActive: false, lastPolled: null, lastStatus: null },
-  network: { configured: true, totalCount: 1, activeCount: 1 },
-});
+const ASSETS = [asset('HQ switch'), asset('Branch switch', {}, { siteId: BRANCH, siteName: 'Branch' })];
 const check = (id: string, name: string) => ({
-  id, orgId: 'org-1', assetId: null, name, monitorType: 'icmp_ping', target: '10.0.0.1', config: {}, pollingInterval: 60,
+  id, orgId: '11111111-1111-4111-8111-111111111111', assetId: null, name, monitorType: 'icmp_ping', target: '10.0.0.1', config: {}, pollingInterval: 60,
   timeout: 5, isActive: true, lastChecked: null, lastStatus: 'online', lastResponseMs: null, lastError: null,
   consecutiveFailures: 0, managedByMonitorId: null, retiredAt: null, createdAt: '', updatedAt: '',
 });
@@ -50,37 +49,38 @@ const check = (id: string, name: string) => ({
 type Answers = { site?: () => Promise<Response>; list?: (url: string) => Promise<Response> };
 function wire({ site, list }: Answers = {}) {
   fetchMock.mockImplementation((url: string) => {
-    if (url.startsWith('/orgs/sites/')) return site ? site() : Promise.resolve(res({ id: SITE, name: 'HQ', orgId: 'org-1' }));
+    if (url.startsWith('/orgs/sites/')) return site ? site() : Promise.resolve(res({ id: SITE, name: 'HQ', orgId: '11111111-1111-4111-8111-111111111111' }));
     if (list) return list(url);
     const atSite = url.includes(`siteId=${SITE}`);
-    if (url.startsWith('/monitoring/assets')) {
-      return Promise.resolve(res({ data: atSite ? [asset('a', 'HQ switch')] : [asset('a', 'HQ switch'), asset('b', 'Branch switch')] }));
-    }
+    const assets = answerNetworkAssets(ASSETS, url);
+    if (assets) return Promise.resolve(res(assets.body, assets.status));
     if (url.startsWith('/monitors')) {
       return Promise.resolve(res({ data: atSite ? [check('a', 'HQ ping')] : [check('a', 'HQ ping'), check('b', 'Branch ping')] }));
     }
     return Promise.resolve(res({}));
   });
 }
-const listReads = () => fetchMock.mock.calls.map(([url]) => url as string).filter((url) => /^\/(monitoring\/assets|monitors)/.test(url));
+const listReads = () => fetchMock.mock.calls.map(([url]) => url as string).filter((url) => /^\/(network\/assets(\?|$)|monitors)/.test(url));
 const open = (hash: string) => {
   window.history.replaceState({}, '', `/monitoring${hash}`);
   return render(<MonitoringPage />);
 };
+/** The address without the order and page size that the shared list writes into it. */
+const withoutListKeys = () => window.location.hash.replace(/&(size|sort)=[^&]*/g, '');
 const press = (name: string) => fireEvent.click(screen.getByRole('button', { name }));
 const tab = (name: string) => fireEvent.click(screen.getByRole('tab', { name }));
 giveTabsRoom();
 
 beforeEach(() => {
   fetchMock.mockReset();
-  org.state = { ...org.state, currentOrgId: 'org-1' };
+  org.state = { ...org.state, currentOrgId: '11111111-1111-4111-8111-111111111111' };
   wire();
 });
 
 describe.each([
-  { hash: '#assets', path: '/monitoring/assets', mine: 'HQ switch', other: 'Branch switch', empty: 'monitoring-assets-site-empty' },
-  { hash: '#results', path: '/monitors', mine: 'HQ ping', other: 'Branch ping', empty: 'network-monitors-site-empty' },
-])('Network page on one site: $hash', ({ hash, path, mine, other, empty }) => {
+  { hash: '#assets', path: '/network/assets', mine: 'HQ switch', other: 'Branch switch', empty: 'monitoring-assets-site-empty', failed: 'network-assets-state-error' },
+  { hash: '#results', path: '/monitors', mine: 'HQ ping', other: 'Branch ping', empty: 'network-monitors-site-empty', failed: 'network-monitors-load-error' },
+])('Network page on one site: $hash', ({ hash, path, mine, other, empty, failed }) => {
   it('reads nothing until the site is resolved, then sends it', async () => {
     let answer!: (r: Response) => void;
     wire({ site: () => new Promise((resolve) => { answer = resolve; }) });
@@ -89,7 +89,7 @@ describe.each([
     expect(listReads()).toEqual([]);
 
     wire();
-    await act(async () => answer(res({ id: SITE, name: 'HQ', orgId: 'org-1' })));
+    await act(async () => answer(res({ id: SITE, name: 'HQ', orgId: '11111111-1111-4111-8111-111111111111' })));
     expect((await screen.findAllByText(mine)).length).toBeGreaterThan(0);
     expect(screen.getByTestId('site-scope-chip')).toHaveTextContent('Site: HQ');
     expect(listReads()).toHaveLength(1);
@@ -128,7 +128,7 @@ describe.each([
     fireEvent.click(screen.getByTestId('site-scope-chip-remove'));
     expect((await screen.findAllByText(other)).length).toBeGreaterThan(0);
     expect(screen.queryByTestId('site-scope-chip')).toBeNull();
-    expect(window.location.hash).toBe(hash);
+    expect(withoutListKeys()).toBe(hash);
     await act(async () => late(res({ data: [] })));
     expect(screen.getAllByText(other).length).toBeGreaterThan(0);
   });
@@ -138,7 +138,7 @@ describe.each([
     await screen.findAllByText(mine);
     wire({ list: () => Promise.resolve(res({}, 500)) });
     fireEvent.click(screen.getByTestId('site-scope-chip-remove'));
-    expect(await screen.findByText(/Failed to fetch/)).toBeInTheDocument();
+    expect(await screen.findByTestId(failed)).toBeInTheDocument();
     expect(screen.queryByText(mine)).toBeNull();
   });
 
@@ -152,7 +152,7 @@ describe.each([
     fireEvent.click(screen.getByTestId('site-scope-chip-remove'));
     await screen.findAllByText(other);
     await act(async () => late(res({}, 500)));
-    expect(screen.queryByText(/Failed to fetch/)).toBeNull();
+    expect(screen.queryByTestId(failed)).toBeNull();
     expect(screen.getAllByText(other).length).toBeGreaterThan(0);
   });
 
@@ -161,17 +161,17 @@ describe.each([
     open(`${hash}&site=${SITE}`);
     const states = await screen.findAllByTestId(empty);
     expect(states[0]).toHaveTextContent(/at this site/);
-    expect(screen.queryByText(/No assets found|No network checks yet/)).toBeNull();
+    expect(screen.queryByText(/No monitored network assets|No network checks yet/)).toBeNull();
     fireEvent.click(states[0]!.querySelector('button')!);
-    await waitFor(() => expect(window.location.hash).toBe(hash));
+    await waitFor(() => expect(withoutListKeys()).toBe(hash));
   });
 
   it('a failed read does not claim the site is empty', async () => {
     wire({ list: () => Promise.resolve(res({}, 500)) });
     open(`${hash}&site=${SITE}`);
-    expect(await screen.findByText(/Failed to fetch/)).toBeInTheDocument();
+    expect(await screen.findByTestId(failed)).toBeInTheDocument();
     expect(screen.queryByTestId(empty)).toBeNull();
-    expect(screen.queryByText(/No assets found|No network checks yet/)).toBeNull();
+    expect(screen.queryByText(/No monitored network assets|No network checks yet/)).toBeNull();
   });
 });
 
@@ -180,14 +180,14 @@ describe('Network page: the site stays in the hash', () => {
     open(`#assets&site=${SITE}`);
     await screen.findAllByText('HQ switch');
     tab('Results');
-    expect(window.location.hash).toBe(`#results&site=${SITE}`);
-    expect(await screen.findByText('HQ ping')).toBeInTheDocument();
+    expect(withoutListKeys()).toBe(`#results&site=${SITE}`);
+    expect(await screen.findAllByText('HQ ping')).not.toHaveLength(0);
     tab('SNMP Templates');
-    expect(window.location.hash).toBe(`#templates&site=${SITE}`);
+    expect(withoutListKeys()).toBe(`#templates&site=${SITE}`);
     expect(screen.getByTestId('templates-tab')).toBeInTheDocument();
     expect(screen.queryByTestId('site-scope-chip')).toBeNull();
     tab('Assets');
-    expect(window.location.hash).toBe(`#assets&site=${SITE}`);
+    expect(withoutListKeys()).toBe(`#assets&site=${SITE}`);
     expect(screen.getByTestId('site-scope-chip')).toBeInTheDocument();
   });
 
@@ -195,25 +195,32 @@ describe('Network page: the site stays in the hash', () => {
     open(`#assets&site=${SITE}`);
     await screen.findAllByText('HQ switch');
     fireEvent.click(screen.getByTestId('monitoring-page-add-network-asset'));
-    expect(window.location.hash).toBe(`#add-network-asset&site=${SITE}`);
+    expect(withoutListKeys()).toBe(`#add-network-asset&site=${SITE}`);
     expect(screen.getByTestId('asset-label')).toBeInTheDocument();
     press('Cancel');
-    expect(window.location.hash).toBe(`#assets&site=${SITE}`);
+    expect(withoutListKeys()).toBe(`#assets&site=${SITE}`);
     expect(screen.queryByTestId('asset-label')).toBeNull();
     expect(screen.getByTestId('site-scope-chip')).toHaveAttribute('data-status', 'resolved');
   });
 
   it('across an organization switch in the header, as on Printers', async () => {
     open(`#results&site=${SITE}`);
-    await screen.findByText('HQ ping');
+    await screen.findAllByText('HQ ping');
     expect(orgSwitchKeptHash()).toBe(`results&site=${SITE}`);
   });
 
   it('a site of another organization than the header shows holds the reads', async () => {
-    org.state = { ...org.state, currentOrgId: 'org-1' };
+    org.state = { ...org.state, currentOrgId: '11111111-1111-4111-8111-111111111111' };
     wire({ site: () => Promise.resolve(res({ id: SITE, name: 'HQ', orgId: 'org-2' })) });
     open(`#assets&site=${SITE}`);
     await waitFor(() => expect(screen.getByTestId('site-scope-chip')).toHaveAttribute('data-status', 'mismatch'));
     expect(listReads()).toEqual([]);
+  });
+
+  it('a site taken away takes the page with it', async () => {
+    open(`#assets&site=${SITE}&page=2`);
+    fireEvent.click(await screen.findByTestId('site-scope-chip-remove'));
+    expect((await screen.findAllByText('Branch switch')).length).toBeGreaterThan(0);
+    expect(withoutListKeys()).toBe('#assets');
   });
 });

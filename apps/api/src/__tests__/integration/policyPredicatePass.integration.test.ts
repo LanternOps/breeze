@@ -13,6 +13,11 @@ import {
 
 const APP_NAME = 'breeze-policy-predicates';
 const LOCK_KEY = 'breeze-policy-predicates-pass';
+// The pass's own limit on each wait for a table lock. A statement queued
+// behind the pass waits for at most two such waits while the table is held.
+const PASS_LOCK_TIMEOUT = '250ms';
+// The queued write's limit: room for a slow machine, far below a hang.
+const QUEUED_WRITE_TIMEOUT_MS = 5_000;
 
 let scratch: ScratchDatabase;
 let listed: string[];
@@ -112,7 +117,11 @@ describe('start-up policy pass', () => {
   it('the scratch database starts with the listed tables in the one-argument form', async () => {
     expect(listed).toEqual(expect.arrayContaining([
       'public.devices', 'public.metric_rollups', 'public.device_custom_field_values', 'public.organizations',
-      'public.device_patches',
+      'public.device_patches', 'public.discovered_assets', 'public.snmp_devices', 'public.network_monitors',
+      'public.discovery_jobs', 'public.discovery_profiles', 'public.sites', 'public.alerts', 'public.tickets',
+      'public.device_vulnerabilities', 'public.device_hardware', 'public.device_network', 'public.device_group_memberships',
+      'public.remote_sessions', 'public.security_status', 'public.script_executions', 'public.device_reliability',
+      'public.user_notifications',
     ]));
     expect(await remainingIn(scratch.owner, listed)).toBeGreaterThan(0);
   });
@@ -127,8 +136,7 @@ describe('start-up policy pass', () => {
     expect(await remainingIn(scratch.owner, listed)).toBe(0);
     const threeArgAfter = (await dependentRelations(scratch.owner, THREE_ARG)).map((r) => r.name);
     expect(threeArgAfter).toEqual([...new Set([...threeArgBefore, ...listed])].sort());
-    expect(threeArgAfter).not.toContain('public.tickets');
-    expect(threeArgAfter).not.toContain('public.alerts');
+    expect(threeArgAfter).not.toContain('public.agent_logs');
     expect(logger.lines).toEqual([expect.stringMatching(/^\[policy-predicates\] summary \{/)]);
   });
 
@@ -192,6 +200,17 @@ describe('start-up policy pass', () => {
     ['organizations', 'reader', 'ACCESS SHARE'],
     // A patch scan's upserts hold this mode until they commit.
     ['device_patches', 'writer', 'ROW EXCLUSIVE'],
+    // So does each poll result.
+    ['snmp_devices', 'writer', 'ROW EXCLUSIVE'],
+    ['sites', 'reader', 'ACCESS SHARE'],
+    // An open transaction that raised an alert or changed a ticket.
+    ['alerts', 'writer', 'ROW EXCLUSIVE'],
+    ['tickets', 'writer', 'ROW EXCLUSIVE'],
+    ['device_vulnerabilities', 'reader', 'ACCESS SHARE'],
+    // An open transaction that stored a script's result or an inventory report.
+    ['script_executions', 'writer', 'ROW EXCLUSIVE'],
+    ['device_hardware', 'writer', 'ROW EXCLUSIVE'],
+    ['remote_sessions', 'reader', 'ACCESS SHARE'],
   ] as const)('%s held by a %s: it is skipped and logged, a later run converts it', async (name, _who, mode) => {
     const table = `public.${name}`;
     await perRowCanary();
@@ -231,14 +250,37 @@ describe('start-up policy pass', () => {
     expect(after).toEqual(Array(4).fill({ state: 'per_statement', last_sqlstate: null, hashed: true }));
   }, 120_000);
 
-  it('a write that queues behind the pass on device_patches completes while the table is still held', async () => {
+  it.each([
+    ['device_patches', 'ROW EXCLUSIVE', 'UPDATE public.device_patches SET status = status WHERE false'],
+    ['snmp_devices', 'ROW EXCLUSIVE', 'UPDATE public.snmp_devices SET poll_seq = poll_seq WHERE false'],
+    ['sites', 'ACCESS SHARE', 'UPDATE public.sites SET name = name WHERE false'],
+    ['alerts', 'ROW EXCLUSIVE', 'UPDATE public.alerts SET title = title WHERE false'],
+    ['tickets', 'ROW EXCLUSIVE', 'UPDATE public.tickets SET subject = subject WHERE false'],
+    ['device_vulnerabilities', 'ROW EXCLUSIVE', 'UPDATE public.device_vulnerabilities SET status = status WHERE false'],
+    ['script_executions', 'ROW EXCLUSIVE', 'UPDATE public.script_executions SET status = status WHERE false'],
+    ['device_hardware', 'ROW EXCLUSIVE', 'UPDATE public.device_hardware SET model = model WHERE false'],
+    ['remote_sessions', 'ACCESS SHARE', 'UPDATE public.remote_sessions SET status = status WHERE false'],
+  ] as const)('a write that queues behind the pass on %s completes while the table is still held', async (name, mode, write) => {
+    // Every limit the procedure sets; the last one puts the caller's back.
+    const [procedure] = await scratch.owner<{ src: string }[]>`
+      SELECT prosrc AS src FROM pg_catalog.pg_proc
+       WHERE oid = 'public.breeze_policy_predicates_converge(regclass[],text,interval,integer)'::regprocedure`;
+    const limits = [...procedure!.src.matchAll(/set_config\('lock_timeout',\s*([^,]+),/g)].map((m) => m[1]);
+    expect(limits.length).toBeGreaterThan(1);
+    expect(limits.pop()).toBe('prev_timeout');
+    expect([...new Set(limits)]).toEqual([`'${PASS_LOCK_TIMEOUT}'`]);
+
     await perRowCanary();
-    const table = 'public.device_patches';
-    const hold = await holdLocks(scratch.url, [table], 'ROW EXCLUSIVE');
-    const writer = postgres(scratch.url, { max: 1, onnotice: () => {} });
+    const table = `public.${name}`;
+    const hold = await holdLocks(scratch.url, [table], mode);
+    const writer = postgres(scratch.url, {
+      max: 1, onnotice: () => {}, connection: { statement_timeout: QUEUED_WRITE_TIMEOUT_MS },
+    });
     let o: PolicyPredicatePassOutcome;
     try {
-      await writer`SELECT 1`;
+      const [limit] = await writer<{ ms: number }[]>`
+        SELECT setting::int AS ms FROM pg_catalog.pg_settings WHERE name = 'statement_timeout'`;
+      expect(limit!.ms).toBe(QUEUED_WRITE_TIMEOUT_MS);
       const pass = run();
       const queued = await waitFor(async () => {
         const [row] = await scratch.owner<{ n: number }[]>`
@@ -247,8 +289,9 @@ describe('start-up policy pass', () => {
         return row!.n > 0;
       }, 30_000);
       expect(queued).toBe(true);
-      // The holder keeps its lock until after both have finished.
-      await writer.unsafe(`UPDATE ${table} SET status = status WHERE false`);
+      // The holder keeps its lock until after both have finished. A write that
+      // waits longer than its limit fails with 57014.
+      await writer.unsafe(write);
       o = await pass;
     } finally {
       await hold.release();
@@ -278,10 +321,10 @@ describe('start-up policy pass', () => {
 
   it('stop() while it waits on held tables: cancels the CALL, keeps committed tables, leaves no backend or lock', async () => {
     await perRowCanary();
-    // audit_logs sorts first and stays free, so it is committed before the
+    // The table that sorts first stays free, so it is committed before the
     // pass reaches the held tables; holding every other table makes a pass
     // that ignored stop() run for many seconds more.
-    const held = listed.filter((t) => t !== 'public.audit_logs');
+    const [first, ...held] = listed;
     const hold = await holdLocks(scratch.url, held);
     let outcome: PolicyPredicatePassOutcome;
     const t0 = Date.now();
@@ -306,7 +349,7 @@ describe('start-up policy pass', () => {
     expect(Date.now() - t0).toBeLessThan(held.length * 500);
     expect(await waitFor(async () => (await backendsNamed(APP_NAME)).length === 0, 5_000)).toBe(true);
     expect(await advisoryLockFree()).toBe(true);
-    expect(await remainingIn(scratch.owner, ['public.audit_logs'])).toBe(0);
+    expect(await remainingIn(scratch.owner, [first!])).toBe(0);
     expect(await remainingIn(scratch.owner, ['public.devices'])).toBeGreaterThan(0);
     expect(await run()).toMatchObject({ status: 'completed', remainingTables: 0 });
   }, 120_000);

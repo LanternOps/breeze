@@ -3,6 +3,7 @@ import { render, screen, within } from '@testing-library/react';
 import deDevices from '@/locales/de-DE/devices.json';
 import dePolicies from '@/locales/de-DE/policies.json';
 import DeviceEffectiveConfigTab from './DeviceEffectiveConfigTab';
+import { tableScreen } from '../history/tableScreen.testUtils';
 
 const DE_CARD = deDevices.deviceEffectiveConfigTab.containment;
 const DE_TAB = dePolicies.configurationPolicies.featureTabs.containmentTab;
@@ -11,7 +12,9 @@ const m =vi.hoisted(() => ({ body: {} as unknown }));
 // The tab reads JWT scope to decide which policy names link (#12306); these
 // cases do not exercise links, so the scope stays unresolved.
 vi.mock('../../lib/authScope', () => ({ useJwtClaims: () => ({ status: 'unresolved' as const }) }));
-vi.mock('../../stores/auth', () => ({
+vi.mock('../../stores/auth', async (importOriginal) => ({
+  ...await importOriginal<typeof import('../../stores/auth')>(),
+ 
   fetchWithAuth: vi.fn(async () => ({ ok: true, status: 200, statusText: 'OK', json: async () => m.body })),
 }));
 
@@ -115,7 +118,7 @@ describe('DeviceEffectiveConfigTab containment card (#11101)', () => {
     respondWith(STORED);
     render(<DeviceEffectiveConfigTab deviceId="dev-1" />);
     await screen.findByTestId('effective-config-containment-card');
-    expect(screen.getByTestId('chain-feature-contributed')).toHaveTextContent('Containment');
+    expect(tableScreen.getByTestId('chain-feature-contributed')).toHaveTextContent('Containment');
   });
 
   it('renders translated copy in a non-English locale (no raw keys, no English leftovers)', async () => {

@@ -13,7 +13,8 @@
     "expired": "Süresi doldu"
   },
   "operatorTaskDetail": {
-    "loading": "Görev yükleniyor...",
+    "object": "yapay zekâ görevi",
+    "back": "Yapay zekâ görevlerine dön",
     "agent": "{{name}} tarafından işleniyor",
     "requestedBy": "Talep eden",
     "wispFor": "{{name}} için Wisp",
@@ -35,6 +36,7 @@
       "label": "Durum"
     },
     "phase": {
+      "label": "Aşama",
       "investigate": "İncele",
       "plan": "Planla",
       "execute": "Yürüt",
@@ -107,7 +109,6 @@
       "numbered": "{{number}}. çalıştırma"
     },
     "notFound": {
-      "title": "Görev bulunamadı",
       "description": "Bu görev mevcut değil veya erişiminiz yok."
     },
     "errors": {
@@ -173,6 +174,9 @@
     "empty": "Henüz yapay zekâ görevi yok.",
     "emptyHint": "Kitaplıktan, bir talepten, bir kişiden veya bir uyarıdan başlattığınız görevler burada görünür.",
     "allStates": "Tüm durumlar",
+    "waitingAny": "Bekleyen veya beklemeyen",
+    "waitingPerson": "Bir kişi bekleniyor",
+    "search": "Görevleri amaca veya hedefe göre ara",
     "loadMore": "Daha fazla yükle",
     "loadMoreFailed": "Daha fazla görev yüklenemedi.",
     "refreshFailed": "Görevler güncellenemedi. Liste, {{time}} itibarıyla durumlarını gösteriyor."
@@ -407,7 +411,6 @@
     }
   },
   "taskPanels": {
-    "tabsLabel": "Görev görünümleri",
     "tabs": {
       "steps": "Adımlar",
       "plan": "Uygulama planı",

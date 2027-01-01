@@ -177,6 +177,13 @@ export const alerts = pgTable('alerts', {
   // #5290 — a recurrence-escalation alert. NEVER auto-resolved, never
   // auto-suppressed by an AI verdict, always its own correlation root.
   requiresHuman: boolean('requires_human').notNull().default(false),
+  // When the first notices of this alert were prepared; escalation steps count
+  // from here. Null for every alert from before the column existed.
+  notifiedAt: timestamp('notified_at', { withTimezone: true }),
+  // When the regular pass checks that the notices went out (services/alertNotices).
+  // Every INSERT of an alert that is announced sets it: `noticesDueAfterInsert()`.
+  // Null: nothing to follow up.
+  noticesDueAt: timestamp('notices_due_at', { withTimezone: true }),
   createdAt: timestamp('created_at').defaultNow().notNull(),
   // Partner API alerts feed change marker (2026-10-30-130000): stamped with
   // pg_current_xact_id() by a BEFORE INSERT OR UPDATE trigger on every write.
@@ -191,6 +198,9 @@ export const alerts = pgTable('alerts', {
     .where(sql`status = 'active' AND severity = 'critical'`),
   // Backs the device list's Critical filter, which also counts acknowledged
   // alerts (services/deviceListQuery/listFields.ts; built CONCURRENTLY).
+  noticesDueIdx: index('alerts_notices_due_idx')
+    .on(table.noticesDueAt)
+    .where(sql`notices_due_at IS NOT NULL`),
   openCriticalIdx: index('idx_alerts_open_critical')
     .on(table.deviceId)
     .where(sql`status IN ('active', 'acknowledged') AND severity = 'critical'`),
@@ -420,8 +430,14 @@ export const alertNotifications = pgTable('alert_notifications', {
   status: varchar('status', { length: 20 }).notNull().default('pending'),
   sentAt: timestamp('sent_at'),
   errorMessage: text('error_message'),
-  createdAt: timestamp('created_at').defaultNow().notNull()
+  createdAt: timestamp('created_at').defaultNow().notNull(),
+  // When the regular pass queues this send again (services/alertNotices). Null:
+  // the send is settled, or was never followed up (rows from before the column).
+  dueAt: timestamp('due_at', { withTimezone: true })
 }, (table) => ({
   sendIdentityUniq: uniqueIndex('alert_notifications_send_identity_uq')
-    .on(table.alertId, table.channelId, table.escalationStep)
+    .on(table.alertId, table.channelId, table.escalationStep),
+  dueIdx: index('alert_notifications_due_idx')
+    .on(table.dueAt)
+    .where(sql`due_at IS NOT NULL`)
 }));

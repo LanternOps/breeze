@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { BULK_ID_LIMIT } from '@breeze/shared';
 import { fetchWithAuth } from '../../stores/auth';
@@ -7,36 +7,35 @@ import { ListFetchError } from '../../lib/fetchAllSites';
 import { navigateTo } from '@/lib/navigation';
 import '@/lib/i18n';
 import { runAction, handleActionError } from '../../lib/runAction';
-import { useHashState } from '@/lib/useHashState';
 import {
   listContracts,
   listContractCurrencyMismatches,
-  CONTRACT_STATUS_ROLES,
   type ContractStatus,
   type ContractSummary,
   type ContractCurrencyMismatchReport,
 } from '../../lib/api/contracts';
-import { formatMoney, formatDate, amountsByCode, formatByCurrency } from '../billing/invoiceTypes';
-import { StatusPill } from '../billing/shared/StatusPill';
+import { amountsByCode, formatByCurrency } from '../billing/invoiceTypes';
 import { StatCard } from '../billing/shared/StatCard';
 import { type BillingTotalsBase, type CurrencyAmount, useBillingTotals } from '../billing/shared/useBillingTotals';
 import { TotalsUnavailableCard } from '../billing/shared/TotalsUnavailableCard';
 import { StateRegion } from '../shared/states/StateRegion';
-import { ListShownFooter } from '../billing/shared/ListShownFooter';
-import { SEARCH_MAX_LENGTH, useDebouncedSearch, usePagedBillingList } from '../billing/shared/usePagedBillingList';
-import { type ListSort, useRecordListAddress } from '../billing/shared/useRecordListAddress';
+import { SEARCH_MAX_LENGTH } from '../billing/shared/usePagedBillingList';
+import { type CursorRequest, type PagedQuery, useCursorPages } from '../billing/shared/useCursorPages';
+import { AskedRecords } from '../billing/shared/AskedRecords';
+import { useAskedRows } from '../billing/shared/useAskedRows';
+import { useBillingListFilter } from '../billing/shared/useBillingListFilter';
+import { legacyStatus, oneStatusOnly, statusChips, statusOf } from '../billing/shared/statusFilter';
+import { CONTRACT_COLUMNS, CONTRACT_SORTS, CONTRACT_STATUSES, contractColumns, contractFilterFields, contractStatusLabel } from './contractColumns';
+import { FilterBar } from '../shared/filter/FilterBar';
+import { ObjectList, type ListQueryState, type ObjectAction } from '../shared/list';
+import { EmptyState } from '../shared/states';
+import { useListScope } from '../billing/shared/useListScope';
 import { ApproximateMoneyLine } from '../billing/shared/ApproximateMoneyLine';
-import { SortableTh } from '../billing/shared/SortableTh';
-import { TableSkeleton } from '../billing/shared/TableSkeleton';
-import { ROW_LINK_CLASS, writeHashFilters } from '../billing/shared/listChrome';
 import { usePermissions } from '../../lib/permissions';
 import { showToast } from '../shared/Toast';
 import { useLegacyOrgIdHashNotice } from '@/hooks/useLegacyOrgIdHashNotice';
-import { useBulkSelection } from '../billing/bulk/useBulkSelection';
-import { BulkActionBar } from '../billing/bulk/BulkActionBar';
 import { ConfirmDialog } from '../shared/ConfirmDialog';
 import AccessDenied from '../shared/AccessDenied';
-import { EntityLink } from '../shared/EntityLink';
 import { PageHeader } from '../shared/PageHeader';
 import { ActionMenu } from '../shared/ActionMenu';
 import { useStableT } from '@/lib/i18n/useStableT';
@@ -53,49 +52,27 @@ interface Organization {
   name: string;
 }
 
-const STATUS_OPTIONS: { value: '' | ContractStatus; label: string }[] = [
-  { value: '', label: 'contracts.contractsList.filters.allStatuses' },
-  { value: 'draft', label: 'contracts.shared.status.draft' },
-  { value: 'active', label: 'contracts.shared.status.active' },
-  { value: 'paused', label: 'contracts.shared.status.paused' },
-  { value: 'cancelled', label: 'contracts.shared.status.cancelled' },
-  { value: 'expired', label: 'contracts.shared.status.expired' },
-];
+const QUICK_STATUSES: readonly ContractStatus[] = ['draft', 'active', 'paused'];
 
-// ---- hash filter state (key=value&key=value) ----------------------------
-// `orgId` exists solely for the lockedOrgId embed (an org detail page pinning
-// its own contracts). The free-standing org filter is gone: the header
-// switcher owns org scoping (fetchWithAuth injects the selected org), so the
-// hash never reads or writes orgId — a deep-linked orgId would suppress that
-// injection and silently disagree with the header.
-interface Filters {
-  orgId: string;
-  status: '' | ContractStatus;
+/**
+ * What GET /contracts is asked for, apart from the page. Every choice runs on
+ * the server, over every contract. Only the locked organization is named: the
+ * header's switcher owns every other scope (fetchWithAuth adds it).
+ */
+interface ContractQuery { orgId?: string; status?: ContractStatus; search?: string; sort?: 'name' | 'org' | 'status' | 'estimate' | 'start'; dir?: 'asc' | 'desc' }
+const readContracts = (request: CursorRequest<ContractQuery>) => listContracts(request);
+
+const NONE: readonly string[] = [];
+const getRowId = (contract: ContractSummary) => contract.id;
+const sortAllowed = (key: string) => CONTRACT_SORTS.includes(key);
+const filterPart = (part: string) => (part === 'search' ? 'contracts-search' : undefined);
+
+/** Tells the page which contracts are ticked: what Delete says depends on how many of them are drafts. */
+function TickedRows({ ids, onChange }: { ids: readonly string[]; onChange(ids: readonly string[]): void }) {
+  const key = ids.join();
+  useEffect(() => { onChange(key ? key.split(',') : []); }, [key, onChange]);
+  return null;
 }
-const EMPTY_FILTERS: Filters = { orgId: '', status: '' };
-
-// Pure: takes the raw hash (leading `#` already stripped by useHashState, #2421).
-function readFilters(hash: string): Filters {
-  const params = new URLSearchParams(hash);
-  const status = params.get('status') ?? '';
-  return {
-    orgId: '',
-    status: (STATUS_OPTIONS.some((o) => o.value === status) ? status : '') as Filters['status'],
-  };
-}
-
-function writeFilters(f: Filters): void {
-  const params = new URLSearchParams();
-  if (f.status) params.set('status', f.status);
-  // Shared writer: clearing strips the fragment via replaceState so no bare '#'
-  // is left dangling (quotes/invoices carried this fix; contracts now shares it).
-  writeHashFilters(params);
-}
-
-// ---- sort (server-side) ----------------------------------------------------
-const SORT_KEYS = ['name', 'org', 'status', 'estimate', 'start'] as const;
-type SortKey = (typeof SORT_KEYS)[number];
-
 
 const UNAUTHORIZED = () => void navigateTo('/login', { replace: true });
 
@@ -111,48 +88,44 @@ export function ContractsList({ lockedOrgId }: Props = {}) {
   const { t } = useTranslation('billing');
   const stableT = useStableT(t); // #3632: effect-safe translator; JSX keeps `t`
   const { can } = usePermissions();
-  const bulk = useBulkSelection();
   const [orgs, setOrgs] = useState<Organization[]>([]);
-  // SSR-safe hash adoption + hashchange subscription live in the hook (#2421).
-  // When locked to an org (embedded in a hash-routed tab) this reads
-  // nothing: useRecordListAddress below keeps the filters under their own names.
-  // An empty hash parses to undefined (not a fresh EMPTY_FILTERS object) so the
-  // no-deep-link case keeps the default reference and never refetches.
-  const [ownFilters, setOwnFilters] = useHashState<Filters>(
-    EMPTY_FILTERS,
-    (h) => (lockedOrgId || !h ? undefined : readFilters(h)),
-  );
   // Surface (and strip) a leftover `#orgId=` from a pre-header-scoping bookmark
   // — but NOT in the locked embed, where `#orgId=` is the host's own pin.
   useLegacyOrgIdHashNotice(t('common:layout.org.legacyFilterNotice'), !lockedOrgId);
-  const [ownSearch, setOwnSearch] = useState('');
-  const [ownSort, setOwnSort] = useState<ListSort<SortKey> | null>(null);
-  // Inside an organization's record these are in the address too, under their own names.
-  const kept = useRecordListAddress('contracts', SORT_KEYS);
-  const setKeptFilters = kept.setFilters;
-  const filters = useMemo(
-    () => (lockedOrgId ? { ...readFilters(kept.filters), orgId: lockedOrgId } : ownFilters),
-    [lockedOrgId, kept.filters, ownFilters],
-  );
-  const [search, setSearch] = lockedOrgId ? [kept.search, kept.setSearch] : [ownSearch, setOwnSearch];
-  const [sort, setSort] = lockedOrgId ? [kept.sort, kept.setSort] : [ownSort, setOwnSort];
-  const searchQuery = useDebouncedSearch(search);
-  // Filters, search and sort all run on the server, over every contract.
-  const request = useCallback((page: { cursor?: string; includeTotal?: boolean }) => listContracts({
-    orgId: filters.orgId || undefined, status: filters.status || undefined,
-    search: searchQuery, sort: sort?.key, dir: sort?.dir, ...page,
-  }), [filters.orgId, filters.status, searchQuery, sort]);
-  const list = usePagedBillingList<ContractSummary>({
-    request, loadError: t('contracts.contractsList.errors.loadContracts'), onUnauthorized: UNAUTHORIZED, onReplaced: bulk.clear,
-  });
-  // A 403 is a permission denial, not a load failure: it renders the
-  // access-denied state rather than the retryable error.
-  const { rows, loading, error, forbidden, reload } = list;
-  const { totals, failed: totalsFailed, loading: totalsLoading, reload: reloadTotals } = useBillingTotals<ContractTotals>('contracts', filters.orgId || undefined);
+  const scope = useListScope(lockedOrgId);
+
+  const hashPrefix = lockedOrgId ? 'contracts' : undefined;
+  const legacyKeys = useMemo(() => ({ [hashPrefix ? `${hashPrefix}.status` : 'status']: legacyStatus(CONTRACT_STATUSES) }), [hashPrefix]);
+  const supports = useMemo(() => oneStatusOnly(CONTRACT_STATUSES, t('billingUi.listFilter.oneStatus')), [t]);
+  const filterState = useBillingListFilter({ hashPrefix, legacyKeys, supports });
+
+  const pages = useCursorPages<ContractSummary, ContractQuery>(readContracts, scope);
+  const toServerQuery = useCallback(({ filter, search, sort, page, pageSize }: ListQueryState): PagedQuery<ContractQuery> => ({
+    params: {
+      orgId: lockedOrgId,
+      status: statusOf(filter) as ContractStatus | undefined,
+      search: search.trim().slice(0, SEARCH_MAX_LENGTH) || undefined,
+      sort: sort?.key as ContractQuery['sort'],
+      dir: sort?.dir,
+    },
+    page,
+    pageSize,
+  }), [lockedOrgId]);
+
+  // A 403 is a permission denial, not a load failure: the page then shows only that.
+  const [forbidden, setForbidden] = useState(false);
+  const { totals, failed: totalsFailed, loading: totalsLoading, reload: reloadTotals } = useBillingTotals<ContractTotals>('contracts', lockedOrgId, scope);
+  const [refreshToken, setRefreshToken] = useState(0);
   // After a change: the rows and the totals above them.
-  const refresh = useCallback(() => { reload(); reloadTotals(); }, [reload, reloadTotals]);
-  const [cancelOpen, setCancelOpen] = useState(false);
-  const [deleteOpen, setDeleteOpen] = useState(false);
+  const refresh = useCallback(() => {
+    pages.forget();
+    setRefreshToken((n) => n + 1);
+    reloadTotals();
+  }, [pages, reloadTotals]);
+
+  const { asked, ask, close, settled, untick } = useAskedRows<'cancel' | 'delete', ContractSummary>(scope, pages.rowsOf);
+  const [ticked, setTicked] = useState<readonly string[]>([]);
+  const bulkRunning = useRef(false);
   const [bulkBusy, setBulkBusy] = useState(false);
 
   const orgName = useCallback(
@@ -171,53 +144,21 @@ export function ContractsList({ lockedOrgId }: Props = {}) {
 
   useEffect(() => { void loadOrgs(); }, [loadOrgs]);
 
-  // Clear bulk selection when the filters or the search change (and when other rows
-  // land: onReplaced above), so rows no longer on screen are never acted on.
-  useEffect(() => {
-    bulk.clear();
-  }, [filters.orgId, filters.status, search, bulk.clear]);
-
-  const applyFilter = useCallback((patch: Partial<Filters>) => {
-    if (lockedOrgId) return setKeptFilters({ ...filters, ...patch });
-    setOwnFilters((prev) => {
-      const next = { ...prev, ...patch };
-      writeFilters(next);
-      return next;
-    });
-  }, [lockedOrgId, filters, setKeptFilters, setOwnFilters]);
-
   const newContractHref = lockedOrgId ? `/contracts/new#orgId=${lockedOrgId}` : '/contracts/new';
-
-  // A fresh column sorts ASCending first (A→Z / oldest / smallest), then toggles.
-  // This is intentionally the opposite of the quotes/invoices lists (which open
-  // DESC-first): those lead with money/recency where "biggest/newest first" is
-  // the useful default, whereas contracts lead with a name column where A→Z reads
-  // more naturally.
-  const toggleSort = (key: SortKey) =>
-    setSort(sort?.key === key ? { key, dir: sort.dir === 'asc' ? 'desc' : 'asc' } : { key, dir: 'asc' });
 
   // Only DRAFT contracts can be bulk-deleted, so the action is offered only when
   // the selection actually contains one — otherwise it's a confusing no-op.
-  const selectedDraftCount = useMemo(
-    () => rows.filter((c) => c.status === 'draft' && bulk.selectedIds.has(c.id)).length,
-    [rows, bulk.selectedIds],
-  );
-
-  // Distinguishes a filtered-empty result (offer "clear filters") from a genuine
-  // first-run empty state (offer "create your first contract").
-  const hasActiveFilters = Boolean(search.trim()) || Boolean(filters.status);
+  const draftsIn = (rows: readonly ContractSummary[]) => rows.filter((c) => c.status === 'draft').length;
+  const tickedDrafts = draftsIn(pages.rowsOf(ticked));
+  const askedDrafts = draftsIn(asked?.rows ?? []);
 
   // ---- monthly recurring: the server's totals of the whole book -----------
   const monthlyRecurring = useMemo(() => amountsByCode(totals?.monthlyRecurring), [totals]);
 
   const runBulkContracts = useCallback(
-    async (path: string, verb: string) => {
-      const ids = Array.from(bulk.selectedIds);
-      if (ids.length === 0) return;
-      if (ids.length > BULK_ID_LIMIT) {
-        showToast({ type: 'warning', message: t('contracts.contractsList.toast.bulkLimit', { limit: BULK_ID_LIMIT }) });
-        return;
-      }
+    async (path: string, verb: string, ids: string[]) => {
+      if (ids.length === 0 || bulkRunning.current) return;
+      bulkRunning.current = true;
       setBulkBusy(true);
       try {
         const result = await runAction<{ data: { succeeded: number; skipped: number; failed: number; skippedReasons?: Record<string, number> } }>({
@@ -239,15 +180,16 @@ export function ContractsList({ lockedOrgId }: Props = {}) {
               }
             : { type: 'success', message: t('contracts.contractsList.toast.bulkSuccess', { succeeded, verb }) }
         );
-        bulk.clear();
+        untick(ids);
         refresh();
       } catch (err) {
         handleActionError(err, t('contracts.contractsList.toast.bulkFailed', { verb }));
       } finally {
+        bulkRunning.current = false;
         setBulkBusy(false);
       }
     },
-    [bulk, refresh, t],
+    [untick, refresh, t],
   );
 
   // Spec §6: the currency-mismatch report stops being a tab and becomes a banner
@@ -278,13 +220,33 @@ export function ContractsList({ lockedOrgId }: Props = {}) {
     return () => { cancelled = true; };
   }, [lockedOrgId]);
 
-  if (forbidden) {
-    return (
-      <div className="space-y-6" data-testid="contracts-page">
-        <AccessDenied message={t('contracts.contractsList.accessDenied')} />
-      </div>
-    );
-  }
+  const columns = useMemo(() => contractColumns(t, orgName, !lockedOrgId), [t, orgName, lockedOrgId]);
+  const fields = useMemo(() => contractFilterFields(t), [t]);
+  const quickFilters = useMemo(() => statusChips(QUICK_STATUSES, (status) => contractStatusLabel(t, status)), [t]);
+
+  // Every ticked contract is sent: the server decides which ones it can act on, and the answer counts the others.
+  const bulkAction = (kind: 'cancel' | 'delete', label: string): ObjectAction<ContractSummary, PagedQuery<ContractQuery>> => ({
+    id: kind,
+    label,
+    appliesTo: () => true,
+    maxTargets: BULK_ID_LIMIT,
+    overCapReason: t('contracts.contractsList.toast.bulkLimit', { limit: BULK_ID_LIMIT }),
+    blockedReason: bulkBusy ? t('invoicesPage.dialog.working') : undefined,
+    confirm: 'destructive',
+    surfaces: ['bulk'],
+    run: async (targets) => { if (targets.mode === 'ids') ask(kind, targets.ids); },
+  });
+  const actions = [
+    ...(can('contracts', 'manage') ? [bulkAction('cancel', t('contracts.contractsList.cancelConfirm.confirm'))] : []),
+    ...(can('contracts', 'write') && tickedDrafts > 0 ? [bulkAction('delete', t('contracts.contractsList.bulk.deleteDrafts', { count: tickedDrafts }))] : []),
+  ];
+  // What the open question is about: each contract by its name and customer, with its state.
+  const askedRecords = asked && (
+    <AskedRecords
+      testId="contracts-bulk-review"
+      records={asked.rows.map((contract) => ({ id: contract.id, name: contract.name, org: orgName(contract.orgId), detail: contractStatusLabel(t, contract.status) }))}
+    />
+  );
 
   const headerActions = (
     <>
@@ -315,7 +277,7 @@ export function ContractsList({ lockedOrgId }: Props = {}) {
 
   return (
     <div className="space-y-6" data-testid="contracts-page">
-      {lockedOrgId ? (
+      {!forbidden && (lockedOrgId ? (
         <div className="flex flex-wrap items-center justify-between gap-3">
           <div>
             <h2 className="text-lg font-semibold">{t('contracts.contractsList.title')}</h2>
@@ -325,9 +287,9 @@ export function ContractsList({ lockedOrgId }: Props = {}) {
         </div>
       ) : (
         <PageHeader title={t('contracts.contractsList.title')} description={t('contracts.contractsList.description')} actions={headerActions} headingTestId="contracts-heading" />
-      )}
+      ))}
 
-      {mismatches && (
+      {!forbidden && mismatches && (
         <div className="flex items-center justify-between gap-3 rounded-md border border-amber-500/40 bg-amber-500/10 px-3 py-2 text-sm"
              data-testid="contracts-currency-mismatch-banner">
           <span>
@@ -344,33 +306,8 @@ export function ContractsList({ lockedOrgId }: Props = {}) {
         </div>
       )}
 
-      {/* Filters */}
-      <div className="flex flex-wrap items-end gap-3" data-testid="contracts-filters">
-        <input
-          value={search}
-          onChange={(e) => setSearch(e.target.value)}
-          placeholder={t('contracts.contractsList.filters.searchPlaceholder')}
-          aria-label={t('contracts.contractsList.filters.searchAria')}
-          maxLength={SEARCH_MAX_LENGTH}
-          data-testid="contracts-search"
-          className="h-10 min-w-[12rem] flex-1 rounded-md border bg-background px-3 text-sm focus:outline-hidden focus:ring-2 focus:ring-ring"
-        />
-        <label className="flex flex-col gap-1 text-xs text-muted-foreground">
-          {t('common:labels.status')}
-          <select
-            value={filters.status}
-            onChange={(e) => applyFilter({ status: e.target.value as Filters['status'] })}
-            data-testid="contracts-filter-status"
-            className="h-10 rounded-md border bg-background px-3 text-sm focus:outline-hidden focus:ring-2 focus:ring-ring"
-          >
-            {STATUS_OPTIONS.map((s) => (
-              <option key={s.value} value={s.value}>{t(/* i18n-dynamic */ s.label)}</option>
-            ))}
-          </select>
-        </label>
-      </div>
-
       {/* Estimated monthly recurring */}
+      {!forbidden && (
       <StateRegion label={t('contracts.contractsList.stats.estimatedMonthlyRecurring')} className="empty:hidden">
       {totals !== null && totals.totalCount > 0 && (
         <StatCard
@@ -395,198 +332,91 @@ export function ContractsList({ lockedOrgId }: Props = {}) {
         <TotalsUnavailableCard label={t('contracts.contractsList.stats.estimatedMonthlyRecurring')} loading={totalsLoading} onRetry={reloadTotals} testIdPrefix="contracts" />
       )}
       </StateRegion>
+      )}
 
-      {/* Table */}
-      <div className="rounded-lg border bg-card shadow-xs">
-        {loading && rows.length === 0 ? (
-          <TableSkeleton cols={lockedOrgId ? 6 : 7} />
-        ) : error ? (
-          <div className="p-6 text-center text-sm text-destructive" data-testid="contracts-error">
-            {error}
-            <div>
-              <button
-                type="button"
-                onClick={reload}
-                className="mt-3 rounded-md border px-3 py-1.5 text-xs font-medium hover:bg-muted"
-              >
-                {t('contracts.contractsList.actions.tryAgain')}
-              </button>
-            </div>
-          </div>
-        ) : rows.length === 0 ? (
-          hasActiveFilters ? (
-            <div className="px-4 py-12 text-center" data-testid="contracts-empty">
-              <p className="text-sm text-muted-foreground">{t('contracts.contractsList.empty.noMatches')}</p>
-              <button
-                type="button"
-                onClick={() => { setSearch(''); applyFilter({ status: '' }); }}
-                data-testid="contracts-clear-filters"
-                className="mt-3 rounded-md border px-3 py-1.5 text-xs font-medium hover:bg-muted"
-              >
-                {t('contracts.contractsList.actions.clearFilters')}
-              </button>
-            </div>
-          ) : (
-            <div className="px-6 py-14 text-center" data-testid="contracts-empty">
-              <h3 className="text-sm font-semibold">{t('contracts.contractsList.empty.title')}</h3>
-              <p className="mx-auto mt-1 max-w-sm text-sm text-muted-foreground">
-                {t('contracts.contractsList.empty.description')}
-              </p>
-              {can('contracts', 'write') && (
+      <ObjectList<ContractSummary, PagedQuery<ContractQuery>>
+        listId="billing.contracts"
+        hashPrefix={hashPrefix}
+        label={t('contracts.contractsList.title')}
+        object={t('billingUi.listObject.contracts')}
+        columns={columns}
+        defaultColumns={CONTRACT_COLUMNS}
+        source={{ kind: 'server', toServerQuery, load: pages.load, supports }}
+        sourceKey={lockedOrgId}
+        filterState={filterState}
+        refreshToken={refreshToken}
+        settledRows={settled}
+        sortAllowed={sortAllowed}
+        getRowId={getRowId}
+        getRowLabel={(contract) => contract.name}
+        openRowOnEnter
+        allMatching={false}
+        actions={actions}
+        bulkBarInList={!!lockedOrgId}
+        onForbiddenChange={setForbidden}
+        toolbar={(api) => (
+          <>
+            <TickedRows ids={api.selection.mode === 'ids' ? api.selection.rowIds : NONE} onChange={setTicked} />
+            <FilterBar
+              state={api}
+              fields={fields}
+              quickFilters={quickFilters}
+              supports={supports}
+              advanced={false}
+              search={{ scope: t('contracts.contractsList.filters.searchPlaceholder'), wait: false, maxLength: SEARCH_MAX_LENGTH }}
+              testId="contracts-filter"
+              testIds={filterPart}
+            />
+          </>
+        )}
+        states={{
+          forbidden: <AccessDenied message={t('contracts.contractsList.accessDenied')} />,
+          empty: (
+            <EmptyState
+              title={t('contracts.contractsList.empty.title')}
+              description={t('contracts.contractsList.empty.description')}
+              testId="contracts-empty"
+              action={can('contracts', 'write') ? (
                 <a
                   href={newContractHref}
                   data-testid="contracts-empty-cta"
-                  className="mt-4 inline-flex h-9 items-center justify-center rounded-md bg-primary px-4 text-sm font-medium text-primary-foreground transition hover:opacity-90"
+                  className="inline-flex h-9 items-center justify-center rounded-md bg-primary px-4 text-sm font-medium text-primary-foreground transition hover:opacity-90"
                 >
                   {t('contracts.contractsList.empty.createFirst')}
                 </a>
-              )}
-            </div>
-          )
-        ) : (
-          // The rows stay while a new sort or filter is read: the header that was clicked keeps the focus.
-          <div className={`relative ${loading ? 'opacity-60' : ''}`} aria-busy={loading}>
-            {/* BulkActionBar is an in-flow `sticky bottom-0` element (last child),
-                so it reserves its own layout space and never occludes the last
-                row — no bottom-padding hack is needed here. */}
-            <div className="overflow-x-auto">
-              <table className="w-full text-sm" data-testid="contracts-list">
-                <thead>
-                  <tr className="border-b text-left text-xs uppercase tracking-wide text-muted-foreground">
-                    <th className="w-8 px-3 py-3">
-                      <input
-                        type="checkbox"
-                        aria-label={t('contracts.contractsList.table.selectAllAria')}
-                        data-testid="contracts-select-all"
-                        checked={rows.length > 0 && rows.every((r) => bulk.has(r.id))}
-                        onChange={(e) => (e.target.checked ? bulk.selectAll(rows.map((r) => r.id)) : bulk.clear())}
-                      />
-                    </th>
-                    <SortableTh label={t('common:labels.name')} sortKey="name" activeSort={sort?.key} direction={sort?.dir ?? 'asc'} onSort={toggleSort} testId="contracts-sort-name" />
-                    {!lockedOrgId && (
-                      <SortableTh label={t('common:labels.organization')} sortKey="org" activeSort={sort?.key} direction={sort?.dir ?? 'asc'} onSort={toggleSort} testId="contracts-sort-org" />
-                    )}
-                    <SortableTh label={t('common:labels.status')} sortKey="status" activeSort={sort?.key} direction={sort?.dir ?? 'asc'} onSort={toggleSort} testId="contracts-sort-status" />
-                    <SortableTh label={t('contracts.contractsList.table.startDate')} sortKey="start" activeSort={sort?.key} direction={sort?.dir ?? 'asc'} onSort={toggleSort} testId="contracts-sort-start" />
-                    <th className="px-3 py-3 font-medium">{t('contracts.contractsList.table.cadence')}</th>
-                    <th className="px-3 py-3 font-medium">{t('contracts.contractsList.table.nextBill')}</th>
-                    <SortableTh label={t('contracts.contractsList.table.estimatedPerPeriod')} sortKey="estimate" activeSort={sort?.key} direction={sort?.dir ?? 'asc'} onSort={toggleSort} align="right" testId="contracts-sort-estimate" />
-                  </tr>
-                </thead>
-                <tbody>
-                  {rows.map((ctr) => (
-                    <tr
-                      key={ctr.id}
-                      onClick={() => void navigateTo(`/contracts/${ctr.id}`)}
-                      data-testid={`contract-row-${ctr.id}`}
-                      className="cursor-pointer border-t transition hover:bg-muted/40"
-                    >
-                      <td className="px-3 py-3" onClick={(e) => e.stopPropagation()}>
-                        <input
-                          type="checkbox"
-                          aria-label={t('contracts.contractsList.table.selectContractAria', { name: ctr.name })}
-                          data-testid={`contract-select-${ctr.id}`}
-                          checked={bulk.has(ctr.id)}
-                          onChange={() => bulk.toggle(ctr.id)}
-                        />
-                      </td>
-                      <td className="px-3 py-3 font-medium">
-                        <a
-                          href={`/contracts/${ctr.id}`}
-                          onClick={(e) => e.stopPropagation()}
-                          data-testid={`contract-row-link-${ctr.id}`}
-                          className={ROW_LINK_CLASS}
-                        >
-                          {ctr.name}
-                        </a>
-                        {/* #10361: a draft a quote accept created bills nothing until
-                            someone activates it — mark it so it cannot pass for a
-                            hand-started draft. Only drafts: once live, it is no
-                            longer pending. */}
-                        {ctr.status === 'draft' && ctr.sourceQuote && (
-                          <a
-                            href={`/billing/quotes/${ctr.sourceQuote.id}`}
-                            onClick={(e) => e.stopPropagation()}
-                            data-testid={`contract-from-quote-${ctr.id}`}
-                            className="ml-2 inline-flex items-center rounded-full bg-primary/10 px-2 py-0.5 align-middle text-xs font-normal text-primary hover:bg-primary/20"
-                          >
-                            {ctr.sourceQuote.quoteNumber
-                              ? t('contracts.contractsList.fromQuoteReady', { number: ctr.sourceQuote.quoteNumber })
-                              : t('contracts.contractsList.fromQuoteReadyUnnumbered')}
-                          </a>
-                        )}
-                      </td>
-                      {!lockedOrgId && <td className="px-3 py-3"><EntityLink kind="org" id={ctr.orgId} name={orgName(ctr.orgId)} tone="muted" /></td>}
-                      <td className="px-3 py-3">
-                        <StatusPill
-                          role={CONTRACT_STATUS_ROLES[ctr.status].role}
-                          label={t(/* i18n-dynamic */ `contracts.shared.status.${ctr.status}`)}
-                          className={CONTRACT_STATUS_ROLES[ctr.status].className}
-                          testId={`contract-status-${ctr.id}`}
-                        />
-                      </td>
-                      <td className="px-3 py-3">{formatDate(ctr.startDate)}</td>
-                      <td className="px-3 py-3">
-                        {ctr.intervalMonths === 1
-                          ? t('contracts.shared.cadence.monthly')
-                          : ctr.intervalMonths === 3
-                            ? t('contracts.shared.cadence.quarterly')
-                            : ctr.intervalMonths === 12
-                              ? t('contracts.shared.cadence.annual')
-                              : t('contracts.shared.cadence.custom', { count: ctr.intervalMonths })}
-                      </td>
-                      <td className="px-3 py-3">{formatDate(ctr.nextBillingAt)}</td>
-                      <td
-                        className="px-3 py-3 text-right tabular-nums"
-                        data-testid={`contract-estimate-${ctr.id}`}
-                        title={ctr.estimateError ? t('contracts.list.estimateUnavailable') : undefined}
-                      >
-                        {ctr.estimatedPeriodValue != null ? formatMoney(ctr.estimatedPeriodValue, ctr.currencyCode) : '—'}
-                        {ctr.estimateError && (
-                          <span className="sr-only">{t('contracts.list.estimateUnavailable')}</span>
-                        )}
-                      </td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-            </div>
-            <ListShownFooter list={list} testIdPrefix="contracts" />
-            <BulkActionBar
-              count={bulk.size}
-              onClear={bulk.clear}
-              testIdPrefix="contracts"
-              actions={[
-                ...(can('contracts', 'manage') ? [{ key: 'cancel', label: t('contracts.contractsList.cancelConfirm.confirm'), variant: 'destructive' as const, disabled: bulkBusy, onClick: () => setCancelOpen(true) }] : []),
-                ...(can('contracts', 'write') && selectedDraftCount > 0 ? [{ key: 'delete', label: t('contracts.contractsList.bulk.deleteDrafts', { count: selectedDraftCount }), variant: 'destructive' as const, disabled: bulkBusy, onClick: () => setDeleteOpen(true) }] : []),
-              ]}
+              ) : undefined}
             />
-          </div>
-        )}
-      </div>
-
-      <ConfirmDialog
-        open={cancelOpen}
-        onClose={() => setCancelOpen(false)}
-        onConfirm={() => { setCancelOpen(false); void runBulkContracts('/contracts/bulk-cancel', t('contracts.contractsList.toast.cancelledVerb')); }}
-        title={t('contracts.contractsList.cancelConfirm.title')}
-        message={t('contracts.contractsList.cancelConfirm.message', { count: bulk.size })}
-        confirmLabel={t('contracts.contractsList.cancelConfirm.confirm')}
-        confirmTestId="contracts-bulk-cancel-confirm"
+          ),
+        }}
+        testId="contracts"
       />
 
       <ConfirmDialog
-        open={deleteOpen}
-        onClose={() => setDeleteOpen(false)}
-        onConfirm={() => { setDeleteOpen(false); void runBulkContracts('/contracts/bulk-delete', t('contracts.contractsList.toast.deletedVerb')); }}
+        open={asked?.kind === 'cancel'}
+        onClose={close}
+        onConfirm={() => { close(); void runBulkContracts('/contracts/bulk-cancel', t('contracts.contractsList.toast.cancelledVerb'), asked?.ids ?? []); }}
+        title={t('contracts.contractsList.cancelConfirm.title')}
+        message={t('contracts.contractsList.cancelConfirm.message', { count: asked?.ids.length ?? 0 })}
+        confirmLabel={t('contracts.contractsList.cancelConfirm.confirm')}
+        confirmTestId="contracts-bulk-cancel-confirm"
+      >
+        {askedRecords}
+      </ConfirmDialog>
+
+      <ConfirmDialog
+        open={asked?.kind === 'delete'}
+        onClose={close}
+        onConfirm={() => { close(); void runBulkContracts('/contracts/bulk-delete', t('contracts.contractsList.toast.deletedVerb'), asked?.ids ?? []); }}
         title={t('contracts.contractsList.deleteConfirm.title')}
         message={t('contracts.contractsList.deleteConfirm.message', {
-          count: selectedDraftCount,
-          untouched: bulk.size > selectedDraftCount ? t('contracts.contractsList.deleteConfirm.untouchedSuffix') : '',
+          count: askedDrafts,
+          untouched: asked && asked.ids.length > askedDrafts ? t('contracts.contractsList.deleteConfirm.untouchedSuffix') : '',
         })}
         confirmLabel={t('contracts.contractsList.deleteConfirm.confirm')}
         confirmTestId="contracts-bulk-delete-confirm"
-      />
+      >
+        {askedRecords}
+      </ConfirmDialog>
     </div>
   );
 }

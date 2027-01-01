@@ -2,8 +2,8 @@
  * Which software policy a configuration policy puts into force, read from the
  * database in the caller's context. Shared by the doors that judge what that
  * software policy does there: its executable rules
- * (configPolicyExecutableRules.ts) and its automatic uninstalls
- * (configPolicyAutomaticUninstall.ts).
+ * (configPolicyExecutableRules.ts) and its automatic uninstalls and installs
+ * (configPolicyAutomaticSoftwareChange.ts).
  */
 import { and, eq, isNull } from 'drizzle-orm';
 import { db } from '../db';

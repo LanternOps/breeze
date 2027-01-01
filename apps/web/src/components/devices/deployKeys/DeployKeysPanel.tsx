@@ -1,8 +1,9 @@
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Trans, useTranslation } from 'react-i18next';
 import { KeyRound, Plus, RefreshCw } from 'lucide-react';
 import { fetchWithAuth } from '../../../stores/auth';
 import { ActionError, runAction } from '../../../lib/runAction';
+import { useDialogReturnFocus } from '@/hooks/useDialogReturnFocus';
 import { formatDate, formatDateTime } from '@/lib/dateTimeFormat';
 import { formatNumber } from '@/lib/i18n/format';
 import { showToast } from '../../shared/Toast';
@@ -21,7 +22,9 @@ import {
 import { parseHashGrammar, writeHashKeys } from '../../../lib/hashParams';
 import { replaceUrl } from '../../../lib/replaceUrl';
 import { useHashState } from '../../../lib/useHashState';
-import { DEPLOY_KEY_NAME_HASH } from './deployKeyHash';
+import HashLink from '../../shared/HashLink';
+import { ENTITY_LINK_CLASS } from '../../shared/EntityLink';
+import { DEPLOY_KEY_NAME_HASH, PARKED_KEY_NAME_HASH } from './deployKeyHash';
 import DeployKeyIssueDialog from './DeployKeyIssueDialog';
 import TechnicianTriageSwitch from './TechnicianTriageSwitch';
 import { deployKeyIneligibleMessage, deployKeyRefusalMessage } from './deployKeyCopy';
@@ -76,13 +79,18 @@ export default function DeployKeysPanel({ partnerId = null }: { partnerId?: stri
   const [switchBusy, setSwitchBusy] = useState(false);
   const switchStepUp = useDeployKeyStepUp('deploy-key-switch');
 
+  // An older answer never replaces a newer one.
+  const readRef = useRef(0);
   const load = useCallback(async () => {
+    const read = ++readRef.current;
     setLoading(true);
     setLoadError(null);
     try {
       const response = await fetchWithAuth(preAssignmentPath('/pre-assignment/deploy-keys', partnerId));
+      if (read !== readRef.current) return;
       if (response.status === 403) {
-        setDenial(await readPreAssignmentDenial(response));
+        const refused = await readPreAssignmentDenial(response);
+        if (read === readRef.current) setDenial(refused);
         return;
       }
       setDenial(null);
@@ -90,11 +98,12 @@ export default function DeployKeysPanel({ partnerId = null }: { partnerId?: stri
         const body = await response.json().catch(() => null);
         throw new Error(typeof body?.error === 'string' ? body.error : t('deployKeys.loadFailed'));
       }
-      setListing(await response.json() as DeployKeyListing);
+      const next = await response.json() as DeployKeyListing;
+      if (read === readRef.current) setListing(next);
     } catch (err) {
-      setLoadError(err instanceof Error ? err.message : t('deployKeys.loadFailed'));
+      if (read === readRef.current) setLoadError(err instanceof Error ? err.message : t('deployKeys.loadFailed'));
     } finally {
-      setLoading(false);
+      if (read === readRef.current) setLoading(false);
     }
   }, [partnerId, t]);
 
@@ -150,8 +159,19 @@ export default function DeployKeysPanel({ partnerId = null }: { partnerId?: stri
       if (data.expiry.failed > 0) {
         showToast({ type: 'warning', message: t('deployKeys.revoke.partial', { count: data.expiry.failed }) });
       }
+      // The question goes and the key reads as revoked at once; the list is read behind them.
       setRevoking(null);
-      await load();
+      setListing((shown) => shown && {
+        ...shown,
+        deployKeys: shown.deployKeys.map((key) => (key.id === revoking.id
+          ? { ...key, status: 'revoked', parkedCount: data.expiry.failed }
+          : key)),
+        holdingArea: {
+          ...shown.holdingArea,
+          parkedCount: Math.max(0, shown.holdingArea.parkedCount - data.expiry.expired),
+        },
+      });
+      void load();
     } catch (err) {
       if (err instanceof ActionError && err.status === 401) return;
       if (!(err instanceof ActionError)) showToast({ type: 'error', message: t('deployKeys.revoke.failed') });
@@ -201,12 +221,19 @@ export default function DeployKeysPanel({ partnerId = null }: { partnerId?: stri
   // A name that no key has any more narrows nothing.
   const named = keys.filter((key) => key.name === onlyName);
   const shownKeys = named.length > 0 ? named : keys;
+  // A waiting device names its key, not the key's id, and a rotated key keeps its
+  // name: the list shows this key's devices only when none wait under a namesake.
+  const canListParked = (key: DeployKeyRow) => key.parkedCount > 0
+    && !keys.some((other) => other.id !== key.id && other.name === key.name && other.parkedCount > 0);
   const activeCount = useMemo(() => keys.filter((k) => deployKeyState(k) === 'active').length, [keys]);
+
+  const headingRef = useRef<HTMLHeadingElement>(null);
+  const notePressed = useDialogReturnFocus(revoking !== null, revoking !== null, headingRef);
 
   if (denial) return <PreAssignmentDenied denial={denial} testId="deploy-keys-denied" />;
 
   return (
-    <div className="space-y-4" data-testid="deploy-keys-panel">
+    <div className="space-y-4" data-testid="deploy-keys-panel" onClickCapture={notePressed}>
       {loading && !listing ? (
         <p className="text-sm text-muted-foreground" data-testid="deploy-keys-loading">{t('deployKeys.loading')}</p>
       ) : loadError && !listing ? (
@@ -218,6 +245,14 @@ export default function DeployKeysPanel({ partnerId = null }: { partnerId?: stri
         </div>
       ) : listing && enrollment ? (
         <>
+          {loadError && (
+            <div className="flex flex-wrap items-center gap-3 rounded-md border border-destructive/40 bg-destructive/10 px-3 py-2" data-testid="deploy-keys-refresh-error">
+              <p className="text-sm text-destructive" role="alert">{loadError}</p>
+              <button type="button" onClick={() => void load()} className="rounded-md border px-3 py-1.5 text-sm hover:bg-muted" data-testid="deploy-keys-refresh-retry">
+                {t('common:actions.retry')}
+              </button>
+            </div>
+          )}
           <section className="space-y-3 rounded-lg border bg-card p-4 shadow-xs" data-testid="deploy-key-switch">
             <div className="flex flex-wrap items-start justify-between gap-3">
               <div className="min-w-0">
@@ -266,7 +301,7 @@ export default function DeployKeysPanel({ partnerId = null }: { partnerId?: stri
 
           <div className="flex flex-wrap items-start justify-between gap-3">
             <div>
-              <h2 className="text-base font-semibold">{t('deployKeys.title')}</h2>
+              <h2 ref={headingRef} className="text-base font-semibold">{t('deployKeys.title')}</h2>
               <p className="mt-1 max-w-prose text-sm text-muted-foreground" data-testid="deploy-keys-description">
                 <Trans
                   t={t}
@@ -360,7 +395,16 @@ export default function DeployKeysPanel({ partnerId = null }: { partnerId?: stri
                           {`${formatNumber(key.usageCount)} / ${formatNumber(key.maxUsage)}`}
                         </td>
                         <td className="px-3 py-2 text-right tabular-nums" data-testid={`deploy-key-parked-${key.id}`}>
-                          {`${formatNumber(key.parkedCount)} / ${formatNumber(key.maxParked)}`}
+                          {canListParked(key) ? (
+                            <HashLink
+                              hash={`${PARKED_KEY_NAME_HASH}=${encodeURIComponent(key.name)}`}
+                              className={ENTITY_LINK_CLASS}
+                              aria-label={t('deployKeys.showParked', { count: key.parkedCount, name: key.name })}
+                            >
+                              {formatNumber(key.parkedCount)}
+                            </HashLink>
+                          ) : formatNumber(key.parkedCount)}
+                          {` / ${formatNumber(key.maxParked)}`}
                         </td>
                         <td className="px-3 py-2">
                           {key.lastUsedAt ? (

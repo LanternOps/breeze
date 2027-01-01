@@ -392,24 +392,25 @@ describe('the periodic re-check against real Postgres, with no broadcast (#13656
     expect(replacement.close).toHaveBeenCalledWith(4001, 'Device no longer authorized');
   });
 
-  it('a first batch Postgres cannot answer in time gives its connection back, closes nothing, and the next batch runs', async () => {
-    // Nothing left open by the tests above: exactly two batches.
+  it('batches Postgres cannot answer in time give their connections back, close nothing, and the next batch runs', async () => {
+    // Nothing left open by the tests above: exactly the batches that run side by side, and one more.
     await recheck();
-    const first = fillFirstBatch();
+    const sideBySide = B.ws.AGENT_SOCKET_REVALIDATE_CONCURRENCY;
+    const first = Array.from({ length: sideBySide }, fillFirstBatch).flat();
     const [kept, revoked] = await connectDevices(2);
     expect(kept).toBeDefined();
     await decommission(revoked!.id);
 
     const unlock = await lockDevices();
     const pass = recheck();
-    // The second batch waits on the same lock; the first one's query is gone from Postgres.
+    // The last batch waits on the same lock; the queries of the first ones are gone from Postgres.
     await new Promise((done) => { setTimeout(done, B.ws.AGENT_CREDENTIAL_RECHECK_TIMEOUT_MS + 500); });
     const waiting = await waitingReads();
     await unlock();
     const outcome = await pass;
 
     expect(waiting).toBe(1);
-    expect(outcome).toEqual({ closed: 1, batches: { checked: 1, timeout: 1, failed: 0 } });
+    expect(outcome).toEqual({ closed: 1, batches: { checked: 1, timeout: sideBySide, failed: 0 } });
     expect(first.filter((ws) => ws.close.mock.calls.length > 0)).toEqual([]);
     expect(revoked!.ws.close).toHaveBeenCalledWith(4001, 'Device no longer authorized');
   }, 30_000);

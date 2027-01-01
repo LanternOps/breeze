@@ -1,0 +1,33 @@
+{
+  "family": "OneDrive",
+  "columns": {
+    "signedIn": "Conexão ao OneDrive",
+    "filesOnDemandOn": "Arquivos sob demanda",
+    "kfmRedirected": "Backup de pastas",
+    "mountedCount": "Bibliotecas montadas",
+    "entitledCount": "Bibliotecas atribuídas",
+    "driftCount": "Desvios de bibliotecas",
+    "lastReportedAt": "Último relatório do OneDrive"
+  },
+  "fields": {
+    "signedIn": "Conexão ao OneDrive",
+    "filesOnDemandOn": "Arquivos sob demanda",
+    "kfmRedirected": "Pastas redirecionadas",
+    "mountedCount": "Bibliotecas montadas",
+    "entitledCount": "Bibliotecas atribuídas",
+    "driftCount": "Desvios de bibliotecas",
+    "lastReportedAt": "Último relatório do OneDrive",
+    "kfmFolders": "Pastas encontradas",
+    "kfmProtected": "Todas as pastas protegidas",
+    "reported": "Relatório do OneDrive"
+  },
+  "values": {
+    "on": "Ativado",
+    "off": "Desativado",
+    "yes": "Sim",
+    "no": "Não",
+    "notReported": "Não informado",
+    "unknown": "Desconhecido",
+    "noneReported": "Nenhuma informada"
+  }
+}

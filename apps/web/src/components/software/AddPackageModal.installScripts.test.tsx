@@ -34,7 +34,7 @@ const fillUrl = (url: string) => {
 const selectFile = (name: string) => {
   fireEvent.change(screen.getByLabelText('Name'), { target: { value: 'Tool' } });
   fireEvent.change(screen.getByLabelText('Version'), { target: { value: '1.0.0' } });
-  fireEvent.click(screen.getByRole('tab', { name: /upload file/i }));
+  fireEvent.click(screen.getByRole('radio', { name: /upload file/i }));
   const input = document.querySelector('input[type="file"]') as HTMLInputElement;
   fireEvent.change(input, { target: { files: [new File([new Uint8Array(8)], name)] } });
 };
@@ -66,7 +66,7 @@ describe('AddPackageModal install scripts (#6958 PR D)', () => {
 
   it('accepts .zip in the file input and infers zip from the file name', async () => {
     renderModal();
-    fireEvent.click(screen.getByRole('tab', { name: /upload file/i }));
+    fireEvent.click(screen.getByRole('radio', { name: /upload file/i }));
     const input = document.querySelector('input[type="file"]') as HTMLInputElement;
     expect(input.getAttribute('accept')).toContain('.zip');
     selectFile('tool.zip');

@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 
-import { typeConfig, type DiscoveredAsset, type DiscoveredAssetType } from '@/components/discovery/DiscoveredAssetList';
+import { typeConfig, type DiscoveredAsset, type DiscoveredAssetType } from '@/components/networkAssets/assetTypes';
 import ChangeSiteModal from '@/components/devices/ChangeSiteModal';
 import { showToast } from '@/components/shared/Toast';
 import { ActionError } from '@/lib/runAction';
