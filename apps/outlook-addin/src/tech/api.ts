@@ -6,7 +6,7 @@
  * shared with the producing services, and are re-exported here under the
  * names the tech components consume.
  */
-import { apiFetch, getApiBaseUrl } from '@breeze/office-addin-core';
+import { apiFetch, ApiError, AuthBlockedError, getApiBaseUrl } from '@breeze/office-addin-core';
 import type {
   AddinOrgSummary,
   AddinRunningTimerEntry,
@@ -67,15 +67,51 @@ async function expectOk(res: Response): Promise<unknown> {
   return body;
 }
 
+const workedListeners = new Set<() => void>();
+
+/** Calls back after each request that Breeze answered with a success: the
+ *  technician is signed in (again). Returns the unsubscribe. */
+export function onRequestWorked(listener: () => void): () => void {
+  workedListeners.add(listener);
+  return () => {
+    workedListeners.delete(listener);
+  };
+}
+
+/**
+ * `apiFetch`, with one answer for every way to be signed out. After a 401 it
+ * renews the sign-in, and that can fail with errors of its own (Microsoft's
+ * library, the exchange, the network). The request itself was refused all the
+ * same, so none of them may read as "nobody knows whether it was done".
+ */
+async function request(path: string, init: RequestInit, fetchImpl?: FetchLike): Promise<unknown> {
+  let refused = false;
+  const watched: FetchLike = async (...args) => {
+    refused = false;
+    const res = await (fetchImpl ?? fetch)(...args);
+    refused = res.status === 401;
+    return res;
+  };
+  let res: Response;
+  try {
+    res = await apiFetch(path, init, watched);
+  } catch (err) {
+    if (!refused || err instanceof ApiError || err instanceof AuthBlockedError) throw err;
+    console.warn('[outlook-addin] the sign-in could not be renewed', err);
+    throw new ApiError(401, 'unauthorized');
+  }
+  const body = await expectOk(res);
+  for (const listener of [...workedListeners]) listener();
+  return body;
+}
+
 async function post(
   path: string,
   body: unknown,
   init: RequestInit = {},
   fetchImpl?: FetchLike,
 ): Promise<unknown> {
-  return expectOk(
-    await apiFetch(path, { ...init, method: 'POST', body: JSON.stringify(body) }, fetchImpl),
-  );
+  return request(path, { ...init, method: 'POST', body: JSON.stringify(body) }, fetchImpl);
 }
 
 // ---------------------------------------------------------------------------
@@ -222,9 +258,7 @@ export interface RunningTimerResponse {
 
 /** GET /office-addin/time/running — the technician's currently-running timer, if any. */
 export async function fetchRunningTimer(fetchImpl?: FetchLike): Promise<RunningTimerResponse> {
-  return (await expectOk(
-    await apiFetch('/office-addin/time/running', {}, fetchImpl),
-  )) as RunningTimerResponse;
+  return (await request('/office-addin/time/running', {}, fetchImpl)) as RunningTimerResponse;
 }
 
 export interface AddinWorkType {
@@ -241,7 +275,7 @@ export interface WorkTypesResponse {
  * (#4628 W04). Active types of the technician's partner, id + name only.
  */
 export async function fetchWorkTypes(fetchImpl?: FetchLike): Promise<WorkTypesResponse> {
-  const body = await expectOk(await apiFetch('/office-addin/time/work-types', {}, fetchImpl));
+  const body = await request('/office-addin/time/work-types', {}, fetchImpl);
   const workTypes = (body as { workTypes?: unknown } | null)?.workTypes;
   // Validated, not cast: the widget renders this list directly, and an
   // undefined here would crash it instead of hiding the picker.

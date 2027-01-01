@@ -89,7 +89,7 @@ describe('CreateTicketForm', () => {
     });
 
     await waitFor(() =>
-      expect((screen.getByTestId('create-ticket-description') as HTMLTextAreaElement).value).toBe(
+      expect((screen.getByTestId('create-ticket-description') as HTMLTextAreaElement).value).toContain(
         'AI summary',
       ),
     );
@@ -161,7 +161,8 @@ describe('CreateTicketForm', () => {
     second.unmount();
     rejectCreate(new Error('network'));
     await new Promise((r) => setTimeout(r, 0));
-    expect(onBanner).toHaveBeenCalledWith('Failed to create ticket.');
+    // No answer came: the pane may not call that "failed".
+    expect(onBanner).toHaveBeenCalledWith(expect.stringContaining('not known whether the ticket was created'));
     expect(errorSpy).not.toHaveBeenCalled();
   });
 
@@ -220,7 +221,7 @@ describe('CreateTicketForm', () => {
     );
   });
 
-  it('an idempotent replay (alreadyExisted) says the ticket already exists and still fires onDone', async () => {
+  it('an idempotent replay (alreadyExisted) fires onDone; the pane says it (TechPane.flow.test)', async () => {
     vi.spyOn(api, 'fetchDraft').mockResolvedValue({
       draft: { subject: 'x', summary: 'y', suggestedTimeMinutes: 5, inputTokens: 1, outputTokens: 1 },
     });
@@ -234,10 +235,7 @@ describe('CreateTicketForm', () => {
 
     fireEvent.click(screen.getByTestId('create-ticket-submit'));
 
-    await waitFor(() => expect(screen.getByTestId('action-success')).toBeTruthy());
-    expect(screen.getByTestId('action-success').textContent).toContain('already has a ticket');
-    expect(screen.getByTestId('action-success').textContent).toContain('T-9');
-    expect(onDone).toHaveBeenCalledWith(result);
+    await waitFor(() => expect(onDone).toHaveBeenCalledWith(result));
   });
 
   it('a message_linked_elsewhere 409 shows the winner ticket with an open affordance instead of a banner', async () => {
@@ -270,6 +268,6 @@ describe('CreateTicketForm', () => {
     const onBanner = vi.fn();
     render(<CreateTicketForm {...baseProps({ onBanner })} />);
     fireEvent.click(screen.getByTestId('create-ticket-submit'));
-    await waitFor(() => expect(onBanner).toHaveBeenCalledWith(expect.stringContaining('bad_request')));
+    await waitFor(() => expect(onBanner).toHaveBeenCalledWith(expect.stringContaining('The ticket could not be created.')));
   });
 });

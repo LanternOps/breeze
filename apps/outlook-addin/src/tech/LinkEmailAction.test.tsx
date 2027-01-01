@@ -47,7 +47,7 @@ describe('LinkEmailAction', () => {
     fireEvent.click(screen.getByTestId('link-visibility-internal'));
     fireEvent.click(screen.getByTestId('link-email-submit'));
 
-    await waitFor(() => expect(screen.getByTestId('action-success')).toBeTruthy());
+    await waitFor(() => expect(onDone).toHaveBeenCalled());
     expect(linkSpy).toHaveBeenCalledWith('t-1', {
       visibility: 'internal',
       from: identity.from,
@@ -66,7 +66,28 @@ describe('LinkEmailAction', () => {
     const onBanner = vi.fn();
     render(<LinkEmailAction {...baseProps({ onBanner })} />);
     fireEvent.click(screen.getByTestId('link-email-submit'));
-    await waitFor(() => expect(onBanner).toHaveBeenCalledWith(expect.stringContaining('server_error')));
+    await waitFor(() =>
+      expect(onBanner).toHaveBeenCalledWith(expect.stringContaining('The email could not be linked.')),
+    );
+    expect(onBanner).not.toHaveBeenCalledWith(expect.stringContaining('server_error'));
+  });
+
+  it('says beside the follow-up button that an internal note would become visible', async () => {
+    vi.spyOn(api, 'linkEmail').mockRejectedValue(
+      new TechApiError(409, 'ticket_closed', {
+        error: 'ticket_closed',
+        ticket: { id: 't-1', internalNumber: 'T-2026-0001', emailThreadKey: null },
+      }),
+    );
+    render(<LinkEmailAction {...baseProps()} />);
+    fireEvent.click(screen.getByTestId('link-email-submit'));
+    const button = await screen.findByTestId('create-followup-button');
+    expect(screen.queryByTestId('followup-visible')).toBeNull();
+
+    fireEvent.click(screen.getByTestId('link-visibility-internal'));
+    const note = screen.getByTestId('followup-visible');
+    expect(note.textContent).toContain('the requester can see in the portal');
+    expect(button.getAttribute('aria-describedby')).toBe(note.id);
   });
 
   it('409 ticket_closed shows a "Create linked follow-up" CTA that posts followUpOf', async () => {
