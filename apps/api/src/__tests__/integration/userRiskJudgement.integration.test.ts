@@ -173,4 +173,73 @@ describe('the last judgement about a person’s risk', () => {
     expect(await names(reader.token)).toEqual([null, 'Near Colleague', 'Far Colleague']);
     expect(await names(limited.token)).toEqual([null, 'Near Colleague', null]);
   });
+
+  runDb('is found and stored under the same person when the address has the id in capital letters', async () => {
+    const ann = await s.member(s.one.partner.id, s.alpha.id, 'Ann');
+    await s.score(s.alpha.id, ann.id, 88);
+    const capitals = `/users/${ann.id.toUpperCase()}`;
+    await s.judge(s.alpha.id, ann.id, 'true_positive', s.one.user.id, '2026-06-01T10:00:00Z');
+    expect((await call(s.one.token, `${capitals}?orgId=${s.alpha.id}`)).body.data.judgement).toMatchObject({ outcome: 'true_positive' });
+
+    const saved = await call(s.one.token, `${capitals}/feedback`, { orgId: s.alpha.id, outcome: 'false_positive', score: 88 });
+    expect(saved.status).toBe(200);
+    const stored = await getTestDb().select({ sourceId: mlFeedbackEvents.sourceId }).from(mlFeedbackEvents).where(eq(mlFeedbackEvents.orgId, s.alpha.id));
+    expect(stored).toEqual([{ sourceId: ann.id }, { sourceId: ann.id }]);
+    expect((await judgements(s.one.token))[`${s.alpha.id}:${ann.id}`]).toMatchObject({ outcome: 'false_positive' });
+  });
+
+  runDb('counts once for each organization, person and level, and a changed one by its newest answer', async () => {
+    const hoursAgo = (hours: number) => new Date(Date.now() - hours * 3_600_000).toISOString();
+    const tess = s.one.user.id;
+    const ann = await s.member(s.one.partner.id, s.alpha.id, 'Ann');
+    const ben = await s.member(s.one.partner.id, s.alpha.id, 'Ben');
+    const cat = await s.member(s.one.partner.id, s.alpha.id, 'Cat');
+    const dan = await s.member(s.one.partner.id, s.alpha.id, 'Dan');
+    const zoe = await s.member(s.two.partner.id, s.foreign.id, 'Zoe');
+    await getTestDb().insert(userRiskPolicies).values({ orgId: s.beta.id, thresholds: { medium: 20, high: 30, critical: 60 } });
+    const evaluation = async (query = '') => {
+      const answer = await call(s.one.token, `/evaluation?days=30${query}`);
+      expect(answer.status).toBe(200);
+      return answer.body.data;
+    };
+
+    // Ann, first organization: changed at the critical level (the newest is stored first here), and judged at the high level.
+    await s.judge(s.alpha.id, ann.id, 'false_positive', tess, hoursAgo(1), 90);
+    await s.judge(s.alpha.id, ann.id, 'true_positive', tess, hoursAgo(5), 88);
+    await s.judge(s.alpha.id, ann.id, 'true_positive', tess, hoursAgo(9), 75);
+    expect(await evaluation()).toMatchObject({ totalLabels: 2, truePositives: 1, falsePositives: 1, precision: 0.5 });
+
+    // Ann, second organization: 71 and 88 are both critical by its own thresholds.
+    await s.judge(s.beta.id, ann.id, 'true_positive', tess, hoursAgo(2), 71);
+    await s.judge(s.beta.id, ann.id, 'false_positive', tess, hoursAgo(3), 88);
+    expect(await evaluation()).toMatchObject({ totalLabels: 3, truePositives: 2, falsePositives: 1, precision: 0.667 });
+    expect(await evaluation(`&orgId=${s.beta.id}`)).toMatchObject({ totalLabels: 1, truePositives: 1, precision: 1 });
+
+    // Given at the same moment: the one stored later counts, then the one with the higher id.
+    const at = new Date(hoursAgo(4));
+    const twin = (userId: string, outcome: 'true_positive' | 'false_positive', createdAt: Date, id: string = crypto.randomUUID()) =>
+      getTestDb().insert(mlFeedbackEvents).values({
+        id, orgId: s.alpha.id, sourceType: 'user_risk', sourceId: userId, eventType: `user_risk.${outcome}`, outcome,
+        metadata: { score: 88 }, occurredAt: at, createdAt,
+      });
+    await twin(ben.id, 'true_positive', new Date(at.getTime() + 1000));
+    await twin(ben.id, 'false_positive', new Date(at.getTime() + 2000));
+    const [low, high] = [crypto.randomUUID(), crypto.randomUUID()].sort() as [string, string];
+    await twin(cat.id, 'true_positive', at, low);
+    await twin(cat.id, 'false_positive', at, high);
+    // The same, stored the other way round: the order of storing must not decide.
+    const [lower, higher] = [crypto.randomUUID(), crypto.randomUUID()].sort() as [string, string];
+    await twin(dan.id, 'false_positive', at, higher);
+    await twin(dan.id, 'true_positive', at, lower);
+    expect(await evaluation()).toMatchObject({ totalLabels: 6, truePositives: 2, falsePositives: 4, precision: 0.333 });
+
+    // Trainings are counted one by one, and another partner's judgement is not in these numbers.
+    for (const hours of [1, 2]) {
+      await getTestDb().insert(mlFeedbackEvents).values({
+        orgId: s.alpha.id, sourceType: 'user_risk', sourceId: ann.id, eventType: 'training.assigned', outcome: 'assigned', metadata: {}, occurredAt: new Date(hoursAgo(hours)),
+      });
+    }
+    await s.judge(s.foreign.id, zoe.id, 'true_positive', s.two.user.id, hoursAgo(1));
+    expect(await evaluation()).toMatchObject({ totalLabels: 6, truePositives: 2, trainingAssigned: 2 });
+  });
 });
