@@ -1,7 +1,7 @@
 import { Hono } from 'hono';
 import { z } from 'zod';
 import { zValidator } from '../../lib/validation';
-import { and, desc, eq, ne } from 'drizzle-orm';
+import { and, desc, eq, ne, sql } from 'drizzle-orm';
 import { db, runOutsideDbContext, withSystemDbAccessContext } from '../../db';
 import { quotes, quoteBlocks, quoteRecipients, quoteAcceptances } from '../../db/schema/quotes';
 import { acceptQuoteSchema, declineQuoteSchema, ERROR_CODES } from '@breeze/shared';
@@ -19,7 +19,8 @@ import { renderCustomerQuotePdf, customerQuotePdfFilename } from '../../services
 import { InvoiceServiceError } from '../../services/invoiceTypes';
 import { CUSTOMER_SAFE_CURRENCY_UNSUPPORTED_MESSAGE } from '../../services/stripeCheckoutErrors';
 import { getTrustedClientIpOrUndefined } from '../../services/clientIp';
-import { normalizeEmail, portalFinancialMutationGuard } from './helpers';
+import { getPagination, normalizeEmail, portalFinancialMutationGuard } from './helpers';
+import { listSchema } from './schemas';
 
 export const quoteRoutes = new Hono();
 quoteRoutes.use('*', portalFinancialMutationGuard);
@@ -42,15 +43,21 @@ async function isQuoteRecipient(quoteId: string, user: { orgId: string; email: s
   return recipient !== undefined;
 }
 
-// GET /quotes — list (drafts filtered; org defense-in-depth atop RLS).
-quoteRoutes.get('/quotes', async (c) => {
+// GET /quotes — one page of the list, newest first (drafts filtered; org
+// defense-in-depth atop RLS). Every person of the customer sees all of them;
+// who may sign one is a question for its page (isQuoteRecipient).
+quoteRoutes.get('/quotes', zValidator('query', listSchema), async (c) => {
   const auth = c.get('portalAuth');
+  const { page, limit, offset } = getPagination(c.req.valid('query'));
   const conditions = and(eq(quotes.orgId, auth.user.orgId), ne(quotes.status, 'draft'));
+  const [counted] = await db.select({ count: sql<number>`count(*)` }).from(quotes).where(conditions);
   const data = await db.select({
     id: quotes.id, quoteNumber: quotes.quoteNumber, title: quotes.title, status: quotes.status, currencyCode: quotes.currencyCode,
     issueDate: quotes.issueDate, expiryDate: quotes.expiryDate, total: quotes.total,
-  }).from(quotes).where(conditions).orderBy(desc(quotes.issueDate), desc(quotes.createdAt)).limit(200);
-  return c.json({ data, pagination: { page: 1, limit: 200, total: data.length } });
+  }).from(quotes).where(conditions)
+    .orderBy(desc(quotes.issueDate), desc(quotes.createdAt), desc(quotes.id))
+    .limit(limit).offset(offset);
+  return c.json({ data, pagination: { page, limit, total: Number(counted?.count ?? 0) } });
 });
 
 // GET /quotes/:id — detail (+ blocks + customer-visible lines). Stamps viewed.

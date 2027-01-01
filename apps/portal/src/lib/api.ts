@@ -1555,7 +1555,7 @@ export const portalApi = {
     params: ListParams = {},
     config: ApiRequestConfig = {}
   ): Promise<PaginatedResult<QuoteSummary>> => {
-    const query = buildQueryString({ page: params.page ?? 1, limit: params.limit ?? 200 });
+    const query = buildQueryString({ page: params.page ?? 1, limit: params.limit ?? 50 });
     const response = await getList<{ data: QuoteSummary[]; pagination: Pagination }>(
       `/portal/quotes${query}`,
       config

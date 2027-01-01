@@ -11,16 +11,12 @@ describe('pages of the paged lists', () => {
     ['assets/index', 'AssetList'],
     ['devices/index', 'DevicesPage'],
     ['reports/index', 'ReportRunList'],
+    ['quotes/index', 'QuoteList'],
   ])('%s loads one page, hands over the real total, and is live in the browser', (name, component) => {
     const source = page(name);
     expect(source).toContain('{ page: 1, limit: PAGE_SIZE }');
     expect(source).toMatch(new RegExp(`<${component}[\\s\\S]*?total=\\{response\\.pagination\\?\\.total\\}[\\s\\S]*?/>`));
     expect(source).toMatch(new RegExp(`<${component}[\\s\\S]*?client:load[\\s\\S]*?/>`));
-  });
-
-  it('proposals hand over what the server says about its limit', () => {
-    expect(page('quotes/index')).toMatch(/<QuoteList[\s\S]*?pagination=\{response\.pagination\}[\s\S]*?\/>/);
-    expect(page('quotes/index')).toMatch(/<QuoteList[\s\S]*?client:load/);
   });
 });
 

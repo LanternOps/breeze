@@ -28,7 +28,7 @@ import { ReportRunList } from './ReportRunList';
 import { QuoteList } from './QuoteList';
 import { PAGE_SIZE } from './usePagedList';
 
-/* eslint-disable @typescript-eslint/no-explicit-any -- rows are minimal stand-ins for five DTOs */
+/* eslint-disable @typescript-eslint/no-explicit-any -- rows are minimal stand-ins for the DTOs */
 const today = new Date().toISOString().slice(0, 10);
 const invoice = (n: number): any => ({
   id: `inv-${n}`, invoiceNumber: `Row ${n}`, title: null, status: 'sent', currencyCode: 'USD',
@@ -62,7 +62,7 @@ const span = (make: (n: number) => any, from: number, to: number) =>
 interface ListCase {
   name: string;
   title: string;
-  method: 'getInvoices' | 'getTickets' | 'getAssets' | 'getDevices' | 'getReportRuns';
+  method: 'getInvoices' | 'getTickets' | 'getAssets' | 'getDevices' | 'getReportRuns' | 'getQuotes';
   make: (n: number) => any;
   ui: (p: { rows: any[]; total?: number; error?: string }) => ReactElement;
   foot: string;
@@ -101,6 +101,12 @@ const LISTS: ListCase[] = [
     ui: ({ rows, ...p }) => <ReportRunList initialRuns={rows} timezone="UTC" {...p} />,
     whole: '2 reports available', partial: '340 reports available',
     failure: "We couldn't load your reports just now. Your IT team can help.",
+  },
+  {
+    name: 'proposals', title: 'Proposals', method: 'getQuotes', make: quote, foot: 'quote-ledger-foot',
+    ui: ({ rows, ...p }) => <QuoteList quotes={rows} {...p} />,
+    whole: '2 proposals awaiting your review', partial: '100 proposals awaiting your review on this page',
+    failure: "We couldn't load your proposals just now. Your IT team can help.",
   },
 ];
 
@@ -443,46 +449,10 @@ describe('relative times do not read the clock before the page is live', () => {
 });
 
 describe('proposals', () => {
-  const full = { page: 1, limit: 200, total: 200 };
-
-  it('pages through the rows the server sent without asking again', async () => {
-    render(<QuoteList quotes={span(quote, 1, 120)} pagination={{ ...full, total: 120 }} />);
-    expect(count()).toBe('1 to 100 of 120');
-    fireEvent.click(next());
-    await screen.findByText('Row 101');
-    expect(window.location.hash).toBe('#page=2');
-    expect(screen.getByTestId('quote-ledger-foot').textContent).toBe('120 proposals awaiting your review');
-    expect(screen.queryByTestId('quote-list-more')).toBeNull();
-    expect(api.getQuotes).not.toHaveBeenCalled();
-  });
-
-  it('says that more may exist when the server sent as many as it ever sends', () => {
-    render(<QuoteList quotes={span(quote, 1, 200)} pagination={full} />);
-    expect(count()).toBe('1 to 100 of the 200 newest');
-    expect(screen.getByTestId('quote-list-more').textContent).toBe(
-      'There may be older proposals than the 200 listed here. Your IT team can send them to you.',
-    );
-    expect(screen.getByTestId('quote-ledger-foot').textContent).toBe(
-      '200 of the 200 newest proposals awaiting your review',
-    );
-  });
-
-  it('uses the real number once the server sends one', () => {
-    render(<QuoteList quotes={span(quote, 1, 100)} pagination={{ page: 1, limit: 100, total: 340 }} />);
-    expect(screen.getByTestId('quote-list-more').textContent).toBe(
-      'These are the 100 newest of your 340 proposals. Your IT team can send you the older ones.',
-    );
-  });
-
-  it('keeps its title when it could not load, and Try again loads it', async () => {
-    api.getQuotes.mockResolvedValue({ statusCode: 200, data: [quote(1)], pagination: { ...full, total: 1 } });
-    render(<QuoteList quotes={[]} error="Internal Server Error" />);
-    expect(screen.getByRole('heading', { level: 1 }).textContent).toBe('Proposals');
-    expect(screen.getByRole('alert').textContent).toBe(
-      "We couldn't load your proposals just now. Your IT team can help.",
-    );
-    fireEvent.click(screen.getByRole('button', { name: 'Try again' }));
-    await screen.findByText('Row 1');
+  it('a page on which nothing waits does not say so for the other pages', () => {
+    const settled = span(quote, 1, 100).map((q) => ({ ...q, status: 'converted' }));
+    render(<QuoteList quotes={settled} total={340} />);
+    expect(screen.getByTestId('quote-ledger-foot').textContent).toBe('Nothing awaiting your review on this page');
   });
 });
 

@@ -114,4 +114,52 @@ describe('portal quotes (org-scoped)', () => {
     const [invoice] = await withSystemDbAccessContext(() => db.select({ status: invoices.status }).from(invoices).where(eq(invoices.id, data.invoiceId)));
     expect(invoice!.status).toBe(issued ? 'sent' : 'draft');
   });
+
+  runDb('the list: pages with a total, newest first, every person of the customer, never a draft or another customer', async () => {
+    const fx = await withSystemDbAccessContext(async () => {
+      const partner = await createPartner();
+      const org = await createOrganization({ partnerId: partner.id });
+      const other = await createOrganization({ partnerId: partner.id });
+      const row = (orgId: string, title: string, over: Partial<typeof quotes.$inferInsert> = {}) => ({
+        partnerId: partner.id, orgId, currencyCode: 'USD', status: 'sent' as const, title,
+        issueDate: '2026-09-01', createdAt: new Date('2026-09-01T10:00:00Z'), ...over,
+      });
+      // 103 of one day and one moment: only the id tells their order.
+      const same = await db.insert(quotes)
+        .values(Array.from({ length: 103 }, (_, n) => row(org.id, `same ${n}`))).returning({ id: quotes.id });
+      const [newest] = await db.insert(quotes).values(row(org.id, 'newest', { issueDate: '2026-10-01' })).returning({ id: quotes.id });
+      await db.insert(quotes).values([
+        row(org.id, 'draft', { status: 'draft', issueDate: '2026-11-01' }),
+        row(other.id, 'of another customer', { issueDate: '2026-11-02' }),
+      ]);
+      await db.insert(quoteRecipients).values({ quoteId: newest!.id, orgId: org.id, email: 'buyer@example.com' });
+      const ids = same.map((q) => q.id).sort().reverse();
+      return { orgId: org.id, otherId: other.id, expected: [newest!.id, ...ids] };
+    });
+    const list = async (orgId: string, email: string, query: string) => {
+      const res = await portalApp(orgId, email).request(`/portal/quotes${query}`);
+      expect(res.status).toBe(200);
+      return res.json();
+    };
+    const idsOf = (body: { data: { id: string }[] }) => body.data.map((q) => q.id);
+
+    // The recipient and a colleague see the same list: who may sign is a question for the page.
+    for (const email of ['buyer@example.com', 'colleague@example.com']) {
+      const first = await list(fx.orgId, email, '?page=1&limit=100');
+      const second = await list(fx.orgId, email, '?page=2&limit=100');
+      expect(first.pagination).toEqual({ page: 1, limit: 100, total: 104 });
+      expect(second.pagination).toEqual({ page: 2, limit: 100, total: 104 });
+      expect(idsOf(first)).toEqual(fx.expected.slice(0, 100));
+      expect(idsOf(second)).toEqual(fx.expected.slice(100));
+    }
+    const past = await list(fx.orgId, 'buyer@example.com', '?page=3&limit=100');
+    expect(past).toEqual({ data: [], pagination: { page: 3, limit: 100, total: 104 } });
+    // The most a page gives, and what the other lists give when nothing is asked for.
+    expect((await list(fx.orgId, 'buyer@example.com', '?limit=500')).pagination.limit).toBe(100);
+    expect((await list(fx.orgId, 'buyer@example.com', '')).pagination).toEqual({ page: 1, limit: 50, total: 104 });
+
+    const others = await list(fx.otherId, 'buyer@example.com', '?page=1&limit=100');
+    expect(others.data.map((q: { title: string }) => q.title)).toEqual(['of another customer']);
+    expect(others.pagination.total).toBe(1);
+  });
 });

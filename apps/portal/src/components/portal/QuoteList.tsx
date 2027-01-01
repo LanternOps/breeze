@@ -1,35 +1,14 @@
-import { useRef } from 'react';
 import { quoteStatusTone } from '@/lib/quoteStatus';
 import { withBase } from '@/lib/basePath';
 import { FileText } from 'lucide-react';
-import { portalApi, type Pagination, type QuoteSummary } from '@/lib/api';
+import { portalApi, type QuoteSummary } from '@/lib/api';
 import { money, shortDate } from '@/lib/format';
 import { cn } from '@/lib/utils';
 import { ROW, CELL, TH, PageHeader, StatusMark, EmptyState, LoadFailed, Pager } from './ui';
-import { PAGE_SIZE, usePagedList } from './usePagedList';
+import { PAGE_SIZE, usePagedList, type FirstPage } from './usePagedList';
 
-interface QuoteListProps {
-  /** All rows the server sent. It has no second page yet, so the pages are cut here. */
+interface QuoteListProps extends FirstPage {
   quotes: QuoteSummary[];
-  pagination?: Pagination;
-  error?: string | null;
-}
-
-/** The most rows GET /portal/quotes sends, whatever it is asked for. */
-export const QUOTES_LIMIT = 200;
-
-interface Sent {
-  quotes: QuoteSummary[];
-  /** The server's own count, once it is more than the number of rows sent. */
-  known: number | null;
-  /** It sent as many as it ever sends: older ones may exist. */
-  full: boolean;
-}
-
-function sentOf(quotes: QuoteSummary[], pagination: Pagination | undefined): Sent {
-  const total = pagination?.total ?? quotes.length;
-  const known = total > quotes.length ? total : null;
-  return { quotes, known, full: known !== null || quotes.length >= (pagination?.limit ?? QUOTES_LIMIT) };
 }
 
 // 'converted' is shown to the customer as 'Accepted' — the conversion to an
@@ -47,30 +26,16 @@ const STATUS_LABELS: Record<string, string> = {
 };
 
 
-export function QuoteList({ quotes: firstRows, pagination, error }: QuoteListProps) {
-  const sent = useRef<Sent | null>(error ? null : sentOf(firstRows, pagination));
-  const list = usePagedList(
-    'Proposals',
-    { rows: firstRows.slice(0, PAGE_SIZE), total: firstRows.length, error },
-    async (page) => {
-      if (!sent.current) {
-        const response = await portalApi.getQuotes({ page: 1, limit: QUOTES_LIMIT });
-        if (!response.data) return response;
-        sent.current = sentOf(response.data, response.pagination);
-      }
-      const { quotes } = sent.current;
-      return {
-        data: quotes.slice((page - 1) * PAGE_SIZE, page * PAGE_SIZE),
-        pagination: { page, limit: PAGE_SIZE, total: quotes.length },
-      };
-    },
+export function QuoteList({ quotes: firstRows, total, error }: QuoteListProps) {
+  const list = usePagedList('Proposals', { rows: firstRows, total, error }, (page) =>
+    portalApi.getQuotes({ page, limit: PAGE_SIZE }),
   );
-  const { quotes: all, known, full } = sent.current ?? { quotes: [], known: null, full: false };
-  const quotes = list.rows;
+  const { rows: quotes, complete } = list;
 
-  // The ledger totals itself: how many entries still need the customer's hand,
-  // over every row the server sent, not only the page on screen.
-  const awaiting = all.filter((q) => q.status === 'sent' || q.status === 'viewed').length;
+  // The ledger totals itself: how many entries still need the customer's hand.
+  // Over one page of a longer list it is a count of that page, and says so.
+  const awaiting = quotes.filter((q) => q.status === 'sent' || q.status === 'viewed').length;
+  const onPage = complete ? '' : ' on this page';
 
   return (
     <div>
@@ -150,27 +115,13 @@ export function QuoteList({ quotes: firstRows, pagination, error }: QuoteListPro
             className="border-t border-border px-4 pt-3.5 text-xs font-semibold uppercase tracking-[0.08em] text-muted-foreground"
             data-testid="quote-ledger-foot"
           >
-            {full
-              ? `${awaiting} of the ${all.length} newest proposals awaiting your review`
-              : awaiting === 0
-              ? 'Nothing awaiting your review'
-              : awaiting === 1
-                ? '1 proposal awaiting your review'
-                : `${awaiting} proposals awaiting your review`}
+            {awaiting === 0
+              ? `Nothing awaiting your review${onPage}`
+              : `${awaiting} ${awaiting === 1 ? 'proposal' : 'proposals'} awaiting your review${onPage}`}
           </div>
         </div>
       )}
-      <Pager
-        {...list.pagerProps}
-        totalLabel={full ? `the ${all.length} newest` : list.pagerProps.totalLabel}
-      />
-      {full && !list.failed && (
-        <p data-testid="quote-list-more" className="mt-3.5 px-4 text-sm text-muted-foreground">
-          {known !== null
-            ? `These are the ${all.length} newest of your ${known} proposals. Your IT team can send you the older ones.`
-            : `There may be older proposals than the ${all.length} listed here. Your IT team can send them to you.`}
-        </p>
-      )}
+      <Pager {...list.pagerProps} />
       </div>
     </div>
   );
