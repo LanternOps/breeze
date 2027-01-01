@@ -1,6 +1,7 @@
-import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { i18n, loadLocale } from '@/lib/i18n';
 
 const fetchWithAuth = vi.fn();
 vi.mock('../../stores/auth', async (importOriginal) => ({
@@ -263,13 +264,63 @@ describe('TrustQueue', () => {
       expect(await adminRow('Beta IT')).toBeInTheDocument();
     });
 
-    it.each([[500, {}], [403, { error: 'forbidden' }]])('a Load more that fails with %i keeps the rows', async (status, body) => {
-      serve({ '': () => queueResponse([row], 'c2'), c2: () => jsonResponse(body, status) });
+    it('a Load more that fails keeps the rows', async () => {
+      serve({ '': () => queueResponse([row], 'c2'), c2: () => jsonResponse({}, 500) });
       render(<TrustQueue />);
       await adminRow('Acme MSP');
       fireEvent.click(screen.getByRole('button', { name: 'Load more' }));
       expect(await screen.findByTestId('trust-queue-more-error')).toBeInTheDocument();
       expect(isThere('Acme MSP')).toBe(true);
+    });
+
+    it.each([401, 403])('a Load more that is refused with %i ends the page like the first read: no rows, no actions, no error below', async (status) => {
+      serve({ '': () => queueResponse([row], 'c2'), c2: () => jsonResponse({ error: 'forbidden' }, status) });
+      render(<TrustQueue />);
+      await adminRow('Acme MSP');
+      press('Approve');
+      await screen.findByRole('dialog');
+      fireEvent.click(screen.getByText('Load more'));
+      expect(await screen.findByTestId('trust-queue-requires-platform-admin')).toBeInTheDocument();
+      expect(isThere('Acme MSP')).toBe(false);
+      expect(screen.queryByRole('dialog')).toBeNull();
+      expect(screen.queryByTestId('trust-queue-more-error')).toBeNull();
+    });
+
+    it.each([
+      ['with partners', () => queueResponse([second])],
+      ['with an error', () => jsonResponse({}, 500)],
+    ])('a Load more that answers %s after an action was refused brings nothing back', async (_how, late) => {
+      let answer: (page: Response) => void = () => {};
+      fetchWithAuth.mockImplementation((url: string, options?: RequestInit) => {
+        if (options?.method === 'POST') return Promise.resolve(jsonResponse({ error: 'No' }, 403));
+        if (url === FIRST) return Promise.resolve(queueResponse([row], 'c2'));
+        return new Promise<Response>((resolve) => { answer = resolve; });
+      });
+      render(<TrustQueue />);
+      await adminRow('Acme MSP');
+      fireEvent.click(screen.getByRole('button', { name: 'Load more' }));
+      await send('Approve', 'known partner');
+      await screen.findByTestId('trust-queue-requires-platform-admin');
+      await act(async () => answer(late()));
+      await act(async () => { await new Promise((resolve) => setTimeout(resolve, 20)); });
+      expect(screen.getByTestId('trust-queue-requires-platform-admin')).toBeInTheDocument();
+      expect(screen.queryByRole('table')).toBeNull();
+      expect(isThere('Beta IT')).toBe(false);
+    });
+
+    it('an action that fails after the page ended is told in a toast, for its window is gone', async () => {
+      let refuse: (answer: Response) => void = () => {};
+      fetchWithAuth.mockImplementation((url: string, options?: RequestInit) => {
+        if (options?.method === 'POST') return new Promise<Response>((resolve) => { refuse = resolve; });
+        return Promise.resolve(url === FIRST ? queueResponse([row], 'c2') : jsonResponse({ error: 'forbidden' }, 403));
+      });
+      render(<TrustQueue />);
+      await adminRow('Acme MSP');
+      await send('Restrict', 'needs a closer look');
+      fireEvent.click(screen.getByText('Load more'));
+      await screen.findByTestId('trust-queue-requires-platform-admin');
+      await act(async () => refuse(jsonResponse({ error: 'It did not work' }, 500)));
+      await waitFor(() => expect(showToast).toHaveBeenCalledWith({ message: 'It did not work', type: 'error' }));
     });
 
     it('reads a page once when the last row leaves while Load more is under way', async () => {
@@ -391,7 +442,32 @@ describe('TrustQueue', () => {
     await adminRow('Acme MSP');
     await send('Suspend', 'Confirmed abusive activity', 'operator@example.com');
     expect(await within(screen.getByRole('dialog')).findByRole('alert')).toHaveTextContent(/is suspended, but/);
-    expect(within(screen.getByTestId('trust-queue-row-partner-1')).getByText('Confirmed abusive activity')).toBeInTheDocument();
+    expect(inTable().getByTestId('trust-queue-account-partner-1')).toHaveTextContent('Account suspended');
+  });
+
+  it('after Suspend the account is suspended, and the trust state keeps its reason and its time', async () => {
+    fetchWithAuth.mockImplementation((_url: string, options?: RequestInit) =>
+      Promise.resolve(options ? jsonResponse({ success: true, status: 'suspended' }) : queueResponse()));
+    render(<TrustQueue />);
+    await adminRow('Acme MSP');
+    const cells = () => within(firstRow()).getAllByRole('cell').map((cell) => cell.textContent);
+    const before = cells();
+    expect(screen.queryByTestId('trust-queue-account-partner-1')).toBeNull();
+    await send('Suspend', 'Confirmed abusive activity', 'operator@example.com');
+    await waitFor(() => expect(inTable().getByTestId('trust-queue-account-partner-1')).toHaveTextContent('Account suspended'));
+    expect(within(screen.getByTestId('trust-queue-cards')).getByTestId('trust-queue-account-partner-1')).toHaveTextContent('Account suspended');
+    expect(firstRow()).toHaveTextContent('New partner review');
+    expect(firstRow()).not.toHaveTextContent('Confirmed abusive activity');
+    // Only the cell with the name says something new.
+    expect(cells().filter((text, i) => text !== before[i])).toEqual([expect.stringContaining('Account suspended')]);
+  });
+
+  it('a partner who was suspended before says so too, and an account state that the page does not know is shown as it is', async () => {
+    fetchWithAuth.mockResolvedValue(queueResponse([{ ...row, status: 'suspended' }, { ...row, id: 'partner-2', name: 'Beta IT', status: 'on_ice' }]));
+    render(<TrustQueue />);
+    await adminRow('Acme MSP');
+    expect(inTable().getByTestId('trust-queue-account-partner-1')).toHaveTextContent('Account suspended');
+    expect(inTable().getByTestId('trust-queue-account-partner-2')).toHaveTextContent('on_ice');
   });
 
   it.each([
@@ -695,5 +771,56 @@ describe('as a shared list', () => {
     render(<TrustQueue />);
     await adminRow('Acme MSP');
     expect(inTable().getAllByText('Not requested')).toHaveLength(1);
+  });
+});
+
+describe('in the language of the person', () => {
+  const restrictedByBilling = {
+    ...row, trustState: 'restricted', signupIpClass: 'hosting', signupIpClassSource: 'offline-partial', trustChangedAt: null, trustReviewRequestedAt: null,
+    fraudFlagRestore: { previousTrustState: 'trusted', restrictedAt: '2026-11-18T10:00:00Z', flags: [{ id: 'f1', kind: 'k', stripeObjectId: 'o1', outcome: 'restricted' }] },
+  };
+  const unknownCodes = {
+    ...row, id: 'partner-2', name: 'Beta IT', trustState: 'on_watch', signupIpClass: 'satellite', signupIpClassSource: 'ipinfo', plan: 'bronze',
+  };
+  beforeEach(async () => { await loadLocale('de-DE'); await i18n.changeLanguage('de-DE'); });
+  afterEach(async () => { await i18n.changeLanguage('en'); });
+
+  it('the page, its rows, the evidence and an action speak it', async () => {
+    fetchWithAuth.mockImplementation((_url: string, options?: RequestInit) =>
+      Promise.resolve(options ? jsonResponse({ success: true }) : queueResponse([restrictedByBilling as never, {
+        ...row, id: 'partner-3', name: 'Gamma IT', promotionBlockers: { blockers: ['too_young', 'new_rule'], evaluatedAt: '2026-11-11T00:00:00Z' },
+      } as never], 'c2')));
+    render(<TrustQueue />);
+    await screen.findAllByText('Acme MSP');
+    expect(screen.getByRole('heading', { level: 1 })).toHaveTextContent('Warteschlange für Partnervertrauen');
+    fireEvent.click(inTable().getByTestId('trust-queue-expand-partner-1'));
+    const page = document.body.textContent!;
+    for (const english of [
+      'Trust state', 'Signup IP', 'Promotion blockers', 'Review requested', 'restricted', 'Billing fraud flag', 'Not available', 'Held by restriction',
+      'Tor list only', 'Partner younger', 'Not requested', 'Cardholder', 'Payment', 'No enrolled', 'Load more', 'Approve', 'as of',
+    ]) expect(page).not.toContain(english);
+    expect(page).toContain('new_rule');
+    fireEvent.click(inTable().getByRole('button', { name: 'Acme MSP freigeben' }));
+    await screen.findByRole('dialog');
+  });
+
+  it('a code that the page does not know stays visible as it is', async () => {
+    fetchWithAuth.mockResolvedValue(queueResponse([unknownCodes as never]));
+    render(<TrustQueue />);
+    await screen.findAllByText('Beta IT');
+    for (const code of ['on_watch', 'satellite', 'ipinfo', 'bronze']) expect(inTable().getByText(code)).toBeInTheDocument();
+  });
+
+  it('a result is told in it', async () => {
+    fetchWithAuth.mockImplementation((_url: string, options?: RequestInit) =>
+      Promise.resolve(options ? jsonResponse({ success: true, trustState: 'trusted' }) : queueResponse([restrictedByBilling as never])));
+    render(<TrustQueue />);
+    await screen.findAllByText('Acme MSP');
+    fireEvent.click(screen.getAllByRole('button', { name: /^Aktionen für Acme MSP|Acme MSP$/ }).at(-1)!);
+    fireEvent.click(await screen.findByRole('menuitem', { name: 'Wiederherstellen' }));
+    const dialog = await screen.findByRole('dialog', { name: 'Acme MSP wiederherstellen?' });
+    expect(dialog).toHaveTextContent('vertrauenswürdig');
+    fireEvent.click(screen.getByTestId('trust-queue-restore-confirm'));
+    await waitFor(() => expect(showToast).toHaveBeenCalledWith({ message: 'Partner wiederhergestellt', type: 'success' }));
   });
 });

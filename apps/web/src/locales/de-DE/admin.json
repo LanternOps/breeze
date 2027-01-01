@@ -564,6 +564,7 @@
       },
       "grants": {
         "loading": "Berechtigungen werden geladen...",
+        "loadingAgain": "Die Berechtigungen werden neu geladen. Angezeigt wird der vorherige Stand.",
         "error": "Berechtigungen konnten nicht geladen werden",
         "empty": "Dieser Partner hat keine Berechtigungen",
         "grantor": "Erteilt von",
@@ -867,7 +868,135 @@
     "trustQueue": {
       "loadedMore": "Geladene Partner: {{loaded}}. Es gibt weitere.",
       "loadedAll": "Partner in der Warteschlange: {{loaded}}",
-      "loadMoreFailed": "Weitere Partner konnten nicht geladen werden"
+      "loadMoreFailed": "Weitere Partner konnten nicht geladen werden",
+      "title": "Warteschlange für Partnervertrauen",
+      "description": "Prüfen Sie die Nachweise zu Partnern und entscheiden Sie als Betreiber.",
+      "requiresPlatformAdmin": "Melden Sie sich als Plattformadministrator an",
+      "loading": "Warteschlange für Partnervertrauen wird geladen…",
+      "loadFailed": "Die Warteschlange für Partnervertrauen konnte nicht geladen werden",
+      "empty": "Die Warteschlange ist leer",
+      "emptyDescription": "Kein Partner wartet auf eine Vertrauensprüfung.",
+      "loadMore": "Mehr laden",
+      "loadingMore": "Wird geladen…",
+      "columns": {
+        "partner": "Partner",
+        "plan": "Tarif",
+        "trustState": "Vertrauensstatus",
+        "reason": "Grund",
+        "changed": "Geändert",
+        "signupIp": "Registrierungs-IP",
+        "blockers": "Hindernisse für die Freigabe",
+        "devices": "Geräte",
+        "reviewRequested": "Prüfung angefordert"
+      },
+      "trustStates": {
+        "probation": "auf Probe",
+        "trusted": "vertrauenswürdig",
+        "restricted": "eingeschränkt"
+      },
+      "accountStates": {
+        "pending": "Konto ausstehend",
+        "suspended": "Konto gesperrt",
+        "churned": "Konto gekündigt",
+        "offboarding": "Konto wird aufgelöst"
+      },
+      "ipClasses": {
+        "residential": "Privatanschluss",
+        "business": "geschäftlich",
+        "hosting": "Hosting",
+        "vpn": "VPN",
+        "tor": "Tor",
+        "unknown": "unbekannt"
+      },
+      "ipSources": {
+        "notRecorded": "nicht erfasst",
+        "nothingFound": "offline: nichts gefunden",
+        "baseline": "Offline-Basisdaten",
+        "torOnly": "offline: nur Tor-Liste",
+        "privateAddress": "private Adresse, nicht geprüft"
+      },
+      "notAvailable": "Nicht verfügbar",
+      "notRequested": "Nicht angefordert",
+      "yes": "Ja",
+      "no": "Nein",
+      "none": "Keine",
+      "fraudFlag": "Betrugshinweis der Abrechnung ({{flags}}); vorher {{state}}",
+      "blockers": {
+        "heldByRestriction": "Durch Einschränkung angehalten",
+        "notEvaluated": "Noch nicht ausgewertet",
+        "asOf": "Stand: {{date}}",
+        "card_not_settled": "Kartenzahlung nicht abgewickelt",
+        "settled_too_recent": "Kartenzahlung vor weniger als 24 Stunden abgewickelt",
+        "signup_ip_hosting": "Registrierungs-IP gehört zu Hosting, VPN oder Tor",
+        "signup_ip_unclassified": "Registrierungs-IP nicht eingestuft",
+        "device_on_tor": "Ein Gerät wurde über Tor registriert",
+        "device_ip_unclassified": "Die Registrierungs-IP eines Geräts ist nicht eingestuft",
+        "unresolved_alert": "Offene Missbrauchswarnung",
+        "billing_hold": "Risikosperre der Abrechnung",
+        "billing_hold_unknown": "Risikosperre der Abrechnung unbekannt",
+        "email_unverified": "E-Mail-Adresse nicht bestätigt",
+        "too_young": "Partner besteht seit weniger als 24 Stunden"
+      },
+      "evidence": {
+        "show": "Nachweise für {{name}} anzeigen",
+        "hide": "Nachweise für {{name}} ausblenden",
+        "missing": "Nachweise sind nicht verfügbar.",
+        "userName": "Name des Benutzers",
+        "cardholderName": "Name des Karteninhabers",
+        "namesMatch": "Namen stimmen überein",
+        "billingRegion": "Abrechnungsregion",
+        "paymentMethods": "Zahlungsmethoden",
+        "paymentFailures": "Fehlgeschlagene Zahlungen",
+        "denials": "Ablehnungen in den letzten 24 Std.",
+        "matchedAxes": "Übereinstimmungen mit gesperrten Partnern",
+        "axes": {
+          "email_domain": "E-Mail-Domain",
+          "billing_card_fingerprint": "Fingerabdruck der Zahlungskarte"
+        },
+        "sendingDomains": "Versanddomains",
+        "devices": "Geräte",
+        "noDevices": "Keine registrierten Geräte",
+        "hostname": "Hostname",
+        "enrollmentIpClass": "IP-Klasse bei der Registrierung",
+        "virtual": "Virtuell"
+      },
+      "actions": {
+        "approve": "Freigeben",
+        "approveName": "{{name}} freigeben",
+        "restrict": "Einschränken",
+        "suspend": "Sperren",
+        "restore": "Wiederherstellen"
+      },
+      "done": {
+        "approve": "Partner freigegeben",
+        "restrict": "Partner eingeschränkt",
+        "suspend": "Partner gesperrt",
+        "restore": "Partner wiederhergestellt"
+      },
+      "errors": {
+        "approve": "Partner konnte nicht freigegeben werden",
+        "restrict": "Partner konnte nicht eingeschränkt werden",
+        "suspend": "Partner konnte nicht gesperrt werden",
+        "restore": "Partner konnte nicht wiederhergestellt werden"
+      },
+      "partialSuspend": "{{name}} ist gesperrt, aber es konnten nicht alle Anmeldungen beendet werden. Sperren Sie den Partner erneut, um die übrigen zu beenden.",
+      "leftovers": {
+        "subscription": "Das Abonnement konnte nicht gekündigt werden und wird möglicherweise weiter berechnet. Kündigen Sie es in Stripe.",
+        "checkouts": "Die offenen Bezahlvorgänge konnten nicht geschlossen werden. Schließen Sie sie in Stripe.",
+        "sessions_one": "Die Remotesitzungen von {{count}} Benutzer konnten nicht beendet werden. Beenden Sie sie von Hand.",
+        "sessions_other": "Die Remotesitzungen von {{count}} Benutzern konnten nicht beendet werden. Beenden Sie sie von Hand.",
+        "message": "{{name}} ist gesperrt, aber es wurde nicht alles beendet. {{rest}}"
+      },
+      "override": {
+        "title": "{{name}} trotz Einschränkung freigeben?",
+        "message": "{{name}} ist eingeschränkt. Mit einer Ausnahme wird der Partner trotzdem freigegeben und verlässt die Warteschlange.",
+        "confirm": "Mit Ausnahme freigeben",
+        "reason": "Grund:"
+      },
+      "restore": {
+        "title": "{{name}} wiederherstellen?",
+        "message": "{{name}} erhält wieder den Status „{{state}}“. Die Abrechnungsobjekte hinter dieser Einschränkung schränken den Partner nicht erneut ein. Bezahlvorgänge, die durch die Einschränkung geschlossen wurden, werden nicht wieder geöffnet."
+      }
     },
     "sendingDomainsAdmin": {
       "title": "Versanddomains der Partner",

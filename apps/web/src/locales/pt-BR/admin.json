@@ -564,6 +564,7 @@
       },
       "grants": {
         "loading": "Carregando concessões...",
+        "loadingAgain": "As concessões estão sendo recarregadas. As exibidas são as anteriores.",
         "error": "Falha ao carregar as concessões",
         "empty": "Este parceiro não tem concessões",
         "grantor": "Concedente",
@@ -867,7 +868,135 @@
     "trustQueue": {
       "loadedMore": "Parceiros carregados: {{loaded}}. Há mais.",
       "loadedAll": "Parceiros na fila: {{loaded}}",
-      "loadMoreFailed": "Não foi possível carregar mais parceiros"
+      "loadMoreFailed": "Não foi possível carregar mais parceiros",
+      "title": "Fila de confiança de parceiros",
+      "description": "Analise as evidências dos parceiros e tome uma decisão como operador.",
+      "requiresPlatformAdmin": "Entre como administrador da plataforma",
+      "loading": "Carregando a fila de confiança de parceiros…",
+      "loadFailed": "Não foi possível carregar a fila de confiança de parceiros",
+      "empty": "A fila de confiança está vazia",
+      "emptyDescription": "Nenhum parceiro aguarda uma análise de confiança.",
+      "loadMore": "Carregar mais",
+      "loadingMore": "Carregando…",
+      "columns": {
+        "partner": "Parceiro",
+        "plan": "Plano",
+        "trustState": "Estado de confiança",
+        "reason": "Motivo",
+        "changed": "Alterado",
+        "signupIp": "IP de cadastro",
+        "blockers": "Impedimentos para a aprovação",
+        "devices": "Dispositivos",
+        "reviewRequested": "Análise solicitada"
+      },
+      "trustStates": {
+        "probation": "em avaliação",
+        "trusted": "confiável",
+        "restricted": "restrito"
+      },
+      "accountStates": {
+        "pending": "Conta pendente",
+        "suspended": "Conta suspensa",
+        "churned": "Conta cancelada",
+        "offboarding": "Conta em encerramento"
+      },
+      "ipClasses": {
+        "residential": "residencial",
+        "business": "empresarial",
+        "hosting": "hospedagem",
+        "vpn": "VPN",
+        "tor": "Tor",
+        "unknown": "desconhecido"
+      },
+      "ipSources": {
+        "notRecorded": "não registrado",
+        "nothingFound": "offline: nada encontrado",
+        "baseline": "dados básicos offline",
+        "torOnly": "offline: somente lista do Tor",
+        "privateAddress": "endereço privado, não verificado"
+      },
+      "notAvailable": "Não disponível",
+      "notRequested": "Não solicitada",
+      "yes": "Sim",
+      "no": "Não",
+      "none": "Nenhum",
+      "fraudFlag": "Alerta de fraude da cobrança ({{flags}}); antes: {{state}}",
+      "blockers": {
+        "heldByRestriction": "Retido pela restrição",
+        "notEvaluated": "Ainda não avaliado",
+        "asOf": "em {{date}}",
+        "card_not_settled": "Pagamento com cartão não liquidado",
+        "settled_too_recent": "Pagamento com cartão liquidado há menos de 24 horas",
+        "signup_ip_hosting": "O IP de cadastro é de hospedagem, VPN ou Tor",
+        "signup_ip_unclassified": "IP de cadastro não classificado",
+        "device_on_tor": "Um dispositivo foi registrado pelo Tor",
+        "device_ip_unclassified": "O IP de registro de um dispositivo não está classificado",
+        "unresolved_alert": "Alerta de abuso não resolvido",
+        "billing_hold": "Retenção por risco de cobrança",
+        "billing_hold_unknown": "Retenção por risco de cobrança desconhecida",
+        "email_unverified": "E-mail não verificado",
+        "too_young": "Parceiro com menos de 24 horas"
+      },
+      "evidence": {
+        "show": "Mostrar as evidências de {{name}}",
+        "hide": "Ocultar as evidências de {{name}}",
+        "missing": "As evidências não estão disponíveis.",
+        "userName": "Nome do usuário",
+        "cardholderName": "Nome do titular do cartão",
+        "namesMatch": "Os nomes coincidem",
+        "billingRegion": "Região de cobrança",
+        "paymentMethods": "Formas de pagamento",
+        "paymentFailures": "Falhas de pagamento",
+        "denials": "Recusas nas últimas 24 h",
+        "matchedAxes": "Coincidências com parceiros suspensos",
+        "axes": {
+          "email_domain": "Domínio de e-mail",
+          "billing_card_fingerprint": "Impressão digital do cartão de pagamento"
+        },
+        "sendingDomains": "Domínios de envio",
+        "devices": "Dispositivos",
+        "noDevices": "Nenhum dispositivo registrado",
+        "hostname": "Nome do host",
+        "enrollmentIpClass": "Classe de IP no registro",
+        "virtual": "Virtual"
+      },
+      "actions": {
+        "approve": "Aprovar",
+        "approveName": "Aprovar {{name}}",
+        "restrict": "Restringir",
+        "suspend": "Suspender",
+        "restore": "Restaurar"
+      },
+      "done": {
+        "approve": "Parceiro aprovado",
+        "restrict": "Parceiro restrito",
+        "suspend": "Parceiro suspenso",
+        "restore": "Parceiro restaurado"
+      },
+      "errors": {
+        "approve": "Não foi possível aprovar o parceiro",
+        "restrict": "Não foi possível restringir o parceiro",
+        "suspend": "Não foi possível suspender o parceiro",
+        "restore": "Não foi possível restaurar o parceiro"
+      },
+      "partialSuspend": "{{name}} está suspenso, mas nem todas as sessões de login puderam ser encerradas. Suspenda-o novamente para encerrar as restantes.",
+      "leftovers": {
+        "subscription": "A assinatura não pôde ser cancelada e ainda pode ser cobrada. Cancele-a no Stripe.",
+        "checkouts": "Os pagamentos em aberto não puderam ser fechados. Feche-os no Stripe.",
+        "sessions_one": "As sessões remotas de {{count}} usuário não puderam ser encerradas. Encerre-as manualmente.",
+        "sessions_other": "As sessões remotas de {{count}} usuários não puderam ser encerradas. Encerre-as manualmente.",
+        "message": "{{name}} está suspenso, mas nem tudo foi encerrado. {{rest}}"
+      },
+      "override": {
+        "title": "Aprovar {{name}} com uma exceção?",
+        "message": "{{name}} está restrito. Uma exceção o aprova mesmo assim, e ele sai da fila.",
+        "confirm": "Aprovar com exceção",
+        "reason": "Motivo:"
+      },
+      "restore": {
+        "title": "Restaurar {{name}}?",
+        "message": "{{name}} volta ao estado “{{state}}”. Os objetos de cobrança que causaram esta restrição não o restringirão novamente. Os pagamentos fechados pela restrição não são reabertos."
+      }
     },
     "sendingDomainsAdmin": {
       "title": "Domínios de envio dos parceiros",

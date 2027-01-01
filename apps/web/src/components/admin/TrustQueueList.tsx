@@ -1,4 +1,5 @@
 import { useMemo, useState } from 'react';
+import type { TFunction } from 'i18next';
 import { useTranslation } from 'react-i18next';
 import { ChevronDown, ChevronRight } from 'lucide-react';
 import { formatDateTime } from '@/lib/dateTimeFormat';
@@ -7,7 +8,7 @@ import { ListCards } from '../shared/list/ListCards';
 import { ListTable, resolveColumns } from '../shared/list/ListTable';
 import { RowActions } from '../shared/list/RowActions';
 import type { ListContext, RowLayout } from '../shared/list/types';
-import { blockerLabel, signupSourceLabel, type RecordedPromotionBlockers } from './TrustClassifierBanner';
+import type { RecordedPromotionBlockers } from './TrustClassifierBanner';
 import type { TrustAction } from './TrustActionDialog';
 
 type EvidenceCard = {
@@ -72,56 +73,81 @@ export type FraudFlagRestore = {
   flags: Array<{ id: string; kind: string; stripeObjectId: string; outcome: string }>;
 };
 
-const dateText = (value: string | null, missing = 'Not available') => (value ? formatDateTime(value, { fallback: 'Not available' }) : missing);
+type T = TFunction<'admin'>;
 
-const displayValue = (value: string | number | null) => value ?? 'Not available';
-const displayBoolean = (value: boolean | null) => value === null ? 'Not available' : value ? 'Yes' : 'No';
+/** A code that this page does not know is shown as the server sent it. */
+export const trustStateLabel = (t: T, state: string): string => t(/* i18n-dynamic */ `admin.trustQueue.trustStates.${state}`, { defaultValue: state });
+const accountStateLabel = (t: T, status: string): string => t(/* i18n-dynamic */ `admin.trustQueue.accountStates.${status}`, { defaultValue: status });
+const ipClassLabel = (t: T, ipClass: string): string => t(/* i18n-dynamic */ `admin.trustQueue.ipClasses.${ipClass}`, { defaultValue: ipClass });
+const blockerLabel = (t: T, blocker: string): string => t(/* i18n-dynamic */ `admin.trustQueue.blockers.${blocker}`, { defaultValue: blocker });
+const axisLabel = (t: T, axis: string): string => t(/* i18n-dynamic */ `admin.trustQueue.evidence.axes.${axis}`, { defaultValue: axis });
+
+/** How the stored class of the signup address was found. */
+function ipSourceLabel(t: T, ipClass: string, source: string | null | undefined): string {
+  if (!source) return t('admin.trustQueue.ipSources.notRecorded');
+  if (source === 'offline') return ipClass === 'unknown' ? t('admin.trustQueue.ipSources.nothingFound') : t('admin.trustQueue.ipSources.baseline');
+  if (source === 'offline-partial') return t('admin.trustQueue.ipSources.torOnly');
+  if (source === 'none') return t('admin.trustQueue.ipSources.privateAddress');
+  return source;
+}
+
+function dateText(t: T, value: string | null, missing = t('admin.trustQueue.notAvailable')): string {
+  return value ? formatDateTime(value, { fallback: t('admin.trustQueue.notAvailable') }) : missing;
+}
+const displayValue = (t: T, value: string | number | null) => value ?? t('admin.trustQueue.notAvailable');
+const displayBoolean = (t: T, value: boolean | null) =>
+  value === null ? t('admin.trustQueue.notAvailable') : value ? t('admin.trustQueue.yes') : t('admin.trustQueue.no');
 
 function EvidenceCardDetails({ card }: { card: EvidenceCard }) {
+  const { t } = useTranslation('admin');
   return (
     <div className="space-y-5" data-testid={`trust-queue-card-${card.partner.id}`}>
       <dl className="grid gap-4 text-sm sm:grid-cols-2 lg:grid-cols-4">
-        <div><dt className="text-muted-foreground">User name</dt><dd className="font-medium">{displayValue(card.identity.userName)}</dd></div>
-        <div><dt className="text-muted-foreground">Cardholder name</dt><dd className="font-medium">{displayValue(card.identity.cardholderName)}</dd></div>
-        <div><dt className="text-muted-foreground">Names match</dt><dd className="font-medium">{displayBoolean(card.identity.namesMatch)}</dd></div>
-        <div><dt className="text-muted-foreground">Billing region</dt><dd className="font-medium">{displayValue(card.billing.region)}</dd></div>
-        <div><dt className="text-muted-foreground">Payment methods</dt><dd className="font-medium">{card.billing.distinctPaymentMethods}</dd></div>
-        <div><dt className="text-muted-foreground">Payment failures</dt><dd className="font-medium">{card.billing.failedAttempts}</dd></div>
-        <div><dt className="text-muted-foreground">Denials in last 24 h</dt><dd className="font-medium">{card.denials24h}</dd></div>
+        <div><dt className="text-muted-foreground">{t('admin.trustQueue.evidence.userName')}</dt><dd className="font-medium">{displayValue(t, card.identity.userName)}</dd></div>
+        <div><dt className="text-muted-foreground">{t('admin.trustQueue.evidence.cardholderName')}</dt><dd className="font-medium">{displayValue(t, card.identity.cardholderName)}</dd></div>
+        <div><dt className="text-muted-foreground">{t('admin.trustQueue.evidence.namesMatch')}</dt><dd className="font-medium">{displayBoolean(t, card.identity.namesMatch)}</dd></div>
+        <div><dt className="text-muted-foreground">{t('admin.trustQueue.evidence.billingRegion')}</dt><dd className="font-medium">{displayValue(t, card.billing.region)}</dd></div>
+        <div><dt className="text-muted-foreground">{t('admin.trustQueue.evidence.paymentMethods')}</dt><dd className="font-medium">{card.billing.distinctPaymentMethods}</dd></div>
+        <div><dt className="text-muted-foreground">{t('admin.trustQueue.evidence.paymentFailures')}</dt><dd className="font-medium">{card.billing.failedAttempts}</dd></div>
+        <div><dt className="text-muted-foreground">{t('admin.trustQueue.evidence.denials')}</dt><dd className="font-medium">{card.denials24h}</dd></div>
         <div>
-          <dt className="text-muted-foreground">Matched suspended axes</dt>
+          <dt className="text-muted-foreground">{t('admin.trustQueue.evidence.matchedAxes')}</dt>
           <dd className="font-medium">
             {card.matchedSuspendedAxes.length
-              ? card.matchedSuspendedAxes.map((axis) => axis === 'email_domain' ? 'Email domain' : 'Billing card fingerprint').join(', ')
-              : 'None'}
+              ? card.matchedSuspendedAxes.map((axis) => axisLabel(t, axis)).join(', ')
+              : t('admin.trustQueue.none')}
           </dd>
         </div>
         <div data-testid={`trust-queue-sending-domains-${card.partner.id}`}>
-          <dt className="text-muted-foreground">Sending domains</dt>
+          <dt className="text-muted-foreground">{t('admin.trustQueue.evidence.sendingDomains')}</dt>
           <dd className="font-medium">
             {card.sendingDomains.length
               ? card.sendingDomains.map((d) => `${d.domain} (${d.status})`).join(', ')
-              : 'None'}
+              : t('admin.trustQueue.none')}
           </dd>
         </div>
       </dl>
 
       <div>
-        <h3 className="text-sm font-semibold">Devices</h3>
+        <h3 className="text-sm font-semibold">{t('admin.trustQueue.evidence.devices')}</h3>
         {card.devices.length === 0 ? (
-          <p className="mt-2 text-sm text-muted-foreground">No enrolled devices</p>
+          <p className="mt-2 text-sm text-muted-foreground">{t('admin.trustQueue.evidence.noDevices')}</p>
         ) : (
           <div className="mt-2 overflow-x-auto rounded-md border">
             <table className="w-full text-left text-sm">
               <thead className="bg-muted/40 text-xs uppercase text-muted-foreground">
-                <tr><th className="px-3 py-2">Hostname</th><th className="px-3 py-2">Enrollment IP class</th><th className="px-3 py-2">Virtual</th></tr>
+                <tr>
+                  <th className="px-3 py-2">{t('admin.trustQueue.evidence.hostname')}</th>
+                  <th className="px-3 py-2">{t('admin.trustQueue.evidence.enrollmentIpClass')}</th>
+                  <th className="px-3 py-2">{t('admin.trustQueue.evidence.virtual')}</th>
+                </tr>
               </thead>
               <tbody className="divide-y">
                 {card.devices.map((device, index) => (
                   <tr key={`${device.hostname}-${index}`}>
                     <td className="px-3 py-2 font-medium">{device.hostname}</td>
-                    <td className="px-3 py-2">{device.enrollmentIpClass}</td>
-                    <td className="px-3 py-2">{device.isVirtual ? 'Yes' : 'No'}</td>
+                    <td className="px-3 py-2">{ipClassLabel(t, device.enrollmentIpClass)}</td>
+                    <td className="px-3 py-2">{displayBoolean(t, device.isVirtual)}</td>
                   </tr>
                 ))}
               </tbody>
@@ -134,70 +160,79 @@ function EvidenceCardDetails({ card }: { card: EvidenceCard }) {
 }
 
 function BlockersCell({ row }: { row: TrustQueueRow }) {
-  if (row.trustState !== 'probation') return <span className="text-muted-foreground">Held by restriction</span>;
-  if (!row.promotionBlockers) return <span className="text-muted-foreground">Not evaluated yet</span>;
-  const asOf = <div className="mt-1 text-muted-foreground">as of {dateText(row.promotionBlockers.evaluatedAt)}</div>;
-  if (row.promotionBlockers.blockers.length === 0) return <><span className="text-muted-foreground">None</span>{asOf}</>;
+  const { t } = useTranslation('admin');
+  if (row.trustState !== 'probation') return <span className="text-muted-foreground">{t('admin.trustQueue.blockers.heldByRestriction')}</span>;
+  if (!row.promotionBlockers) return <span className="text-muted-foreground">{t('admin.trustQueue.blockers.notEvaluated')}</span>;
+  const asOf = <div className="mt-1 text-muted-foreground">{t('admin.trustQueue.blockers.asOf', { date: dateText(t, row.promotionBlockers.evaluatedAt) })}</div>;
+  if (row.promotionBlockers.blockers.length === 0) return <><span className="text-muted-foreground">{t('admin.trustQueue.none')}</span>{asOf}</>;
   return (
     <>
       <ul className="space-y-0.5">
-        {row.promotionBlockers.blockers.map((blocker) => <li key={blocker}>{blockerLabel(blocker)}</li>)}
+        {row.promotionBlockers.blockers.map((blocker) => <li key={blocker}>{blockerLabel(t, blocker)}</li>)}
       </ul>
       {asOf}
     </>
   );
 }
 
-const COLUMNS: ListColumn<TrustQueueRow>[] = [
+const columnsOf = (t: T): ListColumn<TrustQueueRow>[] => [
   {
-    id: 'partner', label: 'Partner', card: 'title', locked: true,
+    id: 'partner', label: t('admin.trustQueue.columns.partner'), card: 'title', locked: true,
     cell: (row) => (
       <div className="min-w-32 [overflow-wrap:anywhere]">
         <span className="font-medium">{row.name}</span>
         <div className="text-xs font-normal text-muted-foreground">{row.slug}</div>
+        {row.status !== 'active' && (
+          <div
+            className={`text-xs font-medium ${row.status === 'suspended' ? 'text-destructive-ink' : 'text-muted-foreground'}`}
+            data-testid={`trust-queue-account-${row.id}`}
+          >
+            {accountStateLabel(t, row.status)}
+          </div>
+        )}
       </div>
     ),
   },
-  { id: 'plan', label: 'Plan', cell: (row) => row.plan },
+  { id: 'plan', label: t('admin.trustQueue.columns.plan'), cell: (row) => row.plan },
   {
-    id: 'trustState', label: 'Trust state',
+    id: 'trustState', label: t('admin.trustQueue.columns.trustState'),
     cell: (row) => (
       <>
-        {row.trustState}
+        {trustStateLabel(t, row.trustState)}
         {row.fraudFlagRestore && (
           <div className="text-xs text-muted-foreground" data-testid={`trust-queue-fraud-restore-${row.id}`}>
-            Billing fraud flag ({row.fraudFlagRestore.flags.length}); was {row.fraudFlagRestore.previousTrustState}
+            {t('admin.trustQueue.fraudFlag', { flags: row.fraudFlagRestore.flags.length, state: trustStateLabel(t, row.fraudFlagRestore.previousTrustState) })}
           </div>
         )}
       </>
     ),
   },
   {
-    id: 'reason', label: 'Reason',
-    cell: (row) => <div className="min-w-32 max-w-56 text-muted-foreground [overflow-wrap:anywhere]">{row.trustReason ?? 'Not available'}</div>,
+    id: 'reason', label: t('admin.trustQueue.columns.reason'),
+    cell: (row) => <div className="min-w-32 max-w-56 text-muted-foreground [overflow-wrap:anywhere]">{row.trustReason ?? t('admin.trustQueue.notAvailable')}</div>,
   },
-  { id: 'changed', label: 'Changed', cell: (row) => <span className="text-muted-foreground">{dateText(row.trustChangedAt)}</span> },
+  { id: 'changed', label: t('admin.trustQueue.columns.changed'), cell: (row) => <span className="text-muted-foreground">{dateText(t, row.trustChangedAt)}</span> },
   {
-    id: 'signupIp', label: 'Signup IP',
+    id: 'signupIp', label: t('admin.trustQueue.columns.signupIp'),
     cell: (row) => (
       <>
-        <span>{row.signupIpClass}</span>
-        <div className="text-xs text-muted-foreground">ASN {displayValue(row.signupIpAsn)}</div>
-        <div className="text-xs text-muted-foreground" data-testid={`trust-queue-ip-source-${row.id}`}>{signupSourceLabel(row.signupIpClass, row.signupIpClassSource)}</div>
+        <span>{ipClassLabel(t, row.signupIpClass)}</span>
+        <div className="text-xs text-muted-foreground">ASN {displayValue(t, row.signupIpAsn)}</div>
+        <div className="text-xs text-muted-foreground" data-testid={`trust-queue-ip-source-${row.id}`}>{ipSourceLabel(t, row.signupIpClass, row.signupIpClassSource)}</div>
       </>
     ),
   },
   {
-    id: 'blockers', label: 'Promotion blockers',
+    id: 'blockers', label: t('admin.trustQueue.columns.blockers'),
     cell: (row) => <div className="max-w-56 text-xs" data-testid={`trust-queue-blockers-${row.id}`}><BlockersCell row={row} /></div>,
   },
-  { id: 'devices', label: 'Devices', align: 'right', cell: (row) => row.deviceCount },
+  { id: 'devices', label: t('admin.trustQueue.columns.devices'), align: 'right', cell: (row) => row.deviceCount },
   {
-    id: 'reviewRequested', label: 'Review requested',
-    cell: (row) => <span className="text-muted-foreground">{dateText(row.trustReviewRequestedAt, 'Not requested')}</span>,
+    id: 'reviewRequested', label: t('admin.trustQueue.columns.reviewRequested'),
+    cell: (row) => <span className="text-muted-foreground">{dateText(t, row.trustReviewRequestedAt, t('admin.trustQueue.notRequested'))}</span>,
   },
 ];
-const COLUMN_IDS = COLUMNS.map(({ id }) => id);
+const COLUMN_IDS = ['partner', 'plan', 'trustState', 'reason', 'changed', 'signupIp', 'blockers', 'devices', 'reviewRequested'];
 const LOCKED = ['partner'];
 /** No column depends on the organization or on a permission. */
 const CONTEXT: ListContext = { scope: 'all', orgId: null, permissions: new Set() };
@@ -222,12 +257,13 @@ interface TrustQueueListProps {
  */
 export function TrustQueueList({ rows, more, onAction, onRestore }: TrustQueueListProps) {
   const { t } = useTranslation('admin');
+  const columns = useMemo(() => columnsOf(t), [t]);
   const [expanded, setExpanded] = useState<ReadonlySet<string>>(() => new Set());
   const prefs = useListPreferences({ listId: 'admin-trust-queue', columnIds: COLUMN_IDS, defaultColumns: COLUMN_IDS, lockedColumns: LOCKED });
   const visible = useMemo(() => new Set(prefs.visibleColumnIds), [prefs.visibleColumnIds]);
   const { shown, chooserItems } = useMemo(
-    () => resolveColumns(COLUMNS, prefs.preferences.columns.map(({ id }) => id), visible, CONTEXT),
-    [prefs.preferences, visible],
+    () => resolveColumns(columns, prefs.preferences.columns.map(({ id }) => id), visible, CONTEXT),
+    [columns, prefs.preferences, visible],
   );
 
   const toggle = (id: string) => setExpanded((current) => {
@@ -243,7 +279,7 @@ export function TrustQueueList({ rows, more, onAction, onRestore }: TrustQueueLi
           type="button"
           onClick={() => toggle(row.id)}
           aria-expanded={isExpanded}
-          aria-label={`${isExpanded ? 'Hide' : 'Show'} evidence for ${row.name}`}
+          aria-label={isExpanded ? t('admin.trustQueue.evidence.hide', { name: row.name }) : t('admin.trustQueue.evidence.show', { name: row.name })}
           data-testid={`trust-queue-expand-${row.id}`}
           className="rounded p-2 hover:bg-muted md:p-1"
         >
@@ -251,7 +287,7 @@ export function TrustQueueList({ rows, more, onAction, onRestore }: TrustQueueLi
         </button>
       ),
       after: isExpanded
-        ? <div className="py-3 text-foreground md:px-3">{row.card ? <EvidenceCardDetails card={row.card} /> : <p className="text-sm text-muted-foreground">Evidence is not available.</p>}</div>
+        ? <div className="py-3 text-foreground md:px-3">{row.card ? <EvidenceCardDetails card={row.card} /> : <p className="text-sm text-muted-foreground">{t('admin.trustQueue.evidence.missing')}</p>}</div>
         : undefined,
     };
   };
@@ -268,10 +304,10 @@ export function TrustQueueList({ rows, more, onAction, onRestore }: TrustQueueLi
     ...more,
   });
   const actions = [
-    action('approve', 'Approve', (row) => onAction(row, 'approve'), { primary: true, accessibleName: (row) => `Approve ${row.name}` }),
-    action('restore', 'Restore', onRestore, { visibleFor: (row) => Boolean(row.fraudFlagRestore) }),
-    action('restrict', 'Restrict', (row) => onAction(row, 'restrict')),
-    action('suspend', 'Suspend', (row) => onAction(row, 'suspend'), { confirm: 'destructive' }),
+    action('approve', t('admin.trustQueue.actions.approve'), (row) => onAction(row, 'approve'), { primary: true, accessibleName: (row) => t('admin.trustQueue.actions.approveName', { name: row.name }) }),
+    action('restore', t('admin.trustQueue.actions.restore'), onRestore, { visibleFor: (row) => Boolean(row.fraudFlagRestore) }),
+    action('restrict', t('admin.trustQueue.actions.restrict'), (row) => onAction(row, 'restrict')),
+    action('suspend', t('admin.trustQueue.actions.suspend'), (row) => onAction(row, 'suspend'), { confirm: 'destructive' }),
   ];
   const rowActions = (testId: string) => (row: TrustQueueRow) => (
     <RowActions row={row} rowId={row.id} rowLabel={row.name} actions={actions} permits={permits} testId={testId} />
@@ -293,7 +329,7 @@ export function TrustQueueList({ rows, more, onAction, onRestore }: TrustQueueLi
         />
       </div>
       <ListTable
-        label="Partner trust queue"
+        label={t('admin.trustQueue.title')}
         columns={shown}
         rows={rows}
         getRowId={rowId}

@@ -564,6 +564,7 @@
       },
       "grants": {
         "loading": "Loading grants...",
+        "loadingAgain": "Loading grants again. The ones shown are from before.",
         "error": "Failed to load grants",
         "empty": "This partner has no grants",
         "grantor": "Grantor",
@@ -867,7 +868,135 @@
     "trustQueue": {
       "loadedMore": "Partners loaded: {{loaded}}. There are more.",
       "loadedAll": "Partners in the queue: {{loaded}}",
-      "loadMoreFailed": "More partners could not be loaded"
+      "loadMoreFailed": "More partners could not be loaded",
+      "title": "Partner trust queue",
+      "description": "Review partner evidence and take an operator action.",
+      "requiresPlatformAdmin": "Sign in as a platform admin",
+      "loading": "Loading partner trust queue…",
+      "loadFailed": "Unable to load the partner trust queue",
+      "empty": "The trust queue is empty",
+      "emptyDescription": "There are no partners awaiting trust review.",
+      "loadMore": "Load more",
+      "loadingMore": "Loading…",
+      "columns": {
+        "partner": "Partner",
+        "plan": "Plan",
+        "trustState": "Trust state",
+        "reason": "Reason",
+        "changed": "Changed",
+        "signupIp": "Signup IP",
+        "blockers": "Promotion blockers",
+        "devices": "Devices",
+        "reviewRequested": "Review requested"
+      },
+      "trustStates": {
+        "probation": "probation",
+        "trusted": "trusted",
+        "restricted": "restricted"
+      },
+      "accountStates": {
+        "pending": "Account pending",
+        "suspended": "Account suspended",
+        "churned": "Account churned",
+        "offboarding": "Account offboarding"
+      },
+      "ipClasses": {
+        "residential": "residential",
+        "business": "business",
+        "hosting": "hosting",
+        "vpn": "vpn",
+        "tor": "tor",
+        "unknown": "unknown"
+      },
+      "ipSources": {
+        "notRecorded": "not recorded",
+        "nothingFound": "offline: nothing found",
+        "baseline": "offline baseline",
+        "torOnly": "offline: Tor list only",
+        "privateAddress": "private address, not checked"
+      },
+      "notAvailable": "Not available",
+      "notRequested": "Not requested",
+      "yes": "Yes",
+      "no": "No",
+      "none": "None",
+      "fraudFlag": "Billing fraud flag ({{flags}}); was {{state}}",
+      "blockers": {
+        "heldByRestriction": "Held by restriction",
+        "notEvaluated": "Not evaluated yet",
+        "asOf": "as of {{date}}",
+        "card_not_settled": "Card not settled",
+        "settled_too_recent": "Card settled less than 24 hours ago",
+        "signup_ip_hosting": "Signup IP is hosting, VPN or Tor",
+        "signup_ip_unclassified": "Signup IP unclassified",
+        "device_on_tor": "A device enrolled from Tor",
+        "device_ip_unclassified": "A device enrollment IP is unclassified",
+        "unresolved_alert": "Unresolved abuse alert",
+        "billing_hold": "Billing risk hold",
+        "billing_hold_unknown": "Billing risk hold unknown",
+        "email_unverified": "Email not verified",
+        "too_young": "Partner younger than 24 hours"
+      },
+      "evidence": {
+        "show": "Show evidence for {{name}}",
+        "hide": "Hide evidence for {{name}}",
+        "missing": "Evidence is not available.",
+        "userName": "User name",
+        "cardholderName": "Cardholder name",
+        "namesMatch": "Names match",
+        "billingRegion": "Billing region",
+        "paymentMethods": "Payment methods",
+        "paymentFailures": "Payment failures",
+        "denials": "Denials in last 24 h",
+        "matchedAxes": "Matched suspended axes",
+        "axes": {
+          "email_domain": "Email domain",
+          "billing_card_fingerprint": "Billing card fingerprint"
+        },
+        "sendingDomains": "Sending domains",
+        "devices": "Devices",
+        "noDevices": "No enrolled devices",
+        "hostname": "Hostname",
+        "enrollmentIpClass": "Enrollment IP class",
+        "virtual": "Virtual"
+      },
+      "actions": {
+        "approve": "Approve",
+        "approveName": "Approve {{name}}",
+        "restrict": "Restrict",
+        "suspend": "Suspend",
+        "restore": "Restore"
+      },
+      "done": {
+        "approve": "Partner approved",
+        "restrict": "Partner restricted",
+        "suspend": "Partner suspended",
+        "restore": "Partner restored"
+      },
+      "errors": {
+        "approve": "Unable to approve partner",
+        "restrict": "Unable to restrict partner",
+        "suspend": "Unable to suspend partner",
+        "restore": "Unable to restore partner"
+      },
+      "partialSuspend": "{{name}} is suspended, but not every sign-in could be ended. Suspend it again to end the rest.",
+      "leftovers": {
+        "subscription": "Its subscription could not be canceled and may still be charged. Cancel it in Stripe.",
+        "checkouts": "Its open checkouts could not be closed. Close them in Stripe.",
+        "sessions_one": "The remote sessions of {{count}} user could not be ended. End them by hand.",
+        "sessions_other": "The remote sessions of {{count}} users could not be ended. End them by hand.",
+        "message": "{{name}} is suspended, but not everything was ended. {{rest}}"
+      },
+      "override": {
+        "title": "Approve {{name}} with an override?",
+        "message": "{{name}} is restricted. An override approves it anyway, and it leaves the queue.",
+        "confirm": "Approve with override",
+        "reason": "Reason:"
+      },
+      "restore": {
+        "title": "Restore {{name}}?",
+        "message": "{{name}} goes back to {{state}}. The billing objects behind this restriction will not restrict it again. Checkouts closed by the restriction are not reopened."
+      }
     },
     "sendingDomainsAdmin": {
       "title": "Partner sending domains",

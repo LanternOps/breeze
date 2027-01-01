@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
+import type { TFunction } from 'i18next';
 import { useTranslation } from 'react-i18next';
 import { ShieldCheck } from 'lucide-react';
 import { fetchWithAuth } from '../../stores/auth';
@@ -11,22 +12,26 @@ import { useFocusAfterAction } from '../shared/record/useFocusAfterAction';
 // Initializes the shared i18next singleton before the island renders translated text.
 import '../../lib/i18n';
 import { TrustClassifierBanner, type TrustQueueClassifier } from './TrustClassifierBanner';
-import { TrustQueueList, type FraudFlagRestore, type TrustQueueRow } from './TrustQueueList';
+import { TrustQueueList, trustStateLabel, type FraudFlagRestore, type TrustQueueRow } from './TrustQueueList';
 import { TrustActionDialog, type TrustAction } from './TrustActionDialog';
 import { DialogError, useDialogAction, type DialogActionOptions } from './useDialogAction';
 
 /** What a suspension could not end, with what to do about it. The server says it beside its yes. */
 type SuspendLeftovers = { billingCancelFailed?: boolean; billingCheckoutsCloseFailed?: boolean; remoteSessionTeardownFailures?: number };
 
-function leftoversText(name: string, left: SuspendLeftovers | null | undefined): string | null {
+function leftoversText(t: TFunction<'admin'>, name: string, left: SuspendLeftovers | null | undefined): string | null {
   const sessions = left?.remoteSessionTeardownFailures ?? 0;
   const parts = [
-    left?.billingCancelFailed && 'Its subscription could not be canceled and may still be charged. Cancel it in Stripe.',
-    left?.billingCheckoutsCloseFailed && 'Its open checkouts could not be closed. Close them in Stripe.',
-    sessions > 0 && `The remote sessions of ${sessions} ${sessions === 1 ? 'user' : 'users'} could not be ended. End them by hand.`,
+    left?.billingCancelFailed && t('admin.trustQueue.leftovers.subscription'),
+    left?.billingCheckoutsCloseFailed && t('admin.trustQueue.leftovers.checkouts'),
+    sessions > 0 && t('admin.trustQueue.leftovers.sessions', { count: sessions }),
   ].filter(Boolean);
-  return parts.length > 0 ? `${name} is suspended, but not everything was ended. ${parts.join(' ')}` : null;
+  return parts.length > 0 ? t('admin.trustQueue.leftovers.message', { name, rest: parts.join(' ') }) : null;
 }
+
+const failedText = (t: TFunction<'admin'>, action: TrustAction): string => action === 'approve'
+  ? t('admin.trustQueue.errors.approve')
+  : action === 'restrict' ? t('admin.trustQueue.errors.restrict') : t('admin.trustQueue.errors.suspend');
 
 type QueueResponse = {
   partners: TrustQueueRow[];
@@ -61,6 +66,18 @@ export default function TrustQueue() {
   const keptReasons = useRef(new Map<string, string>());
 
   const readingMore = useRef(false);
+  /** A 401 or 403 ended the page. An answer that arrives after it is older, and changes nothing. */
+  const lostAccess = useRef(false);
+  const endPage = useCallback(() => {
+    lostAccess.current = true;
+    setQuestion(null);
+    setLoadState('unauthorized');
+  }, []);
+  /** A refusal is shown in its window. Once the page has ended there is none, so a toast says why. */
+  const inWindow = (options: DialogActionOptions, endsPage: (status: number) => boolean): DialogActionOptions => ({
+    suppressErrorToast: (status, ...rest) =>
+      !lostAccess.current && !endsPage(status) && (options.suppressErrorToast?.(status, ...rest) ?? false),
+  });
 
   const loadPage = useCallback(async (cursor?: string) => {
     // One further page at a time: Load more and reading on can ask for the same one.
@@ -75,12 +92,13 @@ export default function TrustQueue() {
       // instant and never triggers an unbounded per-row request waterfall.
       const url = `/admin/trust/queue?limit=50&card=1${cursor ? `&cursor=${encodeURIComponent(cursor)}` : ''}`;
       const response = await fetchWithAuth(url);
-      if (cursor && !response.ok) {
-        setMoreError(loadErrorFromStatus(response.status, await response.json().catch(() => null)));
+      if (lostAccess.current) return;
+      if (response.status === 401 || response.status === 403) {
+        endPage();
         return;
       }
-      if (response.status === 401 || response.status === 403) {
-        setLoadState('unauthorized');
+      if (cursor && !response.ok) {
+        setMoreError(loadErrorFromStatus(response.status, await response.json().catch(() => null)));
         return;
       }
       if (!response.ok) {
@@ -88,6 +106,7 @@ export default function TrustQueue() {
         return;
       }
       const body = await response.json() as QueueResponse;
+      if (lostAccess.current) return;
       setRows((current) => cursor ? [...current, ...body.partners] : body.partners);
       setNextCursor(body.nextCursor);
       if (!cursor) setClassifier(body.classifier);
@@ -99,7 +118,7 @@ export default function TrustQueue() {
       if (cursor) readingMore.current = false;
       setLoadingMore(false);
     }
-  }, []);
+  }, [endPage]);
 
   useEffect(() => {
     void loadPage();
@@ -126,15 +145,10 @@ export default function TrustQueue() {
       setQuestion({ kind: 'override', row, reason });
       return;
     }
-    const result = await run(`Unable to ${action} partner`, (options) => send(row, action, { reason, confirmEmail }, {
-      // A 403 ends the page and the window with it, so a toast says why.
-      suppressErrorToast: (status, ...rest) => status !== 403 && (options.suppressErrorToast?.(status, ...rest) ?? false),
-    }));
+    const result = await run(failedText(t, action), (options) =>
+      send(row, action, { reason, confirmEmail }, inWindow(options, (status) => status === 403)));
     if (result.ok) setQuestion(null);
-    else if (result.status === 401 || result.status === 403) {
-      setQuestion(null);
-      setLoadState('unauthorized');
-    }
+    else if (result.status === 401 || result.status === 403) endPage();
   };
 
   /** Sends the action and shows its outcome in the row. Throws when it is refused. */
@@ -153,18 +167,14 @@ export default function TrustQueue() {
       ? { reason, confirmEmail }
       : { reason, ...(override ? { override } : {}) };
 
-    const landed = () => setRows((current) => current.map((candidate) => candidate.id === row.id
-      ? {
-          ...candidate,
-          trustState: action === 'restrict' ? 'restricted' : candidate.trustState,
-          status: action === 'suspend' ? 'suspended' : candidate.status,
-          trustReason: reason,
-          trustChangedAt: new Date().toISOString(),
-        }
-      : candidate));
+    // A suspension is a state of the account. The trust state keeps its reason and its time.
+    const change: Partial<TrustQueueRow> = action === 'suspend'
+      ? { status: 'suspended' }
+      : { trustState: 'restricted', trustReason: reason, trustChangedAt: new Date().toISOString() };
+    const landed = () => setRows((current) => current.map((candidate) => candidate.id === row.id ? { ...candidate, ...change } : candidate));
     /** Stays until it is closed: somebody has to act on it. */
     const sayLeftovers = (answer: unknown) => {
-      const message = action === 'suspend' ? leftoversText(row.name, answer as SuspendLeftovers | null) : null;
+      const message = action === 'suspend' ? leftoversText(t, row.name, answer as SuspendLeftovers | null) : null;
       if (message) showToast({ type: 'warning', duration: 0, message });
     };
 
@@ -175,15 +185,15 @@ export default function TrustQueue() {
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify(body),
       }),
-      errorFallback: `Unable to ${action} partner`,
+      errorFallback: failedText(t, action),
       friendly: (code) => code === 'partial_suspend'
-        ? `${row.name} is suspended, but not every sign-in could be ended. Suspend it again to end the rest.`
+        ? t('admin.trustQueue.partialSuspend', { name: row.name })
         : undefined,
       successMessage: action === 'approve'
-        ? 'Partner approved'
+        ? t('admin.trustQueue.done.approve')
         : action === 'restrict'
-          ? 'Partner restricted'
-          : 'Partner suspended',
+          ? t('admin.trustQueue.done.restrict')
+          : t('admin.trustQueue.done.suspend'),
     }).catch((err: unknown) => {
       // The partner is suspended all the same.
       if (err instanceof ActionError && (err.body as { error?: unknown } | undefined)?.error === 'partial_suspend') {
@@ -212,8 +222,8 @@ export default function TrustQueue() {
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ flagIds: restorable.flags.map((flag) => flag.id) }),
       }),
-      errorFallback: 'Unable to restore partner',
-      successMessage: 'Partner restored',
+      errorFallback: t('admin.trustQueue.errors.restore'),
+      successMessage: t('admin.trustQueue.done.restore'),
     });
     if (trustState === 'trusted') {
       setRows((current) => current.filter((candidate) => candidate.id !== row.id));
@@ -233,35 +243,32 @@ export default function TrustQueue() {
 
   const confirmed = async (asked: Exclude<Question, { kind: 'action' }>) => {
     const result = asked.kind === 'override'
-      ? await run('Unable to approve partner', (options) => send(asked.row, 'approve', { reason: asked.reason, override: true }, options))
-      : await run('Unable to restore partner', (options) => sendRestore(asked.row, asked.restorable, options));
+      ? await run(failedText(t, 'approve'), (options) => send(asked.row, 'approve', { reason: asked.reason, override: true }, inWindow(options, () => false)))
+      : await run(t('admin.trustQueue.errors.restore'), (options) => sendRestore(asked.row, asked.restorable, inWindow(options, () => false)));
     if (result.ok) setQuestion(null);
-    else if (result.status === 401) {
-      setQuestion(null);
-      setLoadState('unauthorized');
-    }
+    else if (result.status === 401) endPage();
   };
 
   if (loadState === 'unauthorized') {
-    return <p className="rounded-lg border bg-card p-6" data-testid="trust-queue-requires-platform-admin">Sign in as a platform admin</p>;
+    return <p className="rounded-lg border bg-card p-6" data-testid="trust-queue-requires-platform-admin">{t('admin.trustQueue.requiresPlatformAdmin')}</p>;
   }
 
   return (
     <div ref={rootRef} className="space-y-6">
-      <PageHeader title="Partner trust queue" description="Review partner evidence and take an operator action." />
+      <PageHeader title={t('admin.trustQueue.title')} description={t('admin.trustQueue.description')} />
 
       <TrustClassifierBanner classifier={classifier} />
 
-      <StateRegion label="Partner trust queue" className="space-y-6">
+      <StateRegion label={t('admin.trustQueue.title')} className="space-y-6">
       {loadState === 'error' ? (
-        <ErrorState testId="trust-queue-error" title="Unable to load the partner trust queue" onRetry={() => void loadPage()} />
+        <ErrorState testId="trust-queue-error" title={t('admin.trustQueue.loadFailed')} onRetry={() => void loadPage()} />
       ) : loadState === 'loading' || (readOn && !moreError) ? (
-        <LoadingState layout="rows" columns={6} label="Loading partner trust queue…" testId="trust-queue-loading" />
+        <LoadingState layout="rows" columns={6} label={t('admin.trustQueue.loading')} testId="trust-queue-loading" />
       ) : readOn ? null : rows.length === 0 ? (
         <EmptyState
           icon={<ShieldCheck />}
-          title="The trust queue is empty"
-          description="There are no partners awaiting trust review."
+          title={t('admin.trustQueue.empty')}
+          description={t('admin.trustQueue.emptyDescription')}
           testId="trust-queue-empty"
         />
       ) : (
@@ -286,7 +293,7 @@ export default function TrustQueue() {
             disabled={loadingMore}
             className="rounded-md border bg-background px-4 py-2 text-sm font-medium hover:bg-muted disabled:opacity-60"
           >
-            {loadingMore ? 'Loading…' : 'Load more'}
+            {loadingMore ? t('admin.trustQueue.loadingMore') : t('admin.trustQueue.loadMore')}
           </button>
         </div>
       )}
@@ -315,11 +322,11 @@ export default function TrustQueue() {
           }}
           onConfirm={() => void confirmed(question)}
           variant="warning"
-          title={question.kind === 'override' ? `Approve ${question.row.name} with an override?` : `Restore ${question.row.name}?`}
+          title={question.kind === 'override' ? t('admin.trustQueue.override.title', { name: question.row.name }) : t('admin.trustQueue.restore.title', { name: question.row.name })}
           message={question.kind === 'override'
-            ? `${question.row.name} is restricted. An override approves it anyway, and it leaves the queue.`
-            : `${question.row.name} goes back to ${question.restorable.previousTrustState}. The billing objects behind this restriction will not restrict it again. Checkouts closed by the restriction are not reopened.`}
-          confirmLabel={question.kind === 'override' ? 'Approve with override' : 'Restore'}
+            ? t('admin.trustQueue.override.message', { name: question.row.name })
+            : t('admin.trustQueue.restore.message', { name: question.row.name, state: trustStateLabel(t, question.restorable.previousTrustState) })}
+          confirmLabel={question.kind === 'override' ? t('admin.trustQueue.override.confirm') : t('admin.trustQueue.actions.restore')}
           isLoading={busy}
           dialogTestId={`trust-queue-${question.kind}-dialog`}
           confirmTestId={`trust-queue-${question.kind}-confirm`}
@@ -327,7 +334,7 @@ export default function TrustQueue() {
           {(question.kind === 'override' || questionError) && (
             <div className="space-y-3 text-sm">
               {question.kind === 'override' && (
-                <p className="[overflow-wrap:anywhere]"><span className="font-medium">Reason:</span> {question.reason}</p>
+                <p className="[overflow-wrap:anywhere]"><span className="font-medium">{t('admin.trustQueue.override.reason')}</span> {question.reason}</p>
               )}
               <DialogError message={questionError} />
             </div>
