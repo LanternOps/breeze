@@ -157,7 +157,7 @@ function LegacyDeviceDrawer({
             </p>
           ) : (
             <table className="min-w-full text-sm">
-              <thead className="sticky top-0 bg-muted/30 text-left text-xs uppercase tracking-wide text-muted-foreground">
+              <thead className="sticky top-0 z-10 bg-card bg-linear-to-r from-muted/30 to-muted/30 text-left text-xs uppercase tracking-wide text-muted-foreground">
                 <tr>
                   <th className="px-6 py-3">
                     {i18n.t("policies:software.deviceDrawer.hostname")}

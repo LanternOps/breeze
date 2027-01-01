@@ -924,8 +924,11 @@ export default function DeviceGroupsPage() {
                       />
                       <div>
                         <div className="flex flex-wrap items-center gap-2">
-                          <h2 className="text-lg font-semibold">
-                            {group.name}
+                          <h2 className="text-lg font-semibold [overflow-wrap:anywhere]">
+                            {/* Text where the count below is: the list would show one customer's devices only. */}
+                            {isPartner && currentOrgId ? group.name : (
+                              <a href={deviceGroupDevicesHref(group.id)} className={ENTITY_LINK_CLASS}>{group.name}</a>
+                            )}
                           </h2>
                           <span className="rounded-full border bg-muted px-2 py-0.5 text-xs text-muted-foreground">
                             {group.type === "dynamic"

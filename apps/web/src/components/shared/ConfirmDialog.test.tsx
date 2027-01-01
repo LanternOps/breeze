@@ -385,3 +385,17 @@ describe('ConfirmDialog — a dangerous control in its content', () => {
     expect(screen.getByText('Force')).toHaveFocus();
   });
 });
+
+describe('ConfirmDialog — a message with a list', () => {
+  it('is valid HTML: nothing for the browser to repair', () => {
+    const warn = vi.spyOn(console, 'error').mockImplementation(() => {});
+    const message = <><ul><li>Zoom 6.4</li></ul><p>Install it anyway?</p></>;
+    render(<ConfirmDialog open onClose={vi.fn()} onConfirm={vi.fn()} title="Held" message={message} />);
+    expect(screen.getByRole('listitem')).toHaveTextContent('Zoom 6.4');
+    expect(warn.mock.calls.map((call) => String(call[0]))).toEqual([]);
+    warn.mockRestore();
+    expect(screen.getByRole('list').closest('p')).toBeNull();
+    // The look of the message is the same as for plain text.
+    expect(screen.getByRole('list').parentElement).toHaveClass('mt-1', 'text-sm', 'text-muted-foreground');
+  });
+});
