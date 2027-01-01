@@ -8,7 +8,11 @@ import { runAction, ActionError, handleActionError } from '../../lib/runAction';
 import { showToast } from '../shared/Toast';
 import AccessDenied from '../shared/AccessDenied';
 import ReadFailed from '../shared/ReadFailed';
+import type { ListRowSelection } from '../shared/list/parts';
+import { listRowSelection } from '../shared/list/rowSelection';
+import { SelectPageBox, SelectRowBox } from '../shared/list/SelectBoxes';
 import { useListFocus } from '../shared/list/useListFocus';
+import { useListSelection } from '../shared/list/useListSelection';
 import { StateRegion } from '../shared/states/StateRegion';
 import { loadErrorFromThrown } from '../shared/states/loadError';
 import { readBody } from '../shared/states/useRead';
@@ -38,7 +42,7 @@ import { replaceUrl } from '../../lib/replaceUrl';
 import { AwaitingApprovalChip, WriteOffHeldButton, isAwaitingApproval } from './HeldEntryControls';
 import { laborBreakdown } from './laborBreakdown';
 import UnapprovedEntries from './UnapprovedEntries';
-import { FRIENDLY, MAX_APPROVE, SelectAll, billedVsWorked, entryName, isSameEntry, useApproveEntries, useTechnicians, type TsEntry } from './timesheetShared';
+import { FRIENDLY, MAX_APPROVE, billedVsWorked, entryName, isSameEntry, useApproveEntries, useTechnicians, type TsEntry } from './timesheetShared';
 import { CalendarDays, ClipboardCheck } from 'lucide-react';
 import { OverflowTabs } from '../shared/OverflowTabs';
 import { parseHashGrammar, writeHashKeys } from '../../lib/hashParams';
@@ -70,6 +74,9 @@ interface TsSheet {
   days: TsDay[];
   totals: { totalMinutes: number; billableMinutes: number; billableAmounts: CurrencyAmount[] };
 }
+
+const entryId = (entry: TsEntry) => entry.id;
+type RowTicks = ListRowSelection<TsEntry>;
 
 interface EditForm {
   workTypeId: string | null;
@@ -217,7 +224,6 @@ function WeekTimesheet({ active }: { active: boolean }) {
   sheetRef.current = sheet;
   const { users, usersFailed, loadUsers } = useTechnicians();
   const [adminDenied, setAdminDenied] = useState(false);
-  const [selected, setSelected] = useState<Set<string>>(new Set());
   const [editingId, setEditingId] = useState<string | null>(null);
   const [editForm, setEditForm] = useState<EditForm>({ workTypeId: null, description: '', isBillable: true, hourlyRate: '' });
   // Start and end, for an entry whose times this person may correct; else null.
@@ -265,13 +271,20 @@ function WeekTimesheet({ active }: { active: boolean }) {
   if (shownView !== viewKey) {
     setShownView(viewKey);
     setSheet(null);
-    setSelected(new Set());
     setEditingId(null);
     setPendingDelete(null);
     setLoading(true);
     setLoadError(false);
     setDenied(false);
   }
+  const selection = useListSelection<TsEntry>({
+    getRowId: entryId,
+    isSelectable: (entry) => !!entry.endedAt || { reason: t('longTail.time.TimesheetPage.selectRunning') },
+    resetKey: viewKey,
+  });
+  // For requests that settle later.
+  const selectionRef = useRef(selection);
+  selectionRef.current = selection;
   const friendly = useCallback((code: string): string | undefined => {
     const key = FRIENDLY[code];
     return key ? t(/* i18n-dynamic */ `longTail.time.TimesheetPage.${key}`) : undefined;
@@ -325,7 +338,7 @@ function WeekTimesheet({ active }: { active: boolean }) {
         // takes away a sheet that was read earlier.
         if (res.status === 403) {
           setSheet(null);
-          setSelected(new Set());
+          selectionRef.current.clear();
           setLoadError(false);
           setDenied(true);
           return;
@@ -347,7 +360,10 @@ function WeekTimesheet({ active }: { active: boolean }) {
         const was = before.get(e.id);
         return was !== undefined && isSameEntry(was, e);
       }).map((e) => e.id) : []);
-      setSelected((prev) => new Set([...prev].filter((id) => same.has(id))));
+      const ticks = selectionRef.current.snapshot();
+      if (ticks.mode === 'ids') {
+        selectionRef.current.settle({ rowIds: ticks.rows.map(({ row }) => row.id).filter((id) => !same.has(id)) });
+      }
       setLoadError(false);
       setDenied(false);
     } catch {
@@ -439,40 +455,32 @@ function WeekTimesheet({ active }: { active: boolean }) {
     writeHash(week, newTech);
   }, [week]);
 
-  // Selection
-  const toggleSelect = useCallback((id: string) => {
-    setSelected((prev) => {
-      const next = new Set(prev);
-      if (next.has(id)) next.delete(id);
-      else next.add(id);
-      return next;
-    });
-  }, []);
-
   // What Select all covers: finished, not approved yet, and ticked by a box on
   // the page (a row being edited shows none).
   const approvable = (day: TsDay) => canApprove
-    ? day.entries.filter((e) => e.endedAt && !e.isApproved && e.id !== editingId).map((e) => e.id)
+    ? day.entries.filter((e) => e.endedAt && !e.isApproved && e.id !== editingId)
     : [];
   const weekApprovable = sheet?.days.flatMap(approvable) ?? [];
-  const selectAll = (ids: string[], on: boolean) => setSelected((prev) => {
-    const next = new Set(prev);
-    for (const id of ids) { if (on) next.add(id); else next.delete(id); }
-    return next;
-  });
-  const tooManySelected = selected.size > MAX_APPROVE
+  const entries = sheet?.days.flatMap((d) => d.entries) ?? [];
+  // The count, the limit and the request speak of these entries.
+  const chosen = entries.filter((e) => selection.isSelected(e.id));
+  const ticksOf = (rows: TsEntry[]) => listRowSelection(selection, { rows, getRowId: entryId, rowLabel: (e) => entryName(t, e) });
+  // A range passes over entries the other action is for: what is approved
+  // already is not approved again with its neighbours.
+  const [openTicks, approvedTicks] = [false, true].map((approved) =>
+    ticksOf(entries.filter((e) => e.isApproved === approved && e.id !== editingId))) as [RowTicks, RowTicks];
+  const tooManySelected = chosen.length > MAX_APPROVE
     ? t('longTail.time.TimesheetPage.tooManySelected', { max: MAX_APPROVE })
     : undefined;
 
   const approveEntries = useApproveEntries();
-  const bulkApprove = useCallback(async (approve: boolean) => {
-    const entries = sheet?.days.flatMap((d) => d.entries).filter((e) => selected.has(e.id)) ?? [];
-    const ids = entries.map((e) => e.id);
-    const outcome = await approveEntries(entries, approve);
+  const bulkApprove = async (approve: boolean) => {
+    const ids = chosen.map(entryId);
+    const outcome = await approveEntries(chosen, approve);
     // Only the submitted ids: by now the ticks may belong to another view.
-    if (outcome === 'done') setSelected((prev) => new Set(Array.from(prev).filter((id) => !ids.includes(id))));
+    if (outcome === 'done') selectionRef.current.settle({ rowIds: ids });
     if (outcome === 'done' || outcome === 'notKnown') void loadSheet(week, tech);
-  }, [sheet, selected, week, tech, loadSheet, approveEntries]);
+  };
 
   // Inline edit
   const editSession = useRef(0);
@@ -492,7 +500,7 @@ function WeekTimesheet({ active }: { active: boolean }) {
   useEffect(() => { registerForm('entry', editDirty); }, [registerForm, editDirty]);
   const startEdit = useCallback((entry: TsEntry) => {
     // Its box goes while it is edited; a tick nobody sees must not be approved.
-    setSelected((prev) => new Set([...prev].filter((id) => id !== entry.id)));
+    selectionRef.current.untickRows([entry]);
     setEditingId(entry.id);
     const form: EditForm = {
       workTypeId: entry.workTypeId ?? null,
@@ -765,12 +773,13 @@ function WeekTimesheet({ active }: { active: boolean }) {
       )}
 
       {/* Bulk action bar */}
-      {selected.size > 0 && (
+      <span role="status" className="sr-only">{selection.announcement}</span>
+      {chosen.length > 0 && (
         <div
           data-testid="timesheet-bulk-bar"
           className="flex items-center gap-3 rounded-md border bg-background px-3 py-2 shadow-xs"
         >
-          <span className="text-sm font-medium tabular-nums">{t('longTail.time.TimesheetPage.selectedCount', { count: selected.size })}</span>
+          <span className="text-sm font-medium tabular-nums">{t('longTail.time.TimesheetPage.selectedCount', { count: chosen.length })}</span>
           <button
             type="button"
             onClick={() => void bulkApprove(true)}
@@ -839,7 +848,7 @@ function WeekTimesheet({ active }: { active: boolean }) {
         <div className="flex flex-col gap-3">
           {weekApprovable.length > 0 && (
             <div className="px-4">
-              <SelectAll ids={weekApprovable} selected={selected} onChange={selectAll} label={t('longTail.time.TimesheetPage.selectWeek')} visibleLabel testId="timesheet-select-week" />
+              <SelectPageBox selection={ticksOf(weekApprovable)} label={t('longTail.time.TimesheetPage.selectWeek')} testId="timesheet-select-week" />
             </div>
           )}
           {sheet.days.map((day) => (
@@ -854,7 +863,7 @@ function WeekTimesheet({ active }: { active: boolean }) {
               <div className="flex items-center justify-between border-b bg-muted/30 px-4 py-2">
                 <span className="flex items-center gap-2 text-sm font-medium">
                   {approvable(day).length > 0 && (
-                    <SelectAll ids={approvable(day)} selected={selected} onChange={selectAll} label={t('longTail.time.TimesheetPage.selectDay', { day: dayLabel(day.date) })} testId={`timesheet-select-day-${day.date}`} />
+                    <SelectPageBox selection={ticksOf(approvable(day))} hideLabel label={t('longTail.time.TimesheetPage.selectDay', { day: dayLabel(day.date) })} testId={`timesheet-select-day-${day.date}`} />
                   )}
                   {dayLabel(day.date)}
                 </span>
@@ -960,16 +969,7 @@ function WeekTimesheet({ active }: { active: boolean }) {
                           <span className="w-32 shrink-0 break-words text-sm text-muted-foreground" data-testid={`timesheet-work-type-${entry.id}`}>
                             {entry.workType ? t('tickets:timesheet.workTypeOf', { name: entry.workType.name }) : t('tickets:workType.none')}
                           </span>
-                          <input
-                            type="checkbox"
-                            checked={selected.has(entry.id)}
-                            onChange={() => toggleSelect(entry.id)}
-                            disabled={!entry.endedAt}
-                            title={entry.endedAt ? undefined : t('longTail.time.TimesheetPage.selectRunning')}
-                            data-testid={`timesheet-select-${entry.id}`}
-                            aria-label={t('longTail.time.TimesheetPage.selectEntry', { entry: entryName(t, entry) })}
-                            className="mt-0.5"
-                          />
+                          <SelectRowBox row={entry} id={entry.id} selection={entry.isApproved ? approvedTicks : openTicks} testId={`timesheet-select-${entry.id}`} />
                           <div className="flex min-w-0 flex-1 flex-col gap-0.5">
                             <div className="flex flex-wrap items-center gap-2">
                               {entry.ticketId && (

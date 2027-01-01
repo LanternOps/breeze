@@ -13,6 +13,5 @@ components/sensitiveData/FindingsTab.tsx
 components/settings/ContactsCard.tsx
 components/settings/portalAccess/PortalAccessRequestsList.tsx
 components/software/DeploymentWizard.tsx
-components/time/TimesheetPage.tsx
 components/vulnerabilities/CveDrawer.tsx
 components/vulnerabilities/SoftwareGroupDrawer.tsx
