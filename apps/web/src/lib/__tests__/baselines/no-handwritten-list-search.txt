@@ -26,6 +26,5 @@ components/sensitiveData/FindingsTab.tsx
 components/settings/ApiKeyList.tsx
 components/settings/OrgRemoteAccessSettings.tsx
 components/settings/SsoProviderList.tsx
-components/settings/TdSynnexCatalogPanel.tsx
 components/settings/TenantVariablesPage.tsx
 components/settings/UserList.tsx

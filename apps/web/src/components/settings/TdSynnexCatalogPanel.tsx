@@ -1,11 +1,12 @@
 import '@/lib/i18n';
 import { useTranslation } from 'react-i18next';
 import { useCallback, useEffect, useMemo, useState } from 'react';
-import { CheckCircle2, Plug, Search } from 'lucide-react';
+import { CheckCircle2, Plug } from 'lucide-react';
 import { fetchWithAuth } from '../../stores/auth';
 import { runAction, handleActionError } from '../../lib/runAction';
 import { isApiFailure, extractApiError } from '../../lib/apiError';
 import { showToast } from '../shared/Toast';
+import { SearchBox } from '../shared/filter/SearchBox';
 import { ErrorState } from '../shared/states/ErrorState';
 import { StateRegion } from '../shared/states/StateRegion';
 import { navigateTo } from '@/lib/navigation';
@@ -515,18 +516,14 @@ export default function TdSynnexCatalogPanel({ onImported }: { onImported?: () =
 
       <div className="space-y-3 border-t pt-4">
         <div className="flex flex-col gap-2 sm:flex-row">
-          <div className="relative flex-1">
-            <Search className="pointer-events-none absolute left-2.5 top-2 h-4 w-4 text-muted-foreground" aria-hidden="true" />
-            <input
-              value={query}
-              onChange={(e) => setQuery(e.target.value)}
-              onKeyDown={(e) => {
-                if (e.key === 'Enter') void searchProducts();
-              }}
-              className="w-full rounded-md border bg-background py-1.5 pl-8 pr-2.5 text-sm"
-              placeholder={t('tdSynnexCatalogPanel.searchBySKUManufacturerPartNumberOrProductName')}
-              data-testid="td-synnex-search-query"
-            />
+          {/* Typing sends nothing; Enter and the button do. */}
+          <div
+            className="flex min-h-10 min-w-0 flex-1 items-center rounded-md border bg-background px-3 focus-within:ring-2 focus-within:ring-ring sm:min-h-9 sm:[&>div]:max-w-none"
+            onKeyDown={(e) => {
+              if (e.key === 'Enter') void searchProducts();
+            }}
+          >
+            <SearchBox value={query} onChange={setQuery} scope={t('tdSynnexCatalogPanel.searchBySKUManufacturerPartNumberOrProductName')} wait={false} testId="td-synnex-search-query" />
           </div>
           <button
             type="button"
