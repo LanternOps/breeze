@@ -62,6 +62,12 @@ func (h *Heartbeat) computeDesktopAccess(_ *collectors.SystemInfo) *DesktopAcces
 				// the synthetic-input path.
 				state.Reason = "unsupported_os"
 			case ipc.DesktopContextUserSession, "":
+				// A user_session helper can be the only one left at the login
+				// window or a locked screen, where input is dropped too (#10360).
+				if h.sessionBroker.ConsoleAtLoginWindow() {
+					state.Reason = "unsupported_os"
+					break
+				}
 				state.Mode = "user_session"
 				return state
 			}

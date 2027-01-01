@@ -46,7 +46,7 @@ func (h *Heartbeat) loginWindowDesktopStartRefusal() error {
 type errLoginWindowDesktopStart struct{}
 
 func (errLoginWindowDesktopStart) Error() string {
-	return "Remote Desktop is not available at the macOS login window (" + DesktopStartRefusalLoginWindow + "): " +
+	return "Remote Desktop is not available at the macOS login window or lock screen (" + DesktopStartRefusalLoginWindow + "): " +
 		"macOS blocks remote keyboard and mouse input until a user signs in. " +
-		"Use VNC Relay to sign in at the login window, then connect again."
+		"Use VNC Relay to sign in, then connect again."
 }
