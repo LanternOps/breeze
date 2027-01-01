@@ -1,4 +1,4 @@
-import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import type { FilterConditionGroup } from '@breeze/shared';
 
@@ -22,8 +22,9 @@ vi.mock('../deviceAttentionCounts', async (importOriginal) => ({
   ...(await importOriginal<typeof import('../deviceAttentionCounts')>()),
   useDeviceAttentionCounts: vi.fn(() => () => ({ state: 'loading' })),
 }));
+const granted = vi.hoisted(() => ({ all: true }));
 vi.mock('../../../lib/permissions', () => ({
-  usePermissions: () => ({ permissions: [], can: () => true }),
+  usePermissions: () => ({ permissions: [], can: () => granted.all }),
 }));
 vi.mock('../DeviceFilterToolbar', () => ({
   DeviceFilterToolbar: ({ value }: { value: FilterConditionGroup | null }) => (
@@ -47,6 +48,7 @@ const findRow = async (hostname: string) => {
 };
 
 beforeEach(() => {
+  granted.all = true;
   fetchMock.mockReset();
   window.history.replaceState(null, '', '/devices');
   window.localStorage.clear();
@@ -179,6 +181,18 @@ describe('DeviceListView: device classes', () => {
       expect(inTable().getByTestId(`${LIST}-menu-agent:${uuid(1)}`)).toBeInTheDocument();
       expect(inTable().queryByTestId(`network-row-menu-${uuid(1)}`)).toBeNull();
       expect(inTable().queryByTestId(`${LIST}-menu-network:${uuid(2)}`)).toBeNull();
+    });
+
+    it('leaves no empty column where no row has an action', async () => {
+      granted.all = false;
+      serveDeviceList(fetchMock, () => ({ rows: [summary(1, { hostname: 'agent-box' })], total: 1, classCounts: COUNTS }));
+      renderView({ handlers: {}, networkAssetActions: true });
+      await findRow('agent-box');
+      const withOwn = within(table()).getAllByRole('columnheader').length;
+      cleanup();
+      renderView({ handlers: {} });
+      await findRow('agent-box');
+      expect(withOwn).toBe(within(table()).getAllByRole('columnheader').length);
     });
 
     it('a list that does not ask for them draws none', async () => {

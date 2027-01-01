@@ -1252,6 +1252,8 @@ export function DeviceListView(props: DeviceListViewProps) {
     const [resource, action] = permission.split(':') as [PermissionResource, PermissionAction];
     return can(resource, action);
   };
+  // Without a network asset on the page the list decides as ever whether it has a column for actions.
+  const hasOwnRowActions = networkAssetActions && (shownPage?.rowIds.some((id) => id.startsWith('network:')) ?? false);
   /** The end of a row where network assets have their own menu; every other row keeps the list's. */
   const rowActions = (row: DeviceRow): ReactNode => {
     const name = row.displayName || row.hostname;
@@ -1351,7 +1353,7 @@ export function DeviceListView(props: DeviceListViewProps) {
       // The fold is drawn here, so "all matching" (the server's) includes folded rows; "select page" does not.
       hiddenMatchingNote={foldedNote}
       renderBody={gridCard ? renderGrid : undefined}
-      renderRowActions={networkAssetActions ? rowActions : undefined}
+      renderRowActions={hasOwnRowActions ? rowActions : undefined}
       testId={testId}
     />
     {listChanged && (
