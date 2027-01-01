@@ -1,4 +1,5 @@
 import { test, expect } from '../fixtures';
+import { skipOnboardingTour } from '../helpers/onboardingTour';
 import { clearRefreshState } from '../test-helpers';
 import { DeviceHardwarePage } from '../pages/DeviceHardwarePage';
 import { execFileSync } from 'node:child_process';
@@ -79,6 +80,7 @@ function cleanup(id: string): void {
 }
 test.describe.configure({ mode: 'serial' });
 test.beforeEach(clearRefreshState);
+test.beforeEach(({ authedPage }) => skipOnboardingTour(authedPage));
 for (const scenario of ['healthy', 'degraded', 'rebuilding', 'stale', 'no-tools', 'disabled'] as const) {
   test(`Storage & RAID: ${scenario}`, async ({ authedPage }) => {
     const id = randomUUID();

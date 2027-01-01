@@ -17,6 +17,7 @@
  * apps/api/src/__tests__/integration/deviceReattachRoute.integration.test.ts.
  */
 import { test, expect } from '../fixtures';
+import { skipOnboardingTour } from '../helpers/onboardingTour';
 import { clearRefreshState } from '../test-helpers';
 import { DeviceReattachPage } from '../pages/DeviceReattachPage';
 import { execFileSync } from 'node:child_process';
@@ -83,6 +84,7 @@ function side(hostname: string, extra: Record<string, unknown> = {}) {
 
 test.describe.configure({ mode: 'serial' });
 test.beforeEach(clearRefreshState);
+test.beforeEach(({ authedPage }) => skipOnboardingTour(authedPage));
 
 test('possible-replacement banner → reattach dialog → confirm → pending', async ({ authedPage: page }) => {
   const sourceId = randomUUID();
@@ -105,7 +107,8 @@ test('possible-replacement banner → reattach dialog → confirm → pending', 
       osChanged: false, requiresRestore: false, targetVersion,
     };
     let requested: Record<string, unknown> | null = null;
-    await page.route(new RegExp(`/api/v1/devices/${sourceId}/reinstall-candidates$`), async (route) => {
+    // The app adds `?orgId=` when one organization is chosen.
+    await page.route(new RegExp(`/api/v1/devices/${sourceId}/reinstall-candidates(?:\\?|$)`), async (route) => {
       await route.fulfill({
         json: {
           source: { deviceId: sourceId, parked: false, rebindSupported: true, ...side(newName) },
@@ -118,7 +121,7 @@ test('possible-replacement banner → reattach dialog → confirm → pending', 
         },
       });
     });
-    await page.route(new RegExp(`/api/v1/devices/${sourceId}/reattach$`), async (route) => {
+    await page.route(new RegExp(`/api/v1/devices/${sourceId}/reattach(?:\\?|$)`), async (route) => {
       requested = route.request().postDataJSON();
       await route.fulfill({
         status: 202,
@@ -156,6 +159,8 @@ test('possible-replacement banner → reattach dialog → confirm → pending', 
       confirmTargetName: oldName.toLowerCase(),
       restoreDecommissioned: false,
       acknowledgeOsChange: false,
+      // The level the person was shown.
+      expectedEvidenceLevel: 'hint',
     });
     await reattach.done().click();
     await expect(reattach.dialog()).toHaveCount(0);

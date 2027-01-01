@@ -69,13 +69,14 @@ export class NetworkDevicePage {
    * The Monitoring tab can be a visible tab or live inside the "More" overflow
    * depending on viewport width, and `OverflowTabs` renders the same testid in
    * both places — so clicking the testid works either way, as long as the
-   * dropdown is open first when it is hidden.
+   * dropdown is open first when it is hidden. The strip comes after the
+   * device's data, so one of the two must be there before the question which.
    */
   async openMonitoringTab() {
     const tab = this.tabMonitoring();
-    if (!(await tab.isVisible())) {
-      await this.page.getByTestId('network-detail-tab-more').click();
-    }
+    const more = this.page.getByTestId('network-detail-tab-more');
+    await tab.or(more).first().waitFor();
+    if (!(await tab.isVisible())) await more.click();
     await tab.click();
     await this.monitoringPanel().waitFor();
   }

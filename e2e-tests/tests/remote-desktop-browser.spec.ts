@@ -3,6 +3,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import type { Page } from '@playwright/test';
 import { expect, test } from '../fixtures';
+import { skipOnboardingTour } from '../helpers/onboardingTour';
 import { BrowserDesktopPage } from '../pages/BrowserDesktopPage';
 
 /**
@@ -46,6 +47,8 @@ function watch(page: Page): string[] {
   return urls;
 }
 
+test.beforeEach(({ authedPage }) => skipOnboardingTour(authedPage));
+
 test('flag off: says so and asks for no session', async ({ authedPage: page }) => {
   const urls = watch(page);
   await setFlag(page, false);
@@ -69,8 +72,8 @@ test('waits for the click, then keeps the code and the token out of every addres
   const urls = watch(page);
   await setFlag(page, true);
   await setVideoSupport(page, offer('offer-chromium-h264.sdp'), 'video/H264');
-  await page.route(/\/remote\/sessions$/, (route) => route.fulfill({ status: 201, json: { id: SESSION } }));
-  await page.route(/\/desktop-connect-code$/, (route) => route.fulfill({ json: { code: CODE } }));
+  await page.route(/\/remote\/sessions(?:\?|$)/, (route) => route.fulfill({ status: 201, json: { id: SESSION } }));
+  await page.route(/\/desktop-connect-code(?:\?|$)/, (route) => route.fulfill({ json: { code: CODE } }));
   await page.route(/\/connect\/exchange$/, (route) =>
     route.fulfill({ json: { accessToken: TOKEN, expiresInSeconds: 900, hostname: 'E2E-PC', osType: 'windows' } }));
 
@@ -91,7 +94,7 @@ test('a refused session is explained, and Connect again starts a new one', async
   await setFlag(page, true);
   await setVideoSupport(page, offer('offer-chromium-h264.sdp'), 'video/H264');
   let created = 0;
-  await page.route(/\/remote\/sessions$/, (route) => {
+  await page.route(/\/remote\/sessions(?:\?|$)/, (route) => {
     created += 1;
     return route.fulfill({ status: 400, json: { error: 'Device is not online', deviceStatus: 'offline' } });
   });
