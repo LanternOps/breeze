@@ -37,6 +37,8 @@ import type { AiAgentImpactDto, ImpactWeights } from '@breeze/shared';
 // Type-only import: erased at compile time, so this is NOT a runtime cycle with
 // ImpactPage, which renders this component.
 import type { ImpactChartRow } from './ImpactPage';
+import { countedRunsHref } from './runFilterQuery';
+import { useSiteLimit } from './useSiteLimit';
 
 /** The day under a bar; the buckets are UTC days. */
 const chartDay = (day: string) => formatDate(day, { timeZone: 'UTC', month: 'short', day: 'numeric' });
@@ -111,6 +113,8 @@ export function weightLabel(t: (key: string) => string, key: (typeof IMPACT_WEIG
 
 export interface ImpactEstimateBandProps {
   dto: AiAgentImpactDto;
+  /** The one organization the figures are of, null for all of them. */
+  orgId: string | null;
   chartRows: ImpactChartRow[];
   /** True whenever any counter is non-zero: gates the tile groups. */
   hasAnyOutcome: boolean;
@@ -123,6 +127,7 @@ export interface ImpactEstimateBandProps {
 
 export default function ImpactEstimateBand({
   dto,
+  orgId,
   chartRows,
   hasAnyOutcome,
   hasChartOutcome,
@@ -130,6 +135,12 @@ export default function ImpactEstimateBand({
   spend,
 }: ImpactEstimateBandProps) {
   const { t } = useTranslation('settings');
+  // The list leaves out what a person limited to certain sites may not see; the figure does not.
+  const mayLink = useSiteLimit(dto.totals.ticketsTriaged > 0) === false && dto.totals.ticketsTriaged > 0;
+  const firstDay = dto.series[0]?.day;
+  const triagedHref = mayLink && firstDay
+    ? countedRunsHref({ counter: 'ticketsTriaged', from: firstDay, to: dto.through }, orgId)
+    : undefined;
 
   return (
     <>
@@ -157,6 +168,7 @@ export default function ImpactEstimateBand({
             icon={Ticket}
             label={t('aiAgentsPage.impact.tiles.ticketsTriaged')}
             value={formatNumber(dto.totals.ticketsTriaged)}
+            href={triagedHref}
           />
           <SecurityStatCard
             testId="ai-impact-tile-drafts-sent"
@@ -165,6 +177,12 @@ export default function ImpactEstimateBand({
             value={formatNumber(dto.totals.draftsSent)}
           />
         </div>
+        {/* Always beside the link: the answer names only its oldest count, not whether its last day was counted. */}
+        {triagedHref && (
+          <p data-testid="ai-impact-counted-note" className="mt-2 text-xs text-muted-foreground">
+            {t('aiAgentsPage.impact.tiles.ticketsTriagedNote')}
+          </p>
+        )}
       </div>
 
       <div>

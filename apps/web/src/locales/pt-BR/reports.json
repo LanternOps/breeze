@@ -28,6 +28,16 @@
         "failedToLoadAnalytics": "Falha ao carregar dados de analytics",
         "unableToLoad": "Não foi possível carregar: {{sources}}"
       },
+      "sources": {
+        "metrics": "Números principais",
+        "analytics": "Tendências",
+        "performance": "Histórico de desempenho",
+        "os": "Sistemas operacionais",
+        "alerts": "Alertas",
+        "compliance": "Conformidade",
+        "sla": "Níveis de serviço",
+        "devices": "Dispositivos"
+      },
       "lastUpdated": "Atualizado {{time}}",
       "subtitle": "Insights sobre sua frota e seus serviços",
       "tilesAsOfNow": "Somente as sessões remotas seguem o período. Os outros números mostram a situação atual.",
@@ -966,7 +976,6 @@
         "excel": "Excel",
         "pdf": "PDF"
       },
-      "last30Days": "ultimos 30 dias",
       "previewAlt": "Pre-visualização de {{name}}",
       "reportTypes": {
         "ai_fleet_design": "Projeto de Frota",
@@ -1088,6 +1097,8 @@
       "title": "Modelos de Relatório",
       "useTemplate": "Usar modelo",
       "useTemplateTitle": "Usar {{name}}",
+      "savedReport": "Relatório salvo",
+      "linkGone": "Não foi possível abrir o modelo deste link. Ele pode ter sido excluído, pertencer a outra organização ou não estar disponível para você.",
       "groups": {
         "business": "Negócio",
         "general": "Geral",

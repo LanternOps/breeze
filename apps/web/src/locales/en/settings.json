@@ -1,5 +1,24 @@
 {
   "aiAgentsRuns": {
+    "filters": {
+      "category": "Run",
+      "queued": "Queued",
+      "last24Hours": "Last 24 hours",
+      "last7Days": "Last 7 days",
+      "last30Days": "Last 30 days",
+      "unlistedAgent": "an agent that is not in the list",
+      "unknownDevice": "a device that cannot be shown",
+      "counted": {
+        "ticketsTriaged": "Runs that triaged a ticket, {{from}} to {{to}}",
+        "narrativesDelivered": "Runs that delivered a weekly report, {{from}} to {{to}}",
+        "fleetDesignsDelivered": "Runs that delivered a fleet design, {{from}} to {{to}}"
+      },
+      "refused": {
+        "notHere": "The runs list cannot be filtered by this",
+        "twice": "The list takes one condition on this field",
+        "timeRange": "This time range cannot be used"
+      }
+    },
     "live": {
       "label": "Updating live"
     },
@@ -3352,9 +3371,7 @@
       "description": "Every run across your accessible organizations, newest first.",
       "filters": {
         "agent": "Agent",
-        "allAgents": "All agents",
-        "status": "Status",
-        "allStatuses": "All statuses"
+        "status": "Status"
       },
       "columns": {
         "agent": "Agent",
@@ -3803,6 +3820,7 @@
         "alertsJudged": "Alerts judged",
         "noiseFlagged": "Flagged as noise",
         "ticketsTriaged": "Tickets triaged",
+        "ticketsTriagedNote": "Tickets triaged is counted once a day. The list that it opens is read now, so it can show runs that are not counted yet.",
         "draftsSent": "Drafts sent",
         "fixesExecuted": "Fixes executed",
         "promoteEligible": "Promotion-eligible operations",
@@ -6120,6 +6138,13 @@
     "emptyHint": "When someone authorizes an MCP client (Claude.ai, ChatGPT, Cursor, …) to access your partner's data, it will appear here so you can revoke access at any time.",
     "app": "App",
     "registered": "Registered",
+    "authorizedBy": "Authorized by",
+    "nobody": "Nobody uses it any more",
+    "showMorePeople_one": "Show {{count}} more person",
+    "showMorePeople_other": "Show {{count}} more people",
+    "showFewerPeople": "Show fewer",
+    "peopleNotNamed_one": "and {{count}} more person",
+    "peopleNotNamed_other": "and {{count}} more people",
     "lastUsed": "Last used",
     "never": "Never",
     "actions": "Actions",
@@ -6127,9 +6152,17 @@
     "notEnabledTitle": "Connected apps are not enabled on this server",
     "notEnabledBody": "MCP OAuth is disabled on this server. Set MCP_OAUTH_ENABLED=true and restart the API to allow connected apps.",
     "revokeConfirm": "Revoke access for {{name}}? Their access token will stop working within 10 minutes.",
+    "revokeConfirmPeople_one": "Revoke access for {{name}}? It is used by {{people}}. Access through this app stops within 10 minutes, and this person must authorize it again to go on.",
+    "revokeConfirmPeople_other": "Revoke access for {{name}}? It is used by {{people}}. Access through this app stops within 10 minutes, and each of them must authorize it again to go on.",
+    "revokeConfirmCount_one": "Revoke access for {{name}}? {{count}} person uses it. Access through this app stops within 10 minutes, and this person must authorize it again to go on.",
+    "revokeConfirmCount_other": "Revoke access for {{name}}? {{count}} people use it. Access through this app stops within 10 minutes, and each of them must authorize it again to go on.",
+    "revokeConfirmNobody": "Revoke access for {{name}}? Nobody uses this app any more, so nobody loses access.",
     "revokeFailed": "Revoke failed ({{status}})",
     "revokeTitle": "Revoke connected app",
     "revokeSuccess": "Revoked access for {{name}}",
+    "revokeSuccessPeople_one": "Revoked access for {{name}}. {{count}} person must authorize it again to use it.",
+    "revokeSuccessPeople_other": "Revoked access for {{name}}. {{count}} people must authorize it again to use it.",
+    "revokeSuccessNobody": "Revoked access for {{name}}. Nobody was using it any more.",
     "revokeFailedGeneric": "Revoke failed",
     "networkError": "Network error",
     "networkErrorDuringRevoke": "Network error during revoke",
