@@ -417,6 +417,8 @@ function WeekTimesheet({ active }: { active: boolean }) {
     scrollWithinNearest(el, { block: 'center' });
   }, [sheet, linkedEntry]);
 
+  // Whether an entry on screen is being changed.
+  const editDirtyRef = useRef(false);
   // Show the week and day an entry stands on. Not when the person has moved on
   // to somebody else's sheet meanwhile.
   // Not when the person has left the page either: the hash is another page's.
@@ -426,6 +428,8 @@ function WeekTimesheet({ active }: { active: boolean }) {
     if (!onPage.current || !isMine(now.tech)) return;
     const day = timesheetDayOf(logged.startedAt);
     const entryWeek = timesheetWeekOf(day);
+    // Another week would close an entry that is being changed: the message alone says what came of this one.
+    if (entryWeek !== now.week && editDirtyRef.current) return;
     setLoggedDay(saved ? day : null);
     dayToShow.current = day;
     if (entryWeek === now.week) {
@@ -504,6 +508,7 @@ function WeekTimesheet({ active }: { active: boolean }) {
   const openedForm = useRef(editForm);
   const editDirty = editingId !== null && (JSON.stringify(editForm) !== JSON.stringify(openedForm.current)
     || (timesEdit?.entryId === editingId && timesTyped(timesEdit)));
+  editDirtyRef.current = editDirty;
   // Another week or technician that the address asks for (Open in week, Back)
   // closes the form: asked first.
   const { register: registerForm, leaveView, leaveViewDialog } = useUnsavedForms({

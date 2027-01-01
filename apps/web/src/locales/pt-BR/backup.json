@@ -473,7 +473,7 @@
     "jobHistory": "Histórico de jobs",
     "jobsLoadFailed": "Não foi possível ler o histórico de jobs.",
     "jobsLimit": "Estes são os {{count}} trabalhos mais recentes; os anteriores não são mostrados.",
-    "allDeviceJobs": "Todos os jobs de backup de {{device}}",
+    "allDeviceJobs": "Todos os trabalhos de backup de {{device}}",
     "type": "Tipo",
     "status": "Status",
     "started": "Iniciado",

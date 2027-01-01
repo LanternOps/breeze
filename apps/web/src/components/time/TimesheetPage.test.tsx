@@ -1065,6 +1065,27 @@ describe('Log time from the timesheet (F2)', () => {
       expect(window.location.hash).toBe('#week=2026-06-01');
     });
 
+    it.each([
+      ['saved', async () => jsonRes({ id: 'te-new', startedAt: '2026-05-20T10:00:00.000Z' }, 201)],
+      ['not known to be saved', async () => { throw new TypeError('Failed to fetch'); }],
+    ])('an entry of another week that is %s leaves the one being changed open', async (_how, post) => {
+      fetchWithAuth.mockImplementation(async (url: string, init?: RequestInit) => {
+        if (url === '/time-entries' && init?.method === 'POST') return post();
+        if (url.startsWith('/time-entries/timesheet')) return jsonRes(new URLSearchParams(url.split('?')[1]).get('weekStart') === week.weekStart ? week : sheetFor('2026-05-18'));
+        if (url.startsWith('/tickets?')) return jsonRes([{ id: 'tk-7', internalNumber: 'T-2026-0007', subject: 'Printer down', orgName: 'Contoso' }]);
+        return jsonRes({});
+      });
+      window.location.hash = '#week=2026-06-08';
+      render(<TimesheetPage />);
+      fireEvent.click(await screen.findByTestId('timesheet-edit-te-1'));
+      fireEvent.change(screen.getByTestId('timesheet-edit-description-te-1'), { target: { value: 'other words' } });
+      await fillAndSave();
+      await waitFor(() => expect(showToast).toHaveBeenCalled());
+      await act(async () => {});
+      expect(screen.getByTestId('timesheet-edit-description-te-1')).toHaveValue('other words');
+      expect(window.location.hash).toBe('#week=2026-06-08');
+    });
+
     it('a changed entry asks before another week, and not when the empty Log time panel is closed', async () => {
       fetchWithAuth.mockImplementation(async (url: string) => {
         if (url.startsWith('/time-entries/timesheet')) return jsonRes(new URLSearchParams(url.split('?')[1]).get('weekStart') === week.weekStart ? week : sheetFor('2026-06-15'));

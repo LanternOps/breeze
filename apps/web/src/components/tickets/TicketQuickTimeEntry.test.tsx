@@ -510,6 +510,16 @@ describe('Log time: what was typed', () => {
     expect(typed()).toBe(false);
   });
 
+  it('is a chosen start on an earlier day', () => {
+    show();
+    type('day', daysAgo(2));
+    type('start', '07:15');
+    expect(typed()).toBe(true);
+    // Today has no start to choose, so it goes with the day.
+    type('day', daysAgo(0));
+    expect(typed()).toBe(false);
+  });
+
   it('is a changed billable flag', () => {
     show();
     fireEvent.click(screen.getByTestId(`${P}-billable`));

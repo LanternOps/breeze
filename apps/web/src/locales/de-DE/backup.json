@@ -473,7 +473,7 @@
     "jobHistory": "Auftragsverlauf",
     "jobsLoadFailed": "Der Auftragsverlauf konnte nicht gelesen werden.",
     "jobsLimit": "Dies sind die neuesten {{count}} Aufträge. Ältere werden nicht gezeigt.",
-    "allDeviceJobs": "Alle Backup-Jobs von {{device}}",
+    "allDeviceJobs": "Alle Backup-Aufträge von {{device}}",
     "type": "Typ",
     "status": "Status",
     "started": "Begonnen",
