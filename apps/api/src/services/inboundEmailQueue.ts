@@ -9,7 +9,7 @@ export const INBOUND_EMAIL_QUEUE = 'inbound-email';
  * signed webhook). These jobs MUST carry a generation context and acquire the
  * mailbox-lifecycle lock before writing; webhook providers (mailgun/resend) do
  * not. Kept here so the producer and the consumer agree on the exact set. */
-export const POLLED_MAILBOX_PROVIDERS = ['m365', 'gmail'] as const;
+export const POLLED_MAILBOX_PROVIDERS = ['m365', 'gmail', 'imap'] as const;
 export type PolledMailboxProvider = (typeof POLLED_MAILBOX_PROVIDERS)[number];
 
 /** Lifecycle-generation context for a polled mailbox job. `tenantId` is

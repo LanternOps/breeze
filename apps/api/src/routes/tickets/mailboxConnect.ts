@@ -39,6 +39,7 @@ import {
   MAILBOX_VERIFICATION_FAILED,
   markPendingConsentFailed,
   probeMailbox,
+  rebaselineImapCursor,
   refreshErrorReason,
   restoreVerifiedConnection,
   setConnectedMailboxStatus,
@@ -912,6 +913,58 @@ mailboxRoutes.post(
     });
     if (!changed) return c.json({ error: 'Mailbox connection changed during retest', code: ERROR_CODES.CONFLICT }, 409);
     return c.json({ ok: probe.ok, ...(probe.ok ? {} : { error: failureMessage(probe.reason) }) });
+  },
+);
+
+// Re-baseline a paused IMAP mailbox (#10952): the sweep stopped it at
+// 'rebaseline_required' when the folder's UIDVALIDITY changed under the stored
+// cursor, so every UID it knows about is meaningless. Clearing the cursor makes
+// the next sweep seed below the folder's current highest UID: mail already in
+// the folder stays un-imported, and only mail arriving from that point on is
+// ticketed. Only an IMAP row can ever sit in that status, so the status check
+// is also the provider check.
+mailboxRoutes.post(
+  '/connections/:id/imap/rebaseline',
+  authMiddleware,
+  partnerScopes,
+  requireMailboxAdmin,
+  requireMfa(),
+  zValidator('param', idParam),
+  async (c) => {
+    const auth = c.get('auth');
+    if (!canManagePartnerWidePolicies(auth)) {
+      return c.json({ error: PARTNER_WIDE_WRITE_DENIED_MESSAGE, code: ERROR_CODES.ACCESS_DENIED }, 403);
+    }
+    const resolved = resolvePartnerId(auth);
+    if ('error' in resolved) return c.json({ error: resolved.error }, resolved.status);
+    const { id } = c.req.valid('param');
+    const connection = await getMailboxConnection(id, resolved.partnerId);
+    if (!connection) return c.json({ error: 'Connection not found', code: ERROR_CODES.NOT_FOUND }, 404);
+    if (connection.status !== 'rebaseline_required') {
+      return c.json({ error: 'Mailbox is not paused for re-baseline', code: ERROR_CODES.CONFLICT }, 409);
+    }
+    const changed = await rebaselineImapCursor({
+      id: connection.id,
+      partnerId: connection.partnerId,
+      consentAttemptId: connection.consentAttemptId,
+    });
+    if (!changed) {
+      return c.json({ error: 'Mailbox connection changed during re-baseline', code: ERROR_CODES.CONFLICT }, 409);
+    }
+    writeRouteAudit(c, {
+      orgId: null,
+      action: 'ticket_mailbox.imap_rebaselined',
+      resourceType: 'ticket_mailbox_connection',
+      resourceId: id,
+      resourceName: connection.mailboxAddress,
+      details: auditDetails(
+        { partnerId: resolved.partnerId, connectionId: id },
+        connection,
+        'rebaselined',
+        connection.tenantId ?? undefined,
+      ),
+    });
+    return c.json({ ok: true, status: 'connected' });
   },
 );
 
