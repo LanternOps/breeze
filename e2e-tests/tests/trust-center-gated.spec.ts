@@ -23,8 +23,8 @@ test('gated document: request → verify → approve → download → revoke', a
   const verifyRaw = knownToken(`verify-${stamp}`);
   const downloadRaw = knownToken(`download-${stamp}`);
 
-  // Its own organization (under the seeded org's partner): the trust specs run in parallel workers, and the W1
-  // spec publishes/unpublishes the seeded org's page, so sharing it would race.
+  // Its own organization (under the seeded org's partner): the trust specs run in parallel workers and each
+  // publishes and unpublishes a page, so sharing one would race.
   const orgId = createTrustOrg('Gated', stamp);
   const orgHref = `/organizations/${orgId}`;
 

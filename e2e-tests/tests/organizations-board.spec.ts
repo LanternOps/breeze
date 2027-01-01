@@ -137,10 +137,10 @@ test.describe('organizations board', () => {
       await expect(page).toHaveURL(/filters=/);
       // The figure counts all organizations, so it is pressed only while nothing else narrows the list.
       await expect(board.bandUnlinked()).toHaveAttribute('aria-pressed', 'false');
-      await board.search().fill('');
-      await expect(board.bandUnlinked()).toHaveAttribute('aria-pressed', 'true');
       await expect(board.row(org.id)).toHaveCount(0);
       await expect(board.row(orgB.id)).toHaveCount(0);
+      await board.search().fill('');
+      await expect(board.bandUnlinked()).toHaveAttribute('aria-pressed', 'true');
     });
   });
 });

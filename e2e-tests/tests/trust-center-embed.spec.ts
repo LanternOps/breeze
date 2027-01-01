@@ -23,8 +23,8 @@ test.beforeEach(({ authedPage }) => skipProductTour(authedPage));
 test.describe.configure({ timeout: 180_000 });
 
 test('embed allowlist → framable card; cleared list → 404; full page stays DENY', async ({ authedPage: page, baseURL }) => {
-  // Its own organization (under the seeded org's partner): the trust specs run in parallel workers and the W1 spec
-  // publishes/unpublishes the seeded org's page, so sharing it would race (trust-center-gated.spec.ts precedent).
+  // Its own organization (under the seeded org's partner): the trust specs run in parallel workers and each
+  // publishes and unpublishes a page, so sharing one would race.
   const stamp = `${Date.now()}`;
   const orgId = createTrustOrg('Embed', stamp);
 

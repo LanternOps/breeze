@@ -1,7 +1,7 @@
 import type { APIRequestContext, Page, Request } from '@playwright/test';
 import { test, expect } from '../fixtures';
 import { clearRefreshState } from '../test-helpers';
-import { waitForAppReady } from '../pages/hydration';
+import { waitForAppReady, waitForHydration } from '../pages/hydration';
 import { OrganizationRecordPage } from '../pages/OrganizationRecordPage';
 import { forgetOrganizationInView } from '../helpers/orgScope';
 import { skipProductTour } from '../helpers/productTour';
@@ -108,6 +108,7 @@ test.describe('organization record', () => {
     await test.step('3. a mismatched switcher does not leak into the record', async () => {
       // Point the switcher at org B.
       await page.goto('/');
+      await waitForHydration(page, 'org-switcher-trigger');
       await page.getByTestId('org-switcher-trigger').click();
       const search = page.getByTestId('org-switcher-search');
       if (await search.isVisible().catch(() => false)) await search.fill(orgB.name);

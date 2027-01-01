@@ -9,8 +9,9 @@ import { addVirtualAuthenticator } from '../webauthn';
 /**
  * Payment settings are saved only with a second factor (#8358), and the seeded
  * admin has none: a factor there would stop the sign-in of every other spec.
- * So this one has a partner and an admin of its own. The admin adds a passkey
- * on the profile page, which the browser's virtual authenticator answers.
+ * So this one has a partner and an admin of its own, new in each run and left
+ * there; without an organization no other spec meets them. The admin adds a
+ * passkey on the profile page, which the browser's virtual authenticator answers.
  */
 function seedPartnerAdmin(): { email: string } {
   const partner = randomUUID();
@@ -19,8 +20,6 @@ function seedPartnerAdmin(): { email: string } {
   sql(`
     INSERT INTO partners (id, name, slug, type, plan)
     VALUES ('${partner}', 'E2E Reminders', 'e2e-reminders-${partner.slice(0, 8)}', 'msp', 'enterprise');
-    INSERT INTO organizations (id, partner_id, name, slug, status, currency_code)
-    VALUES (gen_random_uuid(), '${partner}', 'E2E Reminders Client', 'e2e-reminders-client', 'active', 'USD');
     INSERT INTO users (id, partner_id, email, name, password_hash, status, email_verified_at, setup_completed_at)
     SELECT '${user}', '${partner}', '${email}', 'E2E Reminders Admin', password_hash, 'active', now(), now()
       FROM users WHERE email = '${process.env.E2E_ADMIN_EMAIL}';

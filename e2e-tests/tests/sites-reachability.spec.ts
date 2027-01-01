@@ -2,7 +2,7 @@ import { test, expect } from '../fixtures';
 import { persistStorageState } from '../auth-state';
 import { SitesPage } from '../pages/SitesPage';
 import { DevicesPage } from '../pages/DevicesPage';
-import { startInAllOrganizations } from '../helpers/orgScope';
+import { forgetOrganizationInView, startInAllOrganizations } from '../helpers/orgScope';
 import { skipProductTour } from '../helpers/productTour';
 import type { Browser, BrowserContext, Page } from '@playwright/test';
 import { execFileSync } from 'node:child_process';
@@ -252,14 +252,13 @@ test.describe('Sites reachability', () => {
 
     test.beforeAll(async ({ browser, workerStorageState }) => {
       ctx = await browser.newContext({ storageState: workerStorageState });
-      // Fleet view: the header's org switcher has no data-testid, so choose
-      // "All organizations" through its persisted selection (what the pill
-      // leaves behind); otherwise the list is scoped to the Default Organization.
+      // Otherwise the lists show the Default Organization only.
       await startInAllOrganizations(ctx);
       await skipProductTour(ctx);
       page = await ctx.newPage();
     });
     test.afterAll(async ({ workerStorageState }) => {
+      if (page) await forgetOrganizationInView(page);
       if (ctx) await persistStorageState(ctx, workerStorageState);
       await ctx?.close();
     });
@@ -327,8 +326,6 @@ test.describe('Sites reachability', () => {
       await expect(page.getByTestId('site-scope-chip')).toHaveAttribute('data-status', 'notFound', { timeout: 20_000 });
       await expect(page.getByTestId('org-required-state')).toHaveCount(0);
       expect(listReads).toEqual([]);
-      // Leave the fleet view selected for the specs that share this worker's storage.
-      await page.goto('/');
     });
   });
 });

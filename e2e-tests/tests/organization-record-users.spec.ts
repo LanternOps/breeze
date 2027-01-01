@@ -76,10 +76,10 @@ test.describe('organization record: users', () => {
       await expect(record.usersTab()).toBeVisible();
       await record.inviteUser({ name: 'E2E Member', email, roleId: first.id });
       await expect(record.inviteForm()).toHaveCount(0);
+      await record.dismissInviteToast();
       await expect.poll(async () => (await members()).map((m) => m.email)).toEqual([email]);
       userId = (await members())[0].id;
       await expect(record.userMenu(userId)).toBeVisible();
-      await record.dismissInviteToast();
     });
 
     await test.step('2. the same person cannot be invited twice, and the form says so', async () => {
