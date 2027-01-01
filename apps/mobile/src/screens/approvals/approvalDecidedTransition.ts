@@ -35,9 +35,8 @@ export function shouldShowEmptyApprovalState(inputs: {
  *
  * The remaining case — a toast for a row OTHER than the one now focused
  * (focus rolled forward to the NEXT pending request, not to nothing) — stays
- * dropped on purpose: see the `toast` state doc in ApprovalScreen.tsx for why
- * (the wash/shake animation is the confirmation that survives a focus swap,
- * not the toast).
+ * dropped on purpose: it would stand over that request's buttons. The notice
+ * line on the next page names the decided request instead (`settleDecision`).
  */
 /**
  * `owner` tag ApprovalScreen stamps on every toast it posts.
@@ -67,6 +66,11 @@ export function decisionToastFor(
 ): { approvalId: string | null } | null {
   if (toast === null || toast.owner !== APPROVAL_TOAST_OWNER) return null;
   return { approvalId: toast.sourceId };
+}
+
+/** "Approve failed. Try again." belongs to the request it was for, never to another one's buttons. */
+export function decisionErrorToast(requestId: string, text: string) {
+  return { owner: APPROVAL_TOAST_OWNER, sourceId: requestId, kind: 'error' as const, text };
 }
 
 export function isDecisionToastVisible(

@@ -19,7 +19,10 @@ import { readCachedApprovals, writeCachedApprovals, clearCachedApproval } from '
 import { gatherApprovalProof } from '../services/approverDevice';
 
 /** How a request ended that the person was shown, or was about to be shown. */
-export type NoticeOutcome = Exclude<ApprovalStatus, 'pending'> | 'decided' | 'removed' | 'gone';
+export type NoticeOutcome = Exclude<ApprovalStatus, 'pending'> | 'decided' | 'removed' | 'gone' | OwnOutcome;
+
+/** What this person just did, told on the page of the next request. `refused`: the server did not apply the approve. */
+type OwnOutcome = 'confirmed' | 'refused' | 'declined' | 'flagged';
 
 /** "That request was already …": the message about a request that is no longer on screen. */
 export interface ApprovalNotice {
@@ -38,6 +41,12 @@ export interface ApprovalOpening {
   id: string;
   /** `failed`: not opened, can be tried again. `gone`: the server does not have it (any more). */
   phase: 'loading' | 'failed' | 'gone';
+  /**
+   * `tapped`: the person asked for it. `raised`: a conversation did. Both come
+   * on screen once read. `offered`: never over another request, only as a line
+   * with "Show it".
+   */
+  how: 'tapped' | 'raised' | 'offered';
   /** The newest read for it. The failure of an older one says nothing. */
   readId?: string;
 }
@@ -47,6 +56,14 @@ interface ApprovalsState {
   focusId: string | null;
   opening: ApprovalOpening | null;
   notice: ApprovalNotice | null;
+  /** The request whose prompt for the face or finger is open (whileConfirming.ts). */
+  confirming: string | null;
+  /**
+   * Set while the page shows a request that took the place of another without
+   * the person asking: its buttons wait a moment. Ended by `swapSettled`.
+   */
+  swap: number | null;
+  swapCount: number;
   /**
    * Requests known to be decided. A request never returns to `pending` (see
    * decisionTarget.ts), so an answer that still has one of these is an old one.
@@ -71,7 +88,7 @@ interface ApprovalsState {
   loading: boolean;
   error: string | null;
   decisionInFlight: Record<string, 'approve' | 'deny' | undefined>;
-  /** Approvals the server has confirmed; the green flash plays when it grows. */
+  /** Confirmed approvals that left no other request on screen; the green flash plays when it grows. */
   approvedCount: number;
   /**
    * True once `/pending` has answered at least once this session.
@@ -89,6 +106,9 @@ const initialState: ApprovalsState = {
   focusId: null,
   opening: null,
   notice: null,
+  confirming: null,
+  swap: null,
+  swapCount: 0,
   settledIds: [],
   reads: { count: 0, sent: {}, list: 0, row: {} },
   deferredIds: [],
@@ -197,9 +217,23 @@ function isLive(state: ApprovalsState, id: string | null): boolean {
   return state.pending.some((a) => a.id === id && a.status === 'pending');
 }
 
-/** The only place that changes `focusId`: a message belongs to the page it was shown on. */
-function moveFocus(state: ApprovalsState, id: string | null): void {
+/** The person is confirming `id`, or its decision is on the way to the server. */
+function isBusy(state: ApprovalsState, id: string | null): boolean {
+  return id !== null && (state.confirming === id || state.decisionInFlight[id] !== undefined);
+}
+
+/** The request on screen is being decided: no other one may take its page. */
+function isHeld(state: ApprovalsState): boolean {
+  return isLive(state, state.focusId) && isBusy(state, state.focusId);
+}
+
+/**
+ * The only place that changes `focusId`: a message belongs to the page it was
+ * shown on. `asked`: the person wanted exactly this request now.
+ */
+function moveFocus(state: ApprovalsState, id: string | null, asked = false): void {
   if (state.focusId !== id) {
+    state.swap = state.focusId !== null && id !== null && !asked ? ++state.swapCount : null;
     // Said while no request was on screen: still owed to whoever sees the next one.
     if (state.notice?.shownFor === null && id !== null) state.notice.shownFor = id;
     else state.notice = null;
@@ -234,15 +268,20 @@ function settle(state: ApprovalsState, id: string): void {
 }
 
 /**
- * A decision came too late. With another request on screen now, the message
- * names the one it was for; otherwise ApprovalScreen's toast says it.
+ * The server answered a decision made here. With another request on screen
+ * now, a message names the one it was for; otherwise ApprovalScreen's toast
+ * says it.
  */
-function settleTooLate(state: ApprovalsState, id: string, code: string | undefined): void {
-  const shown = state.focusId === id ? state.pending.find((a) => a.id === id) : undefined;
+function settleDecision(state: ApprovalsState, id: string, outcome: NoticeOutcome): void {
+  const decided = state.pending.find((a) => a.id === id);
   settle(state, id);
-  if (!shown || state.focusId === null) return;
-  const outcome = code === 'EXPIRED' ? 'expired' : code === 'TARGET_REMOVED' ? 'removed' : 'decided';
-  state.notice = { approval: shown, outcome, shownFor: state.focusId };
+  if (!decided || state.focusId === null) return;
+  state.notice = { approval: decided, outcome, shownFor: state.focusId };
+}
+
+/** The decision came too late. */
+function settleTooLate(state: ApprovalsState, id: string, code: string | undefined): void {
+  settleDecision(state, id, code === 'EXPIRED' ? 'expired' : code === 'TARGET_REMOVED' ? 'removed' : 'decided');
 }
 
 /**
@@ -263,25 +302,27 @@ function pickRefocus(state: ApprovalsState): string | null {
 }
 
 /**
- * Show the request being opened, now that it is in the queue. Not over a
- * decision that is still on its way: that one's answer must come back to the
- * page it was given on, and the roll forward then picks this one.
+ * Show the request being opened, now that it is in the queue. Not over one
+ * that is being confirmed or whose decision is on its way: that one's answer
+ * must come back to the page it was given on, and the roll forward then picks
+ * this one.
  */
 function showOpened(state: ApprovalsState): void {
   const opening = state.opening;
   if (opening?.phase !== 'loading' || !isLive(state, opening.id)) return;
-  if (opening.id !== state.focusId && isLive(state, state.focusId) && state.decisionInFlight[state.focusId!]) return;
-  moveFocus(state, opening.id);
+  if (opening.id !== state.focusId && isLive(state, state.focusId) && (opening.how === 'offered' || isHeld(state))) return;
+  moveFocus(state, opening.id, opening.how === 'tapped');
   state.deferredIds = (state.deferredIds ?? []).filter((d) => d !== opening.id);
   state.opening = null;
 }
 
 /**
- * A decision failed and its request is still on screen. Do not put another one
- * under a thumb that is about to try again; the line above offers it instead.
+ * A decision failed, or its prompt ended without one, and its request is still
+ * on screen. Do not put another one under a thumb that is about to try again,
+ * also not when it is still loading; the line above offers it instead.
  */
 function holdOpened(state: ApprovalsState): void {
-  if (state.opening && isLive(state, state.opening.id)) state.opening.phase = 'failed';
+  if (state.opening) state.opening.how = 'offered';
 }
 
 /** Number of the read an answer belongs to; null for a read sent before this state began. */
@@ -310,7 +351,7 @@ function stepFocus(state: ApprovalsState, step: 1 | -1): void {
   if (live.length < 2) return;
   const i = live.findIndex((a) => a.id === state.focusId);
   const next = live[(i + step + live.length) % live.length];
-  moveFocus(state, next.id);
+  moveFocus(state, next.id, true);
   state.deferredIds = (state.deferredIds ?? []).filter((d) => d !== next.id);
 }
 
@@ -328,23 +369,50 @@ const slice = createSlice({
   name: 'approvals',
   initialState,
   reducers: {
+    /** A conversation raised `id`. What the person asks for goes through the other actions. */
     setFocus(state, action: PayloadAction<string | null>) {
       const id = action.payload;
-      // An explicit focus (push tap, Next/Prev) always wins over a deferral.
+      // An explicit focus always wins over a deferral.
       state.deferredIds = (state.deferredIds ?? []).filter((d) => d !== id);
-      if (id === null || isLive(state, id)) {
+      if (id === null || (isLive(state, id) && (id === state.focusId || !isHeld(state)))) {
         state.opening = null;
         moveFocus(state, id);
         return;
       }
-      // Not read yet. The request on screen stays until `fetchOne` has it.
-      state.opening = { id, phase: 'loading' };
+      // Not read yet, or the one on screen is being decided: that one stays.
+      state.opening = { id, phase: 'loading', how: 'raised' };
       if (!isLive(state, state.focusId)) moveFocus(state, id);
     },
     /** A push asks for `id`: it comes on screen once it has been read. */
-    openRequested(state, action: PayloadAction<string>) {
+    openRequested(state, action: PayloadAction<{ id: string; tapped: boolean }>) {
+      const { id, tapped } = action.payload;
+      // A push nobody tapped does not take the place of a wish still loading.
+      if (!tapped && state.opening?.phase === 'loading' && state.opening.how === 'tapped') return;
+      if (state.focusId === id && isLive(state, id)) {
+        if (tapped) state.opening = null;
+        return;
+      }
+      state.opening = { id, phase: 'loading', how: tapped ? 'tapped' : 'offered' };
+    },
+    /** "Show it": the person goes to a request that is in the queue already. */
+    showWaiting(state, action: PayloadAction<string>) {
       const id = action.payload;
-      state.opening = state.focusId === id && isLive(state, id) ? null : { id, phase: 'loading' };
+      if (!isLive(state, id) || isHeld(state)) return;
+      moveFocus(state, id, true);
+      state.deferredIds = (state.deferredIds ?? []).filter((d) => d !== id);
+    },
+    confirmStarted(state, action: PayloadAction<string>) {
+      state.confirming = action.payload;
+    },
+    confirmEnded(state, action: PayloadAction<string>) {
+      if (state.confirming !== action.payload) return;
+      state.confirming = null;
+      // An approve it led to is on its way by now and holds the page itself.
+      if (!isHeld(state)) holdOpened(state);
+    },
+    /** The pause of the buttons after swap number `payload` is over. */
+    swapSettled(state, action: PayloadAction<number>) {
+      if (state.swap === action.payload) state.swap = null;
     },
     dismissOpening(state) {
       state.opening = null;
@@ -372,7 +440,7 @@ const slice = createSlice({
       const next = candidates.find((a) => !deferred.includes(a.id));
       if (!next) return;
       state.deferredIds = [...deferred, live[i].id];
-      moveFocus(state, next.id);
+      moveFocus(state, next.id, true);
     },
     /**
      * Wall-clock sweep over the WHOLE queue.
@@ -380,13 +448,13 @@ const slice = createSlice({
      * ApprovalScreen only ever ran an expiry timer against the focused
      * request, so anything queued behind it aged past `expiresAt` and stayed
      * `pending` forever. Callers pass the server's `now` explicitly so this
-     * stays deterministic under test. A request whose decision is on the way is
-     * left to the server's answer.
+     * stays deterministic under test. A request that is being confirmed or whose
+     * decision is on the way is left to the server's answer.
      */
     pruneExpired(state, action: PayloadAction<number>) {
       const now = action.payload;
       for (const a of state.pending) {
-        if (a.status === 'pending' && !state.decisionInFlight[a.id] && new Date(a.expiresAt).getTime() <= now) {
+        if (a.status === 'pending' && !isBusy(state, a.id) && new Date(a.expiresAt).getTime() <= now) {
           a.status = 'expired';
         }
       }
@@ -433,11 +501,11 @@ const slice = createSlice({
       // here, so focus must be re-derived from the new list rather than left
       // pointing at a row that no longer exists. Kept are only the rows this
       // list can say nothing about: read after it was asked for (a push), or
-      // with a decision on the way whose own answer settles them.
+      // being confirmed or with a decision on the way whose own answer settles them.
       const listed = a.payload.filter((x) => !s.settledIds.includes(x.id));
       const kept = s.pending.filter(
         (x) =>
-          !listed.some((l) => l.id === x.id) && ((s.reads.row[x.id] ?? 0) > read || s.decisionInFlight[x.id])
+          !listed.some((l) => l.id === x.id) && ((s.reads.row[x.id] ?? 0) > read || isBusy(s, x.id))
       );
       const shown = s.pending.find((x) => x.id === s.focusId && x.status === 'pending');
       s.pending = [...kept, ...listed];
@@ -461,7 +529,7 @@ const slice = createSlice({
 
     b.addCase(fetchOne.pending, (s, a) => {
       noteRead(s, a.meta.requestId);
-      if (s.opening?.id === a.meta.arg) s.opening = { id: a.meta.arg, phase: 'loading', readId: a.meta.requestId };
+      if (s.opening?.id === a.meta.arg) s.opening = { ...s.opening, phase: 'loading', readId: a.meta.requestId };
     });
     b.addCase(fetchOne.fulfilled, (s, a) => {
       const read = takeRead(s, a.meta?.requestId);
@@ -469,7 +537,7 @@ const slice = createSlice({
       const row = a.payload;
       const asked = s.opening?.id === row.id;
       // Decided on this phone, or about to be: that answer says how it ended.
-      if (s.decisionInFlight[row.id]) {
+      if (isBusy(s, row.id)) {
         if (asked) s.opening = null;
         return;
       }
@@ -506,7 +574,7 @@ const slice = createSlice({
         // Most settled requests answer this, so how it ended is not known. One
         // that was in the queue can still be named.
         const known = s.pending.find((x) => x.id === id && x.status === 'pending');
-        if (known && s.decisionInFlight[id]) return;
+        if (known && isBusy(s, id)) return;
         if (known) {
           const shown = s.focusId === id;
           if (opening) s.opening = null;
@@ -532,11 +600,13 @@ const slice = createSlice({
       s.decisionInFlight[approveArgId(a.meta.arg)] = 'approve';
     });
     b.addCase(approve.fulfilled, (s, a) => {
-      // An approve the server refused comes back `denied`.
-      if (a.payload.status === 'approved') s.approvedCount += 1;
       delete s.decisionInFlight[approveArgId(a.meta.arg)];
       s.error = null;
-      settle(s, a.payload.id);
+      // An approve the server refused comes back `denied`.
+      const approved = a.payload.status === 'approved';
+      settleDecision(s, a.payload.id, approved ? 'confirmed' : 'refused');
+      // Not over another request, which nobody has approved.
+      if (approved && s.focusId === null) s.approvedCount += 1;
     });
     b.addCase(approve.rejected, (s, a) => {
       const id = approveArgId(a.meta.arg);
@@ -555,7 +625,7 @@ const slice = createSlice({
     b.addCase(deny.fulfilled, (s, a) => {
       delete s.decisionInFlight[a.meta.arg.id];
       s.error = null;
-      settle(s, a.payload.id);
+      settleDecision(s, a.payload.id, 'declined');
     });
     b.addCase(deny.rejected, (s, a) => {
       delete s.decisionInFlight[a.meta.arg.id];
@@ -573,7 +643,7 @@ const slice = createSlice({
     b.addCase(reportSuspicious.fulfilled, (s, a) => {
       delete s.decisionInFlight[a.meta.arg];
       s.error = null;
-      settle(s, a.payload.id);
+      settleDecision(s, a.payload.id, 'flagged');
     });
     b.addCase(reportSuspicious.rejected, (s, a) => {
       delete s.decisionInFlight[a.meta.arg];
@@ -586,6 +656,10 @@ const slice = createSlice({
 export const {
   setFocus,
   openRequested,
+  showWaiting,
+  confirmStarted,
+  confirmEnded,
+  swapSettled,
   dismissOpening,
   dismissNotice,
   focusNext,
@@ -596,10 +670,14 @@ export const {
   clearApprovalsError,
 } = slice.actions;
 
-/** Open `id` from a push, or try again: read it, then show it. Never rejects. */
-export function openApproval(id: string) {
+/**
+ * Open `id` from a push, or try again: read it, then show it. A push nobody
+ * tapped (`tapped` false) is only offered while another request is on screen.
+ * Never rejects.
+ */
+export function openApproval(id: string, tapped = true) {
   return (dispatch: ThunkDispatch<unknown, unknown, UnknownAction>) => {
-    dispatch(openRequested(id));
+    dispatch(openRequested({ id, tapped }));
     return dispatch(fetchOne(id));
   };
 }

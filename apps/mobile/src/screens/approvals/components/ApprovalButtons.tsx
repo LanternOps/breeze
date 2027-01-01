@@ -1,10 +1,13 @@
-import { useRef, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { Linking, Platform, Pressable, Text, View } from 'react-native';
+import Animated, { useAnimatedStyle, useSharedValue, withTiming } from 'react-native-reanimated';
 import * as LocalAuthentication from 'expo-local-authentication';
 import { useApprovalTheme, type, spacing, radii, palette } from '../../../theme';
 import { haptic } from '../../../lib/motion';
 import { HoldToConfirm } from './HoldToConfirm';
 import { DenyReasonSheet } from './DenyReasonSheet';
+import { useAppDispatch } from '../../../store';
+import { whileConfirming } from '../whileConfirming';
 import { captureRequestId, type CapturedRequestId } from '../decisionTarget';
 import {
   classifyAuthFailure,
@@ -12,6 +15,9 @@ import {
   type AuthFailureKind,
 } from '../authOutcome';
 import { withBiometricPrompt } from '../../../services/biometricPromptState';
+
+/** How long the buttons ignore presses after a request took the page by itself. */
+export const SWAP_PAUSE_MS = 700;
 
 interface Props {
   // The approval the user is looking at right now (live prop). We snapshot
@@ -23,6 +29,12 @@ interface Props {
   requestId: string;
   isRecursive: boolean;
   inFlight: 'approve' | 'deny' | null;
+  /**
+   * This request just took the place of another one, unasked. Presses are
+   * ignored, because they were meant for the other, and the buttons fade in
+   * for as long, so that they look new and not broken.
+   */
+  settling?: boolean;
   /** Approve button label — flow-type aware (e.g. "Allow" for uac_intercept). */
   approveLabel?: string;
   /** Hold-to-confirm label for the recursive self-approval path. */
@@ -42,6 +54,7 @@ export function ApprovalButtons({
   requestId,
   isRecursive,
   inFlight,
+  settling = false,
   approveLabel = 'Approve',
   holdLabel = 'Hold to approve',
   onApprove,
@@ -58,6 +71,13 @@ export function ApprovalButtons({
   // Snapshot of the request id at the moment Deny was tapped — the deny
   // reason sheet stays open across re-renders, so reading the live prop in
   // its onSubmit would have the same focus-swap hazard as approve.
+  const dispatch = useAppDispatch();
+  const promptOpenRef = useRef(false);
+  const fade = useSharedValue(settling ? 0.3 : 1);
+  useEffect(() => {
+    fade.value = withTiming(1, { duration: SWAP_PAUSE_MS });
+  }, []);
+  const fadeStyle = useAnimatedStyle(() => ({ opacity: fade.value }));
   const denyTargetRef = useRef<CapturedRequestId>(captureRequestId(requestId));
 
   async function authenticateWithPasscode(): Promise<LocalAuthentication.LocalAuthenticationResult> {
@@ -69,7 +89,19 @@ export function ApprovalButtons({
     );
   }
 
+  // From the press until the prompt has ended the request counts as being
+  // confirmed. A second press meanwhile would end the mark of the first.
   async function handleApprovePress() {
+    if (settling || promptOpenRef.current) return;
+    promptOpenRef.current = true;
+    try {
+      await whileConfirming(dispatch, requestId, confirmAndApprove);
+    } finally {
+      promptOpenRef.current = false;
+    }
+  }
+
+  async function confirmAndApprove() {
     // Bind consent BEFORE the biometric modal. This branded local survives
     // any re-render/focus swap that happens while the OS prompt is up.
     const target = captureRequestId(requestId);
@@ -197,10 +229,11 @@ export function ApprovalButtons({
           </Text>
         </Pressable>
       ) : null}
-      <View style={{ flexDirection: 'row', paddingHorizontal: spacing[6], gap: spacing[3] }}>
+      <Animated.View style={[{ flexDirection: 'row', paddingHorizontal: spacing[6], gap: spacing[3] }, fadeStyle]}>
         <Pressable
           onPress={() => { denyTargetRef.current = captureRequestId(requestId); haptic.tap(); setDenyOpen(true); }}
-          disabled={inFlight !== null}
+          disabled={inFlight !== null || settling}
+          accessibilityRole="button"
           style={({ pressed }) => ({
             flex: 1,
             paddingVertical: spacing[5],
@@ -214,13 +247,14 @@ export function ApprovalButtons({
         </Pressable>
 
         {isRecursive ? (
-          <View style={{ flex: 1.4, opacity: approveDisabled ? 0.4 : 1 }} pointerEvents={approveDisabled ? 'none' : 'auto'}>
+          <View style={{ flex: 1.4, opacity: approveDisabled ? 0.4 : 1 }} pointerEvents={approveDisabled || settling ? 'none' : 'auto'}>
             <HoldToConfirm label={holdLabel} onComplete={handleApprovePress} />
           </View>
         ) : (
           <Pressable
             onPress={handleApprovePress}
-            disabled={inFlight !== null || approveDisabled}
+            disabled={inFlight !== null || approveDisabled || settling}
+            accessibilityRole="button"
             style={({ pressed }) => ({
               flex: 1.4,
               paddingVertical: spacing[5],
@@ -233,7 +267,7 @@ export function ApprovalButtons({
             <Text style={[type.bodyMd, { color: palette.approve.onBase }]}>{approveLabel}</Text>
           </Pressable>
         )}
-      </View>
+      </Animated.View>
 
       <DenyReasonSheet
         visible={denyOpen}
