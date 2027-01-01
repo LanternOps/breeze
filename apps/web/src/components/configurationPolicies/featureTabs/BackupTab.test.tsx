@@ -374,8 +374,8 @@ describe('BackupTab', () => {
     fireEvent.click(screen.getByRole('button', { name: /^Test connection$/i }));
 
     await screen.findByText(unsupportedMessage);
-    expect(screen.getByRole('button', { name: /Not tested here/i })).toBeInTheDocument();
-    expect(screen.queryByRole('button', { name: /^Failed$/i })).not.toBeInTheDocument();
+    expect(screen.getByTestId('backup-destination-test-result')).toHaveTextContent(/^Not tested here$/);
+    expect(screen.getByRole('button', { name: /^Test connection$/i })).toBeInTheDocument();
     // Not tested is not a success: no green box.
     expect(screen.getByText(unsupportedMessage).className).not.toMatch(/success|emerald/);
   });
