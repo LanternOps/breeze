@@ -7,6 +7,7 @@ import type { ContractDetail as ContractDetailData, ContractLine } from '../../l
 import { fetchWithAuth } from '../../stores/auth';
 
 vi.mock('../../stores/auth', () => ({
+  // The shared list of deliverables reads the organization store.
   registerOrgIdProvider: vi.fn(),
   fetchWithAuth: vi.fn(),
   useAuthStore: Object.assign(

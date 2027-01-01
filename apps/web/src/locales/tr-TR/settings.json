@@ -5984,7 +5984,6 @@
     "choicesNotRead": "Ekleyebileceğiniz öğeler okunamadı"
   },
   "catalogItemsTab": {
-    "viewActive": "Etkin",
     "viewArchived": "Arşivlenmiş",
     "typeLabel": {
       "hardware": "Donanım",
@@ -5995,13 +5994,9 @@
     "itemRestored": "Öğe geri yüklendi",
     "theProductCatalogIsAvailableToPartnerAccountsOnly": "Ürün kataloğu yalnızca iş ortağı hesaplarına açıktır.",
     "searchNameOrSKU": "Adı veya SKU'yu arayın",
-    "filterByType": "Türe göre filtrele",
-    "activeOrArchived": "Aktif veya arşivlenmiş",
     "importFromTDSYNNEX": "TD SYNNEX'ten içe aktar",
     "importFromPax8": "Pax8'den içe aktar",
     "addItem": "Öğe ekle",
-    "catalogFailedToLoad": "Katalog yüklenemedi.",
-    "noArchivedItems": "Arşivlenmiş öğe yok.",
     "buildYourCatalog": "Kataloğunuzu oluşturun",
     "addTheHardwareSoftwareAndServiceItemsYouSellCatalogItems": "Sattığınız donanım, yazılım ve hizmet öğelerini ekleyin. Katalog öğeleri fiyat tekliflerini, sözleşmeleri ve faturaları destekler.",
     "addYourFirstItem": "İlk öğenizi ekleyin",
@@ -6018,14 +6013,12 @@
     "componentCost": "Bileşen maliyeti",
     "bundleMargin": "Paket marjı",
     "archiveItem": "Öğeyi arşivle",
-    "rowActions": "Satır işlemleri",
     "edit": "Düzenle",
     "archive": "Arşiv",
     "restore": "Geri Yükle",
     "archiveConfirm": "Arşiv \"{{name}}\"? Aktif toplayıcılardan (teklifler, faturalar, paketler) gizlenecektir. Arşivlenmiş görünümden geri yükleyebilirsiniz.",
     "archiveFailedRetry": "Arşivleme başarısız oldu. Tekrar dene.",
     "restoreFailedRetry": "Geri yükleme başarısız oldu. Tekrar dene.",
-    "all": "Hepsi",
     "name": "İsim",
     "unitPrice": "Birim fiyatı",
     "margin": "Marj",
@@ -6039,7 +6032,8 @@
     "marginUnavailableCostIn": "Maliyet {{currency}} cinsinden — marj kullanılamıyor",
     "marginUnknownMissingCost_one": "Marj bilinmiyor — {{count}} bileşenin maliyeti yok",
     "marginUnknownMissingCost_other": "Marj bilinmiyor — {{count}} bileşenin maliyeti yok",
-    "listLabel": "Katalog öğeleri"
+    "listLabel": "Katalog öğeleri",
+    "oneValue": "Bu liste aynı anda tek bir tür ve etkin ya da arşivlenmiş öğeleri alır."
   },
   "catalogSettingsPage": {
     "productCatalog": "Ürün Kataloğu",
@@ -8390,6 +8384,8 @@
       "label": "Etiket",
       "notes": "Notlar"
     },
+    "object": "bilinen konuk",
+    "search": "MAC adresi, etiket veya notlarda ara",
     "empty": "Henüz bilinen misafir yok.",
     "removeConfirm": {
       "title": "Bilinen misafir kaldırılsın mı?",

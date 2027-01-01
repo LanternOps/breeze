@@ -5974,7 +5974,6 @@
     "choicesNotRead": "Les articles que vous pouvez ajouter n'ont pas pu être lus"
   },
   "catalogItemsTab": {
-    "viewActive": "Actifs",
     "viewArchived": "Archivés",
     "typeLabel": {
       "hardware": "Matériel",
@@ -5985,13 +5984,9 @@
     "itemRestored": "élément restauré",
     "theProductCatalogIsAvailableToPartnerAccountsOnly": "Le catalogue de produits est disponible uniquement pour les comptes partenaires.",
     "searchNameOrSKU": "Rechercher par nom ou SKU",
-    "filterByType": "Filtrer par type",
-    "activeOrArchived": "Actif ou archivé",
     "importFromTDSYNNEX": "Importation depuis TD SYNNEX",
     "importFromPax8": "Importation depuis Pax8",
     "addItem": "Ajouter un élément",
-    "catalogFailedToLoad": "Impossible de charger le catalogue.",
-    "noArchivedItems": "Aucun élément archivé.",
     "buildYourCatalog": "Créez votre catalogue",
     "addTheHardwareSoftwareAndServiceItemsYouSellCatalogItems": "Ajoutez le matériel, les logiciels et les services que vous vendez. Les articles de catalogue fournissent des devis d’énergie, des contrats et des factures.",
     "addYourFirstItem": "Ajoutez votre premier élément",
@@ -6008,14 +6003,12 @@
     "componentCost": "Coût des composants",
     "bundleMargin": "Marge de fibré",
     "archiveItem": "Élément d’archive",
-    "rowActions": "Actions en rangée",
     "edit": "Modifier",
     "archive": "Archiver",
     "restore": "Restaurer",
     "archiveConfirm": "Archive « {{name}} » ? Elle sera cachée aux sélectionneurs actifs (devis, factures, bundles). Vous pouvez le restaurer depuis la vue Archivée.",
     "archiveFailedRetry": "Archive échouée. Réessayez.",
     "restoreFailedRetry": "Échec de la restauration. Réessayez.",
-    "all": "Tous",
     "name": "Nom",
     "unitPrice": "Prix unitaire",
     "margin": "Marge",
@@ -6029,7 +6022,8 @@
     "marginUnavailableCostIn": "Coût en {{currency}} — marge indisponible",
     "marginUnknownMissingCost_one": "Marge inconnue — {{count}} composant n’a pas de coût",
     "marginUnknownMissingCost_other": "Marge inconnue — {{count}} composants n’ont pas de coût",
-    "listLabel": "Articles du catalogue"
+    "listLabel": "Articles du catalogue",
+    "oneValue": "Cette liste accepte un seul type à la fois, et des articles actifs ou archivés."
   },
   "catalogSettingsPage": {
     "productCatalog": "Catalogue de produits",
@@ -8380,6 +8374,8 @@
       "label": "Libellé",
       "notes": "Notes"
     },
+    "object": "invités connus",
+    "search": "Rechercher par adresse MAC, libellé ou notes",
     "empty": "Aucun invité connu pour l’instant.",
     "removeConfirm": {
       "title": "Retirer l’invité connu?",

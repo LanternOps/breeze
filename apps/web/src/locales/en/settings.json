@@ -5984,7 +5984,6 @@
     "choicesNotRead": "The items you can add could not be read"
   },
   "catalogItemsTab": {
-    "viewActive": "Active",
     "viewArchived": "Archived",
     "typeLabel": {
       "hardware": "Hardware",
@@ -5995,13 +5994,9 @@
     "itemRestored": "Item restored",
     "theProductCatalogIsAvailableToPartnerAccountsOnly": "The product catalog is available to partner accounts only.",
     "searchNameOrSKU": "Search name or SKU",
-    "filterByType": "Filter by type",
-    "activeOrArchived": "Active or archived",
     "importFromTDSYNNEX": "Import from TD SYNNEX",
     "importFromPax8": "Import from Pax8",
     "addItem": "Add item",
-    "catalogFailedToLoad": "Catalog failed to load.",
-    "noArchivedItems": "No archived items.",
     "buildYourCatalog": "Build your catalog",
     "addTheHardwareSoftwareAndServiceItemsYouSellCatalogItems": "Add the hardware, software, and service items you sell. Catalog items power quotes, contracts, and invoices.",
     "addYourFirstItem": "Add your first item",
@@ -6018,14 +6013,12 @@
     "componentCost": "Component cost",
     "bundleMargin": "Bundle margin",
     "archiveItem": "Archive item",
-    "rowActions": "Row actions",
     "edit": "Edit",
     "archive": "Archive",
     "restore": "Restore",
     "archiveConfirm": "Archive \"{{name}}\"? It will be hidden from active pickers (quotes, invoices, bundles). You can restore it from the Archived view.",
     "archiveFailedRetry": "Archive failed. Retry.",
     "restoreFailedRetry": "Restore failed. Retry.",
-    "all": "All",
     "name": "Name",
     "unitPrice": "Unit price",
     "margin": "Margin",
@@ -6039,7 +6032,8 @@
     "marginUnavailableCostIn": "Cost in {{currency}} — margin unavailable",
     "marginUnknownMissingCost_one": "Margin unknown — {{count}} component has no cost",
     "marginUnknownMissingCost_other": "Margin unknown — {{count}} components have no cost",
-    "listLabel": "Catalog items"
+    "listLabel": "Catalog items",
+    "oneValue": "This list takes one type at a time, and active or archived items."
   },
   "catalogSettingsPage": {
     "productCatalog": "Product Catalog",
@@ -8385,6 +8379,8 @@
       "label": "Label",
       "notes": "Notes"
     },
+    "object": "known guests",
+    "search": "Search MAC address, label or notes",
     "empty": "No known guests yet.",
     "removeConfirm": {
       "title": "Remove known guest?",

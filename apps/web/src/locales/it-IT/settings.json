@@ -5974,7 +5974,6 @@
     "choicesNotRead": "Non è stato possibile leggere gli articoli che si possono aggiungere"
   },
   "catalogItemsTab": {
-    "viewActive": "Attivi",
     "viewArchived": "Archiviati",
     "typeLabel": {
       "hardware": "Hardware",
@@ -5985,13 +5984,9 @@
     "itemRestored": "Elemento ripristinato",
     "theProductCatalogIsAvailableToPartnerAccountsOnly": "Il catalogo prodotti è disponibile solo per account partner.",
     "searchNameOrSKU": "Cerca nome o SKU",
-    "filterByType": "Filtra per tipo",
-    "activeOrArchived": "Attivo o archiviato",
     "importFromTDSYNNEX": "Importa da TD SYNNEX",
     "importFromPax8": "Importa da Pax8",
     "addItem": "Aggiungi elemento",
-    "catalogFailedToLoad": "Caricamento catalogo non riuscito.",
-    "noArchivedItems": "Nessun elemento archiviato.",
     "buildYourCatalog": "Crea il tuo catalogo",
     "addTheHardwareSoftwareAndServiceItemsYouSellCatalogItems": "Aggiungi gli elementi hardware, software e servizi che vendi. Gli elementi del catalogo alimentano preventivi, contratti e fatture.",
     "addYourFirstItem": "Aggiungi il primo elemento",
@@ -6008,14 +6003,12 @@
     "componentCost": "Costo componente",
     "bundleMargin": "Margine bundle",
     "archiveItem": "Archivia elemento",
-    "rowActions": "Azioni riga",
     "edit": "Modifica",
     "archive": "Archivia",
     "restore": "Ripristina",
     "archiveConfirm": "Archiviare \"{{name}}\"? Verra nascosto dai selettori attivi (preventivi, fatture, bundle). Puoi ripristinarlo dalla vista Archiviati.",
     "archiveFailedRetry": "Archiviazione non riuscita. Riprova.",
     "restoreFailedRetry": "Ripristino non riuscito. Riprova.",
-    "all": "Tutti",
     "name": "Nome",
     "unitPrice": "Prezzo unitario",
     "margin": "Margine",
@@ -6029,7 +6022,8 @@
     "marginUnavailableCostIn": "Costo in {{currency}} — margine non disponibile",
     "marginUnknownMissingCost_one": "Margine sconosciuto — {{count}} componente non ha un costo",
     "marginUnknownMissingCost_other": "Margine sconosciuto — {{count}} componenti non hanno un costo",
-    "listLabel": "Articoli del catalogo"
+    "listLabel": "Articoli del catalogo",
+    "oneValue": "Questo elenco accetta un solo tipo alla volta, e articoli attivi o archiviati."
   },
   "catalogSettingsPage": {
     "productCatalog": "Catalogo prodotti",
@@ -8380,6 +8374,8 @@
       "label": "Etichetta",
       "notes": "Note"
     },
+    "object": "ospiti noti",
+    "search": "Cerca per indirizzo MAC, etichetta o note",
     "empty": "Ancora nessun ospite noto.",
     "removeConfirm": {
       "title": "Rimuovere l'ospite noto?",

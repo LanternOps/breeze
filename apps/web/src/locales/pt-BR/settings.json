@@ -5984,7 +5984,6 @@
     "choicesNotRead": "Não foi possível ler os itens que você pode adicionar"
   },
   "catalogItemsTab": {
-    "viewActive": "Ativos",
     "viewArchived": "Arquivados",
     "typeLabel": {
       "hardware": "Hardware",
@@ -5995,13 +5994,9 @@
     "itemRestored": "Item restaurado",
     "theProductCatalogIsAvailableToPartnerAccountsOnly": "O catálogo de produtos está disponível apenas para contas de parceiros.",
     "searchNameOrSKU": "Pesquisar nome ou SKU",
-    "filterByType": "Filtrar por tipo",
-    "activeOrArchived": "Ativo ou arquivado",
     "importFromTDSYNNEX": "Importar do TD SYNNEX",
     "importFromPax8": "Importar do Pax8",
     "addItem": "Adicionar item",
-    "catalogFailedToLoad": "Falha ao carregar o catálogo.",
-    "noArchivedItems": "Nenhum item arquivado.",
     "buildYourCatalog": "Construa seu catálogo",
     "addTheHardwareSoftwareAndServiceItemsYouSellCatalogItems": "Adicione os itens de hardware, software e serviços que você vende. Os itens do catálogo são usados em cotações, contratos e faturas.",
     "addYourFirstItem": "Adicione seu primeiro item",
@@ -6018,14 +6013,12 @@
     "componentCost": "Custo do componente",
     "bundleMargin": "Margem do pacote",
     "archiveItem": "Arquivar item",
-    "rowActions": "Ações de linha",
     "edit": "Editar",
     "archive": "Arquivar",
     "restore": "Restaurar",
     "archiveConfirm": "Arquivar \"{{name}}\"? O item ficará oculto nos seletores ativos (cotações, faturas e pacotes). Você poderá restaurá-lo na visualização Arquivados.",
     "archiveFailedRetry": "Falha no arquivamento. Tente novamente.",
     "restoreFailedRetry": "Falha na restauração. Tente novamente.",
-    "all": "Todos",
     "name": "Nome",
     "unitPrice": "Preço unitário",
     "margin": "Margem",
@@ -6039,7 +6032,8 @@
     "marginUnavailableCostIn": "Custo em {{currency}} — margem indisponível",
     "marginUnknownMissingCost_one": "Margem desconhecida — {{count}} componente não tem custo",
     "marginUnknownMissingCost_other": "Margem desconhecida — {{count}} componentes não têm custo",
-    "listLabel": "Itens do catálogo"
+    "listLabel": "Itens do catálogo",
+    "oneValue": "Esta lista aceita um tipo por vez, e itens ativos ou arquivados."
   },
   "catalogSettingsPage": {
     "productCatalog": "Catálogo de Produtos",
@@ -8390,6 +8384,8 @@
       "label": "Rótulo",
       "notes": "Notas"
     },
+    "object": "convidados conhecidos",
+    "search": "Pesquisar por endereço MAC, rótulo ou notas",
     "empty": "Nenhum convidado conhecido ainda.",
     "removeConfirm": {
       "title": "Remover convidado conhecido?",

@@ -2289,11 +2289,10 @@
     "assignPolicy": "Asignar una política de configuración"
   },
   "deviceNetworkConnections": {
-    "allProtocols": "Todos los protocolos",
-    "allStates": "Todos los estados",
     "empty": "No se informaron conexiones de red activas.",
-    "emptyFiltered": "Ninguna conexión coincide con sus filtros.",
-    "loading": "Cargando conexiones de red...",
+    "object": "conexiones",
+    "oneValue": "Esta lista solo se puede filtrar por un protocolo y un estado a la vez.",
+    "reported": "Informado el {{time}}",
     "searchPlaceholder": "Buscar por proceso, dirección o puerto...",
     "table": {
       "local": "Local",

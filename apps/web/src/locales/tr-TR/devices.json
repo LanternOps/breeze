@@ -2289,19 +2289,18 @@
     "assignPolicy": "Bir yapılandırma ilkesi atayın"
   },
   "deviceNetworkConnections": {
-    "allProtocols": "Tüm Protokoller",
-    "allStates": "Tüm Eyaletler",
     "empty": "Aktif ağ bağlantısı bildirilmedi.",
-    "emptyFiltered": "Filtrelerinizle eşleşen bağlantı yok.",
-    "loading": "Ağ bağlantıları yükleniyor...",
+    "object": "bağlantılar",
+    "oneValue": "Bu liste aynı anda yalnızca bir protokole ve bir duruma göre filtrelenebilir.",
+    "reported": "Bildirilme zamanı: {{time}}",
     "searchPlaceholder": "İşleme, adrese, bağlantı noktasına göre arayın...",
     "table": {
       "local": "Yerel",
       "pid": "Pid",
       "process": "Süreç",
       "protocol": "Protokol",
-      "remote": "Uzaktan",
-      "state": "Eyalet"
+      "remote": "Uzak",
+      "state": "Durum"
     },
     "title": "Aktif Ağ Bağlantıları"
   },

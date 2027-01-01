@@ -5984,7 +5984,6 @@
     "choicesNotRead": "No se pudieron leer los artículos que puede agregar"
   },
   "catalogItemsTab": {
-    "viewActive": "Activos",
     "viewArchived": "Archivados",
     "typeLabel": {
       "hardware": "Hardware",
@@ -5995,13 +5994,9 @@
     "itemRestored": "Artículo restaurado",
     "theProductCatalogIsAvailableToPartnerAccountsOnly": "El catálogo de productos está disponible únicamente para cuentas de socios.",
     "searchNameOrSKU": "Buscar nombre o SKU",
-    "filterByType": "Filtrar por tipo",
-    "activeOrArchived": "Activo o archivado",
     "importFromTDSYNNEX": "Importar desde TD SYNNEX",
     "importFromPax8": "Importar desde Pax8",
     "addItem": "Agregar artículo",
-    "catalogFailedToLoad": "No se pudo cargar el catálogo.",
-    "noArchivedItems": "No hay elementos archivados.",
     "buildYourCatalog": "Cree su catálogo",
     "addTheHardwareSoftwareAndServiceItemsYouSellCatalogItems": "Agregue los elementos de hardware, software y servicio que vende. Los elementos del catálogo sirven de base para cotizaciones, contratos y facturas.",
     "addYourFirstItem": "Agregue su primer artículo",
@@ -6018,14 +6013,12 @@
     "componentCost": "Costo del componente",
     "bundleMargin": "Margen del paquete",
     "archiveItem": "Archivar elemento",
-    "rowActions": "Acciones de fila",
     "edit": "Editar",
     "archive": "Archivar",
     "restore": "Restaurar",
     "archiveConfirm": "¿Archivar \"{{name}}\"? Se ocultará de los selectores activos (cotizaciones, facturas y paquetes). Puede restaurarlo desde la vista Archivado.",
     "archiveFailedRetry": "Error en el archivado. Reintentar.",
     "restoreFailedRetry": "La restauración falló. Reintentar.",
-    "all": "Todo",
     "name": "Nombre",
     "unitPrice": "Precio unitario",
     "margin": "Margen",
@@ -6039,7 +6032,8 @@
     "marginUnavailableCostIn": "Costo en {{currency}} — margen no disponible",
     "marginUnknownMissingCost_one": "Margen desconocido — {{count}} componente no tiene costo",
     "marginUnknownMissingCost_other": "Margen desconocido — {{count}} componentes no tienen costo",
-    "listLabel": "Artículos del catálogo"
+    "listLabel": "Artículos del catálogo",
+    "oneValue": "Esta lista admite un solo tipo a la vez, y elementos activos o archivados."
   },
   "catalogSettingsPage": {
     "productCatalog": "Catálogo de productos",
@@ -8324,6 +8318,8 @@
       "label": "Etiqueta",
       "notes": "Notas"
     },
+    "object": "invitados conocidos",
+    "search": "Buscar por dirección MAC, etiqueta o notas",
     "empty": "Aún no hay invitados conocidos.",
     "removeConfirm": {
       "title": "¿Eliminar invitado conocido?",
