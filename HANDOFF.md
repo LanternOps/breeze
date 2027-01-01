@@ -187,3 +187,150 @@ Look at each at 390, 1024 and 1280 px. The action column must stay visible and t
 - Sorting for API keys, contacts and AI sessions needs a sort parameter on the routes named above.
 - A table that reads `usePermissions` breaks host tests whose `stores/auth` mock has no `useAuthStore`.
 - Refused calls: none.
+
+## Round 2
+
+Five commits on `fix/settings-tables-sort`: one for part A, one for the API and one for the web pages of part B, and two that only adapt `AiUsageSessions.test.tsx` to part B. `main` was not merged. No pull request was opened.
+
+### Part A
+
+| point | file | what changed | seen red first |
+|---|---|---|---|
+| 1 | `OrgPortalUsersEditor.tsx` | When the reload after a change fails, the section, the request list and its ticks stay. A notice says that the list could not be refreshed, with Retry. Until it was, the old rows offer no actions, and "Invite pending" is gone too. | yes: no notice, actions still offered |
+| 2 | `EdrUnlinkedEndpoints.tsx` | The reload after a save asks for the filter on screen. The question stays open while it saves: Cancel is off and Escape does nothing. | yes: the former filter was asked for last, and the question could be closed |
+| 3 | `AccountingCustomerImport.tsx` | Only the newest answer counts. The ticks are cut down to the customers that can still be imported, for the number, the note and what is sent. | yes: an older list replaced the newer one, a customer that was gone was sent |
+| 4 | `ContactsCard.tsx` | The office and the mobile number both stand in the row as links. Notes open under the name, read only. | yes: neither was in the row |
+| 5 | `BackupProviderCustomerMapping.tsx` | A row holds `deviceCount`; `unmappedDeviceCount` is only in the summary of the route. The number of devices without an organization is now the sum of `deviceCount` over the rows without one, as the route counts it. The test uses the fields of a real row. 4i is done: `organizations:write` and `canManagePartnerWide !== false`; otherwise the organization is a link, without select, suggestion or review. | yes: wrong number, controls offered |
+| 6 | `EdrUnlinkedEndpoints.tsx`, `EdrProvidersIntegration.tsx` | Linking asks for `devices:write` only, as `routes/edr/endpoints.ts` does. The property `canManage` is gone. | yes: no link offered without partner-wide management |
+| 7 | `PortalAccessRequestsList.tsx` | Only the requests that were sent lose their ticks. | yes: a tick set meanwhile was lost |
+| 8 | `AiUsageBreakdown.tsx` | Rows and totals belong to the grouping, organization and range that are asked now. Until the answer is there, the table says that it loads. | yes: former rows under the new heading |
+| 9 | `OrgPortalUsersEditor.tsx` | One invitation at a time. The form is off while it is sent, and a refusal gives it back with the text. | yes: two requests |
+
+Red: 6 tests in `components/settings` for points 1, 7, 8 and 9, 10 tests in `components/integrations` for points 3, 5 and 6, and one each for the filter race of point 2 and for point 4.
+
+### Part B
+
+| list | `sort` takes | order without `sort`, as today | page |
+|---|---|---|---|
+| `GET /api-keys` | `name`, `organization`, `keyPrefix`, `createdAt`, `lastUsedAt`, `expiresAt`, `status` | newest first, then id | every header but scopes and actions |
+| `GET /orgs/organizations/:id/contacts` | `name`, `email`, `title` | name, created, id | name, how to reach them (by e-mail), job title |
+| `GET /ai/admin/sessions` | `title`, `model`, `turns`, `cost`, `status`, `flaggedAt`, `createdAt` | newest first, then id | every header but the person |
+
+- `order` is `asc` or `desc`. Another name or direction is a 400.
+- The chosen column leads and today's order follows, so every order ends with the id. Empty values come last in both directions. Text sorts without regard to case.
+- The shared part is `apps/api/src/utils/listSort.ts`. On the pages it is `sortColumns` and `addSortParams` in `lib/tableSort.ts`; `useSortedPages` uses the first one too.
+- A new order starts on page 1. In `ContactsCard` it takes the ticks away, as a change of page does, and it stands in the address (`contacts.sort`), beside the page and the filters that already do. A search there keeps the order.
+- AI conversations: the table stays while a new order is read, so the keyboard keeps its place. "Load more" goes on in the same order, and the sentence under the list says "the first 50 in this order" instead of "the 50 newest".
+- The reference pages in `apps/docs` name the new parameters.
+
+Seen red first:
+
+- `listSorting.integration.test.ts`, on a real database: 9 of 13 tests (order ignored, 200 instead of 400). The three "without `sort`" tests and the one on titles that are not shown passed from the start: they hold what is there today. The one on titles was seen red with a sort by the stored title.
+- Pages: 10 tests (3 API keys, 3 contacts, 4 AI conversations), all because there was no sort button or no parameter.
+- `listSort.test.ts` was written after the code, so it only guards.
+
+### Decisions for the owner
+
+1. A failed refresh of the portal users is said in the list, not in a toast. A question that is open about another person closes then.
+2. Ticks in the accounting import stay over a refresh. After an import, the customers that were sent lose them.
+3. Notes and mobile number stand in the row for everybody who may read the contacts, not only for those who may not edit.
+4. `sort` without `order` is ascending. `order` without `sort` changes nothing.
+5. A title that the caller is not shown sorts with the empty ones.
+6. Not sortable, because the list holds no single value to sort by: the person of an AI conversation (the list holds only the id), the scopes of a key, and roles, portal access and site of a contact.
+7. The status of a key sorts by the status shown: a key past its expiry date is "expired".
+8. The order of API keys and AI conversations is not kept in the address, as their filters are not.
+9. Indexes: none was added. API keys and contacts need none at the sizes expected. For AI conversations the owner may consider `(org_id, created_at, id)` if the list of one organization grows long; this is a judgement, it was not measured.
+
+### Checks
+
+| check | result |
+|---|---|
+| Web: the same set of test files as in round 1 | 688 of 689 files passed in the full run. `AiUsageSessions.test.tsx` failed (4 tests): it did not give the table its order, and it expected no button at all. Adapted; 4 of 4 tests pass. The full set was not run again after that change, which touches only this test file |
+| API: all unit and contract tests | 6429 files: 6421 passed, 2 skipped, 6 failed (see below) |
+| API: integration tests on a real database | `listSorting`, `apiKeyList`, `aiRecordOwner`, `topologyAiSessionHistory`, `contactResponsibilities`, `site-scope-coverage`, `contactsRls`, `orgContactResponsibilitiesRoute`, `contactImport`: 9 of 9 files, 66 tests passed |
+| API type check, `tsconfig.src.json` and `tsconfig.tests.json` | both without errors. The first try ran out of memory; with a larger heap both passed |
+| `astro check` | 4 errors on the first run, before the test file above was adapted; passes in `pre-pr` |
+| `pnpm pre-pr`, after the last code change | 64 passed, 0 failed, 0 skipped |
+| Docs | three reference pages name the new parameters |
+
+The 6 failed API files: `validate.test.ts` and `proxyTrustBootCheckWiring.test.ts` pass with a clean environment. In `ipAllowlistMode.config`, `logForwarding.socket`, `discovery-report` and `quotePdf.classicRegression`, 5 tests still fail then. The same 5 fail on the commit before part B, where the API is unchanged, so they come from where the tests ran. CI should confirm it.
+
+### Not verified
+
+- Nothing was looked at in a browser, and no Playwright spec was run.
+- The whole web suite and the integration suites that are not named above are left to CI.
+
+### What to look at in a browser
+
+At 390, 1024 and 1280 px:
+
+1. Settings, API keys, with more than one page: sort by Last used, go to page 2, search. With all organizations in view, sort by organization.
+2. An organization's record, Contacts: sort by job title. Contacts without one stand last in both directions. Tick two, sort: the ticks are gone. Open the notes of a contact. The three sort buttons make the table a little wider: the actions must stay visible.
+3. AI usage, conversations: sort by cost, "Load more", then "flagged only".
+4. Integrations, Backup, without `organizations:write`: organizations are links, without a select.
+
+### Pull request text, round 2
+
+This replaces the one above.
+
+Title:
+
+fix(web): settings and integration tables sort, page and name what they show
+
+```markdown
+## Summary
+
+- The tables of users, portal users, access requests, customer domains, service principal keys, AI usage, EDR tenants, unlinked EDR endpoints, backup customers and accounting customers sort by every column with an order, and long ones have pages. They use the existing `useSortedPages`.
+- Organizations and people named in these tables open their own pages, for a person who may open them; for others they are text.
+- Ticks and open questions stay over a sort and a change of page. A note says how many ticks are on other pages.
+- Actions are offered only with the grant that their route asks for: contacts, portal users, access requests, EDR mapping, endpoint links and the customer import.
+
+- API keys, an organization's contacts and the AI conversations sort by their headers over every page. `GET /api-keys`, `GET /orgs/organizations/:id/contacts` and `GET /ai/admin/sessions` take `sort` and `order` from a fixed list of names; another name is a 400. Empty values come last in both directions, names sort without regard to case, and every order ends with the id. Without `sort` the order is the one the lists have today. No migration.
+- After a change, a list of portal users that could not be refreshed says so, with Retry, and offers no actions on the old rows. An invitation is sent once.
+- Lists show only the answer to what is asked now: unlinked EDR endpoints after a saved link, the accounting customers after an import, AI usage after a change of grouping or organization.
+- After a batch decision or an import, only the rows that were sent lose their ticks.
+- The notes and the mobile number of a contact stand in the row, also for a person who may not edit.
+- Linking an EDR endpoint asks for `devices:write`, as the route does. The backup mapping follows the write grant, and its number of devices without an organization comes from the rows.
+
+## Linked Issues
+
+Refs #15009, #14905
+
+## Merge Danger
+
+**Door:** two-way
+
+**Blast radius:** settings and integration tables in the web app, and the order of three list routes of the API
+
+## Type of Change
+
+- [x] Bug fix
+- [x] New feature
+
+## Testing
+
+- [x] Existing tests pass
+- [x] Added new tests, each fix seen red first
+- [ ] Manual testing
+
+Evidence:
+
+- Web, folders `components/settings`, `components/integrations`, `components/organizations/record`, `components/shared`, `lib/__tests__`, `lib/i18n`, `locales`, and every web test that reads the source from disk: 688 of 689 files passed in the full run; the last one, `AiUsageSessions.test.tsx`, was adapted to the sortable headers and passes.
+- API, all unit and contract tests: 6421 of 6427 files that ran passed. The other 6 are not about this change: two pass with a clean environment, and the 5 tests that still fail in the other four fail in the same way on the commit before the API was touched.
+- API integration tests on a real database: `listSorting` (new, 13 tests), API keys, contacts, AI sessions and site scope: 9 of 9 files passed.
+- API type check, both halves: no errors. `pnpm pre-pr`: 64 passed, 0 failed, 0 skipped.
+**Not verified**
+
+- Nothing was looked at in a browser, so the layout at 390, 1024 and 1280 px is unchecked.
+- Playwright specs were not run. None uses a changed control.
+- The whole web suite and the other integration suites are left to CI.
+
+## Checklist
+
+- [x] I have reviewed my own changes
+- [x] No secrets, credentials, or personal data included
+- [x] Settings rule 9: no setting is added, moved or removed. Places configured before and after: the same.
+- [x] UI coherence, section 6: page type is unchanged on every page (lists inside settings and integration pages). Shared parts: `useSortedPages`, `SortableTh`, `ListPager`, `EntityLink`, `UserLink`, `ConfirmDialog`. Hand-written tables, overlays, tab strips, search boxes and formatters added: 0. The keys table moved into `PrincipalKeys.tsx`. No new nouns and no new page.
+
+🤖 Generated with [Claude Code](https://claude.com/claude-code)
+```
