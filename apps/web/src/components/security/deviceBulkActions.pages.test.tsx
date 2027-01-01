@@ -31,6 +31,7 @@ import EncryptionPage from './EncryptionPage';
 import FirewallPage from './FirewallPage';
 import PasswordPolicyPage from './PasswordPolicyPage';
 import AntivirusPage from './AntivirusPage';
+import AdminAuditPage from './AdminAuditPage';
 import { OneDriveFleetPage } from '../onedrive/OneDriveFleetPage';
 import { securityStatusFixture } from './securityTestFixtures';
 
@@ -60,6 +61,7 @@ const PAGES: Page[] = [
   { name: 'Firewall', Component: FirewallPage, list: 'firewall-list', include: SECURITY_INCLUDE, row: securityRow },
   { name: 'Password policy', Component: PasswordPolicyPage, list: 'password-policy-list', include: SECURITY_INCLUDE, row: securityRow },
   { name: 'Antivirus', Component: AntivirusPage, list: 'antivirus-list', include: SECURITY_INCLUDE, row: securityRow },
+  { name: 'Admin audit', Component: AdminAuditPage, list: 'admin-audit-list', include: SECURITY_INCLUDE, row: securityRow },
   {
     name: 'OneDrive',
     Component: OneDriveFleetPage,

@@ -6,7 +6,7 @@ const authUser = vi.hoisted(() => ({ canManagePartnerWide: true as boolean | und
 vi.mock('../../stores/auth', () => ({
   fetchWithAuth: (...a: unknown[]) => fetchWithAuth(...a),
   useAuthStore: (selector: (s: { user: { canManagePartnerWide?: boolean } }) => unknown) =>
-    selector({ user: { canManagePartnerWide: authUser.canManagePartnerWide } }),
+    selector({ user: { canManagePartnerWide: authUser.canManagePartnerWide, permissions: [{ resource: '*', action: '*' }] } as never }),
 }));
 vi.mock('./reportExport', () => ({ exportReport: vi.fn(), downloadBlob: vi.fn(), getBrowserTimezone: () => 'UTC' }));
 vi.mock('../shared/Toast', () => ({ showToast: vi.fn() }));
@@ -99,14 +99,15 @@ describe('ReportsList — multi-org series (W03)', () => {
     expect(screen.queryByTestId('report-row-rep-c')).toBeNull();
   });
 
-  it('one org selected: children are ordinary rows with a Multi-org badge linking to the series, and no Delete', async () => {
+  it('one org selected: children are ordinary rows with a Multi-org badge linking to the series, and Delete says why not', async () => {
     org.currentOrgId = 'org-1';
     mockApi({ list: [single, child] });
     render(<ReportsList />);
     const row = await screen.findByTestId('report-row-rep-child');
     const badge = within(row).getByTestId('report-series-badge-rep-child');
     expect(badge.closest('a')).toHaveAttribute('href', `/reports/series/${SID}`);
-    expect(within(row).queryByTestId('report-delete-rep-child')).toBeNull();
+    fireEvent.click(within(row).getByTestId('report-actions-rep-child'));
+    expect(screen.getByTestId('report-delete-rep-child')).toHaveAttribute('aria-disabled', 'true');
     expect(fetchWithAuth.mock.calls.some(([u]) => u === '/reports/series')).toBe(false);
     expect(fetchWithAuth.mock.calls.some(([u]) => u === '/reports')).toBe(true);
   });

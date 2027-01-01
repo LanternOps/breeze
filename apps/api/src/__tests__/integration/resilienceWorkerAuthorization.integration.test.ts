@@ -21,9 +21,6 @@ vi.mock('../../services/commandQueue', async (importOriginal) => {
   return {
     ...actual,
     queueCommandForExecution: effects.queueCommand,
-    // DR group dispatch now runs post-commit through the system-precheck
-    // variant (dispatchDrPendingWork); it is the same agent-dispatch boundary.
-    queueCommandForExecutionWithSystemPrecheck: effects.queueCommand,
   };
 });
 
@@ -395,6 +392,7 @@ function mediaJob(artifactId: string): Job<RecoveryMediaQueueJobData> {
 
 function drJob(executionId: string) {
   const moveToDelayed = vi.fn().mockResolvedValue(undefined);
+  const updateData = vi.fn().mockResolvedValue(undefined);
   return {
     job: {
       id: `dr-execution-${executionId}`,
@@ -402,8 +400,10 @@ function drJob(executionId: string) {
       token: 'queued-recovery-integration-token',
       data: { type: 'reconcile-execution', executionId },
       moveToDelayed,
+      updateData,
     } as unknown as Job<DrExecutionQueueJobData>,
     moveToDelayed,
+    updateData,
   };
 }
 
@@ -511,6 +511,8 @@ describe('queued recovery authorization against real PostgreSQL', () => {
     await expect(processDrExecutionReconcileJob(activeDrJob.job)).rejects.toBeInstanceOf(DelayedError);
     expect(effects.queueCommand).toHaveBeenCalledTimes(1);
     expect(activeDrJob.moveToDelayed).toHaveBeenCalledTimes(1);
+    // The entry says that its next turn is for a worker that keeps to the time limits.
+    expect(activeDrJob.updateData).toHaveBeenCalledWith(expect.objectContaining({ executionId: drId, limits: 1 }));
     expect(await readDr(drId)).toMatchObject({ status: 'running', authorizationState: 'authorized' });
 
     vi.clearAllMocks();

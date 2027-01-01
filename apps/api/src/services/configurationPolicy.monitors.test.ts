@@ -1,5 +1,7 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 
+// The order of the row locks is checked against Postgres (configPolicyChangeLockOrder.integration.test.ts).
+vi.mock('./configPolicyRowLock', () => ({ lockConfigPolicies: vi.fn(async () => undefined) }));
 // Mirrors the mocking preamble in configurationPolicy.test.ts. Kept in a
 // separate file (Task 7, #5289) so the 'monitors' feature type gets its own
 // focused suite rather than growing the already-large shared file further.

@@ -24,6 +24,8 @@ vi.mock('../shared/Toast', () => ({ showToast: (a: unknown) => showToast(a) }));
 
 const navigateTo = vi.fn();
 vi.mock('@/lib/navigation', () => ({ navigateTo: (...args: unknown[]) => navigateTo(...args) }));
+const applyOrgSwitch = vi.fn();
+vi.mock('@/lib/orgSwitch', () => ({ applyOrgSwitch: (...args: unknown[]) => applyOrgSwitch(...args) }));
 
 // Mock authScope so each test can control getJwtClaims behaviour.
 import type { JwtClaims } from '../../lib/authScope';
@@ -195,6 +197,31 @@ describe('CreateTicketPage', () => {
     await waitFor(() => expect(screen.getByTestId('create-ticket-org-input')).toHaveValue('org-b'));
     // A convenience default, not a lock — the select stays enabled and editable.
     expect(screen.getByTestId('create-ticket-org-input')).not.toBeDisabled();
+  });
+
+  it('the whole request: organization, device, contact, category and what was typed; the source is left to the server', async () => {
+    mockOptionsApi();
+    render(<CreateTicketPage />);
+    await screen.findByRole('option', { name: 'Org A' });
+    await pickOrg('org-a');
+    await screen.findByRole('option', { name: 'Customer Contact (contact@example.com)' });
+    await screen.findByRole('option', { name: 'Hardware' });
+    await waitFor(() => expect(readDevices()).toBe(true));
+    await pickDevice('PC-1');
+    const fill = (id: string, value: string) => fireEvent.change(screen.getByTestId(id), { target: { value } });
+    fill('create-ticket-requester-input', 'contact:contact-1');
+    fill('create-ticket-category-input', 'cat-1');
+    fill('create-ticket-priority-input', 'high');
+    fill('create-ticket-subject-input', '  Printer down ');
+    fill('create-ticket-description-input', ' No toner. ');
+    await waitFor(() => expect(screen.getByTestId('create-ticket-submit')).not.toBeDisabled());
+    fireEvent.click(screen.getByTestId('create-ticket-submit'));
+    await waitFor(() => expect(navigateTo).toHaveBeenCalled());
+    const posts = fetchMock.mock.calls.filter(([, init]) => init?.method === 'POST').map(([url, init]) => [url, JSON.parse(String(init!.body))]);
+    expect(posts).toEqual([['/tickets', {
+      orgId: 'org-a', subject: 'Printer down', description: 'No toner.', categoryId: 'cat-1', priority: 'high',
+      deviceId: 'dev-1', ticketType: 'incident', requesterContactId: 'contact-1',
+    }]]);
   });
 
   describe('device prefill from #deviceId=', () => {
@@ -457,6 +484,26 @@ describe('CreateTicketPage', () => {
     render(<CreateTicketPage />);
     await screen.findByRole('option', { name: 'Org A' });
     await waitFor(() => expect(screen.getByTestId('create-ticket-org-input')).toHaveValue('org-a'));
+  });
+
+  // #13748: the queue lists the header's organization, so a ticket of another one could not open there.
+  it.each([
+    ['another organization than the header shows', 'org-a', 'org-b', true],
+    ['the organization of the header', 'org-a', 'org-a', false],
+    ['any organization while the header shows all', null, 'org-b', false],
+  ])('a ticket for %s opens in the queue', async (_name, header, chosen, switches) => {
+    mockUseOrgScope.mockReturnValue(header
+      ? { ready: true, status: 'resolved', scope: 'org', orgId: header, org: null, error: null }
+      : { ready: true, status: 'resolved', scope: 'all', orgId: null, org: null, error: null });
+    mockOptionsApi();
+    render(<CreateTicketPage />);
+    await pickOrg(chosen);
+    fireEvent.change(screen.getByTestId('create-ticket-subject-input'), { target: { value: 'Printer down' } });
+    fireEvent.click(screen.getByTestId('create-ticket-submit'));
+
+    await waitFor(() => expect(applyOrgSwitch.mock.calls.length + navigateTo.mock.calls.length).toBe(1));
+    if (switches) expect(applyOrgSwitch).toHaveBeenCalledWith('org-b', 'Switched to Org B', '/tickets#T-2026-0009');
+    else expect(navigateTo).toHaveBeenCalledWith('/tickets#T-2026-0009');
   });
 
   it.each(['org-b', ''])('preserves a manual organization choice of "%s" when header scope loads later', async (choice) => {

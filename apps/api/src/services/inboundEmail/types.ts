@@ -150,7 +150,8 @@ export interface NormalizedInboundEmail {
   senderAuthConsulted?: string;
   /**
    * Provider-reported attachments. Across the queue this is METADATA ONLY
-   * (Mailgun emits [] today; M365 emits [] and sets `hasAttachments`). The
+   * (Mailgun and Gmail emit the files that are left out, with a `skipReason`;
+   * M365 emits [] and sets `hasAttachments`). The
    * `stored` / `skipReason` / `persisted` fields are set IN-PROCESS by the
    * inbound worker's pre-transaction attachment step (#6688) and never cross
    * the BullMQ boundary — attachment bytes do not belong in Redis.
@@ -171,7 +172,7 @@ export type InboundAttachmentSkipReason =
   | 'too_many'
   | 'fetch_failed'
   | 'storage_failed'
-  // The provider's attachment import is not implemented yet (Gmail).
+  // The provider's attachment import is not implemented yet (Gmail, Mailgun).
   | 'provider_unsupported';
 
 /** Bytes already written to attachment storage, awaiting their `ticket_attachments` row. */

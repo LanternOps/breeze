@@ -10,6 +10,7 @@ vi.mock('../db/schema', () => ({
     hostname: 'devices.hostname', osType: 'devices.osType', osVersion: 'devices.osVersion',
   },
   sites: { id: 'sites.id', orgId: 'sites.orgId' },
+  deviceSoftwareInventoryState: { deviceId: 'deviceSoftwareInventoryState.deviceId', confirmedAt: 'deviceSoftwareInventoryState.confirmedAt' },
   softwareInventory: {
     id: 'softwareInventory.id', orgId: 'softwareInventory.orgId', deviceId: 'softwareInventory.deviceId',
     name: 'softwareInventory.name', vendor: 'softwareInventory.vendor', version: 'softwareInventory.version',
@@ -77,7 +78,7 @@ function mockDrilldown(whereArgs: unknown[]) {
   };
   vi.mocked(db.select)
     .mockReturnValueOnce({ from: () => ({ innerJoin: () => ({ where }) }) } as never)
-    .mockReturnValueOnce({ from: () => ({ innerJoin: () => ({ where }) }) } as never);
+    .mockReturnValueOnce({ from: () => ({ innerJoin: () => ({ leftJoin: () => ({ where }) }) }) } as never);
 }
 
 describe('softwareInventoryReads site filter', () => {

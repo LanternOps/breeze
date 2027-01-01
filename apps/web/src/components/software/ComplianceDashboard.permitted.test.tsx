@@ -3,7 +3,10 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 
 vi.mock("../../stores/auth", () => ({
   fetchWithAuth: vi.fn(),
-  useAuthStore: (sel?: (s: { user: null }) => unknown) => (sel ? sel({ user: null }) : { user: null }),
+  useAuthStore: (sel?: (s: unknown) => unknown) => {
+    const state = { user: { permissions: [{ resource: 'devices', action: '*' }] } };
+    return sel ? sel(state) : state;
+  },
 }));
 vi.mock("../shared/Toast", () => ({ showToast: vi.fn() }));
 
@@ -32,6 +35,7 @@ vi.mock("../../stores/orgStore", () => ({
 }));
 
 import ComplianceDashboard from "./ComplianceDashboard";
+import { policyTable, pressPolicyAction } from "./policyListTestkit";
 import { fetchWithAuth } from "../../stores/auth";
 
 const fetchMock = vi.mocked(fetchWithAuth);
@@ -80,9 +84,9 @@ function mockEndpoints() {
 async function openEditor() {
   render(<ComplianceDashboard />);
   await waitFor(() =>
-    expect(screen.getByText("Approved Tools")).toBeInTheDocument(),
+    expect(policyTable().getByText("Approved Tools")).toBeInTheDocument(),
   );
-  fireEvent.click(screen.getByTitle("Edit"));
+  pressPolicyAction("edit", "pol-1");
   await waitFor(() =>
     expect(screen.getByText("Edit Software Policy")).toBeInTheDocument(),
   );

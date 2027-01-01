@@ -86,6 +86,12 @@ test.describe('Printers page', () => {
     await expect(printers.desktopRow(assetId)).toBeVisible();
     await printers.card('low').click();
     await expect(printers.desktopRow(assetId)).toBeVisible();
+    // The order is kept for the user, so an earlier run may have left this one: start from another column.
+    await printers.sortBy('pages').click();
+    await expect(authedPage).toHaveURL(/sort=pages\./);
+    await printers.sortBy('runsOut').click();
+    await expect(authedPage).toHaveURL(/sort=runsOut\.asc/);
+    await expect(printers.desktopRow(assetId)).toBeVisible();
     await printers.tab('usage').click();
     await expect(printers.usagePeriod()).toBeVisible();
   });

@@ -45,16 +45,17 @@ import {
 } from '../../services';
 import { advanceUserEpochs } from '../../services/authLifecycle';
 import { resolveNoFactorSessionMfa } from '../../services/mfaAssuranceSource';
+import { endSignedOutDesktops } from '../../services/deliberateSignOut';
 import { performOrdinaryTerminalLogout } from '../../services/terminalLogout';
 import { getEmailService } from '../../services/email';
 import { issuePasswordResetGrant } from '../../services/passwordResetGrant';
-import { authMiddleware } from '../../middleware/auth';
 import { createAuditLogAsync } from '../../services/auditService';
 import { recordFailedLogin } from '../../services/anomalyMetrics';
 import { rateLimitIpKey } from '../../services/clientIp';
 import { TenantInactiveError } from '../../services/tenantStatus';
 import { nanoid } from 'nanoid';
 import { ENABLE_2FA, loginSchema } from './schemas';
+import { auditSignOut, noteLateSignOut, readSignOutTrigger, signingOut, signOutAuthMiddleware } from './signOut';
 import {
   getClientIP,
   getClientRateLimitKey,
@@ -202,15 +203,18 @@ export async function notifyAccountLocked(
     let resetToken = nanoid(48);
     const redis = getRedis();
     if (redis) {
-      const gen = await withSystemDbAccessContext(() =>
-        db.transaction(async (tx) => advanceUserEpochs(tx, user.id, { passwordReset: true }))
-      );
-      resetToken = await issuePasswordResetGrant(redis, {
-        userId: user.id,
-        passwordResetEpoch: gen.passwordResetEpoch,
-        // The lockout path only has the user's live email (not a
-        // request-supplied address) — this is always the current one.
-        email: user.email.toLowerCase(),
+      // The generation and its link in one transaction, as the forgot-password
+      // mail does: a link stored later than a newer generation would end the
+      // newer link without working itself.
+      resetToken = await withSystemDbAccessContext(async () => {
+        const gen = await db.transaction(async (tx) => advanceUserEpochs(tx, user.id, { passwordReset: true }));
+        return issuePasswordResetGrant(redis, {
+          userId: user.id,
+          passwordResetEpoch: gen.passwordResetEpoch,
+          // The lockout path only has the user's live email (not a
+          // request-supplied address) — this is always the current one.
+          email: user.email.toLowerCase(),
+        });
       });
     }
     const appBaseUrl = (process.env.DASHBOARD_URL || process.env.PUBLIC_APP_URL || 'http://localhost:4321').replace(/\/$/, '');
@@ -783,12 +787,11 @@ loginRoutes.post('/login', cfAccessLoginMiddleware, zValidator('json', loginSche
 });
 
 // Logout
-loginRoutes.post('/logout', authMiddleware, async (c) => {
-  const auth = c.get('auth');
+loginRoutes.post('/logout', signOutAuthMiddleware, async (c) => {
   const csrfError = validateStrictCookieCsrfRequest(c);
   if (csrfError) return c.json({ error: csrfError }, 403);
 
-  const token = auth.token;
+  const { who, token } = signingOut(c);
   if (
     !token
     || typeof token.aep !== 'number'
@@ -799,17 +802,19 @@ loginRoutes.post('/logout', authMiddleware, async (c) => {
     return c.json({ error: 'Invalid or expired token' }, 401);
   }
 
+  const signOut = await readSignOutTrigger(c);
   let durableOk = false;
   try {
     const result = await performOrdinaryTerminalLogout({
       binding: requestAuthBinding(c),
       access: {
-        userId: auth.user.id,
+        userId: who.id,
         authEpoch: token.aep,
         mfaEpoch: token.mep,
         familyId: token.sid,
       },
       refreshToken: resolveRefreshToken(c),
+      deliberate: signOut === 'user_request',
     });
     installAuthBindingReplacement(c, result.replacement);
     durableOk = true;
@@ -819,6 +824,11 @@ loginRoutes.post('/logout', authMiddleware, async (c) => {
       { name: 'TerminalLogoutError', reason: 'durable_revocation_failed' },
     );
   }
+  if (signOut === 'user_request') {
+    if (durableOk) endSignedOutDesktops(who.id);
+    // Another sign-out may have ended this sign-in while the request ran.
+    else await noteLateSignOut(c, who, token.aep);
+  }
 
   // Always clear the local cookie — even on durable failure the client should
   // drop its credential; the durable revoke is retried by ops via the audit.
@@ -826,19 +836,9 @@ loginRoutes.post('/logout', authMiddleware, async (c) => {
   // a synchronous throw from the audit call.
   clearRefreshTokenCookie(c);
 
-  createAuditLogAsync({
-    orgId: auth.orgId ?? undefined,
-    actorId: auth.user.id,
-    actorEmail: auth.user.email,
-    action: 'user.logout',
-    resourceType: 'user',
-    resourceId: auth.user.id,
-    resourceName: auth.user.name,
-    ipAddress: getClientIP(c),
-    userAgent: c.req.header('user-agent'),
-    result: durableOk ? 'success' : 'failure',
-    details: durableOk ? undefined : { reason: 'durable_revocation_failed' },
-  });
+  auditSignOut(c, who, durableOk
+    ? { result: 'success', details: { signOut } }
+    : { result: 'failure', details: { signOut, reason: 'durable_revocation_failed' } });
 
   if (!durableOk) {
     return c.json({ error: 'Logout could not be fully completed. Please try again.' }, 500);
@@ -880,6 +880,93 @@ function refreshIssuanceRejected(c: Context, error: unknown): Response | null {
         : 'issuance_unavailable',
     response,
   );
+}
+
+/** How long a chain that looks reused is given before it ends. See rotationJustFinished. */
+const REUSE_SECOND_LOOK_MS = 500;
+
+/**
+ * A second look before the family row ends a chain. The row holds the time a
+ * rotation was written, not the time it committed: when the transaction stalled
+ * in between for longer than the grace, a sibling that reads right after the
+ * commit sees an old rotation. The winner records its rotation again right after
+ * the commit (the grace marker, then last_used_at), so look for that, once more
+ * after a moment. A token that really was reused waits half a second longer for
+ * its refusal.
+ */
+async function rotationJustFinished(
+  familyId: string,
+  presented: { jti: string; iat?: number },
+): Promise<boolean> {
+  if (await wasRefreshTokenJtiRecentlyRotated(presented.jti)) return true;
+  await new Promise((resolve) => setTimeout(resolve, REUSE_SECOND_LOOK_MS));
+  if (await wasRefreshTokenJtiRecentlyRotated(presented.jti)) return true;
+  const family = await getRefreshFamily(familyId, presented);
+  return family !== null && !family.presentedAgain;
+}
+
+/**
+ * A refresh token that was already exchanged, outside the rotation grace. The
+ * holder of the newer token and the holder of this one cannot be told apart, so
+ * the whole chain ends and the person signs in again. `detection` says which
+ * record knew: the Redis marker of the token, or the family row in Postgres.
+ */
+async function rejectReusedRefreshToken(
+  c: Context,
+  payload: { sub: string; email: string; jti?: string },
+  familyId: string,
+  detection: 'revoked' | 'family_record',
+): Promise<Response> {
+  const familyRevocation = await revokeFamily(familyId, 'reuse-detected');
+  createAuditLogAsync({
+    actorType: 'user',
+    actorId: payload.sub,
+    actorEmail: payload.email,
+    action: 'auth.refresh.reuse_detected',
+    resourceType: 'refresh_token_family',
+    resourceId: familyId,
+    details: {
+      replayedJti: payload.jti,
+      detection,
+      familyRevocation,
+      reason: familyRevocation.database === 'confirmed'
+        ? 'Refresh token rejected outside rotation grace; durable family revocation confirmed'
+        : 'Refresh token rejected outside rotation grace; durable family revocation unconfirmed',
+    },
+    ipAddress: getClientIP(c),
+    userAgent: c.req.header('user-agent'),
+    result: 'denied',
+  });
+  clearRefreshTokenCookie(c);
+  return refreshRejected(c, 'reuse_detected', c.json({ error: 'Invalid refresh token' }, 401));
+}
+
+/**
+ * The marker store cannot answer. The family row still proves one thing: a
+ * token that was exchanged longer ago than the rotation grace is a reuse, with
+ * or without the store (#13513). Everything else stays retryable, a failed read
+ * of the row included.
+ */
+async function refreshWithoutMarkerStore(
+  c: Context,
+  payload: { sub: string; email: string; jti?: string },
+  familyId: string,
+  presented: { jti: string; iat?: number },
+): Promise<Response> {
+  try {
+    const family = await getRefreshFamily(familyId, presented);
+    if (!family?.presentedAgain) return refreshStoreUnavailable(c);
+    if (family.revokedAt !== null) {
+      clearRefreshTokenCookie(c);
+      return refreshRejected(c, 'family_revoked', c.json({ error: 'Invalid refresh token' }, 401));
+    }
+    if (await rotationJustFinished(familyId, presented)) return refreshStoreUnavailable(c);
+  } catch (error) {
+    console.error('[auth] Could not read the refresh family while the marker store is unavailable:', error);
+    return refreshStoreUnavailable(c);
+  }
+  recordFailedLogin('refresh_store_unavailable');
+  return rejectReusedRefreshToken(c, payload, familyId, 'family_record');
 }
 
 // Refresh token
@@ -931,6 +1018,7 @@ loginRoutes.post('/refresh', async (c) => {
     clearRefreshTokenCookie(c);
     return refreshRejected(c, 'legacy_token', c.json({ error: 'Invalid refresh token' }, 401));
   }
+  const presented = { jti: payload.jti, iat: payload.iat };
 
   // Refresh is pre-auth and therefore does not pass through authMiddleware.
   // Enforce the signed installation binding before rate limiting, replay
@@ -965,7 +1053,7 @@ loginRoutes.post('/refresh', async (c) => {
   const refreshRateKey = `refresh:fam:${payload.fam}`;
   let admittedEntries: string[] | undefined;
   if (!e2eMode) {
-    if (!redis) return refreshStoreUnavailable(c);
+    if (!redis) return refreshWithoutMarkerStore(c, payload, payload.fam, presented);
     const refreshRateCheck = await rateLimiter(
       redis,
       refreshRateKey,
@@ -984,7 +1072,7 @@ loginRoutes.post('/refresh', async (c) => {
       if (error instanceof RefreshRateLimitStoreUnavailable) return null;
       throw error;
     });
-    if (!refreshRateCheck) return refreshStoreUnavailable(c);
+    if (!refreshRateCheck) return refreshWithoutMarkerStore(c, payload, payload.fam, presented);
     if (!refreshRateCheck.allowed) {
       // Clamp to >=1: `resetAt` can round to 0 when the oldest entry in the
       // sliding window is about to age out, and a `Retry-After: 0` reads as
@@ -1018,7 +1106,7 @@ loginRoutes.post('/refresh', async (c) => {
       // Start the refund before responding and keep the retry deadline independent of Redis.
       void refundRateLimitEntries(redis, refreshRateKey, admittedEntries).catch(() => {});
     }
-    return refreshStoreUnavailable(c);
+    return refreshWithoutMarkerStore(c, payload, payload.fam, presented);
   }
   if (jtiStatus === 'revoked') {
     // Distinguish a benign concurrent/double-fired refresh from a true
@@ -1034,28 +1122,7 @@ loginRoutes.post('/refresh', async (c) => {
     if (await wasRefreshTokenJtiRecentlyRotated(payload.jti)) {
       return refreshRejected(c, 'refresh_raced', c.json({ error: 'Refresh already in progress', reason: 'refresh_raced' }, 401));
     }
-    const familyRevocation = await revokeFamily(familyId, 'reuse-detected');
-    createAuditLogAsync({
-      actorType: 'user',
-      actorId: payload.sub,
-      actorEmail: payload.email,
-      action: 'auth.refresh.reuse_detected',
-      resourceType: 'refresh_token_family',
-      resourceId: familyId,
-      details: {
-        replayedJti: payload.jti,
-        detection: jtiStatus,
-        familyRevocation,
-        reason: familyRevocation.database === 'confirmed'
-          ? 'Refresh token rejected outside rotation grace; durable family revocation confirmed'
-          : 'Refresh token rejected outside rotation grace; durable family revocation unconfirmed',
-      },
-      ipAddress: getClientIP(c),
-      userAgent: c.req.header('user-agent'),
-      result: 'denied',
-    });
-    clearRefreshTokenCookie(c);
-    return refreshRejected(c, 'reuse_detected', c.json({ error: 'Invalid refresh token' }, 401));
+    return rejectReusedRefreshToken(c, payload, familyId, jtiStatus);
   }
 
   // Family-revoked sentinel check: covers the descendant case. If a sibling
@@ -1071,7 +1138,7 @@ loginRoutes.post('/refresh', async (c) => {
   // the authoritative row directly — cheap here since /refresh already reads
   // Postgres for the user lookup below — and also enforces the absolute
   // (non-sliding) expiry on the family.
-  const familyRow = await getRefreshFamily(familyId);
+  const familyRow = await getRefreshFamily(familyId, { jti: payload.jti, iat: payload.iat });
   if (!familyRow || familyRow.revokedAt !== null || familyRow.absoluteExpiresAt.getTime() <= Date.now()) {
     clearRefreshTokenCookie(c);
     return refreshRejected(
@@ -1079,6 +1146,17 @@ loginRoutes.post('/refresh', async (c) => {
       familyRow?.revokedAt ? 'family_revoked' : 'family_expired',
       c.json({ error: 'Invalid refresh token' }, 401),
     );
+  }
+
+  // The same decision as for the jti marker above, taken from the family row in
+  // Postgres. Judged here, before this
+  // request rotates anything: a token that was still current at this read and
+  // loses the rotation below lost a race, which is never reuse.
+  if (familyRow.presentedAgain) {
+    if (await rotationJustFinished(familyId, { jti: payload.jti, iat: payload.iat })) {
+      return refreshRejected(c, 'refresh_raced', c.json({ error: 'Refresh already in progress', reason: 'refresh_raced' }, 401));
+    }
+    return rejectReusedRefreshToken(c, payload, familyId, 'family_record');
   }
 
   if (await isTokenRevokedForUser(payload.sub, payload.iat)) {
@@ -1259,10 +1337,10 @@ loginRoutes.post('/refresh', async (c) => {
     await revokeRefreshTokenJti(payload.jti);
   } catch (error) {
     // The durable CAS above has already advanced the family to `issued`, but
-    // that credential has not left this process yet. If the predecessor
-    // marker cannot be recorded, returning the successor would let a stolen
-    // predecessor lose its only reuse-detection evidence. Strand the
-    // unreturned successor and terminate this browser session instead. A
+    // that credential has not left this process yet. The family row records
+    // the rotation as well (`presentedAgain` above), but a rotation that Redis
+    // did not take is answered conservatively: strand the unreturned successor
+    // and terminate this browser session. A
     // later login creates a fresh family; retrying the old cookie cannot mint
     // because it no longer matches current_refresh_jti_digest.
     console.error('[auth] Refusing to return refresh successor — old jti revocation failed:', error);

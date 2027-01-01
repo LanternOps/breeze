@@ -3,8 +3,9 @@ import { HTTPException } from 'hono/http-exception';
 import { verifyToken, TokenPayload } from '../services/jwt';
 import { getBoundMobileDeviceBlock, mobileDeviceBlockedResponse } from './mobileDeviceBlocked';
 import { getUserPermissions, hasPermission, canAccessOrg, canAccessSite, UserPermissions } from '../services/permissions';
-import { normalizeSiteAllowlist } from '../services/siteAllowlist';
+import { siteAccessCheck } from '../services/siteAllowlist';
 import { isTokenIssuedBeforePasswordChange, isUserTokenRevoked } from '../services/tokenRevocation';
+import { notePermissionsEpoch } from '../services/permissionsEpochSeen';
 import { runPreContextChecks } from './preContextChecks';
 import { chargeUserRateBudget } from './rateLimitBudget';
 import { db, runOutsideDbContext, withDbAccessContext, withRequestDbAccessContext, withSystemDbAccessContext, type DbAccessContext, type DbAccessScope } from '../db';
@@ -298,35 +299,14 @@ export interface AuthContext {
   helperDevicePartnerId?: string | null;
 }
 
+export { siteAccessCheck };
+
 declare module 'hono' {
   interface ContextVariableMap {
     auth: AuthContext;
     permissions: UserPermissions;
     trustState: PartnerTrustState;
   }
-}
-
-/**
- * Build the AuthContext site-axis closure (`canAccessSite`). An `undefined`
- * allowlist means unrestricted — returns true for every site (partner/system
- * scope, or org users with no site restriction). A restricted caller is denied
- * for a null/undefined siteId (e.g. a device with no site assignment). An empty
- * allowlist denies all sites, matching `permissions.canAccessSite` semantics.
- *
- * Single source of truth for the closure, reused by the request path
- * (authMiddleware) and the MCP API-key path (buildAuthFromApiKey) so the two
- * never drift.
- */
-export function siteAccessCheck(
-  allowedSiteIds?: string[]
-): (siteId: string | null | undefined) => boolean {
-  // A malformed (non-array, e.g. null) allowlist denies every site (#6790).
-  const allowed = normalizeSiteAllowlist(allowedSiteIds);
-  return (siteId) => {
-    if (allowed === undefined) return true;
-    if (!siteId) return false;
-    return allowed.includes(siteId);
-  };
 }
 
 /**
@@ -710,7 +690,8 @@ async function authMiddlewareOnPoolLane(c: Context, next: Next): Promise<void | 
         partnerId: users.partnerId,
         isPlatformAdmin: users.isPlatformAdmin,
         authEpoch: users.authEpoch,
-        mfaEpoch: users.mfaEpoch
+        mfaEpoch: users.mfaEpoch,
+        permissionsEpoch: users.permissionsEpoch
       })
       .from(users)
       .where(eq(users.id, payload.sub))
@@ -758,6 +739,8 @@ async function authMiddlewareOnPoolLane(c: Context, next: Next): Promise<void | 
     });
     throw new HTTPException(401, { message: 'Invalid or expired token' });
   }
+  // Every permission check of this request compares its cached rights with this.
+  notePermissionsEpoch(user.id, user.permissionsEpoch);
 
   // A signed mobile installation binding is live authorization state, not
   // route-local metadata. Enforce it here so every ordinary authenticated API
@@ -1086,6 +1069,18 @@ export class PermissionDeniedError extends HTTPException {
   }
 }
 
+/**
+ * The default 403 of {@link requirePermission}: the text stays "Permission
+ * denied", which clients match on, and `missingPermission` (`devices:write`) is
+ * added to the body by `httpExceptionResponse` (#14340).
+ */
+export class MissingPermissionError extends HTTPException {
+  constructor(readonly missingPermission: string) {
+    super(403, { message: 'Permission denied' });
+    this.name = 'MissingPermissionError';
+  }
+}
+
 // Permission-based middleware
 export function requirePermission(
   resource: string,
@@ -1124,7 +1119,7 @@ export function requirePermission(
 
     if (!hasPermission(userPerms, resource, action)) {
       if (options?.denial) throw new PermissionDeniedError(options.denial);
-      throw new HTTPException(403, { message: 'Permission denied' });
+      throw new MissingPermissionError(`${resource}:${action}`);
     }
 
     // Store permissions in context for further checks

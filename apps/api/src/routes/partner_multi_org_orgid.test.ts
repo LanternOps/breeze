@@ -133,6 +133,7 @@ vi.mock('../db/schema', () => ({
   softwareVersions: { id: 'id', catalogId: 'catalogId', isLatest: 'isLatest' },
   softwareDeployments: { id: 'id', orgId: 'orgId' },
   deploymentResults: { deploymentId: 'deploymentId', status: 'status' },
+  deviceSoftwareInventoryState: { deviceId: 'deviceId', confirmedAt: 'confirmedAt' },
   softwareInventory: {
     deviceId: 'deviceId',
     name: 'name',

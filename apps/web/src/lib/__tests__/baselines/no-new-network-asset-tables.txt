@@ -1,0 +1,2 @@
+components/discovery/NetworkChangeStates.tsx | draws the states of one network change side by side, not a list of assets
+components/monitors/NetworkMonitorList.tsx | draws network checks; it reads the assets only for the name and site each check belongs to
