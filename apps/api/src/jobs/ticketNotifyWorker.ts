@@ -270,6 +270,18 @@ async function loadPartnerMailBits(partnerId: string | null | undefined): Promis
   };
 }
 
+/**
+ * Whether an answer to a mail to the requester reaches Breeze, and the address it
+ * is led to. The one place that decides it: a mail asks for an answer only when
+ * `arrives`. While email-to-ticket is off everything that comes in is dropped.
+ * `fromMailbox`: the mail leaves from a connected Microsoft 365 mailbox, which
+ * takes the answer itself. A Google mailbox sends nothing, so it never counts.
+ */
+function replyRoute(partner: PartnerMailBits, fromMailbox: boolean): { arrives: boolean; replyTo: string | undefined } {
+  if (partner.inbound?.enabled === false) return { arrives: false, replyTo: undefined };
+  return { arrives: fromMailbox || partner.replyTo !== undefined, replyTo: partner.replyTo };
+}
+
 function asPartnerEmailCustom(raw: unknown): PartnerEmailCustom | null {
   if (raw == null || typeof raw !== 'object') return null;
   const o = raw as Record<string, unknown>;
@@ -286,7 +298,7 @@ async function composeLaidOutRequesterMail(
   id: 'ticket_comment_notification' | 'ticket_resolved',
   opts: {
     bodyBeforeCta?: string;
-    /** 'ticket_resolved' only: the mail leaves from a connected mailbox, which takes the reply. */
+    /** See replyRoute. */
     fromMailbox?: boolean;
   } = {},
 ): Promise<{ html: string; subject: string; replyTo: string | undefined; fullMessageReply: boolean; partnerName: string | null }> {
@@ -305,16 +317,7 @@ async function composeLaidOutRequesterMail(
   }
   const partner = await loadPartnerMailBits(ticket.partnerId);
   const orgName = ticket.orgId ? await getOrgName(ticket.orgId) : '';
-  let replyTo = partner.replyTo;
-  let askForReply = !hasPortalUser;
-  if (id === 'ticket_resolved') {
-    // While email-to-ticket is off the inbound address drops what it gets, so
-    // the reply is not led there, and the mail does not ask for one.
-    if (partner.inbound?.enabled === false) {
-      replyTo = undefined;
-      askForReply = false;
-    } else if (!replyTo && !opts.fromMailbox) askForReply = false;
-  }
+  const route = replyRoute(partner, opts.fromMailbox === true);
   const rendered = renderPartnerEmail({
     id,
     custom: asPartnerEmailCustom(partner.emailTemplates?.[id]),
@@ -326,7 +329,7 @@ async function composeLaidOutRequesterMail(
       org_name: orgName,
       partner_name: partner.name,
       portal_url: href,
-      email_only_hint: askForReply ? EMAIL_ONLY_HINT : '',
+      email_only_hint: route.arrives && !hasPortalUser ? EMAIL_ONLY_HINT : '',
       ...(id === 'ticket_resolved' ? { resolution_note: ticket.resolutionNote ?? '' } : {}),
     },
     ctaUrl: href || undefined,
@@ -339,7 +342,7 @@ async function composeLaidOutRequesterMail(
   return {
     html: rendered.html,
     subject: rendered.subject,
-    replyTo,
+    replyTo: route.replyTo,
     fullMessageReply: partner.inbound?.fullMessageReply === true,
     partnerName: partner.name.trim() || null,
   };
@@ -578,7 +581,7 @@ async function collectRequesterEmail(
     }];
   }
 
-  const composed = await composeLaidOutRequesterMail(ticket, 'ticket_comment_notification');
+  const composed = await composeLaidOutRequesterMail(ticket, 'ticket_comment_notification', { fromMailbox: graphMailbox !== undefined });
 
   // Reply-content mode (per-partner). By DEFAULT the customer gets the portal
   // "you have a new reply, sign in" notification and the comment text never
@@ -725,6 +728,7 @@ async function collectMergeNotifications(
     console.error('[TicketNotify] portal href unavailable; sending merge notice without CTA', err);
   }
   const partner = await loadPartnerMailBits(partnerId);
+  const route = replyRoute(partner, false); // never sent from the connected mailbox, see above
   const orgName = survivor.orgId ? await getOrgName(survivor.orgId) : '';
   const rendered = renderPartnerEmail({
     id: 'ticket_merged',
@@ -737,7 +741,7 @@ async function collectMergeNotifications(
       org_name: orgName,
       partner_name: partner.name,
       portal_url: href,
-      email_only_hint: hasPortalUser ? '' : EMAIL_ONLY_HINT,
+      email_only_hint: route.arrives && !hasPortalUser ? EMAIL_ONLY_HINT : '',
       merged_into_number: customerTicketNumber(survivor),
     },
     ctaUrl: href || undefined,
@@ -758,7 +762,7 @@ async function collectMergeNotifications(
     to: source.submitterEmail,
     subject: rendered.subject,
     html: rendered.html,
-    replyTo: partner.replyTo,
+    replyTo: route.replyTo,
     headers: Object.keys(built).length > 0 ? built : undefined,
     purpose: 'ticket.customer_notification',
     trigger: 'internal',
