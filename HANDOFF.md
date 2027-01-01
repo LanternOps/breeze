@@ -139,3 +139,81 @@ Review run: in-session reviewer subagent. Four of its five findings are fixed. T
 
 https://claude.ai/code/session_01JTrnXFLUF5KdzeJQWQGLxE
 ```
+
+## Round 2
+
+Six points and the sharper test of the pause, on the same branch, head `4a11800d35`. `main` was not merged again, and no pull request was opened. This section replaces "Pull request text" and "Release note" above. The fifth finding of the review, the focus after the support window, is fixed now.
+
+| point | place | what changed | seen red before the change |
+|---|---|---|---|
+| R1 | Contact support, text typed while it sends | Subject and Message are read-only while the request runs. They are not disabled, so the focus stays in the field. After a refusal both take text again. | Text typed while it sent was added to the field. |
+| R2 | Product catalog, archive or restore and then a new search | After an archive or a restore the list is read with the search, type, page and view of that moment. | Four tests: search, type and page changed during an archive, view changed during a restore. Each time the last request carried the old value. |
+| R3 | Package manager, switch of the platform | The rows, the "index" line, the "degraded" line and the error go with the switch, and the search counts as running from then on. | Three tests: the Windows row, the "degraded" line and the error were still there after the switch. The first also checks that "No packages matched" is not drawn between the switch and the answer, not even for one step. |
+| R4a | TD SYNNEX Digital Bridge, two searches | The requests are numbered as in `TdSynnexSftpPanel`. An older answer changes neither the rows nor the "Searching" state, and its error is not shown. | Three tests: the late answer replaced the newer rows, its error was shown, and it ended the "Searching" state. |
+| R4b | TD SYNNEX price file, failed search | The rows of the search before go and the error message stays. No "no match" text is shown, for the new words or the old ones. | The old table was still there. A second test holds that clearing the box sends nothing and keeps the rows; it passed before too. |
+| R5 | Denials, search for what is on the screen | The search looks at `run_script` and at "Run Script". | "Run Script" and "run script" found nothing. `run_script` passed before too. |
+| R6 | Contact support, focus after closing | The menu item gives the focus to the button of the account menu before it opens the window. `Dialog` gives the focus back to what had it, so every way of closing ends there. | New `Header.supportFocus.test.tsx`, four tests: Escape, Cancel, Discard and sending. The focus was on the page each time. |
+| Pause | Product catalog, test only | Nothing is sent at 299 ms, exactly one request at 300 ms, and none in the second after. | Passes on the code as it is. It failed when a second pause was put into the search for a trial. |
+
+Each of the six points is one commit. The test of the pause is in the commit of R2.
+
+### Checks of round 2
+
+| check | result |
+|---|---|
+| Web tests: all of `ai-risk` (18 files), `settings` (284), `software` (104), `support` (2), `layout` (62), and every web test that reads the source from disk | 655 of 655 files, 11,479 passed, 1 todo |
+| `pnpm pre-pr`, after the last code change, with ESLint and the web type check (`astro check`) | 61 passed, 0 failed, 0 skipped |
+
+Not verified: nothing was looked at in a browser, no Playwright spec was run, and no reviewer subagent looked at round 2. The folders `webhooks`, `shared` and `src/locales` were not run again as folders; round 2 changed nothing in them.
+
+### Look at in a browser
+
+1. Contact support on a slow connection: send, then type in Message. Nothing is added and the focus stays.
+2. Close Contact support with Escape, Cancel, Discard and by sending: the ring is on the account button each time.
+3. Add package, Package manager: search "chrome", go to the platform and press the right arrow key. The Windows rows go at once and only the spinner shows.
+4. Product catalog on a slow connection: archive an item and type a search at once. The list stays with the new search.
+
+### Release note
+
+Search boxes on the AI governance denials, webhooks, product catalog and TD SYNNEX pages now look and behave like those on other lists, Escape clears them, and a slow or failed search no longer leaves rows of an earlier one in the catalog and TD SYNNEX lists. The Contact support window asks before it discards what you typed, and the source and platform choices in Add package work with the arrow keys.
+
+### Corrected pull request text
+
+fix(web): the last list searches, the support window and two choices use shared parts
+
+```markdown
+Refs #15009, #14905
+
+## What changes
+
+- **Searches.** The search boxes of the AI governance denials, webhooks, the product catalog, the TD SYNNEX price file and TD SYNNEX Digital Bridge are the shared `SearchBox`. When each one sends a request stays the same: the first two look through the loaded rows, the catalog asks the server after a pause of 300 ms, and the two TD SYNNEX searches send only on Enter or their button. Escape now clears the box.
+- **Denials.** While the log holds only the newest entries, the search box and the "no match" text say so. The search finds a tool by the name on the screen ("Run Script") and by its key (`run_script`).
+- **Product catalog.** After an archive or a restore the list is read with the search, type, page and view of that moment.
+- **TD SYNNEX.** In Digital Bridge an older answer no longer replaces a newer one. In the price file a failed search takes the rows of the search before away.
+- **Contact support.** The window is a shared `Dialog`. It asks before typed text is lost. While it sends, it stays open and its fields are read-only. It sends through `runAction`, and every refusal shows a message. When it closes, the focus goes to the button of the account menu.
+- **Add package.** The source and the platform are radio groups with native radios: one tab stop, the arrow keys choose, and the name of the group is read out. The look stays. Enter on a choice does not send the form. A switch of the platform takes the results of the search before away at once.
+- Eight lines leave the baselines of `no-handwritten-list-search`, `no-fixed-inset-overlay` and `no-handwritten-tablist`.
+
+The existing filters beside the searches stay as they are. No setting, route or address key is added.
+
+## Evidence
+
+| check | result |
+|---|---|
+| Web tests on the last code: all of `ai-risk`, `settings`, `software`, `support`, `layout`, and every web test that reads the source from disk | 655 of 655 files, 11,479 passed, 1 todo |
+| Web tests before the last six commits, which change nothing in these folders: `webhooks`, `shared`, `src/lib/__tests__`, `src/lib/i18n`, `src/locales` | all passed, in a run of 755 of 755 files |
+| `pnpm pre-pr` on the last code, with ESLint and `astro check` | 61 passed, 0 failed, 0 skipped |
+| Docs search for the changed controls | nothing to change |
+
+The three guards failed for exactly the eight files once their baseline lines were gone. The new tests for changed behavior failed before the change.
+
+Review run: in-session reviewer subagent, before the last six commits. Its five findings are fixed.
+
+## Not verified
+
+- Not looked at in a browser; the layout at 390, 1024 and 1280 px was checked in the classes only.
+- The adapted Playwright spec `software_deploy_ui.spec.ts` was not run.
+- The whole web suite and the API suites are left to CI. Nothing under `apps/api` or `packages/` changed.
+
+🤖 Generated with [Claude Code](https://claude.com/claude-code)
+```
