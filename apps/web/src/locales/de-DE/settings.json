@@ -3156,7 +3156,7 @@
         "org_budget_exceeded": "das KI-Budget der Organisation ist aufgebraucht",
         "agent_daily_budget_exceeded": "das Tagesbudget des Agenten ist aufgebraucht",
         "duplicate": "für denselben Auslöser gibt es schon einen Lauf",
-        "ownership_mismatch": "der Agent gehört nicht zu dieser Organisation",
+        "ownership_mismatch": "der Agent ist für diesen Lauf nicht einsetzbar",
         "device_not_in_org": "das Gerät gehört nicht zu dieser Organisation",
         "agent_profile_daily_budget_exceeded": "diese Art von Lauf hat ihren Anteil am Tagesbudget aufgebraucht",
         "max_concurrent_research_runs": "zu viele Recherchen gleichzeitig",

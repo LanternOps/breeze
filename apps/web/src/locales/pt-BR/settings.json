@@ -3156,7 +3156,7 @@
         "org_budget_exceeded": "o orçamento de IA da organização acabou",
         "agent_daily_budget_exceeded": "o orçamento diário do agente acabou",
         "duplicate": "já existe uma execução para o mesmo acionamento",
-        "ownership_mismatch": "o agente não pertence a esta organização",
+        "ownership_mismatch": "o agente não pode ser usado nesta execução",
         "device_not_in_org": "o dispositivo não pertence a esta organização",
         "agent_profile_daily_budget_exceeded": "este tipo de execução usou toda a sua parte do orçamento diário",
         "max_concurrent_research_runs": "pesquisas simultâneas demais",

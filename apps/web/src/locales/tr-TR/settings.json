@@ -3156,7 +3156,7 @@
         "org_budget_exceeded": "kuruluşun yapay zeka bütçesi tükendi",
         "agent_daily_budget_exceeded": "aracının günlük bütçesi tükendi",
         "duplicate": "aynı tetikleme için zaten bir çalıştırma var",
-        "ownership_mismatch": "aracı bu kuruluşa ait değil",
+        "ownership_mismatch": "aracı bu çalıştırma için kullanılamıyor",
         "device_not_in_org": "cihaz bu kuruluşa ait değil",
         "agent_profile_daily_budget_exceeded": "bu çalıştırma türü günlük bütçedeki payını tüketti",
         "max_concurrent_research_runs": "aynı anda çok fazla araştırma",

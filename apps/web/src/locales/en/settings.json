@@ -3156,7 +3156,7 @@
         "org_budget_exceeded": "the organization's AI budget is used up",
         "agent_daily_budget_exceeded": "the agent's daily budget is used up",
         "duplicate": "a run for the same trigger already exists",
-        "ownership_mismatch": "the agent does not belong to this organization",
+        "ownership_mismatch": "the agent cannot be used for this run",
         "device_not_in_org": "the device does not belong to this organization",
         "agent_profile_daily_budget_exceeded": "this type of run used up its share of the daily budget",
         "max_concurrent_research_runs": "too many research runs at once",

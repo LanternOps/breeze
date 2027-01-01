@@ -198,6 +198,26 @@ function savedForm(draft: OrgDraft | PartnerDraft): string {
   ]);
 }
 
+/** What a save of one field would store, as in `savedForm`. */
+function savedField(value: unknown): string {
+  if (typeof value === 'string') return fromLines(value).join('\n');
+  return JSON.stringify(Array.isArray(value) ? [...value].sort() : value);
+}
+
+/** Puts newer stored values under a form: a field that was edited since `was` keeps its edit, every other one takes `now`. */
+function rebased<T extends object>(form: T, was: T, now: T): T {
+  const next = { ...form };
+  for (const key of Object.keys(now) as (keyof T)[]) {
+    const [mine, before, after] = [form[key], was[key], now[key]];
+    if (key === 'protectedResources') {
+      next[key] = rebased(mine as ProtectedResourcesDraft, before as ProtectedResourcesDraft, after as ProtectedResourcesDraft) as T[keyof T];
+    } else if (savedField(mine) === savedField(before) && savedField(before) !== savedField(after)) {
+      next[key] = after;
+    }
+  }
+  return next;
+}
+
 /** The strongest available step-up factor (lib/reauthTier.ts, the same read
  *  the device dialogs use), or null when it cannot be read: this page (unlike
  *  those dialogs) needs the grant BEFORE the first submit rather than
@@ -253,7 +273,7 @@ export default function ScriptAuthoringPage() {
   const [partnerReading, setPartnerReading] = useState(true);
   const partnerCanManage = partnerAccess === 'manage' && mayChange;
   const [partnerDraft, setPartnerDraft] = useState<PartnerDraft | null>(null);
-  // Of its own, not read from `partnerPolicy`: that one stays what the kept edits of the card were made on.
+  // Of its own, not read from `partnerPolicy`: a save of the partner card leaves the MCP card and its choice alone.
   const [mcpCeiling, setMcpCeiling] = useState<McpUnattendedProposalCeiling>('none');
   const [partnerSaving, setPartnerSaving] = useState(false);
   const [partnerId, setPartnerId] = useState<string | null>(null);
@@ -268,7 +288,10 @@ export default function ScriptAuthoringPage() {
   currentOrg.current = orgId;
   /** The organization whose settings the form holds. */
   const formOrg = useRef<string | null>(null);
+  /** Counts the forms, so that a save knows whether its own is still on the page. */
+  const formCount = useRef(0);
   const clearOrg = useCallback(() => {
+    formCount.current += 1;
     formOrg.current = null;
     setOrgPolicy(null);
     setEffective(null);
@@ -282,14 +305,16 @@ export default function ScriptAuthoringPage() {
     setResetStepUpOpen(false);
   }, []);
 
-  const orgDirty = !!orgDraft && !!effective && savedForm(orgDraft) !== savedForm(orgDraftFromPolicy(orgPolicy, effective));
-  const partnerDirty = !!partnerDraft && savedForm(partnerDraft) !== savedForm(partnerDraftFromPolicy(partnerPolicy));
+  const orgStored = effective ? orgDraftFromPolicy(orgPolicy, effective) : null;
+  const partnerStored = partnerDraftFromPolicy(partnerPolicy);
+  const orgDirty = !!orgDraft && !!orgStored && savedForm(orgDraft) !== savedForm(orgStored);
+  const partnerDirty = !!partnerDraft && savedForm(partnerDraft) !== savedForm(partnerStored);
   // What the forms hold when an answer arrives, not when its read began.
-  const forms = useRef({ orgDraft, orgDirty, partnerDraft, partnerDirty });
-  forms.current = { orgDraft, orgDirty, partnerDraft, partnerDirty };
+  const forms = useRef({ orgDraft, orgStored, partnerDraft, partnerStored });
+  forms.current = { orgDraft, orgStored, partnerDraft, partnerStored };
 
   // An answer for the organization chosen before must not fill the form of the current one.
-  // `saved`: the draft that was just saved. Any other changed draft stays in the form.
+  // Edits stay in the form. `saved`: the draft that was just saved, so its values are no edits any more.
   const orgReadSeq = useRef(0);
   const loadOrg = useCallback(async (saved?: OrgDraft) => {
     const seq = ++orgReadSeq.current;
@@ -303,14 +328,15 @@ export default function ScriptAuthoringPage() {
         setError(stableT('scriptAuthoringPage.loadFailed'));
         return;
       }
-      const keep = formOrg.current === orgId && forms.current.orgDirty && forms.current.orgDraft !== saved;
+      const now = orgDraftFromPolicy(body.policy, body.effective);
+      const was = saved ?? forms.current.orgStored;
+      const form = formOrg.current === orgId ? forms.current.orgDraft : null;
       formOrg.current = orgId;
-      // Edits that are kept stay beside the values they were made on, under the ceiling of now.
-      if (!keep || saved) setOrgPolicy(body.policy);
+      setOrgPolicy(body.policy);
       setEffective(body.effective);
       setPartnerCeilingPresent(body.partnerCeilingPresent);
       setLaneState(body.laneState);
-      if (!keep) setOrgDraft(orgDraftFromPolicy(body.policy, body.effective));
+      setOrgDraft(form && was ? rebased(form, was, now) : now);
     } catch {
       if (seq !== orgReadSeq.current) return;
       setError(stableT('scriptAuthoringPage.loadFailed'));
@@ -340,16 +366,21 @@ export default function ScriptAuthoringPage() {
     }
     if (seq !== partnerReadSeq.current) return;
     setPartnerAccess(access);
-    // A read that failed takes no edits away either: they wait, locked, for Retry.
-    const keep = access !== 'readOnly' && forms.current.partnerDirty && forms.current.partnerDraft !== saved;
-    if (body || !keep) {
-      setPartnerId(body?.partnerId ?? null);
-      setMcpCeiling(body?.policy?.mcpUnattendedProposalMaxRisk ?? 'none');
+    if (body) {
+      const now = partnerDraftFromPolicy(body.policy);
+      const { partnerStored: was } = forms.current;
+      // A person who may not save the card has no edits to keep.
+      const form = access === 'manage' ? forms.current.partnerDraft : null;
+      setPartnerId(body.partnerId ?? null);
+      if (!form || !saved) setMcpCeiling(body.policy?.mcpUnattendedProposalMaxRisk ?? 'none');
+      setPartnerPolicy(body.policy);
+      setPartnerDraft(form ? rebased(form, saved ?? was, now) : now);
+    } else if (access === 'readOnly') {
+      setPartnerId(null);
+      setPartnerPolicy(null);
+      setPartnerDraft(null);
     }
-    if (!keep) {
-      setPartnerPolicy(body?.policy ?? null);
-      setPartnerDraft(body ? partnerDraftFromPolicy(body.policy) : null);
-    }
+    // A read that failed takes nothing away: the form waits, locked, for Retry.
     setPartnerReading(false);
   }, []);
 
@@ -445,6 +476,7 @@ export default function ScriptAuthoringPage() {
         : null;
     if (resource && !isEnabling && reauthTier === 'totp' && reauthCode.length === 0) return;
     const notSaved = () => showToast({ message: t('scriptAuthoringPage.orgCard.notSavedAfterSwitch'), type: 'warning' });
+    const form = formCount.current;
     setOrgSaving(true);
     setOrgError(null);
     let stepUpGrant: string | undefined;
@@ -485,8 +517,13 @@ export default function ScriptAuthoringPage() {
       if (currentOrg.current !== orgId) return;
       setReauthCode('');
       setOrgWideningStepUpOpen(false);
-      if ('policy' in result && result.policy) setOrgPolicy(result.policy);
       setError(null);
+      if (formCount.current !== form) {
+        // The organization was left and chosen again meanwhile: this form was never saved, it only reads the save.
+        await loadOrg();
+        return;
+      }
+      if ('policy' in result && result.policy) setOrgPolicy(result.policy);
       await loadOrg(orgDraft);
     } catch (err) {
       if (err instanceof ActionError && err.status === 401) return;
