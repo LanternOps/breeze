@@ -195,10 +195,9 @@ function ProposalCard({
     );
   }
 
-  const { review, riskTier } = readProposalReview(data);
   // #10954: no verdict exists, so there is no risk tier or summary to show, and
   // the normal decision footer has no intent behind it.
-  const reviewFailure = data.reviewFailure ?? null;
+  const { failure: reviewFailure, review, riskTier } = readProposalReview(data);
   const reviewFailed = data.proposal.status === 'review_failed';
   const canOverrideRun = reviewFailed && data.viewer.canOverrideRun;
   const canOverrideSave = reviewFailed && data.viewer.canOverrideSave;
@@ -208,19 +207,21 @@ function ProposalCard({
     <ProposalLinksInNewTab>
     <section data-testid="script-proposal-card" className="rounded-lg border border-border p-4">
       {/* Risk band + reviewer summary */}
-      {reviewFailure ? (
-        <div
-          data-testid="script-proposal-review-failed-band"
-          className="inline-flex rounded-full bg-red-100 px-2 py-0.5 text-xs font-semibold text-red-800 dark:bg-red-900/40 dark:text-red-200"
-        >
-          {reviewFailure.humanApproved ? t('ai:scriptProposal.overrideApproved') : t('ai:scriptProposal.reviewFailedTitle')}
-        </div>
-      ) : (
-        <div className="flex flex-wrap items-center gap-2">
-          {riskTier && <ProposalRisk tier={riskTier} />}
+      <div className="flex flex-wrap items-center gap-2">
+        {reviewFailure && (
+          <span
+            data-testid="script-proposal-review-failed-band"
+            className="inline-flex rounded-full bg-red-100 px-2 py-0.5 text-xs font-semibold text-red-800 dark:bg-red-900/40 dark:text-red-200"
+          >
+            {reviewFailure.humanApproved ? t('ai:scriptProposal.overrideApproved') : t('ai:scriptProposal.reviewFailedTitle')}
+          </span>
+        )}
+        {riskTier && <ProposalRisk tier={riskTier} />}
+        {/* The band above says it already. */}
+        {!(reviewFailed && reviewFailure) && (
           <span data-testid="script-proposal-status" className="rounded-full border px-2 py-0.5 text-xs font-medium">{statusLabel(data.proposal.status)}</span>
-        </div>
-      )}
+        )}
+      </div>
       <div className="mt-2 space-y-2">
         <ProposalVerdict verdict={review?.recommendedAction} />
         {review?.summary && <p data-testid="script-proposal-summary" className="text-sm">{review.summary}</p>}

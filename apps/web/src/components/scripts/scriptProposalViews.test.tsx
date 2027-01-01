@@ -92,6 +92,13 @@ describe.each(VIEWS)('the %s of a script proposal', (view, element) => {
     expect(screen.queryByTestId('script-proposal-expiry')).toBeNull();
   });
 
+  it('says that the review failed, also when the answer holds no more than the status', async () => {
+    await show(proposal({ status: 'review_failed', riskTier: null }, { review: null }));
+    expect(screen.getAllByText('AI review failed').length).toBeGreaterThan(0);
+    expect(screen.getByText('No reason was recorded.')).toBeInTheDocument();
+    expect(screen.queryByText('No AI review of this script is recorded.')).toBeNull();
+  });
+
   it('after the run says why it could not be verified, and leads to a script that was saved', async () => {
     await show(proposal({ status: 'promoted', promotedScriptId: 's9' }, { verification: { outcome: 'verification_failed', verifiedAt: null, attempts: 1, detail: 'The service is still stopped' } }));
     expect(screen.getByTestId('script-proposal-verification-state')).toHaveTextContent('Verification failed');
