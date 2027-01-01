@@ -869,6 +869,11 @@ describe('VMRestoreWizard', () => {
     expect(screen.queryByTestId('vm-restore-hyperv-options')).toBeNull();
     fireEvent.change(screen.getByLabelText(/Output path/i), { target: { value: '/srv/rebuild/dev-1.vhdx' } });
 
+    // A Linux host creates no VM, so the step does not say how to get one.
+    fireEvent.click(screen.getByRole('button', { name: /3\. VM Specs/i }));
+    expect(screen.getByTestId('vm-specs-no-vm')).toHaveTextContent(/creates no virtual machine/);
+    expect(screen.getByTestId('vm-specs-no-vm')).not.toHaveTextContent(/Mode step/);
+
     fireEvent.click(screen.getByRole('button', { name: /4\. Review/i }));
     expect(screen.getByText(/Attach the VHDX to a Hyper-V VM manually/i)).toBeTruthy();
     expect(screen.getByText('/srv/rebuild/dev-1.vhdx')).toBeTruthy();

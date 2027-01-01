@@ -1288,7 +1288,8 @@
       "done": "La configurazione SLA \"{{name}}\" è stata rimossa.",
       "failed": "Impossibile rimuovere la configurazione SLA. Riprova.",
       "gone": "La configurazione SLA era già stata rimossa.",
-      "notKnown": "Non si sa se la configurazione SLA sia stata rimossa. L’elenco qui sotto è stato riletto."
+      "notKnown": "Non si sa se la configurazione SLA sia stata rimossa. L’elenco qui sotto è stato riletto.",
+      "covers": "Comprende:"
     }
   },
   "snapshotBrowser": {
@@ -1408,7 +1409,8 @@
     "suggestedNotMeasured": "Memoria, CPU e disco sono solo un suggerimento, non i valori misurati del computer sottoposto a backup. Controllali prima di iniziare.",
     "suggestedMemoryAndCpu": "Memoria e CPU sono solo un suggerimento, non i valori misurati del computer sottoposto a backup. Controllali prima di iniziare.",
     "rebuiltDiskSize": "Il nuovo disco avrà la dimensione del disco di sistema del computer sottoposto a backup.",
-    "noVmToSize": "Breeze scrive un’immagine disco e non crea alcuna macchina virtuale, quindi non ci sono memoria o CPU da impostare. Se ripristini su un host Windows e inserisci un nome VM nel passaggio {{step}}, le imposti qui."
+    "noVmToSize": "Breeze scrive un’immagine disco e non crea alcuna macchina virtuale, quindi non ci sono memoria o CPU da impostare.",
+    "sizedWithVm": "Se ripristini su un host Windows e inserisci un nome VM nel passaggio {{step}}, le imposti qui."
   },
   "vMRestoreWizard": {
     "loadingVmRestoreOptions": "Caricamento opzioni di ripristino VM...",
@@ -1988,7 +1990,7 @@
     "fileIndexFailed": "Impossibile creare l'indice dei file di questo snapshot. Senza di esso non è possibile ripristinare i file conservati nei backup precedenti.",
     "fileIndexNotMade": "Per questo snapshot non è ancora stato creato un indice dei file verificato. Breeze lo richiede quando il computer si avvia dal supporto di ripristino.",
     "unused": {
-      "validUntil": "Nessuno ha ancora usato il codice. È valido fino a {{time}} e nel frattempo non può iniziare un nuovo ripristino di questo dispositivo. Dopo potrai annullarlo qui.",
+      "validUntil": "Nessuno ha ancora usato il codice. È valido fino a {{time}} e nel frattempo non può iniziare un nuovo ripristino di questo dispositivo.",
       "ranOut": "Il codice è scaduto ({{time}}) e nessuno lo ha usato. Finché il ripristino non viene annullato, non può iniziarne uno nuovo per questo dispositivo.",
       "cancel": "Annulla ripristino",
       "cancelTitle": "Annullare questo ripristino?",
@@ -1999,12 +2001,16 @@
       "cancelled": "Ripristino annullato",
       "cancelledToast": "Il ripristino di {{name}} è stato annullato. Ora si può creare un nuovo codice.",
       "cancelFailed": "Impossibile annullare il ripristino. Riprova.",
-      "cancelNotKnown": "Non si sa se il ripristino sia stato annullato. Ricarica la pagina per vederlo.",
+      "cancelNotKnown": "Non si sa se il ripristino sia stato annullato. Il suo stato qui sotto lo mostrerà appena Breeze potrà leggerlo di nuovo.",
       "changed": "Non è stato annullato nulla: nel frattempo il ripristino è cambiato.",
       "notRead": "Non è stato annullato nulla: impossibile leggere il ripristino. Riprova.",
       "blocked": "Un altro ripristino di questo dispositivo non è terminato, quindi non può iniziarne uno nuovo.",
       "blockedBelow": "Un altro ripristino di questo dispositivo non è terminato, quindi non può iniziarne uno nuovo. È mostrato qui sotto.",
-      "blockedNotRead": "Un altro ripristino di questo dispositivo non è terminato, quindi non può iniziarne uno nuovo. Non è stato possibile leggerlo. Ricarica la pagina per vederlo."
+      "blockedNotRead": "Un altro ripristino di questo dispositivo non è terminato, quindi non può iniziarne uno nuovo. Non è stato possibile leggerlo. Crea di nuovo il codice per vederlo.",
+      "cancelAfter": "Dopo, questo ripristino si potrà annullare qui.",
+      "startedByPlan": "Questo ripristino fa parte dell’esecuzione di un piano di ripristino. Si può annullare solo lì.",
+      "startedByHost": "Questo ripristino viene eseguito su un host di ricostruzione. Non richiede alcun codice.",
+      "blockedEnded": "Un altro ripristino di questo dispositivo lo impediva ed è appena terminato. Crea di nuovo il codice."
     }
   },
   "backupHealth": {

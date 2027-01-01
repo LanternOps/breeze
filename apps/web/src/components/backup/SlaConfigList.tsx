@@ -65,7 +65,7 @@ export default function SlaConfigList({ configs, canWrite, togglingId, onToggle,
   onToggle: (config: SLAConfig) => void;
   onEdit: (config: SLAConfig) => void;
   /** A removal ended, or may have: the page is to be read again. */
-  onRemoved: () => void;
+  onRemoved: (removed: boolean) => void;
 }) {
   const { t } = useTranslation(['backup', 'common']);
   const mayOpenDevice = usePermissions().can('devices', 'read');

@@ -1288,7 +1288,8 @@
       "done": "La configuration SLA « {{name}} » a été retirée.",
       "failed": "Impossible de retirer la configuration SLA. Veuillez réessayer.",
       "gone": "La configuration SLA était déjà retirée.",
-      "notKnown": "On ne sait pas si la configuration SLA a été retirée. La liste ci-dessous a été relue."
+      "notKnown": "On ne sait pas si la configuration SLA a été retirée. La liste ci-dessous a été relue.",
+      "covers": "Elle couvre :"
     }
   },
   "snapshotBrowser": {
@@ -1408,7 +1409,8 @@
     "suggestedNotMeasured": "La mémoire, le processeur et le disque sont une simple suggestion, pas les valeurs mesurées de la machine sauvegardée. Vérifiez-les avant de commencer.",
     "suggestedMemoryAndCpu": "La mémoire et le processeur sont une simple suggestion, pas les valeurs mesurées de la machine sauvegardée. Vérifiez-les avant de commencer.",
     "rebuiltDiskSize": "Le nouveau disque prend la taille du disque système de la machine sauvegardée.",
-    "noVmToSize": "Breeze écrit une image de disque et ne crée aucune machine virtuelle : il n’y a donc ni mémoire ni processeur à régler. Si vous restaurez sur un hôte Windows et saisissez un nom de VM à l’étape {{step}}, vous les réglez ici."
+    "noVmToSize": "Breeze écrit une image de disque et ne crée aucune machine virtuelle : il n’y a donc ni mémoire ni processeur à régler.",
+    "sizedWithVm": "Si vous restaurez sur un hôte Windows et saisissez un nom de VM à l’étape {{step}}, vous les réglez ici."
   },
   "vMRestoreWizard": {
     "loadingVmRestoreOptions": "Chargement des options de restauration de la VM...",
@@ -1988,7 +1990,7 @@
     "fileIndexFailed": "L’index des fichiers de cet instantané n’a pas pu être créé. Sans lui, les fichiers conservés dans des sauvegardes antérieures ne peuvent pas être restaurés.",
     "fileIndexNotMade": "Aucun index de fichiers vérifié n’a encore été créé pour cet instantané. Breeze le demande lorsque la machine démarre depuis le support de récupération.",
     "unused": {
-      "validUntil": "Personne n’a encore utilisé le code. Il est valide jusqu’au {{time}} et, d’ici là, aucune nouvelle récupération de cet appareil ne peut commencer. Ensuite, vous pourrez l’annuler ici.",
+      "validUntil": "Personne n’a encore utilisé le code. Il est valide jusqu’au {{time}} et, d’ici là, aucune nouvelle récupération de cet appareil ne peut commencer.",
       "ranOut": "Le code a expiré ({{time}}) et personne ne l’a utilisé. Tant que la récupération n’est pas annulée, aucune autre ne peut commencer pour cet appareil.",
       "cancel": "Annuler la récupération",
       "cancelTitle": "Annuler cette récupération ?",
@@ -1999,12 +2001,16 @@
       "cancelled": "Récupération annulée",
       "cancelledToast": "La récupération de {{name}} a été annulée. Un nouveau code peut maintenant être créé.",
       "cancelFailed": "Impossible d’annuler la récupération. Veuillez réessayer.",
-      "cancelNotKnown": "On ne sait pas si la récupération a été annulée. Rechargez la page pour le voir.",
+      "cancelNotKnown": "On ne sait pas si la récupération a été annulée. Son état ci-dessous l’indiquera dès que Breeze pourra à nouveau la lire.",
       "changed": "Rien n’a été annulé : la récupération a changé entre-temps.",
       "notRead": "Rien n’a été annulé : la récupération n’a pas pu être lue. Veuillez réessayer.",
       "blocked": "Une autre récupération de cet appareil n’est pas terminée ; aucune nouvelle ne peut donc commencer.",
       "blockedBelow": "Une autre récupération de cet appareil n’est pas terminée ; aucune nouvelle ne peut donc commencer. Elle est affichée ci-dessous.",
-      "blockedNotRead": "Une autre récupération de cet appareil n’est pas terminée ; aucune nouvelle ne peut donc commencer. Elle n’a pas pu être lue. Rechargez la page pour la voir."
+      "blockedNotRead": "Une autre récupération de cet appareil n’est pas terminée ; aucune nouvelle ne peut donc commencer. Elle n’a pas pu être lue. Créez le code à nouveau pour la voir.",
+      "cancelAfter": "Ensuite, cette récupération pourra être annulée ici.",
+      "startedByPlan": "Cette récupération fait partie de l’exécution d’un plan de reprise. Elle ne peut être annulée que là.",
+      "startedByHost": "Cette récupération s’exécute sur un hôte de reconstruction. Elle n’a pas besoin de code.",
+      "blockedEnded": "Une autre récupération de cet appareil faisait obstacle et vient de se terminer. Créez le code à nouveau."
     }
   },
   "backupHealth": {

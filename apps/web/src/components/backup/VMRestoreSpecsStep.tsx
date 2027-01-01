@@ -27,6 +27,8 @@ type VMRestoreSpecsStepProps = {
   source: SpecsSource;
   /** Set for the rebuild engine: whether it also creates a VM. */
   rebuild?: 'disk-only' | 'with-vm';
+  /** The rebuild could create a VM: the host runs Windows. */
+  mayCreateVm?: boolean;
   onMemoryChange: (v: number) => void;
   onCpuChange: (v: number) => void;
   onDiskChange: (v: number) => void;
@@ -51,6 +53,7 @@ export default function VMRestoreSpecsStep({
   diskGB,
   source,
   rebuild,
+  mayCreateVm = false,
   onMemoryChange,
   onCpuChange,
   onDiskChange,
@@ -64,7 +67,10 @@ export default function VMRestoreSpecsStep({
       <div className="space-y-2">
         <h3 className="text-base font-semibold text-foreground">{t('vMRestoreSpecsStep.vmSpecifications')}</h3>
         {rebuiltDisk}
-        <p data-testid="vm-specs-no-vm" className="text-sm text-muted-foreground">{t('vMRestoreSpecsStep.noVmToSize', { step: t('vMRestoreConfirmStep.mode') })}</p>
+        <p data-testid="vm-specs-no-vm" className="text-sm text-muted-foreground">
+          {t('vMRestoreSpecsStep.noVmToSize')}
+          {mayCreateVm && <> {t('vMRestoreSpecsStep.sizedWithVm', { step: t('vMRestoreConfirmStep.mode') })}</>}
+        </p>
       </div>
     );
   }

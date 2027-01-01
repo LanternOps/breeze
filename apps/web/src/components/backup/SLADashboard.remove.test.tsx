@@ -34,7 +34,11 @@ beforeEach(() => {
   fetchMock.mockImplementation(async (input, init) => {
     const url = String(input);
     if (init?.method === 'DELETE') return onDelete();
-    if (url === '/backup/sla/configs') return answer({ data: configs, canWrite });
+    if (url === '/backup/sla/configs') {
+      // As in life, the new list comes after the question is gone.
+      await new Promise((resolve) => { setTimeout(resolve, 20); });
+      return answer({ data: configs, canWrite });
+    }
     if (url.startsWith('/backup/sla/events')) return answer({ data: [], pagination: { limit: 25, offset: 0, count: 0, total: 0 } });
     if (url.startsWith('/devices/options')) {
       return answer({
@@ -79,6 +83,14 @@ describe('removing an SLA configuration (V4)', () => {
     expect(['configs', 'dashboard', 'events'].map(reads)).toEqual(before.map((n) => n + 1));
     expect(toastMock).toHaveBeenCalledWith(expect.objectContaining({ type: 'success', message: 'SLA configuration "Gold" was removed.' }));
     expect(screen.getByRole('heading', { name: 'SLA Configurations' })).toHaveFocus();
+  });
+
+  it('does not say that an inactive configuration stops measuring: it measures nothing', async () => {
+    configs = [{ ...gold, isActive: false }];
+    render(<SLADashboard />);
+    const dialog = await openQuestion('Gold');
+    expect(dialog).toHaveTextContent(/It covers:.*Devices:/);
+    expect(dialog).not.toHaveTextContent(/no longer measures/);
   });
 
   it('says that a configuration targets nothing, and does not offer to switch off an inactive one', async () => {

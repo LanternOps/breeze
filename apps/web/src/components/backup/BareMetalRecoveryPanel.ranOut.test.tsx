@@ -125,11 +125,15 @@ describe('a recovery code that nobody used and that ran out (V1)', () => {
     expect(screen.queryByTestId('bare-metal-recovery-ran-out')).toBeNull();
     expect(screen.queryByTestId('bare-metal-recovery-code-open')).toBeNull();
     expect(screen.queryByTestId('bare-metal-recovery-cancel')).toBeNull();
+    const startedBy = screen.queryByTestId('bare-metal-recovery-started-by')?.textContent ?? null;
+    if ('drExecutionId' in over) expect(startedBy).toMatch(/run of a recovery plan/);
+    else if ('executingDeviceId' in over) expect(startedBy).toMatch(/rebuild host/);
+    else expect(startedBy).toBeNull();
   });
 
   it('says until when an unused code is valid, and offers the end once that time has passed', async () => {
     await show(recovery({ codeExpiresAt: LATER }));
-    expect(screen.getByTestId('bare-metal-recovery-code-open')).toHaveTextContent(/valid until .*cancel it here/i);
+    expect(screen.getByTestId('bare-metal-recovery-code-open')).toHaveTextContent(/valid until .*this recovery can be cancelled here/i);
     expect(screen.queryByTestId('bare-metal-recovery-cancel')).toBeNull();
     await act(async () => { await vi.advanceTimersByTimeAsync(11 * 60_000); });
     expect(screen.queryByTestId('bare-metal-recovery-code-open')).toBeNull();
@@ -158,13 +162,13 @@ describe('a recovery code that nobody used and that ran out (V1)', () => {
   });
 
   it.each([
-    ['cannot be read', 'rec-gone'],
-    ['is not named', null],
-  ])('says so when the recovery that blocks a new code %s', async (_name, recoveryId) => {
+    ['cannot be read', 'rec-gone', /has not ended.*could not be read.*again/],
+    ['ended before it could be named', null, /has just ended.*again/],
+  ])('says so when the recovery that blocks a new code %s', async (_name, recoveryId, words) => {
     onCreate = () => answer({ error: 'recovery_in_progress', recoveryId, status: null }, 409);
     await show();
     await create();
-    expect(screen.getByTestId('bare-metal-recovery-create-error')).toHaveTextContent(/has not ended.*could not be read/);
+    expect(screen.getByTestId('bare-metal-recovery-create-error')).toHaveTextContent(words);
     expect(screen.queryByTestId('bare-metal-recovery-subject')).toBeNull();
   });
 
@@ -248,6 +252,12 @@ describe('a recovery code that nobody used and that ran out (V1)', () => {
     await show(recovery());
     expect(screen.queryByTestId('bare-metal-recovery-cancel')).toBeNull();
     expect(within(screen.getByTestId('bare-metal-recovery-ran-out')).getByText(/role does not allow/)).toBeTruthy();
+  });
+
+  it('promises no cancel of a valid code to a person who may not write backups', async () => {
+    useAuthStore.setState({ user: { id: 'u', permissions: [{ resource: 'backup', action: 'read' }] } as never });
+    await show(recovery({ codeExpiresAt: LATER }));
+    expect(screen.getByTestId('bare-metal-recovery-code-open')).not.toHaveTextContent(/cancel/);
   });
 
   it('ends the recovery of a code that is still on screen, and takes the code away with it', async () => {

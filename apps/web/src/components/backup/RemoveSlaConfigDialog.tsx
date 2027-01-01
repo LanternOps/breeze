@@ -18,7 +18,7 @@ export function RemoveSlaConfigDialog({ config, targets, onClose, onEnded }: {
   targets: string[];
   onClose: () => void;
   /** The server answered or may have acted: what the page shows is old. */
-  onEnded: () => void;
+  onEnded: (removed: boolean) => void;
 }) {
   const { t } = useTranslation('backup');
   const [removing, setRemoving] = useState(false);
@@ -26,6 +26,7 @@ export function RemoveSlaConfigDialog({ config, targets, onClose, onEnded }: {
   const remove = async () => {
     const stays = startedInOrg();
     setRemoving(true);
+    let removed = false;
     try {
       await runAction(saidOnlyWhile(stays, {
         request: () => fetchWithAuth(`/backup/sla/configs/${config.id}`, { method: 'DELETE' }),
@@ -37,12 +38,13 @@ export function RemoveSlaConfigDialog({ config, targets, onClose, onEnded }: {
         ),
         suppressErrorToast: (status) => status === 0 || status >= 500,
       }));
+      removed = true;
     } catch (err) {
       if (!mayHaveHappened(err)) handleActionError(err, t('sLADashboard.removal.failed'));
       else if (stays()) showToast({ type: 'error', message: t('sLADashboard.removal.notKnown') });
     }
     onClose();
-    onEnded();
+    onEnded(removed);
   };
 
   return (
@@ -56,7 +58,7 @@ export function RemoveSlaConfigDialog({ config, targets, onClose, onEnded }: {
         <div className="space-y-2">
           {targets.length > 0 ? (
             <>
-              <p>{t('sLADashboard.removal.loses')}</p>
+              <p>{config.isActive ? t('sLADashboard.removal.loses') : t('sLADashboard.removal.covers')}</p>
               <div className="text-foreground">{targets.map((line) => <p key={line}>{line}</p>)}</div>
             </>
           ) : <p>{t('sLADashboard.removal.noTargets')}</p>}

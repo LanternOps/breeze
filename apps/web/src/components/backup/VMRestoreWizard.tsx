@@ -935,6 +935,7 @@ export default function VMRestoreWizard({ orgId }: { orgId: string }) {
               diskGB={diskGB}
               source={specsSource}
               rebuild={mode === 'rebuild' ? (hypervRequested ? 'with-vm' : 'disk-only') : undefined}
+              mayCreateVm={rebuildHostOs === 'windows'}
               onMemoryChange={setMemoryMB}
               onCpuChange={setCpuCount}
               onDiskChange={setDiskGB}

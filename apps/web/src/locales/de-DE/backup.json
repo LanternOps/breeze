@@ -1288,7 +1288,8 @@
       "done": "Die SLA-Konfiguration „{{name}}“ wurde entfernt.",
       "failed": "Die SLA-Konfiguration konnte nicht entfernt werden. Versuchen Sie es erneut.",
       "gone": "Die SLA-Konfiguration war bereits entfernt.",
-      "notKnown": "Es ist nicht bekannt, ob die SLA-Konfiguration entfernt wurde. Die Liste unten wurde neu gelesen."
+      "notKnown": "Es ist nicht bekannt, ob die SLA-Konfiguration entfernt wurde. Die Liste unten wurde neu gelesen.",
+      "covers": "Sie umfasst:"
     }
   },
   "snapshotBrowser": {
@@ -1408,7 +1409,8 @@
     "suggestedNotMeasured": "Arbeitsspeicher, CPU und Datenträger sind nur ein Vorschlag, nicht die gemessenen Werte des gesicherten Computers. Prüfen Sie sie vor dem Start.",
     "suggestedMemoryAndCpu": "Arbeitsspeicher und CPU sind nur ein Vorschlag, nicht die gemessenen Werte des gesicherten Computers. Prüfen Sie sie vor dem Start.",
     "rebuiltDiskSize": "Der neue Datenträger erhält die Größe des Systemdatenträgers des gesicherten Computers.",
-    "noVmToSize": "Breeze schreibt ein Datenträgerabbild und erstellt keine virtuelle Maschine. Arbeitsspeicher und CPU sind deshalb nicht einzustellen. Wenn Sie auf einem Windows-Host wiederherstellen und im Schritt {{step}} einen VM-Namen eingeben, stellen Sie sie hier ein."
+    "noVmToSize": "Breeze schreibt ein Datenträgerabbild und erstellt keine virtuelle Maschine. Arbeitsspeicher und CPU sind deshalb nicht einzustellen.",
+    "sizedWithVm": "Wenn Sie auf einem Windows-Host wiederherstellen und im Schritt {{step}} einen VM-Namen eingeben, stellen Sie sie hier ein."
   },
   "vMRestoreWizard": {
     "loadingVmRestoreOptions": "VM-Wiederherstellungsoptionen werden geladen...",
@@ -1988,7 +1990,7 @@
     "fileIndexFailed": "Der Dateiindex für diesen Snapshot konnte nicht erstellt werden. Dateien, die in früheren Sicherungen liegen, können ohne ihn nicht wiederhergestellt werden.",
     "fileIndexNotMade": "Für diesen Snapshot wurde noch kein geprüfter Dateiindex erstellt. Breeze fordert ihn an, wenn der Computer vom Wiederherstellungsmedium startet.",
     "unused": {
-      "validUntil": "Noch niemand hat den Code verwendet. Er ist gültig bis {{time}}; so lange kann keine neue Wiederherstellung dieses Geräts beginnen. Danach können Sie sie hier abbrechen.",
+      "validUntil": "Noch niemand hat den Code verwendet. Er ist gültig bis {{time}}; so lange kann keine neue Wiederherstellung dieses Geräts beginnen.",
       "ranOut": "Der Code ist abgelaufen ({{time}}), und niemand hat ihn verwendet. Bis die Wiederherstellung abgebrochen ist, kann keine neue für dieses Gerät beginnen.",
       "cancel": "Wiederherstellung abbrechen",
       "cancelTitle": "Diese Wiederherstellung abbrechen?",
@@ -1999,12 +2001,16 @@
       "cancelled": "Wiederherstellung abgebrochen",
       "cancelledToast": "Die Wiederherstellung von {{name}} wurde abgebrochen. Jetzt kann ein neuer Code erstellt werden.",
       "cancelFailed": "Die Wiederherstellung konnte nicht abgebrochen werden. Versuchen Sie es erneut.",
-      "cancelNotKnown": "Es ist nicht bekannt, ob die Wiederherstellung abgebrochen wurde. Laden Sie die Seite neu, um es zu sehen.",
+      "cancelNotKnown": "Es ist nicht bekannt, ob die Wiederherstellung abgebrochen wurde. Ihr Status unten zeigt es, sobald Breeze sie wieder lesen kann.",
       "changed": "Es wurde nichts abgebrochen: Die Wiederherstellung hat sich inzwischen geändert.",
       "notRead": "Es wurde nichts abgebrochen: Die Wiederherstellung konnte nicht gelesen werden. Versuchen Sie es erneut.",
       "blocked": "Eine andere Wiederherstellung dieses Geräts ist nicht beendet, deshalb kann keine neue beginnen.",
       "blockedBelow": "Eine andere Wiederherstellung dieses Geräts ist nicht beendet, deshalb kann keine neue beginnen. Sie wird unten angezeigt.",
-      "blockedNotRead": "Eine andere Wiederherstellung dieses Geräts ist nicht beendet, deshalb kann keine neue beginnen. Sie konnte nicht gelesen werden. Laden Sie die Seite neu, um sie zu sehen."
+      "blockedNotRead": "Eine andere Wiederherstellung dieses Geräts ist nicht beendet, deshalb kann keine neue beginnen. Sie konnte nicht gelesen werden. Erstellen Sie den Code erneut, um sie zu sehen.",
+      "cancelAfter": "Danach lässt sich diese Wiederherstellung hier abbrechen.",
+      "startedByPlan": "Diese Wiederherstellung gehört zum Lauf eines Wiederherstellungsplans. Nur dort lässt sie sich abbrechen.",
+      "startedByHost": "Diese Wiederherstellung läuft auf einem Rebuild-Host. Sie braucht keinen Code.",
+      "blockedEnded": "Eine andere Wiederherstellung dieses Geräts stand im Weg und ist gerade zu Ende gegangen. Erstellen Sie den Code erneut."
     }
   },
   "backupHealth": {

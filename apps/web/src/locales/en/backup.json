@@ -1288,7 +1288,8 @@
       "done": "SLA configuration \"{{name}}\" was removed.",
       "failed": "Could not remove the SLA configuration. Please try again.",
       "gone": "The SLA configuration was already removed.",
-      "notKnown": "It is not known whether the SLA configuration was removed. The list below was read again."
+      "notKnown": "It is not known whether the SLA configuration was removed. The list below was read again.",
+      "covers": "It covers:"
     }
   },
   "snapshotBrowser": {
@@ -1408,7 +1409,8 @@
     "suggestedNotMeasured": "Memory, CPU and disk are only a suggestion, not the measured values of the backed-up machine. Check them before you start.",
     "suggestedMemoryAndCpu": "Memory and CPU are only a suggestion, not the measured values of the backed-up machine. Check them before you start.",
     "rebuiltDiskSize": "The new disk gets the size of the system disk of the backed-up machine.",
-    "noVmToSize": "Breeze writes a disk image and creates no virtual machine, so there is no memory or CPU to set. When you restore on a Windows host and enter a VM name in the {{step}} step, you set them here."
+    "noVmToSize": "Breeze writes a disk image and creates no virtual machine, so there is no memory or CPU to set.",
+    "sizedWithVm": "When you restore on a Windows host and enter a VM name in the {{step}} step, you set them here."
   },
   "vMRestoreWizard": {
     "loadingVmRestoreOptions": "Loading VM restore options...",
@@ -1988,7 +1990,7 @@
     "fileIndexFailed": "The file index for this snapshot could not be made. Files kept in earlier backups cannot be restored without it.",
     "fileIndexNotMade": "No verified file index has been made for this snapshot yet. Breeze asks for it when the machine starts from the recovery media.",
     "unused": {
-      "validUntil": "Nobody has used the code yet. It is valid until {{time}}, and while it is, no new recovery of this device can start. After that you can cancel it here.",
+      "validUntil": "Nobody has used the code yet. It is valid until {{time}}, and while it is, no new recovery of this device can start.",
       "ranOut": "The code ran out on {{time}} and nobody used it. Until the recovery is cancelled, no new recovery of this device can start.",
       "cancel": "Cancel recovery",
       "cancelTitle": "Cancel this recovery?",
@@ -1999,12 +2001,16 @@
       "cancelled": "Recovery cancelled",
       "cancelledToast": "The recovery of {{name}} was cancelled. A new code can be created now.",
       "cancelFailed": "Could not cancel the recovery. Please try again.",
-      "cancelNotKnown": "It is not known whether the recovery was cancelled. Reload the page to see it.",
+      "cancelNotKnown": "It is not known whether the recovery was cancelled. Its status below shows it as soon as Breeze can read it again.",
       "changed": "Nothing was cancelled: the recovery has changed meanwhile.",
       "notRead": "Nothing was cancelled: the recovery could not be read. Please try again.",
       "blocked": "Another recovery of this device has not ended, so no new one can start.",
       "blockedBelow": "Another recovery of this device has not ended, so no new one can start. It is shown below.",
-      "blockedNotRead": "Another recovery of this device has not ended, so no new one can start. It could not be read. Reload the page to see it."
+      "blockedNotRead": "Another recovery of this device has not ended, so no new one can start. It could not be read. Create the code again to see it.",
+      "cancelAfter": "After that, this recovery can be cancelled here.",
+      "startedByPlan": "This recovery belongs to the run of a recovery plan. It can be cancelled only there.",
+      "startedByHost": "This recovery runs on a rebuild host. It needs no code.",
+      "blockedEnded": "Another recovery of this device was in the way and has just ended. Create the code again."
     }
   },
   "backupHealth": {

@@ -144,9 +144,11 @@ export default function SLADashboard() {
   }, [closeForm, fetchData, reloadEvents]);
 
   const configsHeadingRef = useRef<HTMLHeadingElement>(null);
-  const handleRemoved = useCallback(() => {
-    // The row that was pressed may be gone.
-    configsHeadingRef.current?.focus();
+  const [removals, setRemovals] = useState(0);
+  // After the question gave the focus back to the row, which is about to go.
+  useEffect(() => { if (removals > 0) configsHeadingRef.current?.focus(); }, [removals]);
+  const handleRemoved = useCallback((removed: boolean) => {
+    if (removed) setRemovals((count) => count + 1);
     reloadEvents();
     fetchData();
   }, [fetchData, reloadEvents]);

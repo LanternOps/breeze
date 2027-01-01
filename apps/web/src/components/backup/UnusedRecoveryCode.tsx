@@ -15,9 +15,14 @@ export interface RecoveryCodeFacts {
   status: string;
   codeExpiresAt: string;
   failureReason: string | null;
-  /** Somebody typed the code, or the recovery runs on a rebuild host or in a recovery plan, which need none. */
-  codeNeeded: boolean;
+  /** The code was made on this page's panel and nobody typed it yet. */
+  codeOpen: boolean;
+  /** A run of a recovery plan, or a rebuild on a host, started the recovery: it is ended there. */
+  startedBy: 'plan' | 'host' | null;
 }
+
+/** Mirrors BARE_METAL_RECOVERY_TERMINAL on the API. */
+export const TERMINAL_STATUSES: ReadonlySet<string> = new Set(['checked_in', 'completed', 'failed', 'refused']);
 
 /**
  * Whether the recovery still waits for its code. The server keeps such a one
@@ -26,7 +31,7 @@ export interface RecoveryCodeFacts {
  */
 export function unusedCode(recovery: RecoveryCodeFacts): 'valid' | 'ran-out' | null {
   const expires = Date.parse(recovery.codeExpiresAt);
-  if (recovery.status !== 'created' || !recovery.codeNeeded || Number.isNaN(expires)) return null;
+  if (recovery.status !== 'created' || !recovery.codeOpen || Number.isNaN(expires)) return null;
   return expires <= Date.now() ? 'ran-out' : 'valid';
 }
 
@@ -52,13 +57,21 @@ export function UnusedRecoveryCode<R extends RecoveryCodeFacts>({ recovery, devi
   const [asking, setAsking] = useState(false);
   const [ending, setEnding] = useState(false);
   const state = unusedCode(recovery);
-  if (state === null) return null;
+  if (state === null) {
+    if (!recovery.startedBy || TERMINAL_STATUSES.has(recovery.status)) return null;
+    return (
+      <p className="text-sm text-muted-foreground" data-testid="bare-metal-recovery-started-by">
+        {recovery.startedBy === 'plan' ? t('bareMetalRecovery.unused.startedByPlan') : t('bareMetalRecovery.unused.startedByHost')}
+      </p>
+    );
+  }
   const time = formatDateTime(recovery.codeExpiresAt);
 
   if (state === 'valid') {
     return (
       <p className="text-sm text-muted-foreground" data-testid="bare-metal-recovery-code-open">
         {t('bareMetalRecovery.unused.validUntil', { time })}
+        {mayEnd && <> {t('bareMetalRecovery.unused.cancelAfter')}</>}
       </p>
     );
   }

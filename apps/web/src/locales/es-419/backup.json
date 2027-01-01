@@ -1288,7 +1288,8 @@
       "done": "Se eliminó la configuración de SLA «{{name}}».",
       "failed": "No se pudo eliminar la configuración de SLA. Inténtelo de nuevo.",
       "gone": "La configuración de SLA ya se había eliminado.",
-      "notKnown": "No se sabe si la configuración de SLA se eliminó. La lista de abajo se volvió a leer."
+      "notKnown": "No se sabe si la configuración de SLA se eliminó. La lista de abajo se volvió a leer.",
+      "covers": "Abarca:"
     }
   },
   "snapshotBrowser": {
@@ -1408,7 +1409,8 @@
     "suggestedNotMeasured": "La memoria, la CPU y el disco son solo una sugerencia, no los valores medidos del equipo respaldado. Compruébelos antes de empezar.",
     "suggestedMemoryAndCpu": "La memoria y la CPU son solo una sugerencia, no los valores medidos del equipo respaldado. Compruébelos antes de empezar.",
     "rebuiltDiskSize": "El disco nuevo tendrá el tamaño del disco del sistema del equipo respaldado.",
-    "noVmToSize": "Breeze escribe una imagen de disco y no crea ninguna máquina virtual, así que no hay memoria ni CPU que configurar. Si restaura en un host Windows e introduce un nombre de VM en el paso {{step}}, se configuran aquí."
+    "noVmToSize": "Breeze escribe una imagen de disco y no crea ninguna máquina virtual, así que no hay memoria ni CPU que configurar.",
+    "sizedWithVm": "Si restaura en un host Windows e introduce un nombre de VM en el paso {{step}}, se configuran aquí."
   },
   "vMRestoreWizard": {
     "loadingVmRestoreOptions": "Cargando opciones de restauración de VM...",
@@ -1988,7 +1990,7 @@
     "fileIndexFailed": "No se pudo crear el índice de archivos de esta instantánea. Sin él no se pueden restaurar los archivos guardados en copias anteriores.",
     "fileIndexNotMade": "Todavía no se ha creado un índice de archivos verificado para esta instantánea. Breeze lo solicita cuando el equipo arranca desde el medio de recuperación.",
     "unused": {
-      "validUntil": "Nadie ha usado el código todavía. Es válido hasta {{time}} y, mientras lo sea, no puede empezar otra recuperación de este dispositivo. Después podrá cancelarla aquí.",
+      "validUntil": "Nadie ha usado el código todavía. Es válido hasta {{time}} y, mientras lo sea, no puede empezar otra recuperación de este dispositivo.",
       "ranOut": "El código caducó ({{time}}) y nadie lo usó. Hasta que se cancele la recuperación, no puede empezar otra de este dispositivo.",
       "cancel": "Cancelar recuperación",
       "cancelTitle": "¿Cancelar esta recuperación?",
@@ -1999,12 +2001,16 @@
       "cancelled": "Recuperación cancelada",
       "cancelledToast": "La recuperación de {{name}} se canceló. Ya se puede crear un código nuevo.",
       "cancelFailed": "No se pudo cancelar la recuperación. Inténtelo de nuevo.",
-      "cancelNotKnown": "No se sabe si la recuperación se canceló. Vuelva a cargar la página para verlo.",
+      "cancelNotKnown": "No se sabe si la recuperación se canceló. Su estado, más abajo, lo mostrará en cuanto Breeze pueda volver a leerla.",
       "changed": "No se canceló nada: la recuperación cambió mientras tanto.",
       "notRead": "No se canceló nada: no se pudo leer la recuperación. Inténtelo de nuevo.",
       "blocked": "Otra recuperación de este dispositivo no ha terminado, por lo que no puede empezar una nueva.",
       "blockedBelow": "Otra recuperación de este dispositivo no ha terminado, por lo que no puede empezar una nueva. Se muestra más abajo.",
-      "blockedNotRead": "Otra recuperación de este dispositivo no ha terminado, por lo que no puede empezar una nueva. No se pudo leer. Vuelva a cargar la página para verla."
+      "blockedNotRead": "Otra recuperación de este dispositivo no ha terminado, por lo que no puede empezar una nueva. No se pudo leer. Cree el código de nuevo para verla.",
+      "cancelAfter": "Después, esta recuperación se podrá cancelar aquí.",
+      "startedByPlan": "Esta recuperación pertenece a la ejecución de un plan de recuperación. Solo se puede cancelar allí.",
+      "startedByHost": "Esta recuperación se ejecuta en un host de reconstrucción. No necesita código.",
+      "blockedEnded": "Otra recuperación de este dispositivo lo impedía y acaba de terminar. Cree el código de nuevo."
     }
   },
   "backupHealth": {

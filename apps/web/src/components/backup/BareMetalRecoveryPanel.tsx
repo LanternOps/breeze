@@ -24,7 +24,7 @@ import { formatDateTime, formatTime } from '@/lib/dateTimeFormat';
 import HashLink from '../shared/HashLink';
 import { buildSnapshotHash } from './snapshotAddress';
 import { EntityLink } from '../shared/EntityLink';
-import { UnusedRecoveryCode, wasCancelled } from './UnusedRecoveryCode';
+import { TERMINAL_STATUSES, UnusedRecoveryCode, wasCancelled, type RecoveryCodeFacts } from './UnusedRecoveryCode';
 
 type RecoveryIdentity = 'original' | 'new';
 
@@ -39,8 +39,6 @@ type RecoveryStatus =
   | 'completed'
   | 'failed'
   | 'refused';
-
-const TERMINAL_STATUSES: ReadonlySet<RecoveryStatus> = new Set(['checked_in', 'completed', 'failed', 'refused']);
 
 const TIMELINE_STATUSES: RecoveryStatus[] = [
   'created', 'media_booted', 'planned', 'restoring', 'validated', 'rebooted', 'checked_in',
@@ -63,7 +61,8 @@ interface RecoverySummary {
   status: RecoveryStatus;
   overdue: boolean;
   codeExpiresAt: string;
-  codeNeeded: boolean;
+  codeOpen: boolean;
+  startedBy: RecoveryCodeFacts['startedBy'];
   failureReason: string | null;
   fileIndexStatus: 'none' | 'agent' | 'hydrating' | 'complete' | 'failed' | null;
 }
@@ -119,7 +118,8 @@ function parseRecoverySummary(payload: unknown): RecoverySummary | null {
     status: (typeof payload.status === 'string' ? payload.status : 'created') as RecoveryStatus,
     overdue: payload.overdue === true,
     codeExpiresAt: toText(payload.codeExpiresAt) ?? '',
-    codeNeeded: !['codeUsedAt', 'recoveryTokenId', 'executingDeviceId', 'drExecutionId'].some((key) => payload[key]),
+    codeOpen: !['codeUsedAt', 'recoveryTokenId', 'executingDeviceId', 'drExecutionId'].some((key) => payload[key]),
+    startedBy: payload.drExecutionId ? 'plan' : payload.executingDeviceId ? 'host' : null,
     failureReason: toText(payload.failureReason),
     fileIndexStatus:
       typeof payload.fileIndexStatus === 'string'
@@ -304,7 +304,12 @@ export default function BareMetalRecoveryPanel({ orgId }: BareMetalRecoveryPanel
         if (isRecord(body) && body.error === 'recovery_in_progress') {
           // The one that blocks takes the place of the last one below: it says what it waits for.
           const follow = ++followed.current;
-          const blocking = typeof body.recoveryId === 'string' ? await readRecovery(body.recoveryId) : null;
+          // Without an id the one in the way ended before the server could name it.
+          if (typeof body.recoveryId !== 'string') {
+            setCreateError(t('bareMetalRecovery.unused.blockedEnded'));
+            return false;
+          }
+          const blocking = await readRecovery(body.recoveryId);
           if (follow !== followed.current) return false;
           if (blocking) setActive(blocking);
           setCreateError(blocking ? t('bareMetalRecovery.unused.blockedBelow') : t('bareMetalRecovery.unused.blockedNotRead'));
