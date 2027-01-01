@@ -1090,3 +1090,19 @@ describe('PatchTab', () => {
     });
   });
 });
+
+// What patchSchedulerWorker.ts does, for every policy: site, organization, partner, UTC.
+describe('PatchTab — the clock of the installation schedule', () => {
+  it.each([['one organization', 'org-1'], ['all organizations', null]])(
+    "names the time zone of each device's site in a policy of %s",
+    async (_name, orgId) => {
+      fetchMock.mockResolvedValue({ ok: true, status: 200, json: async () => ({ data: [] }) } as unknown as Response);
+      render(<PatchTab {...baseProps} orgId={orgId} />);
+      await screen.findByText('Approval Ring');
+      expect(screen.getByTestId('patch-schedule-clock')).toHaveTextContent(
+        "The time is in the time zone of each device's site. If a site has no valid time zone, that of its organization counts, then the partner's, then UTC.",
+      );
+      expect(screen.getByTestId('patch-schedule-time')).toHaveAccessibleDescription(/time zone of each device's site/);
+    },
+  );
+});

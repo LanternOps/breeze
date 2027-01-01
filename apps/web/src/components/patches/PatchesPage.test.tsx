@@ -190,7 +190,7 @@ describe('PatchesPage', () => {
     });
 
     await screen.findByText('Failed to approve 1 patch');
-    expect(await desktop().findAllByRole('button', { name: 'Deploy' })).toHaveLength(1);
+    expect(await desktop().findAllByRole('button', { name: 'Choose devices to patch' })).toHaveLength(1);
     expect(desktop().getAllByRole('button', { name: 'Review' })).toHaveLength(1);
   });
 
@@ -489,7 +489,7 @@ describe('PatchesPage', () => {
     expect(fetchMock).not.toHaveBeenCalledWith('/patches/bulk-approve', expect.anything());
   });
 
-  it('Deploy on an approved patch routes to the Compliance tab with feedback (no dead click)', async () => {
+  it('Choose devices to patch on an approved patch routes to the Compliance tab with feedback (no dead click)', async () => {
     orgState.currentOrgId = 'org-1';
     window.history.replaceState({}, '', '/#patches');
     fetchMock.mockImplementation(async (input) => {
@@ -520,7 +520,7 @@ describe('PatchesPage', () => {
 
     render(<PatchesPage />);
 
-    const deploy = (await screen.findAllByRole('button', { name: 'Deploy' }))[0];
+    const deploy = (await screen.findAllByRole('button', { name: 'Choose devices to patch' }))[0];
     fireEvent.click(deploy);
 
     // Feedback toast fires and the Compliance tab content renders.
