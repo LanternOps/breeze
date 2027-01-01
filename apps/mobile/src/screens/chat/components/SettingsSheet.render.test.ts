@@ -5,6 +5,7 @@ import type { ReactElement } from 'react';
 // real components. Effects do not run unless a test asks for them.
 const h = vi.hoisted(() => ({
   runEffects: false,
+  ref: null as { current: unknown } | null,
   connected: true,
   state: {} as Record<string, any>,
   dispatched: [] as unknown[],
@@ -15,7 +16,7 @@ vi.mock('react', async (original) => ({
   useCallback: (fn: unknown) => fn,
   useMemo: (fn: () => unknown) => fn(),
   useEffect: (fn: () => void) => { if (h.runEffects) fn(); },
-  useRef: (current: unknown) => ({ current }),
+  useRef: (current: unknown) => h.ref ?? { current },
   useState: (initial: unknown) => [typeof initial === 'function' ? (initial as () => unknown)() : initial, vi.fn()],
 }));
 vi.mock('react-native', () => ({
@@ -62,6 +63,7 @@ import prefs from '../../../store/notificationPrefsSlice';
 import wisp from '../../../store/wispPrefsSlice';
 import { Toast } from '../../../components/Toast';
 import { ChangePasswordSheet } from './ChangePasswordSheet';
+import { SettingsList } from './SettingsReadStates';
 import { SettingsSheet } from './SettingsSheet';
 
 type Props = Record<string, any>;
@@ -89,6 +91,7 @@ const device = {
 };
 const init = { type: '@@init' };
 beforeEach(() => {
+  h.ref = null;
   h.runEffects = false;
   h.connected = true;
   h.dispatched = [];
@@ -153,11 +156,10 @@ describe('Settings: switches', () => {
   it('ticket settings that could not be read show no value, are off limits and say why', () => {
     h.state.notificationPrefs = { ...prefs(undefined, init), status: 'error' };
     const { nodes, text } = sheet();
-    const [assigned, replies] = switches();
-    for (const s of [assigned, replies]) {
-      expect(s).toMatchObject({ disabled: true, value: false, accessibilityValue: { text: 'Not loaded' } });
-      expect(s.accessibilityHint).toBe('Could not load this setting, so it cannot be changed.');
-    }
+    // No switch at all: one in the Off position would claim a value.
+    expect(switches().map((s) => s.accessibilityLabel)).toEqual(['In-app nudges', 'Push nudges']);
+    expect(text.match(/Not loaded/g)).toHaveLength(2);
+    expect(text.match(/Could not load this setting, so it cannot be changed\./g)).toHaveLength(3);
     const sla = ofType(nodes, 'Pressable').filter((n) => /^SLA breaches/.test(n.props.accessibilityLabel ?? ''));
     expect(sla).toHaveLength(3);
     expect(sla.every((n) => n.props.disabled && !n.props.accessibilityState.selected)).toBe(true);
@@ -169,19 +171,18 @@ describe('Settings: switches', () => {
 
   it('ticket settings that are being read say so', () => {
     h.state.notificationPrefs = { ...prefs(undefined, init), status: 'loading' };
-    expect(switches()[0]).toMatchObject({ disabled: true, accessibilityHint: 'Loading…' });
+    expect(switches()).toHaveLength(2);
+    expect(sheet().text.match(/^Loading…$/gm)).toHaveLength(3);
   });
 
   it('a refresh of Wisp settings that failed puts them off limits too', () => {
     h.state.wispPrefs = { ...h.state.wispPrefs, status: 'error' };
-    expect(switches()[2]).toMatchObject({
-      accessibilityLabel: 'In-app nudges', disabled: true, accessibilityValue: { text: 'Not loaded' },
-    });
+    expect(switches().map((s) => s.accessibilityLabel)).toEqual(['Assigned to me', 'A person replies']);
     expect(sheet().text).toContain('Could not load Wisp settings.');
   });
 
   it('values that were read stay as they were', () => {
-    expect(switches()[0]).toMatchObject({ disabled: false, value: true, accessibilityValue: undefined });
+    expect(switches()[0]).toMatchObject({ disabled: false, value: true });
     h.connected = false;
     expect(switches()[0]).toMatchObject({ disabled: true, value: true });
   });
@@ -205,14 +206,44 @@ describe('spoken names', () => {
     const { nodes } = draw(ChangePasswordSheet({ visible: true, onCancel: vi.fn(), onSuccess: vi.fn() }));
     const around = ofType(nodes, 'Pressable').filter((n) => ofType(draw(n.props.children).nodes, 'TextInput').length);
     expect(around).toHaveLength(2);
-    expect(around.every((n) => n.props.accessible === false)).toBe(true);
+    expect(around.every((n) => n.props.accessible === false && n.props.focusable === false)).toBe(true);
   });
 
-  it('a message is announced once when it appears', () => {
+  it('a message is announced once per showing, also when its outlet changes', () => {
     vi.useFakeTimers();
     h.runEffects = true;
-    Toast({ text: 'Could not revoke device.', kind: 'error', onHidden: vi.fn() });
-    vi.useRealTimers();
+    const show = (text: string) => Toast({ text, kind: 'error', onHidden: vi.fn() });
+    show('Could not revoke device.');
+    vi.advanceTimersByTime(50);
+    show('Could not revoke device.');
     expect(h.announce.mock.calls).toEqual([['Could not revoke device.', { queue: true }]]);
+    show('Device revoked.');
+    vi.advanceTimersByTime(3000);
+    show('Device revoked.');
+    expect(h.announce).toHaveBeenCalledTimes(3);
+    vi.useRealTimers();
+  });
+
+  it('a "Try again" says once how it ended; opening Settings says nothing', () => {
+    h.runEffects = true;
+    h.ref = { current: false };
+    const list = (loading: boolean, error: string | null) =>
+      draw(SettingsList({
+        name: 'paired devices', loaded: false, loading, error, count: 0, emptyText: 'none',
+        onRetry: vi.fn(), theme: {} as never, children: null,
+      })).nodes;
+    const press = () => ofType(list(false, 'x'), 'Pressable')[0].props.onPress();
+    list(false, 'x');
+    expect(h.announce).not.toHaveBeenCalled();
+    press();
+    list(true, null);
+    expect(h.announce).not.toHaveBeenCalled();
+    list(false, 'x');
+    list(false, 'x');
+    expect(h.announce.mock.calls.map((c) => c[0])).toEqual(['Could not load paired devices.']);
+    press();
+    list(true, null);
+    list(false, null);
+    expect(h.announce.mock.calls.map((c) => c[0])).toEqual(['Could not load paired devices.', 'Loaded paired devices.']);
   });
 });

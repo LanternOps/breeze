@@ -194,16 +194,19 @@ export function ChangePasswordSheet({ visible, onCancel, onSuccess }: Props) {
         behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
         style={{ flex: 1 }}
       >
-        {/* Both wrappers only catch taps. Left accessible (the default of a
-            Pressable), VoiceOver would read the whole sheet as one button and
-            never reach the fields; Cancel is the spoken way out. */}
+        {/* Both wrappers only catch taps. Left accessible and focusable (the
+            defaults of a Pressable), VoiceOver would read the whole sheet as
+            one button and never reach the fields, and TalkBack could stop on
+            them; Cancel is the spoken way out. */}
         <Pressable
           accessible={false}
+          focusable={false}
           style={{ flex: 1, backgroundColor: 'rgba(0,0,0,0.55)', justifyContent: 'flex-end' }}
           onPress={handleCancel}
         >
           <Pressable
             accessible={false}
+            focusable={false}
             onPress={(e) => e.stopPropagation()}
             style={{
               backgroundColor: theme.bg1,

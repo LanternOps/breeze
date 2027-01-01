@@ -45,6 +45,19 @@ export function prefsControlState({
   return { disabled: !connected || saving, reason: connected ? null : 'offline' };
 }
 
+/**
+ * Whether the Wisp values count as read. Their slice keeps the old values after
+ * a failed read, and a retry goes through `loading`: they stay off limits until
+ * a read succeeds.
+ */
+export function wispPrefsUnread(
+  previous: boolean,
+  status: 'idle' | 'loading' | 'ready' | 'error',
+): boolean {
+  if (status === 'error') return true;
+  return status === 'ready' ? false : previous;
+}
+
 export type ReadPhase = 'reading' | 'failed' | 'read';
 
 /** What a screen reader hears once a "Try again" has an outcome. */

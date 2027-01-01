@@ -4,7 +4,8 @@ import { palette, radii, spacing, type, type useApprovalTheme } from '../../../t
 
 /**
  * `value: null` means the value is not known (being read, or could not be):
- * no position is claimed, and `description` says why the row is off limits.
+ * an Off switch would be a claim, so none is drawn, and `description` says why
+ * the row is off limits.
  */
 export function ToggleRow({
   label,
@@ -23,6 +24,8 @@ export function ToggleRow({
 }) {
   return (
     <View
+      // Without a switch the row is only text: read it as one.
+      accessible={value === null}
       style={{
         paddingHorizontal: spacing[6],
         paddingVertical: spacing[3],
@@ -39,16 +42,19 @@ export function ToggleRow({
           </Text>
         ) : null}
       </View>
-      <Switch
-        value={value === true}
-        onValueChange={onChange}
-        disabled={disabled || value === null}
-        accessibilityLabel={label}
-        accessibilityHint={description}
-        accessibilityValue={value === null ? { text: 'Not loaded' } : undefined}
-        trackColor={{ false: theme.bg3, true: palette.brand.deep }}
-        thumbColor={value ? palette.brand.base : theme.textMd}
-      />
+      {value === null ? (
+        <Text style={[type.meta, { color: theme.textMd }]}>Not loaded</Text>
+      ) : (
+        <Switch
+          value={value}
+          onValueChange={onChange}
+          disabled={disabled}
+          accessibilityLabel={label}
+          accessibilityHint={description}
+          trackColor={{ false: theme.bg3, true: palette.brand.deep }}
+          thumbColor={value ? palette.brand.base : theme.textMd}
+        />
+      )}
     </View>
   );
 }

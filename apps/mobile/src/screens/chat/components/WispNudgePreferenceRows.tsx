@@ -1,5 +1,3 @@
-import { useEffect, useState } from 'react';
-
 import { type useApprovalTheme } from '../../../theme';
 import {
   loadWispNudgePrefs,
@@ -36,24 +34,19 @@ import {
 export function WispNudgePreferenceRows({
   theme,
   pushRegistered,
+  known,
 }: {
   theme: ReturnType<typeof useApprovalTheme>;
   pushRegistered: boolean;
+  /** The values were read and no later read has failed; kept by SettingsSheet, which outlives these rows. */
+  known: boolean;
 }) {
   const dispatch = useAppDispatch();
   const connected = useNetworkConnected();
   const prefs = useAppSelector(selectWispNudgePrefs);
   const saving = useAppSelector(selectWispNudgePrefsSaving);
   const status = useAppSelector((s) => s.wispPrefs.status);
-  // A retry goes through `loading`; the old values stay off limits until it
-  // has succeeded.
-  const [unread, setUnread] = useState(status === 'error');
-  useEffect(() => {
-    if (status === 'error') setUnread(true);
-    if (status === 'ready') setUnread(false);
-  }, [status]);
   const failed = status === 'error';
-  const known = !failed && !unread;
   const { disabled, reason } = prefsControlState({ known, failed, connected, saving });
   const blockedReason = reason === 'offline' ? WISP_OFFLINE_HINT : reason ?? undefined;
   const retry = useAnnouncedRetry(

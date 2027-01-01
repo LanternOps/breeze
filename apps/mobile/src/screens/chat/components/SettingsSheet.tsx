@@ -57,6 +57,7 @@ import { ToastOutlet, useToast } from '../../../components/toast/ToastHost';
 import { notificationsRowCopy, type NotificationsRowCopy } from './pushUnavailableCopy';
 import { AiApprovalModeRow } from './AiApprovalModeRow';
 import { SettingsList } from './SettingsReadStates';
+import { wispPrefsUnread } from './settingsReadState';
 import { TicketPushPreferenceRows } from './TicketPushPreferenceRows';
 import { WispNudgePreferenceRows } from './WispNudgePreferenceRows';
 import { Avatar } from './Avatar';
@@ -115,6 +116,10 @@ export function SettingsSheet({ visible, onCancel }: Props) {
   const tx = useSharedValue(sheetWidth);
   const scrim = useSharedValue(0);
 
+  const wispStatus = useAppSelector((s) => s.wispPrefs.status);
+  const [wispUnreadBefore, setWispUnread] = useState(false);
+  const wispUnread = wispPrefsUnread(wispUnreadBefore, wispStatus);
+  useEffect(() => setWispUnread(wispUnread), [wispUnread]);
   const [passwordOpen, setPasswordOpen] = useState(false);
   const { show: showToast } = useToast();
 
@@ -332,6 +337,7 @@ export function SettingsSheet({ visible, onCancel }: Props) {
             insetBottom={insets.bottom}
             pushCopy={notificationsRowCopy(pushRegistration, pushRegistrationReason)}
             pushRegistered={pushRegistration === 'ok'}
+            wispPrefsKnown={!wispUnread}
             buildVersion={buildVersion}
             pairedDevices={pairedDevices}
             connectedApps={connectedApps}
@@ -375,6 +381,7 @@ function SheetBody({
   insetBottom,
   pushCopy,
   pushRegistered,
+  wispPrefsKnown,
   buildVersion,
   pairedDevices,
   connectedApps,
@@ -395,6 +402,7 @@ function SheetBody({
   insetBottom: number;
   pushCopy: NotificationsRowCopy;
   pushRegistered: boolean;
+  wispPrefsKnown: boolean;
   buildVersion: string;
   pairedDevices: PairedMobileDevice[];
   connectedApps: ConnectedApp[];
@@ -477,7 +485,11 @@ function SheetBody({
         {wispAvailable ? (
           <>
             <SectionHeader label="Wisp" theme={theme} />
-            <WispNudgePreferenceRows theme={theme} pushRegistered={pushRegistered} />
+            <WispNudgePreferenceRows
+              theme={theme}
+              pushRegistered={pushRegistered}
+              known={wispPrefsKnown}
+            />
           </>
         ) : null}
 

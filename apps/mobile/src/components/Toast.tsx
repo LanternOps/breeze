@@ -11,6 +11,23 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useApprovalTheme, palette, radii, spacing, type } from '../theme';
 import { duration, ease } from '../lib/motion';
 
+/**
+ * The host remounts a toast that is still showing when another outlet takes
+ * over (an approval screen mounting its own, Settings closing). It is the same
+ * message, so the same text within one showing is spoken once.
+ */
+const SHOWING_MS = 2000;
+let lastSpoken: { text: string; at: number } | null = null;
+
+function announce(text: string) {
+  const now = Date.now();
+  if (lastSpoken?.text === text && Math.abs(now - lastSpoken.at) < SHOWING_MS) return;
+  lastSpoken = { text, at: now };
+  // Queued: a toast often follows a closing dialog, and iOS would otherwise
+  // drop the message when the focus moves back.
+  AccessibilityInfo.announceForAccessibilityWithOptions(text, { queue: true });
+}
+
 interface Props {
   text: string;
   kind: 'success' | 'error';
@@ -31,8 +48,7 @@ interface Props {
  * and swallows no taps.
  *
  * Announced from here, because it is gone before a screen reader user could
- * find it. Queued: a toast often follows a closing dialog, and iOS would
- * otherwise drop the message when the focus moves back.
+ * find it.
  */
 export function Toast({ text, kind, onHidden }: Props) {
   const insets = useSafeAreaInsets();
@@ -41,7 +57,7 @@ export function Toast({ text, kind, onHidden }: Props) {
   const ty = useSharedValue(-20);
 
   useEffect(() => {
-    AccessibilityInfo.announceForAccessibilityWithOptions(text, { queue: true });
+    announce(text);
     opacity.value = withTiming(1, { duration: duration.base, easing: ease });
     ty.value = withTiming(0, { duration: duration.base, easing: ease });
     const t = setTimeout(() => {

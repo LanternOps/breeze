@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 
-import { listReadState, prefsControlState, retryAnnouncement } from './settingsReadState';
+import { listReadState, prefsControlState, retryAnnouncement, wispPrefsUnread } from './settingsReadState';
 
 const read = { loaded: true, loading: false, error: null, count: 0 };
 
@@ -36,6 +36,18 @@ describe('prefsControlState', () => {
         reason: 'Could not load this setting, so it cannot be changed.',
       });
     }
+  });
+});
+
+describe('wispPrefsUnread', () => {
+  it('holds from a failed read, through the retry, until a read succeeds', () => {
+    const seen: boolean[] = [];
+    let unread = false;
+    for (const status of ['idle', 'loading', 'ready', 'loading', 'error', 'loading', 'error', 'loading', 'ready'] as const) {
+      unread = wispPrefsUnread(unread, status);
+      seen.push(unread);
+    }
+    expect(seen).toEqual([false, false, false, false, true, true, true, true, false]);
   });
 });
 
