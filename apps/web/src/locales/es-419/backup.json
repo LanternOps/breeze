@@ -224,7 +224,8 @@
   "backupJobFilters": {
     "category": "Trabajo de copia de seguridad",
     "search": "Buscar por dispositivo o configuración",
-    "notHere": "La lista de trabajos de copia de seguridad no se puede filtrar por esto"
+    "notHere": "La lista de trabajos de copia de seguridad no se puede filtrar por esto",
+    "unknownDevice": "Dispositivo desconocido"
   },
   "backupOverviewContent": {
     "noProviderTimelineAvailableYet": "Aún no hay un cronograma del proveedor disponible.",
@@ -472,7 +473,7 @@
     "jobHistory": "Historial de trabajos",
     "jobsLoadFailed": "No se pudo leer el historial de trabajos.",
     "jobsLimit": "Estos son los {{count}} trabajos más recientes; los anteriores no se muestran.",
-    "searchAllJobs": "Buscar {{device}} en todos los trabajos de copia de seguridad",
+    "allDeviceJobs": "Todos los trabajos de copia de seguridad de {{device}}",
     "type": "Tipo",
     "status": "Estado",
     "started": "Iniciado",

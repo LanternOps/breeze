@@ -224,7 +224,8 @@
   "backupJobFilters": {
     "category": "Tâche de sauvegarde",
     "search": "Rechercher par appareil ou configuration",
-    "notHere": "La liste des tâches de sauvegarde ne peut pas être filtrée par ceci"
+    "notHere": "La liste des tâches de sauvegarde ne peut pas être filtrée par ceci",
+    "unknownDevice": "Appareil inconnu"
   },
   "backupOverviewContent": {
     "noProviderTimelineAvailableYet": "Aucun délai de fournisseur n’est encore disponible.",
@@ -472,7 +473,7 @@
     "jobHistory": "Historique des tâches",
     "jobsLoadFailed": "Impossible de lire l’historique des tâches.",
     "jobsLimit": "Voici les {{count}} tâches les plus récentes; les plus anciennes ne sont pas affichées.",
-    "searchAllJobs": "Rechercher {{device}} dans toutes les tâches de sauvegarde",
+    "allDeviceJobs": "Toutes les tâches de sauvegarde de {{device}}",
     "type": "Type",
     "status": "Statut",
     "started": "Démarré",

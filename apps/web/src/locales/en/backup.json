@@ -224,7 +224,8 @@
   "backupJobFilters": {
     "category": "Backup job",
     "search": "Search by device or configuration",
-    "notHere": "The backup job list cannot be filtered by this"
+    "notHere": "The backup job list cannot be filtered by this",
+    "unknownDevice": "Unknown device"
   },
   "backupOverviewContent": {
     "noProviderTimelineAvailableYet": "No provider timeline available yet.",
@@ -472,7 +473,7 @@
     "jobHistory": "Job History",
     "jobsLoadFailed": "The job history could not be read.",
     "jobsLimit": "These are the newest {{count}} jobs; older ones are not shown.",
-    "searchAllJobs": "Search all backup jobs for {{device}}",
+    "allDeviceJobs": "All backup jobs of {{device}}",
     "type": "Type",
     "status": "Status",
     "started": "Started",

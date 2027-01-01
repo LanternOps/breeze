@@ -224,7 +224,8 @@
   "backupJobFilters": {
     "category": "Backup-Job",
     "search": "Nach Gerät oder Konfiguration suchen",
-    "notHere": "Die Liste der Backup-Jobs kann hiernach nicht gefiltert werden"
+    "notHere": "Die Liste der Backup-Jobs kann hiernach nicht gefiltert werden",
+    "unknownDevice": "Unbekanntes Gerät"
   },
   "backupOverviewContent": {
     "noProviderTimelineAvailableYet": "Noch keine Anbieter-Zeitleiste verfügbar.",
@@ -472,7 +473,7 @@
     "jobHistory": "Auftragsverlauf",
     "jobsLoadFailed": "Der Auftragsverlauf konnte nicht gelesen werden.",
     "jobsLimit": "Dies sind die neuesten {{count}} Aufträge. Ältere werden nicht gezeigt.",
-    "searchAllJobs": "Alle Backup-Aufträge nach {{device}} durchsuchen",
+    "allDeviceJobs": "Alle Backup-Jobs von {{device}}",
     "type": "Typ",
     "status": "Status",
     "started": "Begonnen",
