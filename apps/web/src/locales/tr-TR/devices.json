@@ -578,8 +578,6 @@
   },
   "deviceActivityFeed": {
     "activity": "Etkinlik",
-    "activeAlert": "etkin uyarı",
-    "s": "s",
     "view": "Görüntüle →",
     "couldnTLoadActivity": "Etkinlik yüklenemedi.",
     "retry": "Tekrar dene",
@@ -615,6 +613,7 @@
     "anyStatus": "Kapatılanlar dışında tüm durumlar",
     "anySeverity": "Tüm önem dereceleri",
     "severityNotAllowed": "Bağlantı tek bir önem derecesi istiyor. Rolünüz önem derecesine göre filtreleyemediği için tümü gösteriliyor.",
+    "suppressedNotAllowed": "Bağlantı bastırılmış uyarıları istiyor. Rolünüz bu duruma göre filtreleyemediği için kapatılanlar dışındaki tüm uyarılar gösteriliyor.",
     "failedToFetchAlertHistory": "Uyarı geçmişi getirilemedi",
     "from": "Başlangıç",
     "loadingAlertHistory": "Uyarı geçmişi yükleniyor...",
@@ -662,6 +661,9 @@
     "openAlert": "Uyarıyı aç",
     "linkedAnomalyNotFound": "Bağlantılı anormallik bulunamadı",
     "noOpenAnomalies": "Açık anormallik yok",
+    "noRecentlyClosedAnomalies": "Son 7 günde hiçbir anormallik kapatılmadı",
+    "noAnomaliesRecorded": "Bu cihaz için kayıtlı anormallik yok",
+    "newestShown": "En yeni {{count}} anormallik gösteriliyor. Daha fazlası var.",
     "recentMetricRollupsAreWithinBaseline": "En son metrik özetleri temel düzeyde.",
     "linkedFromAlert": "Uyarıdan bağlanıldı",
     "observed": "Gözlemlendi",
@@ -1011,6 +1013,7 @@
     "networkAssets": "Ağ varlıkları",
     "operatorTasks": "Yapay Zekâ Görevleri",
     "operatorTasksForThisDevice": "Bu cihaz için yapay zekâ görevleri",
+    "operatorTasksNewestShown": "En yeni {{count}} yapay zekâ görevi gösteriliyor. Daha fazlası var.",
     "tabGroups": {
       "monitoring": "İzleme",
       "inventory": "Envanter",
@@ -2617,6 +2620,7 @@
   "devicePlaybookHistory": {
     "duration": "Süre: {{duration}}",
     "empty": "Bu cihaz için oynatma kitabı yürütmesi bulunamadı.",
+    "newestShown": "En yeni {{count}} oynatma kitabı çalıştırması gösteriliyor. Daha fazlası var.",
     "emptyHelp": "Başucu Kitapları, iyileştirme görevlerini otomatikleştirmek için Breeze AI aracılığıyla tetiklenebilir.",
     "loadFailed": "Playbook geçmişi yüklenemedi",
     "noStepResults": "Adım sonucu kaydedilmedi.",

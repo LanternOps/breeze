@@ -479,7 +479,7 @@ describe('attention counts (old attention)', () => {
     expect(within(alerts).getByRole('link').getAttribute('href')).toBe(`/devices/${CRIT}#alerts`);
     const tickets = screen.getByTestId(`device-${CRIT}-attention-tickets`);
     expect(tickets.textContent).toBe('3 open tickets');
-    expect(within(tickets).getByRole('link').getAttribute('href')).toBe(`/devices/${CRIT}#tickets`);
+    expect(within(tickets).getByRole('link').getAttribute('href')).toBe(`/devices/${CRIT}#tickets&ticketStatus=group-open`);
     cleanup();
     cell('attention', row({ id: TICKETS_ONLY, rowId: `agent:${TICKETS_ONLY}` }), { attention: result.current });
     expect(screen.getByTestId(`device-${TICKETS_ONLY}-attention-tickets`).textContent).toBe('1 open ticket');

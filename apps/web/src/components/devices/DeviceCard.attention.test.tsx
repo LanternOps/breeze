@@ -64,7 +64,7 @@ describe('DeviceCard — attention pills (#9038)', () => {
 
     const tickets = screen.getByTestId('device-device-a-attention-tickets');
     expect(tickets.textContent).toBe('2 open tickets');
-    expect(within(tickets).getByRole('link').getAttribute('href')).toBe('/devices/device-a#tickets');
+    expect(within(tickets).getByRole('link').getAttribute('href')).toBe('/devices/device-a#tickets&ticketStatus=group-open');
   });
 
   it('shows nothing extra for a card with nothing open', async () => {

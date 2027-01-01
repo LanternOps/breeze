@@ -578,8 +578,6 @@
   },
   "deviceActivityFeed": {
     "activity": "Aktivität",
-    "activeAlert": "aktive Warnung",
-    "s": "s",
     "view": "Ansicht →",
     "couldnTLoadActivity": "Aktivität konnte nicht geladen werden.",
     "retry": "Versuchen Sie es noch einmal",
@@ -615,6 +613,7 @@
     "anyStatus": "Jeder Status außer verworfen",
     "anySeverity": "Jeder Schweregrad",
     "severityNotAllowed": "Der Link fragt nach einem Schweregrad. Ihre Rolle kann nicht nach Schweregrad filtern, daher werden alle angezeigt.",
+    "suppressedNotAllowed": "Der Link fragt nach unterdrückten Warnungen. Ihre Rolle kann nicht nach diesem Status filtern, daher werden alle außer den verworfenen angezeigt.",
     "failedToFetchAlertHistory": "Der Alarmverlauf konnte nicht abgerufen werden",
     "from": "Von",
     "loadingAlertHistory": "Benachrichtigungsverlauf wird geladen...",
@@ -662,6 +661,9 @@
     "openAlert": "Alarm öffnen",
     "linkedAnomalyNotFound": "Verknüpfte Anomalie nicht gefunden",
     "noOpenAnomalies": "Keine offenen Anomalien",
+    "noRecentlyClosedAnomalies": "In den letzten 7 Tagen wurden keine Anomalien geschlossen",
+    "noAnomaliesRecorded": "Für dieses Gerät sind keine Anomalien erfasst",
+    "newestShown": "Die neuesten {{count}} Anomalien werden angezeigt. Es gibt weitere.",
     "recentMetricRollupsAreWithinBaseline": "Aktuelle Metrik-Rollups liegen innerhalb der Baseline.",
     "linkedFromAlert": "Von der Warnung verlinkt",
     "observed": "Beobachtet",
@@ -1011,6 +1013,7 @@
     "networkAssets": "Netzwerk-Assets",
     "operatorTasks": "KI-Aufgaben",
     "operatorTasksForThisDevice": "KI-Aufgaben für dieses Gerät",
+    "operatorTasksNewestShown": "Die neuesten {{count}} KI-Aufgaben werden angezeigt. Es gibt weitere.",
     "tabGroups": {
       "monitoring": "Überwachung",
       "inventory": "Inventar",
@@ -2617,6 +2620,7 @@
   "devicePlaybookHistory": {
     "duration": "Dauer: {{duration}}",
     "empty": "Für dieses Gerät wurden keine Playbook-Ausführungen gefunden.",
+    "newestShown": "Die neuesten {{count}} Playbook-Ausführungen werden angezeigt. Es gibt weitere.",
     "emptyHelp": "Playbooks können über Breeze AI ausgelöst werden, um Behebungsaufgaben zu automatisieren.",
     "loadFailed": "Der Playbook-Verlauf konnte nicht geladen werden",
     "noStepResults": "Es wurden keine Schrittergebnisse aufgezeichnet.",

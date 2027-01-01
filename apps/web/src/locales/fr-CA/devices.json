@@ -578,8 +578,6 @@
   },
   "deviceActivityFeed": {
     "activity": "Activité",
-    "activeAlert": "Alerte active",
-    "s": "s",
     "view": "Voir →",
     "couldnTLoadActivity": "Impossible de charger l’activité.",
     "retry": "Réessayer",
@@ -615,6 +613,7 @@
     "anyStatus": "Tous les statuts sauf ignorées",
     "anySeverity": "Toutes les gravités",
     "severityNotAllowed": "Le lien demande une seule gravité. Votre rôle ne permet pas de filtrer par gravité; toutes sont donc affichées.",
+    "suppressedNotAllowed": "Le lien demande les alertes masquées. Votre rôle ne permet pas de filtrer par ce statut; toutes les alertes sont donc affichées, sauf celles qui ont été ignorées.",
     "failedToFetchAlertHistory": "Impossible de récupérer l’historique des alertes",
     "from": "Du",
     "loadingAlertHistory": "Historique d’alertes de chargement...",
@@ -662,6 +661,9 @@
     "openAlert": "Alerte ouverte",
     "linkedAnomalyNotFound": "Anomalie liée non trouvée",
     "noOpenAnomalies": "Aucune anomalie ouverte",
+    "noRecentlyClosedAnomalies": "Aucune anomalie n’a été fermée au cours des 7 derniers jours",
+    "noAnomaliesRecorded": "Aucune anomalie enregistrée pour cet appareil",
+    "newestShown": "Les {{count}} anomalies les plus récentes sont affichées. Il y en a d’autres.",
     "recentMetricRollupsAreWithinBaseline": "Les récents englobations métriques sont dans la base de référence.",
     "linkedFromAlert": "Lien depuis l’alerte",
     "observed": "Observé",
@@ -1011,6 +1013,7 @@
     "networkAssets": "Actifs réseau",
     "operatorTasks": "Tâches IA",
     "operatorTasksForThisDevice": "Tâches IA pour cet appareil",
+    "operatorTasksNewestShown": "Les {{count}} tâches IA les plus récentes sont affichées. Il y en a d’autres.",
     "tabGroups": {
       "monitoring": "Surveillance",
       "inventory": "Inventaire",
@@ -2617,6 +2620,7 @@
   "devicePlaybookHistory": {
     "duration": "Durée : {{duration}}",
     "empty": "Aucune exécution de procédure automatisée n’a été trouvée pour cet appareil.",
+    "newestShown": "Les {{count}} exécutions de procédures automatisées les plus récentes sont affichées. Il y en a d’autres.",
     "emptyHelp": "Les playbooks peuvent être déclenchés via Breeze AI pour automatiser les tâches de remédiation.",
     "loadFailed": "Impossible de charger l’historique des playbooks",
     "noStepResults": "Aucun résultat de pas enregistré.",
