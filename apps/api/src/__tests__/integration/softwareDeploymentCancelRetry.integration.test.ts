@@ -775,7 +775,7 @@ describe('a device that another path holds', () => {
     }, 20_000);
   }
 
-  const leave = {
+  const leave: Record<string, (deviceId: string) => Promise<unknown>> = {
     move: (deviceId: string) => db.transaction((tx) => moveDeviceOrgInTransaction(tx, {
       deviceId, sourceOrgId: first.orgId, targetOrgId: second.orgId, targetSiteId: second.siteIds[0], targetOrgName: 'second',
       deviceLinkGroupId: null, acceptCurrencyMismatch: false, actor: { userId: actorId, allowedSiteIds: undefined }, stepUp: null, via: 'generic_move',
