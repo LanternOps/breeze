@@ -202,7 +202,7 @@ const CASES: Case[] = [
     ask: () => rowAction('Prod key', 'Delete'),
     confirm: 'Delete Key',
     gone: noText('Prod key'),
-    cannotRead: () => screen.findByText(/failed to (fetch|load).*keys/i),
+    cannotRead: () => screen.findByTestId('enrollment-keys-stale'),
   },
   {
     page: 'contacts',

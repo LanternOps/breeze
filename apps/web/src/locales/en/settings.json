@@ -1728,8 +1728,6 @@
     "darkAssetsPreview": "Preview of dark assets"
   },
   "enrollmentKeys": {
-    "fetchFailed": "Failed to fetch enrollment keys",
-    "genericError": "An error occurred",
     "createFailed": "Failed to create enrollment key",
     "expiresAtPast": "Expiry must be in the future.",
     "expiresAtTooLate": "Expiry can be at most {{duration}} from now.",
@@ -1750,7 +1748,6 @@
       "exhausted": "Exhausted",
       "active": "Active"
     },
-    "loading": "Loading enrollment keys...",
     "title": "Enrollment Keys",
     "description": "Create and manage keys for agent enrollment. Use these keys with <code>breeze-agent enroll <key/></code>",
     "createKey": "Create Key",
@@ -1773,7 +1770,10 @@
     "copyShortCode": "Copy short code",
     "shortCodeCopyFailed": "The short code was not copied. Select it in the list and copy it by hand.",
     "never": "Never",
-    "downloadInstaller": "Download pre-configured installer",
+    "downloadWindows": "Download for Windows (.msi)",
+    "downloadMacos": "Download for macOS (.zip)",
+    "sortNotHere": "Always the newest key first: this list cannot be sorted.",
+    "pageEmptied": "No keys are left on this page.",
     "downloading": "Downloading...",
     "installerDialogTitle": "Download installer for \"{{name}}\"",
     "installerDialogDescription": "The installer is built for a set number of devices. Each device that runs it uses one.",
@@ -1784,8 +1784,6 @@
     "installerDeviceCountUnlimited": "This key has no usage limit.",
     "installerDeviceCountRange": "Enter a whole number from 1 to {{max}}.",
     "rotate": "Rotate",
-    "page": "Page {{current}} of {{total}}",
-    "previous": "Previous",
     "createTitle": "Create Enrollment Key",
     "createDescription": "Generate a new key for agent enrollment.",
     "namePlaceholder": "e.g., Production servers",
