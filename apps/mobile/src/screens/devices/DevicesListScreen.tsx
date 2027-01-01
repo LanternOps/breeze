@@ -1,5 +1,5 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
+  ActivityIndicator,
   FlatList,
   Pressable,
   RefreshControl,
@@ -9,28 +9,37 @@ import {
   View,
 } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import { useFocusEffect, useNavigation, useRoute, type RouteProp } from '@react-navigation/native';
+import { useNavigation, useRoute, type RouteProp } from '@react-navigation/native';
 import type { NativeStackNavigationProp } from '@react-navigation/native-stack';
 
 import { palette, radii, spacing, type } from '../../theme';
-import { getDevices, type Device } from '../../services/api';
+import type { Device } from '../../services/api';
 import { relativeTime } from '../../lib/relativeTime';
-import { reportInternalError } from '../../lib/errorReporting';
 import type { SystemsStackParamList } from '../../navigation/MainNavigator';
+import { RefreshNotice } from '../systems/components/RefreshNotice';
 
 import {
+  chipLabel,
   deviceRowMeta,
-  shapeDeviceList,
-  statusCounts,
+  emptyListText,
+  shownOfTotal,
   type DeviceStatusFilter,
 } from './deviceListFilters';
+import { deviceStatusWord } from './deviceStatus';
+import { useDeviceList } from './useDeviceList';
 
 type Nav = NativeStackNavigationProp<SystemsStackParamList, 'SystemsDevices'>;
 type ScreenRoute = RouteProp<SystemsStackParamList, 'SystemsDevices'>;
 
+const CHIPS: Array<{ status: DeviceStatusFilter; word: string }> = [
+  { status: 'all', word: 'All' },
+  { status: 'online', word: 'Online' },
+  { status: 'offline', word: 'Offline' },
+];
+
 function statusColor(status: Device['status']): string {
   if (status === 'online') return palette.approve.base;
-  if (status === 'offline') return palette.dark.textLo;
+  if (status === 'offline' || status === 'unknown' || status === 'decommissioned') return palette.dark.textLo;
   return palette.warning.base;
 }
 
@@ -46,6 +55,7 @@ function Chip({
   return (
     <Pressable
       onPress={onPress}
+      hitSlop={8}
       accessibilityRole="button"
       accessibilityState={{ selected: active }}
       style={[styles.chip, active && styles.chipActive]}
@@ -56,27 +66,33 @@ function Chip({
 }
 
 function DeviceRow({ device, onPress }: { device: Device; onPress: () => void }) {
+  // #5104: org · site identifies which of a partner's orgs this device belongs
+  // to on a multi-org MSP tenant; OS is one tap away on Device Details.
+  const meta = deviceRowMeta(device);
+  const word = deviceStatusWord(device.status);
+  const seen = device.status === 'online' ? '' : relativeTime(device.lastSeen);
   return (
-    <Pressable onPress={onPress} accessibilityRole="button" style={styles.row}>
+    <Pressable
+      onPress={onPress}
+      accessibilityRole="button"
+      accessibilityLabel={[device.name, meta === '—' ? '' : meta, word, seen && `last seen ${seen}`]
+        .filter(Boolean)
+        .join(', ')}
+      style={styles.row}
+    >
       <View style={[styles.statusDot, { backgroundColor: statusColor(device.status) }]} />
       <View style={styles.rowBody}>
         <Text style={styles.name} numberOfLines={1}>
           {device.name}
         </Text>
-        <Text style={styles.meta} numberOfLines={1}>
-          {/* #5104: org · site identifies which of a partner's orgs this
-             * device belongs to on a multi-org MSP tenant — OS is still one
-             * tap away on Device Details. Falls back gracefully: either
-             * field (or both) can be absent depending on what the backend
-             * resolved for this device. Logic lives in deviceListFilters.ts
-             * (pure, unit-tested) rather than inline — this screen can't be
-             * rendered under this project's vitest runtime. */}
-          {deviceRowMeta(device)}
+        <Text style={styles.meta} numberOfLines={2}>
+          {meta}
         </Text>
       </View>
-      <Text style={styles.seen}>
-        {device.status === 'online' ? 'online' : relativeTime(device.lastSeen)}
-      </Text>
+      <View style={styles.state}>
+        <Text style={styles.seen}>{word}</Text>
+        {seen ? <Text style={styles.seen}>{seen}</Text> : null}
+      </View>
     </Pressable>
   );
 }
@@ -87,6 +103,9 @@ function DeviceRow({ device, onPress }: { device: Device; onPress: () => void })
  * The Systems screen surfaces issues and org rollups but has never had a plain
  * "show me my machines" view — devices were reachable only through search or an
  * org drill-down, so a tech who wanted to scan the fleet had nowhere to go.
+ *
+ * Search, status and paging are the server's (`deviceListCoordinator`): a
+ * filter over the loaded rows would miss every device of a later page.
  */
 export function DevicesListScreen() {
   const insets = useSafeAreaInsets();
@@ -94,119 +113,100 @@ export function DevicesListScreen() {
   const route = useRoute<ScreenRoute>();
   const orgId = route.params?.orgId ?? null;
   const orgName = route.params?.orgName ?? null;
-
-  const [devices, setDevices] = useState<Device[]>([]);
-  const [loading, setLoading] = useState(true);
-  const [refreshing, setRefreshing] = useState(false);
-  const [error, setError] = useState<string | null>(null);
-  const [status, setStatus] = useState<DeviceStatusFilter>('all');
-  const [query, setQuery] = useState('');
-
-  // Focus and pull-to-refresh can overlap, so an older response must never
-  // replace a newer one — and nothing may write state after unmount.
-  const loadGeneration = useRef(0);
-  const mounted = useRef(true);
-  useEffect(() => {
-    mounted.current = true;
-    return () => {
-      mounted.current = false;
-    };
-  }, []);
-
-  const load = useCallback(async () => {
-    const generation = ++loadGeneration.current;
-    const isCurrent = () => mounted.current && loadGeneration.current === generation;
-    try {
-      if (isCurrent()) setError(null);
-      // Scope server-side: paging the whole fleet and filtering locally would
-      // miss an org whose devices sit past the first pages.
-      const rows = await getDevices(orgId);
-      if (!isCurrent()) return;
-      setDevices(rows);
-    } catch (err: unknown) {
-      reportInternalError(err, 'devices-list');
-      if (isCurrent()) setError('Could not load devices.');
-    } finally {
-      if (isCurrent()) setLoading(false);
-    }
-  }, [orgId]);
-
-  useFocusEffect(
-    useCallback(() => {
-      void load();
-    }, [load])
-  );
-
-  const onRefresh = useCallback(async () => {
-    setRefreshing(true);
-    try {
-      await load();
-    } finally {
-      setRefreshing(false);
-    }
-  }, [load]);
-
-  const counts = useMemo(() => statusCounts(devices), [devices]);
-  const shaped = useMemo(
-    () => shapeDeviceList(devices, { status, query, orgId }),
-    [devices, status, query, orgId]
-  );
+  const list = useDeviceList(orgId, orgName);
+  const { items, phase } = list;
 
   return (
     <View style={[styles.screen, { paddingTop: insets.top + spacing['2'] }]}>
-      <Text style={styles.title}>{orgName ?? 'Devices'}</Text>
+      <Text style={styles.title} accessibilityRole="header">{orgName ?? 'Devices'}</Text>
 
       <TextInput
-        value={query}
-        onChangeText={setQuery}
-        placeholder="Filter by name, site or OS"
+        value={list.query}
+        onChangeText={list.setQuery}
+        placeholder="Search by name"
         placeholderTextColor={palette.dark.textLo}
         autoCapitalize="none"
         autoCorrect={false}
         clearButtonMode="while-editing"
+        returnKeyType="search"
         style={styles.search}
-        accessibilityLabel="Filter devices"
+        accessibilityLabel="Search devices by name"
       />
 
       <View style={styles.filters}>
-        <Chip label={`All ${counts.all}`} active={status === 'all'} onPress={() => setStatus('all')} />
-        <Chip
-          label={`Online ${counts.online}`}
-          active={status === 'online'}
-          onPress={() => setStatus('online')}
-        />
-        <Chip
-          label={`Offline ${counts.offline}`}
-          active={status === 'offline'}
-          onPress={() => setStatus('offline')}
-        />
+        {CHIPS.map(({ status, word }) => (
+          <Chip
+            key={status}
+            label={chipLabel(word, list.counts[status])}
+            active={list.status === status}
+            onPress={() => list.setStatus(status)}
+          />
+        ))}
       </View>
 
-      {error ? <Text style={styles.error}>{error}</Text> : null}
+      {phase === 'ready' && items.length > 0 ? (
+        <Text style={styles.shown} accessibilityLiveRegion="polite">
+          {shownOfTotal(items.length, list.total, list.hasMore)}
+        </Text>
+      ) : null}
+      {phase === 'ready' && list.outdated ? (
+        <View style={styles.notice}>
+          <RefreshNotice
+            text="Could not refresh the devices. What you see may be out of date."
+            onRetry={() => void list.refresh()}
+            busy={list.refreshing}
+          />
+        </View>
+      ) : null}
 
       <FlatList
-        data={shaped}
+        data={items}
         keyExtractor={(d) => d.id}
+        keyboardShouldPersistTaps="handled"
         renderItem={({ item }) => (
           <DeviceRow
             device={item}
             onPress={() => navigation.navigate('SystemsDeviceDetail', { device: item })}
           />
         )}
-        contentContainerStyle={[styles.list, shaped.length === 0 && styles.listEmpty]}
+        contentContainerStyle={[styles.list, items.length === 0 && styles.listEmpty]}
         refreshControl={
           <RefreshControl
-            refreshing={refreshing}
-            onRefresh={onRefresh}
+            refreshing={list.refreshing}
+            onRefresh={() => void list.refresh()}
             tintColor={palette.dark.textLo}
           />
         }
+        // A page that failed waits for a tap, or the end of the list would ask
+        // again and again without a network.
+        onEndReached={list.moreFailed ? undefined : () => void list.loadMore()}
+        onEndReachedThreshold={0.5}
         ListEmptyComponent={
-          loading ? undefined : (
-            <Text style={styles.empty}>
-              {query.trim() ? 'No devices match that filter.' : 'No devices to show.'}
-            </Text>
+          phase === 'loading' ? (
+            <ActivityIndicator color={palette.brand.base} accessibilityLabel="Loading devices" />
+          ) : phase === 'failed' ? (
+            <View style={styles.failed}>
+              <RefreshNotice text="Could not load devices." onRetry={() => void list.refresh()} />
+            </View>
+          ) : (
+            <Text style={styles.empty}>{emptyListText(list.query, list.status)}</Text>
           )
+        }
+        ListFooterComponent={
+          list.hasMore ? (
+            <Pressable
+              onPress={() => void list.loadMore()}
+              disabled={list.loadingMore}
+              accessibilityRole="button"
+              accessibilityState={{ disabled: list.loadingMore, busy: list.loadingMore }}
+              style={styles.more}
+            >
+              {list.moreFailed ? <Text style={styles.error}>Could not load more devices.</Text> : null}
+              <Text style={styles.moreText}>
+                {list.loadingMore ? 'Loading more' : list.moreFailed ? 'Try again' : 'Show more'}
+              </Text>
+            </Pressable>
+          ) : null
         }
       />
     </View>
@@ -230,6 +230,7 @@ const styles = StyleSheet.create({
   },
   filters: {
     flexDirection: 'row',
+    flexWrap: 'wrap',
     gap: spacing['2'],
     paddingHorizontal: spacing['4'],
     paddingVertical: spacing['3'],
@@ -262,11 +263,21 @@ const styles = StyleSheet.create({
   rowBody: { flex: 1 },
   name: { ...type.bodyMd, color: palette.dark.textHi },
   meta: { ...type.meta, color: palette.dark.textLo, marginTop: spacing['1'] },
-  seen: { ...type.meta, color: palette.dark.textLo },
+  state: { alignItems: 'flex-end', maxWidth: '40%' },
+  seen: { ...type.meta, color: palette.dark.textLo, textAlign: 'right' },
+  shown: {
+    ...type.meta,
+    color: palette.dark.textMd,
+    paddingHorizontal: spacing['4'],
+    paddingBottom: spacing['2'],
+  },
+  notice: { paddingHorizontal: spacing['4'] },
+  failed: { alignItems: 'center' },
+  more: { alignItems: 'center', paddingVertical: spacing['4'] },
+  moreText: { ...type.bodyMd, color: palette.brand.base },
   error: {
     ...type.meta,
     color: palette.deny.base,
-    paddingHorizontal: spacing['4'],
     paddingBottom: spacing['2'],
   },
   empty: { ...type.meta, color: palette.dark.textLo, textAlign: 'center' },

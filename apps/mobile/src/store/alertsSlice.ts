@@ -1,6 +1,11 @@
 import { createSlice, createAsyncThunk, PayloadAction } from '@reduxjs/toolkit';
 
-import { getAlerts, acknowledgeAlert as apiAcknowledgeAlert, Alert } from '../services/api';
+import {
+  getAlerts,
+  acknowledgeAlert as apiAcknowledgeAlert,
+  resolveAlert as apiResolveAlert,
+  Alert,
+} from '../services/api';
 
 type SeverityFilter = 'all' | 'critical' | 'high' | 'medium' | 'low';
 
@@ -46,6 +51,18 @@ export const acknowledgeAlertAsync = createAsyncThunk(
   }
 );
 
+export const resolveAlertAsync = createAsyncThunk(
+  'alerts/resolve',
+  async ({ alertId, note }: { alertId: string; note?: string }, { rejectWithValue }) => {
+    try {
+      return await apiResolveAlert(alertId, note);
+    } catch (error: unknown) {
+      const apiError = error as { message?: string };
+      return rejectWithValue(apiError.message || 'Failed to resolve alert');
+    }
+  }
+);
+
 const alertsSlice = createSlice({
   name: 'alerts',
   initialState,
@@ -77,6 +94,7 @@ const alertsSlice = createSlice({
     markAlertAsAcknowledged: (state, action: PayloadAction<string>) => {
       const index = state.alerts.findIndex((a) => a.id === action.payload);
       if (index !== -1) {
+        state.alerts[index].status = 'acknowledged';
         state.alerts[index].acknowledged = true;
         state.alerts[index].acknowledgedAt = new Date().toISOString();
       }
@@ -106,10 +124,27 @@ const alertsSlice = createSlice({
       .addCase(acknowledgeAlertAsync.fulfilled, (state, action) => {
         const index = state.alerts.findIndex((a) => a.id === action.payload.id);
         if (index !== -1) {
-          state.alerts[index] = action.payload;
+          // The answer is the bare alert, without the names of the list.
+          const { deviceName, organizationName } = state.alerts[index];
+          state.alerts[index] = {
+            ...action.payload,
+            deviceName: action.payload.deviceName ?? deviceName,
+            organizationName: action.payload.organizationName ?? organizationName,
+          };
         }
       })
       .addCase(acknowledgeAlertAsync.rejected, (state, action) => {
+        state.error = action.payload as string;
+      })
+      // Resolve alert. The list holds open alerts only, and the counts on Home
+      // are taken from it, so a resolved one leaves it.
+      .addCase(resolveAlertAsync.pending, (state) => {
+        state.error = null;
+      })
+      .addCase(resolveAlertAsync.fulfilled, (state, action) => {
+        state.alerts = state.alerts.filter((a) => a.id !== action.payload.id);
+      })
+      .addCase(resolveAlertAsync.rejected, (state, action) => {
         state.error = action.payload as string;
       });
   },

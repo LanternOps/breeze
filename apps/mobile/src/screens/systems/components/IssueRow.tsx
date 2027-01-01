@@ -7,6 +7,7 @@ import { useApprovalTheme, palette, spacing, type } from '../../../theme';
 import type { Alert } from '../../../services/api';
 import { haptic } from '../../../lib/motion';
 import { relativeTime } from '../../../lib/relativeTime';
+import { alertRowLabel, alertRowMeta } from './alertRowCopy';
 
 interface Props {
   alert: Alert;
@@ -80,7 +81,6 @@ export function IssueRow({
 
   const theme = useApprovalTheme('dark');
   const dot = severityColor(alert.severity);
-  const subtitle = alert.deviceName ?? '';
   const time = relativeTime(alert.createdAt);
 
   // Revealed behind a left swipe. Acknowledging is the only destructive-ish
@@ -113,6 +113,9 @@ export function IssueRow({
       style={onSwipeAcknowledge && !selectable ? { backgroundColor: theme.bg0 } : undefined}
     >
       <Pressable
+        accessibilityRole={selectable ? 'checkbox' : 'button'}
+        accessibilityState={selectable ? { checked: selected } : undefined}
+        accessibilityLabel={alertRowLabel(alert, time)}
         onPress={() => {
           haptic.tap();
           onPress();
@@ -137,8 +140,6 @@ export function IssueRow({
           // The severity dot gives up its slot in selection mode so the
           // checkbox lands in the same column the eye already tracks.
           <View
-            accessibilityRole="checkbox"
-            accessibilityState={{ checked: selected }}
             style={{
               width: 20,
               height: 20,
@@ -173,14 +174,13 @@ export function IssueRow({
           >
             {alert.title}
           </Text>
-          {subtitle ? (
-            <Text
-              style={[type.meta, { color: theme.textMd, marginTop: spacing[1] }]}
-              numberOfLines={1}
-            >
-              {subtitle}
-            </Text>
-          ) : null}
+          <Text
+            style={[type.meta, { color: theme.textMd, marginTop: spacing[1] }]}
+            // Two lines, so that the device is still there in large text.
+            numberOfLines={2}
+          >
+            {alertRowMeta(alert)}
+          </Text>
         </View>
         <Text style={[type.meta, { color: theme.textLo }]}>{time}</Text>
       </Pressable>

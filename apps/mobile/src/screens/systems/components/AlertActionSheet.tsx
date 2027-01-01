@@ -2,6 +2,7 @@ import { Modal, Pressable, Text, View } from 'react-native';
 
 import { useApprovalTheme, radii, spacing, type } from '../../../theme';
 import type { Alert } from '../../../services/api';
+import { alertStatusOf, canAcknowledge } from '../../alerts/alertStatus';
 
 interface Props {
   visible: boolean;
@@ -12,8 +13,8 @@ interface Props {
 }
 
 // Bottom-anchored action sheet for an alert row. Shows Acknowledge (when
-// the alert is not yet acked) and Copy alert ID. Resolve and Mute are
-// intentionally omitted in v1 — no mobile-surfaced API for them yet.
+// the alert is active) and Copy alert ID. Resolve is on the alert's own page,
+// where its note can be written.
 export function AlertActionSheet({
   visible,
   alert,
@@ -22,7 +23,7 @@ export function AlertActionSheet({
   onCopyId,
 }: Props) {
   const theme = useApprovalTheme('dark');
-  const showAcknowledge = !!alert && !alert.acknowledged;
+  const showAcknowledge = !!alert && canAcknowledge(alertStatusOf(alert));
 
   return (
     <Modal
@@ -138,6 +139,7 @@ function ActionRow({
   return (
     <Pressable
       onPress={onPress}
+      accessibilityRole="button"
       style={({ pressed }) => ({
         minHeight: 56,
         paddingHorizontal: spacing[6],

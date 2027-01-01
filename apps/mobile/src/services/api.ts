@@ -127,6 +127,20 @@ function isSessionRefusal(error: unknown): boolean {
 }
 
 // Types
+/** The `alert_status` values of the server. */
+export type AlertStatus = 'active' | 'acknowledged' | 'resolved' | 'suppressed' | 'dismissed';
+
+/** The `device_status` values of the server, and `unknown` for anything else. */
+export type DeviceStatus =
+  | 'online'
+  | 'offline'
+  | 'maintenance'
+  | 'decommissioned'
+  | 'quarantined'
+  | 'updating'
+  | 'pending'
+  | 'unknown';
+
 export interface Alert {
   id: string;
   title: string;
@@ -141,9 +155,24 @@ export interface Alert {
   source?: string;
   deviceId?: string;
   deviceName?: string;
+  /** Whose alert it is. The inbox sends only the id. */
+  organizationId?: string;
+  organizationName?: string;
+  /** Absent only on an alert that was not read from the server (chat cards). */
+  status?: AlertStatus;
+  /** True only while the status is `acknowledged`; a resolved alert is not. */
   acknowledged: boolean;
   acknowledgedAt?: string;
   acknowledgedBy?: string;
+  /** The names come with the single read only. */
+  acknowledgedByName?: string;
+  resolvedAt?: string;
+  resolvedBy?: string;
+  resolvedByName?: string;
+  dismissedAt?: string;
+  dismissedBy?: string;
+  dismissedByName?: string;
+  resolutionNote?: string;
   createdAt: string;
   updatedAt: string;
   metadata?: Record<string, unknown>;
@@ -157,7 +186,7 @@ export interface Device {
   os?: string;
   agentVersion?: string;
   serialNumber?: string;
-  status: 'online' | 'offline' | 'warning';
+  status: DeviceStatus;
   lastSeen?: string;
   organizationId?: string;
   organizationName?: string;
@@ -355,12 +384,19 @@ type MobileAlertRecord = {
   title: string;
   message: string;
   severity: Alert['severity'];
-  status: 'active' | 'acknowledged' | 'resolved' | 'suppressed' | 'dismissed';
+  status: AlertStatus;
   triggeredAt?: string;
   createdAt?: string;
   acknowledgedAt?: string | null;
   acknowledgedBy?: string | null;
+  acknowledgedByName?: string | null;
   resolvedAt?: string | null;
+  resolvedBy?: string | null;
+  resolvedByName?: string | null;
+  dismissedAt?: string | null;
+  dismissedBy?: string | null;
+  dismissedByName?: string | null;
+  resolutionNote?: string | null;
   type?: string;
   /**
    * The rule's alert-template category, joined server-side (#4535). Alerts
@@ -377,8 +413,17 @@ type MobileAlertRecord = {
   device?: {
     id?: string;
     hostname?: string | null;
+    displayName?: string | null;
   } | null;
   orgId?: string;
+  orgName?: string | null;
+};
+
+type DeviceInterfaceRecord = {
+  interfaceName?: string | null;
+  ipAddress?: string | null;
+  ipType?: string | null;
+  isPrimary?: boolean | null;
 };
 
 type MobileDeviceRecord = {
@@ -415,6 +460,12 @@ type MobileDeviceRecord = {
   publicIp?: string | null;
   openAlertCount?: number | null;
   openTicketCount?: number | null;
+  agentVersion?: string | null;
+  /** The core routes' names for the public address: the detail's, the list's. */
+  lastSeenIp?: string | null;
+  wanIp?: string | null;
+  /** Sent by the core detail route only, which has no ready-made `lanIp`. */
+  networkInterfaces?: DeviceInterfaceRecord[] | null;
   /** Sent by the core detail route (`GET /api/v1/devices/:id`, #10838). */
   wakeAvailability?: Device['wakeAvailability'] | null;
 };
@@ -706,32 +757,51 @@ function contextSource(context: unknown): string | undefined {
 }
 
 function mapAlert(alert: MobileAlertRecord): Alert {
-  const normalizedSeverity: Alert['severity'] =
-    alert.severity === 'info' ? 'low' : alert.severity;
   const createdAt = alert.triggeredAt || alert.createdAt || new Date().toISOString();
   return {
     id: alert.id,
     title: alert.title,
     message: alert.message,
-    severity: normalizedSeverity,
+    severity: alert.severity,
     type: alert.type || 'alert',
     category: alert.category ?? undefined,
     source: alert.source ?? contextSource(alert.context),
     deviceId: alert.device?.id || alert.deviceId || undefined,
-    deviceName: alert.device?.hostname || alert.deviceName || undefined,
-    acknowledged: alert.status === 'acknowledged' || alert.status === 'resolved' || Boolean(alert.acknowledgedAt),
+    // The name the device list shows, where the answer has it.
+    deviceName:
+      alert.deviceName?.trim()
+      || alert.device?.displayName?.trim()
+      || alert.device?.hostname
+      || undefined,
+    organizationId: alert.orgId || undefined,
+    organizationName: alert.orgName || undefined,
+    status: alert.status,
+    // The status alone decides. `acknowledgedAt` stays on an alert that was
+    // resolved afterwards, or that is open again.
+    acknowledged: alert.status === 'acknowledged',
     acknowledgedAt: alert.acknowledgedAt || undefined,
     acknowledgedBy: alert.acknowledgedBy || undefined,
+    acknowledgedByName: alert.acknowledgedByName || undefined,
+    resolvedAt: alert.resolvedAt || undefined,
+    resolvedBy: alert.resolvedBy || undefined,
+    resolvedByName: alert.resolvedByName || undefined,
+    dismissedAt: alert.dismissedAt || undefined,
+    dismissedBy: alert.dismissedBy || undefined,
+    dismissedByName: alert.dismissedByName || undefined,
+    resolutionNote: alert.resolutionNote?.trim() || undefined,
     createdAt,
     updatedAt: alert.resolvedAt || alert.acknowledgedAt || createdAt,
     metadata: { orgId: alert.orgId, status: alert.status }
   };
 }
 
-function mapStatus(status: string | undefined): Device['status'] {
-  if (status === 'online') return 'online';
-  if (status === 'offline' || status === 'decommissioned') return 'offline';
-  return 'warning';
+const DEVICE_STATUSES: ReadonlySet<string> = new Set<DeviceStatus>([
+  'online', 'offline', 'maintenance', 'decommissioned', 'quarantined', 'updating', 'pending',
+]);
+
+/** The server's own status word; `unknown` for one this app does not have. */
+export function mapStatus(status: string | null | undefined): DeviceStatus {
+  return status && DEVICE_STATUSES.has(status) ? (status as DeviceStatus) : 'unknown';
 }
 
 function mapDevice(device: MobileDeviceRecord): Device {
@@ -739,9 +809,10 @@ function mapDevice(device: MobileDeviceRecord): Device {
   const updatedAt = device.updatedAt || createdAt;
   return {
     id: device.id,
-    name: device.displayName || device.hostname || device.id,
+    name: device.displayName?.trim() || device.hostname || device.id,
     hostname: device.hostname || undefined,
     os: device.osType || undefined,
+    agentVersion: device.agentVersion || undefined,
     status: mapStatus(device.status),
     lastSeen: device.lastSeenAt || undefined,
     organizationId: device.orgId || undefined,
@@ -757,7 +828,7 @@ function mapDevice(device: MobileDeviceRecord): Device {
     osVersion: device.osVersion ?? undefined,
     lastUser: device.lastUser ?? undefined,
     lanIp: device.lanIp ?? undefined,
-    publicIp: device.publicIp ?? undefined,
+    publicIp: device.publicIp ?? device.lastSeenIp ?? device.wanIp ?? undefined,
     openAlertCount: device.openAlertCount ?? undefined,
     openTicketCount: device.openTicketCount ?? undefined,
     // Without this the screen's Wake gate never sees the server's decision.
@@ -1136,6 +1207,17 @@ export async function acknowledgeAlert(id: string): Promise<Alert> {
   return mapAlert(response);
 }
 
+/** Resolve an alert, with an optional note. As slow as an acknowledge. */
+export async function resolveAlert(id: string, note?: string): Promise<Alert> {
+  const trimmed = note?.trim();
+  const response = await request<MobileAlertRecord>(
+    `/alerts/${id}/resolve`,
+    { method: 'POST', body: JSON.stringify(trimmed ? { note: trimmed } : {}) },
+    ACKNOWLEDGE_TIMEOUT_MS
+  );
+  return mapAlert(response);
+}
+
 export async function getAlertStats(): Promise<{
   total: number;
   critical: number;
@@ -1278,13 +1360,89 @@ export async function getDevicesPaged(orgId?: string | null): Promise<PagedResul
   return { items: rows.map(mapDevice), total, truncated };
 }
 
-export async function getDevices(orgId?: string | null): Promise<Device[]> {
-  return (await getDevicesPaged(orgId)).items;
+export interface DeviceListQuery {
+  orgId?: string | null;
+  status?: 'online' | 'offline';
+  search?: string;
+  /** `nextCursor` of the page before, asked with the same filters. */
+  cursor?: string | null;
+  limit?: number;
+}
+
+export interface DeviceListPage {
+  items: Device[];
+  /**
+   * How many devices match the filters. Null where the server did not say, and
+   * on every page after the first: there it counts only what is left.
+   */
+  total: number | null;
+  nextCursor: string | null;
+}
+
+/**
+ * One page of the device list, filtered by the server.
+ *
+ * A search goes to the core list: `/mobile/devices` matches only the hostname,
+ * and only in the letter case it is stored in, while the core list matches the
+ * display name too and ignores case. Its rows carry no organization name and no
+ * open counts.
+ */
+export async function getDevices(query: DeviceListQuery = {}): Promise<DeviceListPage> {
+  const params = new URLSearchParams({ limit: String(query.limit ?? DEVICE_PAGE_LIMIT) });
+  if (query.orgId) params.set('orgId', query.orgId);
+  if (query.status) params.set('status', query.status);
+  if (query.cursor) params.set('cursor', query.cursor);
+  const search = query.search?.trim();
+  let response: ListResponse<MobileDeviceRecord>;
+  if (search) {
+    params.set('search', search);
+    params.set('includeTotal', 'true');
+    response = await coreRequest<ListResponse<MobileDeviceRecord>>(`/devices?${params.toString()}`);
+  } else {
+    response = await request<ListResponse<MobileDeviceRecord>>(`/devices?${params.toString()}`);
+  }
+  const total = response.pagination?.total;
+  return {
+    items: (Array.isArray(response.data) ? response.data : []).map(mapDevice),
+    total: !query.cursor && typeof total === 'number' ? total : null,
+    nextCursor: response.pagination?.nextCursor ?? null,
+  };
+}
+
+/** Best address first: the order the device list's own `lanIp` is picked in. */
+function pickLanIp(interfaces: DeviceInterfaceRecord[]): string | undefined {
+  const unroutable = (ip: string) => /^(169\.254\.|127\.|fe80:|::1$)/i.test(ip);
+  const rank = (i: DeviceInterfaceRecord) =>
+    (i.isPrimary ? 0 : 4) + (i.ipType === 'ipv4' ? 0 : 2) + (unroutable(i.ipAddress ?? '') ? 1 : 0);
+  return interfaces
+    .filter((i) => Boolean(i.ipAddress))
+    .sort((a, b) => rank(a) - rank(b) || (a.interfaceName ?? '').localeCompare(b.interfaceName ?? ''))[0]
+    ?.ipAddress ?? undefined;
 }
 
 export async function getDevice(id: string): Promise<Device> {
   const response = await requestWithPrefix<MobileDeviceRecord>(`/devices/${id}`, API_CORE_PREFIX);
-  return mapDevice(response);
+  return mapDevice({ ...response, lanIp: response.lanIp ?? pickLanIp(response.networkInterfaces ?? []) });
+}
+
+/**
+ * The open alerts and tickets of one device. `getDevice`'s answer has neither
+ * count; the mobile list has both, so this asks the list for the one hostname.
+ * Empty where the list does not have the device or could not count.
+ */
+export async function getDeviceOpenCounts(
+  device: Pick<Device, 'id' | 'hostname' | 'organizationId'>
+): Promise<Pick<Device, 'openAlertCount' | 'openTicketCount'>> {
+  if (!device.hostname) return {};
+  const params = new URLSearchParams({ limit: String(DEVICE_PAGE_LIMIT), search: device.hostname });
+  if (device.organizationId) params.set('orgId', device.organizationId);
+  const response = await request<ListResponse<MobileDeviceRecord>>(`/devices?${params.toString()}`);
+  const row = (response.data ?? []).find((d) => d.id === device.id);
+  if (!row) return {};
+  return {
+    openAlertCount: row.openAlertCount ?? undefined,
+    openTicketCount: row.openTicketCount ?? undefined,
+  };
 }
 
 export interface FleetFindingCounts {

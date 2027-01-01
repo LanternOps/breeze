@@ -23,7 +23,9 @@ import {
   resolveOrgName,
   type SystemsSlices,
 } from './mergeSystemsResults';
+import { alertsChangedRevision } from './alertsRefreshSignal';
 import { findingsChangedRevision, shouldRefreshOnFocus } from './findingsRefreshSignal';
+import { nameAlerts } from './nameAlerts';
 import {
   buildFindingsSummary,
   foldFindingsIntoOrgRollups,
@@ -356,10 +358,15 @@ export function useSystemsData() {
   // slices landed consumes the signal.
   const FOCUS_DEBOUNCE_MS = 60_000;
   const seenFindingsRevision = useRef<number>(findingsChangedRevision());
+  // The same bypass for an alert handled on its own page, consumed only once
+  // the active alerts themselves came back.
+  const seenAlertsRevision = useRef<number>(alertsChangedRevision());
   const refreshIfStale = useCallback(() => {
     const signalRevision = findingsChangedRevision();
+    const alertsRevision = alertsChangedRevision();
     if (
-      !shouldRefreshOnFocus({
+      alertsRevision === seenAlertsRevision.current
+      && !shouldRefreshOnFocus({
         now: Date.now(),
         lastFetchAt: lastFetchAt.current,
         debounceMs: FOCUS_DEBOUNCE_MS,
@@ -370,26 +377,38 @@ export function useSystemsData() {
       return;
     }
     const generationBefore = findingsGenerationRef.current;
+    const alertsGenerationBefore = activeAlertsGenerationRef.current;
     void fetchAll('refresh').then(() => {
       // Consume the bypass only if the COUNTS call actually resolved this
       // round — not merely because some other slice did.
       if (findingsGenerationRef.current !== generationBefore) {
         seenFindingsRevision.current = signalRevision;
       }
+      if (activeAlertsGenerationRef.current !== alertsGenerationBefore) {
+        seenAlertsRevision.current = alertsRevision;
+      }
     });
   }, [fetchAll]);
 
   // Apply the local org filter if one is active.
   const filteredAlerts = useMemo(() => {
-    if (!filterOrgId) return data.alerts;
-    return data.alerts.filter((a) => alertOrgId(a) === filterOrgId);
-  }, [data.alerts, filterOrgId]);
+    const named = nameAlerts(data.alerts, data.orgs, data.devices);
+    if (!filterOrgId) return named;
+    return named.filter((a) => alertOrgId(a) === filterOrgId);
+  }, [data.alerts, data.orgs, data.devices, filterOrgId]);
 
   // ACTIVE ISSUES reads the active-only page; RECENT reads the full one.
   const filteredActiveAlerts = useMemo(() => {
-    if (!filterOrgId) return data.activeAlerts;
-    return data.activeAlerts.filter((a) => alertOrgId(a) === filterOrgId);
-  }, [data.activeAlerts, filterOrgId]);
+    const named = nameAlerts(data.activeAlerts, data.orgs, data.devices);
+    if (!filterOrgId) return named;
+    return named.filter((a) => alertOrgId(a) === filterOrgId);
+  }, [data.activeAlerts, data.orgs, data.devices, filterOrgId]);
+
+  // ACTIVE ISSUES leaves these out, so an empty section has to say so.
+  const lowerAlertsOpen = useMemo(
+    () => filteredActiveAlerts.some((a) => !a.acknowledged && !ISSUE_SEVERITIES.has(a.severity)),
+    [filteredActiveAlerts],
+  );
 
   const activeIssues = useMemo(
     () =>
@@ -484,7 +503,7 @@ export function useSystemsData() {
       total++;
       if (d.status === 'online') online++;
       else if (d.status === 'offline') offline++;
-      else if (d.status === 'warning') maintenance++;
+      else if (d.status === 'maintenance') maintenance++;
     }
     return { total, online, offline, maintenance };
   }, [filterOrgId, data.devices]);
@@ -523,6 +542,7 @@ export function useSystemsData() {
   return {
     ...data,
     activeIssues,
+    lowerAlertsOpen,
     recent,
     orgRollups,
     findingsCount,

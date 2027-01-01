@@ -1,6 +1,14 @@
 import { describe, expect, it } from 'vitest';
 
-import { formatCountLabel, formatDetailValue, formatIpValue, formatOsVersionValue } from './deviceDetailFields';
+import {
+  deviceReadFailure,
+  formatCountLabel,
+  formatDetailValue,
+  formatIpValue,
+  formatOsVersionValue,
+  formatReadValue,
+  mergeDevice,
+} from './deviceDetailFields';
 
 // #5140: Device Details v1 fields (decision #5117-2) — pure formatting rules
 // so DeviceDetailScreen's render logic stays a straight prop-to-JSX mapping.
@@ -65,11 +73,47 @@ describe('formatCountLabel', () => {
     expect(formatCountLabel('Open tickets', 4)).toBe('Open tickets · 4');
   });
 
-  it('em-dashes a genuinely absent (undefined) count', () => {
-    expect(formatCountLabel('Open alerts', undefined)).toBe('Open alerts · —');
+  it('has no text for a count that is not known: a dash there reads as none', () => {
+    expect(formatCountLabel('Open alerts', undefined)).toBeNull();
+    expect(formatCountLabel('Open tickets', null)).toBeNull();
+  });
+});
+
+describe('formatReadValue', () => {
+  it('shows a known value at once', () => {
+    expect(formatReadValue('192.0.2.5', true, 'reading')).toBe('192.0.2.5');
   });
 
-  it('em-dashes a null count', () => {
-    expect(formatCountLabel('Open tickets', null)).toBe('Open tickets · —');
+  it('calls a missing value none only once the device was read', () => {
+    expect(formatReadValue('—', false, 'reading')).toBe('Loading…');
+    expect(formatReadValue('—', false, 'failed')).toBe('Unavailable');
+    expect(formatReadValue('—', false, 'read')).toBe('—');
+  });
+});
+
+describe('deviceReadFailure', () => {
+  it('tells a device that is gone from a read that failed', () => {
+    expect(deviceReadFailure(null)).toBeNull();
+    expect(deviceReadFailure({ statusCode: 404 })).toMatchObject({ gone: true });
+    expect(deviceReadFailure({ statusCode: 403 })).toMatchObject({ gone: true });
+    expect(deviceReadFailure(new Error('GET /x 500'))).toEqual({
+      gone: false,
+      text: 'Could not refresh this device. What you see may be out of date.',
+    });
+  });
+});
+
+describe('mergeDevice', () => {
+  const known = { id: 'd1', name: 'PC-1', status: 'online', lanIp: '192.0.2.5', openAlertCount: 3, createdAt: '', updatedAt: '' } as const;
+
+  it('replaces only what the answer carries', () => {
+    expect(mergeDevice(known, { status: 'offline', lanIp: undefined, openAlertCount: undefined, lastUser: 'kim' })).toEqual({
+      ...known, status: 'offline', lastUser: 'kim',
+    });
+    expect(mergeDevice(known, null)).toBe(known);
+  });
+
+  it('takes a real zero', () => {
+    expect(mergeDevice(known, { openAlertCount: 0 }).openAlertCount).toBe(0);
   });
 });

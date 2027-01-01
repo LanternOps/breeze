@@ -5,6 +5,7 @@ import { useApprovalTheme, palette, spacing, type } from '../../../theme';
 import type { Alert } from '../../../services/api';
 import { haptic } from '../../../lib/motion';
 import { relativeTime } from '../../../lib/relativeTime';
+import { alertRowLabel, alertRowMeta, isHandled } from './alertRowCopy';
 
 interface Props {
   alert: Alert;
@@ -27,8 +28,8 @@ function severityColor(sev: Alert['severity']): string {
   }
 }
 
-// Lighter than IssueRow: no device subtitle, no severity weight in copy.
-// Recent is context, not action.
+// Lighter than IssueRow: Recent is context, not action. An alert that was
+// handled is dimmed and says what became of it.
 export function RecentRow({
   alert,
   onPress,
@@ -37,7 +38,9 @@ export function RecentRow({
   dividerColor,
 }: Props) {
   const theme = useApprovalTheme('dark');
-  const dot = alert.acknowledged ? theme.textLo : severityColor(alert.severity);
+  const handled = isHandled(alert);
+  const time = relativeTime(alert.createdAt);
+  const dot = handled ? theme.textLo : severityColor(alert.severity);
 
   return (
     <Animated.View
@@ -46,6 +49,8 @@ export function RecentRow({
       layout={LinearTransition.duration(220)}
     >
       <Pressable
+        accessibilityRole="button"
+        accessibilityLabel={alertRowLabel(alert, time)}
         onPress={() => {
           haptic.tap();
           onPress();
@@ -75,22 +80,21 @@ export function RecentRow({
             marginRight: spacing[3],
           }}
         />
-        <Text
-          style={[
-            type.body,
-            {
-              color: alert.acknowledged ? theme.textMd : theme.textHi,
-              flex: 1,
-              marginRight: spacing[3],
-            },
-          ]}
-          numberOfLines={1}
-        >
-          {alert.title}
-        </Text>
-        <Text style={[type.meta, { color: theme.textLo }]}>
-          {relativeTime(alert.createdAt)}
-        </Text>
+        <View style={{ flex: 1, marginRight: spacing[3] }}>
+          <Text
+            style={[type.body, { color: handled ? theme.textMd : theme.textHi }]}
+            numberOfLines={1}
+          >
+            {alert.title}
+          </Text>
+          <Text
+            style={[type.meta, { color: theme.textLo, marginTop: spacing[1] }]}
+            numberOfLines={2}
+          >
+            {alertRowMeta(alert)}
+          </Text>
+        </View>
+        <Text style={[type.meta, { color: theme.textLo }]}>{time}</Text>
       </Pressable>
       {showDivider ? (
         <View

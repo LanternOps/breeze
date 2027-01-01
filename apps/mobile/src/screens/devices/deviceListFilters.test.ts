@@ -1,11 +1,11 @@
 import { describe, it, expect } from 'vitest';
 
 import {
+  chipLabel,
   deviceRowMeta,
-  matchesQuery,
-  matchesStatus,
-  shapeDeviceList,
-  statusCounts,
+  emptyListText,
+  orderDevices,
+  shownOfTotal,
 } from './deviceListFilters';
 import type { Device } from '../../services/api';
 
@@ -24,81 +24,36 @@ const dev = (over: Partial<Device>): Device =>
     updatedAt: '2026-08-18T00:00:00Z',
   }) as Device;
 
-describe('matchesStatus', () => {
-  it('treats warning as not-online, because a warning box is not healthy', () => {
-    expect(matchesStatus(dev({ status: 'warning' }), 'offline')).toBe(true);
-    expect(matchesStatus(dev({ status: 'warning' }), 'online')).toBe(false);
-  });
-
-  it('all matches everything', () => {
-    for (const s of ['online', 'offline', 'warning'] as const) {
-      expect(matchesStatus(dev({ status: s }), 'all')).toBe(true);
-    }
-  });
-});
-
-describe('matchesQuery', () => {
-  it('matches name, hostname, site and OS, case-insensitively', () => {
-    const d = dev({ name: 'Reception', hostname: 'RECEP-01', os: 'windows', siteName: 'HQ' });
-    for (const q of ['recep', 'RECEP-01', 'WINDOWS', 'hq']) {
-      expect(matchesQuery(d, q)).toBe(true);
-    }
-    expect(matchesQuery(d, 'zzz')).toBe(false);
-  });
-
-  it('an empty or whitespace query matches everything', () => {
-    expect(matchesQuery(dev({}), '   ')).toBe(true);
-  });
-
-  it('does not throw on devices missing optional fields', () => {
-    expect(matchesQuery(dev({ name: 'X', hostname: undefined, os: undefined }), 'x')).toBe(true);
-  });
-});
-
-describe('shapeDeviceList', () => {
-  const fleet = [
-    dev({ id: '1', name: 'Zulu', status: 'online' }),
-    dev({ id: '2', name: 'Alpha', status: 'offline' }),
-    dev({ id: '3', name: 'Mike', status: 'warning' }),
-    dev({ id: '4', name: 'Bravo', status: 'online' }),
-  ];
-
-  it('sorts problems first, then alphabetically', () => {
-    // A phone user opens this to find what is broken, so offline leads.
-    const out = shapeDeviceList(fleet, { status: 'all', query: '' });
-    expect(out.map((d) => d.name)).toEqual(['Alpha', 'Mike', 'Bravo', 'Zulu']);
-  });
-
-  it('restricts to one organization when asked', () => {
-    const scoped = [
-      dev({ id: '1', name: 'A', organizationId: 'o1' }),
-      dev({ id: '2', name: 'B', organizationId: 'o2' }),
+describe('orderDevices', () => {
+  it('sorts problems first, then alphabetically, and leaves the input alone', () => {
+    const fleet = [
+      dev({ name: 'Zulu' }),
+      dev({ name: 'Alpha', status: 'offline' }),
+      dev({ name: 'Mike', status: 'maintenance' }),
+      dev({ name: 'Bravo' }),
     ];
-    const out = shapeDeviceList(scoped, { status: 'all', query: '', orgId: 'o1' });
-    expect(out.map((d) => d.id)).toEqual(['1']);
-  });
-
-  it('combines status and text filters', () => {
-    const out = shapeDeviceList(fleet, { status: 'offline', query: 'a' });
-    expect(out.map((d) => d.name)).toEqual(['Alpha']);
-  });
-
-  it('does not mutate the input array', () => {
-    const before = fleet.map((d) => d.id);
-    shapeDeviceList(fleet, { status: 'all', query: '' });
-    expect(fleet.map((d) => d.id)).toEqual(before);
+    expect(orderDevices(fleet).map((d) => d.name)).toEqual(['Alpha', 'Mike', 'Bravo', 'Zulu']);
+    expect(fleet[0].name).toBe('Zulu');
   });
 });
 
-describe('statusCounts', () => {
-  it('counts warning devices as offline so the chips sum to the total', () => {
-    const c = statusCounts([
-      dev({ id: '1', status: 'online' }),
-      dev({ id: '2', status: 'offline' }),
-      dev({ id: '3', status: 'warning' }),
-    ]);
-    expect(c).toEqual({ all: 3, online: 1, offline: 2 });
-    expect(c.online + c.offline).toBe(c.all);
+describe('what the list says about itself', () => {
+  it('shows a number only where the server gave one', () => {
+    expect(chipLabel('Offline', 0)).toBe('Offline 0');
+    expect(chipLabel('Offline', null)).toBe('Offline');
+  });
+
+  it('says how many of how many', () => {
+    expect(shownOfTotal(100, 240, true)).toBe('Showing 100 of 240 devices');
+    expect(shownOfTotal(1, 1, false)).toBe('Showing 1 of 1 device');
+    expect(shownOfTotal(101, 100, false)).toBe('Showing 101 of 101 devices');
+    expect(shownOfTotal(100, null, true)).toBe('Showing 100 devices, there are more');
+  });
+
+  it('says what the empty list was asked for', () => {
+    expect(emptyListText('', 'all')).toBe('No devices to show.');
+    expect(emptyListText('', 'offline')).toBe('No offline devices.');
+    expect(emptyListText(' desk ', 'online')).toBe('No online devices with "desk" in their name.');
   });
 });
 

@@ -1,68 +1,27 @@
 import type { Device } from '../../services/api';
 import { osLabel } from '../../lib/osLabel';
 
+/**
+ * The filters as the server counts them: "Offline" is the status offline and
+ * nothing else, the same devices that Systems counts as offline. A device in
+ * maintenance is under "All" only.
+ */
 export type DeviceStatusFilter = 'all' | 'online' | 'offline';
 
-/**
- * Client-side list shaping for the devices browser.
- *
- * Filtering and sorting happen here over the in-memory list rather than
- * round-tripping per keystroke. Kept pure so the ordering contract is testable
- * without a renderer.
- *
- * IMPORTANT: that list is ONE PAGE, not the fleet. This comment used to claim
- * `getDevices` "walks the cursor to the end of the fleet" — it never did; the
- * cursor walk could not obtain a first-page cursor from the server and stopped
- * after one page (#3753). So a filter here searches a subset, and a "no match"
- * result means "not on this page". The caller owns saying so.
- */
-
 /** Offline-first: the machines that need attention sort to the top. */
-const STATUS_WEIGHT: Record<Device['status'], number> = {
-  offline: 0,
-  warning: 1,
-  online: 2,
-};
-
-export function matchesStatus(device: Device, filter: DeviceStatusFilter): boolean {
-  if (filter === 'all') return true;
-  if (filter === 'online') return device.status === 'online';
-  // 'offline' deliberately includes 'warning': from a phone the question is
-  // "is this machine healthy", and a warning device is not.
-  return device.status !== 'online';
+function weight(status: Device['status']): number {
+  if (status === 'offline') return 0;
+  return status === 'online' ? 2 : 1;
 }
 
-export function matchesQuery(device: Device, query: string): boolean {
-  const q = query.trim().toLowerCase();
-  if (!q) return true;
-  return (
-    device.name.toLowerCase().includes(q)
-    || (device.hostname?.toLowerCase().includes(q) ?? false)
-    || (device.siteName?.toLowerCase().includes(q) ?? false)
-    || (device.os?.toLowerCase().includes(q) ?? false)
+/**
+ * The order of a list that came whole. A list that comes in pages stays in the
+ * server's order, or rows would jump as more of them arrive.
+ */
+export function orderDevices(devices: Device[]): Device[] {
+  return [...devices].sort(
+    (a, b) => weight(a.status) - weight(b.status) || a.name.localeCompare(b.name)
   );
-}
-
-export interface DeviceListOptions {
-  status: DeviceStatusFilter;
-  query: string;
-  /** When set, restrict to one organization. */
-  orgId?: string | null;
-}
-
-export function shapeDeviceList(devices: Device[], options: DeviceListOptions): Device[] {
-  const filtered = devices.filter(
-    (d) =>
-      matchesStatus(d, options.status)
-      && matchesQuery(d, options.query)
-      && (!options.orgId || d.organizationId === options.orgId)
-  );
-
-  return [...filtered].sort((a, b) => {
-    const weight = STATUS_WEIGHT[a.status] - STATUS_WEIGHT[b.status];
-    if (weight !== 0) return weight;
-    return a.name.localeCompare(b.name);
-  });
 }
 
 /**
@@ -80,13 +39,23 @@ export function deviceRowMeta(
   return device.os ? osLabel(device.os) : '—';
 }
 
-/** Counts for the filter chips, computed off the unfiltered fleet. */
-export function statusCounts(devices: Device[]): {
-  all: number;
-  online: number;
-  offline: number;
-} {
-  let online = 0;
-  for (const d of devices) if (d.status === 'online') online += 1;
-  return { all: devices.length, online, offline: devices.length - online };
+/** A chip with its number, or without one that the server has not given. */
+export function chipLabel(word: string, count: number | null): string {
+  return count === null ? word : `${word} ${count}`;
+}
+
+/** How many of how many the list shows. */
+export function shownOfTotal(shown: number, total: number | null, hasMore: boolean): string {
+  if (total === null) return hasMore ? `Showing ${shown} devices, there are more` : `Showing ${shown} devices`;
+  // A device can appear between two pages, so the total may lag behind.
+  const all = Math.max(total, shown);
+  return `Showing ${shown} of ${all} ${all === 1 ? 'device' : 'devices'}`;
+}
+
+/** The sentence of a list that the server says is empty. */
+export function emptyListText(query: string, status: DeviceStatusFilter): string {
+  const what = status === 'all' ? 'devices' : `${status} devices`;
+  const searched = query.trim();
+  if (searched) return `No ${what} with "${searched}" in their name.`;
+  return status === 'all' ? 'No devices to show.' : `No ${what}.`;
 }
