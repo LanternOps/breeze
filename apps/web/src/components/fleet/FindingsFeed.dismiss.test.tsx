@@ -76,7 +76,12 @@ const tick = async (...ids: string[]) => {
   for (const id of ids) fireEvent.click(await screen.findByTestId(`finding-select-${id}`));
 };
 const ask = () => fireEvent.click(screen.getByTestId('findings-bulk-action-dismiss'));
-const confirm = () => fireEvent.click(screen.getByTestId('findings-dismiss-confirm'));
+/** Gives the reason that is asked for, when the test gave none, and confirms. */
+const confirm = () => {
+  const reason = screen.getByTestId<HTMLTextAreaElement>('findings-dismiss-note');
+  if (reason.value === '') fireEvent.change(reason, { target: { value: 'noise' } });
+  fireEvent.click(screen.getByTestId('findings-dismiss-confirm'));
+};
 const toast = async () => {
   await waitFor(() => expect(showToast).toHaveBeenCalled());
   return vi.mocked(showToast).mock.calls;
@@ -142,14 +147,14 @@ describe('dismissing several findings', () => {
     expect(screen.queryByRole('dialog')).toBeNull();
   });
 
-  it('the note is optional', async () => {
+  it('sends nothing until a reason is given', async () => {
     render(<FindingsFeed />);
     await tick('f2');
     ask();
-    expect(screen.getByRole('dialog')).toHaveTextContent('Dismiss 1 finding?');
-    confirm();
-    await toast();
-    expect(patched).toEqual([{ id: 'f2', body: { action: 'dismiss' } }]);
+    expect(screen.getByRole('textbox', { name: 'Why are you dismissing this? (required)' })).toBeRequired();
+    fireEvent.click(screen.getByTestId('findings-dismiss-confirm'));
+    expect(screen.getByRole('dialog')).toBeInTheDocument();
+    expect(patched).toEqual([]);
   });
 
   it('sends at most five requests at a time', async () => {
@@ -250,24 +255,24 @@ describe('dismissing several findings', () => {
     );
   });
 
-  it('says beside the note that every finding gets it', async () => {
+  it('says beside the reason that every finding gets it', async () => {
     render(<FindingsFeed />);
     await tick('f1', 'f2');
     ask();
-    expect(screen.getByTestId('findings-dismiss-note')).toHaveAccessibleDescription('The note is stored on every finding that is dismissed.');
-    expect(screen.queryByTestId('findings-dismiss-no-note')).toBeNull();
+    expect(screen.getByTestId('findings-dismiss-note')).toHaveAccessibleDescription('The reason is stored on every finding that is dismissed.');
   });
 
-  it('offers no note for findings of several organizations, says why, and dismisses them without one', async () => {
+  it('asks for the reason also for findings of several organizations, and says that each of them gets it', async () => {
     otherOrg.add('f2');
     render(<FindingsFeed />);
     await tick('f1', 'f2');
     ask();
-    expect(screen.queryByTestId('findings-dismiss-note')).toBeNull();
-    expect(screen.getByTestId('findings-dismiss-no-note')).toHaveTextContent('A note can be given for the findings of one organization.');
+    expect(screen.getByTestId('findings-dismiss-note')).toHaveAccessibleDescription(/belong to several organizations/);
+    fireEvent.click(screen.getByTestId('findings-dismiss-confirm'));
+    expect(patched).toEqual([]);
     confirm();
     await toast();
-    expect(patched.map((p) => p.body)).toEqual([{ action: 'dismiss' }, { action: 'dismiss' }]);
+    expect(patched.map((p) => p.body)).toEqual([{ action: 'dismiss', notes: 'noise' }, { action: 'dismiss', notes: 'noise' }]);
   });
 
   it('says it when none was dismissed', async () => {

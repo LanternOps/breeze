@@ -1,48 +1,29 @@
-import { Fragment, useState } from 'react';
+import { Fragment, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import '@/lib/i18n';
-import { Check, ChevronDown, ChevronRight, Loader2, X } from 'lucide-react';
+import { Check, ChevronDown, ChevronRight, X } from 'lucide-react';
 import { formatDateTime, formatRelativeTime } from '@/lib/dateTimeFormat';
+import { formatNumber } from '@/lib/i18n/format';
 import { cn } from '@/lib/utils';
+import { orgScopeKey, useOrgScope } from '@/hooks/useOrgScope';
 import { useOrgStore } from '../../stores/orgStore';
 import { FilterSelect } from '../shared/FilterSelect';
 import { DeviceCell } from '../shared/list';
 import { MissingValue } from '../shared/states';
-import { fetchWithAuth } from '@/stores/auth';
 import { usePermissions } from '@/lib/permissions';
-import { runAction, ActionError } from '@/lib/runAction';
 import { CisBaselineLink } from './CisBaselineLink';
 import { CIS_ACTIONS_TD, CIS_ACTIONS_TH, CisListSearch, CisListView } from './CisListView';
 import { CIS_FILTERS, REMEDIATION_STATUSES, useCisList } from './useCisList';
 import HelpTooltip from '../shared/HelpTooltip';
-import { ConfirmDialog } from '../shared/ConfirmDialog';
-import { showToast } from '../shared/Toast';
-
-type Remediation = {
-  id: string;
-  orgId: string;
-  checkId: string;
-  deviceId: string;
-  baselineId: string | null;
-  action: string;
-  status: string;
-  approvalStatus: string;
-  requestedBy: string | null;
-  createdAt: string;
-  executedAt: string | null;
-  deviceHostname: string;
-  deviceDisplayName?: string | null;
-  baselineName: string | null;
-  // Audit evidence the API already stores (#9606).
-  approvedBy?: string | null;
-  approverName?: string | null;
-  approvedAt?: string | null;
-  approvalNote?: string | null;
-  beforeState?: Record<string, unknown> | null;
-  afterState?: Record<string, unknown> | null;
-  rollbackHint?: string | null;
-  details?: Record<string, unknown> | null;
-};
+import { BulkBar, gateBulkAction } from '../shared/list/BulkBar';
+import type { ListRowSelection } from '../shared/list/parts';
+import { SelectPageBox, SelectRowBox } from '../shared/list/SelectBoxes';
+import type { ObjectAction } from '../shared/list/types';
+import { useListSelection } from '../shared/list/useListSelection';
+import CisRemediationDecision, { type Decision } from './CisRemediationDecision';
+import {
+  DECISIONS_MAX, deviceLabel, isApprovable, isDecidable, requestReason, type DecisionOutcome, type RefusalReason, type Remediation,
+} from './cisRemediation';
 
 /** What the dispatch writes as `details.returnedForReapprovalReason` (jobs/cisJobs.ts, API). */
 const RETURN_REASONS = ['approval_expired', 'approver_lacks_execute'] as const;
@@ -59,14 +40,6 @@ const movedBeforeDispatch = (rem: Remediation) =>
 const endText = (rem: Remediation) => {
   const text = rem.status === 'failed' || rem.status === 'cancelled' ? rem.details?.error ?? rem.details?.queueError : null;
   return typeof text === 'string' && text.trim() ? text : null;
-};
-
-const deviceLabel = (rem: Remediation) => rem.deviceDisplayName || rem.deviceHostname;
-
-/** What the person who asked for the change wrote. */
-const requestReason = (rem: Remediation | undefined) => {
-  const reason = rem?.details?.reason;
-  return typeof reason === 'string' && reason.trim() ? reason : null;
 };
 
 const hasEvidence = (rem: Remediation) =>
@@ -93,24 +66,7 @@ interface CisRemediationsTabProps {
   onMutate?: () => void;
 }
 
-type Decision = { remediation: Remediation; approved: boolean };
-
-/** `POST /cis/remediate/approve` success bodies (approve and reject branches). */
-type DecisionResult = {
-  approved: boolean;
-  queued?: number;
-  rejected?: number;
-  failedActionIds?: string[];
-};
-
-const isRetryableDecisionError = (err: unknown) =>
-  !(err instanceof ActionError) ||
-  err.status === 0 ||
-  err.status >= 500 ||
-  err.code === 'MFA_REQUIRED';
-
-const isDecidable = (rem: Remediation) =>
-  rem.status === 'pending_approval' && rem.approvalStatus === 'pending';
+const idOf = (rem: Remediation) => rem.id;
 
 export default function CisRemediationsTab({ refreshKey, onMutate }: CisRemediationsTabProps) {
   const { t } = useTranslation('security');
@@ -118,81 +74,96 @@ export default function CisRemediationsTab({ refreshKey, onMutate }: CisRemediat
   // API re-checks it, plus MFA and site scope.
   const { can } = usePermissions();
   const canDecide = can('devices', 'execute');
-  const [decision, setDecision] = useState<Decision | null>(null);
-  const [decisionNote, setDecisionNote] = useState('');
-  const [deciding, setDeciding] = useState(false);
   const list = useCisList<Remediation, typeof CIS_FILTERS.remediations>({ path: '/cis/remediations', filters: CIS_FILTERS.remediations, refreshKey });
   const organizations = useOrgStore((s) => s.organizations);
   const [expandedId, setExpandedId] = useState<string | null>(null);
 
-  const openDecision = (remediation: Remediation, approved: boolean) => {
-    setDecisionNote('');
-    setDecision({ remediation, approved });
+  // ─── Deciding, one or several ───────────────────────────────────────────
+
+  const scopeKey = orgScopeKey(useOrgScope());
+  const view = JSON.stringify([scopeKey, list.view.filters, list.view.search.trim(), list.view.page, list.view.pageSize]);
+  const isSelectable = useCallback(
+    (rem: Remediation) => isDecidable(rem) || { reason: t('cisHardeningCisRemediationsTab.bulk.onlyWaiting') },
+    [t],
+  );
+  // Only what is on screen, as it is now: a request that left the page or was decided loses its tick.
+  const waitingIds = useMemo(() => (list.rows ? new Set(list.rows.filter(isDecidable).map(idOf)) : undefined), [list.rows]);
+  const selection = useListSelection<Remediation>({ getRowId: idOf, isSelectable, resetKey: view, presentIds: waitingIds });
+  const ticked = canDecide ? (list.rows ?? []).filter((rem) => isDecidable(rem) && selection.isSelected(rem.id)) : [];
+
+  // The question goes with the organization it was asked in, and does not come back with it.
+  const [asked, setAsked] = useState<{ scopeKey: string; decision: Decision } | null>(null);
+  if (asked && asked.scopeKey !== scopeKey) setAsked(null);
+  const question = asked?.scopeKey === scopeKey ? asked.decision : null;
+  // An answer that comes after the organization was switched closes its own question only.
+  const closeQuestion = () => setAsked((now) => (now === asked ? null : now));
+
+  // Why requests were not decided, for the view of the list they were asked in.
+  const [refused, setRefused] = useState<{ view: string; byId: ReadonlyMap<string, { rem: Remediation; reason: RefusalReason }> } | null>(null);
+  const refusals = refused?.view === view ? refused.byId : null;
+  const viewNow = useRef(view);
+  useEffect(() => { viewNow.current = view; }, [view]);
+  /** The reason to draw on a row: all but one are said of a request that still waits. */
+  const refusalOn = (rem: Remediation) => {
+    const reason = refusals?.get(rem.id)?.reason;
+    return reason && (reason === 'refused.decided' || isDecidable(rem)) ? reason : null;
+  };
+  // Those that the list, read again, no longer holds.
+  const refusedAway = refusals && list.rows && !list.read.loading
+    ? [...refusals.values()].filter(({ rem }) => !list.rows!.some((row) => row.id === rem.id))
+    : [];
+
+  const ask = (remediations: Remediation[], approved: boolean) => {
+    if (remediations.length > 0) setAsked({ scopeKey, decision: { remediations, approved } });
   };
 
-  const closeDecision = () => {
-    if (deciding) return;
-    setDecision(null);
-  };
-
-  const handleDecide = async () => {
-    if (!decision) return;
-    const { remediation, approved } = decision;
-    const errorFallback = approved
-      ? t('cisHardeningCisRemediationsTab.decision.approveFailed')
-      : t('cisHardeningCisRemediationsTab.decision.rejectFailed');
-    const note = decisionNote.trim();
-    setDeciding(true);
-    try {
-      const result = await runAction<DecisionResult>({
-        request: () => fetchWithAuth('/cis/remediate/approve', {
-          method: 'POST',
-          body: JSON.stringify({
-            actionIds: [remediation.id],
-            approved,
-            ...(note ? { note } : {}),
-          }),
-        }),
-        errorFallback,
-        friendly: (code) =>
-          code === 'MFA_REQUIRED' ? t('cisHardeningCisRemediationsTab.decision.mfaRequired') : undefined,
-      });
-      // The route answers 200 even when the approval was recorded but the job
-      // could not be queued — it reverts those rows to pending and lists them in
-      // `failedActionIds`. A success toast there would claim a fix is on its way
-      // when nothing was dispatched.
-      if (approved && (result?.failedActionIds?.length ?? 0) > 0) {
-        showToast({ type: 'warning', message: t('cisHardeningCisRemediationsTab.decision.queueFailed') });
-      } else {
-        showToast({
-          type: 'success',
-          message: approved
-            ? t('cisHardeningCisRemediationsTab.decision.approved', { checkId: remediation.checkId })
-            : t('cisHardeningCisRemediationsTab.decision.rejected', { checkId: remediation.checkId }),
-        });
+  const afterAnswer = (outcome: DecisionOutcome | null) => {
+    if (outcome && viewNow.current === view) {
+      selection.settle({ rowIds: outcome.done });
+      const byId = new Map(refusals ?? []);
+      for (const id of outcome.done) byId.delete(id);
+      for (const rem of question?.remediations ?? []) {
+        const reason = outcome.refused.get(rem.id);
+        if (reason) byId.set(rem.id, { rem, reason });
       }
-      setDecision(null);
-    } catch (err) {
-      if (err instanceof ActionError && err.status === 401) return;
-      if (!(err instanceof ActionError)) showToast({ type: 'error', message: errorFallback });
-      // Keep the dialog (and its note) open only when a retry can succeed:
-      // network failure, a server error, or MFA (after signing in again).
-      // Any other 4xx (already decided by someone else, gone, out of scope)
-      // would fail the same way again, so close it.
-      if (!isRetryableDecisionError(err)) setDecision(null);
-      // The row may have been decided by someone else meanwhile: refetch either way.
-    } finally {
-      setDeciding(false);
+      setRefused({ view, byId });
     }
     // The page's refresh bumps `refreshKey`, which refetches this table too.
     if (onMutate) onMutate();
     else list.read.reload();
   };
 
-  const columnCount = canDecide ? 10 : 9;
+  const rollbackReason = t('cisHardeningCisRemediationsTab.bulk.rollback');
+  const bulkActions: ObjectAction<Remediation, unknown>[] = [
+    {
+      id: 'approve', label: t('cisHardeningCisRemediationsTab.decision.approve'), surfaces: ['bulk'], matching: false, maxTargets: DECISIONS_MAX,
+      appliesTo: (rem) => isApprovable(rem) || { reason: rollbackReason },
+      explainIneligible: true,
+      run: async () => ask(ticked.filter(isApprovable), true),
+    },
+    {
+      id: 'reject', label: t('cisHardeningCisRemediationsTab.decision.reject'), surfaces: ['bulk'], matching: false, maxTargets: DECISIONS_MAX,
+      confirm: 'destructive',
+      appliesTo: isSelectable,
+      run: async () => ask(ticked, false),
+    },
+  ];
+  const tickedRows = new Map(ticked.map((rem) => [rem.id, { row: rem, facts: null }]));
+  const pageRows = list.rows ?? [];
+  const boxes: ListRowSelection<Remediation> = {
+    isSelected: selection.isSelected,
+    selectableReason: selection.selectableReason,
+    onToggleRow: (rem, shiftKey) => selection.toggleRow(rem, { shiftKey, pageRows }),
+    pageState: selection.pageState(pageRows),
+    onTogglePage: () => selection.togglePage(pageRows),
+    pageReason: pageRows.some(isDecidable) ? null : t('cisHardeningCisRemediationsTab.bulk.onlyWaiting'),
+    rowLabel: (rem) => `${rem.checkId}, ${deviceLabel(rem)}`,
+  };
+
+  const columnCount = canDecide ? 11 : 9;
 
   return (
-    <div className="rounded-lg border bg-card p-6 shadow-xs" data-testid="cis-remediations-tab">
+    <div className={cn('rounded-lg border bg-card p-6 shadow-xs', ticked.length > 0 && 'max-sm:pb-24')} data-testid="cis-remediations-tab">
       <div className="flex items-center justify-between">
         <h3 className="text-lg font-semibold">
           {t('cisHardeningCisRemediationsTab.title')}
@@ -217,6 +188,41 @@ export default function CisRemediationsTab({ refreshKey, onMutate }: CisRemediat
         <CisListSearch list={list} scope={t('cisHardeningCisRemediationsTab.searchPlaceholder')} testId="cis-remediations" />
       </div>
 
+      <span role="status" aria-live="polite" className="sr-only">{selection.announcement}</span>
+      {ticked.length > 0 && (
+        <div className="sm:sticky sm:top-0 sm:z-20 sm:mt-4">
+          <BulkBar
+            selectedLabel={t('common:list.selection.announceSelected', { count: ticked.length, formatted: formatNumber(ticked.length) })}
+            actions={bulkActions}
+            gateFor={(action) => gateBulkAction(action, { mode: 'ids', rows: tickedRows })}
+            onRun={(action) => action.run({ mode: 'ids', ids: ticked.map(idOf), facts: [] })}
+            onClear={selection.clear}
+            // No decision from rows that are being read again: they may be decided already.
+            unavailable={list.read.loading ? t('cisHardeningCisRemediationsTab.loading') : null}
+            testId="cis-remediations-bulk"
+          />
+        </div>
+      )}
+
+      {refusedAway.length > 0 && (
+        <div role="status" data-testid="cis-remediations-refused" className="mt-4 flex items-start gap-3 rounded-md border border-warning/40 bg-warning/10 px-3 py-2 text-sm">
+          <ul className="max-h-40 min-w-0 flex-1 space-y-1 overflow-y-auto wrap-break-word">
+            {refusedAway.map(({ rem, reason }) => (
+              <li key={rem.id}>{rem.checkId}, {deviceLabel(rem)}: {t(/* i18n-dynamic */ `cisHardeningCisRemediationsTab.bulk.${reason}`)}</li>
+            ))}
+          </ul>
+          <button
+            type="button"
+            onClick={() => setRefused({ view, byId: new Map([...refusals!].filter(([id]) => !refusedAway.some(({ rem }) => rem.id === id))) })}
+            aria-label={t('common:actions.close')}
+            title={t('common:actions.close')}
+            className="rounded-md p-1 hover:bg-muted"
+          >
+            <X className="h-4 w-4" aria-hidden="true" />
+          </button>
+        </div>
+      )}
+
       <CisListView
         list={list}
         object={t('common:stateParts.objects.remediations')}
@@ -227,6 +233,11 @@ export default function CisRemediationsTab({ refreshKey, onMutate }: CisRemediat
         testId="cis-remediations"
         head={
           <>
+            {canDecide && (
+              <th className="w-8 py-3 pl-4">
+                <SelectPageBox selection={boxes} testId="cis-remediations-select-page" hideLabel disabled={list.read.loading} />
+              </th>
+            )}
             <th className="w-8 px-4 py-3" />
             <th className="px-4 py-3">{t('cisHardeningCisRemediationsTab.table.checkId')}</th>
             <th className="px-4 py-3">{t('cisHardeningCisRemediationsTab.table.device')}</th>
@@ -245,6 +256,11 @@ export default function CisRemediationsTab({ refreshKey, onMutate }: CisRemediat
         {(rem) => (
           <Fragment key={rem.id}>
           <tr className="text-sm" data-testid={`cis-remediation-row-${rem.id}`}>
+            {canDecide && (
+              <td className="py-3 pl-4">
+                <SelectRowBox row={rem} id={rem.id} selection={boxes} testId={`cis-remediation-select-${rem.id}`} />
+              </td>
+            )}
             <td className="px-4 py-3">
               <button
                 type="button"
@@ -320,6 +336,11 @@ export default function CisRemediationsTab({ refreshKey, onMutate }: CisRemediat
                   {t(/* i18n-dynamic */ `cisHardeningCisRemediationsTab.returned.${returnReason(rem)}`)}
                 </p>
               )}
+              {refusalOn(rem) && (
+                <p data-testid={`cis-remediation-refused-${rem.id}`} className="mt-1 max-w-56 text-xs text-destructive">
+                  {t(/* i18n-dynamic */ `cisHardeningCisRemediationsTab.bulk.${refusalOn(rem)}`)}
+                </p>
+              )}
             </td>
             <td className="px-4 py-3 text-xs text-muted-foreground" title={formatDateTime(rem.createdAt)}>
               {formatRelativeTime(rem.createdAt)}
@@ -334,17 +355,18 @@ export default function CisRemediationsTab({ refreshKey, onMutate }: CisRemediat
                   <div className="inline-flex gap-2">
                     <button
                       type="button"
-                      onClick={() => openDecision(rem, true)}
-                      disabled={list.read.loading}
+                      onClick={() => ask([rem], true)}
+                      disabled={list.read.loading || !isApprovable(rem)}
+                      title={isApprovable(rem) ? undefined : rollbackReason}
                       data-testid={`cis-remediation-approve-${rem.id}`}
-                      className="inline-flex h-8 items-center gap-1 rounded-md border px-2.5 text-xs font-medium hover:bg-muted disabled:pointer-events-none disabled:opacity-50"
+                      className="inline-flex h-8 items-center gap-1 rounded-md border px-2.5 text-xs font-medium hover:bg-muted disabled:cursor-not-allowed disabled:opacity-50"
                     >
                       <Check className="h-3.5 w-3.5" aria-hidden="true" />
                       {t('cisHardeningCisRemediationsTab.decision.approve')}
                     </button>
                     <button
                       type="button"
-                      onClick={() => openDecision(rem, false)}
+                      onClick={() => ask([rem], false)}
                       disabled={list.read.loading}
                       data-testid={`cis-remediation-reject-${rem.id}`}
                       className="inline-flex h-8 items-center gap-1 rounded-md border px-2.5 text-xs font-medium text-destructive hover:bg-destructive/10 disabled:pointer-events-none disabled:opacity-50"
@@ -425,50 +447,7 @@ export default function CisRemediationsTab({ refreshKey, onMutate }: CisRemediat
         )}
       </CisListView>
 
-      <ConfirmDialog
-        open={decision !== null}
-        onClose={closeDecision}
-        onConfirm={() => void handleDecide()}
-        variant={decision?.approved ? 'warning' : 'destructive'}
-        isLoading={deciding}
-        confirmTestId="cis-remediation-decision-confirm"
-        title={decision?.approved
-          ? t('cisHardeningCisRemediationsTab.decision.approveTitle')
-          : t('cisHardeningCisRemediationsTab.decision.rejectTitle')}
-        message={!decision
-          ? ''
-          : decision.approved
-            ? t('cisHardeningCisRemediationsTab.decision.approveMessage', {
-                checkId: decision.remediation.checkId,
-                device: deviceLabel(decision.remediation),
-              })
-            : t('cisHardeningCisRemediationsTab.decision.rejectMessage', {
-                checkId: decision.remediation.checkId,
-                device: deviceLabel(decision.remediation),
-              })}
-        confirmLabel={decision?.approved
-          ? t('cisHardeningCisRemediationsTab.decision.approve')
-          : t('cisHardeningCisRemediationsTab.decision.reject')}
-      >
-        {requestReason(decision?.remediation) && (
-          <p className="mb-3 max-h-32 overflow-y-auto wrap-break-word text-sm" data-testid="cis-remediation-decision-reason">
-            <span className="font-medium">{t('cisHardeningCisRemediationsTab.detail.reason')}:</span>{' '}
-            {requestReason(decision?.remediation)}
-          </p>
-        )}
-        <label className="block text-sm font-medium" htmlFor="cis-remediation-decision-note">
-          {t('cisHardeningCisRemediationsTab.decision.noteLabel')}
-        </label>
-        <textarea
-          id="cis-remediation-decision-note"
-          data-testid="cis-remediation-decision-note"
-          value={decisionNote}
-          onChange={(e) => setDecisionNote(e.target.value)}
-          maxLength={1000}
-          rows={3}
-          className="mt-1 w-full rounded-md border bg-background px-3 py-2 text-sm"
-        />
-      </ConfirmDialog>
+      {question && <CisRemediationDecision decision={question} onClose={closeQuestion} onAnswered={afterAnswer} />}
     </div>
   );
 }
