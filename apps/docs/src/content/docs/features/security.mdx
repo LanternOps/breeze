@@ -110,7 +110,7 @@ ThreatDown (Malwarebytes' business brand) reports as `malwarebytes`. F-Secure pr
 
 **Security → Threats** (`/security/threats`) has the threats of every source in one list. You need permission to view devices (`devices:read`).
 
-On a device, **Threats on this device** on the **Security** tab is the same list for that device alone. **Review threats** on the status card at the top of the tab leads to it. **Quick scan** is on that card too, for people with `devices:execute`, when the web image is built with the antivirus features on.
+On a device, **Threats on this device** on the **Security** tab is the same list for that device alone. When the web image is built with `PUBLIC_ENABLE_ENDPOINT_AV_FEATURES=true`, the status card at the top of the tab has **Review threats**, which leads to that list, and, for people with `devices:execute`, **Quick scan**.
 
 ### Sources
 

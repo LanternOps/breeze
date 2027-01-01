@@ -177,7 +177,7 @@ describe.each(PAGES)('$name: a refresh that fails', (page) => {
     expect(screen.getAllByText(shown).length).toBeGreaterThan(0);
   });
 
-  // Threats is the shared list: its refusal is in `security403Sweep` and `shared/list/ObjectList.test.tsx`.
+  // Not part of this case: Threats is the shared list. Its refused load is in `security403Sweep`.
   if (page.name === 'Threats') return;
   it('takes the rows away when it is refused, without a Retry', async () => {
     await readTwice(page, refuse);
