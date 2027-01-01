@@ -274,3 +274,94 @@ None.
 - No real PSA, no real notification.
 - Full API and web unit suites and the other integration tests: left to CI.
 - The translations were written here and not read by native speakers.
+
+## Round 2
+
+All six points were true in the code. All are fixed, each with a test that failed first.
+
+| point | where | what changed |
+|---|---|---|
+| 1 | monitor page and service | Save is off while the switch is being written, and a submit by keyboard waits too. The service no longer writes a field that the request does not name |
+| 2 | monitors list | After an attach, the number of the monitor counts as not known until the list has answered, and the switch, bulk Disable and Delete say so |
+| 3 | escalation rail, list and drawer | The server names the missing channels. The page marks only those, also on inherited policies |
+| 4 | delete question of a channel | Policies are named only to a person with `alerts:read`; for anybody else they count in `hidden` |
+| 5 | policy drawer | A save sends only the part that was changed: the name, the steps, or both |
+| 6 | "Create PSA ticket" in the list and the side panel | "PSA ticket requested" only for a request that was placed. Otherwise the state of the earlier request, or the number of the ticket that exists |
+
+W7 is now **closed**: the mark on inherited policies was its open part here. The routing section still calls a live channel of one organization deleted (`RoutingSection.tsx`, lines above). This replaces the word **open** for W7 above, and the line "API, delivery rails read" among the lines for files that are not ours is done.
+
+### Details for each point
+
+1. In the service this was no large change. Fields that are checked as one are still written as one, because two requests could otherwise leave a pair that neither could save alone: `kind` with `condition`; `responses`, `recurrenceActions` and `aiAgentId`; `rearmMode` with `rearmDelayMinutes`; `deliveryMode` with `deliveryChannelIds`; `recurrenceThreshold` with `recurrenceWindowHours`. So a request that names one field of a group writes the whole group.
+2. Only the monitors of that attach lose their number. After the recommended monitors were attached or rules were converted, it is not known which monitors changed, so every row does. When the read after it fails, the list hides its rows, so nothing can be pressed.
+3. New file `services/delivery/missingPolicyChannels.ts`. `missingChannelIds` is sent only to a person whose save of that policy the server would take. Therefore a person who can only read sees the mark in the list, and "Unknown" for that channel in the drawer. An entry in a step that is no id at all counts as a channel that does not exist.
+4. The route hands the permission in; the rule itself is in `escalationPoliciesUsingChannel`.
+5. What counts as changed is measured against the policy as the form was opened, so a name that another person changed meanwhile is not sent back either. A save without a change closes the form and sends nothing, without a message. Steps in an old format, which the form adjusts and says so, are still sent with any save, also with a rename. When two people change steps, the later save still wins, because the steps are stored as one list.
+6. The state uses the words of the PSA ticket activity. The alert's own page keeps its copy, as ordered.
+
+### Deviations
+
+- Files touched beyond those of round 1, each named in a point: `services/monitors/monitorService.ts`, `routes/alerts/deliveryRails.ts`, `services/delivery/missingPolicyChannels.ts` (new), `deliveryActions.ts`. The types `missingChannelSteps` and `missingChannelIds` are in `deliveryActions.ts`; the lines above for `ChannelRoutingImpact` in the same file are still to do.
+- Four unit tests of the monitor service expected the stored value to be written back. They now expect that it is not written.
+
+### Seen red first
+
+- Point 1: two requests at the same time on a real database, the switch-off was lost; the unit test found 21 fields written for `{ enabled: false }`; in the page Save stayed on.
+- Point 2: no question. The test failed at first because of its own setup; after that was repaired, it failed for the missing question.
+- Point 3: 3 integration tests (fields missing), and in the page: inherited policy not marked, deleted said for an older server and for a 404.
+- Point 4: the integration test with a role that has `alerts:write` only got two names.
+- Point 5: 4 tests, all steps or an unchanged name were sent.
+- Point 6: 7 tests, one for each state, all said "PSA ticket requested".
+
+### What to look at in a browser
+
+1. Switch a monitor off on its page and press Save at once: Save is off until the switch is written.
+2. Attach a monitor without a policy from the list and press its switch at once: the question comes.
+3. A partner-wide policy with a deleted channel, seen from one organization: the inherited row says "Deleted channel in step n".
+4. A partner-wide policy with a channel of a suspended organization: no mark, "Unknown" in the drawer.
+5. Two people open one policy. One takes out a step and saves, the other renames it and saves: the step stays out.
+6. External PSA, an alert whose earlier request was rejected: the message names the state.
+
+### Checks of round 2
+
+- Web tests of `components/alerts`, `components/monitoring` and every test that reads source files: 352 of the 3484 web test files, 6664 tests passed.
+- API unit tests of `src/routes/alerts`, `src/services/delivery`, `src/services/monitor*`: 109 files, 1587 tests passed.
+- `vitest run contract` in `apps/api`: 296 files, 9715 tests passed, 3 skipped, 1 failed. The failure was `singleReader.contract.test.ts`, which asked to drop its exemption for the monitor service, because that no longer reads the stored lifecycle fields. The exemption was dropped and that file passed (3 tests). The other files were not run again after it.
+- API integration with a test database: 15 files, 181 tests passed. These are the suites of round 1, the new `escalationMissingChannels` (3 tests) and `monitorConcurrentPatch` (1 test), and the suites that save monitors.
+- API typecheck, both halves: passed.
+- `pnpm pre-pr` after the last change: 68 passed, 0 failed, 0 skipped. A run before it found one type error in `deliveryActions.test.ts`, which was fixed; its 22 tests passed again.
+
+Correction to round 1: "509 of 903 files", above in the checks and in the pull request text, had a wrong total. It was 509 of 3484 files.
+
+No second reviewer was run in this round. Nothing was looked at in a browser, no Playwright spec and no real PSA was used. Docs: no text became wrong.
+
+One private note for the orchestrator: `apps/api/src/routes/alerts/channels.ts`
+
+### Corrected sentences for the pull request text
+
+Summary, first and third point, and two new ones:
+
+````markdown
+- Deleting a notification channel names the routing rules and the escalation policies that use it, with the organization when several are in view. Policies that the person may not see or read are counted. A step whose channel no longer exists is marked in the policy list, also on inherited policies, and in the drawer. The server says which channels are missing.
+- A monitor's page shows whether it is on and has the switch. Switching off asks when a configuration policy uses the monitor, or when that is not known, with the same question on the page, in the list and in the bulk bar. Saving a monitor writes only the fields that the request names, so a save and a switch at the same time both stay.
+- Saving an escalation policy sends only what was changed.
+- With an external PSA, the alert list and the side panel create the PSA ticket. When the alert had a request before, they say what became of it.
+````
+
+"Not in here" now reads:
+
+````markdown
+Not in here: the PSA ticket in the device's Alerts tab, and the label and the offer of the action in the alert list row ("Create ticket").
+````
+
+"Blast radius" now reads:
+
+````markdown
+**Blast radius:** alert delivery settings, the alert list, the monitor pages and every update of a monitor through the API
+````
+
+"Evidence" is replaced by the checks of round 2 above. The integration tests with two organizations are `notificationChannelImpact` and `escalationMissingChannels`.
+
+### Corrected release note
+
+Before a notification channel is deleted, Breeze now names the escalation policies that use it as well as the routing rules, and it marks policy steps whose channel no longer exists, also in policies inherited from the partner. A monitor can be switched on and off on its own page, Breeze asks first when configuration policies use it, and you return to the monitor list as you left it. With tickets in an external PSA, you can create the PSA ticket from the alert list and the side panel, and Breeze says so when an earlier request was refused.
