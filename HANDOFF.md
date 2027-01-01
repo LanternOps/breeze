@@ -151,7 +151,7 @@ Refs #15677
 
 No page, list, table, filter, tab strip or overlay is added. Hand-written tables, overlays, tab strips, search boxes and formatters added: 0. No new noun; the glossary row **Threats** names the new address.
 
-Review run: in-session reviewer subagent
+Review run: in-session reviewer subagent (not for the last two commits)
 
 🤖 Generated with [Claude Code](https://claude.com/claude-code)
 
