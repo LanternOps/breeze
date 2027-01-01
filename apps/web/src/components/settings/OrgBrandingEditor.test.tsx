@@ -3,6 +3,7 @@ import { afterEach, describe, expect, it, vi, beforeEach } from 'vitest';
 
 import OrgBrandingEditor from './OrgBrandingEditor';
 import { fetchWithAuth } from '../../stores/auth';
+import { chooseFileByKeyboard, loadHiddenClass } from '../shared/form/fileFieldTestKit';
 
 vi.mock('../../stores/auth', () => ({
   fetchWithAuth: vi.fn()
@@ -366,6 +367,26 @@ describe('OrgBrandingEditor logo (#9673)', () => {
     await loaded(container);
     expect(preview()).toBeNull();
     expect(screen.getByText('No Partner logo configured')).toBeTruthy();
+  });
+
+  it('a person without a mouse reaches the upload with Tab and uploads a logo', async () => {
+    const unloadHiddenClass = loadHiddenClass();
+    try {
+      mockPortal({ logoUrl: null, partnerLogoUrl: null });
+      resizeToDataUrl.mockResolvedValue(DATA_URL);
+      const { container } = render(<OrgBrandingEditor organizationName="Acme" orgId={ORG_ID} />);
+      await loaded(container);
+      await chooseFileByKeyboard('branding-logo-upload', new File(['x'], 'logo.png', { type: 'image/png' }));
+
+      const input = screen.getByTestId('branding-logo-upload');
+      expect(input).toHaveAccessibleName('Upload');
+      expect(input).toHaveAccessibleDescription(/^Upload a new logo PNG, JPEG, or WebP/);
+      // The input itself cannot be seen, so its label shows where the focus is.
+      expect(input.closest('label')).toHaveClass('focus-within:ring-2', 'focus-within:ring-ring');
+      await waitFor(() => expect(preview()?.getAttribute('src')).toBe(DATA_URL));
+    } finally {
+      unloadHiddenClass();
+    }
   });
 
   it('saves an upload through portal-settings as an encoded data URI, never a blob: URL', async () => {
