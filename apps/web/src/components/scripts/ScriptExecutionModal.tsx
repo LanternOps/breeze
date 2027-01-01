@@ -722,7 +722,8 @@ export default function ScriptExecutionModal({
       // again, through the confirmation. Anything less clear stays final here.
       const refused = err instanceof ActionError && isClearRefusal(err);
       setExecutionState(refused ? 'idle' : 'transport_error');
-      setErrorMessage(describeScriptExecuteError(err, t, groupNames, t('scriptExecutionModal.errors.executionFailed')));
+      // Only an ActionError carries a sentence for a person; anything else is the browser's English.
+      setErrorMessage(describeScriptExecuteError(err instanceof ActionError ? err : null, t, groupNames, t('scriptExecutionModal.errors.executionFailed')));
       setShowConfirm(false);
     }
   };
@@ -1100,7 +1101,7 @@ export default function ScriptExecutionModal({
                     ? t('scriptExecutionModal.progress.submittingTarget')
                     : target.admission === 'admitted'
                       ? t('scriptExecutionModal.admission.queued')
-                      : target.admission;
+                      : t(/* i18n-dynamic */ `scriptExecutionModal.admission.notQueued.${target.admission}`, { defaultValue: target.admission });
                   return (
                     <div key={target.requestedDeviceId} className="flex items-center justify-between gap-3 rounded-md px-3 py-1.5 text-sm">
                       <span className="truncate font-medium">{label}</span>

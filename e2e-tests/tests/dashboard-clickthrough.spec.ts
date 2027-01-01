@@ -197,7 +197,7 @@ test.describe('Dashboard click-through', () => {
     expect(n).toBeGreaterThanOrEqual(2);
 
     await link.click();
-    await expect(patches.complianceTab()).toHaveAttribute('aria-current', 'page', { timeout: 15_000 });
+    await expect(patches.complianceTab()).toHaveAttribute('aria-selected', 'true', { timeout: 15_000 });
 
     expect(hash(authedPage)).toContain('compliance');
     await expect(patches.compliancePager()).toBeVisible({ timeout: 15_000 });

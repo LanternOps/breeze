@@ -1,5 +1,6 @@
 import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
+import './wideTabsTestKit';
 import '@/lib/i18n';
 
 // #13079: the ring list counts the patches a ring holds forever, and the count

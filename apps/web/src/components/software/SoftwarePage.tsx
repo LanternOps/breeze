@@ -7,10 +7,13 @@ import { useTranslation } from "react-i18next";
 import { i18n } from "@/lib/i18n";
 import { useHashState } from "@/lib/useHashState";
 import { useOrgStore } from "../../stores/orgStore";
+import { OverflowTabs, overflowPanelId, overflowTabId, type OverflowTab } from "../shared/OverflowTabs";
+import { PageHeader } from "../shared/PageHeader";
 import { inventoryTabHash, readSiteHash, withoutSiteHash } from "./softwareDeviceList";
 type Tab = "inventory" | "policies";
 
 const VALID_TABS: Tab[] = ["inventory", "policies"];
+const TAB_PREFIX = "software-tab-";
 
 /** The tab a hash (no leading `#`) names: only its leading token does. */
 function tabFromHash(hash: string): Tab | undefined {
@@ -88,66 +91,46 @@ export default function SoftwarePage({
     setPrefill(data ?? null);
     selectTab("policies");
   };
-  const tabs: {
-    key: Tab;
-    label: string;
-    icon: typeof Package;
-  }[] = [
+  const tabs: OverflowTab[] = [
     {
-      key: "inventory",
+      id: "inventory",
       label: i18n.t("policies:software.softwarePage.inventory"),
-      icon: Package,
+      icon: <Package className="h-4 w-4" />,
     },
     {
-      key: "policies",
+      id: "policies",
       label: i18n.t("policies:software.softwarePage.policies"),
-      icon: ShieldCheck,
+      icon: <ShieldCheck className="h-4 w-4" />,
     },
   ];
   return (
     <div className="space-y-6">
-      <div className="flex items-end justify-between">
-        <div>
-          <h1 className="text-xl font-semibold tracking-tight">
-            {i18n.t("policies:software.softwarePage.software")}
-          </h1>
-          <p className="text-sm text-muted-foreground">
-            {tab === "inventory"
-              ? i18n.t(
-                  "policies:software.softwarePage.aggregateViewOfSoftwareInstalledAcrossAll",
-                )
-              : i18n.t(
-                  "policies:software.softwarePage.enforceAllowlistAndBlocklistControlsAcrossManaged",
-                )}
-          </p>
-        </div>
-      </div>
+      <PageHeader
+        title={i18n.t("policies:software.softwarePage.software")}
+        description={
+          tab === "inventory"
+            ? i18n.t("policies:software.softwarePage.aggregateViewOfSoftwareInstalledAcrossAll")
+            : i18n.t("policies:software.softwarePage.enforceAllowlistAndBlocklistControlsAcrossManaged")
+        }
+      />
+      <OverflowTabs
+        tabs={tabs}
+        activeTab={tab}
+        onTabChange={(next) => {
+          if (next !== tab) setPrefill(null);
+          selectTab(next as Tab);
+        }}
+        testIdPrefix={TAB_PREFIX}
+        mobileMode="scroll"
+        ariaLabel={i18n.t("policies:software.softwarePage.software")}
+      />
 
-      <div className="flex gap-1 border-b">
-        {tabs.map((t) => (
-          <button
-            key={t.key}
-            type="button"
-            onClick={() => {
-              if (t.key !== tab) setPrefill(null);
-              selectTab(t.key);
-            }}
-            className={`inline-flex items-center gap-2 border-b-2 px-4 py-2 text-sm font-medium transition-colors ${
-              tab === t.key
-                ? "border-primary text-foreground"
-                : "border-transparent text-muted-foreground hover:border-muted hover:text-foreground"
-            }`}
-          >
-            <t.icon className="h-4 w-4" />
-            {t.label}
-          </button>
-        ))}
+      <div role="tabpanel" id={overflowPanelId(tab, TAB_PREFIX)} aria-labelledby={overflowTabId(tab, TAB_PREFIX)}>
+        {tab === "inventory" && (
+          <SoftwareInventory onSwitchToPolicies={handleSwitchToPolicies} onSiteRead={handleSiteRead} />
+        )}
+        {tab === "policies" && <ComplianceDashboard prefill={prefill} />}
       </div>
-
-      {tab === "inventory" && (
-        <SoftwareInventory onSwitchToPolicies={handleSwitchToPolicies} onSiteRead={handleSiteRead} />
-      )}
-      {tab === "policies" && <ComplianceDashboard prefill={prefill} />}
     </div>
   );
 }

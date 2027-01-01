@@ -8,12 +8,12 @@ import { formatRelativeTime } from '@/lib/dateTimeFormat';
 import { AiInitiatorChip } from '../common/AiInitiatorChip';
 import { EntityLink } from '../shared/EntityLink';
 import { DeviceCell, type ListColumn } from '../shared/list';
-import { ScopeBadge } from '../shared/ScopeBadge';
 import { MissingValue } from '../shared/states';
 import { executionRowStatusConfig, isExecutionFinished, isPastDeadline, resolveEffectiveExecutionStatus, resolveExecutionStatusLabel } from './executionStatus';
 import {
   computeDurationSeconds, executionDeviceName, executionReason, expiryOf, formatDuration, runDateTime, shortRunTime, type ScriptExecution,
 } from './scriptRun';
+import { ScriptScope } from './ScriptScope';
 
 type T = TFunction<'scripts'>;
 
@@ -27,7 +27,7 @@ function ScriptName({ run, extra, nested }: { run: ScriptExecution; extra?: stri
       </span>
       {/* #9935 — tells a catalog script and its imported copy apart. A nested run stands under the row that already says it. */}
       {exists && !nested && (
-        <ScopeBadge
+        <ScriptScope
           testId={`script-run-source-${run.id}`}
           isSystem={run.scriptIsSystem === true}
           orgId={run.scriptOrgId ?? null}

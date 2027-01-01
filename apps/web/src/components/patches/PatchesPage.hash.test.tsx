@@ -1,5 +1,6 @@
 import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
+import './wideTabsTestKit';
 import '@/lib/i18n';
 
 // #9791 C: the Patches page reads its tab through the shared hash grammar
@@ -52,7 +53,7 @@ const json = (payload: unknown, ok = true, status = ok ? 200 : 500) =>
   ({ ok, status, statusText: ok ? 'OK' : 'ERROR', json: vi.fn().mockResolvedValue(payload) }) as unknown as Response;
 
 const activeTabText = () =>
-  screen.getAllByRole('button').find((b) => b.getAttribute('aria-current') === 'page')?.textContent ?? '';
+  screen.getAllByRole('tab').find((b) => b.getAttribute('aria-selected') === 'true')?.textContent ?? '';
 
 describe('PatchesPage hash grammar (#9791 C)', () => {
   beforeEach(() => {
@@ -150,7 +151,7 @@ describe('PatchesPage hash grammar (#9791 C)', () => {
     await waitFor(() => expect(activeTabText().trim()).toMatch(/held versions/i));
     await screen.findByTestId('held-versions-tab');
     expect(window.location.hash).toBe('#held-versions');
-    const labels = screen.getAllByRole('button').map((b) => b.textContent?.trim());
+    const labels = screen.getAllByRole('tab').map((b) => b.textContent?.trim());
     expect(labels.indexOf('Held versions')).toBe(labels.indexOf('Patches') + 1);
   });
 
@@ -259,14 +260,14 @@ describe('PatchesPage hash grammar (#9791 C)', () => {
       window.history.replaceState({}, '', '/patches');
       render(<PatchesPage />);
       await screen.findByTestId('compliance-tab');
-      fireEvent.click(await screen.findByRole('button', { name: /vendor updates/i }));
+      fireEvent.click(await screen.findByRole('tab', { name: /vendor updates/i }));
       await waitFor(() => expect(window.location.hash).toBe('#vendor-updates'));
     });
   });
 
   describe('the Vendor updates tab with the feature off (#11249)', () => {
     const fleetCalls = () => fetchMock.mock.calls.map((c) => String(c[0])).filter((u) => u.startsWith('/oem-updates/fleet'));
-    const tabLabels = () => screen.getAllByRole('button').map((b) => b.textContent ?? '');
+    const tabLabels = () => screen.getAllByRole('tab').map((b) => b.textContent ?? '');
 
     it('renders no Vendor updates tab', async () => {
       window.history.replaceState({}, '', '/patches');
