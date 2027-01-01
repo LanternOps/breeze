@@ -6,7 +6,7 @@
     "acceptInvite": "Accetta invito",
     "accountConnectedApps": "App connesse",
     "accountDelete": "Elimina account",
-    "accountDevices": "Dispositivi attendibili",
+    "accountDevices": "Dispositivi affidabili",
     "accountInactive": "Inizia",
     "accountTestApproval": "Testa approvazione",
     "adminAccountDeletionRequestsDetail": "Richiesta di eliminazione account",
@@ -39,7 +39,7 @@
     "alerts": "Avvisi",
     "analytics": "Analisi",
     "approvals": "Approvazioni di azioni",
-    "auditBaselinesDetail": "Linea di base di conformità",
+    "auditBaselinesDetail": "Baseline di conformità",
     "auditBaselines": "Linee di base di conformità",
     "audit": "Registro di controllo",
     "auth": "Accedi o crea un account",
@@ -93,7 +93,7 @@
     "partner": "Panoramica del partner",
     "patches": "Patch",
     "peripherals": "Controllo periferiche",
-    "quick": "Supporto rapido",
+    "quick": "Quick Support",
     "verify": "Controlla una richiesta di assistenza",
     "registerPartner": "Registra la tua azienda",
     "remoteFilesDevice": "Gestione file remota",
@@ -150,10 +150,10 @@
     "settingsOrganizationsDetailBilling": "Fatturazione dell'organizzazione",
     "settingsOrganizations": "Organizzazioni",
     "settingsPartner": "Impostazioni partner",
-    "settingsPartnerServicePrincipals": "Entità di servizio",
+    "settingsPartnerServicePrincipals": "Entità servizio",
     "settingsProfile": "Impostazioni profilo",
     "settingsRoles": "Ruoli",
-    "settingsSitesDetail": "Impostazioni sede",
+    "settingsSitesDetail": "Impostazioni sito",
     "settingsSites": "Siti",
     "settingsSso": "Single Sign-On (SSO)",
     "settingsUsers": "Utenti",
@@ -289,7 +289,7 @@
       },
       "sites": {
         "title": "Sedi",
-        "description": "Configura sedi, fusi orari e impostazioni specifiche per sede."
+        "description": "Configura siti, fusi orari e impostazioni specifiche per sito."
       },
       "deliverableTemplates": {
         "title": "Modelli di deliverable",

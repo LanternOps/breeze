@@ -22,7 +22,7 @@
         "name": "Nome",
         "email": "Email",
         "joined": "Iscritto",
-        "userId": "User ID"
+        "userId": "ID utente"
       },
       "request": {
         "title": "Dettagli richiesta",
@@ -351,7 +351,7 @@
         "lastActive": "Ultima attività",
         "paired": "Associato",
         "blocked": "Bloccato",
-        "installId": "Install ID"
+        "installId": "ID installazione"
       },
       "blockDialog": {
         "title": "Blocca dispositivo",
@@ -1574,7 +1574,7 @@
         "access": "accesso"
       },
       "resources": {
-        "policy": "policy",
+        "policy": "criterio",
         "report": "report",
         "dataset": "dataset",
         "identity": "identità",

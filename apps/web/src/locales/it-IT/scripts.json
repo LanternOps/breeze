@@ -27,7 +27,7 @@
     "actions": {
       "create": "Crea attività",
       "saveChanges": "Salva modifiche",
-      "backToAutomations": "Torna ai lavori"
+      "backToAutomations": "Torna alle attività"
     },
     "saved": "Attività «{{name}}» salvata"
   },
@@ -204,7 +204,7 @@
     },
     "sections": {
       "trigger": "Trigger",
-      "deviceTargeting": "Targeting dispositivi (facoltativo)",
+      "deviceTargeting": "Dispositivi di destinazione (facoltativo)",
       "deviceTargetingDescription": "Filtra i dispositivi a cui si applica questa automazione",
       "actions": "Azioni",
       "actionsDescription": "Definisci cosa accade quando questa automazione viene eseguita",
@@ -357,7 +357,7 @@
       "partial": "Parziale",
       "running": "In esecuzione",
       "pending": "In sospeso",
-      "skipped": "Ignorata",
+      "skipped": "Saltata",
       "cancelled": "Annullata"
     },
     "empty": "Nessuna cronologia esecuzioni disponibile.",
@@ -382,9 +382,9 @@
     },
     "commandOutput": {
       "show_one": "Mostra output del comando",
-      "show_other": "Mostra output del comando ({{count}})",
+      "show_other": "Mostra output dei comandi ({{count}})",
       "hide_one": "Nascondi output del comando",
-      "hide_other": "Nascondi output del comando ({{count}})",
+      "hide_other": "Nascondi output dei comandi ({{count}})",
       "label": "Comando (azione {{index}})",
       "truncated": "Output troncato: il testo completo non è mostrato in questa vista."
     },
@@ -496,8 +496,8 @@
       "rejected": "Rifiutati",
       "none": "Nessuno",
       "reasons": {
-        "unknown_field": "Nessuna definizione di campo corrispondente",
-        "not_script_writable": "Il campo non è scrivibile da script",
+        "unknown_field": "Nessun campo personalizzato con questa chiave: confrontala con la chiave del campo in Impostazioni → Campi personalizzati",
+        "not_script_writable": "Il campo non è scrivibile dagli script: attiva «Consenti agli script di scrivere questo campo» in Impostazioni → Campi personalizzati",
         "not_applicable_to_device": "Il campo non si applica a questo tipo di dispositivo",
         "device_not_found": "Dispositivo non trovato",
         "invalid_type": "Il valore ha il tipo errato",
@@ -513,7 +513,7 @@
         "envelope_unparseable": "Impossibile analizzare il risultato strutturato",
         "envelope_unsupported_version": "Il risultato strutturato usa una versione non supportata",
         "too_short": "Il valore è più corto di quanto consentito dal campo",
-        "pattern_mismatch": "Il valore non rispetta il modello del campo",
+        "pattern_mismatch": "Il valore non rispetta il pattern del campo",
         "required": "Il campo è obbligatorio e non può essere svuotato"
       }
     },
@@ -534,7 +534,7 @@
       "deviceOffline": "Il dispositivo è offline. Lo script verrà consegnato quando si riconnetterà.",
       "notPickedUp": "Il dispositivo non ha preso in carico questa esecuzione in tempo.",
       "cancelling": "Interruzione richiesta: in attesa di conferma dal dispositivo.",
-      "cancelled": "È stato interrotto sul dispositivo",
+      "cancelled": "Lo script è stato interrotto sul dispositivo",
       "cancelledBeforeDelivery": "Annullato prima di raggiungere il dispositivo: non è stato eseguito nulla"
     },
     "fields": {
@@ -684,7 +684,7 @@
       "redoTitle": "Riapplica modifica IA",
       "redo": "Ripeti",
       "revertTitle": "Annulla ultima modifica IA",
-      "revert": "Ripristina",
+      "revert": "Annulla modifica",
       "dismiss": "Ignora"
     }
   },
@@ -785,15 +785,15 @@
     "runAs": {
       "system": "Sistema",
       "user": "Utente connesso",
-      "systemDescription": "Esegue nel contesto del servizio agent.",
-      "userDescription": "Esegue nel contesto dell'utente attualmente connesso quando è collegato un helper utente."
+      "systemDescription": "Viene eseguito nel contesto del servizio dell’agente.",
+      "userDescription": "Viene eseguito nel contesto dell'utente attualmente connesso quando è collegato un helper utente."
     },
     "sections": {
       "selectDevices": "Seleziona dispositivi"
     },
     "actions": {
       "selectAllOnline": "Seleziona tutti gli online",
-      "clear": "Cancella ({{count}})",
+      "clear": "Deseleziona ({{count}})",
       "advancedFilters": "Filtri avanzati",
       "executing": "Esecuzione...",
       "started": "Avviato!",
@@ -802,7 +802,7 @@
       "confirmExecute": "Conferma esecuzione",
       "execute": "Esegui"
     },
-    "searchPlaceholder": "Cerca per hostname...",
+    "searchPlaceholder": "Cerca per nome host...",
     "filters": {
       "allSites": "Tutti i siti",
       "allStatus": "Tutti gli stati"
@@ -822,7 +822,7 @@
       "removedOutside_other": "{{count}} dispositivi selezionati fuori dai filtri sono stati rimossi dalla selezione.",
       "tooManyConditions": "Filtri avanzati può contenere qui al massimo {{left}} condizioni. Un filtro ne ha al massimo {{max}} e la ricerca, lo stato e il sistema operativo usano le altre. Rimuovi alcune condizioni."
     },
-    "matchCount": "{{count}} corrispondenza",
+    "matchCount": "Corrispondenze: {{count}}",
     "empty": {
       "noCompatibleDevices": "Nessun dispositivo compatibile trovato. Questo script richiede {{os}}.",
       "offlineFiltered_one": "Nessun dispositivo {{status}} corrisponde. {{count}} dispositivo compatibile è nascosto dal filtro di stato — mostra tutti i dispositivi per includerlo.",
@@ -881,7 +881,7 @@
     "confirm": {
       "title": "Conferma esecuzione",
       "description": "Esegui \"{{name}}\" su {{count}} dispositivo/i come {{runAs}}. Gli script vengono accodati e iniziano l'esecuzione immediatamente.",
-      "descriptionOffline": "Esegui “{{name}}” su {{count}} dispositivo/i come {{runAs}}. Gli script vengono accodati ora: i dispositivi online iniziano subito e {{offline}} dispositivo/i offline verranno eseguiti quando tornano online."
+      "descriptionOffline": "Esegui “{{name}}” su {{count}} dispositivo/i come {{runAs}}. Gli script vengono accodati ora: i dispositivi online iniziano subito, mentre su {{offline}} dispositivo/i offline l'esecuzione avverrà quando tornano online."
     },
     "selectedCount": "{{count}} dispositivo/i selezionato/i",
     "executeBlocked": "L’esecuzione non è disponibile: un dispositivo selezionato non può eseguire questo script qui (potrebbe appartenere a un’organizzazione diversa da quella mostrata o non essere più accessibile).",
@@ -921,18 +921,18 @@
       "empty": "Nessun gruppo di dispositivi trovato.",
       "tooManyGroups": "Un'esecuzione può avere al massimo {{max}} gruppi come destinazione.",
       "countingMembers": "Conteggio dei membri...",
-      "countFailed": "Impossibile contare i membri dei gruppi selezionati. Il server verifica il limite durante l'esecuzione.",
+      "countFailed": "Impossibile contare i membri dei gruppi selezionati. Il server verifica il limite quando avvii l'esecuzione.",
       "detailsFailed": "Impossibile leggere quali di questi dispositivi corrispondono al sistema operativo dello script e quali sono offline.",
       "summaryUnique": "{{count}} dispositivo/i univoco/i nei gruppi selezionati",
       "summaryCompatible": "{{count}} possono eseguire questo script (sistema operativo compatibile)",
-      "summaryOffline": "{{count}} di questi sono offline e verranno eseguiti quando il dispositivo sarà online",
+      "summaryOffline": "{{count}} di questi sono offline: lo script verrà eseguito quando il dispositivo sarà online",
       "membershipNote": "L'appartenenza ai gruppi dinamici è quella dell'ultima valutazione e viene riletta all'avvio dell'esecuzione.",
       "overCap": "Questi gruppi contengono {{count}} dispositivi univoci, oltre il limite di {{max}} per esecuzione. Deseleziona un gruppo o suddividi l'esecuzione.",
       "submitting": "Invio a {{count}} gruppo/i...",
       "warningsTitle": "Note del server",
       "confirmDescription": "Esegui “{{name}}” su {{groups}} gruppo/i di dispositivi come {{runAs}}. Gli script vengono messi in coda e iniziano subito.",
-      "confirmDescriptionOffline": "Esegui “{{name}}” su {{groups}} gruppo/i di dispositivi come {{runAs}}. Gli script vengono accodati ora: i dispositivi online iniziano subito e {{offline}} dispositivo/i offline verranno eseguiti quando tornano online.",
-      "confirmDescriptionUnknown": "Esegui “{{name}}” su {{groups}} gruppo/i di dispositivi come {{runAs}}. Gli script vengono accodati ora: i dispositivi online iniziano subito e i dispositivi offline verranno eseguiti quando tornano online.",
+      "confirmDescriptionOffline": "Esegui “{{name}}” su {{groups}} gruppo/i di dispositivi come {{runAs}}. Gli script vengono accodati ora: i dispositivi online iniziano subito, mentre su {{offline}} dispositivo/i offline l'esecuzione avverrà quando tornano online.",
+      "confirmDescriptionUnknown": "Esegui “{{name}}” su {{groups}} gruppo/i di dispositivi come {{runAs}}. Gli script vengono accodati ora: i dispositivi online iniziano subito, mentre su quelli offline l'esecuzione avverrà quando tornano online.",
       "confirmMembers": "In questo momento {{count}} dispositivo/i univoco/i fanno parte di questi gruppi; l'appartenenza viene riletta alla conferma.",
       "confirmMembersUnknown": "Il numero di dispositivi non è ancora noto; l'appartenenza viene letta alla conferma.",
       "errors": {
@@ -948,7 +948,7 @@
     "overDeviceCap": "Sono selezionati {{count}} dispositivi, oltre il limite di {{max}} per esecuzione. Deseleziona alcuni dispositivi o suddividi l’esecuzione."
   },
   "secretParameters": {
-    "requiresSystemContext": "Questo script usa variabili segrete, consegnate solo alle esecuzioni nel contesto di sistema senza sessione di destinazione. Con \"Utente connesso\", o quando si sceglie una sessione specifica, i dispositivi falliranno con \"non eseguito\"."
+    "requiresSystemContext": "Questo script usa variabili segrete, consegnate solo alle esecuzioni nel contesto di sistema senza sessione di destinazione. Con \"Utente connesso\", o quando si sceglie una sessione specifica, l'esecuzione sui dispositivi non riuscirà e risulterà \"non eseguito\"."
   },
   "scriptExecutionsPage": {
     "errors": {
@@ -1118,7 +1118,7 @@
       "insertTitle": "Inserisci una variabile",
       "empty": "Ancora nessuna variabile.",
       "secretUnavailable": "Segreto: collegalo tramite un parametro con origine \"Da una variabile segreta\".",
-      "unknown": "Non esiste alcuna variabile per {{keys}}: i dispositivi selezionati falliranno finché non la crei.",
+      "unknown": "Non esiste alcuna variabile per {{keys}}: l'esecuzione sui dispositivi di destinazione non riuscirà finché non la crei.",
       "unread": "Non è stato possibile caricare le variabili, quindi quelle sconosciute nello script non vengono segnalate.",
       "forbidden": "Non hai accesso alle variabili, quindi quelle sconosciute nello script non vengono segnalate."
     },
@@ -1141,7 +1141,7 @@
       "secretRejected": "\"{{key}}\" è segreta: il salvataggio verrà rifiutato. Scegli una variabile non segreta.",
       "notSecret": "\"{{key}}\" non è segreta. Scegli una variabile segreta oppure cambia l’origine in \"Da una variabile\".",
       "notSecretRow": "Non è segreta: usa \"Da una variabile\"",
-      "secretHint": "Consegnata solo come variabile d’ambiente {{env}}: non viene mai scritta nello script. Richiede l’esecuzione nel contesto di sistema e un agent che supporti la consegna sicura dei segreti.",
+      "secretHint": "Consegnata solo come variabile d’ambiente {{env}}: non viene mai scritta nello script. Richiede l’esecuzione nel contesto di sistema e un agente che supporti la consegna sicura dei segreti.",
       "secretRequiredHelp": "Non selezionato: se questa variabile segreta non è definita per l’organizzazione del dispositivo, lo script viene comunque eseguito e {{env}} non viene impostata. Una variabile segreta che esiste ma non può essere letta fa comunque fallire l’esecuzione.",
       "hint": "Viene risolto per ogni dispositivo di destinazione all’esecuzione dello script: nessuno deve indicarlo."
     },
@@ -1350,7 +1350,7 @@
     },
     "empty": {
       "title": "Ancora nessuno script",
-      "description": "Crea il tuo primo script per automatizzare attività su tutto il parco dispositivi."
+      "description": "Crea il tuo primo script per automatizzare attività su tutta la flotta."
     },
     "deleteDialog": {
       "title": "Elimina script",
@@ -1397,7 +1397,7 @@
     "statusNew": "Nuovo",
     "statusConflict": "Conflitto di nome",
     "statusConflictPartnerWide": "Esiste a livello di partner",
-    "partnerWideConflictHint": "Uno script condiviso a livello di partner usa già questo nome. Qui è di sola lettura: ignoralo o rinominalo.",
+    "partnerWideConflictHint": "Uno script condiviso a livello di partner usa già questo nome. Qui è di sola lettura: saltalo o rinominalo.",
     "modeLabel": "Quando esiste già uno script con lo stesso nome",
     "modeSkip": "Salta",
     "modeRename": "Importa con un nuovo nome",
@@ -1415,7 +1415,7 @@
     "importDoneNothing": "Non è stato importato nulla",
     "importDonePartly": "È stata importata solo una parte degli script. I motivi sono indicati sotto.",
     "importDoneFailed": "Nessuno script è stato importato. I motivi sono indicati sotto.",
-    "importDoneSkipped": "Non è stato importato nulla: tutti gli script sono stati ignorati.",
+    "importDoneSkipped": "Non è stato importato nulla: tutti gli script sono stati saltati.",
     "importDoneOpen": "Apri script",
     "resultActionImported": "Importato",
     "resultActionRenamed": "Rinominato da {{name}}",
@@ -1428,7 +1428,7 @@
     "noDevices": "Nessun dispositivo compatibile",
     "devicesLoadFailed": "Impossibile caricare i dispositivi",
     "deviceStatus": {
-      "offline": "non in linea",
+      "offline": "offline",
       "maintenance": "manutenzione"
     },
     "run": "Esegui prova",
@@ -1458,7 +1458,7 @@
       "pollDeadline": "Ancora nessun risultato — controlla la cronologia delle esecuzioni.",
       "pollFailed": "Impossibile leggere il risultato — l'esecuzione potrebbe essere stata eliminata o il tuo accesso è cambiato."
     },
-    "deviceSelectLabel": "Dispositivo di test"
+    "deviceSelectLabel": "Dispositivo di prova"
   },
   "provenance": {
     "origin": "Origine",
@@ -1485,7 +1485,7 @@
     "savedScript": "Salvato nella libreria",
     "openSavedScript": "Apri lo script",
     "noReview": "Per questo script non è registrata alcuna revisione IA.",
-    "dangerousPatterns": "Modelli pericolosi trovati nello script",
+    "dangerousPatterns": "Pattern pericolosi trovati nello script",
     "scanHits": "Perché la scansione di sicurezza ha rifiutato lo script",
     "findingLine": "(riga {{line}})",
     "claim": {

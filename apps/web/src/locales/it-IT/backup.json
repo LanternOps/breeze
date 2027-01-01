@@ -1837,7 +1837,7 @@
     "object": "profili di backup",
     "linkNotFound": "Il profilo di backup di questo link non è stato trovato oppure non è possibile modificarlo.",
     "sourceFile": "File",
-    "sourceSystemState": "System State",
+    "sourceSystemState": "Stato del sistema",
     "sourceWholeMachine": "Intera macchina",
     "sourceSql": "SQL Server",
     "sourceHyperv": "Hyper-V",

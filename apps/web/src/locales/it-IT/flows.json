@@ -47,18 +47,18 @@
       "VERSION_CONFLICT": "Modificato dopo il caricamento dell'elenco",
       "ALREADY_ENABLED": "Già abilitato",
       "NOT_ENABLED": "Non abilitato",
-      "FLOW_HAS_HISTORY": "È stato pubblicato o spostato da un job",
+      "FLOW_HAS_HISTORY": "È stato pubblicato o spostato da un'attività",
       "VALIDATION_FAILED": "Richiede modifiche prima di poter essere abilitato",
-      "DELEGATION_SCOPE_RESTRICTED": "Il tuo accesso è limitato ad alcune sedi",
+      "DELEGATION_SCOPE_RESTRICTED": "Il tuo accesso è limitato ad alcuni siti",
       "SLUG_UNAVAILABLE": "Esiste già un flusso con questo nome",
-      "CONVERSION_NOT_SWITCHED": "Il job di origine non è stato commutato"
+      "CONVERSION_NOT_SWITCHED": "L'attività di origine non è ancora passata al flusso"
     }
   },
   "status": {
     "draft": "Bozza",
-    "enabled": "Attivato",
+    "enabled": "Abilitato",
     "paused": "In pausa",
-    "disabled": "Disattivato",
+    "disabled": "Disabilitato",
     "pausedReason": {
       "drift": "In pausa perché il flusso è cambiato dopo l'abilitazione.",
       "binding_drift": "In pausa perché uno script o una destinazione pre-approvati sono cambiati.",
@@ -90,7 +90,7 @@
     "createdInChat": "Creato in Breeze AI",
     "movedFromJob": "Spostato da un'attività",
     "movedFromJobReverted": "(riportato indietro)",
-    "shadowingNotice": "Questo flusso sta replicando l’attività {{name}}. Diventa attivo quando passi dall’attività.",
+    "shadowingNotice": "Questo flusso sta replicando l’attività {{name}}. Diventa attivo quando passi dall’attività al flusso.",
     "shadowingLink": "Apri la finestra Sposta dell’attività",
     "edit": "Modifica",
     "delete": "Elimina bozza",
@@ -110,7 +110,7 @@
     "tier": "Livello {{tier}}",
     "approval": "Approvazione",
     "approvalDefault": "Approvazione standard",
-    "approvalPreApproved": "Preapprovato",
+    "approvalPreApproved": "Pre-approvato",
     "when": "Si esegue quando",
     "forEach": "Per ogni elemento",
     "onFailure": "In caso di errore",
@@ -118,7 +118,7 @@
     "input": "Input",
     "source": {
       "core": "Strumento di base",
-      "tenant": "Origine strumenti",
+      "tenant": "Fonte di strumenti",
       "builtin": "Integrato",
       "unknown": "Strumento sconosciuto"
     },
@@ -158,9 +158,9 @@
       "devices_one": "{{count}} dispositivo",
       "devices_other": "{{count}} dispositivi",
       "fromStep": {
-        "succeeded": "Dispositivi riusciti in {{stepId}}",
+        "succeeded": "Dispositivi con esito positivo in {{stepId}}",
         "dispatched": "Dispositivi raggiunti da {{stepId}}",
-        "failed": "Dispositivi falliti in {{stepId}}"
+        "failed": "Dispositivi con errore in {{stepId}}"
       },
       "offlineQueue": "Dispositivi offline: in coda",
       "offlineSkip": "Dispositivi offline: saltati",
@@ -227,7 +227,7 @@
     "confirm": "Abilita flusso",
     "tier3Heading": "Passaggi che richiedono approvazione",
     "noTier3": "Nessun passaggio di questo flusso richiede approvazione.",
-    "validationFailed": "Il flusso contiene errori di validazione. Correggili prima di attivarlo:",
+    "validationFailed": "Il flusso contiene errori di convalida. Correggili prima di abilitarlo:",
     "versionConflict": "Il flusso è cambiato da quando hai aperto questa pagina. Ricaricala e controlla le modifiche prima di attivarlo.",
     "alreadyEnabled": "Questo flusso è già attivo.",
     "preApprovalNotEligible": "Il passaggio {{stepId}} non può essere pre-approvato. {{reason}}",
@@ -239,7 +239,7 @@
     "generic": "Impossibile attivare il flusso.",
     "webhookSecretMissing": "Crea un segreto del webhook prima di attivare questo flusso.",
     "aiBudgetUnavailable": "Questa organizzazione non ha budget IA, quindi un flusso con un passaggio IA non può essere attivato.",
-    "conversionNotSwitched": "Questo flusso sta replicando un’attività, quindi diventa attivo quando passi dall’attività, non da qui.",
+    "conversionNotSwitched": "Questo flusso sta replicando un’attività, quindi diventa attivo quando passi dall’attività al flusso, non da qui.",
     "webhookSecretInvalidated": "L’attivazione di questa versione ha cancellato il segreto del webhook, perché era stato creato per una bozza precedente. Tutte le richieste vengono rifiutate finché non crei un nuovo segreto e lo consegni al mittente."
   },
   "run": {
@@ -356,7 +356,7 @@
       "reference_not_owned": "Un passaggio ha fatto riferimento a qualcosa che appartiene a un'altra organizzazione.",
       "tool_unavailable": "Uno strumento usato da questo flusso non è più disponibile.",
       "tool_blocked": "Uno strumento usato da questo flusso è bloccato.",
-      "too_many_items": "Un passaggio avrebbe ripetuto più elementi del consentito.",
+      "too_many_items": "Un passaggio sarebbe stato ripetuto per più elementi del consentito.",
       "render_failed": "Non è stato possibile costruire l'input di un passaggio dai risultati precedenti.",
       "no_eligible_approvers": "Nessuno può approvare un passaggio che richiede approvazione.",
       "worker_lost": "L'esecuzione è stata interrotta e non ha potuto continuare.",
@@ -366,14 +366,14 @@
       "flows_disabled": "I flussi sono disattivati su questo server.",
       "delegator_inactive": "La persona per conto della quale agisce questa esecuzione non è più attiva.",
       "org_merged": "L'organizzazione è stata unita a un'altra.",
-      "egress_blocked": "La richiesta in uscita è stata bloccata dalla policy di egress.",
+      "egress_blocked": "La richiesta in uscita è stata bloccata dal criterio per il traffico in uscita.",
       "http_status": "L'API esterna ha risposto con uno stato di errore.",
-      "notify_failed": "Non è stato possibile inviare l'avviso.",
+      "notify_failed": "Non è stato possibile inviare la notifica.",
       "ai_budget_exhausted": "Il budget IA dell'organizzazione è esaurito.",
       "ai_output_invalid": "Il risultato dell'IA non corrispondeva al formato previsto.",
       "ai_token_cap_reached": "L'esecuzione ha raggiunto il limite di token IA.",
       "targets_over_cap": "Il passaggio puntava a più dispositivi di quanti questa esecuzione possa gestire.",
-      "targets_unresolvable": "Non è stato possibile risolvere il target di dispositivi del passaggio.",
+      "targets_unresolvable": "Non è stato possibile risolvere la destinazione dei dispositivi del passaggio.",
       "alert_create_failed": "Non è stato possibile creare l'avviso.",
       "script_dispatch_failed": "Non è stato possibile inviare lo script a uno o più dispositivi."
     },
@@ -384,7 +384,7 @@
         "completed": "Completato",
         "failed": "Non riuscito",
         "skipped": "Saltato",
-        "unknown_outcome": "Esito sconosciuto, controllare a mano",
+        "unknown_outcome": "Esito sconosciuto, controlla a mano",
         "cancelled": "Annullato"
       },
       "approval": {
@@ -419,7 +419,7 @@
       "hide": "Nascondi dettagli",
       "loading": "Caricamento...",
       "loadFailed": "Impossibile caricare i dettagli del passaggio.",
-      "pruned": "I dettagli sono stati rimossi dalla politica di conservazione.",
+      "pruned": "I dettagli sono stati rimossi dal criterio di conservazione.",
       "redacted": "I dettagli del passaggio non sono disponibili con il tuo livello di accesso.",
       "aiUsage": "IA: {{input}} token in ingresso, {{output}} in uscita, {{cost}}",
       "costBelow": "meno di {{amount}}",
@@ -450,9 +450,9 @@
     "cancelRequested": "Annullamento richiesto"
   },
   "disable": {
-    "title_one": "Disattiva flusso",
-    "title_other": "Disattiva {{count}} flussi",
-    "titleNamed": "Disattiva \"{{name}}\"",
+    "title_one": "Disabilita flusso",
+    "title_other": "Disabilita {{count}} flussi",
+    "titleNamed": "Disabilita \"{{name}}\"",
     "message_one": "La disattivazione interrompe le nuove esecuzioni e annulla quelle in corso. Potrai riattivare il flusso in seguito.",
     "message_other": "La disattivazione interrompe le nuove esecuzioni di questi flussi e annulla quelle in corso. Potrai riattivare i flussi in seguito.",
     "leftOut_one": "{{count}} dei flussi selezionati viene escluso perché non è abilitato.",
@@ -665,7 +665,7 @@
       },
       "targets_over_cap": {
         "title": "Troppi dispositivi",
-        "line": "Questa attività ha come destinazione più di 400 dispositivi; un passaggio di flusso ne esegue al massimo 500."
+        "line": "Questa attività ha come destinazione più di 400 dispositivi; un passaggio di flusso viene eseguito al massimo su 500."
       },
       "run_as_elevated": {
         "title": "Viene eseguita con privilegi elevati",
@@ -708,28 +708,28 @@
         "line": "Un flusso leggerebbe le doppie parentesi graffe nel testo come un modello."
       },
       "event_filter_string_coercion": {
-        "title": "Valore del filtro di testo",
+        "title": "Valore di testo nel filtro",
         "line": "Le attività confrontano come testo, i flussi in modo esatto; conferma che il campo sia sempre testo."
       },
       "approval_each_run": {
         "title": "Approvazione a ogni esecuzione webhook",
-        "line": "La preapprovazione non si applica mai alle esecuzioni webhook, quindi ogni esecuzione attende una persona."
+        "line": "La pre-approvazione non si applica mai alle esecuzioni webhook, quindi ogni esecuzione attende una persona."
       },
       "approval_not_preapprovable": {
         "title": "Approvazione a ogni esecuzione",
-        "line": "Un passaggio di questo job non può essere preapprovato, quindi ogni esecuzione attende una persona."
+        "line": "Un passaggio di questa attività non può essere pre-approvato, quindi ogni esecuzione attende una persona."
       },
       "command_becomes_script": {
         "title": "Il comando diventa uno script",
-        "line": "Il comando viene salvato come script della libreria che controlli prima del passaggio."
+        "line": "Il comando viene salvato come script della libreria che controlli prima di passare al flusso."
       },
       "partner_wide_org_set_differs": {
         "title": "Viene eseguita una volta per organizzazione",
         "line": "Un flusso salta le organizzazioni sospese e viene eseguito in al massimo 500 di esse."
       },
       "failure_notice_cap": {
-        "title": "Gli avvisi di errore possono essere limitati",
-        "line": "Oltre 20 avvisi di errore in un'esecuzione non vengono inviati."
+        "title": "Le notifiche di errore possono essere limitate",
+        "line": "Oltre 20 notifiche di errore in un'esecuzione non vengono inviate."
       },
       "owner_cap_pressure": {
         "title": "Vicino al limite mensile",
@@ -744,7 +744,7 @@
         "line": "Il flusso ignora le consegne che non sono oggetti JSON."
       },
       "legacy_secret_header_possible": {
-        "title": "Header del segreto semplice",
+        "title": "Intestazione con segreto in chiaro",
         "line": "I mittenti che inviano il segreto in chiaro devono passare a X-Breeze-Webhook-Token."
       },
       "name_truncated": {
@@ -794,7 +794,7 @@
       "findingsHeading": "Cosa viene mantenuto",
       "stepsHeading": "Passaggi del flusso",
       "startShadow": "Avvia ombra",
-      "switch": "Passa…",
+      "switch": "Passa al flusso…",
       "switchedNote": "Ora il flusso esegue questa attività. L'attività è di sola lettura finché non la riporti indietro.",
       "flowUnavailable": "Impossibile caricare il flusso. Puoi comunque riportare indietro l'attività."
     },
@@ -815,7 +815,7 @@
       "title": "Passa \"{{name}}\" al suo flusso",
       "body": "Un minuto dopo il passaggio, il flusso esegue ogni occorrenza e l'attività si ferma. Niente viene eseguito due volte.",
       "blocked": {
-        "shadow_too_new": "Il passaggio si apre quando l'ombra ha 10 minuti.",
+        "shadow_too_new": "Il passaggio al flusso è possibile quando l'ombra ha 10 minuti.",
         "shadow_too_short": "L'ombra ha controllato meno di 3 esecuzioni oppure ha meno di 7 giorni.",
         "shadow_divergent": "L'ombra ha rilevato differenze tra il flusso e l'attività.",
         "source_changed": "L'attività è cambiata dopo la conversione. Avvia una nuova ombra.",
@@ -825,22 +825,22 @@
       "preApprovalsHeading": "Esegui senza attendere l'approvazione",
       "preApprovalsHelp": "Disattivato per impostazione predefinita. Senza di esso, ogni esecuzione di un passaggio script attende l'approvazione di una persona.",
       "noPreApprovals": "Nessun passaggio script può essere eseguito senza approvazione.",
-      "preApprove": "Preapprova passaggio script",
+      "preApprove": "Pre-approva passaggio script",
       "currentTargets_one": "Oggi ha come destinazione {{count}} dispositivo.",
       "currentTargets_other": "Oggi ha come destinazione {{count}} dispositivi.",
       "maxTargets": "Numero massimo di dispositivi per esecuzione (1–{{max}})",
       "maxTargetsInvalid": "Inserisci un numero intero da 1 a {{max}}.",
       "liveMembership": "I dispositivi vengono calcolati di nuovo a ogni esecuzione. Chiunque possa modificare i membri di un gruppo può cambiare dove viene eseguito; un'esecuzione oltre il limite mette in pausa il flusso.",
-      "frozenDevices": "Se un'esecuzione attende l'approvazione, chi approva vede i dispositivi esatti e vengono eseguiti solo quelli.",
+      "frozenDevices": "Se un'esecuzione attende l'approvazione, chi approva vede i dispositivi esatti e l'esecuzione avviene solo su quelli.",
       "perOrgMultiplies": "Questo è un flusso per tutte le organizzazioni: il limite vale in ogni organizzazione, quindi il totale può essere questo numero moltiplicato per il numero di organizzazioni.",
-      "webhookApprovalEachRun": "Le esecuzioni webhook attendono sempre l'approvazione, anche con la preapprovazione.",
-      "generatedScriptsHeading": "Script creati al passaggio",
+      "webhookApprovalEachRun": "Le esecuzioni webhook attendono sempre l'approvazione, anche con la pre-approvazione.",
+      "generatedScriptsHeading": "Script creati quando passi al flusso",
       "generatedScriptsHelp": "Ogni comando diventa uno script della libreria con lo stesso proprietario dell'attività.",
       "acceptScripts": "Ho controllato questi script.",
       "acceptScopeWidening": "Accetto che il flusso non sia limitato ai siti del creatore dell'attività.",
       "webhookChange": "I mittenti mantengono il vecchio indirizzo del webhook; inoltra al flusso. Il flusso accetta solo oggetti JSON e i mittenti del segreto in chiaro devono usare X-Breeze-Webhook-Token.",
       "acceptDelegatorLifecycle": "Il flusso viene eseguito come me. Se il mio account viene disattivato o perde l'accesso, il flusso si mette in pausa (l'attività no).",
-      "confirm": "Passa",
+      "confirm": "Passa al flusso",
       "switching": "Passaggio in corso…"
     },
     "revert": {
@@ -860,7 +860,7 @@
       "loadFailed": "Impossibile caricare lo spostamento di questa attività.",
       "createFailed": "Impossibile avviare l'ombra.",
       "bulkFailed": "Impossibile avviare le ombre.",
-      "switchFailed": "Impossibile passare.",
+      "switchFailed": "Impossibile passare al flusso.",
       "revertFailed": "Impossibile riportare indietro.",
       "automation_not_found": "Questa attività non esiste più.",
       "conversion_not_found": "Questo spostamento non esiste più.",
@@ -871,8 +871,8 @@
       "partner_wide_forbidden": "Spostare attività per tutte le organizzazioni richiede l'accesso completo di partner.",
       "owner_forbidden": "Seleziona prima un'organizzazione.",
       "interactive_session_required": "Accedi come persona per farlo.",
-      "delegation_scope_restricted": "Il tuo accesso è limitato ad alcuni siti, quindi non puoi passare né riportare indietro.",
-      "not_shadow": "Solo un'attività in ombra può passare.",
+      "delegation_scope_restricted": "Il tuo accesso è limitato ad alcuni siti, quindi non puoi passare l'attività al flusso né riportarla indietro.",
+      "not_shadow": "Solo un'attività in ombra può passare al flusso.",
       "not_switched": "Solo un'attività già passata può essere riportata indietro.",
       "version_conflict": "Il flusso è cambiato. Ricarica e riprova.",
       "already_enabled": "Il flusso è già attivo.",
@@ -885,10 +885,10 @@
       "automation_converted": "Questa attività è stata spostata in Flussi. Modificala lì.",
       "automations_moved_to_flows": "Le nuove attività si creano in Flussi.",
       "flow_not_found": "Il flusso di questa attività non esiste più.",
-      "revert_closed": "Il ritorno all'attività è chiuso su questa installazione.",
+      "revert_closed": "Su questa installazione non è più possibile tornare all'attività.",
       "generated_script_rejected": "Impossibile creare uno script per questa attività.",
       "permission_missing": "Non hai tutti i permessi necessari al flusso.",
-      "pre_approval_not_eligible": "Un passaggio non può essere preapprovato.",
+      "pre_approval_not_eligible": "Un passaggio non può essere pre-approvato.",
       "invalid": "Il flusso non è valido.",
       "event_dispatch_not_durable": "La consegna degli eventi qui non è durevole.",
       "webhook_secret_missing": "Il segreto del webhook manca."
@@ -928,7 +928,7 @@
       "unset": "Prima di salvare, scegli se questo flusso è per una sola organizzazione o per tutte."
     },
     "enabledReadOnly": "Questo flusso è abilitato, quindi non può essere modificato. Disattivalo per apportare modifiche, poi abilitalo di nuovo.",
-    "disableAndEdit": "Disattiva e modifica",
+    "disableAndEdit": "Disabilita e modifica",
     "disableMessage": "La disattivazione annulla le esecuzioni in coda e in attesa e le approvazioni in sospeso. Le esecuzioni già in corso si fermano al checkpoint successivo. Dopo la modifica potrai abilitare di nuovo il flusso.",
     "notFormShaped": "Il modulo non può mostrare tutto il contenuto di questo documento, quindi qui è di sola lettura. Modifica invece il documento.",
     "openDocument": "Apri il documento",
@@ -977,7 +977,7 @@
         "resolverHelp": "Un flusso per tutte le organizzazioni individua l'organizzazione dal corpo della richiesta: indica il campo del corpo che contiene l'identificatore dell'organizzazione e il sistema da cui proviene tale identificatore.",
         "resolverPath": "Campo del corpo",
         "resolverSystem": "Sistema",
-        "resolverKind": "L'identificativo proviene da",
+        "resolverKind": "L'identificatore proviene da",
         "resolverKindSystem": "Un sistema esterno",
         "resolverKindBreezeOrg": "Un ID organizzazione Breeze"
       },
@@ -1022,7 +1022,7 @@
         "parameterEmpty": "Viene inviato un valore vuoto al posto di quello predefinito.",
         "parameterUnset": "Nessun valore",
         "severityInfo": "Informazione",
-        "severityWarning": "Avvertenza",
+        "severityWarning": "Avviso",
         "severityCritical": "Critico",
         "title_": "Titolo",
         "notifyHelp": "Viene inviato un messaggio per esecuzione, non uno per dispositivo.",
@@ -1038,8 +1038,8 @@
         "continue": "Continua",
         "continueHelp": "Le azioni successive vengono eseguite anche sui dispositivi a cui non è stato possibile inviare lo script.",
         "notify": "Notifica",
-        "notifyHelp": "Invia un avviso ai canali sottostanti per ogni dispositivo a cui non è stato possibile inviare lo script. Vengono inviati al massimo 20 avvisi per esecuzione.",
-        "notifySummaryHelp": "Invia un avviso ai canali sottostanti per ogni script che non è stato possibile inviare a tutti i dispositivi, con il numero di dispositivi riusciti e non riusciti.",
+        "notifyHelp": "Invia una notifica ai canali sottostanti per ogni dispositivo a cui non è stato possibile inviare lo script. Vengono inviate al massimo 20 notifiche per esecuzione.",
+        "notifySummaryHelp": "Invia una notifica ai canali sottostanti per ogni script che non è stato possibile inviare a tutti i dispositivi, con il numero di dispositivi riusciti e non riusciti.",
         "noChannels": "Aggiungi un canale di notifica per usare Notifica.",
         "channelsFailed": "Impossibile caricare i canali di notifica."
       },
@@ -1091,7 +1091,7 @@
       }
     },
     "disableWebhookNote": "Questo flusso ha un trigger webhook. Riabilitarlo dopo la modifica cancella il segreto del webhook, e il mittente avrà bisogno del nuovo segreto.",
-    "shadowLine": "Questo flusso è in modalità ombra per un'attività. Va in produzione dal passaggio dell'attività, non da qui.",
+    "shadowLine": "Questo flusso è in modalità ombra per un'attività. Diventa attivo quando passi dall'attività al flusso, non da qui.",
     "triggersInvalid": "Correggi i trigger segnalati sopra prima di salvare.",
     "targetUnset": "Scegli i dispositivi nella sezione Dispositivi prima di salvare.",
     "orgUnset": "Scegli l’organizzazione a cui appartiene questo flusso prima di salvare.",
@@ -1117,7 +1117,7 @@
       "secretInDocument": "Il documento contiene qualcosa che sembra un segreto. Rimuovilo dal documento.",
       "event": "Scegli l'evento che avvia questo flusso.",
       "eventFilter": "Il nome di un campo del filtro eventi non è valido. Usa lettere, numeri, punti e trattini bassi, iniziando con una lettera.",
-      "orgResolver": "La ricerca dell'organizzazione non è valida. Indica il campo del corpo come body.nome e, per un sistema esterno, il suo nome.",
+      "orgResolver": "La ricerca dell'organizzazione non è valida. Indica il campo del corpo come body.name e, per un sistema esterno, il suo nome.",
       "title": "Dai un titolo a questa azione (fino a 200 caratteri).",
       "message": "Scrivi un messaggio per questa azione (fino a 4000 caratteri).",
       "parameters": "Un parametro dello script non è valido. Dai un nome a ogni parametro.",
@@ -1129,6 +1129,6 @@
     },
     "enableOpenFailed": "La bozza è stata salvata, ma non è stato possibile aprire la finestra di abilitazione. Apri il flusso per abilitarlo.",
     "nothingChanged": "Non è cambiato nulla, quindi non c’era nulla da salvare.",
-    "enableNotOpened": "Impossibile aprire la finestra di attivazione. Riprova."
+    "enableNotOpened": "Impossibile aprire la finestra di abilitazione. Riprova."
   }
 }

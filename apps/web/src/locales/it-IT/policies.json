@@ -237,7 +237,7 @@
         "actionType": "Tipo azione",
         "selectAScript": "Seleziona uno script...",
         "command": "Comando",
-        "eGSystemctlRestartNginx": "e.g. systemctl restart nginx",
+        "eGSystemctlRestartNginx": "ad es. systemctl restart nginx",
         "severity": "Gravità",
         "critical": "Critica",
         "high": "Alta",
@@ -1032,8 +1032,8 @@
         "loadingRings": "Caricamento anelli...",
         "noRingManualApprovalsOnly": "Nessun anello (solo approvazioni manuali)",
         "newRing": "Nuovo anello",
-        "hold": "Hold:",
-        "deadline": "Deadline:",
+        "hold": "Ritardo:",
+        "deadline": "Scadenza:",
         "rebootGrace": "Periodo di tolleranza per il riavvio:",
         "h": "h",
         "patchSources": "Origini patch",
@@ -1715,7 +1715,7 @@
         "label": "Dispositivo"
       },
       "default": {
-        "label": "Breeze Defaults"
+        "label": "Predefiniti Breeze"
       }
     },
     "appliesToStrip": {
@@ -2038,7 +2038,7 @@
       "createThePackageAndItsFirstDeployable": "Crea il pacchetto e la sua prima versione distribuibile in un unico passaggio.",
       "package": "Pacchetto",
       "eGGoogleChrome": "es. Google Chrome",
-      "vendor": "Vendor",
+      "vendor": "Produttore",
       "eGGoogle": "es. Google",
       "category": "Categoria",
       "firstVersion": "Prima versione",
@@ -2056,10 +2056,10 @@
       "chooseFile": "Scegli file",
       "supportedOS": "OS supportati",
       "silentInstallArgs": "Argomenti installazione silenziosa",
-      "eGMsiexecIFileQnNorestart": "e.g. msiexec /i \"{file}\" /qn /norestart",
+      "eGMsiexecIFileQnNorestart": "ad es. msiexec /i \"{file}\" /qn /norestart",
       "advancedOptions": "Opzioni avanzate",
       "silentUninstallArgs": "Argomenti disinstallazione silenziosa",
-      "eGMsiexecXFileQnNorestart": "e.g. msiexec /x \"{file}\" /qn /norestart",
+      "eGMsiexecXFileQnNorestart": "ad es. msiexec /x \"{file}\" /qn /norestart",
       "additionalSuccessExitCodes": "Codici di uscita di successo aggiuntivi",
       "eG10001101": "ad es. 1000, 1101",
       "successExitCodesHelp": "Solo per programmi di installazione il cui fornitore documenta codici di successo diversi da zero (ad es. 1000, 1101). 0, 3010 e 1641 sono sempre considerati un successo.",
@@ -2649,7 +2649,7 @@
       "describeThePurposeOfThisPolicy": "Descrivi lo scopo di questo criterio...",
       "softwareRules": "Regole software",
       "name": "Nome del software *",
-      "vendor": "Vendor",
+      "vendor": "Produttore",
       "minVer": "Versione min",
       "maxVer": "Versione max",
       "reason": "Motivo",

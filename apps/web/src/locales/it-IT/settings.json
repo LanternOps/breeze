@@ -2723,7 +2723,7 @@
       },
       "sources": {
         "discovery": "rilevamento",
-        "policy": "policy",
+        "policy": "criterio",
         "manual": "manuale"
       },
       "added": "Regola aggiunta",
@@ -6618,9 +6618,9 @@
     "issuerURL": "URL issuer",
     "httpsYourTenantOktaCom": "https://your-tenant.okta.com",
     "theOpenIDConnectDiscoveryURLWithoutWellKnownOpenidConfig": "URL di discovery OpenID Connect (senza .well-known/openid-configuration)",
-    "clientID": "Client ID",
+    "clientID": "ID client",
     "yourClientId": "your-client-id",
-    "clientSecret": "Client Secret",
+    "clientSecret": "Segreto client",
     "yourClientSecret": "il-tuo-client-secret",
     "leaveBlankToKeepExisting": "(lascia vuoto per mantenere quello esistente)",
     "scopes": "Ambiti",
@@ -6719,7 +6719,7 @@
     "connectionTestResult": "Risultato test connessione",
     "discoveredEndpoints": "Endpoint rilevati:",
     "issuer": "Issuer:",
-    "auth": "Auth:",
+    "auth": "Autenticazione:",
     "token": "Token:",
     "userInfo": "UserInfo:",
     "close": "Chiudi",
@@ -7668,7 +7668,7 @@
     },
     "status": {
       "active": "Attiva",
-      "trial": "Trial",
+      "trial": "Prova",
       "suspended": "Sospesa",
       "churned": "Persa",
       "offboarding": "In dismissione"
@@ -8312,7 +8312,7 @@
         "description": "Campo toggle o checkbox"
       },
       "dropdown": {
-        "label": "Dropdown",
+        "label": "Menu a discesa",
         "description": "Seleziona da opzioni predefinite"
       },
       "date": {

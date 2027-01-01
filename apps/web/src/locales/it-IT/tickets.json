@@ -9,7 +9,7 @@
     "notLinked": "Ticket salvato, ma non è stato possibile collegare il richiedente a un unico contatto accessibile. Se necessario, seleziona esplicitamente il contatto."
   },
   "ticketReply": {
-    "osAccount": "Account di sistema",
+    "osAccount": "Account OS",
     "closeLive": "Vuoi uscire dalla diretta e chiudere «Risposta al ticket»?",
     "live": "In diretta",
     "notifyHolder": "La persona riceverà una notifica.",
@@ -274,7 +274,7 @@
       "deleteFailedSentence": "Impossibile eliminare la parte."
     },
     "linkedUnnamed": "articolo collegato",
-    "catalogUnread": "Non è stato possibile leggere il catalogo. È comunque possibile inserire il componente a mano."
+    "catalogUnread": "Non è stato possibile leggere il catalogo. È comunque possibile inserire la parte a mano."
   },
   "ticketTimeBilling": {
     "title": "Tempo e fatturazione",
@@ -302,7 +302,7 @@
     "startInFuture": "La voce finirebbe nel futuro.",
     "savedSpan": "Verrà salvata dalle {{start}} alle {{end}}",
     "endDay": "La voce finisce il {{day}}.",
-    "timesheetDay": "La scheda attività riporta questa voce sotto {{day}}.",
+    "timesheetDay": "Il foglio ore riporta questa voce sotto {{day}}.",
     "invoiceDay": "Le fatture la contano il {{day}}, il giorno in cui finisce.",
     "chooseTicket": "Ticket a cui appartiene il tempo",
     "ticketMissing": "Scegli il ticket a cui appartiene il tempo.",
@@ -379,7 +379,7 @@
       "orgNotAccessible": "Questa organizzazione non è disponibile per il tuo partner.",
       "rowNotFound": "Questa email in ingresso non è più disponibile.",
       "rowAlreadyResolved": "Questa email in ingresso è già stata gestita. Aggiornamento dell'elenco.",
-      "noSender": "Questa email non ha un indirizzo mittente utilizzabile, quindi non può diventare un ticket. Scartala o gestiscila fuori banda."
+      "noSender": "Questa email non ha un indirizzo mittente utilizzabile, quindi non può diventare un ticket. Scartala o gestiscila tramite un altro canale."
     }
   },
   "createTicketPage": {
@@ -463,7 +463,7 @@
     "unreadReplies": "Risposte non lette",
     "waitingForTechnician": "In attesa di un tecnico",
     "title": "Ticket",
-    "siteDevicesTitle": "Ticket sui dispositivi di questa sede",
+    "siteDevicesTitle": "Ticket sui dispositivi di questo sito",
     "createTicket": "Crea ticket",
     "reviewQueue": "Coda di revisione",
     "archived": "Archiviati",
@@ -700,7 +700,7 @@
       "pickerHint": "Sono elencati solo i ticket aperti di questa organizzazione, dal più vecchio.",
       "pickerHintAll": "Sono elencati i ticket aperti, risolti e chiusi di questa organizzazione, dal più vecchio.",
       "includeClosed": "Includi ticket risolti e chiusi",
-      "reopenFirst": "{{number}} è chiuso. Riaprilo prima di unire al suo interno, così le risposte restano associate correttamente.",
+      "reopenFirst": "{{number}} è chiuso. Riaprilo prima di unirvi un altro ticket, così le risposte restano associate correttamente.",
       "reopen": "Riapri {{number}}",
       "reopening": "Riapertura…",
       "reopened": "{{number}} è stato riaperto.",
@@ -732,7 +732,7 @@
         "MERGE_SCOPE_DENIED": "Non hai accesso a un dispositivo o a un sito di uno di questi ticket."
       },
       "suggested": "{{number}} è più vecchio; di solito è quello da mantenere.",
-      "movesTo": "Spostato in {{number}}",
+      "movesTo": "Viene spostato in {{number}}",
       "nothingMoves": "Non viene spostato altro.",
       "counts": {
         "ticket_comments": "Commenti: {{count}}",
@@ -1183,10 +1183,10 @@
         "failed": "Impossibile confermare il contatto."
       },
       "assist": {
-        "account": "Account di sistema {{name}} su {{host}}, confermato dall’agente Breeze.",
-        "accountNoHost": "Account di sistema {{name}}, confermato dall’agente Breeze.",
-        "accountNoName": "Un account di sistema su {{host}}, confermato dall’agente Breeze.",
-        "accountUnknown": "Un account di sistema, confermato dall’agente Breeze.",
+        "account": "Account OS {{name}} su {{host}}, confermato dall’agente Breeze.",
+        "accountNoHost": "Account OS {{name}}, confermato dall’agente Breeze.",
+        "accountNoName": "Un account OS su {{host}}, confermato dall’agente Breeze.",
+        "accountUnknown": "Un account OS, confermato dall’agente Breeze.",
         "notLinked": "Non collegato a un contatto.",
         "contactHint": "Modo migliore per contattare la persona: {{hint}}",
         "blocking": "Non riesce a lavorare",
@@ -1217,7 +1217,7 @@
     },
     "endpoint": {
       "noDevice": "Nessun dispositivo collegato",
-      "lastSeen": "visto l’ultima volta {{ago}}",
+      "lastSeen": "ultimo contatto {{ago}}",
       "loading": "Caricamento del dispositivo",
       "loadFailed": "Impossibile caricare lo stato in tempo reale del dispositivo.",
       "os": "Sistema operativo",

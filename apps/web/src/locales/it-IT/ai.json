@@ -390,7 +390,7 @@
     "brandingDescription": "Mostrato nel piè di pagina del componente aggiuntivo: \"Gestito dal tuo fornitore IT\" — punto di personalizzazione white-label (specifica §11).",
     "displayName": "Nome visualizzato",
     "mspNamePlaceholder": "Nome del tuo MSP",
-    "logoUrl": "Logo URL",
+    "logoUrl": "URL logo",
     "dlpDescription": "Ogni payload che lascia Breeze verso il modello viene analizzato (specifica §6). I valori oscurati vengono memorizzati già oscurati — il registro di controllo non conserva mai la forma sensibile.",
     "builtins": {
       "creditCard": "Numeri di carta di credito (validati con Luhn)",
@@ -469,7 +469,7 @@
     "redacted": "oscurato: {{type}} ×{{count}}",
     "noMessages": "Nessun messaggio memorizzato per questa sessione.",
     "approvalTrail": "Traccia approvazioni strumenti",
-    "tokenCounts": "{{input}} in / {{output}} out",
+    "tokenCounts": "{{input}} in ingresso / {{output}} in uscita",
     "requestedAt": "richiesto {{time}}",
     "approvedAt": "approvato {{time}}",
     "rejectedAt": "negato {{time}}",

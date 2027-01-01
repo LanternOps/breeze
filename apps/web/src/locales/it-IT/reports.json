@@ -168,7 +168,7 @@
     },
     "slaComplianceCard": {
       "defaultPeriodLabel": "Ultimi 30 giorni",
-      "downtime": "Downtime {{value}}",
+      "downtime": "Inattività {{value}}",
       "exclusions": {
         "maintenanceApplied": "Finestre di manutenzione dei criteri di configurazione escluse",
         "maintenanceSkipped": "Finestre di manutenzione non escluse: troppi dispositivi da verificare",
@@ -751,14 +751,14 @@
           "device_count": "Dispositivi",
           "exception_count": "Eccezioni",
           "last_audit": "Ultimo audit",
-          "policy": "Policy",
+          "policy": "Criterio",
           "score": "Punteggio",
           "status": "Stato"
         },
         "devices": {
           "cpu": "Utilizzo CPU",
           "disk_usage": "Utilizzo disco",
-          "hostname": "Hostname",
+          "hostname": "Nome host",
           "last_seen": "Ultimo contatto",
           "memory": "Utilizzo memoria",
           "os": "OS",
@@ -778,7 +778,7 @@
           "severity": "Gravità",
           "status": "Stato",
           "title": "Titolo",
-          "vendor": "Vendor"
+          "vendor": "Produttore"
         }
       },
       "fieldsShared": {
@@ -1020,7 +1020,7 @@
       "search": "Cerca modelli e report salvati",
       "searchOnShown": "La ricerca e il filtro per tipo considerano solo i report salvati caricati finora.",
       "objects": "modelli",
-      "template": "Template",
+      "template": "Modello",
       "templates": {
         "alert_summary": {
           "description": "Una riga per ogni avviso critico o alto del periodo, con i conteggi per gravità.",

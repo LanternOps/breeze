@@ -33,7 +33,7 @@
     "declineAll": "Rifiuta tutto ({{count}})",
     "groupTitle": "{{count}} richieste simili · {{tool}}",
     "moreHostnames": "+{{count}} altri",
-    "denyConfirmSummary": "Questo rifiuta {{count}} richieste per {{org}}.",
+    "denyConfirmSummary": "Verranno rifiutate {{count}} richieste per {{org}}.",
     "crossOrg": {
       "summary_one": "{{count}} richiesta {{tool}} in {{orgCount}} organizzazioni",
       "summary_other": "{{count}} richieste {{tool}} in {{orgCount}} organizzazioni",
@@ -45,15 +45,15 @@
       "unknownDevice": "Dispositivo sconosciuto",
       "changed": "Questo elenco è cambiato: esaminalo di nuovo",
       "reReview": "Esamina di nuovo",
-      "denyConfirmSummary_one": "Questo rifiuta {{count}} richiesta in {{orgCount}} organizzazioni.",
-      "denyConfirmSummary_other": "Questo rifiuta {{count}} richieste in {{orgCount}} organizzazioni."
+      "denyConfirmSummary_one": "Verrà rifiutata {{count}} richiesta in {{orgCount}} organizzazioni.",
+      "denyConfirmSummary_other": "Verranno rifiutate {{count}} richieste in {{orgCount}} organizzazioni."
     }
   },
   "filters": {
     "orgLabel": "Organizzazione",
     "allOrganizations": "Tutte le organizzazioni ({{count}})",
     "allOrganizationsLoaded": "Tutte le organizzazioni ({{formatted}} caricate)",
-    "orgOption": "{{name}} ({{count}} in attesa)",
+    "orgOption": "{{name}} ({{count}} in sospeso)",
     "orgOptionLoaded": "{{name}} ({{formatted}} caricate)",
     "everyOrganization": "Sono elencate le richieste di tutte le organizzazioni, non solo quelle di {{name}}.",
     "onlyOrganization": "Mostra solo {{name}}",
@@ -62,7 +62,7 @@
     "sortLabel": "Ordina per",
     "sortExpiringSoonest": "In scadenza",
     "sortNewest": "Più recenti",
-    "showingLoaded": "Mostrando {{shown}} di {{loaded}} caricate",
+    "showingLoaded": "Visualizzazione di {{shown}} su {{loaded}} caricate",
     "loadedOnly": "La ricerca riguarda solo le {{loaded}} richieste caricate. Altre sono in attesa.",
     "clearFilters": "Cancella filtri",
     "noMatches": {
@@ -128,7 +128,7 @@
     "decisionFailed": "Impossibile inviare la decisione. Riprova.",
     "batchStepUp": "Questo gruppo richiede un accesso più sicuro. Approva le richieste una alla volta.",
     "batchNotHomogeneous": "Non è più possibile decidere queste richieste insieme.",
-    "batchTooLarge": "Questo gruppo contiene troppe richieste per essere deciso insieme. Approvale in gruppi più piccoli.",
+    "batchTooLarge": "Questo gruppo contiene troppe richieste per deciderle tutte insieme. Approvale in gruppi più piccoli.",
     "batchScopeNotPermitted": "Solo un approvatore a livello di partner può decidere insieme richieste di più organizzazioni. Decidi separatamente le richieste di ciascuna organizzazione.",
     "driftedFromBatch": "Questa richiesta è cambiata e deve essere decisa singolarmente.",
     "notWaiting": "Questa richiesta non è più in attesa della tua decisione."
@@ -152,7 +152,7 @@
     "button": "Approva e consenti sempre",
     "confirm": {
       "title": "Approva e richiedi la preautorizzazione",
-      "message": "Questo approva la richiesta che stai visualizzando in questo momento. Chiede inoltre a un secondo approvatore di preautorizzare {{opKey}} per l’agente di questa organizzazione: si applica solo alle esecuzioni future e non autorizza mai questa richiesta né altre già in attesa di decisione.",
+      "message": "In questo modo approvi la richiesta che stai visualizzando in questo momento. Chiedi inoltre a un secondo approvatore di preautorizzare {{opKey}} per l’agente di questa organizzazione: la preautorizzazione si applica solo alle esecuzioni future e non autorizza mai questa richiesta né altre già in attesa di decisione.",
       "action": "Approva e richiedi"
     },
     "toasts": {
@@ -160,7 +160,7 @@
     },
     "errors": {
       "approvedPromoteFailed": "Approvato, ma non è stato possibile inviare la richiesta di preautorizzazione. Riprova dalle impostazioni dell’agente.",
-      "policyDecideDisabled": "Approvato. Non è stato possibile richiedere la preautorizzazione perché è disattivata per questa distribuzione."
+      "policyDecideDisabled": "Approvato. Non è stato possibile richiedere la preautorizzazione perché è disattivata per questa installazione."
     }
   },
   "recent": {
@@ -174,7 +174,7 @@
     "newestOnly": "Sono elencate solo le {{formatted}} più recenti.",
     "status": {
       "failed": "Non riuscita",
-      "rejected": "Negata",
+      "rejected": "Rifiutata",
       "expired": "Scaduta",
       "cancelled": "Annullata",
       "completed": "Completata",
@@ -185,14 +185,14 @@
       "unknown": "Sconosciuto"
     }
   },
-  "proposedByAgentExecuteNotice": "Approvare questo lo esegue subito — non è una simulazione, nemmeno in modalità ombra.",
+  "proposedByAgentExecuteNotice": "Se approvi, l’azione viene eseguita subito: non è una simulazione, nemmeno in modalità ombra.",
   "assuranceDefaultNotice": {
-    "upcomingTitle": "I dispositivi approvatore saranno richiesti dal {{date}}",
-    "upcomingBody": "Per il tuo account partner non è stata salvata alcuna scelta di sicurezza delle approvazioni, quindi si applica il predefinito della piattaforma: dal {{date}}, approvare una richiesta a rischio alto o critico richiede un dispositivo approvatore registrato invece di un semplice clic. Registra un dispositivo prima di allora per non rallentare le approvazioni.",
-    "activeTitle": "Le approvazioni ad alto rischio richiedono un dispositivo approvatore",
-    "activeBody": "Dal {{date}}, il predefinito della piattaforma richiede un dispositivo approvatore registrato per approvare richieste a rischio alto e critico, perché per il tuo account partner non è stata salvata alcuna scelta di sicurezza delle approvazioni. Per questo queste approvazioni chiedono il tuo dispositivo.",
+    "upcomingTitle": "I dispositivi di approvazione saranno richiesti dal {{date}}",
+    "upcomingBody": "Per il tuo account partner non è stata salvata alcuna scelta di sicurezza delle approvazioni, quindi si applica il predefinito della piattaforma: dal {{date}}, approvare una richiesta a rischio alto o critico richiede un dispositivo di approvazione registrato invece di un semplice clic. Registra un dispositivo prima di allora per non rallentare le approvazioni.",
+    "activeTitle": "Le approvazioni ad alto rischio richiedono un dispositivo di approvazione",
+    "activeBody": "Dal {{date}}, il predefinito della piattaforma richiede un dispositivo di approvazione registrato per approvare richieste a rischio alto e critico, perché per il tuo account partner non è stata salvata alcuna scelta di sicurezza delle approvazioni. Per questo queste approvazioni chiedono il tuo dispositivo.",
     "settingsLink": "Rivedi la sicurezza delle approvazioni",
-    "registerLink": "Registra un dispositivo approvatore"
+    "registerLink": "Registra un dispositivo di approvazione"
   },
   "diagnosticAccess": {
     "title": "Accesso diagnostico in sola lettura",
@@ -243,7 +243,7 @@
       "in_progress": "In corso",
       "completed": "Completata",
       "failed": "Non riuscita",
-      "rejected": "Rifiutato",
+      "rejected": "Rifiutata",
       "expired": "Scaduta",
       "cancelled": "Annullata"
     }

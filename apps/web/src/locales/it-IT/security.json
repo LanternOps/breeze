@@ -169,12 +169,12 @@
     "noRateLimitsMatchYourSearch": "Nessun limite di frequenza corrisponde alla ricerca.",
     "permission": "Permesso",
     "rateLimitConfiguration": "Configurazione limiti di frequenza",
-    "requestCount": "{{count}} req",
+    "requestCount": "{{count}} rich.",
     "ruleCount": "{{count}} regole",
     "ruleCount_one": "{{count}} regola",
     "ruleCount_other": "{{count}} regole",
     "t": "T{{tier}}",
-    "tier": "Tier",
+    "tier": "Livello",
     "tool": "Strumento",
     "window": "Finestra"
   },
@@ -200,7 +200,7 @@
   "aiRiskTierOverviewMatrix": {
     "filterTools": "Filtra strumenti...",
     "guardrailTierMatrix": "Matrice dei tier dei guardrail",
-    "tier": "Tier {{tier}}",
+    "tier": "Livello {{tier}}",
     "toolCount": "{{count}} strumenti",
     "toolCount_one": "{{count}} strumento",
     "toolCount_other": "{{count}} strumenti"
@@ -992,7 +992,7 @@
     "threatRemoved": "Minaccia rimossa",
     "threatStatus": "Stato minaccia",
     "threatWasMovedToQuarantineByPolicy": "La minaccia è stata spostata in quarantena da un criterio o da un operatore.",
-    "timeline": "Timeline",
+    "timeline": "Cronologia",
     "quarantineSucceeded": "Minaccia messa in quarantena",
     "restoreSucceeded": "Minaccia ripristinata",
     "removeSucceeded": "Minaccia rimossa",
@@ -1066,7 +1066,7 @@
       "noPoints": "{{name}} non ha dispositivi misurati in questo periodo."
     },
     "securityTrends": "Trend di sicurezza",
-    "trend": "Trend",
+    "trend": "Tendenza",
     "unableToLoadTrendsData": "Impossibile caricare i dati dei trend.",
     "notMeasuredTitle": "Nessun dispositivo è stato misurato in questo periodo",
     "notMeasuredDescription": "Il punteggio compare dopo che un dispositivo ha inviato i suoi dati di sicurezza.",
@@ -1314,7 +1314,7 @@
     "heading": "Accesso privilegiato",
     "description": "Richieste di elevazione, regole di approvazione e cronologia audit nella flotta.",
     "liveStatus": {
-      "live": "Live",
+      "live": "In tempo reale",
       "offline": "Offline",
       "partial": "In parte non aggiornato",
       "polling": "Si aggiorna ogni {{seconds}} secondi",
@@ -2073,8 +2073,8 @@
       "provider": "Provider",
       "displayName": "Nome visualizzato",
       "descriptionOptional": "Descrizione (facoltativa)",
-      "apiKey": "API key",
-      "apiSecret": "API secret",
+      "apiKey": "Chiave API",
+      "apiSecret": "Segreto API",
       "apiToken": "Token API",
       "organizationId": "ID organizzazione",
       "organizationIdOptional": "ID organizzazione (facoltativo)",
@@ -2116,8 +2116,8 @@
       "initialDomainsOptional": "Domini iniziali (facoltativi)"
     },
     "policyTypes": {
-      "blocklist": "Blocklist (deny)",
-      "allowlist": "Allowlist (permit)"
+      "blocklist": "Blocklist (nega)",
+      "allowlist": "Allowlist (consenti)"
     },
     "placeholders": {
       "policyName": "es. Blocklist minacce",
@@ -2984,7 +2984,7 @@
     },
     "noDevices": "Nessun dispositivo {{osType}} trovato in questa organizzazione.",
     "table": {
-      "hostname": "Hostname",
+      "hostname": "Nome host",
       "os": "OS",
       "status": "Stato"
     },
