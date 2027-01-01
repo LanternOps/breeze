@@ -5,7 +5,6 @@ components/automations/AutomationRunHistory.tsx
 components/billing/InvoiceSendComposer.tsx
 components/callerVerification/TicketVerificationBadge.tsx
 components/callerVerification/VerificationStatus.tsx
-components/psa/PsaTicketList.tsx
 components/restorePoints/RestorePointBadge.tsx
 components/settings/ArchiveOrgModal.tsx
 components/settings/OrgPortalUsersEditor.tsx

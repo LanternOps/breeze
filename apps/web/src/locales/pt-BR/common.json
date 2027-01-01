@@ -1420,29 +1420,23 @@
         "actions": {
           "pause": "Pausar",
           "resume": "Retomar",
-          "syncNow": "Sincronizar agora",
           "importCompanies": "Importar empresas"
         },
-        "connectionCount": "{{filtered}} de {{total}} conexões",
         "empty": {
           "noConnections": "Conecte um provedor PSA para testá-lo e importar suas empresas.",
-          "noMatches": "Nenhuma conexão corresponde à sua pesquisa ou filtros.",
           "title": "Nenhuma conexão PSA configurada"
-        },
-        "filters": {
-          "allStatuses": "Todos os status",
-          "statusFilterLabel": "Status da conexão"
         },
         "headers": {
           "connection": "Conexão",
-          "lastSync": "Última sincronização",
           "provider": "Provedor"
         },
-        "never": "Nunca",
+        "object": "conexões PSA",
+        "cut": "Mostrando as primeiras {{shown}} de {{total}} conexões. A pesquisa e os filtros consideram apenas estas.",
+        "sortCut": "A lista não contém todas as conexões, por isso não pode ser ordenada.",
+        "filterNotHere": "Esta lista só pode ser filtrada por um status de cada vez.",
         "searchPlaceholder": "Pesquisar conexões",
         "status": {
-          "paused": "Pausada",
-          "syncing": "Sincronizando"
+          "paused": "Pausada"
         },
         "title": "Conexões PSA",
         "allOrgs": "Todas as orgs",
@@ -1504,26 +1498,21 @@
       },
       "PsaTicketList": {
         "empty": {
-          "noMatches": "Nenhum ticket corresponde à sua pesquisa ou filtros.",
           "noMatchesOnPage": "Nenhum ticket desta página corresponde à sua pesquisa. Os tickets de outras páginas não são pesquisados.",
           "noTickets": "Ainda não há tickets de alertas. Ative os tickets de alertas na conexão vinculada do ConnectWise Manage.",
           "title": "Nenhum ticket do PSA"
-        },
-        "filters": {
-          "allStatuses": "Todos os status",
-          "statusFilterLabel": "Status do chamado"
         },
         "headers": {
           "linkedAlert": "Alerta vinculado",
           "ticket": "Chamado",
           "updated": "Atualizado"
         },
+        "sortNotHere": "Os tickets com as alterações mais recentes vêm primeiro. Esta lista ainda não pode ser ordenada de outra forma.",
+        "filterNotHere": "Esta lista só pode ser filtrada por um status de cada vez.",
         "searchPlaceholder": "Pesquisar tickets",
         "searchPagePlaceholder": "Pesquisar nesta página",
         "ticketCount": "{{filtered}} de {{total}} tickets",
         "ticketCountOnPage": "{{filtered}} de {{shown}} tickets nesta página",
-        "ticketTotal_one": "{{count}} ticket",
-        "ticketTotal_other": "{{count}} tickets",
         "title": "Tickets de alertas",
         "unlinked": "Não vinculado",
         "notCreated": "Não criado",

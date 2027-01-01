@@ -1420,29 +1420,23 @@
         "actions": {
           "pause": "Pausieren",
           "resume": "Fortsetzen",
-          "syncNow": "Jetzt synchronisieren",
           "importCompanies": "Firmen importieren"
         },
-        "connectionCount": "{{filtered}} von {{total}} Verbindungen",
         "empty": {
           "noConnections": "Verbinden Sie einen PSA-Anbieter, um ihn zu testen und seine Unternehmen zu importieren.",
-          "noMatches": "Keine Verbindungen entsprechen Ihrer Suche oder den Filtern.",
           "title": "Keine PSA-Verbindungen konfiguriert"
-        },
-        "filters": {
-          "allStatuses": "Alle Status",
-          "statusFilterLabel": "Verbindungsstatus"
         },
         "headers": {
           "connection": "Verbindung",
-          "lastSync": "Letzte Synchronisierung",
           "provider": "Anbieter"
         },
-        "never": "Nie",
+        "object": "PSA-Verbindungen",
+        "cut": "Es werden die ersten {{shown}} von {{total}} Verbindungen angezeigt. Suche und Filter berücksichtigen nur diese.",
+        "sortCut": "Die Liste enthält nicht alle Verbindungen und kann deshalb nicht sortiert werden.",
+        "filterNotHere": "Diese Liste lässt sich nur nach jeweils einem Status filtern.",
         "searchPlaceholder": "Verbindungen suchen",
         "status": {
-          "paused": "Pausiert",
-          "syncing": "Wird synchronisiert"
+          "paused": "Pausiert"
         },
         "title": "PSA-Verbindungen",
         "allOrgs": "Alle Orgs",
@@ -1504,26 +1498,21 @@
       },
       "PsaTicketList": {
         "empty": {
-          "noMatches": "Keine Tickets entsprechen Ihrer Suche oder den Filtern.",
           "noMatchesOnPage": "Kein Ticket auf dieser Seite entspricht Ihrer Suche. Tickets auf anderen Seiten werden nicht durchsucht.",
           "noTickets": "Noch keine Alarmtickets. Aktivieren Sie Alarmtickets für die zugeordnete ConnectWise-Manage-Verbindung.",
           "title": "Keine PSA-Tickets"
-        },
-        "filters": {
-          "allStatuses": "Alle Status",
-          "statusFilterLabel": "Ticketstatus"
         },
         "headers": {
           "linkedAlert": "Verknüpfte Warnmeldung",
           "ticket": "Ticket",
           "updated": "Aktualisiert"
         },
+        "sortNotHere": "Die zuletzt geänderten Tickets stehen zuerst. Eine andere Reihenfolge ist für diese Liste noch nicht möglich.",
+        "filterNotHere": "Diese Liste lässt sich nur nach jeweils einem Status filtern.",
         "searchPlaceholder": "Tickets suchen",
         "searchPagePlaceholder": "Diese Seite durchsuchen",
         "ticketCount": "{{filtered}} von {{total}} Tickets",
         "ticketCountOnPage": "{{filtered}} von {{shown}} Tickets auf dieser Seite",
-        "ticketTotal_one": "{{count}} Ticket",
-        "ticketTotal_other": "{{count}} Tickets",
         "title": "Alarmtickets",
         "unlinked": "Nicht verknüpft",
         "notCreated": "Nicht erstellt",

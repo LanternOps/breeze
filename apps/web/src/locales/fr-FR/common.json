@@ -1420,29 +1420,23 @@
         "actions": {
           "pause": "Mettre en pause",
           "resume": "Reprendre",
-          "syncNow": "Synchronisez maintenant",
           "importCompanies": "Importer les entreprises"
         },
-        "connectionCount": "{{filtered}} de {{total}} connexions",
         "empty": {
           "noConnections": "Connectez un fournisseur PSA pour le tester et importer ses entreprises.",
-          "noMatches": "Aucune connexion ne correspond à votre recherche ou à vos filtres.",
           "title": "Aucune connexion PSA configurée"
-        },
-        "filters": {
-          "allStatuses": "Tous les statuts",
-          "statusFilterLabel": "État de la connexion"
         },
         "headers": {
           "connection": "Connexion",
-          "lastSync": "Dernière Synchronisation",
           "provider": "Fournisseur"
         },
-        "never": "Jamais",
+        "object": "connexions PSA",
+        "cut": "Affichage des {{shown}} premières connexions sur {{total}}. La recherche et les filtres ne portent que sur celles-ci.",
+        "sortCut": "La liste ne contient pas toutes les connexions et ne peut donc pas être triée.",
+        "filterNotHere": "Cette liste ne peut être filtrée que par un statut à la fois.",
         "searchPlaceholder": "Rechercher des connexions",
         "status": {
-          "paused": "En pause",
-          "syncing": "Synchronisation"
+          "paused": "En pause"
         },
         "title": "Connexions PSA",
         "allOrgs": "Toutes les orgs",
@@ -1504,26 +1498,21 @@
       },
       "PsaTicketList": {
         "empty": {
-          "noMatches": "Aucun ticket ne correspond à votre recherche ou à vos filtres.",
           "noMatchesOnPage": "Aucun ticket de cette page ne correspond à votre recherche. Les tickets des autres pages ne sont pas inclus dans la recherche.",
           "noTickets": "Aucun ticket d’alerte pour le moment. Activez les tickets d’alerte sur la connexion ConnectWise Manage associée.",
           "title": "Aucun ticket PSA"
-        },
-        "filters": {
-          "allStatuses": "Tous les statuts",
-          "statusFilterLabel": "État du ticket"
         },
         "headers": {
           "linkedAlert": "Alerte liée",
           "ticket": "Ticket",
           "updated": "Mise à jour"
         },
+        "sortNotHere": "Les tickets modifiés le plus récemment sont en premier. Cette liste ne peut pas encore être triée autrement.",
+        "filterNotHere": "Cette liste ne peut être filtrée que par un statut à la fois.",
         "searchPlaceholder": "Rechercher des tickets",
         "searchPagePlaceholder": "Rechercher dans cette page",
         "ticketCount": "{{filtered}} de {{total}} tickets",
         "ticketCountOnPage": "{{filtered}} de {{shown}} tickets sur cette page",
-        "ticketTotal_one": "{{count}} ticket au total",
-        "ticketTotal_other": "{{count}} tickets au total",
         "title": "Tickets d’alerte",
         "unlinked": "Non lié",
         "notCreated": "Non créé",

@@ -70,6 +70,12 @@ export interface ListToolbarApi {
    * own selection and bulk bar already do.)
    */
   rowsCurrent: boolean;
+  /**
+   * The rows shown are the answer to what is asked for now, the page included:
+   * false while it is being read, and after an error. For a text about exactly
+   * the rows on screen. (A quiet re-read does not change it.)
+   */
+  rowsSettled: boolean;
   /** What is selected: ticked row ids, or "all matching" with the rows unticked since. */
   selection: ListToolbarSelection;
 }
@@ -741,6 +747,7 @@ export function ObjectList<Row, Q = unknown>(props: ObjectListProps<Row, Q>) {
     unreadableFilter: hash.unreadableFilter,
     held,
     rowsCurrent,
+    rowsSettled: data.loaded && rowsCurrent && !data.loading && !data.error,
     selection:
       selection.selection.mode === 'matching'
         ? { mode: 'matching', excluded: [...selection.selection.excluded], total: selection.selection.total }

@@ -1,23 +1,27 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useMemo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import '@/lib/i18n';
 import {
-  bulkRescheduleOccurrences,
   deactivateDeliverable,
   listDeliverables,
-  listOccurrences,
   updateDeliverable,
   type Deliverable,
   type DeliverableStatus,
   type Fetcher,
-  type Occurrence,
 } from '../../lib/api/serviceDeliverables';
 import { handleActionError } from '../../lib/runAction';
+import { formatNumber } from '../../lib/i18n/format';
 import { formatDate } from '../billing/shared/format';
+import { usePermissions } from '../../lib/permissions';
 import { Dialog } from '../shared/Dialog';
-import { showToast } from '../shared/Toast';
+import { BulkBar, gateBulkAction } from '../shared/list/BulkBar';
+import type { ListRowSelection } from '../shared/list/parts';
+import { SelectPageBox, SelectRowBox } from '../shared/list/SelectBoxes';
+import type { ObjectAction } from '../shared/list/types';
+import { useListSelection } from '../shared/list/useListSelection';
 import DeliverableForm from './DeliverableForm';
 import { MoveToContractDialog } from './MoveDeliverablesDialogs';
+import { MAX_RESCHEDULE, RescheduleDeliverablesDialog } from './RescheduleDeliverablesDialog';
 import { useContractOptions } from './useContractOptions';
 import { runClientAction } from '../../lib/runClientAction';
 import { useStableT } from '@/lib/i18n/useStableT';
@@ -33,7 +37,7 @@ export interface DeliverableTableProps {
   groupByContract?: boolean;
   /** Bump to force a reload (e.g. after the parent's Add form saved). */
   refreshKey?: number;
-  /** Row checkboxes + a "Move to contract…" bulk action (#9302). */
+  /** Rows can be ticked, to reschedule them or to move them to a contract (#9302), by people who may change them. */
   selectable?: boolean;
 }
 
@@ -45,17 +49,14 @@ const STATUS_PILL: Record<DeliverableStatus, string> = {
   inactive: 'bg-muted text-muted-foreground',
 };
 
-// Statuses a reschedule is allowed from (mirrors the API's RESCHEDULABLE set).
-const LIVE_OCCURRENCE: ReadonlySet<string> = new Set(['scheduled', 'open', 'awaiting_evidence', 'missed']);
-
-/** The deliverable's oldest live occurrence — the slipped one a bulk reschedule targets. */
-function oldestLive(occurrences: Occurrence[]): Occurrence | undefined {
-  return occurrences
-    .filter((o) => LIVE_OCCURRENCE.has(o.status))
-    .sort((a, b) => a.dueAt.localeCompare(b.dueAt))[0];
-}
+/** `POST …/deliverables/move` takes this many at once. */
+const MAX_MOVE = 200;
+const deliverableId = (row: Deliverable) => row.id;
 
 const LATE_PILL = 'inline-flex items-center rounded-full bg-destructive/10 px-2 py-0.5 text-xs font-medium text-destructive';
+
+/** The actions stay in sight while the table scrolls sideways under them on a narrow screen. */
+const ACTIONS_CELL = 'sticky right-0 bg-card';
 
 interface Group {
   key: string;
@@ -80,6 +81,24 @@ function groupRows(rows: Deliverable[], byContract: boolean): Group[] {
   });
 }
 
+/** A bulk action that is being asked about, with the deliverables it was opened for. */
+interface BulkQuestion {
+  /** Names this opening of the window; the rows in it can become fewer. */
+  key: symbol;
+  kind: 'reschedule' | 'move';
+  /** The organization and contract its rows were read for. */
+  scope: string;
+  rows: Deliverable[];
+}
+
+/** The question without the deliverables that are gone; null in another organization or contract, or with none left. */
+function stillAbout(question: BulkQuestion, scope: string, presentIds: ReadonlySet<string>): BulkQuestion | null {
+  if (question.scope !== scope) return null;
+  const rows = question.rows.filter(({ id }) => presentIds.has(id));
+  if (rows.length === question.rows.length) return question;
+  return rows.length > 0 ? { ...question, rows } : null;
+}
+
 export default function DeliverableTable({
   fetcher,
   orgId,
@@ -89,7 +108,7 @@ export default function DeliverableTable({
   refreshKey = 0,
   selectable = false,
 }: DeliverableTableProps) {
-  const { t } = useTranslation('deliverables');
+  const { t } = useTranslation(['deliverables', 'common']);
   const stableT = useStableT(t); // #3632: effect-safe translator; JSX keeps `t`
   const [rows, setRows] = useState<Deliverable[]>([]);
   const [loading, setLoading] = useState(true);
@@ -98,12 +117,20 @@ export default function DeliverableTable({
   const [editing, setEditing] = useState<Deliverable | null>(null);
   const [confirmingId, setConfirmingId] = useState<string | null>(null);
   const [busyId, setBusyId] = useState<string | null>(null);
-  // One selection set drives both bulk actions: move to contract (#9302) and
-  // reschedule occurrences (#9314).
-  const [selectedIds, setSelectedIds] = useState<ReadonlySet<string>>(new Set());
-  const [moving, setMoving] = useState(false);
-  const [bulkDate, setBulkDate] = useState('');
-  const [bulkBusy, setBulkBusy] = useState(false);
+  const [asked, setAsked] = useState<BulkQuestion | null>(null);
+  // What every route that changes a deliverable asks for.
+  const canWrite = usePermissions().can('contracts', 'write');
+  const scope = JSON.stringify([orgId, contractId ?? null]);
+  const presentIds = useMemo(() => new Set(rows.map(deliverableId)), [rows]);
+  // One selection for both bulk actions: move to contract (#9302) and reschedule occurrences (#9314).
+  const selection = useListSelection<Deliverable>({
+    getRowId: deliverableId,
+    resetKey: scope,
+    presentIds,
+  });
+  // While rendering, so that no frame shows the former rows beside another organization or contract.
+  const stillAsked = asked && stillAbout(asked, scope, presentIds);
+  if (stillAsked !== asked) setAsked(stillAsked);
   // Contract options are only needed once the edit dialog is open (#9302).
   const contractChoices = useContractOptions(fetcher, orgId, editing !== null);
 
@@ -116,12 +143,8 @@ export default function DeliverableTable({
       setError(null);
       try {
         const data = await listDeliverables(fetcher, orgId, contractId ? { contractId } : {});
-        if (!cancelled) {
-          setRows(data);
-          // Drop selections that no longer exist (deactivated, other org/contract).
-          const live = new Set(data.map((r) => r.id));
-          setSelectedIds((prev) => (prev.size === 0 ? prev : new Set([...prev].filter((id) => live.has(id)))));
-        }
+        if (!Array.isArray(data)) throw new Error(stableT('errors.loadFailed'));
+        if (!cancelled) setRows(data);
       } catch (err) {
         if (!cancelled) setError(err instanceof Error && err.message ? err.message : stableT('errors.loadFailed'));
       } finally {
@@ -132,49 +155,6 @@ export default function DeliverableTable({
       cancelled = true;
     };
   }, [fetcher, orgId, contractId, refreshKey, reloadTick, stableT]);
-
-  const toggleSelected = (id: string) =>
-    setSelectedIds((prev) => {
-      const next = new Set(prev);
-      if (next.has(id)) next.delete(id);
-      else next.add(id);
-      return next;
-    });
-  const allSelected = rows.length > 0 && rows.every((r) => selectedIds.has(r.id));
-  const toggleAll = () => setSelectedIds(allSelected ? new Set() : new Set(rows.map((r) => r.id)));
-
-  // #9314: one request for every selected deliverable's oldest live occurrence.
-  const rescheduleSelected = async () => {
-    if (bulkBusy || !bulkDate || selectedIds.size === 0) return;
-    setBulkBusy(true);
-    try {
-      const ids = await runClientAction(async () => {
-        const lists = await Promise.all([...selectedIds].map((id) => listOccurrences(fetcher, orgId, id, 100)));
-        return lists.map(oldestLive).filter((o): o is Occurrence => !!o).map((o) => o.id);
-      }, { errorFallback: t('bulk.failed') });
-      if (ids.length === 0) {
-        showToast({ type: 'warning', message: t('bulk.none') });
-        return;
-      }
-      const skipped = selectedIds.size - ids.length; // selected, but nothing live to move
-      const results = await runClientAction(
-        () => bulkRescheduleOccurrences(fetcher, orgId, { occurrenceIds: ids, dueAt: bulkDate }),
-        { errorFallback: t('bulk.failed') },
-      );
-      const moved = results.filter((r) => r.ok).length;
-      const refused = results.length - moved + skipped;
-      showToast(refused === 0
-        ? { type: 'success', message: t('bulk.done', { count: moved }) }
-        : { type: 'warning', message: t('bulk.partial', { moved, refused }) });
-      setSelectedIds(new Set());
-      setBulkDate('');
-      reload();
-    } catch (err) {
-      handleActionError(err, t('bulk.failed'));
-    } finally {
-      setBulkBusy(false);
-    }
-  };
 
   const replaceRow = (next: Deliverable) => setRows((prev) => prev.map((r) => (r.id === next.id ? next : r)));
 
@@ -212,9 +192,40 @@ export default function DeliverableTable({
   };
 
   const groups = groupRows(rows, groupByContract);
+  const drawnRows = groups.flatMap((group) => group.rows);
+  const picking = selectable && canWrite;
+  const rowSelection: ListRowSelection<Deliverable> | undefined = picking ? {
+    isSelected: selection.isSelected,
+    selectableReason: selection.selectableReason,
+    onToggleRow: (row, shiftKey) => selection.toggleRow(row, { shiftKey, pageRows: drawnRows }),
+    pageState: selection.pageState(drawnRows),
+    onTogglePage: () => selection.togglePage(drawnRows),
+    rowLabel: (row) => row.name,
+  } : undefined;
+  const ask = (kind: BulkQuestion['kind']) =>
+    // The rows as they are now: a selection keeps each as it was when it was ticked.
+    setAsked({ key: Symbol(kind), kind, scope, rows: rows.filter(({ id }) => selection.isSelected(id)) });
+  const bulkActions: ObjectAction<Deliverable, unknown>[] = [
+    {
+      id: 'reschedule', label: t('bulk.reschedule'), surfaces: ['bulk'], appliesTo: () => true, maxTargets: MAX_RESCHEDULE,
+      run: async () => ask('reschedule'),
+    },
+    {
+      id: 'move', label: t('move.action'), surfaces: ['bulk'], appliesTo: () => true, maxTargets: MAX_MOVE,
+      run: async () => ask('move'),
+    },
+  ];
+  /** The question was carried out on these: they are unticked, and nothing that was ticked since. */
+  const settled = (question: BulkQuestion, done: readonly Deliverable[]) => {
+    // A late answer leaves a window opened since.
+    setAsked((open) => (open?.key === question.key ? null : open));
+    selection.settle({ rowIds: done.map(deliverableId) });
+    reload();
+  };
 
   return (
-    <div data-testid="deliverables-table">
+    <div className={picking && selection.selectedCount > 0 ? 'pb-20 sm:pb-0' : undefined} data-testid="deliverables-table">
+      <span role="status" aria-live="polite" className="sr-only">{selection.announcement}</span>
       {loading ? (
         <div className="flex items-center justify-center py-8" data-testid="deliverables-loading">
           <div className="h-6 w-6 animate-spin rounded-full border-4 border-primary border-t-transparent" />
@@ -228,68 +239,34 @@ export default function DeliverableTable({
           {t('section.empty')}
         </div>
       ) : (
-        <div className="overflow-x-auto">
-          {selectable && selectedIds.size > 0 && (
-            <div className="flex flex-wrap items-center gap-2 border-b bg-muted/40 px-3 py-2" data-testid="deliverables-bulk-bar">
-              <span className="text-sm font-medium">{t('bulk.count', { count: selectedIds.size })}</span>
-              <input
-                type="date"
-                value={bulkDate}
-                onChange={(e) => setBulkDate(e.target.value)}
-                aria-label={t('bulk.newDate')}
-                className="rounded-md border bg-background px-2 py-1 text-sm"
-                data-testid="deliverables-bulk-date"
+        <>
+        {rowSelection && (
+          <div className="space-y-2 px-3 py-2">
+            <SelectPageBox selection={rowSelection} testId="deliverables-select-all" />
+            {selection.selectedCount > 0 && (
+              <BulkBar
+                selectedLabel={t('common:list.selection.announceSelected', { count: selection.selectedCount, formatted: formatNumber(selection.selectedCount) })}
+                actions={bulkActions}
+                gateFor={(action) => gateBulkAction(action, { mode: 'ids', rows: selection.tickedRows() })}
+                onRun={(action) => action.run(selection.targets())}
+                onClear={selection.clear}
+                testId="deliverables-bulk"
               />
-              <button
-                type="button"
-                onClick={() => void rescheduleSelected()}
-                disabled={bulkBusy || !bulkDate}
-                className="rounded-md bg-primary px-2 py-1 text-xs font-medium text-primary-foreground hover:bg-primary/90 disabled:opacity-50"
-                data-testid="deliverables-bulk-reschedule"
-              >
-                {t('bulk.reschedule')}
-              </button>
-              <button
-                type="button"
-                onClick={() => setMoving(true)}
-                disabled={bulkBusy}
-                className="rounded-md border px-2 py-1 text-xs font-medium hover:bg-muted disabled:opacity-50"
-                data-testid="deliverables-move-open"
-              >
-                {t('move.action')}
-              </button>
-              <button
-                type="button"
-                onClick={() => setSelectedIds(new Set())}
-                disabled={bulkBusy}
-                className="rounded-md border px-2 py-1 text-xs font-medium hover:bg-muted disabled:opacity-50"
-                data-testid="deliverables-bulk-clear"
-              >
-                {t('bulk.clear')}
-              </button>
-            </div>
-          )}
+            )}
+          </div>
+        )}
+        <div className="overflow-x-auto">
           <table className="w-full text-sm">
             <thead>
               <tr className="border-b text-left text-xs uppercase tracking-wide text-muted-foreground">
-                {selectable && (
-                  <th className="w-8 px-3 py-2">
-                    <input
-                      type="checkbox"
-                      checked={allSelected}
-                      onChange={toggleAll}
-                      aria-label={t('bulk.selectAll')}
-                      data-testid="deliverables-select-all"
-                    />
-                  </th>
-                )}
+                {rowSelection && <th className="w-8 px-3 py-2" />}
                 <th className="px-3 py-2 font-medium">{t('table.name')}</th>
                 <th className="px-3 py-2 font-medium">{t('table.cadence')}</th>
                 <th className="px-3 py-2 font-medium">{t('table.nextDue')}</th>
                 <th className="px-3 py-2 font-medium">{t('table.lastDelivered')}</th>
                 <th className="px-3 py-2 font-medium">{t('table.status')}</th>
                 <th className="px-3 py-2 font-medium">{t('table.portal')}</th>
-                <th className="px-3 py-2" />
+                {canWrite && <th className={`px-3 py-2 ${ACTIONS_CELL}`} />}
               </tr>
             </thead>
             <tbody>
@@ -298,9 +275,8 @@ export default function DeliverableTable({
                   key={group.key}
                   group={group}
                   showHeading={groupByContract}
-                  selectable={selectable}
-                  selectedIds={selectedIds}
-                  onToggleSelected={toggleSelected}
+                  selection={rowSelection}
+                  canWrite={canWrite}
                   busyId={busyId}
                   confirmingId={confirmingId}
                   onSelect={onSelect}
@@ -313,6 +289,7 @@ export default function DeliverableTable({
             </tbody>
           </table>
         </div>
+        </>
       )}
 
       <Dialog
@@ -343,18 +320,24 @@ export default function DeliverableTable({
         )}
       </Dialog>
 
-      {moving && (
+      {stillAsked?.kind === 'reschedule' && (
+        <RescheduleDeliverablesDialog
+          fetcher={fetcher}
+          orgId={orgId}
+          deliverables={stillAsked.rows}
+          onClose={() => setAsked(null)}
+          onDone={(moved) => settled(stillAsked, moved)}
+        />
+      )}
+
+      {stillAsked?.kind === 'move' && (
         <MoveToContractDialog
           fetcher={fetcher}
           orgId={orgId}
-          deliverableIds={[...selectedIds]}
-          sourceContractIds={rows.filter((r) => selectedIds.has(r.id)).map((r) => r.contractId)}
-          onClose={() => setMoving(false)}
-          onMoved={() => {
-            setMoving(false);
-            setSelectedIds(new Set());
-            reload();
-          }}
+          deliverableIds={stillAsked.rows.map(deliverableId)}
+          sourceContractIds={stillAsked.rows.map((r) => r.contractId)}
+          onClose={() => setAsked(null)}
+          onMoved={() => settled(stillAsked, stillAsked.rows)}
         />
       )}
     </div>
@@ -364,9 +347,9 @@ export default function DeliverableTable({
 interface GroupRowsProps {
   group: Group;
   showHeading: boolean;
-  selectable: boolean;
-  selectedIds: ReadonlySet<string>;
-  onToggleSelected: (id: string) => void;
+  /** Absent: the rows cannot be ticked. */
+  selection?: ListRowSelection<Deliverable>;
+  canWrite: boolean;
   busyId: string | null;
   confirmingId: string | null;
   onSelect?: (d: Deliverable) => void;
@@ -379,9 +362,8 @@ interface GroupRowsProps {
 function GroupRows({
   group,
   showHeading,
-  selectable,
-  selectedIds,
-  onToggleSelected,
+  selection,
+  canWrite,
   busyId,
   confirmingId,
   onSelect,
@@ -395,7 +377,7 @@ function GroupRows({
     <>
       {showHeading && (
         <tr className="border-t bg-muted/40" data-testid={`deliverable-group-${group.key}`}>
-          <th colSpan={selectable ? 8 : 7} scope="rowgroup" className="px-3 py-1.5 text-left text-xs font-semibold text-muted-foreground">
+          <th colSpan={6 + (selection ? 1 : 0) + (canWrite ? 1 : 0)} scope="rowgroup" className="px-3 py-1.5 text-left text-xs font-semibold text-muted-foreground">
             {group.label ?? t('group.noContract')}
           </th>
         </tr>
@@ -405,15 +387,9 @@ function GroupRows({
         const confirming = confirmingId === row.id;
         return (
           <tr key={row.id} className="border-t align-top" data-testid={`deliverable-row-${row.id}`}>
-            {selectable && (
+            {selection && (
               <td className="px-3 py-2">
-                <input
-                  type="checkbox"
-                  checked={selectedIds.has(row.id)}
-                  onChange={() => onToggleSelected(row.id)}
-                  aria-label={t('bulk.select', { name: row.name })}
-                  data-testid={`deliverable-select-${row.id}`}
-                />
+                <SelectRowBox row={row} id={row.id} selection={selection} testId={`deliverable-select-${row.id}`} />
               </td>
             )}
             <td className="px-3 py-2">
@@ -453,13 +429,13 @@ function GroupRows({
               <input
                 type="checkbox"
                 checked={row.portalVisible}
-                disabled={busy}
+                disabled={busy || !canWrite}
                 onChange={() => onTogglePortal(row)}
                 aria-label={t('form.portalVisible')}
                 data-testid={`deliverable-portal-toggle-${row.id}`}
               />
             </td>
-            <td className="px-3 py-2 text-right whitespace-nowrap">
+            {canWrite && <td className={`px-3 py-2 text-right ${ACTIONS_CELL} ${confirming ? 'min-w-56' : 'whitespace-nowrap'}`}>
               {confirming ? (
                 <span className="inline-flex flex-wrap items-center justify-end gap-2">
                   <span className="text-xs text-muted-foreground">{t('confirm.deactivate', { name: row.name })}</span>
@@ -506,7 +482,7 @@ function GroupRows({
                   )}
                 </span>
               )}
-            </td>
+            </td>}
           </tr>
         );
       })}

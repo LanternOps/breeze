@@ -291,12 +291,10 @@
     "collision": "Rien n'a été déplacé. Ces noms existent déjà dans le contrat cible : {{names}}"
   },
   "bulk": {
-    "select": "Sélectionner {{name}}",
-    "selectAll": "Sélectionner tous les livrables",
-    "count_one": "{{count}} sélectionné",
-    "count_other": "{{count}} sélectionnés",
     "reschedule": "Reporter la sélection",
-    "clear": "Effacer",
+    "dialogTitle": "Reporter des livrables",
+    "explain_one": "La plus ancienne occurrence ouverte de ce livrable reçoit la nouvelle date d’échéance :",
+    "explain_other": "La plus ancienne occurrence ouverte de chacun de ces {{count}} livrables reçoit la nouvelle date d’échéance :",
     "newDate": "Nouvelle date d’échéance",
     "done_one": "{{count}} occurrence reportée",
     "done_other": "{{count}} occurrences reportées",
