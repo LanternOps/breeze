@@ -143,6 +143,9 @@ export function buildTicketListQuery(params: ListTicketsParams): string {
   const limit = params.limit ?? DEFAULT_LIMIT;
   const search = new URLSearchParams({ page: String(page), limit: String(limit) });
   if (params.statusGroup) search.set('statusGroup', params.statusGroup);
+  // The server's own order puts the oldest first within a priority, which hides
+  // the ticket that was just closed. Same order as the web's Closed tab.
+  if (params.statusGroup === 'closed') search.set('sort', 'newest');
   if (params.assignee === 'me') search.set('assignee', 'me');
   if (params.replies === 'unread') search.set('unreadReplies', 'true');
   if (params.replies === 'waiting') search.set('waitingForTechnician', 'true');
@@ -166,6 +169,13 @@ export async function getTickets(params: ListTicketsParams = {}): Promise<Ticket
     page: response.pagination?.page ?? params.page ?? 1,
     limit: response.pagination?.limit ?? params.limit ?? DEFAULT_LIMIT,
   };
+}
+
+/** A read that failed, in words: the server's own sentence, or that none came. */
+export function readFailureText(error: unknown, fallback: string): string {
+  const { statusCode, message } = (error ?? {}) as { statusCode?: unknown; message?: unknown };
+  if (typeof statusCode !== 'number') return 'No answer from the server. Check the connection.';
+  return typeof message === 'string' && message ? message : fallback;
 }
 
 export interface CreateTicketInput {

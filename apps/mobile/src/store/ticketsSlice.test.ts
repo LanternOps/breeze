@@ -1,4 +1,4 @@
-import { describe, it, expect, vi } from 'vitest';
+import { beforeEach, describe, it, expect, vi } from 'vitest';
 
 // ticketsSlice -> services/tickets -> services/api, whose RN-specific leaves are
 // expo-secure-store and @sentry/react-native. Mock them so the reducer can be
@@ -14,8 +14,18 @@ vi.mock('@sentry/react-native', () => ({
   captureMessage: vi.fn(),
 }));
 
+const api = vi.hoisted(() => ({ getTickets: vi.fn() }));
+vi.mock('../services/tickets', async (original) => ({
+  ...(await original<typeof import('../services/tickets')>()),
+  getTickets: api.getTickets,
+}));
+
+import { configureStore } from '@reduxjs/toolkit';
 import reducer, {
   applyStatusChange,
+  fetchMoreTickets,
+  fetchTickets,
+  selectHasMoreTickets,
   setAssignee,
   setQueue,
   setReplies,
@@ -282,5 +292,119 @@ describe('spinner ownership', () => {
     state = reducer(state, pending('B'));
     state = reducer(state, fulfilledWith('A', { statusGroup: 'open', assignee: 'me' }));
     expect(state.isLoading).toBe(true);
+  });
+});
+
+describe('a change of the filter', () => {
+  it.each([
+    ['queue', setQueue('closed')],
+    ['assignee', setAssignee('all')],
+    ['replies', setReplies('unread')],
+  ])('clears the rows of the old filter at once (%s)', (_name, action) => {
+    const state = reducer(seeded({ error: 'old', loaded: true, nextPage: 2 }), action);
+    expect(state.tickets).toEqual([]);
+    expect(state.total).toBe(0);
+    expect(state.loaded).toBe(false);
+    expect(state.nextPage).toBeNull();
+    expect(state.error).toBeNull();
+  });
+
+  it('keeps the rows when the chosen filter is tapped again', () => {
+    const state = reducer(seeded({ loaded: true }), setQueue('open'));
+    expect(state.tickets).toHaveLength(1);
+    expect(state.loaded).toBe(true);
+  });
+});
+
+describe('pages', () => {
+  const PAGE = 50;
+  /** A server with `all` tickets, answering like GET /tickets. */
+  const serve = (all: TicketSummary[]) =>
+    api.getTickets.mockImplementation(async ({ page = 1, limit = PAGE }) => ({
+      tickets: all.slice((page - 1) * limit, page * limit), total: all.length, page, limit,
+    }));
+  const many = (n: number) => Array.from({ length: n }, (_, i) => ticket({ id: `t${i}` }));
+  const newStore = () => configureStore({ reducer: { tickets: reducer } });
+  const filters = { statusGroup: 'open', assignee: 'me' } as const;
+  beforeEach(() => { api.getTickets.mockReset(); });
+
+  it('loads page after page until the list is whole', async () => {
+    serve(many(120));
+    const store = newStore();
+    await store.dispatch(fetchTickets(filters));
+    expect(selectHasMoreTickets(store.getState())).toBe(true);
+    await store.dispatch(fetchMoreTickets());
+    expect(store.getState().tickets.tickets).toHaveLength(100);
+    await store.dispatch(fetchMoreTickets());
+    expect(store.getState().tickets.tickets.map((t) => t.id)).toEqual(many(120).map((t) => t.id));
+    expect(selectHasMoreTickets(store.getState())).toBe(false);
+    await store.dispatch(fetchMoreTickets());
+    expect(api.getTickets).toHaveBeenCalledTimes(3);
+  });
+
+  it('asks once for two quick requests', async () => {
+    serve(many(120));
+    const store = newStore();
+    await store.dispatch(fetchTickets(filters));
+    await Promise.all([store.dispatch(fetchMoreTickets()), store.dispatch(fetchMoreTickets())]);
+    expect(api.getTickets).toHaveBeenCalledTimes(2);
+  });
+
+  it('shows a ticket once when the list moved between two pages', async () => {
+    const all = many(60);
+    serve(all);
+    const store = newStore();
+    await store.dispatch(fetchTickets(filters));
+    serve([ticket({ id: 'new' }), ...all]);
+    await store.dispatch(fetchMoreTickets());
+    const ids = store.getState().tickets.tickets.map((t) => t.id);
+    expect(new Set(ids).size).toBe(ids.length);
+    expect(ids).toHaveLength(60);
+  });
+
+  it('keeps the depth of the list when the screen comes back, and drops it on pull to refresh', async () => {
+    serve(many(120));
+    const store = newStore();
+    await store.dispatch(fetchTickets(filters));
+    await store.dispatch(fetchMoreTickets());
+    await store.dispatch(fetchTickets(filters));
+    expect(store.getState().tickets.tickets).toHaveLength(100);
+    await store.dispatch(fetchTickets({ ...filters, page: 1 }));
+    expect(store.getState().tickets.tickets).toHaveLength(50);
+  });
+
+  it('never adds a page of the old filter to the new one', async () => {
+    serve(many(120));
+    const store = newStore();
+    await store.dispatch(fetchTickets(filters));
+    let answer!: (v: unknown) => void;
+    api.getTickets.mockReturnValueOnce(new Promise((r) => { answer = r; }));
+    const more = store.dispatch(fetchMoreTickets());
+    store.dispatch(setQueue('closed'));
+    answer({ tickets: many(3), total: 120, page: 2, limit: PAGE });
+    await more;
+    expect(store.getState().tickets.tickets).toEqual([]);
+    expect(store.getState().tickets.loadingMore).toBe(false);
+  });
+
+  it('keeps the rows and says so when a further page fails, then can try again', async () => {
+    serve(many(60));
+    const store = newStore();
+    await store.dispatch(fetchTickets(filters));
+    api.getTickets.mockRejectedValueOnce(new Error('down'));
+    await store.dispatch(fetchMoreTickets());
+    expect(store.getState().tickets.tickets).toHaveLength(50);
+    expect(store.getState().tickets.moreFailed).toBe(true);
+    await store.dispatch(fetchMoreTickets());
+    expect(store.getState().tickets.moreFailed).toBe(false);
+    expect(store.getState().tickets.tickets).toHaveLength(60);
+  });
+});
+
+describe('a deliberate sign-out', () => {
+  const pending = (arg: unknown) => ({ type: 'auth/logout/pending', meta: { arg, requestId: 'x' } });
+  it('is flagged, so that the drafts on the phone can go; a lost session is not', () => {
+    expect(reducer(seeded(), pending({ deliberate: true })).signingOut).toBe(true);
+    expect(reducer(seeded(), pending(undefined)).signingOut).toBe(false);
   });
 });

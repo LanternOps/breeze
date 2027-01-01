@@ -4,6 +4,7 @@ import {
   emptyStateCopy,
   hasUnreadReplies,
   emptyStateKind,
+  listFooterCopy,
   isBreached,
   isVisibleActivityEntry,
   priorityLabel,
@@ -88,21 +89,42 @@ describe('emptyStateCopy', () => {
 });
 
 describe('emptyStateKind', () => {
-  it('shows nothing while the first load is still running', () => {
-    expect(emptyStateKind(true, null)).toBe('none');
-    // Even with a stale error on screen, a load in progress owns the viewport.
-    expect(emptyStateKind(true, 'Network request failed')).toBe('none');
+  const state = { loaded: true, loading: false, error: null as string | null };
+  it('says that it reads while the rows of the chosen filter are not there yet', () => {
+    // Between the tap on a filter and the request, nothing is loading yet: that
+    // moment must not say "No closed tickets".
+    expect(emptyStateKind({ ...state, loaded: false })).toBe('reading');
+    expect(emptyStateKind({ ...state, loaded: false, loading: true })).toBe('reading');
+    expect(emptyStateKind({ ...state, loading: true })).toBe('reading');
   });
 
-  it('shows the empty state only when the queue was actually read', () => {
-    expect(emptyStateKind(false, null)).toBe('empty');
+  it('never calls a queue clear that could not be reached', () => {
+    expect(emptyStateKind({ loaded: false, loading: false, error: 'boom' })).toBe('error');
+    expect(emptyStateKind({ loaded: true, loading: false, error: 'boom' })).toBe('error');
   });
 
-  it('never narrates an empty queue after a failed fetch', () => {
-    // The #3753 regression: `tickets` is empty because the request REJECTED,
-    // and the old gate rendered "The open queue is clear." right under the
-    // error line.
-    expect(emptyStateKind(false, 'Network request failed')).toBe('error');
+  it('says empty only after an answer', () => {
+    expect(emptyStateKind(state)).toBe('empty');
+  });
+});
+
+describe('listFooterCopy', () => {
+  const list = { shown: 50, total: 213, hasMore: true, loadingMore: false, moreFailed: false };
+  it('says how many of how many, and offers the rest', () => {
+    expect(listFooterCopy(list)).toEqual({ count: '50 of 213 tickets', note: null, action: 'Load more' });
+  });
+  it('says that the next page is on its way', () => {
+    expect(listFooterCopy({ ...list, loadingMore: true })).toEqual({
+      count: '50 of 213 tickets', note: 'Loading more…', action: null,
+    });
+  });
+  it('says that a page failed', () => {
+    expect(listFooterCopy({ ...list, moreFailed: true })).toEqual({
+      count: '50 of 213 tickets', note: 'The next tickets could not be loaded.', action: 'Try again',
+    });
+  });
+  it('is not there when the list is whole', () => {
+    expect(listFooterCopy({ ...list, shown: 7, total: 7, hasMore: false })).toBeNull();
   });
 });
 
