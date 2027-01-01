@@ -8617,6 +8617,7 @@
   "tenantVariablesPage": {
     "orgOwnedNote": "Kuruluşa ait değişkenler ilgili kuruluşun altında listelenir.",
     "title": "Değişkenler",
+    "object": "değişkenler",
     "description": "Bir satıcı site belirteci, dahili bir depo URL'si gibi bir değeri bir kez tanımlayın ve bunu müşteri başına sabit kodlamak yerine komut dosyalarından referans alın.",
     "loading": "Değişkenler yükleniyor…",
     "valueUnreadable": "Kayıtlı değer okunamıyor. Yeniden girin.",
@@ -8624,9 +8625,7 @@
     "actions": {
       "add": "Yeni değişken",
       "save": "Kaydet",
-      "cancel": "İptal",
-      "edit": "Değişkeni düzenle",
-      "delete": "Değişkeni sil"
+      "cancel": "İptal"
     },
     "fields": {
       "key": "Anahtar",
@@ -8659,14 +8658,7 @@
       "description": "Aynı jetonu her müşterinin komut dosyalarına yapıştırmayı durdurmak için bir tane oluşturun."
     },
     "filters": {
-      "searchLabel": "Değişkenleri ara",
-      "searchPlaceholder": "Anahtar veya açıklamaya göre ara",
-      "scopeGroupLabel": "Kapsama göre filtrele",
-      "scopeAll": "Tüm kapsamlar"
-    },
-    "noMatches": {
-      "title": "Filtrelerinize uyan değişken yok",
-      "description": "Farklı bir arama terimi deneyin veya kapsam filtresini temizleyin."
+      "searchPlaceholder": "Anahtar veya açıklamaya göre ara"
     },
     "errors": {
       "load": "Değişkenler yüklenemedi."

@@ -8612,6 +8612,7 @@
   "tenantVariablesPage": {
     "orgOwnedNote": "Organization-owned variables are listed under each organization.",
     "title": "Variables",
+    "object": "variables",
     "description": "Define a value once — a vendor site token, an internal repo URL — and reference it from scripts instead of hardcoding it per customer.",
     "loading": "Loading variables…",
     "valueUnreadable": "The stored value cannot be read. Enter it again.",
@@ -8619,9 +8620,7 @@
     "actions": {
       "add": "New variable",
       "save": "Save",
-      "cancel": "Cancel",
-      "edit": "Edit variable",
-      "delete": "Delete variable"
+      "cancel": "Cancel"
     },
     "fields": {
       "key": "Key",
@@ -8654,14 +8653,7 @@
       "description": "Create one to stop pasting the same token into every customer's scripts."
     },
     "filters": {
-      "searchLabel": "Search variables",
-      "searchPlaceholder": "Search by key or description",
-      "scopeGroupLabel": "Filter by scope",
-      "scopeAll": "All scopes"
-    },
-    "noMatches": {
-      "title": "No variables match your filters",
-      "description": "Try a different search term or clear the scope filter."
+      "searchPlaceholder": "Search by key or description"
     },
     "errors": {
       "load": "Could not load variables."

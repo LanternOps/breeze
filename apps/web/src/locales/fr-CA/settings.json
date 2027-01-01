@@ -8617,6 +8617,7 @@
   "tenantVariablesPage": {
     "orgOwnedNote": "Les variables propres à une organisation sont répertoriées sous celle-ci.",
     "title": "Variables",
+    "object": "variables",
     "description": "Définissez une valeur une seule fois — jeton de site d'un fournisseur, URL d'un dépôt interne — et référencez-la dans vos scripts au lieu de la coder en dur pour chaque client.",
     "loading": "Chargement des variables…",
     "valueUnreadable": "La valeur enregistrée est illisible. Entrez-la de nouveau.",
@@ -8624,9 +8625,7 @@
     "actions": {
       "add": "Nouvelle variable",
       "save": "Enregistrer",
-      "cancel": "Annuler",
-      "edit": "Modifier la variable",
-      "delete": "Supprimer la variable"
+      "cancel": "Annuler"
     },
     "fields": {
       "key": "Clé",
@@ -8659,14 +8658,7 @@
       "description": "Créez-en une pour ne plus coller le même jeton dans les scripts de chaque client."
     },
     "filters": {
-      "searchLabel": "Rechercher des variables",
-      "searchPlaceholder": "Rechercher par clé ou description",
-      "scopeGroupLabel": "Filtrer par portée",
-      "scopeAll": "Toutes les portées"
-    },
-    "noMatches": {
-      "title": "Aucune variable ne correspond à vos filtres",
-      "description": "Essayez un autre terme de recherche ou effacez le filtre de portée."
+      "searchPlaceholder": "Rechercher par clé ou description"
     },
     "errors": {
       "load": "Impossible de charger les variables."

@@ -8617,6 +8617,7 @@
   "tenantVariablesPage": {
     "orgOwnedNote": "Le variabili appartenenti a un’organizzazione sono elencate nella rispettiva organizzazione.",
     "title": "Variabili",
+    "object": "variabili",
     "description": "Definisci un valore una sola volta — un token di sito di un fornitore, l'URL di un repository interno — e richiamalo dagli script invece di scriverlo per ogni cliente.",
     "loading": "Caricamento delle variabili…",
     "valueUnreadable": "Il valore salvato non è leggibile. Inseriscilo di nuovo.",
@@ -8624,9 +8625,7 @@
     "actions": {
       "add": "Nuova variabile",
       "save": "Salva",
-      "cancel": "Annulla",
-      "edit": "Modifica variabile",
-      "delete": "Elimina variabile"
+      "cancel": "Annulla"
     },
     "fields": {
       "key": "Chiave",
@@ -8659,14 +8658,7 @@
       "description": "Creane una per smettere di incollare lo stesso token negli script di ogni cliente."
     },
     "filters": {
-      "searchLabel": "Cerca variabili",
-      "searchPlaceholder": "Cerca per chiave o descrizione",
-      "scopeGroupLabel": "Filtra per ambito",
-      "scopeAll": "Tutti gli ambiti"
-    },
-    "noMatches": {
-      "title": "Nessuna variabile corrisponde ai filtri",
-      "description": "Prova un altro termine di ricerca o rimuovi il filtro per ambito."
+      "searchPlaceholder": "Cerca per chiave o descrizione"
     },
     "errors": {
       "load": "Impossibile caricare le variabili."

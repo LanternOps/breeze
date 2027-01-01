@@ -8617,6 +8617,7 @@
   "tenantVariablesPage": {
     "orgOwnedNote": "Organisationsspezifische Variablen werden unter der jeweiligen Organisation aufgeführt.",
     "title": "Variablen",
+    "object": "Variablen",
     "description": "Definieren Sie einen Wert einmal – ein Anbieter-Site-Token, eine interne Repository-URL – und verweisen Sie in Skripten darauf, statt ihn pro Kunde fest einzutragen.",
     "loading": "Variablen werden geladen …",
     "valueUnreadable": "Der gespeicherte Wert kann nicht gelesen werden. Geben Sie ihn erneut ein.",
@@ -8624,9 +8625,7 @@
     "actions": {
       "add": "Neue Variable",
       "save": "Speichern",
-      "cancel": "Abbrechen",
-      "edit": "Variable bearbeiten",
-      "delete": "Variable löschen"
+      "cancel": "Abbrechen"
     },
     "fields": {
       "key": "Schlüssel",
@@ -8659,14 +8658,7 @@
       "description": "Legen Sie eine an, damit Sie dasselbe Token nicht mehr in die Skripte jedes Kunden kopieren müssen."
     },
     "filters": {
-      "searchLabel": "Variablen durchsuchen",
-      "searchPlaceholder": "Nach Schlüssel oder Beschreibung suchen",
-      "scopeGroupLabel": "Nach Geltungsbereich filtern",
-      "scopeAll": "Alle Geltungsbereiche"
-    },
-    "noMatches": {
-      "title": "Keine Variablen entsprechen Ihren Filtern",
-      "description": "Versuchen Sie einen anderen Suchbegriff oder entfernen Sie den Geltungsbereichsfilter."
+      "searchPlaceholder": "Nach Schlüssel oder Beschreibung suchen"
     },
     "errors": {
       "load": "Variablen konnten nicht geladen werden."

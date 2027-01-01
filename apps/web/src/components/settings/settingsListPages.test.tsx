@@ -40,6 +40,7 @@ import ConnectedAppsList from './ConnectedAppsList';
 import KnownGuestsSettings from './KnownGuestsSettings';
 import OfficeAddinBindingsPage from './OfficeAddinBindingsPage';
 import TenantVariablesPage from './TenantVariablesPage';
+import { pressVariable, shownIds } from './settingsListTestKit';
 import WispMemoryPage from './WispMemoryPage';
 import { fetchWithAuth } from '../../stores/auth';
 import { showToast } from '../shared/Toast';
@@ -67,7 +68,7 @@ const memory = (n: number, over: object = {}) => ({
 });
 
 const PAGES = [
-  { name: 'variables', Page: TenantVariablesPage, answer: (n: number) => ({ data: many(n, variable) }), testId: 'tenant-variables', column: 'key', first: '{{var.key_001}}', last: '{{var.key_060}}', inAddress: true, shared: false },
+  { name: 'variables', Page: TenantVariablesPage, answer: (n: number) => ({ data: many(n, variable) }), testId: 'tenant-variables', column: 'key', first: '{{var.key_001}}', last: '{{var.key_060}}', inAddress: true, shared: true },
   { name: 'office add-in bindings', Page: OfficeAddinBindingsPage, answer: (n: number) => ({ bindings: many(n, binding) }), testId: 'office-addin-bindings', column: 'user', first: 'Tech 001', last: 'Tech 060', inAddress: true, shared: false },
   { name: 'connected apps', Page: ConnectedAppsList, answer: (n: number) => ({ clients: many(n, app) }), testId: 'connected-apps', column: 'app', first: 'App 001', last: 'App 060', inAddress: true, shared: true },
   { name: 'known guests', Page: KnownGuestsSettings, answer: (n: number) => ({ data: many(n, guest) }), testId: 'known-guests', column: 'label', first: 'Guest 001', last: 'Guest 060', inAddress: false, shared: false },
@@ -145,7 +146,7 @@ describe('links', () => {
       ? { data: { scripts: [{ id: 's-1', name: 'Install agent' }, { id: 's-2', name: 'Clean up' }], totalScripts: 24 } }
       : { data: [variable(1)] }));
     render(<TenantVariablesPage />);
-    fireEvent.click(await screen.findByTestId('tenant-variable-delete-key_001'));
+    await pressVariable('delete', 'key_001');
     const usage = await screen.findByTestId('tenant-variable-usage');
     await waitFor(() => expect(within(usage).getByRole('link', { name: 'Install agent' })).toHaveAttribute('href', '/scripts/s-1'));
     expect(within(usage).getByRole('link', { name: 'Clean up' })).toHaveAttribute('href', '/scripts/s-2');
@@ -170,9 +171,9 @@ describe('reading again', () => {
     serve({ data: many(60, variable) });
     render(<TenantVariablesPage />);
     await screen.findByText('{{var.key_060}}');
-    fireEvent.change(screen.getByTestId('tenant-variable-search'), { target: { value: 'key_0' } });
+    fireEvent.change(screen.getByTestId('tenant-variables-filter-search'), { target: { value: 'key_0' } });
     expect(screen.getByText('{{var.key_001}}')).toBeInTheDocument();
-    expect(window.location.hash).toBe('');
+    expect(window.location.hash).toBe('#size=50');
   });
 
   it('the bindings stay on screen after one was revoked, and say when they may be old', async () => {
@@ -263,11 +264,11 @@ describe('the address of the variables', () => {
       return json(String(url).endsWith('/usage') ? { data: { scripts: [], totalScripts: 0 } } : { data: rows });
     });
     render(<TenantVariablesPage />);
-    fireEvent.click(await screen.findByTestId('tenant-variable-delete-key_051'));
+    await pressVariable('delete', 'key_051');
     await waitFor(() => expect(screen.getByTestId('tenant-variable-delete-confirm')).toBeEnabled());
     fireEvent.click(screen.getByTestId('tenant-variable-delete-confirm'));
     expect(await screen.findByText('{{var.key_001}}')).toBeInTheDocument();
-    await waitFor(() => expect(window.location.hash).toBe(''));
+    await waitFor(() => expect(window.location.hash).toBe('#size=50'));
   });
 
   it('keeps the page of a link while the list is still read', async () => {
@@ -275,36 +276,44 @@ describe('the address of the variables', () => {
     let finish: (r: Response) => void = () => {};
     fetchMock.mockImplementation(() => new Promise((resolve) => { finish = resolve; }));
     render(<TenantVariablesPage />);
-    expect(window.location.hash).toBe('#page=2');
+    expect(window.location.hash).toMatch(/^#page=2(&size=50)?$/);
     finish(json({ data: many(60, variable) }));
     expect(await screen.findByText('{{var.key_060}}')).toBeInTheDocument();
-    expect(window.location.hash).toBe('#page=2');
+    expect(window.location.hash).toMatch(/^#page=2(&size=50)?$/);
   });
 
   it('holds the chosen scope, and a link opens with it', async () => {
     serve({ data: [variable(1), variable(2, { ownerScope: 'partner', orgId: null, orgName: null })] });
     const { unmount } = render(<TenantVariablesPage />);
-    fireEvent.click(await screen.findByTestId('tenant-variable-filter-scope-partner'));
-    expect(window.location.hash).toBe('#scope=partner');
+    fireEvent.click(await screen.findByTestId('tenant-variables-filter-quick-partner'));
+    expect(window.location.hash).toContain('filters=');
     unmount();
     render(<TenantVariablesPage />);
     expect(await screen.findByText('{{var.key_002}}')).toBeInTheDocument();
     expect(screen.queryByText('{{var.key_001}}')).toBeNull();
-    fireEvent.click(screen.getByTestId('tenant-variable-filter-scope-all'));
-    expect(window.location.hash).toBe('');
+    fireEvent.click(screen.getByTestId('tenant-variables-filter-quick-partner'));
+    expect(window.location.hash).toBe('#size=50');
+    expect(screen.getByText('{{var.key_001}}')).toBeInTheDocument();
+  });
+
+  it.each([['partner', 'v-2'], ['organization', 'v-1']])('opens a link of before with the scope %s', async (scope, shown) => {
+    window.history.replaceState(null, '', `/#scope=${scope}&sort=-key`);
+    serve({ data: [variable(1), variable(2, { ownerScope: 'partner', orgId: null, orgName: null })] });
+    render(<TenantVariablesPage />);
+    await waitFor(() => expect(shownIds('tenant-variables')).toEqual([shown]));
+    expect(screen.getByTestId(`tenant-variables-filter-quick-${scope}`)).toHaveAttribute('aria-pressed', 'true');
   });
 
   it('shows every scope for one it does not know', async () => {
     window.history.replaceState(null, '', '/#scope=nonsense');
-    serve({ data: [variable(1)] });
+    serve({ data: [variable(1), variable(2, { ownerScope: 'partner', orgId: null, orgName: null })] });
     render(<TenantVariablesPage />);
-    expect(await screen.findByText('{{var.key_001}}')).toBeInTheDocument();
-    expect(screen.getByTestId('tenant-variable-filter-scope-all')).toHaveAttribute('aria-pressed', 'true');
+    await waitFor(() => expect(shownIds('tenant-variables')).toEqual(['v-1', 'v-2']));
   });
 
   it('never holds the search text or the value of a secret, which is in no sort and no message either', async () => {
     const SECRET = 'hunter2-secret';
-    window.history.replaceState(null, '', '/#sort=value');
+    window.history.replaceState(null, '', '/#sort=value.asc');
     let refuse = true;
     fetchMock.mockImplementation(async (_url, init) => (init?.method
       ? json(refuse ? { error: 'Try later' } : { data: {} }, refuse ? 500 : 200)
@@ -313,13 +322,14 @@ describe('the address of the variables', () => {
     await screen.findByText('{{var.key_002}}');
     // An order by the value would tell something about it: the server's order stands.
     expect(bodyRows()[0]).toHaveTextContent('{{var.key_002}}');
-    expect(screen.queryByTestId('tenant-variables-sort-value')).toBeNull();
-    fireEvent.change(screen.getByTestId('tenant-variable-search'), { target: { value: SECRET } });
+    expect(screen.queryByTestId('tenant-variables-table-sort-value')).toBeNull();
+    await waitFor(() => expect(window.location.hash).not.toContain('sort='));
+    fireEvent.change(screen.getByTestId('tenant-variables-filter-search'), { target: { value: SECRET } });
     expect(screen.queryByRole('table')).toBeNull();
     expect(window.location.href).not.toContain('hunter2');
-    fireEvent.change(screen.getByTestId('tenant-variable-search'), { target: { value: '' } });
+    fireEvent.change(screen.getByTestId('tenant-variables-filter-search'), { target: { value: '' } });
 
-    fireEvent.click(screen.getByTestId('tenant-variable-edit-key_001'));
+    await pressVariable('edit', 'key_001');
     fireEvent.change(await screen.findByTestId('tenant-variable-value-input'), { target: { value: SECRET } });
     fireEvent.click(screen.getByTestId('tenant-variable-save'));
     await waitFor(() => expect(showToast).toHaveBeenCalledTimes(1));

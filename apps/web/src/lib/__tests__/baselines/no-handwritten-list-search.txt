@@ -16,4 +16,3 @@ components/remote/ServicesManager.tsx
 components/remote/SessionHistory.tsx
 components/settings/OrgRemoteAccessSettings.tsx
 components/settings/SsoProviderList.tsx
-components/settings/TenantVariablesPage.tsx
