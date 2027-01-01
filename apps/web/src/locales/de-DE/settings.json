@@ -6093,9 +6093,11 @@
     "idpVerifyFailed": "Breeze konnte die von Ihrem Identitätsanbieter zurückgegebene Anmeldung nicht verifizieren. Bitte versuchen Sie es erneut."
   },
   "connectedAppsList": {
-    "loadingConnectedApps": "Verbundene Apps werden geladen…",
     "redirectingToSignIn": "Weiterleitung zur Anmeldung…",
     "noConnectedAppsYet": "Noch keine verbundenen Apps",
+    "listLabel": "Verbundene Apps",
+    "object": "verbundene Apps",
+    "searchPlaceholder": "Nach App oder Person suchen",
     "emptyHint": "Wenn jemand einen MCP-Client (Claude.ai, ChatGPT, Cursor, …) für den Zugriff auf die Daten Ihres Partners autorisiert, wird er hier angezeigt, sodass Sie den Zugriff jederzeit widerrufen können.",
     "app": "App",
     "registered": "Registriert",
@@ -6108,7 +6110,6 @@
     "peopleNotNamed_other": "und {{count}} weitere Personen",
     "lastUsed": "Zuletzt verwendet",
     "never": "Nie",
-    "actions": "Aktionen",
     "requestFailed": "Anfrage fehlgeschlagen ({{status}})",
     "notEnabledTitle": "Verbundene Apps sind auf diesem Server nicht aktiviert",
     "notEnabledBody": "MCP OAuth ist auf diesem Server deaktiviert. Setzen Sie MCP_OAUTH_ENABLED=true und starten Sie die API neu, um verbundene Apps zuzulassen.",

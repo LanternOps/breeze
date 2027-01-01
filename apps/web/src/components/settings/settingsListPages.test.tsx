@@ -4,11 +4,14 @@
  */
 import '@/lib/i18n';
 import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import type { ReactNode } from 'react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 const session = vi.hoisted(() => ({ granted: ['*:*'] as string[], scope: 'partner' }));
 vi.mock('../../stores/auth', () => {
   const state = () => ({
+    // The order of a shared list is saved with the person.
+    updateUser: () => {},
     user: {
       id: 'me',
       canManagePartnerWide: true,
@@ -24,6 +27,8 @@ vi.mock('../../stores/auth', () => {
   };
 });
 vi.mock('../shared/Toast', () => ({ showToast: vi.fn() }));
+// The shared list draws each row twice, in the table and as a card; these tests read the table.
+vi.mock('../shared/ResponsiveTable', async (orig) => ({...(await orig<typeof import('../shared/ResponsiveTable')>()), ResponsiveTable: ({ table }: { table: ReactNode }) => table }));
 vi.mock('@/hooks/useOrgScope', () => ({ useOrgScope: () => ({ ready: true, status: 'resolved', scope: 'org', orgId: 'org-a', org: null, error: null }) }));
 vi.mock('../../stores/orgStore', () => {
   const state = () => ({ organizations: [], currentOrgId: 'org-a' });
@@ -62,22 +67,25 @@ const memory = (n: number, over: object = {}) => ({
 });
 
 const PAGES = [
-  { name: 'variables', Page: TenantVariablesPage, answer: (n: number) => ({ data: many(n, variable) }), testId: 'tenant-variables', column: 'key', first: '{{var.key_001}}', last: '{{var.key_060}}', inAddress: true },
-  { name: 'office add-in bindings', Page: OfficeAddinBindingsPage, answer: (n: number) => ({ bindings: many(n, binding) }), testId: 'office-addin-bindings', column: 'user', first: 'Tech 001', last: 'Tech 060', inAddress: true },
-  { name: 'connected apps', Page: ConnectedAppsList, answer: (n: number) => ({ clients: many(n, app) }), testId: 'connected-apps', column: 'app', first: 'App 001', last: 'App 060', inAddress: true },
-  { name: 'known guests', Page: KnownGuestsSettings, answer: (n: number) => ({ data: many(n, guest) }), testId: 'known-guests', column: 'label', first: 'Guest 001', last: 'Guest 060', inAddress: false },
+  { name: 'variables', Page: TenantVariablesPage, answer: (n: number) => ({ data: many(n, variable) }), testId: 'tenant-variables', column: 'key', first: '{{var.key_001}}', last: '{{var.key_060}}', inAddress: true, shared: false },
+  { name: 'office add-in bindings', Page: OfficeAddinBindingsPage, answer: (n: number) => ({ bindings: many(n, binding) }), testId: 'office-addin-bindings', column: 'user', first: 'Tech 001', last: 'Tech 060', inAddress: true, shared: false },
+  { name: 'connected apps', Page: ConnectedAppsList, answer: (n: number) => ({ clients: many(n, app) }), testId: 'connected-apps', column: 'app', first: 'App 001', last: 'App 060', inAddress: true, shared: true },
+  { name: 'known guests', Page: KnownGuestsSettings, answer: (n: number) => ({ data: many(n, guest) }), testId: 'known-guests', column: 'label', first: 'Guest 001', last: 'Guest 060', inAddress: false, shared: false },
 ];
 
 const bodyRows = () => within(screen.getByRole('table')).getAllByRole('row').slice(1);
 
 beforeEach(() => {
   vi.clearAllMocks();
+  window.localStorage.clear();
   session.granted = ['*:*'];
   session.scope = 'partner';
   window.history.replaceState(null, '', '/');
 });
 
-describe.each(PAGES)('the list of $name', ({ Page, answer, testId, column, first, last, inAddress }) => {
+/** `shared`: the page uses `ObjectList`, which names its order `app.desc` and always its page size; the others use `useSortedPages`. */
+describe.each(PAGES)('the list of $name', ({ Page, answer, testId, column, first, last, inAddress, shared }) => {
+  const header = `${testId}${shared ? '-table' : ''}-sort-${column}`;
   it('stands on pages, and sorts every row, not only those of the page', async () => {
     serve(answer(60));
     render(<Page />);
@@ -90,18 +98,19 @@ describe.each(PAGES)('the list of $name', ({ Page, answer, testId, column, first
     expect(bodyRows()).toHaveLength(10);
     expect(screen.getByText(last)).toBeInTheDocument();
 
-    fireEvent.click(screen.getByTestId(`${testId}-sort-${column}`));
-    fireEvent.click(screen.getByTestId(`${testId}-sort-${column}`));
+    fireEvent.click(screen.getByTestId(header));
+    fireEvent.click(screen.getByTestId(header));
     expect(bodyRows()[0]).toHaveTextContent(last);
     expect(screen.getAllByRole('columnheader').filter((th) => th.getAttribute('aria-sort') === 'descending')).toHaveLength(1);
-    expect(window.location.hash).toBe(inAddress ? `#sort=-${column}` : '');
+    expect(window.location.hash).toBe(!inAddress ? '' : shared ? `#sort=${column}.desc&size=50` : `#sort=-${column}`);
   });
 
-  it('has no pager for a short list', async () => {
+  it(shared ? 'says how many rows a short list has' : 'has no pager for a short list', async () => {
     serve(answer(3));
     render(<Page />);
     await screen.findByText(first);
-    expect(screen.queryByTestId(`${testId}-pager-range`)).toBeNull();
+    if (shared) expect(screen.getByTestId(`${testId}-pager-range`)).toHaveTextContent('1–3 of 3');
+    else expect(screen.queryByTestId(`${testId}-pager-range`)).toBeNull();
   });
 
   if (inAddress) {

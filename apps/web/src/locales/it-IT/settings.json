@@ -6083,9 +6083,11 @@
     "idpVerifyFailed": "Breeze non è riuscito a verificare l'accesso restituito dal provider di identità. Riprova."
   },
   "connectedAppsList": {
-    "loadingConnectedApps": "Caricamento app connesse…",
     "redirectingToSignIn": "Reindirizzamento all'accesso…",
     "noConnectedAppsYet": "Nessuna app connessa finora",
+    "listLabel": "App connesse",
+    "object": "app connesse",
+    "searchPlaceholder": "Cerca per app o persona",
     "emptyHint": "Quando qualcuno autorizza un client MCP (Claude.ai, ChatGPT, Cursor, …) ad accedere ai dati del tuo partner, apparirà qui così potrai revocare l’accesso in qualsiasi momento.",
     "app": "App",
     "registered": "Registrata",
@@ -6098,7 +6100,6 @@
     "peopleNotNamed_other": "e altre {{count}} persone",
     "lastUsed": "Ultimo utilizzo",
     "never": "Mai",
-    "actions": "Azioni",
     "requestFailed": "Richiesta non riuscita ({{status}})",
     "notEnabledTitle": "Le app connesse non sono abilitate su questo server",
     "notEnabledBody": "MCP OAuth è disabilitato su questo server. Imposta MCP_OAUTH_ENABLED=true e riavvia l'API per consentire le app connesse.",

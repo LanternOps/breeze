@@ -1,13 +1,15 @@
 import '@/lib/i18n';
 import { useTranslation } from 'react-i18next';
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { fetchWithAuth } from '../../stores/auth';
 import { ConfirmDialog } from '../shared/ConfirmDialog';
 import { UserLink } from '../remote/UserLink';
-import { ListPager } from '../shared/list/ListPager';
-import { SortableTh } from '../shared/SortableTh';
+import { EmptyState } from '../shared/EmptyState';
+import { SearchBox } from '../shared/filter/SearchBox';
+import { ObjectList, type ListColumn, type ListQueryState, type ListSource, type ObjectAction } from '../shared/list';
+import { ErrorState } from '../shared/states/ErrorState';
+import { LoadingState } from '../shared/states/LoadingState';
 import { showToast } from '../shared/Toast';
-import { useSortedPages } from './useSortedPages';
 import { usePermissions } from '@/lib/permissions';
 import { runAction, ActionError } from '../../lib/runAction';
 import { formatDateTime } from '@/lib/dateTimeFormat';
@@ -91,6 +93,17 @@ type Status =
   | { kind: 'ready'; apps: ConnectedApp[]; error?: string };
 
 const NONE: ConnectedApp[] = [];
+const COLUMNS = ['app', 'people', 'registered', 'used'];
+/** What an order was called in the links of this page before. */
+const LEGACY_SORT_KEYS = { app: 'app', people: 'people', registered: 'registered', used: 'used' };
+const appId = (app: ConnectedApp) => app.client_id;
+const appName = (app: ConnectedApp) => app.client_name;
+
+function matchesApp(app: ConnectedApp, { search }: ListQueryState): boolean {
+  const wanted = search.trim().toLowerCase();
+  return [app.client_name, app.client_id, ...(app.authorized_by ?? []).flatMap(({ name, email }) => [name, email])]
+    .some((text) => text?.toLowerCase().includes(wanted));
+}
 
 export default function ConnectedAppsList() {
   const { t } = useTranslation('settings');
@@ -100,16 +113,8 @@ export default function ConnectedAppsList() {
   const [revoking, setRevoking] = useState<string | null>(null);
   const [revokeTarget, setRevokeTarget] = useState<ConnectedApp | null>(null);
 
-  const list = useSortedPages({
-    rows: status.kind === 'ready' ? status.apps : NONE,
-    testId: 'connected-apps',
-    valueOf: {
-      app: (app) => app.client_name,
-      people: (app) => peopleOf(app)?.count,
-      registered: (app) => Date.parse(app.created_at),
-      used: (app) => app.last_used_at && Date.parse(app.last_used_at),
-    },
-  });
+  const apps = status.kind === 'ready' ? status.apps : NONE;
+  const source = useMemo<ListSource<ConnectedApp, never>>(() => ({ kind: 'static', whole: true, rows: apps, matches: matchesApp }), [apps]);
 
   const readRef = useRef(0);
   const load = useCallback(async () => {
@@ -215,7 +220,7 @@ export default function ConnectedAppsList() {
   };
 
   if (status.kind === 'loading') {
-    return <p className="text-sm text-muted-foreground">{t('connectedAppsList.loadingConnectedApps')}</p>;
+    return <LoadingState layout="rows" columns={COLUMNS.length} testId="connected-apps-loading" />;
   }
 
   if (status.kind === 'unauthenticated') {
@@ -231,87 +236,113 @@ export default function ConnectedAppsList() {
     );
   }
 
-  const failure = (message: string) => (
-      <div role="alert" className="rounded-md border border-destructive/40 bg-destructive/10 p-4 text-sm text-destructive-ink">
-        {message}
-        <button type="button" onClick={() => void load()} className="ml-2 font-medium underline" data-testid="connected-apps-retry">
-          {t('common:actions.retry')}</button>
-      </div>
-  );
+  const failure = (message: string) => <ErrorState message={message} onRetry={() => void load()} testId="connected-apps-error" retryTestId="connected-apps-retry" />;
 
   if (status.kind === 'error') return failure(status.message);
 
   if (status.apps.length === 0 && status.error) return failure(status.error);
 
-  if (status.apps.length === 0) {
-    return (
-      <div className="rounded-md border border-dashed bg-muted/30 p-8 text-center">
-        <p className="text-sm font-medium">{t('connectedAppsList.noConnectedAppsYet')}</p>
-        <p className="mt-1 text-sm text-muted-foreground">
-          {t('connectedAppsList.emptyHint')}</p>
-      </div>
-    );
-  }
-
   const namesPeople = status.apps.some((app) => peopleOf(app) !== null);
+  const columns: ListColumn<ConnectedApp>[] = [
+    {
+      id: 'app',
+      label: t('connectedAppsList.app'),
+      locked: true,
+      card: 'title',
+      sortKey: 'app',
+      exportValue: appName,
+      cell: (app) => {
+        const toolList = toolListLabel(app.mcp_tool_list_mode);
+        return (
+          <div className="min-w-0">
+            <div className="break-words font-medium">{app.client_name}</div>
+            <div className="break-all text-xs font-normal text-muted-foreground">{app.client_id}</div>
+            {toolList && (
+              <span
+                data-testid={`connected-app-tool-list-${app.client_id}`}
+                title={t('connectedAppsList.toolListHint')}
+                className="mt-1 inline-flex rounded-full bg-muted px-2 py-0.5 text-xs font-medium"
+              >
+                {toolList}
+              </span>
+            )}
+          </div>
+        );
+      },
+    },
+    {
+      id: 'people',
+      label: t('connectedAppsList.authorizedBy'),
+      available: () => namesPeople,
+      sortKey: 'people',
+      exportValue: (app) => peopleOf(app)?.count ?? null,
+      cell: (app) => <AuthorizedBy app={app} />,
+    },
+    {
+      id: 'registered',
+      label: t('connectedAppsList.registered'),
+      sortKey: 'registered',
+      exportValue: (app) => Date.parse(app.created_at),
+      cell: (app) => <span className="text-muted-foreground">{formatDateTime(app.created_at)}</span>,
+    },
+    {
+      id: 'used',
+      label: t('connectedAppsList.lastUsed'),
+      sortKey: 'used',
+      exportValue: (app) => (app.last_used_at ? Date.parse(app.last_used_at) : null),
+      cell: (app) => <span className="text-muted-foreground">{app.last_used_at ? formatDateTime(app.last_used_at) : t('connectedAppsList.never')}</span>,
+    },
+  ];
+  const actions: ObjectAction<ConnectedApp, never>[] = !canRevoke ? [] : [{
+    id: 'revoke',
+    label: t('connectedAppsList.revoke'),
+    surfaces: ['row'],
+    primary: true,
+    confirm: 'destructive',
+    appliesTo: (app) => (revoking === app.client_id ? { reason: t('connectedAppsList.revoking') } : true),
+    run: async (targets) => {
+      const app = targets.mode === 'ids' ? apps.find(({ client_id }) => client_id === targets.ids[0]) : undefined;
+      if (app) setRevokeTarget(app);
+    },
+  }];
 
   return (
     <>
     {status.error && <div className="mb-4">{failure(status.error)}</div>}
-    <div className="rounded-md border bg-card">
-    <div className="overflow-x-auto">
-      <table className="w-full text-sm">
-        <thead className="bg-muted/40 text-left text-xs text-muted-foreground">
-          <tr>
-            <SortableTh {...list.column('app', t('connectedAppsList.app'))} className="px-4 py-2.5" />
-            {namesPeople && <SortableTh {...list.column('people', t('connectedAppsList.authorizedBy'))} className="px-4 py-2.5" />}
-            <SortableTh {...list.column('registered', t('connectedAppsList.registered'))} className="px-4 py-2.5" />
-            <SortableTh {...list.column('used', t('connectedAppsList.lastUsed'))} className="px-4 py-2.5" />
-            <th className="sticky right-0 bg-muted px-4 py-2.5 text-right font-medium">
-              <span className="sr-only">{t('connectedAppsList.actions')}</span>
-            </th>
-          </tr>
-        </thead>
-        <tbody className="divide-y">
-          {list.pageRows.map((app) => {
-            const isBusy = revoking === app.client_id;
-            const toolList = toolListLabel(app.mcp_tool_list_mode);
-            return (
-              <tr key={app.client_id}>
-                <td className="px-4 py-3">
-                  <div className="font-medium">{app.client_name}</div>
-                  <div className="text-xs text-muted-foreground">{app.client_id}</div>
-                  {toolList && (
-                    <span
-                      data-testid={`connected-app-tool-list-${app.client_id}`}
-                      title={t('connectedAppsList.toolListHint')}
-                      className="mt-1 inline-flex rounded-full bg-muted px-2 py-0.5 text-xs font-medium"
-                    >
-                      {toolList}
-                    </span>
-                  )}
-                </td>
-                {namesPeople && <td className="px-4 py-3"><AuthorizedBy app={app} /></td>}
-                <td className="px-4 py-3 text-muted-foreground">{formatDateTime(app.created_at)}</td>
-                <td className="px-4 py-3 text-muted-foreground">{app.last_used_at ? formatDateTime(app.last_used_at) : t('connectedAppsList.never')}</td>
-                <td className="sticky right-0 bg-card px-4 py-3 text-right">
-                  {canRevoke && <button
-                    type="button"
-                    onClick={() => setRevokeTarget(app)}
-                    disabled={isBusy}
-                    className="inline-flex h-8 items-center justify-center rounded-md border border-destructive/40 bg-transparent px-3 text-xs font-medium text-destructive transition hover:bg-destructive/10 disabled:cursor-not-allowed disabled:opacity-60"
-                  >
-                    {isBusy ? t('connectedAppsList.revoking') : t('connectedAppsList.revoke')}
-                  </button>}
-                </td>
-              </tr>
-            );
-          })}
-        </tbody>
-      </table>
-    </div>
-    {list.pager && <ListPager {...list.pager} />}
-    </div>
+    <ObjectList<ConnectedApp, never>
+      listId="settings.connectedApps"
+      label={t('connectedAppsList.listLabel')}
+      object={t('connectedAppsList.object')}
+      columns={columns}
+      defaultColumns={COLUMNS}
+      source={source}
+      legacySortKeys={LEGACY_SORT_KEYS}
+      getRowId={appId}
+      getRowLabel={appName}
+      rowSelection={false}
+      actions={actions}
+      toolbar={(api) => (
+        <SearchBox
+          value={api.search}
+          onChange={api.setSearch}
+          scope={t('connectedAppsList.searchPlaceholder')}
+          wait={false}
+          testId="connected-apps-search"
+          framed
+          className="sm:w-80"
+        />
+      )}
+      states={{
+        empty: (
+          <EmptyState
+            title={t('connectedAppsList.noConnectedAppsYet')}
+            description={t('connectedAppsList.emptyHint')}
+            testId="connected-apps-empty"
+          />
+        ),
+      }}
+      testId="connected-apps"
+    />
     <ConfirmDialog
       open={revokeTarget !== null}
       onClose={() => setRevokeTarget(null)}

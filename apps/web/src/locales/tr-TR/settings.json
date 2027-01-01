@@ -6093,9 +6093,11 @@
     "idpVerifyFailed": "Breeze, kimlik sağlayıcınızın döndürdüğü oturum açmayı doğrulayamadı. Lütfen tekrar deneyin."
   },
   "connectedAppsList": {
-    "loadingConnectedApps": "Bağlı uygulamalar yükleniyor…",
     "redirectingToSignIn": "Oturum açmaya yönlendiriliyorsunuz…",
     "noConnectedAppsYet": "Henüz bağlı uygulama yok",
+    "listLabel": "Bağlı uygulamalar",
+    "object": "bağlı uygulamalar",
+    "searchPlaceholder": "Uygulamaya veya kişiye göre arayın",
     "emptyHint": "Birisi bir MCP istemcisine (Claude.ai, ChatGPT, Cursor, …) iş ortağınızın verilerine erişim yetkisi verdiğinde burada görünür; erişimi istediğiniz zaman iptal edebilirsiniz.",
     "app": "Uygulama",
     "registered": "Kayıtlı",
@@ -6108,7 +6110,6 @@
     "peopleNotNamed_other": "ve {{count}} kişi daha",
     "lastUsed": "Son kullanılan",
     "never": "Hiçbir zaman",
-    "actions": "Eylemler",
     "requestFailed": "İstek başarısız oldu ({{status}})",
     "notEnabledTitle": "Bağlı uygulamalar bu sunucuda etkin değil",
     "notEnabledBody": "MCP OAuth bu sunucuda devre dışı. Bağlı uygulamalara izin vermek için MCP_OAUTH_ENABLED=true ayarlayın ve API'yi yeniden başlatın.",

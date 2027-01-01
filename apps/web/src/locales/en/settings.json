@@ -6093,9 +6093,11 @@
     "idpVerifyFailed": "Breeze could not verify the sign-in your identity provider returned. Please try again."
   },
   "connectedAppsList": {
-    "loadingConnectedApps": "Loading connected apps…",
     "redirectingToSignIn": "Redirecting to sign in…",
     "noConnectedAppsYet": "No connected apps yet",
+    "listLabel": "Connected apps",
+    "object": "connected apps",
+    "searchPlaceholder": "Search by app or person",
     "emptyHint": "When someone authorizes an MCP client (Claude.ai, ChatGPT, Cursor, …) to access your partner's data, it will appear here so you can revoke access at any time.",
     "app": "App",
     "registered": "Registered",
@@ -6108,7 +6110,6 @@
     "peopleNotNamed_other": "and {{count}} more people",
     "lastUsed": "Last used",
     "never": "Never",
-    "actions": "Actions",
     "requestFailed": "Request failed ({{status}})",
     "notEnabledTitle": "Connected apps are not enabled on this server",
     "notEnabledBody": "MCP OAuth is disabled on this server. Set MCP_OAUTH_ENABLED=true and restart the API to allow connected apps.",
