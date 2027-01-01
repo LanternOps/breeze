@@ -7,6 +7,7 @@ import { loginPathWithNext } from '../../lib/authScope';
 import { navigateTo } from '@/lib/navigation';
 import { useDialogReturnFocus } from '@/hooks/useDialogReturnFocus';
 import { ConfirmDialog } from '../shared/ConfirmDialog';
+import MissingFieldsHint from '../shared/MissingFieldsHint';
 import ReadFailed from '../shared/ReadFailed';
 import { showToast } from '../shared/Toast';
 import { useListFocus } from '../shared/list/useListFocus';
@@ -31,10 +32,11 @@ export default function WorkTypesCard({ onLoad, onLoadFailed, ref, readOnly = fa
   /** As `workTypes`, for an answer that comes after the list was read again. */
   const latest = useRef(workTypes);
   const setWorkTypes = (rows: WorkTypeOption[]) => { latest.current = rows; setRows(rows); };
-  const [failed, setFailed] = useState(false);
+  // Counts the reads that failed since the last good one: each is said anew.
+  const [failed, setFailed] = useState(0);
   /** The list was read at least once: a later read takes no rows away, also when it fails. */
   const [everRead, setEverRead] = useState(false);
-  /** Active work types that the last answer does not hold: all before the first one, then a new or a restored one. */
+  /** Active work types that the last answer does not hold: all before the first one, then a new one. */
   const missing = useRef(true);
   const [busy, setBusy] = useState(false);
   const [name, setName] = useState('');
@@ -90,7 +92,7 @@ export default function WorkTypesCard({ onLoad, onLoadFailed, ref, readOnly = fa
       if (!Array.isArray(data?.workTypes)) throw new Error('Invalid work type list: missing workTypes array');
       if (read !== readRef.current) return;
       setWorkTypes(data.workTypes);
-      setFailed(false);
+      setFailed(0);
       setEverRead(true);
       missing.current = false;
       onLoad?.(data.workTypes);
@@ -99,7 +101,7 @@ export default function WorkTypesCard({ onLoad, onLoadFailed, ref, readOnly = fa
       // Never collapse the reason to a bare flag: a card stuck on "could not
       // load" with nothing in the console is unsupportable.
       console.error('[WorkTypesCard] failed to load work types', err);
-      setFailed(true);
+      setFailed((was) => was + 1);
       onLoadFailed?.(missing.current);
     }
   }, [onLoad, onLoadFailed]);
@@ -171,7 +173,6 @@ export default function WorkTypesCard({ onLoad, onLoadFailed, ref, readOnly = fa
         onUnauthorized: () => void navigateTo(loginPathWithNext(), { replace: true }),
       });
       resetWorkTypeCache();
-      if ('isActive' in flag) missing.current = true;
       keep(workType.id, flag);
       void load();
     } catch (err) {
@@ -190,28 +191,27 @@ export default function WorkTypesCard({ onLoad, onLoadFailed, ref, readOnly = fa
     <section ref={root} onClickCapture={notePressed} className="mt-8 border-t pt-6" data-testid="work-types-card" aria-labelledby="work-types-title">
       <h2 id="work-types-title" className="text-lg font-semibold">{t('workTypes.title')}</h2>
       <p className="mt-1 text-sm text-muted-foreground">{t('workTypes.description')}</p>
-      {!readOnly && <form className="mt-4 flex flex-wrap items-end gap-2" onSubmit={(event) => { event.preventDefault(); void mutate('POST'); }}>
+      {!readOnly && <form className="mt-4 flex flex-wrap items-end gap-2" onSubmit={(event) => { event.preventDefault(); if (!name.trim()) newNameRef.current?.focus(); void mutate('POST'); }}>
         <label className="flex min-w-0 flex-1 flex-col gap-1 text-sm font-medium">
           {t('workTypes.newName')}
           <input ref={newNameRef} data-testid="work-type-new-name" className={inputClass} maxLength={60} value={name} readOnly={busy} onChange={(event) => setName(event.target.value)} />
         </label>
-        <button type="submit" data-testid="work-type-create" className={buttonClass} aria-disabled={busy || !name.trim()}>{t('workTypes.create')}</button>
+        <button type="submit" data-testid="work-type-create" className={buttonClass} aria-disabled={busy || !name.trim()} aria-describedby={name.trim() ? undefined : 'work-type-new-missing'}>{t('workTypes.create')}</button>
+        {/* Seen at once: the field beside the button is empty. */}
+        <div className="sr-only"><MissingFieldsHint id="work-type-new-missing" fields={name.trim() ? [] : [t('workTypes.newName')]} /></div>
       </form>}
-      {failed && everRead && <div className="mt-4">
-        <ReadFailed variant="warning" message={t('common:stateParts.error.refreshFailed')} onRetry={load} testId="work-types-load-error" retryTestId="work-types-load-error-retry" />
+      {failed > 0 && <div className="mt-4">
+        <ReadFailed variant="warning" message={<span key={failed}>{everRead ? t('common:stateParts.error.refreshFailed') : t('workTypes.loadError')}</span>} onRetry={load} testId="work-types-load-error" retryTestId="work-types-load-error-retry" />
       </div>}
-      {!everRead && !failed ? <p className="mt-4 text-sm text-muted-foreground" role="status">{t('ticketCategoriesPage.loading')}</p>
-        : !everRead ? <div className="mt-4 flex flex-wrap items-center gap-2 text-sm" role="alert" data-testid="work-types-load-error">
-          {t('workTypes.loadError')}
-          <button type="button" className={buttonClass} onClick={() => void load()}>{t('ticketCategoriesPage.retry')}</button>
-        </div>
+      {!everRead ? failed === 0 && <p className="mt-4 text-sm text-muted-foreground" role="status">{t('ticketCategoriesPage.loading')}</p>
         : workTypes.length === 0 ? <p className="mt-4 text-sm text-muted-foreground">{t('workTypes.empty')}</p>
         : <ul className="mt-4 divide-y">
           {workTypes.map((workType) => <li key={workType.id} data-testid={`work-type-row-${workType.id}`} data-focus-row={workType.id} className="flex flex-wrap items-center gap-3 py-3">
             {editingId === workType.id ? <form className="flex w-full flex-wrap items-center gap-2" onSubmit={(event) => { event.preventDefault(); void mutate('PATCH', workType); }}>
               <input aria-label={t('rowAction', { action: t('workTypes.rename'), name: workType.name })} data-testid="work-type-edit-name" className={inputClass} maxLength={60} value={editName} readOnly={busy} onChange={(event) => setEditName(event.target.value)} autoFocus />
-              <button type="submit" data-testid="work-type-save" className={buttonClass} aria-disabled={busy || !editName.trim()}>{t('ticketCategoriesPage.save')}</button>
+              <button type="submit" data-testid="work-type-save" className={buttonClass} aria-disabled={busy || !editName.trim()} aria-describedby={editName.trim() ? undefined : 'work-type-edit-missing'}>{t('ticketCategoriesPage.save')}</button>
               <button type="button" className={buttonClass} aria-disabled={busy} onClick={() => openRename(null)}>{t('ticketCategoriesPage.cancel')}</button>
+              <div className="sr-only"><MissingFieldsHint id="work-type-edit-missing" fields={editName.trim() ? [] : [t('ticketCategoriesPage.name')]} /></div>
             </form> : <>
               <span className="min-w-0 flex-1 break-words text-sm font-medium">{workType.name}</span>
               <label className="flex items-center gap-1.5 text-xs">

@@ -120,7 +120,8 @@ export default function TicketCategoriesPage() {
   const [workTypes, setWorkTypes] = useState<WorkTypeOption[]>([]);
   // False until the first answer: a list that is read again stays, also an empty one.
   const [everRead, setEverRead] = useState(false);
-  const [error, setError] = useState(false);
+  // Counts the reads that failed since the last good one: each is said anew.
+  const [error, setError] = useState(0);
   // Rows whose Activate or Deactivate is being sent: a second press sends nothing.
   const [toggling, setToggling] = useState<ReadonlySet<string>>(new Set());
   // What a change leaves behind: the button of the row, or of the one that took its place.
@@ -188,7 +189,7 @@ export default function TicketCategoriesPage() {
       setCategories(read);
       setEverRead(true);
     }
-    setError(read === null);
+    setError((was) => (read ? 0 : was + 1));
   }, []);
 
   useEffect(() => { void load(); }, [load]);
@@ -325,11 +326,13 @@ export default function TicketCategoriesPage() {
     }
   }, [draft, saving, change, validDefaultTimeEntryMinutes]);
 
+  const moveSeq = useRef(0);
   const move = useCallback(async (cat: Category, dir: -1 | 1) => {
     const order = moveWithinSiblings(categories, cat.id, dir);
     if (!order) return;
-    // Optimistic: apply the new ranks locally; the read after it restores server truth on failure.
+    // Optimistic: apply the new ranks locally, take them back on failure.
     const rank = new Map(order.map((id, i) => [id, i]));
+    const seq = ++moveSeq.current;
     setCategories((prev) => prev.map((c) => (rank.has(c.id) ? { ...c, sortOrder: rank.get(c.id)! } : c)));
     try {
       await change(() => runAction({
@@ -339,6 +342,11 @@ export default function TicketCategoriesPage() {
         onUnauthorized: UNAUTHORIZED
       }));
     } catch (err) {
+      // The read can fail too: back to the order it had, unless another move started from this one.
+      if (seq === moveSeq.current) {
+        const was = new Map(categories.map((c) => [c.id, c.sortOrder]));
+        setCategories((prev) => prev.map((c) => ({ ...c, sortOrder: was.get(c.id) ?? c.sortOrder })));
+      }
       if (err instanceof ActionError && err.status === 401) return;
       if (!(err instanceof ActionError)) showToast({ type: 'error', message: t('ticketCategoriesPage.updateFailedRetry') });
     }
@@ -401,10 +409,13 @@ export default function TicketCategoriesPage() {
           type="button"
           onClick={() => void create()}
           aria-disabled={!name.trim() || adding}
+          aria-describedby={name.trim() ? undefined : 'category-add-missing'}
           className="rounded-md bg-primary px-3 py-1.5 text-sm font-medium text-white aria-disabled:cursor-not-allowed aria-disabled:opacity-50"
           data-testid="ticket-categories-create-button"
         >
           {t('ticketCategoriesPage.add')}</button>
+        {/* Seen at once: the field beside the button is empty. */}
+        <div className="sr-only"><MissingFieldsHint id="category-add-missing" fields={name.trim() ? [] : [t('ticketCategoriesPage.newCategory')]} /></div>
       </div>}
 
       <table className="mt-4 min-w-full divide-y" data-testid="ticket-categories-table">
@@ -418,22 +429,15 @@ export default function TicketCategoriesPage() {
         </thead>
         <tbody className="divide-y">
           {/* A list that is read again stays: an edit is open in it. */}
-          {everRead && error && (
+          {error > 0 && (
             <tr>
               <td colSpan={4} className="px-4 py-2">
-                <ReadFailed variant="warning" message={t('common:stateParts.error.refreshFailed')} onRetry={load} testId="ticket-categories-error" retryTestId="ticket-categories-retry" />
+                <ReadFailed variant="warning" message={<span key={error}>{everRead ? t('common:stateParts.error.refreshFailed') : t('ticketCategoriesPage.categoriesFailedToLoad')}</span>} onRetry={load} testId="ticket-categories-error" retryTestId="ticket-categories-retry" />
               </td>
             </tr>
           )}
-          {!everRead && !error ? (
+          {!everRead && error === 0 ? (
             <tr><td colSpan={4} className="px-4 py-6 text-center text-sm text-muted-foreground">{t('ticketCategoriesPage.loading')}</td></tr>
-          ) : !everRead ? (
-            <tr>
-              <td colSpan={4} className="px-4 py-6 text-center text-sm text-muted-foreground" data-testid="ticket-categories-error">
-                <span role="alert">{t('ticketCategoriesPage.categoriesFailedToLoad')}</span>{' '}
-                <button type="button" onClick={() => void load()} className="underline hover:text-foreground" data-testid="ticket-categories-retry">{t('ticketCategoriesPage.retry')}</button>
-              </td>
-            </tr>
           ) : null}
           {!everRead || categories.length > 0 ? null : (
             <tr>

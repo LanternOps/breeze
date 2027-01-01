@@ -34,7 +34,8 @@ export default function CannedResponsesCard() {
   const [items, setItems] = useState<CannedResponse[]>([]);
   // False until the first answer: a list that is read again stays on screen.
   const [everRead, setEverRead] = useState(false);
-  const [error, setError] = useState(false);
+  // Counts the reads that failed since the last good one: each is said anew.
+  const [error, setError] = useState(0);
   const [form, setForm] = useState<FormState | null>(null);
   const [saving, setSaving] = useState(false);
   const [deleting, setDeleting] = useState<CannedResponse | null>(null);
@@ -50,7 +51,7 @@ export default function CannedResponsesCard() {
       setItems(read);
       setEverRead(true);
     }
-    setError(read === null);
+    setError((was) => (read ? 0 : was + 1));
   }, []);
 
   useEffect(() => {
@@ -241,20 +242,14 @@ export default function CannedResponsesCard() {
           </Drawer>
         )}
 
-        {everRead && error && (
+        {error > 0 && (
           <div className="mb-3">
-            <ReadFailed variant="warning" message={t('common:stateParts.error.refreshFailed')} onRetry={load} testId="canned-responses-error" />
+            <ReadFailed variant="warning" message={<span key={error}>{everRead ? t('common:stateParts.error.refreshFailed') : t('cannedResponsesCard.failedToLoadCannedResponses')}</span>} onRetry={load} testId="canned-responses-error" />
           </div>
         )}
-        {!everRead && !error ? (
+        {!everRead ? error === 0 && (
           <p className="text-center text-sm text-muted-foreground" data-testid="canned-responses-loading">
             {t('cannedResponsesCard.loading')}</p>
-        ) : !everRead ? (
-          <p role="alert" className="text-center text-sm text-muted-foreground" data-testid="canned-responses-error">
-            {t('cannedResponsesCard.failedToLoadCannedResponses')}{' '}
-            <button type="button" onClick={() => void load()} className="underline hover:text-foreground">
-              {t('cannedResponsesCard.retry')}</button>
-          </p>
         ) : items.length === 0 ? (
           <p className="text-sm text-muted-foreground" data-testid="canned-responses-empty">
             {t('cannedResponsesCard.noCannedResponsesYetCreateOneToSpeedUpReplies')}</p>

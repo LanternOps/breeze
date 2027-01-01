@@ -242,6 +242,46 @@ describe('S20: the focus stays in the list after a change', () => {
     expectFocus('status-add-toggle');
   });
 
+  it.each([
+    ['statuses', TicketStatusesTab, () => status, 'status-row-', 'status-down-a'],
+    ['categories', TicketCategoriesPage, () => category, 'ticket-category-row-', 'ticket-category-move-down-a'],
+  ] as const)('an order of %s that is refused is taken back, also when the list cannot be read', async (_what, Card, make, row, down) => {
+    rows = [make()('a', 'Alpha', 0), make()('b', 'Beta', 1)];
+    render(<Card />);
+    await screen.findByTestId(`${row}b`);
+    fetchWithAuth.mockImplementation(async () => answer({ error: 'no' }, 500));
+    await pressOn(down);
+    await settled();
+    expect(screen.getAllByTestId(new RegExp(`^${row}`)).map((r) => r.dataset.testid)).toEqual([`${row}a`, `${row}b`]);
+  });
+
+  it.each([
+    ['statuses', TicketStatusesTab, () => status('a', 'Alpha', 0), 'status-row-a'],
+    ['categories', TicketCategoriesPage, () => category('a', 'Alpha', 0), 'ticket-category-row-a'],
+    ['canned responses', CannedResponsesCard, () => canned('a', 'Alpha'), 'canned-response-row-a'],
+    ['intake forms', TicketFormsCard, () => form('a', 'Alpha'), 'ticket-form-row-a'],
+    ['work types', WorkTypesCard, () => workType('a', 'Alpha'), 'work-type-row-a'],
+    ['priorities', TicketPrioritiesTab, () => status('a', 'Alpha', 0), 'priority-row-high'],
+  ] as const)('%s that cannot be read: Retry keeps the focus, and a second failure is said again', async (_what, Card, make, row) => {
+    vi.spyOn(console, 'error').mockImplementation(() => {});
+    rows = [make()];
+    const works = fetchWithAuth.getMockImplementation()!;
+    fetchWithAuth.mockImplementation(async () => answer({}, 500));
+    render(<Card />);
+    const retry = await screen.findByRole('button', { name: 'Retry' });
+    const alert = retry.closest('[role="alert"]')!;
+    const said = alert.firstElementChild;
+    act(() => retry.focus());
+    await userEvent.keyboard('{Enter}');
+    await waitFor(() => expect(alert.firstElementChild).not.toBe(said));
+    expect(retry).toHaveFocus();
+    fetchWithAuth.mockImplementation(works);
+    await userEvent.keyboard('{Enter}');
+    await screen.findByTestId(row);
+    await settled();
+    expect(document.body).not.toHaveFocus();
+  });
+
   it('a new status given up after the question: the focus is on "Add status"', async () => {
     rows = [status('a', 'Alpha', 0)];
     render(<TicketStatusesTab />);
@@ -343,6 +383,28 @@ describe('S20: the focus stays in the list after a change', () => {
       await settled();
       expectFocus('work-type-archive-b');
       expect(writes()).toEqual(['DELETE /billing-profiles/work-types/b', 'PATCH /billing-profiles/work-types/b']);
+    });
+
+    it('a restored one is not reported as missing when the list cannot be read after it', async () => {
+      vi.spyOn(console, 'error').mockImplementation(() => {});
+      rows = [{ ...workType('a', 'Remote'), isActive: false }];
+      const onLoadFailed = vi.fn();
+      render(<WorkTypesCard onLoadFailed={onLoadFailed} />);
+      await screen.findByTestId('work-type-restore-a');
+      const works = fetchWithAuth.getMockImplementation()!;
+      fetchWithAuth.mockImplementation(async (url: string, init?: RequestInit) => (init?.method ? works(url, init) : answer({}, 503)));
+      await pressOn('work-type-restore-a');
+      await waitFor(() => expect(onLoadFailed).toHaveBeenCalledWith(false));
+      expectFocus('work-type-archive-a');
+    });
+
+    it('Create without a name says what is missing and goes to the field', async () => {
+      render(<WorkTypesCard />);
+      await screen.findByTestId('work-type-row-b');
+      expect(at('work-type-create')).toHaveAccessibleDescription(/New/);
+      await pressOn('work-type-create');
+      expectFocus('work-type-new-name');
+      expect(writes()).toEqual([]);
     });
 
     it('the after-hours box says whose it is and keeps the focus', async () => {
@@ -492,10 +554,27 @@ describe('S19: the form opens in a drawer, with the focus in it', () => {
     await userEvent.clear(at('ticket-form-name'));
     await pressOn('ticket-form-save');
     expect(alert).toHaveTextContent('Name is required.');
+    expectFocus('ticket-form-name');
+    expect(at('ticket-form-name')).toHaveAttribute('aria-invalid', 'true');
+    expect(at('ticket-form-name')).toHaveAccessibleDescription(/Name is required/);
     const said = alert.firstElementChild;
-    await userEvent.keyboard('{Enter}');
+    await pressOn('ticket-form-save');
     expect(alert).toHaveTextContent('Name is required.');
     expect(alert.firstElementChild).not.toBe(said);
+    await userEvent.type(at('ticket-form-name'), 'x');
+    expect(at('ticket-form-name')).not.toHaveAttribute('aria-invalid');
+  });
+
+  it('a list field without options: its options are unfolded and get the focus', async () => {
+    rows = [form('a', 'Alpha')];
+    render(<TicketFormsCard />);
+    await screen.findByTestId('ticket-form-row-a');
+    await pressOn('ticket-form-edit-a');
+    await userEvent.selectOptions(at('ticket-form-field-type-1'), 'select');
+    await pressOn('ticket-form-save');
+    expect(writes()).toEqual([]);
+    expectFocus('ticket-form-field-options-1');
+    expect(at('ticket-form-field-label-1')).toHaveAccessibleName('Field label: 2');
   });
 });
 
@@ -544,6 +623,25 @@ describe('S17: time tracking says why it was not saved', () => {
     await userEvent.keyboard('{Enter}');
     expect(writes()).toHaveLength(1);
     expectFocus('time-suggestions-save');
+  });
+});
+
+describe('time tracking: a change made while it is saved', () => {
+  it('stays in the form', async () => {
+    render(<TimeTrackingSettingsCard />);
+    await waitFor(() => expect(at('approval-ttl')).toBeEnabled());
+    await userEvent.clear(at('approval-ttl'));
+    await userEvent.type(at('approval-ttl'), '100');
+    heldWrites = [];
+    await pressOn('time-suggestions-save');
+    await act(async () => { heldWrites![0]!(); });
+    await waitFor(() => expect(heldWrites).toHaveLength(2));
+    await userEvent.selectOptions(at('approval-enforcement'), 'hard');
+    await act(async () => {
+      heldWrites![1]!(answer({ data: { requestTtlHours: { value: 100, source: 'partner' }, enforcement: { value: 'soft', source: 'default' } } }));
+    });
+    expect(at('approval-enforcement')).toHaveValue('hard');
+    expect(at('approval-ttl')).toHaveValue(100);
   });
 });
 

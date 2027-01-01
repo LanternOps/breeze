@@ -270,7 +270,9 @@ export default function TimeTrackingSettingsCard() {
           onUnauthorized: UNAUTHORIZED,
         });
         const { draft, sources } = readApproval(res?.data);
-        setApproval(draft);
+        // What was changed while it was sent stays, and stays unsaved.
+        setApproval((now) => Object.fromEntries((Object.keys(draft) as (keyof ApprovalDraft)[])
+          .map((key) => [key, now[key] === approval[key] ? draft[key] : now[key]])) as ApprovalDraft);
         setApprovalBase(draft);
         setApprovalSources(sources);
       }

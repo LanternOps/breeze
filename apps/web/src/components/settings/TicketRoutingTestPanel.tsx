@@ -41,7 +41,8 @@ export default function TicketRoutingTestPanel({ orgs, defaultOrgId, lookups }: 
   const [result, setResult] = useState<TicketRoutingTestResult | null>(null);
 
   const effectiveOrgId = orgId || defaultOrgId || orgs[0]?.id || '';
-  const canRun = !running && subject.trim().length > 0 && effectiveOrgId.length > 0;
+  const missing = [...(effectiveOrgId ? [] : [t('ticketRouting.test.org')]), ...(subject.trim() ? [] : [t('ticketRouting.test.subject')])];
+  const canRun = !running && missing.length === 0;
 
   const run = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -202,12 +203,12 @@ export default function TicketRoutingTestPanel({ orgs, defaultOrgId, lookups }: 
           </select>
         </div>
         <div className="space-y-2 sm:col-span-2">
-          <MissingFieldsHint id="routing-test-missing" fields={subject.trim() ? [] : [t('ticketRouting.test.subject')]} />
+          <MissingFieldsHint id="routing-test-missing" fields={missing} />
           <button
             type="submit"
             data-testid="routing-test-run"
             aria-disabled={!canRun}
-            aria-describedby={subject.trim() ? undefined : 'routing-test-missing'}
+            aria-describedby={missing.length > 0 ? 'routing-test-missing' : undefined}
             className="h-9 rounded-md border px-4 text-sm font-medium hover:bg-muted aria-disabled:cursor-not-allowed aria-disabled:opacity-60"
           >
             {running ? t('ticketRouting.test.running') : t('ticketRouting.test.run')}

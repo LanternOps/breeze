@@ -218,13 +218,17 @@ export default function TicketFormsCard() {
   const [categories, setCategories] = useState<CategoryOption[]>([]);
   // False until the first answer: a list that is read again stays on screen.
   const [everRead, setEverRead] = useState(false);
-  const [error, setError] = useState(false);
+  // Counts the reads that failed since the last good one: each is said anew.
+  const [error, setError] = useState(0);
   const [orgsLoadFailed, setOrgsLoadFailed] = useState(false);
   const [editing, setEditing] = useState<Editing>(null);
   const [saving, setSaving] = useState(false);
   // `key` is new for each refused Save: the same reason is said again.
-  const [issues, setIssueList] = useState<{ key: number; list: string[] }>({ key: 0, list: [] });
-  const setIssues = (list: string[]) => setIssueList((was) => ({ key: was.key + 1, list }));
+  // `wrong` is the id of the first field that is wrong, until something is changed.
+  const [issues, setIssueList] = useState<{ key: number; list: string[]; wrong?: string }>({ key: 0, list: [] });
+  const setIssues = (list: string[], wrong?: string) => setIssueList((was) => ({ key: was.key + 1, list, wrong }));
+  const clearWrong = () => setIssueList((was) => (was.wrong ? { ...was, wrong: undefined } : was));
+  const wrongProps = (id: string) => (issues.wrong === id ? { 'aria-invalid': true, 'aria-describedby': 'ticket-form-issues' } : {});
   const [previewValues, setPreviewValues] = useState<Record<string, unknown>>({});
   const [deleting, setDeleting] = useState<TicketForm | null>(null);
   const [removing, setRemoving] = useState(false);
@@ -244,13 +248,13 @@ export default function TicketFormsCard() {
     if (seq !== loadSeq.current) return;
     // The forms list is the critical resource — a rejection OR non-ok is a hard error.
     if (formsR.status !== 'fulfilled' || !formsR.value.ok) {
-      setError(true);
+      setError((was) => was + 1);
       return;
     }
     const formsBody = (await formsR.value.json()) as { data?: TicketForm[] };
     if (seq !== loadSeq.current) return;
     setForms(formsBody.data ?? []);
-    setError(false);
+    setError(0);
     setEverRead(true);
     // Categories / orgs are editor option lists — degrade to empty on rejection
     // OR non-ok, never hard-failing the card.
@@ -309,15 +313,19 @@ export default function TicketFormsCard() {
     setIssues([]);
   };
 
-  const patchDraft = (patch: Partial<FormDraft>) =>
+  const patchDraft = (patch: Partial<FormDraft>) => {
+    clearWrong();
     setEditing((e) => (e ? { ...e, draft: { ...e.draft, ...patch } } : e));
-  const patchField = (i: number, patch: Partial<DraftField>) =>
+  };
+  const patchField = (i: number, patch: Partial<DraftField>) => {
+    clearWrong();
     setEditing((e) =>
       e ? { ...e, draft: { ...e.draft, fields: e.draft.fields.map((f, idx) => (idx === i ? { ...f, ...patch } : f)) } } : e
     );
+  };
   const addField = () =>
     setEditing((e) => (e ? { ...e, draft: { ...e.draft, fields: [...e.draft.fields, { ...EMPTY_FIELD }] } } : e));
-  // Rows of fields are keyed by their place, so the focus is taken along by hand.
+  // Where the focus goes once it is drawn. Rows of fields are keyed by their place, so a moved one does not take it along.
   const fieldFocus = useRef<string | null>(null);
   const removeField = (i: number) => {
     const last = (editing?.draft.fields.length ?? 1) - 2;
@@ -340,7 +348,7 @@ export default function TicketFormsCard() {
   useEffect(() => {
     if (fieldFocus.current) document.getElementById(fieldFocus.current)?.focus();
     fieldFocus.current = null;
-  }, [editing?.draft.fields]);
+  }, [editing?.draft.fields, issues.key]);
   // Toggle an org in the partner-wide allowlist; preserves click order so the
   // saved array matches selection order.
   const toggleVisibleOrg = (id: string) =>
@@ -362,19 +370,25 @@ export default function TicketFormsCard() {
     if (!editing || saving) return;
     const d = editing.draft;
     const localIssues: string[] = [];
-    if (!d.name.trim()) localIssues.push(t('ticketFormsCard.validation.nameRequired'));
+    // The ids of the fields the issues are about, in the same order.
+    const wrong: string[] = [];
+    const refuse = (issue: string, id: string) => {
+      localIssues.push(issue);
+      wrong.push(id);
+    };
+    if (!d.name.trim()) refuse(t('ticketFormsCard.validation.nameRequired'), 'ticket-form-name');
     // Org-scoped create needs an org. If orgs FAILED to load, the inline
     // `ticket-form-orgs-error` notice (with retry) is the honest feedback — emit
     // the "select an org" line only when orgs are actually available to pick.
     const orgScopeNeedsOrg = editing.id === undefined && d.ownerScope === 'organization' && !d.orgId;
     const orgScopeBlockedByLoad = orgScopeNeedsOrg && orgsLoadFailed;
     if (orgScopeNeedsOrg && !orgsLoadFailed) {
-      localIssues.push(t('ticketFormsCard.validation.selectOrgRequired'));
+      refuse(t('ticketFormsCard.validation.selectOrgRequired'), 'ticket-form-owner-org-select');
     }
     // Allowlist is only meaningful on partner-wide forms. Checked-but-empty is
     // unrepresentable: force a choice rather than silently sending null/[].
     if (d.ownerScope === 'partner' && d.limitOrgs && d.visibleOrgIds.length === 0) {
-      localIssues.push(t('ticketFormsCard.validation.limitOrgsRequired'));
+      refuse(t('ticketFormsCard.validation.limitOrgsRequired'), 'ticket-form-limit-orgs');
     }
     const built = buildFields(d.fields);
     const parsed = ticketFormFieldsSchema.safeParse(built);
@@ -383,7 +397,9 @@ export default function TicketFormsCard() {
         const path = issue.path.length
           ? t('ticketFormsCard.validation.fieldPrefix', { path: issue.path.join('.') })
           : '';
-        localIssues.push(`${path}${issue.message}`);
+        // Options can be folded away; without a field of its own it is about the list of fields.
+        const [at, part] = issue.path;
+        refuse(`${path}${issue.message}`, typeof at !== 'number' ? 'ticket-form-field-add' : `ticket-form-field-${part === 'options' ? 'options' : 'label'}-${at}`);
       }
     }
     // Title-template typo guard: every {{token}} must name a derived field key,
@@ -395,22 +411,28 @@ export default function TicketFormsCard() {
         const token = m[1];
         if (!token || keys.has(token) || seen.has(token)) continue;
         seen.add(token);
-        localIssues.push(
+        refuse(
           t('ticketFormsCard.validation.unknownFieldKey', {
             tokenSyntax: `{{${token}}}`,
             keys: built.map((f) => f.key).join(', ') || t('ticketFormsCard.validation.noKeysAvailable')
-          })
+          }),
+          'ticket-form-title-template'
         );
       }
     }
     if (localIssues.length) {
-      setIssues(localIssues);
+      const options = /^ticket-form-field-options-(\d+)$/.exec(wrong[0]!);
+      if (options) patchField(Number(options[1]), { expanded: true });
+      setIssues(localIssues, wrong[0]);
+      // At the next drawing: the field can just be unfolding.
+      fieldFocus.current = wrong[0]!;
       return;
     }
     // Org-scope create blocked purely because orgs couldn't load: block the POST
     // (the inline notice already explains why) without a misleading issue line.
     if (orgScopeBlockedByLoad) {
       setIssues([]);
+      document.getElementById('ticket-form-orgs-retry')?.focus();
       return;
     }
     setIssues([]);
@@ -568,7 +590,9 @@ export default function TicketFormsCard() {
                         value={draft.orgId}
                         aria-label={t('ticketRouting.drawer.organization')}
                         onChange={(e) => patchDraft({ orgId: e.target.value })}
+                        id="ticket-form-owner-org-select"
                         data-testid="ticket-form-owner-org-select"
+                        {...wrongProps('ticket-form-owner-org-select')}
                       >
                         <option value="">{t('ticketFormsCard.selectOrgPlaceholder')}</option>
                         {orgs.map((o) => (
@@ -590,6 +614,7 @@ export default function TicketFormsCard() {
                           type="button"
                           onClick={() => void load()}
                           className="underline hover:text-foreground"
+                          id="ticket-form-orgs-retry"
                           data-testid="ticket-form-orgs-retry"
                         >
                           {t('ticketFormsCard.retry')}
@@ -610,7 +635,9 @@ export default function TicketFormsCard() {
                         className="h-4 w-4 rounded border"
                         checked={draft.limitOrgs}
                         onChange={(e) => patchDraft({ limitOrgs: e.target.checked })}
+                        id="ticket-form-limit-orgs"
                         data-testid="ticket-form-limit-orgs"
+                        {...wrongProps('ticket-form-limit-orgs')}
                       />
                       {t('ticketFormsCard.limitOrgsLabel')}
                     </label>
@@ -622,7 +649,8 @@ export default function TicketFormsCard() {
                             type="button"
                             onClick={() => void load()}
                             className="underline hover:text-foreground"
-                            data-testid="ticket-form-orgs-retry"
+                            id="ticket-form-orgs-retry"
+                          data-testid="ticket-form-orgs-retry"
                           >
                             {t('ticketFormsCard.retry')}
                           </button>
@@ -656,6 +684,7 @@ export default function TicketFormsCard() {
                     value={draft.name}
                     onChange={(e) => patchDraft({ name: e.target.value })}
                     data-testid="ticket-form-name"
+                    {...wrongProps('ticket-form-name')}
                   />
                 </div>
 
@@ -702,6 +731,7 @@ export default function TicketFormsCard() {
                     value={draft.titleTemplate}
                     onChange={(e) => patchDraft({ titleTemplate: e.target.value })}
                     data-testid="ticket-form-title-template"
+                    {...wrongProps('ticket-form-title-template')}
                   />
                   <p className="mt-1 text-xs text-muted-foreground">
                     {t('ticketFormsCard.titleTemplateHint', { syntax: '{{field_key}}' })}
@@ -790,11 +820,12 @@ export default function TicketFormsCard() {
                         <input
                           className={inputCls}
                           placeholder={t('ticketFormsCard.fieldLabelPlaceholder')}
-                          aria-label={t('ticketFormsCard.fieldLabelPlaceholder')}
+                          aria-label={t('rowAction', { action: t('ticketFormsCard.fieldLabelPlaceholder'), name: i + 1 })}
                           value={f.label}
                           onChange={(e) => patchField(i, { label: e.target.value })}
                           id={`ticket-form-field-label-${i}`}
                           data-testid={`ticket-form-field-label-${i}`}
+                          {...wrongProps(`ticket-form-field-label-${i}`)}
                         />
                         <select
                           className="rounded-md border bg-background px-2 py-1.5 text-sm"
@@ -897,7 +928,9 @@ export default function TicketFormsCard() {
                               aria-label={t('rowAction', { action: t('ticketFormsCard.optionsPlaceholder'), name: fieldName(i) })}
                               value={f.optionsText}
                               onChange={(e) => patchField(i, { optionsText: e.target.value })}
+                              id={`ticket-form-field-options-${i}`}
                               data-testid={`ticket-form-field-options-${i}`}
+                              {...wrongProps(`ticket-form-field-options-${i}`)}
                             />
                           )}
                         </div>
@@ -931,7 +964,7 @@ export default function TicketFormsCard() {
             {/* Always there, so a screen reader says what appears in it. */}
             <div role="alert" className="max-h-40 overflow-y-auto">
               {issues.list.length > 0 && (
-                <ul key={issues.key} className="mb-3 list-inside list-disc text-xs text-destructive" data-testid="ticket-form-issues">
+                <ul key={issues.key} className="mb-3 list-inside list-disc text-xs text-destructive" id="ticket-form-issues" data-testid="ticket-form-issues">
                   {issues.list.map((msg, i) => (
                     <li key={i}>{msg}</li>
                   ))}
@@ -963,26 +996,14 @@ export default function TicketFormsCard() {
           </Drawer>
         )}
 
-        {everRead && error && (
+        {error > 0 && (
           <div className="mb-3">
-            <ReadFailed variant="warning" message={t('common:stateParts.error.refreshFailed')} onRetry={load} testId="ticket-forms-error" retryTestId="ticket-forms-retry" />
+            <ReadFailed variant="warning" message={<span key={error}>{everRead ? t('common:stateParts.error.refreshFailed') : t('ticketFormsCard.loadFailed')}</span>} onRetry={load} testId="ticket-forms-error" retryTestId="ticket-forms-retry" />
           </div>
         )}
-        {!everRead && !error ? (
+        {!everRead ? error === 0 && (
           <p className="text-center text-sm text-muted-foreground" data-testid="ticket-forms-loading">
             {t('ticketFormsCard.loading')}
-          </p>
-        ) : !everRead ? (
-          <p role="alert" className="text-center text-sm text-muted-foreground" data-testid="ticket-forms-error">
-            {t('ticketFormsCard.loadFailed')}{' '}
-            <button
-              type="button"
-              onClick={() => void load()}
-              className="underline hover:text-foreground"
-              data-testid="ticket-forms-retry"
-            >
-              {t('ticketFormsCard.retry')}
-            </button>
           </p>
         ) : forms.length === 0 ? (
           <p className="text-sm text-muted-foreground" data-testid="ticket-forms-empty">

@@ -74,7 +74,8 @@ export default function TicketStatusesTab() {
   const [statuses, setStatuses] = useState<StatusRow[]>([]);
   // False until the first answer: a list that is read again stays on screen.
   const [everRead, setEverRead] = useState(false);
-  const [error, setError] = useState(false);
+  // Counts the reads that failed since the last good one: each is said anew.
+  const [error, setError] = useState(0);
 
   // What a change leaves behind: the button of the row, or of the one that took its place.
   const root = useRef<HTMLDivElement>(null);
@@ -154,7 +155,7 @@ export default function TicketStatusesTab() {
       setStatuses(read);
       setEverRead(true);
     }
-    setError(read === null);
+    setError((was) => (read ? 0 : was + 1));
   }, []);
 
   useEffect(() => { void load(); }, [load]);
@@ -247,11 +248,13 @@ export default function TicketStatusesTab() {
     }
   }, [toggling, change]);
 
+  const moveSeq = useRef(0);
   const move = useCallback(async (s: StatusRow, dir: -1 | 1) => {
     const order = moveWithinGroup(statuses, s.id, dir);
     if (!order) return;
-    // Optimistic: apply the new ranks locally; the read after it restores server truth on failure.
+    // Optimistic: apply the new ranks locally, take them back on failure.
     const rank = new Map(order.map((id, i) => [id, i]));
+    const seq = ++moveSeq.current;
     setStatuses((prev) => prev.map((row) => (rank.has(row.id) ? { ...row, sortOrder: rank.get(row.id)! } : row)));
     try {
       await change(() => runAction({
@@ -265,6 +268,11 @@ export default function TicketStatusesTab() {
         onUnauthorized: UNAUTHORIZED,
       }));
     } catch (err) {
+      // The read can fail too: back to the order it had, unless another move started from this one.
+      if (seq === moveSeq.current) {
+        const was = new Map(statuses.map((row) => [row.id, row.sortOrder]));
+        setStatuses((prev) => prev.map((row) => ({ ...row, sortOrder: was.get(row.id) ?? row.sortOrder })));
+      }
       handleActionError(err, t('ticketStatusesTab.reorderFailedRetry'));
     }
   }, [statuses, change]);
@@ -371,23 +379,12 @@ export default function TicketStatusesTab() {
       )}
 
       <div className="mt-6 space-y-6">
-        {everRead && error && (
-          <ReadFailed variant="warning" message={t('common:stateParts.error.refreshFailed')} onRetry={load} testId="ticket-statuses-error" retryTestId="ticket-statuses-retry" />
+        {error > 0 && (
+          <ReadFailed variant="warning" message={<span key={error}>{everRead ? t('common:stateParts.error.refreshFailed') : t('ticketStatusesTab.statusesFailedToLoad')}</span>} onRetry={load} testId="ticket-statuses-error" retryTestId="ticket-statuses-retry" />
         )}
-        {!everRead && !error ? (
+        {!everRead ? error === 0 && (
           <p className="text-center text-sm text-muted-foreground" data-testid="ticket-statuses-loading">
             {t('ticketStatusesTab.loading')}</p>
-        ) : !everRead ? (
-          <p role="alert" className="text-center text-sm text-muted-foreground" data-testid="ticket-statuses-error">
-            {t('ticketStatusesTab.statusesFailedToLoad')}{' '}
-            <button
-              type="button"
-              onClick={() => void load()}
-              className="underline hover:text-foreground"
-              data-testid="ticket-statuses-retry"
-            >
-              {t('ticketStatusesTab.retry')}</button>
-          </p>
         ) : statuses.length === 0 ? (
           <p className="text-center text-sm text-muted-foreground" data-testid="ticket-statuses-empty">
             {t('ticketStatusesTab.noStatusesFound')}</p>

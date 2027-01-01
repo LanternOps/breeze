@@ -9,6 +9,7 @@ import { loginPathWithNext } from '../../lib/authScope';
 import { invalidateTicketConfig } from '../../lib/ticketConfigApi';
 import BusinessHoursCard from './BusinessHoursCard';
 import { parseSlaMinutes } from './slaMinutes';
+import ReadFailed from '../shared/ReadFailed';
 import { useListFocus } from '../shared/list/useListFocus';
 import { priorityConfig, type TicketPriority } from '../tickets/ticketConfig';
 import { useUnsavedForm } from './unsavedForms';
@@ -88,7 +89,8 @@ export default function TicketPrioritiesTab() {
   const [draft, setDraft] = useState<DraftState>(buildDraft(EMPTY_PRIORITIES));
   // False until the first answer: a form that is on screen is not taken away.
   const [everRead, setEverRead] = useState(false);
-  const [error, setError] = useState(false);
+  // Counts the reads that failed since the last good one: each is said anew.
+  const [error, setError] = useState(0);
   const [saving, setSaving] = useState(false);
   // Set by a refused Save; each field then clears its own reason as it is corrected.
   const [showInvalid, setShowInvalid] = useState(false);
@@ -112,11 +114,12 @@ export default function TicketPrioritiesTab() {
         setPriorities(loaded);
         setDraft(loadedDraft);
         setEverRead(true);
+        setError(0);
       } else {
-        setError(true);
+        setError((was) => was + 1);
       }
     } catch {
-      setError(true);
+      setError((was) => was + 1);
     }
     reading.current = false;
   }, []);
@@ -176,20 +179,12 @@ export default function TicketPrioritiesTab() {
           {t('ticketPrioritiesTab.renameTicketPrioritiesAndSetTheDefaultResponseAndResolut')}</p>
 
       <div className="mt-6">
-        {!everRead && !error ? (
+        {error > 0 && (
+          <ReadFailed variant="warning" message={<span key={error}>{t('ticketPrioritiesTab.prioritySettingsFailedToLoad')}</span>} onRetry={load} testId="ticket-priorities-error" retryTestId="ticket-priorities-retry" />
+        )}
+        {!everRead ? error === 0 && (
           <p className="text-center text-sm text-muted-foreground" data-testid="ticket-priorities-loading">
             {t('ticketPrioritiesTab.loading')}</p>
-        ) : !everRead ? (
-          <p role="alert" className="text-center text-sm text-muted-foreground" data-testid="ticket-priorities-error">
-            {t('ticketPrioritiesTab.prioritySettingsFailedToLoad')}{' '}
-            <button
-              type="button"
-              onClick={() => void load()}
-              className="underline hover:text-foreground"
-              data-testid="ticket-priorities-retry"
-            >
-              {t('ticketPrioritiesTab.retry')}</button>
-          </p>
         ) : (
           <PermissionFieldset allowed={mayChange}>
             <table className="w-full text-sm">
