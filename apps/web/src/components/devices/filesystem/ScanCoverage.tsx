@@ -31,7 +31,7 @@ export function NextScanLine({ id, next, volume }: { id: string; next: NextScan;
     <p id={id} data-testid="filesystem-next-scan" className="mt-2 max-w-prose text-sm text-muted-foreground">
       {next.mode === 'incremental'
         ? t('deviceFilesystemTab.coverage.nextFolders', { count: next.directories ?? 0, volume })
-        : t(next.resumes ? 'deviceFilesystemTab.coverage.nextResumes' : 'deviceFilesystemTab.coverage.nextWhole', { volume })}
+        : t(/* i18n-dynamic */ next.resumes ? 'deviceFilesystemTab.coverage.nextResumes' : 'deviceFilesystemTab.coverage.nextWhole', { volume })}
     </p>
   );
 }
@@ -52,6 +52,8 @@ export function PictureLine({ snapshot, volume, lastFullScanAt }: {
   const { t } = useTranslation('devices');
   const values = { when: formatTimeAgo(snapshot.capturedAt), volume };
   const folders = snapshot.scanMode === 'incremental';
+  // The agent sets `partial` when it stopped early, not when a folder refused it.
+  const incomplete = snapshot.partial || (snapshot.summary?.permissionDeniedCount ?? 0) > 0 || (snapshot.errors?.length ?? 0) > 0;
   return (
     <p
       data-testid="filesystem-picture"
@@ -59,9 +61,9 @@ export function PictureLine({ snapshot, volume, lastFullScanAt }: {
     >
       {folders
         ? t('deviceFilesystemTab.coverage.pictureFolders', values)
-        : snapshot.partial
+        : incomplete
           ? t('deviceFilesystemTab.coverage.pictureIncomplete', values)
-          : t(snapshot.scanMode === 'baseline' ? 'deviceFilesystemTab.coverage.pictureWhole' : 'deviceFilesystemTab.coverage.pictureUnknown', values)}
+          : t(/* i18n-dynamic */ snapshot.scanMode === 'baseline' ? 'deviceFilesystemTab.coverage.pictureWhole' : 'deviceFilesystemTab.coverage.pictureUnknown', values)}
       {folders && lastFullScanAt && <> {t('deviceFilesystemTab.coverage.lastFull', { when: formatTimeAgo(lastFullScanAt) })}</>}
     </p>
   );

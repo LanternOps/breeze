@@ -56,7 +56,7 @@ type RunProjection = RunOutcome & {
   status: "running" | "executed" | "failed";
   error: string | null;
   /** What became of a run that was cancelled. */
-  cancellation?: "before_start" | "waiting" | "answered" | "unreadable" | "no_answer" | null;
+  cancellation?: "before_start" | "waiting" | "answered" | "unreadable" | "failed" | "no_answer" | null;
   /** What the device reported after the cancel. */
   lateResult?: RunOutcome | null;
 };
@@ -90,6 +90,7 @@ export default function SystemCleanupPanel({ deviceId }: { deviceId: string }) {
   const [elapsedMs, setElapsedMs] = useState(0);
   const [cancelling, setCancelling] = useState(false);
   const runningRef = useRef<HTMLParagraphElement>(null);
+  const resultRef = useRef<HTMLDivElement>(null);
 
   const runnable = useMemo<RunnableAction[]>(
     () => (catalog?.actions ?? []).flatMap((action): RunnableAction[] =>
@@ -281,7 +282,15 @@ export default function SystemCleanupPanel({ deviceId }: { deviceId: string }) {
         const response = await fetchWithAuth(
           `/devices/${deviceId}/filesystem/system-cleanup/run/${queued.data.cleanupRunId}`,
           { signal: controller.signal },
-        );
+        ).catch((err: unknown) => {
+          if (controller.signal.aborted) throw err;
+          return null;
+        });
+        // One lost answer says nothing about the run, which goes on: ask again.
+        if (!response || response.status >= 500) {
+          await sleep(POLL_INTERVAL_MS, controller.signal);
+          continue;
+        }
         const body = await response.json();
         if (response.status === 409) {
           setMinAgentVersion(body?.minAgentVersion ?? "");
@@ -315,7 +324,7 @@ export default function SystemCleanupPanel({ deviceId }: { deviceId: string }) {
     try {
       await runAction({
         request: () => fetchWithAuth(`/devices/${deviceId}/filesystem/system-cleanup/run/${run.cleanupRunId}/cancel`, { method: "POST" }),
-        errorFallback: t("systemCleanupPanel.cancel.failed"),
+        errorFallback: t("systemCleanupPanel.cancel.requestFailed"),
         // The run was over before: the poll shows how it ended.
         suppressErrorToast: (status) => status === 409,
       });
@@ -328,6 +337,11 @@ export default function SystemCleanupPanel({ deviceId }: { deviceId: string }) {
   useEffect(() => {
     if (cancelling) runningRef.current?.focus();
   }, [cancelling]);
+  // And so is the line that took it, once the cancel is over.
+  const cancelIsOver = cancelling && run !== null && isOver(run);
+  useEffect(() => {
+    if (cancelIsOver && (document.activeElement === document.body || !document.activeElement)) resultRef.current?.focus();
+  }, [cancelIsOver]);
 
   const outcome: RunOutcome | null = run?.cancellation ? run.lateResult ?? null : run;
 
@@ -484,7 +498,7 @@ export default function SystemCleanupPanel({ deviceId }: { deviceId: string }) {
       )}
 
       {run && isOver(run) && (
-        <div data-testid="system-cleanup-result" className="mt-3 rounded-md border border-slate-200 p-3 text-xs dark:border-slate-700">
+        <div ref={resultRef} tabIndex={-1} data-testid="system-cleanup-result" className="mt-3 rounded-md outline-none focus-visible:ring-2 focus-visible:ring-ring border border-slate-200 p-3 text-xs dark:border-slate-700">
           {run.cancellation && (
             <p role="status" className="font-medium">{t(/* i18n-dynamic */ `systemCleanupPanel.cancel.${run.cancellation}`)}</p>
           )}

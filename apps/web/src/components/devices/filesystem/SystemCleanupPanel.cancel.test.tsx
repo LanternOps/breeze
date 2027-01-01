@@ -82,6 +82,7 @@ describe('SystemCleanupPanel — cancel', () => {
     };
     await poll();
     const result = screen.getByTestId('system-cleanup-result');
+    await waitFor(() => expect(result).toHaveFocus());
     expect(result).toHaveTextContent('Cancelled. The device had started already and reported what it still did:');
     expect(result).toHaveTextContent('Freed 1 KB');
     expect(result).toHaveTextContent('Component store cleanup: completed');
@@ -93,6 +94,7 @@ describe('SystemCleanupPanel — cancel', () => {
   it.each([
     ['before_start', 'Cancelled before the device started. Nothing was cleaned up.'],
     ['no_answer', 'Cancelled, but the device did not report what it still did.'],
+    ['failed', 'Cancelled. The device reported an error, so what it still did is not known.'],
     ['unreadable', 'Cancelled. The device answered, but its answer could not be read.'],
   ])('says how it ended: %s', async (cancellation, text) => {
     fireEvent.click(await start());
@@ -111,6 +113,23 @@ describe('SystemCleanupPanel — cancel', () => {
     await poll();
     expect(showToast).not.toHaveBeenCalledWith(expect.objectContaining({ type: 'error' }));
     expect(screen.getByTestId('system-cleanup-result')).toHaveTextContent('Freed 2 KB');
+  });
+
+  it.each([
+    ['a lost one', () => Promise.reject(new TypeError('Failed to fetch'))],
+    ['a gateway error', async () => json({}, 502)],
+  ])('goes on asking after %s', async (_name, broken) => {
+    fireEvent.click(await start());
+    run = { ...RUNNING, status: 'failed', error: 'cancelled_by_operator', cancellation: 'waiting' };
+    const answers = fetchMock.getMockImplementation()!;
+    fetchMock.mockImplementation(async (input, init) => (String(input).endsWith('/run/run-1') ? broken() : answers(input, init)));
+    await poll();
+    expect(screen.getByTestId('system-cleanup-running')).toHaveTextContent('Being cancelled');
+    expect(screen.queryByTestId('system-cleanup-error')).toBeNull();
+    fetchMock.mockImplementation(answers);
+    run = { ...run, cancellation: 'no_answer' };
+    await poll();
+    expect(screen.getByTestId('system-cleanup-result')).toBeInTheDocument();
   });
 
   it('a cancel without an answer can be tried again while the run goes on', async () => {

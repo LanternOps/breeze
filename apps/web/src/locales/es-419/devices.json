@@ -1388,11 +1388,12 @@
     "cancel": {
       "action": "Cancelar la limpieza",
       "waiting": "Cancelando. Un paso que el dispositivo ya inició puede terminar; este aviso permanece hasta que el dispositivo responda.",
-      "failed": "No se confirmó la solicitud de cancelación. Si llegó, este panel lo mostrará en breve.",
       "before_start": "Se canceló antes de que el dispositivo comenzara. No se limpió nada.",
       "answered": "Cancelado. El dispositivo ya había comenzado e informó lo que aún hizo:",
       "unreadable": "Cancelado. El dispositivo respondió, pero no se pudo leer su respuesta.",
-      "no_answer": "Cancelado, pero el dispositivo no informó lo que aún hizo."
+      "no_answer": "Cancelado, pero el dispositivo no informó lo que aún hizo.",
+      "requestFailed": "No se confirmó la solicitud de cancelación. Si llegó, este panel lo mostrará en breve.",
+      "failed": "Cancelado. El dispositivo informó un error, así que no se sabe lo que aún hizo."
     }
   },
   "deviceFilesystemTab": {
@@ -1521,7 +1522,7 @@
     "storageHistoryLink": "Historial de almacenamiento",
     "confirmMessage_one": "¿Eliminar {{count}} elemento que suma {{size}} de {{volume}}? Esto omite la papelera y no se puede deshacer.",
     "confirmMessage_other": "¿Eliminar {{count}} elementos que suman {{size}} de {{volume}}? Esto omite la papelera y no se puede deshacer.",
-    "needsPermission": "Necesitas permiso para ejecutar comandos en dispositivos para escanear o limpiar este disco. Abajo se muestra el último escaneo.",
+    "needsPermission": "Necesitas permiso para ejecutar comandos en dispositivos para escanear o limpiar este disco.",
     "noSnapshotYet": "Aún no hay una instantánea de este volumen.",
     "coverage": {
       "fullScan": "Escaneo completo",

@@ -246,8 +246,10 @@ describe('resolveSystemCleanupRunStatus', () => {
         status: 'failed', actions: [], freedBytes: 0, cancellation: 'answered',
         lateResult: { actions: LATE.actions, volumes: LATE.volumes, freedBytes: 7 },
       });
-      const unreadable = await cancelled({ status: 'failed' }, { executedActions: { lateResult: { receivedAt: LATE.receivedAt, unreadable: true } } });
+      const unreadable = await cancelled({ status: 'failed' }, { executedActions: { lateResult: { receivedAt: LATE.receivedAt, commandStatus: 'completed', unreadable: true } } });
       expect(unreadable).toMatchObject({ cancellation: 'unreadable', lateResult: null });
+      const failed = await cancelled({ status: 'failed' }, { executedActions: { lateResult: { receivedAt: LATE.receivedAt, commandStatus: 'failed', unreadable: true } } });
+      expect(failed).toMatchObject({ cancellation: 'failed', lateResult: null });
     });
 
     it('says nothing for a run that was not cancelled', async () => {

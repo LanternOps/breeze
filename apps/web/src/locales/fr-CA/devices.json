@@ -1388,11 +1388,12 @@
     "cancel": {
       "action": "Annuler le nettoyage",
       "waiting": "Annulation en cours. Une étape déjà commencée par l'appareil peut encore se terminer ; ce message reste affiché jusqu'à la réponse de l'appareil.",
-      "failed": "La demande d'annulation n'a pas été confirmée. Si elle est arrivée, ce panneau l'indiquera sous peu.",
       "before_start": "Annulé avant que l'appareil ne commence. Rien n'a été nettoyé.",
       "answered": "Annulé. L'appareil avait déjà commencé et a indiqué ce qu'il a encore fait :",
       "unreadable": "Annulé. L'appareil a répondu, mais sa réponse n'a pas pu être lue.",
-      "no_answer": "Annulé, mais l'appareil n'a pas indiqué ce qu'il a encore fait."
+      "no_answer": "Annulé, mais l'appareil n'a pas indiqué ce qu'il a encore fait.",
+      "requestFailed": "La demande d'annulation n'a pas été confirmée. Si elle est arrivée, ce panneau l'indiquera sous peu.",
+      "failed": "Annulé. L'appareil a signalé une erreur ; on ne sait donc pas ce qu'il a encore fait."
     }
   },
   "deviceFilesystemTab": {
@@ -1521,7 +1522,7 @@
     "storageHistoryLink": "Historique de stockage",
     "confirmMessage_one": "Supprimer {{count}} élément totalisant {{size}} depuis {{volume}} ? Cette action contourne la corbeille et est irréversible.",
     "confirmMessage_other": "Supprimer {{count}} éléments totalisant {{size}} depuis {{volume}} ? Cette action contourne la corbeille et est irréversible.",
-    "needsPermission": "Vous devez être autorisé à exécuter des commandes sur les appareils pour analyser ou nettoyer ce disque. Le dernier scan figure ci-dessous.",
+    "needsPermission": "Vous devez être autorisé à exécuter des commandes sur les appareils pour analyser ou nettoyer ce disque.",
     "noSnapshotYet": "Aucun instantané pour ce volume.",
     "coverage": {
       "fullScan": "Scan complet",

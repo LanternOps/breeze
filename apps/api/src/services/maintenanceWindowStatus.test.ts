@@ -21,9 +21,9 @@ describe('the status of a standalone window as it is read', () => {
 
   it('a window past its end is completed, one that is open or ahead keeps its status', async () => {
     const read = await withStatusNow([
-      { id: 'over', status: 'scheduled', endTime: PAST },
-      { id: 'open', status: 'scheduled', endTime: LATER },
-      { id: 'ends-now', status: 'scheduled', endTime: NOW },
+      { id: 'over', recurrence: 'once', status: 'scheduled', endTime: PAST },
+      { id: 'open', recurrence: 'once', status: 'scheduled', endTime: LATER },
+      { id: 'ends-now', recurrence: 'once', status: 'scheduled', endTime: NOW },
     ], NOW);
     expect(read.map((w) => [w.id, w.status])).toEqual([
       ['over', 'completed'], ['open', 'scheduled'], ['ends-now', 'scheduled'],
@@ -31,21 +31,27 @@ describe('the status of a standalone window as it is read', () => {
   });
 
   it('a cancelled window stays cancelled', async () => {
-    expect((await withStatusNow([{ id: 'w', status: 'cancelled', endTime: PAST }], NOW))[0]!.status).toBe('cancelled');
+    expect((await withStatusNow([{ id: 'w', recurrence: 'once', status: 'cancelled', endTime: PAST }], NOW))[0]!.status).toBe('cancelled');
     expect(h.where).not.toHaveBeenCalled();
   });
 
   it('a recurring window has not ended while one of its occurrences is still to come', async () => {
     h.ahead = [{ windowId: 'weekly' }];
     const read = await withStatusNow([
-      { id: 'weekly', status: 'scheduled', endTime: PAST },
-      { id: 'once', status: 'scheduled', endTime: PAST },
+      { id: 'weekly', recurrence: 'weekly', status: 'scheduled', endTime: PAST },
+      { id: 'once', recurrence: 'once', status: 'scheduled', endTime: PAST },
     ], NOW);
     expect(read.map((w) => w.status)).toEqual(['scheduled', 'completed']);
   });
 
+  it('a one-time window ends at its own end, also when its occurrence was made for a longer time', async () => {
+    h.ahead = [{ windowId: 'shortened' }];
+    const read = await withStatusNow([{ id: 'shortened', recurrence: 'once', status: 'scheduled', endTime: PAST }], NOW);
+    expect(read[0]!.status).toBe('completed');
+  });
+
   it('asks for occurrences only when a window is past its own end', async () => {
-    await withStatusNow([{ id: 'open', status: 'scheduled', endTime: LATER }], NOW);
+    await withStatusNow([{ id: 'open', recurrence: 'once', status: 'scheduled', endTime: LATER }], NOW);
     expect(h.where).not.toHaveBeenCalled();
   });
 

@@ -1388,11 +1388,12 @@
     "cancel": {
       "action": "Cancel cleanup",
       "waiting": "Being cancelled. A step the device has started can still finish; this stays here until the device answers.",
-      "failed": "The cancel request was not confirmed. If it arrived, this panel shows it shortly.",
       "before_start": "Cancelled before the device started. Nothing was cleaned up.",
       "answered": "Cancelled. The device had started already and reported what it still did:",
       "unreadable": "Cancelled. The device answered, but its answer could not be read.",
-      "no_answer": "Cancelled, but the device did not report what it still did."
+      "no_answer": "Cancelled, but the device did not report what it still did.",
+      "requestFailed": "The cancel request was not confirmed. If it arrived, this panel shows it shortly.",
+      "failed": "Cancelled. The device reported an error, so what it still did is not known."
     }
   },
   "deviceFilesystemTab": {
@@ -1521,7 +1522,7 @@
     "storageHistoryLink": "Storage history",
     "confirmMessage_one": "Delete {{count}} item totalling {{size}} from {{volume}}? This bypasses the recycle bin and cannot be undone.",
     "confirmMessage_other": "Delete {{count}} items totalling {{size}} from {{volume}}? This bypasses the recycle bin and cannot be undone.",
-    "needsPermission": "You need permission to run commands on devices to scan or clean up this disk. The last scan is shown below.",
+    "needsPermission": "You need permission to run commands on devices to scan or clean up this disk.",
     "noSnapshotYet": "No snapshot for this volume yet.",
     "coverage": {
       "fullScan": "Full scan",

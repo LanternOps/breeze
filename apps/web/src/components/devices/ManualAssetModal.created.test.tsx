@@ -144,6 +144,7 @@ describe('ManualAssetModal — no answer', () => {
   it.each([
     ['the request got no answer', () => Promise.reject(new TypeError('Failed to fetch'))],
     ['a gateway gave up waiting', () => Promise.resolve(json({}, 504))],
+    ['a proxy timed out', () => Promise.resolve(json({}, 524))],
   ])('%s: it is open whether the asset was made', async (_name, reply) => {
     answer = reply;
     create();
@@ -154,6 +155,19 @@ describe('ManualAssetModal — no answer', () => {
     expect(props.onClose).not.toHaveBeenCalled();
     expect(showToast).not.toHaveBeenCalledWith(expect.objectContaining({ message: 'Failed to create the manual asset.' }));
     expect(screen.getByTestId('manual-asset-name')).toHaveValue('Spare phone');
+    // It speaks of what was sent, also while the next one is typed.
+    fireEvent.change(screen.getByTestId('manual-asset-name'), { target: { value: 'Other' } });
+    expect(screen.getByTestId('manual-asset-unknown')).toHaveTextContent('Spare phone');
+  });
+
+  it('says it as a message when the window was closed meanwhile, and never that it failed', async () => {
+    let lose!: (reason: unknown) => void;
+    answer = () => new Promise((_resolve, reject) => { lose = reject; });
+    const { rerender } = create();
+    rerender(<ManualAssetModal {...props} isOpen={false} />);
+    await act(async () => lose(new TypeError('Failed to fetch')));
+    expect(showToast).toHaveBeenCalledTimes(1);
+    expect(showToast).toHaveBeenCalledWith({ type: 'warning', message: expect.stringMatching(/Spare phone may have been created/) });
   });
 
   it('a refusal says that nothing was made', async () => {
@@ -182,8 +196,9 @@ describe('ManualAssetModal — tags follow the rule of the device page', () => {
   it.each([
     ['left alone', null, ['VIP', 'Floor 1, left']],
     ['with one added', 'VIP, New', ['VIP', 'new']],
+    ['with a comma in it and one added', 'VIP, Floor 1, left, New', ['VIP', 'Floor 1, left', 'new']],
   ])('does not rewrite a tag that the asset has: %s', async (_name, typed, expected) => {
-    const existing = { ...made, tags: typed === null ? ['VIP', 'Floor 1, left'] : ['VIP'] } as unknown as ManualAssetModalProps['existing'];
+    const existing = { ...made, tags: typed === 'VIP, New' ? ['VIP'] : ['VIP', 'Floor 1, left'] } as unknown as ManualAssetModalProps['existing'];
     render(<ManualAssetModal {...props} existing={existing} />);
     if (typed !== null) fireEvent.change(screen.getByTestId('manual-asset-tags'), { target: { value: typed } });
     fireEvent.click(screen.getByTestId('manual-asset-submit'));

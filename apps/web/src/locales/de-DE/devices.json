@@ -1388,11 +1388,12 @@
     "cancel": {
       "action": "Bereinigung abbrechen",
       "waiting": "Wird abgebrochen. Ein Schritt, den das Gerät begonnen hat, kann noch zu Ende laufen; diese Meldung bleibt, bis das Gerät antwortet.",
-      "failed": "Der Abbruch wurde nicht bestätigt. Falls die Anfrage angekommen ist, zeigt dieser Bereich es gleich.",
       "before_start": "Abgebrochen, bevor das Gerät begann. Es wurde nichts bereinigt.",
       "answered": "Abgebrochen. Das Gerät hatte schon begonnen und meldete, was es noch getan hat:",
       "unreadable": "Abgebrochen. Das Gerät hat geantwortet, aber die Antwort war nicht lesbar.",
-      "no_answer": "Abgebrochen, aber das Gerät hat nicht gemeldet, was es noch getan hat."
+      "no_answer": "Abgebrochen, aber das Gerät hat nicht gemeldet, was es noch getan hat.",
+      "requestFailed": "Der Abbruch wurde nicht bestätigt. Falls die Anfrage angekommen ist, zeigt dieser Bereich es gleich.",
+      "failed": "Abgebrochen. Das Gerät hat einen Fehler gemeldet; was es noch getan hat, ist nicht bekannt."
     }
   },
   "deviceFilesystemTab": {
@@ -1521,7 +1522,7 @@
     "storageHistoryLink": "Speicherverlauf",
     "confirmMessage_one": "{{count}} Element mit insgesamt {{size}} aus {{volume}} löschen? Dies umgeht den Papierkorb und kann nicht rückgängig gemacht werden.",
     "confirmMessage_other": "{{count}} Elemente mit insgesamt {{size}} aus {{volume}} löschen? Dies umgeht den Papierkorb und kann nicht rückgängig gemacht werden.",
-    "needsPermission": "Um diesen Datenträger zu scannen oder zu bereinigen, benötigen Sie die Berechtigung, Befehle auf Geräten auszuführen. Der letzte Scan steht unten.",
+    "needsPermission": "Um diesen Datenträger zu scannen oder zu bereinigen, benötigen Sie die Berechtigung, Befehle auf Geräten auszuführen.",
     "noSnapshotYet": "Noch kein Snapshot für diesen Datenträger.",
     "coverage": {
       "fullScan": "Vollständiger Scan",

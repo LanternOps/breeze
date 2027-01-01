@@ -1388,11 +1388,12 @@
     "cancel": {
       "action": "Annulla la pulizia",
       "waiting": "Annullamento in corso. Un passaggio già avviato dal dispositivo può ancora terminare; questo messaggio resta finché il dispositivo non risponde.",
-      "failed": "La richiesta di annullamento non è stata confermata. Se è arrivata, questo pannello lo mostra a breve.",
       "before_start": "Annullato prima che il dispositivo iniziasse. Non è stato pulito nulla.",
       "answered": "Annullato. Il dispositivo aveva già iniziato e ha riferito ciò che ha ancora fatto:",
       "unreadable": "Annullato. Il dispositivo ha risposto, ma la risposta non è leggibile.",
-      "no_answer": "Annullato, ma il dispositivo non ha riferito ciò che ha ancora fatto."
+      "no_answer": "Annullato, ma il dispositivo non ha riferito ciò che ha ancora fatto.",
+      "requestFailed": "La richiesta di annullamento non è stata confermata. Se è arrivata, questo pannello lo mostra a breve.",
+      "failed": "Annullato. Il dispositivo ha segnalato un errore, quindi non si sa che cosa ha ancora fatto."
     }
   },
   "deviceFilesystemTab": {
@@ -1521,7 +1522,7 @@
     "storageHistoryLink": "Cronologia dello spazio su disco",
     "confirmMessage_one": "Eliminare {{count}} elemento per un totale di {{size}} da {{volume}}? L’operazione ignora il cestino ed è irreversibile.",
     "confirmMessage_other": "Eliminare {{count}} elementi per un totale di {{size}} da {{volume}}? L’operazione ignora il cestino ed è irreversibile.",
-    "needsPermission": "Per analizzare o pulire questo disco serve il permesso di eseguire comandi sui dispositivi. L'ultima scansione è riportata sotto.",
+    "needsPermission": "Per analizzare o pulire questo disco serve il permesso di eseguire comandi sui dispositivi.",
     "noSnapshotYet": "Nessuna istantanea per questo volume.",
     "coverage": {
       "fullScan": "Scansione completa",

@@ -92,7 +92,9 @@ describe('before the start', () => {
 
   it('offers neither to a person who may not scan', async () => {
     perms.execute = false;
+    snapshot = null;
     await open();
+    expect(screen.getByTestId('filesystem-needs-permission')).not.toHaveTextContent(/below/);
     expect(screen.queryByTestId('filesystem-next-scan')).toBeNull();
     expect(screen.queryByRole('button', { name: 'Full scan' })).toBeNull();
   });
@@ -124,6 +126,9 @@ describe('after it', () => {
   it.each([
     [{ scanMode: 'baseline', partial: false }, 'Scanned 3 hours ago: the whole of C:\\.'],
     [{ scanMode: 'baseline', partial: true }, 'Scanned 3 hours ago: C:\\, but not everything could be read.'],
+    // Folders that refused the agent do not make a scan `partial`.
+    [{ scanMode: 'baseline', partial: false, summary: { permissionDeniedCount: 2 } }, 'Scanned 3 hours ago: C:\\, but not everything could be read.'],
+    [{ scanMode: 'baseline', partial: false, errors: [{ path: 'C:\\x', error: 'denied' }] }, 'Scanned 3 hours ago: C:\\, but not everything could be read.'],
     [{ scanMode: null, partial: false }, 'Scanned 3 hours ago: C:\\.'],
   ])('says how old the picture is and of what: %o', async (of, text) => {
     snapshot = of;

@@ -4,7 +4,7 @@ import '../../lib/i18n';
 import { Dialog } from '../shared/Dialog';
 import { showToast } from '../shared/Toast';
 import { fetchWithAuth, handleSessionExpired } from '../../stores/auth';
-import { runAction, ActionError } from '../../lib/runAction';
+import { runAction, ActionError, mayHaveHappened } from '../../lib/runAction';
 import { asList } from '@/lib/asList';
 import { DEVICE_ROLES, getDeviceRoleLabel, getDeviceRoleIcon, type DeviceRole } from '@/lib/deviceRoles';
 import type { Device } from './deviceTypes';
@@ -90,9 +90,6 @@ const emptyForm = (orgId: string): FormState => ({
 
 type SavedAsset = Device & { warnings?: DuplicateSerial[] };
 
-/** The request was lost, or a gateway gave up on it: the server may have done it all the same. */
-const gotNoAnswer = (status: number) => status === 0 || status === 502 || status === 504;
-
 /**
  * Add/edit modal for a manual (hand-entered, non-networked) inventory asset
  * (#4622 W04). Every mutation goes through `runAction` — the API gates every
@@ -125,7 +122,8 @@ export default function ManualAssetModal({
   const [submitting, setSubmitting] = useState(false);
   const [created, setCreated] = useState<{ asset: Device; duplicate: DuplicateSerial } | null>(null);
   /** No answer to "Create" came: the asset may exist or not. */
-  const [outcomeUnknown, setOutcomeUnknown] = useState(false);
+  /** The name of an asset that was sent and may or may not have been made. */
+  const [outcomeUnknown, setOutcomeUnknown] = useState<string | null>(null);
   /** Counts the openings, so that a late answer does not touch the next one. */
   const opening = useRef(0);
   const nameRef = useRef<HTMLInputElement>(null);
@@ -141,7 +139,7 @@ export default function ManualAssetModal({
     opening.current += 1;
     setOpened(null);
     setCreated(null);
-    setOutcomeUnknown(false);
+    setOutcomeUnknown(null);
     setSubmitting(false);
   }, [isOpen, given, organizationId]);
 
@@ -240,10 +238,11 @@ export default function ManualAssetModal({
     const session = opening.current;
     const current = () => opening.current === session;
     setSubmitting(true);
-    setOutcomeUnknown(false);
+    setOutcomeUnknown(null);
+    const name = form.name.trim();
     const body: Record<string, unknown> = {
       siteId: form.siteId,
-      name: form.name.trim(),
+      name,
       assetType: form.assetType,
       manufacturer: form.manufacturer.trim() || null,
       model: form.model.trim() || null,
@@ -274,15 +273,15 @@ export default function ManualAssetModal({
         onUnauthorized: handleSessionExpired,
         successMessage: isEdit ? t('manualAssetModal.toasts.updated') : t('manualAssetModal.toasts.created'),
         // Said in the window instead: "failed" would be a claim nobody can make.
-        suppressErrorToast: (status) => !isEdit && current() && gotNoAnswer(status),
+        suppressErrorToast: (status) => !isEdit && mayHaveHappened(new ActionError('', status)),
       });
     } catch (err) {
-      if (!isEdit && err instanceof ActionError && gotNoAnswer(err.status)) {
+      if (!isEdit && mayHaveHappened(err)) {
         // The list behind is read again, so that the person can look whether the asset is there.
         onSaved();
-        if (current()) setOutcomeUnknown(true);
-      }
-      if (!(err instanceof ActionError)) {
+        if (current()) setOutcomeUnknown(name);
+        else showToast({ type: 'warning', message: t('manualAssetModal.created.unknown', { name }) });
+      } else if (!(err instanceof ActionError)) {
         showToast({ type: 'error', message: isEdit ? t('manualAssetModal.errors.updateFailed') : t('manualAssetModal.errors.createFailed') });
       }
       if (current()) setSubmitting(false);
@@ -420,7 +419,7 @@ export default function ManualAssetModal({
 
         {outcomeUnknown && (
           <p data-testid="manual-asset-unknown" role="alert" className="rounded-md border border-warning/30 bg-warning/15 px-3 py-2 text-sm text-warning-ink">
-            {t('manualAssetModal.created.unknown', { name: form.name.trim() })}
+            {t('manualAssetModal.created.unknown', { name: outcomeUnknown })}
           </p>
         )}
 

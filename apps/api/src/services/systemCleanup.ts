@@ -578,10 +578,11 @@ export interface SystemCleanupRunStatus {
 
 /**
  * `before_start`: the device never got the command. `waiting`: it had taken the
- * command and has not answered. `answered` / `unreadable`: it did.
+ * command and has not answered. `answered` / `unreadable` / `failed`: it did, in
+ * the last case only that the command failed.
  * `no_answer`: the deadline of the run is over without an answer.
  */
-export type SystemCleanupCancellation = 'before_start' | 'waiting' | 'answered' | 'unreadable' | 'no_answer';
+export type SystemCleanupCancellation = 'before_start' | 'waiting' | 'answered' | 'unreadable' | 'failed' | 'no_answer';
 
 const CANCELLED_BY_OPERATOR = 'cancelled_by_operator';
 
@@ -679,7 +680,7 @@ export async function resolveSystemCleanupRunStatus(args: {
   }
 
   const executed = (run.executedActions ?? {}) as { actions?: unknown[]; volumes?: unknown[]; lateResult?: unknown };
-  const late = (executed.lateResult ?? null) as { actions?: unknown; volumes?: unknown; freedBytes?: unknown } | null;
+  const late = (executed.lateResult ?? null) as { actions?: unknown; volumes?: unknown; freedBytes?: unknown; commandStatus?: unknown } | null;
   const lateResult = Array.isArray(late?.actions)
     ? {
         freedBytes: typeof late.freedBytes === 'number' ? late.freedBytes : 0,
@@ -689,7 +690,8 @@ export async function resolveSystemCleanupRunStatus(args: {
     : null;
   let cancellation: SystemCleanupCancellation | null = null;
   if (status === 'failed' && error === CANCELLED_BY_OPERATOR) {
-    if (late) cancellation = lateResult ? 'answered' : 'unreadable';
+    if (lateResult) cancellation = 'answered';
+    else if (late) cancellation = late.commandStatus === 'completed' ? 'unreadable' : 'failed';
     else if (!run.commandId || commandStatus === 'cancelled') cancellation = 'before_start';
     else cancellation = Number.isFinite(deadlineAt) && Date.now() <= deadlineAt ? 'waiting' : 'no_answer';
   }

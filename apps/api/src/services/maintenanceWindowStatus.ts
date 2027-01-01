@@ -27,19 +27,21 @@ export function occurrenceStatusNow(
 /**
  * The same windows with the status they have now. A window's own end is the end
  * of its first occurrence, so a recurring one has ended only when none of its
- * occurrences is open or still to come.
+ * occurrences is open or still to come. A one-time window ends at its own end:
+ * changing its times does not change the occurrence that was made for it.
  */
-export async function withStatusNow<T extends { id: string; status: MaintenanceStatus; endTime: Date }>(
+export async function withStatusNow<T extends { id: string; status: MaintenanceStatus; endTime: Date; recurrence: (typeof maintenanceWindows.$inferSelect)['recurrence'] }>(
   windows: T[],
   now = new Date(),
 ): Promise<T[]> {
   const past = windows.filter((window) => occurrenceStatusNow(window, now) !== window.status);
   if (past.length === 0) return windows;
-  const rows = await db
+  const recurring = past.filter((window) => window.recurrence !== 'once');
+  const rows = recurring.length === 0 ? [] : await db
     .select({ windowId: maintenanceOccurrences.windowId })
     .from(maintenanceOccurrences)
     .where(and(
-      inArray(maintenanceOccurrences.windowId, past.map((window) => window.id)),
+      inArray(maintenanceOccurrences.windowId, recurring.map((window) => window.id)),
       inArray(maintenanceOccurrences.status, ENDED_BY_TIME),
       gte(maintenanceOccurrences.endTime, now),
     ));

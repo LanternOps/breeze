@@ -1388,11 +1388,12 @@
     "cancel": {
       "action": "Cancelar a limpeza",
       "waiting": "Cancelando. Uma etapa que o dispositivo já iniciou ainda pode terminar; este aviso fica aqui até o dispositivo responder.",
-      "failed": "O pedido de cancelamento não foi confirmado. Se ele chegou, este painel mostrará em breve.",
       "before_start": "Cancelado antes de o dispositivo começar. Nada foi limpo.",
       "answered": "Cancelado. O dispositivo já tinha começado e informou o que ainda fez:",
       "unreadable": "Cancelado. O dispositivo respondeu, mas a resposta não pôde ser lida.",
-      "no_answer": "Cancelado, mas o dispositivo não informou o que ainda fez."
+      "no_answer": "Cancelado, mas o dispositivo não informou o que ainda fez.",
+      "requestFailed": "O pedido de cancelamento não foi confirmado. Se ele chegou, este painel mostrará em breve.",
+      "failed": "Cancelado. O dispositivo informou um erro, então não se sabe o que ele ainda fez."
     }
   },
   "deviceFilesystemTab": {
@@ -1521,7 +1522,7 @@
     "storageHistoryLink": "Histórico de armazenamento",
     "confirmMessage_one": "Excluir {{count}} item somando {{size}} de {{volume}}? Isso ignora a lixeira e não pode ser desfeito.",
     "confirmMessage_other": "Excluir {{count}} itens somando {{size}} de {{volume}}? Isso ignora a lixeira e não pode ser desfeito.",
-    "needsPermission": "Você precisa de permissão para executar comandos em dispositivos para verificar ou limpar este disco. A última varredura aparece abaixo.",
+    "needsPermission": "Você precisa de permissão para executar comandos em dispositivos para verificar ou limpar este disco.",
     "noSnapshotYet": "Ainda não há snapshot deste volume.",
     "coverage": {
       "fullScan": "Varredura completa",

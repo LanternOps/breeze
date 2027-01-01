@@ -1388,11 +1388,12 @@
     "cancel": {
       "action": "Temizliği iptal et",
       "waiting": "İptal ediliyor. Cihazın başlattığı bir adım yine de tamamlanabilir; cihaz yanıt verene kadar bu ileti burada kalır.",
-      "failed": "İptal isteği onaylanmadı. Ulaştıysa bu panel bunu birazdan gösterir.",
       "before_start": "Cihaz başlamadan iptal edildi. Hiçbir şey temizlenmedi.",
       "answered": "İptal edildi. Cihaz zaten başlamıştı ve yine de yaptıklarını bildirdi:",
       "unreadable": "İptal edildi. Cihaz yanıt verdi ancak yanıtı okunamadı.",
-      "no_answer": "İptal edildi ancak cihaz yine de ne yaptığını bildirmedi."
+      "no_answer": "İptal edildi ancak cihaz yine de ne yaptığını bildirmedi.",
+      "requestFailed": "İptal isteği onaylanmadı. Ulaştıysa bu panel bunu birazdan gösterir.",
+      "failed": "İptal edildi. Cihaz bir hata bildirdi; bu nedenle yine de ne yaptığı bilinmiyor."
     }
   },
   "deviceFilesystemTab": {
@@ -1521,7 +1522,7 @@
     "storageHistoryLink": "Depolama geçmişi",
     "confirmMessage_one": "{{volume}} biriminden toplam {{size}} boyutundaki {{count}} öğe silinsin mi? Bu işlem çöp kutusunu atlar ve geri alınamaz.",
     "confirmMessage_other": "{{volume}} biriminden toplam {{size}} boyutundaki {{count}} öğe silinsin mi? Bu işlem çöp kutusunu atlar ve geri alınamaz.",
-    "needsPermission": "Bu diski taramak veya temizlemek için cihazlarda komut çalıştırma izniniz olmalıdır. Son tarama aşağıda gösterilir.",
+    "needsPermission": "Bu diski taramak veya temizlemek için cihazlarda komut çalıştırma izniniz olmalıdır.",
     "noSnapshotYet": "Bu birim için henüz anlık görüntü yok.",
     "coverage": {
       "fullScan": "Tam Tarama",

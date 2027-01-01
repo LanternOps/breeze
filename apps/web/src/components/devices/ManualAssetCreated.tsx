@@ -60,7 +60,7 @@ export function ManualAssetCreated({ asset, duplicate, onOpen }: {
       <div ref={ref} tabIndex={-1} role="status" data-testid="manual-asset-created" className="space-y-2 rounded-md text-sm outline-none focus-visible:ring-2 focus-visible:ring-ring">
         <p className="font-medium text-foreground">{t('manualAssetModal.created.title', { name: asset.displayName || asset.hostname })}</p>
         <p data-testid="manual-asset-duplicate-warning" className="rounded-md border border-warning/30 bg-warning/15 px-3 py-2 text-warning-ink">
-          {t(twin ? 'manualAssetModal.created.duplicateNamed' : 'manualAssetModal.created.duplicate')}{' '}
+          {t(/* i18n-dynamic */ twin ? 'manualAssetModal.created.duplicateNamed' : 'manualAssetModal.created.duplicate')}{' '}
           {twin && (twin.opens?.kind === 'manual' ? (
             <button
               type="button"
