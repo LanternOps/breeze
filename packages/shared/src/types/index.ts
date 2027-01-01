@@ -432,6 +432,8 @@ export interface RemoteAccessPolicy {
   // Enforced agent-side. Mirrors the API's RemoteAccessSettings.
   clipboardHostToViewer: boolean;
   clipboardViewerToHost: boolean;
+  // Black out the desktop wallpaper while a remote desktop session is live.
+  blankWallpaper: boolean;
   enableProxy: boolean;
   policyName: string | null;
   policyId: string | null;
@@ -965,6 +967,7 @@ export * from './ticketWork';
 export * from './ticketReply';
 export * from './ticketLinkProvenance';
 export * from './contactOrigin';
+export * from './aiAgentRunFilters';
 export * from './aiAgentImpact';
 export * from './aiAgentImpactMeasured';
 export * from './aiAgentImpactHelpdesk';

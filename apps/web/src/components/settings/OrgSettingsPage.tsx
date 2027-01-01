@@ -5,7 +5,6 @@ import { i18n } from '@/lib/i18n';
 import {
   AlertTriangle,
   ArrowLeft,
-  Bell,
   Building2,
   CheckCircle2,
   Contact,
@@ -36,7 +35,7 @@ import OrgDomainsTab from './orgDomains/OrgDomainsTab';
 import OrgTicketSettingsEditor from './OrgTicketSettingsEditor';
 import OrgDefaultsEditor from './OrgDefaultsEditor';
 import type { PinnableVersions, AgentVersionPinsValue } from './AgentVersionPinSelectors';
-import OrgNotificationSettings from './OrgNotificationSettings';
+import NotificationSettingsUnusedNote from './NotificationSettingsUnusedNote';
 import OrgSecuritySettings from './OrgSecuritySettings';
 import { CallerVerificationPolicyForm } from '../callerVerification/CallerVerificationPolicyForm';
 import OrgAiProcessingToggle from './OrgAiProcessingToggle';
@@ -68,7 +67,7 @@ import { useUnsavedGuard } from './partnerSettings/useUnsavedGuard';
 import { usePageItemName } from '../layout/usePageItemName';
 
 type TabKey =
-  | 'general' | 'contacts' | 'domains' | 'branding' | 'portal' | 'notifications' | 'security'
+  | 'general' | 'contacts' | 'domains' | 'branding' | 'portal' | 'security'
   | 'approval-security' | 'ai' | 'event-logs' | 'audit-retention' | 'remote-access' | 'ticketing' | 'contracts' | 'billing' | 'pax8'
   | 'extensions' | 'cloud-tenants';
 
@@ -122,7 +121,6 @@ const TAB_GROUPS: (Omit<SettingsNavGroup, 'items'> & { items: (SettingsNavGroup[
   {
     label: 'orgSettingsPage.nav.communications',
     items: [
-      { key: 'notifications', hash: 'notifications', label: 'orgSettingsPage.nav.notifications', description: 'orgSettingsPage.nav.notificationsDescription', icon: Bell },
       { key: 'ticketing', hash: 'ticketing', label: 'orgSettingsPage.nav.ticketing', description: 'orgSettingsPage.nav.ticketingDescription', icon: Ticket },
     ],
   },
@@ -131,10 +129,16 @@ const TAB_GROUPS: (Omit<SettingsNavGroup, 'items'> & { items: (SettingsNavGroup[
 const ALL_TABS = TAB_GROUPS.flatMap(g => g.items);
 const TAB_BY_KEY = Object.fromEntries(ALL_TABS.map(t => [t.key, t])) as Record<TabKey, (typeof ALL_TABS)[number]>;
 
+const hashKey = () => window.location.hash.replace('#', '').split('/')[0] ?? '';
+
+// The section that held settings nothing used. An old link to it opens the
+// first section, with a line that says where alerts are sent from.
+const RETIRED_NOTIFICATIONS_HASH = 'notifications';
+
 function getTabFromHash(): TabKey | null {
   if (typeof window === 'undefined') return null;
-  const hash = window.location.hash.replace('#', '');
-  const key = hash.split('/')[0] ?? '';
+  const key = hashKey();
+  if (key === RETIRED_NOTIFICATIONS_HASH) return 'general';
   // 'contracts' has no nav entry (see TAB_GROUPS above) so it's absent from
   // TAB_BY_KEY, but an old `#contracts` link must still resolve to the
   // redirect effect rather than silently falling through to the default tab.
@@ -185,19 +189,6 @@ type OrgDetails = {
       };
       agentUpdatePolicy?: string;
       maintenanceWindow?: string;
-    };
-    notifications?: {
-      fromAddress?: string;
-      replyTo?: string;
-      useCustomSmtp?: boolean;
-      smtpHost?: string;
-      smtpPort?: string | number;
-      smtpUsername?: string;
-      smtpEncryption?: string;
-      slackWebhookUrl?: string;
-      slackChannel?: string;
-      webhooks?: string[];
-      preferences?: Record<string, Record<string, boolean>>;
     };
     security?: {
       minLength?: number;
@@ -268,6 +259,8 @@ export default function OrgSettingsPage({ orgId: propOrgId }: OrgSettingsPagePro
   // the effect below to avoid a hydration mismatch (same pattern as
   // PartnerSettingsPage). Also tracks back/forward via hashchange.
   const [activeTab, setActiveTab] = useState<TabKey>('general');
+  // The address names the retired notifications section.
+  const [retiredNotifications, setRetiredNotifications] = useState(false);
   // Domains (W5) follows the ticket-config governance gate: partner or system
   // scope. 'unresolved' is "not known yet" on a cold load (#4013), never a denial.
   const jwt = useJwtClaims();
@@ -300,7 +293,6 @@ export default function OrgSettingsPage({ orgId: propOrgId }: OrgSettingsPagePro
   // Issue #2752: the merged `defaults` category. OrgDefaultsEditor seeds its
   // partner-locked fields from this so a disabled control shows the value that is
   // actually in force.
-  const [effectiveNotifications, setEffectiveNotifications] = useState<NonNullable<OrgDetails['settings']>['notifications']>(undefined);
   const [effectiveDefaults, setEffectiveDefaults] = useState<Record<string, unknown> | undefined>(undefined);
   const [effectiveSecurity, setEffectiveSecurity] = useState<Record<string, unknown> | undefined>(undefined);
   // #6475: the resolved interactive AI-approval timeout (org override, else
@@ -376,7 +368,9 @@ export default function OrgSettingsPage({ orgId: propOrgId }: OrgSettingsPagePro
   useEffect(() => {
     const applyHash = () => {
       const tab = getTabFromHash();
-      if (!tab || latest.current.enterTab(tab, window.location.hash)) return;
+      const entered = !tab || latest.current.enterTab(tab, window.location.hash);
+      setRetiredNotifications(entered && hashKey() === RETIRED_NOTIFICATIONS_HASH);
+      if (entered) return;
       replaceUrl(`${window.location.pathname}${window.location.search}#${latest.current.activeTab}`);
     };
     applyHash();
@@ -454,7 +448,6 @@ export default function OrgSettingsPage({ orgId: propOrgId }: OrgSettingsPagePro
         const lockedList: string[] = effData.locked || [];
         setLocked(lockedList);
         setEffectiveDefaults(effData.effective?.defaults);
-        setEffectiveNotifications(effData.effective?.notifications);
         setEffectiveSecurity(effData.effective?.security);
         setAiApprovalTimeout(effData.aiApprovalTimeout ?? null);
         // Issue #2124: pins are inherit-with-override, NOT enforced-locked (see the
@@ -772,16 +765,6 @@ export default function OrgSettingsPage({ orgId: propOrgId }: OrgSettingsPagePro
             <OrgPortalUsersEditor orgId={effectiveOrgId} />
           </>
         ) : null;
-      case 'notifications':
-        return (
-          <OrgNotificationSettings
-            notifications={orgDetails?.settings?.notifications}
-            onDirty={handleDirty('notifications')}
-            onSave={(changes) => handleSaveSettings('notifications', changes)}
-            locked={locked}
-            effective={effectiveNotifications}
-          />
-        );
       case 'security':
         return (
           <>
@@ -1178,7 +1161,10 @@ export default function OrgSettingsPage({ orgId: propOrgId }: OrgSettingsPagePro
           testIdPrefix="org-settings"
         />
 
-        <div className="min-w-0 space-y-6">{renderContent()}</div>
+        <div className="min-w-0 space-y-6">
+          {retiredNotifications && <NotificationSettingsUnusedNote testId="org-notifications-retired" level="organization" />}
+          {renderContent()}
+        </div>
       </div>
       <ConfirmDialog
         open={leavingTo !== null}

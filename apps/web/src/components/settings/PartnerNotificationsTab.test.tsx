@@ -35,7 +35,6 @@ const saved: InheritableNotificationSettings = {
 
 describe('PartnerNotificationsTab: saved channel secrets', () => {
   it.each([
-    ['partner-notifications-slack-webhook'],
     ['partner-notifications-pushover-token'],
     ['partner-notifications-pushover-user'],
   ])('shows %s as saved without putting the marker in the field', (testId) => {
@@ -46,16 +45,25 @@ describe('PartnerNotificationsTab: saved channel secrets', () => {
     expect(input).toHaveAttribute('placeholder', SAVED_PLACEHOLDER());
   });
 
-  it('typing replaces the saved Slack URL, and erasing it keeps the saved one', () => {
+  it('typing replaces the saved application token, and erasing it keeps the saved one', () => {
     const onChange = vi.fn();
     render(<Harness initial={saved} onChange={onChange} />);
-    const input = screen.getByTestId('partner-notifications-slack-webhook');
+    const input = screen.getByTestId('partner-notifications-pushover-token');
 
-    fireEvent.change(input, { target: { value: 'https://hooks.slack.example/new' } });
-    expect(onChange).toHaveBeenLastCalledWith(expect.objectContaining({ slackWebhookUrl: 'https://hooks.slack.example/new' }));
+    fireEvent.change(input, { target: { value: 'new-token' } });
+    expect(onChange).toHaveBeenLastCalledWith(expect.objectContaining({ pushoverAppToken: 'new-token' }));
 
     fireEvent.change(input, { target: { value: '' } });
-    expect(onChange).toHaveBeenLastCalledWith(expect.objectContaining({ slackWebhookUrl: '********' }));
+    expect(onChange).toHaveBeenLastCalledWith(expect.objectContaining({ pushoverAppToken: '********' }));
+  });
+
+  it('every change carries the stored fields that the tab no longer shows', () => {
+    const onChange = vi.fn();
+    render(<Harness initial={saved} onChange={onChange} />);
+
+    fireEvent.click(screen.getByTestId('partner-notifications-pushover-ticket-assignment-fallback'));
+
+    expect(onChange).toHaveBeenLastCalledWith({ ...saved, pushoverTicketAssignmentFallback: true });
   });
 
   it('removing the saved application token sends an explicit clear', () => {
@@ -74,29 +82,8 @@ describe('PartnerNotificationsTab: saved channel secrets', () => {
   it('offers no remove control and the ordinary placeholder when nothing is saved', () => {
     render(<Harness initial={{}} onChange={vi.fn()} />);
 
-    expect(screen.getByTestId('partner-notifications-slack-webhook'))
+    expect(screen.getByTestId('partner-notifications-pushover-token'))
       .toHaveAttribute('placeholder', i18n.t('settings:partnerNotifications.notSet'));
-    expect(screen.queryByTestId('partner-notifications-slack-webhook-remove')).toBeNull();
-  });
-});
-
-describe('PartnerNotificationsTab: settings nothing uses', () => {
-  it('says that the sender, mail server and Slack settings are not used yet', () => {
-    render(<Harness initial={{}} onChange={vi.fn()} />);
-    expect(screen.getByTestId('partner-notifications-unused')).toHaveTextContent('not used yet');
-  });
-});
-
-describe('PartnerNotificationsTab: custom SMTP', () => {
-  it('tells "not set" from "no", and can be put back', () => {
-    const onChange = vi.fn();
-    render(<Harness initial={{}} onChange={onChange} />);
-    const select = screen.getByTestId('partner-notifications-use-custom-smtp');
-    expect(select).toHaveValue('');
-    fireEvent.change(select, { target: { value: 'no' } });
-    expect(onChange).toHaveBeenLastCalledWith({ useCustomSmtp: false });
-    expect(select).toHaveValue('no');
-    fireEvent.change(select, { target: { value: '' } });
-    expect(onChange).toHaveBeenLastCalledWith({ useCustomSmtp: undefined });
+    expect(screen.queryByTestId('partner-notifications-pushover-token-remove')).toBeNull();
   });
 });

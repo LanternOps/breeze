@@ -145,10 +145,11 @@ describe('searchNavPages (#12210)', () => {
 });
 
 describe('searchPartnerSettingsTabs (#12216)', () => {
-  it('finds Branding, Email templates and Notifications by title', () => {
+  it('finds Branding, Email templates and Pushover by title, and Pushover by its former one', () => {
     expect(tabHrefs('branding')).toContain('/settings/partner#branding');
     expect(tabHrefs('email templates')).toContain('/settings/partner#email-templates');
     expect(tabHrefs('notifications')).toContain('/settings/partner#notifications');
+    expect(tabHrefs('pushover')).toContain('/settings/partner#notifications');
   });
 
   it('every panel section is findable by its own (translated) title', () => {

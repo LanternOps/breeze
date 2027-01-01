@@ -1,5 +1,24 @@
 {
   "aiAgentsRuns": {
+    "filters": {
+      "category": "Çalıştırma",
+      "queued": "Sıraya alınma",
+      "last24Hours": "Son 24 saat",
+      "last7Days": "Son 7 gün",
+      "last30Days": "Son 30 gün",
+      "unlistedAgent": "listede olmayan bir aracı",
+      "unknownDevice": "gösterilemeyen bir cihaz",
+      "counted": {
+        "ticketsTriaged": "Bir bileti sınıflandıran çalıştırmalar, {{from}} – {{to}}",
+        "narrativesDelivered": "Haftalık rapor teslim eden çalıştırmalar, {{from}} – {{to}}",
+        "fleetDesignsDelivered": "Filo tasarımı teslim eden çalıştırmalar, {{from}} – {{to}}"
+      },
+      "refused": {
+        "notHere": "Çalıştırma listesi buna göre filtrelenemez",
+        "twice": "Liste bu alan için tek bir koşul kabul eder",
+        "timeRange": "Bu zaman aralığı kullanılamaz"
+      }
+    },
     "live": {
       "label": "Canlı güncelleniyor"
     },
@@ -1136,12 +1155,6 @@
     "colorError": "#2563eb gibi bir onaltılık renk girin (3 veya 6 hane) ya da alanı boşaltın.",
     "primaryColor": "Ana Renk",
     "secondaryColor": "İkincil Renk",
-    "theme": "Tema",
-    "themes": {
-      "light": "Işık",
-      "dark": "Karanlık",
-      "system": "Sistem"
-    },
     "logo": "Logosu",
     "logoPreview": "Logo önizlemesi",
     "noLogo": "Logo yok",
@@ -1183,19 +1196,6 @@
   },
   "partnerNotifications": {
     "notSet": "Ayarlanmadı — kuruluşlar ayrı ayrı yapılandırılır",
-    "fromAddress": "Adresten",
-    "replyTo": "Yanıt Adresi",
-    "useCustomSmtp": "Özel SMTP Sunucusunu Kullan",
-    "smtpHost": "SMTP Ana Bilgisayarı",
-    "smtpPort": "SMTP Bağlantı Noktası",
-    "smtpUsername": "SMTP Kullanıcı Adı",
-    "smtpHostPlaceholder": "smtp.example.com",
-    "smtpPortPlaceholder": "587",
-    "encryption": "Şifreleme",
-    "slackIntegration": "Slack Entegrasyon",
-    "slackWebhook": "Slack Web Kancası URL'si",
-    "slackChannel": "Slack Kanal",
-    "slackChannelPlaceholder": "#uyarılar",
     "pushoverDefaults": "Pushover Varsayılanlar",
     "pushoverDescription": "Eşleşme alanını boş bırakan herhangi bir kuruluş başına Pushover kanalı tarafından devralındı.",
     "pushoverTicketAssignmentFallback": "Atanan kişinin Pushover anahtarı yoksa bilet atamalarını varsayılan anahtara gönder",
@@ -1306,8 +1306,8 @@
         "description": "Cihaz olay günlüklerini Elasticsearch’e ilet"
       },
       "notifications": {
-        "label": "Bildirimler",
-        "description": "Gönderen adresi, SMTP, Slack ve Pushover varsayılanları"
+        "label": "Pushover",
+        "description": "Varsayılan anahtarlar, ses ve öncelik"
       },
       "ticketing": {
         "label": "Biletleme",
@@ -1714,6 +1714,8 @@
     "genericError": "Bir hata oluştu",
     "createFailed": "Kayıt anahtarı oluşturulamadı",
     "expiresAtPast": "Son kullanma tarihi gelecekte olmalıdır.",
+    "expiresAtTooLate": "Son kullanma tarihi şu andan itibaren en fazla {{duration}} sonra olabilir.",
+    "expiresAtLimit": "En fazla şu andan itibaren {{duration}}.",
     "deleteFailed": "Kayıt anahtarı silinemedi",
     "deleted": "Kayıt anahtarı \"{{name}}\" silindi",
     "rotateFailed": "Kayıt anahtarı döndürülemedi",
@@ -2337,54 +2339,6 @@
       "saveForwarding": "Günlük yönlendirme ayarları kaydedilemedi",
       "save": "Ayarlar kaydedilemedi"
     }
-  },
-  "orgNotificationSettings": {
-    "title": "Bildirimler",
-    "description": "Ekipleriniz için mesajlaşma kanallarını ve uyarı yönlendirmesini yapılandırın.",
-    "save": "Ayarları kaydet",
-    "managedByPartner": "İş ortağı tarafından yönetiliyor",
-    "email": {
-      "title": "E-posta ayarları",
-      "fromAddress": "Gönderen adres",
-      "replyTo": "Yanıt adresi",
-      "useCustomSmtp": "Özel SMTP sunucusunu kullan",
-      "smtpHost": "SMTP ana bilgisayarı",
-      "port": "Bağlantı noktası",
-      "username": "Kullanıcı adı",
-      "encryption": "Şifreleme",
-      "tls": "TLS",
-      "ssl": "SSL",
-      "managedSmtp": "Daha hızlı teslimat için Breeze yönetilen SMTP'yi kullanma."
-    },
-    "slack": {
-      "title": "Slack entegrasyonu",
-      "webhookUrl": "Web kancası URL'si",
-      "defaultChannel": "Varsayılan kanal"
-    },
-    "webhooks": {
-      "title": "Web kancası bildirimleri",
-      "placeholder": "https://api.example.com/alerts",
-      "empty": "Yapılandırılmış web kancası yok.",
-      "savedEntry": "Kaydedilmiş webhook (URL gizli)"
-    },
-    "preferences": {
-      "title": "Bildirim tercihleri",
-      "alertType": "Uyarı türü",
-      "description": "Her uyarı türü için hangi kanalların kullanılacağını seçin.",
-      "channels": {
-        "email": "E-posta",
-        "slack": "Slack",
-        "webhook": "Web kancası"
-      },
-      "alertTypes": {
-        "critical": "Kritik olaylar",
-        "policy": "Politika ihlalleri",
-        "device": "Cihaz çevrimdışı",
-        "updates": "Temsilci güncellemeleri",
-        "billing": "Faturalandırma bildirimleri"
-      }
-    },
-    "notSet": "Ayarlanmadı"
   },
   "orgPortalSettingsEditor": {
     "preview": {
@@ -3350,9 +3304,7 @@
       "description": "Erişebildiğiniz tüm organizasyonlardaki her çalıştırma, en yeniden en eskiye.",
       "filters": {
         "agent": "Aracı",
-        "allAgents": "Tüm aracılar",
-        "status": "Durum",
-        "allStatuses": "Tüm durumlar"
+        "status": "Durum"
       },
       "columns": {
         "agent": "Aracı",
@@ -3801,6 +3753,7 @@
         "alertsJudged": "Değerlendirilen uyarılar",
         "noiseFlagged": "Gürültü olarak işaretlenenler",
         "ticketsTriaged": "Sınıflandırılan biletler",
+        "ticketsTriagedNote": "“Sınıflandırılan biletler” günde bir kez sayılır. Açtığı liste şimdi okunur, bu yüzden henüz sayılmamış çalıştırmaları gösterebilir.",
         "draftsSent": "Gönderilen taslaklar",
         "fixesExecuted": "Uygulanan düzeltmeler",
         "promoteEligible": "Yükseltmeye uygun işlemler",
@@ -6086,6 +6039,13 @@
     "emptyHint": "Birisi bir MCP istemcisine (Claude.ai, ChatGPT, Cursor, …) iş ortağınızın verilerine erişim yetkisi verdiğinde burada görünür; erişimi istediğiniz zaman iptal edebilirsiniz.",
     "app": "Uygulama",
     "registered": "Kayıtlı",
+    "authorizedBy": "Yetkilendiren",
+    "nobody": "Artık kimse kullanmıyor",
+    "showMorePeople_one": "{{count}} kişi daha göster",
+    "showMorePeople_other": "{{count}} kişi daha göster",
+    "showFewerPeople": "Daha az göster",
+    "peopleNotNamed_one": "ve {{count}} kişi daha",
+    "peopleNotNamed_other": "ve {{count}} kişi daha",
     "lastUsed": "Son kullanılan",
     "never": "Hiçbir zaman",
     "actions": "Eylemler",
@@ -6093,9 +6053,17 @@
     "notEnabledTitle": "Bağlı uygulamalar bu sunucuda etkin değil",
     "notEnabledBody": "MCP OAuth bu sunucuda devre dışı. Bağlı uygulamalara izin vermek için MCP_OAUTH_ENABLED=true ayarlayın ve API'yi yeniden başlatın.",
     "revokeConfirm": "{{name}} erişimi iptal edilsin mi? Erişim jetonları 10 dakika içinde çalışmayı durduracaktır.",
+    "revokeConfirmPeople_one": "{{name}} erişimi iptal edilsin mi? Uygulamayı kullanan: {{people}}. Bu uygulama üzerinden erişim 10 dakika içinde sona erer; devam etmek için bu kişinin uygulamayı yeniden yetkilendirmesi gerekir.",
+    "revokeConfirmPeople_other": "{{name}} erişimi iptal edilsin mi? Uygulamayı kullananlar: {{people}}. Bu uygulama üzerinden erişim 10 dakika içinde sona erer; devam etmek için her birinin uygulamayı yeniden yetkilendirmesi gerekir.",
+    "revokeConfirmCount_one": "{{name}} erişimi iptal edilsin mi? Uygulamayı {{count}} kişi kullanıyor. Bu uygulama üzerinden erişim 10 dakika içinde sona erer; devam etmek için bu kişinin uygulamayı yeniden yetkilendirmesi gerekir.",
+    "revokeConfirmCount_other": "{{name}} erişimi iptal edilsin mi? Uygulamayı {{count}} kişi kullanıyor. Bu uygulama üzerinden erişim 10 dakika içinde sona erer; devam etmek için her birinin uygulamayı yeniden yetkilendirmesi gerekir.",
+    "revokeConfirmNobody": "{{name}} erişimi iptal edilsin mi? Bu uygulamayı artık kimse kullanmıyor, bu yüzden kimse erişimini kaybetmez.",
     "revokeFailed": "İptal başarısız oldu ({{status}})",
     "revokeTitle": "Bağlı uygulamayı iptal et",
     "revokeSuccess": "{{name}} erişimi iptal edildi",
+    "revokeSuccessPeople_one": "{{name}} erişimi iptal edildi. Kullanmak için {{count}} kişinin yeniden yetkilendirmesi gerekiyor.",
+    "revokeSuccessPeople_other": "{{name}} erişimi iptal edildi. Kullanmak için {{count}} kişinin yeniden yetkilendirmesi gerekiyor.",
+    "revokeSuccessNobody": "{{name}} erişimi iptal edildi. Uygulamayı artık kimse kullanmıyordu.",
     "revokeFailedGeneric": "İptal başarısız oldu",
     "networkError": "Ağ hatası",
     "networkErrorDuringRevoke": "İptal sırasında ağ hatası",
@@ -6239,7 +6207,37 @@
     "name": "İsim",
     "yourName": "Adınız",
     "email": "E-posta",
-    "emailCannotBeChangedHere": "E-posta adresiniz bu sayfada değiştirilemez.",
+    "emailChange": {
+      "change": "Değiştir",
+      "title": "E-posta adresini değiştir",
+      "intro": "Yeni adrese bir bağlantı gönderilir. Değişiklik, bağlantı açılıp orada onaylandığında geçerli olur. Bu işlem tüm oturumlarınızı kapatır. O zamana kadar {{oldEmail}} ile oturum açın.",
+      "newAddress": "Yeni e-posta adresi",
+      "submit": "Bağlantıyı gönder",
+      "sending": "Bağlantı gönderiliyor…",
+      "invalidAddress": "Geçerli bir e-posta adresi girin.",
+      "sameAddress": "Bu zaten sizin e-posta adresiniz. Değiştirilecek bir şey yok.",
+      "passwordRequired": "Mevcut şifrenizi girin.",
+      "codeRequired": "6 haneli kodu girin.",
+      "passkeyNote": "Bağlantıyı gönderirken geçiş anahtarınızla onaylayacaksınız.",
+      "useTextMessage": "Bunun yerine kısa mesaj kullanın",
+      "smsNotAllowed": "Kuruluşunuz artık SMS kodlarına izin vermiyor, bu yüzden değişikliği onaylamak için kod gönderilemez. Bir yöneticiden iki adımlı oturum açmanızı sıfırlamasını isteyin. Ardından burada başka bir ikinci faktör ayarlayın.",
+      "factorConfirmed": "İkinci faktörünüz onaylandı.",
+      "linkSent": "{{newEmail}} adresine bir bağlantı gönderildi. Değişiklik, bağlantı açılıp orada onaylandığında geçerli olur. Bu işlem tüm oturumlarınızı kapatır. O zamana kadar {{oldEmail}} ile oturum açın.",
+      "linkOpen": "{{newEmail}} adresine geçiş tamamlanmadı. Değişiklik, bağlantı açılıp orada onaylandığında geçerli olur. Bu işlem tüm oturumlarınızı kapatır. O zamana kadar {{oldEmail}} ile oturum açın. E-posta gelmediyse yeni bir bağlantı gönderin.",
+      "requestedAt": "İstendi: {{date}}",
+      "linkNotSent": "Bağlantıyı içeren e-posta {{newEmail}} adresine gönderilemedi. Adresi kontrol edin. Adres doğruysa bir yöneticinin e-posta gönderimini yapılandırması gerekir. Değişiklik, bağlantı açılıp orada onaylandığında geçerli olur. Bu işlem tüm oturumlarınızı kapatır. O zamana kadar {{oldEmail}} ile oturum açın.",
+      "sendNewLink": "Yeni bağlantı gönder",
+      "wrongPassword": "Mevcut şifre yanlış. Yeniden girin.",
+      "confirmAgain": "İkinci faktörünüzün onayı reddedildi veya süresi doldu. Yeniden onaylayın.",
+      "tooManyTries": "Çok fazla deneme. {{minutes}} dk. sonra tekrar deneyin.",
+      "managedBySso": "Kuruluşunuz e-posta adreslerini tek oturum açma sağlayıcısı üzerinden yönetiyor. Bir yöneticiden adresinizi orada değiştirmesini isteyin.",
+      "setUpFactorFirst": "Önce ikinci faktörünüzü ayarlayın. Ardından e-posta adresinizi değiştirebilirsiniz.",
+      "setUpFactor": "İkinci faktörü ayarla",
+      "cannotChangeHere": "Bu hesabın şifresi ve ikinci faktörü yok, bu nedenle e-posta adresi burada değiştirilemez. Önce bir ikinci faktör ayarlayın veya bir yöneticiye başvurun.",
+      "unclear": "Bu işe yaramadı. Bildiğimiz kadarıyla hiçbir şey değişmedi. Tekrar deneyin.",
+      "noConnection": "Sunucuya ulaşılamadı. Bağlantınızı kontrol edip tekrar deneyin.",
+      "failed": "E-posta adresiniz değiştirilemedi. Tekrar deneyin."
+    },
     "passkeys": "Geçiş Anahtarları",
     "managePasskeysThatCanBeUsedAsMultiFactorAuthenticationFo": "Hesabınız için çok faktörlü kimlik doğrulama olarak kullanılabilecek geçiş anahtarlarını yönetin.",
     "loadingPasskeys": "Geçiş anahtarları yükleniyor...",
@@ -7267,8 +7265,6 @@
       "auditRetention": "Denetim Saklama",
       "auditRetentionDescription": "Denetim günlüklerinin ne kadar süreyle saklanacağı",
       "communications": "İletişim",
-      "notifications": "Bildirimler",
-      "notificationsDescription": "E-posta, Slack, web kancaları",
       "ticketing": "Biletleme",
       "ticketingDescription": "SLA ve faturalandırmayı geçersiz kılma",
       "ai": "Yapay Zeka",
@@ -10033,9 +10029,10 @@
     }
   },
   "notificationSettingsUnused": {
-    "text": "Bu ayarlar kaydedilir ancak henüz kullanılmaz: Breeze, buradaki gönderen, posta sunucusu, Slack, webhook ve uyarı türü ayarlarıyla hiçbir şey göndermez. Uyarılar bildirim kanalları üzerinden gönderilir.",
+    "text": "Burada bulunan bildirim ayarları hiç kullanılmadı: Breeze bunlarla hiçbir şey göndermedi. Uyarılar bildirim kanalları üzerinden gönderilir.",
     "link": "Uyarı teslimatını aç",
-    "partnerText": "Buradaki gönderen, posta sunucusu ve Slack ayarları kaydedilir ancak henüz kullanılmaz: Breeze bunlarla hiçbir şey göndermez. Pushover ayarları kullanılır. Uyarılar bildirim kanalları üzerinden gönderilir."
+    "partnerText": "Uyarılar bildirim kanalları üzerinden gönderilir.",
+    "senderText": "E-postaların göndereni şurada ayarlanır:"
   },
   "discardChanges": {
     "title": "Kaydedilmemiş değişiklikler atılsın mı?",

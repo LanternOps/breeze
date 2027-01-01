@@ -164,7 +164,12 @@ describe('the first result for a word', () => {
     expect(pages.map((hit) => hit.href)).toContain('/backup#sla');
     expect(settings.map((hit) => hit.href)).not.toContain('/settings/partner#notifications');
     expect(pages.map((hit) => hit.href)).not.toContain('/alerts/delivery');
-    expect(all('slack')).toEqual(expect.arrayContaining(['/settings/partner#notifications', '/alerts/delivery']));
+    expect(all('slack')).toContain('/alerts/delivery');
+  });
+
+  it.each(['slack', 'sms', 'teams', 'email notifications'])('for "%s" is alert delivery, not the Pushover defaults', (word) => {
+    expect(all(word)).toContain('/alerts/delivery');
+    expect(all(word)).not.toContain('/settings/partner#notifications');
   });
 
   it('says which page a tab is in', () => {
@@ -207,11 +212,19 @@ describe('a tab of a record', () => {
       .toBe(`/settings/organizations/${DEVICE}#audit-retention`);
   });
 
-  it.each(['branding', 'notifications', 'customer portal', 'event logs'])('of that organization comes after the own settings of the partner, for %s', (query) => {
+  it.each(['branding', 'customer portal', 'event logs'])('of that organization comes after the own settings of the partner, for %s', (query) => {
     const place = { pathname: '/devices', organizationId: DEVICE };
     expect(first(query, {}, place)?.href).not.toContain('/settings/organizations/');
     expect(first(query, {}, place, 'de-DE')?.href).not.toContain('/settings/organizations/');
     expect(all(query, {}, place).some((href) => href.startsWith(`/settings/organizations/${DEVICE}#`))).toBe(true);
+  });
+
+  it('no longer offers the retired notifications section of an organization', () => {
+    const address = `/settings/organizations/${DEVICE}`;
+    for (const place of [{ pathname: address }, { pathname: '/devices', organizationId: DEVICE }]) {
+      expect(all('ticketing', {}, place)).toContain(`${address}#ticketing`);
+      expect(all('notifications', {}, place)).not.toContain(`${address}#notifications`);
+    }
   });
 
   it('comes first while the settings of that organization are open', () => {

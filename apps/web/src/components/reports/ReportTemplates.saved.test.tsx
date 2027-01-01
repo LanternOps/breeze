@@ -36,7 +36,10 @@ const created = () => {
   return call && JSON.parse(call[1].body as string);
 };
 
-beforeEach(() => vi.clearAllMocks());
+beforeEach(() => {
+  window.history.replaceState(null, '', '/reports/templates');
+  vi.clearAllMocks();
+});
 
 describe('the saved reports on the templates page', () => {
   it('a report saved under the name of a template stands beside it, not in its place', async () => {

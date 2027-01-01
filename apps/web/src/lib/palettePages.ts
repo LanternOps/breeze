@@ -58,7 +58,7 @@ const UNLISTED_PAGES: readonly PaletteView[] = [
   { parent: '/alerts', href: '/alerts/correlations', name: 'Alert Correlations', labelKey: 'pages:titles.alertsCorrelations', aliasKeys: ['alerts:alertsTabStrip.tabs.correlations'], keywords: ['correlated alerts', 'alert groups', 'grouped alerts', 'deduplication', 'noise'], requiresAlertCorrelation: true },
   { parent: '/alerts', href: '/alerts/monitors', name: 'Monitors', labelKey: 'alerts:alertsTabStrip.tabs.monitors', aliasKeys: ['pages:titles.alertsMonitors'], keywords: ['alert rules', 'alert templates', 'thresholds', 'checks', 'service monitor', 'cpu alert', 'disk alert'] },
   { parent: '/alerts', href: '/alerts/monitors/new', name: 'New monitor', labelKey: 'monitoring:list.new', keywords: ['create monitor', 'add monitor', 'new alert rule', 'create alert'], requiredPermission: { resource: 'alerts', action: 'write' } },
-  { parent: '/alerts', href: '/alerts/delivery', name: 'Delivery', labelKey: 'alerts:alertsTabStrip.tabs.delivery', aliasKeys: ['pages:titles.alertsDelivery'], keywords: ['channels', 'alert channels', 'notification channels', 'routing rules', 'alert routing', 'escalation', 'on-call', 'on call', 'pagerduty', 'slack'] },
+  { parent: '/alerts', href: '/alerts/delivery', name: 'Delivery', labelKey: 'alerts:alertsTabStrip.tabs.delivery', aliasKeys: ['pages:titles.alertsDelivery'], keywords: ['channels', 'alert channels', 'notification channels', 'routing rules', 'alert routing', 'escalation', 'on-call', 'on call', 'pagerduty', 'slack', 'teams', 'sms', 'email notifications'] },
   // Tickets
   { parent: '/tickets', href: '/tickets/new', name: 'Create Ticket', labelKey: 'pages:titles.ticketsNew', keywords: ['new ticket', 'add ticket', 'open a ticket', 'log a ticket'], requiredPermission: ticketsWrite },
   { parent: '/tickets', href: '/tickets/import', name: 'Import Tickets', labelKey: 'pages:titles.ticketsImport', keywords: ['ticket import', 'migrate tickets', 'ticket migration'], partnerScopeOnly: true, requiresPartnerWideAdmin: true, requiredPermission: orgsRead },
@@ -366,7 +366,6 @@ const ORG_SETTINGS_TABS: readonly PaletteRecordTab[] = [
   orgSetting('remote-access', 'remoteAccess', 'Remote Access', undefined, { onRecordOnly: true }),
   orgSetting('event-logs', 'eventLogs', 'Event Logs', undefined, { onRecordOnly: true }),
   orgSetting('audit-retention', 'auditRetention', 'Audit Retention', ['retention', 'log retention']),
-  orgSetting('notifications', 'notifications', 'Notifications', undefined, { onRecordOnly: true }),
   orgSetting('ticketing', 'ticketing', 'Ticketing', undefined, { onRecordOnly: true }),
 ];
 

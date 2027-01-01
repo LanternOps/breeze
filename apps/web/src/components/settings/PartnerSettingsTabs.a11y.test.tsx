@@ -47,7 +47,7 @@ import { makePolicyView } from './portalAccess/viewFixture';
  * role alone ("spin button", "combo box").
  *
  * Each tab is rendered with the data that reveals its conditional sections
- * (custom SMTP, event-log shipping, AI budgets), so the walk covers every
+ * (event-log shipping, AI budgets), so the walk covers every
  * control the tab can show, not just the always-visible ones.
  */
 const tabs: Array<[string, ReactElement]> = [
@@ -59,7 +59,7 @@ const tabs: Array<[string, ReactElement]> = [
       status={{ currentIp: '198.51.100.7', enforced: true, active: true } as never}
     />,
   ],
-  ['Notifications', <PartnerNotificationsTab data={{ useCustomSmtp: true }} onChange={vi.fn()} />],
+  ['Notifications', <PartnerNotificationsTab data={{}} onChange={vi.fn()} />],
   ['Event Logs', <PartnerEventLogsTab data={{ enabled: true }} onChange={vi.fn()} />],
   ['Defaults', <PartnerDefaultsTab data={{}} onChange={vi.fn()} pinnableVersions={null} />],
   ['Branding', <PartnerBrandingTab data={{}} onChange={vi.fn()} />],

@@ -2068,6 +2068,7 @@ function DeploymentWizardSteps({
             disabled={
               deploying ||
               devicesUnchecked ||
+              deviceCount.state.status === "refused" ||
               (fleetActive && (!fleetBody || fleetPreview.status !== "ready"))
             }
             className="inline-flex h-11 items-center justify-center gap-2 rounded-md bg-primary px-6 text-sm font-semibold text-primary-foreground hover:bg-primary/90 disabled:opacity-50"

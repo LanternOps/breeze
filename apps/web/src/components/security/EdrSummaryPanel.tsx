@@ -21,6 +21,9 @@ import {
   vendorLabel,
   type CoverageVendorSummary,
 } from "@/lib/securityAgentCoverage";
+import { fetchEdrStatus } from "@/lib/edrProviders";
+import { ENABLE_EDR_INTEGRATIONS } from "../../lib/featureFlags";
+import EdrProviderStrip from "./EdrProviderStrip";
 interface S1Summary {
   totalAgents: number;
   mappedDevices: number;
@@ -51,7 +54,7 @@ interface HuntressStatus {
   };
 }
 /** Reads one part of the panel. A failure leaves a line in the console: the card only says that it failed. */
-function usePanelRead<T>(url: string, load: (signal: AbortSignal) => Promise<T>): Read<T> {
+function usePanelRead<T>(url: string | null, load: (signal: AbortSignal) => Promise<T>): Read<T> {
   return useRead(url, async (_url, signal) => {
     try {
       return await load(signal);
@@ -95,12 +98,15 @@ export default function EdrSummaryPanel() {
   const huntressRead = usePanelRead("/huntress/status", async (signal) =>
     readBody<HuntressStatus>(await fetchWithAuth("/huntress/status", { signal })));
   const coverageRead = usePanelRead("/edr/security-agents/coverage", () => fetchSecurityAgentCoverage());
+  // The other providers, which have one status for all of them.
+  const edrRead = usePanelRead(ENABLE_EDR_INTEGRATIONS ? "/edr/status" : null, () => fetchEdrStatus());
+  const edrPending = ENABLE_EDR_INTEGRATIONS && pending(edrRead);
   const s1 = s1Read.data;
   const huntress = huntressRead.data;
   const coverage: CoverageVendorSummary[] = coverageRead.data?.summary ?? [];
-  // The panel draws once all three have answered; a Retry after that keeps what is on screen.
+  // The panel draws once all of them have answered; a Retry after that keeps what is on screen.
   const answered = useRef(false);
-  if (!pending(s1Read) && !pending(huntressRead) && !pending(coverageRead)) answered.current = true;
+  if (!pending(s1Read) && !pending(huntressRead) && !pending(coverageRead) && !edrPending) answered.current = true;
   const loading = !answered.current;
   // An unconfigured integration answers { integration: null }: that is no failure.
   const showS1 = s1?.integration != null;
@@ -119,13 +125,17 @@ export default function EdrSummaryPanel() {
       </div>
     );
   }
-  const bothFailed = s1Read.error !== null && huntressRead.error !== null;
-  const bothDenied = denied(s1Read) && denied(huntressRead);
-  const oneFailure = bothDenied || (bothFailed && !denied(s1Read) && !denied(huntressRead));
+  const showEdr = (edrRead.data?.providers.length ?? 0) > 0;
+  // One notice speaks for all of them only while nothing else is there to contradict it.
+  const alike = (refused: boolean) =>
+    [s1Read, huntressRead].every((read) => read.error !== null && denied(read) === refused) &&
+    !showEdr && (edrRead.error === null || denied(edrRead) === refused);
+  const bothDenied = alike(true);
+  const oneFailure = bothDenied || alike(false);
   const providerGap = s1 === null || huntress === null;
   // Coverage says something about a provider: with none connected there is nothing to miss.
   const coverageMissing = coverageRead.error !== null && (showS1 || showHuntress);
-  if (!showS1 && !showHuntress && !showCoverage && !providerGap) return null;
+  if (!showS1 && !showHuntress && !showCoverage && !providerGap && !showEdr && edrRead.error === null) return null;
   return (
     <div
       className="rounded-lg border bg-card p-6 shadow-xs"
@@ -149,6 +159,7 @@ export default function EdrSummaryPanel() {
               onRetry={() => {
                 s1Read.reload();
                 huntressRead.reload();
+                if (edrRead.error) edrRead.reload();
               }}
               testId="edr-summary-error"
             />
@@ -225,6 +236,7 @@ export default function EdrSummaryPanel() {
           )}
         </p>
       )}
+      {!oneFailure && <EdrProviderStrip read={edrRead} className={showS1 || showHuntress ? "mt-4" : undefined} />}
       {showCoverage && (
         <div
           className="mt-6 border-t pt-4"

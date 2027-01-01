@@ -1,5 +1,6 @@
 import { findPartnerOwnedGroupIds, partnerGroupTargetRefusal } from '../services/deviceGroupOwnership';
 import { runVerdictSql } from '../services/aiAgents/runVerdict';
+import { checkRunListFilters, runListFilterConditions, runListFilterShape } from '../services/aiAgents/runListFilters';
 import { randomUUID } from 'node:crypto';
 import { Hono, type Context } from 'hono';
 import { z } from 'zod';
@@ -683,7 +684,17 @@ aiAgentsRoutes.post(
       if ('error' in partner) return c.json({ error: partner.error }, partner.status);
       ceiling = partner.partnerId ? await loadPartnerBaselineCeiling(partner.partnerId, body.kind) : null;
     }
-    return c.json({ data: buildAgentPreview(body, ceiling, buildAgentToolCatalog()) });
+    const catalog = buildAgentToolCatalog();
+    if (body.toolAllowlist.some((entry) => entry.startsWith('flow__'))) {
+      const { draftFlowCatalogTools } = await import('../services/flows/agentFlowTools');
+      const flowTools = await draftFlowCatalogTools(auth, {
+        partnerWide: body.ownerScope === 'partner',
+        orgId: body.orgId ?? auth.orgId ?? null,
+        toolAllowlist: body.toolAllowlist,
+      });
+      return c.json({ data: buildAgentPreview(body, ceiling, { ...catalog, tools: [...catalog.tools, ...flowTools] }) });
+    }
+    return c.json({ data: buildAgentPreview(body, ceiling, catalog) });
   },
 );
 
@@ -1365,7 +1376,8 @@ aiAgentsRoutes.get(
     // Comma list: these runs only, as they are now. Lets the list page read
     // the rows it shows again. Every access condition below still applies.
     ids: z.string().transform((value) => value.split(',')).pipe(z.array(z.string().guid()).min(1).max(50)).optional(),
-  })),
+    ...runListFilterShape,
+  }).superRefine(checkRunListFilters)),
   async (c) => {
     const auth = c.get('auth');
     const { cursor: cursorToken, agentId, status, orgId, ids } = c.req.valid('query');
@@ -1394,6 +1406,7 @@ aiAgentsRoutes.get(
     if (status) conditions.push(eq(aiAgentRuns.status, status));
     if (orgId) conditions.push(eq(aiAgentRuns.orgId, orgId));
     if (ids) conditions.push(inArray(aiAgentRuns.id, ids));
+    conditions.push(...runListFilterConditions(auth, c.req.valid('query')));
     if (cursor) conditions.push(buildRunsKeysetPredicate(cursor));
 
     // Peek one extra row past `limit` to detect "is there a next page" —

@@ -8,7 +8,8 @@
     "partner_forbidden": "Bu grupta yalnızca iş ortağı genelindeki öğeleri yönetenler zamanlama yapabilir.",
     "partner_script": "İş ortağı genelinde bir zamanlama yalnızca iş ortağı genelindeki ve yerleşik betikleri kabul eder.",
     "script_other_owner": "Bu betik, seçilen cihazların veya grupların kuruluşundan başka bir kuruluşa ait.",
-    "elevated": "Bir zamanlama, betiği yükseltilmiş yetkiyle çalıştıramaz. Başka bir kimlik seçin."
+    "elevated": "Bir zamanlama, betiği yükseltilmiş yetkiyle çalıştıramaz. Başka bir kimlik seçin.",
+    "identity": "Kimliği artık seçemezsiniz. Betiğin kendi kimliğini kullanın."
   },
   "limitPerOrganization": "500 sınırı, çalıştırma sırasında her kuruluş için ayrı sayılır.",
   "checking": "Cihazların kuruluşu okunuyor…",

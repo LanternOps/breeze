@@ -8,6 +8,7 @@
   { "name": "7-Zip", "vendor": "7-zip", "product": "7-zip" },
   { "name": "Notepad++", "vendor": "notepad-plus-plus", "product": "notepad-plus-plus" },
   { "name": "Zoom", "vendor": "zoom", "product": "zoom" },
+  { "name": "Zoom Workplace", "vendor": "zoom", "product": "zoom" },
   { "name": "VLC", "vendor": "videolan", "product": "vlc_media_player" },
   { "name": "VLC media player", "vendor": "videolan", "product": "vlc_media_player" },
   { "name": "Microsoft OneDrive", "vendor": "microsoft", "product": "onedrive", "catalogName": "OneDrive for Windows" },

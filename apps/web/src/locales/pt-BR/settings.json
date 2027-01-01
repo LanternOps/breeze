@@ -1,5 +1,24 @@
 {
   "aiAgentsRuns": {
+    "filters": {
+      "category": "Execução",
+      "queued": "Na fila desde",
+      "last24Hours": "Últimas 24 horas",
+      "last7Days": "Últimos 7 dias",
+      "last30Days": "Últimos 30 dias",
+      "unlistedAgent": "um agente que não está na lista",
+      "unknownDevice": "um dispositivo que não pode ser exibido",
+      "counted": {
+        "ticketsTriaged": "Execuções que fizeram a triagem de um chamado, de {{from}} a {{to}}",
+        "narrativesDelivered": "Execuções que entregaram um relatório semanal, de {{from}} a {{to}}",
+        "fleetDesignsDelivered": "Execuções que entregaram um projeto de frota, de {{from}} a {{to}}"
+      },
+      "refused": {
+        "notHere": "A lista de execuções não pode ser filtrada por isto",
+        "twice": "A lista aceita uma condição neste campo",
+        "timeRange": "Este intervalo de tempo não pode ser usado"
+      }
+    },
     "live": {
       "label": "Atualizando ao vivo"
     },
@@ -1136,12 +1155,6 @@
     "colorError": "Informe uma cor hexadecimal como #2563eb (3 ou 6 dígitos) ou limpe o campo.",
     "primaryColor": "Cor primária",
     "secondaryColor": "Cor secundária",
-    "theme": "Tema",
-    "themes": {
-      "light": "Claro",
-      "dark": "Escuro",
-      "system": "Sistema"
-    },
     "logo": "Logotipo",
     "logoPreview": "Prévia do logotipo",
     "noLogo": "Sem logotipo",
@@ -1183,19 +1196,6 @@
   },
   "partnerNotifications": {
     "notSet": "Não definido — as organizações configuram individualmente",
-    "fromAddress": "Endereço do remetente",
-    "replyTo": "Endereço de resposta",
-    "useCustomSmtp": "Usar servidor SMTP personalizado",
-    "smtpHost": "Host SMTP",
-    "smtpPort": "Porta SMTP",
-    "smtpUsername": "Usuário SMTP",
-    "smtpHostPlaceholder": "smtp.example.com",
-    "smtpPortPlaceholder": "587",
-    "encryption": "Criptografia",
-    "slackIntegration": "Integração com Slack",
-    "slackWebhook": "URL do webhook do Slack",
-    "slackChannel": "Canal do Slack",
-    "slackChannelPlaceholder": "#alertas",
     "pushoverDefaults": "Padrões do Pushover",
     "pushoverDescription": "Herdados por qualquer canal Pushover da organização que deixe o campo correspondente em branco.",
     "pushoverTicketAssignmentFallback": "Enviar atribuições de chamados para a chave padrão quando o responsável não tiver chave do Pushover",
@@ -1306,8 +1306,8 @@
         "description": "Encaminhar logs de eventos de dispositivos para o Elasticsearch"
       },
       "notifications": {
-        "label": "Notificações",
-        "description": "Endereço do remetente, SMTP e padrões de Slack e Pushover"
+        "label": "Pushover",
+        "description": "Chaves, som e prioridade padrão"
       },
       "ticketing": {
         "label": "Chamados",
@@ -1714,6 +1714,8 @@
     "genericError": "Ocorreu um erro",
     "createFailed": "Falha ao criar a chave de registro",
     "expiresAtPast": "A expiração deve estar no futuro.",
+    "expiresAtTooLate": "A expiração pode ser no máximo {{duration}} a partir de agora.",
+    "expiresAtLimit": "No máximo {{duration}} a partir de agora.",
     "deleteFailed": "Falha ao excluir a chave de registro",
     "deleted": "Chave de registro \"{{name}}\" excluída",
     "rotateFailed": "Falha ao rotacionar a chave de registro",
@@ -2337,54 +2339,6 @@
       "saveForwarding": "Falha ao salvar as configurações de encaminhamento de logs",
       "save": "Falha ao salvar as configurações"
     }
-  },
-  "orgNotificationSettings": {
-    "title": "Notificações",
-    "description": "Configure canais de mensagens e o direcionamento de alertas para suas equipes.",
-    "save": "Salvar configurações",
-    "managedByPartner": "Gerenciado pelo parceiro",
-    "email": {
-      "title": "Configurações de e-mail",
-      "fromAddress": "Endereço do remetente",
-      "replyTo": "Endereço para resposta",
-      "useCustomSmtp": "Usar servidor SMTP personalizado",
-      "smtpHost": "Host SMTP",
-      "port": "Porta",
-      "username": "Usuário",
-      "encryption": "Criptografia",
-      "tls": "TLS",
-      "ssl": "SSL",
-      "managedSmtp": "Usando o SMTP gerenciado pelo Breeze para uma entrega mais rápida."
-    },
-    "slack": {
-      "title": "Integração com Slack",
-      "webhookUrl": "URL do webhook",
-      "defaultChannel": "Canal padrão"
-    },
-    "webhooks": {
-      "title": "Notificações por webhook",
-      "placeholder": "https://api.example.com/alerts",
-      "empty": "Nenhum webhook configurado.",
-      "savedEntry": "Webhook salvo (URL oculta)"
-    },
-    "preferences": {
-      "title": "Preferências de notificação",
-      "alertType": "Tipo de alerta",
-      "description": "Escolha quais canais serão usados para cada tipo de alerta.",
-      "channels": {
-        "email": "E-mail",
-        "slack": "Slack",
-        "webhook": "Webhook"
-      },
-      "alertTypes": {
-        "critical": "Incidentes críticos",
-        "policy": "Violações de política",
-        "device": "Dispositivo offline",
-        "updates": "Atualizações do agente",
-        "billing": "Avisos de cobrança"
-      }
-    },
-    "notSet": "Não definido"
   },
   "orgPortalSettingsEditor": {
     "preview": {
@@ -3350,9 +3304,7 @@
       "description": "Todas as execuções em suas organizações acessíveis, mais recentes primeiro.",
       "filters": {
         "agent": "Agente",
-        "allAgents": "Todos os agentes",
-        "status": "Status",
-        "allStatuses": "Todos os status"
+        "status": "Status"
       },
       "columns": {
         "agent": "Agente",
@@ -3801,6 +3753,7 @@
         "alertsJudged": "Alertas avaliados",
         "noiseFlagged": "Marcados como ruído",
         "ticketsTriaged": "Chamados triados",
+        "ticketsTriagedNote": "“Chamados triados” é contado uma vez por dia. A lista que ele abre é lida agora e, por isso, pode mostrar execuções que ainda não foram contadas.",
         "draftsSent": "Rascunhos enviados",
         "fixesExecuted": "Correções executadas",
         "promoteEligible": "Operações elegíveis para promoção",
@@ -6086,6 +6039,13 @@
     "emptyHint": "Quando alguém autorizar um cliente MCP (Claude.ai, ChatGPT, Cursor, …) a acessar os dados do seu parceiro, ele aparecerá aqui para que você possa revogar o acesso a qualquer momento.",
     "app": "Aplicativo",
     "registered": "Registrado",
+    "authorizedBy": "Autorizado por",
+    "nobody": "Ninguém mais usa",
+    "showMorePeople_one": "Mostrar mais {{count}} pessoa",
+    "showMorePeople_other": "Mostrar mais {{count}} pessoas",
+    "showFewerPeople": "Mostrar menos",
+    "peopleNotNamed_one": "e mais {{count}} pessoa",
+    "peopleNotNamed_other": "e mais {{count}} pessoas",
     "lastUsed": "Usado pela última vez",
     "never": "Nunca",
     "actions": "Ações",
@@ -6093,9 +6053,17 @@
     "notEnabledTitle": "Os apps conectados não estão ativados neste servidor",
     "notEnabledBody": "O MCP OAuth está desativado neste servidor. Defina MCP_OAUTH_ENABLED=true e reinicie a API para permitir apps conectados.",
     "revokeConfirm": "Revogar acesso para {{name}}? O token de acesso deixará de funcionar em 10 minutos.",
+    "revokeConfirmPeople_one": "Revogar o acesso de {{name}}? O aplicativo é usado por: {{people}}. O acesso por este aplicativo termina em até 10 minutos, e essa pessoa precisará autorizá-lo novamente para continuar usando.",
+    "revokeConfirmPeople_other": "Revogar o acesso de {{name}}? O aplicativo é usado por: {{people}}. O acesso por este aplicativo termina em até 10 minutos, e cada pessoa precisará autorizá-lo novamente para continuar usando.",
+    "revokeConfirmCount_one": "Revogar o acesso de {{name}}? {{count}} pessoa usa o aplicativo. O acesso por este aplicativo termina em até 10 minutos, e essa pessoa precisará autorizá-lo novamente para continuar usando.",
+    "revokeConfirmCount_other": "Revogar o acesso de {{name}}? {{count}} pessoas usam o aplicativo. O acesso por este aplicativo termina em até 10 minutos, e cada uma precisará autorizá-lo novamente para continuar usando.",
+    "revokeConfirmNobody": "Revogar o acesso de {{name}}? Ninguém mais usa este aplicativo, portanto ninguém perde o acesso.",
     "revokeFailed": "Falha na revogação ({{status}})",
     "revokeTitle": "Revogar aplicativo conectado",
     "revokeSuccess": "Acesso de {{name}} revogado",
+    "revokeSuccessPeople_one": "Acesso de {{name}} revogado. {{count}} pessoa precisa autorizá-lo novamente para usar.",
+    "revokeSuccessPeople_other": "Acesso de {{name}} revogado. {{count}} pessoas precisam autorizá-lo novamente para usar.",
+    "revokeSuccessNobody": "Acesso de {{name}} revogado. Ninguém mais usava o aplicativo.",
     "revokeFailedGeneric": "Falha na revogação",
     "networkError": "Erro de rede",
     "networkErrorDuringRevoke": "Erro de rede durante a revogação",
@@ -6239,7 +6207,37 @@
     "name": "Nome",
     "yourName": "Seu nome",
     "email": "E-mail",
-    "emailCannotBeChangedHere": "Seu endereço de e-mail não pode ser alterado nesta página.",
+    "emailChange": {
+      "change": "Alterar",
+      "title": "Alterar endereço de e-mail",
+      "intro": "Um link é enviado para o novo endereço. A alteração entra em vigor quando o link é aberto e confirmado na página exibida. Isso encerra suas sessões em todos os lugares. Até lá, entre com {{oldEmail}}.",
+      "newAddress": "Novo endereço de e-mail",
+      "submit": "Enviar link",
+      "sending": "Enviando link…",
+      "invalidAddress": "Digite um endereço de e-mail válido.",
+      "sameAddress": "Este já é o seu endereço de e-mail. Não há nada para alterar.",
+      "passwordRequired": "Digite sua senha atual.",
+      "codeRequired": "Digite o código de 6 dígitos.",
+      "passkeyNote": "Você confirmará com sua chave de acesso ao enviar o link.",
+      "useTextMessage": "Usar uma mensagem de texto em vez disso",
+      "smsNotAllowed": "Sua organização não permite mais códigos por SMS, então nenhum pode ser enviado para confirmar a alteração. Peça a um administrador para redefinir seu login de dois fatores. Depois configure aqui outro segundo fator.",
+      "factorConfirmed": "Seu segundo fator está confirmado.",
+      "linkSent": "Um link foi enviado para {{newEmail}}. A alteração entra em vigor quando o link é aberto e confirmado na página exibida. Isso encerra suas sessões em todos os lugares. Até lá, entre com {{oldEmail}}.",
+      "linkOpen": "A alteração para {{newEmail}} não foi concluída. A alteração entra em vigor quando o link é aberto e confirmado na página exibida. Isso encerra suas sessões em todos os lugares. Até lá, entre com {{oldEmail}}. Se nenhum e-mail chegou, envie um novo link.",
+      "requestedAt": "Solicitado: {{date}}",
+      "linkNotSent": "Não foi possível enviar o e-mail com o link para {{newEmail}}. Verifique o endereço. Se estiver correto, um administrador precisa configurar o envio de e-mails. A alteração entra em vigor quando o link é aberto e confirmado na página exibida. Isso encerra suas sessões em todos os lugares. Até lá, entre com {{oldEmail}}.",
+      "sendNewLink": "Enviar um novo link",
+      "wrongPassword": "A senha atual está incorreta. Digite-a novamente.",
+      "confirmAgain": "A confirmação do seu segundo fator foi recusada ou expirou. Confirme novamente.",
+      "tooManyTries": "Muitas tentativas. Tente novamente em {{minutes}} min.",
+      "managedBySso": "Sua organização gerencia os endereços de e-mail no provedor de login único. Peça a um administrador que altere o seu lá.",
+      "setUpFactorFirst": "Configure primeiro seu segundo fator. Depois você poderá alterar seu endereço de e-mail.",
+      "setUpFactor": "Configurar segundo fator",
+      "cannotChangeHere": "Esta conta não tem senha nem segundo fator, por isso o endereço de e-mail não pode ser alterado aqui. Configure primeiro um segundo fator ou fale com um administrador.",
+      "unclear": "Isso não funcionou. Até onde sabemos, nada mudou. Tente novamente.",
+      "noConnection": "Não foi possível acessar o servidor. Verifique sua conexão e tente novamente.",
+      "failed": "Não foi possível alterar seu endereço de e-mail. Tente novamente."
+    },
     "passkeys": "Chaves de acesso",
     "managePasskeysThatCanBeUsedAsMultiFactorAuthenticationFo": "Gerencie chaves de acesso que podem ser usadas como autenticação multifator para sua conta.",
     "loadingPasskeys": "Carregando chaves de acesso...",
@@ -7267,8 +7265,6 @@
       "auditRetention": "Retenção de Auditoria",
       "auditRetentionDescription": "Por quanto tempo os logs de auditoria são mantidos",
       "communications": "Comunicações",
-      "notifications": "Notificações",
-      "notificationsDescription": "E-mail, Slack, webhooks",
       "ticketing": "Chamados",
       "ticketingDescription": "SLA e substituições de faturamento",
       "ai": "IA",
@@ -10033,9 +10029,10 @@
     }
   },
   "notificationSettingsUnused": {
-    "text": "Estas configurações são salvas, mas ainda não são usadas: o Breeze não envia nada com o remetente, o servidor de e-mail, o Slack, os webhooks e os tipos de alerta definidos aqui. Os alertas saem pelos canais de notificação.",
+    "text": "As configurações de notificação que ficavam aqui nunca foram usadas: o Breeze não enviava nada com elas. Os alertas saem pelos canais de notificação.",
     "link": "Abrir a entrega de alertas",
-    "partnerText": "As configurações de remetente, servidor de e-mail e Slack são salvas aqui, mas ainda não são usadas: o Breeze não envia nada com elas. As configurações do Pushover são usadas. Os alertas saem pelos canais de notificação."
+    "partnerText": "Os alertas saem pelos canais de notificação.",
+    "senderText": "O remetente dos e-mails é definido em"
   },
   "discardChanges": {
     "title": "Descartar as alterações não salvas?",

@@ -1,5 +1,24 @@
 {
   "aiAgentsRuns": {
+    "filters": {
+      "category": "Exécution",
+      "queued": "En file d’attente depuis",
+      "last24Hours": "24 dernières heures",
+      "last7Days": "7 derniers jours",
+      "last30Days": "30 derniers jours",
+      "unlistedAgent": "un agent qui n’est pas dans la liste",
+      "unknownDevice": "un appareil qui ne peut pas être affiché",
+      "counted": {
+        "ticketsTriaged": "Exécutions qui ont trié un ticket, du {{from}} au {{to}}",
+        "narrativesDelivered": "Exécutions qui ont livré un rapport hebdomadaire, du {{from}} au {{to}}",
+        "fleetDesignsDelivered": "Exécutions qui ont livré une conception du parc, du {{from}} au {{to}}"
+      },
+      "refused": {
+        "notHere": "La liste des exécutions ne peut pas être filtrée par ce critère",
+        "twice": "La liste accepte une seule condition sur ce champ",
+        "timeRange": "Cette période ne peut pas être utilisée"
+      }
+    },
     "live": {
       "label": "Mise à jour en direct"
     },
@@ -1136,12 +1155,6 @@
     "colorError": "Saisissez une couleur hexadécimale comme #2563eb (3 ou 6 chiffres) ou videz le champ.",
     "primaryColor": "Couleur primaire",
     "secondaryColor": "Couleur secondaire",
-    "theme": "Thème",
-    "themes": {
-      "light": "Lumière",
-      "dark": "Sombre",
-      "system": "Système"
-    },
     "logo": "Logo",
     "logoPreview": "Aperçu du logo",
     "noLogo": "Pas de logo",
@@ -1183,19 +1196,6 @@
   },
   "partnerNotifications": {
     "notSet": "Non défini — les organisations se configurent individuellement",
-    "fromAddress": "Extrait de l’adresse",
-    "replyTo": "Discours de réponse",
-    "useCustomSmtp": "Utiliser un serveur SMTP personnalisé",
-    "smtpHost": "Hôte SMTP",
-    "smtpPort": "Port SMTP",
-    "smtpUsername": "Nom d’utilisateur SMTP",
-    "smtpHostPlaceholder": "smtp.example.com",
-    "smtpPortPlaceholder": "587",
-    "encryption": "Chiffrement",
-    "slackIntegration": "Slack Intégration",
-    "slackWebhook": "Slack Crochet URL",
-    "slackChannel": "Slack Chaîne",
-    "slackChannelPlaceholder": "#alerts",
     "pushoverDefaults": "Défauts de Pushover",
     "pushoverDescription": "Hérité par tout canal Pushover par organisation qui laisse le champ correspondant vide.",
     "pushoverTicketAssignmentFallback": "Envoyer les attributions de tickets à la clé par défaut si la personne assignée n’a pas de clé Pushover",
@@ -1306,8 +1306,8 @@
         "description": "Transférer les journaux d’événements des appareils vers Elasticsearch"
       },
       "notifications": {
-        "label": "Notifications",
-        "description": "Adresse d’expédition, SMTP et valeurs par défaut de Slack et Pushover"
+        "label": "Pushover",
+        "description": "Clés, son et priorité par défaut"
       },
       "ticketing": {
         "label": "Ticketterie",
@@ -1714,6 +1714,8 @@
     "genericError": "Une erreur s’est produite",
     "createFailed": "Impossible de créer une clé d’inscription",
     "expiresAtPast": "La date d’expiration doit être dans le futur.",
+    "expiresAtTooLate": "L’expiration peut être au plus {{duration}} à partir de maintenant.",
+    "expiresAtLimit": "Au plus {{duration}} à partir de maintenant.",
     "deleteFailed": "Impossible de supprimer la clé d’inscription",
     "deleted": "Clé d’inscription « {{name}} » supprimée",
     "rotateFailed": "Impossible de faire tourner la clé d’inscription",
@@ -2337,54 +2339,6 @@
       "saveForwarding": "Impossible d’enregistrer les paramètres de redirection des journaux",
       "save": "Impossible d’enregistrer les paramètres"
     }
-  },
-  "orgNotificationSettings": {
-    "title": "Notifications",
-    "description": "Configurez les canaux de messagerie et alertez le routage pour vos équipes.",
-    "save": "Enregistrer les paramètres",
-    "managedByPartner": "Géré par un partenaire",
-    "email": {
-      "title": "Paramètres de l’email",
-      "fromAddress": "D’après l’adresse",
-      "replyTo": "Adresse de réponse",
-      "useCustomSmtp": "Utiliser un serveur SMTP personnalisé",
-      "smtpHost": "Hôte SMTP",
-      "port": "Port",
-      "username": "Nom d’utilisateur",
-      "encryption": "Chiffrement",
-      "tls": "TLS",
-      "ssl": "SSL",
-      "managedSmtp": "Utilisation de SMTP géré Breeze pour une livraison plus rapide."
-    },
-    "slack": {
-      "title": "Slack intégration",
-      "webhookUrl": "URL du webhook",
-      "defaultChannel": "Canal par défaut"
-    },
-    "webhooks": {
-      "title": "Notifications Webhook",
-      "placeholder": "https://api.example.com/alerts",
-      "empty": "Aucun webhook configuré.",
-      "savedEntry": "Webhook enregistré (URL masquée)"
-    },
-    "preferences": {
-      "title": "Préférences de notifications",
-      "alertType": "Type d’alerte",
-      "description": "Choisissez les canaux utilisés pour chaque type d’alerte.",
-      "channels": {
-        "email": "E-mail",
-        "slack": "Slack",
-        "webhook": "Webhook"
-      },
-      "alertTypes": {
-        "critical": "Incidents critiques",
-        "policy": "Violations des politiques",
-        "device": "Appareil hors ligne",
-        "updates": "Mises à jour des agents",
-        "billing": "Avis de facturation"
-      }
-    },
-    "notSet": "Non défini"
   },
   "orgPortalSettingsEditor": {
     "preview": {
@@ -3350,9 +3304,7 @@
       "description": "Toutes les exécutions dans vos organisations accessibles, les plus récentes en premier.",
       "filters": {
         "agent": "Agent",
-        "allAgents": "Tous les agents",
-        "status": "Statut",
-        "allStatuses": "Tous les statuts"
+        "status": "Statut"
       },
       "columns": {
         "agent": "Agent",
@@ -3801,6 +3753,7 @@
         "alertsJudged": "Alertes évaluées",
         "noiseFlagged": "Signalées comme bruit",
         "ticketsTriaged": "Tickets triés",
+        "ticketsTriagedNote": "« Tickets triés » est compté une fois par jour. La liste qu’il ouvre est lue maintenant et peut donc montrer des exécutions qui ne sont pas encore comptées.",
         "draftsSent": "Brouillons envoyés",
         "fixesExecuted": "Correctifs appliqués",
         "promoteEligible": "Opérations éligibles à la promotion",
@@ -6086,6 +6039,13 @@
     "emptyHint": "Lorsque quelqu’un autorise un client MCP (Claude.ai, ChatGPT, Cursor, …) à accéder aux données de votre partenaire, il apparaît ici afin que vous puissiez révoquer l’accès à tout moment.",
     "app": "Application",
     "registered": "Enregistré",
+    "authorizedBy": "Autorisée par",
+    "nobody": "Plus personne ne l'utilise",
+    "showMorePeople_one": "Afficher {{count}} personne de plus",
+    "showMorePeople_other": "Afficher {{count}} personnes de plus",
+    "showFewerPeople": "Afficher moins",
+    "peopleNotNamed_one": "et {{count}} autre personne",
+    "peopleNotNamed_other": "et {{count}} autres personnes",
     "lastUsed": "Dernière utilisation",
     "never": "Jamais",
     "actions": "Actions",
@@ -6093,9 +6053,17 @@
     "notEnabledTitle": "Les applications connectées ne sont pas activées sur ce serveur",
     "notEnabledBody": "MCP OAuth est désactivé sur ce serveur. Définissez MCP_OAUTH_ENABLED=true et redémarrez l'API pour autoriser les applications connectées.",
     "revokeConfirm": "Révoquer l’accès pour {{name}} ? Leur jeton d’accès cessera de fonctionner dans les 10 minutes.",
+    "revokeConfirmPeople_one": "Révoquer l’accès pour {{name}} ? Elle est utilisée par : {{people}}. L’accès au moyen de cette application cessera dans les 10 minutes, et cette personne devra l’autoriser de nouveau pour continuer.",
+    "revokeConfirmPeople_other": "Révoquer l’accès pour {{name}} ? Elle est utilisée par : {{people}}. L’accès au moyen de cette application cessera dans les 10 minutes, et chaque personne devra l’autoriser de nouveau pour continuer.",
+    "revokeConfirmCount_one": "Révoquer l’accès pour {{name}} ? {{count}} personne l’utilise. L’accès au moyen de cette application cessera dans les 10 minutes, et cette personne devra l’autoriser de nouveau pour continuer.",
+    "revokeConfirmCount_other": "Révoquer l’accès pour {{name}} ? {{count}} personnes l’utilisent. L’accès au moyen de cette application cessera dans les 10 minutes, et chacune devra l’autoriser de nouveau pour continuer.",
+    "revokeConfirmNobody": "Révoquer l’accès pour {{name}} ? Plus personne n’utilise cette application : personne ne perd son accès.",
     "revokeFailed": "Échec de la révocation ({{status}})",
     "revokeTitle": "Révoquer l’application connectée",
     "revokeSuccess": "L’accès de {{name}} a été révoqué",
+    "revokeSuccessPeople_one": "L’accès de {{name}} a été révoqué. {{count}} personne doit l’autoriser de nouveau pour l’utiliser.",
+    "revokeSuccessPeople_other": "L’accès de {{name}} a été révoqué. {{count}} personnes doivent l’autoriser de nouveau pour l’utiliser.",
+    "revokeSuccessNobody": "L’accès de {{name}} a été révoqué. Plus personne ne l’utilisait.",
     "revokeFailedGeneric": "Échec de la révocation",
     "networkError": "Erreur réseau",
     "networkErrorDuringRevoke": "Erreur réseau lors de la révocation",
@@ -6239,7 +6207,37 @@
     "name": "Nom",
     "yourName": "Votre nom",
     "email": "E-mail",
-    "emailCannotBeChangedHere": "Votre adresse e-mail ne peut pas être modifiée sur cette page.",
+    "emailChange": {
+      "change": "Modifier",
+      "title": "Modifier l’adresse e-mail",
+      "intro": "Un lien est envoyé à la nouvelle adresse. Le changement prend effet quand le lien est ouvert et confirmé sur la page affichée. Vous serez alors déconnecté partout. D’ici là, connectez-vous avec {{oldEmail}}.",
+      "newAddress": "Nouvelle adresse e-mail",
+      "submit": "Envoyer le lien",
+      "sending": "Envoi du lien…",
+      "invalidAddress": "Saisissez une adresse e-mail valide.",
+      "sameAddress": "C’est déjà votre adresse e-mail. Il n’y a rien à modifier.",
+      "passwordRequired": "Saisissez votre mot de passe actuel.",
+      "codeRequired": "Saisissez le code à 6 chiffres.",
+      "passkeyNote": "Vous confirmerez avec votre clé d’accès à l’envoi du lien.",
+      "useTextMessage": "Utiliser plutôt un SMS",
+      "smsNotAllowed": "Votre organisation n’autorise plus les codes par SMS ; aucun ne peut donc être envoyé pour confirmer le changement. Demandez à un administrateur de réinitialiser votre connexion à deux facteurs. Configurez ensuite ici un autre second facteur.",
+      "factorConfirmed": "Votre second facteur est confirmé.",
+      "linkSent": "Un lien a été envoyé à {{newEmail}}. Le changement prend effet quand le lien est ouvert et confirmé sur la page affichée. Vous serez alors déconnecté partout. D’ici là, connectez-vous avec {{oldEmail}}.",
+      "linkOpen": "Le changement vers {{newEmail}} n’est pas terminé. Le changement prend effet quand le lien est ouvert et confirmé sur la page affichée. Vous serez alors déconnecté partout. D’ici là, connectez-vous avec {{oldEmail}}. Si aucun e-mail n’est arrivé, envoyez un nouveau lien.",
+      "requestedAt": "Demandé : {{date}}",
+      "linkNotSent": "L’e-mail contenant le lien n’a pas pu être envoyé à {{newEmail}}. Vérifiez l’adresse. Si elle est exacte, un administrateur doit configurer l’envoi d’e-mails. Le changement prend effet quand le lien est ouvert et confirmé sur la page affichée. Vous serez alors déconnecté partout. D’ici là, connectez-vous avec {{oldEmail}}.",
+      "sendNewLink": "Envoyer un nouveau lien",
+      "wrongPassword": "Le mot de passe actuel est incorrect. Saisissez-le de nouveau.",
+      "confirmAgain": "La confirmation de votre second facteur a été refusée ou a expiré. Confirmez de nouveau.",
+      "tooManyTries": "Trop de tentatives. Réessayez dans {{minutes}} min.",
+      "managedBySso": "Votre organisation gère les adresses e-mail auprès de son fournisseur d’authentification unique. Demandez à un administrateur d’y modifier la vôtre.",
+      "setUpFactorFirst": "Configurez d’abord votre second facteur. Vous pourrez ensuite modifier votre adresse e-mail.",
+      "setUpFactor": "Configurer le second facteur",
+      "cannotChangeHere": "Ce compte n’a ni mot de passe ni second facteur ; son adresse e-mail ne peut donc pas être modifiée ici. Configurez d’abord un second facteur ou adressez-vous à un administrateur.",
+      "unclear": "Cela n’a pas fonctionné. À notre connaissance, rien n’a changé. Réessayez.",
+      "noConnection": "Le serveur est injoignable. Vérifiez votre connexion et réessayez.",
+      "failed": "Votre adresse e-mail n’a pas pu être modifiée. Réessayez."
+    },
     "passkeys": "Clés d’accès",
     "managePasskeysThatCanBeUsedAsMultiFactorAuthenticationFo": "Gérez les clés d’accès qui peuvent servir d’authentification multi-facteurs pour votre compte.",
     "loadingPasskeys": "Chargement des clés d’accès...",
@@ -7201,8 +7199,6 @@
       "auditRetention": "Conservation des audits",
       "auditRetentionDescription": "Durée de conservation des journaux d'audit",
       "communications": "Communications",
-      "notifications": "Notifications",
-      "notificationsDescription": "E-mail, Slack, webhooks",
       "ticketing": "Ticketterie",
       "ticketingDescription": "SLA et les dérogations de facturation",
       "ai": "IA",
@@ -10033,9 +10029,10 @@
     }
   },
   "notificationSettingsUnused": {
-    "text": "Ces paramètres sont enregistrés, mais pas encore utilisés : Breeze n’envoie rien avec l’expéditeur, le serveur de messagerie, Slack, les webhooks et les types d’alerte définis ici. Les alertes partent par les canaux de notification.",
+    "text": "Les paramètres de notification qui se trouvaient ici n’ont jamais été utilisés : Breeze n’envoyait rien avec eux. Les alertes partent par les canaux de notification.",
     "link": "Ouvrir la livraison des alertes",
-    "partnerText": "Les paramètres d’expéditeur, de serveur de messagerie et de Slack sont enregistrés ici, mais pas encore utilisés : Breeze n’envoie rien avec eux. Les paramètres Pushover sont utilisés. Les alertes partent par les canaux de notification."
+    "partnerText": "Les alertes partent par les canaux de notification.",
+    "senderText": "L’expéditeur des e-mails se règle sous"
   },
   "discardChanges": {
     "title": "Abandonner les modifications non enregistrées ?",

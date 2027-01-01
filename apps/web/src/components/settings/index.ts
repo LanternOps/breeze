@@ -10,7 +10,6 @@ export { default as ConnectSsoCard } from './ConnectSsoCard';
 export { default as MFASettings } from './MFASettings';
 export { default as OrgBrandingEditor } from './OrgBrandingEditor';
 export { default as OrgDefaultsEditor } from './OrgDefaultsEditor';
-export { default as OrgNotificationSettings } from './OrgNotificationSettings';
 export { default as OrgSecuritySettings } from './OrgSecuritySettings';
 export { default as OrgSettingsPage } from './OrgSettingsPage';
 export { default as OrganizationForm } from './OrganizationForm';

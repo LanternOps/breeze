@@ -419,7 +419,13 @@ export default function PartnerSettingsPage() {
             {/* Known guests: partner-wide MAC whitelist, with its own add/remove. */}
             {activeTab === 'knownGuests' && <KnownGuestsSettings />}
 
-            {activeTab === 'notifications' && card(<PartnerNotificationsTab data={state.notifications} onChange={v => update('notifications', v)} />)}
+            {activeTab === 'notifications' && card(
+              <PartnerNotificationsTab
+                data={state.notifications}
+                onChange={v => update('notifications', v)}
+                onOpenSenderAddresses={sendingDomainsVisible ? () => openTab('sendingDomains') : undefined}
+              />
+            )}
             {activeTab === 'eventLogs' && card(<PartnerEventLogsTab data={state.eventLogs} onChange={v => update('eventLogs', v)} />)}
             {activeTab === 'defaults' && card(
               <PartnerDefaultsTab data={state.defaults} onChange={v => update('defaults', v)} pinnableVersions={me.pinnableVersions} />

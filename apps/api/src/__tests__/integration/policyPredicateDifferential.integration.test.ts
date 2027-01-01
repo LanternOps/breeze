@@ -24,6 +24,9 @@ import {
   DISCOVERED_ASSETS, DISCOVERY_PROFILES, DROPPED_ASSET, DROPPED_ASSET_MONITOR, MERGED, monitorClauseControls, MOVED_ASSET,
   MONITORING_POLICY, MOVED_ASSET_MONITOR, NETWORK_MONITORS, NETWORK_ORG_TARGETS, NETWORK_TARGETS, NETWORK_WITNESS, orgClauseControls, SITES,
 } from './policyPredicateNetworkTargets';
+import {
+  ALERTS, DEVICE_VULNERABILITIES, LINKED_FINDING, ON_MOVED_DEVICE, SERVICE_TARGETS, SERVICE_WITNESS, TICKETS,
+} from './policyPredicateServiceTargets';
 
 const DATABASE_URL = process.env.DATABASE_URL!;
 const APP_ROLE = 'breeze_app';
@@ -427,7 +430,7 @@ const ORGANIZATIONS: Target = {
 
 const TARGETS: Target[] = [
   PPD_DIRECT, PPD_RESTRICTIVE, PPD_ALL_USING_ONLY, PPD_UPSERT, PPD_CHILD, DEVICES, CUSTOM_FIELD_VALUES, DEVICE_PATCHES, ORGANIZATIONS,
-  ...NETWORK_TARGETS,
+  ...NETWORK_TARGETS, ...SERVICE_TARGETS,
 ];
 // The targets the generic script runs on.
 const GENERIC_TARGETS = TARGETS.filter((x) => x.steps === undefined);
@@ -530,10 +533,13 @@ const CONTROLS = {
 } as const;
 type Control = keyof typeof CONTROLS;
 
-// The same controls for the network asset tables, as [table, controls].
-const NETWORK_CONTROLS = [
+// The same controls for the network asset, alert, ticket and device
+// vulnerability tables, as [table, controls].
+const CLAUSE_CONTROLS = [
   ...NETWORK_ORG_TARGETS.map((x) => [x, orgClauseControls(x.table, wrongPolicy('org_id'))] as const),
   [NETWORK_MONITORS, monitorClauseControls(wrongPolicy('org_id'))] as const,
+  ...SERVICE_TARGETS.map((x) => [x, orgClauseControls(x.table, wrongPolicy('org_id'),
+    x === DEVICE_VULNERABILITIES ? 'device_vulnerabilities' : undefined)] as const),
 ].map(([target, controls]) => ({ name: target.table, target, controls }));
 
 // ---------------------------------------------------------------------------
@@ -549,13 +555,13 @@ function plain(rows: readonly Row[]): Row[] {
 
 const quoteIdent = (name: string) => `"${name.replaceAll('"', '""')}"`;
 
-// Every column of the table, ordered by id. A timestamp column is compared
-// only as set or not set: defaults and triggers stamp the transaction's clock,
-// which differs between the two runs.
+// Every column of the table, ordered by id. A timestamp or transaction id
+// column is compared only as set or not set: defaults and triggers stamp the
+// transaction's clock or id, which differ between the two runs.
 async function tableState(tx: TransactionSql, table: string): Promise<Row[]> {
   const cols = await tx<{ name: string; ts: boolean }[]>`
     SELECT a.attname AS name,
-           a.atttypid IN ('timestamp'::regtype, 'timestamptz'::regtype) AS ts
+           a.atttypid IN ('timestamp'::regtype, 'timestamptz'::regtype, 'xid8'::regtype) AS ts
       FROM pg_catalog.pg_attribute a
      WHERE a.attrelid = ${table}::regclass AND a.attnum > 0 AND NOT a.attisdropped
      ORDER BY a.attnum
@@ -623,7 +629,7 @@ async function readState(tx: TransactionSql): Promise<Record<string, Row[]>> {
   await tx`SELECT set_config('breeze.scope', 'system', true)`;
   const state: Record<string, Row[]> = {};
   for (const target of TARGETS) state[target.table] = await tableState(tx, target.table);
-  state[WITNESS] = plain(await tx.unsafe(NETWORK_WITNESS));
+  state[WITNESS] = [...plain(await tx.unsafe(NETWORK_WITNESS)), ...plain(await tx.unsafe(SERVICE_WITNESS))];
   return state;
 }
 
@@ -1128,7 +1134,7 @@ describe('org-access policy forms on two tenants', () => {
     expect(stepOf(run, target, 'upsert new B key').sqlstate).toBe('42501');
   });
 
-  it.each(NETWORK_CONTROLS)('the comparison detects each wrong clause of $name on its own', async ({ target, controls }) => {
+  it.each(CLAUSE_CONTROLS)('the comparison detects each wrong clause of $name on its own', async ({ target, controls }) => {
     const oldRun = await runScript('org A', { convert: false });
     for (const { clause, install, step, outcome } of controls) {
       const wrongRun = await runScript('org A', { convert: true, wrongClause: install });
@@ -1158,7 +1164,7 @@ describe('org-access policy forms on two tenants', () => {
     }
   }, 120_000);
 
-  it('network asset tables: statements that read no column reach exactly the caller\'s own rows', async () => {
+  it('network asset, alert, ticket and device vulnerability tables: statements that read no column reach exactly the caller\'s own rows', async () => {
     const at = (run: RunResult, target: Target, name: string) => {
       const x = stepOf(run, target, `${name} reading no column`);
       return x.sqlstate ?? x.rowCount;
@@ -1170,7 +1176,7 @@ describe('org-access policy forms on two tenants', () => {
       ['system', ['A', 'B', 'C'], ['partner1', 'partner2']],
     ] as Array<[ContextName, Tenant[], Array<'partner1' | 'partner2'>]>) {
       const run = await runScript(ctx, { convert: false });
-      for (const target of NETWORK_TARGETS) {
+      for (const target of [...NETWORK_TARGETS, ...SERVICE_TARGETS]) {
         const label = `${ctx} ${target.table}`;
         // The caller's rows, as the owner counts them just before the step.
         const ids = [...orgs.map((k) => tenants.org[k]), ...partners.map((p) => tenants[p])];
@@ -1281,12 +1287,14 @@ describe('org-access policy forms on two tenants', () => {
     expect(monitor(DROPPED_ASSET_MONITOR('B'))).toMatchObject({ asset_id: DROPPED_ASSET('B'), is_active: true });
   });
 
-  it('tables whose policies read snmp_devices or network_monitors follow the parent row in both forms', async () => {
+  it('tables whose policies read snmp_devices, network_monitors, alerts or tickets follow the parent row in both forms', async () => {
     for (const convert of [false, true]) {
       const run = await runScript('org A', { convert });
       for (const [target, what, read] of [
         [NETWORK_TARGETS[4]!, 'threshold on the %s device', 'read alert thresholds'],
         [NETWORK_MONITORS, 'rule on the %s monitor', 'read alert rules'],
+        [ALERTS, 'notification on the %s alert', 'read notifications'],
+        [TICKETS, 'comment on the %s ticket', 'read comments'],
       ] as const) {
         const at = (verb: string, k: Tenant) => { const x = stepOf(run, target, `${verb} a ${what.replace('%s', k)}`); return x.sqlstate ?? x.rowCount; };
         expect(stepOf(run, target, read).rows, read).toHaveLength(2);
@@ -1294,6 +1302,20 @@ describe('org-access policy forms on two tenants', () => {
         expect([at('insert', 'B'), at('update', 'B'), at('delete', 'B')], what).toEqual(['42501', 0, 0]);
       }
     }
+  });
+
+  it('alerts, tickets and device vulnerabilities follow a device moved to another organization, and a deleted ticket is unlinked', async () => {
+    const owners = (run: RunResult) => SERVICE_TARGETS.map((x) =>
+      stateTenant(run, x, ON_MOVED_DEVICE[x.table as keyof typeof ON_MOVED_DEVICE]('A')));
+    const linked = (state: Record<string, Row[]>, k: Tenant) =>
+      state[DEVICE_VULNERABILITIES.table]!.find((r) => r.id === LINKED_FINDING(k))!.ticket_id !== null;
+    const both = await runScript('partner list {A,B}', { convert: true });
+    expect([linked(both.initial, 'A'), linked(both.initial, 'B')]).toEqual([true, true]);
+    expect(owners(both)).toEqual(['B', 'B', 'B']);
+    expect([linked(both.state, 'A'), linked(both.state, 'B')]).toEqual([false, false]);
+    const orgA = await runScript('org A', { convert: true });
+    expect(owners(orgA)).toEqual(['A', 'A', 'A']);
+    expect([linked(orgA.state, 'A'), linked(orgA.state, 'B')]).toEqual([false, true]);
   });
 
   it('SECURITY DEFINER functions subject to row security give the same outcome in both forms', async () => {

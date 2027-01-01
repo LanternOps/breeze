@@ -8,6 +8,7 @@ import {
   type VerifyAuthenticationResponseOpts,
   type VerifyRegistrationResponseOpts
 } from '@simplewebauthn/server';
+import { decodeAttestationObject, isoBase64URL } from '@simplewebauthn/server/helpers';
 import { getRedis } from './redis';
 
 const DEFAULT_RP_NAME = 'Breeze RMM';
@@ -147,6 +148,42 @@ async function runVerification<T>(purpose: PasskeyPurpose, verify: () => Promise
   }
 }
 
+/** Well above a real chain: a credential certificate, a few intermediates and a root. */
+export const MAX_ATTESTATION_CERTIFICATES = 8;
+
+/**
+ * The formats whose certificates, if they have any, are all in `attStmt.x5c`.
+ *
+ * Left out: `android-safetynet`, which carries them inside a signed token, and
+ * `android-key`, which we have no use for. Do not add either back, or a new
+ * format, without a security review of what the library does with it.
+ */
+const ACCEPTED_ATTESTATION_FORMATS: ReadonlySet<unknown> = new Set(['none', 'packed', 'fido-u2f', 'apple', 'tpm']);
+
+/**
+ * Refuse an attestation with an implausible number of certificates before the
+ * library builds a path through them. We ask for no attestation, but the client
+ * picks the format and the certificates, and the cost of that search grows with
+ * the square of their number.
+ *
+ * Everything this cannot read is refused too, never left to the library: the
+ * library may still manage to read it.
+ */
+export function assertAttestationWithinBounds(response: VerifyRegistrationResponseOpts['response']): void {
+  const attestation = decodeAttestationObject(isoBase64URL.toBuffer(response.response.attestationObject));
+  if (!ACCEPTED_ATTESTATION_FORMATS.has(attestation.get('fmt'))) {
+    throw new Error('attestation format is not accepted');
+  }
+  const certificates: unknown = attestation.get('attStmt').get('x5c');
+  if (certificates === undefined) return;
+  if (!Array.isArray(certificates)) {
+    throw new Error('attestation certificates are not a list');
+  }
+  if (certificates.length > MAX_ATTESTATION_CERTIFICATES) {
+    throw new Error(`attestation carries more than ${MAX_ATTESTATION_CERTIFICATES} certificates`);
+  }
+}
+
 export function resolveWebAuthnConfig(): WebAuthnConfig {
   const origin = trimTrailingSlash(
     envString('WEBAUTHN_ORIGIN')
@@ -199,13 +236,16 @@ export async function verifyPasskeyRegistration(input: {
   const config = resolveWebAuthnConfig();
   const challenge = await consumePasskeyChallenge('registration', input.userId, input.epochs);
 
-  return runVerification('registration', () => verifyRegistrationResponse({
-    response: input.response,
-    expectedChallenge: challenge,
-    expectedOrigin: config.origin,
-    expectedRPID: config.rpID,
-    requireUserVerification: true
-  }));
+  return runVerification('registration', async () => {
+    assertAttestationWithinBounds(input.response);
+    return verifyRegistrationResponse({
+      response: input.response,
+      expectedChallenge: challenge,
+      expectedOrigin: config.origin,
+      expectedRPID: config.rpID,
+      requireUserVerification: true
+    });
+  });
 }
 
 export function registrationInfoToPasskeyFields(
