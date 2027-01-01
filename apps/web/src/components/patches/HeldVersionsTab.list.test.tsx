@@ -77,6 +77,53 @@ describe('the requests of the held versions', () => {
   });
 });
 
+// The server as it is after a write: what it lists next has changed.
+const serveWrites = () => fetchWithAuth.mockImplementation(async (_url: string, init?: RequestInit) => {
+  if (init?.method !== 'POST') return new Response(JSON.stringify({ data: held }));
+  const { state, packageId, version, note } = JSON.parse(init.body as string);
+  const others = (held as { packageId: string; version: string }[]).filter((row) => row.packageId !== packageId || row.version !== version);
+  held = state === 'released' ? others : [...others, hold('h9', packageId.split('.')[0], { packageId, version, origin: 'manual', reasonCode: 'manual', note: note ?? null })];
+  return new Response(JSON.stringify({ success: true }));
+});
+
+describe('the rows after a write that succeeded', () => {
+  beforeEach(serveWrites);
+
+  it('Release: the released version is gone and the others stay', async () => {
+    render(<HeldVersionsTab />);
+    fireEvent.click(await releaseButton('Zoom.Zoom 6.4'));
+    fireEvent.click(await screen.findByTestId('held-version-release-confirm'));
+    await waitFor(() => expect(names()).toEqual(['Acme', 'Foo']));
+  });
+
+  it('Hold a version: the dialog closes and the version is in the list with its note', async () => {
+    held = [MANUAL];
+    render(<HeldVersionsTab />);
+    fireEvent.click(await screen.findByTestId('held-versions-hold-button'));
+    fireEvent.change(screen.getByTestId('hold-version-package'), { target: { value: 'Foo.Git' } });
+    fireEvent.change(screen.getByTestId('hold-version-version'), { target: { value: '2.50.0' } });
+    fireEvent.change(screen.getByTestId('hold-version-note'), { target: { value: 'Breaks the build' } });
+    fireEvent.click(screen.getByTestId('hold-version-submit'));
+    const row = await screen.findByTestId('held-versions-table-row-h9');
+    for (const text of ['Foo.Git', '2.50.0', 'Breaks the build']) expect(row).toHaveTextContent(text);
+    expect(screen.queryByTestId('hold-version-submit')).toBeNull();
+    expect(names()).toEqual(['Acme', 'Foo']);
+  });
+
+  it('Hold for all: the version is no longer held for one organization only, and offers that no more', async () => {
+    held = [LIMITED];
+    render(<HeldVersionsTab />);
+    await releaseButton('Zoom.Zoom 6.4');
+    fireEvent.click(menuOf('h1')!);
+    fireEvent.click(await screen.findByText('Hold for all'));
+    const row = await screen.findByTestId('held-versions-table-row-h9');
+    expect(row).toHaveTextContent('6.4');
+    expect(row).not.toHaveTextContent('Only for');
+    expect(names()).toEqual(['Zoom']);
+    expect(menuOf('h9')).toBeUndefined();
+  });
+});
+
 describe('the list of held versions', () => {
   it('starts in the order of the server, and sorts all versions by a column', async () => {
     render(<HeldVersionsTab />);
@@ -112,6 +159,27 @@ describe('the list of held versions', () => {
     const card = screen.getByTestId('held-versions-cards-card-h2');
     for (const text of ['Acme.Acme', '1.0', 'Manual', 'Held by Dana', 'Breaks SSO']) expect(card).toHaveTextContent(text);
     expect(within(card).getByRole('button', { name: 'Release Acme.Acme 1.0' })).toBeInTheDocument();
+  });
+
+  it('with every column hidden that can be, a row still says the version and the one organization it is held for', async () => {
+    held = [LIMITED, hold('h4', 'Zoom', { version: '6.5' })];
+    const columns = ['package', 'version', 'type', 'why', 'until'].map((id) => ({ id, visible: false }));
+    useAuthStore.setState({ user: { ...useAuthStore.getState().user, preferences: { lists: { 'held-versions': { v: 1, columns, pageSize: 50 } } } } as never });
+    render(<HeldVersionsTab />);
+    await releaseButton('Zoom.Zoom 6.4');
+    const row = (id: string) => screen.getByTestId(`held-versions-table-row-${id}`);
+    expect(screen.queryByTestId('held-versions-table-sort-why')).toBeNull();
+    expect(row('h1')).toHaveTextContent('6.4');
+    expect(row('h1')).toHaveTextContent('Only for Contoso');
+    expect(row('h4')).toHaveTextContent('6.5');
+    expect(row('h4')).not.toHaveTextContent('Only for');
+    expect(screen.getByTestId('held-versions-cards-card-h1')).toHaveTextContent('Only for Contoso');
+  });
+
+  it('says once for which organization a version is held', async () => {
+    render(<HeldVersionsTab />);
+    await releaseButton('Zoom.Zoom 6.4');
+    expect(within(screen.getByTestId('held-versions-table-row-h1')).getAllByText(/^Only for Contoso/)).toHaveLength(1);
   });
 
   it('a person who may not manage them gets the rows and no action', async () => {
