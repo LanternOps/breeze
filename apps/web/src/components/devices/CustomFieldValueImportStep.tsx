@@ -6,13 +6,16 @@ import { fetchWithAuth } from '../../stores/auth';
 import { runAction } from '../../lib/runAction';
 import { parseCsv } from '../../lib/csvParse';
 import { asList } from '@/lib/asList';
+import { listRowSelection } from '../shared/list/rowSelection';
+import { useListSelection } from '../shared/list/useListSelection';
+import { useUnsavedForm } from '../settings/unsavedForms';
 import { coerceCellForType, type CustomFieldImportDateFormat } from './customFieldImportCoercion';
 import type { ImportSystem } from './CustomFieldDefinitionImportStep';
 import { guessValueColumnRoles } from './customFieldImportHelpers';
 import CustomFieldImportPreviewTable, {
   bulkSelectableValueRows,
-  defaultValueImportSelection,
   isValueRowSelectable,
+  valueRowId,
   type AnnotatedValueRow,
   type MappingTarget,
 } from './CustomFieldImportPreviewTable';
@@ -157,9 +160,11 @@ interface Props {
   source: ImportSystem;
   onCommitted?: (summary: ValueImportSummary) => void;
   onUnauthorized?: () => void;
+  /** An import is being written: the wizard stays open meanwhile. */
+  onBusyChange?: (busy: boolean) => void;
 }
 
-export default function CustomFieldValueImportStep({ organizationId, source, onCommitted, onUnauthorized }: Props) {
+export default function CustomFieldValueImportStep({ organizationId, source, onCommitted, onUnauthorized, onBusyChange }: Props) {
   const { t } = useTranslation('devices');
   const fileInputRef = useRef<HTMLInputElement>(null);
   const [fileName, setFileName] = useState<string | null>(null);
@@ -219,8 +224,13 @@ export default function CustomFieldValueImportStep({ organizationId, source, onC
   const [previewRows, setPreviewRows] = useState<AnnotatedValueRow[] | null>(null);
   const [previewStale, setPreviewStale] = useState(false);
   const [builtRows, setBuiltRows] = useState<DeviceCustomFieldImportRow[]>([]);
-  const [selected, setSelected] = useState<Set<number>>(new Set());
   const [picks, setPicks] = useState<Map<number, string>>(new Map());
+  const selection = useListSelection<AnnotatedValueRow>({
+    getRowId: valueRowId,
+    isSelectable: (row) =>
+      isValueRowSelectable(row, picks) || { reason: t('customFieldImportPreview.unresolved') },
+    resetKey: '',
+  });
   const [previewing, setPreviewing] = useState(false);
   const [previewProgress, setPreviewProgress] = useState<{ done: number; total: number } | null>(null);
   const [committing, setCommitting] = useState(false);
@@ -240,7 +250,7 @@ export default function CustomFieldValueImportStep({ organizationId, source, onC
       setPreviewRows(null);
       setPreviewStale(false);
       setBuiltRows([]);
-      setSelected(new Set());
+      selection.clear();
       setPicks(new Map());
       setSummary(null);
       setNotAttempted(0);
@@ -335,6 +345,33 @@ export default function CustomFieldValueImportStep({ organizationId, source, onC
   );
   const totalValues = importRows.reduce((n, r) => n + r.values.length, 0);
 
+  /** A range with Shift, like the box for all, passes over a row whose device was only picked. */
+  const rangeRows = (clicked: AnnotatedValueRow) => {
+    const bulk = new Set(bulkSelectableValueRows(previewRows ?? []));
+    return (previewRows ?? []).filter((r) => bulk.has(r) || r === clicked || selection.isSelected(valueRowId(r)));
+  };
+  const bulkTicks = listRowSelection(selection, {
+    rows: bulkSelectableValueRows(previewRows ?? []),
+    getRowId: valueRowId,
+    rowLabel: (row) => rowLabels.get(row.index) ?? t('customFieldValueImport.errorRow', { index: row.index + 1 }),
+  });
+  const ticks = {
+    ...bulkTicks,
+    onToggleRow: (row: AnnotatedValueRow, shiftKey: boolean) =>
+      selection.toggleRow(row, { shiftKey, pageRows: rangeRows(row) }),
+  };
+  /** What the button counts and the request carries. */
+  const chosenIndexes = (previewRows ?? [])
+    .filter((r) => selection.isSelected(valueRowId(r)) && isValueRowSelectable(r, picks))
+    .map((r) => r.index);
+
+  // A loaded file and its mapping are lost when the step goes away.
+  useUnsavedForm(csvRows.length > 0 && (summary === null || notAttempted > 0));
+  useEffect(() => {
+    onBusyChange?.(committing);
+    return () => onBusyChange?.(false);
+  }, [committing, onBusyChange]);
+
   async function preview() {
     setPreviewing(true);
     setSummary(null);
@@ -364,7 +401,9 @@ export default function CustomFieldValueImportStep({ organizationId, source, onC
       setPreviewRows(merged);
       setPreviewStale(false);
       setBuiltRows(importRows);
-      setSelected(defaultValueImportSelection(merged));
+      // Only rows whose device was found without help start ticked.
+      selection.clear();
+      selection.togglePage(bulkSelectableValueRows(merged));
       setPicks(new Map());
     } catch {
       // A failed (re-)preview must not leave a stale, fully-committable table
@@ -374,7 +413,7 @@ export default function CustomFieldValueImportStep({ organizationId, source, onC
       setPreviewRows(null);
       setPreviewStale(false);
       setBuiltRows([]);
-      setSelected(new Set());
+      selection.clear();
       setPicks(new Map());
     } finally {
       setPreviewing(false);
@@ -384,13 +423,6 @@ export default function CustomFieldValueImportStep({ organizationId, source, onC
 
   async function commit() {
     if (!previewRows) return;
-    // Defense in depth: the checkbox `disabled` attribute is the primary
-    // guard, but `commit()` re-derives selectability itself rather than
-    // trusting `selected` blindly — a future bulk-select feature or a stale
-    // index after re-preview must not be able to submit an unpickable row.
-    const chosenIndexes = previewRows
-      .filter((r) => selected.has(r.index) && isValueRowSelectable(r, picks))
-      .map((r) => r.index);
     if (chosenIndexes.length === 0) return;
     const chosenRows = chosenIndexes.map((i) => {
       const row = previewRows.find((r) => r.index === i)!;
@@ -442,11 +474,7 @@ export default function CustomFieldValueImportStep({ organizationId, source, onC
         // This chunk is done (succeeded or reported its own row-level errors,
         // either way the server has ruled on it) — never resend it if the
         // operator retries after a LATER chunk fails.
-        setSelected((prev) => {
-          const next = new Set(prev);
-          for (const ir of chunk) next.delete(ir.originalIndex);
-          return next;
-        });
+        selection.settle({ rowIds: chunk.map((ir) => String(ir.originalIndex)) });
         setCommitProgress((p) => (p ? { ...p, done: p.done + 1 } : p));
       }
       setSummary(aggregate);
@@ -614,23 +642,23 @@ export default function CustomFieldValueImportStep({ organizationId, source, onC
           )}
           <CustomFieldImportPreviewTable
             rows={previewRows}
-            selected={selected}
-            onSelectedChange={setSelected}
+            selection={ticks}
             picks={picks}
             rowLabels={rowLabels}
             onPick={(index, deviceId) => setPicks((prev) => new Map(prev).set(index, deviceId))}
           />
+          <span role="status" className="sr-only">{selection.announcement}</span>
           <div className="flex flex-wrap items-center gap-3">
             <button
               type="button"
               data-testid="cf-val-commit"
               onClick={commit}
-              disabled={committing || selected.size === 0}
+              disabled={committing || chosenIndexes.length === 0}
               className="rounded-md bg-primary px-3 py-1.5 text-sm font-medium text-primary-foreground hover:opacity-90 disabled:opacity-50"
             >
               {committing
                 ? t('customFieldValueImport.actions.importing')
-                : t('customFieldValueImport.actions.import', { count: selected.size })}
+                : t('customFieldValueImport.actions.import', { count: chosenIndexes.length })}
             </button>
             {commitProgress && commitProgress.total > 1 && (
               <span data-testid="cf-val-commit-progress" className="text-xs text-muted-foreground">

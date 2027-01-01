@@ -3415,6 +3415,7 @@
   },
   "list": {
     "selection": {
+      "selectAll": "Tümünü seç",
       "selectPage": "Bu sayfadaki tümünü seç",
       "selectRow": "{{name}} öğesini seç",
       "selectAllMatching": "Eşleşen {{formatted}} satırın tümünü seç",

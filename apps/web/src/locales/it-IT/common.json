@@ -3415,6 +3415,7 @@
   },
   "list": {
     "selection": {
+      "selectAll": "Seleziona tutti",
       "selectPage": "Seleziona tutto in questa pagina",
       "selectRow": "Seleziona {{name}}",
       "selectAllMatching": "Seleziona tutti i {{formatted}} risultati corrispondenti",

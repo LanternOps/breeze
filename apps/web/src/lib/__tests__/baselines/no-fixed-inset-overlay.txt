@@ -9,7 +9,6 @@ components/auth/IdleWarningDialog.tsx
 components/automations/AutomationRunHistory.tsx
 components/automations/AutomationsPage.tsx
 components/devices/DeviceEdrPanel.tsx
-components/devices/RmmCustomFieldImport.tsx
 components/discovery/NetworkTopologyMap.tsx
 components/layout/CommandPalette.tsx
 components/layout/Header.tsx

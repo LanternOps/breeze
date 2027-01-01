@@ -4,8 +4,18 @@ import type { ListRowSelection } from './parts';
 
 const boxClass = 'h-5 w-5 shrink-0 rounded border-border disabled:cursor-not-allowed disabled:opacity-50';
 
+interface SelectPageBoxProps<Row> {
+  selection: ListRowSelection<Row>;
+  testId: string;
+  /** For a list without pages, or a part of a list. Default: "Select all on this page". */
+  label?: string;
+  /** In a header cell: the label is for screen readers only. */
+  hideLabel?: boolean;
+  disabled?: boolean;
+}
+
 /** "Select all on this page", for a body that has no header row to carry it. */
-export function SelectPageBox<Row>({ selection, testId }: { selection: ListRowSelection<Row>; testId: string }) {
+export function SelectPageBox<Row>({ selection, testId, label, hideLabel = false, disabled = false }: SelectPageBoxProps<Row>) {
   const { t } = useTranslation('common');
   const ref = useRef<HTMLInputElement>(null);
   useEffect(() => {
@@ -17,11 +27,12 @@ export function SelectPageBox<Row>({ selection, testId }: { selection: ListRowSe
         ref={ref}
         type="checkbox"
         checked={selection.pageState === 'all'}
+        disabled={disabled}
         onChange={() => selection.onTogglePage()}
         data-testid={testId}
         className={boxClass}
       />
-      {t('list.selection.selectPage')}
+      <span className={hideLabel ? 'sr-only' : undefined}>{label ?? t('list.selection.selectPage')}</span>
     </label>
   );
 }
