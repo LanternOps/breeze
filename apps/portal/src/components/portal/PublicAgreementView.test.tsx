@@ -213,29 +213,68 @@ describe('PublicAgreementView', () => {
     mockGet({ error: 'Session expired', statusCode: 401 } as never);
     render(<PublicAgreementView token={TOKEN} />);
     const err = await screen.findByTestId('public-agreement-error');
-    expect(err.textContent).toContain('This agreement link is invalid or has expired.');
+    expect(screen.getByRole('heading', { level: 1, name: "This agreement link doesn't work" })).toHaveFocus();
+    expect(err.textContent).toContain('It may have expired');
+    expect(err.textContent).toContain('ask the company that sent it for a new one');
+    expect(screen.queryByTestId('public-agreement-retry')).toBeNull();
     expect(document.body.textContent).not.toContain('Session expired');
   });
 
   it.each([
+    ['a server error', { error: 'Internal error', statusCode: 500 }],
+    ['too many requests', { error: 'Too many requests', statusCode: 429 }],
+    ['a lost connection', { error: 'Network error' }],
+  ])('%s is never called expired: Try again loads the agreement', async (_label, failure) => {
+    const spy = mockGet(failure as never);
+    render(<PublicAgreementView token={TOKEN} />);
+    const err = await screen.findByTestId('public-agreement-error');
+    expect(screen.getByRole('heading', { level: 1, name: "We couldn't open this agreement" })).toHaveFocus();
+    expect(err.textContent).not.toMatch(/expired|invalid|Internal error|Network error|Too many/);
+    spy.mockResolvedValue({ data: { data: DETAIL }, statusCode: 200 });
+    fireEvent.click(screen.getByTestId('public-agreement-retry'));
+    await screen.findByTestId('document-root');
+    expect(spy).toHaveBeenCalledTimes(2);
+    expect(screen.queryByTestId('public-agreement-error')).toBeNull();
+  });
+
+  it('a retry that fails for good ends on the dead-link text', async () => {
+    const spy = mockGet({ error: 'Network error' });
+    render(<PublicAgreementView token={TOKEN} />);
+    await screen.findByTestId('public-agreement-retry');
+    spy.mockResolvedValue({ error: 'This link is invalid or has expired', statusCode: 401 });
+    fireEvent.click(screen.getByTestId('public-agreement-retry'));
+    expect(await screen.findByRole('heading', { name: "This agreement link doesn't work" })).toBeTruthy();
+    expect(screen.queryByTestId('public-agreement-retry')).toBeNull();
+  });
+
+  it('a rejected load can be tried again too', async () => {
+    vi.spyOn(console, 'error').mockImplementation(() => {});
+    vi.spyOn(portalApi, 'getPublicAgreement').mockRejectedValue(new Error('offline'));
+    render(<PublicAgreementView token={TOKEN} />);
+    expect(await screen.findByTestId('public-agreement-retry')).toBeTruthy();
+  });
+
+  it.each([
     ['LINK_REVOKED', 'This agreement request was withdrawn', 'contact Lantern IT'],
-    ['AGREEMENT_EXPIRED', 'This agreement request has expired', null],
-    ['ORG_UNAVAILABLE', 'This link is no longer available', null],
-  ])('410 %s renders a branding-only unavailable state', async (code, text, contact) => {
+    ['AGREEMENT_EXPIRED', 'This agreement request has expired', 'Ask Lantern IT to send you a new one'],
+    ['ORG_UNAVAILABLE', 'This link is no longer available', 'Ask Lantern IT'],
+  ])('410 %s has a title, the reason and who to ask', async (code, title, next) => {
     mockGet({ error: 'gone', code, statusCode: 410, errorData: { branding: { partnerName: 'Lantern IT' } } } as never);
     render(<PublicAgreementView token={TOKEN} />);
     const el = await screen.findByTestId('public-agreement-unavailable');
-    expect(el.textContent).toContain(text);
-    if (contact) expect(el.textContent).toContain(contact);
+    expect(screen.getByRole('heading', { level: 1, name: title })).toHaveFocus();
+    expect(el.textContent).toContain(next);
     expect(screen.queryByTestId('public-agreement-sign')).toBeNull();
     expect(screen.queryByTestId('document-root')).toBeNull();
+    expect(screen.queryByTestId('public-agreement-retry')).toBeNull();
   });
 
-  it('LINK_REVOKED without branding omits the contact line', async () => {
-    mockGet({ error: 'gone', code: 'LINK_REVOKED', statusCode: 410 } as never);
+  it.each(['LINK_REVOKED', 'AGREEMENT_EXPIRED', 'ORG_UNAVAILABLE'])('410 %s without a name still says who to ask', async (code) => {
+    mockGet({ error: 'gone', code, statusCode: 410 } as never);
     render(<PublicAgreementView token={TOKEN} />);
     const el = await screen.findByTestId('public-agreement-unavailable');
-    expect(el.textContent).not.toContain('contact');
+    expect(el.textContent).toContain('the company that sent it');
+    expect(el.textContent).not.toMatch(/null|undefined/);
   });
 
   it('uploaded templates render the file viewer pointing at the token file route', async () => {

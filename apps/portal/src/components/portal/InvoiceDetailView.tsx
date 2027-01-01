@@ -2,6 +2,7 @@ import { InvoicePaymentPanel } from './autopay/InvoicePaymentPanel';
 import { runAction } from '@/lib/runAction';
 import { invoiceAutopayInput } from '@/lib/api';
 import { withBase } from '@/lib/basePath';
+import { replaceLocation } from '@/lib/replaceLocation';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { ArrowLeft, AlertCircle, Download } from 'lucide-react';
 import { type BrandingConfig, type CustomerDocumentBranding, type InvoiceDetail, type InvoiceStatus, buildPortalApiUrl, portalApi } from '@/lib/api';
@@ -24,6 +25,9 @@ interface InvoiceDetailViewProps {
   error?: string | null;
   /** HTTP status of the failed load: 404 reads as \"not found\"; anything else is an outage. */
   statusCode?: number;
+  /** The address says the customer comes from the payment page (?paid=1). The page knows
+   *  before this component may read the address, so Pay isn't in the first render either. */
+  returned?: boolean;
 }
 
 /** The three fields the document shell actually needs, normalised from either
@@ -38,7 +42,7 @@ interface DocBranding {
  *  rounded to cents; non-taxable lines / a non-positive rate return null (shown
  *  as '—'). The header Tax stays invoice.taxTotal (authoritative). */
 
-export function InvoiceDetailView({ detail: detailProp = null, initial, error, statusCode }: InvoiceDetailViewProps) {
+export function InvoiceDetailView({ detail: detailProp = null, initial, error, statusCode, returned = false }: InvoiceDetailViewProps) {
   const detail = initial ?? detailProp;
   // Partner branding for the document shell. Invoices used to render unbranded
   // while proposals rendered branded, because only the quote payloads carried
@@ -85,7 +89,11 @@ export function InvoiceDetailView({ detail: detailProp = null, initial, error, s
   const [payError, setPayError] = useState<string | null>(null);
   const [payTerminal, setPayTerminal] = useState(false);
   // Verify-on-return settle state. 'idle' until we detect the post-Checkout return.
-  const [settleState, setSettleState] = useState<'idle' | 'settling' | 'pending' | 'failed'>('idle');
+  const [settleState, setSettleState] = useState<'idle' | 'settling' | 'pending' | 'failed'>(returned ? 'settling' : 'idle');
+  const [checking, setChecking] = useState(false);
+  const [checkedAt, setCheckedAt] = useState<Date | null>(null);
+  /** Which question to the server is the current one; leaving the page retires it. */
+  const settleRun = useRef(0);
 
   useEffect(() => {
     if (payloadBranding) return;
@@ -104,31 +112,53 @@ export function InvoiceDetailView({ detail: detailProp = null, initial, error, s
     if (!detail) return;
     const params = new URLSearchParams(window.location.search);
     if (params.get('paid') !== '1') return;
-    const sessionId = params.get('session_id');
-    if (!sessionId) {
+    if (!params.get('session_id')) {
       // Came back from Checkout without a session id: we can't confirm, but
       // the customer just paid and must not see a silent "Sent".
       console.error('[portal] checkout return without session_id', { invoiceId: detail.invoice.id });
       setSettleState('pending');
       return;
     }
-
-    const invoiceId = detail.invoice.id;
-    let cancelled = false;
     setSettleState('settling');
-    void runAction<{ settled: boolean; invoiceId?: string }>({
-      request: () => portalApi.settleInvoice(invoiceId, sessionId),
-      onOutcome: (message, error) => {
-        if (!cancelled && error) { setPayError(message); setSettleState('failed'); }
-      },
-      successMessage: 'Payment checked.', errorFallback: 'Could not confirm payment. Please try again.',
-    }).then(result => {
-      if (cancelled) return;
-      if (result?.settled) window.location.replace(withBase(`/invoices/${invoiceId}`));
-      else if (result) setSettleState('pending');
-    });
-    return () => { cancelled = true; };
+    void confirmPayment(detail, false);
+    return () => { settleRun.current += 1; };
   }, [detail]);
+  useEffect(() => () => { settleRun.current += 1; }, []);
+
+  /** Ask the server whether the payment arrived; if so, open the invoice without the return
+   *  flags. The invoice itself is read too: on Check again (`recheck`), because the background
+   *  sweep may have booked the payment and a return without a session id has nothing else;
+   *  and after "settled", which the server also says of a charge it could not book. Opening
+   *  such an invoice would offer Pay for money already taken. */
+  async function confirmPayment(current: InvoiceDetail, recheck: boolean) {
+    const run = ++settleRun.current;
+    const { id, amountPaid } = current.invoice;
+    const sessionId = new URLSearchParams(window.location.search).get('session_id');
+    setChecking(recheck);
+    let settled = false;
+    let failed = false;
+    if (sessionId) {
+      const result = await runAction<{ settled: boolean; invoiceId?: string }>({
+        request: () => portalApi.settleInvoice(id, sessionId),
+        onOutcome: (_message, isError) => { failed = isError; },
+        successMessage: 'Payment checked.', errorFallback: 'Could not confirm payment.',
+      });
+      settled = result?.settled === true;
+    }
+    if (recheck || settled) {
+      const latest = (await portalApi.getInvoice(id).catch(() => null))?.data?.invoice;
+      const open = !!latest && PAYABLE_STATUSES.has(latest.status);
+      const nothingBooked = open && Number(latest.amountPaid) === 0;
+      const booked = !!latest && (!open || Number(latest.amountPaid) > Number(amountPaid));
+      settled = booked || (settled && !nothingBooked);
+      failed = failed || !latest;
+    }
+    if (run !== settleRun.current) return;
+    if (settled) { replaceLocation(withBase(`/invoices/${id}`)); return; }
+    setSettleState(failed ? 'failed' : 'pending');
+    setChecking(false);
+    if (recheck) setCheckedAt(new Date());
+  }
 
   if (error || !detail) {
     return (
@@ -152,7 +182,10 @@ export function InvoiceDetailView({ detail: detailProp = null, initial, error, s
 
   const { invoice } = detail;
   const currency = invoice.currencyCode;
-  const canPay = PAYABLE_STATUSES.has(invoice.status) && Number(invoice.balance) > 0
+  // Back from the payment page and not confirmed: the payment may well have gone through, so
+  // Pay is not offered. The address without the return flags offers it again.
+  const confirming = settleState !== 'idle' && PAYABLE_STATUSES.has(invoice.status);
+  const canPay = !confirming && PAYABLE_STATUSES.has(invoice.status) && Number(invoice.balance) > 0
     && detail.onlinePaymentAvailable !== false; // #7509
   // Deposit-aware charge amount — matches what the server's pay route charges (Task 8),
   // so the button label and the deposit strip never diverge from the actual charge.
@@ -210,17 +243,40 @@ export function InvoiceDetailView({ detail: detailProp = null, initial, error, s
     }
   };
 
+  // aria-disabled, not disabled: the button keeps the keyboard focus while it checks.
+  const checkButton = (
+    <button type="button" className={cn(BTN_SECONDARY, 'aria-disabled:opacity-50')} aria-disabled={checking}
+      data-testid="invoice-check-again" onClick={() => { if (!checking) void confirmPayment(detail, true); }}>
+      {checking ? 'Checking…' : 'Check again'}
+    </button>
+  );
+  const checkResult = checkedAt && (
+    <div className="space-y-1.5" data-testid="invoice-check-result">
+      <p>{`Last checked at ${checkedAt.toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })}${settleState === 'failed' ? '.' : ': not confirmed yet.'}`}</p>
+      <p>If you didn&apos;t finish paying, open this invoice again from your invoice list and pay it there.</p>
+      <p>{`If you did and it stays like this, contact ${branding?.partnerName ?? 'your IT team'}.`}</p>
+    </div>
+  );
+
   const notices = (
     <>
-      {settleState === 'settling' && <Notice tone="primary" title="Confirming your payment…" data-testid="invoice-settle-confirming" />}
-      {settleState === 'failed' && (
-        <Notice tone="destructive" title="We couldn't confirm your payment just now." data-testid="invoice-settle-failed">
-          <p>{`If your card was charged, it will be applied shortly, and ${branding?.partnerName ?? 'your IT team'} can confirm it for you.`}</p>
-        </Notice>
-      )}
-      {settleState === 'pending' && (
-        <Notice tone="primary" title="Thanks! We're still confirming your payment." data-testid="invoice-settle-pending">
-          <p>This can take a moment. Refresh shortly to see it applied.</p>
+      {/* One notice for every answer, so the button (and the keyboard focus on it) stays. */}
+      {confirming && (
+        <Notice tone={settleState === 'failed' ? 'destructive' : 'primary'}
+          title={settleState === 'settling' ? 'Confirming your payment…'
+            : settleState === 'failed' ? "We couldn't confirm your payment just now." : "Thanks! We're still confirming your payment."}
+          data-testid={settleState === 'settling' ? 'invoice-settle-confirming' : `invoice-settle-${settleState}`}
+          action={settleState === 'settling' ? undefined : checkButton}>
+          {settleState !== 'settling' && (
+            <>
+              <p>
+                {settleState === 'failed'
+                  ? `If your card was charged, it will be applied shortly, and ${branding?.partnerName ?? 'your IT team'} can confirm it for you. You can't pay again until we know, so that you don't pay twice.`
+                  : "This usually takes a minute or two. You can't pay again while we confirm it, so that you don't pay twice."}
+              </p>
+              {checkResult}
+            </>
+          )}
         </Notice>
       )}
       {invoice.status === 'paid' && !detail.autopayStatus && <Notice tone="success" title="Paid. Thank you." />}
@@ -253,14 +309,15 @@ export function InvoiceDetailView({ detail: detailProp = null, initial, error, s
       <div className={RAIL}>
         <InvoicePaymentPanel portal
           currency={currency} balance={invoice.balance} dueDate={invoice.dueDate} status={invoice.status}
-          canPay={canPay} onlinePaymentUnavailable={detail.onlinePaymentAvailable === false && PAYABLE_STATUSES.has(invoice.status)}
-          charge={chargeNow} autopayStatus={detail.autopayStatus ?? null} autopayEnrolled={detail.autopayEnrolled === true}
+          canPay={canPay} onlinePaymentUnavailable={!confirming && detail.onlinePaymentAvailable === false && PAYABLE_STATUSES.has(invoice.status)}
+          // Not "please pay it below" while the payment that was just made is being confirmed.
+          charge={chargeNow} autopayStatus={confirming ? null : detail.autopayStatus ?? null} autopayEnrolled={detail.autopayEnrolled === true}
           saveOffer={detail.autopay} bankTarget={{ invoiceId: invoice.id }} bankOffer={detail.bankAutopay}
           collectionInProgress={collectionInProgress} partnerName={branding?.partnerName}
           paying={paying} onPay={save => void payInvoice(save)} payTestId="invoice-pay-button" processingTestId="invoice-collection-processing"
           release={() => portalApi.releaseAutopayConfirmation(invoice.id)} notices={notices}
           download={(
-            <button type="button" onClick={() => void downloadPdf()} disabled={downloading} className={cn(canPay ? BTN_SECONDARY : BTN_PRIMARY, 'w-full')}>
+            <button type="button" onClick={() => void downloadPdf()} disabled={downloading} className={cn(canPay || confirming ? BTN_SECONDARY : BTN_PRIMARY, 'w-full')}>
               <Download className="h-4 w-4" aria-hidden="true" />
               {downloading ? 'Preparing…' : 'Download PDF'}
             </button>

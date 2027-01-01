@@ -55,4 +55,9 @@ describe('PublicQuoteView — replaced proposal', () => {
     expect(screen.getByTestId('public-quote-error')).not.toBeNull();
     expect(screen.queryByTestId('public-quote-superseded')).toBeNull();
   });
+
+  it('has a title that takes focus, so a screen reader hears why the proposal is gone', () => {
+    render(<PublicQuoteView token="t" initial={null} superseded={{ partnerName: 'Acme MSP' }} />);
+    expect(screen.getByRole('heading', { level: 1, name: 'This proposal was replaced' })).toHaveFocus();
+  });
 });

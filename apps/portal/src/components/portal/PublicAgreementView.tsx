@@ -6,6 +6,7 @@ import { portalApi, publicAgreementFilePath, publicApiPath, type PublicAgreement
 import { cn } from '@/lib/utils';
 import { portalAgreementHostComponents } from './documentHostComponents';
 import { SignaturePanel } from './SignaturePanel';
+import { StatePanel } from './autopay/StatePanel';
 import { BTN_SECONDARY } from './ui';
 
 type Status = PublicAgreementDetail['request']['status'];
@@ -18,7 +19,8 @@ interface PublicAgreementViewProps {
 
 type Gone = { code: string | undefined; partnerName: string | null };
 
-const GENERIC_INVALID = 'This agreement link is invalid or has expired.';
+/** The card every "no agreement to show" state sits on (the sheet of AutopayShell). */
+const PANEL = 'mx-auto w-full max-w-xl rounded-xl border border-border bg-card p-5 sm:p-8';
 
 function dateOf(value: string): { text: string; iso: string } {
   const dateOnly = /^\d{4}-\d{2}-\d{2}$/.test(value);
@@ -38,20 +40,25 @@ function statusChip(status: Status): NonNullable<DocumentHeaderModel['status']> 
   }
 }
 
-function goneMessage(gone: Gone): string {
+/** A request the API refuses by name (410): the title and who to ask. */
+function goneCopy(gone: Gone): { title: string; next: string } {
+  const sender = gone.partnerName ?? 'the company that sent it';
   if (gone.code === 'LINK_REVOKED') {
-    return `This agreement request was withdrawn${gone.partnerName ? ` — please contact ${gone.partnerName}` : ''}.`;
+    return { title: 'This agreement request was withdrawn', next: `There is nothing for you to sign. If you expected to, please contact ${sender}.` };
   }
-  if (gone.code === 'AGREEMENT_EXPIRED') return 'This agreement request has expired.';
-  return 'This link is no longer available.';
+  if (gone.code === 'AGREEMENT_EXPIRED') {
+    return { title: 'This agreement request has expired', next: `It can't be signed any more. Ask ${sender} to send you a new one.` };
+  }
+  return { title: 'This link is no longer available', next: `Ask ${sender} if you still need to sign this agreement.` };
 }
 
 export function PublicAgreementView({ token, initial = null }: PublicAgreementViewProps) {
   const [detail, setDetail] = useState<PublicAgreementDetail | null>(initial);
   const [loading, setLoading] = useState(initial == null);
-  const [invalid, setInvalid] = useState(false);
   const [gone, setGone] = useState<Gone | null>(null);
-  const [loadError, setLoadError] = useState<string | null>(null);
+  /** The load failed in a way that may pass (no answer, 429, 5xx): offer to try again. */
+  const [loadFailed, setLoadFailed] = useState(false);
+  const [attempt, setAttempt] = useState(0);
   const [status, setStatus] = useState<Status | ''>(initial?.request.status ?? '');
   const [busy, setBusy] = useState(false);
   const [msg, setMsg] = useState<string | null>(null);
@@ -67,25 +74,25 @@ export function PublicAgreementView({ token, initial = null }: PublicAgreementVi
       if (res.data?.data) {
         setDetail(res.data.data);
         setStatus(res.data.data.request.status);
-      } else if (res.statusCode === 401) {
-        setInvalid(true);
       } else if (res.statusCode === 410) {
         const branding = (res.errorData as { branding?: { partnerName?: string } } | undefined)?.branding;
         setGone({ code: res.code, partnerName: branding?.partnerName ?? null });
-      } else {
-        setLoadError(res.error ?? GENERIC_INVALID);
-      }
+      } else if (res.statusCode !== 400 && res.statusCode !== 401) {
+        setLoadFailed(true);
+      } // else: a link the API doesn't know or no longer honours; it answers both the same.
       setLoading(false);
     }).catch((err: unknown) => {
       // portalApi normally resolves to { error }; never leave the page on
       // "Loading agreement…" if it ever rejects.
       if (cancelled) return;
       console.error('[PublicAgreementView] load failed', err);
-      setLoadError(GENERIC_INVALID);
+      setLoadFailed(true);
       setLoading(false);
     });
     return () => { cancelled = true; };
-  }, [token, initial]);
+  }, [token, initial, attempt]);
+
+  const tryAgain = () => { setLoadFailed(false); setLoading(true); setAttempt((n) => n + 1); };
 
   const view = useMemo(() => {
     if (!detail) return null;
@@ -129,24 +136,40 @@ export function PublicAgreementView({ token, initial = null }: PublicAgreementVi
 
   if (loading) {
     return (
-      <div data-testid="public-agreement-loading" className="mx-auto max-w-lg p-8 text-center text-sm text-muted-foreground">
+      <div data-testid="public-agreement-loading" role="status" className="mx-auto max-w-lg p-8 text-center text-sm text-muted-foreground">
         Loading agreement…
       </div>
     );
   }
 
   if (gone) {
+    const copy = goneCopy(gone);
     return (
-      <div data-testid="public-agreement-unavailable" role="status" className="mx-auto max-w-lg p-8 text-center">
-        <p className="text-sm">{goneMessage(gone)}</p>
+      <div className={PANEL}>
+        <StatePanel title={copy.title} testId="public-agreement-unavailable"><p>{copy.next}</p></StatePanel>
       </div>
     );
   }
 
-  if (invalid || loadError || !detail || !view) {
+  if (loadFailed) {
     return (
-      <div data-testid="public-agreement-error" role="alert" className="mx-auto max-w-lg p-8 text-center text-destructive">
-        <p className="text-sm">{invalid || !loadError ? GENERIC_INVALID : loadError}</p>
+      <div className={PANEL}>
+        <StatePanel title="We couldn't open this agreement" testId="public-agreement-error"
+          primary={{ label: 'Try again', onClick: tryAgain, testId: 'public-agreement-retry' }}>
+          <p>Something went wrong on our side or with the connection. Nothing about your agreement has changed.</p>
+          <p>Try again in a moment. If it keeps happening, let the company that sent it know.</p>
+        </StatePanel>
+      </div>
+    );
+  }
+
+  if (!detail || !view) {
+    return (
+      <div className={PANEL}>
+        <StatePanel title="This agreement link doesn't work" testId="public-agreement-error">
+          <p>It may have expired, or part of the address may be missing. Check that you opened the whole link from your email.</p>
+          <p>If it still doesn&apos;t work, ask the company that sent it for a new one.</p>
+        </StatePanel>
       </div>
     );
   }

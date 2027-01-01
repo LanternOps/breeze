@@ -64,6 +64,8 @@ export default function BankAutopayPayment({target,offer,returning=false,partner
   const [identity,setIdentity]=useState<Identity|null>(null);
   /** F-4: a debit that already started, remembered so a reload never asks to "finish paying". */
   const [started,setStarted]=useState<{total:string}|null>(null);
+  /** The invoice was read on return, but bank payment is no longer offered for it. */
+  const [withdrawn,setWithdrawn]=useState(false);
   const outcome=(text:string,error:boolean)=>{setMessage(text);setFailed(error);};
   /** Shows a freshly read offer against the terms this setup authorized. The same terms
    * stay accepted (#7897); different terms need a new authorization and bank setup,
@@ -100,10 +102,11 @@ export default function BankAutopayPayment({target,offer,returning=false,partner
       const next:Target={invoiceId:stored.invoiceId,...(stored.publicToken!==undefined?{publicToken:stored.publicToken}:{})};
       void read(next).then(response=>{
         if(canceled)return;
-        if(response.data?.invoice.id!==stored.invoiceId||!response.data.bankAutopay)throw new Error();
+        if(response.data?.invoice.id!==stored.invoiceId)throw new Error();
         const b=response.data.branding;
         setIdentity({partnerName:b?.partnerName??null,supportEmail:b?.contactEmail??null,logoUrl:b?.logoUrl??null,
           invoiceNumber:response.data.invoice.invoiceNumber??null});
+        if(!response.data.bankAutopay){setWithdrawn(true);return;}
         show({target:next,offer:response.data.bankAutopay,setupSessionId:session,accepted:storedTerms(stored.accepted)});
       }).catch(()=>{if(!canceled)outcome('Could not reload the invoice. Refresh to try again.',true);});
     }catch{outcome('This return is incomplete. Open the invoice and try again.',true);}
@@ -203,6 +206,12 @@ export default function BankAutopayPayment({target,offer,returning=false,partner
     <p>{`${started.total} is being collected from your bank account. Bank payments usually take a few business days to clear, and we'll email you a receipt when it does.`}</p>
     <p>You can close this page.</p>
   </StatePanel>);
+  const unavailable=()=>returning?frame(<StatePanel title="Bank payment isn't available right now" testId="autopay-bank-unavailable"
+    primary={invoiceHref?{label:'Back to the invoice',href:invoiceHref,testId:'autopay-bank-view-invoice'}:null}>
+    <p>This invoice can't be paid from a bank account at the moment.</p>
+    <p>{`Open the invoice ${invoiceHref?'':'from your email '}to see its status and how to pay.`}</p>
+  </StatePanel>):<p className="text-sm text-muted-foreground" data-testid="autopay-bank-unavailable">Bank payment isn't available for this invoice right now. You can pay it by card.</p>;
+  if(withdrawn)return unavailable();
   if(!view){
     if(!returning)return null;
     if(cancelled)return frame(<StatePanel title="Your bank connection wasn't finished" mark={{tone:'neutral',label:'Not paid'}}
@@ -215,7 +224,7 @@ export default function BankAutopayPayment({target,offer,returning=false,partner
     </StatePanel>:<StatePanel title="Finishing your bank connection…" testId="autopay-bank-return-status"><p>This takes a few seconds.</p></StatePanel>);
   }
   const pending=!!view.setupSessionId&&view.offer.methodStatus==='pending_verification';
-  if(!view.offer.available&&!pending)return frame(<p className="text-sm text-muted-foreground" data-testid="autopay-bank-unavailable">Bank payment isn't available for this invoice right now. You can pay it by card.</p>);
+  if(!view.offer.available&&!pending)return unavailable();
   const tone:'destructive'|'primary'=failed?'destructive':'primary';
   const body=<section data-testid="autopay-bank-module" className="space-y-4">
     {returning&&<h1 className="font-display text-[1.75rem] font-semibold leading-tight tracking-tight text-foreground">
