@@ -117,7 +117,7 @@ fix(web): the jobs of one device, a question before typed time is lost, and the 
 ## Summary
 
 - **Backup jobs of one device.** The backup job list has a filter "Device", chosen and shown by name. The link under a device's job history reads "All backup jobs of <device>" and opens exactly those. The filter goes when the organization changes, as the configuration does.
-- **Log time on the timesheet.** What is typed there is asked about before it is lost: closing the panel, another technician, another week, leaving the page. What the page filled in itself does not count. The week and technician controls ask for an entry that is being corrected, too, and logging time for another week no longer closes such an entry.
+- **Log time on the timesheet.** What is typed there is asked about before it is lost: closing the panel, another technician, another week, leaving the page. What the page filled in itself does not count. The week and technician controls ask for an entry that is being corrected, too, and while its change is being sent the move waits for the answer. Time logged for another week leaves the sheet with an entry that is being corrected; the message says under which day and week the new one is.
 - **PAM audit export.** The CSV has a last column "Organization", empty where the name is not known. The other columns keep their places.
 
 The ticket page mounts the same Log time form and is unchanged.
@@ -145,9 +145,9 @@ Refs #14905
 
 ## Testing
 
-- Web tests of the changed folders, `components/shared`, `src/lib/__tests__`, `src/lib/i18n`, `src/locales` and every test that reads the source from disk: 521 of 521 files, 11,389 tests passed, 1 todo.
+- Web tests of the changed folders, `components/shared`, `src/lib/__tests__`, `src/lib/i18n`, `src/locales` and every test that reads the source from disk: 529 of 529 files, 11,739 tests passed, 1 todo.
 - `npx eslint src` in `apps/web`: passed.
-- `pnpm pre-pr`: 69 passed, 0 failed, 0 skipped (with `astro check` and the API typecheck).
+- `pnpm pre-pr`: 71 passed, 0 failed, 0 skipped (with `astro check` and the API typecheck).
 - New tests were seen to fail before each change.
 
 Not verified:
@@ -174,3 +174,53 @@ https://claude.ai/code/session_01JTrnXGTGZREH3Qiap21XiH
 - R1: **closed**
 - R2: **closed**
 - R3: **closed**
+
+## Round 2
+
+`origin/fix/shared-parts-joined-26` is merged into `fix/doors-between-records`; `origin/main` was not merged. No pull request was opened. Where this section says something else than the text above, this section holds: decisions 3 and 5 above are replaced. The pull request text above is brought up to date (base, Log time, counts).
+
+| What must be true | State | Test (`TimesheetPage.twoForms.test.tsx`, unless named) |
+|---|---|---|
+| Entry changed, nothing being sent: week, technician, address and "Open in week" ask, once | true | "a changed entry, nothing being sent", five ways |
+| The change is being sent: nothing is asked, the move waits, is made after a success; refused, the form stays | true for the week and technician controls and for Edit on another entry; **the address still asks**, see below | "a correction that is being sent" in `TimesheetPage.unsaved.test.tsx` |
+| Text in Log time: the same controls ask, once, also with a changed entry; closing Log time asks only for itself | true | "text in Log time" and "both", five ways each; "closing one of two forms" |
+| Log time saved while an entry is being changed: the week stays, the message says what was saved | true | "while an entry is being changed: its week stays …" |
+| Log time saved with nothing else open: its week and day are shown | true | "with nothing else open …" |
+
+### How it is solved
+
+- One function, `leaveEntry(change, closesLog)` in `TimesheetPage.tsx`, decides what a move closes and asks for that only. The controls call it once; keeping both sides as they were asked twice.
+- Edit on another entry closes no Log time, so text there is not asked about and stays.
+- An entry being sent **and** text in Log time: the text is asked about once, then the move waits. Refused: both forms keep their text. Text typed in Log time after the move began to wait is asked about before the move.
+- Time logged for another week while the change of an entry is being sent: the sheet goes there after a success and stays after a refusal.
+- The message for time logged beside a changed entry is new: "Time logged. It is under <day>, in the week of <week>." One key, `timeLoggedIn`, in 8 locales, and one optional prop, `savedMessage`, of `TicketQuickTimeEntry`. The ticket page does not pass it and says what it said.
+- `backup/monitoring.mdx` keeps both facts: the name of the configuration opens the job, and the filter by device. `features/ticketing.mdx` has one sentence on the new message.
+
+### Tests of the two sides
+
+- One was changed, because it said the opposite of what is decided now: in `TimesheetPage.unsaved.test.tsx`, "time logged in another week asks before the page goes there" is now "… leaves the page on this one, and asks nothing".
+- In `TimesheetPage.times.test.tsx` the two tests in conflict are those of the other side (they move by the address, because the arrows wait now). All others are kept.
+- New: `TimesheetPage.twoForms.test.tsx`, 29 tests. Seen red: with both sides simply put together, 34 tests of the timesheet failed, new and old. The three for "Open in week" failed there also because of a mistake in their test data, so they were not seen red for the right reason.
+
+### Decision for the owner
+
+- **The address (Back, a link) asks also while a change is being sent.** The browser has already moved by then, the guard for it is in the shared `components/settings/unsavedForms.tsx`, and two tests of the other side expect the question. Recommendation: keep it. To let it wait, `useUnsavedForms` needs an option such as `hold: (go: () => void) => boolean`, asked in its `claimHashChange` before `leave(…)`.
+
+### Checks
+
+| Check | Result |
+|---|---|
+| Web tests: `components/{time,tickets,backup,pam,shared}`, `src/lib/__tests__`, `src/lib/i18n`, `src/locales` and every test that reads the source from disk | 529 of 529 files passed (of 3539), 11,739 tests, 1 todo; on the merge commit |
+| `TimesheetPage.twoForms.test.tsx` after the last change | 29 passed |
+| `pnpm pre-pr`, complete, on the last commit | 71 passed, 0 failed, 0 skipped; with the web type check, eslint and the API typecheck |
+
+The first `pre-pr` on the merge commit failed in the web type check with three errors, all in the new test file. The commit after the merge corrects the types of two test helpers and changes nothing else.
+
+Not verified: nothing was looked at in a browser; the whole web suite, the API suites and Playwright were not run. No second reviewer was used in this round.
+
+### Look at in a browser
+
+1. /timesheet, own week, slow connection: change an entry, Save, at once the arrow to another week. "Saving…" stands beside the arrows, then the week changes. Nothing is asked.
+2. The same with text in Log time: one question, then the wait.
+3. Change an entry, do not save, and log time for a day of last week: the week stays, and the message names the day and the week.
+4. Change an entry and type in Log time; press Log time: only its text is asked about, and the entry stays.
