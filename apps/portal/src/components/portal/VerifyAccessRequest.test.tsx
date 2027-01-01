@@ -74,6 +74,40 @@ describe('VerifyAccessRequest', () => {
     expect(screen.queryByTestId('request-access-confirm')).toBeNull();
   });
 
+  it('keeps the place the person was going to in its links, also when they request access again', async () => {
+    const keep = () =>
+      sessionStorage.setItem('portal-sign-in-place', JSON.stringify({ place: '/approvals#req-1', at: Date.now() }));
+    const hrefs = (el: HTMLElement) => [...el.querySelectorAll('a')].map((a) => a.getAttribute('href'));
+    try {
+      keep();
+      reply = { status: 200, body: { outcome: 'existing_account' } };
+      const first = render(<VerifyAccessRequest />);
+      await confirm();
+      expect(hrefs(await screen.findByTestId('request-access-existing'))).toEqual([
+        '/login?next=%2Fapprovals#req-1',
+        '/forgot-password?next=%2Fapprovals#req-1',
+      ]);
+      first.unmount();
+
+      keep();
+      openLink('');
+      const second = render(<VerifyAccessRequest />);
+      expect(hrefs(await screen.findByTestId('request-access-invalid'))).toEqual([
+        '/request-access?next=%2Fapprovals#req-1',
+      ]);
+      second.unmount();
+    } finally {
+      sessionStorage.clear();
+    }
+  });
+
+  it('never takes the token of the link along as the place', async () => {
+    reply = { status: 200, body: { outcome: 'existing_account' } };
+    render(<VerifyAccessRequest />);
+    await confirm();
+    expect((await screen.findByTestId('request-access-existing')).innerHTML).not.toContain(TOKEN);
+  });
+
   it('renders request_unavailable and existing_account', async () => {
     reply = { status: 200, body: { outcome: 'request_unavailable' } };
     const first = render(<VerifyAccessRequest />);

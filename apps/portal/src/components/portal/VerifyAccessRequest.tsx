@@ -1,4 +1,4 @@
-import { withBase } from '@/lib/basePath';
+import { useSignInLink } from '@/lib/nextPath';
 import React, { useEffect, useState } from 'react';
 import { Loader2, AlertCircle } from 'lucide-react';
 import { confirmPortalAccessRequest } from '@/lib/selfRegistration';
@@ -58,6 +58,8 @@ export function VerifyAccessRequest() {
     setToken(value);
     setReady(true);
   }, []);
+  // After the effect above: the token must be gone before the address is read.
+  const signInLink = useSignInLink({ remembered: true });
 
   const confirm = async () => {
     if (!token || phase.kind === 'busy') return;
@@ -93,7 +95,7 @@ export function VerifyAccessRequest() {
       {showInvalid && (
         <div role="alert" data-testid="request-access-invalid" className="space-y-2 text-center text-sm">
           <p className="text-foreground">This link is invalid or has expired.</p>
-          <a href={withBase('/request-access')} className={LINK}>
+          <a href={signInLink('/request-access')} className={LINK}>
             Request access again
           </a>
         </div>
@@ -115,10 +117,10 @@ export function VerifyAccessRequest() {
         <div role="status" data-testid="request-access-existing" className="space-y-2 text-center text-sm text-foreground">
           <p>You already have an account. Sign in or reset your password.</p>
           <p className="flex items-center justify-center gap-4">
-            <a href={withBase('/login')} className={LINK}>
+            <a href={signInLink('/login')} className={LINK}>
               Sign in
             </a>
-            <a href={withBase('/forgot-password')} className={LINK}>
+            <a href={signInLink('/forgot-password')} className={LINK}>
               Reset password
             </a>
           </p>
@@ -134,7 +136,7 @@ export function VerifyAccessRequest() {
       {phase.kind === 'spent' && (
         <div role="alert" data-testid="request-access-spent" className="space-y-2 text-center text-sm text-foreground">
           <p>{phase.message}</p>
-          <a href={withBase('/login')} className={LINK}>
+          <a href={signInLink('/login')} className={LINK}>
             Back to sign in
           </a>
         </div>
