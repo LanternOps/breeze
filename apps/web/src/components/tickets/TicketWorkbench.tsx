@@ -26,6 +26,7 @@ import type { TicketTab } from './ticketsPageHash';
 import TicketRefreshNotice from './TicketRefreshNotice';
 import MergeTicketDialog from './MergeTicketDialog';
 import { TicketTriageControls, ticketHeader } from './TicketFocusHeader';
+import TicketAiCards from './TicketAiCards';
 import TicketConversation from './TicketConversation';
 import TicketComposerZone from './TicketComposerZone';
 import TicketSituationColumn from './TicketSituationColumn';
@@ -90,6 +91,16 @@ interface Props {
   /** A tab was pressed, or something in it is to be seen. Never on a wide screen, which shows both. */
   onTabChange?: (tab: TicketTab) => void;
 }
+
+/**
+ * Below 640px, and in a window too low to leave the conversation about 240px
+ * beside the header and the composer, the whole workbench scrolls in place of
+ * the conversation and the details.
+ */
+const PAGE_SCROLLS = 'max-sm:overflow-visible max-sm:basis-auto [@media(max-height:719px)]:overflow-visible [@media(max-height:719px)]:basis-auto';
+
+/** Beside a conversation that scrolls with the page, the details stay in view and scroll on their own. */
+const DETAILS_STAY = '[@media(max-height:719px)]:sticky [@media(max-height:719px)]:top-0 [@media(max-height:719px)]:max-h-[calc(100dvh-10rem)] [@media(max-height:719px)]:overflow-y-auto';
 
 const TAB_ID_PREFIX = 'ticket-workbench-tab-';
 
@@ -165,7 +176,7 @@ export default function TicketWorkbench({ ticketId, focusCommentId, onChanged, o
   useEffect(() => {
     if (anchor) setFocusTab('conversation');
   }, [anchor, setFocusTab]);
-  // Phone width: the pinned tab bar and composer zone, kept out of where a
+  // Where the workbench scrolls: the pinned tab bar and composer zone, kept out of where a
   // linked message lands (#14081).
   const workbenchRef = useRef<HTMLDivElement>(null);
   const tabBarRef = useRef<HTMLDivElement>(null);
@@ -896,9 +907,11 @@ export default function TicketWorkbench({ ticketId, focusCommentId, onChanged, o
   return (
     <TicketActionProvider value={ticketAction}>
     <StateRegion label={ticket.subject} className="h-full min-h-0">
-    {/* Below 640px the whole view scrolls: the header goes away with the thread,
-        while the tab bar (sticky top) and the composer (sticky bottom) stay. */}
-    <div ref={workbenchRef} className="flex h-full min-h-0 flex-col max-sm:overflow-y-auto" data-testid="ticket-workbench" aria-busy={loading || undefined}>
+    {/* What does not fit scrolls here: the header goes away with the thread, while
+        the tab bar (sticky top) and the composer (sticky bottom) stay. On a phone
+        and in a low window that is the whole view (PAGE_SCROLLS); elsewhere only
+        what the conversation's minimum height leaves no room for. */}
+    <div ref={workbenchRef} className="flex h-full min-h-0 flex-col overflow-y-auto" data-testid="ticket-workbench" aria-busy={loading || undefined}>
       <div className="shrink-0 space-y-2 border-b px-4 py-3 max-sm:py-2">
         <RecordHeader
           kind="ticket"
@@ -959,7 +972,7 @@ export default function TicketWorkbench({ ticketId, focusCommentId, onChanged, o
       {/* The strip that RecordTabs draws. Its panels are not used: they unmount
           with their tab, and the reply being written has to stay. */}
       {showTabs && (
-        <div ref={tabBarRef} className="shrink-0 border-b bg-background px-4 max-sm:sticky max-sm:top-0 max-sm:z-20 [&>div]:border-b-0" data-testid="ticket-workbench-tabs">
+        <div ref={tabBarRef} className="sticky top-0 z-20 shrink-0 border-b bg-background px-4 [&>div]:border-b-0" data-testid="ticket-workbench-tabs">
           <OverflowTabs
             alwaysScroll
             ariaLabel={t('ticketFocus.sections')}
@@ -974,7 +987,9 @@ export default function TicketWorkbench({ ticketId, focusCommentId, onChanged, o
         </div>
       )}
 
-      <div className="flex min-h-0 flex-1 max-sm:shrink-0 max-sm:grow max-sm:basis-auto">
+      {/* Never shorter than the conversation's minimum and the composer: the details
+          count for no height of their own (contain-size) until the page scrolls. */}
+      <div className="flex shrink-0 grow basis-auto">
         <div
           id={overflowPanelId('conversation', TAB_ID_PREFIX)}
           role={showTabs ? 'tabpanel' : undefined}
@@ -983,7 +998,7 @@ export default function TicketWorkbench({ ticketId, focusCommentId, onChanged, o
           className="flex min-h-0 min-w-0 flex-1 flex-col"
           data-testid="ticket-workbench-conversation"
         >
-          <div className="min-h-0 flex-1 overflow-y-auto max-sm:overflow-visible max-sm:basis-auto">
+          <div className={cn('min-h-60 grow basis-0 overflow-y-auto', PAGE_SCROLLS)} data-testid="ticket-workbench-thread">
             <TicketConversation
               focusCommentId={wide || focusTab === 'conversation' ? anchor : null}
               ticket={ticket}
@@ -996,15 +1011,13 @@ export default function TicketWorkbench({ ticketId, focusCommentId, onChanged, o
               canManageAnyComment={canManage}
               mergedFromNumbers={mergedFromNumbers}
             />
+            {canEdit && <TicketAiCards config={config} categories={categories} ai={ai} />}
           </div>
           <TicketComposerZone
             zoneRef={composerZoneRef}
             ticket={ticket}
             merged={merged}
             canWrite={canWrite}
-            config={config}
-            categories={categories}
-            ai={ai}
             resolve={{
               open: resolveOpen,
               note: resolutionNote,
@@ -1037,9 +1050,10 @@ export default function TicketWorkbench({ ticketId, focusCommentId, onChanged, o
           aria-labelledby={showTabs ? overflowTabId('details', TAB_ID_PREFIX) : undefined}
           aria-label={showTabs ? undefined : t('ticketFocus.tabs.details')}
           hidden={showTabs && focusTab !== 'details'}
-          className={cn('min-h-0 overflow-y-auto max-sm:overflow-visible', showTabs ? 'w-full' : 'w-[360px] shrink-0 border-l')}
+          className={cn('min-h-60 overflow-y-auto contain-size max-sm:contain-none [@media(max-height:719px)]:contain-none', PAGE_SCROLLS, showTabs ? 'w-full' : 'w-[360px] shrink-0 border-l')}
           data-testid="ticket-workbench-rail"
         >
+          <div className={showTabs ? undefined : DETAILS_STAY}>
           <TicketSituationColumn
             ticket={ticket}
             merged={merged}
@@ -1068,6 +1082,7 @@ export default function TicketWorkbench({ ticketId, focusCommentId, onChanged, o
             }}
           />
           <TicketWorkPanel ticketId={ticket.id} canEdit={canEdit} canDiagnose={canEdit && canReadDevice} />
+          </div>
         </aside>
       </div>
 

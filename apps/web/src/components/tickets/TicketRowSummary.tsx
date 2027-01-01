@@ -41,12 +41,13 @@ export default function TicketRowSummary({ ticket, config, hideOrg = false }: Pr
   const meta = metaParts(ticket, hideOrg);
   return (
     <>
-      {/* Line 1: number, subject (gives way first), then only the
-          chips whose value is not the default; narrow, the chips
-          wrap under the subject instead of crushing it. */}
-      <div className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1 @xl:flex-nowrap">
+      {/* Line 1: number, subject (gives way first, down to 10rem), then only
+          the chips whose value is not the default. At every width they wrap
+          under the subject instead of crushing it or running under what
+          stands beside this cell. In a wide list they follow the subject. */}
+      <div className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1">
         <span className="shrink-0 font-mono text-xs text-muted-foreground">{ticket.internalNumber ?? '·'}</span>
-        <span className="min-w-0 flex-1 basis-40 truncate text-sm font-medium @xl:flex-initial @xl:basis-auto">{ticket.subject}</span>
+        <span className="min-w-0 flex-1 basis-40 truncate text-sm font-medium @4xl:max-w-max">{ticket.subject}</span>
         {/* Defaults carry no information on a board of mostly-default rows. */}
         {ticket.priority !== 'normal' && <TicketPriorityChip ticket={ticket} config={config} />}
         {ticket.status !== 'open' && <TicketStatusChip ticket={ticket} config={config} />}
