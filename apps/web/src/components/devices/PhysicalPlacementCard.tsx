@@ -3,6 +3,7 @@ import type { FormEvent } from 'react';
 import { MapPin } from 'lucide-react';
 import { Trans, useTranslation } from 'react-i18next';
 import { ConfirmDialog } from '../shared/ConfirmDialog';
+import { MissingValue } from '../shared/states/MissingValue';
 import { useRecordFetch } from '@/hooks/useRecordOrg';
 import { ActionError, handleActionError, runAction } from '../../lib/runAction';
 import { usePermissions } from '../../lib/permissions';
@@ -36,7 +37,6 @@ type PhysicalPlacementCardProps = {
 type FormState = { room: string; rack: string; rackUnit: string; heightU: string };
 type FormErrors = Partial<Record<keyof FormState, string>>;
 
-const DASH = '—';
 const UNIT_RE = /^\d+$/;
 
 export function isPlacementResponse(v: unknown): v is PlacementResponse {
@@ -240,11 +240,11 @@ export default function PhysicalPlacementCard({ subject, id, linkedDeviceName, o
   const placement = data.placement;
   const readOnly = linked || !canWrite;
 
-  const fields: Array<{ key: keyof FormState; label: string; value: string }> = [
-    { key: 'room', label: t('physicalPlacementCard.room'), value: placement?.room ?? DASH },
-    { key: 'rack', label: t('physicalPlacementCard.rack'), value: placement?.rack ?? DASH },
-    { key: 'rackUnit', label: t('physicalPlacementCard.rackUnit'), value: placement?.rackUnit != null ? String(placement.rackUnit) : DASH },
-    { key: 'heightU', label: t('physicalPlacementCard.heightU'), value: placement?.heightU != null ? String(placement.heightU) : DASH },
+  const fields: Array<{ key: keyof FormState; label: string; value: string | null }> = [
+    { key: 'room', label: t('physicalPlacementCard.room'), value: placement?.room ?? null },
+    { key: 'rack', label: t('physicalPlacementCard.rack'), value: placement?.rack ?? null },
+    { key: 'rackUnit', label: t('physicalPlacementCard.rackUnit'), value: placement?.rackUnit != null ? String(placement.rackUnit) : null },
+    { key: 'heightU', label: t('physicalPlacementCard.heightU'), value: placement?.heightU != null ? String(placement.heightU) : null },
   ];
 
   return (
@@ -340,9 +340,8 @@ export default function PhysicalPlacementCard({ subject, id, linkedDeviceName, o
               <dd
                 className="text-sm font-medium"
                 data-testid={`physical-placement-value-${f.key}`}
-                aria-label={f.value === DASH ? t('common:states.unknown') : undefined}
               >
-                {f.value}
+                {f.value ?? <MissingValue reason="notReported" />}
               </dd>
             </div>
           ))}

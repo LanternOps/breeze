@@ -793,16 +793,13 @@
     }
   },
   "updateRingList": {
-    "title": "Actualizar anillos",
-    "summary": "{{shown}} de anillos {{total}}",
+    "title": "Anillos de actualización",
     "searchPlaceholder": "Buscar anillos...",
     "empty": "No se encontraron anillos de actualización.",
-    "emptyValue": "—",
     "none": "Ninguno",
     "days": "{{count}} días",
     "editRing": "Editar {{name}}",
     "deleteRing": "Eliminar {{name}}",
-    "pageStatus": "Página {{current}} de {{total}}",
     "table": {
       "order": "Orden",
       "ring": "Anillo",
@@ -810,7 +807,6 @@
       "deadline": "Fecha límite",
       "devices": "Dispositivos",
       "updated": "Actualizado",
-      "actions": "Acciones",
       "autoApprove": "Aprobación automática",
       "heldIndefinitely": "Retenidos indefinidamente"
     },

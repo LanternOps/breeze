@@ -420,17 +420,27 @@ const TARGET_GLOBS = [
   'src/components/settings/ApiKeysPage.tsx',
   // Approve and Deny moved here from QuarantinedDevices.tsx (#13866), shared by its list and table.
   'src/components/admin/quarantineActions.tsx',
+  // The windows of the platform and org admin pages (#14920): a failure stays in the window that asked.
+  'src/components/admin/AccountDeletionRequestDetail.tsx',
+  'src/components/admin/AiKillSwitch.tsx',
+  'src/components/admin/LlmProviderCatalog.tsx',
+  'src/components/admin/OrgConnectedAppsPage.tsx',
+  'src/components/admin/ThirdPartyCatalogEditor.tsx',
+  'src/components/admin/ThirdPartyCatalogTestDialog.tsx',
+  'src/components/admin/UserDevicesPage.tsx',
   'src/components/automations/AutomationsPage.tsx',
   // #5313: create-monitor and site-edit saves confirmed nothing on 2xx.
   'src/components/monitors/NetworkCheckConversionBanner.tsx',
   'src/components/monitors/NetworkMonitorList.tsx',
   'src/components/monitors/MonitorDetailModal.tsx',
+  'src/components/snmp/SNMPTemplateList.tsx',
   'src/components/sites/record/SiteDetailsTab.tsx',
   'src/components/sites/record/SitePoliciesTab.tsx',
   // #3531 sweep: the same hidden-failure pattern (destructive action behind an
   // open overlay, or console-only failure) found outside the original four.
   'src/components/auditBaselines/BaselineList.tsx',
   'src/components/remote/RemoteToolsPage.tsx',
+  'src/components/discovery/NetworkChangesPanel.tsx',
   'src/components/discovery/NetworkBaselinesPanel.tsx',
   // Cancelling a scan reported nothing.
   'src/components/discovery/DiscoveryJobList.tsx',
@@ -547,8 +557,7 @@ const TARGET_GLOBS = [
   // for the first time. A bare fetchWithAuth here would silently no-op a
   // Force-stop click, which is exactly the "did it work?" ambiguity runAction
   // exists to remove.
-  'src/components/scripts/ExecutionHistory.tsx',
-  'src/components/scripts/ExecutionDetails.tsx',
+  'src/components/scripts/useStopRuns.tsx',
   'src/components/scripts/ScriptExecutionsPage.tsx',
   // #4767 review — Cancel run's own POST /automations/runs/:runId/cancel
   // lives inside this component (it has no owning page-level fetch layer),

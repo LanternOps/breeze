@@ -63,8 +63,6 @@
       "assets": "Assets",
       "cancelJob": "Cancel job",
       "cancelScanOf": "Cancel the scan of {{name}}",
-      "clearAll": "Clear all",
-      "clearFilter": "Clear filter",
       "viewDiscoveredAssets": "View discovered assets"
     },
     "columns": {
@@ -84,20 +82,20 @@
       "keep": "Keep scanning"
     },
     "description": "Track running and scheduled scans.",
+    "object": "discovery jobs",
+    "search": "Search by profile name",
     "empty": "No discovery jobs yet.",
     "emptyForProfile": "No jobs for this profile yet.",
-    "emptyFiltered": "No jobs match the current filters.",
     "subnetUnknown": "The profiles could not be loaded, so the jobs of this subnet are not known.",
+    "filterNotHere": "The discovery jobs cannot be filtered by this",
     "errors": {
       "cancelNamed": "The scan of \"{{name}}\" could not be cancelled",
       "fetch": "Failed to fetch discovery jobs",
       "generic": "An error occurred"
     },
-    "filteredByProfile": "Filtered by profile:",
     "filters": {
       "subnet": "Subnet"
     },
-    "loading": "Loading discovery jobs...",
     "toasts": {
       "cancelled": "Scan of \"{{name}}\" cancelled"
     },
@@ -110,7 +108,6 @@
       "pending": "Pending"
     },
     "title": "Discovery Jobs",
-    "tryAgain": "Try again",
     "unknownProfile": "Unknown profile",
     "profileNameUnavailable": "Profile name not available"
   },
@@ -355,7 +352,6 @@
       "runProfile": "Run {{name}}",
       "running": "Running...",
       "runningProfile": "Running {{name}}",
-      "showAll": "Show all profiles",
       "viewJobs": "View jobs"
     },
     "columns": {
@@ -369,12 +365,13 @@
     "configuredCount_other": "{{count}} profiles configured",
     "empty": "No discovery profiles yet. Create your first profile to start scanning.",
     "emptySite": "This site has no discovery profile. Remove the site filter to see the profiles of the other sites.",
+    "filterNotHere": "The discovery profiles cannot be filtered by this",
     "lastRun": "Last run {{time}}",
-    "loading": "Loading discovery profiles...",
     "nextRun": "Next: {{time}}",
     "notRunYet": "Not run yet",
-    "onlyProfile": "Only the profile {{name}} is shown.",
+    "object": "discovery profiles",
     "profileNotListed": "The profile you opened is not in this list. It may have been deleted, or it belongs to another site.",
+    "search": "Search by name or subnet",
     "scheduleHint": "Schedules run automatically or on demand",
     "status": {
       "active": "Active",
@@ -382,8 +379,7 @@
       "draft": "Draft",
       "error": "Error"
     },
-    "title": "Discovery Profiles",
-    "tryAgain": "Try again"
+    "title": "Discovery Profiles"
   },
   "networkBaselinesPanel": {
     "actions": {
@@ -429,6 +425,7 @@
       "update": "Failed to update baseline"
     },
     "everyHoursShort": "Every {{count}}h",
+    "filterNotHere": "The network baselines cannot be filtered by this",
     "fields": {
       "alertSettings": "Alert Settings",
       "enableScheduledScans": "Enable scheduled scans",
@@ -442,7 +439,6 @@
       "editTitle": "Edit Baseline",
       "immutableHint": "Site and subnet are immutable after creation."
     },
-    "loading": "Loading network baselines...",
     "messages": {
       "created": "Baseline created.",
       "deleted": "Deleted baseline {{subnet}}.",
@@ -451,14 +447,21 @@
       "updated": "Baseline settings updated."
     },
     "next": "Next: {{time}}",
+    "object": "network baselines",
     "shownOf": "{{shown}} of {{total}} baselines shown",
     "shownMore": "{{shown}} baselines shown, there are more",
+    "sortNeedsAll": "Load all baselines to sort them.",
+    "listIsCut": "This list is not complete. The search only covers the baselines loaded so far.",
+    "noLoadedMatch": "None of the loaded baselines match",
+    "pagerCountsLoaded": "Page numbers and totals count only the loaded baselines.",
     "options": {
       "selectSite": "Select site"
     },
     "paused": "Paused",
     "scheduleBlocked": "Recurring scan paused: re-approval required",
+    "search": "Search by subnet or site",
     "permissionManage": "The server refused the last change, so creating, editing, running and deleting baselines is switched off here. Your role may not be allowed to change devices.",
+    "switchedOff": "Switched off: the server refused the last change",
     "placeholders": {
       "subnet": "192.168.1.0/24"
     },
@@ -534,17 +537,19 @@
   "networkChangesPanel": {
     "actions": {
       "ack": "Ack",
-      "allBaselines": "Show all changes",
-      "acknowledgeSelected": "Acknowledge Selected",
       "acknowledging": "Acknowledging...",
       "details": "Details",
       "goToProfiles": "Go to Profiles",
       "link": "Link",
-      "resetFilters": "Reset filters",
       "clearFilters": "Clear filters",
       "loadMore": "Load more",
       "loadingMore": "Loading more...",
       "showAcknowledged": "Show acknowledged too"
+    },
+    "acknowledgeQuestion": {
+      "title": "Acknowledge the ticked events ({{count}})",
+      "message": "They are marked as acknowledged and leave the list of unacknowledged events. This cannot be undone here.",
+      "note": "Note for all of them (optional)"
     },
     "columns": {
       "detected": "Detected",
@@ -552,6 +557,8 @@
       "linkedDevice": "Linked Device"
     },
     "description": "Review and triage network change events across discovery profiles.",
+    "object": "network changes",
+    "filterNotHere": "The network changes cannot be filtered by this",
     "empty": {
       "alertingDisabled": "Discovery scans won’t record changes until Alerting is enabled on a discovery profile.",
       "enableAlerting": "Enable Alerting",
@@ -568,19 +575,20 @@
       "acknowledgeSelected": "Failed to acknowledge selected events",
       "linkDevice": "Failed to link device",
       "loadChanges": "Failed to load network changes",
-      "loadDevices": "Failed to load devices",
-      "loadMetadata": "Failed to load network metadata",
       "loadProfileFilters": "Failed to load profile filters",
       "loadMore": "The next events could not be loaded"
     },
     "eventsLoaded": "{{count}} events loaded",
+    "pagerCountsLoaded": "Page numbers and totals count only the loaded events.",
     "fields": {
-      "acknowledged": "Acknowledged",
+      "baseline": "Baseline",
       "eventType": "Event Type",
       "profile": "Profile",
       "since": "Since"
     },
-    "loading": "Loading network changes...",
+    "sinceTime": "Since {{time}}",
+    "oneBaseline": "Changes of one baseline",
+    "beingRead": "The events for this filter are still loading",
     "messages": {
       "acknowledgedCount": "Acknowledged {{count}} event(s).",
       "deviceLinked": "Device linked.",
@@ -588,19 +596,11 @@
     },
     "noMac": "No MAC",
     "notLinked": "Not linked",
-    "onlyBaseline": "Only changes of the baseline {{subnet}} are shown.",
-    "onlyOneBaseline": "Only changes of one baseline are shown.",
     "options": {
-      "allProfiles": "All profiles",
-      "allSites": "All sites",
-      "allTypes": "All types"
+      "allSites": "All sites"
     },
     "permissionAcknowledge": "The server refused the last acknowledgement, so acknowledging is switched off here. Your role may not be allowed to acknowledge alerts.",
     "permissionLink": "The server refused to link the device, so linking is switched off here. Your role may not be allowed to change devices.",
-    "placeholders": {
-      "bulkNotes": "Optional bulk acknowledgement notes"
-    },
-    "selectedUnacknowledged": "{{count}} unacknowledged event(s) selected",
     "status": {
       "acknowledged": "Acknowledged",
       "unacknowledged": "Unacknowledged"

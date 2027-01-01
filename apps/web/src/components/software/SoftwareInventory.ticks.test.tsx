@@ -106,8 +106,6 @@ describe('ticks after a change', () => {
     render(<SoftwareInventory />);
     await tick('Zoom', 'Slack');
     await approveTicked();
-    fireEvent.keyDown(screen.getByTestId('software-titles-ticked-confirm-submit'), { key: 'Escape' });
-    await waitFor(() => expect(screen.queryByTestId('software-titles-ticked-confirm')).toBeNull());
     await tick('Teams', 'Webex');
     await act(async () => { answer(); });
     await statusShown('Zoom', 'Allowed');
@@ -146,9 +144,13 @@ describe('ticks after a change', () => {
     await waitFor(() => expect(lists()).toBeGreaterThan(before));
     await approveTicked();
     await waitFor(() => expect(status.Zoom).toBe('allowed'));
+    const held = lists();
     holdList = null;
     await act(async () => { release(); });
     await statusShown('Zoom', 'Allowed');
+    await act(async () => { await new Promise((resolve) => setTimeout(resolve, 50)); });
+    // Besides the read that was under way, one for the change.
+    expect(lists()).toBe(held + 1);
   });
 
   it('leaves the ticks of another organization alone when the answer comes after the switch', async () => {
@@ -157,7 +159,6 @@ describe('ticks after a change', () => {
     render(<SoftwareInventory />);
     await tick('Zoom', 'Slack');
     await approveTicked();
-    fireEvent.keyDown(screen.getByTestId('software-titles-ticked-confirm-submit'), { key: 'Escape' });
     act(() => {
       useOrgStore.setState({ currentOrgId: OTHER_ORG, organizations: [{ id: ORG, name: 'Org One' }, { id: OTHER_ORG, name: 'Org Two' }] as never });
     });

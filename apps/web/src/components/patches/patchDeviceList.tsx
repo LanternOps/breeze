@@ -19,6 +19,7 @@ import { formatDateTime } from '@/lib/dateTimeFormat';
 import { parseHashGrammar, writeHashKeys } from '@/lib/hashParams';
 import type { DeviceRow } from '../../lib/deviceList/types';
 import type { QuickFilter } from '../devices/DeviceFilterToolbar';
+import { MissingValue } from '../shared/states/MissingValue';
 import type { ListColumn } from '../shared/list/types';
 import { encodeListFilter } from '../shared/list/useListHashState';
 import type { ComplianceSummary } from './PatchComplianceSummaryBar';
@@ -178,11 +179,16 @@ function Pill({ tone, testId, children }: { tone: keyof typeof TONES; testId?: s
   );
 }
 
-const dash = <span className="text-muted-foreground">-</span>;
+/** A network or manual row takes no patches. */
+const NOT_APPLICABLE = <MissingValue reason="notApplicable" />;
+const NOT_REPORTED = <MissingValue reason="notReported" />;
+const UNKNOWN = <MissingValue reason="unknown" />;
+
+const isReadable = (iso: string) => !Number.isNaN(Date.parse(iso));
 
 function statusCell(row: DeviceRow, t: T): ReactNode {
   const patch = patchProjection(row);
-  if (!patch) return dash;
+  if (!patch) return NOT_APPLICABLE;
   const testId = `compliance-${row.id}-status`;
   if (patch.compliant === null) {
     return <span className="text-xs text-muted-foreground" data-testid={testId}>{t('patches:patchComplianceView.status.notScanned')}</span>;
@@ -199,7 +205,11 @@ function statusCell(row: DeviceRow, t: T): ReactNode {
 }
 
 function rebootCell(row: DeviceRow, t: T): ReactNode {
-  if (!row.pendingReboot) return dash;
+  if (row.class !== 'agent') return NOT_APPLICABLE;
+  if (!row.pendingReboot) {
+    // The agent has no signal on a Mac and sends false (`reboot_detect_other.go`).
+    return row.pendingReboot === false && row.os !== 'macos' ? <MissingValue reason="none" /> : NOT_REPORTED;
+  }
   if (row.status !== 'offline') {
     return (
       <Pill tone="orange" testId={`compliance-${row.id}-pending-reboot`}>
@@ -217,7 +227,7 @@ function rebootCell(row: DeviceRow, t: T): ReactNode {
       className="inline-flex items-center gap-1 whitespace-nowrap rounded-full border border-border bg-muted px-2 py-0.5 text-xs font-medium text-muted-foreground"
     >
       <RotateCcw className="h-3 w-3" aria-hidden="true" />
-      {row.lastSeenAt
+      {row.lastSeenAt && isReadable(row.lastSeenAt)
         ? t('patches:patchComplianceView.reboot.yesAsOf', { time: formatPatchRelativeTime(row.lastSeenAt, t) })
         : t('patches:patchComplianceView.reboot.yes')}
     </span>
@@ -235,8 +245,10 @@ function hasNoPatchData(patch: DeviceListPatchProjection): boolean {
 
 function lastInstalledCell(row: DeviceRow, t: T): ReactNode {
   const patch = patchProjection(row);
-  if (!patch || hasNoPatchData(patch)) return dash;
+  if (!patch) return NOT_APPLICABLE;
+  if (hasNoPatchData(patch)) return NOT_REPORTED;
   const installed = patch.lastInstalledAt;
+  if (installed !== null && !isReadable(installed)) return UNKNOWN;
   return (
     <span
       className="whitespace-nowrap text-xs text-muted-foreground"
@@ -282,9 +294,14 @@ export function patchComplianceColumns(t: T): ListColumn<DeviceRow>[] {
     exportProjection: { projection: 'patch', field: key },
     exportValue: (row) => patchProjection(row)?.[key] ?? null,
     cell: (row) => {
-      const value = patchProjection(row)?.[key] ?? 0;
-      if (value === 0) return dash;
+      const patch = patchProjection(row);
+      if (!patch) return NOT_APPLICABLE;
+      const value = patch[key] ?? 0;
+      if (value === 0 && patch.compliant === null) return NOT_REPORTED;
+      // Open for an old container image alone: the answer does not say whether a patch scan measured this 0.
+      if (value === 0 && hasNoPatchData(patch)) return UNKNOWN;
       const testId = `compliance-${row.id}-${key}`;
+      if (value === 0) return <span className="tabular-nums text-muted-foreground" data-testid={testId}>{value}</span>;
       return tone
         ? <Pill tone={tone} testId={testId}><span className="tabular-nums">{value}</span></Pill>
         : <span className="tabular-nums" data-testid={testId}>{value}</span>;
@@ -322,7 +339,13 @@ export function patchComplianceColumns(t: T): ListColumn<DeviceRow>[] {
       exportValue: (row) => patchProjection(row)?.lastActivity ?? null,
       cell: (row) => {
         const patch = patchProjection(row);
-        if (!patch) return dash;
+        if (!patch) return NOT_APPLICABLE;
+        const times = [patch.lastInstalledAt, patch.lastScannedAt].filter((at): at is string => Boolean(at));
+        if (times.length === 0) {
+          return <MissingValue reason="notReported" hint={t('patches:patchComplianceView.activity.noActivity')} />;
+        }
+        // One time it cannot read leaves the order of the two unknown.
+        if (!times.every(isReadable)) return UNKNOWN;
         const activity = formatLastActivity(patch.lastInstalledAt, patch.lastScannedAt, t);
         return (
           <span className="whitespace-nowrap text-xs text-muted-foreground" title={activity.tooltip} data-testid={`compliance-${row.id}-activity`}>

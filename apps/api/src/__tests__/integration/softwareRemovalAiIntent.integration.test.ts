@@ -33,11 +33,12 @@ import { Hono } from 'hono';
 import { db, withDbAccessContext, withSystemDbAccessContext } from '../../db';
 import { permissions, rolePermissions } from '../../db/schema';
 import {
-  actionIntents, approvalRequests, deviceCommands, devices, organizations, softwareInventory, softwarePolicies,
+  actionIntents, approvalRequests, configPolicyAssignments, configPolicyFeatureLinks, configurationPolicies, deviceCommands, devices, organizations, softwareInventory, softwarePolicies,
   softwarePolicyAudit, softwareRemovalRuns, softwareRemovalRunTargets,
 } from '../../db/schema';
 import { getTestDb } from './setup';
 import { createActionIntent } from '../../services/actionIntents/intentService';
+import { resolveInventoryDenialFacts } from '../../services/actionIntents/approvalDenialFacts';
 import { resolveInventoryActionOrgName } from '../../services/actionIntents/approvalOrgName';
 import { canonicalizeArguments, computeArgumentDigest } from '../../services/actionIntents/canonicalize';
 import { checkToolPermission } from '../../services/aiGuardrails';
@@ -453,5 +454,81 @@ describe('AI keep_removing_off: approve and release (#14640, real Postgres, real
     expect(await checkToolPermission(TOOL, offInput(), authFor(f, f.noWrite))).toBe('Insufficient permissions: requires devices.write');
     expect(await checkToolPermission(TOOL, offInput(), authFor(f, f.noExecute))).toBe('Insufficient permissions: requires devices.execute');
     expect(await checkToolPermission(TOOL, offInput(), authFor(f, f.full))).toBeNull();
+  });
+});
+
+describe('AI deny: the facts, the code and the approval (#15430, real Postgres, real handler)', () => {
+  const OLD = { name: 'Old Tool', vendor: 'Old Corp', autoRemove: true, since: '2026-01-01T00:00:00.000Z' };
+  async function inForce(owner: { orgId: string } | { partnerId: string }, name: string) {
+    const [policy] = await getTestDb().insert(softwarePolicies).values({
+      ...owner, name, mode: 'blocklist', isActive: true, enforceMode: false, rules: { software: [] },
+    } as typeof softwarePolicies.$inferInsert).returning({ id: softwarePolicies.id });
+    const [config] = await getTestDb().insert(configurationPolicies).values({ ...owner, name: `${name} Config`, status: 'active' } as typeof configurationPolicies.$inferInsert)
+      .returning({ id: configurationPolicies.id });
+    await getTestDb().insert(configPolicyFeatureLinks).values({ configPolicyId: config!.id, featureType: 'software_policy', featurePolicyId: policy!.id });
+    await getTestDb().insert(configPolicyAssignments).values('orgId' in owner
+      ? { configPolicyId: config!.id, level: 'organization', targetId: owner.orgId, priority: 50 }
+      : { configPolicyId: config!.id, level: 'partner', targetId: owner.partnerId });
+  }
+  const blocklist = async () => (await getTestDb().select().from(softwarePolicies)
+    .where(and(eq(softwarePolicies.orgId, f.orgId), eq(softwarePolicies.name, 'Default Blocklist'))))[0];
+  const rulesNow = async () => ((await blocklist())!.rules as unknown as { software: unknown[] }).software;
+  const denyInput = (confirm?: Record<string, string>) => ({ action: 'deny', orgId: f.orgId, softwareName: TITLE, vendor: VENDOR, ...(confirm ? { confirm } : {}) });
+  const direct = async (input: Record<string, unknown>) => {
+    const ctx = buildDbAccessContext({ scope: 'organization', orgId: f.orgId, accessibleOrgIds: [f.orgId], partnerId: f.partnerId, userId: f.full.id });
+    return JSON.parse(await withDbAccessContext(ctx, () => executeTool(TOOL, input, authFor(f, f.full)))) as Record<string, any>;
+  };
+  const filed = (input: Record<string, unknown>) => createActionIntent(authFor(f, f.full), { toolName: TOOL, input, source: 'chat' });
+
+  runDb('the approval names what changes, its release saves the denial, and the code alone saves nothing', async () => {
+    await inForce({ partnerId: f.partnerId }, 'Partner Secret Baseline');
+    await getTestDb().insert(softwarePolicies).values({
+      orgId: f.orgId, name: 'Default Blocklist', mode: 'blocklist', isActive: true, enforceMode: true, rules: { software: [OLD] },
+    } as unknown as typeof softwarePolicies.$inferInsert);
+    const asked = await direct(denyInput());
+    expect(asked).toMatchObject({ code: 'SOFTWARE_POLICY_TAKEOVER_UNCONFIRMED', takeover: { gainedDeviceCount: 3, displaced: [{ name: null, partnerWide: true, deviceCount: 3 }] } });
+    const confirm = { takeover: asked.confirmCode as string };
+    // The same call with the code, but without an approval.
+    expect(await direct(denyInput(confirm))).toMatchObject({ code: 'ACCESS_DENIED' });
+    expect(await rulesNow()).toEqual([OLD]);
+
+    const snapshot = await filed(denyInput(confirm));
+    const pending = await readIntent(snapshot.id);
+    expect(pending.effectDigest).toMatch(/^[0-9a-f]{64}$/);
+    expect(pending.impactSummary).toContain('decides 3 devices that it does not decide now: 3 from another policy.');
+    expect(pending.impactSummary).toContain('1 rule removes software from these devices: "Old Tool" (vendor "Old Corp")');
+    expect(pending.impactSummary).not.toContain('Partner Secret Baseline');
+    expect(pending.impactSummary).not.toContain('nothing is saved');
+    expect((await approve(f, f.full, snapshot.requesterApprovalRequestId!)).status).toBe(200);
+    await releaseApprovedIntent(snapshot.id);
+    expect(await readIntent(snapshot.id)).toMatchObject({ errorCode: null, status: 'completed' });
+    expect(await rulesNow()).toEqual([OLD, expect.objectContaining({ name: TITLE, vendor: VENDOR })]);
+  });
+
+  runDb('a state that changed after the approval saves nothing and asks again', async () => {
+    await inForce({ orgId: f.orgId }, 'Front Office');
+    const { confirmCode, code } = await direct(denyInput());
+    expect(code).toBe('SOFTWARE_POLICY_TAKEOVER_UNCONFIRMED');
+    const snapshot = await filed(denyInput({ takeover: confirmCode }));
+    expect((await readIntent(snapshot.id)).impactSummary).toContain('3 from "Front Office"');
+    expect((await approve(f, f.full, snapshot.requesterApprovalRequestId!)).status).toBe(200);
+    await seedDevice(f.orgId, (await getTestDb().select({ siteId: devices.siteId }).from(devices).where(eq(devices.id, f.d1)))[0]!.siteId!);
+    await releaseApprovedIntent(snapshot.id);
+    expect(await blocklist()).toBeUndefined();
+    expect(JSON.stringify(await readIntent(snapshot.id))).toContain('SOFTWARE_POLICY_TAKEOVER_UNCONFIRMED');
+  });
+
+  runDb('the facts are read only for a Deny or Keep removing in an organization that the caller can reach', async () => {
+    await inForce({ orgId: f.orgId }, 'Front Office');
+    const reach = authFor(f, f.full);
+    const read = (input: Record<string, unknown>, who: Parameters<typeof resolveInventoryDenialFacts>[3] = reach) => resolveInventoryDenialFacts(TOOL, input, f.orgId, who);
+    for (const input of [denyInput(), removeInput(f, [f.d1], { keepRemoving: true })]) {
+      expect(await read(input)).toMatchObject({ takeover: { gainedDeviceCount: 3 } });
+      expect(await read(input, { ...reach, canAccessOrg: () => false })).toBeNull();
+      expect(await read(input, { ...reach, allowedSiteIds: [randomUUID()] })).toBeNull();
+      expect(await read(input, { ...reach, allowedDeviceIds: [f.d1] })).toBeNull();
+    }
+    for (const input of [removeInput(f, [f.d1]), { ...denyInput(), action: 'approve' }]) expect(await read(input)).toBeNull();
+    expect(await read(denyInput(), { ...reach, canAccessOrg: () => { throw new Error('no reach'); } })).toBe('unreadable');
   });
 });

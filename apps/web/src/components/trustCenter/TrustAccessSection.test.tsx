@@ -1,11 +1,11 @@
 // @vitest-environment jsdom
 import { describe, expect, it, vi, beforeEach } from 'vitest';
-import { render, screen, fireEvent, waitFor, within } from '@testing-library/react';
+import { cleanup, render, screen, fireEvent, waitFor, within } from '@testing-library/react';
 import '@/lib/i18n';
 const pageApi = vi.hoisted(() => ({ updateTrustPage: vi.fn() }));
 vi.mock('@/lib/api/trustPage', () => pageApi);
 const api = vi.hoisted(() => ({
-  listTrustAccessRequests: vi.fn(), approveTrustAccessRequest: vi.fn(), denyTrustAccessRequest: vi.fn(),
+  pageTrustAccessRequests: vi.fn(), approveTrustAccessRequest: vi.fn(), denyTrustAccessRequest: vi.fn(),
   revokeTrustAccessGrant: vi.fn(), resendTrustAccessGrant: vi.fn(),
 }));
 vi.mock('@/lib/api/trustPageAccess', () => api);
@@ -26,6 +26,16 @@ const row = (id: string, status: string, over: Record<string, unknown> = {}) => 
 });
 const page = (over: Record<string, unknown> = {}) => ({ id: 'pg', publishedAt: '2026-10-10T00:00:00.000Z', publicationRevision: 5, ndaText: null, accessRequestCreatesTicket: false, ...over });
 const gatedDoc = { documentId: 'd1', visibility: 'gated', disclosureConfirmedAt: '2026-10-01T00:00:00Z', sortOrder: 0, title: 'SOC 2', category: 'report', contentType: 'application/pdf', byteSize: 1, supersededByDocumentId: null, deleted: false };
+const answer = (rows: unknown[], total = rows.length) => api.pageTrustAccessRequests.mockResolvedValue({ requests: rows, total });
+/** The query of the newest read of the list. */
+const asked = () => api.pageTrustAccessRequests.mock.lastCall![2] as Record<string, unknown>;
+/** In the table; the same row stands in the cards of a phone. Approve is beside the row menu, the others are in it. */
+const press = async (verb: string, id: string) => {
+  const tr = await screen.findByTestId(`trust-access-table-row-${id}`);
+  if (verb === 'approve') return fireEvent.click(within(tr).getByTestId(`trust-access-inline-approve-${id}`));
+  fireEvent.click(within(tr).getByTestId(`trust-access-menu-${id}`));
+  fireEvent.click(await screen.findByTestId(`trust-access-action-${verb}-${id}`));
+};
 const mount = (o: { canWrite?: boolean; page?: Record<string, unknown>; documents?: unknown[] } = {}) => {
   const onReload = vi.fn(async () => {});
   render(<TrustAccessSection orgId="o1" orgFetch={orgFetch} canWrite={o.canWrite ?? true} onReload={onReload}
@@ -37,58 +47,59 @@ beforeEach(() => {
   vi.clearAllMocks();
   emailFlag.value = true;
   pageApi.updateTrustPage.mockResolvedValue(ok());
-  api.listTrustAccessRequests.mockResolvedValue([row('r1', 'pending_approval'), row('r2', 'approved', { grantExpiresAt: '2026-10-24T00:00:00.000Z', expiresAt: '2026-10-24T00:00:00.000Z' })]);
+  answer([row('r1', 'pending_approval'), row('r2', 'approved', { grantExpiresAt: '2026-10-24T00:00:00.000Z', expiresAt: '2026-10-24T00:00:00.000Z' })]);
+  window.location.hash = '#trust';
   for (const fn of [api.approveTrustAccessRequest, api.denyTrustAccessRequest, api.revokeTrustAccessGrant, api.resendTrustAccessGrant]) fn.mockResolvedValue(ok());
 });
 
 describe('TrustAccessSection', () => {
   it('lists the requests with status, requester, company, purpose and expiry', async () => {
     mount();
-    const r1 = await screen.findByTestId('trust-access-row-r1');
+    const r1 = await screen.findByTestId('trust-access-table-row-r1');
     expect(within(r1).getByText('Awaiting your decision')).toBeInTheDocument();
     expect(within(r1).getByText('Name r1')).toBeInTheDocument();
     expect(within(r1).getByText('Example Ins')).toBeInTheDocument();
     expect(within(r1).getByText('Underwriting review')).toBeInTheDocument();
-    expect(screen.getByTestId('trust-access-row-r2')).toHaveTextContent('Approved');
+    expect(screen.getByTestId('trust-access-table-row-r2')).toHaveTextContent('Approved');
   });
 
   it('Approve calls the API through runAction and reloads the list', async () => {
     mount();
-    fireEvent.click(await screen.findByTestId('trust-access-approve-r1'));
+    await press('approve', 'r1');
     await waitFor(() => expect(api.approveTrustAccessRequest).toHaveBeenCalledWith(orgFetch, 'o1', 'r1'));
-    await waitFor(() => expect(api.listTrustAccessRequests).toHaveBeenCalledTimes(2));
+    await waitFor(() => expect(api.pageTrustAccessRequests).toHaveBeenCalledTimes(2));
   });
 
   it('Approve without MFA shows the MFA message (403 MFA_REQUIRED)', async () => {
     api.approveTrustAccessRequest.mockResolvedValueOnce(fail(403, 'MFA_REQUIRED'));
     mount();
-    fireEvent.click(await screen.findByTestId('trust-access-approve-r1'));
+    await press('approve', 'r1');
     await waitFor(() => expect(toast).toHaveBeenCalledWith(expect.objectContaining({ type: 'error', message: expect.stringMatching(/requires multi-factor authentication/) })));
-    expect(api.listTrustAccessRequests).toHaveBeenCalledTimes(1);   // a refused approve does not reload
+    expect(api.pageTrustAccessRequests).toHaveBeenCalledTimes(1);   // a refused approve does not reload
   });
 
   it('Deny asks for confirmation and sends the note', async () => {
     mount();
-    fireEvent.click(await screen.findByTestId('trust-access-deny-r1'));
-    fireEvent.change(screen.getByTestId('trust-access-deny-note'), { target: { value: 'Please sign the NDA first' } });
+    await press('deny', 'r1');
+    fireEvent.change(await screen.findByTestId('trust-access-deny-note'), { target: { value: 'Please sign the NDA first' } });
     fireEvent.click(screen.getByTestId('trust-access-deny-confirm'));
     await waitFor(() => expect(api.denyTrustAccessRequest).toHaveBeenCalledWith(orgFetch, 'o1', 'r1', 'Please sign the NDA first'));
   });
 
   it('Revoke (confirmed) and Resend act on an approved grant', async () => {
     mount();
-    fireEvent.click(await screen.findByTestId('trust-access-revoke-r2'));
-    fireEvent.click(screen.getByTestId('trust-access-revoke-confirm'));
+    await press('revoke', 'r2');
+    fireEvent.click(await screen.findByTestId('trust-access-revoke-confirm'));
     await waitFor(() => expect(api.revokeTrustAccessGrant).toHaveBeenCalledWith(orgFetch, 'o1', 'r2'));
-    fireEvent.click(screen.getByTestId('trust-access-resend-r2'));
+    await press('resend', 'r2');
     await waitFor(() => expect(api.resendTrustAccessGrant).toHaveBeenCalledWith(orgFetch, 'o1', 'r2'));
   });
 
   it('read-only users see the table without actions or settings controls', async () => {
     mount({ canWrite: false });
-    await screen.findByTestId('trust-access-row-r1');
-    expect(screen.queryByTestId('trust-access-approve-r1')).toBeNull();
-    expect(screen.queryByTestId('trust-access-revoke-r2')).toBeNull();
+    await screen.findByTestId('trust-access-table-row-r1');
+    expect(screen.queryByTestId('trust-access-inline-approve-r1')).toBeNull();
+    expect(screen.queryByTestId('trust-access-menu-r2')).toBeNull();
     expect(screen.getByTestId('trust-access-nda')).toBeDisabled();
     expect(screen.getByTestId('trust-access-save')).toBeDisabled();
   });
@@ -122,24 +133,142 @@ describe('TrustAccessSection', () => {
     expect(screen.queryByTestId('trust-access-unpublished')).toBeNull();
   });
 
-  it('filters by status', async () => {
+  it('asks the server for the open requests first, one page, and says how many there are', async () => {
+    answer([row('r1', 'pending_approval')], 137);
     mount();
-    await screen.findByTestId('trust-access-row-r1');
-    fireEvent.change(screen.getByTestId('trust-access-filter'), { target: { value: 'approved' } });
-    await waitFor(() => expect(api.listTrustAccessRequests).toHaveBeenLastCalledWith(orgFetch, 'o1', 'approved'));
+    await screen.findByTestId('trust-access-table-row-r1');
+    expect(api.pageTrustAccessRequests).toHaveBeenCalledWith(orgFetch, 'o1', expect.objectContaining({ offset: 0, sort: undefined, status: undefined }), expect.any(AbortSignal));
+    expect(screen.getByTestId('trust-access-pager-range')).toHaveTextContent('137');
+    fireEvent.click(screen.getByTestId('trust-access-pager-next'));
+    await waitFor(() => expect(asked().offset).toBe(asked().limit));
+  });
+
+  it('filters by the status the address names, which a press can set', async () => {
+    mount();
+    await screen.findByTestId('trust-access-table-row-r1');
+    fireEvent.click(screen.getByTestId('trust-access-filter-quick-pending_approval'));
+    await waitFor(() => expect(asked().status).toBe('pending_approval'));
+    expect(window.location.hash).toMatch(/^#trust&access\.filters=/);
+    // The same address opens the same list.
+    cleanup();
+    mount();
+    await waitFor(() => expect(asked().status).toBe('pending_approval'));
+  });
+
+  it('sorts on the server, over every request', async () => {
+    mount();
+    fireEvent.click(await screen.findByTestId('trust-access-table-sort-company'));
+    await waitFor(() => expect(asked()).toMatchObject({ sort: 'company', order: 'asc' }));
+  });
+
+  it('searches on the server and keeps the name out of the address', async () => {
+    mount();
+    await screen.findByTestId('trust-access-table-row-r1');
+    fireEvent.change(screen.getByTestId('trust-access-filter-search'), { target: { value: 'r1@ins.test' } });
+    await waitFor(() => expect(asked().search).toBe('r1@ins.test'));
+    expect(window.location.href).not.toMatch(/ins\.test|q=/);
+  });
+
+  it('repeats no name, address or purpose in a title attribute', async () => {
+    const purpose = `Name r1 writes: ${'why '.repeat(60)}`;
+    answer([row('r1', 'pending_approval', { purpose })]);
+    const { container } = render(<div />);
+    mount();
+    const tr = await screen.findByTestId('trust-access-table-row-r1');
+    for (const el of container.ownerDocument.querySelectorAll('[title]')) expect(el.getAttribute('title')).not.toMatch(/Name r1|ins\.test|Example Ins/);
+    const more = within(tr).getByTestId('trust-access-purpose-r1');
+    expect(more).toHaveAttribute('aria-expanded', 'false');
+    fireEvent.click(more);
+    expect(within(tr).getByText('Show less')).toHaveAttribute('aria-expanded', 'true');
+  });
+
+  it('an open request offers no Revoke, a lapsed grant offers nothing', async () => {
+    answer([row('r1', 'pending_verification'), row('r3', 'approved', { expired: true, expiresAt: '2026-10-24T00:00:00.000Z' })]);
+    mount();
+    const tr = await screen.findByTestId('trust-access-table-row-r1');
+    fireEvent.click(within(tr).getByTestId('trust-access-menu-r1'));
+    expect((await screen.findAllByRole('menuitem')).map((item) => item.textContent)).toEqual(['Deny']);
+    expect(screen.queryByTestId('trust-access-menu-r3')).toBeNull();
+    expect(within(screen.getByTestId('trust-access-table-row-r3')).getByText('Expired')).toBeInTheDocument();
+  });
+
+  it('reads the list again when somebody else decided the request meanwhile', async () => {
+    api.approveTrustAccessRequest.mockResolvedValueOnce(fail(409, 'INVALID_STATE'));
+    mount();
+    await press('approve', 'r1');
+    await waitFor(() => expect(api.pageTrustAccessRequests).toHaveBeenCalledTimes(2));
+  });
+
+  it('a request that is gone leaves the list', async () => {
+    api.approveTrustAccessRequest.mockResolvedValueOnce(fail(404, 'NOT_FOUND'));
+    mount();
+    await screen.findByTestId('trust-access-table-row-r1');
+    answer([row('r2', 'approved')]);
+    await press('approve', 'r1');
+    await waitFor(() => expect(screen.queryByTestId('trust-access-table-row-r1')).toBeNull());
+  });
+
+  it('after an answer the row shows its new state, on the same page with the same search and order', async () => {
+    const many = (status: string) => [row('r1', status), ...Array.from({ length: 49 }, (_, i) => row(`x${i}`, 'pending_approval'))];
+    answer(many('pending_approval'), 120);
+    mount();
+    fireEvent.change(await screen.findByTestId('trust-access-filter-search'), { target: { value: 'ins' } });
+    await waitFor(() => expect(asked()).toMatchObject({ search: 'ins' }));
+    fireEvent.click(screen.getByTestId('trust-access-table-sort-requester'));
+    await waitFor(() => expect(asked()).toMatchObject({ sort: 'requester' }));
+    fireEvent.click(screen.getByTestId('trust-access-pager-next'));
+    await waitFor(() => expect(asked()).toMatchObject({ offset: 50 }));
+    await screen.findByTestId('trust-access-table-row-r1');
+    const before = asked();
+    answer(many('approved'), 120);
+    await press('approve', 'r1');
+    await waitFor(() => expect(screen.getByTestId('trust-access-table-row-r1')).toHaveTextContent('Approved'));
+    expect(asked()).toEqual(before);
+  });
+
+  it('when the last request of the last page is gone, the page before it is shown', async () => {
+    window.location.hash = '#trust&access.page=2';
+    api.pageTrustAccessRequests.mockImplementation(async (_f: unknown, _o: unknown, q: { offset: number }) => (
+      q.offset > 0 ? { requests: [], total: 1 } : { requests: [row('r1', 'pending_approval')], total: 1 }));
+    mount();
+    expect(await screen.findByTestId('trust-access-table-row-r1')).toBeInTheDocument();
+  });
+
+  it('a refused denial keeps the note for the next try', async () => {
+    api.denyTrustAccessRequest.mockResolvedValueOnce(fail(500, 'X'));
+    mount();
+    await press('deny', 'r1');
+    fireEvent.change(await screen.findByTestId('trust-access-deny-note'), { target: { value: 'Sign first' } });
+    fireEvent.click(screen.getByTestId('trust-access-deny-confirm'));
+    await waitFor(() => expect(toast).toHaveBeenCalledWith(expect.objectContaining({ type: 'error' })));
+    await press('deny', 'r1');
+    expect(await screen.findByTestId('trust-access-deny-note')).toHaveValue('Sign first');
+  });
+
+  it('a failed read says so and can be tried again', async () => {
+    api.pageTrustAccessRequests.mockRejectedValueOnce(new Error('down'));
+    mount();
+    fireEvent.click(await screen.findByTestId('trust-access-state-retry'));
+    expect(await screen.findByTestId('trust-access-table-row-r1')).toBeInTheDocument();
+  });
+
+  it('says that there are no requests yet', async () => {
+    answer([]);
+    mount();
+    expect(await screen.findByTestId('trust-access-empty')).toHaveTextContent('No requests yet.');
   });
 
   describe('no email transport (#9256)', () => {
     it('Approve says the requester was emailed when email is configured', async () => {
       mount();
-      fireEvent.click(await screen.findByTestId('trust-access-approve-r1'));
+      await press('approve', 'r1');
       await waitFor(() => expect(toast).toHaveBeenCalledWith(expect.objectContaining({ message: expect.stringMatching(/requester was emailed/) })));
     });
 
     it('Approve says the requester was NOT emailed when email is not configured', async () => {
       emailFlag.value = false;
       mount();
-      fireEvent.click(await screen.findByTestId('trust-access-approve-r1'));
+      await press('approve', 'r1');
       await waitFor(() => expect(toast).toHaveBeenCalledWith(expect.objectContaining({ message: expect.stringMatching(/No email service is configured.*not emailed/) })));
       expect(toast).not.toHaveBeenCalledWith(expect.objectContaining({ message: expect.stringMatching(/was emailed/) }));
     });
@@ -147,20 +276,20 @@ describe('TrustAccessSection', () => {
     it('Approve keeps the default copy while the capability is unknown', async () => {
       emailFlag.value = undefined;
       mount();
-      fireEvent.click(await screen.findByTestId('trust-access-approve-r1'));
+      await press('approve', 'r1');
       await waitFor(() => expect(toast).toHaveBeenCalledWith(expect.objectContaining({ message: expect.stringMatching(/requester was emailed/) })));
     });
 
     it('Resend says a new link was emailed when configured', async () => {
       mount();
-      fireEvent.click(await screen.findByTestId('trust-access-resend-r2'));
+      await press('resend', 'r2');
       await waitFor(() => expect(toast).toHaveBeenCalledWith(expect.objectContaining({ message: expect.stringMatching(/new download link was emailed/) })));
     });
 
     it('Resend says it was NOT emailed when email is not configured', async () => {
       emailFlag.value = false;
       mount();
-      fireEvent.click(await screen.findByTestId('trust-access-resend-r2'));
+      await press('resend', 'r2');
       await waitFor(() => expect(toast).toHaveBeenCalledWith(expect.objectContaining({ message: expect.stringMatching(/No email service is configured.*not emailed/) })));
       expect(toast).not.toHaveBeenCalledWith(expect.objectContaining({ message: expect.stringMatching(/was emailed/) }));
     });
