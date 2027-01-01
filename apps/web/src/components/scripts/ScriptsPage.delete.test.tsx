@@ -52,7 +52,10 @@ describe('ScriptsPage row delete', () => {
   it('confirms in a dialog, offers undo, and sends the DELETE only after the undo window', async () => {
     render(<ScriptsPage />);
     fireEvent.click(await screen.findByText('Delete Cleanup'));
-    expect(screen.getByTestId('script-delete-dialog')).toBeInTheDocument();
+    const question = screen.getByTestId('script-delete-dialog');
+    expect(question).toHaveTextContent('Delete “Cleanup”?');
+    expect(question).toHaveTextContent('Jobs and flows that use it can no longer run it. You can undo this for 5 seconds after you confirm.');
+    expect(question).not.toHaveTextContent('cannot be undone');
     vi.useFakeTimers();
     fireEvent.click(screen.getByTestId('script-delete-confirm'));
     expect(showToastMock.mock.calls.some(([t]) => t.type === 'undo')).toBe(true);
@@ -66,6 +69,26 @@ describe('ScriptsPage row delete', () => {
     });
     expect(deletes()).toHaveLength(1);
     expect(showToastMock.mock.calls.some(([t]) => t.type === 'success' && /deleted/i.test(t.message))).toBe(true);
+  });
+
+  it('a script that is already on its way out is not deleted a second time', async () => {
+    render(<ScriptsPage />);
+    fireEvent.click(await screen.findByText('Delete Cleanup'));
+    vi.useFakeTimers();
+    fireEvent.click(screen.getByTestId('script-delete-confirm'));
+    fireEvent.click(screen.getByText('Delete Cleanup'));
+    fireEvent.click(screen.getByTestId('script-delete-confirm'));
+    await act(async () => { await vi.advanceTimersByTimeAsync(6000); });
+    expect(vi.mocked(fetchWithAuth).mock.calls.filter(([, init]) => init?.method === 'DELETE')).toHaveLength(1);
+  });
+
+  it('a list on screen is read again when a script was deleted from its own page', async () => {
+    render(<ScriptsPage />);
+    await screen.findByText('Delete Cleanup');
+    const reads = () => vi.mocked(fetchWithAuth).mock.calls.filter(([url]) => String(url).startsWith('/scripts?')).length;
+    const before = reads();
+    await act(async () => { window.dispatchEvent(new Event('breeze:scripts-deleted')); });
+    expect(reads()).toBe(before + 1);
   });
 
   it('does not send the DELETE when the undo is used', async () => {
@@ -108,7 +131,7 @@ describe('ScriptsPage row delete, when the person leaves or Undo is late', () =>
     await act(async () => { await vi.advanceTimersByTimeAsync(5000); });
     act(() => undoToast().onUndo());
     expect(showToastMock).toHaveBeenLastCalledWith(expect.objectContaining({ type: 'warning', message: expect.stringContaining('Cleanup') }));
-    expect(showToastMock.mock.calls.some(([t]) => /cancelled/i.test(t.message))).toBe(false);
+    expect(showToastMock.mock.calls.some(([t]) => /was not deleted/i.test(t.message))).toBe(false);
   });
 
   it('sends nothing after an Undo in time, also when the page goes away', async () => {

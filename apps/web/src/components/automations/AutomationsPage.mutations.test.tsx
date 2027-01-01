@@ -18,7 +18,7 @@ import AutomationsPage from './AutomationsPage';
 import { navigateTo } from '@/lib/navigation';
 import { fetchWithAuth } from '../../stores/auth';
 import { showToast } from '../shared/Toast';
-import { isOff, jobAction, jobMenu, jobRow, jobSwitch, listsJob } from './jobsListTestKit';
+import { isOff, jobAction, jobMenu, jobRow, jobSwitch, listsJob, runJob } from './jobsListTestKit';
 
 const fetchMock = vi.mocked(fetchWithAuth);
 const toastMock = vi.mocked(showToast);
@@ -141,7 +141,7 @@ describe('AutomationsPage delete confirmation (#3531)', () => {
     routeFetch({ status: 500, payload: { error: 'Trigger blew up' } });
     render(<AutomationsPage />);
 
-    fireEvent.click(jobAction(await jobRow('Nightly cleanup'), 'run')!);
+    await runJob(await jobRow('Nightly cleanup'));
 
     await waitFor(() =>
       expect(toastMock).toHaveBeenCalledWith(expect.objectContaining({ type: 'error', message: 'Trigger blew up' })),
@@ -163,7 +163,7 @@ describe('AutomationsPage delete confirmation (#3531)', () => {
         return jsonResponse({ data: [] });
       });
       render(<AutomationsPage />);
-      fireEvent.click(jobAction(await jobRow('Nightly cleanup'), 'run')!);
+      await runJob(await jobRow('Nightly cleanup'));
       await waitFor(() => expect(toastMock).toHaveBeenCalled());
       return toastMock.mock.calls[0]![0];
     };
@@ -227,7 +227,9 @@ describe('AutomationsPage delete confirmation (#3531)', () => {
       });
       render(<AutomationsPage />);
       const button = jobAction(await jobRow('Nightly cleanup'), 'run')!;
-      await act(async () => { button.click(); button.click(); }); // before the page can draw the first click
+      fireEvent.click(button);
+      const confirm = await screen.findByTestId('job-run-confirm');
+      await act(async () => { confirm.click(); confirm.click(); }); // before the page can draw the first click
       expect(posts()).toBe(1);
       expect(isOff(button)).toBe(true);
       expect(button).toHaveAccessibleName('Starting…');

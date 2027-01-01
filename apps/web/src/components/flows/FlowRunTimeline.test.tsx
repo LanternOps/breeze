@@ -324,6 +324,31 @@ describe('FlowRunTimeline', () => {
       expect(within(shown).queryByTestId('flow-run-step-devices-all')).toBeNull();
     });
 
+    it('says that the result of the script stands with the script, and links to its runs', async () => {
+      names();
+      const shown = await open({ scriptId: SCRIPT, deviceIds: [dev(1)] }, { dispatchedDeviceIds: [dev(1)], succeededDeviceIds: [dev(1)], failedDeviceIds: [], skippedOfflineDeviceIds: [] });
+      const result = within(shown).getByTestId('flow-run-step-script-result');
+      expect(result).toHaveTextContent('This step only shows that the script was sent. The result is in the runs of the script.');
+      expect(await within(result).findByRole('link', { name: 'See all runs of this script' })).toHaveAttribute('href', `/scripts/${SCRIPT}/executions`);
+    });
+
+    it('a script that is gone has no link to its runs', async () => {
+      fetchWithAuth.mockImplementation(async () => json({ data: [] }));
+      const shown = await open({ scriptId: SCRIPT, deviceIds: [dev(1)] }, { dispatchedDeviceIds: [dev(1)], succeededDeviceIds: [dev(1)], failedDeviceIds: [], skippedOfflineDeviceIds: [] });
+      await waitFor(() => expect(within(shown).getByTestId('flow-run-step-script').textContent).not.toMatch(/Loading/));
+      expect(within(within(shown).getByTestId('flow-run-step-script-result')).queryByRole('link')).toBeNull();
+    });
+
+    it.each([
+      ['reached no device', { dispatchedDeviceIds: [dev(1)], succeededDeviceIds: [], failedDeviceIds: [dev(1)], skippedOfflineDeviceIds: [] }, 'run_script_on_targets'],
+      ['only finds devices', { dispatchedDeviceIds: [dev(1)], succeededDeviceIds: [dev(1)], failedDeviceIds: [], skippedOfflineDeviceIds: [] }, 'resolve_targets'],
+    ])('a step that %s promises no result', async (_name, output, tool) => {
+      names();
+      const shown = await open({ scriptId: SCRIPT, deviceIds: [dev(1)] }, output, tool);
+      await waitFor(() => expect(within(shown).getByTestId('script-record-link')).toBeInTheDocument());
+      expect(within(shown).queryByTestId('flow-run-step-script-result')).toBeNull();
+    });
+
     const item = (itemIndex: number, status: string) => row({ id: `item-${itemIndex}`, itemIndex, status, tool: 'run_script_on_targets' });
 
     // The server counts a device in a maintenance window as succeeded; only its own row, at its place in the set, says skipped.
