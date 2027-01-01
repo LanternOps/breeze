@@ -1,4 +1,5 @@
 {
+  "rowAction": "{{action}}: {{name}}",
   "aiAgentsRuns": {
     "filters": {
       "category": "Lauf",
@@ -5933,6 +5934,8 @@
     "ssoVerified": "Identität bestätigt. Registrieren Sie dieses Gerät innerhalb von 5 Minuten."
   },
   "cannedResponsesCard": {
+    "newTitle": "Neue vorgefertigte Antwort",
+    "editTitle": "Vorgefertigte Antwort bearbeiten",
     "cannedResponses": "Vorgefertigte Antworten",
     "reusableReplyTemplatesWithMergeVariablesSharedAcrossAllO": "Wiederverwendbare Antwortvorlagen mit Zusammenführungsvariablen. Wird von allen Ihren Technikern geteilt.",
     "new": "Neu",
@@ -7027,6 +7030,7 @@
     "languageLoadFailed": "Präferenz gespeichert, aber die Sprache konnte nicht geladen werden – Englisch wird angezeigt. Überprüfen Sie Ihre Verbindung und versuchen Sie es erneut."
   },
   "ticketCategoriesPage": {
+    "defaultTimeEntryMinutesInvalid": "Geben Sie eine ganze Zahl von 1 bis 1440 Minuten ein oder lassen Sie das Feld leer.",
     "defaultTimeEntryMinutes": "Standard-Zeiteintrag (Minuten)",
     "sLAMinutesAndHourlyRateMustBeNumbers": "SLA Minuten und Stundensatz müssen Zahlen sein.",
     "categoryUpdated": "Kategorie aktualisiert",
@@ -7143,6 +7147,7 @@
     "routing": "Routing"
   },
   "ticketFormsCard": {
+    "editTitle": "Aufnahmeformular bearbeiten",
     "heading": "Aufnahmeformulare",
     "subheading": "Benutzerdefinierte Felder, die beim Erstellen eines Tickets erfasst werden. Geben Sie ein Formular für alle Organisationen frei oder beschränken Sie es auf eine einzelne Organisation.",
     "newForm": "Neues Formular",
