@@ -184,7 +184,13 @@ describe('catalog routes', () => {
   });
 
   it('GET /catalog refuses an unknown order', async () => {
-    expect((await app().request('/?page=1&sort=cost', { method: 'GET' })).status).toBe(400);
+    expect((await app().request('/?page=1&sort=taxCategory', { method: 'GET' })).status).toBe(400);
+  });
+
+  it.each(['type', 'sku', 'cost'])('GET /catalog takes the order by %s', async (sort) => {
+    (svc.listCatalogItemsPage as any).mockResolvedValue({ items: [], total: 0 });
+    expect((await app().request(`/?page=1&sort=${sort}&dir=desc`, { method: 'GET' })).status).toBe(200);
+    expect((svc.listCatalogItemsPage as any).mock.calls.at(-1)[0]).toMatchObject({ sort, dir: 'desc' });
   });
 
   it('GET /catalog gives a cursor in id order, and none in relevance order', async () => {
