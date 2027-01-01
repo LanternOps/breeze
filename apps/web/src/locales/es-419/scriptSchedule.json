@@ -4,9 +4,12 @@
   "block": {
     "no_permission": "Para programar se necesita el permiso para cambiar automatizaciones.",
     "several_owners": "Una programación pertenece a una sola organización. Elija dispositivos de una organización o un grupo de dispositivos de todo el socio.",
+    "devices_unavailable": "Algunos dispositivos pertenecen a otra organización o ya no están disponibles. Elija los dispositivos de nuevo.",
     "partner_forbidden": "Solo quienes administran elementos de todo el socio pueden programar en este grupo.",
     "partner_script": "Una programación de todo el socio solo admite scripts de todo el socio e integrados.",
-    "elevated": "Una programación no puede ejecutar un script con privilegios elevados. Elija otra identidad."
+    "script_other_owner": "Este script pertenece a una organización distinta de la de los dispositivos o grupos elegidos.",
+    "elevated": "Una programación no puede ejecutar un script con privilegios elevados. Elija otra identidad.",
+    "identity": "Ya no puede elegir la identidad. Use la del propio script."
   },
   "limitPerOrganization": "El límite de 500 se cuenta por cada organización al ejecutarse.",
   "checking": "Leyendo la organización de los dispositivos…",

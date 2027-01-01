@@ -469,6 +469,7 @@
     },
     "run": {
       "started": "“{{name}}” çalıştırması başlatıldı.",
+      "noDevices": "“{{name}}” hiçbir cihazda çalışmadı: hedefinde şu anda cihaz yok.",
       "starting": "Başlatılıyor…",
       "view": "Çalıştırmayı görüntüle",
       "noAnswer": "“{{name}}” çalıştırması için yanıt gelmedi. Başlamış olabilir: yeniden çalıştırmadan önce çalıştırma geçmişine bakın.",
@@ -884,6 +885,8 @@
       "linux": "Linux"
     },
     "toasts": {
+      "deliveryUnknown_one": "{{formatted}} cihaza betiğin ulaşıp ulaşmadığı bilinmiyor ve yeniden gönderilmez",
+      "deliveryUnknown_other": "{{formatted}} cihaza betiğin ulaşıp ulaşmadığı bilinmiyor ve yeniden gönderilmez",
       "runsWhenOnline": "Cihaz çevrimiçi olduğunda çalışır",
       "someRunWhenOnline": "{{total}} cihazdan {{formatted}} tanesi çevrimiçi değil: betik orada, cihazlar çevrimiçi olunca çalışır",
       "someRunWhenOnline_one": "{{total}} cihazdan {{formatted}} tanesi çevrimiçi değil: betik orada, cihaz çevrimiçi olunca çalışır",

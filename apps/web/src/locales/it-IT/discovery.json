@@ -55,62 +55,8 @@
   },
   "discoveredAssetList": {
     "actions": {
-      "approveSelected": "Approva selezionati ({{count}})",
-      "approving": "Approvazione in corso...",
-      "clearAll": "Cancella tutto",
-      "clearSelection": "Cancella selezione",
-      "deselectAllVisible": "Deseleziona tutti quelli visibili",
-      "dismissSelected": "Ignora selezionati ({{count}})",
-      "dismissing": "Operazione in corso...",
-      "selectAllVisible": "Seleziona tutti quelli visibili",
-      "selectAllVisibleAssets": "Seleziona tutti gli asset visibili",
-      "selectAsset": "Seleziona asset {{asset}}",
       "viewDetails": "Visualizza dettagli"
-    },
-    "columns": {
-      "approval": "Approvazione",
-      "host": "Host",
-      "lastSeen": "Ultimo rilevamento"
-    },
-    "description": "Esamina gli asset rilevati nell'ambiente.",
-    "search": "Cerca per nome, indirizzo IP o MAC",
-    "empty": "Nessun asset rilevato finora.",
-    "emptyFiltered": "Nessun asset corrisponde ai filtri attuali.",
-    "errors": {
-      "approve": "Impossibile approvare l'asset",
-      "bulkApprove": "Impossibile approvare gli asset selezionati",
-      "bulkApproveUnknown": "Breeze non ha ricevuto una risposta chiara, quindi non si sa se gli asset selezionati sono stati approvati. L’elenco viene riletto: controllalo prima di riprovare.",
-      "bulkDismiss": "Impossibile ignorare gli asset selezionati",
-      "bulkDismissUnknown": "Breeze non ha ricevuto una risposta chiara, quindi non si sa se gli asset selezionati sono stati ignorati. L’elenco viene riletto: controllalo prima di riprovare.",
-      "dismiss": "Impossibile ignorare l'asset",
-      "fetch": "Impossibile recuperare gli asset rilevati",
-      "generic": "Si è verificato un errore"
-    },
-    "filters": {
-      "profile": "Profilo",
-      "subnet": "Sottorete",
-      "noAddress": "Nessun indirizzo",
-      "otherSubnets": "Altre sottoreti"
-    },
-    "loading": "Caricamento degli asset rilevati...",
-    "monitored": "Monitorato",
-    "neverSeen": "Nessun rilevamento registrato",
-    "tooManySelected": "Si possono modificare al massimo {{limit}} asset alla volta. {{count}} sono selezionati.",
-    "toasts": {
-      "approved": "{{count}} asset approvati",
-      "approved_one": "{{count}} asset approvato",
-      "approved_other": "{{count}} asset approvati",
-      "approvedSome": "{{changed}} asset approvati su {{total}}. Gli altri non sono stati modificati.",
-      "approvedUncounted": "Gli asset selezionati sono stati approvati",
-      "dismissed": "{{count}} asset ignorati",
-      "dismissed_one": "{{count}} asset ignorato",
-      "dismissed_other": "{{count}} asset ignorati",
-      "dismissedSome": "{{changed}} asset ignorati su {{total}}. Gli altri non sono stati modificati.",
-      "dismissedUncounted": "Gli asset selezionati sono stati ignorati"
-    },
-    "title": "Asset rilevati",
-    "tryAgain": "Riprova",
-    "agentInstalled": "Agente"
+    }
   },
   "discoveryJobList": {
     "actions": {

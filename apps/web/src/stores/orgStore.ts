@@ -50,6 +50,8 @@ export interface Site {
   orgId: string;
   name: string;
   address?: string;
+  /** IANA zone; 'UTC' also when none was ever set (the column's default). */
+  timezone?: string;
   deviceCount: number;
   createdAt: string;
 }

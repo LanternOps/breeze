@@ -78,8 +78,21 @@
       "readOnly": "Los chats anteriores son de solo lectura. Usa «Iniciar chat» para comenzar una conversación.",
       "ended": "Finalizado"
     },
+    "loading": "Cargando tickets...",
     "loadFailed": "Los tickets no se pudieron cargar.",
-    "empty": "No hay entradas para este dispositivo."
+    "empty": "No hay entradas para este dispositivo.",
+    "newestShown": "Se muestran los {{shown}} tickets más recientes de {{count}}.",
+    "newestMatching": "Se muestran los {{shown}} tickets más recientes de los {{count}} que coinciden.",
+    "olderFailed": "No se pudieron cargar los tickets más antiguos.",
+    "refreshFailed": "No se pudo actualizar la lista.",
+    "incomplete": "Algunos tickets cambiaron mientras se leía la lista. Es posible que esté incompleta.",
+    "showMore": "Mostrar más",
+    "searchLabel": "Buscar en los tickets de este dispositivo",
+    "statusFilter": {
+      "any": "Todos los estados",
+      "allOpen": "Todos los abiertos",
+      "allClosed": "Todos los cerrados"
+    }
   },
   "ticketQueueList": {
     "unreadReplies_one": "{{count}} respuesta sin leer",

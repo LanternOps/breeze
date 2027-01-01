@@ -1588,14 +1588,16 @@ describe('converge procedure', () => {
     expect(await ledgerRows(LEDGER_NAMES)).toEqual(ledgerBefore);
   });
 
-  describe('the listed organizations, device custom field value, device patch and network asset tables', () => {
+  describe('the listed organizations, device custom field value, device patch, network asset, alert, ticket, device vulnerability, device detail and notification tables', () => {
     const REAL_NAMES = [
-      'device_custom_field_values', 'device_patches', 'discovered_assets', 'discovery_jobs', 'discovery_profiles',
-      'network_monitors', 'organizations', 'sites', 'snmp_devices',
+      'alerts', 'device_custom_field_values', 'device_group_memberships', 'device_hardware', 'device_network',
+      'device_patches', 'device_reliability', 'device_vulnerabilities', 'discovered_assets', 'discovery_jobs',
+      'discovery_profiles', 'network_monitors', 'organizations', 'remote_sessions', 'script_executions',
+      'security_status', 'sites', 'snmp_devices', 'tickets', 'user_notifications',
     ];
     const REAL = REAL_NAMES.map((n) => `public.${n}`);
-    // Four policies on each table call the helper, on network_monitors one.
-    const REAL_POLICIES = (REAL.length - 1) * 4 + 1;
+    // Four policies on each table call the helper, on network_monitors and user_notifications one.
+    const REAL_POLICIES = (REAL.length - 2) * 4 + 2;
     const oneArg = (col: string) => `public.breeze_has_org_access(${col})`;
     const threeArg = (col: string) => `public.breeze_has_org_access(${col}, ( SELECT public.breeze_current_scope() AS breeze_current_scope), ( SELECT public.breeze_accessible_org_ids() AS breeze_accessible_org_ids))`;
     // Every policy of each table, as pg_get_expr prints them under a pinned search path.
@@ -1609,12 +1611,18 @@ describe('converge procedure', () => {
           { tbl, name: 'network_monitors_partner_wide_select', qual: '((org_id IS NULL) AND (partner_id = public.breeze_current_partner_id()))', with_check: null },
         ];
       }
+      if (tbl === 'public.user_notifications') {
+        // Only the organization part changes; the system and user parts stay as they are.
+        const e = `((public.breeze_current_scope() = 'system'::text) OR ((user_id = public.breeze_current_user_id()) AND ((org_id IS NULL) OR ${form('org_id')})))`;
+        return [{ tbl, name: 'user_notifications_user_isolation', qual: e, with_check: e }];
+      }
       const e = form(tbl === 'public.organizations' ? 'id' : 'org_id');
+      const prefix = tbl === 'public.device_vulnerabilities' ? 'device_vulnerabilities' : 'breeze_org_isolation';
       return [
-        { tbl, name: 'breeze_org_isolation_delete', qual: e, with_check: null },
-        { tbl, name: 'breeze_org_isolation_insert', qual: null, with_check: e },
-        { tbl, name: 'breeze_org_isolation_select', qual: e, with_check: null },
-        { tbl, name: 'breeze_org_isolation_update', qual: e, with_check: e },
+        { tbl, name: `${prefix}_delete`, qual: e, with_check: null },
+        { tbl, name: `${prefix}_insert`, qual: null, with_check: e },
+        { tbl, name: `${prefix}_select`, qual: e, with_check: null },
+        { tbl, name: `${prefix}_update`, qual: e, with_check: e },
       ];
     });
     let startedConverted: boolean;

@@ -102,7 +102,7 @@ import {
   leaveOutRunDevicesInMaintenance,
 } from '../services/automationRunExecutionClaim';
 import { reconcileAutomationRun } from '../services/automationActionResults';
-import { checkDeviceMaintenanceWindows } from '../services/maintenanceWindowBatch';
+import { checkDeviceMaintenanceWindows, resolveMaintenanceSettingsForDevices } from '../services/maintenanceWindowBatch';
 import { getUserPermissions, canAccessSite } from '../services/permissions';
 import { writeAuditEvent, requestLikeFromSnapshot } from '../services/auditEvents';
 import { createExecutionTargetScan, auditRefusedExecutionGroups, type ExecutionTargetScan } from '../services/executionTargetGating';
@@ -154,6 +154,9 @@ const runOutsideDbAccess = <T>(fn: () => T): T => {
   const outside = dbModule.runOutsideDbContext;
   return typeof outside === 'function' ? outside(fn) : fn();
 };
+
+/** Devices per bulk read of maintenance settings. */
+const MAINTENANCE_READ_CHUNK = 500;
 
 /** Check if a Drizzle/Postgres error is "relation does not exist" (42P01). */
 function isRelationNotFoundError(error: unknown): boolean {
@@ -1914,24 +1917,35 @@ async function processTriggerConfigPolicySchedule(
   const maintenanceInstants = [new Date(), new Date(data.scanAt)];
   const eligibleDeviceIds: string[] = [];
   let maintenanceCheckErrors = 0;
-  for (const deviceId of allDeviceIds) {
-    try {
-      const maintenanceSettings = await resolveMaintenanceConfigForDevice(deviceId);
-      if (maintenanceSettings) {
-        const suppressed = maintenanceInstants.some((at) => {
-          const windowStatus = isInMaintenanceWindow(maintenanceSettings, at);
-          return windowStatus.active && windowStatus.suppressAutomations;
-        });
-        if (suppressed) {
-          continue;
+  for (let i = 0; i < allDeviceIds.length; i += MAINTENANCE_READ_CHUNK) {
+    const chunk = allDeviceIds.slice(i, i + MAINTENANCE_READ_CHUNK);
+    // A chunk that cannot be read in bulk is read device by device below, so
+    // one unreadable device does not decide for the others.
+    const settingsByDevice = await runInSavepoint(() => resolveMaintenanceSettingsForDevices(chunk)).catch((err: unknown) => {
+      console.warn(`[AutomationWorker] Bulk maintenance read failed for ${chunk.length} devices, reading them one by one:`, err);
+      return null;
+    });
+    for (const deviceId of chunk) {
+      try {
+        const maintenanceSettings = settingsByDevice
+          ? settingsByDevice.get(deviceId)
+          : await resolveMaintenanceConfigForDevice(deviceId);
+        if (maintenanceSettings) {
+          const suppressed = maintenanceInstants.some((at) => {
+            const windowStatus = isInMaintenanceWindow(maintenanceSettings, at);
+            return windowStatus.active && windowStatus.suppressAutomations;
+          });
+          if (suppressed) {
+            continue;
+          }
         }
+        eligibleDeviceIds.push(deviceId);
+      } catch (err) {
+        // If maintenance check fails, exclude the device (fail-closed) to avoid
+        // running automations during an active maintenance window we can't verify.
+        maintenanceCheckErrors++;
+        console.warn(`[AutomationWorker] Maintenance check failed for device ${deviceId}, excluding from run:`, err);
       }
-      eligibleDeviceIds.push(deviceId);
-    } catch (err) {
-      // If maintenance check fails, exclude the device (fail-closed) to avoid
-      // running automations during an active maintenance window we can't verify.
-      maintenanceCheckErrors++;
-      console.warn(`[AutomationWorker] Maintenance check failed for device ${deviceId}, excluding from run:`, err);
     }
   }
 
@@ -1956,10 +1970,9 @@ async function processTriggerConfigPolicySchedule(
   // WINNING automation assignment — by the same hierarchy resolution the rest of
   // the product uses — is this dispatch's policy, so exactly one of them runs it.
   //
-  // Batched rather than a bare sequential `for await`: this runs on top of the
-  // per-device maintenance loop above, so a naive loop would DOUBLE the
-  // sequential round trips on a path a partner-wide automation can point at a
-  // whole MSP fleet, every minute. Same shape as
+  // Batched rather than a bare sequential `for await`: a partner-wide
+  // automation can point this path at a whole MSP fleet, every minute. Same
+  // shape as
   // `resolveAllVulnerabilityEnabledDevices`, which solves the same
   // "verify each candidate through a full hierarchy resolution" problem.
   const { winners, unresolved: unresolvedDevices } = await devicesWonByPolicyAutomation(

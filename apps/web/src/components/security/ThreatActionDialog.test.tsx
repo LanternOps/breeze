@@ -46,6 +46,36 @@ describe('ThreatActionDialog', () => {
     expect(dialog).toHaveTextContent('On 5 devices.');
   });
 
+  it.each([
+    ['kill', 'Kill 3 threats?', /stops the running processes of these threats/],
+    ['rollback', 'Roll back the changes of 3 threats?', /earlier copies of the files that these threats changed/],
+    ['restore', 'Restore 3 files?', /each device to put its file back/],
+    ['s1Quarantine', 'Quarantine 3 threats?', /SentinelOne moves the files into quarantine/],
+  ] as const)('%s for several: the number, and what happens to each', (action, title, effect) => {
+    const { dialog } = show({ action, targets: [target(1), target(2), target(3)] });
+    expect(dialog).toHaveTextContent(title);
+    expect(dialog).toHaveTextContent(effect);
+    expect(within(dialog).getAllByRole('listitem')).toHaveLength(3);
+  });
+
+  it('a quarantine by two products says what each does, and for how many', () => {
+    const { dialog } = show({ action: 'quarantine', targets: [target(1), target(2), target(3)], s1Count: 1 });
+    expect(dialog).toHaveTextContent('Quarantine 3 threats?');
+    expect(dialog).toHaveTextContent('Breeze: 2 threats. Each device moves its file into quarantine when it receives the request.');
+    expect(dialog).toHaveTextContent('SentinelOne: 1 threat. SentinelOne moves the file into quarantine.');
+    expect(dialog).toHaveTextContent('programs that need them stop working');
+  });
+
+  it('says how many of the selected ones it is for, only when some are left out', () => {
+    const { dialog } = show({ action: 'quarantine', targets: [target(1)], selected: 5 });
+    expect(dialog).toHaveTextContent('This is for 1 of the 5 selected threats. The others are left out.');
+  });
+
+  it('does not speak of left out ones when all selected take the action', () => {
+    const { dialog } = show({ action: 'quarantine', targets: [target(1), target(2)], selected: 2 });
+    expect(dialog).not.toHaveTextContent('left out');
+  });
+
   it('names the organization of the device when all organizations are in view, and only then', () => {
     const organizations = [{ id: 'org-a', name: 'Acme' }] as never;
     act(() => useOrgStore.setState({ currentOrgId: 'org-a', allOrgs: false, organizations }));
@@ -72,7 +102,7 @@ describe('the words of the question', () => {
     (locale) => {
       const stem = String(file(locale, 'common').actions.cancel).toLocaleLowerCase(locale).slice(0, 5);
       expect(stem.length).toBeGreaterThanOrEqual(5);
-      const texts = JSON.stringify(file(locale, 'security').threatActionDialog).toLocaleLowerCase(locale);
+      const texts = JSON.stringify([file(locale, 'security').threatActionDialog, file(locale, 'threatActions').question]).toLocaleLowerCase(locale);
       expect(texts).not.toContain(stem);
     },
   );

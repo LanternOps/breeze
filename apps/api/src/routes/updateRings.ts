@@ -16,7 +16,7 @@ import {
   resolveRingDeviceIdsWithWarnings,
   resolveRingDevicesByPolicy,
 } from './updateRingsHelpers';
-import { getRingLinkedPolicies, linkedPolicyPayload } from './updateRingLinkedPolicies';
+import { getRingIdsUsedByPolicies, getRingLinkedPolicies, linkedPolicyPayload } from './updateRingLinkedPolicies';
 import { getPagination, inferPatchOs } from './patches/helpers';
 import {
   catalogLatestOsSql,
@@ -52,6 +52,7 @@ import {
   selectRingScopedApprovalRows,
 } from '../services/patchManualDecisions';
 import { PERMISSIONS, type UserPermissions } from '../services/permissions';
+import { schedulePatchComplianceMarks } from '../services/patchCompliance/marks';
 import { loadRingApprovedPatchIds } from '../services/ringApprovedPatches';
 import { loadRingHeldIndefinitely, type RingHeldDraft, type RingHeldIndefinitely } from '../services/ringHeldIndefinitely';
 import {
@@ -166,12 +167,13 @@ async function ringHeldIndefinitely(
   orgId: string | undefined,
   draft?: RingHeldDraft,
 ): Promise<RingHeldIndefinitely> {
-  return loadRingHeldIndefinitely({
+  const read = () => loadRingHeldIndefinitely({
     ring,
     devicesByPolicy: devicesByPolicy ?? new Map(),
     deviceScope: callerDeviceScopeOf(c, orgId),
     draft,
   });
+  return devicesByPolicy?.size ? overWholeRing(read) : read();
 }
 
 /**
@@ -368,12 +370,15 @@ updateRingRoutes.get(
       .orderBy(asc(patchPolicies.ringOrder), asc(patchPolicies.createdAt));
 
     const deviceCountMap = await resolveRingDeviceCountsWithWarnings(rings.map(r => r.id));
+    // Only a full-partner administrator sees every policy that could use a ring.
+    const usedRingIds = canManagePartnerWidePolicies(auth) ? await getRingIdsUsedByPolicies(rings.map(r => r.id)) : null;
 
     const ringsWithCounts = rings.map(r => {
       const resolved = deviceCountMap.get(r.id);
       return {
         ...r,
         deviceCount: resolved?.count ?? 0,
+        ...(usedRingIds ? { usedByPolicy: usedRingIds.has(r.id) } : {}),
         // Field-provenance tiering — visible alongside the audit entry when a device_group-level
         // assignment was excluded for matching agent-reported fields.
         ...(resolved?.warnings.length ? { warnings: resolved.warnings } : {}),
@@ -644,6 +649,7 @@ updateRingRoutes.patch(
     const cancelled = data.enabled === false
       ? await cancelQueuedRingPatchWork(id, 'ring_disabled')
       : null;
+    schedulePatchComplianceMarks({ kind: 'ring', ringId: id });
 
     writeRouteAudit(c, {
       orgId: null,
@@ -702,6 +708,7 @@ updateRingRoutes.delete(
     // Cancel the ring's not-yet-dispatched patch work (#8909) — after the
     // write, in this same transaction (see updateRingQueuedWork.ts).
     const cancelled = await cancelQueuedRingPatchWork(id, 'ring_deleted');
+    schedulePatchComplianceMarks({ kind: 'ring', ringId: id });
 
     writeRouteAudit(c, {
       orgId: null,

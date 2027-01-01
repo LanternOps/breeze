@@ -8,13 +8,17 @@ const {
   revokeApproverDeviceMock,
   renameApproverDeviceMock,
   showToastMock,
+  navigateToMock,
 } = vi.hoisted(() => ({
   listApproverDevicesMock: vi.fn(),
   registerApproverDeviceMock: vi.fn(),
   revokeApproverDeviceMock: vi.fn(),
   renameApproverDeviceMock: vi.fn(),
   showToastMock: vi.fn(),
+  navigateToMock: vi.fn(),
 }));
+
+vi.mock('@/lib/navigation', () => ({ navigateTo: navigateToMock }));
 
 vi.mock('../../stores/authenticator', () => ({
   listApproverDevices: listApproverDevicesMock,
@@ -647,6 +651,35 @@ describe('ApproverDevicesSection: revoking and reading again', () => {
     fireEvent.keyDown(dialog, { key: 'Escape' });
     await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
     expect(revokeApproverDeviceMock).not.toHaveBeenCalled();
+  });
+
+  it('says that a revoke failed, keeps the question open, and lets it be tried again', async () => {
+    revokeApproverDeviceMock.mockResolvedValueOnce({ ok: false, status: 500, json: async () => ({ error: 'Revoke refused' }) });
+    render(<ApproverDevicesSection passkeyCount={0} mfaMethod={null} />);
+    fireEvent.click(await screen.findByTestId('approver-device-revoke-dev-1'));
+    fireEvent.click(await screen.findByTestId('approver-device-revoke-confirm'));
+    await waitFor(() => expect(showToastMock).toHaveBeenCalledWith(expect.objectContaining({ type: 'error', message: 'Revoke refused' })));
+    expect(screen.getByRole('dialog')).toHaveTextContent('Revoke Front-desk laptop?');
+    expect(navigateToMock).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByTestId('approver-device-revoke-confirm'));
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+    expect(revokeApproverDeviceMock).toHaveBeenCalledTimes(2);
+  });
+
+  it('goes to the sign-in page when the session is over, after a revoke and after a rename', async () => {
+    const over = { ok: false, status: 401, json: async () => ({}) };
+    revokeApproverDeviceMock.mockResolvedValueOnce(over);
+    render(<ApproverDevicesSection passkeyCount={0} mfaMethod={null} />);
+    fireEvent.click(await screen.findByTestId('approver-device-revoke-dev-1'));
+    fireEvent.click(await screen.findByTestId('approver-device-revoke-confirm'));
+    await waitFor(() => expect(navigateToMock).toHaveBeenCalledWith('/login', { replace: true }));
+
+    navigateToMock.mockClear();
+    renameApproverDeviceMock.mockResolvedValueOnce(over);
+    fireEvent.click(screen.getByTestId('approver-device-rename-dev-2'));
+    fireEvent.change(screen.getByTestId('approver-device-rename-input-dev-2'), { target: { value: 'Shop tablet' } });
+    fireEvent.click(screen.getByTestId('approver-device-rename-save-dev-2'));
+    await waitFor(() => expect(navigateToMock).toHaveBeenCalledWith('/login', { replace: true }));
   });
 
   it('keeps the list, and a name being typed, while it is read again', async () => {

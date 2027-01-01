@@ -6,6 +6,7 @@ import { fetchWithAuth, handleSessionExpired } from '../../stores/auth';
 import { runAction, handleActionError, ActionError } from '@/lib/runAction';
 import { useOrgStore } from '../../stores/orgStore';
 import { useDefaultOwnerScope } from '@/hooks/useDefaultOwnerScope';
+import { useDefaultTimezone } from '@/hooks/useDefaultTimezone';
 import { nextCronOccurrenceAt } from '@breeze/shared';
 import { DETECTION_CLASSES, DATA_TYPE_COLORS } from './constants';
 import { useSensitiveDataLabels } from './useSensitiveDataLabels';
@@ -78,6 +79,8 @@ export default function PoliciesTab() {
   const opened = useRef(defaultForm);
   useUnsavedForm(showForm && JSON.stringify(form) !== JSON.stringify(opened.current));
   const [saving, setSaving] = useState(false);
+  // A new cron schedule runs in this zone; a stored one without a zone runs in UTC.
+  const defaultTimezone = useDefaultTimezone();
   const [deleteTarget, setDeleteTarget] = useState<Policy | null>(null);
   const [deleting, setDeleting] = useState(false);
 
@@ -156,6 +159,7 @@ export default function PoliciesTab() {
       if (form.scheduleType === 'cron') schedule.cron = form.cron;
       if (editingId && form.scheduleEnabled !== undefined) schedule.enabled = form.scheduleEnabled;
       if (editingId && form.scheduleTimezone) schedule.timezone = form.scheduleTimezone;
+      if (!editingId && form.scheduleType === 'cron') schedule.timezone = defaultTimezone;
       if (editingId && form.scheduleDeviceIds?.length) schedule.deviceIds = form.scheduleDeviceIds;
 
       const body = {
@@ -250,8 +254,8 @@ export default function PoliciesTab() {
 
   if (read.error?.kind === 'forbidden') return <SensitiveDataAccessDenied />;
 
-  const formCronNextRun = form.scheduleType === 'cron' ? nextCronRunLabel(form.cron, form.scheduleTimezone) : null;
-  const cronZone = form.scheduleTimezone || 'UTC';
+  const cronZone = editingId ? form.scheduleTimezone || 'UTC' : defaultTimezone;
+  const formCronNextRun = form.scheduleType === 'cron' ? nextCronRunLabel(form.cron, cronZone) : null;
 
   return (
     <>
@@ -262,14 +266,7 @@ export default function PoliciesTab() {
             {t('sensitiveDataPoliciesTab.heading', { defaultValue: 'Scan Policies' })}
           </h2>
           <p className="text-sm text-muted-foreground">
-            {t('sensitiveDataPoliciesTab.descriptionPrefix', {
-              defaultValue: 'Manage sensitive data scan policies. For hierarchical assignment, use',
-            })}{' '}
-            <a href="/configuration-policies" className="text-primary underline underline-offset-2">
-              {t('sensitiveDataPoliciesTab.configurationPoliciesLink', {
-                defaultValue: 'Configuration Policies',
-              })}
-            </a>.
+            {t('sensitiveDataPoliciesTab.description')}
           </p>
         </div>
         <button

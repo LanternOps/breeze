@@ -124,6 +124,12 @@ const ALLOWED_WITHOUT_LITERAL_ID: ReadonlyArray<{
       'legacy offset paging is applied in a separate statement (`!opts.cursor && opts.offset ? pageQuery.offset(opts.offset) : pageQuery`); pageQuery orders by desc(dnsSecurityEvents.timestamp), desc(dnsSecurityEvents.id) — the same key the keyset cursor uses',
   },
   {
+    file: 'services/pax8OrderService.ts',
+    orderByContains: 'readPax8Products(where).limit(input.limit).offset(',
+    reason:
+      'readPax8Products (same file) orders by catalog name, pax8ProductId, catalogItems.id. The page holds one partner\'s active integration (at most one per partner, pax8_integrations_partner_active_idx), and pax8ProductId is unique within an integration (pax8_product_mappings_integration_product_uq)',
+  },
+  {
     file: 'services/reliabilityScoring.ts',
     orderByContains: 'deviceReliability.deviceId',
     reason: 'device_reliability has no id column; device_id is its primary key',

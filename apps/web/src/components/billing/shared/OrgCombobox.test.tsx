@@ -1,7 +1,10 @@
 import { fireEvent, render, screen } from '@testing-library/react';
 import { describe, expect, it, vi } from 'vitest';
 
+import { scrollWithinNearest } from '../../../lib/scrollWithin';
 import { OrgCombobox, orgComboboxOptions, type OrgComboboxOption } from './OrgCombobox';
+
+vi.mock('../../../lib/scrollWithin', () => ({ scrollWithinNearest: vi.fn() }));
 
 // The dangerous surface here is index-based selection under filtering: Enter
 // picks results[active], so if the active index ever stops resetting on a
@@ -198,6 +201,26 @@ describe('OrgCombobox', () => {
     for (const o of orgs) {
       expect(screen.getByTestId(`srv-option-${o.id}`)).toBeInTheDocument();
     }
+  });
+
+  it('keeps the option the arrow keys reach in view', () => {
+    render(<OrgCombobox options={orgs} value="org-1" onSelect={vi.fn()} label="Customer" testId="srv" />);
+    fireEvent.click(screen.getByTestId('srv-trigger'));
+    vi.mocked(scrollWithinNearest).mockClear();
+    fireEvent.keyDown(screen.getByTestId('srv-search'), { key: 'ArrowDown' });
+    expect(scrollWithinNearest).toHaveBeenLastCalledWith(screen.getByTestId('srv-list').children[1]);
+  });
+
+  it('offers the next matches below the list while there are more, and the search keeps the focus', () => {
+    const onMore = vi.fn();
+    const props = { options: orgs, value: 'org-1', onSelect: vi.fn(), onQueryChange: vi.fn(), label: 'Customer', testId: 'srv' };
+    const { rerender } = render(<OrgCombobox {...props} onMore={onMore} />);
+    fireEvent.click(screen.getByTestId('srv-trigger'));
+    fireEvent.click(screen.getByTestId('srv-more'));
+    expect(onMore).toHaveBeenCalledTimes(1);
+    expect(screen.getByTestId('srv-search')).toHaveFocus();
+    rerender(<OrgCombobox {...props} />);
+    expect(screen.queryByTestId('srv-more')).toBeNull();
   });
 
   it('searchPlaceholder replaces the default search text, for a list that is not organizations', () => {

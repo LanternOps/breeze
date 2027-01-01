@@ -12,7 +12,7 @@ import {
 import {
   createManualInvoice, getInvoice, listInvoices, addManualLine, addCatalogLine, addBundleLine,
   updateLine, removeLine, deleteDraftInvoice, updateInvoice, updateIssuedDueDate,
-  changeInvoiceCurrency, refreshDraftTimeLines, getOwnedInvoiceOr404, requireInvoiceAccess
+  changeInvoiceCurrency, refreshDraftTimeLines, getInvoiceTimeChanges, takeOverTimeHours, getOwnedInvoiceOr404, requireInvoiceAccess
 } from '../../services/invoiceService';
 import { readInvoiceSource, type InvoiceSourceReader } from '../../services/invoiceSource';
 import { contractAccessConditions } from '../../services/contractListQuery';
@@ -29,6 +29,10 @@ const readPerm = requirePermission(PERMISSIONS.INVOICES_READ.resource, PERMISSIO
 const writePerm = requirePermission(PERMISSIONS.INVOICES_WRITE.resource, PERMISSIONS.INVOICES_WRITE.action);
 const idParam = z.object({ id: z.string().guid() });
 const lineParam = z.object({ id: z.string().guid(), lineId: z.string().guid() });
+const takeOverTimeHoursSchema = z.object({
+  lines: z.array(z.object({ lineId: z.string().guid(), entryQuantity: z.string().regex(/^\d{1,8}(\.\d{1,2})?$/) })).min(1).max(1000)
+    .refine((lines) => new Set(lines.map((l) => l.lineId)).size === lines.length, 'a line is named twice'),
+});
 const dueDateSchema = z.object({
   dueDate: z.string()
     .regex(/^\d{4}-\d{2}-\d{2}$/, 'expected YYYY-MM-DD')
@@ -187,6 +191,25 @@ invoiceCrudRoutes.post('/:id/refresh-time-lines', scopes, writePerm, zValidator(
       resourceType: 'invoice',
       resourceId: result.invoiceId,
       details: { ...result.summary },
+    });
+    return c.json({ data: result });
+  } catch (err) { return handleServiceError(c, err); }
+});
+// #15335: before a draft is issued, the lines whose time entry was corrected
+// since. Taking the hours over is the caller's choice, line by line.
+invoiceCrudRoutes.get('/:id/time-changes', scopes, readPerm, zValidator('param', idParam), async (c) => {
+  try { return c.json({ data: { lines: await getInvoiceTimeChanges(c.req.valid('param').id, invoiceActorFrom(c)) } }); }
+  catch (err) { return handleServiceError(c, err); }
+});
+invoiceCrudRoutes.post('/:id/time-changes', scopes, writePerm, zValidator('param', idParam), zValidator('json', takeOverTimeHoursSchema), async (c) => {
+  try {
+    const result = await takeOverTimeHours(c.req.valid('param').id, c.req.valid('json').lines, invoiceActorFrom(c));
+    writeRouteAudit(c, {
+      orgId: result.orgId,
+      action: 'invoice.time_lines.hours_taken_over',
+      resourceType: 'invoice',
+      resourceId: result.invoiceId,
+      details: { lines: result.lines.map(({ lineId, timeEntryId, lineQuantity, entryQuantity }) => ({ lineId, timeEntryId, from: lineQuantity, to: entryQuantity })) },
     });
     return c.json({ data: result });
   } catch (err) { return handleServiceError(c, err); }

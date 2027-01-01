@@ -1066,6 +1066,26 @@ groupRoutes.get(
   }
 );
 
+// GET /:id/usage - the policies assigned to the group, and the automations and
+// other groups' rules that name it, for the delete confirmation (#14313).
+groupRoutes.get(
+  '/:id/usage',
+  requireScope('organization', 'partner', 'system'),
+  requireGroupRead,
+  zValidator('param', groupIdParamSchema),
+  requireReadableGroup,
+  async (c) => {
+    const group = c.get('resolvedGroup');
+    const perms = c.get('permissions') as UserPermissions | undefined;
+    if (!groupSiteAllowed(group, perms)) {
+      return c.json({ error: 'Access to this site denied' }, 403);
+    }
+    // Loaded on use, as above: the automation runtime comes with it.
+    const { readGroupUsage } = await import('./groupsUsage');
+    return c.json({ data: await readGroupUsage(group.id, c.get('auth'), perms) });
+  }
+);
+
 // GET /:id/devices - List devices in a group
 groupRoutes.get(
   '/:id/devices',

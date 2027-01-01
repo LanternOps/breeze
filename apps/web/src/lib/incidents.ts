@@ -1,7 +1,9 @@
 import { fetchWithAuth } from '../stores/auth';
 import { fetchForOrg } from './orgFetch';
 import { runAction } from './runAction';
-import type { EdrDetectionDto } from '@breeze/shared';
+import { FINDING_INCIDENT_SOURCE_TYPE, type EdrDetectionDto, type FindingDetail, type FindingKind, type FindingRow } from '@breeze/shared';
+import { findingSourceLabel } from '../components/security/threats/findingLabels';
+import { deviceDisplayLabel } from './deviceDisplayLabel';
 import type { S1Threat, HuntressIncident } from './edr';
 
 export type IncidentSeverity = 'p1' | 'p2' | 'p3' | 'p4';
@@ -17,7 +19,7 @@ export interface CreateIncidentInput {
   summary?: string;
   affectedDevices?: string[];
   detectedAt?: string;
-  sourceType?: 'huntress_incident' | 's1_threat' | 'edr_detection';
+  sourceType?: (typeof FINDING_INCIDENT_SOURCE_TYPE)[FindingKind];
   sourceRef?: string;
 }
 
@@ -82,6 +84,40 @@ export function edrDetectionToIncident(d: EdrDetectionDto): CreateIncidentInput 
     detectedAt: d.detectedAt ?? undefined,
     sourceType: 'edr_detection',
     sourceRef: d.id,
+  };
+}
+
+const FINDING_WORDS: Record<FindingKind, { classification: string; noun: string }> = {
+  breeze: { classification: 'breeze-threat', noun: 'threat' },
+  s1: { classification: 'sentinelone-threat', noun: 'threat' },
+  huntress: { classification: 'huntress-incident', noun: 'incident' },
+  edr: { classification: 'edr-detection', noun: 'detection' },
+};
+
+/**
+ * A finding of the combined threat list -> incident. `sourceRef` is what the
+ * server finds the finding by, which is not its `id` for every kind. `texts` is
+ * what its source wrote about it: a row of the list does not have it.
+ */
+export function findingToIncident(
+  row: FindingRow,
+  texts?: Pick<FindingDetail, 'description' | 'recommendation'> | null,
+): CreateIncidentInput {
+  const { classification, noun } = FINDING_WORDS[row.kind];
+  const source = findingSourceLabel(row.source);
+  const device = row.device ? deviceDisplayLabel(row.device.displayName, row.device.hostname) : 'an unknown device';
+  const body = texts?.recommendation || texts?.description || '';
+  return {
+    orgId: row.orgId,
+    title: clampTitle(`${source}: ${row.title}`),
+    classification,
+    // Below 'low'; only a severity that is not known is taken for a medium one.
+    severity: row.severity === 'info' ? 'p4' : mapEdrSeverity(row.severity),
+    summary: `Promoted from ${source} ${noun} "${row.title}" on ${device}.${body ? ` ${body}` : ''}`.slice(0, 10000),
+    affectedDevices: row.device ? [row.device.id] : [],
+    detectedAt: row.foundAt,
+    sourceType: FINDING_INCIDENT_SOURCE_TYPE[row.kind],
+    sourceRef: row.incidentRef,
   };
 }
 

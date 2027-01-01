@@ -67,7 +67,7 @@ const SLA_AGREEMENT_LIMIT = 100;
 /** Floors of the compliance gauge, the ones the dashboard's patch compliance tile uses. */
 const COMPLIANCE_FLOORS = { warning: 90, critical: 70 };
 
-/** The reads of this page, named as its error line names them. */
+/** The reads of this page; its error line names them by `analyticsPage.sources`. */
 const READ_SOURCES = ['metrics', 'analytics', 'performance', 'os', 'alerts', 'compliance', 'sla', 'devices'] as const;
 type ReadSource = (typeof READ_SOURCES)[number];
 
@@ -980,7 +980,7 @@ export default function AnalyticsPage({ timezone }: AnalyticsPageProps) {
       });
 
       if (errors.length > 0) {
-        setError(stableT('analytics.analyticsPage.errors.unableToLoad', { sources: errors.join(', ') }));
+        setError(stableT('analytics.analyticsPage.errors.unableToLoad', { sources: errors.map((source) => stableT(/* i18n-dynamic */ `analytics.analyticsPage.sources.${source}`)).join(', ') }));
       }
 
       setLastUpdated(new Date());
