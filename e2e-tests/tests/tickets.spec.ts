@@ -108,6 +108,6 @@ test.describe('tickets', () => {
     // Reload to confirm the new subject persisted server-side
     await cleanPage.reload();
     await tickets.workbench().waitFor();
-    await expect(tickets.subjectEdit()).toHaveValue('Renamed subject via e2e');
+    await expect(tickets.subject()).toHaveText('Renamed subject via e2e');
   });
 });

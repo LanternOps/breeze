@@ -79,6 +79,7 @@ test.describe('organization record: users', () => {
       await expect.poll(async () => (await members()).map((m) => m.email)).toEqual([email]);
       userId = (await members())[0].id;
       await expect(record.userMenu(userId)).toBeVisible();
+      await record.dismissInviteToast();
     });
 
     await test.step('2. the same person cannot be invited twice, and the form says so', async () => {
@@ -91,10 +92,11 @@ test.describe('organization record: users', () => {
       const resent = page.waitForResponse((res) => res.url().includes(`/users/${userId}/resend-invite`));
       await record.pickFromUserMenu('resend-invite', userId);
       expect((await resent).ok()).toBe(true);
+      await record.dismissInviteToast();
     });
 
     await test.step('4. the member gets another role', async () => {
-      await record.userAction('edit', userId).click();
+      await record.userEdit(userId).click();
       await page.getByTestId('org-member-role-select').selectOption(second.id);
       await page.getByTestId('org-member-role-submit').click();
       await expect(page.getByTestId('org-member-role-dialog')).toHaveCount(0);

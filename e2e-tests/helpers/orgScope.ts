@@ -15,3 +15,12 @@ export async function startInAllOrganizations(target: Page | BrowserContext): Pr
     } catch { /* storage unavailable */ }
   });
 }
+
+/**
+ * Forget which organization was in view. The `authedPage` fixture hands the
+ * page's storage on to the next test of the worker, so a test that switches
+ * calls this at its end: the next one then starts where a fresh browser does.
+ */
+export async function forgetOrganizationInView(page: Page): Promise<void> {
+  await page.evaluate(() => localStorage.removeItem('breeze-org'));
+}

@@ -133,8 +133,12 @@ test.describe('organizations board', () => {
       // the Unlinked cell and filter exist (the caller has connected_apps:read) and count 0.
       await expect(board.bandUnlinkedCount()).toHaveText('0');
       await board.filterUnlinked().click();
-      await expect(board.bandUnlinked()).toHaveAttribute('aria-pressed', 'true');
+      await expect(board.filterUnlinked()).toHaveAttribute('aria-pressed', 'true');
       await expect(page).toHaveURL(/filters=/);
+      // The figure counts all organizations, so it is pressed only while nothing else narrows the list.
+      await expect(board.bandUnlinked()).toHaveAttribute('aria-pressed', 'false');
+      await board.search().fill('');
+      await expect(board.bandUnlinked()).toHaveAttribute('aria-pressed', 'true');
       await expect(board.row(org.id)).toHaveCount(0);
       await expect(board.row(orgB.id)).toHaveCount(0);
     });

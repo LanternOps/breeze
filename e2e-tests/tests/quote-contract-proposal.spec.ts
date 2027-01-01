@@ -2,6 +2,7 @@ import type { Page } from '@playwright/test';
 import { test, expect } from '../fixtures';
 import { clearRefreshState } from '../test-helpers';
 import { AgreementsPage } from '../pages/AgreementsPage';
+import { forgetOrganizationInView, startInAllOrganizations } from '../helpers/orgScope';
 import { skipProductTour } from '../helpers/productTour';
 
 // Every page in this flow is a single `client:load` Astro island (ContractsTabs,
@@ -39,6 +40,7 @@ async function waitForHydration(target: Page, testId: string) {
 test.describe.configure({ mode: 'serial' });
 test.beforeEach(clearRefreshState);
 test.beforeEach(({ authedPage }) => skipProductTour(authedPage));
+test.afterEach(({ authedPage }) => forgetOrganizationInView(authedPage));
 
 test.describe('quote + contract proposal lifecycle', () => {
   test('template authoring, send, public accept, executed document', async ({ authedPage: page, browser }) => {
@@ -316,6 +318,8 @@ test.describe('quote + contract proposal lifecycle', () => {
     await expect(page.getByTestId('quote-detail-status')).toContainText('Converted', { timeout: 15_000 });
 
     // ── 5. Admin: billing contract detail → Documents section ───────────
+    // The list follows the organization in view, which need not be the quote's.
+    await startInAllOrganizations(page);
     await page.goto('/contracts');
     await page.getByTestId('contracts-tabs').waitFor();
     await waitForHydration(page, 'contracts-tabs');

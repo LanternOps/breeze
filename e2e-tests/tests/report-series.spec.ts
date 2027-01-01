@@ -1,6 +1,7 @@
 import { test, expect } from '../fixtures';
 import { clearRefreshState } from '../test-helpers';
 import { ReportsPage } from '../pages/ReportsPage';
+import { forgetOrganizationInView } from '../helpers/orgScope';
 import { skipProductTour } from '../helpers/productTour';
 
 /**
@@ -14,6 +15,7 @@ import { skipProductTour } from '../helpers/productTour';
  */
 test.beforeEach(clearRefreshState);
 test.beforeEach(({ authedPage }) => skipProductTour(authedPage));
+test.afterEach(({ authedPage }) => forgetOrganizationInView(authedPage));
 
 test.describe('Multi-org report series', () => {
   test('create, drill down, exclude an organization, delete', async ({ authedPage: page }) => {
