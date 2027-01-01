@@ -659,10 +659,12 @@ describe('readM365OrganizationForVerification (portal domain verification, W05)'
 
   it('readM365OrganizationForVerification with no held context reads the connection in a system scope closed before the Graph call', async () => {
     const dbModule = await import('../../db');
-    vi.mocked(dbModule.hasDbAccessContext).mockReturnValueOnce(false);
+    // The connection read opens its own short system scope; it closes before
+    // the Graph call.
+    vi.mocked(dbModule.hasDbAccessContext).mockReturnValue(false);
     let systemOpen = false;
     let openDuringGraphCall: boolean | null = null;
-    vi.mocked(dbModule.withSystemDbAccessContext).mockImplementationOnce(async (fn, label) => {
+    vi.mocked(dbModule.withSystemDbAccessContext).mockImplementation(async (fn, label) => {
       contextMocks.system(label);
       systemOpen = true;
       try { return await fn(); } finally { systemOpen = false; }

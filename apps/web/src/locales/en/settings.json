@@ -4338,6 +4338,10 @@
         "cancel_check_in": "Cancel a Wisp check-in",
         "cancel_script_execution": "Cancel a script run",
         "capture_agent_pprof": "Capture agent diagnostics",
+        "cipp_query_groups": "CIPP groups",
+        "cipp_query_licenses": "CIPP licenses",
+        "cipp_query_devices": "CIPP devices",
+        "cipp_query_mfa": "CIPP MFA",
         "collect_evidence": "Collect incident evidence",
         "computer_control": "Remote control",
         "configuration_policy_compliance": "Configuration policy compliance",
@@ -8143,12 +8147,14 @@
     "methods": {
       "dns_txt": "DNS TXT record",
       "entra_tenant": "Microsoft (the organization's proven Entra tenant)",
-      "google_directory": "Google Workspace directory"
+      "google_directory": "Google Workspace directory",
+      "cipp": "CIPP (the integration's own backend)"
     },
     "methodsShort": {
       "dns_txt": "DNS",
       "entra_tenant": "Microsoft",
-      "google_directory": "Google"
+      "google_directory": "Google",
+      "cipp": "CIPP"
     },
     "methodUnavailable": {
       "entra_tenant": {
@@ -8159,6 +8165,9 @@
       "google_directory": {
         "connection_missing": "Needs a Google Workspace connection for this organization.",
         "not_enabled": "Google Workspace is not enabled on this server."
+      },
+      "cipp": {
+        "connection_missing": "Needs a CIPP tenant mapping for this organization. Map the client in the CIPP integration, or use another method."
       }
     },
     "cleared": {
@@ -8183,6 +8192,7 @@
       "google_scope_missing": "The Google Workspace delegation grant is missing the scope {{scope}}. Add it in the Google Admin console, then check again.",
       "google_access_denied": "Google Workspace refused access. Check the admin email and the delegation grant.",
       "google_unavailable": "Google Workspace could not be reached. Try again later.",
+      "cipp_unavailable": "The CIPP backend could not be reached. Try again later.",
       "unknown": "The check did not pass."
     },
     "verifyErrors": {
@@ -8869,7 +8879,8 @@
       "save": "Save contact",
       "saving": "Saving…",
       "cancel": "Cancel",
-      "retry": "Try again"
+      "retry": "Try again",
+      "more": "More actions"
     },
     "filters": {
       "search": "Search by name, email or phone",
@@ -8978,6 +8989,30 @@
       "confirmed": "Contact confirmed",
       "hint": "Applies to new tickets from this contact.",
       "failed": "The contact could not be confirmed."
+    },
+    "cipp": {
+      "viewUser": "View user in CIPP",
+      "viewGroups": "View groups",
+      "viewLicenses": "View licenses",
+      "open": "Open in CIPP"
+    },
+    "detail": {
+      "expand": "Show details",
+      "collapse": "Hide details",
+      "department": "Department",
+      "company": "Company",
+      "title": "Job title",
+      "employeeId": "Employee ID",
+      "employeeType": "Employee type",
+      "hireDate": "Hire date",
+      "officeLocation": "Office location",
+      "preferredLanguage": "Preferred language",
+      "address": "Address",
+      "about": "About",
+      "notes": "Notes",
+      "active": "Active",
+      "licensed": "Licensed",
+      "privileged": "Privileged"
     }
   },
   "scriptAuthoringPage": {

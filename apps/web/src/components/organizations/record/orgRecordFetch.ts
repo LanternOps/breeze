@@ -29,6 +29,14 @@ export type OrgFetch = ((
   init?: Omit<FetchWithAuthOptions, 'orgIdOverride' | 'skipOrgIdInjection'>,
 ) => Promise<Response>) & { readonly [ORG_PINNED]: true };
 
+/** One org-scope custom field value as `GET /orgs/organizations/:id` returns it. */
+export interface OrgRecordCustomField {
+  fieldKey: string;
+  label: string;
+  type: string;
+  value: string | null;
+}
+
 /**
  * The organization row as `GET /orgs/organizations/:id` returns it — only the
  * fields the record actually reads. `archived` is set by the API for the whole
@@ -49,6 +57,12 @@ export interface OrgRecordOrg {
   billingAddressRegion?: string | null;
   billingAddressPostalCode?: string | null;
   billingAddressCountry?: string | null;
+  /**
+   * #3843: the org's custom fields, every visible org-scope definition with its
+   * stored value or null. Absent on an older API, so every read is optional and
+   * the overview renders the section only when there is something to show.
+   */
+  customFields?: OrgRecordCustomField[];
 }
 
 /** `GET /orgs/organizations/:id/summary`. Sections the caller cannot read are

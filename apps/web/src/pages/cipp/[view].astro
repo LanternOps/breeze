@@ -1,0 +1,14 @@
+---
+import DashboardLayout from '../../layouts/DashboardLayout.astro';
+import { CippIntegration } from '../../components/integrations/CippIntegration';
+
+const { view } = Astro.params;
+const VIEWS = ['dashboard', 'users', 'groups', 'licenses', 'devices', 'mfa', 'domains', 'tenants'];
+if (!view || !VIEWS.includes(view)) {
+  return Astro.redirect('/cipp');
+}
+---
+
+<DashboardLayout titleKey="titles.cipp">
+  <CippIntegration client:load initialView={view} />
+</DashboardLayout>

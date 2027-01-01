@@ -1682,6 +1682,7 @@
     "resolveInTable": "Resuélvelas en la tabla",
     "tierExact": "Mismo nombre",
     "tierNormalized": "Mismo nombre, sin considerar sufijos",
+    "tierCode": "Mismo código corto",
     "summary": "{{unmapped}} sin asignar · {{suggested}} sugeridas",
     "staleReview": "Algunas filas cambiaron desde que abriste esta revisión. Se recargó la lista.",
     "newSinceSync_one": "{{count}} nuevo desde la última sincronización",

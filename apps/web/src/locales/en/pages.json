@@ -193,7 +193,8 @@
     "settingsAi": "AI settings",
     "settingsFlowLimits": "Flow limits",
     "ticketsImport": "Import Tickets",
-    "adminPatchAdvisories": "Patch advisories"
+    "adminPatchAdvisories": "Patch advisories",
+    "cipp": "CIPP"
   },
   "layout": {
     "metaDescription": "Breeze RMM - Remote Monitoring and Management",

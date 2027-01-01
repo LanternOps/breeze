@@ -682,6 +682,15 @@ export const TOOL_TIERS = {
   m365_query_groups: 1,
   m365_query_org: 1,
   m365_query_sites: 1,
+  // CIPP deep-data read tools (aiToolsCipp.ts's registerCippTools). Same shape
+  // as the m365_query_* family: registered in the shared `aiTools` map, tier 1,
+  // and NOT in m365ToolTiers, so they are agent-reachable rather than
+  // session-only. Tier 1 implies read-only in aiGuardrails, so an agent calls
+  // them without an allowlist entry — the allowlist gates mutations only.
+  cipp_query_groups: 1,
+  cipp_query_licenses: 1,
+  cipp_query_devices: 1,
+  cipp_query_mfa: 1,
   // Google Workspace helpdesk tools (DWD service-account-backed)
   google_lookup_user: 1,
   google_reset_password: 3,
@@ -6177,6 +6186,59 @@ function declareBreezeSdkToolTemplates(): SdkTool[] {
         orgId: uuid.optional(),
       },
       makeHandler('m365_query_sites')
+    ),
+
+    // CIPP deep-data read tools — the MSP-managed counterpart to the m365_query_*
+    // family above. Same wiring: registered in the shared `aiTools` map
+    // (aiToolsCipp.ts's registerCippTools), so a plain makeHandler() ->
+    // executeTool() delegation with no session or tenant binding. All four are
+    // read-only, which is what makes them agent-reachable without an allowlist
+    // entry (aiGuardrails gates mutations, not Tier-1 reads).
+    tool(
+      'cipp_query_groups',
+      registryDescription('cipp_query_groups'),
+      {
+        search: z.string().max(255).optional(),
+        limit: z.number().int().min(1).max(200).optional(),
+        orgId: uuid.optional(),
+      },
+      makeHandler('cipp_query_groups')
+    ),
+
+    tool(
+      'cipp_query_licenses',
+      registryDescription('cipp_query_licenses'),
+      {
+        search: z.string().max(255).optional(),
+        limit: z.number().int().min(1).max(200).optional(),
+        orgId: uuid.optional(),
+      },
+      makeHandler('cipp_query_licenses')
+    ),
+
+    tool(
+      'cipp_query_devices',
+      registryDescription('cipp_query_devices'),
+      {
+        search: z.string().max(255).optional(),
+        complianceState: z.string().max(100).optional(),
+        limit: z.number().int().min(1).max(200).optional(),
+        orgId: uuid.optional(),
+      },
+      makeHandler('cipp_query_devices')
+    ),
+
+    tool(
+      'cipp_query_mfa',
+      registryDescription('cipp_query_mfa'),
+      {
+        search: z.string().max(255).optional(),
+        mfaEnabled: z.boolean().optional(),
+        adminsOnly: z.boolean().optional(),
+        limit: z.number().int().min(1).max(200).optional(),
+        orgId: uuid.optional(),
+      },
+      makeHandler('cipp_query_mfa')
     ),
 
     // Action Plan tool (for action_plan and hybrid_plan modes)

@@ -24,4 +24,19 @@ describe('WEB_VERSION', () => {
     // staleness check; the sentinel renders neutral instead.
     expect(WEB_VERSION).not.toMatch(/^\d+\.\d+\.\d+$/);
   });
+
+  it('uses a well-formed PUBLIC_BUILD_STAMP', async () => {
+    vi.stubEnv('PUBLIC_BUILD_STAMP', 'DT-202612291944-9087cf3a47');
+    const { BUILD_STAMP } = await import('./version');
+    expect(BUILD_STAMP).toBe('DT-202612291944-9087cf3a47');
+  });
+
+  it('returns an empty BUILD_STAMP when unset or malformed', async () => {
+    vi.stubEnv('PUBLIC_BUILD_STAMP', '');
+    const { BUILD_STAMP: unset } = await import('./version');
+    expect(unset).toBe('');
+    vi.stubEnv('PUBLIC_BUILD_STAMP', '202612291944-9087cf3a47');
+    const { BUILD_STAMP: malformed } = await import('./version');
+    expect(malformed).toBe('');
+  });
 });

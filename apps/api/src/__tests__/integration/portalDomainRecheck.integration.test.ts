@@ -71,6 +71,7 @@ function fakeCheckers(verdicts: Map<string, Verdict>) {
     dns_txt: make('dns_txt'),
     entra_tenant: make('entra_tenant'),
     google_directory: make('google_directory'),
+    cipp: make('cipp'),
   };
   return { checkers, calls };
 }

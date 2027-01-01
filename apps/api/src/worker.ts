@@ -176,6 +176,7 @@ let shuttingDown = false;
 let migrationParityAchieved = false;
 let healthServer: Server | null = null;
 let auditRetryInterval: NodeJS.Timeout | null = null;
+let cippSyncInterval: NodeJS.Timeout | null = null;
 
 /**
  * Set once `services/metricsRuntime` has been dynamically imported (#4143).
@@ -742,6 +743,43 @@ export async function bootWorker(): Promise<void> {
     });
   }, 30_000);
   auditRetryInterval.unref?.();
+
+  // CIPP interval sync: refresh on sync_interval_minutes (default 60) per
+  // connection, not on page open. Tick every 60s; the minimum interval is
+  // 10 minutes, so this granularity is plenty.
+  cippSyncInterval = setInterval(() => {
+    void (async () => {
+      try {
+        const { db: cippDb, withSystemDbAccessContext } = await import('./db');
+        const { sql } = await import('drizzle-orm');
+        const { syncCippIntegration } = await import('./services/cippSyncService');
+        // System scope: cipp_integrations is partner-isolated by RLS, and the
+        // worker holds no request partner context, so a bare query returns zero
+        // rows and the sync never fires.
+        const rows = await withSystemDbAccessContext(
+          () =>
+            cippDb.execute(
+              sql`SELECT id FROM cipp_integrations
+                  WHERE is_active = true
+                    AND (last_sync_at IS NULL
+                         OR last_sync_at < now() - (sync_interval_minutes * interval '1 minute'))`,
+            ),
+          'cipp-interval-sync',
+        );
+        const ids = rows as unknown as Array<{ id: string }>;
+        for (const row of ids) {
+          try {
+            await syncCippIntegration(row.id);
+          } catch (error) {
+            console.error(`[worker] CIPP interval sync failed for ${row.id}:`, error);
+          }
+        }
+      } catch (error) {
+        console.error('[worker] CIPP interval sync tick failed:', error);
+      }
+    })();
+  }, 60_000);
+  cippSyncInterval.unref?.();
   // AI model registry W01 (#7599): same snapshot as the API process. Agent
   // runs and the cost tracker run here too.
   startPlatformModelSnapshotRefresher();
@@ -771,6 +809,11 @@ export async function bootWorker(): Promise<void> {
     if (auditRetryInterval) {
       clearInterval(auditRetryInterval);
       auditRetryInterval = null;
+    }
+
+    if (cippSyncInterval) {
+      clearInterval(cippSyncInterval);
+      cippSyncInterval = null;
     }
 
     // Close the health server in the preamble — readiness already flipped

@@ -49,6 +49,8 @@ export default function CreateRuleSetForm({
 
   useUnsavedForm(name.trim() !== "" || description.trim() !== "");
 
+  useUnsavedForm(name.trim() !== "" || description.trim() !== "");
+
   const needsOrg = isPartnerScope && ownerScope === "organization";
   const canSubmit = name.trim().length > 0 && (!needsOrg || orgId !== "") && !saving;
 

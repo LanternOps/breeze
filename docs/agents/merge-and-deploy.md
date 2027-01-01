@@ -132,20 +132,26 @@ Then `curl -sf https://<region>.2breeze.app/health` to verify (200 = healthy).
 
 **Two droplet-local overrides the line above handles** (both added 2026-10-07):
 - **Worker split.** A droplet running the optional `worker` container (`COMPOSE_PROFILES=worker-split` in `.env`, see `apps/docs/src/content/docs/deploy/worker-split.mdx`) must roll it with the API, or it keeps running the old image's job code against the new schema. `W` adds it to the pull/up only where the profile is on.
-- **API hotfix pin.** `BREEZE_API_IMAGE_TAG` in `.env` pins the API (and worker) image to a hotfix tag independently of `BREEZE_VERSION`. A full release must drop it, or the API stays on the hotfix image while `/health` reports the new version (compose sets `APP_VERSION` from `BREEZE_VERSION`); only the parity check below shows it, as SKEW. The `sed` deletes it.
+- **API hotfix pin.** `BREEZE_API_IMAGE_TAG` in `.env` pins the API (and worker) image to a hotfix tag independently of `BREEZE_VERSION`. A full release must drop it, or the API stays on the hotfix image while `/health` reports the new version. The `sed` deletes it.
 
 **The two prune lines are part of the deploy, not optional cleanup.** Every release pulls a fresh set of images and nothing removes the previous ones. On 2026-09-22 stale images held 18 GB on US and 20 GB on EU (about 75% of all image storage), and the US root disk had already hit 100% twice (09-04, 09-06). `prune -a` only removes images no container references, running or stopped, so the locally built `breeze-billing:local` survives. The `until=168h` filter keeps last week's images so a rollback to the previous `BREEZE_VERSION` needs no re-pull.
 
-**The service list is hand-maintained and WILL go stale — always assert version parity after deploying.** The line names services explicitly (not a bare `docker compose pull && up -d`) because `billing` builds from a local `breeze-billing:local` image with no registry to pull from, and a bare `up -d` would needlessly bounce `caddy`/`redis`/`tunnel`. The cost is that adding a new first-party service silently breaks the rollout: `portal` was added in v0.94.0, never made it into the deploy line, and sat on `0.94.0` through five releases while `/health` reported `0.98.1` — a portal fix from v0.97.0 was invisible in production for 11 days (2026-07-20). Watchtower is not a backstop: it runs `WATCHTOWER_LABEL_ENABLE=true` and no service carries the label, so it updates nothing.
+**Locally-built hotfix lines stamp their own version — use `scripts/build-stamped.sh`.** The release flow above pulls registry images CI already stamped with `BREEZE_VERSION`. A hotfix line built on the host (e.g. `breeze-api:cipp-hudu`) has no CI stamp, and the Dockerfiles default `APP_VERSION` / `PUBLIC_APP_VERSION` to a neutral `0.1.0` while the real version lives only in `.env`. A bare `docker build` therefore ships an un-stamped image and the sidebar reads `Web 0.1.0 · API 0.1.0`. Build with the wrapper instead — it reads `BREEZE_VERSION` and the `BREEZE_*_IMAGE_REF` tags from the host `.env`, stamps both images, and fails if the stamp did not land:
+
+```bash
+ssh <host> "cd /tmp/breeze-build && scripts/build-stamped.sh /opt/breeze/.env"
+```
+
+Never hand-roll `docker build -f docker/Dockerfile.api -t <tag> .` for a deploy; that is the mistake this wrapper exists to prevent.
+
+**The service list is hand-maintained and WILL go stale.** The line names services explicitly (not a bare `docker compose pull && up -d`) because `billing` builds from a local `breeze-billing:local` image with no registry to pull from, and a bare `up -d` would needlessly bounce `caddy`/`redis`/`tunnel`. The cost is that adding a new first-party service silently breaks the rollout: `portal` was added in v0.94.0, never made it into the deploy line, and sat on `0.94.0` through five releases while `/health` reported `0.98.1` — a portal fix from v0.97.0 was invisible in production for 11 days (2026-07-20). Watchtower is not a backstop: it runs `WATCHTOWER_LABEL_ENABLE=true` and no service carries the label, so it updates nothing.
 
 `/health` is served by the API and cannot detect this, so enumerate what is actually running instead of trusting the list:
 
 ```bash
-ssh root@<droplet> "cd /opt/breeze && set -a && . ./.env && set +a && \
-  docker ps -a --format '{{.Names}}\t{{.Image}}' | grep 'ghcr.io/lanternops/breeze/' | \
-  while IFS=\$'\t' read -r n i; do t=\${i##*:}; \
-    [ \"\$t\" = \"\$BREEZE_VERSION\" ] && echo \"OK    \$n \$t\" || echo \"SKEW  \$n \$t (expected \$BREEZE_VERSION)\"; done"
-# every line must be OK; any SKEW means that service was never rolled.
+ssh root@<droplet> "cd /opt/breeze && docker ps -a --format '{{.Names}}\t{{.Image}}' | grep 'ghcr.io/lanternops/breeze/'"
+# every first-party service should appear on the image you just rolled; a service
+# missing, or sitting on an older tag, was never rolled — re-run `up -d <service>` for it.
 ```
 
 ### Several API processes (multi-API override, #14262)
@@ -181,7 +187,7 @@ ssh root@<droplet> 'cd /opt/breeze && bash -s -- roll' < scripts/prod/multi-api-
 ssh root@<droplet> 'cd /opt/breeze && bash -s -- rebalance --fleet <N>' < scripts/prod/multi-api-roll.sh
 ```
 
-- **Parity covers every slot.** `roll` checks this itself before it says "Done". The `docker ps` check above lists every container of the image, `breeze-api-2..N` included, and also covers `worker`, `web` and `portal`: run it as usual. `breeze-api-shared-init` shows SKEW there: it has exited, it only prepares the shared directories, and this roll does not recreate it.
+- **Parity covers every slot.** `roll` checks this itself before it says "Done". The `docker ps` check above lists every container of the image, `breeze-api-2..N` included, and also covers `worker`, `web` and `portal`: run it as usual. `breeze-api-shared-init` appears there: it has exited, it only prepares the shared directories, and this roll does not recreate it.
 - **Rollback** is the same command with the previous version and images in `.env`. A process that does not run, or that answers nothing because it cannot start on the new image, goes first and without a drain: it holds no agents.
 
 **Assert every promoted agent slot is still downloadable (#12843).** Hosted runs `AGENT_AUTO_PROMOTE=false`, so after a deploy the promoted release is the *previous* one while the binaries volume holds only the new build. The Windows install command pins its download to the promoted version, so that download must be served from the kept copy in object storage (`agent/versions/<version>/`). A release synced before the kept copies existed has none, and new installs 409 until you promote. Run from anywhere:

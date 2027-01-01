@@ -86,7 +86,7 @@ import { hasPermission } from '../../lib/permissions';
 import { useAutopayEnabled } from '../../lib/autopayVisibility';
 import { isNavGateVisible, type NavGateContext } from '../../lib/navGates';
 import { MAX_NAV_PINS } from '../../lib/navPins';
-import { WEB_VERSION } from '../../lib/version';
+import { BUILD_STAMP, WEB_VERSION } from '../../lib/version';
 import { semverCompare, type BetaFeatureKey, type FeatureKey } from '@breeze/shared';
 import MaturityBadge from '../shared/MaturityBadge';
 import { usePreviewFeatures } from '../../lib/featureMaturity';
@@ -857,6 +857,9 @@ export default function Sidebar({ currentPath: initialPath = '/' }: SidebarProps
 
   const [apiVersion, setApiVersion] = useState<string | null>(null);
   const [latestVersion, setLatestVersion] = useState<string | null>(null);
+  // Build stamp from /system/version (the API's BUILD_STAMP); falls back to
+  // the web's baked stamp when the API has none.
+  const [apiBuildStamp, setApiBuildStamp] = useState<string | null>(null);
   useEffect(() => {
     let cancelled = false;
     fetchWithAuth('/system/version')
@@ -864,10 +867,11 @@ export default function Sidebar({ currentPath: initialPath = '/' }: SidebarProps
         if (!r.ok) throw new Error(`HTTP ${r.status}`);
         return r.json();
       })
-      .then((data: { version: string; latest: string | null }) => {
+      .then((data: { version: string; latest: string | null; buildStamp?: string }) => {
         if (cancelled) return;
         setApiVersion(data.version);
         setLatestVersion(data.latest);
+        if (typeof data.buildStamp === 'string' && data.buildStamp) setApiBuildStamp(data.buildStamp);
       })
       .catch((err) => {
         if (cancelled) return;
@@ -1736,6 +1740,12 @@ export default function Sidebar({ currentPath: initialPath = '/' }: SidebarProps
             )}
             {apiVersion === 'unavailable' && ' · API unavailable'}
           </p>
+          {/* Build stamp: `DT-YYYYMMDDHHMM-<short sha>` — the API's stamp
+              from /system/version, falling back to the web's baked stamp.
+              Hidden (never invented) when neither image was stamped. */}
+          {(apiBuildStamp || BUILD_STAMP) && (
+            <p data-testid="sidebar-build-stamp">{apiBuildStamp || BUILD_STAMP}</p>
+          )}
           <button
             type="button"
             onClick={() => window.dispatchEvent(new Event(REOPEN_EVENT))}

@@ -4,6 +4,7 @@
 // heading; kept as one component with a `variant` discriminant rather than
 // merged, so each JSX branch stays a verbatim move (#2382, no behavior change).
 
+import { useMemo, useState } from "react";
 import type { Dispatch, SetStateAction } from "react";
 import { AlertTriangle, Loader2, Plug, RefreshCw } from "lucide-react";
 import { useTranslation } from "react-i18next";
@@ -12,12 +13,16 @@ import { scrollWithinNearest } from "@/lib/scrollWithin";
 import { ErrorState } from "../../shared/states/ErrorState";
 import { StateRegion } from "../../shared/states/StateRegion";
 import RestrictedKeyNotice from "./RestrictedKeyNotice";
+import { SuggestionChip } from "@/components/integrations/matching/SuggestionChip";
+import { SuggestedMatchReviewModal } from "@/components/integrations/matching/SuggestedMatchReviewModal";
+import { buildSuggestionReviewLists } from "@/components/integrations/matching/orgSuggestions";
 import { mapKey } from "./unifiTypes";
 import type {
   ControllerSite,
   HostKeyOutcome,
   SiteGroup,
   UnifiHostOption,
+  UnifiSiteSuggestion,
 } from "./unifiTypes";
 
 interface SavedMappingsRead {
@@ -38,6 +43,16 @@ type SiteMappingCardProps = SavedMappingsRead & (
       // False when a key failed during the live read (#11808).
       hostsComplete?: boolean;
       hostKeys?: HostKeyOutcome[];
+      // Name-match suggestions for the unmapped live sites (same vein as the
+      // Pax8 company chips), keyed by mapKey(host, site).
+      siteSuggestions?: ReadonlyMap<string, UnifiSiteSuggestion>;
+      onAcceptSuggestion?: (key: string, orgId: string) => void;
+      // Bulk confirm from the review modal: every checked site's key, resolved
+      // to its suggested org by the caller.
+      onAcceptSuggestions?: (keys: string[]) => void;
+      // {unmapped, suggested} counts from the API's hosts response; null when
+      // the API is older or the read failed, so the summary line hides.
+      hostsSummary?: { unmapped: number; suggested: number } | null;
       selection: Record<string, string>;
       setSelection: Dispatch<SetStateAction<Record<string, string>>>;
       sitesByOrg: SiteGroup[];
@@ -74,6 +89,25 @@ export default function SiteMappingCard(props: SiteMappingCardProps) {
         {t("common:states.loading")}
       </p>
     ) : null;
+
+  // Review-modal state (cloud variant only): every unmapped site carrying a
+  // plain `match` suggestion is reviewable; ambiguous and contested rows are
+  // listed as blocked, because a person resolves those in the table.
+  const [reviewOpen, setReviewOpen] = useState(false);
+  const reviewLists = useMemo(() => {
+    const cloud = props.variant === "cloud" ? props : null;
+    if (!cloud || !cloud.hosts) return { items: [], blocked: [] };
+    const rows = cloud.hosts.flatMap((h) =>
+      h.sites.map((s) => ({ key: mapKey(h.id, s.id), name: s.name, hostName: h.name })),
+    );
+    return buildSuggestionReviewLists(rows, (r) => {
+      const suggestion = cloud.siteSuggestions?.get(r.key) ?? null;
+      // When the host name produced the match, show it instead of the generic
+      // site name ("Default") — the host name is the meaningful signal.
+      const externalName = suggestion?.matchedOn === "host" && r.hostName ? r.hostName : r.name;
+      return { key: r.key, externalName, suggestion };
+    });
+  }, [props]);
 
   if (props.variant === "self_hosted") {
     const { controllerSites, savingControllerMappings } = props;
@@ -201,6 +235,10 @@ export default function SiteMappingCard(props: SiteMappingCardProps) {
     savingMappings,
     hostsComplete = true,
     hostKeys = [],
+    siteSuggestions,
+    onAcceptSuggestion,
+    onAcceptSuggestions,
+    hostsSummary,
   } = props;
   const keyLabel = (id: string) =>
     hostKeys.find((k) => k.id === id)?.label ?? id;
@@ -213,6 +251,16 @@ export default function SiteMappingCard(props: SiteMappingCardProps) {
         <h2 className="text-lg font-semibold">
           {t("unifiIntegration.siteMapping")}
         </h2>
+        {reviewLists.items.length > 0 && (
+          <button
+            type="button"
+            data-testid="unifi-mapping-review-suggestions"
+            onClick={() => setReviewOpen(true)}
+            className="h-8 rounded-md border px-3 text-xs font-medium hover:bg-muted"
+          >
+            {t("externalMatch.reviewButton", { count: reviewLists.items.length })}
+          </button>
+        )}
         <button
           type="button"
           onClick={() => void onRefresh()}
@@ -228,9 +276,26 @@ export default function SiteMappingCard(props: SiteMappingCardProps) {
           {t("common:actions.refresh")}
         </button>
       </div>
-      <p className="mb-4 text-sm text-muted-foreground">
+      <p
+        className={
+          hostsSummary
+            ? "mb-2 text-sm text-muted-foreground"
+            : "mb-4 text-sm text-muted-foreground"
+        }
+      >
         {t("unifiIntegration.mapEachDiscoveredUniFiSiteToABreeze")}
       </p>
+      {hostsSummary && (
+        <p
+          data-testid="unifi-mapping-summary"
+          className="mb-4 text-xs text-muted-foreground"
+        >
+          {t("externalMatch.summary", {
+            unmapped: hostsSummary.unmapped,
+            suggested: hostsSummary.suggested,
+          })}
+        </p>
+      )}
       <RestrictedKeyNotice className="mb-4" />
 
       {!hostsComplete && (
@@ -309,6 +374,17 @@ export default function SiteMappingCard(props: SiteMappingCardProps) {
                 {hosts.flatMap((h) =>
                   h.sites.map((s) => {
                     const key = mapKey(h.id, s.id);
+                    const sug = siteSuggestions?.get(key);
+                    // An unmapped ambiguous row's dropdown offers only its
+                    // candidates (same rule as the backup mapping screen);
+                    // once a person picks, the full list returns.
+                    const candidateOrgIds =
+                      sug && !selection[key] && sug.status === "ambiguous"
+                        ? new Set(sug.candidates.map((c) => c.orgId))
+                        : null;
+                    const orgGroups = candidateOrgIds
+                      ? sitesByOrg.filter((g) => candidateOrgIds.has(g.id))
+                      : sitesByOrg;
                     return (
                       <tr key={key} data-testid="unifi-mapping-row">
                         <td className="px-3 py-2">
@@ -351,7 +427,7 @@ export default function SiteMappingCard(props: SiteMappingCardProps) {
                             <option value="">
                               {t("unifiIntegration.notMapped")}
                             </option>
-                            {sitesByOrg.map((group) => (
+                            {orgGroups.map((group) => (
                               <optgroup key={group.id} label={group.name}>
                                 {group.sites.map((site) => (
                                   <option key={site.id} value={site.id}>
@@ -361,6 +437,53 @@ export default function SiteMappingCard(props: SiteMappingCardProps) {
                               </optgroup>
                             ))}
                           </select>
+                          {(() => {
+                            if (!sug || selection[key]) return null;
+                            if (sug.status === "match") {
+                              return (
+                                <div className="mt-1" data-testid="unifi-mapping-suggestion">
+                                  <SuggestionChip
+                                    label={t("externalMatch.suggested", { target: sug.orgName })}
+                                    detail={t("externalMatch.matchedOn", { key: sug.matchKey })}
+                                    onAccept={
+                                      onAcceptSuggestion
+                                        ? () => onAcceptSuggestion(key, sug.orgId)
+                                        : undefined
+                                    }
+                                    disabled={savingMappings}
+                                    testId="unifi-mapping-suggestion-chip"
+                                  />
+                                </div>
+                              );
+                            }
+                            if (sug.status === "ambiguous") {
+                              return (
+                                <div className="mt-1" data-testid="unifi-mapping-suggestion-ambiguous">
+                                  <SuggestionChip
+                                    label={t("externalMatch.possibleMatches", {
+                                      count: sug.candidates.length,
+                                    })}
+                                    detail={sug.candidates.map((c) => c.orgName).join(", ")}
+                                    testId="unifi-mapping-suggestion-chip"
+                                  />
+                                </div>
+                              );
+                            }
+                            // Contested never fires for sites (many_to_one),
+                            // but the API type allows it — render it instead
+                            // of silently dropping the row's only signal.
+                            return (
+                              <div className="mt-1" data-testid="unifi-mapping-suggestion-contested">
+                                <SuggestionChip
+                                  label={t("externalMatch.alsoMatches", {
+                                    names: sug.contestedWith.map((w) => w.unifiSiteName).join(", "),
+                                  })}
+                                  detail={t("externalMatch.matchedOn", { key: sug.matchKey })}
+                                  testId="unifi-mapping-suggestion-chip"
+                                />
+                              </div>
+                            );
+                          })()}
                         </td>
                       </tr>
                     );
@@ -388,6 +511,18 @@ export default function SiteMappingCard(props: SiteMappingCardProps) {
         </>
       )}
       </StateRegion>
+
+      <SuggestedMatchReviewModal
+        open={reviewOpen}
+        items={reviewLists.items}
+        blocked={reviewLists.blocked}
+        onConfirm={async (keys) => {
+          await onAcceptSuggestions?.(keys);
+          setReviewOpen(false);
+        }}
+        onClose={() => setReviewOpen(false)}
+        testIdPrefix="unifi-mapping"
+      />
     </div>
   );
 }

@@ -14,15 +14,17 @@ import {
  */
 export type EntraUnavailableReason = 'tenant_not_proven' | 'connection_missing' | 'not_enabled';
 export type GoogleUnavailableReason = 'connection_missing' | 'not_enabled';
+export type CippUnavailableReason = 'connection_missing';
 type Availability<R extends string> = { available: true } | { available: false; reason: R };
 export type DirectoryMethod = 'entra_tenant' | 'google_directory';
 export interface DomainMethodAvailability {
   entra_tenant: Availability<EntraUnavailableReason>;
   google_directory: Availability<GoogleUnavailableReason>;
+  cipp: Availability<CippUnavailableReason>;
 }
 
 const AVAILABLE = { available: true } as const;
-export const UNKNOWN_AVAILABILITY: DomainMethodAvailability = { entra_tenant: AVAILABLE, google_directory: AVAILABLE };
+export const UNKNOWN_AVAILABILITY: DomainMethodAvailability = { entra_tenant: AVAILABLE, google_directory: AVAILABLE, cipp: AVAILABLE };
 
 /**
  * D7: the Entra checker reads `/organization` through the org's identity-first
@@ -90,6 +92,27 @@ async function loadGoogle(orgId: string): Promise<Availability<GoogleUnavailable
   }
 }
 
+async function loadCipp(orgId: string): Promise<Availability<CippUnavailableReason>> {
+  try {
+    const res = await fetchWithAuth('/cipp/tenants');
+    if (res.status === 404) {
+      // No CIPP connection on this deployment: the method cannot run.
+      return { available: false, reason: 'connection_missing' };
+    }
+    if (!res.ok) {
+      console.warn(`[orgDomains] CIPP tenant mappings failed to load: ${res.status}`);
+      return AVAILABLE;
+    }
+    const body = (await res.json()) as { mappings?: Array<{ orgId?: string; ignored?: boolean | null }> };
+    const mapped = (body.mappings ?? []).some((m) => m.orgId === orgId && !m.ignored);
+    if (!mapped) return { available: false, reason: 'connection_missing' };
+    return AVAILABLE;
+  } catch (err) {
+    console.warn('[orgDomains] CIPP tenant mappings failed to load', err);
+    return AVAILABLE;
+  }
+}
+
 export interface DomainTabStatus {
   availability: DomainMethodAvailability;
   /** #11582: the org's portal fell back to password sign-in after losing its tenant proof. */
@@ -97,6 +120,6 @@ export interface DomainTabStatus {
 }
 
 export async function loadDomainTabStatus(orgId: string): Promise<DomainTabStatus> {
-  const [entra, google_directory] = await Promise.all([loadEntra(orgId), loadGoogle(orgId)]);
-  return { availability: { entra_tenant: entra.availability, google_directory }, passwordFallback: entra.passwordFallback };
+  const [entra, google_directory, cipp] = await Promise.all([loadEntra(orgId), loadGoogle(orgId), loadCipp(orgId)]);
+  return { availability: { entra_tenant: entra.availability, google_directory, cipp }, passwordFallback: entra.passwordFallback };
 }

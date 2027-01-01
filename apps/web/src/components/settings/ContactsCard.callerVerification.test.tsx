@@ -1,6 +1,7 @@
 import { act, fireEvent, render, screen } from '@testing-library/react';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import ContactsCard from './ContactsCard';
+import { expectNoRowAction, findRowAction } from './contactsRowActions';
 
 const fetchWithAuthMock = vi.fn();
 vi.mock('@/hooks/useScopeChange', () => ({ useScopeChange: () => {} }));
@@ -31,7 +32,7 @@ afterEach(() => { vi.clearAllMocks(); enabled.value = true; window.location.hash
 
 it('opens the verification drawer for a row via the hash and closes back to the tab', async () => {
   render(<ContactsCard orgId={ORG} />);
-  fireEvent.click(await screen.findByTestId(`org-contacts-verify-${ADA}`));
+  fireEvent.click(await findRowAction(ADA, 'verify'));
   expect(window.location.hash).toBe(`#contacts/${ADA}/verification`);
   const drawer = await screen.findByTestId('cv-drawer-stub');
   expect(drawer).toHaveAttribute('data-contact', ADA);
@@ -44,7 +45,7 @@ it('opens the verification drawer for a row via the hash and closes back to the 
 it('keeps the filters when the drawer opens and closes', async () => {
   window.location.hash = 'contacts&contacts.role=billing';
   render(<ContactsCard orgId={ORG} />);
-  fireEvent.click(await screen.findByTestId(`org-contacts-verify-${ADA}`));
+  fireEvent.click(await findRowAction(ADA, 'verify'));
   expect(window.location.hash).toBe(`#contacts/${ADA}/verification&contacts.role=billing`);
   await screen.findByTestId('cv-drawer-stub');
   await act(async () => { fireEvent.click(screen.getByText('close-drawer')); });
@@ -63,6 +64,6 @@ it('shows no verification control and ignores a forged hash while disabled', asy
   window.location.hash = `contacts/${ADA}/verification`;
   render(<ContactsCard orgId={ORG} />);
   await screen.findByTestId(`org-contacts-row-${ADA}`);
-  expect(screen.queryByTestId(`org-contacts-verify-${ADA}`)).toBeNull();
+  await expectNoRowAction(ADA, 'verify');
   expect(screen.queryByTestId('cv-drawer-stub')).toBeNull();
 });

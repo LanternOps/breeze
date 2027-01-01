@@ -1,6 +1,7 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { render, screen, fireEvent, waitFor } from '@testing-library/react';
 import ContactsCard from './ContactsCard';
+import { expectNoRowAction, findRowAction } from './contactsRowActions';
 
 const fetchWithAuthMock = vi.fn();
 vi.mock('@/hooks/useScopeChange', () => ({ useScopeChange: () => {} }));
@@ -71,12 +72,14 @@ describe('ContactsCard requester confirmation', () => {
     for (const id of ['c-email', 'c-ai', 'c-unknown']) {
       const row = screen.getByTestId(`org-contacts-row-${id}`);
       expect(row.querySelector('[data-testid="contact-requester-unconfirmed"]')).not.toBeNull();
-      expect(row.querySelector('[data-testid="contact-requester-confirm"]')).not.toBeNull();
+      // The Confirm action lives in the row menu now, so offering it is only
+      // provable by opening that menu.
+      await findRowAction(id, 'confirm-requester');
     }
     for (const id of ['c-staff', 'c-import', 'c-portal', 'c-email-ok']) {
       const row = screen.getByTestId(`org-contacts-row-${id}`);
       expect(row.querySelector('[data-testid="contact-requester-unconfirmed"]')).toBeNull();
-      expect(row.querySelector('[data-testid="contact-requester-confirm"]')).toBeNull();
+      await expectNoRowAction(id, 'confirm-requester');
     }
   });
 
@@ -85,8 +88,7 @@ describe('ContactsCard requester confirmation', () => {
     await waitFor(() => expect(screen.getByTestId('org-contacts-table')).toBeInTheDocument());
     const listCalls = () => fetchWithAuthMock.mock.calls.filter((c) => String(c[0]).startsWith(`/orgs/organizations/${ORG}/contacts?`)).length;
     const before = listCalls();
-    const row = screen.getByTestId('org-contacts-row-c-email');
-    fireEvent.click(row.querySelector('[data-testid="contact-requester-confirm"]') as HTMLElement);
+    fireEvent.click(await findRowAction('c-email', 'confirm-requester'));
     await waitFor(() => expect(confirmPosts()).toHaveLength(1));
     expect(confirmPosts()[0]!.url).toBe('/orgs/contacts/c-email/confirm-requester');
     await waitFor(() => expect(listCalls()).toBe(before + 1));

@@ -553,11 +553,21 @@ const CORE_ORG_CASCADE_DELETE_ORDER: ReadonlyArray<string> = Object.freeze([
   'client_ai_prompt_templates',
   'client_ai_tenant_mappings',
   'client_ai_usage',
+  'cipp_devices',
+  'cipp_groups',
+  'cipp_licenses',
+  'cipp_mfa',
+  'cipp_sync_runs',
+  'cipp_tech_commands',
+  'cipp_tenant_mappings',
   'config_policy_backup_settings',
   'config_policy_onedrive_libraries',
   'config_policy_onedrive_settings',
   'configuration_policies',
   'connection_health_incidents',
+  // contact_custom_field_values is a leaf of contacts (ON DELETE CASCADE) and
+  // carries org_id; deleted before contacts during tenant erasure.
+  'contact_custom_field_values',
   // NB: 'contact_external_links' sorts BEFORE 'contacts' — localeCompare puts
   // the '_' in 'contact_' ahead of the 's' in 'contacts' (the same
   // prefix-extension trap noted below for custom_field_definitions).
@@ -901,6 +911,9 @@ const CORE_ORG_CASCADE_DELETE_ORDER: ReadonlyArray<string> = Object.freeze([
   'org_autopay_consents',
   'org_autopay_enrollments',
   'org_billing_profile_assignments',
+  // org_custom_field_values is a leaf of organizations (ON DELETE CASCADE) and
+  // carries org_id; deleted before organizations during tenant erasure.
+  'org_custom_field_values',
   // org_documents (service deliverables W03). Alphabetical slot only: the list
   // is STATIC and alphabetised (the contract test asserts exactly that), while
   // the real delete order comes from topologicalCascadeOrder(), which reads FK

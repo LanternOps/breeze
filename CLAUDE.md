@@ -71,6 +71,9 @@ Guarded by `apps/web/src/lib/__tests__/no-silent-mutations.test.ts`; exceptions 
 ### Settings — one concept, one home
 A setting is edited in one place per level, lives with its domain, and resolves partner default → org override → snapshot on the document. Full nine rules: `docs/agents/settings.md`. **Rule 9:** a PR that adds a setting states its home, level, resolver, and the count of places the concept is configured before and after (PR template checkbox). Nav registration enforced by `settingsPageRegistry.test.ts`.
 
+### Integrations — CIPP, Pax8, Hudu, Weavestream
+Integrations are partner-scoped (one connection per partner), not org-scoped. Each has a connection card, a client mapper (org → external tenant), and sync. CIPP and Pax8 are the reference implementations. CIPP has a "CIPP Entra App integration" section: when enabled, the CIPP-SAM app credentials are stored in the DB alongside the integration data, and the sync populates `m365_connections` for each mapped org so the native Graph code can read from that tenant. The .env is manually edited by devs; the DB value is stored but not used yet.
+
 ### Schema Migration Workflow
 Hand-written SQL in `apps/api/migrations/` — never `drizzle-kit generate`/`push`. **Read `apps/api/migrations/README.md` before writing one.** The rules that bite:
 - Name it to sort **after the newest committed migration** — check, don't assume today's date (shipped names run ahead of real time). Prefer `YYYY-MM-DD-HHMMSS-<slug>.sql`. `2026-08-06` is a closed block.
@@ -120,5 +123,5 @@ Node is pinned to 22.23.4 (`.nvmrc`). No root typecheck script — typecheck run
 
 ## PR Merge & Deploy
 - Merge with `gh pr merge <N>` — the merge queue owns strategy. **Never `--admin`** except a declared emergency, followed by `gh workflow run CI --ref main`.
-- A production deploy updates `BREEZE_VERSION`, pulls/ups the named services, prunes images, then **asserts version parity across every running service** (the service list goes stale). Required env vars and the full runbook: `docs/agents/merge-and-deploy.md`.
+- A production deploy pulls/ups the named services and prunes images (the service list goes stale — verify each service's running image). Required env vars and the full runbook: `docs/agents/merge-and-deploy.md`.
 - Watchtower must never auto-update `breeze-api`/`breeze-web` (`scripts/security/check-supply-chain-hardening.sh`).

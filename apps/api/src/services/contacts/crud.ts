@@ -139,15 +139,42 @@ const contactColumns = () => ({
   createdVia: contacts.createdVia,
   requesterConfirmedBy: contacts.requesterConfirmedBy,
   requesterConfirmedAt: contacts.requesterConfirmedAt,
+  // #3843: the rich columns the CIPP contact import already fills
+  // (2027-03-03-120300-cipp-import-domains-org-fields.sql). They were stored
+  // and never projected, so the contacts card could not show what the sync
+  // had already brought in.
+  department: contacts.department,
+  company: contacts.company,
+  addressLine1: contacts.addressLine1,
+  addressCity: contacts.addressCity,
+  addressState: contacts.addressState,
+  addressCountry: contacts.addressCountry,
+  addressPostalCode: contacts.addressPostalCode,
+  employeeId: contacts.employeeId,
+  employeeType: contacts.employeeType,
+  hireDate: contacts.hireDate,
+  officeLocation: contacts.officeLocation,
+  about: contacts.about,
+  preferredLanguage: contacts.preferredLanguage,
+  photoUrl: contacts.photoUrl,
+  active: contacts.active,
+  licensed: contacts.licensed,
+  privileged: contacts.privileged,
   createdAt: contacts.createdAt,
   updatedAt: contacts.updatedAt,
 });
 
 export type ContactRecord = Pick<
   Contact,
-  'id' | 'orgId' | 'siteId' | 'name' | 'email' | 'phone' | 'mobile'
+  | 'id' | 'orgId' | 'siteId' | 'name' | 'email' | 'phone' | 'mobile'
   | 'title' | 'roles' | 'isPrimary' | 'notes' | 'createdAt' | 'updatedAt'
   | 'createdVia' | 'requesterConfirmedBy' | 'requesterConfirmedAt'
+  // #3843: the rich columns, projected so the UI can show them.
+  | 'department' | 'company' | 'addressLine1' | 'addressCity'
+  | 'addressState' | 'addressCountry' | 'addressPostalCode'
+  | 'employeeId' | 'employeeType'
+  | 'hireDate' | 'officeLocation' | 'about' | 'preferredLanguage' | 'photoUrl'
+  | 'active' | 'licensed' | 'privileged'
 >;
 
 function clean(value: string | null | undefined): string | null {

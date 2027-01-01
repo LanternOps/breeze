@@ -34,7 +34,7 @@ import {
 import { usePermissions } from '@/lib/permissions';
 import { useOrgStore } from '@/stores/orgStore';
 import OrgKeyDatesCard from './OrgKeyDatesCard';
-import { useLatest, type OrgFetch, type OrgSummary } from './orgRecordFetch';
+import { useLatest, type OrgFetch, type OrgRecordCustomField, type OrgSummary } from './orgRecordFetch';
 import { ORG_RECORD_TABS, type OrgRecordTab, type ServiceManagementMode } from './orgRecordTabs';
 import { useSwitchToOrgFirst } from './useSwitchToOrgFirst';
 
@@ -77,6 +77,12 @@ export interface OrgOverviewTabProps {
    * true, skip the fetches entirely and show one quiet notice instead.
    */
   archived?: boolean;
+  /**
+   * #3843: the org's custom fields, from the record's own read. Absent on an
+   * older API, and empty when no org-scope definition exists — both mean the
+   * section is not rendered rather than rendered empty.
+   */
+  customFields?: OrgRecordCustomField[];
 }
 
 /** Stats owned by the Service Management module; hidden unless mode is `native`. */
@@ -258,6 +264,7 @@ export default function OrgOverviewTab({
   mode = 'native',
   tabs = ORG_RECORD_TABS,
   archived = false,
+  customFields,
 }: OrgOverviewTabProps) {
   const { t } = useTranslation(['organizations', 'common', 'discovery', 'devices', 'alerts']);
   const { can } = usePermissions();
@@ -266,6 +273,7 @@ export default function OrgOverviewTab({
   const correctionText = useAuditCorrectionText();
   const fleetHeadingId = useId();
   const accountHeadingId = useId();
+  const customFieldsHeadingId = useId();
   const [activity, setActivity] = useState<FeedState<ActivityRow[]>>(null);
   const [alerts, setAlerts] = useState<FeedState<AlertsFeedData>>(null);
   const activityLatest = useLatest<ActivityRow[] | 'failed'>();
@@ -621,6 +629,34 @@ export default function OrgOverviewTab({
           <OrgKeyDatesCard orgId={orgId} orgFetch={orgFetch} />
         </div>
       </div>
+
+      {/*
+        #3843: the org's custom fields. The definitions page at
+        /settings/custom-fields owns the DEFINITIONS; the org's VALUES belong to
+        the org record, which is the only place that knows which org they are
+        for. A field nobody has filled still renders, with its label and an empty
+        value, so the section reads as "here is what this customer is tracked
+        on" rather than as a partial list.
+      */}
+      {customFields && customFields.length > 0 && (
+        <section data-testid="org-overview-custom-fields" aria-labelledby={customFieldsHeadingId} className="space-y-2">
+          <h2 id={customFieldsHeadingId} className="text-sm font-semibold">
+            {t('orgRecord.overview.customFields.title')}
+          </h2>
+          <dl className="grid gap-x-6 gap-y-3 rounded-lg border bg-card p-4 text-sm sm:grid-cols-2 lg:grid-cols-3">
+            {customFields.map((field) => (
+              <div key={field.fieldKey} data-testid={`org-overview-custom-field-${field.fieldKey}`}>
+                <dt className="text-xs text-muted-foreground">{field.label}</dt>
+                <dd className={field.value === null || field.value === '' ? 'text-muted-foreground' : undefined}>
+                  {field.value === null || field.value === ''
+                    ? t('orgRecord.overview.customFields.notSet')
+                    : field.value}
+                </dd>
+              </div>
+            ))}
+          </dl>
+        </section>
+      )}
 
       <div className="grid gap-4 lg:grid-cols-2">
         <section data-testid="org-overview-critical-alerts" className="rounded-lg border bg-card">

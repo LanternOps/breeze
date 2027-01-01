@@ -1682,6 +1682,7 @@
     "resolveInTable": "Bunları tabloda çözün",
     "tierExact": "Aynı ad",
     "tierNormalized": "Aynı ad, ekler yok sayılarak",
+    "tierCode": "Aynı kısa kod",
     "summary": "{{unmapped}} eşlenmemiş · {{suggested}} önerilen",
     "staleReview": "Bu incelemeyi açtığınızdan beri bazı satırlar değişti. Liste yeniden yüklendi.",
     "newSinceSync_one": "Son eşitlemeden bu yana {{count}} yeni",

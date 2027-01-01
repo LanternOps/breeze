@@ -317,11 +317,15 @@ vi.mock('../db', () => ({
   db: {
     select: vi.fn(() => ({
       from: vi.fn(() => ({
+        // A real drizzle builder is awaitable as well as chainable, and the
+        // org custom-field loaders await `.where()` directly. Without `then`
+        // those awaits yield the builder object and the row loop throws.
         where: vi.fn(() => ({
           orderBy: vi.fn(() => ({
             limit: vi.fn(() => Promise.resolve([]))
           })),
-          limit: vi.fn(() => Promise.resolve([]))
+          limit: vi.fn(() => Promise.resolve([])),
+          then: (resolve: (rows: unknown[]) => unknown) => resolve([])
         }))
       }))
     })),
@@ -439,7 +443,12 @@ vi.mock('../db/schema', () => ({
     isEphemeral: { __column: 'devices.isEphemeral' },
   },
   // Agent version pins (issue #2124) validate against this table at save time.
-  agentVersions: { id: {}, component: {}, version: {} }
+  agentVersions: { id: {}, component: {}, version: {} },
+  // #3843 — GET /orgs/organizations/:id attaches org-scope custom fields, so
+  // the handler reads these two tables. A missing export throws at property
+  // access and surfaces as a 500 on every org GET.
+  orgCustomFieldValues: { orgId: {}, fieldId: {}, fieldKey: {}, value: {} },
+  customFieldDefinitions: { id: {}, orgId: {}, partnerId: {}, fieldKey: {}, name: {}, type: {} },
 }));
 
 // Spy on inArray so the site-allowlist test can assert the GET /orgs/sites
@@ -641,6 +650,19 @@ describe('org routes', () => {
     managedOrgRefusal.mockReset().mockResolvedValue(null);
     setAuthContext();
     siteDeleteTransaction();
+    // Reinstall the default select double. `clearAllMocks` clears calls, not
+    // implementations, so a builder left behind by an earlier test would
+    // otherwise leak into the next one — and the org custom-field loaders
+    // await `.where()` directly, which a non-thenable double cannot serve.
+    vi.mocked(db.select).mockImplementation((() => ({
+      from: vi.fn(() => ({
+        where: vi.fn(() => ({
+          orderBy: vi.fn(() => ({ limit: vi.fn(() => Promise.resolve([])) })),
+          limit: vi.fn(() => Promise.resolve([])),
+          then: (resolve: (rows: unknown[]) => unknown) => resolve([])
+        }))
+      }))
+    })) as any);
     app = new Hono();
     app.route('/orgs', orgRoutes);
   });
@@ -5230,7 +5252,9 @@ describe('org routes', () => {
               name: 'Draining Co',
               status: 'offboarding',
               offboardingTarget: 'archive'
-            }])
+            }]),
+            // Awaitable too: the org custom-field loaders await `.where()`.
+            then: (resolve: (rows: unknown[]) => unknown) => resolve([])
           })
         })
       } as any);
@@ -5253,7 +5277,9 @@ describe('org routes', () => {
               name: 'Churning Co',
               status: 'offboarding',
               offboardingTarget: 'churn'
-            }])
+            }]),
+            // Awaitable too: the org custom-field loaders await `.where()`.
+            then: (resolve: (rows: unknown[]) => unknown) => resolve([])
           })
         })
       } as any);
@@ -11234,7 +11260,10 @@ describe('org routes', () => {
         from: vi.fn(() => ({
           where: vi.fn(() => ({
             orderBy: vi.fn(() => ({ limit: vi.fn(() => Promise.resolve([])) })),
-            limit: vi.fn(() => Promise.resolve([]))
+            limit: vi.fn(() => Promise.resolve([])),
+            // Awaitable as well as chainable, matching the top-level double:
+            // the org custom-field loaders await `.where()` directly.
+            then: (resolve: (rows: unknown[]) => unknown) => resolve([])
           }))
         }))
       })) as any);

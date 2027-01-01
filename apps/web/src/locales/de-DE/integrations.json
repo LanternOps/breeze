@@ -1682,6 +1682,7 @@
     "resolveInTable": "Diese in der Tabelle klären",
     "tierExact": "Gleicher Name",
     "tierNormalized": "Gleicher Name, Firmenzusätze ignoriert",
+    "tierCode": "Gleicher Kurzcode",
     "summary": "{{unmapped}} nicht zugeordnet · {{suggested}} vorgeschlagen",
     "staleReview": "Einige Zeilen haben sich geändert, seit Sie diese Prüfung geöffnet haben. Die Liste wurde neu geladen.",
     "newSinceSync_one": "{{count}} neu seit der letzten Synchronisierung",

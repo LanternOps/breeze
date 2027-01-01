@@ -66,7 +66,7 @@ const verified = (evidence: CustomerDomainRow['verifiedEvidence'], extra: Partia
   });
 
 describe('isVerificationCurrent (D6)', () => {
-  const facts = { provenTenantId: TENANT, googleConnection: { id: CONN, binding: BINDING } };
+  const facts = { provenTenantId: TENANT, googleConnection: { id: CONN, binding: BINDING }, cippMapping: null };
 
   it('a declared row is never current', () => {
     expect(isVerificationCurrent(row({ verificationToken: 'tok' }), facts, NOW)).toBe(false);
@@ -94,6 +94,15 @@ describe('isVerificationCurrent (D6)', () => {
     expect(isVerificationCurrent(r, { ...facts, googleConnection: { id: CONN, binding: otherWorkspace } }, NOW)).toBe(false);
   });
 
+  it('cipp is current only while the org maps the same tenant under the same integration', () => {
+    const r = verified({ via: 'cipp', tenantId: TENANT, integrationId: CONN });
+    const mapped = { ...facts, cippMapping: { integrationId: CONN, tenantId: TENANT } };
+    expect(isVerificationCurrent(r, mapped, NOW)).toBe(true);
+    expect(isVerificationCurrent(r, facts, NOW)).toBe(false); // mapping gone (ignored / removed)
+    expect(isVerificationCurrent(r, { ...facts, cippMapping: { integrationId: '44444444-4444-4444-8444-444444444444', tenantId: TENANT } }, NOW)).toBe(false);
+    expect(isVerificationCurrent(r, { ...facts, cippMapping: { integrationId: CONN, tenantId: '33333333-3333-4333-8333-333333333333' } }, NOW)).toBe(false);
+  });
+
   it('a verification with no pass for 7 days is not current, whatever its method', () => {
     const r = verified({ via: 'dns_txt', recordName: 'r' });
     expect(isVerificationCurrent(r, facts, new Date('2027-01-08T23:59:59Z'))).toBe(true);
@@ -117,6 +126,7 @@ describe('toCustomerDomainView', () => {
     const v = toCustomerDomainView(verified({ via: 'google_directory', connectionId: CONN, binding: BINDING }, { verificationToken: 'secret-token', lastPassedAt: new Date() }), {
       provenTenantId: null,
       googleConnection: { id: CONN, binding: BINDING },
+      cippMapping: null,
     });
     expect(v).toMatchObject({ state: 'verified', method: 'google_directory', usableForSignIn: true });
     expect(Object.keys(v)).not.toEqual(expect.arrayContaining(['verifiedEvidence']));
@@ -176,7 +186,7 @@ describe('inv. 2: claims are never evidence', () => {
     const sources = readdirSync(dir)
       .filter((f) => f.endsWith('.ts') && !f.endsWith('.test.ts'))
       .map((f) => [f, readFileSync(join(dir, f), 'utf8')] as const);
-    expect(sources.map(([f]) => f).sort()).toEqual(['dnsTxt.ts', 'entraTenant.ts', 'googleBinding.ts', 'googleDirectory.ts']);
+    expect(sources.map(([f]) => f).sort()).toEqual(['cippTenant.ts', 'dnsTxt.ts', 'entraTenant.ts', 'googleBinding.ts', 'googleDirectory.ts']);
     for (const [file, text] of sources) {
       // Strip comments: the files explain WHY they do not read these.
       const code = text.replace(/\/\*[\s\S]*?\*\//g, '').replace(/\/\/.*$/gm, '');

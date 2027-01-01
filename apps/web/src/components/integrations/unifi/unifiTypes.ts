@@ -55,12 +55,33 @@ export interface HostKeyOutcome {
   error?: string;
 }
 // Parsed GET /unifi/hosts. `complete: false` = at least one key failed, so the
-// list may be missing sites.
+// list may be missing sites. `suggestions`/`summary` are the name-match
+// suggestions for the unmapped live sites (same vein as the Pax8 company and
+// backup-customer suggestions); an older API omits them.
 export interface HostsResponse {
   hosts: UnifiHostOption[];
   keys: HostKeyOutcome[];
   complete: boolean;
+  suggestions?: Record<string, UnifiSiteSuggestion>;
+  summary?: { unmapped: number; suggested: number };
 }
+// One name-match suggestion for an unmapped site, keyed by `mapKey(host, site)`.
+// Mirrors the API's OrgSuggestion union; `contested` should never appear for
+// sites (many_to_one cardinality) but is typed for completeness.
+// `matchedOn` records which field produced the match: the host name (primary)
+// or the site name (fallback), so the review list can show the meaningful name.
+export type UnifiSiteSuggestion =
+  | { status: 'match'; orgId: string; orgName: string; tier: 'exact' | 'normalized' | 'code'; matchKey: string; matchedOn?: 'host' | 'site' }
+  | { status: 'ambiguous'; candidates: Array<{ orgId: string; orgName: string }>; tier: 'exact' | 'normalized' | 'code'; matchKey: string; matchedOn?: 'host' | 'site' }
+  | {
+      status: 'contested';
+      orgId: string;
+      orgName: string;
+      tier: 'exact' | 'normalized' | 'code';
+      matchKey: string;
+      matchedOn?: 'host' | 'site';
+      contestedWith: Array<{ unifiHostId: string; unifiSiteId: string; unifiSiteName: string; unifiHostName: string }>;
+    };
 // Breeze sites/orgs that a UniFi site can be mapped onto (from GET /orgs/*).
 export interface BreezeSiteOption {
   id: string;

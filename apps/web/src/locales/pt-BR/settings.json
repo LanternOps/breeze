@@ -4338,6 +4338,10 @@
         "cancel_check_in": "Cancelar um acompanhamento do Wisp",
         "cancel_script_execution": "Cancelar uma execução de script",
         "capture_agent_pprof": "Capturar diagnósticos do agente",
+        "cipp_query_groups": "Grupos do CIPP",
+        "cipp_query_licenses": "Licenças do CIPP",
+        "cipp_query_devices": "Dispositivos do CIPP",
+        "cipp_query_mfa": "MFA do CIPP",
         "collect_evidence": "Coletar evidências de incidente",
         "computer_control": "Controle remoto",
         "configuration_policy_compliance": "Conformidade da política de configuração",
@@ -8778,7 +8782,8 @@
       "save": "Salvar contato",
       "saving": "Salvando…",
       "cancel": "Cancelar",
-      "retry": "Tentar novamente"
+      "retry": "Tentar novamente",
+      "more": "Mais ações"
     },
     "filters": {
       "search": "Pesquisar por nome, e-mail ou telefone",
@@ -8887,6 +8892,30 @@
       "confirmed": "Contato confirmado",
       "hint": "Vale para novos tickets deste contato.",
       "failed": "Não foi possível confirmar o contato."
+    },
+    "cipp": {
+      "viewUser": "Ver usuário no CIPP",
+      "viewGroups": "Ver grupos",
+      "viewLicenses": "Ver licenças",
+      "open": "Abrir no CIPP"
+    },
+    "detail": {
+      "expand": "Mostrar detalhes",
+      "collapse": "Ocultar detalhes",
+      "department": "Departamento",
+      "company": "Empresa",
+      "title": "Cargo",
+      "employeeId": "ID do funcionário",
+      "employeeType": "Tipo de funcionário",
+      "hireDate": "Data de contratação",
+      "officeLocation": "Local de trabalho",
+      "preferredLanguage": "Idioma preferido",
+      "address": "Endereço",
+      "about": "Sobre",
+      "notes": "Notas",
+      "active": "Ativo",
+      "licensed": "Com licença",
+      "privileged": "Privilegiado"
     }
   },
   "bulkContactImport": {

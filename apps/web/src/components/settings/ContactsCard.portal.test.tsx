@@ -1,6 +1,7 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { render, screen, fireEvent, waitFor } from '@testing-library/react';
 import ContactsCard from './ContactsCard';
+import { expectNoRowAction, findRowAction } from './contactsRowActions';
 
 const fetchWithAuthMock = vi.fn();
 vi.mock('@/hooks/useScopeChange', () => ({ useScopeChange: () => {} }));
@@ -154,8 +155,7 @@ describe('ContactsCard portal access', () => {
     mockApi({ requests: [{ id: 'r1', email: 'NORA@acme.test', status: 'pending' }] });
     await renderCard();
     await waitFor(() => expect(screen.getByTestId('org-contacts-portal-status-c-none')).toHaveTextContent('Requested'));
-    expect(screen.queryByTestId('org-contacts-portal-give-c-none')).not.toBeInTheDocument();
-    expect(screen.queryByTestId('org-contacts-portal-resend-c-none')).not.toBeInTheDocument();
+    await expectNoRowAction('c-none', 'portal');
   });
 
   it('hides the Portal column, checkboxes and create checkbox when portal-users returns 403, with no toast', async () => {
@@ -166,7 +166,7 @@ describe('ContactsCard portal access', () => {
     expect(screen.queryByTestId('org-contacts-portal-status-c-none')).not.toBeInTheDocument();
     expect(screen.queryByTestId('org-contacts-select-c-none')).not.toBeInTheDocument();
     expect(screen.queryByTestId('org-contacts-select-all')).not.toBeInTheDocument();
-    expect(screen.queryByTestId('org-contacts-portal-give-c-none')).not.toBeInTheDocument();
+    await expectNoRowAction('c-none', 'portal');
     fireEvent.click(screen.getByTestId('org-contacts-add-button'));
     expect(screen.queryByTestId('contact-form-portal-access-input')).not.toBeInTheDocument();
     expect(showToastMock).not.toHaveBeenCalled();
@@ -175,7 +175,7 @@ describe('ContactsCard portal access', () => {
   it('Give portal access posts {email, name, contactId} and reloads portal status', async () => {
     mockApi();
     await renderCard();
-    const btn = await screen.findByTestId('org-contacts-portal-give-c-none');
+    const btn = await findRowAction('c-none', 'portal');
     const before = portalListCalls();
     fireEvent.click(btn);
     await waitFor(() => expect(postsTo('/invite')).toHaveLength(1));
@@ -186,7 +186,7 @@ describe('ContactsCard portal access', () => {
   it('Give portal access refetches the contacts list so the Roles cell shows the stamped portal role (#11599)', async () => {
     mockApi();
     await renderCard();
-    const btn = await screen.findByTestId('org-contacts-portal-give-c-none');
+    const btn = await findRowAction('c-none', 'portal');
     const before = contactListCalls();
     fireEvent.click(btn);
     await waitFor(() => expect(postsTo('/invite')).toHaveLength(1));
@@ -206,7 +206,7 @@ describe('ContactsCard portal access', () => {
   it('Resend invite posts the same contact-bound invite', async () => {
     mockApi();
     await renderCard();
-    fireEvent.click(await screen.findByTestId('org-contacts-portal-resend-c-inv'));
+    fireEvent.click(await findRowAction('c-inv', 'portal'));
     await waitFor(() => expect(postsTo('/invite')).toHaveLength(1));
     expect(postsTo('/invite')[0].body).toEqual({ email: 'ivy@acme.test', name: 'Ivy Invited', contactId: 'c-inv' });
   });
@@ -214,7 +214,7 @@ describe('ContactsCard portal access', () => {
   it('Resend invite that cannot send the email warns with resend-specific copy', async () => {
     mockApi({ invite: () => jsonResponse({ data: { id: 'p-inv' }, emailSent: false }) });
     await renderCard();
-    fireEvent.click(await screen.findByTestId('org-contacts-portal-resend-c-inv'));
+    fireEvent.click(await findRowAction('c-inv', 'portal'));
     await waitFor(() => expect(showToastMock).toHaveBeenCalled());
     const toast = showToastMock.mock.calls[0][0];
     expect(toast.type).toBe('warning');
@@ -225,10 +225,9 @@ describe('ContactsCard portal access', () => {
   it('offers no portal action for active or disabled contacts, or for a contact without email', async () => {
     mockApi();
     await renderCard();
-    await screen.findByTestId('org-contacts-portal-give-c-none');
+    await findRowAction('c-none', 'portal');
     for (const id of ['c-act', 'c-dis', 'c-noem']) {
-      expect(screen.queryByTestId(`org-contacts-portal-give-${id}`)).not.toBeInTheDocument();
-      expect(screen.queryByTestId(`org-contacts-portal-resend-${id}`)).not.toBeInTheDocument();
+      await expectNoRowAction(id, 'portal');
     }
   });
 
@@ -306,7 +305,7 @@ describe('ContactsCard portal access', () => {
   it('creating a contact with Give portal access checked invites the created contact', async () => {
     mockApi();
     await renderCard();
-    await screen.findByTestId('org-contacts-portal-give-c-none');
+    await findRowAction('c-none', 'portal');
     fireEvent.click(screen.getByTestId('org-contacts-add-button'));
     fireEvent.change(screen.getByTestId('contact-form-name-input'), { target: { value: 'Newbie' } });
     fireEvent.change(screen.getByTestId('contact-form-email-input'), { target: { value: 'new@acme.test' } });
@@ -325,7 +324,7 @@ describe('ContactsCard portal access', () => {
   it('the create checkbox is disabled while the email is blank', async () => {
     mockApi();
     await renderCard();
-    await screen.findByTestId('org-contacts-portal-give-c-none');
+    await findRowAction('c-none', 'portal');
     fireEvent.click(screen.getByTestId('org-contacts-add-button'));
     const box = screen.getByTestId('contact-form-portal-access-input');
     expect(box).toBeDisabled();

@@ -88,6 +88,22 @@ export function normalizeOrgMatchName(value: string | null | undefined): string 
 }
 
 /**
+ * The trailing parenthesized code of an org name: `Barrier Island Engineering &
+ * Consultation (BIESC)` → `BIESC`. MSPs name organizations `Full Name (CODE)`
+ * and their vendor records (a Cove customer, a UniFi site) often carry just the
+ * code, so the `code` tier compares a record against this. Only a TRAILING
+ * parenthesis counts — a code mid-name (`Acme (NY) Branch`) is not the org's
+ * code. Returns the raw code; callers fold it with `normalizeOrgMatchName`.
+ */
+export function orgCodeFromName(value: string | null | undefined): string | null {
+  if (!value) return null;
+  const match = /\(([^)]+)\)\s*$/.exec(value);
+  if (!match) return null;
+  const code = match[1]!.trim();
+  return code.length > 0 ? code : null;
+}
+
+/**
  * Conservative key for comparing site names (for UniFi site → Breeze site). Site
  * names are not company names, so suffixes and punctuation are kept.
  */

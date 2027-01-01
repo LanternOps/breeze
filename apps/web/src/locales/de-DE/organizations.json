@@ -141,6 +141,10 @@
         "title": "Konto",
         "invoices": "Offene Rechnungen",
         "invoicesFailed": "Betrag konnte nicht geladen werden"
+      },
+      "customFields": {
+        "title": "Felddefinierte Werte",
+        "notSet": "Nicht gesetzt"
       }
     },
     "archived": {
@@ -729,7 +733,9 @@
       "restore": "Wiederherstellen",
       "restoring": "Wird wiederhergestellt…"
     },
-    "search": { "label": "Organisationen, Kontakte und E-Mail-Adressen durchsuchen" },
+    "search": {
+      "label": "Organisationen, Kontakte und E-Mail-Adressen durchsuchen"
+    },
     "filters": {
       "setupIncomplete": "Einrichtung unvollständig",
       "accountMissing": "Kontodaten fehlen",
@@ -739,7 +745,18 @@
       "unlinked": "Nicht verknüpft",
       "notHere": "Die Organisationsliste kann hiernach nicht gefiltert werden"
     },
-    "columns": { "setup": "Einrichtung", "account": "Kontodaten", "tickets": "Offene Tickets", "integrations": "Integrationen", "order": "Reihenfolge", "name": "Organisation", "status": "Status", "devices": "Geräte", "sites": "Standorte", "contact": "Hauptansprechpartner" },
+    "columns": {
+      "setup": "Einrichtung",
+      "account": "Kontodaten",
+      "tickets": "Offene Tickets",
+      "integrations": "Integrationen",
+      "order": "Reihenfolge",
+      "name": "Organisation",
+      "status": "Status",
+      "devices": "Geräte",
+      "sites": "Standorte",
+      "contact": "Hauptansprechpartner"
+    },
     "band": {
       "label": "Bereitschaft der Organisationen",
       "all": "Organisationen",
@@ -787,8 +804,17 @@
       "backup": "Backup für {{orgName}} öffnen"
     },
     "integrations": {
-      "system": { "psa": "PSA", "dns_filter": "DNS-Filter" },
-      "state": { "linked": "Verknüpft", "pending": "Ausstehend", "error": "Erfordert Aufmerksamkeit", "identity": "Nur Identität", "not_linked": "Nicht verknüpft" },
+      "system": {
+        "psa": "PSA",
+        "dns_filter": "DNS-Filter"
+      },
+      "state": {
+        "linked": "Verknüpft",
+        "pending": "Ausstehend",
+        "error": "Erfordert Aufmerksamkeit",
+        "identity": "Nur Identität",
+        "not_linked": "Nicht verknüpft"
+      },
       "reason": {
         "suggested_match": "Vorgeschlagene Zuordnung, noch nicht bestätigt",
         "sync_error": "Letzte Synchronisierung fehlgeschlagen",
@@ -817,7 +843,11 @@
         "openSettings": "{{system}}-Einstellungen öffnen"
       }
     },
-    "tickets": { "open": "{{count}} offen", "awaiting": "{{count}} warten auf Kunde", "sla": "{{count}} SLA verletzt" },
+    "tickets": {
+      "open": "{{count}} offen",
+      "awaiting": "{{count}} warten auf Kunde",
+      "sla": "{{count}} SLA verletzt"
+    },
     "meta": {
       "workspace": "Arbeitsbereich",
       "devices_one": "{{count}} Gerät",

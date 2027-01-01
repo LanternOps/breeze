@@ -663,6 +663,13 @@ const SPECIAL: Record<string, OrgMergePolicy> = {
   ai_credit_debits: { kind: 'repoint' }, // #9451: undelivered/failed credit debits are obligations, so they follow the survivor (leave-for-erasure would delete them unbilled with the loser shell). idempotency_key is GLOBALLY unique, so a repoint can never collide; no composite FKs. Merges are same-partner, so the billed partner is unchanged.
   ai_budget_reservations: { kind: 'repoint-dedupe', key: ['idempotency_key'] }, // verified: ai_budget_reservations_org_idempotency_uidx (org_id, idempotency_key). Its composite (session_id, org_id) FK to ai_sessions is DEFERRABLE INITIALLY IMMEDIATE so the merge can re-point ai_sessions and this table in separate statements.
   client_ai_usage: { kind: 'repoint-dedupe', key: ['client_user_id', 'period', 'period_key'] }, // verified: client_ai_usage_bucket_uniq (org_id, client_user_id, period, period_key)
+  cipp_devices: { kind: 'repoint' }, // derived state, rebuilt on next sync
+  cipp_groups: { kind: 'repoint' }, // derived state, rebuilt on next sync
+  cipp_licenses: { kind: 'repoint' }, // derived state, rebuilt on next sync
+  cipp_mfa: { kind: 'repoint' }, // derived state, rebuilt on next sync
+  cipp_sync_runs: { kind: 'repoint' }, // log table, follows the survivor org
+  cipp_tech_commands: { kind: 'repoint' }, // command log, follows the survivor org
+  cipp_tenant_mappings: { kind: 'repoint-dedupe', key: ['integration_id', 'cipp_tenant_id'] }, // verified: uq_cipp_tenant_mappings_tenant (integration_id, cipp_tenant_id)
   contact_external_links: { kind: 'repoint-dedupe', key: ['system', 'external_id'] }, // verified: contact_external_links_uniq (org_id, system, external_id)
   contact_roles: { kind: 'repoint' }, // exact assignment uniqueness includes contact/scope ids; V1 has no per-scope primary unique
   // deliverable_template_sets_org_name_uq (org_id, name) WHERE org_id IS NOT NULL
@@ -819,6 +826,11 @@ const SPECIAL: Record<string, OrgMergePolicy> = {
   // on a (user_id, role_id) collision, silently discarding its site_ids /
   // device_group_ids arrays (per-org access scoping) instead of carrying
   // that access forward to the survivor.
+  // org_custom_field_values: repoint-dedupe on field_key. Its unique key
+  // (org_id, field_key) includes the repointed org_id, so a loser row whose
+  // field_key the survivor already holds would raise 23505 on a plain repoint;
+  // the dedupe drops the loser's value for that key and keeps the survivor's.
+  org_custom_field_values: { kind: 'repoint-dedupe', key: ['field_key'] }, // verified: org_custom_field_values_org_def_uq (org_id, field_key)
   organization_users: { kind: 'custom', note: "union the loser row's site_ids/device_group_ids arrays into the surviving membership row, then delete the loser row" },
   // ai_agents — dual-owner config table (org_id XOR partner_id). Only the
   // org-owned rows are in merge scope; the partner-wide ones (org_id IS NULL)
@@ -1001,6 +1013,10 @@ const REPOINT_TABLES: readonly string[] = [
   // repoint. A connection the merge deduplicates disappears from its source,
   // and the next reconcile retires the incident (spec §2.1).
   "connection_health_incidents",
+  // contact_custom_field_values: plain repoint. Its unique key (contact_id,
+  // field_key) is per contact, and a contact belongs to one org, so repointing
+  // org_id cannot manufacture a collision.
+  "contact_custom_field_values",
   "contract_billing_period_outcomes",
   "contract_billing_periods",
   "contract_documents",

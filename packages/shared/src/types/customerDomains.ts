@@ -7,7 +7,7 @@
  * methods passes. Only a live `pass` writes `verifiedAt` (inv. 2).
  */
 
-export const DOMAIN_VERIFICATION_METHODS = ['dns_txt', 'entra_tenant', 'google_directory'] as const;
+export const DOMAIN_VERIFICATION_METHODS = ['dns_txt', 'entra_tenant', 'google_directory', 'cipp'] as const;
 export type DomainVerificationMethod = (typeof DOMAIN_VERIFICATION_METHODS)[number];
 
 /** A definitive "no": counts toward clearing a verified row (plan D10). */
@@ -21,7 +21,8 @@ export type DomainCheckUnavailableReason =
   | 'graph_tenant_mismatch'
   | 'google_scope_missing'
   | 'google_access_denied'
-  | 'google_unavailable';
+  | 'google_unavailable'
+  | 'cipp_unavailable';
 
 export type DomainVerificationClearedReason =
   | DomainCheckFailReason

@@ -1,4 +1,4 @@
-import { and, asc, eq, inArray, isNotNull, ne, sql } from 'drizzle-orm';
+import { and, asc, eq, inArray, isNotNull, isNull, ne, sql } from 'drizzle-orm';
 import {
   db,
   getCurrentDbAccessContext,
@@ -9,6 +9,8 @@ import {
 import {
   auditLogs,
   clientAiTenantMappings,
+  cippIntegrations,
+  cippTenantMappings,
   customerEmailDomains,
   googleWorkspaceConnections,
   organizations,
@@ -105,11 +107,12 @@ const conflictRetry = () =>
  * (workerEntrypointClosure.contract.test.ts).
  */
 export async function defaultDomainVerificationCheckers(): Promise<DomainVerificationCheckers> {
-  const [{ entraTenantChecker }, { googleDirectoryChecker }] = await Promise.all([
+  const [{ entraTenantChecker }, { googleDirectoryChecker }, { cippTenantChecker }] = await Promise.all([
     import('./checkers/entraTenant'),
     import('./checkers/googleDirectory'),
+    import('./checkers/cippTenant'),
   ]);
-  return { dns_txt: dnsTxtChecker, entra_tenant: entraTenantChecker, google_directory: googleDirectoryChecker };
+  return { dns_txt: dnsTxtChecker, entra_tenant: entraTenantChecker, google_directory: googleDirectoryChecker, cipp: cippTenantChecker };
 }
 
 // ---------------------------------------------------------------------------
@@ -168,6 +171,8 @@ export interface DomainEvidenceFacts {
   provenTenantId: string | null;
   /** The org's Google connection: id + googleConnectionBinding (admin + service account). */
   googleConnection: { id: string; binding: string } | null;
+  /** The org's CIPP tenant mapping: integration + tenant (the CIPP method's proof). */
+  cippMapping: { integrationId: string; tenantId: string } | null;
 }
 
 /**
@@ -177,7 +182,7 @@ export interface DomainEvidenceFacts {
 async function loadEvidenceFactsInContext(orgIds: readonly string[]): Promise<Map<string, DomainEvidenceFacts>> {
   const unique = [...new Set(orgIds)];
   const facts = new Map<string, DomainEvidenceFacts>(
-    unique.map((id) => [id, { provenTenantId: null, googleConnection: null }]),
+    unique.map((id) => [id, { provenTenantId: null, googleConnection: null, cippMapping: null }]),
   );
   if (unique.length === 0) return facts;
   const proven = await db
@@ -195,6 +200,13 @@ async function loadEvidenceFactsInContext(orgIds: readonly string[]): Promise<Ma
     .from(googleWorkspaceConnections)
     .where(inArray(googleWorkspaceConnections.orgId, unique));
   for (const row of google) facts.get(row.orgId)!.googleConnection = { id: row.id, binding: googleConnectionBinding(row) };
+  const cipp = await db
+    .select({ orgId: cippTenantMappings.orgId, integrationId: cippTenantMappings.integrationId, cippTenantId: cippTenantMappings.cippTenantId })
+    .from(cippTenantMappings)
+    .where(and(inArray(cippTenantMappings.orgId, unique), isNull(cippTenantMappings.ignored)));
+  for (const row of cipp) {
+    if (row.orgId) facts.get(row.orgId)!.cippMapping = { integrationId: row.integrationId, tenantId: row.cippTenantId };
+  }
   return facts;
 }
 
@@ -218,6 +230,11 @@ function evidenceStructurallyCurrent(
       return !!facts?.googleConnection
         && facts.googleConnection.id === evidence.connectionId
         && facts.googleConnection.binding === evidence.binding;
+    case 'cipp':
+      // The org still maps to the same CIPP tenant under the same integration.
+      return !!facts?.cippMapping
+        && facts.cippMapping.integrationId === evidence.integrationId
+        && facts.cippMapping.tenantId === evidence.tenantId;
     default:
       return false;
   }
@@ -341,6 +358,7 @@ const UNEXPECTED_REASON: Record<DomainVerificationMethod, DomainCheckUnavailable
   dns_txt: 'dns_error',
   entra_tenant: 'graph_unavailable',
   google_directory: 'google_unavailable',
+  cipp: 'cipp_unavailable',
 };
 
 /** Checkers never throw by contract; a bug in one is transient, never a verdict. */
@@ -369,7 +387,7 @@ async function liveRecheckVerifiedRow(row: CustomerDomainRow, checkers: DomainVe
   const method = row.verifiedMethod!;
   const facts = (await systemRead('evidenceFacts', () => loadEvidenceFactsInContext([row.orgId]))).get(row.orgId);
   if (!evidenceStructurallyCurrent(row.verifiedEvidence, facts)) {
-    return { status: 'fail', reason: method === 'entra_tenant' ? 'tenant_not_proven' : 'connection_missing' };
+    return { status: 'fail', reason: method === 'entra_tenant' || method === 'cipp' ? 'tenant_not_proven' : 'connection_missing' };
   }
   return runChecker(checkers, method, targetOf(row));
 }

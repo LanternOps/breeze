@@ -6,6 +6,7 @@ import { PageHeader } from "../shared/PageHeader";
 import WebhooksPage from "../webhooks/WebhooksPage";
 import PsaConnectionsPage from "../psa/PsaConnectionsPage";
 import SecurityIntegration from "./SecurityIntegration";
+import { CippIntegration } from "./CippIntegration";
 import HuntressIntegration from "./HuntressIntegration";
 import GoogleWorkspaceIntegration from "./GoogleWorkspaceIntegration";
 import M365TenantSection from "./M365TenantSection";
@@ -59,7 +60,7 @@ type TabId =
   | "accounting"
   | "unifi"
   | "backup";
-type SecuritySubTab = "sentinelone" | "huntress" | "edr";
+type SecuritySubTab = "sentinelone" | "huntress" | "edr" | "cipp";
 type CloudTenantsSubTab = "google" | "m365";
 type DistributorSubTab = "pax8" | "tdsynnex" | "tdsynnex-ec" | "tdsynnex-sftp";
 type AccountingSubTab = AccountingProviderId | "stripe";
@@ -96,6 +97,7 @@ const securitySubTabs: { id: SecuritySubTab; labelKey: string }[] = [
   { id: "sentinelone", labelKey: "integrationsPage.sentinelone" },
   { id: "huntress", labelKey: "integrationsPage.huntress" },
   { id: "edr", labelKey: "integrationsPage.edrProviders" },
+  { id: "cipp", labelKey: "integrationsPage.cipp" },
 ];
 
 const cloudTenantsSubTabs: { id: CloudTenantsSubTab; labelKey: string }[] = [
@@ -847,6 +849,9 @@ export default function IntegrationsPage({
           )}
           {activeTab === "security" && securitySubTab === "edr" && (
             <EdrProvidersIntegration />
+          )}
+          {activeTab === "security" && securitySubTab === "cipp" && (
+            <CippIntegration />
           )}
           {activeTab === "cloud-tenants" && cloudTenantsSubTab === "google" && (
             <GoogleWorkspaceIntegration />

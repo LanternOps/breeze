@@ -121,7 +121,7 @@ describe('buildDeprecationsView', () => {
   });
 
   it('lists every entry as possibly crossed when the image has no release version', () => {
-    const view = buildDeprecationsView(MANIFEST, state({ currentVersion: '0.2.0' }), null);
+    const view = buildDeprecationsView(MANIFEST, state({ currentVersion: '0.1.0' }), null);
     expect(view.currentVersion).toBeNull();
     expect(view.entries.every((e) => e.status === 'possibly_crossed')).toBe(true);
   });

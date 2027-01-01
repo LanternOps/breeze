@@ -4338,6 +4338,10 @@
         "cancel_check_in": "Einen Wisp-Check-in abbrechen",
         "cancel_script_execution": "Skriptausführung abbrechen",
         "capture_agent_pprof": "Agent-Diagnosedaten erfassen",
+        "cipp_query_groups": "CIPP-Gruppen",
+        "cipp_query_licenses": "CIPP-Lizenzen",
+        "cipp_query_devices": "CIPP-Geräte",
+        "cipp_query_mfa": "CIPP-MFA",
         "collect_evidence": "Vorfallsbeweise sammeln",
         "computer_control": "Fernsteuerung",
         "configuration_policy_compliance": "Konformität der Konfigurationsrichtlinie",
@@ -8778,7 +8782,8 @@
       "save": "Kontakt speichern",
       "saving": "Wird gespeichert…",
       "cancel": "Abbrechen",
-      "retry": "Erneut versuchen"
+      "retry": "Erneut versuchen",
+      "more": "Weitere Aktionen"
     },
     "filters": {
       "search": "Nach Name, E-Mail oder Telefon suchen",
@@ -8887,6 +8892,30 @@
       "confirmed": "Kontakt bestätigt",
       "hint": "Gilt für neue Tickets dieses Kontakts.",
       "failed": "Der Kontakt konnte nicht bestätigt werden."
+    },
+    "cipp": {
+      "viewUser": "Benutzer in CIPP anzeigen",
+      "viewGroups": "Gruppen anzeigen",
+      "viewLicenses": "Lizenzen anzeigen",
+      "open": "In CIPP öffnen"
+    },
+    "detail": {
+      "expand": "Details anzeigen",
+      "collapse": "Details ausblenden",
+      "department": "Abteilung",
+      "company": "Firma",
+      "title": "Position",
+      "employeeId": "Mitarbeiter-ID",
+      "employeeType": "Art der Anstellung",
+      "hireDate": "Einstellungsdatum",
+      "officeLocation": "Bürostandort",
+      "preferredLanguage": "Bevorzugte Sprache",
+      "address": "Adresse",
+      "about": "Über",
+      "notes": "Notizen",
+      "active": "Aktiv",
+      "licensed": "Lizenziert",
+      "privileged": "Erweiterte Rechte"
     }
   },
   "bulkContactImport": {

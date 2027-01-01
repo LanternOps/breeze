@@ -4338,6 +4338,10 @@
         "cancel_check_in": "Annuler un suivi Wisp",
         "cancel_script_execution": "Annuler une exécution de script",
         "capture_agent_pprof": "Capturer les diagnostics de l'agent",
+        "cipp_query_groups": "Groupes CIPP",
+        "cipp_query_licenses": "Licences CIPP",
+        "cipp_query_devices": "Appareils CIPP",
+        "cipp_query_mfa": "MFA CIPP",
         "collect_evidence": "Recueillir les preuves d'un incident",
         "computer_control": "Contrôle à distance",
         "configuration_policy_compliance": "Conformité de la politique de configuration",
@@ -8778,7 +8782,8 @@
       "save": "Enregistrer le contact",
       "saving": "Enregistrement en cours…",
       "cancel": "Annuler",
-      "retry": "Réessayer"
+      "retry": "Réessayer",
+      "more": "Plus d’actions"
     },
     "filters": {
       "search": "Rechercher par nom, courriel ou téléphone",
@@ -8887,6 +8892,30 @@
       "confirmed": "Contact confirmé",
       "hint": "S’applique aux nouveaux billets de ce contact.",
       "failed": "Le contact n’a pas pu être confirmé."
+    },
+    "cipp": {
+      "viewUser": "Voir l’utilisateur dans CIPP",
+      "viewGroups": "Voir les groupes",
+      "viewLicenses": "Voir les licences",
+      "open": "Ouvrir dans CIPP"
+    },
+    "detail": {
+      "expand": "Afficher les détails",
+      "collapse": "Masquer les détails",
+      "department": "Service",
+      "company": "Entreprise",
+      "title": "Poste",
+      "employeeId": "Matricule",
+      "employeeType": "Type d’employé",
+      "hireDate": "Date d’embauche",
+      "officeLocation": "Bureau",
+      "preferredLanguage": "Langue préférée",
+      "address": "Adresse",
+      "about": "À propos",
+      "notes": "Notes",
+      "active": "Actif",
+      "licensed": "Sous licence",
+      "privileged": "Privilégié"
     }
   },
   "bulkContactImport": {

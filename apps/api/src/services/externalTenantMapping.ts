@@ -3,7 +3,7 @@
  * provider framework (backup, EDR, Pax8; UniFi sites next). Both inputs are already scoped
  * to ONE connection and ONE partner by the caller; nothing here widens that.
  */
-import { exactOrgMatchKey, normalizeOrgMatchName } from '@breeze/shared';
+import { exactOrgMatchKey, normalizeOrgMatchName, orgCodeFromName } from '@breeze/shared';
 
 /**
  * Version/variant-agnostic UUID shape — deliberately NOT the RFC-4122-strict
@@ -61,7 +61,7 @@ export function resolveAutoMappings(
   return out;
 }
 
-export type OrgMatchTier = 'exact' | 'normalized';
+export type OrgMatchTier = 'exact' | 'normalized' | 'code';
 
 /**
  * Suggestion policy for several external records reaching one org. It decides
@@ -76,6 +76,13 @@ export type MatchCardinality = 'one_to_one' | 'many_to_one';
 export interface ExternalNameRecord {
   id: string;
   name: string | null;
+  /**
+   * Optional second name tried when `name` yields no match across all tiers.
+   * UniFi sites use this: the host name is the primary signal (hosts are named
+   * with the customer's short code), the site name is the fallback (some sites
+   * carry their own code). Other integrations leave it unset.
+   */
+  fallbackName?: string | null;
 }
 
 export type OrgNameMatch =
@@ -106,15 +113,24 @@ function matchOneRecord(
   name: string | null,
   exactIndex: Map<string, string[]>,
   normalizedIndex: Map<string, string[]>,
+  codeIndex: Map<string, string[]>,
 ): OrgNameMatch {
   const tiers: Array<[OrgMatchTier, string | null, Map<string, string[]>]> = [
     ['exact', exactOrgMatchKey(name), exactIndex],
     ['normalized', normalizeOrgMatchName(name), normalizedIndex],
+    // The code tier compares the record against each org's trailing
+    // parenthesized code (`BIESC` ↔ `Barrier Island Engineering & Consultation
+    // (BIESC)`). The record's own code wins when it carries one, so a record
+    // named `Acme (ACME)` meets the org named `Foo (ACME)`; otherwise the
+    // record's whole normalized name is the key. Weakest signal, so it runs
+    // last: an exact or normalized hit always beats a code hit.
+    ['code', normalizeOrgMatchName(orgCodeFromName(name) ?? name), codeIndex],
   ];
   for (const [tier, matchKey, index] of tiers) {
     if (!matchKey) continue;
-    // The normalized tier runs only when the exact tier found zero orgs, so an
-    // exact hit on `Acme Inc` beats a normalized tie with `Acme LLC`.
+    // Each tier runs only when the previous found zero orgs, so an exact hit
+    // on `Acme Inc` beats a normalized tie with `Acme LLC`, and a normalized
+    // hit beats a code tie.
     const candidates = index.get(matchKey);
     if (!candidates) continue;
     if (candidates.length === 1) return { status: 'match', orgId: candidates[0]!, tier, matchKey };
@@ -125,7 +141,8 @@ function matchOneRecord(
 
 /**
  * Deterministic name matcher: `exact` (trim + lowercase), then `normalized`
- * (corporate suffixes, punctuation and accents ignored). No fuzzy tier.
+ * (corporate suffixes, punctuation and accents ignored), then `code` (the
+ * record meets an org's trailing parenthesized code). No fuzzy tier.
  *
  * Returns one entry per record id, and the result does not depend on the order
  * of `records` or `orgs`. Matching never writes: a person confirms each
@@ -140,13 +157,25 @@ export function matchExternalRecordsToOrgs(
   const pool = excluded && excluded.size > 0 ? orgs.filter((o) => !excluded.has(o.id)) : orgs;
   const exactIndex = indexOrgsByKey(pool, exactOrgMatchKey);
   const normalizedIndex = indexOrgsByKey(pool, normalizeOrgMatchName);
+  const codeIndex = indexOrgsByKey(pool, (name) => {
+    const code = orgCodeFromName(name);
+    return code ? normalizeOrgMatchName(code) : null;
+  });
 
   const out = new Map<string, OrgNameMatch>();
   for (const record of records) {
     // Results are keyed by record id; a duplicate would silently drop a record
     // and could hide a contest. Callers pass primary keys, so this never fires.
     if (out.has(record.id)) throw new Error(`matchExternalRecordsToOrgs: duplicate record id ${record.id}`);
-    out.set(record.id, matchOneRecord(record.name, exactIndex, normalizedIndex));
+    let match = matchOneRecord(record.name, exactIndex, normalizedIndex, codeIndex);
+    // Fallback: when the primary name (e.g. a UniFi host name) yields nothing
+    // across all tiers, try the secondary name (e.g. the site name) through the
+    // same tiers. The fallback only runs on a complete miss, so an exact or
+    // normalized hit on the primary always wins.
+    if (match.status === 'none' && record.fallbackName) {
+      match = matchOneRecord(record.fallbackName, exactIndex, normalizedIndex, codeIndex);
+    }
+    out.set(record.id, match);
   }
   if (opts.cardinality === 'many_to_one') return out;
 
@@ -204,12 +233,18 @@ export function buildOrgSuggestions<TPeer>(input: {
   claimedOrgIds: ReadonlySet<string>;
   orgs: readonly AutoMapOrgRow[];
   describeRecord: (recordId: string) => TPeer;
+  /**
+   * Default 'one_to_one' (Pax8 companies, backup customers). UniFi sites pass
+   * 'many_to_one': several sites of one customer may map to the same org, so
+   * two sites reaching one org are not contested.
+   */
+  cardinality?: 'one_to_one' | 'many_to_one';
 }): Map<string, OrgSuggestion<TPeer>> {
   const orgName = new Map(input.orgs.map((o) => [o.id, o.name]));
   const nameOf = (id: string) => orgName.get(id) ?? '';
 
   const matches = matchExternalRecordsToOrgs(input.records, input.orgs, {
-    cardinality: 'one_to_one',
+    cardinality: input.cardinality ?? 'one_to_one',
     excludedOrgIds: input.claimedOrgIds,
   });
 

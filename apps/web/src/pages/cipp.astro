@@ -1,0 +1,8 @@
+---
+import DashboardLayout from '../layouts/DashboardLayout.astro';
+import { CippIntegration } from '../components/integrations/CippIntegration';
+---
+
+<DashboardLayout titleKey="titles.cipp">
+  <CippIntegration client:load />
+</DashboardLayout>

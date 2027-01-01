@@ -47,6 +47,10 @@ jobs:
         id: version
         run: echo "version=${GITHUB_REF_NAME#v}" >> "$GITHUB_OUTPUT"
 
+      - name: Compute build stamp
+        id: stamp
+        run: echo "stamp=DT-$(date -u +%Y%m%d%H%M)-${GITHUB_SHA:0:10}" >> "$GITHUB_OUTPUT"
+
       # Export the runtime Dockerfile's compiled files. The publisher consumes
       # these exact artifacts through a named context before create-release runs.
       - name: Build and export API distribution
@@ -58,6 +62,7 @@ jobs:
           outputs: type=local,dest=${{ runner.temp }}/api-release
           build-args: |
             APP_VERSION=${{ steps.version.outputs.version }}
+            BUILD_STAMP=${{ steps.stamp.outputs.stamp }}
           cache-from: |
             type=gha,scope=server-api-build
             type=gha,scope=server-api
@@ -185,6 +190,10 @@ jobs:
         id: version
         run: echo "version=${GITHUB_REF_NAME#v}" >> "$GITHUB_OUTPUT"
 
+      - name: Compute build stamp
+        id: stamp
+        run: echo "stamp=DT-$(date -u +%Y%m%d%H%M)-${GITHUB_SHA:0:10}" >> "$GITHUB_OUTPUT"
+
       # Export the runtime Dockerfile's compiled files. The publisher consumes
       # these exact artifacts through a named context before create-release runs.
       - name: Build and export Web distribution
@@ -196,6 +205,7 @@ jobs:
           outputs: type=local,dest=${{ runner.temp }}/web-release
           build-args: |
             PUBLIC_APP_VERSION=${{ steps.version.outputs.version }}
+            PUBLIC_BUILD_STAMP=${{ steps.stamp.outputs.stamp }}
           cache-from: |
             type=gha,scope=server-web-build
             type=gha,scope=server-web
@@ -3670,6 +3680,10 @@ jobs:
         id: version
         run: echo "version=${GITHUB_REF_NAME#v}" >> "$GITHUB_OUTPUT"
 
+      - name: Compute build stamp
+        id: stamp
+        run: echo "stamp=DT-$(date -u +%Y%m%d%H%M)-${GITHUB_SHA:0:10}" >> "$GITHUB_OUTPUT"
+
       - name: Compute lowercase image base
         env:
           REGISTRY: ${{ env.REGISTRY }}
@@ -3693,6 +3707,7 @@ jobs:
           # unchanged. Never set it through compose.
           build-args: |
             APP_VERSION=${{ steps.version.outputs.version }}
+            BUILD_STAMP=${{ steps.stamp.outputs.stamp }}
             ${{ needs.classify-release.outputs.release_kind == 'server-only' && format('BREEZE_BINARIES_VERSION={0}', needs.classify-release.outputs.binaries_version) || '' }}
           cache-from: |
             type=gha,scope=server-api-build
@@ -4002,6 +4017,10 @@ jobs:
         id: version
         run: echo "version=${GITHUB_REF_NAME#v}" >> "$GITHUB_OUTPUT"
 
+      - name: Compute build stamp
+        id: stamp
+        run: echo "stamp=DT-$(date -u +%Y%m%d%H%M)-${GITHUB_SHA:0:10}" >> "$GITHUB_OUTPUT"
+
       - name: Compute lowercase image base
         env:
           REGISTRY: ${{ env.REGISTRY }}
@@ -4021,6 +4040,7 @@ jobs:
           outputs: type=image,name=${{ env.IMAGE_BASE }}/web,push-by-digest=true,name-canonical=true,push=true
           build-args: |
             PUBLIC_APP_VERSION=${{ steps.version.outputs.version }}
+            PUBLIC_BUILD_STAMP=${{ steps.stamp.outputs.stamp }}
           cache-from: |
             type=gha,scope=server-web-build
             type=gha,scope=server-web

@@ -136,6 +136,11 @@ export const CHECKSUM_RECONCILIATIONS: Record<
   string,
   { from: string; to: string; reason: string }
 > = {
+  '2027-01-22-233700-portal-domain-verification.sql': {
+    from: '81aa600faa48aba3a0138d2dfed5116e877d8673de0fe98de73508067e686135',
+    to: '5dfa9aab8f5d789213cda7c9133bcf93ea04eea848680a6301cb66a5b49ad98e',
+    reason: 'CIPP integration: verified_method/evidence widen to include the cipp method (2027-03-03-140000 re-adds both constraints live)',
+  },
   '2026-05-25-b-audit-log-checksum-chain.sql': {
     from: 'ccb3893ad6a659bcbebd759c9f3caef777f62ab0b9bc72b1d7a7bf7a6448fd7b',
     to: '813160a82318e5e8da0320749efc2e47ee3319d949b9fc68e2447398c5313fdc',
@@ -226,6 +231,12 @@ export const CHECKSUM_RECONCILIATIONS: Record<
     to: '70abfb92fbf75b96d5ed7788fdac76218403a71032ced4a4da853e7749641500',
     reason:
       'v0.122.1: SET CONSTRAINTS ALL IMMEDIATE after the grandfathering UPDATE. The UPDATE queues events on the deferred backup-settings parity trigger, so the ALTER TABLEs after it fail with "pending trigger events" on any DB with security feature links (v0.122.0 crash-looped there). The original only completed on DBs where the UPDATE matched no row, where firing zero pending events changes nothing; the hosted EU DB had the fixed file applied by hand under the original checksum. Heal the recorded checksum rather than crashing the upgrade.',
+  },
+  '2027-03-03-120000-cipp-native.sql': {
+    from: 'c45e232ef0975a60cd51cd7400a0e1688bba18ccfb1bc0a23ac0a9b1964f4907',
+    to: 'b1dd4e98ef8ccdccea4b51765ed0d40c164880643bf795656f1aafbf3ed46722',
+    reason:
+      'cipp-hudu: guard the legacy cipp_connections -> cipp_integrations promotion on to_regclass so a fresh install survives it. A fresh DB never ran the ee/cipp extension, so cipp_connections is absent and the unguarded SELECT failed with 42P01 before the first cipp migration could finish; the DO block skips the promotion when the table is missing and runs it unchanged when present. DBs that already applied the set_config version never re-run the promotion (it is idempotent and already ran), so the guard changes nothing for them; heal the recorded checksum rather than crashing the upgrade.',
   },
 };
 

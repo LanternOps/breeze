@@ -66,18 +66,18 @@ export interface PreflightReport {
 }
 
 /**
- * `0.2.0` is not a release: it is the `ARG APP_VERSION=0.2.0` default in
+ * `0.1.0` is not a release: it is the `ARG APP_VERSION=0.1.0` default in
  * apps/api/Dockerfile and the fallback in src/version.ts, i.e. what an image
  * built without a version reports. Treating it as real would place a build of
  * current main before every retirement and print "crosses no retirement".
  */
-const PLACEHOLDER_VERSIONS: ReadonlySet<string> = new Set(['0.2.0']);
+const PLACEHOLDER_VERSIONS: ReadonlySet<string> = new Set(['0.1.0']);
 
 /**
  * Reduce a version string to the release it belongs to. A prerelease maps to
  * its release core: `0.116.0-rc.1` already carries 0.116.0's removals, so it
  * must count as having crossed them. Anything that is not a release version
- * (`release-build-check`, `workspace-local`, the `0.2.0` placeholder) → null.
+ * (`release-build-check`, `workspace-local`, the `0.1.0` placeholder) → null.
  */
 export function normalizeReleaseVersion(raw: string | null | undefined): string | null {
   if (!raw) return null;

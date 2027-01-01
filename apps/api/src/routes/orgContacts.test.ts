@@ -1,7 +1,7 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { Hono } from 'hono';
 
-const { authRef, orgLookup, crudMocks, importMocks, auditSpy, gateState, confirmMocks } = vi.hoisted(() => ({
+const { authRef, orgLookup, crudMocks, importMocks, auditSpy, gateState, confirmMocks, customFieldMocks } = vi.hoisted(() => ({
   authRef: { current: null as Record<string, unknown> | null },
   orgLookup: vi.fn(),
   // Functional permission/MFA gates, copied from routes/orgs.test.ts:265-271.
@@ -22,6 +22,14 @@ const { authRef, orgLookup, crudMocks, importMocks, auditSpy, gateState, confirm
   },
   auditSpy: vi.fn(),
   confirmMocks: { confirmContactsAsRequester: vi.fn(), loadContactSites: vi.fn() },
+  // The custom-fields axis (#3843). Only the DB-touching loaders are mocked;
+  // the pure attach/validate helpers stay real so the route's enrichment is
+  // exercised rather than stubbed into passing.
+  customFieldMocks: {
+    loadDefinitions: vi.fn(),
+    loadValues: vi.fn(),
+    write: vi.fn(),
+  },
 }));
 
 vi.mock('../services/unassignedPool/protectedOrg', () => ({ managedOrgRefusal: vi.fn(async () => null) }));
@@ -56,9 +64,16 @@ vi.mock('../middleware/auth', () => ({
 
 vi.mock('../db', () => ({
   db: {
+    // `.where()` is awaited directly by the CIPP link query and chained to
+    // `.limit()` by the org lookup, so it has to be both: a thenable that
+    // resolves to no rows, and an object carrying `.limit()`. Without `then`
+    // the CIPP query gets a plain object back and `.map` throws a 500.
     select: vi.fn(() => ({
       from: vi.fn(() => ({
-        where: vi.fn(() => ({ limit: vi.fn(() => orgLookup()) })),
+        where: vi.fn(() => ({
+          limit: vi.fn(() => orgLookup()),
+          then: (resolve: (rows: unknown[]) => unknown) => resolve([]),
+        })),
       })),
     })),
   },
@@ -67,6 +82,14 @@ vi.mock('../db', () => ({
 
 vi.mock('../db/schema', () => ({
   organizations: { id: 'id', deletedAt: 'deletedAt' },
+  // The route reads the CIPP link table for the `cipp` attachment, and the
+  // custom-fields service reads these two. A missing export here throws at
+  // property access, which surfaces as a 500 rather than a mock error.
+  contactExternalLinks: { contactId: 'contactId', externalId: 'externalId', system: 'system', orgId: 'orgId' },
+  contactCustomFieldValues: {
+    contactId: 'contactId', orgId: 'orgId', fieldId: 'fieldId', fieldKey: 'fieldKey', value: 'value',
+  },
+  customFieldDefinitions: { id: 'id', orgId: 'orgId', fieldKey: 'fieldKey', name: 'name', type: 'type' },
 }));
 
 vi.mock('../services/contacts/crud', () => ({
@@ -97,6 +120,18 @@ vi.mock('../services/contacts/requesterConfirm', () => ({
 vi.mock('../services/auditEvents', () => ({
   writeRouteAudit: (...a: unknown[]) => auditSpy(...a),
 }));
+
+vi.mock('../services/contacts/customFields', async () => {
+  const actual = await vi.importActual<typeof import('../services/contacts/customFields')>(
+    '../services/contacts/customFields',
+  );
+  return {
+    ...actual,
+    loadContactCustomFieldDefinitions: (...a: unknown[]) => customFieldMocks.loadDefinitions(...a),
+    loadContactCustomFieldValues: (...a: unknown[]) => customFieldMocks.loadValues(...a),
+    writeContactCustomFields: (...a: unknown[]) => customFieldMocks.write(...a),
+  };
+});
 
 import { authMiddleware } from '../middleware/auth';
 import { ContactReceivesScheduledReportsError } from '../services/contacts/reportRecipientAddress';
@@ -169,6 +204,8 @@ beforeEach(() => {
   gateState.mfaSatisfied = true;
   orgLookup.mockResolvedValue([{ id: ORG }]);
   crudMocks.countContacts.mockResolvedValue(0);
+  customFieldMocks.loadDefinitions.mockResolvedValue([]);
+  customFieldMocks.loadValues.mockResolvedValue(new Map());
 });
 
 describe('permission and MFA gating', () => {
@@ -373,9 +410,34 @@ describe('GET /organizations/:id/contacts', () => {
     const res = await makeApp().request(`/organizations/${ORG}/contacts`);
     expect(res.status).toBe(200);
     expect(await res.json()).toEqual({
-      data: [CONTACT_ROW],
+      data: [{ ...CONTACT_ROW, customFields: [] }],
       pagination: { page: 1, limit: 50, total: 1 },
     });
+  });
+
+  it('attaches each contact\'s custom-field values to that contact only', async () => {
+    const OTHER_CONTACT = '44444444-3333-4444-8444-444444444444';
+    crudMocks.listContacts.mockResolvedValue([CONTACT_ROW, { ...CONTACT_ROW, id: OTHER_CONTACT }]);
+    crudMocks.countContacts.mockResolvedValue(2);
+    customFieldMocks.loadDefinitions.mockResolvedValue([
+      { id: 'f1', fieldKey: 'costCentre', name: 'Cost centre', type: 'text', options: null, required: false },
+    ]);
+    customFieldMocks.loadValues.mockResolvedValue(
+      new Map([
+        [CONTACT, new Map([['costCentre', 'FIN-01']])],
+        [OTHER_CONTACT, new Map([['costCentre', 'OPS-09']])],
+      ]),
+    );
+
+    const res = await makeApp().request(`/organizations/${ORG}/contacts`);
+    const body = await res.json();
+    expect(res.status).toBe(200);
+    expect(body.data[0].customFields).toEqual([
+      { fieldKey: 'costCentre', label: 'Cost centre', type: 'text', value: 'FIN-01' },
+    ]);
+    expect(body.data[1].customFields[0].value).toBe('OPS-09');
+    // Definitions load once for the page, never per contact.
+    expect(customFieldMocks.loadDefinitions).toHaveBeenCalledTimes(1);
   });
 
   it('honours page and limit, and reports the unpaged total', async () => {

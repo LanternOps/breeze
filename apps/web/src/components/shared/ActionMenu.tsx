@@ -8,6 +8,10 @@ import { claimSamePageHashClick } from '@/lib/samePageHashClick';
 export interface ActionMenuItem {
   id: string;
   label: string;
+  /** A leading icon in the item's gutter. Rendered before the label at the
+   *  same size as the check-mark gutter, so an item that has one and one that
+   *  does not still line their text up. */
+  icon?: ReactNode;
   /** Second, muted line under the label (e.g. a contact's email and phone). */
   description?: string;
   /** What the item does, one muted line under the label. Unlike `description`,
@@ -282,13 +286,24 @@ export function ActionMenu({ label, items, testId, triggerClassName, triggerTabI
               </>
             ) : name;
             const described = item.hint ? { 'aria-labelledby': nameId, 'aria-describedby': hintId } : undefined;
-            // An on/off option keeps its label in line with the others and draws the check mark in a gutter.
+            // The leading gutter: the check mark for an on/off option, the
+            // caller's icon for an item that carries one. Both are fixed-width
+            // so the label column lines up across items; an item with neither
+            // gets no gutter and its label starts at the edge.
+            const gutter = item.checked !== undefined || item.icon !== undefined ? (
+              <span className="flex h-4 w-4 shrink-0 items-center justify-center" aria-hidden="true">
+                {item.checked !== undefined && (
+                  <Check className={`h-4 w-4 ${item.checked ? '' : 'invisible'}`} />
+                )}
+                {item.icon}
+              </span>
+            ) : null;
             const body =
-              item.checked === undefined ? (
+              gutter === null ? (
                 text
               ) : (
                 <span className="flex items-start gap-2">
-                  <Check className={`mt-0.5 h-4 w-4 shrink-0 ${item.checked ? '' : 'invisible'}`} aria-hidden="true" />
+                  {gutter}
                   <span>{text}</span>
                 </span>
               );

@@ -30,7 +30,7 @@ describe('getVersionMismatch (#7024)', () => {
     ['BREEZE_VERSION unset', { APP_VERSION: '0.116.0' }],
     ['APP_VERSION unset', { BREEZE_VERSION: '0.116.0' }],
     ['dev image', { APP_VERSION: 'dev', BREEZE_VERSION: '0.116.0' }],
-    ['unversioned build placeholder', { APP_VERSION: '0.2.0', BREEZE_VERSION: '0.116.0' }],
+    ['unversioned build placeholder', { APP_VERSION: '0.1.0', BREEZE_VERSION: '0.116.0' }],
     ['release-build-check image', { APP_VERSION: 'release-build-check', BREEZE_VERSION: '0.116.0' }],
     ['non-release BREEZE_VERSION', { APP_VERSION: '0.116.0', BREEZE_VERSION: 'latest' }],
   ])('is null when either side is not a release version (%s)', (_label, env) => {

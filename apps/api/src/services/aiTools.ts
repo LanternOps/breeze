@@ -199,6 +199,7 @@ import { registerTicketReplyTools } from './aiToolsTicketReply';
 // makeSessionAwareHandler in the SDK server. Their tiers still must be visible to
 // getToolTier so checkGuardrails can gate them; import the tier tables for fallback.
 import { m365ToolSearchHints, m365ToolTiers, registerM365Tools } from './aiToolsM365';
+import { registerCippTools } from './aiToolsCipp';
 import { googleToolSearchHints, googleToolTiers } from './aiToolsGoogle';
 import { authorizeTopologyAiToolCall, isTopologyAiToolName, topologyAiAliasScope, type TopologyToolBinding } from './topology/aiToolGate';
 import { applyHelperDeviceScope } from './helperToolFilter';
@@ -588,6 +589,7 @@ registerVulnerabilityTools(aiTools);
 // Execution plane W04 — sandbox workspace tools (services/workspace/).
 registerWorkspaceTools(aiTools);
 registerM365Tools(aiTools);
+registerCippTools(aiTools);
 registerExportTools(aiTools);
 registerArtifactTools(aiTools);
 registerTrustPageTools(aiTools);

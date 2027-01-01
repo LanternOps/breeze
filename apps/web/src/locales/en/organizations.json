@@ -141,6 +141,10 @@
         "title": "Account",
         "invoices": "Outstanding invoices",
         "invoicesFailed": "Couldn't load the amount"
+      },
+      "customFields": {
+        "title": "Custom fields",
+        "notSet": "Not set"
       }
     },
     "archived": {
@@ -729,7 +733,9 @@
       "restore": "Restore",
       "restoring": "Restoring…"
     },
-    "search": { "label": "Search organizations, contacts and emails" },
+    "search": {
+      "label": "Search organizations, contacts and emails"
+    },
     "filters": {
       "setupIncomplete": "Setup incomplete",
       "accountMissing": "Account data missing",
@@ -739,7 +745,18 @@
       "unlinked": "Unlinked",
       "notHere": "The organizations list cannot be filtered by this"
     },
-    "columns": { "setup": "Setup", "account": "Account data", "tickets": "Open tickets", "integrations": "Integrations", "order": "Order", "name": "Organization", "status": "Status", "devices": "Devices", "sites": "Sites", "contact": "Primary contact" },
+    "columns": {
+      "setup": "Setup",
+      "account": "Account data",
+      "tickets": "Open tickets",
+      "integrations": "Integrations",
+      "order": "Order",
+      "name": "Organization",
+      "status": "Status",
+      "devices": "Devices",
+      "sites": "Sites",
+      "contact": "Primary contact"
+    },
     "band": {
       "label": "Organization readiness",
       "all": "Organizations",
@@ -787,7 +804,10 @@
       "backup": "Open backup for {{orgName}}"
     },
     "integrations": {
-      "system": { "psa": "PSA", "dns_filter": "DNS filter" },
+      "system": {
+        "psa": "PSA",
+        "dns_filter": "DNS filter"
+      },
       "state": {
         "linked": "Linked",
         "pending": "Pending",
@@ -823,7 +843,11 @@
         "openSettings": "Open {{system}} settings"
       }
     },
-    "tickets": { "open": "{{count}} open", "awaiting": "{{count}} awaiting customer", "sla": "{{count}} SLA breached" },
+    "tickets": {
+      "open": "{{count}} open",
+      "awaiting": "{{count}} awaiting customer",
+      "sla": "{{count}} SLA breached"
+    },
     "meta": {
       "workspace": "Workspace",
       "devices_one": "{{count}} device",
