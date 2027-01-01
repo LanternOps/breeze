@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { ActionError, type RunActionOptions } from '../../lib/runAction';
+import { scrollWithinNearest } from '../../lib/scrollWithin';
 import { showToast } from '../shared/Toast';
 
 export type DialogActionResult<T> = { ok: true; data: T } | { ok: false; status: number };
@@ -44,11 +45,15 @@ export function useDialogAction() {
   return { busy, error, run, clearError: useCallback(() => setError(null), []) };
 }
 
-/** Why the request of this window failed. */
+/** Why the request of this window failed. On a low screen the text of a window scrolls: the message comes into view. */
 export function DialogError({ message }: { message: string | null }) {
+  const ref = useRef<HTMLParagraphElement>(null);
+  useEffect(() => {
+    if (message && ref.current) scrollWithinNearest(ref.current, { block: 'center' });
+  }, [message]);
   if (!message) return null;
   return (
-    <p role="alert" className="rounded-md border border-destructive/40 bg-destructive/10 px-3 py-2 text-sm text-destructive-ink [overflow-wrap:anywhere]">
+    <p ref={ref} role="alert" className="rounded-md border border-destructive/40 bg-destructive/10 px-3 py-2 text-sm text-destructive-ink [overflow-wrap:anywhere]">
       {message}
     </p>
   );

@@ -13,6 +13,10 @@ vi.mock('../shared/Toast', () => ({
   showToast: (...args: unknown[]) => showToast(...args),
 }));
 
+// jsdom has no layout: what it is asked to show is all that can be seen here.
+const scrollWithinNearest = vi.fn();
+vi.mock('../../lib/scrollWithin', () => ({ scrollWithinNearest: (...args: unknown[]) => scrollWithinNearest(...args) }));
+
 // Exercise the real runAction wrapper so these endpoint tests also verify
 // operator-visible success feedback.
 import TrustQueue from './TrustQueue';
@@ -355,6 +359,19 @@ describe('TrustQueue', () => {
     fireEvent.click(confirmButton());
     await waitFor(() => expect(posts()).toHaveLength(2));
     expect(JSON.parse((posts()[1]![1] as RequestInit).body as string)).toEqual({ reason: 'Confirmed abusive activity', confirmEmail: 'operator@example.com' });
+  });
+
+  it('on a low screen, where the text of the window scrolls, a refusal is brought into view', async () => {
+    fetchWithAuth.mockImplementation((_url: string, options?: RequestInit) =>
+      Promise.resolve(options ? jsonResponse({ error: 'confirmEmail must match your account email' }, 400) : queueResponse()));
+    render(<TrustQueue />);
+    await screen.findByText('Acme MSP');
+    send('Suspend', 'Confirmed abusive activity', 'someone@example.com');
+    const refusal = await within(screen.getByRole('dialog')).findByRole('alert');
+    await waitFor(() => expect(scrollWithinNearest).toHaveBeenCalledWith(refusal, { block: 'center' }));
+    // The same refusal a second time is shown again.
+    fireEvent.click(confirmButton());
+    await waitFor(() => expect(scrollWithinNearest).toHaveBeenCalledTimes(2));
   });
 
   it('a suspension that was not finished everywhere says that the partner is suspended', async () => {
