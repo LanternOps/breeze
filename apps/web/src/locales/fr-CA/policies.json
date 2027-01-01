@@ -641,7 +641,8 @@
           "access_denied": "Le stockage a refusé la clé d'accès. Vérifiez la clé, son secret et ses droits sur le bucket.",
           "bucket_not_found": "Le bucket est introuvable. Vérifiez son nom et sa région."
         },
-        "pathCovered": "{{path}} se trouve dans {{outer}} : ses fichiers sont donc lus et envoyés une fois pour chacun des deux chemins. Ne gardez les deux que si {{outer}} en laisse de côté."
+        "pathCovered": "{{path}} se trouve dans {{outer}} : ses fichiers sont donc lus et envoyés une fois pour chacun des deux chemins. Ne gardez les deux que si {{outer}} en laisse de côté.",
+        "timeOutsideWindow": "Les sauvegardes planifiées ne démarrent pas : {{time}} n’est pas dans la fenêtre de sauvegarde de {{start}} à {{end}}. Une sauvegarde doit démarrer avant la fin de la fenêtre. Modifiez l’heure ou la fenêtre."
       },
       "complianceTab": {
         "requiredSoftware": "Logiciels requis",
@@ -944,7 +945,7 @@
         "monitorDeleted": "Moniteur supprimé",
         "recommended": {
           "title": "Moniteurs recommandés",
-          "body": "Breeze fournit des moniteurs intégrés pour le processeur, la mémoire, le disque et la conformité des correctifs. Aucun n'est encore attaché à cette politique.",
+          "body": "Breeze fournit des moniteurs intégrés. Aucun n'est encore attaché à cette politique. Le bouton attache tous ceux-ci : {{names}}.",
           "action": "Attacher tous les moniteurs intégrés"
         },
         "inheritanceTitle": "Moniteurs hérités",
@@ -955,7 +956,8 @@
           "replaceHint": "Seuls les moniteurs de cette politique s'appliquent ; les rattachements parents sont ignorés. Défini par la conversion pour conserver le comportement des règles intégrées."
         },
         "ignoredInherited_one": "{{count}} moniteur hérité est ignoré lors du remplacement :",
-        "ignoredInherited_other": "{{count}} moniteurs hérités sont ignorés lors du remplacement :"
+        "ignoredInherited_other": "{{count}} moniteurs hérités sont ignorés lors du remplacement :",
+        "overrideOwnHint": "Vide : la valeur propre du moniteur, {{value}}. Autorisé : de {{min}} à {{max}}."
       },
       "oneDriveHelperTab": {
         "silentTitle": "Configuration silencieuse du compte",

@@ -641,7 +641,8 @@
           "access_denied": "Der Speicher hat den Zugriffsschlüssel abgelehnt. Prüfen Sie den Schlüssel, das Geheimnis und die Rechte für den Bucket.",
           "bucket_not_found": "Der Bucket wurde nicht gefunden. Prüfen Sie Name und Region."
         },
-        "pathCovered": "{{path}} liegt in {{outer}}, daher werden die Dateien darin für jeden der beiden Pfade einmal gelesen und hochgeladen. Behalten Sie beide nur, wenn {{outer}} einige davon auslässt."
+        "pathCovered": "{{path}} liegt in {{outer}}, daher werden die Dateien darin für jeden der beiden Pfade einmal gelesen und hochgeladen. Behalten Sie beide nur, wenn {{outer}} einige davon auslässt.",
+        "timeOutsideWindow": "Geplante Backups starten nicht: {{time}} liegt nicht im Backup-Fenster von {{start}} bis {{end}}. Ein Backup muss vor dem Ende des Fensters starten. Ändern Sie die Zeit oder das Fenster."
       },
       "complianceTab": {
         "requiredSoftware": "Erforderliche Software",
@@ -944,7 +945,7 @@
         "monitorDeleted": "Monitor gelöscht",
         "recommended": {
           "title": "Empfohlene Monitore",
-          "body": "Breeze liefert integrierte Monitore für CPU, Arbeitsspeicher, Datenträger und Patch-Compliance. Keiner ist dieser Richtlinie bisher zugeordnet.",
+          "body": "Breeze liefert integrierte Monitore. Keiner ist dieser Richtlinie bisher zugeordnet. Die Schaltfläche hängt alle diese an: {{names}}.",
           "action": "Alle integrierten Monitore anhängen"
         },
         "inheritanceTitle": "Vererbte Monitore",
@@ -955,7 +956,8 @@
           "replaceHint": "Nur die Monitore dieser Richtlinie gelten; übergeordnete Zuordnungen werden ignoriert. Wird bei der Konvertierung gesetzt, um das Verhalten von Inline-Regeln zu erhalten."
         },
         "ignoredInherited_one": "{{count}} vererbter Monitor wird beim Ersetzen ignoriert:",
-        "ignoredInherited_other": "{{count}} vererbte Monitore werden beim Ersetzen ignoriert:"
+        "ignoredInherited_other": "{{count}} vererbte Monitore werden beim Ersetzen ignoriert:",
+        "overrideOwnHint": "Leer: der eigene Wert des Monitors, {{value}}. Erlaubt: {{min}} bis {{max}}."
       },
       "oneDriveHelperTab": {
         "silentTitle": "Automatische Kontokonfiguration",

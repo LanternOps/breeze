@@ -641,7 +641,8 @@
           "access_denied": "The storage refused the access key. Check the key, its secret and its rights on the bucket.",
           "bucket_not_found": "The bucket was not found. Check its name and region."
         },
-        "pathCovered": "{{path}} lies inside {{outer}}, so its files are scanned and uploaded once for each of the two. Keep both only if {{outer}} leaves some of them out."
+        "pathCovered": "{{path}} lies inside {{outer}}, so its files are scanned and uploaded once for each of the two. Keep both only if {{outer}} leaves some of them out.",
+        "timeOutsideWindow": "Scheduled backups do not start: {{time}} is not in the backup window from {{start}} to {{end}}. A backup must start before the end of the window. Change the time or the window."
       },
       "complianceTab": {
         "requiredSoftware": "Required Software",
@@ -944,7 +945,7 @@
         "monitorDeleted": "Monitor deleted",
         "recommended": {
           "title": "Recommended monitors",
-          "body": "Breeze ships built-in CPU, memory, disk and patch-compliance monitors. None are attached to this policy yet.",
+          "body": "Breeze ships built-in monitors. None are attached to this policy yet. The button attaches all of these: {{names}}.",
           "action": "Attach all built-in monitors"
         },
         "inheritanceTitle": "Inherited monitors",
@@ -955,7 +956,8 @@
           "replaceHint": "Only this policy's monitors apply; parent attachments are ignored. Set by conversion to keep inline rules' behavior."
         },
         "ignoredInherited_one": "{{count}} inherited monitor is ignored while replacing:",
-        "ignoredInherited_other": "{{count}} inherited monitors are ignored while replacing:"
+        "ignoredInherited_other": "{{count}} inherited monitors are ignored while replacing:",
+        "overrideOwnHint": "Empty: the monitor's own value, {{value}}. Allowed: {{min}} to {{max}}."
       },
       "oneDriveHelperTab": {
         "silentTitle": "Silent account configuration",

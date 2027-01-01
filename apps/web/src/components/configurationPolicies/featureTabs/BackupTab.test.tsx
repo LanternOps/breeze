@@ -260,6 +260,46 @@ describe('BackupTab', () => {
     expect(screen.queryByText(/retention floor/i)).not.toBeInTheDocument();
   });
 
+  describe('a scheduled time outside the backup window', () => {
+    const renderWith = (schedule: Record<string, unknown>) =>
+      render(
+        <BackupTab
+          policyId="policy-1"
+          existingLink={{ ...baseLink, inlineSettings: { ...baseLink.inlineSettings, schedule: { frequency: 'daily', ...schedule } } }}
+          linkedPolicyId={null}
+          onLinkChanged={vi.fn()}
+        />
+      );
+    const sentence = /Scheduled backups do not start: 03:00 is not in the backup window from 22:00 to 02:00/;
+
+    it('is said at the time and at the window, with both times, as soon as the two do not fit', async () => {
+      renderWith({ time: '23:00', windowStart: '22:00', windowEnd: '02:00' });
+      await screen.findByText(/Primary S3/i);
+      const time = screen.getByLabelText('Time');
+      expect(screen.getByTestId('backup-window-status')).toBeEmptyDOMElement();
+      fireEvent.change(time, { target: { value: '03:00' } });
+      expect(screen.getByTestId('backup-window-status')).toHaveTextContent(sentence);
+      expect(screen.getByTestId('backup-window-status')).toHaveAttribute('role', 'status');
+      for (const label of ['Time', 'Start time', 'End time']) {
+        expect(screen.getByLabelText(label)).toHaveAccessibleDescription(expect.stringMatching(sentence));
+      }
+      fireEvent.change(screen.getByLabelText('End time'), { target: { value: '04:00' } });
+      expect(screen.queryByText(sentence)).toBeNull();
+      expect(time).not.toHaveAccessibleDescription(expect.stringMatching(sentence));
+    });
+
+    it('is said at the time while the window is folded away, and saving stays possible', async () => {
+      renderWith({ time: '03:00', windowStart: '22:00', windowEnd: '02:00' });
+      await screen.findByText(/Primary S3/i);
+      const toggle = screen.getByRole('button', { name: /Advanced retention & timing/i });
+      if (toggle.getAttribute('aria-expanded') === 'true') fireEvent.click(toggle);
+      expect(screen.getAllByText(sentence)).toHaveLength(1);
+      expect(screen.getByRole('button', { name: /^save$/i })).toBeEnabled();
+      fireEvent.click(screen.getByRole('button', { name: /^save$/i }));
+      await waitFor(() => expect(saveMock).toHaveBeenCalled());
+    });
+  });
+
   it('enables provider immutability after a successful capability retest', async () => {
     render(
       <BackupTab

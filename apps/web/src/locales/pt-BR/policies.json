@@ -641,7 +641,8 @@
           "access_denied": "O armazenamento recusou a chave de acesso. Verifique a chave, o segredo e as permissões no bucket.",
           "bucket_not_found": "O bucket não foi encontrado. Verifique o nome e a região."
         },
-        "pathCovered": "{{path}} fica dentro de {{outer}}, então seus arquivos são lidos e enviados uma vez para cada um dos dois caminhos. Mantenha ambos só se {{outer}} deixar alguns de fora."
+        "pathCovered": "{{path}} fica dentro de {{outer}}, então seus arquivos são lidos e enviados uma vez para cada um dos dois caminhos. Mantenha ambos só se {{outer}} deixar alguns de fora.",
+        "timeOutsideWindow": "Os backups agendados não iniciam: {{time}} não está na janela de backup de {{start}} a {{end}}. Um backup deve começar antes do fim da janela. Altere a hora ou a janela."
       },
       "complianceTab": {
         "requiredSoftware": "Software obrigatório",
@@ -944,7 +945,7 @@
         "monitorDeleted": "Monitor excluído",
         "recommended": {
           "title": "Monitores recomendados",
-          "body": "O Breeze inclui monitores integrados de CPU, memória, disco e conformidade de patches. Nenhum está anexado a esta política ainda.",
+          "body": "O Breeze inclui monitores integrados. Nenhum está anexado a esta política ainda. O botão anexa todos estes: {{names}}.",
           "action": "Anexar todos os monitores integrados"
         },
         "inheritanceTitle": "Monitores herdados",
@@ -955,7 +956,8 @@
           "replaceHint": "Só os monitores desta política se aplicam; os anexos superiores são ignorados. Definido pela conversão para manter o comportamento das regras embutidas."
         },
         "ignoredInherited_one": "{{count}} monitor herdado é ignorado ao substituir:",
-        "ignoredInherited_other": "{{count}} monitores herdados são ignorados ao substituir:"
+        "ignoredInherited_other": "{{count}} monitores herdados são ignorados ao substituir:",
+        "overrideOwnHint": "Vazio: o valor do próprio monitor, {{value}}. Permitido: de {{min}} a {{max}}."
       },
       "oneDriveHelperTab": {
         "silentTitle": "Configuração silenciosa da conta",

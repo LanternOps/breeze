@@ -641,7 +641,8 @@
           "access_denied": "Depolama, erişim anahtarını reddetti. Anahtarı, gizli anahtarını ve bucket üzerindeki izinlerini denetleyin.",
           "bucket_not_found": "Bucket bulunamadı. Adını ve bölgesini denetleyin."
         },
-        "pathCovered": "{{path}}, {{outer}} içinde; bu yüzden dosyaları iki yolun her biri için bir kez okunup yüklenir. İkisini de yalnızca {{outer}} bazılarını dışarıda bırakıyorsa tutun."
+        "pathCovered": "{{path}}, {{outer}} içinde; bu yüzden dosyaları iki yolun her biri için bir kez okunup yüklenir. İkisini de yalnızca {{outer}} bazılarını dışarıda bırakıyorsa tutun.",
+        "timeOutsideWindow": "Zamanlanmış yedeklemeler başlamıyor: {{time}}, {{start}} ile {{end}} arasındaki yedekleme penceresinde değil. Yedekleme, pencere bitmeden başlamalıdır. Saati veya pencereyi değiştirin."
       },
       "complianceTab": {
         "requiredSoftware": "Gerekli Yazılım",
@@ -944,7 +945,7 @@
         "monitorDeleted": "Monitör silindi",
         "recommended": {
           "title": "Önerilen monitörler",
-          "body": "Breeze; CPU, bellek, disk ve yama uyumluluğu için yerleşik monitörler sunar. Bu ilkeye henüz hiçbiri bağlı değil.",
+          "body": "Breeze yerleşik monitörler sunar. Bu ilkeye henüz hiçbiri bağlı değil. Düğme bunların tümünü bağlar: {{names}}.",
           "action": "Tüm yerleşik monitörleri bağla"
         },
         "inheritanceTitle": "Devralınan monitörler",
@@ -955,7 +956,8 @@
           "replaceHint": "Yalnızca bu ilkenin monitörleri geçerlidir; üst ekler yok sayılır. Satır içi kuralların davranışını korumak için dönüştürme tarafından ayarlanır."
         },
         "ignoredInherited_one": "Değiştirme sırasında {{count}} devralınan monitör yok sayılıyor:",
-        "ignoredInherited_other": "Değiştirme sırasında {{count}} devralınan monitör yok sayılıyor:"
+        "ignoredInherited_other": "Değiştirme sırasında {{count}} devralınan monitör yok sayılıyor:",
+        "overrideOwnHint": "Boş: monitörün kendi değeri, {{value}}. İzin verilen: {{min}} ile {{max}} arası."
       },
       "oneDriveHelperTab": {
         "silentTitle": "Sessiz hesap yapılandırması",
