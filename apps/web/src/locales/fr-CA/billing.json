@@ -498,12 +498,13 @@
       "description": "Votre contrat-cadre et vos conditions standard. Ajoutez-en un à un devis et le client le signe avec la proposition ; la copie signée est classée avec le contrat que ce devis crée.",
       "newTemplate": "Nouveau modèle d'entente",
       "includeArchived": "Afficher les archivés",
+      "object": "modèles d'entente",
+      "search": "Rechercher un modèle par nom, description ou propriétaire",
       "allOrgs": "Toutes les org.",
       "ownerOrg": "Organisation",
       "noVersions": "Aucune version pour l’instant",
       "versionLabel": "v{{number}} · {{status}}",
       "archive": "Archiver",
-      "loadError": "Échec du chargement des modèles d'entente",
       "createError": "Échec de la création du modèle",
       "created": "Modèle créé",
       "archiveError": "Échec de l’archivage du modèle",
@@ -547,13 +548,6 @@
       }
     },
     "documentsTab": {
-      "title": "Ententes signées",
-      "description": "Ententes signées qui ne sont pas encore liées à un contrat. Liez chacune d’elles pour qu’elle apparaisse sur le contrat qu’elle régit.",
-      "empty": {
-        "title": "Aucune entente signée non liée",
-        "description": "Les ententes signées apparaissent ici jusqu'à ce qu'elles soient liées à un contrat."
-      },
-      "loadError": "Impossible de charger les ententes signées.",
       "columns": {
         "template": "Modèle",
         "signer": "Signataire",
@@ -732,6 +726,8 @@
       "title": "Ententes signées",
       "description": "Toutes les ententes que vos clients ont signées. Liez-en une à un contrat pour qu’elle apparaisse sur le contrat qu’elle régit.",
       "unlinkedOnly": "Non liées seulement",
+      "object": "ententes signées",
+      "search": "Rechercher par modèle, organisation, devis ou contrat",
       "empty": {
         "title": "Aucune entente signée pour l’instant",
         "description": "Une entente est signée lorsqu’un client accepte un devis qui en comporte une."
@@ -855,6 +851,8 @@
         "expires": "Expire",
         "status": "Statut"
       },
+      "object": "demandes de convention",
+      "search": "Rechercher une demande par modèle, libellé ou organisation",
       "status": {
         "draft": "Brouillon",
         "sent": "En attente de signature",
@@ -874,7 +872,6 @@
           "description": "Les demandes refusées, annulées ou expirées apparaissent ici."
         }
       },
-      "loadError": "Impossible de charger les demandes de convention.",
       "recipientsMore": "+{{count}} autres",
       "notSent": "Non envoyée",
       "declinedReason": "Refusée : {{reason}}",

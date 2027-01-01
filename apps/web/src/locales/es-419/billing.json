@@ -498,12 +498,13 @@
       "description": "Tu contrato marco y tus términos estándar. Agrega uno a una cotización y el cliente lo firma junto con la propuesta; la copia firmada queda archivada en el contrato que crea esa cotización.",
       "newTemplate": "Nueva plantilla de acuerdo",
       "includeArchived": "Mostrar archivadas",
+      "object": "plantillas de acuerdo",
+      "search": "Buscar plantillas por nombre, descripción o propietario",
       "allOrgs": "Todas las org.",
       "ownerOrg": "Organización",
       "noVersions": "Aún sin versiones",
       "versionLabel": "v{{number}} · {{status}}",
       "archive": "Archivar",
-      "loadError": "No se pudieron cargar las plantillas de acuerdo",
       "createError": "No se pudo crear la plantilla",
       "created": "Plantilla creada",
       "archiveError": "No se pudo archivar la plantilla",
@@ -547,13 +548,6 @@
       }
     },
     "documentsTab": {
-      "title": "Acuerdos firmados",
-      "description": "Acuerdos firmados que aún no están vinculados a un contrato. Vincula cada uno para que aparezca en el contrato que rige.",
-      "empty": {
-        "title": "No hay acuerdos firmados sin vincular",
-        "description": "Los acuerdos firmados aparecen aquí hasta que se vinculan a un contrato."
-      },
-      "loadError": "No se pudieron cargar los acuerdos firmados.",
       "columns": {
         "template": "Plantilla",
         "signer": "Firmante",
@@ -732,6 +726,8 @@
       "title": "Acuerdos firmados",
       "description": "Todos los acuerdos que tus clientes han firmado. Vincula uno a un contrato para que aparezca en el contrato que rige.",
       "unlinkedOnly": "Solo sin vincular",
+      "object": "acuerdos firmados",
+      "search": "Buscar por plantilla, organización, cotización o contrato",
       "empty": {
         "title": "Aún no hay acuerdos firmados",
         "description": "Un acuerdo se firma cuando el cliente acepta una cotización que lo incluye."
@@ -855,6 +851,8 @@
         "expires": "Vence",
         "status": "Estado"
       },
+      "object": "solicitudes de acuerdo",
+      "search": "Buscar solicitudes por plantilla, etiqueta u organización",
       "status": {
         "draft": "Borrador",
         "sent": "Pendiente de firma",
@@ -874,7 +872,6 @@
           "description": "Las solicitudes rechazadas, anuladas o vencidas aparecen aquí."
         }
       },
-      "loadError": "No se pudieron cargar las solicitudes de acuerdo.",
       "recipientsMore": "+{{count}} más",
       "notSent": "No enviado",
       "declinedReason": "Rechazado: {{reason}}",
