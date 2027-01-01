@@ -53,7 +53,7 @@ function asPartner<R>(t: Tenant, fn: (auth: AuthContext) => Promise<R>, orgIds: 
     ...buildOrgAccessClosures(orgIds),
   } as unknown as AuthContext;
   return withDbAccessContext({
-    scope: 'partner', orgId: null, currentUserId: t.userId, currentPartnerId: t.partnerId,
+    scope: 'partner', orgId: null, userId: t.userId, currentPartnerId: t.partnerId,
     accessibleOrgIds: orgIds, accessiblePartnerIds: [t.partnerId],
   }, () => fn(auth));
 }

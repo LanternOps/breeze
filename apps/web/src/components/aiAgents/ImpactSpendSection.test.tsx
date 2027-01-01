@@ -43,6 +43,12 @@ describe('ImpactSpendSection', () => {
     expect(fetchMock.mock.calls[0]![0]).toBe('/api/ai/agents/impact/spend?window=90');
   });
 
+  it('never shows a real cost as 0% of the spend', async () => {
+    answer({ data: dto({ rows: [dto().rows[0]!, { ...dto().rows[1]!, costCents: 90 }] }) });
+    render(<Harness />);
+    expect(within(await screen.findByTestId('ai-impact-spend-table')).getAllByRole('row')[2]).toHaveTextContent('0.3%');
+  });
+
   it('says what the Wisp assessments led to, what recorded nothing, and where to pause them', async () => {
     answer({ data: dto() });
     render(<Harness />);

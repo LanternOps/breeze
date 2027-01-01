@@ -94,7 +94,7 @@ function SpendTable({ rows, t }: { rows: AiAgentSpendRow[]; t: T }): JSX.Element
     { id: 'cost', label: t('aiAgentsPage.impact.spend.columns.cost'), align: 'right', cell: (row) => money(row.costCents) },
     {
       id: 'share', label: t('aiAgentsPage.impact.spend.columns.share'), align: 'right',
-      cell: (row) => formatPercent(total === 0 ? 0 : row.costCents / total, { maximumFractionDigits: 0 }),
+      cell: (row) => formatPercent(total === 0 ? 0 : row.costCents / total, { maximumFractionDigits: 1 }),
     },
   ];
   const getRowId = (row: AiAgentSpendRow) => row.work;
