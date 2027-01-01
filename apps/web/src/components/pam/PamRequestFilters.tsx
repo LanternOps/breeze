@@ -49,6 +49,7 @@ export default function PamRequestFilters({ filters, onChange, organizations, co
     <div className="space-y-3">
       <div className="flex flex-wrap items-center gap-3">
         <SearchBox
+          framed
           value={filters.search}
           onChange={(search) => onChange({ search })}
           scope={t('pamPamRequestsTab.filters.search')}

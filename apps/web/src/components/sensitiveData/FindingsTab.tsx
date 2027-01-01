@@ -179,16 +179,16 @@ export default function FindingsTab() {
             ticked.current = api.selection.mode === 'ids' ? api.selection.rowIds : [];
             return (
               <div className="flex w-full flex-wrap items-center gap-2 sm:w-auto">
-                <div className="flex h-10 w-full items-center rounded-md border bg-background px-3 focus-within:ring-2 focus-within:ring-ring sm:w-96">
-                  <SearchBox
-                    value={api.search}
-                    onChange={api.setSearch}
-                    wait={false}
-                    maxLength={SEARCH_MAX}
-                    scope={t('sensitiveDataFindingsTab.filters.searchAll')}
-                    testId="sensitive-findings-search"
-                  />
-                </div>
+                <SearchBox
+                  value={api.search}
+                  onChange={api.setSearch}
+                  wait={false}
+                  maxLength={SEARCH_MAX}
+                  scope={t('sensitiveDataFindingsTab.filters.searchAll')}
+                  testId="sensitive-findings-search"
+                  framed
+                  className="sm:w-96"
+                />
                 <FilterSelect label={t('sensitiveDataFindingsTab.table.type')} value={dataType} onChange={(e) => setParams({ type: e.target.value || null })} className="max-sm:w-full">
                   <option value="">{t('sensitiveDataFindingsTab.filters.allTypes')}</option>
                   {DETECTION_CLASSES.map((c) => <option key={c.value} value={c.value}>{dataTypeLabel(c.value)}</option>)}

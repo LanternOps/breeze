@@ -544,9 +544,7 @@ export default function CustomFieldsPage() {
           actions={actions}
           toolbar={(api) => (
             <div className="flex w-full flex-col gap-2 sm:w-auto sm:flex-row sm:items-center">
-              <div className="flex h-10 w-full items-center rounded-md border bg-background px-3 focus-within:ring-2 focus-within:ring-ring sm:w-96">
-                <SearchBox value={api.search} onChange={api.setSearch} scope={t('customFieldsPage.searchPlaceholder')} testId="custom-field-search" />
-              </div>
+              <SearchBox framed className="sm:w-96" value={api.search} onChange={api.setSearch} scope={t('customFieldsPage.searchPlaceholder')} testId="custom-field-search" />
               <FilterSelect
                 label={t('customFieldsPage.typeFilterLabel')}
                 value={isFieldType(api.cls) ? api.cls : ''}

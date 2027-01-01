@@ -492,14 +492,14 @@ export default function DeviceSoftwareInventory({ deviceId, timezone, osType, of
       {/* Filters */}
       <div className="mt-4 flex flex-wrap items-center gap-3">
         {/* Search */}
-        <div className="flex min-w-[200px] flex-1 items-center rounded-md border bg-background px-3 py-2 focus-within:ring-2 focus-within:ring-primary/20">
-          <SearchBox
-            value={filters.swSearch}
-            onChange={(next) => narrow({ swSearch: next })}
-            scope={t('deviceSoftwareInventory.searchPlaceholder')}
-            testId="software-search"
-          />
-        </div>
+        <SearchBox
+          value={filters.swSearch}
+          onChange={(next) => narrow({ swSearch: next })}
+          scope={t('deviceSoftwareInventory.searchPlaceholder')}
+          testId="software-search"
+          framed
+          className="min-w-[200px] flex-1 sm:h-[38px]"
+        />
 
         {/* Type filter (Apple vs Third Party) — only on macOS */}
         {isMac && (
