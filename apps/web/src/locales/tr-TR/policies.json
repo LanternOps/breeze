@@ -851,7 +851,10 @@
         "brandingErrorTooLong": "En fazla {{max}} karakter kullanın.",
         "brandingErrorControl": "Kontrol veya görünmez biçimlendirme karakterlerini kaldırın.",
         "brandingErrorColor": "#RRGGBB biçiminde bir renk kullanın, örneğin #1A3C8F.",
-        "brandingErrorContrast": "Bu renk Assist arka planında zor okunuyor. Daha koyu veya daha açık bir renk seçin."
+        "brandingErrorContrast": "Bu renk Assist arka planında zor okunuyor. Daha koyu veya daha açık bir renk seçin.",
+        "deployOffWins": "Üst veya daha geniş bir politika dağıtsa bile Breeze Assist, bu politikanın karar verdiği cihazlarda kapalıdır. Breeze’in kurduğu Assist kaldırılır.",
+        "messagingWithoutAssist": "Breeze Assist olmadan “Sohbeti başlat” çalışmaz ve bir mesaj en fazla sistem bildirimi olarak görünür.",
+        "brandingOnlyInherits": "Yalnızca marka alanları tek tek devralınır. Dağıtım dahil bu sekmedeki diğer tüm ayarlar, cihaz için karar veren tek politikadan gelir."
       },
       "hardwareMonitoringTab": {
         "intro": "Kurulu RAID araçlarını ve disk durumu kaynaklarını sorgular. Toplama varsayılan olarak açıktır. Uyarı almak için donanım izleyicilerini ayrıca ekleyin.",

@@ -851,7 +851,10 @@
         "brandingErrorTooLong": "Usa al massimo {{max}} caratteri.",
         "brandingErrorControl": "Rimuovi i caratteri di controllo o di formattazione invisibili.",
         "brandingErrorColor": "Usa un colore nel formato #RRGGBB, ad esempio #1A3C8F.",
-        "brandingErrorContrast": "Questo colore è difficile da leggere sullo sfondo di Assist. Scegli un colore più scuro o più chiaro."
+        "brandingErrorContrast": "Questo colore è difficile da leggere sullo sfondo di Assist. Scegli un colore più scuro o più chiaro.",
+        "deployOffWins": "Breeze Assist è disattivato sui dispositivi per cui decide questo criterio, anche se un criterio padre o più ampio lo distribuisce. L’Assist installato da Breeze viene rimosso.",
+        "messagingWithoutAssist": "Senza Breeze Assist, «Avvia chat» non funziona e un messaggio appare al massimo come notifica di sistema.",
+        "brandingOnlyInherits": "Solo il branding si eredita campo per campo. Tutte le altre impostazioni di questa scheda, distribuzione compresa, vengono dall’unico criterio che decide per il dispositivo."
       },
       "hardwareMonitoringTab": {
         "intro": "Interroga gli strumenti RAID installati e le fonti sullo stato dei dischi. La raccolta è attivata per impostazione predefinita. Aggiungere separatamente i monitor hardware per ricevere avvisi.",
