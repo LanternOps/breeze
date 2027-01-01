@@ -262,14 +262,15 @@ describe('an old link to the findings', () => {
     expect(moves.replace).toHaveBeenCalledTimes(1);
   });
 
-  it('followed while there are no incidents: the paging of this page leaves the new address alone', async () => {
+  it('followed while there are no incidents: this page writes no address while the next one loads', async () => {
     fetchWithAuth.mockResolvedValue(feed([]));
+    moves.replace.mockImplementation(() => {});
     render(<IncidentsPage />);
     await screen.findByTestId('incidents-none');
     act(() => { window.location.hash = OLD; });
     await waitFor(() => expect(moves.replace).toHaveBeenCalled());
     await settled();
-    expect(window.location.pathname + window.location.hash).toBe(threatsHrefFromOld(PATH, OLD));
+    expect(window.location.pathname + window.location.hash).toBe(PATH + OLD);
   });
 
   it.each(['#kind=tracked', '#kind=tracked&page=2', '#page=2'])('%s stays on the page', async (hash) => {

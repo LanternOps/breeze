@@ -97,18 +97,20 @@ Choose **Report** to read the summary, what was learned, the number of actions a
 
 ## Unified Incident Feed
 
-The Incidents view shows a single feed that mixes two kinds of rows:
+**Security → Security Response** lists the tracked incidents: the ones somebody has taken on. Threats that nobody has taken on are on the **Threats** page (`/security/threats`); with permission to view devices, **Open threats** at the top of Security Response opens it. Old links to the findings on Security Response open them there.
+
+The API has both in one feed, `GET /incidents/feed`, which mixes two kinds of rows:
 
 - **Tracked incidents** — full incident records created and managed inside Breeze, following the lifecycle described above.
 - **EDR findings** — raw detections surfaced read-only from a connected EDR provider (Huntress or SentinelOne). These aren't Breeze incidents yet — they're detections your EDR reported that haven't been brought into Breeze's incident workflow.
 
-Both row types are sorted together by severity and detection time. Each EDR finding shows which provider it came from and **links out to the originating console** — clicking a Huntress finding opens that detection in Huntress; clicking a SentinelOne finding opens it in the SentinelOne console.
+Both row types are sorted together by severity and detection time. Each EDR finding says which provider it came from and, where the provider gives one, has a link to the finding in the provider's console.
 
 ### Promoting a finding to a tracked incident
 
-Findings are read-only until you decide one is worth tracking. Finding rows in the feed are read-only and show a **Promote from the EDR view** link to the EDR page (or a **View in …** link to the source). The EDR page is at `/security/edr` and may not appear in the **Security** area of the menu on every deployment, so use that link. Promote a finding from the EDR page to create a real tracked incident from it — the new incident references the originating finding (via `sourceType` / `sourceRef`, see [Creating an Incident](#creating-an-incident)) so Breeze knows it's already been handled.
+Findings are read-only until you decide one is worth tracking. Use **Create incident** on the Threats page to create a real tracked incident from a finding — the new incident references the originating finding (via `sourceType` / `sourceRef`, see [Creating an Incident](#creating-an-incident)) so Breeze knows it's already been handled.
 
-Promoting the same finding a second time is blocked — Breeze returns a conflict ("This finding has already been promoted to an incident") instead of creating a duplicate. On the EDR page, a finding that already became an incident shows **Open incident** in place of the button.
+Promoting the same finding a second time is blocked — Breeze returns a conflict ("This finding has already been promoted to an incident") instead of creating a duplicate. On the Threats page, a finding that already became an incident links to it.
 
 ### Who sees what
 
@@ -368,7 +370,7 @@ Only incidents in `contained` or `recovering` status can be closed. Use **Mark a
 `execute_containment` is Tier 3 and requires human approval. Check **Action approvals** for pending requests.
 
 **Promoting a finding fails with "already promoted".**
-This is expected, not a bug — the finding has already been promoted to a tracked incident (by you or a teammate). Look for the existing tracked incident in the feed instead of promoting again.
+This is expected, not a bug — the finding has already been promoted to a tracked incident (by you or a teammate). Look for the existing tracked incident on Security Response instead of promoting again.
 
-**Some users don't see Huntress/SentinelOne findings in the feed.**
+**Some users don't see Huntress/SentinelOne findings in the API feed.**
 Seeing tracked incidents only requires permission to view alerts. Seeing raw EDR findings additionally requires permission to view devices, and findings are scoped to the sites a user has access to. If a technician is missing device permission or site access, they'll see fewer rows than an admin looking at the same feed — this is expected.
