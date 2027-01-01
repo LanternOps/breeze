@@ -6,6 +6,7 @@ import {
   titleKeyIdentity,
   type BulkItemsResult,
   type SoftwareApproveFacts,
+  type SoftwareListConfirm,
   type SoftwareTitleApproval,
   type SoftwareTitleApprovalCounts,
   type SoftwareTitleApproveSkipCode,
@@ -24,9 +25,10 @@ import { knownTitleRemovalSummary } from '../removal/TitleRemovalStatus';
 import { bulkResultMessage } from '../../shared/list/bulkResultToast';
 import type { ActionTargets, ObjectAction } from '../../shared/list/types';
 import type { SettledRows } from '../../shared/list/useListSelection';
-import { SOFTWARE_POLICY_WOULD_NOT_APPLY, wouldNotApplyMessage } from '../softwarePolicyCompetitors';
 import { DEFAULT_ALLOWLIST, DEFAULT_BLOCKLIST, softwarePolicyDisplayName } from '../softwarePolicyName';
 import { movedOrganizationLine, noteDefaultListWrite, showApproveAnswer, type DefaultListWriteNotes, type WrittenIn } from './defaultListNotes';
+import { useListQuestion } from './ListTakeoverDialog';
+import { confirmField, isListQuestion, listRefusalMessage } from './listQuestions';
 import type { SoftwareTitleActionContext } from './registry';
 import { resolveSoftwareTitleTargets, type SoftwareTitleResolution } from './targets';
 import { useSiteLimited } from './useSiteLimited';
@@ -42,7 +44,12 @@ interface ListWriteResult extends DefaultListWriteNotes, SoftwareApproveFacts {
 }
 
 /** `POST /software-inventory/bulk`: the per-title outcomes plus the row action's notes. */
-type BulkWriteCode = SoftwareTitleBulkCode | SoftwareTitleApproveSkipCode;
+type BulkWriteCode =
+  | SoftwareTitleBulkCode
+  | SoftwareTitleApproveSkipCode
+  // Deny: the title was skipped, and the others were written.
+  | 'SOFTWARE_TITLE_REQUIRED'
+  | 'SOFTWARE_MANAGED_BY_POLICY';
 type BulkWriteResult = BulkItemsResult<SoftwareTitleKey, BulkWriteCode> &
   ListWriteResult & {
     /** Approve: the titles now allowed, and the ones only taken off the Default Blocklist (#14797). */
@@ -64,27 +71,18 @@ function noteListWrite(action: ListWrite, result: ListWriteResult | undefined): 
   if (action === 'deny') noteDefaultListWrite(DEFAULT_BLOCKLIST, result);
 }
 
-/** An Approve that only a switched-off list could take; undefined when the answer does not name it. */
-function listOffMessage(body: unknown, t: Translate): string | undefined {
-  const lists = (body as { lists?: unknown } | null | undefined)?.lists;
-  if (!Array.isArray(lists) || lists.length === 0) return undefined;
-  return t('software.softwareInventory.approved.listOff', { lists: lists.map((name) => `"${softwarePolicyDisplayName(String(name))}"`).join(', ') });
-}
-
 /** The refusals with words of their own here; any other shows the text of its code. */
 const friendlyFor = (action: ListWrite, orgId: string, t: Translate) => (code: string, _message: string, body?: unknown) => {
-  if (code === SOFTWARE_POLICY_WOULD_NOT_APPLY) return wouldNotApplyMessage(body);
-  if (action !== 'approve') return undefined;
-  let text: string | undefined;
   // An Approve that no list can hold: only an organization without a Default Allowlist gets this code.
-  if (code === ERROR_CODES.SOFTWARE_ANSWER_NOT_STORABLE) {
+  if (action === 'approve' && code === ERROR_CODES.SOFTWARE_ANSWER_NOT_STORABLE) {
     // It says to create a list with this name, and the server finds the list by the stored one.
-    text = t('software.softwareInventory.noDefaultAllowlist', { policy: DEFAULT_ALLOWLIST });
-  } else if (code === ('SOFTWARE_DEFAULT_LIST_OFF' satisfies SoftwareTitleApproveSkipCode)) {
-    text = listOffMessage(body, t);
+    return [t('software.softwareInventory.noDefaultAllowlist', { policy: DEFAULT_ALLOWLIST }), ...movedOrganizationLine(orgId)].join(' ');
   }
-  return text && [text, ...movedOrganizationLine(orgId)].join(' ');
+  return listRefusalMessage(code, body, orgId);
 };
+
+/** Only a Deny is asked about; its question is shown in a dialog and not as a failure. */
+const askable = (action: ListWrite) => (action === 'deny' ? { suppressErrorToast: isListQuestion } : {});
 
 /** #14794: the toast detail for the automatic uninstalls a Clear or an Approve cancelled, or null when it cancelled none. */
 function cancelledDetail(result: ListWriteResult | undefined, t: Translate): string | null {
@@ -115,18 +113,19 @@ function describeSaved(action: ListWrite, t: Translate, describe: () => void): v
  * naming the winner. An Approve without an active Default Allowlist still takes
  * a denied title off the Default Blocklist, and the toast says why that is all.
  */
-async function writeDefaultList(action: ListWrite, title: SoftwareTitleKey, where: WrittenIn, t: Translate) {
+async function writeDefaultList(action: ListWrite, title: SoftwareTitleKey, where: WrittenIn, t: Translate, confirm?: SoftwareListConfirm) {
   const { orgId } = where;
   const result = await runAction<ListWriteResult & { approval?: SoftwareTitleApproval; stillCoveredBy?: SoftwareTitleCoveringRule[] }>({
     request: () =>
       fetchWithAuth(`/software-inventory/${action}`, {
         method: 'POST',
         orgIdOverride: orgId,
-        body: JSON.stringify({ softwareName: title.name, vendor: title.vendor || undefined }),
+        body: JSON.stringify({ softwareName: title.name, vendor: title.vendor || undefined, ...confirmField(confirm) }),
       }),
     errorFallback: failedText(action, t),
     // The success is toasted below: its words depend on the answer.
     friendly: friendlyFor(action, orgId, t),
+    ...askable(action),
   });
   const stillDenied = (result?.stillCoveredBy ?? []).length > 0;
   const required = action === 'approve' && result?.approval !== 'taken_off_blocklist' && !stillDenied && (result?.alreadyRequired ?? 0) > 0;
@@ -178,6 +177,8 @@ function showBulkWriteResult(action: ListWrite, titles: SoftwareTitleKey[], resu
     ALLOWLIST_WOULD_NOT_APPLY: t('software.softwareInventory.bulk.codeAllowlistWouldNotApply'),
     SOFTWARE_ANSWER_NOT_STORABLE: t('software.softwareInventory.approved.codeNoList', { policy: DEFAULT_ALLOWLIST }),
     SOFTWARE_DEFAULT_LIST_OFF: t('software.softwareInventory.approved.codeListOff'),
+    SOFTWARE_TITLE_REQUIRED: t('software.softwareInventory.listQuestion.codeRequired'),
+    SOFTWARE_MANAGED_BY_POLICY: t('software.softwareInventory.listQuestion.codeManaged'),
   };
   const { type, message, details: counts } = bulkResultMessage(result, labels);
   const details = action === 'approve' ? [] : counts;
@@ -224,18 +225,19 @@ function showBulkWriteResult(action: ListWrite, titles: SoftwareTitleKey[], resu
 }
 
 /** Many titles in one request, written in `orgId` whatever the switcher shows by then. */
-async function writeDefaultListBulk(action: ListWrite, titles: SoftwareTitleKey[], where: WrittenIn, t: Translate) {
+async function writeDefaultListBulk(action: ListWrite, titles: SoftwareTitleKey[], where: WrittenIn, t: Translate, confirm?: SoftwareListConfirm) {
   const { orgId } = where;
   const result = await runAction<BulkWriteResult>({
     request: () =>
       fetchWithAuth('/software-inventory/bulk', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ action, titles }),
+        body: JSON.stringify({ action, titles, ...confirmField(confirm) }),
         orgIdOverride: orgId,
       }),
     errorFallback: failedText(action, t),
     friendly: friendlyFor(action, orgId, t),
+    ...askable(action),
   });
   describeSaved(action, t, () => {
     showBulkWriteResult(action, titles, result, where, t);
@@ -335,6 +337,7 @@ export function usePolicyListTitleActions(ctx: SoftwareTitleActionContext): {
     (done: SettledRows<SoftwareTitleQuery>) => (takeAway ? takeAway(done) : refresh()),
     [takeAway, refresh],
   );
+  const writtenTitles = useCallback((done: SoftwareTitleKey[]) => written({ rowIds: done.map(titleRowId) }), [written]);
   // Each of these writes asks for it (`/software-inventory/approve|deny|clear|bulk`).
   const mayWrite = usePermissions().can('devices', 'write');
   const siteLimited = useSiteLimited(orgId, siteId);
@@ -343,11 +346,13 @@ export function usePolicyListTitleActions(ctx: SoftwareTitleActionContext): {
   const [pendingTitles, setPendingTitles] = useState<PendingTitles | null>(null);
   const [submitting, setSubmitting] = useState(false);
   const resolveSeq = useRef(0);
+  const { start: startDeny, drop: dropQuestion, element: questionDialog } = useListQuestion(`${orgId}|${siteId}`);
   // Another filter, search or site: what was chosen before it is dropped, asked or not.
   useTitlesChange(siteId, () => {
     resolveSeq.current += 1;
     setPending(null);
     setPendingTitles(null);
+    dropQuestion();
   });
 
   /** One title by the row route, several in one bulk request: the ones that now are as asked, or null when nothing was written. */
@@ -366,6 +371,41 @@ export function usePolicyListTitleActions(ctx: SoftwareTitleActionContext): {
       return titles;
     },
     [t, siteId],
+  );
+
+  const deniesSent = useRef(new Set<string>());
+  /**
+   * A Deny, which the server may ask about first. What it sends is fixed here:
+   * one title by the row route, or `bulk`. `onSaved` gets the titles that now are denied.
+   */
+  const deny = useCallback(
+    async (titles: SoftwareTitleKey[], where: WrittenIn, bulk: boolean, onSaved: (done: SoftwareTitleKey[]) => void, onAnswer?: () => void) => {
+      // A second press on the same titles before the first answer: that answer speaks for both.
+      const sent = JSON.stringify([where.orgId, titles]);
+      if (deniesSent.current.has(sent)) {
+        onAnswer?.();
+        return;
+      }
+      deniesSent.current.add(sent);
+      let done = titles;
+      await startDeny({
+        action: 'deny',
+        askable: true,
+        titles,
+        orgId: where.orgId,
+        confirmLabel: t('software.softwareInventory.deny'),
+        send: async (confirm) => {
+          if (bulk) done = await writeDefaultListBulk('deny', titles, where, t, confirm);
+          else await writeDefaultList('deny', titles[0]!, where, t, confirm);
+        },
+        onSaved: () => onSaved(done),
+        onFailed: (err) => toastUnlessToasted(err, failedText('deny', t)),
+      }, () => {
+        deniesSent.current.delete(sent);
+        onAnswer?.();
+      });
+    },
+    [t, startDeny],
   );
 
   const resolveMatching = useCallback(
@@ -402,16 +442,21 @@ export function usePolicyListTitleActions(ctx: SoftwareTitleActionContext): {
       // uninstalls, so on a title that keeps removing (as its status line read
       // it) it asks first, once for the batch. Any other Clear runs at once.
       // Approve and Deny of several titles say first what they do, as for "all
-      // matching"; so does one title without a publisher, which takes every title of that name.
+      // matching"; so does Approve of one title without a publisher, which takes
+      // every title of that name. Before such a Deny the server asks, and names them.
       const asks = action === 'clear'
         ? titles.some((title) => clearEnds(orgId, siteId, title))
-        : orgId !== null && (titles.length > 1 || titles.some((title) => !title.vendor));
+        : orgId !== null && (titles.length > 1 || (action === 'approve' && titles.some((title) => !title.vendor)));
       if (asks) {
         setPendingTitles({ action, label, titles, orgId });
         return;
       }
+      if (action === 'deny' && orgId && titles.length > 0) {
+        await deny(titles, { orgId, siteId }, false, writtenTitles);
+        return;
+      }
       const done = await writeTitles(action, titles, orgId);
-      if (done) written({ rowIds: done.map(titleRowId) });
+      if (done) writtenTitles(done);
     };
     const approveLabel = t('software.softwareInventory.approve');
     const denyLabel = t('software.softwareInventory.deny');
@@ -448,7 +493,7 @@ export function usePolicyListTitleActions(ctx: SoftwareTitleActionContext): {
         run: run('clear', clearLabel),
       },
     ];
-  }, [t, canWrite, scope, orgId, siteId, written, resolveMatching, writeTitles]);
+  }, [t, canWrite, scope, orgId, siteId, writtenTitles, resolveMatching, writeTitles, deny]);
 
   const askedOrgId = pending?.orgId ?? pendingTitles?.orgId ?? null;
   const pendingOrgName = useOrgStore((s) =>
@@ -458,6 +503,13 @@ export function usePolicyListTitleActions(ctx: SoftwareTitleActionContext): {
   const close = () => {
     resolveSeq.current += 1;
     setPending(null);
+    // Closed while its request runs: a question does not come back over the page.
+    if (submitting) dropQuestion();
+  };
+
+  const closeTicked = () => {
+    setPendingTitles(null);
+    if (submitting) dropQuestion();
   };
 
   /** Closes the question that was answered, never one that was asked after it. */
@@ -468,6 +520,16 @@ export function usePolicyListTitleActions(ctx: SoftwareTitleActionContext): {
     const { action, orgId: target, siteId: site, query, resolution } = pending;
     if (resolution.overCap || resolution.eligibleIds.length === 0) return;
     setSubmitting(true);
+    const writtenMatching = (done: SoftwareTitleKey[]) =>
+      written({ rowIds: done.map(titleRowId), matching: { query, whole: done.length === resolution.eligibleIds.length } });
+    if (action === 'deny') {
+      // A question takes the place of this confirm.
+      await deny(resolution.eligibleIds, { orgId: target, siteId: site }, true, writtenMatching, () => {
+        setSubmitting(false);
+        setPending((open) => (open === pending ? null : open));
+      });
+      return;
+    }
     let done: SoftwareTitleKey[];
     try {
       done = await writeDefaultListBulk(action, resolution.eligibleIds, { orgId: target, siteId: site }, t);
@@ -479,16 +541,25 @@ export function usePolicyListTitleActions(ctx: SoftwareTitleActionContext): {
     }
     setSubmitting(false);
     setPending((open) => (open === pending ? null : open));
-    written({ rowIds: done.map(titleRowId), matching: { query, whole: done.length === resolution.eligibleIds.length } });
+    writtenMatching(done);
   };
 
   const confirmTitles = async () => {
     if (!pendingTitles) return;
+    const { action, titles, orgId: target } = pendingTitles;
     setSubmitting(true);
-    const done = await writeTitles(pendingTitles.action, pendingTitles.titles, pendingTitles.orgId);
+    if (action === 'deny' && target) {
+      // A question takes the place of this confirm.
+      await deny(titles, { orgId: target, siteId }, titles.length > 1, writtenTitles, () => {
+        setSubmitting(false);
+        closeTitles(pendingTitles);
+      });
+      return;
+    }
+    const done = await writeTitles(action, titles, target);
     setSubmitting(false);
     closeTitles(pendingTitles);
-    if (done) written({ rowIds: done.map(titleRowId) });
+    if (done) writtenTitles(done);
   };
 
   let element: ReactNode = null;
@@ -522,16 +593,14 @@ export function usePolicyListTitleActions(ctx: SoftwareTitleActionContext): {
     element = (
       <ConfirmDialog
         open
-        onClose={() => setPendingTitles(null)}
+        onClose={closeTicked}
         onConfirm={() => void confirmTitles()}
         title={
           action === 'approve'
             ? one
               ? t('software.softwareInventory.bulk.confirmApproveOneTitle', one)
               : t('software.softwareInventory.bulk.confirmApproveTickedTitle', { formatted })
-            : one
-              ? t('software.softwareInventory.bulk.confirmDenyOneTitle', one)
-              : t('software.softwareInventory.bulk.confirmDenyTickedTitle', { formatted })
+            : t('software.softwareInventory.bulk.confirmDenyTickedTitle', { formatted })
         }
         variant="warning"
         confirmLabel={pendingTitles.label}
@@ -616,5 +685,5 @@ export function usePolicyListTitleActions(ctx: SoftwareTitleActionContext): {
     );
   }
 
-  return { actions, element };
+  return { actions, element: <>{element}{questionDialog}</> };
 }
