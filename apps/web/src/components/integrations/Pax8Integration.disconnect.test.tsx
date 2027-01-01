@@ -1,4 +1,4 @@
-import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 const fetchWithAuth = vi.fn();
@@ -239,9 +239,11 @@ describe("disconnecting Pax8 on its page", () => {
 
       fireEvent.click(screen.getByTestId("pax8-disconnect"));
       confirm();
-      await screen.findByTestId("pax8-disconnected-notice");
-      late!(json({ data: connection }));
-      await vi.advanceTimersByTimeAsync(50);
+      await screen.findByText("3 linked subscriptions");
+      await act(async () => {
+        late!(json({ data: connection }));
+        await vi.advanceTimersByTimeAsync(50);
+      });
 
       expect(screen.queryByTestId("pax8-status-connected")).toBeNull();
       expect(screen.getByTestId("pax8-disconnected-notice")).toBeTruthy();
