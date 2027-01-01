@@ -387,11 +387,11 @@
     "keepForever": "Conserva per sempre",
     "retentionScope": "Si applica alle conversazioni IA client (AI for Office). Vuoto le conserva per sempre. Le conversazioni IA dei tecnici hanno un proprio periodo.",
     "retentionTechnicianLink": "Impostazioni di conservazione IA dei tecnici",
-    "brandingDescription": "Mostrato nel piè di pagina del componente aggiuntivo: \"Gestito dal tuo fornitore IT\" — punto di personalizzazione white-label (specifica §11).",
+    "brandingDescription": "Mostrato nel piè di pagina del componente aggiuntivo: \"Gestito dal tuo fornitore IT\" — punto di personalizzazione white-label.",
     "displayName": "Nome visualizzato",
     "mspNamePlaceholder": "Nome del tuo MSP",
     "logoUrl": "Logo URL",
-    "dlpDescription": "Ogni payload che lascia Breeze verso il modello viene analizzato (specifica §6). I valori oscurati vengono memorizzati già oscurati — il registro di controllo non conserva mai la forma sensibile.",
+    "dlpDescription": "Ogni payload che lascia Breeze verso il modello viene analizzato. I valori oscurati vengono memorizzati già oscurati — il registro di controllo non conserva mai la forma sensibile.",
     "builtins": {
       "creditCard": "Numeri di carta di credito (validati con Luhn)",
       "ssn": "SSN / ID nazionali",

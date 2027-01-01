@@ -21,8 +21,7 @@ import { UserPlus } from 'lucide-react';
 import '@/lib/i18n';
 import { useAiOperatorTasksGate } from '../../stores/featuresStore';
 import { useOperatorWorkflows } from '@/lib/api/aiOperatorWorkflows';
-import { Dialog } from '../shared/Dialog';
-import StartRecipeForm, { type StartRecipeLaunch } from './StartRecipeForm';
+import { StartRecipeDialog, type StartRecipeLaunch } from './StartRecipeForm';
 import { ONBOARDING_RECIPE_KEY } from './onboardingForm';
 
 export type OnboardPersonLauncherProps =
@@ -63,11 +62,7 @@ export default function OnboardPersonLauncher(props: OnboardPersonLauncherProps)
         <UserPlus className="h-3.5 w-3.5" aria-hidden="true" />
         {t('recipeLibrary.start.onboard')}
       </button>
-      <Dialog open={open} onClose={() => setOpen(false)} title={t('startRecipe.onboarding.title')} maxWidth="3xl" alignTop className="p-0">
-        {open && (
-          <StartRecipeForm workflow={workflow} orgId={orgId} launch={launch} onClose={() => setOpen(false)} />
-        )}
-      </Dialog>
+      <StartRecipeDialog open={open} title={t('startRecipe.onboarding.title')} workflow={workflow} orgId={orgId} launch={launch} onClose={() => setOpen(false)} />
     </>
   );
 }

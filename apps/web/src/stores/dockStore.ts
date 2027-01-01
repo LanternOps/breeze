@@ -3,7 +3,13 @@ import { create } from 'zustand';
 export type DockTool = 'ai' | 'help' | 'ticketReply';
 type DockHandlers = { close: () => void };
 
-export const useDockStore = create<{ active: DockTool | null }>(() => ({ active: null }));
+/**
+ * `active`: the tool that claimed the dock last. `shown`: the tool that is on
+ * screen, null while the dock is closed. They differ, because a tool can hold
+ * the claim and not be shown (Ticket reply beside an open ticket). `DockShell`
+ * alone writes `shown`; a page that makes room for the dock reads it.
+ */
+export const useDockStore = create<{ active: DockTool | null; shown: DockTool | null }>(() => ({ active: null, shown: null }));
 const tools = new Map<DockTool, DockHandlers>();
 
 export function registerDockTool(tool: DockTool, handlers: DockHandlers): () => void {

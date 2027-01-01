@@ -4,7 +4,8 @@ import type { AiOperatorWorkflowDto } from '@breeze/shared';
 
 vi.mock('../../stores/auth', () => ({
   fetchWithAuth: vi.fn(),
-  useAuthStore: (sel: (s: { user: null }) => unknown) => sel({ user: null }),
+  useAuthStore: (sel: (s: { user: { id: string; permissions: unknown } }) => unknown) =>
+    sel({ user: { id: 'u1', permissions: [{ resource: '*', action: '*' }] } }),
 }));
 
 import { fetchWithAuth } from '../../stores/auth';

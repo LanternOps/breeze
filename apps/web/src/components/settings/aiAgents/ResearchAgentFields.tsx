@@ -1,7 +1,7 @@
 import { useTranslation } from 'react-i18next';
 import { RESEARCH_EDITABLE_LIMIT_KEYS } from '@breeze/shared';
 import type { Draft } from './agentDraft';
-import { numberField } from './agentFields';
+import { DollarField, numberField } from './agentFields';
 
 type ResearchLimitKey = (typeof RESEARCH_EDITABLE_LIMIT_KEYS)[number];
 
@@ -16,6 +16,13 @@ const BOUNDS: Record<ResearchLimitKey, readonly [min: number, max: number]> = {
   maxBudgetCentsPerDay: [1, 100000],
 };
 
+/** Stored in cents, typed in dollars. */
+const BUDGETS: ReadonlySet<ResearchLimitKey> = new Set<ResearchLimitKey>([
+  'researchQuickBudgetCentsPerRun',
+  'researchDeepBudgetCentsPerRun',
+  'maxBudgetCentsPerDay',
+]);
+
 export interface ResearchAgentFieldsProps {
   draft: Draft;
   patch: (values: Partial<Draft>) => void;
@@ -29,6 +36,15 @@ export interface ResearchAgentFieldsProps {
  */
 export default function ResearchAgentFields({ draft, patch }: ResearchAgentFieldsProps) {
   const { t } = useTranslation('settings');
+  const cap = (key: ResearchLimitKey) => {
+    const testId = `ai-agent-research-cap-${key}`;
+    const label = t(/* i18n-dynamic */ `aiAgentsPage.research.caps.${key}.label`);
+    const [min, max] = BOUNDS[key];
+    const change = (value: number) => patch({ limits: { ...draft.limits, [key]: value } });
+    return BUDGETS.has(key)
+      ? <DollarField testId={testId} label={label} cents={draft.limits[key]} min={min} max={max} onChange={change} />
+      : numberField(testId, label, draft.limits[key], min, max, change);
+  };
   return (
     <fieldset className="space-y-2 rounded-md border p-3 md:col-span-2" data-testid="ai-agent-research-caps">
       <legend className="px-1 text-xs font-medium uppercase text-muted-foreground">
@@ -38,14 +54,7 @@ export default function ResearchAgentFields({ draft, patch }: ResearchAgentField
       <div className="grid gap-3 md:grid-cols-2">
         {RESEARCH_EDITABLE_LIMIT_KEYS.map((key) => (
           <div key={key} className="space-y-1">
-            {numberField(
-              `ai-agent-research-cap-${key}`,
-              t(/* i18n-dynamic */ `aiAgentsPage.research.caps.${key}.label`),
-              draft.limits[key],
-              BOUNDS[key][0],
-              BOUNDS[key][1],
-              (value) => patch({ limits: { ...draft.limits, [key]: value } }),
-            )}
+            {cap(key)}
             <p className="text-xs text-muted-foreground">
               {t(/* i18n-dynamic */ `aiAgentsPage.research.caps.${key}.hint`)}
             </p>

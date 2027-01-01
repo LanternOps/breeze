@@ -318,7 +318,10 @@
       "actions": {
         "createContract": "Create contract",
         "activateContract": "Activate contract",
-        "activateHint": "Add at least one line to activate."
+        "activateHint": "Add at least one line to activate.",
+        "activateUnsaved": "This contract has an edit that is not saved. Activate the contract without it?",
+        "activateUnread": "The contract was not activated: it could not be read after the last change. Try again.",
+        "activeUnread": "This contract is active, but the page could not read it again."
       },
       "removeLineConfirm": {
         "title": "Remove line",
@@ -328,6 +331,7 @@
       }
     },
     "contractWorkspace": {
+      "unsavedConfirm": "This contract has an edit that is not saved. Leave this page and discard it?",
       "errors": {
         "missingContractId": "Missing contract id",
         "notFound": "Contract not found.",
@@ -603,6 +607,11 @@
         "version": "This started from the text of version {{number}}. Saving makes a new version from it.",
         "new": "This is a new text. Saving makes a new version from it.",
         "empty": "The editor holds an empty text. Write here and save to make a new version."
+      },
+      "reading": {
+        "source": "This is the text of version {{number}}.",
+        "empty": "This template has no written text.",
+        "showText": "Show text"
       },
       "previewExamples": "The names, dates and amounts in this preview are examples. A quote fills in its own.",
       "preview": "Preview",
@@ -1068,6 +1077,7 @@
       "addSection": {
         "captionPlaceholder": "Caption (optional)",
         "headingPlaceholder": "Heading text",
+        "imageFileLabel": "Image file",
         "imageHelp": "PNG or JPEG, up to 5 MB.",
         "imageUrlPlaceholder": "https://example.com/photo.png",
         "insertHere": "Add section",

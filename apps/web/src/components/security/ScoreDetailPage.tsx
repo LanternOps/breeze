@@ -13,6 +13,7 @@ import {
   useRead,
 } from "../shared/states";
 import { MissingValue } from "../shared/states/MissingValue";
+import { scoreBand, scoreWord } from "./scoreBand";
 import { scoreStatusLabel, securityFactorLabel } from "./securityLabels";
 import ReadFailed from "../shared/ReadFailed";
 import { ENTITY_LINK_CLASS } from "../shared/EntityLink";
@@ -28,7 +29,6 @@ type ScoreComponent = {
   /** Null when no device sent a reading of this part. */
   score: number | null;
   weight: number;
-  status: string;
   affectedDevices: number;
   /** Devices whose readings do not decide this part; none of them is affected. */
   noDataDevices?: number;
@@ -41,14 +41,6 @@ type ScoreBreakdown = {
   devicesAudited: number;
   components: ScoreComponent[];
 };
-const statusBadge: Record<string, string> = {
-  good: "bg-success/15 text-success-ink border-success/30",
-  warning: "bg-warning/15 text-warning-ink border-warning/30",
-  critical: "bg-destructive/15 text-destructive-ink border-destructive/30",
-  no_data: "bg-muted text-muted-foreground border-border",
-};
-/** The bar has the colour of the badge beside it: both show the part's state. */
-const statusBar: Record<string, string> = { good: "bg-emerald-500", warning: "bg-amber-500", critical: "bg-red-500" };
 export default function ScoreDetailPage() {
   const { t } = useTranslation("security");
   const subtitle = useScopedSubtitle(t("securityScoreDetailPage.scoreBreakdownByCategory"), t);
@@ -119,37 +111,15 @@ export default function ScoreDetailPage() {
           testId="security-score-overall"
           label={t("securityScoreDetailPage.overallScore")}
           value={`${data.overallScore}/100`}
-          variant={
-            data.overallScore >= 80
-              ? "success"
-              : data.overallScore >= 60
-                ? "warning"
-                : "danger"
-          }
+          detail={scoreWord(data.overallScore, t)}
+          variant={scoreBand(data.overallScore).variant}
         />
         <SecurityStatCard
           icon={Target}
           testId="security-score-grade"
           label={t("securityScoreDetailPage.grade")}
           value={data.grade}
-          variant={
-            [
-              t("securityScoreDetailPage.a"),
-              t("securityScoreDetailPage.a2"),
-              t("securityScoreDetailPage.a3"),
-              t("securityScoreDetailPage.b"),
-              t("securityScoreDetailPage.b2"),
-              t("securityScoreDetailPage.b3"),
-            ].includes(data.grade)
-              ? "success"
-              : [
-                    t("securityScoreDetailPage.c"),
-                    t("securityScoreDetailPage.c2"),
-                    t("securityScoreDetailPage.c3"),
-                  ].includes(data.grade)
-                ? "warning"
-                : "danger"
-          }
+          variant={scoreBand(data.overallScore).variant}
         />
         <SecurityStatCard
           icon={Users}
@@ -214,7 +184,7 @@ export default function ScoreDetailPage() {
                         <div
                           className={cn(
                             "h-2 rounded-full",
-                            statusBar[comp.status] ?? statusBar.warning,
+                            scoreBand(comp.score).mark,
                             widthPercentClass(comp.score),
                           )}
                         />
@@ -233,10 +203,10 @@ export default function ScoreDetailPage() {
                     <span
                       className={cn(
                         "inline-flex rounded-full border px-2 py-0.5 text-xs font-semibold",
-                        statusBadge[comp.status] ?? statusBadge.warning,
+                        comp.score === null ? "bg-muted text-muted-foreground border-border" : scoreBand(comp.score).chip,
                       )}
                     >
-                      {scoreStatusLabel(comp.status, t)}
+                      {comp.score === null ? scoreStatusLabel("no_data", t) : scoreWord(comp.score, t)}
                     </span>
                   </td>
                   <td className="px-4 py-3 text-right text-sm">

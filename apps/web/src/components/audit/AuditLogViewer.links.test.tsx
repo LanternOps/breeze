@@ -1,4 +1,4 @@
-import { cleanup, render, screen, waitFor } from '@testing-library/react';
+import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import '@/lib/i18n';
 import AuditLogViewer from './AuditLogViewer';
@@ -46,6 +46,34 @@ beforeEach(() => {
 });
 
 describe('AuditLogViewer — links', () => {
+  it('links the same names in the list and after a search', async () => {
+    // Both answers as the server gives them: the list has text for the details, and the type a second time.
+    const listed = { ...entry(), resourceType: 'device', details: '{}', changes: { before: {}, after: {} } };
+    vi.mocked(fetchWithAuth).mockImplementation(async (url) => new Response(JSON.stringify(String(url).startsWith('/audit-logs/search')
+      ? { data: [entry()], pagination: { total: 1 } }
+      : { entries: [listed], pagination: { total: 1 } }), { status: 200 }));
+    const links = () => tableScreen.getAllByRole('link').map((link) => [link.textContent, link.getAttribute('href')]);
+    const expected = [['Dana Reed', `/settings/users#${USER}`], ['edge-01', `/devices/${DEVICE}`]];
+
+    render(<AuditLogViewer orgId="org-record-1" />);
+    await tableScreen.findByText('Dana Reed');
+    expect(links()).toEqual(expected);
+
+    fireEvent.click(screen.getByRole('button', { name: /^Filters/ }));
+    fireEvent.click(screen.getByRole('button', { name: 'search' }));
+    await waitFor(() => expect(vi.mocked(fetchWithAuth).mock.calls.at(-1)![0]).toMatch(/^\/audit-logs\/search\?/));
+    await waitFor(() => expect(screen.getByTestId('audit-list')).toHaveAttribute('aria-busy', 'false'));
+    expect(links()).toEqual(expected);
+  });
+
+  it('a bulk entry of the list that is about several tickets stays text', async () => {
+    allowed.add('tickets:read');
+    await renderSearch({
+      ...ticketEntry('ticket.bulk_status', {}), resourceType: 'ticket', details: JSON.stringify({ ticketIds: [DEVICE, USER] }),
+    });
+    expect(screen.queryByRole('link', { name: 'the entry' })).toBeNull();
+  });
+
   it('links the actor and the resource when the entry carries their ids', async () => {
     await renderSearch(entry());
     expect(tableScreen.getByRole('link', { name: 'Dana Reed' })).toHaveAttribute('href', `/settings/users#${USER}`);

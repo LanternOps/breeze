@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type JSX } from 'react';
+import { useEffect, useRef, useState, type ComponentProps, type JSX } from 'react';
 import { useTranslation } from 'react-i18next';
 import '@/lib/i18n';
 import { usePermissions } from '@/lib/permissions';
@@ -7,14 +7,13 @@ import { ActionError, handleActionError } from '../../lib/runAction';
 import { runClientAction } from '../../lib/runClientAction';
 import { ActionMenu } from '../shared/ActionMenu';
 import { ConfirmDialog } from '../shared/ConfirmDialog';
-import { Dialog } from '../shared/Dialog';
 import { showToast } from '../shared/Toast';
 import { LoadErrorState } from '../shared/states/LoadErrorState';
 import { LoadingState } from '../shared/states/LoadingState';
 import { useRead } from '../shared/states';
 import { deleteToolSource, discoverToolSource, getToolSource, type ToolSourceDto } from './api';
 import { discoveryEnded } from './discoveryEnded';
-import { ToolSourceForm } from './ToolSourceForm';
+import { ToolSourceDialog, ToolSourceForm } from './ToolSourceForm';
 
 /**
  * Whether the viewer may change a source and its tools. The API refuses the
@@ -150,9 +149,9 @@ export function useToolSourceActions({ onSaved, onRead, onDeleted }: {
     dialogs: (
       <>
         {editing && (
-          <Dialog open onClose={() => setEditing(null)} dismissOnBackdrop={false} title={t('form.edit')}>
-            <EditToolSource sourceId={editing.id} onCancel={() => setEditing(null)} onSaved={saved} />
-          </Dialog>
+          <ToolSourceDialog onClose={() => setEditing(null)} title={t('form.edit')}>
+            {(form) => <EditToolSource {...form} sourceId={editing.id} onSaved={saved} />}
+          </ToolSourceDialog>
         )}
         <ConfirmDialog
           open={deleting !== null}
@@ -171,14 +170,12 @@ export function useToolSourceActions({ onSaved, onRead, onDeleted }: {
 }
 
 /** The edit form over the source as it is now: the list's row can be older than a colleague's change. */
-function EditToolSource({ sourceId, onCancel, onSaved }: {
+function EditToolSource({ sourceId, ...form }: {
   sourceId: string;
-  onCancel: () => void;
-  onSaved: (saved: ToolSourceDto, startsDiscovery: boolean) => void;
-}): JSX.Element {
+} & Omit<ComponentProps<typeof ToolSourceForm>, 'source'>): JSX.Element {
   const { t } = useTranslation('toolSources');
   const read = useRead(sourceId, (id) => getToolSource(fetchWithAuth, id));
-  if (read.data) return <ToolSourceForm source={read.data} onCancel={onCancel} onSaved={onSaved} />;
+  if (read.data) return <ToolSourceForm {...form} source={read.data} />;
   if (read.error) {
     return <LoadErrorState error={read.error} onRetry={read.reload} title={t('detail.loadFailed')} testId="tool-source-edit-error" />;
   }

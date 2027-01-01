@@ -27,8 +27,7 @@ const ai = vi.hoisted(() => ({
   sessionId: null as string | null, composerDraft: '', isStreaming: false, isOpen: false,
 }));
 const panelHarness = vi.hoisted(() => ({ props: null as Record<string, any> | null }));
-// #9840 W5: WorkspacePage also reads `useAiStore((s) => s.isOpen)` (the
-// panel-open padding), so the mock is callable as a selector hook too.
+// Parts of the page read the store as a selector hook, so the mock is callable too.
 vi.mock('@/stores/aiStore', () => ({
   useAiStore: Object.assign((sel: (s: typeof ai) => unknown) => sel(ai), { getState: () => ai }),
 }));

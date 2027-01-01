@@ -91,12 +91,15 @@ describe('a save that ends while the question is open', () => {
     expect(vi.mocked(navigateTo).mock.calls.map(([to]) => to)).toEqual(['/scripts/s1/executions']);
   });
 
-  it('without a question the page goes to the list, as before', async () => {
+  it('without a question the person stays, with what they saved and nothing left to ask about', async () => {
     await show();
     edit('Cleanup 2');
     await press('Save Changes');
     await act(async () => answer(json(stored)));
-    expect(vi.mocked(navigateTo).mock.calls.map(([to]) => to)).toEqual(['/scripts']);
+    expect(navigateTo).not.toHaveBeenCalled();
+    expect(document.querySelector('input[name="name"]')).toHaveValue('Cleanup 2');
+    expect(confirmLeave()).toBe(true);
+    expect(window.confirm).not.toHaveBeenCalled();
   });
 });
 

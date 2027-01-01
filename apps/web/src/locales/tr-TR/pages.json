@@ -363,6 +363,10 @@
       "label": "Ayarlarda ara",
       "placeholder": "Ayarlarda ara…"
     },
+    "tabs": {
+      "heading": "Bu sayfaların içinde",
+      "onPage": "{{page}} sayfasında"
+    },
     "noResults": "Aramanızla eşleşen ayar yok.",
     "noResultsAi": "Aramanızla eşleşen yapay zekâ ayarı yok.",
     "openAll": "Tüm ayarları aç"

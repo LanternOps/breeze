@@ -1,4 +1,4 @@
-import { fireEvent, render, screen } from '@testing-library/react';
+import { fireEvent, render, screen, within } from '@testing-library/react';
 import { describe, expect, it } from 'vitest';
 
 import { useState, type ComponentProps } from 'react';
@@ -172,5 +172,15 @@ describe('RejectionDenialLog what was not read', () => {
   it('says when the log is cut', () => {
     render(<RejectionDenialLog executions={EXECUTIONS} securityEvents={[]} loading={false} completeSince={0} />);
     expect(screen.getByTestId('ai-risk-denials-truncated')).toHaveTextContent('newest 2');
+  });
+});
+
+describe('RejectionDenialLog on a narrow screen', () => {
+  it('scrolls its table instead of cutting the last columns off', () => {
+    render(<RejectionDenialLog executions={EXECUTIONS} securityEvents={[]} loading={false} />);
+    const frame = screen.getByTestId('ai-risk-denials-table');
+    expect(frame).toHaveClass('overflow-x-auto');
+    expect(frame).not.toHaveClass('overflow-hidden');
+    expect(within(frame).getAllByRole('columnheader')).toHaveLength(5);
   });
 });

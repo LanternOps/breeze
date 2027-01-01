@@ -7,10 +7,10 @@ import type { EditableEscalationPolicy } from './deliveryActions';
 vi.mock('../../../stores/auth', () => ({ fetchWithAuth: vi.fn(), registerOrgIdProvider: vi.fn() }));
 import { fetchWithAuth } from '../../../stores/auth';
 const validStep = { delayMinutes: 5, channelIds: ['ch'], userIds: [] };
-function mount(steps: unknown = [validStep]) {
+function mount(steps: unknown = [validStep], unlisted?: (id: string) => 'deleted' | 'unknown') {
   const onSave = vi.fn();
   render(<EscalationPolicyDrawer open policy={{ id: 'ep', name: 'On-call', orgId: 'org', partnerId: null, steps } as EditableEscalationPolicy}
-    channels={[{ id: 'ch', name: 'Email', type: 'email', enabled: true }]} orgId="org" ownerScope="organization" showOwnerScope={false}
+    channels={[{ id: 'ch', name: 'Email', type: 'email', enabled: true }]} unlisted={unlisted} orgId="org" ownerScope="organization" showOwnerScope={false}
     saving={false} onSave={onSave} onCancel={() => {}} onDirtyChange={() => {}} />);
   return onSave;
 }
@@ -39,13 +39,13 @@ describe('legacy escalation steps (G1)', () => {
     expect(screen.getByTestId('escalation-step-0-repeat')).not.toBeChecked();
     await waitFor(() => expect(screen.getByTestId('escalation-policy-drawer-save')).toBeEnabled());
     fireEvent.click(screen.getByTestId('escalation-policy-drawer-save'));
-    expect(onSave).toHaveBeenCalledWith(expect.objectContaining({ steps: [validStep] }));
+    expect(onSave).toHaveBeenCalledWith(expect.objectContaining({ steps: [validStep] }), { steps: [validStep] });
   });
   it('strips extra fields from the saved step', async () => {
     const onSave = mount([{ ...validStep, delayMinutes: '5', extra: true }]);
     await waitFor(() => expect(screen.getByTestId('escalation-policy-drawer-save')).toBeEnabled());
     fireEvent.click(screen.getByTestId('escalation-policy-drawer-save'));
-    expect(onSave).toHaveBeenCalledWith(expect.objectContaining({ steps: [validStep] }));
+    expect(onSave).toHaveBeenCalledWith(expect.objectContaining({ steps: [validStep] }), { steps: [validStep] });
   });
   it('does not show a notice for well-formed steps', async () => {
     mount();
@@ -56,7 +56,7 @@ describe('legacy escalation steps (G1)', () => {
 
 it('to read only: every field is locked, and a recipient without a name still shows as one', async () => {
   render(<EscalationPolicyDrawer open readOnly policy={{ id: 'ep', name: 'On-call', orgId: 'org', partnerId: null, steps: [{ delayMinutes: 5, channelIds: ['ch', 'gone'], userIds: ['user'], renotify: { everyMinutes: 15, maxTimes: 1 } }] } as EditableEscalationPolicy}
-    channels={[{ id: 'ch', name: 'Email', type: 'email', enabled: true }]} orgId="org" ownerScope="organization" showOwnerScope={false}
+    channels={[{ id: 'ch', name: 'Email', type: 'email', enabled: true }]} unlisted={() => 'deleted'} orgId="org" ownerScope="organization" showOwnerScope={false}
     saving={false} onSave={() => {}} onCancel={() => {}} onDirtyChange={() => {}} />);
   expect(await screen.findByRole('checkbox', { name: 'Unknown' })).toBeChecked();
   expect(screen.getByRole('checkbox', { name: 'Deleted channel' })).toBeChecked();
@@ -74,7 +74,7 @@ describe('inline escalation validation (G4)', () => {
     expect(screen.getByTestId('escalation-step-0-delay')).toHaveAttribute('max', '10080');
     expect(screen.queryByTestId('escalation-step-0-delay-error')).toBeNull();
     fireEvent.click(screen.getByTestId('escalation-policy-drawer-save'));
-    expect(onSave).toHaveBeenCalledWith(expect.objectContaining({ steps: [{ ...validStep, delayMinutes }] }));
+    expect(onSave).toHaveBeenCalledWith(expect.objectContaining({ steps: [{ ...validStep, delayMinutes }] }), {});
   });
   it.each([
     ['delay', 0, 'Enter a whole number from 1–10080 minutes (7 days).'],
@@ -136,4 +136,18 @@ it('says beside Save what the policy still needs', async () => {
   fireEvent.change(screen.getByTestId('escalation-step-1-delay'), { target: { value: 0 } });
   expect(save).toBeDisabled();
   expect(save).toHaveAccessibleDescription('Enter a name. Correct the steps with a message in red: 1, 2.');
+});
+
+it('a deleted channel of a step is marked for a person who may edit, and can be taken out', async () => {
+  const onSave = mount([{ ...validStep, channelIds: ['ch', 'gone'] }], () => 'deleted');
+  const deleted = screen.getByRole('checkbox', { name: 'Deleted channel' });
+  expect(deleted).toBeChecked();
+  expect(deleted).toBeEnabled();
+  await waitFor(() => expect(screen.getByTestId('escalation-policy-drawer-save')).toBeEnabled());
+  fireEvent.click(deleted);
+  expect(screen.queryByRole('checkbox', { name: 'Deleted channel' })).toBeNull();
+  // The box that had the focus is gone: the step keeps it.
+  expect(screen.getByTestId('escalation-step-0')).toContainElement(document.activeElement as HTMLElement);
+  fireEvent.click(screen.getByTestId('escalation-policy-drawer-save'));
+  expect(onSave).toHaveBeenCalledWith(expect.objectContaining({ steps: [validStep] }), { steps: [validStep] });
 });

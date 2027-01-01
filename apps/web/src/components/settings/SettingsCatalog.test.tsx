@@ -158,6 +158,76 @@ describe('SettingsCatalog', () => {
     expect(screen.getByTestId('settings-no-results')).toBeTruthy();
   });
 
+  it.each([
+    ['udf', '/settings/custom-fields'],
+    ['tax rate', '/settings/billing'],
+    ['installer', '/settings/enrollment-keys'],
+    ['mcp', '/settings/tool-sources'],
+    ['mfa', '/settings/partner#security'],
+    ['business hours', '/settings/ticketing#priorities'],
+    ['approval security', '/settings/partner#approval-security'],
+    // Words of the menu, for a card that the menu has too.
+    ['customers', '/organizations'],
+    ['clients', '/organizations'],
+    ['offices', '/sites'],
+  ])('finds "%s", as Cmd+K does', (word, href) => {
+    state.toolSources = true;
+    const { container } = render(<SettingsCatalog />);
+    fireEvent.change(screen.getByTestId('settings-search'), { target: { value: word } });
+    expect(hrefs(container)).toContain(href);
+    expect(screen.queryByTestId('settings-no-results')).toBeNull();
+  });
+
+  it('says of a tab which page it is on, and shows tabs only for a search', () => {
+    render(<SettingsCatalog />);
+    expect(screen.queryByTestId('settings-group-tabs')).toBeNull();
+    fireEvent.change(screen.getByTestId('settings-search'), { target: { value: 'mfa' } });
+    const tab = screen.getByTestId('settings-group-tabs').querySelector('a[href="/settings/partner#security"]')!;
+    expect(tab).toHaveTextContent('Security');
+    expect(tab).toHaveTextContent('On the page Partner');
+    fireEvent.change(screen.getByTestId('settings-search'), { target: { value: 'business hours' } });
+    expect(screen.getByTestId('settings-group-tabs')).toHaveTextContent('On the page Ticketing');
+  });
+
+  it('offers no tab of the partner settings to a user of an organization', () => {
+    state.scope = 'organization';
+    const { container } = render(<SettingsCatalog />);
+    fireEvent.change(screen.getByTestId('settings-search'), { target: { value: 'mfa' } });
+    expect(hrefs(container).filter((href) => href?.startsWith('/settings/partner#'))).toEqual([]);
+  });
+
+  it('finds a tab whose own card this person does not get, as Cmd+K does', () => {
+    state.perms = [{ resource: 'organizations', action: 'read' }];
+    const { container } = render(<SettingsCatalog />);
+    expect(hrefs(container)).not.toContain('/settings/partner#ai-provider');
+    fireEvent.change(screen.getByTestId('settings-search'), { target: { value: 'openai' } });
+    expect(hrefs(container)).toContain('/settings/partner#ai-provider');
+  });
+
+  it('says on the card of a list which tab of its records the word means', () => {
+    render(<SettingsCatalog />);
+    fireEvent.change(screen.getByTestId('settings-search'), { target: { value: 'audit retention' } });
+    expect(screen.getByTestId('settings-card-organizations')).toHaveTextContent('Open the settings of an organization, then Audit Retention');
+    fireEvent.change(screen.getByTestId('settings-search'), { target: { value: 'customers' } });
+    expect(screen.getByTestId('settings-card-organizations')).not.toHaveTextContent('Open the settings of');
+  });
+
+  it('offers every address once', () => {
+    state.toolSources = true;
+    const { container } = render(<SettingsCatalog />);
+    for (const word of ['ai', 'provider', 'ticketing', 'security', 'billing']) {
+      fireEvent.change(screen.getByTestId('settings-search'), { target: { value: word } });
+      const found = hrefs(container);
+      expect(found.length, word).toBeGreaterThan(0);
+      expect(found.filter((href, i) => found.indexOf(href) !== i), word).toEqual([]);
+    }
+  });
+
+  it('does not promise business hours on the Partner card: they are under Ticketing', () => {
+    render(<SettingsCatalog />);
+    expect(screen.getByTestId('settings-card-partner')).not.toHaveTextContent(/hours/i);
+  });
+
   it('says on every card what is behind it, and finds a card by those words', () => {
     state.toolSources = state.flows = state.wisp = true;
     state.extensionNav = [{ name: 'Sources', href: '/extensions/workspace/sources' }];

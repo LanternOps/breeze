@@ -1,22 +1,22 @@
 ---
 title: User Sessions
-description: Track console, RDP, and SSH sessions across managed devices, with login and logout events, idle detection, and real-time event bus publishing.
+description: See who is signed in to managed devices, how long each session has been idle, and the login and logout events that Breeze publishes.
 ---
 
 import { Steps, Aside, Tabs, TabItem } from '@astrojs/starlight/components';
 
-User Sessions gives you real-time visibility into who is logged into every managed device, how they connected, and whether they are actively working or idle. The Breeze agent continuously monitors OS-level session events -- console logins, RDP connections, SSH sessions, lock/unlock transitions -- and reports them to the API every five minutes. Login and logout events are published to the event bus in real time so you can trigger automations, generate alerts, or feed session data into your SIEM.
+User Sessions shows who is signed in to a managed device and how long the session has been idle. The Breeze agent looks for new and ended sessions every five seconds and sends its session list, with the logins and logouts since the last report, every five minutes. Breeze publishes a login or logout event when the report arrives.
 
-This feature is designed for security auditing, license compliance, and helpdesk workflows. When a technician needs to know if someone is actively using a workstation before pushing a reboot, they can check the session list. When compliance requires proof that only authorized users accessed a server, the session history provides timestamped evidence with per-session deduplication.
+This feature is designed for security auditing, license compliance, and helpdesk workflows. When a technician needs to know if someone is actively using a workstation before pushing a reboot, they can check **User Idle** on the device page. When compliance requires proof that only authorized users accessed a server, the session history provides timestamped evidence with per-session deduplication.
 
 ---
 
 ## Using the Console
 
-Session data does not have a dedicated console page today; it surfaces in two places on a device's Device Details page:
+Session data does not have a dedicated console page today; it surfaces in these places:
 
-- **Overview tab** -- the idle-time stat next to the logged-in user reads the device's active sessions and shows the console session's idle time (or the least-idle active session if there is no console login). Hover it to see every active session on the device and when the data was last updated.
-- **Shadow Desktop / Run Script session picker** -- when starting a remote-desktop shadow session or running a script against a specific session, the picker lists the device's live OS sessions (queried directly from the agent, not the stored history) to choose which one to target.
+- **Overview** tab of a device -- **User Idle**, next to **Logged-in User**, reads the device's active sessions and shows the console session's idle time (or the least-idle active session if there is no console login). It shows **Active** below one minute and a dash when the idle time is not known. Hover it to see every active session on the device and when the data was last updated.
+- **Session choice on an RD Session Host** -- on a device whose Assist lifecycle is on demand, **Connect Desktop** asks you to **Select a session to view**, and **Run script** as the signed-in user offers the sessions to run in. Both lists come directly from the agent, not from the stored history. A disconnected session cannot be viewed, but a script can run in it.
 
 Full session history and the aggregate "experience" metrics (average duration, login performance, idle time across a date range) are available via the API below but are not yet rendered as a console report.
 
@@ -28,19 +28,19 @@ Full session history and the aggregate "experience" metrics (average duration, l
 
 | Type | Description |
 |---|---|
-| `console` | Local interactive login at the physical console or display |
-| `rdp` | Remote Desktop Protocol session (Windows) or remote graphical session |
-| `ssh` | Secure Shell session (typically Linux/macOS, or PuTTY on Windows) |
-| `other` | Any session type that does not match the above categories |
+| `console` | Local login at the console or display. Every Windows session is stored with this type, an RDP session too |
+| `rdp` | Remote graphical session on Linux |
+| `ssh` | Remote session without a graphical display on Linux |
+| `other` | Accepted by the API; the agent does not send it |
 
 ### Activity States
 
 | State | Description |
 |---|---|
-| `active` | User is actively interacting with the session |
-| `idle` | Session is open but no recent input has been detected |
-| `locked` | Session is locked (e.g., Win+L or screen lock) |
-| `away` | Session state could not be determined or user is otherwise unavailable |
+| `active` | The operating system reports the session as active. Read `idleMinutes` for the time since the last input |
+| `idle` | Accepted by the API; the agent reports idle time in `idleMinutes` instead |
+| `locked` | Accepted by the API; the agent does not report a locked session in the stored list |
+| `away` | Any other state, such as a Windows session that is connected with nobody signed in yet |
 | `disconnected` | Session was disconnected but not fully logged out (common with RDP) |
 
 ### Session Event Types
@@ -49,9 +49,7 @@ Full session history and the aggregate "experience" metrics (average duration, l
 |---|---|
 | `login` | User logged into the device |
 | `logout` | User logged out of the device |
-| `lock` | User locked their session |
-| `unlock` | User unlocked their session |
-| `switch` | Active session was switched (e.g., fast user switching) |
+| `lock`, `unlock`, `switch` | Accepted by the API; the agent sends only `login` and `logout` |
 
 ### Session Record Fields
 
@@ -66,9 +64,9 @@ Full session history and the aggregate "experience" metrics (average duration, l
 | `loginAt` | datetime | When the user logged in |
 | `logoutAt` | datetime | When the user logged out (null if still active) |
 | `durationSeconds` | integer | Total session duration in seconds (computed at logout) |
-| `idleMinutes` | integer | Current idle time in minutes (0-10080, i.e., up to 7 days) |
+| `idleMinutes` | integer | Idle time in minutes at the last report (0-10080, i.e., up to 7 days), or null when the device cannot measure it |
 | `activityState` | enum | Current activity state (see table above) |
-| `loginPerformanceSeconds` | integer | Time from login initiation to desktop ready (0-36000) |
+| `loginPerformanceSeconds` | integer | Time from login initiation to desktop ready (0-36000). The agent does not measure it, so it is null |
 | `isActive` | boolean | Whether the session is currently active |
 | `lastActivityAt` | datetime | Timestamp of the most recent user activity |
 | `metadata` | text | Optional additional metadata |
@@ -83,34 +81,34 @@ Full session history and the aggregate "experience" metrics (average duration, l
 
 1. **Agent starts the session collector**
 
-   When the Breeze agent starts, it initializes a `SessionCollector` that calls into the platform-specific `SessionDetector`. The detector uses native OS APIs to enumerate active sessions:
+   When the Breeze agent starts, it lists the sessions that the operating system reports:
 
    <Tabs>
    <TabItem label="Windows">
-   Uses the Windows Terminal Services API (WTS) to enumerate sessions. Detects console, RDP, and service sessions. Reports the Windows session ID, username, and connection state. Monitors `WM_WTSSESSION_CHANGE` messages for real-time login, logout, lock, unlock, and disconnect events.
+   Uses the Windows Terminal Services API (WTS) to list the sessions. Reports the Windows session ID, username, connection state and idle time.
    </TabItem>
    <TabItem label="macOS">
-   Uses `utmpx` records and system calls to detect console and SSH sessions. Identifies remote sessions by checking the display environment and TTY names. Falls back to non-cgo detection when compiled without cgo support.
+   Reports the one user at the console and the time since the last keyboard or mouse input. SSH sessions are not listed.
    </TabItem>
    <TabItem label="Linux">
-   Queries `systemd-logind` (via D-Bus) or falls back to parsing `utmp`/`wtmp` records. Detects console seats, SSH sessions (identified by `pts/*` TTY names), and graphical display sessions. Monitors D-Bus signals for real-time session change notifications.
+   Asks `systemd-logind` with the `loginctl` command. Lists local sessions, SSH sessions and graphical sessions. A system without `loginctl` reports no sessions.
    </TabItem>
    </Tabs>
 
-2. **Periodic refresh and event watching**
+2. **Periodic refresh and watching for changes**
 
-   The collector runs two concurrent loops:
+   The agent then does two things:
 
-   - A **full refresh** every 5 minutes that re-enumerates all active sessions from the OS, reconciling them against the known session map. Sessions with empty usernames (e.g., Windows Session 0 / services) are automatically filtered out.
-   - A **real-time event watcher** that subscribes to OS session change notifications and immediately updates the session map when a login, logout, lock, unlock, or switch event occurs.
+   - A **full refresh** every 5 minutes that lists all sessions again, with their state and idle time. Sessions with empty usernames (e.g., Windows Session 0 / services) are automatically filtered out.
+   - A **watcher** that compares the session list every 5 seconds and records a login for each new session and a logout for each one that is gone.
 
 3. **Session type inference**
 
    The agent infers the session type based on the OS-reported metadata:
 
-   - If the session is flagged as remote and the display is empty or a TTY (`tty`, `pts/*`), it is classified as `ssh`.
-   - If the session is flagged as remote with a graphical display, it is classified as `rdp`.
-   - All non-remote sessions are classified as `console`.
+   - If Linux reports the session as remote and it has no graphical display, it is classified as `ssh`.
+   - If Linux reports the session as remote with a graphical display, it is classified as `rdp`.
+   - All other sessions, and every session on Windows and macOS, are classified as `console`.
 
 4. **Activity state mapping**
 
@@ -126,7 +124,7 @@ Full session history and the aggregate "experience" metrics (average duration, l
 
 5. **Data is submitted to the API**
 
-   During each heartbeat cycle, the agent calls `PUT /agents/:id/sessions` with the current session list and any queued events. The payload includes up to 128 active sessions and up to 256 events per submission.
+   Every 5 minutes the agent calls `PUT /agents/:id/sessions` with the current session list and any queued events. The payload holds up to 128 sessions and up to 256 events. When a submission fails, the events wait for the next one.
 
 </Steps>
 
@@ -148,11 +146,13 @@ When the agent submits a session update, the API compares the incoming sessions 
 
 This approach ensures that even if the agent restarts or misses a logout event, the session state eventually converges to the correct state on the next submission.
 
+Breeze keeps ended sessions. A server administrator can have those older than `DEVICE_SESSION_RETENTION_DAYS` (default 365) deleted by setting `DEVICE_SESSION_RETENTION_ENFORCE=true`; see [Report-only retention jobs](/deploy/environment/#report-only-retention-jobs).
+
 ---
 
 ## Event Publishing
 
-Login and logout events are published to the Breeze event bus in real time, enabling downstream automations and integrations:
+Login and logout events are published to the Breeze event bus when the agent's report arrives, so up to about five minutes after the login or logout:
 
 | Event Type | Published When |
 |---|---|
@@ -172,7 +172,7 @@ Each published event includes:
 | `timestamp` | When the event occurred |
 
 <Aside type="tip">
-You can use these events to trigger automations -- for example, sending a Slack notification when an admin account logs into a server via RDP, or creating a ticket when a user logs into a workstation outside business hours.
+The event list of the automation form does not offer these two events.
 </Aside>
 
 ---
@@ -184,14 +184,14 @@ You can use these events to trigger automations -- for example, sending a Slack 
 | `PUT` | `/agents/:id/sessions` | Submit current session state and events for a device (agent auth required) |
 | `GET` | `/devices/:id/sessions/active` | List the device's currently active sessions from the stored inventory |
 | `GET` | `/devices/:id/sessions/live` | Live OS session enumeration fetched from the agent in real time (no DB persistence) |
-| `GET` | `/devices/:id/sessions/history` | Paginated session history for the device (`limit`, `daysBack` query params) |
-| `GET` | `/devices/:id/sessions/experience` | Aggregate login/idle/duration metrics for the device over a date range (`daysBack` query param) |
+| `GET` | `/devices/:id/sessions/history` | Session history for the device, newest first: `limit` (default 100, at most 500) and `daysBack` (default 30, at most 365) |
+| `GET` | `/devices/:id/sessions/experience` | Aggregate idle and duration metrics for the device, in total and for each user: `daysBack` (default 30, at most 365) |
 
-The stored-data routes require `devices.read`. `/sessions/live` asks the device for its sessions in real time, so it also requires an execute-level permission: `devices.execute` or `remote.access` (the remote desktop session picker on RDS hosts uses it).
+The stored-data routes require `devices:read`. `/sessions/live` asks the device for its sessions in real time, so it also requires an execute-level permission: `devices:execute` or `remote:access` (the remote desktop session picker on RDS hosts uses it).
 
 ### PUT /agents/:id/sessions
 
-Submits the current session list and any queued login/logout/lock/unlock events for a device. This endpoint is called by the agent during each heartbeat cycle.
+Submits the current session list and any queued events for a device. The agent calls this endpoint every 5 minutes.
 
 **Request body:**
 
@@ -261,6 +261,7 @@ The `device_sessions` table has the following indexes for efficient querying:
 | `device_sessions_device_active_idx` | `device_id`, `is_active` | List active sessions for a specific device |
 | `device_sessions_device_login_idx` | `device_id`, `login_at` | Query session history by login time |
 | `device_sessions_device_user_idx` | `device_id`, `username` | Find sessions by username on a device |
+| `device_sessions_closed_age_idx` | logout time, ended sessions only | Find ended sessions by age |
 
 ---
 
@@ -268,26 +269,27 @@ The `device_sessions` table has the following indexes for efficient querying:
 
 ### No sessions appear for a device
 
-- Verify the agent is online and sending heartbeats. Session data is submitted during the heartbeat cycle.
-- Check that the agent version supports session collection (the `SessionCollector` must be initialized).
-- On Linux, ensure the agent has access to `systemd-logind` via D-Bus, or that `utmp`/`wtmp` files are readable.
+- Verify the agent is online and sending heartbeats. Session data is sent every 5 minutes.
+- On Linux, check that `loginctl list-sessions` works on the device. The agent reads the sessions with this command.
+- On macOS, only the user at the console is listed.
 
 ### Sessions show as "disconnected" immediately
 
 - This occurs when the agent submits a session list that does not include a previously active session. The API marks the missing session as logged out.
 - If the agent restarted, it may not have retained the previous session state. The next full refresh (within 5 minutes) will re-detect active sessions.
 
-### RDP sessions show as "ssh" or vice versa
+### RDP sessions show as "console" or "ssh"
 
-- Session type inference relies on the OS-reported remote flag and the display/TTY name. If a remote session uses an unusual display name, it may be misclassified.
-- On Linux, `pts/*` TTY sessions are classified as SSH regardless of the actual connection method. If you use a remote desktop tool that creates a `pts` TTY, it will be classified as SSH.
+- On Windows every session is stored as `console`. To see which sessions are RDP, use `GET /devices/:id/sessions/live`, whose `type` is `rdp` for them.
+- On Linux a remote session without a graphical display is classified as SSH regardless of the actual connection method.
 
 ### Windows Session 0 / service sessions appear
 
 - Sessions with empty usernames are automatically filtered out by both the agent and the API. Windows Session 0 (the services session) typically has no username and is excluded.
 - If service accounts are logging in interactively, they will appear as regular sessions with their service account username.
 
-### Idle time is always 0
+### Idle time is empty
 
-- The `idleMinutes` field is currently set to 0 during full refreshes unless the OS provides idle time data. Real-time idle detection depends on the platform-specific session detector implementation.
-- On Windows, idle time is available via the WTS API. On Linux and macOS, idle time detection may require additional configuration.
+- `idleMinutes` is null, and **User Idle** shows a dash, when the device does not measure idle time.
+- Windows and macOS measure it. On Linux it is known only while the desktop environment tells `systemd-logind` that the session is idle, so a headless server never has one.
+- It is measured every 5 minutes. For a newly started session it is empty until the next measurement.

@@ -5,26 +5,26 @@ description: Track IP address changes over time with interface-level detail, MAC
 
 import { Steps, Aside, Tabs, TabItem } from '@astrojs/starlight/components';
 
-IP History automatically tracks every IP address assignment on every managed device, recording when addresses appear, change, and disappear. Each heartbeat, the Breeze agent scans all active network interfaces, detects new or changed IP assignments, and reports the delta to the API. The API maintains a complete timeline of IP assignments per device with first-seen/last-seen timestamps, MAC address correlation, subnet mask, gateway, DNS servers, and whether the address was assigned via DHCP, statically configured, or acquired through a VPN tunnel.
+IP History automatically tracks the IP addresses of every managed device, recording when addresses appear, change, and disappear. Each heartbeat, the Breeze agent reads the network interfaces, detects new or changed IP assignments, and reports the delta to the API. The API keeps a timeline of IP assignments per device with first-seen/last-seen timestamps, MAC address, gateway and DNS servers (when the agent knows them), and whether the address was assigned via DHCP, statically configured, or acquired through a VPN tunnel.
 
-This feature is essential for incident response (answering "which device had IP 10.0.5.42 at 2 PM on Tuesday?"), compliance auditing, and network troubleshooting. When a device moves between subnets, switches from DHCP to static, or connects to a VPN, the full history is preserved with interface-level granularity.
+This feature is essential for incident response (answering "which device had IP 10.0.5.42 at 2 PM on Tuesday?"), compliance auditing, and network troubleshooting. When a device moves between subnets, switches from DHCP to static, or connects to a VPN, each address is recorded per interface. An address that is no longer in use is kept for 90 days by default (`IP_HISTORY_RETENTION_DAYS`, 1–365); addresses in use are never removed by age.
 
 ---
 
 ## Viewing IP History in the Console
 
-Open a device's detail page and select the **IP History** tab to browse its address history without querying the API directly. The table lists Interface, IP Address, Type, Assignment, First Seen, Last Seen, and Status (active/inactive) for every recorded assignment.
+Open the device page and choose **More → History & Network → IP History**. The table lists Interface, IP Address, Type, Assignment, First Seen, Last Seen, and Status (active/inactive) for every recorded assignment.
 
 Above the table:
 
-- A **search** box matches against interface name, IP address, MAC address, gateway, or DNS servers.
-- **Assignment** filters to `dhcp`, `static`, `vpn`, `link-local`, or `unknown`.
-- **Interface** filters to one of the interfaces seen on this device.
-- **IP Type** filters to IPv4 or IPv6.
+- The **search** box matches the interface name, IP address, type, assignment, MAC address, gateway, and DNS servers.
+- **All Assignments** filters to DHCP, Static, VPN, Link-local, or Unknown.
+- **All Interfaces** filters to one of the interfaces seen on this device.
+- **All IP Types** filters to IPv4 or IPv6.
 - **Active only** limits the list to currently-assigned addresses.
 - **Since** / **Until** date fields narrow the list to assignments last seen on or after, or first seen on or before, the chosen dates.
 
-Use **Clear filters** to reset all of the above, and **Refresh** to re-fetch the latest history from the API. Results are paginated in the console (25 rows per page); the underlying fetch pulls up to 500 records at a time.
+**Clear filters** appears when a filter is set and resets all of the above except **Active only**. **Refresh** reads the history again. The table has 25 rows per page and covers the device's 500 newest records; the filters search only within those. To see older records, use the API with `offset`.
 
 ---
 
@@ -35,9 +35,9 @@ Use **Clear filters** to reset all of the above, and **Refresh** to re-fetch the
 | Type | Description |
 |---|---|
 | `dhcp` | Address assigned by a DHCP server (detected via lease file inspection or OS commands) |
-| `static` | Manually configured address (inferred when no DHCP lease evidence is found) |
+| `static` | Manually configured address (inferred when nothing points to VPN, link-local, or DHCP) |
 | `vpn` | Address assigned by a VPN tunnel (detected by interface name heuristics) |
-| `link-local` | Auto-configured link-local address (169.254.x.x for IPv4, fe80:: for IPv6) |
+| `link-local` | Auto-configured link-local address (169.254.x.x for IPv4). The agent does not report fe80:: IPv6 addresses. |
 | `unknown` | Assignment method could not be determined |
 
 ### IP Types
@@ -59,8 +59,8 @@ Use **Clear filters** to reset all of the above, and **Refresh** to re-fetch the
 | `ipType` | string | `ipv4` or `ipv6` |
 | `assignmentType` | enum | One of `dhcp`, `static`, `vpn`, `link-local`, `unknown` |
 | `macAddress` | string (max 64) | MAC address of the interface (e.g., `00:1A:2B:3C:4D:5E`) -- widened to accommodate longer hardware address formats such as Teredo/ISATAP/InfiniBand |
-| `subnetMask` | string (max 45) | Subnet mask or prefix length |
-| `gateway` | string (max 45) | Default gateway address |
+| `subnetMask` | string (max 45) | Subnet mask or prefix length (the agent does not report it, so it is `null`) |
+| `gateway` | string (max 45) | Default gateway address (`null` when the agent does not know it) |
 | `dnsServers` | string[] | DNS server addresses (up to 8) |
 | `firstSeen` | datetime | When this IP was first observed on this interface |
 | `lastSeen` | datetime | When this IP was most recently confirmed active |
@@ -77,7 +77,7 @@ Use **Clear filters** to reset all of the above, and **Refresh** to re-fetch the
 
 1. **Agent collects current network state**
 
-   During each heartbeat, the agent's IP tracking subsystem calls the inventory collector to enumerate all active network interfaces and their IP addresses. Loopback and down interfaces are skipped. For each interface with an IP address, the agent records the interface name, IP address, IP type, MAC address, and inferred assignment type.
+   During each heartbeat, the agent's IP tracking subsystem calls the inventory collector to enumerate the network interfaces and their IP addresses. Loopback, `veth`, `docker`, and `br-` interfaces are skipped, and so are interfaces without a MAC address, which includes many VPN tunnels. Of each interface, the first IPv4 and the first IPv6 address are recorded. For each address, the agent records the interface name, IP address, IP type, MAC address, and inferred assignment type.
 
 2. **Assignment type is determined heuristically**
 
@@ -85,18 +85,18 @@ Use **Clear filters** to reset all of the above, and **Refresh** to re-fetch the
 
    <Tabs>
    <TabItem label="VPN Detection">
-   The interface name is checked against known VPN interface prefixes and keywords: `tun`, `tap`, `wg`, `ppp`, `utun`, `vpn`, `tailscale`, `zerotier`, `wireguard`, `openvpn`, `anyconnect`, `globalprotect`, `fortinet`, `l2tp`, `pptp`, `ipsec`, `protonvpn`, `nordlynx`, `hamachi`.
+   The interface name is checked against known VPN interface prefixes and keywords. Only an interface that has a MAC address is recorded at all. They are: `tun`, `tap`, `wg`, `ppp`, `utun`, `vpn`, `tailscale`, `zerotier`, `wireguard`, `openvpn`, `anyconnect`, `globalprotect`, `fortinet`, `l2tp`, `pptp`, `ipsec`, `protonvpn`, `nordlynx`, `hamachi`.
    </TabItem>
    <TabItem label="Link-Local Detection">
-   IPv4 addresses in the `169.254.0.0/16` range and IPv6 link-local unicast addresses are classified as `link-local`.
+   IPv4 addresses in the `169.254.0.0/16` range are classified as `link-local`. IPv6 link-local addresses (`fe80:`) are not reported.
    </TabItem>
    <TabItem label="DHCP Detection">
    The agent checks for DHCP lease evidence using OS-specific methods:
 
    - **Linux**: Scans lease files in `/run/systemd/netif/leases/`, `/var/lib/NetworkManager/`, `/var/lib/dhcp/`, and `/var/lib/dhclient/` for matching interface name and IP address.
    - **macOS**: Runs `ipconfig getpacket <interface>` and checks for `yiaddr` or `lease_time` in the output.
-   - **Windows**: Runs the PowerShell `Get-NetIPInterface` cmdlet (chosen over `ipconfig /all` because its `.NET` enum values are always English regardless of OS locale) and checks whether the matching interface reports DHCP as enabled.
-   - **Fallback**: If no explicit evidence is found, common interface prefixes (`eth`, `en`, `eno`, `ens`, `enp`, `wlan` on Linux/macOS; `Ethernet`, `Wi-Fi`, `WLAN` on Windows) with private IP addresses are assumed to be DHCP.
+   - **Windows**: Reads the adapter settings from Windows and checks whether the matching interface has DHCP enabled. If that read fails, the agent runs the PowerShell `Get-NetIPInterface` cmdlet instead.
+   - **Fallback**: If no explicit evidence is found, common interface prefixes (`eth`, `en`, `eno`, `ens`, `enp`, `wlan`, `wl` on Linux/macOS; `Ethernet`, `Wi-Fi`, `WLAN` on Windows) with private IP addresses are assumed to be DHCP.
    </TabItem>
    </Tabs>
 
@@ -104,9 +104,9 @@ Use **Clear filters** to reset all of the above, and **Refresh** to re-fetch the
 
 3. **Delta is computed against previous state**
 
-   The agent maintains a local state file (`ip_state.json`) in its data directory. On each heartbeat, it compares the current IP snapshot against the saved state:
+   The agent maintains a local state file (`ip_state.json`) in the `.breeze` folder in the home directory of the account it runs under, or in its data directory if there is no home directory. On each heartbeat, it compares the current IP snapshot against the saved state:
 
-   - **Changed IPs**: Addresses that are new (not present in the previous state) or whose metadata has changed (assignment type, MAC address, subnet mask, gateway, or DNS servers).
+   - **Changed IPs**: Addresses that are new (not present in the previous state) or whose metadata has changed (assignment type, MAC address, gateway, or DNS servers).
    - **Removed IPs**: Addresses that were in the previous state but are no longer present.
    - **Current IPs**: The full set of currently active IP assignments (used for `lastSeen` timestamp updates).
 
@@ -136,7 +136,7 @@ Use **Clear filters** to reset all of the above, and **Refresh** to re-fetch the
    - **Changed IPs (new)**: New records are inserted with `firstSeen` and `lastSeen` set to the detection timestamp.
    - **Current IPs**: Matching active records have their `lastSeen` timestamp refreshed. A report with no changed or removed IPs skips the transaction and refreshes only records last seen more than 30 seconds earlier.
    - **Bootstrap**: If the device has no active IP history records but the agent reports `currentIPs`, all current IPs are treated as new records. This seeds the initial history for newly enrolled devices.
-   - **Active-record limit**: A device keeps at most 256 active records. When new addresses would pass that, the records seen least recently that the report does not name are deactivated; inactive records are then removed by the IP history retention job.
+   - **Active-record limit**: A device keeps at most 256 active records. When new addresses would pass that, the records seen least recently that the report does not name are deactivated; inactive records are then removed by the IP history retention job, 90 days after the address went out of use (`IP_HISTORY_RETENTION_DAYS`).
 
    - **Daily new-record limit**: A device adds at most 2,000 new records per UTC day (`IP_HISTORY_MAX_NEW_ROWS_PER_DEVICE_PER_DAY`). Past that, a new address is written over the device's oldest inactive record instead of adding one, so the current addresses stay correct while older history is replaced. When the limit cannot be checked, records are written the same way.
 
@@ -152,7 +152,7 @@ Each IP history entry is deduplicated by the composite key of `interfaceName + i
 
 ## Querying IP History
 
-Use the IP history API endpoint to retrieve historical IP assignments for a device.
+Use the IP history API endpoint to retrieve historical IP assignments for a device. To find which device had an address at a given time, ask the AI assistant; its `get_ip_history` tool searches all devices you can see.
 
 ### GET /devices/:id/ip-history
 
@@ -171,7 +171,7 @@ Returns IP history records for a device, ordered by `firstSeen` descending (most
 ```json
 {
   "deviceId": "a1b2c3d4-...",
-  "count": 3,
+  "count": 2,
   "data": [
     {
       "id": "f5e6d7c8-...",
@@ -182,7 +182,7 @@ Returns IP history records for a device, ordered by `firstSeen` descending (most
       "ipType": "ipv4",
       "assignmentType": "dhcp",
       "macAddress": "00:1A:2B:3C:4D:5E",
-      "subnetMask": "255.255.255.0",
+      "subnetMask": null,
       "gateway": "10.0.5.1",
       "dnsServers": ["10.0.5.1", "8.8.8.8"],
       "firstSeen": "2026-02-15T08:00:00.000Z",
@@ -201,11 +201,11 @@ Returns IP history records for a device, ordered by `firstSeen` descending (most
       "ipType": "ipv4",
       "assignmentType": "dhcp",
       "macAddress": "00:1A:2B:3C:4D:5E",
-      "subnetMask": "255.255.255.0",
+      "subnetMask": null,
       "gateway": "192.168.1.1",
       "dnsServers": ["192.168.1.1"],
       "firstSeen": "2026-01-10T12:00:00.000Z",
-      "lastSeen": "2026-02-14T23:59:00.000Z",
+      "lastSeen": "2026-02-15T08:00:00.000Z",
       "isActive": false,
       "deactivatedAt": "2026-02-15T08:00:00.000Z",
       "createdAt": "2026-01-10T12:00:00.000Z",
@@ -221,7 +221,7 @@ Returns IP history records for a device, ordered by `firstSeen` descending (most
 
 | Method | Path | Description |
 |---|---|---|
-| `GET` | `/devices/:id/ip-history` | Retrieve IP history records for a device (requires `organization`, `partner`, or `system` scope) |
+| `GET` | `/devices/:id/ip-history` | Retrieve IP history records for a device (requires `devices:read` and access to the device's site) |
 | `POST` | `/agents/:id/heartbeat` | Agent heartbeat containing `ipHistoryUpdate` field (agent auth required) |
 
 ---
@@ -250,7 +250,7 @@ The `ipHistoryUpdate` wrapper object contains:
 | `removedIPs` | array | IP assignments that are no longer present |
 | `detectedAt` | ISO 8601 datetime | When the agent detected the changes |
 
-Each array can contain up to 100 entries.
+Each array can contain up to 100 entries. A longer array, or one with an invalid entry, is ignored as a whole; the rest of the heartbeat is still accepted.
 
 ---
 
@@ -262,6 +262,7 @@ The `device_ip_history` table has the following indexes for efficient querying:
 |---|---|---|
 | `device_ip_history_device_id_idx` | `device_id` | Query all IP history for a specific device |
 | `device_ip_history_org_id_idx` | `org_id` | Query all IP history across an organization |
+| `device_ip_history_org_mac_idx` | `org_id`, `lower(mac_address)` | Find addresses by MAC address within an organization |
 | `device_ip_history_ip_address_idx` | `ip_address` | Find which device had a specific IP address |
 | `device_ip_history_first_seen_idx` | `first_seen` | Filter by when IPs were first observed |
 | `device_ip_history_last_seen_idx` | `last_seen` | Filter by when IPs were last confirmed |
@@ -276,25 +277,26 @@ The `device_ip_history` table has the following indexes for efficient querying:
 
 - Verify the agent is online and sending heartbeats. IP history data is included in the heartbeat payload.
 - Check that the `ipHistoryUpdate` field is present in the heartbeat body. If the agent detects no network interfaces with IP addresses, the field is omitted.
-- On the first heartbeat after enrollment, the API bootstraps initial records from the `currentIPs` array. If `currentIPs` is empty, no records are created.
+- On the first heartbeat after enrollment, the agent reports all current addresses as new and the API records them. If there are none, no records are created.
+- An address on an interface without a MAC address, such as many VPN tunnels, is not reported.
 
 ### All IPs show as "static" when they should be "dhcp"
 
-- The agent uses heuristics to detect DHCP assignments. On Linux, it checks lease files in standard locations (`/run/systemd/netif/leases/`, `/var/lib/NetworkManager/`, `/var/lib/dhcp/`). If your DHCP client stores leases in a non-standard location, the detection may fail.
+- The agent uses heuristics to detect DHCP assignments. On Linux, it checks lease files in standard locations (`/run/systemd/netif/leases/`, `/var/lib/NetworkManager/`, `/var/lib/dhcp/`, `/var/lib/dhclient/`). If your DHCP client stores leases in a non-standard location, the detection may fail.
 - On macOS, the agent runs `ipconfig getpacket <interface>`. If the command is not available or returns an error, the fallback heuristic (private IP on common interface prefix) is used.
-- On Windows, the agent runs the PowerShell `Get-NetIPInterface` cmdlet. If the command times out (2-second limit), detection falls back to the interface name heuristic.
+- On Windows, the agent reads the adapter settings from Windows, and runs the PowerShell `Get-NetIPInterface` cmdlet (2-second limit) only if that fails. If both fail, detection falls back to the interface name heuristic.
 
 ### IP history shows duplicate entries
 
 - Each IP assignment is uniquely identified by the combination of `interfaceName`, `ipAddress`, and `ipType`. If you see what appear to be duplicates, they likely differ in one of these fields (e.g., the same IP on different interfaces, or the same interface name with IPv4 and IPv6 variants).
-- Deactivated records (where `isActive = false`) are preserved for historical reference. The same IP can appear multiple times with different `firstSeen`/`lastSeen` ranges if the address was removed and later reassigned.
+- Deactivated records (where `isActive = false`) are kept for 90 days by default. The same IP can appear multiple times with different `firstSeen`/`lastSeen` ranges if the address was removed and later reassigned.
 
 ### IP changes are delayed
 
 - IP history is collected during each heartbeat cycle (default: every 60 seconds). Changes are detected by comparing the current network state against the locally saved state file.
-- If the agent is restarted, the state file is reloaded from disk. If the state file was lost or corrupted, the next heartbeat will treat all current IPs as new, which may trigger a bootstrap of the full current state.
+- If the agent is restarted, the state file is reloaded from disk. If the state file was lost or corrupted, the next heartbeat reports all current IPs as new. Addresses that are already active are updated, not added a second time.
 
-### "Invalid IP address format" validation errors
+### Invalid IP addresses in a heartbeat
 
-- IPv6 addresses with zone IDs (e.g., `fe80::1%eth0`) have the zone ID stripped before validation. If validation still fails, the IP address format is not recognized by Node.js `isIP()`.
-- Ensure IP addresses do not contain whitespace or other unexpected characters.
+- IPv6 addresses with zone IDs (e.g., `2001:db8::1%eth0`) have the zone ID stripped before validation.
+- An array with an address that is not valid IPv4 or IPv6 is ignored, without an error in the response. The heartbeat itself is accepted.

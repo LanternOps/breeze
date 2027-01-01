@@ -14,6 +14,7 @@ import AlertStaleNote from './AlertStaleNote';
 import AlertSuppressedUntil from './AlertSuppressedUntil';
 import AlertVerdictBadge, { submitVerdictFeedback } from './AlertVerdictBadge';
 import type { AlertActions } from './useAlertActions';
+import { offersPsaTicket } from './usePsaTicket';
 
 const STATUS_ROLE: Record<AlertStatus, StatusPillRole> = {
   active: 'danger',
@@ -155,8 +156,7 @@ function alertRecordActions(
       id: 'create-psa-ticket',
       label: t('alerts:alertDetailPage.createPsaTicket'),
       permission: 'tickets:write',
-      // The route refuses it for an alert that is not open.
-      visibleFor: () => ticketMode === 'external' && open,
+      visibleFor: () => offersPsaTicket(ticketMode, alert.status),
       busy: psaTicketPending,
       run: onCreatePsaTicket,
       testId: 'alert-create-psa-ticket',

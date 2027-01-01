@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
-import { act, fireEvent, render, screen } from '@testing-library/react';
+import { act, fireEvent, render, screen, within } from '@testing-library/react';
 import type { SweepSummary } from '@breeze/shared';
 
 const { fetchWithAuth, showToast } = vi.hoisted(() => ({ fetchWithAuth: vi.fn(), showToast: vi.fn() }));
@@ -14,6 +14,7 @@ vi.mock('../../filters/DeviceTargetSelector', () => ({ DeviceTargetSelector: () 
 
 import { useAuthStore } from '@/stores/auth';
 import { parseDetectionRulesHash } from '../detectionRules/DetectionRulesPage';
+import { parseFailedOf } from '../useFleetScans';
 import SweepsPanel from './SweepsPanel';
 
 const signIn = (...actions: string[]) =>
@@ -95,6 +96,8 @@ const renderPanel = async (group: string | null = null, onSelectGroup = vi.fn())
   return { ...view, onSelectGroup };
 };
 
+const bar = () => within(screen.getByTestId('sweep-progress-sw-1')).getByRole('progressbar');
+
 describe('SweepsPanel', () => {
   beforeEach(() => {
     vi.clearAllMocks();
@@ -120,7 +123,7 @@ describe('SweepsPanel', () => {
     expect(row.textContent).toContain('Version 1');
     expect(row.textContent).toContain('Pat Admin');
     expect(screen.getByTestId('sweep-state-sw-1').textContent).toBe('Active');
-    expect(screen.getByTestId('sweep-progress-sw-1').getAttribute('aria-valuenow')).toBe('40');
+    expect(bar().getAttribute('aria-valuenow')).toBe('40');
     expect(screen.queryByTestId('sweep-rules-changed-sw-1')).toBeNull();
   });
 
@@ -137,7 +140,7 @@ describe('SweepsPanel', () => {
     listRows = [sweep({ state: 'cancelled', targeted: 2, progress: progress({ completed: 1, cancelled: 1 }) })];
     await renderPanel();
     const cell = screen.getByTestId('sweep-progress-sw-1');
-    expect(cell.getAttribute('aria-valuenow')).toBe('100');
+    expect(bar().getAttribute('aria-valuenow')).toBe('100');
     expect(cell.textContent).toContain('2 of 2 devices finished · 1 completed · 1 cancelled');
     expect(cell.textContent).not.toMatch(/100%|done/);
     expect(cell.textContent).not.toContain('Running');
@@ -235,6 +238,32 @@ describe('SweepsPanel', () => {
     await renderPanel();
     expect(screen.getByTestId('sweep-rules-changed-sw-1')).toBeInTheDocument();
     expect(screen.getByTestId('sweep-resweep-sw-1')).toBeInTheDocument();
+  });
+
+  it('"3 failed" opens the failed scans of that sweep', async () => {
+    const id = '7c1d2e3f-4a5b-4c6d-8e7f-9a0b1c2d3e4f';
+    listRows = [sweep({ id, state: 'completed', progress: progress({ completed: 5, failed: 3, cancelled: 2 }) }), sweep({ id: 'sw-2', progress: progress({ completed: 4 }) })];
+    await renderPanel();
+    const cell = screen.getByTestId(`sweep-progress-${id}`);
+    expect(cell).toHaveTextContent('10 of 10 devices finished · 5 completed · 3 failed · 2 cancelled');
+    const link = within(cell).getByRole('link', { name: '3 failed' });
+    expect(link).toHaveAttribute('href', `#scans&scans.failedOf=${id}`);
+    // A bar has no links in it: they would not be announced.
+    expect(within(within(cell).getByRole('progressbar')).queryByRole('link')).toBeNull();
+    expect(within(screen.getByTestId('sweep-progress-sw-2')).queryByRole('link')).toBeNull();
+    fireEvent.click(link);
+    expect(parseFailedOf(window.location.hash)).toBe(id);
+  });
+
+  it.each([['execute', true], ['read', false]])('without sweeps, a person who may %s is led to where one starts: %s', async (action, led) => {
+    signIn(action);
+    listRows = [];
+    await renderPanel();
+    const empty = screen.getByTestId('sweeps-empty');
+    expect(empty).toHaveTextContent('No IOC sweeps yet.');
+    const link = within(empty).queryByRole('link', { name: 'Detection Rules' });
+    if (led) expect(link).toHaveAttribute('href', '/security/detection-rules');
+    else expect(link).toBeNull();
   });
 
   it('shows the group detail with Cancel all, which cancels the group and refreshes', async () => {
