@@ -2084,7 +2084,9 @@
       "httpBasicUsername": "HTTP Basic username",
       "httpBasicPassword": "HTTP Basic password",
       "piholeVersion": "Pi-hole version",
-      "appPassword": "App password"
+      "appPassword": "App password",
+      "syncIntervalOptional": "Sync interval in minutes (optional)",
+      "syncIntervalHint": "{{min}} to {{max}}. Empty: {{standard}}. Breeze looks every {{check}} minutes for integrations that are due, so a shorter interval does not sync more often. The interval cannot be changed after the integration is added."
     },
     "placeholders": {
       "displayName": "e.g. Acme HQ Gateway",

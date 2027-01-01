@@ -2177,7 +2177,7 @@
     },
     "storage": {
       "label": "Problema de almacenamiento",
-      "hint": "Breeze no pudo escribir en el destino de la copia de seguridad, o la autorización de carga caducó. Pruebe la configuración de almacenamiento y revise sus credenciales y el espacio libre."
+      "hint": "Breeze no pudo escribir en el destino de la copia de seguridad, o la autorización de carga caducó. Ejecute Probar conexión en el destino y revise sus credenciales y el espacio libre."
     },
     "device_disk_low": {
       "label": "Espacio insuficiente en el dispositivo",
@@ -2254,7 +2254,7 @@
     },
     "destination": {
       "title": "{{name}}: la última copia de seguridad falló en {{failing}} de {{total}} dispositivos",
-      "refusing": "El destino de copia de seguridad rechaza las solicitudes o indica que faltan el bucket o sus objetos. Compruebe que la clave de acceso sea válida y pueda escribir, que el bucket aún exista, y su política y reglas de ciclo de vida. Luego pruebe la conexión.",
+      "refusing": "El destino de copia de seguridad rechaza las solicitudes o indica que faltan el bucket o sus objetos. Compruebe que la clave de acceso sea válida y pueda escribir, que el bucket aún exista, y su política y reglas de ciclo de vida. Luego ejecute Probar conexión.",
       "link": "Abrir perfiles de copia de seguridad para probar la conexión"
     }
   },

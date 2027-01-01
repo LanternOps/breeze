@@ -118,6 +118,59 @@ describe('AddDnsIntegrationModal', () => {
     expect(body.config).not.toHaveProperty('accountId');
   });
 
+  describe('sync interval', () => {
+    const field = () => screen.getByLabelText<HTMLInputElement>('Sync interval in minutes (optional)');
+    const fillAndSubmit = async () => {
+      fetchWithAuthMock.mockResolvedValueOnce(makeJsonResponse({ data: { id: 'new' } }));
+      fireEvent.change(screen.getByLabelText('Display name'), { target: { value: 'CF' } });
+      fireEvent.change(screen.getByLabelText('API token'), { target: { value: 'token' } });
+      fireEvent.submit(field().closest('form')!);
+      await waitFor(() => expect(fetchWithAuthMock).toHaveBeenCalledTimes(1));
+      return JSON.parse(String(fetchWithAuthMock.mock.calls[0]![1]!.body));
+    };
+
+    it('has the limits of the API and names the standard value', () => {
+      render(<AddDnsIntegrationModal onClose={() => {}} onCreated={() => {}} />);
+      expect(field()).toHaveValue(null);
+      expect(field()).toHaveAttribute('min', '5');
+      expect(field()).toHaveAttribute('max', '1440');
+      expect(field()).toHaveAttribute('step', '1');
+      expect(field()).not.toBeRequired();
+      expect(field()).toHaveAccessibleDescription(expect.stringMatching(/^5 to 1440\. Empty: 15\. /));
+      for (const [value, valid] of [['4', false], ['5', true], ['7.5', false], ['1440', true], ['1441', false]] as const) {
+        fireEvent.change(field(), { target: { value } });
+        expect(field().checkValidity()).toBe(valid);
+      }
+    });
+
+    it('is sent as a number', async () => {
+      render(<AddDnsIntegrationModal onClose={() => {}} onCreated={() => {}} />);
+      fireEvent.change(field(), { target: { value: '60' } });
+      expect((await fillAndSubmit()).config).toEqual({ syncInterval: 60 });
+    });
+
+    it('is left out when empty, so that the API takes its own', async () => {
+      render(<AddDnsIntegrationModal onClose={() => {}} onCreated={() => {}} />);
+      expect(await fillAndSubmit()).not.toHaveProperty('config');
+    });
+
+    it('stays when the provider changes: every provider has it', () => {
+      render(<AddDnsIntegrationModal onClose={() => {}} onCreated={() => {}} />);
+      fireEvent.change(field(), { target: { value: '60' } });
+      fireEvent.change(screen.getByLabelText('Provider'), { target: { value: 'umbrella' } });
+      expect(field()).toHaveValue(60);
+    });
+
+    it('a typed interval alone is asked about before the window closes', () => {
+      const onClose = vi.fn();
+      render(<AddDnsIntegrationModal onClose={onClose} onCreated={() => {}} />);
+      fireEvent.change(field(), { target: { value: '60' } });
+      fireEvent.click(screen.getByRole('button', { name: 'Cancel' }));
+      expect(onClose).not.toHaveBeenCalled();
+      expect(screen.getByTestId('settings-discard-dialog')).toBeInTheDocument();
+    });
+  });
+
   describe('credential field masking (#12555)', () => {
     const typeOf = (label: string) => (screen.getByLabelText(label) as HTMLInputElement).type;
     const pick = (provider: string) =>

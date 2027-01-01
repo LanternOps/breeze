@@ -260,6 +260,30 @@ describe('BackupTab', () => {
     expect(screen.queryByText(/retention floor/i)).not.toBeInTheDocument();
   });
 
+  // The button, the messages that send a person to it, and the documentation.
+  it.each([
+    ['en', 'Test connection', 'Local Path'],
+    ['de-DE', 'Verbindung testen', 'Lokaler Pfad'],
+    ['es-419', 'Probar conexión', 'Ruta local'],
+    ['fr-FR', 'Tester la connexion', 'Chemin local'],
+    ['fr-CA', 'Tester la connexion', 'Chemin local'],
+    ['it-IT', 'Testa connessione', 'Percorso locale'],
+    ['pt-BR', 'Testar conexão', 'Caminho local'],
+    ['tr-TR', 'Bağlantıyı test et', 'Yerel Yol'],
+  ])('%s: the button has the name that the messages use', async (locale, button, path) => {
+    const policies = (await import(`../../../locales/${locale}/policies.json`)).default;
+    const backup = (await import(`../../../locales/${locale}/backup.json`)).default;
+    const tab = policies.configurationPolicies.featureTabs.backupTab;
+    expect(tab.test).toBe(button);
+    expect(tab.backupPath).toBe(path);
+    for (const message of [
+      tab.capabilityRunTest,
+      backup.failureCategory.storage.hint,
+      backup.failureCause.storage_access_denied.hint,
+      backup.failureCause.destination.refusing,
+    ]) expect(message).toContain(button);
+  });
+
   describe('a scheduled time outside the backup window', () => {
     const renderWith = (schedule: Record<string, unknown>) =>
       render(
@@ -311,7 +335,7 @@ describe('BackupTab', () => {
     );
 
     await screen.findByText(/Primary S3/i);
-    fireEvent.click(screen.getByRole('button', { name: /^Test$/i }));
+    fireEvent.click(screen.getByRole('button', { name: /^Test connection$/i }));
 
     await screen.findByText(/object lock support was verified/i);
     const providerOption = screen.getByRole('option', { name: /Provider-enforced WORM/i }) as HTMLOptionElement;
@@ -347,7 +371,7 @@ describe('BackupTab', () => {
     );
 
     await screen.findByText(/Primary S3/i);
-    fireEvent.click(screen.getByRole('button', { name: /^Test$/i }));
+    fireEvent.click(screen.getByRole('button', { name: /^Test connection$/i }));
 
     await screen.findByText(unsupportedMessage);
     expect(screen.getByRole('button', { name: /Not tested here/i })).toBeInTheDocument();
@@ -374,14 +398,14 @@ describe('BackupTab', () => {
     });
     render(<BackupTab policyId="policy-1" existingLink={baseLink} linkedPolicyId={null} onLinkChanged={vi.fn()} />);
     await screen.findByText(/Primary S3/i);
-    fireEvent.click(screen.getByRole('button', { name: /^Test$/i }));
+    fireEvent.click(screen.getByRole('button', { name: /^Test connection$/i }));
     await waitFor(() => expect(answer).toBeDefined());
     fireEvent.click(screen.getByRole('button', { name: /Edit/i }));
     fireEvent.change(screen.getByDisplayValue('backups'), { target: { value: 'other' } });
     fireEvent.click(screen.getByRole('button', { name: /^Save$/i }));
     await screen.findByText(/Second S3/i);
     await act(async () => { await answer(); });
-    expect(screen.getByRole('button', { name: /^Test$/i })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: /^Test connection$/i })).toBeInTheDocument();
     expect(screen.queryByText(/Connection succeeded|test failed/i)).toBeNull();
     // The list keeps the details that were saved.
     expect(screen.getByText(/Second S3/i)).toBeInTheDocument();
@@ -397,12 +421,12 @@ describe('BackupTab', () => {
     );
     render(<BackupTab policyId="policy-1" existingLink={baseLink} linkedPolicyId={null} onLinkChanged={vi.fn()} />);
     await screen.findByText(/Primary S3/i);
-    fireEvent.click(screen.getByRole('button', { name: /^Test$/i }));
+    fireEvent.click(screen.getByRole('button', { name: /^Test connection$/i }));
     await screen.findByText(/Connection succeeded/i);
     fireEvent.click(screen.getByRole('button', { name: /Edit/i }));
     fireEvent.change(screen.getByDisplayValue('backups'), { target: { value: 'other' } });
     fireEvent.click(screen.getByRole('button', { name: /^Save$/i }));
-    expect(await screen.findByRole('button', { name: /^Test$/i })).toBeInTheDocument();
+    expect(await screen.findByRole('button', { name: /^Test connection$/i })).toBeInTheDocument();
     expect(screen.queryByText(/Connection succeeded/i)).toBeNull();
   });
 
@@ -495,7 +519,7 @@ describe('BackupTab', () => {
     const expectNoClaim = () => {
       expect(screen.queryByText(/Provider immutability is configured/i)).toBeNull();
       expect(screen.queryByRole('button', { name: /Save with application protection/i })).toBeNull();
-      expect(screen.queryByRole('button', { name: /Retest config/i })).toBeNull();
+      expect(screen.queryByRole('button', { name: /Test connection again/i })).toBeNull();
     };
     const save = () => fireEvent.click(screen.getByRole('button', { name: /^Save$/i }));
     const refused = /the backup destinations were not read when you pressed Save/i;
@@ -1538,7 +1562,7 @@ describe('BackupTab', () => {
     const editable = render(<BackupTab {...props} />);
     await screen.findByText(/Provider immutability is configured/i);
     expect(screen.getByRole('button', { name: /Save with application protection/i })).toBeInTheDocument();
-    expect(screen.getByRole('button', { name: /Retest config/i })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: /Test connection again/i })).toBeInTheDocument();
     editable.unmount();
 
     render(
@@ -1548,7 +1572,7 @@ describe('BackupTab', () => {
     );
     await screen.findByText(/Provider immutability is configured/i);
     expect(screen.queryByRole('button', { name: /Save with application protection/i })).toBeNull();
-    expect(screen.queryByRole('button', { name: /Retest config/i })).toBeNull();
+    expect(screen.queryByRole('button', { name: /Test connection again/i })).toBeNull();
   });
 
   it('a read-only viewer can read the advanced retention section (#12469)', async () => {
@@ -1572,7 +1596,7 @@ describe('BackupTab', () => {
     );
     await screen.findByText('Primary S3');
 
-    fireEvent.click(screen.getByRole('button', { name: /^Test$/i }));
+    fireEvent.click(screen.getByRole('button', { name: /^Test connection$/i }));
     await waitFor(() => expect(fetchMock).toHaveBeenCalledWith('/backup/configs/config-1/test', expect.anything()));
     fireEvent.click(screen.getByRole('button', { name: /^Edit$/i }));
     expect(reporter).not.toHaveBeenCalledWith(true);

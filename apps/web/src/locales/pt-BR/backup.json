@@ -2177,7 +2177,7 @@
     },
     "storage": {
       "label": "Problema de armazenamento",
-      "hint": "O Breeze não conseguiu gravar no destino do backup, ou a autorização de envio expirou. Teste a configuração de armazenamento e verifique as credenciais e o espaço livre."
+      "hint": "O Breeze não conseguiu gravar no destino do backup, ou a autorização de envio expirou. Execute Testar conexão no destino e verifique as credenciais e o espaço livre."
     },
     "device_disk_low": {
       "label": "Pouco espaço em disco no dispositivo",
@@ -2254,7 +2254,7 @@
     },
     "destination": {
       "title": "{{name}}: o último backup falhou em {{failing}} de {{total}} dispositivos",
-      "refusing": "O destino de backup recusa solicitações ou informa que o bucket ou seus objetos estão ausentes. Verifique se a chave de acesso é válida e pode gravar, se o bucket ainda existe, e sua política e regras de ciclo de vida. Depois teste a conexão.",
+      "refusing": "O destino de backup recusa solicitações ou informa que o bucket ou seus objetos estão ausentes. Verifique se a chave de acesso é válida e pode gravar, se o bucket ainda existe, e sua política e regras de ciclo de vida. Depois execute Testar conexão.",
       "link": "Abrir perfis de backup para testar a conexão"
     }
   },
