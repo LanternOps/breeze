@@ -2610,16 +2610,11 @@
       "serviceNameInvalid": "Geben Sie einen Dienstnamen ohne Steuerzeichen und ohne führendes „-“ ein (höchstens 256 Byte)."
     },
     "deviceDrawer": {
-      "failedToFetchDevices": "Geräte konnten nicht abgerufen werden",
       "devicesWith": "Geräte mit {{name}}",
       "by": "von {{vendor}}",
       "noDevicesFoundWithThisSoftware": "Mit dieser Software wurden keine Geräte gefunden.",
-      "hostname": "Hostname",
-      "oS": "Betriebssystem",
       "version": "Version",
-      "lastSeen": "Zuletzt gesehen",
-      "deviceTotal_one": "{{count}} Gerät insgesamt",
-      "deviceTotal_other": "{{count}} Geräte insgesamt"
+      "lastSeen": "Zuletzt gesehen"
     },
     "policyForm": {
       "dryRunUnassigned": "0 Geräte — meist, weil diese Richtlinie noch keinem Gerät zugewiesen ist; eine vollständig konforme Flotte oder eine leere Standort-Freigabeliste ergibt ebenfalls 0",
