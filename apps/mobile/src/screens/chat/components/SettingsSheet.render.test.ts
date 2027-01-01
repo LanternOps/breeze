@@ -1,10 +1,11 @@
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { ReactElement } from 'react';
 
 // No React Native test runtime here (see vitest.config.ts): `draw` walks the
 // real components. Effects do not run unless a test asks for them.
 const h = vi.hoisted(() => ({
   runEffects: false,
+  cleanups: [] as (() => void)[],
   ref: null as { current: unknown } | null,
   connected: true,
   state: {} as Record<string, any>,
@@ -15,7 +16,10 @@ vi.mock('react', async (original) => ({
   ...(await original<typeof import('react')>()),
   useCallback: (fn: unknown) => fn,
   useMemo: (fn: () => unknown) => fn(),
-  useEffect: (fn: () => void) => { if (h.runEffects) fn(); },
+  useEffect: (fn: () => void | (() => void)) => {
+    const cleanup = h.runEffects ? fn() : undefined;
+    if (cleanup) h.cleanups.push(cleanup);
+  },
   useRef: (current: unknown) => h.ref ?? { current },
   useState: (initial: unknown) => [typeof initial === 'function' ? (initial as () => unknown)() : initial, vi.fn()],
 }));
@@ -92,6 +96,7 @@ const device = {
 const init = { type: '@@init' };
 beforeEach(() => {
   h.ref = null;
+  h.cleanups = [];
   h.runEffects = false;
   h.connected = true;
   h.dispatched = [];
@@ -209,19 +214,48 @@ describe('spoken names', () => {
     expect(around.every((n) => n.props.accessible === false && n.props.focusable === false)).toBe(true);
   });
 
-  it('a message is announced once per showing, also when its outlet changes', () => {
-    vi.useFakeTimers();
-    h.runEffects = true;
+  describe('a message', () => {
     const show = (text: string) => Toast({ text, kind: 'error', onHidden: vi.fn() });
-    show('Could not revoke device.');
-    vi.advanceTimersByTime(50);
-    show('Could not revoke device.');
-    expect(h.announce.mock.calls).toEqual([['Could not revoke device.', { queue: true }]]);
-    show('Device revoked.');
-    vi.advanceTimersByTime(3000);
-    show('Device revoked.');
-    expect(h.announce).toHaveBeenCalledTimes(3);
-    vi.useRealTimers();
+    const takeDown = () => h.cleanups.splice(0).forEach((cleanup) => cleanup());
+    const spoken = () => h.announce.mock.calls.map((c) => c[0]);
+    beforeEach(() => { vi.useFakeTimers(); h.runEffects = true; });
+    afterEach(() => { vi.useRealTimers(); });
+
+    it('that is taken down at once is silent', () => {
+      show('Approved.');
+      vi.advanceTimersByTime(100);
+      takeDown();
+      vi.advanceTimersByTime(5000);
+      expect(spoken()).toEqual([]);
+    });
+
+    it('that stays is spoken once, after it has stood for a moment', () => {
+      show('Could not revoke device.');
+      expect(spoken()).toEqual([]);
+      vi.advanceTimersByTime(5000);
+      expect(h.announce.mock.calls).toEqual([['Could not revoke device.', { queue: true }]]);
+    });
+
+    it('that moves to another outlet is spoken once, whether early or late', () => {
+      show('Moved early.');
+      takeDown();
+      show('Moved early.');
+      vi.advanceTimersByTime(1000);
+      expect(spoken()).toEqual(['Moved early.']);
+      takeDown();
+      show('Moved early.');
+      vi.advanceTimersByTime(500);
+      expect(spoken()).toEqual(['Moved early.']);
+    });
+
+    it('that comes again later is spoken again', () => {
+      show('Device revoked.');
+      vi.advanceTimersByTime(3000);
+      takeDown();
+      show('Device revoked.');
+      vi.advanceTimersByTime(3000);
+      expect(spoken()).toEqual(['Device revoked.', 'Device revoked.']);
+    });
   });
 
   it('a "Try again" says once how it ended; opening Settings says nothing', () => {
