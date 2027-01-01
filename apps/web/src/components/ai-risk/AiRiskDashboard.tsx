@@ -159,7 +159,7 @@ const TABS: Array<{
 const TAB_IDS: readonly Tab[] = TABS.map((tab) => tab.id);
 const FIRST_TAB: Tab = "guardrails";
 /** Every read of these tabs asks for `ai_sessions:read_all`, which technicians and viewers do not have. */
-const AUDIT_TABS: readonly Tab[] = ["analytics", "approvals", "denials"];
+const AUDIT_TABS: readonly Tab[] = ["analytics", "approvals", "denials", "discovery"];
 const TIME_RANGES: {
   labelKey: string;
   value: TimeRange;
