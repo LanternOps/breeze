@@ -115,6 +115,9 @@ export function LifecyclePlanTable({
                     {row.kind === 'device' && enableSelfService ? (
                       <a
                         href={withBase(`/devices#${row.id}`)}
+                        // The browser follows it, not the router: that one changes the
+                        // address without a hashchange, which DevicesPage waits for.
+                        data-astro-reload
                         data-testid={`lifecycle-plan-row-link-${row.id}`}
                         className="block font-semibold text-foreground underline-offset-4 hover:underline"
                       >

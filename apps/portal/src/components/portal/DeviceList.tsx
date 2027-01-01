@@ -14,7 +14,7 @@ import {
   LoadFailed,
   Pager,
 } from './ui';
-import { PAGE_SIZE, PAST_CACHE, useMounted, usePagedList, type FirstPage } from './usePagedList';
+import { PAGE_SIZE, PAST_CACHE, useMounted, usePagedList, type FirstPage, type Search } from './usePagedList';
 
 interface DeviceListProps extends FirstPage {
   devices: Device[];
@@ -145,6 +145,13 @@ const HIGHLIGHT_DURATION_MS = 3000;
 /** The address names a device: worth looking for it on the later pages. */
 const DEVICE_ID = /^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/i;
 
+/** What the reader is told about the search for that device. */
+const SEARCH_NOTICE: Record<Search, string> = {
+  running: 'Looking for this device…',
+  missing: "We couldn't find this device in your list. Your IT team can help.",
+  failed: "We couldn't look for this device just now. Reload the page to try again.",
+};
+
 export function DeviceList({
   devices: firstRows,
   total,
@@ -177,9 +184,15 @@ export function DeviceList({
     if (!id) return;
     if (devices.some((d) => d.id === id)) {
       setHighlightedId(id);
-    } else if (DEVICE_ID.test(id)) {
-      void list.find((d) => d.id === id).then((found) => {
-        if (found) setHighlightedId(id);
+    } else if (DEVICE_ID.test(id) && !list.failed) {
+      void list.find((d) => d.id === id).then((result) => {
+        if (result === 'found') setHighlightedId(id);
+        if (result === 'missing') {
+          // Out of the address, so that a reload does not search every page again.
+          // The state stays: the router ignores "back" to an entry without it.
+          const { pathname, search } = window.location;
+          window.history.replaceState(window.history.state, '', pathname + search);
+        }
       });
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps -- the address is read once, on arrival
@@ -229,6 +242,15 @@ export function DeviceList({
           action={exportAction}
         />
       )}
+
+      {/* Always there, so that a screen reader hears its words change. */}
+      <p
+        role="status"
+        data-testid="portal-device-search"
+        className={cn('text-sm text-muted-foreground', list.search && 'mb-4')}
+      >
+        {list.search && SEARCH_NOTICE[list.search]}
+      </p>
 
       <div {...list.regionProps}>
       {list.failed ? (

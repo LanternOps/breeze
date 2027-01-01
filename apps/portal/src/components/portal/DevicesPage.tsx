@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { publicApiPath, type Device, type HardwareLifecyclePortalLatestDto } from '@/lib/api';
 import { Download } from 'lucide-react';
 import { cn } from '@/lib/utils';
@@ -49,10 +49,20 @@ export function DevicesPage({
   // available on the server), so hydration never disagrees; the effect then
   // reads the real hash once mounted.
   const [tab, setTab] = useState<Tab>('devices');
+  // The view-transition router ignores "back" to a history entry without its state:
+  // the address would change and the page would not. So every entry made here gets it.
+  const routerState = useRef<unknown>(null);
 
   useEffect(() => {
     if (typeof window === 'undefined' || lifecycle === null) return;
-    const read = () => setTab(window.location.hash === '#lifecycle' ? 'lifecycle' : 'devices');
+    const read = () => {
+      // A link followed by the browser itself (the plan's rows) makes an entry without state.
+      if (window.history.state === null && routerState.current !== null) {
+        window.history.replaceState(routerState.current, '');
+      }
+      routerState.current = window.history.state;
+      setTab(window.location.hash === '#lifecycle' ? 'lifecycle' : 'devices');
+    };
     read();
     window.addEventListener('hashchange', read);
     return () => window.removeEventListener('hashchange', read);
@@ -94,7 +104,8 @@ export function DevicesPage({
                 // navigation makes Chrome treat the click as keyboard-like
                 // and paint the default focus box on the tab. Back/forward
                 // still fire `hashchange`, which the effect above handles.
-                window.history.pushState(null, '', `#${t.key}`);
+                routerState.current = window.history.state;
+                window.history.pushState(window.history.state, '', `#${t.key}`);
                 setTab(t.key);
               }}
               className={cn(

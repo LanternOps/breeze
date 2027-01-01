@@ -128,12 +128,33 @@ describe('DevicesPage tab focus and history', () => {
   });
 
   it('records the tab in history without a fragment navigation (which would flash a focus box)', () => {
+    window.history.replaceState(null, '', '/');
     const push = vi.spyOn(window.history, 'pushState');
     render(<DevicesPage devices={[laptop]} error={null} lifecycle={lifecycle} />);
     fireEvent.click(screen.getByRole('tab', { name: 'Hardware lifecycle' }));
     expect(push).toHaveBeenCalledWith(null, '', '#lifecycle');
     expect(screen.getByRole('tab', { name: 'Hardware lifecycle' })).toHaveAttribute('aria-selected', 'true');
     push.mockRestore();
+  });
+
+  // The view-transition router ignores "back" to an entry whose state is null:
+  // the address would change and the page would not.
+  it("keeps the router's history state on a tab click and on a click on a computer in the plan", () => {
+    window.history.replaceState({ index: 4 }, '', '/');
+    render(<DevicesPage devices={[laptop]} error={null} lifecycle={lifecycle} />);
+    fireEvent.click(screen.getByRole('tab', { name: 'Hardware lifecycle' }));
+    expect(window.location.hash).toBe('#lifecycle');
+    expect(window.history.state).toEqual({ index: 4 });
+
+    // What the browser does with a link it follows itself: an entry without state.
+    act(() => {
+      window.history.pushState(null, '', '#d-1');
+      window.dispatchEvent(new HashChangeEvent('hashchange'));
+    });
+    expect(screen.getByRole('tab', { name: 'Devices' })).toHaveAttribute('aria-selected', 'true');
+    expect(window.location.hash).toBe('#d-1');
+    expect(window.history.state).toEqual({ index: 4 });
+    window.history.replaceState(null, '', '/');
   });
 });
 
