@@ -58,7 +58,13 @@
       "linuxFirstRun": "On Linux, make the download executable (chmod +x) and run it once. That registers the viewer, so sessions open automatically from then on.",
       "linuxFuse": "If it exits without opening a window, it needs FUSE 2: install libfuse2t64 (Debian 13 / Ubuntu 24.04+) or libfuse2 on older releases, or run it with --appimage-extract-and-run.",
       "title": "Viewer didn't open?",
-      "viewerDescription": "If the viewer opened, you can dismiss this. Otherwise, download it below.",
+      "viewerDescription": "If the viewer opened, you can dismiss this. Otherwise, install it on this computer:",
+      "installWindows": "Open the downloaded file and follow the installer.",
+      "installMacos": "Open the downloaded file, drag Breeze Viewer to Applications and open it once.",
+      "installOther": "On Windows and macOS, open the downloaded file and install the viewer.",
+      "connectAgain": "Press “{{action}}” again.",
+      "chooseAgain": "Choose “{{choice}}” again.",
+      "attemptEnded": "This connection attempt has ended. The last step starts a new one.",
       "vncDescription": "Open the VNC session in your browser instead."
     },
     "launcherSkip": {
