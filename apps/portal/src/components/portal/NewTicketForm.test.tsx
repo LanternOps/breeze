@@ -8,7 +8,9 @@ import type { PortalTicketForm } from '@/lib/api';
 vi.mock('@/lib/navigation', () => ({ navigateTo: vi.fn() }));
 vi.mock('@/lib/api', () => ({
   portalApi: {
-    createTicket: vi.fn()
+    createTicket: vi.fn(),
+    // Who is signed in, for the kept draft (NewTicketForm.draft.test.tsx).
+    getProfile: vi.fn(async () => ({ error: 'Network error' }))
   }
 }));
 

@@ -1,13 +1,13 @@
 import { withBase } from '@/lib/basePath';
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { ArrowLeft, AlertCircle, Download } from 'lucide-react';
 import { QuoteDocumentView, quoteAgreementLinks, type DocumentHostComponents } from '@breeze/document-ui';
-import { type QuoteDetail, publicApiPath, portalApi } from '@/lib/api';
+import { type ApiResponse, type QuoteDetail, publicApiPath, portalApi } from '@/lib/api';
 import { money, shortDate } from '@/lib/format';
 import { computeChargeNow } from '@/lib/invoiceDeposit';
 import { quoteModelFor } from '@/lib/quoteDocument';
 import { portalQuoteHostComponents, quoteAssetSource } from './documentHostComponents';
-import { BTN_PRIMARY, BTN_SECONDARY } from './ui';
+import { BTN_PRIMARY, BTN_SECONDARY, Notice } from './ui';
 import { SignaturePanel } from './SignaturePanel';
 
 interface QuoteDetailViewProps {
@@ -31,6 +31,13 @@ export function QuoteDetailView({ detail: detailProp, initial, components, error
   // quote that was already converted when the page loaded — the portal's QuoteHeader
   // type doesn't expose convertedInvoiceId, so those customers get the invoice list.
   const [acceptedInvoiceId, setAcceptedInvoiceId] = useState<string | null>(null);
+  // This acceptance issued no invoice (only recurring lines): the draft cannot be
+  // opened, so the accepted state promises and links none.
+  const [invoiceFollows, setInvoiceFollows] = useState(false);
+  // Only an explicit false withholds the form; the accept route decides anyway.
+  const [canAccept, setCanAccept] = useState(detail?.canAccept !== false);
+  // Known only after a re-read when the proposal was replaced while the page was open.
+  const [successorId, setSuccessorId] = useState(detail?.quote.supersededByQuoteId ?? null);
   // The pay route 409s when this proposal can't be paid online (no Stripe connection,
   // nothing left to charge). That's terminal, so drop the CTA instead of leaving a
   // button whose only outcome is the same error again.
@@ -39,6 +46,13 @@ export function QuoteDetailView({ detail: detailProp, initial, components, error
   // onlinePaymentAvailable. Only an explicit false hides the CTA; a failed lookup
   // keeps it, and the pay route's 409 stays the backstop.
   const [onlinePaymentOff, setOnlinePaymentOff] = useState(false);
+  // Once this person's answer replaced the form, and the focused button with it,
+  // the keyboard continues at the outcome. Never on a page that merely opened.
+  const outcomeRef = useRef<HTMLDivElement>(null);
+  const answered = useRef(false);
+  useEffect(() => {
+    if (answered.current) outcomeRef.current?.focus();
+  }, [status, canAccept]);
   // The model follows the status this page moved the proposal into, so the header pill changes without a refetch.
   const model = useMemo(() => (detail ? quoteModelFor(detail, status) : null), [detail, status]);
   const hostComponents = useMemo(
@@ -75,16 +89,62 @@ export function QuoteDetailView({ detail: detailProp, initial, components, error
   const dueOnAcceptance = quote.dueOnAcceptanceTotal ?? quote.oneTimeTotal ?? quote.total;
   const currency = quote.currencyCode;
 
+  const provider = branding?.partnerName || 'your provider';
+
+  /**
+   * Accept or decline was refused. The proposal may have moved on since the page
+   * loaded: answered in another tab, or by an attempt whose own answer was lost;
+   * replaced; expired; sent to someone else. Show that state instead of a status
+   * error under a form that can only fail again.
+   */
+  const showRefusal = async (res: ApiResponse<unknown>) => {
+    let latest: QuoteDetail | undefined;
+    if (res.statusCode === 403 || res.statusCode === 409 || res.statusCode === 410) {
+      try {
+        latest = (await portalApi.getQuote(quote.id, { redirectOnUnauthorized: false })).data?.data;
+      } catch (err) {
+        console.error('[portal] quote refresh after a refused answer failed', err);
+      }
+    }
+    setBusy(false);
+    // The stored status can lag the expiry date until the next sweep.
+    const now = res.code === 'QUOTE_EXPIRED' ? 'expired' : latest?.quote.status;
+    if (now === 'converted' || now === 'expired') {
+      setStatus(now);
+      return;
+    }
+    if (now === 'declined') {
+      setStatus(now);
+      setMsg('This proposal has been declined.');
+      return;
+    }
+    if (now === 'superseded') {
+      setStatus(now);
+      setSuccessorId(latest?.quote.supersededByQuoteId ?? null);
+    } else if (latest?.canAccept === false) {
+      setCanAccept(false);
+      return;
+    }
+    setMsg(res.error ?? null);
+    setMsgError(true);
+  };
+
   const accept = async (signerName: string) => {
     if (busy || !signerName.trim()) return;
+    answered.current = true;
     setBusy(true);
     setMsg(null);
     setMsgError(false);
     const res = await portalApi.acceptQuote(quote.id, signerName.trim());
     if (res.error) {
+      await showRefusal(res);
+      return;
+    }
+    if (res.data?.data?.invoiceIssued === false) {
       setBusy(false);
-      setMsg(res.error);
-      setMsgError(true);
+      setStatus('converted');
+      setInvoiceFollows(true);
+      setMsg('Accepted. Your service starts as agreed; the first invoice follows.');
       return;
     }
     const invoiceId = res.data?.data?.invoiceId ?? null;
@@ -112,16 +172,16 @@ export function QuoteDetailView({ detail: detailProp, initial, components, error
   // so backing out of the prompt declined the proposal anyway.
   const decline = async (reason?: string) => {
     if (busy) return;
+    answered.current = true;
     setBusy(true);
     setMsg(null);
     setMsgError(false);
     const res = await portalApi.declineQuote(quote.id, reason);
-    setBusy(false);
     if (res.error) {
-      setMsg(res.error);
-      setMsgError(true);
+      await showRefusal(res);
       return;
     }
+    setBusy(false);
     setStatus('declined');
     setMsg('Proposal declined — your provider has been notified.');
   };
@@ -164,6 +224,39 @@ export function QuoteDetailView({ detail: detailProp, initial, components, error
   const canPay = acceptedInvoiceId !== null && !payUnavailable && !onlinePaymentOff && Number(payCharge.amount) > 0;
   const invoiceHref = withBase(acceptedInvoiceId ? `/invoices/${acceptedInvoiceId}` : '/invoices');
 
+  const askProvider = (
+    <>
+      Contact {provider}
+      {branding?.supportEmail && (
+        <>
+          {' at '}
+          <a href={`mailto:${branding.supportEmail}`} className="break-words font-medium underline underline-offset-2">
+            {branding.supportEmail}
+          </a>
+        </>
+      )}
+    </>
+  );
+
+  // Stands where the signing form would: the reason there is none, and whom to ask.
+  let noForm: ReactNode;
+  if (status === 'expired') {
+    noForm = (
+      <Notice tone="neutral" data-testid="quote-expired">
+        <p>This proposal has expired and can no longer be accepted.</p>
+        <p>{askProvider} if you would still like to go ahead.</p>
+      </Notice>
+    );
+  } else if (open && !canAccept) {
+    // The recipients are not shown on this page, so the notice names nobody.
+    noForm = (
+      <Notice tone="neutral" data-testid="quote-not-recipient">
+        <p>Only the person this proposal was sent to can accept or decline it.</p>
+        <p>{askProvider} if you don't know who that is.</p>
+      </Notice>
+    );
+  }
+
   return (
     <div className="space-y-5" data-testid="quote-detail">
       <div className="flex flex-wrap items-center justify-between gap-3">
@@ -191,8 +284,8 @@ export function QuoteDetailView({ detail: detailProp, initial, components, error
       {status === 'superseded' && (
         <div className="rounded-md border border-muted-foreground/30 bg-muted/40 p-4 text-sm" data-testid="portal-quote-superseded">
           <p>This proposal has been replaced by a newer version.</p>
-          {quote.supersededByQuoteId && (
-            <a className="underline" href={withBase(`/quotes/${quote.supersededByQuoteId}`)} data-testid="portal-quote-successor-link">
+          {successorId && (
+            <a className="underline" href={withBase(`/quotes/${successorId}`)} data-testid="portal-quote-successor-link">
               View the current proposal
             </a>
           )}
@@ -203,7 +296,7 @@ export function QuoteDetailView({ detail: detailProp, initial, components, error
         model={model}
         components={hostComponents}
         slots={{
-          signature: open ? (
+          signature: open && canAccept ? (
             <div className="space-y-10">
               <SignaturePanel
                 onAccept={(signerName) => void accept(signerName)}
@@ -228,28 +321,38 @@ export function QuoteDetailView({ detail: detailProp, initial, components, error
                 </div>
               )}
             </div>
-          ) : undefined,
+          ) : noForm && (
+            <div ref={outcomeRef} tabIndex={-1} className="focus:outline-none">{noForm}</div>
+          ),
         }}
       />
 
       {/* Failures render on their own, outside the accepted panel, so a failed pay
           attempt is never dressed up in success styling. */}
       {!open && msg && msgError && (
-        <div data-testid="quote-msg" role="alert" className="rounded-md bg-destructive/10 p-3 text-sm text-destructive-on-tint">
+        <div
+          ref={status === 'converted' ? undefined : outcomeRef}
+          tabIndex={-1}
+          data-testid="quote-msg"
+          role="alert"
+          className="rounded-md bg-destructive/10 p-3 text-sm text-destructive-on-tint focus:outline-none"
+        >
           {msg}
         </div>
       )}
       {!open && msg && !msgError && status !== 'converted' && (
-        <div data-testid="quote-msg" role="status" className="rounded-md bg-muted p-3 text-sm">
+        <div ref={outcomeRef} tabIndex={-1} data-testid="quote-msg" role="status" className="rounded-md bg-muted p-3 text-sm focus:outline-none">
           {msg}
         </div>
       )}
 
       {status === 'converted' && (
         <div
+          ref={outcomeRef}
+          tabIndex={-1}
           data-testid="quote-accept-success"
           role="status"
-          className="space-y-3 rounded-md bg-success/10 p-4 text-sm text-success-on-tint"
+          className="focus:outline-none space-y-3 rounded-md bg-success/10 p-4 text-sm text-success-on-tint"
         >
           <p>{!msgError && msg ? msg : 'This proposal has been accepted.'}</p>
           {quote.acceptanceOrigin === 'on_behalf' && (
@@ -262,35 +365,37 @@ export function QuoteDetailView({ detail: detailProp, initial, components, error
             // reads as a bug to the customer — fall back, and drop the date
             // clause entirely rather than printing an empty one.
             <p data-testid="quote-accepted-on-behalf">
-              Accepted on your behalf by {branding?.partnerName || 'your provider'}
+              Accepted on your behalf by {provider}
               {quote.acceptedAt ? ` on ${shortDate(quote.acceptedAt)}` : ''}.
             </p>
           )}
           {onlinePaymentOff && acceptedInvoiceId !== null && (
             <p data-testid="quote-pay-offline">
-              {`Online payment isn't available for this invoice. Please contact ${branding?.partnerName || 'your provider'} to pay.`}
+              {`Online payment isn't available for this invoice. Please contact ${provider} to pay.`}
             </p>
           )}
-          <div className="flex flex-wrap items-center gap-3">
-            {canPay && (
-              <button
-                type="button"
-                data-testid="quote-pay"
-                disabled={busy}
-                onClick={() => void pay()}
-                className={BTN_PRIMARY}
+          {!invoiceFollows && (
+            <div className="flex flex-wrap items-center gap-3">
+              {canPay && (
+                <button
+                  type="button"
+                  data-testid="quote-pay"
+                  disabled={busy}
+                  onClick={() => void pay()}
+                  className={BTN_PRIMARY}
+                >
+                  {busy ? 'Opening secure checkout' : payLabel}
+                </button>
+              )}
+              <a
+                href={invoiceHref}
+                data-testid="quote-accepted-invoice"
+                className="text-sm font-medium underline underline-offset-2"
               >
-                {busy ? 'Opening secure checkout' : payLabel}
-              </button>
-            )}
-            <a
-              href={invoiceHref}
-              data-testid="quote-accepted-invoice"
-              className="text-sm font-medium underline underline-offset-2"
-            >
-              {acceptedInvoiceId ? 'View invoice' : 'View your invoices'}
-            </a>
-          </div>
+                {acceptedInvoiceId ? 'View invoice' : 'View your invoices'}
+              </a>
+            </div>
+          )}
         </div>
       )}
 

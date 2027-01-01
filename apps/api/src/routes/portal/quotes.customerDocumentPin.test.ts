@@ -95,8 +95,9 @@ const D19_REMOVED_QUOTE_KEYS = [
   'publicResponseJti', 'publicResponseConsumedAt', 'publicResponseOutcome', 'publicLinkRevokedAt',
   'revisionOfQuoteId', 'revisionNumber', 'createdBy', 'createdAt', 'updatedAt',
 ] as const;
-// The ONLY keys the refactor may add (#9418 W2a).
-const PORTAL_ADDITIVE = ['data.quote.displayStatus', 'data.documentLocale'] as const;
+// The ONLY keys the refactor may add (#9418 W2a), plus `canAccept`: whether this
+// portal user is one of the proposal's recipients.
+const PORTAL_ADDITIVE = ['data.quote.displayStatus', 'data.documentLocale', 'data.canAccept'] as const;
 /** The customer header allowlist + the three portal-route fields the page reads. */
 const PORTAL_QUOTE_KEYS = [
   'acceptanceOrigin', 'acceptedAt', 'annualRecurringTotal', 'billToName', 'categoryBreakdown', 'coverPage',
