@@ -243,6 +243,7 @@
   "startRecipe": {
     "title": "Bir kişinin ayrılış işlemlerini yap",
     "close": "Kapat",
+    "notAllowed": "Rolünüz bu tarifi başlatmaya izin vermiyor.",
     "unnamedContact": "Adsız kişi",
     "unnamedSite": "Adsız site",
     "person": {

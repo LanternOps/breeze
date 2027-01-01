@@ -243,6 +243,7 @@
   "startRecipe": {
     "title": "Desligar uma pessoa",
     "close": "Fechar",
+    "notAllowed": "Sua função não permite iniciar esta receita.",
     "unnamedContact": "Contato sem nome",
     "unnamedSite": "Local sem nome",
     "person": {

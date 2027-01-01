@@ -306,3 +306,30 @@ describe('RecipeCard — identity_onboarding (W07 R2b)', () => {
     }
   });
 });
+
+describe('RecipeCard for somebody who may only read', () => {
+  afterEach(() => { viewerPermissions = [{ resource: '*', action: '*' }]; });
+
+  it.each([
+    ['only read', [{ resource: 'ai_agents', action: 'read' }]],
+    ['write AI agents but not organizations', [{ resource: 'ai_agents', action: 'write' }]],
+  ])('offers no start to somebody who may %s, and names no other place to start it', (_what, permissions) => {
+    viewerPermissions = permissions;
+    render(<RecipeCard workflow={workflow()} onStart={vi.fn()} />);
+    expect(screen.getByTestId('recipe-readiness-identity_offboarding')).toHaveTextContent('Ready');
+    expect(screen.queryByTestId('recipe-start-identity_offboarding')).toBeNull();
+    expect(screen.queryByText(/Start this recipe from a device/)).toBeNull();
+  });
+
+  it('shows which tools are missing, without the button that allows them', () => {
+    viewerPermissions = [{ resource: 'ai_agents', action: 'read' }];
+    fetchMock.mockResolvedValue(json({ data: { name: 'Helpdesk', orgId: null } }));
+    render(<RecipeCard
+      workflow={workflow({ readiness: 'setup_required', missingCapabilities: [cap({ key: 'tools', action: { kind: 'add_agent_tools', href: null, toolNames: ['m365_create_user'], agentId: AGENT } })] })}
+      onStart={vi.fn()}
+    />);
+    expect(screen.getByTestId('recipe-missing-tools')).toHaveTextContent('The Microsoft 365 connection lacks the offboarding permissions.');
+    expect(screen.getByTestId('recipe-missing-tools')).toHaveTextContent('m365_create_user');
+    expect(screen.queryByTestId('recipe-missing-action-tools')).toBeNull();
+  });
+});

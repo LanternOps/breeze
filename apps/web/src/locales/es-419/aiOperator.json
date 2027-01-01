@@ -243,6 +243,7 @@
   "startRecipe": {
     "title": "Dar de baja a una persona",
     "close": "Cerrar",
+    "notAllowed": "Su rol no permite iniciar esta receta.",
     "unnamedContact": "Contacto sin nombre",
     "unnamedSite": "Sitio sin nombre",
     "person": {
