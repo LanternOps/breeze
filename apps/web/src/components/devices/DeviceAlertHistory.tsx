@@ -605,13 +605,15 @@ export default function DeviceAlertHistory({
           )}
           {(moreFailed || size < MAX_TAB_ROWS) && <button
             type="button"
-            disabled={growing}
+            // Not `disabled`, which would drop the focus.
+            aria-disabled={growing || undefined}
             onClick={() => {
+              if (growingRef.current) return;
               grow(true);
               if (moreFailed) void fetchAlerts();
               else setFilters({ alertRows: String(size + TAB_ROWS_STEP) });
             }}
-            className="rounded-md border px-3 py-1.5 text-sm font-medium text-foreground hover:bg-muted"
+            className="rounded-md border px-3 py-1.5 text-sm font-medium text-foreground hover:bg-muted aria-disabled:cursor-not-allowed aria-disabled:opacity-50"
           >
             {moreFailed ? t("deviceAlertHistory.retry") : t("deviceAlertHistory.showMore")}
           </button>}
