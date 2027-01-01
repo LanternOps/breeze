@@ -218,12 +218,12 @@ describe('resolveSystemCleanupRunStatus', () => {
 
   describe('what became of a cancelled run', () => {
     const LATE = { receivedAt: '2026-09-19T10:05:00.000Z', commandStatus: 'completed', actions: [{ id: 'a', status: 'completed' }], volumes: [{ mount: '/' }], freedBytes: 7 };
-    const cancelled = async (command: unknown, over: Record<string, unknown> = {}) => {
+    const cancelled = async (command: Record<string, unknown>, over: Record<string, unknown> = {}) => {
       seam.runRows = [{
         id: RUN_ID, status: 'failed', error: 'cancelled_by_operator', commandId: COMMAND_ID, requestedAt: new Date(),
         plan: { deadlineAt: new Date(Date.now() + 60_000).toISOString() }, executedActions: null, ...over,
       }];
-      seam.commandRows = command ? [command] : [];
+      seam.commandRows = [command];
       const result = await resolveSystemCleanupRunStatus({ device: DEVICE, cleanupRunId: RUN_ID });
       return result.ok ? result.run : null;
     };
