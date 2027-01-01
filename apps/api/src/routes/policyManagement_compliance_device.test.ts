@@ -73,9 +73,6 @@ vi.mock('./policyManagement/helpers', async (importOriginal) => {
           id: 'row-1',
           policyId: null,
           configPolicyId: 'feature-link-1',
-          configurationPolicyId: 'policy-1',
-          configurationPolicyName: 'Workstation baseline',
-          configurationPolicyOwner: 'partner',
           configItemName: 'USB storage block',
           deviceId: 'cccccccc-cccc-4ccc-8ccc-cccccccccccc',
           status: 'compliant',
@@ -176,18 +173,6 @@ describe('GET /policies/compliance/device/:deviceId (#1876)', () => {
     expect(body.data).toHaveLength(1);
     expect(body.ruleInfo['feature-link-1']).toBeDefined();
     expect(vi.mocked(getConfigPolicyComplianceForDevice)).toHaveBeenCalledWith(DEVICE_ID, [ORG_ID]);
-  });
-
-  it('says which policy each check belongs to, and whose policy it is', async () => {
-    mockDeviceLookup({ orgId: ORG_ID, siteId: SITE_ID });
-    const res = await app.request(`/policies/compliance/device/${DEVICE_ID}`);
-    const body = (await res.json()) as { data: unknown[] };
-    expect(body.data[0]).toMatchObject({
-      configPolicyId: 'feature-link-1',
-      configurationPolicyId: 'policy-1',
-      configurationPolicyName: 'Workstation baseline',
-      configurationPolicyOwner: 'partner',
-    });
   });
 
   it('never returns an observed registry value, even from a row stored before #11976', async () => {

@@ -9,18 +9,12 @@ import { useRecordFetch } from "@/hooks/useRecordOrg";
 import { useTranslation } from "react-i18next";
 import { formatDateTime } from "@/lib/dateTimeFormat";
 import { hasProbeLimitNotCollected } from "@/lib/complianceProbeLimit";
-import { useJwtClaims } from "@/lib/authScope";
-import { canOpenPolicy } from "./effectiveConfigPrecedence";
 import "../../lib/i18n";
 
 type ComplianceRow = {
   id: string;
   policyId: string | null;
   configPolicyId: string | null;
-  /** The policy that the check is written in; null when it is gone or this person cannot read it. */
-  configurationPolicyId?: string | null;
-  configurationPolicyName?: string | null;
-  configurationPolicyOwner?: "organization" | "partner" | null;
   configItemName: string | null;
   deviceId: string;
   status: "compliant" | "non_compliant" | "pending" | "error" | string;
@@ -32,6 +26,9 @@ type ComplianceRow = {
   deviceStatus?: string | null;
   deviceOsType?: string | null;
 };
+
+/** The policies, by the feature link that a row carries as its `configPolicyId`. Not every policy is in it. */
+type RuleInfo = Record<string, Array<{ configPolicyId: string; configPolicyName: string }> | undefined>;
 
 type DeviceComplianceTabProps = {
   deviceId: string;
@@ -56,8 +53,8 @@ export default function DeviceComplianceTab({
 }: DeviceComplianceTabProps) {
   const fetchWithAuth = useRecordFetch();
   const { t } = useTranslation("devices");
-  const claims = useJwtClaims();
   const [rows, setRows] = useState<ComplianceRow[]>([]);
+  const [ruleInfo, setRuleInfo] = useState<RuleInfo>({});
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<LoadError | null>(null);
 
@@ -68,7 +65,8 @@ export default function DeviceComplianceTab({
       const response = await fetchWithAuth(
         `/policies/compliance/device/${deviceId}`,
       );
-      const json = await readBody<{ data?: ComplianceRow[] }>(response);
+      const json = await readBody<{ data?: ComplianceRow[]; ruleInfo?: RuleInfo }>(response);
+      setRuleInfo(json?.ruleInfo ?? {});
       setRows(Array.isArray(json?.data) ? json.data : []);
     } catch (err) {
       setError(loadErrorFromThrown(err));
@@ -201,8 +199,7 @@ export default function DeviceComplianceTab({
                 </tr>
               ) : (
                 sorted.map((row) => {
-                  const { configurationPolicyId: policyId, configurationPolicyName: policyName, configurationPolicyOwner: owner } = row;
-                  const opens = !!policyId && canOpenPolicy(policyId, owner ? { [policyId]: owner } : undefined, claims);
+                  const policy = row.configPolicyId ? ruleInfo[row.configPolicyId]?.[0] : undefined;
                   const probeLimit = hasProbeLimitNotCollected(row.details);
                   return (
                   <tr
@@ -214,13 +211,13 @@ export default function DeviceComplianceTab({
                       {row.configItemName ?? t("recordWords.compliance.rule")}
                     </td>
                     <td className="px-4 py-3">
-                      {!policyName ? (
-                        <MissingValue reason="unknown" hint={t("deviceComplianceTab.policyNotNamed")} />
-                      ) : opens ? (
-                        <a href={`/configuration-policies/${policyId}`} className={ENTITY_LINK_CLASS}>
-                          {policyName}
+                      {policy?.configPolicyName ? (
+                        <a href={`/configuration-policies/${policy.configPolicyId}`} className={ENTITY_LINK_CLASS}>
+                          {policy.configPolicyName}
                         </a>
-                      ) : policyName}
+                      ) : (
+                        <MissingValue reason="unknown" hint={t("deviceComplianceTab.policyNotNamed")} />
+                      )}
                     </td>
                     <td className="px-4 py-3">
                       <div className="flex flex-wrap items-center gap-1.5">

@@ -134,8 +134,6 @@ async function seed() {
     return {
       partnerId: partner.id,
       orgId: org.id,
-      orgPolicyId: orgPolicy!.id,
-      partnerPolicyId: partnerPolicy!.id,
       deviceId: device.id,
       /** Render a result row as `<org|partner|gone>:<rule name>` for assertions. */
       label: (row: { configPolicyId: string | null; configItemName: string | null }) =>
@@ -200,39 +198,5 @@ describe('device compliance hides results of removed or renamed rules (#12187)',
       'partner:Disk encryption',
     ]);
     expect(await withDbAccessContext(SYSTEM_CTX, () => countDeviceComplianceAttention(s.deviceId))).toBe(4);
-  });
-});
-
-describe('the policy that a compliance result belongs to', () => {
-  async function policies(ctx: DbAccessContext, s: Awaited<ReturnType<typeof seed>>) {
-    const { rows } = await withDbAccessContext(ctx, () => getConfigPolicyComplianceForDevice(s.deviceId, [s.orgId]));
-    return Object.fromEntries(rows.map((row) => [
-      s.label(row),
-      [row.configurationPolicyId, row.configurationPolicyName, row.configurationPolicyOwner],
-    ]));
-  }
-
-  it('org session: names its own policy and the one for all organizations, and none where the policy is gone', async () => {
-    const s = await seed();
-    expect(await policies(orgContext(s.orgId, s.partnerId), s)).toEqual({
-      'org:Firewall enabled': [s.orgPolicyId, 'Org baseline', 'organization'],
-      'partner:Disk encryption': [s.partnerPolicyId, 'Partner-wide baseline', 'partner'],
-      'gone:Deleted policy rule': [null, null, null],
-    });
-  });
-
-  it('a policy that the session cannot read gets no id and no name, and its results stay', async () => {
-    const s = await seed();
-    const named = await policies(orgSsoContext(s.orgId), s);
-    expect(named['partner:Disk encryption']).toEqual([null, null, null]);
-    expect(named['org:Firewall enabled']).toEqual([s.orgPolicyId, 'Org baseline', 'organization']);
-  });
-
-  it('names a policy that is no longer active: its last results are still listed', async () => {
-    const s = await seed();
-    await withDbAccessContext(SYSTEM_CTX, () =>
-      db.update(configurationPolicies).set({ status: 'inactive' }).where(eq(configurationPolicies.id, s.orgPolicyId)));
-    expect((await policies(orgContext(s.orgId, s.partnerId), s))['org:Firewall enabled'])
-      .toEqual([s.orgPolicyId, 'Org baseline', 'organization']);
   });
 });
