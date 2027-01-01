@@ -47,28 +47,28 @@ An optional `orgId` query parameter allows partner-scoped users to filter the su
 
 ### Device Monitoring
 
-Devices live under the **Systems** tab. Tap **View all devices** to open a browsable list of managed devices; each device card displays:
+Devices live under the **Systems** tab. Tap **All devices** to open a browsable list of managed devices. Each row shows:
 
 - Device name (display name or hostname)
-- Operating system with platform-specific icon (Windows, macOS, Linux)
-- Online/offline/warning status badge
-- Last seen timestamp
-- Live resource metrics (CPU, memory, disk usage) for online devices with progress bar indicators
-- Organization and site context
+- Organization and site where they are known, otherwise the operating system
+- Status as a word: Online, Offline, Maintenance, Quarantined, Updating or Pending
+- When the device was last seen, unless it is online
 
-The device list supports pull-to-refresh, a free-text filter over name, hostname, site, and operating system, and **All / Online / Offline** chips (a device in a warning state counts as offline). Offline machines are sorted first so problems surface at the top. Decommissioned devices are excluded by default unless explicitly filtered.
+**Search by name** looks through the names of all your devices, not only those already on screen. Site and operating system are not searched. The **All / Online / Offline** chips show the server's totals. **Offline** counts the devices with the status Offline, the same as the Systems tab: a device in maintenance is listed under **All** only. Decommissioned devices are not listed.
 
-The list holds one page of devices at a time rather than the entire fleet, so a filter that finds nothing means nothing matched *on the loaded page* -- the screen says so explicitly instead of implying the fleet is empty.
+Above the rows the list says how many it shows, for example **Showing 100 of 240 devices**. Scroll down or tap **Show more** for the next ones. When all devices fit in one go, offline devices come first; a longer list is sorted by hostname.
 
-Tapping a device opens a detail screen with the following rows (a field with no value renders as `—`, never blank):
+If the first load fails, the screen says **Could not load devices.** and offers **Try again**. If a later refresh fails, the rows stay and a notice says that they may be out of date.
+
+Tapping a device opens a detail screen. It shows what the list already knew at once, then reads the device from the server each time you open it or return to it. Status, buttons and fields follow that answer. If the read fails, a notice says so and offers **Try again**.
 
 | Field | Notes |
 |-------|-------|
 | **Hostname** | |
-| **IP address** | LAN IP on the first line; the public/WAN IP is appended on a second line only when known |
-| **Logged-in user** | |
+| **IP address** | LAN IP on the first line; the public/WAN IP is appended on a second line only when known. `—` when the device has none |
+| **Logged-in user** | `—` when nobody is known |
 | **Operating system** | OS label with its version appended (`Windows 11 · 23H2`); an unknown version falls back to the bare OS label rather than a dash |
-| **Open alerts** | A real count, including `· 0` -- only a count that hasn't been reported yet shows a dash |
+| **Open alerts** | A real count, including `· 0`. The row is left out while the count is not known |
 | **Open tickets** | Same convention as open alerts |
 | **Agent version** | |
 | **Last seen** | |
@@ -79,7 +79,7 @@ Below the fields, live **CPU**, **memory**, and **disk** metrics are retrieved f
 
 ### Fleet Hygiene Findings on the Systems Tab
 
-The Systems tab's **Active Issues** list is not alerts alone. It also rolls up your fleet's open [Fleet Hygiene findings](/features/fleet-hygiene/) -- the same VSS, Universal Print, Intel ME, and SCEP checks the AI assistant's fleet-findings tool reports -- as one summary row per organization, appended below the alert rows: **"N open findings"** with the org name underneath.
+The Systems tab's **Active Issues** list holds the active alerts with the severity critical, high or medium. Low and info alerts are not listed there; an empty list says so. The list also rolls up your fleet's open [Fleet Hygiene findings](/features/fleet-hygiene/) -- the same VSS, Universal Print, Intel ME, and SCEP checks the AI assistant's fleet-findings tool reports -- as one summary row per organization, appended below the alert rows: **"N open findings"** with the org name underneath.
 
 A findings row is display-only for now: there's no severity dot (a small "Finding" tag instead) and no swipe-to-acknowledge or tap-through to a findings detail screen -- act on a finding from Breeze AI or the web dashboard's Fleet Hygiene page. Findings still count toward the top-of-screen issue total and the "N issues across M organizations" summary, so an org with open findings but no active alerts still shows up there.
 
@@ -89,19 +89,22 @@ A findings row is display-only for now: there's no severity dot (a small "Findin
 
 ### Alert Inbox
 
-The Alerts tab displays an inbox of alerts fetched from `GET /alerts/inbox`. Alerts are sorted by trigger time (newest first) and include:
+Alerts are listed on the **Systems** tab, under **Active Issues** and **Recent (24h)**. Each row shows the title, when the alert was triggered, and below the title:
 
-- Severity badge (critical, high, medium, low)
-- Alert title and message
-- Associated device hostname and OS type
-- Timestamps for triggered, acknowledged, and resolved events
+- The severity as a word (Critical, High, Medium, Low or Info)
+- The organization and the device
+- The status, once the alert is no longer active
 
-The alert list supports pull-to-refresh, severity filtering (`all`, `critical`, `high`, `medium`, `low`), and status filtering (`active`, `acknowledged`, `resolved`, `suppressed`) via query parameters.
+VoiceOver and TalkBack read all of this as one sentence. The rows come from `GET /alerts/inbox`, which also accepts a `status` query parameter (`active`, `acknowledged`, `resolved`, `suppressed`).
+
+The alert detail screen reads the alert from the server each time you open it or return to it, so its status, dates and buttons are current. If a colleague has handled the alert, the screen shows who did it and when. Tap the device to open its detail screen.
 
 From the alert detail screen, technicians can:
 
 - **Acknowledge** an active alert with a single tap (`POST /alerts/:id/acknowledge`).
-- **Resolve** an alert with an optional resolution note (`POST /alerts/:id/resolve`).
+- **Resolve** an active, acknowledged or suppressed alert, with an optional resolution note (`POST /alerts/:id/resolve`). The app asks first, because a resolved alert can't be opened again.
+
+If a colleague was faster, the app says so and names them instead of reporting an error.
 
 Both actions publish events (`alert.acknowledged`, `alert.resolved`) through the event bus and write audit log entries. Resolving a monitor alert applies its configured cooldown period. Historical alerts from retired policy rules can still be resolved; they no longer set a policy-rule cooldown.
 
@@ -176,9 +179,12 @@ The device detail screen exposes quick-action buttons that dispatch commands to 
 
 | Action | Description | Availability |
 |--------|-------------|-------------|
-| `reboot` | Sends a reboot command to the device agent | Online devices only |
+| `reboot` | Sends a reboot command to the device agent, after a confirmation | Not for offline devices |
+| `shutdown` | Sends a shutdown command to the device agent, after a confirmation | Not for offline, quarantined or pending devices |
 | `wake` | Sends a Wake-on-LAN packet via an online peer agent on the target's LAN | Offline devices only; requires another online agent at the same site and subnet |
 | `run_script` | Executes a script on the device | Online devices only; requires `scriptId` |
+
+**Reboot** and **Shut down** ask before anything is sent. The question and the result both name the device. **Wake** is sent without a question.
 
 Actions are submitted via the mobile actions endpoint `POST /mobile/devices/:id/actions`, which supports `reboot`, `wake`, and `run_script`. For `run_script`, the API validates that the script exists, the user has organization access to it, and the script's supported OS types include the target device's OS. A `scriptExecution` record is created with `triggerType: 'manual'` and the script content, language, timeout, and `runAs` settings are included in the command payload.
 
@@ -624,7 +630,7 @@ The mobile app follows a standard React Native architecture with Redux state man
 The app uses Redux Toolkit (`@reduxjs/toolkit`) with two slices:
 
 - **authSlice** -- manages `user`, `token`, `isLoading`, and `error` state. The `loginAsync` thunk calls the API, stores credentials in SecureStore, and updates the Redux store. The `logoutAsync` thunk clears both server and local session data.
-- **alertsSlice** -- manages the alerts list, loading state, severity filter, and last-fetched timestamp. Supports real-time updates via `addAlert`, `updateAlert`, `removeAlert`, and `markAlertAsAcknowledged` actions.
+- **alertsSlice** -- manages the alerts list, loading state, severity filter, and last-fetched timestamp. A resolved alert leaves the list. Supports real-time updates via `addAlert`, `updateAlert`, `removeAlert`, and `markAlertAsAcknowledged` actions.
 
 Selectors are provided for filtered alerts (`selectFilteredAlerts`), unacknowledged count (`selectUnacknowledgedAlertsCount`), and critical count (`selectCriticalAlertsCount`).
 
@@ -700,6 +706,7 @@ One of the fleet queries behind the Systems tab failed while the others succeede
 
 ### Device actions fail
 
-- The `reboot` and `run_script` actions require the target device to be online. The action buttons are disabled when the device status is `offline`.
+- The `reboot` and `run_script` actions require the target device to be online. The **Reboot** and **Shut down** buttons are disabled when the device is offline, and while its status is not known.
+- If a restart is already waiting for the device, the app shows the server's message and sends nothing new.
 - For `run_script`, the script must be compatible with the target device's OS type. The API validates `script.osTypes` against `device.osType` and returns a 400 error if they do not match.
 - Decommissioned devices cannot receive actions. The API returns `"Device is decommissioned"` with status 400.
