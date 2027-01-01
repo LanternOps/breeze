@@ -1,6 +1,10 @@
 /**
  * Guard (rule 14): window.confirm call.
  * Baseline: baselines/no-window-confirm.txt (shrink-only). Helper: uiCoherenceGuard.ts.
+ *
+ * The one entry left is lib/unsavedWork.ts, and it stays: while a page is being
+ * left the answer is needed before the next line runs, and the browser takes no
+ * other question then. window.prompt and window.alert: no-window-prompt.test.ts.
  */
 import { describe, expect, it } from 'vitest';
 import { checkGuard, compareToBaseline, type GuardSpec } from './uiCoherenceGuard';

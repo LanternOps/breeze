@@ -75,7 +75,7 @@ describe('settings catalogue (#6220)', () => {
     });
     const byHref = new Map(SETTINGS_CATALOG.map((e) => [e.href, e]));
     const all = [...navSections.flatMap((sec) => sec.items), ...topLevelNav].filter((i) => byHref.has(i.href));
-    expect(all.map((i) => i.href).sort()).toEqual(['/organizations', '/settings/ai-agents', '/settings/catalog', '/settings/sites']);
+    expect(all.map((i) => i.href).sort()).toEqual(['/organizations', '/settings/ai-agents', '/settings/catalog', '/sites']);
     for (const item of all) {
       expect(gate(item as unknown as Record<string, unknown>), item.href).toEqual(
         gate(byHref.get(item.href) as unknown as Record<string, unknown>),

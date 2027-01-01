@@ -335,7 +335,6 @@ const BUILT_HREF_ALLOWLIST: Record<string, string> = {
   'components/auth/NotFoundSignInLink.tsx': 'the sign-in page, no fragment',
   'components/auth/VerifyEmailPage.tsx': 'the sign-in page, no fragment',
   'components/automations/AutomationRunHistory.tsx': 'an automation links to the Devices list',
-  'components/billing/shared/DocumentWorkspace.tsx': 'a document links back to its list, no fragment',
   'components/configurationPolicies/appliesTo/AssignmentPreview.tsx': 'a policy assignment links to the Devices list',
   'components/configurationPolicies/featureTabs/FeatureTabShell.tsx': 'a policy links to its parent policy, another record',
   'components/configurationPolicies/featureTabs/SecurityAgentsTab.tsx': 'a policy links to Integrations or the software library',

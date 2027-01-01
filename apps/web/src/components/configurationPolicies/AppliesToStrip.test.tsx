@@ -63,7 +63,7 @@ describe('AppliesToStrip (#12306)', () => {
   it('a target it names opens its own page', () => {
     render(<AppliesToStrip policyOrgId="org-b" summary={summary({ assignmentCount: 2, targets: [target('1', 'Acme'), target('2', 'HQ', { level: 'site' })] })} status="active" onEdit={vi.fn()} />);
     expect(screen.getByRole('link', { name: 'Acme' })).toHaveAttribute('href', '/organizations/t-1');
-    expect(screen.getByRole('link', { name: 'HQ' })).toHaveAttribute('href', '/settings/sites/t-2');
+    expect(screen.getByRole('link', { name: 'HQ' })).toHaveAttribute('href', '/sites/t-2');
   });
 
   it('strip never says Not applied when assignmentCount > 0', () => {

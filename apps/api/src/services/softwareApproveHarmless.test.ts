@@ -6,8 +6,9 @@
  *
  * Generated lists, modes, versions, service states and inventories run through
  * the evaluator, the service rules, the install decision and the uninstall
- * arming. `approve` below writes the new rule sets by hand, as the spec says;
- * waves A7 and A10 put the real plan in front.
+ * arming, once with the real plan of an inventory Approve in front
+ * (`planned`), and once with the rule sets written by hand as the spec says
+ * (`byHand`): the plan does not fill `approved` yet, and wave A10 changes that.
  */
 import { describe, expect, it, vi } from 'vitest';
 
@@ -15,6 +16,7 @@ vi.mock('./redis', () => ({ getBullMQConnection: vi.fn(() => ({})) }));
 
 import type { SoftwarePolicyRuleDefinition, SoftwarePolicyRulesDefinition, SoftwarePolicyViolation } from '../db/schema';
 import { decideInstallRemediation } from '../jobs/softwareComplianceWorker';
+import { DEFAULT_ALLOWLIST_NAME, DEFAULT_BLOCKLIST_NAME, planDefaultListChange, type DefaultListRow } from './softwareInventoryDefaultLists';
 import {
   evaluateSoftwareInventoryDetailed, isArmedDenial, matchArmedUninstallViolations, type SoftwareInventoryRow,
 } from './softwarePolicyService';
@@ -91,7 +93,7 @@ const sameTitle = (rule: SoftwarePolicyRuleDefinition, title: Title) =>
   && (!title.vendor || !rule.vendor || rule.vendor.toLowerCase() === title.vendor.toLowerCase());
 
 /** Spec 4.1 and 4.5: the answer goes on, every denial of the title goes off, and nothing else changes. */
-function approve({ policy, rules }: World, title: Title): SoftwarePolicyRulesDefinition {
+function byHand({ policy, rules }: World, title: Title): SoftwarePolicyRulesDefinition {
   const answer = { name: title.name, ...(title.vendor ? { vendor: title.vendor } : {}) };
   if (policy.mode === 'allowlist') {
     const covered = rules.software.some((rule) => sameTitle(rule, title) && (!rule.vendor || rule.vendor === title.vendor)
@@ -105,6 +107,16 @@ function approve({ policy, rules }: World, title: Title): SoftwarePolicyRulesDef
   // The inventory actions never write an audit policy.
   if (policy.mode === 'audit') return rules;
   return { ...rules, software: rules.software.filter((rule) => !sameTitle(rule, title)), approved: [...(rules.approved ?? []), answer] };
+}
+
+/** The rules after an Approve in the inventory, where the policy is the organization's default list. */
+function planned({ policy, rules }: World, title: Title): SoftwarePolicyRulesDefinition {
+  const row = {
+    ...policy, id: 'list', rules, name: policy.mode === 'blocklist' ? DEFAULT_BLOCKLIST_NAME : DEFAULT_ALLOWLIST_NAME,
+  } as DefaultListRow;
+  const plan = planDefaultListChange({ action: 'approve', rows: [row], titles: [title] });
+  expect(plan.create).toBeNull();
+  return (plan.changed.get('list') as SoftwarePolicyRulesDefinition | undefined) ?? rules;
 }
 
 /** One compliance pass over one device, as the worker chains these functions. */
@@ -158,7 +170,7 @@ function added(before: string[], after: string[]): string[] {
 
 const withoutArrays = ({ approved: _approved, denied: _denied, ...rest }: SoftwarePolicyRulesDefinition) => rest;
 
-describe('an Approve adds no finding, no uninstall and no install', () => {
+describe.each([['the plan', planned], ['the rule sets by hand', byHand]])('an Approve adds no finding, no uninstall and no install: %s', (_name, approve) => {
   const seeds = Array.from({ length: 4000 }, (_, seed) => seed);
   const titles = (seed: number): Title => ({ name: NAMES[seed % NAMES.length]!, vendor: VENDORS[seed % VENDORS.length]! });
 

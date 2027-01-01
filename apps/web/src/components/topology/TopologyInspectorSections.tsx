@@ -1,8 +1,9 @@
 import { useTranslation } from 'react-i18next';
 import type { GraphNode, GraphResponse, PresentationNode } from '@breeze/shared';
 import { isDecommissioned } from './topologyPresentation';
+import { formatDateTime } from '../../lib/dateTimeFormat';
 
-const when = (value: string | null) => value ? new Date(value).toLocaleString() : null;
+const when = (value: string | null) => value ? formatDateTime(value) : null;
 type GroupMember = NonNullable<PresentationNode['group']>['members'][number];
 
 /** Why a member sits in a card it does not report: a cache mapping (#7816), never "verified". */

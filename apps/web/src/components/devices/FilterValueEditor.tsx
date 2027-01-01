@@ -149,7 +149,7 @@ export function FilterValueEditor({
         className="rounded border bg-background px-2 py-1 text-sm"
       >
         {(field.operators.includes(op) ? field.operators : [op, ...field.operators]).map(o => (
-          <option key={o} value={o}>{operatorLabel(o)}</option>
+          <option key={o} value={o}>{operatorLabel(o, field.key)}</option>
         ))}
       </select>
 
@@ -417,7 +417,7 @@ function SoftwareMultiSelect({ field, condition, onChange, options, optionCounts
 export function summarizeCondition(field: FilterFieldDefinition, c: FilterCondition, lookups?: {
   orgs?: NamedRef[]; sites?: NamedRef[]; groups?: NamedRef[];
 }): string {
-  const op = operatorLabel(c.operator);
+  const op = operatorLabel(c.operator, c.field);
   if (NO_VALUE_OPERATORS.includes(c.operator)) return `${field.label} ${op}`;
   // A value reads as its label (#14387): the field's own labels (a page's
   // fields carry the column's: "Method is BitLocker", not "bitlocker"), the

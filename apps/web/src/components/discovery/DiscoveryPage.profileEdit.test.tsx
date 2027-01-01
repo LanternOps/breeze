@@ -1,14 +1,18 @@
-import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import DiscoveryPage from './DiscoveryPage';
 import { fetchWithAuth } from '../../stores/auth';
 import '@/lib/i18n';
+import { rowAction } from './rowActionsTestKit';
 
 // The page with its real form: what an edit sends, for a profile made through
 // the API (several communities, a schedule the form has no fields for).
 vi.mock('../../lib/permissions', () => ({ usePermissions: () => ({ permissions: [], can: () => true }) }));
-vi.mock('../../stores/auth', () => ({ fetchWithAuth: vi.fn(), registerOrgIdProvider: vi.fn() }));
+vi.mock('../../stores/auth', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('../../stores/auth')>()),
+  fetchWithAuth: vi.fn(),
+}));
 
 const orgStoreState = {
   currentOrgId: 'org-1',
@@ -68,7 +72,7 @@ async function openEditor(overrides: Partial<typeof stored> & Record<string, unk
   });
   render(<DiscoveryPage />);
   await screen.findAllByText('HQ sweep');
-  fireEvent.click(within(screen.getByTestId('responsive-table-desktop')).getByTitle('Edit profile'));
+  fireEvent.click(rowAction('Edit profile'));
   await screen.findByLabelText('Profile name');
   // The form fills its fields once more in an effect after it is drawn.
   await act(async () => {});
@@ -216,7 +220,7 @@ describe('DiscoveryPage: an edit sends only what was edited', () => {
       : json({ data: [stored] }));
     render(<DiscoveryPage />);
     await screen.findAllByText('HQ sweep');
-    fireEvent.click(within(screen.getByTestId('responsive-table-desktop')).getByTitle('Edit profile'));
+    fireEvent.click(rowAction('Edit profile'));
     expect(await screen.findByText('This profile may have been deleted. Please refresh the page.')).toBeInTheDocument();
     expect(screen.queryByLabelText('Profile name')).toBeNull();
   });

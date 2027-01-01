@@ -178,6 +178,42 @@ describe('recents caps', () => {
   });
 });
 
+describe('a site kept under its former address', () => {
+  const stored = (pages: unknown[]) => localStorage.setItem(recentsStorageKey('u1'), JSON.stringify({ devices: [], pages }));
+
+  it('is still known as a site and opens the record directly', () => {
+    stored([{ path: '/settings/sites/s1', title: 'Site Settings', name: 'Main office', visitedAt: 5 }]);
+    useRecentsStore.getState().hydrate('u1');
+    expect(selectRecentEntries(useRecentsStore.getState(), '/')).toEqual([{ kind: 'site', href: '/sites/s1', label: 'Main office', at: 5 }]);
+  });
+
+  it('is left out while its record is the open page', () => {
+    stored([{ path: '/settings/sites/s1', title: 'Site Settings', name: 'Main office', visitedAt: 5 }]);
+    useRecentsStore.getState().hydrate('u1');
+    expect(selectRecentEntries(useRecentsStore.getState(), '/sites/s1')).toEqual([]);
+  });
+
+  it('stands in the list once when both addresses were saved, at its last visit and with its name', () => {
+    stored([
+      { path: '/sites/s1', title: 'Site Settings', visitedAt: 9 },
+      { path: '/alerts', title: 'Alerts', visitedAt: 7 },
+      { path: '/settings/sites/s1', title: 'Site Settings', name: 'Main office', visitedAt: 5 },
+    ]);
+    useRecentsStore.getState().hydrate('u1');
+    expect(useRecentsStore.getState().pages).toEqual([
+      { path: '/sites/s1', title: 'Site Settings', name: 'Main office', visitedAt: 9 },
+      { path: '/alerts', title: 'Alerts', visitedAt: 7 },
+    ]);
+  });
+
+  it('stands in the list once after the record is opened again', () => {
+    stored([{ path: '/settings/sites/s1', title: 'Site Settings', name: 'Main office', visitedAt: 5 }]);
+    useRecentsStore.getState().hydrate('u1');
+    useRecentsStore.getState().recordPage({ path: '/sites/s1', title: 'Site Settings' });
+    expect(useRecentsStore.getState().pages.map((p) => [p.path, p.name])).toEqual([['/sites/s1', 'Main office']]);
+  });
+});
+
 describe('selectRecentEntries', () => {
   it('merges devices and named pages newest first with a kind per path', () => {
     const r = selectRecentEntries(
@@ -187,7 +223,7 @@ describe('selectRecentEntries', () => {
           page('/organizations/o1', 'Acme Dental', 4000),
           page('/tickets/t1', 'T-0042 Printer', 2000),
           page('/alerts/a1', 'CPU high', 1000),
-          page('/settings/sites/s1', 'Main office', 500),
+          page('/sites/s1', 'Main office', 500),
           page('/scripts/x1', 'Reboot', 400),
         ],
       },
@@ -198,7 +234,7 @@ describe('selectRecentEntries', () => {
       '/devices/d1',
       '/tickets/t1',
       '/alerts/a1',
-      '/settings/sites/s1',
+      '/sites/s1',
       '/scripts/x1',
     ]);
     expect(r.map((e) => e.kind)).toEqual(['org', 'device', 'ticket', 'alert', 'site', 'page']);

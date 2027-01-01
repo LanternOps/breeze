@@ -1,5 +1,5 @@
 import '@/lib/i18n';
-import { render, screen } from '@testing-library/react';
+import { fireEvent, render, screen } from '@testing-library/react';
 import { describe, expect, it } from 'vitest';
 import WebhookList from './WebhookList';
 
@@ -13,6 +13,26 @@ describe('WebhookList status filter select accessible name (#7156)', () => {
     render(<WebhookList webhooks={[]} showTitle={false} />);
     expect(screen.queryByRole('heading', { name: 'Webhooks' })).toBeNull();
     expect(screen.getByText(/0 of 0/)).toBeTruthy();
+  });
+});
+
+describe('WebhookList search', () => {
+  it('narrows the list by name or URL with each key, and Escape shows all again', () => {
+    const hook = (id: string, name: string, url: string) => ({ id, name, url, events: [], status: 'active' as const });
+    render(<WebhookList webhooks={[hook('a', 'Alert relay', 'https://example.com/one'), hook('b', 'Ticket relay', 'https://example.com/two')]} />);
+    const box = screen.getByRole('textbox', { name: 'Search by name or URL' });
+
+    fireEvent.change(box, { target: { value: 'ticket' } });
+    expect(screen.getByText('Ticket relay')).toBeInTheDocument();
+    expect(screen.queryByText('Alert relay')).toBeNull();
+    expect(screen.getByText(/1 of 2/)).toBeInTheDocument();
+
+    fireEvent.change(box, { target: { value: '/ONE' } });
+    expect(screen.getByText('Alert relay')).toBeInTheDocument();
+    expect(screen.queryByText('Ticket relay')).toBeNull();
+
+    fireEvent.keyDown(box, { key: 'Escape' });
+    expect(screen.getByText(/2 of 2/)).toBeInTheDocument();
   });
 });
 
