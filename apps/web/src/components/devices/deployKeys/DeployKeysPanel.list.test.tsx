@@ -110,6 +110,13 @@ describe('the list of deploy keys', () => {
   });
 });
 
+it('a card of a key with nothing left to do has no empty bar for actions', async () => {
+  body = answer([key(1), key(2, { status: 'revoked' })]);
+  await open();
+  expect(screen.getByTestId('deploy-keys-cards-card-actions-k1')).toBeInTheDocument();
+  expect(screen.queryByTestId('deploy-keys-cards-card-actions-k2')).toBeNull();
+});
+
 describe('when the server has more keys than it sends', () => {
   const namesakes = [key(1, { name: 'Front desk', parkedCount: 3 }), key(2)];
 

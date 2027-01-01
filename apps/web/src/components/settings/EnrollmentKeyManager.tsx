@@ -92,6 +92,8 @@ export default function EnrollmentKeyManager() {
   const [defaultedKeyIds, setDefaultedKeyIds] = useState<Set<string>>(() => new Set());
   /** What the page could not do (a download, a rotation); the list tells its own failures. */
   const [error, setError] = useState<string>();
+  /** Counts the organizations looked at: a failure that answers late is not told in the next one. */
+  const visit = useRef(0);
   // The list draws the denial itself; the page then offers nothing of its own.
   const [accessDenied, setAccessDenied] = useState(false);
   const [modalMode, setModalMode] = useState<ModalMode>('closed');
@@ -141,6 +143,8 @@ export default function EnrollmentKeyManager() {
   // The row actions name a key by its id only.
   const keysById = useRef(new Map<string, EnrollmentKey>());
   const load = useCallback(async (query: KeyQuery, signal: AbortSignal) => {
+    // Another page, filter or a change that worked: what failed before is over.
+    setError(undefined);
     const page = await loadKeys(query, signal);
     for (const key of page.rows) keysById.current.set(key.id, key);
     return page;
@@ -382,7 +386,9 @@ export default function EnrollmentKeyManager() {
 
     setRotateTarget(null);
     setSubmitting(true);
+    const asked = visit.current;
     try {
+      setError(undefined);
       const rotated = await runAction<Record<string, unknown> | null>({
         request: () =>
           fetchWithAuth(`/enrollment-keys/${rotateTarget.id}/rotate`, {
@@ -405,7 +411,7 @@ export default function EnrollmentKeyManager() {
       // The rotate dialog has already closed, so the page banner is visible
       // here; keep it alongside runAction's toast.
       reportActionFailure(err, t('enrollmentKeys.rotateFailed'));
-      if (!(err instanceof ActionError && err.status === 401)) {
+      if (asked === visit.current && !(err instanceof ActionError && err.status === 401)) {
         setError(err instanceof Error ? err.message : t('enrollmentKeys.rotateFailed'));
       }
     } finally {
@@ -415,6 +421,7 @@ export default function EnrollmentKeyManager() {
 
   // A question about a key of the former organization does not stay open. A new key that is still on screen does: it is shown once.
   useScopeChange(() => {
+    visit.current += 1;
     setRotateTarget(null);
     setInstallerTarget(null);
     setPurgeConfirmOpen(false);
@@ -471,13 +478,15 @@ export default function EnrollmentKeyManager() {
     if (downloading) return;
     setDownloading(true);
     setError(undefined);
+    const asked = visit.current;
+    const fail = (message: string) => { if (asked === visit.current) setError(message); };
     try {
       const params = new URLSearchParams({ count: String(count) });
       const response = await fetchWithAuth(`/enrollment-keys/${keyId}/installer/${platform}?${params.toString()}`);
 
       if (!response.ok) {
         const body = await response.json().catch(() => ({ error: t('enrollmentKeys.downloadFailed') }));
-        setError(body.error || t('enrollmentKeys.downloadFailedStatus', { status: response.status }));
+        fail(body.error || t('enrollmentKeys.downloadFailedStatus', { status: response.status }));
         return;
       }
 
@@ -495,7 +504,7 @@ export default function EnrollmentKeyManager() {
       URL.revokeObjectURL(url);
     } catch (err) {
       const message = err instanceof Error ? err.message : t('enrollmentKeys.unknownError');
-      setError(t('enrollmentKeys.installerFailed', { message }));
+      fail(t('enrollmentKeys.installerFailed', { message }));
     } finally {
       setDownloading(false);
       // The dialog stays open (showing "Downloading...") until the request

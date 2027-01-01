@@ -376,9 +376,11 @@ function PartnerDeployKeys({ partnerId }: { partnerId: string | null }) {
               getRowId={(key) => key.id}
               getRowLabel={(key) => key.name}
               rowSelection={false}
-              renderRowActions={(key) => (
-                <ActionMenu label={t('deployKeys.actions.menu', { name: key.name })} items={rowActions(key)} testId={`deploy-key-actions-${key.id}`} />
-              )}
+              renderRowActions={(key) => {
+                const items = rowActions(key);
+                return items.length === 0 ? null
+                  : <ActionMenu label={t('deployKeys.actions.menu', { name: key.name })} items={items} testId={`deploy-key-actions-${key.id}`} />;
+              }}
               toolbar={(list) => (
                 <SearchBox framed value={list.search} onChange={list.setSearch} scope={t('deployKeys.search')} wait={false} className="sm:w-80" testId="deploy-keys-search" />
               )}

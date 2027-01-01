@@ -4624,8 +4624,7 @@
       "uses": "Registrazioni",
       "parked": "In attesa",
       "lastUsed": "Ultimo utilizzo",
-      "sources": "Reti di origine",
-      "actions": "Azioni"
+      "sources": "Reti di origine"
     },
     "actions": {
       "mint": "Nuova chiave di distribuzione",

@@ -4624,8 +4624,7 @@
       "uses": "Enrollments",
       "parked": "Waiting",
       "lastUsed": "Last used",
-      "sources": "Source networks",
-      "actions": "Actions"
+      "sources": "Source networks"
     },
     "actions": {
       "mint": "New deploy key",

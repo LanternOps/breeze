@@ -4624,8 +4624,7 @@
       "uses": "Registros",
       "parked": "Em espera",
       "lastUsed": "Último uso",
-      "sources": "Redes de origem",
-      "actions": "Ações"
+      "sources": "Redes de origem"
     },
     "actions": {
       "mint": "Nova chave de implantação",

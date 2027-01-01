@@ -4624,8 +4624,7 @@
       "uses": "Inscripciones",
       "parked": "En espera",
       "lastUsed": "Último uso",
-      "sources": "Redes de origen",
-      "actions": "Acciones"
+      "sources": "Redes de origen"
     },
     "actions": {
       "mint": "Nueva clave de implementación",

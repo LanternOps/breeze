@@ -4624,8 +4624,7 @@
       "uses": "Inscriptions",
       "parked": "En attente",
       "lastUsed": "Dernière utilisation",
-      "sources": "Réseaux d'origine",
-      "actions": "Actions disponibles"
+      "sources": "Réseaux d'origine"
     },
     "actions": {
       "mint": "Nouvelle clé de déploiement",

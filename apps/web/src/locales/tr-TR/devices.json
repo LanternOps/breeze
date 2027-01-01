@@ -4624,8 +4624,7 @@
       "uses": "Kayıtlar",
       "parked": "Bekleyen",
       "lastUsed": "Son kullanım",
-      "sources": "Kaynak ağlar",
-      "actions": "İşlemler"
+      "sources": "Kaynak ağlar"
     },
     "actions": {
       "mint": "Yeni dağıtım anahtarı",

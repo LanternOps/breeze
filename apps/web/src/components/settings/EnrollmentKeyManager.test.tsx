@@ -265,7 +265,7 @@ describe('EnrollmentKeyManager — delete expired', () => {
     expect((screen.getByTestId('delete-expired-keys') as HTMLButtonElement).disabled).toBe(false);
   });
 
-  it('purges via POST and refetches page 1 when an expired key is present', async () => {
+  it('purges via POST and reads the list again when an expired key is present', async () => {
     const calls = routeFetch([makeRow({ id: 'k-exp', name: 'Old key', expiresAt: PAST })]);
     render(<EnrollmentKeyManager />);
     await screen.findByText('Old key');

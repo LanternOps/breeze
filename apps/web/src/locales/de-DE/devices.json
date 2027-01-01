@@ -4624,8 +4624,7 @@
       "uses": "Registrierungen",
       "parked": "Wartend",
       "lastUsed": "Zuletzt verwendet",
-      "sources": "Quellnetzwerke",
-      "actions": "Aktionen"
+      "sources": "Quellnetzwerke"
     },
     "actions": {
       "mint": "Neuer Bereitstellungsschlüssel",

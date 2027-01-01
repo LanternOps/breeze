@@ -176,6 +176,35 @@ describe('the list of enrollment keys', () => {
   });
 });
 
+describe('a rotation that failed', () => {
+  const rotate = async () => {
+    await rowAction('k1', 'Rotate');
+    fireEvent.click(await screen.findByTestId('confirm-rotate-key'));
+  };
+
+  it('is told above the list until the next one works', async () => {
+    await open();
+    fetchMock.mockImplementationOnce(async () => Response.json({ error: 'No rotation now' }, { status: 500 }));
+    await rotate();
+    expect(await screen.findByText('No rotation now')).toBeInTheDocument();
+    await rotate();
+    expect(await screen.findByTestId('new-enrollment-key')).toHaveTextContent('SECRET-KEY');
+    await waitFor(() => expect(screen.queryByText('No rotation now')).toBeNull());
+  });
+
+  it('is not told in another organization', async () => {
+    await open();
+    let late!: () => void;
+    fetchMock.mockImplementationOnce(() => new Promise((resolve) => { late = () => resolve(Response.json({ error: 'No rotation now' }, { status: 500 })); }));
+    await rotate();
+    const reads = lists().length;
+    act(() => inOrg(B));
+    await waitFor(() => expect(lists().length).toBeGreaterThan(reads));
+    await act(async () => { late(); });
+    expect(screen.queryByText('No rotation now')).toBeNull();
+  });
+});
+
 it('the new key stands on the page alone: not in the address, the title or the console', async () => {
   const said = (['log', 'info', 'warn', 'error'] as const).map((level) => vi.spyOn(console, level));
   await open();
