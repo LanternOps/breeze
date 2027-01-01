@@ -1,4 +1,6 @@
-import { render, screen, within } from '@testing-library/react';
+import { act, render, screen, waitFor, within } from '@testing-library/react';
+import { fetchWithAuth } from '../../stores/auth';
+import { expectReady, expectWaiting, held } from '../../testUtils/waitingButton';
 import userEvent from '@testing-library/user-event';
 import { describe, expect, it, vi } from 'vitest';
 
@@ -50,4 +52,25 @@ describe('BackupProfileEditor: fields with their label (#14905)', () => {
       expect(within(screen.getByRole('group', { name })).getByRole('textbox')).toBeTruthy();
     },
   );
+});
+
+describe('BackupProfileEditor: Save', () => {
+  it('two presses send one request, and the button keeps the focus when it is refused', async () => {
+    const { promise, answer } = held<Response>();
+    vi.mocked(fetchWithAuth).mockImplementation((_url, options) => (options?.method === 'POST'
+      ? promise
+      : Promise.resolve({ ok: false, status: 404, json: async () => ({}) } as Response)));
+    open();
+    const user = userEvent.setup();
+    await user.type(screen.getByRole('textbox', { name: /^Name/ }), 'Servers');
+    const save = screen.getByRole('button', { name: 'Save' });
+    save.focus();
+    await user.keyboard('{Enter}');
+    await user.keyboard('{Enter}');
+    expectWaiting(save);
+    expect(vi.mocked(fetchWithAuth).mock.calls.filter(([, options]) => options?.method === 'POST')).toHaveLength(1);
+    await act(async () => answer({ ok: false, status: 409, json: async () => ({ error: 'This name is taken' }) } as Response));
+    await waitFor(() => expectReady(save));
+    expect(save).toHaveFocus();
+  });
 });

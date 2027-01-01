@@ -1,4 +1,5 @@
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { expectReady, expectWaiting, held } from '../../testUtils/waitingButton';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import HypervDashboard from './HypervDashboard';
@@ -683,5 +684,110 @@ describe('HypervDashboard: actions and discoveries', () => {
       expect(notice()).toBeNull();
       expect(window.location.hash).toBe('#hyperv&vm=gone');
     });
+  });
+});
+
+describe('HypervDashboard: the focus stays while a host is asked', () => {
+  const targets = (eligible = true) => json({ data: [{ id: 'host-1', displayName: 'hv', eligible }] });
+  const vm = { id: 'vm-a', vmId: 'GUID-a', vmName: 'Alpha', deviceId: 'host-1', state: 'Off', lastDiscoveredAt: '2026-04-01T10:00:00Z', checkpoints: [] };
+  let vms: object[];
+  let hosts: () => Response;
+  let answer: ReturnType<typeof held<Response>>;
+  const asked = () => fetchMock.mock.calls.filter(([url]) => String(url).includes('/discover/'));
+  const stored = () => json({ vms: [], total: 1, discovery: { outcome: 'stored', found: 1 } });
+
+  beforeEach(() => {
+    vi.clearAllMocks();
+    useAuthStore.setState({ user: { id: 'u1', permissions: [{ resource: '*', action: '*' }] } as never });
+    clearUnansweredActions();
+    window.location.hash = '#hyperv';
+    vms = [vm];
+    hosts = targets;
+    answer = held<Response>();
+    fetchMock.mockImplementation(async (input) => {
+      const url = String(input);
+      if (url === '/backup/hyperv/vms') return json({ vms });
+      if (url === '/backup/hyperv/discovery-targets') return hosts();
+      if (url.includes('/discover/')) return answer.promise;
+      throw new TypeError('Failed to fetch');
+    });
+  });
+  const press = async (name: RegExp) => {
+    render(<HypervDashboard orgId="org-1" />);
+    const button = await screen.findByRole('button', { name });
+    act(() => button.focus());
+    fireEvent.click(button);
+    return button;
+  };
+
+  it.each([
+    ['the page with machines', /Discover VMs/, () => {}],
+    ['the empty page', /Run discovery/, () => { vms = []; }],
+  ])('on %s: two presses ask once, and the button keeps the focus', async (_name, name, prepare) => {
+    prepare();
+    const button = await press(name);
+    fireEvent.click(button);
+    expectWaiting(button);
+    await act(async () => answer.answer(stored()));
+    await waitFor(() => expectReady(button));
+    expect(button).toHaveFocus();
+    expect(asked()).toHaveLength(1);
+  });
+
+  it('a refused discovery leaves the focus on the button', async () => {
+    const button = await press(/Discover VMs/);
+    await act(async () => answer.answer(noAnswer()));
+    await waitFor(() => expectReady(button));
+    expect(button).toHaveFocus();
+  });
+
+  it('the first machines replace the empty page: the focus goes to the heading above them', async () => {
+    vms = [];
+    await press(/Run discovery/);
+    vms = [vm];
+    await act(async () => answer.answer(stored()));
+    await waitFor(() => expect(screen.getByRole('heading', { name: 'Hyper-V Backup' })).toHaveFocus());
+  });
+
+  it('a host that went offline switches the button off: the focus goes to the heading, not to the page', async () => {
+    const button = await press(/Discover VMs/);
+    hosts = () => targets(false);
+    await act(async () => answer.answer(noAnswer()));
+    await waitFor(() => expect(button).toBeDisabled());
+    expect(screen.getByRole('heading', { name: 'Hyper-V Backup' })).toHaveFocus();
+  });
+
+  it('leaves a person alone who went on meanwhile', async () => {
+    await press(/Discover VMs/);
+    const refresh = screen.getByRole('button', { name: 'Refresh' });
+    act(() => refresh.focus());
+    hosts = () => targets(false);
+    await act(async () => answer.answer(noAnswer()));
+    await waitFor(() => expect(screen.getByRole('button', { name: /Discover VMs/ })).toBeDisabled());
+    expect(refresh).toHaveFocus();
+  });
+
+  it('"ask the host again": two presses ask once, and the button keeps the focus', async () => {
+    window.location.hash = '#hyperv&vm=vm-a';
+    fetchMock.mockImplementation(async (input) => {
+      const url = String(input);
+      if (url === '/backup/hyperv/vms') return json({ vms });
+      if (url === '/backup/hyperv/discovery-targets') return targets();
+      // The question after the action gets no answer; the one that the person asks waits.
+      if (url.includes('/discover/')) return asked().length === 1 ? noAnswer() : answer.promise;
+      throw new TypeError('Failed to fetch');
+    });
+    render(<HypervDashboard orgId="org-1" />);
+    fireEvent.click(await screen.findByRole('button', { name: /^Start/ }));
+    const button = within(await screen.findByTestId('hyperv-outcome-unknown')).getByRole('button');
+    await waitFor(() => expectReady(button));
+    act(() => button.focus());
+    fireEvent.click(button);
+    fireEvent.click(button);
+    expectWaiting(button);
+    await act(async () => answer.answer(noAnswer()));
+    await waitFor(() => expectReady(button));
+    expect(button).toHaveFocus();
+    expect(asked()).toHaveLength(2);
   });
 });
