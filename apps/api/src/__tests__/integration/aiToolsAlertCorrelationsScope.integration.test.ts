@@ -29,9 +29,29 @@
  */
 import './setup';
 import { randomUUID } from 'node:crypto';
-import { beforeEach, describe, expect, it } from 'vitest';
-import { and, eq, sql } from 'drizzle-orm';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { and, eq, inArray, sql } from 'drizzle-orm';
 import type { PgColumn } from 'drizzle-orm/pg-core';
+
+const feedbackDelay = vi.hoisted(() => ({ ms: 0 }));
+
+vi.mock('../../services/mlFeedbackEmitters', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('../../services/mlFeedbackEmitters')>();
+  const delay = async () => {
+    if (feedbackDelay.ms > 0) await new Promise<void>((resolve) => setTimeout(resolve, feedbackDelay.ms));
+  };
+  return {
+    ...actual,
+    emitAlertStateFeedback: async (...args: Parameters<typeof actual.emitAlertStateFeedback>) => {
+      await delay();
+      return actual.emitAlertStateFeedback(...args);
+    },
+    emitCorrelationFeedback: async (...args: Parameters<typeof actual.emitCorrelationFeedback>) => {
+      await delay();
+      return actual.emitCorrelationFeedback(...args);
+    },
+  };
+});
 
 import { withDbAccessContext, type DbAccessContext } from '../../db';
 import { alertCorrelationGroups, alertCorrelationMembers, alertCorrelations, alerts, devices, mlFeedbackEvents } from '../../db/schema';
@@ -158,6 +178,30 @@ describe('manage_alert_correlations — ack / resolve', () => {
     expect(res).toMatchObject({ updated: 1, action: 'acknowledge_group' });
     expect(await alertStatus(f.aIn)).toBe('acknowledged');
     expect(await alertStatus(f.aOut)).toBe('active');
+  });
+
+  runDb('acknowledge waits for per-alert and group feedback to persist in the request transaction', async () => {
+    feedbackDelay.ms = 25;
+    try {
+      const result = await write('orgAll', { action: 'acknowledge_group', groupId: f.gMixed });
+      expect(result).toMatchObject({ updated: 2, action: 'acknowledge_group' });
+
+      // Give any fire-and-forget emitter a chance to finish after the request's
+      // transaction has ended; the records must already be committed.
+      await new Promise((resolve) => setTimeout(resolve, 50));
+      const alertLabels = await db().select().from(mlFeedbackEvents).where(and(
+        eq(mlFeedbackEvents.sourceType, 'alert'),
+        inArray(mlFeedbackEvents.sourceId, [f.aIn, f.aOut]),
+        eq(mlFeedbackEvents.eventType, 'alert.acknowledged'),
+      ));
+      expect(alertLabels.map((row) => row.sourceId).sort()).toEqual([f.aIn, f.aOut].sort());
+
+      const groupLabels = await correlationLabels(f.gMixed);
+      expect(groupLabels).toHaveLength(1);
+      expect(groupLabels[0]!.eventType).toBe('correlation.accepted');
+    } finally {
+      feedbackDelay.ms = 0;
+    }
   });
 
   runDb('control: the unrestricted caller reaches the out-of-site group and changes its alert', async () => {

@@ -316,7 +316,7 @@ export function registerAlertCorrelationTools(aiTools: Map<string, AiTool>): voi
           const kind = action === 'acknowledge_group' ? 'acknowledge' : 'resolve';
           const mutation = await mutateCorrelationGroup(auth, id.groupId, kind);
           if (!mutation) return jsonError('Correlation group not found', 'NOT_FOUND');
-          emitGroupAcceptedFeedback(auth, id.groupId, kind, mutation);
+          await emitGroupAcceptedFeedback(auth, id.groupId, kind, mutation);
           return json({
             groupId: id.groupId, action, ...mutation.result, groupAlertIds: mutation.groupAlertIds,
             ...(mutation.result.updated === 0 ? { note: 'No alert changed: every member was already in a terminal state or changed concurrently.' } : {}),

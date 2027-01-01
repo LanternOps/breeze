@@ -991,6 +991,39 @@ describe('/alerts correlation routes', () => {
     }));
   });
 
+  it('waits for alert feedback before emitting the group label or returning', async () => {
+    seedPersistedGroup();
+    let releaseFeedback!: () => void;
+    const pendingFeedback = new Promise<void>((resolve) => { releaseFeedback = resolve; });
+    emitAlertStateFeedbackMock.mockReturnValue(pendingFeedback);
+    emitCorrelationFeedbackMock.mockReturnValue(pendingFeedback);
+
+    let settled = false;
+    const request = makeApp()
+      .request(`/alerts/correlations/${GROUP_1}/acknowledge`, { method: 'POST' })
+      .then((response) => {
+        settled = true;
+        return response;
+      });
+
+    try {
+      await new Promise((resolve) => setTimeout(resolve, 0));
+      expect(settled).toBe(false);
+      expect(emitAlertStateFeedbackMock).toHaveBeenCalledTimes(1);
+      expect(emitCorrelationFeedbackMock).not.toHaveBeenCalled();
+
+      releaseFeedback();
+      const response = await request;
+      expect(response.status).toBe(200);
+      expect(emitAlertStateFeedbackMock).toHaveBeenCalledTimes(2);
+      expect(emitCorrelationFeedbackMock).toHaveBeenCalledTimes(1);
+    } finally {
+      releaseFeedback();
+      emitAlertStateFeedbackMock.mockReset();
+      emitCorrelationFeedbackMock.mockReset();
+    }
+  });
+
   it('does not emit alert-state feedback for alerts the UPDATE did not return (RLS 0-row write)', async () => {
     seedPersistedGroup();
     // ALERT_2 is read as eligible (still in state) but its UPDATE matches 0 rows, simulating
