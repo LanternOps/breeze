@@ -82,7 +82,7 @@ describe('AlertDetailPage: the header of the record', () => {
     expect(header).toHaveTextContent('Critical');
     expect(within(header).getByTestId('alert-detail-status')).toHaveTextContent('Active');
     expect(within(header).getByTestId('alert-place')).toHaveTextContent('Contoso');
-    expect(within(header).getByRole('link', { name: 'Main office' })).toHaveAttribute('href', '/settings/sites/s-1');
+    expect(within(header).getByRole('link', { name: 'Main office' })).toHaveAttribute('href', '/sites/s-1');
   });
 
   it('a question about one alert is not carried over to the next', async () => {

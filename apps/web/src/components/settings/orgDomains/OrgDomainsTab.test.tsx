@@ -6,6 +6,7 @@ import { DOMAINS, ENTRA, GOOGLE, ORG, OTHER_ORG, TENANT, callsTo, domainView, js
 const fetchWithAuthMock = vi.fn();
 vi.mock('../../../stores/auth', () => ({
   fetchWithAuth: (...a: unknown[]) => fetchWithAuthMock(...a),
+  registerOrgIdProvider: vi.fn(),
 }));
 const navigateToMock = vi.fn();
 vi.mock('@/lib/navigation', () => ({ navigateTo: (...a: unknown[]) => navigateToMock(...a) }));
@@ -54,6 +55,38 @@ describe('OrgDomainsTab', () => {
     expect(screen.getByTestId('org-domains-state-d2')).toHaveTextContent(/pending DNS/i);
     expect(screen.getByTestId('org-domains-state-d3')).toHaveTextContent(/verified · DNS/i);
     expect(screen.getByTestId('org-domains-cleared-d4')).toHaveTextContent(/verified by another organization/i);
+  });
+
+  const shownDomains = () => screen.getAllByTestId(/^org-domains-row-/).map((row) => row.querySelector('td')?.textContent);
+
+  it('sorts by each column that has an order', async () => {
+    baseRoutes([
+      domainView({ id: 'd1', domain: 'b.example', isActive: true, autoCreateContact: false, lastCheckedAt: '2026-11-09T00:00:00.000Z' }),
+      verifiedDns({ id: 'd2', domain: 'c.example', isActive: true, autoCreateContact: true, lastCheckedAt: '2026-11-08T00:00:00.000Z' }),
+      domainView({ id: 'd3', domain: 'a.example', isActive: false, autoCreateContact: true, lastCheckedAt: null }),
+    ]);
+    render(<OrgDomainsTab orgId={ORG} />);
+    await screen.findByTestId('org-domains-row-d1');
+    fireEvent.click(screen.getByRole('button', { name: 'Sort by Domain' }));
+    expect(shownDomains()).toEqual(['a.example', 'b.example', 'c.example']);
+    fireEvent.click(screen.getByTestId('org-domains-sort-checked'));
+    expect(shownDomains()).toEqual(['c.example', 'b.example', 'a.example']);
+    fireEvent.click(screen.getByTestId('org-domains-sort-status'));
+    expect(shownDomains().at(-1)).toBe('c.example');
+    fireEvent.click(screen.getByTestId('org-domains-sort-active'));
+    expect(shownDomains().at(-1)).toBe('a.example');
+    fireEvent.click(screen.getByTestId('org-domains-sort-autoCreate'));
+    expect(shownDomains().at(-1)).toBe('b.example');
+  });
+
+  it('a long list has pages; the open verification panel stays over a change of page', async () => {
+    baseRoutes(Array.from({ length: 60 }, (_, i) => domainView({ id: `p${i}`, domain: `d${String(i).padStart(2, '0')}.example` })));
+    render(<OrgDomainsTab orgId={ORG} />);
+    fireEvent.click(await screen.findByTestId('org-domains-verify-p0'));
+    expect(shownDomains()).toHaveLength(50);
+    fireEvent.click(screen.getByTestId('org-domains-pager-next'));
+    expect(shownDomains()).toHaveLength(10);
+    expect(screen.getByTestId('org-domains-panel-row-p0')).toHaveTextContent('d00.example');
   });
 
   it('shows an empty state and the add form when the org has no domains', async () => {

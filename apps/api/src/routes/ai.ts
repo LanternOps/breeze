@@ -10,6 +10,7 @@ import { aiSessionRecordOwner } from '../services/aiRecordOwner';
 import { auditPartnerRowCondition, auditPartnerScopeId } from '../services/auditReadScope';
 import { Hono } from 'hono';
 import { zValidator } from '../lib/validation';
+import { listSortParams } from '../utils/listSort';
 import { z } from 'zod';
 import { streamSSE } from 'hono/streaming';
 import {
@@ -1889,6 +1890,7 @@ aiRoutes.get(
   '/admin/sessions',
   requireScope('organization', 'partner', 'system'),
   requireAiSessionsReadAll,
+  zValidator('query', z.object(listSortParams(['title', 'model', 'turns', 'cost', 'status', 'flaggedAt', 'createdAt']))),
   async (c) => {
     const auth = c.get('auth');
     const orgId = c.req.query('orgId') || auth.orgId;
@@ -1907,7 +1909,8 @@ aiRoutes.get(
     const offset = parseInt(c.req.query('offset') ?? '0', 10) || 0;
     const flagged = c.req.query('flagged') === 'true' ? true : undefined;
 
-    const sessions = await getSessionHistory(orgId, { limit, offset, flagged }, await resolveTopologySessionVisibility(auth), aiSessionContentVisible(auth), auth.user.id);
+    const { sort, order } = c.req.valid('query');
+    const sessions = await getSessionHistory(orgId, { limit, offset, flagged, ...(sort ? { sort, order } : {}) }, await resolveTopologySessionVisibility(auth), aiSessionContentVisible(auth), auth.user.id);
     return c.json({ data: sessions });
   }
 );

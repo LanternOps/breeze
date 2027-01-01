@@ -72,14 +72,14 @@ async function list(token: string, query: string): Promise<ListBody> {
   return await res.json() as ListBody;
 }
 
-type Rule = { name: string; vendor?: string; permittedOnly?: boolean };
+type Rule = { name: string; vendor?: string; permittedOnly?: boolean; minVersion?: string; maxVersion?: string; catalogId?: string; literalName?: boolean };
 
-async function insertPolicy(owner: { orgId: string } | { partnerId: string }, mode: 'allowlist' | 'blocklist' | 'audit', rules: Rule[]) {
+async function insertPolicy(owner: { orgId: string } | { partnerId: string }, mode: 'allowlist' | 'blocklist' | 'audit', rules: Rule[], opposite: Rule[] = []) {
   await getTestDb().insert(softwarePolicies).values({
     ...('orgId' in owner ? { orgId: owner.orgId } : { partnerId: owner.partnerId }),
     name: `status filter ${mode} ${randomUUID().slice(0, 8)}`,
     mode,
-    rules: { software: rules },
+    rules: { software: rules, ...(opposite.length > 0 ? { [mode === 'allowlist' ? 'denied' : 'approved']: opposite } : {}) },
   });
 }
 
@@ -265,5 +265,174 @@ describe('software inventory policy status in SQL — real bearer/PostgreSQL', (
     expect(byName.get(permitted)).toMatchObject({ policyStatus: 'allowed', allowedRequired: false });
     expect(byName.get(both)).toMatchObject({ policyStatus: 'allowed', allowedRequired: true });
     expect(byName.get(audited)).toMatchObject({ policyStatus: 'audit', allowedRequired: false });
+  });
+
+  /** The status of each title in the list, in its count and filter, and in "all matching". */
+  async function statuses(env: TestEnvironment, suffix: string) {
+    const all = await list(env.token, `search=${suffix}&sortBy=name&sortOrder=asc`);
+    const byName = Object.fromEntries(all.data.map((row) => [`${row.name}${row.vendor ? `|${row.vendor}` : ''}`, row.policyStatus]));
+    for (const status of ['blocked', 'allowed', 'audit', 'no_policy'] as const) {
+      const expected = all.data.filter((row) => row.policyStatus === status).map((row) => [row.name, row.vendor]);
+      const filtered = await list(env.token, `search=${suffix}&policyStatus=${status}&sortBy=name&sortOrder=asc`);
+      expect(filtered.data.map((row) => [row.name, row.vendor]), status).toEqual(expected);
+      expect(filtered.data.every((row) => row.policyStatus === status)).toBe(true);
+      expect(filtered.pagination.total, status).toBe(expected.length);
+      const res = await app().request('/software-inventory/query/targets', {
+        method: 'POST',
+        headers: { Authorization: `Bearer ${env.token}`, 'Content-Type': 'application/json' },
+        // Clear counts a title that no default list holds as already applied, so the two together are all matches.
+        body: JSON.stringify({ query: { orgId: env.organization.id, search: suffix, policyStatus: [status] }, excluded: [], action: 'clear' }),
+      });
+      expect(res.status, await res.clone().text()).toBe(200);
+      const targets = await res.json() as { eligibleCount: number; skipped: { alreadyApplied?: number } };
+      expect(targets.eligibleCount + (targets.skipped.alreadyApplied ?? 0), status).toBe(expected.length);
+    }
+    return byName;
+  }
+
+  runDb('denied reads blocked, approved reads allowed', async () => {
+    const env = await setupTestEnvironment({ scope: 'organization', rolePermissions: DEVICES_READ });
+    const s = randomUUID().slice(0, 8);
+    const device = await createDevice({ orgId: env.organization.id, siteId: env.site.id });
+    await installTitles(env.organization.id, device.id, ['denied', 'approved', 'both', 'never', 'required'].map((name) => ({ name: `${name}-${s}` })));
+    await insertPolicy({ orgId: env.organization.id }, 'allowlist', [{ name: `required-${s}` }], [{ name: `DENIED-${s}` }]);
+    await insertPolicy({ orgId: env.organization.id }, 'blocklist', [{ name: `both-${s}` }], [{ name: `approved-${s}` }, { name: `both-${s}` }]);
+    // A list that the mode of the policy does not have says nothing.
+    await getTestDb().insert(softwarePolicies).values([
+      { orgId: env.organization.id, name: `odd-a-${s}`, mode: 'allowlist', rules: { software: [], approved: [{ name: `never-${s}` }] } },
+      { orgId: env.organization.id, name: `odd-b-${s}`, mode: 'blocklist', rules: { software: [], denied: [{ name: `never-${s}` }] } },
+    ]);
+    expect(await statuses(env, s)).toEqual({
+      [`denied-${s}`]: 'blocked', [`approved-${s}`]: 'allowed', [`both-${s}`]: 'blocked', [`never-${s}`]: 'no_policy', [`required-${s}`]: 'allowed',
+    });
+    const row = (await list(env.token, `search=approved-${s}`)).data[0];
+    expect(row?.allowedRequired).toBe(false);
+  });
+
+  runDb('a wider denial (a wildcard, or no vendor) makes the row blocked', async () => {
+    const env = await setupTestEnvironment({ scope: 'organization', rolePermissions: DEVICES_READ });
+    const s = randomUUID().slice(0, 8);
+    const device = await createDevice({ orgId: env.organization.id, siteId: env.site.id });
+    await installTitles(env.organization.id, device.id, [
+      { name: `${s} wild one`, vendor: 'Acme' }, { name: `${s} Wild two` },
+      { name: `${s} plain`, vendor: 'Acme' }, { name: `${s} plain`, vendor: 'Other' },
+      { name: `${s} vendor 1`, vendor: 'ACME' }, { name: `${s} vendor 2`, vendor: 'Other' },
+      { name: `${s} star*`, vendor: 'Acme' }, { name: `${s} starred`, vendor: 'Acme' },
+      { name: `${s} 100% done` }, { name: `${s} 1000 done` }, { name: `${s} free` },
+    ]);
+    const { organization: { id: orgId } } = env;
+    // The approval of the exact title does not lift the wider denial.
+    await insertPolicy({ orgId }, 'blocklist', [
+      { name: `${s} WILD*` }, { name: `${s} plain` }, { name: `${s} vendor*`, vendor: ' acme ' }, { name: ` ${s} star*`, literalName: true },
+    ], [{ name: `${s} wild one`, vendor: 'Acme' }]);
+    await insertPolicy({ orgId }, 'allowlist', [{ name: `${s} plain`, vendor: 'Acme' }, { name: `${s} free` }], [{ name: `${s} 100%*done` }]);
+    // A switched-off list denies nothing.
+    await getTestDb().insert(softwarePolicies).values({ orgId, name: `off-${s}`, mode: 'blocklist', isActive: false, rules: { software: [{ name: `${s}*` }] } });
+    expect(await statuses(env, s)).toEqual({
+      [`${s} wild one|Acme`]: 'blocked', [`${s} Wild two`]: 'blocked',
+      [`${s} plain|Acme`]: 'blocked', [`${s} plain|Other`]: 'blocked',
+      [`${s} vendor 1|ACME`]: 'blocked', [`${s} vendor 2|Other`]: 'no_policy',
+      [`${s} star*|Acme`]: 'blocked', [`${s} starred|Acme`]: 'no_policy',
+      [`${s} 100% done`]: 'blocked', [`${s} 1000 done`]: 'no_policy', [`${s} free`]: 'allowed',
+    });
+  });
+
+  runDb('a versioned rule reads as today', async () => {
+    const env = await setupTestEnvironment({ scope: 'organization', rolePermissions: DEVICES_READ });
+    const s = randomUUID().slice(0, 8);
+    const device = await createDevice({ orgId: env.organization.id, siteId: env.site.id });
+    await installTitles(env.organization.id, device.id, [
+      { name: `${s} exact`, vendor: 'Acme' }, { name: `${s} other`, vendor: 'Acme' }, { name: `${s} wild one` }, { name: `${s} allowed` },
+    ]);
+    const catalogId = randomUUID();
+    await insertPolicy({ orgId: env.organization.id }, 'blocklist', [
+      { name: `${s} exact`, vendor: 'Acme', minVersion: '2.0' },
+      // In some versions only, or one catalog item: not a denial of the whole row.
+      { name: `${s} other`, maxVersion: '0.5' }, { name: `${s} wild*`, minVersion: '9.0' }, { name: `${s}*`, catalogId },
+    ]);
+    await insertPolicy({ orgId: env.organization.id }, 'allowlist', [{ name: `${s} allowed`, minVersion: '1.0' }]);
+    expect(await statuses(env, s)).toEqual({
+      [`${s} exact|Acme`]: 'blocked', [`${s} other|Acme`]: 'no_policy', [`${s} wild one`]: 'no_policy', [`${s} allowed`]: 'allowed',
+    });
+  });
+
+  runDb("a wider denial of another organization, or of the other partner, never marks a row", async () => {
+    const env = await setupTestEnvironment({ scope: 'organization', rolePermissions: DEVICES_READ });
+    const other = await setupTestEnvironment({ scope: 'organization', rolePermissions: DEVICES_READ });
+    const s = randomUUID().slice(0, 8);
+    const device = await createDevice({ orgId: env.organization.id, siteId: env.site.id });
+    await installTitles(env.organization.id, device.id, [{ name: `${s} app`, vendor: 'Acme' }]);
+    await insertPolicy({ orgId: other.organization.id }, 'blocklist', [{ name: '*' }]);
+    await insertPolicy({ partnerId: other.partner.id }, 'blocklist', [{ name: '*' }]);
+    expect(await statuses(env, s)).toEqual({ [`${s} app|Acme`]: 'no_policy' });
+  });
+
+  describe('the order and the pages, against a plain computation of the same rows', () => {
+    const STATUSES = ['no_policy', 'allowed', 'blocked', 'audit'] as const;
+    const COLUMNS = ['name', 'vendor', 'deviceCount', 'lastSeen'] as const;
+    type Expected = ListRow & { lastSeen: number };
+
+    /** 24 titles on up to 4 devices, with equal names, vendors, counts and dates among them, and rules of every kind. */
+    async function seedTitles() {
+      const env = await setupTestEnvironment({ scope: 'organization', rolePermissions: DEVICES_READ });
+      const orgId = env.organization.id;
+      const deviceIds: string[] = [];
+      for (let i = 0; i < 4; i += 1) deviceIds.push((await createDevice({ orgId, siteId: env.site.id })).id);
+      const statusOf = (i: number) => STATUSES[i % 4]!;
+      const titles = Array.from({ length: 24 }, (_, i) => ({
+        // Two vendors for each name, so the name alone does not order them.
+        name: `title ${String(Math.floor(i / 8)).padStart(2, '0')} ${statusOf(i)}`,
+        vendor: i % 8 < 4 ? `vendor ${i % 3}` : `vendor ${3 + (i % 2)}`,
+        deviceCount: 1 + (i % 3),
+        lastSeen: Date.UTC(2026, 0, 1 + (i % 5)),
+        policyStatus: statusOf(i),
+        allowedRequired: statusOf(i) === 'allowed' && i % 8 < 4,
+      })) satisfies Expected[];
+      await getTestDb().insert(softwareInventory).values(titles.flatMap((title) =>
+        deviceIds.slice(0, title.deviceCount).map((deviceId) => ({
+          orgId, deviceId, name: title.name, vendor: title.vendor, version: '1.0', lastSeen: new Date(title.lastSeen),
+        }))));
+      const rules = (status: ListRow['policyStatus']) => titles.filter((title) => title.policyStatus === status)
+        .map(({ name, vendor, allowedRequired }) => ({ name, vendor, ...(status === 'allowed' && !allowedRequired ? { permittedOnly: true } : {}) }));
+      await insertPolicy({ orgId }, 'allowlist', rules('allowed'));
+      await insertPolicy({ orgId }, 'audit', rules('audit'));
+      // The denials: half by their own rule, half by a wildcard.
+      await insertPolicy({ orgId }, 'blocklist', [...rules('blocked').slice(0, 3), { name: 'title * blocked' }]);
+      return { env, titles };
+    }
+
+    const compare = (a: string | number, b: string | number) => (a < b ? -1 : a > b ? 1 : 0);
+    const keysOf = (rows: Array<{ name: string; vendor: string | null }>) => rows.map((row) => `${row.name} | ${row.vendor}`);
+
+    runDb('every filter, sorted by every column in both directions', async () => {
+      const { env, titles } = await seedTitles();
+      const filters: Array<{ query: string; keep: (title: Expected) => boolean }> = [
+        { query: '', keep: () => true },
+        ...STATUSES.map((status) => ({ query: `&policyStatus=${status}`, keep: (title: Expected) => title.policyStatus === status })),
+        { query: '&policyStatus=blocked&policyStatus=no_policy', keep: (title) => ['blocked', 'no_policy'].includes(title.policyStatus) },
+        { query: '&search=title%2001', keep: (title) => title.name.includes('title 01') },
+        { query: '&vendor=vendor%203', keep: (title) => title.vendor === 'vendor 3' },
+        { query: '&policyStatus=blocked&vendor=vendor%203', keep: (title) => title.policyStatus === 'blocked' && title.vendor === 'vendor 3' },
+      ];
+      for (const { query, keep } of filters) {
+        for (const column of COLUMNS) {
+          for (const direction of ['asc', 'desc'] as const) {
+            const expected = titles.filter(keep).sort((a, b) => (direction === 'asc' ? 1 : -1)
+              * (compare(a[column]!, b[column]!) || compare(a.name, b.name) || compare(a.vendor!, b.vendor!)));
+            const pages: ListRow[] = [];
+            for (let offset = 0; offset < Math.max(expected.length, 1); offset += 7) {
+              const body = await list(env.token, `sortBy=${column}&sortOrder=${direction}&limit=7&offset=${offset}${query}`);
+              expect(body.pagination).toEqual({ total: expected.length, limit: 7, offset });
+              expect(body.data).toHaveLength(Math.min(7, expected.length - offset));
+              pages.push(...body.data);
+            }
+            const what = `${query || 'no filter'} by ${column} ${direction}`;
+            expect(keysOf(pages), what).toEqual(keysOf(expected));
+            const facts = (rows: ListRow[]) => rows.map(({ deviceCount, policyStatus, allowedRequired }) => ({ deviceCount, policyStatus, allowedRequired }));
+            expect(facts(pages), what).toEqual(facts(expected));
+          }
+        }
+      }
+    });
   });
 });
