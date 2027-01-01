@@ -3,6 +3,7 @@ import { act, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import '@/lib/i18n';
 import { navigateTo } from '@/lib/navigation';
+import { confirmLeave } from '@/lib/unsavedWork';
 import { useAuthStore } from '../../stores/auth';
 import ScriptEditPage from './ScriptEditPage';
 
@@ -96,5 +97,37 @@ describe('a save that ends while the question is open', () => {
     await press('Save Changes');
     await act(async () => answer(json(stored)));
     expect(vi.mocked(navigateTo).mock.calls.map(([to]) => to)).toEqual(['/scripts']);
+  });
+});
+
+describe('a confirmed departure that does not happen', () => {
+  const guarded = () => { vi.mocked(window.confirm).mockClear(); return !confirmLeave(); };
+  const leave = async () => {
+    await show();
+    edit('Cleanup 2');
+    expect(guarded()).toBe(true);
+    follow('Execution History');
+    fireEvent.click(screen.getByTestId('settings-discard-confirm'));
+    await waitFor(() => expect(navigateTo).toHaveBeenCalledTimes(1));
+  };
+
+  it('the person chose to stay for other work on the page: the edits are guarded again at once', async () => {
+    vi.mocked(navigateTo).mockResolvedValue('stayed');
+    await leave();
+    await waitFor(() => expect(guarded()).toBe(true));
+    follow('Scripts');
+    expect(question()).toBeInTheDocument();
+    expect(document.querySelector('input[name="name"]')).toHaveValue('Cleanup 2');
+  });
+
+  it('the next page was stopped while it loaded: guarded again after a moment, and not a second question while the browser still leaves', async () => {
+    let end: (mode: 'hard') => void = () => {};
+    vi.mocked(navigateTo).mockReturnValue(new Promise((resolve) => { end = resolve; }));
+    await leave();
+    expect(guarded()).toBe(false);
+    await act(async () => end('hard'));
+    expect(guarded()).toBe(false);
+    await waitFor(() => expect(guarded()).toBe(true), { timeout: 3000 });
+    expect(navigateTo).toHaveBeenCalledTimes(1);
   });
 });
