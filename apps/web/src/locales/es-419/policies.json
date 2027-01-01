@@ -3067,7 +3067,7 @@
       "keepOffMany": "\"Seguir eliminando\" está desactivado para {{formatted}} aplicaciones. Siguen denegadas.",
       "enforcementTurnedOn": "La aplicación forzada estaba desactivada en {{lists}} y ahora está activada.",
       "autoUninstallAlreadyOn": "La desinstalación automática ya está activada para {{lists}}. Abarca todas las aplicaciones denegadas ahí.",
-      "autoUninstallStillOn": "La desinstalación automática sigue activada para {{lists}}. Abarca todas las aplicaciones denegadas ahí, también sin \"Seguir eliminando\".",
+      "autoUninstallStillOn": "La desinstalación automática sigue activada para {{lists}}. Mientras la lista esté activa y se aplique, abarca todas las aplicaciones denegadas ahí, también sin \"Seguir eliminando\".",
       "autoUninstallUnlisted": "En \"{{policy}}\" también abarca todas las aplicaciones que la lista no menciona, salvo que la lista permita software desconocido.",
       "cancelled": "Desinstalaciones automáticas canceladas antes de su entrega: {{formatted}}.",
       "keepFailed": "No se pudo activar \"Seguir eliminando\"",

@@ -3067,7 +3067,7 @@
       "keepOffMany": "\"Continua a rimuovere\" è disattivato per {{formatted}} applicazioni. Restano bloccate.",
       "enforcementTurnedOn": "L'applicazione forzata era disattivata in {{lists}} e ora è attiva.",
       "autoUninstallAlreadyOn": "La disinstallazione automatica è già attiva per {{lists}}. Riguarda ogni applicazione negata in quell'elenco.",
-      "autoUninstallStillOn": "La disinstallazione automatica resta attiva per {{lists}}. Riguarda ogni applicazione negata lì, anche senza \"Continua a rimuovere\".",
+      "autoUninstallStillOn": "La disinstallazione automatica resta attiva per {{lists}}. Finché l'elenco è attivo e applicato, riguarda ogni applicazione negata lì, anche senza \"Continua a rimuovere\".",
       "autoUninstallUnlisted": "In \"{{policy}}\" riguarda anche ogni applicazione che l'elenco non nomina, a meno che l'elenco consenta il software sconosciuto.",
       "cancelled": "Disinstallazioni automatiche annullate prima della consegna: {{formatted}}.",
       "keepFailed": "Impossibile attivare \"Continua a rimuovere\"",

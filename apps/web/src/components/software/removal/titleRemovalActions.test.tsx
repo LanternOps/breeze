@@ -298,7 +298,7 @@ describe('Software Inventory title removal actions', () => {
   async function stopOne(answer: Record<string, unknown>) {
     await readSummaries([row()], [row()]);
     const { byId } = mount(ctx());
-    fetchMock.mockResolvedValueOnce(json({ policyId: 'p1', created: false, titles: [], autoUninstallAlreadyOn: false, ...answer }));
+    fetchMock.mockResolvedValueOnce(json({ policyId: 'p1', created: false, titles: [{ name: 'Zoom', vendor: 'Zoom Video', outcome: 'changed' }], autoUninstallAlreadyOn: false, ...answer }));
     await act(() => byId('stop-removing').run({ mode: 'ids', ids: [titleRowId(row())], facts: [] }));
     return showToastMock.mock.calls.map((call) => call[0] as { type: string; message: string; detail?: string });
   }
@@ -318,12 +318,18 @@ describe('Software Inventory title removal actions', () => {
     expect(await stopOne({ autoUninstallAlreadyOn: true, ...named })).toEqual([{
       type: 'warning',
       message: 'Keep removing is off for "Zoom". It stays denied.',
-      detail: `List: "Default Blocklist". Automatic uninstall is still on for ${list}. It covers every application that is denied there, also without Keep removing.${more}`,
+      detail: `List: "Default Blocklist". Automatic uninstall is still on for ${list}. While the list is active and enforced, it covers every application that is denied there, also without Keep removing.${more}`,
     }]);
   });
 
+  it('Stop removing that changed no list names none', async () => {
+    // The server still gives the id of a list, here of an organization that may have only an allowlist.
+    expect(await stopOne({ titles: [{ name: 'Zoom', vendor: 'Zoom Video', outcome: 'unchanged' }], cancelled: 0 }))
+      .toEqual([{ type: 'success', message: 'Keep removing is off for "Zoom". It stays denied.' }]);
+  });
+
   it('Stop removing that found no list names none', async () => {
-    expect(await stopOne({ policyId: null })).toEqual([{ type: 'success', message: 'Keep removing is off for "Zoom". It stays denied.' }]);
+    expect(await stopOne({ policyId: null, titles: [] })).toEqual([{ type: 'success', message: 'Keep removing is off for "Zoom". It stays denied.' }]);
   });
 
   it.each([
@@ -397,7 +403,7 @@ describe('Software Inventory title removal actions', () => {
     expect(gate(denied, none)).toEqual({ eligible: 0, selected: 2, reason: NOT_KEPT });
     expect(gate(kept, denied, none)).toEqual({ eligible: 1, selected: 3, reason: null });
 
-    fetchMock.mockResolvedValueOnce(json({ policyId: 'p1', created: false, titles: [], autoUninstallAlreadyOn: false, cancelled: 0 }));
+    fetchMock.mockResolvedValueOnce(json({ policyId: 'p1', created: false, titles: [{ name: 'Zoom', vendor: 'Zoom Video', outcome: 'changed' }], autoUninstallAlreadyOn: false, cancelled: 0 }));
     await act(() => byId('stop-removing').run({ mode: 'ids', ids: [kept, denied, none].map(titleRowId), facts: [] }));
     expect(JSON.parse(fetchMock.mock.calls[0]![1].body).titles).toEqual([{ name: 'Zoom', vendor: 'Zoom Video' }]);
     expect(showToastMock).toHaveBeenCalledWith({ type: 'success', message: 'Keep removing is off for "Zoom". It stays denied.', detail: 'List: "Default Blocklist".' });

@@ -77,8 +77,9 @@ async function writeKeepRemoving(write: KeepWrite, titles: SoftwareTitleKey[], o
       ? t('software.titleRemoval.keepOffOne', { name: titles[0]!.name })
       : t('software.titleRemoval.keepOffMany', { formatted: formatNumber(titles.length) });
   const details: string[] = [];
-  // Without a policy no list holds the titles, so there is none to name.
-  if (result?.policyId) details.push(t('software.titleRemoval.onLists', namedDefaultLists(result.lists)));
+  // The answer carries the id of a list also when it changed none, so the id alone names nothing.
+  const changedAny = (result?.cancelled ?? 0) > 0 || (result?.titles ?? []).some((title) => title.outcome === 'changed');
+  if (result?.lists || changedAny) details.push(t('software.titleRemoval.onLists', namedDefaultLists(result?.lists)));
   if ((result?.cancelled ?? 0) > 0) {
     details.push(t('software.titleRemoval.cancelled', { formatted: formatNumber(result!.cancelled!) }));
   }

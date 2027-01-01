@@ -952,13 +952,13 @@ If it stays for more than ten minutes, look for the reason in the log of the API
 docker compose logs api worker 2>&1 | grep 'software_list_answers is not ready'
 ```
 
-Leave out `worker` if you do not run one. The line is written at most once an hour, and it ends with the reason:
+Leave out `worker` if you do not run one. The line is written at most once an hour. The reason stands after `is not ready on every running server:`
 
 | Reason | What to do |
 |---|---|
 | `old_process` | An API container or a worker of an older version still runs. Find it, also on other hosts, and update or stop it. |
-| `no_worker` or `no_process` | No worker for the software jobs, or no API, has reported to Redis. Check that both are running and healthy, then restart them. |
-| `unreadable` | Redis did not answer, or does not allow `CLIENT LIST`. Check Redis and the rights of its user. |
+| `no_worker` or `no_process` | No API, or no worker for one of the background jobs that this needs, has reported to Redis. Check that both are running and healthy, then restart them. |
+| `unreadable`, with a short error code | Redis did not answer, or does not allow `CLIENT LIST`. Check Redis and the rights of its user. |
 | `the note could not be written` | Breeze could not write to Redis. Check its memory and the rights of its user. |
 
 If there is no such line, the check itself may not run: it is done once a minute by the worker, or by the API if you run no separate worker. Restart that one, wait a few minutes and try again.

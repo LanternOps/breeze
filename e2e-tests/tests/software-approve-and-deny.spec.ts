@@ -146,7 +146,8 @@ async function answer(page: Page, action: 'approve' | 'deny', title: string) {
     const body = await response.text();
     const notReady = response.status() === 409 && body.includes(NOT_READY);
     if (!notReady || Date.now() > giveUpAt) {
-      expect(response.status(), body).toBe(200);
+      // 201: the answer made the organization's first default list.
+      expect([200, 201], body).toContain(response.status());
       return;
     }
     await page.waitForTimeout(15_000);

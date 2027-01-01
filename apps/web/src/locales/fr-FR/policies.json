@@ -3067,7 +3067,7 @@
       "keepOffMany": "« Continuer à supprimer » est désactivé pour {{formatted}} applications. Elles restent refusées.",
       "enforcementTurnedOn": "L'application des règles était désactivée sur {{lists}} et est maintenant activée.",
       "autoUninstallAlreadyOn": "La désinstallation automatique est déjà activée pour {{lists}}. Elle couvre chaque application qui y est refusée.",
-      "autoUninstallStillOn": "La désinstallation automatique reste activée pour {{lists}}. Elle couvre chaque application qui y est refusée, même sans « Continuer à supprimer ».",
+      "autoUninstallStillOn": "La désinstallation automatique reste activée pour {{lists}}. Tant que la liste est active et appliquée, elle couvre chaque application qui y est refusée, même sans « Continuer à supprimer ».",
       "autoUninstallUnlisted": "Sur « {{policy}} », elle couvre aussi chaque application que la liste ne mentionne pas, sauf si la liste autorise les logiciels inconnus.",
       "cancelled": "Désinstallations automatiques annulées avant la livraison : {{formatted}}.",
       "keepFailed": "Impossible d'activer « Continuer à supprimer »",

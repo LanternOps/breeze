@@ -189,7 +189,7 @@ When a policy is created, a compliance check is automatically scheduled through 
 
 ## Defining Rules
 
-Each policy contains a `rules` object with a `software` array of individual rule definitions and an optional `allowUnknown` flag. A blocklist can also have an `approved` array, and an allowlist a `denied` array, with the same fields ([Approved and denied titles](#approved-and-denied-titles)). A list that you leave out of an update keeps what is stored. An update that changes the `mode` must send every list the policy has; otherwise it is refused with `400` and the code `SOFTWARE_LIST_REQUIRED_FOR_MODE`.
+Each policy contains a `rules` object with a `software` array of individual rule definitions and an optional `allowUnknown` flag. A blocklist can also have an `approved` array, and an allowlist a `denied` array, whose entries use the fields in the table below ([Approved and denied titles](#approved-and-denied-titles)). A list that you leave out of an update keeps what is stored. An update that changes the `mode` must send every list the policy has; otherwise it is refused with `400` and the code `SOFTWARE_LIST_REQUIRED_FOR_MODE`.
 
 ### Rule Matching Criteria
 

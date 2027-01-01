@@ -549,7 +549,7 @@ The **Actions** menu on each row is a shortcut into policy management without le
 | Action | What it does |
 |---|---|
 | **Approve** | Records that the software (by name and vendor) is fine. It takes the denial of the software off the default lists, allows the software on an active **Default Allowlist**, and keeps it among the approved titles of an active **Default Blocklist**. Nothing else changes: no policy is assigned, and no other software is affected. |
-| **Deny** | Blocks the software on the organization's default lists. It goes on the **Default Blocklist**, and an active **Default Allowlist** keeps it among its denied titles. Where only the Default Allowlist decides the devices, it goes on that list alone. |
+| **Deny** | Blocks the software on the organization's default lists. It goes on the **Default Blocklist**, and an active **Default Allowlist** keeps it among its denied titles. Where only the Default Allowlist decides the devices, no Default Blocklist is created or assigned; one that is already active records the denial too. |
 | **Clear status** | Only shown once a row is Allowed or Blocked. Takes the answer off both default lists, returning the row to **No policy**. |
 | **Create policy** | Switches to the **Policies** tab with the software's name, vendor, and blocklist mode pre-filled, for building a full custom policy instead of using the quick defaults above. |
 
@@ -583,22 +583,22 @@ Nothing is saved until you answer.
 
 #### When nothing is saved
 
-| The message says | What to do |
+| Reason in the message | What to do |
 |---|---|
-| Another rule requires this application. | A software policy requires it, so it cannot be denied. Change that rule first. |
-| Breeze installs this application through a configuration policy. | Change the [security agent setting](/features/configuration-policies/#security-agents) first. |
+| Another rule requires the application. The message names the rule where it can. | Change that rule on the **Policies** tab first. |
+| Breeze installs the application through a configuration policy. | Change the [security agent setting](/features/configuration-policies/#security-agents) first. |
 | The list that could take the answer is switched off. | Activate the list on the **Policies** tab, then try again. |
 | Some servers are still being updated. | Breeze was just updated. Try again in a few minutes. If it stays, tell the person who runs your Breeze server: see [the upgrade guide](/deploy/upgrades/#some-servers-are-still-being-updated). |
 
-If you change several titles at once, only the titles that this concerns are skipped, and the message counts them.
+If you deny several titles at once, a title that another rule requires, or that Breeze installs, is left out. The others are saved, and the message counts the ones left out. For the other two reasons nothing is saved for any title.
 
 #### How long until a change is in force
 
 The badge changes at once. Devices are checked against the new answer at the next compliance check, which runs every 15 minutes. If the policy uninstalls software by itself, its waiting time (grace period) starts at the denial, for each application on its own. An offline device is uninstalled when it checks in again.
 
-**Approve** cancels automatic uninstalls of the application that no device has picked up yet. A removal that a person ordered goes on. The message counts those devices, and you can stop the removal there.
+**Approve** cancels automatic uninstalls that came from the default lists and that no device has picked up yet. If another policy uninstalls the application, that goes on. A removal that a person ordered goes on. The message counts those devices, and you can stop the removal there.
 
-The first **Deny** assigns the **Default Blocklist Config** configuration policy to the whole organization. If that policy, or the policy it inherits from, carries settings that need more than `devices.write` to assign (for example vendor updates, security agents, HP warranty collection or BitLocker suspension), the same permission is needed here. Without it nothing is saved, and the message says what is needed.
+The first **Deny** that goes on the **Default Blocklist** assigns the **Default Blocklist Config** configuration policy to the whole organization. If that policy, or the policy it inherits from, carries settings that need more than `devices.write` to assign (for example vendor updates, security agents, HP warranty collection or BitLocker suspension), the same permission is needed here. Without it nothing is saved, and the message says what is needed.
 
 Approve, Deny, and Clear need the `devices.write` permission; without it they are not offered. They hold for a whole organization, so a user who is limited to some of its sites is not offered them either, and the page says why.
 
@@ -627,7 +627,12 @@ Nothing is removed on devices that follow another software policy. Before you co
 - the list is an allowlist that would also uninstall what it does not name, or other applications that it denies;
 - the list is an allowlist that would also install the applications it requires, or restart their services.
 
-The message names the list and the reason, and other applications where it can. Then open that list on the **Policies** tab, look at what it would do, and either turn **Enforce** on yourself or turn **Uninstall when found** off for the other applications. After that, **Keep removing** works. It is also refused for an approved application (use **Clear status** first) and for a name that contains `*` (deny the name in the policy editor and turn on **Uninstall when found** there).
+The message names the list and the reason, and other applications where it can. Then open that list on the **Policies** tab and look at what it would do:
+
+- If you want all of that, turn enforcement on there yourself. The uninstalls and installs that the message warns of then start.
+- If you do not, turn off what the message names: **Uninstall when found** on the other applications, or the automatic uninstall or automatic install of the whole list.
+
+After that, **Keep removing** works. It is also refused for an approved application (use **Clear status** first) and for a name that contains `*` (deny the name in the policy editor and turn on **Uninstall when found** there).
 
 If the list has **Auto-uninstall** on, it uninstalls every application that is denied on it, with or without **Keep removing**. On an allowlist that does not allow unknown software, it also uninstalls every application that the list does not name. The message and the window say when that is so.
 

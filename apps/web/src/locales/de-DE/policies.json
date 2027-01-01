@@ -3067,7 +3067,7 @@
       "keepOffMany": "„Weiter entfernen“ ist für {{formatted}} Anwendungen deaktiviert. Sie bleiben gesperrt.",
       "enforcementTurnedOn": "Die Durchsetzung war für {{lists}} deaktiviert und ist jetzt aktiviert.",
       "autoUninstallAlreadyOn": "Die automatische Deinstallation ist für {{lists}} bereits aktiviert. Sie gilt für jede Anwendung, die dort abgelehnt ist.",
-      "autoUninstallStillOn": "Die automatische Deinstallation ist für {{lists}} weiterhin aktiviert. Sie gilt für jede Anwendung, die dort abgelehnt ist, auch ohne „Weiter entfernen“.",
+      "autoUninstallStillOn": "Die automatische Deinstallation ist für {{lists}} weiterhin aktiviert. Solange die Liste aktiv ist und durchgesetzt wird, gilt sie für jede Anwendung, die dort abgelehnt ist, auch ohne „Weiter entfernen“.",
       "autoUninstallUnlisted": "Auf „{{policy}}“ gilt sie auch für jede Anwendung, die diese Liste nicht nennt, es sei denn, die Liste lässt unbekannte Software zu.",
       "cancelled": "Automatische Deinstallationen vor der Zustellung abgebrochen: {{formatted}}.",
       "keepFailed": "„Weiter entfernen“ konnte nicht aktiviert werden",

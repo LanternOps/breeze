@@ -3067,7 +3067,7 @@
       "keepOffMany": "Keep removing is off for {{formatted}} applications. They stay denied.",
       "enforcementTurnedOn": "Enforcement was off on {{lists}} and is now on.",
       "autoUninstallAlreadyOn": "Automatic uninstall is already on for {{lists}}. It covers every application that is denied there.",
-      "autoUninstallStillOn": "Automatic uninstall is still on for {{lists}}. It covers every application that is denied there, also without Keep removing.",
+      "autoUninstallStillOn": "Automatic uninstall is still on for {{lists}}. While the list is active and enforced, it covers every application that is denied there, also without Keep removing.",
       "autoUninstallUnlisted": "On \"{{policy}}\" it also covers every application that the list does not name, unless the list allows unknown software.",
       "cancelled": "Automatic uninstalls cancelled before delivery: {{formatted}}.",
       "keepFailed": "Could not turn on keep removing",

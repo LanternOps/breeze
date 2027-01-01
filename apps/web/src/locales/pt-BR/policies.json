@@ -3067,7 +3067,7 @@
       "keepOffMany": "\"Continuar removendo\" está desativado para {{formatted}} aplicativos. Continuam bloqueados.",
       "enforcementTurnedOn": "A aplicação forçada estava desativada em {{lists}} e agora está ativada.",
       "autoUninstallAlreadyOn": "A desinstalação automática já está ativada para {{lists}}. Ela abrange todos os aplicativos negados ali.",
-      "autoUninstallStillOn": "A desinstalação automática continua ativada para {{lists}}. Ela abrange todos os aplicativos negados ali, também sem \"Continuar removendo\".",
+      "autoUninstallStillOn": "A desinstalação automática continua ativada para {{lists}}. Enquanto a lista estiver ativa e aplicada, ela abrange todos os aplicativos negados ali, também sem \"Continuar removendo\".",
       "autoUninstallUnlisted": "Em \"{{policy}}\", ela também abrange todos os aplicativos que a lista não menciona, a menos que a lista permita software desconhecido.",
       "cancelled": "Desinstalações automáticas canceladas antes da entrega: {{formatted}}.",
       "keepFailed": "Não foi possível ativar \"Continuar removendo\"",

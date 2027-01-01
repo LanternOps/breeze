@@ -3067,7 +3067,7 @@
       "keepOffMany": "{{formatted}} uygulama için \"Kaldırmaya devam et\" kapalı. Engelli kalırlar.",
       "enforcementTurnedOn": "{{lists}} üzerinde zorunlu uygulama kapalıydı, şimdi açık.",
       "autoUninstallAlreadyOn": "{{lists}} için otomatik kaldırma zaten açık. Orada reddedilen her uygulamayı kapsar.",
-      "autoUninstallStillOn": "{{lists}} için otomatik kaldırma hâlâ açık. \"Kaldırmaya devam et\" olmadan da orada reddedilen her uygulamayı kapsar.",
+      "autoUninstallStillOn": "{{lists}} için otomatik kaldırma hâlâ açık. Liste etkin ve uygulanıyorken, \"Kaldırmaya devam et\" olmadan da orada reddedilen her uygulamayı kapsar.",
       "autoUninstallUnlisted": "\"{{policy}}\" üzerinde, liste bilinmeyen yazılımlara izin vermiyorsa, listede adı geçmeyen her uygulamayı da kapsar.",
       "cancelled": "Teslimattan önce iptal edilen otomatik kaldırmalar: {{formatted}}.",
       "keepFailed": "\"Kaldırmaya devam et\" açılamadı",
