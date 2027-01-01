@@ -6,6 +6,8 @@ Compare with `e13142ef4d`: 15 files changed, 1643 insertions(+), 85 deletions(-)
 
 ## Contract, read first
 
+**Points 1 and 3 are done since; see "Round 2" at the end.**
+
 No fixed name was changed. Three points need a decision or a follow-up in files that are not on this wave's list:
 
 1. **The compliance pass still counts a managed finding as something to remove** (`jobs/softwareComplianceWorker.ts`, `armedUnauthorized`). A device whose only findings are managed titles is queued again on every pass, and each time gets a `remediation_scheduled` audit row. The job then queues no uninstall, counts no attempt and sets the attempt counter back to 0. Needed: ask `managedSoftwareOnDevices` once per batch and take managed titles out of `armedUnauthorized`, keeping the findings. **I recommend this before the release.** A false "gave up" remains possible if the counter reaches its limit before such a job runs.
@@ -45,6 +47,7 @@ New exports: `readListTakeover`, `ListTakeover`, `ListTakeoverInput` (`softwareL
 
 - **A9, after the write:** `readListTakeover` then finds nobody gained, because the list already decides. To judge again, compare the resolver's winners with `gainedDeviceIds` from before.
 - **A9, `gainedDeviceIds`:** they come only with a question. A new list that takes devices from nobody gives `{ ask: false }` without them, so the start of the wait needs its own reading there.
+- **A9, the number of classes:** `readListTakeover` asks the resolver once per class of devices. The number of classes grows with the assignments to single devices, about four statements each, and the function sets no limit. The caller has to bound it.
 - **A9, `list`:** a switched-off list counts as bringing no rules. Refuse it before asking.
 - **A9, `managedTitlesInOrg`:** keyed by `titleKeyIdentity`. A title without a vendor stands for every vendor.
 - **W1, W3:** show `managedByBreeze` as "managed by Breeze". The reason on a device is in `remediationErrors`, which the page shows only for `failed` and `gave_up`; here the status is `none` or `pending`.
@@ -117,19 +120,14 @@ Title: `feat(software): who would lose devices to a default list, and removals l
 
 Two parts of the approve-and-deny feature.
 
-- **What a default list would take over.** `readListTakeover` answers, before a write, which software policies would lose devices to the default blocklist, how many devices the list gains, whether that also holds for devices that are not there yet, and which rules would start to remove software. It also gives a confirm code for exactly this state. The winners come from the resolver that the workers use. It only reads, and nothing calls it yet.
-- **Managed software stays.** A policy generated from a Security agents setting installs its software. Remediate and the automatic uninstall now leave that software alone on the devices where the setting is in force, as "Remove" does. An automatic uninstall is judged again at delivery. The finding stays, and the result says that Breeze manages the title.
-- **Preview.** The remediation preview has a new field `managedByBreeze` with those titles per device. They are in no count, and their devices take no place among the 500.
+- **What a default list would take over.** `readListTakeover` answers, before a write, which software policies would lose devices to the default blocklist, how many devices the list gains, whether that also holds for devices that are not there yet, and which rules would start to remove software. It also gives a confirm code for exactly this state, including what else the default configuration policy would bring into force when its assignment to the organization is new. The winners come from the resolver that the workers use. It only reads, and nothing calls it yet.
+- **Managed software stays.** A policy generated from a Security agents setting installs its software. Remediate and the automatic uninstall now leave that software alone on the devices where the setting is in force, as "Remove" does. An automatic uninstall is judged again at delivery. The finding stays, and the result says that Breeze manages the title. A setting counts on the platforms on which it installs the title.
+- **Compliance pass.** It takes managed titles out before it decides the wait, the attempts, the give-up and the queue. A device with only such findings is not queued. If the settings cannot be read, the pass stores its findings and removes nothing.
+- **Preview.** The remediation preview has a new field `managedByBreeze` with those titles per device. They are in no count, and devices with only such titles take no place among the 500. An order without a list of titles (`deviceIds` alone, or nothing) leaves them out in the same way.
 
 `managedTitlesInOrg` gives the same answer per title, for a later wave.
 
-Outside the plan's list of files: entries in four contract tests that list each reader of rules, groups and devices.
-
-### Known limits
-
-- A device whose only findings are managed titles is still queued on each compliance pass. The job then removes nothing and counts no attempt.
-- An uninstall that a person asked for is judged for managed software when it is queued, not again at delivery.
-- The page does not show `managedByBreeze` yet.
+Outside the plan's list of files: `jobs/softwareComplianceWorker.ts` (the pass), `services/securityAgents/managedRuleApplicability.ts` (its platform part is now a function of its own), the Remediate handler in `routes/softwarePolicies.ts`, and entries in four contract tests that list each reader of rules, groups and devices.
 
 ## Linked Issues
 
@@ -160,18 +158,18 @@ Refs #15430
 
 | Check | Result |
 |---|---|
-| `npx vitest run src/services/software src/routes/software src/jobs/software src/services/deviceActionCommand contract` | 384 of 384 files, 12270 passed, 3 skipped |
-| Integration, on the final code: 9 suites, `softwareListTakeover` and `softwareManagedTitles` among them (both new) | 9 of 9 files, 205 passed |
-| Integration, before the last fixes: 15 more suites on Security agents, default lists and policy edits | 15 of 15 files, 261 passed |
-| API typecheck | source half: no errors. The whole test half ran out of memory; 15 test files of the changed modules, checked on their own: no errors |
-| `pnpm pre-pr` | 63 passed, 1 failed: the API typecheck (line above) |
+| `npx vitest run src/services/software src/routes/software src/jobs/software managedRuleApplicability` | 92 of 92 files, 2636 passed |
+| `npx vitest run contract` | 293 of 293 files, 9671 passed, 3 skipped |
+| Integration: `softwareListTakeover` and `softwareManagedTitles` (both new), `softwareCompliance*`, and the suites on removals, lists, policy edits and Security agents | 42 of 42 files, 701 passed |
+| API typecheck | source half: no errors. 19 test files of the changed modules, checked as a program of their own: no errors |
+| eslint on the changed files | no findings |
 
-Each case of the takeover table makes the change and asks the resolver again. `readListTakeover` needs 28 statements for 10 devices and 28 for 300. The tests of new behaviour were seen red, except the unit tests of `leaveOutManagedTitles`.
+Each case of the takeover table makes the change and asks the resolver again. `readListTakeover` needs 29 statements for 10 devices and 29 for 300. The tests of new behaviour were seen red, except the unit tests of `leaveOutManagedTitles` and a few guards.
 
 ### Not verified
 
 - The whole API unit suite, the web suites and the other integration suites: left to CI.
-- The whole test half of the API typecheck.
+- The whole test half of the API typecheck: it runs out of memory here. CI does that.
 - Nothing was looked at in a browser, and no real agent uninstalled anything.
 
 ## Checklist
@@ -185,3 +183,48 @@ Each case of the takeover table makes the change and asks the resolver again. `r
 
 https://claude.ai/code/session_01JTrnXGdxVNEkNMWTKrrfBp
 ````
+
+## Round 2
+
+New head: `cb030c1c27`, with `origin/prep/15430-waves-together` (`b0005dbc08`) merged in without conflicts. Compare with `b0005dbc08`. The pull request text above is updated.
+
+### The points
+
+1. **Compliance pass: done.** `managedSoftwareOnDevices` is asked once per pass, for all its devices, and only for a policy that uninstalls by itself. Managed titles leave `armedUnauthorized` before the wait, the attempts, the give-up and the queue. A device with only managed findings is not queued, gets no `remediation_scheduled`, and leaves `gave_up` with its counter at 0. If the read fails, the pass stores the findings, queues no uninstall and changes neither the status nor the counter. The read has a savepoint, so its failure does not undo the pass. Statements: a fixed number, and the resolver's own per 500 devices.
+2. **Platform: done.** The platform part of `managedRuleApplicability.ts` is now `loadManagedRulePlatforms`; the install side uses the same function. A title is managed only where registry support, the link's platform list and the row's own OS allow it. This also holds for `managedTitlesInOrg`, "Remove" and the delivery check. What cannot be judged (no catalog item, an unreadable link) stays managed.
+3. **Confirm code: done.** With a new assignment to the organization, the code covers each link in effect, own and inherited: feature type, target and settings. They are read with `policyWithParentLinks`, as `assertAssignmentAllowed` does. Saving the same settings again does not change the code; another order of the actions in an automation does. `readListTakeover` now needs 29 statements for 10 devices and 29 for 300. More links add a few.
+4. **Order without titles: done.** With `deviceIds` alone or with nothing, managed titles stay out of the order. With nothing, the 500 devices are chosen by the same function as in the preview, `readRemovableDevices`. When only managed titles are left, the message says so.
+5. **`describeDisplaced`: done.** Any policy that is neither the organization's nor its partner's has no name. Such an entry has `partnerWide: true`, because it is not the organization's own.
+
+### What to know
+
+- A device that the pass no longer queues gets no new note in `remediationErrors`. The note is written when a job or an order meets a managed title. For the page, `managedByBreeze` of the preview is the reliable source.
+- For a Mac, Huntress and Bitdefender need an MDM approval, so a setting without a platform list keeps no title there.
+- The code covers what a link points to, not the content of that other policy (an update ring, for example).
+- An order with `targets` that names a managed title is still taken; the job leaves the title and says why.
+- New metric label: `managed_software_unknown`.
+- Test fixtures: link rows in `managedRuleApplicability.test.ts` and the service bridge suite now carry their id, because links are found by id.
+
+### Seen red, before the change
+
+- Unit: 13 of 68 tests in the two changed suites: 7 for the pass, 6 for the platform.
+- On a real database: 7 in `softwareManagedTitles` (two for the pass, one for the platform, four for orders) and 5 in `softwareListTakeover` (four for the code, one for the name).
+- Passed from the start, as guards: a parent's link that the policy overrides and links behind an existing assignment do not change the code; what cannot be judged stays managed; a device with another title is still queued; no question for a policy that uninstalls nothing.
+- The Mac test on a real database was first red for a wrong reason too: its fixture made a Windows device. It passes with a real Mac row. The unit tests of the platform were red for the right reason.
+
+### Checks
+
+| Check | Result |
+|---|---|
+| Unit: `src/services/software`, `src/routes/software`, `src/jobs/software` (all `softwareCompliance*` among them), `managedRuleApplicability` | 92 of 92 files, 2636 passed |
+| `npx vitest run contract` | 293 of 293 files, 9671 passed, 3 skipped |
+| Integration: all files named `softwareCompliance*`, `softwareListTakeover*`, `softwareManagedTitles*`, `softwareUninstall*`, `softwareRem*`, `softwarePolicy*`, `softwareKeep*`, `softwareApprove*`, `softwareInventoryDefault*`, `securityAgent*`, `executionRemaining*`, `executionUpgrade*`, `reviewedGroupSoftware*` | 42 of 42 files, 701 passed |
+| API typecheck, source half | no errors |
+| Typecheck of the changed test files and three that read the changed modules, as a program of their own | 19 of 19 files, no errors |
+| eslint on the changed files | no findings |
+
+### Did not run
+
+- `pnpm pre-pr`, the whole API unit suite, the web suites, the other integration suites and the whole test half of the typecheck. CI has not run on this branch.
+- No second reviewer: the in-session review was round 1. I read the new diff myself.
+- No browser and no real agent.
