@@ -170,7 +170,8 @@ export function ConfirmDialog({
             aria-hidden="true"
           />
         </div>
-        <div className={scrollBody ? 'min-w-0 flex-1' : 'flex-1'}>
+        {/* Else a long name, or an address without a space, would push the text past the window's edge. */}
+        <div className="min-w-0 flex-1 break-words">
           <h3 className="text-base font-semibold text-foreground">{title}</h3>
           {/* Not a <p>: call sites pass lists and paragraphs, which a <p> may not hold. */}
           <div className="mt-1 text-sm text-muted-foreground">{message}</div>

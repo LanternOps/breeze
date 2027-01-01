@@ -434,3 +434,11 @@ describe('ConfirmDialog while its request runs', () => {
     expect(onClose).toHaveBeenCalledTimes(1);
   });
 });
+
+describe('ConfirmDialog on a narrow screen', () => {
+  // Without it a long word, a table or a field widens the column past the window, which cuts it off.
+  it.each([false, true])('lets its text column get narrower than what is in it (scrollBody %s)', (scrollBody) => {
+    render(<ConfirmDialog open onClose={vi.fn()} onConfirm={vi.fn()} title="Delete 2 drafts" message="text" scrollBody={scrollBody} />);
+    expect(screen.getByRole('heading', { name: 'Delete 2 drafts' }).parentElement).toHaveClass('min-w-0', 'flex-1', 'break-words');
+  });
+});
