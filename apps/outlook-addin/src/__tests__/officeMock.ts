@@ -21,6 +21,8 @@
  *    REPLACES the selected text, like the real host; `setAsync` replaces the
  *    whole body. HTML handed to either is read as HTML into the body's text, and
  *    refused when the body is plain text (`bodyType: 'text'`).
+ *  - `item.subject` is a string in read mode and an object with `getAsync` in
+ *    compose mode, like the real host.
  *  - `item.displayReplyForm` / `displayReplyAllForm` are synchronous and exist
  *    only in read mode (you reply TO an open message; you can't "reply" while
  *    already composing). Tools must self-guard which path exists.
@@ -113,7 +115,8 @@ function compareVersions(a: string, b: string): number {
  * enforces it rather than exposing every method in both modes.
  */
 export class MockMailboxItem {
-  subject: string;
+  /** Read mode: the text. Compose mode: an object of Office with getAsync, without `trim`. */
+  subject: string | { getAsync: (cb: (r: AsyncResult<string>) => void) => void };
   bodyText: string;
   from: EmailAddress;
   /** Send-on-behalf provenance; equals `from` unless the seed overrides it. */
@@ -160,7 +163,8 @@ export class MockMailboxItem {
     readonly mode: 'read' | 'compose',
     seed: ItemSeed,
   ) {
-    this.subject = seed.subject ?? '';
+    const subject = seed.subject ?? '';
+    this.subject = mode === 'read' ? subject : { getAsync: (cb) => cb(succeeded(subject)) };
     this.bodyText = seed.body ?? '';
     this.from = seed.from ?? DEFAULT_FROM;
     this.sender = seed.sender ?? this.from;

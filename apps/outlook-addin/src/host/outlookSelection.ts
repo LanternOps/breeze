@@ -10,7 +10,7 @@
  * (which the mail host doesn't raise). Wiring the wrong event would register
  * nothing and freeze the chip / bind the stale item.
  */
-import { getMailboxItem } from '../tools/mailbox';
+import { getMailboxItem, subjectOf } from '../tools/mailbox';
 
 /**
  * One-shot read of the open message subject as the selection label. Never throws
@@ -19,7 +19,7 @@ import { getMailboxItem } from '../tools/mailbox';
  */
 export async function captureOutlookSelectionLabel(): Promise<string | undefined> {
   try {
-    const subject = getMailboxItem().subject?.trim();
+    const subject = subjectOf(getMailboxItem()).trim();
     return subject ? subject : undefined;
   } catch {
     return undefined;

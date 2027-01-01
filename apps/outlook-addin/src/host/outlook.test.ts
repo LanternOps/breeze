@@ -58,6 +58,25 @@ describe('outlookHostAdapter', () => {
     await expect(outlookHostAdapter.captureContext('none')).resolves.toEqual({ kind: 'none' });
   });
 
+  it('sends an email that is being written, without the object that Outlook has for its subject', async () => {
+    getOfficeMock().setItem({ subject: 'Offer', body: 'My draft.' }, 'compose');
+    const context = await outlookHostAdapter.captureContext('selection');
+    expect(context).toMatchObject({ kind: 'selection', text: 'My draft.' });
+    expect(context).not.toHaveProperty('title');
+    await expect(outlookHostAdapter.captureName()).resolves.toBeUndefined();
+  });
+
+  it('tells two new drafts apart, and knows the same one again', async () => {
+    const mock = getOfficeMock();
+    const idOfOpen = async () => (await outlookHostAdapter.captureContext('selection'))?.itemId;
+    mock.setItem({ body: 'one' }, 'compose');
+    const first = await idOfOpen();
+    expect(first).toBeTruthy();
+    expect(await idOfOpen()).toBe(first);
+    mock.switchItem({ body: 'two' }, 'compose');
+    expect(await idOfOpen()).not.toBe(first);
+  });
+
   it('formatContextChip shows the subject verbatim and mail vocabulary', () => {
     const fmt = outlookHostAdapter.formatContextChip;
     expect(fmt).toBeTypeOf('function');

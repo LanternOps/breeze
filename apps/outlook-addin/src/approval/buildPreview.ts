@@ -24,6 +24,7 @@ import {
   isDraft,
   readBodyText,
   readSelectedDraftText,
+  subjectOf,
   type MailboxItem,
 } from '../tools/mailbox';
 
@@ -40,7 +41,7 @@ const SELECTED_SINCE =
 /** Subject and sender of a read-mode item; compose items go through draftPreview. */
 function describeItem(item: MailboxItem | undefined): string | null {
   if (!item) return null;
-  const subject = typeof item.subject === 'string' && item.subject.trim() ? item.subject.trim() : '(no subject)';
+  const subject = subjectOf(item).trim() || '(no subject)';
   const from = item.from;
   const sender =
     from && typeof from.emailAddress === 'string'

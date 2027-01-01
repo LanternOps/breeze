@@ -65,9 +65,11 @@ function placeOf(
   noun: string,
   labels: ReadonlyArray<{ value: WorkbookContextKind; label: string }>,
 ): string {
-  if (sent.title) return `the ${noun} "${sent.title}"${sent.another ? ' (not the one from your first try)' : ''}`;
   if (sent.address) return [sent.sheetName, stripSheet(sent.address)].filter(Boolean).join(' ');
-  return sent.sheetName ?? labels.find((l) => l.value === sent.kind)?.label ?? 'Selection';
+  const name = sent.title
+    ? `the ${noun} "${sent.title}"`
+    : (sent.sheetName ?? labels.find((l) => l.value === sent.kind)?.label ?? 'Selection');
+  return sent.another ? `${name} (not the one from your first try)` : name;
 }
 
 export function sentLine(

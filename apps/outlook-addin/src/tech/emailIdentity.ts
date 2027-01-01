@@ -15,7 +15,7 @@
  * to `mode: 'none'` with every field at its empty default, matching
  * captureOutlookSelectionLabel's "never block the UI" contract.
  */
-import { getMailboxItemOrNull, type MailboxItem } from '../tools/mailbox';
+import { getMailboxItemOrNull, subjectOf, type MailboxItem } from '../tools/mailbox';
 
 export interface EmailIdentity {
   mode: 'read' | 'compose' | 'none';
@@ -127,7 +127,7 @@ export async function readEmailIdentity(): Promise<EmailIdentity> {
     return { ...EMPTY_IDENTITY };
   }
 
-  const subject = item.subject ?? '';
+  const subject = subjectOf(item);
   const from = toAddress(item.from);
   const sender = toAddress(item.sender) ?? from;
   const conversationId = item.conversationId ? item.conversationId : null;

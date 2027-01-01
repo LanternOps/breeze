@@ -9,10 +9,10 @@
  *
  * There is no 'sheet' analog for mail (the message IS the document), so the only
  * data-bearing kind is 'selection'; the composer offers just "This email" /
- * "No email data" (see host/outlook.ts contextOptions).
+ * "(none)" (see host/outlook.ts contextOptions).
  */
 import type { WorkbookContext, WorkbookContextKind } from '@breeze/office-addin-core';
-import { getMailboxItem, readBodyText } from '../tools/mailbox';
+import { getMailboxItem, readBodyText, subjectOf } from '../tools/mailbox';
 
 /**
  * The open message subject, captured at session create so the per-user history
@@ -21,7 +21,7 @@ import { getMailboxItem, readBodyText } from '../tools/mailbox';
  */
 export async function captureOutlookSubject(): Promise<string | undefined> {
   try {
-    const subject = getMailboxItem().subject?.trim();
+    const subject = subjectOf(getMailboxItem()).trim();
     return subject ? subject : undefined;
   } catch {
     return undefined;
@@ -33,7 +33,7 @@ export async function captureOutlookContext(
 ): Promise<WorkbookContext | undefined> {
   if (kind !== 'selection') return { kind: 'none' };
   const item = getMailboxItem();
-  const subject = item.subject ?? '';
+  const subject = subjectOf(item);
   const bodyText = await readBodyText(item);
   const text = subject ? `${subject}\n\n${bodyText}` : bodyText;
   return { kind: 'selection', text };

@@ -232,6 +232,8 @@ describe('ChatThread shows what happens', () => {
     [{ what: 'content', kind: 'selection' }, 'Sent with: This email'],
     [{ what: 'content', kind: 'selection', title: 'Re: Urgent!' }, 'Sent with: the email "Re: Urgent!"'],
     [{ what: 'content', kind: 'selection', title: 'Re: Urgent!', another: true }, 'Sent with: the email "Re: Urgent!" (not the one from your first try)'],
+    // A draft has no subject to show.
+    [{ what: 'content', kind: 'selection', itemId: 'draft 2', another: true }, 'Sent with: This email (not the one from your first try)'],
     [{ what: 'empty', kind: 'selection' }, 'Sent with: This email (nothing in it)'],
     [{ what: 'nothing', kind: 'none' }, 'Sent with: (none)'],
     [{ what: 'unreadable', kind: 'selection' }, 'The email could not be read, only your question was sent'],

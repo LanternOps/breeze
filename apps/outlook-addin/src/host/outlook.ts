@@ -10,7 +10,7 @@
  * Sibling of host/excel.ts and host/word.ts (same shape). Outlook is the
  * mail-model outlier, so it ALSO supplies the optional composer vocabulary
  * (contextOptions + composerPlaceholder) — the workbook-flavored defaults
- * ("Selection / Whole sheet / No workbook data", "Ask about this workbook…") are
+ * ("Selection / Whole sheet / (none)", "Ask about this workbook…") are
  * wrong for mail. Excel/Word/PowerPoint leave these unset and inherit the
  * defaults.
  */
@@ -19,8 +19,20 @@ import { captureOutlookContext, captureOutlookSubject } from '../chat/captureCon
 import { OUTLOOK_MUTATING_TOOLS, OUTLOOK_TOOL_EXECUTORS } from '../tools/dispatcher';
 import { captureOutlookSelectionLabel, subscribeOutlookItemChanged } from './outlookSelection';
 import { outlookQuickActions } from './outlookQuickActions';
-import { getMailboxItemOrNull } from '../tools/mailbox';
+import { getMailboxItemOrNull, isDraft, subjectOf, type MailboxItem } from '../tools/mailbox';
 import type { HostAdapter, WorkbookContext, WorkbookContextKind } from '@breeze/office-addin-core';
+
+/** Outlook has no id for an email that is being written, so each one gets a number when it is first seen. */
+const draftNumbers = new WeakMap<MailboxItem, number>();
+let lastDraft = 0;
+
+function idOf(item: MailboxItem): string {
+  if (isDraft(item)) {
+    if (!draftNumbers.has(item)) draftNumbers.set(item, ++lastDraft);
+    return `draft ${draftNumbers.get(item)}`;
+  }
+  return item.internetMessageId ?? [item.conversationId, item.dateTimeCreated?.toISOString(), subjectOf(item).trim()].join(' ');
+}
 
 /**
  * The email, with a note of which one it is: a pinned pane stays open while the
@@ -29,8 +41,8 @@ import type { HostAdapter, WorkbookContext, WorkbookContextKind } from '@breeze/
  */
 async function captureOpenEmail(kind: WorkbookContextKind): Promise<WorkbookContext | undefined> {
   const item = getMailboxItemOrNull();
-  const title = item?.subject?.trim();
-  const itemId = item && (item.internetMessageId ?? [item.conversationId, item.dateTimeCreated?.toISOString(), title].join(' '));
+  const title = item && subjectOf(item).trim();
+  const itemId = item && idOf(item);
   const context = await captureOutlookContext(kind);
   if (!context || context.kind === 'none') return context;
   return { ...context, ...(title ? { title } : {}), ...(itemId ? { itemId } : {}) };

@@ -19,7 +19,8 @@ export type MailboxEmailAddress = { displayName: string; emailAddress: string };
 
 /** The live `mailbox.item` surface the tools narrow to (read OR compose). */
 export type MailboxItem = {
-  subject: string;
+  /** The text of a received email; an object of Office while the person writes one. Read it with subjectOf. */
+  subject: unknown;
   from?: MailboxEmailAddress;
   /** Send-on-behalf provenance; the real host always populates this (equal to
    *  `from` outside a send-on-behalf scenario). */
@@ -98,6 +99,11 @@ export function readBodyText(item: MailboxItem): Promise<string> {
       }
     });
   });
+}
+
+/** The subject of a received email. '' while one is being written: Outlook then has no text to read at once. */
+export function subjectOf(item: MailboxItem): string {
+  return typeof item.subject === 'string' ? item.subject : '';
 }
 
 /** True when the person is writing this item (its body can be changed). */

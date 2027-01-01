@@ -6,7 +6,7 @@
  * scan keys off `Array.isArray(output.cells)`, so the header values (which can
  * carry PII like email addresses) must also live under `cells`.
  */
-import { getMailboxItem, type MailboxEmailAddress } from './mailbox';
+import { getMailboxItem, subjectOf, type MailboxEmailAddress } from './mailbox';
 
 function addressList(addresses: MailboxEmailAddress[] | undefined): string[] {
   return (addresses ?? []).map((a) => a.emailAddress);
@@ -14,7 +14,7 @@ function addressList(addresses: MailboxEmailAddress[] | undefined): string[] {
 
 export async function getMessageMetadata(_input: Record<string, unknown>): Promise<unknown> {
   const item = getMailboxItem();
-  const subject = item.subject ?? '';
+  const subject = subjectOf(item);
   const from = item.from?.emailAddress ?? '';
   const to = addressList(item.to);
   const cc = addressList(item.cc);
