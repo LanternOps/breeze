@@ -53,8 +53,8 @@ beforeEach(() => {
   });
 });
 
-const press = (id: string) => fireEvent.click(screen.getByTestId(id));
-const type = (id: string, value: string) => fireEvent.change(screen.getByTestId(id), { target: { value } });
+const press = (id: string): void => { fireEvent.click(screen.getByTestId(id)); };
+const type = (id: string, value: string): void => { fireEvent.change(screen.getByTestId(id), { target: { value } }); };
 const question = () => screen.queryByTestId('settings-discard-dialog');
 const note = (id = 'te-1') => screen.queryByTestId(`timesheet-edit-description-${id}`);
 const logNote = () => screen.queryByTestId('timesheet-log-description');
