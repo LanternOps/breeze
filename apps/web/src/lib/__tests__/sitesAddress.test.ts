@@ -53,12 +53,12 @@ describe('the address of sites', () => {
 });
 
 /** Runs the front matter of a page that only redirects. */
-function redirectOf(page: string, url: string, params: Record<string, string> = {}): unknown[] {
+function redirectOf(page: string, url: string): unknown[] {
   const source = readFileSync(join(WEB_SRC, 'pages', page), 'utf8');
   const code = /^---\n([\s\S]*?)\n---\s*$/.exec(source)?.[1];
   if (code === undefined) throw new Error(`${page} has more than front matter`);
   const redirect = vi.fn();
-  new Function('Astro', code)({ redirect, params, url: new URL(url, 'http://localhost') });
+  new Function('Astro', code)({ redirect, url: new URL(url, 'http://localhost') });
   expect(redirect).toHaveBeenCalledTimes(1);
   return redirect.mock.calls[0]!;
 }
@@ -70,12 +70,12 @@ describe('the former addresses redirect for good', () => {
   });
 
   it('a record, with its id and its query', () => {
-    expect(redirectOf('settings/sites/[id].astro', '/settings/sites/s1', { id: 's1' })).toEqual(['/sites/s1', 301]);
-    expect(redirectOf('settings/sites/[id].astro', '/settings/sites/s1?a=1&b=2', { id: 's1' })).toEqual(['/sites/s1?a=1&b=2', 301]);
+    expect(redirectOf('settings/sites/[id].astro', '/settings/sites/s1')).toEqual(['/sites/s1', 301]);
+    expect(redirectOf('settings/sites/[id].astro', '/settings/sites/s1?a=1&b=2')).toEqual(['/sites/s1?a=1&b=2', 301]);
   });
 
-  it('an id that is not one stays one segment of the address', () => {
-    expect(redirectOf('settings/sites/[id].astro', '/settings/sites/x%3Fy', { id: 'x?y' })).toEqual(['/sites/x%3Fy', 301]);
+  it.each(['x%3Fy', 'x%23y', 'a%2Fb', '%C3%A9%20z', '%0d%0aX:1'])('the id %s stays one segment, escaped as it was', (id) => {
+    expect(redirectOf('settings/sites/[id].astro', `/settings/sites/${id}`)).toEqual([`/sites/${id}`, 301]);
   });
 });
 
