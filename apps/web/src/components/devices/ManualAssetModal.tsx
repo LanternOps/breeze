@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useId, useMemo, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import '../../lib/i18n';
 import { Dialog } from '../shared/Dialog';
@@ -121,6 +121,8 @@ export default function ManualAssetModal({
   const [contactPickerOpen, setContactPickerOpen] = useState(false);
 
   const [linkBusy, setLinkBusy] = useState(false);
+  const formId = useId();
+  const contactRef = useRef<HTMLInputElement>(null);
 
   // Seed the form whenever the modal opens (create) or the edited row changes.
   useEffect(() => {
@@ -201,12 +203,12 @@ export default function ManualAssetModal({
     return contacts.filter((c) => (c.name ?? '').toLowerCase().includes(q) || (c.email ?? '').toLowerCase().includes(q)).slice(0, 20);
   }, [contacts, contactQuery]);
 
-  const canSubmit = form.orgId.length > 0 && form.siteId.length > 0 && form.name.trim().length > 0 && !submitting;
+  const canSubmit = form.orgId.length > 0 && form.siteId.length > 0 && form.name.trim().length > 0;
 
   const mfaFriendly = (code: string) => (code === 'MFA_REQUIRED' ? t('manualAssetModal.errors.mfaRequired') : undefined);
 
   const handleSubmit = async () => {
-    if (!canSubmit) return;
+    if (!canSubmit || submitting) return;
     setSubmitting(true);
     setDuplicateWarning(null);
     const tags = form.tags.split(',').map((s) => s.trim()).filter(Boolean);
@@ -324,6 +326,13 @@ export default function ManualAssetModal({
     }
   };
 
+  /** The list goes with the choice or with Escape; the focus goes back to its field, which opens it on focus. */
+  const closeContactPicker = () => {
+    contactRef.current?.focus();
+    setContactPickerOpen(false);
+  };
+  const contactOptionsShown = contactPickerOpen && filteredContacts.length > 0;
+
   if (!isOpen) return null;
 
   const linkedTarget = existing?.linkedDeviceId
@@ -362,8 +371,8 @@ export default function ManualAssetModal({
                   type="button"
                   data-testid="manual-asset-unlink-button"
                   onClick={handleUnlink}
-                  disabled={linkBusy}
-                  className="rounded-md border px-3 py-1 text-xs font-medium hover:bg-muted disabled:opacity-50"
+                  aria-disabled={linkBusy || undefined}
+                  className="rounded-md border px-3 py-1 text-xs font-medium hover:bg-muted aria-disabled:cursor-not-allowed aria-disabled:opacity-50"
                 >
                   {t('manualAssetModal.unlink')}
                 </button>}
@@ -379,16 +388,18 @@ export default function ManualAssetModal({
         )}
 
         {duplicateWarning && (
-          <p data-testid="manual-asset-duplicate-warning" role="status" className="rounded-md border border-warning/30 bg-warning/10 px-3 py-2 text-sm text-warning">
+          // No status of its own: the toast has said it.
+          <p data-testid="manual-asset-duplicate-warning" className="rounded-md border border-warning/30 bg-warning/10 px-3 py-2 text-sm text-warning">
             {duplicateWarning}
           </p>
         )}
 
         <fieldset disabled={readOnly} data-testid="manual-asset-fields" className="grid min-w-0 grid-cols-1 gap-4 sm:grid-cols-2">
           <div>
-            <label className="mb-1 block text-sm font-medium">{t('manualAssetModal.fields.organization')}</label>
+            <label htmlFor={`${formId}-organization`} className="mb-1 block text-sm font-medium">{t('manualAssetModal.fields.organization')}</label>
             {isEdit || organizationId ? (
               <input
+                id={`${formId}-organization`}
                 type="text"
                 disabled
                 data-testid="manual-asset-org"
@@ -397,6 +408,7 @@ export default function ManualAssetModal({
               />
             ) : (
               <select
+                id={`${formId}-organization`}
                 data-testid="manual-asset-org"
                 value={form.orgId}
                 onChange={(e) => setForm((f) => ({ ...f, orgId: e.target.value, siteId: '' }))}
@@ -413,8 +425,9 @@ export default function ManualAssetModal({
           </div>
 
           <div>
-            <label className="mb-1 block text-sm font-medium">{t('manualAssetModal.fields.site')}</label>
+            <label htmlFor={`${formId}-site`} className="mb-1 block text-sm font-medium">{t('manualAssetModal.fields.site')}</label>
             <select
+              id={`${formId}-site`}
               data-testid="manual-asset-site"
               value={form.siteId}
               onChange={(e) => setForm((f) => ({ ...f, siteId: e.target.value }))}
@@ -431,8 +444,9 @@ export default function ManualAssetModal({
           </div>
 
           <div className="sm:col-span-2">
-            <label className="mb-1 block text-sm font-medium">{t('manualAssetModal.fields.name')}</label>
+            <label htmlFor={`${formId}-name`} className="mb-1 block text-sm font-medium">{t('manualAssetModal.fields.name')}</label>
             <input
+              id={`${formId}-name`}
               type="text"
               data-testid="manual-asset-name"
               value={form.name}
@@ -443,8 +457,9 @@ export default function ManualAssetModal({
           </div>
 
           <div>
-            <label className="mb-1 block text-sm font-medium">{t('manualAssetModal.fields.assetType')}</label>
+            <label htmlFor={`${formId}-assetType`} className="mb-1 block text-sm font-medium">{t('manualAssetModal.fields.assetType')}</label>
             <select
+              id={`${formId}-assetType`}
               data-testid="manual-asset-type"
               value={form.assetType}
               onChange={(e) => setForm((f) => ({ ...f, assetType: e.target.value as DeviceRole }))}
@@ -466,8 +481,9 @@ export default function ManualAssetModal({
           </div>
 
           <div>
-            <label className="mb-1 block text-sm font-medium">{t('manualAssetModal.fields.manufacturer')}</label>
+            <label htmlFor={`${formId}-manufacturer`} className="mb-1 block text-sm font-medium">{t('manualAssetModal.fields.manufacturer')}</label>
             <input
+              id={`${formId}-manufacturer`}
               type="text"
               data-testid="manual-asset-manufacturer"
               value={form.manufacturer}
@@ -477,8 +493,9 @@ export default function ManualAssetModal({
           </div>
 
           <div>
-            <label className="mb-1 block text-sm font-medium">{t('manualAssetModal.fields.model')}</label>
+            <label htmlFor={`${formId}-model`} className="mb-1 block text-sm font-medium">{t('manualAssetModal.fields.model')}</label>
             <input
+              id={`${formId}-model`}
               type="text"
               data-testid="manual-asset-model"
               value={form.model}
@@ -488,8 +505,9 @@ export default function ManualAssetModal({
           </div>
 
           <div>
-            <label className="mb-1 block text-sm font-medium">{t('manualAssetModal.fields.serialNumber')}</label>
+            <label htmlFor={`${formId}-serialNumber`} className="mb-1 block text-sm font-medium">{t('manualAssetModal.fields.serialNumber')}</label>
             <input
+              id={`${formId}-serialNumber`}
               type="text"
               data-testid="manual-asset-serial"
               value={form.serialNumber}
@@ -499,8 +517,9 @@ export default function ManualAssetModal({
           </div>
 
           <div>
-            <label className="mb-1 block text-sm font-medium">{t('manualAssetModal.fields.assetTag')}</label>
+            <label htmlFor={`${formId}-assetTag`} className="mb-1 block text-sm font-medium">{t('manualAssetModal.fields.assetTag')}</label>
             <input
+              id={`${formId}-assetTag`}
               type="text"
               data-testid="manual-asset-tag"
               value={form.assetTag}
@@ -510,8 +529,9 @@ export default function ManualAssetModal({
           </div>
 
           <div>
-            <label className="mb-1 block text-sm font-medium">{t('manualAssetModal.fields.purchaseDate')}</label>
+            <label htmlFor={`${formId}-purchaseDate`} className="mb-1 block text-sm font-medium">{t('manualAssetModal.fields.purchaseDate')}</label>
             <input
+              id={`${formId}-purchaseDate`}
               type="date"
               data-testid="manual-asset-purchase-date"
               value={form.purchaseDate}
@@ -521,8 +541,9 @@ export default function ManualAssetModal({
           </div>
 
           <div>
-            <label className="mb-1 block text-sm font-medium">{t('manualAssetModal.fields.location')}</label>
+            <label htmlFor={`${formId}-location`} className="mb-1 block text-sm font-medium">{t('manualAssetModal.fields.location')}</label>
             <input
+              id={`${formId}-location`}
               type="text"
               data-testid="manual-asset-location"
               value={form.location}
@@ -532,9 +553,21 @@ export default function ManualAssetModal({
             />
           </div>
 
-          <div className="relative">
-            <label className="mb-1 block text-sm font-medium">{t('manualAssetModal.fields.assignedContact')}</label>
+          <div
+            className="relative"
+            // A press on nothing names no target, and some browsers do not focus a pressed button.
+            onBlur={(e) => { if (e.relatedTarget && !e.currentTarget.contains(e.relatedTarget)) setContactPickerOpen(false); }}
+            onKeyDown={(e) => {
+              if (e.key !== 'Escape' || !contactOptionsShown) return;
+              // The list closes, not the window.
+              e.stopPropagation();
+              closeContactPicker();
+            }}
+          >
+            <label htmlFor={`${formId}-assignedContact`} className="mb-1 block text-sm font-medium">{t('manualAssetModal.fields.assignedContact')}</label>
             <input
+              id={`${formId}-assignedContact`}
+              ref={contactRef}
               type="text"
               data-testid="manual-asset-contact-search"
               value={form.assignedContactLabel || contactQuery || assignedContact?.name || assignedContact?.email || ''}
@@ -547,7 +580,7 @@ export default function ManualAssetModal({
               placeholder={t('manualAssetModal.fields.assignedContactPlaceholder')}
               className="w-full rounded-md border bg-background px-3 py-2 text-sm"
             />
-            {contactPickerOpen && filteredContacts.length > 0 && (
+            {contactOptionsShown && (
               <div
                 data-testid="manual-asset-contact-options"
                 className="absolute z-10 mt-1 max-h-48 w-full overflow-y-auto rounded-md border bg-card shadow-lg"
@@ -560,7 +593,7 @@ export default function ManualAssetModal({
                     onClick={() => {
                       setForm((f) => ({ ...f, assignedContactId: c.id, assignedContactLabel: c.name || c.email || c.id }));
                       setContactQuery('');
-                      setContactPickerOpen(false);
+                      closeContactPicker();
                     }}
                     className="flex w-full items-center px-3 py-2 text-left text-sm hover:bg-muted"
                   >
@@ -572,8 +605,9 @@ export default function ManualAssetModal({
           </div>
 
           <div>
-            <label className="mb-1 block text-sm font-medium">{t('manualAssetModal.fields.tags')}</label>
+            <label htmlFor={`${formId}-tags`} className="mb-1 block text-sm font-medium">{t('manualAssetModal.fields.tags')}</label>
             <input
+              id={`${formId}-tags`}
               type="text"
               data-testid="manual-asset-tags"
               value={form.tags}
@@ -584,8 +618,9 @@ export default function ManualAssetModal({
           </div>
 
           <div className="sm:col-span-2">
-            <label className="mb-1 block text-sm font-medium">{t('manualAssetModal.fields.notes')}</label>
+            <label htmlFor={`${formId}-notes`} className="mb-1 block text-sm font-medium">{t('manualAssetModal.fields.notes')}</label>
             <textarea
+              id={`${formId}-notes`}
               data-testid="manual-asset-notes"
               value={form.notes}
               onChange={(e) => setForm((f) => ({ ...f, notes: e.target.value }))}
@@ -609,7 +644,9 @@ export default function ManualAssetModal({
           data-testid="manual-asset-submit"
           onClick={handleSubmit}
           disabled={!canSubmit}
-          className="rounded-md bg-primary px-4 py-2 text-sm font-medium text-primary-foreground hover:opacity-90 disabled:opacity-50"
+          // Not `disabled` while it runs, which would drop the focus.
+          aria-disabled={submitting || undefined}
+          className="rounded-md bg-primary px-4 py-2 text-sm font-medium text-primary-foreground hover:opacity-90 disabled:opacity-50 aria-disabled:cursor-not-allowed aria-disabled:opacity-50"
         >
           {isEdit ? t('manualAssetModal.save') : t('manualAssetModal.create')}
         </button>}
