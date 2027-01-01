@@ -798,7 +798,7 @@ func handleBackupCommand(conn *ipc.Conn, env *ipc.Envelope, mgr *backup.BackupMa
 		commandCanceller = &activeCommandCanceller{commandTracking: commandCanceller.commandTracking, stopped: &stopped}
 		defer func() {
 			commandCanceller.noteStop(req.CommandID)
-			logUnfinishedRun(req, result, stopped)
+			logUnfinishedRun(req, result, stopped, delivery.job, time.Since(start))
 		}()
 		if req.QueueAsync {
 			sendBackupRunProgress(conn, req.CommandID, backupipc.BackupProgress{CommandID: req.CommandID, Phase: "queued"})
@@ -1233,7 +1233,7 @@ func runBackupRunCommand(ctx context.Context, req backupipc.BackupCommandRequest
 		autoSyncToVault(id, vaultState, conn, source)
 	})
 	if out, ok := ctx.Value(runResultKey{}).(*runDelivery); ok {
-		out.built = &built
+		out.built, out.job = &built, job
 	}
 	return built.result
 }
