@@ -3194,6 +3194,8 @@
       "noPatchAgent": "Nenhum agente de correções se aplica a esta organização.",
       "actRecipientsUnreachable": "As funções de notificação selecionadas não têm membros ativos, então ninguém poderia ser consultado. Escolha uma função com membros antes de ativar o modo Agir.",
       "invalidScriptIds": "Um ou mais scripts não podem ser autorizados para este agente.",
+      "unknownAllowlistEntry": "Algumas das ferramentas adicionadas não existem ou não precisam de permissão.",
+      "allowlistEntryRejected": "{{entry}}: essa ferramenta não existe, ou apenas lê e não precisa de permissão. Remova-a para salvar.",
       "toolAllowlistTooLong": "Este agente pode ter no máximo {{max}} permissões de ferramentas. Você selecionou {{selected}}. Desmarque as capacidades de que este agente não precisa.",
       "scriptRejected": "Script {{id}}: {{reason}}",
       "scriptReject": {

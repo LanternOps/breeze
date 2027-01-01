@@ -3194,6 +3194,8 @@
       "noPatchAgent": "Aucun agent de correctifs ne s'applique à cette organisation.",
       "actRecipientsUnreachable": "Les rôles de notification sélectionnés n'ont aucun membre actif, personne ne pourrait donc être sollicité. Choisissez un rôle comptant des membres avant d'activer le mode Agir.",
       "invalidScriptIds": "Un ou plusieurs scripts ne peuvent pas être autorisés pour cet agent.",
+      "unknownAllowlistEntry": "Certains des outils ajoutés n'existent pas ou n'ont pas besoin d'autorisation.",
+      "allowlistEntryRejected": "{{entry}} : cet outil n'existe pas, ou il ne fait que lire et n'a pas besoin d'autorisation. Retirez-le pour enregistrer.",
       "toolAllowlistTooLong": "Cet agent peut avoir au plus {{max}} autorisations d'outils. Vous en avez sélectionné {{selected}}. Décochez les capacités dont cet agent n'a pas besoin.",
       "scriptRejected": "Script {{id}}: {{reason}}",
       "scriptReject": {

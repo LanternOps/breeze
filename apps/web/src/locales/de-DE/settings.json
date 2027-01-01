@@ -3194,6 +3194,8 @@
       "noPatchAgent": "Für diese Organisation gilt kein Patch-Agent.",
       "actRecipientsUnreachable": "Die ausgewählten Benachrichtigungsrollen haben keine aktiven Mitglieder, sodass niemand gefragt werden könnte. Wählen Sie eine Rolle mit Mitgliedern, bevor Sie den Handlungsmodus aktivieren.",
       "invalidScriptIds": "Ein oder mehrere Skripte können für diesen Agenten nicht autorisiert werden.",
+      "unknownAllowlistEntry": "Einige der hinzugefügten Werkzeuge gibt es nicht oder sie brauchen keine Berechtigung.",
+      "allowlistEntryRejected": "{{entry}}: Dieses Werkzeug gibt es nicht, oder es liest nur und braucht keine Berechtigung. Entfernen Sie den Eintrag, um zu speichern.",
       "toolAllowlistTooLong": "Dieser Agent kann höchstens {{max}} Werkzeugberechtigungen haben. Sie haben {{selected}} ausgewählt. Entfernen Sie Fähigkeiten, die dieser Agent nicht braucht.",
       "scriptRejected": "Skript {{id}}: {{reason}}",
       "scriptReject": {

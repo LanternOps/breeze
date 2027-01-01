@@ -3194,6 +3194,8 @@
       "noPatchAgent": "Nessun agente patch si applica a questa organizzazione.",
       "actRecipientsUnreachable": "I ruoli di notifica selezionati non hanno membri attivi, quindi nessuno potrebbe essere interpellato. Scegli un ruolo con membri prima di attivare la modalità Agire.",
       "invalidScriptIds": "Uno o più script non possono essere autorizzati per questo agente.",
+      "unknownAllowlistEntry": "Alcuni degli strumenti aggiunti non esistono o non richiedono autorizzazione.",
+      "allowlistEntryRejected": "{{entry}}: questo strumento non esiste, oppure legge soltanto e non richiede autorizzazione. Rimuovilo per salvare.",
       "toolAllowlistTooLong": "Questo agente può avere al massimo {{max}} autorizzazioni per strumenti. Ne hai selezionate {{selected}}. Deseleziona le capacità che non servono a questo agente.",
       "scriptRejected": "Script {{id}}: {{reason}}",
       "scriptReject": {
