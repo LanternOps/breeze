@@ -424,6 +424,8 @@ export default function ContractEditor({ detail, presetOrgId, onChanged, onDone,
   // Line removal is irreversible, so it goes through a confirm step (mirrors the
   // quote/invoice editors) instead of deleting outright.
   const [pendingRemove, setPendingRemove] = useState<ContractLine | null>(null);
+  // Lines that are gone on the server and still on screen until the contract is read again.
+  const removedLines = useRef(new WeakSet<ContractLine>());
 
   // Per-field scoped pending + a keyed "Saved" flash, so one in-flight field save
   // never freezes its siblings and each field can pulse green on its own. Keys:
@@ -1846,7 +1848,11 @@ export default function ContractEditor({ detail, presetOrgId, onChanged, onDone,
                                       </span>
                                     : null}
                                 </td>
-                                <td className="px-3 py-2">{l.description}</td>
+                                {/* A retired block has no buttons: after Remove the focus goes to its name. */}
+                                <td className="px-3 py-2">
+                                  {l.lineType === 'hour_block' && l.hourBlockRetiredAt
+                                    ? <span tabIndex={-1} data-focus-first="">{l.description}</span> : l.description}
+                                </td>
                                 <td className="px-3 py-2 text-right">{formatMoney(l.unitPrice, contract?.currencyCode)}</td>
                                 <td className="px-3 py-2 text-right tabular-nums" data-testid={`line-qty-${idx}`}>
                                   <AllowanceCell line={l} estimate={estByLine.get(l.id)} />
@@ -1882,10 +1888,11 @@ export default function ContractEditor({ detail, presetOrgId, onChanged, onDone,
                                         {t('contracts.contractEditor.lines.edit')}
                                       </button>
                                       <button
-                                        type="button" onClick={() => setPendingRemove(l)} disabled={isPending(`remove-${l.id}`) || editingLineId !== null}
+                                        type="button" onClick={() => { if (!removedLines.current.has(l)) setPendingRemove(l); }} disabled={isPending(`remove-${l.id}`) || editingLineId !== null}
+                                        aria-disabled={removedLines.current.has(l) || undefined}
                                         aria-label={t('contracts.contractEditor.lines.removeNamed', { item: l.description })}
                                         data-testid={`line-remove-${idx}`}
-                                        className="rounded-md border border-destructive/40 px-2 py-1 text-xs font-medium text-destructive hover:bg-destructive/10 disabled:opacity-50"
+                                        className="rounded-md border border-destructive/40 px-2 py-1 text-xs font-medium text-destructive hover:bg-destructive/10 disabled:opacity-50 aria-disabled:cursor-not-allowed aria-disabled:opacity-50"
                                       >
                                         {t('common:actions.remove')}
                                       </button>
@@ -1971,7 +1978,8 @@ export default function ContractEditor({ detail, presetOrgId, onChanged, onDone,
                       className="h-9 rounded-md border bg-background px-3 text-sm text-foreground focus:outline-hidden focus:ring-2 focus:ring-ring"
                     />
                   </label>
-                  <label className="flex flex-col gap-1 text-xs text-muted-foreground">
+                  <div className="flex flex-col gap-1 text-xs text-muted-foreground">
+                    <label className="flex flex-col gap-1">
                     {lineCatalogItem
                       ? t('contracts.contractEditor.addLine.priceFromCatalog', { currency: contractCurrency })
                       : t('contracts.contractEditor.addLine.unitPrice')}
@@ -1988,6 +1996,7 @@ export default function ContractEditor({ detail, presetOrgId, onChanged, onDone,
                       data-testid="contract-line-price"
                       className="h-9 rounded-md border bg-background px-3 text-sm text-foreground focus:outline-hidden focus:ring-2 focus:ring-ring read-only:bg-muted/40 read-only:text-muted-foreground"
                     />
+                    </label>
                     {linePriceInvalid && (
                       <span id="contract-line-price-error" className="text-xs text-destructive" data-testid="contract-line-price-error">
                         {t('contracts.contractEditor.addLine.priceInvalid')}
@@ -2022,9 +2031,10 @@ export default function ContractEditor({ detail, presetOrgId, onChanged, onDone,
                       </span>
                     )}
                     </span>
-                  </label>
+                  </div>
                   {lineType === 'manual' && (
-                    <label className="flex flex-col gap-1 text-xs text-muted-foreground">
+                    <div className="flex flex-col gap-1 text-xs text-muted-foreground">
+                      <label className="flex flex-col gap-1">
                       {t('contracts.contractEditor.addLine.quantity')}
                       <input
                         ref={lineQtyRef} type="number" min="0" step="0.01" value={lineQty}
@@ -2034,12 +2044,13 @@ export default function ContractEditor({ detail, presetOrgId, onChanged, onDone,
                         data-testid="contract-line-qty"
                         className="h-9 rounded-md border bg-background px-3 text-sm text-foreground focus:outline-hidden focus:ring-2 focus:ring-ring"
                       />
+                      </label>
                       {manualQtyError && (
                         <span id="contract-line-qty-error" className="text-xs text-destructive" data-testid="contract-line-qty-error">
                           {quantityErrorText(manualQtyError)}
                         </span>
                       )}
-                    </label>
+                    </div>
                   )}
                   {lineType === 'per_device_role' && (
                     <fieldset className="flex flex-col gap-1 text-xs text-muted-foreground sm:col-span-2" data-testid="contract-line-roles">
@@ -2439,6 +2450,7 @@ export default function ContractEditor({ detail, presetOrgId, onChanged, onDone,
           // retry; only close once the line is actually gone.
           void (async () => {
             if (!(await removeLine(line.id))) return;
+            removedLines.current.add(line);
             setPendingRemove(null);
           })();
         }}

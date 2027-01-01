@@ -418,6 +418,24 @@ describe('Pax8 organization mapping state', () => {
       expect(addPax8OrderLine).not.toHaveBeenCalled();
     });
 
+    it('is not asked over an order that was opened meanwhile, nor after it', async () => {
+      seed(true);
+      vi.mocked(getPax8Order).mockImplementation((id) => response({ data: { order: order(id), lines: [] } }));
+      let late: (value: Response) => void = () => {};
+      vi.mocked(getProductDependencies).mockImplementation(() => new Promise<Response>((resolve) => { late = resolve; }));
+      const user = userEvent.setup();
+      render(<Pax8OrgTab orgId="org-1" />);
+      await user.click(await screen.findByTestId('pax8-subscriptions-menu-snapshot-1'));
+      await user.click(screen.getByTestId('pax8-subscriptions-action-cancel-snapshot-1'));
+      await user.click(screen.getByTestId('pax8-order-44444444-4444-4444-8444-444444444444'));
+      await screen.findByTestId('pax8-order-builder');
+      await act(async () => late(await response({ data: { commitments: [{ id: 'c', term: 'Annual', allowForQuantityIncrease: true,
+        allowForQuantityDecrease: true, allowForEarlyCancellation: true, cancellationFeeApplied: true }] } })));
+      await user.click(screen.getByRole('button', { name: /back to pax8/i }));
+      await screen.findByTestId('pax8-subscriptions-menu-snapshot-1');
+      expect(screen.queryByRole('dialog')).toBeNull();
+    });
+
     it('sends it once for two presses, and stays open when that is refused', async () => {
       seed(true);
       let answer: (value: Response) => void = () => {};

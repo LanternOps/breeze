@@ -616,7 +616,7 @@ export default function SendAgreementDialog({ open, onClose, lockedOrgId, locked
                     {recipientsError}
                   </span>
                 )}
-                <span role="alert" className="sr-only" data-testid="agreements-send-recipients-alert">{refused.recipients}</span>
+                <span role="alert" className="sr-only" data-testid="agreements-send-recipients-alert">{recipientsError && refused.recipients}</span>
               </div>
 
               <label className="block">
@@ -653,7 +653,7 @@ export default function SendAgreementDialog({ open, onClose, lockedOrgId, locked
                       {t('agreements.send.expiryPast')}
                     </span>
                   )}
-                  <span role="alert" className="sr-only" data-testid="agreements-send-expiry-alert">{refused.expiry}</span>
+                  <span role="alert" className="sr-only" data-testid="agreements-send-expiry-alert">{!expiryOk && refused.expiry}</span>
                   <div id="agreements-send-expiry-hints">
                   {defaults && (
                     <span className="mt-1 block text-xs text-muted-foreground" data-testid="agreements-send-expiry-default">
@@ -733,9 +733,9 @@ export default function SendAgreementDialog({ open, onClose, lockedOrgId, locked
                 <button
                   type="button"
                   onClick={() => void checkAgain()}
-                  disabled={busy}
+                  aria-disabled={busy || undefined}
                   data-testid="agreements-send-check"
-                  className="mt-2 rounded-md border bg-background px-3 py-1 text-xs font-medium hover:bg-muted disabled:opacity-50"
+                  className="mt-2 rounded-md border bg-background px-3 py-1 text-xs font-medium hover:bg-muted aria-disabled:cursor-not-allowed aria-disabled:opacity-50"
                 >
                   {t('agreements.send.check.again')}
                 </button>
@@ -758,24 +758,29 @@ export default function SendAgreementDialog({ open, onClose, lockedOrgId, locked
               {t('common:actions.cancel')}
             </button>
             {!step2 ? (
+              // Two keys: with one element for both, a second Enter on Create would press Send.
               <button
+                key="create"
                 type="button"
                 onClick={() => void createDraft()}
-                disabled={busy || !orgId || !templateId}
+                disabled={!orgId || !templateId}
+                aria-disabled={busy || undefined}
                 aria-describedby={missingId}
                 data-testid="agreements-send-create"
-                className="rounded-md bg-primary px-4 py-2 text-sm font-medium text-primary-foreground transition-colors hover:bg-primary/90 disabled:opacity-50"
+                className="rounded-md bg-primary px-4 py-2 text-sm font-medium text-primary-foreground transition-colors hover:bg-primary/90 disabled:opacity-50 aria-disabled:cursor-not-allowed aria-disabled:opacity-50"
               >
                 {busy ? t('agreements.send.creating') : t('agreements.send.createDraft')}
               </button>
             ) : (
               <button
+                key="send"
                 type="button"
                 onClick={() => void send()}
-                disabled={busy || !preview || preview.unresolved.length > 0}
+                disabled={!preview || preview.unresolved.length > 0}
+                aria-disabled={busy || undefined}
                 aria-describedby={missingId}
                 data-testid="agreements-send-submit"
-                className="rounded-md bg-primary px-4 py-2 text-sm font-medium text-primary-foreground transition-colors hover:bg-primary/90 disabled:opacity-50"
+                className="rounded-md bg-primary px-4 py-2 text-sm font-medium text-primary-foreground transition-colors hover:bg-primary/90 disabled:opacity-50 aria-disabled:cursor-not-allowed aria-disabled:opacity-50"
               >
                 {busy ? t('agreements.send.sending') : t('agreements.send.submit')}
               </button>

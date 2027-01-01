@@ -904,7 +904,7 @@ export default function CatalogItemEditorDrawer({ open, item, onClose, onSaved }
                           value={r.unitPrice}
                           onChange={(e) => patchPriceRow(idx, { unitPrice: e.target.value })}
                           inputMode="decimal"
-                          aria-label={t('catalogItemEditorDrawer.unitPrice')}
+                          aria-label={t('catalogItemEditorDrawer.unitPriceIn', { currency: r.currencyCode })}
                           className={`${fieldCls} flex-1 text-right tabular-nums`}
                           placeholder="0.00"
                           data-testid={`catalog-form-price-${idx}`}
@@ -1027,6 +1027,7 @@ export default function CatalogItemEditorDrawer({ open, item, onClose, onSaved }
                       ref={imageInputRef}
                       type="file"
                       accept="image/png,image/jpeg"
+                      aria-label={t('catalogItemEditorDrawer.productImage')}
                       disabled={imageBusy}
                       onChange={(e) => { const f = e.target.files?.[0]; if (f) void uploadImage(f); }}
                       className="block w-full text-xs file:mr-2 file:rounded-md file:border file:bg-muted file:px-2 file:py-1 file:text-xs file:font-medium disabled:opacity-50"
@@ -1047,6 +1048,7 @@ export default function CatalogItemEditorDrawer({ open, item, onClose, onSaved }
                       value={imageUrl}
                       onChange={(e) => setImageUrl(e.target.value)}
                       disabled={imageBusy}
+                      aria-label={t('catalogItemEditorDrawer.productImageUrl')}
                       placeholder={t('catalogItemEditorDrawer.httpsExampleComProductPng')}
                       className={`${fieldCls} text-xs disabled:opacity-50`}
                       data-testid="catalog-form-image-url"

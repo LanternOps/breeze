@@ -188,7 +188,8 @@ describe('ContractEditor: the keyboard keeps its place from line to line', () =>
     await press(user, screen.getByTestId('add-line-btn'));
     await screen.findByTestId('contract-line-qty-error');
     expect(focused()).toBe(screen.getByTestId('contract-line-qty'));
-    expect(screen.getByTestId('contract-line-qty')).toHaveAccessibleDescription();
+    expect(screen.getByTestId('contract-line-qty')).toHaveAccessibleDescription(/quantity/i);
+    expect(screen.getByTestId('contract-line-qty')).toHaveAccessibleName('Quantity');
   });
 
   it('a late answer to Add leaves the focus where the person went meanwhile', async () => {
@@ -258,6 +259,32 @@ describe('ContractEditor: the keyboard keeps its place from line to line', () =>
     await remove(user, 1);
     await waitFor(() => expect(screen.queryByText('Backup')).toBeNull());
     await waitFor(() => expect(focused()?.closest('tr')).toHaveTextContent('Antivirus'));
+  });
+
+  it('a retired block, which has no buttons, takes the focus on its name', async () => {
+    stored = [{ ...line('l1', 'Hours'), lineType: 'hour_block', hourBlockHasHistory: true }, line('l2', 'Backup')] as ContractLine[];
+    vi.mocked(api.removeContractLine).mockImplementation(async () => {
+      stored = stored.map((l) => (l.id === 'l1' ? { ...l, hourBlockRetiredAt: '2026-07-01T00:00:00Z' } as ContractLine : l));
+      return resp({ data: { ok: true, retired: true } });
+    });
+    const user = userEvent.setup();
+    render(<Host />);
+    await screen.findByTestId('line-remove-0');
+    await remove(user, 0);
+    await waitFor(() => expect(screen.queryByTestId('line-remove-0')).toBeNull());
+    await waitFor(() => expect(focused()).toHaveTextContent(/^Hours$/));
+  });
+
+  it('asks nothing about a line that is gone and still on screen', async () => {
+    const user = userEvent.setup();
+    render(<ContractEditor detail={{ autopayEnabled: false, contract, lines: stored, periods: [] }} onChanged={vi.fn()} />);
+    await screen.findByTestId('line-remove-1');
+    await remove(user, 1);
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+    await waitFor(() => expect(focused()).toBe(screen.getByTestId('line-remove-1')));
+    expect(screen.getByTestId('line-remove-1')).toHaveAttribute('aria-disabled', 'true');
+    await user.keyboard('{Enter}');
+    expect(screen.queryByRole('dialog')).toBeNull();
   });
 
   it('after the last line of several it is the one before', async () => {

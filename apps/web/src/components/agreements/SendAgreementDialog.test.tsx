@@ -160,7 +160,56 @@ describe('SendAgreementDialog', () => {
       fireEvent.change(screen.getByTestId('agreements-send-expiry'), { target: { value: '2020-01-01' } });
       await pressContinue(user);
       expect(document.activeElement).toBe(screen.getByTestId('agreements-send-recipients'));
-      expect(screen.getByTestId('agreements-send-expiry')).toHaveAttribute('aria-invalid', 'true');
+      expect(screen.getByTestId('agreements-send-recipients')).toHaveAccessibleDescription(/at least one recipient/i);
+      expect(screen.getByTestId('agreements-send-expiry')).toHaveAccessibleDescription(/future/i);
+    });
+
+    it('a contact that arrives after the refusal takes the reason away', async () => {
+      let contact: (r: Response) => void = () => {};
+      fetchWithAuth.mockImplementation((path: string) => (path === '/orgs/organizations/org-1'
+        ? new Promise<Response>((r) => { contact = r; }) : Promise.resolve(resp({ data: [{ id: 'org-1', name: 'Example org' }] }))));
+      renderDialog();
+      await fillAndCreate();
+      const region = screen.getByTestId('agreements-send-recipients-alert');
+      expect(region).not.toBeEmptyDOMElement();
+      contact(resp({ billingContact: { email: 'billing@example.com' } }));
+      await waitFor(() => expect(screen.getByTestId('agreements-send-recipients')).toHaveValue('billing@example.com'));
+      expect(region).toBeEmptyDOMElement();
+    });
+
+    it('a request that failed leaves the focus on its button; a draft never puts it on Send', async () => {
+      api.createAgreementRequest.mockResolvedValueOnce(resp({ error: 'no' }, 500));
+      const user = userEvent.setup();
+      await open();
+      const create = screen.getByTestId('agreements-send-create');
+      await pressContinue(user);
+      await waitFor(() => expect(showToast).toHaveBeenCalled());
+      await waitFor(() => expect(create).not.toHaveAttribute('aria-disabled'));
+      expect(create).toBeEnabled();
+      expect(document.activeElement).toBe(create);
+      await user.keyboard('{Enter}');
+      await waitFor(() => expect(screen.getByTestId('agreements-send-submit')).toBeEnabled());
+      expect(document.activeElement).not.toBe(screen.getByTestId('agreements-send-submit'));
+      await user.keyboard('{Enter}');
+      expect(api.sendAgreementRequest).not.toHaveBeenCalled();
+    });
+
+    it('Send keeps the focus while it is sent, and goes out once', async () => {
+      let answer: (r: Response) => void = () => {};
+      api.sendAgreementRequest.mockImplementation(() => new Promise<Response>((r) => { answer = r; }));
+      const user = userEvent.setup();
+      await open();
+      await pressContinue(user);
+      const send = await screen.findByTestId('agreements-send-submit');
+      await waitFor(() => expect(send).toBeEnabled());
+      send.focus();
+      await user.keyboard('{Enter}{Enter}');
+      expect(send).toHaveAttribute('aria-disabled', 'true');
+      expect(send).toBeEnabled();
+      expect(api.sendAgreementRequest).toHaveBeenCalledTimes(1);
+      answer(resp({ error: 'no' }, 422));
+      await waitFor(() => expect(send).not.toHaveAttribute('aria-disabled'));
+      expect(document.activeElement).toBe(send);
     });
   });
 

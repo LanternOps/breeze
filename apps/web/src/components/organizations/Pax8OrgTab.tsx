@@ -82,6 +82,9 @@ export default function Pax8OrgTab({ orgId }: { orgId: string }) {
   const openOrg = useRef(orgId);
   openOrg.current = orgId;
   const isOpen = () => openOrg.current === orgId;
+  // A question about the list is not asked over an order that was opened meanwhile.
+  const openOrder = useRef(selectedOrderId);
+  openOrder.current = selectedOrderId;
 
   const load = useCallback(async () => {
     const read = ++tabRead.current;
@@ -257,7 +260,7 @@ export default function Pax8OrgTab({ orgId }: { orgId: string }) {
     setBusy(subscription.id); setActionError(null);
     try {
       const commitment = await singleCommitment(subscription);
-      if (!commitment || !isOpen()) return;
+      if (!commitment || !isOpen() || openOrder.current) return;
       if (!commitment.allowForEarlyCancellation) { setActionError(t('pax8.subscriptions.cancelBlocked')); return; }
       setCancelCandidate({ subscription, commitment });
     } catch (error) { if (isOpen()) setActionError(error instanceof Error ? error.message : t('pax8.errors.stageCancel')); }

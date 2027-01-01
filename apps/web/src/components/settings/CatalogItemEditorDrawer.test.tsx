@@ -297,6 +297,14 @@ describe('CatalogItemEditorDrawer — detail load failure (#1944)', () => {
     expect(screen.getByTestId('catalog-bundle-remove-1')).toHaveAccessibleName('Remove component: Component 2');
   });
 
+  it('names the price of each currency and the fields of the image', async () => {
+    getMock.mockResolvedValue(detail([]));
+    render(<CatalogItemEditorDrawer open item={item()} onClose={vi.fn()} onSaved={vi.fn()} />);
+    expect(await screen.findByTestId('catalog-form-price-0')).toHaveAccessibleName('Unit price: EUR');
+    expect(screen.getByTestId('catalog-form-image-input')).toHaveAccessibleName('Product image');
+    expect(screen.getByTestId('catalog-form-image-url')).toHaveAccessibleName('Address of the product image');
+  });
+
   it('names the organization of a new price', async () => {
     getMock.mockResolvedValue(detail([]));
     render(<CatalogItemEditorDrawer open item={item()} onClose={vi.fn()} onSaved={vi.fn()} />);
