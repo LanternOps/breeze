@@ -95,7 +95,14 @@
       "disabled": "Disabled"
     },
     "stillDiscovering": "Discovery is taking longer than a minute and goes on in the background.",
-    "checkAgain": "Check again"
+    "checkAgain": "Check again",
+    "looking": "Looking for tools…",
+    "unfinished": "Not finished yet.",
+    "lookAgain": "Look again",
+    "found_one": "{{count}} tool found.",
+    "found_other": "{{count}} tools found.",
+    "removedTools_one": "{{count}} enabled tool is no longer offered by the provider and was switched off. The other tools keep working.",
+    "removedTools_other": "{{count}} enabled tools are no longer offered by the provider and were switched off. The other tools keep working."
   },
   "tools": {
     "heading": "Discovered tools",

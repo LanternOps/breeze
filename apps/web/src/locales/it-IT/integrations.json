@@ -415,7 +415,10 @@
       "title": "Disconnettere Google Workspace?",
       "message": "Breeze elimina la chiave dell'account di servizio salvata per {{domain}} e gli strumenti Google Workspace smettono di funzionare per questa organizzazione. Per riconnettersi serve il file della chiave. In Google non cambia nulla."
     },
-    "pasteTheKeyAgain": "(incollala di nuovo: la chiave salvata appartiene al dominio o all'amministratore precedente)"
+    "pasteTheKeyAgain": "(incollala di nuovo: la chiave salvata appartiene al dominio o all'amministratore precedente)",
+    "savingRequiresMfa": "Il salvataggio richiede la verifica MFA.",
+    "serviceAccountKeyPlaceholder": "Incolla qui l’intero file della chiave JSON dell’account di servizio",
+    "serviceAccountKeyStoredPlaceholder": "•••••••••• (memorizzata, crittografata)"
   },
   "connectionCard": {
     "notConnected": "Non connesso",

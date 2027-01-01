@@ -95,7 +95,14 @@
       "disabled": "Deshabilitada"
     },
     "stillDiscovering": "El descubrimiento está tardando más de un minuto y continúa en segundo plano.",
-    "checkAgain": "Comprobar de nuevo"
+    "checkAgain": "Comprobar de nuevo",
+    "looking": "Buscando herramientas…",
+    "unfinished": "Aún no ha terminado.",
+    "lookAgain": "Volver a mirar",
+    "found_one": "Se encontró {{count}} herramienta.",
+    "found_other": "Se encontraron {{count}} herramientas.",
+    "removedTools_one": "El proveedor ya no ofrece {{count}} herramienta habilitada y se desactivó. Las demás herramientas siguen funcionando.",
+    "removedTools_other": "El proveedor ya no ofrece {{count}} herramientas habilitadas y se desactivaron. Las demás herramientas siguen funcionando."
   },
   "tools": {
     "heading": "Herramientas descubiertas",

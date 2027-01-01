@@ -95,7 +95,14 @@
       "disabled": "Deaktiviert"
     },
     "stillDiscovering": "Die Erkennung dauert länger als eine Minute und läuft im Hintergrund weiter.",
-    "checkAgain": "Erneut prüfen"
+    "checkAgain": "Erneut prüfen",
+    "looking": "Tools werden gesucht …",
+    "unfinished": "Noch nicht fertig.",
+    "lookAgain": "Noch einmal nachsehen",
+    "found_one": "{{count}} Tool gefunden.",
+    "found_other": "{{count}} Tools gefunden.",
+    "removedTools_one": "{{count}} aktiviertes Tool wird vom Anbieter nicht mehr angeboten und wurde ausgeschaltet. Die anderen Tools funktionieren weiter.",
+    "removedTools_other": "{{count}} aktivierte Tools werden vom Anbieter nicht mehr angeboten und wurden ausgeschaltet. Die anderen Tools funktionieren weiter."
   },
   "tools": {
     "heading": "Erkannte Tools",

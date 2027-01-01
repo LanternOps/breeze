@@ -394,7 +394,10 @@
       "title": "Disconnect Google Workspace?",
       "message": "Breeze deletes the stored service-account key for {{domain}}, and the Google Workspace tools stop working for this organization. To connect again you need the key file. Nothing changes in Google."
     },
-    "pasteTheKeyAgain": "(paste it again: the stored key belongs to the previous domain or admin)"
+    "pasteTheKeyAgain": "(paste it again: the stored key belongs to the previous domain or admin)",
+    "savingRequiresMfa": "Saving requires MFA verification.",
+    "serviceAccountKeyPlaceholder": "Paste the full service-account JSON key file here",
+    "serviceAccountKeyStoredPlaceholder": "•••••••••• (stored, encrypted)"
   },
   "connectionCard": {
     "notConnected": "Not connected",

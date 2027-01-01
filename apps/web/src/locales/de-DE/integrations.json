@@ -415,7 +415,10 @@
       "title": "Google Workspace trennen?",
       "message": "Breeze löscht den gespeicherten Dienstkonto-Schlüssel für {{domain}}, und die Google Workspace-Werkzeuge funktionieren für diese Organisation nicht mehr. Für eine neue Verbindung benötigen Sie die Schlüsseldatei. In Google ändert sich nichts."
     },
-    "pasteTheKeyAgain": "(erneut einfügen: Der gespeicherte Schlüssel gehört zur vorherigen Domäne oder zum vorherigen Admin)"
+    "pasteTheKeyAgain": "(erneut einfügen: Der gespeicherte Schlüssel gehört zur vorherigen Domäne oder zum vorherigen Admin)",
+    "savingRequiresMfa": "Zum Speichern ist eine MFA-Bestätigung erforderlich.",
+    "serviceAccountKeyPlaceholder": "Vollständige JSON-Schlüsseldatei des Dienstkontos hier einfügen",
+    "serviceAccountKeyStoredPlaceholder": "•••••••••• (gespeichert, verschlüsselt)"
   },
   "connectionCard": {
     "notConnected": "Nicht verbunden",

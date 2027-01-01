@@ -415,7 +415,10 @@
       "title": "Google Workspace bağlantısı kesilsin mi?",
       "message": "Breeze, {{domain}} için saklanan hizmet hesabı anahtarını siler ve Google Workspace araçları bu kuruluş için çalışmaz. Yeniden bağlanmak için anahtar dosyası gerekir. Google tarafında hiçbir şey değişmez."
     },
-    "pasteTheKeyAgain": "(yeniden yapıştırın: saklanan anahtar önceki etki alanına veya yöneticiye ait)"
+    "pasteTheKeyAgain": "(yeniden yapıştırın: saklanan anahtar önceki etki alanına veya yöneticiye ait)",
+    "savingRequiresMfa": "Kaydetmek için MFA doğrulaması gerekir.",
+    "serviceAccountKeyPlaceholder": "Hizmet hesabının JSON anahtar dosyasının tamamını buraya yapıştırın",
+    "serviceAccountKeyStoredPlaceholder": "•••••••••• (saklandı, şifrelendi)"
   },
   "connectionCard": {
     "notConnected": "Bağlı değil",

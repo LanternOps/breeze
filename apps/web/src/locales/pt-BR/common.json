@@ -273,7 +273,10 @@
     "mcp": {
       "connecting": "Conectando um agente de IA?",
       "title": "Direcione seu agente de IA para cá",
-      "description": "Cole esta URL no seu cliente MCP (Claude.ai, ChatGPT, Cursor, …). Você voltará aqui para autorizar a conexão via OAuth. Prefere usar uma chave de API? Envie um cabeçalho X-API-Key com o escopo ai:read/ai:write."
+      "description": "Cole esta URL no seu cliente MCP (Claude.ai, ChatGPT, Cursor, …). Você voltará aqui para autorizar a conexão via OAuth. Prefere usar uma chave de API? Envie um cabeçalho X-API-Key com o escopo ai:read/ai:write.",
+      "oauthOff": "Os programas de IA ainda não podem entrar aqui: o login com OAuth está desativado neste servidor. Peça ao administrador do servidor para ativá-lo.",
+      "oauthOffAdmin": "Os programas de IA ainda não podem entrar aqui: o login com OAuth está desativado neste servidor. Defina <code>{{setting}}</code> no servidor da API para ativá-lo; a página “MCP Server” da documentação informa o que mais é necessário.",
+      "checkFailed": "Não foi possível verificar se os programas de IA podem entrar neste servidor"
     },
     "progress": {
       "count": "{{current}} de {{total}}",

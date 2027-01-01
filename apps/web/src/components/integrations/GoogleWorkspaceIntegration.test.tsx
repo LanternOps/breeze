@@ -1,5 +1,6 @@
 import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
+import i18n from "i18next";
 import GoogleWorkspaceIntegration from "./GoogleWorkspaceIntegration";
 import { GOOGLE_DWD_SCOPES_CSV } from "@breeze/shared";
 import { fetchWithAuth } from "../../stores/auth";
@@ -124,7 +125,7 @@ describe("GoogleWorkspaceIntegration", () => {
     ).not.toBeInTheDocument();
     // A connection may be stored behind the failure: no form, only Retry.
     expect(screen.queryByRole("button", { name: /Save & verify/i })).not.toBeInTheDocument();
-    expect(screen.queryByText("Inactive")).toBeNull();
+    expect(screen.queryByText("Not connected")).toBeNull();
     expect(screen.queryByPlaceholderText("example.com")).toBeNull();
     fetchWithAuthMock.mockResolvedValue(makeResponse(CONNECTED));
     fireEvent.click(screen.getByTestId("google-workspace-load-error-retry"));
@@ -208,6 +209,41 @@ describe("GoogleWorkspaceIntegration", () => {
     expect(rendered.split(",")).toContain("openid");
     expect(rendered).toContain("https://www.googleapis.com/auth/userinfo.email");
     expect(rendered).not.toContain("gmail.modify");
+  });
+
+  it("says Not connected for a connection that was never made and for one that was removed", async () => {
+    fetchWithAuthMock.mockResolvedValue(makeResponse({ connected: false }));
+    const { unmount } = render(<GoogleWorkspaceIntegration />);
+    expect(await screen.findByText("Not connected")).toBeInTheDocument();
+    expect(screen.queryByText("Inactive")).toBeNull();
+    unmount();
+
+    fetchWithAuthMock.mockResolvedValue(makeResponse(CONNECTED));
+    render(<GoogleWorkspaceIntegration />);
+    fireEvent.click(await screen.findByRole("button", { name: "Disconnect" }));
+    expect(screen.queryByText("Not connected")).toBeNull();
+    fireEvent.click(screen.getByTestId("google-workspace-disconnect-confirm"));
+    expect(await screen.findByText("Not connected")).toBeInTheDocument();
+    expect(screen.queryByText("Inactive")).toBeNull();
+  });
+
+  it("takes the MFA note and both placeholders of the key from the catalog", async () => {
+    const own = ["savingRequiresMfa", "serviceAccountKeyPlaceholder", "serviceAccountKeyStoredPlaceholder"];
+    const before = own.map((key) => i18n.getResource("en", "integrations", `googleWorkspaceIntegration.${key}`) as string);
+    own.forEach((key) => i18n.addResource("en", "integrations", `googleWorkspaceIntegration.${key}`, `SENTINEL_${key}`));
+    try {
+      fetchWithAuthMock.mockResolvedValue(makeResponse({ connected: false }));
+      const { unmount } = render(<GoogleWorkspaceIntegration />);
+      expect(await screen.findByText(/SENTINEL_savingRequiresMfa/)).toBeInTheDocument();
+      expect(screen.getByPlaceholderText("SENTINEL_serviceAccountKeyPlaceholder")).toBeInTheDocument();
+      unmount();
+      fetchWithAuthMock.mockResolvedValue(makeResponse(CONNECTED));
+      render(<GoogleWorkspaceIntegration />);
+      expect(await screen.findByPlaceholderText("SENTINEL_serviceAccountKeyStoredPlaceholder")).toBeInTheDocument();
+      expect(screen.queryByText(/SENTINEL_savingRequiresMfa/)).toBeNull();
+    } finally {
+      own.forEach((key, i) => i18n.addResource("en", "integrations", `googleWorkspaceIntegration.${key}`, before[i]));
+    }
   });
 
   it("acts on the organization it was read for, and drops it as soon as another one is chosen", async () => {

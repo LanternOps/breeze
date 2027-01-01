@@ -415,7 +415,10 @@
       "title": "¿Desconectar Google Workspace?",
       "message": "Breeze elimina la clave de cuenta de servicio almacenada de {{domain}} y las herramientas de Google Workspace dejan de funcionar para esta organización. Para volver a conectar necesita el archivo de la clave. Nada cambia en Google."
     },
-    "pasteTheKeyAgain": "(péguela de nuevo: la clave almacenada pertenece al dominio o administrador anterior)"
+    "pasteTheKeyAgain": "(péguela de nuevo: la clave almacenada pertenece al dominio o administrador anterior)",
+    "savingRequiresMfa": "Para guardar se requiere verificación MFA.",
+    "serviceAccountKeyPlaceholder": "Pegue aquí el archivo de clave JSON completo de la cuenta de servicio",
+    "serviceAccountKeyStoredPlaceholder": "•••••••••• (almacenada, cifrada)"
   },
   "connectionCard": {
     "notConnected": "No conectado",
