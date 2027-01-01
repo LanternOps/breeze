@@ -1075,7 +1075,7 @@ export default function AiAgentsPage() {
                   // button on the first row (Finding 4) — only ever the first,
                   // so re-enabling agents one at a time never leaves the ref
                   // pointing at a row that has since left the list.
-                  ref={agent === disabled.find(mayChangeAgent) ? firstDisabledReenableRef : undefined}
+                  ref={agent === disabledList.pageRows.find(mayChangeAgent) ? firstDisabledReenableRef : undefined}
                   onClick={() => void reenable(agent)}
                   disabled={enablingId !== null}
                   className="rounded-md border px-3 py-1.5 text-sm font-medium disabled:opacity-60"

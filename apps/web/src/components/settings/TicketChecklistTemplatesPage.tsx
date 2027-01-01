@@ -450,7 +450,7 @@ export default function TicketChecklistTemplatesPage() {
           <p className="mt-4 text-sm text-muted-foreground">{t('templates.empty')}</p>
         </div>
       ) : (
-        <SortedList rows={templates} testId="checklist-templates" valueOf={{ name: (row) => row.name }} labels={{ name: t('common:labels.name') }}>
+        <SortedList rows={templates} testId="checklist-templates" inAddress={false} valueOf={{ name: (row) => row.name }} labels={{ name: t('common:labels.name') }}>
         {(rows) => <div className="space-y-4">
           {rows.map((tpl) => (
             <div

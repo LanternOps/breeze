@@ -35,6 +35,7 @@ import InboundEmailCard from './InboundEmailCard';
 import KnownGuestsSettings from './KnownGuestsSettings';
 import OrgPortalSettingsEditor from './OrgPortalSettingsEditor';
 import OrgSecuritySettings from './OrgSecuritySettings';
+import OrgSettingsPage from './OrgSettingsPage';
 import OrgTicketSettingsEditor from './OrgTicketSettingsEditor';
 import PartnerMlFeaturesCard from './PartnerMlFeaturesCard';
 import PartnerModulesCard from './PartnerModulesCard';
@@ -106,12 +107,52 @@ describe('organization settings without the right to change them', () => {
     });
   });
 
+  it('billing: with billing:manage alone the payment settings are changed and saved, and nothing else is sent', async () => {
+    const own = (value: unknown) => ({ value, source: 'default' });
+    const fields = {
+      autopayOffsetDays: own(0), autopayOffsetRule: own('later'), autopayCap: own({ enabled: false }), achMode: own('ach_preferred'),
+      cardFeeBps: own(0), achFeeAmount: own('0.00'), feeAttested: false,
+      remindersEnabled: own(false), reminderBeforeDueDays: own(5), reminderRepeatDays: own(null), overdueReminderEveryDays: own(7),
+    };
+    answers = [
+      ['/billing/payment-settings', { autopayEnabled: false, effective: fields, inherited: fields, values: {
+        autopayOffsetDays: null, autopayOffsetRule: null, autopayCapEnabled: null, autopayCapAmount: null, autopayCapCurrency: null, achMode: null, cardFeeBps: null, achFeeAmount: null,
+      } }],
+      ['/orgs/organizations/org-1', { id: 'org-1', currencyCode: 'USD' }],
+    ];
+    signIn(['organizations:read', 'billing:manage']);
+    render(<OrgBillingSettings orgId="org-1" />);
+    const before = await screen.findByTestId('autopay-reminders-before');
+    expect(before).toBeEnabled();
+    expectUsable('org-billing-taxid', false);
+    expectUsable('org-billing-save', false);
+    fireEvent.change(before, { target: { value: '9' } });
+    expectUsable('org-billing-save', true);
+    fireEvent.click(screen.getByTestId('org-billing-save'));
+    const writes = () => fetchWithAuth.mock.calls.filter(([, init]) => init?.method).map(([url, init]) => `${init.method} ${url}`);
+    await waitFor(() => expect(writes()).toEqual(['PUT /orgs/org-1/billing/payment-settings']));
+    await waitFor(() => expectUsable('org-billing-save', false));
+    expect(writes()).toHaveLength(1);
+  });
+
   it('security: the certificate rule is locked apart from the sign-in rules', async () => {
     signIn(['organizations:write']);
     render(<OrgSecuritySettings orgId="org-1" security={undefined} mtls={undefined} onDirty={vi.fn()} onSave={vi.fn()} locked={[]} effective={undefined} /> as never);
     const spin = screen.getAllByRole('spinbutton');
     expect(spin[0]).toBeEnabled();
     expect(spin.at(-1)).toBeDisabled();
+  });
+});
+
+describe('organization settings that could not be read', () => {
+  it.each([['branding', 'branding-load-error'], ['event-logs', 'org-log-forwarding-load-error']])('%s: a reader can try again', async (tab, testId) => {
+    signIn(['organizations:read']);
+    window.history.replaceState({}, '', `/settings/organizations/org-1#${tab}`);
+    fetchWithAuth.mockImplementation(async (url: string) => (/\/orgs\/organizations\/org-1(\?|$)/.test(url)
+      ? new Response(JSON.stringify({ id: 'org-1', name: 'Acme', status: 'active', type: 'customer', createdAt: '2026-01-01T00:00:00Z', settings: {} }), { status: 200 })
+      : new Response('{}', { status: 500 })));
+    render(<OrgSettingsPage orgId="org-1" />);
+    expect(within(await screen.findByTestId(testId)).getByRole('button')).toBeEnabled();
   });
 });
 

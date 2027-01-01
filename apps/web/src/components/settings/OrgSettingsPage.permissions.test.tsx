@@ -15,14 +15,20 @@ vi.mock('@/stores/orgStore', () => {
   const useOrgStore = Object.assign((select?: (s: unknown) => unknown) => (select ? select(state) : state), { getState: () => state });
   return { useOrgStore };
 });
+const session = vi.hoisted(() => ({ scope: 'partner' }));
 vi.mock('@/lib/authScope', async (importOriginal) => ({
   ...(await importOriginal<typeof import('@/lib/authScope')>()),
-  useJwtClaims: () => ({ status: 'resolved', claims: { scope: 'partner', orgId: null, partnerId: 'p-1' } }),
+  useJwtClaims: () => ({ status: 'resolved', claims: { scope: session.scope, orgId: null, partnerId: 'p-1' } }),
 }));
 
-// Each card is one button, so a test says which cards can be used.
+// Each card is one button, so a test says which cards can be used. A card that locks its own fields is told `allowed`.
 const card = vi.hoisted(() => (id: string) => () => {
-  const Card = () => <button type="button" data-testid={id}>{id}</button>;
+  const Card = ({ allowed }: { allowed?: boolean }) => (
+    <>
+      {allowed === false && <p>You can view these settings but not change them.</p>}
+      <button type="button" disabled={allowed === false} data-testid={id}>{id}</button>
+    </>
+  );
   return { default: Card, OrgApprovalSecurityTab: Card, CallerVerificationPolicyForm: ({ readOnly }: { readOnly?: boolean }) => <button type="button" disabled={readOnly} data-testid={id}>{id}</button> };
 });
 vi.mock('./OrgDefaultsEditor', card('defaults'));
@@ -51,6 +57,7 @@ const open = async (tab: string) => {
 };
 
 beforeEach(() => {
+  session.scope = 'partner';
   signIn(['organizations:read']);
   fetchWithAuth.mockReset().mockImplementation(async (url: string) => new Response(JSON.stringify(
     url.includes('effective-settings') ? { effective: {}, locked: [] }
@@ -84,6 +91,16 @@ describe('OrgSettingsPage for a person who may read but not change', () => {
     signIn(['organizations:read', grant]);
     await open(tab);
     for (const el of await screen.findAllByTestId(control)) expect(el).toBeEnabled();
+  });
+
+  it('a platform administrator changes an organization in the system scope only', async () => {
+    useAuthStore.setState({ user: { id: 'u-1', isPlatformAdmin: true, permissions: [{ resource: 'organizations', action: 'read' }] } as never });
+    await open('branding');
+    expect(await screen.findByTestId('branding')).toBeDisabled();
+    cleanup();
+    session.scope = 'system';
+    await open('branding');
+    expect(await screen.findByTestId('branding')).toBeEnabled();
   });
 
   it('locks nothing, and says nothing, while the permissions are not known', async () => {

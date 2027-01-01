@@ -2730,7 +2730,7 @@
       "title": "Tunnel attivi",
       "refreshing": "Aggiornamento...",
       "empty": "(Nessun tunnel attivo)",
-      "newestOnly": "Qui sono elencati solo i {{count}} tunnel più recenti di questa organizzazione. Questo sito potrebbe averne altri.",
+      "newestOnly": "Vengono letti solo i {{count}} tunnel più recenti e alcuni possono appartenere ad altre organizzazioni. Questo sito potrebbe averne altri.",
       "close": "Chiudi tunnel",
       "durationHoursMinutes": "{{hours}}h {{minutes}}m",
       "durationMinutesSeconds": "{{minutes}}m {{seconds}}s",

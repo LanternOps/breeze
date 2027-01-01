@@ -2730,7 +2730,7 @@
       "title": "Aktive Tunnel",
       "refreshing": "Wird aktualisiert...",
       "empty": "(Keine aktiven Tunnel)",
-      "newestOnly": "Hier sind nur die {{count}} neuesten Tunnel dieser Organisation aufgeführt. Dieser Standort kann weitere haben.",
+      "newestOnly": "Es werden nur die {{count}} neuesten Tunnel gelesen, und einige davon können zu anderen Organisationen gehören. Dieser Standort kann weitere haben.",
       "close": "Tunnel schließen",
       "durationHoursMinutes": "{{hours}}h {{minutes}}m",
       "durationMinutesSeconds": "{{minutes}}m {{seconds}}s",

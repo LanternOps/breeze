@@ -109,7 +109,8 @@ describe('the organization on a settings page', () => {
   });
   it('has AI usage', async () => {
     orgState.currentOrgId = 'org-1';
-    answers = [['/ai/', null]];
+    const spend = { inputTokens: 1, outputTokens: 1, totalCostCents: 1, messageCount: 1 };
+    answers = [['/ai/usage', { daily: spend, monthly: spend, budget: null }]];
     await opens('ai-usage-organization', 'Acme', ACME, <AiUsagePage />);
   });
   it('has open requests for the customer portal', async () => {
@@ -166,6 +167,12 @@ describe('other records', () => {
     // That page would show the channels of Acme.
     expect(screen.getByText('Night shift')).toBeTruthy();
     expect(screen.queryByRole('link', { name: 'Night shift' })).toBeNull();
+
+    cleanup();
+    signIn('organizations:read');
+    render(<InheritanceDrilldown fieldId="notifications.pushoverDefaultSound" bucket="ownValue" />);
+    expect(await screen.findByText('On-call')).toBeTruthy();
+    expect(screen.queryByRole('link', { name: 'On-call' })).toBeNull();
   });
 
   it('the technician that a routing rule would assign opens in Users, for a person who may read users', async () => {

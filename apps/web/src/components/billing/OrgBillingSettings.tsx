@@ -101,8 +101,8 @@ export default function OrgBillingSettings({ orgId, onDirty }: Props) {
   const paymentSettings = usePaymentSettings(orgId);
   const { can } = usePermissions();
   const mayChange = useMayChange('invoices', 'write');
-  // Save sends the billing settings with the payment ones, so these need both rights.
-  const canManageAutopay = can('billing', 'manage') && mayChange;
+  // The payment settings have a route of their own, and Save sends each part only with its right.
+  const canManageAutopay = can('billing', 'manage');
   const { t, i18n } = useTranslation('billing');
   const [loading, setLoading] = useState(true);
   const [loadError, setLoadError] = useState(false);
@@ -306,6 +306,7 @@ export default function OrgBillingSettings({ orgId, onDirty }: Props) {
       // confirmation cancels the whole Save, so nothing is half-saved.
       if (canManageAutopay && paymentSettings.view && paymentSettings.reminders
         && await paymentSettings.save() === 'cancelled') return;
+      if (!mayChange) return;
       const pct = taxPercent.trim();
       await runAction({
         request: () => fetchWithAuth(`/orgs/${orgId}/billing-settings`, {
@@ -340,7 +341,7 @@ export default function OrgBillingSettings({ orgId, onDirty }: Props) {
     } finally {
       setSaving(false);
     }
-  }, [paymentSettings, paymentSettingsBlockSave, canManageAutopay, saving, termsDaysInvalid, termsDays, taxId, taxExempt, taxPercent, line1, line2, city, region, postal, country, orgId, load, billingProfile.billingProfileId, billingProfile.markSaved, t]);
+  }, [paymentSettings, paymentSettingsBlockSave, canManageAutopay, mayChange, saving, termsDaysInvalid, termsDays, taxId, taxExempt, taxPercent, line1, line2, city, region, postal, country, orgId, load, billingProfile.billingProfileId, billingProfile.markSaved, t]);
 
   if (loading) return <p className="text-sm text-muted-foreground">{t('orgBillingSettings.loading')}</p>;
   if (loadError) {
@@ -363,7 +364,7 @@ export default function OrgBillingSettings({ orgId, onDirty }: Props) {
 
   return (
     <div className="space-y-6" data-testid="org-billing-settings">
-      <ReadOnlyNote allowed={mayChange} className="" />
+      <ReadOnlyNote allowed={mayChange || canManageAutopay} className="" />
       {/* Multi-currency wave 6 (#3778). Selecting a code previews; only the
           confirmation panel below mutates, with a currency-ONLY payload. */}
       <section className="rounded-lg border bg-card p-6 shadow-xs">
@@ -524,7 +525,7 @@ export default function OrgBillingSettings({ orgId, onDirty }: Props) {
         )}
       </section>
 
-      <PermissionFieldset allowed={mayChange} note={false} className="space-y-6">
+      <PermissionFieldset allowed={mayChange} note={canManageAutopay} className="space-y-6">
       <section className="rounded-lg border bg-card p-6 shadow-xs">
         <h2 className="text-lg font-semibold">{t('orgBillingSettings.tax.title')}</h2>
         <div className="mt-4 grid gap-4 sm:grid-cols-2">
@@ -670,7 +671,7 @@ export default function OrgBillingSettings({ orgId, onDirty }: Props) {
 
       <div className="flex justify-end">
         <button
-          type="button" onClick={() => void save()} disabled={!mayChange || saving || termsDaysInvalid || paymentSettingsBlockSave}
+          type="button" onClick={() => void save()} disabled={!(mayChange || (canManageAutopay && paymentSettings.changed)) || saving || termsDaysInvalid || paymentSettingsBlockSave}
           data-testid="org-billing-save"
           className="rounded-md bg-primary px-4 py-2 text-sm font-medium text-primary-foreground hover:opacity-90 disabled:opacity-50"
         >

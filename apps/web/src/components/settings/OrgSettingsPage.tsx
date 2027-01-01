@@ -744,18 +744,17 @@ export default function OrgSettingsPage({ orgId: propOrgId }: OrgSettingsPagePro
     switch (activeTab) {
       case 'branding':
         return (
-          <PermissionFieldset allowed={mayChangeOrg}>
-            <OrgBrandingEditor
-              organizationName={displayOrg.name}
-              orgId={effectiveOrgId}
-              legacyLogoUrl={orgDetails?.settings?.branding?.logoUrl}
-              onDirty={handleDirty('branding')}
-              onSaving={() => markSaving('branding')}
-              onSave={handleBrandingSaved}
-              saveBlockedMessage={isArchived ? t('orgSettingsPage.archived.saveBlocked') : undefined}
-              locked={locked}
-            />
-          </PermissionFieldset>
+          <OrgBrandingEditor
+            allowed={mayChangeOrg}
+            organizationName={displayOrg.name}
+            orgId={effectiveOrgId}
+            legacyLogoUrl={orgDetails?.settings?.branding?.logoUrl}
+            onDirty={handleDirty('branding')}
+            onSaving={() => markSaving('branding')}
+            onSave={handleBrandingSaved}
+            saveBlockedMessage={isArchived ? t('orgSettingsPage.archived.saveBlocked') : undefined}
+            locked={locked}
+          />
         );
       case 'domains':
         if (domainsAccess === 'unresolved') {
@@ -894,18 +893,17 @@ export default function OrgSettingsPage({ orgId: propOrgId }: OrgSettingsPagePro
         );
       case 'event-logs':
         return (
-          <PermissionFieldset allowed={mayChangeAgentRules}>
-            <OrgEventLogSettings
-              orgId={effectiveOrgId}
-              onDirty={handleDirty('event-logs')}
-              onSaving={() => markSaving('event-logs')}
-              onSaved={() => {
-                markSaved('event-logs');
-                void fetchOrgDetails({ silent: true });
-              }}
-              locked={locked}
-            />
-          </PermissionFieldset>
+          <OrgEventLogSettings
+            allowed={mayChangeAgentRules}
+            orgId={effectiveOrgId}
+            onDirty={handleDirty('event-logs')}
+            onSaving={() => markSaving('event-logs')}
+            onSaved={() => {
+              markSaved('event-logs');
+              void fetchOrgDetails({ silent: true });
+            }}
+            locked={locked}
+          />
         );
       case 'audit-retention':
         return effectiveOrgId ? (

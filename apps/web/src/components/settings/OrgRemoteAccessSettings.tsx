@@ -446,6 +446,11 @@ export default function OrgRemoteAccessSettings({ orgId, sites: propSites }: Pro
                             {tunnelsLoading ? t('orgRemoteAccessSettings.tunnels.refreshing') : t('common:actions.refresh')}
                           </button>
                         </div>
+                        {!tunnelsError && tunnels.length >= TUNNELS_AT_MOST && (
+                          <p className="mb-2 text-xs text-muted-foreground" data-testid={`remote-access-tunnels-cut-${site.id}`}>
+                            {t('orgRemoteAccessSettings.tunnels.newestOnly', { count: TUNNELS_AT_MOST })}
+                          </p>
+                        )}
                         {tunnelsError ? (
                           <ErrorState
                             size="sm"
@@ -456,7 +461,9 @@ export default function OrgRemoteAccessSettings({ orgId, sites: propSites }: Pro
                             onRetry={tunnelsError.retryable ? () => void fetchTunnels() : undefined}
                           />
                         ) : active.length === 0 ? (
-                          <p className="text-xs italic text-muted-foreground">{t('orgRemoteAccessSettings.tunnels.empty')}</p>
+                          // Of a list that was cut nobody can say that the site has none.
+                          tunnels.length < TUNNELS_AT_MOST
+                            && <p className="text-xs italic text-muted-foreground">{t('orgRemoteAccessSettings.tunnels.empty')}</p>
                         ) : (
                           <SortedPages
                             rows={active}
@@ -471,11 +478,6 @@ export default function OrgRemoteAccessSettings({ orgId, sites: propSites }: Pro
                               duration: (tunnel: ActiveTunnel) => -Date.parse(tunnel.startedAt ?? tunnel.createdAt),
                             }}
                           >{list => (<>
-                          {tunnels.length >= TUNNELS_AT_MOST && (
-                            <p className="mb-2 text-xs text-muted-foreground" data-testid={`remote-access-tunnels-cut-${site.id}`}>
-                              {t('orgRemoteAccessSettings.tunnels.newestOnly', { count: TUNNELS_AT_MOST })}
-                            </p>
-                          )}
                           <div className="overflow-x-auto">
                             <table className="w-full text-sm">
                               <thead>

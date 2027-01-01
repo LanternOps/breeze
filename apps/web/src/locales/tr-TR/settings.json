@@ -2730,7 +2730,7 @@
       "title": "Aktif Tüneller",
       "refreshing": "Yenileniyor...",
       "empty": "(Etkin tünel yok)",
-      "newestOnly": "Burada yalnızca bu kuruluşun en yeni {{count}} tüneli listelenir. Bu sitede daha fazlası olabilir.",
+      "newestOnly": "Yalnızca en yeni {{count}} tünel okunur ve bazıları başka kuruluşlara ait olabilir. Bu sitede daha fazlası olabilir.",
       "close": "Tüneli kapat",
       "durationHoursMinutes": "{{hours}}h {{minutes}}m",
       "durationMinutesSeconds": "{{minutes}}m {{seconds}}s",

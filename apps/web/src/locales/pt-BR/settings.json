@@ -2730,7 +2730,7 @@
       "title": "Túneis ativos",
       "refreshing": "Atualizando...",
       "empty": "(Nenhum túnel ativo)",
-      "newestOnly": "Aqui são listados apenas os {{count}} túneis mais recentes desta organização. Este site pode ter mais.",
+      "newestOnly": "Somente os {{count}} túneis mais recentes são lidos, e alguns podem pertencer a outras organizações. Este site pode ter mais.",
       "close": "Fechar túnel",
       "durationHoursMinutes": "{{hours}}h {{minutes}}min",
       "durationMinutesSeconds": "{{minutes}}min {{seconds}}s",

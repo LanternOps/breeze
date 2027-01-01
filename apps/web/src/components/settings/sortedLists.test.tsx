@@ -1,6 +1,6 @@
 import '@/lib/i18n';
 import type { ReactElement } from 'react';
-import { fireEvent, render, screen, within } from '@testing-library/react';
+import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 /** Lists of settings cards that grow with the partner can be sorted and come in pages. */
@@ -88,6 +88,14 @@ describe('settings lists that grow', () => {
     answers = [['/ai/agents', { data: sixty((name, n) => ({ ...agent(name, n), enabled: false, disabledAt: '2026-09-01T00:00:00Z' })) }]];
     render(<AiAgentsPage />);
     expect(await screen.findByTestId('ai-agent-disabled-row-a55')).toBeTruthy();
+  });
+
+  it('the way back to a disabled agent goes to the first one on the page that is shown', async () => {
+    answers = [['/ai/agents', { data: sixty((name, n) => ({ ...agent(name, n), enabled: false, disabledAt: '2026-09-01T00:00:00Z' })) }]];
+    render(<AiAgentsPage />);
+    fireEvent.change(await screen.findByTestId('ai-agents-disabled-sort'), { target: { value: 'name:asc' } });
+    fireEvent.click(screen.getByTestId('ai-agents-all-disabled-reenable'));
+    await waitFor(() => expect(screen.getByTestId('ai-agent-reenable-a59')).toHaveFocus());
   });
 
   it('organizations with an open circuit', async () => {

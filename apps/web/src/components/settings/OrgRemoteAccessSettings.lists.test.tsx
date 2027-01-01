@@ -62,8 +62,15 @@ describe('OrgRemoteAccessSettings lists', () => {
   it('says that older tunnels are left out, and offers no order over a part of them', async () => {
     tunnels = Array.from({ length: 100 }, (_, i) => tunnel(i + 1));
     await open();
-    expect(screen.getByText(/Only the 100 newest tunnels of this organization/)).toBeInTheDocument();
+    expect(screen.getByText(/Only the 100 newest tunnels are read/)).toBeInTheDocument();
     expect(screen.queryByTestId('remote-access-tunnels-site-1-sort-device')).toBeNull();
+  });
+
+  it('says so too where none of the newest tunnels is of this site', async () => {
+    tunnels = Array.from({ length: 100 }, (_, i) => tunnel(i + 1, { siteId: 'site-of-somebody-else' }));
+    await open();
+    expect(screen.getByTestId('remote-access-tunnels-cut-site-1')).toHaveTextContent('This site may have more.');
+    expect(screen.queryByText('(No active tunnels)')).toBeNull();
   });
 
   it('has pages for many sites, and a search starts at the first one', async () => {

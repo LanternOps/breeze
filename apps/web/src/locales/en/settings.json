@@ -2730,7 +2730,7 @@
       "title": "Active Tunnels",
       "refreshing": "Refreshing...",
       "empty": "(No active tunnels)",
-      "newestOnly": "Only the {{count}} newest tunnels of this organization are listed here. This site may have more.",
+      "newestOnly": "Only the {{count}} newest tunnels are read, and some of them can belong to other organizations. This site may have more.",
       "close": "Close tunnel",
       "durationHoursMinutes": "{{hours}}h {{minutes}}m",
       "durationMinutesSeconds": "{{minutes}}m {{seconds}}s",

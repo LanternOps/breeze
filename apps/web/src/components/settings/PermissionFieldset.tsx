@@ -2,6 +2,7 @@ import type { ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
 import '@/lib/i18n';
 import type { PermissionAction, PermissionResource } from '@breeze/shared';
+import { useJwtClaims } from '@/lib/authScope';
 import { usePermissions } from '@/lib/permissions';
 import { useAuthStore } from '@/stores/auth';
 
@@ -23,11 +24,12 @@ export function useMayChange(
   return (permissions === undefined || can(resource, action)) && (!partnerWide || wide !== false);
 }
 
-/** The same for the record of an organization, whose route also lets a platform administrator in. */
+/** The same for the record of an organization, whose route also lets a platform administrator of the system scope in. */
 export function useMayChangeOrganization(): boolean {
   const granted = useMayChange('organizations', 'write');
   const platformAdmin = useAuthStore((s) => s.user?.isPlatformAdmin) === true;
-  return granted || platformAdmin;
+  const session = useJwtClaims();
+  return granted || (platformAdmin && session.status === 'resolved' && session.claims.scope === 'system');
 }
 
 /** The organization's rules for agents (certificates, log forwarding). Their routes ask for `orgs:write`. */
