@@ -1,4 +1,4 @@
-import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { fireEvent, render, screen, within } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { BACKUP_STATUS_BUCKET_MEMBERS } from '@breeze/shared';
 
@@ -35,8 +35,6 @@ const job = (n: number) => ({
 const JOBS = Array.from({ length: 120 }, (_, n) => job(119 - n));
 let overview: Record<string, unknown>;
 let health: Record<string, unknown>;
-const healthReads = () => fetchMock.mock.calls.map(([url]) => String(url)).filter((url) => url.startsWith('/backup/health/devices'))
-  .map((url) => new URL(url, 'http://x').searchParams);
 
 /** A click with Ctrl, and whether the page left it to the browser. jsdom would follow the link here, a moment later. */
 const ctrlClickIsTheBrowsers = (link: HTMLElement): boolean => {
