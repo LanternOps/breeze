@@ -168,6 +168,56 @@ describe('typed text in something new', () => {
   });
 });
 
+describe('a list that is read again', () => {
+  const held = () => {
+    const answers: Array<(r: Response) => void> = [];
+    const reads = fetchWithAuth.getMockImplementation()!;
+    fetchWithAuth.mockImplementation((url: string, init?: RequestInit) => (
+      !init?.method && /^\/ticket-(forms|response-templates|categories)/.test(url) ? new Promise<Response>((r) => { answers.push(r); }) : reads(url, init)
+    ));
+    return answers;
+  };
+
+  it.each([
+    ['form', TicketFormsCard, 'ticket-form-edit-a', 'ticket-form-save', 'ticket-form-create', 'ticket-form-name'],
+    ['canned response', CannedResponsesCard, 'canned-response-edit-a', 'canned-response-save', 'canned-response-new', 'canned-response-name'],
+  ])('New %s opens while the list is read after a save', async (_name, Card, edit, save, create, field) => {
+    render(<PageWithGuard><Card /></PageWithGuard>);
+    fireEvent.click(await screen.findByTestId(edit));
+    const answers = held();
+    press(save);
+    await waitFor(() => expect(answers.length).toBeGreaterThan(0));
+    press(create);
+    expect(screen.getByTestId(field)).toHaveValue('');
+  });
+
+  it('keeps the open category with its text on the page, also when the read fails', async () => {
+    render(<PageWithGuard><TicketCategoriesPage /></PageWithGuard>);
+    fireEvent.click(await screen.findByTestId('ticket-category-edit-a'));
+    type('ticket-category-edit-name', 'Something else');
+    const answers = held();
+    press('ticket-category-toggle-b');
+    await waitFor(() => expect(answers).toHaveLength(1));
+    expect(screen.getByTestId('ticket-category-edit-name')).toHaveValue('Something else');
+    await act(async () => { answers[0]!({ ok: false, status: 500, json: async () => ({}) } as Response); });
+    expect(screen.getByTestId('ticket-categories-error')).toBeInTheDocument();
+    expect(screen.getByTestId('ticket-category-edit-name')).toHaveValue('Something else');
+  });
+
+  it('an older list of categories does not replace a newer one', async () => {
+    render(<PageWithGuard><TicketCategoriesPage /></PageWithGuard>);
+    await screen.findByTestId('ticket-category-row-a');
+    const answers = held();
+    press('ticket-category-toggle-a');
+    await waitFor(() => expect(answers).toHaveLength(1));
+    press('ticket-category-toggle-b');
+    await waitFor(() => expect(answers).toHaveLength(2));
+    await act(async () => { answers[1]!(answer({ data: [category('a', 'Newer')] })); });
+    await act(async () => { answers[0]!(answer({ data: [category('a', 'Older')] })); });
+    expect(screen.getByTestId('ticket-category-name-a')).toHaveTextContent('Newer');
+  });
+});
+
 describe('another tab of the ticket settings', () => {
   it.each([
     ['forms', 'ticket-form-edit-a', 'ticket-form-name'],

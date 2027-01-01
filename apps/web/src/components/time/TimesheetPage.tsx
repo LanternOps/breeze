@@ -659,7 +659,11 @@ function WeekTimesheet({ active }: { active: boolean }) {
       setMoveWaiting(false);
       // Not when the address or another page of the product was quicker.
       const now = viewRef.current;
-      if (isSaved && asked && onPage.current && asked.week === now.week && asked.tech === now.tech) asked.change();
+      if (isSaved && asked && onPage.current && asked.week === now.week && asked.tech === now.tech) {
+        // Another form may have been opened meanwhile, with text of its own.
+        if (editingRef.current === null || editingRef.current === entry.id) asked.change();
+        else leaveEntryRef.current(asked.change);
+      }
     }
   }, [editForm, timesEdit, canEditTimes, week, tech, loadSheet, canManageBilling, friendly, t]);
 

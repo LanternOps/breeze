@@ -108,6 +108,15 @@ function ContractRecord({ contractId, onDone }: PageProps) {
     setEditing(!editing);
     writeHashFlag('edit', !editing);
   });
+  // Done editing while a field is being saved: it may be refused, so the editor
+  // stays until the answer is there.
+  const [editorSaving, setEditorSaving] = useState(false);
+  const [doneAsked, setDoneAsked] = useState(false);
+  useEffect(() => {
+    if (!doneAsked || editorSaving) return;
+    setDoneAsked(false);
+    if (editing) toggleEditing();
+  }, [doneAsked, editorSaving]);
 
   // Mirrors `detail` for `load()` without making it a dependency: a background
   // refresh (editor autosave -> onChanged) must not change `load`'s identity and
@@ -265,7 +274,7 @@ function ContractRecord({ contractId, onDone }: PageProps) {
       id: 'edit',
       label: editing ? t('contracts.contractWorkspace.doneEditing') : t('common:actions.edit'),
       testId: 'contract-edit-toggle',
-      run: async () => toggleEditing(),
+      run: async () => (editing ? setDoneAsked(true) : toggleEditing()),
     };
     // The first one is the button in front, the others stand under More: the way
     // out of an open editor always is in front.
@@ -325,7 +334,7 @@ function ContractRecord({ contractId, onDone }: PageProps) {
               )}
               {showEditor ? (
                 <UnsavedFormsContext.Provider value={d.contract.status === 'active' ? activeForms : draftForms}>
-                  <ContractEditor {...shared} autopayEnabled={d.autopayEnabled} onDone={onDone} />
+                  <ContractEditor {...shared} autopayEnabled={d.autopayEnabled} onDone={onDone} onSaving={setEditorSaving} />
                 </UnsavedFormsContext.Provider>
               ) : <ContractDetail {...shared} />}
             </>

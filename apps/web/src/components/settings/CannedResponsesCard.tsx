@@ -35,14 +35,16 @@ export default function CannedResponsesCard() {
   const [deleting, setDeleting] = useState<CannedResponse | null>(null);
   const [removing, setRemoving] = useState(false);
 
+  // Reads can overlap: only the latest one is shown.
+  const loadSeq = useRef(0);
   const load = useCallback(async () => {
+    const seq = ++loadSeq.current;
     setLoading(true);
     setError(false);
-    try {
-      setItems(await listCannedResponses());
-    } catch {
-      setError(true);
-    }
+    const read = await listCannedResponses().catch(() => null);
+    if (seq !== loadSeq.current) return;
+    if (read) setItems(read);
+    else setError(true);
     setLoading(false);
   }, []);
 
@@ -89,7 +91,7 @@ export default function CannedResponsesCard() {
         await createCannedResponse(payload);
       }
       setForm(null);
-      await load();
+      void load();
     } catch {
       // failure already surfaced via runAction toast; keep the form open
     } finally {
@@ -104,7 +106,7 @@ export default function CannedResponsesCard() {
         await deleteCannedResponse(id);
         setDeleting(null);
         setForm((open) => (open?.id === id ? null : open));
-        await load();
+        void load();
       } catch {
         // surfaced via runAction toast
       } finally {

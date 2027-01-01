@@ -69,7 +69,7 @@ beforeEach(() => {
   }));
   vi.mocked(api.getContract).mockImplementation(async () => resp({ data: stored }));
   vi.mocked(api.getContractEstimate).mockResolvedValue(resp({ data: { currencyCode: 'USD', periodTotal: '500.00', lines: [], uncoveredDevices: null, overages: [] } }));
-  vi.mocked(api.updateContract).mockImplementation(async (_id, patch) => { stored = contractWith({ ...stored.contract, ...patch }); return resp({ data: {} }); });
+  vi.mocked(api.updateContract).mockImplementation(async (_id, patch) => { stored = contractWith({ ...stored.contract, ...(patch as object) }); return resp({ data: {} }); });
   for (const call of [api.addContractLine, api.updateContractLine, api.contractTransition, api.deleteContract]) vi.mocked(call).mockResolvedValue(resp({ data: { ok: true } }));
 });
 
@@ -108,7 +108,7 @@ describe('a new contract', () => {
   it('created: goes to the contract without a question; refused: still asks', async () => {
     await open();
     let askedOnTheWay: boolean | null = null;
-    vi.mocked(navigateTo).mockImplementation(async () => { askedOnTheWay = asksBeforeLeaving(); });
+    vi.mocked(navigateTo).mockImplementation(async () => { askedOnTheWay = asksBeforeLeaving(); return 'spa' as never; });
     vi.mocked(api.createContract).mockResolvedValueOnce(resp({ error: 'no' }, 500)).mockResolvedValueOnce(resp({ data: { id: 'ct-9' } }));
     type('contract-form-org', 'org-1');
     type('contract-form-name', 'Backup');
@@ -216,6 +216,91 @@ describe('a contract that exists', () => {
     await waitFor(() => expect(api.contractTransition).toHaveBeenCalledWith('ct-1', 'activate'));
   });
 
+  it('Activate waits for a field that is being saved; refused, it asks first', async () => {
+    await open();
+    const { promise, settle } = held();
+    vi.mocked(api.updateContract).mockReturnValue(promise);
+    type('contract-form-notes', 'Call first');
+    fireEvent.blur(screen.getByTestId('contract-form-notes'));
+    press('activate-contract-btn');
+    expect(api.contractTransition).not.toHaveBeenCalled();
+    expect(question()).toBeNull();
+    await settle(resp({ error: 'no' }, 500));
+    expect(question()).toBeInTheDocument();
+    expect(api.contractTransition).not.toHaveBeenCalled();
+    expect(screen.getByTestId('contract-form-notes')).toHaveValue('Call first');
+  });
+
+  it('Activate goes on by itself once the field was saved', async () => {
+    await open();
+    const { promise, settle } = held();
+    vi.mocked(api.updateContract).mockReturnValue(promise);
+    type('contract-form-notes', 'Call first');
+    fireEvent.blur(screen.getByTestId('contract-form-notes'));
+    press('activate-contract-btn');
+    await settle(resp({ data: {} }));
+    expect(question()).toBeNull();
+    await waitFor(() => expect(api.contractTransition).toHaveBeenCalledTimes(1));
+  });
+
+  it('a field that is changed again while it is saved is sent again, and keeps the newer text', async () => {
+    await open();
+    const { promise, settle } = held();
+    vi.mocked(api.updateContract).mockReturnValueOnce(promise);
+    type('contract-form-name', 'Second');
+    fireEvent.blur(screen.getByTestId('contract-form-name'));
+    type('contract-form-name', 'Third');
+    fireEvent.blur(screen.getByTestId('contract-form-name'));
+    expect(api.updateContract).toHaveBeenCalledTimes(1);
+    stored = contractWith({ name: 'Second' });
+    await settle(resp({ data: {} }));
+    await waitFor(() => expect(api.updateContract).toHaveBeenLastCalledWith('ct-1', { name: 'Third' }));
+    await act(async () => {});
+    expect(screen.getByTestId('contract-form-name')).toHaveValue('Third');
+    expect(asksBeforeLeaving()).toBe(false);
+  });
+
+  it('a field that is put back after its save, before the contract is read again, is sent', async () => {
+    await open();
+    vi.mocked(api.getContract).mockResolvedValue(resp({}, 500));
+    type('contract-form-name', 'Second');
+    fireEvent.blur(screen.getByTestId('contract-form-name'));
+    await waitFor(() => expect(api.updateContract).toHaveBeenCalledTimes(1));
+    await act(async () => {});
+    type('contract-form-name', 'Managed IT');
+    fireEvent.blur(screen.getByTestId('contract-form-name'));
+    await waitFor(() => expect(api.updateContract).toHaveBeenLastCalledWith('ct-1', { name: 'Managed IT' }));
+  });
+
+  it('the hidden quantity of an allowance that was taken out is no text of the line', async () => {
+    await open();
+    type('contract-line-type', 'per_device');
+    press('contract-line-allowance-toggle');
+    type('contract-line-included-qty', '5');
+    expect(asksBeforeLeaving()).toBe(true);
+    press('contract-line-allowance-toggle');
+    expect(asksBeforeLeaving()).toBe(false);
+  });
+
+  it('the same number of months written another way is no edit', async () => {
+    await open({ intervalMonths: 6 });
+    type('contract-form-interval-custom', '06');
+    fireEvent.blur(screen.getByTestId('contract-form-interval-custom'));
+    expect(asksBeforeLeaving()).toBe(false);
+  });
+
+  it('a line takes no more text while it is sent, because its form is emptied with the answer', async () => {
+    await open();
+    const { promise, settle } = held();
+    vi.mocked(api.addContractLine).mockReturnValue(promise);
+    type('contract-line-desc', 'Backup');
+    press('add-line-btn');
+    expect(screen.getByTestId('contract-add-line')).toHaveAttribute('inert');
+    await settle(resp({ error: 'no' }, 500));
+    expect(screen.getByTestId('contract-add-line')).not.toHaveAttribute('inert');
+    expect(asksBeforeLeaving()).toBe(true);
+  });
+
   it('Activate without half-typed text asks nothing', async () => {
     await open();
     press('activate-contract-btn');
@@ -227,7 +312,7 @@ describe('a contract that exists', () => {
     await open();
     type('contract-line-desc', 'Backup');
     let askedOnTheWay: boolean | null = null;
-    vi.mocked(navigateTo).mockImplementation(async () => { askedOnTheWay = asksBeforeLeaving(); });
+    vi.mocked(navigateTo).mockImplementation(async () => { askedOnTheWay = asksBeforeLeaving(); return 'spa' as never; });
     press('contract-delete-open');
     press('contract-delete-confirm');
     await waitFor(() => expect(navigateTo).toHaveBeenCalledWith('/contracts'));
@@ -256,6 +341,33 @@ describe('a contract that exists', () => {
       await act(async () => { window.location.hash = '#edit=1'; });
       type(await screen.findByTestId('contract-line-desc').then(() => 'contract-line-desc'), 'Backup');
       expect(asksBeforeLeaving()).toBe(true);
+    });
+
+    it('Done editing waits for a field that is being saved: refused, the editor stays and asks', async () => {
+      window.location.hash = '#edit=1';
+      await open({ status: 'active' });
+      const { promise, settle } = held();
+      vi.mocked(api.updateContract).mockReturnValue(promise);
+      type('contract-form-notes', 'Call first');
+      fireEvent.blur(screen.getByTestId('contract-form-notes'));
+      press('contract-edit-toggle');
+      expect(screen.getByTestId('contract-form-notes')).toHaveValue('Call first');
+      await settle(resp({ error: 'no' }, 500));
+      expect(question()).toBeInTheDocument();
+      expect(screen.getByTestId('contract-form-notes')).toHaveValue('Call first');
+    });
+
+    it('Done editing closes by itself once the field was saved', async () => {
+      window.location.hash = '#edit=1';
+      await open({ status: 'active' });
+      const { promise, settle } = held();
+      vi.mocked(api.updateContract).mockReturnValue(promise);
+      type('contract-form-notes', 'Call first');
+      fireEvent.blur(screen.getByTestId('contract-form-notes'));
+      press('contract-edit-toggle');
+      await settle(resp({ data: {} }));
+      expect(await screen.findByTestId('read-view')).toBeInTheDocument();
+      expect(question()).toBeNull();
     });
 
     it('an address without the editor asks; the anchor of the signed agreements does not', async () => {

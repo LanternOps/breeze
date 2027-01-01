@@ -223,7 +223,10 @@ export default function TicketFormsCard() {
   const [deleting, setDeleting] = useState<TicketForm | null>(null);
   const [removing, setRemoving] = useState(false);
 
+  // Reads can overlap: only the latest one is shown.
+  const loadSeq = useRef(0);
   const load = useCallback(async () => {
+    const seq = ++loadSeq.current;
     setLoading(true);
     setError(false);
     setOrgsLoadFailed(false);
@@ -234,6 +237,7 @@ export default function TicketFormsCard() {
       fetchWithAuth('/ticket-categories'),
       fetchAllOrganizationsFrom<OrgOption>('/orgs/organizations')
     ]);
+    if (seq !== loadSeq.current) return;
     // The forms list is the critical resource — a rejection OR non-ok is a hard error.
     if (formsR.status !== 'fulfilled' || !formsR.value.ok) {
       setError(true);
@@ -241,11 +245,13 @@ export default function TicketFormsCard() {
       return;
     }
     const formsBody = (await formsR.value.json()) as { data?: TicketForm[] };
+    if (seq !== loadSeq.current) return;
     setForms(formsBody.data ?? []);
     // Categories / orgs are editor option lists — degrade to empty on rejection
     // OR non-ok, never hard-failing the card.
     if (catsR.status === 'fulfilled' && catsR.value.ok) {
       const b = (await catsR.value.json()) as { data?: CategoryOption[] };
+      if (seq !== loadSeq.current) return;
       setCategories((b.data ?? []).filter((c) => c.isActive !== false));
     } else {
       console.warn(
@@ -441,7 +447,7 @@ export default function TicketFormsCard() {
         onUnauthorized: UNAUTHORIZED
       });
       closeEditor();
-      await load();
+      void load();
     } catch (err) {
       if (!(err instanceof ActionError)) throw err;
       // ActionError already surfaced a toast via runAction; keep the editor open.
@@ -461,7 +467,7 @@ export default function TicketFormsCard() {
       });
       setDeleting(null);
       setEditing((open) => (open?.id === form.id ? null : open));
-      await load();
+      void load();
     } catch (err) {
       if (!(err instanceof ActionError)) throw err;
       // Said by runAction; the question stays for another try.

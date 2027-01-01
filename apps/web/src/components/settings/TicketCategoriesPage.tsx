@@ -158,16 +158,22 @@ export default function TicketCategoriesPage() {
     Number(draft.defaultTimeEntryMinutes) >= 1 && Number(draft.defaultTimeEntryMinutes) <= 1440
   );
 
+  // Reads can overlap: only the latest one is shown.
+  const loadSeq = useRef(0);
   const load = useCallback(async () => {
+    const seq = ++loadSeq.current;
     setLoading(true);
     setError(false);
+    let read: Category[] | null = null;
     try {
       const res = await fetchWithAuth('/ticket-categories');
-      if (res.ok) setCategories((await res.json()).data ?? []);
-      else setError(true);
+      if (res.ok) read = (await res.json()).data ?? [];
     } catch {
-      setError(true);
+      // said in the table below
     }
+    if (seq !== loadSeq.current) return;
+    if (read) setCategories(read);
+    else setError(true);
     setLoading(false);
   }, []);
 
@@ -372,7 +378,8 @@ export default function TicketCategoriesPage() {
           </tr>
         </thead>
         <tbody className="divide-y">
-          {loading ? (
+          {/* A list that is read again stays: an edit is open in it. */}
+          {loading && categories.length === 0 ? (
             <tr><td colSpan={4} className="px-4 py-6 text-center text-sm text-muted-foreground">{t('ticketCategoriesPage.loading')}</td></tr>
           ) : error ? (
             <tr>
@@ -381,12 +388,14 @@ export default function TicketCategoriesPage() {
                 <button type="button" onClick={() => void load()} className="underline hover:text-foreground" data-testid="ticket-categories-retry">{t('ticketCategoriesPage.retry')}</button>
               </td>
             </tr>
-          ) : categories.length === 0 ? (
+          ) : null}
+          {loading || error || categories.length > 0 ? null : (
             <tr>
               <td colSpan={4} className="px-4 py-6 text-center text-sm text-muted-foreground" data-testid="ticket-categories-empty">
                 {t('ticketCategoriesPage.noCategoriesYetAddTheFirstOneAbove')}</td>
             </tr>
-          ) : ordered.map((c) => (
+          )}
+          {ordered.map((c) => (
             <Fragment key={c.id}>
               <tr key={c.id} data-testid={`ticket-category-row-${c.id}`} data-depth={c.depth}>
                 <td className="px-4 py-2 text-sm">

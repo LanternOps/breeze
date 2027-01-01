@@ -52,7 +52,7 @@ beforeEach(() => {
   });
 });
 
-const note = () => screen.queryByTestId('timesheet-edit-description-te-1');
+const note = (id = 'te-1') => screen.queryByTestId(`timesheet-edit-description-${id}`);
 const correct = async (text = 'patched the server') => {
   render(<TimesheetPage />);
   fireEvent.click(await screen.findByTestId('timesheet-edit-te-1'));
@@ -166,6 +166,32 @@ describe('a correction that is being sent', () => {
     // And the next press asks, as for any text that is not saved.
     press('timesheet-next-week')();
     expect(question()).toBeInTheDocument();
+  });
+
+  it.each([
+    ['Edit on another entry', () => press('timesheet-edit-te-2')(), () => expect(note('te-2')).toBeInTheDocument()],
+    ['another technician', () => fireEvent.change(screen.getByTestId('timesheet-tech-select'), { target: { value: 'u-1' } }), () => expect(window.location.hash).toContain('u-1')],
+  ])('%s waits for the answer too', async (_name, leave, arrived) => {
+    await send();
+    await act(async () => { leave(); });
+    expect(question()).toBeNull();
+    expect(note()).toHaveValue('patched the server');
+    await act(async () => { settle(res({ data: { id: 'te-1' } })); });
+    await waitFor(arrived);
+    expect(question()).toBeNull();
+    expect(patches()).toHaveLength(1);
+  });
+
+  it('text that was typed in another form meanwhile is asked about before the week changes', async () => {
+    await send();
+    press('timesheet-prev-week')();
+    press('timesheet-edit-cancel-te-1')();
+    press('timesheet-edit-te-2')();
+    fireEvent.change(note('te-2')!, { target: { value: 'something new' } });
+    await act(async () => { settle(res({ data: { id: 'te-1' } })); });
+    expect(question()).toBeInTheDocument();
+    expect(note('te-2')).toHaveValue('something new');
+    expect(window.location.hash).toBe('#week=2026-06-08');
   });
 
   it('the answer comes after the person went to the other view: the address there stays', async () => {
