@@ -1,6 +1,7 @@
-import { describe, expect, it, vi } from 'vitest';
-import { fireEvent, render, screen } from '@testing-library/react';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { act, fireEvent, render, screen } from '@testing-library/react';
 import '@/lib/i18n';
+import { activeContractsHash, overdueInvoicesHash } from '@/lib/orgLinks';
 import OrgBillingTab from './OrgBillingTab';
 import type { InvoicesPageProps } from '../../billing/InvoicesPage';
 import type { QuotesPageProps } from '../../billing/quotes/QuotesPage';
@@ -74,6 +75,46 @@ describe('OrgBillingTab', () => {
     for (const testId of ['org-billing-section-contracts', 'org-billing-section-invoices', 'org-billing-section-quotes', 'org-billing-section-agreements']) {
       expect((screen.getByTestId(testId) as HTMLDetailsElement).open).toBe(true);
     }
+  });
+
+  describe('opened by a link that names the rows of one list', () => {
+    const openSections = () =>
+      [...screen.getByTestId('org-billing-tab').querySelectorAll('details')]
+        .filter((d) => d.open)
+        .map((d) => d.getAttribute('data-testid')!.replace('org-billing-section-', ''));
+    const go = (hash: string) => act(() => {
+      window.location.hash = hash;
+      window.dispatchEvent(new HashChangeEvent('hashchange'));
+    });
+    beforeEach(() => {
+      grantedPermissions.current = [{ resource: '*', action: '*' }];
+      window.location.hash = '';
+    });
+    afterEach(() => { window.location.hash = ''; });
+
+    it('folds the lists above the one that the link names, and loads them all', () => {
+      window.location.hash = overdueInvoicesHash();
+      render(<OrgBillingTab orgId={ORG_ID} />);
+      expect(openSections()).toEqual(['invoices', 'quotes', 'agreements']);
+      expect(screen.getByTestId('stub-contracts-list')).toBeInTheDocument();
+    });
+
+    it('folds nothing for the first list, and follows a link pressed while the tab is open', () => {
+      window.location.hash = activeContractsHash();
+      render(<OrgBillingTab orgId={ORG_ID} />);
+      expect(openSections()).toEqual(['contracts', 'invoices', 'quotes', 'agreements']);
+      go(overdueInvoicesHash());
+      expect(openSections()).toEqual(['invoices', 'quotes', 'agreements']);
+      go('#billing');
+      expect(openSections()).toEqual(['contracts', 'invoices', 'quotes', 'agreements']);
+    });
+
+    it('keeps the contracts open for who cannot read the list that the link names', () => {
+      grantedPermissions.current = [{ resource: 'contracts', action: 'read' }, { resource: 'quotes', action: 'read' }];
+      window.location.hash = overdueInvoicesHash();
+      render(<OrgBillingTab orgId={ORG_ID} />);
+      expect(openSections()).toEqual(['contracts', 'quotes']);
+    });
   });
 
   // A user holding only ONE of the tab's ANY-of grants (orgRecordTabs.ts's

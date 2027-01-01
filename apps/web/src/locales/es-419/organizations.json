@@ -144,10 +144,7 @@
       }
     },
     "archived": {
-      "banner": "Esta organización está archivada y es de solo lectura. Restáurela para realizar cambios.",
-      "restored": "Se restauró {{orgName}}.",
-      "restoreNotKnown": "No llegó ninguna respuesta, así que no se sabe si se restauró {{orgName}}. El registro se está leyendo de nuevo.",
-      "restoreError": "No se pudo restaurar esta organización."
+      "banner": "Esta organización está archivada y es de solo lectura. Restáurela para realizar cambios."
     },
     "lifecycle": {
       "inaccessible": "Esta organización está {{status}}, por lo que sus datos en vivo no están disponibles. Aún puede verla en la lista de organizaciones.",
@@ -769,8 +766,8 @@
       "billingAddress": "Dirección de facturación",
       "overdueInvoices_one": "{{count}} factura vencida",
       "overdueInvoices_other": "{{count}} facturas vencidas",
-      "invitation_one": "{{count}} invitación sin aceptar",
-      "invitation_other": "{{count}} invitaciones sin aceptar",
+      "invitation_one": "{{count}} invitación sin aceptar · abrir contactos",
+      "invitation_other": "{{count}} invitaciones sin aceptar · abrir contactos",
       "complete": "Completo",
       "notApplicable": "No aplica",
       "unavailable": "No disponible",
@@ -783,7 +780,8 @@
       "devices": "Abrir la pestaña Dispositivos de {{orgName}}",
       "policies": "Abrir las políticas de configuración de {{orgName}}",
       "contacts": "Abrir la pestaña Contactos de {{orgName}}",
-      "settings": "Abrir la configuración de {{orgName}}",
+      "overdueInvoices": "Abrir las facturas vencidas de {{orgName}}",
+      "billingSettings": "Abrir la configuración de facturación de {{orgName}}",
       "billing": "Abrir la pestaña Facturación de {{orgName}}",
       "backup": "Abrir el respaldo de {{orgName}}"
     },
@@ -857,6 +855,7 @@
       "recreateRequiredNote": "Antes de que esté completamente utilizable de nuevo: {{items}}",
       "suspendedNote": "Estaba suspendida antes de archivarse, así que se restauró como suspendida — resuelva eso antes de que la organización reanude el acceso normal.",
       "erasureWithdrawnNote": "Se había confirmado la eliminación permanente de esta organización y aún no había comenzado. Se retiró y no se eliminó nada. Si todavía se desea, debe solicitarse de nuevo.",
+      "notKnown": "No llegó ninguna respuesta, así que no se sabe si se restauró {{name}}. Se está leyendo su estado actual.",
       "errors": {
         "restore": "No se pudo restaurar la organización",
         "mfaRequired": "Restaurar organizaciones requiere autenticación multifactor. Active la MFA en la configuración de seguridad de su perfil y vuelva a intentarlo.",

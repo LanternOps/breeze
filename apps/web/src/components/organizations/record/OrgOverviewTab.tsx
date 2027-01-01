@@ -18,11 +18,16 @@ import { amountsByCode, formatByCurrency } from '@/components/billing/shared/for
 import { UserLink } from '@/components/remote/UserLink';
 import { EntityLink } from '@/components/shared/EntityLink';
 import { encodeAlertsHash, type AlertsLink } from '@/components/alerts/alertsHash';
+import { severityOrder, type AlertSeverity } from '@/components/alerts/alertConfig';
 import AlertSubjectChip, { isDeviceAlert } from '@/components/alerts/AlertSubjectChip';
 import HashLink from '@/components/shared/HashLink';
 import { useListFocus } from '@/components/shared/list/useListFocus';
 import RecordJumpOffs, { type JumpOff } from '@/components/shared/RecordJumpOffs';
 import {
+  activeContractsHash,
+  awaitingCustomerTicketsHash,
+  devicesInStateHash,
+  openAlertsHash,
   orgBackups,
   orgConfigPolicies,
   orgCustomFields,
@@ -30,6 +35,7 @@ import {
   orgNetworkMap,
   orgPrinters,
   orgSoftwareInventory,
+  overdueInvoicesHash,
 } from '@/lib/orgLinks';
 import { usePermissions } from '@/lib/permissions';
 import { useOrgStore } from '@/stores/orgStore';
@@ -82,14 +88,21 @@ export interface OrgOverviewTabProps {
 /** Stats owned by the Service Management module; hidden unless mode is `native`. */
 const SERVICE_MANAGEMENT_STAT_KEYS: ReadonlySet<string> = new Set(['tickets', 'contracts', 'invoices']);
 
-/** Where a stat leads: a record tab (hash), or a page outside the record. */
-type StatTarget = { tab: OrgRecordTab } | { href: string };
+/**
+ * Where a stat leads: a record tab, with `hash` for some of its rows only, or a
+ * page outside the record.
+ */
+type StatTarget =
+  | { tab: OrgRecordTab; hash?: string }
+  | { href: string; onClick?: (event: MouseEvent<HTMLAnchorElement>) => void };
 
 /** One number inside a fleet stat. Zero-valued metrics are never built. */
 interface Metric {
   key: string;
   value: number;
   label: string;
+  /** Exactly the rows that `value` counts. */
+  target: StatTarget;
   /** Colour only for a non-zero severe count. */
   tone?: 'critical' | 'high';
 }
@@ -97,8 +110,8 @@ interface Metric {
 interface FleetStat {
   key: 'devices' | 'alerts' | 'tickets';
   label: string;
-  /** `null` = deliberately unlinked (no destination scoped to this org). */
-  target: StatTarget | null;
+  /** All the rows that the metrics count. */
+  target: StatTarget;
   metrics: Metric[];
   /** Muted copy shown in place of (or after) the numbers: "All online". */
   note?: string;
@@ -110,7 +123,8 @@ interface AccountStat {
   target: StatTarget;
   value: string;
   sub?: string;
-  subTone?: 'critical';
+  /** The sub-line counts rows of its own: a link beside the stat's, in the critical tone. */
+  subTarget?: StatTarget;
 }
 
 const TONE_CLASS: Record<NonNullable<Metric['tone']>, string> = {
@@ -125,6 +139,8 @@ const CRITICAL_ALERTS = { status: ['active', 'acknowledged'], severity: ['critic
 const CRITICAL_ALERTS_PATH = `/alerts?status=${CRITICAL_ALERTS.status.join(',')}&severity=${CRITICAL_ALERTS.severity.join(',')}&limit=10`;
 /** Every device state but removed, in the order the strip shows them. */
 const DEVICE_STATES = ['online', 'offline', 'maintenance', 'quarantined', 'updating', 'pending'] as const;
+/** What the strip calls "other": neither critical nor high. */
+const OTHER_SEVERITIES: AlertSeverity[] = severityOrder.filter((severity) => severity !== 'critical' && severity !== 'high');
 /** The figures of the Invoices tab: the summary has one sum over every currency, which is no amount. */
 const INVOICE_TOTALS_PATH = '/invoices/totals';
 type ActivityRow = AuditLogEntry & AuditCorrectionFields;
@@ -180,6 +196,9 @@ async function loadFeed<T>(
   }
 }
 
+/** One number of the strip, or its heading: a target of its own that stays in line with the text around it. */
+const METRIC_CLASS = '-mx-1 rounded px-1 py-1';
+
 const STAT_LINK_CLASS =
   'transition-colors hover:bg-muted/50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring';
 
@@ -193,28 +212,31 @@ function StatContainer({
   testId,
   className,
   children,
+  as: Plain = 'div',
 }: {
   target: StatTarget | null;
   testId: string;
   className: string;
   children: ReactNode;
+  /** The plain element. */
+  as?: 'div' | 'span';
 }) {
   if (!target) {
     return (
-      <div data-testid={testId} className={className}>
+      <Plain data-testid={testId} className={className}>
         {children}
-      </div>
+      </Plain>
     );
   }
   if ('tab' in target) {
     return (
-      <HashLink hash={target.tab} data-testid={testId} className={`${className} ${STAT_LINK_CLASS}`}>
+      <HashLink hash={target.hash ?? target.tab} data-testid={testId} className={`${className} ${STAT_LINK_CLASS}`}>
         {children}
       </HashLink>
     );
   }
   return (
-    <a href={target.href} data-testid={testId} className={`${className} ${STAT_LINK_CLASS}`}>
+    <a href={target.href} onClick={target.onClick} data-testid={testId} className={`${className} ${STAT_LINK_CLASS}`}>
       {children}
     </a>
   );
@@ -239,7 +261,8 @@ const isStaffAction = (row: AuditLogEntry): boolean =>
  * offline, open alerts by severity, open tickets. Tier 2, the account row, is
  * the money-and-people context (contracts, outstanding invoices, contacts,
  * portal users) beside the key dates card. A stat links to where its detail
- * lives when this user can open it; Alerts stays unlinked (see its target).
+ * lives when this user can open it, and each number of the strip to exactly the
+ * rows it counts.
  *
  * A stat whose summary section is ABSENT is not rendered at all — the API omits
  * sections the caller cannot read, and a "0" there would be a confident lie
@@ -402,6 +425,12 @@ export default function OrgOverviewTab({
   );
 
   const alertsHref = `/alerts?orgId=${encodeURIComponent(orgId)}`;
+  // The record has no alerts tab. As with the critical alerts, `/alerts?orgId=`
+  // switches by itself in a new tab (#9108), and the click switches first.
+  const alertsTarget = (severity?: AlertSeverity[]): StatTarget => {
+    const hash = openAlertsHash(severity);
+    return { href: `${alertsHref}${hash}`, onClick: (event) => switchToOrgFirst(event, `/alerts${hash}`) };
+  };
   const countedCritical = summary?.alerts?.critical ?? 0;
   const criticalTotal = alerts && alerts !== 'failed' ? (alerts.total ?? countedCritical) : 0;
   const fleet: FleetStat[] = [];
@@ -412,15 +441,22 @@ export default function OrgOverviewTab({
     if (total === 0) {
       note = t('orgRecord.overview.fleet.noDevices');
     } else if (online === total) {
-      metrics.push({ key: 'total', value: total, label: t('orgRecord.overview.fleet.total') });
+      metrics.push({ key: 'total', value: total, label: t('orgRecord.overview.fleet.total'), target: { tab: 'devices' } });
       note = t('orgRecord.overview.fleet.allOnline');
     } else {
       for (const state of DEVICE_STATES) {
         const value = summary.devices[state] ?? 0;
         // The words of the Devices tab.
-        if (value > 0) metrics.push({ key: state, value, label: t(/* i18n-dynamic */ `devices:deviceList.statuses.full.${state}`) });
+        if (value > 0) {
+          metrics.push({
+            key: state,
+            value,
+            label: t(/* i18n-dynamic */ `devices:deviceList.statuses.full.${state}`),
+            target: { tab: 'devices', hash: devicesInStateHash(state) },
+          });
+        }
       }
-      metrics.push({ key: 'total', value: total, label: t('orgRecord.overview.fleet.total') });
+      metrics.push({ key: 'total', value: total, label: t('orgRecord.overview.fleet.total'), target: { tab: 'devices' } });
     }
     fleet.push({ key: 'devices', label: t('orgRecord.overview.tiles.devices'), target: { tab: 'devices' }, metrics, note });
   }
@@ -428,15 +464,15 @@ export default function OrgOverviewTab({
     const { open, critical, high } = summary.alerts;
     const other = Math.max(0, open - critical - high);
     const metrics: Metric[] = [];
-    if (critical > 0) metrics.push({ key: 'critical', value: critical, label: t('orgRecord.overview.fleet.critical'), tone: 'critical' });
-    if (high > 0) metrics.push({ key: 'high', value: high, label: t('orgRecord.overview.fleet.high'), tone: 'high' });
-    if (other > 0) metrics.push({ key: 'other', value: other, label: t('orgRecord.overview.fleet.otherAlerts') });
+    if (critical > 0) {
+      metrics.push({ key: 'critical', value: critical, label: t('orgRecord.overview.fleet.critical'), target: alertsTarget(['critical']), tone: 'critical' });
+    }
+    if (high > 0) metrics.push({ key: 'high', value: high, label: t('orgRecord.overview.fleet.high'), target: alertsTarget(['high']), tone: 'high' });
+    if (other > 0) metrics.push({ key: 'other', value: other, label: t('orgRecord.overview.fleet.otherAlerts'), target: alertsTarget(OTHER_SEVERITIES) });
     fleet.push({
       key: 'alerts',
       label: t('orgRecord.overview.tiles.alerts'),
-      // The record has no alerts tab; `/alerts` honours `?orgId=` by switching
-      // the working org to this one (#9108), so the link opens these alerts.
-      target: { href: alertsHref },
+      target: alertsTarget(),
       metrics,
       note: metrics.length === 0 ? t('orgRecord.overview.fleet.noAlerts') : undefined,
     });
@@ -444,9 +480,14 @@ export default function OrgOverviewTab({
   if (summary?.tickets) {
     const { open, awaitingCustomer } = summary.tickets;
     const metrics: Metric[] = [];
-    if (open > 0) metrics.push({ key: 'open', value: open, label: t('orgRecord.tickets.tabs.open') });
+    if (open > 0) metrics.push({ key: 'open', value: open, label: t('orgRecord.tickets.tabs.open'), target: { tab: 'tickets' } });
     if (awaitingCustomer > 0) {
-      metrics.push({ key: 'awaiting', value: awaitingCustomer, label: t('orgRecord.overview.fleet.awaitingCustomer') });
+      metrics.push({
+        key: 'awaiting',
+        value: awaitingCustomer,
+        label: t('orgRecord.overview.fleet.awaitingCustomer'),
+        target: { tab: 'tickets', hash: awaitingCustomerTicketsHash() },
+      });
     }
     fleet.push({
       key: 'tickets',
@@ -462,7 +503,7 @@ export default function OrgOverviewTab({
     account.push({
       key: 'contracts',
       label: t('orgRecord.overview.tiles.contracts'),
-      target: { tab: 'billing' },
+      target: { tab: 'billing', hash: activeContractsHash() },
       value: formatNumber(summary.contracts.active),
       sub: summary.contracts.nextRenewalAt
         ? t('orgRecord.overview.tiles.contractsSub', { date: formatDateOnly(utcDateOnly(summary.contracts.nextRenewalAt)) })
@@ -474,6 +515,7 @@ export default function OrgOverviewTab({
     account.push({
       key: 'invoices',
       label: t('orgRecord.overview.account.invoices'),
+      // The amount is of invoices in several statuses, and the list's filter takes one: all of them.
       target: { tab: 'billing' },
       // One amount for each currency; never the summary's sum over all of them.
       value: outstanding === null
@@ -486,7 +528,7 @@ export default function OrgOverviewTab({
         : summary.invoices.nextDueAt
           ? t('orgRecord.overview.tiles.invoicesSub', { date: formatDateOnly(utcDateOnly(summary.invoices.nextDueAt)) })
           : t('orgRecord.overview.tiles.invoicesNothingDue'),
-      subTone: overdue ? 'critical' : undefined,
+      subTarget: overdue ? { tab: 'billing', hash: overdueInvoicesHash() } : undefined,
     });
   }
   if (summary?.contacts) {
@@ -542,31 +584,41 @@ export default function OrgOverviewTab({
           </h2>
           <div className="flex flex-col divide-y overflow-hidden rounded-lg border bg-card md:flex-row md:divide-x md:divide-y-0">
             {visibleFleet.map((stat) => (
-              <StatContainer
+              <div
                 key={stat.key}
-                target={resolveTarget(stat.target)}
-                testId={`org-overview-stat-${stat.key}`}
-                className="block flex-1 px-4 py-3"
+                role="group"
+                aria-labelledby={`${fleetHeadingId}-${stat.key}`}
+                data-testid={`org-overview-stat-${stat.key}`}
+                className="min-w-0 flex-1 px-4 py-2"
               >
-                <span className="block text-xs font-medium text-muted-foreground">{stat.label}</span>
-                <span className="mt-1 flex flex-wrap items-end gap-x-5 gap-y-1">
+                <StatContainer
+                  as="span"
+                  target={resolveTarget(stat.target)}
+                  testId={`org-overview-stat-${stat.key}-link`}
+                  className={`${METRIC_CLASS} inline-block text-xs font-medium text-muted-foreground`}
+                >
+                  <span id={`${fleetHeadingId}-${stat.key}`}>{stat.label}</span>
+                </StatContainer>
+                <div className="flex flex-wrap items-end gap-x-5">
                   {stat.metrics.map((metric) => (
-                    <span
+                    <StatContainer
                       key={metric.key}
-                      data-testid={`org-overview-stat-${stat.key}-${metric.key}`}
-                      className="flex flex-col"
+                      as="span"
+                      target={resolveTarget(metric.target)}
+                      testId={`org-overview-stat-${stat.key}-${metric.key}`}
+                      className={`${METRIC_CLASS} flex flex-col`}
                     >
                       <span
                         className={`text-lg font-semibold leading-tight tabular-nums ${metric.tone ? TONE_CLASS[metric.tone] : ''}`}
                       >
                         {formatNumber(metric.value)}
-                      </span>
+                      </span>{' '}
                       <span className="text-xs text-muted-foreground">{metric.label}</span>
-                    </span>
+                    </StatContainer>
                   ))}
-                  {stat.note && <span className="pb-px text-sm text-muted-foreground">{stat.note}</span>}
-                </span>
-              </StatContainer>
+                  {stat.note && <span className="pb-1 text-sm text-muted-foreground">{stat.note}</span>}
+                </div>
+              </div>
             ))}
           </div>
         </section>
@@ -593,15 +645,21 @@ export default function OrgOverviewTab({
                   >
                     <span className="block text-xs text-muted-foreground">{stat.label}</span>
                     <span className="block text-sm font-semibold tabular-nums">{stat.value}</span>
-                    {stat.sub && (
-                      <span
-                        className={`block text-xs ${stat.subTone ? TONE_CLASS[stat.subTone] : 'text-muted-foreground'}`}
-                      >
-                        {stat.sub}
-                      </span>
+                    {stat.sub && !stat.subTarget && (
+                      <span className="block text-xs text-muted-foreground">{stat.sub}</span>
                     )}
                   </StatContainer>
                   {/* Beside the link, not in it. */}
+                  {stat.sub && stat.subTarget && (
+                    <StatContainer
+                      as="span"
+                      target={resolveTarget(stat.subTarget)}
+                      testId={`org-overview-stat-${stat.key}-overdue`}
+                      className={`mx-2 mb-1 self-start rounded px-1 py-1 text-xs ${TONE_CLASS.critical}`}
+                    >
+                      {stat.sub}
+                    </StatContainer>
+                  )}
                   {stat.key === 'invoices' && outstanding === 'failed' && (
                     <button
                       type="button"
