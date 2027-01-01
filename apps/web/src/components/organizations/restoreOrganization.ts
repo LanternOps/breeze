@@ -22,10 +22,10 @@ interface RestoreAnswer {
   erasureWithdrawn: boolean;
 }
 
-/** Throws for an answer that names no status: whether the organization was restored is then not known. */
-function restoreAnswer(body: unknown): RestoreAnswer {
+/** Null for an answer that names no status: whether the organization was restored is then not known. */
+function restoreAnswer(body: unknown): RestoreAnswer | null {
   const answer = (body ?? {}) as Partial<RestoreAnswer>;
-  if (typeof answer.status !== 'string') throw new Error('The answer names no status');
+  if (typeof answer.status !== 'string') return null;
   return {
     status: answer.status,
     recreateRequired: Array.isArray(answer.recreateRequired) ? answer.recreateRequired : [],
@@ -35,6 +35,11 @@ function restoreAnswer(body: unknown): RestoreAnswer {
 
 /** `unknown`: no answer says whether it was restored, so the page reads again what it shows. */
 export type RestoreResult = { outcome: 'restored'; status: Organization['status'] } | { outcome: 'unknown' | 'refused' };
+
+function notKnown(name: string, t: TFunction<'organizations'>): RestoreResult {
+  showToast({ type: 'warning', message: t('orgBoard.restore.notKnown', { name }) });
+  return { outcome: 'unknown' };
+}
 
 /**
  * Restores an archived organization and says what came of it: the one text of
@@ -49,7 +54,7 @@ export async function restoreOrganization(
   const { name } = org;
   let unknown = false;
   try {
-    const { status, recreateRequired, erasureWithdrawn } = await runAction({
+    const answer = await runAction({
       request: () => send(`/orgs/organizations/${org.id}/restore`, { method: 'POST' }),
       errorFallback: t('orgBoard.restore.errors.restore'),
       parseSuccess: restoreAnswer,
@@ -59,10 +64,10 @@ export async function restoreOrganization(
         return erasureRefusalText(code, name, t);
       },
       onUnauthorized: handleSessionExpired,
-      // A success that reaches this is one that `restoreAnswer` could not read.
-      suppressErrorToast: (httpStatus, code, body) =>
-        (unknown = isUnknownOutcome(httpStatus, code, body) || (httpStatus >= 200 && httpStatus < 300)),
+      suppressErrorToast: (httpStatus, code, body) => (unknown = isUnknownOutcome(httpStatus, code, body)),
     });
+    if (!answer) return notKnown(name, t);
+    const { status, recreateRequired, erasureWithdrawn } = answer;
     const labelKey = statusLabelKeys[status];
     const parts = [
       t('orgBoard.restore.success', { name, status: labelKey ? t(/* i18n-dynamic */ `settings:${labelKey}`) : status }),
@@ -73,10 +78,7 @@ export async function restoreOrganization(
     showToast({ message: parts.join(' '), type: erasureWithdrawn ? 'warning' : 'success' });
     return { outcome: 'restored', status };
   } catch (err) {
-    if (unknown) {
-      showToast({ type: 'warning', message: t('orgBoard.restore.notKnown', { name }) });
-      return { outcome: 'unknown' };
-    }
+    if (unknown) return notKnown(name, t);
     handleActionError(err, t('orgBoard.restore.errors.restore'));
     return { outcome: 'refused' };
   }

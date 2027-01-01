@@ -445,12 +445,13 @@ export default function OrganizationsBoardPage() {
         setOrganizations((prev) => [...prev.filter((o) => o.id !== org.id), restoredOrg]);
       } else {
         archived.retry();
-        void refetchSilently();
       }
       useOrgStore
         .getState()
         .fetchOrganizations()
         .catch((storeErr: unknown) => console.warn('[OrganizationsBoardPage] org store refresh failed after restore', storeErr));
+      // Awaited: another restore meanwhile would be lost to this older answer.
+      if (result.outcome === 'unknown') await refetchSilently();
     } finally {
       setRestoringOrgId(null);
     }

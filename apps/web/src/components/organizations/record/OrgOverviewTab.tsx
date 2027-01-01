@@ -599,7 +599,7 @@ export default function OrgOverviewTab({
                 >
                   <span id={`${fleetHeadingId}-${stat.key}`}>{stat.label}</span>
                 </StatContainer>
-                <div className="flex flex-wrap items-end gap-x-3">
+                <div className="flex flex-wrap items-end gap-x-5">
                   {stat.metrics.map((metric) => (
                     <StatContainer
                       key={metric.key}
