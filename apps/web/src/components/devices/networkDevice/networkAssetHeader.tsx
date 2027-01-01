@@ -51,11 +51,11 @@ export function networkAssetHeader({
     status: { label: reach.label, role: ROLE[reach.tone], title: reach.title || undefined, testId: 'network-device-status' },
     scope: { orgId: extras.orgId ?? null, siteId: extras.siteId ?? undefined, siteName: extras.siteName ?? undefined },
     identity: [
-      { label: t('networkDeviceDetailPage.fields.ipAddress'), value: asset.ip, mono: true },
-      ...(known(asset.mac) ? [{ label: t('networkDeviceDetailPage.fields.macAddress'), value: asset.mac, mono: true }] : []),
-      ...(known(asset.manufacturer) ? [{ label: t('networkDeviceDetailPage.fields.manufacturer'), value: asset.manufacturer }] : []),
+      { label: t('devices:networkDeviceDetailPage.fields.ipAddress'), value: asset.ip, mono: true },
+      ...(known(asset.mac) ? [{ label: t('devices:networkDeviceDetailPage.fields.macAddress'), value: asset.mac, mono: true }] : []),
+      ...(known(asset.manufacturer) ? [{ label: t('devices:networkDeviceDetailPage.fields.manufacturer'), value: asset.manufacturer }] : []),
       ...(known(extras.nicVendor) && extras.nicVendor !== asset.manufacturer
-        ? [{ label: t('networkDeviceDetailPage.fields.nicVendor'), value: extras.nicVendor }]
+        ? [{ label: t('devices:networkDeviceDetailPage.fields.nicVendor'), value: extras.nicVendor }]
         : []),
     ],
     facts: [
@@ -70,7 +70,7 @@ export function networkAssetHeader({
       ),
       lastError && (
         <p data-testid="network-device-last-error" className="min-w-0 basis-full break-words text-sm text-destructive">
-          {t('networkDeviceDetailPage.header.lastError', { error: lastError })}
+          {t('devices:networkDeviceDetailPage.header.lastError', { error: lastError })}
         </p>
       ),
     ].filter(Boolean),
@@ -84,8 +84,8 @@ export function networkAssetHeader({
         {webPages.state !== 'found' && (
           <p className="text-sm text-muted-foreground" data-testid="network-detail-no-web-page">
             {webPages.state === 'none'
-              ? t('networkDeviceDetailPage.webPages.none')
-              : t('networkDeviceDetailPage.webPages.unchecked')}
+              ? t('devices:networkDeviceDetailPage.webPages.none')
+              : t('devices:networkDeviceDetailPage.webPages.unchecked')}
           </p>
         )}
         <ProxyConnectPopover variant="other" {...proxy} />
@@ -97,7 +97,7 @@ export function networkAssetHeader({
           className="inline-flex items-center gap-1.5 rounded-md border px-3 py-2 text-sm font-medium hover:bg-muted focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring"
         >
           <Settings aria-hidden="true" className="h-4 w-4" />
-          {t('networkDeviceDetailPage.header.settings')}
+          {t('devices:networkDeviceDetailPage.header.settings')}
         </button>
       </>
     ),
