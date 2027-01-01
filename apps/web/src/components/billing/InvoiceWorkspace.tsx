@@ -93,15 +93,15 @@ function InvoiceRecord({ id }: Props) {
   }, []);
 
   // Set when the invoice on screen could not be read again.
-  const { stale, reads } = useStaleRead();
+  const { stale, readingSaved, reads } = useStaleRead();
   const [retrying, setRetrying] = useState(false);
   // A `quiet` reload (after an inline edit) refetches without leaving the page,
   // so the editor stays mounted — a loading state would remount the form and
   // discard the user's in-progress local state and cursor position. Only the
   // initial load and its Retry replace the view.
-  const fetchDetail = useCallback(async (quiet = false, done = false) => {
+  const fetchDetail = useCallback(async (quiet = false, done = false, afterSave = false) => {
     if (!id) { setStatus({ kind: 'error', message: stableT('invoiceWorkspace.errors.missingId'), retryable: false }); return; }
-    const seq = reads.begin(done);
+    const seq = reads.begin(done, afterSave);
     // A failed quiet reload leaves the page intact and says that it may be old.
     const failed = (failure: RecordStatus | null) => {
       if (quiet) reads.fail(seq);
@@ -125,6 +125,10 @@ function InvoiceRecord({ id }: Props) {
 
   const load = useCallback(() => fetchDetail(false), [fetchDetail]);
   const reload = useCallback<InvoiceReload>((outcome) => fetchDetail(true, outcome === 'done'), [fetchDetail]);
+  // After an edit: Issue waits until its result is on the page, not only until it is saved.
+  const reloadSaved = useCallback<InvoiceReload>((outcome) => fetchDetail(true, outcome === 'done', true), [fetchDetail]);
+  // The Detail tab also reads without a change (the accounting sync): only 'done' is one.
+  const reloadFromDetail = useCallback<InvoiceReload>((outcome) => (outcome === 'done' ? reloadSaved(outcome) : reload()), [reload, reloadSaved]);
   const retryReload = useCallback(async () => {
     setRetrying(true);
     try { await fetchDetail(true); } finally { setRetrying(false); }
@@ -229,7 +233,7 @@ function InvoiceRecord({ id }: Props) {
                   detail={d}
                   onChanged={reload}
                   variant="header"
-                  savePending={editorSavePending}
+                  savePending={editorSavePending || readingSaved}
                   unsavedFieldLabel={editorUnsavedField}
                   saveFailureNonce={saveFailureNonce}
                   onIssueWhilePending={flushEditorPendingDeletes}
@@ -256,7 +260,7 @@ function InvoiceRecord({ id }: Props) {
               {value === 'editor' && (
                 <InvoiceEditor
                   detail={d}
-                  onChanged={() => void reload()}
+                  onChanged={() => void reloadSaved()}
                   onPendingEditsChange={setEditorSavePending}
                   onUnsavedEditsChange={setEditorUnsavedField}
                   onSaveFailure={reportSaveFailure}
@@ -265,10 +269,10 @@ function InvoiceRecord({ id }: Props) {
                 />
               )}
               {value === 'preview' && <InvoiceDocumentPreview detail={d} />}
-              {/* `reload` is passed through unwrapped (not `() => void reload()`) so
+              {/* Passed through so that its promise is the read's:
                   the accounting-sync watch can await the refetch it triggers and never
                   overlap two polls — see AccountingSyncCard. */}
-              {value === 'detail' && <InvoiceDetail detail={d} onChanged={reload} actionsInHeader stale={stale !== null} />}
+              {value === 'detail' && <InvoiceDetail detail={d} onChanged={reloadFromDetail} actionsInHeader stale={stale !== null} />}
             </>
           ),
         }))}

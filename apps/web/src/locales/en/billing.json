@@ -1565,6 +1565,8 @@
       "currencyUnknown": "Your Stripe account's settlement currency hasn't been cached, so it couldn't be checked against this {{documentCurrency}} quote. Refresh your Stripe account details under Settings → Integrations to enable the mismatch check.",
       "acceptOnBehalf": {
         "button": "Accept on behalf",
+        "savingHint": "Saving changes… Accept on behalf unlocks when everything is saved.",
+        "unsavedHint": "“{{field}}” has an unsaved change — Accept on behalf unlocks once it saves.",
         "emptyDraftTitle": "Add at least one item before accepting.",
         "emptySentTitle": "This quote has no items. Use Revise quote to issue a version with items.",
         "errorQuoteEmpty": "This quote has no items. Close this dialog and add an item, or use Revise quote if it was already sent.",

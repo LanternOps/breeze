@@ -1565,6 +1565,8 @@
       "currencyUnknown": "La devise de règlement de votre compte Stripe n'est pas encore en cache ; elle n'a donc pas pu être comparée à ce devis en {{documentCurrency}}. Actualisez les détails de votre compte Stripe dans Paramètres → Intégrations pour activer la vérification.",
       "acceptOnBehalf": {
         "button": "Accepter au nom du client",
+        "savingHint": "Enregistrement des modifications… « Accepter au nom du client » sera disponible une fois tout enregistré.",
+        "unsavedHint": "« {{field}} » contient une modification non enregistrée — « Accepter au nom du client » sera disponible une fois celle-ci enregistrée.",
         "emptyDraftTitle": "Ajoutez au moins un article avant l'acceptation.",
         "emptySentTitle": "Ce devis ne contient aucun article. Utilisez Réviser le devis pour émettre une version avec des articles.",
         "errorQuoteEmpty": "Ce devis ne contient aucun article. Fermez cette boîte de dialogue et ajoutez un article, ou utilisez Réviser le devis s'il a déjà été envoyé.",

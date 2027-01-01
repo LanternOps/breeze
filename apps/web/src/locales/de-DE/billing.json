@@ -1565,6 +1565,8 @@
       "currencyUnknown": "Die Abrechnungswährung Ihres Stripe-Kontos ist noch nicht zwischengespeichert, daher konnte sie nicht mit diesem Angebot in {{documentCurrency}} abgeglichen werden. Aktualisieren Sie die Stripe-Kontodaten unter Einstellungen → Integrationen, um die Prüfung zu aktivieren.",
       "acceptOnBehalf": {
         "button": "Im Namen des Kunden annehmen",
+        "savingHint": "Änderungen werden gespeichert… „Im Namen des Kunden annehmen“ wird freigegeben, sobald alles gespeichert ist.",
+        "unsavedHint": "„{{field}}“ enthält eine nicht gespeicherte Änderung — „Im Namen des Kunden annehmen“ wird freigegeben, sobald sie gespeichert ist.",
         "emptyDraftTitle": "Fügen Sie vor dem Annehmen mindestens einen Artikel hinzu.",
         "emptySentTitle": "Dieses Angebot enthält keine Artikel. Nutzen Sie „Angebot überarbeiten“, um eine Version mit Artikeln auszustellen.",
         "errorQuoteEmpty": "Dieses Angebot enthält keine Artikel. Schließen Sie diesen Dialog und fügen Sie einen Artikel hinzu, oder nutzen Sie „Angebot überarbeiten“, falls es bereits gesendet wurde.",

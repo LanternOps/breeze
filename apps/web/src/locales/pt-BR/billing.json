@@ -1565,6 +1565,8 @@
       "currencyUnknown": "A moeda de liquidação da sua conta Stripe ainda não foi armazenada em cache, então não foi possível compará-la com este orçamento em {{documentCurrency}}. Atualize os dados da conta Stripe em Configurações → Integrações para habilitar a verificação.",
       "acceptOnBehalf": {
         "button": "Aceitar em nome do cliente",
+        "savingHint": "Salvando alterações… “Aceitar em nome do cliente” será liberado quando tudo estiver salvo.",
+        "unsavedHint": "“{{field}}” tem uma alteração não salva — “Aceitar em nome do cliente” será liberado quando ela for salva.",
         "emptyDraftTitle": "Adicione pelo menos um item antes de aceitar.",
         "emptySentTitle": "Este orçamento não tem itens. Use Revisar orçamento para emitir uma versão com itens.",
         "errorQuoteEmpty": "Este orçamento não tem itens. Feche esta caixa de diálogo e adicione um item, ou use Revisar orçamento se ele já foi enviado.",

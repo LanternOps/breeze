@@ -492,6 +492,16 @@ export default function QuoteActions({ detail, onChanged, variant, savePending =
     showToast({ type: 'warning', message: stableT('quotes.actions.staleHint') });
   }, [stableT]);
 
+  // Asked once more when the acceptance is confirmed: the page may have changed
+  // behind the window, and the invoice is issued on the spot.
+  const acceptRefused = useCallback((): boolean => {
+    if (!heldReason) return false;
+    showToast({ type: 'warning', message: heldReason === 'stale' ? t('quotes.actions.staleHint')
+      : heldReason === 'saving' ? t('quotes.actions.acceptOnBehalf.savingHint')
+      : t('quotes.actions.acceptOnBehalf.unsavedHint', { field: unsavedFieldLabel }) });
+    return true;
+  }, [heldReason, unsavedFieldLabel, t]);
+
   // Resolve the queued Send in strict priority: failed → cancel; still working
   // → wait; otherwise open. Cancelling on a CHANGED failure nonce (captured at
   // click time) is what makes quiescence safe to trust — a failed blur-save
@@ -1091,10 +1101,14 @@ export default function QuoteActions({ detail, onChanged, variant, savePending =
             // An item-less quote has nothing to accept (#9963): the server
             // refuses it (422 QUOTE_EMPTY) rather than issue a $0 invoice, so
             // say why here instead of opening a dialog that can only fail.
-            // Held on an old page too: it issues an invoice for the customer shown.
-            disabled={isEmpty || stale}
-            aria-describedby={!isEmpty && stale ? `quote-send-held-hint-${variant}` : undefined}
-            title={!isEmpty ? (stale ? t('quotes.actions.staleHint') : undefined)
+            // Held on an old page and behind a save too: it issues an invoice for
+            // the customer and the lines of the server, not for the ones shown.
+            disabled={isEmpty || heldReason !== null}
+            aria-describedby={!isEmpty && heldReason ? `quote-send-held-hint-${variant}` : undefined}
+            title={!isEmpty ? (heldReason === 'stale' ? t('quotes.actions.staleHint')
+              : heldReason === 'saving' ? t('quotes.actions.acceptOnBehalf.savingHint')
+              : heldReason === 'unsaved' ? t('quotes.actions.acceptOnBehalf.unsavedHint', { field: unsavedFieldLabel })
+              : undefined)
               : isDraft ? t('quotes.actions.acceptOnBehalf.emptyDraftTitle')
               : t('quotes.actions.acceptOnBehalf.emptySentTitle')}
             data-testid="quote-accept-on-behalf"
@@ -1290,7 +1304,7 @@ export default function QuoteActions({ detail, onChanged, variant, savePending =
             {t('quotes.actions.emptyHint')}
           </p>
         )}
-        {(stale ? canResend || (!isEmpty && (canSend || canAcceptOnBehalf)) : canSend && !isEmpty && heldReason) && (
+        {(stale ? canResend || (!isEmpty && (canSend || canAcceptOnBehalf)) : (canSend || canAcceptOnBehalf) && !isEmpty && heldReason) && (
           // Same placement rules as the empty-quote hint above: the user must be
           // able to SEE why the money-button is held, not just hover for it.
           // Two reasons, two messages — "Saving changes…" over a field that
@@ -1301,8 +1315,9 @@ export default function QuoteActions({ detail, onChanged, variant, savePending =
             className={header ? 'basis-full text-xs text-muted-foreground' : 'text-center text-xs text-muted-foreground'}
           >
             {heldReason === 'stale' ? t('quotes.actions.staleHint')
-              : heldReason === 'saving' ? t('quotes.actions.savingHint')
-              : t('quotes.actions.unsavedHint', { field: unsavedFieldLabel })}
+              : heldReason === 'saving' ? (canSend ? t('quotes.actions.savingHint') : t('quotes.actions.acceptOnBehalf.savingHint'))
+              : canSend ? t('quotes.actions.unsavedHint', { field: unsavedFieldLabel })
+              : t('quotes.actions.acceptOnBehalf.unsavedHint', { field: unsavedFieldLabel })}
           </p>
         )}
       </div>
@@ -1613,6 +1628,7 @@ export default function QuoteActions({ detail, onChanged, variant, savePending =
           recipients={recipients}
           autoEmailInvoiceOnAccept={detail.autoEmailInvoiceOnAccept}
           emailConfigured={detail.emailConfigured}
+          refused={acceptRefused}
           onAccepted={() => { setAcceptOpen(false); refresh('done'); }}
         />
       )}

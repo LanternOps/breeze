@@ -87,7 +87,7 @@ function QuoteRecord({ id }: Props) {
   // re-render the editor from pre-mutation data, hiding a block that was just
   // created (#3519). Only a response at least as new as the last applied one
   // may call setDetail (see useStaleRead).
-  const { stale, reads } = useStaleRead();
+  const { stale, readingSaved, reads } = useStaleRead();
   const [retrying, setRetrying] = useState(false);
 
   // A `quiet` reload (after an inline edit) refetches without leaving the page,
@@ -103,9 +103,9 @@ function QuoteRecord({ id }: Props) {
   // fails, and MUST say so instead of leaving the user staring at a stale
   // canvas. The page itself says that it may be old (`stale`); what was promised
   // about one particular mutation stays the caller's to report.
-  const fetchDetail = useCallback(async (quiet = false, done = false): Promise<boolean> => {
+  const fetchDetail = useCallback(async (quiet = false, done = false, afterSave = false): Promise<boolean> => {
     if (!id) { setStatus({ kind: 'error', message: stableT('quotes.workspace.errors.missingId'), retryable: false }); return false; }
-    const seq = reads.begin(done);
+    const seq = reads.begin(done, afterSave);
     // A failed quiet reload leaves the editor intact and mounted; the caller
     // decides whether to say more than that the page may be old.
     const failed = (failure: RecordStatus | null): false => {
@@ -137,7 +137,9 @@ function QuoteRecord({ id }: Props) {
 
   const load = useCallback(() => fetchDetail(false), [fetchDetail]);
   const reload = useCallback((outcome?: 'done') => fetchDetail(true, outcome === 'done'), [fetchDetail]);
-  const reloadAfterChange = useCallback(() => { void reload('done'); }, [reload]);
+  // After an edit: Send waits until its result is on the page, not only until it is saved.
+  const reloadSaved = useCallback(() => fetchDetail(true, false, true), [fetchDetail]);
+  const reloadAfterChange = useCallback(() => { void fetchDetail(true, true, true); }, [fetchDetail]);
   const retryReload = useCallback(async () => {
     setRetrying(true);
     try { await fetchDetail(true); } finally { setRetrying(false); }
@@ -229,7 +231,7 @@ function QuoteRecord({ id }: Props) {
                   <MarginToggle show={showInternal} onToggle={toggleShowInternal} testId="quote-editor-toggle-internal" size="md" />
                 )}
                 <WispTalkButton kind="quote" id={quote.id} orgId={quote.orgId} label={quote.quoteNumber ?? (quote.title?.trim() || t('quotes.workspace.draftTitle'))} />
-                <QuoteActions detail={d} onChanged={reload} variant="header" savePending={editorSavePending || titleSavePending || customerSavePending} unsavedFieldLabel={editorUnsavedField ?? titleUnsavedField} saveFailureNonce={saveFailureNonce} onSendWhilePending={flushEditorPendingDeletes} stale={stale !== null} />
+                <QuoteActions detail={d} onChanged={reload} variant="header" savePending={editorSavePending || titleSavePending || customerSavePending || readingSaved} unsavedFieldLabel={editorUnsavedField ?? titleUnsavedField} saveFailureNonce={saveFailureNonce} onSendWhilePending={flushEditorPendingDeletes} stale={stale !== null} />
               </>
             ),
           };
@@ -248,10 +250,10 @@ function QuoteRecord({ id }: Props) {
           render: (d) => (
             <>
               {value === activeTab && notices}
-              {/* `reload` is passed unwrapped so the editor can await it and learn
+              {/* `reloadSaved` is passed unwrapped so the editor can await it and learn
                   whether the canvas actually caught up — see QuoteEditorProps.onChanged. */}
               {value === 'editor' && (
-                <QuoteEditor detail={d} onChanged={reload} onPendingEditsChange={setEditorSavePending} onSaveFailure={reportSaveFailure} onUnsavedEditsChange={setEditorUnsavedField} onRegisterPendingDeleteFlush={registerPendingDeleteFlush} showInternal={showInternal} onToggleInternal={toggleShowInternal} />
+                <QuoteEditor detail={d} onChanged={reloadSaved} onPendingEditsChange={setEditorSavePending} onSaveFailure={reportSaveFailure} onUnsavedEditsChange={setEditorUnsavedField} onRegisterPendingDeleteFlush={registerPendingDeleteFlush} showInternal={showInternal} onToggleInternal={toggleShowInternal} />
               )}
               {value === 'preview' && <QuoteDocumentPreview detail={d} />}
               {value === 'detail' && <QuoteDetail detail={d} onChanged={reloadAfterChange} actionsInHeader />}
