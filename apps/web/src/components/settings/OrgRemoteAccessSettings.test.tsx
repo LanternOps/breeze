@@ -261,7 +261,7 @@ describe('OrgRemoteAccessSettings: shows what the server sends', () => {
     mockRoutes([]);
     render(<OrgRemoteAccessSettings orgId="org-1" sites={[SITE]} />);
     fireEvent.click(await screen.findByText('HQ'));
-    expect(await screen.findByTestId('remote-access-site-policies-site-1')).toHaveAttribute('href', '/settings/sites/site-1#policies');
+    expect(await screen.findByTestId('remote-access-site-policies-site-1')).toHaveAttribute('href', '/sites/site-1#policies');
     expect(screen.queryByText(/No remote access policy/)).toBeNull();
   });
 

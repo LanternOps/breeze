@@ -16,9 +16,7 @@ export function CisListSearch({ list, scope, testId }: {
   testId: string;
 }): JSX.Element {
   return (
-    <div className="flex h-10 items-center rounded-md border bg-background px-3 focus-within:ring-2 focus-within:ring-ring">
-      <SearchBox value={list.view.search} onChange={list.view.setSearch} scope={scope} testId={`${testId}-search`} />
-    </div>
+    <SearchBox framed value={list.view.search} onChange={list.view.setSearch} scope={scope} testId={`${testId}-search`} />
   );
 }
 

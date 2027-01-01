@@ -26,6 +26,9 @@
  *   group's review list (`useDeviceListReview.tsx`, #14079): an Admission
  *   column, the state filter with its counts, and the review decisions. The
  *   list handles those itself; they never reach the page's handlers.
+ * - The device facts (`facts/`, #15690) are columns, filters and sorts of every
+ *   list of whole devices, as far as the server offers them. A list names a
+ *   fact's projection only while it uses the fact.
  * - Links and settings from the current Devices page carry over: the old hash
  *   keys are adopted before the first request and the new keys are written to
  *   the old ones too (C8); the old local column and page-size settings seed this
@@ -37,9 +40,11 @@ import { DEVICE_BULK_ACTIONS, deviceListSortKeyAllowed, isDevicePageBulkActionId
 import type { PermissionAction, PermissionResource } from '@breeze/shared';
 import type {
   DeviceBulkActionId,
+  DeviceFactFamily,
   DeviceListClass,
   DeviceListQuery,
   DeviceRowClass,
+  FilterCondition,
   FilterConditionGroup,
   FilterFieldDefinition,
 } from '@breeze/shared';
@@ -54,6 +59,7 @@ import type { ListToolbarSelection } from '../../shared/list/ObjectList';
 import { listPreferencesStorageKey } from '../../shared/list/useListPreferences';
 import { useListSetChange } from '../../shared/list/useListSetChange';
 import { completeConditionsOnly } from '../../shared/filter/completeConditionsOnly';
+import type { FilterSupports } from '../../shared/filter/types';
 import { showToast } from '../../shared/Toast';
 import {
   combinePresetFilter,
@@ -67,6 +73,7 @@ import { withoutIncompleteConditions } from '../../../lib/filterConditionComplet
 import { formatNumber } from '../../../lib/i18n/format';
 import { usePermissions } from '../../../lib/permissions';
 import { ENABLE_NETWORK_DEVICES_IN_LIST } from '../../../lib/featureFlags';
+import { writeHashKeys } from '../../../lib/hashParams';
 import { URL_CHANGE_EVENT, replaceUrl } from '../../../lib/replaceUrl';
 import { useAuthStore } from '../../../stores/auth';
 import { DeviceClassSegment } from '../DeviceClassSegment';
@@ -75,7 +82,8 @@ import { useOrgStore } from '../../../stores/orgStore';
 import { useCustomFieldDefinitionsFor } from '../useListCustomFieldDefinitions';
 import { DeviceFilterToolbar, type DeviceFilterToolbarProps, type PageRule, type QuickFilter } from '../DeviceFilterToolbar';
 import { V2_FILTER_FIELDS } from '../filterFields';
-import { PageFilterFieldsContext } from '../pageFilterFields';
+import { SHOW_FACTS_KEY, useListFacts, waitsForFacts } from '../facts/useListFacts';
+import { FactInRulesContext, PageFilterFieldsContext } from '../pageFilterFields';
 import RestartBitLockerChoiceBox from '../RestartBitLockerChoiceBox';
 import { isRestartAction, restartBitLockerAnswer, restartReachesWindows } from '../restartBitLockerChoice';
 import { useDeviceAttentionCounts } from '../deviceAttentionCounts';
@@ -143,10 +151,23 @@ export function statusMovesRows(query: DeviceListQuery | null | undefined): bool
   return filterUses(query.filter, STATUS_FIELDS) || (query.sort !== undefined && STATUS_SORT_KEYS.has(query.sort.key));
 }
 
-/** The part of a query that decides which rows match: not their order, their page or the fields read. */
+/**
+ * The part of a query that decides which rows match: not their order, their page
+ * or the fields and projections read. (What a page's own projections are asked
+ * for is part of the list's `sourceKey`.)
+ */
 function rowSetKey(query: DeviceListQuery): string {
-  const { page: _page, pageSize: _pageSize, sort: _sort, includeTotal: _includeTotal, fields: _fields, ...rows } = query;
+  const { page: _page, pageSize: _pageSize, sort: _sort, includeTotal: _includeTotal, fields: _fields, include: _include, ...rows } = query;
   return JSON.stringify(rows);
+}
+
+/** A read that never answers, only ends. */
+function untilAborted(signal: AbortSignal): Promise<never> {
+  return new Promise((_resolve, reject) => {
+    const end = () => reject(new DOMException('Aborted', 'AbortError'));
+    if (signal.aborted) end();
+    else signal.addEventListener('abort', end, { once: true });
+  });
 }
 
 /** The query, total and row ids of the page the list shows. */
@@ -191,6 +212,12 @@ export interface DeviceListViewProps {
   staticRows?: DeviceRow[];
   /** Projections read with each page (`software`); the preset's and the extra columns' fields need them. */
   include?: DeviceListQuery['include'];
+  /**
+   * The family of device facts the page is about (`security`): its columns and
+   * filters are offered whatever the server says about facts, and its projection
+   * is always read. "Open in Devices" then shows the same columns there.
+   */
+  ownFacts?: DeviceFactFamily;
   /**
    * Columns the page adds to the standard set, after the standard ones. One
    * with a standard column's id takes that column's place.
@@ -323,14 +350,15 @@ const CATALOG_KEYS: ReadonlySet<string> = new Set(V2_FILTER_FIELDS.map((field) =
 /**
  * Whether a page's own filter can be part of a group's rule: every field in it, at
  * any depth, is the device catalog's or a custom field. Not asked of the fields the
- * page offers: a page can lock its list by a field that it does not offer.
+ * page offers: a page can lock its list by a field that it does not offer. A
+ * device fact can be one too, once the server takes it in rules (`factInRules`).
  */
-function canBeGroupRule(filter: FilterConditionGroup): boolean {
-  return filter.conditions.every((condition) =>
-    'conditions' in condition
-      ? canBeGroupRule(condition as FilterConditionGroup)
-      : CATALOG_KEYS.has(condition.field) || condition.field.startsWith('custom.'),
-  );
+function canBeGroupRule(filter: FilterConditionGroup, factInRules: (condition: FilterCondition) => boolean): boolean {
+  return filter.conditions.every((entry) => {
+    if ('conditions' in entry) return canBeGroupRule(entry as FilterConditionGroup, factInRules);
+    const condition = entry as FilterCondition;
+    return CATALOG_KEYS.has(condition.field) || condition.field.startsWith('custom.') || factInRules(condition);
+  });
 }
 
 const NO_LIST_FILTER: ListGroupState = { filter: null, groupIds: [] };
@@ -352,8 +380,11 @@ function knownClass(cls: string | null, defaultClass: DeviceListClass): DeviceLi
  * a sort carried over from the agent list falls back to the natural order
  * instead of a 400.
  */
-export function withClassSort(query: DeviceListQuery): DeviceListQuery {
-  if (!query.sort || deviceListSortKeyAllowed(query.class, query.sort.key)) return query;
+export function withClassSort(
+  query: DeviceListQuery,
+  sortAllowed: (cls: DeviceListClass, key: string) => boolean = deviceListSortKeyAllowed,
+): DeviceListQuery {
+  if (!query.sort || sortAllowed(query.class, query.sort.key)) return query;
   const { sort: _dropped, ...rest } = query;
   return rest;
 }
@@ -365,11 +396,11 @@ export function withClassSort(query: DeviceListQuery): DeviceListQuery {
  */
 function columnsForClass(
   columns: ListColumn<DeviceRow>[],
-  cls: DeviceListClass,
+  sortAllowed: (key: string) => boolean,
   reason: string,
 ): ListColumn<DeviceRow>[] {
   return columns.map((col) =>
-    col.sortKey && !deviceListSortKeyAllowed(cls, col.sortKey)
+    col.sortKey && !sortAllowed(col.sortKey)
       ? { ...col, sortKey: undefined, sortDisabledReason: reason }
       : col,
   );
@@ -405,17 +436,24 @@ function seedLegacyPreferences(userId: string | undefined, listId: string): void
   }
 }
 
-/** `/devices` with the preset, the user's filter and search, and removed devices when this list shows them. */
+/**
+ * `/devices` with the preset, the user's filter and search, the groups that narrow this list, and removed
+ * devices when it shows them: never more devices than the list shows.
+ * From a page about a family of facts, with that family's columns and its class of devices.
+ */
 export function openInDevicesHref(
-  preset: FilterConditionGroup,
+  preset: FilterConditionGroup | null,
   filter: FilterConditionGroup | null,
   search: string,
   showRemoved = false,
+  showFacts?: DeviceFactFamily,
+  groupIds: readonly string[] = [],
 ): string {
   // As the list sends it (`toDeviceListQuery`): a row still being built is no part of it.
   const combined = combinePresetFilter(preset, filter && withoutIncompleteConditions(filter)) ?? null;
-  const hash = writeListHash('', { ...EMPTY_LIST_HASH_STATE, filter: combined, search });
-  return `/devices${withRemovedInHash(hash, showRemoved)}`;
+  const hash = writeListHash('', { ...EMPTY_LIST_HASH_STATE, filter: combined, search, groupIds: [...groupIds], ...(showFacts ? { cls: 'agent' } : {}) });
+  const withFacts = showFacts ? writeHashKeys(hash, { [SHOW_FACTS_KEY]: [showFacts] }, []) : hash;
+  return `/devices${withRemovedInHash(withFacts, showRemoved)}`;
 }
 
 /** Tells the page what is ticked. Drawn in the toolbar, which is where the list hands its selection out. */
@@ -444,7 +482,8 @@ export function DeviceListView(props: DeviceListViewProps) {
     defaultClass = 'agent',
     rowSelection = true,
     onSelectionChange,
-    include,
+    include: pageInclude,
+    ownFacts,
     extraColumns,
     defaultSort,
     filterFields = NO_FILTER_FIELDS,
@@ -468,10 +507,6 @@ export function DeviceListView(props: DeviceListViewProps) {
     testId = 'devices-list-v2',
   } = props;
   const { t } = useTranslation('devices');
-  // The query carries the whole filter, and the server names a field it cannot read; but it leaves out a
-  // condition without a value, so a link with one holds the list. The bar gets the same rule.
-  const noValue = t('common:filterBar.noValue');
-  const supports = useMemo(() => completeConditionsOnly(noValue), [noValue]);
   const label = props.label ?? t('deviceListV2.label');
 
   // Old hash keys and old local settings are adopted before the list's first
@@ -514,28 +549,6 @@ export function DeviceListView(props: DeviceListViewProps) {
   // The filter the list shows, read the same way: a reviewed group it names is reviewed here.
   const [shownFilter, setShownFilter] = useState<ListGroupState>(NO_LIST_FILTER);
 
-  // The list's own URL changes are read back for its class and reviewed filter.
-  useEffect(() => {
-    if (!ready || typeof window === 'undefined') return undefined;
-    const sync = () => {
-      setListClass(agentOnly ? 'agent' : listClassFromHash(window.location.hash, hashPrefix, defaultClass));
-      if (groupReview) {
-        const { filter, unreadableFilter, groupIds: named } = parseListHash(window.location.hash, { hashPrefix });
-        // A held list shows no group to review.
-        const held = unreadableFilter !== undefined || (filter !== null && !supports(filter).ok);
-        const next = held ? NO_LIST_FILTER : { filter, groupIds: named };
-        setShownFilter((prev) => (JSON.stringify([prev.filter, prev.groupIds]) === JSON.stringify([next.filter, next.groupIds]) ? prev : next));
-      }
-    };
-    sync();
-    window.addEventListener(URL_CHANGE_EVENT, sync);
-    window.addEventListener('hashchange', sync);
-    return () => {
-      window.removeEventListener(URL_CHANGE_EVENT, sync);
-      window.removeEventListener('hashchange', sync);
-    };
-  }, [ready, hashPrefix, groupReview, agentOnly, defaultClass, supports]);
-
   // Rows the list has shown, by row id, so an action on ticked rows can hand
   // the page the rows themselves (a ticked row's page may be gone).
   const seenRows = useRef(new Map<string, DeviceRow>());
@@ -573,6 +586,47 @@ export function DeviceListView(props: DeviceListViewProps) {
   });
   const reviewRef = useRef(review);
   reviewRef.current = review;
+
+  // The device facts the server offers, beside the page's own columns and fields (#15690).
+  const facts = useListFacts({
+    listId, hashPrefix, staticRows: staticRows !== undefined, reviewing: review.active, include: pageInclude, ownFacts, extraColumns, filterFields,
+    defaultSort, refreshed: `${refreshKey}:${reloadKey}`,
+  });
+  const { include, forQuery, forExport, noteShown, onRequest, supports: supportsFacts, sortAllowed } = facts;
+  // The query carries the whole filter, and the server names a field it cannot read; but it leaves out a
+  // condition without a value, so a link with one holds the list, as does one with a fact the server did not
+  // name. The bar gets the same rule.
+  const noValue = t('common:filterBar.noValue');
+  const supports = useMemo<FilterSupports>(() => {
+    const complete = completeConditionsOnly(noValue);
+    return (group) => {
+      const refused = [complete(group), supportsFacts(group)].flatMap((answer) => (answer.ok ? [] : answer.unsupported));
+      return refused.length === 0 ? { ok: true } : { ok: false, unsupported: refused };
+    };
+  }, [noValue, supportsFacts]);
+
+  // The list's own URL changes are read back for its class and reviewed filter.
+  useEffect(() => {
+    if (!ready || typeof window === 'undefined') return undefined;
+    const sync = () => {
+      setListClass(agentOnly ? 'agent' : listClassFromHash(window.location.hash, hashPrefix, defaultClass));
+      if (groupReview) {
+        const { filter, unreadableFilter, groupIds: named } = parseListHash(window.location.hash, { hashPrefix });
+        // A held list shows no group to review.
+        const held = unreadableFilter !== undefined || (filter !== null && !supports(filter).ok);
+        const next = held ? NO_LIST_FILTER : { filter, groupIds: named };
+        setShownFilter((prev) => (JSON.stringify([prev.filter, prev.groupIds]) === JSON.stringify([next.filter, next.groupIds]) ? prev : next));
+      }
+    };
+    sync();
+    window.addEventListener(URL_CHANGE_EVENT, sync);
+    window.addEventListener('hashchange', sync);
+    return () => {
+      window.removeEventListener(URL_CHANGE_EVENT, sync);
+      window.removeEventListener('hashchange', sync);
+    };
+  }, [ready, hashPrefix, groupReview, agentOnly, defaultClass, supports]);
+
   // The page as last read, for the link groups it does not settle (#14316).
   const [loadedRows, setLoadedRows] = useState<DeviceRow[] | null>(null);
   // Link groups drawn together within the page: guest VMs under their VM host
@@ -618,9 +672,10 @@ export function DeviceListView(props: DeviceListViewProps) {
   const toQuery = useCallback(
     (state: ListQueryState): DeviceListQuery => {
       const query = toDeviceListQuery(agentOnly ? { ...state, cls: 'agent' } : { ...state, cls: state.cls ?? defaultClass }, context, { preset: presetFilter, includeDecommissioned, include, groupIds: fixedGroupIds });
-      return withClassSort(reviewRef.current.applyTo(query, { filter: state.filter, groupIds: state.groupIds ?? [] }));
+      const reviewed = reviewRef.current.applyTo(query, { filter: state.filter, groupIds: state.groupIds ?? [] });
+      return forQuery(withClassSort(reviewed, sortAllowed), state.columns);
     },
-    [context, presetFilter, includeDecommissioned, include, fixedGroupIds, agentOnly, defaultClass],
+    [context, presetFilter, includeDecommissioned, include, fixedGroupIds, agentOnly, defaultClass, forQuery, sortAllowed],
   );
   const source = useMemo<ListSource<DeviceRow, DeviceListQuery>>(
     () => staticRows ? { kind: 'static', rows: staticRows } : ({
@@ -629,9 +684,14 @@ export function DeviceListView(props: DeviceListViewProps) {
       toServerQuery: (state) => {
         attentionShown.current = state.columns?.includes('attention') ?? false;
         visibleColumns.current = state.columns ?? [];
+        noteShown(visibleColumns.current);
         return toQuery(state);
       },
       load: async (query, signal) => {
+        // Not sent: once the server has said which facts it knows, or is given up on, the list asks
+        // with another query, which ends this one.
+        if (waitsForFacts(query)) return untilAborted(signal);
+        onRequest(query);
         const page = await loadDevicePage(query, signal);
         // A superseded read is not on screen.
         const current = !signal?.aborted;
@@ -663,7 +723,7 @@ export function DeviceListView(props: DeviceListViewProps) {
         return page;
       },
     }),
-    [toQuery, staticRows, listKey, supports],
+    [toQuery, staticRows, listKey, supports, onRequest, noteShown],
   );
 
   const attention = useDeviceAttentionCounts(pageDeviceIds, pageDeviceIds.length > 0);
@@ -684,12 +744,12 @@ export function DeviceListView(props: DeviceListViewProps) {
   const sortNotForClass = t('deviceListV2.classes.sortNotForClass');
   // A sort the class shown cannot take leaves the URL too, not only the query
   // (`withClassSort`); a saved one stays saved for the classes that take it.
-  const sortAllowedForClass = useCallback((key: string) => deviceListSortKeyAllowed(listClass, key), [listClass]);
+  const sortAllowedForClass = useCallback((key: string) => sortAllowed(listClass, key), [listClass, sortAllowed]);
   const orgScoped = context.scope === 'org';
   const hiddenFields = useMemo(() => {
-    const fields = [...(orgScoped ? ORG_SCOPED_HIDDEN_FIELDS : []), ...presetPinnedFields(presetFilter)];
+    const fields = [...(orgScoped ? ORG_SCOPED_HIDDEN_FIELDS : []), ...presetPinnedFields(presetFilter), ...facts.hiddenFields];
     return fields.length > 0 ? fields : undefined;
-  }, [orgScoped, presetFilter]);
+  }, [orgScoped, presetFilter, facts.hiddenFields]);
   const organizationHidden = t('deviceListV2.columns.organizationHidden');
   const columns = useMemo(() => {
     const own = new Map(extraColumns?.map((col) => [col.id, col]));
@@ -698,12 +758,13 @@ export function DeviceListView(props: DeviceListViewProps) {
       ...deviceColumns.map((col) => own.get(col.id) ?? col),
       ...(extraColumns ?? []).filter((col) => !standardIds.has(col.id)),
       ...review.columns,
+      ...facts.columns,
     ];
     // Static rows carry only the page's fields: offer only its columns.
     const offered = staticRows
       ? all.filter((col) => defaultColumns.includes(col.id) || extraColumns?.some((extra) => extra.id === col.id))
       : all;
-    const forClass = columnsForClass(offered, listClass, sortNotForClass);
+    const forClass = columnsForClass(offered, sortAllowedForClass, sortNotForClass);
     // The Organization column follows the list's own scope, not the header switcher
     // the column reads by default: every row of an org-scoped list is one org's, so
     // it is off; a list of every organization (a partner-wide group's members, with
@@ -712,7 +773,7 @@ export function DeviceListView(props: DeviceListViewProps) {
       ? () => ({ reason: organizationHidden })
       : () => true;
     return forClass.map((col) => (col.id === 'organization' ? { ...col, available: organizationAvailable } : col));
-  }, [deviceColumns, extraColumns, review.columns, staticRows, defaultColumns, listClass, sortNotForClass, orgScoped, organizationHidden]);
+  }, [deviceColumns, extraColumns, review.columns, facts.columns, staticRows, defaultColumns, sortAllowedForClass, sortNotForClass, orgScoped, organizationHidden]);
 
   const { can, permissions } = usePermissions();
   const startChat = useStartChat();
@@ -996,9 +1057,14 @@ export function DeviceListView(props: DeviceListViewProps) {
   const runExport = async (page: ShownPage, rowIds: string[] | undefined) => {
     if (exporting) return;
     setExporting(true);
-    const { columns, projectionColumns, omitted } = exportPlan(visibleColumns.current, extraColumns);
+    // The rows shown may have been read before a fact's column was: the file's query names what its columns need.
+    const query = forExport(page.query, visibleColumns.current);
+    const { columns, projectionColumns, omitted } = exportPlan(visibleColumns.current, [...(extraColumns ?? []), ...facts.columns], {
+      projectionColumns: facts.exportColumnLimit,
+      projections: new Set(query.include?.map((entry) => entry.name)),
+    });
     try {
-      await downloadDeviceListCsv({ query: page.query, columns, projectionColumns, ...(rowIds ? { rowIds } : {}) });
+      await downloadDeviceListCsv({ query, columns, projectionColumns, ...(rowIds ? { rowIds } : {}) });
       if (omitted.length > 0) {
         showToast({ type: 'warning', message: t('deviceListV2.export.omitted', { columns: omitted.join(', ') }) });
       }
@@ -1082,25 +1148,30 @@ export function DeviceListView(props: DeviceListViewProps) {
   const showClassSegment =
     !agentOnly && classCounts !== null && (networkCount > 0 || classCounts.manual > 0 || listClass !== 'agent');
 
-  /** What "Open in Devices" opens on, beside the user's own filter; null: there is no link. */
-  const devicesFilterFor = (own: FilterConditionGroup | null): FilterConditionGroup | null => {
-    if (!preset || preset.openInDevicesFilter === null) return null;
-    const { openInDevicesFilter = preset.filter } = preset;
-    return typeof openInDevicesFilter === 'function' ? openInDevicesFilter(own) : openInDevicesFilter;
-  };
-
   // What narrows the list beside the person's filter, as part of the rule Save as
   // group makes. Groups the list is fixed to, or that the address names, narrow it
   // outside every filter, so such a list has no rule.
   const pageRuleOf = (named: readonly string[]): PageRule | null => {
     const own = preset && preset.filter.conditions.length > 0 ? preset : null;
-    if (own && !canBeGroupRule(own.filter)) return { label: own.label, filter: null };
+    if (own && !canBeGroupRule(own.filter, facts.inRules)) return { label: own.label, filter: null };
     const groupIds = fixedGroupIds ?? named;
     if (groupIds.length > 0) {
       const names = groupIds.map((id) => toolbarOptions?.groups?.find((group) => group.id === id)?.name ?? t('filterAddDropdown.fields.groupId'));
       return { label: [...new Set(names)].join(', '), filter: null };
     }
     return own && { label: own.label, filter: own.filter };
+  };
+
+  // Where "Open in Devices" leads: the page's own filter and the person's, on a list that can
+  // show both. A page about a family of facts has the link without a filter of its own too.
+  const devicesHref = (api: ListToolbarApi): string | null => {
+    // While held, the link would open the preset without the user's filter.
+    if (api.held || preset?.openInDevicesFilter === null || (ownFacts ? !facts.ownNamed : !preset)) return null;
+    const named = preset?.openInDevicesFilter;
+    const own = typeof named === 'function' ? named(api.filter) : named ?? preset?.filter ?? null;
+    if (preset && own === null) return null;
+    if (!facts.devicesPageTakes(own) || !facts.devicesPageTakes(api.filter)) return null;
+    return openInDevicesHref(own, api.filter, api.search, includeDecommissioned, facts.ownNamed, fixedGroupIds ?? api.groupIds);
   };
 
   const toolbar = (api: ListToolbarApi) => {
@@ -1142,10 +1213,9 @@ export function DeviceListView(props: DeviceListViewProps) {
           {...toolbarOptions}
         />
       </div>
-      {/* While held, the link would open the preset without the user's filter. */}
-      {!api.held && devicesFilterFor(api.filter) && (
+      {devicesHref(api) !== null && (
         <a
-          href={openInDevicesHref(devicesFilterFor(api.filter)!, api.filter, api.search, includeDecommissioned)}
+          href={devicesHref(api)!}
           className="text-sm font-medium text-primary underline-offset-2 hover:underline"
           data-testid={`${testId}-open-in-devices`}
         >
@@ -1203,7 +1273,8 @@ export function DeviceListView(props: DeviceListViewProps) {
 
   return (
     <ListOptionsOrgContext.Provider value={optionsOrgId}>
-    <PageFilterFieldsContext.Provider value={filterFields}>
+    <PageFilterFieldsContext.Provider value={facts.fields}>
+    <FactInRulesContext.Provider value={facts.inRules}>
     {startChat.dialog}
     {review.dialog}
     {review.bar}
@@ -1215,6 +1286,7 @@ export function DeviceListView(props: DeviceListViewProps) {
       object={t('common:stateParts.objects.devices')}
       columns={columns}
       defaultColumns={defaultColumns as string[]}
+      visitColumns={facts.visitColumns}
       source={source}
       getRowId={deviceRowId}
       getRowLabel={(row) => row.displayName || row.hostname}
@@ -1285,6 +1357,7 @@ export function DeviceListView(props: DeviceListViewProps) {
         ) : null}
       </MatchingConfirmDialog>
     )}
+    </FactInRulesContext.Provider>
     </PageFilterFieldsContext.Provider>
     </ListOptionsOrgContext.Provider>
   );

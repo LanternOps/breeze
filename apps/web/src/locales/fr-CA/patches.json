@@ -794,15 +794,12 @@
   },
   "updateRingList": {
     "title": "Anneaux de mise à jour",
-    "summary": "{{shown}} de {{total}} anneaux",
     "searchPlaceholder": "Rechercher des anneaux...",
     "empty": "Aucun anneau de mise à jour trouvé.",
-    "emptyValue": "—",
     "none": "Aucun",
     "days": "{{count}} jours",
     "editRing": "Modifier {{name}}",
     "deleteRing": "Supprimer {{name}}",
-    "pageStatus": "Page {{current}} de {{total}}",
     "table": {
       "order": "Ordre",
       "ring": "Anneau",
@@ -810,7 +807,6 @@
       "deadline": "Échéance",
       "devices": "Dispositifs",
       "updated": "Mise à jour",
-      "actions": "Actions",
       "autoApprove": "Approbation auto",
       "heldIndefinitely": "Retenus indéfiniment"
     },

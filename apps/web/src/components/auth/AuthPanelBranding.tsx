@@ -19,13 +19,19 @@ import '../../lib/i18n';
  * `null` = resolved, no branding (stock panel). `undefined` = the server could
  * not resolve it (timeout, API down, rate limited, no internal API URL); the
  * island then starts stock and looks the context up in the browser, as before.
+ *
+ * `year` is the year of the copyright line, read once on the server. Read here
+ * it came from two clocks: around New Year a browser in another time zone is in
+ * another year than the server, and React threw the server's panel away.
  */
 export default function AuthPanelBranding({
   tagline,
+  year,
   partnerSlug,
   ssrBranding,
 }: {
   tagline: string;
+  year: number;
   partnerSlug?: string;
   ssrBranding?: LoginContextBranding | null;
 }) {
@@ -135,7 +141,7 @@ export default function AuthPanelBranding({
         )}
       </div>
 
-      <p className="text-xs text-white/40">&copy; {new Date().getFullYear()} {branding ? '' : 'Breeze RMM'}</p>
+      <p className="text-xs text-white/40">&copy; {year} {branding ? '' : 'Breeze RMM'}</p>
     </div>
   );
 }
