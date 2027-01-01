@@ -19,7 +19,8 @@ vi.mock('../../../stores/auth', () => ({
   // orgStore (imported by QuoteEditor for the customer select) registers an
   // org-id provider against the auth store at module scope.
   registerOrgIdProvider: vi.fn(),
-  fetchWithAuth: vi.fn(),
+  // The distributors' status, read for a person who may change the catalog.
+  fetchWithAuth: vi.fn(async () => ({ ok: true, status: 200, statusText: 'OK', json: async () => ({ data: null }) }) as unknown as Response),
   useAuthStore: Object.assign(
     (selector: (s: { user: { permissions: Perm[] } }) => unknown) =>
       selector({ user: { permissions: state.permissions } }),
