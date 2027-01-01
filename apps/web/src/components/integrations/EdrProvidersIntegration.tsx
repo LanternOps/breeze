@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { Loader2, Plus, ShieldCheck } from "lucide-react";
 import { useTranslation } from "react-i18next";
 
@@ -20,6 +20,8 @@ import EdrProviderConnectionCard from "./EdrProviderConnectionCard";
 import EdrTenantMapping from "./EdrTenantMapping";
 import EdrUnlinkedEndpoints from "./EdrUnlinkedEndpoints";
 import MaturityBadge from "../shared/MaturityBadge";
+import ReadFailed from "../shared/ReadFailed";
+import { ErrorState, StateRegion } from "../shared/states";
 import "@/lib/i18n";
 import { useMayChange } from "../settings/PermissionFieldset";
 
@@ -67,20 +69,25 @@ export default function EdrProvidersIntegration() {
   const [form, setForm] = useState<AddForm>(EMPTY_FORM);
   const [submitting, setSubmitting] = useState(false);
 
+  // Reads may overlap: an older answer never replaces a newer one.
+  const loadSeq = useRef(0);
   const load = useCallback(async () => {
     if (isOrgScoped) return;
-    setLoadError(false);
+    const mine = ++loadSeq.current;
     try {
       const [conns, provs] = await Promise.all([fetchEdrConnections(), fetchEdrProviders()]);
+      if (mine !== loadSeq.current) return;
       setConnections(conns);
       setProviders(provs);
+      setLoadError(false);
     } catch (err) {
       console.error("[EdrProvidersIntegration] load:", err);
+      if (mine !== loadSeq.current) return;
       // Never fall through to the empty state: "no provider connected" and
       // "we could not ask" are different facts, and only one is an all-clear.
       setLoadError(true);
     } finally {
-      setLoading(false);
+      if (mine === loadSeq.current) setLoading(false);
     }
   }, [isOrgScoped]);
 
@@ -159,7 +166,8 @@ export default function EdrProvidersIntegration() {
           </h2>
           <p className="text-sm text-muted-foreground">{t("edrProviders.subtitle")}</p>
         </div>
-        {canManage && (
+        {/* Only once it is known which connections there are. */}
+        {canManage && !loading && !loadError && (
           <button
             type="button"
             data-testid="edr-providers-add"
@@ -294,17 +302,22 @@ export default function EdrProvidersIntegration() {
         </div>
       )}
 
-      {loadError && (
-        <div data-testid="edr-providers-error" className="rounded-md border border-destructive/40 bg-destructive/10 p-3 text-sm text-destructive">
-          {t("edrProviders.errorLoad")}
-        </div>
+      <StateRegion label={t("edrProviders.title")} className="space-y-6">
+      {!loading && loadError && connections.length > 0 && (
+        <ReadFailed variant="warning" message={t("edrProviders.errorLoad")} onRetry={load} testId="edr-providers-error" />
       )}
 
       {loading ? (
-        <div className="flex items-center gap-2 py-8 text-sm text-muted-foreground">
+        <div data-state-loading="" className="flex items-center gap-2 py-8 text-sm text-muted-foreground">
           <Loader2 className="h-4 w-4 animate-spin" /> {t("common:states.loading")}
         </div>
-      ) : !loadError && connections.length === 0 ? (
+      ) : loadError && connections.length === 0 ? (
+        <ErrorState
+          title={t("edrProviders.errorLoad")}
+          onRetry={() => { setLoading(true); void load(); }}
+          testId="edr-providers-error"
+        />
+      ) : connections.length === 0 ? (
         <p data-testid="edr-providers-empty" className="rounded-md border border-dashed p-6 text-center text-sm text-muted-foreground">
           {t("edrProviders.empty")}
         </p>
@@ -328,6 +341,7 @@ export default function EdrProvidersIntegration() {
           </div>
         ))
       )}
+      </StateRegion>
 
       {testResult && (
         <Dialog open onClose={() => setTestResult(null)} title={testTitle} labelledBy="edr-test-modal-title" className="p-6">

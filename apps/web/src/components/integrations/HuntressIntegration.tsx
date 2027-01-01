@@ -28,7 +28,12 @@ import { ConfirmDialog } from "../shared/ConfirmDialog";
 import { ListPager } from "../shared/list/ListPager";
 import { SortableTh } from "../shared/SortableTh";
 import { useSortedPages } from "../settings/useSortedPages";
-import { runAction, handleActionError } from "../../lib/runAction";
+import { ActionError, runAction, handleActionError, mayHaveHappened } from "../../lib/runAction";
+import { HttpError } from "../../lib/httpError";
+import { usePermissions } from "../../lib/permissions";
+import ReadFailed from "../shared/ReadFailed";
+import { LoadErrorState, StateRegion, loadErrorFromThrown, type LoadError } from "../shared/states";
+import { useMappingMove, type MappedThing } from "./useMappingMove";
 import { IntegrationPanelHeader } from "./IntegrationPanelHeader";
 
 type Integration = {
@@ -134,6 +139,17 @@ function readError(json: unknown, fallback: string): string {
   return fallback;
 }
 
+const asThing = (row: HuntressOrgMapping): MappedThing => ({
+  id: row.huntressOrgId,
+  name: row.huntressOrgName || row.huntressOrgId,
+  orgId: row.mappedOrgId,
+  orgName: row.mappedOrgName,
+});
+
+/** A failed read with what a state part needs: the status and the server's own words. */
+const readFailure = (res: Response, body: unknown) =>
+  Object.assign(new HttpError(res.status, res.statusText), { body });
+
 // "Synced 12 agents · 3 incidents · 26 orgs" from the persisted last-run counts.
 function formatSyncResult(
   integration: Integration,
@@ -169,7 +185,7 @@ function syncStatusBadge(
     return (
       <span className="inline-flex items-center gap-1.5 rounded-full border border-slate-200 bg-slate-50 px-3 py-1 text-xs text-slate-600">
         <Unplug className="h-3.5 w-3.5" />{" "}
-        {t("huntressIntegration.notConfigured")}
+        {t("connectionCard.notConnected")}
       </span>
     );
   }
@@ -207,7 +223,9 @@ export default function HuntressIntegration() {
   const { t } = useTranslation("integrations");
   const mayChange = useMayChange("organizations", "write", { partnerWide: true });
   const [loading, setLoading] = useState(true);
-  const [loadError, setLoadError] = useState<string | null>(null);
+  // False until the connection was read: then nothing says whether there is one.
+  const [read, setRead] = useState(false);
+  const [loadError, setLoadError] = useState<LoadError | null>(null);
   const [statusError, setStatusError] = useState<string | null>(null);
   const [integration, setIntegration] = useState<Integration | null>(null);
   const [mappedForOrg, setMappedForOrg] = useState(true);
@@ -215,7 +233,9 @@ export default function HuntressIntegration() {
   const [incidents, setIncidents] = useState<IncidentSummary | null>(null);
   const [recentIncidents, setRecentIncidents] = useState<Incident[]>([]);
   const [huntressOrgs, setHuntressOrgs] = useState<HuntressOrgMapping[]>([]);
+  const [huntressOrgsError, setHuntressOrgsError] = useState<LoadError | null>(null);
   const [orgOptions, setOrgOptions] = useState<Organization[]>([]);
+  const [orgOptionsFailed, setOrgOptionsFailed] = useState(false);
 
   const [name, setName] = useState("");
   const [apiKey, setApiKey] = useState("");
@@ -255,11 +275,20 @@ export default function HuntressIntegration() {
   const currentOrgId = useOrgStore((s) => s.currentOrgId);
   // Token-capability gate (two-layer context model): the partner configuration
   // UI is shown to any partner-scope token, regardless of which org is selected
-  // in the header. currentOrgId is only used to (re)load data for the working
-  // context — it must never gate which UI renders (the header selection is
-  // transient and null during pre-hydration).
+  // in the header, and reads the same data whatever that is. Only the views of
+  // an org-scope token follow currentOrgId — it must never gate which UI renders
+  // (the header selection is transient and null during pre-hydration).
   const jwt = useJwtClaims();
   const isPartnerAdmin = jwt.status === "resolved" && jwt.claims.scope === "partner" && !!jwt.claims.partnerId;
+  const orgDependency = isPartnerAdmin ? null : currentOrgId;
+  // GET /huntress/incidents needs devices:read; without it there is nothing to ask for.
+  const { permissions, can } = usePermissions();
+  // In a ref: permissions that arrive late must not read the form's values again.
+  const mayReadIncidents = useRef(true);
+  mayReadIncidents.current = permissions === undefined || can("devices", "read");
+  // Only the newest read may write.
+  const loadSeq = useRef(0);
+  const mappingsSeq = useRef(0);
 
   const hasCredentialInput =
     apiKey.trim().length > 0 || apiSecret.trim().length > 0;
@@ -337,101 +366,117 @@ export default function HuntressIntegration() {
   }> => {
     const res = await fetchWithAuth("/huntress/integration");
     const json = await res.json().catch(() => ({}));
-    if (!res.ok)
-      throw new Error(
-        readError(json, t("huntressIntegration.failedToLoadStatus", { status: res.status })),
-      );
+    if (!res.ok) throw readFailure(res, json);
     return {
       data: (json as { data?: Integration | null }).data ?? null,
       mapped: (json as { mapped?: boolean }).mapped !== false,
     };
   }, []);
 
-  const fetchIntegration = useCallback(async () => {
+  // `fill` writes the stored values into the form; every later read leaves the
+  // form alone, so it cannot take away what was typed.
+  const fetchIntegration = useCallback(async (fill: boolean, isLatest: () => boolean) => {
     const { data, mapped } = await fetchIntegrationData();
+    if (!isLatest()) return;
     setMappedForOrg(mapped);
     setIntegration(data);
-    if (data) {
+    if (data && fill) {
       setName(data.name);
       setAccountId(data.accountId ?? "");
-      setApiKey("");
-      setApiSecret("");
     }
   }, [fetchIntegrationData]);
 
-  const fetchStatus = useCallback(async () => {
-    const res = await fetchWithAuth("/huntress/status");
+  // Partner-wide, as the tab is; the route answers no one else.
+  const fetchStatus = useCallback(async (isLatest: () => boolean = () => true) => {
+    if (!isPartnerAdmin) return;
+    const res = await fetchWithAuth("/huntress/status", { orgIdOverride: null });
     const json = await res.json().catch(() => ({}));
-    if (!res.ok)
-      throw new Error(
-        readError(json, t("huntressIntegration.liveStatusError")),
-      );
-    setMappedForOrg((json as { mapped?: boolean }).mapped !== false);
+    if (!res.ok) throw readFailure(res, json);
+    if (!isLatest()) return;
     setCoverage((json as { coverage?: StatusSummary }).coverage ?? null);
     setIncidents((json as { incidents?: IncidentSummary }).incidents ?? null);
-  }, []);
-
-  const fetchRecentIncidents = useCallback(async () => {
-    const res = await fetchWithAuth("/huntress/incidents?limit=5");
-    const json = await res.json().catch(() => ({}));
-    if (!res.ok)
-      throw new Error(
-        readError(json, t("huntressIntegration.liveStatusError")),
-      );
-    setRecentIncidents((json as { data?: Incident[] }).data ?? []);
-  }, []);
-
-  const fetchMappings = useCallback(async () => {
-    if (!isPartnerAdmin) return;
-    const [mappingRes, orgs] = await Promise.all([
-      fetchWithAuth("/huntress/organizations"),
-      fetchAllOrganizationsFrom<Organization>("/orgs/organizations"),
-    ]);
-    const mappingJson = await mappingRes.json().catch(() => ({}));
-    if (!mappingRes.ok)
-      throw new Error(
-        readError(
-          mappingJson,
-          t("huntressIntegration.failedToLoadOrganizationsStatus", { status: mappingRes.status }),
-        ),
-      );
-    setHuntressOrgs(
-      (mappingJson as { data?: HuntressOrgMapping[] }).data ?? [],
-    );
-    setOrgOptions(orgs);
   }, [isPartnerAdmin]);
 
-  const load = useCallback(async () => {
-    setLoading(true);
-    setLoadError(null);
-    setStatusError(null);
+  const fetchRecentIncidents = useCallback(async (isLatest: () => boolean = () => true) => {
+    if (!mayReadIncidents.current) return;
+    const res = await (isPartnerAdmin
+      ? fetchWithAuth("/huntress/incidents?limit=5", { orgIdOverride: null })
+      : fetchWithAuth("/huntress/incidents?limit=5"));
+    const json = await res.json().catch(() => ({}));
+    if (res.status === 403) return; // Not for this person, so nothing is missing.
+    if (!res.ok) throw readFailure(res, json);
+    if (isLatest()) setRecentIncidents((json as { data?: Incident[] }).data ?? []);
+  }, [isPartnerAdmin]);
+
+  /** The numbers beside the connection: a failure is said above them and costs nothing else. */
+  const fetchNumbers = useCallback(async (isLatest: () => boolean = () => true) => {
     try {
-      await fetchIntegration();
-      await Promise.all([
-        fetchStatus().catch((err) => {
-          console.error("[HuntressIntegration] Failed to load status:", err);
-          setStatusError(t("huntressIntegration.liveStatusError"));
-        }),
-        fetchRecentIncidents().catch((err) => {
-          console.error("[HuntressIntegration] Failed to load incidents:", err);
-          setStatusError(t("huntressIntegration.liveStatusError"));
-        }),
-        fetchMappings(),
-      ]);
+      await Promise.all([fetchStatus(isLatest), fetchRecentIncidents(isLatest)]);
+      if (isLatest()) setStatusError(null);
     } catch (err) {
-      setLoadError(
-        err instanceof Error
-          ? err.message
-          : t("huntressIntegration.failedToLoadIntegration"),
-      );
-    } finally {
-      setLoading(false);
+      console.error("[HuntressIntegration] Failed to load status or incidents:", err);
+      if (isLatest()) setStatusError(t("huntressIntegration.liveStatusError"));
     }
-  }, [fetchIntegration, fetchMappings, fetchRecentIncidents, fetchStatus]);
+  }, [fetchStatus, fetchRecentIncidents]);
+
+  /** Both lists of the mapping. A failed one keeps what it showed and is said there. */
+  const fetchMappings = useCallback(async () => {
+    if (!isPartnerAdmin) return;
+    const mine = ++mappingsSeq.current;
+    const isLatest = () => mine === mappingsSeq.current;
+    await Promise.all([
+      (async () => {
+        const res = await fetchWithAuth("/huntress/organizations");
+        const json = await res.json().catch(() => ({}));
+        if (!res.ok) throw readFailure(res, json);
+        if (!isLatest()) return;
+        setHuntressOrgs((json as { data?: HuntressOrgMapping[] }).data ?? []);
+        setHuntressOrgsError(null);
+      })().catch((err) => {
+        if (isLatest()) setHuntressOrgsError(loadErrorFromThrown(err));
+      }),
+      fetchAllOrganizationsFrom<Organization>("/orgs/organizations")
+        .then((orgs) => {
+          if (!isLatest()) return;
+          setOrgOptions(orgs);
+          setOrgOptionsFailed(false);
+        })
+        .catch((err) => {
+          console.error("[HuntressIntegration] Failed to load organizations:", err);
+          if (isLatest()) setOrgOptionsFailed(true);
+        }),
+    ]);
+  }, [isPartnerAdmin]);
+
+  /**
+   * `quiet` reads again behind the open card and keeps the form as it is.
+   * False: the connection could not be read.
+   */
+  const load = useCallback(async (quiet = false): Promise<boolean> => {
+    const mine = ++loadSeq.current;
+    const isLatest = () => mine === loadSeq.current;
+    if (!quiet) {
+      setLoading(true);
+      setRead(false);
+      setRecentIncidents([]);
+    }
+    try {
+      await fetchIntegration(!quiet, isLatest);
+      if (isLatest()) setLoadError(null);
+      await Promise.all([fetchNumbers(isLatest), fetchMappings()]);
+      if (isLatest()) setRead(true);
+      return true;
+    } catch (err) {
+      if (isLatest()) setLoadError(loadErrorFromThrown(err));
+      return false;
+    } finally {
+      if (isLatest()) setLoading(false);
+    }
+  }, [fetchIntegration, fetchMappings, fetchNumbers]);
 
   useEffect(() => {
     void load();
-  }, [load, currentOrgId, isPartnerAdmin]);
+  }, [load, orgDependency, isPartnerAdmin]);
 
   const handleSave = async () => {
     if (!isPartnerAdmin) return;
@@ -475,7 +520,8 @@ export default function HuntressIntegration() {
       setApiSecret("");
       setWebhookSecret("");
       setGeneratedSecretNotice(false);
-      await load();
+      // Connected just now, and not read since: the form to connect would be untrue.
+      if (!(await load(true)) && !integration) setRead(false);
     } catch (err) {
       setSaveState({
         status: "error",
@@ -507,12 +553,13 @@ export default function HuntressIntegration() {
       setGeneratedSecretNotice(false);
       setSaveState({ status: "idle" });
       setSyncState({ status: "idle" });
-      await load();
+      setIntegration(null);
+      await load(true);
     } catch (err) {
       setDisconnectOpen(false);
       handleActionError(err, t("huntressIntegration.failedToDisconnect"));
       // A 404 means it was already disconnected elsewhere: show the real state.
-      void load();
+      void load(true);
     } finally {
       setDisconnecting(false);
     }
@@ -617,7 +664,7 @@ export default function HuntressIntegration() {
       const settled = settle(data);
       if (settled) {
         setSyncState(settled);
-        await load();
+        await load(true);
         return;
       }
     }
@@ -631,7 +678,7 @@ export default function HuntressIntegration() {
       const settled = settle(data);
       if (settled) {
         setSyncState(settled);
-        await load();
+        await load(true);
         return;
       }
     } catch (err) {
@@ -642,69 +689,99 @@ export default function HuntressIntegration() {
       status: "warning",
       message: t("huntressIntegration.syncIsTakingLongerThanExpectedItWill"),
     });
-    await load();
+    await load(true);
   };
 
-  const handleMap = async (huntressOrgId: string, orgId: string | null) => {
-    if (!integration) return;
+  /** True when the mapping was changed. */
+  const handleMap = async (huntressOrgId: string, orgId: string | null): Promise<boolean> => {
+    if (!integration) return false;
     setMappingSaving((prev) => ({ ...prev, [huntressOrgId]: true }));
     setMappingError(null);
     try {
-      const res = await fetchWithAuth("/huntress/organizations/map", {
-        method: "POST",
-        body: JSON.stringify({
-          integrationId: integration.id,
-          huntressOrgId,
-          orgId,
-        }),
+      await runAction({
+        request: () =>
+          fetchWithAuth("/huntress/organizations/map", {
+            method: "POST",
+            body: JSON.stringify({
+              integrationId: integration.id,
+              huntressOrgId,
+              orgId,
+            }),
+          }),
+        errorFallback: t("huntressIntegration.failedToMap"),
+        successMessage: orgId
+          ? t("huntressIntegration.organizationMapped")
+          : t("huntressIntegration.organizationUnmapped"),
       });
-      const json = await res.json().catch(() => ({}));
-      if (!res.ok) {
-        setMappingError(
-          readError(
-            json,
-            t("huntressIntegration.failedToMapStatus", { status: res.status }),
-          ),
-        );
-        return;
-      }
-      await fetchMappings();
-      await Promise.all([fetchStatus(), fetchRecentIncidents()]).catch(() =>
-        setStatusError(t("huntressIntegration.liveStatusError")),
-      );
+      await Promise.all([fetchMappings(), fetchNumbers()]);
+      return true;
     } catch (err) {
       setMappingError(
-        err instanceof Error
-          ? err.message
-          : t("huntressIntegration.networkError"),
+        err instanceof ActionError ? err.message : t("huntressIntegration.networkError"),
       );
+      handleActionError(err, t("huntressIntegration.failedToMap"));
+      // No clear answer: the list says whether it was changed.
+      if (mayHaveHappened(err)) await fetchMappings();
+      return false;
     } finally {
       setMappingSaving((prev) => ({ ...prev, [huntressOrgId]: false }));
     }
   };
 
-  if (loading) {
+  const mappingMove = useMappingMove({
+    current: (id) => {
+      const row = huntressOrgs.find((org) => org.huntressOrgId === id);
+      return row && asThing(row);
+    },
+    orgName: (id) => orgOptions.find((org) => org.id === id)?.name,
+    isSaving: (id) => !!mappingSaving[id],
+    send: handleMap,
+    moveText: (names) => t("mappingMove.huntressMove", { ...names }),
+    unmapText: (names) => t("mappingMove.huntressUnmap", { ...names }),
+    testId: "huntress-org",
+  });
+
+  const header = (
+    <IntegrationPanelHeader
+      icon={<Shield className="h-4 w-4" />}
+      title={t("huntressIntegration.huntressIntegration")}
+      description={t(
+        "huntressIntegration.connectOnePartnerLevelHuntressAccountAndMap",
+      )}
+    />
+  );
+
+  if (!read) {
     return (
-      <div className="flex items-center justify-center py-20">
-        <Loader2 className="h-6 w-6 animate-spin text-muted-foreground" />
-      </div>
+      <StateRegion label={t("huntressIntegration.huntressIntegration")} className="space-y-6">
+        {header}
+        {loadError && !loading ? (
+          <LoadErrorState
+            error={loadError}
+            title={t("huntressIntegration.failedToLoadIntegration")}
+            onRetry={() => void load()}
+            testId="huntress-load-error"
+          />
+        ) : (
+          <div className="flex items-center justify-center py-20" data-state-loading="">
+            <Loader2 className="h-6 w-6 animate-spin text-muted-foreground" />
+          </div>
+        )}
+      </StateRegion>
     );
   }
 
   return (
-    <div className="space-y-6">
-      <IntegrationPanelHeader
-        icon={<Shield className="h-4 w-4" />}
-        title={t("huntressIntegration.huntressIntegration")}
-        description={t(
-          "huntressIntegration.connectOnePartnerLevelHuntressAccountAndMap",
-        )}
-      />
+    <StateRegion label={t("huntressIntegration.huntressIntegration")} className="space-y-6">
+      {header}
 
       {loadError && (
-        <div className="rounded-md border border-destructive/40 bg-destructive/10 p-3 text-sm text-destructive">
-          {loadError}
-        </div>
+        <ReadFailed
+          variant="warning"
+          message={t("connectionCard.refreshFailed", { name: "Huntress" })}
+          onRetry={() => load(true)}
+          testId="huntress-refresh-failed"
+        />
       )}
       {statusError && (
         <div className="flex items-start gap-2 rounded-md border border-amber-200 bg-amber-50 p-3 text-sm text-amber-700">
@@ -712,7 +789,7 @@ export default function HuntressIntegration() {
           <span>{statusError}</span>
         </div>
       )}
-      {!isPartnerAdmin && !integration && (
+      {!isPartnerAdmin && !integration && mappedForOrg && (
         <div className="rounded-xl border bg-card p-8 text-center shadow-xs">
           <div className="mx-auto flex h-10 w-10 items-center justify-center rounded-lg bg-muted text-muted-foreground">
             <Unplug className="h-5 w-5" />
@@ -728,7 +805,7 @@ export default function HuntressIntegration() {
           </p>
         </div>
       )}
-      {!isPartnerAdmin && integration && !mappedForOrg && (
+      {!isPartnerAdmin && !mappedForOrg && (
         <div className="rounded-md border border-amber-200 bg-amber-50 p-4 text-sm text-amber-800">
           {t("huntressIntegration.thisBreezeOrganizationIsNotMappedToA")}
         </div>
@@ -1071,10 +1148,14 @@ export default function HuntressIntegration() {
             </div>
           </div>
 
+          {(coverage || incidents) && (
           <div className="rounded-xl border bg-card p-6 shadow-xs">
             <h2 className="text-lg font-semibold">
               {t("huntressIntegration.coverage")}
             </h2>
+            <p className="text-sm text-muted-foreground" data-testid="huntress-coverage-scope">
+              {t("huntressIntegration.coverageAllOrganizations")}
+            </p>
             {coverage && (
               <div className="mt-4 grid grid-cols-2 gap-4">
                 <Metric
@@ -1121,6 +1202,7 @@ export default function HuntressIntegration() {
               </div>
             )}
           </div>
+          )}
         </div>
       )}
 
@@ -1146,6 +1228,27 @@ export default function HuntressIntegration() {
           {mappingError && (
             <div className="mt-4 rounded-md border border-red-200 bg-red-50 p-3 text-sm text-red-700">
               {mappingError}
+            </div>
+          )}
+
+          {huntressOrgsError && huntressOrgs.length > 0 && (
+            <div className="mt-4">
+              <ReadFailed
+                variant="warning"
+                message={t("huntressIntegration.organizationsLoadFailed")}
+                onRetry={fetchMappings}
+                testId="huntress-orgs-refresh-failed"
+              />
+            </div>
+          )}
+          {orgOptionsFailed && !huntressOrgsError && (
+            <div className="mt-4">
+              <ReadFailed
+                variant="warning"
+                message={t("connectionCard.organizationsFailed")}
+                onRetry={fetchMappings}
+                testId="huntress-org-options-failed"
+              />
             </div>
           )}
 
@@ -1197,6 +1300,15 @@ export default function HuntressIntegration() {
             </div>
           )}
 
+          {huntressOrgsError && huntressOrgs.length === 0 ? (
+            <LoadErrorState
+              size="sm"
+              error={huntressOrgsError}
+              title={t("huntressIntegration.organizationsLoadFailed")}
+              onRetry={() => void fetchMappings()}
+              testId="huntress-orgs-error"
+            />
+          ) : (
           <div className="mt-4 overflow-x-auto">
             <table className="w-full min-w-[820px] text-sm">
               <thead>
@@ -1234,17 +1346,18 @@ export default function HuntressIntegration() {
                         <select
                           value={row.mappedOrgId ?? ""}
                           onChange={(event) =>
-                            void handleMap(
-                              row.huntressOrgId,
-                              event.target.value || null,
-                            )
+                            mappingMove.ask(asThing(row), event.target.value || null)
                           }
+                          aria-label={t("mappingMove.field", { name: asThing(row).name })}
                           disabled={!mayChange || mappingSaving[row.huntressOrgId]}
                           className="h-9 w-full max-w-xs rounded-md border bg-background px-2 text-sm outline-hidden focus:ring-2 focus:ring-primary/30 disabled:opacity-50"
                         >
                           <option value="">
                             {t("huntressIntegration.selectOrganization")}
                           </option>
+                          {row.mappedOrgId && !orgOptions.some((org) => org.id === row.mappedOrgId) && (
+                            <option value={row.mappedOrgId}>{row.mappedOrgName ?? row.mappedOrgId}</option>
+                          )}
                           {orgOptions.map((org) => (
                             <option key={org.id} value={org.id}>
                               {org.name}
@@ -1254,9 +1367,7 @@ export default function HuntressIntegration() {
                         {row.mappedOrgId && (
                           <button
                             type="button"
-                            onClick={() =>
-                              void handleMap(row.huntressOrgId, null)
-                            }
+                            onClick={() => mappingMove.ask(asThing(row), null)}
                             disabled={!mayChange || mappingSaving[row.huntressOrgId]}
                             className="inline-flex h-9 shrink-0 items-center gap-1 rounded-md border px-2 text-xs font-medium text-muted-foreground hover:bg-muted disabled:opacity-50"
                           >
@@ -1304,6 +1415,7 @@ export default function HuntressIntegration() {
               </tbody>
             </table>
           </div>
+          )}
 
           {mappingList.pager && <ListPager {...mappingList.pager} />}
         </div>
@@ -1350,7 +1462,8 @@ export default function HuntressIntegration() {
         isLoading={disconnecting}
         confirmTestId="huntress-disconnect-confirm"
       />
-    </div>
+      {mappingMove.question}
+    </StateRegion>
   );
 }
 
