@@ -399,3 +399,38 @@ describe('ConfirmDialog — a message with a list', () => {
     expect(screen.getByRole('list').parentElement).toHaveClass('mt-1', 'text-sm', 'text-muted-foreground');
   });
 });
+
+describe('ConfirmDialog while its request runs', () => {
+  const ways: Array<[string, () => void]> = [
+    ['Escape', () => fireEvent.keyDown(screen.getByRole('dialog'), { key: 'Escape' })],
+    // The pressed button lost the focus: the key reaches the page, not the window.
+    ['Escape without focus in it', () => { (document.activeElement as HTMLElement | null)?.blur(); fireEvent.keyDown(document.body, { key: 'Escape' }); }],
+    ['a click beside it', () => fireEvent.click(screen.getByRole('dialog').parentElement!)],
+    ['Cancel', () => fireEvent.click(screen.getByRole('button', { name: 'Cancel' }))],
+  ];
+  const ask = (props: { isLoading?: boolean; closeWhileLoading?: boolean }) => {
+    const onClose = vi.fn();
+    const draw = (more: typeof props) => (
+      <ConfirmDialog open onClose={onClose} onConfirm={vi.fn()} title="Delete 2 drafts" message="They are gone for good." confirmTestId="confirm" {...more} />
+    );
+    const view = render(draw(props));
+    return { onClose, change: (more: typeof props) => view.rerender(draw(more)) };
+  };
+
+  it.each(ways)('stays open on %s, and closes that way once the request has ended', (_name, close) => {
+    const { onClose, change } = ask({ isLoading: true });
+    close();
+    expect(onClose).not.toHaveBeenCalled();
+    change({ isLoading: false });
+    close();
+    expect(onClose).toHaveBeenCalledTimes(1);
+  });
+
+  it.each(ways)('a question that only waits for something it reads closes on %s', (_name, close) => {
+    const { onClose } = ask({ isLoading: true, closeWhileLoading: true });
+    expect(screen.getByRole('button', { name: 'Cancel' })).not.toHaveAttribute('aria-disabled', 'true');
+    expect(screen.getByTestId('confirm')).toHaveAttribute('aria-disabled', 'true');
+    close();
+    expect(onClose).toHaveBeenCalledTimes(1);
+  });
+});
