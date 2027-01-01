@@ -94,6 +94,11 @@ function managedMessage(body: unknown): string {
 
 function requiredMessage(body: unknown): string {
   const rule = fieldsOf(fieldsOf(body)?.rule)?.name;
+  const titles = fieldsOf(body)?.titles;
+  const title = Array.isArray(titles) && titles.length === 1 ? fieldsOf(titles[0])?.name : undefined;
+  if (typeof rule === 'string' && rule !== '' && typeof title === 'string' && title !== '') {
+    return i18n.t('policies:software.oppositeRules.requiredBoth', { title, rule });
+  }
   if (typeof rule === 'string' && rule !== '') return i18n.t('policies:software.softwareInventory.listQuestion.requiredNamed', { rule });
   return serverText(body) ?? i18n.t('policies:software.softwareInventory.listQuestion.required');
 }

@@ -1930,6 +1930,10 @@ describe('the questions of a Deny', () => {
   it.each([
     ['a switched-off list', listOffRefusal, 'Nothing was saved, because this list is switched off: "Default Blocklist". Switch it on under Software Policies, then try again.'],
     ['a required title', requiredRefusal, 'Nothing was saved. The rule "Zoom*" requires this application. Change that rule under Software Policies first, then try again.'],
+    ['a required title that the server names too', { ...requiredRefusal, titles: [{ name: 'Zoom', vendor: null }] },
+      'Nothing was saved. "Zoom" cannot be denied, because the rule "Zoom*" requires it. Change that rule in its software policy or leave out the denial, then try again.'],
+    ['several required titles', { ...requiredRefusal, titles: [{ name: 'Zoom', vendor: null }, { name: 'Zoom Rooms', vendor: null }] },
+      'Nothing was saved. The rule "Zoom*" requires this application. Change that rule under Software Policies first, then try again.'],
     ['a required title, from a server that names no field', { ...requiredRefusal, rule: undefined }, requiredRefusal.error],
     ['a required title, with neither', { code: requiredRefusal.code }, 'Nothing was saved. Another rule requires this application. Change the rule under Software Policies first, then try again.'],
     ['managed software', managedRefusal, 'Nothing was saved. Breeze installs this application through the configuration policy "Security Baseline". Change it under Configuration Policies first, then try again.'],

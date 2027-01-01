@@ -32,7 +32,9 @@ export function SwitchOnPolicyDialog({
         : t("software.switchOnPolicy.forItsOrganization"),
   ];
   if (uninstalls === "listed") lines.push(t("software.switchOnPolicy.uninstallsListed"));
-  if (uninstalls === "notListed") lines.push(t("software.switchOnPolicy.uninstallsNotListed"));
+  if (uninstalls === "notListed" || uninstalls === "notListedAndDenied") lines.push(t("software.switchOnPolicy.uninstallsNotListed"));
+  if (uninstalls === "denied" || uninstalls === "notListedAndDenied") lines.push(t("software.oppositeRules.uninstallsDenied"));
+  if (uninstalls === "deniedMarked") lines.push(t("software.oppositeRules.uninstallsDeniedMarked"));
   if (uninstalls === "marked") lines.push(t("software.switchOnPolicy.uninstallsMarked"));
   if (installs) lines.push(t("software.switchOnPolicy.installs"));
   if (uninstalls || installs) {
