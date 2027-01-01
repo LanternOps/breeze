@@ -23,6 +23,7 @@ import { LoadingState } from '../shared/states/LoadingState';
 import { StateRegion } from '../shared/states/StateRegion';
 import PermissionFieldset, { useMayChange } from './PermissionFieldset';
 import { useUnsavedForm } from './unsavedForms';
+import { useScrollToHash } from '../../lib/useScrollToHash';
 import { LEVEL_LABEL_KEYS, TIERS, TIER_LABEL_KEYS } from './approvalSecurityLabels';
 
 type EnforcementChoice = 'inherit' | 'required' | 'not_required';
@@ -48,6 +49,7 @@ function storedForm(policy: AuthenticatorPolicy): string {
 
 /** The card's own address, `/settings/partner#approval-security` (see `CARD_HASHES`). */
 const CARD_ID = 'approval-security';
+const ANCHORS = [CARD_ID];
 
 /**
  * Approval security, on the Security tab of Partner settings: the one editor of
@@ -61,7 +63,6 @@ export default function PartnerApprovalSecurityCard({ onDirtyChange }: { /** For
   const { t, i18n } = useTranslation('settings');
   const mayRead = useMayChange('users', 'read');
   const mayChange = useMayChange('users', 'write', { partnerWide: true });
-  const section = useRef<HTMLElement>(null);
   const [policy, setPolicy] = useState<AuthenticatorPolicy | null>(null);
   const [serverState, setServerState] = useState<AuthenticatorPolicyState | null>(null);
   const [isLoading, setIsLoading] = useState(true);
@@ -81,10 +82,7 @@ export default function PartnerApprovalSecurityCard({ onDirtyChange }: { /** For
 
   // The tab opens at its top; an address that names this card opens the card, once
   // it has its height: before that the page is too short to scroll to it.
-  const settled = !mayRead || !isLoading;
-  useEffect(() => {
-    if (settled && window.location.hash === `#${CARD_ID}`) section.current?.scrollIntoView?.({ block: 'start' });
-  }, [settled]);
+  useScrollToHash(ANCHORS, !mayRead || !isLoading);
 
   useEffect(() => {
     if (!mayRead) return;
@@ -153,7 +151,7 @@ export default function PartnerApprovalSecurityCard({ onDirtyChange }: { /** For
   };
 
   const frame = (content: ReactNode) => (
-    <section ref={section} id={CARD_ID} className="scroll-mt-20 rounded-lg border bg-card p-6 shadow-xs" data-testid="partner-approval-security-card">
+    <section id={CARD_ID} className="scroll-mt-20 rounded-lg border bg-card p-6 shadow-xs" data-testid="partner-approval-security-card">
       <div className="mb-6 flex items-start gap-3">
         <ShieldCheck className="mt-0.5 h-5 w-5 shrink-0 text-primary" aria-hidden="true" />
         <div>

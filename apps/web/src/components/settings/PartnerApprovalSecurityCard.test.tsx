@@ -26,6 +26,9 @@ vi.mock('@/stores/auth', () => ({
 import PartnerApprovalSecurityCard from './PartnerApprovalSecurityCard';
 import { UnsavedFormsContext } from './unsavedForms';
 
+const scrollMock = vi.hoisted(() => vi.fn());
+vi.mock('../../lib/scrollWithin', () => ({ scrollWithinNearest: scrollMock }));
+
 const PLATFORM_DEFAULT = { enforceFrom: '2026-11-05T00:00:00.000Z', enforcedTiers: ['high', 'critical'] };
 
 function inheritingState(defaultNotice: 'upcoming' | 'active' = 'upcoming') {
@@ -283,16 +286,15 @@ describe('PartnerApprovalSecurityCard', () => {
   });
 
   it('comes into view when the address names it, and only then', async () => {
-    // Before the form is there, the page is still too short to scroll to it.
-    const scrolled = vi.fn(() => expect(screen.getByTestId('level-low')).toBeInTheDocument());
-    Element.prototype.scrollIntoView = scrolled;
+    scrollMock.mockImplementation(() => { expect(screen.getByTestId('level-low')).toBeInTheDocument(); return true; });
     const { unmount } = render(<PartnerApprovalSecurityCard />);
     await screen.findByTestId('level-low');
-    expect(scrolled).not.toHaveBeenCalled();
+    expect(scrollMock).not.toHaveBeenCalled();
     unmount();
     window.location.hash = '#approval-security';
     render(<PartnerApprovalSecurityCard />);
     await screen.findByTestId('level-low');
-    expect(scrolled).toHaveBeenCalledTimes(1);
+    expect(scrollMock).toHaveBeenCalledTimes(1);
+    expect(scrollMock).toHaveBeenCalledWith(screen.getByTestId('partner-approval-security-card'), { block: 'start' });
   });
 });
