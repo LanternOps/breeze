@@ -9,7 +9,15 @@ let permissions: Array<{ resource: string; action: string }>;
 vi.mock("../../stores/auth", () => ({
   fetchWithAuth: (...args: unknown[]) => fetchWithAuth(...args),
   registerOrgIdProvider: vi.fn(),
-  useAuthStore: (select: (state: unknown) => unknown) => select({ user: { id: "u1", permissions } }),
+  useAuthStore: Object.assign((select: (state: unknown) => unknown) => select({ user: { id: "u1", permissions } }), {
+    getState: () => ({ user: { id: "u1", permissions } }),
+    subscribe: () => () => undefined,
+  }),
+}));
+// Each row is drawn twice, as a table row and as a card for a phone; these tests are about the row.
+vi.mock("../shared/ResponsiveTable", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../shared/ResponsiveTable")>()),
+  ResponsiveTable: ({ table }: { table: React.ReactNode }) => <div>{table}</div>,
 }));
 vi.mock("../shared/Toast", () => ({ showToast: (...args: unknown[]) => showToast(...args) }));
 vi.mock("@/lib/navigation", () => ({ navigateTo: (...args: unknown[]) => navigateTo(...args) }));
@@ -140,6 +148,14 @@ describe("disconnecting Pax8 on its page", () => {
     render(<Pax8Integration />);
     await screen.findByTestId("pax8-save");
     expect(screen.queryByTestId("pax8-disconnected-notice")).toBeNull();
+  });
+
+  it("the next connection does not open with the search and page of this one", async () => {
+    window.location.hash = "#pax8&companies.q=co-1&subscriptions.page=2";
+    await openQuestion();
+    confirm();
+    await screen.findByTestId("pax8-disconnected-notice");
+    expect(window.location.hash).toBe("#pax8");
   });
 
   it("the notice goes when Pax8 is connected again", async () => {

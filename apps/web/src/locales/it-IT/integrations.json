@@ -848,7 +848,6 @@
     "saveMapping": "Salva mappatura"
   },
   "pax8Integration": {
-    "subscriptionsListCouldNotBeRefreshedItMay": "Impossibile aggiornare l'elenco sottoscrizioni; potrebbe non èssere aggiornato.",
     "failedToSaveThePax8Integration": "Impossibile salvare l'integrazione Pax8.",
     "pax8ConnectionTestFailed": "Test connessione Pax8 non riuscito.",
     "pax8ConnectionTestSucceeded": "Test connessione Pax8 riuscito",
@@ -881,6 +880,13 @@
     "pax8Company": "Azienda Pax8",
     "breezeOrganization": "Organizzazione Breeze",
     "unmapped": "Non mappato",
+    "mapping": "Mappatura",
+    "mapped": "Mappata",
+    "withSuggestion": "Con suggerimento",
+    "mapCompany": "Associa {{company}} a un'organizzazione Breeze",
+    "companiesObject": "aziende",
+    "searchCompanies": "Cerca per azienda o organizzazione",
+    "filterNotHere": "Questo elenco accetta un valore per ogni filtro.",
     "subscriptions": "Sottoscrizioni",
     "subscriptionObservationDescription": "Sottoscrizioni di licenze riportate da Pax8. Collega una sottoscrizione a una riga contratto manuale per confrontare la quantità osservata da Pax8 con la quantità fatturata da Breeze. Il collegamento non sovrascrive mai la quantità di fatturazione Breeze. ",
     "noSubscriptionsYetRunASyncToPull": "Nessuna sottoscrizione ancora presente. Esegui una sincronizzazione per caricare le sottoscrizioni da Pax8. ",
@@ -888,7 +894,6 @@
     "company": "Azienda",
     "qty": "Riportata da Pax8",
     "unitCost": "Costo unitario",
-    "statusActions": "Stato / azioni",
     "mapCompanyFirst": "Mappa prima l'azienda",
     "changeLink": "Modifica collegamento",
     "unlink": "Scollega",
@@ -945,7 +950,9 @@
     "pauseObservations": "Metti in pausa osservazioni",
     "resumeObservations": "Riprendi osservazioni",
     "searchSubscriptions": "Cerca per prodotto, fornitore o azienda",
-    "subscriptionsLoadFailed": "Impossibile caricare gli abbonamenti"
+    "subscriptionsObject": "sottoscrizioni",
+    "notLinked": "Non collegata",
+    "currencyNotReported": "Pax8 non ha inviato la valuta."
   },
   "accountingProviders": {
     "connected": "Connesso",

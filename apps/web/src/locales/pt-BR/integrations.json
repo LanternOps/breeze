@@ -848,7 +848,6 @@
     "saveMapping": "Salvar mapeamento"
   },
   "pax8Integration": {
-    "subscriptionsListCouldNotBeRefreshedItMay": "A lista de assinaturas não pôde ser atualizada; pode estar desatualizado.",
     "failedToSaveThePax8Integration": "Falha ao salvar a integração do Pax8.",
     "pax8ConnectionTestFailed": "O teste de conexão Pax8 falhou.",
     "pax8ConnectionTestSucceeded": "Teste de conexão Pax8 bem-sucedido",
@@ -881,6 +880,13 @@
     "pax8Company": "Empresa Pax8",
     "breezeOrganization": "Organização Breeze",
     "unmapped": "Não mapeado",
+    "mapping": "Mapeamento",
+    "mapped": "Mapeada",
+    "withSuggestion": "Com sugestão",
+    "mapCompany": "Mapear {{company}} para uma organização do Breeze",
+    "companiesObject": "empresas",
+    "searchCompanies": "Pesquisar por empresa ou organização",
+    "filterNotHere": "Esta lista aceita um valor por filtro.",
     "subscriptions": "Assinaturas",
     "subscriptionObservationDescription": "Assinaturas de licença informadas pelo Pax8. Vincule uma assinatura a uma linha de contrato manual para comparar a quantidade observada pelo Pax8 com a quantidade de cobrança do Breeze. A vinculação nunca sobrescreve a quantidade de cobrança do Breeze. ",
     "noSubscriptionsYetRunASyncToPull": "Ainda não há assinaturas. Execute uma sincronização para obter assinaturas do Pax8. ",
@@ -888,7 +894,6 @@
     "company": "Empresa",
     "qty": "Informada pelo Pax8",
     "unitCost": "Custo unitário",
-    "statusActions": "Status/ações",
     "mapCompanyFirst": "Mapeie a empresa primeiro",
     "changeLink": "Alterar vínculo",
     "unlink": "Desvincular",
@@ -945,7 +950,9 @@
     "pauseObservations": "Pausar observações",
     "resumeObservations": "Retomar observações",
     "searchSubscriptions": "Pesquisar por produto, fornecedor ou empresa",
-    "subscriptionsLoadFailed": "Não foi possível carregar as assinaturas"
+    "subscriptionsObject": "assinaturas",
+    "notLinked": "Não vinculada",
+    "currencyNotReported": "O Pax8 não enviou a moeda."
   },
   "accountingProviders": {
     "connected": "Conectado",

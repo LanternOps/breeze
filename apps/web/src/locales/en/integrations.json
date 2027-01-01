@@ -827,7 +827,6 @@
     "saveMapping": "Save mapping"
   },
   "pax8Integration": {
-    "subscriptionsListCouldNotBeRefreshedItMay": "Subscriptions list could not be refreshed; it may be out of date.",
     "failedToSaveThePax8Integration": "Failed to save the Pax8 integration.",
     "pax8ConnectionTestFailed": "Pax8 connection test failed.",
     "pax8ConnectionTestSucceeded": "Pax8 connection test succeeded",
@@ -860,6 +859,13 @@
     "pax8Company": "Pax8 company",
     "breezeOrganization": "Breeze organization",
     "unmapped": "Unmapped",
+    "mapping": "Mapping",
+    "mapped": "Mapped",
+    "withSuggestion": "With a suggestion",
+    "mapCompany": "Map {{company}} to a Breeze organization",
+    "companiesObject": "companies",
+    "searchCompanies": "Search by company or organization",
+    "filterNotHere": "This list takes one value for each filter.",
     "subscriptions": "Subscriptions",
     "subscriptionObservationDescription": "License subscriptions reported by Pax8. Link a subscription to a manual contract line to compare Pax8's observed quantity with Breeze's billing quantity. Linking never overwrites the Breeze billing quantity. ",
     "noSubscriptionsYetRunASyncToPull": "No subscriptions yet. Run a sync to pull subscriptions from Pax8. ",
@@ -867,7 +873,6 @@
     "company": "Company",
     "qty": "Pax8 reported",
     "unitCost": "Unit cost",
-    "statusActions": "Status / actions",
     "mapCompanyFirst": "Map company first",
     "changeLink": "Change link",
     "unlink": "Unlink",
@@ -924,7 +929,9 @@
     "pauseObservations": "Pause observations",
     "resumeObservations": "Resume observations",
     "searchSubscriptions": "Search by product, vendor or company",
-    "subscriptionsLoadFailed": "The subscriptions could not be loaded"
+    "subscriptionsObject": "subscriptions",
+    "notLinked": "Not linked",
+    "currencyNotReported": "Pax8 sent no currency."
   },
   "accountingProviders": {
     "connected": "Connected",

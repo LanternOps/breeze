@@ -848,7 +848,6 @@
     "saveMapping": "Enregistrer la cartographie"
   },
   "pax8Integration": {
-    "subscriptionsListCouldNotBeRefreshedItMay": "La liste des abonnements ne pouvait pas être rafraîchie ; Il se peut que ce soit dépassé.",
     "failedToSaveThePax8Integration": "Impossible d’enregistrer l’intégration Pax8.",
     "pax8ConnectionTestFailed": "Test de connexion Pax8 échoué.",
     "pax8ConnectionTestSucceeded": "Test de connexion Pax8 réussi",
@@ -881,6 +880,13 @@
     "pax8Company": "Société Pax8",
     "breezeOrganization": "Breeze organisation",
     "unmapped": "Non associée",
+    "mapping": "Association",
+    "mapped": "Associée",
+    "withSuggestion": "Avec une suggestion",
+    "mapCompany": "Associer {{company}} à une organisation Breeze",
+    "companiesObject": "sociétés",
+    "searchCompanies": "Rechercher par société ou organisation",
+    "filterNotHere": "Cette liste accepte une valeur par filtre.",
     "subscriptions": "Abonnements",
     "subscriptionObservationDescription": "Abonnements de licence déclarés par Pax8. Liez un abonnement à une ligne de contrat manuelle pour comparer la quantité observée par Pax8 à la quantité facturée par Breeze. La liaison n’écrase jamais la quantité de facturation Breeze. ",
     "noSubscriptionsYetRunASyncToPull": "Pas encore d’abonnement. Faites une synchronisation pour récupérer les abonnements de Pax8. ",
@@ -888,7 +894,6 @@
     "company": "Entreprise",
     "qty": "Déclarée par Pax8",
     "unitCost": "Coût unitaire",
-    "statusActions": "Statut / actions",
     "mapCompanyFirst": "Compagnie de cartes d’abord",
     "changeLink": "Modifier la liaison",
     "unlink": "Délier",
@@ -945,7 +950,9 @@
     "pauseObservations": "Mettre les observations en pause",
     "resumeObservations": "Reprendre les observations",
     "searchSubscriptions": "Rechercher par produit, fournisseur ou société",
-    "subscriptionsLoadFailed": "Les abonnements n’ont pas pu être chargés"
+    "subscriptionsObject": "abonnements",
+    "notLinked": "Non lié",
+    "currencyNotReported": "Pax8 n'a pas envoyé de devise."
   },
   "accountingProviders": {
     "connected": "Connecté",
