@@ -4197,7 +4197,7 @@
     "csvMetric": "Metric",
     "csvFresh": "Fresh scans (within {{days}} days)",
     "loading": "Loading fleet posture…",
-    "retry": "Retry",
+    "loadFailed": "The posture report could not be loaded",
     "totalDevices": "Enrolled devices",
     "detected": "Competing product detected",
     "cleanFresh": "Scanned, none detected",

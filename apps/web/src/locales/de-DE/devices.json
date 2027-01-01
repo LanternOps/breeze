@@ -4177,7 +4177,7 @@
     "csvMetric": "Messgröße",
     "csvFresh": "Aktuelle Scans (innerhalb von {{days}} Tagen)",
     "loading": "Flottenstatus wird geladen…",
-    "retry": "Erneut versuchen",
+    "loadFailed": "Der Statusbericht konnte nicht geladen werden",
     "totalDevices": "Registrierte Geräte",
     "detected": "Konkurrenzprodukt erkannt",
     "cleanFresh": "Gescannt, nichts erkannt",

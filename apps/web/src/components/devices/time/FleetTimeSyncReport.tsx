@@ -9,6 +9,9 @@ import {
 import '../../../lib/i18n';
 import { fetchWithAuth } from '../../../stores/auth';
 import { useOrgStore } from '../../../stores/orgStore';
+import { useOpensRecords } from '../../../hooks/useOpensRecords';
+import { nameWithOrg } from '../../../lib/nameWithOrg';
+import { EntityLink } from '../../shared/EntityLink';
 import { useHashState } from '../../../lib/useHashState';
 import { replaceUrl } from '../../../lib/replaceUrl';
 import { fetchAllSites } from '../../../lib/fetchAllSites';
@@ -59,7 +62,7 @@ export default function FleetTimeSyncReport() {
   const [loaded, setLoaded] = useState<Loaded | null>(null),
     [loading, setLoading] = useState(true),
     [error, setError] = useState(false);
-  const [sites, setSites] = useState<Array<{ id: string; name: string }>>([]),
+  const [sites, setSites] = useState<Array<{ id: string; name: string; orgId?: string | null }>>([]),
     [siteError, setSiteError] = useState(false);
   const [refresh, setRefresh] = useState(0),
     // Reads the same list again and keeps its rows and ticks meanwhile.
@@ -79,6 +82,8 @@ export default function FleetTimeSyncReport() {
     [state, currentOrgId, refresh],
   );
   const org = currentOrgId || state.orgId;
+  const opens = useOpensRecords();
+  const orgName = (id: string) => organizations.find((o) => o.id === id)?.name;
   const { view } = state;
   // The commands go through `POST /devices/:id/commands`.
   const canRunCommands = usePermissions().can('devices', 'execute');
@@ -267,7 +272,7 @@ export default function FleetTimeSyncReport() {
     let active = true;
     setSites([]);
     setSiteError(false);
-    void fetchAllSites<{ id: string; name: string }>(
+    void fetchAllSites<{ id: string; name: string; orgId?: string | null }>(
       org
         ? `/orgs/sites?organizationId=${encodeURIComponent(org)}`
         : '/orgs/sites',
@@ -407,7 +412,7 @@ export default function FleetTimeSyncReport() {
             onChange={(e) => change({ siteId: e.target.value, page: 1 })}
           >
             <option value="">{t('timeFleet.all')}</option>
-            {sites.map((s) => (
+            {nameWithOrg(sites, org ? undefined : orgName).map((s) => (
               <option key={s.id} value={s.id}>
                 {s.name}
               </option>
@@ -425,7 +430,12 @@ export default function FleetTimeSyncReport() {
         {!currentOrgId && state.orgId && (
           <p className="text-sm" data-testid="time-filter-org">
             {t('timeFleet.organization')}:{' '}
-            <span className="font-medium">{organizations.find((o) => o.id === state.orgId)?.name ?? state.orgId}</span>
+            <EntityLink
+              kind="org"
+              id={opens.org && orgName(state.orgId) ? state.orgId : ''}
+              name={orgName(state.orgId) ?? state.orgId}
+              className="font-medium"
+            />
             <button
               type="button"
               className="ml-2 rounded border border-border px-3 py-2"

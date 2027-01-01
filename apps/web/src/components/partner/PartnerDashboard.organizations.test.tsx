@@ -134,6 +134,13 @@ describe('the states of /partner', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Try again' }));
     await card(ORG_A);
   });
+
+  it('a read that reaches no server says so in the words of the page, not of the browser', async () => {
+    vi.mocked(fetchWithAuth).mockRejectedValue(new TypeError('NetworkError when attempting to fetch resource.'));
+    render(<PartnerDashboard />);
+    expect(await screen.findByRole('alert')).toHaveTextContent('Failed to fetch partner dashboard');
+    expect(screen.queryByText(/NetworkError/)).toBeNull();
+  });
 });
 
 describe('the ways to the lists on /partner', () => {

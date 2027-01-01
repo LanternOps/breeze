@@ -4177,7 +4177,7 @@
     "csvMetric": "Ölçüt",
     "csvFresh": "Yeni taramalar (son {{days}} gün içinde)",
     "loading": "Filo duruşu yükleniyor…",
-    "retry": "Tekrar dene",
+    "loadFailed": "Duruş raporu yüklenemedi",
     "totalDevices": "Kayıtlı cihazlar",
     "detected": "Rakip ürün algılandı",
     "cleanFresh": "Tarandı, hiçbiri algılanmadı",
