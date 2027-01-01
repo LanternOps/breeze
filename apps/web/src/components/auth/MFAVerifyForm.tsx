@@ -51,9 +51,11 @@ export default function MFAVerifyForm({
   const boxesRef = useRef<CodeBoxesHandle>(null);
   const selectRef = useRef<HTMLSelectElement>(null);
   const headingRef = useRef<HTMLHeadingElement>(null);
-  const smsAutoSent = useRef(false);
-  /** Text message is the way this account signs in, and not one that the person picked here. */
-  const startedWithSms = useRef(mfaMethod === 'sms');
+  /**
+   * The form sends one message by itself, when text message is the way this
+   * account signs in and not one that the person picked here.
+   */
+  const sendsByItself = useRef(mfaMethod === 'sms');
   const helpId = useId();
   const errorId = useId();
 
@@ -76,19 +78,13 @@ export default function MFAVerifyForm({
 
   // Only for the way the form starts with. A list is looked through with the
   // arrow keys, and passing "Text message" there must not send one: then the
-  // button "Send code" does.
+  // button "Send code" does, as it does after a message that could not be sent.
   useEffect(() => {
-    if (!isSms) {
-      smsAutoSent.current = false;
-      startedWithSms.current = false;
-      return;
-    }
-    if (!startedWithSms.current) return;
-    if (smsSent || smsSending || smsAutoSent.current || !onSendSmsCode) return;
-    smsAutoSent.current = true;
+    if (!isSms) sendsByItself.current = false;
+    if (!sendsByItself.current || smsSent || smsSending || !onSendSmsCode) return;
+    sendsByItself.current = false;
     void onSendSmsCode().then((sent) => {
       if (sent !== false) setResendCooldown(60);
-      else smsAutoSent.current = false;
     });
   }, [isSms, onSendSmsCode, smsSending, smsSent]);
 

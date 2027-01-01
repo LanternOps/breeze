@@ -217,6 +217,22 @@ describe('MFAVerifyForm by keyboard', () => {
     expect(send).toHaveBeenCalledTimes(1);
   });
 
+  it('does not try again by itself when that message could not be sent: "Send code" does', async () => {
+    const user = userEvent.setup();
+    let asked = 0;
+    // An end, so that a form that goes on asking fails here and does not hang.
+    const send = vi.fn(async () => { asked += 1; return asked > 5; });
+    render(<Page start="sms" send={send} />);
+    for (let i = 0; i < 10; i++) await act(async () => {});
+    expect(send).toHaveBeenCalledTimes(1);
+    await user.click(screen.getByRole('button', { name: 'Send code' }));
+    expect(send).toHaveBeenCalledTimes(2);
+    send.mockResolvedValueOnce(true);
+    await user.click(screen.getByRole('button', { name: 'Send code' }));
+    expect(send).toHaveBeenCalledTimes(3);
+    expect(box(1)).toHaveFocus();
+  });
+
   it('leaves the person who went on while the message was being sent', async () => {
     const answer = later<boolean>();
     render(<Page start="sms" send={() => answer.promise} />);
