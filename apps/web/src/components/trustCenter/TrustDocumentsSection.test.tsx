@@ -218,3 +218,21 @@ describe('TrustDocumentsSection upload link', () => {
     await expectHashLinkClick('trust-docs-upload-link', '#documents');
   });
 });
+
+describe('TrustDocumentsSection on a small screen', () => {
+  it('has no grid that grows with a long title', async () => {
+    lib.listOrgDocuments.mockResolvedValue([doc('d-pol', 'Security policy', 'policy')]);
+    mount();
+    await screen.findByTestId('trust-doc-lib-d-pol');
+    // Without a column of its own below the breakpoint a grid is as wide as its longest line (#14905).
+    const open = [...document.querySelectorAll('[class*="grid-cols-"]')].filter(
+      (grid) => !/(^| )grid-cols-/.test(grid.className),
+    );
+    expect(open.map((grid) => grid.className)).toEqual([]);
+  });
+  it('lets Confirm go to a second line beside the move buttons', async () => {
+    mount({ documents: [sd('d-pol', 'Security policy', 0)] });
+    await userEvent.selectOptions(await screen.findByTestId('trust-doc-visibility-d-pol'), 'gated');
+    expect(screen.getByTestId('trust-doc-reconfirm-d-pol').parentElement).toHaveClass('flex-wrap');
+  });
+});
