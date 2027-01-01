@@ -7,7 +7,7 @@ import {
 } from '@breeze/shared';
 
 import { formatNumber } from '@/lib/i18n/format';
-import { replaceUrl } from '@/lib/replaceUrl';
+import { replaceUrl, seedRouterHistoryState } from '@/lib/replaceUrl';
 import { scrollWithinNearest } from '@/lib/scrollWithin';
 import { setHashParams } from '@/lib/useHashParam';
 import { useHashState } from '@/lib/useHashState';
@@ -306,6 +306,7 @@ export default function BackupHealthOverview({ orgId, readAgain }: {
     event.preventDefault();
     // Beside what else the address holds, and as a step that Back takes back.
     window.location.hash = healthListHash(window.location.hash, next);
+    seedRouterHistoryState();
     if (filtersRef.current) scrollWithinNearest(filtersRef.current, { block: 'start' });
   };
   const chips = [

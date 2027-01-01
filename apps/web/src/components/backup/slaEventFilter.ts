@@ -10,7 +10,7 @@ const STATES = ['open', 'resolved'] as const;
 type SlaEventState = (typeof STATES)[number];
 
 const stateIs = (value: SlaEventState) => ({ field: 'state', operator: 'equals' as const, value });
-const stateLabels = (t: TFunction): Record<SlaEventState, string> => ({ open: t('sLADashboard.active'), resolved: t('sLADashboard.resolved') });
+const stateLabels = (t: TFunction): Record<SlaEventState, string> => ({ open: t('backup:sLADashboard.active'), resolved: t('backup:sLADashboard.resolved') });
 
 /** The SLA tab with the events that "Active Breaches" counts. */
 export const ACTIVE_BREACHES_HASH = `sla&events.filters=${encodeListFilter({ operator: 'AND', conditions: [stateIs('open')] })}`;
@@ -19,7 +19,7 @@ export const slaEventSupports = (reason: string) => oneValuePerField({ state: ST
 
 export function slaEventFields(t: TFunction): FilterFieldDefinition[] {
   return [{
-    key: 'state', label: t('common:labels.status'), category: 'slaEvent', categoryLabel: t('sLADashboard.breachEvents'),
+    key: 'state', label: t('common:labels.status'), category: 'slaEvent', categoryLabel: t('backup:sLADashboard.breachEvents'),
     type: 'enum', operators: ['equals'], enumValues: [...STATES], enumLabels: stateLabels(t),
   }];
 }
