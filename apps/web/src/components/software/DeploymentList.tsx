@@ -36,9 +36,9 @@ import {
   deploymentListHash,
   deploymentListQuery,
   fleetRequestHash,
-  parseDeploymentListView,
   type DeploymentListView,
 } from "./deploymentLinks";
+import { isPolicyWindow, openDevices, parseListView, policyWindowStatusText } from "./deploymentPolicyWindow";
 
 /** Aggregate deployment status computed by the API over deployment_results. */
 export type SoftwareDeploymentAggregateStatus =
@@ -52,6 +52,8 @@ export type SoftwareDeploymentAggregateStatus =
 /** Per-status device counts returned by GET /software/deployments. */
 export type SoftwareDeploymentCounts = {
   pending: number;
+  /** How many of `pending` wait for their maintenance window; only a deployment in those windows has it. */
+  waiting?: number;
   inProgress: number;
   completed: number;
   failed: number;
@@ -132,6 +134,7 @@ const scheduleTypeLabelKeys: Record<string, string> = {
   immediate: "policies:software.deploymentList.immediate",
   scheduled: "policies:software.deploymentList.scheduled",
   maintenance: "policies:software.deploymentList.maintenance",
+  policy_window: "policies:software.deploymentList.policyWindow.type",
 };
 
 /** Share of devices in a terminal state — the honest "how far along" number. */
@@ -190,12 +193,12 @@ export default function DeploymentList({
   // The filters and the page live in the address. The list is only drawn in the
   // browser, so its first read already asks for what the address says.
   const [filters, setView] = useHashState<DeploymentListView>(
-    parseDeploymentListView(typeof window === "undefined" ? "" : window.location.hash),
-    parseDeploymentListView,
+    parseListView(typeof window === "undefined" ? "" : window.location.hash),
+    parseListView,
   );
   const { page } = filters;
   const changeView = useCallback((change: Partial<DeploymentListView>) => {
-    const next = { ...parseDeploymentListView(window.location.hash), ...change };
+    const next = { ...parseListView(window.location.hash), ...change };
     replaceUrl(window.location.pathname + window.location.search + deploymentListHash(next));
     setView(next);
   }, [setView]);
@@ -352,6 +355,9 @@ export default function DeploymentList({
               </option>
               <option value="maintenance">
                 {i18n.t("policies:software.deploymentList.maintenance")}
+              </option>
+              <option value="policy_window">
+                {i18n.t("policies:software.deploymentList.policyWindow.type")}
               </option>
             </select>
           </div>
@@ -533,7 +539,8 @@ export default function DeploymentList({
                     const StatusIcon = status.icon;
                     const progress = deploymentProgressPercent(item.counts);
                     const cancellable =
-                      canDeploy && (item.status === "pending" || item.status === "in_progress");
+                      canDeploy && (item.status === "pending" || item.status === "in_progress")
+                      && !(isPolicyWindow(item) && item.counts.total === 0);
                     return (
                       <tr
                         key={item.id}
@@ -604,7 +611,7 @@ export default function DeploymentList({
                             <StatusIcon className="h-3.5 w-3.5" />
                             {waitsForMaintenanceWindow(item)
                               ? i18n.t("policies:software.deploymentList.waitingForWindow")
-                              : t(/* i18n-dynamic */ status.labelKey)}
+                              : policyWindowStatusText(item) ?? t(/* i18n-dynamic */ status.labelKey)}
                           </span>
                         </td>
                         <td className="px-4 py-3">
@@ -708,6 +715,7 @@ export default function DeploymentList({
           name={cancelItem.name}
           pendingCount={cancelItem.counts.pending}
           runningCount={cancelItem.counts.inProgress}
+          windows={isPolicyWindow(cancelItem) ? openDevices(cancelItem.counts) : undefined}
           isLoading={cancellingId === cancelItem.id}
           onClose={() => setCancelItem(null)}
           onConfirm={() => void handleCancel(cancelItem)}

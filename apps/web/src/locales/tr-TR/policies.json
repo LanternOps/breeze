@@ -2311,6 +2311,11 @@
       "policySwitchedOnNoCheck": "{{name}} yeniden etkin, ancak cihazlarının denetimi zamanlanmadı. Denetimi listeden başlatın."
     },
     "deploymentList": {
+      "policyWindow": {
+        "type": "Politikaların bakım pencereleri",
+        "starts": "Bakım pencerelerinde başlar · {{total}} cihazdan {{toStart}} tanesi başlayacak",
+        "inProgress": "Devam ediyor · {{total}} cihazdan {{toStart}} tanesi başlayacak"
+      },
       "running": "Çalışıyor",
       "completed": "Tamamlandı",
       "failed": "Başarısız",
@@ -2353,6 +2358,44 @@
       "waitingForWindow": "Bakım penceresi bekleniyor"
     },
     "deploymentProgress": {
+      "policyWindow": {
+        "toStart": "Başlayacak",
+        "onItsWay": "Yolda",
+        "startsInWindow": "Kendi bakım penceresinde başlar",
+        "noWindow": "Bakım penceresi yok",
+        "opensTooLate": "Pencere çok geç açılıyor",
+        "cancelledTooLate": "Çok geç iptal edildi",
+        "alreadyHandedOver": "Kurulum zaten teslim edilmişti. Sonucu henüz bilinmiyor.",
+        "opens": "Açılış: {{time}}",
+        "openUntil": "Şu anda açık, bitiş: {{time}}",
+        "lookingUp": "Bir sonraki açılışı araştırılıyor.",
+        "withYourTime": "{{time}} (sizin saatinizle {{yourTime}})",
+        "waitsUntil": "Bekleme sonu: {{time}}",
+        "missedWindow": "Kurulum son pencerede başlayamadı.",
+        "earlierInstall": "Önceki kurulum hâlâ çalışıyor olabilir. Sonraki ondan sonra başlar.",
+        "setWindow": "Yapılandırma Politikaları’nda bir pencere ayarla",
+        "withoutWindow_one": "{{count}} cihazın zamanında açılan bir bakım penceresi yok. Hiçbir politika pencere vermezse bekleme kurulum yapılmadan sona erer.",
+        "withoutWindow_other": "{{count}} cihazın zamanında açılan bir bakım penceresi yok. Hiçbir politika pencere vermezse beklemeleri kurulum yapılmadan sona erer.",
+        "refreshedEveryMinute": "Cihazlar bekliyor: dakikada bir yenilenir",
+        "noDevicesLeft": "Bu dağıtımda cihaz kalmadı",
+        "retryTitle": "{{name}} yeniden denensin mi?",
+        "retryReading": "Başarısız cihazlar okunuyor…",
+        "retryReadFailed": "Başarısız cihazlar okunamadı; bu nedenle henüz yeniden denenemez.",
+        "retryNone": "Artık başarısız cihaz yok; yeniden denenecek bir şey kalmadı.",
+        "retryDevices_one": "{{formatted}} başarısız cihaz yeniden beklemeye alınır.",
+        "retryDevices_other": "{{formatted}} başarısız cihaz yeniden beklemeye alınır.",
+        "retryWindows": "Her biri bakım penceresi açıldığında, pencere şu anda açıksa kısa süre içinde kurulum yapar. Bekleme en fazla {{days}} gündür.",
+        "retryRunsAgain": "Bir cihaz hiç yanıt vermediyse yükleyicisi zaten çalışmış olabilir ve yeniden çalışabilir.",
+        "retryLeft_one": "{{formatted}} başarısız cihaz daha kalıyor. Onun için sonra yeniden deneyin.",
+        "retryLeft_other": "{{formatted}} başarısız cihaz daha kalıyor. Onlar için sonra yeniden deneyin.",
+        "retryConfirm": "Cihazları yeniden dene",
+        "retried_one": "{{count}} cihaz yeniden bakım penceresini bekliyor.",
+        "retried_other": "{{count}} cihaz yeniden bakım pencerelerini bekliyor.",
+        "skipped_one": "{{count}} cihaz atlandı: artık başarısız değil.",
+        "skipped_other": "{{count}} cihaz atlandı: artık başarısız değiller.",
+        "nothingRetried": "Hiçbir şey yeniden denenmedi: seçilen cihazların hiçbiri artık başarısız değil.",
+        "retryNotKnown": "Sunucu yanıt vermedi; bu nedenle yeniden denemenin kabul edilip edilmediği bilinmiyor. Dağıtım yeniden okunuyor."
+      },
       "queued": "Sıraya alındı",
       "running": "Çalışıyor",
       "completed": "Tamamlandı",
@@ -3195,6 +3238,18 @@
       "allSkipped": "Bu uygulamanın bulunduğu tüm cihazlar atlandı. Nedenleri aşağıdadır."
     },
     "cancelDeployment": {
+      "policyWindow": {
+        "toStart_one": "{{formatted}} cihaz başlamadı ve kurulum yapmayacak.",
+        "toStart_other": "{{formatted}} cihaz başlamadı ve kurulum yapmayacak.",
+        "noneToStart": "Artık bakım penceresini bekleyen cihaz yok.",
+        "onTheWay_one": "{{formatted}} kurulum zaten cihazında olabilir. Cihazın aldığı kurulum tamamlanır ve sonucu burada gösterilir. Henüz teslim edilmemiş olan da iptal edilir.",
+        "onTheWay_other": "{{formatted}} kurulum zaten cihazlarında olabilir. Cihazın aldığı kurulum tamamlanır ve sonucu burada gösterilir. Henüz teslim edilmemiş olan da iptal edilir.",
+        "cancelled_one": "{{formatted}} cihaz iptal edildi ve kurulum yapmayacak.",
+        "cancelled_other": "{{formatted}} cihaz iptal edildi ve kurulum yapmayacak.",
+        "nothing": "Hiçbir şey iptal edilmedi.",
+        "handedOver_one": "{{formatted}} kurulum zaten teslim edilmişti: tamamlanır ve sonucu gösterilir.",
+        "handedOver_other": "{{formatted}} kurulum zaten teslim edilmişti: tamamlanır ve sonuçları gösterilir."
+      },
       "title": "{{name}} iptal edilsin mi?",
       "waiting_one": "{{count}} cihaz hâlâ beklemede. İptal edilir ve henüz gönderilmemiş kurulum gönderilmez.",
       "waiting_other": "{{count}} cihaz hâlâ beklemede. İptal edilirler ve henüz gönderilmemiş kurulumlar gönderilmez.",

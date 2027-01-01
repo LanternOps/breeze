@@ -2311,6 +2311,11 @@
       "policySwitchedOnNoCheck": "{{name}} è di nuovo attivo, ma la verifica dei suoi dispositivi non è stata pianificata. Avvia la verifica dall'elenco."
     },
     "deploymentList": {
+      "policyWindow": {
+        "type": "Finestre di manutenzione dei criteri",
+        "starts": "Si avvia nelle finestre di manutenzione · {{toStart}} di {{total}} da avviare",
+        "inProgress": "In corso · {{toStart}} di {{total}} da avviare"
+      },
       "running": "In esecuzione",
       "completed": "Completata",
       "failed": "Non riuscita",
@@ -2353,6 +2358,44 @@
       "waitingForWindow": "In attesa della finestra di manutenzione"
     },
     "deploymentProgress": {
+      "policyWindow": {
+        "toStart": "Da avviare",
+        "onItsWay": "In consegna",
+        "startsInWindow": "Si avvia nella propria finestra di manutenzione",
+        "noWindow": "Nessuna finestra di manutenzione",
+        "opensTooLate": "La finestra si apre troppo tardi",
+        "cancelledTooLate": "Annullato troppo tardi",
+        "alreadyHandedOver": "L'installazione era già stata consegnata. L'esito non è ancora noto.",
+        "opens": "Si apre: {{time}}",
+        "openUntil": "Aperta ora, fino a: {{time}}",
+        "lookingUp": "Ricerca della prossima apertura in corso.",
+        "withYourTime": "{{time}} ({{yourTime}} nel suo fuso orario)",
+        "waitsUntil": "Attende fino a: {{time}}",
+        "missedWindow": "L'installazione non è potuta iniziare nell'ultima finestra.",
+        "earlierInstall": "L'installazione precedente potrebbe essere ancora in corso. La successiva si avvia dopo.",
+        "setWindow": "Imposta una finestra in Criteri di configurazione",
+        "withoutWindow_one": "{{count}} dispositivo non ha una finestra di manutenzione in tempo utile. Se nessun criterio gliene assegna una, l'attesa termina senza installazione.",
+        "withoutWindow_other": "{{count}} dispositivi non hanno una finestra di manutenzione in tempo utile. Se nessun criterio ne assegna loro una, l'attesa termina senza installazione.",
+        "refreshedEveryMinute": "Dispositivi in attesa: aggiornamento una volta al minuto",
+        "noDevicesLeft": "In questa distribuzione non sono rimasti dispositivi",
+        "retryTitle": "Riprovare {{name}}?",
+        "retryReading": "Lettura dei dispositivi non riusciti…",
+        "retryReadFailed": "Impossibile leggere i dispositivi non riusciti, quindi non è ancora possibile riprovare.",
+        "retryNone": "Non ci sono più dispositivi non riusciti, quindi non c'è nulla da riprovare.",
+        "retryDevices_one": "{{formatted}} dispositivo non riuscito torna in attesa.",
+        "retryDevices_other": "{{formatted}} dispositivi non riusciti tornano in attesa.",
+        "retryWindows": "Ciascuno installa all'apertura della propria finestra di manutenzione, o a breve se è già aperta, per un massimo di {{days}} giorni.",
+        "retryRunsAgain": "Se un dispositivo non ha mai risposto, il programma di installazione potrebbe essere già stato eseguito e potrebbe essere eseguito di nuovo.",
+        "retryLeft_one": "Resta {{formatted}} altro dispositivo non riuscito. Riprovare di nuovo per includerlo.",
+        "retryLeft_other": "Restano altri {{formatted}} dispositivi non riusciti. Riprovare di nuovo per includerli.",
+        "retryConfirm": "Riprova dispositivi",
+        "retried_one": "{{count}} dispositivo attende di nuovo la propria finestra di manutenzione.",
+        "retried_other": "{{count}} dispositivi attendono di nuovo le proprie finestre di manutenzione.",
+        "skipped_one": "{{count}} dispositivo è stato saltato: non risulta più non riuscito.",
+        "skipped_other": "{{count}} dispositivi sono stati saltati: non risultano più non riusciti.",
+        "nothingRetried": "Nessun nuovo tentativo: nessuno dei dispositivi scelti risulta più non riuscito.",
+        "retryNotKnown": "Il server non ha risposto, quindi non si sa se il nuovo tentativo è stato accettato. La distribuzione viene letta di nuovo."
+      },
       "queued": "In coda",
       "running": "In esecuzione",
       "completed": "Completato",
@@ -3195,6 +3238,18 @@
       "allSkipped": "Tutti i dispositivi con questa applicazione sono stati saltati. I motivi sono indicati sotto."
     },
     "cancelDeployment": {
+      "policyWindow": {
+        "toStart_one": "{{formatted}} dispositivo non ha iniziato e non installerà nulla.",
+        "toStart_other": "{{formatted}} dispositivi non hanno iniziato e non installeranno nulla.",
+        "noneToStart": "Nessun dispositivo attende più la propria finestra di manutenzione.",
+        "onTheWay_one": "{{formatted}} installazione potrebbe essere già sul dispositivo. Un'installazione già ricevuta viene completata e il risultato viene mostrato qui. Anche quella non ancora consegnata viene annullata.",
+        "onTheWay_other": "{{formatted}} installazioni potrebbero essere già sui dispositivi. Un'installazione già ricevuta viene completata e il risultato viene mostrato qui. Anche quella non ancora consegnata viene annullata.",
+        "cancelled_one": "{{formatted}} dispositivo è stato annullato e non installerà nulla.",
+        "cancelled_other": "{{formatted}} dispositivi sono stati annullati e non installeranno nulla.",
+        "nothing": "Non è stato annullato nulla.",
+        "handedOver_one": "{{formatted}} installazione era già stata consegnata: viene completata e il risultato viene mostrato.",
+        "handedOver_other": "{{formatted}} installazioni erano già state consegnate: vengono completate e i risultati vengono mostrati."
+      },
       "title": "Annullare {{name}}?",
       "waiting_one": "{{count}} dispositivo è ancora in attesa. Viene annullato e un'installazione non ancora inviata non verrà inviata.",
       "waiting_other": "{{count}} dispositivi sono ancora in attesa. Vengono annullati e le installazioni non ancora inviate non verranno inviate.",

@@ -2311,6 +2311,11 @@
       "policySwitchedOnNoCheck": "{{name}} está ativa novamente, mas a verificação dos dispositivos dela não foi agendada. Inicie a verificação na lista."
     },
     "deploymentList": {
+      "policyWindow": {
+        "type": "Janelas de manutenção das políticas",
+        "starts": "Inicia em janelas de manutenção · {{toStart}} de {{total}} a iniciar",
+        "inProgress": "Em andamento · {{toStart}} de {{total}} a iniciar"
+      },
       "running": "Em execução",
       "completed": "Concluído",
       "failed": "Falhou",
@@ -2353,6 +2358,44 @@
       "waitingForWindow": "Aguardando a janela de manutenção"
     },
     "deploymentProgress": {
+      "policyWindow": {
+        "toStart": "A iniciar",
+        "onItsWay": "A caminho",
+        "startsInWindow": "Inicia na própria janela de manutenção",
+        "noWindow": "Sem janela de manutenção",
+        "opensTooLate": "A janela abre tarde demais",
+        "cancelledTooLate": "Cancelado tarde demais",
+        "alreadyHandedOver": "A instalação já havia sido entregue. O resultado ainda não é conhecido.",
+        "opens": "Abre: {{time}}",
+        "openUntil": "Aberta agora, até: {{time}}",
+        "lookingUp": "A próxima abertura está sendo consultada.",
+        "withYourTime": "{{time}} ({{yourTime}} no seu horário)",
+        "waitsUntil": "Aguarda até: {{time}}",
+        "missedWindow": "A instalação não pôde começar na última janela.",
+        "earlierInstall": "A instalação anterior ainda pode estar em execução. A próxima começa depois dela.",
+        "setWindow": "Definir uma janela em Políticas de Configuração",
+        "withoutWindow_one": "{{count}} dispositivo não tem uma janela de manutenção a tempo. Se nenhuma política lhe der uma, a espera termina sem instalação.",
+        "withoutWindow_other": "{{count}} dispositivos não têm uma janela de manutenção a tempo. Se nenhuma política lhes der uma, a espera termina sem instalação.",
+        "refreshedEveryMinute": "Dispositivos aguardando: atualização uma vez por minuto",
+        "noDevicesLeft": "Não restam dispositivos nesta implantação",
+        "retryTitle": "Tentar {{name}} novamente?",
+        "retryReading": "Lendo os dispositivos com falha…",
+        "retryReadFailed": "Não foi possível ler os dispositivos com falha; por isso, ainda não é possível tentar novamente.",
+        "retryNone": "Nenhum dispositivo está mais com falha; não há nada para tentar novamente.",
+        "retryDevices_one": "{{formatted}} dispositivo com falha volta a aguardar.",
+        "retryDevices_other": "{{formatted}} dispositivos com falha voltam a aguardar.",
+        "retryWindows": "Cada um instala quando a sua janela de manutenção abre, ou em breve se ela já estiver aberta, por até {{days}} dias.",
+        "retryRunsAgain": "Se um dispositivo nunca respondeu, o instalador dele pode já ter sido executado e pode ser executado novamente.",
+        "retryLeft_one": "Resta mais {{formatted}} dispositivo com falha. Tente novamente depois para incluí-lo.",
+        "retryLeft_other": "Restam mais {{formatted}} dispositivos com falha. Tente novamente depois para incluí-los.",
+        "retryConfirm": "Tentar novamente nos dispositivos",
+        "retried_one": "{{count}} dispositivo aguarda novamente a sua janela de manutenção.",
+        "retried_other": "{{count}} dispositivos aguardam novamente as suas janelas de manutenção.",
+        "skipped_one": "{{count}} dispositivo foi ignorado: não está mais com falha.",
+        "skipped_other": "{{count}} dispositivos foram ignorados: não estão mais com falha.",
+        "nothingRetried": "Nada foi tentado novamente: nenhum dos dispositivos escolhidos está mais com falha.",
+        "retryNotKnown": "O servidor não respondeu, portanto não se sabe se a nova tentativa foi aceita. A implantação é lida novamente."
+      },
       "queued": "Na fila",
       "running": "Em execução",
       "completed": "Concluído",
@@ -3195,6 +3238,18 @@
       "allSkipped": "Todos os dispositivos com este aplicativo foram ignorados. Os motivos estão abaixo."
     },
     "cancelDeployment": {
+      "policyWindow": {
+        "toStart_one": "{{formatted}} dispositivo não começou e não instalará.",
+        "toStart_other": "{{formatted}} dispositivos não começaram e não instalarão.",
+        "noneToStart": "Nenhum dispositivo aguarda mais a sua janela de manutenção.",
+        "onTheWay_one": "{{formatted}} instalação talvez já esteja no dispositivo. Uma instalação já recebida vai até o fim, e o resultado é exibido aqui. A que ainda não foi entregue também é cancelada.",
+        "onTheWay_other": "{{formatted}} instalações talvez já estejam nos dispositivos. Uma instalação já recebida vai até o fim, e o resultado é exibido aqui. A que ainda não foi entregue também é cancelada.",
+        "cancelled_one": "{{formatted}} dispositivo foi cancelado e não instalará.",
+        "cancelled_other": "{{formatted}} dispositivos foram cancelados e não instalarão.",
+        "nothing": "Nada foi cancelado.",
+        "handedOver_one": "{{formatted}} instalação já havia sido entregue: ela vai até o fim, e o resultado é exibido.",
+        "handedOver_other": "{{formatted}} instalações já haviam sido entregues: elas vão até o fim, e os resultados são exibidos."
+      },
       "title": "Cancelar {{name}}?",
       "waiting_one": "{{count}} dispositivo ainda está pendente. Ele é cancelado, e uma instalação que ainda não foi enviada não será enviada.",
       "waiting_other": "{{count}} dispositivos ainda estão pendentes. Eles são cancelados, e as instalações que ainda não foram enviadas não serão enviadas.",

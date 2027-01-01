@@ -14,9 +14,9 @@ import {
   dayBefore,
   deploymentListHash,
   deploymentListQuery,
-  parseDeploymentListView,
   type DeploymentListView,
 } from './deploymentLinks';
+import { parseListView } from './deploymentPolicyWindow';
 import { useFleetDeploymentMode } from './fleetDeployment/useFleetDeploymentMode';
 import { useOrgScope } from '../../hooks/useOrgScope';
 import { useDeploymentsScope } from './useDeploymentsScope';
@@ -69,10 +69,10 @@ export default function DeploymentSummaryCards({ refreshToken = 0 }: { refreshTo
   const firstDay = dayBefore(RECENT_DAYS - 1);
   const key = `${scopeKey}|${firstDay}`;
   const [answer, setAnswer] = useState<{ key: string; totals: Record<CardStatus, number> | null; error: LoadError | null } | null>(null);
-  const [shown, setShown] = useHashState<DeploymentListView>(FIRST_DEPLOYMENT_LIST_VIEW, parseDeploymentListView);
+  const [shown, setShown] = useHashState<DeploymentListView>(FIRST_DEPLOYMENT_LIST_VIEW, parseListView);
   // The list writes a changed filter with replaceUrl, which is no hashchange.
   useEffect(() => {
-    const read = () => setShown(parseDeploymentListView(window.location.hash.replace(/^#/, '')));
+    const read = () => setShown(parseListView(window.location.hash.replace(/^#/, '')));
     window.addEventListener(URL_CHANGE_EVENT, read);
     return () => window.removeEventListener(URL_CHANGE_EVENT, read);
   }, [setShown]);

@@ -2311,6 +2311,11 @@
       "policySwitchedOnNoCheck": "{{name}} ist wieder aktiv, die Prüfung der Geräte wurde aber nicht eingeplant. Starten Sie die Prüfung in der Liste."
     },
     "deploymentList": {
+      "policyWindow": {
+        "type": "Wartungsfenster der Richtlinien",
+        "starts": "Startet in Wartungsfenstern · {{toStart}} von {{total}} noch zu starten",
+        "inProgress": "In Bearbeitung · {{toStart}} von {{total}} noch zu starten"
+      },
       "running": "Wird ausgeführt",
       "completed": "Abgeschlossen",
       "failed": "Fehlgeschlagen",
@@ -2353,6 +2358,44 @@
       "waitingForWindow": "Wartet auf das Wartungsfenster"
     },
     "deploymentProgress": {
+      "policyWindow": {
+        "toStart": "Noch zu starten",
+        "onItsWay": "Unterwegs",
+        "startsInWindow": "Startet im eigenen Wartungsfenster",
+        "noWindow": "Kein Wartungsfenster",
+        "opensTooLate": "Fenster öffnet zu spät",
+        "cancelledTooLate": "Zu spät abgebrochen",
+        "alreadyHandedOver": "Die Installation war bereits übergeben. Ihr Ergebnis ist noch nicht bekannt.",
+        "opens": "Öffnet {{time}}",
+        "openUntil": "Jetzt offen, bis {{time}}",
+        "lookingUp": "Die nächste Öffnung wird ermittelt.",
+        "withYourTime": "{{time}} ({{yourTime}} Ihre Zeit)",
+        "waitsUntil": "Wartet bis {{time}}",
+        "missedWindow": "Die Installation konnte im letzten Fenster nicht beginnen.",
+        "earlierInstall": "Die frühere Installation läuft möglicherweise noch. Die nächste startet danach.",
+        "setWindow": "Fenster in den Konfigurationsrichtlinien festlegen",
+        "withoutWindow_one": "{{count}} Gerät hat kein rechtzeitiges Wartungsfenster. Gibt ihm keine Richtlinie eines, endet seine Wartezeit ohne Installation.",
+        "withoutWindow_other": "{{count}} Geräte haben kein rechtzeitiges Wartungsfenster. Gibt ihnen keine Richtlinie eines, endet ihre Wartezeit ohne Installation.",
+        "refreshedEveryMinute": "Geräte warten, Aktualisierung einmal pro Minute",
+        "noDevicesLeft": "In dieser Bereitstellung sind keine Geräte mehr",
+        "retryTitle": "{{name}} erneut versuchen?",
+        "retryReading": "Fehlgeschlagene Geräte werden gelesen…",
+        "retryReadFailed": "Die fehlgeschlagenen Geräte konnten nicht gelesen werden. Ein neuer Versuch ist daher noch nicht möglich.",
+        "retryNone": "Kein Gerät ist mehr fehlgeschlagen. Es gibt nichts erneut zu versuchen.",
+        "retryDevices_one": "{{formatted}} fehlgeschlagenes Gerät wartet wieder.",
+        "retryDevices_other": "{{formatted}} fehlgeschlagene Geräte warten wieder.",
+        "retryWindows": "Jedes installiert, sobald sein Wartungsfenster öffnet, oder in Kürze, wenn es jetzt offen ist. Die Wartezeit beträgt höchstens {{days}} Tage.",
+        "retryRunsAgain": "Hat ein Gerät nie geantwortet, ist sein Installationsprogramm möglicherweise schon gelaufen und läuft dann eventuell noch einmal.",
+        "retryLeft_one": "{{formatted}} weiteres fehlgeschlagenes Gerät bleibt übrig. Versuchen Sie es dafür anschließend erneut.",
+        "retryLeft_other": "{{formatted}} weitere fehlgeschlagene Geräte bleiben übrig. Versuchen Sie es dafür anschließend erneut.",
+        "retryConfirm": "Geräte erneut versuchen",
+        "retried_one": "{{count}} Gerät wartet wieder auf sein Wartungsfenster.",
+        "retried_other": "{{count}} Geräte warten wieder auf ihre Wartungsfenster.",
+        "skipped_one": "{{count}} Gerät wurde übersprungen, da es nicht mehr fehlgeschlagen ist.",
+        "skipped_other": "{{count}} Geräte wurden übersprungen, da sie nicht mehr fehlgeschlagen sind.",
+        "nothingRetried": "Es wurde nichts erneut versucht: Keines der gewählten Geräte ist mehr fehlgeschlagen.",
+        "retryNotKnown": "Der Server hat nicht geantwortet. Daher ist nicht bekannt, ob der neue Versuch angenommen wurde. Die Bereitstellung wird neu gelesen."
+      },
       "queued": "In der Warteschlange",
       "running": "Wird ausgeführt",
       "completed": "Abgeschlossen",
@@ -3195,6 +3238,18 @@
       "allSkipped": "Alle Geräte mit dieser Anwendung wurden übersprungen. Die Gründe stehen unten."
     },
     "cancelDeployment": {
+      "policyWindow": {
+        "toStart_one": "{{formatted}} Gerät hat noch nicht begonnen und wird nicht installieren.",
+        "toStart_other": "{{formatted}} Geräte haben noch nicht begonnen und werden nicht installieren.",
+        "noneToStart": "Kein Gerät wartet mehr auf sein Wartungsfenster.",
+        "onTheWay_one": "{{formatted}} Installation ist möglicherweise schon auf dem Gerät. Eine Installation, die ein Gerät bereits hat, läuft zu Ende, und ihr Ergebnis wird hier angezeigt. Eine noch nicht übergebene wird ebenfalls abgebrochen.",
+        "onTheWay_other": "{{formatted}} Installationen sind möglicherweise schon auf den Geräten. Eine Installation, die ein Gerät bereits hat, läuft zu Ende, und ihr Ergebnis wird hier angezeigt. Eine noch nicht übergebene wird ebenfalls abgebrochen.",
+        "cancelled_one": "{{formatted}} Gerät wurde abgebrochen und wird nicht installieren.",
+        "cancelled_other": "{{formatted}} Geräte wurden abgebrochen und werden nicht installieren.",
+        "nothing": "Es wurde nichts abgebrochen.",
+        "handedOver_one": "{{formatted}} Installation war bereits übergeben. Sie läuft zu Ende, und ihr Ergebnis wird angezeigt.",
+        "handedOver_other": "{{formatted}} Installationen waren bereits übergeben. Sie laufen zu Ende, und ihre Ergebnisse werden angezeigt."
+      },
       "title": "{{name}} abbrechen?",
       "waiting_one": "{{count}} Gerät steht noch aus. Es wird abgebrochen, und eine noch nicht gesendete Installation wird nicht mehr gesendet.",
       "waiting_other": "{{count}} Geräte stehen noch aus. Sie werden abgebrochen, und noch nicht gesendete Installationen werden nicht mehr gesendet.",

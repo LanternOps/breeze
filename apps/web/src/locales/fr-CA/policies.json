@@ -2311,6 +2311,11 @@
       "policySwitchedOnNoCheck": "{{name}} est de nouveau active, mais la vérification de ses appareils n’a pas été planifiée. Lancez la vérification depuis la liste."
     },
     "deploymentList": {
+      "policyWindow": {
+        "type": "Fenêtres de maintenance des politiques",
+        "starts": "Démarre dans les fenêtres de maintenance · {{toStart}} sur {{total}} à démarrer",
+        "inProgress": "En cours · {{toStart}} sur {{total}} à démarrer"
+      },
       "running": "En cours",
       "completed": "Terminé",
       "failed": "Échec",
@@ -2353,6 +2358,44 @@
       "waitingForWindow": "En attente de la fenêtre de maintenance"
     },
     "deploymentProgress": {
+      "policyWindow": {
+        "toStart": "À démarrer",
+        "onItsWay": "En route",
+        "startsInWindow": "Démarre dans sa fenêtre de maintenance",
+        "noWindow": "Aucune fenêtre de maintenance",
+        "opensTooLate": "La fenêtre s’ouvre trop tard",
+        "cancelledTooLate": "Annulé trop tard",
+        "alreadyHandedOver": "L’installation avait déjà été transmise. Son résultat n’est pas encore connu.",
+        "opens": "Ouverture le {{time}}",
+        "openUntil": "Ouverte maintenant, jusqu’au {{time}}",
+        "lookingUp": "Recherche de sa prochaine ouverture en cours.",
+        "withYourTime": "{{time}} ({{yourTime}}, votre heure)",
+        "waitsUntil": "Attend jusqu’au {{time}}",
+        "missedWindow": "L’installation n’a pas pu commencer dans la dernière fenêtre.",
+        "earlierInstall": "L’installation précédente est peut-être encore en cours. La suivante démarrera après elle.",
+        "setWindow": "Définir une fenêtre dans Politiques de configuration",
+        "withoutWindow_one": "{{count}} appareil n’a pas de fenêtre de maintenance à temps. Si aucune politique ne lui en donne une, son attente se termine sans installation.",
+        "withoutWindow_other": "{{count}} appareils n’ont pas de fenêtre de maintenance à temps. Si aucune politique ne leur en donne une, leur attente se termine sans installation.",
+        "refreshedEveryMinute": "Appareils en attente, actualisation une fois par minute",
+        "noDevicesLeft": "Il ne reste aucun appareil dans ce déploiement",
+        "retryTitle": "Réessayer {{name}} ?",
+        "retryReading": "Lecture des appareils en échec…",
+        "retryReadFailed": "Impossible de lire les appareils en échec. Aucune nouvelle tentative n’est possible pour l’instant.",
+        "retryNone": "Plus aucun appareil n’est en échec. Il n’y a rien à réessayer.",
+        "retryDevices_one": "{{formatted}} appareil en échec repasse en attente.",
+        "retryDevices_other": "{{formatted}} appareils en échec repassent en attente.",
+        "retryWindows": "Chacun installe à l’ouverture de sa fenêtre de maintenance, ou sous peu si elle est déjà ouverte, pendant {{days}} jours au maximum.",
+        "retryRunsAgain": "Si un appareil n’a jamais répondu, son programme d’installation a peut-être déjà été exécuté et pourrait l’être de nouveau.",
+        "retryLeft_one": "Il reste {{formatted}} autre appareil en échec. Relancez une nouvelle tentative pour celui-ci.",
+        "retryLeft_other": "Il reste {{formatted}} autres appareils en échec. Relancez une nouvelle tentative pour ceux-ci.",
+        "retryConfirm": "Réessayer les appareils",
+        "retried_one": "{{count}} appareil attend de nouveau sa fenêtre de maintenance.",
+        "retried_other": "{{count}} appareils attendent de nouveau leurs fenêtres de maintenance.",
+        "skipped_one": "{{count}} appareil a été ignoré, car il n’est plus en échec.",
+        "skipped_other": "{{count}} appareils ont été ignorés, car ils ne sont plus en échec.",
+        "nothingRetried": "Aucune nouvelle tentative, car plus aucun des appareils choisis n’est en échec.",
+        "retryNotKnown": "Le serveur n’a pas répondu. On ne sait donc pas si la nouvelle tentative a été acceptée. Le déploiement est relu."
+      },
       "queued": "En file d’attente",
       "running": "En cours",
       "completed": "Terminé",
@@ -3195,6 +3238,18 @@
       "allSkipped": "Tous les appareils ayant cette application ont été ignorés. Les raisons figurent ci-dessous."
     },
     "cancelDeployment": {
+      "policyWindow": {
+        "toStart_one": "{{formatted}} appareil n’a pas commencé et n’installera rien.",
+        "toStart_other": "{{formatted}} appareils n’ont pas commencé et n’installeront rien.",
+        "noneToStart": "Plus aucun appareil n’attend sa fenêtre de maintenance.",
+        "onTheWay_one": "{{formatted}} installation est peut-être déjà sur son appareil. Une installation déjà reçue va jusqu’au bout, et son résultat s’affiche ici. Celle qui n’a pas encore été transmise est aussi annulée.",
+        "onTheWay_other": "{{formatted}} installations sont peut-être déjà sur leurs appareils. Une installation déjà reçue va jusqu’au bout, et son résultat s’affiche ici. Celle qui n’a pas encore été transmise est aussi annulée.",
+        "cancelled_one": "{{formatted}} appareil a été annulé et n’installera rien.",
+        "cancelled_other": "{{formatted}} appareils ont été annulés et n’installeront rien.",
+        "nothing": "Rien n’a été annulé.",
+        "handedOver_one": "{{formatted}} installation avait déjà été transmise. Elle va jusqu’au bout, et son résultat s’affiche.",
+        "handedOver_other": "{{formatted}} installations avaient déjà été transmises. Elles vont jusqu’au bout, et leurs résultats s’affichent."
+      },
       "title": "Annuler {{name}}?",
       "waiting_one": "{{count}} appareil est encore en attente. Il est annulé, et une installation qui ne lui a pas été envoyée ne le sera pas.",
       "waiting_other": "{{count}} appareils sont encore en attente. Ils sont annulés, et les installations qui ne leur ont pas été envoyées ne le seront pas.",

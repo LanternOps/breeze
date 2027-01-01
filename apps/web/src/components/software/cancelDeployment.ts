@@ -1,14 +1,31 @@
 import { i18n } from "@/lib/i18n";
+import { formatNumber } from "@/lib/i18n/format";
 import { runAction, handleActionError } from "@/lib/runAction";
 import { isUnknownOutcome, requireApiAnswer } from "@/lib/unknownOutcome";
 import { fetchWithAuth } from "../../stores/auth";
 import { showToast } from "../shared/Toast";
 import type { SoftwareDeploymentCounts } from "./DeploymentList";
+import type { PolicyWindowCancelNumbers } from "./deploymentPolicyWindow";
 
-type CancelAnswer = {
+type CancelAnswer = PolicyWindowCancelNumbers & {
   data?: { counts?: SoftwareDeploymentCounts };
   cancelledQueuedCommands?: number;
 };
+
+/** What the numbers of a deployment in maintenance windows say; null without them, and when nothing was left to cancel. */
+function windowsToast(answer: CancelAnswer): { type: "success" | "info"; message: string } | null {
+  const cancelled = Number(answer.cancelledWaiting ?? 0) + Number(answer.cancelledQueued ?? 0);
+  const handedOver = Number(answer.alreadyHandedOver ?? 0);
+  if (cancelled + handedOver === 0) return null;
+  const of = (count: number) => ({ count, formatted: formatNumber(count) });
+  const parts = [
+    cancelled > 0
+      ? i18n.t("policies:software.cancelDeployment.policyWindow.cancelled", of(cancelled))
+      : i18n.t("policies:software.cancelDeployment.policyWindow.nothing"),
+  ];
+  if (handedOver > 0) parts.push(i18n.t("policies:software.cancelDeployment.policyWindow.handedOver", of(handedOver)));
+  return { type: cancelled > 0 ? "success" : "info", message: parts.join(" ") };
+}
 
 /**
  * Cancels a deployment and says what the answer says. The server answers 200
@@ -36,6 +53,11 @@ export async function cancelDeployment(
     const counts = answer.data?.counts;
     if (!counts) {
       sayNotKnown();
+      return;
+    }
+    const ofWindows = windowsToast(answer);
+    if (ofWindows) {
+      showToast(ofWindows);
       return;
     }
     if (counts.cancelled > cancelledBefore || Number(answer.cancelledQueuedCommands) > 0) {

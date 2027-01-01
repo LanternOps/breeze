@@ -18,6 +18,10 @@ export type InFlightStage = "sent" | "downloading" | "installing" | "running";
 export interface InFlightSource {
   status: string;
   queuedOffline?: boolean;
+  /** Waits for its maintenance window: a command it still names is the last attempt's. */
+  waiting?: boolean;
+  /** Cancelled too late: the row says that in place of a stage. */
+  cancelRequested?: boolean;
   sentAt?: string | null;
   agentStage?: string | null;
   agentStageAt?: string | null;
@@ -56,7 +60,7 @@ function parseTime(value?: string | null): number | null {
 
 /** Derive the in-flight presentation for a result row, or null when the row is not in flight. */
 export function describeInFlight(row: InFlightSource, nowMs: number = Date.now()): InFlightState | null {
-  if (row.status !== "pending" || row.queuedOffline) return null;
+  if (row.status !== "pending" || row.queuedOffline || row.waiting || row.cancelRequested) return null;
   const sentMs = parseTime(row.sentAt);
   if (sentMs === null) return null;
 

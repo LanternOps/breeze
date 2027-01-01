@@ -23,10 +23,23 @@ import {
 } from "./DeploymentList";
 import { installErrorText } from "./installRefusal";
 import { SOFTWARE_INSTALL_SERVER_TIMEOUT_MS, commandOutputExcerpt, type ListPageSize } from "@breeze/shared";
+import {
+  isPolicyWindow,
+  lacksWindow,
+  openDevices,
+  policyWindowStatusText,
+  windowState,
+  type PolicyWindowResultFields,
+} from "./deploymentPolicyWindow";
+import { RetryDeploymentDialog } from "./deploymentProgress/RetryDeploymentDialog";
+import { SetWindowLink, WindowDetails, WithoutWindowNotice, windowStateStyles } from "./deploymentProgress/WindowDetails";
+import { retryInWindows } from "./deploymentProgress/retryDeployment";
+import { useDeploymentPolling } from "./deploymentProgress/useDeploymentPolling";
 import { describeInFlight, type InFlightStage } from "./deploymentInFlight";
 import { DeviceCell } from "../shared/list";
 import { ListPager, lastPage } from "../shared/list/ListPager";
 import {
+  EmptyState,
   ErrorState,
   LoadErrorState,
   LoadingState,
@@ -41,8 +54,12 @@ import { FilterSelect } from "../shared/FilterSelect";
 import RestorePointBadge, { type RestorePointBadgeOutcome } from "../restorePoints/RestorePointBadge";
 
 export const DEPLOYMENT_POLL_INTERVAL_MS = 5000;
+/** While devices only wait for their maintenance windows. */
+export const WAITING_POLL_INTERVAL_MS = 60_000;
 const RESULTS_LIMIT: ListPageSize = 200;
 const ALL = "all";
+/** The filter for devices that wait for their maintenance window: no status of its own. */
+const WAITING = "waiting";
 
 type DeploymentDetail = {
   id: string;
@@ -56,7 +73,7 @@ type DeploymentDetail = {
   counts: SoftwareDeploymentCounts;
 };
 
-type DeploymentResultRow = {
+type DeploymentResultRow = PolicyWindowResultFields & {
   id: string;
   deploymentId: string;
   deviceId: string;
@@ -129,6 +146,8 @@ const resultStatusStyles: Record<
 
 /** Header caption under the percentage: one label per real aggregate status. */
 function headerStatusLabel(d: DeploymentDetail): string {
+  const ofWindows = policyWindowStatusText(d);
+  if (ofWindows) return ofWindows;
   switch (d.status) {
     case "completed":
       return i18n.t("policies:software.deploymentProgress.deploymentComplete");
@@ -216,9 +235,16 @@ const inOrg = (orgId: string | undefined) => (orgId ? `?${new URLSearchParams({ 
 function resultsUrl(deploymentId: string, orgId: string | undefined, { status, page, pageSize }: ResultsView): string {
   const params = new URLSearchParams({ limit: String(pageSize) });
   if (page > 1) params.set("offset", String((page - 1) * pageSize));
-  if (status !== ALL) params.set("status", status);
+  if (status === WAITING) params.set("waiting", "true");
+  else if (status !== ALL) params.set("status", status);
   if (orgId) params.set("orgId", orgId);
   return `/software/deployments/${deploymentId}/results?${params}`;
+}
+
+/** Every device that has not ended was cancelled too late, as far as the whole list is on screen: nothing is left to cancel. */
+function allCancelledTooLate(rows: DeploymentResultRow[] | null, counts: SoftwareDeploymentCounts): boolean {
+  const open = (rows ?? []).filter((row) => row.status === "pending");
+  return open.length > 0 && open.length === counts.pending + counts.inProgress && open.every((row) => row.cancelRequested);
 }
 
 /** Another deployment starts anew, at its first page and without a filter. */
@@ -241,6 +267,9 @@ function DeploymentProgressView({
   const [error, setError] = useState<LoadError | null>(null);
   const [retrying, setRetrying] = useState(false);
   const [cancelOpen, setCancelOpen] = useState(false);
+  // A deployment in windows keeps the numbers it was asked about while the page reads on.
+  const [cancelAsked, setCancelAsked] = useState<{ toStart: number; onTheWay: number }>();
+  const [retryOpen, setRetryOpen] = useState(false);
   const [cancelling, setCancelling] = useState(false);
 
   // Every read asks for the view on screen at that moment, and only the newest
@@ -295,16 +324,20 @@ function DeploymentProgressView({
   const isPolling =
     deployment?.status === "pending" || deployment?.status === "in_progress";
 
+  const windowed = deployment !== null && isPolicyWindow(deployment);
+  const open = deployment?.counts ? openDevices(deployment.counts) : { toStart: 0, onTheWay: 0 };
+  const onlyWaiting = windowed && open.toStart > 0 && open.onTheWay === 0;
+
   // Poll while the deployment is still moving; terminal aggregate statuses
-  // (completed / completed_with_errors / failed / cancelled) stop the interval,
-  // and unmount clears it.
-  useEffect(() => {
-    if (!isPolling) return;
-    const interval = setInterval(() => {
-      if (!reading.current) void fetchData();
-    }, DEPLOYMENT_POLL_INTERVAL_MS);
-    return () => clearInterval(interval);
-  }, [isPolling, fetchData]);
+  // (completed / completed_with_errors / failed / cancelled) stop it, and
+  // unmount ends it.
+  const readAgain = useCallback(() => {
+    if (!reading.current) void fetchData();
+  }, [fetchData]);
+  useDeploymentPolling(
+    !isPolling ? null : onlyWaiting ? WAITING_POLL_INTERVAL_MS : DEPLOYMENT_POLL_INTERVAL_MS,
+    readAgain,
+  );
 
   // A deployment that ended under the open question takes the question with it;
   // a retry must not bring it back.
@@ -338,6 +371,17 @@ function DeploymentProgressView({
       );
     } finally {
       setRetrying(false);
+    }
+  }, [mutationUrl, fetchData]);
+
+  const handleRetryInWindows = useCallback(async (deviceIds: string[]) => {
+    try {
+      setRetrying(true);
+      await retryInWindows(mutationUrl("retry"), deviceIds);
+      await fetchData();
+    } finally {
+      setRetrying(false);
+      setRetryOpen(false);
     }
   }, [mutationUrl, fetchData]);
 
@@ -420,7 +464,9 @@ function DeploymentProgressView({
   const percent =
     counts.total > 0 ? Math.round((finished / counts.total) * 100) : 0;
   const cancellable =
-    canDeploy && (deployment.status === "pending" || deployment.status === "in_progress");
+    canDeploy && (deployment.status === "pending" || deployment.status === "in_progress")
+    && !(windowed && (counts.total === 0 || allCancelledTooLate(results, counts)));
+  const withoutWindow = (results ?? []).filter((row) => row.waiting && lacksWindow(row)).length;
   const progressVariant =
     counts.failed > 0 && counts.completed === 0
       ? ("error" as const)
@@ -461,7 +507,9 @@ function DeploymentProgressView({
             data-testid="deployment-auto-refresh"
           >
             <Activity className="h-3.5 w-3.5 text-emerald-500" />
-            {i18n.t("policies:software.deploymentProgress.autoRefreshing")}
+            {onlyWaiting
+              ? t("policies:software.deploymentProgress.policyWindow.refreshedEveryMinute")
+              : i18n.t("policies:software.deploymentProgress.autoRefreshing")}
           </div>
         )}
       </div>
@@ -497,6 +545,31 @@ function DeploymentProgressView({
         />
 
         <div className="mt-4 grid gap-4 sm:grid-cols-5">
+          {windowed && (
+            <button
+              type="button"
+              aria-pressed={view.status === WAITING}
+              onClick={() => setView({ ...view, status: view.status === WAITING ? ALL : WAITING, page: 1 })}
+              className={cn(
+                "rounded-md border bg-muted/30 p-4 text-left hover:border-primary/50 focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring",
+                view.status === WAITING && "border-primary",
+              )}
+              data-testid="deployment-tile-to-start"
+            >
+              <span className="block text-xs uppercase text-muted-foreground">
+                {t("policies:software.deploymentProgress.policyWindow.toStart")}
+              </span>
+              <span className="mt-2 block text-lg font-semibold">{open.toStart}</span>
+            </button>
+          )}
+          {windowed && (
+            <div className="rounded-md border bg-muted/30 p-4" data-testid="deployment-tile-on-its-way">
+              <p className="text-xs uppercase text-muted-foreground">
+                {t("policies:software.deploymentProgress.policyWindow.onItsWay")}
+              </p>
+              <p className="mt-2 text-lg font-semibold">{open.onTheWay}</p>
+            </div>
+          )}
           <div
             className="rounded-md border bg-muted/30 p-4"
             data-testid="deployment-tile-completed"
@@ -506,6 +579,7 @@ function DeploymentProgressView({
             </p>
             <p className="mt-2 text-lg font-semibold">{counts.completed}</p>
           </div>
+          {!windowed && (
           <div
             className="rounded-md border bg-muted/30 p-4"
             data-testid="deployment-tile-in-progress"
@@ -515,6 +589,8 @@ function DeploymentProgressView({
             </p>
             <p className="mt-2 text-lg font-semibold">{counts.inProgress}</p>
           </div>
+          )}
+          {!windowed && (
           <div
             className="rounded-md border bg-muted/30 p-4"
             data-testid="deployment-tile-pending"
@@ -524,6 +600,7 @@ function DeploymentProgressView({
             </p>
             <p className="mt-2 text-lg font-semibold">{counts.pending}</p>
           </div>
+          )}
           <div
             className="rounded-md border bg-muted/30 p-4"
             data-testid="deployment-tile-failed"
@@ -551,8 +628,11 @@ function DeploymentProgressView({
             <button
               type="button"
               data-testid="deployment-cancel"
-              disabled={cancelling}
-              onClick={() => setCancelOpen(true)}
+              disabled={cancelling || (windowed && retrying)}
+              onClick={() => {
+                setCancelAsked(windowed ? open : undefined);
+                setCancelOpen(true);
+              }}
               className="inline-flex h-9 items-center justify-center rounded-md border px-4 text-sm font-medium text-destructive hover:bg-destructive/10 disabled:opacity-50"
             >
               {i18n.t("common:actions.cancel")}
@@ -562,8 +642,8 @@ function DeploymentProgressView({
           <button
             type="button"
             data-testid="deployment-retry-failed"
-            disabled={counts.failed === 0 || retrying}
-            onClick={() => void handleRetryFailed()}
+            disabled={counts.failed === 0 || retrying || (windowed && cancelling)}
+            onClick={() => (windowed ? setRetryOpen(true) : void handleRetryFailed())}
             className="inline-flex h-9 items-center justify-center gap-2 rounded-md border bg-background px-4 text-sm font-medium hover:bg-muted disabled:opacity-50"
           >
             <RefreshCcw className="h-4 w-4" />
@@ -594,6 +674,9 @@ function DeploymentProgressView({
             <option value={ALL}>
               {i18n.t("policies:software.deploymentList.allStatuses")}
             </option>
+            {windowed && (
+              <option value={WAITING}>{t("policies:software.deploymentProgress.policyWindow.toStart")}</option>
+            )}
             {/* What the server stores. "Downloading" and the like come from the agent's
                 reports on a device that is stored as pending. */}
             <option value="pending">{t("policies:software.deploymentProgress.notFinished")}</option>
@@ -627,6 +710,10 @@ function DeploymentProgressView({
           </div>
         )}
 
+        <WithoutWindowNotice count={withoutWindow}>
+          {morePages && <> {t("policies:software.deploymentProgress.countedOnThisPage")}</>}
+        </WithoutWindowNotice>
+
         <StateRegion
           label={i18n.t("policies:software.deploymentProgress.perDeviceStatus")}
           className="mt-4"
@@ -658,6 +745,11 @@ function DeploymentProgressView({
             onClearFilters={() => setView({ ...view, status: ALL, page: 1 })}
             testId="deployment-results-no-match"
           />
+        ) : windowed && counts.total === 0 ? (
+          <EmptyState
+            title={t("policies:software.deploymentProgress.policyWindow.noDevicesLeft")}
+            testId="deployment-no-devices"
+          />
         ) : (
         <div className="overflow-x-auto rounded-md border">
           <table className="min-w-full divide-y">
@@ -685,6 +777,7 @@ function DeploymentProgressView({
                   result.errorMessage,
                 );
                 const inFlight = describeInFlight(result);
+                const ofWindow = windowState(result);
                 // #10307: the vendor's reason (e.g. ctrld "Invalid provisioning
                 // code") is often only in the output, never in the exit code.
                 // ANSI-stripped, bounded tail; rendered as a text node only.
@@ -692,7 +785,9 @@ function DeploymentProgressView({
                   result.status === "failed"
                     ? commandOutputExcerpt(result.output)
                     : null;
-                const style = result.queuedOffline
+                const style = ofWindow
+                  ? windowStateStyles[ofWindow]
+                  : result.queuedOffline
                   ? queuedOfflineStyle
                   : managerUnavailable
                     ? managerUnavailableStyle
@@ -723,6 +818,7 @@ function DeploymentProgressView({
                           ? t(/* i18n-dynamic */ style.labelKey)
                           : result.status}
                       </span>
+                      {ofWindow && <WindowDetails row={result} state={ofWindow} />}
                       {result.restorePoint && (
                         <div className="mt-1">
                           <RestorePointBadge outcome={result.restorePoint} />
@@ -789,6 +885,9 @@ function DeploymentProgressView({
                       ) : (
                         !outputExcerpt && "—"
                       )}
+                      {result.status === "failed" && lacksWindow(result) && (
+                        <p className="mt-1"><SetWindowLink /></p>
+                      )}
                       {outputExcerpt && (
                         <div
                           className="mt-1 max-w-md"
@@ -830,9 +929,20 @@ function DeploymentProgressView({
           name={deployment.name}
           pendingCount={counts.pending}
           runningCount={counts.inProgress}
+          windows={cancelAsked}
           isLoading={cancelling}
           onClose={() => setCancelOpen(false)}
           onConfirm={() => void handleCancel()}
+        />
+      )}
+      {retryOpen && canDeploy && (
+        <RetryDeploymentDialog
+          name={deployment.name}
+          deploymentId={deploymentId}
+          orgId={orgId ?? deployment.orgId}
+          isLoading={retrying}
+          onClose={() => setRetryOpen(false)}
+          onConfirm={(deviceIds) => void handleRetryInWindows(deviceIds)}
         />
       )}
     </div>

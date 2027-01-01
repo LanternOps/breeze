@@ -25,6 +25,13 @@ describe("describeInFlight (#3578)", () => {
     expect(describeInFlight({ ...pending, sentAt: null }, NOW)).toBeNull();
   });
 
+  it("is null for a device that waits for its window, though it still names its last command", () => {
+    expect(describeInFlight({ ...pending, waiting: true }, NOW)).toBeNull();
+    // Cancelled too late: the row says that in place of a stage.
+    expect(describeInFlight({ ...pending, cancelRequested: true }, NOW)).toBeNull();
+    expect(describeInFlight({ ...pending, waiting: false, cancelRequested: false }, NOW)).not.toBeNull();
+  });
+
   it("falls back to 'sent' timed from the send for agents that report no stage", () => {
     expect(describeInFlight(pending, NOW)).toEqual({
       stage: "sent",

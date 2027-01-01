@@ -2311,6 +2311,11 @@
       "policySwitchedOnNoCheck": "{{name}} is active again, but its devices were not scheduled to be checked. Start the check from the list."
     },
     "deploymentList": {
+      "policyWindow": {
+        "type": "Maintenance windows of policies",
+        "starts": "Starts in maintenance windows · {{toStart}} of {{total}} to start",
+        "inProgress": "In progress · {{toStart}} of {{total}} to start"
+      },
       "running": "Running",
       "completed": "Completed",
       "failed": "Failed",
@@ -2353,6 +2358,44 @@
       "waitingForWindow": "Waiting for the maintenance window"
     },
     "deploymentProgress": {
+      "policyWindow": {
+        "toStart": "To start",
+        "onItsWay": "On its way",
+        "startsInWindow": "Starts in its maintenance window",
+        "noWindow": "No maintenance window",
+        "opensTooLate": "Window opens too late",
+        "cancelledTooLate": "Cancelled too late",
+        "alreadyHandedOver": "The install was already handed over. Its outcome is not known yet.",
+        "opens": "Opens {{time}}",
+        "openUntil": "Open now, until {{time}}",
+        "lookingUp": "Its next opening is being looked up.",
+        "withYourTime": "{{time}} ({{yourTime}} your time)",
+        "waitsUntil": "Waits until {{time}}",
+        "missedWindow": "The install could not begin in the last window.",
+        "earlierInstall": "The earlier install may still be running. The next one starts after it.",
+        "setWindow": "Set a window in Configuration Policies",
+        "withoutWindow_one": "{{count}} device has no maintenance window in time. If no policy gives it one, its wait ends without an install.",
+        "withoutWindow_other": "{{count}} devices have no maintenance window in time. If no policy gives them one, their wait ends without an install.",
+        "refreshedEveryMinute": "Devices are waiting: refreshed once a minute",
+        "noDevicesLeft": "No devices are left in this deployment",
+        "retryTitle": "Retry {{name}}?",
+        "retryReading": "Reading the failed devices…",
+        "retryReadFailed": "The failed devices could not be read, so nothing can be retried yet.",
+        "retryNone": "No device is failed any more, so there is nothing to retry.",
+        "retryDevices_one": "{{formatted}} failed device goes back to waiting.",
+        "retryDevices_other": "{{formatted}} failed devices go back to waiting.",
+        "retryWindows": "Each one installs when its maintenance window opens, or soon if it is open now, for up to {{days}} days.",
+        "retryRunsAgain": "If a device never answered, its installer may have run already and may run again.",
+        "retryLeft_one": "{{formatted}} more failed device is left. Retry again for it.",
+        "retryLeft_other": "{{formatted}} more failed devices are left. Retry again for them.",
+        "retryConfirm": "Retry devices",
+        "retried_one": "{{count}} device waits for its maintenance window again.",
+        "retried_other": "{{count}} devices wait for their maintenance windows again.",
+        "skipped_one": "{{count}} device was skipped: it is not failed any more.",
+        "skipped_other": "{{count}} devices were skipped: they are not failed any more.",
+        "nothingRetried": "Nothing was retried: no chosen device is failed any more.",
+        "retryNotKnown": "The server did not answer, so it is not known whether the retry was accepted. The deployment is read again."
+      },
       "queued": "Queued",
       "running": "Running",
       "completed": "Completed",
@@ -3195,6 +3238,18 @@
       "allSkipped": "Every device with this application was skipped. The reasons are below."
     },
     "cancelDeployment": {
+      "policyWindow": {
+        "toStart_one": "{{formatted}} device has not started and will not install.",
+        "toStart_other": "{{formatted}} devices have not started and will not install.",
+        "noneToStart": "No device waits for its maintenance window any more.",
+        "onTheWay_one": "{{formatted}} install may already be with its device. An install that a device has finishes, and its result is shown here. One that was not handed over yet is cancelled too.",
+        "onTheWay_other": "{{formatted}} installs may already be with their devices. An install that a device has finishes, and its result is shown here. One that was not handed over yet is cancelled too.",
+        "cancelled_one": "{{formatted}} device was cancelled and will not install.",
+        "cancelled_other": "{{formatted}} devices were cancelled and will not install.",
+        "nothing": "Nothing was cancelled.",
+        "handedOver_one": "{{formatted}} install was already handed over: it finishes, and its result is shown.",
+        "handedOver_other": "{{formatted}} installs were already handed over: they finish, and their results are shown."
+      },
       "title": "Cancel {{name}}?",
       "waiting_one": "{{count}} device is still pending. It is cancelled, and an install that has not been sent to it is not sent.",
       "waiting_other": "{{count}} devices are still pending. They are cancelled, and installs that have not been sent to them are not sent.",
