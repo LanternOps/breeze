@@ -30,6 +30,34 @@ export function pickTrustCopy<T>(copy: Record<SupportedLocale, T>, locale: strin
 }
 
 /**
+ * The locale for a page that has no published locale to follow (an unknown address, a document link): the
+ * visitor's first language we have. A tag matches exactly, or else by language ('es-MX' reads es-419).
+ */
+export function visitorTrustLocale(tags: readonly string[]): SupportedLocale {
+  for (const tag of tags) {
+    const wanted = tag.toLowerCase();
+    const match = SUPPORTED_LOCALES.find((l) => l.toLowerCase() === wanted)
+      ?? SUPPORTED_LOCALES.find((l) => l.split('-')[0] === wanted.split('-')[0]);
+    if (match) return match;
+  }
+  return 'en';
+}
+
+/** The tags of an Accept-Language header, most wanted first; a refused (`q=0`) or unreadable one is left out. */
+export function acceptLanguageTags(header: string | null): string[] {
+  return (header ?? '')
+    .split(',')
+    .map((part) => {
+      const [tag = '', ...params] = part.split(';').map((p) => p.trim());
+      const q = params.find((p) => p.startsWith('q='));
+      return { tag, q: q ? Number(q.slice(2)) : 1 };
+    })
+    .filter(({ tag, q }) => tag !== '' && tag !== '*' && q > 0)
+    .sort((a, b) => b.q - a.q)
+    .map(({ tag }) => tag);
+}
+
+/**
  * Test helper for every copy module: each locale must exist, carry exactly the English key set, and never hold
  * an empty string. Returns human-readable problems (empty = OK).
  */

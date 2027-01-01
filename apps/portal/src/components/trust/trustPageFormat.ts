@@ -104,6 +104,12 @@ export function cardMeta(
   };
 }
 
+/** `<html lang>`, title and description of the "no page here" answer, in the visitor's language. */
+export function unavailableMeta(locale: SupportedLocale): { lang: string; title: string; description: string } {
+  const t = pickTrustCopy(pageCopy, locale);
+  return { lang: locale, title: t.pageTitle, description: t.genericDescription };
+}
+
 function isKnownLocale(l: string): boolean {
   return (SUPPORTED_LOCALES as readonly string[]).includes(l);
 }

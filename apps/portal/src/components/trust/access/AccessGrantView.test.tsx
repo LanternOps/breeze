@@ -38,11 +38,13 @@ describe('AccessGrantView', () => {
     fetchGrant.mockResolvedValue(null);
     const { unmount } = render(<AccessGrantView />);
     await waitFor(() => expect(screen.getByTestId('trust-access-invalid')).toBeInTheDocument());
+    expect(screen.getByRole('alert')).toHaveTextContent('This link is invalid or has expired. Ask for the documents again on the trust page.');
     unmount();
     fetchGrant.mockClear();
     window.history.replaceState(null, '', '/trust/access/download');
     render(<AccessGrantView />);
     await waitFor(() => expect(screen.getByTestId('trust-access-invalid')).toBeInTheDocument());
+    expect(screen.getByRole('alert')).toHaveTextContent('This link is invalid or has expired. Ask for the documents again on the trust page.');
     expect(fetchGrant).not.toHaveBeenCalled();
   });
 

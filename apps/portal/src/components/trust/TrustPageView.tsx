@@ -10,6 +10,7 @@ import TrustDocumentsList from './TrustDocumentsList';
 import TrustFaq from './TrustFaq';
 import TrustFrameworkView from './TrustFrameworkView';
 import HardeningSafeguards from './HardeningSafeguards';
+import { TrustPageUnavailable } from './TrustPageUnavailable';
 import TrustHistory from './TrustHistory';
 import TrustSubprocessors from './TrustSubprocessors';
 
@@ -37,7 +38,7 @@ export default function TrustPageView({ partnerSlug, orgSlug, card, previewToken
   const early = pickTrustCopy(pageCopy, card?.locale);
   if (loading) return <div data-testid="trust-page-loading" className="mx-auto max-w-lg p-8 text-center text-sm text-muted-foreground">{early.loading}</div>;
   if (error != null || !data) {
-    return <div data-testid="trust-page-error" className="mx-auto max-w-lg p-8 text-center"><p className="text-sm text-muted-foreground">{early.unavailable}</p></div>;
+    return <TrustPageUnavailable locale={card?.locale} />;
   }
   const { stale, lastEvaluatedAt } = data;
   // A stored W1 (schemaVersion 1) snapshot stays renderable: English, public documents, no W2 block.

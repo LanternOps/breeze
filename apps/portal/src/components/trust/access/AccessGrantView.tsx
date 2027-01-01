@@ -56,7 +56,7 @@ export default function AccessGrantView() {
     <section className="mx-auto max-w-xl rounded-lg border bg-card p-6 text-sm" data-testid="trust-access-grant">
       <h1 className="mb-3 text-lg font-semibold">{t.grantHeading}</h1>
       {load.kind === 'loading' && <p className="text-muted-foreground">{t.loading}</p>}
-      {load.kind === 'bad' && <p data-testid="trust-access-invalid" role="alert">{t.invalid}</p>}
+      {load.kind === 'bad' && <p data-testid="trust-access-invalid" role="alert">{t.invalid} <span data-testid="trust-access-ask-again">{t.askAgain}</span></p>}
       {load.kind === 'retry' && (
         <div role="alert">
           <p className="mb-3 text-destructive" data-testid="trust-access-retry">{t.retry}</p>
