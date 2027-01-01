@@ -1,5 +1,24 @@
 {
   "aiAgentsRuns": {
+    "filters": {
+      "category": "Execução",
+      "queued": "Na fila desde",
+      "last24Hours": "Últimas 24 horas",
+      "last7Days": "Últimos 7 dias",
+      "last30Days": "Últimos 30 dias",
+      "unlistedAgent": "um agente que não está na lista",
+      "unknownDevice": "um dispositivo que não pode ser exibido",
+      "counted": {
+        "ticketsTriaged": "Execuções que fizeram a triagem de um chamado, de {{from}} a {{to}}",
+        "narrativesDelivered": "Execuções que entregaram um relatório semanal, de {{from}} a {{to}}",
+        "fleetDesignsDelivered": "Execuções que entregaram um projeto de frota, de {{from}} a {{to}}"
+      },
+      "refused": {
+        "notHere": "A lista de execuções não pode ser filtrada por isto",
+        "twice": "A lista aceita uma condição neste campo",
+        "timeRange": "Este intervalo de tempo não pode ser usado"
+      }
+    },
     "live": {
       "label": "Atualizando ao vivo"
     },
@@ -1714,6 +1733,8 @@
     "genericError": "Ocorreu um erro",
     "createFailed": "Falha ao criar a chave de registro",
     "expiresAtPast": "A expiração deve estar no futuro.",
+    "expiresAtTooLate": "A expiração pode ser no máximo {{duration}} a partir de agora.",
+    "expiresAtLimit": "No máximo {{duration}} a partir de agora.",
     "deleteFailed": "Falha ao excluir a chave de registro",
     "deleted": "Chave de registro \"{{name}}\" excluída",
     "rotateFailed": "Falha ao rotacionar a chave de registro",
@@ -3350,9 +3371,7 @@
       "description": "Todas as execuções em suas organizações acessíveis, mais recentes primeiro.",
       "filters": {
         "agent": "Agente",
-        "allAgents": "Todos os agentes",
-        "status": "Status",
-        "allStatuses": "Todos os status"
+        "status": "Status"
       },
       "columns": {
         "agent": "Agente",
@@ -3801,6 +3820,7 @@
         "alertsJudged": "Alertas avaliados",
         "noiseFlagged": "Marcados como ruído",
         "ticketsTriaged": "Chamados triados",
+        "ticketsTriagedNote": "“Chamados triados” é contado uma vez por dia. A lista que ele abre é lida agora e, por isso, pode mostrar execuções que ainda não foram contadas.",
         "draftsSent": "Rascunhos enviados",
         "fixesExecuted": "Correções executadas",
         "promoteEligible": "Operações elegíveis para promoção",
@@ -6086,6 +6106,13 @@
     "emptyHint": "Quando alguém autorizar um cliente MCP (Claude.ai, ChatGPT, Cursor, …) a acessar os dados do seu parceiro, ele aparecerá aqui para que você possa revogar o acesso a qualquer momento.",
     "app": "Aplicativo",
     "registered": "Registrado",
+    "authorizedBy": "Autorizado por",
+    "nobody": "Ninguém mais usa",
+    "showMorePeople_one": "Mostrar mais {{count}} pessoa",
+    "showMorePeople_other": "Mostrar mais {{count}} pessoas",
+    "showFewerPeople": "Mostrar menos",
+    "peopleNotNamed_one": "e mais {{count}} pessoa",
+    "peopleNotNamed_other": "e mais {{count}} pessoas",
     "lastUsed": "Usado pela última vez",
     "never": "Nunca",
     "actions": "Ações",
@@ -6093,9 +6120,17 @@
     "notEnabledTitle": "Os apps conectados não estão ativados neste servidor",
     "notEnabledBody": "O MCP OAuth está desativado neste servidor. Defina MCP_OAUTH_ENABLED=true e reinicie a API para permitir apps conectados.",
     "revokeConfirm": "Revogar acesso para {{name}}? O token de acesso deixará de funcionar em 10 minutos.",
+    "revokeConfirmPeople_one": "Revogar o acesso de {{name}}? O aplicativo é usado por: {{people}}. O acesso por este aplicativo termina em até 10 minutos, e essa pessoa precisará autorizá-lo novamente para continuar usando.",
+    "revokeConfirmPeople_other": "Revogar o acesso de {{name}}? O aplicativo é usado por: {{people}}. O acesso por este aplicativo termina em até 10 minutos, e cada pessoa precisará autorizá-lo novamente para continuar usando.",
+    "revokeConfirmCount_one": "Revogar o acesso de {{name}}? {{count}} pessoa usa o aplicativo. O acesso por este aplicativo termina em até 10 minutos, e essa pessoa precisará autorizá-lo novamente para continuar usando.",
+    "revokeConfirmCount_other": "Revogar o acesso de {{name}}? {{count}} pessoas usam o aplicativo. O acesso por este aplicativo termina em até 10 minutos, e cada uma precisará autorizá-lo novamente para continuar usando.",
+    "revokeConfirmNobody": "Revogar o acesso de {{name}}? Ninguém mais usa este aplicativo, portanto ninguém perde o acesso.",
     "revokeFailed": "Falha na revogação ({{status}})",
     "revokeTitle": "Revogar aplicativo conectado",
     "revokeSuccess": "Acesso de {{name}} revogado",
+    "revokeSuccessPeople_one": "Acesso de {{name}} revogado. {{count}} pessoa precisa autorizá-lo novamente para usar.",
+    "revokeSuccessPeople_other": "Acesso de {{name}} revogado. {{count}} pessoas precisam autorizá-lo novamente para usar.",
+    "revokeSuccessNobody": "Acesso de {{name}} revogado. Ninguém mais usava o aplicativo.",
     "revokeFailedGeneric": "Falha na revogação",
     "networkError": "Erro de rede",
     "networkErrorDuringRevoke": "Erro de rede durante a revogação",

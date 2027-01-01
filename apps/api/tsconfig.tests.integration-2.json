@@ -1,0 +1,22 @@
+{
+  // Everything under src/__tests__ that integration-1 does not take:
+  // `exclude` repeats its `include`.
+  "extends": "./tsconfig.tests.base.json",
+  "compilerOptions": { "tsBuildInfoFile": "./.tsbuild/tests-integration-2.tsbuildinfo" },
+  "include": [
+    "src/__tests__/**/*.test.ts"
+  ],
+  "exclude": [
+    "node_modules", "dist",
+    "src/__tests__/integration/a*.test.ts", "src/__tests__/integration/a*/**/*.test.ts",
+    "src/__tests__/integration/b*.test.ts", "src/__tests__/integration/b*/**/*.test.ts",
+    "src/__tests__/integration/c*.test.ts", "src/__tests__/integration/c*/**/*.test.ts",
+    "src/__tests__/integration/d*.test.ts", "src/__tests__/integration/d*/**/*.test.ts",
+    "src/__tests__/integration/e*.test.ts", "src/__tests__/integration/e*/**/*.test.ts",
+    "src/__tests__/integration/f*.test.ts", "src/__tests__/integration/f*/**/*.test.ts",
+    "src/__tests__/integration/g*.test.ts", "src/__tests__/integration/g*/**/*.test.ts",
+    "src/__tests__/integration/h*.test.ts", "src/__tests__/integration/h*/**/*.test.ts",
+    "src/__tests__/integration/i*.test.ts", "src/__tests__/integration/i*/**/*.test.ts"
+  ],
+  "references": [{ "path": "./tsconfig.src.json" }, { "path": "./tsconfig.tests.support.json" }]
+}

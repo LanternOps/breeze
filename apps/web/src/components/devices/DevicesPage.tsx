@@ -342,6 +342,8 @@ function DevicesPageContent({ pinned, hosted }: DevicesPageContentProps) {
   // devices:write. UX only; the API enforces it. Also closes their dialogs
   // when a deep link (#add-manual-asset, #import-definitions, …) names one.
   const canWriteDevices = can('devices', 'write');
+  // The same grant as the Add device menu item: a link may not open what the menu does not offer.
+  const canInstallAgent = can('organizations', 'write');
   // Org scope is shown by the top-bar switcher and, since #9035, as a muted
   // suffix in this page's heading (ContextScopeLine skips /devices). orgStoreOrgs
   // is still used to name orgs in the run-script confirm dialog.
@@ -2289,7 +2291,7 @@ function DevicesPageContent({ pinned, hosted }: DevicesPageContentProps) {
       />
       </StateRegion>
 
-      {!inHost && <AddDeviceModal isOpen={showAddDevice} initialSiteId={addDeviceSiteId} onClose={() => {
+      {!inHost && <AddDeviceModal isOpen={showAddDevice && canInstallAgent} initialSiteId={addDeviceSiteId} onClose={() => {
         setShowAddDevice(false);
         // Drop the token (and its site) so a later open from the button starts on the first site.
         if (dialogInHash(window.location.hash) === 'add-device') setDevicesDialogHash(null);
@@ -2307,6 +2309,7 @@ function DevicesPageContent({ pinned, hosted }: DevicesPageContentProps) {
         orgs={orgs}
         sites={sites}
         existing={editingManualAsset}
+        readOnly={!canWriteDevices}
         linkableDevices={devices.filter((d) => (d.deviceClass ?? 'agent') !== 'manual')}
       />
 

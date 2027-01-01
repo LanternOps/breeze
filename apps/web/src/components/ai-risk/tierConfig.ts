@@ -456,7 +456,7 @@ export const TIER_DEFINITIONS: TierDefinition[] = [
       // Full-control W11 (#6781): bookkeeping that changes nothing on a device and can be undone or is only recorded.
       { name: 'manage_security_recommendations (complete/dismiss)', description: 'Mark a security recommendation completed or dismissed for one organization (reopen in the web app)', category: 'Security & Compliance' },
       { name: 'manage_access_reviews (decide_item)', description: 'Record keep/revoke on an access review item; nothing changes until a person completes the review (needs your MFA session)', category: 'Security & Compliance' },
-      { name: 'manage_audit_baselines (request_apply)', description: 'Request that an audit baseline be applied to devices; a different person approves it in the web app', category: 'Security & Compliance' },
+      { name: 'manage_audit_baselines (request_apply)', description: 'Request that an audit baseline be applied to devices; a person approves it in the web app', category: 'Security & Compliance' },
       // Full-control W12 (#6782): reversible, tenant-internal (writes need your MFA session).
       { name: 'manage_software_catalog (create/update/import_package)', description: 'Add a software package to the catalog or edit its name and description (a partner-wide package needs approval)', category: 'Fleet Operations' },
       { name: 'manage_software_deployments (cancel)', description: 'Cancel the pending installs of a software deployment', category: 'Fleet Operations' },

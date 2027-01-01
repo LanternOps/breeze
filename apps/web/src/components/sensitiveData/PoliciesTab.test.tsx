@@ -6,6 +6,7 @@ vi.mock('../../stores/auth', () => ({ registerOrgIdProvider: vi.fn(), fetchWithA
 vi.mock('../../stores/orgStore', () => ({
   useOrgStore: (selector: (s: { currentOrgId: string | null }) => unknown) => selector({ currentOrgId: 'org-1' }),
 }));
+vi.mock('@/hooks/useDefaultTimezone', () => ({ useDefaultTimezone: () => 'America/Denver' }));
 vi.mock('@/hooks/useDefaultOwnerScope', () => ({
   useDefaultOwnerScope: () => ({ isPartnerScope: false, defaultOwnerScope: 'organization' }),
 }));
@@ -111,6 +112,20 @@ describe('sensitive-data PoliciesTab (#9697, #9683)', () => {
     await waitFor(() => expect(fetchMock.mock.calls.some(([, init]) => init?.method === 'PUT')).toBe(true));
     const put = fetchMock.mock.calls.find(([, init]) => init?.method === 'PUT')!;
     expect(JSON.parse(String(put[1]?.body)).schedule).toMatchObject({ type: 'cron', cron: '0 2 * * *', enabled: false });
+  });
+
+  it('creates a cron schedule in the default zone, and says so in the form (#15049)', async () => {
+    routeList([]);
+    render(<PoliciesTab />);
+    fireEvent.click((await screen.findAllByRole('button', { name: /new policy|create policy|add policy/i }))[0]!);
+    fireEvent.change(screen.getByDisplayValue('Manual'), { target: { value: 'cron' } });
+    expect(await screen.findByText('Cron Expression (America/Denver)')).toBeInTheDocument();
+    fireEvent.change(screen.getByPlaceholderText('0 2 * * *'), { target: { value: '0 2 * * *' } });
+    fireEvent.change(screen.getAllByRole('textbox')[0]!, { target: { value: 'Nightly' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Create' }));
+    await waitFor(() => expect(fetchMock.mock.calls.some(([, init]) => init?.method === 'POST')).toBe(true));
+    const post = fetchMock.mock.calls.find(([, init]) => init?.method === 'POST')!;
+    expect(JSON.parse(String(post[1]?.body)).schedule).toEqual({ type: 'cron', cron: '0 2 * * *', timezone: 'America/Denver' });
   });
 
   it('preserves a stored timezone and deviceIds on edit and previews in that zone', async () => {

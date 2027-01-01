@@ -1605,7 +1605,7 @@ describe('PatchesPage', () => {
         if (url === '/update-rings') return makeJsonResponse({ data: [] });
         if (url === '/patches?view=catalog') return makeJsonResponse({ data: [] });
         if (url === '/patches/compliance') return makeJsonResponse({ data: { totalDevices: 0, compliantDevices: 0, devicesNeedingPatches: [] } });
-        if (url === '/patches/jobs?page=1&limit=25') {
+        if (url === '/patches/jobs?page=1&limit=50') {
           return makeJsonResponse({
             data: [{
               id: 'job-1',
@@ -1628,9 +1628,9 @@ describe('PatchesPage', () => {
       render(<PatchesPage />);
 
       fireEvent.click(await screen.findByRole('button', { name: /Jobs/i }));
-      await waitFor(() => expect(window.location.hash).toBe('#jobs'));
+      await waitFor(() => expect(window.location.hash).toMatch(/^#jobs(&jobs\.size=50)?$/));
 
-      await waitFor(() => expect(fetchMock).toHaveBeenCalledWith('/patches/jobs?page=1&limit=25'));
+      await waitFor(() => expect(fetchMock).toHaveBeenCalledWith('/patches/jobs?page=1&limit=50', expect.anything()));
       expect(await desktop().findByText('AI-initiated patch install')).toBeInTheDocument();
     });
 
@@ -1642,7 +1642,7 @@ describe('PatchesPage', () => {
         if (url === '/update-rings') return makeJsonResponse({ data: [] });
         if (url === '/patches?view=catalog') return makeJsonResponse({ data: [] });
         if (url === '/patches/compliance') return makeJsonResponse({ data: { totalDevices: 0, compliantDevices: 0, devicesNeedingPatches: [] } });
-        if (url === '/patches/jobs?page=1&limit=25') {
+        if (url === '/patches/jobs?page=1&limit=50') {
           return makeJsonResponse({
             data: [{
               id: 'job-1',
@@ -1678,7 +1678,7 @@ describe('PatchesPage', () => {
 
       render(<PatchesPage />);
 
-      fireEvent.click(await screen.findByTestId('patch-job-row-job-1'));
+      fireEvent.click(within(await screen.findByTestId('patch-jobs-table')).getByRole('link', { name: 'AI-initiated patch install' }));
 
       expect(await screen.findByTestId('patch-job-detail-drawer')).toBeInTheDocument();
       await waitFor(() => expect(fetchMock).toHaveBeenCalledWith('/patches/jobs/job-1'));

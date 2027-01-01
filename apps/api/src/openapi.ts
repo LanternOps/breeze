@@ -774,7 +774,7 @@ API requests are rate-limited to ensure fair usage. Rate limit headers are inclu
           executionId: { type: 'string', format: 'uuid' },
           commandId: { type: 'string', format: 'uuid' },
           batchId: { type: 'string', format: 'uuid' },
-          delivery: { type: 'string', enum: ['delivered', 'queued_offline'] }
+          delivery: { type: 'string', enum: ['delivered', 'indeterminate', 'queued_offline'] }
         }
       },
       ScriptRunGroupTarget: {
@@ -4162,7 +4162,8 @@ API requests are rate-limited to ensure fair usage. Rate limit headers are inclu
           { name: 'osType', in: 'query', schema: { type: 'string', enum: ['windows', 'macos', 'linux'] } },
           { name: 'language', in: 'query', schema: { type: 'string', enum: ['powershell', 'bash', 'python', 'cmd'] } },
           { name: 'search', in: 'query', schema: { type: 'string' } },
-          { name: 'includeSystem', in: 'query', schema: { type: 'string', enum: ['true', 'false'] } }
+          { name: 'includeSystem', in: 'query', schema: { type: 'string', enum: ['true', 'false'] } },
+          { name: 'includeContent', in: 'query', description: 'Set to false to leave `content` out of each script.', schema: { type: 'string', enum: ['true', 'false'], default: 'true' } }
         ],
         responses: {
           '200': {

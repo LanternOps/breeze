@@ -164,7 +164,7 @@ export function FlowEnableDialog({
   const simpleKey = errorCode ? SIMPLE_ERRORS[errorCode] : undefined;
 
   return (
-    <Dialog open={open} onClose={onClose} title={t('enable.title')} maxWidth="lg" className="p-6">
+    <Dialog open={open} onClose={onClose} title={t('enable.title')} maxWidth="lg" className="max-h-[calc(100vh-4rem)] overflow-y-auto p-6">
       <div className="space-y-4" data-testid="flow-enable-dialog">
         <h2 className="text-lg font-semibold">{t('enable.title')}</h2>
         <p className="text-sm text-muted-foreground">{t('enable.body')}</p>

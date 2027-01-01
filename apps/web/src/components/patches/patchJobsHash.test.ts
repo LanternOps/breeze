@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import {
-  adoptPatchListLink, jobsPageFromHash, openJobFromHash, orgAgnosticPatchesHash, ringEditorFromHash,
-  withJobsPage, withOpenJob, withPatchesTab, withRingEditor,
+  adoptPatchListLink, openJobFromHash, orgAgnosticPatchesHash, ringEditorFromHash,
+  withJobsPageSize, withOpenJob, withPatchesTab, withRingEditor,
 } from './patchesHash';
 
 const JOB = '33333333-3333-4333-8333-333333333333';
@@ -21,20 +21,28 @@ describe('an open patch job in the address', () => {
     expect(openJobFromHash('#jobs&job=..%2F..%2Fdevices')).toBeNull();
   });
 
+  it('takes the search, filter, order and page of its results with it when it closes or another one opens', () => {
+    const open = `#jobs&jobs.page=3&job=${JOB}&job.q=host&job.filters=x&job.sort=device&job.page=2&job.size=25`;
+    expect(withOpenJob(open, null)).toBe('#jobs&jobs.page=3');
+    expect(withOpenJob(open, RING)).toBe(`#jobs&jobs.page=3&job=${RING}`);
+    expect(withOpenJob(open, JOB)).toBe(open);
+    expect(openJobFromHash(open)).toBe(JOB);
+    expect(orgAgnosticPatchesHash(open)).toBe('jobs');
+  });
+
   it('stays behind with the organization it belongs to', () => {
     expect(orgAgnosticPatchesHash(`#jobs&jobs.page=3&job=${JOB}`)).toBe('jobs');
   });
 });
 
-describe('the page of the job list in the address', () => {
-  it('is written from the second page on, and read back', () => {
-    expect(withJobsPage('#jobs', 2)).toBe('#jobs&jobs.page=2');
-    expect(withJobsPage('#jobs&jobs.page=2', 1)).toBe('#jobs');
-    expect(jobsPageFromHash('#jobs&jobs.page=2')).toBe(2);
+describe('a link to a page of the job list', () => {
+  it('from before the list wrote its page size means pages of 25', () => {
+    expect(withJobsPageSize('#jobs&jobs.page=2')).toBe('#jobs&jobs.page=2&jobs.size=25');
+    expect(withJobsPageSize(`#jobs&jobs.page=2&job=${JOB}`)).toContain('jobs.size=25');
   });
 
-  it.each(['#jobs', '#jobs&jobs.page=0', '#jobs&jobs.page=-1', '#jobs&jobs.page=x', '#jobs&jobs.page=1.5'])('is the first for %s', (hash) => {
-    expect(jobsPageFromHash(hash)).toBe(1);
+  it.each(['#jobs', '#jobs&jobs.page=2&jobs.size=50', '#jobs&jobs.filters=x', ''])('%s stays as it is', (hash) => {
+    expect(withJobsPageSize(hash)).toBe(hash);
   });
 });
 

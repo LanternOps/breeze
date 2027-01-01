@@ -1,5 +1,24 @@
 {
   "aiAgentsRuns": {
+    "filters": {
+      "category": "Exécution",
+      "queued": "En file d’attente depuis",
+      "last24Hours": "24 dernières heures",
+      "last7Days": "7 derniers jours",
+      "last30Days": "30 derniers jours",
+      "unlistedAgent": "un agent qui n’est pas dans la liste",
+      "unknownDevice": "un appareil qui ne peut pas être affiché",
+      "counted": {
+        "ticketsTriaged": "Exécutions qui ont trié un ticket, du {{from}} au {{to}}",
+        "narrativesDelivered": "Exécutions qui ont livré un rapport hebdomadaire, du {{from}} au {{to}}",
+        "fleetDesignsDelivered": "Exécutions qui ont livré une conception du parc, du {{from}} au {{to}}"
+      },
+      "refused": {
+        "notHere": "La liste des exécutions ne peut pas être filtrée par ce critère",
+        "twice": "La liste accepte une seule condition sur ce champ",
+        "timeRange": "Cette période ne peut pas être utilisée"
+      }
+    },
     "live": {
       "label": "Mise à jour en direct"
     },
@@ -1714,6 +1733,8 @@
     "genericError": "Une erreur s’est produite",
     "createFailed": "Impossible de créer une clé d’inscription",
     "expiresAtPast": "La date d’expiration doit être dans le futur.",
+    "expiresAtTooLate": "L’expiration peut être au plus {{duration}} à partir de maintenant.",
+    "expiresAtLimit": "Au plus {{duration}} à partir de maintenant.",
     "deleteFailed": "Impossible de supprimer la clé d’inscription",
     "deleted": "Clé d’inscription « {{name}} » supprimée",
     "rotateFailed": "Impossible de faire tourner la clé d’inscription",
@@ -3350,9 +3371,7 @@
       "description": "Toutes les exécutions dans vos organisations accessibles, les plus récentes en premier.",
       "filters": {
         "agent": "Agent",
-        "allAgents": "Tous les agents",
-        "status": "Statut",
-        "allStatuses": "Tous les statuts"
+        "status": "Statut"
       },
       "columns": {
         "agent": "Agent",
@@ -3801,6 +3820,7 @@
         "alertsJudged": "Alertes évaluées",
         "noiseFlagged": "Signalées comme bruit",
         "ticketsTriaged": "Tickets triés",
+        "ticketsTriagedNote": "« Tickets triés » est compté une fois par jour. La liste qu’il ouvre est lue maintenant et peut donc montrer des exécutions qui ne sont pas encore comptées.",
         "draftsSent": "Brouillons envoyés",
         "fixesExecuted": "Correctifs appliqués",
         "promoteEligible": "Opérations admissibles à la promotion",
@@ -6076,6 +6096,13 @@
     "emptyHint": "Lorsque quelqu’un autorise un client MCP (Claude.ai, ChatGPT, Cursor, …) à accéder aux données de votre partenaire, il apparaît ici afin que vous puissiez révoquer l’accès à tout moment.",
     "app": "Application",
     "registered": "Enregistré",
+    "authorizedBy": "Autorisée par",
+    "nobody": "Plus personne ne l'utilise",
+    "showMorePeople_one": "Afficher {{count}} personne de plus",
+    "showMorePeople_other": "Afficher {{count}} personnes de plus",
+    "showFewerPeople": "Afficher moins",
+    "peopleNotNamed_one": "et {{count}} autre personne",
+    "peopleNotNamed_other": "et {{count}} autres personnes",
     "lastUsed": "Dernière utilisation",
     "never": "Jamais",
     "actions": "Actions",
@@ -6083,9 +6110,17 @@
     "notEnabledTitle": "Les applications connectées ne sont pas activées sur ce serveur",
     "notEnabledBody": "MCP OAuth est désactivé sur ce serveur. Définissez MCP_OAUTH_ENABLED=true et redémarrez l'API pour autoriser les applications connectées.",
     "revokeConfirm": "Révoquer l’accès pour {{name}} ? Leur jeton d’accès cessera de fonctionner dans les 10 minutes.",
+    "revokeConfirmPeople_one": "Révoquer l’accès pour {{name}} ? Elle est utilisée par : {{people}}. L’accès au moyen de cette application cessera dans les 10 minutes, et cette personne devra l’autoriser de nouveau pour continuer.",
+    "revokeConfirmPeople_other": "Révoquer l’accès pour {{name}} ? Elle est utilisée par : {{people}}. L’accès au moyen de cette application cessera dans les 10 minutes, et chaque personne devra l’autoriser de nouveau pour continuer.",
+    "revokeConfirmCount_one": "Révoquer l’accès pour {{name}} ? {{count}} personne l’utilise. L’accès au moyen de cette application cessera dans les 10 minutes, et cette personne devra l’autoriser de nouveau pour continuer.",
+    "revokeConfirmCount_other": "Révoquer l’accès pour {{name}} ? {{count}} personnes l’utilisent. L’accès au moyen de cette application cessera dans les 10 minutes, et chacune devra l’autoriser de nouveau pour continuer.",
+    "revokeConfirmNobody": "Révoquer l’accès pour {{name}} ? Plus personne n’utilise cette application : personne ne perd son accès.",
     "revokeFailed": "Échec de la révocation ({{status}})",
     "revokeTitle": "Révoquer l’application connectée",
     "revokeSuccess": "L’accès de {{name}} a été révoqué",
+    "revokeSuccessPeople_one": "L’accès de {{name}} a été révoqué. {{count}} personne doit l’autoriser de nouveau pour l’utiliser.",
+    "revokeSuccessPeople_other": "L’accès de {{name}} a été révoqué. {{count}} personnes doivent l’autoriser de nouveau pour l’utiliser.",
+    "revokeSuccessNobody": "L’accès de {{name}} a été révoqué. Plus personne ne l’utilisait.",
     "revokeFailedGeneric": "Échec de la révocation",
     "networkError": "Erreur réseau",
     "networkErrorDuringRevoke": "Erreur réseau lors de la révocation",

@@ -1111,6 +1111,7 @@
         "enableProxy": "Netzwerk-Proxy",
         "clipboardHostToViewer": "Zwischenablage vom Gerät",
         "clipboardViewerToHost": "Zwischenablage zum Gerät",
+        "blankWallpaper": "Hintergrundbild schwärzen",
         "sessionPromptMode": "Sitzungsabfrage",
         "consentUnavailableBehavior": "Wenn niemand antwortet",
         "requireSignedReleaseToken": "Signiertes Freigabe-Token erforderlich",
@@ -1535,6 +1536,12 @@
     "reportUsageMore": "und {{count}} weitere",
     "reportUsageNextRun": "Sie können sie trotzdem löschen. Jeder dieser Berichte schlägt bei seiner nächsten Ausführung fehl, bis eine andere Gruppe gewählt wird.",
     "reportUsageUnavailable": "Es konnte nicht geprüft werden, welche Berichte diese Gruppe verwenden.",
+    "policiesUsingGroup": "Richtlinien, die dieser Gruppe zugewiesen sind ({{count}}):",
+    "automationsUsingGroup": "Automatisierungen, die diese Gruppe verwenden ({{count}}):",
+    "groupRulesUsingGroup": "Andere Gruppen mit einer Regel, die diese Gruppe verwendet ({{count}}):",
+    "usagePolicyRemoved": "Beim Löschen wird die Gruppe aus diesen Richtlinien entfernt.",
+    "usageKeepsGroup": "Die Automatisierungen und Gruppenregeln verweisen weiter auf die gelöschte Gruppe, bis Sie sie ändern.",
+    "usageUnavailable": "Es konnte nicht geprüft werden, welche Richtlinien, Automatisierungen und Gruppen diese Gruppe verwenden.",
     "failedToRunScriptOnGroups": "Das Skript konnte nicht für Gruppen ausgeführt werden",
     "bulkScriptNoDevices": "Die ausgewählten Gruppen enthalten keine Geräte, auf denen Sie ein Skript ausführen können.",
     "bulkScriptTooManyDevices": "Die ausgewählten Gruppen enthalten {{count}} Geräte; ein Skript kann auf höchstens {{max}} gleichzeitig ausgeführt werden. Wählen Sie weniger Gruppen aus.",
@@ -2296,6 +2303,10 @@
   "devicePatchStatusTab": {
     "released": "Veröffentlicht am {{date}}",
     "compliance": {
+      "excluded_one": "{{count}} ausgeschlossen",
+      "excluded_other": "{{count}} ausgeschlossen",
+      "excludedHidden_one": "{{count}} ausgeschlossen (ausgeblendet)",
+      "excludedHidden_other": "{{count}} ausgeschlossen (ausgeblendet)",
       "compliant": "{{percent}} % konform",
       "description": "Ausstehende vs. installierte Updates",
       "installed": "{{count}} installiert",
@@ -2316,6 +2327,7 @@
       "message_other": "Installation von {{count}} Patches auf diesem Gerät einreihen? Möglicherweise ist ein Neustart erforderlich."
     },
     "controls": {
+      "hideExcluded": "Ausgeschlossene ausblenden",
       "description": "Scans und Installationen für dieses Gerät einreihen",
       "installOsPatches": "Ausstehende Betriebssystem-Patches installieren ({{count}})",
       "installThirdPartyPatches": "Installieren Sie Patches von Drittanbietern ({{count}})",
@@ -3190,6 +3202,7 @@
       "bulkWakeAllBlockedByPolicy": "Kein Wake gesendet: {{count}} durch die Wake-on-LAN-Richtlinie blockiert",
       "bulkWakeLookupFailedSkipped": "{{count}} konnten nicht geprüft werden, bitte erneut versuchen",
       "bulkWakeAllLookupFailed": "Kein Wake gesendet: {{count}} konnten nicht geprüft werden, bitte erneut versuchen",
+      "scriptDeliveryUnknownOne": "Die Verbindung brach ab, während das Skript an {{hostname}} gesendet wurde. Es ist nicht bekannt, ob es dort läuft, und es wird nicht erneut gesendet",
       "scriptQueuedOneOffline": "Skript „{{script}}“ für {{hostname}} eingereiht – wird ausgeführt, wenn sich das Gerät wieder verbindet, bevor die Ausführung verfällt",
       "matchingOrgUnknown": "Die Organisation der passenden Geräte konnte nicht bestimmt werden. Markieren Sie stattdessen die Geräte auf der Seite.",
       "matchingBusy": "Eine andere Aktion läuft noch. Versuchen Sie es erneut, wenn sie abgeschlossen ist."
@@ -4405,6 +4418,8 @@
     "addTitle": "Manuellen Asset hinzufügen",
     "editTitle": "Manuellen Asset bearbeiten",
     "cancel": "Abbrechen",
+    "viewTitle": "Manuelles Asset",
+    "close": "Schließen",
     "create": "Erstellen",
     "save": "Speichern",
     "unlink": "Verknüpfung aufheben",
@@ -5923,9 +5938,9 @@
     "listShowsGroup": "Die Liste zeigt eine Gruppe. Um daraus eine neue Gruppe zu erstellen, bearbeiten Sie zuerst die Regel der Gruppe.",
     "waitForList": "Warten Sie, bis die Liste diesen Filter anzeigt, und speichern Sie ihn dann in einer Gruppe.",
     "notSaved": {
-      "search": "Suchtext",
+      "maintenance": "Wartung: Die Gruppe kann auch Geräte enthalten, die diese Liste als in Wartung anzeigt",
+      "acknowledgedAlerts": "Anerkannte kritische Warnungen: Die Gruppe zählt nur aktive",
       "vpn": "VPN-Filter",
-      "deviceClass": "Geräteklasse",
       "sort": "Sortierreihenfolge",
       "columns": "Spaltenauswahl",
       "pageSize": "Seitengröße"
@@ -5949,7 +5964,11 @@
     "updateConfirm": "Gruppe aktualisieren",
     "updated": "Die Regel der Gruppe „{{name}}“ wurde aktualisiert",
     "updateFailed": "Die Gruppe konnte nicht aktualisiert werden",
-    "saveAsGroupPageFields": "Dieser Filter verwendet Felder, die nur diese Liste lesen kann, und kann daher keine Gerätegruppe sein"
+    "saveAsGroupPageFields": "Dieser Filter verwendet Felder, die nur diese Liste lesen kann, und kann daher keine Gerätegruppe sein",
+    "saveAsGroupPageFilter": "Der eigene Filter dieser Seite „{{name}}“ kann nicht in einer Gruppe gespeichert werden.",
+    "saveAsGroupSearch": "Entfernen Sie den Suchtext, um diesen Filter als Gruppe zu speichern.",
+    "saveAsGroupClass": "Eine Gruppe enthält nur Agent-Geräte. Wechseln Sie die Geräteklasse von „{{name}}“ zu Agent oder Alle, um diesen Filter als Gruppe zu speichern.",
+    "updateGroupPageFilter": "Diese Seite filtert auch nach „{{name}}“. Speichern Sie eine neue Gruppe, oder aktualisieren Sie die Regel der Gruppe auf der Seite „Geräte“."
   },
   "deviceListV2": {
     "label": "Geräte",
