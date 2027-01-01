@@ -1,12 +1,32 @@
-import { fireEvent, render, screen } from '@testing-library/react';
-import { describe, expect, it, vi } from 'vitest';
+import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
 import '@/lib/i18n';
 import AuditFilters from './AuditFilters';
 import { fetchWithAuth } from '../../stores/auth';
 
 vi.mock('../../stores/auth', () => ({
-  fetchWithAuth: vi.fn().mockResolvedValue({ ok: true, json: async () => ({ data: [] }) }),
+  fetchWithAuth: vi.fn(),
+  registerOrgIdProvider: vi.fn(),
 }));
+let granted: string[] = [];
+vi.mock('@/lib/permissions', () => ({
+  usePermissions: () => ({ permissions: [], can: (resource: string, action: string) => granted.includes(`${resource}:${action}`) }),
+}));
+
+const fetchMock = vi.mocked(fetchWithAuth);
+const answer = (status: number, body: unknown) => new Response(JSON.stringify(body), { status });
+const people = [
+  { id: 'u1', name: 'Dana Reed', email: 'dana@example.com' },
+  { id: 'u2', name: 'Sam Lee', email: 'sam@example.com' },
+  { id: 'u3', name: 'Sam Lee', email: 'sam.lee@example.com' },
+];
+
+beforeEach(() => {
+  granted = ['users:read'];
+  fetchMock.mockReset();
+  fetchMock.mockImplementation(async () => answer(200, { data: [] }));
+});
 
 describe('AuditFilters (#9672)', () => {
   it('offers real code prefixes (script, device, agent.command) as action options', () => {
@@ -86,65 +106,154 @@ describe('AuditFilters (#9672)', () => {
     expect(onApply).toHaveBeenCalledWith(applied);
   });
 
+  const applied = { datePreset: '7d' as const, userId: 'u1', userEmail: 'dana@example.com', actions: [], resources: [], search: '' };
+  const applyFilters = () => fireEvent.click(screen.getByRole('button', { name: /apply filters/i }));
+  const field = () => screen.getByTestId('audit-user-filter-trigger');
+
   it('keeps and shows the applied user while the users list has not loaded', () => {
-    vi.mocked(fetchWithAuth).mockReturnValueOnce(new Promise(() => {}));
+    fetchMock.mockReturnValueOnce(new Promise(() => {}));
     const onApply = vi.fn();
-    render(
-      <AuditFilters
-        initialFilters={{ datePreset: '7d', userId: 'u1', userEmail: 'dana@example.com', actions: [], resources: [], search: '' }}
-        onApply={onApply}
-      />
-    );
-    expect(screen.getByTestId('audit-user-filter-chip').textContent).toContain('dana@example.com');
-    fireEvent.click(screen.getByRole('button', { name: /apply filters/i }));
+    render(<AuditFilters initialFilters={applied} onApply={onApply} />);
+    expect(field()).toHaveTextContent('dana@example.com');
+    applyFilters();
     expect(onApply).toHaveBeenCalledWith(expect.objectContaining({ userId: 'u1', userEmail: 'dana@example.com' }));
   });
 
-  describe('a typed user', () => {
-    const people = [
-      { id: 'u1', name: 'Dana Reed', email: 'dana@example.com' },
-      { id: 'u2', name: 'Sam Lee', email: 'sam@example.com' },
-      { id: 'u3', name: 'Sam Lee', email: 'sam.lee@example.com' },
-    ];
-    const type = async (text: string) => {
-      vi.mocked(fetchWithAuth).mockResolvedValueOnce({ ok: true, json: async () => ({ data: people }) } as Response);
+  describe('the user', () => {
+    const open = async (props: Partial<Parameters<typeof AuditFilters>[0]> = {}) => {
+      fetchMock.mockImplementation(async () => answer(200, { data: people }));
       const onApply = vi.fn();
-      render(<AuditFilters onApply={onApply} />);
-      const field = screen.getByPlaceholderText('Search users');
-      fireEvent.focus(field);
-      await screen.findByText('dana@example.com');
-      fireEvent.change(field, { target: { value: text } });
-      const apply = () => fireEvent.click(screen.getByRole('button', { name: /apply filters/i }));
-      return { onApply, field, apply };
+      render(<AuditFilters onApply={onApply} {...props} />);
+      await userEvent.click(field());
+      await screen.findByRole('option', { name: /dana@example.com/ });
+      return { onApply };
+    };
+    const type = async (text: string) => {
+      const { onApply } = await open();
+      await userEvent.type(screen.getByPlaceholderText('Search users'), text);
+      return { onApply };
     };
 
-    it.each(['Dan', 'Nobody', 'Sam Lee'])('that names no single user ("%s") is said under the field, and nothing is applied', async (text) => {
-      const { onApply, field, apply } = await type(text);
+    it('is reached with Tab and picked with arrow keys and Enter', async () => {
+      fetchMock.mockImplementation(async () => answer(200, { data: people }));
+      const onApply = vi.fn();
+      render(<AuditFilters onApply={onApply} />);
+      for (let i = 0; i < 10 && document.activeElement !== field(); i++) await userEvent.tab();
+      expect(field()).toHaveFocus();
+      await userEvent.keyboard('{Enter}');
+      await screen.findByRole('option', { name: /dana@example.com/ });
+      await userEvent.keyboard('sam{ArrowDown}');
+      expect(screen.getByRole('option', { selected: true })).toHaveTextContent('sam.lee@example.com');
+      await userEvent.keyboard('{Enter}');
+      expect(screen.queryByRole('listbox')).toBeNull();
+      expect(field()).toHaveFocus();
+      expect(field()).toHaveAccessibleName('User: Sam Lee · sam.lee@example.com');
+      applyFilters();
+      expect(onApply).toHaveBeenCalledWith(expect.objectContaining({ userId: 'u3', userEmail: 'sam.lee@example.com' }));
+    });
+
+    it('is picked with the mouse, although another has the same name', async () => {
+      const { onApply } = await type('sam');
+      await userEvent.click(screen.getByText(/sam\.lee@example\.com/));
+      applyFilters();
+      expect(onApply).toHaveBeenCalledWith(expect.objectContaining({ userId: 'u3', userEmail: 'sam.lee@example.com' }));
+    });
+
+    it('stays as it was when Escape closes the list', async () => {
+      const { onApply } = await open({ initialFilters: applied });
+      await userEvent.keyboard('{ArrowDown}{ArrowDown}{Escape}');
+      expect(screen.queryByRole('listbox')).toBeNull();
+      expect(field()).toHaveFocus();
+      applyFilters();
+      expect(onApply).toHaveBeenCalledWith(expect.objectContaining({ userId: 'u1' }));
+    });
+
+    it('is taken out again with "All users"', async () => {
+      const { onApply } = await open({ initialFilters: applied });
+      await userEvent.click(within(screen.getByRole('listbox')).getByText('All users'));
+      expect(field()).toHaveTextContent('All users');
+      applyFilters();
+      expect(onApply).toHaveBeenCalledWith(expect.objectContaining({ userId: undefined, userEmail: undefined }));
+    });
+
+    it('that nobody has is said in the list', async () => {
+      await type('Nobody');
+      expect(screen.getByTestId('audit-user-filter-note')).toHaveTextContent('No users found');
+      expect(screen.getAllByRole('option').map((option) => option.textContent)).toEqual(['All users']);
+    });
+
+    it.each(['Dan', 'Nobody', 'Sam Lee'])('typed so that it names no single one ("%s") is said under the field, and nothing is applied', async (text) => {
+      const { onApply } = await type(text);
       expect(screen.queryByRole('alert')).toBeNull();
-      apply();
+      // A press beside the list closes it. What was typed stays in the field.
+      fireEvent.mouseDown(document.body);
+      expect(field()).toHaveTextContent(text);
+      applyFilters();
       const message = screen.getByRole('alert');
       expect(message).toHaveTextContent('Pick the user from the list. The filter is not applied.');
-      expect(field).toHaveAttribute('aria-invalid', 'true');
-      expect(field).toHaveAttribute('aria-describedby', message.id);
+      expect(screen.getByRole('group', { name: 'User' })).toHaveAttribute('aria-describedby', message.id);
       expect(onApply).not.toHaveBeenCalled();
 
-      fireEvent.change(field, { target: { value: '' } });
+      await userEvent.click(field());
+      await userEvent.click(within(screen.getByRole('listbox')).getByText('All users'));
       expect(screen.queryByRole('alert')).toBeNull();
-      apply();
+      applyFilters();
       expect(onApply).toHaveBeenCalledWith(expect.objectContaining({ userId: undefined }));
     });
 
-    it.each([['dana reed', 'u1'], [' SAM@example.com ', 'u2']])('that is exactly one name or email ("%s") is that user', async (text, id) => {
-      const { onApply, apply } = await type(text);
-      apply();
+    it.each([['dana reed', 'u1'], [' SAM@example.com ', 'u2']])('typed as exactly one name or email ("%s") is that one', async (text, id) => {
+      const { onApply } = await type(text);
+      applyFilters();
       expect(onApply).toHaveBeenCalledWith(expect.objectContaining({ userId: id }));
     });
+  });
 
-    it('picked from the list is applied although another has the same name', async () => {
-      const { onApply, apply } = await type('sam');
-      fireEvent.mouseDown(screen.getByText('sam.lee@example.com'));
-      apply();
-      expect(onApply).toHaveBeenCalledWith(expect.objectContaining({ userId: 'u3', userEmail: 'sam.lee@example.com' }));
+  describe('when the users cannot be read', () => {
+    it.each([
+      ['an error of the server', async () => answer(500, { error: 'boom' })],
+      ['no connection', async () => { throw new TypeError('Failed to fetch'); }],
+      ['an answer without a list', async () => answer(200, { data: null })],
+    ])('says so after %s, not "No users found", and Retry reads them', async (_what, failure) => {
+      fetchMock.mockImplementationOnce(failure as () => Promise<Response>);
+      render(<AuditFilters />);
+      expect(await screen.findByTestId('audit-users-failed')).toHaveTextContent('The users could not be loaded.');
+      await userEvent.click(field());
+      expect(screen.getByTestId('audit-user-filter-note')).toHaveTextContent('The users could not be loaded.');
+      expect(screen.queryByText('No users found')).toBeNull();
+
+      fetchMock.mockImplementation(async () => answer(200, { data: people }));
+      await userEvent.click(screen.getByTestId('audit-user-filter-retry'));
+      expect(await screen.findByRole('option', { name: /dana@example.com/ })).toBeInTheDocument();
+      expect(screen.queryByTestId('audit-users-failed')).toBeNull();
+    });
+
+    it('Retry under the field reads them too, and the applied user stays', async () => {
+      fetchMock.mockImplementationOnce(async () => answer(500, {}));
+      const onApply = vi.fn();
+      render(<AuditFilters initialFilters={applied} onApply={onApply} />);
+      fetchMock.mockImplementation(async () => answer(200, { data: people }));
+      await userEvent.click(await screen.findByTestId('audit-users-retry'));
+      await waitFor(() => expect(field()).toHaveTextContent('Dana Reed'));
+      applyFilters();
+      expect(onApply).toHaveBeenCalledWith(expect.objectContaining({ userId: 'u1' }));
+    });
+
+    it.each([
+      ['does not have the permission', () => { granted = []; }, 0],
+      ['is refused by the server', () => { fetchMock.mockImplementation(async () => answer(403, { error: 'no' })); }, 1],
+    ])('a person who %s is offered no list, and can still take the applied user out', async (_who, arrange, reads) => {
+      arrange();
+      const onApply = vi.fn();
+      render(<AuditFilters initialFilters={applied} onApply={onApply} />);
+      expect(await screen.findByTestId('audit-users-denied')).toHaveTextContent('You do not have access to the list of users.');
+      expect(screen.queryByTestId('audit-user-filter')).toBeNull();
+      expect(screen.queryByRole('button', { name: 'Retry' })).toBeNull();
+      expect(fetchMock).toHaveBeenCalledTimes(reads);
+      const chip = screen.getByTestId('audit-user-filter-chip');
+      expect(chip).toHaveTextContent('dana@example.com');
+      fireEvent.click(screen.getByRole('button', { name: 'Clear' }));
+      applyFilters();
+      expect(onApply).toHaveBeenCalledWith(expect.objectContaining({ userId: undefined }));
     });
   });
 

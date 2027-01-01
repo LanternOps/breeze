@@ -332,12 +332,14 @@ function flattenEntry(row: DbRow) {
 
 function toFullEntry(row: DbRow, includeDetails = true) {
   const log = row.log;
+  const { user, resource } = actorAndResource(row);
   const entry: Record<string, unknown> = {
     id: log.id,
     ...ownerOf(log),
     timestamp: log.timestamp.toISOString(),
-    ...actorAndResource(row),
+    user,
     action: log.action,
+    resource,
     category: deriveCategory(log.action),
     result: log.result,
     ipAddress: log.ipAddress ?? '',

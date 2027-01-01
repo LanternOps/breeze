@@ -26,7 +26,7 @@ export type AuditLogEntry = {
   action: string;
   resource: string;
   resourceType: string;
-  /** Sent by the search answer only. */
+  /** Absent when the entry does not record it. */
   resourceId?: string;
   details: string;
   ipAddress: string;
@@ -35,7 +35,7 @@ export type AuditLogEntry = {
   result?: AuditActionResult;
   sessionId: string;
   user: {
-    /** Sent by the search answer only. */
+    /** The actor's: a person's only beside the role `user`. */
     id?: string;
     name: string;
     email: string;
