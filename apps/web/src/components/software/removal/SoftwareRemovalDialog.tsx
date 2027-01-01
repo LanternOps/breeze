@@ -29,6 +29,7 @@ import { useEffect, useMemo, useState, type ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
 import {
   SOFTWARE_REMOVAL_SKIP_REASONS,
+  type SoftwareListConfirm,
   type SoftwareRemovalPreview,
   type SoftwareRemovalRunResult,
   type SoftwareRemovalSkipReason,
@@ -43,6 +44,8 @@ import { ConfirmDialog } from '../../shared/ConfirmDialog';
 import { showToast } from '../../shared/Toast';
 import { TypedCountConfirm, typedCountMatches } from '../../shared/TypedCountConfirm';
 import { removalProgressHash } from '../softwareDeviceList';
+import { useListQuestion } from '../titles/ListTakeoverDialog';
+import { confirmField, isListQuestion, listRefusalMessage } from '../titles/listQuestions';
 import { keepRemovingState, showKeepRemovingOn } from './keepRemovingResult';
 import { ScrollCueList } from './ScrollCueList';
 import { useSoftwareRemovalPreview } from './useSoftwareRemovalPreview';
@@ -179,6 +182,8 @@ export default function SoftwareRemovalDialog({ open, title, orgId, selection, s
 
   // A count typed for one preview never arms the button for another.
   const selectionKey = selection ? selection.deviceIds.join(',') : '';
+  // Keep removing may come back with a question; it belongs to this title, scope and selection.
+  const { start, element: questionDialog } = useListQuestion(JSON.stringify([open, name, vendor, orgId, siteId, selectionKey]));
   useEffect(() => {
     setTypedCount('');
     setKeepRemoving(false);
@@ -209,7 +214,8 @@ export default function SoftwareRemovalDialog({ open, title, orgId, selection, s
     const offline = plan.offline ?? 0;
     setSubmitting(true);
     setKeepRefused(false);
-    try {
+    // All of it is as it was when Confirm was pressed: a yes to a question repeats the same removal.
+    const send = async (confirm?: SoftwareListConfirm) => {
       const result = await runAction<SoftwareRemovalRunResult>({
         request: () =>
           fetchWithAuth('/software-inventory/remove', {
@@ -222,6 +228,7 @@ export default function SoftwareRemovalDialog({ open, title, orgId, selection, s
               ...(siteId ? { siteId } : {}),
               deviceIds,
               ...(keepPosted ? { keepRemoving: true } : {}),
+              ...confirmField(confirm),
             }),
           }),
         errorFallback: t('policies:software.removal.failed'),
@@ -231,9 +238,10 @@ export default function SoftwareRemovalDialog({ open, title, orgId, selection, s
             case 'KEEP_REMOVING_WOULD_ARM_LIST': return withTitles(t('errors:KEEP_REMOVING_WOULD_ARM_LIST'), data);
             case 'KEEP_REMOVING_APPROVED': return t('errors:KEEP_REMOVING_APPROVED');
             case 'SOFTWARE_POLICY_CHANGED': return t('policies:software.removal.keepRemovingListChanged');
-            default: return undefined;
+            default: return keepPosted ? listRefusalMessage(code, data, orgId) : undefined;
           }
         },
+        ...(keepPosted ? { suppressErrorToast: isListQuestion } : {}),
       });
       const runs = Array.isArray(result?.runs) ? result.runs : [];
       const queued = runs.reduce((n, r) => n + (r.queued ?? 0), 0);
@@ -259,7 +267,8 @@ export default function SoftwareRemovalDialog({ open, title, orgId, selection, s
       if (keepPosted && result?.keepRemoving) showKeepRemovingOn([name], result.keepRemoving);
       onQueued?.(result);
       onClose();
-    } catch (err) {
+    };
+    const onFailed = (err: unknown) => {
       if (err instanceof ActionError && err.status === 401) return;
       // The server arms the rule before queueing, so a refusal of keep removing
       // means nothing was removed; say that unticking it lets the removal run.
@@ -268,9 +277,20 @@ export default function SoftwareRemovalDialog({ open, title, orgId, selection, s
         console.error('[SoftwareRemovalDialog] the removal failed', err);
         showToast({ type: 'error', message: t('policies:software.removal.failed') });
       }
-    } finally {
-      setSubmitting(false);
-    }
+    };
+    await start({
+      action: 'keep',
+      titles: [{ name, vendor }],
+      // Keep removing is posted only with one organization; without it there is no question.
+      orgId: orgId ?? '',
+      confirmLabel: t('policies:software.removal.confirm', { count: deviceIds.length }),
+      also: t('policies:software.softwareInventory.listQuestion.alsoRemoves', {
+        name, count: deviceIds.length, formatted: formatNumber(deviceIds.length),
+      }),
+      send,
+      onSaved: () => {},
+      onFailed,
+    }, () => setSubmitting(false));
   };
 
   // One line says where the dialog stands; the states that end here carry their testid on it.
@@ -304,7 +324,7 @@ export default function SoftwareRemovalDialog({ open, title, orgId, selection, s
 
   const moreDevices = count - (plan?.samples.length ?? 0);
 
-  return (
+  const removalDialog = (
     <ConfirmDialog
       open={open}
       onClose={onClose}
@@ -486,6 +506,7 @@ export default function SoftwareRemovalDialog({ open, title, orgId, selection, s
       )}
     </ConfirmDialog>
   );
+  return <>{removalDialog}{questionDialog}</>;
 }
 
 /**
@@ -499,6 +520,12 @@ const KEEP_REMOVING_REFUSAL_CODES: ReadonlySet<string> = new Set([
   'KEEP_REMOVING_WOULD_ARM_LIST',
   'KEEP_REMOVING_APPROVED',
   'KEEP_REMOVING_WILDCARD',
+  'SOFTWARE_POLICY_WOULD_NOT_APPLY',
+  'SOFTWARE_DEFAULT_LIST_OFF',
+  'SOFTWARE_MANAGED_BY_POLICY',
+  'SOFTWARE_TITLE_REQUIRED',
+  'SOFTWARE_ANSWER_NOT_STORABLE',
+  'SOFTWARE_LIST_ANSWERS_NOT_READY',
 ]);
 
 function isKeepRemovingRefusal(err: ActionError): boolean {

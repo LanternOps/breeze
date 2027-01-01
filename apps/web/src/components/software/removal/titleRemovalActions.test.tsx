@@ -1,4 +1,4 @@
-import { act, fireEvent, render, renderHook, screen, waitFor } from '@testing-library/react';
+import { act, fireEvent, render, renderHook, screen, waitFor, within } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import '@/lib/i18n';
 
@@ -39,6 +39,8 @@ import { useTitleRemovalActions } from './titleRemovalActions';
 import { knownTitleRemovalSummary, resetTitleRemovalSummaryForTests, TitleRemovalStatus, titleRemovalStatusLine } from './TitleRemovalStatus';
 import { SOFTWARE_TITLE_STATUS_LINES } from '../titles/registry';
 import { softwareRemovalTitleKey } from '@breeze/shared';
+
+import { CODE_A, CODE_B, listOffRefusal, managedRefusal, takeoverQuestion, vendorsQuestion } from '../titles/listAnswers.fixture';
 
 const CHOOSE_ORG = 'Choose an organization to change its software lists';
 
@@ -425,5 +427,80 @@ describe('Software Inventory title removal actions', () => {
 
   it('the status line is registered under the badge', () => {
     expect(SOFTWARE_TITLE_STATUS_LINES).toContain(titleRemovalStatusLine);
+  });
+});
+
+// #15430 W3
+describe('the questions of Keep removing', () => {
+  const yes = () => fireEvent.click(screen.getByTestId('software-list-question-confirm'));
+  const question = () => screen.queryByTestId('software-list-question');
+  const keepDialog = () => screen.queryByTestId('software-keep-removing-confirm');
+  const sent = (n: number) => JSON.parse(fetchMock.mock.calls[n]![1].body);
+
+  function Harness({ c, onActions }: { c: SoftwareTitleActionContext; onActions: (a: ReturnType<typeof useTitleRemovalActions>['actions']) => void }) {
+    const provided = useTitleRemovalActions(c);
+    onActions(provided.actions);
+    return <>{provided.element}</>;
+  }
+
+  async function keep(c: SoftwareTitleActionContext, answer: unknown, status = 409) {
+    let actions: ReturnType<typeof useTitleRemovalActions>['actions'] = [];
+    const view = render(<Harness c={c} onActions={(a) => { actions = a; }} />);
+    const ids = [row(), row({ name: 'Slack', vendor: null })].map(titleRowId);
+    await act(async () => { await actions.find((a) => a.id === 'keep-removing')!.run({ mode: 'ids', ids, facts: [] }); });
+    fetchMock.mockResolvedValueOnce(json(answer, status));
+    await act(async () => fireEvent.click(screen.getByTestId('software-keep-removing-confirm-submit')));
+    return { rerender: (next: SoftwareTitleActionContext) => view.rerender(<Harness c={next} onActions={(a) => { actions = a; }} />) };
+  }
+
+  beforeEach(() => {
+    resetTitleRemovalSummaryForTests();
+    fetchMock.mockReset();
+    showToastMock.mockReset();
+    grant(['devices', 'execute'], ['devices', 'write'], ['devices', 'read']);
+    useOrgStore.setState({ currentOrgId: 'org-1', organizations: [{ id: 'org-1', name: 'First Org' }] } as never);
+  });
+
+  it('asks both questions after each other and repeats the same titles for the same organization', async () => {
+    const c = ctx();
+    await keep(c, vendorsQuestion(CODE_A));
+    expect(question()).toHaveTextContent('This also denies and keeps removing:');
+    expect(showToastMock).not.toHaveBeenCalled();
+    fetchMock.mockResolvedValueOnce(json(takeoverQuestion(CODE_B), 409));
+    yes();
+    await waitFor(() => expect(question()).toHaveTextContent('MSP Blocklist'));
+    fetchMock.mockResolvedValueOnce(json({ policyId: 'p', created: false, titles: [], autoUninstallAlreadyOn: false }));
+    yes();
+    await waitFor(() => expect(c.refresh).toHaveBeenCalledTimes(1));
+    expect(question()).toBeNull();
+    expect(keepDialog()).toBeNull();
+    expect(sent(0)).not.toHaveProperty('confirm');
+    expect(sent(2)).toEqual({ ...sent(0), confirm: { otherVendors: CODE_A, takeover: CODE_B } });
+    expect(fetchMock.mock.calls.map(([url, init]) => [url, init.orgIdOverride])).toEqual(Array(3).fill(['/software-inventory/keep-removing', 'org-1']));
+    expect(showToastMock).toHaveBeenCalledTimes(1);
+  });
+
+  it('Cancel goes back to the titles that were chosen and sends nothing', async () => {
+    await keep(ctx(), takeoverQuestion());
+    const asked = screen.getByTestId('software-list-question').closest('[role="dialog"]') as HTMLElement;
+    fireEvent.click(within(asked).getByRole('button', { name: 'Cancel' }));
+    expect(question()).toBeNull();
+    expect(keepDialog()).toHaveTextContent('Keep removing 2 applications?');
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+  });
+
+  it('another organization drops the question', async () => {
+    const h = await keep(ctx(), takeoverQuestion());
+    h.rerender(ctx({ orgId: 'org-2' }));
+    expect(question()).toBeNull();
+  });
+
+  it.each([
+    ['a switched-off list', listOffRefusal, 'Nothing was saved, because this list is switched off: "Default Blocklist". Switch it on under Software Policies, then try again.'],
+    ['managed software', managedRefusal, 'The configuration policy "Security Baseline" installs this application. Nothing was saved. You can change that under Configuration Policies.'],
+  ])('a refusal says where to change it: %s', async (_what, body, message) => {
+    await keep(ctx(), body);
+    expect(showToastMock.mock.calls).toEqual([[{ type: 'error', message }]]);
+    expect(question()).toBeNull();
   });
 });
