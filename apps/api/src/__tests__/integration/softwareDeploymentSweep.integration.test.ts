@@ -129,8 +129,8 @@ const setRow = (id: string, set: Partial<typeof deploymentResults.$inferInsert>)
   getTestDb().update(deploymentResults).set(set).where(eq(deploymentResults.id, id));
 const dropCommand = (id: string) => getTestDb().delete(deviceCommands).where(eq(deviceCommands.id, id));
 
-async function installs(states: PolicyWindowRowState[], schedule: Schedule = 'policy_window'): Promise<Install[]> {
-  const { deploymentId, rows } = await createPolicyWindowDeployment({ org, rows: states });
+async function installs(states: PolicyWindowRowState[], schedule: Schedule = 'policy_window', owner = org): Promise<Install[]> {
+  const { deploymentId, rows } = await createPolicyWindowDeployment({ org: owner, rows: states });
   if (schedule !== 'policy_window') {
     await getTestDb().update(softwareDeployments).set({ scheduleType: schedule }).where(eq(softwareDeployments.id, deploymentId));
     await getTestDb().update(deploymentResults)
@@ -231,7 +231,7 @@ describe('another schedule ends as it always did', () => {
 
 const sweep = () => withSystemDbAccessContext(() => sweepPolicyWindowRows());
 const TRANSPORTS = ['websocket', 'rest'] as const;
-type Frame = { status: 'completed' | 'failed'; exitCode?: number; stdout?: string; error?: string; errorCode?: string };
+type Frame = { status: 'completed' | 'failed'; exitCode?: number; stdout?: string; error?: string; errorCode?: string; durationMs?: number };
 const SUCCESS: Frame = { status: 'completed', exitCode: 0, stdout: 'installed' };
 const FAILURE: Frame = { status: 'failed', exitCode: 1603, error: 'installer failed' };
 const WINDOW_PASSED: Frame = { status: 'failed', error: 'the window is over', errorCode: 'window_passed' };
@@ -465,8 +465,12 @@ describe('a row whose command has ended or is gone', () => {
   runDb('an end with nothing stored: no answer, as soon as the timeout is over', async () => {
     const install = await installOf('handed_over');
     await close(install, 'completed', null);
+    const chosen = async () => Array.from(await withSystemDbAccessContext(() => db.execute<{ id: string }>(rowsToSweep(null, 10))), ({ id }) => id);
+    // Not even read, so it does not use up a run.
+    expect(await chosen()).toEqual([]);
     await expectStays(install);
     await pass(TIMEOUT);
+    expect(await chosen()).toEqual([install.resultId]);
     await reapRows();
     await expectEnds(install, 'failed', DEVICE_DID_NOT_ANSWER);
   });
@@ -504,11 +508,17 @@ describe('a row whose command has ended or is gone', () => {
     });
 
     runDb(`an answer without a row update ends the row at the time of the answer (${transport})`, async () => {
-      const install = await installOf('handed_over');
-      await answerWithoutRow(install, FAILURE, transport);
+      const [install, givenBack] = await installs(['handed_over', 'sent_once']) as [Install, Install];
+      // The send of the second one was reported as failed, and the device has it all the same.
+      for (const each of [install, givenBack]) await answerWithoutRow(each, { ...FAILURE, durationMs: MINUTE }, transport);
       await pass(HOUR);
       await reapRows();
-      expect((await result(install.resultId)).completedAt!.getTime()).toBe((await command(install.commandId)).completedAt!.getTime());
+      for (const each of [install, givenBack]) {
+        const answeredAt = (await command(each.commandId)).completedAt!.getTime();
+        const row = await result(each.resultId);
+        expect(row.completedAt!.getTime()).toBe(answeredAt);
+        expect(row.startedAt!.getTime()).toBeLessThanOrEqual(answeredAt);
+      }
     });
 
     runDb(`a stored window_passed says that the device changed nothing: the row waits again (${transport})`, async () => {
@@ -560,21 +570,40 @@ describe('a row whose command has ended or is gone', () => {
   });
 
   runDb('a row whose end fails does not stop the others, and keeps what it had', async () => {
-    const rows = await installs(['queued', 'queued', 'queued', 'queued']);
+    const rows = (await installs(Array<PolicyWindowRowState>(4).fill('queued'))).sort((a, b) => (a.resultId < b.resultId ? -1 : 1));
     await closedWithoutReturn(...rows);
-    const failing = [...rows].sort((a, b) => (a.resultId < b.resultId ? -1 : 1))[1]!;
-    stops.failReturnOf = new Set([failing.resultId]);
+    const failing = [rows[0]!, rows[2]!];
+    stops.failReturnOf = new Set(failing.map(({ resultId }) => resultId));
     const logged = vi.spyOn(console, 'error').mockImplementation(() => undefined);
-    expect(await sweep()).toBe(3);
+    expect(await sweep()).toBe(2);
     const lines = logged.mock.calls.filter(([line]) => String(line).includes('[PolicyWindowRowSweep]'));
     logged.mockRestore();
     // One line for the run, with the code of the database (division by zero) and never its statement.
-    expect(lines).toEqual([[expect.stringMatching(new RegExp(`1 deployment results .*\\(22012\\): ${failing.resultId}$`))]]);
-    for (const install of rows.filter((row) => row !== failing)) await expectWaitsAgain(install);
-    expect(await result(failing.resultId)).toMatchObject({ status: 'pending', retryCount: 0, windowNextCheckAt: null });
+    expect(lines).toEqual([[
+      `[PolicyWindowRowSweep] Could not end 2 deployment results (22012): ${failing.map(({ resultId }) => resultId).join(', ')}`,
+    ]]);
+    for (const install of [rows[1]!, rows[3]!]) await expectWaitsAgain(install);
+    for (const { resultId } of failing) {
+      expect(await result(resultId)).toMatchObject({ status: 'pending', retryCount: 0, windowNextCheckAt: null });
+    }
     stops.failReturnOf.clear();
-    expect(await sweep()).toBe(1);
-    await expectWaitsAgain(failing);
+    expect(await sweep()).toBe(2);
+    for (const install of failing) await expectWaitsAgain(install);
+  });
+
+  runDb('each row ends by its own state, in every organization, and a deployment of another schedule stays as it is', async () => {
+    const { second } = await seedWindowOrganizations();
+    const mine = await installs(['handed_over', 'waiting']);
+    const theirs = await installs(['handed_over', 'waiting'], 'policy_window', second);
+    const [other] = await installs(['handed_over'], 'scheduled', second) as [Install];
+    await pass(TIMEOUT);
+    expect(await sweep()).toBe(2);
+    for (const [silent, waiting] of [mine, theirs] as [Install, Install][]) {
+      await expectEnds(silent, 'failed', DEVICE_DID_NOT_ANSWER);
+      expect(await result(waiting.resultId)).toMatchObject({ status: 'pending', retryCount: 0, completedAt: null });
+    }
+    expect(await result(other.resultId)).toMatchObject({ status: 'pending', completedAt: null });
+    expect((await command(other.commandId)).status).toBe('sent');
   });
 
   runDb('a run looks at a bounded number of rows, and rows that always fail do not block the ones behind them', async () => {

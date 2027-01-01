@@ -26,6 +26,7 @@ describe('endOfRow', () => {
     ['handed over and silent', row(closed(null, { status: 'sent', handedOver: true }), { silent: true }), DEVICE_DID_NOT_ANSWER],
     ['the same after a cancel', row(closed(null, { status: 'sent', handedOver: true }), { silent: true, cancelRequested: true }), CANCELLED_TOO_LATE],
     ['ended with nothing stored', row(closed(null, { status: 'completed', handedOver: true }), { silent: true }), DEVICE_DID_NOT_ANSWER],
+    ['nothing stored, and no handover known', row(closed(null), { silent: true, cancelRequested: true }), OUTCOME_UNKNOWN],
     ['no command', row(null, { silent: true }), OUTCOME_UNKNOWN],
     ['not processed', row(closed({ status: 'result_processing_failed' }), { notSentAgain: true }), ANSWER_NOT_PROCESSED],
     ['refused', row(closed(givenUp({ clock: 'delivery', reason: 'delivery_refused', error: 'no licence' }))), 'no licence'],
@@ -44,7 +45,7 @@ describe('endOfRow', () => {
       closed({ ...NEVER_TAKEN, clock: undefined }),
       // The same words, but not from the server.
       closed({ ...NEVER_TAKEN, timedOutBy: undefined }),
-      closed(null), closed('text'), closed([]), closed({}),
+      closed(null, { handedOver: true }), closed(null), closed('text'), closed([]), closed({}),
       closed(NEVER_TAKEN, { status: 'a_later_state' }),
     ]) {
       expect(endOfRow(row(command)).kind, JSON.stringify(command)).not.toBe('return');

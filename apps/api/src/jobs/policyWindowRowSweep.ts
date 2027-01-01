@@ -95,7 +95,7 @@ export function rowsToSweep(after: string | null, limit: number): SQL {
           AND (${PAST_LIMIT} OR CASE
             WHEN ${deviceCommands.id} IS NULL OR ${deviceCommands.status} = 'sent' THEN ${SILENT}
             WHEN ${deviceCommands.status} = 'pending' THEN false
-            WHEN ${deviceCommands.result} IS NULL AND ${deviceCommands.status} <> 'cancelled' THEN ${SILENT}
+            WHEN ${deviceCommands.result} IS NULL AND ${deviceCommands.status} <> 'cancelled' AND ${deviceCommands.executedAt} IS NOT NULL THEN ${SILENT}
             WHEN ${deviceCommands.result}->>'status' = ${RESULT_PROCESSING_FAILED_RESULT_STATUS} THEN ${NOT_SENT_AGAIN}
             ELSE true END)
           ${behind}
@@ -143,7 +143,7 @@ export function endOfRow(row: SweptRow): RowEnd {
   if (command === null) return row.silent ? fail(OUTCOME_UNKNOWN) : LEAVE;
   if (command.status === 'pending') return LEAVE;
   // Handed over, or ended with nothing stored: no answer that the row could take.
-  if (command.status === 'sent' || (command.result === null && command.status !== 'cancelled')) {
+  if (command.status === 'sent' || (command.result === null && command.status !== 'cancelled' && command.handedOver)) {
     return row.silent ? fail(row.cancelRequested ? CANCELLED_TOO_LATE : DEVICE_DID_NOT_ANSWER) : LEAVE;
   }
 
@@ -278,6 +278,9 @@ async function endRow(taken: Taken, status: 'failed' | 'cancelled', errorMessage
     .where(eq(deploymentResults.id, taken.row.id));
 }
 
+/** Its message holds no data, so it may be logged. */
+class NotEnded extends Error {}
+
 async function applyEnd(taken: Taken, end: Exclude<RowEnd, { kind: 'leave' }>): Promise<void> {
   const { row, linked, now } = taken;
   if (end.kind === 'fail' || end.kind === 'cancel') {
@@ -286,10 +289,12 @@ async function applyEnd(taken: Taken, end: Exclude<RowEnd, { kind: 'leave' }>): 
   }
   if (end.kind === 'return') {
     const outcome = await returnRowToWaiting(db, { row, commandId: linked!.id, now });
-    if (outcome === 'not_current') throw new Error('the row did not go back to waiting');
+    if (outcome === 'not_current') throw new NotEnded('the row did not go back to waiting');
     return;
   }
   const stored = linked!.result as Record<string, unknown>;
+  // The answer came when the command was closed, not now.
+  const answeredAt = linked!.completedAt ?? now;
   const text = (key: string) => (typeof stored[key] === 'string' ? stored[key] : null);
   const number = (key: string) => (typeof stored[key] === 'number' ? stored[key] : null);
   await reconcileSoftwareInstallResult(linked!, row.deviceId, {
@@ -299,15 +304,14 @@ async function applyEnd(taken: Taken, end: Exclude<RowEnd, { kind: 'leave' }>): 
     stderr: text('stderr'),
     error: text('error'),
     durationMs: number('durationMs'),
-    startedAt: linked!.executedAt?.toISOString() ?? null,
+    startedAt: (linked!.executedAt ?? new Date(answeredAt.getTime() - (number('durationMs') ?? 0))).toISOString(),
     errorCode: text('errorCode'),
   }, { kind: 'locked', row });
-  // The answer came when the command was closed, not now.
   const answered = await db.update(deploymentResults)
-    .set({ completedAt: linked!.completedAt ?? now })
+    .set({ completedAt: answeredAt })
     .where(and(eq(deploymentResults.id, row.id), inArray(deploymentResults.status, ['completed', 'failed'])))
     .returning({ id: deploymentResults.id });
-  if (answered.length === 0) throw new Error('the row did not take the answer of its command');
+  if (answered.length === 0) throw new NotEnded('the row did not take the answer of its command');
 }
 
 /** What was done with the row: ended by its own rule, or by the last limit in this state. Null: nothing. */
@@ -359,15 +363,19 @@ const endByTheLastLimit = async (taken: Taken): Promise<Done> => {
  */
 let resumeAfter: string | null = null;
 
-/** Once per run, without the message of the database: it repeats the values of the statement. */
-function reportFailed(failed: ReadonlyMap<string, string>): void {
-  const codes = [...new Set(failed.values())].join(', ');
-  const ids = [...failed.keys()];
+/** Never the message of the database: it repeats the values of the statement. */
+const causeOf = (err: unknown): string =>
+  pgErrorCode(err) ?? (err instanceof NotEnded ? err.message : err instanceof Error ? err.name : typeof err);
+
+/** Once per run. */
+function reportFailures(failures: ReadonlyArray<{ id: string; cause: string }>): void {
+  const causes = [...new Set(failures.map(({ cause }) => cause))].join(', ');
+  const ids = [...new Set(failures.map(({ id }) => id))];
   console.error(
-    `[PolicyWindowRowSweep] Could not end ${ids.length} deployment results by their own rule (${codes}): `
+    `[PolicyWindowRowSweep] Could not end ${ids.length} deployment results (${causes}): `
     + ids.slice(0, 10).join(', ') + (ids.length > 10 ? ', …' : ''),
   );
-  captureException(new Error(`Policy window row sweep: rows could not be ended (${codes})`));
+  captureException(new Error(`Policy window row sweep: rows could not be ended (${causes})`));
 }
 
 /** One run. Runs in the system context of the reaper. Returns how many rows it ended or gave back to waiting. */
@@ -375,7 +383,7 @@ export async function sweepPolicyWindowRows(options: { limit?: number } = {}): P
   const limit = options.limit ?? POLICY_WINDOW_SWEEP_BATCH;
   const ids = Array.from(await db.execute<{ id: string }>(rowsToSweep(resumeAfter, limit)), ({ id }) => id);
   const pastLimit = new Map<OpenState, number>();
-  const failed = new Map<string, string>();
+  const failures: Array<{ id: string; cause: string }> = [];
   let ended = 0;
   for (const id of ids) {
     resumeAfter = id;
@@ -385,7 +393,7 @@ export async function sweepPolicyWindowRows(options: { limit?: number } = {}): P
         done = await inSavepoint(id, step);
       } catch (err) {
         // The savepoint undid this row only. The last limit still gets its turn.
-        failed.set(id, pgErrorCode(err) ?? 'no code');
+        failures.push({ id, cause: causeOf(err) });
       }
       if (done === null) continue;
       ended++;
@@ -395,7 +403,7 @@ export async function sweepPolicyWindowRows(options: { limit?: number } = {}): P
   }
   if (ids.length < limit) resumeAfter = null;
 
-  if (failed.size > 0) reportFailed(failed);
+  if (failures.length > 0) reportFailures(failures);
   if (pastLimit.size > 0) {
     runAfterDbContextCommit('policyWindowRowSweep.pastLimit', () => {
       for (const [state, count] of pastLimit) pastLimitTotal.inc({ state }, count);
