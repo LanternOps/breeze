@@ -637,7 +637,8 @@
           "certificate": "The certificate of the storage server could not be verified.",
           "access_denied": "The storage refused the access key. Check the key, its secret and its rights on the bucket.",
           "bucket_not_found": "The bucket was not found. Check its name and region."
-        }
+        },
+        "pathCovered": "{{path}} lies inside {{outer}}, so its files are scanned and uploaded once for each of the two. Keep both only if {{outer}} leaves some of them out."
       },
       "complianceTab": {
         "requiredSoftware": "Required Software",

@@ -637,7 +637,8 @@
           "certificate": "Le certificat du serveur de stockage n'a pas pu être vérifié.",
           "access_denied": "Le stockage a refusé la clé d'accès. Vérifiez la clé, son secret et ses droits sur le bucket.",
           "bucket_not_found": "Le bucket est introuvable. Vérifiez son nom et sa région."
-        }
+        },
+        "pathCovered": "{{path}} se trouve dans {{outer}} : ses fichiers sont donc lus et envoyés une fois pour chacun des deux chemins. Ne gardez les deux que si {{outer}} en laisse de côté."
       },
       "complianceTab": {
         "requiredSoftware": "Logiciels requis",

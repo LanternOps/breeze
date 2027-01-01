@@ -637,7 +637,8 @@
           "certificate": "Das Zertifikat des Speicherservers konnte nicht überprüft werden.",
           "access_denied": "Der Speicher hat den Zugriffsschlüssel abgelehnt. Prüfen Sie den Schlüssel, das Geheimnis und die Rechte für den Bucket.",
           "bucket_not_found": "Der Bucket wurde nicht gefunden. Prüfen Sie Name und Region."
-        }
+        },
+        "pathCovered": "{{path}} liegt in {{outer}}, daher werden die Dateien darin für jeden der beiden Pfade einmal gelesen und hochgeladen. Behalten Sie beide nur, wenn {{outer}} einige davon auslässt."
       },
       "complianceTab": {
         "requiredSoftware": "Erforderliche Software",
