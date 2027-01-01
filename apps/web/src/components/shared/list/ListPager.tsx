@@ -40,17 +40,13 @@ export interface ListPagerProps {
   onPageSizeChange(size: ListPageSize): void;
   /** With one size there is nothing to choose, and no choice is drawn. */
   pageSizes?: readonly ListPageSize[];
-  /**
-   * True while a page is read: the pager stays and does nothing. Given at all,
-   * its buttons are never `disabled` but `aria-disabled`, so that the pressed
-   * one keeps the focus.
-   */
+  /** True while a page is read: the pager stays and does nothing. */
   busy?: boolean;
   testId: string;
 }
 
 const NAV_BUTTON =
-  'inline-flex h-9 min-w-9 items-center justify-center rounded-md border bg-background px-2 text-sm font-medium hover:bg-muted disabled:pointer-events-none disabled:opacity-50 aria-disabled:cursor-not-allowed aria-disabled:opacity-50 aria-disabled:hover:bg-background';
+  'inline-flex h-9 min-w-9 items-center justify-center rounded-md border bg-background px-2 text-sm font-medium hover:bg-muted aria-disabled:cursor-not-allowed aria-disabled:opacity-50 aria-disabled:hover:bg-background';
 const CURRENT_BUTTON =
   'inline-flex h-9 min-w-9 items-center justify-center rounded-md border border-primary bg-primary px-2 text-sm font-medium text-primary-foreground hover:bg-primary/90 aria-disabled:cursor-not-allowed aria-disabled:opacity-50';
 
@@ -82,9 +78,11 @@ export function ListPager({
   const atStart = page <= 1 || empty;
   const atEnd = empty || (known ? page >= (last as number) : pageRowCount < pageSize);
 
-  const button = (off: boolean, press: () => void) => (busy === undefined
-    ? { disabled: off, onClick: press }
-    : { 'aria-disabled': off || busy, onClick: () => { if (!off && !busy) press(); } });
+  // Never `disabled`: the pressed button keeps the focus when it leads nowhere any more.
+  const button = (off: boolean, press: () => void) => ({
+    'aria-disabled': off || busy || undefined,
+    onClick: () => { if (!off && !busy) press(); },
+  });
 
   let rangeText: string | null = null;
   if (known && total > 0 && rowsShown) {
@@ -104,13 +102,14 @@ export function ListPager({
       aria-label={t('list.pager.label')}
       className="flex flex-wrap items-center justify-between gap-2 border-t px-3 py-2 text-sm"
     >
-      {rangeText !== null ? (
-        <span className="text-muted-foreground tabular-nums" data-testid={`${testId}-range`}>
-          {rangeText}
-        </span>
-      ) : (
-        <span />
-      )}
+      {/* Always there, so that a change of page is read out and the first drawing is not. */}
+      <span role="status">
+        {rangeText !== null && (
+          <span className="text-muted-foreground tabular-nums" data-testid={`${testId}-range`}>
+            {rangeText}
+          </span>
+        )}
+      </span>
       <div className="flex flex-wrap items-center gap-2">
         <div className="flex flex-wrap items-center gap-1">
           <button

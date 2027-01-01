@@ -74,7 +74,7 @@ describe.each(LISTS)('$name: pages', ({ url, id, tab, row, list }) => {
     fireEvent.click(button(/next/i));
     await screen.findByTestId(`${id}-error`);
     expect(screen.queryAllByText(/row-on-page/)).toHaveLength(0);
-    expect(button(/next/i)).toBeDisabled();
+    expect(button(/next/i)).toHaveAttribute('aria-disabled', 'true');
     // The shared list names the page alone: it has no rows to give a range of.
     expect(document.body.textContent).toMatch(/Page 2|51.*100/);
     expect(document.body.textContent).not.toMatch(/pageOf|\{\{/);
