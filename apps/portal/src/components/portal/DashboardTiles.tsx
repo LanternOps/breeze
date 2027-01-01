@@ -141,7 +141,7 @@ function LedgerRow({
     >
       <dt className={LABEL}>
         {opens ? (
-          <a className={ROW_LINK} href={withBase(opens)}>
+          <a className={ROW_LINK} href={opens}>
             {label}
           </a>
         ) : (
@@ -363,8 +363,8 @@ export function DashboardTiles({
     service,
   } = dashboard;
 
-  const securityPage = branding?.enableSecurity === true && '/security';
-  const supportPage = branding !== undefined && branding.enableTickets !== false && '/tickets';
+  const securityPage = branding?.enableSecurity === true && withBase('/security');
+  const supportPage = branding !== undefined && branding.enableTickets !== false && withBase('/tickets');
 
   return (
     <div>
@@ -424,7 +424,7 @@ export function DashboardTiles({
             label="Last backup verified"
             status={backup.status}
             hasValue={backup.completedAt != null}
-            href="/backups"
+            href={withBase('/backups')}
           >
             <BackupValue tile={backup} timezone={dashboard.timezone} />
           </LedgerRow>
@@ -438,7 +438,7 @@ export function DashboardTiles({
             label="Service delivered (90 days)"
             status={service.status}
             hasValue={service.deliveredOnTime != null || service.nextDue != null}
-            href="/service"
+            href={withBase('/service')}
           >
             <ServiceValue tile={service} />
           </LedgerRow>
