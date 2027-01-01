@@ -93,7 +93,8 @@ describe('AiUsageBreakdown', () => {
     const gone = () => {
       expect(screen.queryByTestId('ai-usage-breakdown-table')).toBeNull();
       expect(screen.queryByTestId('ai-usage-breakdown-totals')).toBeNull();
-      expect(screen.getByText('Loading usage…')).toBeInTheDocument();
+      expect(screen.queryByTestId('ai-usage-breakdown-empty')).toBeNull();
+      expect(screen.queryByTestId('ai-usage-breakdown-error')).toBeNull();
     };
     answers[0]!([row('m1')]);
     expect(await screen.findByTestId('ai-usage-breakdown-row-m1')).toBeInTheDocument();
@@ -110,6 +111,74 @@ describe('AiUsageBreakdown', () => {
     // The range on screen is the one asked for: the end that was shown stays.
     expect(screen.getByTestId('ai-usage-range-to')).toHaveValue('2026-10-17');
     expect(fetchWithAuth.mock.calls[3]![0]).toContain('from=2026-09-01&to=2026-10-17');
+  });
+
+  it('finds a model by its name, and the totals stay those of everything', async () => {
+    answer('model', [...Array.from({ length: 60 }, (_, i) => row(`m${i}`)), row('haiku-small')]);
+    render(<AiUsageBreakdown orgId={null} />);
+    fireEvent.click(await screen.findByTestId('ai-usage-pager-next'));
+    const before = screen.getByTestId('ai-usage-breakdown-totals').textContent;
+    fireEvent.change(screen.getByRole('textbox', { name: 'Search by name' }), { target: { value: 'HAIKU' } });
+    expect(shown()).toEqual(['haiku-small']);
+    expect(screen.getByTestId('ai-usage-breakdown-totals').textContent).toBe(before);
+
+    fireEvent.change(screen.getByRole('textbox', { name: 'Search by name' }), { target: { value: 'nothing' } });
+    expect(screen.queryAllByTestId(/^ai-usage-breakdown-row-/)).toHaveLength(0);
+    expect(screen.getByTestId('ai-usage-breakdown-totals').textContent).toBe(before);
+    fireEvent.click(screen.getByTestId('ai-usage-breakdown-no-match-clear-filters'));
+    expect(shown()).toHaveLength(50);
+  });
+
+  it('another grouping starts without the search of the former one', async () => {
+    answer('model', [row('m1'), row('m2')]);
+    render(<AiUsageBreakdown orgId={null} />);
+    fireEvent.change(await screen.findByRole('textbox', { name: 'Search by name' }), { target: { value: 'm1' } });
+    expect(shown()).toEqual(['m1']);
+    answer('surface', [row('chat'), row('helper')]);
+    fireEvent.click(screen.getByTestId('ai-usage-groupby-surface'));
+    await waitFor(() => expect(shown()).toEqual(['chat', 'helper']));
+  });
+
+  it('says that only the most expensive rows are listed when the server cut them, and offers no search', async () => {
+    answer('model', Array.from({ length: 200 }, (_, i) => row(`m${i}`)));
+    render(<AiUsageBreakdown orgId={null} />);
+    expect(await screen.findByTestId('ai-usage-breakdown-cut')).toHaveTextContent('Only the 200 most expensive rows are listed. The totals cover all of them.');
+    expect(screen.queryByRole('textbox', { name: 'Search by name' })).toBeNull();
+  });
+
+  it('a failed read can be tried again', async () => {
+    fetchWithAuth.mockResolvedValueOnce(jsonRes({}, 500));
+    render(<AiUsageBreakdown orgId={null} />);
+    const retry = await screen.findByTestId('ai-usage-breakdown-error-retry');
+    answer('model', [row('m1')]);
+    fireEvent.click(retry);
+    await waitFor(() => expect(shown()).toEqual(['m1']));
+  });
+
+  it('a refused read says that access is missing and offers no Retry', async () => {
+    fetchWithAuth.mockResolvedValue(jsonRes({ error: 'Forbidden' }, 403));
+    render(<AiUsageBreakdown orgId={null} />);
+    expect(await screen.findByText('Access denied')).toBeInTheDocument();
+    expect(screen.queryByTestId('ai-usage-breakdown-error-retry')).toBeNull();
+  });
+
+  it('reads its grouping beside the keys of the sessions list, and keeps those when it changes', async () => {
+    window.location.hash = '#usage-by-org&sessions.page=2';
+    answer('org', [row('o1')]);
+    render(<AiUsageBreakdown orgId={null} />);
+    await screen.findByTestId('ai-usage-breakdown-row-o1');
+    expect(fetchWithAuth.mock.calls.map(([url]) => url)).toEqual(['/ai/models/usage?groupBy=org']);
+    fireEvent.click(screen.getByTestId('ai-usage-groupby-user'));
+    expect(window.location.hash).toBe('#usage-by-user&sessions.page=2');
+  });
+
+  it('the keys of the sessions list alone leave the default grouping', async () => {
+    window.location.hash = '#sessions.page=2';
+    answer('model', [row('m1')]);
+    render(<AiUsageBreakdown orgId={null} />);
+    await screen.findByTestId('ai-usage-breakdown-row-m1');
+    fireEvent.click(screen.getByTestId('ai-usage-groupby-surface'));
+    expect(window.location.hash).toBe('#usage-by-surface&sessions.page=2');
   });
 
   it('a list that may be cut by the server is not sorted here', async () => {
