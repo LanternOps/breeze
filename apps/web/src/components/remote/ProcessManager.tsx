@@ -330,7 +330,7 @@ export default function ProcessManager({
                 <SortableTh label={t('common:labels.user')} sortKey="user" {...sortHead} />
                 <SortableTh label="CPU %" sortKey="cpuPercent" align="right" {...sortHead} />
                 <SortableTh label={t('processManager.columns.memory')} sortKey="memoryMb" align="right" {...sortHead} />
-                <th className="px-4 py-3 max-lg:sticky max-lg:right-0 max-lg:bg-muted">{t('common:labels.actions')}</th>
+                <th className="px-4 py-3 max-xl:sticky max-xl:right-0 max-xl:bg-muted">{t('common:labels.actions')}</th>
               </tr>
             </thead>
             <tbody className="divide-y">
@@ -430,7 +430,7 @@ export default function ProcessManager({
                       <td className="px-4 py-3 text-right text-sm">
                         {formatMemory(proc.memoryMb)}
                       </td>
-                      <td className="px-4 py-3 max-lg:sticky max-lg:right-0 max-lg:bg-card">
+                      <td className="px-4 py-3 max-xl:sticky max-xl:right-0 max-xl:bg-card">
                         <div className="flex items-center gap-1">
                         <a
                           href={`/alerts/monitors/new#kind=process&processName=${encodeURIComponent(proc.name)}`}

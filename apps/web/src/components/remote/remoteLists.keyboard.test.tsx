@@ -151,7 +151,7 @@ describe('on a phone', () => {
 
   it('the actions of a row stay in view when its table is wider than the page', () => {
     render(<ProcessManager deviceId="d" processes={[process(1, 'alpha', 1)]} />);
-    expect(screen.getByTitle('Kill Process').closest('td')).toHaveClass('max-lg:sticky', 'max-lg:right-0');
+    expect(screen.getByTitle('Kill Process').closest('td')).toHaveClass('max-xl:sticky', 'max-xl:right-0');
   });
 });
 

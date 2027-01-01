@@ -889,7 +889,7 @@ export default function ScheduledTasks({
                     <th className="px-4 py-3 hidden md:table-cell">{t('scheduledTasks.nextRun')}</th>
                     <th className="px-4 py-3 hidden md:table-cell">{t('scheduledTasks.lastRun')}</th>
                     <th className="px-4 py-3 hidden sm:table-cell">{t('scheduledTasks.lastResult')}</th>
-                    <th className="px-4 py-3 text-right max-lg:sticky max-lg:right-0 max-lg:bg-muted">{t('common:labels.actions')}</th>
+                    <th className="px-4 py-3 text-right max-xl:sticky max-xl:right-0 max-xl:bg-muted">{t('common:labels.actions')}</th>
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-border bg-card">
@@ -942,7 +942,7 @@ export default function ScheduledTasks({
                       <td className="px-4 py-3 hidden sm:table-cell">
                         <ResultBadge code={task.lastResult} lastRun={task.lastRun} />
                       </td>
-                      <td className="px-4 py-3 text-right max-lg:sticky max-lg:right-0 max-lg:bg-card">
+                      <td className="px-4 py-3 text-right max-xl:sticky max-xl:right-0 max-xl:bg-card">
                         <div className="flex items-center justify-end gap-1">
                           <button
                             onClick={e => {

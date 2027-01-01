@@ -1263,7 +1263,7 @@ export default function RegistryEditor({
                   <SortableTh label={t('common:labels.name')} sortKey="name" {...sortHead} />
                   <SortableTh label={t('common:labels.type')} sortKey="type" {...sortHead} className="w-32 px-4" />
                   <SortableTh label={t('registryEditor.data')} sortKey="data" {...sortHead} />
-                  <th className="px-4 py-3 w-24 max-lg:sticky max-lg:right-0 max-lg:bg-muted" />
+                  <th className="px-4 py-3 w-24 max-xl:sticky max-xl:right-0 max-xl:bg-muted" />
                 </tr>
               </thead>
               <tbody className="divide-y">
@@ -1322,7 +1322,7 @@ export default function RegistryEditor({
                             </span>
                           )}
                         </td>
-                        <td className="px-4 py-2 max-lg:sticky max-lg:right-0 max-lg:bg-card">
+                        <td className="px-4 py-2 max-xl:sticky max-xl:right-0 max-xl:bg-card">
                           <div className="flex items-center gap-1">
                             <button
                               type="button"
