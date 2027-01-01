@@ -846,6 +846,11 @@
       "partiallyAdmitted": "Certains appareils ont été admis et placés en file d’attente. Examinez les cibles restantes.",
       "rejected": "Aucun appareil n’a été admis. Examinez les raisons ci-dessous.",
       "queued": "En file d’attente",
+      "notQueued": {
+        "excluded": "Exclu",
+        "suppressed": "Ignoré",
+        "denied": "Refusé"
+      },
       "reasons": {
         "not_found_or_inaccessible": "Appareil introuvable ou inaccessible",
         "site_access_denied": "Vous n'avez pas accès au site de cet appareil",

@@ -1100,7 +1100,7 @@ export default function ScriptExecutionModal({
                     ? t('scriptExecutionModal.progress.submittingTarget')
                     : target.admission === 'admitted'
                       ? t('scriptExecutionModal.admission.queued')
-                      : target.admission;
+                      : t(/* i18n-dynamic */ `scriptExecutionModal.admission.notQueued.${target.admission}`, { defaultValue: target.admission });
                   return (
                     <div key={target.requestedDeviceId} className="flex items-center justify-between gap-3 rounded-md px-3 py-1.5 text-sm">
                       <span className="truncate font-medium">{label}</span>

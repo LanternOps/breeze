@@ -14,6 +14,7 @@ import { getFlowRunStep } from './api';
 import { FlowRunStepRecords } from './FlowRunStepRecords';
 import { formatDurationMs, statusChipClass } from './flowRunFormat';
 import { useApproverNames } from './useApproverNames';
+import { flowStepKind } from './useFlowStepNames';
 
 type BodyState =
   | { kind: 'loading' }
@@ -311,7 +312,7 @@ export function FlowRunTimeline({
           >
             <div className="flex flex-wrap items-center gap-2 text-sm">
               <span className="font-mono font-medium">{g.id}</span>
-              <span className="text-xs text-muted-foreground">{g.tool}</span>
+              <span className="text-xs text-muted-foreground" title={g.tool}>{flowStepKind(t, g.tool)}</span>
               {!reached && <span className="text-xs italic text-muted-foreground">{runActive ? t('runDetail.step.pending') : t('runDetail.step.notReached')}</span>}
             </div>
             {reached && (

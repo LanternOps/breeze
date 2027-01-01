@@ -1,4 +1,5 @@
 import { useMemo } from 'react';
+import type { TFunction } from 'i18next';
 import { isDenied, useFlowLookup } from './flowLookups';
 
 export interface FlowStepNames {
@@ -30,6 +31,12 @@ const BUILTIN_DISPLAY_TOOLS: ReadonlySet<string> = new Set<BuiltinDisplayTool>([
 /** A tool that `step.builtin.*` has a word for. */
 export function isBuiltinDisplayTool(tool: string): tool is BuiltinDisplayTool {
   return BUILTIN_DISPLAY_TOOLS.has(tool);
+}
+
+/** What a step does, in words. A tool of the catalog has none of its own: it keeps its name. */
+export function flowStepKind(t: TFunction<'flows'>, tool: string): string {
+  if (isBuiltinDisplayTool(tool)) return t(/* i18n-dynamic */ `flows:step.builtin.${tool}`);
+  return tool === 'run_script' ? t('flows:flowEditor.form.actions.runScript') : tool;
 }
 
 function warnUnlessDenied(reason: unknown) {

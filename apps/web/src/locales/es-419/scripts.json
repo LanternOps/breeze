@@ -846,6 +846,11 @@
       "partiallyAdmitted": "Algunos dispositivos fueron admitidos y puestos en cola. Revise los objetivos restantes.",
       "rejected": "No se admitió ningún dispositivo. Revise los motivos a continuación.",
       "queued": "En cola",
+      "notQueued": {
+        "excluded": "Excluido",
+        "suppressed": "Omitido",
+        "denied": "Rechazado"
+      },
       "reasons": {
         "not_found_or_inaccessible": "Dispositivo no encontrado o inaccesible",
         "site_access_denied": "No tienes acceso al sitio de este dispositivo",

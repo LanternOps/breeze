@@ -37,7 +37,7 @@ describe('FlowStepList built-in steps', () => {
       />,
     );
     const el = screen.getByTestId('flow-step-builtin-tell');
-    expect(el.textContent).toContain('Send a notice');
+    expect(screen.getByTestId('flow-step-tell-tool').textContent).toBe('Send a notice');
     expect(el.textContent).toContain('Channel: 11111111-1111-4111-8111-111111111111');
   });
 
@@ -49,7 +49,7 @@ describe('FlowStepList built-in steps', () => {
       />,
     );
     const el = screen.getByTestId('flow-step-builtin-call');
-    expect(el.textContent).toContain('Call an outside API');
+    expect(screen.getByTestId('flow-step-call-tool').textContent).toBe('Call an outside API');
     expect(el.textContent).toContain('GET https://api.example.com');
     expect(el.textContent).not.toContain('/v1/x');
     expect(el.textContent).toContain('Anonymous (no credentials)');
@@ -80,7 +80,7 @@ describe('FlowStepList built-in steps', () => {
       />,
     );
     const el = screen.getByTestId('flow-step-builtin-ask');
-    expect(el.textContent).toContain('Ask the AI');
+    expect(screen.getByTestId('flow-step-ask-tool').textContent).toBe('Ask the AI');
     expect(el.textContent).toContain('Tools: query_devices, get_device_details');
     expect(el.textContent).toContain('Result fields: verdict, score');
   });
@@ -102,7 +102,7 @@ describe('FlowStepList built-in steps', () => {
       />,
     );
     const first = screen.getByTestId('flow-step-builtin-a0_run_script').textContent;
-    expect(first).toContain('Run a script on devices');
+    expect(screen.getByTestId('flow-step-a0_run_script-tool').textContent).toBe('Run a script on devices');
     expect(first).toContain('Script s-1');
     expect(first).toContain('Device groups');
     expect(first).toContain('Offline devices: queued');
@@ -123,8 +123,8 @@ describe('FlowStepList built-in steps', () => {
       />,
     );
     expect(screen.getByTestId('flow-step-builtin-targets').textContent).toContain('The device from the event');
-    expect(screen.getByTestId('flow-step-builtin-a0_alert').textContent).toContain('Raise an alert');
-    expect(screen.getByTestId('flow-step-builtin-a0_alert').textContent).toContain('Severity high');
+    expect(screen.getByTestId('flow-step-a0_alert-tool').textContent).toBe('Raise an alert');
+    expect(screen.getByTestId('flow-step-builtin-a0_alert').textContent).toContain('Severity High');
   });
 });
 
