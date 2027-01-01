@@ -365,7 +365,8 @@ describe('the timeout of a device that got the install', () => {
     await expectEnds(install, 'failed', DEVICE_DID_NOT_ANSWER);
     expect((await command(install.commandId)).status).toBe('sent');
     await withSystemDbAccessContext(() => releaseClaimedCommandDelivery(install.commandId, handedOver, 'later', { sentOnce: true }));
-    expect((await command(install.commandId)).status).toBe('pending');
+    // Closed at once, not put back: no row waits for it any more.
+    expect(await command(install.commandId)).toMatchObject({ status: 'failed', result: { reason: 'attempt_ended' } });
     expect(await push(install.commandId)).toMatchObject({ status: 'not_claimable' });
   });
 
