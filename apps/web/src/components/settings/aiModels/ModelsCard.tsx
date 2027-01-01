@@ -99,7 +99,8 @@ export default function ModelsCard({
   onPoll?: () => void | Promise<void>;
 }) {
   const { t } = useTranslation('settings');
-  const pollForJob = useJobPoll(jobFingerprint(snapshot), onPoll ?? onChanged);
+  const readAgain = async () => { await onChanged(); };
+  const pollForJob = useJobPoll(jobFingerprint(snapshot), onPoll ?? readAgain);
   const [busyKey, setBusyKey] = useState<string | null>(null);
   const [confirm, setConfirm] = useState<{ offering: AiOfferingDto; inUse: DefaultFor } | null>(null);
   const [editingId, setEditingId] = useState<string | null>(null);

@@ -14,7 +14,7 @@ export function useOpenAfterRead() {
   const clicks = useRef(0);
 
   /** `id` was saved and `read` brings the list up to date. An earlier read no longer counts: it may be the older answer. */
-  const savedThenRead = useCallback((id: string | null, read: void | Promise<void | boolean>): Promise<boolean> => {
+  const savedThenRead = useCallback((id: string | null, read: void | Promise<void | boolean>): Promise<void> => {
     if (id !== null) saved.current.add(id);
     const done: Promise<boolean> = Promise.resolve(read)
       .then((answer) => answer !== false, (err: unknown) => {
@@ -29,7 +29,7 @@ export function useOpenAfterRead() {
         return ok;
       });
     reading.current = done;
-    return done;
+    return done.then(() => {});
   }, []);
 
   const openAfterRead = useCallback((id: string | null, open: () => void): void => {

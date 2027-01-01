@@ -81,7 +81,8 @@ export default function ConnectionsCard({
   onPoll?: () => void | Promise<void>;
 }) {
   const { t } = useTranslation('settings');
-  const pollForJob = useJobPoll(jobFingerprint(snapshot), onPoll ?? onChanged);
+  const readAgain = async () => { await onChanged(); };
+  const pollForJob = useJobPoll(jobFingerprint(snapshot), onPoll ?? readAgain);
   const [drawer, setDrawer] = useState<DrawerState>({ mode: 'closed' });
   const { savedThenRead, openAfterRead } = useOpenAfterRead();
   const [chooserOpen, setChooserOpen] = useState(false);
@@ -96,7 +97,7 @@ export default function ConnectionsCard({
           <p className="text-xs text-muted-foreground">{t('aiModels.connections.subtitle')}</p>
         </div>
         <div className="flex flex-col items-end gap-2">
-          <ResidencySwitch required={snapshot.partner.residencyRequired} onSaved={onChanged} />
+          <ResidencySwitch required={snapshot.partner.residencyRequired} onSaved={readAgain} />
           <div className="relative">
             <button
               type="button"
