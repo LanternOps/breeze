@@ -435,6 +435,7 @@
       "loading": "Chargement…",
       "loadError": "Impossible de charger le rapport des écarts de devise.",
       "loadMore": "Charger plus",
+      "shownSoFar": "Contrats affichés jusqu'ici : {{shown}}. Il y en a d'autres.",
       "emptyTitle": "Aucun écart de devise",
       "emptyBody": "Chaque contrat est libellé dans la devise de facturation de son organisation.",
       "eligible": "Prêt à être re-libellé",

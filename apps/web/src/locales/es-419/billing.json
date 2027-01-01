@@ -435,6 +435,7 @@
       "loading": "Cargando…",
       "loadError": "No se pudo cargar el informe de diferencias de moneda.",
       "loadMore": "Cargar más",
+      "shownSoFar": "Contratos mostrados hasta ahora: {{shown}}. Hay más.",
       "emptyTitle": "Sin diferencias de moneda",
       "emptyBody": "Todos los contratos están registrados en la moneda de facturación de su organización.",
       "eligible": "Listo para volver a registrar",

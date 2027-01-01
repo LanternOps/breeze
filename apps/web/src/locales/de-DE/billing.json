@@ -435,6 +435,7 @@
       "loading": "Wird geladen…",
       "loadError": "Der Bericht zu Währungsabweichungen konnte nicht geladen werden.",
       "loadMore": "Mehr laden",
+      "shownSoFar": "Bisher angezeigte Verträge: {{shown}}. Es gibt weitere.",
       "emptyTitle": "Keine Währungsabweichungen",
       "emptyBody": "Jeder Vertrag ist in der Abrechnungswährung seiner Organisation erfasst.",
       "eligible": "Bereit zur Neuerfassung",

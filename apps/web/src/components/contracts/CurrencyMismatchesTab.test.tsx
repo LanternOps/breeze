@@ -127,3 +127,49 @@ describe('the draft invoices that block a change of currency', () => {
     expect(await cell()).not.toHaveTextContent('more');
   });
 });
+
+describe('on a phone', () => {
+  it('each contract is a card that says what its row says and links the same records', async () => {
+    api.listContractCurrencyMismatches.mockResolvedValue(page(['ct-1']));
+    render(<CurrencyMismatchesTab />);
+    const card = await screen.findByTestId('currency-mismatch-card-ct-1');
+    expect(within(card).getByRole('link', { name: 'ct-1' })).toHaveAttribute('href', '/contracts/ct-1');
+    expect(within(card).getByRole('link', { name: 'Acme' })).toHaveAttribute('href', '/organizations/org-1');
+    expect(card).toHaveTextContent('USD → EUR');
+    expect(card).toHaveTextContent('Ready to restamp');
+    expect(within(card).getByTestId('currency-mismatch-card-status-ct-1')).toHaveTextContent('Active');
+  });
+});
+
+describe('a report that was read in part', () => {
+  const shown = () => screen.queryByTestId('currency-mismatches-shown');
+
+  it('says how many contracts are shown and that there are more, until all are', async () => {
+    api.listContractCurrencyMismatches.mockResolvedValueOnce(page(['ct-1', 'ct-2'], 'c2'));
+    render(<CurrencyMismatchesTab />);
+    await screen.findByTestId('currency-mismatch-row-ct-1');
+    expect(shown()).toHaveTextContent('Contracts shown so far: 2. There are more.');
+    api.listContractCurrencyMismatches.mockResolvedValueOnce(page(['ct-3']));
+    fireEvent.click(screen.getByTestId('currency-mismatches-load-more'));
+    await screen.findByTestId('currency-mismatch-row-ct-3');
+    expect(shown()).toBeNull();
+    expect(screen.queryByTestId('currency-mismatches-load-more')).toBeNull();
+  });
+
+  it('offers no order: the report holds more than what is on screen', async () => {
+    api.listContractCurrencyMismatches.mockResolvedValueOnce(page(['ct-1'], 'c2'));
+    render(<CurrencyMismatchesTab />);
+    await screen.findByTestId('currency-mismatch-row-ct-1');
+    expect(screen.queryByRole('button', { name: /^Sort by/ })).toBeNull();
+  });
+
+  it('draws a contract once that both pages hold', async () => {
+    api.listContractCurrencyMismatches.mockResolvedValueOnce(page(['ct-1', 'ct-2'], 'c2'));
+    render(<CurrencyMismatchesTab />);
+    await screen.findByTestId('currency-mismatch-row-ct-1');
+    api.listContractCurrencyMismatches.mockResolvedValueOnce(page(['ct-2', 'ct-3']));
+    fireEvent.click(screen.getByTestId('currency-mismatches-load-more'));
+    await screen.findByTestId('currency-mismatch-row-ct-3');
+    expect(screen.getAllByTestId(/^currency-mismatch-row-/)).toHaveLength(3);
+  });
+});

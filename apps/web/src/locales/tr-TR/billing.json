@@ -435,6 +435,7 @@
       "loading": "Yükleniyor…",
       "loadError": "Para birimi uyuşmazlığı raporu yüklenemedi.",
       "loadMore": "Daha fazla yükle",
+      "shownSoFar": "Şimdiye kadar gösterilen sözleşmeler: {{shown}}. Daha fazlası var.",
       "emptyTitle": "Para birimi uyuşmazlığı yok",
       "emptyBody": "Her sözleşme, kuruluşunun faturalama para biriminde kayıtlı.",
       "eligible": "Yeniden kaydedilmeye hazır",

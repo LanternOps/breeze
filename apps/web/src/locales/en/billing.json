@@ -435,6 +435,7 @@
       "loading": "Loading…",
       "loadError": "Could not load the currency mismatch report.",
       "loadMore": "Load more",
+      "shownSoFar": "Contracts shown so far: {{shown}}. There are more.",
       "emptyTitle": "No currency mismatches",
       "emptyBody": "Every contract is stamped in its organization's billing currency.",
       "eligible": "Ready to restamp",

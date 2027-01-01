@@ -435,6 +435,7 @@
       "loading": "Caricamento…",
       "loadError": "Impossibile caricare il report delle discrepanze di valuta.",
       "loadMore": "Carica altro",
+      "shownSoFar": "Contratti mostrati finora: {{shown}}. Ce ne sono altri.",
       "emptyTitle": "Nessuna discrepanza di valuta",
       "emptyBody": "Ogni contratto è registrato nella valuta di fatturazione della sua organizzazione.",
       "eligible": "Pronto per la ri-registrazione",

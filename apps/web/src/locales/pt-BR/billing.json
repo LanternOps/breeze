@@ -435,6 +435,7 @@
       "loading": "Carregando…",
       "loadError": "Não foi possível carregar o relatório de divergências de moeda.",
       "loadMore": "Carregar mais",
+      "shownSoFar": "Contratos mostrados até agora: {{shown}}. Há mais.",
       "emptyTitle": "Nenhuma divergência de moeda",
       "emptyBody": "Todos os contratos estão registrados na moeda de faturamento da sua organização.",
       "eligible": "Pronto para reregistrar",
