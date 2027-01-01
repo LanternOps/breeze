@@ -321,6 +321,92 @@ describe('a request on screen while its decision is on the way', () => {
   });
 });
 
+describe('a message stays with the page it is about', () => {
+  it('settled on a cold start: the message survives the list that brings another request', async () => {
+    const store = configureStore({ reducer: { approvals: reducer } });
+    const list = deferred<ApprovalRequest[]>();
+    api.fetchPendingApprovals.mockReturnValueOnce(list.promise);
+    api.fetchApproval.mockResolvedValueOnce(single('a', { status: 'denied' }));
+    await store.dispatch(openApproval('a'));
+    list.resolve([row('b')]);
+    await settle();
+    const s = store.getState().approvals;
+    expect(selectFocusedApproval(s)?.id).toBe('b');
+    expect(s.notice).toMatchObject({ outcome: 'denied', shownFor: 'b', approval: { id: 'a' } });
+  });
+
+  it('"no longer available" goes with the page it was shown on', async () => {
+    const { store, state } = await storeShowing(row('b'));
+    api.fetchApproval.mockRejectedValueOnce(new Error('NOT_FOUND'));
+    await store.dispatch(openApproval('a'));
+    api.approveRequest.mockResolvedValueOnce(row('b', { status: 'approved' }));
+    await store.dispatch(approve('b'));
+    expect(state().opening).toBeNull();
+  });
+
+  it('"another request is waiting" is over once the person went to it', async () => {
+    const { store, state, shown } = await storeShowing(row('b'));
+    const answer = deferred<ApprovalRequest>();
+    api.approveRequest.mockReturnValueOnce(answer.promise);
+    void store.dispatch(approve('b'));
+    api.fetchApproval.mockResolvedValueOnce(single('a'));
+    await store.dispatch(openApproval('a'));
+    answer.reject(new Error('Network request failed'));
+    await settle();
+    store.dispatch(focusNext());
+    expect(shown()).toBe('a');
+    expect(state().opening).toBeNull();
+  });
+
+  it.each([
+    ['ALREADY_DECIDED', 'decided'],
+    ['EXPIRED', 'expired'],
+    ['TARGET_REMOVED', 'removed'],
+  ])('a decision that came too late (%s) is told of its own request, not of the next one', async (code, outcome) => {
+    const { store, state, shown } = await storeShowing(row('b'), row('c'));
+    api.approveRequest.mockRejectedValueOnce(new Error(code));
+    await store.dispatch(approve('b'));
+    expect(shown()).toBe('c');
+    expect(state().notice).toMatchObject({ outcome, shownFor: 'c', approval: { id: 'b' } });
+  });
+
+  it('does not go on loading a request that was decided meanwhile', async () => {
+    const { store, state } = await storeShowing(row('b'), row('c'));
+    const answer = deferred<ApprovalRequest>();
+    api.approveRequest.mockReturnValueOnce(answer.promise);
+    store.dispatch(setFocus('c'));
+    void store.dispatch(approve('b'));
+    api.fetchApproval.mockRejectedValueOnce(new Error('NOT_FOUND'));
+    await store.dispatch(openApproval('b'));
+    answer.resolve(row('b', { status: 'approved' }));
+    await settle();
+    expect(state().opening).toBeNull();
+  });
+});
+
+describe('an answer to a read this session did not send', () => {
+  it('does not replace the list of this one', async () => {
+    const reset = { type: 'test/reset' };
+    const store = configureStore({
+      reducer: {
+        approvals: (s: ReturnType<typeof reducer> | undefined, a: { type: string }) =>
+          reducer(a.type === reset.type ? undefined : s, a),
+      },
+    });
+    const before = deferred<ApprovalRequest[]>();
+    const own = deferred<ApprovalRequest[]>();
+    api.fetchPendingApprovals.mockReturnValueOnce(before.promise).mockReturnValueOnce(own.promise);
+    void store.dispatch(refreshPending());
+    store.dispatch(reset);
+    void store.dispatch(refreshPending());
+    before.resolve([]);
+    await settle();
+    own.resolve([row('b')]);
+    await settle();
+    expect(selectFocusedApproval(store.getState().approvals)?.id).toBe('b');
+  });
+});
+
 describe('the green flash', () => {
   it('is asked for by the answer of the server, and only by one that approved', async () => {
     const { store, state } = await storeShowing(row('b'), row('c'), row('d'));

@@ -24,10 +24,20 @@ describe('noticeText', () => {
     ['denied', '“Restart agent” was already denied.'],
     ['expired', '“Restart agent” has expired.'],
     ['reported', '“Restart agent” was already reported as suspicious.'],
+    ['decided', '“Restart agent” was already decided.'],
+    ['removed', '“Restart agent” was closed, because what it was for has been removed.'],
     ['gone', '“Restart agent” is no longer waiting for a decision.'],
   ])('%s', (outcome, text) => {
     expect(noticeText({ approval, outcome, shownFor: null })).toBe(text);
     expect(noticeText({ approval, outcome, shownFor: 'b' })).toBe(`${text} This is a different request.`);
+  });
+});
+
+describe('a long title', () => {
+  it('is cut, so that the message leaves room for the request on screen', () => {
+    const long = { ...approval, actionLabel: 'x'.repeat(300) };
+    const text = noticeText({ approval: long, outcome: 'expired', shownFor: null });
+    expect(text).toBe(`“${'x'.repeat(79)}…” has expired.`);
   });
 });
 

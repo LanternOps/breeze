@@ -19,12 +19,12 @@ import { readCachedApprovals, writeCachedApprovals, clearCachedApproval } from '
 import { gatherApprovalProof } from '../services/approverDevice';
 
 /** How a request ended that the person was shown, or was about to be shown. */
-export type NoticeOutcome = Exclude<ApprovalStatus, 'pending'> | 'gone';
+export type NoticeOutcome = Exclude<ApprovalStatus, 'pending'> | 'decided' | 'removed' | 'gone';
 
 /** "That request was already …": the message about a request that is no longer on screen. */
 export interface ApprovalNotice {
   approval: ApprovalRequest;
-  /** `gone`: no longer in the server's list, which does not say how it ended. */
+  /** `decided` and `gone`: the server does not say how it ended. `removed`: what it was for is gone. */
   outcome: NoticeOutcome;
   /** The request on screen while the message shows; null when there is none. */
   shownFor: string | null;
@@ -199,7 +199,13 @@ function isLive(state: ApprovalsState, id: string | null): boolean {
 
 /** The only place that changes `focusId`: a message belongs to the page it was shown on. */
 function moveFocus(state: ApprovalsState, id: string | null): void {
-  if (state.focusId !== id) state.notice = null;
+  if (state.focusId !== id) {
+    // Said while no request was on screen: still owed to whoever sees the next one.
+    if (state.notice?.shownFor === null && id !== null) state.notice.shownFor = id;
+    else state.notice = null;
+    if (state.focusId !== null && state.opening?.phase === 'gone') state.opening = null;
+  }
+  if (state.opening?.id === id && isLive(state, id)) state.opening = null;
   state.focusId = id;
 }
 
@@ -223,7 +229,20 @@ function dropAndRefocus(state: ApprovalsState, id: string): void {
 /** `id` is decided: drop it, and let no late answer bring it back. */
 function settle(state: ApprovalsState, id: string): void {
   if (!state.settledIds.includes(id)) state.settledIds.push(id);
+  if (state.opening?.id === id) state.opening = null;
   dropAndRefocus(state, id);
+}
+
+/**
+ * A decision came too late. With another request on screen now, the message
+ * names the one it was for; otherwise ApprovalScreen's toast says it.
+ */
+function settleTooLate(state: ApprovalsState, id: string, code: string | undefined): void {
+  const shown = state.focusId === id ? state.pending.find((a) => a.id === id) : undefined;
+  settle(state, id);
+  if (!shown || state.focusId === null) return;
+  const outcome = code === 'EXPIRED' ? 'expired' : code === 'TARGET_REMOVED' ? 'removed' : 'decided';
+  state.notice = { approval: shown, outcome, shownFor: state.focusId };
 }
 
 /**
@@ -265,11 +284,12 @@ function holdOpened(state: ApprovalsState): void {
   if (state.opening && isLive(state, state.opening.id)) state.opening.phase = 'failed';
 }
 
-/** Number of the read an answer belongs to. */
-function takeRead(state: ApprovalsState, requestId: string | undefined): number {
-  const sent = requestId === undefined ? undefined : state.reads.sent[requestId];
-  if (requestId !== undefined) delete state.reads.sent[requestId];
-  return sent ?? ++state.reads.count;
+/** Number of the read an answer belongs to; null for a read sent before this state began. */
+function takeRead(state: ApprovalsState, requestId: string | undefined): number | null {
+  if (requestId === undefined) return ++state.reads.count;
+  const sent = state.reads.sent[requestId] ?? null;
+  delete state.reads.sent[requestId];
+  return sent;
 }
 
 function noteRead(state: ApprovalsState, requestId: string | undefined): void {
@@ -403,6 +423,7 @@ const slice = createSlice({
     });
     b.addCase(refreshPending.fulfilled, (s, a) => {
       const read = takeRead(s, a.meta?.requestId);
+      if (read === null) return;
       s.loading = false;
       s.hasSynced = true;
       if (read < s.reads.list) return;
@@ -432,6 +453,7 @@ const slice = createSlice({
     });
     b.addCase(refreshPending.rejected, (s, a) => {
       const read = takeRead(s, a.meta?.requestId);
+      if (read === null) return;
       s.loading = false;
       if (read < s.reads.list) return;
       s.error = a.error.message ?? 'Failed to load approvals';
@@ -443,6 +465,7 @@ const slice = createSlice({
     });
     b.addCase(fetchOne.fulfilled, (s, a) => {
       const read = takeRead(s, a.meta?.requestId);
+      if (read === null) return;
       const row = a.payload;
       const asked = s.opening?.id === row.id;
       // Decided on this phone, or about to be: that answer says how it ended.
@@ -474,7 +497,7 @@ const slice = createSlice({
       showOpened(s);
     });
     b.addCase(fetchOne.rejected, (s, a) => {
-      takeRead(s, a.meta.requestId);
+      if (takeRead(s, a.meta.requestId) === null) return;
       const id = a.meta.arg;
       const msg = a.error.message;
       const opening = s.opening?.id === id ? s.opening : null;
@@ -519,9 +542,7 @@ const slice = createSlice({
       const id = approveArgId(a.meta.arg);
       delete s.decisionInFlight[id];
       if (TERMINAL_DECISION_ERRORS.has(a.error.message ?? '')) {
-        settle(s, id);
-        // ApprovalScreen already toasts "This request was already decided." / "This
-        // request expired." — no banner needed for an outcome the user caused.
+        settleTooLate(s, id, a.error.message);
         return;
       }
       holdOpened(s);
@@ -539,7 +560,7 @@ const slice = createSlice({
     b.addCase(deny.rejected, (s, a) => {
       delete s.decisionInFlight[a.meta.arg.id];
       if (TERMINAL_DECISION_ERRORS.has(a.error.message ?? '')) {
-        settle(s, a.meta.arg.id);
+        settleTooLate(s, a.meta.arg.id, a.error.message);
         return;
       }
       holdOpened(s);

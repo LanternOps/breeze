@@ -285,6 +285,7 @@ export function ApprovalScreen() {
         const secondFactor = codeRequested || err.message === 'MFA_REQUIRED';
         showToast({
           owner: APPROVAL_TOAST_OWNER,
+          sourceId: tooLateSource(err.message, approvalSnap.id),
           kind: 'error',
           text: messageForDecisionError(err.message, 'Approve', secondFactor),
         });
@@ -317,8 +318,18 @@ export function ApprovalScreen() {
         showToast({ owner: APPROVAL_TOAST_OWNER, sourceId: approvalSnap.id, kind: 'error', text: 'Denied · logged' });
       })
       .catch((err: Error) => {
-        showToast({ owner: APPROVAL_TOAST_OWNER, kind: 'error', text: messageForDecisionError(err.message, 'Deny') });
+        showToast({
+          owner: APPROVAL_TOAST_OWNER,
+          sourceId: tooLateSource(err.message, approvalSnap.id),
+          kind: 'error',
+          text: messageForDecisionError(err.message, 'Deny'),
+        });
       });
+  }
+
+  /** "This request …" must not stand over the next one; there the notice line names it (settleTooLate). */
+  function tooLateSource(code: string, id: string): string | null {
+    return settledDecisionMessage(code) ? id : null;
   }
 
   function messageForDecisionError(code: string, verb: 'Approve' | 'Deny', secondFactor = false): string {
@@ -437,21 +448,26 @@ export function ApprovalScreen() {
           </Pressable>
         </View>
 
-        {noticeLine ? (
-          <ApprovalNoticeLine testID="approval-notice" text={noticeLine} onDismiss={() => dispatch(dismissNotice())} />
-        ) : null}
-        {line && opening ? (
-          <ApprovalNoticeLine
-            testID="approval-opening"
-            text={line.text}
-            actionLabel={line.action === 'show' ? 'Show it' : 'Try again'}
-            onAction={
-              line.action === null || inFlight !== null
-                ? undefined
-                : () => void dispatch(line.action === 'show' ? setFocus(opening.id) : openApproval(opening.id))
-            }
-            onDismiss={opening.phase === 'loading' ? undefined : () => dispatch(dismissOpening())}
-          />
+        {/* Scrolls by itself: with very large text it must not push the request away. */}
+        {noticeLine || line ? (
+          <ScrollView style={{ flexGrow: 0, flexShrink: 0, maxHeight: '30%' }}>
+            {noticeLine ? (
+              <ApprovalNoticeLine testID="approval-notice" text={noticeLine} onDismiss={() => dispatch(dismissNotice())} />
+            ) : null}
+            {line && opening ? (
+              <ApprovalNoticeLine
+                testID="approval-opening"
+                text={line.text}
+                actionLabel={line.action === 'show' ? 'Show it' : 'Try again'}
+                onAction={
+                  line.action === null || inFlight !== null
+                    ? undefined
+                    : () => void dispatch(line.action === 'show' ? setFocus(opening.id) : openApproval(opening.id))
+                }
+                onDismiss={opening.phase === 'loading' ? undefined : () => dispatch(dismissOpening())}
+              />
+            ) : null}
+          </ScrollView>
         ) : null}
 
         {queueTotal > 1 ? (

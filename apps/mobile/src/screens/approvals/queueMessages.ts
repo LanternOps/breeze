@@ -14,12 +14,19 @@ const OUTCOME: Record<NoticeOutcome, string> = {
   denied: 'was already denied.',
   expired: 'has expired.',
   reported: 'was already reported as suspicious.',
+  decided: 'was already decided.',
+  removed: 'was closed, because what it was for has been removed.',
   gone: 'is no longer waiting for a decision.',
 };
 
+/** Longer titles are cut in a message: the request on screen needs the room. */
+const TITLE_MAX = 80;
+
 /** What ended and how; with another request on screen, also that it is another one. */
 export function noticeText(notice: ApprovalNotice): string {
-  const text = `“${getApprovalCopy(notice.approval).headline}” ${OUTCOME[notice.outcome]}`;
+  const headline = getApprovalCopy(notice.approval).headline;
+  const title = headline.length > TITLE_MAX ? `${headline.slice(0, TITLE_MAX - 1)}…` : headline;
+  const text = `“${title}” ${OUTCOME[notice.outcome]}`;
   return notice.shownFor === null ? text : `${text} This is a different request.`;
 }
 

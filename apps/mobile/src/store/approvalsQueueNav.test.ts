@@ -100,7 +100,8 @@ describe('approvalsSlice — navigating and deferring pending approvals (#6212)'
   });
 
   it('refreshPending drops deferrals for rows that are gone', () => {
-    const next = reducer(seed(['a', 'b'], 'a', ['b']), refreshPending.fulfilled([makeApproval({ id: 'a' })], 'r'));
+    const asked = reducer(seed(['a', 'b'], 'a', ['b']), refreshPending.pending('r'));
+    const next = reducer(asked, refreshPending.fulfilled([makeApproval({ id: 'a' })], 'r'));
     expect(next.deferredIds).toEqual([]);
   });
 });
