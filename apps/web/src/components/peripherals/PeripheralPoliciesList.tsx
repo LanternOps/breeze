@@ -193,6 +193,9 @@ export default function PeripheralPoliciesList() {
     staleError: read.data === null ? null : read.error,
     onRetry: read.reload,
   };
+  const failure = read.error && (
+    <LoadErrorState error={read.error} onRetry={read.reload} title={t("peripheralPoliciesList.errors.fetch")} testId="peripheral-policies-error" />
+  );
   const noMatch = (
     <NoMatchState object={t("common:stateParts.objects.peripheralPolicies")} onClearFilters={filterState.clearFilters} testId="peripheral-policies-no-match" />
   );
@@ -277,9 +280,8 @@ export default function PeripheralPoliciesList() {
             />
           ),
           noMatch,
-          error: read.error && (
-            <LoadErrorState error={read.error} onRetry={read.reload} title={t("peripheralPoliciesList.errors.fetch")} testId="peripheral-policies-error" />
-          ),
+          error: failure,
+          timeout: failure,
           forbidden: <AccessDenied testId="peripheral-policies-denied" />,
         }}
         testId="peripheral-policies"

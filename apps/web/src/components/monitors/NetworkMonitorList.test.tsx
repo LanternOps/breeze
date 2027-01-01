@@ -157,6 +157,12 @@ describe('NetworkMonitorList — a read that failed', () => {
     expect(await screen.findAllByText('Gateway')).not.toHaveLength(0);
     expect(screen.queryByTestId('network-monitors-load-error')).toBeNull();
   });
+  it('a read that took too long says what was read', async () => {
+    failing(504);
+    render(<NetworkMonitorList />);
+    expect(await screen.findByTestId('network-monitors-load-error')).toHaveTextContent('Failed to fetch monitors');
+    expect(screen.getByTestId('network-monitors-load-error')).toHaveTextContent('Try again in a moment.');
+  });
   it('a refusal offers no Retry', async () => {
     failing(403);
     render(<NetworkMonitorList />);

@@ -24,7 +24,7 @@ export type ListViewState =
   | { kind: 'orgRequired' };
 
 export type ListStateOverrides = Partial<
-  Record<'empty' | 'noMatch' | 'error' | 'forbidden' | 'orgRequired', ReactNode>
+  Record<'empty' | 'noMatch' | 'error' | 'timeout' | 'forbidden' | 'orgRequired', ReactNode>
 >;
 
 export interface ListStatesProps {
@@ -98,15 +98,19 @@ export function ListStates({
       );
     case 'timeout':
       return (
-        <ErrorState
-          kind="timeout"
-          title={t('list.states.timeoutTitle')}
-          hint={t('list.states.timeoutDescription')}
-          message={state.message}
-          onRetry={onRetry}
-          testId={`${testId}-timeout`}
-          retryTestId={`${testId}-retry`}
-        />
+        <>
+          {overrides?.timeout ?? (
+            <ErrorState
+              kind="timeout"
+              title={t('list.states.timeoutTitle')}
+              hint={t('list.states.timeoutDescription')}
+              message={state.message}
+              onRetry={onRetry}
+              testId={`${testId}-timeout`}
+              retryTestId={`${testId}-retry`}
+            />
+          )}
+        </>
       );
     case 'forbidden':
       return <>{overrides?.forbidden ?? <AccessDenied message={state.message} testId={`${testId}-forbidden`} />}</>;

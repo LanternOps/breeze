@@ -223,6 +223,13 @@ describe('network changes that could not be read', () => {
     expect(screen.queryByTestId('changes-load-error')).toBeNull();
   });
 
+  it('says in its own words that the read took too long', async () => {
+    failReads = [{ status: 504 }];
+    panel();
+    expect(await screen.findByTestId('changes-load-error')).toHaveTextContent('Failed to load network changes');
+    expect(screen.getByTestId('changes-load-error')).toHaveTextContent('Try again in a moment.');
+  });
+
   it('offers Retry for a request that got no answer', async () => {
     failReads = [new TypeError('Failed to fetch')];
     panel();

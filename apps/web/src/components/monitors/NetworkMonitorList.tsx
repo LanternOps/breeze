@@ -309,7 +309,7 @@ export default function NetworkMonitorList({ assetId, onClearAsset, siteId, onCl
             testId="network-checks-filter"
           />
         )}
-        states={{ empty, error: failure, forbidden: failure }}
+        states={{ empty, error: failure, timeout: failure, forbidden: failure }}
         testId="network-checks"
       />
 

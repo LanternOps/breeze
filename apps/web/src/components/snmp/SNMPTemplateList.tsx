@@ -398,6 +398,7 @@ export default function SNMPTemplateList({
           states={{
             empty: <EmptyState size="sm" title={t('longTail.snmp.SNMPTemplateList.empty')} testId="snmp-templates-empty" />,
             error: failure,
+            timeout: failure,
             forbidden: failure,
           }}
           testId="snmp-templates"

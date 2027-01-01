@@ -240,7 +240,7 @@ export default function NetworkChangeList({
           </div>
         );
       }}
-      states={{ empty, error: errorState, forbidden: errorState }}
+      states={{ empty, error: errorState, timeout: errorState, forbidden: errorState }}
       testId={LIST}
     />
   );

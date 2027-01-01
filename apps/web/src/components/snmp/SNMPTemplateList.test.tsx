@@ -253,6 +253,13 @@ describe('SNMPTemplateList — reads that failed', () => {
     expect(await screen.findAllByText('Edge Custom')).not.toHaveLength(0);
   });
 
+  it('a read of the templates that took too long says so in the words of the page', async () => {
+    wire(async () => new Response('{}', { status: 504 }), ok(USAGE));
+    render(<SNMPTemplateList />);
+    expect(await screen.findByTestId('snmp-templates-load-error')).toHaveTextContent('Failed to load SNMP templates');
+    expect(screen.getByTestId('snmp-templates-load-error')).toHaveTextContent('Try again in a moment.');
+  });
+
   it('a refresh that read only the usage does not leave the old usage on the kept rows', async () => {
     wire(ok(TEMPLATES), ok({ data: { templateUsage: [] } }));
     const { rerender } = render(<SNMPTemplateList refreshToken={0} />);
