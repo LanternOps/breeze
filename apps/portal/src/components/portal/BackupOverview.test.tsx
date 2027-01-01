@@ -284,7 +284,7 @@ describe('BackupOverview', () => {
     expect(
       screen.getByTestId('portal-backup-overview-readiness').querySelector('.font-display')
         ?.textContent
-    ).toBe('76');
+    ).toBe('76 of 100');
 
     // A date is a tabular column but never a serif moment.
     expect(
