@@ -322,7 +322,7 @@
     "title": "Esecuzione del flusso",
     "object": "esecuzione del flusso",
     "awaitingApproval": "Questa esecuzione è in pausa finché qualcuno non approva un passaggio.",
-    "openApprovals": "Apri approvazioni",
+    "openApprovals": "Apri Approvazioni di azioni",
     "openRequest": "Apri la richiesta",
     "openRequestOfItem": "Apri la richiesta di {{step}}, elemento {{index}}",
     "cancel": {

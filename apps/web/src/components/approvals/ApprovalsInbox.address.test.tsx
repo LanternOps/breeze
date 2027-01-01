@@ -196,6 +196,58 @@ describe('Action approvals keeps what was chosen in the address', () => {
     fireEvent.click(screen.getByTestId('approvals-load-more'));
     await waitFor(() => expect(rows()).toHaveLength(90));
   });
+
+  const loadFifty = async () => {
+    ROWS = makeRows(90);
+    await open('');
+    fireEvent.click(screen.getByTestId('approvals-load-more'));
+    await waitFor(() => expect(rows()).toHaveLength(50));
+  };
+
+  it('loads as many again when the first read after Back failed and the next one works', async () => {
+    await loadFifty();
+    cleanup();
+    vi.useFakeTimers();
+    try {
+      let refused = false;
+      fetchMock.mockImplementation(async (url) => {
+        if (refused || !String(url).includes('pending?limit')) return serve(String(url));
+        refused = true;
+        return response({}, 500);
+      });
+      render(<ApprovalsInbox />);
+      await act(async () => { await vi.advanceTimersByTimeAsync(10); });
+      expect(rows()).toHaveLength(0);
+      await act(async () => { await vi.advanceTimersByTimeAsync(31_000); });
+      expect(rows()).toHaveLength(50);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('loads as many again when Back returns to the entry from another order', async () => {
+    await loadFifty();
+    const before = window.history.state;
+    await act(async () => window.history.pushState(null, '', '/approvals#sort=newest'));
+    await act(async () => { window.dispatchEvent(new HashChangeEvent('hashchange')); });
+    await waitFor(() => expect(rows()).toHaveLength(25));
+    await act(async () => {
+      window.history.replaceState(before, '', '/approvals');
+      window.dispatchEvent(new HashChangeEvent('hashchange'));
+    });
+    await waitFor(() => expect(rows()).toHaveLength(50));
+  });
+
+  it('loads as many again after a link was followed from the longer list', async () => {
+    await loadFifty();
+    await act(async () => {
+      window.history.pushState(null, '', `/approvals#intent-${intent(80)}`);
+      window.dispatchEvent(new HashChangeEvent('hashchange'));
+    });
+    cleanup();
+    await open(window.location.hash);
+    expect(rows()).toHaveLength(50);
+  });
 });
 
 // Every writer: lib/chatToolApproval (#approval-), the notifications, runs, flows,
@@ -275,6 +327,39 @@ describe('An address that names one request', () => {
     await follow(`#intent-${intent(2)}`);
     await waitFor(() => expect(highlighted(uuid(2))).toBe(true));
     expect(org()).toHaveValue('');
+  });
+
+  it('a link that is followed from another order scrolls to its request once the list is there again', async () => {
+    await open('#sort=newest');
+    await follow(`#intent-${intent(2)}`);
+    await waitFor(() => expect(highlighted(uuid(2))).toBe(true));
+    expect(rows()[0]).toBe(uuid(5));
+    expect(scrolled).toHaveBeenCalledTimes(1);
+    expect(scrolled.mock.calls[0]![0]).toBe(screen.getByTestId(`approval-row-${uuid(2)}`));
+  });
+
+  it('the same link followed again shows its request again', async () => {
+    await open(`#intent-${intent(2)}`);
+    await waitFor(() => expect(scrolled).toHaveBeenCalledTimes(1));
+    fireEvent.change(org(), { target: { value: 'org-2' } });
+    await follow(`#intent-${intent(2)}`);
+    await waitFor(() => expect(scrolled).toHaveBeenCalledTimes(2));
+    expect(org()).toHaveValue('');
+  });
+
+  it('keeps what the person typed while the request was still being read', async () => {
+    ROWS = makeRows(60);
+    let answer = () => {};
+    fetchMock.mockImplementation(async (url) => {
+      if (String(url).includes('intentId=')) await new Promise<void>((resolve) => { answer = resolve; });
+      return serve(String(url));
+    });
+    await open(`#intent-${intent(1)}`);
+    fireEvent.change(search(), { target: { value: 'Action 40' } });
+    await act(async () => answer());
+    expect(search()).toHaveValue('Action 40');
+    expect(rows()).toEqual([uuid(40)]);
+    expect(window.location.hash).toBe('#q=Action%2040');
   });
 
   it('the mark around it goes after a moment, also when the person types meanwhile', async () => {

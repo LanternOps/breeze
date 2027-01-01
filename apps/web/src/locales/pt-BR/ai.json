@@ -734,7 +734,7 @@
     "waitingApproval": "Aguardando sua aprovação",
     "waitingApprovalPhone": "Aguardando sua aprovação (enviada para o seu celular)",
     "waitingOthers": "Aguardando outro aprovador",
-    "openApprovals": "Abrir aprovações"
+    "openApprovals": "Abrir Aprovações de ações"
   },
   "aiTurnModel": {
     "answeredBy": "Respondido por {{model}}",

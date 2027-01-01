@@ -17,10 +17,12 @@ const NAMES_ACTION_APPROVALS: Record<string, string[]> = {
     'aiApprovalDialog.openInApprovals',
     'aiPlanReviewCard.policyRefused',
     'aiRunCard.approvals.review',
+    'aiThinking.openApprovals',
   ],
   aiOperator: ['operatorTaskDetail.nextAction.approveInInbox'],
   alerts: ['alertVerdict.suggestionPending'],
   approvals: ['errors.reauthElsewhere'],
+  flows: ['runDetail.openApprovals'],
   scripts: [
     'scriptAiMessages.approval.policyRefused',
     'scriptAiMessages.approval.openInApprovals',

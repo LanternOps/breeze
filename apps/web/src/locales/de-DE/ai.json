@@ -734,7 +734,7 @@
     "waitingApproval": "Warten auf Ihre Genehmigung",
     "waitingApprovalPhone": "Warten auf Ihre Genehmigung (an Ihr Telefon gesendet)",
     "waitingOthers": "Warten auf einen anderen Genehmiger",
-    "openApprovals": "Genehmigungen öffnen"
+    "openApprovals": "Aktionsfreigaben öffnen"
   },
   "aiTurnModel": {
     "answeredBy": "Beantwortet von {{model}}",

@@ -607,6 +607,9 @@ export default function ApprovalsInbox() {
   // The order that the list was last read in. Set from the address when the
   // page mounts: the first render after the server's does not know it yet.
   const sortOrderRef = useRef<SortOrder>('expiringSoonest');
+  // The order of the rows on screen, null until the list is there. A named
+  // request is looked for only in a list of the order that the address names.
+  const shownOrderRef = useRef<SortOrder | null>(null);
   const organizations = useOrgStore((state) => state.organizations);
   const ownPathRef = useRef<string | null>(null);
   // True while the list is read again in another order: the filter bar, and
@@ -652,8 +655,8 @@ export default function ApprovalsInbox() {
     // `withCount: true` explicitly. The poll/WS-nudge/reconnect paths do not.
     const withCount = options?.withCount ?? !silent;
     // Nothing on screen yet: bring back what "Load more" had loaded in this
-    // history entry.
-    const wanted = !silent && approvalsRef.current.length === 0 ? loadedBefore() : 0;
+    // history entry, also when a refresh is the first read that works.
+    const wanted = approvalsRef.current.length === 0 ? loadedBefore() : 0;
     if (!silent) {
       setLoading(true);
       setLoadError(false);
@@ -726,6 +729,7 @@ export default function ApprovalsInbox() {
         setApprovals(rows);
         setNextCursor(cursor);
       }
+      shownOrderRef.current = sortOrderRef.current;
       setLoadMoreError(false);
       setLoadError(false);
       setRefreshFailed(false);
@@ -758,7 +762,7 @@ export default function ApprovalsInbox() {
     approvalsRef.current = [];
     setApprovals([]);
     setNextCursor(null);
-    markHistoryEntry(loadedMark(0));
+    shownOrderRef.current = null;
     sortOrderRef.current = next;
     setReordering(true);
     void loadApprovals();
@@ -766,6 +770,7 @@ export default function ApprovalsInbox() {
 
   const changeSortOrder = (next: SortOrder) => {
     setSortParam(orderToParam(next));
+    markHistoryEntry(loadedMark(0));
     readInOrder(next);
   };
 
@@ -841,6 +846,23 @@ export default function ApprovalsInbox() {
     void loadApprovals();
   }, [loadApprovals]);
 
+  // A followed link or Back: the request that the address names is shown again,
+  // also when it is the one from before. Ahead of everything that reads the
+  // address, hence `capture`. A link adds a history entry, which takes over how
+  // much is loaded.
+  useEffect(() => {
+    const onAddressChange = () => {
+      hashIntentHandledRef.current = null;
+      hashApprovalHandledRef.current = null;
+      const loaded = approvalsRef.current.filter((row) => row.id !== linkedExtraIdRef.current).length;
+      if (loaded > PAGE_SIZE && loadedBefore() === 0 && orderInAddress() === sortOrderRef.current) {
+        markHistoryEntry(loadedMark(loaded));
+      }
+    };
+    window.addEventListener('hashchange', onAddressChange, { capture: true });
+    return () => window.removeEventListener('hashchange', onAddressChange, { capture: true });
+  }, []);
+
   // The address got another order by itself (a followed link, Back). On the way
   // to another page it is no longer ours.
   useEffect(() => {
@@ -876,7 +898,7 @@ export default function ApprovalsInbox() {
   // confusing no-op deep link.
   useEffect(() => {
     // A failed load lists nothing: wait for a load that succeeds (Retry).
-    if (loading || loadError || !hashIntentId) return;
+    if (loading || loadError || !hashIntentId || shownOrderRef.current !== sortOrderRef.current) return;
     // A row that a refresh brings settles a link that could not be read.
     const arrived = linkError && approvals.some((approval) => approval.intentId === hashIntentId);
     if (hashIntentHandledRef.current === hashIntentId && !arrived) return;
@@ -931,7 +953,7 @@ export default function ApprovalsInbox() {
   useEffect(() => {
     // A failed load lists nothing: wait for a load that succeeds (Retry)
     // rather than calling the request gone.
-    if (loading || loadError || !hashApprovalId) return;
+    if (loading || loadError || !hashApprovalId || shownOrderRef.current !== sortOrderRef.current) return;
     const arrived = linkError && approvals.some((approval) => approval.id === hashApprovalId);
     if (hashApprovalHandledRef.current === hashApprovalId && !arrived) return;
     hashApprovalHandledRef.current = hashApprovalId;

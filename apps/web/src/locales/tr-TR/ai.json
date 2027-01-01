@@ -734,7 +734,7 @@
     "waitingApproval": "Onayınız bekleniyor",
     "waitingApprovalPhone": "Onayınız bekleniyor (telefonunuza gönderildi)",
     "waitingOthers": "Başka bir onaylayıcı bekleniyor",
-    "openApprovals": "Onayları aç"
+    "openApprovals": "Eylem Onayları'nı aç"
   },
   "aiTurnModel": {
     "answeredBy": "Yanıtlayan: {{model}}",

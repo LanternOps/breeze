@@ -15,7 +15,7 @@
     "title": "Approbation requise",
     "pendingApproverTitle": "En attente d’un approbateur",
     "selfApproveTitle": "Votre approbation est requise",
-    "pendingApproverDescription": "Cette action doit être approuvée dans la page Approbations d'actions ou dans l’application mobile Breeze.",
+    "pendingApproverDescription": "Cette action doit être approuvée sur la page Approbations d'actions ou dans l’application mobile Breeze.",
     "askReason": {
       "standing_instruction": "Demande faite parce qu’une consigne permanente vise un appareil de cette demande",
       "chat_paused": "Demande faite parce que ce clavardage est en pause",
@@ -734,7 +734,7 @@
     "waitingApproval": "En attente de votre approbation",
     "waitingApprovalPhone": "En attente de votre approbation (envoyée à votre téléphone)",
     "waitingOthers": "En attente d’un autre approbateur",
-    "openApprovals": "Ouvrir les approbations"
+    "openApprovals": "Ouvrir Approbations d'actions"
   },
   "aiTurnModel": {
     "answeredBy": "Réponse de {{model}}",
