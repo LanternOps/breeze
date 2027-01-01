@@ -10,8 +10,12 @@ import { ConfirmDialog } from '../shared/ConfirmDialog';
 import { SearchBox } from '../shared/filter/SearchBox';
 import { ObjectList, type ListColumn, type ListQueryState, type ObjectAction } from '../shared/list';
 import { PageHeader } from '../shared/PageHeader';
-import { EmptyState, readBody } from '../shared/states';
+import { showToast } from '../shared/Toast';
+import { EmptyState, loadErrorFromStatus, readBody } from '../shared/states';
 import { readOffsetPage } from './offsetPage';
+import { codeOf, endsAdminPage, needsSecondFactor, secondFactorText } from './secondFactorNeeded';
+import { domainStateLabel } from './serverCodeLabels';
+import { DialogError } from './useDialogAction';
 // Initializes the shared i18next singleton before the island renders translated text.
 import '../../lib/i18n';
 
@@ -80,15 +84,23 @@ interface DomainsPage { rows: AdminSendingDomain[]; total: number; older: boolea
 /** The most domains that a server without pages gives at once. */
 const OLDER_SERVER_LIMIT = 200;
 
-const readDomains = async (query: URLSearchParams, signal: AbortSignal) => {
-  const body = await readBody<{ data?: AdminSendingDomain[]; total?: number } | null>(await fetchWithAuth(`/admin/sending-domains?${query.toString()}`, { signal }));
+const readDomains = async (t: T, query: URLSearchParams, signal: AbortSignal) => {
+  const response = await fetchWithAuth(`/admin/sending-domains?${query.toString()}`, { signal });
+  if (response.status === 403) {
+    const refusal: unknown = await response.json().catch(() => null);
+    // Not "no access", which ends the page: Retry works once the person signed in again, in another tab too.
+    throw needsSecondFactor(response.status, codeOf(refusal))
+      ? { kind: 'error', message: secondFactorText(t, codeOf(refusal)), retryable: true }
+      : loadErrorFromStatus(response.status, refusal);
+  }
+  const body = await readBody<{ data?: AdminSendingDomain[]; total?: number } | null>(response);
   // An answer without a list does not say that there is no domain.
   if (!Array.isArray(body?.data)) throw new Error('The sending domains came without a list');
   return { rows: body.data, total: body.total };
 };
 
 /** One page as the server cuts it. One that is a version older has no pages and no total: this page cuts what it gives. */
-async function loadDomains({ limit, offset, search, sort }: DomainsQuery, signal: AbortSignal): Promise<DomainsPage> {
+async function loadDomains(t: T, { limit, offset, search, sort }: DomainsQuery, signal: AbortSignal): Promise<DomainsPage> {
   let older = false;
   const page = await readOffsetPage<AdminSendingDomain>(async (from) => {
     const query = new URLSearchParams({ limit: String(limit), offset: String(from) });
@@ -97,13 +109,13 @@ async function loadDomains({ limit, offset, search, sort }: DomainsQuery, signal
       query.set('sort', sort.key);
       query.set('order', sort.dir);
     }
-    const { rows, total } = await readDomains(query, signal);
+    const { rows, total } = await readDomains(t, query, signal);
     if (total !== undefined) return { rows, total };
     older = true;
     // As many as were asked for: there can be more.
     const all = rows.length < limit || limit >= OLDER_SERVER_LIMIT
       ? rows
-      : (await readDomains(new URLSearchParams({ limit: String(OLDER_SERVER_LIMIT) }), signal)).rows;
+      : (await readDomains(t, new URLSearchParams({ limit: String(OLDER_SERVER_LIMIT) }), signal)).rows;
     return { rows: all.slice(from, from + limit), total: all.length };
   }, { limit, offset, signal });
   return { rows: page.rows, total: page.total ?? 0, older };
@@ -123,7 +135,7 @@ function columnsOf(t: T, older: boolean): ListColumn<AdminSendingDomain>[] {
       id: 'status', label: t('admin.sendingDomainsAdmin.columns.status'), ...sortable('status'),
       cell: (row) => (
         <span tabIndex={-1} className="break-words" data-testid={`${TEST_ID}-status-${row.id}`}>
-          {row.status}{row.statusReason ? ` (${row.statusReason})` : ''}
+          {domainStateLabel(t, row.status, row.statusReason)}
         </span>
       ),
     },
@@ -184,6 +196,21 @@ export default function SendingDomainsAdmin() {
   /** The action that waits for its confirmation; Unsuspend asks nothing. */
   const [confirming, setConfirming] = useState<{ row: AdminSendingDomain; action: 'suspend' | 'force-release' } | null>(null);
 
+  /** What the action of the open dialog still needs. Only while it stands on the page; else a toast says it. */
+  const [refusal, setRefusal] = useState<string | null>(null);
+  const dialogStands = useRef(false);
+  const refusalStands = useRef<string | null>(null);
+  useEffect(() => {
+    dialogStands.current = confirming !== null && !unauthorized;
+    refusalStands.current = dialogStands.current ? refusal : null;
+    return () => { dialogStands.current = false; };
+  }, [confirming, unauthorized, refusal]);
+  const endPage = useCallback(() => {
+    // The dialog goes with the page, and nobody may have read it yet.
+    if (refusalStands.current) showToast({ type: 'error', message: refusalStands.current });
+    setUnauthorized(true);
+  }, []);
+
   /** The button that opened the dialog is gone after the action: where the focus goes instead. */
   const focusNext = useRef<{ status: string } | 'title' | null>(null);
   useEffect(() => {
@@ -199,13 +226,14 @@ export default function SendingDomainsAdmin() {
   }, [confirming]);
   const ask = (row: AdminSendingDomain, action: 'suspend' | 'force-release') => {
     focusNext.current = null;
+    setRefusal(null);
     setConfirming({ row, action });
   };
 
   const load = useCallback(async (query: DomainsQuery, signal: AbortSignal) => {
     const startedAt = ++clock.current;
     try {
-      const page = await loadDomains(query, signal);
+      const page = await loadDomains(t, query, signal);
       for (const row of page.rows) rowsRead.current.set(row.id, row);
       // These rows know every change that was made before they were asked for.
       if (!signal.aborted) {
@@ -215,10 +243,10 @@ export default function SendingDomainsAdmin() {
       return page;
     } catch (error) {
       // Signed out or not a platform administrator: both are told to sign in as one.
-      if ((error === null || (error as { kind?: unknown }).kind === 'forbidden') && !signal.aborted) setUnauthorized(true);
+      if ((error === null || (error as { kind?: unknown }).kind === 'forbidden') && !signal.aborted) endPage();
       throw error;
     }
-  }, []);
+  }, [t, endPage]);
 
   const act = async (row: AdminSendingDomain, action: AdminAction) => {
     const successMessage = {
@@ -228,6 +256,9 @@ export default function SendingDomainsAdmin() {
     }[action];
     const errorFallback = errorTextOf(t, action, row.domain);
 
+    const inDialog = (status: number, code: unknown) => action !== 'unsuspend' && dialogStands.current && needsSecondFactor(status, code);
+    let asksOn = false;
+    if (action !== 'unsuspend') setRefusal(null);
     setActingOn((ids) => new Set(ids).add(row.id));
     try {
       const result = await runAction<{ status?: string; statusReason?: string | null }>({
@@ -237,6 +268,8 @@ export default function SendingDomainsAdmin() {
         }),
         errorFallback,
         successMessage,
+        friendly: (code) => secondFactorText(t, code),
+        suppressErrorToast: inDialog,
       });
 
       // Not Unsuspend, which asks nothing: one more Enter would lift the suspension.
@@ -250,8 +283,11 @@ export default function SendingDomainsAdmin() {
       // Until this answers the row shows what the action did. Its place in the order, and who is on this page, are the server's to say.
       setRefreshToken((n) => n + 1);
     } catch (error) {
-      if (error instanceof ActionError && (error.status === 401 || error.status === 403)) {
-        setUnauthorized(true);
+      if (error instanceof ActionError && inDialog(error.status, error.code)) {
+        asksOn = true;
+        setRefusal(error.message);
+      } else if (error instanceof ActionError && endsAdminPage(error.status, error.code)) {
+        endPage();
       } else {
         handleActionError(error, errorFallback);
         // Refused or without an answer: the row may not be as it is shown.
@@ -259,7 +295,7 @@ export default function SendingDomainsAdmin() {
       }
     } finally {
       setActingOn((ids) => new Set([...ids].filter((id) => id !== row.id)));
-      setConfirming((current) => (current?.row.id === row.id && current.action === action ? null : current));
+      if (!asksOn) setConfirming((current) => (current?.row.id === row.id && current.action === action ? null : current));
     }
   };
 
@@ -357,7 +393,11 @@ export default function SendingDomainsAdmin() {
           variant={confirming.action === 'suspend' ? 'warning' : 'destructive'}
           isLoading={actingOn.has(confirming.row.id)}
           confirmTestId="sending-domains-admin-confirm"
-        />
+          scrollBody
+          startOnCancel
+        >
+          {refusal && <DialogError message={refusal} />}
+        </ConfirmDialog>
       )}
     </div>
   );

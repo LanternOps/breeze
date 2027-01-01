@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useRef, useState, type FormEvent } from 'react';
+import { useTranslation } from 'react-i18next';
 import { fetchWithAuth } from '../../stores/auth';
 import { ActionError, runAction } from '../../lib/runAction';
 import { ErrorState } from '../shared/states';
@@ -68,6 +69,7 @@ const displayAxis = (axis: EvidenceCard['matchedSuspendedAxes'][number]) =>
   axis === 'email_domain' ? 'Email domain' : 'Billing card fingerprint';
 
 export default function TrustActionPage() {
+  const { t } = useTranslation('admin');
   const [state, setState] = useState<PageState>({ kind: 'loading' });
   /** The error stays on screen while it is read again, so that Retry keeps focus. */
   const [reading, setReading] = useState(true);
@@ -231,7 +233,7 @@ export default function TrustActionPage() {
             data-testid="trust-action-consequence"
             className="mb-4 rounded-md border border-destructive/40 bg-destructive/10 px-3 py-2 text-sm [overflow-wrap:anywhere]"
           >
-            {whatHappens('suspend', { name: preview.partner.name, deviceCount: card.devices.length }, false)}
+            {whatHappens(t, 'suspend', { name: preview.partner.name, deviceCount: card.devices.length }, false)}
           </p>
         )}
         <label htmlFor="trust-action-totp" className="block text-sm font-medium">Six-digit TOTP code</label>
