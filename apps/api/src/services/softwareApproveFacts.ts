@@ -121,11 +121,12 @@ export interface ReachBeforeApprove {
  * The reach, read before the write locks a row: it asks the resolver about
  * devices, which can take long. The write changes rules only, and no rule, and
  * no removal that it cancels, decides which policy a device follows. Without an
- * active default list no answer can be stored, so nothing is asked.
+ * active default list every policy is another one: the list that the write then
+ * creates is assigned to nothing.
  */
 export async function readReachBeforeApprove(auth: AuthContext, orgId: string): Promise<ReachBeforeApprove> {
   const activeListIds = await activeDefaultListIds(orgId);
-  return { activeListIds, reach: activeListIds.length > 0 ? await readListReach(auth, orgId, activeListIds) : undefined };
+  return { activeListIds, reach: await readListReach(auth, orgId, activeListIds) };
 }
 
 const sameIds = (a: readonly string[], b: readonly string[]) => a.length === b.length && a.every((id) => b.includes(id));
@@ -181,9 +182,9 @@ export async function readApproveFacts(params: {
   auth: AuthContext;
   orgId: string;
   reachBefore: ReachBeforeApprove;
-  /** The organization's active default lists, as the write locked them. */
+  /** The organization's active default lists, as the write locked them. Not one that it created. */
   activeListIds: readonly string[];
-  /** The answer is on a Default Allowlist. */
+  /** The answer is stored on a list. */
   allowlisted: boolean;
   results: readonly DefaultListTitleResult[];
 }): Promise<SoftwareApproveFacts> {

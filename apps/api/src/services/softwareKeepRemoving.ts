@@ -48,7 +48,8 @@ import {
   type DefaultListTx,
 } from './softwareInventoryDefaultLists';
 import { startWaitsWithoutWaiting } from './softwareInventoryDenial';
-import { writeInventoryDefaultLists } from './softwareInventoryPolicy';
+import type { ListAnswersNotReady } from './softwareListAnswersReady';
+import { checkKeepRemovingListAnswers, writeInventoryDefaultLists } from './softwareInventoryPolicy';
 import { evaluateRuleArming, matchesSoftwareRule, readSoftwarePolicyAutoUninstall, recordSoftwarePolicyAudit } from './softwarePolicyService';
 import { cancelAutomaticPolicyUninstalls } from './softwarePolicyUninstallCancel';
 import { readRuleList } from './softwarePolicyRuleLists';
@@ -392,6 +393,7 @@ interface ArmedOutcome {
 async function denyAndArm(
   params: KeepRemovingParams,
   titles: SoftwareTitleKey[],
+  notReady: ListAnswersNotReady | null,
 ): Promise<{ refusal: KeepRemovingOutcome } | { denied: DeniedOutcome; armed: ArmedOutcome }> {
   const denied = await writeInventoryDefaultLists({
     auth: params.auth,
@@ -403,7 +405,10 @@ async function denyAndArm(
     refuseForeignConfigLink: params.actor === 'ai',
     audit: params.audit,
     confirm: params.confirm,
+    // Never to `denied` of an allowlist in place of the Blocklist: the flag and the
+    // enforcement below are the Blocklist's. Refused before anything is written.
     denial: 'keep_removing',
+    notReady,
   });
   if ('refusal' in denied) {
     return { refusal: { ok: false, status: denied.refusal.status as 400 | 403 | 409 | 500 | 503, body: denied.refusal.body } };
@@ -467,6 +472,9 @@ export async function keepRemovingTitles(params: KeepRemovingParams): Promise<Ke
   const refusal = keepRemovingTitleRefusal(titles);
   if (refusal) return { ok: false, ...refusal };
 
+  // Before the first lock: whether every running server knows `denied`.
+  const notReady = await checkKeepRemovingListAnswers(params.orgId, titles);
+
   // The lock first: the allowlist check below and the write after it judge
   // the same lists. Re-entrant for writeInventoryDefaultLists, which takes it
   // again in its own savepoint.
@@ -528,7 +536,7 @@ export async function keepRemovingTitles(params: KeepRemovingParams): Promise<Ke
   // Sent once the write can no longer be undone.
   const events: RouteAuditInput[] = [];
   try {
-    step = await withDbTransaction(() => denyAndArm({ ...params, audit: (event) => { events.push(event); } }, titles));
+    step = await withDbTransaction(() => denyAndArm({ ...params, audit: (event) => { events.push(event); } }, titles, notReady));
   } catch (error) {
     if (error instanceof KeepRemovingHeldError) return { ok: false, ...error.refusal };
     if (error instanceof PolicyChangedDuringWriteError) {

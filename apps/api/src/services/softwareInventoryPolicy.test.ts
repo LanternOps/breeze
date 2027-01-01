@@ -69,6 +69,12 @@ vi.mock('./softwarePolicyService', async (importOriginal) => ({
 // softwarePolicyTie.integration.test.ts; here only its contract with the writes.
 vi.mock('./softwarePolicyUninstallCancel', () => ({ cancelAutomaticUninstallsOfPolicies: vi.fn(async (_scope: unknown, cancels: readonly unknown[]) => cancels.map(() => 0)) }));
 // The reads behind the extra answer fields run on Postgres in softwareApproveHarmless.integration.test.ts.
+// The read before the lock, and the running servers: softwareInventoryDefaultLists.test.ts and softwareSideBySide.integration.test.ts.
+vi.mock('./softwareInventoryDefaultLists', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('./softwareInventoryDefaultLists')>()),
+  previewDefaultListChange: vi.fn(async () => ({ fills: false, onAllowlist: false })),
+}));
+vi.mock('./softwareListAnswersReady', () => ({ listAnswersNotReady: vi.fn(async () => null), listAnswersNotReadyUnderLock: vi.fn(async () => null) }));
 vi.mock('./softwareApproveFacts', () => ({ readApproveFacts: vi.fn(async () => ({})), readReachBeforeApprove: vi.fn(async () => ({ activeListIds: [], reach: undefined })) }));
 // What a Deny asks and judges runs on Postgres in softwareDenyUnit.integration.test.ts. Here the list always comes into force.
 const { denial } = vi.hoisted(() => ({
@@ -163,6 +169,8 @@ import {
   configPolicyAssignments, configPolicyAutomations, configPolicyEffectiveFeatureLinks, configPolicyFeatureLinks, configurationPolicies,
 } from '../db/schema';
 import { checkDefaultListPlacement } from './softwarePolicyCoverage';
+import { previewDefaultListChange } from './softwareInventoryDefaultLists';
+import { listAnswersNotReady, listAnswersNotReadyUnderLock } from './softwareListAnswersReady';
 import { captureException } from './sentry';
 import { readApproveFacts } from './softwareApproveFacts';
 import { recordSoftwarePolicyAudit } from './softwarePolicyService';
@@ -347,12 +355,24 @@ describe('softwareInventoryPolicy writes', () => {
     });
 
     it('an answer that could not be stored asks for no facts and writes nothing', async () => {
-      mockLockedSelect([], vi.fn());
+      mockLockedSelect([{ id: 'a1', name: 'Default Allowlist', isActive: false, rules: { software: [] } }], vi.fn());
       const audit = vi.fn();
-      expect(await approve({ audit })).toEqual({
-        status: 409, body: { error: expect.stringContaining('has no "Default Allowlist"'), code: 'SOFTWARE_ANSWER_NOT_STORABLE' },
-      });
+      expect(await approve({ audit })).toMatchObject({ status: 409, body: { code: 'SOFTWARE_DEFAULT_LIST_OFF' } });
       for (const spy of [readApproveFacts, audit, db.insert, db.update]) expect(spy).not.toHaveBeenCalled();
+    });
+
+    it('an array that may not be filled: 409 for the whole Approve, and nothing is taken off the blocklist', async () => {
+      const notReady = { status: 409 as const, body: { error: 'Some servers', code: 'SOFTWARE_LIST_ANSWERS_NOT_READY' as const } };
+      const lists = [{ id: 'b1', name: 'Default Blocklist', rules: { software: [{ name: 'Acme' }] } }];
+      // At the first check, and at the second, inside the transaction.
+      for (const first of [true, false]) {
+        vi.mocked(previewDefaultListChange).mockResolvedValueOnce({ fills: true, onAllowlist: false });
+        vi.mocked(first ? listAnswersNotReady : listAnswersNotReadyUnderLock).mockResolvedValueOnce(notReady);
+        mockLockedSelect(lists, vi.fn());
+        const audit = vi.fn();
+        expect(await approve({ audit })).toEqual(notReady);
+        for (const spy of [readApproveFacts, audit, db.insert, db.update, cancelAutomaticUninstallsOfPolicies]) expect(spy).not.toHaveBeenCalled();
+      }
     });
 
     it('a blocklist that already holds the title as approved: unchanged, and the answer reads allowed', async () => {
@@ -581,7 +601,7 @@ describe('softwareInventoryPolicy writes', () => {
     expect(audit).not.toHaveBeenCalled();
   });
 
-  it('approve of a denied title without an allowlist: off the blocklist, no link, audited, and the answer says so', async () => {
+  it('approve of a denied title without an allowlist: from denied to approved on the blocklist, no link, audited', async () => {
     mockLockedSelect([{ id: 'b1', name: 'Default Blocklist', rules: { software: [{ name: 'Acme', autoRemove: true }] } }], vi.fn());
     vi.mocked(db.update).mockReturnValue({ set: vi.fn().mockReturnValue({ where: () => Promise.resolve() }) } as any);
     vi.mocked(cancelAutomaticUninstallsOfPolicies).mockResolvedValueOnce([3]);
@@ -593,13 +613,13 @@ describe('softwareInventoryPolicy writes', () => {
     });
 
     expect(result).toEqual({
-      status: 200, body: { success: true, policyId: 'b1', approval: 'taken_off_blocklist', uninstallsCancelled: 3 },
+      status: 200, body: { success: true, policyId: 'b1', approval: 'allowed', uninstallsCancelled: 3 },
     });
     expect(db.insert).not.toHaveBeenCalled();
     expect(cancelAutomaticUninstallsOfPolicies).toHaveBeenCalledWith({ orgId: ORG }, [expect.objectContaining({ policyId: 'b1', names: ['Acme'] })]);
     expect(recordSoftwarePolicyAudit).toHaveBeenCalledWith(expect.objectContaining({
       action: 'inventory_approve', policyId: 'b1', actor: 'ai',
-      details: expect.objectContaining({ softwareName: 'Acme', mode: 'blocklist', takenOffBlocklist: true }),
+      details: { softwareName: 'Acme', vendor: null, mode: 'blocklist', movedFromOtherList: true },
     }));
     expect(audit).toHaveBeenCalledWith(expect.objectContaining({ action: 'software_policy.inventory_approve', resourceId: 'b1' }));
   });
@@ -625,7 +645,7 @@ describe('softwareInventoryPolicy writes', () => {
   it('a batch writes one software_policy_audit row and one audit log row per changed title, with one batch id', async () => {
     mockLockedSelect([
       { id: 'a', name: 'Default Allowlist', rules: { software: [{ name: 'Same', permittedOnly: true }] } },
-      { id: 'b', name: 'Default Blocklist', rules: { software: [{ name: 'Moved' }] } },
+      { id: 'b', name: 'Default Blocklist', rules: { software: [{ name: 'Moved' }], approved: [{ name: 'Same' }] } },
     ], vi.fn());
     vi.mocked(db.update).mockReturnValue({ set: () => ({ where: () => Promise.resolve() }) } as any);
     const audit = vi.fn();
@@ -642,7 +662,9 @@ describe('softwareInventoryPolicy writes', () => {
     for (const [row] of vi.mocked(recordSoftwarePolicyAudit).mock.calls) {
       expect(row).toMatchObject({ action: 'inventory_approve', policyId: 'a', details: { batchId: 'batch-1', permittedOnly: true } });
     }
-    expect(vi.mocked(recordSoftwarePolicyAudit).mock.calls[1]![0].details).toMatchObject({ softwareName: 'Moved', movedFromOtherList: true });
+    expect(vi.mocked(recordSoftwarePolicyAudit).mock.calls[1]![0].details).toMatchObject({
+      softwareName: 'Moved', movedFromOtherList: true, alsoChanged: [{ id: 'b', name: 'Default Blocklist', mode: 'blocklist' }],
+    });
     for (const [event] of audit.mock.calls) expect(event.details).toMatchObject({ batchId: 'batch-1' });
     // Both lists changed: one update each, whatever the number of titles.
     expect(db.update).toHaveBeenCalledTimes(2);

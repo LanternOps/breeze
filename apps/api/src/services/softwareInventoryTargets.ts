@@ -12,7 +12,7 @@
  *    key taken from another organization's list writes nothing.
  */
 import { and, eq, sql, type SQL } from 'drizzle-orm';
-import { SOFTWARE_RULE_LISTS } from '@breeze/shared';
+import { SOFTWARE_RULE_LISTS, type SoftwareRuleList } from '@breeze/shared';
 import { SOFTWARE_TITLE_BULK_MAX } from '@breeze/shared/constants';
 import type { SoftwareTitleBulkAction, SoftwareTitleKey, SoftwareTitleSkipReason } from '@breeze/shared/types';
 import { titleKeyIdentity, type SoftwarePolicyStatusFilter } from '@breeze/shared/validators';
@@ -26,7 +26,7 @@ import {
   withTitles,
   type InventoryReadError,
 } from './softwareInventoryReads';
-import { DEFAULT_ALLOWLIST_NAME, DEFAULT_BLOCKLIST_NAME } from './softwareInventoryDefaultLists';
+import { DEFAULT_ALLOWLIST_NAME, DEFAULT_BLOCKLIST_NAME, placeDenial, readDefaultLists } from './softwareInventoryDefaultLists';
 import { notParkedDeviceCondition } from './unassignedPool/selectorPredicate';
 
 /** The answer of POST /software-inventory/query/targets (the web's MatchingResolution). */
@@ -95,24 +95,39 @@ function defaultRuleCte(orgId: string): SQL {
 const has = (cond: SQL): SQL =>
   sql`EXISTS (SELECT 1 FROM default_rule d WHERE d.name_key = t.name_key AND d.vendor_key = t.vendor_key AND ${cond})`;
 
-/** True for a title the action would not change (the write would answer `unchanged`). */
-function alreadyApplied(action: SoftwareTitleBulkAction): SQL {
+/**
+ * True for a title the action would not change (the write would answer
+ * `unchanged`). `createsBlocklist`: a Deny would create the Default Blocklist,
+ * so it changes every title.
+ */
+function alreadyApplied(action: SoftwareTitleBulkAction, createsBlocklist: boolean): SQL {
+  const active = (list: 'allow' | 'block') => sql`SELECT 1 FROM default_list l WHERE l.active_default AND l.list = ${sql.raw(`'${list}'`)}`;
+  // Every active list of the kind holds the title for every version in this array.
+  const onEvery = (list: 'allow' | 'block', stored: SoftwareRuleList) =>
+    sql`NOT EXISTS (${active(list)} AND NOT ${has(sql`d.list_id = l.id AND d.stored = ${sql.raw(`'${stored}'`)} AND d.every_version`)})`;
+  const anyActive = sql`(EXISTS (${active('allow')}) OR EXISTS (${active('block')}))`;
+  const denied = has(sql`d.active_default AND ((d.list = 'block' AND d.stored = 'software') OR (d.list = 'allow' AND d.stored = 'denied'))`);
+  const allowed = has(sql`d.active_default AND ((d.list = 'allow' AND d.stored = 'software') OR (d.list = 'block' AND d.stored = 'approved'))`);
+  // As planApprove and planDeny: the answer is on every active default list, and the opposite one on none.
   if (action === 'approve') {
-    // As planApprove: every active Default Allowlist allows the title in every version, or without
-    // one an active Default Blocklist holds it as approved; and no active default list denies it.
-    const activeAllowlist = sql`SELECT 1 FROM default_list l WHERE l.list = 'allow' AND l.active_default`;
-    const denied = has(sql`d.active_default AND ((d.list = 'block' AND d.stored = 'software') OR (d.list = 'allow' AND d.stored = 'denied'))`);
-    return sql`(NOT ${denied} AND CASE WHEN EXISTS (${activeAllowlist})
-      THEN NOT EXISTS (${activeAllowlist} AND NOT ${has(sql`d.list_id = l.id AND d.stored = 'software' AND d.every_version`)})
-      ELSE ${has(sql`d.active_default AND d.list = 'block' AND d.stored = 'approved'`)} END)`;
+    return sql`(${anyActive} AND NOT ${denied} AND ${onEvery('allow', 'software')} AND ${onEvery('block', 'approved')})`;
   }
   if (action === 'deny') {
-    // As planDeny: an active Default Blocklist denies the title in every version, and no active default list allows it.
-    const allowed = has(sql`d.active_default AND ((d.list = 'allow' AND d.stored = 'software') OR (d.list = 'block' AND d.stored = 'approved'))`);
-    return sql`(${has(sql`d.active_default AND d.list = 'block' AND d.stored = 'software' AND d.every_version`)} AND NOT ${allowed})`;
+    if (createsBlocklist) return sql`false`;
+    return sql`(${anyActive} AND NOT ${allowed} AND ${onEvery('allow', 'denied')} AND ${onEvery('block', 'software')})`;
   }
   // Clear: on no active default list.
   return sql`(NOT ${has(sql`d.active_default`)})`;
+}
+
+/** True when a Deny would create the Default Blocklist: there is none, and it would decide a device (placeDenial). */
+async function denyCreatesBlocklist(orgId: string): Promise<boolean> {
+  const rows = await readDefaultLists(orgId);
+  if (rows.some((row) => row.name === DEFAULT_BLOCKLIST_NAME && row.mode === 'blocklist')) return false;
+  // Without an active allowlist no title is denied yet, wherever the Deny would go.
+  if (!rows.some((row) => row.isActive && row.name === DEFAULT_ALLOWLIST_NAME && row.mode === 'allowlist')) return true;
+  const placement = await placeDenial(orgId, rows);
+  return 'list' in placement && placement.list === 'blocklist';
 }
 
 /**
@@ -149,6 +164,7 @@ export async function resolveSoftwareTitleTargets(params: {
   if ('error' in filter) return filter;
   if (filter.kind === 'empty') return emptyTargets();
 
+  const createsBlocklist = action === 'deny' && await denyCreatesBlocklist(query.orgId);
   const unticked = JSON.stringify(excluded.map((k) => ({ n: k.name, v: k.vendor ?? '' })));
   const rows = await db.execute(sql`
     ${withTitles(filter, sql`MIN(${softwareInventory.name}) AS name, MIN(${softwareInventory.vendor}) AS vendor`)},
@@ -163,7 +179,7 @@ export async function resolveSoftwareTitleTargets(params: {
           WHEN EXISTS (
             SELECT 1 FROM excluded_key e WHERE e.name_key = BTRIM(t.name_key) AND e.vendor_key = BTRIM(t.vendor_key)
           ) THEN 'excluded'
-          WHEN ${alreadyApplied(action)} THEN 'alreadyApplied'
+          WHEN ${alreadyApplied(action, createsBlocklist)} THEN 'alreadyApplied'
           ELSE NULL
         END AS skip,
         ${action === 'clear' ? has(sql`d.list = 'block' AND d.stored = 'software' AND d.active_default AND d.keeps_removing`) : sql`false`} AS keeps_removing

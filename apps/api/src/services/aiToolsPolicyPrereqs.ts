@@ -58,6 +58,7 @@ import { schedulePeripheralPolicyDevicesAfterCommit } from './peripheralPolicyDe
 import { resolveWritableToolOrgId } from './aiToolWriteOrg';
 import { managedOrgRefusal } from './unassignedPool/protectedOrg';
 import { SOFTWARE_RULE_LISTS, type SoftwarePolicyRuleMode, type SoftwareRuleList } from '@breeze/shared';
+import { saveListAnswersNotReady, saveListAnswersNotReadyUnderLock, type ListAnswersNotReady } from './softwareListAnswersReady';
 import { ruleListChanges, ruleListSaveRefusal, rulesToStore, type StoredRules } from './softwarePolicyRuleLists';
 import { carriedRuleListsRefusal, carriedSoftwareListRefusal, disarmsRemoval, emptyAllowlistRefusal, protectedAutoRemoveRefusal, SOFTWARE_POLICY_CHANGED_CODE, SOFTWARE_POLICY_CHANGED_MESSAGE, willBeArmedForRemoval, type SoftwarePolicyRemovalArmingPatch, type SoftwarePolicyRemovalState } from './softwarePolicyRemovalArming';
 import type { ToolExecutionContext } from './toolExecutionContext';
@@ -72,11 +73,12 @@ function softwareRuleKeyModeRefusal(
   rules: unknown,
   stored: { mode: string; rules: unknown } | null = null,
   given?: Record<string, unknown>,
+  notReady: ListAnswersNotReady | null = null,
 ): string | null {
   if (mode !== 'allowlist' && mode !== 'blocklist' && mode !== 'audit') return null;
   const carried = stored && carriedRuleListsRefusal(stored, mode, given);
   if (carried) return JSON.stringify(carried);
-  const refusal = ruleListSaveRefusal(stored, rules as StoredRules, mode);
+  const refusal = ruleListSaveRefusal(stored, rules as StoredRules, mode, notReady);
   return refusal ? JSON.stringify(refusal.body) : null;
 }
 
@@ -620,7 +622,7 @@ export function registerPolicyPrereqTools(aiTools: Map<string, AiTool>): void {
         if (!input.name) return JSON.stringify({ error: 'name is required' });
         if (!input.mode) return JSON.stringify({ error: 'mode is required (allowlist, blocklist, or audit)' });
         const createRules = mergeSoftwareRulesUpdate(null, (input.rules ?? {}) as Record<string, unknown>, input.mode);
-        const createKeyModeRefusal = softwareRuleKeyModeRefusal(input.mode, createRules);
+        const createKeyModeRefusal = softwareRuleKeyModeRefusal(input.mode, createRules, null, undefined, await saveListAnswersNotReady(createRules));
         if (createKeyModeRefusal) return createKeyModeRefusal;
         const createAutoRemoveRefusal = await softwareAutoRemoveRefusal(auth, null, {
           mode: input.mode as string,
@@ -635,6 +637,9 @@ export function registerPolicyPrereqTools(aiTools: Map<string, AiTool>): void {
         if (remediationOptionsArmsAutoInstall(input.remediationOptions)) {
           return JSON.stringify({ error: AI_AUTO_INSTALL_REFUSAL_MESSAGE });
         }
+
+        const createNotReady = await saveListAnswersNotReadyUnderLock(null, createRules);
+        if (createNotReady) return JSON.stringify(createNotReady.body);
 
         const rows = await db.insert(softwarePolicies).values({
           orgId: owner.orgId,
@@ -679,6 +684,9 @@ export function registerPolicyPrereqTools(aiTools: Map<string, AiTool>): void {
         const access = softwarePolicyWhere(auth);
         if (access) conditions.push(access);
 
+        // Before the lock: whether every running server knows `approved` and `denied`.
+        const listsNotReady = await saveListAnswersNotReady(input.rules);
+
         // Locked for the rest of the tool call's transaction: the checks below
         // and the executable[] carried into the write all judge this exact
         // row, so a concurrent executable-rule change waits instead of being
@@ -714,6 +722,7 @@ export function registerPolicyPrereqTools(aiTools: Map<string, AiTool>): void {
             nextRules ?? existing.rules,
             existing,
             givenRules,
+            listsNotReady,
           );
           if (updateKeyModeRefusal) return updateKeyModeRefusal;
         }

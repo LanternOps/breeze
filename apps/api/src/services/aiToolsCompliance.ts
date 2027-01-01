@@ -53,6 +53,7 @@ import {
 import type { ToolExecutionContext } from './toolExecutionContext';
 import { resolveWritableToolOrgId } from './aiToolWriteOrg';
 import { SOFTWARE_RULE_LISTS, type SoftwarePolicyRuleMode } from '@breeze/shared';
+import { saveListAnswersNotReady, saveListAnswersNotReadyUnderLock } from './softwareListAnswersReady';
 import { givenRuleLists, readRuleList, ruleListChanges, ruleListSaveRefusal, rulesToStore } from './softwarePolicyRuleLists';
 import type { SoftwarePolicyRulesDefinition } from '../db/schema/softwarePolicies';
 
@@ -320,7 +321,7 @@ registerTool({
         return JSON.stringify({ error: 'At least one software rule is required' });
       }
 
-      const createListRefusal = ruleListSaveRefusal(null, rules, input.mode as SoftwarePolicyRuleMode);
+      const createListRefusal = ruleListSaveRefusal(null, rules, input.mode as SoftwarePolicyRuleMode, await saveListAnswersNotReady(rules));
       if (createListRefusal) return JSON.stringify(createListRefusal.body);
 
       // #8959: never autoRemove the Breeze agent or Breeze Assist, and arming
@@ -354,6 +355,9 @@ registerTool({
         executable: (rules as { executable?: readonly unknown[] }).executable,
       });
       if (createExecRulesDenied) return JSON.stringify({ error: createExecRulesDenied });
+
+      const createNotReady = await saveListAnswersNotReadyUnderLock(null, rules);
+      if (createNotReady) return JSON.stringify(createNotReady.body);
 
       const [policy] = await db
         .insert(softwarePolicies)
@@ -413,6 +417,9 @@ registerTool({
         );
       }
 
+      // Before the lock: whether every running server knows `approved` and `denied`.
+      const listsNotReady = await saveListAnswersNotReady(input);
+
       // Locked for the rest of the tool call: the PAM check below and the
       // executable[] carried into the write both judge this exact row, so a
       // concurrent executable-rule change waits instead of being overwritten.
@@ -450,7 +457,7 @@ registerTool({
       if (typeof input.mode === 'string' || listGiven) {
         const updateCarriedRefusal = carriedRuleListsRefusal(existing, input.mode, input);
         if (updateCarriedRefusal) return JSON.stringify(updateCarriedRefusal);
-        const updateListRefusal = ruleListSaveRefusal(existing, normalizeSoftwarePolicyRules(nextRules ?? existing.rules), nextMode);
+        const updateListRefusal = ruleListSaveRefusal(existing, normalizeSoftwarePolicyRules(nextRules ?? existing.rules), nextMode, listsNotReady);
         if (updateListRefusal) return JSON.stringify(updateListRefusal.body);
       }
 

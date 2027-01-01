@@ -34,10 +34,11 @@
  *    AGENT_HUMAN_ONLY_ACTIONS.
  *
  * Approve records that a title may stay: permitted on the active default
- * allowlist, and off its own denials on the active default lists. It creates no
- * list, link or assignment, and refuses an answer that no active list can hold
- * (#15430). Deny puts it on the default blocklist and takes it off the default
- * allowlist; clear removes it from both (#7947). No partner-wide row is ever written
+ * allowlist, in `approved` of the active default blocklist, and off its own
+ * denials on both. It creates no link or assignment, and a default blocklist only
+ * when there is no default list (#15430). Deny puts it on the default blocklist
+ * and in `denied` of the default allowlist, or there alone where that list
+ * decides; clear removes it from both (#7947). No partner-wide row is ever written
  * (W12-D9): partner-wide allowlists stay with `manage_software_policy`.
  */
 import { withDbTransactionIfHeld } from '../db';
@@ -62,6 +63,7 @@ import { listRemovalRuns, stopRemovalRuns } from './softwareRemoval/stop';
 import { managedOrgRefusal } from './unassignedPool/protectedOrg';
 import { SOFTWARE_DENY_OTHER_VENDORS, SOFTWARE_POLICY_TAKEOVER_UNCONFIRMED } from './softwareInventoryDenial';
 import { SOFTWARE_DEFAULT_LIST_OFF, SOFTWARE_MANAGED_BY_POLICY } from './softwareInventoryDefaultLists';
+import { SOFTWARE_LIST_ANSWERS_NOT_READY } from './softwareListAnswersReady';
 import { SOFTWARE_POLICY_WOULD_NOT_APPLY } from './softwarePolicyCoverage';
 import { SOFTWARE_POLICY_CHANGED_CODE } from './softwarePolicyRemovalArming';
 import {
@@ -77,7 +79,7 @@ import {
 
 /** The refusals of approve and deny that go to the model with their code and details. */
 const EXPLAINED_REFUSALS: ReadonlySet<string> = new Set([
-  SOFTWARE_POLICY_WOULD_NOT_APPLY, SOFTWARE_DEFAULT_LIST_OFF, ERROR_CODES.SOFTWARE_ANSWER_NOT_STORABLE,
+  SOFTWARE_POLICY_WOULD_NOT_APPLY, SOFTWARE_DEFAULT_LIST_OFF, SOFTWARE_LIST_ANSWERS_NOT_READY,
   SOFTWARE_POLICY_TAKEOVER_UNCONFIRMED, SOFTWARE_DENY_OTHER_VENDORS, ERROR_CODES.SOFTWARE_TITLE_REQUIRED, SOFTWARE_MANAGED_BY_POLICY,
   SOFTWARE_POLICY_CHANGED_CODE,
 ]);
@@ -99,6 +101,8 @@ const MODEL_GUIDANCE: Record<string, string> = {
   [SOFTWARE_DENY_OTHER_VENDORS]:
     `An entry without a vendor also denies the applications in "titles". ${ASK_THE_PERSON} `
     + 'confirm.otherVendors set to confirmCode, or name the vendor; it is approved again, by a person.',
+  [SOFTWARE_LIST_ANSWERS_NOT_READY]:
+    'Breeze is being updated, and this answer can be stored only when every server has the new version. Tell the person, and do not repeat the call before a few minutes have passed.',
   [ERROR_CODES.SOFTWARE_TITLE_REQUIRED]: 'Another rule on the Default Allowlist ("rule") requires this application. A person has to remove or narrow it first.',
   [SOFTWARE_MANAGED_BY_POLICY]: 'Breeze installs this application on devices of this organization, by a configuration policy ("configPolicyName", when the person may see it). '
     + 'A person has to change the security agents setting of that policy first.',

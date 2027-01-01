@@ -73,8 +73,18 @@ function denialSentences(input: Record<string, unknown>, denial: DenialForApprov
 
 /** What a Deny does, and what it changes beside its own entry. The stored approval summary and the chat approval card both use it. */
 export function describeDenyImpact(input: Record<string, unknown>, orgName: string | null | undefined, denial?: DenialForApproval): string {
-  return `Denies ${titleInWords(input)} in ${quoted(orgName) ?? 'this organization'}: it is added to the Default Blocklist, and every rule of its own`
+  const where = denial && denial !== 'unreadable' && denial.deniedOn
+    ? 'it goes on the Default Allowlist as denied, because that list decides the devices'
+    : 'it is added to the Default Blocklist, and to the Default Allowlist as denied if the organization uses one';
+  return `Denies ${titleInWords(input)} in ${quoted(orgName) ?? 'this organization'}: ${where}. Every rule of its own`
     + ` that allows or requires it leaves the default lists.${denialSentences(input, denial)}`;
+}
+
+/** What an Approve does. It changes no device and no other title, so there is nothing to read for it (#15443). */
+export function describeApproveImpact(input: Record<string, unknown>, orgName: string | null | undefined): string {
+  return `Approves ${titleInWords(input)} in ${quoted(orgName) ?? 'this organization'}: it is allowed on the Default Allowlist if the organization uses one,`
+    + ' and recorded as approved on the Default Blocklist, beside the denied applications. Without either list a Default Blocklist is created for the record,'
+    + ' which applies to no device. Every denial of its own leaves the default lists, and its queued automatic uninstalls are cancelled. Nothing is installed or uninstalled.';
 }
 
 /** The supervised inventory actions that act on one title in one organization and list no devices (#14640). */

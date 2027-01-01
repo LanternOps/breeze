@@ -43,6 +43,7 @@ import { canManagePartnerWidePolicies, PARTNER_WIDE_WRITE_DENIED_MESSAGE } from 
 import { canMutateOrgWideGovernance, SITE_CEILING_WRITE_DENIED_MESSAGE } from '../services/siteCeilingAccess';
 import { assertMayArmInstall, assertMayArmRemoval, protectedAutoRemoveRefusal } from '../services/softwarePolicyAuthorization';
 import { carriedRuleListsRefusal, disarmsRemoval, emptyAllowlistRefusal, SOFTWARE_POLICY_CHANGED_CODE, SOFTWARE_POLICY_CHANGED_MESSAGE } from '../services/softwarePolicyRemovalArming';
+import { saveListAnswersNotReady, saveListAnswersNotReadyUnderLock } from '../services/softwareListAnswersReady';
 import { givenRuleLists, readRuleList, ruleListChanges, ruleListSaveRefusal, rulesToStore } from '../services/softwarePolicyRuleLists';
 import { assertMayManageExecutableRules } from '../services/softwarePolicyExecutableRulesAuthorization';
 import { lockComplianceRows, lockComplianceRowsOfPolicy } from '../services/softwareComplianceRowLock';
@@ -85,8 +86,8 @@ export const executableRuleSchema = z.object({
 const softwareRulesObjectSchema = z.object({
   software: z.array(softwarePolicyRuleSchema).optional(),
   // The opposite answers: `approved` on a blocklist, `denied` on an allowlist.
-  // A save keeps them and may take entries out; it cannot add one yet
-  // (ruleListSaveRefusal).
+  // A save adds an entry only when every running server knows the two lists
+  // (softwareListAnswersReady.ts); it keeps them and takes entries out always.
   approved: z.array(oppositeListRuleSchema).optional(),
   denied: z.array(oppositeListRuleSchema).optional(),
   executable: z.array(executableRuleSchema).optional(),
@@ -460,7 +461,7 @@ softwarePoliciesRoutes.post(
       return c.json({ error: 'At least one software or executable rule is required' }, 400);
     }
 
-    const listRefusal = ruleListSaveRefusal(null, rules, payload.mode);
+    const listRefusal = ruleListSaveRefusal(null, rules, payload.mode, await saveListAnswersNotReady(rules));
     if (listRefusal) return c.json(listRefusal.body, listRefusal.status);
 
     // #8959: the Breeze agent and Breeze Assist are never removed.
@@ -491,6 +492,9 @@ softwarePoliciesRoutes.post(
       executable: rules.executable,
     });
     if (execRulesDenied) return execRulesDenied;
+
+    const notReady = await saveListAnswersNotReadyUnderLock(null, rules);
+    if (notReady) return c.json(notReady.body, notReady.status);
 
     const [policy] = await db
       .insert(softwarePolicies)
@@ -790,6 +794,9 @@ softwarePoliciesRoutes.patch(
     const { id } = c.req.valid('param');
     const payload = c.req.valid('json');
 
+    // Before the lock: whether every running server knows `approved` and `denied`.
+    const listsNotReady = await saveListAnswersNotReady(payload.rules);
+
     // Locked for the rest of the request transaction: every gate below judges
     // the policy as it stands when this update lands, not an earlier version
     // a concurrent edit (e.g. adding executable rules) has since replaced. The
@@ -838,7 +845,7 @@ softwarePoliciesRoutes.patch(
     if (payload.mode !== undefined || nextRules !== undefined) {
       const carriedRefusal = carriedRuleListsRefusal(policy, payload.mode, payload.rules);
       if (carriedRefusal) return c.json(carriedRefusal, 400);
-      const listRefusal = ruleListSaveRefusal(policy, normalizeSoftwarePolicyRules(nextRules ?? policy.rules), nextMode);
+      const listRefusal = ruleListSaveRefusal(policy, normalizeSoftwarePolicyRules(nextRules ?? policy.rules), nextMode, listsNotReady);
       if (listRefusal) return c.json(listRefusal.body, listRefusal.status);
     }
 
@@ -902,6 +909,9 @@ softwarePoliciesRoutes.patch(
       // blocklist and goes under any other mode.
       updates.rules = mergeRulesUpdate(policy, {}, nextMode);
     }
+
+    const notReady = nextRules === undefined ? null : await saveListAnswersNotReadyUnderLock(policy.rules, nextRules);
+    if (notReady) return c.json(notReady.body, notReady.status);
 
     let updated: typeof policy | undefined;
     let disarmCancel = { names: [] as string[], cancelled: 0 };
