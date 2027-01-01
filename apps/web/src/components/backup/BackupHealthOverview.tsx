@@ -1,19 +1,23 @@
 // apps/web/src/components/backup/BackupHealthOverview.tsx
-import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
-import { AlertTriangle, Loader2 } from 'lucide-react';
+import { useCallback, useEffect, useLayoutEffect, useRef, useState, type MouseEvent } from 'react';
+import { AlertTriangle, Loader2, X } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
-import { BACKUP_HEALTH_CURSOR_MISMATCH, type BackupHealthOrder, type BackupHealthRow, type BackupHealthSummary } from '@breeze/shared';
+import {
+  BACKUP_HEALTH_CURSOR_MISMATCH, type BackupHealthOrder, type BackupHealthRow, type BackupHealthSummary, type BackupRecency, type BackupStatusBucketId,
+} from '@breeze/shared';
 
 import { formatNumber } from '@/lib/i18n/format';
-import { replaceUrl } from '@/lib/replaceUrl';
+import { replaceUrl, seedRouterHistoryState } from '@/lib/replaceUrl';
+import { scrollWithinNearest } from '@/lib/scrollWithin';
 import { setHashParams } from '@/lib/useHashParam';
 import { useHashState } from '@/lib/useHashState';
 import { cn, widthPercentClass } from '@/lib/utils';
 import { fetchWithAuth, useAuthStore } from '../../stores/auth';
+import HashLink from '../shared/HashLink';
 import { ErrorState } from '../shared/states/ErrorState';
 import BackupHealthDeviceTable from './BackupHealthDeviceTable';
-import { HEALTH_HASH_PREFIX, HEALTH_STATES, healthFiltersOfHash, healthOrderOfHash, healthRowsNeeded, NO_HEALTH_FILTERS, useHealthAddress, writeHealthFilters, type HealthFilters } from './backupHealthAddress';
-import { recencyBuckets, statusBuckets } from './backupHealthBuckets';
+import { HEALTH_HASH_PREFIX, HEALTH_STATES, healthFiltersOfHash, healthListHash, healthOrderOfHash, healthRowsNeeded, narrowToPart, statusPartOf, NO_HEALTH_FILTERS, useHealthAddress, writeHealthFilters, type HealthFilters } from './backupHealthAddress';
+import { partOfStatusBucket, recencyBuckets, statusBuckets, type BarPart } from './backupHealthBuckets';
 import '../../lib/i18n';
 
 const useIsomorphicLayoutEffect = typeof window === 'undefined' ? useEffect : useLayoutEffect;
@@ -51,33 +55,57 @@ function BarGroup({
   testIdPrefix,
   buckets,
   label,
+  filtersOf,
+  onOpen,
 }: {
   title: string;
   testIdPrefix: string;
   buckets: Array<{ id: string; count: number; percent: number; className: string }>;
   label: (id: string) => string;
+  /** The filters that list what a part counts; null for a part that opens nothing. */
+  filtersOf: (id: string) => HealthFilters | null;
+  onOpen: (event: MouseEvent, filters: HealthFilters) => void;
 }) {
+  const { t } = useTranslation('backup');
   return (
     <div className="rounded-lg border bg-card p-5 shadow-xs">
       <h3 className="text-base font-semibold text-foreground">{title}</h3>
       <div className="mt-4 space-y-3">
-        {buckets.map((bucket) => (
-          <div key={bucket.id} data-testid={`${testIdPrefix}-${bucket.id}`} className="space-y-1">
-            <div className="flex items-center justify-between text-sm">
-              <span className="text-foreground">{label(bucket.id)}</span>
+        {buckets.map((bucket) => {
+          const filters = bucket.count > 0 ? filtersOf(bucket.id) : null;
+          const line = 'flex items-center justify-between gap-3 text-sm';
+          const text = (
+            <>
+              <span className={cn('text-foreground', filters && 'underline decoration-border underline-offset-4 group-hover:decoration-current')}>
+                {label(bucket.id)}
+              </span>
               <span className="text-xs text-muted-foreground">
                 <span>{bucket.count}</span>
                 <span> · </span>
                 <span>{bucket.percent}</span>
                 <span>%</span>
               </span>
-            </div>
+            </>
+          );
+          return (
+          <div key={bucket.id} data-testid={`${testIdPrefix}-${bucket.id}`} className="space-y-1">
+            {filters ? (
+              <HashLink
+                hash={healthListHash('#overview', filters)}
+                aria-label={t('backupHealth.openPart', { field: title, part: label(bucket.id), value: formatNumber(bucket.count) })}
+                onClick={(event) => onOpen(event, filters)}
+                className={cn('group', line)}
+              >
+                {text}
+              </HashLink>
+            ) : <div className={line}>{text}</div>}
             {/* Same bar shape as the storage-provider bars (BackupOverviewContent.tsx:344). */}
             <div className="h-2 w-full rounded-full bg-muted">
               <div className={cn('h-2 rounded-full', bucket.className, widthPercentClass(bucket.percent))} />
             </div>
           </div>
-        ))}
+          );
+        })}
       </div>
     </div>
   );
@@ -92,6 +120,8 @@ export default function BackupHealthOverview({ orgId, readAgain }: {
   const [rows, setRows] = useState<BackupHealthRow[]>([]);
   const [summary, setSummary] = useState<BackupHealthSummary | null>(null);
   const [nextCursor, setNextCursor] = useState<string | null>(null);
+  // Whether the server can list what a part of a bar counts.
+  const [barFilters, setBarFilters] = useState(false);
   const [stale, setStale] = useState(false);
   const [unmappedDevices, setUnmappedDevices] = useState(0);
   const [filters, setFilters] = useHashState<HealthFilters>(NO_HEALTH_FILTERS, healthFiltersOfHash);
@@ -103,8 +133,10 @@ export default function BackupHealthOverview({ orgId, readAgain }: {
   const [failed, setFailed] = useState<{ cursor: string | null } | null>(null);
   // Which list is asked for: the person, the organization and its filters. A blank typed after the search asks for the same one.
   const { health, source, withBackup } = filters;
+  const lastStatus = filters.lastStatus.join(',');
+  const recency = filters.recency.join(',');
   const search = filters.search.trim();
-  const view = JSON.stringify([orgId, health, source, search, withBackup]);
+  const view = JSON.stringify([orgId, health, source, search, withBackup, lastStatus, recency]);
   const userId = useAuthStore((s) => s.user?.id ?? null);
   const list = JSON.stringify([userId, view]);
   // The list the answer on screen is of. Another one's is never shown.
@@ -140,6 +172,8 @@ export default function BackupHealthOverview({ orgId, readAgain }: {
       if (orgId) params.set('orgId', orgId);
       if (health !== 'all') params.set('health', health);
       if (source !== 'all') params.set('source', source);
+      if (lastStatus) params.set('lastStatus', lastStatus);
+      if (recency) params.set('recency', recency);
       if (search) params.set('search', search);
       params.set('withBackup', String(withBackup));
       params.set('limit', String(PAGE_ROWS));
@@ -172,6 +206,8 @@ export default function BackupHealthOverview({ orgId, readAgain }: {
           const payload = await response.json();
           if (mine !== latest.current) return false;
           data = payload?.data ?? {};
+          // An older server leaves these filters out of account: its rows are not the ones the address names.
+          if ((lastStatus || recency) && !data.barFilters) throw new Error('The server does not know the filters of the bars');
           read.push(...(data.rows ?? []));
           if (data.nextCursor) params.set('cursor', data.nextCursor);
           anyStale ||= Boolean(data.stale);
@@ -193,6 +229,7 @@ export default function BackupHealthOverview({ orgId, readAgain }: {
         setAnswerOf(list);
         setRows((current) => mergeRows(added ? current : [], read));
         setSummary(data.summary ?? null);
+        setBarFilters(Boolean(data.barFilters));
         setNextCursor(data.nextCursor ?? null);
         // One page of old data is enough for the notice.
         setStale((before) => anyStale || (added && before));
@@ -221,7 +258,7 @@ export default function BackupHealthOverview({ orgId, readAgain }: {
       }
       return true;
     },
-    [orgId, health, source, search, withBackup, list],
+    [orgId, health, source, search, withBackup, lastStatus, recency, list],
   );
 
   // What was asked for last. The saved order comes into the address while the list is set up, before this
@@ -262,6 +299,42 @@ export default function BackupHealthOverview({ orgId, readAgain }: {
     const next = { ...filters, ...patch };
     setFilters(next);
     replaceUrl(window.location.pathname + window.location.search + writeHealthFilters(window.location.hash, next));
+  };
+
+  const filtersOfPart = (part: BarPart) => (barFilters ? narrowToPart(filters, part) : null);
+  const filtersRef = useRef<HTMLDivElement>(null);
+  const firstFilterRef = useRef<HTMLSelectElement>(null);
+  const openPart = (event: MouseEvent, next: HealthFilters) => {
+    // Another tab gets the address of the link.
+    if (event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
+    event.preventDefault();
+    // Beside what else the address holds, and as a step that Back takes back.
+    window.location.hash = healthListHash(window.location.hash, next);
+    seedRouterHistoryState();
+    // The link goes while the list is read.
+    filtersRef.current?.focus({ preventScroll: true });
+    if (filtersRef.current) scrollWithinNearest(filtersRef.current, { block: 'start' });
+  };
+  // A part is one chip with its own words: "No recent backup" is a completed run and an age.
+  const openedPart = statusPartOf(filters);
+  const chips = [
+    {
+      key: 'lastStatus' as const, field: t('backupHealth.statusTitle'),
+      values: openedPart
+        ? [t(/* i18n-dynamic */ `backupHealth.status.${openedPart.id}`)]
+        : filters.lastStatus.map((value) => t(/* i18n-dynamic */ `backupHealth.status.${value}`)),
+      without: openedPart?.withAge ? { lastStatus: [], recency: [] } : { lastStatus: [] },
+    },
+    {
+      key: 'recency' as const, field: t('backupHealth.recencyTitle'),
+      values: openedPart?.withAge ? [] : filters.recency.map((value) => t(/* i18n-dynamic */ `backupHealth.recency.${value}`)),
+      without: { recency: [] },
+    },
+  ].filter(({ values }) => values.length > 0)
+    .map(({ key, field, values, without }) => ({ key, without, text: t('backupHealth.filterChip', { field, values: values.join(', ') }) }));
+  const removeChip = (without: Partial<HealthFilters>) => {
+    patchFilters(without);
+    firstFilterRef.current?.focus();
   };
 
   return (
@@ -316,19 +389,24 @@ export default function BackupHealthOverview({ orgId, readAgain }: {
               testIdPrefix="backup-health-status"
               buckets={statusBuckets(shownSummary.byStatus, shownSummary.byStatusBucket)}
               label={(id) => t(/* i18n-dynamic */ `backupHealth.status.${id}`)}
+              filtersOf={(id) => filtersOfPart(partOfStatusBucket(id as BackupStatusBucketId))}
+              onOpen={openPart}
             />
             <BarGroup
               title={t('backupHealth.recencyTitle')}
               testIdPrefix="backup-health-recency"
               buckets={recencyBuckets(shownSummary.byRecency)}
               label={(id) => t(/* i18n-dynamic */ `backupHealth.recency.${id}`)}
+              filtersOf={(id) => filtersOfPart({ recency: [id as BackupRecency] })}
+              onOpen={openPart}
             />
           </div>
         </>
       )}
 
-      <div className="flex flex-wrap items-center gap-3">
+      <div ref={filtersRef} tabIndex={-1} data-testid="backup-health-filters" className="flex flex-wrap items-center gap-3">
         <select
+          ref={firstFilterRef}
           data-testid="backup-health-filter-health"
           aria-label={t('backupHealth.title')}
           value={filters.health}
@@ -372,6 +450,28 @@ export default function BackupHealthOverview({ orgId, readAgain }: {
         </label>
         {loading && <Loader2 className="h-4 w-4 animate-spin text-muted-foreground" />}
       </div>
+
+      {chips.length > 0 && (
+        <div data-testid="backup-health-chips" className="flex flex-wrap items-center gap-2">
+          {chips.map(({ key, text, without }) => (
+            <span
+              key={key}
+              data-testid={`backup-health-chip-${key}`}
+              className="inline-flex min-w-0 items-center gap-1 rounded-full border bg-muted py-1 pl-2.5 pr-1 text-xs font-medium max-sm:min-h-10"
+            >
+              <span className="min-w-0 break-words">{text}</span>
+              <button
+                type="button"
+                onClick={() => removeChip(without)}
+                aria-label={t('common:filterBar.remove', { filter: text })}
+                className="inline-flex h-6 w-6 shrink-0 items-center justify-center rounded-full hover:bg-muted hover:text-destructive max-sm:h-10 max-sm:w-10"
+              >
+                <X className="h-3 w-3" aria-hidden="true" />
+              </button>
+            </span>
+          ))}
+        </div>
+      )}
 
       {current && nextCursor && (
         <div data-testid="backup-health-cut" className="flex flex-wrap items-center gap-3 text-sm text-muted-foreground">

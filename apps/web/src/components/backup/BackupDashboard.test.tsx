@@ -79,6 +79,7 @@ const overduePage = (...devices: Array<{ id: string; name: string }>) =>
 
 describe('BackupDashboard usage history chart', () => {
   beforeEach(() => {
+    person.permissions = [{ resource: '*', action: '*' }];
     vi.clearAllMocks();
     useFeaturesStore.setState({ loaded: true, configOk: true, previewFeatures: [...ALL_BACKUP_PREVIEWS] });
     scopeState.scope = 'org';
@@ -773,7 +774,63 @@ describe('BackupDashboard usage history chart', () => {
     fireEvent.click(within(screen.getByTestId('backup-stat-total_backups')).getByRole('link'));
     const list = within(await within(screen.getByTestId('backup-jobs-card')).findByRole('table'));
     await waitFor(() => expect(list.getAllByRole('row')).toHaveLength(1 + 3));
-    expect(within(screen.getByTestId('backup-stat-snapshots')).queryByRole('link')).toBeNull();
+  });
+
+  it('opens the snapshots that the tile counts, for a person who may read them', async () => {
+    fetchWithAuthMock.mockImplementation(async (input) => makeJsonResponse({
+      data: String(input) === '/backup/dashboard' ? { totals: { jobs: 3, snapshots: 2 }, attentionItems: [] } : [],
+    }));
+    const { unmount } = render(<BackupDashboard />);
+    const link = within(await screen.findByTestId('backup-stat-snapshots')).getByRole('link', { name: '2 snapshots: open the list' });
+    fireEvent.click(link);
+    await waitFor(() => expect(fetchWithAuthMock.mock.calls.map(([url]) => String(url))).toContain('/backup/snapshots'));
+    expect(window.location.hash).toBe('#snapshots');
+    unmount();
+
+    // The number stays; the list would be refused.
+    window.location.hash = '';
+    person.permissions = [{ resource: 'organizations', action: 'read' }];
+    render(<BackupDashboard />);
+    const tile = within(await screen.findByTestId('backup-stat-snapshots'));
+    expect(tile.getByText('2')).toBeInTheDocument();
+    expect(tile.queryByRole('link')).toBeNull();
+  });
+
+  describe('the device of an entry that needs attention', () => {
+    const at = '2026-02-01T00:00:00.000Z';
+    const ITEMS = [
+      { id: 'a', title: 'PC-1: latest backup failed', description: 'x', severity: 'warning', kind: 'backup_failing', problem: 'failed', failures: 1, reason: null, at, deviceId: 'd-1', deviceName: 'PC-1' },
+      { id: 'b', title: 'PC-2: large backup', description: 'x', severity: 'warning', kind: 'large_backup_in_parts', stalled: false, deviceId: 'd-2', deviceName: 'PC-2' },
+      { id: 'c', title: 'PC-3: backup failed (Cove)', description: 'x', severity: 'critical', deviceId: 'd-3', deviceName: 'PC-3' },
+      { id: 'd', title: 'x', severity: 'critical', kind: 'destination_failing', destinationName: 'Vault', failingDevices: 2, totalDevices: 3, configId: 'c' },
+    ];
+    const texts = ['PC-1: Last backup failed', /^PC-2: /, 'PC-3: backup failed (Cove)'];
+    const entry = async (text: string | RegExp) => within(await screen.findByTestId('backup-attention-list')).getByText(
+      (_, el) => el?.hasAttribute('data-attention-title') === true && (typeof text === 'string' ? el.textContent === text : text.test(el.textContent ?? '')),
+    );
+
+    it('is a link to the device, and a destination has none', async () => {
+      fetchWithAuthMock.mockImplementation(async () => makeJsonResponse({ data: { attentionItems: ITEMS } }));
+      render(<BackupDashboard />);
+      for (const [index, text] of texts.entries()) {
+        const n = index + 1;
+        expect(within(await entry(text)).getByRole('link', { name: `PC-${n}` })).toHaveAttribute('href', `/devices/d-${n}`);
+      }
+      expect(within(await entry(/Vault/)).queryByRole('link')).toBeNull();
+    });
+
+    it('is only a name without the permission to open devices, and for a server that names no id', async () => {
+      fetchWithAuthMock.mockImplementation(async () => makeJsonResponse({ data: { attentionItems: ITEMS } }));
+      person.permissions = [{ resource: 'backup', action: 'read' }];
+      const { unmount } = render(<BackupDashboard />);
+      for (const text of texts) expect(within(await entry(text)).queryByRole('link')).toBeNull();
+      unmount();
+
+      person.permissions = [{ resource: '*', action: '*' }];
+      fetchWithAuthMock.mockImplementation(async () => makeJsonResponse({ data: { attentionItems: ITEMS.map(({ deviceId: _, ...item }) => item) } }));
+      render(<BackupDashboard />);
+      for (const text of texts) expect(within(await entry(text)).queryByRole('link')).toBeNull();
+    });
   });
 
   it('is not green when no backup started, and names the devices with the reason (F21)', async () => {

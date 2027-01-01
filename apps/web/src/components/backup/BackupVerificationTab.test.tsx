@@ -5,6 +5,7 @@ import BackupVerificationTab from './BackupVerificationTab';
 import { fetchWithAuth, useAuthStore, type Permission } from '../../stores/auth';
 import { showToast } from '../shared/Toast';
 import { useOrgStore } from '../../stores/orgStore';
+import { i18n, loadLocale } from '../../lib/i18n';
 
 vi.mock('../../stores/auth', async (importOriginal) => ({
   ...(await importOriginal<typeof import('../../stores/auth')>()),
@@ -183,6 +184,48 @@ describe('BackupVerificationTab', () => {
 
     expect(await screen.findByText('No restore test has run in the last 30 days.')).toBeTruthy();
     expect(screen.queryByText('restore test missing')).toBeNull();
+  });
+
+  it('says each known risk in the language of the person, and the sentence of the server for another one', async () => {
+    const known = [
+      'no_verification_history', 'recent_verification_failure', 'stale_verification', 'rto_above_target', 'restore_test_missing',
+      'bare_metal_evidence_unavailable', 'bare_metal_recovery_failed', 'bare_metal_rehearsal_stale', 'bare_metal_rto_above_target',
+    ];
+    const factor = (code: string) => ({ code, severity: 'medium', message: `English ${code}.` });
+    fetchMock.mockImplementation(async (input) => makeJsonResponse(String(input).includes('/backup/recovery-readiness')
+      ? { data: { devices: [{ deviceId, readinessScore: 20, riskFactors: [...known.map(factor), factor('from_a_newer_server'), factor('toString')] }] } }
+      : { data: mockVerifications }));
+    await loadLocale('de-DE');
+    await i18n.changeLanguage('de-DE');
+    try {
+      render(<BackupVerificationTab deviceId={deviceId} />);
+      const shown = (await screen.findByTestId('backup-risk-factors')).textContent ?? '';
+      expect(shown).toContain('In den letzten 30 Tagen wurde kein Wiederherstellungstest ausgeführt.');
+      expect(shown.match(/English \w+/g)).toEqual(['English from_a_newer_server', 'English toString']);
+      expect(shown).not.toContain('riskFactor');
+    } finally {
+      await i18n.changeLanguage('en');
+    }
+  });
+
+  it('keeps the sentence of the server, with its number, for a person who reads English', async () => {
+    fetchMock.mockImplementation(async (input) => makeJsonResponse(String(input).includes('/backup/recovery-readiness')
+      ? { data: { devices: [{ deviceId, readinessScore: 20, riskFactors: [{ code: 'stale_verification', severity: 'high', message: 'Last verification is 45 day(s) old.' }] }] } }
+      : { data: mockVerifications }));
+    render(<BackupVerificationTab deviceId={deviceId} />);
+    expect(await screen.findByText('Last verification is 45 day(s) old.')).toBeInTheDocument();
+  });
+
+  it('says whether the latest bare-metal rebuild failed or an earlier one', async () => {
+    const failed = (severity: string) => ({ code: 'bare_metal_recovery_failed', severity });
+    for (const [severity, text] of [['high', 'The most recent bare-metal rebuild failed.'], ['medium', 'Bare-metal rebuilds failed before the latest success.']] as const) {
+      fetchMock.mockImplementation(async (input) => makeJsonResponse(String(input).includes('/backup/recovery-readiness')
+        ? { data: { devices: [{ deviceId, readinessScore: 20, riskFactors: [failed(severity)] }] } }
+        : { data: mockVerifications }));
+      const { unmount } = render(<BackupVerificationTab deviceId={deviceId} />);
+      expect(await screen.findByText(text)).toBeInTheDocument();
+      unmount();
+    }
   });
 
   it('shows the failure reason in verification history', async () => {

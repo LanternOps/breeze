@@ -16,6 +16,7 @@
 import {
   BACKUP_STATUS_BUCKET_IDS,
   BACKUP_STATUS_BUCKET_MEMBERS,
+  isOverdueBackup,
   type BackupHealth,
   type BackupHealthSummary,
   type BackupRecency,
@@ -47,6 +48,19 @@ export const STATUS_BUCKETS: ReadonlyArray<{
 
 /** Worst first — a reader scanning top-down meets the problem before the win. */
 export const RECENCY_BUCKETS: readonly BackupRecency[] = ['never', 'over_48h', 'under_48h', 'under_24h'];
+
+/** The rows that one part of a bar counts, as the filters of the list name them. */
+export type BarPart = { lastStatus?: readonly ExternalBackupStatus[]; recency?: readonly BackupRecency[] };
+
+/**
+ * A completed run counts as "Completed" or as "No recent backup" by its age
+ * (`bucketForBackupRow`); every other part is its statuses.
+ */
+export function partOfStatusBucket(id: BackupStatusBucketId): BarPart {
+  if (id !== 'completed' && id !== 'overdue') return { lastStatus: BACKUP_STATUS_BUCKET_MEMBERS[id] };
+  const ages = RECENCY_BUCKETS.filter((recency) => isOverdueBackup({ status: 'completed', recency }) === (id === 'overdue'));
+  return { lastStatus: ['completed'], recency: ages };
+}
 
 const RECENCY_CLASS: Record<BackupRecency, string> = {
   never: 'bg-red-500',

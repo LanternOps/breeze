@@ -22,7 +22,7 @@ import {
   type BackupHealthSort,
   type ExternalBackupStatus,
 } from '@breeze/shared';
-import { BASE64URL_TOKEN_RE, ROW_KEY_RE } from './backupHealthCursor';
+import { encodeCursorToken, parseCursorToken, ROW_KEY_RE, type DerivedStatusFilter } from './backupHealthCursor';
 
 type SortValue = string | number | null;
 
@@ -133,26 +133,16 @@ export function cursorAfterRow(row: BackupHealthRow, by: BackupHealthOrder): Ord
   return { v: 2, s: by.sort, o: by.order, x: VALUE[by.sort].of(row), n: row.name, k: row.key };
 }
 
-export function encodeOrderedCursor(cursor: OrderedBackupHealthCursor): string {
-  return Buffer.from(JSON.stringify(cursor), 'utf8').toString('base64url');
-}
-
-function parseToken(token: string): Record<string, unknown> | null {
-  if (!BASE64URL_TOKEN_RE.test(token)) return null;
-  try {
-    const parsed: unknown = JSON.parse(Buffer.from(token, 'base64url').toString('utf8'));
-    return parsed && typeof parsed === 'object' ? (parsed as Record<string, unknown>) : null;
-  } catch {
-    return null;
-  }
+export function encodeOrderedCursor(cursor: OrderedBackupHealthCursor, filter?: DerivedStatusFilter): string {
+  return encodeCursorToken(cursor, filter);
 }
 
 /** Whether the token was given for a list with a sort. */
-export const isOrderedCursor = (token: string): boolean => parseToken(token)?.v === 2;
+export const isOrderedCursor = (token: string): boolean => parseCursorToken(token)?.v === 2;
 
 /** The cursor in the token, or null when it is none of this very order. */
 export function decodeOrderedCursor(token: string, by: BackupHealthOrder): OrderedBackupHealthCursor | null {
-  const p = parseToken(token);
+  const p = parseCursorToken(token);
   if (!p || p.v !== 2 || p.s !== by.sort || p.o !== by.order) return null;
   if (!(BACKUP_HEALTH_SORTS as readonly unknown[]).includes(p.s)) return null;
   if (p.x !== null && typeof p.x !== VALUE[by.sort].kind) return null;
@@ -162,12 +152,13 @@ export function decodeOrderedCursor(token: string, by: BackupHealthOrder): Order
 
 // ── one page ───────────────────────────────────────────────────────────────
 
-/** The page after the cursor, of all rows of the list. */
+/** The page after the cursor, of all rows of the list. `filter`: what narrowed them, for the cursor. */
 export function pageOfOrderedRows(
   rows: readonly BackupHealthRow[],
   by: BackupHealthOrder,
   after: OrderedBackupHealthCursor | null,
   limit: number,
+  filter?: DerivedStatusFilter,
 ): { rows: BackupHealthRow[]; nextCursor: string | null } {
   const valueOf = VALUE[by.sort].of;
   const placed = rows
@@ -178,6 +169,6 @@ export function pageOfOrderedRows(
   const last = page[page.length - 1];
   return {
     rows: page,
-    nextCursor: last && placed.length > page.length ? encodeOrderedCursor(cursorAfterRow(last, by)) : null,
+    nextCursor: last && placed.length > page.length ? encodeOrderedCursor(cursorAfterRow(last, by), filter) : null,
   };
 }

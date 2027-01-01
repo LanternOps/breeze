@@ -210,3 +210,91 @@ describe('GET /backup/dashboard for an organization without a backup policy', ()
     expect(await nowhere.coverage()).toEqual({ protectedDevices: 0, nothingBackedUp: true });
   });
 });
+
+// The same people and organizations: each number or entry of the overview
+// against the list behind it.
+describe('the overview and what its parts open', () => {
+  let a: Awaited<ReturnType<typeof seedOrg>>;
+  let b: Awaited<ReturnType<typeof seedOrg>>;
+  let whole: Read;
+  let oneSite: Read;
+  let noDevice: Read;
+
+  beforeEach(async () => {
+    const { id: partnerId } = await createPartner();
+    a = await seedOrg(partnerId, [2, 2]);
+    b = await seedOrg(partnerId, [1]);
+    whole = await reader(partnerId, a.orgId, null);
+    oneSite = await reader(partnerId, a.orgId, [a.sites[1]!.id]);
+    noDevice = await reader(partnerId, a.orgId, [(await createSite({ orgId: a.orgId, name: 'Site without a device' })).id]);
+  });
+
+  const overviewOf = async (read: Read) => (await read('/backup/dashboard')).body.data;
+
+  it('counts as snapshots what the list of snapshots shows, for each person', async () => {
+    const [first, second] = a.sites.map((site) => site.devices);
+    await backUp(a, first![0]!);
+    await backUp(a, second![0]!);
+    await backUp(a, second![0]!, 30);
+    await backUp(b, b.sites[0]!.devices[0]!);
+    // A part of a first backup that is not finished: its files can be restored, so it is listed.
+    const part = async (deviceId: string, metadata: object | null) => {
+      const snapshotId = randomUUID();
+      const key = { orgId: a.orgId, deviceId, configId: a.configId };
+      const [job] = await getTestDb().insert(backupJobs)
+        .values({ ...key, featureLinkId: a.linkId, type: 'scheduled', status: 'checkpointed', snapshotId }).returning();
+      await getTestDb().insert(backupSnapshots)
+        .values({ ...key, jobId: job!.id, snapshotId, timestamp: new Date(), coverageKind: 'seed_checkpoint', metadata } as typeof backupSnapshots.$inferInsert);
+    };
+    await part(first![1]!, null);
+    await part(second![1]!, null);
+    // A part of a later backup, which nobody can restore from.
+    await part(second![0]!, { privateSeedCheckpoint: true });
+
+    for (const [read, count, covered] of [[whole, 5, 2], [oneSite, 3, 1], [noDevice, 0, 0]] as const) {
+      const { totals, coverage } = await overviewOf(read);
+      const listed = (await read('/backup/snapshots')).body.data;
+      expect(listed).toHaveLength(count);
+      expect(totals.snapshots).toBe(count);
+      // A device with only a part of its first backup is not protected.
+      expect(coverage.protectedDevices).toBe(covered);
+    }
+  });
+
+  it('names the device of an entry that needs attention, and never one of another site or organization', async () => {
+    const db = getTestDb();
+    const at = new Date(Date.now() - 3_600_000);
+    const fail = (org: typeof a, deviceId: string) => db.insert(backupJobs).values({
+      orgId: org.orgId, deviceId, configId: org.configId, featureLinkId: org.linkId, type: 'scheduled', status: 'failed',
+      errorLog: 'timeout', createdAt: at, startedAt: at, completedAt: at,
+    });
+    const [first, second] = a.sites.map((site) => site.devices);
+    for (const deviceId of [first![0]!, second![0]!]) await fail(a, deviceId);
+    await fail(b, b.sites[0]!.devices[0]!);
+
+    const [connection] = await db.insert(backupProviderConnections).values({
+      partnerId: a.partnerId, provider: 'cove', name: 'Cove', credentialsEncrypted: 'enc:test', vendorRootId: '1000', vendorRootName: 'Root',
+    }).returning();
+    const [customer] = await db.insert(backupProviderCustomers).values({
+      connectionId: connection!.id, partnerId: a.partnerId, orgId: a.orgId, vendorCustomerId: 'c1', vendorCustomerName: 'Customer', mappingSource: 'manual',
+    }).returning();
+    await db.insert(backupProviderDevices).values([['VENDOR-1', first![1]!], ['VENDOR-2', second![1]!], ['VENDOR-3', null]].map(([name, breezeDeviceId]) => ({
+      connectionId: connection!.id, partnerId: a.partnerId, orgId: a.orgId, customerId: customer!.id, provider: 'cove' as const,
+      vendorDeviceId: String(name), vendorDeviceName: String(name), breezeDeviceId, status: 'failed' as const,
+    })));
+
+    const devicesOf = async (read: Read) => (await overviewOf(read)).attentionItems
+      .map((item: { deviceId?: string; deviceName?: string }) => [item.deviceId, item.deviceName]);
+    const hostOf = (site: number) => `host-${a.sites[site]!.id.slice(0, 4)}-0`;
+    const sorted = (items: unknown[][]) => items.map((item) => JSON.stringify(item)).sort();
+    expect(sorted(await devicesOf(whole))).toEqual(sorted([
+      [first![0]!, hostOf(0)], [second![0]!, hostOf(1)], [first![1]!, 'VENDOR-1'], [second![1]!, 'VENDOR-2'],
+      // No device here: nothing to open.
+      [undefined, undefined],
+    ]));
+    expect(sorted(await devicesOf(oneSite))).toEqual(sorted([[second![0]!, hostOf(1)], [second![1]!, 'VENDOR-2']]));
+    expect(await devicesOf(noDevice)).toEqual([]);
+    const text = JSON.stringify((await overviewOf(oneSite)).attentionItems);
+    for (const foreign of [...first!, 'VENDOR-1', 'VENDOR-3', hostOf(0), ...b.sites[0]!.devices]) expect(text).not.toContain(foreign);
+  });
+});
