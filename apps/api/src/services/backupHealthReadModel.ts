@@ -622,12 +622,12 @@ export async function listBackupHealthRows(
 
 // ── every row of a scope ───────────────────────────────────────────────────
 
-/** Every row that the options select, unordered, and the large backups of the Breeze ones. */
+/** Every row that the options select, unordered, and the large backups of the Breeze ones. `complete`: no source reached the limit of one read. */
 async function readScopeRows(
   scope: BackupHealthScope,
   opts: BackupHealthSummaryOptions,
   now: Date,
-): Promise<{ rows: BackupHealthRow[]; largeBackups: Map<string, LargeBackupState[]> }> {
+): Promise<{ rows: BackupHealthRow[]; largeBackups: Map<string, LargeBackupState[]>; complete: boolean }> {
   // Same builders as the list, so a filter can never mean two different things
   // between the bars and the table underneath them.
   const listOpts: BackupHealthListOptions = { ...opts, page: { limit: BACKUP_HEALTH_SUMMARY_MAX_ROWS } };
@@ -640,7 +640,8 @@ async function readScopeRows(
       : Promise.resolve([] as ProviderLegRow[]),
   ]);
 
-  if (breezeRaw.length >= BACKUP_HEALTH_SUMMARY_MAX_ROWS || providerRaw.length >= BACKUP_HEALTH_SUMMARY_MAX_ROWS) {
+  const complete = breezeRaw.length < BACKUP_HEALTH_SUMMARY_MAX_ROWS && providerRaw.length < BACKUP_HEALTH_SUMMARY_MAX_ROWS;
+  if (!complete) {
     // Not silent: a partial fleet reported as the whole one is exactly the kind
     // of false assurance this feature exists to remove.
     console.warn(
@@ -654,7 +655,7 @@ async function readScopeRows(
     ...breezeRaw.map((r) => toBreezeHealthRow(r, { now })),
     ...providerRaw.map((r) => toProviderHealthRow(r, { now, labels: 'vendor' })),
   ].filter((row) => !opts.filter?.health?.length || opts.filter.health.includes(row.health));
-  return { rows, largeBackups };
+  return { rows, largeBackups, complete };
 }
 
 // ── summary ────────────────────────────────────────────────────────────────
@@ -675,20 +676,29 @@ export async function summarizeBackupHealth(
  * The summary needs every row of the scope anyway, so the same read is ordered
  * here and there is no second query. The labels are the vendor's
  * (`toProviderHealthRow`): this is for the technicians' route only.
+ *
+ * A source that reaches the limit of one read may have rows behind it, which no
+ * page of this order would ever show. Nothing is ordered then (`complete: false`):
+ * the walk of `listBackupHealthRows` is the one that reaches them.
  */
 export async function listOrderedBackupHealth(
   scope: BackupHealthScope,
   opts: BackupHealthSummaryOptions,
   page: { by: BackupHealthOrder; after: OrderedBackupHealthCursor | null; limit: number },
-): Promise<{ rows: BackupHealthRow[]; nextCursor: string | null; summary: BackupHealthSummary }> {
+): Promise<
+  | { complete: true; rows: BackupHealthRow[]; nextCursor: string | null; summary: BackupHealthSummary }
+  | { complete: false; summary: BackupHealthSummary }
+> {
   if (scope.orgIds.length === 0 || scope.siteIds?.length === 0) {
-    return { rows: [], nextCursor: null, summary: emptyBackupHealthSummary() };
+    return { complete: true, rows: [], nextCursor: null, summary: emptyBackupHealthSummary() };
   }
   const now = opts.now ?? new Date();
   const all = await readScopeRows(scope, opts, now);
+  const summary = foldBackupHealthSummary(all.rows);
+  if (!all.complete) return { complete: false, summary };
   const { rows, nextCursor } = pageOfOrderedRows(all.rows, page.by, page.after, Math.max(1, page.limit));
   await attachHistory(rows, now, all.largeBackups);
-  return { rows, nextCursor, summary: foldBackupHealthSummary(all.rows) };
+  return { complete: true, rows, nextCursor, summary };
 }
 
 // ── coverage helpers ───────────────────────────────────────────────────────

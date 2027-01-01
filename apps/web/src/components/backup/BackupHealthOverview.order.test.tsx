@@ -1,4 +1,5 @@
 import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { renderToString } from 'react-dom/server';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import BackupHealthOverview from './BackupHealthOverview';
@@ -231,5 +232,85 @@ describe('Backup health with a server that does not sort', () => {
     expect(screen.queryByTestId('backup-health-order-applied')).toBeNull();
     sortBy('errors');
     await waitFor(() => expect(names()[0]).toBe('PC-450'));
+  });
+
+  it('goes on through a list that the server gives without an order, with the cursor of that list', async () => {
+    window.history.replaceState(null, '', '/backup#health.sort=errors.asc&health.size=50');
+    render(<BackupHealthOverview orgId="org-1" />);
+    fireEvent.click(await screen.findByTestId('backup-health-load-more'));
+    await waitFor(() => expect(screen.getByTestId('backup-health-cut')).toHaveTextContent('400'));
+    expect(reads().map((r) => [Boolean(r.sort), r.cursor])).toEqual([[true, undefined], [true, '200']]);
+  });
+
+  it('shows no row of the former order when the server is updated during a read and the order changes before the answer', async () => {
+    fetchMock.mockImplementation(async (url) => (String(url).startsWith('/backup/health') ? res({ data: { rows: FLEET.slice(0, 200).map(full), summary, nextCursor: null } }) : res({})));
+    const view = render(<BackupHealthOverview orgId="org-1" readAgain={0} />);
+    await waitFor(() => expect(names()[0]).toBe('PC-001'));
+    const late = held();
+    view.rerender(<BackupHealthOverview orgId="org-1" readAgain={1} />);
+    fetchMock.mockImplementation(sorting());
+    sortBy('errors');
+    expect(reads().at(-1)).toMatchObject({ sort: 'device' });
+    const next = held();
+    await late(await sorting()('/x?sort=device&order=asc'));
+    expect(reads().at(-1)).toMatchObject({ sort: 'errors', order: 'asc' });
+    // Until the right answer is there, the rows are the ones that were sorted here.
+    expect(names()[0]).toBe('PC-200');
+    await next(await sorting()('/x?sort=errors&order=asc'));
+    expect(names()[0]).toBe('PC-450');
+    expect(reads()).toHaveLength(3);
+  });
+});
+
+describe('Backup health and the person who is signed in', () => {
+  const as = (id: string | null) => act(async () => useAuthStore.setState({ user: id && { id, permissions: [{ resource: 'devices', action: 'execute' }] } } as never));
+  const rowsShown = () => screen.queryAllByTestId(/^backup-health-device-link-/);
+
+  it('shows the rows and the ticks of one person to nobody else', async () => {
+    await as('u1');
+    render(<BackupHealthOverview orgId="org-1" />);
+    await waitFor(() => expect(names()[0]).toBe('PC-001'));
+    fireEvent.click(screen.getByTestId('backup-health-table-row-d1').querySelector('input[type="checkbox"]')!);
+    expect(screen.getByTestId('backup-health-bulk')).toBeInTheDocument();
+    const answer = held();
+    await as('u2');
+    expect(rowsShown()).toHaveLength(0);
+    expect(screen.queryByTestId('backup-health-coverage')).toBeNull();
+    expect(reads()).toHaveLength(2);
+    await answer(await sorting()('/x?sort=device&order=asc&orgId=org-2'));
+    expect(names()[0]).toBe('B-PC-001');
+    expect(screen.queryByTestId('backup-health-bulk')).toBeNull();
+  });
+
+  it('drops an answer that comes after the person changed', async () => {
+    const late = held();
+    render(<BackupHealthOverview orgId="org-1" />);
+    const answer = held();
+    await as('u2');
+    await late(await sorting()('/x?sort=device&order=asc'));
+    expect(rowsShown()).toHaveLength(0);
+    await answer(await sorting()('/x?sort=device&order=asc&orgId=org-2'));
+    expect(names()[0]).toBe('B-PC-001');
+  });
+
+  it('shows nothing and asks for nothing while nobody is signed in', async () => {
+    render(<BackupHealthOverview orgId="org-1" />);
+    await waitFor(() => expect(names()[0]).toBe('PC-001'));
+    await as(null);
+    expect(rowsShown()).toHaveLength(0);
+    expect(reads()).toHaveLength(1);
+  });
+
+  it('reads once, and keeps the page of the address, on a page that the server drew without a person', async () => {
+    window.history.replaceState(null, '', '/backup#health.page=2&health.size=50');
+    const signedIn = useAuthStore.getState();
+    useAuthStore.setState(useAuthStore.getInitialState(), true);
+    const html = renderToString(<BackupHealthOverview orgId="org-1" />);
+    useAuthStore.setState(signedIn, true);
+    const container = document.body.appendChild(document.createElement('div'));
+    container.innerHTML = html;
+    render(<BackupHealthOverview orgId="org-1" />, { container, hydrate: true });
+    await waitFor(() => expect(names()[0]).toBe('PC-051'));
+    expect(reads()).toHaveLength(1);
   });
 });

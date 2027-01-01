@@ -1,6 +1,7 @@
 import './setup';
 
 import { randomUUID } from 'node:crypto';
+import { sql } from 'drizzle-orm';
 import { describe, expect, it } from 'vitest';
 import { BACKUP_HEALTH_SORTS, type BackupHealthOrder } from '@breeze/shared';
 
@@ -9,8 +10,9 @@ import { backupConfigs, backupJobs, backupProviderConnections, backupProviderCus
 import { cursorFromRow, encodeBackupHealthCursor } from '../../services/backupHealthCursor';
 import { decodeOrderedCursor } from '../../services/backupHealthOrder';
 import {
+  BACKUP_HEALTH_SUMMARY_MAX_ROWS,
   listBackupHealthRows,
-  listOrderedBackupHealth,
+  listOrderedBackupHealth as readOrdered,
   summarizeBackupHealth,
   type BackupHealthScope,
 } from '../../services/backupHealthReadModel';
@@ -86,6 +88,13 @@ async function seed() {
     };
     return { first: first.id, second: second.id, siteA: siteA!.id, siteB: siteB!.id, never, other, context, orgContext };
   });
+}
+
+/** The ordered page of a list that one read takes whole. */
+async function listOrderedBackupHealth(...args: Parameters<typeof readOrdered>) {
+  const page = await readOrdered(...args);
+  if (!page.complete) throw new Error('the list was cut');
+  return page;
 }
 
 /** All pages of the list in this order, each asked for with the cursor of the one before. */
@@ -198,4 +207,25 @@ describe('the order of the backup health list against real policies', () => {
       expect(all).toEqual(['NEVER', 'OTHER', 'SRV1', 'SRV1', 'SRV10', 'SRV2', 'SRV2', 'SRV3', 'SRV7', 'SRV8', 'VENDOR-1', 'VENDOR-2']);
     });
   });
+
+  runDb('orders nothing when a source has more rows than one read takes, and the list without an order reaches them', async () => {
+    const fx = await seed();
+    const scope = { orgIds: [fx.first] };
+    await withSystemDbAccessContext(() => db.execute(sql`
+      insert into backup_provider_devices
+        (connection_id, partner_id, org_id, customer_id, provider, vendor_device_id, vendor_device_name, status)
+      select connection_id, partner_id, org_id, customer_id, provider, 'bulk-' || n, 'BULK-' || lpad(n::text, 6, '0'), 'completed'
+      from backup_provider_devices, generate_series(1, ${BACKUP_HEALTH_SUMMARY_MAX_ROWS}::int) n
+      where org_id = ${fx.first} and vendor_device_id = 'VENDOR-1'`));
+    await withDbAccessContext(fx.context, async () => {
+      const page = { by: { sort: 'device' as const, order: 'desc' as const }, after: null, limit: 5 };
+      const answer = await readOrdered(scope, { sources: ['provider'] }, page);
+      expect(answer).toEqual({ complete: false, summary: expect.anything() });
+      const before = encodeBackupHealthCursor({ v: 1, n: `bulk-0${BACKUP_HEALTH_SUMMARY_MAX_ROWS}`, k: 'provider:ffffffff-ffff-4fff-bfff-ffffffffffff' });
+      const last = await listBackupHealthRows(scope, { sources: ['provider'], page: { limit: 5, cursor: before } });
+      expect(last.rows.map((row) => row.name)).toEqual(['VENDOR-1', 'VENDOR-2']);
+      // The other source alone fits into one read.
+      expect(await readOrdered(scope, { sources: ['breeze'] }, page)).toMatchObject({ complete: true });
+    });
+  }, 120_000);
 });

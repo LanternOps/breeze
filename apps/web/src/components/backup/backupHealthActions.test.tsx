@@ -126,6 +126,18 @@ describe('Back up now, for one row', () => {
     expect(lastToast()).toMatchObject({ type: 'warning', message: '1 device gave no answer, so its backup may have started: SRV01' });
   });
 
+  it.each([
+    ['cannot be read', () => ({ ...res(null), json: async () => { throw new SyntaxError('Unexpected end of JSON input'); } }) as unknown as Response],
+    ['is empty', () => res(null)],
+    ['is no object', () => res('<html>')],
+  ])('says the same when the answer is a success whose body %s', async (_, answer) => {
+    onStart = answer;
+    await show();
+    fireEvent.click(inline('breeze:srv01')!);
+    await waitFor(() => expect(toast).toHaveBeenCalledTimes(1));
+    expect(lastToast()).toMatchObject({ type: 'warning', message: '1 device gave no answer, so its backup may have started: SRV01' });
+  });
+
   it('says the same when no answer comes within half a minute', async () => {
     await show();
     onStart = () => new Promise(() => {});
@@ -230,6 +242,19 @@ describe('After a start the list is read again', () => {
     await settle();
     expect(cursors()).toHaveLength(5);
     expect(table().getByTestId('backup-health-table-row-breeze:p1')).toBeInTheDocument();
+  });
+
+  it('says so when the list of another filter could not be read either', async () => {
+    await show();
+    const answers: Array<(r: Response) => void> = [];
+    const usual = fetchMock.getMockImplementation()!;
+    fetchMock.mockImplementation((url, options) => (String(url).startsWith(RUN) ? usual(url, options) : new Promise((resolve) => { answers.push(resolve); })));
+    fireEvent.click(inline('breeze:srv01')!);
+    await waitFor(() => expect(answers).toHaveLength(1));
+    fireEvent.change(screen.getByTestId('backup-health-filter-health'), { target: { value: 'critical' } });
+    await settle();
+    await act(async () => { answers.forEach((answer) => answer(res({}, 500))); });
+    expect(await screen.findByText('Could not load backup health')).toBeInTheDocument();
   });
 
   it('not when the server refused', async () => {

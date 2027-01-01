@@ -63,7 +63,7 @@ async function start(target: BackupTarget, owner: string | null): Promise<Start>
     }, START_LIMIT_MS);
   });
   try {
-    await runAction({
+    const answer = await runAction({
       errorFallback: t('backup:backupOverviewContent.run.reason.request_failed'),
       // The caller says every outcome, for one device or for all of them together.
       suppressErrorToast: () => true,
@@ -89,7 +89,8 @@ async function start(target: BackupTarget, owner: string | null): Promise<Start>
         }
       },
     });
-    return { outcome: 'started' };
+    // A success that cannot be read does not say that a backup started.
+    return { outcome: answer !== null && typeof answer === 'object' ? 'started' : 'unknown' };
   } catch (err) {
     if (gone || person() !== owner) return { outcome: 'gone' };
     if (!(err instanceof ActionError)) throw err;

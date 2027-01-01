@@ -239,7 +239,8 @@ export interface BackupHealthDevicesPage {
   /**
    * The order the server put the rows in. Only there when the request named a
    * `sort`; an answer without it to such a request is from a server that does
-   * not know the parameter.
+   * not know the parameter, or of a list that is too long to be ordered: its
+   * rows and its cursor are those of the list without a `sort`.
    */
   orderedBy?: BackupHealthOrder;
 }

@@ -86,15 +86,18 @@ backupHealthRoutes.get(
     const orderedBy: BackupHealthOrder | undefined = query.sort && { sort: query.sort, order: query.order ?? 'asc' };
 
     // A cursor is a place in one order. In another one it would skip rows.
+    const mismatch = () => c.json({
+      code: BACKUP_HEALTH_CURSOR_MISMATCH,
+      error: 'The cursor does not belong to this order of the list. Start again at the first page.',
+    }, 400);
     const after = orderedBy && query.cursor ? decodeOrderedCursor(query.cursor, orderedBy) : null;
-    if (query.cursor && (orderedBy ? !after : isOrderedCursor(query.cursor))) {
-      return c.json({
-        code: BACKUP_HEALTH_CURSOR_MISMATCH,
-        error: 'The cursor does not belong to this order of the list. Start again at the first page.',
-      }, 400);
-    }
+    if (query.cursor && !after && isOrderedCursor(query.cursor)) return mismatch();
+    // A cursor of the list without an order, in a request that names one: it goes on only where
+    // the list is too long to be ordered, which the read tells.
+    const plainCursor = Boolean(orderedBy && query.cursor && !after);
 
     if (orgIds.length === 0 || siteIds?.length === 0) {
+      if (plainCursor) return mismatch();
       // A caller who can see nothing has not observed a healthy fleet; the
       // all-zero summary says exactly that.
       const nothing: BackupHealthDevicesPage = {
@@ -117,15 +120,24 @@ backupHealthRoutes.get(
     const scope = { orgIds, siteIds };
     const limit = query.limit ?? BACKUP_HEALTH_DEFAULT_LIMIT;
 
-    const [page, unmappedDevices] = await Promise.all([
-      orderedBy
-        ? listOrderedBackupHealth(scope, opts, { by: orderedBy, after, limit })
-        : Promise.all([
-            listBackupHealthRows(scope, { ...opts, page: { limit, cursor: query.cursor ?? null } }),
-            summarizeBackupHealth(scope, opts),
-          ]).then(([list, totals]) => ({ ...list, summary: totals })),
-      resolveUnmappedDevices(auth),
-    ]);
+    const listWithoutOrder = () => listBackupHealthRows(scope, { ...opts, page: { limit, cursor: query.cursor ?? null } });
+
+    /** Null: the cursor is none of the list that is given. */
+    const readPage = async (): Promise<Pick<BackupHealthDevicesPage, 'rows' | 'summary' | 'nextCursor' | 'orderedBy'> | null> => {
+      if (!orderedBy) {
+        const [list, totals] = await Promise.all([listWithoutOrder(), summarizeBackupHealth(scope, opts)]);
+        return { ...list, summary: totals };
+      }
+      const ordered = await listOrderedBackupHealth(scope, opts, { by: orderedBy, after, limit });
+      if (ordered.complete) {
+        return plainCursor ? null : { rows: ordered.rows, nextCursor: ordered.nextCursor, summary: ordered.summary, orderedBy };
+      }
+      // Too long to be ordered: the answer is the one without `sort`, and names no order.
+      return after ? null : { ...await listWithoutOrder(), summary: ordered.summary };
+    };
+
+    const [page, unmappedDevices] = await Promise.all([readPage(), resolveUnmappedDevices(auth)]);
+    if (!page) return mismatch();
 
     const data: BackupHealthDevicesPage = {
       rows: page.rows,
@@ -136,7 +148,7 @@ backupHealthRoutes.get(
       stale: page.rows.some((row) => row.stale),
       unmappedDevices,
       // The sign for the page that this server sorts.
-      ...(orderedBy && { orderedBy }),
+      ...(page.orderedBy && { orderedBy: page.orderedBy }),
     };
     return c.json({ data });
   },

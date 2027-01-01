@@ -2,13 +2,13 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { AlertTriangle, Loader2 } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
-import { BACKUP_HEALTH_CURSOR_MISMATCH, type BackupHealthRow, type BackupHealthSummary } from '@breeze/shared';
+import { BACKUP_HEALTH_CURSOR_MISMATCH, type BackupHealthOrder, type BackupHealthRow, type BackupHealthSummary } from '@breeze/shared';
 
 import { formatNumber } from '@/lib/i18n/format';
 import { replaceUrl } from '@/lib/replaceUrl';
 import { useHashState } from '@/lib/useHashState';
 import { cn, widthPercentClass } from '@/lib/utils';
-import { fetchWithAuth } from '../../stores/auth';
+import { fetchWithAuth, useAuthStore } from '../../stores/auth';
 import { ErrorState } from '../shared/states/ErrorState';
 import BackupHealthDeviceTable from './BackupHealthDeviceTable';
 import { HEALTH_STATES, healthFiltersOfHash, healthOrderOfHash, healthRowsNeeded, NO_HEALTH_FILTERS, useHealthAddress, writeHealthFilters, type HealthFilters } from './backupHealthAddress';
@@ -27,6 +27,8 @@ const NO_ROWS: BackupHealthRow[] = [];
 function mergeRows(shown: BackupHealthRow[], read: BackupHealthRow[]): BackupHealthRow[] {
   return [...new Map([...shown, ...read].map((row) => [row.key, row])).values()];
 }
+
+const sameOrder = (a: BackupHealthOrder, b: BackupHealthOrder) => a.sort === b.sort && a.order === b.order;
 
 /** Holds the place of the counts while a list is read, so that the filters below them do not jump. */
 function SummaryPlaceholder() {
@@ -98,15 +100,17 @@ export default function BackupHealthOverview({ orgId, readAgain }: {
   const [loading, setLoading] = useState(true);
   // The page whose read failed (null: the first), for Retry to ask for again.
   const [failed, setFailed] = useState<{ cursor: string | null } | null>(null);
-  // Which list is asked for: the organization and its filters. A blank typed after the search asks for the same one.
+  // Which list is asked for: the person, the organization and its filters. A blank typed after the search asks for the same one.
   const { health, source, withBackup } = filters;
   const search = filters.search.trim();
-  const list = JSON.stringify([orgId, health, source, search, withBackup]);
+  const view = JSON.stringify([orgId, health, source, search, withBackup]);
+  const userId = useAuthStore((s) => s.user?.id ?? null);
+  const list = JSON.stringify([userId, view]);
   // The list the answer on screen is of. Another one's is never shown.
   const [answerOf, setAnswerOf] = useState<string | null>(null);
 
-  // The order is the server's when its answer names one. An older server says nothing about it: the
-  // list then sorts in the browser, once all rows are loaded. Null before the first answer.
+  // The order is the server's when its answer names one. An older server says nothing about it, nor
+  // does one whose list is too long to be ordered: the list then sorts in the browser, once all rows are loaded. Null before the first answer.
   const [serverOrder, setServerOrder] = useState<boolean | null>(null);
   const sorts = useRef<boolean | null>(null);
   const { order } = useHealthAddress();
@@ -172,6 +176,9 @@ export default function BackupHealthOverview({ orgId, readAgain }: {
           anyStale ||= Boolean(data.stale);
           reads += 1;
         } while (reads < pages && data.nextCursor);
+        // The person chose another order meanwhile. Nothing else asks for it when the server did not sort before.
+        const now = healthOrderOfHash(window.location.hash);
+        if (data.orderedBy && !sameOrder(data.orderedBy, now) && !sameOrder(by, now)) return load(null, { quiet });
         sorts.current = Boolean(data.orderedBy);
         setServerOrder(sorts.current);
         const added = cursor !== null && !restarted;
@@ -188,8 +195,8 @@ export default function BackupHealthOverview({ orgId, readAgain }: {
       } catch (err) {
         console.error('[BackupHealthOverview] load:', err);
         if (mine !== latest.current) return false;
-        // Nobody asked for a quiet read: the rows stay as they were.
-        if (quiet) return true;
+        // Nobody asked for a quiet read: the rows stay as they were, when they are of this list.
+        if (quiet && same) return true;
         if (cursor) shown.current.pages -= 1;
         // What is on screen is of another organization or of other filters.
         if (!same) {
@@ -214,16 +221,18 @@ export default function BackupHealthOverview({ orgId, readAgain }: {
 
   // What was asked for last. The saved order comes into the address while the list is set up, before this
   // runs: it is read here and not from the render, so that the list is read once.
-  const askedFor = useRef<{ load: typeof load; readAgain: number | undefined; order: string } | null>(null);
+  const askedFor = useRef<{ load: typeof load; readAgain: number | undefined; order: string; userId: string | null } | null>(null);
   useEffect(() => {
     if (!ready) return;
     const by = healthOrderOfHash(window.location.hash);
-    const now = { load, readAgain, order: `${by.sort}.${by.order}` };
+    const now = { load, readAgain, order: `${by.sort}.${by.order}`, userId };
     const was = askedFor.current;
+    // Signed out on this page: the rows are gone, and the next person's are read when they are here.
+    if (was && was.userId !== null && userId === null) return;
     askedFor.current = now;
     if (was && was.load === load && was.readAgain === readAgain && (was.order === now.order || sorts.current === false)) return;
     void load(null);
-  }, [ready, load, readAgain, order]);
+  }, [ready, load, readAgain, order, userId]);
 
   const current = answerOf === list;
 
@@ -387,7 +396,7 @@ export default function BackupHealthOverview({ orgId, readAgain }: {
         failed={shownFailed !== null && shownRows.length === 0}
         onRetry={retry}
         serverOrder={serverOrder === true}
-        narrowKey={restarts > 0 ? `${list}:${restarts}` : list}
+        narrowKey={restarts > 0 ? `${view}:${restarts}` : view}
         onStarted={onStarted}
       />
     </div>

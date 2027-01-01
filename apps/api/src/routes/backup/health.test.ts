@@ -54,7 +54,7 @@ describe('GET /backup/health/devices', () => {
     vi.clearAllMocks();
     listMock.mockResolvedValue({ rows: [], nextCursor: null });
     summarizeMock.mockResolvedValue(emptySummary);
-    orderedMock.mockResolvedValue({ rows: [], nextCursor: null, summary: emptySummary });
+    orderedMock.mockResolvedValue({ complete: true, rows: [], nextCursor: null, summary: emptySummary });
     selectMock.mockImplementation(() => chain([]));
     authState = {
       scope: 'partner', orgId: null, partnerId: 'p1',
@@ -199,7 +199,7 @@ describe('GET /backup/health/devices', () => {
     });
 
     it('reads the rows once, in the order asked for, and names that order', async () => {
-      orderedMock.mockResolvedValue({ rows: [{ key: KEY, stale: true }], nextCursor: 'next', summary: emptySummary });
+      orderedMock.mockResolvedValue({ complete: true, rows: [{ key: KEY, stale: true }], nextCursor: 'next', summary: emptySummary });
       const res = await app.request('/backup/health/devices?sort=status&order=desc&health=critical&limit=25');
       expect(await res.json()).toEqual({
         data: {
@@ -237,15 +237,54 @@ describe('GET /backup/health/devices', () => {
     it.each([
       ['another sort', `sort=used&cursor=${cursor()}`],
       ['the other direction', `sort=errors&order=desc&cursor=${cursor()}`],
-      ['the list without a sort', `sort=device&cursor=${encodeBackupHealthCursor({ v: 1, n: 'srv01', k: KEY })}`],
       ['a sort, asked for without one', `cursor=${cursor()}`],
-      ['nothing', 'sort=errors&cursor=garbage'],
     ])('refuses the cursor of %s with a code', async (_of, query) => {
       const res = await app.request(`/backup/health/devices?${query}`);
       expect(res.status).toBe(400);
       expect(await res.json()).toMatchObject({ code: 'cursor_order_mismatch' });
       expect(orderedMock).not.toHaveBeenCalled();
       expect(listMock).not.toHaveBeenCalled();
+    });
+
+    it.each([
+      ['the list without a sort', encodeBackupHealthCursor({ v: 1, n: 'srv01', k: KEY })],
+      ['nothing', 'garbage'],
+    ])('refuses the cursor of %s with a code where the server sorts', async (_of, token) => {
+      const res = await app.request(`/backup/health/devices?sort=device&cursor=${token}`);
+      expect(res.status).toBe(400);
+      expect(await res.json()).toMatchObject({ code: 'cursor_order_mismatch' });
+      expect(listMock).not.toHaveBeenCalled();
+      authState.allowedSiteIds = [];
+      expect((await app.request(`/backup/health/devices?sort=device&cursor=${token}`)).status).toBe(400);
+    });
+
+    describe('of a list with more rows than one read takes', () => {
+      const plain = encodeBackupHealthCursor({ v: 1, n: 'srv01', k: KEY });
+      const further = encodeBackupHealthCursor({ v: 1, n: 'srv02', k: KEY });
+      const ask = (query: string) => app.request(`/backup/health/devices?health=critical&limit=25&${query}`);
+      beforeEach(() => {
+        authState.allowedSiteIds = [SITE_A];
+        orderedMock.mockResolvedValue({ complete: false, summary: emptySummary });
+        listMock.mockResolvedValue({ rows: [{ key: KEY, stale: false }], nextCursor: further });
+      });
+
+      it.each([['the first page', ''], ['the page after the cursor of that list', `&cursor=${plain}`]])('answers as without a sort: %s', async (_, cursorOf) => {
+        const unsorted = await (await ask(cursorOf)).text();
+        const call = listMock.mock.calls[0];
+        listMock.mockClear();
+        const res = await ask(`sort=errors&order=desc${cursorOf}`);
+        expect(res.status).toBe(200);
+        expect(await res.text()).toBe(unsorted);
+        expect(unsorted).not.toContain('orderedBy');
+        expect(listMock.mock.calls).toEqual([call]);
+      });
+
+      it('refuses the cursor of the ordered list, so that the page starts again', async () => {
+        const res = await ask(`sort=errors&cursor=${cursor()}`);
+        expect(res.status).toBe(400);
+        expect(await res.json()).toMatchObject({ code: 'cursor_order_mismatch' });
+        expect(listMock).not.toHaveBeenCalled();
+      });
     });
 
     it('checks the organization before the cursor, and keeps the site limit', async () => {
