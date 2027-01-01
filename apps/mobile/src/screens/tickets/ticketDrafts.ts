@@ -39,6 +39,11 @@ interface DraftState {
   owner: string;
   tickets: Record<string, TicketDraft & { at: number }>;
   newTicket: NewTicketDraft | null;
+  /**
+   * The new ticket is on its way. On the phone that reads as `maybeSaved`: if the
+   * app is closed before the answer, nobody knows. While it runs, it is no warning.
+   */
+  sending?: boolean;
 }
 
 let state: DraftState | null = null;
@@ -146,7 +151,11 @@ function persist(): Promise<void> {
       if (Object.keys(current.tickets).length === 0 && current.newTicket === null) {
         await AsyncStorage.removeItem(TICKET_DRAFTS_KEY);
       } else {
-        await AsyncStorage.setItem(TICKET_DRAFTS_KEY, JSON.stringify(current));
+        const { sending, ...stored } = current;
+        if (sending && stored.newTicket !== null) {
+          stored.newTicket = { ...stored.newTicket, maybeSaved: true };
+        }
+        await AsyncStorage.setItem(TICKET_DRAFTS_KEY, JSON.stringify(stored));
       }
     } catch (error) {
       dirty = true;
@@ -250,14 +259,28 @@ export function saveNewTicketDraft(owner: string, draft: NewTicketDraft | null):
 
 /** The ticket was made; works without its screen. */
 export function dropSentTicketDraft(owner: string): Promise<void> {
-  return belongsToAnother(owner) ? Promise.resolve() : saveNewTicketDraft(owner, null);
-}
-
-/** The try got no answer; works without its screen. */
-export function markTicketDraftMaybeSaved(owner: string): Promise<void> {
   if (belongsToAnother(owner)) return Promise.resolve();
   return change(owner, (drafts) => {
-    if (drafts.newTicket !== null) drafts.newTicket = { ...drafts.newTicket, maybeSaved: true };
+    drafts.newTicket = null;
+    drafts.sending = false;
+  });
+}
+
+/** Wait for it before the ticket is sent: it is for an app that is closed meanwhile. */
+export function beginNewTicketSend(owner: string): Promise<void> {
+  return change(owner, (drafts) => {
+    drafts.sending = true;
+  });
+}
+
+/** The ticket was not confirmed; works without its screen. A refusal says nothing about an earlier try. */
+export function endNewTicketSend(owner: string, maybeSaved: boolean): Promise<void> {
+  if (belongsToAnother(owner)) return Promise.resolve();
+  return change(owner, (drafts) => {
+    drafts.sending = false;
+    if (maybeSaved && drafts.newTicket !== null) {
+      drafts.newTicket = { ...drafts.newTicket, maybeSaved: true };
+    }
   });
 }
 

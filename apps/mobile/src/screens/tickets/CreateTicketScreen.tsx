@@ -16,7 +16,7 @@ import type { NativeStackNavigationProp } from '@react-navigation/native-stack';
 
 import { palette, radii, spacing, type } from '../../theme';
 import { useAppDispatch, useAppSelector } from '../../store';
-import { setAssignee, setQueue, setReplies } from '../../store/ticketsSlice';
+import { showNewestTickets } from '../../store/ticketsSlice';
 import { createTicket, type TicketPriority } from '../../services/tickets';
 import { listOrganizations } from '../../services/organizations';
 import { listOrgContacts } from '../../services/orgContacts';
@@ -48,9 +48,10 @@ import {
 import { newTicketFailureCopy, saveFailure } from './saveFailure';
 import { beginSend, endSend, isSending, newTicketSendKey, onSendEnd } from './sendTracker';
 import {
+  beginNewTicketSend,
   dropSentTicketDraft,
+  endNewTicketSend,
   loadNewTicketDraft,
-  markTicketDraftMaybeSaved,
   saveNewTicketDraft,
   type NewTicketDraft,
 } from './ticketDrafts';
@@ -280,6 +281,8 @@ function CreateTicketForm({ userId, draft }: { userId: string | null; draft: New
     setBusy(true);
     setRefusal(null);
     const connectedWhenSent = connected;
+    // Before the request: the system may close the app while it runs.
+    if (userId !== null) await beginNewTicketSend(userId);
     try {
       const created = await createTicket(built.body);
       if (userId !== null) void dropSentTicketDraft(userId);
@@ -288,7 +291,7 @@ function CreateTicketForm({ userId, draft }: { userId: string | null; draft: New
       reportInternalError(err, 'CreateTicketScreen.submit');
       const failure = saveFailure(err, newTicketFailureCopy, connectedWhenSent);
       // Directly, because the form may be gone by now.
-      if (failure.maybeSaved && userId !== null) void markTicketDraftMaybeSaved(userId);
+      if (userId !== null) void endNewTicketSend(userId, failure.maybeSaved);
       endSend(sendKey, { ok: false, failure });
       if (!mounted.current) {
         showToast({ kind: 'error', text: `New ticket not confirmed. ${failure.text}` });
@@ -297,10 +300,8 @@ function CreateTicketForm({ userId, draft }: { userId: string | null; draft: New
   };
 
   const openList = () => {
-    // Everything that is open, so that the ticket is there if it was saved.
-    dispatch(setQueue('open'));
-    dispatch(setAssignee('all'));
-    dispatch(setReplies(null));
+    // Everything that is open, newest first, so that the ticket is at the top if it was saved.
+    dispatch(showNewestTickets());
     navigation.popTo('Tickets');
   };
 

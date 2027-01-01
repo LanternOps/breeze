@@ -32,6 +32,8 @@ import reducer, {
   markRepliesRead,
   selectTicketListParams,
   clearError,
+  clearNewestFirst,
+  showNewestTickets,
 } from './ticketsSlice';
 import type { TicketSummary } from '../services/tickets';
 
@@ -406,5 +408,33 @@ describe('a deliberate sign-out', () => {
   it('is flagged, so that the drafts on the phone can go; a lost session is not', () => {
     expect(reducer(seeded(), pending({ deliberate: true })).signingOut).toBe(true);
     expect(reducer(seeded(), pending(undefined)).signingOut).toBe(false);
+  });
+});
+
+describe('newest first', () => {
+  const at = (...actions: Parameters<typeof reducer>[1][]) =>
+    actions.reduce((state, action) => reducer(state, action), reducer(undefined, { type: 'init' }));
+  const params = (state: ReturnType<typeof reducer>) => selectTicketListParams({ tickets: state });
+
+  it('shows every open ticket in that order, and forgets the rows of the other order', () => {
+    const before = { ...at(setQueue('open'), setAssignee('all')), tickets: [ticket()], total: 1, loaded: true };
+    const after = reducer(before, showNewestTickets());
+    expect(params(after)).toEqual({ statusGroup: 'open', assignee: 'all', sort: 'newest' });
+    expect(after).toMatchObject({ tickets: [], loaded: false });
+  });
+
+  it('ends with its own button or another queue', () => {
+    expect(params(at(showNewestTickets(), clearNewestFirst()))).not.toHaveProperty('sort');
+    expect(params(at(showNewestTickets(), setQueue('closed')))).not.toHaveProperty('sort');
+  });
+
+  it('asks for further pages in the same order', async () => {
+    api.getTickets.mockResolvedValue({ tickets: [ticket()], total: 2, page: 1, limit: 1 });
+    const store = configureStore({ reducer: { tickets: reducer } });
+    store.dispatch(showNewestTickets());
+    await store.dispatch(fetchTickets(selectTicketListParams(store.getState())));
+    expect(store.getState().tickets.loaded).toBe(true);
+    await store.dispatch(fetchMoreTickets());
+    expect(api.getTickets).toHaveBeenLastCalledWith(expect.objectContaining({ page: 2, sort: 'newest' }));
   });
 });
