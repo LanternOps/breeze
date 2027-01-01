@@ -26,7 +26,7 @@ import { ConfirmDialog } from "../shared/ConfirmDialog";
 import { ErrorState, LoadingState, StateRegion } from "../shared/states";
 import { MissingValue } from "../shared/states/MissingValue";
 import { showToast } from "../shared/Toast";
-import { fetchWithAuth } from "../../stores/auth";
+import { fetchWithAuth, useAuthStore } from "../../stores/auth";
 import { useMlFeatureFlags } from "../../hooks/useMlFeatureFlags";
 import { formatDateTime } from "@/lib/dateTimeFormat";
 import { formatNumber } from "@/lib/utils";
@@ -268,13 +268,13 @@ export default function UserRiskPage() {
   const userRiskDisabled = mlFlags.isDisabled("ml.user_risk_v0.enabled");
   const judgement = detail?.judgement ?? null;
   const judgementNote = useRef<HTMLDivElement>(null);
-  /** Who was judged here last: the pressed button goes with the answer, and the keyboard then goes to the judgement. */
-  const justJudged = useRef<string | null>(null);
+  const ownName = useAuthStore((s) => s.user?.name) ?? null;
+  /** The pressed button goes once the judgement is saved: the keyboard then goes to the judgement. */
+  const justJudged = useRef(false);
   useEffect(() => {
-    if (!judgement || justJudged.current === null) return;
-    const here = justJudged.current === selectedKey;
-    justJudged.current = null;
-    if (here && (!document.activeElement || document.activeElement === document.body)) judgementNote.current?.focus();
+    if (!justJudged.current) return;
+    justJudged.current = false;
+    if (!document.activeElement || document.activeElement === document.body) judgementNote.current?.focus();
   }, [judgement]);
   const [refreshing, setRefreshing] = useState(false);
   // `background` refreshes (after a label save) keep the current data on screen
@@ -482,6 +482,7 @@ export default function UserRiskPage() {
     if (!selected || !detail) return;
     const person = personKey(selected);
     const { name } = detail.user;
+    const { score } = detail.latestScore;
     setLabelingBy((saves) => ({ ...saves, [person]: outcome }));
     try {
       await runAction({
@@ -492,7 +493,7 @@ export default function UserRiskPage() {
             body: JSON.stringify({
               orgId: selected.orgId,
               outcome,
-              score: detail.latestScore.score,
+              score,
             }),
           }),
         errorFallback: t("securityUserRiskPage.couldNotSaveUserRiskFeedback"),
@@ -505,7 +506,14 @@ export default function UserRiskPage() {
                 name,
               }),
       });
-      justJudged.current = person;
+      // It stands at once: until the next read, or when that fails, the one before is not shown again.
+      const saved: Judgement = { outcome, score, judgedAt: new Date().toISOString(), judgedBy: ownName, outdated: false };
+      // A server that sends no judgement keeps none either.
+      const judged = <T extends { judgement?: Judgement | null }>(record: T): T =>
+        record.judgement === undefined ? record : { ...record, judgement: saved };
+      justJudged.current = detailOf.current === person && detail.judgement !== undefined;
+      setLoadedDetail((shown) => (shown?.person === person && shown.detail ? { ...shown, detail: judged(shown.detail) } : shown));
+      setScores((rows) => rows.map((row) => (personKey(row) === person ? judged(row) : row)));
       await refreshNow.current();
     } catch (err) {
       handleActionError(

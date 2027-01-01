@@ -1034,6 +1034,33 @@ describe('UserRiskPage keeps the judgement', () => {
     await waitFor(() => expect(screen.getByTestId('user-risk-judgement')).toHaveFocus());
   });
 
+  it.each([
+    ['is still out', () => new Promise<Response>(() => {})],
+    ['failed', () => Promise.resolve(response({}, false))],
+  ])('shows the saved judgement, never the one before, while the next read %s', async (_how, next) => {
+    signIn('partner', { name: 'Me Myself', canManagePartnerWide: true });
+    serveJudgement(given());
+    render(<UserRiskPage />);
+    await inDetail();
+    const served = fetchWithAuthMock.getMockImplementation()!;
+    fetchWithAuthMock.mockImplementation((url, init) => (String(url).endsWith('/feedback') ? served(url, init) : next()));
+    fireEvent.click(screen.getByTestId('user-risk-judge-false_positive'));
+    await waitFor(() => expect(screen.getByTestId('user-risk-judgement')).toHaveTextContent('False positive · for score 88 · by Me Myself'));
+    expect(inList()).toHaveTextContent('False positive · for score 88 · by Me Myself');
+    expect(offered()).toEqual(['Change to: True positive']);
+  });
+
+  it('leaves the keyboard where the person went meanwhile', async () => {
+    serveJudgement(given());
+    render(<UserRiskPage />);
+    await inDetail();
+    fireEvent.click(screen.getByTestId('user-risk-judge-false_positive'));
+    const box = screen.getByTestId('user-risk-search');
+    box.focus();
+    await waitFor(() => expect(screen.getByTestId('user-risk-judgement')).toHaveTextContent('by Me Myself'));
+    expect(box).toHaveFocus();
+  });
+
   it('marks it as older once the risk has another level, and asks again', async () => {
     serveJudgement(given({ score: 60, outdated: true }));
     render(<UserRiskPage />);

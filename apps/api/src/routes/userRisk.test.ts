@@ -246,6 +246,9 @@ describe('userRiskRoutes', () => {
     expect(getUserRiskOrgMembership).toHaveBeenNthCalledWith(1, USER_ID, ORG_ID, siteIds);
     expect(getUserRiskOrgMembership).toHaveBeenNthCalledWith(2, USER_ID, ORG_ID_2, siteIds);
     expect(getUserRiskDetail).toHaveBeenCalledWith(ORG_ID_2, USER_ID, siteIds);
+    // The judgement is read for that organization, under the same ceiling.
+    expect(readLatestUserRiskJudgements).toHaveBeenCalledWith([{ orgId: ORG_ID_2, userId: USER_ID, score: 55 }], siteIds);
+    expect((await res.json()).data.judgement).toBeNull();
   });
 
   it('GET /events returns event history', async () => {
