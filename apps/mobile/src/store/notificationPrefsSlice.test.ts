@@ -23,6 +23,11 @@ import reducer, {
 } from './notificationPrefsSlice';
 
 const initial = reducer(undefined, { type: '@@init' });
+type State = typeof initial;
+const loadedWith = (state: State, prefs: State['prefs'], id = 'r') =>
+  reducer(reducer(state, loadTicketPushPrefs.pending(id)), loadTicketPushPrefs.fulfilled(prefs, id, undefined));
+const loadFailed = (state: State, message: string, id = 'r') =>
+  reducer(reducer(state, loadTicketPushPrefs.pending(id)), loadTicketPushPrefs.rejected(null, id, undefined, message));
 
 describe('notificationPrefsSlice (#4336)', () => {
   it('starts at the server-side defaults, so the sheet renders correctly before the first load', () => {
@@ -41,25 +46,16 @@ describe('notificationPrefsSlice (#4336)', () => {
   });
 
   it('load.fulfilled replaces prefs and marks the slice ready', () => {
-    const next = reducer(
-      initial,
-      loadTicketPushPrefs.fulfilled({ assignedEnabled: false, repliesEnabled: true, slaScope: 'any' }, 'r', undefined)
-    );
+    const next = loadedWith(initial, { assignedEnabled: false, repliesEnabled: true, slaScope: 'any' });
 
     expect(next.prefs).toEqual({ assignedEnabled: false, repliesEnabled: true, slaScope: 'any' });
     expect(next.status).toBe('ready');
   });
 
   it('load.rejected records the error without clobbering the current prefs', () => {
-    const ready = reducer(
-      initial,
-      loadTicketPushPrefs.fulfilled({ assignedEnabled: false, repliesEnabled: true, slaScope: 'any' }, 'r', undefined)
-    );
+    const ready = loadedWith(initial, { assignedEnabled: false, repliesEnabled: true, slaScope: 'any' });
 
-    const next = reducer(
-      ready,
-      loadTicketPushPrefs.rejected(null, 'r2', undefined, 'Network down')
-    );
+    const next = loadFailed(ready, 'Network down', 'r2');
 
     expect(next.status).toBe('error');
     expect(next.error).toBe('Network down');
@@ -85,10 +81,7 @@ describe('notificationPrefsSlice (#4336)', () => {
   });
 
   it('rolls back to the value that was live when the save started, not to the defaults', () => {
-    const ready = reducer(
-      initial,
-      loadTicketPushPrefs.fulfilled({ assignedEnabled: false, repliesEnabled: true, slaScope: 'any' }, 'r', undefined)
-    );
+    const ready = loadedWith(initial, { assignedEnabled: false, repliesEnabled: true, slaScope: 'any' });
     const pending = reducer(ready, saveTicketPushPrefs.pending('r2', { slaScope: 'off' }));
 
     const rejected = reducer(
@@ -134,11 +127,8 @@ describe('notificationPrefsSlice (#4336)', () => {
     // Both land in the same `error` field, and the Settings sheet toasts off
     // it. Without the kind, a failed sheet-open load tells the technician
     // "could not save" for a save they never made.
-    const loadFailed = reducer(
-      initial,
-      loadTicketPushPrefs.rejected(null, 'r', undefined, 'Network down')
-    );
-    expect(loadFailed.errorKind).toBe('load');
+    const failedLoad = loadFailed(initial, 'Network down');
+    expect(failedLoad.errorKind).toBe('load');
 
     const saveFailed = reducer(
       reducer(initial, saveTicketPushPrefs.pending('r', { slaScope: 'off' })),
@@ -156,8 +146,11 @@ describe('notificationPrefsSlice save serialisation (#4336)', () => {
     client.updateTicketPushPrefs.mockReset();
   });
 
-  function makeStore() {
-    return configureStore({ reducer: { notificationPrefs: reducer } });
+  async function makeStore() {
+    const store = configureStore({ reducer: { notificationPrefs: reducer } });
+    client.getTicketPushPrefs.mockResolvedValueOnce({ assignedEnabled: true, repliesEnabled: true, slaScope: 'owned' });
+    await store.dispatch(loadTicketPushPrefs());
+    return store;
   }
 
   it('refuses a second save while one is in flight, so the rollback snapshot stays truthful', async () => {
@@ -173,7 +166,7 @@ describe('notificationPrefsSlice save serialisation (#4336)', () => {
       () => new Promise((resolve) => { resolveFirst = resolve; })
     );
 
-    const store = makeStore();
+    const store = await makeStore();
     const first = store.dispatch(saveTicketPushPrefs({ assignedEnabled: false }));
     expect(store.getState().notificationPrefs.saving).toBe(true);
 
@@ -200,7 +193,7 @@ describe('notificationPrefsSlice save serialisation (#4336)', () => {
       .mockResolvedValueOnce({ assignedEnabled: false, repliesEnabled: true, slaScope: 'owned' })
       .mockResolvedValueOnce({ assignedEnabled: false, repliesEnabled: true, slaScope: 'any' });
 
-    const store = makeStore();
+    const store = await makeStore();
     await store.dispatch(saveTicketPushPrefs({ assignedEnabled: false }));
     await store.dispatch(saveTicketPushPrefs({ slaScope: 'any' }));
 
@@ -210,5 +203,61 @@ describe('notificationPrefsSlice save serialisation (#4336)', () => {
       repliesEnabled: true,
       slaScope: 'any',
     });
+  });
+
+  it('sends nothing for a setting that was never read', async () => {
+    const store = configureStore({ reducer: { notificationPrefs: reducer } });
+    client.getTicketPushPrefs.mockRejectedValueOnce(new Error('offline'));
+    await store.dispatch(loadTicketPushPrefs());
+    await store.dispatch(saveTicketPushPrefs({ slaScope: 'any' }));
+    expect(client.updateTicketPushPrefs).not.toHaveBeenCalled();
+    expect(store.getState().notificationPrefs.prefs.slaScope).toBe('owned');
+  });
+
+  it('does not start a read while a save is on its way', async () => {
+    const store = await makeStore();
+    let answer: (v: unknown) => void = () => {};
+    client.updateTicketPushPrefs.mockImplementationOnce(() => new Promise((resolve) => { answer = resolve; }));
+    const save = store.dispatch(saveTicketPushPrefs({ slaScope: 'any' }));
+    await store.dispatch(loadTicketPushPrefs());
+    expect(client.getTicketPushPrefs).toHaveBeenCalledTimes(1);
+    answer({ assignedEnabled: true, repliesEnabled: true, slaScope: 'any' });
+    await save;
+    expect(store.getState().notificationPrefs.prefs.slaScope).toBe('any');
+  });
+});
+
+describe('notificationPrefsSlice: whether the values are the person’s own', () => {
+  const own = { assignedEnabled: false, repliesEnabled: false, slaScope: 'off' as const };
+
+  it('the defaults are not known values; an answer makes them known, a failed read takes it back', () => {
+    expect(initial.known).toBe(false);
+    const ready = loadedWith(initial, own);
+    expect(ready.known).toBe(true);
+    expect(reducer(ready, loadTicketPushPrefs.pending('again')).known).toBe(true);
+    expect(loadFailed(ready, 'offline', 'again').known).toBe(false);
+  });
+
+  it('an older read never replaces a newer one', () => {
+    let s = reducer(initial, loadTicketPushPrefs.pending('old'));
+    s = reducer(s, loadTicketPushPrefs.pending('new'));
+    s = reducer(s, loadTicketPushPrefs.fulfilled(own, 'new', undefined));
+    s = reducer(s, loadTicketPushPrefs.rejected(null, 'old', undefined, 'late'));
+    expect([s.status, s.known, s.error]).toEqual(['ready', true, null]);
+  });
+
+  it('a read that began before a save does not put the old value back', () => {
+    let s = reducer(loadedWith(initial, own), loadTicketPushPrefs.pending('slow'));
+    s = reducer(s, saveTicketPushPrefs.pending('s', { slaScope: 'any' }));
+    s = reducer(s, saveTicketPushPrefs.fulfilled({ ...own, slaScope: 'any' }, 's', { slaScope: 'any' }));
+    s = reducer(s, loadTicketPushPrefs.fulfilled(own, 'slow', undefined));
+    expect([s.prefs.slaScope, s.status]).toEqual(['any', 'ready']);
+  });
+
+  it('an answer for the session before a sign-out is dropped', () => {
+    const patch = { slaScope: 'any' as const };
+    expect(reducer(initial, loadTicketPushPrefs.fulfilled(own, 'r', undefined))).toEqual(initial);
+    expect(reducer(initial, saveTicketPushPrefs.fulfilled(own, 'r', patch))).toEqual(initial);
+    expect(reducer(initial, saveTicketPushPrefs.rejected(null, 'r', patch, 'late'))).toEqual(initial);
   });
 });

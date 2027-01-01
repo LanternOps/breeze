@@ -2,6 +2,11 @@ import { Pressable, Switch, Text, View } from 'react-native';
 
 import { palette, radii, spacing, type, type useApprovalTheme } from '../../../theme';
 
+/**
+ * `value: null` means the value is not known (being read, or could not be):
+ * an Off switch would be a claim, so none is drawn, and `description` says why
+ * the row is off limits.
+ */
 export function ToggleRow({
   label,
   description,
@@ -12,13 +17,15 @@ export function ToggleRow({
 }: {
   label: string;
   description?: string;
-  value: boolean;
+  value: boolean | null;
   onChange: (v: boolean) => void;
   disabled?: boolean;
   theme: ReturnType<typeof useApprovalTheme>;
 }) {
   return (
     <View
+      // Without a switch the row is only text: read it as one.
+      accessible={value === null}
       style={{
         paddingHorizontal: spacing[6],
         paddingVertical: spacing[3],
@@ -35,13 +42,19 @@ export function ToggleRow({
           </Text>
         ) : null}
       </View>
-      <Switch
-        value={value}
-        onValueChange={onChange}
-        disabled={disabled}
-        trackColor={{ false: theme.bg3, true: palette.brand.deep }}
-        thumbColor={value ? palette.brand.base : theme.textMd}
-      />
+      {value === null ? (
+        <Text style={[type.meta, { color: theme.textMd }]}>Not loaded</Text>
+      ) : (
+        <Switch
+          value={value}
+          onValueChange={onChange}
+          disabled={disabled}
+          accessibilityLabel={label}
+          accessibilityHint={description}
+          trackColor={{ false: theme.bg3, true: palette.brand.deep }}
+          thumbColor={value ? palette.brand.base : theme.textMd}
+        />
+      )}
     </View>
   );
 }
@@ -57,7 +70,7 @@ export function SegmentedRow<T extends string>({
 }: {
   label: string;
   description?: string;
-  value: T;
+  value: T | null;
   options: { value: T; label: string }[];
   onChange: (v: T) => void;
   disabled?: boolean;
@@ -92,8 +105,10 @@ export function SegmentedRow<T extends string>({
             <Pressable
               key={option.value}
               accessibilityRole="button"
-              accessibilityState={{ selected, disabled: !!disabled }}
-              disabled={disabled}
+              accessibilityLabel={`${label}: ${option.label}`}
+              accessibilityHint={description}
+              accessibilityState={{ selected, disabled: !!disabled || value === null }}
+              disabled={disabled || value === null}
               onPress={() => onChange(option.value)}
               style={{
                 flex: 1,

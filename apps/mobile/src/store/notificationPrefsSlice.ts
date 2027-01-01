@@ -20,7 +20,17 @@ import {
 export interface NotificationPrefsState {
   prefs: TicketPushPreferences;
   status: 'idle' | 'loading' | 'ready' | 'error';
+  /**
+   * `prefs` is what the server holds for this person, not the defaults. False
+   * until the first answer and again after a failed read: Settings then shows
+   * no value, and a save is refused.
+   */
+  known: boolean;
+  /** The newest read; any other answer is dropped (an older read, or one from before a sign-out). */
+  loadRequestId: string | null;
   saving: boolean;
+  /** The save on its way, so that an answer from before a sign-out is dropped. */
+  saveRequestId: string | null;
   /**
    * Snapshot taken on save.pending so save.rejected can restore it.
    *
@@ -33,8 +43,8 @@ export interface NotificationPrefsState {
   error: string | null;
   /**
    * Which operation produced `error`. Both thunks write the same field, and the
-   * Settings sheet toasts off it — without this a failed sheet-open load tells
-   * the technician a save failed when they never made one.
+   * Settings sheet toasts only a failed save: a failed read stands in the
+   * sheet itself, with a "Try again".
    */
   errorKind: 'load' | 'save' | null;
 }
@@ -43,7 +53,10 @@ const initialState: NotificationPrefsState = {
   // Keep the pre-load switches aligned with normalization on older servers that omit repliesEnabled.
   prefs: { ...TICKET_PUSH_PREFERENCE_DEFAULTS },
   status: 'idle',
+  known: false,
+  loadRequestId: null,
   saving: false,
+  saveRequestId: null,
   rollback: null,
   error: null,
   errorKind: null,
@@ -61,6 +74,12 @@ export const loadTicketPushPrefs = createAsyncThunk(
     } catch (err: unknown) {
       return rejectWithValue(messageOf(err, 'Failed to load notification settings'));
     }
+  },
+  {
+    // A read beside a save could answer with the value from before it. The
+    // save's own answer carries every setting, so the read adds nothing.
+    condition: (_: void, { getState }) =>
+      !(getState() as { notificationPrefs: NotificationPrefsState }).notificationPrefs.saving,
   }
 );
 
@@ -84,8 +103,11 @@ export const saveTicketPushPrefs = createAsyncThunk(
      * `dispatchConditionRejection` stays at its default (false), so a refused
      * save dispatches nothing at all: no optimistic move, no error, no toast.
      */
-    condition: (_patch, { getState }) =>
-      !(getState() as { notificationPrefs: NotificationPrefsState }).notificationPrefs.saving,
+    condition: (_patch, { getState }) => {
+      const { known, saving } = (getState() as { notificationPrefs: NotificationPrefsState })
+        .notificationPrefs;
+      return known && !saving;
+    },
   }
 );
 
@@ -100,18 +122,24 @@ const notificationPrefsSlice = createSlice({
   },
   extraReducers: (builder) => {
     builder
-      .addCase(loadTicketPushPrefs.pending, (state) => {
+      .addCase(loadTicketPushPrefs.pending, (state, action) => {
+        state.loadRequestId = action.meta.requestId;
         state.status = 'loading';
       })
       .addCase(loadTicketPushPrefs.fulfilled, (state, action) => {
+        if (state.loadRequestId !== action.meta.requestId) return;
+        state.loadRequestId = null;
+        state.known = true;
         state.prefs = action.payload;
         state.status = 'ready';
         state.error = null;
         state.errorKind = null;
       })
       .addCase(loadTicketPushPrefs.rejected, (state, action) => {
-        // Deliberately leaves `prefs` alone: a failed refresh must not silently
-        // reset the values the technician is currently looking at.
+        if (state.loadRequestId !== action.meta.requestId) return;
+        state.loadRequestId = null;
+        // `prefs` stays, but it is no longer shown as the person's setting.
+        state.known = false;
         state.status = 'error';
         state.error = (action.payload as string) ?? action.error.message ?? 'Failed to load';
         state.errorKind = 'load';
@@ -120,10 +148,16 @@ const notificationPrefsSlice = createSlice({
         state.rollback = { ...state.prefs };
         state.prefs = { ...state.prefs, ...action.meta.arg };
         state.saving = true;
+        state.saveRequestId = action.meta.requestId;
+        // A read that began earlier must not put the old value back.
+        state.loadRequestId = null;
+        state.status = 'ready';
         state.error = null;
         state.errorKind = null;
       })
       .addCase(saveTicketPushPrefs.fulfilled, (state, action) => {
+        if (state.saveRequestId !== action.meta.requestId) return;
+        state.saveRequestId = null;
         // Adopt the echo rather than keeping the optimistic value: the server
         // is the authority on what was actually stored.
         state.prefs = action.payload;
@@ -132,6 +166,8 @@ const notificationPrefsSlice = createSlice({
         state.status = 'ready';
       })
       .addCase(saveTicketPushPrefs.rejected, (state, action) => {
+        if (state.saveRequestId !== action.meta.requestId) return;
+        state.saveRequestId = null;
         if (state.rollback) state.prefs = state.rollback;
         state.rollback = null;
         state.saving = false;
@@ -153,3 +189,7 @@ export const selectTicketPushPrefsError = (state: { notificationPrefs: Notificat
 export const selectTicketPushPrefsErrorKind = (state: {
   notificationPrefs: NotificationPrefsState;
 }) => state.notificationPrefs.errorKind;
+export const selectTicketPushPrefsKnown = (state: { notificationPrefs: NotificationPrefsState }) =>
+  state.notificationPrefs.known;
+export const selectTicketPushPrefsStatus = (state: { notificationPrefs: NotificationPrefsState }) =>
+  state.notificationPrefs.status;
