@@ -470,6 +470,8 @@ List API keys for accessible organizations. The `keyHash` is never returned.
 | `orgId` | `string (uuid)` | Filter by organization. |
 | `status` | `active \| revoked \| expired` | Filter by key status. The expiry date decides: a key whose `expiresAt` has passed is `expired`, not `active`, even before anybody tries it. A revoked key stays `revoked`. |
 | `search` | `string` | Only keys whose name or `keyPrefix` contains this text, over every page. Upper and lower case are the same. |
+| `sort` | `name \| organization \| keyPrefix \| createdAt \| lastUsedAt \| expiresAt \| status` | Sort over every page. Keys without a value come last in both directions. Without `sort`, the newest key comes first. |
+| `order` | `asc \| desc` | Direction of `sort` (default: `asc`). |
 
 **Required permission:** `organizations:read`
 

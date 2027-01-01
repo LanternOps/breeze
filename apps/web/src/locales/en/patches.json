@@ -794,15 +794,12 @@
   },
   "updateRingList": {
     "title": "Update Rings",
-    "summary": "{{shown}} of {{total}} rings",
     "searchPlaceholder": "Search rings...",
     "empty": "No update rings found.",
-    "emptyValue": "—",
     "none": "None",
     "days": "{{count}} days",
     "editRing": "Edit {{name}}",
     "deleteRing": "Delete {{name}}",
-    "pageStatus": "Page {{current}} of {{total}}",
     "table": {
       "order": "Order",
       "ring": "Ring",
@@ -810,7 +807,6 @@
       "deadline": "Deadline",
       "devices": "Devices",
       "updated": "Updated",
-      "actions": "Actions",
       "autoApprove": "Auto-approve",
       "heldIndefinitely": "Held indefinitely"
     },

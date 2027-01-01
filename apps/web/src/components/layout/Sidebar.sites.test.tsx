@@ -60,13 +60,21 @@ beforeEach(() => {
 afterEach(() => vi.clearAllMocks());
 
 describe('Sidebar — Sites entry (#9794)', () => {
-  it('an org-scoped user with sites:read sees nav-sites linking to /settings/sites', async () => {
+  it('an org-scoped user with sites:read sees nav-sites linking to /sites', async () => {
     state.user.permissions = ORG_TECH;
     render(<Sidebar currentPath="/" />);
 
     const link = await screen.findByTestId('nav-sites');
-    expect(link).toHaveAttribute('href', '/settings/sites');
+    expect(link).toHaveAttribute('href', '/sites');
     expect(link).toHaveTextContent('Sites');
+  });
+
+  it.each(['/sites', '/sites/33333333-3333-4333-8333-333333333333'])('on %s Sites is the marked entry, and Settings is not', async (path) => {
+    state.user.permissions = ORG_TECH;
+    render(<Sidebar currentPath={path} />);
+
+    expect(await screen.findByTestId('nav-sites')).toHaveAttribute('aria-current', 'page');
+    expect(screen.getByRole('link', { name: 'Settings' })).not.toHaveAttribute('aria-current');
   });
 
   it('a user without sites:read does not see it', async () => {

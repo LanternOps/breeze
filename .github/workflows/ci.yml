@@ -4405,10 +4405,11 @@ jobs:
           echo "RACE_PACKAGES=${packages//$'\n'/ }" >> "${GITHUB_ENV}"
 
       # Go runs each package once per attempt, even when it is named twice.
+      # -timeout is per package: internal/backup takes 17-19 min here (2026-12-31).
       - name: go test -race
         env:
           CGO_LDFLAGS_ALLOW: '-weak_framework|ScreenCaptureKit'
-        run: CGO_ENABLED=1 node .github/scripts/retry-shard.mjs --runner go --go-dir agent --label agent-race-${{ matrix.shard }} --budget-minutes 60 -- go test -race -count=1 -timeout 20m ${{ matrix.first }} ${RACE_PACKAGES}
+        run: CGO_ENABLED=1 node .github/scripts/retry-shard.mjs --runner go --go-dir agent --label agent-race-${{ matrix.shard }} --budget-minutes 60 -- go test -race -count=1 -timeout 30m ${{ matrix.first }} ${RACE_PACKAGES}
 
       # Retry wrapper report (W1, #10744): written only when attempt 1 failed.
       - name: Upload flake report

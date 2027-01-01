@@ -548,12 +548,13 @@ describe('TicketPartsCard failed reads', () => {
   });
 
   it('a failed refresh after a change keeps the list and says it is not current', async () => {
-    partsRoute(() => jsonRes(parts));
+    partsRoute(() => jsonRes([...parts, { ...parts[0], id: 'p-2', description: 'Cable' }]));
     render(<TicketPartsCard ticketId="tk-1" />);
     fireEvent.click(await screen.findByTestId('ticket-part-delete-p-1'));
     partsRoute(() => failed(500));
     fireEvent.click(screen.getByTestId('ticket-part-delete-confirm'));
     expect(await screen.findByTestId('ticket-parts-error')).toHaveTextContent('could not be refreshed');
-    expect(screen.getByTestId('ticket-part-p-1')).toBeInTheDocument();
+    expect(screen.getByTestId('ticket-part-p-2')).toBeInTheDocument();
+    expect(screen.queryByTestId('ticket-part-p-1')).toBeNull();
   });
 });
