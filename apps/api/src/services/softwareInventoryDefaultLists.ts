@@ -433,7 +433,12 @@ function denySkipRefusal(results: DefaultListTitleResult[]): DefaultListRefusal 
       + 'so nothing was saved. Change the security agents setting of that policy first.';
   return {
     status: 409,
-    body: { error, code: first.code, titles: results.filter((result) => result.code === first.code).map((result) => result.title) },
+    body: {
+      error,
+      code: first.code,
+      titles: results.filter((result) => result.code === first.code).map((result) => result.title),
+      ...(first.requiredBy ? { rule: { name: first.requiredBy } } : {}),
+    },
   };
 }
 
