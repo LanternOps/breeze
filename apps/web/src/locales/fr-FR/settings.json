@@ -3950,6 +3950,38 @@
         "empty": "Aucun brouillon d’IA ni approbation de ticket sur cette période.",
         "truncated": "Affichage des 100 lignes les plus actives.",
         "unknownOrganization": "Organisation inconnue"
+      },
+      "spend": {
+        "title": "À quoi ont servi les dépenses",
+        "scope": "Exécutions d’agents uniquement. Le chat IA et les outils de script ne sont pas compris dans ce montant.",
+        "usageLink": "Voir toute l’utilisation de l’IA",
+        "error": "Impossible de charger la répartition des dépenses",
+        "empty": "Aucun agent ne s’est exécuté pendant cette période.",
+        "columns": {
+          "work": "Type de travail",
+          "runs": "Exécutions",
+          "cost": "Coût",
+          "share": "Part des dépenses"
+        },
+        "work": {
+          "assessment": "Évaluations de Wisp",
+          "alertInvestigation": "Analyses d’alertes",
+          "full": "Autres analyses",
+          "verdict": "Verdicts d’alertes",
+          "patch": "Planification des correctifs",
+          "analysis": "Analyse de données",
+          "fixResearch": "Recherche de solutions",
+          "deviceTroubleshooting": "Dépannage d’appareils"
+        },
+        "wispHeading": "Ce que les évaluations de Wisp ont donné",
+        "concernsRaised": "Points de vigilance signalés",
+        "nudgesSent": "Rappels envoyés",
+        "noResult": "Évaluations n’ayant rien enregistré",
+        "noResultValue": "{{none}} sur {{runs}} ({{share}}), {{cost}}",
+        "unchangedSkips": "Ignorées sans frais, car rien n’avait changé",
+        "wispControl": "Vous pouvez mettre Wisp en pause ou réduire son budget quotidien sur sa page.",
+        "wispLink": "Ouvrir Wisp",
+        "pdfRow": "Dépenses LLM : {{work}} (exécutions : {{runs}})"
       }
     },
     "wispTrust": {
