@@ -185,7 +185,7 @@ function edrCondition(tab: EdrTab, condition: FilterCondition): FilterCondition[
 function translatedEdr(tab: EdrTab, filter: FilterConditionGroup | null): FilterConditionGroup {
   const entries = filter === null ? [] : isAnyOf(filter) ? [filter] : filter.conditions;
   const on = (field: string) => entries.filter((entry) => !isGroup(entry) && entry.field === field).length;
-  const own = entries.flatMap((entry) => {
+  const own = entries.flatMap((entry): FilterConditionGroup['conditions'] => {
     if (isGroup(entry)) return [entry];
     // Two on one field were refused. Turned into a state and a stored word they would be taken.
     const meant = on(entry.field) === 1 ? edrCondition(tab, entry) : undefined;
