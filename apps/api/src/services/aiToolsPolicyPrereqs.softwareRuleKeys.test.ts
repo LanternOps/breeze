@@ -19,7 +19,7 @@ const { insertMock, updateMock, selectMock, recordPolicyAuditMock, writeAuditEve
 
 // The Breeze-managed org refusal is classified elsewhere (protectedOrg.test.ts); an ordinary org here.
 vi.mock('./unassignedPool/protectedOrg', () => ({ managedOrgRefusal: vi.fn(async () => null) }));
-vi.mock('../db', () => ({ db: { insert: insertMock, update: updateMock, select: selectMock }, hasDbAccessContext: () => false }));
+vi.mock('../db', () => ({ db: { insert: insertMock, update: updateMock, select: selectMock, transaction: (run: (tx: unknown) => unknown) => run({}) }, hasDbAccessContext: () => false }));
 // Cut middleware/auth's transitive pull on the full schema barrel (via the
 // MFA gate). The gate itself is covered by aiToolMfaGate.routeParity.contract.test.ts.
 vi.mock('../middleware/auth', () => ({ hasSatisfiedMfa: () => true }));
@@ -35,7 +35,7 @@ vi.mock('../jobs/peripheralJobs', () => ({
 
 // Spy the two audit stores at their real module boundaries so the shared
 // aiToolsSoftwarePolicyAudit helper is exercised for real.
-vi.mock('./softwarePolicyService', () => ({ recordSoftwarePolicyAudit: recordPolicyAuditMock }));
+vi.mock('./softwarePolicyService', () => ({ recordSoftwarePolicyAudit: recordPolicyAuditMock, markPolicyOutOfForce: vi.fn(async () => undefined) }));
 vi.mock('./auditEvents', () => ({
   writeAuditEvent: writeAuditEventMock,
   requestLikeFromSnapshot: vi.fn(() => ({ req: { header: () => undefined } })),
@@ -271,6 +271,9 @@ describe('the denied titles of an allowlist, through manage_software_policies', 
     ['stops allowing unknown software, although it removed something before', {}, { allowUnknown: false }],
     ['takes an allow rule away on a strict one', { rules: rules([DENIAL], { allowUnknown: false, software: [{ name: 'Example Notes' }, { name: 'Example Reader' }] }) }, { software: [{ name: 'Example Notes' }] }],
     ['shortens the grace period', {}, { remediationOptions: { ...AUTO, gracePeriod: 1 } }],
+    ['takes a newer denial away beside an older one that removes the title sooner',
+      { rules: rules([{ name: 'Example*', since: '2026-01-01T00:00:00.000Z' }, { name: 'Example Toolbar', since: new Date().toISOString() }]) },
+      { denied: [{ name: 'Example*' }] }],
   ];
   const FREE: Array<[string, Record<string, unknown>]> = [
     ['renames it', { name: 'Renamed' }],

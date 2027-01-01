@@ -1,3 +1,4 @@
+import { readAs } from '@/__tests__/readerSettings';
 import '@/lib/i18n';
 import { fireEvent, render, screen } from '@testing-library/react';
 import { describe, expect, it, vi } from 'vitest';
@@ -193,5 +194,20 @@ describe('AutomationList — the state of the last run', () => {
     expect(headers).toEqual(['Name', 'Trigger', 'Last Run', 'Enabled', 'Actions']);
     expect(screen.queryByText('Idle')).toBeNull();
     expect(screen.getAllByRole('cell')).toHaveLength(headers.length);
+  });
+});
+
+describe('AutomationList — the day of the last run', () => {
+  readAs();
+
+  it('is written in the language of the console, in the zone of the list', () => {
+    render(<AutomationList timezone="America/Los_Angeles" automations={[{ ...baseAutomation, lastRunAt: '2026-08-24T02:00:00.000Z' }]} />);
+    expect(screen.getByText('23.8.2026')).toBeInTheDocument();
+  });
+
+  it('says Unknown when it cannot be read', () => {
+    render(<AutomationList automations={[{ ...baseAutomation, lastRunAt: 'soon' }]} />);
+    expect(screen.getByText('Unknown')).toBeInTheDocument();
+    expect(screen.queryByText('soon')).toBeNull();
   });
 });

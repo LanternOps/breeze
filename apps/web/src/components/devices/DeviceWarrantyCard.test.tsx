@@ -419,6 +419,20 @@ describe('DeviceWarrantyCard — date-only warranty dates', () => {
     expect((await screen.findAllByText(new RegExp(fmt(2027, 12, 8)))).length).toBeGreaterThan(0);
     expect(screen.getAllByText(fmt(2024, 12, 8)).length).toBeGreaterThan(0);
   });
+
+  it('writes the same calendar dates the German way when the console is German', async () => {
+    localStorage.setItem('breeze.locale', 'de-DE');
+    try {
+      fetchWithAuthMock.mockImplementation(async () =>
+        jsonResponse(warrantyPayload({ status: 'active', warrantyStartDate: '2024-12-08', warrantyEndDate: '2027-12-08' })),
+      );
+      render(<DeviceWarrantyCard deviceId={deviceId} />);
+      expect((await screen.findAllByText(/8\. Dez\. 2027/)).length).toBeGreaterThan(0);
+      expect(screen.getByText('8. Dez. 2024')).toBeInTheDocument();
+    } finally {
+      localStorage.clear();
+    }
+  });
 });
 
 // Warranty is administrative, so it lives on the Details tab as one

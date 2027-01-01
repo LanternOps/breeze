@@ -157,7 +157,7 @@ describe('the reads', () => {
     fireEvent.click(screen.getByRole('tab', { name: 'Profiles' }));
     expect((await screen.findAllByText('HQ sweep')).length).toBeGreaterThan(0);
     // The keys of the list stay with its own tab.
-    expect(window.location.hash).toBe('#profiles');
+    expect(window.location.hash).toMatch(/^#profiles(&profiles\.size=50)?$/);
     fireEvent.click(screen.getByRole('tab', { name: 'Assets' }));
     await screen.findByTestId('network-assets-state-error');
     list = (url) => assetPage(url, ROWS);

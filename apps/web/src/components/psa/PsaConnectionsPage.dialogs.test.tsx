@@ -2,18 +2,18 @@ import { act, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import PsaConnectionsPage from './PsaConnectionsPage';
-import { fetchWithAuth } from '../../stores/auth';
+import { fetchWithAuth, useAuthStore } from '../../stores/auth';
+import { psaEdit, psaRow, psaRowAction } from './psaListTestKit';
 import { showToast } from '../shared/Toast';
 
 vi.mock('@/lib/permissions', () => ({ usePermissions: () => ({ permissions: [], can: () => true }) }));
-vi.mock('../../stores/auth', () => ({
+vi.mock('../../stores/auth', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('../../stores/auth')>()),
   fetchWithAuth: vi.fn(),
-  registerOrgIdProvider: vi.fn(),
-  resolveApiOrigin: vi.fn(() => 'https://example.test'),
-  useAuthStore: (selector: (s: unknown) => unknown) => selector({ user: {} }),
 }));
 vi.mock('@/lib/authScope', () => ({
   getJwtClaims: () => ({ scope: 'organization', partnerId: null }),
+  useJwtClaims: () => ({ status: 'resolved', claims: { scope: 'organization', orgId: null, partnerId: null } }),
 }));
 vi.mock('@/hooks/useDefaultOwnerScope', () => ({
   useDefaultOwnerScope: () => ({ isPartnerScope: false, defaultOwnerScope: 'organization' }),
@@ -41,6 +41,7 @@ let requests: Array<{ url: string; method: string }> = [];
 
 beforeEach(() => {
   vi.clearAllMocks();
+  useAuthStore.setState({ user: { id: 'u1' } as never, preferencesUnread: false });
   requests = [];
   fetchMock.mockImplementation(async (input: string | URL | Request, init?: RequestInit) => {
     const url = String(input);
@@ -91,14 +92,14 @@ describe('PsaConnectionsPage modals are real dialogs (Escape closes)', () => {
   it('edit', async () => {
     const user = userEvent.setup();
     render(<PsaConnectionsPage />);
-    await user.click(await screen.findByRole('button', { name: /^edit$/i }));
+    await user.click(await psaEdit());
     await expectDialogClosesOnEscape('Edit PSA Connection');
   });
 
   it('delete', async () => {
     const user = userEvent.setup();
     render(<PsaConnectionsPage />);
-    await user.click(await screen.findByTestId('psa-connection-delete'));
+    await user.click(psaRowAction(await psaRow('Primary'), 'Delete')!);
     const dialog = await screen.findByRole('dialog', { name: 'Delete PSA Connection' });
     // Active connections keep their active warning in the confirm.
     expect(dialog).toHaveTextContent('Deleting it removes the connection immediately.');
@@ -109,7 +110,7 @@ describe('PsaConnectionsPage modals are real dialogs (Escape closes)', () => {
   it('delete confirm still DELETEs and closes', async () => {
     const user = userEvent.setup();
     render(<PsaConnectionsPage />);
-    await user.click(await screen.findByTestId('psa-connection-delete'));
+    await user.click(psaRowAction(await psaRow('Primary'), 'Delete')!);
     await screen.findByRole('dialog', { name: 'Delete PSA Connection' });
     await user.click(screen.getByRole('button', { name: 'Delete connection' }));
     await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
@@ -122,7 +123,7 @@ describe('PsaConnectionsPage test from the edit window', () => {
   it('shows the result in the window and keeps unsaved changes', async () => {
     const user = userEvent.setup();
     render(<PsaConnectionsPage />);
-    await user.click(await screen.findByRole('button', { name: /^edit$/i }));
+    await user.click(await psaEdit());
     fireEvent.change(await screen.findByLabelText(/connection name/i), { target: { value: 'Renamed' } });
     fireEvent.change(screen.getByLabelText(/default project or queue/i), { target: { value: 'OPS' } });
     await user.click(screen.getByTestId('psa-test-connection'));
@@ -135,7 +136,7 @@ describe('PsaConnectionsPage test from the edit window', () => {
   it('takes the result away once the credentials are edited: it was about the stored ones', async () => {
     const user = userEvent.setup();
     render(<PsaConnectionsPage />);
-    await user.click(await screen.findByRole('button', { name: /^edit$/i }));
+    await user.click(await psaEdit());
     await user.click(await screen.findByTestId('psa-test-connection'));
     await screen.findByTestId('psa-test-result');
     fireEvent.change(screen.getByTestId('psa-credential-username'), { target: { value: 'other@acme.com' } });
@@ -153,11 +154,11 @@ describe('PsaConnectionsPage test that is still running when the form is closed'
     });
     const user = userEvent.setup();
     render(<PsaConnectionsPage />);
-    await user.click(await screen.findByRole('button', { name: /^edit$/i }));
+    await user.click(await psaEdit());
     await user.click(await screen.findByTestId('psa-test-connection'));
     expect(screen.getByTestId('psa-test-connection')).toBeDisabled();
     await user.keyboard('{Escape}');
-    await user.click(await screen.findByRole('button', { name: /^edit$/i }));
+    await user.click(await psaEdit());
     expect(await screen.findByTestId('psa-test-connection')).toBeEnabled();
     await act(async () => { answer(); });
     expect(screen.queryByTestId('psa-test-result')).toBeNull();
@@ -173,7 +174,7 @@ describe('PsaConnectionsPage default queue', () => {
         : base(input, init));
     const user = userEvent.setup();
     render(<PsaConnectionsPage />);
-    await user.click(await screen.findByRole('button', { name: /^edit$/i }));
+    await user.click(await psaEdit());
     fireEvent.change(await screen.findByLabelText(/default project or queue/i), { target: { value: typed } });
     await user.click(screen.getByRole('button', { name: /save|update/i }));
     await waitFor(() => expect(fetchMock.mock.calls.some(([, init]) => init?.method === 'PATCH')).toBe(true));
@@ -207,7 +208,7 @@ describe('PsaConnectionsPage clears a stored value', () => {
         : base(input, init));
     const user = userEvent.setup();
     render(<PsaConnectionsPage />);
-    await user.click(await screen.findByRole('button', { name: /^edit$/i }));
+    await user.click(await psaEdit());
     await screen.findByDisplayValue('old@acme.com');
     change();
     await user.click(screen.getByRole('button', { name: /save changes/i }));
@@ -264,7 +265,7 @@ describe('PsaConnectionsPage clears an optional value', () => {
         : base(input, init));
     const user = userEvent.setup();
     render(<PsaConnectionsPage />);
-    await user.click(await screen.findByRole('button', { name: /^edit$/i }));
+    await user.click(await psaEdit());
     await screen.findByDisplayValue('client-1');
     fireEvent.change(screen.getByTestId('psa-credential-clientId'), { target: { value: '' } });
     await user.click(screen.getByRole('button', { name: /save changes/i }));
@@ -295,8 +296,8 @@ describe('PsaConnectionsPage form opened while the former action still runs', ()
     });
     const user = userEvent.setup();
     render(<PsaConnectionsPage />);
-    const edit = async (n: number) => user.click((await screen.findAllByRole('button', { name: /^edit$/i }))[n]!);
-    await screen.findAllByRole('button', { name: /^edit$/i });
+    const edit = async (n: number) => user.click(await psaEdit(n));
+    await psaEdit();
     return { user, waiting, details, state, edit };
   };
   const saveFirstAndCancel = async ({ user, waiting, state, edit }: Awaited<ReturnType<typeof start>>) => {
@@ -329,18 +330,18 @@ describe('PsaConnectionsPage form opened while the former action still runs', ()
     expect(await screen.findByDisplayValue('Second')).toBeInTheDocument();
   });
 
-  it('stays open when the deletion of the former one finishes', async () => {
+  it('opens after the deletion of the former one, whose question does not wait for the list', async () => {
     const page = await start();
-    await page.user.click((await screen.findAllByTestId('psa-connection-delete'))[0]!);
+    await page.user.click(psaRowAction(await psaRow('Primary'), 'Delete')!);
     page.state.holdList = true;
     await page.user.click(await screen.findByRole('button', { name: 'Delete connection' }));
     await waitFor(() => expect(page.waiting).toHaveLength(1));
-    await page.user.keyboard('{Escape}');
-    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
-    await page.edit(1);
-    await screen.findByDisplayValue('Second');
+    expect(screen.queryByRole('dialog')).toBeNull();
+    expect(screen.queryByText('Primary')).toBeNull();
+    await page.edit(0);
+    page.state.holdList = false;
     await act(async () => { page.waiting.forEach((answer) => answer()); });
-    expect(screen.getByDisplayValue('Second')).toBeInTheDocument();
+    expect(await screen.findByDisplayValue('Second')).toBeInTheDocument();
   });
 
   it('reads the values of the same connection only after its save', async () => {
@@ -387,7 +388,7 @@ describe('PsaConnectionsPage form says what it can do', () => {
   it('shows the provider as fixed while editing', async () => {
     const user = userEvent.setup();
     render(<PsaConnectionsPage />);
-    await user.click(await screen.findByRole('button', { name: /^edit$/i }));
+    await user.click(await psaEdit());
     const provider = await screen.findByRole('textbox', { name: 'Provider' });
     expect(provider).toHaveValue('Jira');
     expect(provider).toHaveAttribute('readonly');
@@ -412,7 +413,7 @@ describe('PsaConnectionsPage says what worked', () => {
   it('edit', async () => {
     const user = userEvent.setup();
     render(<PsaConnectionsPage />);
-    await user.click(await screen.findByRole('button', { name: /^edit$/i }));
+    await user.click(await psaEdit());
     await user.click(await screen.findByRole('button', { name: /save changes/i }));
     await toasted('Connection "Primary" saved');
   });
@@ -420,14 +421,14 @@ describe('PsaConnectionsPage says what worked', () => {
   it('pause', async () => {
     const user = userEvent.setup();
     render(<PsaConnectionsPage />);
-    await user.click(await screen.findByRole('button', { name: /^pause$/i }));
+    await user.click(psaRowAction(await psaRow('Primary'), 'Pause')!);
     await toasted('Connection "Primary" paused');
   });
 
   it('delete', async () => {
     const user = userEvent.setup();
     render(<PsaConnectionsPage />);
-    await user.click(await screen.findByTestId('psa-connection-delete'));
+    await user.click(psaRowAction(await psaRow('Primary'), 'Delete')!);
     await user.click(await screen.findByRole('button', { name: 'Delete connection' }));
     await toasted('Connection "Primary" deleted');
   });
@@ -451,7 +452,7 @@ describe('PsaConnectionsPage failed test hint', () => {
     });
     const user = userEvent.setup();
     render(<PsaConnectionsPage />);
-    await user.click(await screen.findByRole('button', { name: /^edit$/i }));
+    await user.click(await psaEdit());
     await user.click(await screen.findByTestId('psa-test-connection'));
     const dialog = await screen.findByTestId('psa-test-result');
     expect(dialog).toHaveTextContent('the connection was refused');
@@ -472,10 +473,10 @@ describe('Edit when the details cannot be read', () => {
       return base(input, init);
     });
     render(<PsaConnectionsPage />);
-    await user.click(await screen.findByRole('button', { name: /^edit$/i }));
+    await user.click(await psaEdit());
     expect(await screen.findByTestId('psa-edit-load-error')).toHaveTextContent('Boom');
     expect(screen.queryByRole('button', { name: /save changes/i })).toBeNull();
-    expect(screen.queryAllByRole('textbox')).toHaveLength(0);
+    expect(screen.queryByLabelText(/connection name/i)).toBeNull();
 
     failing = false;
     await user.click(screen.getByTestId('psa-edit-load-error-retry'));
@@ -498,9 +499,8 @@ describe('Edit when the details cannot be read', () => {
       return base(input, init);
     });
     render(<PsaConnectionsPage />);
-    const edit = await screen.findAllByRole('button', { name: /^edit$/i });
-    await user.click(edit[0]!);
-    await user.click(edit[1]!);
+    await user.click(await psaEdit(0));
+    await user.click(await psaEdit(1));
     await screen.findByDisplayValue('https://second.example.test');
     await act(async () => { answerFirst(jsonResponse({ data: DETAILS })); });
     expect(screen.getByDisplayValue('https://second.example.test')).toBeInTheDocument();

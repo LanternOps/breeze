@@ -11,16 +11,20 @@ import {
 import '../../lib/i18n';
 import { fetchWithAuth } from '../../stores/auth';
 import { getJwtClaims } from '../../lib/authScope';
+import { formatDate } from '../../lib/dateTimeFormat';
 import { Dialog } from '../shared/Dialog';
 import ReadFailed from '../shared/ReadFailed';
 import { parseAddressList, MAX_RECIPIENTS } from './shared/addressList';
 
-/** Same date glyphs the invoice email uses (`invoicePdf.formatDate`). */
+/**
+ * The due date as the invoice email writes it (`invoicePdf.formatDate` in the
+ * API): in English for every language, so this is not the reader's own format.
+ */
 function emailDueDate(value: string | null | undefined): string {
   if (!value) return '';
-  const d = new Date(value.length === 10 ? `${value}T00:00:00Z` : value);
-  if (Number.isNaN(d.getTime())) return '';
-  return d.toLocaleDateString('en-US', { year: 'numeric', month: 'short', day: '2-digit', timeZone: 'UTC' });
+  return formatDate(value.length === 10 ? `${value}T00:00:00Z` : value, {
+    locale: 'en-US', year: 'numeric', month: 'short', day: '2-digit', timeZone: 'UTC', fallback: '',
+  });
 }
 
 function tidySubject(value: string): string {

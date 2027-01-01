@@ -596,6 +596,89 @@ describe('AiUsagePage says what it shows', () => {
     expect(await findByTestId('ai-usage-session-title-s69')).toBeInTheDocument();
   });
 
+  describe('sorted on the server', () => {
+    const asked = () => fetchWithAuth.mock.calls.map(([url]) => String(url)).filter((url) => url.startsWith('/ai/admin/sessions'))
+      .map((url) => new URL(url, 'http://x').searchParams).map((q) => `${q.get('sort') ?? ''}:${q.get('order') ?? ''}:${q.get('offset') ?? 0}${q.get('flagged') ? ':flagged' : ''}`);
+
+    it('a press on a header reads the first part in that order; the next part and the flagged ones keep it', async () => {
+      orgState.currentOrgId = 'org-9';
+      servePages(70);
+      const { findByTestId, getByTestId, getByRole, queryByText, container } = renderPage();
+      const header = await findByTestId('ai-usage-sessions-sort-cost');
+      expect(asked()).toEqual(['::0']);
+      fireEvent.click(getByTestId('ai-usage-sessions-more'));
+      await findByTestId('ai-usage-session-title-s69');
+      header.focus();
+      fireEvent.click(header);
+      await waitFor(() => expect(header.closest('th')).toHaveAttribute('aria-sort', 'ascending'));
+      // The table stayed, and with it the place of the keyboard.
+      expect(header).toHaveFocus();
+      expect(container.querySelectorAll('[data-testid^="ai-usage-session-title-"]')).toHaveLength(50);
+      expect(getByTestId('ai-usage-sessions-truncated')).toHaveTextContent('The first 50 conversations in this order are listed.');
+      expect(queryByText('Load older')).toBeNull();
+      fireEvent.click(getByTestId('ai-usage-sessions-more'));
+      await findByTestId('ai-usage-session-title-s69');
+      fireEvent.click(getByRole('checkbox'));
+      await waitFor(() => expect(asked().at(-1)).toBe('cost:asc:0:flagged'));
+      expect((await findByTestId('ai-usage-sessions-sort-cost')).closest('th')).toHaveAttribute('aria-sort', 'ascending');
+      expect(asked()).toEqual(['::0', '::50', 'cost:asc:0', 'cost:asc:50', 'cost:asc:0:flagged']);
+    });
+
+    it('offers every column that the server sorts; the person, whose name the list does not hold, is none', async () => {
+      orgState.currentOrgId = 'org-9';
+      servePages(1);
+      const { findByTestId, getByTestId, queryByRole } = renderPage();
+      await findByTestId('ai-usage-sessions-sort-title');
+      for (const key of ['title', 'model', 'turns', 'cost', 'status', 'flaggedAt', 'createdAt']) {
+        fireEvent.click(getByTestId(`ai-usage-sessions-sort-${key}`));
+        await waitFor(() => expect(asked().at(-1)).toBe(`${key}:asc:0`));
+      }
+      expect(queryByRole('button', { name: 'Sort by User' })).toBeNull();
+    });
+
+    it('only the newest order counts, also over older conversations that are on their way', async () => {
+      orgState.currentOrgId = 'org-9';
+      const waiting: Record<string, (r: Response) => void> = {};
+      servePages(70);
+      const serve = fetchWithAuth.getMockImplementation()!;
+      fetchWithAuth.mockImplementation((url: string, init?: RequestInit) => {
+        const q = new URL(url, 'http://x').searchParams;
+        const name = q.get('offset') ? 'older' : q.get('sort');
+        return name ? new Promise((resolve) => { waiting[name] = resolve; }) : serve(url, init);
+      });
+      const { findByTestId, getByTestId, queryByTestId } = renderPage();
+      const row = (id: string) => ({ ...rows(1)[0]!, id });
+      fireEvent.click(await findByTestId('ai-usage-sessions-more'));
+      fireEvent.click(getByTestId('ai-usage-sessions-sort-cost'));
+      fireEvent.click(getByTestId('ai-usage-sessions-sort-turns'));
+      await act(async () => { waiting.turns!(jsonRes({ data: [row('by-turns')] })); });
+      expect(await findByTestId('ai-usage-session-title-by-turns')).toBeInTheDocument();
+      await act(async () => { waiting.cost!(jsonRes({ data: [row('by-cost')] })); waiting.older!(jsonRes({ data: [row('old')] })); });
+      expect(queryByTestId('ai-usage-session-title-by-cost')).toBeNull();
+      expect(queryByTestId('ai-usage-session-title-old')).toBeNull();
+      expect(getByTestId('ai-usage-sessions-sort-turns').closest('th')).toHaveAttribute('aria-sort', 'ascending');
+    });
+
+    it('an order that cannot be read leaves the list and its order, says so, and tries again', async () => {
+      orgState.currentOrgId = 'org-9';
+      let broken = true;
+      servePages(3);
+      const serve = fetchWithAuth.getMockImplementation()!;
+      fetchWithAuth.mockImplementation((url: string, init?: RequestInit) =>
+        (broken && url.includes('sort=') ? Promise.resolve(jsonRes({}, 500)) : serve(url, init)));
+      const { findByTestId, getByTestId, queryByTestId } = renderPage();
+      fireEvent.click(await findByTestId('ai-usage-sessions-sort-title'));
+      const notice = await findByTestId('ai-usage-sessions-more-failed');
+      expect(notice).toHaveTextContent('The AI sessions could not be loaded');
+      expect(getByTestId('ai-usage-session-title-s0')).toBeInTheDocument();
+      expect(getByTestId('ai-usage-sessions-sort-title').closest('th')).toHaveAttribute('aria-sort', 'none');
+      broken = false;
+      fireEvent.click(within(notice).getByRole('button'));
+      await waitFor(() => expect(getByTestId('ai-usage-sessions-sort-title').closest('th')).toHaveAttribute('aria-sort', 'ascending'));
+      expect(queryByTestId('ai-usage-sessions-more-failed')).toBeNull();
+    });
+  });
+
   it('never adds older conversations of the list shown before', async () => {
     orgState.currentOrgId = 'org-9';
     let release: (r: Response) => void = () => {};

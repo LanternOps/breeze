@@ -46,8 +46,7 @@
       "agentsFailed": "Die Agenten konnten nicht gelesen werden, daher ist dieser Filter unvollständig."
     },
     "detail": {
-      "notFoundDescription": "Dieser Lauf wurde möglicherweise gelöscht, oder der Link ist veraltet.",
-      "pageTitle": "{{agent}} · {{started}} · Lauf | Breeze RMM",
+      "object": "Agent-Lauf",
       "header": {
         "title": "Lauf von {{agent}}",
         "startedLabel": "Gestartet",
@@ -2630,12 +2629,14 @@
     }
   },
   "orgPortalUsersEditor": {
-    "loading": "Portalbenutzer werden geladen…",
     "title": "Portalbenutzer",
     "description": "Kundenkontakte mit Zugriff auf das Portal dieser Organisation.",
+    "object": "Portalbenutzer",
+    "searchPlaceholder": "Nach E-Mail oder Name suchen",
     "invitePending": "Einladung ausstehend ({{count}})",
     "inviteUser": "Benutzer einladen",
     "empty": "Noch keine Portalbenutzer.",
+    "refreshFailed": "Die Portalbenutzer konnten nicht aktualisiert werden. Diese Liste ist möglicherweise veraltet, und bis zur Aktualisierung lässt sich darin nichts ändern.",
     "columns": {
       "email": "E-Mail",
       "lastLogin": "Letzter Login"
@@ -3001,7 +3002,9 @@
     "selectOrgForSessions": "Sitzungen werden jeweils für eine Organisation aufgelistet. Die Zahlen oben umfassen alle.",
     "noFlaggedSessions": "Keine markierten KI-Sitzungen",
     "sessionsTruncated": "Nur die {{count}} neuesten Unterhaltungen werden aufgeführt.",
+    "sessionsTruncatedSorted": "Aufgeführt sind die ersten {{count}} Unterhaltungen in dieser Reihenfolge.",
     "loadOlder": "Ältere laden",
+    "loadMore": "Weitere laden",
     "olderLoadFailed": "Die älteren Unterhaltungen konnten nicht geladen werden.",
     "sessionStatus": {
       "active": "Aktiv",
@@ -3595,11 +3598,8 @@
       "detail": {
         "title": "Laufdetails",
         "back": "Zurück zu den Läufen",
-        "notFound": "Lauf nicht gefunden.",
-        "loading": "Lauf wird geladen…",
         "errors": {
-          "load": "Dieser Lauf konnte nicht geladen werden.",
-          "notFound": "Lauf nicht gefunden."
+          "load": "Dieser Lauf konnte nicht geladen werden."
         },
         "labels": {
           "agent": "Agent",
@@ -5719,8 +5719,7 @@
   },
   "apiKeyList": {
     "aPIKeys": "API-Schlüssel",
-    "countSummary": "{{shown}} von {{total}} Schlüsseln",
-    "pageSummary": "Seite {{current}} von {{total}}",
+    "object": "API-Schlüssel",
     "searchByName": "Nach Namen suchen",
     "name": "Name",
     "keyPrefix": "Schlüsselpräfix",
@@ -5728,16 +5727,12 @@
     "created": "Erstellt",
     "lastUsed": "Zuletzt verwendet",
     "status": "Status",
-    "actions": "Aktionen",
     "noAPIKeysFound": "Keine API-Schlüssel gefunden",
     "mintedByTheMCPAgentBootstrapFlow": "Durch den MCP-Agent-Bootstrap-Flow erstellt",
     "mCPProvisioning": "MCP-Bereitstellung",
     "view": "Anzeigen",
     "rotate": "Rotieren",
     "revoke": "Widerrufen",
-    "previous": "Zurück",
-    "next": "Weiter",
-    "allStatuses": "Alle Statuswerte",
     "createYourFirstAPIKeyToGetStarted": "Ersten API-Schlüssel erstellen.",
     "active": "Aktiv",
     "revoked": "Widerrufen",
@@ -5748,8 +5743,6 @@
     "organizationUnknown": "Name der Organisation nicht verfügbar"
   },
   "apiKeysPage": {
-    "loadingAPIKeys": "API-Schlüssel werden geladen...",
-    "tryAgain": "Versuchen Sie es erneut",
     "aPIKeys": "API-Schlüssel",
     "manageAPIKeysForProgrammaticAccessToYourAccount": "API-Schlüssel für den programmatischen Kontozugriff verwalten.",
     "createKey": "Schlüssel erstellen",
@@ -5779,7 +5772,6 @@
     "noOrganizationSelected": "Keine Organisation ausgewählt",
     "failedToRotateAPIKey": "API-Schlüssel konnte nicht rotiert werden",
     "failedToRevokeAPIKey": "API-Schlüssel konnte nicht widerrufen werden",
-    "anErrorOccurred": "Es ist ein Fehler aufgetreten",
     "failedToCreateAPIKey": "API-Schlüssel konnte nicht erstellt werden",
     "createANewAPIKeyWithSpecificPermissions": "Erstellen Sie einen neuen API-Schlüssel mit bestimmten Berechtigungen.",
     "never": "Niemals",
@@ -5994,7 +5986,6 @@
     "choicesNotRead": "Die Artikel, die Sie hinzufügen können, konnten nicht gelesen werden"
   },
   "catalogItemsTab": {
-    "viewActive": "Aktiv",
     "viewArchived": "Archiviert",
     "typeLabel": {
       "hardware": "Hardware",
@@ -6005,14 +5996,9 @@
     "itemRestored": "Artikel wiederhergestellt",
     "theProductCatalogIsAvailableToPartnerAccountsOnly": "Der Produktkatalog ist nur für Partnerkonten verfügbar.",
     "searchNameOrSKU": "Nach Name oder SKU suchen",
-    "searchCatalog": "Katalog durchsuchen",
-    "filterByType": "Nach Typ filtern",
-    "activeOrArchived": "Aktiv oder archiviert",
     "importFromTDSYNNEX": "Import aus TD SYNNEX",
     "importFromPax8": "Import aus Pax8",
     "addItem": "Artikel hinzufügen",
-    "catalogFailedToLoad": "Der Katalog konnte nicht geladen werden.",
-    "noArchivedItems": "Keine archivierten Elemente.",
     "buildYourCatalog": "Erstellen Sie Ihren Katalog",
     "addTheHardwareSoftwareAndServiceItemsYouSellCatalogItems": "Fügen Sie die von Ihnen verkauften Hardware-, Software- und Serviceartikel hinzu. Katalogartikel, Stromangebote, Verträge und Rechnungen.",
     "addYourFirstItem": "Fügen Sie Ihren ersten Artikel hinzu",
@@ -6029,14 +6015,12 @@
     "componentCost": "Komponentenkosten",
     "bundleMargin": "Bündelmarge",
     "archiveItem": "Element archivieren",
-    "rowActions": "Zeilenaktionen",
     "edit": "Bearbeiten",
     "archive": "Archivieren",
     "restore": "Wiederherstellen",
     "archiveConfirm": "„{{name}}“ archivieren? Das Element wird in aktiven Auswahllisten (Angebote, Rechnungen, Pakete) ausgeblendet. Sie können es in der Ansicht „Archiviert“ wiederherstellen.",
     "archiveFailedRetry": "Archivieren fehlgeschlagen. Erneut versuchen.",
     "restoreFailedRetry": "Wiederherstellung fehlgeschlagen. Wiederholen.",
-    "all": "Alle",
     "name": "Name",
     "unitPrice": "Stückpreis",
     "margin": "Marge",
@@ -6050,7 +6034,8 @@
     "marginUnavailableCostIn": "Kosten in {{currency}} — Marge nicht verfügbar",
     "marginUnknownMissingCost_one": "Marge unbekannt — {{count}} Komponente hat keine Kosten",
     "marginUnknownMissingCost_other": "Marge unbekannt — {{count}} Komponenten haben keine Kosten",
-    "listLabel": "Katalogartikel"
+    "listLabel": "Katalogartikel",
+    "oneValue": "Diese Liste nimmt jeweils nur einen Typ und entweder aktive oder archivierte Artikel."
   },
   "catalogSettingsPage": {
     "productCatalog": "Produktkatalog",
@@ -6104,9 +6089,11 @@
     "idpVerifyFailed": "Breeze konnte die von Ihrem Identitätsanbieter zurückgegebene Anmeldung nicht verifizieren. Bitte versuchen Sie es erneut."
   },
   "connectedAppsList": {
-    "loadingConnectedApps": "Verbundene Apps werden geladen…",
     "redirectingToSignIn": "Weiterleitung zur Anmeldung…",
     "noConnectedAppsYet": "Noch keine verbundenen Apps",
+    "listLabel": "Verbundene Apps",
+    "object": "verbundene Apps",
+    "searchPlaceholder": "Nach App oder Person suchen",
     "emptyHint": "Wenn jemand einen MCP-Client (Claude.ai, ChatGPT, Cursor, …) für den Zugriff auf die Daten Ihres Partners autorisiert, wird er hier angezeigt, sodass Sie den Zugriff jederzeit widerrufen können.",
     "app": "App",
     "registered": "Registriert",
@@ -6119,7 +6106,6 @@
     "peopleNotNamed_other": "und {{count}} weitere Personen",
     "lastUsed": "Zuletzt verwendet",
     "never": "Nie",
-    "actions": "Aktionen",
     "requestFailed": "Anfrage fehlgeschlagen ({{status}})",
     "notEnabledTitle": "Verbundene Apps sind auf diesem Server nicht aktiviert",
     "notEnabledBody": "MCP OAuth ist auf diesem Server deaktiviert. Setzen Sie MCP_OAUTH_ENABLED=true und starten Sie die API neu, um verbundene Apps zuzulassen.",
@@ -7362,7 +7348,6 @@
     "description": "Abrechenbare Mengen prüfen, Änderungen vormerken und Pax8-Bestellungen senden.",
     "actions": {
       "newOrder": "Neue Bestellung",
-      "showMore": "Mehr anzeigen",
       "retry": "Erneut versuchen"
     },
     "states": {
@@ -7420,13 +7405,13 @@
       "title": "Abonnement-Ledger",
       "description": "Breeze-Mengen sind für die Abrechnung maßgeblich. Pax8-Werte sind die zuletzt beobachteten Werte.",
       "empty": "Für diese Organisation wurden keine Pax8-Abonnements beobachtet.",
-      "shown": "{{shown}} von {{total}} Abonnements angezeigt",
+      "object": "Abonnements",
+      "search": "Nach Produkt, Hersteller oder Firma suchen",
       "product": "Produkt",
       "breeze": "Breeze-Menge",
       "pax8": "Pax8 gemeldet",
       "status": "Zustand",
       "observed": "Zuletzt beobachtet",
-      "actions": "Aktionen",
       "unknownProduct": "Unbekanntes Produkt",
       "unknownStatus": "Unbekannt",
       "neverObserved": "Nie",
@@ -7434,6 +7419,8 @@
       "notReported": "Nicht gemeldet",
       "drift": "Abweichung",
       "targetQuantity": "Zielmenge für {{product}}",
+      "target": "Zielmenge",
+      "typeQuantity": "Geben Sie zuerst eine andere Menge ein.",
       "stageChange": "Änderung vormerken",
       "cancel": "Kündigen",
       "actionUnavailable": "Dieses Abonnement vor einer Änderung mit einer manuellen Vertragszeile verknüpfen.",
@@ -8333,6 +8320,8 @@
       "label": "Etikett",
       "notes": "Notizen"
     },
+    "object": "bekannte Gäste",
+    "search": "MAC-Adresse, Etikett oder Notizen suchen",
     "empty": "Noch keine bekannten Gäste.",
     "removeConfirm": {
       "title": "Bekanntes Gastgerät entfernen?",
@@ -8395,6 +8384,7 @@
   },
   "userList": {
     "title": "Benutzer",
+    "object": "Benutzer",
     "description": "Zugriff und Rollen verwalten.",
     "actions": {
       "invite": "Benutzer einladen",
@@ -8403,9 +8393,7 @@
       "mobileDevices": "Mobilgeräte",
       "resetMfa": "MFA zurücksetzen"
     },
-    "searchLabel": "Benutzer suchen",
     "searchPlaceholder": "Nach Name, E-Mail oder Rolle suchen",
-    "count": "{{filtered}} von {{total}} Benutzern",
     "siteAccess": {
       "all": "Alle Standorte",
       "count_one": "{{count}} Standort",
@@ -8436,7 +8424,6 @@
       "invited": "Eingeladen",
       "disabled": "Deaktiviert"
     },
-    "empty": "Keine Benutzer entsprechen Ihrer Suche.",
     "partnerTitle": "Partner-Mitarbeiter",
     "partnerDescription": "Die Personen Ihres eigenen Teams, unabhängig vom ausgewählten Kunden. Benutzer eines Kunden sind hier nicht aufgeführt.",
     "organizationTitle": "Benutzer der Organisation",
@@ -8629,6 +8616,7 @@
   "tenantVariablesPage": {
     "orgOwnedNote": "Organisationsspezifische Variablen werden unter der jeweiligen Organisation aufgeführt.",
     "title": "Variablen",
+    "object": "Variablen",
     "description": "Definieren Sie einen Wert einmal – ein Anbieter-Site-Token, eine interne Repository-URL – und verweisen Sie in Skripten darauf, statt ihn pro Kunde fest einzutragen.",
     "loading": "Variablen werden geladen …",
     "valueUnreadable": "Der gespeicherte Wert kann nicht gelesen werden. Geben Sie ihn erneut ein.",
@@ -8636,9 +8624,7 @@
     "actions": {
       "add": "Neue Variable",
       "save": "Speichern",
-      "cancel": "Abbrechen",
-      "edit": "Variable bearbeiten",
-      "delete": "Variable löschen"
+      "cancel": "Abbrechen"
     },
     "fields": {
       "key": "Schlüssel",
@@ -8671,14 +8657,7 @@
       "description": "Legen Sie eine an, damit Sie dasselbe Token nicht mehr in die Skripte jedes Kunden kopieren müssen."
     },
     "filters": {
-      "searchLabel": "Variablen durchsuchen",
-      "searchPlaceholder": "Nach Schlüssel oder Beschreibung suchen",
-      "scopeGroupLabel": "Nach Geltungsbereich filtern",
-      "scopeAll": "Alle Geltungsbereiche"
-    },
-    "noMatches": {
-      "title": "Keine Variablen entsprechen Ihren Filtern",
-      "description": "Versuchen Sie einen anderen Suchbegriff oder entfernen Sie den Geltungsbereichsfilter."
+      "searchPlaceholder": "Nach Schlüssel oder Beschreibung suchen"
     },
     "errors": {
       "load": "Variablen konnten nicht geladen werden."
@@ -9871,6 +9850,8 @@
     },
     "selectAll": "Alle Anfragen auswählen",
     "selectOne": "Anfrage von {{email}} auswählen",
+    "selectedElsewhere": "Auf anderen Seiten ausgewählt: {{count}}",
+    "failedElsewhere": "Nicht entschieden, auf anderen Seiten: {{people}}",
     "accountExists": "Hat bereits ein Konto — Zum Verwerfen ablehnen",
     "domainUnverified": "Domäne nicht mehr verifiziert",
     "domainUnverifiedReason": "Genehmigen ist nicht möglich: Laden Sie diese Person direkt ein, wenn sie Zugriff erhalten soll.",
