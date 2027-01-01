@@ -91,6 +91,20 @@ describe('a name that a zone had before', () => {
     for (const [former, current] of Object.entries(CURRENT_ZONE_NAMES)) expect(resolved(former)).toBe(resolved(current));
   });
 
+  it('stays as it is where the runtime does not know the name of today yet', () => {
+    const Original = Intl.DateTimeFormat;
+    const spy = vi.spyOn(Intl, 'DateTimeFormat').mockImplementation(function (locale, options) {
+      if (options?.timeZone === 'Europe/Kyiv') throw new RangeError('Invalid time zone specified: Europe/Kyiv');
+      return new Original(locale, options);
+    } as typeof Intl.DateTimeFormat);
+    try {
+      expect(canonicalizeTimezone('Europe/Kiev')).toBe('Europe/Kiev');
+      expect(canonicalizeTimezone('Asia/Calcutta')).toBe('Asia/Kolkata');
+    } finally {
+      spy.mockRestore();
+    }
+  });
+
   it('keeps every other name as it is', () => {
     for (const zone of ['US/Mountain', 'GMT', 'Etc/GMT+5', 'America/Argentina/Ushuaia']) {
       expect(canonicalizeTimezone(zone)).toBe(zone);

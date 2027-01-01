@@ -82,7 +82,10 @@ export function normalizeTimezone(
 export function canonicalizeTimezone(tz: unknown): string | null {
   if (!isValidIanaTimezone(tz)) return null;
   if (tz.toUpperCase() === UTC_TIMEZONE) return UTC_TIMEZONE;
-  return currentNameByLowerCase.get(tz.toLowerCase()) ?? tz;
+  const current = currentNameByLowerCase.get(tz.toLowerCase());
+  // An older runtime may not know the name of today yet: then a name that it
+  // would throw on is worse than the former one.
+  return isValidIanaTimezone(current) ? current : tz;
 }
 
 // Zones to fall back on when `Intl.supportedValuesOf` is unavailable (it is
