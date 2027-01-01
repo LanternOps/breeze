@@ -30,7 +30,12 @@ export const RECORD_ROOTS: readonly RecordRoot[] = [
   },
   { object: 'network asset', route: 'devices/network/[id]', root: 'components/devices/NetworkDeviceDetailPage.tsx' },
   { object: 'alert', route: 'alerts/[id]', root: 'components/alerts/AlertDetailPage.tsx', variant: 'its sections one below the other, none behind a tab' },
-  { object: 'script proposal', route: 'ai-script-proposals/[proposalId]', root: 'components/scripts/ScriptProposalDetail.tsx' },
+  {
+    object: 'script proposal',
+    route: 'ai-script-proposals/[proposalId]',
+    root: 'components/scripts/ScriptProposalDetail.tsx',
+    variant: 'its sections one below the other, none behind a tab',
+  },
   { object: 'flow run', route: 'flows/runs/[runId]', root: 'components/flows/FlowRunPage.tsx', variant: 'its steps are the whole page, with no tabs' },
   { object: 'audit baseline', route: 'audit-baselines/[id]', root: 'components/auditBaselines/BaselineDetailPage.tsx' },
   { object: 'security incident', route: 'incidents/[id]', root: 'components/incidents/IncidentDetailPage.tsx' },

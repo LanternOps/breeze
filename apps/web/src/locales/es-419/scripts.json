@@ -1469,12 +1469,10 @@
     "evidenceErased": "Evidencia de revisión eliminada"
   },
   "scriptProposalDetail": {
-    "loading": "Cargando…",
     "loadError": "No se pudo cargar esta propuesta.",
     "object": "propuesta de script",
     "pageName": "Propuesta de script",
     "evidenceErased": "La evidencia de revisión de esta propuesta fue eliminada (la organización de origen se fusionó o venció su período de retención). La ejecución del script resultante sigue visible en el historial del dispositivo.",
-    "statusLabel": "Estado",
     "riskTierLabel": "Nivel de riesgo",
     "reviewSummaryLabel": "Resumen del revisor",
     "savedScript": "Guardado en la biblioteca",

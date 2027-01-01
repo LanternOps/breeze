@@ -1469,12 +1469,10 @@
     "evidenceErased": "Preuves de révision supprimées"
   },
   "scriptProposalDetail": {
-    "loading": "Chargement…",
     "loadError": "Impossible de charger cette proposition.",
     "object": "proposition de script",
     "pageName": "Proposition de script",
     "evidenceErased": "Les preuves de révision de cette proposition ont été effacées (l'organisation source a été fusionnée ou sa période de conservation a pris fin). L'exécution de script qui en résulte demeure visible dans l'historique de l'appareil.",
-    "statusLabel": "Statut",
     "riskTierLabel": "Niveau de risque",
     "reviewSummaryLabel": "Résumé du réviseur",
     "savedScript": "Enregistré dans la bibliothèque",

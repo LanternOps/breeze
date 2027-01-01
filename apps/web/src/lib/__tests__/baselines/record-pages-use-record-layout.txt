@@ -5,5 +5,4 @@ components/billing/InvoiceWorkspace.tsx
 components/billing/quotes/QuoteWorkspace.tsx
 components/contracts/ContractWorkspace.tsx
 components/devices/NetworkDeviceDetailPage.tsx
-components/scripts/ScriptProposalDetail.tsx
 components/toolSources/ToolSourceDetail.tsx
