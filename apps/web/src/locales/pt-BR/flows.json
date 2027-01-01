@@ -314,7 +314,6 @@
   "runDetail": {
     "title": "Execução do fluxo",
     "object": "execução do fluxo",
-    "back": "Voltar às execuções",
     "awaitingApproval": "Esta execução está em pausa até que alguém aprove uma etapa.",
     "openApprovals": "Abrir aprovações",
     "openRequest": "Abrir a solicitação",
@@ -422,9 +421,7 @@
     "notFound": "Execução não encontrada.",
     "alreadyTerminal": "Esta execução já foi concluída.",
     "loadFailed": "Não foi possível carregar esta execução.",
-    "retry": "Tentar novamente",
     "version": "Revisão {{version}} (publicação {{seq}})",
-    "org": "Organização: {{org}}",
     "waitingUntil": "Aguardando até {{time}}",
     "queuedNote": "Na fila. Aguardando um espaço de execução livre.",
     "paused": "Atualizações ao vivo pausadas.",

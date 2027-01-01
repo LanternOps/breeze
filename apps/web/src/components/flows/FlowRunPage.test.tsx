@@ -1,7 +1,7 @@
 /** Tool Catalog W4 (#5219) B3 — run timeline page. */
 import { render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 const api = vi.hoisted(() => ({ getFlowRun: vi.fn(), getFlowRunStep: vi.fn(), cancelFlowRun: vi.fn(), getFlow: vi.fn(), startFlowRun: vi.fn() }));
 vi.mock('./api', () => api);
@@ -69,10 +69,16 @@ const flowAnswer = (over: Record<string, unknown> = {}) => ({
   validation: {},
 });
 
+/** Opens More and presses Cancel run. */
+async function askToCancel(user: ReturnType<typeof userEvent.setup>) {
+  await user.click(await screen.findByTestId('flow-run-more'));
+  await user.click(await screen.findByTestId('flow-run-cancel'));
+}
+
 /** Presses Cancel run and says yes to the question. */
 async function cancelRun() {
   const user = userEvent.setup();
-  await user.click(await screen.findByTestId('flow-run-cancel'));
+  await askToCancel(user);
   await user.click(await screen.findByTestId('flow-run-cancel-confirm'));
 }
 
@@ -93,12 +99,42 @@ describe('FlowRunPage', () => {
 
   it('header links the flow and shows status, version and org', async () => {
     render(<FlowRunPage runId="run-1" />);
-    const link = await screen.findByTestId('flow-run-flow-link');
-    expect(link.getAttribute('href')).toBe('/flows/f1');
-    expect(link.textContent).toBe('Nightly offline report');
-    expect(screen.getByTestId('flow-run-status').textContent).toBe('Running');
+    expect(await screen.findByRole('heading', { level: 1, name: 'Nightly offline report' })).toBeTruthy();
+    expect(screen.getByRole('link', { name: 'Nightly offline report' })).toHaveAttribute('href', '/flows/f1');
+    expect(screen.getByTestId('flow-run-status')).toHaveTextContent(/Running$/);
     expect(screen.getByTestId('flow-run-org').textContent).toContain('Acme Corp');
     expect(screen.getByTestId('flow-run-version').textContent).toBe('Revision 3 (publication 4)');
+  });
+
+  it('the way up: all flows, the flow, and the list of its runs', async () => {
+    render(<FlowRunPage runId="run-1" />);
+    await screen.findByTestId('flow-run-status');
+    const links = within(screen.getByRole('navigation', { name: 'Breadcrumb' })).getAllByRole('link');
+    expect(links.map((a) => [a.textContent, a.getAttribute('href')])).toEqual([
+      ['Flows', '/flows'], ['Nightly offline report', '/flows/f1'], ['Runs', '/flows/f1#runs'],
+    ]);
+  });
+
+  it('one failed read keeps the run on the screen and says so, until one works again', async () => {
+    api.cancelFlowRun.mockResolvedValue({ status: 'running' });
+    render(<FlowRunPage runId="run-1" />);
+    await screen.findByTestId('flow-run-status');
+    api.getFlowRun.mockRejectedValueOnce(new ActionError('boom', 500));
+    await cancelRun();
+    expect(await screen.findByTestId('flow-run-refresh-failed')).toBeTruthy();
+    expect(screen.getByTestId('flow-run-status').textContent).toContain('Running');
+    await userEvent.setup().click(screen.getByTestId('flow-run-refresh-retry'));
+    await waitFor(() => expect(screen.queryByTestId('flow-run-refresh-failed')).toBeNull());
+  });
+
+  it('a question about one run never passes to the next one', async () => {
+    const { rerender } = render(<FlowRunPage runId="run-1" />);
+    await askToCancel(userEvent.setup());
+    await screen.findByTestId('flow-run-cancel-question');
+    api.getFlowRun.mockResolvedValue(runDetail({ id: 'run-2', flowName: 'Other flow' }));
+    rerender(<FlowRunPage runId="run-2" />);
+    expect(await screen.findByRole('heading', { level: 1, name: 'Other flow' })).toBeTruthy();
+    expect(screen.queryByTestId('flow-run-cancel-question')).toBeNull();
   });
 
   it('timeline greys an unreached step and nests three for-each items', async () => {
@@ -172,7 +208,7 @@ describe('FlowRunPage', () => {
     api.cancelFlowRun.mockResolvedValue({ status: 'cancelled' });
     render(<FlowRunPage runId="run-1" />);
     const user = userEvent.setup();
-    await user.click(await screen.findByTestId('flow-run-cancel'));
+    await askToCancel(user);
     const question = await screen.findByTestId('flow-run-cancel-question');
     expect(api.cancelFlowRun).not.toHaveBeenCalled();
     expect(question.textContent).toContain('Nightly offline report');
@@ -193,7 +229,7 @@ describe('FlowRunPage', () => {
   it('a queued run: nothing is done, and no step has started', async () => {
     api.getFlowRun.mockResolvedValue(runDetail({ status: 'queued', startedAt: null, currentStepId: null, steps: [] }));
     render(<FlowRunPage runId="run-1" />);
-    await userEvent.setup().click(await screen.findByTestId('flow-run-cancel'));
+    await askToCancel(userEvent.setup());
     const question = await screen.findByTestId('flow-run-cancel-question');
     expect(within(question).getByTestId('flow-run-cancel-done').textContent).toContain('None');
     expect(within(question).queryByTestId('flow-run-cancel-under-way')).toBeNull();
@@ -206,7 +242,7 @@ describe('FlowRunPage', () => {
       steps: [step({ id: 'a', stepId: 'list' }), step({ id: 'b', stepId: 'each', itemIndex: 0 }), step({ id: 'c', stepId: 'final', status: 'awaiting_approval' })],
     }));
     render(<FlowRunPage runId="run-1" />);
-    await userEvent.setup().click(await screen.findByTestId('flow-run-cancel'));
+    await askToCancel(userEvent.setup());
     const question = await screen.findByTestId('flow-run-cancel-question');
     expect(within(question).getByTestId('flow-run-cancel-done').textContent).toMatch(/list.*each/);
     expect(within(question).getByTestId('flow-run-cancel-under-way').textContent).toContain('If its approval request is still open, it is withdrawn');
@@ -225,7 +261,7 @@ describe('FlowRunPage', () => {
       ],
     }));
     render(<FlowRunPage runId="run-1" />);
-    await userEvent.setup().click(await screen.findByTestId('flow-run-cancel'));
+    await askToCancel(userEvent.setup());
     const done = await screen.findByTestId('flow-run-cancel-done');
     expect(within(done).getByText('Already over')).toBeTruthy();
     expect(within(done).getAllByRole('listitem').map((li) => li.textContent)).toEqual(['list Skipped', 'each Failed']);
@@ -240,7 +276,7 @@ describe('FlowRunPage', () => {
       steps: [step({ id: 'w', stepId: 'pause', tool: 'wait' })],
     }));
     render(<FlowRunPage runId="run-1" />);
-    await userEvent.setup().click(await screen.findByTestId('flow-run-cancel'));
+    await askToCancel(userEvent.setup());
     const part = async (name: string) => within(await screen.findByTestId(`flow-run-cancel-${name}`)).getAllByRole('listitem').map((li) => li.textContent);
     expect(await part('done')).toEqual(['each']);
     expect(await part('under-way')).toEqual(['pause']);
@@ -252,7 +288,7 @@ describe('FlowRunPage', () => {
     try {
       render(<FlowRunPage runId="run-1" />);
       const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime });
-      await user.click(await screen.findByTestId('flow-run-cancel'));
+      await askToCancel(user);
       expect((await screen.findByTestId('flow-run-cancel-not-started')).textContent).toContain('final');
       api.getFlowRun.mockResolvedValue(runDetail({
         currentStepId: 'final',
@@ -272,13 +308,16 @@ describe('FlowRunPage', () => {
     render(<FlowRunPage runId="run-1" />);
     await cancelRun();
     expect((await screen.findByTestId('flow-run-cancel-requested')).textContent).toContain('Cancellation requested');
-    expect(screen.getByTestId('flow-run-status').textContent).toBe('Running');
-    const button = screen.getByTestId('flow-run-cancel');
+    expect(screen.getByTestId('flow-run-status')).toHaveTextContent(/Running$/);
+    const user = userEvent.setup();
+    await user.click(screen.getByTestId('flow-run-more'));
+    const button = await screen.findByTestId('flow-run-cancel');
     expect(button).toHaveAttribute('aria-disabled', 'true');
-    await userEvent.setup().click(button);
+    expect(button.textContent).toContain('Cancellation requested');
+    await user.click(button);
     expect(screen.queryByTestId('flow-run-cancel-question')).toBeNull();
     api.getFlowRun.mockResolvedValue(runDetail({ status: 'cancelled', finishedAt: '2026-10-20T02:05:00.000Z' }));
-    await waitFor(() => expect(screen.getByTestId('flow-run-status').textContent).toBe('Cancelled'), { timeout: 5_000 });
+    await waitFor(() => expect(screen.getByTestId('flow-run-status').textContent).toMatch(/Cancelled$/), { timeout: 5_000 });
     expect(screen.queryByTestId('flow-run-cancel-requested')).toBeNull();
   });
 
@@ -289,7 +328,7 @@ describe('FlowRunPage', () => {
       definition: { ...definition, steps: Array.from({ length: 20 }, (_, i) => ({ ...definition.steps[0], id: `step_${i + 1}` })) },
     }));
     render(<FlowRunPage runId="run-1" />);
-    await userEvent.setup().click(await screen.findByTestId('flow-run-cancel'));
+    await askToCancel(userEvent.setup());
     const question = await screen.findByTestId('flow-run-cancel-question');
     expect(within(question).getAllByRole('listitem')).toHaveLength(20);
     // Measured in a browser at 390 x 600: without these the buttons were below the screen.
@@ -303,7 +342,7 @@ describe('FlowRunPage', () => {
   it('a No to the question cancels nothing', async () => {
     render(<FlowRunPage runId="run-1" />);
     const user = userEvent.setup();
-    await user.click(await screen.findByTestId('flow-run-cancel'));
+    await askToCancel(user);
     await screen.findByTestId('flow-run-cancel-question');
     await user.click(screen.getByRole('button', { name: 'Keep the run' }));
     expect(screen.queryByTestId('flow-run-cancel-question')).toBeNull();
@@ -445,7 +484,8 @@ describe('FlowRunPage', () => {
     api.getFlowRun.mockResolvedValue(runDetail({ status: 'completed', finishedAt: '2026-10-20T02:05:00.000Z' }));
     render(<FlowRunPage runId="run-1" />);
     await screen.findByTestId('flow-run-status');
-    expect(screen.queryByTestId('flow-run-cancel')).toBeNull();
+    // Cancel is the only entry of the menu: without it there is no menu.
+    expect(screen.queryByTestId('flow-run-more')).toBeNull();
   });
 
   it('expanding a step fetches its body once', async () => {
@@ -488,13 +528,14 @@ describe('FlowRunPage', () => {
     perms.write = false;
     render(<FlowRunPage runId="run-1" />);
     await screen.findByTestId('flow-run-status');
-    expect(screen.queryByTestId('flow-run-cancel')).toBeNull();
+    // Cancel is the only entry of the menu: without it there is no menu.
+    expect(screen.queryByTestId('flow-run-more')).toBeNull();
   });
 
   it('a 409 already_terminal on cancel refetches the run', async () => {
     api.cancelFlowRun.mockRejectedValue(new ActionError('x', 409, undefined, { error: 'already_terminal' }));
     render(<FlowRunPage runId="run-1" />);
-    await screen.findByTestId('flow-run-cancel');
+    await screen.findByTestId('flow-run-more');
     expect(api.getFlowRun).toHaveBeenCalledTimes(1);
     await cancelRun();
     await waitFor(() => expect(api.getFlowRun).toHaveBeenCalledTimes(2));
@@ -540,6 +581,40 @@ describe('FlowRunPage', () => {
     expect(await screen.findByTestId('flow-run-forbidden')).toBeTruthy();
     expect(screen.queryByTestId('flow-run-forbidden-retry')).toBeNull();
     expect(screen.queryByTestId('flow-run-error')).toBeNull();
+  });
+
+  describe('live reads', () => {
+    beforeEach(() => { vi.useFakeTimers({ shouldAdvanceTime: true }); });
+    afterEach(() => { vi.useRealTimers(); });
+
+    it('reads the run each 3 seconds until it ends, and never after', async () => {
+      render(<FlowRunPage runId="run-1" />);
+      await screen.findByTestId('flow-run-status');
+      expect(api.getFlowRun.mock.calls).toEqual([['run-1']]);
+      api.getFlowRun.mockResolvedValue(runDetail({ status: 'completed', finishedAt: '2026-10-20T02:05:00.000Z' }));
+      await vi.advanceTimersByTimeAsync(3_000);
+      expect(api.getFlowRun).toHaveBeenCalledTimes(2);
+      await waitFor(() => expect(screen.getByTestId('flow-run-status').textContent).toContain('Completed'));
+      await vi.advanceTimersByTimeAsync(30_000);
+      expect(api.getFlowRun).toHaveBeenCalledTimes(2);
+    });
+
+    it('three failed reads stop the updates: the run stays, with the time of its last read, and Retry goes on', async () => {
+      render(<FlowRunPage runId="run-1" />);
+      await screen.findByTestId('flow-run-status');
+      api.getFlowRun.mockRejectedValue(new ActionError('boom', 500));
+      await vi.advanceTimersByTimeAsync(9_000);
+      const notice = await screen.findByTestId('flow-run-paused');
+      expect(notice.textContent).toContain('Live updates paused.');
+      expect(notice.textContent).toMatch(/Last updated .*\d/);
+      expect(screen.getByTestId('flow-run-status').textContent).toContain('Running');
+      await vi.advanceTimersByTimeAsync(30_000);
+      expect(api.getFlowRun).toHaveBeenCalledTimes(4);
+      api.getFlowRun.mockResolvedValue(runDetail());
+      await userEvent.setup({ advanceTimers: vi.advanceTimersByTime }).click(screen.getByTestId('flow-run-retry'));
+      await waitFor(() => expect(screen.queryByTestId('flow-run-paused')).toBeNull());
+      expect(api.getFlowRun).toHaveBeenCalledTimes(5);
+    });
   });
 
   it('an unreached step in an active run reads Pending', async () => {
