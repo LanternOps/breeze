@@ -26,6 +26,9 @@ import AgentCircuitNotice from './aiAgents/AgentCircuitNotice';
 import AgentSpendToday from './aiAgents/AgentSpendToday';
 import WispPartnerSettingsCard from './WispPartnerSettingsCard';
 import { replaceUrl } from '../../lib/replaceUrl';
+import { useCloseWhenSiteLimited, useSiteLimit } from '@/lib/siteLimit';
+import SiteLimitNotice from '../shared/SiteLimitNotice';
+import { GraduationPlace } from './AiAgentGraduationPanel';
 import { ReadOnlyNote, useMayChange } from './PermissionFieldset';
 import { OwnerOrgName } from './OrgName';
 import { useSortedPages } from './useSortedPages';
@@ -59,9 +62,12 @@ export default function AiAgentsPage() {
   const { isPartnerScope, defaultOwnerScope } = useDefaultOwnerScope();
   // AI patch agent W01 (#5747): which org a "Run now" would belong to.
   const orgScope = useOrgScope();
-  const mayChange = useMayChange('ai_agents', 'write');
+  const mayWrite = useMayChange('ai_agents', 'write');
   const mayChangeForAll = useMayChange('ai_agents', 'write', { partnerWide: true });
-  const mayChangeAgent = (agent: AiAgentDto) => (agent.allOrgs ? mayChangeForAll : mayChange);
+  // An agent works in the whole organization, so a limit to some sites refuses every change of one.
+  const siteLimited = useSiteLimit() === 'limited';
+  const mayChange = mayWrite && !siteLimited;
+  const mayChangeAgent = (agent: AiAgentDto) => !siteLimited && (agent.allOrgs ? mayChangeForAll : mayWrite);
 
   const [agents, setAgents] = useState<AiAgentDto[]>([]);
   // #4170: which kinds already have an active partner-wide baseline for this
@@ -103,6 +109,8 @@ export default function AiAgentsPage() {
    *  in place of the list, rather than the drawer. Mutually exclusive with
    *  `editing` (Edit still opens the drawer) — nothing opens both. */
   const [creating, setCreating] = useState(false);
+  const [graduationPlace, setGraduationPlace] = useState<HTMLElement | null>(null);
+  useCloseWhenSiteLimited(siteLimited, creating, () => setCreating(false));
   /** The agent `AgentCreateFlow` just created, so its row can be called out
    *  once the list reloads and the flow closes — same "cleared by any
    *  further state change" rule as `justReenabledId` above. */
@@ -564,9 +572,10 @@ export default function AiAgentsPage() {
 
   /** The Run now control, for an enabled patch agent only. Disabled — with the
    *  reason in its tooltip — while the page is on "All organizations": a patch
-   *  run belongs to exactly one org, and guessing one is worse than asking. */
+   *  run belongs to exactly one org, and guessing one is worse than asking.
+   *  A limit to some sites changes no agent, but it may start a run. */
   const runNowButton = (agent: AiAgentDto) => {
-    if (agent.kind !== 'patch' || !agent.enabled || !mayChange) return null;
+    if (agent.kind !== 'patch' || !agent.enabled || !mayWrite) return null;
     const orgId = orgScope.scope === 'org' ? orgScope.orgId : null;
     return (
       <button
@@ -625,7 +634,8 @@ export default function AiAgentsPage() {
         ) : null}
       </StateRegion>
 
-      <ReadOnlyNote allowed={mayChange} className="" />
+      <ReadOnlyNote allowed={mayWrite} className="" />
+      {siteLimited && mayWrite && !editing && <SiteLimitNotice about="aiAgents" />}
 
       {(linkedDisabled || linkedGone) && (
         <p role="status" className="rounded-md border border-warning/40 bg-warning/10 px-4 py-3 text-sm" data-testid="ai-agents-linked-agent">
@@ -669,9 +679,7 @@ export default function AiAgentsPage() {
       <Drawer
         open={editing !== null}
         onClose={closeEditor}
-        title={editing?.agent
-          ? (mayChangeAgent(editing.agent) ? t('aiAgentsPage.editor.editTitle') : t('aiAgentsPage.editor.viewTitle'))
-          : t('aiAgentsPage.editor.newTitle')}
+        title={editing && !mayChangeAgent(editing.agent) ? t('aiAgentsPage.editor.viewTitle') : t('aiAgentsPage.editor.editTitle')}
         width="max-w-3xl"
         dataTestId="ai-agent-editor-drawer"
         // The unsaved-work guard belongs HERE, not inside the form: the drawer
@@ -687,12 +695,17 @@ export default function AiAgentsPage() {
         }
       >
         {editing && (
+          // Locked from outside: the form knows only the missing permission.
+          <GraduationPlace.Provider value={siteLimited && mayWrite ? graduationPlace : undefined}>
+          {siteLimited && mayWrite && <div className="mb-4"><SiteLimitNotice about="aiAgents" /></div>}
+          <fieldset disabled={siteLimited && mayWrite} className="contents">
           <AiAgentForm
             // The draft lives in the form's own state, seeded once at mount. With
             // the list still on screen, switching edit targets kept the previous
             // draft and PATCHed the newly-selected agent with the old agent's
             // policy. Keying on the target remounts it instead.
-            key={editing.agent?.id ?? 'new'}
+            // So does a limit that becomes known late: what was typed can no longer be saved.
+            key={`${editing.agent.id}-${siteLimited}`}
             agent={editing.agent}
             onClose={closeEditor}
             onDirtyChange={setEditorDirty}
@@ -701,6 +714,9 @@ export default function AiAgentsPage() {
               void load();
             }}
           />
+          </fieldset>
+          <div ref={setGraduationPlace} className="mt-4 empty:hidden" />
+          </GraduationPlace.Provider>
         )}
       </Drawer>
 

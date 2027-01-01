@@ -20,6 +20,8 @@ import "@/lib/i18n";
 import PermissionFieldset, { useMayChange } from "../settings/PermissionFieldset";
 import { ErrorState } from "../shared/states/ErrorState";
 import { StateRegion } from "../shared/states/StateRegion";
+import SiteLimitNotice from "../shared/SiteLimitNotice";
+import { useCloseWhenSiteLimited, useSiteLimit } from "@/lib/siteLimit";
 import type { M365LegacyStatus } from "./m365ConsentSummary";
 import MaturityBadge from "../shared/MaturityBadge";
 import { OrgInText } from "../settings/OrgName";
@@ -80,6 +82,8 @@ function M365ConnectionCard({
 }: M365IntegrationProps) {
   const { t } = useTranslation("integrations");
   const mayChange = useMayChange("organizations", "write");
+  // The connection holds for the whole organization: with a limit to some sites there is no form, only its state.
+  const siteLimited = useSiteLimit() === "limited" && mayChange;
   const fieldId = useId();
   const currentOrgId = useOrgStore((value) => value.currentOrgId);
   const jwt = useJwtClaims();
@@ -105,6 +109,15 @@ function M365ConnectionCard({
   const [confirmingDisconnect, setConfirmingDisconnect] = useState(false);
 
   const isConnected = !!connection?.connected;
+  // What was typed before the limit was known is gone, the secret first of all.
+  useCloseWhenSiteLimited(siteLimited, !loading, () => {
+    setTenantId(connection?.tenantId ?? "");
+    setClientId(connection?.clientId ?? "");
+    setClientSecret("");
+    setShowSecret(false);
+    setConfirmingDisconnect(false);
+    setSaveState({ status: "idle" });
+  });
 
   const status: M365LegacyStatus = loading
     ? "loading"
@@ -349,7 +362,7 @@ function M365ConnectionCard({
             <li>{t("m365Integration.doesNotPowerReports")}</li>
           </ul>
         </div>
-        {consentAvailable && (
+        {consentAvailable && !siteLimited && (
           <p
             data-testid="m365-legacy-use-consent"
             className="font-medium md:col-span-2"
@@ -370,8 +383,12 @@ function M365ConnectionCard({
         />
       ) : (
       <>
+      {/* Where consent is available, its first step says it for the whole section. */}
+      {siteLimited && !consentAvailable && <SiteLimitNotice about="microsoft365" />}
+      {/* The answer to what was sent just before the limit was known. */}
+      {siteLimited && saveState.status === "error" && <p role="alert" className="mt-2 text-sm text-destructive">{saveState.message}</p>}
       {/* Connection card */}
-      <div className="rounded-xl border bg-card p-6 shadow-xs">
+      {!siteLimited && <div className="rounded-xl border bg-card p-6 shadow-xs">
         <h3 className="text-base font-semibold">
           {t("m365Integration.connection")}
         </h3>
@@ -595,7 +612,7 @@ function M365ConnectionCard({
           )}
         </div>
         </PermissionFieldset>
-      </div>
+      </div>}
 
       {/* Status card */}
       {isConnected && (

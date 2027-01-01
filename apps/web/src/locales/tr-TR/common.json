@@ -315,6 +315,11 @@
       "customFields": "Erişiminiz bazı sitelerle sınırlı. Özel alanlar kuruluşun tamamı için geçerli olduğundan onları görüntüleyebilir ancak değiştiremezsiniz. Erişimi sitelerle sınırlı olmayan biri onları değiştirebilir.",
       "aiForOffice": "Erişiminiz bazı sitelerle sınırlı. AI for Office ayarları kuruluşun tamamı için geçerli olduğundan onları görüntüleyebilir ancak değiştiremezsiniz. Erişimi sitelerle sınırlı olmayan biri onları değiştirebilir.",
       "promptTemplates": "Erişiminiz bazı sitelerle sınırlı. Bilgi istemi şablonları kuruluşun tamamı için geçerli olduğundan onları görüntüleyebilir ancak değiştiremezsiniz. Erişimi sitelerle sınırlı olmayan biri onları değiştirebilir.",
+      "aiAgents": "Erişiminiz bazı sitelerle sınırlı. Yapay zeka aracıları kuruluşun tamamı için geçerli olduğundan onları görüntüleyebilir ancak değiştiremezsiniz. Erişimi sitelerle sınırlı olmayan biri onları değiştirebilir.",
+      "scriptAuthoring": "Erişiminiz bazı sitelerle sınırlı. Betik yazımı ayarları kuruluşun tamamı için geçerli olduğundan onları görüntüleyebilir ancak değiştiremezsiniz. Erişimi sitelerle sınırlı olmayan biri onları değiştirebilir.",
+      "aiDataPolicy": "Erişiminiz bazı sitelerle sınırlı. Yapay zeka verileri ve gizlilik ayarları kuruluşun tamamı için geçerli olduğundan onları görüntüleyebilir ancak değiştiremezsiniz. Erişimi sitelerle sınırlı olmayan biri onları değiştirebilir.",
+      "googleWorkspace": "Erişiminiz bazı sitelerle sınırlı. Google Workspace bağlantısı kuruluşun tamamı için geçerli olduğundan onu görüntüleyebilir ancak değiştiremezsiniz. Erişimi sitelerle sınırlı olmayan biri onu değiştirebilir.",
+      "microsoft365": "Erişiminiz bazı sitelerle sınırlı. Microsoft 365 bağlantısı kuruluşun tamamı için geçerli olduğundan onu görüntüleyebilir ancak değiştiremezsiniz. Erişimi sitelerle sınırlı olmayan biri onu değiştirebilir.",
       "signerGroups": "Erişiminiz bazı sitelerle sınırlı. İmzacı grupları kuruluşun tamamı için geçerli olduğundan onları görüntüleyebilir ancak değiştiremezsiniz. Erişimi sitelerle sınırlı olmayan biri onları değiştirebilir.",
       "defaultVerdict": "Erişiminiz bazı sitelerle sınırlı. Varsayılan karar kuruluşun tamamı için geçerli olduğundan onu görüntüleyebilir ancak değiştiremezsiniz. Erişimi sitelerle sınırlı olmayan biri onu değiştirebilir."
     },

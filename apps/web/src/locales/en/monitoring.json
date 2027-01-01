@@ -238,6 +238,7 @@
       "site": "Site",
       "noSite": "No site",
       "sitesFailed": "Could not load sites.",
+      "noSiteToTest": "You have no site in this organization, so there is no alert to test.",
       "manage": "Manage delivery",
       "draft": "Preview uses the current editor values.",
       "skipped": "Skipped {{name}}: {{reason}}",

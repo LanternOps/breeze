@@ -238,6 +238,7 @@
       "site": "Local",
       "noSite": "Sem local",
       "sitesFailed": "Não foi possível carregar os locais.",
+      "noSiteToTest": "Você não tem nenhum local nesta organização, portanto não há alerta para testar.",
       "manage": "Gerenciar entrega",
       "draft": "A prévia usa os valores atuais do editor.",
       "skipped": "Ignorado {{name}}: {{reason}}",

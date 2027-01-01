@@ -26,7 +26,8 @@
 // the success toast say that in words — an operator who reads "approved" as
 // "the thing I am looking at is now allowed" is the misunderstanding this copy
 // exists to prevent.
-import { useCallback, useEffect, useState } from 'react';
+import { createContext, useCallback, useContext, useEffect, useState } from 'react';
+import { createPortal } from 'react-dom';
 import { useTranslation } from 'react-i18next';
 import '@/lib/i18n';
 import {
@@ -46,6 +47,7 @@ import { loginPathWithNext } from '@/lib/authScope';
 import { navigateTo } from '@/lib/navigation';
 import { formatDateTime } from '@/lib/dateTimeFormat';
 import { useStableT } from '@/lib/i18n/useStableT';
+import { useCloseWhenSiteLimited, useSiteLimit } from '@/lib/siteLimit';
 import { useMayChange } from './PermissionFieldset';
 import { OrgName } from './OrgName';
 import { SortedPages } from './useSortedPages';
@@ -170,9 +172,19 @@ function normalize(payload: unknown): Loaded {
   throw new UnrecognizedGraduationBody('GET /ai/agents/graduation returned an unrecognized body');
 }
 
+/**
+ * Where the panel is drawn instead of in the form: a form that is locked as a whole would
+ * lock "Revoke" with it, which the server allows. Undefined: in the form.
+ */
+export const GraduationPlace = createContext<HTMLElement | null | undefined>(undefined);
+
 export default function AiAgentGraduationPanel({ orgId, kind, isPartnerScope }: Props) {
   const { t } = useTranslation('settings');
   const mayChange = useMayChange('ai_agents', 'write');
+  // The server refuses a promotion to a person limited to some sites; it lets them revoke one.
+  const siteLimited = useSiteLimit() === 'limited';
+  const place = useContext(GraduationPlace);
+  const mayPromote = mayChange && !siteLimited;
   const stableT = useStableT(t); // #3632: effect-safe translator; JSX keeps `t`
   const [loaded, setLoaded] = useState<Loaded | null>(null);
   const [loading, setLoading] = useState(false);
@@ -185,6 +197,7 @@ export default function AiAgentGraduationPanel({ orgId, kind, isPartnerScope }: 
   const [noBaseline, setNoBaseline] = useState(false);
   const [reloadToken, setReloadToken] = useState(0);
   const [pending, setPending] = useState<{ orgId: string; opKey: string } | null>(null);
+  useCloseWhenSiteLimited(siteLimited, pending !== null, () => setPending(null));
   const [promoting, setPromoting] = useState(false);
   const [requested, setRequested] = useState(false);
   // Revoke is the operator-facing mirror of promote and carries the same
@@ -359,7 +372,7 @@ export default function AiAgentGraduationPanel({ orgId, kind, isPartnerScope }: 
     loaded?.byOrgTruncated ? <th className={cell}>{label}</th> : <SortableTh {...list.column(key, label)} className={cell} />
   );
 
-  return (
+  const panel = (
     <section
       className="space-y-3 rounded-md border p-3 md:col-span-2"
       data-testid="ai-agent-graduation-panel"
@@ -550,7 +563,7 @@ export default function AiAgentGraduationPanel({ orgId, kind, isPartnerScope }: 
                           <td className={cell}>
                             <span className="flex flex-wrap items-center gap-2">
                               <span>{blockedLabel(row)}</span>
-                              {mayChange && row.state === 'eligible' && loaded.policyDecideEnabled && promoteOrgId !== null && (
+                              {mayPromote && row.state === 'eligible' && loaded.policyDecideEnabled && promoteOrgId !== null && (
                                 <button
                                   type="button"
                                   className="rounded-md border px-2 py-1 text-xs font-medium"
@@ -718,4 +731,6 @@ export default function AiAgentGraduationPanel({ orgId, kind, isPartnerScope }: 
       </ConfirmDialog>
     </section>
   );
+  if (place === undefined) return panel;
+  return place && createPortal(panel, place);
 }

@@ -238,6 +238,7 @@
       "site": "Standort",
       "noSite": "Kein Standort",
       "sitesFailed": "Standorte konnten nicht geladen werden.",
+      "noSiteToTest": "Sie haben in dieser Organisation keinen Standort, daher gibt es keine Warnung zu testen.",
       "manage": "Zustellung verwalten",
       "draft": "Die Vorschau verwendet die aktuellen Editorwerte.",
       "skipped": "Übersprungen {{name}}: {{reason}}",

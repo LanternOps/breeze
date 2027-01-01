@@ -6,6 +6,7 @@ import { formatDateTime } from '@/lib/dateTimeFormat';
 import { handleActionError, runAction } from '@/lib/runAction';
 import { badgeClass } from '../../aiAgents/statusBadge';
 import { ConfirmDialog } from '../../shared/ConfirmDialog';
+import { useCloseWhenSiteLimited, useSiteLimit } from '@/lib/siteLimit';
 import { useMayChange } from '../PermissionFieldset';
 import { OrgInText } from '../OrgName';
 import { SortedList } from '../SortedList';
@@ -39,8 +40,9 @@ type Props = {
  * that satisfies the tenant's MFA policy (`requireMfa()`, a 403
  * `MFA_REQUIRED` otherwise), and — because an open circuit covers every site
  * in the org — a caller with no site or device ceiling (`assertAgentWriteAllowed`,
- * a 403 carrying the server's site-ceiling message). This page has no ceiling
- * data, so the button is shown to everyone with `ai_agents:write` and a refusal is the server's own words in the toast. The route takes
+ * a 403 carrying the server's site-ceiling message). Reset is therefore not
+ * offered to a person who is known to be limited to some sites; the page says
+ * why. The route takes
  * no step-up grant, so there is no step-up prompt to show — the MFA refusal is
  * named in the toast instead. The route also requires a reason for its audit
  * row, which is why Reset opens a dialog rather than firing.
@@ -57,13 +59,19 @@ export default function AgentCircuitNotice({
   onReset,
 }: Props) {
   const { t } = useTranslation('settings');
-  const mayReset = useMayChange('ai_agents', 'write');
+  const siteLimited = useSiteLimit() === 'limited';
+  const mayReset = useMayChange('ai_agents', 'write') && !siteLimited;
   const reasonId = useId();
   const [target, setTarget] = useState<AiAgentOpenCircuitDto | null>(null);
   const [reason, setReason] = useState('');
   const [submitting, setSubmitting] = useState(false);
   // Same single-fire latch as the page's re-enable (#3705).
   const submittingRef = useRef(false);
+
+  useCloseWhenSiteLimited(siteLimited, target !== null, () => {
+    setTarget(null);
+    setReason('');
+  });
 
   const shown = !openCircuits
     ? []
