@@ -21,9 +21,20 @@ const NAMED_CELLS = 3;
 /** What a grid of cells holds: formula texts and typed constants, and number formats. */
 export type StoredCells = { formulas: CellValue[][]; numberFormats: string[][] };
 
+/** What the cells held before the write, beyond the grid that the card shows. */
+type BeforeWrite = {
+  /** Number formats: entering a date or a percentage changes them. */
+  numberFormats: string[][];
+  /**
+   * The text itself where the cell held a typed text, else null. How a text has
+   * to be entered depends on the format the cell has at Undo, not on the one it
+   * had when the card was made.
+   */
+  texts: (string | null)[][];
+};
+
 export type UndoRecord = {
-  /** Number formats before the write: entering a date or a percentage changes them. */
-  formatsBefore: string[][];
+  before: BeforeWrite;
   /** What the cells held right after the write; unset until it was applied. */
   written?: StoredCells;
   /** The cells as they were when Undo asked, and when it asked. */
@@ -33,8 +44,8 @@ export type UndoRecord = {
 
 const UNDO = Symbol('undo');
 
-export function withUndoRecord(formatsBefore: string[][]): Record<string, unknown> {
-  const record: UndoRecord = { formatsBefore };
+export function withUndoRecord(before: BeforeWrite): Record<string, unknown> {
+  const record: UndoRecord = { before };
   return { [UNDO]: record };
 }
 
@@ -46,30 +57,26 @@ export function undoRecordOf(input: Record<string, unknown>): UndoRecord | undef
 const LIKE_A_DATE = /^(jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)[a-z]*\W*\d/i;
 
 /**
- * The cell as it has to be entered to become the same again. `formulas` reads
- * a formula text or a typed constant, and both can be written back as they
- * are. Only a TEXT that Excel would take for something else ("007", "3/4",
- * "=x", "TRUE") needs the leading apostrophe that Excel itself uses for it.
+ * A text as the card shows it: with the leading apostrophe that Excel itself
+ * uses where it would take the text for something else ("007", "3/4", "=x",
+ * "TRUE"). Formulas and other constants are shown as `formulas` reads them.
+ * Undo does not rely on this guess: see undoWrite.
  */
-function enteredAs(formula: CellValue, value: CellValue, valueType: string, numberFormat: string): CellValue {
-  const isText = valueType === 'String' && typeof formula === 'string' && formula === value;
-  if (!isText || formula === '') return formula;
-  if (numberFormat === '@' && !formula.startsWith('=')) return formula;
-  const staysText = /^\p{L}/u.test(formula) && !/^(true|false)$/i.test(formula) && !LIKE_A_DATE.test(formula);
-  return staysText ? formula : `'${formula}`;
+function textAsShown(text: string, numberFormat: string): string {
+  if (numberFormat === '@' && !text.startsWith('=')) return text;
+  const staysText = /^\p{L}/u.test(text) && !/^(true|false)$/i.test(text) && !LIKE_A_DATE.test(text);
+  return staysText ? text : `'${text}`;
 }
-
-/** Looking up where a spilled cell comes from costs one call per cell. */
-const SPILL_LOOKUP_CAP = 200;
 
 /**
  * Cells that a formula in ANOTHER cell fills (=UNIQUE, =FILTER, …). Nothing is
  * entered in them, and a value put there would block that formula (#SPILL!).
+ * Costs one call per cell.
  */
 async function spilledCells(context: Excel.RequestContext, range: Excel.Range): Promise<boolean[][] | null> {
   const rows = range.formulas.length;
   const cols = range.formulas[0]!.length;
-  if (rows * cols > SPILL_LOOKUP_CAP || !Office.context.requirements.isSetSupported('ExcelApi', '1.12')) return null;
+  if (!Office.context.requirements.isSetSupported('ExcelApi', '1.12')) return null;
   range.load('hasSpill');
   await context.sync();
   if (range.hasSpill === false) return null;
@@ -91,19 +98,52 @@ async function spilledCells(context: Excel.RequestContext, range: Excel.Range): 
   );
 }
 
-/** Read what is entered in the cells of `range`; syncs. `numberFormat` and `address` are loaded too. */
-export async function readEnteredCells(context: Excel.RequestContext, range: Excel.Range): Promise<CellValue[][]> {
+export type EnteredCells = BeforeWrite & {
+  /** The cells as they have to be entered to become the same again. */
+  cells: CellValue[][];
+};
+
+/**
+ * Everything Undo needs to know about the cells of `range`; syncs. Reads four
+ * properties of each cell, so only for the small writes that can be undone.
+ * `address` is loaded too.
+ */
+export async function readEnteredCells(context: Excel.RequestContext, range: Excel.Range): Promise<EnteredCells> {
   range.load(['address', 'formulas', 'values', 'valueTypes', 'numberFormat']);
   await context.sync();
-  const { formulas, values, valueTypes, numberFormat } = range;
+  const { values, valueTypes } = range;
+  const formulas = range.formulas as CellValue[][];
+  const numberFormats = range.numberFormat as string[][];
   const spilled = await spilledCells(context, range);
-  return formulas.map((row, r) =>
+  const texts = formulas.map((row, r) =>
     row.map((formula, c) =>
-      spilled?.[r]![c]
-        ? ''
-        : enteredAs(formula as CellValue, values[r]![c] as CellValue, String(valueTypes[r]![c]), String(numberFormat[r]![c])),
+      typeof formula === 'string' &&
+      formula !== '' &&
+      !spilled?.[r]![c] &&
+      String(valueTypes[r]![c]) === 'String' &&
+      formula === values[r]![c]
+        ? formula
+        : null,
     ),
   );
+  const cells = formulas.map((row, r) =>
+    row.map((formula, c) => {
+      if (spilled?.[r]![c]) return '';
+      const text = texts[r]![c];
+      return typeof text === 'string' ? textAsShown(text, numberFormats[r]![c]!) : formula;
+    }),
+  );
+  return { cells, texts, numberFormats };
+}
+
+/**
+ * The formulas and constants of `range` and nothing else; syncs. For large
+ * ranges: Excel on the web limits the size of an answer. `address` is loaded too.
+ */
+export async function readFormulas(context: Excel.RequestContext, range: Excel.Range): Promise<CellValue[][]> {
+  range.load(['address', 'formulas']);
+  await context.sync();
+  return range.formulas as CellValue[][];
 }
 
 /** Positions whose content differs between two grids of the same size. */
@@ -167,16 +207,25 @@ export async function undoWrite(
   // A format that the write itself gave the cell goes; one chosen since stays.
   const formats = now.numberFormats.map((row, r) =>
     row.map((format, c) =>
-      format === written.numberFormats[r]?.[c] ? (record.formatsBefore[r]?.[c] ?? format) : format,
+      format === written.numberFormats[r]?.[c] ? (record.before.numberFormats[r]?.[c] ?? format) : format,
     ),
   );
-  // Anything entered into a cell formatted as text becomes a text; a formula,
-  // a number or TRUE has to go in before that format does.
-  const whileEntering = formats.map((row, r) =>
-    row.map((format, c) => {
-      const cell = before[r]?.[c];
-      const isText = typeof cell === 'string' && !cell.startsWith('=');
-      return format === '@' && !isText ? 'General' : format;
+  const whileEntering = formats.map((row) => [...row]);
+  const entered = before.map((row, r) =>
+    row.map((cell, c) => {
+      const isTextCell = formats[r]![c] === '@';
+      const text = record.before.texts[r]?.[c];
+      if (typeof text === 'string') {
+        // In a cell formatted as text it goes in as it is. Everywhere else the
+        // apostrophe keeps Excel from reading it as a number, a date or a formula.
+        if (isTextCell && !/^[=']/.test(text)) return text;
+        if (isTextCell) whileEntering[r]![c] = 'General';
+        return `'${text}`;
+      }
+      // Anything entered into a cell formatted as text becomes a text; a
+      // formula, a number or TRUE has to go in before that format does.
+      if (isTextCell && cell !== '') whileEntering[r]![c] = 'General';
+      return cell;
     }),
   );
   const same = (a: string[][], b: string[][]) => differingCells(a, b).length === 0;
@@ -184,7 +233,7 @@ export async function undoWrite(
     range.numberFormat = whileEntering;
     await context.sync();
   }
-  range.formulas = before;
+  range.formulas = entered;
   loadStored(range);
   await context.sync();
   if (!same(range.numberFormat as string[][], formats)) {

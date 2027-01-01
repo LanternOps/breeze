@@ -80,6 +80,54 @@ describe('Undo in Excel', () => {
     expect(sheet().formatAt('A1')).toMatchObject({ numberFormat: '@' });
   });
 
+  describe('a text in a cell formatted as text', () => {
+    const A1 = { startRow: 0, startCol: 0, rows: 1, cols: 1 };
+    const TEXTS = ['00123', '12345678901234567890', '3/4', '=x', "'quoted"];
+
+    async function overwritten(text: string) {
+      sheet().setValues('A1', [[text]]);
+      sheet().mergeFormat(A1, { numberFormat: '@' });
+      const { store } = makeStore();
+      return { store, id: await write(store, 'write_range', { address: 'A1', cells: [[1]] }) };
+    }
+
+    it.each(TEXTS)('%s comes back as the same text', async (text) => {
+      const { store, id } = await overwritten(text);
+      await store.revertChange(id);
+      expect(store.getAppliedChanges()[0]!.reverted).toBe(true);
+      expect(cells('A1')).toEqual([[text]]);
+      expect(sheet().formulas.size).toBe(0);
+      expect(sheet().formatAt('A1')).toMatchObject({ numberFormat: '@' });
+    });
+
+    it.each(TEXTS)('%s stays a text when the person gave the cell a number format since', async (text) => {
+      const { store, id } = await overwritten(text);
+      sheet().mergeFormat(A1, { numberFormat: '0.00' });
+      await store.revertChange(id);
+      expect(store.getAppliedChanges()[0]!.reverted).toBe(true);
+      expect(cells('A1')).toEqual([[text]]);
+      expect(sheet().formulas.size).toBe(0);
+      expect(sheet().formatAt('A1')).toMatchObject({ numberFormat: '0.00' });
+    });
+
+    it('stays a text when a later card changed the format', async () => {
+      const { store, id } = await overwritten('00123');
+      await write(store, 'format_range', { address: 'A1', format: { numberFormat: '0' } });
+      await store.revertChange(id);
+      expect(cells('A1')).toEqual([['00123']]);
+      expect(sheet().formatAt('A1')).toMatchObject({ numberFormat: '0' });
+    });
+  });
+
+  it('a text from an ordinary cell comes back without an apostrophe when the cell was formatted as text since', async () => {
+    sheet().setValues('A1', [['007']]);
+    const { store } = makeStore();
+    const id = await write(store, 'write_range', { address: 'A1', cells: [['x']] });
+    sheet().mergeFormat({ startRow: 0, startCol: 0, rows: 1, cols: 1 }, { numberFormat: '@' });
+    await store.revertChange(id);
+    expect(cells('A1')).toEqual([['007']]);
+  });
+
   it('a number in a cell formatted as text stays a number', async () => {
     sheet().setValues('A1', [[5]]);
     sheet().mergeFormat({ startRow: 0, startCol: 0, rows: 1, cols: 1 }, { numberFormat: '@' });
@@ -220,5 +268,40 @@ describe('what the card shows is what is overwritten', () => {
     await store.apply('tu');
     expect(cells('A1')).toEqual([['typed since']]);
     expect(postToolResult.mock.calls[0]![0]).toMatchObject({ status: 'error' });
+  });
+});
+
+describe('how much is read from the sheet', () => {
+  /** Every cell property asked for, over all reads of ranges so far. */
+  const loaded = () =>
+    new Set(
+      getOfficeMock()
+        .loadCalls.filter((call) => call.target.startsWith('range:'))
+        .flatMap((call) => call.props as string | string[]),
+    );
+  const column = (rows: number) => Array.from({ length: rows }, () => ['x']);
+
+  it.each([
+    ['write_range', { address: 'A1:A201', cells: column(201) }],
+    ['insert_formula', { address: 'A1:A201', formula: '=1' }],
+    ['clear_range', { address: 'A1:A201' }],
+  ])('%s over more than 200 cells reads only the formulas, for the card and again at Apply', async (toolName, input) => {
+    sheet().setValues('A1', [['007'], ['old']]);
+    sheet().setFormula('A3', '=SUM(C1:C2)', 0);
+    const { store, postToolResult } = makeStore();
+    const preview = await propose(store, toolName, input);
+    expect(preview).toMatchObject({ kind: 'text', before: expect.stringContaining('Row 1: 007\nRow 2: old\nRow 3: =SUM(C1:C2)') });
+    expect((preview as { after: string }).after).toMatch(/1 formula is/);
+    await store.apply('tu');
+    expect(postToolResult.mock.calls[0]![0]).toMatchObject({ status: 'success' });
+    expect([...loaded()].sort()).toEqual(['address', 'formulas']);
+  });
+
+  it('still refuses a large write when a cell was changed after the card was made', async () => {
+    const { store } = makeStore();
+    await propose(store, 'write_range', { address: 'A1:A201', cells: column(201) });
+    sheet().setValues('A150', [['typed since']]);
+    await store.apply('tu');
+    expect(cells('A149:A150')).toEqual([[''], ['typed since']]);
   });
 });

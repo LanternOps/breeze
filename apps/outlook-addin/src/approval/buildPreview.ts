@@ -14,7 +14,8 @@
  * In a draft the text goes in at the cursor. Outlook puts it in place of
  * selected text, so the card shows that text as "Before"; for a rewrite it
  * shows the whole draft. Apply is refused when that text is no longer the one
- * on the card, so nothing unseen is replaced.
+ * on the card: nothing unseen is replaced, and a text that the card says is
+ * replaced does not stay next to the new one.
  */
 import type { TargetCheck, WritePreview } from '@breeze/office-addin-core';
 import { requireString } from '../tools/helpers';
@@ -30,7 +31,11 @@ const ITEM_CHANGED =
   'The open email changed after this reply was proposed, so the draft was not created.';
 const DRAFT_CHANGED = 'The draft changed after this text was proposed, so it was not replaced.';
 const SELECTION_CHANGED =
-  'The text selected in your draft changed after this text was proposed, so it was not replaced.';
+  'The text shown on the card is no longer the text selected in your draft, so nothing was replaced. ' +
+  'To replace it, select it again and ask once more.';
+const SELECTED_SINCE =
+  'Some text is now selected in your draft and would have been replaced, so nothing was inserted. ' +
+  'Click where the new text should go and ask once more.';
 
 /** Subject and sender of a read-mode item; compose items go through draftPreview. */
 function describeItem(item: MailboxItem | undefined): string | null {
@@ -88,15 +93,15 @@ async function draftPreview(
       ? 'Replaces the text selected in your draft'
       : selected === null
         ? 'Inserted in your draft, at the cursor or at the top; selected text is replaced'
-        : 'Inserted in your draft at the cursor',
+        : 'Inserted in your draft at the cursor, or at the top if Outlook no longer knows where it was',
     ...(selected ? { before: selected } : {}),
     after,
     targetCheck: async () => {
       const moved = await sameItem();
       if (moved || selected === null) return moved;
-      // Nothing selected any more means that nothing goes: the text is inserted.
       const now = await readSelectedDraftText(item);
-      return now && now !== selected ? SELECTION_CHANGED : null;
+      if (selected) return now === selected ? null : SELECTION_CHANGED;
+      return now ? SELECTED_SINCE : null;
     },
   };
 }

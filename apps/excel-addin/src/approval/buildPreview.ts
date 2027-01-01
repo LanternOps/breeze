@@ -2,7 +2,8 @@
  * Write-preview builder (spec §5): reads what the target cells hold NOW
  * (formulas, not their results) so the Apply/Reject card can show what goes
  * and what comes. ≤200 cells renders a grid, which is also what Undo puts back
- * (tools/undo.ts); above that the same content as text, row by row.
+ * (tools/undo.ts); above that the same content as text, row by row,
+ * and only the formulas are read.
  *
  * A card that shows the cells' content is refused at Apply when that content
  * changed since: nobody approves losing what the card did not show.
@@ -36,7 +37,14 @@ import {
   resolveSheet,
   ToolInputError,
 } from '../tools/helpers';
-import { differingCells, nameCells, readEnteredCells, withUndoRecord } from '../tools/undo';
+import {
+  differingCells,
+  nameCells,
+  readEnteredCells,
+  readFormulas,
+  withUndoRecord,
+  type EnteredCells,
+} from '../tools/undo';
 
 export type { WritePreview };
 
@@ -51,9 +59,9 @@ type SheetTarget = {
 };
 /** A target whose content the card shows. */
 type ReadTarget = SheetTarget & {
-  /** The cells as they have to be entered to become the same again. */
   before: CellValue[][];
-  numberFormats: string[][];
+  /** What Undo needs; null above the grid cap, where nothing can be undone. */
+  undo: EnteredCells | null;
 };
 
 /**
@@ -113,6 +121,17 @@ async function captureSheetTarget(input: Record<string, unknown>, address: strin
   });
 }
 
+/** Up to the grid cap all that Undo needs, above it only what the card shows. */
+async function readCells(
+  context: Excel.RequestContext,
+  range: Excel.Range,
+  count: number,
+): Promise<{ before: CellValue[][]; undo: EnteredCells | null }> {
+  if (count > PREVIEW_GRID_CELL_CAP) return { before: await readFormulas(context, range), undo: null };
+  const undo = await readEnteredCells(context, range);
+  return { before: undo.cells, undo };
+}
+
 /** captureSheetTarget plus the content of the cells, checked again at Apply. */
 async function readSheetTarget(
   input: Record<string, unknown>,
@@ -121,12 +140,12 @@ async function readSheetTarget(
 ): Promise<ReadTarget> {
   return Excel.run(async (context) => {
     const { sheet, range } = await resolveTarget(context, input, address, dims);
-    const before = await readEnteredCells(context, range);
+    const { before, undo } = await readCells(context, range, dims.rows * dims.cols);
     const target = pinTo(sheet, range);
     return {
       ...target,
       before,
-      numberFormats: range.numberFormat as string[][],
+      undo,
       targetCheck: async () => (await target.targetCheck()) ?? cellsUnchanged(target, before),
     };
   });
@@ -136,7 +155,8 @@ function cellsUnchanged({ qualified, targetInput }: SheetTarget, before: CellVal
   return Excel.run(async (context) => {
     const sheet = await resolveSheet(context, targetInput.sheetName, undefined, targetInput.sheetId);
     const range = sheet.getRange(stripSheet(qualified));
-    const changed = differingCells(before, await readEnteredCells(context, range));
+    const now = await readCells(context, range, before.length * before[0]!.length);
+    const changed = differingCells(before, now.before);
     return changed.length === 0
       ? null
       : `The content of ${nameCells(qualified, changed)} changed after this change was proposed.`;
@@ -184,10 +204,10 @@ async function contentPreview(
 ): Promise<WritePreview> {
   const dims = { rows: written.length, cols: written[0]!.length };
   assertCellCap(dims.rows, dims.cols, `Write to ${address}`);
-  const { qualified, targetInput, targetCheck, before, numberFormats } = await readSheetTarget(input, address, dims);
+  const { qualified, targetInput, targetCheck, before, undo } = await readSheetTarget(input, address, dims);
   const after = written.map((row, r) => row.map((cell, c) => cell ?? before[r]?.[c] ?? ''));
   const count = dims.rows * dims.cols;
-  if (count <= PREVIEW_GRID_CELL_CAP)
+  if (undo)
     return {
       kind: 'grid',
       toolName,
@@ -195,7 +215,7 @@ async function contentPreview(
       before,
       after,
       changedCount: diffCount(before, after),
-      targetInput: { ...targetInput, ...withUndoRecord(numberFormats) },
+      targetInput: { ...targetInput, ...withUndoRecord(undo) },
       targetCheck,
     };
   const firstRow = parseAddress(qualified).startRow + 1;

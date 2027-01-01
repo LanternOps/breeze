@@ -2,6 +2,8 @@ import { describe, expect, it } from 'vitest';
 import { getOfficeMock, selectInDraft } from '../__tests__/officeMock';
 import { buildOutlookPreview } from './buildPreview';
 
+const INSERTED = 'Inserted in your draft at the cursor, or at the top if Outlook no longer knows where it was';
+
 describe('buildOutlookPreview', () => {
   it('returns a text variant carrying the full reply body for draft_reply', async () => {
     const body = 'Thanks, I will get back to you tomorrow.';
@@ -87,10 +89,10 @@ describe('buildOutlookPreview', () => {
     await expect(preview.targetCheck!()).resolves.toMatch(/open email changed/i);
   });
 
-  it('in a draft, says that the text is inserted at the cursor', async () => {
+  it('in a draft, says that the text is inserted at the cursor, or at the top', async () => {
     getOfficeMock().setItem({ body: 'my own two paragraphs' }, 'compose');
     const preview = await buildOutlookPreview('draft_reply', { body: 'An ending.', replyAll: true });
-    expect(preview).toMatchObject({ kind: 'text', target: 'Inserted in your draft at the cursor', after: 'An ending.' });
+    expect(preview).toMatchObject({ kind: 'text', target: INSERTED, after: 'An ending.' });
     expect((preview as { before?: string }).before).toBeUndefined();
   });
 
@@ -101,7 +103,29 @@ describe('buildOutlookPreview', () => {
     expect(preview).toMatchObject({ target: 'Replaces the text selected in your draft', before: 'lose that' });
     await expect(preview.targetCheck!()).resolves.toBeNull();
     selectInDraft(item, 0, 20);
-    await expect(preview.targetCheck!()).resolves.toMatch(/selected in your draft changed/i);
+    await expect(preview.targetCheck!()).resolves.toMatch(/no longer the text selected in your draft.*select it again/i);
+  });
+
+  it.each(['nothing is selected', 'the cursor is in the subject line', 'the selection cannot be read'])(
+    'refuses to replace selected text when %s by then',
+    async (why) => {
+      const mock = getOfficeMock();
+      const item = mock.setItem({ body: 'keep this, lose that' }, 'compose');
+      selectInDraft(item, 11, 20);
+      const preview = await buildOutlookPreview('draft_reply', { body: 'new' });
+      if (why.startsWith('nothing')) selectInDraft(item, 20);
+      else if (why.includes('subject')) item.selectionSource = 'subject';
+      else mock.failSelectionGet = true;
+      await expect(preview.targetCheck!()).resolves.toMatch(/select it again/i);
+    },
+  );
+
+  it('refuses to insert over text that was selected after the card was made', async () => {
+    const item = getOfficeMock().setItem({ body: 'keep this' }, 'compose');
+    const preview = await buildOutlookPreview('draft_reply', { body: 'new' });
+    await expect(preview.targetCheck!()).resolves.toBeNull();
+    selectInDraft(item, 0, 4);
+    await expect(preview.targetCheck!()).resolves.toMatch(/now selected in your draft/i);
   });
 
   it.each(['the cursor is in the subject line', 'the selection cannot be read'])(

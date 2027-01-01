@@ -10,8 +10,8 @@
  *  - *OrNullObject lookups expose isNullObject; null objects propagate
  *  - Excel.run() performs one trailing sync after the callback returns
  *  - what is written to `values` or `formulas` is taken as if it were typed: a
- *    text beginning with "=" becomes a formula, "5" a number, an ISO date a
- *    number with a date format; a leading apostrophe or a cell formatted as
+ *    text beginning with "=" becomes a formula, "5" a number, an ISO date or
+ *    "3/4" a number with a date format; a leading apostrophe or a cell formatted as
  *    text ("@") keeps it text; null leaves the cell alone, '' empties it
  *  - `formulas` reads the formula text, or a constant with its own type
  * Documented leniencies (do NOT rely on these in src/ production code):
@@ -107,10 +107,12 @@ export class MockSheetState {
     } else if (value.startsWith('=')) {
       this.formulas.set(k, value);
       this.cells.set(k, this.calculate(value));
-    } else if (/^\d{4}-\d\d-\d\d$/.test(value)) {
-      this.cells.set(k, Date.parse(value) / 86_400_000 + 25_569); // Excel's day number
+    } else if (/^\d{4}-\d\d-\d\d$/.test(value) || /^\d{1,2}\/\d{1,2}$/.test(value)) {
+      const isMonthAndDay = value.includes('/');
+      const day = isMonthAndDay ? `2026-${value.split('/').map((n) => n.padStart(2, '0')).join('-')}` : value;
+      this.cells.set(k, Date.parse(day) / 86_400_000 + 25_569); // Excel's day number
       if ((this.formats.get(k)?.numberFormat ?? 'General') === 'General')
-        this.formats.set(k, { ...this.formats.get(k), numberFormat: 'yyyy-mm-dd' });
+        this.formats.set(k, { ...this.formats.get(k), numberFormat: isMonthAndDay ? 'd-mmm' : 'yyyy-mm-dd' });
     } else if (value.trim() !== '' && !Number.isNaN(Number(value))) {
       this.cells.set(k, Number(value));
     } else if (/^(true|false)$/i.test(value)) {
