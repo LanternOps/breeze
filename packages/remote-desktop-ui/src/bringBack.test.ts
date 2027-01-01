@@ -81,9 +81,7 @@ describe('the user', () => {
     back.acceptUser();
     expect(back.holdsInput()).toBe(false);
     expect(back.userIsAway()).toBe(false);
-    loss();
     expect(back.userToAskFor()).toBeUndefined();
-    expect(back.holdsInput()).toBe(false);
   });
 
   it('learns a name that was not known, and holds input when it is another one later', () => {
@@ -319,4 +317,65 @@ it('keeps nothing for another session', () => {
   expect(back.webSocketConfig()).toBeNull();
   back.reset(7);
   expect(back.userToAskFor()).toBe(7);
+});
+
+describe('a user the operator only accepted', () => {
+  it('is not known after the next loss, so input waits for the operator again, each time', () => {
+    back.switchUser(OLIVE);
+    loss();
+    back.onSessions([MAX]);
+    back.acceptUser();
+    expect(back.holdsInput()).toBe(false);
+    for (let i = 0; i < 2; i++) {
+      loss();
+      expect(back.userToAskFor()).toBeUndefined();
+      expect([back.holdsInput(), back.userIsAway()]).toEqual([true, true]);
+      expect(back.onSessions([MAX])).toBe(false);
+      back.acceptUser();
+      expect(back.holdsInput()).toBe(false);
+    }
+  });
+
+  it('is waited for again when a change of the user failed', () => {
+    back.acceptUser();
+    back.switchUser(OLIVE)();
+    loss();
+    expect(back.userIsAway()).toBe(true);
+  });
+
+  it('is settled by a choice, a new session and VNC', () => {
+    for (const settle of [() => back.switchUser(OLIVE), () => back.reset(undefined), () => back.leaveWebRTC()]) {
+      back.acceptUser();
+      settle();
+      loss();
+      expect(back.userIsAway()).toBe(false);
+    }
+  });
+});
+
+describe('over WebSocket, which cannot ask for a user', () => {
+  it('input waits for the operator when one was chosen, and only then', () => {
+    back.newWebSocket();
+    expect(back.holdsInput()).toBe(false);
+    back.switchUser(OLIVE);
+    back.newWebSocket();
+    expect(back.userIsAway()).toBe(true);
+    back.acceptUser();
+    // This agent shows its own session, always the same one.
+    back.newWebSocket();
+    expect(back.holdsInput()).toBe(false);
+  });
+});
+
+it('a message of the secure desktop before the answer does not lose the screen', () => {
+  back.askForMonitor(RIGHT);
+  expect(back.onMonitorSwitched(switched(0))).toBeNull(); // the computer shows its sign-in desktop
+  back.onMonitorSwitched(switched(1)); // the answer
+  loss();
+  expect(back.onMonitors([LEFT, RIGHT])).toBe(1);
+  back.askAgain(1);
+  expect(back.onMonitorSwitched(switched(0))).toBe('refused');
+  expect(back.onMonitorSwitched(switched(1))).toBe('restored');
+  loss();
+  expect(back.onMonitors([LEFT, RIGHT])).toBe(1);
 });

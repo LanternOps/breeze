@@ -303,6 +303,7 @@ export const en = {
   userAwayTitle: 'This may be another user',
   userMissing: '{name} is not signed in there any more. Your keyboard and mouse are not sent.',
   userSilent: 'The remote computer does not say if this is still {name}. Your keyboard and mouse are not sent.',
+  userUnknown: 'This is a new connection, and no user was chosen for it. Your keyboard and mouse are not sent.',
   userAwayChoose: 'Choose a user in the bar above, or continue with the picture you see.',
   userAwayOnly: 'Look at the picture first. Continue only if it is the right one.',
   userAwayContinue: 'Continue with this picture',

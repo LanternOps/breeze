@@ -34,8 +34,9 @@ export const BRING_BACK_LIMIT_MS = 5_000;
  * Whether the connection shows the user it asked for.
  * `none`: it asked for nobody. `missing`: it shows somebody else.
  * `silent`: no list came in time; a later one can still settle it.
+ * `unknown`: there is no user to ask for, but the one before was only accepted.
  */
-type UserCheck = 'none' | 'waiting' | 'there' | 'missing' | 'silent';
+type UserCheck = 'none' | 'waiting' | 'there' | 'missing' | 'silent' | 'unknown';
 
 interface MonitorRequest extends RemoteMonitor {
   /** Asked for by the viewer after a new connection, not by the operator. */
@@ -54,9 +55,13 @@ export class BringBack {
   picture: PictureChoice | null = null;
 
   private check: UserCheck = 'none';
+  /** The operator went on with a picture although the chosen user was not there. */
+  private accepted = false;
   private monitor: RemoteMonitor | null = null;
   /** Requests the agent has not answered. It answers them in order. */
   private requests: MonitorRequest[] = [];
+  /** A request that another screen seemed to answer. The secure desktop of Windows says the same unasked. */
+  private missed: MonitorRequest | null = null;
   /** The chosen screen is still to be asked for on this connection. */
   private monitorIsDue = false;
   private blocked = false;
@@ -68,6 +73,7 @@ export class BringBack {
     this.bitrate = null;
     this.picture = null;
     this.check = 'none';
+    this.accepted = false;
     this.forgetMonitor();
     this.blocked = false;
     this.blockEnded = false;
@@ -75,12 +81,20 @@ export class BringBack {
 
   /** A new connection is installed. What the old one still had open is settled. */
   newConnection(): void {
-    this.check = this.user ? 'waiting' : 'none';
+    // For nobody the agent can choose anybody, also somebody else than last time.
+    this.check = this.user ? 'waiting' : this.accepted ? 'unknown' : 'none';
     // The last click counts, answered or not.
     const last = this.requests[this.requests.length - 1];
     if (last) this.monitor = { index: last.index, name: last.name };
     this.requests = [];
+    this.missed = null;
     this.monitorIsDue = this.monitor !== null;
+    this.endBlock();
+  }
+
+  /** A WebSocket cannot ask for a user and sends no list. It shows the session its agent runs in. */
+  newWebSocket(): void {
+    this.check = this.user ? 'silent' : 'none';
     this.endBlock();
   }
 
@@ -88,6 +102,7 @@ export class BringBack {
   leaveWebRTC(): void {
     this.user = null;
     this.check = 'none';
+    this.accepted = false;
     this.forgetMonitor();
     this.endBlock();
   }
@@ -100,19 +115,22 @@ export class BringBack {
 
   /** The operator chose a user. Returns what undoes it when the switch fails. */
   switchUser(user: RemoteUser): () => void {
-    const before = { user: this.user, monitor: this.monitor, requests: this.requests };
+    const before = { user: this.user, accepted: this.accepted, monitor: this.monitor, requests: this.requests };
     if (this.user?.sessionId !== user.sessionId) this.forgetMonitor();
     this.user = user;
+    this.accepted = false;
     return () => {
       this.user = before.user;
+      this.accepted = before.accepted;
       this.monitor = before.monitor;
       this.requests = before.requests;
     };
   }
 
-  /** The operator goes on with the picture as it is. */
+  /** The operator goes on with the picture as it is, until the next connection. */
   acceptUser(): void {
     this.user = null;
+    this.accepted = true;
     this.check = 'none';
   }
 
@@ -137,7 +155,7 @@ export class BringBack {
 
   /** The same, and there is nothing more to wait for: the operator decides. */
   userIsAway(): boolean {
-    return this.check === 'missing' || this.check === 'silent';
+    return this.check === 'missing' || this.check === 'silent' || this.check === 'unknown';
   }
 
   userIsSilent(): boolean {
@@ -184,8 +202,15 @@ export class BringBack {
     // With a reason it is the new size or place of the screen that is shown.
     if (msg.reason !== undefined) return null;
     const at = this.requests.findIndex((request) => request.index === msg.index);
+    const late = this.missed;
+    if (at === -1 && late && late.index === msg.index) {
+      this.missed = null;
+      this.monitor = { index: late.index, name: late.name };
+      return 'restored';
+    }
     const [answered] = at === -1 ? this.requests.splice(0, 1) : this.requests.splice(0, at + 1).slice(-1);
     if (!answered) return null;
+    this.missed = at === -1 ? answered : null;
     if (at !== -1) {
       this.monitor = { index: answered.index, name: answered.name };
       return answered.again ? 'restored' : null;
@@ -234,6 +259,7 @@ export class BringBack {
   private forgetMonitor(): void {
     this.monitor = null;
     this.requests = [];
+    this.missed = null;
     this.monitorIsDue = false;
   }
 

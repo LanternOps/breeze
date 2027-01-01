@@ -387,7 +387,7 @@ function DesktopSession({ connection, host, onDisconnect, onError: onErrorProp, 
   // What a new connection must bring back: the user, the screen, the limits.
   const [bringBack] = useState(() => new BringBack());
   /** Whether the picture may be that of another user than the one who was chosen. */
-  const waitsForUser = useCallback(() => transportRef.current === 'webrtc' && bringBack.holdsInput(), [bringBack]);
+  const waitsForUser = useCallback(() => transportRef.current !== 'vnc' && bringBack.holdsInput(), [bringBack]);
   // The user who is not there any more; the operator decides how to go on.
   const [awayUser, setAwayUser] = useState<AwayUser | null>(null);
   /** The name of a user the operator could not change to, until the session before is back. */
@@ -653,6 +653,8 @@ function DesktopSession({ connection, host, onDisconnect, onError: onErrorProp, 
   }, []);
   // "End session" was clicked while something was being transferred.
   const [endQuestion, setEndQuestion] = useState<{ byPointer: boolean } | null>(null);
+  const endQuestionRef = useRef(endQuestion);
+  endQuestionRef.current = endQuestion;
   useEffect(() => {
     if (status === 'error' || status === 'disconnected') setEndQuestion(null);
   }, [status]);
@@ -697,9 +699,9 @@ function DesktopSession({ connection, host, onDisconnect, onError: onErrorProp, 
   /** Shows what the list of sessions said about the user who was asked for. */
   const showUser = useCallback(() => {
     const { user } = bringBack;
-    const away = bringBack.userIsAway() && user;
+    const away = bringBack.userIsAway();
     setActiveSessionId(away ? null : user?.sessionId ?? null);
-    setAwayUser(away ? { name: remoteUserLabel(user, stringsRef.current), silent: bringBack.userIsSilent() } : null);
+    setAwayUser(away ? { name: user && remoteUserLabel(user, stringsRef.current), silent: bringBack.userIsSilent() } : null);
     // "Restored previous session" would not be true.
     if (away) dismissWarning('user');
     if (bringBack.holdsInput()) return;
@@ -711,10 +713,12 @@ function DesktopSession({ connection, host, onDisconnect, onError: onErrorProp, 
   /** A new connection is up: says what it did not bring back. */
   const sayWhatChanged = useCallback(() => {
     if (bringBack.takeEndedBlock()) warn('block', stringsRef.current.blockEnded);
-    if (failedSwitchRef.current === null) return;
-    warn('user', formatViewerString(stringsRef.current.switchRestored, { name: failedSwitchRef.current }));
-    failedSwitchRef.current = null;
-  }, [bringBack, warn]);
+    if (failedSwitchRef.current !== null) {
+      warn('user', formatViewerString(stringsRef.current.switchRestored, { name: failedSwitchRef.current }));
+      failedSwitchRef.current = null;
+    }
+    if (bringBack.userIsAway()) showUser();
+  }, [bringBack, warn, showUser]);
 
   const setTransportState = useCallback((t: Transport | null) => {
     transportRef.current = t;
@@ -1217,7 +1221,7 @@ function DesktopSession({ connection, host, onDisconnect, onError: onErrorProp, 
           setErrorMessage(null);
           sayWhatChanged();
           // Ensure keyboard input is captured without an extra click.
-          focusKeyboardTarget(videoRef.current);
+          if (!endQuestionRef.current) focusKeyboardTarget(videoRef.current);
         },
         onDisconnected: () => {
           if (webrtcRef.current !== sessionWrapper) return;
@@ -1346,6 +1350,8 @@ function DesktopSession({ connection, host, onDisconnect, onError: onErrorProp, 
     const isStale = () => wsAttemptRef.current !== attempt;
     // The server takes the chosen limits only once it has accepted the stream.
     let accepted = false;
+    bringBack.newWebSocket();
+    setAwayUser(null);
     const sendLimits = () => {
       const config = accepted && bringBack.webSocketConfig();
       if (config) wsRef.current?.sendRaw(JSON.stringify(config));
@@ -1364,7 +1370,8 @@ function DesktopSession({ connection, host, onDisconnect, onError: onErrorProp, 
         setErrorMessage(null);
         accepted = true;
         sendLimits();
-        canvasRef.current?.focus();
+        sayWhatChanged();
+        if (!endQuestionRef.current) canvasRef.current?.focus();
       },
       onDisconnected: () => {
         if (isStale()) return;
@@ -1767,6 +1774,8 @@ function DesktopSession({ connection, host, onDisconnect, onError: onErrorProp, 
     const linkedSessionId = params.mode === 'desktop' ? params.targetSessionId : undefined;
     bringBack.reset(linkedSessionId);
     failedSwitchRef.current = null;
+    switchingSessionRef.current = false;
+    setSwitchingSession(null);
     setAwayUser(null);
     setSessions([]);
     setActiveSessionId(linkedSessionId ?? null);
@@ -3028,7 +3037,8 @@ function DesktopSession({ connection, host, onDisconnect, onError: onErrorProp, 
     // briefly for it rather than silently dropping to the lossy fallback.
     await inputCapabilitiesRef.current.settled(INPUT_CAPABILITIES_WAIT_MS);
     if (viewOnlyRef.current) return;
-    if (inputBlocked()) {
+    // A paste belongs to the connection it began on.
+    if (inputBlocked() || closures !== inputClosuresRef.current) {
       sayStopped();
       return;
     }
@@ -3051,7 +3061,7 @@ function DesktopSession({ connection, host, onDisconnect, onError: onErrorProp, 
         } : null,
         sendInput: event => sendInputFn({ ...event }),
         onProgress: setPasteProgress,
-        isCancelled: () => pasteCancelRef.current || viewOnlyRef.current,
+        isCancelled: () => pasteCancelRef.current || viewOnlyRef.current || closures !== inputClosuresRef.current,
         yieldToUi: () => new Promise(r => setTimeout(r, 5)),
       });
       sayStopped();
@@ -3455,6 +3465,9 @@ function DesktopSession({ connection, host, onDisconnect, onError: onErrorProp, 
     const user: RemoteUser = { sessionId, username: target?.username ?? null };
     const label = remoteUserLabel(user, strings);
     const backToUserBefore = bringBack.switchUser(user);
+    // Another session of this window, or the end: nothing below concerns it.
+    const generation = sessionGenerationRef.current;
+    const isOver = () => userDisconnectRef.current || sessionGenerationRef.current !== generation;
     failedSwitchRef.current = null;
     dismissWarning('user');
     if (sessionId !== activeSessionId) dismissWarning('monitor');
@@ -3494,7 +3507,7 @@ function DesktopSession({ connection, host, onDisconnect, onError: onErrorProp, 
       if (!ok) throw new Error('WebRTC connection failed');
       setActiveSessionId(sessionId);
     } catch (err) {
-      if (userDisconnectRef.current) return;
+      if (isOver()) return;
       backToUserBefore();
       if (err instanceof RelayRequiredError) {
         setStatus('error');
@@ -3511,8 +3524,9 @@ function DesktopSession({ connection, host, onDisconnect, onError: onErrorProp, 
       };
       try {
         // Says that it is back once it is connected.
-        if (!await connectWebRTC(auth) && !userDisconnectRef.current) notRestored();
+        if (!await connectWebRTC(auth) && !isOver()) notRestored();
       } catch (err) {
+        if (isOver()) return;
         if (err instanceof RelayRequiredError) {
           setStatus('error');
           setConnectedAt(null);
@@ -3523,8 +3537,10 @@ function DesktopSession({ connection, host, onDisconnect, onError: onErrorProp, 
         notRestored();
       }
     } finally {
-      switchingSessionRef.current = false;
-      setSwitchingSession(null);
+      if (sessionGenerationRef.current === generation) {
+        switchingSessionRef.current = false;
+        setSwitchingSession(null);
+      }
     }
   }, [strings, sessions, activeSessionId, bringBack, connectWebRTC, releaseAllKeys, setTransportState, stopReconnect, warn, dismissWarning]);
 
@@ -3820,6 +3836,7 @@ function DesktopSession({ connection, host, onDisconnect, onError: onErrorProp, 
     if (hangingUpRef.current) return;
     hangingUpRef.current = true;
     userDisconnectRef.current = true;
+    pasteCancelRef.current = true;
     cancelSwitch();
     stopReconnect();
     reconnectInFlightRef.current = false;
@@ -4194,10 +4211,10 @@ function DesktopSession({ connection, host, onDisconnect, onError: onErrorProp, 
           </div>
         )}
 
-        {awayUser && transport === 'webrtc' && status === 'connected' && (
+        {awayUser && transport !== 'vnc' && status === 'connected' && (
           <UserAwayCard
             {...awayUser}
-            canChoose={sessions.length > 1}
+            canChoose={transport === 'webrtc' && sessions.length > 1}
             onContinue={() => {
               bringBack.acceptUser();
               showUser();

@@ -167,6 +167,51 @@ describe('the user after a lost line', () => {
     expect(s.asked()).toEqual([undefined, 2, 2, undefined]);
   });
 
+  it('asks again after the next loss when the operator only accepted the picture', async () => {
+    const s = await withMax();
+    await sessions(await s.lose(), [OLIVE]);
+    await click(screen.getByText(en.userAwayContinue));
+    for (let i = 0; i < 2; i++) {
+      const peer = await s.lose();
+      expect(card()!.textContent).toContain(en.userUnknown);
+      await sessions(peer, [OLIVE]);
+      await typeInto(s);
+      expect(inputTypes(peer)).toEqual([]);
+      await click(screen.getByText(en.userAwayContinue));
+      await typeInto(s);
+      expect(inputTypes(peer)).toContain('key_down');
+    }
+  });
+
+  it('holds input on WebSocket, where no user can be asked for', async () => {
+    mocks.connectWebRTC.mockResolvedValue(null);
+    const view = await renderViewer(DesktopViewer, { connection: { ...authorized(), targetSessionId: 2 }, host: fakeHost(NATIVE).host });
+    await advance(0);
+    const [socket] = FakeSocket.all;
+    await act(async () => { socket.open(); });
+    await act(async () => { socket.receive(JSON.stringify({ type: 'connected', device: { hostname: 'PC-1', osType: 'windows' } })); });
+    const input = () => socket.sent.filter((m) => m.type === 'input').length;
+    const canvas = view.container.querySelector('canvas[tabindex]')!;
+    await act(async () => { press(canvas, 'a'); });
+    expect(card()).toBeTruthy();
+    expect(input()).toBe(0);
+    await click(screen.getByText(en.userAwayContinue));
+    await act(async () => { press(canvas, 'a'); });
+    expect(input()).toBeGreaterThan(0);
+  });
+
+  it('a paste from before the loss is not typed into the new connection, also beside a new one', async () => {
+    const reads: Array<(text: string) => void> = [];
+    const s = await withMax({ readPasteText: () => new Promise((r) => { reads.push(r); }) });
+    await click(screen.getByText(en.pasteText));
+    const peer = await s.lose();
+    await sessions(peer);
+    await click(screen.getByText(en.pasteText));
+    await act(async () => { reads[0]('old'); });
+    await advance(2_000);
+    expect(JSON.stringify([...peer.control.sent, ...(peer.input as unknown as { sent: unknown[] }).sent])).not.toMatch(/old|"o"/);
+  });
+
   it('gives the keyboard back to the picture after "Continue"', async () => {
     const s = await withMax();
     await sessions(await s.lose(), [OLIVE]);
@@ -323,6 +368,24 @@ describe('a change of the user that fails', () => {
     expect(warnings()).toEqual([]);
     expect(picker().value).toBe('1');
   });
+});
+
+it('a change of the user that is still open does not reach into the next session of the window', async () => {
+  const s = await withMax();
+  const peers = mocks.connectWebRTC.getMockImplementation()!;
+  let answer!: (value: null) => void;
+  mocks.connectWebRTC.mockImplementationOnce(() => new Promise((r) => { answer = r; }));
+  await choose(1);
+  mocks.connectWebRTC.mockImplementation(peers);
+  await s.rerender({ connection: { ...authorized(), osType: 'windows' } });
+  const attempts = mocks.connectWebRTC.mock.calls.length;
+  await connected(s.peers[2]);
+  await act(async () => { answer(null); });
+  await advance(0);
+  expect(mocks.connectWebRTC.mock.calls).toHaveLength(attempts);
+  expect(screen.queryByText(/Switching to/)).toBeNull();
+  await s.lose();
+  expect(s.asked().slice(-1)).toEqual([undefined]);
 });
 
 describe('the screen after a lost line', () => {

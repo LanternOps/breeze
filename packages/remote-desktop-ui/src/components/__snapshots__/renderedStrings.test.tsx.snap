@@ -1686,6 +1686,17 @@ exports[`the session > after a lost line: the user is refused 1`] = `
 ]
 `;
 
+exports[`the session > after two lost lines: the picture was only accepted 1`] = `
+[
+  "button[title]: No clipboard channel: the clipboard is disabled by policy in both directions, or the agent does not support it.",
+  "span: Clipboard off",
+  "p: This may be another user",
+  "p: This is a new connection, and no user was chosen for it. Your keyboard and mouse are not sent.",
+  "p: Look at the picture first. Continue only if it is the right one.",
+  "button: Continue with this picture",
+]
+`;
+
 exports[`the session > connected without a clipboard 1`] = `
 [
   "span: 0:00",

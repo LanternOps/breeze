@@ -238,6 +238,31 @@ describe('"End session" in the bar', () => {
     expect(s.onDisconnect).toHaveBeenCalledTimes(1);
   });
 
+  it('which stops the paste at once', async () => {
+    const s = await open({ readPasteText: async () => 'x'.repeat(200_000) });
+    await act(async () => { s.peer.control.receive({ type: 'input_capabilities', typeText: true }); });
+    await click(screen.getByText(en.pasteText));
+    await advance(20);
+    expect(s.peer.control.sent.some((m) => m.type === 'type_text')).toBe(true);
+    await click(button()!);
+    mocks.end.mockReturnValue(new Promise(() => {}));
+    await click(screen.getByTestId('end-session-confirm'));
+    const count = () => s.peer.control.sent.length + (s.peer.input as FakeChannel).sent.length;
+    await advance(50);
+    const sent = count();
+    await advance(500);
+    expect(count()).toBe(sent);
+  });
+
+  it('the question keeps the focus when the line is lost and comes back', async () => {
+    const s = await pasting();
+    const keep = screen.getByText(en.endQuestionKeep);
+    await lose(s.peer);
+    expect(document.activeElement).toBe(keep);
+    await connected(s.peers[1]);
+    expect(document.activeElement).toBe(keep);
+  });
+
   it('asks while the clipboard is on its way', async () => {
     const { clipboard } = fakeHost().host;
     const s = await open({ clipboard: { ...clipboard, readText: () => new Promise(() => {}) } });

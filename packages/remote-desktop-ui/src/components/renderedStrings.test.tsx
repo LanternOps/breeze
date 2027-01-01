@@ -750,6 +750,16 @@ const sessionScenarios: Record<string, Scenario> = {
   },
   'after a lost line: the user is gone, others are there': () => comesBackAs(USERS(1, 3)),
   'after a lost line: the user is gone, and it is one picture': () => comesBackAs(USERS(1)),
+  'after two lost lines: the picture was only accepted': async () => {
+    await comesBackAs(USERS(1));
+    await click(screen.getByText(catalog.userAwayContinue));
+    const before = texts();
+    const peers = await Promise.all(mocks.connectWebRTC.mock.results.map(({ value }) => value as Promise<unknown>));
+    await act(async () => { mocks.connectWebRTC.mock.calls[peers.length - 1][1].onDisconnected(); });
+    await wait();
+    await act(async () => { mocks.connectWebRTC.mock.calls[peers.length][1].onConnected(); });
+    return added(before);
+  },
   'after a lost line: nobody says who it is, and a key is pressed': async () => {
     const lines = await comesBackAs();
     await act(async () => { fireEvent.keyDown(document.querySelector('video')!, { key: 'a', code: 'KeyA' }); });

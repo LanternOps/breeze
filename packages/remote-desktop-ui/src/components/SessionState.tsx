@@ -42,6 +42,7 @@ export function StateCard({ label, className, children }: CardProps) {
   const ref = useRef<HTMLDivElement>(null);
   useEffect(() => {
     const active = document.activeElement;
+    if (active?.closest('[role="dialog"]')) return;
     const card = ref.current;
     if (!active || active === document.body || card?.parentElement?.contains(active)) card?.focus({ preventScroll: true });
   }, []);
