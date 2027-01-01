@@ -31,6 +31,7 @@ export const FANOUT_MODULES: Record<string, { guards: number; reason: string }> 
   'services/automationWebhookContext.ts': { guards: 1, reason: 'partner-wide automation webhook: owner-context org allowlist the run targets' },
   // --- workers and schedulers ---------------------------------------------
   'jobs/alertWorker.ts': { guards: 2, reason: 'scheduled alert rule evaluation over orgs and devices, filtered through alertSweepEligibility' },
+  'services/alertSweepScope.ts': { guards: 2, reason: 'backup monitors of devices that are not online (#13899): org and device filtered through alertSweepEligibility; the chunk read of the per-minute sweep (#13616) only narrows the ids that sweep selected' },
   'services/monitors/networkCheckAlertSweep.ts': { guards: 2, reason: 'network-check alert sweep org enumeration' },
   'services/alertSweepEligibility.ts': { guards: 9, reason: 'the one alert evaluation eligibility definition (live org, not Quick Support, not the holding org, not ephemeral): SQL conditions for the sweeps, row predicates for the per-org gates and the run-time re-check of one queued device; counts its four helper declarations, their internal calls and the holding-org predicates they carry' },
   'services/monitors/diskRunway/orgSweep.ts': { guards: 2, reason: 'disk runway nightly alert sweep (#13090): org eligibility leaves Quick Support and the holding org out, and candidate devices exclude parked and ephemeral devices' },
