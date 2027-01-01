@@ -59,7 +59,7 @@ const ssrBranding = loginContext ? loginContext.branding : undefined;
     <div class="flex min-h-screen">
 
       <!-- Left branded panel (partner-aware island) -->
-      <AuthPanelBranding tagline={tagline} partnerSlug={partnerSlug} ssrBranding={ssrBranding} client:load />
+      <AuthPanelBranding tagline={tagline} year={new Date().getFullYear()} partnerSlug={partnerSlug} ssrBranding={ssrBranding} client:load />
 
       <!-- Right form panel -->
       <div class="flex flex-1 flex-col items-center justify-center px-6 py-12 sm:px-12">

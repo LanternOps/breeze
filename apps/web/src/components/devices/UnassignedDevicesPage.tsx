@@ -21,6 +21,7 @@ import '../../lib/i18n';
 import { replaceUrl } from '../../lib/replaceUrl';
 import { useDeviceListPreview } from './list/useDeviceListPreview';
 import { MAX_BATCH, UnassignedDevicesList } from './UnassignedDevicesList';
+import { formatDateTime } from '@/lib/dateTimeFormat';
 
 /** One row of GET /pre-assignment/devices. Identity fields are device-reported. */
 export interface ParkedDeviceRow extends ParkedDeviceSummary {
@@ -245,7 +246,7 @@ function UnassignedDevicesContent() {
     void load();
   };
 
-  const formatDate = (value: string | null) => (value ? new Date(value).toLocaleString() : t('unassignedDevices.never'));
+  const formatDate = (value: string | null) => (value ? formatDateTime(value) : t('unassignedDevices.never'));
 
   const changeTab = (next: string) => {
     // Already there: the address keeps the key the panel is showing.

@@ -5,6 +5,7 @@ import { useRecordFetch } from "@/hooks/useRecordOrg";
 import { useTranslation } from "react-i18next";
 import "../../lib/i18n";
 import { useStableT } from '@/lib/i18n/useStableT';
+import { STICKY_TABLE_HEAD } from '@/components/shared/stickyTableHead';
 
 type ChangeItem = {
   id: string;
@@ -394,7 +395,7 @@ export default function DeviceChangeHistoryTab({
       <div className="mt-4 overflow-hidden rounded-md border">
         <div className="max-h-[560px] overflow-auto">
           <table className="min-w-full divide-y">
-            <thead className="sticky top-0 bg-muted/40">
+            <thead className={STICKY_TABLE_HEAD}>
               <tr className="text-left text-xs font-semibold uppercase tracking-wide text-muted-foreground">
                 <th className="px-4 py-3">
                   {t("deviceChangeHistoryTab.colWhen")}

@@ -1075,7 +1075,7 @@
     "effectiveConfiguration": "Effective Configuration",
     "refresh": "Refresh",
     "from": "From:",
-    "inheritedFrom": "Based on {{name}}",
+    "inheritedFrom": "Based on <policy/>",
     "notEnforced": "Not enforced",
     "usingBreezeDefaults": "— using Breeze Defaults",
     "inheritanceChain": "Precedence",
@@ -1096,7 +1096,7 @@
     "viaLevel": "via {{level}}",
     "managedByYourMsp": "Managed by your MSP",
     "precedenceLegend": "Most specific wins, per feature: Device › Device group › Site › Organization › All organizations. A closer policy replaces the whole feature; it does not merge.",
-    "lostClause": "Replaced for {{features}} by {{winner}}: {{reason}}.",
+    "lostClause": "Replaced for {{features}} by <policy/>: {{reason}}.",
     "lostReasons": {
       "more_specific_level": "it is set at a more specific level",
       "lower_priority_number": "same level, lower priority number",
@@ -1104,7 +1104,7 @@
     },
     "restriction": {
       "restrictedBy": "{{feature}} is restricted by",
-      "throughGroup": "through the group \"{{group}}\".",
+      "throughGroup": "through the group \"<group/>\".",
       "explain": "The group matches on details the device reports about itself, so this policy can only make settings stricter. The device gets the stricter value of each setting:",
       "promptUnreadable": "The session prompt settings could not be read, so remote sessions will not start until the policy is saved again.",
       "restrictionUnreadable": "The restricting policy's settings could not be read, so the device gets no extra destinations while isolated.",
@@ -1156,7 +1156,7 @@
       "peripheralExplainAdmission": "The device has not been admitted to this group yet, so until it is, the group's policy applies only to the device classes where it is at least as strict as the rule the device otherwise gets. The device's rule per class:",
       "peripheralExplain": "This group is not used to run anything on its devices, so its policy applies only to the device classes where it is at least as strict as the rule the device otherwise gets. The device's rule per class:",
       "afterAdmission": "Once the device is admitted to the group, this policy applies in full.",
-      "peripheralRule": "{{action}}, from {{policy}}",
+      "peripheralRule": "{{action}}, from <policy/>",
       "peripheralFromRestriction": "stricter, so the group's policy applies",
       "peripheralNoRule": "No device class has a rule, so peripherals are allowed.",
       "peripheralClassesUnreadable": "The device's rule per device class could not be read. Its Peripherals tab shows the rules it gets."

@@ -51,6 +51,16 @@ Pax8 connects with your Pax8 **OAuth client credentials**. Once connected, Breez
   Pax8 write actions (connecting, syncing, mapping companies, linking subscriptions, and authoring or submitting orders) are **MFA-gated** on the server. If you see an "MFA required" message, enable multi-factor authentication on your Breeze account and retry.
 </Aside>
 
+**Disconnecting Pax8**
+
+Click **Disconnect** in the **Connection** card. The button is shown to users who can manage billing, and the action is MFA-gated. Breeze asks first and names how many customers are mapped.
+
+- **What stops:** the client ID, the client secret, the webhook secret, and the cached access token are deleted. Breeze no longer reads from Pax8 or sends orders to it. Quotes accepted while Pax8 is disconnected do not create a Pax8 order, also not after you connect again.
+- **What stays:** the company mapping, the linked subscriptions, and all orders with their history.
+- **Open orders:** if an order was sent to Pax8 and its answer is still open, Breeze refuses to disconnect and names the organization. Wait until the order has finished, or open it in the organization's **Pax8** tab and click **Reconcile**. Then disconnect again.
+
+To connect again, enter both credentials in the same card. Breeze goes on with the same mapping. If you connect a different Pax8 account, a mapped company that does not exist in that account keeps its organization but gets no new data, and an order for it fails at Pax8. Set its organization to **Unmapped** in the **Company mapping** table, and map the company of the new account.
+
 **What syncs from Pax8**
 
 - **Companies** — your Pax8 client companies, with status, shown in the **Company mapping** table. Map each Pax8 company to a Breeze organization (or leave it unmapped).

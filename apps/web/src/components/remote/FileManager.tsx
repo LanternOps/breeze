@@ -57,6 +57,7 @@ import { AGENT_MAX_FILE_READ_BYTES, ERROR_CODES } from '@breeze/shared';
 import { i18n } from '@/lib/i18n';
 import '@/lib/i18n';
 import { randomUuid } from '@/lib/randomUuid';
+import { STICKY_TABLE_HEAD } from '@/components/shared/stickyTableHead';
 
 export type FileEntry = {
   name: string;
@@ -1308,7 +1309,7 @@ export default function FileManager({
         >
           {/* Beside the scroll frame: inside it, the hint would scroll away with a long folder. */}
           {isDragging && canUpload && (
-            <div className="pointer-events-none absolute inset-0 flex items-center justify-center bg-primary/10 z-10">
+            <div className="pointer-events-none absolute inset-0 flex items-center justify-center bg-primary/10 z-20">
               <div className="flex flex-col items-center gap-2 text-primary">
                 <Upload className="h-12 w-12" />
                 <p className="font-medium">{t('fileManager.dropFiles')}</p>
@@ -1324,7 +1325,7 @@ export default function FileManager({
           )}
 
           <table className="min-w-full divide-y">
-            <thead className="bg-muted/40 sticky top-0">
+            <thead className={STICKY_TABLE_HEAD}>
               <tr className="text-left text-xs font-semibold uppercase tracking-wide text-muted-foreground">
                 <th className="px-4 py-3 w-8">
                   {!loading && entries.length > 0 && (

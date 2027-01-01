@@ -204,10 +204,14 @@ const CONTRACT_LINE_ID = '77777777-7777-7777-7777-777777777777';
 
 function partnerGlobalRequests() {
   return [
-    { name: 'GET /integration', path: '/pax8/integration', method: 'GET', body: undefined, fullPartnerStatus: 200 },
+    { name: 'GET /integration', path: '/pax8/integration', method: 'GET', body: undefined, fullPartnerStatus: 200, reads: INTEGRATION_READS },
     {
       name: 'POST /integration', path: '/pax8/integration', method: 'POST',
       body: { name: 'Pax8' }, fullPartnerStatus: 400,
+    },
+    {
+      name: 'POST /integration/disconnect', path: '/pax8/integration/disconnect', method: 'POST',
+      body: undefined, fullPartnerStatus: 200,
     },
     { name: 'POST /integration/test', path: '/pax8/integration/test', method: 'POST', body: {}, fullPartnerStatus: 404 },
     { name: 'POST /sync', path: '/pax8/sync', method: 'POST', body: {}, fullPartnerStatus: 404 },
@@ -237,10 +241,21 @@ function mockSelectOnce(rows: unknown[]) {
   vi.mocked(db.select).mockReturnValueOnce({
     from: vi.fn(() => ({
       where: vi.fn(() => ({
-        limit: vi.fn(async () => rows),
+        limit: vi.fn(() => Object.assign(Promise.resolve(rows), { for: vi.fn(async () => rows) })),
       })),
     })),
   } as any);
+}
+
+/** The read of a disconnected connection: none. */
+/** The connection, then the disconnected one with its two counts as subqueries. */
+const INTEGRATION_READS = 4;
+
+function mockNoDisconnected() {
+  const chain: Record<string, any> = {};
+  for (const step of ['from', 'where', 'orderBy']) chain[step] = vi.fn(() => chain);
+  chain.limit = vi.fn(async () => []);
+  vi.mocked(db.select).mockReturnValue(chain as any);
 }
 
 /**
@@ -350,8 +365,9 @@ describe('pax8 routes', () => {
     });
   });
 
-  it.each(partnerGlobalRequests())('allows full-partner access through the capability gate for $name', async ({ path, method, body, fullPartnerStatus }) => {
+  it.each(partnerGlobalRequests())('allows full-partner access through the capability gate for $name', async ({ path, method, body, fullPartnerStatus, ...expected }) => {
     authState.partnerOrgAccess = 'all';
+    mockNoDisconnected();
     mockSelectOnce([]);
 
     const res = await app.request(path, {
@@ -363,7 +379,7 @@ describe('pax8 routes', () => {
     });
 
     expect(res.status).toBe(fullPartnerStatus);
-    expect(db.select).toHaveBeenCalledOnce();
+    expect(db.select).toHaveBeenCalledTimes('reads' in expected ? expected.reads : 1);
   });
 
   it.each([
@@ -372,12 +388,13 @@ describe('pax8 routes', () => {
     { partnerOrgAccess: 'none' as const, expectedStatus: 403 },
   ])('applies the full-partner access matrix for shared integration reads: $partnerOrgAccess', async ({ partnerOrgAccess, expectedStatus }) => {
     authState.partnerOrgAccess = partnerOrgAccess;
+    mockNoDisconnected();
     mockSelectOnce([]);
 
     const res = await app.request('/pax8/integration');
 
     expect(res.status).toBe(expectedStatus);
-    expect(db.select).toHaveBeenCalledTimes(partnerOrgAccess === 'all' ? 1 : 0);
+    expect(db.select).toHaveBeenCalledTimes(partnerOrgAccess === 'all' ? INTEGRATION_READS : 0);
   });
 
   it('rejects integration upsert when billing permission is denied', async () => {

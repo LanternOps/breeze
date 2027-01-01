@@ -1082,7 +1082,7 @@
     "level": "Nivel",
     "policy2": "Política",
     "features": "Características",
-    "inheritedFrom": "Basada en {{name}}",
+    "inheritedFrom": "Basada en <policy/>",
     "patchApproval": {
       "label": "Aprobación",
       "byRing": "definida por el anillo de actualización vinculado",
@@ -1096,7 +1096,7 @@
     "viaLevel": "mediante {{level}}",
     "managedByYourMsp": "Administrada por su MSP",
     "precedenceLegend": "Prevalece la más específica, por función: Dispositivo › Grupo de dispositivos › Sitio › Organización › Todas las organizaciones. Una política más cercana reemplaza la función completa; no se combinan.",
-    "lostClause": "Reemplazada para {{features}} por {{winner}}: {{reason}}.",
+    "lostClause": "Reemplazada para {{features}} por <policy/>: {{reason}}.",
     "lostReasons": {
       "more_specific_level": "está configurada en un nivel más específico",
       "lower_priority_number": "mismo nivel, número de prioridad menor",
@@ -1104,7 +1104,7 @@
     },
     "restriction": {
       "restrictedBy": "{{feature}} está restringido por",
-      "throughGroup": "a través del grupo \"{{group}}\".",
+      "throughGroup": "a través del grupo \"<group/>\".",
       "explain": "El grupo se basa en datos que informa el propio dispositivo, así que esta política solo puede hacer más estrictos los ajustes. El dispositivo recibe el valor más estricto de cada ajuste:",
       "promptUnreadable": "No se pudieron leer los ajustes del aviso de sesión, así que las sesiones remotas no se iniciarán hasta que se vuelva a guardar la política.",
       "restrictionUnreadable": "No se pudieron leer los ajustes de la política que restringe, así que el dispositivo no recibe destinos adicionales mientras está aislado.",
@@ -1156,7 +1156,7 @@
       "peripheralExplainAdmission": "El dispositivo todavía no fue admitido en este grupo, así que hasta entonces la política del grupo solo se aplica a las clases de dispositivo en las que es al menos tan estricta como la regla que el dispositivo recibe de otro modo. La regla del dispositivo por clase:",
       "peripheralExplain": "Este grupo no se usa para ejecutar nada en sus dispositivos, así que su política solo se aplica a las clases de dispositivo en las que es al menos tan estricta como la regla que el dispositivo recibe de otro modo. La regla del dispositivo por clase:",
       "afterAdmission": "Cuando el dispositivo sea admitido en el grupo, esta política se aplicará por completo.",
-      "peripheralRule": "{{action}}, de {{policy}}",
+      "peripheralRule": "{{action}}, de <policy/>",
       "peripheralFromRestriction": "más estricta, así que se aplica la política del grupo",
       "peripheralNoRule": "Ninguna clase de dispositivo tiene una regla, así que los periféricos están permitidos.",
       "peripheralClassesUnreadable": "No se pudo leer la regla del dispositivo por clase de dispositivo. Su pestaña Periféricos muestra las reglas que recibe."

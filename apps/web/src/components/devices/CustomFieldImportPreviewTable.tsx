@@ -1,6 +1,7 @@
 import { Fragment, useState, type Dispatch, type SetStateAction } from 'react';
 import { useTranslation } from 'react-i18next';
 import '@/lib/i18n';
+import { formatDateOnly } from '@/lib/dateOnly';
 
 /**
  * Preview table for the device custom-field VALUE importer (#3257 W09).
@@ -195,11 +196,7 @@ export function defaultValueImportSelection(rows: readonly AnnotatedValueRow[]):
   return new Set(bulkSelectableValueRows(rows).map((r) => r.index));
 }
 
-function formatDate(iso: string | null): string {
-  if (!iso) return '—';
-  const d = new Date(iso);
-  return Number.isNaN(d.getTime()) ? iso : d.toLocaleDateString();
-}
+const formatDate = (iso: string | null): string => (iso ? formatDateOnly(iso) : '—');
 
 interface Props {
   rows: AnnotatedValueRow[];
