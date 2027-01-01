@@ -1,6 +1,7 @@
-import { useEffect, useState } from "react";
+import { Fragment, useEffect, useState, type MouseEvent } from "react";
 import { useTranslation } from "react-i18next";
 import { fetchWithAuth } from "@/stores/auth";
+import { setHashParams } from "@/lib/useHashParam";
 import { UsageLine, type UsageList } from "./DeviceGroupReportUsage";
 
 /**
@@ -11,7 +12,21 @@ import { UsageLine, type UsageList } from "./DeviceGroupReportUsage";
  */
 type GroupUsage = { policies?: UsageList; automations?: UsageList; groups?: UsageList };
 
-export function DeviceGroupUsage({ groupId }: { groupId: string }) {
+/**
+ * This stands in a dialog of the Device groups page, so a plain press stays on
+ * it: the page reads `edit` from its address, and its search and order stay.
+ */
+function openGroup(event: MouseEvent, id: string) {
+  if (event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
+  event.preventDefault();
+  setHashParams({ edit: id });
+}
+
+export function DeviceGroupUsage({ groupId, deleting = false }: {
+  groupId: string;
+  /** The deletion runs: its outcome comes to this dialog, so no link leads out of it. */
+  deleting?: boolean;
+}) {
   const { t } = useTranslation("devices");
   const [usage, setUsage] = useState<GroupUsage | "unavailable" | null>(null);
 
@@ -63,11 +78,24 @@ export function DeviceGroupUsage({ groupId }: { groupId: string }) {
         />
       )}
       {groups && (
-        <UsageLine
-          label={t("deviceGroupsPage.groupRulesUsingGroup", { count: groups.count })}
-          list={groups}
-          href={() => "/devices/groups"}
-        />
+        <p>
+          {t("deviceGroupsPage.groupRulesUsingGroup", { count: groups.count })}{" "}
+          {groups.items.map((group, index) => (
+            <Fragment key={group.id}>
+              {index > 0 && ", "}
+              {deleting ? group.name : <a
+                href={`/devices/groups#edit=${encodeURIComponent(group.id)}`}
+                onClick={(event) => openGroup(event, group.id)}
+                className="font-medium text-primary hover:underline"
+              >
+                {group.name}
+              </a>}
+            </Fragment>
+          ))}
+          {groups.count > groups.items.length && (
+            <> {t("deviceGroupsPage.reportUsageMore", { count: groups.count - groups.items.length })}</>
+          )}
+        </p>
       )}
       {policies && <p className="text-muted-foreground">{t("deviceGroupsPage.usagePolicyRemoved")}</p>}
       {(automations || groups) && <p className="text-muted-foreground">{t("deviceGroupsPage.usageKeepsGroup")}</p>}

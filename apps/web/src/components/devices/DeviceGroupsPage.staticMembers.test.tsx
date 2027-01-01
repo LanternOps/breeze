@@ -108,8 +108,8 @@ describe('members of a static group', () => {
     render(<DeviceGroupsPage />);
     const servers = await card('g1');
     expect(servers.getByRole('link', { name: '2 devices' })).toHaveAttribute('href', deviceGroupDevicesHref('g1'));
-    expect(servers.getByText(/^Policy:/)).toHaveTextContent('Policy: Baseline');
-    expect((await card('g2')).getByText('No policy')).toBeInTheDocument();
+    expect(servers.getByText(/^Configuration policy:/)).toHaveTextContent('Configuration policy: Baseline');
+    expect((await card('g2')).getByText('No configuration policy')).toBeInTheDocument();
   });
 
   it('an address that opens a group still does when the first read fails', async () => {

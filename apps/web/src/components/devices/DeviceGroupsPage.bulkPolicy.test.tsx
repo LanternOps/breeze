@@ -4,7 +4,7 @@ import { fireEvent, render, screen, waitFor, within } from '@testing-library/rea
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 
 import DeviceGroupsPage from './DeviceGroupsPage';
-import { fetchWithAuth } from '../../stores/auth';
+import { fetchWithAuth, useAuthStore } from '../../stores/auth';
 import { showToast } from '../shared/Toast';
 
 // Device Groups bulk "Apply policy" is one staged Apply (#12467, plan W02c P5).
@@ -48,6 +48,7 @@ let applyResponse: () => Response = () => json({ added: [{}, {}], updated: [], r
 
 beforeEach(() => {
   vi.clearAllMocks();
+  useAuthStore.setState({ user: { id: 'u1', permissions: [{ resource: 'devices', action: 'write' }] } as never });
   applyResponse = () => json({ added: [{}, {}], updated: [], removed: [] }, 201);
   mockFetch.mockImplementation(async (url: string) => {
     const path = url.split('?')[0]!;
@@ -66,12 +67,12 @@ async function applyToBothGroups() {
   render(<DeviceGroupsPage />);
   await screen.findByText('Servers');
   fireEvent.click(screen.getAllByRole('checkbox')[0]!);
-  fireEvent.click(await screen.findByRole('button', { name: /^apply policy$/i }));
-  const heading = await screen.findByRole('heading', { name: /apply policy to groups/i });
+  fireEvent.click(await screen.findByRole('button', { name: /^apply configuration policy$/i }));
+  const heading = await screen.findByRole('heading', { name: /apply configuration policy to groups/i });
   const dialog = heading.parentElement as HTMLElement;
   await waitFor(() => expect(within(dialog).getByRole('option', { name: 'Baseline' })).toBeInTheDocument());
   fireEvent.change(within(dialog).getByRole('combobox'), { target: { value: POLICY } });
-  fireEvent.click(within(dialog).getByRole('button', { name: /^apply policy$/i }));
+  fireEvent.click(within(dialog).getByRole('button', { name: /^apply configuration policy$/i }));
   return dialog;
 }
 
@@ -90,7 +91,7 @@ describe('DeviceGroupsPage bulk apply policy', () => {
       remove: [],
     });
     await waitFor(() => expect(mockToast).toHaveBeenCalledWith(expect.objectContaining({ type: 'success' })));
-    await waitFor(() => expect(screen.queryByRole('heading', { name: /apply policy to groups/i })).toBeNull());
+    await waitFor(() => expect(screen.queryByRole('heading', { name: /apply configuration policy to groups/i })).toBeNull());
   });
 
   it('a 409 names the group that collided', async () => {
@@ -107,7 +108,7 @@ describe('DeviceGroupsPage bulk apply policy', () => {
     expect(toast.message).toContain('already assigned');
     expect(toast.message).not.toContain('assignment_conflict');
     // Nothing was applied, so the modal stays open with both groups selected.
-    expect(within(dialog).getByRole('heading', { name: /apply policy to groups/i })).toBeInTheDocument();
+    expect(within(dialog).getByRole('heading', { name: /apply configuration policy to groups/i })).toBeInTheDocument();
     expect(policyWrites()).toHaveLength(1);
   });
 
@@ -120,7 +121,7 @@ describe('DeviceGroupsPage bulk apply policy', () => {
     render(<DeviceGroupsPage />);
     await screen.findByText('Servers');
     fireEvent.click(screen.getAllByRole('checkbox')[0]!);
-    fireEvent.click(await screen.findByRole('button', { name: /^apply policy$/i }));
+    fireEvent.click(await screen.findByRole('button', { name: /^apply configuration policy$/i }));
     const dialog = await screen.findByTestId('bulk-policy-dialog');
     await within(dialog).findByRole('option', { name: 'Baseline' });
     fireEvent.change(within(dialog).getByRole('combobox'), { target: { value: POLICY } });
