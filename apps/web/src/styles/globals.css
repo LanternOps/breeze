@@ -196,21 +196,27 @@
 
   html:where(.dark) input:where([type='checkbox']:not(:checked, :indeterminate, :focus)),
   html:where(.dark) input:where([type='radio']:not(:checked, :focus)) {
-    border-color: hsl(var(--muted-foreground)) !important;
+    border-color: hsl(var(--muted-foreground) / var(--tick-edge, 1)) !important;
   }
 
   html:where(.dark) input:where([type='checkbox'], [type='radio']):focus {
     --tw-ring-offset-color: hsl(var(--background));
   }
 
-  /* One that cannot be changed is grey in both themes. It looked the same as one
-     that can. Two states and `html` outweigh the plugin's rule for hover. */
+  /* One that cannot be changed is grey, with a pale edge, in both themes. It
+     looked the same as one that can. Many are locked only while their change is
+     saved: the grey waits, so that a quick answer does not make them blink. */
   html input:where([type='checkbox'], [type='radio']):disabled {
+    --tick-edge: 0.5;
     background-color: hsl(var(--muted));
+    border-color: hsl(var(--muted-foreground) / var(--tick-edge));
+    transition: background-color 0s 300ms, border-color 0s 300ms;
   }
 
+  /* Two states and `html` outweigh the plugin's rule for hover. */
   html input:where([type='checkbox'], [type='radio']):disabled:checked,
   html input:where([type='checkbox']):disabled:indeterminate {
+    border-color: transparent;
     background-color: hsl(var(--muted-foreground));
   }
 }

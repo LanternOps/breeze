@@ -9,7 +9,7 @@ import { expectReadable, PANE_BASES } from '../../testUtils/themeContrast';
  */
 const FILES = ['DeploymentList.tsx', 'DeploymentProgress.tsx'];
 const source = (file: string) => readFileSync(join(import.meta.dirname, file), 'utf8');
-const strings = (file: string) => [...source(file).matchAll(/"([^"\n]*)"/g)].map((match) => match[1]!);
+const strings = (file: string) => [...source(file).matchAll(/(["'`])((?:(?!\1).)*)\1/g)].map((match) => match[2]!);
 const RAW_PALETTE = /(^|\s)([a-z-]+:)*(text|bg|border|ring)-(red|orange|amber|yellow|green|emerald|sky|blue|violet|purple|slate|gray|zinc)-\d{2,3}/;
 
 describe.each(FILES)('%s', (file) => {

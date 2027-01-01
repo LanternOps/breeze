@@ -35,11 +35,11 @@ export const executionRowStatusConfig: Record<ExecutionStatus, RowEntry> = {
 export const executionDetailStatusConfig: Record<ExecutionStatus, DetailEntry> = {
   pending: { label: 'status.pending', color: NEUTRAL_CHIP_TEXT, bgColor: 'bg-muted', icon: Clock },
   queued: { label: 'status.queuedAwaitingPickup', color: NEUTRAL_CHIP_TEXT, bgColor: 'bg-muted', icon: Clock },
-  running: { label: 'status.running', color: 'text-primary-ink', bgColor: 'bg-primary/15', icon: Loader2 },
-  cancelling: { label: 'status.cancelling', color: 'text-warning-ink', bgColor: 'bg-warning/15', icon: Loader2 },
-  completed: { label: 'status.completed', color: 'text-success-ink', bgColor: 'bg-success/15', icon: CheckCircle },
-  failed: { label: 'status.failed', color: 'text-destructive-ink', bgColor: 'bg-destructive/15', icon: XCircle },
-  timeout: { label: 'status.timeout', color: 'text-warning-ink', bgColor: 'bg-warning/15', icon: AlertTriangle },
+  running: { label: 'status.running', color: 'text-primary-ink', bgColor: 'bg-primary/10', icon: Loader2 },
+  cancelling: { label: 'status.cancelling', color: 'text-warning-ink', bgColor: 'bg-warning/10', icon: Loader2 },
+  completed: { label: 'status.completed', color: 'text-success-ink', bgColor: 'bg-success/10', icon: CheckCircle },
+  failed: { label: 'status.failed', color: 'text-destructive-ink', bgColor: 'bg-destructive/10', icon: XCircle },
+  timeout: { label: 'status.timeout', color: 'text-warning-ink', bgColor: 'bg-warning/10', icon: AlertTriangle },
   cancelled: { label: 'status.cancelled', color: NEUTRAL_CHIP_TEXT, bgColor: 'bg-muted', icon: Ban },
 };
 

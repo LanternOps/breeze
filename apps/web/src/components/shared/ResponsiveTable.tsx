@@ -78,9 +78,12 @@ export function DataCard({
       onClick={onClick}
       data-focus-row={rowId}
       className={cn(
+        'rounded-md border bg-card p-4 text-sm',
         // A word longer than the card breaks; it does not widen the page. A name of its own
         // `break-words` breaks too late for that: inside a flex row it keeps its full width.
-        'rounded-md border bg-card p-4 text-sm [overflow-wrap:anywhere] [&_.break-words]:[overflow-wrap:anywhere]',
+        // A pill, or a button with padding, next to other things keeps its words whole; a button
+        // without padding is a name that opens its record.
+        '[overflow-wrap:anywhere] [&_:is(.break-words,.wrap-break-word)]:[overflow-wrap:anywhere] [&_:where(button[class*=px-],.rounded-full)]:[overflow-wrap:normal]',
         onClick && 'cursor-pointer transition active:bg-muted/60',
         className,
       )}

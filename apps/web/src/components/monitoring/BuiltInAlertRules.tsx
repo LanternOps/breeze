@@ -150,7 +150,7 @@ export default function BuiltInAlertRules({ orgId }: { orgId?: string | null }) 
   const columns: ListColumn<BuiltInRule>[] = [
     {
       id: 'name', label: t('monitoring:builtInRules.columns.name'), sortKey: 'name', locked: true, card: 'title',
-      exportValue: label, cell: (rule) => <span className="[overflow-wrap:anywhere]">{label(rule)}</span>,
+      exportValue: label, cell: (rule) => <span className="break-words">{label(rule)}</span>,
     },
     {
       id: 'organization', label: t('monitoring:builtInRules.columns.organization'), sortKey: 'organization',

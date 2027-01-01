@@ -83,7 +83,7 @@ function wins(property: string, { dark = true, type = 'checkbox', checked, mixed
 }
 
 const KINDS = ['checkbox', 'radio'] as const;
-const token = (value: string | undefined) => /^hsl\(var\(--([a-z-]+)\)\)$/.exec(value ?? '')?.[1] ?? `not a token: ${value}`;
+const token = (value: string | undefined) => /^hsl\(var\(--([a-z-]+)\)(?: \/ var\(--tick-edge, 1\))?\)$/.exec(value ?? '')?.[1] ?? `not a token: ${value}`;
 const luminance = (rgb: readonly number[]) => {
   const [r, g, b] = rgb.map((v) => (v <= 0.03928 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4));
   return 0.2126 * r! + 0.7152 * g! + 0.0722 * b!;
@@ -144,6 +144,11 @@ describe.each(['light', 'dark'] as const)('one that cannot be changed, in the %s
     for (const checked of [false, true]) {
       expect(wins('background-color', { dark, type, checked, disabled: true })).not.toBe(wins('background-color', { dark, type, checked }));
     }
+    expect(wins('--tick-edge', { dark, type, disabled: true })).toBe('0.5');
+    expect(wins('--tick-edge', { dark, type })).toBeUndefined();
+    // It waits while a quick change is saved, and a ticked one gets no edge.
+    expect(wins('transition', { dark, type, disabled: true })).toContain('300ms');
+    expect(wins('border-color', { dark, type, checked: true, disabled: true })).toBe('transparent');
     // White tick on the fill: still seen.
     const fill = luminance(colorRgb(theme, token(wins('background-color', { dark, type, checked: true, disabled: true })))!);
     expect(1.05 / (fill + 0.05)).toBeGreaterThanOrEqual(2.9);
